@@ -75,7 +75,7 @@ export function tokensReminder(activeTokens: number, canRevoke: boolean) {
   const them = single ? 'его' : 'их'
   const continues = single ? 'он продолжит' : 'они продолжат'
   return canRevoke
-    ? `${issued}: ${continues} работать, отзовите ${them} в «Установка → Доступ для ИИ».`
+    ? `${issued}: ${continues} работать, отзовите ${them} в «Разработка → Доступ для ИИ».`
     : `${issued}: ${continues} работать, отозвать ${them} может только владелец установки.`
 }
 

@@ -31,13 +31,13 @@ import { apiRequestError, messageOf } from '../errors'
 import { footerQuery, pagesQuery, queryKeys, siteQuery, siteSettingsQuery } from '../queries'
 import { CookieLookSketch } from '../seo/CookieLookSketch'
 import { legalPageOf, policyOptions, policyProblem, previewAnalytics } from '../seo/cookies-format'
+import { SeoNav } from '../seo/SeoNav'
 import { SettingsCardActions } from '../seo/SettingsCard'
 import { UnsavedChangesGuard } from '../seo/unsaved'
 import { useSettingsForm } from '../seo/use-settings-form'
-import { Button, buttonClassName, iconButtonClassName } from '../ui/Button'
+import { Button, buttonClassName } from '../ui/Button'
 import { cx } from '../ui/cx'
 import { Select, TextArea } from '../ui/Field'
-import { Icon } from '../ui/Icon'
 import { InlineAlert } from '../ui/InlineAlert'
 import { PageHeader } from '../ui/PageHeader'
 import { formClassName, Screen, Section } from '../ui/Screen'
@@ -99,21 +99,13 @@ function CookiesBody() {
 
   return (
     <Screen>
+      {/* Подраздел «SEO и аналитика»: заголовок общий, где мы — во вкладках */}
       <PageHeader
-        back={
-          <Link
-            to="/seo"
-            className={iconButtonClassName({ variant: 'secondary' })}
-            aria-label="Назад к SEO"
-            title="Назад к SEO"
-          >
-            <Icon name="chevron-left" />
-          </Link>
-        }
         eyebrow={view.settings.name}
-        title="Cookie и согласие"
-        meta="Как сайт предупреждает посетителей о cookie и когда подключает аналитику"
+        title="SEO и аналитика"
+        meta="Cookie и согласие: как сайт предупреждает посетителей о cookie и когда подключает аналитику"
       />
+      <SeoNav />
       <div className={styles.layout}>
         <form
           ref={form.formRef}
@@ -127,7 +119,7 @@ function CookiesBody() {
               tone="info"
               title="На сайте нет счётчиков — уведомления нет"
               action={
-                <Link to="/seo" hash="analytics" className={buttonClassName({ size: 'small' })}>
+                <Link to="/seo/analytics" className={buttonClassName({ size: 'small' })}>
                   Аналитика
                 </Link>
               }

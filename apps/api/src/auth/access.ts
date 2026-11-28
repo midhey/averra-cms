@@ -171,7 +171,7 @@ export const tokenDenied: Partial<Record<Permission, string>> = {
 
 /** Где владелец включает право токена: одна подсказка для всех отказов по праву */
 const GRANT_HINT =
-  'Владелец включает его в админке (Установка → Доступ для ИИ) или командой token:grant (pnpm token:grant, на сервере — node dist/server/token-grant.js)'
+  'Владелец включает его в админке (Разработка → Доступ для ИИ) или командой token:grant (pnpm token:grant, на сервере — node dist/server/token-grant.js)'
 
 /**
  * Действия, которые токен получает не по роли, а по отдельному праву, выданному владельцем

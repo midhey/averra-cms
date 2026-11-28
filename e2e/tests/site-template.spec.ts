@@ -19,9 +19,11 @@ test('обзор показывает вычисляемый список «Чт
   await expect(page.getByRole('heading', { name: demoSite.name, exact: true })).toBeVisible()
   const checklist = page.getByRole('region', { name: 'Что заполнить' })
   await expect(checklist).toBeVisible()
+  // Прогресс словами: сколько из пяти пунктов уже заполнено
+  await expect(checklist).toContainText(/Готово \d из 5/)
   await expect(checklist.getByRole('link', { name: 'Организация и реквизиты' })).toHaveAttribute(
     'href',
-    '/seo',
+    '/seo/organization',
   )
   await expect(
     checklist.getByRole('link', { name: 'Документы — подставить своё' }),
@@ -30,6 +32,7 @@ test('обзор показывает вычисляемый список «Чт
     'href',
     '/mail',
   )
-  // SITE_URL уже задан в окружении e2e: этот пункт заполнен, даже когда адрес SEO пуст.
+  // SITE_URL уже задан в окружении e2e: домен заполнен — отмечен готовым, а не ссылкой
   await expect(checklist.getByRole('link', { name: 'Домен', exact: true })).toHaveCount(0)
+  await expect(checklist.getByRole('listitem').filter({ hasText: 'Готово: Домен' })).toHaveCount(1)
 })

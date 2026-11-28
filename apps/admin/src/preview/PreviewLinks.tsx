@@ -13,7 +13,7 @@ import { Select, TextInput } from '../ui/Field'
 import { InlineAlert } from '../ui/InlineAlert'
 import { formClassName, Section } from '../ui/Screen'
 
-export function PreviewLinks({ siteId }: { siteId: string }) {
+export function PreviewLinks({ id, siteId }: { id?: string; siteId: string }) {
   const query = useQuery(previewLinksQuery(siteId))
   const queryClient = useQueryClient()
   const confirm = useConfirm()
@@ -66,7 +66,7 @@ export function PreviewLinks({ siteId }: { siteId: string }) {
     },
   })
   return (
-    <Section title="Предпросмотр для заказчика" card headingRef={headingRef}>
+    <Section id={id} title="Предпросмотр для заказчика" card headingRef={headingRef}>
       <p>
         Ссылка открывает текущие черновики всего сайта без входа. Передавайте её только тем, кому
         доверяете: любой получивший ссылку увидит черновики. Формы и скрипты отключены.

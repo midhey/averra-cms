@@ -392,7 +392,7 @@ function RoleDialog({
         {toOwner && !restoring && access === 'owner' && member.role !== 'owner' && (
           <Checkbox
             label="Передать владение"
-            hint={`Ваша роль станет «${roleLabels.client}»: «Установка» и «Свои блоки» у вас пропадут`}
+            hint={`Ваша роль станет «${roleLabels.client}»: «Установка» и «Разработка» у вас пропадут`}
             checked={transfer}
             onChange={(event) => setTransfer(event.target.checked)}
           />

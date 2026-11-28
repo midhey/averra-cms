@@ -102,15 +102,21 @@ test('владелец заполняет SEO, сайт пересобирает
   await iconCard.pick('Иконка', icon)
   await iconCard.save(/Иконка сохранена/)
 
+  // Аналитика, организация и редиректы — свои подэкраны «SEO и аналитика», вкладками
+  const tabs = page.getByRole('navigation', { name: 'Разделы SEO' })
+  await tabs.getByRole('link', { name: 'Аналитика' }).click()
+  await expect(page).toHaveURL('/seo/analytics')
   const analytics = card(page, 'Аналитика')
   await analytics.field('Номер счётчика Яндекс Метрики').fill('98765432')
   await analytics.save(/Счётчики сохранены/)
 
+  await tabs.getByRole('link', { name: 'Организация' }).click()
   const organization = card(page, 'Организация')
   await organization.field('Название').fill('ООО «Ремонт у Ивана»')
   await organization.field('Телефон').fill('+7 900 123-45-67')
   await organization.save(/Организация сохранена/)
 
+  await tabs.getByRole('link', { name: 'Редиректы' }).click()
   const redirects = card(page, 'Редиректы')
   await redirects.region.getByRole('button', { name: 'Добавить редирект' }).click()
   await redirects.field('Откуда').fill('/old-price')
@@ -118,6 +124,7 @@ test('владелец заполняет SEO, сайт пересобирает
   await redirects.save(/Редиректы сохранены/)
 
   // Открыть сайт поисковикам — последним: обзор перестаёт напоминать
+  await tabs.getByRole('link', { name: 'Поиск и соцсети' }).click()
   const indexing = card(page, 'Индексация')
   await indexing.field('Скрыть сайт от поисковиков').uncheck()
   await indexing.save(/Сайт открыт поисковикам/)
@@ -368,7 +375,7 @@ test('редирект с адреса существующей страницы
     json: { slug: 'ceny', title: 'Цены' },
   })
   expect(created.status).toBe(201)
-  await page.goto('/seo')
+  await page.goto('/seo/redirects')
   const redirects = card(page, 'Редиректы')
   await redirects.region.getByRole('button', { name: 'Добавить редирект' }).click()
   await redirects.field('Откуда').fill('/ceny/')
@@ -395,7 +402,7 @@ test('страница, созданная по адресу редиректа,
     json: { slug: 'akcii', title: 'Акции' },
   })
   expect(created.status).toBe(201)
-  await page.goto('/seo')
+  await page.goto('/seo/redirects')
   const redirects = card(page, 'Редиректы')
   await expect(redirects.field('Откуда')).toHaveAccessibleDescription(
     /есть страница «Акции»: редирект не сработает/,

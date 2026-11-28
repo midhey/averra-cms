@@ -4,7 +4,8 @@ import { useEffect } from 'react'
 import { ExportSection } from '../export/ExportSection'
 import { InvitationsSection } from '../invitations/InvitationsSection'
 import { LeadSettingsSection } from '../leads/LeadSettingsSection'
-import { canExportData, canInvite, canPublish, canSeeLeads } from '../permissions'
+import { canExportData, canInvite, canPublish, canSeeLeads, canSharePreview } from '../permissions'
+import { PreviewLinks } from '../preview/PreviewLinks'
 import { BuildSection } from '../publish/BuildSection'
 import { siteQuery } from '../queries'
 import { UnsavedChangesGuard } from '../seo/unsaved'
@@ -14,7 +15,8 @@ import { usePageTitle } from '../ui/use-page-title'
 import { useSiteId } from '../use-site'
 
 /**
- * Настройки сайта: заявки и участники (владелец и администратор сайта), сайт на сервере и выгрузка.
+ * Настройки сайта: заявки, участники и ссылка на черновики (владелец и администратор сайта), сайт
+ * на сервере и выгрузка.
  * Что роль не может, не показываем — решает всё равно API
  */
 export function SiteSettingsScreen() {
@@ -41,6 +43,7 @@ function SiteSettings({ siteId }: { siteId: string }) {
       {canInvite(site.access) && (
         <InvitationsSection id="members" siteId={siteId} access={site.access} />
       )}
+      {canSharePreview(site.access) && <PreviewLinks id="preview" siteId={siteId} />}
       <BuildSection id="build" siteId={siteId} canBuild={canPublish(site.access)} />
       <ExportSection id="export" siteId={siteId} canExportData={canExportData(site.access)} />
     </Screen>

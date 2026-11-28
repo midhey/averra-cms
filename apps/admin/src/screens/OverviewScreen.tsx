@@ -9,14 +9,7 @@ import { type PageRow, PagesTable, RelativeTime } from '../pages/PagesTable'
 import { PublishOutcome } from '../pages/PublishOutcome'
 import { publishPages, publishQuestion } from '../pages/publish-all'
 import { filterPages, pagesSummary, pagesWithChanges } from '../pages-format'
-import {
-  canEditSeo,
-  canManagePages,
-  canPublish,
-  canSeeLeads,
-  canSharePreview,
-} from '../permissions'
-import { PreviewLinks } from '../preview/PreviewLinks'
+import { canEditSeo, canManagePages, canPublish, canSeeLeads } from '../permissions'
 import { buildSummary, failedBuildOutcome } from '../publish/build-format'
 import { useBuild } from '../publish/use-build'
 import {
@@ -27,6 +20,7 @@ import {
   siteQuery,
   statusQuery,
 } from '../queries'
+import { SetupChecklist } from '../setup/SetupChecklist'
 import { Button, buttonClassName } from '../ui/Button'
 import { cardClassName } from '../ui/Card'
 import { useConfirm } from '../ui/Confirm'
@@ -42,7 +36,10 @@ import { useCurrentSite, useSiteId } from '../use-site'
 import { OtherSitesNote } from './OtherSitesNote'
 import styles from './OverviewScreen.module.scss'
 
-/** Обзор сайта по концепту: что опубликовано и собрано, карточки, страницы, последние заявки */
+/**
+ * Обзор сайта: сверху то, что ждёт действия (правки к публикации, упавшая сборка, скрытый сайт),
+ * потом карточки, «Что заполнить» до запуска, страницы и последние заявки
+ */
 export function OverviewScreen() {
   // Сайт у установки один: id нужен только запросам в API
   return <Overview siteId={useSiteId()} />
@@ -138,30 +135,10 @@ function Overview({ siteId }: { siteId: string }) {
       <PublishOutcome result={publishAll.data} error={publishAll.error} />
 
       <BuildFailure siteId={siteId} />
-      {canSharePreview(site.access) && <PreviewLinks siteId={siteId} />}
 
       {site.hiddenFromSearch && canEditSeo(site.access) && <HiddenFromSearchNote />}
 
       <OtherSitesNote otherSites={otherSites} />
-
-      {canEditSeo(site.access) && site.setup && site.setup.length > 0 && (
-        <Section title="Что заполнить" card>
-          <p className={mutedClassName}>
-            Подготовьте сайт клиента к запуску. Заполненные пункты исчезнут автоматически.
-          </p>
-          <ul>
-            {site.setup.map((item) => (
-              <li key={item.key}>
-                {item.key === 'smtp' && !installationOwner ? (
-                  <>{item.label} — настраивает владелец установки</>
-                ) : (
-                  <Link to={item.to}>{item.label}</Link>
-                )}
-              </li>
-            ))}
-          </ul>
-        </Section>
-      )}
 
       <section aria-label="Коротко" className={styles.stats}>
         {canSeeLeads(site.access) && site.newLeads !== null && (
@@ -185,6 +162,10 @@ function Overview({ siteId }: { siteId: string }) {
         <BuildCard siteId={siteId} />
         <BackupCard />
       </section>
+
+      {canEditSeo(site.access) && site.setup && (
+        <SetupChecklist items={site.setup} installationOwner={installationOwner} />
+      )}
 
       <Section
         title="Страницы"

@@ -1,31 +1,35 @@
 import { describe, expect, it } from 'vitest'
-import { roleName, seesInstallation, siteSections } from './sidebar-model'
+import {
+  devSections,
+  roleName,
+  seesInstallation,
+  siteSectionGroups,
+  siteSections,
+} from './sidebar-model'
 
 const ids = (site: Parameters<typeof siteSections>[0]) => siteSections(site).map(({ id }) => id)
 
 describe('разделы сайта в панели', () => {
-  it('владелец и администратор сайта видят заявки, уведомления, шапку и SEO; тему, «Свои блоки» и «Скрипт сайта» — только владелец', () => {
+  it('сначала содержимое, потом вид и настройки; тема — только владельцу, инструментов разработчика среди разделов нет', () => {
     expect(ids({ access: 'owner', newLeads: 3 })).toEqual([
       'overview',
       'pages',
-      'theme',
-      'header',
-      'blocks',
-      'script',
       'media',
       'leads',
-      'notifications',
+      'theme',
+      'header',
       'seo',
+      'notifications',
       'settings',
     ])
     expect(ids({ access: 'client', newLeads: 0 })).toEqual([
       'overview',
       'pages',
-      'header',
       'media',
       'leads',
-      'notifications',
+      'header',
       'seo',
+      'notifications',
       'settings',
     ])
     expect(
@@ -44,6 +48,44 @@ describe('разделы сайта в панели', () => {
 
   it('если API не отдал число заявок, пункта нет и у владельца', () => {
     expect(ids({ access: 'owner', newLeads: null })).not.toContain('leads')
+  })
+})
+
+describe('группы разделов', () => {
+  const titles = (site: Parameters<typeof siteSectionGroups>[0]) =>
+    siteSectionGroups(site).map((group) => [group.title, group.sections.map(({ id }) => id)])
+
+  it('владельцу — контент, оформление и настройки по порядку', () => {
+    expect(titles({ access: 'owner', newLeads: 1 })).toEqual([
+      ['Контент', ['overview', 'pages', 'media', 'leads']],
+      ['Оформление', ['theme', 'header']],
+      ['Настройки', ['seo', 'notifications', 'settings']],
+    ])
+  })
+
+  it('редактору пустой группы «Оформление» нет', () => {
+    expect(titles({ access: 'editor', newLeads: null })).toEqual([
+      ['Контент', ['overview', 'pages', 'media']],
+      ['Настройки', ['settings']],
+    ])
+  })
+})
+
+describe('«Разработка» в панели', () => {
+  const devIds = (...args: Parameters<typeof devSections>) =>
+    devSections(...args).map(({ id }) => id)
+
+  it('владельцу сайта и установки — свои блоки, скрипт сайта и доступ для ИИ', () => {
+    expect(devIds({ access: 'owner' }, 'owner')).toEqual(['blocks', 'script', 'tokens'])
+  })
+
+  it('администратору сайта и редактору — ничего: группы нет', () => {
+    expect(devIds({ access: 'client' }, 'member')).toEqual([])
+    expect(devIds({ access: 'editor' }, 'member')).toEqual([])
+  })
+
+  it('сайт не загрузился — у владельца установки остаётся доступ для ИИ', () => {
+    expect(devIds(undefined, 'owner')).toEqual(['tokens'])
   })
 })
 

@@ -69,14 +69,8 @@ export function FooterFields(props: FooterFieldsProps) {
   const { editor, readOnly, lookReadOnly } = props
   const { form, errors } = editor
   const policy = policyNote(props.policy, form.layout)
-  const seoLink = (hash: string, text: string) =>
-    props.seoLinks ? (
-      <Link to="/seo" hash={hash}>
-        {text}
-      </Link>
-    ) : (
-      text
-    )
+  const organizationLink = (text: string) =>
+    props.seoLinks ? <Link to="/seo/organization">{text}</Link> : text
   const callback = form.callback
   const setCallback = (key: keyof typeof callback, value: string) =>
     editor.change({ ...form, callback: { ...callback, [key]: value } }, `callback.${key}`)
@@ -146,7 +140,7 @@ export function FooterFields(props: FooterFieldsProps) {
         )}
         <p className={styles.note}>
           {organizationNote(props.contacts, form.layout)}{' '}
-          {seoLink('organization', 'Открыть «Организацию»')}
+          {organizationLink('Открыть «Организацию»')}
         </p>
         <p className={styles.note}>
           Ссылки «Политика конфиденциальности» и «Настройки cookie» есть в любом виде.

@@ -5,6 +5,11 @@ import { notificationRecipients, pages } from '../../db/schema'
 import { readStoredSettings } from '../settings/read'
 import { effectiveSiteUrl } from '../settings/repo'
 
+/**
+ * Что заполнить перед запуском сайта клиента. Отдаём все пункты с done, а не только незаполненные:
+ * обзор показывает прогресс («2 из 5») и прячет список, когда готово всё. Пункты вычисляются из
+ * данных, отдельных галочек нет. hint — зачем пункт, hash — раздел экрана, куда ведёт ссылка
+ */
 export async function setupChecklist(
   db: Db,
   site: { id: string; settings: unknown },
@@ -22,7 +27,9 @@ export async function setupChecklist(
     {
       key: 'organization',
       label: 'Организация и реквизиты',
-      to: '/seo' as const,
+      hint: 'Название, ИНН, ОГРН, почта и адрес — для подвала, документов и разметки для поисковиков.',
+      to: '/seo/organization' as const,
+      hash: undefined,
       done: Boolean(
         organization.name &&
           organization.inn &&
@@ -34,7 +41,9 @@ export async function setupChecklist(
     {
       key: 'documents',
       label: 'Документы — подставить своё',
+      hint: 'Политика и согласие с данными клиента, без заметки шаблона и заглушек, опубликованы.',
       to: '/pages' as const,
+      hash: undefined,
       done: Object.values(legalPages).every(({ slug }) => {
         const document = documents.find((page) => page.slug === slug)
         return (
@@ -47,20 +56,29 @@ export async function setupChecklist(
         )
       }),
     },
-    { key: 'smtp', label: 'Почта (SMTP)', to: '/mail' as const, done: smtp },
+    {
+      key: 'smtp',
+      label: 'Почта (SMTP)',
+      hint: 'Без неё не уходят письма: заявки, приглашения, сброс пароля.',
+      to: '/mail' as const,
+      hash: undefined,
+      done: smtp,
+    },
     {
       key: 'recipients',
       label: 'Получатели заявок',
+      hint: 'Кому приходит новая заявка — почтой или в Telegram.',
       to: '/notifications' as const,
+      hash: undefined,
       done: recipients.some((recipient) => recipient.events.includes('lead.new')),
     },
     {
       key: 'domain',
       label: 'Домен',
+      hint: 'Адрес сайта — для ссылок в письмах, карты сайта и canonical.',
       to: '/seo' as const,
+      hash: 'general',
       done: Boolean(effectiveSiteUrl(settings, siteUrl)),
     },
   ]
-    .filter((item) => !item.done)
-    .map(({ done: _done, ...item }) => item)
 }

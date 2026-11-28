@@ -76,7 +76,7 @@ describe('окно «Отключить доступ»', () => {
   it('напоминает про токены по их числу, а не по роли человека', () => {
     // Есть токены — владельцу говорим, где отозвать; администратору сайта — что это делает владелец
     expect(disableDescription(2, true)).toContain('Выпущено им 2 токена для ИИ')
-    expect(disableDescription(2, true)).toContain('отзовите их в «Установка → Доступ для ИИ»')
+    expect(disableDescription(2, true)).toContain('отзовите их в «Разработка → Доступ для ИИ»')
     expect(disableDescription(1, false)).toContain(
       'Выпущен им 1 токен для ИИ: он продолжит работать',
     )

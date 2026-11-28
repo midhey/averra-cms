@@ -145,6 +145,33 @@ export function NavList({ label, children }: { label: string; children: ReactNod
   )
 }
 
+/**
+ * Один ориентир nav с несколькими группами ссылок под мелкими подписями: разделы сайта делятся на
+ * «Контент», «Оформление», «Настройки», а диктору это по-прежнему одна навигация
+ */
+export function NavGroups({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <nav aria-label={label} className={styles.navGroups}>
+      {children}
+    </nav>
+  )
+}
+
+/** Группа внутри NavGroups: подпись связана со списком, пункты — <li> со ссылкой navLinkClassName */
+export function NavGroup({ title, children }: { title: string; children: ReactNode }) {
+  const titleId = useId()
+  return (
+    <div className={styles.section}>
+      <p id={titleId} className={styles.sectionTitle}>
+        {title}
+      </p>
+      <ul aria-labelledby={titleId} className={styles.navList}>
+        {children}
+      </ul>
+    </div>
+  )
+}
+
 /** Вид пункта панели для ссылки роутера; выбранный — по aria-current="page" */
 export const navLinkClassName = styles.navLink
 

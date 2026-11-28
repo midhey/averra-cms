@@ -125,6 +125,12 @@
   letter-spacing: 0.06em;
 }
 
+.navGroups {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
 .navList {
   display: flex;
   flex-direction: column;

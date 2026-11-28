@@ -1,0 +1,95 @@
+@use "@averra/ui" as ui;
+
+// «Что заполнить»: строка прогресса и пункты с отметкой. Состояние — значком и текстом, не цветом
+
+.progress {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-4);
+  align-items: center;
+}
+
+.progressText {
+  font-weight: var(--font-weight-semibold);
+}
+
+.bar {
+  flex: 1 1 ui.rem(160);
+  height: ui.rem(6);
+  overflow: hidden;
+  background: var(--color-surface-inset);
+  border-radius: var(--radius-pill);
+}
+
+.fill {
+  display: block;
+  height: 100%;
+  background: var(--color-success-indicator);
+  border-radius: inherit;
+}
+
+.list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: 0;
+  list-style: none;
+}
+
+.item,
+.itemDone {
+  display: flex;
+  gap: var(--space-3);
+  align-items: flex-start;
+}
+
+.itemDone {
+  color: var(--color-text-muted);
+}
+
+// Кружок отметки: пустой — не заполнено, с галочкой — готово
+.mark,
+.markDone {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  width: ui.rem(20);
+  height: ui.rem(20);
+  margin-block-start: ui.rem(1);
+  border-radius: var(--radius-pill);
+}
+
+.mark {
+  border: ui.rem(1.5) solid var(--color-border-strong);
+}
+
+.markDone {
+  color: var(--color-success-text);
+  background: var(--color-success-surface);
+}
+
+.text {
+  display: flex;
+  flex-direction: column;
+  gap: ui.rem(2);
+  min-width: 0;
+}
+
+.label {
+  font-weight: var(--font-weight-medium);
+}
+
+.link {
+  text-underline-offset: ui.rem(2);
+  border-radius: var(--radius-item);
+
+  &:focus-visible {
+    @include ui.focus-ring;
+  }
+}
+
+.hint {
+  font-size: var(--font-size-small);
+  color: var(--color-text-muted);
+}

@@ -4,6 +4,8 @@ import { messageOf } from '../errors'
 import { currentSiteQuery, mailQuery, meQuery, siteQuery, statusQuery } from '../queries'
 import {
   AppShell,
+  NavGroup,
+  NavGroups,
   NavLinkContent,
   NavList,
   navLinkClassName,
@@ -14,7 +16,14 @@ import { IconButton } from '../ui/Button'
 import { StatusPill } from '../ui/StatusPill'
 import styles from './Shell.module.scss'
 import { SiteHeader } from './SiteHeader'
-import { roleName, type SiteSectionId, seesInstallation, siteSections } from './sidebar-model'
+import {
+  type DevSectionId,
+  devSections,
+  roleName,
+  type SiteSectionId,
+  seesInstallation,
+  siteSectionGroups,
+} from './sidebar-model'
 import { useLogout } from './use-logout'
 
 /**
@@ -34,8 +43,6 @@ const siteLinks = {
   pages: { to: '/pages', exact: false },
   theme: { to: '/theme', exact: false },
   header: { to: '/header', exact: false },
-  blocks: { to: '/blocks', exact: false },
-  script: { to: '/script', exact: false },
   media: { to: '/media', exact: false },
   leads: { to: '/leads', exact: false },
   notifications: { to: '/notifications', exact: false },
@@ -43,9 +50,16 @@ const siteLinks = {
   settings: { to: '/settings', exact: false },
 } as const satisfies Record<SiteSectionId, { to: string; exact: boolean }>
 
+const devLinks = {
+  blocks: '/blocks',
+  script: '/script',
+  tokens: '/tokens',
+} as const satisfies Record<DevSectionId, string>
+
 /**
- * Одна установка — один сайт: сверху его название и домен, под ними разделы сайта. Сайт не
- * загрузился (у участника нет к нему доступа) — панель без него: экран сам скажет почему
+ * Одна установка — один сайт: сверху его название и домен, под ними разделы сайта, ниже —
+ * «Разработка» для разработчика сайта. Сайт не загрузился (у участника нет к нему доступа) —
+ * панель без него: экран сам скажет почему
  */
 function AdminSidebar() {
   const { data: me } = useQuery(meQuery())
@@ -57,32 +71,51 @@ function AdminSidebar() {
   })
   if (!me) return null
   const current = installation && site.data
+  const dev = devSections(current || undefined, me.role)
 
   return (
     <>
       {installation && <SiteHeader name={installation.name} url={installation.url} />}
       {current && (
-        <NavList label="Разделы сайта">
-          {siteSections(current).map((section) => (
-            <li key={section.id}>
-              <Link
-                to={siteLinks[section.id].to}
-                activeOptions={{ exact: siteLinks[section.id].exact }}
-                className={navLinkClassName}
-              >
-                <NavLinkContent
-                  icon={section.icon}
-                  label={section.label}
-                  badge={
-                    section.badge === undefined
-                      ? undefined
-                      : { value: section.badge, label: `новых: ${section.badge}` }
-                  }
-                />
-              </Link>
-            </li>
+        <NavGroups label="Разделы сайта">
+          {siteSectionGroups(current).map((group) => (
+            <NavGroup key={group.title} title={group.title}>
+              {group.sections.map((section) => (
+                <li key={section.id}>
+                  <Link
+                    to={siteLinks[section.id].to}
+                    activeOptions={{ exact: siteLinks[section.id].exact }}
+                    className={navLinkClassName}
+                  >
+                    <NavLinkContent
+                      icon={section.icon}
+                      label={section.label}
+                      badge={
+                        section.badge === undefined
+                          ? undefined
+                          : { value: section.badge, label: `новых: ${section.badge}` }
+                      }
+                    />
+                  </Link>
+                </li>
+              ))}
+            </NavGroup>
           ))}
-        </NavList>
+        </NavGroups>
+      )}
+
+      {dev.length > 0 && (
+        <SidebarSection title="Разработка">
+          <NavList label="Разработка">
+            {dev.map((section) => (
+              <li key={section.id}>
+                <Link to={devLinks[section.id]} className={navLinkClassName}>
+                  <NavLinkContent icon={section.icon} label={section.label} />
+                </Link>
+              </li>
+            ))}
+          </NavList>
+        </SidebarSection>
       )}
 
       <SidebarSection title={seesInstallation(me.role) ? 'Установка' : undefined} bottom>
@@ -104,8 +137,8 @@ function AdminSidebar() {
 }
 
 /**
- * Почта, доступ для ИИ (токены MCP) и состояние установки: только у владельца, данные почты и
- * состояния — загрузчик макета (allSettled)
+ * Почта и состояние установки: только у владельца, данные почты и состояния — загрузчик макета
+ * (allSettled). Доступ для ИИ — в «Разработке»
  */
 function InstallationLinks() {
   const mail = useQuery({ ...mailQuery(), retryOnMount: false })
@@ -126,11 +159,6 @@ function InstallationLinks() {
               )
             }
           />
-        </Link>
-      </li>
-      <li>
-        <Link to="/tokens" className={navLinkClassName}>
-          <NavLinkContent icon="key" label="Доступ для ИИ" />
         </Link>
       </li>
       <li>

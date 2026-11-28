@@ -55,6 +55,7 @@ import {
 import { LoginScreen } from './screens/LoginScreen'
 import { OverviewScreen } from './screens/OverviewScreen'
 import { ErrorScreen, NotFoundScreen, PendingScreen } from './screens/StatusScreens'
+import { seoHashRoutes } from './seo/seo-routes'
 import { AdminLayout } from './shell/AdminLayout'
 
 // Маршруты описаны в коде, без генератора: всё дерево видно здесь.
@@ -115,6 +116,18 @@ const ResetPasswordScreen = lazyRouteComponent(
   'ResetPasswordScreen',
 )
 const SeoScreen = lazyRouteComponent(() => import('./screens/SeoScreen'), 'SeoScreen')
+const SeoAnalyticsScreen = lazyRouteComponent(
+  () => import('./screens/SeoScreen'),
+  'SeoAnalyticsScreen',
+)
+const SeoOrganizationScreen = lazyRouteComponent(
+  () => import('./screens/SeoScreen'),
+  'SeoOrganizationScreen',
+)
+const SeoRedirectsScreen = lazyRouteComponent(
+  () => import('./screens/SeoScreen'),
+  'SeoRedirectsScreen',
+)
 const SiteScriptScreen = lazyRouteComponent(
   () => import('./screens/SiteScriptScreen'),
   'SiteScriptScreen',
@@ -246,9 +259,6 @@ const overviewRoute = createRoute({
     ])
     if (canSeeLeads(site.access) && site.newLeads !== null) {
       await Promise.allSettled([queryClient.ensureQueryData(recentLeadsQuery(siteId))])
-    }
-    if (canSharePreview(site.access)) {
-      await Promise.allSettled([queryClient.ensureQueryData(previewLinksQuery(siteId))])
     }
   },
   component: OverviewScreen,
@@ -431,7 +441,8 @@ const notificationsRoute = createRoute({
   component: NotificationsScreen,
 })
 
-// Настройки сайта: заявки и участники (владелец и администратор сайта), сайт на сервере, выгрузка.
+// Настройки сайта: заявки, участники и ссылка на черновики (владелец и администратор сайта), сайт
+// на сервере, выгрузка.
 // Настройки заявок — главное содержимое своего раздела: их сбой — экран ошибки. Остальное —
 // второстепенное (allSettled): сбой показывается внутри своего раздела
 const settingsRoute = createRoute({
@@ -448,25 +459,60 @@ const settingsRoute = createRoute({
           queryClient.ensureQueryData(invitationsQuery(siteId)),
           site.access === 'owner' && queryClient.ensureQueryData(mailQuery()),
         ]),
+      canSharePreview(site.access) &&
+        Promise.allSettled([queryClient.ensureQueryData(previewLinksQuery(siteId))]),
     ])
   },
   component: SiteSettingsScreen,
 })
 
-// SEO и настройки сайта — только владельцу: участнику API ответит 403, и экран ошибки скажет
-// почему. Медиатека — для выбора иконки и картинок, страницы — для карточки «Страница 404»
+// SEO и настройки сайта — владельцу и администратору сайта: остальным API ответит 403, и экран
+// ошибки скажет почему. Медиатека — для выбора иконки и картинок, страницы — для карточки
+// «Страница 404». Подэкраны грузят то же: данные общие и уже в кеше после первого
+const seoLoader = async ({
+  context: { queryClient },
+}: {
+  context: { queryClient: QueryClient }
+}) => {
+  const siteId = await siteIdOf(queryClient)
+  await Promise.all([
+    queryClient.ensureQueryData(siteSettingsQuery(siteId)),
+    queryClient.ensureQueryData(pagesQuery(siteId)),
+    queryClient.ensureQueryData(mediaQuery(siteId)),
+  ])
+}
+
 const seoRoute = createRoute({
   getParentRoute: () => appRoute,
   path: '/seo',
-  loader: async ({ context: { queryClient } }) => {
-    const siteId = await siteIdOf(queryClient)
-    await Promise.all([
-      queryClient.ensureQueryData(siteSettingsQuery(siteId)),
-      queryClient.ensureQueryData(pagesQuery(siteId)),
-      queryClient.ensureQueryData(mediaQuery(siteId)),
-    ])
+  // Старые ссылки на карточки (/seo#organization) — на подэкран, куда карточка переехала
+  beforeLoad: ({ location }) => {
+    const to = seoHashRoutes[location.hash]
+    if (to) throw redirect({ to, replace: true })
   },
+  loader: seoLoader,
   component: SeoScreen,
+})
+
+const seoAnalyticsRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: '/seo/analytics',
+  loader: seoLoader,
+  component: SeoAnalyticsScreen,
+})
+
+const seoOrganizationRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: '/seo/organization',
+  loader: seoLoader,
+  component: SeoOrganizationScreen,
+})
+
+const seoRedirectsRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: '/seo/redirects',
+  loader: seoLoader,
+  component: SeoRedirectsScreen,
 })
 
 // «SEO и аналитика» → «Cookie и согласие»: тоже только владельцу. Страницы — для выбора страницы
@@ -584,6 +630,9 @@ const routeTree = rootRoute.addChildren([
     leadsRoute.addChildren([leadsIndexRoute, leadRoute]),
     notificationsRoute,
     seoRoute,
+    seoAnalyticsRoute,
+    seoOrganizationRoute,
+    seoRedirectsRoute,
     cookiesRoute,
     settingsRoute,
     mailRoute,

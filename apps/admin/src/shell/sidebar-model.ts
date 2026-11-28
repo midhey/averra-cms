@@ -18,8 +18,6 @@ export type SiteSectionId =
   | 'pages'
   | 'theme'
   | 'header'
-  | 'blocks'
-  | 'script'
   | 'media'
   | 'leads'
   | 'notifications'
@@ -35,34 +33,81 @@ export type SiteSection = {
 }
 
 /**
- * Разделы сайта установки. «Заявки» — только тем, кому API отдаёт их число: владелец и
- * администратор сайта (у редактора и токена newLeads — null), «Уведомления», «Шапка и подвал» и
- * «SEO и аналитика» — им же. «Тема», «Свои блоки» и «Скрипт сайта» — только владельцу. Редактору — страницы,
- * медиатека и настройки сайта
+ * Разделы сайта для работы с ним: сначала содержимое (страницы, медиатека, заявки), потом вид и
+ * настройки. «Заявки» — только тем, кому API отдаёт их число: владелец и администратор сайта (у
+ * редактора и токена newLeads — null), «Уведомления», «Шапка и подвал» и «SEO и аналитика» — им же,
+ * «Тема» — только владельцу. Редактору — страницы, медиатека и настройки сайта. Инструменты
+ * разработчика сайта — отдельной группой, см. devSections
  */
 export function siteSections(site: { access: SiteAccess; newLeads: number | null }): SiteSection[] {
   const sections: SiteSection[] = [
     { id: 'overview', label: 'Обзор', icon: 'overview' },
     { id: 'pages', label: 'Страницы', icon: 'pages' },
+    { id: 'media', label: 'Медиатека', icon: 'media' },
   ]
+  if (canSeeLeads(site.access) && site.newLeads !== null) {
+    sections.push({ id: 'leads', label: 'Заявки', icon: 'leads', badge: site.newLeads })
+  }
   if (canEditTheme(site.access)) sections.push({ id: 'theme', label: 'Тема', icon: 'palette' })
   if (canEditHeader(site.access)) {
     sections.push({ id: 'header', label: 'Шапка и подвал', icon: 'header' })
   }
-  if (canDefineBlocks(site.access)) {
-    sections.push({ id: 'blocks', label: 'Свои блоки', icon: 'blocks' })
-    sections.push({ id: 'script', label: 'Скрипт сайта', icon: 'script' })
-  }
-  sections.push({ id: 'media', label: 'Медиатека', icon: 'media' })
-  if (canSeeLeads(site.access) && site.newLeads !== null) {
-    sections.push({ id: 'leads', label: 'Заявки', icon: 'leads', badge: site.newLeads })
-  }
+  if (canEditSeo(site.access))
+    sections.push({ id: 'seo', label: 'SEO и аналитика', icon: 'search' })
   if (canSeeNotifications(site.access)) {
     sections.push({ id: 'notifications', label: 'Уведомления', icon: 'bell' })
   }
-  if (canEditSeo(site.access))
-    sections.push({ id: 'seo', label: 'SEO и аналитика', icon: 'search' })
   sections.push({ id: 'settings', label: 'Настройки сайта', icon: 'settings' })
+  return sections
+}
+
+const groupOf: Record<SiteSectionId, string> = {
+  overview: 'Контент',
+  pages: 'Контент',
+  media: 'Контент',
+  leads: 'Контент',
+  theme: 'Оформление',
+  header: 'Оформление',
+  seo: 'Настройки',
+  notifications: 'Настройки',
+  settings: 'Настройки',
+}
+
+/**
+ * Разделы сайта группами под подписями — в порядке siteSections. Группа без доступных роли пунктов
+ * не показывается: у редактора «Оформления» нет вовсе
+ */
+export function siteSectionGroups(site: {
+  access: SiteAccess
+  newLeads: number | null
+}): { title: string; sections: SiteSection[] }[] {
+  const groups: { title: string; sections: SiteSection[] }[] = []
+  for (const section of siteSections(site)) {
+    const title = groupOf[section.id]
+    const last = groups.at(-1)
+    if (last?.title === title) last.sections.push(section)
+    else groups.push({ title, sections: [section] })
+  }
+  return groups
+}
+
+export type DevSectionId = 'blocks' | 'script' | 'tokens'
+
+/**
+ * «Разработка» — то, чем пользуется разработчик сайта (студия, интегратор), а не тот, кто ведёт
+ * сайт: свои блоки и скрипт сайта (владелец сайта) и доступ для ИИ (владелец установки: токены
+ * MCP выпускаются на всю установку). Пусто — группы в панели нет
+ */
+export function devSections(
+  site: { access: SiteAccess } | undefined,
+  role: 'owner' | 'member',
+): { id: DevSectionId; label: string; icon: IconName }[] {
+  const sections: { id: DevSectionId; label: string; icon: IconName }[] = []
+  if (site && canDefineBlocks(site.access)) {
+    sections.push({ id: 'blocks', label: 'Свои блоки', icon: 'blocks' })
+    sections.push({ id: 'script', label: 'Скрипт сайта', icon: 'script' })
+  }
+  if (seesInstallation(role)) sections.push({ id: 'tokens', label: 'Доступ для ИИ', icon: 'key' })
   return sections
 }
 

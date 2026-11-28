@@ -43,6 +43,8 @@ import { escapeBlockedText, issuedDoneLabel } from '../tokens/token-format'
 import { AdminThemeControl } from '../ui/AdminThemeControl'
 import {
   AppShell,
+  NavGroup,
+  NavGroups,
   NavLinkContent,
   NavList,
   navLinkClassName,
@@ -77,6 +79,7 @@ const SHOWCASE_CATALOG = [
 ]
 
 const BUTTON_STATES = ['rest', 'hover', 'focus', 'disabled'] as const
+
 // Подписи состояний для людей: IconButton кладёт label в aria-label и title
 const STATE_LABELS = {
   rest: 'обычная',
@@ -154,6 +157,12 @@ const sections = [
   { id: 'seo', label: 'SEO', icon: 'search' },
   { id: 'icons', label: 'Иконки', icon: 'settings' },
 ] as const
+
+/** Подписи групп меню витрины: компоненты, затем экраны целиком */
+const showcaseGroups = [
+  { title: 'Компоненты', from: 0, to: 7 },
+  { title: 'Экраны', from: 7, to: sections.length },
+]
 
 const leadFacts = [
   ['Имя', 'Мария Иванова'],
@@ -252,19 +261,24 @@ export function UiShowcase() {
     <>
       {/* Заголовок панели — тот же, что в оболочке админки: сайт у установки один */}
       <SiteHeader name="Ремонт у Ивана" url="https://remont-ivana.ru" />
-      <NavList label="Разделы витрины">
-        {sections.map((section) => (
-          <li key={section.id}>
-            <a className={navLinkClassName} href={`#${section.id}`}>
-              <NavLinkContent
-                icon={section.icon}
-                label={section.label}
-                badge={section.id === 'tabs' ? { value: 3, label: 'новых: 3' } : undefined}
-              />
-            </a>
-          </li>
+      {/* Группы под подписями — как разделы сайта в оболочке админки */}
+      <NavGroups label="Разделы витрины">
+        {showcaseGroups.map((group) => (
+          <NavGroup key={group.title} title={group.title}>
+            {sections.slice(group.from, group.to).map((section) => (
+              <li key={section.id}>
+                <a className={navLinkClassName} href={`#${section.id}`}>
+                  <NavLinkContent
+                    icon={section.icon}
+                    label={section.label}
+                    badge={section.id === 'tabs' ? { value: 3, label: 'новых: 3' } : undefined}
+                  />
+                </a>
+              </li>
+            ))}
+          </NavGroup>
         ))}
-      </NavList>
+      </NavGroups>
       <SidebarSection title="Установка" bottom>
         <NavList label="Установка">
           <li>

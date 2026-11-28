@@ -182,7 +182,9 @@ test('SVG: загружается очищенным, ставится лого�
   await expect(media.item(broken)).toHaveCount(0)
 
   // Логотип организации — SVG можно; картинка для соцсетей — в выборе его нет
-  await page.goto('/seo')
+  // Старая ссылка на карточку ведёт на подэкран, куда «Организация» переехала
+  await page.goto('/seo#organization')
+  await expect(page).toHaveURL('/seo/organization')
   const organization = page.getByRole('region', { name: 'Организация' })
   await organization
     .getByRole('group', { name: 'Логотип' })
@@ -193,6 +195,7 @@ test('SVG: загружается очищенным, ставится лого�
   await expect(logoDialog).toBeHidden()
   await expect(organization.getByRole('group', { name: 'Логотип' })).toContainText(name)
 
+  await page.goto('/seo')
   const general = page.getByRole('region', { name: 'Основное' })
   await general
     .getByRole('group', { name: 'Картинка для соцсетей' })

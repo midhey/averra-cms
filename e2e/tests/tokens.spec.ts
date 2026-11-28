@@ -20,7 +20,7 @@ test('выпустить токен, скопировать фрагмент .mc
 
   await page.goto('/')
   await page
-    .getByRole('navigation', { name: 'Установка' })
+    .getByRole('navigation', { name: 'Разработка' })
     .getByRole('link', { name: 'Доступ для ИИ' })
     .click()
   await expect(page).toHaveURL('/tokens')

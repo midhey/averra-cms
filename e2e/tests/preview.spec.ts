@@ -51,7 +51,10 @@ test('@smoke заказчик видит черновики без входа; �
     ).status,
   ).toBe(200)
 
+  // Ссылка — редкое действие: она в настройках сайта, а не на обзоре
   await page.goto('/')
+  await expect(page.getByRole('region', { name: 'Предпросмотр для заказчика' })).toHaveCount(0)
+  await page.goto('/settings#preview')
   const region = page.getByRole('region', { name: 'Предпросмотр для заказчика' })
   await expect(region.getByLabel('Срок ссылки')).toHaveValue('3')
   await region.getByLabel('Для кого').fill('Проверка заказчика')

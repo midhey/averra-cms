@@ -327,7 +327,7 @@ export function siteScreen(page: Page) {
 }
 
 /**
- * Боковая панель оболочки: название и домен сайта, разделы сайта, установка и кто вошёл.
+ * Боковая панель оболочки: название и домен сайта, разделы сайта, разработка, установка и кто вошёл.
  * На десктопе она видна всегда (e2e — окно 1280 px)
  */
 export function sidebar(page: Page) {
@@ -335,6 +335,8 @@ export function sidebar(page: Page) {
   return {
     sections,
     section: (name: string) => sections.getByRole('link', { name: new RegExp(`^${name}`) }),
+    /** Свои блоки, скрипт сайта и доступ для ИИ — для разработчика сайта */
+    development: page.getByRole('navigation', { name: 'Разработка' }),
     installation: page.getByRole('navigation', { name: 'Установка' }),
     /** Домен сайта в заголовке панели — ссылка на опубликованный сайт (рендерер e2e) */
     siteLink: page.getByRole('link', { name: new URL(urls.renderer).host }),

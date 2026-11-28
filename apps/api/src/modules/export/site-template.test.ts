@@ -369,7 +369,9 @@ describe('шаблоны сайта', () => {
     const siteId = await api.createSite()
     const site = await sitesRepo(api.db).find(siteId)
     if (!site) throw new Error('Не создан тестовый сайт')
-    expect((await setupChecklist(api.db, site, false)).map((item) => item.key)).toEqual([
+    const missing = async (smtp: boolean) =>
+      (await setupChecklist(api.db, site, smtp)).filter((item) => !item.done).map(({ key }) => key)
+    expect(await missing(false)).toEqual([
       'organization',
       'documents',
       'smtp',
@@ -404,7 +406,8 @@ describe('шаблоны сайта', () => {
         publishedTitle: slug,
       })
     }
-    expect(await setupChecklist(api.db, site, true)).toEqual([])
+    expect(await missing(true)).toEqual([])
+    expect((await setupChecklist(api.db, site, true)).every((item) => item.hint !== '')).toBe(true)
     expect(SiteTemplate.safeParse({ formatVersion: 100 }).success).toBe(false)
   })
 })

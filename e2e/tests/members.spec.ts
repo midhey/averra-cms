@@ -146,7 +146,7 @@ test('окно «Отключить» напоминает про токены �
     await expect(role).not.toContainText('Выпущен')
     await role.getByRole('radio', { name: /^Редактор/ }).check()
     await expect(role).toContainText('Выпущен им 1 токен для ИИ: он продолжит работать')
-    await expect(role).toContainText('отзовите его в «Установка → Доступ для ИИ»')
+    await expect(role).toContainText('отзовите его в «Разработка → Доступ для ИИ»')
     await role.getByRole('radio', { name: /^Владелец/ }).check()
     await expect(role).not.toContainText('Выпущен')
     await role.getByRole('button', { name: 'Отмена' }).click()
@@ -162,7 +162,7 @@ test('окно «Отключить» напоминает про токены �
     await row.getByRole('button', { name: `Отключить доступ: ${member.name}` }).click()
     const ask = confirmDialog(page)
     await expect(ask).toContainText('Выпущен им 1 токен для ИИ: он продолжит работать')
-    await expect(ask).toContainText('отзовите его в «Установка → Доступ для ИИ»')
+    await expect(ask).toContainText('отзовите его в «Разработка → Доступ для ИИ»')
     await ask.getByRole('button', { name: 'Оставить' }).click()
 
     // Токен отозван — напоминания нет

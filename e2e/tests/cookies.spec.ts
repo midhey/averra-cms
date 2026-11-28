@@ -154,9 +154,15 @@ test('экран «Cookie и согласие»: режим, вид, предп�
   page,
 }) => {
   await page.goto('/seo')
-  await page.getByRole('link', { name: 'Cookie и согласие' }).first().click()
+  await page
+    .getByRole('navigation', { name: 'Разделы SEO' })
+    .getByRole('link', { name: 'Cookie и согласие' })
+    .click()
   await expect(page).toHaveURL('/seo/cookies')
-  await expect(page.getByRole('heading', { level: 1, name: 'Cookie и согласие' })).toBeVisible()
+  await expect(page.getByRole('heading', { level: 1, name: 'SEO и аналитика' })).toBeVisible()
+  await expect(
+    page.getByRole('navigation', { name: 'Разделы SEO' }).locator('[aria-current="page"]'),
+  ).toHaveText('Cookie и согласие')
   // Без счётчиков уведомления на сайте нет — экран говорит об этом
   await expect(page.getByText('На сайте нет счётчиков — уведомления нет')).toBeVisible()
   await expect(page.getByRole('radio', { name: /Согласие до аналитики/ })).toBeChecked()
