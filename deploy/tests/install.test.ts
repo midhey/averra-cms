@@ -921,6 +921,15 @@ describe('дополнительные домены-редиректы (--redire
       expect(site).not.toContain('X-Robots-Tag')
     })
 
+    it('готовность API с базой наружу не отдаётся: только проверкам внутри сервера', () => {
+      const admin = text.slice(text.indexOf('{$ADMIN_DOMAIN} {'), text.indexOf('{$SITE_DOMAIN} {'))
+      const ready = admin.indexOf('handle /api/health/ready {')
+      expect(ready).toBeGreaterThan(-1)
+      expect(admin.slice(ready, admin.indexOf('}', ready))).toContain('respond 404')
+      // Раньше общего /api/*: Caddy выбирает первый подходящий handle
+      expect(ready).toBeLessThan(admin.indexOf('handle /api/* {'))
+    })
+
     it('скобки Caddyfile сбалансированы, блоков сайта три: админка, сайт, редиректы', () => {
       let depth = 0
       // Подстановки {$ИМЯ}, {uri}, {file.…} — не блоки

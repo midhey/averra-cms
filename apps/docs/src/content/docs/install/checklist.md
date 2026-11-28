@@ -178,8 +178,9 @@ Object Storage и два релиза подряд (например, `0.2.0` и
 55. «Скачать сайт архивом» открывается локально (`python -m http.server`) так же, как сайт;
     «Выгрузить все данные» — `site.json` с заявками и оригиналы картинок.
 56. Место на диске в «Состоянии» близко к `df -h /var/lib/docker /opt/averra`.
-57. `docker compose restart postgres` — API переживает, `/api/health/ready` снова 200. `reboot` —
-    всё поднимается само. Версии нет в `curl -s https://admin…/api/health/ready`.
+57. `docker compose restart postgres` — API переживает, `averra.sh status` снова зелёный. `reboot` —
+    всё поднимается само. Снаружи `curl -s -o /dev/null -w '%{http_code}' https://admin…/api/health/ready`
+    — 404: готовность базы видна только изнутри сервера.
 
 ## SEO и адреса без страницы
 
