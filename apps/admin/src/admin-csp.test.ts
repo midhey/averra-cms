@@ -21,8 +21,11 @@ describe('CSP админки', () => {
     expect(policy).not.toMatch(/\*|https?:\/\//)
   })
 
-  it('разрешает ранний inline-скрипт темы без ослабления политики рамок', () => {
-    expect(policy).not.toMatch(/(?:^|;)\s*(?:script-src(?:-elem)?|default-src)\s/)
-    expect(html.indexOf('averra-admin-theme')).toBeLessThan(html.indexOf('<body>'))
+  it('ранний скрипт темы — файлом, до тела документа, без inline', () => {
+    // Строгая script-src в Caddy не пускает inline: скрипт темы подключается файлом
+    expect(html).not.toMatch(/<script>(?!\s*<\/script>)/)
+    expect(html.indexOf('<script src="/theme-init.js"></script>')).toBeLessThan(
+      html.indexOf('<body>'),
+    )
   })
 })

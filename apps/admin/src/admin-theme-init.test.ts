@@ -2,8 +2,8 @@ import { readFileSync } from 'node:fs'
 import { runInNewContext } from 'node:vm'
 import { describe, expect, it } from 'vitest'
 
-const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8')
-const script = /<script>([\s\S]*?)<\/script>/u.exec(html)?.[1] ?? ''
+// Скрипт темы — файл public/theme-init.js: CSP админки запрещает inline-скрипты
+const script = readFileSync(new URL('../public/theme-init.js', import.meta.url), 'utf8')
 
 function bootDocument() {
   const scheme = { content: 'light' }

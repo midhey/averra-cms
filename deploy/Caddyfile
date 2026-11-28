@@ -72,6 +72,11 @@
 		# по пути /index.html: header выполняется раньше try_files и видит исходный путь (/, /sites/…).
 		# Иначе после обновления браузер держал бы старый index.html со ссылками на удалённые ассеты
 		header Cache-Control "no-cache"
+		# CSP самой админки. Скрипты — только файлами с этого же домена (скрипт темы — public/theme-init.js,
+		# без inline). Стили — с 'unsafe-inline': React ставит style-атрибуты. Шрифты — свои (@fontsource
+		# в сборке). Рамки — только свои (предпросмотр — srcdoc), как в meta в index.html.
+		# Предпросмотр — отдельный блок /preview/* без этой политики
+		header Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; font-src 'self' data:; connect-src 'self'; frame-src 'self'; frame-ancestors 'self'; object-src 'none'; base-uri 'self'; form-action 'self'"
 		# Адреса экранов админки (/sites/…) — это index.html: маршруты решает сама админка
 		try_files {path} /index.html
 		file_server

@@ -1144,6 +1144,27 @@ describe('Caddyfile: кеш', () => {
     expect(siteBlock('{$ADMIN_DOMAIN}')).not.toMatch(/header \/index\.html/)
   })
 
+  it('админка: CSP страницы — скрипты только свои, без inline; рамки и объекты — свои или нет', () => {
+    const spa = handles(siteBlock('{$ADMIN_DOMAIN}')).find((branch) => branch.matcher === '')
+    const policy = /header Content-Security-Policy "([^"]+)"/.exec(spa?.body ?? '')?.[1] ?? ''
+    const directives = new Map(
+      policy.split(';').map((part) => {
+        const [name = '', ...values] = part.trim().split(/\s+/)
+        return [name, values] as const
+      }),
+    )
+    expect(directives.get('script-src')).toEqual(["'self'"])
+    expect(directives.get('object-src')).toEqual(["'none'"])
+    expect(directives.get('frame-src')).toEqual(["'self'"])
+    expect(directives.get('frame-ancestors')).toEqual(["'self'"])
+    expect(policy).not.toMatch(/\*|https?:\/\//)
+    // Предпросмотр — отдельный блок без этой политики (свои скрипты и srcdoc-рамки)
+    const preview = handles(siteBlock('{$ADMIN_DOMAIN}')).find(
+      (branch) => branch.matcher === '/preview/*',
+    )
+    expect(preview?.body).not.toContain('Content-Security-Policy')
+  })
+
   it('админка: ассеты — immutable и без try_files (нет файла — 404, а не index.html)', () => {
     const assets = handles(siteBlock('{$ADMIN_DOMAIN}')).find(
       (branch) => branch.matcher === '/assets/*',
