@@ -160,6 +160,7 @@ function CourseResults() {
 }
 
 function Backup() {
+  const { studentId } = useStudent()
   const [incoming, setIncoming] = useState<StudentState>()
   const [status, setStatus] = useState('')
 
@@ -183,8 +184,9 @@ function Backup() {
     <section className={styles.panel} aria-labelledby="learn-backup">
       <h2 id="learn-backup">Резервная копия</h2>
       <p>
-        Прогресс и словарь хранятся в этом браузере. Скачай копию, чтобы перенести их на другое
-        устройство.
+        {studentId
+          ? 'Копия содержит прогресс и словарь из этого браузера. Полный экспорт доступен в аккаунте.'
+          : 'Прогресс и словарь хранятся в этом браузере. Скачай копию, чтобы перенести их на другое устройство.'}
       </p>
       <div className={styles.row}>
         <button
@@ -201,16 +203,18 @@ function Backup() {
         >
           Скачать прогресс
         </button>
-        <label className={styles.field}>
-          Выбрать JSON{' '}
-          <input
-            type="file"
-            accept="application/json,.json"
-            onChange={(event) => void chooseFile(event)}
-          />
-        </label>
+        {!studentId && (
+          <label className={styles.field}>
+            Выбрать JSON{' '}
+            <input
+              type="file"
+              accept="application/json,.json"
+              onChange={(event) => void chooseFile(event)}
+            />
+          </label>
+        )}
       </div>
-      {incoming && (
+      {!studentId && incoming && (
         <div className={styles.row}>
           <button
             className={styles.primary}

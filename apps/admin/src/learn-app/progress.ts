@@ -1,14 +1,18 @@
+import { learnPassScore } from '@averra/schema'
 import type { CourseOutline, PublishedLesson } from './api'
 import { daysBetween } from './dates'
 import { cardKey, type Grade, newCard, review } from './srs'
 import type { CourseProgress, PlacementResult, SrsCard, StudentState } from './state-schema'
 
-export const passScore = 0.6
+export const passScore = learnPassScore
 const xp = { exercise: 2, lesson: 10, perfect: 5, test: 20, review: 1 }
 const emptyCourse: CourseProgress = { lessons: {}, certificates: {}, placement: null }
 
 type CourseModule = CourseOutline['modules'][number]
 type LessonEntry = CourseOutline['units'][number]['lessons'][number]
+
+export const lessonIsOpen = (entry: LessonEntry) =>
+  entry.access === 'free' || entry.granted === true
 
 export function courseProgress(state: StudentState, slug: string) {
   return Object.hasOwn(state.courses, slug) ? (state.courses[slug] ?? emptyCourse) : emptyCourse
@@ -29,7 +33,7 @@ export function lessonsProgress(lessons: LessonEntry[], progress: CourseProgress
   return {
     done: lessons.filter(passed).length,
     total: lessons.length,
-    next: lessons.find((lesson) => lesson.access === 'free' && !passed(lesson)),
+    next: lessons.find((lesson) => lessonIsOpen(lesson) && !passed(lesson)),
   }
 }
 

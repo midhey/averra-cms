@@ -6,23 +6,24 @@ import { useCourse } from './CoursePage'
 import { dayKey } from './dates'
 import styles from './learn.module.scss'
 import { LearnLink } from './navigation'
-import { completeLesson } from './progress'
-import { studentStore } from './student-store'
+import { completeLesson, lessonIsOpen } from './progress'
+import { studentStore, useStudent } from './student-store'
 import { LoadFailure, LockIcon, Meter, NotFound, Pending, usePageTitle } from './View'
 
 export function LessonPage({ id }: { id: string }) {
   const course = useCourse()
+  const { studentId } = useStudent()
   const unit = course.units.find((unit) => unit.lessons.some((entry) => entry.id === id))
   const entry = unit?.lessons.find((entry) => entry.id === id)
   const lesson = useQuery({
-    ...learnQueries.lesson(course.slug, id),
-    enabled: entry?.access === 'free',
+    ...learnQueries.lesson(course.slug, id, entry?.access === 'locked' ? studentId : undefined),
+    enabled: Boolean(entry && (entry.access === 'free' || studentId)),
   })
   usePageTitle(entry?.title ?? 'Урок')
   if (!entry) return <NotFound />
 
   const locked =
-    entry.access === 'locked' ||
+    (entry.access === 'locked' && !studentId) ||
     (lesson.error instanceof LearnRequestError && lesson.error.status === 403)
   return (
     <div className={styles.stack}>
@@ -39,26 +40,22 @@ export function LessonPage({ id }: { id: string }) {
           </span>
           <h1>{entry.title}</h1>
           <p>Урок откроется, когда преподаватель даст доступ.</p>
-          <div className={styles.row}>
-            <button
-              className={styles.button}
-              type="button"
-              disabled
-              aria-describedby="learn-login-hint"
-            >
-              Войти
-            </button>
-            <span id="learn-login-hint" className={styles.muted}>
-              Вход для учеников появится позже.
-            </span>
-          </div>
+          {!studentId && (
+            <LearnLink to="/login" className={styles.button}>
+              Войти в кабинет
+            </LearnLink>
+          )}
         </section>
       ) : lesson.error ? (
         <LoadFailure error={lesson.error} retry={() => void lesson.refetch()} />
       ) : !lesson.data || (lesson.isFetching && !lesson.isFetchedAfterMount) ? (
         <Pending />
       ) : (
-        <LessonAttempt key={`${course.slug}/${id}`} course={course} lesson={lesson.data} />
+        <LessonAttempt
+          key={`${studentId ?? 'guest'}/${course.slug}/${id}`}
+          course={course}
+          lesson={lesson.data}
+        />
       )}
     </div>
   )
@@ -91,7 +88,7 @@ function LessonAttempt({ course, lesson }: { course: CourseOutline; lesson: Publ
   if (score !== undefined) {
     const entries = course.units.flatMap((unit) => unit.lessons)
     const index = entries.findIndex((entry) => entry.id === lesson.id)
-    const next = entries.slice(index + 1).find((entry) => entry.access === 'free')
+    const next = entries.slice(index + 1).find(lessonIsOpen)
     return (
       <section className={styles.panel}>
         <h1 ref={summary} tabIndex={-1}>
@@ -141,9 +138,24 @@ function LessonAttempt({ course, lesson }: { course: CourseOutline; lesson: Publ
       <LessonPlayer
         key={attempt}
         lesson={lesson}
-        onChecked={(result) =>
+        onChecked={(result) => {
           setResults((previous) => ({ ...previous, [result.exerciseId]: result }))
-        }
+          if (result.status !== 'skipped')
+            studentStore.update(
+              (state) => state,
+              [
+                {
+                  id: crypto.randomUUID(),
+                  course: course.slug,
+                  lesson: lesson.id,
+                  exercise: result.exerciseId,
+                  answer: result.answer,
+                  correct: result.status === 'correct',
+                  answeredAt: new Date().toISOString(),
+                },
+              ],
+            )
+        }}
       />
       <div className={styles.row}>
         <button

@@ -1,0 +1,116 @@
+import type { LearnCourseDetails, LearnSyncBatch, LearnSyncSnapshot } from './student'
+
+const oneDayMs = 86_400_000
+
+function firstDay(previous: string | undefined, day: string) {
+  return previous && previous < day ? previous : day
+}
+
+export function mergeLearnCourse(previous: LearnCourseDetails, incoming: LearnCourseDetails) {
+  const certificates = { ...previous.certificates }
+  for (const [key, day] of Object.entries(incoming.certificates)) {
+    certificates[key] = firstDay(certificates[key], day)
+  }
+  const placement =
+    incoming.placement &&
+    (!previous.placement || incoming.placement.takenAt >= previous.placement.takenAt)
+      ? incoming.placement
+      : previous.placement
+  return { certificates, placement }
+}
+
+function activityStreak(activity: Record<string, number>, best: number) {
+  const days = Object.keys(activity)
+    .filter((day) => (activity[day] ?? 0) > 0)
+    .sort()
+  let current = 0
+  let lastDay: string | null = null
+  for (const day of days) {
+    current = lastDay && Date.parse(day) - Date.parse(lastDay) === oneDayMs ? current + 1 : 1
+    best = Math.max(best, current)
+    lastDay = day
+  }
+  return { current, best, lastDay }
+}
+
+export function applyLearnBatch(
+  snapshot: LearnSyncSnapshot,
+  batch: LearnSyncBatch,
+): LearnSyncSnapshot {
+  const { stats } = batch
+  const { state } = snapshot
+  const courses = { ...state.courses }
+  for (const { course, ...details } of batch.courses ?? []) {
+    const previous = (Object.hasOwn(courses, course) ? courses[course] : undefined) ?? {
+      lessons: {},
+      certificates: {},
+      placement: null,
+    }
+    courses[course] = { lessons: previous.lessons, ...mergeLearnCourse(previous, details) }
+  }
+  for (const { course, lesson, score, completedAt } of batch.lessons ?? []) {
+    const progress = (Object.hasOwn(courses, course) ? courses[course] : undefined) ?? {
+      lessons: {},
+      certificates: {},
+      placement: null,
+    }
+    const previous = progress.lessons[lesson]
+    courses[course] = {
+      ...progress,
+      lessons: {
+        ...progress.lessons,
+        [lesson]: {
+          score: Math.max(previous?.score ?? 0, score),
+          completedAt: firstDay(previous?.completedAt, completedAt),
+        },
+      },
+    }
+  }
+
+  const vocab = { ...state.vocab }
+  const vocabUpdatedAt = { ...snapshot.vocabUpdatedAt }
+  for (const { key, card, updatedAt } of batch.vocab ?? []) {
+    if (Object.hasOwn(vocabUpdatedAt, key) && updatedAt <= (vocabUpdatedAt[key] ?? '')) continue
+    Object.defineProperty(vocabUpdatedAt, key, {
+      value: updatedAt,
+      enumerable: true,
+      configurable: true,
+      writable: true,
+    })
+    if (card)
+      Object.defineProperty(vocab, key, {
+        value: card,
+        enumerable: true,
+        configurable: true,
+        writable: true,
+      })
+    else delete vocab[key]
+  }
+
+  const activity = { ...state.activity }
+  for (const [day, xp] of stats?.activity ?? []) activity[day] = (activity[day] ?? 0) + xp
+  const achievements = { ...state.achievements }
+  for (const [key, day] of stats?.achievements ?? [])
+    achievements[key] = firstDay(achievements[key], day)
+  const goal = stats?.dailyGoal
+  const name = stats?.name
+  const newGoal = goal && goal.updatedAt > (snapshot.dailyGoalUpdatedAt ?? '')
+  const newName = name && name.updatedAt > (snapshot.nameUpdatedAt ?? '')
+
+  return {
+    state: {
+      ...state,
+      courses,
+      vocab,
+      xp: state.xp + (stats?.xp ?? 0),
+      activity,
+      streak: activityStreak(activity, Math.max(state.streak.best, stats?.bestStreak ?? 0)),
+      achievements,
+      dailyGoal: newGoal ? goal.value : state.dailyGoal,
+      name: newName ? name.value : state.name,
+    },
+    vocabUpdatedAt,
+    dailyGoalUpdatedAt: newGoal ? goal.updatedAt : snapshot.dailyGoalUpdatedAt,
+    nameUpdatedAt: newName ? name.updatedAt : snapshot.nameUpdatedAt,
+  }
+}

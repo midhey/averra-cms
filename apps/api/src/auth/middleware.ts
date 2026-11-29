@@ -65,10 +65,19 @@ const publicJsonRoutes = [
 ]
 
 const learnRoutes = /^\/api\/(?:learn|sites\/[^/]+\/learn)(?:\/|$)/
+const learnAppPath = /^\/api\/learn\/app(?:\/|$)/
 const publicLearnRoutes = [
   /^\/api\/learn\/app\/theme$/,
   /^\/api\/learn\/app\/courses(?:\/[^/]+(?:\/lessons\/[^/]+|\/placement)?)?$/,
 ]
+
+function isStudentRoute(method: string, path: string) {
+  if (method === 'GET' || method === 'HEAD')
+    return /^\/api\/learn\/app\/me\/(state|export)$/.test(path)
+  if (method === 'POST')
+    return /^\/api\/learn\/app\/(auth\/(request|verify)|me\/(sync|logout))$/.test(path)
+  return method === 'DELETE' && path === '/api/learn/app/me/account'
+}
 
 export const PUBLIC_JSON_REQUESTS_PER_IP = { max: 120, windowMs: 60_000 } as const
 
@@ -129,6 +138,11 @@ export function authenticate({ db, auth, trustedOrigins, learnEnabled }: Authent
       return next()
     }
 
+    // Кабинет проверяет свою сессию и Origin в student-routes, до авторизации админки не доходит.
+    if (learnAppPath.test(path)) {
+      return isStudentRoute(method, path) ? next() : c.json(unauthorized(), 401)
+    }
+
     const authorization = c.req.header('authorization')
     if (authorization !== undefined && /^bearer\s/i.test(authorization)) {
       // С неверным токеном на cookie не откатываемся: программа должна узнать, что токен плох
@@ -182,7 +196,11 @@ export function requireSite(db: Db, permission: Permission) {
     const role = siteId === undefined ? undefined : await siteRoleOf(db, c.var.actor, siteId)
     if (!role) return c.json(notFound('Сайт не найден'), 404)
     if (c.var.actor.kind === 'token' && personalData.has(permission)) {
-      return c.json(forbidden(TOKEN_PERSONAL_DATA_MESSAGE), 403)
+      const message =
+        permission === 'learn.students'
+          ? forbiddenMessages[permission]
+          : TOKEN_PERSONAL_DATA_MESSAGE
+      return c.json(forbidden(message), 403)
     }
     const deniedToToken = tokenDenied[permission]
     if (c.var.actor.kind === 'token' && deniedToToken) return c.json(forbidden(deniedToToken), 403)

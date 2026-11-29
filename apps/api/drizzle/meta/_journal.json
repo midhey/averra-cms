@@ -232,6 +232,13 @@
       "when": 1795961955614,
       "tag": "0032_learn_courses",
       "breakpoints": true
+    },
+    {
+      "idx": 33,
+      "version": "7",
+      "when": 1795968997590,
+      "tag": "0033_learn_students",
+      "breakpoints": true
     }
   ]
 }

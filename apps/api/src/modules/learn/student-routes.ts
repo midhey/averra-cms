@@ -1,0 +1,240 @@
+import {
+  LearnCodeVerification,
+  LearnEmailRequest,
+  LearnSessionAction,
+  type LearnStudentProfile,
+  LearnSyncRequest,
+  learnBatchBytes,
+  legalPages,
+} from '@averra/schema'
+import { getIP } from 'better-auth/api'
+import { type Context, Hono } from 'hono'
+import { bodyLimit } from 'hono/body-limit'
+import { createMiddleware } from 'hono/factory'
+import { forbidden, notFound, unauthorized } from '../../auth/middleware'
+import type { Db } from '../../db/client'
+import { mailboxKey } from '../../mail/mailbox-key'
+import { createRateLimiter, type RateLimiter } from '../../rate-limit'
+import { validate, validationError } from '../../validate'
+import type { MailDeps } from '../mail/routes'
+import { readStoredSettings } from '../settings/read'
+import { effectiveSiteUrl } from '../settings/repo'
+import { sitesRepo } from '../sites/repo'
+import { learnProgressRepo } from './progress-repo'
+import { deleteLearnStudent, type LearnAuth } from './student-auth'
+
+export function learnPolicyUrl(site: { settings: unknown }, siteUrl: string | undefined) {
+  const settings = readStoredSettings(site.settings)
+  const url = effectiveSiteUrl(settings, siteUrl)
+  return url
+    ? new URL(`/${settings.cookies.policyPage || legalPages.privacy.slug}`, url).href
+    : null
+}
+
+export type LearnStudentDeps = {
+  db: Db
+  learnAuth?: LearnAuth
+  attemptRetentionDays: number
+  siteUrl?: string
+  mail: MailDeps
+}
+
+type StudentEnv = { Variables: { student: LearnStudentProfile; siteId: string } }
+
+export const learnRequestCodeLimits = { ip: 10, email: 3, windowMs: 15 * 60_000 } as const
+export const learnVerifyCodeLimits = { ip: 30, email: 15, windowMs: 10 * 60_000 } as const
+
+function otpLimits(options: { ip: number; email: number; windowMs: number }) {
+  return {
+    ip: createRateLimiter({ max: options.ip, windowMs: options.windowMs }),
+    email: createRateLimiter({ max: options.email, windowMs: options.windowMs }),
+  }
+}
+
+function rateLimited(c: Context, limiter: RateLimiter, key: string) {
+  const result = limiter.take(key)
+  if (result.allowed) return undefined
+  c.header('Retry-After', String(Math.max(1, Math.ceil(result.retryAfterMs / 1000))))
+  return c.json(
+    { error: { code: 'rate_limited', message: 'Слишком много запросов. Повторите попытку позже' } },
+    429,
+  )
+}
+
+export function learnStudentRoutes({
+  db,
+  learnAuth,
+  siteUrl,
+  attemptRetentionDays,
+  mail,
+}: LearnStudentDeps) {
+  const sites = sitesRepo(db)
+  const progress = learnProgressRepo(db, attemptRetentionDays)
+  const send = otpLimits(learnRequestCodeLimits)
+  const verify = otpLimits(learnVerifyCodeLimits)
+  const sync = createRateLimiter({ max: 240, windowMs: 60_000 })
+  const limitBody = (maxSize: number) =>
+    bodyLimit({
+      maxSize,
+      onError: (c) =>
+        c.json({ error: { code: 'too_large', message: 'Пакет данных слишком большой' } }, 413),
+    })
+  // Для записи проверяем точный Origin, чтобы соседний поддомен тоже не мог действовать за ученика.
+  const origin = createMiddleware<StudentEnv>(async (c, next) => {
+    if (!learnAuth) return c.json(notFound('Вход в кабинет недоступен'), 404)
+    if (c.req.header('origin') !== learnAuth.origin) {
+      return c.json(forbidden('Запрос пришёл не из кабинета ученика'), 403)
+    }
+    return next()
+  })
+  const ipLimit = (limit: RateLimiter) =>
+    createMiddleware<StudentEnv>(
+      async (c, next) => rateLimited(c, limit, getIP(c.req.raw, {}) ?? 'no-trusted-ip') ?? next(),
+    )
+  const privateResponse = createMiddleware<StudentEnv>((c, next) => {
+    c.header('Cache-Control', 'private, no-store')
+    return next()
+  })
+  function setStudentCookie(c: Context, cookie?: string) {
+    if (!cookie) return
+    c.header('Set-Cookie', cookie)
+    // Caddy восстанавливает только эту cookie, отбрасывая Set-Cookie апстрима.
+    if (cookie.startsWith('__Host-')) c.header('X-Averra-Learn-Session', cookie)
+  }
+
+  return new Hono<StudentEnv>()
+    .use('/auth/*', privateResponse)
+    .use('/me/*', privateResponse)
+    .post(
+      '/auth/request',
+      origin,
+      ipLimit(send.ip),
+      limitBody(8192),
+      validate('json', LearnEmailRequest),
+      async (c) => {
+        if (!learnAuth) return c.json(notFound('Вход в кабинет недоступен'), 404)
+        const { email } = c.req.valid('json')
+        const limited = rateLimited(c, send.email, mailboxKey(email))
+        if (limited) return limited
+        const site = await sites.installationSite()
+        if (!site) return c.json(notFound('Сайт не найден'), 404)
+        if (!mail.runtime.status().enabled) {
+          return c.json(
+            { error: { code: 'mail_disabled', message: 'Вход по почте временно недоступен' } },
+            503,
+          )
+        }
+        await learnAuth.requestCode(site, email)
+        mail.wake()
+        return c.json({ ok: true }, 200)
+      },
+    )
+    .post(
+      '/auth/verify',
+      origin,
+      ipLimit(verify.ip),
+      limitBody(8192),
+      validate('json', LearnCodeVerification),
+      async (c) => {
+        if (!learnAuth) return c.json(notFound('Вход в кабинет недоступен'), 404)
+        const input = c.req.valid('json')
+        const limited = rateLimited(c, verify.email, mailboxKey(input.email))
+        if (limited) return limited
+        const site = await sites.installationSite()
+        if (!site) return c.json(notFound('Сайт не найден'), 404)
+        const policy = learnPolicyUrl(site, siteUrl)
+        const result = await learnAuth.verifyCode(site, policy, input, c.req.raw)
+        if (result.status === 'invalid')
+          return c.json(
+            validationError([
+              {
+                path: 'code',
+                message: 'Код неверен или истёк. Запросите новый код при необходимости',
+              },
+            ]),
+            400,
+          )
+        if (result.status === 'consent') {
+          if (!policy)
+            return c.json(
+              {
+                error: {
+                  code: 'policy_missing',
+                  message: 'На сайте пока недоступна политика обработки персональных данных',
+                },
+              },
+              503,
+            )
+          return c.json(
+            validationError([
+              {
+                path: 'consent',
+                message: 'Для первого входа нужно согласие на обработку персональных данных',
+              },
+            ]),
+            400,
+          )
+        }
+        setStudentCookie(c, result.cookie)
+        return c.json(result.profile, 200)
+      },
+    )
+    .use('/me/*', async (c, next) => {
+      if (!learnAuth) return c.json(unauthorized(), 401)
+      const site = await sites.installationSite()
+      const student = site && (await learnAuth.student(c.req.raw, site.id))
+      if (!site || !student) return c.json(unauthorized(), 401)
+      c.set('student', student)
+      c.set('siteId', site.id)
+      return next()
+    })
+    .get('/me/state', async (c) => {
+      const state = await progress.state(c.var.siteId, c.var.student.id)
+      return state ? c.json(state, 200) : c.json(unauthorized(), 401)
+    })
+    .post(
+      '/me/sync',
+      origin,
+      limitBody(learnBatchBytes),
+      validate('json', LearnSyncRequest),
+      async (c) => {
+        const { studentId, batch } = c.req.valid('json')
+        if (studentId !== c.var.student.id)
+          return c.json(unauthorized('Войдите в нужный аккаунт ученика'), 401)
+        const limited = rateLimited(c, sync, c.var.student.id)
+        if (limited) return limited
+        const stored = await progress.sync(c.var.siteId, studentId, batch)
+        return stored ? c.json({ ok: true }, 200) : c.json(unauthorized(), 401)
+      },
+    )
+    .get('/me/export', async (c) => {
+      const data = await progress.export(c.var.siteId, c.var.student.id)
+      if (!data) return c.json(unauthorized(), 401)
+      c.header('Content-Disposition', 'attachment; filename="averra-learn.json"')
+      return c.json(data, 200)
+    })
+    .post(
+      '/me/logout',
+      origin,
+      limitBody(8192),
+      validate('json', LearnSessionAction),
+      async (c) => {
+        if (c.req.valid('json').studentId !== c.var.student.id) return c.json(unauthorized(), 401)
+        setStudentCookie(c, await learnAuth?.signOut(c.req.raw))
+        return c.json({ ok: true }, 200)
+      },
+    )
+    .delete(
+      '/me/account',
+      origin,
+      limitBody(8192),
+      validate('json', LearnSessionAction),
+      async (c) => {
+        if (c.req.valid('json').studentId !== c.var.student.id) return c.json(unauthorized(), 401)
+        if (!(await deleteLearnStudent(db, c.var.siteId, c.var.student.id)))
+          return c.json(unauthorized(), 401)
+        setStudentCookie(c, await learnAuth?.signOut(c.req.raw))
+        return c.json({ ok: true }, 200)
+      },
+    )
+}

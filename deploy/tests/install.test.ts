@@ -1026,7 +1026,7 @@ describe('домен кабинета ученика', () => {
     expect(existsSync(dir)).toBe(false)
   })
 
-  it('Caddy отдаёт только точку входа Learn и публичный API без сессии', () => {
+  it('Caddy изолирует кабинет ученика и передаёт только его cookie', () => {
     const caddyfile = readFileSync(fileURLToPath(new URL('../Caddyfile', import.meta.url)), 'utf8')
     const block =
       /^\{\$LEARN_DOMAIN:http:\/\/learn-none\.invalid\} \{\n([\s\S]*?)\n\}/m.exec(caddyfile)?.[1] ??
@@ -1040,9 +1040,28 @@ describe('домен кабинета ученика', () => {
     expect(block).toContain("frame-ancestors 'none'")
     expect(block).toContain('@otherApi path /api /api/*')
     expect(block).toMatch(/handle @otherApi \{\s*respond 404/)
-    expect(block).toMatch(
-      /handle \/api\/learn\/app\/\* \{\s*reverse_proxy api:4000 \{\s*header_up -Cookie\s*header_up -Authorization\s*header_down -Set-Cookie/,
+    expect(block).toContain(
+      'path_regexp ^/api/learn/app/(?:me/(?:state|sync|export|logout|account)|courses/',
     )
+    expect(block).toContain(
+      'header_regexp learn_student Cookie `(?:^|;[ \\t]*)(__Host-averra_learn_session=',
+    )
+    expect(block).toMatch(
+      /vars @learnerCookie learn_cookie \{re\.learn_student\.1\}\s*request_header -Cookie\s*request_header @hasLearnerCookie Cookie \{http\.vars\.learn_cookie\}/,
+    )
+    expect(block).toMatch(
+      /handle \/api\/learn\/app\/\* \{\s*reverse_proxy api:4000 \{\s*header_up -Authorization\s*header_down -Set-Cookie\s*header_down -X-Averra-Learn-Session/,
+    )
+    expect(block).toContain(
+      '@learnCookieWrites path /api/learn/app/auth/verify /api/learn/app/me/logout /api/learn/app/me/account',
+    )
+    expect(block).toContain(
+      '@learnerSession header X-Averra-Learn-Session __Host-averra_learn_session=*',
+    )
+    expect(block).toContain(
+      'header @learnCookieWrites Set-Cookie {rp.header.X-Averra-Learn-Session}',
+    )
+    expect(block).toContain('exclude Set-Cookie X-Averra-Learn-Session')
     expect(block.match(/reverse_proxy/g)).toHaveLength(1)
     expect(block).toContain('rewrite * /learn.html')
     expect(block).not.toContain('try_files {path}')
@@ -1052,6 +1071,7 @@ describe('домен кабинета ученика', () => {
     )
     expect(admin).toContain('@learnFiles path /learn.html /learn-sw.js')
     expect(admin).toMatch(/handle @learnFiles \{\s*respond 404/)
+    expect(admin).toMatch(/handle \/api\/learn\/app\/\* \{\s*respond 404/)
     for (const file of [composeFile, externalComposeFile]) {
       const text = readFileSync(file, 'utf8')
       expect(text).toContain(`LEARN_ENABLED: \${LEARN_ENABLED:-false}`)

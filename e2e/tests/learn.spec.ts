@@ -22,7 +22,7 @@ test('ученик без входа проходит урок, сохраняе
 
   await page.getByRole('link', { name: /Разговор в классе.*Закрыт/ }).click()
   await expect(page.getByText('Урок откроется, когда преподаватель даст доступ.')).toBeVisible()
-  await expect(page.getByRole('button', { name: 'Войти' })).toBeDisabled()
+  await expect(page.getByRole('link', { name: 'Войти в кабинет' })).toBeVisible()
   await expect(page.getByText('Текст закрытого задания')).toHaveCount(0)
   const locked = await request.get('/api/learn/app/courses/e2e-english/lessons/locked')
   expect(locked.status()).toBe(403)

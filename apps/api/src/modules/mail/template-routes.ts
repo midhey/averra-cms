@@ -19,7 +19,9 @@ const Params = z.object({ template: z.string() })
 const SiteParams = z.object({ siteId: Uuid() })
 
 /** Один редактор для двух уровней; установка никогда не доступна токену */
-export function mailTemplateRoutes(db: Db, scope: 'site' | 'installation') {
+export function mailTemplateRoutes(db: Db, scope: 'site' | 'installation', learnEnabled = false) {
+  const available = (definition: { id: string; scope: 'site' | 'installation' }) =>
+    definition.scope === scope && (learnEnabled || !definition.id.startsWith('learn-'))
   const access = (publish = false) =>
     scope === 'site'
       ? requireSite(db, publish ? 'mail.templates' : 'mail.templates.draft')
@@ -38,7 +40,7 @@ export function mailTemplateRoutes(db: Db, scope: 'site' | 'installation') {
         .where(templateScope(siteIdOf(c.req.param('siteId'))))
       return c.json(
         Object.values(mailTemplates)
-          .filter((definition) => definition.scope === scope)
+          .filter(available)
           .map((definition) => {
             const row = rows.find((row) => row.template === definition.id)
             const editable = definition as EditableTemplate
@@ -68,13 +70,13 @@ export function mailTemplateRoutes(db: Db, scope: 'site' | 'installation') {
     .use('/:template', validate('param', Params))
     .use('/:template/*', async (c, next) => {
       const id = MailTemplateId.safeParse(c.req.param('template'))
-      if (!id.success || mailTemplates[id.data].scope !== scope)
+      if (!id.success || !available(mailTemplates[id.data]))
         return c.json(notFound('Шаблон письма не найден'), 404)
       return next()
     })
     .use('/:template', async (c, next) => {
       const id = MailTemplateId.safeParse(c.req.param('template'))
-      if (!id.success || mailTemplates[id.data].scope !== scope)
+      if (!id.success || !available(mailTemplates[id.data]))
         return c.json(notFound('Шаблон письма не найден'), 404)
       return next()
     })

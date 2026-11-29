@@ -36,6 +36,12 @@
 	handle /api/health/ready {
 		respond 404
 	}
+	handle /api/learn/app {
+		respond 404
+	}
+	handle /api/learn/app/* {
+		respond 404
+	}
 
 	handle /api/* {
 		# Caddy передаёт API настоящий Host и ставит X-Forwarded-For адресом клиента: присланный
@@ -175,13 +181,31 @@
 	@disabled host learn-none.invalid
 	@otherApi path /api /api/*
 	@learnFiles path /learn.html /learn-sw.js /learn.webmanifest /learn-icon-192.png /learn-icon-512.png
+	@learnerCookie {
+		path_regexp ^/api/learn/app/(?:me/(?:state|sync|export|logout|account)|courses/[a-z0-9-]+(?:/lessons/[a-z0-9-]+)?)$
+		header_regexp learn_student Cookie `(?:^|;[ \t]*)(__Host-averra_learn_session=[a-zA-Z0-9.%_~+/=-]+)(?:;|$)`
+	}
+	@hasLearnerCookie vars_regexp learn_cookie .+
+	@learnCookieWrites path /api/learn/app/auth/verify /api/learn/app/me/logout /api/learn/app/me/account
 	route {
 		respond @disabled 404
+		# Сохраняем одну cookie по точному имени, даже если браузер прислал другие.
+		vars @learnerCookie learn_cookie {re.learn_student.1}
+		request_header -Cookie
+		request_header @hasLearnerCookie Cookie {http.vars.learn_cookie}
 		handle /api/learn/app/* {
 			reverse_proxy api:4000 {
-				header_up -Cookie
 				header_up -Authorization
 				header_down -Set-Cookie
+				header_down -X-Averra-Learn-Session
+				@learnerSession header X-Averra-Learn-Session __Host-averra_learn_session=*
+				handle_response @learnerSession {
+					header @learnCookieWrites Set-Cookie {rp.header.X-Averra-Learn-Session}
+					copy_response_headers {
+						exclude Set-Cookie X-Averra-Learn-Session
+					}
+					copy_response
+				}
 			}
 		}
 		handle @otherApi {

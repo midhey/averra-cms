@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from 'react'
+import { createAccountStore, isAccountKey } from './account-store'
 import { initialState, StudentState } from './state-schema'
 
 export const storageKey = 'averra-learn:v1'
@@ -50,10 +51,13 @@ export function createStudentStore(storage: () => Pick<Storage, 'getItem' | 'set
   }
 }
 
-export const studentStore = createStudentStore(() => window.localStorage)
+const anonymous = createStudentStore(() => window.localStorage)
+export const studentStore = createAccountStore(() => window.localStorage, anonymous)
+anonymous.subscribe(studentStore.refresh)
 if (typeof window !== 'undefined') {
   window.addEventListener('storage', (event) => {
-    if (event.key === storageKey || event.key === null) studentStore.refresh()
+    if (event.key === storageKey || event.key === null) anonymous.refresh()
+    if (isAccountKey(event.key)) studentStore.refresh()
   })
 }
 

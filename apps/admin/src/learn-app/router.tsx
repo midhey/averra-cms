@@ -1,5 +1,6 @@
 import { createRootRoute, createRoute, createRouter } from '@tanstack/react-router'
 import type { ReactElement } from 'react'
+import { LoginPage, ProfilePage } from './AccountPage'
 import { CertificatePage } from './CertificatePage'
 import { CatalogPage, CourseOutlet, CoursePage } from './CoursePage'
 import { LearnLayout } from './LearnLayout'
@@ -45,6 +46,8 @@ const progress = createRoute({
   path: 'progress',
   component: ProgressPage,
 })
+const login = createRoute({ getParentRoute: () => root, path: 'login', component: LoginPage })
+const profile = createRoute({ getParentRoute: () => root, path: 'profile', component: ProfilePage })
 
 export const router = createRouter({
   routeTree: root.addChildren([
@@ -52,6 +55,8 @@ export const router = createRouter({
     course.addChildren([outline, lesson, placement, result, certificate]),
     vocab,
     progress,
+    login,
+    profile,
   ]),
   basepath: import.meta.env.DEV ? '/learn.html' : '/',
   scrollRestoration: true,

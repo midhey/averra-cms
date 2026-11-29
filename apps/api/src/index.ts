@@ -24,6 +24,8 @@ import { sharpIcons } from './media/sharp-favicon'
 import { sharpProcessor } from './media/sharp-processor'
 import { invitationsRepo } from './modules/invitations/repo'
 import { leadsRepo } from './modules/leads/repo'
+import { learnProgressRepo } from './modules/learn/progress-repo'
+import { createLearnAuth, deriveLearnSecret } from './modules/learn/student-auth'
 import { sitesRepo } from './modules/sites/repo'
 import { collectStatus } from './modules/status/service'
 import { createChannels } from './notifications/channels'
@@ -110,6 +112,15 @@ const mailSettings = {
   maxAttempts: config.mail.maxAttempts,
   retentionDays: config.mail.retentionDays,
 }
+const learnAuth =
+  config.LEARN_ENABLED && config.learnLoginUrl
+    ? createLearnAuth(db, {
+        origin: new URL(config.learnLoginUrl).origin,
+        loginUrl: config.learnLoginUrl,
+        secure: config.learnLoginUrl.startsWith('https:'),
+        secret: await deriveLearnSecret(config.AUTH_SECRET),
+      })
+    : undefined
 // Закрытые приглашения (в них адрес человека) живут столько же, сколько письма, а заявки —
 // столько, сколько задано у их сайта (lead_retention_days)
 const mailWorker = startMailWorker({
@@ -120,6 +131,12 @@ const mailWorker = startMailWorker({
   cleanupAlso: [
     { what: 'приглашения', run: (before) => invitationsRepo(db).cleanup(before) },
     { what: 'заявки', run: (_before, now) => leadsRepo(db).cleanup(now) },
+    // После выключения кабинета сроки хранения уже полученных данных продолжают действовать.
+    {
+      what: 'попытки, коды и сессии учеников',
+      run: (_before, now) =>
+        learnProgressRepo(db, config.LEARN_ATTEMPT_RETENTION_DAYS).cleanup(now),
+    },
   ],
 })
 const mailStatus = mail.status()
@@ -307,6 +324,8 @@ const app = createApp({
   adminUrl: config.ADMIN_URL,
   siteUrl: config.SITE_URL,
   learnEnabled: config.LEARN_ENABLED,
+  learnAuth,
+  learnAttemptRetentionDays: config.LEARN_ATTEMPT_RETENTION_DAYS,
   publisher: publishQueue,
   published: config.PUBLISH_DIR ? publishedSite(config.PUBLISH_DIR) : undefined,
   notFoundPage: config.PUBLISH_DIR ? installationNotFoundPage(config.PUBLISH_DIR) : undefined,

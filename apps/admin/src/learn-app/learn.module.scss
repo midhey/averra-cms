@@ -351,6 +351,12 @@
 .field:has(input[type="number"]) { max-inline-size: 9rem; }
 .row:has(.field) { align-items: end; }
 
+.check {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+}
+
 .week {
   grid-template-columns: repeat(auto-fit, minmax(4rem, 1fr));
 

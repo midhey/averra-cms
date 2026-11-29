@@ -13,15 +13,24 @@ import { validate } from '../../validate'
 import { sitesRepo } from '../sites/repo'
 import { publishedTheme } from '../theme/read'
 import { learnRepo } from './repo'
+import type { LearnAuth } from './student-auth'
+import { learnPolicyUrl } from './student-routes'
 
-export function learnAppRoutes(db: Db) {
+export function learnAppRoutes(db: Db, auth?: LearnAuth, siteUrl?: string) {
   const learn = learnRepo(db)
   const sites = sitesRepo(db)
   return new Hono<AuthEnv>()
     .get('/theme', async (c) => {
       const site = await sites.installationSite()
       if (!site) return c.json(notFound('Сайт не найден'), 404)
-      return c.json({ name: site.name, theme: publishedTheme(site) }, 200)
+      return c.json(
+        {
+          name: site.name,
+          theme: publishedTheme(site),
+          account: auth ? { policyUrl: learnPolicyUrl(site, siteUrl) } : null,
+        },
+        200,
+      )
     })
     .get('/courses', async (c) => {
       const site = await sites.installationSite()
@@ -30,16 +39,22 @@ export function learnAppRoutes(db: Db) {
     .get('/courses/:slug', validate('param', LearnCourseParams), async (c) => {
       const { slug } = c.req.valid('param')
       const site = await sites.installationSite()
-      const course = site && (await learn.publishedCourse(site.id, slug))
+      const student = site && (await auth?.student(c.req.raw, site.id))
+      c.header('Vary', 'Cookie')
+      c.header('Cache-Control', 'private, no-store')
+      const course = site && (await learn.publishedCourse(site.id, slug, student?.id))
       if (!course) return c.json(notFound('Курс не найден'), 404)
       return c.json(course, 200)
     })
     .get('/courses/:slug/lessons/:id', validate('param', LearnLessonParams), async (c) => {
       const { slug, id } = c.req.valid('param')
       const site = await sites.installationSite()
-      const lesson = site && (await learn.publishedLesson(site.id, slug, id))
+      const student = site && (await auth?.student(c.req.raw, site.id))
+      c.header('Vary', 'Cookie')
+      c.header('Cache-Control', 'private, no-store')
+      const lesson = site && (await learn.publishedLesson(site.id, slug, id, student?.id))
       if (!lesson) return c.json(notFound('Урок не найден'), 404)
-      if (lesson.access === 'locked') {
+      if (!lesson.published && lesson.access === 'locked') {
         return c.json(forbidden('Урок закрыт. Доступ может открыть администратор курса'), 403)
       }
       if (!lesson.published) return c.json(notFound('Урок не найден'), 404)

@@ -32,6 +32,7 @@ services:
       SITE_NAME: ${SITE_NAME:-}
       LEARN_ENABLED: ${LEARN_ENABLED:-false}
       LEARN_DOMAIN: ${LEARN_DOMAIN:-}
+      LEARN_ATTEMPT_RETENTION_DAYS: ${LEARN_ATTEMPT_RETENTION_DAYS:-}
       # Перед API только Caddy, и X-Forwarded-For ставит он сам
       TRUST_PROXY: 'true'
       PUBLISH_DIR: /data/sites

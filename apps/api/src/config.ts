@@ -1,6 +1,12 @@
 import { existsSync } from 'node:fs'
 import { parseArgs } from 'node:util'
-import { MailAddress, MailSenderName, SITE_NAME_MAX, SiteName } from '@averra/schema'
+import {
+  learnAttemptRetentionDays,
+  MailAddress,
+  MailSenderName,
+  SITE_NAME_MAX,
+  SiteName,
+} from '@averra/schema'
 import { z } from 'zod'
 import { isLoopbackHost } from './loopback'
 import { MAIL_OFF_EFFECT } from './mail/mailer'
@@ -312,6 +318,15 @@ const envSchema = (options: ConfigOptions) =>
       // переменную в compose)
       SITE_URL: z.preprocess(emptyToUndefined, Origin.optional()),
       LEARN_ENABLED: z.preprocess(emptyToUndefined, z.stringbool().default(false)),
+      LEARN_ATTEMPT_RETENTION_DAYS: z.preprocess(
+        emptyToUndefined,
+        z.coerce
+          .number()
+          .int()
+          .min(learnAttemptRetentionDays.min)
+          .max(learnAttemptRetentionDays.max)
+          .default(learnAttemptRetentionDays.default),
+      ),
       LEARN_DOMAIN: z.preprocess(
         emptyToUndefined,
         z
@@ -474,6 +489,18 @@ const envSchema = (options: ConfigOptions) =>
       // по одному NODE_ENV: иначе в пустую продовую базу лёг бы опубликованный демо-сайт
       const devSeed = env.NODE_ENV === 'development' && localDev
       const mailKey = mailKeyOf(env.MAIL_ENCRYPTION_KEY, localDev)
+      const learnOrigin = env.LEARN_DOMAIN
+        ? `https://${env.LEARN_DOMAIN.toLowerCase()}`
+        : localDev
+          ? ADMIN_URL
+          : undefined
+      const learnLoginUrl =
+        learnOrigin &&
+        (localDev && !env.LEARN_DOMAIN
+          ? `${learnOrigin}/learn.html/login`
+          : learnOrigin !== ADMIN_URL && learnOrigin !== env.SITE_URL
+            ? `${learnOrigin}/login`
+            : undefined)
       return {
         ...env,
         AUTH_SECRET,
@@ -481,6 +508,7 @@ const envSchema = (options: ConfigOptions) =>
         API_URL,
         // В учебном режиме сайт показывает рендерер из pnpm dev
         SITE_URL: env.SITE_URL ?? (localDev ? 'http://localhost:4321' : undefined),
+        learnLoginUrl,
         // Учебный секрет публичный, поэтому такой API отвечает только запросам к localhost
         // с этого компьютера. Это добавочная защита, а не главная: прокси на том же сервере,
         // который шлёт апстриму его Host (nginx по умолчанию), её обходит (см. client-ip.ts)

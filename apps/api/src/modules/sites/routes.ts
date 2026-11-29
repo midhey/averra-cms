@@ -25,6 +25,7 @@ import { validate, validationError } from '../../validate'
 import { checkPageCustomBlocks, customBlocksConflict } from '../custom-blocks/service'
 import { headerRepo } from '../header/repo'
 import { leadsRepo } from '../leads/repo'
+import { learnStudentsRepo } from '../learn/students-repo'
 import { missingMediaIssues } from '../media/refs'
 import { mediaRepo } from '../media/repo'
 import { readStoredSettings } from '../settings/read'
@@ -53,11 +54,13 @@ export function sitesRoutes({
   log,
   siteUrl,
   smtpReady,
+  learnEnabled,
 }: {
   db: Db
   smtpReady: () => boolean
   /** Адрес установки (SITE_URL): адрес сайта в снимке, если своего в настройках SEO нет */
   siteUrl: string | undefined
+  learnEnabled?: boolean
   /** Сборка сайта на сервере после публикации. Нет — публикация только меняет базу */
   publisher?: SitePublisher
   log: (message: string) => void
@@ -94,6 +97,8 @@ export function sitesRoutes({
         const found = await repo.find(siteId)
         if (!found) return c.json(notFound('Сайт не найден'), 404)
         const seesLeads = c.var.actor.kind === 'user' && can(c.var.siteRole, 'leads.read')
+        const seesStudents =
+          learnEnabled && c.var.actor.kind === 'user' && can(c.var.siteRole, 'learn.students')
         const settings = readStoredSettings(found.settings)
         // Что редактору страницы нужно от SEO сайта: сниппет, карточка и проверки в панели «SEO»
         // страницы. Всё это и так видно на опубликованных страницах; настройки целиком — владельцу
@@ -131,6 +136,7 @@ export function sitesRoutes({
               ? await setupChecklist(db, found, smtpReady(), siteUrl)
               : null,
           newLeads: seesLeads ? await leads.countNew(siteId) : null,
+          ...(seesStudents ? { studentCount: await learnStudentsRepo(db).count(siteId) } : {}),
         })
       })
 

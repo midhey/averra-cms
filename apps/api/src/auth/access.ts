@@ -93,6 +93,7 @@ const permissions = {
   'header.draft': ['owner', 'client'],
   'learn.read': ['owner', 'client', 'editor'],
   'learn.edit': ['owner', 'client', 'editor'],
+  'learn.students': ['owner', 'client'],
   // Вид шапки и подвала: раскладка, липкость, линия, форма и наведение кнопки, меню на телефоне,
   // фон подвала, шрифт его текста. Это фирменный стиль, как тема: одна правка меняет каждую
   // страницу, а проверка контраста не ловит «некрасиво». Тексты, ссылки и логотип (header.edit)
@@ -131,6 +132,7 @@ export type Permission = keyof typeof permissions
  * токен живёт в конфиге программы (MCP, нейронка), и через него персональные данные не уходят
  */
 export const personalData: ReadonlySet<Permission> = new Set([
+  'learn.students',
   'leads.read',
   'leads.manage',
   'leads.settings',
@@ -224,6 +226,7 @@ export const forbiddenMessages: Record<Permission, string> = {
   'page.edit': 'Править страницы этого сайта нельзя',
   'learn.read': 'Нет доступа к курсам этого сайта',
   'learn.edit': 'Править курсы этого сайта нельзя',
+  'learn.students': 'Данные учеников доступны владельцу и администратору сайта',
   'page.create': 'Создавать страницы этого сайта нельзя',
   'page.publish': 'Публиковать на этом сайте нельзя',
   'page.delete': 'Удалять страницы этого сайта нельзя',

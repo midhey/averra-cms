@@ -7,7 +7,8 @@ import { useLayoutEffect } from 'react'
 import { learnQueries } from './api'
 import styles from './learn.module.scss'
 import { LearnLink } from './navigation'
-import { useStudent } from './student-store'
+import { studentStore, useStudent } from './student-store'
+import { LearnProfile, useLearnSync } from './sync'
 
 function applyTheme(theme: Theme) {
   const css = document.createElement('style')
@@ -19,7 +20,8 @@ function applyTheme(theme: Theme) {
 export function LearnLayout() {
   const { data } = useQuery(learnQueries.theme)
   const theme = data?.theme ?? defaultTheme
-  const { volatile } = useStudent()
+  const { volatile, studentId, pending, importPrompt } = useStudent()
+  const { profile, unavailable } = useLearnSync(Boolean(data?.account || studentId))
   useLayoutEffect(() => applyTheme(theme), [theme])
 
   return (
@@ -53,6 +55,11 @@ export function LearnLayout() {
             </LearnLink>
             <LearnLink to="/vocab">Словарь</LearnLink>
             <LearnLink to="/progress">Прогресс</LearnLink>
+            {studentId ? (
+              <LearnLink to="/profile">Аккаунт</LearnLink>
+            ) : (
+              data?.account && <LearnLink to="/login">Войти</LearnLink>
+            )}
           </nav>
         </div>
       </header>
@@ -62,7 +69,41 @@ export function LearnLayout() {
             Сейчас прогресс хранится только в этой вкладке. Его можно скачать в разделе «Прогресс».
           </p>
         )}
-        <Outlet />
+        {studentId && pending > 0 && (
+          <p role="status" className={styles.notice}>
+            {unavailable
+              ? 'Синхронизация пока недоступна. Изменения сохранены в браузере.'
+              : 'Есть изменения для синхронизации.'}
+          </p>
+        )}
+        {importPrompt && (
+          <section className={styles.notice} aria-labelledby="learn-import-prompt">
+            <h2 id="learn-import-prompt">Перенести прогресс из браузера?</h2>
+            <p>
+              В аккаунте уже есть прогресс. Можно объединить его с уроками и словарём из этого
+              браузера.
+            </p>
+            <div className={styles.row}>
+              <button
+                className={styles.primary}
+                type="button"
+                onClick={() => studentStore.migrate(true)}
+              >
+                Объединить прогресс
+              </button>
+              <button
+                className={styles.button}
+                type="button"
+                onClick={() => studentStore.migrate(false)}
+              >
+                Оставить в браузере
+              </button>
+            </div>
+          </section>
+        )}
+        <LearnProfile.Provider value={profile}>
+          <Outlet />
+        </LearnProfile.Provider>
       </main>
     </div>
   )

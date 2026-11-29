@@ -35,11 +35,13 @@ async function readMails(): Promise<E2eMail[]> {
  * Ждёт письмо этому адресу с такой темой и возвращает самое свежее. Письмо уходит из очереди
  * обработчиком API: после действия он просыпается сразу, но на это нужно время
  */
-export async function waitForMail(to: string, subject: string) {
+export async function waitForMail(to: string, subject: string, after?: string) {
   let found: E2eMail | undefined
   await expect(async () => {
     const mails = (await readMails())
-      .filter((mail) => mail.to === to && mail.subject === subject)
+      .filter(
+        (mail) => mail.to === to && mail.subject === subject && (!after || mail.createdAt > after),
+      )
       .sort((a, b) => a.createdAt.localeCompare(b.createdAt))
     found = mails.at(-1)
     expect(found, `письмо «${subject}» для ${to}`).toBeDefined()

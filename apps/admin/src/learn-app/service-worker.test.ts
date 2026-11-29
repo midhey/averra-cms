@@ -60,6 +60,9 @@ it('сохраняет открытый урок для офлайна и уда
 it('сверяет кеш с оглавлением и пропускает запросы с cookie и запросы к админке', async () => {
   const { request, fetch, cache } = startWorker()
   expect(request(lessonUrl, { credentials: 'include' })).toBeUndefined()
+  expect(request(courseUrl, { credentials: 'same-origin' })).toBeUndefined()
+  expect(request(`${origin}/api/learn/app/me/state`)).toBeUndefined()
+  expect(request(`${origin}/api/learn/app/me/export`)).toBeUndefined()
   expect(request(`${origin}/api/sites`)).toBeUndefined()
   expect(fetch).not.toHaveBeenCalled()
 

@@ -181,7 +181,11 @@ describe('чтение Learn', () => {
 
     const response = await app.request(publicTheme)
     expect(response.status).toBe(200)
-    expect(await response.json()).toEqual({ name: 'Демо: ремонт квартир', theme })
+    expect(await response.json()).toEqual({
+      name: 'Демо: ремонт квартир',
+      theme,
+      account: { policyUrl: 'https://example.test/privacy' },
+    })
     expect((await app.request(publicTheme, { method: 'HEAD' })).status).toBe(200)
     expect((await app.request(publicTheme, { method: 'POST' })).status).toBe(401)
   })
@@ -236,10 +240,15 @@ describe('чтение Learn', () => {
       publicCourses,
       publicTheme,
       `${publicCourses}/english/placement`,
+      '/api/learn/app/me/state',
       adminCourses(api.demoSiteId),
+      `/api/sites/${api.demoSiteId}/learn/students`,
     ]) {
       expect((await api.app.request(path)).status).toBe(404)
     }
+    expect((await api.app.request('/api/learn/app/auth/request', { method: 'POST' })).status).toBe(
+      404,
+    )
     expect((await api.app.request('/api/health')).status).toBe(200)
   })
 })

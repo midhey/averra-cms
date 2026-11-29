@@ -1,7 +1,8 @@
 import { type LearnAccess, type LearnUnitContent, learnLessonAccess } from '@averra/schema'
-import { and, asc, desc, eq, isNotNull, isNull, sql } from 'drizzle-orm'
+import { and, asc, desc, eq, exists, gt, isNotNull, isNull, or, sql } from 'drizzle-orm'
 import type { Db } from '../../db/client'
 import {
+  learnAccess,
   learnCourses,
   learnLessons,
   learnPlacement,
@@ -26,10 +27,30 @@ const publishedTopic = sql<string | null>`${learnLessons.published}->>'topic'`
 type UnitOutline = LearnUnitContent & {
   id: string
   access: LearnAccess
-  lessons: { id: string; title: string; topic?: string; access: LearnAccess }[]
+  lessons: { id: string; title: string; topic?: string; access: LearnAccess; granted?: true }[]
 }
 
 export function learnRepo(db: Db) {
+  function hasGrant(studentId: string | undefined, now: Date) {
+    if (!studentId) return sql<boolean>`false`
+    return exists(
+      db
+        .select({ id: learnAccess.id })
+        .from(learnAccess)
+        .where(
+          and(
+            eq(learnAccess.studentId, studentId),
+            eq(learnAccess.courseId, learnCourses.id),
+            or(isNull(learnAccess.expiresAt), gt(learnAccess.expiresAt, now)),
+            or(
+              and(isNull(learnAccess.unitId), isNull(learnAccess.lessonId)),
+              eq(learnAccess.unitId, learnUnits.id),
+              eq(learnAccess.lessonId, learnLessons.id),
+            ),
+          ),
+        ),
+    )
+  }
   return {
     async publishedCourses(siteId: string) {
       const rows = await db
@@ -43,7 +64,7 @@ export function learnRepo(db: Db) {
       )
     },
 
-    async publishedCourse(siteId: string, slug: string) {
+    async publishedCourse(siteId: string, slug: string, studentId?: string, now = new Date()) {
       // Оглавление и статусы берём одним запросом, чтобы импорт не менял их посреди чтения.
       // Содержимое урока остаётся в базе даже для открытых уроков: здесь нужны только подписи.
       const rows = await db
@@ -57,6 +78,7 @@ export function learnRepo(db: Db) {
           title: publishedTitle,
           topic: publishedTopic,
           access: effectiveAccess,
+          granted: hasGrant(studentId, now),
         })
         .from(learnCourses)
         .leftJoin(learnPlacement, placementOfCourse)
@@ -86,6 +108,7 @@ export function learnRepo(db: Db) {
             title: row.title,
             topic: row.topic ?? undefined,
             access: row.access,
+            ...(row.access === 'locked' && row.granted ? { granted: true as const } : {}),
           })
         }
       }
@@ -97,12 +120,18 @@ export function learnRepo(db: Db) {
       }
     },
 
-    async publishedLesson(siteId: string, slug: string, id: string) {
+    async publishedLesson(
+      siteId: string,
+      slug: string,
+      id: string,
+      studentId?: string,
+      now = new Date(),
+    ) {
       const [row] = await db
         .select({
           access: effectiveAccess,
           published: sql<typeof learnLessons.$inferSelect.published>`
-            case when ${effectiveAccess} = 'free' then ${learnLessons.published} end
+            case when ${effectiveAccess} = 'free' or ${hasGrant(studentId, now)} then ${learnLessons.published} end
           `.mapWith(learnLessons.published),
         })
         .from(learnCourses)

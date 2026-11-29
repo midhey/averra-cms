@@ -9,6 +9,7 @@ import {
   courseProgress,
   isLevel,
   lessonAttempt,
+  lessonIsOpen,
   lessonsProgress,
   liveStreak,
   passScore,
@@ -25,11 +26,13 @@ export function useCourse() {
 }
 
 export function CourseOutlet({ slug }: { slug: string }) {
+  const { studentId } = useStudent()
   const course = useQuery(learnQueries.course(slug))
+  const personalized = useQuery(learnQueries.studentCourse(slug, studentId))
   if (course.error) return <LoadFailure error={course.error} retry={() => void course.refetch()} />
   if (!course.data) return <Pending />
   return (
-    <Course.Provider value={course.data}>
+    <Course.Provider value={personalized.isSuccess ? personalized.data : course.data}>
       <Outlet />
     </Course.Provider>
   )
@@ -124,10 +127,7 @@ export function CoursePage() {
   const opened =
     recommended ??
     course.modules.find((module) =>
-      course.units.some(
-        (unit) =>
-          unit.moduleId === module.id && unit.lessons.some((lesson) => lesson.access === 'free'),
-      ),
+      course.units.some((unit) => unit.moduleId === module.id && unit.lessons.some(lessonIsOpen)),
     ) ??
     course.modules[0]
 
@@ -235,7 +235,7 @@ function UnitOutline({ unit }: { unit: Unit }) {
   const course = useCourse()
   const { state } = useStudent()
   const { lessons } = courseProgress(state, course.slug)
-  const locked = unit.lessons.length > 0 && unit.lessons.every((entry) => entry.access === 'locked')
+  const locked = unit.lessons.length > 0 && unit.lessons.every((entry) => !lessonIsOpen(entry))
   return (
     <section className={styles.unit}>
       <div className={styles.row}>
@@ -250,7 +250,7 @@ function UnitOutline({ unit }: { unit: Unit }) {
       <ol className={styles.lessonList}>
         {unit.lessons.map((entry) => {
           const attempt = lessonAttempt(lessons, entry.id)
-          const locked = entry.access === 'locked'
+          const locked = !lessonIsOpen(entry)
           return (
             <li key={entry.id}>
               <LearnLink

@@ -1,3 +1,4 @@
+import { learnAttemptRetentionDays } from '@averra/schema'
 import { sql } from 'drizzle-orm'
 import { Hono } from 'hono'
 import { HTTPException } from 'hono/http-exception'
@@ -19,7 +20,10 @@ import { headerRoutes } from './modules/header/routes'
 import { invitationsRoutes, siteInvitationsRoutes } from './modules/invitations/routes'
 import { formsRoutes, type LeadLimits } from './modules/leads/public-routes'
 import { leadsRoutes } from './modules/leads/routes'
+import { learnAdminStudentRoutes } from './modules/learn/admin-students'
 import { learnAdminRoutes, learnAppRoutes } from './modules/learn/routes'
+import type { LearnAuth } from './modules/learn/student-auth'
+import { learnStudentRoutes } from './modules/learn/student-routes'
 import { type MailDeps, mailRoutes } from './modules/mail/routes'
 import { mailTemplateRoutes } from './modules/mail/template-routes'
 import { mediaFilesRoutes, mediaRoutes } from './modules/media/routes'
@@ -81,6 +85,8 @@ export type AppDeps = {
    */
   siteUrl?: string
   learnEnabled?: boolean
+  learnAuth?: LearnAuth
+  learnAttemptRetentionDays?: number
   /**
    * Через сколько миллисекунд, не раньше, отвечать на «Забыли пароль?»: по времени ответа
    * не должно быть видно, есть ли такой адрес. По умолчанию 300
@@ -180,6 +186,7 @@ export function createApp(deps: AppDeps) {
         publisher: deps.publisher,
         log,
         siteUrl: deps.siteUrl,
+        learnEnabled: deps.learnEnabled,
         smtpReady: () => {
           const state = mail.runtime.status()
           return state.enabled && state.provider.kind === 'smtp'
@@ -223,7 +230,7 @@ export function createApp(deps: AppDeps) {
     .route('/invitations', invitationsRoutes({ db, auth }))
     // Участники сайта: роль, отключение, передача владения (modules/members)
     .route('/sites/:siteId/members', membersRoutes({ db }))
-    .route('/sites/:siteId/mail-templates', mailTemplateRoutes(db, 'site'))
+    .route('/sites/:siteId/mail-templates', mailTemplateRoutes(db, 'site', deps.learnEnabled))
     .route('/mail', mailRoutes({ db, mail, passwords, log, adminUrl }))
     // Токены API для MCP: выпуск, права, отзыв — только владельцу (modules/tokens)
     .route('/tokens', tokensRoutes({ db }))
@@ -285,8 +292,19 @@ export function createApp(deps: AppDeps) {
     return c.json({ error: { code: 'internal', message: 'Внутренняя ошибка сервера' } }, 500)
   })
 
+  const learn = {
+    db,
+    mail,
+    learnAuth: deps.learnAuth,
+    siteUrl: deps.siteUrl,
+    attemptRetentionDays: deps.learnAttemptRetentionDays ?? learnAttemptRetentionDays.default,
+  }
   const withLearn = () =>
-    app.route('/learn/app', learnAppRoutes(db)).route('/sites/:siteId/learn', learnAdminRoutes(db))
+    app
+      .route('/learn/app', learnAppRoutes(db, learn.learnAuth, learn.siteUrl))
+      .route('/learn/app', learnStudentRoutes(learn))
+      .route('/sites/:siteId/learn', learnAdminRoutes(db))
+      .route('/sites/:siteId/learn/students', learnAdminStudentRoutes(learn))
   // Типы RPC описывают маршруты продукта независимо от окружения установки.
   return deps.learnEnabled ? withLearn() : (app as ReturnType<typeof withLearn>)
 }

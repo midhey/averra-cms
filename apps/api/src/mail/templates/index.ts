@@ -13,6 +13,8 @@ import { invitationTemplate } from './invitation'
 import { leadNewTemplate } from './lead-new'
 import { leadReceivedTemplate } from './lead-received'
 import { leadRecipientsChangedTemplate } from './lead-recipients-changed'
+import { learnInvitationTemplate } from './learn-invitation'
+import { learnLoginTemplate } from './learn-login'
 import { mailSettingsChangedTemplate } from './mail-settings-changed'
 import { mailTestTemplate } from './mail-test'
 import { notificationTemplate } from './notification'
@@ -28,6 +30,8 @@ export const mailTemplates = {
   'lead-received': leadReceivedTemplate,
   'lead-recipients-changed': leadRecipientsChangedTemplate,
   notification: notificationTemplate,
+  'learn-login': learnLoginTemplate,
+  'learn-invitation': learnInvitationTemplate,
 } as const
 
 export type MailTemplateId = keyof typeof mailTemplates

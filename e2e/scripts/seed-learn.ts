@@ -46,9 +46,14 @@ try {
               ],
             },
           },
+        ],
+      },
+      {
+        id: 'closed-unit',
+        content: { title: 'Разговорная практика', description: '' },
+        lessons: [
           {
             id: 'locked',
-            access: 'locked',
             content: {
               title: 'Разговор в классе',
               blocks: [

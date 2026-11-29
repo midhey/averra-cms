@@ -73,7 +73,10 @@ describe('конфиг', () => {
   })
 
   it('Learn включается явно, домен кабинета можно опустить', () => {
-    expect(parseConfig({}, dev).data).toMatchObject({ LEARN_ENABLED: false })
+    expect(parseConfig({}, dev).data).toMatchObject({
+      LEARN_ENABLED: false,
+      LEARN_ATTEMPT_RETENTION_DAYS: 180,
+    })
     expect(parseConfig({ LEARN_ENABLED: '', LEARN_DOMAIN: '' }, dev).data).toMatchObject({
       LEARN_ENABLED: false,
       LEARN_DOMAIN: undefined,
@@ -83,6 +86,12 @@ describe('конфиг', () => {
     ).toMatchObject({ LEARN_ENABLED: true, LEARN_DOMAIN: 'learn.example.ru' })
     expect(issuePaths({ LEARN_DOMAIN: 'https://learn.example.ru' })).toEqual(['LEARN_DOMAIN'])
     expect(issuePaths({ LEARN_ENABLED: 'потом' })).toEqual(['LEARN_ENABLED'])
+    expect(
+      parseConfig({ LEARN_ATTEMPT_RETENTION_DAYS: '30' }, dev).data?.LEARN_ATTEMPT_RETENTION_DAYS,
+    ).toBe(30)
+    expect(issuePaths({ LEARN_ATTEMPT_RETENTION_DAYS: '1' })).toEqual([
+      'LEARN_ATTEMPT_RETENTION_DAYS',
+    ])
   })
 
   it('в проде без секрета и адресов не стартует', () => {

@@ -29,6 +29,7 @@ import { sharpIcons } from './media/sharp-favicon'
 import { sharpProcessor } from './media/sharp-processor'
 import type { PublishedSite } from './modules/export/routes'
 import type { LeadLimits } from './modules/leads/public-routes'
+import { createLearnAuth, deriveLearnSecret } from './modules/learn/student-auth'
 import { sitesRepo } from './modules/sites/repo'
 import type { HostStatus } from './modules/status/service'
 import { tokensRepo } from './modules/tokens/repo'
@@ -45,7 +46,11 @@ import { sharpOgCards } from './og/sharp-og'
 import type { SitePublisher } from './publish/queue'
 
 /** Адреса, под которыми API видит себя и админку в тестах */
-export const testOrigins = { api: 'http://localhost:4000', admin: 'http://localhost:5173' } as const
+export const testOrigins = {
+  api: 'http://localhost:4000',
+  admin: 'http://localhost:5173',
+  learn: 'https://learn.example.test',
+} as const
 
 /** Пароль всех тестовых пользователей. Только для тестов */
 export const TEST_PASSWORD = 'test-password-123'
@@ -211,8 +216,16 @@ export async function createTestApi({
     mail: mailDeps,
     notifications,
     adminUrl: testOrigins.admin,
-    siteUrl,
+    siteUrl: siteUrl ?? (learnEnabled ? 'https://example.test' : undefined),
     learnEnabled,
+    learnAuth: learnEnabled
+      ? createLearnAuth(db, {
+          origin: testOrigins.learn,
+          loginUrl: `${testOrigins.learn}/login`,
+          secure: true,
+          secret: await deriveLearnSecret(DEV_AUTH_SECRET),
+        })
+      : undefined,
     notFoundPage,
     resetResponseMs,
     leadLimits,
