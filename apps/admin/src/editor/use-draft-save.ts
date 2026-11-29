@@ -1,0 +1,207 @@
+import { useMutation } from '@tanstack/react-query'
+import { useState } from 'react'
+import { messageOf } from '../errors'
+
+/**
+ * Состояние черновика на экране: что идёт сейчас и чем кончилось последнее действие. Текст плашки
+ * у каждого экрана свой (в *-format.ts), состояние — одно и то же
+ */
+export type DraftPhase = 'idle' | 'dirty' | 'saving' | 'saved' | 'publishing' | 'conflict' | 'error'
+
+/** Итог под кнопками: тон как у InlineAlert */
+export type DraftNotice = { tone: 'success' | 'warning' | 'danger'; text: string }
+
+export type DraftAction = 'save' | 'publish'
+
+/** Проверка формы перед запросом: годный черновик или отказ с текстом и местом для фокуса */
+export type DraftPrepared<Body> =
+  | { ok: true; body: Body }
+  | { ok: false; notice: DraftNotice; focus?: () => void }
+
+/** Итог неудачи: конфликт (черновик или вид поменяли в другом месте) или обычная ошибка */
+export type DraftFailure = { conflict: boolean; notice: DraftNotice }
+
+export type DraftOptions<Body, Saved, Published> = {
+  /** Форма не равна черновику на сервере (или он невалидный) */
+  unsaved: boolean
+  /** Опубликованное не совпадает с черновиком или его ещё нет на сайте */
+  unpublished: boolean
+  /** Проверка перед сохранением и публикацией; для публикации без правок — та же проверка */
+  prepare: (action: DraftAction) => DraftPrepared<Body>
+  saveRequest: (body: Body) => Promise<Saved>
+  /** Черновик, как его записал API: публикация сверяет именно его */
+  savedBody: (saved: Saved) => Body
+  /** Публикация. Там, где API сверяет черновик, в него уходит тот, что видел человек */
+  publishRequest: (seen: Body) => Promise<Published>
+  /** Принять ответ сохранения в экран: кэш, форма */
+  onSaved: (saved: Saved) => void | Promise<void>
+  onPublished: (published: Published) => void | Promise<void>
+  savedNotice: DraftNotice
+  publishedNotice: (seen: Body, published: Published) => DraftNotice
+  /** Начало текста ошибки; по умолчанию — «Не удалось сохранить» / «Не удалось опубликовать» */
+  failText?: Partial<Record<DraftAction, string>>
+  /**
+   * Разбор ошибки API: конфликт, ошибки у полей, перечитывание. undefined — текст по умолчанию
+   * «<начало>: <сообщение>»
+   */
+  onFailure?: (
+    error: unknown,
+    action: DraftAction,
+  ) => DraftFailure | undefined | Promise<DraftFailure | undefined>
+}
+
+/** Что экран показывает и какие кнопки доступны: то, что возвращает useDraftActions */
+export type DraftControls = {
+  phase: DraftPhase
+  notice: DraftNotice | undefined
+  unsaved: boolean
+  unpublished: boolean
+  /** Идёт сохранение или публикация: кнопки не срабатывают */
+  pending: boolean
+  saving: boolean
+  publishing: boolean
+  /** Сохранить черновик. true — сохранён; без правок ничего не делает */
+  save: () => Promise<boolean>
+  /** Опубликовать; несохранённые правки сначала уходят в черновик. true — опубликовано */
+  publish: () => Promise<boolean>
+  /** Итог действия, который экран показал сам (возврат версии, удаление) */
+  notify: (notice: DraftNotice | undefined) => void
+  /** Правка формы: итог и ошибка прошлого действия уже не про этот текст */
+  clear: () => void
+}
+
+const defaultFailText: Record<DraftAction, string> = {
+  save: 'Не удалось сохранить',
+  publish: 'Не удалось опубликовать',
+}
+
+/**
+ * Фаза черновика из флагов. Пока что-то идёт — оно и фаза; потом неудача; потом правки; потом
+ * «сохранено, но не опубликовано» и «опубликовано»
+ */
+export function draftPhase(state: {
+  unsaved: boolean
+  unpublished: boolean
+  saving: boolean
+  publishing: boolean
+  failure?: 'error' | 'conflict' | undefined
+}): DraftPhase {
+  if (state.saving) return 'saving'
+  if (state.publishing) return 'publishing'
+  if (state.failure) return state.failure
+  if (state.unsaved) return 'dirty'
+  return state.unpublished ? 'saved' : 'idle'
+}
+
+/**
+ * Сохранение и публикация черновика для экрана: общие состояние, итог и ошибки. Экран отдаёт
+ * свои проверки и запросы, а что делать с ответом и с отказом — колбэками
+ */
+export function useDraftActions<Body, Saved, Published>(
+  options: DraftOptions<Body, Saved, Published>,
+): DraftControls {
+  const [notice, setNotice] = useState<DraftNotice>()
+  const [failure, setFailure] = useState<'error' | 'conflict'>()
+  // Запрос получает только тело: у TanStack второй аргумент — служебный контекст
+  const saveMutation = useMutation({ mutationFn: (body: Body) => options.saveRequest(body) })
+  const publishMutation = useMutation({
+    mutationFn: (seen: Body) => options.publishRequest(seen),
+  })
+  const { unsaved, unpublished } = options
+  const saving = saveMutation.isPending
+  const publishing = publishMutation.isPending
+  const pending = saving || publishing
+
+  function refuse(refusal: { notice: DraftNotice; focus?: () => void }) {
+    setFailure('error')
+    setNotice(refusal.notice)
+    refusal.focus?.()
+  }
+
+  async function fail(error: unknown, action: DraftAction) {
+    const report = (await options.onFailure?.(error, action)) ?? {
+      conflict: false,
+      notice: {
+        tone: 'danger' as const,
+        text: `${options.failText?.[action] ?? defaultFailText[action]}: ${messageOf(error)}`,
+      },
+    }
+    setFailure(report.conflict ? 'conflict' : 'error')
+    setNotice(report.notice)
+  }
+
+  /** Сохранить черновик; отказ или ошибка — итог под кнопками, а результат null */
+  async function saveDraft(): Promise<Saved | null> {
+    const prepared = options.prepare('save')
+    if (!prepared.ok) {
+      refuse(prepared)
+      return null
+    }
+    try {
+      const saved = await saveMutation.mutateAsync(prepared.body)
+      await options.onSaved(saved)
+      setFailure(undefined)
+      return saved
+    } catch (error) {
+      await fail(error, 'save')
+      return null
+    }
+  }
+
+  async function save() {
+    if (pending || !unsaved) return false
+    setFailure(undefined)
+    setNotice(undefined)
+    const saved = await saveDraft()
+    if (saved === null) return false
+    setNotice(options.savedNotice)
+    return true
+  }
+
+  async function publish() {
+    if (pending || (!unsaved && !unpublished)) return false
+    setFailure(undefined)
+    setNotice(undefined)
+    let seen: Body
+    if (unsaved) {
+      // Публикуем то, что только что записал API, а не то, что было в форме
+      const saved = await saveDraft()
+      if (saved === null) return false
+      seen = options.savedBody(saved)
+    } else {
+      const prepared = options.prepare('publish')
+      if (!prepared.ok) {
+        refuse(prepared)
+        return false
+      }
+      seen = prepared.body
+    }
+    try {
+      const published = await publishMutation.mutateAsync(seen)
+      await options.onPublished(published)
+      setFailure(undefined)
+      setNotice(options.publishedNotice(seen, published))
+      return true
+    } catch (error) {
+      await fail(error, 'publish')
+      return false
+    }
+  }
+
+  return {
+    phase: draftPhase({ unsaved, unpublished, saving, publishing, failure }),
+    notice,
+    unsaved,
+    unpublished,
+    pending,
+    saving,
+    publishing,
+    save,
+    publish,
+    notify: setNotice,
+    clear() {
+      setFailure(undefined)
+      setNotice(undefined)
+    },
+  }
+}

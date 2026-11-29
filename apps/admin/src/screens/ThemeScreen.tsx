@@ -19,19 +19,15 @@ import {
   themePresets,
   themeRadiusTitles,
 } from '@averra/schema'
-import {
-  keepPreviousData,
-  useMutation,
-  useQuery,
-  useQueryClient,
-  useSuspenseQuery,
-} from '@tanstack/react-query'
-import { type FormEvent, useMemo, useRef, useState } from 'react'
+import { keepPreviousData, useQuery, useQueryClient, useSuspenseQuery } from '@tanstack/react-query'
+import { useMemo, useRef, useState } from 'react'
 import { api } from '../api'
 import { useCustomBlockMap } from '../custom-blocks/use-custom-block-map'
+import { DraftActionBar } from '../editor/DraftActionBar'
 import { type Device, DeviceSwitch, initialDevice, Preview } from '../editor/Preview'
 import { SiteHistory } from '../editor/SiteHistory'
-import { ApiRequestError, apiRequestError, messageOf } from '../errors'
+import { useDraftActions } from '../editor/use-draft-save'
+import { ApiRequestError, apiRequestError } from '../errors'
 import { issueFieldErrors, zodFieldErrors } from '../forms/field-errors'
 import { useFormErrors } from '../forms/use-form-errors'
 import { MediaPickField } from '../media/MediaPickField'
@@ -56,19 +52,15 @@ import {
   themeOf,
   themeStatus,
 } from '../theme/theme-format'
-import { Button } from '../ui/Button'
 import { CodeEditor } from '../ui/CodeEditor'
 import { Select, TextInput } from '../ui/Field'
 import { InlineAlert } from '../ui/InlineAlert'
 import { PageHeader } from '../ui/PageHeader'
-import { FormActions, formClassName, Screen, Section } from '../ui/Screen'
+import { formClassName, Screen, Section } from '../ui/Screen'
 import { SegmentedControl } from '../ui/SegmentedControl'
-import { StatusPill } from '../ui/StatusPill'
 import { usePageTitle } from '../ui/use-page-title'
 import { useSiteId } from '../use-site'
 import styles from './ThemeScreen.module.scss'
-
-type Notice = { kind: 'done' | 'error'; text: string }
 
 /** Карточка «своей» темы среди готовых: ни одна не выбрана, пока тема с ними не совпадает */
 const CUSTOM = 'custom'
@@ -109,7 +101,6 @@ function ThemeEditor({ siteId, draft, unpublished, readOnly }: EditorProps) {
   const formRef = useRef<HTMLFormElement>(null)
   const windowCssRef = useRef<HTMLTextAreaElement>(null)
   const [form, setForm] = useState<ThemeForm>(() => formOf(draft))
-  const [notice, setNotice] = useState<Notice>()
   // Цвет, который меняли последним: на него фокус, если сохранить не дали из-за него
   const lastColor = useRef<ThemeColorRole | undefined>(undefined)
   const theme = themeOf(form)
@@ -133,7 +124,7 @@ function ThemeEditor({ siteId, draft, unpublished, readOnly }: EditorProps) {
 
   const change = (next: ThemeForm, field?: string) => {
     setForm(next)
-    setNotice(undefined)
+    actions.clear()
     if (field) errors.clearServerError(field)
   }
   const setColor = (role: ThemeColorRole, value: string) => {
@@ -148,117 +139,89 @@ function ThemeEditor({ siteId, draft, unpublished, readOnly }: EditorProps) {
     ])
   }
 
-  const showError = (error: unknown, action: string) => {
-    if (error instanceof ApiRequestError && error.issues.length > 0) {
-      errors.showServerErrors(issueFieldErrors(error.issues))
-      setNotice({ kind: 'error', text: `${action}: ${error.message}` })
-      return
-    }
-    setNotice({ kind: 'error', text: `${action}: ${messageOf(error)}` })
-  }
-
-  const save = useMutation({
-    mutationFn: async (body: Theme) => {
+  const actions = useDraftActions({
+    unsaved,
+    unpublished,
+    prepare() {
+      // CSS окон проверяется здесь же: ошибка — запрос не уходит, причина названа, фокус в поле
+      const cssError = windowCssProblems.find((problem) => problem.level === 'error')
+      if (cssError) {
+        return {
+          ok: false,
+          notice: {
+            tone: 'danger',
+            text: `Тему не сохранить: ошибка в CSS окон${cssError.line ? `, строка ${cssError.line}` : ''}. Поправьте её в разделе «Окна сайта»`,
+          },
+          focus: () =>
+            requestAnimationFrame(() => {
+              const field = windowCssRef.current
+              if (!field) return
+              field.scrollIntoView({ block: 'center' })
+              field.focus({ preventScroll: true })
+            }),
+        }
+      }
+      if (parsed.success) return { ok: true, body: parsed.data }
+      // Форма не прошла проверку: ошибки у полей, фокус на изменённый цвет или первую ошибку
+      errors.attempt()
+      const focusIssue = parsed.error?.issues.some((issue) => issue.path[0] === 'focus')
+      const name = refusedField(parsed.error?.issues ?? [], checks, lastColor.current)
+      return {
+        ok: false,
+        notice: {
+          tone: 'danger',
+          text: checks.some((check) => check.blocking && !check.ok)
+            ? 'Тему не сохранить: не хватает контраста. Поправьте отмеченные цвета'
+            : focusIssue
+              ? 'Тему не сохранить: кольцо фокуса — цвет #RRGGBB с контрастом от 3 к фону и поверхности'
+              : 'Тему не сохранить: цвета — в формате #RRGGBB',
+        },
+        focus: () =>
+          requestAnimationFrame(() => {
+            const field = name ? formRef.current?.elements.namedItem(name) : null
+            if (field instanceof HTMLElement) field.focus()
+          }),
+      }
+    },
+    async saveRequest(body) {
       const res = await api.sites[':siteId'].theme.$put({ param: { siteId }, json: body })
       if (res.status !== 200) throw await apiRequestError(res)
       return res.json()
     },
-  })
-  const publish = useMutation({
-    mutationFn: async () => {
+    savedBody: (saved) => saved.draft,
+    async publishRequest() {
       const res = await api.sites[':siteId'].theme.publish.$post({ param: { siteId } })
       if (res.status !== 200) throw await apiRequestError(res)
       return res.json()
     },
-  })
-  const pending = save.isPending || publish.isPending
-
-  /** Форма не прошла проверку: ошибки у полей, фокус на изменённый цвет или первую ошибку */
-  function refuse() {
-    errors.attempt()
-    const focusIssue = parsed.error?.issues.some((issue) => issue.path[0] === 'focus')
-    setNotice({
-      kind: 'error',
-      text: checks.some((check) => check.blocking && !check.ok)
-        ? 'Тему не сохранить: не хватает контраста. Поправьте отмеченные цвета'
-        : focusIssue
-          ? 'Тему не сохранить: кольцо фокуса — цвет #RRGGBB с контрастом от 3 к фону и поверхности'
-          : 'Тему не сохранить: цвета — в формате #RRGGBB',
-    })
-    const name = refusedField(parsed.error?.issues ?? [], checks, lastColor.current)
-    requestAnimationFrame(() => {
-      const field = name ? formRef.current?.elements.namedItem(name) : null
-      if (field instanceof HTMLElement) field.focus()
-    })
-  }
-
-  /** В CSS окон ошибка: запрос не уходит, причина названа, фокус в поле над липкой полосой */
-  function refuseWindowCss(line: number | undefined) {
-    setNotice({
-      kind: 'error',
-      text: `Тему не сохранить: ошибка в CSS окон${line ? `, строка ${line}` : ''}. Поправьте её в разделе «Окна сайта»`,
-    })
-    requestAnimationFrame(() => {
-      const field = windowCssRef.current
-      if (!field) return
-      field.scrollIntoView({ block: 'center' })
-      field.focus({ preventScroll: true })
-    })
-  }
-
-  async function saveDraft() {
-    const cssError = windowCssProblems.find((problem) => problem.level === 'error')
-    if (cssError) {
-      refuseWindowCss(cssError.line)
-      return false
-    }
-    if (!parsed.success) {
-      refuse()
-      return false
-    }
-    try {
-      const saved = await save.mutateAsync(parsed.data)
+    onSaved(saved) {
       queryClient.setQueryData(queryKeys.theme(siteId), saved)
       // API приводит тему к одному виду (скругления по умолчанию) — форма берёт сохранённое
       setForm(formOf(saved.draft))
       errors.reset()
-      return true
-    } catch (error) {
-      showError(error, 'Не удалось сохранить')
-      return false
-    }
-  }
-
-  async function onSubmit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
-    // Без правок сохранять нечего: кнопка выключена, Enter в поле тоже ничего не делает
-    if (!unsaved) return
-    setNotice(undefined)
-    if (await saveDraft()) {
-      setNotice({
-        kind: 'done',
-        text: 'Тема сохранена. На сайте она появится после публикации',
-      })
-    }
-  }
-
-  async function onPublish() {
-    setNotice(undefined)
-    if (unsaved && !(await saveDraft())) return
-    try {
-      const published = await publish.mutateAsync()
+    },
+    async onPublished(published) {
       await queryClient.invalidateQueries({ queryKey: queryKeys.siteRevisions(siteId, 'theme') })
       queryClient.setQueryData(queryKeys.theme(siteId), published)
       setForm(formOf(published.draft))
-      setNotice({
-        kind: 'done',
-        text: 'Тема опубликована. Сайт пересобирается — через минуту новая тема будет на нём',
-      })
       await afterChange()
-    } catch (error) {
-      showError(error, 'Не удалось опубликовать')
-    }
-  }
+    },
+    savedNotice: {
+      tone: 'success',
+      text: 'Тема сохранена. На сайте она появится после публикации',
+    },
+    publishedNotice: () => ({
+      tone: 'success',
+      text: 'Тема опубликована. Сайт пересобирается — через минуту новая тема будет на нём',
+    }),
+    onFailure(error) {
+      // Ошибки у полей — у самих полей; текст под кнопками — общий «Не удалось сохранить: …»
+      if (error instanceof ApiRequestError && error.issues.length > 0) {
+        errors.showServerErrors(issueFieldErrors(error.issues))
+      }
+      return undefined
+    },
+  })
 
   const preset = theme ? presetOf(theme) : undefined
   // CSS окон проверяется на лету тем же движком, что на сервере: ошибки и предупреждения со строкой
@@ -276,7 +239,11 @@ function ThemeEditor({ siteId, draft, unpublished, readOnly }: EditorProps) {
         ref={formRef}
         aria-label="Тема сайта"
         className={`${formClassName} ${styles.settings}`}
-        onSubmit={onSubmit}
+        onSubmit={(event) => {
+          event.preventDefault()
+          // Без правок сохранять нечего: кнопка выключена, Enter в поле тоже ничего не делает
+          void actions.save()
+        }}
         noValidate
       >
         {readOnly && (
@@ -533,48 +500,19 @@ function ThemeEditor({ siteId, draft, unpublished, readOnly }: EditorProps) {
         {/* Кнопки и итог — прилипают к низу колонки: после правки цвета в середине формы не нужно
             листать до конца, а сообщение об отказе видно сразу у кнопок */}
         <div className={styles.actions}>
-          {notice?.kind === 'error' && <InlineAlert tone="danger">{notice.text}</InlineAlert>}
-          {notice?.kind === 'done' && (
-            <InlineAlert tone="success" live>
-              {notice.text}
-            </InlineAlert>
-          )}
-          {!readOnly && (
-            <FormActions>
-              <Button
-                type="submit"
-                loading={save.isPending && !publish.isPending}
-                aria-disabled={!unsaved ? true : undefined}
-              >
-                Сохранить
-              </Button>
-              <Button
-                variant="primary"
-                loading={publish.isPending}
-                aria-disabled={pending || (!unsaved && !unpublished) ? true : undefined}
-                onClick={() => {
-                  if (!pending && (unsaved || unpublished)) void onPublish()
-                }}
-              >
-                Опубликовать
-              </Button>
-              <StatusPill tone={status.tone} appearance="dot">
-                {status.text}
-              </StatusPill>
-            </FormActions>
-          )}
+          {!readOnly && <DraftActionBar draft={actions} status={status} submitSave />}
         </div>
         <SiteHistory
           siteId={siteId}
           entity="theme"
           canRestore={!readOnly}
           unsaved={unsaved}
-          busy={pending}
+          busy={actions.pending}
           onRestored={async () => {
             const next = await queryClient.fetchQuery({ ...themeQuery(siteId), staleTime: 0 })
             setForm(formOf(next.draft))
             errors.reset()
-            setNotice(undefined)
+            actions.clear()
           }}
         />
       </form>

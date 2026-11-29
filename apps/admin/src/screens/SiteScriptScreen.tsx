@@ -13,13 +13,15 @@ import {
   type SiteScriptInput,
   visibleBlocks,
 } from '@averra/schema'
-import { useMutation, useQuery, useQueryClient, useSuspenseQuery } from '@tanstack/react-query'
+import { useQuery, useQueryClient, useSuspenseQuery } from '@tanstack/react-query'
 import { useDeferredValue, useMemo, useRef, useState } from 'react'
 import { api } from '../api'
 import { useCustomBlockMap } from '../custom-blocks/use-custom-block-map'
+import { DraftActionBar } from '../editor/DraftActionBar'
 import { type Device, DeviceSwitch, initialDevice, Preview } from '../editor/Preview'
 import { SandboxPreview } from '../editor/SandboxPreview'
 import { SiteHistory } from '../editor/SiteHistory'
+import { useDraftActions } from '../editor/use-draft-save'
 import { ApiRequestError, apiRequestError, messageOf } from '../errors'
 import { zodFieldErrors } from '../forms/field-errors'
 import { mediaMapOf } from '../media/media-format'
@@ -30,16 +32,14 @@ import { CodeEditor, type LineMark } from '../ui/CodeEditor'
 import { lineRange } from '../ui/code-highlight'
 import { TextArea } from '../ui/Field'
 import { Icon } from '../ui/Icon'
-import { InlineAlert } from '../ui/InlineAlert'
 import { PageHeader } from '../ui/PageHeader'
-import { FormActions, Screen } from '../ui/Screen'
+import { Screen } from '../ui/Screen'
 import { StatusPill } from '../ui/StatusPill'
 import { Switch } from '../ui/Switch'
 import { usePageTitle } from '../ui/use-page-title'
 import { useSiteId } from '../use-site'
 import styles from './SiteScriptScreen.module.scss'
 
-type Notice = { tone: 'success' | 'danger' | 'warning'; text: string }
 type State = { draft: SiteScriptInput; published: SiteScriptInput; unpublished: boolean }
 
 /** Форма экрана: код и домены одной строкой на домен */
@@ -81,7 +81,6 @@ function SiteScriptEditor({ siteId, state }: { siteId: string; state: State }) {
   const [saved, setSaved] = useState<Form>(() => formOf(state.draft))
   const [form, setForm] = useState<Form>(saved)
   const [unpublished, setUnpublished] = useState(state.unpublished)
-  const [notice, setNotice] = useState<Notice>()
   const codeRef = useRef<HTMLTextAreaElement>(null)
 
   const parsed = useMemo(() => scriptOf(form), [form])
@@ -103,55 +102,47 @@ function SiteScriptEditor({ siteId, state }: { siteId: string; state: State }) {
     setUnpublished(next.unpublished)
     queryClient.setQueryData(queryKeys.siteScript(siteId), next)
   }
-  const save = useMutation({
-    mutationFn: async (body: SiteScript) => {
+  const actions = useDraftActions({
+    unsaved,
+    unpublished,
+    prepare() {
+      if (!parsed.success) {
+        return { ok: false, notice: { tone: 'danger', text: 'Не сохранить: поправьте домены' } }
+      }
+      return { ok: true, body: parsed.data }
+    },
+    async saveRequest(body) {
       const res = await scriptApi.$put({ param, json: body })
       if (res.status !== 200) throw await apiRequestError(res)
       return res.json()
     },
-  })
-  const publish = useMutation({
-    mutationFn: async (seen: SiteScript) => {
-      const res = await scriptApi.publish.$post({ param, json: { draft: seen } })
+    savedBody: (saved) => saved.draft,
+    async publishRequest(seen) {
+      const res = await scriptApi.publish.$post({ param, json: { draft: SiteScript.parse(seen) } })
       if (res.status !== 200) throw await apiRequestError(res)
       return res.json()
     },
-  })
-  const pending = save.isPending || publish.isPending
-
-  async function saveDraft() {
-    if (!parsed.success) {
-      setNotice({ tone: 'danger', text: 'Не сохранить: поправьте домены' })
-      return null
-    }
-    try {
-      const result = await save.mutateAsync(parsed.data)
-      accept(result)
-      return result.draft
-    } catch (error) {
-      setNotice({ tone: 'danger', text: `Не удалось сохранить: ${messageOf(error)}` })
-      return null
-    }
-  }
-
-  async function onPublish() {
-    setNotice(undefined)
-    const seen = unsaved ? await saveDraft() : parsed.data
-    if (!seen) return
-    try {
-      accept(await publish.mutateAsync(SiteScript.parse(seen)))
+    onSaved: accept,
+    async onPublished(published) {
+      accept(published)
       await queryClient.invalidateQueries({ queryKey: queryKeys.siteRevisions(siteId, 'script') })
-      setNotice({ tone: 'success', text: 'Опубликовано: сайт пересобирается' })
-    } catch (error) {
-      if (error instanceof ApiRequestError && error.status === 409) {
+    },
+    savedNotice: {
+      tone: 'success',
+      text: 'Черновик сохранён. На сайт он попадёт после публикации',
+    },
+    publishedNotice: () => ({ tone: 'success', text: 'Опубликовано: сайт пересобирается' }),
+    failText: { publish: 'Не опубликовано' },
+    async onFailure(error, action) {
+      // Скрипт поменяли в другом месте, пока он был открыт: показываем свежий и публиковать даём решить
+      if (action === 'publish' && error instanceof ApiRequestError && error.status === 409) {
         const res = await scriptApi.$get({ param })
         if (res.status === 200) accept(await res.json())
-        setNotice({ tone: 'warning', text: messageOf(error) })
-        return
+        return { conflict: true, notice: { tone: 'warning', text: messageOf(error) } }
       }
-      setNotice({ tone: 'danger', text: `Не опубликовано: ${messageOf(error)}` })
-    }
-  }
+      return undefined
+    },
+  })
 
   const jump = (line: number) => {
     const area = codeRef.current
@@ -191,7 +182,7 @@ function SiteScriptEditor({ siteId, state }: { siteId: string; state: State }) {
             value={form.script}
             onChange={(script) => {
               setForm((current) => ({ ...current, script }))
-              setNotice(undefined)
+              actions.clear()
             }}
             marks={marksOf(problems)}
             textareaRef={codeRef}
@@ -207,59 +198,30 @@ function SiteScriptEditor({ siteId, state }: { siteId: string; state: State }) {
             onChange={(event) => {
               const origins = event.currentTarget.value
               setForm((current) => ({ ...current, origins }))
-              setNotice(undefined)
+              actions.clear()
             }}
           />
           <div className={styles.actions}>
-            {notice && (
-              <InlineAlert tone={notice.tone} live>
-                {notice.text}
-              </InlineAlert>
-            )}
-            {errorCount > 0 && (
-              <p className={styles.note}>
-                Ошибок: {errorCount} — сохранить можно, опубликовать нельзя.
-              </p>
-            )}
-            <FormActions>
-              <Button
-                loading={save.isPending && !publish.isPending}
-                aria-disabled={!unsaved || pending ? true : undefined}
-                onClick={() => {
-                  if (unsaved && !pending)
-                    void saveDraft().then(
-                      (ok) =>
-                        ok &&
-                        setNotice({
-                          tone: 'success',
-                          text: 'Черновик сохранён. На сайт он попадёт после публикации',
-                        }),
-                    )
-                }}
-              >
-                Сохранить
-              </Button>
-              <Button
-                variant="primary"
-                loading={publish.isPending}
-                aria-disabled={pending || (!unsaved && !unpublished) ? true : undefined}
-                onClick={() => {
-                  if (!pending && (unsaved || unpublished)) void onPublish()
-                }}
-              >
-                Опубликовать
-              </Button>
-            </FormActions>
+            <DraftActionBar
+              draft={actions}
+              note={
+                errorCount > 0 && (
+                  <p className={styles.note}>
+                    Ошибок: {errorCount} — сохранить можно, опубликовать нельзя.
+                  </p>
+                )
+              }
+            />
           </div>
           <SiteHistory
             siteId={siteId}
             entity="script"
             canRestore
             unsaved={unsaved}
-            busy={pending}
+            busy={actions.pending}
             onRestored={async () => {
               accept(await queryClient.fetchQuery({ ...siteScriptQuery(siteId), staleTime: 0 }))
-              setNotice(undefined)
+              actions.clear()
             }}
           />
         </div>

@@ -38,9 +38,11 @@ import { useMutation, useQuery, useQueryClient, useSuspenseQuery } from '@tansta
 import { type FormEvent, useMemo, useRef, useState } from 'react'
 import { api } from '../api'
 import { useCustomBlockMap } from '../custom-blocks/use-custom-block-map'
+import { DraftActionBar } from '../editor/DraftActionBar'
 import { type Device, DeviceSwitch, initialDevice, Preview } from '../editor/Preview'
 import { SandboxPreview } from '../editor/SandboxPreview'
 import { SiteHistory } from '../editor/SiteHistory'
+import { useDraftActions } from '../editor/use-draft-save'
 import { ApiRequestError, apiRequestError, messageOf } from '../errors'
 import { FooterFields } from '../footer/FooterFields'
 import { footerHiddenOnText, footerStatus } from '../footer/footer-format'
@@ -78,16 +80,14 @@ import { useConfirm } from '../ui/Confirm'
 import { TextArea, TextInput } from '../ui/Field'
 import { InlineAlert } from '../ui/InlineAlert'
 import { PageHeader } from '../ui/PageHeader'
-import { FormActions, formClassName, Screen, Section } from '../ui/Screen'
+import { formClassName, Screen, Section } from '../ui/Screen'
 import { SegmentedControl } from '../ui/SegmentedControl'
-import { StatusPill } from '../ui/StatusPill'
 import { Switch } from '../ui/Switch'
 import { Tabs } from '../ui/Tabs'
 import { usePageTitle } from '../ui/use-page-title'
 import { useSiteId } from '../use-site'
 import styles from './HeaderScreen.module.scss'
 
-type Notice = { kind: 'done' | 'error'; text: string }
 type Tab = 'header' | 'menu' | 'footer'
 
 const tabs = [
@@ -190,7 +190,6 @@ function HeaderEditor(props: EditorProps) {
   const formRef = useRef<HTMLFormElement>(null)
   const [form, setForm] = useState<Header>(draft)
   const [tab, setTab] = useState<Tab>('header')
-  const [notice, setNotice] = useState<Notice>()
   // Свои виды шапки и подвала — свои блоки с местом. Владелец видит и черновики (выбрать можно до
   // публикации определения, опубликовать шапку — нет), остальные — опубликованные
   const custom = useQuery(customBlocksQuery(siteId))
@@ -202,7 +201,7 @@ function HeaderEditor(props: EditorProps) {
   const footer = useFooterEditor({
     siteId,
     draft: props.footer.draft,
-    onNotice: setNotice,
+    unpublished: props.footer.unpublished,
     onFieldError: (name) => {
       setTab('footer')
       focusLater(name)
@@ -238,24 +237,10 @@ function HeaderEditor(props: EditorProps) {
     change({ ...form, look: { ...form.look, ...look } })
   const change = (next: Header, field?: string) => {
     setForm(next)
-    setNotice(undefined)
+    actions.clear()
     if (field) errors.clearServerError(field)
   }
 
-  const save = useMutation({
-    mutationFn: async (body: Header) => {
-      const res = await api.sites[':siteId'].header.$put({ param: { siteId }, json: body })
-      if (res.status !== 200) throw await apiRequestError(res)
-      return res.json()
-    },
-  })
-  const publish = useMutation({
-    mutationFn: async () => {
-      const res = await api.sites[':siteId'].header.publish.$post({ param: { siteId } })
-      if (res.status !== 200) throw await apiRequestError(res)
-      return res.json()
-    },
-  })
   const confirm = useConfirm()
   const takeDown = useMutation({
     mutationFn: async () => {
@@ -264,7 +249,6 @@ function HeaderEditor(props: EditorProps) {
       return res.json()
     },
   })
-  const pending = save.isPending || publish.isPending || takeDown.isPending
 
   /** Фокус на поле по имени — после того, как его вкладка отрисуется */
   function focusLater(name: string) {
@@ -288,7 +272,8 @@ function HeaderEditor(props: EditorProps) {
     focusLater(fieldName(path))
   }
 
-  const showError = (error: unknown, action: string) => {
+  /** Ошибки у полей из ответа API: поля подсвечены, фокус на первом */
+  const showIssues = (error: unknown) => {
     if (error instanceof ApiRequestError && error.issues.length > 0) {
       const fieldErrors = Object.fromEntries(
         Object.entries(issueFieldErrors(error.issues)).map(([path, message]) => [
@@ -299,54 +284,82 @@ function HeaderEditor(props: EditorProps) {
       errors.showServerErrors(fieldErrors)
       focusError(fieldErrors)
     }
-    setNotice({ kind: 'error', text: `${action}: ${messageOf(error)}` })
   }
 
-  async function saveDraft() {
-    if (!parsed.success) {
+  const actions = useDraftActions({
+    unsaved,
+    unpublished,
+    prepare() {
+      if (parsed.success) return { ok: true, body: parsed.data }
       errors.attempt()
-      setNotice({ kind: 'error', text: 'Шапку не сохранить: поправьте отмеченные поля' })
-      focusError(zodFieldErrors(parsed.error))
-      return false
-    }
-    try {
-      const saved = await save.mutateAsync(parsed.data)
+      return {
+        ok: false,
+        notice: { tone: 'danger', text: 'Шапку не сохранить: поправьте отмеченные поля' },
+        focus: () => focusError(zodFieldErrors(parsed.error)),
+      }
+    },
+    async saveRequest(body) {
+      const res = await api.sites[':siteId'].header.$put({ param: { siteId }, json: body })
+      if (res.status !== 200) throw await apiRequestError(res)
+      return res.json()
+    },
+    savedBody: (saved) => saved.draft,
+    async publishRequest() {
+      const res = await api.sites[':siteId'].header.publish.$post({ param: { siteId } })
+      if (res.status !== 200) throw await apiRequestError(res)
+      return res.json()
+    },
+    onSaved(saved) {
       queryClient.setQueryData(queryKeys.header(siteId), (current) =>
         current ? { ...current, ...saved } : current,
       )
       setForm(saved.draft)
       errors.reset()
-      return true
-    } catch (error) {
+    },
+    async onPublished(published) {
+      await queryClient.invalidateQueries({ queryKey: queryKeys.siteRevisions(siteId, 'header') })
+      queryClient.setQueryData(queryKeys.header(siteId), (current) =>
+        current ? { ...current, ...published } : current,
+      )
+      setForm(published.draft)
+      await queryClient.invalidateQueries({ queryKey: queryKeys.build(siteId) })
+    },
+    savedNotice: {
+      tone: 'success',
+      text: 'Шапка сохранена. На сайте она появится после публикации',
+    },
+    publishedNotice: () => ({
+      tone: 'success',
+      text: 'Шапка опубликована. Сайт пересобирается — через минуту она будет на всех страницах',
+    }),
+    async onFailure(error) {
+      // Владелец поменял вид, пока экран был открыт: берём новый вид, тексты остаются
       if (isLookConflict(error)) {
-        // Владелец поменял вид, пока экран был открыт: берём новый вид, тексты остаются
         try {
           const fresh = await queryClient.fetchQuery({ ...headerQuery(siteId), staleTime: 0 })
           setForm((current) => adoptHeaderLook(current, fresh.draft))
-          setNotice({ kind: 'error', text: LOOK_CHANGED_NOTICE })
+          return { conflict: true, notice: { tone: 'danger', text: LOOK_CHANGED_NOTICE } }
         } catch (reload) {
-          showError(reload, 'Не удалось обновить экран')
+          return {
+            conflict: false,
+            notice: { tone: 'danger', text: `Не удалось обновить экран: ${messageOf(reload)}` },
+          }
         }
-        return false
       }
-      showError(error, 'Не удалось сохранить')
-      return false
-    }
-  }
+      showIssues(error)
+      return undefined
+    },
+  })
+  const pending = actions.pending || takeDown.isPending
 
   async function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     // Enter в поле вкладки «Подвал» сохраняет подвал: у него своя кнопка и своя публикация
     if (tab === 'footer') {
-      if (!footer.pending && footer.unsaved) await footer.save()
+      await footer.save()
       return
     }
-    // Без правок сохранять нечего: кнопка выключена, Enter в поле тоже ничего не делает
-    if (!unsaved) return
-    setNotice(undefined)
-    if (await saveDraft()) {
-      setNotice({ kind: 'done', text: 'Шапка сохранена. На сайте она появится после публикации' })
-    }
+    await actions.save()
   }
 
   /** Убрать шапку с сайта: настройки остаются черновиком, их можно опубликовать снова */
@@ -358,37 +371,18 @@ function HeaderEditor(props: EditorProps) {
       cancelLabel: 'Оставить',
     })
     if (!yes) return
-    setNotice(undefined)
+    actions.clear()
     try {
       const state = await takeDown.mutateAsync()
       await queryClient.invalidateQueries({ queryKey: queryKeys.siteRevisions(siteId, 'header') })
       queryClient.setQueryData(queryKeys.header(siteId), (current) =>
         current ? { ...current, ...state } : current,
       )
-      setNotice({ kind: 'done', text: 'Шапку убрали с сайта. Сайт пересобирается' })
+      actions.notify({ tone: 'success', text: 'Шапку убрали с сайта. Сайт пересобирается' })
       await queryClient.invalidateQueries({ queryKey: queryKeys.build(siteId) })
     } catch (error) {
-      showError(error, 'Не удалось убрать шапку')
-    }
-  }
-
-  async function onPublish() {
-    setNotice(undefined)
-    if (unsaved && !(await saveDraft())) return
-    try {
-      const published = await publish.mutateAsync()
-      await queryClient.invalidateQueries({ queryKey: queryKeys.siteRevisions(siteId, 'header') })
-      queryClient.setQueryData(queryKeys.header(siteId), (current) =>
-        current ? { ...current, ...published } : current,
-      )
-      setForm(published.draft)
-      setNotice({
-        kind: 'done',
-        text: 'Шапка опубликована. Сайт пересобирается — через минуту она будет на всех страницах',
-      })
-      await queryClient.invalidateQueries({ queryKey: queryKeys.build(siteId) })
-    } catch (error) {
-      showError(error, 'Не удалось опубликовать')
+      showIssues(error)
+      actions.notify({ tone: 'danger', text: `Не удалось убрать шапку: ${messageOf(error)}` })
     }
   }
 
@@ -823,42 +817,13 @@ function HeaderEditor(props: EditorProps) {
 
         {/* Кнопки и итог прилипают к низу колонки, как на экране «Тема» */}
         <div className={styles.actions}>
-          {notice?.kind === 'error' && <InlineAlert tone="danger">{notice.text}</InlineAlert>}
-          {notice?.kind === 'done' && (
-            <InlineAlert tone="success" live>
-              {notice.text}
-            </InlineAlert>
-          )}
           {!readOnly && tab === 'footer' && (
-            <FormActions>
-              <Button
-                loading={footer.saving}
-                aria-disabled={footer.pending || !footer.unsaved ? true : undefined}
-                onClick={() => {
-                  if (!footer.pending && footer.unsaved) void footer.save()
-                }}
-              >
-                Сохранить подвал
-              </Button>
-              <Button
-                variant="primary"
-                loading={footer.publishing}
-                aria-disabled={
-                  footer.pending || (!footer.unsaved && !props.footer.unpublished)
-                    ? true
-                    : undefined
-                }
-                onClick={() => {
-                  if (!footer.pending && (footer.unsaved || props.footer.unpublished)) {
-                    void footer.publish()
-                  }
-                }}
-              >
-                Опубликовать подвал
-              </Button>
-              <StatusPill tone={footerState.tone} appearance="dot">
-                {footerState.text}
-              </StatusPill>
+            <DraftActionBar
+              draft={footer}
+              status={footerState}
+              saveLabel="Сохранить подвал"
+              publishLabel="Опубликовать подвал"
+            >
               {props.footer.published !== null && (
                 <Button
                   variant="ghost"
@@ -871,30 +836,10 @@ function HeaderEditor(props: EditorProps) {
                   Убрать с сайта
                 </Button>
               )}
-            </FormActions>
+            </DraftActionBar>
           )}
           {!readOnly && tab !== 'footer' && (
-            <FormActions>
-              <Button
-                type="submit"
-                loading={save.isPending && !publish.isPending}
-                aria-disabled={!unsaved ? true : undefined}
-              >
-                Сохранить
-              </Button>
-              <Button
-                variant="primary"
-                loading={publish.isPending}
-                aria-disabled={pending || (!unsaved && !unpublished) ? true : undefined}
-                onClick={() => {
-                  if (!pending && (unsaved || unpublished)) void onPublish()
-                }}
-              >
-                Опубликовать
-              </Button>
-              <StatusPill tone={status.tone} appearance="dot">
-                {status.text}
-              </StatusPill>
+            <DraftActionBar draft={actions} status={status} submitSave>
               {onSite && (
                 <Button
                   variant="ghost"
@@ -907,7 +852,7 @@ function HeaderEditor(props: EditorProps) {
                   Убрать с сайта
                 </Button>
               )}
-            </FormActions>
+            </DraftActionBar>
           )}
         </div>
         <SiteHistory
@@ -925,8 +870,8 @@ function HeaderEditor(props: EditorProps) {
               const next = await queryClient.fetchQuery({ ...headerQuery(siteId), staleTime: 0 })
               setForm(next.draft)
               errors.reset()
+              actions.clear()
             }
-            setNotice(undefined)
           }}
         />
       </form>

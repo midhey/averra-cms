@@ -26,8 +26,10 @@ import { z } from 'zod'
 import { api } from '../api'
 import { blockStatus, publishNotice } from '../custom-blocks/custom-block-format'
 import { FieldsBuilder } from '../custom-blocks/FieldsBuilder'
+import { DraftActionBar } from '../editor/DraftActionBar'
 import { type Device, DeviceSwitch, initialDevice, Preview } from '../editor/Preview'
 import { SandboxPreview } from '../editor/SandboxPreview'
+import { useDraftActions } from '../editor/use-draft-save'
 import { ApiRequestError, apiRequestError, messageOf } from '../errors'
 import { zodFieldErrors } from '../forms/field-errors'
 import type { JsonSchema } from '../forms/json-schema'
@@ -52,7 +54,7 @@ import { Select, TextInput } from '../ui/Field'
 import { Icon } from '../ui/Icon'
 import { InlineAlert } from '../ui/InlineAlert'
 import { PageHeader } from '../ui/PageHeader'
-import { FormActions, monoClassName, Screen } from '../ui/Screen'
+import { monoClassName, Screen } from '../ui/Screen'
 import { StatusPill } from '../ui/StatusPill'
 import { Switch } from '../ui/Switch'
 import { Tabs } from '../ui/Tabs'
@@ -63,7 +65,6 @@ import styles from './CustomBlockScreen.module.scss'
 const route = getRouteApi('/_app/blocks/$key')
 
 type Part = 'basics' | 'fields' | 'template' | 'css' | 'script' | 'example' | 'history'
-type Notice = { tone: 'success' | 'danger' | 'warning'; text: string }
 type BlockGet = (typeof api.sites)[':siteId']['custom-blocks'][':key']['$get']
 /** Свой блок, как его отдаёт API: черновик, опубликованное, замечания и где стоит */
 type View = InferResponseType<BlockGet, 200>
@@ -105,7 +106,6 @@ function CustomBlockEditor({
   const [unpublished, setUnpublished] = useState(view.unpublished)
   // Название и ключ человек уже ввёл в окне создания: следующее дело — поля, а не «Основное»
   const [part, setPart] = useState<Part>('fields')
-  const [notice, setNotice] = useState<Notice>()
   const templateRef = useRef<HTMLTextAreaElement>(null)
   const cssRef = useRef<HTMLTextAreaElement>(null)
   const scriptRef = useRef<HTMLTextAreaElement>(null)
@@ -135,7 +135,7 @@ function CustomBlockEditor({
 
   const change = (next: Partial<CustomBlockDraftInput>) => {
     setForm((current) => ({ ...current, ...next }))
-    setNotice(undefined)
+    actions.clear()
   }
 
   const blockApi = api.sites[':siteId']['custom-blocks'][':key']
@@ -146,19 +146,62 @@ function CustomBlockEditor({
       queryClient.invalidateQueries({ queryKey: queryKeys.customBlockRevisions(siteId, view.key) }),
     ])
 
-  const save = useMutation({
-    mutationFn: async (body: CustomBlockDraft) => {
+  const actions = useDraftActions({
+    unsaved,
+    unpublished,
+    prepare(action) {
+      if (draft) return { ok: true, body: draft }
+      // Без правок черновик из сохранённого уже не проходит схему: сохранять нечего, сказать надо
+      if (action === 'publish' && !unsaved) {
+        return {
+          ok: false,
+          notice: { tone: 'danger', text: 'Черновик не подходит под схему: сохраните его заново' },
+        }
+      }
+      return {
+        ok: false,
+        notice: { tone: 'danger', text: 'Не сохранить: поправьте отмеченные настройки полей' },
+        focus: () => setPart(parsed.error?.issues[0]?.path[0] === 'fields' ? 'fields' : 'basics'),
+      }
+    },
+    async saveRequest(body) {
       const res = await blockApi.$put({ param, json: body })
       if (res.status !== 200) throw await apiRequestError(res)
       return res.json()
     },
-  })
-  // Публикуется черновик, который человек видел: если его поменял токен MCP, API ответит 409
-  const publish = useMutation({
-    mutationFn: async (seen: CustomBlockDraft) => {
+    // Тип ответа API шире схемы, но черновик тот же: его записала эта схема
+    savedBody: (saved) => saved.draft as CustomBlockDraft,
+    // Публикуется черновик, который человек видел: если его поменял токен MCP, API ответит 409
+    async publishRequest(seen) {
       const res = await blockApi.publish.$post({ param, json: { draft: seen } })
       if (res.status !== 200) throw await apiRequestError(res)
       return res.json()
+    },
+    async onSaved(result) {
+      accept(result)
+      await refresh()
+    },
+    async onPublished(result) {
+      accept(result)
+      await refresh()
+    },
+    savedNotice: {
+      tone: 'success',
+      text: 'Черновик сохранён. На сайт он попадёт после публикации',
+    },
+    publishedNotice: (seen, result) => publishNotice(seen.placement, result),
+    async onFailure(error, action) {
+      if (action !== 'publish') return undefined
+      if (error instanceof ApiRequestError && error.status === 409) {
+        await reload()
+        return { conflict: true, notice: { tone: 'warning', text: messageOf(error) } }
+      }
+      const issues = error instanceof ApiRequestError ? error.issues : []
+      const list = issues.map((issue) => `${issue.path}: ${issue.message}`).join('; ')
+      return {
+        conflict: false,
+        notice: { tone: 'danger', text: `Не опубликовано: ${list || messageOf(error)}` },
+      }
     },
   })
   const confirm = useConfirm()
@@ -176,57 +219,11 @@ function CustomBlockEditor({
     setUnpublished(next.unpublished)
   }
 
-  /** Сохраняет форму и возвращает черновик, как его записал API; не вышло — null */
-  async function saveDraft() {
-    if (!draft) {
-      setNotice({ tone: 'danger', text: 'Не сохранить: поправьте отмеченные настройки полей' })
-      setPart(parsed.error?.issues[0]?.path[0] === 'fields' ? 'fields' : 'basics')
-      return null
-    }
-    try {
-      const result = await save.mutateAsync(draft)
-      accept(result)
-      await refresh()
-      return result.draft
-    } catch (error) {
-      setNotice({ tone: 'danger', text: `Не удалось сохранить: ${messageOf(error)}` })
-      return null
-    }
-  }
-
   // Черновик поменяли со стороны (токен MCP): показываем свежий, публиковать его человек решит сам
   async function reload() {
     const res = await blockApi.$get({ param })
     if (res.status === 200) accept(await res.json())
     await refresh()
-  }
-
-  async function onPublish() {
-    setNotice(undefined)
-    const seen = unsaved ? await saveDraft() : CustomBlockDraft.safeParse(saved).data
-    if (!seen) {
-      if (!unsaved)
-        setNotice({ tone: 'danger', text: 'Черновик не подходит под схему: сохраните его заново' })
-      return
-    }
-    try {
-      const result = await publish.mutateAsync(seen)
-      accept(result)
-      await refresh()
-      setNotice(publishNotice(seen.placement, result))
-    } catch (error) {
-      if (error instanceof ApiRequestError && error.status === 409) {
-        await reload()
-        setNotice({ tone: 'warning', text: messageOf(error) })
-        return
-      }
-      const issues = error instanceof ApiRequestError ? error.issues : []
-      const list = issues.map((issue) => `${issue.path}: ${issue.message}`).join('; ')
-      setNotice({
-        tone: 'danger',
-        text: `Не опубликовано: ${list || messageOf(error)}`,
-      })
-    }
   }
 
   async function onDelete() {
@@ -242,7 +239,7 @@ function CustomBlockEditor({
       await queryClient.invalidateQueries({ queryKey: queryKeys.customBlocks(siteId) })
       await navigate({ to: '/blocks' })
     } catch (error) {
-      setNotice({ tone: 'danger', text: `Не удалось удалить: ${messageOf(error)}` })
+      actions.notify({ tone: 'danger', text: `Не удалось удалить: ${messageOf(error)}` })
     }
   }
 
@@ -264,7 +261,6 @@ function CustomBlockEditor({
   const status = blockStatus({ published, unpublished, unsaved })
   // Шапку и подвал на страницу не ставят: вместо типа на странице — место
   const placement = (view.draft ?? view.published)?.placement ?? 'block'
-  const pending = save.isPending || publish.isPending
 
   return (
     <>
@@ -411,7 +407,7 @@ function CustomBlockEditor({
                 unsaved={unsaved}
                 onRestored={(next) => {
                   accept(next)
-                  setNotice({
+                  actions.notify({
                     tone: 'success',
                     text: 'Версия возвращена в черновик. На сайт она попадёт после публикации',
                   })
@@ -421,46 +417,17 @@ function CustomBlockEditor({
           </Tabs>
 
           <div className={styles.actions}>
-            {notice && (
-              <InlineAlert tone={notice.tone} live>
-                {notice.text}
-              </InlineAlert>
-            )}
-            {errorCount > 0 && (
-              <p className={styles.note}>
-                Ошибок: {errorCount} — сохранить можно, опубликовать нельзя. Они отмечены на
-                вкладках.
-              </p>
-            )}
-            <FormActions>
-              <Button
-                loading={save.isPending && !publish.isPending}
-                aria-disabled={!unsaved || pending ? true : undefined}
-                onClick={() => {
-                  if (unsaved && !pending)
-                    void saveDraft().then(
-                      (ok) =>
-                        ok &&
-                        setNotice({
-                          tone: 'success',
-                          text: 'Черновик сохранён. На сайт он попадёт после публикации',
-                        }),
-                    )
-                }}
-              >
-                Сохранить
-              </Button>
-              <Button
-                variant="primary"
-                loading={publish.isPending}
-                aria-disabled={pending || (!unsaved && !unpublished) ? true : undefined}
-                onClick={() => {
-                  if (!pending && (unsaved || unpublished)) void onPublish()
-                }}
-              >
-                Опубликовать
-              </Button>
-            </FormActions>
+            <DraftActionBar
+              draft={actions}
+              note={
+                errorCount > 0 && (
+                  <p className={styles.note}>
+                    Ошибок: {errorCount} — сохранить можно, опубликовать нельзя. Они отмечены на
+                    вкладках.
+                  </p>
+                )
+              }
+            />
           </div>
         </div>
         <BlockPreview siteId={siteId} theme={theme} draft={shown} />

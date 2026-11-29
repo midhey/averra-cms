@@ -1,0 +1,244 @@
+// @vitest-environment happy-dom
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { act, cleanup, renderHook } from '@testing-library/react'
+import type { ReactNode } from 'react'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { ApiRequestError } from '../errors'
+import {
+  type DraftOptions,
+  type DraftPrepared,
+  draftPhase,
+  useDraftActions,
+} from './use-draft-save'
+
+afterEach(cleanup)
+
+type Body = { title: string }
+type Saved = { draft: Body }
+
+const okPrepare = (body: Body) => (): DraftPrepared<Body> => ({ ok: true, body })
+
+function options(
+  overrides: Partial<DraftOptions<Body, Saved, Saved>> = {},
+): DraftOptions<Body, Saved, Saved> {
+  return {
+    unsaved: true,
+    unpublished: true,
+    prepare: okPrepare({ title: 'Черновик' }),
+    saveRequest: vi.fn(async (body: Body) => ({ draft: body })),
+    savedBody: (saved) => saved.draft,
+    publishRequest: vi.fn(async (seen: Body) => ({ draft: seen })),
+    onSaved: vi.fn(),
+    onPublished: vi.fn(),
+    savedNotice: { tone: 'success', text: 'Сохранено' },
+    publishedNotice: () => ({ tone: 'success', text: 'Опубликовано' }),
+    ...overrides,
+  }
+}
+
+function setup(initial: DraftOptions<Body, Saved, Saved>) {
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+  })
+  const wrapper = ({ children }: { children: ReactNode }) => (
+    <QueryClientProvider client={client}>{children}</QueryClientProvider>
+  )
+  return renderHook((props: DraftOptions<Body, Saved, Saved>) => useDraftActions(props), {
+    initialProps: initial,
+    wrapper,
+  })
+}
+
+describe('draftPhase', () => {
+  const base = { unsaved: false, unpublished: false, saving: false, publishing: false }
+
+  it('без правок и без неопубликованного — idle, с неопубликованным — saved', () => {
+    expect(draftPhase(base)).toBe('idle')
+    expect(draftPhase({ ...base, unpublished: true })).toBe('saved')
+  })
+
+  it('правки — dirty; идущее действие важнее правок', () => {
+    expect(draftPhase({ ...base, unsaved: true })).toBe('dirty')
+    expect(draftPhase({ ...base, unsaved: true, saving: true })).toBe('saving')
+    expect(draftPhase({ ...base, unsaved: true, publishing: true })).toBe('publishing')
+  })
+
+  it('неудача важнее правок, конфликт — отдельно от ошибки', () => {
+    expect(draftPhase({ ...base, unsaved: true, failure: 'error' })).toBe('error')
+    expect(draftPhase({ ...base, unsaved: true, failure: 'conflict' })).toBe('conflict')
+    expect(draftPhase({ ...base, failure: 'conflict' })).toBe('conflict')
+  })
+})
+
+describe('useDraftActions', () => {
+  it('сохранение без правок ничего не отправляет', async () => {
+    const opts = options({ unsaved: false })
+    const { result } = setup(opts)
+    let ok = true
+    await act(async () => {
+      ok = await result.current.save()
+    })
+    expect(ok).toBe(false)
+    expect(opts.saveRequest).not.toHaveBeenCalled()
+    expect(result.current.phase).toBe('saved')
+  })
+
+  it('правки сохранены: итог «Сохранено», фаза — saved (не опубликовано)', async () => {
+    const opts = options()
+    const { result, rerender } = setup(opts)
+    expect(result.current.phase).toBe('dirty')
+    await act(async () => {
+      await result.current.save()
+    })
+    expect(opts.saveRequest).toHaveBeenCalledWith({ title: 'Черновик' })
+    expect(opts.onSaved).toHaveBeenCalledWith({ draft: { title: 'Черновик' } })
+    expect(result.current.notice).toEqual({ tone: 'success', text: 'Сохранено' })
+    // Экран после ответа принимает сохранённое: правок больше нет
+    rerender({ ...opts, unsaved: false })
+    expect(result.current.phase).toBe('saved')
+  })
+
+  it('отказ проверки: запроса нет, фокус на поле, фаза — error', async () => {
+    const focus = vi.fn()
+    const opts = options({
+      prepare: () => ({
+        ok: false,
+        notice: { tone: 'danger', text: 'Поправьте поля' },
+        focus,
+      }),
+    })
+    const { result } = setup(opts)
+    await act(async () => {
+      await result.current.save()
+    })
+    expect(opts.saveRequest).not.toHaveBeenCalled()
+    expect(focus).toHaveBeenCalledOnce()
+    expect(result.current.notice).toEqual({ tone: 'danger', text: 'Поправьте поля' })
+    expect(result.current.phase).toBe('error')
+  })
+
+  it('ошибка API: текст «Не удалось сохранить: сообщение», фаза — error', async () => {
+    const opts = options({
+      saveRequest: vi.fn(async () => {
+        throw new Error('Сервер недоступен')
+      }),
+    })
+    const { result } = setup(opts)
+    await act(async () => {
+      await result.current.save()
+    })
+    expect(result.current.notice).toEqual({
+      tone: 'danger',
+      text: 'Не удалось сохранить: Сервер недоступен',
+    })
+    expect(result.current.phase).toBe('error')
+  })
+
+  it('clear после ошибки: фаза снова dirty, итога нет', async () => {
+    const opts = options({
+      saveRequest: vi.fn(async () => {
+        throw new Error('boom')
+      }),
+    })
+    const { result } = setup(opts)
+    await act(async () => {
+      await result.current.save()
+    })
+    expect(result.current.phase).toBe('error')
+    act(() => result.current.clear())
+    expect(result.current.phase).toBe('dirty')
+    expect(result.current.notice).toBeUndefined()
+  })
+
+  it('публикация с правками: сначала сохраняет, публикует то, что записал API', async () => {
+    const opts = options({
+      // API нормализовал черновик: публикуется его версия, а не форма
+      saveRequest: vi.fn(async () => ({ draft: { title: 'Как в API' } })),
+    })
+    const { result } = setup(opts)
+    let ok = false
+    await act(async () => {
+      ok = await result.current.publish()
+    })
+    expect(ok).toBe(true)
+    expect(opts.saveRequest).toHaveBeenCalledOnce()
+    expect(opts.publishRequest).toHaveBeenCalledWith({ title: 'Как в API' })
+    expect(result.current.notice).toEqual({ tone: 'success', text: 'Опубликовано' })
+  })
+
+  it('публикация после публикации сбрасывает «не опубликовано» на экране: фаза — idle', async () => {
+    const opts = options({ unsaved: false, unpublished: true })
+    const { result, rerender } = setup(opts)
+    expect(result.current.phase).toBe('saved')
+    await act(async () => {
+      await result.current.publish()
+    })
+    expect(opts.publishRequest).toHaveBeenCalledOnce()
+    // Экран после публикации получил черновик с сервера без неопубликованных правок
+    rerender({ ...opts, unpublished: false })
+    expect(result.current.phase).toBe('idle')
+  })
+
+  it('публиковать нечего — ничего не отправляет', async () => {
+    const opts = options({ unsaved: false, unpublished: false })
+    const { result } = setup(opts)
+    let ok = true
+    await act(async () => {
+      ok = await result.current.publish()
+    })
+    expect(ok).toBe(false)
+    expect(opts.publishRequest).not.toHaveBeenCalled()
+  })
+
+  it('конфликт (черновик поменяли в другом месте): фаза conflict, текст предупреждения', async () => {
+    const opts = options({
+      unsaved: false,
+      publishRequest: vi.fn(async () => {
+        throw new ApiRequestError(409, 'Черновик изменили', [], 'conflict')
+      }),
+      onFailure: vi.fn(async () => ({
+        conflict: true,
+        notice: { tone: 'warning' as const, text: 'Черновик изменили' },
+      })),
+    })
+    const { result } = setup(opts)
+    await act(async () => {
+      await result.current.publish()
+    })
+    expect(opts.onFailure).toHaveBeenCalledWith(expect.any(ApiRequestError), 'publish')
+    expect(result.current.phase).toBe('conflict')
+    expect(result.current.notice).toEqual({ tone: 'warning', text: 'Черновик изменили' })
+  })
+
+  it('сохранение в процессе — фаза saving, а кнопки и повторные вызовы не срабатывают', async () => {
+    let finish: (value: Saved) => void = () => {}
+    const opts = options({
+      saveRequest: vi.fn(
+        () =>
+          new Promise<Saved>((resolve) => {
+            finish = resolve
+          }),
+      ),
+    })
+    const { result, rerender } = setup(opts)
+    let first: Promise<boolean> = Promise.resolve(false)
+    act(() => {
+      first = result.current.save()
+    })
+    await vi.waitFor(() => expect(result.current.phase).toBe('saving'))
+    expect(result.current.pending).toBe(true)
+    let second = true
+    await act(async () => {
+      second = await result.current.save()
+    })
+    expect(second).toBe(false)
+    expect(opts.saveRequest).toHaveBeenCalledOnce()
+    await act(async () => {
+      finish({ draft: { title: 'Черновик' } })
+      await first
+    })
+    // Экран после ответа принимает сохранённое: правок больше нет
+    rerender({ ...opts, unsaved: false })
+    expect(result.current.phase).toBe('saved')
+  })
+})
