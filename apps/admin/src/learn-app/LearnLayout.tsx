@@ -1,5 +1,5 @@
 import fontUrls from 'virtual:averra/font-files'
-import type { Theme } from '@averra/schema'
+import { type Theme, telHref } from '@averra/schema'
 import { defaultTheme, themeFontCss, themeToCss } from '@averra/tokens'
 import { useQuery } from '@tanstack/react-query'
 import { Outlet } from '@tanstack/react-router'
@@ -20,6 +20,7 @@ function applyTheme(theme: Theme) {
 export function LearnLayout() {
   const { data } = useQuery(learnQueries.theme)
   const theme = data?.theme ?? defaultTheme
+  const contacts = data?.contacts
   const { volatile, studentId, pending, importPrompt } = useStudent()
   const { profile, unavailable } = useLearnSync(Boolean(data?.account || studentId))
   useLayoutEffect(() => applyTheme(theme), [theme])
@@ -55,6 +56,7 @@ export function LearnLayout() {
             </LearnLink>
             <LearnLink to="/vocab">Словарь</LearnLink>
             <LearnLink to="/progress">Прогресс</LearnLink>
+            {data?.siteUrl && <a href={data.siteUrl}>На сайт</a>}
             {studentId ? (
               <LearnLink to="/profile">Аккаунт</LearnLink>
             ) : (
@@ -105,6 +107,21 @@ export function LearnLayout() {
           <Outlet />
         </LearnProfile.Provider>
       </main>
+      {contacts &&
+        (contacts.phone || contacts.email || contacts.address || contacts.socials.length > 0) && (
+          <footer className={styles.contacts}>
+            <address className={styles.row} aria-label="Контакты">
+              {contacts.phone && <a href={telHref(contacts.phone)}>{contacts.phone}</a>}
+              {contacts.email && <a href={`mailto:${contacts.email}`}>{contacts.email}</a>}
+              {contacts.address && <span>{contacts.address}</span>}
+              {contacts.socials.map(({ href, label }) => (
+                <a key={href} href={href}>
+                  {label}
+                </a>
+              ))}
+            </address>
+          </footer>
+        )}
     </div>
   )
 }

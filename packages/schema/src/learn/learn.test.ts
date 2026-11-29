@@ -1,9 +1,21 @@
 import { describe, expect, it } from 'vitest'
 import { checkLearnAnswer, learnSpeechScore } from './answers'
 import { learnLessonAccess } from './common'
-import { LearnCourse, LearnLessonContent, LearnUnit } from './course'
+import { LearnCourse, LearnLessonContent, LearnTutorFormPath, LearnUnit } from './course'
 import { LearnExercise } from './exercises'
 import { LearnPlacementBank } from './placement'
+
+it('принимает путь к форме своего сайта, включая якорь', () => {
+  expect(LearnTutorFormPath.parse(' /zapis/#forma ')).toBe('/zapis/#forma')
+  for (const href of [
+    'https://outside.example/zapis',
+    '//outside.example',
+    '/\\outside.example',
+    'javascript:alert(1)',
+  ]) {
+    expect(LearnTutorFormPath.safeParse(href).success).toBe(false)
+  }
+})
 
 describe('проверка ответов Learn', () => {
   const choices = {

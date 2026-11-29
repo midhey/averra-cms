@@ -240,6 +240,15 @@ describe('readHeader', () => {
 })
 
 describe('внешние ссылки, подписи для телефона, логотип и вид', () => {
+  it('сохраняет ссылку на кабинет своего сайта и открывает её в той же вкладке', () => {
+    const { menu } = Header.parse({
+      menu: [{ label: 'Кабинет', url: 'https://learn.example.test/', newTab: false }],
+    })
+    const link = menu[0]
+    if (!link) throw new Error('Нет ссылки на кабинет')
+    expect(resolveSiteLink(link, []).href).toBe('https://learn.example.test/')
+    expect(opensNewTab(link)).toBe(false)
+  })
   it.each([
     'https://t.me/lera_english',
     'https://wa.me/79991234567?text=Привет',

@@ -105,7 +105,7 @@ async function resetDemoSite() {
 
 /**
  * Своих блоков на демо-сайте нет (tests/custom-blocks.spec.ts их создаёт): каталог редактора у
- * остальных тестов — 16 встроенных. Страницы с ними уже удалены выше, поэтому блоки удаляются
+ * остальных тестов — 18 встроенных. Страницы с ними уже удалены выше, поэтому блоки удаляются
  */
 async function resetCustomBlocks(siteId: string) {
   const custom = sites[':siteId']['custom-blocks']

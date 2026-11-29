@@ -174,7 +174,11 @@ function Backup() {
     try {
       const parsed = importState(await file.text())
       setIncoming(parsed)
-      setStatus(parsed ? 'Файл готов к загрузке.' : 'Выбери корректный файл экспорта Averra Learn.')
+      setStatus(
+        parsed
+          ? 'Файл готов к загрузке.'
+          : 'Выбери корректный файл экспорта Averra Learn или EnglishBook.',
+      )
     } catch {
       setStatus('Не удалось прочитать файл.')
     }

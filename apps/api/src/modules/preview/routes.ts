@@ -46,7 +46,15 @@ export function previewLinksRoutes({ db, adminUrl }: { db: Db; adminUrl: string 
 }
 
 /** Открыт только GET: cookie и Bearer не читаются, доступ даёт исключительно секрет ссылки. */
-export function publicPreviewRoutes({ db, siteUrl }: { db: Db; siteUrl?: string }) {
+export function publicPreviewRoutes({
+  db,
+  siteUrl,
+  learnAppUrl,
+}: {
+  db: Db
+  siteUrl?: string
+  learnAppUrl?: string
+}) {
   const links = previewLinksRepo(db)
   return new Hono().get('/:token/*', async (c) => {
     c.header('Cache-Control', 'no-store')
@@ -57,7 +65,13 @@ export function publicPreviewRoutes({ db, siteUrl }: { db: Db; siteUrl?: string 
     const path = c.req.path.split('/').slice(4).join('/').replace(/\/$/, '')
     if (path && !ExistingPageSlug.safeParse(path).success)
       return c.json(notFound('Страница не найдена в черновиках'), 404)
-    const snapshot = await draftSnapshot(db, link.siteId, path || MAIN_PAGE_SLUG, siteUrl)
+    const snapshot = await draftSnapshot(
+      db,
+      link.siteId,
+      path || MAIN_PAGE_SLUG,
+      siteUrl,
+      learnAppUrl,
+    )
     if (!snapshot) return c.json(notFound('Страница не найдена в черновиках'), 404)
     return c.json({ ...snapshot, expiresAt: link.expiresAt })
   })

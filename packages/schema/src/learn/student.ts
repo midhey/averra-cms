@@ -26,13 +26,19 @@ export const LearnSrsCard = LearnVocabItem.extend({
 })
 export type LearnSrsCard = z.infer<typeof LearnSrsCard>
 
-export const LearnPlacementResult = z.object({
-  level: LearnLevel,
-  skills: z.partialRecord(LearnPlacementSkill, LearnLevel),
-  correct: Count,
-  total: Count.min(1),
-  takenAt: LearnDay,
-})
+export const LearnPlacementResult = z
+  .object({
+    level: LearnLevel,
+    skills: z.partialRecord(LearnPlacementSkill, LearnLevel),
+    // В экспорте EnglishBook есть уровни, но нет количества ответов.
+    correct: Count.optional(),
+    total: Count.min(1).optional(),
+    takenAt: LearnDay,
+  })
+  .refine(
+    ({ correct, total }) => (correct === undefined) === (total === undefined),
+    'Укажите оба количества ответов',
+  )
 export type LearnPlacementResult = z.infer<typeof LearnPlacementResult>
 
 export const LearnLessonProgress = z.object({

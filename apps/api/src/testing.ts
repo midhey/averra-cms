@@ -100,6 +100,7 @@ export async function createTestApi({
   // Адрес опубликованного сайта (SITE_URL) для GET /api/site
   siteUrl,
   learnEnabled,
+  learnAppUrl = `${testOrigins.learn}/`,
   // Страница 404 текущей версии сайта на сервере (fallback домена сайта)
   notFoundPage,
   // Карточки для соцсетей: тест очереди даёт свою отрисовку, остальные — настоящую на sharp
@@ -114,6 +115,7 @@ export async function createTestApi({
   ogCards?: OgCardRenderers
   siteUrl?: string
   learnEnabled?: boolean
+  learnAppUrl?: string
   notFoundPage?: () => Promise<string | undefined>
   published?: PublishedSite
   version?: string
@@ -218,6 +220,7 @@ export async function createTestApi({
     adminUrl: testOrigins.admin,
     siteUrl: siteUrl ?? (learnEnabled ? 'https://example.test' : undefined),
     learnEnabled,
+    learnAppUrl,
     learnAuth: learnEnabled
       ? createLearnAuth(db, {
           origin: testOrigins.learn,

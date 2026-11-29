@@ -3,6 +3,7 @@ import type { AppType } from '@averra/api'
 import type { CustomBlockMap } from '@averra/blocks'
 import {
   defaultNotFoundContent,
+  learnLandingBlockAvailable,
   type MediaMap,
   NOT_FOUND_PAGE_SLUG,
   NOT_FOUND_PAGE_TITLE,
@@ -41,12 +42,14 @@ async function fetchSnapshot() {
   const snapshot = await res.json()
   const pages = snapshot.pages.map((page) => {
     const content = page.content as PageContent
+    const isAvailable = (block: PageContent['blocks'][number]) =>
+      learnLandingBlockAvailable(block, snapshot.learn)
     return {
       ...page,
       hiddenBlockIds: content.blocks
-        .filter((block) => block.hidden === true)
+        .filter((block) => block.hidden === true || !isAvailable(block))
         .map((block) => block.id),
-      content: { ...content, blocks: visibleBlocks(content.blocks) },
+      content: { ...content, blocks: visibleBlocks(content.blocks).filter(isAvailable) },
     }
   })
   const customBlocks = snapshot.customBlocks as CustomBlockMap

@@ -1,6 +1,8 @@
 import {
   customH1Types,
   isCustomBlock,
+  type LearnLanding,
+  learnLandingBlockAvailable,
   type MediaMap,
   mainHeadingBlock,
   type PageBlock,
@@ -18,6 +20,7 @@ import { Form } from './form/Form'
 import { Gallery } from './gallery/Gallery'
 import { CONTENT_ID } from './header/view'
 import { Hero } from './hero/Hero'
+import { CourseProgramme, LevelTest } from './learn-landing/LearnLanding'
 import { Pricing } from './pricing/Pricing'
 import { Reviews } from './reviews/Reviews'
 import { Stats } from './stats/Stats'
@@ -29,6 +32,7 @@ import { Video } from './video/Video'
 
 type PageProps = {
   content: PageContent
+  learn?: LearnLanding | null | undefined
   /** Картинки, на которые ссылаются блоки. Без справочника блоки выводятся без картинок */
   media?: MediaMap
   /** Адрес приёма заявок формы по id блока. Без него (предпросмотр) формы не отправляются */
@@ -51,6 +55,7 @@ type PageProps = {
 
 export function Page({
   content,
+  learn,
   media = {},
   formAction,
   customBlocks = {},
@@ -58,7 +63,9 @@ export function Page({
   preview = false,
   nested = false,
 }: PageProps) {
-  const visible = visibleBlocks(content.blocks)
+  const visible = visibleBlocks(content.blocks).filter((block) =>
+    learnLandingBlockAvailable(block, learn),
+  )
   // h1 на странице один: его получает первый блок «Первый экран» или свой блок, у которого h1
   // в шаблоне (тогда «Первый экран» после него — h2). Правило — в схеме: по нему же проверки SEO
   // в редакторе и MCP говорят, есть ли h1
@@ -70,6 +77,7 @@ export function Page({
     <Block
       key={block.id}
       block={block}
+      learn={learn}
       headingLevel={block.id === mainHeroId ? 1 : 2}
       media={media}
       formAction={formAction}
@@ -88,6 +96,7 @@ export function Page({
 
 type BlockProps = {
   block: PageBlock
+  learn: LearnLanding | null | undefined
   headingLevel: 1 | 2
   media: MediaMap
   priority: boolean
@@ -100,6 +109,7 @@ type BlockProps = {
 
 function Block({
   block,
+  learn,
   customBlocks,
   onCustomBlockError,
   preview,
@@ -133,6 +143,24 @@ function Block({
       return <Steps id={block.id} data={block.props} {...blockProps} />
     case 'pricing':
       return <Pricing id={block.id} data={block.props} {...blockProps} />
+    case 'course-programme': {
+      const course = learn?.courses.find(({ slug }) => slug === block.props.courseSlug)
+      return course && learn ? (
+        <CourseProgramme id={block.id} course={course} appUrl={learn.appUrl} />
+      ) : null
+    }
+    case 'level-test': {
+      const course = learn?.courses.find(({ slug }) => slug === block.props.courseSlug)
+      return course && learn ? (
+        <LevelTest
+          id={block.id}
+          course={course}
+          appUrl={learn.appUrl}
+          data={block.props}
+          {...blockProps}
+        />
+      ) : null
+    }
     case 'gallery':
       return <Gallery id={block.id} data={block.props} {...blockProps} />
     case 'reviews':

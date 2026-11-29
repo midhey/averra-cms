@@ -81,6 +81,82 @@ describe('локальное состояние ученика', () => {
     expect(values.get(storageKey)).toBe('{"version":2}')
   })
 
+  it('переносит экспорт EnglishBook v1 в два курса с результатом теста и словарём', () => {
+    const oldState = {
+      version: 1,
+      placement: { level: 'B1', skills: { grammar: 'B1', listening: 'A2' }, takenAt: today },
+      lessons: {
+        'a1-u01-l01': { score: 0.9, completedAt: today },
+        'it-code-u01-l01': { score: 1, completedAt: today },
+      },
+      vocab: {
+        book: {
+          ...word,
+          id: 'book',
+          source: 'lesson',
+          ef: 2.6,
+          interval: 1,
+          reps: 1,
+          lapses: 0,
+          due: today,
+          addedAt: '2026-11-28',
+        },
+      },
+      xp: 63,
+      dailyGoal: 25,
+      activity: { [today]: 63 },
+      streak: { current: 1, best: 5, lastDay: today },
+      achievements: { 'first-lesson': today },
+      levelsDone: { A1: today },
+      offers: { lastShown: {}, dismissedUntil: {}, hidden: [] },
+      topicErrors: {},
+      theme: 'dark',
+      name: 'Анна',
+    }
+    const exported = { app: 'englishbook', exportedAt: `${today}T15:00:00.000Z`, state: oldState }
+    const restored = importState(JSON.stringify(exported))
+    if (!restored) throw new Error('Экспорт EnglishBook не распознан')
+    expect(restored.courses).toEqual({
+      english: {
+        lessons: { 'a1-u01-l01': { score: 0.9, completedAt: today } },
+        certificates: { a1: today },
+        placement: oldState.placement,
+      },
+      'english-it': {
+        lessons: { 'it-code-u01-l01': { score: 1, completedAt: today } },
+        certificates: {},
+        placement: null,
+      },
+    })
+    expect(restored).toMatchObject({
+      xp: 63,
+      dailyGoal: 25,
+      activity: oldState.activity,
+      streak: oldState.streak,
+      achievements: oldState.achievements,
+      name: 'Анна',
+    })
+    expect(dueQueue(restored.vocab, today, 0)).toMatchObject([
+      [
+        id,
+        {
+          ...word,
+          interval: 1,
+          ef: 2.6,
+          reps: 1,
+          due: today,
+          addedAt: '2026-11-28',
+        },
+      ],
+    ])
+    expect(restored).not.toHaveProperty('offers')
+    expect(importState(exportState(restored))).toEqual(restored)
+    expect(importState(JSON.stringify(oldState))).toEqual(restored)
+    expect(
+      importState(JSON.stringify({ ...exported, state: { ...oldState, version: 2 } })),
+    ).toBeUndefined()
+  })
+
   it('держит состояние в памяти, если браузер отказал в записи', () => {
     const store = createStudentStore(() => ({
       getItem: () => null,

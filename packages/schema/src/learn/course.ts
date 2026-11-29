@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { isInternalPath } from '../url'
 import { LearnBlock } from './blocks'
 import { LearnAccess, LearnKey, LearnLevel } from './common'
 import { LearnPlacementBank } from './placement'
@@ -12,6 +13,12 @@ export const LearnCourseModule = z.object({
 })
 export const LearnExerciseSet = z.enum(['basic', 'language'])
 export type LearnExerciseSet = z.infer<typeof LearnExerciseSet>
+
+export const LearnTutorFormPath = z
+  .string()
+  .trim()
+  .max(2048)
+  .refine(isInternalPath, 'Укажите путь к форме на сайте, например /zapis/#forma')
 
 const courseModules = z.array(LearnCourseModule).superRefine((modules, ctx) => {
   const ids = new Set<string>()
@@ -28,6 +35,7 @@ export const LearnCourseContent = z.object({
   description: z.string(),
   modules: courseModules.default([]),
   exerciseSets: z.array(LearnExerciseSet).min(1).default(['basic']),
+  tutorFormPath: LearnTutorFormPath.optional(),
 })
 export type LearnCourseContent = z.infer<typeof LearnCourseContent>
 
@@ -38,6 +46,28 @@ export const LearnUnitContent = z.object({
   kind: LearnKey.optional(),
 })
 export type LearnUnitContent = z.infer<typeof LearnUnitContent>
+
+const LearnLessonOutline = z.object({
+  id: LearnKey,
+  title: z.string().min(1),
+  topic: z.string().optional(),
+  access: LearnAccess,
+  granted: z.literal(true).optional(),
+})
+
+export const LearnUnitOutline = LearnUnitContent.extend({
+  id: LearnKey,
+  access: LearnAccess,
+  lessons: z.array(LearnLessonOutline),
+})
+export type LearnUnitOutline = z.infer<typeof LearnUnitOutline>
+
+export const LearnCourseOutline = LearnCourseContent.extend({
+  slug: LearnKey,
+  hasPlacement: z.boolean(),
+  units: z.array(LearnUnitOutline),
+})
+export type LearnCourseOutline = z.infer<typeof LearnCourseOutline>
 
 export const LearnLessonContent = z.object({
   title: z.string().min(1),

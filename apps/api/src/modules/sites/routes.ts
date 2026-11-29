@@ -55,12 +55,14 @@ export function sitesRoutes({
   siteUrl,
   smtpReady,
   learnEnabled,
+  learnAppUrl,
 }: {
   db: Db
   smtpReady: () => boolean
   /** Адрес установки (SITE_URL): адрес сайта в снимке, если своего в настройках SEO нет */
   siteUrl: string | undefined
   learnEnabled?: boolean
+  learnAppUrl?: string
   /** Сборка сайта на сервере после публикации. Нет — публикация только меняет базу */
   publisher?: SitePublisher
   log: (message: string) => void
@@ -143,7 +145,7 @@ export function sitesRoutes({
 
       // Снимок для рендерера (sites/snapshot.ts). Открыт без входа (auth/middleware.ts)
       .get('/:siteId/snapshot', validate('param', SiteParams), async (c) => {
-        const snapshot = await siteSnapshot(db, c.req.valid('param').siteId, siteUrl)
+        const snapshot = await siteSnapshot(db, c.req.valid('param').siteId, siteUrl, learnAppUrl)
         if (!snapshot) return c.json(notFound('Сайт не найден'), 404)
         return c.json(snapshot)
       })

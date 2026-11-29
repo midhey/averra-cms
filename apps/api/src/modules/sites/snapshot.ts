@@ -2,16 +2,19 @@ import {
   collectMediaRefs,
   footerMediaIds,
   headerMediaIds,
+  landingCourseSlugs,
   MAIN_PAGE_SLUG,
   Organization,
   settingsMediaIds,
   themeMediaIds,
+  visibleBlocks,
 } from '@averra/schema'
 import type { Db } from '../../db/client'
 import { customBlocksRepo } from '../custom-blocks/repo'
 import { cssMediaIds } from '../custom-blocks/service'
 import { publishedFooter } from '../footer/read'
 import { publishedHeader } from '../header/read'
+import { learnLanding } from '../learn/landing'
 import { mediaRepo } from '../media/repo'
 import { readStoredSettings } from '../settings/read'
 import { effectiveSiteUrl } from '../settings/repo'
@@ -33,7 +36,12 @@ import { sitesRepo } from './repo'
  * siteUrl — адрес установки (SITE_URL),
  * если своего в настройках нет. undefined — сайта нет
  */
-export async function siteSnapshot(db: Db, siteId: string, siteUrl: string | undefined) {
+export async function siteSnapshot(
+  db: Db,
+  siteId: string,
+  siteUrl: string | undefined,
+  learnAppUrl?: string,
+) {
   const repo = sitesRepo(db)
   const found = await repo.find(siteId)
   if (!found) return undefined
@@ -71,6 +79,12 @@ export async function siteSnapshot(db: Db, siteId: string, siteUrl: string | und
       settings,
     },
     pages,
+    learn: await learnLanding(
+      db,
+      siteId,
+      learnAppUrl,
+      landingCourseSlugs(pages.flatMap((page) => visibleBlocks(page.content.blocks))),
+    ),
     customBlocks: Object.fromEntries(
       customBlocks.map(({ key, title, fields, template, css, script, placement }) => [
         key,

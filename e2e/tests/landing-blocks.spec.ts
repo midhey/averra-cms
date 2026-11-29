@@ -39,9 +39,9 @@ test('работы, отзывы, клиенты, команда и контак
   await ed.open(slug)
   const dialog = ed.addBlockDialog
 
-  // Каталог: 16 блоков, новые — в разделе «Доверие»
+  // Каталог: 18 блоков, в разделе «Доверие» пять.
   await ed.addBlockButton.click()
-  await expect(dialog.getByRole('radio', { name: 'Все · 16' })).toBeVisible()
+  await expect(dialog.getByRole('radio', { name: 'Все · 18' })).toBeVisible()
   await dialog.getByRole('radio', { name: 'Доверие' }).check()
   const cards = dialog.getByRole('list', { name: 'Каталог блоков' }).getByRole('button')
   await expect(cards).toHaveCount(5)

@@ -25,12 +25,14 @@ export {
   blocks,
   clients,
   contacts,
+  courseProgramme,
   cta,
   faq,
   features,
   form,
   gallery,
   hero,
+  levelTest,
   pricing,
   reviews,
   stats,
@@ -40,6 +42,7 @@ export {
   textImage,
   video,
 } from './blocks'
+export { isLearnLandingType } from './blocks/learn'
 export { TEXT_BODY_MAX } from './blocks/text'
 export { Button, Href, Reveal, revealField, revealTitles } from './common'
 export {

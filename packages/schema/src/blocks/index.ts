@@ -7,6 +7,7 @@ import { features } from './features'
 import { form } from './form'
 import { gallery } from './gallery'
 import { hero } from './hero'
+import { courseProgramme, levelTest } from './learn'
 import { pricing } from './pricing'
 import { reviews } from './reviews'
 import { stats } from './stats'
@@ -26,12 +27,14 @@ export const blocks = [
   stats,
   steps,
   pricing,
+  courseProgramme,
   gallery,
   reviews,
   clients,
   team,
   faq,
   cta,
+  levelTest,
   form,
   contacts,
   video,
@@ -45,12 +48,14 @@ export const BlockInstance = z.discriminatedUnion('type', [
   stats.instance,
   steps.instance,
   pricing.instance,
+  courseProgramme.instance,
   gallery.instance,
   reviews.instance,
   clients.instance,
   team.instance,
   faq.instance,
   cta.instance,
+  levelTest.instance,
   form.instance,
   contacts.instance,
   video.instance,
@@ -63,12 +68,14 @@ export type BlockInstance = z.infer<typeof BlockInstance>
 export {
   clients,
   contacts,
+  courseProgramme,
   cta,
   faq,
   features,
   form,
   gallery,
   hero,
+  levelTest,
   pricing,
   reviews,
   stats,

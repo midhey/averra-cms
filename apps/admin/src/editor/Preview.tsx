@@ -2,6 +2,7 @@ import { type CustomBlockMap, customBlocksCss, Page, themeBackgroundCss } from '
 import baseCss from '@averra/blocks/base.css?inline'
 import {
   customBlockKeysOf,
+  type LearnLanding,
   type MediaMap,
   type PageContent,
   type Theme,
@@ -68,6 +69,7 @@ const EMPTY_DOCUMENT = '<!doctype html><html lang="ru"><head></head><body></body
 
 type PreviewProps = {
   content: PageContent
+  learn?: LearnLanding | null | undefined
   theme: Theme
   /** Картинки сайта: блоки берут из справочника адреса вариантов, как на опубликованном сайте */
   media: MediaMap
@@ -271,7 +273,13 @@ export function Preview(props: PreviewProps) {
         createPortal(
           <PreviewBoundary content={content}>
             {before}
-            <Page content={content} media={media} customBlocks={customBlocks} preview />
+            <Page
+              content={content}
+              media={media}
+              customBlocks={customBlocks}
+              learn={props.learn}
+              preview
+            />
             {extra}
           </PreviewBoundary>,
           frameBody(frameDocument),

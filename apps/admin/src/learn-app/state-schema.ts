@@ -1,5 +1,6 @@
 import { LearnStudentState } from '@averra/schema'
 import { z } from 'zod'
+import { englishBookProgress } from './english-book-progress'
 
 export {
   initialLearnState as initialState,
@@ -9,7 +10,6 @@ export {
   type LearnSrsCard as SrsCard,
   LearnStudentName as StudentName,
   LearnStudentState as StudentState,
-  learnMaxReviewInterval as maxReviewInterval,
 } from '@averra/schema'
 
 const ExportFile = z.object({
@@ -28,7 +28,9 @@ export function exportState(state: LearnStudentState) {
 
 export function importState(json: string): LearnStudentState | undefined {
   try {
-    return ExportFile.parse(JSON.parse(json)).state
+    const raw: unknown = JSON.parse(json)
+    const native = ExportFile.safeParse(raw)
+    return native.success ? native.data.state : englishBookProgress(raw)
   } catch {
     return undefined
   }

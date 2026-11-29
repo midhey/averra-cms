@@ -85,6 +85,7 @@ export type AppDeps = {
    */
   siteUrl?: string
   learnEnabled?: boolean
+  learnAppUrl?: string
   learnAuth?: LearnAuth
   learnAttemptRetentionDays?: number
   /**
@@ -124,6 +125,7 @@ const RESET_REQUESTS_PER_EMAIL = { max: 3, windowMs: 15 * 60 * 1000 } as const
 
 export function createApp(deps: AppDeps) {
   const { db, auth, trustedOrigins, log, mail, adminUrl, notifications } = deps
+  const learnAppUrl = deps.learnEnabled ? deps.learnAppUrl : undefined
   // Свои на каждый экземпляр API: глобального состояния нет, тесты не делят счётчики.
   // По IP — то же правило, что у Better Auth, но проверяется раньше счётчика адресов
   const resetLimits = {
@@ -154,7 +156,7 @@ export function createApp(deps: AppDeps) {
     // Закрыто всё, кроме короткого списка в auth/middleware.ts
     .use(authenticate({ db, auth, trustedOrigins, learnEnabled: deps.learnEnabled }))
     .get('/health', (c) => c.json({ status: 'ok' } as const))
-    .route('/preview', publicPreviewRoutes({ db, siteUrl: deps.siteUrl }))
+    .route('/preview', publicPreviewRoutes({ db, siteUrl: deps.siteUrl, learnAppUrl }))
     .route('/sites/:siteId/preview-links', previewLinksRoutes({ db, adminUrl }))
     .get('/health/ready', async (c) => {
       try {
@@ -178,7 +180,10 @@ export function createApp(deps: AppDeps) {
     // Свой профиль: имя и входы на других устройствах (modules/profile)
     .route('/me', profileRoutes({ db, auth }))
     // Сайт установки без id в адресе: одна установка — один сайт (modules/site)
-    .route('/site', siteRoutes({ db, siteUrl: deps.siteUrl, notFoundPage: deps.notFoundPage }))
+    .route(
+      '/site',
+      siteRoutes({ db, siteUrl: deps.siteUrl, learnAppUrl, notFoundPage: deps.notFoundPage }),
+    )
     .route(
       '/sites',
       sitesRoutes({
@@ -187,6 +192,7 @@ export function createApp(deps: AppDeps) {
         log,
         siteUrl: deps.siteUrl,
         learnEnabled: deps.learnEnabled,
+        learnAppUrl,
         smtpReady: () => {
           const state = mail.runtime.status()
           return state.enabled && state.provider.kind === 'smtp'
@@ -303,7 +309,7 @@ export function createApp(deps: AppDeps) {
     app
       .route('/learn/app', learnAppRoutes(db, learn.learnAuth, learn.siteUrl))
       .route('/learn/app', learnStudentRoutes(learn))
-      .route('/sites/:siteId/learn', learnAdminRoutes(db))
+      .route('/sites/:siteId/learn', learnAdminRoutes(db, learnAppUrl))
       .route('/sites/:siteId/learn/students', learnAdminStudentRoutes(learn))
   // Типы RPC описывают маршруты продукта независимо от окружения установки.
   return deps.learnEnabled ? withLearn() : (app as ReturnType<typeof withLearn>)

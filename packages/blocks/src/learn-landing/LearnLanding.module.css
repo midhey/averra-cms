@@ -1,0 +1,57 @@
+.programme {
+  display: grid;
+  gap: var(--space-4);
+}
+
+.course {
+  margin-block-start: var(--space-2);
+  color: var(--color-muted);
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+}
+
+.module {
+  padding: var(--space-4);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  background: var(--color-surface);
+}
+
+.module summary {
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.units,
+.lessons {
+  display: grid;
+  gap: var(--space-2);
+  padding-inline-start: var(--space-6);
+}
+
+.module .units {
+  margin-block-start: var(--space-4);
+}
+
+.units h3 {
+  font-size: var(--text-base);
+}
+
+.lessons {
+  margin-block: var(--space-2);
+}
+
+.lessons a {
+  text-decoration: underline;
+}
+
+.locked {
+  margin-inline-start: var(--space-1);
+  color: var(--color-muted);
+  font-size: var(--text-sm);
+  white-space: nowrap;
+}

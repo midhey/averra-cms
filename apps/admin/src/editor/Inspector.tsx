@@ -1,3 +1,4 @@
+import { isLearnLandingType, type LearnLanding } from '@averra/schema'
 import { SchemaForm, type Widgets } from '../forms/SchemaForm'
 import { Button } from '../ui/Button'
 import { EmptyState } from '../ui/EmptyState'
@@ -5,6 +6,7 @@ import { InlineAlert } from '../ui/InlineAlert'
 import { type CatalogEntry, catalog, findEntry } from './catalog'
 import type { EditorBlock } from './draft'
 import styles from './Inspector.module.scss'
+import { LearnBlockCourse } from './LearnBlockCourse'
 
 type InspectorProps = {
   block: EditorBlock | undefined
@@ -15,6 +17,9 @@ type InspectorProps = {
   widgets: Widgets
   /** Каталог со своими блоками сайта: из него форма своего блока */
   entries?: readonly CatalogEntry[]
+  learn?: LearnLanding | null | undefined
+  learnPending?: boolean | undefined
+  learnFailed?: boolean | undefined
 }
 
 /** Поля выбранного блока. Форма строится по JSON Schema из каталога */
@@ -25,6 +30,9 @@ export function Inspector({
   onHiddenChange,
   widgets,
   entries = catalog,
+  learn,
+  learnPending,
+  learnFailed,
 }: InspectorProps) {
   if (!block) {
     return (
@@ -37,6 +45,9 @@ export function Inspector({
   }
 
   const entry = findEntry(block.type, entries)
+  const learnBlock = isLearnLandingType(block.type)
+  const { courseSlug, ...fields } = entry?.schema.properties ?? {}
+  const chosen = typeof block.props.courseSlug === 'string' ? block.props.courseSlug : ''
   return (
     <aside className={styles.panel} aria-label="Поля блока">
       <div className={styles.header}>
@@ -55,10 +66,26 @@ export function Inspector({
         </InlineAlert>
       )}
       {errors[''] && <InlineAlert tone="danger">{errors['']}</InlineAlert>}
+      {learnBlock && (
+        <LearnBlockCourse
+          courseSlug={chosen}
+          needsTest={block.type === 'level-test'}
+          learn={learn}
+          pending={learnPending}
+          failed={learnFailed}
+          error={errors.courseSlug}
+          onChange={(slug) => {
+            const props = { ...block.props }
+            if (slug) props.courseSlug = slug
+            else delete props.courseSlug
+            onChange(props)
+          }}
+        />
+      )}
       {entry ? (
         <SchemaForm
           key={block.id}
-          schema={entry.schema}
+          schema={learnBlock && courseSlug ? { ...entry.schema, properties: fields } : entry.schema}
           value={block.props}
           errors={errors}
           onChange={onChange}

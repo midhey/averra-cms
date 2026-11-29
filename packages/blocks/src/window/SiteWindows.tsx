@@ -1,4 +1,4 @@
-import type { MediaMap } from '@averra/schema'
+import type { LearnLanding, MediaMap } from '@averra/schema'
 import type { CustomBlockMap } from '../custom/render'
 import { Page } from '../Page'
 import styles from './SiteWindows.module.css'
@@ -6,6 +6,7 @@ import type { SiteWindowView } from './view'
 
 type SiteWindowsProps = {
   windows: readonly SiteWindowView[]
+  learn?: LearnLanding | null | undefined
   media?: MediaMap
   customBlocks?: CustomBlockMap
   preview?: boolean
@@ -22,6 +23,7 @@ type SiteWindowsProps = {
  */
 export function SiteWindows({
   windows,
+  learn,
   media = {},
   customBlocks = {},
   preview = false,
@@ -63,6 +65,7 @@ export function SiteWindows({
           <div className={styles.content} data-site-window-content="">
             <Page
               content={window.content}
+              learn={learn}
               media={media}
               formAction={window.formAction}
               customBlocks={customBlocks}

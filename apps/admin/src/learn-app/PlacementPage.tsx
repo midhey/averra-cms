@@ -201,6 +201,17 @@ function Result({
   const recommended = course.modules.find(
     (module) => isLevel(module) && module.level === result.level,
   )
+  const lessons = course.units.flatMap((unit) => unit.lessons)
+  const recommendedLesson =
+    recommended &&
+    course.units
+      .filter(({ moduleId }) => moduleId === recommended.id)
+      .flatMap(({ lessons }) => lessons)
+      .find(({ access }) => access === 'free')
+  const first = recommendedLesson ?? lessons.find(({ access }) => access === 'free')
+  const siteUrl = useQuery(learnQueries.theme).data?.siteUrl
+  const tutorHref =
+    siteUrl && course.tutorFormPath ? new URL(course.tutorFormPath, siteUrl).href : undefined
   const heading = useRef<HTMLHeadingElement>(null)
   useEffect(() => heading.current?.focus(), [])
   return (
@@ -209,10 +220,12 @@ function Result({
         <h1 tabIndex={-1} ref={heading}>
           Твой уровень — {result.level}
         </h1>
-        <p>
-          Верных ответов: {result.correct} из {result.total}. Тест пройден{' '}
-          {displayDate(result.takenAt)}.
-        </p>
+        {result.total !== undefined && (
+          <p>
+            Верных ответов: {result.correct} из {result.total}.
+          </p>
+        )}
+        <p>Тест пройден {displayDate(result.takenAt)}.</p>
         <dl className={styles.stats}>
           {LearnPlacementSkill.options.map(
             (skill) =>
@@ -225,14 +238,29 @@ function Result({
           )}
         </dl>
         <div className={styles.row}>
-          <LearnLink
-            className={styles.primary}
-            to="/courses/$slug"
-            params={{ slug: course.slug }}
-            hash={recommended?.id}
-          >
-            К урокам
-          </LearnLink>
+          {first ? (
+            <LearnLink
+              className={styles.primary}
+              to="/courses/$slug/lessons/$id"
+              params={{ slug: course.slug, id: first.id }}
+            >
+              {recommendedLesson ? `Начать с уровня ${result.level}` : 'Начать бесплатный урок'}
+            </LearnLink>
+          ) : (
+            <LearnLink
+              className={styles.primary}
+              to="/courses/$slug"
+              params={{ slug: course.slug }}
+              hash={recommended?.id}
+            >
+              К программе курса
+            </LearnLink>
+          )}
+          {tutorHref && (
+            <a className={styles.button} href={tutorHref} referrerPolicy="no-referrer">
+              Заниматься с преподавателем
+            </a>
+          )}
           {restart ? (
             <button type="button" className={styles.button} onClick={restart}>
               Пройти тест ещё раз

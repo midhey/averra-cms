@@ -39,8 +39,8 @@ describe('AddBlockDialog', () => {
     expect((all as HTMLInputElement).checked).toBe(true)
 
     await user.click(within(sections).getByRole('radio', { name: 'Продажа' }))
-    expect(cards()).toHaveLength(3)
-    expect(within(dialog).getByRole('status').textContent).toBe('Найдено: 3 блока')
+    expect(cards()).toHaveLength(5)
+    expect(within(dialog).getByRole('status').textContent).toBe('Найдено: 5 блоков')
     expect(within(dialog).getByRole('button', { name: /^Как мы работаем/ })).toBeTruthy()
     expect(within(dialog).queryByRole('button', { name: /^Первый экран/ })).toBeNull()
   })

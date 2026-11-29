@@ -47,7 +47,7 @@ async function showPreview() {
       )
     }
     const snapshot: Snapshot = await response.json()
-    const { site, page, media, customBlocks } = snapshot
+    const { site, page, media, customBlocks, learn } = snapshot
     document.title = `${page.title} — черновик сайта`
     const legalHref = (slug: string) =>
       snapshot.pages.some((page) => page.slug === slug) ? canonicalPath(slug) : null
@@ -71,7 +71,13 @@ async function showPreview() {
       renderToStaticMarkup(
         <>
           {chrome.before}
-          <Page content={page.content} media={media} customBlocks={customBlocks} preview />
+          <Page
+            content={page.content}
+            media={media}
+            customBlocks={customBlocks}
+            learn={learn}
+            preview
+          />
           {chrome.extra}
         </>,
       ),

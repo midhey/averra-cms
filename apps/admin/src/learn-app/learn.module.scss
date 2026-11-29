@@ -65,7 +65,7 @@
   background: var(--color-surface);
 }
 
-.headerInner, .main {
+.headerInner, .main, .contacts {
   inline-size: min(100% - var(--space-8), var(--container));
   margin-inline: auto;
 }
@@ -125,6 +125,14 @@
   @include ui.breakpoint(medium) {
     padding-block-start: var(--space-12);
   }
+}
+
+.contacts {
+  padding-block: var(--space-4);
+  border-block-start: 1px solid var(--color-border);
+  font-size: var(--text-sm);
+
+  address { font-style: normal; }
 }
 
 .hero, .panel, .module, .flashCard, .certificate {

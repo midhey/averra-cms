@@ -3,6 +3,8 @@ import {
   customBlockKeysOf,
   footerMediaIds,
   headerMediaIds,
+  landingCourseSlugs,
+  learnLandingBlockAvailable,
   themeMediaIds,
   visibleBlocks,
 } from '@averra/schema'
@@ -11,6 +13,7 @@ import { customBlocksRepo, draftOf } from '../custom-blocks/repo'
 import { cssMediaIds } from '../custom-blocks/service'
 import { draftFooter } from '../footer/read'
 import { draftHeader } from '../header/read'
+import { learnLanding } from '../learn/landing'
 import { mediaRepo } from '../media/repo'
 import { readStoredSettings } from '../settings/read'
 import { effectiveSiteUrl } from '../settings/repo'
@@ -18,7 +21,13 @@ import { sitesRepo } from '../sites/repo'
 import { draftTheme } from '../theme/read'
 
 /** Только содержимое сайта: без полных строк sites, пользователей, заявок и настроек интеграций. */
-export async function draftSnapshot(db: Db, siteId: string, slug: string, siteUrl?: string) {
+export async function draftSnapshot(
+  db: Db,
+  siteId: string,
+  slug: string,
+  siteUrl?: string,
+  learnAppUrl?: string,
+) {
   const repo = sitesRepo(db)
   const site = await repo.find(siteId)
   const found = await repo.findPage(siteId, slug)
@@ -49,15 +58,26 @@ export async function draftSnapshot(db: Db, siteId: string, slug: string, siteUr
   ]
   // Для меню нужны лишь адреса и видимые id блоков, а не содержимое остальных страниц.
   const targets = await repo.listPages(siteId)
-  const pages = await Promise.all(
+  const drafts = await Promise.all(
     targets.map(async ({ slug }) => {
       const page = await repo.findPage(siteId, slug)
-      return {
-        slug,
-        content: { blocks: visibleBlocks(page?.draft.blocks ?? []).map(({ id }) => ({ id })) },
-      }
+      return { slug, blocks: visibleBlocks(page?.draft.blocks ?? []) }
     }),
   )
+  const learn = await learnLanding(
+    db,
+    siteId,
+    learnAppUrl,
+    landingCourseSlugs(drafts.flatMap(({ blocks }) => blocks)),
+  )
+  const pages = drafts.map(({ slug, blocks }) => ({
+    slug,
+    content: {
+      blocks: blocks
+        .filter((block) => learnLandingBlockAvailable(block, learn))
+        .map(({ id }) => ({ id })),
+    },
+  }))
   return {
     site: {
       name: site.name,
@@ -71,6 +91,7 @@ export async function draftSnapshot(db: Db, siteId: string, slug: string, siteUr
     },
     page: { slug: found.slug, title: found.title, content },
     pages,
+    learn,
     customBlocks: Object.fromEntries(definitions.map((definition) => [definition.key, definition])),
     media: await mediaRepo(db).files(siteId, mediaIds),
   }

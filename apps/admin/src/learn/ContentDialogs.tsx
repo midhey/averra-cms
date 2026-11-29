@@ -86,6 +86,15 @@ export function CourseSettingsDialog({
           rows={3}
           onChange={(event) => setContent({ ...content, description: event.target.value })}
         />
+        <TextInput
+          label="Путь к форме записи на занятия"
+          hint="Например, /zapis/#forma. Кнопка появится в результате теста уровня после публикации курса."
+          value={content.tutorFormPath ?? ''}
+          error={issueAt(write.error, 'content.tutorFormPath')}
+          onChange={(event) =>
+            setContent({ ...content, tutorFormPath: event.target.value || undefined })
+          }
+        />
         <fieldset className={styles.choices}>
           <legend>Наборы типов упражнений</legend>
           {LearnExerciseSet.options.map((set) => (

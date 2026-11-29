@@ -1,4 +1,5 @@
 import {
+  footerContacts,
   LearnAdminCourseParams,
   LearnAdminItemRevisionParams,
   LearnAdminLessonParams,
@@ -6,14 +7,19 @@ import {
   LearnCourseParams,
   LearnLessonParams,
   LearnSiteParams,
+  MAIN_PAGE_SLUG,
+  socialLinks,
 } from '@averra/schema'
 import { Hono } from 'hono'
 import { type AuthEnv, forbidden, notFound, requireSite } from '../../auth/middleware'
 import type { Db } from '../../db/client'
 import { validate } from '../../validate'
+import { readStoredSettings } from '../settings/read'
+import { effectiveSiteUrl } from '../settings/repo'
 import { sitesRepo } from '../sites/repo'
 import { publishedTheme } from '../theme/read'
 import { learnAuthoringRoutes } from './authoring-routes'
+import { learnLanding } from './landing'
 import { learnRepo } from './repo'
 import type { LearnAuth } from './student-auth'
 import { learnPolicyUrl } from './student-routes'
@@ -25,10 +31,17 @@ export function learnAppRoutes(db: Db, auth?: LearnAuth, siteUrl?: string) {
     .get('/theme', async (c) => {
       const site = await sites.installationSite()
       if (!site) return c.json(notFound('Сайт не найден'), 404)
+      const settings = readStoredSettings(site.settings)
+      const main = await sites.findPage(site.id, MAIN_PAGE_SLUG)
+      const { phone, email, address, socials } = footerContacts(settings.organization)
       return c.json(
         {
           name: site.name,
           theme: publishedTheme(site),
+          siteUrl: effectiveSiteUrl(settings, siteUrl),
+          contacts: main?.published
+            ? { phone, email, address, socials: socialLinks([...new Set(socials)]) }
+            : null,
           account: auth ? { policyUrl: learnPolicyUrl(site, siteUrl) } : null,
         },
         200,
@@ -71,11 +84,19 @@ export function learnAppRoutes(db: Db, auth?: LearnAuth, siteUrl?: string) {
     })
 }
 
-export function learnAdminRoutes(db: Db) {
+export function learnAdminRoutes(db: Db, appUrl?: string) {
   const learn = learnRepo(db)
   const read = requireSite(db, 'learn.read')
   const draft = requireSite(db, 'learn.edit')
   return new Hono<AuthEnv>()
+    .get(
+      '/landing',
+      validate('param', LearnSiteParams),
+      requireSite(db, 'page.edit'),
+      async (c) => {
+        return c.json(await learnLanding(db, c.req.valid('param').siteId, appUrl), 200)
+      },
+    )
     .get('/courses', validate('param', LearnSiteParams), draft, async (c) => {
       const { siteId } = c.req.valid('param')
       return c.json(await learn.adminCourses(siteId), 200)

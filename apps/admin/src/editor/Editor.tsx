@@ -1,6 +1,7 @@
 import {
   type CustomBlockDraft,
   customH1Types,
+  isLearnLandingType,
   MAIN_PAGE_SLUG,
   NOT_FOUND_PAGE_SLUG,
   type PageContent,
@@ -19,6 +20,7 @@ import { api } from '../api'
 import { apiErrorText, apiRequestError, messageOf } from '../errors'
 import type { FieldProps, Widgets } from '../forms/SchemaForm'
 import { useDraftChrome } from '../header/use-draft-chrome'
+import { learnLandingQuery } from '../learn/learn-api'
 import { ImageField } from '../media/ImageField'
 import { mediaMapOf } from '../media/media-format'
 import { pagePath } from '../pages-format'
@@ -62,6 +64,7 @@ export type EditorSite = {
   name: string
   theme: Theme
   access: SiteAccess
+  learnEnabled?: boolean | undefined
   /** SEO сайта для панели «SEO» страницы: шаблон заголовка, описание, картинка, адрес */
   seo: SiteSeo
 }
@@ -306,6 +309,12 @@ export function Editor({ site, page, customBlocks = NO_CUSTOM_BLOCKS }: EditorPr
     () => (shown.data && shownRevision ? revisionPreview(shown.data.content) : undefined),
     [shown.data, shownRevision],
   )
+  const wantsLearn =
+    blocks.some(({ type }) => isLearnLandingType(type)) ||
+    shownPreview?.content?.blocks.some(({ type }) => isLearnLandingType(type))
+  const loadLearn = Boolean(site.learnEnabled && wantsLearn)
+  const learn = useQuery({ ...learnLandingQuery(site.id), enabled: loadLearn })
+  const learnPreview = loadLearn ? learn.data : null
   // Шапка и подвал — черновики с экрана «Шапка и подвал», с подписью, если они не на сайте (B12).
   // Страница — та, что в предпросмотре: скрытая или короткая шапка видна сразу
   const chromeContent = shownPreview?.content ?? {
@@ -666,6 +675,7 @@ export function Editor({ site, page, customBlocks = NO_CUSTOM_BLOCKS }: EditorPr
         <section className={styles.preview} aria-label="Предпросмотр" {...columnProps('preview')}>
           <Preview
             content={shownPreview?.content ?? previewContent}
+            learn={learnPreview}
             theme={site.theme}
             media={media}
             device={device}
@@ -729,6 +739,9 @@ export function Editor({ site, page, customBlocks = NO_CUSTOM_BLOCKS }: EditorPr
               }}
               widgets={widgets}
               entries={entries}
+              learn={learnPreview}
+              learnPending={loadLearn && learn.isPending}
+              learnFailed={learn.isError && !learn.data}
             />
           )}
         </div>

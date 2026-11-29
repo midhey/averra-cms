@@ -1,10 +1,11 @@
 import {
   type LearnAccess,
+  type LearnCourseOutline,
   type LearnLessonAccess,
-  type LearnUnitContent,
+  type LearnUnitOutline,
   learnLessonAccess,
 } from '@averra/schema'
-import { and, asc, desc, eq, exists, gt, isNotNull, isNull, or, sql } from 'drizzle-orm'
+import { and, asc, desc, eq, exists, gt, inArray, isNotNull, isNull, or, sql } from 'drizzle-orm'
 import type { Db } from '../../db/client'
 import {
   learnAccess,
@@ -48,12 +49,6 @@ const unitRevisionSummary = {
   author: users.name,
 }
 
-type UnitOutline = LearnUnitContent & {
-  id: string
-  access: LearnAccess
-  lessons: { id: string; title: string; topic?: string; access: LearnAccess; granted?: true }[]
-}
-
 export function learnRepo(db: Db) {
   function hasGrant(studentId: string | undefined, now: Date) {
     if (!studentId) return sql<boolean>`false`
@@ -75,6 +70,82 @@ export function learnRepo(db: Db) {
         ),
     )
   }
+  async function publishedOutlines(
+    siteId: string,
+    slugs?: string[],
+    studentId?: string,
+    now = new Date(),
+  ): Promise<LearnCourseOutline[]> {
+    if (slugs?.length === 0) return []
+    // Оглавление и статусы берём одним запросом, чтобы импорт не менял их посреди чтения.
+    // Содержимое урока остаётся в базе даже для открытых уроков: здесь нужны только подписи.
+    const rows = await db
+      .select({
+        slug: learnCourses.slug,
+        published: learnCourses.published,
+        hasPlacement,
+        unitId: learnUnits.key,
+        unit: learnUnits.published,
+        unitAccess: learnUnits.access,
+        lessonId: learnLessons.key,
+        title: publishedTitle,
+        topic: publishedTopic,
+        access: effectiveAccess,
+        granted: hasGrant(studentId, now),
+      })
+      .from(learnCourses)
+      .leftJoin(learnPlacement, placementOfCourse)
+      .leftJoin(learnUnits, and(unitOfCourse, isNotNull(learnUnits.published)))
+      .leftJoin(learnLessons, and(lessonOfUnit, isNotNull(learnLessons.published)))
+      .where(
+        and(
+          eq(learnCourses.siteId, siteId),
+          isNotNull(learnCourses.published),
+          slugs && inArray(learnCourses.slug, slugs),
+        ),
+      )
+      .orderBy(
+        asc(learnCourses.position),
+        asc(learnCourses.slug),
+        asc(learnUnits.position),
+        asc(learnUnits.key),
+        asc(learnLessons.position),
+        asc(learnLessons.key),
+      )
+    const courses = new Map<
+      string,
+      { outline: LearnCourseOutline; units: Map<string, LearnUnitOutline> }
+    >()
+    for (const row of rows) {
+      if (!row.published) continue
+      let course = courses.get(row.slug)
+      if (!course) {
+        course = {
+          outline: { slug: row.slug, ...row.published, hasPlacement: row.hasPlacement, units: [] },
+          units: new Map(),
+        }
+        courses.set(row.slug, course)
+      }
+      if (!row.unit || !row.unitId || !row.unitAccess) continue
+      let unit = course.units.get(row.unitId)
+      if (!unit) {
+        unit = { id: row.unitId, ...row.unit, access: row.unitAccess, lessons: [] }
+        course.units.set(row.unitId, unit)
+        course.outline.units.push(unit)
+      }
+      if (row.lessonId) {
+        unit.lessons.push({
+          id: row.lessonId,
+          title: row.title,
+          topic: row.topic ?? undefined,
+          access: row.access,
+          ...(row.access === 'locked' && row.granted ? { granted: true as const } : {}),
+        })
+      }
+    }
+    return [...courses.values()].map(({ outline }) => outline)
+  }
+
   return {
     async publishedCourses(siteId: string) {
       const rows = await db
@@ -88,60 +159,11 @@ export function learnRepo(db: Db) {
       )
     },
 
-    async publishedCourse(siteId: string, slug: string, studentId?: string, now = new Date()) {
-      // Оглавление и статусы берём одним запросом, чтобы импорт не менял их посреди чтения.
-      // Содержимое урока остаётся в базе даже для открытых уроков: здесь нужны только подписи.
-      const rows = await db
-        .select({
-          published: learnCourses.published,
-          hasPlacement,
-          unitId: learnUnits.key,
-          unit: learnUnits.published,
-          unitAccess: learnUnits.access,
-          lessonId: learnLessons.key,
-          title: publishedTitle,
-          topic: publishedTopic,
-          access: effectiveAccess,
-          granted: hasGrant(studentId, now),
-        })
-        .from(learnCourses)
-        .leftJoin(learnPlacement, placementOfCourse)
-        .leftJoin(learnUnits, and(unitOfCourse, isNotNull(learnUnits.published)))
-        .leftJoin(learnLessons, and(lessonOfUnit, isNotNull(learnLessons.published)))
-        .where(publishedCourseIs(siteId, slug))
-        .orderBy(
-          asc(learnUnits.position),
-          asc(learnUnits.key),
-          asc(learnLessons.position),
-          asc(learnLessons.key),
-        )
-      const course = rows[0]
-      if (!course?.published) return undefined
+    publishedOutlines: (siteId: string, slugs?: string[]) => publishedOutlines(siteId, slugs),
 
-      const units = new Map<string, UnitOutline>()
-      for (const row of rows) {
-        if (!row.unit || !row.unitId || !row.unitAccess) continue
-        let unit = units.get(row.unitId)
-        if (!unit) {
-          unit = { id: row.unitId, ...row.unit, access: row.unitAccess, lessons: [] }
-          units.set(row.unitId, unit)
-        }
-        if (row.lessonId) {
-          unit.lessons.push({
-            id: row.lessonId,
-            title: row.title,
-            topic: row.topic ?? undefined,
-            access: row.access,
-            ...(row.access === 'locked' && row.granted ? { granted: true as const } : {}),
-          })
-        }
-      }
-      return {
-        slug,
-        ...course.published,
-        hasPlacement: course.hasPlacement,
-        units: [...units.values()],
-      }
+    async publishedCourse(siteId: string, slug: string, studentId?: string, now = new Date()) {
+      const [course] = await publishedOutlines(siteId, [slug], studentId, now)
+      return course
     },
 
     async publishedLesson(

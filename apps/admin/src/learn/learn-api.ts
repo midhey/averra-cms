@@ -17,6 +17,16 @@ type CourseRef = { siteId: string; slug: string }
 
 export const learnKey = (siteId: string) => ['sites', siteId, 'learn'] as const
 
+export const learnLandingQuery = (siteId: string) =>
+  queryOptions({
+    queryKey: [...learnKey(siteId), 'landing'],
+    queryFn: async () => {
+      const response = await api.sites[':siteId'].learn.landing.$get({ param: { siteId } })
+      if (response.status !== 200) throw await apiRequestError(response)
+      return response.json()
+    },
+  })
+
 export const coursesQuery = (siteId: string) =>
   queryOptions({
     queryKey: [...learnKey(siteId), 'courses'],

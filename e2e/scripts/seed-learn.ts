@@ -15,12 +15,14 @@ try {
     content: {
       title: 'Английский для начинающих',
       description: 'Два урока для проверки кабинета.',
+      modules: [{ id: 'a1', title: 'Уровень A1', description: '', level: 'A1' }],
+      tutorFormPath: '/learn-demo/#course-form',
     },
     units: [
       {
         id: 'basics',
         access: 'free',
-        content: { title: 'Начало', description: '' },
+        content: { title: 'Начало', description: '', moduleId: 'a1' },
         lessons: [
           {
             id: 'open',
@@ -50,7 +52,7 @@ try {
       },
       {
         id: 'closed-unit',
-        content: { title: 'Разговорная практика', description: '' },
+        content: { title: 'Разговорная практика', description: '', moduleId: 'a1' },
         lessons: [
           {
             id: 'locked',

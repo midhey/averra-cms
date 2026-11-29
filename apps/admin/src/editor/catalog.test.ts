@@ -13,12 +13,14 @@ describe('каталог блоков', () => {
       'stats',
       'steps',
       'pricing',
+      'course-programme',
       'gallery',
       'reviews',
       'clients',
       'team',
       'faq',
       'cta',
+      'level-test',
       'form',
       'contacts',
       'video',
@@ -53,7 +55,13 @@ describe('каталог блоков', () => {
 
 describe('filterCatalog', () => {
   it('раздел оставляет только свои блоки', () => {
-    expect(types(filterCatalog(catalog, 'sales', ''))).toEqual(['steps', 'pricing', 'cta'])
+    expect(types(filterCatalog(catalog, 'sales', ''))).toEqual([
+      'steps',
+      'pricing',
+      'course-programme',
+      'cta',
+      'level-test',
+    ])
     expect(types(filterCatalog(catalog, 'contact', ''))).toEqual(['form', 'contacts'])
     expect(types(filterCatalog(catalog, 'trust', ''))).toEqual([
       'stats',

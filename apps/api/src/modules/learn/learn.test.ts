@@ -1,8 +1,21 @@
-import { defaultTheme, LearnCourse, LearnPlacementBank, legacyTheme } from '@averra/schema'
+import {
+  defaultTheme,
+  LearnCourse,
+  LearnPlacementBank,
+  legacyTheme,
+  PageContent,
+} from '@averra/schema'
 import { and, eq } from 'drizzle-orm'
 import { hc } from 'hono/client'
 import { afterEach, describe, expect, it } from 'vitest'
-import { learnCourses, learnLessons, learnPlacement, learnUnits, sites } from '../../db/schema'
+import {
+  learnCourses,
+  learnLessons,
+  learnPlacement,
+  learnUnits,
+  pages,
+  sites,
+} from '../../db/schema'
 import { createTestApi } from '../../testing'
 import { importLearnCourses, type LearnImportCourse } from './import'
 
@@ -56,6 +69,23 @@ const content: LearnImportCourse = {
   placement: bank,
 }
 
+const landingPage = PageContent.parse({
+  blocks: [
+    { id: 'programme', type: 'course-programme', props: { courseSlug: 'english' } },
+    {
+      id: 'test',
+      type: 'level-test',
+      props: { courseSlug: 'english', text: 'Узнайте свой уровень.' },
+    },
+    {
+      id: 'hidden-course',
+      type: 'course-programme',
+      props: { courseSlug: 'hidden-course' },
+      hidden: true,
+    },
+  ],
+})
+
 describe('чтение Learn', () => {
   let api: Awaited<ReturnType<typeof createTestApi>> | undefined
   afterEach(async () => {
@@ -74,7 +104,11 @@ describe('чтение Learn', () => {
       })
       .returning()
     if (!other) throw new Error('Нет второго сайта')
-    await importLearnCourses(db, demoSiteId, [content, { ...content, slug: 'draft-course' }])
+    await importLearnCourses(db, demoSiteId, [
+      content,
+      { ...content, slug: 'draft-course' },
+      { ...content, slug: 'hidden-course' },
+    ])
     await importLearnCourses(db, other.id, [{ ...content, slug: 'other' }])
 
     const [course] = await db
@@ -109,6 +143,7 @@ describe('чтение Learn', () => {
     }).api.learn.app
     expect(await (await publicClient.courses.$get()).json()).toMatchObject([
       { slug: 'english', title: 'Английский', hasPlacement: true },
+      { slug: 'hidden-course', title: 'Английский', hasPlacement: true },
     ])
     const outline = await app.request(`${publicCourses}/english`)
     expect(outline.status).toBe(200)
@@ -136,6 +171,22 @@ describe('чтение Learn', () => {
       ],
     })
     expect(JSON.stringify(tree)).not.toMatch(/Новый заголовок|Тело|blocks|draft|content/)
+    await db.update(pages).set({ published: landingPage }).where(eq(pages.siteId, demoSiteId))
+    for (const path of ['/api/site/snapshot', `/api/sites/${demoSiteId}/snapshot`]) {
+      const response = await app.request(path)
+      expect(response.status).toBe(200)
+      expect(await response.json()).toMatchObject({
+        learn: { appUrl: 'https://learn.example.test/', courses: [tree] },
+      })
+    }
+    const landing = `/api/sites/${demoSiteId}/learn/landing`
+    expect((await app.request(landing)).status).toBe(401)
+    const owner = await api.loginAs('owner')
+    const choices = await app.request(landing, { headers: owner.headers })
+    expect(choices.status).toBe(200)
+    expect(await choices.json()).toMatchObject({
+      courses: [{ slug: 'english' }, { slug: 'hidden-course' }],
+    })
     for (const id of ['free', 'open']) {
       const response = await app.request(`${publicCourses}/english/lessons/${id}`)
       expect(response.status).toBe(200)
@@ -168,6 +219,9 @@ describe('чтение Learn', () => {
     expect((await app.request(`${publicCourses}/english`, { method: 'HEAD' })).status).toBe(200)
     expect((await app.request(`${publicCourses}/english`, { method: 'POST' })).status).toBe(401)
     expect((await app.request(`${publicCourses.replace('/courses', '')}/other`)).status).toBe(401)
+    await db.update(learnCourses).set({ published: null }).where(eq(learnCourses.id, course.id))
+    const takenDown = await app.request('/api/site/snapshot')
+    expect(await takenDown.json()).toMatchObject({ learn: { courses: [] } })
   })
 
   it('отдаёт только опубликованную тему сайта установки без входа', async () => {
@@ -176,7 +230,20 @@ describe('чтение Learn', () => {
     const theme = { ...defaultTheme, colors: { ...defaultTheme.colors, accent: '#213d32' } }
     await db
       .update(sites)
-      .set({ themePublished: theme, themeDraft: defaultTheme })
+      .set({
+        themePublished: theme,
+        themeDraft: defaultTheme,
+        settings: {
+          organization: {
+            name: 'Школа',
+            phone: '+7 900 123-45-67',
+            email: 'info@example.test',
+            address: { city: 'Пермь', street: 'Советская, 1' },
+            socials: ['https://t.me/example'],
+            inn: '1234567890',
+          },
+        },
+      })
       .where(eq(sites.id, demoSiteId))
 
     const response = await app.request(publicTheme)
@@ -184,10 +251,22 @@ describe('чтение Learn', () => {
     expect(await response.json()).toEqual({
       name: 'Демо: ремонт квартир',
       theme,
+      siteUrl: 'https://example.test',
+      contacts: {
+        phone: '+7 900 123-45-67',
+        email: 'info@example.test',
+        address: 'Пермь, Советская, 1',
+        socials: [{ href: 'https://t.me/example', label: 'Telegram', short: 'TG' }],
+      },
       account: { policyUrl: 'https://example.test/privacy' },
     })
     expect((await app.request(publicTheme, { method: 'HEAD' })).status).toBe(200)
     expect((await app.request(publicTheme, { method: 'POST' })).status).toBe(401)
+    await db
+      .update(pages)
+      .set({ published: null, publishedTitle: null, publishedAt: null })
+      .where(eq(pages.siteId, demoSiteId))
+    expect(await (await app.request(publicTheme)).json()).toMatchObject({ contacts: null })
   })
 
   it('даёт владельцу, администратору сайта и редактору читать, ограничивает токены и чужой сайт', async () => {
@@ -237,6 +316,13 @@ describe('чтение Learn', () => {
   it('отвечает 404 по обоим префиксам при выключенном модуле', async () => {
     api = await createTestApi()
     await importLearnCourses(api.db, api.demoSiteId, [content])
+    await api.db
+      .update(pages)
+      .set({ published: landingPage })
+      .where(eq(pages.siteId, api.demoSiteId))
+    expect(await (await api.app.request('/api/site/snapshot')).json()).toMatchObject({
+      learn: null,
+    })
     for (const path of [
       publicCourses,
       publicTheme,

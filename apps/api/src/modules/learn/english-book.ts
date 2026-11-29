@@ -3,6 +3,7 @@ import { stripTypeScriptTypes } from 'node:module'
 import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import {
+  englishBookSlugs,
   type LearnBlock,
   LearnCourse,
   LearnCourseModule,
@@ -163,7 +164,7 @@ export async function loadEnglishBook(from: string, allFree = false): Promise<Le
   const english = parseSource(
     LearnCourse,
     {
-      slug: 'english',
+      slug: englishBookSlugs.main,
       content: {
         title: 'Английский A1–C2',
         description:
@@ -178,7 +179,7 @@ export async function loadEnglishBook(from: string, allFree = false): Promise<Le
   const it = parseSource(
     LearnCourse,
     {
-      slug: 'english-it',
+      slug: englishBookSlugs.it,
       content: {
         title: 'Английский для IT',
         description: 'IT-словарь, общение в команде, работа с кодом и собеседования.',

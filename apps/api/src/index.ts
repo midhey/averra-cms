@@ -324,6 +324,7 @@ const app = createApp({
   adminUrl: config.ADMIN_URL,
   siteUrl: config.SITE_URL,
   learnEnabled: config.LEARN_ENABLED,
+  learnAppUrl: config.learnLoginUrl && new URL('./', config.learnLoginUrl).href,
   learnAuth,
   learnAttemptRetentionDays: config.LEARN_ATTEMPT_RETENTION_DAYS,
   publisher: publishQueue,

@@ -18,6 +18,7 @@ export const FALLBACK_PREFIX = '/api/site/fallback'
 type SiteRoutesDeps = {
   db: Db
   siteUrl: string | undefined
+  learnAppUrl?: string
   /**
    * Страница 404 текущей версии сайта на сервере (PUBLISH_DIR/main/current/404.html). Нет
    * (разработка, сайт ещё не собран) — короткая страница «Страница не найдена» от API
@@ -25,7 +26,7 @@ type SiteRoutesDeps = {
   notFoundPage?: () => Promise<string | undefined>
 }
 
-export function siteRoutes({ db, siteUrl, notFoundPage }: SiteRoutesDeps) {
+export function siteRoutes({ db, siteUrl, learnAppUrl, notFoundPage }: SiteRoutesDeps) {
   const repo = sitesRepo(db)
 
   return (
@@ -55,7 +56,7 @@ export function siteRoutes({ db, siteUrl, notFoundPage }: SiteRoutesDeps) {
       // входа, как /api/sites/:siteId/snapshot (auth/middleware.ts)
       .get('/snapshot', async (c) => {
         const site = await repo.installationSite()
-        const snapshot = site ? await siteSnapshot(db, site.id, siteUrl) : undefined
+        const snapshot = site ? await siteSnapshot(db, site.id, siteUrl, learnAppUrl) : undefined
         if (!snapshot) return c.json(notFound('В установке ещё нет сайта'), 404)
         return c.json(snapshot)
       })

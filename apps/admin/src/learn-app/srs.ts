@@ -1,5 +1,5 @@
+import { learnMaxReviewInterval, type LearnSrsCard as SrsCard } from '@averra/schema'
 import { addDays } from './dates'
-import { maxReviewInterval, type SrsCard } from './state-schema'
 
 export const GRADES = [
   { quality: 1, label: 'Не помню' },
@@ -33,7 +33,7 @@ export function review(card: SrsCard, quality: Grade, today: string): SrsCard {
     // Сохраняем поправку EnglishBook для уже знакомых слов.
     if (quality === 5) interval = reps === 1 ? 4 : Math.round(interval * 1.15)
   }
-  interval = Math.min(maxReviewInterval, interval)
+  interval = Math.min(learnMaxReviewInterval, interval)
   const miss = 5 - quality
   const ef = Math.max(1.3, card.ef + 0.1 - miss * (0.08 + miss * 0.02))
   return {

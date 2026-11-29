@@ -24,6 +24,7 @@ import {
   customCatalog,
   sectionTitle,
 } from '../editor/catalog'
+import { LearnBlockCourse } from '../editor/LearnBlockCourse'
 import { HeaderLayoutSketch, MenuEditor } from '../header/HeaderParts'
 import { roleHints, roleLabels } from '../invitations/invitation-format'
 import { LeadSummaryView } from '../leads/LeadSummary'
@@ -1350,6 +1351,7 @@ function LearnShowcase() {
         <LearnStatus published changed />
         <LearnStatus published />
       </div>
+      <LearnBlockCourse courseSlug="english" needsTest={false} learn={null} onChange={() => {}} />
       <LessonEditor
         lessonId="showcase"
         initial={draft}

@@ -152,11 +152,12 @@ describe('блоки', () => {
     )
     await renderWithRouter(<Editor site={site} page={published} />)
     const original = demoPage.blocks[0]
+    if (original?.type !== 'hero') throw new Error('В демо нет первого экрана')
     await user.click(screen.getByRole('button', { name: 'Скрыть на сайте' }))
     expect(within(blockList()).getByText('Скрыт на сайте')).toBeTruthy()
     expect(screen.getByRole('button', { name: 'Показать' })).toBeTruthy()
     expect((screen.getByLabelText('Заголовок', { exact: true }) as HTMLInputElement).value).toBe(
-      original?.props.title,
+      original.props.title,
     )
     expect(status().textContent).toBe('Есть несохранённые правки')
     await user.click(screen.getByRole('button', { name: 'Сохранить' }))
@@ -168,6 +169,19 @@ describe('блоки', () => {
     await user.click(screen.getByRole('button', { name: 'Сохранить' }))
     await vi.waitFor(() => expect(bodies).toHaveLength(2))
     expect(bodies[1]?.content.blocks[0]).toEqual({ ...original, hidden: false })
+  })
+  it('предупреждает о выключенном кабинете для программы курса', async () => {
+    const page = {
+      ...published,
+      draft: {
+        blocks: [
+          { id: 'programme', type: 'course-programme' as const, props: { courseSlug: 'english' } },
+        ],
+      },
+    }
+    await renderWithRouter(<Editor site={site} page={page} />)
+    expect(screen.getByText('Кабинет недоступен. Блок скрыт на сайте.')).toBeTruthy()
+    expect((screen.getByLabelText('Курс') as HTMLSelectElement).value).toBe('english')
   })
   it('«Добавить блок» — окно с каталогом: блок встаёт после выбранного и выбран', async () => {
     const user = userEvent.setup()
