@@ -10,6 +10,7 @@ import {
   redirect,
 } from '@tanstack/react-router'
 import { publishedDefinitions } from './custom-blocks/custom-block-format'
+import { studentQuery, studentsQuery } from './learn/students-api'
 import { legacySiteTarget } from './legacy-paths'
 import {
   canInvite,
@@ -136,6 +137,8 @@ const SiteSettingsScreen = lazyRouteComponent(
   () => import('./screens/SiteSettingsScreen'),
   'SiteSettingsScreen',
 )
+const StudentsScreen = lazyRouteComponent(() => import('./learn/StudentsScreen'), 'StudentsScreen')
+const StudentScreen = lazyRouteComponent(() => import('./learn/StudentsScreen'), 'StudentScreen')
 const ThemeScreen = lazyRouteComponent(() => import('./screens/ThemeScreen'), 'ThemeScreen')
 const TokensScreen = lazyRouteComponent(() => import('./screens/TokensScreen'), 'TokensScreen')
 
@@ -421,6 +424,25 @@ const leadRoute = createRoute({
   notFoundComponent: LeadNotFound,
 })
 
+const studentsRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: '/students',
+  loader: async ({ context: { queryClient } }) =>
+    queryClient.fetchQuery(studentsQuery(await siteIdOf(queryClient))),
+  component: StudentsScreen,
+})
+
+const studentRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: '/students/$studentId',
+  beforeLoad: ({ params }) => {
+    if (!Uuid().safeParse(params.studentId).success) throw notFound({ data: 'Ученик не найден' })
+  },
+  loader: async ({ context: { queryClient }, params: { studentId } }) =>
+    queryClient.fetchQuery(studentQuery(await siteIdOf(queryClient), studentId)),
+  component: () => <StudentScreen studentId={studentRoute.useParams().studentId} />,
+})
+
 // Уведомления: получатели заявок (владелец и администратор сайта) — главное содержимое, их сбой —
 // экран ошибки. Грузятся у любой роли, как заявки: редактору, открывшему адрес напрямую, API
 // ответит 403, и экран ошибки скажет почему, а не покажет пустой экран с одним заголовком. Каналы и
@@ -628,6 +650,8 @@ const routeTree = rootRoute.addChildren([
     customBlockRoute,
     mediaRoute,
     leadsRoute.addChildren([leadsIndexRoute, leadRoute]),
+    studentsRoute,
+    studentRoute,
     notificationsRoute,
     seoRoute,
     seoAnalyticsRoute,

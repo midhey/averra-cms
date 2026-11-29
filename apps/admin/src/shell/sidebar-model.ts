@@ -4,6 +4,7 @@ import {
   canEditHeader,
   canEditSeo,
   canEditTheme,
+  canManageStudents,
   canSeeLeads,
   canSeeNotifications,
   type SiteAccess,
@@ -20,6 +21,7 @@ export type SiteSectionId =
   | 'header'
   | 'media'
   | 'leads'
+  | 'students'
   | 'notifications'
   | 'seo'
   | 'settings'
@@ -39,7 +41,9 @@ export type SiteSection = {
  * «Тема» — только владельцу. Редактору — страницы, медиатека и настройки сайта. Инструменты
  * разработчика сайта — отдельной группой, см. devSections
  */
-export function siteSections(site: { access: SiteAccess; newLeads: number | null }): SiteSection[] {
+type SiteNavigation = { access: SiteAccess; newLeads: number | null; studentCount?: number }
+
+export function siteSections(site: SiteNavigation): SiteSection[] {
   const sections: SiteSection[] = [
     { id: 'overview', label: 'Обзор', icon: 'overview' },
     { id: 'pages', label: 'Страницы', icon: 'pages' },
@@ -47,6 +51,9 @@ export function siteSections(site: { access: SiteAccess; newLeads: number | null
   ]
   if (canSeeLeads(site.access) && site.newLeads !== null) {
     sections.push({ id: 'leads', label: 'Заявки', icon: 'leads', badge: site.newLeads })
+  }
+  if (canManageStudents(site.access) && site.studentCount !== undefined) {
+    sections.push({ id: 'students', label: 'Ученики', icon: 'user' })
   }
   if (canEditTheme(site.access)) sections.push({ id: 'theme', label: 'Тема', icon: 'palette' })
   if (canEditHeader(site.access)) {
@@ -66,6 +73,7 @@ const groupOf: Record<SiteSectionId, string> = {
   pages: 'Контент',
   media: 'Контент',
   leads: 'Контент',
+  students: 'Контент',
   theme: 'Оформление',
   header: 'Оформление',
   seo: 'Настройки',
@@ -77,10 +85,9 @@ const groupOf: Record<SiteSectionId, string> = {
  * Разделы сайта группами под подписями — в порядке siteSections. Группа без доступных роли пунктов
  * не показывается: у редактора «Оформления» нет вовсе
  */
-export function siteSectionGroups(site: {
-  access: SiteAccess
-  newLeads: number | null
-}): { title: string; sections: SiteSection[] }[] {
+export function siteSectionGroups(
+  site: SiteNavigation,
+): { title: string; sections: SiteSection[] }[] {
   const groups: { title: string; sections: SiteSection[] }[] = []
   for (const section of siteSections(site)) {
     const title = groupOf[section.id]

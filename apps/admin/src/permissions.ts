@@ -19,6 +19,7 @@ export const siteRights = {
   'media.delete': everyone,
   'members.invite': ownerAndAdmin,
   'leads.read': ownerAndAdmin,
+  'learn.students': ownerAndAdmin,
   'mail.templates': ownerAndAdmin,
   'mail.templates.draft': ownerAndAdmin,
   'site.export': ownerAndAdmin,
@@ -65,6 +66,7 @@ export function safeRedirect(target: unknown) {
  * и администратор сайта (это его заявки). Редактору, который пишет контент, они не нужны
  */
 export const canSeeLeads = allowed('leads.read')
+export const canManageStudents = allowed('learn.students')
 
 /**
  * Раздел «Уведомления»: получателей уведомлений о заявках меняют владелец и администратор сайта

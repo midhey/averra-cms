@@ -26,6 +26,7 @@ import {
 import { HeaderLayoutSketch, MenuEditor } from '../header/HeaderParts'
 import { roleHints, roleLabels } from '../invitations/invitation-format'
 import { LeadSummaryView } from '../leads/LeadSummary'
+import { AccessTerm } from '../learn/AccessTerm'
 import { MailTemplateEditor } from '../mail/MailTemplateEditor'
 import { MediaCard } from '../media/MediaCard'
 import { MediaUsage } from '../media/MediaLibrary'
@@ -810,6 +811,9 @@ export function UiShowcase() {
                 {label}
               </StatusPill>
             ))}
+            <AccessTerm expiresAt={null} />
+            <AccessTerm expiresAt="2026-11-30T12:00:00Z" now={Date.parse('2026-11-29')} />
+            <AccessTerm expiresAt="2026-11-28T12:00:00Z" now={Date.parse('2026-11-29')} />
           </div>
           <div className={styles.row}>
             <StatusPill tone="success" appearance="dot">

@@ -8,7 +8,6 @@ import {
   RouterProvider,
 } from '@tanstack/react-router'
 import { cleanup, render, screen } from '@testing-library/react'
-import userEvent from '@testing-library/user-event'
 import type { ReactNode } from 'react'
 import { afterEach, describe, expect, it } from 'vitest'
 import { queryKeys } from '../queries'
@@ -27,15 +26,20 @@ const site = {
   newLeads: null,
 }
 
-async function renderScreen(ui: ReactNode) {
-  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+async function renderScreen(ui: ReactNode, studentCount?: number) {
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false, staleTime: Infinity } },
+  })
   queryClient.setQueryData(queryKeys.currentSite, {
     id: siteId,
     name: site.name,
     url: null,
     otherSites: 0,
   })
-  queryClient.setQueryData(queryKeys.site(siteId), site)
+  queryClient.setQueryData(
+    queryKeys.site(siteId),
+    studentCount === undefined ? site : { ...site, access: 'client', studentCount },
+  )
   queryClient.setQueryData(queryKeys.pages(siteId), [])
   queryClient.setQueryData(queryKeys.build(siteId), { enabled: false, latest: null })
   queryClient.setQueryData(queryKeys.me, { role: 'member' })
@@ -69,4 +73,10 @@ describe('пустые списки страниц', () => {
   })
 
   // Поиск без совпадений на «Обзоре» проверяет e2e (tests/overview.spec.ts): экран тянет данные сайта
+})
+
+it('показывает на «Обзоре» счётчик учеников включённого модуля', async () => {
+  await renderScreen(<OverviewScreen />, 7)
+  const card = screen.getByRole('link', { name: /Ученики.*7/ })
+  expect(card.getAttribute('href')).toBe('/students')
 })

@@ -159,6 +159,15 @@ function Overview({ siteId }: { siteId: string }) {
           <span className={styles.statFigure}>{pages.length}</span>
           <span className={styles.statNote}>{pagesSummary(pages)}</span>
         </div>
+        {site.studentCount !== undefined && (
+          <Link to="/students" className={cardClassName({ interactive: true })}>
+            <span className={styles.statLabel}>Ученики</span>
+            <span className={styles.statFigure}>{site.studentCount}</span>
+            <span className={styles.statLink}>
+              Открыть список <Icon name="arrow-right" size={16} />
+            </span>
+          </Link>
+        )}
         <BuildCard siteId={siteId} />
         <BackupCard />
       </section>
