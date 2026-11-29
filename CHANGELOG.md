@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.7.0](https://github.com/midhey/averra-cms/compare/v0.6.0...v0.7.0) (2026-11-29)
+
+
+### Features
+
+* **admin:** add a publish rail to the page editor ([7827a0e](https://github.com/midhey/averra-cms/commit/7827a0e5f05ef95e1066ead9856726f758c41640))
+* **deploy:** send a strict CSP with the admin page ([b9e3cd5](https://github.com/midhey/averra-cms/commit/b9e3cd5b6bfdbe61c3c48bc8577adf1576ff6234))
+
 ## [0.6.0](https://github.com/midhey/averra-cms/compare/v0.5.0...v0.6.0) (2026-11-28)
 
 
