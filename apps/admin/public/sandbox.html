@@ -1,0 +1,12 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="utf-8" />
+    <!-- Изолированный предпросмотр админки: рамка без allow-same-origin получает документ от родителя.
+         Загрузчик — data:-модуль, его текст и пояснения — src/editor/sandbox-loader.ts
+         (sandbox-loader.test.ts проверяет, что тег ниже совпадает с ним). Своя CSP — deploy/Caddyfile -->
+    <title>Предпросмотр</title>
+    <script type="module" src="data:text/javascript;charset=utf-8,const%20READY%20%3D%20%22averra-sandbox-ready%22%0AaddEventListener('message'%2C%20(event)%20%3D%3E%20%7B%0A%20%20if%20(event.source%20!%3D%3D%20parent%20%7C%7C%20typeof%20event.data%3F.html%20!%3D%3D%20'string')%20return%0A%20%20const%20next%20%3D%20new%20DOMParser().parseFromString(event.data.html%2C%20'text%2Fhtml')%0A%20%20const%20scripts%20%3D%20%5B...next.querySelectorAll('script')%5D%0A%20%20for%20(const%20script%20of%20scripts)%20script.remove()%0A%20%20document.documentElement.replaceWith(document.adoptNode(next.documentElement))%0A%20%20for%20(const%20old%20of%20scripts)%20%7B%0A%20%20%20%20const%20script%20%3D%20document.createElement('script')%0A%20%20%20%20for%20(const%20attr%20of%20old.attributes)%20script.setAttribute(attr.name%2C%20attr.value)%0A%20%20%20%20script.async%20%3D%20false%0A%20%20%20%20script.textContent%20%3D%20old.textContent%0A%20%20%20%20document.body.append(script)%0A%20%20%7D%0A%7D%2C%20%7B%20once%3A%20true%20%7D)%0Aparent.postMessage(READY%2C%20'*')"></script>
+  </head>
+  <body></body>
+</html>

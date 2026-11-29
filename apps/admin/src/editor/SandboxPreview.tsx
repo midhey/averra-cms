@@ -21,6 +21,13 @@ import {
   sandboxDocument,
   sandboxGoneMessage,
 } from './sandbox-document'
+import { SANDBOX_READY } from './sandbox-loader'
+
+/**
+ * Страница рамки (public/sandbox.html): документ ей передаём сообщением. Не srcdoc — он унаследовал
+ * бы CSP админки, и скрипты предпросмотра не выполнились бы (sandbox-loader.ts)
+ */
+const SANDBOX_URL = '/sandbox.html'
 
 type SandboxPreviewProps = {
   content: PageContent
@@ -40,8 +47,8 @@ type SandboxPreviewProps = {
 
 /**
  * Метка документа — от его содержимого: другой документ (правка) — другая метка, и уход прежнего
- * не сочтут уводом нового; тот же (перерисовка без правок) — та же метка и тот же srcDoc, поэтому
- * рамка не перезагружается и скрипты не запускаются заново
+ * не сочтут уводом нового; тот же (перерисовка без правок) — та же метка и та же рамка, поэтому
+ * она не перезагружается и скрипты не запускаются заново
  */
 function documentToken(html: string) {
   let hash = 2166136261
@@ -65,11 +72,14 @@ export function SandboxPreview(props: SandboxPreviewProps) {
   const stageRef = useRef<HTMLDivElement>(null)
   const [scale, setScale] = useState(1)
   // Скрипт в рамке пытается увести её на чужой адрес (location.href): главная защита — frame-src
-  // в CSP админки (index.html), браузер такой переход блокирует. Второй рубеж на случай, если
-  // переход всё же состоялся (204 и подобное): сообщение рамки на pagehide и второй load —
-  // тогда возвращаем свой документ и предупреждаем. document.open() обработчик pagehide стирает,
-  // поэтому на одно обнаружение положиться нельзя
+  // в CSP админки, браузер такой переход блокирует. Второй рубеж на случай, если переход всё же
+  // состоялся: сообщение рамки на pagehide, второй load или повторное «готова» (рамку перезагрузили
+  // на /sandbox.html) — тогда возвращаем свой документ без скриптов и предупреждаем.
+  // document.open() обработчик pagehide стирает, поэтому на одно обнаружение положиться нельзя
   const loadsRef = useRef(0)
+  const frameRef = useRef<HTMLIFrameElement>(null)
+  // Документ уже отдан этой рамке: второе «готова» от неё — перезагрузка, а не первый запуск
+  const deliveredRef = useRef(false)
   const [attempt, setAttempt] = useState(0)
   const [hijacked, setHijacked] = useState(false)
   const width = DEVICE_WIDTHS[device]
@@ -139,6 +149,34 @@ export function SandboxPreview(props: SandboxPreviewProps) {
   const shown = hijacked ? docs.withoutScripts : docs.withScripts
   const shownToken = useRef(shown.token)
   shownToken.current = shown.token
+  const shownHtml = useRef(shown.html)
+  shownHtml.current = shown.html
+
+  // Своя рамка готова — отдаём ей документ. Источник проверяем по окну рамки: «null» у любой
+  // рамки sandbox, а документ с данными сайта уходит только своей
+  useEffect(() => {
+    const onReady = (event: MessageEvent) => {
+      const frame = frameRef.current?.contentWindow
+      if (!frame || event.source !== frame || event.data !== SANDBOX_READY) return
+      if (deliveredRef.current) {
+        loadsRef.current = 0
+        setHijacked(true)
+        setAttempt((value) => value + 1)
+        return
+      }
+      deliveredRef.current = true
+      frame.postMessage({ html: shownHtml.current }, '*')
+    }
+    window.addEventListener('message', onReady)
+    return () => window.removeEventListener('message', onReady)
+  }, [])
+
+  // Новая рамка (правка или возврат после увода) — документ ей ещё не отдан. Эффект успевает до
+  // «готова»: рамка сначала грузит /sandbox.html по сети
+  const frameKey = `${attempt}:${shown.token}`
+  useEffect(() => {
+    deliveredRef.current = false
+  }, [frameKey])
 
   useEffect(() => {
     const onMessage = (event: MessageEvent) => {
@@ -170,9 +208,10 @@ export function SandboxPreview(props: SandboxPreviewProps) {
       )}
       <div ref={stageRef} className={styles.stage}>
         <div className={styles.frameBox} style={{ width: width * scale }}>
-          {/* Новый документ на каждую правку: скрипты выполняются заново, как при открытии страницы */}
+          {/* Новая рамка на каждую правку: скрипты выполняются заново, как при открытии страницы */}
           <iframe
-            key={attempt}
+            key={frameKey}
+            ref={frameRef}
             onLoad={() => {
               loadsRef.current += 1
               if (loadsRef.current > 1) {
@@ -183,7 +222,7 @@ export function SandboxPreview(props: SandboxPreviewProps) {
             }}
             title={props.title ?? 'Предпросмотр со скриптами'}
             className={styles.frame}
-            srcDoc={shown.html}
+            src={SANDBOX_URL}
             sandbox={SANDBOX_PERMISSIONS}
             data-sandbox-preview=""
             style={{ width, height: `${100 / scale}%`, transform: `scale(${scale})` }}

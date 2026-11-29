@@ -55,6 +55,18 @@
 		file_server
 	}
 
+	# Изолированный предпросмотр своих скриптов (public/sandbox.html, src/editor/sandbox-loader.ts).
+	# Рамка грузится по адресу, а не srcdoc: srcdoc унаследовал бы CSP админки ниже, и скрипты
+	# предпросмотра из data: не выполнились бы. Своя политика — та же, что sandboxCsp в
+	# src/editor/sandbox-document.ts: скрипты только data:, сеть, формы и рамки закрыты, встраивает
+	# только админка
+	handle /sandbox.html {
+		root * /srv/admin
+		header Content-Security-Policy "default-src 'none'; script-src data:; style-src 'unsafe-inline' https://{$ADMIN_DOMAIN}; img-src https://{$ADMIN_DOMAIN} data: blob:; font-src https://{$ADMIN_DOMAIN} data:; media-src https://{$ADMIN_DOMAIN}; connect-src 'none'; form-action 'none'; frame-src 'none'; base-uri 'none'; frame-ancestors https://{$ADMIN_DOMAIN}"
+		header Cache-Control "no-cache"
+		file_server
+	}
+
 	handle /preview/* {
 		root * /srv/admin
 		header Referrer-Policy "no-referrer"

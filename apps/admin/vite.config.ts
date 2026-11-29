@@ -2,6 +2,7 @@ import { fileURLToPath } from 'node:url'
 import { fontFilesPlugin } from '@averra/tokens/vite'
 import react from '@vitejs/plugin-react'
 import { defineConfig } from 'vite'
+import { sandboxCsp } from './src/editor/sandbox-document'
 
 // Адрес API и порт переопределяются, чтобы e2e поднимали свою копию рядом с pnpm dev
 const apiUrl = process.env.CMS_API_URL ?? 'http://localhost:4000'
@@ -22,6 +23,14 @@ export default defineConfig({
             res.setHeader('Referrer-Policy', 'no-referrer')
             res.setHeader('X-Robots-Tag', 'noindex, nofollow')
             res.setHeader('Cache-Control', 'no-store')
+          }
+          // Рамка предпросмотра со скриптами — со своей политикой, как в deploy/Caddyfile: e2e
+          // проверяют загрузчик под ней, а не без неё
+          if (req.url?.split('?')[0] === '/sandbox.html') {
+            res.setHeader(
+              'Content-Security-Policy',
+              `${sandboxCsp(`http://${req.headers.host}`)}; frame-ancestors http://${req.headers.host}`,
+            )
           }
           if (/\.woff2?(\?|$)/.test(req.url ?? ''))
             res.setHeader('Access-Control-Allow-Origin', '*')

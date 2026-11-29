@@ -1165,6 +1165,25 @@ describe('Caddyfile: кеш', () => {
     expect(preview?.body).not.toContain('Content-Security-Policy')
   })
 
+  it('рамка предпросмотра со скриптами — своя CSP: скрипты только data:, сеть закрыта', () => {
+    const sandbox = handles(siteBlock('{$ADMIN_DOMAIN}')).find(
+      (branch) => branch.matcher === '/sandbox.html',
+    )
+    const policy = /header Content-Security-Policy "([^"]+)"/.exec(sandbox?.body ?? '')?.[1] ?? ''
+    const directives = new Map(
+      policy.split(';').map((part) => {
+        const [name = '', ...values] = part.trim().split(/\s+/)
+        return [name, values] as const
+      }),
+    )
+    expect(directives.get('default-src')).toEqual(["'none'"])
+    expect(directives.get('script-src')).toEqual(['data:'])
+    expect(directives.get('connect-src')).toEqual(["'none'"])
+    expect(directives.get('form-action')).toEqual(["'none'"])
+    expect(directives.get('frame-ancestors')).toEqual(['https://{$ADMIN_DOMAIN}'])
+    expect(sandbox?.body).toContain('file_server')
+  })
+
   it('админка: ассеты — immutable и без try_files (нет файла — 404, а не index.html)', () => {
     const assets = handles(siteBlock('{$ADMIN_DOMAIN}')).find(
       (branch) => branch.matcher === '/assets/*',

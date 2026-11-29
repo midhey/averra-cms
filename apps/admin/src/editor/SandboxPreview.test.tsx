@@ -1,47 +1,101 @@
 // @vitest-environment happy-dom
 import { defaultTheme, demoPage, PageContent } from '@averra/schema'
-import { cleanup, render } from '@testing-library/react'
-import { afterEach, describe, expect, it } from 'vitest'
+import { act, cleanup, render, screen } from '@testing-library/react'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { SandboxPreview } from './SandboxPreview'
+import { SANDBOX_READY } from './sandbox-loader'
 
 afterEach(cleanup)
 
 const content = PageContent.parse(demoPage)
 const script = { label: 'x', file: 'x.js' }
 
-function frameDoc(ui: React.ReactElement) {
+type FakeWindow = { postMessage: ReturnType<typeof vi.fn> }
+
+/**
+ * Рамка грузит /sandbox.html и шлёт «готова» — в тесте это сообщение подаём сами (happy-dom
+ * страниц рамок не грузит), а документ ловим на postMessage её окна
+ */
+function setup(ui: React.ReactElement) {
   const view = render(ui)
-  return { view, srcdoc: () => view.container.querySelector('iframe')?.getAttribute('srcdoc') }
+  // Окно рамки — заглушка: у рамки, чью страницу happy-dom не грузит, contentWindow нет
+  const windows = new WeakMap<HTMLIFrameElement, FakeWindow>()
+  const frame = () => {
+    const element = view.container.querySelector('iframe')
+    if (!element) throw new Error('Нет рамки')
+    if (!windows.has(element)) {
+      const fake = { postMessage: vi.fn() }
+      windows.set(element, fake)
+      Object.defineProperty(element, 'contentWindow', { value: fake, configurable: true })
+    }
+    return element
+  }
+  const windowOf = () => windows.get(frame()) as FakeWindow
+  const ready = (source: unknown = windowOf()) => {
+    const target = windowOf()
+    target.postMessage.mockClear()
+    act(() => {
+      const event = new MessageEvent('message', { data: SANDBOX_READY })
+      Object.defineProperty(event, 'source', { value: source })
+      window.dispatchEvent(event)
+    })
+    const call = target.postMessage.mock.calls[0]?.[0] as { html?: string } | undefined
+    return call?.html
+  }
+  return { view, frame, ready }
+}
+
+const base = {
+  content,
+  theme: defaultTheme,
+  media: {},
+  device: 'desktop' as const,
 }
 
 describe('SandboxPreview', () => {
-  it('перерисовка с теми же данными (новые объекты) не меняет документ рамки', () => {
-    const props = () => ({
-      content,
-      theme: defaultTheme,
-      media: {},
-      device: 'desktop' as const,
-      scripts: [{ ...script }],
-      before: <header>шапка</header>,
-    })
-    const { view, srcdoc } = frameDoc(<SandboxPreview {...props()} />)
-    const first = srcdoc()
-    expect(first).toContain('шапка')
-    view.rerender(<SandboxPreview {...props()} />)
-    expect(srcdoc()).toBe(first)
+  it('рамка — по адресу /sandbox.html, а не srcdoc: srcdoc унаследовал бы CSP админки', () => {
+    const { frame } = setup(<SandboxPreview {...base} scripts={[]} />)
+    expect(frame().getAttribute('src')).toBe('/sandbox.html')
+    expect(frame().hasAttribute('srcdoc')).toBe(false)
+    expect(frame().getAttribute('sandbox')).toBe('allow-scripts')
   })
 
-  it('правка содержимого — другой документ', () => {
-    const base = {
-      content,
-      theme: defaultTheme,
-      media: {},
-      device: 'desktop' as const,
-      scripts: [],
-    }
-    const { view, srcdoc } = frameDoc(<SandboxPreview {...base} before={<i>раз</i>} />)
-    const first = srcdoc()
-    view.rerender(<SandboxPreview {...base} before={<i>два</i>} />)
-    expect(srcdoc()).not.toBe(first)
+  it('документ уходит своей рамке по её «готова», чужим окнам — нет', () => {
+    const { ready } = setup(
+      <SandboxPreview {...base} scripts={[script]} before={<header>шапка</header>} />,
+    )
+    expect(ready(window)).toBeUndefined()
+    const html = ready()
+    expect(html).toContain('шапка')
+    expect(html).toContain('data:text/javascript')
+  })
+
+  it('перерисовка с теми же данными (новые объекты) не пересоздаёт рамку', () => {
+    const props = () => ({ ...base, scripts: [{ ...script }], before: <header>шапка</header> })
+    const { view, frame } = setup(<SandboxPreview {...props()} />)
+    const first = frame()
+    view.rerender(<SandboxPreview {...props()} />)
+    expect(frame()).toBe(first)
+  })
+
+  it('правка содержимого — новая рамка и новый документ', () => {
+    const { view, frame, ready } = setup(
+      <SandboxPreview {...base} scripts={[]} before={<i>раз</i>} />,
+    )
+    const first = frame()
+    expect(ready()).toContain('раз')
+    view.rerender(<SandboxPreview {...base} scripts={[]} before={<i>два</i>} />)
+    expect(frame()).not.toBe(first)
+    expect(ready()).toContain('два')
+  })
+
+  it('второе «готова» от той же рамки — её перезагрузили: предупреждение и документ без скриптов', () => {
+    const { ready } = setup(<SandboxPreview {...base} scripts={[script]} />)
+    expect(ready()).toContain('x.js')
+    ready()
+    expect(screen.getByText('Скрипт пытался увести предпросмотр')).toBeTruthy()
+    const again = ready()
+    expect(again).toBeDefined()
+    expect(again).not.toContain('x.js')
   })
 })
