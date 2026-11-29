@@ -13,6 +13,10 @@ const cases: { name: string; args: Record<string, string> }[] = [
   { name: 'refresh_design', args: { request: 'Крупнее заголовки' } },
   { name: 'audit_site', args: {} },
   { name: 'mail_texts', args: { tone: 'Дружелюбно и кратко' } },
+  {
+    name: 'generate_lessons',
+    args: { course: 'english', unit: 'a1-u1', topic: 'Знакомство', level: 'A1', count: '2' },
+  },
 ]
 
 const PromptList = z.object({
@@ -102,7 +106,7 @@ describe('готовые сценарии MCP', () => {
     await server.close()
   })
 
-  it('объявляет capability prompts и пять сценариев с русскими описаниями и аргументами', async () => {
+  it('объявляет capability prompts и сценарии с русскими описаниями и аргументами', async () => {
     expect(server.server.getCapabilities()).toHaveProperty('prompts')
     const { prompts } = PromptList.parse(await request('prompts/list'))
     expect(prompts.map((prompt) => prompt.name)).toEqual(cases.map((item) => item.name))

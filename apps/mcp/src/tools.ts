@@ -16,6 +16,18 @@ import {
   headerLinkHref,
   isCustomBlockType,
   isPageBlockDefinition,
+  LearnAccess,
+  LearnCourseContent,
+  LearnCreateLesson,
+  LearnCreateUnit,
+  LearnKey,
+  LearnLessonContent,
+  LearnLessonDraft,
+  LearnUnitContent,
+  learnBlockCatalog,
+  learnBlockTypes,
+  learnExerciseCatalog,
+  learnExerciseTypes,
   MailTemplateText,
   opensNewTab,
   PAGE_LIST_DEFAULT,
@@ -114,6 +126,70 @@ const SiteRef = z.object({
     .describe('Id сайта. Не нужен: по умолчанию — сайт, на который выпущен токен'),
 })
 type SiteRef = z.output<typeof SiteRef>
+
+const LearnCourseRef = SiteRef.extend({ slug: LearnKey.describe('Адрес курса из list_courses') })
+const LearnLessonRef = LearnCourseRef.extend({
+  lessonId: LearnKey.describe('Ключ урока из get_course'),
+})
+const SaveLessonDraftInput = LearnLessonRef.extend(LearnLessonDraft.shape)
+const CreateUnitDraftInput = LearnCourseRef.extend(LearnCreateUnit.shape)
+const CreateLessonDraftInput = LearnCourseRef.extend(LearnCreateLesson.shape).extend({
+  unitId: LearnKey.describe('Ключ юнита из get_course'),
+})
+
+const CourseDraftRow = z.object({
+  slug: LearnKey,
+  draft: LearnCourseContent,
+  published: LearnCourseContent.nullable(),
+})
+const CourseDraftOutline = CourseDraftRow.extend({
+  units: z.array(
+    z.object({
+      key: LearnKey,
+      draft: LearnUnitContent,
+      published: LearnUnitContent.nullable(),
+      access: LearnAccess,
+      draftAccess: LearnAccess.nullable(),
+      lessons: z.array(z.object({ id: LearnKey, title: z.string(), published: z.boolean() })),
+    }),
+  ),
+})
+const LessonDraftRow = z.object({
+  key: LearnKey,
+  unitKey: LearnKey,
+  draft: LearnLessonContent,
+  published: LearnLessonContent.nullable(),
+})
+
+function lessonBlockCatalog() {
+  return {
+    blocks: [
+      ...(Object.keys(learnBlockCatalog) as (keyof typeof learnBlockCatalog)[]).map((type) => ({
+        type,
+        ...learnBlockCatalog[type],
+        props: z.toJSONSchema(learnBlockTypes[type].shape.props, { io: 'input' }),
+      })),
+      {
+        type: 'exercise',
+        title: 'Упражнение',
+        description: 'Выбери тип из exercises и передай его поля в props вместе с type и id.',
+        props: z.toJSONSchema(learnBlockTypes.exercise.shape.props, { io: 'input' }),
+      },
+    ],
+    exercises: (Object.keys(learnExerciseCatalog) as (keyof typeof learnExerciseCatalog)[]).map(
+      (type) => ({
+        type,
+        ...learnExerciseCatalog[type],
+        props: z.toJSONSchema(learnExerciseTypes[type], { io: 'input' }),
+      }),
+    ),
+    rules: [
+      'Порядок блоков сохраняется. У каждого блока свой id: строчные латинские буквы, цифры и дефисы.',
+      'У упражнения свой props.id, уникальный в уроке. При правке сохраняй ключи существующих упражнений для истории ответов.',
+      'Выбирай упражнения из наборов exerciseSets курса. Правила с несколькими полями проверяет API, а ошибки приходят с путями к полям.',
+    ],
+  }
+}
 
 export const SaveThemeDraftInput = SiteRef.extend({ theme: ThemeInput })
 export const SaveHeaderDraftInput = SiteRef.extend({ header: Header })
@@ -357,6 +433,13 @@ export function cmsTools(client: Api | undefined) {
     }
     return {
       listBlocks: async () => blockCatalog(),
+      listLessonBlocks: lessonBlockCatalog,
+      listCourses: fail,
+      getCourse: fail,
+      getLesson: fail,
+      saveLessonDraft: fail,
+      createLessonDraft: fail,
+      createUnitDraft: fail,
       listSites: fail,
       listPages: fail,
       uploadImage: fail,
@@ -381,6 +464,9 @@ export function cmsTools(client: Api | undefined) {
     }
   }
   const sites = client.api.sites
+  const courses = sites[':siteId'].learn.courses
+  const course = courses[':slug']
+  const lesson = course.lessons[':id']
   const customBlocksApi = sites[':siteId']['custom-blocks']
   const page = sites[':siteId'].pages[':slug']
   // SEO сайта (шаблон заголовка, описание и картинка по умолчанию, адрес) — для советов по
@@ -443,6 +529,74 @@ export function cmsTools(client: Api | undefined) {
     return tokenSite
   }
   return {
+    listLessonBlocks: lessonBlockCatalog,
+    listCourses: async ({ siteId }: SiteRef) => {
+      const param = { siteId: await siteOf(siteId) }
+      const rows = z.array(CourseDraftRow).parse(await unwrap(() => courses.$get({ param })))
+      return rows.map(({ slug, draft, published }) => ({
+        slug,
+        title: draft.title,
+        description: draft.description,
+        exerciseSets: draft.exerciseSets,
+        published: published !== null,
+      }))
+    },
+    getCourse: async ({ siteId, slug }: z.output<typeof LearnCourseRef>) => {
+      const param = { siteId: await siteOf(siteId), slug }
+      const { draft, published, units } = CourseDraftOutline.parse(
+        await unwrap(() => course.$get({ param })),
+      )
+      return {
+        slug,
+        ...draft,
+        published: published !== null,
+        units: units.map((unit) => ({
+          id: unit.key,
+          ...unit.draft,
+          access: unit.draftAccess ?? unit.access,
+          published: unit.published !== null,
+          lessons: unit.lessons,
+        })),
+      }
+    },
+    getLesson: async ({ siteId, slug, lessonId }: z.output<typeof LearnLessonRef>) => {
+      const param = { siteId: await siteOf(siteId), slug, id: lessonId }
+      const { key, unitKey, draft, published } = LessonDraftRow.parse(
+        await unwrap(() => lesson.$get({ param })),
+      )
+      return { slug, id: key, unitId: unitKey, draft, published }
+    },
+    saveLessonDraft: async ({
+      siteId,
+      slug,
+      lessonId,
+      content,
+    }: z.input<typeof SaveLessonDraftInput>) => {
+      const param = { siteId: await siteOf(siteId), slug, id: lessonId }
+      await unwrap(() => lesson.$put({ param, json: { content } }))
+      return { slug, id: lessonId, status: 'draft' }
+    },
+    createLessonDraft: async ({
+      siteId,
+      slug,
+      unitId,
+      id,
+      content,
+    }: z.input<typeof CreateLessonDraftInput>) => {
+      const param = { siteId: await siteOf(siteId), slug, id: unitId }
+      await unwrap(() => course.units[':id'].lessons.$post({ param, json: { id, content } }))
+      return { slug, unitId, id, status: 'draft' }
+    },
+    createUnitDraft: async ({
+      siteId,
+      slug,
+      id,
+      content,
+    }: z.input<typeof CreateUnitDraftInput>) => {
+      const param = { siteId: await siteOf(siteId), slug }
+      await unwrap(() => course.units.$post({ param, json: { id, content } }))
+      return { slug, id, status: 'draft' }
+    },
     /**
      * Каталог со своими блоками сайта токена. Свои блоки — добавка: установка до них (404) или
      * сбой чтения не мешают отдать встроенные
@@ -789,6 +943,82 @@ const asText = (value: unknown) => ({
 
 export function registerTools(server: McpServer, api: Api | undefined) {
   const tools = cmsTools(api)
+  server.registerTool(
+    'list_courses',
+    {
+      title: 'Список курсов',
+      description:
+        'Адреса, названия, описания и наборы упражнений курсов сайта токена. Курсы доступны, когда включён Averra Learn.',
+      inputSchema: SiteRef,
+      annotations: { readOnlyHint: true },
+    },
+    async (args) => asText(await tools.listCourses(args)),
+  )
+  server.registerTool(
+    'get_course',
+    {
+      title: 'Оглавление курса',
+      description:
+        'Курс по slug: настройки черновика, юниты и уроки по порядку, ключи и признак публикации.',
+      inputSchema: LearnCourseRef,
+      annotations: { readOnlyHint: true },
+    },
+    async (args) => asText(await tools.getCourse(args)),
+  )
+  server.registerTool(
+    'get_lesson',
+    {
+      title: 'Урок курса',
+      description:
+        'Черновик и опубликованная версия одного урока по slug курса и lessonId. Для правок используй draft.',
+      inputSchema: LearnLessonRef,
+      annotations: { readOnlyHint: true },
+    },
+    async (args) => asText(await tools.getLesson(args)),
+  )
+  server.registerTool(
+    'list_lesson_blocks',
+    {
+      title: 'Блоки и упражнения урока',
+      description:
+        'Названия, назначение, наборы упражнений и JSON Schema полей. Каталог доступен без токена.',
+      annotations: { readOnlyHint: true },
+    },
+    async () => asText(tools.listLessonBlocks()),
+  )
+  server.registerTool(
+    'save_lesson_draft',
+    {
+      title: 'Сохранить черновик урока',
+      description:
+        'Заменяет черновик урока целиком. Перечитай draft, сохрани ключи блоков и упражнений и исправь ошибки по путям полей. Публикует человек.',
+      inputSchema: SaveLessonDraftInput,
+      annotations: { idempotentHint: true },
+    },
+    async (args) => asText(await tools.saveLessonDraft(args)),
+  )
+  server.registerTool(
+    'create_lesson_draft',
+    {
+      title: 'Создать черновик урока',
+      description:
+        'Добавляет урок в конец юнита. Передай slug курса, unitId и новый id урока, уникальный во всём курсе. Урок наследует доступ юнита.',
+      inputSchema: CreateLessonDraftInput,
+      annotations: { destructiveHint: false },
+    },
+    async (args) => asText(await tools.createLessonDraft(args)),
+  )
+  server.registerTool(
+    'create_unit_draft',
+    {
+      title: 'Создать черновик юнита',
+      description:
+        'Добавляет закрытый юнит в конец курса по slug. id юнита должен быть новым в курсе. Для группировки укажи существующий moduleId.',
+      inputSchema: CreateUnitDraftInput,
+      annotations: { destructiveHint: false },
+    },
+    async (args) => asText(await tools.createUnitDraft(args)),
+  )
   server.registerTool(
     'list_pages',
     {
