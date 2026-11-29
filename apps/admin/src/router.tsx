@@ -11,12 +11,12 @@ import {
   createRootRouteWithContext,
   createRoute,
   createRouter,
-  lazyRouteComponent,
   notFound,
   Outlet,
   redirect,
 } from '@tanstack/react-router'
 import { publishedDefinitions } from './custom-blocks/custom-block-format'
+import { lazyRouteComponent } from './lazy-route'
 import { courseQuery, coursesQuery, lessonQuery, placementQuery } from './learn/learn-api'
 import { studentQuery, studentsQuery } from './learn/students-api'
 import { legacySiteTarget } from './legacy-paths'
