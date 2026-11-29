@@ -1,0 +1,17 @@
+import { z } from 'zod'
+import { Uuid } from '../id'
+import { LearnKey } from './common'
+
+export * from './answers'
+export * from './blocks'
+export * from './common'
+export * from './course'
+export * from './exercises'
+export * from './placement'
+
+export const LearnCourseParams = z.object({ slug: LearnKey })
+export const LearnLessonParams = LearnCourseParams.extend({ id: LearnKey })
+export const LearnSiteParams = z.object({ siteId: Uuid() })
+export const LearnAdminCourseParams = LearnSiteParams.extend(LearnCourseParams.shape)
+export const LearnAdminLessonParams = LearnSiteParams.extend(LearnLessonParams.shape)
+export const LearnAdminRevisionParams = LearnAdminCourseParams.extend({ revisionId: Uuid() })

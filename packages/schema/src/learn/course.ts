@@ -1,0 +1,131 @@
+import { z } from 'zod'
+import { LearnBlock } from './blocks'
+import { LearnAccess, LearnKey, LearnLevel } from './common'
+
+export const LearnCourseModule = z.object({
+  id: LearnKey,
+  title: z.string().min(1),
+  description: z.string(),
+  level: LearnLevel.optional(),
+  levelLabel: z.string().optional(),
+})
+const exerciseSets = z.enum(['basic', 'language'])
+
+export const LearnCourseContent = z.object({
+  title: z.string().min(1),
+  description: z.string(),
+  modules: z.array(LearnCourseModule).default([]),
+  exerciseSets: z.array(exerciseSets).min(1).default(['basic']),
+})
+export type LearnCourseContent = z.infer<typeof LearnCourseContent>
+
+export const LearnUnitContent = z.object({
+  title: z.string().min(1),
+  description: z.string(),
+  moduleId: LearnKey.optional(),
+  kind: LearnKey.optional(),
+})
+export type LearnUnitContent = z.infer<typeof LearnUnitContent>
+
+export const LearnLessonContent = z.object({
+  title: z.string().min(1),
+  topic: z.string().optional(),
+  grammarRef: LearnKey.optional(),
+  blocks: z.array(LearnBlock).superRefine((blocks, ctx) => {
+    const ids = new Set<string>()
+    const exercises = new Set<string>()
+    for (const [index, block] of blocks.entries()) {
+      if (ids.has(block.id)) {
+        ctx.addIssue({ code: 'custom', path: [index, 'id'], message: 'Ключ блока повторяется' })
+      }
+      ids.add(block.id)
+      if (block.type !== 'exercise') continue
+      if (exercises.has(block.props.id)) {
+        ctx.addIssue({
+          code: 'custom',
+          path: [index, 'props', 'id'],
+          message: 'Ключ упражнения повторяется',
+        })
+      }
+      exercises.add(block.props.id)
+    }
+  }),
+})
+export type LearnLessonContent = z.infer<typeof LearnLessonContent>
+
+export const LearnLesson = z.object({
+  id: LearnKey,
+  access: LearnAccess.optional(),
+  content: LearnLessonContent,
+})
+export type LearnLesson = z.infer<typeof LearnLesson>
+
+export const LearnUnit = z.object({
+  id: LearnKey,
+  access: LearnAccess.default('locked'),
+  content: LearnUnitContent,
+  lessons: z.array(LearnLesson),
+})
+export type LearnUnit = z.infer<typeof LearnUnit>
+
+export const LearnCourse = z
+  .object({
+    slug: LearnKey,
+    content: LearnCourseContent,
+    units: z.array(LearnUnit),
+  })
+  .superRefine(({ content, units }, ctx) => {
+    const moduleIds = new Set<string>()
+    const unitIds = new Set<string>()
+    const lessonIds = new Set<string>()
+    for (const [index, module] of content.modules.entries()) {
+      if (moduleIds.has(module.id)) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['content', 'modules', index, 'id'],
+          message: 'Ключ модуля повторяется',
+        })
+      }
+      moduleIds.add(module.id)
+    }
+    for (const [index, unit] of units.entries()) {
+      if (unitIds.has(unit.id)) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['units', index, 'id'],
+          message: 'Ключ юнита повторяется',
+        })
+      }
+      unitIds.add(unit.id)
+      if (unit.content.moduleId && !moduleIds.has(unit.content.moduleId)) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['units', index, 'content', 'moduleId'],
+          message: 'Модуль курса не найден',
+        })
+      }
+      for (const [lessonIndex, lesson] of unit.lessons.entries()) {
+        if (lessonIds.has(lesson.id)) {
+          ctx.addIssue({
+            code: 'custom',
+            path: ['units', index, 'lessons', lessonIndex, 'id'],
+            message: 'Ключ урока повторяется',
+          })
+        }
+        lessonIds.add(lesson.id)
+      }
+    }
+  })
+export type LearnCourse = z.infer<typeof LearnCourse>
+
+export const LearnRevisionContent = z.discriminatedUnion('type', [
+  z.object({ type: z.literal('course'), position: z.int().min(0), content: LearnCourseContent }),
+  z.object({
+    type: z.literal('lesson'),
+    position: z.int().min(0),
+    unitId: LearnKey,
+    access: LearnAccess.nullable(),
+    content: LearnLessonContent,
+  }),
+])
+export type LearnRevisionContent = z.infer<typeof LearnRevisionContent>

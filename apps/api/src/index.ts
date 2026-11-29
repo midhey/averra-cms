@@ -306,6 +306,7 @@ const app = createApp({
   notifications,
   adminUrl: config.ADMIN_URL,
   siteUrl: config.SITE_URL,
+  learnEnabled: config.LEARN_ENABLED,
   publisher: publishQueue,
   published: config.PUBLISH_DIR ? publishedSite(config.PUBLISH_DIR) : undefined,
   notFoundPage: config.PUBLISH_DIR ? installationNotFoundPage(config.PUBLISH_DIR) : undefined,

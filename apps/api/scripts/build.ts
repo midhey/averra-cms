@@ -40,6 +40,7 @@ const entryPoints = {
   status: 'src/cli/status.ts',
   'site-template': 'src/cli/site-template.ts',
   'site-import-template': 'src/cli/site-import-template.ts',
+  'learn-import': 'src/cli/learn-import.ts',
   // Разбор ответа источника релизов: его зовёт averra.sh check-update в контейнере без сети
   'release-info': 'src/cli/release-info.ts',
 }

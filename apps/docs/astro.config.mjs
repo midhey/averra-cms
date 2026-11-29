@@ -32,6 +32,7 @@ export default defineConfig({
         { label: 'Обзор', items: [{ autogenerate: { directory: 'overview' } }] },
         { label: 'Установка и сопровождение', items: [{ autogenerate: { directory: 'install' } }] },
         { label: 'Работа в админке', items: [{ autogenerate: { directory: 'admin' } }] },
+        { label: 'Курсы', items: [{ autogenerate: { directory: 'learn' } }] },
         { label: 'Нейронки и MCP', items: [{ autogenerate: { directory: 'mcp' } }] },
         { label: 'Разработчику', items: [{ autogenerate: { directory: 'dev' } }] },
         { label: 'Решения', items: [{ autogenerate: { directory: 'decisions' } }] },

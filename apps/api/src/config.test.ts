@@ -72,6 +72,19 @@ describe('конфиг', () => {
     expect(parseConfig({ PORT: '4100' }, dev).data?.API_URL).toBe('http://localhost:4100')
   })
 
+  it('Learn включается явно, домен кабинета можно опустить', () => {
+    expect(parseConfig({}, dev).data).toMatchObject({ LEARN_ENABLED: false })
+    expect(parseConfig({ LEARN_ENABLED: '', LEARN_DOMAIN: '' }, dev).data).toMatchObject({
+      LEARN_ENABLED: false,
+      LEARN_DOMAIN: undefined,
+    })
+    expect(
+      parseConfig({ LEARN_ENABLED: 'true', LEARN_DOMAIN: 'learn.example.ru' }, dev).data,
+    ).toMatchObject({ LEARN_ENABLED: true, LEARN_DOMAIN: 'learn.example.ru' })
+    expect(issuePaths({ LEARN_DOMAIN: 'https://learn.example.ru' })).toEqual(['LEARN_DOMAIN'])
+    expect(issuePaths({ LEARN_ENABLED: 'потом' })).toEqual(['LEARN_ENABLED'])
+  })
+
   it('в проде без секрета и адресов не стартует', () => {
     expect(issuePaths({ NODE_ENV: 'production' })).toEqual(['AUTH_SECRET', 'ADMIN_URL', 'API_URL'])
   })

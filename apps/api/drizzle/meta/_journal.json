@@ -225,6 +225,13 @@
       "when": 1794910610108,
       "tag": "0031_tearful_wildside",
       "breakpoints": true
+    },
+    {
+      "idx": 32,
+      "version": "7",
+      "when": 1795961955614,
+      "tag": "0032_learn_courses",
+      "breakpoints": true
     }
   ]
 }

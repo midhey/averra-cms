@@ -1,0 +1,182 @@
+.lesson,
+.exercise {
+  color: var(--color-text);
+  font-family: var(--font-body);
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+
+.stack,
+.fields,
+.rows {
+  display: grid;
+  gap: var(--space-3, 0.75rem);
+}
+
+.lesson {
+  gap: var(--space-8, 2rem);
+}
+
+.lesson :is(h1, h2, h3, h4, p),
+.exercise :is(h2, h3, h4, p) {
+  margin: 0;
+}
+
+.lesson :is(h1, h2, h3, h4),
+.exercise :is(h2, h3, h4) {
+  font-family: var(--font-heading);
+  font-weight: var(--font-heading-weight, 650);
+  line-height: 1.25;
+}
+
+.lesson a {
+  color: var(--color-accent);
+  text-decoration: underline;
+}
+
+.exercise,
+.feedback:not(:empty),
+.passage,
+.row {
+  padding: var(--space-4, 1rem);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  background: var(--color-surface);
+}
+
+.exercise {
+  padding: clamp(1rem, 4vw, 1.75rem);
+}
+
+.feedback:not(:empty) {
+  display: grid;
+  gap: var(--space-2, 0.5rem);
+  border-inline-start: 0.25rem solid var(--color-accent);
+}
+
+.feedback:empty {
+  padding: 0;
+  margin-block-start: calc(-1 * var(--space-3, 0.75rem));
+}
+
+.passage {
+  display: grid;
+  gap: var(--space-3, 0.75rem);
+  background: var(--color-background);
+}
+
+.actions,
+.row,
+.match {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2, 0.5rem);
+}
+
+.row,
+.match {
+  justify-content: space-between;
+}
+
+.rows {
+  padding: 0;
+  margin: 0;
+  list-style: none;
+}
+
+.fields {
+  min-inline-size: 0;
+  padding: 0;
+  border: 0;
+  margin: 0;
+}
+
+.fields legend {
+  padding: 0;
+  margin-block-end: var(--space-2, 0.5rem);
+  font-weight: 600;
+}
+
+.option {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2, 0.5rem);
+  width: fit-content;
+  padding: var(--space-1, 0.25rem) var(--space-2, 0.5rem);
+  cursor: pointer;
+}
+
+.option input {
+  accent-color: var(--color-accent);
+}
+
+.note {
+  color: var(--color-muted);
+}
+
+.sentence {
+  display: block;
+  padding: var(--space-2, 0.5rem) var(--space-3, 0.75rem);
+  border-block-end: 1px solid var(--color-border);
+  font-weight: 600;
+}
+
+.lesson button,
+.exercise :is(button, input:not([type="radio"]), select, textarea) {
+  box-sizing: border-box;
+  min-block-size: 2.5rem;
+  max-inline-size: 100%;
+  padding: var(--space-2, 0.5rem) var(--space-3, 0.75rem);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  background: var(--color-background);
+  color: var(--color-text);
+  font: inherit;
+}
+
+.lesson button,
+.exercise button {
+  width: fit-content;
+  cursor: pointer;
+}
+
+.lesson button:hover:not(:disabled),
+.exercise button:hover:not(:disabled) {
+  background: var(--color-background-hover);
+}
+
+.lesson button[aria-pressed="true"],
+.exercise button[aria-pressed="true"] {
+  border-color: var(--color-accent);
+  font-weight: 700;
+  text-decoration: underline;
+}
+
+.exercise button.check {
+  border-color: var(--color-accent);
+  background: var(--color-accent);
+  color: var(--color-on-accent);
+  font-weight: 650;
+}
+
+.exercise button.check:hover:not(:disabled) {
+  background: var(--color-accent-hover);
+  color: var(--color-on-accent-hover);
+}
+
+.exercise button:disabled {
+  cursor: default;
+  opacity: 0.65;
+}
+
+.exercise textarea {
+  resize: vertical;
+}
+
+.lesson :focus-visible,
+.exercise :focus-visible,
+.feedback:focus-visible {
+  outline: 2px solid var(--color-focus, currentcolor);
+  outline-offset: 2px;
+}

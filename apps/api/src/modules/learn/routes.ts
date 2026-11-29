@@ -1,0 +1,109 @@
+import {
+  LearnAdminCourseParams,
+  LearnAdminLessonParams,
+  LearnAdminRevisionParams,
+  LearnCourseParams,
+  LearnLessonParams,
+  LearnSiteParams,
+} from '@averra/schema'
+import { Hono } from 'hono'
+import { type AuthEnv, forbidden, notFound, requireSite } from '../../auth/middleware'
+import type { Db } from '../../db/client'
+import { validate } from '../../validate'
+import { sitesRepo } from '../sites/repo'
+import { learnRepo } from './repo'
+
+export function learnAppRoutes(db: Db) {
+  const learn = learnRepo(db)
+  const sites = sitesRepo(db)
+  return new Hono<AuthEnv>()
+    .get('/courses', async (c) => {
+      const site = await sites.installationSite()
+      return c.json(site ? await learn.publishedCourses(site.id) : [], 200)
+    })
+    .get('/courses/:slug', validate('param', LearnCourseParams), async (c) => {
+      const { slug } = c.req.valid('param')
+      const site = await sites.installationSite()
+      const course = site && (await learn.publishedCourse(site.id, slug))
+      if (!course) return c.json(notFound('Курс не найден'), 404)
+      return c.json(course, 200)
+    })
+    .get('/courses/:slug/lessons/:id', validate('param', LearnLessonParams), async (c) => {
+      const { slug, id } = c.req.valid('param')
+      const site = await sites.installationSite()
+      const lesson = site && (await learn.publishedLesson(site.id, slug, id))
+      if (!lesson) return c.json(notFound('Урок не найден'), 404)
+      if (lesson.access === 'locked') {
+        return c.json(forbidden('Урок закрыт. Доступ может открыть администратор курса'), 403)
+      }
+      if (!lesson.published) return c.json(notFound('Урок не найден'), 404)
+      return c.json({ id, access: lesson.access, ...lesson.published }, 200)
+    })
+    .get('/courses/:slug/placement', validate('param', LearnCourseParams), async (c) => {
+      const { slug } = c.req.valid('param')
+      const site = await sites.installationSite()
+      const questions = site && (await learn.publishedPlacement(site.id, slug))
+      if (!questions) return c.json(notFound('Тест уровня не найден'), 404)
+      return c.json({ questions }, 200)
+    })
+}
+
+export function learnAdminRoutes(db: Db) {
+  const learn = learnRepo(db)
+  const read = requireSite(db, 'learn.read')
+  return new Hono<AuthEnv>()
+    .get('/courses', validate('param', LearnSiteParams), read, async (c) => {
+      const { siteId } = c.req.valid('param')
+      return c.json(await learn.adminCourses(siteId), 200)
+    })
+    .get('/courses/:slug', validate('param', LearnAdminCourseParams), read, async (c) => {
+      const { siteId, slug } = c.req.valid('param')
+      const course = await learn.adminCourse(siteId, slug)
+      if (!course) return c.json(notFound('Курс не найден'), 404)
+      return c.json(course, 200)
+    })
+    .get(
+      '/courses/:slug/lessons/:id',
+      validate('param', LearnAdminLessonParams),
+      read,
+      async (c) => {
+        const { siteId, slug, id } = c.req.valid('param')
+        const row = await learn.adminLesson(siteId, slug, id)
+        if (!row) return c.json(notFound('Урок не найден'), 404)
+        return c.json(
+          { ...row.lesson, unitKey: row.unitKey, effectiveAccess: row.effectiveAccess },
+          200,
+        )
+      },
+    )
+    .get('/courses/:slug/placement', validate('param', LearnAdminCourseParams), read, async (c) => {
+      const { siteId, slug } = c.req.valid('param')
+      const bank = await learn.adminPlacement(siteId, slug)
+      if (!bank) return c.json(notFound('Тест уровня не найден'), 404)
+      return c.json(bank, 200)
+    })
+    .get('/courses/:slug/revisions', validate('param', LearnAdminCourseParams), read, async (c) => {
+      const { siteId, slug } = c.req.valid('param')
+      return c.json(await learn.revisions(siteId, slug), 200)
+    })
+    .get(
+      '/courses/:slug/lessons/:id/revisions',
+      validate('param', LearnAdminLessonParams),
+      read,
+      async (c) => {
+        const { siteId, slug, id } = c.req.valid('param')
+        return c.json(await learn.revisions(siteId, slug, id), 200)
+      },
+    )
+    .get(
+      '/courses/:slug/revisions/:revisionId',
+      validate('param', LearnAdminRevisionParams),
+      read,
+      async (c) => {
+        const { siteId, slug, revisionId } = c.req.valid('param')
+        const revision = await learn.revision(siteId, slug, revisionId)
+        if (!revision) return c.json(notFound('Версия не найдена'), 404)
+        return c.json(revision, 200)
+      },
+    )
+}

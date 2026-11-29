@@ -311,6 +311,13 @@ const envSchema = (options: ConfigOptions) =>
       // собирает compose.yaml из SITE_DOMAIN. Пустая строка — как не задан (так «снимают»
       // переменную в compose)
       SITE_URL: z.preprocess(emptyToUndefined, Origin.optional()),
+      LEARN_ENABLED: z.preprocess(emptyToUndefined, z.stringbool().default(false)),
+      LEARN_DOMAIN: z.preprocess(
+        emptyToUndefined,
+        z
+          .hostname('Укажите домен кабинета без схемы и порта, например learn.example.ru')
+          .optional(),
+      ),
       // Название сайта, который API создаёт при первом запуске в пустой базе (install.sh пишет его
       // из --site-name). Дальше название живёт в базе, и эта переменная его не меняет. Длиннее
       // 80 символов — обрезается, а не роняет API: нужно оно один раз, а запуск важнее
@@ -541,6 +548,11 @@ export function parseApiArgs(args: string[] = process.argv.slice(2)): ApiArgs {
     }
   }
   return { success: true, dev: values.dev === true }
+}
+
+// pnpm запускает команду в пакете API, но путь к материалам вводят из папки вызова.
+export function invocationDirectory() {
+  return process.env.INIT_CWD || process.cwd()
 }
 
 export function loadConfig(options: ConfigOptions = {}): Config {

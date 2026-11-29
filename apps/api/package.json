@@ -35,7 +35,8 @@
     "mail:test": "tsx src/cli/mail-test.ts",
     "status": "tsx src/cli/status.ts",
     "site:template": "tsx src/cli/site-template.ts",
-    "site:import-template": "tsx src/cli/site-import-template.ts"
+    "site:import-template": "tsx src/cli/site-import-template.ts",
+    "learn:import": "tsx src/cli/learn-import.ts"
   },
   "dependencies": {
     "@averra/blocks": "workspace:*",

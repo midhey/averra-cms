@@ -94,6 +94,7 @@ export async function createTestApi({
   host,
   // Адрес опубликованного сайта (SITE_URL) для GET /api/site
   siteUrl,
+  learnEnabled,
   // Страница 404 текущей версии сайта на сервере (fallback домена сайта)
   notFoundPage,
   // Карточки для соцсетей: тест очереди даёт свою отрисовку, остальные — настоящую на sharp
@@ -107,6 +108,7 @@ export async function createTestApi({
   telegram?: TelegramApiFactory
   ogCards?: OgCardRenderers
   siteUrl?: string
+  learnEnabled?: boolean
   notFoundPage?: () => Promise<string | undefined>
   published?: PublishedSite
   version?: string
@@ -210,6 +212,7 @@ export async function createTestApi({
     notifications,
     adminUrl: testOrigins.admin,
     siteUrl,
+    learnEnabled,
     notFoundPage,
     resetResponseMs,
     leadLimits,

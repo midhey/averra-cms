@@ -35,7 +35,8 @@
     "mail:test": "pnpm --filter @averra/api mail:test",
     "fleet": "pnpm --filter @averra/deploy fleet",
     "site:template": "pnpm --filter @averra/api site:template",
-    "site:import-template": "pnpm --filter @averra/api site:import-template"
+    "site:import-template": "pnpm --filter @averra/api site:import-template",
+    "learn:import": "pnpm --filter @averra/api learn:import"
   },
   "devDependencies": {
     "@biomejs/biome": "^2.5.15",

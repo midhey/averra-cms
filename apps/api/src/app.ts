@@ -19,6 +19,7 @@ import { headerRoutes } from './modules/header/routes'
 import { invitationsRoutes, siteInvitationsRoutes } from './modules/invitations/routes'
 import { formsRoutes, type LeadLimits } from './modules/leads/public-routes'
 import { leadsRoutes } from './modules/leads/routes'
+import { learnAdminRoutes, learnAppRoutes } from './modules/learn/routes'
 import { type MailDeps, mailRoutes } from './modules/mail/routes'
 import { mailTemplateRoutes } from './modules/mail/template-routes'
 import { mediaFilesRoutes, mediaRoutes } from './modules/media/routes'
@@ -79,6 +80,7 @@ export type AppDeps = {
    * Адрес опубликованного сайта (SITE_URL): его домен админка показывает в панели. Нет — не знаем
    */
   siteUrl?: string
+  learnEnabled?: boolean
   /**
    * Через сколько миллисекунд, не раньше, отвечать на «Забыли пароль?»: по времени ответа
    * не должно быть видно, есть ли такой адрес. По умолчанию 300
@@ -144,7 +146,7 @@ export function createApp(deps: AppDeps) {
     )
     .basePath('/api')
     // Закрыто всё, кроме короткого списка в auth/middleware.ts
-    .use(authenticate({ db, auth, trustedOrigins }))
+    .use(authenticate({ db, auth, trustedOrigins, learnEnabled: deps.learnEnabled }))
     .get('/health', (c) => c.json({ status: 'ok' } as const))
     .route('/preview', publicPreviewRoutes({ db, siteUrl: deps.siteUrl }))
     .route('/sites/:siteId/preview-links', previewLinksRoutes({ db, adminUrl }))
@@ -283,7 +285,10 @@ export function createApp(deps: AppDeps) {
     return c.json({ error: { code: 'internal', message: 'Внутренняя ошибка сервера' } }, 500)
   })
 
-  return app
+  const withLearn = () =>
+    app.route('/learn/app', learnAppRoutes(db)).route('/sites/:siteId/learn', learnAdminRoutes(db))
+  // Типы RPC описывают маршруты продукта независимо от окружения установки.
+  return deps.learnEnabled ? withLearn() : (app as ReturnType<typeof withLearn>)
 }
 
 export type AppType = ReturnType<typeof createApp>

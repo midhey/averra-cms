@@ -3,6 +3,12 @@ import type {
   LeadAttribution,
   LeadSource,
   LeadStatus,
+  LearnAccess,
+  LearnCourseContent,
+  LearnLessonContent,
+  LearnPlacementBank,
+  LearnRevisionContent,
+  LearnUnitContent,
   LegacyTheme,
   MediaFormat,
   MediaMimeType,
@@ -14,6 +20,7 @@ import {
   bigint,
   boolean,
   check,
+  foreignKey,
   index,
   integer,
   jsonb,
@@ -394,6 +401,109 @@ export const pageRevisions = pgTable(
     check('page_revisions_version_positive', sql`${table.version} > 0`),
   ],
 )
+
+export const learnCourses = pgTable(
+  'learn_courses',
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    siteId: uuid()
+      .notNull()
+      .references(() => sites.id, { onDelete: 'cascade' }),
+    slug: text().notNull(),
+    position: integer().notNull(),
+    draft: jsonb().$type<LearnCourseContent>().notNull(),
+    published: jsonb().$type<LearnCourseContent>(),
+    version: integer().notNull().default(0),
+  },
+  (table) => [uniqueIndex('learn_courses_site_slug_unique').on(table.siteId, table.slug)],
+)
+
+export const learnUnits = pgTable(
+  'learn_units',
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    courseId: uuid()
+      .notNull()
+      .references(() => learnCourses.id, { onDelete: 'cascade' }),
+    key: text().notNull(),
+    position: integer().notNull(),
+    access: text().$type<LearnAccess>().notNull().default('locked'),
+    draft: jsonb().$type<LearnUnitContent>().notNull(),
+    published: jsonb().$type<LearnUnitContent>(),
+  },
+  (table) => [
+    uniqueIndex('learn_units_course_key_unique').on(table.courseId, table.key),
+    unique('learn_units_course_id_unique').on(table.courseId, table.id),
+    check('learn_units_access_valid', sql`${table.access} IN ('free', 'locked')`),
+  ],
+)
+
+export const learnLessons = pgTable(
+  'learn_lessons',
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    courseId: uuid().notNull(),
+    unitId: uuid().notNull(),
+    key: text().notNull(),
+    position: integer().notNull(),
+    // Пустое значение наследует доступ юнита, в том числе после изменения его доступа.
+    access: text().$type<LearnAccess>(),
+    draft: jsonb().$type<LearnLessonContent>().notNull(),
+    published: jsonb().$type<LearnLessonContent>(),
+    version: integer().notNull().default(0),
+  },
+  (table) => [
+    foreignKey({
+      name: 'learn_lessons_course_unit_fk',
+      columns: [table.courseId, table.unitId],
+      foreignColumns: [learnUnits.courseId, learnUnits.id],
+    }).onDelete('cascade'),
+    uniqueIndex('learn_lessons_course_key_unique').on(table.courseId, table.key),
+    unique('learn_lessons_course_id_unique').on(table.courseId, table.id),
+    index('learn_lessons_unit_id_idx').on(table.unitId),
+    check('learn_lessons_access_valid', sql`${table.access} IN ('free', 'locked')`),
+  ],
+)
+
+export const learnRevisions = pgTable(
+  'learn_revisions',
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    courseId: uuid()
+      .notNull()
+      .references(() => learnCourses.id, { onDelete: 'cascade' }),
+    lessonId: uuid(),
+    version: integer().notNull(),
+    title: text().notNull(),
+    content: jsonb().$type<LearnRevisionContent>().notNull(),
+    publishedBy: uuid().references(() => users.id, { onDelete: 'set null' }),
+    publishedAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    foreignKey({
+      name: 'learn_revisions_course_lesson_fk',
+      columns: [table.courseId, table.lessonId],
+      foreignColumns: [learnLessons.courseId, learnLessons.id],
+    }).onDelete('cascade'),
+    uniqueIndex('learn_revisions_course_version_unique')
+      .on(table.courseId, table.version)
+      .where(sql`${table.lessonId} IS NULL`),
+    uniqueIndex('learn_revisions_lesson_version_unique').on(
+      table.courseId,
+      table.lessonId,
+      table.version,
+    ),
+    check('learn_revisions_version_positive', sql`${table.version} > 0`),
+  ],
+)
+
+export const learnPlacement = pgTable('learn_placement', {
+  courseId: uuid()
+    .primaryKey()
+    .references(() => learnCourses.id, { onDelete: 'cascade' }),
+  draft: jsonb().$type<LearnPlacementBank>().notNull(),
+  published: jsonb().$type<LearnPlacementBank>(),
+})
 
 /** Значение поля в заявке так, как его видела форма: ключ, подпись, тип и что ввёл посетитель */
 export type StoredLeadField = {

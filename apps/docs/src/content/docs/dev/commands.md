@@ -27,6 +27,7 @@ sidebar:
 | `pnpm docs:build` | сборка документации в `apps/docs/dist` с проверкой ссылок |
 | `pnpm --filter @averra/docs preview` | собранная документация (после `docs:build`) на `http://localhost:4330/averra-cms/` — с поиском, которого в `docs:dev` нет |
 | `pnpm db:generate` | миграция по изменениям в `apps/api/src/db/schema.ts` |
+| `pnpm learn:import --from <папка>` | импорт курсов EnglishBook в сайт установки. На сервере — `node dist/server/learn-import.js --from <папка>`. [Импорт EnglishBook](/averra-cms/learn/import/) |
 
 Свой пакет — `pnpm --filter <пакет> <скрипт>`, например `pnpm --filter @averra/api test`.
 

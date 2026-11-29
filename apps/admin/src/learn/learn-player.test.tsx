@@ -1,0 +1,308 @@
+// @vitest-environment happy-dom
+
+import { ExercisePlayer, type ExerciseResult, LessonPlayer } from '@averra/blocks/learn-player'
+import { LearnExercise, LearnLessonContent } from '@averra/schema'
+import { cleanup, render, screen, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+
+type Keyboard = ReturnType<typeof userEvent.setup>
+
+afterEach(() => {
+  cleanup()
+  vi.unstubAllGlobals()
+})
+
+function open(exercise: unknown) {
+  const model = LearnExercise.parse(exercise)
+  const onChecked = vi.fn<(result: ExerciseResult) => void>()
+  render(<ExercisePlayer exercise={model} onChecked={onChecked} />)
+  const user = userEvent.setup()
+  return { user, onChecked }
+}
+
+async function press(user: Keyboard, element: HTMLElement, key = '{Enter}') {
+  element.focus()
+  expect(document.activeElement).toBe(element)
+  await user.keyboard(key)
+}
+
+async function submit(user: Keyboard) {
+  await press(user, screen.getByRole('button', { name: 'Проверить' }))
+}
+
+function expectResult(onChecked: ReturnType<typeof open>['onChecked'], correct: boolean) {
+  expect(onChecked).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({ status: correct ? 'correct' : 'incorrect' }),
+  )
+  const feedback = screen
+    .getByText(correct ? 'Верно.' : 'Ответ не совпал.')
+    .closest('[role="status"]')
+  expect(feedback).toBeTruthy()
+  expect(document.activeElement).toBe(feedback)
+}
+
+describe.each([true, false])('плеер, правильный ответ: %s', (correct) => {
+  it.each(['choice', 'listen'])('выбирает вариант (%s) с клавиатуры', async (type) => {
+    const { user, onChecked } = open({
+      type,
+      id: 'answer',
+      prompt: 'Who called?',
+      audio: 'Tess called.',
+      options: ['Tess', 'Greg'],
+      answer: 0,
+      explanation: 'Позвонила Тесс.',
+    })
+    const options = within(screen.getByRole('group', { name: 'Who called?' }))
+    await press(user, options.getByRole('radio', { name: correct ? 'Tess' : 'Greg' }), '[Space]')
+    await user.tab()
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Проверить' }))
+    await user.keyboard('{Enter}')
+    expectResult(onChecked, correct)
+  })
+
+  it('вписывает пропуск и проверяет Enter', async () => {
+    const { user, onChecked } = open({
+      type: 'gap',
+      id: 'gap',
+      prompt: 'I ___ early.',
+      answers: ['am'],
+    })
+    await user.tab()
+    expect(document.activeElement).toBe(screen.getByRole('textbox', { name: 'Пропущенное слово' }))
+    await user.keyboard(correct ? 'am{Enter}' : 'is{Enter}')
+    expectResult(onChecked, correct)
+  })
+
+  it('собирает фразу через Enter и пробел', async () => {
+    const { user, onChecked } = open({
+      type: 'order',
+      id: 'order',
+      prompt: 'Соберите предложение',
+      answer: 'I walk home.',
+    })
+    const words = correct ? ['I', 'walk', 'home.'] : ['walk', 'I', 'home.']
+    for (const word of words)
+      await press(user, screen.getByRole('button', { name: word }), '[Space]')
+    expect(screen.getByLabelText('Собранное предложение').textContent).toBe(words.join(' '))
+    await submit(user)
+    expectResult(onChecked, correct)
+  })
+
+  it('сопоставляет пары в нативных списках с переходом по Tab', async () => {
+    const { user, onChecked } = open({
+      type: 'match',
+      id: 'match',
+      prompt: 'Сопоставьте слова',
+      pairs: [
+        ['sun', 'солнце'],
+        ['moon', 'луна'],
+        ['star', 'звезда'],
+      ],
+    })
+    const indexes = correct ? ['0', '1', '2'] : ['1', '0', '2']
+    for (const [index, name] of ['sun', 'moon', 'star'].entries()) {
+      await user.tab()
+      const select = screen.getByRole('combobox', { name })
+      expect(document.activeElement).toBe(select)
+      await user.selectOptions(select, indexes[index] ?? '')
+    }
+    await user.tab()
+    await user.keyboard('[Space]')
+    expectResult(onChecked, correct)
+  })
+
+  it('набирает диктант и проверяет клавишей', async () => {
+    const { user, onChecked } = open({
+      type: 'dictation',
+      id: 'dictation',
+      audio: 'The sun is up.',
+    })
+    await press(
+      user,
+      screen.getByRole('textbox', { name: 'Запишите услышанное' }),
+      correct ? 'The sun is up' : 'It is late',
+    )
+    await user.tab()
+    await user.keyboard('{Enter}')
+    expectResult(onChecked, correct)
+  })
+
+  it('запускает микрофон и проверяет распознанную фразу с клавиатуры', async () => {
+    vi.stubGlobal(
+      'SpeechRecognition',
+      class {
+        onresult?: (event: { results: { transcript: string }[][] }) => void
+        start() {
+          this.onresult?.({
+            results: [
+              [
+                { transcript: 'I can wait.' },
+                { transcript: correct ? 'We are going home.' : 'Where are you?' },
+              ],
+            ],
+          })
+        }
+        abort() {}
+      },
+    )
+    const { user, onChecked } = open({ type: 'speak', id: 'speech', phrase: 'We are going home.' })
+    await press(user, screen.getByRole('button', { name: 'Произнести' }))
+    expect(screen.getByText(/Совпало/)).toBeTruthy()
+    await submit(user)
+    expectResult(onChecked, correct)
+  })
+
+  it('переключает варианты по вопросам к тексту', async () => {
+    const { user, onChecked } = open({
+      type: 'reading',
+      id: 'reading',
+      passage:
+        'Tess visited her uncle after school. He was waiting for her in the garden with a bowl of soup.',
+      questions: [
+        { prompt: 'Who visited?', options: ['Tess', 'Greg'], answer: 0 },
+        { prompt: 'What was he holding?', options: ['A ball', 'A bowl of soup'], answer: 1 },
+      ],
+    })
+    await press(user, screen.getByRole('radio', { name: 'Tess' }), '[Space]')
+    expect((screen.getByRole('button', { name: 'Проверить' }) as HTMLButtonElement).disabled).toBe(
+      true,
+    )
+    await press(
+      user,
+      screen.getByRole('radio', { name: correct ? 'A bowl of soup' : 'A ball' }),
+      '[Space]',
+    )
+    await submit(user)
+    expectResult(onChecked, correct)
+  })
+})
+
+it('озвучивает аудирование в двух темпах и показывает транскрипт при отказе синтезатора', async () => {
+  class Utterance {
+    onend?: () => void
+    constructor(readonly text: string) {}
+  }
+  const speak = vi.fn((utterance: Utterance) => utterance.onend?.())
+  vi.stubGlobal('SpeechSynthesisUtterance', Utterance)
+  vi.stubGlobal('speechSynthesis', { getVoices: () => [], speak, cancel: vi.fn() })
+  const { user } = open({
+    type: 'listen',
+    id: 'audio',
+    prompt: 'Ready?',
+    audio: 'Woman: I am here.',
+    options: ['Yes', 'No'],
+    answer: 0,
+  })
+  expect(screen.queryByText('Woman: I am here.')).toBeNull()
+  await press(user, screen.getByRole('button', { name: 'Прослушать' }))
+  await press(user, screen.getByRole('button', { name: 'Медленно' }))
+  expect(speak).toHaveBeenNthCalledWith(
+    1,
+    expect.objectContaining({ lang: 'en-US', rate: 0.92, text: 'I am here.' }),
+  )
+  expect(speak).toHaveBeenNthCalledWith(
+    2,
+    expect.objectContaining({ lang: 'en-US', rate: 0.65, text: 'I am here.' }),
+  )
+  vi.stubGlobal('speechSynthesis', undefined)
+  await press(user, screen.getByRole('button', { name: 'Прослушать' }))
+  expect(screen.getByText('Woman: I am here.')).toBeTruthy()
+})
+
+it('при недоступном микрофоне сообщает причину и учитывает пропуск отдельно', async () => {
+  vi.stubGlobal('SpeechRecognition', undefined)
+  vi.stubGlobal('webkitSpeechRecognition', undefined)
+  const { user, onChecked } = open({ type: 'speak', id: 'skip', phrase: 'See you later.' })
+  await press(user, screen.getByRole('button', { name: 'Произнести' }))
+  expect(screen.getByRole('alert').textContent).toContain('Распознавание речи недоступно')
+  await press(user, screen.getByRole('button', { name: 'Пропустить проверку' }))
+  expect(onChecked).toHaveBeenCalledExactlyOnceWith({ exerciseId: 'skip', status: 'skipped' })
+  expect(document.activeElement?.textContent).toBe('Проверка пропущена.')
+})
+
+it('выводит блоки урока по порядку и сохраняет подписи, IPA и лицензию источника', async () => {
+  const lesson = LearnLessonContent.parse({
+    title: 'Знакомство',
+    blocks: [
+      {
+        type: 'theory',
+        id: 'theory',
+        props: {
+          text: '**Правило** с *примером*. <script>опасный текст</script>\n\n- Первый пункт',
+        },
+      },
+      {
+        type: 'exercise',
+        id: 'gap-block',
+        props: { type: 'gap', id: 'gap', prompt: 'I ___ fine.', answers: ['am'] },
+      },
+      { type: 'examples', id: 'examples', props: { items: [['I am ready.', 'Я готов.']] } },
+      {
+        type: 'vocabulary',
+        id: 'words',
+        props: { items: [{ word: 'table', ipa: '/ˈteɪbl/', translation: 'стол' }] },
+      },
+      {
+        type: 'dialogue',
+        id: 'dialogue',
+        props: {
+          title: 'At home',
+          lines: [{ speaker: 'Kim', text: 'Hi!', translation: 'Привет!' }],
+        },
+      },
+      {
+        type: 'phrases',
+        id: 'phrases',
+        props: {
+          title: 'Фразы для работы',
+          items: [['Nice to meet you.', 'Приятно познакомиться.']],
+        },
+      },
+      {
+        type: 'sources',
+        id: 'sources',
+        props: {
+          items: [{ title: 'Справка', license: 'CC BY-SA 4.0', url: 'https://example.org/' }],
+        },
+      },
+      { type: 'summary', id: 'summary', props: { items: ['Повторить фразы.'] } },
+    ],
+  })
+  const onChecked = vi.fn()
+  const { container, rerender } = render(
+    <LessonPlayer lesson={{ id: 'lesson', ...lesson }} onChecked={onChecked} />,
+  )
+  expect(screen.getAllByRole('heading').map(({ textContent }) => textContent)).toEqual([
+    'Знакомство',
+    'Теория',
+    'Пропуск',
+    'Примеры',
+    'Слова урока',
+    'At home',
+    'Фразы для работы',
+    'Источники',
+    'Что запомнить',
+  ])
+  expect(screen.getByText('Правило').tagName).toBe('STRONG')
+  expect(screen.getByText('примером').tagName).toBe('EM')
+  expect(container.querySelector('script')).toBeNull()
+  expect(screen.getByText('/ˈteɪbl/')).toBeTruthy()
+  expect(screen.getByRole('link', { name: 'Справка' }).getAttribute('href')).toBe(
+    'https://example.org/',
+  )
+  expect(screen.getByText(/CC BY-SA 4.0/)).toBeTruthy()
+  const user = userEvent.setup()
+  await press(user, screen.getByRole('button', { name: 'Перевод' }))
+  expect(screen.getByText('Привет!')).toBeTruthy()
+  await press(user, screen.getByRole('textbox', { name: 'Пропущенное слово' }), 'am{Enter}')
+  expect(onChecked).toHaveBeenCalledExactlyOnceWith({
+    exerciseId: 'gap',
+    status: 'correct',
+    answer: 'am',
+  })
+  rerender(<LessonPlayer lesson={{ id: 'another', ...lesson }} onChecked={onChecked} />)
+  expect(
+    (screen.getByRole('textbox', { name: 'Пропущенное слово' }) as HTMLInputElement).value,
+  ).toBe('')
+})

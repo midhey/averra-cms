@@ -1,0 +1,107 @@
+import { learnSpeechScore } from '@averra/schema'
+import { useEffect, useRef, useState } from 'react'
+import type { ExerciseFieldsProps } from './answer-fields'
+import { ListenButton } from './ListenButton'
+import styles from './player.module.css'
+import { recordSpeech } from './speech'
+
+const recognitionMessages = {
+  empty: 'Фразу не удалось услышать. Проверьте микрофон и повторите.',
+  denied: 'Доступ к микрофону закрыт. Разрешите его в настройках браузера или пропустите проверку.',
+  unavailable: 'Распознавание речи недоступно. Повторите за образцом и пропустите проверку.',
+}
+
+export function SpeakFields({
+  exercise,
+  language,
+  checked,
+  submit,
+  skip,
+}: ExerciseFieldsProps<'speak'> & { skip: () => void }) {
+  const recording = useRef<ReturnType<typeof recordSpeech>>(undefined)
+  const [listening, setListening] = useState(false)
+  const [heard, setHeard] = useState<{ text: string; score: number }>()
+  const [error, setError] = useState('')
+
+  function cancel() {
+    const active = recording.current
+    recording.current = undefined
+    active?.cancel()
+  }
+
+  useEffect(() => cancel, [])
+
+  async function record() {
+    setHeard(undefined)
+    setError('')
+    const active = recordSpeech(language)
+    if (!active) {
+      setError(recognitionMessages.unavailable)
+      return
+    }
+    recording.current = active
+    setListening(true)
+    const outcome = await active.promise
+    if (recording.current !== active) return
+    recording.current = undefined
+    setListening(false)
+    if (outcome.status === 'heard') {
+      const [best] = outcome.transcripts
+        .map((text) => ({ text, score: learnSpeechScore(exercise.phrase, text) }))
+        .sort((a, b) => b.score - a.score)
+      setHeard(best)
+    } else if (outcome.status !== 'stopped') {
+      setError(recognitionMessages[outcome.status])
+    }
+  }
+
+  return (
+    <>
+      <p>Прочитайте фразу вслух.</p>
+      <p className={styles.sentence} lang={language}>
+        {exercise.phrase}
+      </p>
+      {exercise.translation && <p>{exercise.translation}</p>}
+      <ListenButton text={exercise.phrase} language={language} label="Прослушать образец" slow />
+      {!checked && (
+        <div className={styles.actions}>
+          <button type="button" onClick={() => void record()} disabled={listening}>
+            {listening ? 'Микрофон слушает…' : heard ? 'Произнести ещё раз' : 'Произнести'}
+          </button>
+          {listening && (
+            <button
+              type="button"
+              onClick={() => {
+                cancel()
+                setListening(false)
+              }}
+            >
+              Остановить запись
+            </button>
+          )}
+          {heard && (
+            <button className={styles.check} type="button" onClick={() => submit(heard.text)}>
+              Проверить
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => {
+              cancel()
+              skip()
+            }}
+          >
+            Пропустить проверку
+          </button>
+        </div>
+      )}
+      {error && <p role="alert">{error}</p>}
+      {heard && (
+        <p role="status">
+          Распознано <q lang={language}>{heard.text}</q>. Совпало {Math.round(heard.score * 100)}%
+          слов.
+        </p>
+      )}
+    </>
+  )
+}

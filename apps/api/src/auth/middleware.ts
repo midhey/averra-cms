@@ -64,6 +64,10 @@ const publicJsonRoutes = [
   /^\/api\/password-reset$/,
 ]
 
+const learnRoutes = /^\/api\/(?:learn|sites\/[^/]+\/learn)(?:\/|$)/
+const publicLearnCourses =
+  /^\/api\/learn\/app\/courses(?:\/[^/]+(?:\/lessons\/[^/]+|\/placement)?)?$/
+
 export const PUBLIC_JSON_REQUESTS_PER_IP = { max: 120, windowMs: 60_000 } as const
 
 function isPublic(method: string, path: string) {
@@ -86,19 +90,24 @@ type AuthenticateOptions = {
   auth: Auth
   /** Откуда принимаем изменяющие запросы с cookie: админка и сам API */
   trustedOrigins: readonly string[]
+  learnEnabled?: boolean
 }
 
 /**
  * Кто делает запрос. Токен из Authorization: Bearer — программа (MCP) с правами на свой
  * сайт; иначе cookie сессии Better Auth. Ни того ни другого — 401 в формате ApiError
  */
-export function authenticate({ db, auth, trustedOrigins }: AuthenticateOptions) {
+export function authenticate({ db, auth, trustedOrigins, learnEnabled }: AuthenticateOptions) {
   const tokens = tokensRepo(db)
   const publicJsonRateLimit = createRateLimiter(PUBLIC_JSON_REQUESTS_PER_IP)
 
   return createMiddleware<AuthEnv>(async (c, next) => {
-    if (isPublic(c.req.method, c.req.path)) {
-      if (isPublicJson(c.req.method, c.req.path)) {
+    const { method, path } = c.req
+    if (!learnEnabled && learnRoutes.test(path)) return c.json(notFound('Не найдено'), 404)
+    const publicLearn =
+      learnEnabled && (method === 'GET' || method === 'HEAD') && publicLearnCourses.test(path)
+    if (publicLearn || isPublic(method, path)) {
+      if (publicLearn || isPublicJson(method, path)) {
         const result = publicJsonRateLimit.take(getIP(c.req.raw, auth.options) ?? 'no-trusted-ip')
         if (!result.allowed) {
           c.header('Retry-After', String(Math.max(1, Math.ceil(result.retryAfterMs / 1000))))

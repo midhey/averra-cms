@@ -1,0 +1,197 @@
+import { isDeepStrictEqual } from 'node:util'
+import type {
+  LearnCourse,
+  LearnLesson,
+  LearnPlacementBank,
+  LearnRevisionContent,
+  LearnUnit,
+} from '@averra/schema'
+import { and, eq } from 'drizzle-orm'
+import type { Db } from '../../db/client'
+import {
+  learnCourses,
+  learnLessons,
+  learnPlacement,
+  learnRevisions,
+  learnUnits,
+  sites,
+} from '../../db/schema'
+
+export type LearnImportCourse = LearnCourse & { placement?: LearnPlacementBank }
+type Tx = Parameters<Parameters<Db['transaction']>[0]>[0]
+type CourseRow = typeof learnCourses.$inferSelect
+type UnitRow = typeof learnUnits.$inferSelect
+type LessonRow = typeof learnLessons.$inferSelect
+
+async function saveCourse(tx: Tx, siteId: string, position: number, course: LearnImportCourse) {
+  const { slug, content } = course
+  const [prior] = await tx
+    .select()
+    .from(learnCourses)
+    .where(and(eq(learnCourses.siteId, siteId), eq(learnCourses.slug, slug)))
+  const changed =
+    !prior || prior.position !== position || !isDeepStrictEqual(prior.published, content)
+  if (prior && !changed && isDeepStrictEqual(prior.draft, content)) return prior.id
+
+  const version = (prior?.version ?? 0) + Number(changed)
+  const snapshot = { position, draft: content, published: content, version }
+  const [saved] = await tx
+    .insert(learnCourses)
+    .values({ siteId, slug, ...snapshot })
+    .onConflictDoUpdate({ target: [learnCourses.siteId, learnCourses.slug], set: snapshot })
+    .returning({ id: learnCourses.id })
+  if (!saved) throw new Error('База не вернула сохранённый курс')
+  if (changed)
+    await recordRevision(tx, saved.id, null, version, { type: 'course', position, content })
+  return saved.id
+}
+
+async function saveUnit(
+  tx: Tx,
+  courseId: CourseRow['id'],
+  position: number,
+  unit: LearnUnit,
+  prior?: UnitRow,
+) {
+  const { content, access, id: key } = unit
+  if (
+    prior?.position === position &&
+    prior.access === access &&
+    isDeepStrictEqual(prior.published, content) &&
+    isDeepStrictEqual(prior.draft, content)
+  )
+    return prior.id
+
+  const snapshot = { position, access, draft: content, published: content }
+  const [saved] = await tx
+    .insert(learnUnits)
+    .values({ courseId, key, ...snapshot })
+    .onConflictDoUpdate({ target: [learnUnits.courseId, learnUnits.key], set: snapshot })
+    .returning({ id: learnUnits.id })
+  if (!saved) throw new Error('База не вернула сохранённый юнит')
+  return saved.id
+}
+
+async function saveLesson(
+  tx: Tx,
+  courseId: string,
+  unit: { id: string; key: string },
+  position: number,
+  lesson: LearnLesson,
+  prior?: LessonRow,
+) {
+  const { content, id: key } = lesson
+  const access = lesson.access ?? null
+  const changed =
+    !prior ||
+    prior.unitId !== unit.id ||
+    prior.position !== position ||
+    prior.access !== access ||
+    !isDeepStrictEqual(prior.published, content)
+  if (prior && !changed && isDeepStrictEqual(prior.draft, content)) return
+
+  const version = (prior?.version ?? 0) + Number(changed)
+  const snapshot = {
+    unitId: unit.id,
+    position,
+    draft: content,
+    published: content,
+    access,
+    version,
+  }
+  const [saved] = await tx
+    .insert(learnLessons)
+    .values({ courseId, key, ...snapshot })
+    .onConflictDoUpdate({ target: [learnLessons.courseId, learnLessons.key], set: snapshot })
+    .returning({ id: learnLessons.id })
+  if (!saved) throw new Error('База не вернула сохранённый урок')
+  if (changed)
+    await recordRevision(tx, courseId, saved.id, version, {
+      type: 'lesson',
+      position,
+      unitId: unit.key,
+      access,
+      content,
+    })
+}
+
+async function recordRevision(
+  tx: Tx,
+  courseId: string,
+  lessonId: string | null,
+  version: number,
+  content: LearnRevisionContent,
+) {
+  await tx
+    .insert(learnRevisions)
+    .values({ courseId, lessonId, version, title: content.content.title, content })
+}
+
+async function savePlacement(tx: Tx, courseId: string, questions: LearnPlacementBank) {
+  const [prior] = await tx
+    .select()
+    .from(learnPlacement)
+    .where(eq(learnPlacement.courseId, courseId))
+  if (isDeepStrictEqual(prior?.draft, questions) && isDeepStrictEqual(prior?.published, questions))
+    return
+  const snapshot = { draft: questions, published: questions }
+  await tx
+    .insert(learnPlacement)
+    .values({ courseId, ...snapshot })
+    .onConflictDoUpdate({ target: learnPlacement.courseId, set: snapshot })
+}
+
+export async function importLearnCourses(
+  db: Db,
+  siteId: string,
+  courses: readonly LearnImportCourse[],
+) {
+  return db.transaction(async (tx) => {
+    // Два импорта в один сайт должны получить последовательные версии и целые снимки.
+    const [site] = await tx
+      .select({ id: sites.id })
+      .from(sites)
+      .where(eq(sites.id, siteId))
+      .for('update')
+    if (!site) throw new Error('Сайт для импорта не найден')
+
+    const stats = []
+    for (const [position, course] of courses.entries()) {
+      const courseId = await saveCourse(tx, siteId, position, course)
+      const units = await tx.select().from(learnUnits).where(eq(learnUnits.courseId, courseId))
+      const lessons = await tx
+        .select()
+        .from(learnLessons)
+        .where(eq(learnLessons.courseId, courseId))
+      const unitsByKey = new Map(units.map((unit) => [unit.key, unit]))
+      const lessonsByKey = new Map(lessons.map((lesson) => [lesson.key, lesson]))
+
+      let lessonCount = 0
+      let exerciseCount = 0
+      for (const [unitPosition, unit] of course.units.entries()) {
+        const id = await saveUnit(tx, courseId, unitPosition, unit, unitsByKey.get(unit.id))
+        for (const [lessonPosition, lesson] of unit.lessons.entries()) {
+          await saveLesson(
+            tx,
+            courseId,
+            { id, key: unit.id },
+            lessonPosition,
+            lesson,
+            lessonsByKey.get(lesson.id),
+          )
+          lessonCount++
+          exerciseCount += lesson.content.blocks.filter((block) => block.type === 'exercise').length
+        }
+      }
+      if (course.placement) await savePlacement(tx, courseId, course.placement)
+      stats.push({
+        slug: course.slug,
+        units: course.units.length,
+        lessons: lessonCount,
+        exercises: exerciseCount,
+        questions: course.placement?.length ?? 0,
+      })
+    }
+    return stats
+  })
+}
