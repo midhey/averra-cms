@@ -1,10 +1,11 @@
 @use "@averra/ui" as ui;
 
-// Во всю высоту окна: полоса сверху, под ней колонки, каждая прокручивается сама.
+// Во всю высоту окна: полоса сверху, под ней колонки (каждая прокручивается сама), внизу панель
+// публикации.
 // dvh — чтобы на телефоне панель браузера не съедала низ
 .editor {
   display: grid;
-  grid-template-rows: auto auto minmax(0, 1fr);
+  grid-template-rows: auto auto minmax(0, 1fr) auto;
   height: 100vh;
   height: 100dvh;
   color: var(--color-text);
@@ -51,11 +52,6 @@
   min-width: 0;
 }
 
-.publishHint {
-  font-size: var(--font-size-caption);
-  color: var(--color-text-muted);
-}
-
 .siteName {
   overflow: hidden;
   font-size: var(--font-size-small);
@@ -63,8 +59,8 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 
-  // Телефон: полоса в три строки — название страницы, под ним состояние, затем действия; высота
-  // нужна полям с экранной клавиатурой. Название сайта прячем: к сайту ведёт «Назад к сайту» рядом
+  // Телефон: высота нужна полям с экранной клавиатурой. Название сайта прячем: к сайту ведёт
+  // «Назад к сайту» рядом
   @include ui.breakpoint-down(small) {
     display: none;
   }
@@ -78,7 +74,7 @@
   min-width: 0;
 }
 
-// Поле заголовка и карандаш за ним — одним куском: плашка состояния переносится целиком
+// Поле заголовка и карандаш за ним — одним куском
 .titleField {
   display: inline-flex;
   flex: 0 1 auto;
@@ -98,11 +94,11 @@
 .titleInput {
   flex: 0 1 auto;
 
-  // Поле по ширине текста, как заголовок в концепте: плашка состояния встаёт сразу за ним.
-  // Где field-sizing не поддерживается, поле просто шире
+  // Поле по ширине текста, как заголовок в концепте. Где field-sizing не поддерживается, поле
+  // просто шире
   field-sizing: content;
 
-  // Не уже 160 px и на телефоне: поле, ужатое до обрубка, бесполезно (состояние стоит под ним)
+  // Не уже 160 px и на телефоне: поле, ужатое до обрубка, бесполезно
   min-width: ui.rem(160);
   max-width: 100%;
   min-height: var(--size-control-small);
@@ -137,12 +133,6 @@
   @media (forced-colors: active) {
     border-color: CanvasText;
   }
-}
-
-.status {
-  display: inline-flex;
-  flex-shrink: 0;
-  min-width: 0;
 }
 
 .devices {
@@ -237,6 +227,11 @@
     padding: var(--space-4);
     border-inline-start: 0;
   }
+}
+
+// Панель публикации — последней строкой: строки ошибок может не быть, место у неё всё равно своё
+.rail {
+  grid-row: 4;
 }
 
 // Кольцо фокуса у панели вкладки (на неё ставит фокус TabList) — внутрь, иначе его срежет прокрутка

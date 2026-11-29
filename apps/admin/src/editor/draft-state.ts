@@ -34,9 +34,13 @@ export function draftState(dirty: boolean, page: ServerPage): { label: string; t
   if (page.publishedAt === null || page.published === null) {
     return { label: 'Черновик сохранён · не опубликован', tone: 'warning' }
   }
-  const same =
-    page.title === page.publishedTitle && stableJson(page.draft) === stableJson(page.published)
-  return same
+  return samePublished(page)
     ? { label: 'Опубликовано', tone: 'success' }
     : { label: 'Сохранено · правки не опубликованы', tone: 'warning' }
+}
+
+/** На сайте ровно сохранённый черновик: публиковать нечего */
+export function samePublished(page: ServerPage): boolean {
+  if (page.publishedAt === null || page.published === null) return false
+  return page.title === page.publishedTitle && stableJson(page.draft) === stableJson(page.published)
 }

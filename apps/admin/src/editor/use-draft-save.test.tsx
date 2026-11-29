@@ -71,6 +71,16 @@ describe('draftPhase', () => {
 })
 
 describe('useDraftActions', () => {
+  it('без savedNotice сохранение итога не выводит: о черновике говорит плашка экрана', async () => {
+    const { result } = setup(options({ savedNotice: undefined }))
+    let ok = false
+    await act(async () => {
+      ok = await result.current.save()
+    })
+    expect(ok).toBe(true)
+    expect(result.current.notice).toBeUndefined()
+  })
+
   it('сохранение без правок ничего не отправляет', async () => {
     const opts = options({ unsaved: false })
     const { result } = setup(opts)

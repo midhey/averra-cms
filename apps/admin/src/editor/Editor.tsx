@@ -36,23 +36,25 @@ import { useConfirm } from '../ui/Confirm'
 import { CountBadge } from '../ui/CountBadge'
 import { Icon } from '../ui/Icon'
 import { InlineAlert } from '../ui/InlineAlert'
-import { StatusPill, type StatusTone } from '../ui/StatusPill'
+import type { StatusTone } from '../ui/StatusPill'
 import { moveItem } from '../ui/sortable'
 import { TabList } from '../ui/Tabs'
-import { COMPACT_SCREEN, NARROW_SCREEN, useMediaQuery } from '../ui/use-media-query'
+import { NARROW_SCREEN, useMediaQuery } from '../ui/use-media-query'
 import { usePageTitle } from '../ui/use-page-title'
 import { AddBlockDialog } from './AddBlockDialog'
 import { BlockList } from './BlockList'
 import { blockName } from './block-hint'
 import { catalog, customCatalog, entryTitle } from './catalog'
 import { createBlock, type EditorBlock, insertBlock, removeBlock, updateBlockProps } from './draft'
-import { draftState, type ServerPage } from './draft-state'
+import { draftState, type ServerPage, samePublished } from './draft-state'
 import styles from './Editor.module.scss'
 import { History, type HistoryRevision } from './History'
 import { restoredMessage, restoreQuestion, revisionLabel, revisionPreview } from './history-format'
 import { Inspector } from './Inspector'
 import { type Device, DeviceSwitch, initialDevice, Preview } from './Preview'
+import { PublishRail, type PublishStep } from './PublishRail'
 import { type HeaderMode, SeoPanel, windowTitleError } from './SeoPanel'
+import { useDraftActions } from './use-draft-save'
 import { validateBlocks } from './validation'
 
 export type EditorSite = {
@@ -71,8 +73,6 @@ export type EditorPage = {
   published: unknown
   publishedAt: string | null
 }
-
-type Status = { kind: 'idle' | 'busy' | 'done' | 'error'; message?: string }
 
 /** Колонка редактора; на узком экране — вкладка */
 type Column = 'blocks' | 'preview' | 'fields' | 'seo'
@@ -130,9 +130,8 @@ export function Editor({ site, page, customBlocks = NO_CUSTOM_BLOCKS }: EditorPr
   )
   // Страница, какой её последний раз отдал API: по ней плашка говорит, опубликовано ли
   const [server, setServer] = useState<ServerPage>(() => serverPageOf(page))
-  const [status, setStatus] = useState<Status>({ kind: 'idle' })
-  // Какая кнопка запустила идущее действие: она крутит спиннер и остаётся в фокусе
-  const [pending, setPending] = useState<'save' | 'publish' | null>(null)
+  // Идёт возврат версии из истории: сохранять и публиковать в это время нельзя
+  const [restoring, setRestoring] = useState(false)
   const [historyOpen, setHistoryOpen] = useState(false)
   // Панель «SEO» в колонке полей — вместо полей блока, как история
   const [seoOpen, setSeoOpen] = useState(false)
@@ -148,8 +147,6 @@ export function Editor({ site, page, customBlocks = NO_CUSTOM_BLOCKS }: EditorPr
 
   // Узкий экран: колонки — вкладки. Роли вкладок нужны только там, где вкладки есть
   const narrow = useMediaQuery(NARROW_SCREEN)
-  // Узкий экран — всегда и средний
-  const compact = useMediaQuery(COMPACT_SCREEN) || narrow
   const [tab, setTab] = useState<Column>('blocks')
   const tabId = (column: Column) => `${ids}-tab-${column}`
   const panelId = (column: Column) => `${ids}-panel-${column}`
@@ -250,7 +247,6 @@ export function Editor({ site, page, customBlocks = NO_CUSTOM_BLOCKS }: EditorPr
     advice.length > 0 ? (
       <span className="visually-hidden">: {adviceText(advice.length)}</span>
     ) : undefined
-  const seoLabel = advice.length > 0 ? `SEO: ${adviceText(advice.length)}` : 'SEO'
   // Та же схема, что у API: те же правила (пробелы — тоже пусто, не больше 120 символов).
   // Сообщение совпадёт с ответом сервера, пока и тут и там включён setupZodMessages
   const titleError = PageTitle.safeParse(title).error?.issues[0]?.message
@@ -258,14 +254,6 @@ export function Editor({ site, page, customBlocks = NO_CUSTOM_BLOCKS }: EditorPr
   const windowError = windowTitleError(chrome.window)
   const canSave =
     content !== null && titleValid && seoError === undefined && windowError === undefined
-  const busy = status.kind === 'busy'
-  const canSaveNow = dirty && canSave && !busy
-  const canPublishNow = canSave && !busy
-
-  // Новая правка после «Сохранено» снова делает статус «есть изменения»
-  useEffect(() => {
-    if (dirty) setStatus((current) => (current.kind === 'done' ? { kind: 'idle' } : current))
-  }, [dirty])
 
   // Не даём случайно закрыть вкладку с несохранёнными правками
   useEffect(() => {
@@ -297,15 +285,6 @@ export function Editor({ site, page, customBlocks = NO_CUSTOM_BLOCKS }: EditorPr
   // Список страниц показывает, есть ли неопубликованные правки, и когда опубликовано:
   // после сохранения и публикации он устарел. Сброс по префиксу задевает и эту страницу
   const refreshPages = () => queryClient.invalidateQueries({ queryKey: queryKeys.pages(site.id) })
-
-  const saveDraft = useMutation({
-    mutationFn: async (body: { title: string; content: PageContent }) => {
-      const res = await pageApi.$put({ param, json: body })
-      if (res.status !== 200) throw new Error(await apiErrorText(res))
-      return res.json()
-    },
-    onSuccess: refreshPages,
-  })
 
   const restoreRevision = useMutation({
     mutationFn: async (revisionId: string) => {
@@ -352,56 +331,54 @@ export function Editor({ site, page, customBlocks = NO_CUSTOM_BLOCKS }: EditorPr
       </>
     ) : undefined
 
-  const publishDraft = useMutation({
-    mutationFn: async () => {
+  // Снимок формы, которую отправили: после ответа он становится «сохранённым», даже если за время
+  // запроса успели напечатать ещё — тогда правки останутся несохранёнными
+  const sentSnapshot = useRef('')
+  const draft = useDraftActions({
+    unsaved: dirty,
+    unpublished: !samePublished(server),
+    prepare: () => {
+      if (!content || !canSave) {
+        return {
+          ok: false,
+          notice: { tone: 'danger', text: 'Исправьте ошибки на странице — потом сохраним' },
+        }
+      }
+      sentSnapshot.current = snapshotOf(title, blocks, seo, chrome)
+      return { ok: true, body: { title, content } }
+    },
+    saveRequest: async (body: { title: string; content: PageContent }) => {
+      const res = await pageApi.$put({ param, json: body })
+      if (res.status !== 200) throw new Error(await apiErrorText(res))
+      return res.json()
+    },
+    savedBody: (saved) => ({ title: saved.title, content: saved.draft }),
+    publishRequest: async () => {
       const res = await pageApi.publish.$post({ param })
       if (res.status !== 200) throw new Error(await apiErrorText(res))
       return res.json()
     },
+    onSaved: async (saved) => {
+      setSavedSnapshot(sentSnapshot.current)
+      setServer(serverPageOf(saved))
+      await refreshPages()
+    },
     // Публикация заводит сборку сайта на сервере: её состояние на обзоре и в «Настройках сайта»
     // тоже устарело
-    onSuccess: () =>
-      Promise.all([
+    onPublished: async (published) => {
+      setServer(serverPageOf(published))
+      await Promise.all([
         refreshPages(),
         queryClient.invalidateQueries({ queryKey: queryKeys.build(site.id) }),
-      ]),
+      ])
+    },
+    // savedNotice нет: итог сохранения — сама строка состояния («Сохранено · правки не
+    // опубликованы» и подобное)
+    publishedNotice: () => ({ tone: 'success', text: 'Опубликовано. Обнови сайт, чтобы увидеть' }),
   })
-
-  async function save() {
-    if (!content || !canSave) return false
-    setStatus({ kind: 'busy', message: 'Сохраняю…' })
-    try {
-      const saved = await saveDraft.mutateAsync({ title, content })
-      setSavedSnapshot(snapshotOf(title, blocks, seo, chrome))
-      setServer(serverPageOf(saved))
-      // Итог сохранения — сама плашка: «Сохранено · правки не опубликованы» и подобное
-      setStatus({ kind: 'idle' })
-      return true
-    } catch (error) {
-      setStatus({ kind: 'error', message: messageOf(error) })
-      return false
-    }
-  }
-
-  async function saveNow() {
-    setPending('save')
-    await save()
-    setPending(null)
-  }
-
-  async function publish() {
-    setPending('publish')
-    try {
-      if (dirty && !(await save())) return
-      setStatus({ kind: 'busy', message: 'Публикую…' })
-      setServer(serverPageOf(await publishDraft.mutateAsync()))
-      setStatus({ kind: 'done', message: 'Опубликовано. Обнови сайт, чтобы увидеть' })
-    } catch (error) {
-      setStatus({ kind: 'error', message: messageOf(error) })
-    } finally {
-      setPending(null)
-    }
-  }
+  const busy = draft.pending || restoring
+  const canSaveNow = dirty && canSave && !busy
+  const canPublishNow = canSave && !busy && (dirty || draft.unpublished)
 
   async function restore(revision: HistoryRevision) {
     if (
@@ -415,7 +392,8 @@ export function Editor({ site, page, customBlocks = NO_CUSTOM_BLOCKS }: EditorPr
     ) {
       return
     }
-    setStatus({ kind: 'busy', message: 'Возвращаю версию…' })
+    setRestoring(true)
+    draft.clear()
     try {
       const restored = await restoreRevision.mutateAsync(revision.id)
       // Редактор берёт черновик из ответа API, как при открытии страницы
@@ -435,9 +413,11 @@ export function Editor({ site, page, customBlocks = NO_CUSTOM_BLOCKS }: EditorPr
       setSelectedId(restored.draft.blocks[0]?.id ?? null)
       setPreviewContent(restored.draft)
       setShownRevision(null)
-      setStatus({ kind: 'done', message: restoredMessage(revision, canPublish(site.access)) })
+      draft.notify({ tone: 'success', text: restoredMessage(revision, canPublish(site.access)) })
     } catch (error) {
-      setStatus({ kind: 'error', message: messageOf(error) })
+      draft.notify({ tone: 'danger', text: messageOf(error) })
+    } finally {
+      setRestoring(false)
     }
   }
 
@@ -493,12 +473,23 @@ export function Editor({ site, page, customBlocks = NO_CUSTOM_BLOCKS }: EditorPr
 
   const selected = blocks.find((block) => block.id === selectedId)
   const state = draftState(dirty, server)
-  const pill: { label: string; tone: StatusTone } =
-    status.kind === 'busy' && status.message
-      ? { label: status.message, tone: 'info' }
-      : status.kind === 'done' && status.message
-        ? { label: status.message, tone: 'success' }
-        : state
+  const notice = draft.notice
+  // Пока что-то идёт — оно; потом итог действия (до новой правки); потом состояние черновика
+  const pill: { label: string; tone: StatusTone } = draft.saving
+    ? { label: 'Сохраняю…', tone: 'info' }
+    : draft.publishing
+      ? { label: 'Публикую…', tone: 'info' }
+      : restoring
+        ? { label: 'Возвращаю версию…', tone: 'info' }
+        : notice?.tone === 'success' && !dirty
+          ? { label: notice.text, tone: 'success' }
+          : state
+  const step: PublishStep = dirty ? 'edit' : draft.unpublished ? 'draft' : 'live'
+  // Ссылка на страницу на сайте — когда у сайта есть адрес и страница уже публиковалась
+  const liveUrl =
+    site.seo.url && server.publishedAt !== null
+      ? `${site.seo.url.replace(/\/+$/, '')}${pagePath(page.slug)}`
+      : null
 
   const showingRevision = shownRevision !== null
   const previewSelect = useCallback((id: string) => selectBlock(id), [selectBlock])
@@ -568,55 +559,34 @@ export function Editor({ site, page, customBlocks = NO_CUSTOM_BLOCKS }: EditorPr
                 />
                 <Icon name="edit" size={14} className={styles.titleEdit} />
               </span>
-              <span role="status" className={styles.status}>
-                {/* На узком экране — точкой и текстом, без плашки: встаёт в строку заголовка */}
-                <StatusPill tone={pill.tone} appearance={narrow ? 'dot' : 'pill'}>
-                  {pill.label}
-                </StatusPill>
-              </span>
             </div>
-            {/* Подсказка — рядом со статусом, на любой ширине, а не только в предпросмотре */}
-            {publishNote && <span className={styles.publishHint}>{publishNote}</span>}
           </div>
         </section>
 
         {!narrow && <div className={styles.devices}>{deviceSwitch}</div>}
 
         <div className={styles.actions}>
-          {/* На узком экране в полосе места нет: «SEO» — четвёртая вкладка. На среднем —
-              иконкой, как «История»: с подписями кнопки не встают в одну строку. Число советов —
-              значком, а словами — в подписи для диктора */}
-          {!narrow &&
-            (compact ? (
-              <IconButton
-                label={seoLabel}
-                icon="search"
-                variant="secondary"
-                badge={adviceBadge}
-                aria-expanded={seoOpen}
-                aria-controls={seoOpen ? seoPanelId : undefined}
-                onClick={toggleSeo}
-              />
-            ) : (
-              <Button
-                icon="search"
-                aria-expanded={seoOpen}
-                aria-controls={seoOpen ? seoPanelId : undefined}
-                onClick={toggleSeo}
-              >
-                SEO
-                {adviceBadge}
-                {adviceWords}
-              </Button>
-            ))}
-          {/* На узком и среднем экране — только иконка: на узком полоса и так в две строки, а у
-              иконки подпись для диктора и подсказка та же */}
-          {compact ? (
+          {/* Сохранить и опубликовать — в панели внизу, поэтому «SEO» и «История» помещаются с
+              подписями. На узком экране «SEO» — четвёртая вкладка, а «История» — иконкой: полоса
+              там и так в две строки. Число советов — значком, а словами — в подписи для диктора */}
+          {!narrow && (
+            <Button
+              icon="search"
+              aria-expanded={seoOpen}
+              aria-controls={seoOpen ? seoPanelId : undefined}
+              onClick={toggleSeo}
+            >
+              SEO
+              {adviceBadge}
+              {adviceWords}
+            </Button>
+          )}
+          {narrow ? (
             <IconButton
               label="История"
               icon="history"
               variant="secondary"
-              size={narrow ? 'small' : 'medium'}
+              size="small"
               aria-expanded={historyOpen}
               aria-controls={historyOpen ? historyId : undefined}
               onClick={toggleHistory}
@@ -631,39 +601,13 @@ export function Editor({ site, page, customBlocks = NO_CUSTOM_BLOCKS }: EditorPr
               История
             </Button>
           )}
-          {/* Недоступность — aria-disabled, а не disabled: после сохранения кнопка остаётся
-              в фокусе, и следующий Tab идёт дальше по полосе, а не с начала страницы */}
-          <Button
-            size={narrow ? 'small' : 'medium'}
-            loading={pending === 'save'}
-            aria-disabled={canSaveNow || pending === 'save' ? undefined : true}
-            onClick={() => {
-              if (canSaveNow) void saveNow()
-            }}
-          >
-            Сохранить
-          </Button>
-          {/* Клиент публиковать не может: API ответит 403, кнопка только сбивала бы с толку */}
-          {canPublish(site.access) && (
-            <Button
-              variant="primary"
-              size={narrow ? 'small' : 'medium'}
-              loading={pending === 'publish'}
-              aria-disabled={canPublishNow || pending === 'publish' ? undefined : true}
-              onClick={() => {
-                if (canPublishNow) void publish()
-              }}
-            >
-              Опубликовать
-            </Button>
-          )}
         </div>
       </header>
 
       {(titleError !== undefined ||
         seoError !== undefined ||
         validation.pageErrors.length > 0 ||
-        status.kind === 'error') && (
+        notice?.tone === 'danger') && (
         <div className={styles.alerts}>
           {titleError !== undefined && (
             <p id={titleErrorId} className={styles.pageError}>
@@ -678,9 +622,9 @@ export function Editor({ site, page, customBlocks = NO_CUSTOM_BLOCKS }: EditorPr
           {validation.pageErrors.length > 0 && (
             <p className={styles.pageError}>{validation.pageErrors.join('. ')}</p>
           )}
-          {status.kind === 'error' && (
+          {notice?.tone === 'danger' && (
             <InlineAlert tone="danger" title="Не получилось">
-              {status.message}
+              {notice.text}
             </InlineAlert>
           )}
         </div>
@@ -789,6 +733,22 @@ export function Editor({ site, page, customBlocks = NO_CUSTOM_BLOCKS }: EditorPr
           )}
         </div>
       </main>
+
+      <PublishRail
+        step={step}
+        status={pill}
+        liveUrl={liveUrl}
+        publishNote={publishNote}
+        canPublish={canPublish(site.access)}
+        saving={draft.saving}
+        publishing={draft.publishing}
+        saveDisabled={!canSaveNow}
+        publishDisabled={!canPublishNow}
+        onSave={() => void draft.save()}
+        onPublish={() => void draft.publish()}
+        narrow={narrow}
+        className={styles.rail}
+      />
 
       <AddBlockDialog
         open={adding}

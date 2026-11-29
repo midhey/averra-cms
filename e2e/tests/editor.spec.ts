@@ -20,9 +20,17 @@ test('редактор открывается с демо-лендингом', a
     demo.featuresTitle,
     demo.ctaTitle,
   ])
-  // Без правок сохранять нечего, а опубликовать можно
+  // На сайте уже этот черновик: ни сохранять, ни публиковать нечего, путь правки — на последнем шаге
   await expect(ed.saveButton).toBeDisabled()
-  await expect(ed.publishButton).toBeEnabled()
+  await expect(ed.publishButton).toBeDisabled()
+  const rail = page.getByRole('region', { name: 'Публикация' })
+  await expect(rail.getByRole('listitem').and(page.locator('[aria-current="step"]'))).toContainText(
+    'На сайте',
+  )
+  await expect(rail.getByRole('link', { name: /Открыть на сайте/ })).toHaveAttribute(
+    'target',
+    '_blank',
+  )
 })
 
 test('@smoke правка заголовка первого экрана сразу видна в предпросмотре', async ({ page }) => {

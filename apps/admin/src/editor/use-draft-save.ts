@@ -36,7 +36,8 @@ export type DraftOptions<Body, Saved, Published> = {
   /** Принять ответ сохранения в экран: кэш, форма */
   onSaved: (saved: Saved) => void | Promise<void>
   onPublished: (published: Published) => void | Promise<void>
-  savedNotice: DraftNotice
+  /** Итог сохранения под кнопками; без него итог — сама плашка состояния (редактор страниц) */
+  savedNotice?: DraftNotice
   publishedNotice: (seen: Body, published: Published) => DraftNotice
   /** Начало текста ошибки; по умолчанию — «Не удалось сохранить» / «Не удалось опубликовать» */
   failText?: Partial<Record<DraftAction, string>>
@@ -154,7 +155,7 @@ export function useDraftActions<Body, Saved, Published>(
     setNotice(undefined)
     const saved = await saveDraft()
     if (saved === null) return false
-    setNotice(options.savedNotice)
+    if (options.savedNotice) setNotice(options.savedNotice)
     return true
   }
 

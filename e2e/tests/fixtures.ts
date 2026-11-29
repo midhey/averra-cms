@@ -218,7 +218,7 @@ export function editor(page: Page) {
     },
     pageTitle: page.getByLabel('Заголовок страницы'),
     // Только статус редактора: у каждого списка с перетаскиванием своя живая область role=status
-    status: page.getByRole('region', { name: 'Страница' }).getByRole('status'),
+    status: page.getByRole('region', { name: 'Публикация' }).getByRole('status'),
     saveButton: page.getByRole('button', { name: 'Сохранить', exact: true }),
     publishButton: page.getByRole('button', { name: 'Опубликовать' }),
     blockList,

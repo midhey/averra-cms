@@ -63,7 +63,7 @@ afterEach(() => {
 })
 
 const blockList = () => screen.getByRole('navigation', { name: 'Блоки страницы' })
-const status = () => within(screen.getByRole('region', { name: 'Страница' })).getByRole('status')
+const status = () => within(screen.getByRole('region', { name: 'Публикация' })).getByRole('status')
 
 describe('полоса редактора', () => {
   it('«Назад к сайту» ведёт на обзор, название сайта и заголовок страницы на виду', async () => {
@@ -322,21 +322,120 @@ describe('узкий экран', () => {
   })
 })
 
+describe('панель публикации', () => {
+  const rail = () => screen.getByRole('region', { name: 'Публикация' })
+  // Текст шага так, как его слышит диктор: номер в кружке скрыт (aria-hidden), его даёт сам список
+  const spoken = (element: Element | undefined) => {
+    const copy = element?.cloneNode(true) as Element | undefined
+    for (const hidden of copy?.querySelectorAll('[aria-hidden="true"]') ?? []) hidden.remove()
+    return copy?.textContent
+  }
+  const currentStep = () =>
+    spoken(
+      within(rail())
+        .getAllByRole('listitem')
+        .find((item) => item.getAttribute('aria-current') === 'step'),
+    )
+
+  /** API, который сохраняет и публикует; publishFails — публикация отвечает ошибкой */
+  function serverApi(publishFails = false) {
+    let page = published
+    const fetch = vi.fn(async (url: string, init?: RequestInit) => {
+      if (init?.method === 'PUT') {
+        const body = JSON.parse(String(init.body))
+        page = { ...page, title: body.title, draft: body.content }
+        return Response.json(page)
+      }
+      if (init?.method === 'POST' && url.endsWith('/publish')) {
+        if (publishFails) {
+          const error = { code: 'build_running', message: 'Сборка уже идёт' }
+          return Response.json({ error }, { status: 409 })
+        }
+        page = { ...page, publishedTitle: page.title, published: page.draft }
+        return Response.json(page)
+      }
+      return Response.json({ items: [], maxBytes: 1024 })
+    })
+    vi.stubGlobal('fetch', fetch)
+    return fetch
+  }
+
+  it('путь правки: на сайте → правки → черновик сохранён → на сайте', async () => {
+    serverApi()
+    const user = userEvent.setup()
+    await renderWithRouter(<Editor site={site} page={published} />)
+    expect(currentStep()).toBe('Пройдено: На сайте')
+    await user.type(screen.getByLabelText('Заголовок страницы'), '!')
+    expect(currentStep()).toBe('Правки')
+    await user.click(screen.getByRole('button', { name: 'Сохранить' }))
+    await vi.waitFor(() => expect(currentStep()).toBe('Черновик сохранён'))
+    expect(spoken(within(rail()).getAllByRole('listitem')[0])).toBe('Пройдено: Правки')
+    await user.click(screen.getByRole('button', { name: 'Опубликовать' }))
+    await vi.waitFor(() =>
+      expect(status().textContent).toBe('Опубликовано. Обнови сайт, чтобы увидеть'),
+    )
+    expect(currentStep()).toBe('Пройдено: На сайте')
+  })
+
+  it('«Опубликовать» без правок недоступно, когда на сайте уже этот черновик', async () => {
+    await renderWithRouter(<Editor site={site} page={published} />)
+    expect(screen.getByRole('button', { name: 'Опубликовать' }).getAttribute('aria-disabled')).toBe(
+      'true',
+    )
+    cleanup()
+    await renderWithRouter(<Editor site={site} page={{ ...published, title: 'Новое название' }} />)
+    expect(
+      screen.getByRole('button', { name: 'Опубликовать' }).getAttribute('aria-disabled'),
+    ).toBeNull()
+  })
+
+  it('«Открыть на сайте» ведёт на адрес страницы, у неопубликованной — ссылки нет', async () => {
+    await renderWithRouter(
+      <Editor site={site} page={{ ...published, slug: 'ceny', title: 'Цены' }} />,
+    )
+    const link = within(rail()).getByRole('link', { name: /Открыть на сайте/ })
+    expect(link.getAttribute('href')).toBe('https://remont.example/ceny')
+    expect(link.getAttribute('target')).toBe('_blank')
+    cleanup()
+    await renderWithRouter(
+      <Editor
+        site={site}
+        page={{ ...published, published: null, publishedTitle: null, publishedAt: null }}
+      />,
+    )
+    expect(within(rail()).queryByRole('link')).toBeNull()
+  })
+
+  it('ошибка публикации — предупреждение с текстом API; черновик остаётся сохранённым', async () => {
+    serverApi(true)
+    const user = userEvent.setup()
+    await renderWithRouter(<Editor site={site} page={published} />)
+    await user.type(screen.getByLabelText('Заголовок страницы'), '!')
+    await user.click(screen.getByRole('button', { name: 'Опубликовать' }))
+    await vi.waitFor(() =>
+      expect(screen.getByRole('alert').textContent).toContain(
+        'Не удалось опубликовать: API ответил 409: Сборка уже идёт',
+      ),
+    )
+    expect(status().textContent).toBe('Сохранено · правки не опубликованы')
+    expect(currentStep()).toBe('Черновик сохранён')
+  })
+})
+
 describe('панель «SEO»', () => {
   // Демо-главная: заголовок «Ремонт квартир под ключ» короче 30 символов, описания нет ни у
   // страницы, ни у сайта — два совета
   const seoButton = () => screen.getByRole('button', { name: /^SEO/ })
   const panel = () => screen.getByRole('complementary', { name: 'SEO страницы' })
 
-  it('на среднем экране «SEO» и «История» — иконки с подписью, у «SEO» — число советов', async () => {
+  it('на среднем экране «SEO» и «История» — с подписями: «Сохранить» и «Опубликовать» внизу', async () => {
     medium = true
     const user = userEvent.setup()
     await renderWithRouter(<Editor site={site} page={published} />)
-    const history = screen.getByRole('button', { name: 'История' })
-    expect(history.getAttribute('title')).toBe('История')
-    expect(seoButton().getAttribute('aria-label')).toBe('SEO: 2 совета')
-    expect(seoButton().getAttribute('title')).toBe('SEO: 2 совета')
-    expect(seoButton().textContent).toBe('2')
+    const banner = screen.getByRole('banner')
+    expect(within(banner).getByRole('button', { name: 'История' }).textContent).toBe('История')
+    expect(seoButton().textContent).toBe('SEO2: 2 совета')
+    expect(within(banner).queryByRole('button', { name: 'Сохранить' })).toBeNull()
     await user.click(seoButton())
     expect(panel()).toBeTruthy()
   })
