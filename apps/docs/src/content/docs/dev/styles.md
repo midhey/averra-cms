@@ -94,6 +94,11 @@ sidebar:
   контейнера: `container-type: inline-size` и `@container (min-width: …)`, как у списка сведений
   (`Facts`). Без поддержки container queries должна остаться рабочая узкая раскладка.
 - Классы CSS-модулей — `camelCase`; в пакете `ui` — kebab-case и BEM.
+- Переменные темы сайта (`--color-accent`, `--radius`, `--text-lg`…) — только там, где стоит сама
+  тема сайта: кабинет ученика и предпросмотр урока. Имена, которых нет среди ролей админки,
+  перечислены в `apps/admin/src/theme/_site-theme.scss`, модуль подключает их
+  `@include site-theme.declare` под `:where()`: так `styles.test.ts` видит, откуда берётся
+  `var()`, а `site-theme.test.ts` проверяет, что каждое имя пишет `themeToCss`.
 - **Глобальный слой** (preset, тема, шрифты) — только в `apps/admin/src/styles/global.scss`. Он
   ставится отдельным `<style data-admin-global>` и **не попадает в предпросмотр**: сброс и токены
   админки не меняют вид лендинга в iframe. Поэтому `:global` в модулях без нужды не пишем — он

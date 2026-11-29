@@ -1,0 +1,33 @@
+// Переменные темы сайта, которых нет среди ролей админки. Брать их можно только там, где стоит сама
+// тема сайта: кабинет ученика (LearnLayout кладёт themeToCss в <head>) и предпросмотр урока
+// (LessonPreview — на своём блоке). Значения приходят во время работы, и Sass их не видит, поэтому
+// здесь объявлены одни имена: initial равно «не объявлена», а вызов стоит под :where() — у такого
+// правила нулевая специфичность, и тема всегда его перекрывает. По этому списку styles.test.ts
+// видит, откуда берётся каждая var(), а site-theme.test.ts — что каждое имя пишет themeToCss
+$names: (
+  "--color-accent",
+  "--color-accent-hover",
+  "--color-on-accent",
+  "--color-on-accent-hover",
+  "--color-muted",
+  "--color-background-hover",
+  "--color-focus",
+  "--font-body",
+  "--font-heading",
+  "--font-heading-weight",
+  "--radius",
+  "--container",
+  "--space-12",
+  "--space-16",
+  "--text-sm",
+  "--text-lg",
+  "--text-xl",
+  "--text-2xl",
+  "--text-3xl",
+);
+
+@mixin declare {
+  @each $name in $names {
+    #{$name}: initial;
+  }
+}

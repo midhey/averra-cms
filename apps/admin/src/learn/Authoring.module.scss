@@ -1,4 +1,5 @@
 @use "@averra/ui" as ui;
+@use "../theme/site-theme";
 
 .list,
 .questionList {
@@ -22,7 +23,7 @@
 
   &[data-dragging="true"] {
     z-index: 1;
-    border-color: var(--color-focus);
+    border-color: var(--color-focus-ring);
   }
 }
 
@@ -103,6 +104,11 @@
   max-height: ui.rem(440);
   padding: var(--space-1);
   overflow: auto;
+}
+
+// Тема сайта стоит на самом блоке (LessonPreview), имена её переменных — под ней
+:where(.preview) {
+  @include site-theme.declare;
 }
 
 .preview {

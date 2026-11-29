@@ -1,4 +1,10 @@
 @use "@averra/ui" as ui;
+@use "../theme/site-theme";
+
+// Тема сайта стоит на :root (LearnLayout), имена её переменных — под ней
+:global(:where(:root)) {
+  @include site-theme.declare;
+}
 
 :global(body) {
   margin: 0;
