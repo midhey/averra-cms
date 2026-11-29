@@ -102,6 +102,8 @@ function SchemaField(props: FieldProps) {
       return <ObjectField {...props} />
     case 'list':
       return <ListField {...props} />
+    case 'tuple':
+      return <TupleField {...props} />
     case 'image': {
       const Image = props.widgets.image
       if (Image) return <Image {...props} />
@@ -301,6 +303,29 @@ function ObjectField(props: FieldProps) {
           <Fields {...props} />
         </div>
       )}
+    </fieldset>
+  )
+}
+
+function TupleField({ schema, value, path, label, errors, onChange, widgets }: FieldProps) {
+  return (
+    <fieldset className={styles.group}>
+      <legend className={styles.legend}>{label}</legend>
+      <div className={styles.row}>
+        {schema.prefixItems?.map((item, index) => (
+          <SchemaField
+            key={index}
+            schema={item}
+            label={item.title ?? `Поле ${index + 1}`}
+            value={getIn(value, [index])}
+            path={[...path, index]}
+            required
+            errors={errors}
+            onChange={onChange}
+            widgets={widgets}
+          />
+        ))}
+      </div>
     </fieldset>
   )
 }

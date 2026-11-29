@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import { LearnBlock } from './blocks'
 import { LearnAccess, LearnKey, LearnLevel } from './common'
+import { LearnPlacementBank } from './placement'
 
 export const LearnCourseModule = z.object({
   id: LearnKey,
@@ -9,13 +10,24 @@ export const LearnCourseModule = z.object({
   level: LearnLevel.optional(),
   levelLabel: z.string().optional(),
 })
-const exerciseSets = z.enum(['basic', 'language'])
+export const LearnExerciseSet = z.enum(['basic', 'language'])
+export type LearnExerciseSet = z.infer<typeof LearnExerciseSet>
+
+const courseModules = z.array(LearnCourseModule).superRefine((modules, ctx) => {
+  const ids = new Set<string>()
+  for (const [index, module] of modules.entries()) {
+    if (ids.has(module.id)) {
+      ctx.addIssue({ code: 'custom', path: [index, 'id'], message: 'Ключ модуля повторяется' })
+    }
+    ids.add(module.id)
+  }
+})
 
 export const LearnCourseContent = z.object({
   title: z.string().min(1),
   description: z.string(),
-  modules: z.array(LearnCourseModule).default([]),
-  exerciseSets: z.array(exerciseSets).min(1).default(['basic']),
+  modules: courseModules.default([]),
+  exerciseSets: z.array(LearnExerciseSet).min(1).default(['basic']),
 })
 export type LearnCourseContent = z.infer<typeof LearnCourseContent>
 
@@ -75,19 +87,9 @@ export const LearnCourse = z
     units: z.array(LearnUnit),
   })
   .superRefine(({ content, units }, ctx) => {
-    const moduleIds = new Set<string>()
+    const moduleIds = new Set(content.modules.map(({ id }) => id))
     const unitIds = new Set<string>()
     const lessonIds = new Set<string>()
-    for (const [index, module] of content.modules.entries()) {
-      if (moduleIds.has(module.id)) {
-        ctx.addIssue({
-          code: 'custom',
-          path: ['content', 'modules', index, 'id'],
-          message: 'Ключ модуля повторяется',
-        })
-      }
-      moduleIds.add(module.id)
-    }
     for (const [index, unit] of units.entries()) {
       if (unitIds.has(unit.id)) {
         ctx.addIssue({
@@ -119,7 +121,12 @@ export const LearnCourse = z
 export type LearnCourse = z.infer<typeof LearnCourse>
 
 export const LearnRevisionContent = z.discriminatedUnion('type', [
-  z.object({ type: z.literal('course'), position: z.int().min(0), content: LearnCourseContent }),
+  z.object({
+    type: z.literal('course'),
+    position: z.int().min(0),
+    content: LearnCourseContent,
+    placement: LearnPlacementBank.nullable().optional(),
+  }),
   z.object({
     type: z.literal('lesson'),
     position: z.int().min(0),
@@ -129,3 +136,11 @@ export const LearnRevisionContent = z.discriminatedUnion('type', [
   }),
 ])
 export type LearnRevisionContent = z.infer<typeof LearnRevisionContent>
+
+export const LearnUnitRevisionContent = z.object({
+  type: z.literal('unit'),
+  position: z.int().min(0),
+  access: LearnAccess,
+  content: LearnUnitContent,
+})
+export type LearnUnitRevisionContent = z.infer<typeof LearnUnitRevisionContent>

@@ -1,0 +1,177 @@
+import {
+  LearnAdminCourseParams,
+  LearnAdminItemRevisionParams,
+  LearnAdminLessonParams,
+  LearnAdminRevisionParams,
+  LearnCourseDraft,
+  LearnCreateCourse,
+  LearnCreateLesson,
+  LearnCreateUnit,
+  LearnDraftOrder,
+  LearnLessonAccessDraft,
+  LearnLessonDraft,
+  LearnPlacementDraft,
+  LearnSiteParams,
+  LearnUnitDraft,
+} from '@averra/schema'
+import { type Context, Hono } from 'hono'
+import { type AuthEnv, requireSite } from '../../auth/middleware'
+import type { Db } from '../../db/client'
+import { validate } from '../../validate'
+import { type LearnWriteResult, learnAuthoringRepo } from './authoring-repo'
+
+function reply<S extends 200 | 201>(c: Context<AuthEnv>, result: LearnWriteResult, status: S) {
+  if ('status' in result) return c.json(result.body, result.status)
+  return c.json(result, status)
+}
+
+function publisher(c: Context<AuthEnv>) {
+  const { actor } = c.var
+  return actor.kind === 'user' ? actor.user.id : undefined
+}
+
+export function learnAuthoringRoutes(db: Db) {
+  const learn = learnAuthoringRepo(db)
+  const manage = requireSite(db, 'learn.manage')
+  const edit = requireSite(db, 'learn.edit')
+  const publish = requireSite(db, 'learn.publish')
+  const remove = requireSite(db, 'learn.delete')
+  const course = validate('param', LearnAdminCourseParams)
+  const item = validate('param', LearnAdminLessonParams)
+
+  return new Hono<AuthEnv>()
+    .post(
+      '/',
+      validate('param', LearnSiteParams),
+      manage,
+      validate('json', LearnCreateCourse),
+      async (c) => {
+        const { siteId } = c.req.valid('param')
+        const { slug, content } = c.req.valid('json')
+        return reply(c, await learn.createCourse(siteId, slug, content), 201)
+      },
+    )
+    .put('/:slug', course, manage, validate('json', LearnCourseDraft), async (c) => {
+      const { siteId, slug } = c.req.valid('param')
+      return reply(c, await learn.saveCourse(siteId, slug, c.req.valid('json').content), 200)
+    })
+    .post(
+      '/:slug/units',
+      course,
+      requireSite(db, 'learn.unit.create'),
+      validate('json', LearnCreateUnit),
+      async (c) => {
+        const { siteId, slug } = c.req.valid('param')
+        const { id, content } = c.req.valid('json')
+        return reply(c, await learn.createUnit(siteId, slug, id, content), 201)
+      },
+    )
+    .put('/:slug/units/:id', item, manage, validate('json', LearnUnitDraft), async (c) => {
+      const { siteId, slug, id } = c.req.valid('param')
+      const { content, access } = c.req.valid('json')
+      return reply(c, await learn.saveUnit(siteId, slug, id, content, access), 200)
+    })
+    .post(
+      '/:slug/units/:id/lessons',
+      item,
+      edit,
+      validate('json', LearnCreateLesson),
+      async (c) => {
+        const { siteId, slug, id } = c.req.valid('param')
+        const { id: key, content } = c.req.valid('json')
+        return reply(c, await learn.createLesson(siteId, slug, id, key, content), 201)
+      },
+    )
+    .put('/:slug/lessons/:id', item, edit, validate('json', LearnLessonDraft), async (c) => {
+      const { siteId, slug, id } = c.req.valid('param')
+      return reply(c, await learn.saveLesson(siteId, slug, id, c.req.valid('json').content), 200)
+    })
+    .put(
+      '/:slug/lessons/:id/access',
+      item,
+      manage,
+      validate('json', LearnLessonAccessDraft),
+      async (c) => {
+        const { siteId, slug, id } = c.req.valid('param')
+        return reply(
+          c,
+          await learn.saveLessonAccess(siteId, slug, id, c.req.valid('json').access),
+          200,
+        )
+      },
+    )
+    .put('/:slug/unit-order', course, manage, validate('json', LearnDraftOrder), async (c) => {
+      const { siteId, slug } = c.req.valid('param')
+      return reply(c, await learn.orderUnits(siteId, slug, c.req.valid('json').ids), 200)
+    })
+    .put(
+      '/:slug/units/:id/lesson-order',
+      item,
+      manage,
+      validate('json', LearnDraftOrder),
+      async (c) => {
+        const { siteId, slug, id } = c.req.valid('param')
+        return reply(c, await learn.orderLessons(siteId, slug, id, c.req.valid('json').ids), 200)
+      },
+    )
+    .put('/:slug/placement', course, manage, validate('json', LearnPlacementDraft), async (c) => {
+      const { siteId, slug } = c.req.valid('param')
+      return reply(c, await learn.savePlacement(siteId, slug, c.req.valid('json').questions), 200)
+    })
+    .post('/:slug/publish', course, publish, async (c) => {
+      const { siteId, slug } = c.req.valid('param')
+      return reply(c, await learn.publish(siteId, slug, { type: 'course' }, publisher(c)), 200)
+    })
+    .post('/:slug/units/:id/publish', item, publish, async (c) => {
+      const { siteId, slug, id } = c.req.valid('param')
+      return reply(c, await learn.publish(siteId, slug, { type: 'unit', id }, publisher(c)), 200)
+    })
+    .post(
+      '/:slug/lessons/:id/publish',
+      item,
+      requireSite(db, 'learn.lesson.publish'),
+      async (c) => {
+        const { siteId, slug, id } = c.req.valid('param')
+        return reply(
+          c,
+          await learn.publish(siteId, slug, { type: 'lesson', id }, publisher(c)),
+          200,
+        )
+      },
+    )
+    .post(
+      '/:slug/revisions/:revisionId/restore',
+      validate('param', LearnAdminRevisionParams),
+      manage,
+      async (c) => {
+        const { siteId, slug, revisionId } = c.req.valid('param')
+        return reply(c, await learn.restoreCourse(siteId, slug, revisionId), 200)
+      },
+    )
+    .post(
+      '/:slug/units/:id/revisions/:revisionId/restore',
+      validate('param', LearnAdminItemRevisionParams),
+      manage,
+      async (c) => {
+        const { siteId, slug, id, revisionId } = c.req.valid('param')
+        return reply(c, await learn.restoreUnit(siteId, slug, id, revisionId), 200)
+      },
+    )
+    .post(
+      '/:slug/lessons/:id/revisions/:revisionId/restore',
+      validate('param', LearnAdminItemRevisionParams),
+      requireSite(db, 'learn.read'),
+      async (c) => {
+        const { siteId, slug, id, revisionId } = c.req.valid('param')
+        return reply(c, await learn.restoreLesson(siteId, slug, id, revisionId), 200)
+      },
+    )
+    .delete('/:slug/units/:id', item, remove, async (c) => {
+      const { siteId, slug, id } = c.req.valid('param')
+      return reply(c, await learn.archiveUnit(siteId, slug, id), 200)
+    })
+    .delete('/:slug/lessons/:id', item, remove, async (c) => {
+      const { siteId, slug, id } = c.req.valid('param')
+      return reply(c, await learn.archiveLesson(siteId, slug, id), 200)
+    })
+}

@@ -13,7 +13,7 @@ type Part = {
   tone: 'light' | 'dark' | 'accent'
 }
 
-type Sketch = { direction: 'row' | 'column'; parts: readonly Part[] }
+export type Sketch = { direction: 'row' | 'column'; parts: readonly Part[] }
 
 const bar = (width: string, height: number, tone: Part['tone'] = 'light'): Part => ({
   kind: 'bar',
@@ -86,10 +86,10 @@ export function BlockSketch({
   sketch: type,
   className,
 }: {
-  sketch: BlockType | undefined
+  sketch: BlockType | Sketch | undefined
   className?: string
 }) {
-  const sketch: Sketch = type ? sketches[type] : customSketch
+  const sketch = typeof type === 'string' ? sketches[type] : (type ?? customSketch)
   return (
     <span className={cx(styles.sketch, styles[sketch.direction], className)} aria-hidden="true">
       {sketch.parts.map((part, index) => (

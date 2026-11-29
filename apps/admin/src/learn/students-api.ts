@@ -4,7 +4,6 @@ import { api } from '../api'
 import { apiRequestError } from '../errors'
 
 export const studentsApi = api.sites[':siteId'].learn.students
-const courseApi = api.sites[':siteId'].learn.courses[':slug']
 export type StudentRow = InferResponseType<typeof studentsApi.$get, 200>['items'][number]
 export type StudentDetail = InferResponseType<(typeof studentsApi)[':studentId']['$get'], 200>
 
@@ -33,12 +32,4 @@ export const studentQuery = (siteId: string, studentId: string) =>
     },
   })
 
-export const studentCourseQuery = (siteId: string, slug: string) =>
-  queryOptions({
-    queryKey: ['sites', siteId, 'learn', 'course', slug],
-    queryFn: async () => {
-      const response = await courseApi.$get({ param: { siteId, slug } })
-      if (response.status !== 200) throw await apiRequestError(response)
-      return response.json()
-    },
-  })
+export { courseQuery as studentCourseQuery } from './learn-api'

@@ -197,9 +197,10 @@ describe('чтение Learn', () => {
     const base = `${adminCourses(demoSiteId)}/english`
     expect((await app.request(base)).status).toBe(401)
     const { token } = await api.createToken(demoSiteId)
-    expect(
-      (await app.request(base, { headers: { authorization: `Bearer ${token}` } })).status,
-    ).toBe(403)
+    const bearer = { authorization: `Bearer ${token}` }
+    expect((await app.request(base, { headers: bearer })).status).toBe(200)
+    expect((await app.request(`${base}/revisions`, { headers: bearer })).status).toBe(403)
+    expect((await app.request(`${base}/placement`, { headers: bearer })).status).toBe(403)
 
     for (const role of ['owner', 'client', 'editor'] as const) {
       const { headers } = await api.loginAs(role)

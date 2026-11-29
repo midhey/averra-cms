@@ -29,6 +29,8 @@ type BlockListProps = {
   footer?: ReactNode
   /** Название блока по типу: из каталога со своими блоками сайта */
   titleOf?: (type: string) => string
+  hintOf?: (block: EditorBlock) => string
+  lesson?: boolean
 }
 
 /**
@@ -47,27 +49,34 @@ export function BlockList(props: BlockListProps) {
     actionsOnEvery,
     footer,
     titleOf = entryTitle,
+    hintOf = blockHint,
+    lesson = false,
   } = props
   const headingId = useId()
   const limitId = useId()
-  const full = blocks.length >= PAGE_MAX_BLOCKS
+  const full = !lesson && blocks.length >= PAGE_MAX_BLOCKS
   const entries = useMemo(
     () => blocks.map((block) => ({ id: block.id, label: blockName(block) })),
     [blocks],
   )
 
   return (
-    <nav className={styles.panel} aria-label="Блоки страницы">
+    <nav className={styles.panel} aria-label={lesson ? 'Блоки урока' : 'Блоки страницы'}>
       <div className={styles.header}>
         <h2 id={headingId} className={styles.heading}>
           Блоки
         </h2>
         <span className={styles.count}>
-          {blocks.length} из {PAGE_MAX_BLOCKS}
+          {blocks.length}
+          {!lesson && ` из ${PAGE_MAX_BLOCKS}`}
         </span>
       </div>
       {blocks.length === 0 && (
-        <p className={styles.empty}>На странице пока нет блоков. Начните с первого экрана.</p>
+        <p className={styles.empty}>
+          {lesson
+            ? 'В уроке пока нет блоков.'
+            : 'На странице пока нет блоков. Начните с первого экрана.'}
+        </p>
       )}
       <SortableList entries={entries} noun="блок" onMove={onMove}>
         <ol className={styles.list} aria-labelledby={headingId}>
@@ -81,6 +90,8 @@ export function BlockList(props: BlockListProps) {
               withActions={actionsOnEvery === true || block.id === selectedId}
               invalid={invalidIds.has(block.id)}
               title={titleOf(block.type)}
+              hint={hintOf(block)}
+              lesson={lesson}
               onSelect={onSelect}
               onMove={onMove}
               onRemove={onRemove}
@@ -121,13 +132,16 @@ type BlockItemProps = {
   invalid: boolean
   /** Название типа блока */
   title: string
+  hint: string
+  lesson: boolean
   onSelect: (id: string) => void
   onMove: (from: number, to: number) => void
   onRemove: (id: string) => void
 }
 
 function BlockItem(props: BlockItemProps) {
-  const { block, index, count, selected, withActions, invalid, title, ...actions } = props
+  const { block, index, count, selected, withActions, invalid, title, hint, lesson, ...actions } =
+    props
   const sortable = useSortableItem(block.id)
   const arrows = useMoveButtons(index, count, actions.onMove)
   const name = blockName(block)
@@ -136,7 +150,9 @@ function BlockItem(props: BlockItemProps) {
   const remove = async () => {
     const yes = await confirm({
       title: `Удалить блок «${name}»?`,
-      description: 'На сайте он пропадёт после публикации.',
+      description: lesson
+        ? 'В кабинете ученика блок пропадёт после публикации урока.'
+        : 'На сайте он пропадёт после публикации.',
       confirmLabel: 'Удалить блок',
       cancelLabel: 'Оставить',
     })
@@ -163,7 +179,7 @@ function BlockItem(props: BlockItemProps) {
           {block.hidden && <StatusPill tone="neutral">Скрыт на сайте</StatusPill>}
           {invalid && <StatusPill tone="danger">Ошибка</StatusPill>}
         </span>
-        <span className={styles.hint}>{blockHint(block)}</span>
+        <span className={styles.hint}>{hint}</span>
       </button>
       {/* Стрелки и удаление — у выбранного блока: список остаётся чистым, как в концепте,
           а лишних остановок Tab у каждого блока нет. Переставить любой блок можно и ручкой.

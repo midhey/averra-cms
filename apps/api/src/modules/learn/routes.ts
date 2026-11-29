@@ -1,5 +1,6 @@
 import {
   LearnAdminCourseParams,
+  LearnAdminItemRevisionParams,
   LearnAdminLessonParams,
   LearnAdminRevisionParams,
   LearnCourseParams,
@@ -12,6 +13,7 @@ import type { Db } from '../../db/client'
 import { validate } from '../../validate'
 import { sitesRepo } from '../sites/repo'
 import { publishedTheme } from '../theme/read'
+import { learnAuthoringRoutes } from './authoring-routes'
 import { learnRepo } from './repo'
 import type { LearnAuth } from './student-auth'
 import { learnPolicyUrl } from './student-routes'
@@ -72,12 +74,13 @@ export function learnAppRoutes(db: Db, auth?: LearnAuth, siteUrl?: string) {
 export function learnAdminRoutes(db: Db) {
   const learn = learnRepo(db)
   const read = requireSite(db, 'learn.read')
+  const draft = requireSite(db, 'learn.edit')
   return new Hono<AuthEnv>()
-    .get('/courses', validate('param', LearnSiteParams), read, async (c) => {
+    .get('/courses', validate('param', LearnSiteParams), draft, async (c) => {
       const { siteId } = c.req.valid('param')
       return c.json(await learn.adminCourses(siteId), 200)
     })
-    .get('/courses/:slug', validate('param', LearnAdminCourseParams), read, async (c) => {
+    .get('/courses/:slug', validate('param', LearnAdminCourseParams), draft, async (c) => {
       const { siteId, slug } = c.req.valid('param')
       const course = await learn.adminCourse(siteId, slug)
       if (!course) return c.json(notFound('Курс не найден'), 404)
@@ -86,7 +89,7 @@ export function learnAdminRoutes(db: Db) {
     .get(
       '/courses/:slug/lessons/:id',
       validate('param', LearnAdminLessonParams),
-      read,
+      draft,
       async (c) => {
         const { siteId, slug, id } = c.req.valid('param')
         const row = await learn.adminLesson(siteId, slug, id)
@@ -127,4 +130,24 @@ export function learnAdminRoutes(db: Db) {
         return c.json(revision, 200)
       },
     )
+    .get(
+      '/courses/:slug/units/:id/revisions',
+      validate('param', LearnAdminLessonParams),
+      read,
+      async (c) => {
+        const { siteId, slug, id } = c.req.valid('param')
+        return c.json(await learn.unitRevisions(siteId, slug, id), 200)
+      },
+    )
+    .get(
+      '/courses/:slug/units/:id/revisions/:revisionId',
+      validate('param', LearnAdminItemRevisionParams),
+      read,
+      async (c) => {
+        const { siteId, slug, id, revisionId } = c.req.valid('param')
+        const revision = await learn.unitRevision(siteId, slug, id, revisionId)
+        return revision ? c.json(revision, 200) : c.json(notFound('Версия не найдена'), 404)
+      },
+    )
+    .route('/courses', learnAuthoringRoutes(db))
 }

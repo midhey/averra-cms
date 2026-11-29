@@ -5,6 +5,7 @@ import {
   HeaderLayout,
   type HeaderTargetPage,
   headerLayoutTitles,
+  type LearnLessonContent,
   type MenuItem,
   starterCustomBlock,
   type ThemeRadius,
@@ -27,6 +28,8 @@ import { HeaderLayoutSketch, MenuEditor } from '../header/HeaderParts'
 import { roleHints, roleLabels } from '../invitations/invitation-format'
 import { LeadSummaryView } from '../leads/LeadSummary'
 import { AccessTerm } from '../learn/AccessTerm'
+import { LearnAccessLabel, LearnStatus } from '../learn/authoring-ui'
+import { LessonEditor } from '../learn/LessonEditor'
 import { MailTemplateEditor } from '../mail/MailTemplateEditor'
 import { MediaCard } from '../media/MediaCard'
 import { MediaUsage } from '../media/MediaLibrary'
@@ -151,6 +154,7 @@ const sections = [
   { id: 'statuses', label: 'Состояния', icon: 'status' },
   { id: 'theme', label: 'Тема сайта', icon: 'palette' },
   { id: 'header', label: 'Шапка и меню', icon: 'header' },
+  { id: 'learn', label: 'Курсы', icon: 'book' },
   { id: 'cards', label: 'Карточки и таблица', icon: 'media' },
   { id: 'alerts', label: 'Сообщения', icon: 'info' },
   { id: 'screens', label: 'Экраны: правки, доступ, медиатека', icon: 'pages' },
@@ -874,6 +878,10 @@ export function UiShowcase() {
           <HeaderShowcase />
         </Section>
 
+        <Section id="learn" title="Курсы">
+          <LearnShowcase />
+        </Section>
+
         <Section id="cards" title="Карточки и таблица">
           <div className={styles.stats}>
             <a className={cardClassName({ interactive: true })} href="#tabs">
@@ -1313,6 +1321,49 @@ function LeadSummaryExample() {
  * Тема сайта: отметки контраста (ок, мало у блокирующей пары — ошибка, мало у пары-предупреждения
  * — предупреждение), строки цвета с ошибкой и без проверки, миниатюры готовых тем
  */
+function LearnShowcase() {
+  const [draft, setDraft] = useState<LearnLessonContent>({
+    title: 'Знакомство',
+    topic: 'Глагол to be',
+    blocks: [
+      { id: 'rule', type: 'theory', props: { text: 'С **I** употребляется **am**.' } },
+      {
+        id: 'task',
+        type: 'exercise',
+        props: {
+          id: 'task',
+          type: 'choice',
+          prompt: 'I ___ ready.',
+          options: ['am', 'is'],
+          answer: 0,
+        },
+      },
+    ],
+  })
+  const [published, setPublished] = useState<LearnLessonContent>()
+  return (
+    <>
+      <div className={styles.row}>
+        <LearnAccessLabel access="free" />
+        <LearnAccessLabel access="locked" />
+        <LearnStatus published={false} />
+        <LearnStatus published changed />
+        <LearnStatus published />
+      </div>
+      <LessonEditor
+        lessonId="showcase"
+        initial={draft}
+        sets={['basic', 'language']}
+        unpublished={draft !== published}
+        canPublish
+        save={async (content) => setDraft(content)}
+        publish={async (content) => setPublished(content)}
+        refresh={async () => {}}
+      />
+    </>
+  )
+}
+
 function ThemeShowcase() {
   const checks = themeContrast({ ...defaultTheme.colors, accent: '#ffe066' })
   const [accent, setAccent] = useState('#ffe066')

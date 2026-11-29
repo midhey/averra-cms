@@ -32,16 +32,14 @@ export const LearnPlacementQuestion = z
     error: 'Нужен текст для чтения',
   })
 
-export const LearnPlacementBank = z
-  .array(LearnPlacementQuestion)
-  .min(1)
-  .superRefine((bank, ctx) => {
-    const ids = new Set<string>()
-    for (const [index, question] of bank.entries()) {
-      if (ids.has(question.id)) {
-        ctx.addIssue({ code: 'custom', path: [index, 'id'], message: 'Ключ вопроса повторяется' })
-      }
-      ids.add(question.id)
+export const LearnPlacementQuestions = z.array(LearnPlacementQuestion).superRefine((bank, ctx) => {
+  const ids = new Set<string>()
+  for (const [index, question] of bank.entries()) {
+    if (ids.has(question.id)) {
+      ctx.addIssue({ code: 'custom', path: [index, 'id'], message: 'Ключ вопроса повторяется' })
     }
-  })
+    ids.add(question.id)
+  }
+})
+export const LearnPlacementBank = LearnPlacementQuestions.min(1)
 export type LearnPlacementBank = z.infer<typeof LearnPlacementBank>

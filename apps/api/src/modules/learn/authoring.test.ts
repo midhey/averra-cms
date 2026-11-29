@@ -1,0 +1,398 @@
+import { LearnCourse, type LearnLessonContent } from '@averra/schema'
+import { eq } from 'drizzle-orm'
+import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { learnAttempts, learnLessons, learnProgress, learnStudents } from '../../db/schema'
+import { createTestApi, type TestApi } from '../../testing'
+import { importLearnCourses } from './import'
+import { learnProgressRepo } from './progress-repo'
+
+const lesson = (title: string): LearnLessonContent => ({
+  title,
+  blocks: [
+    {
+      id: 'task',
+      type: 'exercise',
+      props: {
+        id: 'answer',
+        type: 'choice',
+        prompt: 'I ___ ready.',
+        options: ['am', 'is'],
+        answer: 0,
+      },
+    },
+  ],
+})
+const course = { title: 'Английский', description: '', exerciseSets: ['basic'] }
+const unit = { title: 'Начало', description: '' }
+const question = {
+  id: 'q1',
+  level: 'A1',
+  skill: 'grammar',
+  prompt: 'I ___ a student.',
+  options: ['am', 'is', 'are'],
+  answer: 0,
+}
+
+describe('авторинг курсов', () => {
+  let api: TestApi
+  let root: string
+  let owner: Record<string, string>
+  let editor: Record<string, string>
+  let client: Record<string, string>
+
+  beforeAll(async () => {
+    api = await createTestApi({ learnEnabled: true })
+    root = `/api/sites/${api.demoSiteId}/learn/courses`
+    owner = (await api.loginAs('owner')).headers
+    editor = (await api.loginAs('editor')).headers
+    client = (await api.loginAs('client')).headers
+  })
+
+  afterAll(async () => api?.close())
+
+  function request(path: string, method = 'GET', body?: unknown, who = owner) {
+    const headers = new Headers(who)
+    if (body !== undefined) headers.set('content-type', 'application/json')
+    return api.app.request(`${root}${path}`, {
+      method,
+      headers,
+      body: body === undefined ? undefined : JSON.stringify(body),
+    })
+  }
+
+  async function create(slug: string, who = owner) {
+    expect((await request('', 'POST', { slug, content: course }, who)).status).toBe(201)
+    expect(
+      (await request(`/${slug}/units`, 'POST', { id: 'first', content: unit }, who)).status,
+    ).toBe(201)
+    expect(
+      (await request(`/${slug}/units/first`, 'PUT', { content: unit, access: 'free' }, who)).status,
+    ).toBe(200)
+  }
+
+  const publicCourse = (slug: string, subpath = '') =>
+    api.app.request(`/api/learn/app/courses/${slug}${subpath}`)
+
+  it('отделяет черновики, публикует на трёх уровнях и возвращает исторический снимок в черновик', async () => {
+    const slug = 'history'
+    await create(slug)
+    expect(
+      (
+        await request(
+          `/${slug}/units/first/lessons`,
+          'POST',
+          { id: 'idea', content: lesson('Первая версия') },
+          editor,
+        )
+      ).status,
+    ).toBe(201)
+    expect((await request(`/${slug}/placement`, 'PUT', { questions: [question] })).status).toBe(200)
+    expect((await request(`/${slug}/lessons/idea/publish`, 'POST', undefined, editor)).status).toBe(
+      200,
+    )
+    expect((await publicCourse(slug)).status).toBe(404)
+    expect((await request(`/${slug}/publish`, 'POST', undefined, client)).status).toBe(200)
+    expect(await (await publicCourse(slug, '/lessons/idea')).json()).toMatchObject({
+      title: 'Первая версия',
+    })
+    expect(await (await publicCourse(slug, '/placement')).json()).toEqual({ questions: [question] })
+
+    const lessonPath = `/${slug}/lessons/idea`
+    const unitPath = `/${slug}/units/first`
+    async function firstRevision(path: string) {
+      return (await request(`${path}/revisions`)).json() as Promise<
+        { id: string; version: number; author: string | null }[]
+      >
+    }
+    const [oldLesson] = await firstRevision(lessonPath)
+    const [oldUnit] = await firstRevision(unitPath)
+    const [oldCourse] = await firstRevision(`/${slug}`)
+    if (!oldLesson || !oldUnit || !oldCourse) throw new Error('Нет опубликованной версии')
+    expect(oldLesson).toMatchObject({ version: 1, author: 'Тестовый editor' })
+    expect(await (await request(`${unitPath}/revisions/${oldUnit.id}`)).json()).toMatchObject({
+      content: { type: 'unit', access: 'free' },
+    })
+
+    expect(
+      (await request(lessonPath, 'PUT', { content: lesson('Вторая версия') }, editor)).status,
+    ).toBe(200)
+    expect(
+      (
+        await request(unitPath, 'PUT', {
+          content: { ...unit, title: 'Изменённый юнит' },
+          access: 'free',
+        })
+      ).status,
+    ).toBe(200)
+    expect(
+      (await request(`/${slug}`, 'PUT', { content: { ...course, title: 'Новое название курса' } }))
+        .status,
+    ).toBe(200)
+    expect((await request(`/${slug}/placement`, 'PUT', { questions: [] })).status).toBe(200)
+    expect(await (await publicCourse(slug, '/lessons/idea')).json()).toMatchObject({
+      title: 'Первая версия',
+    })
+    expect((await request(`${unitPath}/publish`, 'POST')).status).toBe(200)
+    expect(await (await publicCourse(slug)).json()).toMatchObject({
+      title: course.title,
+      units: [{ title: 'Изменённый юнит', lessons: [{ title: 'Вторая версия' }] }],
+    })
+    expect((await publicCourse(slug, '/placement')).status).toBe(200)
+
+    expect((await request(`/${slug}/publish`, 'POST')).status).toBe(200)
+    expect((await publicCourse(slug, '/placement')).status).toBe(404)
+    expect(
+      (await request(`${lessonPath}/revisions/${oldCourse.id}/restore`, 'POST', undefined, editor))
+        .status,
+    ).toBe(404)
+    expect(
+      (await request(`${lessonPath}/revisions/${oldLesson.id}/restore`, 'POST', undefined, editor))
+        .status,
+    ).toBe(200)
+    expect((await request(`${unitPath}/revisions/${oldUnit.id}/restore`, 'POST')).status).toBe(200)
+    expect((await request(`/${slug}/revisions/${oldCourse.id}/restore`, 'POST')).status).toBe(200)
+    expect(await (await request(lessonPath, 'GET', undefined, editor)).json()).toMatchObject({
+      draft: { title: 'Первая версия' },
+      published: { title: 'Вторая версия' },
+    })
+    expect(await (await request(`/${slug}`)).json()).toMatchObject({
+      draft: { title: course.title },
+      published: { title: 'Новое название курса' },
+      units: [{ draft: unit, published: { title: 'Изменённый юнит' } }],
+    })
+    expect(await (await request(`/${slug}/placement`)).json()).toEqual({
+      draft: [question],
+      published: null,
+    })
+    expect((await request(`/${slug}/publish`, 'POST')).status).toBe(200)
+    expect((await request(`/${slug}/publish`, 'POST')).status).toBe(200)
+    expect((await firstRevision(lessonPath)).map(({ version }) => version)).toEqual([3, 2, 1])
+    expect(await (await publicCourse(slug, '/placement')).json()).toEqual({ questions: [question] })
+  })
+
+  it('возвращает пути полей и проверяет наборы упражнений до публикации', async () => {
+    const slug = 'validation'
+    await create(slug, client)
+    const createLesson = `/${slug}/units/first/lessons`
+    const invalid = await request(createLesson, 'POST', {
+      id: 'question',
+      content: {
+        title: 'Неверный вариант',
+        blocks: [
+          {
+            id: 'q',
+            type: 'exercise',
+            props: { id: 'q', type: 'choice', prompt: 'Выбери', options: ['A', 'B'], answer: 2 },
+          },
+        ],
+      },
+    })
+    expect(invalid.status).toBe(400)
+    expect(await invalid.json()).toMatchObject({
+      error: { issues: [{ path: 'content.blocks.0.props.answer' }] },
+    })
+    const speaking = {
+      title: 'Произношение',
+      blocks: [
+        {
+          id: 'say',
+          type: 'exercise',
+          props: { id: 'speak', type: 'speak', phrase: 'I am ready.' },
+        },
+      ],
+    }
+    const set = await request(createLesson, 'POST', { id: 'speaking', content: speaking })
+    expect(set.status).toBe(409)
+    expect(await set.json()).toMatchObject({
+      error: { issues: [{ path: 'content.blocks.0.props.type' }] },
+    })
+    expect((await request(`/${slug}/publish`, 'POST')).status).toBe(200)
+    expect(
+      (
+        await request(`/${slug}`, 'PUT', {
+          content: { ...course, exerciseSets: ['basic', 'language'] },
+        })
+      ).status,
+    ).toBe(200)
+    expect(
+      (await request(createLesson, 'POST', { id: 'speaking', content: speaking }, editor)).status,
+    ).toBe(201)
+    expect(
+      (await request(`/${slug}/lessons/speaking/publish`, 'POST', undefined, editor)).status,
+    ).toBe(409)
+    expect((await request(`/${slug}/publish`, 'POST')).status).toBe(200)
+    expect((await publicCourse(slug, '/lessons/speaking')).status).toBe(200)
+  })
+
+  it('держит порядок и доступ в черновике, сохраняет прогресс и историю при удалении', async () => {
+    const slug = 'ordering'
+    await create(slug)
+    expect(
+      (
+        await request(`/${slug}/units`, 'POST', {
+          id: 'second',
+          content: { ...unit, title: 'Дальше' },
+        })
+      ).status,
+    ).toBe(201)
+    for (const id of ['one', 'two']) {
+      expect(
+        (await request(`/${slug}/units/first/lessons`, 'POST', { id, content: lesson(id) })).status,
+      ).toBe(201)
+    }
+    expect((await request(`/${slug}/publish`, 'POST')).status).toBe(200)
+    expect((await request(`/${slug}/unit-order`, 'PUT', { ids: ['second'] })).status).toBe(409)
+    expect((await request(`/${slug}/unit-order`, 'PUT', { ids: ['second', 'first'] })).status).toBe(
+      200,
+    )
+    expect(
+      (await request(`/${slug}/units/first/lesson-order`, 'PUT', { ids: ['two', 'one'] })).status,
+    ).toBe(200)
+    expect(
+      (await request(`/${slug}/units/first`, 'PUT', { content: unit, access: 'locked' })).status,
+    ).toBe(200)
+    expect(await (await request(`/${slug}`)).json()).toMatchObject({
+      units: [
+        { key: 'second' },
+        { key: 'first', lessons: [{ id: 'two', effectiveDraftAccess: 'locked' }, { id: 'one' }] },
+      ],
+    })
+    expect(await (await publicCourse(slug)).json()).toMatchObject({
+      units: [
+        { id: 'first', lessons: [{ id: 'one', access: 'free' }, { id: 'two' }] },
+        { id: 'second' },
+      ],
+    })
+    expect((await request(`/${slug}/units/first/publish`, 'POST')).status).toBe(200)
+    expect(await (await publicCourse(slug)).json()).toMatchObject({
+      units: [
+        { id: 'first', lessons: [{ id: 'two', access: 'locked' }, { id: 'one' }] },
+        { id: 'second' },
+      ],
+    })
+    expect((await publicCourse(slug, '/lessons/one')).status).toBe(403)
+    expect((await request(`/${slug}/lessons/one/access`, 'PUT', { access: 'free' })).status).toBe(
+      200,
+    )
+    expect((await request(`/${slug}/lessons/one/publish`, 'POST')).status).toBe(200)
+    expect((await publicCourse(slug, '/lessons/one')).status).toBe(200)
+    expect(
+      (await request(`/${slug}/lessons/one/access`, 'PUT', { access: 'inherit' })).status,
+    ).toBe(200)
+    expect((await request(`/${slug}/publish`, 'POST')).status).toBe(200)
+    expect((await publicCourse(slug, '/lessons/one')).status).toBe(403)
+    expect(await (await publicCourse(slug)).json()).toMatchObject({
+      units: [{ id: 'second' }, { id: 'first' }],
+    })
+
+    const now = new Date()
+    const [student] = await api.db
+      .insert(learnStudents)
+      .values({
+        siteId: api.demoSiteId,
+        email: 'history@example.test',
+        name: 'Ученик',
+        consentAt: now,
+        consentText: 'Согласие',
+        consentPolicyUrl: 'https://example.test/privacy',
+      })
+      .returning()
+    const [stored] = await api.db.select().from(learnLessons).where(eq(learnLessons.key, 'one'))
+    if (!student || !stored) throw new Error('Нет данных для проверки прогресса')
+    await api.db
+      .insert(learnProgress)
+      .values({ studentId: student.id, lessonId: stored.id, score: 1, completedAt: '2026-11-29' })
+    await api.db.insert(learnAttempts).values({
+      studentId: student.id,
+      lessonId: stored.id,
+      id: crypto.randomUUID(),
+      exercise: 'answer',
+      answer: 0,
+      correct: true,
+      answeredAt: now,
+    })
+
+    expect((await request(`/${slug}/lessons/two`, 'DELETE')).status).toBe(200)
+    expect((await request(`/${slug}/units/first`, 'DELETE')).status).toBe(200)
+    expect((await request(`/${slug}/lessons/one/publish`, 'POST')).status).toBe(404)
+    expect((await request(`/${slug}/units`, 'POST', { id: 'first', content: unit })).status).toBe(
+      409,
+    )
+    await importLearnCourses(api.db, api.demoSiteId, [
+      LearnCourse.parse({
+        slug,
+        content: course,
+        units: [
+          {
+            id: 'first',
+            content: unit,
+            access: 'free',
+            lessons: [{ id: 'one', content: lesson('Импорт') }],
+          },
+        ],
+      }),
+    ])
+    expect((await publicCourse(slug, '/lessons/one')).status).toBe(404)
+    expect(await (await request(`/${slug}`)).json()).toMatchObject({ units: [{ key: 'second' }] })
+    expect(await (await request(`/${slug}/lessons/one/revisions`)).json()).toMatchObject([
+      { version: 4 },
+      { version: 3 },
+      { version: 2 },
+      { version: 1 },
+    ])
+    const saved = await learnProgressRepo(api.db, 30).export(api.demoSiteId, student.id, now)
+    expect(saved?.state.courses[slug]?.lessons.one).toEqual({ score: 1, completedAt: '2026-11-29' })
+    expect(saved?.attempts).toMatchObject([{ lesson: 'one', exercise: 'answer', correct: true }])
+  })
+
+  it('разделяет права редактора, администратора и токена с полными правами на страницы', async () => {
+    const slug = 'rights'
+    await create(slug)
+    const { token } = await api.createToken(api.demoSiteId, 'Автор', {
+      publish: true,
+      delete: true,
+    })
+    const bearer = { authorization: `Bearer ${token}` }
+    const lessonPath = `/${slug}/lessons/idea`
+    expect(
+      (
+        await request(
+          `/${slug}/units/first/lessons`,
+          'POST',
+          { id: 'idea', content: lesson('Черновик') },
+          bearer,
+        )
+      ).status,
+    ).toBe(201)
+    expect((await request(lessonPath, 'GET', undefined, bearer)).status).toBe(200)
+    expect(
+      (await request(lessonPath, 'PUT', { content: lesson('Правка токена') }, bearer)).status,
+    ).toBe(200)
+    expect(
+      (await request(`/${slug}/units`, 'POST', { id: 'from-token', content: unit }, bearer)).status,
+    ).toBe(201)
+    expect(
+      (await request(`/${slug}/units`, 'POST', { id: 'no', content: unit }, editor)).status,
+    ).toBe(403)
+    expect((await request('', 'POST', { slug: 'no', content: course }, editor)).status).toBe(403)
+    for (const who of [editor, bearer]) {
+      expect((await request(`/${slug}/publish`, 'POST', undefined, who)).status).toBe(403)
+      expect((await request(`/${slug}/units/first/publish`, 'POST', undefined, who)).status).toBe(
+        403,
+      )
+      expect((await request(lessonPath, 'DELETE', undefined, who)).status).toBe(403)
+      expect((await request(`${lessonPath}/access`, 'PUT', { access: 'free' }, who)).status).toBe(
+        403,
+      )
+    }
+    expect((await request(`${lessonPath}/publish`, 'POST', undefined, bearer)).status).toBe(403)
+    expect((await request(`${lessonPath}/publish`, 'POST', undefined, editor)).status).toBe(200)
+    expect((await request(`/${slug}/publish`, 'POST', undefined, client)).status).toBe(200)
+    const learn = root.replace('/courses', '')
+    expect((await api.app.request(`${learn}/students`, { headers: bearer })).status).toBe(403)
+    const foreign = await api.createSite()
+    expect(
+      (await api.app.request(root.replace(api.demoSiteId, foreign), { headers: bearer })).status,
+    ).toBe(404)
+  })
+})

@@ -29,6 +29,7 @@ type AddBlockDialogProps = {
   after: string | null
   /** Блоки каталога: редактор — встроенные и свои блоки сайта, витрина — свои примеры */
   entries?: readonly CatalogEntry[]
+  lesson?: boolean
 }
 
 /**
@@ -42,6 +43,7 @@ export function AddBlockDialog({
   onPick,
   after,
   entries = catalog,
+  lesson,
 }: AddBlockDialogProps) {
   const [query, setQuery] = useState('')
   const [section, setSection] = useState<CatalogSection>('all')
@@ -71,7 +73,9 @@ export function AddBlockDialog({
       size="wide"
       title="Добавить блок"
       description={
-        after === null ? 'Блок встанет в конец страницы.' : `Блок встанет после «${after}».`
+        after === null
+          ? `Блок встанет в конец ${lesson ? 'урока' : 'страницы'}.`
+          : `Блок встанет после «${after}».`
       }
     >
       <div className={styles.toolbar}>

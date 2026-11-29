@@ -1,21 +1,9 @@
 import { isDeepStrictEqual } from 'node:util'
-import type {
-  LearnCourse,
-  LearnLesson,
-  LearnPlacementBank,
-  LearnRevisionContent,
-  LearnUnit,
-} from '@averra/schema'
+import type { LearnCourse, LearnLesson, LearnPlacementBank, LearnUnit } from '@averra/schema'
 import { and, eq } from 'drizzle-orm'
 import type { Db } from '../../db/client'
-import {
-  learnCourses,
-  learnLessons,
-  learnPlacement,
-  learnRevisions,
-  learnUnits,
-  sites,
-} from '../../db/schema'
+import { learnCourses, learnLessons, learnPlacement, learnUnits, sites } from '../../db/schema'
+import { recordLearnRevision, recordLearnUnitRevision } from './authoring-repo'
 
 export type LearnImportCourse = LearnCourse & { placement?: LearnPlacementBank }
 type Tx = Parameters<Parameters<Db['transaction']>[0]>[0]
@@ -29,6 +17,7 @@ async function saveCourse(tx: Tx, siteId: string, position: number, course: Lear
     .select()
     .from(learnCourses)
     .where(and(eq(learnCourses.siteId, siteId), eq(learnCourses.slug, slug)))
+    .for('update')
   const changed =
     !prior || prior.position !== position || !isDeepStrictEqual(prior.published, content)
   if (prior && !changed && isDeepStrictEqual(prior.draft, content)) return prior.id
@@ -42,7 +31,12 @@ async function saveCourse(tx: Tx, siteId: string, position: number, course: Lear
     .returning({ id: learnCourses.id })
   if (!saved) throw new Error('База не вернула сохранённый курс')
   if (changed)
-    await recordRevision(tx, saved.id, null, version, { type: 'course', position, content })
+    await recordLearnRevision(tx, saved.id, null, version, {
+      type: 'course',
+      position,
+      content,
+      placement: course.placement,
+    })
   return saved.id
 }
 
@@ -54,21 +48,44 @@ async function saveUnit(
   prior?: UnitRow,
 ) {
   const { content, access, id: key } = unit
+  const changed =
+    !prior ||
+    prior.version === 0 ||
+    prior.position !== position ||
+    prior.access !== access ||
+    !isDeepStrictEqual(prior.published, content)
   if (
-    prior?.position === position &&
-    prior.access === access &&
-    isDeepStrictEqual(prior.published, content) &&
+    prior &&
+    !changed &&
+    prior.draftPosition === null &&
+    prior.draftAccess === null &&
     isDeepStrictEqual(prior.draft, content)
   )
     return prior.id
 
-  const snapshot = { position, access, draft: content, published: content }
+  const version = (prior?.version ?? 0) + Number(changed)
+  const snapshot = {
+    position,
+    access,
+    draft: content,
+    published: content,
+    draftPosition: null,
+    draftAccess: null,
+    version,
+  }
   const [saved] = await tx
     .insert(learnUnits)
     .values({ courseId, key, ...snapshot })
     .onConflictDoUpdate({ target: [learnUnits.courseId, learnUnits.key], set: snapshot })
     .returning({ id: learnUnits.id })
   if (!saved) throw new Error('База не вернула сохранённый юнит')
+  if (changed)
+    await recordLearnUnitRevision(tx, saved.id, version, {
+      type: 'unit',
+      position,
+      access,
+      content,
+    })
   return saved.id
 }
 
@@ -88,7 +105,14 @@ async function saveLesson(
     prior.position !== position ||
     prior.access !== access ||
     !isDeepStrictEqual(prior.published, content)
-  if (prior && !changed && isDeepStrictEqual(prior.draft, content)) return
+  if (
+    prior &&
+    !changed &&
+    prior.draftPosition === null &&
+    prior.draftAccess === null &&
+    isDeepStrictEqual(prior.draft, content)
+  )
+    return
 
   const version = (prior?.version ?? 0) + Number(changed)
   const snapshot = {
@@ -97,6 +121,8 @@ async function saveLesson(
     draft: content,
     published: content,
     access,
+    draftPosition: null,
+    draftAccess: null,
     version,
   }
   const [saved] = await tx
@@ -106,25 +132,13 @@ async function saveLesson(
     .returning({ id: learnLessons.id })
   if (!saved) throw new Error('База не вернула сохранённый урок')
   if (changed)
-    await recordRevision(tx, courseId, saved.id, version, {
+    await recordLearnRevision(tx, courseId, saved.id, version, {
       type: 'lesson',
       position,
       unitId: unit.key,
       access,
       content,
     })
-}
-
-async function recordRevision(
-  tx: Tx,
-  courseId: string,
-  lessonId: string | null,
-  version: number,
-  content: LearnRevisionContent,
-) {
-  await tx
-    .insert(learnRevisions)
-    .values({ courseId, lessonId, version, title: content.content.title, content })
 }
 
 async function savePlacement(tx: Tx, courseId: string, questions: LearnPlacementBank) {
@@ -169,16 +183,13 @@ export async function importLearnCourses(
       let lessonCount = 0
       let exerciseCount = 0
       for (const [unitPosition, unit] of course.units.entries()) {
-        const id = await saveUnit(tx, courseId, unitPosition, unit, unitsByKey.get(unit.id))
+        const oldUnit = unitsByKey.get(unit.id)
+        if (oldUnit?.archivedAt) continue
+        const id = await saveUnit(tx, courseId, unitPosition, unit, oldUnit)
         for (const [lessonPosition, lesson] of unit.lessons.entries()) {
-          await saveLesson(
-            tx,
-            courseId,
-            { id, key: unit.id },
-            lessonPosition,
-            lesson,
-            lessonsByKey.get(lesson.id),
-          )
+          const oldLesson = lessonsByKey.get(lesson.id)
+          if (oldLesson?.archivedAt) continue
+          await saveLesson(tx, courseId, { id, key: unit.id }, lessonPosition, lesson, oldLesson)
           lessonCount++
           exerciseCount += lesson.content.blocks.filter((block) => block.type === 'exercise').length
         }

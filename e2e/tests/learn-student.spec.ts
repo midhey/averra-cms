@@ -73,3 +73,98 @@ test('прогресс ученика виден на втором устрой�
     await owner.close()
   }
 })
+
+test('автор публикует урок из админки, ученик видит урок и замок после закрытия юнита', async ({
+  page,
+  browser,
+}) => {
+  const suffix = Date.now()
+  const unitId = `authoring-${suffix}`
+  const unitTitle = 'Практика перед встречей'
+  const lessonTitle = 'Как сказать, что всё готово'
+  const courseTitle = 'Английский для начинающих'
+  const owner = await browser.newContext({
+    baseURL: urls.admin,
+    storageState: fileURLToPath(ownerStateFile),
+  })
+  const admin = await owner.newPage()
+
+  async function editUnitAccess(access: 'free' | 'locked') {
+    await admin.getByRole('button', { name: `Настройки юнита «${unitTitle}»` }).click()
+    const settings = admin.getByRole('dialog', { name: 'Настройки юнита' })
+    await settings.getByLabel('Доступ к юниту').selectOption(access)
+    await settings.getByRole('button', { name: 'Сохранить черновик' }).click()
+    await expect(settings).toBeHidden()
+    await admin.getByRole('button', { name: `Опубликовать юнит «${unitTitle}»` }).click()
+    const confirm = admin.getByRole('alertdialog')
+    await confirm.getByRole('button', { name: 'Опубликовать юнит' }).click()
+    await expect(admin.getByText('Изменения сохранены.')).toBeVisible()
+  }
+
+  try {
+    await admin.goto('/')
+    await admin.getByRole('link', { name: 'Курсы', exact: true }).click()
+    await admin.getByRole('link', { name: courseTitle, exact: true }).click()
+    await admin.getByRole('button', { name: 'Добавить юнит', exact: true }).click()
+    const newUnit = admin.getByRole('dialog', { name: 'Добавить юнит' })
+    await newUnit.getByLabel('Ключ юнита').fill(unitId)
+    await newUnit.getByLabel('Название юнита').fill(unitTitle)
+    await newUnit.getByRole('button', { name: 'Создать юнит' }).click()
+    await expect(newUnit).toBeHidden()
+    await editUnitAccess('free')
+
+    await admin.getByRole('button', { name: unitTitle, exact: true }).click()
+    await admin.getByRole('button', { name: 'Добавить урок', exact: true }).click()
+    const newLesson = admin.getByRole('dialog', { name: 'Добавить урок' })
+    await newLesson.getByLabel('Ключ урока').fill(`meeting-${suffix}`)
+    await newLesson.getByLabel('Название урока').fill(lessonTitle)
+    await newLesson.getByRole('button', { name: 'Создать черновик урока' }).click()
+    await expect(admin.getByRole('heading', { name: lessonTitle })).toBeVisible()
+
+    for (const type of [/^Выбор ответа/, /^Заполнить пропуск/]) {
+      await admin.getByRole('button', { name: 'Добавить блок' }).click()
+      await admin
+        .getByRole('dialog', { name: 'Добавить блок' })
+        .getByRole('button', { name: type })
+        .click()
+    }
+    await admin.getByLabel('Задание', { exact: true }).fill('I ___ here.')
+    await admin.getByRole('button', { name: 'Предпросмотр' }).click()
+    const preview = admin.getByRole('dialog', { name: 'Предпросмотр урока' })
+    await expect(preview.getByRole('heading', { name: lessonTitle })).toBeVisible()
+    await preview.getByRole('radio', { name: 'am', exact: true }).check()
+    await preview.getByRole('button', { name: 'Проверить', exact: true }).first().click()
+    await expect(preview.getByText('Верно.', { exact: true })).toBeVisible()
+    await preview.getByRole('button', { name: 'Закрыть' }).click()
+    await admin.getByRole('button', { name: 'Опубликовать урок' }).click()
+    await expect(admin.getByText('Урок опубликован.')).toBeVisible()
+
+    await enterLearn(page, `learn-authoring-${suffix}@e2e.test`)
+    await page.getByRole('link', { name: 'Курсы', exact: true }).click()
+    await page.getByRole('link', { name: courseTitle, exact: true }).click()
+    await page.getByRole('link', { name: lessonTitle, exact: true }).click()
+    await expect(page.getByRole('heading', { name: lessonTitle })).toBeVisible()
+    await expect(page.getByRole('textbox', { name: 'Пропущенное слово' })).toBeVisible()
+
+    await admin.getByRole('link', { name: 'К оглавлению курса' }).click()
+    await editUnitAccess('locked')
+    // Из урока к оглавлению ведёт ссылка курса в «хлебных крошках»
+    await page.getByRole('link', { name: courseTitle, exact: true }).click()
+    await page.reload()
+    await page.getByRole('link', { name: new RegExp(`${lessonTitle}.*Закрыт`) }).click()
+    await expect(page.getByText('Урок откроется, когда преподаватель даст доступ.')).toBeVisible()
+  } finally {
+    try {
+      const site = await owner.request.get('/api/site')
+      expect(site.ok()).toBe(true)
+      const { id } = await site.json()
+      const removed = await owner.request.delete(
+        `/api/sites/${id}/learn/courses/e2e-english/units/${unitId}`,
+        { headers: { origin: urls.admin } },
+      )
+      expect([200, 404]).toContain(removed.status())
+    } finally {
+      await owner.close()
+    }
+  }
+})

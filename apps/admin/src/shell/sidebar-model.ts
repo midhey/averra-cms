@@ -2,6 +2,7 @@ import { roleLabels } from '@averra/schema'
 import {
   canDefineBlocks,
   canEditHeader,
+  canEditLessons,
   canEditSeo,
   canEditTheme,
   canManageStudents,
@@ -21,6 +22,7 @@ export type SiteSectionId =
   | 'header'
   | 'media'
   | 'leads'
+  | 'courses'
   | 'students'
   | 'notifications'
   | 'seo'
@@ -41,7 +43,12 @@ export type SiteSection = {
  * «Тема» — только владельцу. Редактору — страницы, медиатека и настройки сайта. Инструменты
  * разработчика сайта — отдельной группой, см. devSections
  */
-type SiteNavigation = { access: SiteAccess; newLeads: number | null; studentCount?: number }
+type SiteNavigation = {
+  access: SiteAccess
+  newLeads: number | null
+  learnEnabled?: boolean
+  studentCount?: number
+}
 
 export function siteSections(site: SiteNavigation): SiteSection[] {
   const sections: SiteSection[] = [
@@ -51,6 +58,9 @@ export function siteSections(site: SiteNavigation): SiteSection[] {
   ]
   if (canSeeLeads(site.access) && site.newLeads !== null) {
     sections.push({ id: 'leads', label: 'Заявки', icon: 'leads', badge: site.newLeads })
+  }
+  if (site.learnEnabled && canEditLessons(site.access)) {
+    sections.push({ id: 'courses', label: 'Курсы', icon: 'book' })
   }
   if (canManageStudents(site.access) && site.studentCount !== undefined) {
     sections.push({ id: 'students', label: 'Ученики', icon: 'user' })
@@ -73,6 +83,7 @@ const groupOf: Record<SiteSectionId, string> = {
   pages: 'Контент',
   media: 'Контент',
   leads: 'Контент',
+  courses: 'Контент',
   students: 'Контент',
   theme: 'Оформление',
   header: 'Оформление',

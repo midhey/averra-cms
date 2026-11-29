@@ -136,6 +136,7 @@ export function sitesRoutes({
               ? await setupChecklist(db, found, smtpReady(), siteUrl)
               : null,
           newLeads: seesLeads ? await leads.countNew(siteId) : null,
+          ...(learnEnabled && c.var.actor.kind === 'user' ? { learnEnabled: true } : {}),
           ...(seesStudents ? { studentCount: await learnStudentsRepo(db).count(siteId) } : {}),
         })
       })

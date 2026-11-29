@@ -14,6 +14,7 @@ type DraftActionBarProps = {
   status?: { tone: StatusTone; text: string }
   saveLabel?: string
   publishLabel?: string
+  showPublish?: boolean
   /**
    * Сохранение — кнопка отправки формы: Enter в полях тоже сохраняет. Без формы — по нажатию
    */
@@ -34,6 +35,7 @@ export function DraftActionBar({
   status,
   saveLabel = 'Сохранить',
   publishLabel = 'Опубликовать',
+  showPublish = true,
   submitSave = false,
   note,
   children,
@@ -62,16 +64,18 @@ export function DraftActionBar({
         >
           {saveLabel}
         </Button>
-        <Button
-          variant="primary"
-          loading={publishing}
-          aria-disabled={pending || (!unsaved && !unpublished) ? true : undefined}
-          onClick={() => {
-            if (!pending && (unsaved || unpublished)) void draft.publish()
-          }}
-        >
-          {publishLabel}
-        </Button>
+        {showPublish && (
+          <Button
+            variant="primary"
+            loading={publishing}
+            aria-disabled={pending || (!unsaved && !unpublished) ? true : undefined}
+            onClick={() => {
+              if (!pending && (unsaved || unpublished)) void draft.publish()
+            }}
+          >
+            {publishLabel}
+          </Button>
+        )}
         {status && (
           <StatusPill tone={status.tone} appearance="dot">
             {status.text}

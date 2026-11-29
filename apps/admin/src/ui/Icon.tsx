@@ -19,6 +19,11 @@ const icons = {
       <path d="M6.5 9h5M6.5 12h5" />
     </>
   ),
+  book: (
+    <path d="M2.5 4C5 3 7 3.5 9 5c2-1.5 4-2 6.5-1v10c-2.5-1-4.5-.5-6.5 1-2-1.5-4-2-6.5-1zM9 5v10" />
+  ),
+  lock: <path d="M5.5 8V6a3.5 3.5 0 0 1 7 0v2M4 8h10v7H4zM9 11v1" />,
+  unlock: <path d="M5.5 8V6a3.5 3.5 0 0 1 6.7-1.4M4 8h10v7H4zM9 11v1" />,
   media: (
     <>
       <rect x="2.5" y="3.5" width="13" height="11" rx="1.5" />

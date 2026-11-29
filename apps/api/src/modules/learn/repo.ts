@@ -1,4 +1,9 @@
-import { type LearnAccess, type LearnUnitContent, learnLessonAccess } from '@averra/schema'
+import {
+  type LearnAccess,
+  type LearnLessonAccess,
+  type LearnUnitContent,
+  learnLessonAccess,
+} from '@averra/schema'
 import { and, asc, desc, eq, exists, gt, isNotNull, isNull, or, sql } from 'drizzle-orm'
 import type { Db } from '../../db/client'
 import {
@@ -7,11 +12,12 @@ import {
   learnLessons,
   learnPlacement,
   learnRevisions,
+  learnUnitRevisions,
   learnUnits,
   users,
 } from '../../db/schema'
 
-const courseIs = (siteId: string, slug: string) =>
+export const courseIs = (siteId: string, slug: string) =>
   and(eq(learnCourses.siteId, siteId), eq(learnCourses.slug, slug))
 const publishedCourseIs = (siteId: string, slug: string) =>
   and(courseIs(siteId, slug), isNotNull(learnCourses.published))
@@ -23,6 +29,24 @@ const hasPlacement = isNotNull(learnPlacement.published).mapWith(Boolean)
 const effectiveAccess = sql<LearnAccess>`coalesce(${learnLessons.access}, ${learnUnits.access})`
 const publishedTitle = sql<string>`${learnLessons.published}->>'title'`
 const publishedTopic = sql<string | null>`${learnLessons.published}->>'topic'`
+
+export function draftLessonAccess({
+  access,
+  draftAccess,
+}: {
+  access: LearnAccess | null
+  draftAccess: LearnLessonAccess | null
+}) {
+  return draftAccess === 'inherit' ? null : (draftAccess ?? access)
+}
+
+const unitRevisionSummary = {
+  id: learnUnitRevisions.id,
+  version: learnUnitRevisions.version,
+  title: learnUnitRevisions.title,
+  publishedAt: learnUnitRevisions.publishedAt,
+  author: users.name,
+}
 
 type UnitOutline = LearnUnitContent & {
   id: string
@@ -170,8 +194,11 @@ export function learnRepo(db: Db) {
       const units = await db
         .select()
         .from(learnUnits)
-        .where(eq(learnUnits.courseId, course.id))
-        .orderBy(asc(learnUnits.position), asc(learnUnits.key))
+        .where(and(eq(learnUnits.courseId, course.id), isNull(learnUnits.archivedAt)))
+        .orderBy(
+          asc(sql`coalesce(${learnUnits.draftPosition}, ${learnUnits.position})`),
+          asc(learnUnits.key),
+        )
       const rows = await db
         .select({
           unitId: learnLessons.unitId,
@@ -179,11 +206,20 @@ export function learnRepo(db: Db) {
           position: learnLessons.position,
           title: sql<string>`${learnLessons.draft}->>'title'`,
           access: learnLessons.access,
+          draftAccess: learnLessons.draftAccess,
+          draftPosition: learnLessons.draftPosition,
+          hasChanges:
+            sql<boolean>`(${learnLessons.draft} IS DISTINCT FROM ${learnLessons.published})`.mapWith(
+              Boolean,
+            ),
           published: isNotNull(learnLessons.published).mapWith(Boolean),
         })
         .from(learnLessons)
-        .where(eq(learnLessons.courseId, course.id))
-        .orderBy(asc(learnLessons.position), asc(learnLessons.key))
+        .where(and(eq(learnLessons.courseId, course.id), isNull(learnLessons.archivedAt)))
+        .orderBy(
+          asc(sql`coalesce(${learnLessons.draftPosition}, ${learnLessons.position})`),
+          asc(learnLessons.key),
+        )
       const lessons = Map.groupBy(rows, (lesson) => lesson.unitId)
       return {
         ...course,
@@ -192,6 +228,10 @@ export function learnRepo(db: Db) {
           lessons: (lessons.get(unit.id) ?? []).map((lesson) => ({
             ...lesson,
             effectiveAccess: learnLessonAccess(unit.access, lesson.access),
+            effectiveDraftAccess: learnLessonAccess(
+              unit.draftAccess ?? unit.access,
+              draftLessonAccess(lesson),
+            ),
           })),
         })),
       }
@@ -207,7 +247,14 @@ export function learnRepo(db: Db) {
         .from(learnCourses)
         .innerJoin(learnUnits, unitOfCourse)
         .innerJoin(learnLessons, lessonOfUnit)
-        .where(and(courseIs(siteId, slug), eq(learnLessons.key, id)))
+        .where(
+          and(
+            courseIs(siteId, slug),
+            eq(learnLessons.key, id),
+            isNull(learnLessons.archivedAt),
+            isNull(learnUnits.archivedAt),
+          ),
+        )
       return row
     },
 
@@ -261,6 +308,35 @@ export function learnRepo(db: Db) {
         .leftJoin(learnLessons, eq(learnLessons.id, learnRevisions.lessonId))
         .leftJoin(users, eq(users.id, learnRevisions.publishedBy))
         .where(and(courseIs(siteId, slug), eq(learnRevisions.id, revisionId)))
+      return row
+    },
+
+    unitRevisions(siteId: string, slug: string, key: string) {
+      return db
+        .select(unitRevisionSummary)
+        .from(learnUnitRevisions)
+        .innerJoin(learnUnits, eq(learnUnits.id, learnUnitRevisions.unitId))
+        .innerJoin(learnCourses, unitOfCourse)
+        .leftJoin(users, eq(users.id, learnUnitRevisions.publishedBy))
+        .where(and(courseIs(siteId, slug), eq(learnUnits.key, key)))
+        .orderBy(desc(learnUnitRevisions.version))
+        .limit(100)
+    },
+
+    async unitRevision(siteId: string, slug: string, key: string, revisionId: string) {
+      const [row] = await db
+        .select({ ...unitRevisionSummary, content: learnUnitRevisions.content })
+        .from(learnUnitRevisions)
+        .innerJoin(learnUnits, eq(learnUnits.id, learnUnitRevisions.unitId))
+        .innerJoin(learnCourses, unitOfCourse)
+        .leftJoin(users, eq(users.id, learnUnitRevisions.publishedBy))
+        .where(
+          and(
+            courseIs(siteId, slug),
+            eq(learnUnits.key, key),
+            eq(learnUnitRevisions.id, revisionId),
+          ),
+        )
       return row
     },
   }

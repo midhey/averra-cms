@@ -1,0 +1,616 @@
+import { isDeepStrictEqual } from 'node:util'
+import {
+  type LearnCourseContent,
+  type LearnLessonAccess,
+  type LearnLessonContent,
+  type LearnPlacementBank,
+  LearnRevisionContent,
+  type LearnUnitContent,
+  LearnUnitRevisionContent,
+  learnExerciseSetIssues,
+} from '@averra/schema'
+import { and, eq, isNull } from 'drizzle-orm'
+import { notFound } from '../../auth/middleware'
+import type { Db } from '../../db/client'
+import {
+  learnCourses,
+  learnLessons,
+  learnPlacement,
+  learnRevisions,
+  learnUnitRevisions,
+  learnUnits,
+  sites,
+} from '../../db/schema'
+import { conflict, type Issue } from '../../errors'
+import { courseIs, draftLessonAccess } from './repo'
+
+type Tx = Parameters<Parameters<Db['transaction']>[0]>[0]
+type Course = typeof learnCourses.$inferSelect
+type Unit = typeof learnUnits.$inferSelect
+type Lesson = typeof learnLessons.$inferSelect
+type Scope = { type: 'course' } | { type: 'unit' | 'lesson'; id: string }
+
+const ok = { ok: true } as const
+const courseMissing = { status: 404, body: notFound('Курс не найден') } as const
+const unitMissing = { status: 404, body: notFound('Юнит не найден') } as const
+const lessonMissing = { status: 404, body: notFound('Урок не найден') } as const
+const revisionMissing = { status: 404, body: notFound('Версия не найдена') } as const
+const rejected = (message: string, issues: Issue[] = []) =>
+  ({ status: 409, body: conflict(message, issues) }) as const
+export type LearnWriteResult = typeof ok | typeof courseMissing | ReturnType<typeof rejected>
+
+const unitsOf = (courseId: string) =>
+  and(eq(learnUnits.courseId, courseId), isNull(learnUnits.archivedAt))
+const lessonsOf = (courseId: string) =>
+  and(eq(learnLessons.courseId, courseId), isNull(learnLessons.archivedAt))
+
+async function findUnit(tx: Tx, courseId: string, key: string) {
+  const [unit] = await tx
+    .select()
+    .from(learnUnits)
+    .where(and(unitsOf(courseId), eq(learnUnits.key, key)))
+  return unit
+}
+
+async function findLesson(tx: Tx, courseId: string, key: string) {
+  const [lesson] = await tx
+    .select()
+    .from(learnLessons)
+    .where(and(lessonsOf(courseId), eq(learnLessons.key, key)))
+  return lesson
+}
+
+function nextPosition(rows: { position: number; draftPosition?: number | null }[]) {
+  return 1 + rows.reduce((last, row) => Math.max(last, row.position, row.draftPosition ?? -1), -1)
+}
+
+function badOrder(rows: { key: string }[], ids: string[]) {
+  const keys = new Set(rows.map(({ key }) => key))
+  if (ids.length !== keys.size || ids.some((key) => !keys.has(key))) {
+    return rejected('Оглавление изменилось. Обновите его и повторите сортировку', [
+      { path: 'ids', message: 'Передайте все ключи из списка в новом порядке' },
+    ])
+  }
+}
+
+const moduleIssue = (course: LearnCourseContent, unit: LearnUnitContent): Issue[] =>
+  unit.moduleId && !course.modules.some(({ id }) => id === unit.moduleId)
+    ? [{ path: 'content.moduleId', message: `Модуль «${unit.moduleId}» не найден в курсе` }]
+    : []
+
+function draftLessonProblem(course: Course, content: LearnLessonContent) {
+  const issues = learnExerciseSetIssues(content, course.draft.exerciseSets)
+  if (issues.length) return rejected('Проверьте наборы упражнений курса', issues)
+}
+
+function revisionProblem(version: number, issues: { path: PropertyKey[]; message: string }[]) {
+  return rejected(
+    `Версия ${version} не подходит под нынешние схемы`,
+    issues.map(({ path, message }) => ({ path: path.map(String).join('.'), message })),
+  )
+}
+
+export async function recordLearnRevision(
+  tx: Tx,
+  courseId: string,
+  lessonId: string | null,
+  version: number,
+  content: LearnRevisionContent,
+  publishedBy?: string,
+) {
+  await tx
+    .insert(learnRevisions)
+    .values({ courseId, lessonId, version, title: content.content.title, content, publishedBy })
+}
+
+export async function recordLearnUnitRevision(
+  tx: Tx,
+  unitId: string,
+  version: number,
+  content: LearnUnitRevisionContent,
+  publishedBy?: string,
+) {
+  await tx
+    .insert(learnUnitRevisions)
+    .values({ unitId, version, title: content.content.title, content, publishedBy })
+}
+
+async function savePlacement(tx: Tx, courseId: string, questions: LearnPlacementBank) {
+  await tx
+    .insert(learnPlacement)
+    .values({ courseId, draft: questions })
+    .onConflictDoUpdate({
+      target: learnPlacement.courseId,
+      set: { draft: questions },
+    })
+}
+
+async function publishLesson(
+  tx: Tx,
+  lesson: Lesson,
+  unit: Unit,
+  publishOrder: boolean,
+  userId?: string,
+) {
+  const position = publishOrder ? (lesson.draftPosition ?? lesson.position) : lesson.position
+  const access = draftLessonAccess(lesson)
+  const changed =
+    position !== lesson.position ||
+    access !== lesson.access ||
+    !isDeepStrictEqual(lesson.draft, lesson.published)
+  if (!changed && lesson.draftAccess === null && (!publishOrder || lesson.draftPosition === null))
+    return false
+
+  const version = lesson.version + Number(changed)
+  await tx
+    .update(learnLessons)
+    .set({
+      position,
+      ...(publishOrder && { draftPosition: null }),
+      access,
+      draftAccess: null,
+      published: lesson.draft,
+      version,
+    })
+    .where(eq(learnLessons.id, lesson.id))
+  if (changed)
+    await recordLearnRevision(
+      tx,
+      lesson.courseId,
+      lesson.id,
+      version,
+      {
+        type: 'lesson',
+        position,
+        unitId: unit.key,
+        access,
+        content: lesson.draft,
+      },
+      userId,
+    )
+  return changed
+}
+
+async function publishUnit(
+  tx: Tx,
+  unit: Unit,
+  publishOrder: boolean,
+  lessonsChanged: boolean,
+  userId?: string,
+) {
+  const position = publishOrder ? (unit.draftPosition ?? unit.position) : unit.position
+  const access = unit.draftAccess ?? unit.access
+  const changed =
+    unit.version === 0 ||
+    lessonsChanged ||
+    position !== unit.position ||
+    access !== unit.access ||
+    !isDeepStrictEqual(unit.draft, unit.published)
+  if (!changed && unit.draftAccess === null && (!publishOrder || unit.draftPosition === null))
+    return false
+
+  const version = unit.version + Number(changed)
+  await tx
+    .update(learnUnits)
+    .set({
+      position,
+      ...(publishOrder && { draftPosition: null }),
+      access,
+      draftAccess: null,
+      published: unit.draft,
+      version,
+    })
+    .where(eq(learnUnits.id, unit.id))
+  if (changed)
+    await recordLearnUnitRevision(
+      tx,
+      unit.id,
+      version,
+      { type: 'unit', position, access, content: unit.draft },
+      userId,
+    )
+  return changed
+}
+
+async function publishCourse(tx: Tx, course: Course, unitsChanged: boolean, userId?: string) {
+  const [bank] = await tx
+    .select()
+    .from(learnPlacement)
+    .where(eq(learnPlacement.courseId, course.id))
+  const questions = bank?.draft.length ? bank.draft : null
+  const bankChanged = bank && !isDeepStrictEqual(bank.published, questions)
+  if (bankChanged)
+    await tx
+      .update(learnPlacement)
+      .set({ published: questions })
+      .where(eq(learnPlacement.courseId, course.id))
+  if (!unitsChanged && !bankChanged && isDeepStrictEqual(course.draft, course.published)) return
+
+  const version = course.version + 1
+  await tx
+    .update(learnCourses)
+    .set({ published: course.draft, version })
+    .where(eq(learnCourses.id, course.id))
+  await recordLearnRevision(
+    tx,
+    course.id,
+    null,
+    version,
+    {
+      type: 'course',
+      position: course.position,
+      content: course.draft,
+      placement: questions,
+    },
+    userId,
+  )
+}
+
+export function learnAuthoringRepo(db: Db) {
+  function edit(
+    siteId: string,
+    slug: string,
+    operation: (tx: Tx, course: Course) => Promise<LearnWriteResult>,
+  ) {
+    return db.transaction(async (tx) => {
+      // Общий замок курса сериализует публикацию, правки дерева и повторный импорт.
+      const [course] = await tx
+        .select()
+        .from(learnCourses)
+        .where(courseIs(siteId, slug))
+        .for('update')
+      return course ? operation(tx, course) : courseMissing
+    })
+  }
+
+  return {
+    createCourse(siteId: string, slug: string, content: LearnCourseContent) {
+      return db.transaction(async (tx) => {
+        const [site] = await tx
+          .select({ id: sites.id })
+          .from(sites)
+          .where(eq(sites.id, siteId))
+          .for('update')
+        if (!site) return courseMissing
+        const courses = await tx
+          .select({ position: learnCourses.position })
+          .from(learnCourses)
+          .where(eq(learnCourses.siteId, siteId))
+        const [created] = await tx
+          .insert(learnCourses)
+          .values({ siteId, slug, draft: content, position: nextPosition(courses) })
+          .onConflictDoNothing()
+          .returning({ id: learnCourses.id })
+        return created
+          ? ok
+          : rejected('Курс с таким адресом уже есть', [
+              { path: 'slug', message: 'Выберите другой адрес' },
+            ])
+      })
+    },
+
+    saveCourse(siteId: string, slug: string, content: LearnCourseContent) {
+      return edit(siteId, slug, async (tx, course) => {
+        await tx.update(learnCourses).set({ draft: content }).where(eq(learnCourses.id, course.id))
+        return ok
+      })
+    },
+
+    createUnit(siteId: string, slug: string, key: string, content: LearnUnitContent) {
+      return edit(siteId, slug, async (tx, course) => {
+        const issues = moduleIssue(course.draft, content)
+        if (issues.length) return rejected('Проверьте модуль юнита', issues)
+        const rows = await tx
+          .select({ position: learnUnits.position, draftPosition: learnUnits.draftPosition })
+          .from(learnUnits)
+          .where(unitsOf(course.id))
+        const [created] = await tx
+          .insert(learnUnits)
+          .values({ courseId: course.id, key, draft: content, position: nextPosition(rows) })
+          .onConflictDoNothing()
+          .returning({ id: learnUnits.id })
+        return created
+          ? ok
+          : rejected('Ключ юнита уже использовался в этом курсе', [
+              { path: 'id', message: 'Задайте новый ключ' },
+            ])
+      })
+    },
+
+    saveUnit(
+      siteId: string,
+      slug: string,
+      key: string,
+      content: LearnUnitContent,
+      access: Unit['access'],
+    ) {
+      return edit(siteId, slug, async (tx, course) => {
+        const unit = await findUnit(tx, course.id, key)
+        if (!unit) return unitMissing
+        const issues = moduleIssue(course.draft, content)
+        if (issues.length) return rejected('Проверьте модуль юнита', issues)
+        await tx
+          .update(learnUnits)
+          .set({ draft: content, draftAccess: access === unit.access ? null : access })
+          .where(eq(learnUnits.id, unit.id))
+        return ok
+      })
+    },
+
+    createLesson(
+      siteId: string,
+      slug: string,
+      unitKey: string,
+      key: string,
+      content: LearnLessonContent,
+    ) {
+      return edit(siteId, slug, async (tx, course) => {
+        const unit = await findUnit(tx, course.id, unitKey)
+        if (!unit) return unitMissing
+        const problem = draftLessonProblem(course, content)
+        if (problem) return problem
+        const rows = await tx
+          .select({ position: learnLessons.position, draftPosition: learnLessons.draftPosition })
+          .from(learnLessons)
+          .where(and(eq(learnLessons.unitId, unit.id), isNull(learnLessons.archivedAt)))
+        const [created] = await tx
+          .insert(learnLessons)
+          .values({
+            courseId: course.id,
+            unitId: unit.id,
+            key,
+            draft: content,
+            position: nextPosition(rows),
+          })
+          .onConflictDoNothing()
+          .returning({ id: learnLessons.id })
+        return created
+          ? ok
+          : rejected('Ключ урока уже использовался в этом курсе', [
+              { path: 'id', message: 'Задайте новый ключ' },
+            ])
+      })
+    },
+
+    saveLesson(siteId: string, slug: string, key: string, content: LearnLessonContent) {
+      return edit(siteId, slug, async (tx, course) => {
+        const lesson = await findLesson(tx, course.id, key)
+        if (!lesson) return lessonMissing
+        const problem = draftLessonProblem(course, content)
+        if (problem) return problem
+        await tx.update(learnLessons).set({ draft: content }).where(eq(learnLessons.id, lesson.id))
+        return ok
+      })
+    },
+
+    saveLessonAccess(siteId: string, slug: string, key: string, access: LearnLessonAccess) {
+      return edit(siteId, slug, async (tx, course) => {
+        const lesson = await findLesson(tx, course.id, key)
+        if (!lesson) return lessonMissing
+        await tx
+          .update(learnLessons)
+          .set({ draftAccess: access === (lesson.access ?? 'inherit') ? null : access })
+          .where(eq(learnLessons.id, lesson.id))
+        return ok
+      })
+    },
+
+    orderUnits(siteId: string, slug: string, ids: string[]) {
+      return edit(siteId, slug, async (tx, course) => {
+        const rows = await tx
+          .select({ id: learnUnits.id, key: learnUnits.key, position: learnUnits.position })
+          .from(learnUnits)
+          .where(unitsOf(course.id))
+        const problem = badOrder(rows, ids)
+        if (problem) return problem
+        const positions = new Map(ids.map((key, index) => [key, index]))
+        for (const row of rows) {
+          const position = positions.get(row.key)
+          await tx
+            .update(learnUnits)
+            .set({ draftPosition: position === row.position ? null : position })
+            .where(eq(learnUnits.id, row.id))
+        }
+        return ok
+      })
+    },
+
+    orderLessons(siteId: string, slug: string, unitKey: string, ids: string[]) {
+      return edit(siteId, slug, async (tx, course) => {
+        const unit = await findUnit(tx, course.id, unitKey)
+        if (!unit) return unitMissing
+        const rows = await tx
+          .select({ id: learnLessons.id, key: learnLessons.key, position: learnLessons.position })
+          .from(learnLessons)
+          .where(and(eq(learnLessons.unitId, unit.id), isNull(learnLessons.archivedAt)))
+        const problem = badOrder(rows, ids)
+        if (problem) return problem
+        const positions = new Map(ids.map((key, index) => [key, index]))
+        for (const row of rows) {
+          const position = positions.get(row.key)
+          await tx
+            .update(learnLessons)
+            .set({ draftPosition: position === row.position ? null : position })
+            .where(eq(learnLessons.id, row.id))
+        }
+        return ok
+      })
+    },
+
+    publish(siteId: string, slug: string, scope: Scope, userId?: string) {
+      return edit(siteId, slug, async (tx, course) => {
+        if (scope.type === 'lesson') {
+          const lesson = await findLesson(tx, course.id, scope.id)
+          if (!lesson) return lessonMissing
+          const [unit] = await tx
+            .select()
+            .from(learnUnits)
+            .where(and(unitsOf(course.id), eq(learnUnits.id, lesson.unitId)))
+          if (!unit) return unitMissing
+          const issues = learnExerciseSetIssues(
+            lesson.draft,
+            (course.published ?? course.draft).exerciseSets,
+          )
+          if (issues.length)
+            return rejected(
+              'Проверьте упражнения или опубликуйте курс с обновлёнными наборами',
+              issues,
+            )
+          // Порядок меняем сразу для всего списка, чтобы между публикациями двух уроков не было двух первых позиций.
+          await publishLesson(tx, lesson, unit, false, userId)
+          return ok
+        }
+
+        const wholeCourse = scope.type === 'course'
+        const units = await tx
+          .select()
+          .from(learnUnits)
+          .where(and(unitsOf(course.id), wholeCourse ? undefined : eq(learnUnits.key, scope.id)))
+        const [selectedUnit] = wholeCourse ? [] : units
+        if (!wholeCourse && !selectedUnit) return unitMissing
+        const lessons = await tx
+          .select()
+          .from(learnLessons)
+          .where(
+            and(lessonsOf(course.id), selectedUnit && eq(learnLessons.unitId, selectedUnit.id)),
+          )
+        const content = wholeCourse ? course.draft : (course.published ?? course.draft)
+        const issues = [
+          ...units.flatMap((unit) =>
+            moduleIssue(content, unit.draft).map((issue) => ({
+              ...issue,
+              path: `units.${unit.key}.${issue.path}`,
+            })),
+          ),
+          ...lessons.flatMap((lesson) =>
+            learnExerciseSetIssues(lesson.draft, content.exerciseSets).map((issue) => ({
+              ...issue,
+              path: `lessons.${lesson.key}.${issue.path}`,
+            })),
+          ),
+        ]
+        if (issues.length)
+          return rejected(
+            'Проверьте модули и наборы упражнений. Изменения настроек вступают в силу при публикации курса',
+            issues,
+          )
+
+        const byUnit = Map.groupBy(lessons, ({ unitId }) => unitId)
+        let unitsChanged = false
+        for (const unit of units) {
+          let lessonsChanged = false
+          for (const lesson of byUnit.get(unit.id) ?? []) {
+            if (await publishLesson(tx, lesson, unit, true, userId)) lessonsChanged = true
+          }
+          if (await publishUnit(tx, unit, wholeCourse, lessonsChanged, userId)) unitsChanged = true
+        }
+        if (wholeCourse) await publishCourse(tx, course, unitsChanged, userId)
+        return ok
+      })
+    },
+
+    savePlacement(siteId: string, slug: string, questions: LearnPlacementBank) {
+      return edit(siteId, slug, async (tx, course) => {
+        await savePlacement(tx, course.id, questions)
+        return ok
+      })
+    },
+
+    restoreCourse(siteId: string, slug: string, revisionId: string) {
+      return edit(siteId, slug, async (tx, course) => {
+        const [revision] = await tx
+          .select()
+          .from(learnRevisions)
+          .where(
+            and(
+              eq(learnRevisions.courseId, course.id),
+              isNull(learnRevisions.lessonId),
+              eq(learnRevisions.id, revisionId),
+            ),
+          )
+        if (revision?.content.type !== 'course') return revisionMissing
+        const parsed = LearnRevisionContent.safeParse(revision.content)
+        if (!parsed.success) return revisionProblem(revision.version, parsed.error.issues)
+        if (parsed.data.type !== 'course') return revisionMissing
+        await tx
+          .update(learnCourses)
+          .set({ draft: parsed.data.content })
+          .where(eq(learnCourses.id, course.id))
+        if (parsed.data.placement !== undefined)
+          await savePlacement(tx, course.id, parsed.data.placement ?? [])
+        return ok
+      })
+    },
+
+    restoreUnit(siteId: string, slug: string, key: string, revisionId: string) {
+      return edit(siteId, slug, async (tx, course) => {
+        const unit = await findUnit(tx, course.id, key)
+        if (!unit) return unitMissing
+        const [revision] = await tx
+          .select()
+          .from(learnUnitRevisions)
+          .where(and(eq(learnUnitRevisions.unitId, unit.id), eq(learnUnitRevisions.id, revisionId)))
+        if (!revision) return revisionMissing
+        const parsed = LearnUnitRevisionContent.safeParse(revision.content)
+        if (!parsed.success) return revisionProblem(revision.version, parsed.error.issues)
+        const { content, access } = parsed.data
+        const issues = moduleIssue(course.draft, content)
+        if (issues.length) return rejected('Версия ссылается на отсутствующий модуль курса', issues)
+        await tx
+          .update(learnUnits)
+          .set({ draft: content, draftAccess: access === unit.access ? null : access })
+          .where(eq(learnUnits.id, unit.id))
+        return ok
+      })
+    },
+
+    restoreLesson(siteId: string, slug: string, key: string, revisionId: string) {
+      return edit(siteId, slug, async (tx, course) => {
+        const lesson = await findLesson(tx, course.id, key)
+        if (!lesson) return lessonMissing
+        const [revision] = await tx
+          .select()
+          .from(learnRevisions)
+          .where(and(eq(learnRevisions.lessonId, lesson.id), eq(learnRevisions.id, revisionId)))
+        if (revision?.content.type !== 'lesson') return revisionMissing
+        const parsed = LearnRevisionContent.safeParse(revision.content)
+        if (!parsed.success) return revisionProblem(revision.version, parsed.error.issues)
+        if (parsed.data.type !== 'lesson') return revisionMissing
+        const problem = draftLessonProblem(course, parsed.data.content)
+        if (problem) return problem
+        await tx
+          .update(learnLessons)
+          .set({ draft: parsed.data.content })
+          .where(eq(learnLessons.id, lesson.id))
+        return ok
+      })
+    },
+
+    archiveLesson(siteId: string, slug: string, key: string) {
+      return edit(siteId, slug, async (tx, course) => {
+        const lesson = await findLesson(tx, course.id, key)
+        if (!lesson) return lessonMissing
+        // На строку урока ссылаются попытки, прогресс и выдачи. Ключ остаётся занятым и после удаления.
+        await tx
+          .update(learnLessons)
+          .set({ published: null, archivedAt: new Date() })
+          .where(eq(learnLessons.id, lesson.id))
+        return ok
+      })
+    },
+
+    archiveUnit(siteId: string, slug: string, key: string) {
+      return edit(siteId, slug, async (tx, course) => {
+        const unit = await findUnit(tx, course.id, key)
+        if (!unit) return unitMissing
+        const archive = { published: null, archivedAt: new Date() }
+        await tx
+          .update(learnLessons)
+          .set(archive)
+          .where(and(eq(learnLessons.unitId, unit.id), isNull(learnLessons.archivedAt)))
+        await tx.update(learnUnits).set(archive).where(eq(learnUnits.id, unit.id))
+        return ok
+      })
+    },
+  }
+}

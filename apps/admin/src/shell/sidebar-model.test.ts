@@ -10,6 +10,13 @@ import {
 const ids = (site: Parameters<typeof siteSections>[0]) => siteSections(site).map(({ id }) => id)
 
 describe('разделы сайта в панели', () => {
+  it('показывает курсы редактору только при включённом Learn', () => {
+    const site = { access: 'editor' as const, newLeads: null }
+    expect(ids({ ...site, learnEnabled: true })).toContain('courses')
+    expect(ids({ ...site, learnEnabled: true })).not.toContain('students')
+    expect(ids(site)).not.toContain('courses')
+  })
+
   it('сначала содержимое, потом вид и настройки; тема — только владельцу, инструментов разработчика среди разделов нет', () => {
     expect(ids({ access: 'owner', newLeads: 3 })).toEqual([
       'overview',

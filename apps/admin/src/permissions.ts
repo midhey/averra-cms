@@ -19,6 +19,12 @@ export const siteRights = {
   'media.delete': everyone,
   'members.invite': ownerAndAdmin,
   'leads.read': ownerAndAdmin,
+  'learn.edit': everyone,
+  'learn.manage': ownerAndAdmin,
+  'learn.unit.create': ownerAndAdmin,
+  'learn.publish': ownerAndAdmin,
+  'learn.lesson.publish': everyone,
+  'learn.delete': ownerAndAdmin,
   'learn.students': ownerAndAdmin,
   'mail.templates': ownerAndAdmin,
   'mail.templates.draft': ownerAndAdmin,
@@ -66,6 +72,12 @@ export function safeRedirect(target: unknown) {
  * и администратор сайта (это его заявки). Редактору, который пишет контент, они не нужны
  */
 export const canSeeLeads = allowed('leads.read')
+export const canEditLessons = allowed('learn.edit')
+export const canManageCourses = allowed('learn.manage')
+export const canCreateUnits = allowed('learn.unit.create')
+export const canPublishCourses = allowed('learn.publish')
+export const canPublishLessons = allowed('learn.lesson.publish')
+export const canDeleteLearnContent = allowed('learn.delete')
 export const canManageStudents = allowed('learn.students')
 
 /**

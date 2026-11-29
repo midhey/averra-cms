@@ -134,7 +134,7 @@ test.describe('витрина компонентов', () => {
       'SEO',
       'Иконки',
     ]) {
-      await expect(page.getByRole('heading', { level: 2, name })).toBeVisible()
+      await expect(page.getByRole('heading', { level: 2, name, exact: true })).toBeVisible()
     }
     // Старой шапки здесь нет: витрина сама в оболочке AppShell
     await expect(page.getByRole('button', { name: 'Выйти' })).toHaveCount(0)

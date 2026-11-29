@@ -1,4 +1,11 @@
-import { CustomBlockKey, ExistingPageSlug, LeadStatus, MAIN_PAGE_SLUG, Uuid } from '@averra/schema'
+import {
+  CustomBlockKey,
+  ExistingPageSlug,
+  LeadStatus,
+  LearnKey,
+  MAIN_PAGE_SLUG,
+  Uuid,
+} from '@averra/schema'
 import type { QueryClient } from '@tanstack/react-query'
 import {
   createRootRouteWithContext,
@@ -10,6 +17,7 @@ import {
   redirect,
 } from '@tanstack/react-router'
 import { publishedDefinitions } from './custom-blocks/custom-block-format'
+import { courseQuery, coursesQuery, lessonQuery, placementQuery } from './learn/learn-api'
 import { studentQuery, studentsQuery } from './learn/students-api'
 import { legacySiteTarget } from './legacy-paths'
 import {
@@ -139,6 +147,16 @@ const SiteSettingsScreen = lazyRouteComponent(
 )
 const StudentsScreen = lazyRouteComponent(() => import('./learn/StudentsScreen'), 'StudentsScreen')
 const StudentScreen = lazyRouteComponent(() => import('./learn/StudentsScreen'), 'StudentScreen')
+const CoursesScreen = lazyRouteComponent(() => import('./learn/CoursesScreen'), 'CoursesScreen')
+const CourseScreen = lazyRouteComponent(() => import('./learn/CoursesScreen'), 'CourseScreen')
+const LessonEditorScreen = lazyRouteComponent(
+  () => import('./learn/LessonEditor'),
+  'LessonEditorScreen',
+)
+const PlacementScreen = lazyRouteComponent(
+  () => import('./learn/PlacementScreen'),
+  'PlacementScreen',
+)
 const ThemeScreen = lazyRouteComponent(() => import('./screens/ThemeScreen'), 'ThemeScreen')
 const TokensScreen = lazyRouteComponent(() => import('./screens/TokensScreen'), 'TokensScreen')
 
@@ -424,6 +442,67 @@ const leadRoute = createRoute({
   notFoundComponent: LeadNotFound,
 })
 
+const coursesRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: '/courses',
+  loader: async ({ context: { queryClient } }) =>
+    queryClient.fetchQuery(coursesQuery(await siteIdOf(queryClient))),
+  component: CoursesScreen,
+})
+
+const courseRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: '/courses/$slug',
+  beforeLoad: ({ params: { slug } }) => {
+    if (!LearnKey.safeParse(slug).success) throw notFound({ data: 'Курс не найден' })
+  },
+  loader: async ({ context: { queryClient }, params: { slug } }) =>
+    queryClient.fetchQuery(courseQuery(await siteIdOf(queryClient), slug)),
+  component: () => {
+    const { slug } = courseRoute.useParams()
+    return <CourseScreen key={slug} slug={slug} />
+  },
+})
+
+const lessonEditorRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: '/courses/$slug/lessons/$lessonId',
+  beforeLoad: ({ params: { slug, lessonId } }) => {
+    if (!LearnKey.safeParse(slug).success || !LearnKey.safeParse(lessonId).success)
+      throw notFound({ data: 'Урок не найден' })
+  },
+  loader: async ({ context: { queryClient }, params: { slug, lessonId } }) => {
+    const siteId = await siteIdOf(queryClient)
+    await Promise.all([
+      queryClient.fetchQuery(courseQuery(siteId, slug)),
+      queryClient.fetchQuery(lessonQuery(siteId, slug, lessonId)),
+    ])
+  },
+  component: () => {
+    const { slug, lessonId } = lessonEditorRoute.useParams()
+    return <LessonEditorScreen key={`${slug}/${lessonId}`} slug={slug} id={lessonId} />
+  },
+})
+
+const placementRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: '/courses/$slug/placement',
+  beforeLoad: ({ params: { slug } }) => {
+    if (!LearnKey.safeParse(slug).success) throw notFound({ data: 'Курс не найден' })
+  },
+  loader: async ({ context: { queryClient }, params: { slug } }) => {
+    const siteId = await siteIdOf(queryClient)
+    await Promise.all([
+      queryClient.fetchQuery(courseQuery(siteId, slug)),
+      queryClient.fetchQuery(placementQuery(siteId, slug)),
+    ])
+  },
+  component: () => {
+    const { slug } = placementRoute.useParams()
+    return <PlacementScreen key={slug} slug={slug} />
+  },
+})
+
 const studentsRoute = createRoute({
   getParentRoute: () => appRoute,
   path: '/students',
@@ -650,6 +729,10 @@ const routeTree = rootRoute.addChildren([
     customBlockRoute,
     mediaRoute,
     leadsRoute.addChildren([leadsIndexRoute, leadRoute]),
+    coursesRoute,
+    courseRoute,
+    lessonEditorRoute,
+    placementRoute,
     studentsRoute,
     studentRoute,
     notificationsRoute,

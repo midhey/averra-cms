@@ -1,0 +1,116 @@
+@use "@averra/ui" as ui;
+
+.list,
+.questionList {
+  display: grid;
+  gap: var(--space-2);
+  min-width: 0;
+  padding: 0;
+  margin: 0;
+  list-style: none;
+}
+
+.treeItem {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: var(--space-2);
+  min-width: 0;
+  padding: var(--space-3);
+  background: var(--color-surface);
+  border: ui.rem(1) solid var(--color-border);
+  border-radius: var(--radius-control);
+
+  &[data-dragging="true"] {
+    z-index: 1;
+    border-color: var(--color-focus);
+  }
+}
+
+.itemBody {
+  display: grid;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.itemHeading,
+.toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  align-items: center;
+}
+
+.itemHeading {
+  justify-content: space-between;
+}
+
+.itemTitle {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  align-items: center;
+  min-width: 0;
+  overflow-wrap: anywhere;
+
+  > button {
+    text-align: start;
+    white-space: normal;
+  }
+}
+
+.access {
+  display: inline-flex;
+  gap: var(--space-1);
+  align-items: center;
+  font-size: var(--font-size-caption);
+  color: var(--color-text-muted);
+}
+
+.choices {
+  display: grid;
+  gap: var(--space-2);
+  padding: var(--space-3);
+  border: ui.rem(1) solid var(--color-border);
+  border-radius: var(--radius-control);
+}
+
+.editor {
+  display: grid;
+  grid-template-columns: minmax(ui.rem(240), 1fr) minmax(0, 2fr);
+  gap: var(--space-4);
+  align-items: start;
+  min-width: 0;
+  padding: 0;
+  margin: 0;
+  border: 0;
+
+  @include ui.breakpoint-down(medium) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.inspector {
+  display: grid;
+  gap: var(--space-4);
+  min-width: 0;
+  padding: var(--space-4);
+  background: var(--color-surface);
+  border: ui.rem(1) solid var(--color-border);
+  border-radius: var(--radius-control);
+}
+
+.questionList {
+  max-height: ui.rem(440);
+  padding: var(--space-1);
+  overflow: auto;
+}
+
+.preview {
+  padding: var(--space-4);
+  color: var(--color-text);
+  background: var(--color-background);
+
+  :where(a) {
+    color: var(--color-accent);
+  }
+}

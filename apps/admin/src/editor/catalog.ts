@@ -11,6 +11,7 @@ import {
 } from '@averra/schema'
 import { z } from 'zod'
 import type { JsonSchema } from '../forms/json-schema'
+import type { Sketch } from './BlockSketch'
 
 /**
  * Блоки с пометкой «новый» в каталоге — десять блоков лендинга из двух шагов, как в концепте
@@ -35,12 +36,12 @@ export type CatalogEntry = {
   type: string
   title: string
   description: string
-  category: BlockCategory
+  category: BlockCategory | LessonSection
   isNew: boolean
   /** Свой блок сайта: в разделе «Свои» каталога */
   custom: boolean
   /** Набросок встроенного блока. У своего — выбранный «как у», без него — общий набросок */
-  sketch: BlockType | undefined
+  sketch: BlockType | Sketch | undefined
   example: unknown
   schema: JsonSchema
 }
@@ -91,7 +92,9 @@ export const entryTitle = (type: string, entries: readonly CatalogEntry[] = cata
   findEntry(type, entries)?.title ?? type
 
 /** Раздел каталога, «Все» или «Свои» — свои блоки сайта */
-export type CatalogSection = BlockCategory | 'all' | 'custom'
+const lessonSections = { 'lesson-content': 'Материалы', 'lesson-exercises': 'Упражнения' } as const
+type LessonSection = keyof typeof lessonSections
+export type CatalogSection = BlockCategory | LessonSection | 'all' | 'custom'
 
 /** Разделы для фильтра: «Все» и разделы схемы по порядку страницы */
 export const catalogSections = [
@@ -100,15 +103,20 @@ export const catalogSections = [
 ] as const satisfies readonly CatalogSection[]
 
 /** Разделы каталога с этими блоками: «Свои» — в конце, когда свои блоки есть */
-export const sectionsFor = (entries: readonly CatalogEntry[]): readonly CatalogSection[] =>
-  entries.some((entry) => entry.custom) ? [...catalogSections, 'custom'] : catalogSections
+export function sectionsFor(entries: readonly CatalogEntry[]): readonly CatalogSection[] {
+  if (entries.some((entry) => entry.category === 'lesson-content'))
+    return ['all', 'lesson-content', 'lesson-exercises']
+  return entries.some((entry) => entry.custom) ? [...catalogSections, 'custom'] : catalogSections
+}
 
 export const sectionTitle = (section: CatalogSection) =>
   section === 'all'
     ? 'Все'
     : section === 'custom'
       ? CUSTOM_CATALOG_SECTION
-      : BLOCK_CATEGORIES[section]
+      : section === 'lesson-content' || section === 'lesson-exercises'
+        ? lessonSections[section]
+        : BLOCK_CATEGORIES[section]
 
 /** Для поиска: без регистра, «ё» как «е», лишние пробелы не мешают */
 const normalize = (text: string) => text.toLowerCase().replaceAll('ё', 'е').replace(/\s+/g, ' ')

@@ -16,6 +16,7 @@ export type JsonSchema = {
   properties?: Record<string, JsonSchema>
   required?: readonly string[]
   items?: JsonSchema
+  prefixItems?: readonly JsonSchema[]
   minItems?: number
   maxItems?: number
   /** Свой виджет вместо обычных полей: пометку ставит схема в @averra/schema (например, Image) */
@@ -45,6 +46,7 @@ export type FieldKind =
   | 'number'
   | 'object'
   | 'list'
+  | 'tuple'
   | 'image'
   | 'unsupported'
 
@@ -68,8 +70,11 @@ export function fieldKind(schema: JsonSchema): FieldKind {
     case 'object':
       return 'object'
     case 'array':
+      if (schema.prefixItems) return 'tuple'
       // Пункты-объекты (преимущества) и пункты-строки (что входит в тариф) — карточки списка
-      return schema.items?.type === 'object' || schema.items?.type === 'string'
+      return schema.items?.type === 'object' ||
+        schema.items?.type === 'string' ||
+        schema.items?.prefixItems
         ? 'list'
         : 'unsupported'
     default:
@@ -85,7 +90,7 @@ export function emptyValue(schema: JsonSchema): unknown {
     case 'string':
       return ''
     case 'array':
-      return []
+      return schema.prefixItems?.map(emptyValue) ?? []
     case 'object': {
       const value: Record<string, unknown> = {}
       for (const key of schema.required ?? []) {

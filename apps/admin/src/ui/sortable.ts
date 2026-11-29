@@ -7,7 +7,7 @@ export type SortableEntry = { id: string; label: string }
  * Что переставляют. Только существительные мужского рода: окончания в объявлениях
  * («поднят», «остался») от этого зависят и записаны прямо в тексты
  */
-export type SortableNoun = 'блок' | 'пункт'
+export type SortableNoun = 'блок' | 'пункт' | 'юнит' | 'урок'
 
 /** Список с элементом from на месте to. За краем или на то же место — тот же список */
 export function moveItem<T>(list: readonly T[], from: number, to: number): readonly T[] {

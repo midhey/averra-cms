@@ -7,12 +7,14 @@ import type {
   LearnAttempt,
   LearnCourseContent,
   LearnCourseDetails,
+  LearnLessonAccess,
   LearnLessonContent,
   LearnPlacementBank,
   LearnRevisionContent,
   LearnSrsCard,
   LearnStudentState,
   LearnUnitContent,
+  LearnUnitRevisionContent,
   LegacyTheme,
   MediaFormat,
   MediaMimeType,
@@ -433,8 +435,12 @@ export const learnUnits = pgTable(
     key: text().notNull(),
     position: integer().notNull(),
     access: text().$type<LearnAccess>().notNull().default('locked'),
+    draftPosition: integer(),
+    draftAccess: text().$type<LearnAccess>(),
     draft: jsonb().$type<LearnUnitContent>().notNull(),
     published: jsonb().$type<LearnUnitContent>(),
+    version: integer().notNull().default(0),
+    archivedAt: timestamp({ withTimezone: true }),
   },
   (table) => [
     uniqueIndex('learn_units_course_key_unique').on(table.courseId, table.key),
@@ -453,9 +459,12 @@ export const learnLessons = pgTable(
     position: integer().notNull(),
     // Пустое значение наследует доступ юнита, в том числе после изменения его доступа.
     access: text().$type<LearnAccess>(),
+    draftPosition: integer(),
+    draftAccess: text().$type<LearnLessonAccess>(),
     draft: jsonb().$type<LearnLessonContent>().notNull(),
     published: jsonb().$type<LearnLessonContent>(),
     version: integer().notNull().default(0),
+    archivedAt: timestamp({ withTimezone: true }),
   },
   (table) => [
     foreignKey({
@@ -509,6 +518,25 @@ export const learnPlacement = pgTable('learn_placement', {
   draft: jsonb().$type<LearnPlacementBank>().notNull(),
   published: jsonb().$type<LearnPlacementBank>(),
 })
+
+export const learnUnitRevisions = pgTable(
+  'learn_unit_revisions',
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    unitId: uuid()
+      .notNull()
+      .references(() => learnUnits.id, { onDelete: 'cascade' }),
+    version: integer().notNull(),
+    title: text().notNull(),
+    content: jsonb().$type<LearnUnitRevisionContent>().notNull(),
+    publishedBy: uuid().references(() => users.id, { onDelete: 'set null' }),
+    publishedAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    uniqueIndex('learn_unit_revisions_unit_version_unique').on(table.unitId, table.version),
+    check('learn_unit_revisions_version_positive', sql`${table.version} > 0`),
+  ],
+)
 
 export const learnStudents = pgTable(
   'learn_students',

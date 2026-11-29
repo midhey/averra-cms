@@ -93,6 +93,11 @@ const permissions = {
   'header.draft': ['owner', 'client'],
   'learn.read': ['owner', 'client', 'editor'],
   'learn.edit': ['owner', 'client', 'editor'],
+  'learn.manage': ['owner', 'client'],
+  'learn.unit.create': ['owner', 'client'],
+  'learn.publish': ['owner', 'client'],
+  'learn.lesson.publish': ['owner', 'client', 'editor'],
+  'learn.delete': ['owner', 'client'],
   'learn.students': ['owner', 'client'],
   // Вид шапки и подвала: раскладка, липкость, линия, форма и наведение кнопки, меню на телефоне,
   // фон подвала, шрифт его текста. Это фирменный стиль, как тема: одна правка меняет каждую
@@ -146,13 +151,19 @@ export const LOOK_PUBLISH_LOCKED =
 export const TOKEN_PERSONAL_DATA_MESSAGE =
   'Токену API заявки недоступны: в них персональные данные посетителей. Смотрите их в админке'
 
-/** Черновики писем токену открыты независимо от роли; запреты персональных данных остаются */
-export const tokenOpen: ReadonlySet<Permission> = new Set(['mail.templates.draft'])
+/** У токена есть доступ к черновикам, даже если роль редактора не даёт этого человеку */
+export const tokenOpen: ReadonlySet<Permission> = new Set([
+  'mail.templates.draft',
+  'learn.unit.create',
+])
 
 /** Публикация, снятие с сайта и история меняют весь сайт: их решает человек в админке */
 export const tokenDenied: Partial<Record<Permission, string>> = {
   'learn.read': 'Курсы в админке доступны участникам сайта по входу',
-  'learn.edit': 'Курсы в админке редактируют участники сайта по входу',
+  'learn.manage': 'Настройки и порядок курса меняют в админке',
+  'learn.publish': 'Курсы и юниты публикует человек в админке',
+  'learn.lesson.publish': 'Уроки публикует человек в админке',
+  'learn.delete': 'Юниты и уроки удаляет человек в админке',
   'preview.share': 'Ссылки на черновики выпускает и отзывает человек в админке',
   'mail.templates': 'Письма публикует человек в админке: токену API доступны только черновики',
   'theme.edit':
@@ -226,6 +237,11 @@ export const forbiddenMessages: Record<Permission, string> = {
   'page.edit': 'Править страницы этого сайта нельзя',
   'learn.read': 'Нет доступа к курсам этого сайта',
   'learn.edit': 'Править курсы этого сайта нельзя',
+  'learn.manage': 'Настройки и порядок курса меняют владелец и администратор сайта',
+  'learn.unit.create': 'Юниты создают владелец и администратор сайта',
+  'learn.publish': 'Курсы и юниты публикуют владелец и администратор сайта',
+  'learn.lesson.publish': 'Уроки публикуют участники сайта',
+  'learn.delete': 'Юниты и уроки удаляют владелец и администратор сайта',
   'learn.students': 'Данные учеников доступны владельцу и администратору сайта',
   'page.create': 'Создавать страницы этого сайта нельзя',
   'page.publish': 'Публиковать на этом сайте нельзя',
