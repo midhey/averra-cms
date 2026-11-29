@@ -917,7 +917,9 @@ describe('дополнительные домены-редиректы (--redire
     it('админка и API закрыты от поисковиков заголовком, сайт — нет', () => {
       const admin = text.slice(text.indexOf('{$ADMIN_DOMAIN} {'), text.indexOf('{$SITE_DOMAIN} {'))
       expect(admin).toContain('header X-Robots-Tag "noindex, nofollow"')
-      const site = text.slice(text.indexOf('{$SITE_DOMAIN} {'), start)
+      // Блок сайта — до следующего блока адресов (за ним теперь идёт кабинет ученика со своим noindex)
+      const siteStart = text.indexOf('{$SITE_DOMAIN} {')
+      const site = text.slice(siteStart, text.indexOf('\n{$', siteStart + 1))
       expect(site).not.toContain('X-Robots-Tag')
     })
 
@@ -930,7 +932,7 @@ describe('дополнительные домены-редиректы (--redire
       expect(ready).toBeLessThan(admin.indexOf('handle /api/* {'))
     })
 
-    it('скобки Caddyfile сбалансированы, блоков сайта три: админка, сайт, редиректы', () => {
+    it('скобки Caddyfile сбалансированы, блоков сайта четыре', () => {
       let depth = 0
       // Подстановки {$ИМЯ}, {uri}, {file.…} — не блоки
       for (const ch of text.replace(/\{[$a-z_][^{}\s]*\}/gi, '')) {
@@ -940,7 +942,7 @@ describe('дополнительные домены-редиректы (--redire
       }
       expect(depth).toBe(0)
       const sites = [...text.matchAll(/^\{\$(\w+)[^}\s]*\} \{$/gm)].map((match) => match[1])
-      expect(sites).toEqual(['ADMIN_DOMAIN', 'SITE_DOMAIN', 'REDIRECT_DOMAINS'])
+      expect(sites).toEqual(['ADMIN_DOMAIN', 'SITE_DOMAIN', 'LEARN_DOMAIN', 'REDIRECT_DOMAINS'])
     })
 
     it('подстановка списка даёт адреса через пробел; пустой список — заглушка из compose', () => {
@@ -958,6 +960,104 @@ describe('дополнительные домены-редиректы (--redire
         )
       }
     })
+  })
+})
+
+describe('домен кабинета ученика', () => {
+  const required = [
+    '--site-domain',
+    'example.ru',
+    '--email',
+    'owner@example.ru',
+    '--version',
+    '0.1.0',
+  ]
+  const domain = 'learn.example.ru'
+  const flag = ['--learn-domain', domain]
+
+  it('без домена ключи не добавляются, с флагом домен и модуль сохраняются при повторном запуске', () => {
+    const dir = join(tempDir(), 'inst')
+    const flags = ['--dir', posix(dir), '--env-only', '--yes']
+    expect(install([...required, ...flags]).status).toBe(0)
+    expect(readEnv(dir).LEARN_DOMAIN).toBeUndefined()
+    expect(readEnv(dir).LEARN_ENABLED).toBeUndefined()
+    const enabled = install([...flags, ...flag])
+    expect(enabled.status, enabled.output).toBe(0)
+    expect(readEnv(dir)).toMatchObject({ LEARN_DOMAIN: domain, LEARN_ENABLED: 'true' })
+    expect(install(flags).status).toBe(0)
+    expect(readEnv(dir)).toMatchObject({ LEARN_DOMAIN: domain, LEARN_ENABLED: 'true' })
+    const env = join(dir, '.env')
+    const original = readFileSync(env, 'utf8')
+    expect(original.match(/^LEARN_DOMAIN=/gm)).toHaveLength(1)
+    writeFileSync(env, original.replace('LEARN_ENABLED=true', 'LEARN_ENABLED=false'))
+    expect(install(flags).status).toBe(0)
+    expect(readEnv(dir)).toMatchObject({ LEARN_DOMAIN: domain, LEARN_ENABLED: 'false' })
+    expect(install([...flags, ...flag]).status).toBe(0)
+    expect(readEnv(dir).LEARN_ENABLED).toBe('true')
+  })
+
+  it('проверяет формат, отсутствие совпадений с другими доменами и DNS', () => {
+    const dir = posix(join(tempDir(), 'inst'))
+    const dry = [...required, '--dir', dir, '--dry-run']
+    for (const [args, message] of [
+      [['--learn-domain'], 'у флага --learn-domain нет значения'],
+      [['--learn-domain', 'https://learn.example.ru'], 'LEARN_DOMAIN'],
+      [['--learn-domain', 'example.ru'], 'должен отличаться'],
+      [['--learn-domain', 'admin.example.ru'], 'должен отличаться'],
+      [[...flag, '--redirect-domain', domain], 'совпадает с доменом кабинета'],
+    ] as const) {
+      const result = install([...dry, ...args])
+      expect(result.status).toBe(1)
+      expect(result.stderr).toContain(message)
+    }
+    const missing = install([...dry, ...flag], { fakes: { dns: dnsOk } })
+    expect(missing.status).toBe(1)
+    expect(missing.stdout).toContain(`домен ${domain} не находится в DNS`)
+    const wrong = install([...dry, ...flag], {
+      fakes: { dns: { ...dnsOk, [domain]: '198.51.100.7' } },
+    })
+    expect(wrong.status).toBe(1)
+    expect(wrong.stdout).toContain(`домен ${domain} указывает на 198.51.100.7`)
+    const ok = install([...dry, ...flag], {
+      fakes: { dns: { ...dnsOk, [domain]: dnsOk['example.ru'] } },
+    })
+    expect(ok.status, ok.output).toBe(0)
+    expect(ok.stdout).toContain(`https://${domain}`)
+    expect(existsSync(dir)).toBe(false)
+  })
+
+  it('Caddy отдаёт только точку входа Learn и публичный API без сессии', () => {
+    const caddyfile = readFileSync(fileURLToPath(new URL('../Caddyfile', import.meta.url)), 'utf8')
+    const block =
+      /^\{\$LEARN_DOMAIN:http:\/\/learn-none\.invalid\} \{\n([\s\S]*?)\n\}/m.exec(caddyfile)?.[1] ??
+      ''
+    expect(block).toContain('respond @disabled 404')
+    expect(block).toContain('@disabled host learn-none.invalid')
+    expect(block).toContain('import security')
+    expect(block).toContain('X-Robots-Tag "noindex, nofollow"')
+    expect(block).toContain("connect-src 'self'")
+    expect(block).toContain("worker-src 'self'")
+    expect(block).toContain("frame-ancestors 'none'")
+    expect(block).toContain('@otherApi path /api /api/*')
+    expect(block).toMatch(/handle @otherApi \{\s*respond 404/)
+    expect(block).toMatch(
+      /handle \/api\/learn\/app\/\* \{\s*reverse_proxy api:4000 \{\s*header_up -Cookie\s*header_up -Authorization\s*header_down -Set-Cookie/,
+    )
+    expect(block.match(/reverse_proxy/g)).toHaveLength(1)
+    expect(block).toContain('rewrite * /learn.html')
+    expect(block).not.toContain('try_files {path}')
+    const admin = caddyfile.slice(
+      caddyfile.indexOf('{$ADMIN_DOMAIN} {'),
+      caddyfile.indexOf('{$SITE_DOMAIN} {'),
+    )
+    expect(admin).toContain('@learnFiles path /learn.html /learn-sw.js')
+    expect(admin).toMatch(/handle @learnFiles \{\s*respond 404/)
+    for (const file of [composeFile, externalComposeFile]) {
+      const text = readFileSync(file, 'utf8')
+      expect(text).toContain(`LEARN_ENABLED: \${LEARN_ENABLED:-false}`)
+      expect(text).toContain(`LEARN_DOMAIN: \${LEARN_DOMAIN:-}`)
+      expect(text).toContain(`LEARN_DOMAIN: \${LEARN_DOMAIN:-http://learn-none.invalid}`)
+    }
   })
 })
 

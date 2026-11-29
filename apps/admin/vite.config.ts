@@ -2,6 +2,7 @@ import { fileURLToPath } from 'node:url'
 import { fontFilesPlugin } from '@averra/tokens/vite'
 import react from '@vitejs/plugin-react'
 import { defineConfig } from 'vite'
+import { learnBuild } from './learn-build.ts'
 import { sandboxCsp } from './src/editor/sandbox-document'
 
 // Адрес API и порт переопределяются, чтобы e2e поднимали свою копию рядом с pnpm dev
@@ -14,10 +15,12 @@ export default defineConfig({
   plugins: [
     react(),
     fontFilesPlugin({ as: 'url' }),
+    learnBuild(),
     {
       name: 'shared-preview',
       configureServer(server) {
         server.middlewares.use((req, res, next) => {
+          if (req.url?.startsWith('/learn.html/')) req.url = '/learn.html'
           if (req.url?.startsWith('/preview/')) {
             req.url = '/preview.html'
             res.setHeader('Referrer-Policy', 'no-referrer')
@@ -44,6 +47,7 @@ export default defineConfig({
       input: {
         admin: fileURLToPath(new URL('./index.html', import.meta.url)),
         preview: fileURLToPath(new URL('./preview.html', import.meta.url)),
+        learn: fileURLToPath(new URL('./learn.html', import.meta.url)),
       },
     },
   },

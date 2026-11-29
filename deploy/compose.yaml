@@ -50,6 +50,8 @@ services:
       # и он же — адрес для canonical и sitemap.xml, пока в разделе «SEO» не задан свой
       SITE_URL: https://${SITE_DOMAIN:?задайте SITE_DOMAIN в .env}
       SITE_NAME: ${SITE_NAME:-}
+      LEARN_ENABLED: ${LEARN_ENABLED:-false}
+      LEARN_DOMAIN: ${LEARN_DOMAIN:-}
       # Перед API только Caddy, и X-Forwarded-For ставит он сам
       TRUST_PROXY: 'true'
       PUBLISH_DIR: /data/sites
@@ -93,6 +95,7 @@ services:
     environment:
       SITE_DOMAIN: ${SITE_DOMAIN:?задайте SITE_DOMAIN в .env}
       ADMIN_DOMAIN: ${ADMIN_DOMAIN}
+      LEARN_DOMAIN: ${LEARN_DOMAIN:-http://learn-none.invalid}
       # Дополнительные домены (install.sh --redirect-domain) через пробел: Caddy ведёт их на сайт
       # постоянным редиректом. Пусто — адрес-заглушка: блок Caddyfile без адреса не принимается
       REDIRECT_DOMAINS: ${REDIRECT_DOMAINS:-http://redirect-none.invalid}

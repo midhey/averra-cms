@@ -7,6 +7,7 @@ import { createTestApi } from '../../testing'
 import { importLearnCourses, type LearnImportCourse } from './import'
 
 const publicCourses = '/api/learn/app/courses'
+const publicTheme = '/api/learn/app/theme'
 const adminCourses = (siteId: string) => `/api/sites/${siteId}/learn/courses`
 const titleOf = (id: string) => `Урок ${id}`
 const lesson = (id: string, access?: 'free' | 'locked') => ({
@@ -107,13 +108,14 @@ describe('чтение Learn', () => {
       fetch: (...request: Parameters<typeof fetch>) => app.request(...request),
     }).api.learn.app
     expect(await (await publicClient.courses.$get()).json()).toMatchObject([
-      { slug: 'english', title: 'Английский' },
+      { slug: 'english', title: 'Английский', hasPlacement: true },
     ])
     const outline = await app.request(`${publicCourses}/english`)
     expect(outline.status).toBe(200)
     const tree = await outline.json()
     expect(tree).toMatchObject({
       title: 'Английский',
+      hasPlacement: true,
       units: [
         {
           id: 'open-unit',
@@ -168,6 +170,22 @@ describe('чтение Learn', () => {
     expect((await app.request(`${publicCourses.replace('/courses', '')}/other`)).status).toBe(401)
   })
 
+  it('отдаёт только опубликованную тему сайта установки без входа', async () => {
+    api = await createTestApi({ learnEnabled: true })
+    const { app, db, demoSiteId } = api
+    const theme = { ...defaultTheme, colors: { ...defaultTheme.colors, accent: '#213d32' } }
+    await db
+      .update(sites)
+      .set({ themePublished: theme, themeDraft: defaultTheme })
+      .where(eq(sites.id, demoSiteId))
+
+    const response = await app.request(publicTheme)
+    expect(response.status).toBe(200)
+    expect(await response.json()).toEqual({ name: 'Демо: ремонт квартир', theme })
+    expect((await app.request(publicTheme, { method: 'HEAD' })).status).toBe(200)
+    expect((await app.request(publicTheme, { method: 'POST' })).status).toBe(401)
+  })
+
   it('даёт владельцу, администратору сайта и редактору читать, ограничивает токены и чужой сайт', async () => {
     api = await createTestApi({ learnEnabled: true })
     const { app, db, demoSiteId } = api
@@ -216,6 +234,7 @@ describe('чтение Learn', () => {
     await importLearnCourses(api.db, api.demoSiteId, [content])
     for (const path of [
       publicCourses,
+      publicTheme,
       `${publicCourses}/english/placement`,
       adminCourses(api.demoSiteId),
     ]) {

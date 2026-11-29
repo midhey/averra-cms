@@ -11,12 +11,18 @@ import { type AuthEnv, forbidden, notFound, requireSite } from '../../auth/middl
 import type { Db } from '../../db/client'
 import { validate } from '../../validate'
 import { sitesRepo } from '../sites/repo'
+import { publishedTheme } from '../theme/read'
 import { learnRepo } from './repo'
 
 export function learnAppRoutes(db: Db) {
   const learn = learnRepo(db)
   const sites = sitesRepo(db)
   return new Hono<AuthEnv>()
+    .get('/theme', async (c) => {
+      const site = await sites.installationSite()
+      if (!site) return c.json(notFound('Сайт не найден'), 404)
+      return c.json({ name: site.name, theme: publishedTheme(site) }, 200)
+    })
     .get('/courses', async (c) => {
       const site = await sites.installationSite()
       return c.json(site ? await learn.publishedCourses(site.id) : [], 200)

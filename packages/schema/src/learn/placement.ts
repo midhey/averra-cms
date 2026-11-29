@@ -1,11 +1,13 @@
 import { z } from 'zod'
 import { LearnKey, LearnLevel } from './common'
 
+export const LearnPlacementSkill = z.enum(['grammar', 'vocabulary', 'reading', 'listening'])
+
 export const LearnPlacementQuestion = z
   .object({
     id: LearnKey,
     level: LearnLevel,
-    skill: z.enum(['grammar', 'vocabulary', 'reading', 'listening']),
+    skill: LearnPlacementSkill,
     prompt: z.string().min(3),
     passage: z.string().min(1).optional(),
     audio: z.string().min(1).optional(),

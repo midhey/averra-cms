@@ -32,6 +32,7 @@ usage() {
 
 Необязательные:
   --admin-domain <домен>  поддомен админки, по умолчанию admin.<домен сайта>
+  --learn-domain <домен>  включить кабинет ученика, например learn.<домен сайта>
   --redirect-domain <домен>
                           дополнительный домен, который постоянно (301) ведёт на сайт с тем же
                           путём и параметрами: www.<домен сайта>, старые адреса. Флаг можно
@@ -81,6 +82,7 @@ fail() {
 
 SITE_DOMAIN_ARG=''
 ADMIN_DOMAIN_ARG=''
+LEARN_DOMAIN_ARG=''
 REDIRECT_ARGS=''
 NO_REDIRECTS=0
 EMAIL_ARG=''
@@ -110,6 +112,7 @@ while [[ $# -gt 0 ]]; do
   case "$1" in
     --site-domain) need_value "$@"; SITE_DOMAIN_ARG="$2"; shift 2 ;;
     --admin-domain) need_value "$@"; ADMIN_DOMAIN_ARG="$2"; shift 2 ;;
+    --learn-domain) need_value "$@"; LEARN_DOMAIN_ARG="$2"; shift 2 ;;
     --redirect-domain) need_value "$@"; REDIRECT_ARGS+="$2"$'\n'; shift 2 ;;
     --no-redirect-domains) NO_REDIRECTS=1; shift ;;
     --email) need_value "$@"; EMAIL_ARG="$2"; shift 2 ;;
@@ -228,6 +231,7 @@ SITE_DOMAIN="$(pick "$SITE_DOMAIN_ARG" SITE_DOMAIN 'Домен сайта (на�
 [[ -n "$SITE_DOMAIN" ]] || fail 'не задан домен сайта: --site-domain'
 ADMIN_DOMAIN="$(pick "$ADMIN_DOMAIN_ARG" ADMIN_DOMAIN '')"
 [[ -n "$ADMIN_DOMAIN" ]] || ADMIN_DOMAIN="admin.$SITE_DOMAIN"
+LEARN_DOMAIN="$(pick "$LEARN_DOMAIN_ARG" LEARN_DOMAIN '')"
 ACME_EMAIL="$(pick "$EMAIL_ARG" ACME_EMAIL 'Почта (Let'"'"'s Encrypt и вход владельца)')"
 [[ -n "$ACME_EMAIL" ]] || fail 'не задана почта: --email'
 AVERRA_VERSION="$(pick "$VERSION_ARG" AVERRA_VERSION 'Версия Averra (тег образов)')"
@@ -251,6 +255,15 @@ for pair in "SITE_DOMAIN:$SITE_DOMAIN" "ADMIN_DOMAIN:$ADMIN_DOMAIN"; do
     fail "$name «$value» — не домен. Нужен вид example.ru, латиницей или в punycode (xn--…), строчными"
 done
 [[ "$SITE_DOMAIN" != "$ADMIN_DOMAIN" ]] || fail 'домен сайта и админки должны различаться'
+if [[ -n "$LEARN_DOMAIN" ]]; then
+  [[ "$LEARN_DOMAIN" =~ $DOMAIN_RE ]] ||
+    fail "LEARN_DOMAIN «$LEARN_DOMAIN» — не домен. Нужен вид learn.example.ru без схемы, пути и порта"
+  [[ "$LEARN_DOMAIN" != "$SITE_DOMAIN" && "$LEARN_DOMAIN" != "$ADMIN_DOMAIN" ]] ||
+    fail 'домен кабинета ученика должен отличаться от домена сайта и админки'
+  LEARN_ENABLED="$(env_get LEARN_ENABLED)"
+  if [[ -n "$LEARN_DOMAIN_ARG" || -z "$LEARN_ENABLED" ]]; then LEARN_ENABLED=true; fi
+  MANAGED_KEYS+=(LEARN_DOMAIN LEARN_ENABLED)
+fi
 
 # Дополнительные домены (www, старые адреса): Caddy выпускает на них сертификаты и отвечает
 # постоянным редиректом на сайт. Флаги заменяют список целиком, --no-redirect-domains очищает его,
@@ -273,6 +286,8 @@ for domain in $REDIRECT_SOURCE; do
     fail "дополнительный домен «$domain» — не домен. Нужен вид www.example.ru: без http://, пути, порта и пробелов, латиницей или в punycode (xn--…), строчными"
   [[ "$domain" != "$SITE_DOMAIN" && "$domain" != "$ADMIN_DOMAIN" ]] ||
     fail "дополнительный домен $domain совпадает с доменом сайта или админки: редирект на самого себя зациклился бы"
+  [[ "$domain" != "$LEARN_DOMAIN" ]] ||
+    fail "дополнительный домен $domain совпадает с доменом кабинета ученика"
   # Повтор молча сворачивается: тот же домен дважды Caddy не принял бы
   [[ " $REDIRECT_DOMAINS " != *" $domain "* ]] || continue
   REDIRECT_DOMAINS="${REDIRECT_DOMAINS:+$REDIRECT_DOMAINS }$domain"
@@ -632,7 +647,8 @@ check_dns() {
     problem 'не удалось узнать адрес сервера: задайте --public-ip'
     return 1
   fi
-  for domain in "$SITE_DOMAIN" "$ADMIN_DOMAIN" $REDIRECT_DOMAINS; do
+  for domain in "$SITE_DOMAIN" "$ADMIN_DOMAIN" "$LEARN_DOMAIN" $REDIRECT_DOMAINS; do
+    [[ -n "$domain" ]] || continue
     resolved="$(dns_addresses "$domain")"
     if [[ -z "$resolved" ]]; then
       problem "домен $domain не находится в DNS. Добавьте A-запись на адрес сервера и подождите, пока она разойдётся (или --skip-dns-check)" || true
@@ -750,6 +766,7 @@ if [[ $DRY_RUN -eq 1 ]]; then
   say "Папка установки:   $INSTALL_DIR"
   say "Сайт:              https://$SITE_DOMAIN"
   say "Админка:           https://$ADMIN_DOMAIN"
+  [[ -z "$LEARN_DOMAIN" ]] || say "Кабинет ученика:   https://$LEARN_DOMAIN"
   if [[ -n "$REDIRECT_DOMAINS" ]]; then
     say "Редиректы:         ${REDIRECT_DOMAINS// /, } → https://$SITE_DOMAIN (301, с путём и параметрами)"
   else
@@ -1010,6 +1027,7 @@ compose up -d
 step 'Готово'
 say "Админка: https://$ADMIN_DOMAIN (вход: $OWNER_EMAIL)"
 say "Сайт:    https://$SITE_DOMAIN — появится после первой публикации в админке"
+[[ -z "$LEARN_DOMAIN" ]] || say "Кабинет ученика: https://$LEARN_DOMAIN"
 [[ -z "$REDIRECT_DOMAINS" ]] || say "Редиректы: ${REDIRECT_DOMAINS// /, } → https://$SITE_DOMAIN"
 say 'Дальше: задайте SMTP на странице «Почта» в админке и проверьте подключение.'
 say "Сохраните BACKUP_PASSPHRASE из $ENV_FILE в менеджер паролей студии: без него копии бэкапов"

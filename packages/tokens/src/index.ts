@@ -14,6 +14,7 @@ export {
   fontCatalog,
   fontFaceCss,
   fontStack,
+  themeFontCss,
   themeFontFiles,
 } from './fonts'
 

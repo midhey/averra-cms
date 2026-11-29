@@ -17,6 +17,8 @@ const publishedCourseIs = (siteId: string, slug: string) =>
 
 const unitOfCourse = eq(learnUnits.courseId, learnCourses.id)
 const lessonOfUnit = eq(learnLessons.unitId, learnUnits.id)
+const placementOfCourse = eq(learnPlacement.courseId, learnCourses.id)
+const hasPlacement = isNotNull(learnPlacement.published).mapWith(Boolean)
 const effectiveAccess = sql<LearnAccess>`coalesce(${learnLessons.access}, ${learnUnits.access})`
 const publishedTitle = sql<string>`${learnLessons.published}->>'title'`
 const publishedTopic = sql<string | null>`${learnLessons.published}->>'topic'`
@@ -31,11 +33,14 @@ export function learnRepo(db: Db) {
   return {
     async publishedCourses(siteId: string) {
       const rows = await db
-        .select({ slug: learnCourses.slug, published: learnCourses.published })
+        .select({ slug: learnCourses.slug, published: learnCourses.published, hasPlacement })
         .from(learnCourses)
+        .leftJoin(learnPlacement, placementOfCourse)
         .where(and(eq(learnCourses.siteId, siteId), isNotNull(learnCourses.published)))
         .orderBy(asc(learnCourses.position), asc(learnCourses.slug))
-      return rows.flatMap(({ slug, published }) => (published ? [{ slug, ...published }] : []))
+      return rows.flatMap(({ slug, published, hasPlacement }) =>
+        published ? [{ slug, ...published, hasPlacement }] : [],
+      )
     },
 
     async publishedCourse(siteId: string, slug: string) {
@@ -44,6 +49,7 @@ export function learnRepo(db: Db) {
       const rows = await db
         .select({
           published: learnCourses.published,
+          hasPlacement,
           unitId: learnUnits.key,
           unit: learnUnits.published,
           unitAccess: learnUnits.access,
@@ -53,6 +59,7 @@ export function learnRepo(db: Db) {
           access: effectiveAccess,
         })
         .from(learnCourses)
+        .leftJoin(learnPlacement, placementOfCourse)
         .leftJoin(learnUnits, and(unitOfCourse, isNotNull(learnUnits.published)))
         .leftJoin(learnLessons, and(lessonOfUnit, isNotNull(learnLessons.published)))
         .where(publishedCourseIs(siteId, slug))
@@ -62,8 +69,8 @@ export function learnRepo(db: Db) {
           asc(learnLessons.position),
           asc(learnLessons.key),
         )
-      const published = rows[0]?.published
-      if (!published) return undefined
+      const course = rows[0]
+      if (!course?.published) return undefined
 
       const units = new Map<string, UnitOutline>()
       for (const row of rows) {
@@ -82,7 +89,12 @@ export function learnRepo(db: Db) {
           })
         }
       }
-      return { slug, ...published, units: [...units.values()] }
+      return {
+        slug,
+        ...course.published,
+        hasPlacement: course.hasPlacement,
+        units: [...units.values()],
+      }
     },
 
     async publishedLesson(siteId: string, slug: string, id: string) {
@@ -110,7 +122,7 @@ export function learnRepo(db: Db) {
       const [row] = await db
         .select({ questions: learnPlacement.published })
         .from(learnCourses)
-        .innerJoin(learnPlacement, eq(learnPlacement.courseId, learnCourses.id))
+        .innerJoin(learnPlacement, placementOfCourse)
         .where(publishedCourseIs(siteId, slug))
       return row?.questions
     },
@@ -174,7 +186,7 @@ export function learnRepo(db: Db) {
       const [row] = await db
         .select({ draft: learnPlacement.draft, published: learnPlacement.published })
         .from(learnCourses)
-        .innerJoin(learnPlacement, eq(learnPlacement.courseId, learnCourses.id))
+        .innerJoin(learnPlacement, placementOfCourse)
         .where(courseIs(siteId, slug))
       return row
     },

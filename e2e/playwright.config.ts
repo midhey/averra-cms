@@ -49,7 +49,7 @@ export default defineConfig({
       // tsx напрямую, а не скрипт start: pnpm мог бы принять --dev за свой флаг.
       // smtp-certs — CA тестового SMTP-сервера: файл для NODE_EXTRA_CA_CERTS нужен до старта API
       command:
-        'node scripts/clean-data.ts && node scripts/smtp-certs.ts && pnpm --filter @averra/api exec tsx src/index.ts --dev',
+        'node scripts/clean-data.ts && node scripts/smtp-certs.ts && pnpm --filter @averra/api exec tsx ../../e2e/scripts/seed-learn.ts && pnpm --filter @averra/api exec tsx src/index.ts --dev',
       url: `${urls.api}/api/health/ready`,
       reuseExistingServer: false,
       env: {
@@ -67,6 +67,7 @@ export default defineConfig({
         DEV_OWNER_PASSWORD: e2eOwner.password,
         ADMIN_URL: urls.admin,
         API_URL: urls.api,
+        LEARN_ENABLED: 'true',
         // Перед API стоит прокси Vite из админки. Доверяем X-Forwarded-For, чтобы тесты входа
         // могли быть разными «клиентами» и лимит попыток одного не задевал другой
         TRUST_PROXY: 'true',

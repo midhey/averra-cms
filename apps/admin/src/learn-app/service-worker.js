@@ -1,0 +1,124 @@
+const shellPrefix = 'averra-learn-shell-'
+const shellVersion = '__LEARN_VERSION__'
+const shellCache = `${shellPrefix}${shellVersion}`
+const precache = ['__LEARN_SHELL__']
+const publicDataCache = 'averra-learn-public-v1'
+const fontsCache = 'averra-learn-fonts-v1'
+const publicRead =
+  /^\/api\/learn\/app\/(?:theme|courses(?:\/[a-z0-9-]+(?:\/placement|\/lessons\/[a-z0-9-]+)?)?)$/
+const coursePath = /^\/api\/learn\/app\/courses\/[a-z0-9-]+$/
+
+self.addEventListener('install', (event) => {
+  event.waitUntil(
+    caches
+      .open(shellCache)
+      .then((cache) =>
+        cache.addAll(
+          precache.map((path) => new Request(path, { cache: 'reload', credentials: 'omit' })),
+        ),
+      )
+      .then(() => self.skipWaiting()),
+  )
+})
+
+self.addEventListener('activate', (event) => {
+  event.waitUntil(
+    caches
+      .keys()
+      .then((keys) =>
+        Promise.all(
+          keys
+            .filter((key) => key.startsWith(shellPrefix) && key !== shellCache)
+            .map((key) => caches.delete(key)),
+        ),
+      )
+      .then(() => self.clients.claim()),
+  )
+})
+
+async function shell() {
+  const cache = await caches.open(shellCache)
+  return (await cache.match('/learn.html')) ?? fetch('/learn.html', { credentials: 'omit' })
+}
+
+async function font(request) {
+  const cache = await caches.open(fontsCache).catch(() => undefined)
+  const cached = await cache?.match(request)
+  if (cached) return cached
+  const response = await fetch(request)
+  if (response.ok) await cache?.put(request, response.clone()).catch(() => {})
+  return response
+}
+
+async function refreshCourseCache(cache, path, { units = [], hasPlacement = false } = {}) {
+  const open = new Set(
+    units.flatMap(({ lessons }) =>
+      lessons.filter(({ access }) => access === 'free').map(({ id }) => `${path}/lessons/${id}`),
+    ),
+  )
+  for (const request of await cache.keys()) {
+    const { pathname } = new URL(request.url)
+    const closedLesson = pathname.startsWith(`${path}/lessons/`) && !open.has(pathname)
+    const removedTest = !hasPlacement && pathname === `${path}/placement`
+    if (closedLesson || removedTest) await cache.delete(request)
+  }
+}
+
+async function publicData(request, path) {
+  const cache = await caches.open(publicDataCache).catch(() => undefined)
+  let response
+  try {
+    response = await fetch(request)
+  } catch (error) {
+    const saved = await cache?.match(request)
+    if (saved) return saved
+    throw error
+  }
+  if (!cache) return response
+  // Отказ сервера главнее офлайн-копии. Обновлённое оглавление тоже снимает закрытые уроки с кеша.
+  if (response.status === 403 || response.status === 404) {
+    try {
+      if (path === '/api/learn/app/courses') await caches.delete(publicDataCache)
+      else if (coursePath.test(path)) await refreshCourseCache(cache, path)
+      await cache.delete(request)
+    } catch {
+      // Даже при недоступном кеше возвращаем отказ сервера.
+    }
+  } else if (
+    response.ok &&
+    !response.redirected &&
+    response.headers.get('Content-Type')?.startsWith('application/json')
+  ) {
+    try {
+      if (coursePath.test(path))
+        await refreshCourseCache(cache, path, await response.clone().json())
+      await cache.put(request, response.clone())
+    } catch {
+      // Если квота исчерпана, читаем свежий ответ как обычно.
+    }
+  }
+  return response
+}
+
+self.addEventListener('fetch', (event) => {
+  const { request } = event
+  const { origin, pathname, search } = new URL(request.url)
+  if (request.method !== 'GET' || origin !== self.location.origin) return
+  if (pathname === '/api' || pathname.startsWith('/api/')) {
+    if (request.credentials === 'omit' && !search && publicRead.test(pathname)) {
+      event.respondWith(publicData(request, pathname))
+    }
+    return
+  }
+  if (precache.includes(pathname)) {
+    event.respondWith(
+      caches
+        .open(shellCache)
+        .then(async (cache) => (await cache.match(pathname)) ?? fetch(request)),
+    )
+  } else if (pathname.startsWith('/assets/')) {
+    if (request.destination === 'font') event.respondWith(font(request))
+  } else if (request.mode === 'navigate') {
+    event.respondWith(shell())
+  }
+})

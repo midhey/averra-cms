@@ -1,0 +1,198 @@
+import type { CourseOutline, PublishedLesson } from './api'
+import { daysBetween } from './dates'
+import { cardKey, type Grade, newCard, review } from './srs'
+import type { CourseProgress, PlacementResult, SrsCard, StudentState } from './state-schema'
+
+export const passScore = 0.6
+const xp = { exercise: 2, lesson: 10, perfect: 5, test: 20, review: 1 }
+const emptyCourse: CourseProgress = { lessons: {}, certificates: {}, placement: null }
+
+type CourseModule = CourseOutline['modules'][number]
+type LessonEntry = CourseOutline['units'][number]['lessons'][number]
+
+export function courseProgress(state: StudentState, slug: string) {
+  return Object.hasOwn(state.courses, slug) ? (state.courses[slug] ?? emptyCourse) : emptyCourse
+}
+
+export function lessonAttempt(lessons: CourseProgress['lessons'], id: string) {
+  return Object.hasOwn(lessons, id) ? lessons[id] : undefined
+}
+
+export function isLevel(module: CourseModule) {
+  // У треков EnglishBook поле level задаёт рекомендацию, а ключ не является уровнем CEFR.
+  return module.level !== undefined && module.id === module.level.toLowerCase()
+}
+
+export function lessonsProgress(lessons: LessonEntry[], progress: CourseProgress) {
+  const passed = (lesson: LessonEntry) =>
+    (lessonAttempt(progress.lessons, lesson.id)?.score ?? 0) >= passScore
+  return {
+    done: lessons.filter(passed).length,
+    total: lessons.length,
+    next: lessons.find((lesson) => lesson.access === 'free' && !passed(lesson)),
+  }
+}
+
+export function liveStreak({ streak }: StudentState, today: string) {
+  const gap = streak.lastDay ? daysBetween(streak.lastDay, today) : Infinity
+  return gap >= 0 && gap <= 1 ? streak.current : 0
+}
+
+export function addXp(state: StudentState, amount: number, today: string): StudentState {
+  const { streak } = state
+  const gap = streak.lastDay ? daysBetween(streak.lastDay, today) : Infinity
+  const current = gap === 1 ? streak.current + 1 : 1
+  return {
+    ...state,
+    xp: state.xp + amount,
+    activity: { ...state.activity, [today]: (state.activity[today] ?? 0) + amount },
+    streak: gap > 0 ? { current, best: Math.max(current, streak.best), lastDay: today } : streak,
+  }
+}
+
+type Achievement = {
+  id: string
+  title: string
+  description: string
+  earned: (s: StudentState) => boolean
+}
+const completedLessons = (state: StudentState) =>
+  Object.values(state.courses).flatMap((course) => Object.values(course.lessons))
+
+export const achievements: Achievement[] = [
+  {
+    id: 'placement',
+    title: 'Точка отсчёта',
+    description: 'Пройти тест уровня',
+    earned: (s) => Object.values(s.courses).some((course) => course.placement),
+  },
+  {
+    id: 'first-lesson',
+    title: 'Первый шаг',
+    description: 'Завершить первый урок',
+    earned: (s) => completedLessons(s).length >= 1,
+  },
+  {
+    id: 'ten-lessons',
+    title: 'Десятка',
+    description: 'Завершить 10 уроков',
+    earned: (s) => completedLessons(s).length >= 10,
+  },
+  {
+    id: 'perfect',
+    title: 'Без ошибок',
+    description: 'Пройти урок на 100%',
+    earned: (s) => completedLessons(s).some((lesson) => lesson.score === 1),
+  },
+  {
+    id: 'streak-3',
+    title: 'Три дня подряд',
+    description: 'Заниматься 3 дня подряд',
+    earned: (s) => s.streak.best >= 3,
+  },
+  {
+    id: 'streak-7',
+    title: 'Неделя',
+    description: 'Заниматься 7 дней подряд',
+    earned: (s) => s.streak.best >= 7,
+  },
+  {
+    id: 'words-50',
+    title: 'Полсотни слов',
+    description: 'Собрать 50 слов в словаре',
+    earned: (s) => Object.keys(s.vocab).length >= 50,
+  },
+  {
+    id: 'reviews',
+    title: 'Повторение — мать учения',
+    description: 'Довести 20 слов до интервала в неделю',
+    earned: (s) => Object.values(s.vocab).filter((card) => card.interval >= 7).length >= 20,
+  },
+  {
+    id: 'level',
+    title: 'Уровень взят',
+    description: 'Пройти все уроки уровня',
+    earned: (s) =>
+      Object.values(s.courses).some((course) => Object.keys(course.certificates).length > 0),
+  },
+]
+
+function unlock(state: StudentState, today: string): StudentState {
+  const earned = { ...state.achievements }
+  for (const item of achievements) {
+    if (!earned[item.id] && item.earned(state)) earned[item.id] = today
+  }
+  return { ...state, achievements: earned }
+}
+
+function saveWord(
+  vocab: StudentState['vocab'],
+  item: Pick<SrsCard, 'word' | 'translation' | 'ipa' | 'example'>,
+  today: string,
+) {
+  const word = item.word.trim()
+  const translation = item.translation.trim()
+  if (!word || !translation) return false
+  const key = cardKey({ word, translation })
+  if (Object.hasOwn(vocab, key)) return false
+  vocab[key] = newCard({ ...item, word, translation }, today)
+  return true
+}
+
+export function withWord(
+  state: StudentState,
+  item: Pick<SrsCard, 'word' | 'translation' | 'ipa' | 'example'>,
+  today: string,
+) {
+  const vocab = { ...state.vocab }
+  return saveWord(vocab, item, today) ? unlock({ ...state, vocab }, today) : state
+}
+
+export function reviewWord(state: StudentState, key: string, grade: Grade, today: string) {
+  const card = Object.hasOwn(state.vocab, key) ? state.vocab[key] : undefined
+  if (!card) return state
+  const vocab = { ...state.vocab, [key]: review(card, grade, today) }
+  return unlock(addXp({ ...state, vocab }, xp.review, today), today)
+}
+
+export function savePlacement(state: StudentState, slug: string, result: PlacementResult) {
+  const course = { ...courseProgress(state, slug), placement: result }
+  const courses = { ...state.courses, [slug]: course }
+  return unlock(addXp({ ...state, courses }, xp.test, result.takenAt), result.takenAt)
+}
+
+export function completeLesson(
+  state: StudentState,
+  outline: CourseOutline,
+  lesson: PublishedLesson,
+  attempt: { correct: number; score: number },
+  today: string,
+) {
+  const course = courseProgress(state, outline.slug)
+  const previous = lessonAttempt(course.lessons, lesson.id)
+  const score = Math.max(attempt.score, previous?.score ?? 0)
+  const lessons = { ...course.lessons, [lesson.id]: { score, completedAt: today } }
+  const updated = { ...course, lessons, certificates: { ...course.certificates } }
+  for (const module of outline.modules) {
+    if (!isLevel(module) || updated.certificates[module.id]) continue
+    const inLevel = outline.units
+      .filter((unit) => unit.moduleId === module.id)
+      .flatMap((unit) => unit.lessons)
+    const { done, total } = lessonsProgress(inLevel, updated)
+    if (total > 0 && done === total) updated.certificates[module.id] = today
+  }
+
+  const vocab = { ...state.vocab }
+  for (const block of lesson.blocks) {
+    if (block.type !== 'vocabulary') continue
+    for (const item of block.props.items) {
+      saveWord(vocab, item, today)
+    }
+  }
+  const earnedXp =
+    attempt.correct * xp.exercise +
+    (previous ? xp.lesson / 2 : xp.lesson) +
+    (attempt.score === 1 ? xp.perfect : 0)
+  const courses = { ...state.courses, [outline.slug]: updated }
+  return unlock(addXp({ ...state, courses, vocab }, earnedXp, today), today)
+}

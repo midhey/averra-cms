@@ -246,3 +246,9 @@ export function fontFaceCss<F extends FontFile>(files: readonly F[], url: (file:
     )
     .join('')
 }
+
+/** Шрифты темы в приложении, которое отдаёт общий каталог файлов Vite. */
+export function themeFontCss(theme: Theme, urls: Readonly<Record<string, string>>) {
+  const files = themeFontFiles(theme).filter((file) => urls[file.file] !== undefined)
+  return fontFaceCss(files, (file) => urls[file.file] ?? '')
+}

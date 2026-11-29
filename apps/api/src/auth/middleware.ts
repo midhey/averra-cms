@@ -65,8 +65,10 @@ const publicJsonRoutes = [
 ]
 
 const learnRoutes = /^\/api\/(?:learn|sites\/[^/]+\/learn)(?:\/|$)/
-const publicLearnCourses =
-  /^\/api\/learn\/app\/courses(?:\/[^/]+(?:\/lessons\/[^/]+|\/placement)?)?$/
+const publicLearnRoutes = [
+  /^\/api\/learn\/app\/theme$/,
+  /^\/api\/learn\/app\/courses(?:\/[^/]+(?:\/lessons\/[^/]+|\/placement)?)?$/,
+]
 
 export const PUBLIC_JSON_REQUESTS_PER_IP = { max: 120, windowMs: 60_000 } as const
 
@@ -105,7 +107,9 @@ export function authenticate({ db, auth, trustedOrigins, learnEnabled }: Authent
     const { method, path } = c.req
     if (!learnEnabled && learnRoutes.test(path)) return c.json(notFound('Не найдено'), 404)
     const publicLearn =
-      learnEnabled && (method === 'GET' || method === 'HEAD') && publicLearnCourses.test(path)
+      learnEnabled &&
+      (method === 'GET' || method === 'HEAD') &&
+      publicLearnRoutes.some((route) => route.test(path))
     if (publicLearn || isPublic(method, path)) {
       if (publicLearn || isPublicJson(method, path)) {
         const result = publicJsonRateLimit.take(getIP(c.req.raw, auth.options) ?? 'no-trusted-ip')
