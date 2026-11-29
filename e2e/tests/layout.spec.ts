@@ -207,11 +207,13 @@ test('редактор на 375 px: название страницы не на�
   await page
     .getByRole('textbox', { name: 'Заголовок страницы' })
     .fill('Очень длинное название страницы, которое не помещается')
+  // Состояние живёт в панели публикации (а не в шапке) и появляется после правки: ждём его, а не меряем пустоту
+  await expect(page.getByRole('region', { name: 'Публикация' }).getByRole('status')).toBeVisible()
   const boxes = (await page.evaluate(`(() => {
     const rect = (el) => { const r = el.getBoundingClientRect(); return { left: r.left, right: r.right, top: r.top, bottom: r.bottom } }
     return {
       title: rect(document.querySelector('input[title^="Заголовок страницы"]')),
-      status: rect(document.querySelector('header [role=status]')),
+      status: rect(document.querySelector('[aria-label="Публикация"] [role=status]')),
     }
   })()`)) as Record<
     'title' | 'status',
