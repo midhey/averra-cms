@@ -1,5 +1,24 @@
 # Changelog
 
+## [0.8.0](https://github.com/midhey/averra-cms/compare/v0.7.0...v0.8.0) (2026-11-29)
+
+
+### Features
+
+* **learn:** add courses, EnglishBook import and lesson player ([6f13003](https://github.com/midhey/averra-cms/commit/6f1300340397db2fe0a6d6a1d6ae15930b9e02cc))
+* **learn:** add the student app on the learn domain ([0128490](https://github.com/midhey/averra-cms/commit/01284909a06648cb6548e6d5022d3439f1bc0405))
+* **learn:** edit and publish courses in the admin ([4ae4913](https://github.com/midhey/averra-cms/commit/4ae4913a3db62c985d8133fdc3e207474d2c298e))
+* **learn:** manage students and grant access to locked lessons ([920f0dc](https://github.com/midhey/averra-cms/commit/920f0dc6a9a7edd9a4016f9912116dbde192e1c9))
+* **learn:** show the course programme on the site and lead visitors into the app ([4d9434a](https://github.com/midhey/averra-cms/commit/4d9434a6dc1b1e68283db509c1556237edcc4783))
+* **learn:** sign students in with an email code and sync progress ([c577ce1](https://github.com/midhey/averra-cms/commit/c577ce14b00be9e1670d4c254f90251a40501218))
+* **mcp:** draft course lessons through MCP ([279897c](https://github.com/midhey/averra-cms/commit/279897cec374540afff8c7ce7c31224ab0c15b79))
+
+
+### Bug Fixes
+
+* **admin:** await lazy routes before rendering ([722a301](https://github.com/midhey/averra-cms/commit/722a30181f366dad9d681368ab03f2a5d419c67e))
+* **admin:** declare site theme variables used by learn styles ([6c61f44](https://github.com/midhey/averra-cms/commit/6c61f4486c938476309721bf49ee82a915bf2e25))
+
 ## [0.7.0](https://github.com/midhey/averra-cms/compare/v0.6.0...v0.7.0) (2026-11-29)
 
 
