@@ -63,6 +63,16 @@
   tbody tr:last-child > * {
     border-bottom: 0;
   }
+
+  tbody tr[data-current] {
+    background: var(--color-surface-accent);
+    box-shadow: inset ui.rem(3) 0 var(--color-action);
+
+    @media (forced-colors: active) {
+      outline: ui.rem(1) solid Highlight;
+      outline-offset: ui.rem(-1);
+    }
+  }
 }
 
 .fixed {

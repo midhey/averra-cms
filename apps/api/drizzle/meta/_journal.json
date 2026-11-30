@@ -246,6 +246,13 @@
       "when": 1795971881050,
       "tag": "0034_learn_authoring",
       "breakpoints": true
+    },
+    {
+      "idx": 35,
+      "version": "7",
+      "when": 1796037791097,
+      "tag": "0035_learn_students_admin",
+      "breakpoints": true
     }
   ]
 }

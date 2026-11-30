@@ -4,6 +4,8 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import {
   learnAccess,
   learnAttempts,
+  learnInvitations,
+  learnModuleAccess,
   learnStudents,
   learnVerifications,
   mailOutbox,
@@ -17,7 +19,11 @@ import { learnRequestCodeLimits, learnVerifyCodeLimits } from './student-routes'
 const root = '/api/learn/app'
 const course = LearnCourse.parse({
   slug: 'english',
-  content: { title: 'Английский', description: '' },
+  content: {
+    title: 'Английский',
+    description: '',
+    modules: [{ id: 'a1', title: 'A1', description: '', level: 'A1' }],
+  },
   units: [
     {
       id: 'early',
@@ -30,13 +36,28 @@ const course = LearnCourse.parse({
     },
     {
       id: 'advanced',
-      content: { title: 'Продолжение', description: '' },
+      content: { title: 'Продолжение', description: '', moduleId: 'a1' },
       lessons: [
         {
           id: 'third',
           content: {
             title: 'Разбор',
-            blocks: [{ id: 'rule', type: 'theory', props: { text: 'Материал по выдаче' } }],
+            topic: 'Разговорная практика',
+            blocks: [
+              { id: 'rule', type: 'theory', props: { text: 'Материал по выдаче' } },
+              {
+                id: 'choice',
+                type: 'exercise',
+                props: {
+                  id: 'choice',
+                  type: 'choice',
+                  prompt: 'I ___ ready.',
+                  options: ['am', 'is'],
+                  answer: 0,
+                  topic: 'to be',
+                },
+              },
+            ],
           },
         },
       ],
@@ -384,5 +405,146 @@ describe('Вход и данные ученика', () => {
     expect((await locked('third', cookie)).status).toBe(200)
     expect((await admin(`/${id}`, 'DELETE')).status).toBe(200)
     expect((await locked('third', cookie)).status).toBe(403)
+  })
+
+  it('показывает приглашение, открывает модуль после согласия и считает прогресс по попыткам', async () => {
+    await importLearnCourses(api.db, api.demoSiteId, [course])
+    const owner = await api.loginAs('owner')
+    const client = await api.loginAs('client')
+    const editor = await api.loginAs('editor')
+    const token = await api.createToken()
+    const base = `/api/sites/${api.demoSiteId}/learn/students`
+    function admin(
+      path: string,
+      method = 'GET',
+      body?: unknown,
+      headers: NonNullable<RequestInit['headers']> = client.headers,
+    ) {
+      const normalized = new Headers(headers)
+      if (body !== undefined) normalized.set('content-type', 'application/json')
+      return api.app.request(`${base}${path}`, {
+        method,
+        headers: normalized,
+        body: body === undefined ? undefined : JSON.stringify(body),
+      })
+    }
+    const now = Date.now()
+    const firstExpiry = new Date(now + 86_400_000).toISOString()
+    const grant = { course: 'english', target: 'module', module: 'a1', expiresAt: firstExpiry }
+    expect((await admin('/catalog', 'GET', undefined, editor.headers)).status).toBe(403)
+    expect(
+      (await admin('/catalog', 'GET', undefined, { authorization: `Bearer ${token.token}` }))
+        .status,
+    ).toBe(403)
+    expect(
+      (
+        await admin('/invite', 'POST', {
+          email,
+          name: 'Анна',
+          grant: { ...grant, module: 'absent' },
+        })
+      ).status,
+    ).toBe(404)
+    expect(await api.db.select().from(learnInvitations)).toHaveLength(0)
+    expect(
+      (await admin('/invite', 'POST', { email, name: 'Анна', grant }, owner.headers)).status,
+    ).toBe(200)
+    expect((await admin('/invite', 'POST', { email })).status).toBe(200)
+    expect(await api.db.select().from(learnStudents)).toHaveLength(0)
+    expect(await api.db.select().from(learnModuleAccess)).toHaveLength(0)
+    expect(await (await admin('?filter=invited&q=Анна')).json()).toMatchObject({
+      total: 1,
+      items: [
+        {
+          email,
+          name: 'Анна',
+          invited: true,
+          lastSeenAt: null,
+          access: { module: 'A1', expiresAt: firstExpiry },
+        },
+      ],
+    })
+    expect(await (await admin('?filter=access')).json()).toMatchObject({ total: 0 })
+    const code = await codeFor(email)
+    expect((await request('/auth/verify', 'POST', { email, code })).status).toBe(400)
+    expect(await api.db.select().from(learnInvitations)).toHaveLength(1)
+    const signedIn = await request('/auth/verify', 'POST', { email, code, consent: true })
+    expect(signedIn.status).toBe(200)
+    const profile = LearnStudentProfile.parse(await signedIn.json())
+    expect(profile.name).toBe('Анна')
+    const cookie = signedIn.headers.getSetCookie()[0]?.split(';')[0] ?? ''
+    const { id } = profile
+    expect(await api.db.select().from(learnInvitations)).toHaveLength(0)
+    expect((await request('/courses/english/lessons/third', 'GET', undefined, cookie)).status).toBe(
+      200,
+    )
+    expect(
+      (await request('/courses/english/lessons/second', 'GET', undefined, cookie)).status,
+    ).toBe(403)
+
+    const answeredAt = new Date(now - 1000).toISOString()
+    const day = answeredAt.slice(0, 10)
+    const batch = LearnSyncBatch.parse({
+      id: crypto.randomUUID(),
+      lessons: [{ course: 'english', lesson: 'third', score: 0.8, completedAt: day }],
+      courses: [
+        {
+          course: 'english',
+          certificates: {},
+          placement: { level: 'A2', skills: {}, takenAt: day },
+        },
+      ],
+      attempts: [true, false].map((correct) => ({
+        id: crypto.randomUUID(),
+        course: 'english',
+        lesson: 'third',
+        exercise: 'choice',
+        answer: correct ? 0 : 1,
+        answeredAt,
+        correct,
+      })),
+    })
+    expect((await request('/me/sync', 'POST', { studentId: id, batch }, cookie)).status).toBe(200)
+    expect((await admin(`/${id}`, 'GET', undefined, editor.headers)).status).toBe(403)
+    expect(
+      (await admin(`/${id}`, 'GET', undefined, { authorization: `Bearer ${token.token}` })).status,
+    ).toBe(403)
+    expect(await (await admin('?filter=access')).json()).toMatchObject({
+      total: 1,
+      items: [
+        {
+          id,
+          invited: false,
+          lastSeenAt: expect.any(String),
+          progress: { passed: 1, total: 3, current: { module: 'A1', unit: 'Продолжение' } },
+        },
+      ],
+    })
+    const response = await admin(`/${id}`)
+    expect(response.headers.get('Cache-Control')).toBe('private, no-store')
+    const detail = (await response.json()) as { grants: { id?: unknown }[] }
+    expect(detail).toMatchObject({
+      grants: [{ module: 'A1', expiresAt: firstExpiry }],
+      progress: {
+        attempts: 2,
+        correct: 1,
+        topics: ['to be'],
+        placement: [{ result: { level: 'A2' } }],
+        recent: [{ title: 'Разбор', score: 0.8, date: day }],
+      },
+    })
+    const accessId = Uuid().parse(detail.grants[0]?.id)
+    const path = `/${id}/access/${accessId}`
+    const expiresAt = new Date(now + 2 * 86_400_000).toISOString()
+    expect((await admin(path, 'PUT', { expiresAt })).status).toBe(200)
+    expect((await admin(path, 'PUT', { expiresAt: firstExpiry })).status).toBe(404)
+    expect(await (await admin(`/${id}`)).json()).toMatchObject({
+      grants: [{ id: accessId, expiresAt }],
+    })
+    expect((await admin(path, 'DELETE')).status).toBe(200)
+    expect((await request('/courses/english/lessons/third', 'GET', undefined, cookie)).status).toBe(
+      403,
+    )
+    expect(await (await admin('?filter=access')).json()).toMatchObject({ total: 0 })
   })
 })

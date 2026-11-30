@@ -7,6 +7,7 @@ import type {
   LearnAttempt,
   LearnCourseContent,
   LearnCourseDetails,
+  LearnGrantAccess,
   LearnLessonAccess,
   LearnLessonContent,
   LearnPlacementBank,
@@ -552,6 +553,7 @@ export const learnStudents = pgTable(
     consentAt: timestamp({ withTimezone: true }).notNull(),
     consentText: text().notNull(),
     consentPolicyUrl: text().notNull(),
+    lastSeenAt: timestamp({ withTimezone: true }),
     createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
   },
@@ -727,6 +729,45 @@ export const learnAccess = pgTable(
     }).onDelete('cascade'),
     check('learn_access_single_target', sql`num_nonnulls(${table.unitId}, ${table.lessonId}) <= 1`),
   ],
+)
+
+// Отдельная выдача на модуль сохраняет смысл старых строк выдачи при откате API.
+export const learnModuleAccess = pgTable(
+  'learn_module_access',
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    studentId: uuid()
+      .notNull()
+      .references(() => learnStudents.id, { onDelete: 'cascade' }),
+    courseId: uuid()
+      .notNull()
+      .references(() => learnCourses.id, { onDelete: 'cascade' }),
+    moduleId: text().notNull(),
+    grantedBy: uuid().references(() => users.id, { onDelete: 'set null' }),
+    grantedAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+    expiresAt: timestamp({ withTimezone: true }),
+  },
+  (table) => [
+    unique('learn_module_access_target_unique').on(table.studentId, table.courseId, table.moduleId),
+    index('learn_module_access_course_idx').on(table.courseId),
+  ],
+)
+
+// Аккаунт с согласием создаётся при первом входе, поэтому приглашение хранится отдельно.
+export const learnInvitations = pgTable(
+  'learn_invitations',
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    siteId: uuid()
+      .notNull()
+      .references(() => sites.id, { onDelete: 'cascade' }),
+    email: text().notNull(),
+    name: text().notNull(),
+    grant: jsonb().$type<LearnGrantAccess>(),
+    grantedBy: uuid().references(() => users.id, { onDelete: 'set null' }),
+    createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [unique('learn_invitations_site_email_unique').on(table.siteId, table.email)],
 )
 
 /** Значение поля в заявке так, как его видела форма: ключ, подпись, тип и что ввёл посетитель */

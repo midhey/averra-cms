@@ -62,13 +62,15 @@ test('прогресс ученика виден на втором устрой�
 
     const admin = await owner.newPage()
     await admin.goto('/students')
-    await admin.getByRole('link', { name: email }).click()
+    await admin.getByRole('link', { name: new RegExp(email) }).click()
     await expect(
-      admin.getByRole('region', { name: 'Прогресс по курсам' }).getByText('1 из 3'),
+      admin.getByRole('region', { name: 'Прогресс', exact: true }).getByText(/^1 из /),
     ).toBeVisible()
-    await admin.getByLabel('Выдать доступ к').selectOption('unit')
+    await admin.getByLabel('Курс', { exact: true }).selectOption('e2e-english')
+    await admin.getByLabel('Что открыть').selectOption('unit')
     await admin.getByLabel('Юнит', { exact: true }).selectOption('closed-unit')
-    await admin.getByRole('button', { name: 'Выдать доступ' }).click()
+    await admin.getByRole('radio', { name: 'Бессрочно' }).check()
+    await admin.getByRole('button', { name: 'Открыть доступ' }).click()
     await expect(admin.getByText('Доступ выдан.')).toBeVisible()
 
     await second.reload()
@@ -79,10 +81,12 @@ test('прогресс ученика виден на втором устрой�
   }
 })
 
-test('автор публикует урок из админки, ученик видит урок и замок после закрытия юнита', async ({
+test('автор меняет правильный ответ из живого предпросмотра, публикует и закрывает юнит', async ({
   page,
   browser,
 }) => {
+  // Весь путь автора и ученика в одном сценарии: по две публикации урока и юнита, вход в кабинет
+  test.slow()
   const suffix = Date.now()
   const unitId = `authoring-${suffix}`
   const unitTitle = 'Практика перед встречей'
@@ -94,15 +98,13 @@ test('автор публикует урок из админки, ученик �
   })
   const admin = await owner.newPage()
 
-  async function editUnitAccess(access: 'free' | 'locked') {
-    await admin.getByRole('button', { name: `Настройки юнита «${unitTitle}»` }).click()
-    const settings = admin.getByRole('dialog', { name: 'Настройки юнита' })
-    await settings.getByLabel('Доступ к юниту').selectOption(access)
-    await settings.getByRole('button', { name: 'Сохранить черновик' }).click()
-    await expect(settings).toBeHidden()
-    await admin.getByRole('button', { name: `Опубликовать юнит «${unitTitle}»` }).click()
-    const confirm = admin.getByRole('alertdialog')
-    await confirm.getByRole('button', { name: 'Опубликовать юнит' }).click()
+  const unitAccess = admin.getByRole('switch', { name: `Доступ к юниту «${unitTitle}»` })
+  const preview = admin.getByRole('region', { name: 'Предпросмотр урока' })
+
+  async function publishUnit() {
+    await admin.getByRole('button', { name: `Действия с юнитом «${unitTitle}»` }).click()
+    await admin.getByRole('button', { name: 'Опубликовать юнит', exact: true }).click()
+    await admin.getByRole('alertdialog').getByRole('button', { name: 'Опубликовать юнит' }).click()
     await expect(admin.getByText('Изменения сохранены.')).toBeVisible()
   }
 
@@ -110,37 +112,51 @@ test('автор публикует урок из админки, ученик �
     await admin.goto('/')
     await admin.getByRole('link', { name: 'Курсы', exact: true }).click()
     await admin.getByRole('link', { name: courseTitle, exact: true }).click()
-    await admin.getByRole('button', { name: 'Добавить юнит', exact: true }).click()
+    await admin.getByRole('button', { name: 'Добавить юнит' }).click()
     const newUnit = admin.getByRole('dialog', { name: 'Добавить юнит' })
     await newUnit.getByLabel('Ключ юнита').fill(unitId)
     await newUnit.getByLabel('Название юнита').fill(unitTitle)
     await newUnit.getByRole('button', { name: 'Создать юнит' }).click()
     await expect(newUnit).toBeHidden()
-    await editUnitAccess('free')
+    await unitAccess.click()
+    await expect(unitAccess).toBeChecked()
+    await publishUnit()
 
-    await admin.getByRole('button', { name: unitTitle, exact: true }).click()
-    await admin.getByRole('button', { name: 'Добавить урок', exact: true }).click()
+    await admin.getByRole('button', { name: `Развернуть юнит «${unitTitle}»` }).click()
+    await admin
+      .getByRole('list', { name: `Уроки юнита «${unitTitle}»` })
+      .locator('..')
+      .getByRole('button', { name: 'Урок в юнит' })
+      .click()
     const newLesson = admin.getByRole('dialog', { name: 'Добавить урок' })
     await newLesson.getByLabel('Ключ урока').fill(`meeting-${suffix}`)
     await newLesson.getByLabel('Название урока').fill(lessonTitle)
     await newLesson.getByRole('button', { name: 'Создать черновик урока' }).click()
-    await expect(admin.getByRole('heading', { name: lessonTitle })).toBeVisible()
-
-    for (const type of [/^Выбор ответа/, /^Заполнить пропуск/]) {
-      await admin.getByRole('button', { name: 'Добавить блок' }).click()
-      await admin
-        .getByRole('dialog', { name: 'Добавить блок' })
-        .getByRole('button', { name: type })
-        .click()
-    }
-    await admin.getByLabel('Задание', { exact: true }).fill('I ___ here.')
-    await admin.getByRole('button', { name: 'Предпросмотр' }).click()
-    const preview = admin.getByRole('dialog', { name: 'Предпросмотр урока' })
+    await expect(admin.getByLabel('Название урока')).toHaveValue(lessonTitle)
+    await admin.getByRole('button', { name: 'Добавить блок или упражнение' }).click()
+    await admin
+      .getByRole('dialog', { name: 'Добавить блок' })
+      .getByRole('button', { name: /^Выбор ответа/ })
+      .click()
+    await admin.getByLabel('Задание', { exact: true }).fill('She ___ here.')
     await expect(preview.getByRole('heading', { name: lessonTitle })).toBeVisible()
     await preview.getByRole('radio', { name: 'am', exact: true }).check()
-    await preview.getByRole('button', { name: 'Проверить', exact: true }).first().click()
+    await preview.getByRole('button', { name: 'Проверить', exact: true }).click()
     await expect(preview.getByText('Верно.', { exact: true })).toBeVisible()
-    await preview.getByRole('button', { name: 'Закрыть' }).click()
+    await admin.getByRole('button', { name: 'Опубликовать урок' }).click()
+    await expect(admin.getByText('Урок опубликован.')).toBeVisible()
+
+    await admin.getByRole('link', { name: courseTitle, exact: true }).click()
+    await unitAccess.click()
+    await expect(unitAccess).not.toBeChecked()
+    await admin.getByRole('button', { name: `Развернуть юнит «${unitTitle}»` }).click()
+    await admin.getByRole('link', { name: lessonTitle, exact: true }).click()
+    await preview.getByText('She ___ here.', { exact: true }).click()
+    await expect(preview.getByText('Упражнение 1 · редактируется')).toBeVisible()
+    await admin.getByRole('radio', { name: 'Правильный вариант 2' }).check()
+    await preview.getByRole('radio', { name: 'is', exact: true }).check()
+    await preview.getByRole('button', { name: 'Проверить', exact: true }).click()
+    await expect(preview.getByText('Верно.', { exact: true })).toBeVisible()
     await admin.getByRole('button', { name: 'Опубликовать урок' }).click()
     await expect(admin.getByText('Урок опубликован.')).toBeVisible()
 
@@ -149,10 +165,12 @@ test('автор публикует урок из админки, ученик �
     await page.getByRole('link', { name: `Открыть курс: ${courseTitle}`, exact: true }).click()
     await page.getByRole('link', { name: new RegExp(lessonTitle) }).click()
     await expect(page.getByRole('heading', { name: lessonTitle })).toBeVisible()
-    await expect(page.getByRole('textbox', { name: 'Пропущенное слово' })).toBeVisible()
+    await page.getByRole('radio', { name: 'is', exact: true }).check()
+    await page.getByRole('button', { name: 'Проверить', exact: true }).click()
+    await expect(page.getByText('Верно.', { exact: true })).toBeVisible()
 
-    await admin.getByRole('link', { name: 'К оглавлению курса' }).click()
-    await editUnitAccess('locked')
+    await admin.getByRole('link', { name: courseTitle, exact: true }).click()
+    await publishUnit()
     // Из урока к оглавлению ведёт ссылка с названием курса в шапке урока.
     await page.getByRole('link', { name: courseTitle, exact: true }).click()
     await page.reload()

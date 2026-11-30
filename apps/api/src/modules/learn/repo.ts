@@ -11,12 +11,14 @@ import {
   learnAccess,
   learnCourses,
   learnLessons,
+  learnModuleAccess,
   learnPlacement,
   learnRevisions,
   learnUnitRevisions,
   learnUnits,
   users,
 } from '../../db/schema'
+import { publishedUnitModule } from './student-access'
 
 export const courseIs = (siteId: string, slug: string) =>
   and(eq(learnCourses.siteId, siteId), eq(learnCourses.slug, slug))
@@ -52,7 +54,7 @@ const unitRevisionSummary = {
 export function learnRepo(db: Db) {
   function hasGrant(studentId: string | undefined, now: Date) {
     if (!studentId) return sql<boolean>`false`
-    return exists(
+    const direct = exists(
       db
         .select({ id: learnAccess.id })
         .from(learnAccess)
@@ -69,6 +71,20 @@ export function learnRepo(db: Db) {
           ),
         ),
     )
+    const module = exists(
+      db
+        .select({ id: learnModuleAccess.id })
+        .from(learnModuleAccess)
+        .where(
+          and(
+            eq(learnModuleAccess.studentId, studentId),
+            eq(learnModuleAccess.courseId, learnCourses.id),
+            eq(learnModuleAccess.moduleId, publishedUnitModule),
+            or(isNull(learnModuleAccess.expiresAt), gt(learnModuleAccess.expiresAt, now)),
+          ),
+        ),
+    )
+    return sql<boolean>`(${direct} or ${module})`
   }
   async function publishedOutlines(
     siteId: string,

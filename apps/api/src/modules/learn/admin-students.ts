@@ -1,8 +1,9 @@
 import {
   LearnAdminAccessParams,
   LearnAdminStudentParams,
-  LearnEmailRequest,
+  LearnExtendAccess,
   LearnGrantAccess,
+  LearnInviteStudent,
   LearnSiteParams,
   LearnStudentListQuery,
 } from '@averra/schema'
@@ -12,12 +13,23 @@ import { enqueueMail } from '../../mail/outbox'
 import { toMailLine } from '../../mail/templates/line'
 import { validate, validationError } from '../../validate'
 import { sitesRepo } from '../sites/repo'
+import { learnRepo } from './repo'
 import { deleteLearnStudent } from './student-auth'
+import { cancelInvitation, queueStudentInvitation } from './student-invitations'
 import type { LearnStudentDeps } from './student-routes'
 import { learnStudentsRepo } from './students-repo'
 
-export function learnAdminStudentRoutes({ db, learnAuth, mail }: LearnStudentDeps) {
-  const students = learnStudentsRepo(db)
+const badExpiry = () => validationError([{ path: 'expiresAt', message: 'Выберите срок в будущем' }])
+const expired = (expiresAt: string | null | undefined) =>
+  expiresAt && Date.parse(expiresAt) <= Date.now()
+
+export function learnAdminStudentRoutes({
+  db,
+  learnAuth,
+  mail,
+  attemptRetentionDays,
+}: LearnStudentDeps) {
+  const students = learnStudentsRepo(db, attemptRetentionDays)
   const sites = sitesRepo(db)
   return new Hono<AuthEnv>()
     .use('*', requireSite(db, 'learn.students'))
@@ -33,29 +45,37 @@ export function learnAdminStudentRoutes({ db, learnAuth, mail }: LearnStudentDep
         return c.json(await students.list(c.req.valid('param').siteId, c.req.valid('query')), 200)
       },
     )
+    .get('/catalog', validate('param', LearnSiteParams), async (c) =>
+      c.json(await learnRepo(db).publishedOutlines(c.req.valid('param').siteId), 200),
+    )
     .post(
       '/invite',
       validate('param', LearnSiteParams),
-      validate('json', LearnEmailRequest),
+      validate('json', LearnInviteStudent),
       async (c) => {
         const { siteId } = c.req.valid('param')
         const site = await sites.installationSite()
         if (!learnAuth || !site || siteId !== site.id)
           return c.json(notFound('Кабинет учеников не настроен'), 404)
+        const { actor } = c.var
+        if (actor.kind !== 'user') return c.json(forbidden('Приглашает участник сайта'), 403)
+        const input = c.req.valid('json')
+        if (expired(input.grant?.expiresAt)) return c.json(badExpiry(), 400)
         const status = mail.runtime.status()
         if (!status.enabled)
           return c.json({ error: { code: 'mail_disabled', message: status.reason } }, 503)
-        await db.transaction((tx) =>
+        const queued = await queueStudentInvitation(db, siteId, input, actor.user.id, (tx) =>
           enqueueMail(tx, {
             template: 'learn-invitation',
             siteId,
-            to: c.req.valid('json').email,
+            to: input.email,
             data: {
               url: learnAuth.loginUrl,
               siteName: toMailLine(site.name, 80, 'Кабинет ученика'),
             },
           }),
         )
+        if (!queued) return c.json(notFound('Материал курса не найден'), 404)
         mail.wake()
         return c.json({ ok: true }, 200)
       },
@@ -67,7 +87,10 @@ export function learnAdminStudentRoutes({ db, learnAuth, mail }: LearnStudentDep
     })
     .delete('/:studentId', validate('param', LearnAdminStudentParams), async (c) => {
       const { siteId, studentId } = c.req.valid('param')
-      if (!(await deleteLearnStudent(db, siteId, studentId)))
+      if (
+        !(await deleteLearnStudent(db, siteId, studentId)) &&
+        !(await cancelInvitation(db, siteId, studentId))
+      )
         return c.json(notFound('Ученик не найден'), 404)
       return c.json({ ok: true }, 200)
     })
@@ -80,14 +103,25 @@ export function learnAdminStudentRoutes({ db, learnAuth, mail }: LearnStudentDep
         const { actor } = c.var
         if (actor.kind !== 'user') return c.json(forbidden('Доступ выдаёт участник сайта'), 403)
         const grant = c.req.valid('json')
-        if (grant.expiresAt && Date.parse(grant.expiresAt) <= Date.now()) {
-          return c.json(
-            validationError([{ path: 'expiresAt', message: 'Выберите срок в будущем' }]),
-            400,
-          )
-        }
+        if (expired(grant.expiresAt)) return c.json(badExpiry(), 400)
         const row = await students.grant(siteId, studentId, grant, actor.user.id)
         return row ? c.json(row, 200) : c.json(notFound('Ученик или материал курса не найден'), 404)
+      },
+    )
+    .put(
+      '/:studentId/access/:accessId',
+      validate('param', LearnAdminAccessParams),
+      validate('json', LearnExtendAccess),
+      async (c) => {
+        const { siteId, studentId, accessId } = c.req.valid('param')
+        const { expiresAt } = c.req.valid('json')
+        if (expired(expiresAt)) return c.json(badExpiry(), 400)
+        if (!(await students.extend(siteId, studentId, accessId, expiresAt)))
+          return c.json(
+            notFound('Выдача для продления не найдена. Проверьте, что новый срок больше текущего'),
+            404,
+          )
+        return c.json({ ok: true }, 200)
       },
     )
     .delete(

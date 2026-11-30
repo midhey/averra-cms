@@ -3,6 +3,7 @@ import {
   ExistingPageSlug,
   LeadStatus,
   LearnKey,
+  LearnStudentListQuery,
   MAIN_PAGE_SLUG,
   Uuid,
 } from '@averra/schema'
@@ -146,7 +147,6 @@ const SiteSettingsScreen = lazyRouteComponent(
   'SiteSettingsScreen',
 )
 const StudentsScreen = lazyRouteComponent(() => import('./learn/StudentsScreen'), 'StudentsScreen')
-const StudentScreen = lazyRouteComponent(() => import('./learn/StudentsScreen'), 'StudentScreen')
 const CoursesScreen = lazyRouteComponent(() => import('./learn/CoursesScreen'), 'CoursesScreen')
 const CourseScreen = lazyRouteComponent(() => import('./learn/CoursesScreen'), 'CourseScreen')
 const LessonEditorScreen = lazyRouteComponent(
@@ -503,23 +503,36 @@ const placementRoute = createRoute({
   },
 })
 
+function studentsSearch(input: Record<string, unknown>): Partial<LearnStudentListQuery> {
+  const result = LearnStudentListQuery.safeParse(input)
+  return result.success ? result.data : {}
+}
+
 const studentsRoute = createRoute({
   getParentRoute: () => appRoute,
   path: '/students',
-  loader: async ({ context: { queryClient } }) =>
-    queryClient.fetchQuery(studentsQuery(await siteIdOf(queryClient))),
-  component: StudentsScreen,
+  validateSearch: studentsSearch,
+  loaderDeps: ({ search }) => search,
+  loader: async ({ context: { queryClient }, deps }) =>
+    queryClient.fetchQuery(studentsQuery(await siteIdOf(queryClient), deps)),
+  component: () => <StudentsScreen search={studentsRoute.useSearch()} />,
 })
 
 const studentRoute = createRoute({
   getParentRoute: () => appRoute,
   path: '/students/$studentId',
+  validateSearch: studentsSearch,
   beforeLoad: ({ params }) => {
     if (!Uuid().safeParse(params.studentId).success) throw notFound({ data: 'Ученик не найден' })
   },
   loader: async ({ context: { queryClient }, params: { studentId } }) =>
     queryClient.fetchQuery(studentQuery(await siteIdOf(queryClient), studentId)),
-  component: () => <StudentScreen studentId={studentRoute.useParams().studentId} />,
+  component: () => (
+    <StudentsScreen
+      studentId={studentRoute.useParams().studentId}
+      search={studentRoute.useSearch()}
+    />
+  ),
 })
 
 // Уведомления: получатели заявок (владелец и администратор сайта) — главное содержимое, их сбой —

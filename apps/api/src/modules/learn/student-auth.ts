@@ -3,20 +3,22 @@ import { betterAuth } from 'better-auth'
 import { drizzleAdapter } from 'better-auth/adapters/drizzle'
 import { APIError } from 'better-auth/api'
 import { emailOTP } from 'better-auth/plugins/email-otp'
-import { and, eq, inArray, sql } from 'drizzle-orm'
+import { and, eq, inArray, isNull, lt, or } from 'drizzle-orm'
 import { hashVerificationIdentifier } from '../../auth/password-reset'
 import type { Db } from '../../db/client'
 import {
   learnAccounts,
+  learnInvitations,
   learnSessions,
   learnStudents,
   learnVerifications,
   mailOutbox,
 } from '../../db/schema'
-import { type DbOrTx, enqueueMail, type Tx } from '../../mail/outbox'
+import { type DbOrTx, enqueueMail } from '../../mail/outbox'
 import { learnOtpMinutes } from '../../mail/templates/learn-login'
 import { toMailLine } from '../../mail/templates/line'
 import { toHex } from '../../secrets'
+import { acceptInvitation, findInvitation, lockLearnEmail } from './student-invitations'
 
 const localCookie = 'averra_learn_session'
 const secureCookie = `__Host-${localCookie}`
@@ -43,13 +45,6 @@ export async function deriveLearnSecret(authSecret: string) {
 
 type Site = { id: string; name: string }
 type Enrollment = { siteId: string; consentAt: Date; consentText: string; consentPolicyUrl: string }
-
-function lockEmail(tx: Tx, email: string) {
-  // Один адрес: новый код, проверка и удаление аккаунта не перебивают друг друга.
-  return tx.execute(
-    sql`select pg_advisory_xact_lock(hashtextextended(${`learn-student:${email}`}, 0))`,
-  )
-}
 
 // Формат идентификатора sign-in в плагине emailOTP (toOTPIdentifier).
 const otpIdentifier = (email: string) => hashVerificationIdentifier(`sign-in-otp-${email}`)
@@ -165,7 +160,7 @@ export function createLearnAuth(db: Db, { origin, loginUrl, secure, secret }: Le
     async requestCode(site: Site, email: string) {
       const identifier = await otpIdentifier(email)
       await db.transaction(async (tx) => {
-        await lockEmail(tx, email)
+        await lockLearnEmail(tx, email)
         await tx.delete(learnVerifications).where(eq(learnVerifications.identifier, identifier))
         await tx
           .delete(mailOutbox)
@@ -207,10 +202,11 @@ export function createLearnAuth(db: Db, { origin, loginUrl, secure, secret }: Le
           : undefined
       try {
         return await db.transaction(async (tx) => {
-          await lockEmail(tx, email)
+          await lockLearnEmail(tx, email)
+          const invitation = await findInvitation(tx, site.id, email)
           try {
             const { response, headers } = await authFor(tx, enrollment).api.signInEmailOTP({
-              body: { email, otp: code, name },
+              body: { email, otp: code, name: name || invitation?.name },
               headers: studentHeaders(request),
               returnHeaders: true,
             })
@@ -222,6 +218,9 @@ export function createLearnAuth(db: Db, { origin, loginUrl, secure, secret }: Le
             const cookie = sessionCookie(headers)
             if (!cookie) throw new Error('Не удалось создать сессию ученика')
             const { id, name: studentName } = response.user
+            const now = new Date()
+            await tx.update(learnStudents).set({ lastSeenAt: now }).where(eq(learnStudents.id, id))
+            if (invitation) await acceptInvitation(tx, invitation, id, now)
             return { status: 'ok', profile: { id, email, name: studentName }, cookie } as const
           } catch (error) {
             // Ошибочная проверка уменьшает число оставшихся попыток, даже если HTTP-ответ 400.
@@ -244,6 +243,20 @@ export function createLearnAuth(db: Db, { origin, loginUrl, secure, secret }: Le
       const session = await auth.api.getSession({ headers })
       if (!session || session.user.siteId !== siteId) return undefined
       const { id, email, name } = session.user
+      const now = new Date()
+      await db
+        .update(learnStudents)
+        .set({ lastSeenAt: now })
+        .where(
+          and(
+            eq(learnStudents.id, id),
+            eq(learnStudents.siteId, siteId),
+            or(
+              isNull(learnStudents.lastSeenAt),
+              lt(learnStudents.lastSeenAt, new Date(now.getTime() - 15 * 60_000)),
+            ),
+          ),
+        )
       return { id, email, name }
     },
 
@@ -266,12 +279,15 @@ export async function deleteLearnStudent(db: Db, siteId: string, studentId: stri
       .from(learnStudents)
       .where(and(eq(learnStudents.id, studentId), eq(learnStudents.siteId, siteId)))
     if (!student) return false
-    await lockEmail(tx, student.email)
+    await lockLearnEmail(tx, student.email)
     const [removed] = await tx
       .delete(learnStudents)
       .where(eq(learnStudents.id, studentId))
       .returning({ id: learnStudents.id })
     if (!removed) return false
+    await tx
+      .delete(learnInvitations)
+      .where(and(eq(learnInvitations.siteId, siteId), eq(learnInvitations.email, student.email)))
     await tx
       .delete(learnVerifications)
       .where(eq(learnVerifications.identifier, await otpIdentifier(student.email)))

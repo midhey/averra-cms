@@ -88,6 +88,8 @@ type DataTableProps<Row> = {
   columns: ReadonlyArray<Column<Row>>
   rows: ReadonlyArray<Row>
   rowKey: (row: Row) => Key
+  /** Текущая строка при открытой карточке записи */
+  currentRowKey?: Key | undefined
   /** Что показать вместо пустой таблицы */
   empty?: ReactNode
   /** Ширина, уже которой таблица не сжимается, а прокручивается по горизонтали */
@@ -113,6 +115,7 @@ export function DataTable<Row>({
   columns,
   rows,
   rowKey,
+  currentRowKey,
   empty,
   minWidth = '40rem',
   layout = 'auto',
@@ -163,7 +166,11 @@ export function DataTable<Row>({
         </thead>
         <tbody {...tableRoles.rowgroup}>
           {rows.map((row) => (
-            <tr key={rowKey(row)} {...tableRoles.row}>
+            <tr
+              key={rowKey(row)}
+              data-current={rowKey(row) === currentRowKey || undefined}
+              {...tableRoles.row}
+            >
               {columns.map((column, index) => {
                 const className = cx(
                   column.mono && styles.mono,

@@ -1,0 +1,238 @@
+@use "@averra/ui" as ui;
+
+.layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-4);
+  align-items: start;
+  container-type: inline-size;
+}
+
+@container (min-width: #{ui.rem(928)}) {
+  .layout[data-card="true"] > .list {
+    grid-area: 1 / 1;
+  }
+
+  .layout[data-card="true"] > :not(.list) {
+    grid-area: 1 / 2;
+    width: clamp(ui.rem(320), 35cqi, ui.rem(448));
+  }
+}
+
+.list,
+.card {
+  min-width: 0;
+  background: var(--color-surface);
+  border: ui.rem(1) solid var(--color-border);
+  border-radius: var(--radius-card);
+}
+
+.listHeader,
+.pagination,
+.cardHeader,
+.grant,
+.grantMeta,
+.grantActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  align-items: center;
+}
+
+.listHeader,
+.pagination,
+.cardHeader,
+.cardSection {
+  padding: var(--space-4);
+}
+
+.listHeader {
+  h2 {
+    margin: 0;
+    margin-inline-end: auto;
+    font-size: var(--font-size-title);
+  }
+}
+
+.pagination {
+  justify-content: end;
+  font-size: var(--font-size-caption);
+}
+
+.studentLink {
+  display: inline-grid;
+
+  // Почта переносится только если целиком не влезает: иначе «anna@demo.te / st» при широкой таблице
+  overflow-wrap: break-word;
+
+  &[aria-current] {
+    text-decoration: underline;
+  }
+}
+
+.accessPill {
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
+.emptyText {
+  padding: var(--space-3);
+  margin: 0;
+  color: var(--color-text-muted);
+}
+
+.progressLine {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  align-items: center;
+  min-width: ui.rem(110);
+  font-size: var(--font-size-caption);
+
+  progress {
+    flex: 1 1 ui.rem(50);
+    width: ui.rem(65);
+    height: ui.rem(8);
+    accent-color: var(--color-action);
+  }
+}
+
+.cardHeader {
+  flex-wrap: nowrap;
+}
+
+.avatar {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: var(--size-control);
+  aspect-ratio: 1;
+  font-size: var(--font-size-title);
+  font-weight: var(--font-weight-bold);
+  color: var(--color-info-text);
+  background: var(--color-info-surface);
+  border-radius: var(--radius-pill);
+}
+
+.identity {
+  flex: 1 1 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+
+  h2 {
+    margin: 0;
+    font-size: var(--font-size-title);
+  }
+}
+
+.cardSection {
+  display: grid;
+  gap: var(--space-3);
+  border-block-start: ui.rem(1) solid var(--color-border-subtle);
+
+  h3 {
+    margin: 0;
+    font-size: var(--font-size-body);
+  }
+}
+
+.muted {
+  margin: 0;
+  font-size: var(--font-size-caption);
+  color: var(--color-text-muted);
+}
+
+.grantList,
+.recent {
+  display: grid;
+  gap: var(--space-2);
+  padding: 0;
+  margin: 0;
+  list-style: none;
+}
+
+// Кнопки под сроком, а не сбоку: в узкой карточке дата иначе уходит под «Продлить»
+.grant {
+  display: grid;
+  gap: var(--space-2);
+  padding: var(--space-2);
+  background: var(--color-surface-inset);
+  border-radius: var(--radius-control);
+}
+
+.grantInfo {
+  flex: 1 1 ui.rem(160);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.grantMeta {
+  font-size: var(--font-size-small);
+  color: var(--color-text-muted);
+}
+
+.formFields,
+.grantForm {
+  display: grid;
+  gap: var(--space-3);
+}
+
+.grantForm {
+  padding: var(--space-3);
+  border: ui.rem(1) solid var(--color-border);
+  border-radius: var(--radius-control);
+
+  legend {
+    padding-inline: var(--space-1);
+    font-weight: var(--font-weight-semibold);
+  }
+
+  > button {
+    justify-self: start;
+  }
+}
+
+.metrics {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--space-2);
+  margin: 0;
+
+  > div {
+    display: flex;
+    flex-direction: column-reverse;
+    justify-content: start;
+    padding: var(--space-2);
+    background: var(--color-surface-inset);
+    border-radius: var(--radius-control);
+  }
+
+  dt {
+    font-size: var(--font-size-small);
+    color: var(--color-text-muted);
+  }
+
+  dd {
+    margin: 0;
+    font-size: var(--font-size-title);
+    font-weight: var(--font-weight-bold);
+    overflow-wrap: anywhere;
+  }
+}
+
+.recent > li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-2);
+  align-items: baseline;
+  overflow-wrap: anywhere;
+
+  > svg {
+    flex: none;
+    color: var(--color-success-text);
+  }
+
+  > :nth-child(2) {
+    flex: 1 1 ui.rem(140);
+  }
+}

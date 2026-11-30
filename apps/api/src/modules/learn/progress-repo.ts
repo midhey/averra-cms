@@ -11,6 +11,7 @@ import {
   learnAttempts,
   learnCourses,
   learnLessons,
+  learnModuleAccess,
   learnProgress,
   learnSessions,
   learnStats,
@@ -335,6 +336,7 @@ export function learnProgressRepo(db: Db, retentionDays: number) {
           email,
           name,
           createdAt,
+          lastSeenAt,
           consentAt,
           consentText,
           consentPolicyUrl,
@@ -354,6 +356,16 @@ export function learnProgressRepo(db: Db, retentionDays: number) {
           .leftJoin(learnUnits, eq(learnUnits.id, learnAccess.unitId))
           .leftJoin(learnLessons, eq(learnLessons.id, learnAccess.lessonId))
           .where(and(eq(learnAccess.studentId, id), eq(learnCourses.siteId, siteId)))
+        const moduleAccess = await tx
+          .select({
+            course: learnCourses.slug,
+            module: learnModuleAccess.moduleId,
+            grantedAt: learnModuleAccess.grantedAt,
+            expiresAt: learnModuleAccess.expiresAt,
+          })
+          .from(learnModuleAccess)
+          .innerJoin(learnCourses, eq(learnCourses.id, learnModuleAccess.courseId))
+          .where(and(eq(learnModuleAccess.studentId, id), eq(learnCourses.siteId, siteId)))
         return {
           app: 'averra-learn' as const,
           exportedAt: now,
@@ -362,6 +374,7 @@ export function learnProgressRepo(db: Db, retentionDays: number) {
             email,
             name,
             createdAt,
+            lastSeenAt,
             consentAt,
             consentText,
             consentPolicyUrl,
@@ -369,6 +382,7 @@ export function learnProgressRepo(db: Db, retentionDays: number) {
           state,
           attempts,
           access,
+          moduleAccess,
         }
       })
     },

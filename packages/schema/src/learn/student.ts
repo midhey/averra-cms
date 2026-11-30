@@ -165,6 +165,7 @@ export type LearnStudentProfile = z.infer<typeof LearnStudentProfile>
 
 export const LearnStudentListQuery = z.object({
   q: z.string().trim().max(254).optional(),
+  filter: z.enum(['all', 'access', 'invited']).optional(),
   offset: z.coerce.number().int().min(0).max(1_000_000).default(0),
 })
 export type LearnStudentListQuery = z.infer<typeof LearnStudentListQuery>
@@ -173,7 +174,16 @@ export const learnStudentsPageSize = 25
 const GrantCourse = z.object({ course: LearnKey, expiresAt: Timestamp.nullable() })
 export const LearnGrantAccess = z.discriminatedUnion('target', [
   GrantCourse.extend({ target: z.literal('course') }),
+  GrantCourse.extend({ target: z.literal('module'), module: LearnKey }),
   GrantCourse.extend({ target: z.literal('unit'), unit: LearnKey }),
   GrantCourse.extend({ target: z.literal('lesson'), lesson: LearnKey }),
 ])
 export type LearnGrantAccess = z.infer<typeof LearnGrantAccess>
+
+export const LearnInviteStudent = LearnEmailRequest.extend({
+  name: LearnCodeVerification.shape.name,
+  grant: LearnGrantAccess.optional(),
+})
+export type LearnInviteStudent = z.infer<typeof LearnInviteStudent>
+
+export const LearnExtendAccess = z.object({ expiresAt: Timestamp.nullable() })
