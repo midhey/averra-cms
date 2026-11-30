@@ -2,12 +2,26 @@ import { z } from 'zod'
 import { LearnKey, LearnLevel } from './common'
 
 export const LearnPlacementSkill = z.enum(['grammar', 'vocabulary', 'reading', 'listening'])
+export const learnPlacementSkillLabels = {
+  grammar: 'Грамматика',
+  vocabulary: 'Лексика',
+  reading: 'Чтение',
+  listening: 'Аудирование',
+} satisfies Record<z.infer<typeof LearnPlacementSkill>, string>
+export const learnPlacementPartLength = { min: 8, max: 12 } as const
 
 export const LearnPlacementQuestion = z
   .object({
     id: LearnKey,
     level: LearnLevel,
     skill: LearnPlacementSkill,
+    topic: z
+      .string()
+      .trim()
+      .min(1)
+      .max(60)
+      .optional()
+      .describe('Тема вопроса, например «Present Simple» или «Еда и покупки».'),
     prompt: z.string().min(3),
     passage: z.string().min(1).optional(),
     audio: z.string().min(1).optional(),

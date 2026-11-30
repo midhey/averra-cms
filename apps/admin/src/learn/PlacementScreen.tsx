@@ -18,6 +18,7 @@ import styles from './Authoring.module.scss'
 import { LearnStatus, LearnWriteError, useLearnUnsaved } from './authoring-ui'
 import { courseApi, courseQuery, placementQuery, useLearnWrite } from './learn-api'
 import { errorsUnder, placementQuestionFields } from './lesson-catalog'
+import { PlacementBankSummary } from './PlacementBankSummary'
 
 type Question = Record<string, unknown> & { id: string }
 
@@ -101,6 +102,7 @@ export function PlacementScreen({ slug }: { slug: string }) {
             Чтобы обновить тест для учеников, сохраните банк и опубликуйте курс. Пустой банк
             скрывает тест.
           </p>
+          <PlacementBankSummary questions={questions} />
           {showErrors && !parsed.success && (
             <InlineAlert tone="danger" live>
               Исправьте поля вопросов.

@@ -34,6 +34,7 @@ import { LearnAccessLabel, LearnStatus, LessonStatus } from '../learn/authoring-
 import { UnitAccessSwitch } from '../learn/CourseTree'
 import { LessonEditor } from '../learn/LessonEditor'
 import { LessonPreview } from '../learn/LessonPreview'
+import { PlacementBankSummary } from '../learn/PlacementBankSummary'
 import { MailTemplateEditor } from '../mail/MailTemplateEditor'
 import { MediaCard } from '../media/MediaCard'
 import { MediaUsage } from '../media/MediaLibrary'
@@ -1368,6 +1369,12 @@ function LearnShowcase() {
         <LessonStatus published={false} changed />
       </div>
       <LearnBlockCourse courseSlug="english" needsTest={false} learn={null} onChange={() => {}} />
+      <PlacementBankSummary
+        questions={[
+          { skill: 'grammar', level: 'A1' },
+          { skill: 'vocabulary', level: 'B1' },
+        ]}
+      />
       <LessonEditor
         lessonId="showcase"
         initial={draft}

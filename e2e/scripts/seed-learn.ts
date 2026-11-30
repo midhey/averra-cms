@@ -114,7 +114,35 @@ try {
       answer: 0,
     },
   ])
-  await importLearnCourses(db, demoSiteId, [{ ...course, placement }])
+  const placementCourse = LearnCourse.parse({
+    slug: 'e2e-placement',
+    content: { title: 'Английский по навыкам', description: 'Тест из двух частей.' },
+    units: [],
+  })
+  const parts = LearnPlacementBank.parse([
+    ...Array.from({ length: 8 }, (_, i) => ({
+      id: `vocabulary-${i + 1}`,
+      level: 'A1',
+      skill: 'vocabulary',
+      topic: 'Еда и покупки',
+      prompt: 'Which one is a fruit?',
+      options: ['apple', 'bread', 'milk'],
+      answer: 0,
+    })),
+    ...Array.from({ length: 8 }, (_, i) => ({
+      id: `grammar-${i + 1}`,
+      level: 'A2',
+      skill: 'grammar',
+      topic: 'Present Simple',
+      prompt: 'She ___ to work at eight.',
+      options: ['go', 'going', 'is go', 'goes'],
+      answer: 3,
+    })),
+  ])
+  await importLearnCourses(db, demoSiteId, [
+    { ...course, placement },
+    { ...placementCourse, placement: parts },
+  ])
 } finally {
   await close()
 }

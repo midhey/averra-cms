@@ -8,6 +8,7 @@ import {
   learnBlockTypes,
   learnExerciseCatalog,
   learnExerciseTypes,
+  learnPlacementSkillLabels,
 } from '@averra/schema'
 import { z } from 'zod'
 import type { Sketch } from '../editor/BlockSketch'
@@ -49,19 +50,13 @@ const labels: Record<string, string> = {
 }
 
 const multiline = new Set(['text', 'context', 'explanation', 'audio', 'passage'])
-const skillLabels = {
-  grammar: 'Грамматика',
-  vocabulary: 'Лексика',
-  reading: 'Чтение',
-  listening: 'Аудирование',
-}
 
 function labelSchema(schema: JsonSchema, key: string): JsonSchema {
   return {
     ...schema,
     ...(labels[key] && { title: labels[key] }),
     ...(multiline.has(key) && { 'x-multiline': true }),
-    ...(key === 'skill' && { 'x-enum-titles': skillLabels }),
+    ...(key === 'skill' && { 'x-enum-titles': learnPlacementSkillLabels }),
     ...(key === 'answer' &&
       schema.type === 'integer' && { description: 'Первый вариант имеет индекс 0.' }),
     ...(key === 'answer' && schema.type === 'string' && { title: 'Правильное предложение' }),

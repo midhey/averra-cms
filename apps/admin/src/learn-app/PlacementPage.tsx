@@ -1,26 +1,37 @@
 import { ListenButton } from '@averra/blocks/learn-player'
-import { type LearnPlacementBank, LearnPlacementSkill } from '@averra/schema'
+import { countRu, type LearnPlacementBank, learnPlacementSkillLabels } from '@averra/schema'
 import { useQuery } from '@tanstack/react-query'
 import { useEffect, useRef, useState } from 'react'
 import { learnQueries } from './api'
 import { useCourse } from './CoursePage'
-import { dayKey, displayDate } from './dates'
+import { dayKey } from './dates'
 import styles from './learn.module.scss'
-import { LearnLink, tutorFormUrl } from './navigation'
+import { LearnLink } from './navigation'
+import { PlacementResultView } from './PlacementResultView'
 import {
   nextQuestion,
+  type PlacementPart,
+  partLength,
+  placementParts,
   placementResult,
-  skillLabels,
   type TestAnswer,
-  testLength,
 } from './placement'
-import { courseProgress, isLevel, savePlacement } from './progress'
+import { courseProgress, savePlacement } from './progress'
 import type { PlacementResult } from './state-schema'
 import { studentStore, useStudent } from './student-store'
-import { LoadFailure, Meter, NotFound, Pending, usePageTitle } from './View'
+import { LoadFailure, NotFound, Pending, usePageTitle } from './View'
 
 type Question = LearnPlacementBank[number]
-type Session = { question: Question; answers: TestAnswer[] }
+type Session = {
+  parts: PlacementPart[]
+  partIndex: number
+  question: Question | undefined
+  answers: TestAnswer[]
+}
+
+function questionCount({ min, max }: { min: number; max: number }) {
+  return min === max ? countRu(min, ['вопрос', 'вопроса', 'вопросов']) : `${min}–${max} вопросов`
+}
 
 export function PlacementPage() {
   const course = useCourse()
@@ -38,20 +49,31 @@ function PlacementTest({ bank }: { bank: LearnPlacementBank }) {
   const previous = courseProgress(state, course.slug).placement
   const [session, setSession] = useState<Session>()
   const [finished, setFinished] = useState<{ result: PlacementResult; answers: TestAnswer[] }>()
+  const heading = useRef<HTMLHeadingElement>(null)
+  const showIntro = !session && !finished
+  useEffect(() => {
+    if (showIntro) heading.current?.focus()
+  }, [showIntro])
 
-  function start() {
-    const question = nextQuestion(bank, [])
-    if (!question) return
-    setFinished(undefined)
-    setSession({ question, answers: [] })
+  function beginPart(parts: PlacementPart[], partIndex: number, answers: TestAnswer[]) {
+    const part = parts[partIndex]
+    if (!part) return
+    const question = nextQuestion(part, answers)
+    if (question) setSession({ parts, partIndex, question, answers })
   }
 
+  function start() {
+    setFinished(undefined)
+    beginPart(placementParts(bank), 0, [])
+  }
+
+  const part = session?.parts[session.partIndex]
   function respond(chosen: number | null) {
-    if (!session) return
+    if (!part || !session?.question) return
     const answers = [...session.answers, { question: session.question, chosen }]
-    const question = nextQuestion(bank, answers)
-    if (question) {
-      setSession({ question, answers })
+    const question = nextQuestion(part, answers)
+    if (question || session.partIndex + 1 < session.parts.length) {
+      setSession({ ...session, question, answers })
       return
     }
     const result = placementResult(answers, dayKey())
@@ -61,29 +83,57 @@ function PlacementTest({ bank }: { bank: LearnPlacementBank }) {
   }
 
   if (finished)
-    return <Result result={finished.result} answers={finished.answers} restart={start} />
-  if (session)
     return (
-      <QuestionView
-        key={session.question.id}
-        question={session.question}
-        index={session.answers.length}
-        target={Math.min(bank.length, testLength.min)}
-        onAnswer={respond}
-      />
+      <PlacementResultView result={finished.result} answers={finished.answers} restart={start} />
     )
+  if (session && part) {
+    const { parts, partIndex, question, answers } = session
+    const next = parts[partIndex + 1]
+    return (
+      <div className={`${styles.stack} ${styles.placementFlow}`}>
+        <button
+          className={styles.placementQuit}
+          type="button"
+          onClick={() => setSession(undefined)}
+        >
+          Прервать тест
+        </button>
+        <PartProgress session={session} />
+        {question ? (
+          <QuestionView
+            key={question.id}
+            question={question}
+            index={answers.filter(({ question }) => question.skill === part.skill).length}
+            onAnswer={respond}
+          />
+        ) : (
+          next && (
+            <PartBreak
+              completed={part}
+              next={next}
+              number={partIndex + 2}
+              onContinue={() => beginPart(parts, partIndex + 1, answers)}
+            />
+          )
+        )}
+      </div>
+    )
+  }
 
-  const number =
-    bank.length <= testLength.min
-      ? String(bank.length)
-      : `${testLength.min}–${Math.min(bank.length, testLength.max)}`
+  const parts = placementParts(bank)
+  const total = parts
+    .map(partLength)
+    .reduce((sum, { min, max }) => ({ min: sum.min + min, max: sum.max + max }), { min: 0, max: 0 })
   return (
-    <section className={styles.hero}>
-      <h1>Тест уровня</h1>
+    <section className={`${styles.hero} ${styles.placementFlow}`}>
+      <h1 ref={heading} tabIndex={-1}>
+        Тест уровня
+      </h1>
       <p>
-        {course.title}. Вопросов: {number}. Сложность подстраивается под ответы. В конце ты увидишь
-        уровень и разбивку по навыкам.
+        {course.title} · {questionCount(total)}
       </p>
+      <p>{parts.map(({ skill }) => learnPlacementSkillLabels[skill]).join(' · ')}</p>
+      <p>Сложность подстраивается под ответы. В конце ты увидишь результат по каждой части.</p>
       <div className={styles.row}>
         <button className={styles.primary} type="button" onClick={start}>
           Начать тест
@@ -102,20 +152,96 @@ function PlacementTest({ bank }: { bank: LearnPlacementBank }) {
   )
 }
 
+function PartProgress({ session: { parts, partIndex, question, answers } }: { session: Session }) {
+  return (
+    <ol className={styles.partProgress} aria-label="Части теста">
+      {parts.map((part, index) => {
+        const name = learnPlacementSkillLabels[part.skill]
+        const count = answers.filter(({ question }) => question.skill === part.skill).length
+        const active = index === partIndex && Boolean(question)
+        const done = index < partIndex || (index === partIndex && !question)
+        const maximum = partLength(part).max
+        return (
+          <li key={part.skill} aria-current={active ? 'step' : undefined}>
+            <div className={styles.partProgressLabel}>
+              <strong>{name}</strong>
+              <span>{done ? 'Готово' : active ? `${count} из ${maximum}` : 'Дальше'}</span>
+            </div>
+            <div className={styles.meter}>
+              <progress value={count} max={done ? count : maximum} aria-label={name} />
+            </div>
+          </li>
+        )
+      })}
+    </ol>
+  )
+}
+
+function PartBreak({
+  completed,
+  next,
+  number,
+  onContinue,
+}: {
+  completed: PlacementPart
+  next: PlacementPart
+  number: number
+  onContinue: () => void
+}) {
+  const heading = useRef<HTMLHeadingElement>(null)
+  useEffect(() => heading.current?.focus(), [])
+  const length = partLength(next)
+  const minutes = Math.max(1, Math.round(length.max / 3))
+  return (
+    <section className={`${styles.panel} ${styles.partBreak}`}>
+      <h1 ref={heading} tabIndex={-1}>
+        Часть «{learnPlacementSkillLabels[completed.skill]}» завершена
+      </h1>
+      <p>
+        Дальше — {learnPlacementSkillLabels[next.skill].toLowerCase()}. {questionCount(length)},
+        {' около '}
+        {countRu(minutes, ['минуты', 'минут', 'минут'])}.
+      </p>
+      <p className={styles.muted}>Уровень по каждой части появится в конце теста.</p>
+      <button type="button" className={styles.primary} onClick={onContinue}>
+        Начать часть {number}
+      </button>
+    </section>
+  )
+}
+
 function QuestionView({
   question,
   index,
-  target,
   onAnswer,
 }: {
   question: Question
   index: number
-  target: number
   onAnswer: (chosen: number | null) => void
 }) {
   const [choice, setChoice] = useState<number | null>(null)
   const heading = useRef<HTMLHeadingElement>(null)
-  useEffect(() => heading.current?.focus(), [])
+  const options = useRef<HTMLFieldSetElement>(null)
+  useEffect(() => {
+    heading.current?.focus()
+    function chooseWithKey(event: KeyboardEvent) {
+      if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey) return
+      if (
+        event.target instanceof HTMLElement &&
+        event.target.closest('input:not([type="radio"]), textarea, select, [contenteditable]')
+      )
+        return
+      if (!/^[1-4]$/.test(event.key)) return
+      const index = Number(event.key) - 1
+      if (index >= question.options.length) return
+      event.preventDefault()
+      setChoice(index)
+      options.current?.querySelectorAll('input')[index]?.focus()
+    }
+    window.addEventListener('keydown', chooseWithKey)
+    return () => window.removeEventListener('keydown', chooseWithKey)
+  }, [question.options.length])
+
   return (
     <form
       className={styles.panel}
@@ -124,12 +250,7 @@ function QuestionView({
         if (choice !== null) onAnswer(choice)
       }}
     >
-      <p className={styles.muted}>
-        Вопрос {index + 1} · {skillLabels[question.skill]}
-      </p>
-      {index < target && (
-        <Meter done={index} total={target} label="Ответы до первой оценки уровня" />
-      )}
+      <p className={styles.muted}>Вопрос {index + 1}</p>
       <h1 ref={heading} tabIndex={-1}>
         {question.audio
           ? 'Прослушай и ответь'
@@ -143,7 +264,7 @@ function QuestionView({
         </div>
       )}
       {question.audio && <ListenButton text={question.audio} language="en-US" />}
-      <fieldset className={styles.options}>
+      <fieldset className={styles.options} ref={options}>
         <legend lang="en">{question.prompt}</legend>
         {question.options.map((option, index) => (
           <label className={styles.option} key={option}>
@@ -151,8 +272,12 @@ function QuestionView({
               type="radio"
               name="placement-answer"
               checked={choice === index}
+              aria-keyshortcuts={String(index + 1)}
               onChange={() => setChoice(index)}
             />
+            <span className={styles.optionKey} aria-hidden="true">
+              {index + 1}
+            </span>
             <span lang="en">{option}</span>
           </label>
         ))}
@@ -164,6 +289,9 @@ function QuestionView({
         <button type="button" className={styles.button} onClick={() => onAnswer(null)}>
           Не знаю
         </button>
+        <span className={styles.muted}>
+          Можно выбрать ответ цифрами 1–{question.options.length}
+        </span>
       </div>
     </form>
   )
@@ -185,122 +313,5 @@ export function PlacementResultPage() {
         )}
       </section>
     )
-  return <Result result={result} />
-}
-
-function Result({
-  result,
-  answers,
-  restart,
-}: {
-  result: PlacementResult
-  answers?: TestAnswer[]
-  restart?: () => void
-}) {
-  const course = useCourse()
-  const recommended = course.modules.find(
-    (module) => isLevel(module) && module.level === result.level,
-  )
-  const lessons = course.units.flatMap((unit) => unit.lessons)
-  const recommendedLesson =
-    recommended &&
-    course.units
-      .filter(({ moduleId }) => moduleId === recommended.id)
-      .flatMap(({ lessons }) => lessons)
-      .find(({ access }) => access === 'free')
-  const first = recommendedLesson ?? lessons.find(({ access }) => access === 'free')
-  const siteUrl = useQuery(learnQueries.theme).data?.siteUrl
-  const tutorHref = tutorFormUrl(course.tutorFormPath, siteUrl)
-  const heading = useRef<HTMLHeadingElement>(null)
-  useEffect(() => heading.current?.focus(), [])
-  return (
-    <div className={styles.stack}>
-      <section className={styles.hero}>
-        <h1 tabIndex={-1} ref={heading}>
-          Твой уровень — {result.level}
-        </h1>
-        {result.total !== undefined && (
-          <p>
-            Верных ответов: {result.correct} из {result.total}.
-          </p>
-        )}
-        <p>Тест пройден {displayDate(result.takenAt)}.</p>
-        <dl className={styles.stats}>
-          {LearnPlacementSkill.options.map(
-            (skill) =>
-              result.skills[skill] && (
-                <div key={skill}>
-                  <dt>{skillLabels[skill]}</dt>
-                  <dd>{result.skills[skill]}</dd>
-                </div>
-              ),
-          )}
-        </dl>
-        <div className={styles.row}>
-          {first ? (
-            <LearnLink
-              className={styles.primary}
-              to="/courses/$slug/lessons/$id"
-              params={{ slug: course.slug, id: first.id }}
-            >
-              {recommendedLesson ? `Начать с уровня ${result.level}` : 'Начать бесплатный урок'}
-            </LearnLink>
-          ) : (
-            <LearnLink
-              className={styles.primary}
-              to="/courses/$slug"
-              params={{ slug: course.slug }}
-              hash={recommended?.id}
-            >
-              К программе курса
-            </LearnLink>
-          )}
-          {tutorHref && (
-            <a className={styles.button} href={tutorHref} referrerPolicy="no-referrer">
-              Заниматься с преподавателем
-            </a>
-          )}
-          {restart ? (
-            <button type="button" className={styles.button} onClick={restart}>
-              Пройти тест ещё раз
-            </button>
-          ) : (
-            course.hasPlacement && (
-              <LearnLink
-                className={styles.button}
-                to="/courses/$slug/test"
-                params={{ slug: course.slug }}
-              >
-                Пройти тест ещё раз
-              </LearnLink>
-            )
-          )}
-        </div>
-      </section>
-      {answers && (
-        <details className={styles.module}>
-          <summary>Разбор ответов</summary>
-          <ol className={styles.review}>
-            {answers.map(({ question, chosen }) => (
-              <li key={question.id}>
-                <strong lang="en">{question.prompt}</strong>
-                {question.audio && <p lang="en">{question.audio}</p>}
-                <p>
-                  {chosen === question.answer
-                    ? 'Верно'
-                    : chosen === null
-                      ? 'Пропущено'
-                      : `Твой ответ — ${question.options[chosen]}`}
-                </p>
-                <p>
-                  Правильный ответ — <span lang="en">{question.options[question.answer]}</span>
-                </p>
-                {question.explanation && <p>{question.explanation}</p>}
-              </li>
-            ))}
-          </ol>
-        </details>
-      )}
-    </div>
-  )
+  return <PlacementResultView result={result} />
 }

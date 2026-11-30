@@ -170,11 +170,15 @@ describe('схемы Learn', () => {
       answer: 0,
     }
     expect(LearnPlacementBank.safeParse([question]).success).toBe(true)
+    expect(LearnPlacementBank.parse([{ ...question, topic: ' Еда и покупки ' }])).toEqual([
+      { ...question, topic: 'Еда и покупки' },
+    ])
     for (const changed of [
       { id: 'part-2', level: 'D1' },
       { id: 'part-2', options: ['here', 'there', 'there'] },
       { id: 'part-2', audio: undefined },
       { id: 'part-2', skill: 'reading', audio: undefined },
+      { id: 'part-2', topic: 'А'.repeat(61) },
       {},
     ]) {
       expect(LearnPlacementBank.safeParse([question, { ...question, ...changed }]).success).toBe(
