@@ -1,5 +1,24 @@
 # Changelog
 
+## [0.9.0](https://github.com/midhey/averra-cms/compare/v0.8.1...v0.9.0) (2026-11-30)
+
+
+### Features
+
+* **admin:** add the learning overview with sales, funnel and drop-off ([687f709](https://github.com/midhey/averra-cms/commit/687f709b8fc2f63d59053040dc71b4dd621bc74d))
+* **admin:** edit lessons in three panes with a live preview ([f5fb093](https://github.com/midhey/averra-cms/commit/f5fb0930f700ac99759ffc5ef882f3d0df62bdf6))
+* **admin:** rework students with a detail card and inline access ([f7e19dc](https://github.com/midhey/averra-cms/commit/f7e19dcc0846360b52cde1cc38ac576c953c04b5))
+* **admin:** rework the course outline with inline access and bulk actions ([a65547e](https://github.com/midhey/averra-cms/commit/a65547e018353a9b39d98bfb0b6e88263c2107bb))
+* **learn:** redesign the student app around the site theme ([ffb0c47](https://github.com/midhey/averra-cms/commit/ffb0c473c9a9b9cd1abaaf188128e53476bf8f63))
+* **learn:** sell course access through YooKassa ([134a0ad](https://github.com/midhey/averra-cms/commit/134a0ad3994ab0febdfe527e76a68a329745dbd7))
+* **learn:** split the placement test into parts by skill ([6074285](https://github.com/midhey/averra-cms/commit/607428588d65d25ca9b41cdb7a22e26a2239ab5c))
+* **mcp:** read and edit the placement test draft ([855f9e2](https://github.com/midhey/averra-cms/commit/855f9e200260a6878a9d03dad56d823ee8b4b300))
+
+
+### Bug Fixes
+
+* **learn:** tidy sale dates and student emails in sales ([4f0607f](https://github.com/midhey/averra-cms/commit/4f0607f9917cf47447c0240c5e58b3588f4b16b5))
+
 ## [0.8.1](https://github.com/midhey/averra-cms/compare/v0.8.0...v0.8.1) (2026-11-30)
 
 
