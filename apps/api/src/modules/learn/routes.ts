@@ -23,6 +23,7 @@ import { readStoredSettings } from '../settings/read'
 import { effectiveSiteUrl } from '../settings/repo'
 import { sitesRepo } from '../sites/repo'
 import { publishedTheme } from '../theme/read'
+import { learnAuthoringRepo } from './authoring-repo'
 import { learnAuthoringRoutes } from './authoring-routes'
 import { learnLanding } from './landing'
 import { learnRepo } from './repo'
@@ -146,7 +147,20 @@ export function learnAdminRoutes(db: Db, appUrl?: string) {
       const { siteId, slug } = c.req.valid('param')
       const course = await learn.adminCourse(siteId, slug)
       if (!course) return c.json(notFound('Курс не найден'), 404)
-      return c.json(course, 200)
+      const counts = await learnAuthoringRepo(db).exerciseCounts(course.id)
+      return c.json(
+        {
+          ...course,
+          units: course.units.map((unit) => ({
+            ...unit,
+            lessons: unit.lessons.map((lesson) => ({
+              ...lesson,
+              exerciseCount: counts.get(lesson.id) ?? 0,
+            })),
+          })),
+        },
+        200,
+      )
     })
     .get(
       '/courses/:slug/lessons/:id',

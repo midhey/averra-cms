@@ -138,7 +138,14 @@ export function sitesRoutes({
               ? await setupChecklist(db, found, smtpReady(), siteUrl)
               : null,
           newLeads: seesLeads ? await leads.countNew(siteId) : null,
-          ...(learnEnabled && c.var.actor.kind === 'user' ? { learnEnabled: true } : {}),
+          ...(learnEnabled && c.var.actor.kind === 'user'
+            ? {
+                learnEnabled: true,
+                ...(learnAppUrl && (await repo.installationSite())?.id === siteId
+                  ? { learnAppUrl }
+                  : {}),
+              }
+            : {}),
           ...(seesStudents ? { studentCount: await learnStudentsRepo(db).count(siteId) } : {}),
         })
       })

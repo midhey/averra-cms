@@ -1,0 +1,140 @@
+// @vitest-environment happy-dom
+import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react'
+import { afterEach, expect, it, vi } from 'vitest'
+import { renderWithRouter } from '../test/render-with-router'
+import { CourseScreen } from './CoursesScreen'
+
+const siteId = '275e2d57-beea-401f-ba32-10192c3fd5bc'
+vi.mock('../use-site', () => ({ useSiteId: () => siteId }))
+afterEach(() => {
+  cleanup()
+  vi.unstubAllGlobals()
+})
+
+const content = {
+  title: 'Английский',
+  description: '',
+  exerciseSets: ['basic'],
+  modules: [
+    { id: 'a1', title: 'A1', description: '' },
+    { id: 'a2', title: 'A2', description: '' },
+  ],
+}
+
+function unit(key: string, title: string, lesson: string, changed = false, moduleId = 'a1') {
+  const draft = { title, description: '', moduleId }
+  return {
+    key,
+    draft,
+    published: draft,
+    access: 'free',
+    draftAccess: null,
+    draftPosition: null,
+    lessons: [
+      {
+        id: key,
+        title: lesson,
+        exerciseCount: 2,
+        effectiveDraftAccess: 'free',
+        draftAccess: null,
+        draftPosition: null,
+        published: true,
+        hasChanges: changed,
+      },
+    ],
+  }
+}
+
+async function outline() {
+  let units = [
+    unit('first', 'Правило', 'Глагол to be'),
+    unit('second', 'Семья', 'Мои родственники', true),
+    unit('third', 'Город', 'Как найти дорогу', false, 'a2'),
+  ]
+  const fetch = vi.fn(async (input: string | URL, init?: RequestInit) => {
+    const url = new URL(input, window.location.origin)
+    const base = `/api/sites/${siteId}`
+    if (url.pathname === base)
+      return Response.json({ access: 'owner', learnAppUrl: 'https://learn.example.test/' })
+    const path = `${base}/learn/courses/english`
+    if (url.pathname === `${path}/unit-access`) {
+      const { ids, access } = JSON.parse(String(init?.body))
+      units = units.map((unit) =>
+        !ids.includes(unit.key)
+          ? unit
+          : {
+              ...unit,
+              access,
+              lessons: unit.lessons.map((lesson) => ({ ...lesson, effectiveDraftAccess: access })),
+            },
+      )
+      return Response.json({ ok: true })
+    }
+    if (url.pathname === `${path}/publish-units`) return Response.json({ ok: true })
+    expect(url.pathname).toBe(path)
+    return Response.json({ slug: 'english', draft: content, published: content, units })
+  })
+  vi.stubGlobal('fetch', fetch)
+  await renderWithRouter(<CourseScreen slug="english" />)
+  await screen.findByRole('heading', { name: 'Оглавление' })
+  return fetch
+}
+
+it('ищет урок по названию в разных модулях и показывает правки и закрытый доступ', async () => {
+  await outline()
+  expect(screen.getByRole('tab', { name: 'A1 · 2' }).getAttribute('aria-selected')).toBe('true')
+  expect(screen.getByRole('link', { name: 'Открыть как ученик' }).getAttribute('href')).toBe(
+    'https://learn.example.test/courses/english',
+  )
+  fireEvent.change(screen.getByRole('searchbox', { name: 'Найти урок' }), {
+    target: { value: 'дорогу' },
+  })
+  expect(screen.getByRole('tab', { name: 'A2 · 1' }).getAttribute('aria-selected')).toBe('true')
+  expect(screen.getByRole('link', { name: 'Как найти дорогу' })).toBeTruthy()
+  expect(screen.queryByRole('link', { name: 'Глагол to be' })).toBeNull()
+  fireEvent.change(screen.getByRole('searchbox', { name: 'Найти урок' }), { target: { value: '' } })
+  fireEvent.click(screen.getByRole('radio', { name: 'Правки · 1' }))
+  expect(screen.getByRole('link', { name: 'Мои родственники' })).toBeTruthy()
+  expect(screen.getByText('2 упражнения')).toBeTruthy()
+  expect(screen.queryByRole('link', { name: 'Глагол to be' })).toBeNull()
+  fireEvent.click(screen.getByRole('switch', { name: 'Доступ к юниту «Семья»' }))
+  await waitFor(() =>
+    expect(
+      (screen.getByRole('switch', { name: 'Доступ к юниту «Семья»' }) as HTMLInputElement).checked,
+    ).toBe(false),
+  )
+  fireEvent.click(screen.getByRole('radio', { name: 'Закрытые' }))
+  expect(screen.getByRole('link', { name: 'Мои родственники' })).toBeTruthy()
+  expect(screen.queryByRole('switch', { name: 'Доступ к юниту «Правило»' })).toBeNull()
+})
+
+it('меняет доступ выбранных юнитов одним запросом и подтверждает публикацию', async () => {
+  const fetch = await outline()
+  fireEvent.click(screen.getByRole('checkbox', { name: 'Выбрать юнит «Правило»' }))
+  fireEvent.click(screen.getByRole('checkbox', { name: 'Выбрать юнит «Семья»' }))
+  const actions = screen.getByRole('region', { name: 'Действия с выбранными' })
+  expect(within(actions).getByText('Выбрано 2')).toBeTruthy()
+  fireEvent.click(within(actions).getByRole('button', { name: 'Закрыть' }))
+  await waitFor(() =>
+    expect(
+      (screen.getByRole('switch', { name: 'Доступ к юниту «Правило»' }) as HTMLInputElement)
+        .checked,
+    ).toBe(false),
+  )
+  expect(
+    fetch.mock.calls
+      .filter(([url]) => String(url).endsWith('/unit-access'))
+      .map(([, init]) => JSON.parse(String(init?.body))),
+  ).toEqual([{ ids: ['first', 'second'], access: 'locked' }])
+  fireEvent.click(within(actions).getByRole('button', { name: 'Опубликовать правки' }))
+  const confirm = await screen.findByRole('alertdialog')
+  expect(fetch.mock.calls.some(([url]) => String(url).endsWith('/publish-units'))).toBe(false)
+  fireEvent.click(within(confirm).getByRole('button', { name: 'Опубликовать правки' }))
+  await waitFor(() =>
+    expect(
+      fetch.mock.calls
+        .filter(([url]) => String(url).endsWith('/publish-units'))
+        .map(([, init]) => JSON.parse(String(init?.body))),
+    ).toEqual([{ ids: ['first', 'second'] }]),
+  )
+})

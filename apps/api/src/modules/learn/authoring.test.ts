@@ -395,4 +395,87 @@ describe('авторинг курсов', () => {
       (await api.app.request(root.replace(api.demoSiteId, foreign), { headers: bearer })).status,
     ).toBe(404)
   })
+
+  it('меняет доступ и публикует выбранные юниты одним действием с историей', async () => {
+    const slug = 'bulk'
+    const path = `/${slug}`
+    await create(slug)
+    for (const id of ['second', 'third']) {
+      expect(
+        (await request(`${path}/units`, 'POST', { id, content: { ...unit, title: id } })).status,
+      ).toBe(201)
+    }
+    for (const id of ['first', 'second', 'third']) {
+      expect(
+        (
+          await request(
+            `${path}/units/${id}/lessons`,
+            'POST',
+            { id, content: lesson(`Урок ${id}`) },
+            editor,
+          )
+        ).status,
+      ).toBe(201)
+    }
+    expect((await request(`${path}/publish`, 'POST')).status).toBe(200)
+    const { token } = await api.createToken(api.demoSiteId, 'Пакет публикаций', { publish: true })
+    const ids = ['first', 'second']
+    for (const who of [editor, { authorization: `Bearer ${token}` }]) {
+      expect(
+        (await request(`${path}/unit-access`, 'PUT', { ids, access: 'locked' }, who)).status,
+      ).toBe(403)
+      expect((await request(`${path}/publish-units`, 'POST', { ids }, who)).status).toBe(403)
+    }
+    expect(
+      (await request(`${path}/unit-access`, 'PUT', { ids: [...ids, 'missing'], access: 'free' }))
+        .status,
+    ).toBe(404)
+    expect(
+      (await request(`${path}/unit-access`, 'PUT', { ids: ['first', 'first'], access: 'free' }))
+        .status,
+    ).toBe(400)
+    expect((await request(`${path}/publish-units`, 'POST', { ids: [] })).status).toBe(400)
+    expect(await (await request(path)).json()).toMatchObject({
+      units: [
+        { key: 'first', draftAccess: null, lessons: [{ exerciseCount: 1 }] },
+        { key: 'second', draftAccess: null },
+        { key: 'third', draftAccess: null },
+      ],
+    })
+    expect(
+      (await request(`${path}/unit-access`, 'PUT', { ids, access: 'free' }, client)).status,
+    ).toBe(200)
+    for (const id of ['first', 'second', 'third']) {
+      expect(
+        (
+          await request(
+            `${path}/lessons/${id}`,
+            'PUT',
+            { content: lesson(`Версия 2 ${id}`) },
+            editor,
+          )
+        ).status,
+      ).toBe(200)
+    }
+    expect(
+      (await request(`${path}/publish-units`, 'POST', { ids: [...ids, 'missing'] })).status,
+    ).toBe(404)
+    expect(await (await publicCourse(slug, '/lessons/first')).json()).toMatchObject({
+      title: 'Урок first',
+    })
+    expect((await publicCourse(slug, '/lessons/second')).status).toBe(403)
+    expect((await request(`${path}/publish-units`, 'POST', { ids }, client)).status).toBe(200)
+    expect((await request(`${path}/publish-units`, 'POST', { ids }, owner)).status).toBe(200)
+    expect(await (await publicCourse(slug)).json()).toMatchObject({
+      units: [
+        { id: 'first', access: 'free', lessons: [{ title: 'Версия 2 first' }] },
+        { id: 'second', access: 'free', lessons: [{ title: 'Версия 2 second' }] },
+        { id: 'third', access: 'locked', lessons: [{ title: 'Урок third' }] },
+      ],
+    })
+    for (const target of ['lessons/first', 'lessons/second', 'units/second']) {
+      const revisions = await (await request(`${path}/${target}/revisions`)).json()
+      expect(revisions).toMatchObject([{ version: 2, author: 'Тестовый client' }, { version: 1 }])
+    }
+  })
 })

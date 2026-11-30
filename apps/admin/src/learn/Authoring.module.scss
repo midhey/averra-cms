@@ -11,52 +11,17 @@
   list-style: none;
 }
 
-.treeItem {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
-  gap: var(--space-2);
-  min-width: 0;
-  padding: var(--space-3);
-  background: var(--color-surface);
-  border: ui.rem(1) solid var(--color-border);
-  border-radius: var(--radius-control);
-
-  &[data-dragging="true"] {
-    z-index: 1;
-    border-color: var(--color-focus-ring);
-  }
-}
-
 .itemBody {
   display: grid;
   gap: var(--space-3);
   min-width: 0;
 }
 
-.itemHeading,
 .toolbar {
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-2);
   align-items: center;
-}
-
-.itemHeading {
-  justify-content: space-between;
-}
-
-.itemTitle {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-2);
-  align-items: center;
-  min-width: 0;
-  overflow-wrap: anywhere;
-
-  > button {
-    text-align: start;
-    white-space: normal;
-  }
 }
 
 .access {
@@ -118,5 +83,210 @@
 
   :where(a) {
     color: var(--color-accent);
+  }
+
+}
+
+.breadcrumb {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  align-items: center;
+  font-size: var(--font-size-caption);
+  color: var(--color-text-muted);
+}
+
+.courseLayout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-4);
+  align-items: start;
+  container-type: inline-size;
+}
+
+@container (min-width: #{ui.rem(880)}) {
+  .courseLayout > .panel,
+  .courseLayout > .courseAside {
+    grid-row: 1;
+  }
+
+  .courseLayout > .panel {
+    grid-column: 1;
+  }
+
+  .courseLayout > .courseAside {
+    grid-column: 2;
+    inline-size: clamp(ui.rem(256), 28cqi, ui.rem(352));
+  }
+}
+
+.courseAside {
+  display: grid;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.panel,
+.asideCard {
+  min-width: 0;
+  background: var(--color-surface);
+  border: ui.rem(1) solid var(--color-border);
+  border-radius: var(--radius-card);
+
+  h2 {
+    margin: 0;
+    font-size: var(--font-size-title);
+  }
+}
+
+.asideCard {
+  display: grid;
+  gap: var(--space-2);
+  justify-items: start;
+  padding: var(--space-4);
+
+  p {
+    margin: 0;
+    color: var(--color-text-muted);
+  }
+
+  li {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-1) var(--space-2);
+    align-items: center;
+    font-size: var(--font-size-caption);
+  }
+}
+
+.prompt {
+  width: 100%;
+  padding: var(--space-3);
+  margin: 0;
+  overflow-wrap: anywhere;
+  font-size: var(--font-size-caption);
+  white-space: pre-wrap;
+  background: var(--color-surface-inset);
+  border-radius: var(--radius-control);
+}
+
+.treeToolbar,
+.bulk {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  align-items: center;
+  padding: var(--space-3) var(--space-4);
+
+  > :first-child {
+    margin-inline-end: auto;
+  }
+}
+
+.treeToolbar:first-child,
+.moduleTabs {
+  border-block-end: ui.rem(1) solid var(--color-border-subtle);
+}
+
+.moduleTabs {
+  --tabs-backdrop: var(--color-surface);
+
+  min-width: 0;
+}
+
+.outlineList {
+  padding: 0;
+  margin: 0;
+  list-style: none;
+}
+
+.outlineItem {
+  min-width: 0;
+  border-block-end: ui.rem(1) solid var(--color-border-subtle);
+
+  &[data-dragging="true"],
+  &:focus-within {
+    position: relative;
+    z-index: 1;
+  }
+}
+
+.unitRow,
+.lessonRow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-2);
+  align-items: center;
+  min-width: 0;
+  padding: var(--space-2) var(--space-3);
+}
+
+.unitRow {
+  background: var(--color-surface-sidebar);
+
+  [data-selected="true"] > & {
+    background: var(--color-surface-accent);
+  }
+}
+
+.lessonRow,
+.lessonAdd {
+  padding-inline-start: var(--space-6);
+
+  @include ui.breakpoint-down(small) {
+    padding-inline-start: var(--space-3);
+  }
+}
+
+.rowNumber,
+.rowMeta,
+.treeMessage {
+  font-size: var(--font-size-caption);
+  color: var(--color-text-muted);
+}
+
+.treeMessage {
+  margin: var(--space-3) var(--space-4);
+}
+
+.rowTitle {
+  flex: 1 1 ui.rem(125);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.bulk {
+  background: var(--color-surface-accent);
+  border-block-start: ui.rem(1) solid var(--color-border);
+  border-end-start-radius: var(--radius-card);
+  border-end-end-radius: var(--radius-card);
+}
+
+.more {
+  position: relative;
+  min-width: 0;
+  padding: 0;
+  margin: 0;
+  border: 0;
+}
+
+.moreActions {
+  position: absolute;
+  z-index: 4;
+  inset-block-start: 100%;
+  inset-inline-end: 0;
+  display: grid;
+  width: max-content;
+  max-width: ui.rem(230);
+  padding: var(--space-1);
+  background: var(--color-surface);
+  border: ui.rem(1) solid var(--color-border);
+  border-radius: var(--radius-control);
+  box-shadow: var(--shadow-overlay);
+
+  > button {
+    justify-content: start;
+    text-align: start;
+    white-space: normal;
   }
 }

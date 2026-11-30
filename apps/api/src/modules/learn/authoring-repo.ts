@@ -9,7 +9,7 @@ import {
   LearnUnitRevisionContent,
   learnExerciseSetIssues,
 } from '@averra/schema'
-import { and, eq, isNull } from 'drizzle-orm'
+import { and, eq, inArray, isNull, sql } from 'drizzle-orm'
 import { notFound } from '../../auth/middleware'
 import type { Db } from '../../db/client'
 import {
@@ -28,7 +28,11 @@ type Tx = Parameters<Parameters<Db['transaction']>[0]>[0]
 type Course = typeof learnCourses.$inferSelect
 type Unit = typeof learnUnits.$inferSelect
 type Lesson = typeof learnLessons.$inferSelect
-type Scope = { type: 'course' } | { type: 'unit' | 'lesson'; id: string }
+type Scope =
+  | { type: 'course' }
+  | { type: 'unit'; id: string }
+  | { type: 'units'; ids: string[] }
+  | { type: 'lesson'; id: string }
 
 const ok = { ok: true } as const
 const courseMissing = { status: 404, body: notFound('Курс не найден') } as const
@@ -264,6 +268,20 @@ export function learnAuthoringRepo(db: Db) {
   }
 
   return {
+    async exerciseCounts(courseId: string) {
+      const rows = await db
+        .select({
+          key: learnLessons.key,
+          count:
+            sql`jsonb_array_length(jsonb_path_query_array(${learnLessons.draft}, '$.blocks[*] ? (@.type == "exercise")'))`.mapWith(
+              Number,
+            ),
+        })
+        .from(learnLessons)
+        .where(lessonsOf(courseId))
+      return new Map(rows.map(({ key, count }) => [key, count]))
+    },
+
     createCourse(siteId: string, slug: string, content: LearnCourseContent) {
       return db.transaction(async (tx) => {
         const [site] = await tx
@@ -333,6 +351,21 @@ export function learnAuthoringRepo(db: Db) {
           .update(learnUnits)
           .set({ draft: content, draftAccess: access === unit.access ? null : access })
           .where(eq(learnUnits.id, unit.id))
+        return ok
+      })
+    },
+
+    saveUnitAccess(siteId: string, slug: string, ids: string[], access: Unit['access']) {
+      return edit(siteId, slug, async (tx, course) => {
+        const filter = and(unitsOf(course.id), inArray(learnUnits.key, ids))
+        const units = await tx.select({ id: learnUnits.id }).from(learnUnits).where(filter)
+        if (units.length !== ids.length) return unitMissing
+        await tx
+          .update(learnUnits)
+          .set({
+            draftAccess: sql`case when ${learnUnits.access} = ${access} then null else ${access} end`,
+          })
+          .where(filter)
         return ok
       })
     },
@@ -461,18 +494,26 @@ export function learnAuthoringRepo(db: Db) {
           return ok
         }
 
-        const wholeCourse = scope.type === 'course'
+        const ids = scope.type === 'units' ? scope.ids : scope.type === 'unit' ? [scope.id] : null
+        const wholeCourse = ids === null
         const units = await tx
           .select()
           .from(learnUnits)
-          .where(and(unitsOf(course.id), wholeCourse ? undefined : eq(learnUnits.key, scope.id)))
-        const [selectedUnit] = wholeCourse ? [] : units
-        if (!wholeCourse && !selectedUnit) return unitMissing
+          .where(and(unitsOf(course.id), ids ? inArray(learnUnits.key, ids) : undefined))
+        if (ids && units.length !== ids.length) return unitMissing
         const lessons = await tx
           .select()
           .from(learnLessons)
           .where(
-            and(lessonsOf(course.id), selectedUnit && eq(learnLessons.unitId, selectedUnit.id)),
+            and(
+              lessonsOf(course.id),
+              ids
+                ? inArray(
+                    learnLessons.unitId,
+                    units.map(({ id }) => id),
+                  )
+                : undefined,
+            ),
           )
         const content = wholeCourse ? course.draft : (course.published ?? course.draft)
         const issues = [

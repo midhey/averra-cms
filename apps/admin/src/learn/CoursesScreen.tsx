@@ -1,3 +1,4 @@
+import type { LearnAccess } from '@averra/schema'
 import { useSuspenseQuery } from '@tanstack/react-query'
 import { Link, useNavigate } from '@tanstack/react-router'
 import { useState } from 'react'
@@ -6,19 +7,23 @@ import {
   canCreateUnits,
   canDeleteLearnContent,
   canManageCourses,
+  canManageStudents,
   canPublishCourses,
 } from '../permissions'
 import { siteQuery } from '../queries'
-import { Button, IconButton } from '../ui/Button'
+import { Button, buttonClassName } from '../ui/Button'
 import { useConfirm } from '../ui/Confirm'
 import { type Column, DataTable } from '../ui/DataTable'
 import { EmptyState } from '../ui/EmptyState'
+import { Icon } from '../ui/Icon'
 import { InlineAlert } from '../ui/InlineAlert'
 import { PageHeader } from '../ui/PageHeader'
-import { FormActions, Screen, Section } from '../ui/Screen'
+import { Screen } from '../ui/Screen'
+import { StatusPill } from '../ui/StatusPill'
 import { usePageTitle } from '../ui/use-page-title'
 import { useSiteId } from '../use-site'
-import { exerciseSetTitles, LearnAccessLabel, LearnStatus, LearnWriteError } from './authoring-ui'
+import styles from './Authoring.module.scss'
+import { exerciseSetTitles, LearnStatus, LearnWriteError, LessonStatus } from './authoring-ui'
 import {
   CourseSettingsDialog,
   LessonAccessDialog,
@@ -26,8 +31,11 @@ import {
   UnitSettingsDialog,
 } from './ContentDialogs'
 import { CourseTree } from './CourseTree'
+import { lessonChanged, lessonsCount } from './course-outline'
+import { LearnActions } from './LearnActions'
 import { LearnHistoryDialog } from './LearnHistoryDialog'
 import {
+  type CourseDetail,
   type CourseRow,
   courseApi,
   courseQuery,
@@ -73,10 +81,9 @@ export function CoursesScreen() {
   const siteId = useSiteId()
   const { data: site } = useSuspenseQuery(siteQuery(siteId))
   const { data: courses } = useSuspenseQuery(coursesQuery(siteId))
-  const canCreate = canManageCourses(site.access)
   const [create, setCreate] = useState(false)
   const navigate = useNavigate()
-  const addButton = canCreate && (
+  const addButton = canManageCourses(site.access) && (
     <Button variant="primary" icon="plus" onClick={() => setCreate(true)}>
       Создать курс
     </Button>
@@ -107,14 +114,14 @@ export function CoursesScreen() {
 
 type CourseDialog =
   | { type: 'settings' }
-  | { type: 'unit'; unit?: UnitRow }
+  | { type: 'unit'; unit?: UnitRow; moduleId?: string | undefined }
   | { type: 'new-lesson'; unit: UnitRow }
   | { type: 'access'; lesson: LessonRow }
   | { type: 'history'; target: LearnTarget }
 
-type PendingOrder = { unit?: string; ids: string[] }
+type PendingOrder = { unit?: string | undefined; ids: string[] }
 
-function orderRows<T>(rows: readonly T[], keyOf: (row: T) => string, order?: string[]) {
+function orderRows<T>(rows: T[], keyOf: (row: T) => string, order?: string[]) {
   if (!order) return rows
   const indexes = new Map(order.map((id, index) => [id, index]))
   return rows.toSorted(
@@ -130,40 +137,58 @@ export function CourseScreen({ slug }: { slug: string }) {
   const canPublish = canPublishCourses(site.access)
   const canDelete = canDeleteLearnContent(site.access)
   const [dialog, setDialog] = useState<CourseDialog>()
-  const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set())
+  const [picked, setPicked] = useState<ReadonlySet<string>>(new Set())
+  const [focusedUnit, setFocusedUnit] = useState<string>()
   const [pendingOrder, setPendingOrder] = useState<PendingOrder>()
   const write = useLearnWrite(siteId)
   const confirm = useConfirm()
   const navigate = useNavigate()
   const param = { siteId, slug }
   const close = () => setDialog(undefined)
+  const studentUrl = site.learnAppUrl ? new URL(`courses/${slug}`, site.learnAppUrl) : undefined
+  const selected = course.units.filter(({ key }) => picked.has(key))
+  const selectedKeys = selected.map(({ key }) => key)
+  const draftCount = course.units.reduce(
+    (sum, unit) => sum + unit.lessons.filter(lessonChanged).length,
+    0,
+  )
   usePageTitle(course.draft.title)
 
-  function toggle(unitId: string) {
-    setExpanded((current) => {
+  function toggleSelection(id: string) {
+    setPicked((current) => {
       const next = new Set(current)
-      if (!next.delete(unitId)) next.add(unitId)
+      if (!next.delete(id)) next.add(id)
       return next
     })
   }
 
-  async function publish(unit?: UnitRow) {
+  async function publish(units?: UnitRow[]) {
+    const one = units?.length === 1 ? units[0] : undefined
+    const confirmLabel = one ? 'Опубликовать юнит' : 'Опубликовать правки'
     if (
       !(await confirm({
-        title: unit ? `Опубликовать юнит «${unit.draft.title}»?` : 'Опубликовать курс целиком?',
-        description: unit
-          ? 'В кабинет попадут черновики юнита и его уроков, включая настройки доступа и порядок уроков.'
+        title: one
+          ? `Опубликовать юнит «${one.draft.title}»?`
+          : units
+            ? `Опубликовать выбранные юниты (${units.length})?`
+            : 'Опубликовать правки курса?',
+        description: units
+          ? 'В кабинет попадут правки выбранных юнитов и их уроков, включая доступ и порядок уроков.'
           : 'В кабинет попадут черновики курса, его юнитов, уроков и теста уровня.',
-        confirmLabel: unit ? 'Опубликовать юнит' : 'Опубликовать курс',
+        confirmLabel,
         tone: 'primary',
       }))
     )
       return
     write.mutate(() =>
-      unit
-        ? unitApi.publish.$post({ param: { ...param, id: unit.key } })
+      units
+        ? courseApi['publish-units'].$post({ param, json: { ids: units.map(({ key }) => key) } })
         : courseApi.publish.$post({ param }),
     )
+  }
+
+  function changeAccess(ids: string[], access: LearnAccess) {
+    write.mutate(() => courseApi['unit-access'].$put({ param, json: { ids, access } }))
   }
 
   async function archive(type: 'unit' | 'lesson', id: string, title: string) {
@@ -193,213 +218,201 @@ export function CourseScreen({ slug }: { slug: string }) {
     )
   }
 
-  function lessons(unit: UnitRow) {
-    const rows = orderRows(
-      unit.lessons,
-      (lesson) => lesson.id,
-      pendingOrder?.unit === unit.key ? pendingOrder.ids : undefined,
-    )
-    return (
-      <>
-        <CourseTree
-          noun="урок"
-          pending={write.isPending}
-          onOrder={manage ? (ids) => reorder(ids, unit.key) : undefined}
-          entries={rows.map((lesson) => ({
-            id: lesson.id,
-            label: lesson.title,
-            heading: (
-              <>
-                <Link to="/courses/$slug/lessons/$lessonId" params={{ slug, lessonId: lesson.id }}>
-                  {lesson.title}
-                </Link>
-                <LearnAccessLabel access={lesson.effectiveDraftAccess} />
-                <LearnStatus
-                  published={lesson.published}
-                  changed={
-                    lesson.hasChanges ||
-                    lesson.draftPosition !== null ||
-                    lesson.draftAccess !== null
-                  }
-                />
-              </>
-            ),
-            actions: (
-              <>
-                {manage && (
-                  <IconButton
-                    label={`Доступ к уроку «${lesson.title}»`}
-                    icon={lesson.effectiveDraftAccess === 'locked' ? 'lock' : 'unlock'}
-                    size="small"
-                    onClick={() => setDialog({ type: 'access', lesson })}
-                  />
-                )}
-                {canDelete && (
-                  <IconButton
-                    label={`Удалить урок «${lesson.title}»`}
-                    icon="trash"
-                    size="small"
-                    disabled={write.isPending}
-                    onClick={() => void archive('lesson', lesson.id, lesson.title)}
-                  />
-                )}
-              </>
-            ),
-          }))}
-        />
-        <FormActions>
-          <Button size="small" icon="plus" onClick={() => setDialog({ type: 'new-lesson', unit })}>
-            Добавить урок
-          </Button>
-        </FormActions>
-      </>
-    )
-  }
-
-  const ordered = orderRows(
+  const units = orderRows(
     course.units,
     (unit) => unit.key,
     pendingOrder?.unit === undefined ? pendingOrder?.ids : undefined,
+  ).map((unit) =>
+    pendingOrder?.unit === unit.key
+      ? { ...unit, lessons: orderRows(unit.lessons, (lesson) => lesson.id, pendingOrder.ids) }
+      : unit,
   )
+
   return (
     <Screen>
-      <Link to="/courses">Все курсы</Link>
+      <nav className={styles.breadcrumb} aria-label="Путь">
+        <Link to="/courses">Курсы</Link>
+        <span aria-hidden="true">/</span>
+        <span aria-current="page">{course.draft.title}</span>
+      </nav>
       <PageHeader
         title={course.draft.title}
-        eyebrow={course.slug}
         meta={
-          <LearnStatus
-            published={Boolean(course.published)}
-            changed={stableJson(course.draft) !== stableJson(course.published)}
-          />
+          <div className={styles.toolbar}>
+            <StatusPill appearance="dot" tone={course.published ? 'success' : 'neutral'}>
+              {course.published ? 'Опубликован' : 'Черновик'}
+            </StatusPill>
+            <StatusPill appearance="dot" tone={draftCount ? 'warning' : 'neutral'}>
+              {lessonsCount(draftCount)} с неопубликованными правками
+            </StatusPill>
+            {studentUrl && (
+              <span>
+                {studentUrl.host}
+                {studentUrl.pathname}
+              </span>
+            )}
+          </div>
         }
         actions={
           <>
+            {studentUrl && (
+              <a
+                href={studentUrl.href}
+                target="_blank"
+                rel="noreferrer"
+                className={buttonClassName()}
+              >
+                Открыть как ученик <Icon name="external" />
+              </a>
+            )}
             {manage && (
               <Button icon="settings" onClick={() => setDialog({ type: 'settings' })}>
                 Настройки курса
               </Button>
             )}
-            <Button
-              icon="history"
-              onClick={() => setDialog({ type: 'history', target: { type: 'course' } })}
-            >
-              История курса
-            </Button>
             {canPublish && (
               <Button variant="primary" disabled={write.isPending} onClick={() => void publish()}>
-                Опубликовать курс
+                Опубликовать правки · {draftCount}
               </Button>
             )}
+            <LearnActions
+              label="Действия с курсом"
+              actions={[
+                {
+                  label: 'История курса',
+                  icon: 'history',
+                  run: () => setDialog({ type: 'history', target: { type: 'course' } }),
+                },
+                ...(manage
+                  ? [
+                      {
+                        label: 'Банк вопросов теста уровня',
+                        run: () =>
+                          void navigate({ to: '/courses/$slug/placement', params: { slug } }),
+                      },
+                    ]
+                  : []),
+              ]}
+            />
           </>
         }
       />
-      {course.draft.description && <p>{course.draft.description}</p>}
-      {manage && (
-        <Link to="/courses/$slug/placement" params={{ slug }}>
-          Банк вопросов теста уровня
-        </Link>
-      )}
       <LearnWriteError error={write.error} />
       {write.isSuccess && (
         <InlineAlert tone="success" live>
           Изменения сохранены.
         </InlineAlert>
       )}
-      <Section
-        title="Оглавление"
-        actions={
-          canCreateUnits(site.access) && (
-            <Button icon="plus" onClick={() => setDialog({ type: 'unit' })}>
-              Добавить юнит
-            </Button>
-          )
-        }
-      >
-        {!ordered.length && (
-          <EmptyState title="В курсе пока нет юнитов" icon="book" headingLevel={3} />
-        )}
+      <div className={styles.courseLayout}>
         <CourseTree
-          noun="юнит"
+          course={{ ...course, units }}
           pending={write.isPending}
-          onOrder={manage ? (ids) => reorder(ids) : undefined}
-          entries={ordered.map((unit) => {
-            const open = expanded.has(unit.key)
-            const title = unit.draft.title
-            return {
-              id: unit.key,
-              label: title,
-              heading: (
-                <>
-                  <Button
-                    variant="ghost"
-                    icon={open ? 'chevron-down' : 'chevron-right'}
-                    size="small"
-                    aria-expanded={open}
-                    onClick={() => toggle(unit.key)}
-                  >
-                    {title}
-                  </Button>
-                  <LearnAccessLabel access={unit.draftAccess ?? unit.access} />
-                  <LearnStatus
-                    published={Boolean(unit.published)}
-                    changed={
-                      stableJson(unit.draft) !== stableJson(unit.published) ||
-                      unit.draftAccess !== null ||
-                      unit.draftPosition !== null
-                    }
-                  />
-                </>
-              ),
-              actions: (
-                <>
-                  {manage && (
-                    <IconButton
-                      label={`Настройки юнита «${title}»`}
-                      icon="settings"
-                      size="small"
-                      onClick={() => setDialog({ type: 'unit', unit })}
-                    />
-                  )}
-                  <IconButton
-                    label={`История юнита «${title}»`}
-                    icon="history"
-                    size="small"
-                    onClick={() =>
-                      setDialog({ type: 'history', target: { type: 'unit', id: unit.key } })
-                    }
-                  />
-                  {canPublish && (
-                    <Button
-                      size="small"
-                      disabled={write.isPending}
-                      aria-label={`Опубликовать юнит «${title}»`}
-                      onClick={() => void publish(unit)}
-                    >
-                      Опубликовать юнит
-                    </Button>
-                  )}
-                  {canDelete && (
-                    <IconButton
-                      label={`Удалить юнит «${title}»`}
-                      icon="trash"
-                      size="small"
-                      disabled={write.isPending}
-                      onClick={() => void archive('unit', unit.key, title)}
-                    />
-                  )}
-                </>
-              ),
-              children: open && lessons(unit),
-            }
+          selected={picked}
+          onSelect={toggleSelection}
+          onFocusUnit={setFocusedUnit}
+          {...(manage && {
+            onAccess: (id: string, access: LearnAccess) => changeAccess([id], access),
+            onOrder: reorder,
           })}
+          {...(canCreateUnits(site.access) && {
+            onAddUnit: (moduleId?: string) => setDialog({ type: 'unit', moduleId }),
+          })}
+          onAddLesson={(unit) => setDialog({ type: 'new-lesson', unit })}
+          unitActions={(unit) => [
+            ...(manage
+              ? [
+                  {
+                    label: 'Переименовать и настроить',
+                    run: () => setDialog({ type: 'unit', unit }),
+                  },
+                ]
+              : []),
+            {
+              label: 'История юнита',
+              icon: 'history',
+              run: () => setDialog({ type: 'history', target: { type: 'unit', id: unit.key } }),
+            },
+            ...(canPublish
+              ? [
+                  {
+                    label: 'Опубликовать юнит',
+                    disabled: write.isPending,
+                    run: () => void publish([unit]),
+                  },
+                ]
+              : []),
+            ...(canDelete
+              ? [
+                  {
+                    label: 'Удалить юнит',
+                    danger: true,
+                    disabled: write.isPending,
+                    run: () => void archive('unit', unit.key, unit.draft.title),
+                  },
+                ]
+              : []),
+          ]}
+          lessonActions={(lesson) => [
+            ...(manage
+              ? [{ label: 'Доступ к уроку', run: () => setDialog({ type: 'access', lesson }) }]
+              : []),
+            ...(canDelete
+              ? [
+                  {
+                    label: 'Удалить урок',
+                    danger: true,
+                    disabled: write.isPending,
+                    run: () => void archive('lesson', lesson.id, lesson.title),
+                  },
+                ]
+              : []),
+          ]}
+          bulkActions={
+            selected.length > 0 && (
+              <section aria-label="Действия с выбранными" className={styles.bulk}>
+                <strong>Выбрано {selected.length}</strong>
+                <Button
+                  disabled={write.isPending}
+                  onClick={() => changeAccess(selectedKeys, 'free')}
+                >
+                  Открыть всем
+                </Button>
+                <Button
+                  disabled={write.isPending}
+                  onClick={() => changeAccess(selectedKeys, 'locked')}
+                >
+                  Закрыть
+                </Button>
+                {canPublish && (
+                  <Button
+                    variant="primary"
+                    disabled={write.isPending}
+                    onClick={() => void publish(selected)}
+                  >
+                    Опубликовать правки
+                  </Button>
+                )}
+              </section>
+            )
+          }
         />
-      </Section>
+        <CourseSidebar
+          course={course}
+          unit={selected.at(-1) ?? units.find(({ key }) => key === focusedUnit) ?? units[0]}
+          studentsLink={canManageStudents(site.access)}
+        />
+      </div>
       {dialog?.type === 'settings' && (
         <CourseSettingsDialog siteId={siteId} course={course} onClose={close} />
       )}
       {dialog?.type === 'unit' && (
-        <UnitSettingsDialog siteId={siteId} course={course} unit={dialog.unit} onClose={close} />
+        <UnitSettingsDialog
+          siteId={siteId}
+          course={course}
+          unit={dialog.unit}
+          moduleId={dialog.moduleId}
+          onClose={close}
+        />
       )}
       {dialog?.type === 'new-lesson' && (
         <NewLessonDialog
@@ -426,5 +439,79 @@ export function CourseScreen({ slug }: { slug: string }) {
         />
       )}
     </Screen>
+  )
+}
+
+function CourseSidebar({
+  course,
+  unit,
+  studentsLink,
+}: {
+  course: CourseDetail
+  unit?: UnitRow | undefined
+  studentsLink: boolean
+}) {
+  const [copy, setCopy] = useState<{ text: string; copied: boolean }>()
+  const module = course.draft.modules.find(({ id }) => id === unit?.draft.moduleId)
+  const level = module?.level ? ` Уровень ${module.level}.` : ' Возьми уровень соседних уроков.'
+  const prompt = unit
+    ? `Используй сценарий generate_lessons. Курс «${course.draft.title}» (${course.slug}), юнит «${unit.draft.title}» (${unit.key}).${level} Подготовь 3 урока в продолжение темы юнита и сохрани черновики.`
+    : ''
+  return (
+    <aside className={styles.courseAside}>
+      <section className={styles.asideCard}>
+        <h2>Новые уроки с ИИ</h2>
+        <p>
+          Claude Code или Codex с подключённым MCP сайта подготовит черновики уроков. Вы проверите
+          их перед публикацией.
+        </p>
+        {prompt ? (
+          <>
+            <pre className={styles.prompt}>{prompt}</pre>
+            <Button
+              size="small"
+              onClick={async () => {
+                try {
+                  await navigator.clipboard.writeText(prompt)
+                  setCopy({ text: prompt, copied: true })
+                } catch {
+                  setCopy({ text: prompt, copied: false })
+                }
+              }}
+            >
+              Скопировать запрос
+            </Button>
+            {copy?.text === prompt && (
+              <span role="status">
+                {copy.copied ? 'Запрос скопирован.' : 'Выделите и скопируйте текст запроса.'}
+              </span>
+            )}
+          </>
+        ) : (
+          <p>Добавьте юнит, чтобы подготовить запрос.</p>
+        )}
+      </section>
+      <section className={styles.asideCard}>
+        <h2>Доступ учеников</h2>
+        <p>
+          Закрытые уроки отмечены замком в кабинете. Доступ из оглавления меняется при публикации.
+        </p>
+        {studentsLink && <Link to="/students">Ученики</Link>}
+      </section>
+      <section className={styles.asideCard}>
+        <h2>Состояния уроков</h2>
+        <ul className={styles.list}>
+          <li>
+            <LessonStatus published changed={false} /> <span>виден в кабинете</span>
+          </li>
+          <li>
+            <LessonStatus published changed /> <span>есть новая версия черновика</span>
+          </li>
+          <li>
+            <LessonStatus published={false} changed /> <span>ещё не публиковался</span>
+          </li>
+        </ul>
+      </section>
+    </aside>
   )
 }

@@ -4,6 +4,7 @@ import { LearnKey } from './common'
 
 export * from './answers'
 export * from './authoring'
+export * from './authoring-units'
 export * from './blocks'
 export * from './catalog'
 export * from './common'

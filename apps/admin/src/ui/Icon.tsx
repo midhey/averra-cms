@@ -89,6 +89,7 @@ const icons = {
   plus: <path d="M9 3.5v11M3.5 9h11" />,
   close: <path d="M4.5 4.5l9 9M13.5 4.5l-9 9" />,
   menu: <path d="M3 5h12M3 9h12M3 13h12" />,
+  more: <path d="M4 9h.01M9 9h.01M14 9h.01" strokeWidth="2.2" />,
   external: <path d="M10 3.5h4.5V8M14.5 3.5L8 10M12.5 10.5v4h-9v-9h4" />,
   check: <path d="M3.5 9.5l3.5 3.5 7.5-8" />,
   warning: (

@@ -67,17 +67,20 @@ export function CourseSettingsDialog({
           )
         }}
       >
-        {!course && (
-          <TextInput
-            label="Адрес курса"
-            value={slug}
-            required
-            mono
-            hint="Строчные латинские буквы, цифры и дефисы."
-            error={issueAt(write.error, 'slug')}
-            onChange={(event) => setSlug(event.target.value)}
-          />
-        )}
+        <TextInput
+          label="Адрес курса"
+          value={slug}
+          required
+          readOnly={Boolean(course)}
+          mono
+          hint={
+            course
+              ? 'Этот адрес используется в ссылках на курс.'
+              : 'Строчные латинские буквы, цифры и дефисы.'
+          }
+          error={issueAt(write.error, 'slug')}
+          onChange={(event) => setSlug(event.target.value)}
+        />
         <TextInput
           label="Название курса"
           value={content.title}
@@ -150,16 +153,16 @@ export function UnitSettingsDialog({
   siteId,
   course,
   unit,
+  moduleId,
   onClose,
 }: Close & {
   siteId: string
   course: CourseDetail
   unit?: UnitRow
+  moduleId?: string | undefined
 }) {
   const [key, setKey] = useState(unit?.key ?? '')
-  const [content, setContent] = useState(
-    unit?.draft ?? { title: '', description: '', moduleId: undefined },
-  )
+  const [content, setContent] = useState(unit?.draft ?? { title: '', description: '', moduleId })
   const [access, setAccess] = useState(unit?.draftAccess ?? unit?.access ?? 'locked')
   const write = useLearnWrite(siteId)
   const param = { siteId, slug: course.slug }

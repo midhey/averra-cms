@@ -11,7 +11,9 @@ import {
   LearnLessonAccessDraft,
   LearnLessonDraft,
   LearnPlacementDraft,
+  LearnSelectedUnits,
   LearnSiteParams,
+  LearnUnitAccessDraft,
   LearnUnitDraft,
 } from '@averra/schema'
 import { type Context, Hono } from 'hono'
@@ -105,6 +107,17 @@ export function learnAuthoringRoutes(db: Db) {
       return reply(c, await learn.orderUnits(siteId, slug, c.req.valid('json').ids), 200)
     })
     .put(
+      '/:slug/unit-access',
+      course,
+      manage,
+      validate('json', LearnUnitAccessDraft),
+      async (c) => {
+        const { siteId, slug } = c.req.valid('param')
+        const { ids, access } = c.req.valid('json')
+        return reply(c, await learn.saveUnitAccess(siteId, slug, ids, access), 200)
+      },
+    )
+    .put(
       '/:slug/units/:id/lesson-order',
       item,
       manage,
@@ -126,6 +139,21 @@ export function learnAuthoringRoutes(db: Db) {
       const { siteId, slug, id } = c.req.valid('param')
       return reply(c, await learn.publish(siteId, slug, { type: 'unit', id }, publisher(c)), 200)
     })
+    .post(
+      '/:slug/publish-units',
+      course,
+      publish,
+      validate('json', LearnSelectedUnits),
+      async (c) => {
+        const { siteId, slug } = c.req.valid('param')
+        const { ids } = c.req.valid('json')
+        return reply(
+          c,
+          await learn.publish(siteId, slug, { type: 'units', ids }, publisher(c)),
+          200,
+        )
+      },
+    )
     .post(
       '/:slug/lessons/:id/publish',
       item,

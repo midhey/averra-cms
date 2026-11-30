@@ -20,6 +20,14 @@ export function LearnStatus({ published, changed }: { published: boolean; change
   )
 }
 
+export function LessonStatus({ published, changed }: { published: boolean; changed: boolean }) {
+  return (
+    <StatusPill tone={!published ? 'neutral' : changed ? 'warning' : 'success'}>
+      {!published ? 'Черновик' : changed ? 'Есть правки' : 'На сайте'}
+    </StatusPill>
+  )
+}
+
 export function LearnAccessLabel({ access }: { access: LearnAccess }) {
   return (
     <span className={styles.access}>
