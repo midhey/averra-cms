@@ -1,6 +1,11 @@
 import type { AppType } from '@averra/api'
 import { createTestApi, type TestApi } from '@averra/api/testing'
-import { type LearnLessonContent, learnBlockTypes, learnExerciseTypes } from '@averra/schema'
+import {
+  type LearnLessonContent,
+  type LearnPlacementBank,
+  learnBlockTypes,
+  learnExerciseTypes,
+} from '@averra/schema'
 import { hc } from 'hono/client'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { cmsTools, missingTokenMessage } from './tools'
@@ -11,6 +16,16 @@ describe('авторинг Learn через MCP', () => {
     api = await createTestApi({ learnEnabled: true })
   })
   afterAll(async () => api?.close())
+
+  function toolsFor(token: string) {
+    return cmsTools(
+      hc<AppType>('http://cms.test', {
+        fetch: async (input: string | URL | Request, init?: RequestInit) =>
+          api.app.request(input, init),
+        headers: { authorization: `Bearer ${token}` },
+      }),
+    )
+  }
 
   it('отдаёт схемы всех блоков и упражнения с подсказками без токена', async () => {
     const tools = cmsTools(undefined)
@@ -37,13 +52,7 @@ describe('авторинг Learn через MCP', () => {
       delete: true,
     })
     const bearer = { authorization: `Bearer ${token}` }
-    const tools = cmsTools(
-      hc<AppType>('http://cms.test', {
-        fetch: async (input: string | URL | Request, init?: RequestInit) =>
-          app.request(input, init),
-        headers: bearer,
-      }),
-    )
+    const tools = toolsFor(token)
     const slug = 'mcp-english'
     const root = `/api/sites/${demoSiteId}/learn`
     expect(
@@ -62,9 +71,9 @@ describe('авторинг Learn через MCP', () => {
         })
       ).status,
     ).toBe(201)
-    expect(await tools.listCourses({})).toMatchObject([
-      { slug, title: 'Английский через MCP', published: false },
-    ])
+    expect(await tools.listCourses({})).toContainEqual(
+      expect.objectContaining({ slug, title: 'Английский через MCP', published: false }),
+    )
     const unitId = 'at-work'
     expect(
       await tools.createUnitDraft({
@@ -140,5 +149,83 @@ describe('авторинг Learn через MCP', () => {
     ).toBe(403)
     expect((await app.request(`${root}/students`, { headers: bearer })).status).toBe(403)
     expect((await app.request('/api/learn/app/me/state', { headers: bearer })).status).toBe(401)
+  })
+
+  it('читает и заменяет черновик теста уровня, оставляя публикацию человеку', async () => {
+    const { app, demoSiteId } = api
+    const owner = await api.loginAs('owner')
+    const { token } = await api.createToken(demoSiteId, 'Только черновики', {
+      publish: false,
+      delete: false,
+    })
+    const tools = toolsFor(token)
+    const courseSlug = 'mcp-placement'
+    const coursesPath = `/api/sites/${demoSiteId}/learn/courses`
+    const publishPath = `${coursesPath}/${courseSlug}/publish`
+    const publicPath = `/api/learn/app/courses/${courseSlug}/placement`
+    const created = await app.request(coursesPath, {
+      method: 'POST',
+      headers: { ...owner.headers, 'content-type': 'application/json' },
+      body: JSON.stringify({
+        slug: courseSlug,
+        content: { title: 'Тест уровня через MCP', description: '' },
+      }),
+    })
+    expect(created.status).toBe(201)
+    await expect(tools.getPlacement({ courseSlug })).rejects.toThrow('У курса нет теста уровня')
+    await expect(tools.getPlacement({ courseSlug: 'missing-course' })).rejects.toThrow(
+      'Курс не найден',
+    )
+
+    const question = {
+      id: 'be-1',
+      level: 'A1',
+      skill: 'grammar',
+      prompt: 'I ___ ready.',
+      options: ['am', 'is', 'are'],
+      answer: 0,
+    } satisfies LearnPlacementBank[number]
+    const questions = [question, { ...question, id: 'be-2', prompt: 'I ___ at home.' }]
+    expect(await tools.savePlacementDraft({ courseSlug, placement: { questions } })).toEqual({
+      courseSlug,
+      status: 'draft',
+      questions: 2,
+    })
+    expect(await tools.getPlacement({ courseSlug })).toEqual({
+      courseSlug,
+      draft: questions,
+      published: null,
+    })
+    expect((await app.request(publicPath)).status).toBe(404)
+    expect(
+      (await app.request(publishPath, { method: 'POST', headers: owner.headers })).status,
+    ).toBe(200)
+
+    const draft = [{ ...question, explanation: 'После I употребляется am.' }]
+    await tools.savePlacementDraft({ courseSlug, placement: { questions: draft } })
+    await expect(
+      tools.savePlacementDraft({
+        courseSlug,
+        placement: { questions: [{ ...question, answer: 4 }] },
+      }),
+    ).rejects.toThrow('questions.0.answer: Номер ответа выходит за пределы вариантов')
+
+    const foreignSite = await api.createSite()
+    const foreign = toolsFor((await api.createToken(foreignSite)).token)
+    await expect(foreign.getPlacement({ courseSlug, siteId: demoSiteId })).rejects.toThrow(
+      'API ответил 404: Сайт не найден',
+    )
+    await expect(
+      foreign.savePlacementDraft({ courseSlug, siteId: demoSiteId, placement: { questions } }),
+    ).rejects.toThrow('API ответил 404: Сайт не найден')
+
+    expect(await tools.getPlacement({ courseSlug })).toEqual({
+      courseSlug,
+      draft,
+      published: questions,
+    })
+    const published = await app.request(publicPath)
+    expect(published.status).toBe(200)
+    expect(await published.json()).toEqual({ questions })
   })
 })

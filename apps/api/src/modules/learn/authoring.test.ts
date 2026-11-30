@@ -73,6 +73,26 @@ describe('авторинг курсов', () => {
   const publicCourse = (slug: string, subpath = '') =>
     api.app.request(`/api/learn/app/courses/${slug}${subpath}`)
 
+  it('даёт токену сайта читать и сохранять банк с правом на черновики курса', async () => {
+    const slug = 'placement-draft'
+    const path = `/${slug}/placement`
+    const { token } = await api.createToken()
+    const bearer = { authorization: `Bearer ${token}` }
+    const payload = { questions: [question] }
+    await create(slug)
+
+    const missing = await request(path, 'GET', undefined, bearer)
+    expect(missing.status).toBe(404)
+    expect(await missing.json()).toMatchObject({ error: { message: 'У курса нет теста уровня' } })
+    expect((await request(path, 'PUT', payload, editor)).status).toBe(403)
+    expect((await request(path, 'PUT', payload, bearer)).status).toBe(200)
+    for (const who of [editor, bearer]) {
+      const response = await request(path, 'GET', undefined, who)
+      expect(response.status).toBe(200)
+      expect(await response.json()).toEqual({ draft: [question], published: null })
+    }
+  })
+
   it('отделяет черновики, публикует на трёх уровнях и возвращает исторический снимок в черновик', async () => {
     const slug = 'history'
     await create(slug)

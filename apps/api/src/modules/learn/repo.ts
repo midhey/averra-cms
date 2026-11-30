@@ -288,7 +288,7 @@ export function learnRepo(db: Db) {
       const [row] = await db
         .select({ draft: learnPlacement.draft, published: learnPlacement.published })
         .from(learnCourses)
-        .innerJoin(learnPlacement, placementOfCourse)
+        .leftJoin(learnPlacement, placementOfCourse)
         .where(courseIs(siteId, slug))
       return row
     },

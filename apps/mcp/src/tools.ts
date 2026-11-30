@@ -23,6 +23,8 @@ import {
   LearnKey,
   LearnLessonContent,
   LearnLessonDraft,
+  LearnPlacementBank,
+  LearnPlacementDraft,
   LearnUnitContent,
   learnBlockCatalog,
   learnBlockTypes,
@@ -132,6 +134,10 @@ const LearnLessonRef = LearnCourseRef.extend({
   lessonId: LearnKey.describe('Ключ урока из get_course'),
 })
 const SaveLessonDraftInput = LearnLessonRef.extend(LearnLessonDraft.shape)
+const PlacementRef = SiteRef.extend({
+  courseSlug: LearnKey.describe('Адрес курса (slug из list_courses)'),
+})
+const SavePlacementDraftInput = PlacementRef.extend({ placement: LearnPlacementDraft })
 const CreateUnitDraftInput = LearnCourseRef.extend(LearnCreateUnit.shape)
 const CreateLessonDraftInput = LearnCourseRef.extend(LearnCreateLesson.shape).extend({
   unitId: LearnKey.describe('Ключ юнита из get_course'),
@@ -160,6 +166,34 @@ const LessonDraftRow = z.object({
   draft: LearnLessonContent,
   published: LearnLessonContent.nullable(),
 })
+const PlacementDraftRow = z.object({
+  draft: LearnPlacementDraft.shape.questions,
+  published: LearnPlacementBank.nullable(),
+})
+
+const placementRules = [
+  'У каждого вопроса уникальный id и уровень A1–C2.',
+  'В skill укажи grammar (грамматика), vocabulary (лексика),',
+  'reading (чтение с passage) или listening (аудирование с текстом для озвучки в audio).',
+  'В options 3–4 разных варианта, answer — индекс единственного верного варианта с нуля.',
+  'Тест подбирает сложность по ответам и оценивает уровни навыков с учётом сложности вопросов.',
+  'Пропуск учитывается как неверный ответ.',
+].join(' ')
+const placementExample = JSON.stringify({
+  courseSlug: 'english',
+  placement: {
+    questions: [
+      {
+        id: 'be-1',
+        skill: 'grammar',
+        level: 'A1',
+        prompt: 'I ___ ready.',
+        options: ['am', 'is', 'are'],
+        answer: 0,
+      },
+    ],
+  },
+} satisfies z.input<typeof SavePlacementDraftInput>)
 
 function lessonBlockCatalog() {
   return {
@@ -438,6 +472,8 @@ export function cmsTools(client: Api | undefined) {
       getCourse: fail,
       getLesson: fail,
       saveLessonDraft: fail,
+      getPlacement: fail,
+      savePlacementDraft: fail,
       createLessonDraft: fail,
       createUnitDraft: fail,
       listSites: fail,
@@ -575,6 +611,27 @@ export function cmsTools(client: Api | undefined) {
       const param = { siteId: await siteOf(siteId), slug, id: lessonId }
       await unwrap(() => lesson.$put({ param, json: { content } }))
       return { slug, id: lessonId, status: 'draft' }
+    },
+    getPlacement: async ({ siteId, courseSlug }: z.output<typeof PlacementRef>) => {
+      const param = { siteId: await siteOf(siteId), slug: courseSlug }
+      const { draft, published } = PlacementDraftRow.parse(
+        await unwrap(() => course.placement.$get({ param })),
+      )
+      return {
+        courseSlug,
+        draft,
+        published,
+        ...(!draft.length && !published && { message: 'У курса нет теста уровня' }),
+      }
+    },
+    savePlacementDraft: async ({
+      siteId,
+      courseSlug,
+      placement,
+    }: z.input<typeof SavePlacementDraftInput>) => {
+      const param = { siteId: await siteOf(siteId), slug: courseSlug }
+      await unwrap(() => course.placement.$put({ param, json: placement }))
+      return { courseSlug, status: 'draft', questions: placement.questions.length }
     },
     createLessonDraft: async ({
       siteId,
@@ -975,6 +1032,36 @@ export function registerTools(server: McpServer, api: Api | undefined) {
       annotations: { readOnlyHint: true },
     },
     async (args) => asText(await tools.getLesson(args)),
+  )
+  server.registerTool(
+    'get_placement',
+    {
+      title: 'Банк вопросов теста уровня',
+      description: [
+        'Возвращает черновик (draft) и опубликованный банк (published, null до публикации).',
+        'Для правок используй draft.',
+        placementRules,
+      ].join(' '),
+      inputSchema: PlacementRef,
+      annotations: { readOnlyHint: true },
+    },
+    async (args) => asText(await tools.getPlacement(args)),
+  )
+  server.registerTool(
+    'save_placement_draft',
+    {
+      title: 'Сохранить черновик теста уровня',
+      description: [
+        'Заменяет черновик банка целиком. Сначала прочитай get_placement.',
+        'Сохрани ключи и вопросы вне задания. Пустой список очищает черновик.',
+        'Публикует человек вместе с курсом.',
+        placementRules,
+        `Пример одного вопроса в запросе — ${placementExample}`,
+      ].join(' '),
+      inputSchema: SavePlacementDraftInput,
+      annotations: { idempotentHint: true },
+    },
+    async (args) => asText(await tools.savePlacementDraft(args)),
   )
   server.registerTool(
     'list_lesson_blocks',

@@ -355,7 +355,8 @@ describe('чтение Learn', () => {
     const bearer = { authorization: `Bearer ${token}` }
     expect((await app.request(base, { headers: bearer })).status).toBe(200)
     expect((await app.request(`${base}/revisions`, { headers: bearer })).status).toBe(403)
-    expect((await app.request(`${base}/placement`, { headers: bearer })).status).toBe(403)
+    // Тест уровня токен читает: через MCP нейросеть правит его черновик (get_placement)
+    expect((await app.request(`${base}/placement`, { headers: bearer })).status).toBe(200)
 
     for (const role of ['owner', 'client', 'editor'] as const) {
       const { headers } = await api.loginAs(role)

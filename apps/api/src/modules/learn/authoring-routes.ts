@@ -17,6 +17,7 @@ import {
   LearnUnitDraft,
 } from '@averra/schema'
 import { type Context, Hono } from 'hono'
+import { createMiddleware } from 'hono/factory'
 import { type AuthEnv, requireSite } from '../../auth/middleware'
 import type { Db } from '../../db/client'
 import { validate } from '../../validate'
@@ -36,6 +37,9 @@ export function learnAuthoringRoutes(db: Db) {
   const learn = learnAuthoringRepo(db)
   const manage = requireSite(db, 'learn.manage')
   const edit = requireSite(db, 'learn.edit')
+  const editPlacement = createMiddleware<AuthEnv>((c, next) =>
+    (c.var.actor.kind === 'token' ? edit : manage)(c, next),
+  )
   const publish = requireSite(db, 'learn.publish')
   const remove = requireSite(db, 'learn.delete')
   const course = validate('param', LearnAdminCourseParams)
@@ -127,10 +131,16 @@ export function learnAuthoringRoutes(db: Db) {
         return reply(c, await learn.orderLessons(siteId, slug, id, c.req.valid('json').ids), 200)
       },
     )
-    .put('/:slug/placement', course, manage, validate('json', LearnPlacementDraft), async (c) => {
-      const { siteId, slug } = c.req.valid('param')
-      return reply(c, await learn.savePlacement(siteId, slug, c.req.valid('json').questions), 200)
-    })
+    .put(
+      '/:slug/placement',
+      course,
+      editPlacement,
+      validate('json', LearnPlacementDraft),
+      async (c) => {
+        const { siteId, slug } = c.req.valid('param')
+        return reply(c, await learn.savePlacement(siteId, slug, c.req.valid('json').questions), 200)
+      },
+    )
     .post('/:slug/publish', course, publish, async (c) => {
       const { siteId, slug } = c.req.valid('param')
       return reply(c, await learn.publish(siteId, slug, { type: 'course' }, publisher(c)), 200)

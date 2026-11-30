@@ -176,12 +176,19 @@ export function learnAdminRoutes(db: Db, appUrl?: string) {
         )
       },
     )
-    .get('/courses/:slug/placement', validate('param', LearnAdminCourseParams), read, async (c) => {
-      const { siteId, slug } = c.req.valid('param')
-      const bank = await learn.adminPlacement(siteId, slug)
-      if (!bank) return c.json(notFound('Тест уровня не найден'), 404)
-      return c.json(bank, 200)
-    })
+    .get(
+      '/courses/:slug/placement',
+      validate('param', LearnAdminCourseParams),
+      draft,
+      async (c) => {
+        const { siteId, slug } = c.req.valid('param')
+        const bank = await learn.adminPlacement(siteId, slug)
+        if (!bank) return c.json(notFound('Курс не найден'), 404)
+        const { draft, published } = bank
+        if (draft === null) return c.json(notFound('У курса нет теста уровня'), 404)
+        return c.json({ draft, published }, 200)
+      },
+    )
     .get('/courses/:slug/revisions', validate('param', LearnAdminCourseParams), read, async (c) => {
       const { siteId, slug } = c.req.valid('param')
       return c.json(await learn.revisions(siteId, slug), 200)

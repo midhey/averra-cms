@@ -17,6 +17,7 @@ const cases: { name: string; args: Record<string, string> }[] = [
     name: 'generate_lessons',
     args: { course: 'english', unit: 'a1-u1', topic: 'Знакомство', level: 'A1', count: '2' },
   },
+  { name: 'edit_placement', args: { course: 'english', request: 'Добавь вопросы A1 по лексике' } },
 ]
 
 const PromptList = z.object({
@@ -120,6 +121,38 @@ describe('готовые сценарии MCP', () => {
       }
     }
     expect(await promptText('audit_site')).toContain('Ничего не сохраняй')
+  })
+
+  it('возвращает путь к неверному ответу при вызове инструмента MCP', async () => {
+    const response = await request('tools/call', {
+      name: 'save_placement_draft',
+      arguments: {
+        courseSlug: 'english',
+        placement: {
+          questions: [
+            {
+              id: 'be-1',
+              level: 'A1',
+              skill: 'grammar',
+              prompt: 'I ___ ready.',
+              options: ['am', 'is', 'are'],
+              answer: 4,
+            },
+          ],
+        },
+      },
+    })
+    expect(response).toMatchObject({
+      isError: true,
+      content: [
+        {
+          type: 'text',
+          text: expect.stringContaining(
+            'placement.questions.0.answer: Номер ответа выходит за пределы вариантов',
+          ),
+        },
+      ],
+    })
   })
 
   it.each(cases)(
