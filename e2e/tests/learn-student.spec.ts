@@ -27,9 +27,11 @@ test('прогресс ученика виден на втором устрой�
   const email = 'learn-sync@e2e.test'
   const firstCode = await enterLearn(page, email)
   await page.getByRole('link', { name: 'Курсы', exact: true }).click()
-  await page.getByRole('link', { name: 'Английский для начинающих' }).click()
-  await page.getByRole('link', { name: 'Знакомство', exact: true }).click()
+  await page.getByRole('link', { name: 'Открыть курс: Английский для начинающих' }).click()
+  await page.getByRole('link', { name: /^Знакомство/ }).click()
   await page.getByRole('radio', { name: 'I', exact: true }).check()
+  await page.getByRole('button', { name: 'Проверить', exact: true }).first().click()
+  await page.getByRole('textbox', { name: 'Пропущенное слово' }).fill('am')
   await page.getByRole('button', { name: 'Проверить', exact: true }).click()
   await page.getByRole('button', { name: 'Завершить урок' }).click()
   await expect(page.getByRole('heading', { name: 'Урок завершён' })).toBeVisible()
@@ -50,16 +52,19 @@ test('прогресс ученика виден на втором устрой�
     const second = await device.newPage()
     await enterLearn(second, email, firstCode)
     await second.getByRole('link', { name: 'Курсы', exact: true }).click()
-    await second.getByRole('link', { name: 'Английский для начинающих' }).click()
+    await second.getByRole('link', { name: 'Открыть курс: Английский для начинающих' }).click()
     await expect(second.getByRole('link', { name: /Знакомство.*Пройден.*100%/ })).toBeVisible()
-    await second.getByRole('link', { name: /Разговор в классе.*Закрыт/ }).click()
+    await expect(
+      second.getByRole('article', { name: 'Разговорная практика' }).getByText('Закрыт'),
+    ).toBeVisible()
+    await second.goto('/learn.html/courses/e2e-english/lessons/locked')
     await expect(second.getByText('Урок откроется, когда преподаватель даст доступ.')).toBeVisible()
 
     const admin = await owner.newPage()
     await admin.goto('/students')
     await admin.getByRole('link', { name: email }).click()
     await expect(
-      admin.getByRole('region', { name: 'Прогресс по курсам' }).getByText('1 из 2'),
+      admin.getByRole('region', { name: 'Прогресс по курсам' }).getByText('1 из 3'),
     ).toBeVisible()
     await admin.getByLabel('Выдать доступ к').selectOption('unit')
     await admin.getByLabel('Юнит', { exact: true }).selectOption('closed-unit')
@@ -141,17 +146,20 @@ test('автор публикует урок из админки, ученик �
 
     await enterLearn(page, `learn-authoring-${suffix}@e2e.test`)
     await page.getByRole('link', { name: 'Курсы', exact: true }).click()
-    await page.getByRole('link', { name: courseTitle, exact: true }).click()
-    await page.getByRole('link', { name: lessonTitle, exact: true }).click()
+    await page.getByRole('link', { name: `Открыть курс: ${courseTitle}`, exact: true }).click()
+    await page.getByRole('link', { name: new RegExp(lessonTitle) }).click()
     await expect(page.getByRole('heading', { name: lessonTitle })).toBeVisible()
     await expect(page.getByRole('textbox', { name: 'Пропущенное слово' })).toBeVisible()
 
     await admin.getByRole('link', { name: 'К оглавлению курса' }).click()
     await editUnitAccess('locked')
-    // Из урока к оглавлению ведёт ссылка курса в «хлебных крошках»
+    // Из урока к оглавлению ведёт ссылка с названием курса в шапке урока.
     await page.getByRole('link', { name: courseTitle, exact: true }).click()
     await page.reload()
-    await page.getByRole('link', { name: new RegExp(`${lessonTitle}.*Закрыт`) }).click()
+    const closedUnit = page.getByRole('article', { name: unitTitle })
+    await expect(closedUnit.getByText('Закрыт')).toBeVisible()
+    await expect(closedUnit.getByText(lessonTitle, { exact: true })).toBeVisible()
+    await page.goto(`/learn.html/courses/e2e-english/lessons/meeting-${suffix}`)
     await expect(page.getByText('Урок откроется, когда преподаватель даст доступ.')).toBeVisible()
   } finally {
     try {

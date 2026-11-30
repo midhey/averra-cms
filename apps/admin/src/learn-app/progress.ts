@@ -37,6 +37,33 @@ export function lessonsProgress(lessons: LessonEntry[], progress: CourseProgress
   }
 }
 
+export function courseStudy(course: CourseOutline, progress: CourseProgress) {
+  const entries = course.units.flatMap((unit, unitIndex) =>
+    unit.lessons.map((lesson, lessonIndex) => ({
+      unit,
+      unitNumber: unitIndex + 1,
+      lesson,
+      lessonNumber: lessonIndex + 1,
+      attempt: lessonAttempt(progress.lessons, lesson.id),
+    })),
+  )
+  let last = -1
+  let lastStudiedAt = ''
+  for (const [index, { attempt }] of entries.entries()) {
+    // Прогресс хранит только день. В один день приоритет у более позднего урока по программе.
+    if (attempt && attempt.completedAt >= lastStudiedAt) {
+      last = index
+      lastStudiedAt = attempt.completedAt
+    }
+  }
+  const upcoming = (entry: (typeof entries)[number]) =>
+    lessonIsOpen(entry.lesson) && (entry.attempt?.score ?? 0) < passScore
+  return {
+    lastStudiedAt,
+    next: entries.slice(Math.max(0, last)).find(upcoming) ?? entries.find(upcoming),
+  }
+}
+
 export function liveStreak({ streak }: StudentState, today: string) {
   const gap = streak.lastDay ? daysBetween(streak.lastDay, today) : Infinity
   return gap >= 0 && gap <= 1 ? streak.current : 0

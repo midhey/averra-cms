@@ -1,12 +1,16 @@
+import { useQuery } from '@tanstack/react-query'
 import { useEffect } from 'react'
-import { LearnRequestError } from './api'
+import { Icon } from '../ui/Icon'
+import { LearnRequestError, learnQueries } from './api'
 import styles from './learn.module.scss'
 import { LearnLink } from './navigation'
 
 export function usePageTitle(title: string) {
+  const { data } = useQuery(learnQueries.theme)
+  const name = data?.name
   useEffect(() => {
-    document.title = `${title} — Averra Learn`
-  }, [title])
+    document.title = name ? `${title} — ${name}` : title
+  }, [name, title])
 }
 
 export function Pending() {
@@ -37,28 +41,26 @@ export function LoadFailure({ error, retry }: { error: Error; retry: () => void 
 }
 
 export function LockIcon() {
-  return (
-    <svg
-      viewBox="0 0 20 20"
-      width="20"
-      height="20"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.6"
-      aria-hidden="true"
-    >
-      <rect x="4" y="9" width="12" height="8" rx="2" />
-      <path d="M7 9V6a3 3 0 1 1 6 0v3m-3 3v2" strokeLinecap="round" />
-    </svg>
-  )
+  return <Icon name="lock" />
 }
 
-export function Meter({ done, total, label }: { done: number; total: number; label: string }) {
+export function Meter({
+  done,
+  total,
+  label,
+  suffix,
+}: {
+  done: number
+  total: number
+  label: string
+  suffix?: string
+}) {
   return (
     <div className={styles.meter}>
       <progress aria-label={label} value={Math.min(done, total)} max={Math.max(1, total)} />
       <span>
         {done} из {total}
+        {suffix && ` ${suffix}`}
       </span>
     </div>
   )

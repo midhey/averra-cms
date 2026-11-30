@@ -1,4 +1,5 @@
 import {
+  defaultHeader,
   defaultTheme,
   LearnCourse,
   LearnPlacementBank,
@@ -45,7 +46,12 @@ const bank = LearnPlacementBank.parse([
 const content: LearnImportCourse = {
   ...LearnCourse.parse({
     slug: 'english',
-    content: { title: 'Английский', description: '' },
+    content: {
+      title: 'Английский',
+      description: '',
+      cabinetIntro: 'Языковая практика',
+      cabinetResume: 'Возвращаемся к урокам',
+    },
     units: [
       {
         id: 'open-unit',
@@ -142,7 +148,29 @@ describe('чтение Learn', () => {
       fetch: (...request: Parameters<typeof fetch>) => app.request(...request),
     }).api.learn.app
     expect(await (await publicClient.courses.$get()).json()).toMatchObject([
-      { slug: 'english', title: 'Английский', hasPlacement: true },
+      {
+        slug: 'english',
+        title: 'Английский',
+        hasPlacement: true,
+        cabinetIntro: 'Языковая практика',
+        cabinetResume: 'Возвращаемся к урокам',
+        units: [
+          {
+            id: 'open-unit',
+            lessons: [
+              { id: 'free', access: 'free' },
+              { id: 'closed', access: 'locked' },
+            ],
+          },
+          {
+            id: 'closed-unit',
+            lessons: [
+              { id: 'locked', access: 'locked' },
+              { id: 'open', access: 'free' },
+            ],
+          },
+        ],
+      },
       { slug: 'hidden-course', title: 'Английский', hasPlacement: true },
     ])
     const outline = await app.request(`${publicCourses}/english`)
@@ -250,6 +278,7 @@ describe('чтение Learn', () => {
     expect(response.status).toBe(200)
     expect(await response.json()).toEqual({
       name: 'Демо: ремонт квартир',
+      brand: { text: 'Демо: ремонт квартир', mark: '', logoUrl: null },
       theme,
       siteUrl: 'https://example.test',
       contacts: {
@@ -267,6 +296,53 @@ describe('чтение Learn', () => {
       .set({ published: null, publishedTitle: null, publishedAt: null })
       .where(eq(pages.siteId, demoSiteId))
     expect(await (await app.request(publicTheme)).json()).toMatchObject({ contacts: null })
+  })
+
+  it('выдаёт файл логотипа только из опубликованной шапки сайта установки', async () => {
+    api = await createTestApi({ learnEnabled: true })
+    const { app, db, demoSiteId } = api
+    const owner = await api.loginAs('owner')
+    const body = new FormData()
+    body.append(
+      'file',
+      new File(
+        [
+          '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 40"><rect width="120" height="40"/></svg>',
+        ],
+        'logo.svg',
+        { type: 'image/svg+xml' },
+      ),
+    )
+    const upload = await app.request(`/api/sites/${demoSiteId}/media`, {
+      method: 'POST',
+      headers: owner.headers,
+      body,
+    })
+    expect(upload.status).toBe(201)
+    const { id } = (await upload.json()) as { id: string }
+    const logoUrl = `/api/learn/app/logo/${id}`
+    const draft = { ...defaultHeader, brand: 'imageText' as const, logo: id, logoText: 'Школа' }
+    await db.update(sites).set({ headerDraft: draft }).where(eq(sites.id, demoSiteId))
+    expect((await app.request(logoUrl)).status).toBe(404)
+    await db.update(sites).set({ headerPublished: draft }).where(eq(sites.id, demoSiteId))
+    expect(await (await app.request(publicTheme)).json()).toMatchObject({
+      brand: { text: 'Школа', mark: '', logoUrl },
+    })
+    const image = await app.request(logoUrl)
+    expect(image.status).toBe(200)
+    expect(image.headers.get('content-type')).toBe('image/svg+xml')
+    expect(image.headers.get('content-security-policy')).toContain('sandbox')
+    expect((await app.request(logoUrl, { method: 'POST' })).status).toBe(401)
+    await db
+      .update(sites)
+      .set({
+        headerPublished: { ...defaultHeader, brand: 'text', logoMark: 'Ш', logoText: 'Школа' },
+      })
+      .where(eq(sites.id, demoSiteId))
+    expect(await (await app.request(publicTheme)).json()).toMatchObject({
+      brand: { text: 'Школа', mark: 'Ш', logoUrl: null },
+    })
+    expect((await app.request(logoUrl)).status).toBe(404)
   })
 
   it('даёт владельцу, администратору сайта и редактору читать, ограничивает токены и чужой сайт', async () => {

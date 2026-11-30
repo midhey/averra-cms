@@ -36,6 +36,8 @@ export const LearnCourseContent = z.object({
   modules: courseModules.default([]),
   exerciseSets: z.array(LearnExerciseSet).min(1).default(['basic']),
   tutorFormPath: LearnTutorFormPath.optional(),
+  cabinetIntro: z.string().trim().min(1).max(120).optional(),
+  cabinetResume: z.string().trim().min(1).max(120).optional(),
 })
 export type LearnCourseContent = z.infer<typeof LearnCourseContent>
 

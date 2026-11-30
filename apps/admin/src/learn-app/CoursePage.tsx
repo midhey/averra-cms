@@ -1,19 +1,21 @@
 import { useQuery } from '@tanstack/react-query'
-import { Outlet } from '@tanstack/react-router'
-import { createContext, useContext } from 'react'
-import { type CourseOutline, LearnRequestError, learnQueries } from './api'
-import { dayKey } from './dates'
+import { Outlet, useLocation } from '@tanstack/react-router'
+import { createContext, useContext, useId, useState } from 'react'
+import { Icon } from '../ui/Icon'
+import { Tabs } from '../ui/Tabs'
+import { type CourseOutline, learnQueries } from './api'
 import styles from './learn.module.scss'
-import { LearnLink } from './navigation'
+import { LearnLink, tutorFormUrl } from './navigation'
 import {
   courseProgress,
+  courseStudy,
   isLevel,
   lessonAttempt,
   lessonIsOpen,
   lessonsProgress,
-  liveStreak,
   passScore,
 } from './progress'
+import type { CourseProgress } from './state-schema'
 import { useStudent } from './student-store'
 import { LoadFailure, LockIcon, Meter, Pending, usePageTitle } from './View'
 
@@ -38,118 +40,79 @@ export function CourseOutlet({ slug }: { slug: string }) {
   )
 }
 
-export function CatalogPage() {
-  usePageTitle('Курсы')
-  const courses = useQuery(learnQueries.courses)
-  const { state } = useStudent()
-  const test = courses.data?.find((course) => course.hasPlacement)
-  const today = dayKey()
-  return (
-    <>
-      <header className={styles.hero}>
-        <h1>Мои курсы</h1>
-        <p>Проходи открытые уроки, повторяй слова и следи за своим прогрессом.</p>
-        {test && (
-          <LearnLink
-            to="/courses/$slug/test"
-            params={{ slug: test.slug }}
-            className={styles.primary}
-          >
-            Узнать свой уровень
-          </LearnLink>
-        )}
-      </header>
-      {state.xp > 0 && (
-        <section className={styles.panel} aria-label="Сегодня">
-          <div className={styles.row}>
-            <h2>Сегодня</h2>
-            <LearnLink to="/progress">Мой прогресс</LearnLink>
-          </div>
-          <Meter
-            done={state.activity[today] ?? 0}
-            total={state.dailyGoal}
-            label="Опыт за сегодня"
-          />
-          <p>Серия занятий: {liveStreak(state, today)} дн.</p>
-        </section>
-      )}
-      {courses.error ? (
-        courses.error instanceof LearnRequestError && courses.error.status === 404 ? (
-          <p role="status">Курсы пока недоступны.</p>
-        ) : (
-          <LoadFailure error={courses.error} retry={() => void courses.refetch()} />
-        )
-      ) : courses.data ? (
-        <section aria-labelledby="learn-courses">
-          <h2 id="learn-courses">Содержание</h2>
-          {courses.data.length === 0 ? (
-            <p>Курсы пока не опубликованы.</p>
-          ) : (
-            <ul className={styles.contents}>
-              {courses.data.map((course) => (
-                <li key={course.slug}>
-                  <h3>
-                    <LearnLink to="/courses/$slug" params={{ slug: course.slug }}>
-                      {course.title}
-                    </LearnLink>
-                  </h3>
-                  {course.description && <p>{course.description}</p>}
-                </li>
-              ))}
-            </ul>
-          )}
-        </section>
-      ) : (
-        <Pending />
-      )}
-    </>
-  )
-}
-
 type Unit = CourseOutline['units'][number]
 type Module = CourseOutline['modules'][number]
 
 export function CoursePage() {
   const course = useCourse()
   usePageTitle(course.title)
+  return <CourseOverview key={course.slug} course={course} />
+}
+
+function CourseOverview({ course }: { course: CourseOutline }) {
   const { state } = useStudent()
+  const { data: site } = useQuery(learnQueries.theme)
+  const [selection, setSelection] = useState<string>()
+  const hash = useLocation({ select: ({ hash }) => hash })
   const progress = courseProgress(state, course.slug)
-  const overall = lessonsProgress(
-    course.units.flatMap((unit) => unit.lessons),
-    progress,
-  )
-  const ungrouped = course.units.filter(
-    (unit) => !course.modules.some((module) => module.id === unit.moduleId),
-  )
+  const units = course.units.map((unit, index) => ({ unit, number: index + 1 }))
+  const lessons = units.flatMap(({ unit }) => unit.lessons)
+  const overall = lessonsProgress(lessons, progress)
+  const { lastStudiedAt, next } = courseStudy(course, progress)
   const recommended = course.modules.find(
     (module) => isLevel(module) && module.level === progress.placement?.level,
   )
-  const opened =
-    recommended ??
-    course.modules.find((module) =>
-      course.units.some((unit) => unit.moduleId === module.id && unit.lessons.some(lessonIsOpen)),
-    ) ??
-    course.modules[0]
+  const tabs = course.modules.map((module) => {
+    const entries = units.filter(({ unit }) => unit.moduleId === module.id)
+    const lessons = entries.flatMap(({ unit }) => unit.lessons)
+    return {
+      module,
+      units: entries,
+      lessons,
+      progress: lessonsProgress(lessons, progress),
+    }
+  })
+  const selected =
+    tabs.find(({ module }) => module.id === selection) ??
+    tabs.find(({ module }) => module.id === hash) ??
+    tabs.find(({ module }) => module.id === (lastStudiedAt && next?.unit.moduleId)) ??
+    tabs.find(({ module }) => module.id === recommended?.id) ??
+    tabs.find(({ lessons }) => lessons.some(lessonIsOpen)) ??
+    tabs[0]
+  const ungrouped = units.filter(
+    ({ unit }) => !course.modules.some(({ id }) => id === unit.moduleId),
+  )
+  const tutor = tutorFormUrl(course.tutorFormPath, site?.siteUrl)
+  const unitProps = { slug: course.slug, progress, nextId: next?.lesson.id, tutor }
 
   return (
     <>
-      <header className={styles.hero}>
-        <h1>{course.title}</h1>
-        {course.description && <p>{course.description}</p>}
-        <Meter done={overall.done} total={overall.total} label="Пройдено уроков курса" />
+      <nav className={styles.crumb} aria-label="Хлебные крошки">
+        <LearnLink to="/">Курсы</LearnLink>
+        <Icon name="chevron-right" size={14} />
+        <span aria-current="page">{course.title}</span>
+      </nav>
+      <header className={styles.courseHero}>
+        <div className={styles.heroCopy}>
+          <p className={styles.handwritten}>Программа курса</p>
+          <h1>{course.title}</h1>
+          {course.description && <p className={styles.lead}>{course.description}</p>}
+          <Meter {...overall} label="Пройдено уроков курса" />
+        </div>
         <div className={styles.row}>
-          {overall.next && (
+          {next && (
             <LearnLink
               className={styles.primary}
               to="/courses/$slug/lessons/$id"
-              params={{ slug: course.slug, id: overall.next.id }}
+              params={{ slug: course.slug, id: next.lesson.id }}
             >
-              {overall.done ? 'Продолжить курс' : 'Начать курс'}
+              {lastStudiedAt ? `Продолжить урок ${next.lessonNumber}` : 'Начать курс'}
+              <Icon name="arrow-right" />
             </LearnLink>
           )}
           {course.hasPlacement && (
             <LearnLink
-              className={styles.button}
+              className={next ? styles.button : styles.primary}
               to="/courses/$slug/test"
               params={{ slug: course.slug }}
             >
@@ -158,123 +121,208 @@ export function CoursePage() {
           )}
         </div>
       </header>
-      <section className={styles.stack} aria-labelledby="learn-outline">
-        <h2 id="learn-outline">Оглавление</h2>
-        {course.units.length === 0 && <p>Уроки пока не опубликованы.</p>}
-        {course.modules.map((module) => (
-          <ModuleOutline
-            key={module.id}
-            module={module}
-            open={module.id === opened?.id}
-            recommended={module.id === recommended?.id}
-          />
-        ))}
-        {ungrouped.map((unit) => (
-          <UnitOutline key={unit.id} unit={unit} />
-        ))}
-      </section>
+      {units.length === 0 && <p role="status">Уроки пока не опубликованы.</p>}
+      {selected && (
+        <Tabs
+          label="Уровни и модули"
+          items={tabs.map(({ module, progress }) => ({
+            id: module.id,
+            label: isLevel(module) ? (module.level ?? module.title) : module.title,
+            detail: [
+              isLevel(module) ? module.title : (module.levelLabel ?? module.level),
+              `${progress.done} из ${progress.total}`,
+            ]
+              .filter(Boolean)
+              .join(' · '),
+          }))}
+          value={selected.module.id}
+          onChange={setSelection}
+          className={styles.moduleTabs}
+        >
+          <div className={styles.stack} id={selected.module.id}>
+            <ModuleHeading
+              module={selected.module}
+              slug={course.slug}
+              certificate={Boolean(progress.certificates[selected.module.id])}
+              recommended={selected.module.id === recommended?.id}
+              progress={selected.progress}
+              free={selected.lessons.some(({ access }) => access === 'free')}
+            />
+            {selected.units.length === 0 ? (
+              <p>Уроки в этом модуле пока не опубликованы.</p>
+            ) : (
+              <div className={styles.unitGrid}>
+                {selected.units.map(({ unit, number }) => (
+                  <UnitCard key={unit.id} unit={unit} number={number} {...unitProps} />
+                ))}
+              </div>
+            )}
+          </div>
+        </Tabs>
+      )}
+      {ungrouped.length > 0 && (
+        <section className={styles.stack} aria-labelledby="learn-units">
+          <h2 id="learn-units" className={styles.sectionTitle}>
+            {selected ? 'Другие юниты' : 'Юниты'}
+          </h2>
+          <div className={styles.unitGrid}>
+            {ungrouped.map(({ unit, number }) => (
+              <UnitCard key={unit.id} unit={unit} number={number} {...unitProps} />
+            ))}
+          </div>
+        </section>
+      )}
+      {tutor && lessons.some((lesson) => !lessonIsOpen(lesson)) && (
+        <section className={styles.tutorCallout}>
+          <div>
+            <h2>Остальное открывает преподаватель</h2>
+            <p>Запишись на занятие, чтобы обсудить доступ к урокам.</p>
+          </div>
+          <a href={tutor} className={styles.primary}>
+            Записаться на занятие <Icon name="external" />
+          </a>
+        </section>
+      )}
     </>
   )
 }
 
-function ModuleOutline({
+function ModuleHeading({
   module,
-  open,
+  slug,
+  certificate,
   recommended,
+  progress,
+  free,
 }: {
   module: Module
-  open: boolean
+  slug: string
+  certificate: boolean
   recommended: boolean
+  progress: { done: number; total: number }
+  free: boolean
 }) {
-  const course = useCourse()
-  const { state } = useStudent()
-  const progress = courseProgress(state, course.slug)
-  const units = course.units.filter((unit) => unit.moduleId === module.id)
-  const lessons = lessonsProgress(
-    units.flatMap((unit) => unit.lessons),
-    progress,
-  )
   const level = module.levelLabel ?? module.level
   return (
-    <details className={styles.module} id={module.id} open={open}>
-      <summary>
-        {level && <span className={styles.chip}>{level}</span>}
-        {module.title}
-        <span className={styles.muted}>
-          {' '}
-          · {lessons.done} из {lessons.total}
-        </span>
-      </summary>
-      <div className={styles.stack}>
+    <div className={styles.levelCard}>
+      {level && <span className={styles.levelMark}>{level}</span>}
+      <div className={styles.levelInfo}>
+        <h2>{module.title}</h2>
         {module.description && <p>{module.description}</p>}
-        {recommended && (
-          <p className={styles.notice}>Рекомендованный уровень по результатам теста</p>
-        )}
-        <Meter
-          done={lessons.done}
-          total={lessons.total}
-          label={`Пройдено уроков: ${module.title}`}
-        />
-        {isLevel(module) && progress.certificates[module.id] && (
-          <LearnLink
-            to="/courses/$slug/certificate/$moduleId"
-            params={{ slug: course.slug, moduleId: module.id }}
-          >
-            Сертификат {module.level}
-          </LearnLink>
-        )}
-        {units.map((unit) => (
-          <UnitOutline key={unit.id} unit={unit} />
-        ))}
+        {recommended && <p>Рекомендованный уровень по результатам теста</p>}
+        <Meter {...progress} label={`Пройдено уроков: ${module.title}`} />
       </div>
-    </details>
+      {certificate && isLevel(module) ? (
+        <LearnLink
+          className={styles.button}
+          to="/courses/$slug/certificate/$moduleId"
+          params={{ slug, moduleId: module.id }}
+        >
+          Сертификат {module.level}
+        </LearnLink>
+      ) : (
+        free && <span className={styles.freeChip}>Есть бесплатные уроки</span>
+      )}
+    </div>
   )
 }
 
-function UnitOutline({ unit }: { unit: Unit }) {
-  const course = useCourse()
-  const { state } = useStudent()
-  const { lessons } = courseProgress(state, course.slug)
-  const locked = unit.lessons.length > 0 && unit.lessons.every((entry) => !lessonIsOpen(entry))
+function UnitCard({
+  unit,
+  number,
+  slug,
+  progress,
+  nextId,
+  tutor,
+}: {
+  unit: Unit
+  number: number
+  slug: string
+  progress: CourseProgress
+  nextId?: string
+  tutor?: string
+}) {
+  const titleId = useId()
+  const locked =
+    unit.lessons.length === 0 ? unit.access === 'locked' : !unit.lessons.some(lessonIsOpen)
+  const free = unit.lessons.some(({ access }) => access === 'free')
   return (
-    <section className={styles.unit}>
-      <div className={styles.row}>
-        <h3>{unit.title}</h3>
+    <article className={styles.unit} aria-labelledby={titleId} data-locked={locked || undefined}>
+      <div className={styles.cardHeading}>
+        <div>
+          <p className={styles.eyebrow}>
+            Юнит {number}
+            {free && ' · есть бесплатные уроки'}
+          </p>
+          <h3 id={titleId}>{unit.title}</h3>
+        </div>
         {locked && (
           <span className={styles.chip}>
-            <LockIcon /> Юнит закрыт
+            <LockIcon /> Закрыт
           </span>
         )}
       </div>
-      {unit.description && <p>{unit.description}</p>}
+      {unit.description && <p className={styles.muted}>{unit.description}</p>}
       <ol className={styles.lessonList}>
         {unit.lessons.map((entry) => {
-          const attempt = lessonAttempt(lessons, entry.id)
-          const locked = !lessonIsOpen(entry)
+          const attempt = lessonAttempt(progress.lessons, entry.id)
+          const status =
+            (attempt?.score ?? 0) >= passScore
+              ? 'done'
+              : entry.id === nextId
+                ? 'next'
+                : attempt
+                  ? 'retry'
+                  : 'new'
           return (
             <li key={entry.id}>
-              <LearnLink
-                to="/courses/$slug/lessons/$id"
-                params={{ slug: course.slug, id: entry.id }}
-                className={styles.lessonLink}
-              >
-                <span>{entry.title}</span>
-                {locked && (
-                  <span className={styles.chip}>
-                    <LockIcon /> Закрыт
+              {lessonIsOpen(entry) ? (
+                <LearnLink
+                  to="/courses/$slug/lessons/$id"
+                  params={{ slug, id: entry.id }}
+                  className={styles.lessonLink}
+                  data-lesson-state={status}
+                >
+                  <span className={styles.lessonStatusMark} aria-hidden="true">
+                    {status === 'done' && <Icon name="check" size={15} />}
+                    {status === 'next' && <Icon name="arrow-right" size={15} />}
+                    {status === 'retry' && <Icon name="history" size={15} />}
                   </span>
-                )}
-                {attempt && (
-                  <span className={styles.chip}>
-                    {attempt.score >= passScore ? 'Пройден' : 'Повтори'} ·{' '}
-                    {Math.round(attempt.score * 100)}%
+                  <span>{entry.title}</span>
+                  <span className={styles.lessonStatus}>
+                    {status === 'done' && `Пройден · ${Math.round((attempt?.score ?? 0) * 100)}%`}
+                    {status === 'next' && (attempt ? 'Следующий · Повтори' : 'Следующий')}
+                    {status === 'retry' && 'Повтори'}
+                    {status === 'new' && 'Не начат'}
                   </span>
-                )}
-              </LearnLink>
+                </LearnLink>
+              ) : (
+                <span className={styles.lockedLesson}>
+                  {!locked && <LockIcon />} {entry.title}
+                  {!locked && <span> · Закрыт</span>}
+                </span>
+              )}
             </li>
           )
         })}
       </ol>
-    </section>
+      {locked ? (
+        <div className={styles.unitEnd}>
+          <p>Откроется, когда преподаватель даст доступ</p>
+          {tutor && (
+            <a className={styles.textAction} href={tutor}>
+              Записаться на занятие <Icon name="external" size={15} />
+            </a>
+          )}
+        </div>
+      ) : (
+        <div className={styles.unitEnd}>
+          <Meter
+            {...lessonsProgress(unit.lessons, progress)}
+            label={`Пройдено в юните «${unit.title}»`}
+          />
+        </div>
+      )}
+    </article>
   )
 }

@@ -307,7 +307,7 @@ export function createApp(deps: AppDeps) {
   }
   const withLearn = () =>
     app
-      .route('/learn/app', learnAppRoutes(db, learn.learnAuth, learn.siteUrl))
+      .route('/learn/app', learnAppRoutes(db, deps.storage, learn.learnAuth, learn.siteUrl))
       .route('/learn/app', learnStudentRoutes(learn))
       .route('/sites/:siteId/learn', learnAdminRoutes(db, learnAppUrl))
       .route('/sites/:siteId/learn/students', learnAdminStudentRoutes(learn))

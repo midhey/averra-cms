@@ -1,6 +1,26 @@
-import { expect, test } from '@playwright/test'
+import { contrastRatio, type Theme, themePresets } from '@averra/schema'
+import { expect, type Locator, test } from '@playwright/test'
 
 test.use({ storageState: { cookies: [], origins: [] } })
+
+const lessonRoot = '/learn.html/courses/e2e-english/lessons'
+const courseLink = 'Открыть курс: Английский для начинающих'
+
+async function checkColors(locator: Locator, background: string) {
+  const [ink, fill] = await locator.evaluate((element) => {
+    const style = element.ownerDocument.defaultView?.getComputedStyle(element)
+    if (!style) throw new Error('Не удалось прочитать цвета кабинета')
+    const hex = (color: string) =>
+      `#${color
+        .match(/\d+/g)
+        ?.slice(0, 3)
+        .map((part) => Number(part).toString(16).padStart(2, '0'))
+        .join('')}`
+    return [hex(style.color), hex(style.backgroundColor)] as const
+  })
+  expect(fill).toBe(background.toLowerCase())
+  expect(contrastRatio(ink, fill)).toBeGreaterThanOrEqual(4.5)
+}
 
 test('ученик без входа проходит урок, сохраняет прогресс и получает результат теста', async ({
   page,
@@ -8,19 +28,42 @@ test('ученик без входа проходит урок, сохраняе
 }) => {
   await page.goto('/learn.html')
   await expect(page.getByRole('heading', { name: 'Мои курсы' })).toBeVisible()
-  await page.getByRole('link', { name: 'Английский для начинающих' }).click()
-  await page.getByRole('link', { name: 'Знакомство', exact: true }).click()
+  const site = await request.get('/api/learn/app/theme')
+  const { name, theme } = (await site.json()) as { name: string; theme: Theme }
+  await expect(page).toHaveTitle(`Курсы — ${name}`)
+  await expect(page.getByText('Averra Learn', { exact: true })).toHaveCount(0)
+  await checkColors(page.locator('body'), theme.colors.background)
+  await checkColors(page.getByRole('link', { name: 'Узнать свой уровень' }), theme.colors.accent)
+  await page.getByRole('link', { name: courseLink }).click()
+  await page.getByRole('link', { name: /^Знакомство.*Следующий/ }).click()
   await expect(page.getByRole('heading', { name: 'Знакомство' })).toBeVisible()
+  const toc = page.getByRole('navigation', { name: 'Части урока' })
+  await toc.getByRole('link', { name: 'Правило' }).click()
+  await expect(toc.getByRole('link', { name: 'Правило' })).toHaveAttribute(
+    'aria-current',
+    'location',
+  )
+  await expect(page.getByRole('button', { name: 'Прослушать фразу I am at home.' })).toBeVisible()
+  await checkColors(page.getByRole('region', { name: 'Что запомнить' }), theme.colors.accent)
   await expect(page.getByRole('button', { name: 'Завершить урок' })).toBeDisabled()
   await page.getByRole('radio', { name: 'I', exact: true }).check()
+  await page.getByRole('button', { name: 'Проверить', exact: true }).first().click()
+  await expect(page.getByText('Верно', { exact: true })).toBeVisible()
+  await page.getByRole('textbox', { name: 'Пропущенное слово' }).fill('am')
   await page.getByRole('button', { name: 'Проверить', exact: true }).click()
   await page.getByRole('button', { name: 'Завершить урок' }).click()
   await expect(page.getByRole('heading', { name: 'Урок завершён' })).toBeVisible()
   await page.getByRole('link', { name: 'К оглавлению' }).click()
   await page.reload()
   await expect(page.getByRole('link', { name: /Знакомство.*Пройден.*100%/ })).toBeVisible()
+  await expect(page.getByRole('link', { name: /Приветствие.*Следующий/ })).toBeVisible()
+  await expect(page.getByRole('link', { name: 'Продолжить урок 2' })).toBeVisible()
 
-  await page.getByRole('link', { name: /Разговор в классе.*Закрыт/ }).click()
+  const closed = page.getByRole('article', { name: 'Разговорная практика' })
+  await expect(closed.getByText('Закрыт', { exact: true })).toBeVisible()
+  await expect(closed.getByText('Откроется, когда преподаватель даст доступ')).toBeVisible()
+  await expect(closed.getByRole('link', { name: /Разговор в классе/ })).toHaveCount(0)
+  await page.goto(`${lessonRoot}/locked`)
   await expect(page.getByText('Урок откроется, когда преподаватель даст доступ.')).toBeVisible()
   await expect(page.getByRole('link', { name: 'Войти в кабинет' })).toBeVisible()
   await expect(page.getByText('Текст закрытого задания')).toHaveCount(0)
@@ -38,6 +81,7 @@ test('ученик без входа проходит урок, сохраняе
   await expect(page.getByRole('heading', { name: 'Повторение завершено' })).toBeVisible()
 
   await page.getByRole('link', { name: 'Курсы', exact: true }).click()
+  await expect(page.getByRole('heading', { name: 'Продолжим: Приветствие' })).toBeVisible()
   await page.getByRole('link', { name: 'Узнать свой уровень' }).click()
   await page.getByRole('button', { name: 'Начать тест' }).click()
   await page.getByRole('radio', { name: 'are', exact: true }).check()
@@ -47,4 +91,61 @@ test('ученик без входа проходит урок, сохраняе
   await page.reload()
   await page.getByRole('link', { name: /Последний результат/ }).click()
   await expect(page.getByRole('heading', { name: /Твой уровень — [ABC][12]/ })).toBeVisible()
+})
+
+test('на телефоне работают нижняя навигация, тёмная палитра и последовательная тренировка', async ({
+  page,
+}) => {
+  const night = themePresets.find(({ id }) => id === 'night')?.theme
+  if (!night) throw new Error('Не найдена ночная тема')
+  await page.route('**/api/learn/app/theme', async (route) => {
+    const response = await route.fetch()
+    await route.fulfill({ response, json: { ...(await response.json()), theme: night } })
+  })
+  await page.setViewportSize({ width: 375, height: 812 })
+  await page.goto('/learn.html')
+  const nav = page.getByRole('navigation', { name: 'Кабинет ученика' })
+  await expect(nav.getByRole('link')).toHaveText(['Курсы', 'Словарь', 'Прогресс', 'Аккаунт'])
+  await expect(nav).toHaveCSS('position', 'fixed')
+  await expect(nav).toHaveCSS('bottom', '0px')
+  await expect(nav.getByRole('link', { name: 'Курсы' })).toHaveAttribute('aria-current', 'page')
+  expect(
+    await page.locator('body').evaluate((body) => body.ownerDocument.documentElement.scrollWidth),
+  ).toBeLessThanOrEqual(375)
+  for (const link of await nav.getByRole('link').all()) {
+    expect((await link.boundingBox())?.height).toBeGreaterThanOrEqual(44)
+  }
+  await expect(page.locator('body')).toHaveCSS('color-scheme', 'dark')
+  await checkColors(page.locator('body'), night.colors.background)
+  await checkColors(page.getByRole('link', { name: 'Узнать свой уровень' }), night.colors.accent)
+  await page.getByRole('link', { name: 'Начать с первого урока' }).click()
+  await expect(page.getByRole('navigation', { name: 'Части урока' })).toBeHidden()
+  await page.getByRole('button', { name: 'Открыть упражнения' }).click()
+  await expect(nav).toBeHidden()
+  await expect(page.getByRole('button', { name: 'Закрыть упражнения' })).toBeVisible()
+  const option = page.getByText('I', { exact: true }).locator('..')
+  expect((await option.boundingBox())?.height).toBeGreaterThanOrEqual(52)
+  await page.getByRole('radio', { name: 'I', exact: true }).check()
+  await page.getByRole('button', { name: 'Проверить' }).click()
+  await expect(page.getByRole('status')).toHaveText(/Верно\./)
+  const next = page.getByRole('button', { name: 'Дальше' })
+  await checkColors(next, night.colors.accent)
+  expect((await next.boundingBox())?.y).toBeGreaterThan(680)
+  await expect(page.getByRole('progressbar', { name: 'Выполнено упражнений' })).toHaveJSProperty(
+    'value',
+    1,
+  )
+  await next.click()
+  const gap = page.getByRole('textbox', { name: 'Пропущенное слово' })
+  await expect(gap).toBeVisible()
+  await gap.fill('is')
+  await page.getByRole('button', { name: 'Проверить' }).click()
+  await expect(page.getByRole('status')).toHaveText(/Почти.*После I нужна форма am/)
+  await page.getByRole('button', { name: 'Показать ответ' }).click()
+  await expect(page.getByText('Подходит.', { exact: false })).toBeVisible()
+  await next.click()
+  await expect(page.getByRole('region', { name: 'Что запомнить' })).toBeFocused()
+  await checkColors(page.getByRole('region', { name: 'Что запомнить' }), night.colors.accent)
+  await expect(nav).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Завершить урок' })).toBeEnabled()
 })

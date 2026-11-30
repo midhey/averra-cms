@@ -61,7 +61,7 @@ function Choices({
 }) {
   const name = useId()
   return (
-    <fieldset className={styles.fields}>
+    <fieldset className={`${styles.fields} ${styles.choices}`}>
       <legend lang={language}>{prompt}</legend>
       {options.map((option, index) => (
         <label key={option} className={styles.option}>
@@ -128,7 +128,7 @@ export function TextFields({
       <AnswerForm answer={answer} ready={Boolean(answer.trim())} checked={checked} submit={submit}>
         {exercise.type === 'gap' ? (
           <>
-            <p id={`${id}-prompt`} lang={language}>
+            <p className={styles.prompt} id={`${id}-prompt`} lang={language}>
               {exercise.prompt}
             </p>
             <label htmlFor={id}>Пропущенное слово</label>
@@ -167,7 +167,7 @@ export function OrderFields({ exercise, language, checked, submit }: ExerciseFie
 
   return (
     <AnswerForm answer={sentence} ready={answer.length > 0} checked={checked} submit={submit}>
-      <p>{exercise.prompt}</p>
+      <p className={styles.prompt}>{exercise.prompt}</p>
       <output
         className={styles.sentence}
         aria-label="Собранное предложение"
@@ -208,7 +208,7 @@ export function MatchFields({ exercise, language, checked, submit }: ExerciseFie
       checked={checked}
       submit={submit}
     >
-      <p>{exercise.prompt}</p>
+      <p className={styles.prompt}>{exercise.prompt}</p>
       <ul className={styles.rows}>
         {exercise.pairs.map(([left], row) => (
           <li key={left}>

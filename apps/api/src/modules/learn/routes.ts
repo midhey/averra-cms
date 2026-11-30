@@ -6,6 +6,7 @@ import {
   LearnAdminRevisionParams,
   LearnCourseParams,
   LearnLessonParams,
+  LearnLogoParams,
   LearnSiteParams,
   MAIN_PAGE_SLUG,
   socialLinks,
@@ -13,7 +14,11 @@ import {
 import { Hono } from 'hono'
 import { type AuthEnv, forbidden, notFound, requireSite } from '../../auth/middleware'
 import type { Db } from '../../db/client'
+import type { MediaStorage } from '../../media/storage'
 import { validate } from '../../validate'
+import { publishedHeader } from '../header/read'
+import { mediaRepo } from '../media/repo'
+import { mediaVariantResponse } from '../media/routes'
 import { readStoredSettings } from '../settings/read'
 import { effectiveSiteUrl } from '../settings/repo'
 import { sitesRepo } from '../sites/repo'
@@ -24,19 +29,41 @@ import { learnRepo } from './repo'
 import type { LearnAuth } from './student-auth'
 import { learnPolicyUrl } from './student-routes'
 
-export function learnAppRoutes(db: Db, auth?: LearnAuth, siteUrl?: string) {
+export function learnAppRoutes(db: Db, storage: MediaStorage, auth?: LearnAuth, siteUrl?: string) {
   const learn = learnRepo(db)
   const sites = sitesRepo(db)
+  const media = mediaRepo(db)
+
+  async function siteBrand(site: NonNullable<Awaited<ReturnType<typeof sites.installationSite>>>) {
+    const settings = readStoredSettings(site.settings)
+    const main = await sites.findPage(site.id, MAIN_PAGE_SLUG)
+    const header = publishedHeader(site)
+    const logo =
+      header?.brand === 'text'
+        ? null
+        : (header?.logo ?? (main?.published ? settings.organization.logo : null))
+    return {
+      settings,
+      main,
+      logo,
+      brand: {
+        logoUrl: logo ? `/api/learn/app/logo/${logo}` : null,
+        text: (header && header.brand !== 'image' && header.logoText) || site.name,
+        mark: header?.brand === 'text' ? header.logoMark : '',
+      },
+    }
+  }
+
   return new Hono<AuthEnv>()
     .get('/theme', async (c) => {
       const site = await sites.installationSite()
       if (!site) return c.json(notFound('Сайт не найден'), 404)
-      const settings = readStoredSettings(site.settings)
-      const main = await sites.findPage(site.id, MAIN_PAGE_SLUG)
+      const { settings, main, brand } = await siteBrand(site)
       const { phone, email, address, socials } = footerContacts(settings.organization)
       return c.json(
         {
           name: site.name,
+          brand,
           theme: publishedTheme(site),
           siteUrl: effectiveSiteUrl(settings, siteUrl),
           contacts: main?.published
@@ -47,9 +74,23 @@ export function learnAppRoutes(db: Db, auth?: LearnAuth, siteUrl?: string) {
         200,
       )
     })
+    .get('/logo/:mediaId', validate('param', LearnLogoParams), async (c) => {
+      const { mediaId } = c.req.valid('param')
+      const site = await sites.installationSite()
+      // У кабинета отдельный домен. Через него нужен только выбранный логотип сайта установки.
+      if (!site || (await siteBrand(site)).logo !== mediaId)
+        return c.json(notFound('Логотип не найден'), 404)
+      const found = await media.findFiles(mediaId)
+      const variant =
+        found?.variants.find(({ format }) => format === 'svg' || format === 'webp') ??
+        found?.variants[0]
+      if (!found || found.siteId !== site.id || !variant)
+        return c.json(notFound('Логотип не найден'), 404)
+      return mediaVariantResponse(c, storage, found, variant, 'no-cache')
+    })
     .get('/courses', async (c) => {
       const site = await sites.installationSite()
-      return c.json(site ? await learn.publishedCourses(site.id) : [], 200)
+      return c.json(site ? await learn.publishedOutlines(site.id) : [], 200)
     })
     .get('/courses/:slug', validate('param', LearnCourseParams), async (c) => {
       const { slug } = c.req.valid('param')

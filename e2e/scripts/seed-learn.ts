@@ -14,7 +14,7 @@ try {
     slug: 'e2e-english',
     content: {
       title: 'Английский для начинающих',
-      description: 'Два урока для проверки кабинета.',
+      description: 'Уроки для проверки кабинета.',
       modules: [{ id: 'a1', title: 'Уровень A1', description: '', level: 'A1' }],
       tutorFormPath: '/learn-demo/#course-form',
     },
@@ -30,6 +30,18 @@ try {
               title: 'Знакомство',
               blocks: [
                 {
+                  id: 'rule',
+                  type: 'theory',
+                  props: {
+                    text: 'У глагола **to be** несколько форм.\n\n- **I am** — я\n- **we are** — мы',
+                  },
+                },
+                {
+                  id: 'samples',
+                  type: 'examples',
+                  props: { items: [['I am at home.', 'Я дома.']] },
+                },
+                {
                   id: 'words',
                   type: 'vocabulary',
                   props: { items: [{ word: 'student', translation: 'ученик' }] },
@@ -44,6 +56,31 @@ try {
                     options: ['I', 'She'],
                     answer: 0,
                   },
+                },
+                {
+                  id: 'gap',
+                  type: 'exercise',
+                  props: {
+                    id: 'form',
+                    type: 'gap',
+                    prompt: 'I ___ ready.',
+                    answers: ['am'],
+                    explanation: 'После I нужна форма am.',
+                  },
+                },
+                { id: 'summary', type: 'summary', props: { items: ['После I ставим am.'] } },
+              ],
+            },
+          },
+          {
+            id: 'next',
+            content: {
+              title: 'Приветствие',
+              blocks: [
+                {
+                  id: 'rule',
+                  type: 'theory',
+                  props: { text: 'Скажи **Hello!**, чтобы поздороваться.' },
                 },
               ],
             },

@@ -76,7 +76,7 @@ export function CertificatePage({ moduleId }: { moduleId: string }) {
       </section>
     )
   }
-  const name = state.name.trim() || 'Ученик Averra Learn'
+  const name = state.name.trim() || 'Ученик'
   const date = displayDate(earned)
 
   async function download() {

@@ -1,5 +1,5 @@
 import type { LearnBlock, LearnLessonContent } from '@averra/schema'
-import { useState } from 'react'
+import { useEffect, useId, useState } from 'react'
 import { ExercisePlayer, type ExerciseResult } from './ExercisePlayer'
 import { ListenButton } from './ListenButton'
 import styles from './player.module.css'
@@ -9,135 +9,295 @@ export type LessonPlayerProps = {
   lesson: LearnLessonContent & { id: string }
   language?: string
   onChecked?: (result: ExerciseResult) => void
+  study?: { context: string; answered: readonly string[]; finishId?: string }
 }
 
-export function LessonPlayer({ lesson, language = 'en-US', onChecked }: LessonPlayerProps) {
+type ExerciseBlock = Extract<LearnBlock, { type: 'exercise' }>
+type MaterialBlock = Exclude<LearnBlock, ExerciseBlock>
+type Part = { id: string; title: string } & (
+  | { block: MaterialBlock }
+  | { exercises: ExerciseBlock[] }
+)
+
+function materialTitle(block: MaterialBlock): string {
+  switch (block.type) {
+    case 'theory':
+      return 'Правило'
+    case 'examples':
+      return 'Примеры'
+    case 'vocabulary':
+      return 'Слова урока'
+    case 'dialogue':
+      return block.props.title
+    case 'phrases':
+      return block.props.title ?? 'Фразы'
+    case 'summary':
+      return 'Что запомнить'
+    case 'sources':
+      return 'Источники'
+  }
+}
+
+function lessonParts(blocks: LearnBlock[]) {
+  const parts: Part[] = []
+  for (const block of blocks) {
+    const previous = parts.at(-1)
+    if (block.type !== 'exercise') parts.push({ id: block.id, title: materialTitle(block), block })
+    else if (previous && 'exercises' in previous) previous.exercises.push(block)
+    else parts.push({ id: block.id, title: 'Упражнения', exercises: [block] })
+  }
+  return parts
+}
+
+export function LessonPlayer(props: LessonPlayerProps) {
+  return <LessonInstance key={props.lesson.id} {...props} />
+}
+
+function LessonInstance({ lesson, language = 'en-US', onChecked, study }: LessonPlayerProps) {
+  const prefix = useId()
+  const partId = (id: string) => `${prefix}-part-${id}`
+  const exerciseId = (id: string) => `${prefix}-exercise-${id}`
+  const entryId = (id: string) => `${partId(id)}-start`
+  const [practice, setPractice] = useState<{ part: string; exercise: string }>()
+  const [currentPart, setCurrentPart] = useState<string>()
+  const [focus, setFocus] = useState<{ id: string; fallback?: string }>()
+  const parts = lessonParts(lesson.blocks)
+  const practicing = parts.find(
+    (part) =>
+      part.id === practice?.part &&
+      'exercises' in part &&
+      part.exercises.some(({ id }) => id === practice.exercise),
+  )
+  const exercises = parts.flatMap((part) => ('exercises' in part ? part.exercises : []))
+  const answered = new Set(study?.answered)
+  const total = exercises.length
+  const done = exercises.filter(({ props }) => answered.has(props.id)).length
+  const lastNumber = new Map(exercises.map(({ id }, index) => [id, index + 1]))
+
+  useEffect(() => {
+    if (!focus) return
+    const target = document.getElementById(focus.id)
+    const available =
+      target && !target.matches(':disabled')
+        ? target
+        : focus.fallback
+          ? document.getElementById(focus.fallback)
+          : null
+    available?.focus()
+  }, [focus])
+
+  function openPractice(part: Extract<Part, { exercises: ExerciseBlock[] }>) {
+    const entry = part.exercises.find(({ props }) => !answered.has(props.id)) ?? part.exercises[0]
+    if (!entry) return
+    setPractice({ part: part.id, exercise: entry.id })
+    setFocus({ id: exerciseId(entry.id) })
+  }
+
+  function closePractice() {
+    if (!practice) return
+    setPractice(undefined)
+    setFocus({ id: entryId(practice.part) })
+  }
+
+  function continuePractice(
+    part: Extract<Part, { exercises: ExerciseBlock[] }>,
+    blockIndex: number,
+  ) {
+    const next = part.exercises[blockIndex + 1]
+    if (next) {
+      setPractice({ part: part.id, exercise: next.id })
+      setFocus({ id: exerciseId(next.id) })
+    } else {
+      const following = parts[parts.indexOf(part) + 1]
+      const fallback = entryId(part.id)
+      setPractice(undefined)
+      setFocus({ id: following ? partId(following.id) : (study?.finishId ?? fallback), fallback })
+    }
+  }
+
   return (
-    <article className={`${styles.lesson} ${styles.stack}`} key={lesson.id}>
-      <h1>{lesson.title}</h1>
-      {lesson.blocks.map((block) => (
-        <LessonBlock key={block.id} block={block} language={language} onChecked={onChecked} />
-      ))}
-    </article>
+    <div
+      className={styles.player}
+      data-study={study ? '' : undefined}
+      data-learn-practice={practicing ? '' : undefined}
+    >
+      {study && (
+        <nav className={styles.toc} aria-label="Части урока">
+          <p>{study.context}</p>
+          {parts.map((part) => {
+            const hint =
+              'exercises' in part
+                ? ` · ${part.exercises.filter(({ props }) => answered.has(props.id)).length}/${part.exercises.length}`
+                : part.block.type === 'vocabulary'
+                  ? ` · ${part.block.props.items.length}`
+                  : ''
+            return (
+              <a
+                key={part.id}
+                href={`#${partId(part.id)}`}
+                aria-current={part.id === (currentPart ?? parts[0]?.id) ? 'location' : undefined}
+                onClick={() => setCurrentPart(part.id)}
+              >
+                {part.title}
+                {hint}
+              </a>
+            )
+          })}
+        </nav>
+      )}
+      {practicing && (
+        <header className={styles.practiceHeader}>
+          <button type="button" onClick={closePractice} aria-label="Закрыть упражнения">
+            <span aria-hidden="true">×</span>
+          </button>
+          <progress aria-label="Выполнено упражнений" value={done} max={total} />
+          <span>
+            {done} из {total}
+          </span>
+        </header>
+      )}
+      <article className={`${styles.lesson} ${styles.stack}`}>
+        <header className={styles.lessonIntro}>
+          {lesson.topic && lesson.topic !== lesson.title && (
+            <p className={styles.topic}>{lesson.topic}</p>
+          )}
+          <h1>{lesson.title}</h1>
+        </header>
+        {parts.map((part) => {
+          const id = partId(part.id)
+          const titleId = `${id}-title`
+          return 'exercises' in part ? (
+            <section
+              key={part.id}
+              className={`${styles.stack} ${styles.practice}`}
+              id={id}
+              aria-labelledby={titleId}
+              tabIndex={study ? -1 : undefined}
+              data-current={practicing?.id === part.id || undefined}
+            >
+              <h2 id={titleId}>{part.title}</h2>
+              {study && (
+                <button
+                  className={styles.practiceStart}
+                  type="button"
+                  id={entryId(part.id)}
+                  onClick={() => openPractice(part)}
+                >
+                  Открыть упражнения
+                </button>
+              )}
+              {part.exercises.map(({ id, props }, index) => {
+                const current = practicing?.id === part.id && practice?.exercise === id
+                return (
+                  <ExercisePlayer
+                    key={id}
+                    id={study ? exerciseId(id) : undefined}
+                    exercise={props}
+                    language={language}
+                    number={lastNumber.get(id)}
+                    onChecked={onChecked}
+                    onContinue={current ? () => continuePractice(part, index) : undefined}
+                  />
+                )
+              })}
+            </section>
+          ) : (
+            <section
+              key={part.id}
+              className={`${styles.stack} ${styles.material}`}
+              id={id}
+              aria-labelledby={titleId}
+              tabIndex={study ? -1 : undefined}
+              data-kind={part.block.type}
+            >
+              <h2 id={titleId}>{part.title}</h2>
+              <LessonMaterial block={part.block} language={language} />
+            </section>
+          )
+        })}
+      </article>
+    </div>
   )
 }
 
-function LessonBlock({
-  block,
-  language,
-  onChecked,
-}: {
-  block: LearnBlock
-  language: string
-  onChecked?: LessonPlayerProps['onChecked']
-}) {
+function LessonMaterial({ block, language }: { block: MaterialBlock; language: string }) {
   switch (block.type) {
     case 'theory':
-      return (
-        <section className={styles.stack}>
-          <h2>Теория</h2>
-          <RichText text={block.props.text} />
-        </section>
-      )
+      return <RichText text={block.props.text} formCards />
     case 'examples':
-      return <TextPairs title="Примеры" items={block.props.items} language={language} />
     case 'phrases':
-      return (
-        <TextPairs
-          title={block.props.title ?? 'Фразы'}
-          items={block.props.items}
-          language={language}
-        />
-      )
+      return <TextPairs items={block.props.items} language={language} />
     case 'vocabulary':
       return (
-        <section className={styles.stack}>
-          <h2>Слова урока</h2>
-          <ul className={styles.rows}>
-            {block.props.items.map(({ word, ipa, translation, example }, index) => (
-              <li className={styles.row} key={`${word}-${index}`}>
-                <div>
-                  <p>
-                    <strong lang={language}>{word}</strong>{' '}
-                    {ipa && <span className={styles.note}>{ipa}</span>}
+        <ul className={`${styles.rows} ${styles.vocabulary}`}>
+          {block.props.items.map(({ word, ipa, translation, example }, index) => (
+            <li className={styles.row} key={`${word}-${index}`}>
+              <div>
+                <p>
+                  <strong lang={language}>{word}</strong>{' '}
+                  {ipa && <span className={styles.ipa}>{ipa}</span>}
+                </p>
+                <p className={styles.note}>{translation}</p>
+                {example && (
+                  <p className={styles.note} lang={language}>
+                    {example}
                   </p>
-                  <p>{translation}</p>
-                  {example && (
-                    <p className={styles.note} lang={language}>
-                      {example}
-                    </p>
-                  )}
-                </div>
-                <ListenButton
-                  text={word}
-                  language={language}
-                  accessibleLabel={`Прослушать слово ${word}`}
-                />
-              </li>
-            ))}
-          </ul>
-        </section>
+                )}
+              </div>
+              <ListenButton
+                text={word}
+                language={language}
+                accessibleLabel={`Прослушать слово ${word}`}
+                compact
+              />
+            </li>
+          ))}
+        </ul>
       )
     case 'dialogue':
       return <Dialogue dialogue={block.props} language={language} />
-    case 'exercise':
-      return <ExercisePlayer exercise={block.props} language={language} onChecked={onChecked} />
     case 'summary':
       return (
-        <section className={styles.stack}>
-          <h2>Что запомнить</h2>
-          <ul>
-            {block.props.items.map((item, index) => (
-              <li key={`${item}-${index}`}>{item}</li>
-            ))}
-          </ul>
-        </section>
+        <ul>
+          {block.props.items.map((item, index) => (
+            <li key={`${item}-${index}`}>{item}</li>
+          ))}
+        </ul>
       )
     case 'sources':
       return (
-        <section className={styles.stack}>
-          <h2>Источники</h2>
-          <ul>
-            {block.props.items.map(({ title, url, license }, index) => (
-              <li key={`${url}-${index}`}>
-                <a href={url}>{title}</a>
-                {license && ` (${license})`}
-              </li>
-            ))}
-          </ul>
-        </section>
+        <ul>
+          {block.props.items.map(({ title, url, license }, index) => (
+            <li key={`${url}-${index}`}>
+              <a href={url}>{title}</a>
+              {license && ` (${license})`}
+            </li>
+          ))}
+        </ul>
       )
   }
 }
 
-function TextPairs({
-  title,
-  items,
-  language,
-}: {
-  title: string
-  items: readonly [string, string][]
-  language: string
-}) {
+function TextPairs({ items, language }: { items: readonly [string, string][]; language: string }) {
   return (
-    <section className={styles.stack}>
-      <h2>{title}</h2>
-      <ul className={styles.rows}>
-        {items.map(([text, translation], index) => (
-          <li className={styles.row} key={`${text}-${index}`}>
-            <div>
-              <p lang={language}>{text}</p>
-              <p className={styles.note}>{translation}</p>
-            </div>
-            <ListenButton
-              text={text}
-              language={language}
-              accessibleLabel={`Прослушать фразу ${text}`}
-            />
-          </li>
-        ))}
-      </ul>
-    </section>
+    <ul className={`${styles.rows} ${styles.examples}`}>
+      {items.map(([text, translation], index) => (
+        <li className={styles.row} key={`${text}-${index}`}>
+          <ListenButton
+            text={text}
+            language={language}
+            accessibleLabel={`Прослушать фразу ${text}`}
+            compact
+          />
+          <div>
+            <p lang={language}>
+              <strong>{text}</strong>
+            </p>
+            <p className={styles.note}>{translation}</p>
+          </div>
+        </li>
+      ))}
+    </ul>
   )
 }
 
@@ -150,8 +310,7 @@ function Dialogue({
 }) {
   const [translated, setTranslated] = useState(false)
   return (
-    <section className={styles.stack}>
-      <h2 lang={language}>{dialogue.title}</h2>
+    <>
       {dialogue.context && <p>{dialogue.context}</p>}
       <div className={styles.actions}>
         <ListenButton
@@ -182,10 +341,11 @@ function Dialogue({
               text={text}
               language={language}
               accessibleLabel={`Прослушать реплику ${text}`}
+              compact
             />
           </li>
         ))}
       </ul>
-    </section>
+    </>
   )
 }

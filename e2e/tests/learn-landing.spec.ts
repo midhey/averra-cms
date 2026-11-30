@@ -103,6 +103,8 @@ test('с лендинга в тест, открытый урок и аккаун
     await learner.getByRole('link', { name: 'Начать с уровня A1' }).click()
     await expect(learner).toHaveURL(lessonUrl)
     await learner.getByRole('radio', { name: 'I', exact: true }).check()
+    await learner.getByRole('button', { name: 'Проверить', exact: true }).first().click()
+    await learner.getByRole('textbox', { name: 'Пропущенное слово' }).fill('am')
     await learner.getByRole('button', { name: 'Проверить', exact: true }).click()
     await learner.getByRole('button', { name: 'Завершить урок' }).click()
     await expect(learner.getByRole('heading', { name: 'Урок завершён' })).toBeVisible()

@@ -4,6 +4,7 @@ import { ExercisePlayer, type ExerciseResult, LessonPlayer } from '@averra/block
 import { LearnExercise, LearnLessonContent } from '@averra/schema'
 import { cleanup, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { useState } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 type Keyboard = ReturnType<typeof userEvent.setup>
@@ -35,11 +36,10 @@ function expectResult(onChecked: ReturnType<typeof open>['onChecked'], correct: 
   expect(onChecked).toHaveBeenCalledExactlyOnceWith(
     expect.objectContaining({ status: correct ? 'correct' : 'incorrect' }),
   )
-  const feedback = screen
-    .getByText(correct ? 'Верно.' : 'Ответ не совпал.')
-    .closest('[role="status"]')
+  const feedback = screen.getByText(correct ? 'Верно.' : 'Почти.').closest('[role="status"]')
   expect(feedback).toBeTruthy()
   expect(document.activeElement).toBe(feedback)
+  expect(Boolean(screen.queryByText('Верно', { exact: true }))).toBe(correct)
 }
 
 describe.each([true, false])('плеер, правильный ответ: %s', (correct) => {
@@ -229,7 +229,7 @@ it('выводит блоки урока по порядку и сохраняе
         type: 'theory',
         id: 'theory',
         props: {
-          text: '**Правило** с *примером*. <script>опасный текст</script>\n\n- Первый пункт',
+          text: '**Глагол** с *примером*. <script>опасный текст</script>\n\n- **I am** — я\n- **we are** — мы\n\n- Первый пункт',
         },
       },
       {
@@ -275,8 +275,9 @@ it('выводит блоки урока по порядку и сохраняе
   )
   expect(screen.getAllByRole('heading').map(({ textContent }) => textContent)).toEqual([
     'Знакомство',
-    'Теория',
-    'Пропуск',
+    'Правило',
+    'Упражнения',
+    '1 · Пропуск',
     'Примеры',
     'Слова урока',
     'At home',
@@ -284,8 +285,12 @@ it('выводит блоки урока по порядку и сохраняе
     'Источники',
     'Что запомнить',
   ])
-  expect(screen.getByText('Правило').tagName).toBe('STRONG')
+  expect(screen.getByText('Глагол').tagName).toBe('STRONG')
   expect(screen.getByText('примером').tagName).toBe('EM')
+  const forms = screen.getByText('I am').closest('ul')
+  expect(forms?.querySelectorAll('li')).toHaveLength(2)
+  expect(forms?.textContent).toContain('я')
+  expect(screen.getByText('Первый пункт').tagName).toBe('LI')
   expect(container.querySelector('script')).toBeNull()
   expect(screen.getByText('/ˈteɪbl/')).toBeTruthy()
   expect(screen.getByRole('link', { name: 'Справка' }).getAttribute('href')).toBe(
@@ -305,4 +310,85 @@ it('выводит блоки урока по порядку и сохраняе
   expect(
     (screen.getByRole('textbox', { name: 'Пропущенное слово' }) as HTMLInputElement).value,
   ).toBe('')
+})
+
+it('после ошибки даёт подсказку и раскрывает ответ без второй отправки результата', async () => {
+  const { user, onChecked } = open({
+    type: 'gap',
+    id: 'gap',
+    prompt: 'They ___ at home.',
+    answers: ['are'],
+    explanation: 'После they нужна форма множественного числа.',
+  })
+  await press(user, screen.getByRole('textbox', { name: 'Пропущенное слово' }), 'is{Enter}')
+  expectResult(onChecked, false)
+  expect(screen.getByText('После they нужна форма множественного числа.')).toBeTruthy()
+  expect(screen.queryByText('are', { exact: true })).toBeNull()
+  await press(user, screen.getByRole('button', { name: 'Показать ответ' }))
+  expect(screen.getByText('are', { exact: true })).toBeTruthy()
+  expect(screen.getByRole('button', { name: 'Скрыть ответ' }).getAttribute('aria-expanded')).toBe(
+    'true',
+  )
+  expect(onChecked).toHaveBeenCalledTimes(1)
+})
+
+it('из результата тренировки переходит к следующему заданию и возвращает фокус к материалу', async () => {
+  const lesson = {
+    id: 'lesson',
+    ...LearnLessonContent.parse({
+      title: 'Практика',
+      blocks: [
+        {
+          type: 'exercise',
+          id: 'first',
+          props: {
+            type: 'choice',
+            id: 'choice',
+            prompt: 'I ___ here.',
+            options: ['am', 'is'],
+            answer: 0,
+          },
+        },
+        {
+          type: 'exercise',
+          id: 'second',
+          props: { type: 'gap', id: 'gap', prompt: 'We ___ here.', answers: ['are'] },
+        },
+        { type: 'summary', id: 'summary', props: { items: ['Запомни форму глагола.'] } },
+      ],
+    }),
+  }
+
+  function Study() {
+    const [answered, setAnswered] = useState<string[]>([])
+    return (
+      <LessonPlayer
+        lesson={lesson}
+        study={{ context: 'Урок 1', answered }}
+        onChecked={({ exerciseId }) => setAnswered((current) => [...current, exerciseId])}
+      />
+    )
+  }
+
+  render(<Study />)
+  const user = userEvent.setup()
+  await user.click(screen.getByRole('button', { name: 'Открыть упражнения' }))
+  const first = screen.getByRole('region', { name: '1 · Выбор ответа' })
+  expect(document.activeElement).toBe(first)
+  await user.click(within(first).getByRole('radio', { name: 'am' }))
+  await user.click(within(first).getByRole('button', { name: 'Проверить' }))
+  expect(
+    screen.getByRole('progressbar', { name: 'Выполнено упражнений' }).getAttribute('value'),
+  ).toBe('1')
+  await user.click(within(first).getByRole('button', { name: 'Дальше' }))
+  const second = screen.getByRole('region', { name: '2 · Пропуск' })
+  expect(document.activeElement).toBe(second)
+  await press(
+    user,
+    within(second).getByRole('textbox', { name: 'Пропущенное слово' }),
+    'are{Enter}',
+  )
+  await user.click(within(second).getByRole('button', { name: 'Дальше' }))
+  expect(document.activeElement).toBe(screen.getByRole('region', { name: 'Что запомнить' }))
+  expect(screen.queryByRole('button', { name: 'Закрыть упражнения' })).toBeNull()
 })

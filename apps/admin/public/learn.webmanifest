@@ -1,7 +1,7 @@
 {
   "id": "/",
-  "name": "Кабинет ученика — Averra Learn",
-  "short_name": "Averra Learn",
+  "name": "Кабинет ученика",
+  "short_name": "Курсы",
   "lang": "ru",
   "start_url": "/",
   "scope": "/",

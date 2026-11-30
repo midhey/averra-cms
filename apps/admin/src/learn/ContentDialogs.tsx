@@ -46,7 +46,12 @@ export function CourseSettingsDialog({
         className={formClassName}
         onSubmit={(event) => {
           event.preventDefault()
-          const draft = { ...content, title: content.title.trim() }
+          const draft = {
+            ...content,
+            title: content.title.trim(),
+            cabinetIntro: content.cabinetIntro?.trim() || undefined,
+            cabinetResume: content.cabinetResume?.trim() || undefined,
+          }
           const key = slug.trim()
           write.mutate(
             () =>
@@ -88,11 +93,30 @@ export function CourseSettingsDialog({
         />
         <TextInput
           label="Путь к форме записи на занятия"
-          hint="Например, /zapis/#forma. Кнопка появится в результате теста уровня после публикации курса."
+          hint="Например, /zapis/#forma. Ссылка появится в кабинете после публикации курса."
           value={content.tutorFormPath ?? ''}
           error={issueAt(write.error, 'content.tutorFormPath')}
           onChange={(event) =>
             setContent({ ...content, tutorFormPath: event.target.value || undefined })
+          }
+        />
+        <TextInput
+          label="Подпись приветствия в кабинете"
+          hint="Показывается на главной, если курс первый в списке."
+          maxLength={120}
+          value={content.cabinetIntro ?? ''}
+          error={issueAt(write.error, 'content.cabinetIntro')}
+          onChange={(event) =>
+            setContent({ ...content, cabinetIntro: event.target.value || undefined })
+          }
+        />
+        <TextInput
+          label="Подпись над продолжением урока"
+          maxLength={120}
+          value={content.cabinetResume ?? ''}
+          error={issueAt(write.error, 'content.cabinetResume')}
+          onChange={(event) =>
+            setContent({ ...content, cabinetResume: event.target.value || undefined })
           }
         />
         <fieldset className={styles.choices}>

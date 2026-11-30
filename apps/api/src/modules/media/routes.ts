@@ -13,7 +13,7 @@ import {
   themeMediaRoles,
   Uuid,
 } from '@averra/schema'
-import { Hono } from 'hono'
+import { type Context, Hono } from 'hono'
 import { bodyLimit } from 'hono/body-limit'
 import { z } from 'zod'
 import { type AuthEnv, notFound, requireSite } from '../../auth/middleware'
@@ -453,18 +453,25 @@ export function mediaFilesRoutes({ db, storage }: Pick<MediaDeps, 'db' | 'storag
     const found = await repo.findFiles(mediaId)
     const variant = found?.variants.find((candidate) => candidate.file === file)
     if (!found || !variant) return c.json(notFound('Файл не найден'), 404)
+    return mediaVariantResponse(c, storage, found, variant)
+  })
+}
 
-    const data = await storage.get(mediaKey(found.siteId, found.id, variant.file))
-    if (!data) return c.json(notFound('Файл не найден'), 404)
+export async function mediaVariantResponse(
+  c: Context<AuthEnv>,
+  storage: MediaStorage,
+  media: { siteId: string; id: string },
+  variant: StoredVariant,
+  cacheControl = 'public, max-age=31536000, immutable',
+) {
+  const data = await storage.get(mediaKey(media.siteId, media.id, variant.file))
+  if (!data) return c.json(notFound('Файл не найден'), 404)
 
-    return c.body(data as Uint8Array<ArrayBuffer>, 200, {
-      'content-type': mediaMimeTypes[variant.format],
-      'content-length': String(data.byteLength),
-      // Файл под этим адресом не меняется никогда: новая картинка — новый id
-      'cache-control': 'public, max-age=31536000, immutable',
-      // Браузер не угадывает тип по содержимому: что сказали, то и есть
-      'x-content-type-options': 'nosniff',
-      ...(variant.format === 'svg' && { 'content-security-policy': SVG_CSP }),
-    })
+  return c.body(data as Uint8Array<ArrayBuffer>, 200, {
+    'content-type': mediaMimeTypes[variant.format],
+    'content-length': String(data.byteLength),
+    'cache-control': cacheControl,
+    'x-content-type-options': 'nosniff',
+    ...(variant.format === 'svg' && { 'content-security-policy': SVG_CSP }),
   })
 }

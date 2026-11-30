@@ -31,6 +31,7 @@ import { LeadSummaryView } from '../leads/LeadSummary'
 import { AccessTerm } from '../learn/AccessTerm'
 import { LearnAccessLabel, LearnStatus } from '../learn/authoring-ui'
 import { LessonEditor } from '../learn/LessonEditor'
+import { LessonPreview } from '../learn/LessonPreview'
 import { MailTemplateEditor } from '../mail/MailTemplateEditor'
 import { MediaCard } from '../media/MediaCard'
 import { MediaUsage } from '../media/MediaLibrary'
@@ -1362,6 +1363,45 @@ function LearnShowcase() {
         publish={async (content) => setPublished(content)}
         refresh={async () => {}}
       />
+      <details>
+        <summary>Проверка упражнений в кабинете ученика</summary>
+        <LessonPreview
+          lesson={{
+            id: 'showcase-student',
+            title: 'Формы глагола to be',
+            blocks: [
+              {
+                id: 'rule',
+                type: 'theory',
+                props: { text: '- **I am** — я\n- **they are** — они' },
+              },
+              {
+                id: 'choice',
+                type: 'exercise',
+                props: {
+                  id: 'choice',
+                  type: 'choice',
+                  prompt: 'I ___ ready.',
+                  options: ['am', 'is'],
+                  answer: 0,
+                  explanation: 'После I ставим am.',
+                },
+              },
+              {
+                id: 'gap',
+                type: 'exercise',
+                props: {
+                  id: 'gap',
+                  type: 'gap',
+                  prompt: 'They ___ ready.',
+                  answers: ['are'],
+                  explanation: 'После they ставим are.',
+                },
+              },
+            ],
+          }}
+        />
+      </details>
     </>
   )
 }

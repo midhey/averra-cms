@@ -31,17 +31,29 @@ export type ExercisePlayerProps = {
   exercise: LearnExercise
   language?: string
   onChecked?: (result: ExerciseResult) => void
+  id?: string
+  number?: number
+  onContinue?: () => void
 }
 
 export function ExercisePlayer(props: ExercisePlayerProps) {
   return <ExerciseInstance key={`${props.exercise.id}-${props.exercise.type}`} {...props} />
 }
 
-function ExerciseInstance({ exercise, language = 'en-US', onChecked }: ExercisePlayerProps) {
+function ExerciseInstance({
+  exercise,
+  language = 'en-US',
+  onChecked,
+  id,
+  number,
+  onContinue,
+}: ExercisePlayerProps) {
   const titleId = useId()
+  const answerId = `${titleId}-answer`
   const feedback = useRef<HTMLDivElement>(null)
   const reported = useRef(false)
   const [result, setResult] = useState<ExerciseResult>()
+  const [showAnswer, setShowAnswer] = useState(false)
   const checked = result !== undefined
 
   useEffect(() => {
@@ -64,9 +76,27 @@ function ExerciseInstance({ exercise, language = 'en-US', onChecked }: ExerciseP
   }
 
   const fields = { language, checked, submit }
+  const Heading = number === undefined ? 'h2' : 'h3'
   return (
-    <section className={`${styles.exercise} ${styles.stack}`} aria-labelledby={titleId}>
-      <h2 id={titleId}>{exerciseTitles[exercise.type]}</h2>
+    <section
+      className={`${styles.exercise} ${styles.stack}`}
+      aria-labelledby={titleId}
+      id={id}
+      tabIndex={id ? -1 : undefined}
+      data-current={Boolean(onContinue) || undefined}
+      data-result={result?.status}
+    >
+      <header className={styles.exerciseHead}>
+        <Heading className={styles.exerciseKind} id={titleId}>
+          {number !== undefined && `${number} · `}
+          {exerciseTitles[exercise.type]}
+        </Heading>
+        {result?.status === 'correct' && (
+          <span className={styles.stamp} aria-hidden="true">
+            Верно
+          </span>
+        )}
+      </header>
       {(exercise.type === 'choice' || exercise.type === 'listen') && (
         <ChoiceFields exercise={exercise} {...fields} />
       )}
@@ -83,8 +113,34 @@ function ExerciseInstance({ exercise, language = 'en-US', onChecked }: ExerciseP
           skip={() => report({ exerciseId: exercise.id, status: 'skipped' })}
         />
       )}
-      <div className={styles.feedback} ref={feedback} role="status" tabIndex={-1}>
-        {result && <Feedback exercise={exercise} result={result} language={language} />}
+      <div className={styles.resultArea} data-result={result?.status}>
+        <div className={styles.feedback} ref={feedback} role="status" tabIndex={-1}>
+          {result && <Feedback exercise={exercise} result={result} language={language} />}
+        </div>
+        {result?.status === 'incorrect' && (
+          <>
+            <button
+              type="button"
+              aria-expanded={showAnswer}
+              aria-controls={answerId}
+              onClick={() => setShowAnswer((shown) => !shown)}
+            >
+              {showAnswer ? 'Скрыть ответ' : 'Показать ответ'}
+            </button>
+            <div id={answerId} hidden={!showAnswer} className={styles.feedback}>
+              {showAnswer && <ExpectedAnswer exercise={exercise} language={language} />}
+            </div>
+          </>
+        )}
+        {result && onContinue && (
+          <button
+            className={`${styles.check} ${styles.practiceNext}`}
+            type="button"
+            onClick={onContinue}
+          >
+            Дальше
+          </button>
+        )}
       </div>
     </section>
   )
@@ -101,14 +157,22 @@ function Feedback({
 }) {
   if (result.status === 'skipped') return <p>Проверка пропущена.</p>
   const correct = result.status === 'correct'
+  const explanation = 'explanation' in exercise ? exercise.explanation : undefined
+  const hint = 'hint' in exercise ? exercise.hint : undefined
   return (
     <>
-      <p>
-        <strong>{correct ? 'Верно.' : 'Ответ не совпал.'}</strong>
+      <p className={styles.feedbackTitle}>
+        <span className={styles.feedbackMark} aria-hidden="true">
+          {correct ? '✓' : '!'}
+        </span>
+        <strong>{correct ? 'Верно.' : 'Почти.'}</strong>
       </p>
-      {!correct && <ExpectedAnswer exercise={exercise} language={language} />}
-      {'explanation' in exercise && exercise.explanation && <p>{exercise.explanation}</p>}
-      {exercise.type === 'listen' && (
+      {correct ? (
+        explanation && <p>{explanation}</p>
+      ) : (
+        <p>{explanation || hint || 'Сравни свой вариант с правильным ответом.'}</p>
+      )}
+      {correct && exercise.type === 'listen' && (
         <p>
           Текст аудирования. <q lang={language}>{exercise.audio}</q>
         </p>
@@ -138,11 +202,21 @@ function ExpectedAnswer({ exercise, language }: { exercise: LearnExercise; langu
         </ol>
       )
     case 'choice':
-    case 'listen':
       return (
         <p>
           Правильный вариант. <span lang={language}>{exercise.options[exercise.answer]}</span>
         </p>
+      )
+    case 'listen':
+      return (
+        <>
+          <p>
+            Правильный вариант. <span lang={language}>{exercise.options[exercise.answer]}</span>
+          </p>
+          <p>
+            Текст аудирования. <q lang={language}>{exercise.audio}</q>
+          </p>
+        </>
       )
     case 'gap':
       return (

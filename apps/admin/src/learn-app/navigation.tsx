@@ -7,3 +7,7 @@ export function LearnLink<const To extends string>(
 ) {
   return <Link<LearnRouter, string, To, string, '.'> {...props} />
 }
+
+export function tutorFormUrl(path?: string, siteUrl?: string | null) {
+  return path && siteUrl ? new URL(path, siteUrl).href : undefined
+}

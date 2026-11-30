@@ -4,6 +4,7 @@ import styles from './Tabs.module.scss'
 export type TabItem<T extends string> = {
   id: T
   label: string
+  detail?: string
   /** Число в подписи вкладки: «Новые · 3» */
   count?: number | undefined
 }
@@ -114,7 +115,14 @@ export function TabList<T extends string>({
             className={styles.tab}
             onClick={() => onChange(item.id)}
           >
-            {item.label}
+            {item.detail === undefined ? (
+              item.label
+            ) : (
+              <>
+                <span>{item.label}</span>
+                <span>{item.detail}</span>
+              </>
+            )}
             {item.count !== undefined && <span className={styles.count}> · {item.count}</span>}
           </button>
         )
@@ -137,6 +145,7 @@ type TabsProps<T extends string> = {
    * не было лишней пустой остановки между вкладкой и первым элементом
    */
   panelFocusable?: boolean
+  className?: string
 }
 
 /** Вкладки с одной панелью: в ней содержимое выбранной вкладки. Панель подписана вкладкой */
@@ -147,13 +156,14 @@ export function Tabs<T extends string>({
   onChange,
   children,
   panelFocusable = true,
+  className,
 }: TabsProps<T>) {
   const base = useId()
   const tabId = (id: T) => `${base}-tab-${id}`
   const panelId = `${base}-panel`
 
   return (
-    <div className={styles.tabs}>
+    <div className={className ? `${styles.tabs} ${className}` : styles.tabs}>
       <TabList
         label={label}
         items={items}

@@ -177,7 +177,7 @@ function Backup() {
       setStatus(
         parsed
           ? 'Файл готов к загрузке.'
-          : 'Выбери корректный файл экспорта Averra Learn или EnglishBook.',
+          : 'Выбери корректный файл экспорта кабинета или EnglishBook.',
       )
     } catch {
       setStatus('Не удалось прочитать файл.')

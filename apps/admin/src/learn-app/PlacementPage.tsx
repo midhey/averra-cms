@@ -6,7 +6,7 @@ import { learnQueries } from './api'
 import { useCourse } from './CoursePage'
 import { dayKey, displayDate } from './dates'
 import styles from './learn.module.scss'
-import { LearnLink } from './navigation'
+import { LearnLink, tutorFormUrl } from './navigation'
 import {
   nextQuestion,
   placementResult,
@@ -210,8 +210,7 @@ function Result({
       .find(({ access }) => access === 'free')
   const first = recommendedLesson ?? lessons.find(({ access }) => access === 'free')
   const siteUrl = useQuery(learnQueries.theme).data?.siteUrl
-  const tutorHref =
-    siteUrl && course.tutorFormPath ? new URL(course.tutorFormPath, siteUrl).href : undefined
+  const tutorHref = tutorFormUrl(course.tutorFormPath, siteUrl)
   const heading = useRef<HTMLHeadingElement>(null)
   useEffect(() => heading.current?.focus(), [])
   return (

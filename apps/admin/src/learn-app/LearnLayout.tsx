@@ -1,20 +1,31 @@
-import fontUrls from 'virtual:averra/font-files'
-import { type Theme, telHref } from '@averra/schema'
-import { defaultTheme, themeFontCss, themeToCss } from '@averra/tokens'
+import { telHref } from '@averra/schema'
+import { defaultTheme } from '@averra/tokens'
 import { useQuery } from '@tanstack/react-query'
-import { Outlet } from '@tanstack/react-router'
-import { useLayoutEffect } from 'react'
+import { Outlet, useMatchRoute } from '@tanstack/react-router'
+import { useLayoutEffect, useState } from 'react'
+import { learnThemeCss } from '../theme/learn-theme'
+import { Icon } from '../ui/Icon'
 import { learnQueries } from './api'
 import styles from './learn.module.scss'
 import { LearnLink } from './navigation'
+import type { LearnRouter } from './router'
 import { studentStore, useStudent } from './student-store'
 import { LearnProfile, useLearnSync } from './sync'
 
-function applyTheme(theme: Theme) {
-  const css = document.createElement('style')
-  css.textContent = themeFontCss(theme, fontUrls) + themeToCss(theme)
-  document.head.append(css)
-  return () => css.remove()
+function Brand({ text, mark, logo }: { text: string; mark?: string; logo?: string | null }) {
+  const [failed, setFailed] = useState(false)
+  return (
+    <LearnLink to="/" className={styles.brand}>
+      {logo && !failed ? (
+        <img className={styles.brandImage} src={logo} alt="" onError={() => setFailed(true)} />
+      ) : (
+        <span className={styles.brandMark} aria-hidden="true">
+          {mark || Array.from(text)[0]?.toLocaleUpperCase('ru')}
+        </span>
+      )}
+      <span className={styles.brandName}>{text}</span>
+    </LearnLink>
+  )
 }
 
 export function LearnLayout() {
@@ -23,7 +34,15 @@ export function LearnLayout() {
   const contacts = data?.contacts
   const { volatile, studentId, pending, importPrompt } = useStudent()
   const { profile, unavailable } = useLearnSync(Boolean(data?.account || studentId))
-  useLayoutEffect(() => applyTheme(theme), [theme])
+  const match = useMatchRoute<LearnRouter>()
+  const inCourse = Boolean(match({ to: '/courses/$slug', fuzzy: true }))
+  const accountRoute = studentId ? '/profile' : '/login'
+  useLayoutEffect(() => {
+    const css = document.createElement('style')
+    css.textContent = learnThemeCss(theme)
+    document.head.append(css)
+    return () => css.remove()
+  }, [theme])
 
   return (
     <div className={styles.shell}>
@@ -32,37 +51,41 @@ export function LearnLayout() {
       </a>
       <header className={styles.header}>
         <div className={styles.headerInner}>
-          <LearnLink to="/" className={styles.brand}>
-            <svg
-              className={styles.brandMark}
-              viewBox="0 0 32 32"
-              width="36"
-              height="36"
-              aria-hidden="true"
-            >
-              <path
-                d="M6 8c4 0 7 1 10 3 3-2 6-3 10-3v15c-4 0-7 1-10 3-3-2-6-3-10-3zm10 3v15"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="1.5"
-                strokeLinejoin="round"
-              />
-            </svg>
-            <span>{data?.name ?? 'Averra Learn'}</span>
-          </LearnLink>
+          <Brand
+            key={data?.brand?.logoUrl ?? ''}
+            text={data?.brand?.text ?? data?.name ?? 'Кабинет ученика'}
+            mark={data?.brand?.mark}
+            logo={data?.brand?.logoUrl}
+          />
           <nav className={styles.nav} aria-label="Кабинет ученика">
-            <LearnLink to="/" activeOptions={{ exact: true }}>
-              Курсы
+            <LearnLink
+              to="/"
+              activeOptions={{ exact: true }}
+              data-section-current={inCourse || undefined}
+              aria-current={inCourse ? 'location' : undefined}
+            >
+              <Icon name="book" size={22} className={styles.mobileIcon} /> Курсы
             </LearnLink>
-            <LearnLink to="/vocab">Словарь</LearnLink>
-            <LearnLink to="/progress">Прогресс</LearnLink>
-            {data?.siteUrl && <a href={data.siteUrl}>На сайт</a>}
-            {studentId ? (
-              <LearnLink to="/profile">Аккаунт</LearnLink>
-            ) : (
-              data?.account && <LearnLink to="/login">Войти</LearnLink>
+            <LearnLink to="/vocab">
+              <Icon name="menu" size={22} className={styles.mobileIcon} /> Словарь
+            </LearnLink>
+            <LearnLink to="/progress">
+              <Icon name="status" size={22} className={styles.mobileIcon} /> Прогресс
+            </LearnLink>
+            {data?.siteUrl && (
+              <a href={data.siteUrl} className={styles.siteNav}>
+                На сайт <Icon name="external" size={15} />
+              </a>
             )}
+            <LearnLink to={accountRoute} className={styles.mobileAccount}>
+              <Icon name="user" size={22} /> Аккаунт
+            </LearnLink>
           </nav>
+          {(studentId || data?.account) && (
+            <LearnLink to={accountRoute} className={`${styles.button} ${styles.accountAction}`}>
+              {studentId ? 'Аккаунт' : 'Войти'}
+            </LearnLink>
+          )}
         </div>
       </header>
       <main className={styles.main} id="learn-content" tabIndex={-1}>
@@ -107,9 +130,9 @@ export function LearnLayout() {
           <Outlet />
         </LearnProfile.Provider>
       </main>
-      {contacts &&
-        (contacts.phone || contacts.email || contacts.address || contacts.socials.length > 0) && (
-          <footer className={styles.contacts}>
+      {(data?.siteUrl || contacts || data?.account?.policyUrl) && (
+        <footer className={styles.contacts}>
+          {contacts && (
             <address className={styles.row} aria-label="Контакты">
               {contacts.phone && <a href={telHref(contacts.phone)}>{contacts.phone}</a>}
               {contacts.email && <a href={`mailto:${contacts.email}`}>{contacts.email}</a>}
@@ -120,8 +143,17 @@ export function LearnLayout() {
                 </a>
               ))}
             </address>
-          </footer>
-        )}
+          )}
+          {data?.siteUrl && (
+            <a href={data.siteUrl} className={styles.footerSite}>
+              На сайт <Icon name="external" size={15} />
+            </a>
+          )}
+          {data?.account?.policyUrl && (
+            <a href={data.account.policyUrl}>Политика конфиденциальности</a>
+          )}
+        </footer>
+      )}
     </div>
   )
 }

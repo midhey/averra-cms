@@ -147,18 +147,6 @@ export function learnRepo(db: Db) {
   }
 
   return {
-    async publishedCourses(siteId: string) {
-      const rows = await db
-        .select({ slug: learnCourses.slug, published: learnCourses.published, hasPlacement })
-        .from(learnCourses)
-        .leftJoin(learnPlacement, placementOfCourse)
-        .where(and(eq(learnCourses.siteId, siteId), isNotNull(learnCourses.published)))
-        .orderBy(asc(learnCourses.position), asc(learnCourses.slug))
-      return rows.flatMap(({ slug, published, hasPlacement }) =>
-        published ? [{ slug, ...published, hasPlacement }] : [],
-      )
-    },
-
     publishedOutlines: (siteId: string, slugs?: string[]) => publishedOutlines(siteId, slugs),
 
     async publishedCourse(siteId: string, slug: string, studentId?: string, now = new Date()) {
