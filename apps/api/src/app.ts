@@ -20,6 +20,7 @@ import { headerRoutes } from './modules/header/routes'
 import { invitationsRoutes, siteInvitationsRoutes } from './modules/invitations/routes'
 import { formsRoutes, type LeadLimits } from './modules/leads/public-routes'
 import { leadsRoutes } from './modules/leads/routes'
+import { learnAdminOverviewRoutes } from './modules/learn/admin-overview'
 import { learnAdminSalesRoutes } from './modules/learn/admin-sales'
 import { learnAdminStudentRoutes } from './modules/learn/admin-students'
 import { learnPaymentRoutes } from './modules/learn/payment-routes'
@@ -40,6 +41,7 @@ import { iconsRoutes } from './modules/settings/icons'
 import { settingsRoutes } from './modules/settings/routes'
 import { FALLBACK_PREFIX, siteRoutes } from './modules/site/routes'
 import { siteScriptRoutes } from './modules/site-script/routes'
+import { sitesRepo } from './modules/sites/repo'
 import { sitesRoutes } from './modules/sites/routes'
 import { statusRoutes } from './modules/status/routes'
 import { type HostStatus, noHostStatus } from './modules/status/service'
@@ -324,6 +326,8 @@ export function createApp(deps: AppDeps) {
     deps.learnEnabled && deps.learnAuth && deps.paymentProvider
       ? learnPaymentsService(db, deps.paymentProvider, { wake: mail.wake, adminUrl, log })
       : undefined
+  const hasLearnSales = async (siteId: string) =>
+    Boolean(sales) && (await sitesRepo(db).installationSite())?.id === siteId
   const withLearn = () =>
     app
       .route(
@@ -333,7 +337,11 @@ export function createApp(deps: AppDeps) {
       .route('/learn/app', learnStudentRoutes(learn))
       .route('/learn/app', learnPaymentRoutes(learn, sales))
       .route('/sites/:siteId/learn', learnAdminRoutes(db, learnAppUrl))
-      .route('/sites/:siteId/learn/students', learnAdminStudentRoutes(learn))
+      .route(
+        '/sites/:siteId/learn/overview',
+        learnAdminOverviewRoutes(db, hasLearnSales, learn.attemptRetentionDays),
+      )
+      .route('/sites/:siteId/learn/students', learnAdminStudentRoutes(learn, hasLearnSales, log))
       .route('/sites/:siteId/learn/sales', learnAdminSalesRoutes(learn, paymentProvider, sales))
   // Типы RPC описывают маршруты продукта независимо от окружения установки.
   return deps.learnEnabled ? withLearn() : (app as ReturnType<typeof withLearn>)

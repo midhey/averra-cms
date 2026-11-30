@@ -1,0 +1,79 @@
+@use "@averra/ui" as ui;
+
+.filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  align-items: center;
+}
+
+.metrics, .contacts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, ui.rem(165)), 1fr));
+  gap: var(--space-3);
+}
+
+.metric {
+  gap: var(--space-1);
+  font-variant-numeric: tabular-nums;
+
+  h2 {
+    margin: 0;
+    color: var(--color-text-muted);
+    font-weight: var(--font-weight-medium);
+    font-size: var(--font-size-caption);
+  }
+
+  strong {
+    font-size: var(--font-size-title);
+    line-height: var(--line-height-tight);
+  }
+}
+
+.muted {
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: var(--font-size-caption);
+}
+
+.charts {
+  display: grid;
+  gap: var(--space-4);
+
+  &[data-paired="true"] {
+    @include ui.breakpoint(76rem) {
+      grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+    }
+  }
+}
+
+.panel {
+  h2 {
+    margin: 0;
+    font-size: var(--font-size-lead);
+  }
+
+  header p {
+    margin-block-start: var(--space-1);
+  }
+}
+
+.contactGroup {
+  gap: var(--space-2);
+  align-items: flex-start;
+}
+
+.contactLink {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-self: stretch;
+  gap: var(--space-1);
+
+  strong {
+    color: var(--color-text);
+    font-size: var(--font-size-title);
+    font-variant-numeric: tabular-nums;
+    line-height: var(--line-height-tight);
+  }
+}

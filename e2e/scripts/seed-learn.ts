@@ -2,8 +2,16 @@ import { fileURLToPath } from 'node:url'
 import { demoSiteId, LearnCourse, LearnPlacementBank } from '@averra/schema'
 import { createDb } from '../../apps/api/src/db/client'
 import { migrateDb } from '../../apps/api/src/db/migrate'
+import {
+  learnAccess,
+  learnCourses,
+  learnLessons,
+  learnProgress,
+  learnStudents,
+} from '../../apps/api/src/db/schema'
 import { seedDemo } from '../../apps/api/src/db/seed'
 import { importLearnCourses } from '../../apps/api/src/modules/learn/import'
+import { daysFrom, isoDay } from '../../apps/api/src/modules/learn/overview-period'
 
 // Сид и сервер работают с одной базой e2e по очереди, чтобы PGlite не открывал её дважды.
 const { db, close } = createDb(fileURLToPath(new URL('../.data/pglite', import.meta.url)))
@@ -119,6 +127,18 @@ try {
     content: { title: 'Английский по навыкам', description: 'Тест из двух частей.' },
     units: [],
   })
+  const overviewCourse = LearnCourse.parse({
+    slug: 'e2e-overview',
+    content: { title: 'Курс для обзора', description: '' },
+    units: [
+      {
+        id: 'intro',
+        access: 'free',
+        content: { title: 'Введение', description: '' },
+        lessons: [{ id: 'intro', content: { title: 'Первый урок', blocks: [] } }],
+      },
+    ],
+  })
   const parts = LearnPlacementBank.parse([
     ...Array.from({ length: 8 }, (_, i) => ({
       id: `vocabulary-${i + 1}`,
@@ -142,7 +162,56 @@ try {
   await importLearnCourses(db, demoSiteId, [
     { ...course, placement },
     { ...placementCourse, placement: parts },
+    overviewCourse,
   ])
+
+  const overview = (await db.select().from(learnCourses)).find(
+    ({ slug }) => slug === overviewCourse.slug,
+  )
+  const intro = (await db.select().from(learnLessons)).find(
+    ({ courseId }) => courseId === overview?.id,
+  )
+  if (!overview || !intro) throw new Error('Курс для обзора не создан')
+  const now = new Date()
+  const students = [
+    {
+      name: 'Ученик с истекающим доступом',
+      email: 'overview-expiring@e2e.test',
+      createdAt: daysFrom(now, -1),
+    },
+    {
+      name: 'Ученик начала месяца',
+      email: 'overview-earlier@e2e.test',
+      createdAt: daysFrom(now, -21),
+    },
+  ]
+  const rows = await db
+    .insert(learnStudents)
+    .values(
+      students.map((student) => ({
+        ...student,
+        siteId: demoSiteId,
+        consentAt: student.createdAt,
+        consentText: 'Согласие для теста',
+        consentPolicyUrl: 'https://example.test/privacy',
+      })),
+    )
+    .returning({ id: learnStudents.id, createdAt: learnStudents.createdAt })
+  await db.insert(learnProgress).values(
+    rows.map(({ id, createdAt }) => ({
+      studentId: id,
+      lessonId: intro.id,
+      score: 1,
+      completedAt: isoDay(createdAt),
+    })),
+  )
+  const expiring = rows[0]
+  if (!expiring) throw new Error('Ученик для обзора не создан')
+  await db.insert(learnAccess).values({
+    studentId: expiring.id,
+    courseId: overview.id,
+    expiresAt: daysFrom(now, 3),
+  })
 } finally {
   await close()
 }

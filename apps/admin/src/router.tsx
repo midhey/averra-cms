@@ -3,6 +3,7 @@ import {
   ExistingPageSlug,
   LeadStatus,
   LearnKey,
+  LearnOverviewQuery,
   LearnStudentListQuery,
   MAIN_PAGE_SLUG,
   Uuid,
@@ -147,6 +148,10 @@ const SiteSettingsScreen = lazyRouteComponent(
   'SiteSettingsScreen',
 )
 const StudentsScreen = lazyRouteComponent(() => import('./learn/StudentsScreen'), 'StudentsScreen')
+const LearnOverviewScreen = lazyRouteComponent(
+  () => import('./learn/OverviewScreen'),
+  'LearnOverviewScreen',
+)
 const ProductsScreen = lazyRouteComponent(() => import('./learn/ProductsScreen'), 'ProductsScreen')
 const SalesScreen = lazyRouteComponent(() => import('./learn/SalesScreen'), 'SalesScreen')
 const CoursesScreen = lazyRouteComponent(() => import('./learn/CoursesScreen'), 'CoursesScreen')
@@ -444,6 +449,16 @@ const leadRoute = createRoute({
   notFoundComponent: LeadNotFound,
 })
 
+const learnOverviewRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: '/learn/overview',
+  validateSearch: (input: Record<string, unknown>): Partial<LearnOverviewQuery> =>
+    LearnOverviewQuery.safeParse(input).data ?? {},
+  component: () => (
+    <LearnOverviewScreen search={LearnOverviewQuery.parse(learnOverviewRoute.useSearch())} />
+  ),
+})
+
 const coursesRoute = createRoute({
   getParentRoute: () => appRoute,
   path: '/courses',
@@ -517,7 +532,10 @@ const studentsRoute = createRoute({
   loaderDeps: ({ search }) => search,
   loader: async ({ context: { queryClient }, deps }) =>
     queryClient.fetchQuery(studentsQuery(await siteIdOf(queryClient), deps)),
-  component: () => <StudentsScreen search={studentsRoute.useSearch()} />,
+  component: () => {
+    const search = studentsRoute.useSearch()
+    return <StudentsScreen key={JSON.stringify(search)} search={search} />
+  },
 })
 
 const studentRoute = createRoute({
@@ -758,6 +776,7 @@ const routeTree = rootRoute.addChildren([
     customBlockRoute,
     mediaRoute,
     leadsRoute.addChildren([leadsIndexRoute, leadRoute]),
+    learnOverviewRoute,
     coursesRoute,
     courseRoute,
     lessonEditorRoute,

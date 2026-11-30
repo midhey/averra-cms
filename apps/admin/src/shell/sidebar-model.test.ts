@@ -13,6 +13,7 @@ describe('разделы сайта в панели', () => {
   it('показывает курсы редактору только при включённом Learn', () => {
     const site = { access: 'editor' as const, newLeads: null }
     expect(ids({ ...site, learnEnabled: true })).toContain('courses')
+    expect(ids({ ...site, learnEnabled: true })).not.toContain('learn-overview')
     expect(ids({ ...site, learnEnabled: true })).not.toContain('students')
     expect(ids(site)).not.toContain('courses')
   })
@@ -75,6 +76,15 @@ describe('группы разделов', () => {
       ['Контент', ['overview', 'pages', 'media']],
       ['Настройки', ['settings']],
     ])
+  })
+
+  it('владелец и администратор видят обзор первым в группе обучения', () => {
+    for (const access of ['owner', 'client'] as const) {
+      expect(titles({ access, newLeads: 0, learnEnabled: true, studentCount: 0 })).toContainEqual([
+        'Обучение',
+        ['learn-overview', 'courses', 'students', 'products', 'sales'],
+      ])
+    }
   })
 })
 

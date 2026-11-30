@@ -5,14 +5,18 @@ import {
   LearnGrantAccess,
   LearnInviteStudent,
   LearnSiteParams,
+  LearnStudentContactQuery,
   LearnStudentListQuery,
 } from '@averra/schema'
 import { Hono } from 'hono'
 import { type AuthEnv, forbidden, notFound, requireSite } from '../../auth/middleware'
+import { csvExportStream } from '../../csv'
+import { errorForLog } from '../../log-error'
 import { enqueueMail } from '../../mail/outbox'
 import { toMailLine } from '../../mail/templates/line'
 import { validate, validationError } from '../../validate'
 import { sitesRepo } from '../sites/repo'
+import { isoDay } from './overview-period'
 import { learnRepo } from './repo'
 import { deleteLearnStudent } from './student-auth'
 import { cancelInvitation, queueStudentInvitation } from './student-invitations'
@@ -23,14 +27,14 @@ const badExpiry = () => validationError([{ path: 'expiresAt', message: 'Выбе
 const expired = (expiresAt: string | null | undefined) =>
   expiresAt && Date.parse(expiresAt) <= Date.now()
 
-export function learnAdminStudentRoutes({
-  db,
-  learnAuth,
-  mail,
-  attemptRetentionDays,
-}: LearnStudentDeps) {
+export function learnAdminStudentRoutes(
+  { db, learnAuth, mail, attemptRetentionDays }: LearnStudentDeps,
+  hasSales: (siteId: string) => Promise<boolean>,
+  log: (message: string) => void,
+) {
   const students = learnStudentsRepo(db, attemptRetentionDays)
   const sites = sitesRepo(db)
+  const usesSales = (filter: string | undefined) => filter === 'inactive' || filter === 'unpaid'
   return new Hono<AuthEnv>()
     .use('*', requireSite(db, 'learn.students'))
     .use('*', (c, next) => {
@@ -42,7 +46,43 @@ export function learnAdminStudentRoutes({
       validate('param', LearnSiteParams),
       validate('query', LearnStudentListQuery),
       async (c) => {
-        return c.json(await students.list(c.req.valid('param').siteId, c.req.valid('query')), 200)
+        const { siteId } = c.req.valid('param')
+        const query = c.req.valid('query')
+        const salesEnabled = usesSales(query.filter) && (await hasSales(siteId))
+        return c.json(await students.list(siteId, query, new Date(), salesEnabled), 200)
+      },
+    )
+    .get(
+      '/export',
+      validate('param', LearnSiteParams),
+      validate('query', LearnStudentContactQuery),
+      async (c) => {
+        const actor = c.var.actor
+        if (actor.kind !== 'user')
+          return c.json(forbidden('Выгрузка доступна участнику сайта'), 403)
+        const { siteId } = c.req.valid('param')
+        const query = c.req.valid('query')
+        const salesEnabled = usesSales(query.filter) && (await hasSales(siteId))
+        if (usesSales(query.filter) && !salesEnabled)
+          return c.json(notFound('Продажи не подключены'), 404)
+        const now = new Date()
+        log(
+          `[${now.toISOString()}] Экспорт персональных данных учеников: участник ${actor.user.id}, ` +
+            `сайт ${siteId}, фильтр ${query.filter}, период ${query.period ?? '30d'}, курс ${query.course ?? 'все'}`,
+        )
+        const stream = csvExportStream(
+          ['Имя', 'Электронная почта'],
+          (after: string | undefined) =>
+            students.exportBatch(siteId, query, now, salesEnabled, after),
+          ({ id }) => id,
+          ({ name, email }) => [name, email],
+          (error) =>
+            console.error(`Выгрузка CSV учеников сайта ${siteId} оборвалась`, errorForLog(error)),
+        )
+        return c.body(stream, 200, {
+          'Content-Type': 'text/csv; charset=utf-8',
+          'Content-Disposition': `attachment; filename="learn-students-${query.filter}-${isoDay(now)}.csv"`,
+        })
       },
     )
     .get('/catalog', validate('param', LearnSiteParams), async (c) =>

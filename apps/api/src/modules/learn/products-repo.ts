@@ -1,5 +1,5 @@
 import { type LearnProductInput, LearnSalesSettings } from '@averra/schema'
-import { and, asc, eq, isNotNull, isNull, or, sql } from 'drizzle-orm'
+import { and, asc, eq, isNotNull, isNull, or, type SQLWrapper, sql } from 'drizzle-orm'
 import { alias } from 'drizzle-orm/pg-core'
 import type { Db } from '../../db/client'
 import { learnCourses, learnProducts, learnSalesSettings, learnUnits } from '../../db/schema'
@@ -30,13 +30,21 @@ export function salesOfferUrl(
 const productIs = (siteId: string, id: string) =>
   and(eq(learnProducts.siteId, siteId), eq(learnProducts.id, id))
 const productModuleTitle = moduleTitle(learnProducts.moduleId)
-const productOnSale = and(
+export const productOnSale = and(
   isNull(learnProducts.archivedAt),
   eq(learnProducts.visible, true),
   isNotNull(learnCourses.published),
   or(isNull(learnProducts.unitId), isNotNull(learnUnits.published)),
   or(isNull(learnProducts.moduleId), isNotNull(productModuleTitle)),
 )
+
+export function productCoversUnit(unitId: SQLWrapper, moduleId: SQLWrapper) {
+  return or(
+    eq(learnProducts.unitId, unitId),
+    eq(learnProducts.moduleId, moduleId),
+    and(isNull(learnProducts.unitId), isNull(learnProducts.moduleId)),
+  )
+}
 
 function productDetails(db: DbOrTx) {
   return db
@@ -88,11 +96,7 @@ export function productsRepo(db: Db) {
             unitKey
               ? and(
                   isNotNull(selected.id),
-                  or(
-                    eq(learnProducts.unitId, selected.id),
-                    eq(learnProducts.moduleId, sql`${selected.published}->>'moduleId'`),
-                    and(isNull(learnProducts.unitId), isNull(learnProducts.moduleId)),
-                  ),
+                  productCoversUnit(selected.id, sql`${selected.published}->>'moduleId'`),
                 )
               : undefined,
           ),

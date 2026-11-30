@@ -1,5 +1,7 @@
 import {
   type LearnGrantAccess,
+  LearnOverviewContactFilter,
+  type LearnStudentContactQuery,
   type LearnStudentListQuery,
   learnStudentsPageSize,
 } from '@averra/schema'
@@ -24,20 +26,17 @@ import { unionAll } from 'drizzle-orm/pg-core'
 import type { Db } from '../../db/client'
 import {
   learnAccess,
-  learnCourses,
   learnInvitations,
-  learnLessons,
   learnModuleAccess,
-  learnPaidModuleAccess,
   learnPayments,
-  learnSessions,
   learnStudents,
-  learnUnits,
   users,
 } from '../../db/schema'
 import { learnRepo } from './repo'
 import { paymentSummary } from './sales-repo'
-import { grantTarget, moduleTitle, writeGrant } from './student-access'
+import { grantTarget, writeGrant } from './student-access'
+import { contactPredicate, lastVisit } from './student-contacts'
+import { allGrants } from './student-grants'
 import { changeInvitationTerm, setInvitationGrant } from './student-invitations'
 import { studentOverview } from './student-overview'
 
@@ -48,14 +47,7 @@ const profile = {
   email: learnStudents.email,
   name: learnStudents.name,
   createdAt: learnStudents.createdAt,
-  lastSeenAt: sql`coalesce(${learnStudents.lastSeenAt}, (
-    select max(${learnSessions.createdAt}) from ${learnSessions}
-    where ${learnSessions.userId} = ${learnStudents.id}
-  ), ${learnStudents.createdAt})`
-    .mapWith((value: string | Date): Date | null =>
-      value instanceof Date ? value : new Date(value),
-    )
-    .as('last_seen_at'),
+  lastSeenAt: lastVisit.as('last_seen_at'),
 }
 
 function matches(q: string | undefined, fields: typeof learnStudents | typeof learnInvitations) {
@@ -63,87 +55,6 @@ function matches(q: string | undefined, fields: typeof learnStudents | typeof le
   return escaped
     ? or(ilike(fields.email, `%${escaped}%`), ilike(fields.name, `%${escaped}%`))
     : undefined
-}
-
-const courseTitle =
-  sql<string>`coalesce(${learnCourses.published}->>'title', ${learnCourses.draft}->>'title')`.as(
-    'course',
-  )
-const unitTitle = sql<
-  string | null
->`coalesce(${learnUnits.published}->>'title', ${learnUnits.draft}->>'title')`.as('unit')
-const lessonTitle = sql<
-  string | null
->`coalesce(${learnLessons.published}->>'title', ${learnLessons.draft}->>'title')`.as('lesson')
-const moduleName = moduleTitle(learnModuleAccess.moduleId)
-const moduleLabel = sql<string | null>`coalesce(${moduleName}, ${learnModuleAccess.moduleId})`.as(
-  'module',
-)
-
-function allGrants(db: Db, siteId: string) {
-  const direct = db
-    .select({
-      id: learnAccess.id,
-      studentId: learnAccess.studentId,
-      course: courseTitle,
-      module: sql<string | null>`null::text`.as('module'),
-      unit: unitTitle,
-      lesson: lessonTitle,
-      grantedAt: learnAccess.grantedAt,
-      expiresAt: learnAccess.expiresAt,
-      grantedBy: sql<string | null>`${users.name}`.as('granted_by_name'),
-      source: learnAccess.source,
-      available: sql`(${learnCourses.published} is not null
-      and (${learnAccess.unitId} is null or ${learnUnits.published} is not null)
-      and (${learnAccess.lessonId} is null or ${learnLessons.published} is not null))`
-        .mapWith(Boolean)
-        .as('available'),
-    })
-    .from(learnAccess)
-    .innerJoin(learnCourses, eq(learnCourses.id, learnAccess.courseId))
-    .leftJoin(learnUnits, eq(learnUnits.id, learnAccess.unitId))
-    .leftJoin(learnLessons, eq(learnLessons.id, learnAccess.lessonId))
-    .leftJoin(users, eq(users.id, learnAccess.grantedBy))
-    .where(eq(learnCourses.siteId, siteId))
-  const modules = db
-    .select({
-      id: learnModuleAccess.id,
-      studentId: learnModuleAccess.studentId,
-      course: courseTitle,
-      module: moduleLabel,
-      unit: sql<string | null>`null::text`.as('unit'),
-      lesson: sql<string | null>`null::text`.as('lesson'),
-      grantedAt: learnModuleAccess.grantedAt,
-      expiresAt: learnModuleAccess.expiresAt,
-      grantedBy: sql<string | null>`${users.name}`.as('granted_by_name'),
-      source: sql<string>`'manual'::text`.as('source'),
-      available: sql`${moduleName} is not null`.mapWith(Boolean).as('available'),
-    })
-    .from(learnModuleAccess)
-    .innerJoin(learnCourses, eq(learnCourses.id, learnModuleAccess.courseId))
-    .leftJoin(users, eq(users.id, learnModuleAccess.grantedBy))
-    .where(eq(learnCourses.siteId, siteId))
-  const paidModuleName = moduleTitle(learnPaidModuleAccess.moduleId)
-  const paidModules = db
-    .select({
-      id: learnPaidModuleAccess.id,
-      studentId: learnPaidModuleAccess.studentId,
-      course: courseTitle,
-      module: sql<string | null>`coalesce(${paidModuleName}, ${learnPaidModuleAccess.moduleId})`.as(
-        'module',
-      ),
-      unit: sql<string | null>`null::text`.as('unit'),
-      lesson: sql<string | null>`null::text`.as('lesson'),
-      grantedAt: learnPaidModuleAccess.grantedAt,
-      expiresAt: learnPaidModuleAccess.expiresAt,
-      grantedBy: sql<string | null>`null::text`.as('granted_by_name'),
-      source: sql<string>`'payment'::text`.as('source'),
-      available: sql`${paidModuleName} is not null`.mapWith(Boolean).as('available'),
-    })
-    .from(learnPaidModuleAccess)
-    .innerJoin(learnCourses, eq(learnCourses.id, learnPaidModuleAccess.courseId))
-    .where(eq(learnCourses.siteId, siteId))
-  return unionAll(direct, modules, paidModules).as('learn_grants')
 }
 
 function expiryCondition(
@@ -192,7 +103,13 @@ export function learnStudentsRepo(db: Db, retentionDays = 180) {
       return row?.total ?? 0
     },
 
-    async list(siteId: string, { q, offset, filter }: LearnStudentListQuery, now = new Date()) {
+    async list(
+      siteId: string,
+      { q, offset, filter, course, period }: LearnStudentListQuery,
+      now = new Date(),
+      salesEnabled = false,
+    ) {
+      const contact = LearnOverviewContactFilter.safeParse(filter).data
       const grants = allGrants(db, siteId)
       const active = and(grants.available, or(isNull(grants.expiresAt), gt(grants.expiresAt, now)))
       const hasAccess = exists(
@@ -213,6 +130,9 @@ export function learnStudentsRepo(db: Db, retentionDays = 180) {
             eq(learnStudents.siteId, siteId),
             matches(q, learnStudents),
             filter === 'access' ? hasAccess : filter === 'invited' ? sql`false` : undefined,
+            contact
+              ? contactPredicate(db, contact, { siteId, course, period, now, salesEnabled })
+              : undefined,
           ),
         )
       const invited = db
@@ -230,7 +150,7 @@ export function learnStudentsRepo(db: Db, retentionDays = 180) {
           and(
             eq(learnInvitations.siteId, siteId),
             matches(q, learnInvitations),
-            filter === 'access' ? sql`false` : undefined,
+            filter === 'access' || contact ? sql`false` : undefined,
             notExists(
               db
                 .select({ id: learnStudents.id })
@@ -298,6 +218,27 @@ export function learnStudentsRepo(db: Db, retentionDays = 180) {
         }
       })
       return { items, total: counts?.total ?? 0 }
+    },
+
+    exportBatch(
+      siteId: string,
+      { course, period, filter }: LearnStudentContactQuery,
+      now: Date,
+      salesEnabled: boolean,
+      after?: string,
+    ) {
+      return db
+        .select({ id: learnStudents.id, name: learnStudents.name, email: learnStudents.email })
+        .from(learnStudents)
+        .where(
+          and(
+            eq(learnStudents.siteId, siteId),
+            contactPredicate(db, filter, { siteId, course, period, now, salesEnabled }),
+            after ? gt(learnStudents.id, after) : undefined,
+          ),
+        )
+        .orderBy(asc(learnStudents.id))
+        .limit(250)
     },
 
     async detail(siteId: string, id: string, now = new Date()) {

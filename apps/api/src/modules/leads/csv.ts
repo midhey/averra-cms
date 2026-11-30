@@ -8,25 +8,6 @@ import {
 import type { StoredLeadField } from '../../db/schema'
 import { displayValue, pagePath } from './service'
 
-// Выгрузка заявок в CSV для Excel и Google Таблиц. Значения пишет посетитель сайта, а таблица
-// считает формулой ячейку, которая начинается с = + - @ (а Excel — ещё и с табуляции и возврата
-// каретки). Формула в выгрузке — это CSV-инъекция: =HYPERLINK(…) уводит на чужой сайт,
-// а DDE в старом Excel запускает команды. Такие значения получают впереди апостроф
-
-const FORMULA_START = /^[=+\-@\t\r]/
-
-/** Ячейка CSV: в кавычках, кавычки удвоены, начало формулы обезврежено апострофом */
-export function csvCell(value: string) {
-  const safe = FORMULA_START.test(value) ? `'${value}` : value
-  return `"${safe.replaceAll('"', '""')}"`
-}
-
-/** Начало файла: BOM — иначе Excel прочтёт UTF-8 как Windows-1251 */
-export const CSV_BOM = '\uFEFF'
-
-/** Строка CSV: разделитель «;» (так CSV открывает Excel с русской локалью), в конце CRLF */
-export const csvLine = (row: readonly string[]) => `${row.map(csvCell).join(';')}\r\n`
-
 const dateFormat = new Intl.DateTimeFormat('ru-RU', {
   dateStyle: 'short',
   timeStyle: 'short',

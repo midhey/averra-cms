@@ -3,6 +3,7 @@ import { Uuid } from '../id'
 import { MailAddress } from '../mail'
 import { LearnVocabItem } from './blocks'
 import { LearnKey, LearnLevel } from './common'
+import { LearnOverviewContactFilter, LearnOverviewPeriod } from './overview'
 import { LearnPlacementSkill } from './placement'
 
 export const LearnDay = z.iso.date()
@@ -163,12 +164,20 @@ export type LearnSyncSnapshot = z.infer<typeof LearnSyncSnapshot>
 export const LearnStudentProfile = z.object({ id: Uuid(), email: Email, name: LearnStudentName })
 export type LearnStudentProfile = z.infer<typeof LearnStudentProfile>
 
-export const LearnStudentListQuery = z.object({
+const LearnStudentSearch = z.object({
   q: z.string().trim().max(254).optional(),
-  filter: z.enum(['all', 'access', 'invited']).optional(),
+  course: LearnKey.optional(),
+  period: LearnOverviewPeriod.optional(),
+})
+export const LearnStudentListQuery = LearnStudentSearch.extend({
+  filter: z.enum(['all', 'access', 'invited', ...LearnOverviewContactFilter.options]).optional(),
   offset: z.coerce.number().int().min(0).max(1_000_000).default(0),
 })
 export type LearnStudentListQuery = z.infer<typeof LearnStudentListQuery>
+export const LearnStudentContactQuery = LearnStudentSearch.omit({ q: true }).extend({
+  filter: LearnOverviewContactFilter,
+})
+export type LearnStudentContactQuery = z.infer<typeof LearnStudentContactQuery>
 export const learnStudentsPageSize = 25
 
 const GrantCourse = z.object({ course: LearnKey, expiresAt: Timestamp.nullable() })

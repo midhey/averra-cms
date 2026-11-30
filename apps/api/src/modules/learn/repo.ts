@@ -28,7 +28,7 @@ const unitOfCourse = eq(learnUnits.courseId, learnCourses.id)
 const lessonOfUnit = eq(learnLessons.unitId, learnUnits.id)
 const placementOfCourse = eq(learnPlacement.courseId, learnCourses.id)
 const hasPlacement = isNotNull(learnPlacement.published).mapWith(Boolean)
-const effectiveAccess = sql<LearnAccess>`coalesce(${learnLessons.access}, ${learnUnits.access})`
+export const effectiveLessonAccess = sql<LearnAccess>`coalesce(${learnLessons.access}, ${learnUnits.access})`
 const publishedTitle = sql<string>`${learnLessons.published}->>'title'`
 const publishedTopic = sql<string | null>`${learnLessons.published}->>'topic'`
 
@@ -107,7 +107,7 @@ export function learnRepo(db: Db) {
         lessonId: learnLessons.key,
         title: publishedTitle,
         topic: publishedTopic,
-        access: effectiveAccess,
+        access: effectiveLessonAccess,
         granted: hasGrant(studentId, now),
       })
       .from(learnCourses)
@@ -180,9 +180,9 @@ export function learnRepo(db: Db) {
     ) {
       const [row] = await db
         .select({
-          access: effectiveAccess,
+          access: effectiveLessonAccess,
           published: sql<typeof learnLessons.$inferSelect.published>`
-            case when ${effectiveAccess} = 'free' or ${hasGrant(studentId, now)} then ${learnLessons.published} end
+            case when ${effectiveLessonAccess} = 'free' or ${hasGrant(studentId, now)} then ${learnLessons.published} end
           `.mapWith(learnLessons.published),
         })
         .from(learnCourses)
@@ -269,7 +269,7 @@ export function learnRepo(db: Db) {
         .select({
           lesson: learnLessons,
           unitKey: learnUnits.key,
-          effectiveAccess,
+          effectiveAccess: effectiveLessonAccess,
         })
         .from(learnCourses)
         .innerJoin(learnUnits, unitOfCourse)

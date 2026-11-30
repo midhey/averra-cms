@@ -75,6 +75,7 @@ import { InlineAlert } from '../ui/InlineAlert'
 import { PageHeader } from '../ui/PageHeader'
 import { Facts } from '../ui/Screen'
 import { LayoutThumbnail, SegmentedControl } from '../ui/SegmentedControl'
+import { BarChart, LineChart } from '../ui/SeriesChart'
 import { StatusPill, type StatusTone } from '../ui/StatusPill'
 import { Steps } from '../ui/Steps'
 import { Switch } from '../ui/Switch'
@@ -161,6 +162,7 @@ const sections = [
   { id: 'theme', label: 'Тема сайта', icon: 'palette' },
   { id: 'header', label: 'Шапка и меню', icon: 'header' },
   { id: 'learn', label: 'Курсы', icon: 'book' },
+  { id: 'charts', label: 'Графики', icon: 'status' },
   { id: 'cards', label: 'Карточки и таблица', icon: 'media' },
   { id: 'alerts', label: 'Сообщения', icon: 'info' },
   { id: 'screens', label: 'Экраны: правки, доступ, медиатека', icon: 'pages' },
@@ -892,6 +894,40 @@ export function UiShowcase() {
 
         <Section id="learn" title="Курсы">
           <LearnShowcase />
+        </Section>
+
+        <Section id="charts" title="Графики">
+          <div className={styles.stack}>
+            <BarChart
+              title="Выручка за неделю"
+              valueLabel="Рубли"
+              points={[
+                { label: 'Понедельник', axisLabel: 'Пн', value: 500 },
+                { label: 'Вторник', axisLabel: 'Вт', value: -100, detail: 'Один возврат' },
+                { label: 'Среда', axisLabel: 'Ср', value: 300 },
+              ]}
+            />
+            <LineChart
+              title="Прогресс по юнитам"
+              category="Юнит"
+              valueLabel="Дошли"
+              max={100}
+              formatValue={(value) => `${value}%`}
+              points={[
+                { label: 'Первый юнит', axisLabel: '1', value: 100 },
+                { label: 'Второй юнит', axisLabel: '2', value: 60, marker: 'Первый платный юнит' },
+                { label: 'Третий юнит', axisLabel: '3', value: 45 },
+              ]}
+            />
+            <BarChart title="Пустой график" valueLabel="Ученики" />
+            <BarChart title="График загружается" valueLabel="Ученики" loading />
+            <LineChart
+              title="График с ошибкой"
+              valueLabel="Ученики"
+              error="Сервер не ответил"
+              onRetry={() => {}}
+            />
+          </div>
         </Section>
 
         <Section id="cards" title="Карточки и таблица">

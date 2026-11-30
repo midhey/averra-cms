@@ -1,4 +1,9 @@
-import { type LearnStudentListQuery, learnStudentsPageSize } from '@averra/schema'
+import {
+  LearnOverviewContactFilter,
+  type LearnStudentListQuery,
+  learnOverviewContactLabels,
+  learnStudentsPageSize,
+} from '@averra/schema'
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { Link, useNavigate } from '@tanstack/react-router'
 import { useDeferredValue, useState } from 'react'
@@ -118,6 +123,7 @@ export function StudentsScreen({ studentId, search }: Props = {}) {
     enabled: showList,
   })
   const total = list.data?.total ?? 0
+  const contact = LearnOverviewContactFilter.safeParse(filters.filter).data
   const selected = studentId ?? (!narrow ? list.data?.items[0]?.id : undefined)
   const initialEmpty =
     !list.isPending &&
@@ -149,7 +155,21 @@ export function StudentsScreen({ studentId, search }: Props = {}) {
       {showList ? (
         <PageHeader
           title="Ученики"
-          meta="Прогресс в кабинете, приглашения и доступ к материалам."
+          meta={
+            contact ? (
+              <>
+                <span>{learnOverviewContactLabels[contact]}</span>
+                <Link
+                  to="/learn/overview"
+                  search={{ period: filters.period, course: filters.course }}
+                >
+                  К обзору обучения
+                </Link>
+              </>
+            ) : (
+              'Прогресс в кабинете, приглашения и доступ к материалам.'
+            )
+          }
           actions={!initialEmpty ? inviteButton : undefined}
         />
       ) : (
@@ -187,7 +207,7 @@ export function StudentsScreen({ studentId, search }: Props = {}) {
                   { value: 'invited', label: 'Приглашены' },
                 ]}
                 value={filters.filter ?? 'all'}
-                onChange={(filter) => setFilters({ ...filters, filter, offset: 0 })}
+                onChange={(filter) => setFilters({ q: filters.q, filter, offset: 0 })}
               />
             </div>
             {list.isError ? (

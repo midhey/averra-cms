@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { CSV_BOM, csvCell, csvLine, leadCsvRow, leadsCsvHeader } from './csv'
+import { CSV_BOM, csvCell, csvLine } from '../../csv'
+import { leadCsvRow, leadsCsvHeader } from './csv'
 
 describe('CSV заявок', () => {
   it.each([

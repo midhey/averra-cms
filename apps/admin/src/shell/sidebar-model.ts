@@ -23,6 +23,7 @@ export type SiteSectionId =
   | 'header'
   | 'media'
   | 'leads'
+  | 'learn-overview'
   | 'courses'
   | 'students'
   | 'products'
@@ -62,6 +63,9 @@ export function siteSections(site: SiteNavigation): SiteSection[] {
   if (canSeeLeads(site.access) && site.newLeads !== null) {
     sections.push({ id: 'leads', label: 'Заявки', icon: 'leads', badge: site.newLeads })
   }
+  if (site.learnEnabled && canManageStudents(site.access)) {
+    sections.push({ id: 'learn-overview', label: 'Статистика', icon: 'overview' })
+  }
   if (site.learnEnabled && canEditLessons(site.access)) {
     sections.push({ id: 'courses', label: 'Курсы', icon: 'book' })
   }
@@ -92,10 +96,11 @@ const groupOf: Record<SiteSectionId, string> = {
   pages: 'Контент',
   media: 'Контент',
   leads: 'Контент',
-  courses: 'Контент',
-  students: 'Контент',
-  products: 'Контент',
-  sales: 'Контент',
+  'learn-overview': 'Обучение',
+  courses: 'Обучение',
+  students: 'Обучение',
+  products: 'Обучение',
+  sales: 'Обучение',
   theme: 'Оформление',
   header: 'Оформление',
   seo: 'Настройки',

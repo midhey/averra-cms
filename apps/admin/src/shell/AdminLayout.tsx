@@ -45,6 +45,7 @@ const siteLinks = {
   header: { to: '/header', exact: false },
   media: { to: '/media', exact: false },
   leads: { to: '/leads', exact: false },
+  'learn-overview': { to: '/learn/overview', exact: true },
   courses: { to: '/courses', exact: false },
   students: { to: '/students', exact: false },
   products: { to: '/products', exact: false },

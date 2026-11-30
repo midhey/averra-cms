@@ -1,9 +1,11 @@
-import type { LearnStudentListQuery } from '@averra/schema'
+import type { LearnStudentContactQuery, LearnStudentListQuery } from '@averra/schema'
 import { queryOptions, useQueryClient } from '@tanstack/react-query'
 import type { InferResponseType } from 'hono/client'
 import { api } from '../api'
+import { saveResponse } from '../download'
 import { apiRequestError } from '../errors'
 import { queryKeys } from '../queries'
+import { learnKey } from './learn-api'
 
 export const studentsApi = api.sites[':siteId'].learn.students
 export type StudentRow = InferResponseType<typeof studentsApi.$get, 200>['items'][number]
@@ -13,15 +15,15 @@ export const studentsKey = (siteId: string) => ['sites', siteId, 'learn', 'stude
 
 export const studentsQuery = (
   siteId: string,
-  { q = '', offset = 0, filter = 'all' }: Partial<LearnStudentListQuery> = {},
+  { q = '', offset = 0, filter = 'all', course, period }: Partial<LearnStudentListQuery> = {},
 ) =>
   queryOptions({
-    queryKey: [...studentsKey(siteId), 'list', q, offset, filter],
+    queryKey: [...studentsKey(siteId), 'list', q, offset, filter, course, period],
     queryFn: async ({ signal }) => {
       const response = await studentsApi.$get(
         {
           param: { siteId },
-          query: { q, offset: String(offset), filter },
+          query: { q, offset: String(offset), filter, course, period },
         },
         { init: { signal } },
       )
@@ -29,6 +31,12 @@ export const studentsQuery = (
       return response.json()
     },
   })
+
+export async function downloadStudentContacts(siteId: string, query: LearnStudentContactQuery) {
+  const response = await studentsApi.export.$get({ param: { siteId }, query })
+  if (!response.ok) throw await apiRequestError(response)
+  await saveResponse(response, `learn-students-${query.filter}.csv`)
+}
 
 export const studentQuery = (siteId: string, studentId: string) =>
   queryOptions({
@@ -55,6 +63,7 @@ export function useStudentRefresh(siteId: string) {
   return async () => {
     await Promise.all([
       client.invalidateQueries({ queryKey: studentsKey(siteId) }),
+      client.invalidateQueries({ queryKey: [...learnKey(siteId), 'overview'] }),
       client.invalidateQueries({ queryKey: queryKeys.site(siteId), exact: true }),
     ])
   }
