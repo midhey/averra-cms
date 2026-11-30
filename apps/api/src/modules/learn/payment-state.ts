@@ -68,7 +68,10 @@ async function queuePaymentMail(
   const sale = payment.status === 'succeeded'
   const term = access
     ? access.expiresAt
-      ? `Доступ открыт до ${new Intl.DateTimeFormat('ru-RU', { dateStyle: 'long', timeZone: 'UTC' }).format(access.expiresAt)}.`
+      ? `Доступ открыт до ${new Intl.DateTimeFormat('ru-RU', { dateStyle: 'long', timeZone: 'UTC' }).format(access.expiresAt)}`.replace(
+          /\.?$/,
+          '.',
+        ) // «2027 г.» уже с точкой
       : 'Доступ открыт бессрочно.'
     : 'Срок доступа можно проверить в кабинете.'
   const data = {

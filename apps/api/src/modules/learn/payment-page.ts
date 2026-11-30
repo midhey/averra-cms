@@ -139,7 +139,10 @@ export function paymentPageState(
       action: { label: 'Выбрать доступ', href: links.retry },
     }
   const term = access?.expiresAt
-    ? `Доступ до ${new Intl.DateTimeFormat('ru-RU', { dateStyle: 'long', timeZone: 'UTC' }).format(access.expiresAt)}.`
+    ? `Доступ до ${new Intl.DateTimeFormat('ru-RU', { dateStyle: 'long', timeZone: 'UTC' }).format(access.expiresAt)}`.replace(
+        /\.?$/,
+        '.',
+      ) // «2027 г.» уже с точкой
     : access
       ? 'Доступ открыт бессрочно.'
       : 'Срок доступа можно проверить в кабинете.'

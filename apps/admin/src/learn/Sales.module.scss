@@ -61,7 +61,9 @@
 .record {
   display: inline-grid;
   text-align: start;
-  overflow-wrap: anywhere;
+
+  // Почта переносится, только если целиком не влезает, а не «buyer@dem / o.test»
+  overflow-wrap: break-word;
 }
 
 .pagination { justify-content: end; }

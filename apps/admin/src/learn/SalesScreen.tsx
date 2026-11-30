@@ -55,7 +55,6 @@ const columns: Column<PaymentRow>[] = [
   {
     key: 'student',
     header: 'Ученик',
-    wrap: 'anywhere',
     cell: ({ student }) =>
       student ? (
         <span className={styles.record}>
