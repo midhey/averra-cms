@@ -1,5 +1,7 @@
 import {
+  LearnBlock,
   type LearnExerciseSet,
+  type LearnLessonAccess,
   type LearnLessonContent,
   LearnLessonDraft,
   learnExerciseSetIssues,
@@ -7,34 +9,50 @@ import {
 } from '@averra/schema'
 import { useSuspenseQuery } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
-import { type ReactNode, useState } from 'react'
+import { type ReactNode, useEffect, useId, useRef, useState } from 'react'
 import { AddBlockDialog } from '../editor/AddBlockDialog'
-import { BlockList } from '../editor/BlockList'
-import { blockHint } from '../editor/block-hint'
-import { catalogEntry, entryTitle } from '../editor/catalog'
+import { catalogEntry } from '../editor/catalog'
 import { DraftActionBar } from '../editor/DraftActionBar'
 import { type EditorBlock, insertBlock, removeBlock, updateBlockProps } from '../editor/draft'
 import { stableJson } from '../editor/draft-state'
 import { useDraftActions } from '../editor/use-draft-save'
 import { type ApiIssue, ApiRequestError, messageOf } from '../errors'
 import { SchemaForm } from '../forms/SchemaForm'
-import { canPublishLessons } from '../permissions'
+import { canManageCourses, canPublishLessons } from '../permissions'
 import { siteQuery } from '../queries'
 import { Button } from '../ui/Button'
-import { Dialog } from '../ui/Dialog'
-import { PageHeader } from '../ui/PageHeader'
-import { FormActions, Screen } from '../ui/Screen'
+import { useConfirm } from '../ui/Confirm'
+import { TextInput } from '../ui/Field'
+import { Screen } from '../ui/Screen'
+import { SegmentedControl } from '../ui/SegmentedControl'
+import { StatusPill } from '../ui/StatusPill'
 import { moveItem } from '../ui/sortable'
+import { TabList, Tabs } from '../ui/Tabs'
+import { NARROW_SCREEN, useMediaQuery } from '../ui/use-media-query'
 import { usePageTitle } from '../ui/use-page-title'
 import { useSiteId } from '../use-site'
-import styles from './Authoring.module.scss'
-import { LearnAccessLabel, useLearnUnsaved } from './authoring-ui'
+import outlineStyles from './Authoring.module.scss'
+import { LearnAccessLabel, LearnWriteError, useLearnUnsaved } from './authoring-ui'
+import { unitNumber } from './course-outline'
+import { LearnActions } from './LearnActions'
 import { LearnHistoryDialog } from './LearnHistoryDialog'
-import { LessonPreview } from './LessonPreview'
-import { courseQuery, learnWrite, lessonApi, lessonQuery, useLearnRefresh } from './learn-api'
+import { LessonBlockFields } from './LessonBlockFields'
+import styles from './LessonEditor.module.scss'
+import { LessonOutline, lessonBlockTitle } from './LessonOutline'
+import { LessonPreview, type PreviewRequest } from './LessonPreview'
+import {
+  courseQuery,
+  learnWrite,
+  lessonApi,
+  lessonQuery,
+  useLearnRefresh,
+  useLearnWrite,
+} from './learn-api'
 import {
   availableLessonBlocks,
   errorsUnder,
+  isLessonExercise,
+  lessonBlockForSave,
   lessonBlocksForSave,
   lessonCatalog,
   lessonEditorBlocks,
@@ -48,28 +66,33 @@ function editorDraft({ blocks, ...fields }: LearnLessonContent): Draft {
   return { fields, blocks: lessonEditorBlocks(blocks) }
 }
 
-const blockTitle = (type: string) => entryTitle(type, lessonCatalog)
-function lessonHint(block: EditorBlock) {
-  const text = [block.props.prompt, block.props.phrase, block.props.text].find(
-    (value) => typeof value === 'string' && value.trim(),
-  )
-  return typeof text === 'string'
-    ? (text.trim().split('\n')[0]?.slice(0, 90) ?? '')
-    : blockHint(block)
-}
+type Pane = 'outline' | 'preview' | 'fields'
+const panes = [
+  { id: 'outline', label: 'Состав' },
+  { id: 'preview', label: 'Предпросмотр' },
+  { id: 'fields', label: 'Поля' },
+] as const
+const saveTime = new Intl.DateTimeFormat('ru-RU', { hour: '2-digit', minute: '2-digit' })
+const saveText = (value: Date | undefined) =>
+  value ? ` · сохранено ${saveTime.format(value)}` : ''
 
 type EditorProps = {
   lessonId: string
   initial: LearnLessonContent
   sets: readonly LearnExerciseSet[]
-  theme?: Theme
+  theme?: Theme | undefined
   unpublished: boolean
+  neverPublished?: boolean
+  orderChanged?: boolean
   canPublish: boolean
-  publishMessage?: string
+  publishMessage?: string | undefined
+  path?: ReactNode
+  access?: (disabled: boolean) => ReactNode
+  accessPending?: boolean
   save: (content: LearnLessonContent) => Promise<void>
   publish: (content: LearnLessonContent) => Promise<void>
   refresh: () => Promise<void>
-  history?: (onRestored: () => void) => ReactNode
+  history?: (onRestored: () => void, disabled: boolean) => ReactNode
 }
 
 export function LessonEditor(props: EditorProps) {
@@ -77,11 +100,20 @@ export function LessonEditor(props: EditorProps) {
   const [edits, setEdits] = useState<Draft>()
   const [selected, setSelected] = useState<string>()
   const [catalogOpen, setCatalogOpen] = useState(false)
-  const [previewOpen, setPreviewOpen] = useState(false)
   const [serverIssues, setServerIssues] = useState<readonly ApiIssue[]>([])
+  const [saved, setSaved] = useState<Date>()
+  const [tab, setTab] = useState<'block' | 'lesson'>('block')
+  const [pane, setPane] = useState<Pane>('outline')
+  const [previewRequest, setPreviewRequest] = useState<PreviewRequest>()
+  const [runningAction, setRunningAction] = useState<'save' | 'publish'>()
+  const busy = Boolean(runningAction || props.accessPending)
+  const running = useRef(false)
+  const focusFields = useRef(false)
+  const tabs = useId()
+  const narrow = useMediaQuery(NARROW_SCREEN)
+  const confirm = useConfirm()
   const baseline = editorDraft(initial)
-  const current = edits ?? baseline
-  const { fields, blocks } = current
+  const { fields, blocks } = edits ?? baseline
   const position = blocks.findIndex(({ id }) => id === selected)
   const block = blocks[position]
   const parsed = LearnLessonDraft.safeParse({
@@ -91,11 +123,12 @@ export function LessonEditor(props: EditorProps) {
     ? learnExerciseSetIssues(parsed.data.content, sets)
     : parsed.error.issues.map(({ path, message }) => ({ path: path.join('.'), message }))
   const issues = [...localIssues, ...serverIssues]
-  const invalid = new Set(
-    blocks
-      .filter((_, index) => issues.some(({ path }) => path.startsWith(`content.blocks.${index}.`)))
-      .map(({ id }) => id),
-  )
+  const problems = new Map<string, ApiIssue>()
+  blocks.forEach(({ id }, index) => {
+    const root = `content.blocks.${index}`
+    const issue = issues.find(({ path }) => path === root || path.startsWith(`${root}.`))
+    if (issue) problems.set(id, issue)
+  })
   const unsaved = edits !== undefined && stableJson(edits) !== stableJson(baseline)
   useLearnUnsaved(unsaved)
 
@@ -110,14 +143,14 @@ export function LessonEditor(props: EditorProps) {
       await props.save(content)
       return content
     },
-    savedBody: (saved) => saved,
+    savedBody: (value) => value,
     publishRequest: props.publish,
     onSaved: async () => {
       await props.refresh()
       setEdits(undefined)
+      setSaved(new Date())
     },
     onPublished: props.refresh,
-    savedNotice: { tone: 'success', text: 'Черновик урока сохранён.' },
     publishedNotice: () => ({ tone: 'success', text: props.publishMessage ?? 'Урок опубликован.' }),
     onFailure: (error) => {
       if (!(error instanceof ApiRequestError)) return
@@ -126,107 +159,333 @@ export function LessonEditor(props: EditorProps) {
     },
   })
 
+  useEffect(() => {
+    if (pane !== 'fields' || !focusFields.current) return
+    focusFields.current = false
+    document.getElementById(`${tabs}-tab-fields`)?.focus()
+  }, [pane, tabs])
+
+  async function run(kind: 'save' | 'publish', action: () => Promise<boolean>) {
+    if (running.current || props.accessPending) return false
+    running.current = true
+    setRunningAction(kind)
+    try {
+      return await action()
+    } finally {
+      running.current = false
+      setRunningAction(undefined)
+    }
+  }
+
   function change(next: Draft) {
     setEdits(next)
     setServerIssues([])
     draft.clear()
   }
 
+  function select(id: string, showFields = false) {
+    setSelected(id)
+    setTab('block')
+    if (narrow && showFields && pane !== 'fields') {
+      focusFields.current = true
+      setPane('fields')
+    }
+  }
+
   function add(type: string) {
     const added = newLessonBlock(catalogEntry(type, lessonCatalog))
     change({ fields, blocks: insertBlock(blocks, added, selected) })
-    setSelected(added.id)
+    select(added.id, true)
+    setPreviewRequest({ id: added.id })
     setCatalogOpen(false)
+  }
+
+  function move(from: number, to: number) {
+    const ordered = moveItem(blocks, from, to)
+    if (!busy && ordered !== blocks) change({ fields, blocks: ordered })
+  }
+
+  function duplicate(source: EditorBlock) {
+    const next = newLessonBlock(catalogEntry(source.type, lessonCatalog))
+    next.props = isLessonExercise(source.type)
+      ? { ...source.props, id: next.props.id }
+      : { ...source.props }
+    change({ fields, blocks: insertBlock(blocks, next, source.id) })
+    select(next.id)
+  }
+
+  async function changeType(source: EditorBlock, type: string) {
+    if (type === source.type) return
+    const target = catalogEntry(type, lessonCatalog)
+    const compatible = Object.fromEntries(
+      Object.entries(source.props).filter(
+        ([key, value]) =>
+          Object.hasOwn(target.schema.properties ?? {}, key) &&
+          (key !== 'answer' ||
+            typeof value === target.schema.properties?.answer?.type ||
+            (typeof value === 'number' && target.schema.properties?.answer?.type === 'integer')),
+      ),
+    )
+    if (
+      type === 'gap' &&
+      typeof compatible.prompt === 'string' &&
+      compatible.prompt.split('___').length !== 2
+    )
+      delete compatible.prompt
+    const maxOptions = target.schema.properties?.options?.maxItems
+    if (Array.isArray(compatible.options) && maxOptions && compatible.options.length > maxOptions) {
+      delete compatible.options
+      delete compatible.answer
+    }
+    const losses = Object.keys(source.props).some(
+      (key) =>
+        key !== 'id' &&
+        key !== 'type' &&
+        source.props[key] !== undefined &&
+        !Object.hasOwn(compatible, key),
+    )
+    if (
+      losses &&
+      !(await confirm({
+        title: `Сменить тип на «${target.title}»?`,
+        description:
+          'Поля прежнего типа, для которых нет соответствия, будут заменены полями нового типа.',
+        confirmLabel: 'Сменить тип',
+        tone: 'primary',
+      }))
+    )
+      return
+    const replacement = {
+      ...source,
+      type,
+      props: {
+        ...(target.example as Record<string, unknown>),
+        ...compatible,
+        id: source.props.id,
+        type,
+      },
+    }
+    change({ fields, blocks: blocks.with(position, replacement) })
   }
 
   const metadataErrors = errorsUnder(
     issues.filter(({ path }) => !path.startsWith('content.blocks.')),
     'content.',
   )
+  const parsedBlocks = blocks.map((entry) => LearnBlock.safeParse(lessonBlockForSave(entry)))
+  const previewBlocks = parsedBlocks.flatMap((entry, index) => {
+    const id = blocks[index]?.id
+    return entry.success && id && !problems.has(id) ? [entry.data] : []
+  })
+  const previewLesson = {
+    id: lessonId,
+    title:
+      typeof fields.title === 'string' && fields.title.trim() ? fields.title : 'Урок без названия',
+    topic: typeof fields.topic === 'string' ? fields.topic : undefined,
+    blocks: previewBlocks,
+  }
+  const tabId = (value: Pane) => `${tabs}-tab-${value}`
+  const panelId = (value: Pane) => `${tabs}-pane-${value}`
+  const paneProps = (value: Pane) =>
+    narrow
+      ? {
+          role: 'tabpanel',
+          id: panelId(value),
+          'aria-labelledby': tabId(value),
+          hidden: value !== pane,
+        }
+      : {}
+  const editingBlock = tab === 'block' && block
+  const status =
+    draft.saving || runningAction === 'save' || props.accessPending
+      ? ({ tone: 'info', text: 'Сохраняю…' } as const)
+      : runningAction === 'publish'
+        ? ({ tone: 'info', text: 'Публикую…' } as const)
+        : unsaved
+          ? ({ tone: 'warning', text: 'Есть несохранённые правки' } as const)
+          : props.neverPublished
+            ? ({ tone: 'neutral', text: `Черновик${saveText(saved)}` } as const)
+            : unpublished || props.orderChanged
+              ? ({ tone: 'warning', text: `Есть правки${saveText(saved)}` } as const)
+              : ({ tone: 'success', text: 'На сайте' } as const)
+
   return (
     <>
-      <FormActions>
-        <Button icon="eye" disabled={!parsed.success} onClick={() => setPreviewOpen(true)}>
-          Предпросмотр
-        </Button>
-        {props.history?.(() => {
-          setEdits(undefined)
-          setSelected(undefined)
-          setServerIssues([])
-          draft.notify({ tone: 'success', text: 'Версия возвращена в черновик.' })
-        })}
-      </FormActions>
-      <fieldset disabled={draft.pending} className={styles.editor}>
-        <legend className="visually-hidden">Редактор урока</legend>
-        <BlockList
-          lesson
-          blocks={blocks}
-          selectedId={block?.id ?? null}
-          invalidIds={invalid}
-          titleOf={blockTitle}
-          hintOf={lessonHint}
-          actionsOnEvery
-          onSelect={setSelected}
-          onMove={(from, to) => change({ fields, blocks: moveItem(blocks, from, to) })}
-          onRemove={(id) => {
-            change({ fields, blocks: removeBlock(blocks, id) })
-            if (selected === id) setSelected(undefined)
-          }}
-          onAdd={() => setCatalogOpen(true)}
-          footer={
-            <Button aria-pressed={!block} onClick={() => setSelected(undefined)}>
-              Поля урока
-            </Button>
-          }
+      <header className={styles.top}>
+        <div className={styles.path}>{props.path}</div>
+        <TextInput
+          label="Название урока"
+          hideLabel
+          value={typeof fields.title === 'string' ? fields.title : ''}
+          error={metadataErrors.title}
+          onChange={(event) => change({ fields: { ...fields, title: event.target.value }, blocks })}
+          disabled={busy}
+          className={styles.title}
         />
-        <section className={styles.inspector} aria-label={block ? 'Поля блока' : 'Поля урока'}>
-          <h2>{block ? blockTitle(block.type) : 'Поля урока'}</h2>
-          {block ? (
-            <SchemaForm
-              key={block.id}
-              schema={catalogEntry(block.type, lessonCatalog).schema}
-              value={block.props}
-              errors={errorsUnder(issues, `content.blocks.${position}.props.`)}
-              onChange={(value) =>
-                change({ fields, blocks: updateBlockProps(blocks, block.id, value) })
-              }
+        <output>
+          <StatusPill tone={status.tone}>{status.text}</StatusPill>
+        </output>
+        {props.access?.(Boolean(runningAction))}
+        <div className={styles.actions}>
+          <DraftActionBar
+            draft={{
+              ...draft,
+              pending: busy,
+              save: () => run('save', draft.save),
+              publish: () => run('publish', draft.publish),
+            }}
+            showPublish={canPublish}
+            saveLabel="Сохранить черновик"
+            publishLabel="Опубликовать урок"
+            note={
+              props.orderChanged && (
+                <p className={styles.muted}>Порядок урока вступит в силу при публикации юнита.</p>
+              )
+            }
+          >
+            {props.history?.(() => {
+              setEdits(undefined)
+              setSelected(undefined)
+              setServerIssues([])
+              setSaved(new Date())
+              draft.notify({ tone: 'success', text: 'Версия возвращена в черновик.' })
+            }, busy)}
+          </DraftActionBar>
+        </div>
+      </header>
+      {narrow && (
+        <TabList
+          label="Панели редактора урока"
+          items={panes}
+          value={pane}
+          onChange={setPane}
+          tabId={tabId}
+          panelId={panelId}
+        />
+      )}
+      <fieldset disabled={busy} className={styles.workbench}>
+        <legend className="visually-hidden">Редактор урока</legend>
+        <div className={styles.pane} {...paneProps('outline')}>
+          <LessonOutline
+            blocks={blocks}
+            selected={selected}
+            problems={problems}
+            disabled={busy}
+            onSelect={(id) => {
+              select(id, true)
+              setPreviewRequest({ id })
+            }}
+            onMove={move}
+            onAdd={() => setCatalogOpen(true)}
+          />
+        </div>
+        <div className={styles.pane} {...paneProps('preview')}>
+          <section className={styles.previewPane} aria-label="Предпросмотр урока">
+            <LessonPreview
+              lesson={previewLesson}
+              theme={theme}
+              editing={{
+                selected,
+                problem: selected ? problems.get(selected)?.message : undefined,
+                request: !narrow || pane === 'preview' ? previewRequest : undefined,
+                onSelect: select,
+              }}
             />
-          ) : (
-            <SchemaForm
-              schema={lessonFields}
-              value={fields}
-              errors={metadataErrors}
-              onChange={(value) => change({ fields: value, blocks })}
-            />
-          )}
-        </section>
+          </section>
+        </div>
+        <div className={styles.pane} {...paneProps('fields')}>
+          <aside className={styles.inspector} aria-label="Поля редактора">
+            <Tabs
+              label="Что редактировать"
+              items={[
+                { id: 'block', label: block ? lessonBlockTitle(block.type) : 'Блок' },
+                { id: 'lesson', label: 'Урок' },
+              ]}
+              value={tab}
+              onChange={setTab}
+              panelFocusable={!editingBlock && tab === 'block'}
+            >
+              <div className={styles.fields}>
+                {editingBlock ? (
+                  <>
+                    <LessonBlockFields
+                      key={`${block.id}-${block.type}`}
+                      block={block}
+                      sets={sets}
+                      errors={errorsUnder(issues, `content.blocks.${position}.props.`)}
+                      onChange={(value) =>
+                        change({ fields, blocks: updateBlockProps(blocks, block.id, value) })
+                      }
+                      onType={(type) => void changeType(block, type)}
+                    />
+                    <div className={styles.blockActions}>
+                      <Button
+                        size="small"
+                        icon="eye"
+                        disabled={problems.has(block.id)}
+                        onClick={() => {
+                          setPane('preview')
+                          setPreviewRequest({ id: block.id, focus: true })
+                        }}
+                      >
+                        Проверить как ученик
+                      </Button>
+                      <LearnActions
+                        label="Действия с блоком"
+                        actions={[
+                          {
+                            label: 'Переместить выше',
+                            icon: 'arrow-up',
+                            disabled: position === 0,
+                            run: () => move(position, position - 1),
+                          },
+                          {
+                            label: 'Переместить ниже',
+                            icon: 'arrow-down',
+                            disabled: position === blocks.length - 1,
+                            run: () => move(position, position + 1),
+                          },
+                        ]}
+                      />
+                      <Button size="small" onClick={() => duplicate(block)}>
+                        Дублировать
+                      </Button>
+                      <Button
+                        size="small"
+                        variant="danger"
+                        onClick={() => {
+                          const rest = removeBlock(blocks, block.id)
+                          change({ fields, blocks: rest })
+                          setSelected(rest[Math.min(position, rest.length - 1)]?.id)
+                        }}
+                      >
+                        Удалить
+                      </Button>
+                    </div>
+                  </>
+                ) : tab === 'lesson' ? (
+                  <SchemaForm
+                    schema={lessonFields}
+                    value={fields}
+                    errors={metadataErrors}
+                    onChange={(value) => change({ fields: value, blocks })}
+                  />
+                ) : (
+                  <p className={styles.muted}>Выберите блок в составе урока или предпросмотре.</p>
+                )}
+              </div>
+            </Tabs>
+          </aside>
+        </div>
       </fieldset>
-      <DraftActionBar
-        draft={draft}
-        showPublish={canPublish}
-        saveLabel="Сохранить черновик"
-        publishLabel="Опубликовать урок"
-        status={
-          unsaved
-            ? { tone: 'warning', text: 'Есть несохранённые правки' }
-            : unpublished
-              ? { tone: 'warning', text: 'Черновик' }
-              : { tone: 'success', text: 'Опубликовано' }
-        }
-      />
       <AddBlockDialog
         open={catalogOpen}
         onClose={() => setCatalogOpen(false)}
         onPick={add}
-        after={block ? blockTitle(block.type) : null}
+        after={block ? lessonBlockTitle(block.type) : null}
         entries={availableLessonBlocks(sets)}
         lesson
       />
-      {previewOpen && parsed.success && (
-        <Dialog open onClose={() => setPreviewOpen(false)} title="Предпросмотр урока" size="large">
-          <LessonPreview theme={theme} lesson={{ ...parsed.data.content, id: lessonId }} />
-        </Dialog>
-      )}
     </>
   )
 }
@@ -238,20 +497,17 @@ export function LessonEditorScreen({ slug, id }: { slug: string; id: string }) {
   const { data: lesson } = useSuspenseQuery(lessonQuery(siteId, slug, id))
   const [history, setHistory] = useState(false)
   const refresh = useLearnRefresh(siteId)
+  const accessWrite = useLearnWrite(siteId)
   const param = { siteId, slug, id }
   const unit = course.units.find(({ key }) => key === lesson.unitKey)
-  const outline = unit?.lessons.find((item) => item.id === id)
+  const unitAccess = unit?.draftAccess ?? unit?.access ?? lesson.effectiveAccess
+  const access = lesson.draftAccess ?? lesson.access ?? 'inherit'
+  const orderChanged = unit?.lessons.find((item) => item.id === id)?.draftPosition != null
+  const manage = canManageCourses(site.access)
   usePageTitle(lesson.draft.title)
   return (
     <Screen>
-      <Link to="/courses/$slug" params={{ slug }}>
-        К оглавлению курса
-      </Link>
-      <PageHeader
-        title={lesson.draft.title}
-        eyebrow={unit?.draft.title ?? course.draft.title}
-        meta={<LearnAccessLabel access={outline?.effectiveDraftAccess ?? lesson.effectiveAccess} />}
-      />
+      <LearnWriteError error={accessWrite.error} />
       <LessonEditor
         key={`${slug}/${id}`}
         lessonId={id}
@@ -261,19 +517,61 @@ export function LessonEditorScreen({ slug, id }: { slug: string; id: string }) {
         unpublished={
           stableJson(lesson.draft) !== stableJson(lesson.published) || lesson.draftAccess !== null
         }
+        neverPublished={!lesson.published}
+        orderChanged={orderChanged}
         canPublish={canPublishLessons(site.access)}
         publishMessage={
           course.published && unit?.published
             ? undefined
             : 'Урок опубликован. Он появится в кабинете после публикации курса и юнита.'
         }
+        path={
+          <nav className={outlineStyles.breadcrumb} aria-label="Путь к уроку">
+            <Link to="/courses/$slug" params={{ slug }}>
+              {course.draft.title}
+            </Link>
+            {unit && (
+              <>
+                <span aria-hidden="true">/</span>
+                <span>
+                  Юнит {unitNumber(course.units, unit)} · {unit.draft.title}
+                </span>
+              </>
+            )}
+          </nav>
+        }
+        accessPending={accessWrite.isPending}
+        access={(disabled) =>
+          manage ? (
+            <SegmentedControl
+              legend="Доступ к уроку"
+              hideLegend
+              appearance="chips"
+              value={access}
+              disabled={accessWrite.isPending || disabled}
+              options={[
+                {
+                  value: 'inherit',
+                  label: `Как у юнита: ${unitAccess === 'locked' ? 'закрыт' : 'открыт'}`,
+                },
+                { value: 'free', label: 'Открыть' },
+                { value: 'locked', label: 'Закрыть' },
+              ]}
+              onChange={(value: LearnLessonAccess) =>
+                accessWrite.mutate(() => lessonApi.access.$put({ param, json: { access: value } }))
+              }
+            />
+          ) : (
+            <LearnAccessLabel access={access === 'inherit' ? unitAccess : access} />
+          )
+        }
         save={(content) => learnWrite(lessonApi.$put({ param, json: { content } }))}
         publish={() => learnWrite(lessonApi.publish.$post({ param }))}
         refresh={refresh}
-        history={(onRestored) => (
+        history={(onRestored, disabled) => (
           <>
-            <Button icon="history" onClick={() => setHistory(true)}>
-              История урока
+            <Button icon="history" disabled={disabled} onClick={() => setHistory(true)}>
+              История
             </Button>
             {history && (
               <LearnHistoryDialog

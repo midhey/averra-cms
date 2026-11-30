@@ -4,6 +4,7 @@ import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/re
 import { useState } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { renderWithRouter } from '../test/render-with-router'
+import { NARROW_SCREEN } from '../ui/use-media-query'
 import { LessonEditor } from './LessonEditor'
 import {
   availableLessonBlocks,
@@ -14,12 +15,41 @@ import {
 
 const empty = { title: 'Урок для проверки', blocks: [] }
 const noRequest = async () => {}
-afterEach(cleanup)
+afterEach(() => {
+  cleanup()
+  vi.unstubAllGlobals()
+})
 
 function pickBlock(label: RegExp) {
-  fireEvent.click(screen.getByRole('button', { name: 'Добавить блок' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Добавить блок или упражнение' }))
   const catalog = screen.getByRole('dialog', { name: 'Добавить блок' })
   fireEvent.click(within(catalog).getByRole('button', { name: label }))
+}
+
+function mount(
+  initial: LearnLessonContent,
+  save: (content: LearnLessonContent) => Promise<void> = noRequest,
+  publish = vi.fn(noRequest),
+) {
+  function Example() {
+    const [content, setContent] = useState(initial)
+    return (
+      <LessonEditor
+        lessonId="demo"
+        initial={content}
+        unpublished
+        sets={['basic']}
+        canPublish
+        save={async (saved) => {
+          await save(saved)
+          setContent(saved)
+        }}
+        publish={publish}
+        refresh={noRequest}
+      />
+    )
+  }
+  return renderWithRouter(<Example />)
 }
 
 describe('редактор урока', () => {
@@ -34,42 +64,36 @@ describe('редактор урока', () => {
     expect(newLessonBlock(choice).props.id).not.toBe(newLessonBlock(choice).props.id)
   })
 
-  it('редактирует пары и задания через SchemaForm, проверяет ответ и публикует сохранённый черновик', async () => {
+  it('выбирает блок из состава и предпросмотра, меняет ответ и публикует сохранённый черновик', async () => {
     const save = vi.fn<(content: LearnLessonContent) => Promise<void>>(noRequest)
     const publish = vi.fn(noRequest)
-    function Example() {
-      const [initial, setInitial] = useState<LearnLessonContent>(empty)
-      return (
-        <LessonEditor
-          lessonId="demo"
-          initial={initial}
-          unpublished
-          sets={['basic']}
-          canPublish
-          save={async (content) => {
-            await save(content)
-            setInitial(content)
-          }}
-          publish={publish}
-          refresh={noRequest}
-        />
-      )
-    }
-    await renderWithRouter(<Example />)
+    await mount(empty, save, publish)
     pickBlock(/^Примеры/)
     fireEvent.change(screen.getByLabelText('Перевод или соответствие'), {
       target: { value: 'Я наготове.' },
     })
     pickBlock(/^Выбор ответа/)
-    fireEvent.change(screen.getByLabelText('Задание'), { target: { value: 'I ___ here.' } })
-    fireEvent.click(screen.getByRole('button', { name: 'Предпросмотр' }))
-    const preview = screen.getByRole('dialog', { name: 'Предпросмотр урока' })
-    expect(within(preview).getByText('Я наготове.')).toBeTruthy()
-    expect(within(preview).getByText('I ___ here.')).toBeTruthy()
-    fireEvent.click(within(preview).getByRole('radio', { name: 'am' }))
-    fireEvent.click(within(preview).getByRole('button', { name: 'Проверить' }))
-    expect(within(preview).getByText('Верно.')).toBeTruthy()
-    fireEvent.click(within(preview).getByRole('button', { name: 'Закрыть' }))
+    const outline = within(screen.getByRole('navigation', { name: 'Состав урока' }))
+    const preview = within(screen.getByRole('region', { name: 'Предпросмотр урока' }))
+    fireEvent.click(outline.getByRole('button', { name: /^Примеры/ }))
+    expect(screen.getByRole('tab', { name: 'Примеры' }).getAttribute('aria-selected')).toBe('true')
+    expect(preview.getByText('Примеры · редактируется')).toBeTruthy()
+    expect(preview.getByText('Я наготове.')).toBeTruthy()
+
+    fireEvent.click(preview.getByText('I ___ ready.'))
+    expect(screen.getByRole('tab', { name: 'Выбор ответа' }).getAttribute('aria-selected')).toBe(
+      'true',
+    )
+    fireEvent.change(screen.getByLabelText('Задание'), { target: { value: 'She ___ here.' } })
+    fireEvent.click(preview.getByRole('radio', { name: 'am' }))
+    fireEvent.click(preview.getByRole('button', { name: 'Проверить' }))
+    expect(preview.getByText('Верно.')).toBeTruthy()
+    fireEvent.click(screen.getByRole('radio', { name: 'Правильный вариант 2' }))
+    expect(preview.queryByText('Верно.')).toBeNull()
+    fireEvent.click(preview.getByRole('radio', { name: 'is' }))
+    fireEvent.click(preview.getByRole('button', { name: 'Проверить' }))
+    expect(preview.getByText('Верно.')).toBeTruthy()
+
     fireEvent.click(screen.getByRole('button', { name: 'Опубликовать урок' }))
     await waitFor(() => expect(publish).toHaveBeenCalledTimes(1))
     expect(save).toHaveBeenCalledWith({
@@ -86,9 +110,9 @@ describe('редактор урока', () => {
           props: {
             id: expect.any(String),
             type: 'choice',
-            prompt: 'I ___ here.',
+            prompt: 'She ___ here.',
             options: ['am', 'is'],
-            answer: 0,
+            answer: 1,
           },
         },
       ],
@@ -96,28 +120,52 @@ describe('редактор урока', () => {
     expect(save.mock.invocationCallOrder[0]).toBeLessThan(publish.mock.invocationCallOrder[0] ?? 0)
   })
 
-  it('показывает ошибку поля и не сохраняет неверный индекс ответа', async () => {
+  it('помечает пустое задание и отсутствие правильного варианта, сохраняя предпросмотр других блоков', async () => {
     const save = vi.fn(noRequest)
-    await renderWithRouter(
-      <LessonEditor
-        lessonId="demo"
-        initial={empty}
-        unpublished
-        sets={['basic']}
-        canPublish
-        save={save}
-        publish={noRequest}
-        refresh={noRequest}
-      />,
-    )
+    await mount(empty, save)
+    pickBlock(/^Примеры/)
     pickBlock(/^Выбор ответа/)
-    const answer = screen.getByLabelText('Индекс правильного ответа')
-    fireEvent.change(answer, { target: { value: '5' } })
-    expect(answer.getAttribute('aria-invalid')).toBe('true')
-    expect(screen.getByText('Номер ответа выходит за пределы вариантов')).toBeTruthy()
-    expect(screen.getByRole('button', { name: 'Предпросмотр' }).hasAttribute('disabled')).toBe(true)
+    expect(
+      (screen.getByRole('textbox', { name: 'Название урока' }) as HTMLInputElement).value,
+    ).toBe(empty.title)
+    fireEvent.change(screen.getByLabelText('Задание'), { target: { value: '' } })
+    const outline = within(screen.getByRole('navigation', { name: 'Состав урока' }))
+    expect(outline.getByRole('button', { name: /Пустое задание.*Заполните задание/ })).toBeTruthy()
+    fireEvent.change(screen.getByLabelText('Задание'), { target: { value: 'Choose one' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Вариант' }))
+    fireEvent.change(screen.getByLabelText('Вариант 3'), { target: { value: 'are' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Удалить вариант 1' }))
+    expect(
+      outline.getByRole('button', { name: /Нужен ответ.*Отметьте правильный вариант/ }),
+    ).toBeTruthy()
+    expect(
+      within(screen.getByRole('region', { name: 'Предпросмотр урока' })).getByText('I am ready.'),
+    ).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: 'Сохранить черновик' }))
-    expect(screen.getByText('Исправьте поля урока и блоков.')).toBeTruthy()
+    expect(await screen.findByText('Исправьте поля урока и блоков.')).toBeTruthy()
     expect(save).not.toHaveBeenCalled()
+  })
+
+  it('на узком экране открывает поля выбранного блока и проверку в отдельной вкладке', async () => {
+    vi.stubGlobal('matchMedia', (query: string) => ({
+      matches: query === NARROW_SCREEN,
+      addEventListener() {},
+      removeEventListener() {},
+    }))
+    await mount(empty)
+    const panels = within(screen.getByRole('tablist', { name: 'Панели редактора урока' }))
+    expect(panels.getByRole('tab', { name: 'Состав' }).getAttribute('aria-selected')).toBe('true')
+    pickBlock(/^Порядок слов/)
+    expect(panels.getByRole('tab', { name: 'Поля' }).getAttribute('aria-selected')).toBe('true')
+    const words = within(screen.getByRole('list', { name: 'Слова в порядке ответа' }))
+    fireEvent.keyDown(words.getByRole('button', { name: 'ready.' }), { key: 'ArrowLeft' })
+    expect((screen.getByLabelText('Правильное предложение') as HTMLInputElement).value).toBe(
+      'I ready. am',
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Проверить как ученик' }))
+    expect(panels.getByRole('tab', { name: 'Предпросмотр' }).getAttribute('aria-selected')).toBe(
+      'true',
+    )
+    expect(screen.getByRole('region', { name: 'Предпросмотр урока' })).toBeTruthy()
   })
 })

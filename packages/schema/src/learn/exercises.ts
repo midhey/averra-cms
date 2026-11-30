@@ -1,12 +1,24 @@
 import { z } from 'zod'
 import { LearnKey } from './common'
 
-const base = z.object({ id: LearnKey, topic: z.string().optional() })
+const base = z.object({
+  id: LearnKey,
+  topic: z.string().optional(),
+  translation: z.string().optional(),
+  explanation: z.string().optional(),
+})
 const uniqueOptions = (options: string[]) => new Set(options).size === options.length
 const options = (max: number) =>
   z.array(z.string().min(1)).min(2).max(max).refine(uniqueOptions, 'Варианты повторяются')
 
-const question = z.object({ prompt: z.string(), answer: z.int().min(0) })
+const question = z.object({
+  prompt: z.string(),
+  answer: z
+    .int({
+      error: ({ input }) => (input === undefined ? 'Отметьте правильный вариант' : undefined),
+    })
+    .min(0),
+})
 const answerInRange = (value: { options: string[]; answer: number }) =>
   value.answer < value.options.length
 const rangeError = { path: ['answer'], error: 'Номер ответа выходит за пределы вариантов' }
@@ -17,7 +29,6 @@ export const learnExerciseTypes = {
       ...question.shape,
       type: z.literal('choice'),
       options: options(5),
-      explanation: z.string().optional(),
     })
     .refine(answerInRange, rangeError),
   gap: base.extend({
@@ -25,7 +36,6 @@ export const learnExerciseTypes = {
     prompt: z.string().refine((text) => text.split('___').length === 2, 'Нужен один пропуск ___'),
     answers: z.array(z.string().trim().min(1)).min(1),
     hint: z.string().optional(),
-    explanation: z.string().optional(),
   }),
   order: base.extend({
     type: z.literal('order'),
@@ -64,7 +74,6 @@ export const learnExerciseTypes = {
   speak: base.extend({
     type: z.literal('speak'),
     phrase: z.string().min(1),
-    translation: z.string().optional(),
   }),
   reading: base.extend({
     type: z.literal('reading'),

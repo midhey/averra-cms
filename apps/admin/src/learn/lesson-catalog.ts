@@ -91,7 +91,7 @@ function formFor(schema: z.ZodType, omitted: readonly string[] = []) {
   } satisfies JsonSchema
 }
 
-export const lessonFields = formFor(LearnLessonContent.omit({ blocks: true }))
+export const lessonFields = formFor(LearnLessonContent.omit({ blocks: true, title: true }))
 export const placementQuestionFields = formFor(LearnPlacementQuestion, ['id'])
 
 const bar = (width: string, tone: 'light' | 'dark' | 'accent' = 'light') => ({
@@ -230,11 +230,12 @@ export const lessonCatalog: readonly CatalogEntry[] = [
   })),
 ]
 
-const isExercise = (type: string): type is ExerciseType => Object.hasOwn(learnExerciseCatalog, type)
+export const isLessonExercise = (type: string): type is ExerciseType =>
+  Object.hasOwn(learnExerciseCatalog, type)
 
 export const availableLessonBlocks = (sets: readonly LearnExerciseSet[]) =>
   lessonCatalog.filter(
-    ({ type }) => !isExercise(type) || sets.includes(learnExerciseCatalog[type].set),
+    ({ type }) => !isLessonExercise(type) || sets.includes(learnExerciseCatalog[type].set),
   )
 
 export function lessonEditorBlocks(blocks: LearnBlock[]): EditorBlock[] {
@@ -245,11 +246,14 @@ export function lessonEditorBlocks(blocks: LearnBlock[]): EditorBlock[] {
   }))
 }
 
-export function lessonBlocksForSave(blocks: readonly EditorBlock[]) {
-  return blocks.map(({ id, type, props }) =>
-    isExercise(type) ? { id, type: 'exercise', props: { ...props, type } } : { id, type, props },
-  )
+export function lessonBlockForSave({ id, type, props }: EditorBlock) {
+  return isLessonExercise(type)
+    ? { id, type: 'exercise', props: { ...props, type } }
+    : { id, type, props }
 }
+
+export const lessonBlocksForSave = (blocks: readonly EditorBlock[]) =>
+  blocks.map(lessonBlockForSave)
 
 export function newLessonBlock(entry: CatalogEntry): EditorBlock {
   // Удалённый ключ упражнения нельзя назначать заново: по нему хранятся ответы учеников.
@@ -258,7 +262,7 @@ export function newLessonBlock(entry: CatalogEntry): EditorBlock {
   return {
     id,
     type: entry.type,
-    props: isExercise(entry.type) ? { ...props, id, type: entry.type } : props,
+    props: isLessonExercise(entry.type) ? { ...props, id, type: entry.type } : props,
   }
 }
 

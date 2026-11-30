@@ -1,5 +1,5 @@
 import type { LearnBlock, LearnLessonContent } from '@averra/schema'
-import { useEffect, useId, useState } from 'react'
+import { Fragment, type ReactNode, useEffect, useId, useState } from 'react'
 import { ExercisePlayer, type ExerciseResult } from './ExercisePlayer'
 import { ListenButton } from './ListenButton'
 import styles from './player.module.css'
@@ -10,6 +10,12 @@ export type LessonPlayerProps = {
   language?: string
   onChecked?: (result: ExerciseResult) => void
   study?: { context: string; answered: readonly string[]; finishId?: string }
+  wrapBlock?: (block: LearnBlock, player: ReactNode, number?: number) => ReactNode
+  /**
+   * Уровень заголовка урока. В кабинете урок — главное на странице (h1), а в предпросмотре админки
+   * у страницы уже есть свой h1: второй сбивает навигацию по заголовкам
+   */
+  titleLevel?: 1 | 2
 }
 
 type ExerciseBlock = Extract<LearnBlock, { type: 'exercise' }>
@@ -53,7 +59,15 @@ export function LessonPlayer(props: LessonPlayerProps) {
   return <LessonInstance key={props.lesson.id} {...props} />
 }
 
-function LessonInstance({ lesson, language = 'en-US', onChecked, study }: LessonPlayerProps) {
+function LessonInstance({
+  lesson,
+  language = 'en-US',
+  onChecked,
+  study,
+  wrapBlock,
+  titleLevel = 1,
+}: LessonPlayerProps) {
+  const Title = titleLevel === 1 ? 'h1' : 'h2'
   const prefix = useId()
   const partId = (id: string) => `${prefix}-part-${id}`
   const exerciseId = (id: string) => `${prefix}-exercise-${id}`
@@ -161,12 +175,31 @@ function LessonInstance({ lesson, language = 'en-US', onChecked, study }: Lesson
           {lesson.topic && lesson.topic !== lesson.title && (
             <p className={styles.topic}>{lesson.topic}</p>
           )}
-          <h1>{lesson.title}</h1>
+          <Title>{lesson.title}</Title>
         </header>
         {parts.map((part) => {
           const id = partId(part.id)
           const titleId = `${id}-title`
-          return 'exercises' in part ? (
+          if ('block' in part) {
+            const player = (
+              <section
+                className={`${styles.stack} ${styles.material}`}
+                id={id}
+                aria-labelledby={titleId}
+                tabIndex={study ? -1 : undefined}
+                data-kind={part.block.type}
+              >
+                <h2 id={titleId}>{part.title}</h2>
+                <LessonMaterial block={part.block} language={language} />
+              </section>
+            )
+            return (
+              <Fragment key={part.id}>
+                {wrapBlock ? wrapBlock(part.block, player) : player}
+              </Fragment>
+            )
+          }
+          return (
             <section
               key={part.id}
               className={`${styles.stack} ${styles.practice}`}
@@ -186,32 +219,26 @@ function LessonInstance({ lesson, language = 'en-US', onChecked, study }: Lesson
                   Открыть упражнения
                 </button>
               )}
-              {part.exercises.map(({ id, props }, index) => {
+              {part.exercises.map((block, index) => {
+                const { id, props } = block
                 const current = practicing?.id === part.id && practice?.exercise === id
-                return (
+                const number = lastNumber.get(id)
+                const player = (
                   <ExercisePlayer
-                    key={id}
                     id={study ? exerciseId(id) : undefined}
                     exercise={props}
                     language={language}
-                    number={lastNumber.get(id)}
+                    number={number}
                     onChecked={onChecked}
                     onContinue={current ? () => continuePractice(part, index) : undefined}
                   />
                 )
+                return (
+                  <Fragment key={id}>
+                    {wrapBlock ? wrapBlock(block, player, number) : player}
+                  </Fragment>
+                )
               })}
-            </section>
-          ) : (
-            <section
-              key={part.id}
-              className={`${styles.stack} ${styles.material}`}
-              id={id}
-              aria-labelledby={titleId}
-              tabIndex={study ? -1 : undefined}
-              data-kind={part.block.type}
-            >
-              <h2 id={titleId}>{part.title}</h2>
-              <LessonMaterial block={part.block} language={language} />
             </section>
           )
         })}

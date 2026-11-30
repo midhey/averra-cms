@@ -38,14 +38,16 @@
   line-height: 1.2;
 }
 
-.lesson h1 {
-  font-size: var(--text-3xl, 2.25rem);
-}
-
 .lesson h2,
 .exercise .prompt,
 .choices legend {
   font-size: var(--text-xl, 1.5rem);
+}
+
+/* В предпросмотре админки название урока — h2 (h1 уже у страницы), но выглядит как в кабинете */
+.lesson h1,
+.lesson .lessonIntro > h2 {
+  font-size: var(--text-3xl, 2.25rem);
 }
 
 .lessonIntro {
@@ -519,7 +521,8 @@ button.practiceNext {
     min-block-size: calc(100dvh - 5rem);
   }
 
-  .player[data-learn-practice] .lesson h1 {
+  .player[data-learn-practice] .lesson h1,
+  .player[data-learn-practice] .lesson .lessonIntro > h2 {
     color: var(--color-muted);
     font-family: var(--font-body);
     font-size: var(--text-sm, 0.875rem);

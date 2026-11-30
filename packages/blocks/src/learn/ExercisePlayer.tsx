@@ -157,7 +157,7 @@ function Feedback({
 }) {
   if (result.status === 'skipped') return <p>Проверка пропущена.</p>
   const correct = result.status === 'correct'
-  const explanation = 'explanation' in exercise ? exercise.explanation : undefined
+  const { explanation, translation } = exercise
   const hint = 'hint' in exercise ? exercise.hint : undefined
   return (
     <>
@@ -172,6 +172,7 @@ function Feedback({
       ) : (
         <p>{explanation || hint || 'Сравни свой вариант с правильным ответом.'}</p>
       )}
+      {translation && exercise.type !== 'speak' && <p>{translation}</p>}
       {correct && exercise.type === 'listen' && (
         <p>
           Текст аудирования. <q lang={language}>{exercise.audio}</q>

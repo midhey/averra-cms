@@ -1,22 +1,106 @@
 import { LessonPlayer, type LessonPlayerProps } from '@averra/blocks/learn-player'
 import type { Theme } from '@averra/schema'
 import { defaultTheme } from '@averra/tokens'
+import { useEffect, useRef, useState } from 'react'
+import { stableJson } from '../editor/draft-state'
 import { learnThemeCss } from '../theme/learn-theme'
+import { Button } from '../ui/Button'
+import { InlineAlert } from '../ui/InlineAlert'
+import { SegmentedControl } from '../ui/SegmentedControl'
 import styles from './Authoring.module.scss'
+import editorStyles from './LessonEditor.module.scss'
+import { lessonBlockTitle } from './LessonOutline'
 
-export function LessonPreview({
-  lesson,
-  theme = defaultTheme,
-}: {
+export type PreviewRequest = { id: string; focus?: boolean }
+
+type PreviewProps = {
   lesson: LessonPlayerProps['lesson']
-  theme?: Theme
-}) {
+  theme?: Theme | undefined
+  editing?: {
+    selected?: string | undefined
+    problem?: string | undefined
+    request?: PreviewRequest | undefined
+    onSelect: (id: string, showFields?: boolean) => void
+  }
+}
+
+export function LessonPreview({ lesson, theme = defaultTheme, editing }: PreviewProps) {
+  const [width, setWidth] = useState<'desktop' | 'phone'>('desktop')
+  const controls = useRef(new Map<string, HTMLButtonElement>())
+  const request = editing?.request
+  useEffect(() => {
+    if (!request) return
+    const control = controls.current.get(request.id)
+    control?.scrollIntoView?.({ block: 'nearest' })
+    if (request.focus) control?.focus({ preventScroll: true })
+  }, [request])
+
   // Тема кабинета действует только внутри урока, включая кнопки и кольца фокуса плеера.
   const css = learnThemeCss(theme, `.${styles.preview}`)
+  const wrapBlock: LessonPlayerProps['wrapBlock'] =
+    editing &&
+    ((block, player, number) => {
+      const selected = editing.selected === block.id
+      const title = number === undefined ? lessonBlockTitle(block.type) : `Упражнение ${number}`
+      return (
+        // biome-ignore lint/a11y/useKeyWithClickEvents: Тот же выбор доступен кнопкой в обёртке, поля плеера остаются интерактивными.
+        // biome-ignore lint/a11y/noStaticElementInteractions: Клик по содержимому тоже открывает поля блока.
+        <div
+          className={editorStyles.previewBlock}
+          data-selected={selected}
+          onClick={() => editing.onSelect(block.id)}
+        >
+          <Button
+            ref={(element) => {
+              if (element) controls.current.set(block.id, element)
+              else controls.current.delete(block.id)
+            }}
+            size="small"
+            variant="ghost"
+            icon="edit"
+            className={editorStyles.previewSelect}
+            aria-label={`Выбрать в предпросмотре: ${title}`}
+            aria-current={selected ? 'true' : undefined}
+            onClick={(event) => {
+              event.stopPropagation()
+              editing.onSelect(block.id, true)
+            }}
+          >
+            {selected ? `${title} · редактируется` : title}
+          </Button>
+          <div key={block.type === 'exercise' ? stableJson(block.props) : block.id}>{player}</div>
+        </div>
+      )
+    })
   return (
-    <div className={styles.preview}>
-      <style>{css}</style>
-      <LessonPlayer lesson={lesson} />
-    </div>
+    <>
+      {editing && (
+        <div className={editorStyles.previewToolbar}>
+          <h2>Предпросмотр</h2>
+          <SegmentedControl
+            legend="Ширина предпросмотра"
+            hideLegend
+            value={width}
+            options={[
+              { value: 'desktop', label: 'Компьютер' },
+              { value: 'phone', label: 'Телефон' },
+            ]}
+            onChange={setWidth}
+          />
+        </div>
+      )}
+      {editing?.problem && (
+        <InlineAlert tone="warning">
+          Заполните выбранный блок для предпросмотра. {editing.problem}
+        </InlineAlert>
+      )}
+      <div
+        className={`${styles.preview} ${editorStyles.frame}`}
+        data-frame-width={editing ? width : undefined}
+      >
+        <style>{css}</style>
+        <LessonPlayer lesson={lesson} wrapBlock={wrapBlock} titleLevel={2} />
+      </div>
+    </>
   )
 }
