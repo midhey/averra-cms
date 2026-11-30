@@ -1,0 +1,138 @@
+import { expect, test } from '@playwright/test'
+import { urls } from '../urls'
+import { clientIp, separateClientIps } from './client-ip'
+import { waitForMail } from './mailbox'
+
+separateClientIps()
+
+const course = '/learn.html/courses/e2e-english'
+const lesson = `${course}/lessons/locked`
+
+for (const width of [375, 1440]) {
+  test(`покупка, отмена и возврат доступа к курсу при ширине ${width} px`, async ({
+    page: admin,
+    browser,
+  }) => {
+    test.slow()
+    await admin.setViewportSize({ width, height: 900 })
+    const email = `purchase-${width}@e2e.test`
+    const title = `Разговорная практика · ${width}`
+    const site = await admin.request.get('/api/site')
+    expect(site.ok()).toBe(true)
+    const { id: siteId } = await site.json()
+    const sales = `/api/sites/${siteId}/learn/sales`
+    const write = { headers: { origin: urls.admin } }
+    const learner = await browser.newContext({
+      baseURL: urls.admin,
+      extraHTTPHeaders: clientIp(),
+      viewport: { width, height: 895 },
+    })
+    let productId: string | undefined
+    let noJs: Awaited<ReturnType<typeof browser.newContext>> | undefined
+    try {
+      const page = await learner.newPage()
+      await page.goto(lesson)
+      await expect(page.getByText('Урок откроется, когда преподаватель даст доступ.')).toBeVisible()
+      await expect(page.getByRole('button', { name: /^Оплатить/ })).toHaveCount(0)
+
+      await admin.goto('/products')
+      await expect(admin.getByText('Тестовый режим', { exact: true })).toBeVisible()
+      await admin.getByLabel('Путь к оферте').fill('/oferta/')
+      await admin.getByRole('button', { name: 'Сохранить оферту' }).click()
+      await expect(admin.getByRole('button', { name: 'Сохранить оферту' })).toBeDisabled()
+      await admin.getByRole('button', { name: 'Товар', exact: true }).click()
+      await admin.getByLabel('Название товара').fill(title)
+      await admin
+        .getByLabel('Курс', { exact: true })
+        .selectOption({ label: 'Английский для начинающих' })
+      await admin.getByLabel('Что открывает').selectOption('unit')
+      await admin
+        .getByLabel('Юнит', { exact: true })
+        .selectOption({ label: 'Разговорная практика' })
+      await admin.getByLabel('Цена в рублях').fill('1490,50')
+      await admin.getByRole('button', { name: 'Сохранить товар' }).click()
+      await expect(admin.getByRole('button', { name: new RegExp(title) })).toBeVisible()
+      // Id берём из списка через API: тело ответа, пойманного waitForResponse за прокси Vite,
+      // Playwright иногда не отдаёт — тест висел до таймаута и оставлял товар другим сценариям
+      const list = await admin.request.get(`${sales}/products`)
+      expect(list.ok()).toBe(true)
+      const { items } = (await list.json()) as { items: { id: string; title: string }[] }
+      productId = items.find((item) => item.title === title)?.id
+      expect(productId).toBeTruthy()
+
+      await page.goto(course)
+      await page.getByRole('link', { name: 'Выбрать доступ' }).click()
+      await expect(page.getByRole('heading', { name: 'Открыть доступ' })).toBeVisible()
+      await expect(page.getByRole('link', { name: 'условия оферты' })).toHaveAttribute(
+        'href',
+        `${urls.renderer}/oferta/`,
+      )
+      await page.getByRole('link', { name: 'Войти, чтобы оплатить' }).click()
+      await page.getByLabel('Электронная почта').fill(email)
+      await page.getByRole('button', { name: 'Получить код' }).click()
+      const mail = await waitForMail(email, 'Код входа')
+      const code = mail.text.match(/^\d{6}$/m)?.[0]
+      if (!code) throw new Error('В письме нет кода входа')
+      await page.getByLabel('Код из письма').fill(code)
+      await page.getByRole('checkbox', { name: /согласен на обработку/ }).check()
+      await page.getByRole('button', { name: 'Войти по коду' }).click()
+      await page.getByRole('button', { name: /^Оплатить/ }).click()
+      await page.getByRole('link', { name: 'Отменить платёж' }).click()
+      await expect(page.getByRole('heading', { name: 'Платёж отменён' })).toBeVisible()
+      await page.getByRole('link', { name: 'Попробовать снова' }).click()
+
+      await page.getByRole('button', { name: /^Оплатить/ }).click()
+      await expect(page.getByRole('link', { name: 'Подтвердить оплату' })).toBeVisible()
+      // Страница сразу уходит на оплату, и тело ответа POST Playwright уже не отдаёт:
+      // ожидающий платёж ученика берём из продаж в админке
+      const pending = await admin.request.get(`${sales}/payments`, {
+        params: { q: email, status: 'pending' },
+      })
+      expect(pending.ok()).toBe(true)
+      const waiting = (await pending.json()) as { items: { id: string }[] }
+      const paymentId = waiting.items[0]?.id
+      if (!paymentId) throw new Error('Ожидающий платёж не найден в продажах')
+      const returnUrl = `${urls.admin}/pay/${paymentId}`
+      noJs = await browser.newContext({
+        javaScriptEnabled: false,
+        storageState: await learner.storageState(),
+        viewport: { width, height: 895 },
+      })
+      const fallback = await noJs.newPage()
+      await fallback.goto(returnUrl)
+      await expect(
+        fallback.getByRole('heading', { name: 'Ждём подтверждения оплаты' }),
+      ).toBeVisible()
+      await expect(fallback.getByRole('link', { name: 'Обновить статус' })).toBeVisible()
+      await page.getByRole('link', { name: 'Подтвердить оплату' }).click()
+      await expect(page.getByRole('heading', { name: 'Доступ открыт' })).toBeVisible()
+      await expect(fallback.getByRole('heading', { name: 'Доступ открыт' })).toBeVisible({
+        timeout: 12_000,
+      })
+      await expect(fallback.getByRole('link', { name: 'Начать' })).toHaveAttribute(
+        'href',
+        `${urls.admin}${lesson}`,
+      )
+      await page.getByRole('link', { name: 'Начать' }).click()
+      await expect(page.getByText('Текст закрытого задания')).toBeVisible()
+      expect(await page.locator('body').evaluate((el) => el.scrollWidth)).toBeLessThanOrEqual(width)
+
+      await admin.goto(`/sales?paymentId=${paymentId}`)
+      const card = admin.getByRole('region', { name: 'Карточка платежа' })
+      await card.getByLabel('Ссылка на чек').fill('https://receipt.example.test/first')
+      await card.getByRole('button', { name: 'Чек выбит в «Мой налог»' }).click()
+      await expect(card.getByRole('link', { name: 'Открыть чек' })).toBeVisible()
+      await card.getByRole('button', { name: 'Вернуть деньги…' }).click()
+      await admin.getByRole('button', { name: 'Вернуть деньги', exact: true }).click()
+      await expect(card.getByText('Возврат', { exact: true }).first()).toBeVisible()
+      await page.goto(lesson)
+      await expect(page.getByRole('heading', { name: 'Открыть доступ' })).toBeVisible()
+      await expect(page.getByText('Текст закрытого задания')).toHaveCount(0)
+    } finally {
+      await noJs?.close()
+      await learner.close()
+      if (productId) await admin.request.delete(`${sales}/products/${productId}`, write)
+      await admin.request.put(`${sales}/settings`, { ...write, data: { offerPath: null } })
+    }
+  })
+}

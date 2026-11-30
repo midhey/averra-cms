@@ -1,0 +1,434 @@
+import {
+  formatLearnPrice,
+  LearnPaymentStatus,
+  LearnSalesQuery,
+  learnSalesPageSize,
+} from '@averra/schema'
+import { keepPreviousData, useQuery } from '@tanstack/react-query'
+import { Link } from '@tanstack/react-router'
+import { useDeferredValue, useState } from 'react'
+import { Button } from '../ui/Button'
+import { Card } from '../ui/Card'
+import { useConfirm } from '../ui/Confirm'
+import { type Column, DataTable } from '../ui/DataTable'
+import { EmptyState } from '../ui/EmptyState'
+import { Checkbox, Select, TextInput } from '../ui/Field'
+import { InlineAlert } from '../ui/InlineAlert'
+import { PageHeader } from '../ui/PageHeader'
+import { FormActions, formClassName, Screen } from '../ui/Screen'
+import { StatusPill } from '../ui/StatusPill'
+import { usePageTitle } from '../ui/use-page-title'
+import { useSiteId } from '../use-site'
+import { AccessTerm } from './AccessTerm'
+import { LearnWriteError } from './authoring-ui'
+import { useLearnWrite } from './learn-api'
+import { PaymentStatus, paymentStatuses } from './PaymentStatus'
+import styles from './Sales.module.scss'
+import {
+  type PaymentDetail,
+  type PaymentRow,
+  paymentApi,
+  paymentQuery,
+  salesQuery,
+  salesSettingsQuery,
+} from './sales-api'
+
+const date = new Intl.DateTimeFormat('ru-RU', {
+  dateStyle: 'medium',
+  timeStyle: 'short',
+  timeZone: 'UTC',
+})
+const paymentDate = (iso: string) => date.format(new Date(iso))
+const paymentMethods: Record<string, string> = {
+  bank_card: 'Банковская карта',
+  yoo_money: 'ЮMoney',
+  sbp: 'СБП',
+  sberbank: 'СберБанк Онлайн',
+}
+
+const columns: Column<PaymentRow>[] = [
+  {
+    key: 'date',
+    header: 'Дата',
+    cell: ({ createdAt }) => <time dateTime={createdAt}>{paymentDate(createdAt)}</time>,
+  },
+  {
+    key: 'student',
+    header: 'Ученик',
+    wrap: 'anywhere',
+    cell: ({ student }) =>
+      student ? (
+        <span className={styles.record}>
+          <strong>{student.name || 'Без имени'}</strong>
+          <span className={styles.muted}>{student.email}</span>
+        </span>
+      ) : (
+        'Аккаунт удалён'
+      ),
+  },
+  {
+    key: 'product',
+    header: 'Товар',
+    wrap: 'anywhere',
+    cell: ({ id, title }) => (
+      <Link to="/sales" search={{ paymentId: id }} aria-label={`Открыть платёж: ${title}`}>
+        {title}
+      </Link>
+    ),
+  },
+  {
+    key: 'amount',
+    header: 'Сумма',
+    align: 'end',
+    cell: ({ priceKopecks }) => formatLearnPrice(priceKopecks),
+  },
+  {
+    key: 'status',
+    header: 'Статус',
+    cell: (row) => (
+      <div className={styles.row}>
+        <PaymentStatus status={row.status} refundStatus={row.refundStatus} />
+        {row.status === 'succeeded' && !row.receiptRegisteredAt && (
+          <StatusPill tone="warning">Без чека</StatusPill>
+        )}
+        {row.test && <StatusPill tone="neutral">Тест</StatusPill>}
+      </div>
+    ),
+  },
+]
+
+export function SalesScreen({ paymentId }: { paymentId?: string }) {
+  const siteId = useSiteId()
+  const [filters, setFilters] = useState(() => LearnSalesQuery.parse({}))
+  const deferred = useDeferredValue(filters)
+  const settings = useQuery(salesSettingsQuery(siteId))
+  const sales = useQuery({
+    ...salesQuery(siteId, deferred),
+    enabled: Boolean(settings.data?.enabled),
+    placeholderData: keepPreviousData,
+  })
+  const total = sales.data?.total ?? 0
+  const { summary } = sales.data ?? {}
+  usePageTitle('Продажи')
+  return (
+    <Screen>
+      <PageHeader
+        title="Продажи"
+        meta="Платежи, доступ к материалам, чеки и возвраты."
+        actions={
+          settings.data?.enabled && (
+            <Select
+              label="Период"
+              value={filters.period}
+              onChange={(event) => {
+                const result = LearnSalesQuery.shape.period.safeParse(event.target.value)
+                if (result.success) setFilters({ ...filters, period: result.data, offset: 0 })
+              }}
+            >
+              <option value="month">Этот месяц</option>
+              <option value="previous">Прошлый месяц</option>
+              <option value="all">Всё время</option>
+            </Select>
+          )
+        }
+      />
+      <LearnWriteError error={settings.error ?? sales.error} />
+      {settings.data?.enabled === false && (
+        <InlineAlert tone="info" title="Продажи выключены">
+          Параметры подключения доступны в разделе <Link to="/products">Товары</Link>.
+        </InlineAlert>
+      )}
+      {(settings.isPending || (settings.data?.enabled && sales.isPending)) && (
+        <p role="status">Загружаем платежи…</p>
+      )}
+      {summary && (
+        <div className={styles.stats}>
+          <SaleStat label="Получено" value={formatLearnPrice(summary.received)} />
+          <SaleStat label="Оплат" value={summary.paid} />
+          <SaleStat label="Возвраты" value={formatLearnPrice(summary.refunds)} />
+          <SaleStat label="Без чека" value={summary.withoutReceipt} />
+        </div>
+      )}
+      {settings.data?.enabled && (
+        <div className={styles.panes} data-detail={Boolean(paymentId) || undefined}>
+          <Card as="section" aria-label="Платежи" className={styles.panel}>
+            <h2>Платежи</h2>
+            <div className={styles.filters}>
+              <TextInput
+                label="Поиск платежей"
+                hideLabel
+                type="search"
+                icon="search"
+                placeholder="Почта, имя или товар"
+                maxLength={254}
+                value={filters.q ?? ''}
+                onChange={(event) => setFilters({ ...filters, q: event.target.value, offset: 0 })}
+              />
+              <Select
+                label="Статус"
+                hideLabel
+                value={filters.status ?? ''}
+                onChange={(event) => {
+                  const status = LearnPaymentStatus.safeParse(event.target.value).data
+                  setFilters({ ...filters, status, offset: 0 })
+                }}
+              >
+                <option value="">Все статусы</option>
+                {LearnPaymentStatus.options.map((status) => (
+                  <option key={status} value={status}>
+                    {paymentStatuses[status]}
+                  </option>
+                ))}
+              </Select>
+              <Checkbox
+                label="Без чека"
+                checked={filters.withoutReceipt === 'true'}
+                onChange={(event) =>
+                  setFilters({
+                    ...filters,
+                    withoutReceipt: event.target.checked ? 'true' : 'false',
+                    offset: 0,
+                  })
+                }
+              />
+            </div>
+            {sales.data && (
+              <DataTable
+                caption="Платежи"
+                columns={columns}
+                rows={sales.data.items}
+                rowKey={({ id }) => id}
+                currentRowKey={paymentId}
+                compact
+                minWidth="39rem"
+                empty={
+                  <EmptyState icon="status" title="Платежи не найдены" headingLevel={3}>
+                    Проверьте период и фильтры.
+                  </EmptyState>
+                }
+              />
+            )}
+            {(total > learnSalesPageSize || deferred.offset > 0) && (
+              <div className={`${styles.row} ${styles.pagination}`}>
+                <Button
+                  size="small"
+                  disabled={deferred.offset === 0 || sales.isPlaceholderData}
+                  onClick={() =>
+                    setFilters({
+                      ...filters,
+                      offset: Math.max(0, deferred.offset - learnSalesPageSize),
+                    })
+                  }
+                >
+                  Назад
+                </Button>
+                <span>
+                  {Math.min(deferred.offset + 1, total)}–
+                  {Math.min(deferred.offset + learnSalesPageSize, total)} из {total}
+                </span>
+                <Button
+                  size="small"
+                  disabled={
+                    deferred.offset + learnSalesPageSize >= total || sales.isPlaceholderData
+                  }
+                  onClick={() =>
+                    setFilters({ ...filters, offset: deferred.offset + learnSalesPageSize })
+                  }
+                >
+                  Дальше
+                </Button>
+              </div>
+            )}
+          </Card>
+          {paymentId && (
+            <SelectedPayment
+              key={paymentId}
+              siteId={siteId}
+              paymentId={paymentId}
+              provider={settings.data.provider}
+              providerId={settings.data.providerId}
+            />
+          )}
+        </div>
+      )}
+    </Screen>
+  )
+}
+
+function SaleStat({ label, value }: { label: string; value: string | number }) {
+  return (
+    <Card>
+      <span className={styles.statLabel}>{label}</span>
+      <strong className={styles.statValue}>{value}</strong>
+    </Card>
+  )
+}
+
+function SelectedPayment({
+  siteId,
+  paymentId,
+  provider,
+  providerId,
+}: {
+  siteId: string
+  paymentId: string
+  provider: string
+  providerId: string
+}) {
+  const payment = useQuery(paymentQuery(siteId, paymentId))
+  return (
+    <Card as="section" className={styles.panel} aria-label="Карточка платежа">
+      <div className={styles.row}>
+        <h2>Платёж</h2>
+        <Link to="/sales">Закрыть</Link>
+      </div>
+      {payment.isPending && <p role="status">Загружаем платёж…</p>}
+      <LearnWriteError error={payment.error} />
+      {payment.data && (
+        <PaymentCard
+          siteId={siteId}
+          data={payment.data}
+          provider={payment.data.provider === providerId ? provider : payment.data.provider}
+        />
+      )}
+    </Card>
+  )
+}
+
+function PaymentCard({
+  siteId,
+  data,
+  provider,
+}: {
+  siteId: string
+  data: PaymentDetail
+  provider: string
+}) {
+  const [url, setUrl] = useState(data.receiptUrl ?? '')
+  const receipt = useLearnWrite(siteId)
+  const refund = useLearnWrite(siteId)
+  const confirm = useConfirm()
+  const param = { siteId, paymentId: data.id }
+  const amount = formatLearnPrice(data.priceKopecks)
+  const target = [data.course, data.module, data.unit].filter(Boolean).join(' · ')
+
+  async function askRefund() {
+    if (
+      data.refundStatus === 'pending' ||
+      (await confirm({
+        title: 'Вернуть деньги?',
+        description: `Провайдер вернёт ${amount}. Срок купленного доступа будет пересчитан. Чек в «Мой налог» нужно аннулировать вручную.`,
+        confirmLabel: 'Вернуть деньги',
+      }))
+    )
+      refund.mutate(() => paymentApi.refund.$post({ param }))
+  }
+
+  return (
+    <>
+      <div className={styles.row}>
+        <strong>{amount}</strong>
+        <PaymentStatus status={data.status} refundStatus={data.refundStatus} />
+        {data.test && <StatusPill tone="neutral">Тестовый платёж</StatusPill>}
+      </div>
+      <dl className={styles.details}>
+        <dt>Товар</dt>
+        <dd>{data.title}</dd>
+        <dt>Ученик</dt>
+        <dd>
+          {data.student ? (
+            <Link to="/students/$studentId" params={{ studentId: data.student.id }}>
+              {data.student.email}
+            </Link>
+          ) : (
+            'Аккаунт удалён'
+          )}
+        </dd>
+        <dt>Способ оплаты</dt>
+        <dd>{data.method ? (paymentMethods[data.method] ?? data.method) : '—'}</dd>
+        <dt>ID {provider}</dt>
+        <dd>{data.providerPaymentId ? <code>{data.providerPaymentId}</code> : '—'}</dd>
+        {data.refundedAt && (
+          <>
+            <dt>Возврат</dt>
+            <dd>{paymentDate(data.refundedAt)}</dd>
+          </>
+        )}
+        <dt>Доступ</dt>
+        <dd>
+          {data.access ? (
+            <>
+              {target || data.title} · Оплата <AccessTerm expiresAt={data.access.expiresAt} />
+            </>
+          ) : (
+            '—'
+          )}
+        </dd>
+        {data.cancellationReason && (
+          <>
+            <dt>Причина отмены</dt>
+            <dd>{data.cancellationReason}</dd>
+          </>
+        )}
+      </dl>
+      {data.receiptRegisteredAt && (
+        <p>
+          Чек выбит в «Мой налог» · {paymentDate(data.receiptRegisteredAt)}
+          {data.receiptMarkedBy && ` · ${data.receiptMarkedBy}`}
+          {data.receiptUrl && (
+            <>
+              {' '}
+              ·{' '}
+              <a href={data.receiptUrl} target="_blank" rel="noreferrer">
+                Открыть чек
+              </a>
+            </>
+          )}
+        </p>
+      )}
+      {data.status === 'succeeded' && (
+        <>
+          <form
+            className={formClassName}
+            onSubmit={(event) => {
+              event.preventDefault()
+              receipt.mutate(() =>
+                paymentApi.receipt.$put({ param, json: { url: url.trim() || null } }),
+              )
+            }}
+          >
+            <TextInput
+              label="Ссылка на чек"
+              type="url"
+              maxLength={2048}
+              value={url}
+              hint="Необязательно."
+              onChange={(event) => setUrl(event.target.value)}
+            />
+            <FormActions>
+              <Button type="submit" loading={receipt.isPending}>
+                {data.receiptRegisteredAt ? 'Сохранить ссылку на чек' : 'Чек выбит в «Мой налог»'}
+              </Button>
+            </FormActions>
+          </form>
+          <LearnWriteError error={receipt.error ?? refund.error} />
+          {data.refundStatus === 'canceled' && (
+            <p role="status">Провайдер отклонил возврат. Можно повторить.</p>
+          )}
+          <div className={styles.row}>
+            <Button
+              variant={data.refundStatus === 'pending' ? 'secondary' : 'danger'}
+              loading={refund.isPending}
+              onClick={() => void askRefund()}
+            >
+              {data.refundStatus === 'pending' ? 'Проверить возврат' : 'Вернуть деньги…'}
+            </Button>
+          </div>
+        </>
+      )}
+      {(data.status === 'succeeded' || data.status === 'refunded') && (
+        <p className={styles.muted}>При возврате чек в «Мой налог» нужно аннулировать вручную.</p>
+      )}
+    </>
+  )
+}

@@ -17,7 +17,7 @@ const problem = (error: unknown) =>
     ? error.message
     : 'Не удалось связаться с кабинетом. Проверьте подключение и повторите попытку.'
 
-export function LoginPage() {
+export function LoginPage({ next }: { next?: string }) {
   usePageTitle('Вход в кабинет')
   const { data, isPending, isError } = useQuery(learnQueries.theme)
   const { studentId } = useStudent()
@@ -29,6 +29,8 @@ export function LoginPage() {
   const [sent, setSent] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const returnPath =
+    next && (import.meta.env.DEV && !next.startsWith('/pay/') ? `/learn.html${next}` : next)
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -41,7 +43,8 @@ export function LoginPage() {
       } else {
         const profile = await learnAccount.verifyCode({ email, code, name, consent })
         studentStore.open(profile.id)
-        await navigate({ to: '/profile' })
+        if (returnPath) window.location.assign(returnPath)
+        else await navigate({ to: '/profile' })
       }
     } catch (error) {
       setError(problem(error))
@@ -54,7 +57,11 @@ export function LoginPage() {
     <section className={styles.panel}>
       <h1>Вход в кабинет</h1>
       {studentId ? (
-        <LearnLink to="/profile">Открыть аккаунт</LearnLink>
+        returnPath ? (
+          <a href={returnPath}>Продолжить</a>
+        ) : (
+          <LearnLink to="/profile">Открыть аккаунт</LearnLink>
+        )
       ) : isPending ? (
         <Pending />
       ) : isError || !data?.account ? (

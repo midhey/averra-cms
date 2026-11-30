@@ -47,7 +47,18 @@ const progress = createRoute({
   path: 'progress',
   component: ProgressPage,
 })
-const login = createRoute({ getParentRoute: () => root, path: 'login', component: LoginPage })
+const login = createRoute({
+  getParentRoute: () => root,
+  path: 'login',
+  validateSearch: ({ next }: Record<string, unknown>): { next?: string } => ({
+    next:
+      typeof next === 'string' &&
+      /^\/(?:pay\/[0-9a-fA-F-]{36}|courses\/[a-z0-9-]+\/lessons\/[a-z0-9-]+)$/.test(next)
+        ? next
+        : undefined,
+  }),
+  component: (): ReactElement => <LoginPage next={login.useSearch<LearnRouter>().next} />,
+})
 const profile = createRoute({ getParentRoute: () => root, path: 'profile', component: ProfilePage })
 
 export const router = createRouter({

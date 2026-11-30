@@ -7,6 +7,7 @@ import { useCourse } from './CoursePage'
 import { dayKey } from './dates'
 import styles from './learn.module.scss'
 import { LearnLink, tutorFormUrl } from './navigation'
+import { offersForUnit, PurchasePanel } from './PurchasePanel'
 import { completeLesson, lessonIsOpen } from './progress'
 import { studentStore, useStudent } from './student-store'
 import { LoadFailure, LockIcon, Meter, NotFound, Pending, usePageTitle } from './View'
@@ -15,6 +16,9 @@ export function LessonPage({ id }: { id: string }) {
   const course = useCourse()
   const { studentId } = useStudent()
   const { data: site } = useQuery(learnQueries.theme)
+  const { data: products } = useQuery(
+    learnQueries.products(course.slug, Boolean(site?.salesEnabled)),
+  )
   const unitIndex = course.units.findIndex((unit) => unit.lessons.some((entry) => entry.id === id))
   const unit = course.units[unitIndex]
   const lessonIndex = unit?.lessons.findIndex((entry) => entry.id === id) ?? -1
@@ -31,6 +35,19 @@ export function LessonPage({ id }: { id: string }) {
     (lesson.error instanceof LearnRequestError && lesson.error.status === 403)
   const tutor = tutorFormUrl(course.tutorFormPath, site?.siteUrl)
   if (locked) {
+    if (unit && products && offersForUnit(products, unit).length)
+      return (
+        <>
+          <LessonTop course={course} />
+          <PurchasePanel
+            course={course}
+            products={products}
+            unit={unit}
+            lessonId={id}
+            tutor={tutor}
+          />
+        </>
+      )
     return (
       <>
         <LessonTop course={course} />
@@ -48,7 +65,7 @@ export function LessonPage({ id }: { id: string }) {
             )}
             {tutor && (
               <a className={styles.primary} href={tutor}>
-                Записаться на занятие <Icon name="external" />
+                Попросить доступ у преподавателя <Icon name="external" />
               </a>
             )}
           </div>

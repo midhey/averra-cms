@@ -1,0 +1,170 @@
+import { formatLearnPrice, Uuid } from '@averra/schema'
+import { and, eq } from 'drizzle-orm'
+import type { Db } from '../../db/client'
+import { learnPayments, learnStudents, siteMembers, sites, users } from '../../db/schema'
+import { enqueueMail, type Tx } from '../../mail/outbox'
+import { toMailLine } from '../../mail/templates/line'
+import { ownerTargets } from '../../notifications/notify'
+import type { RemotePayment, RemoteRefund } from '../../payments/provider'
+import { grantPaymentAccess, type Payment, rollbackPaymentAccess } from './payment-access'
+
+export type PaymentEffects = { wake: () => void; adminUrl?: string; log: (message: string) => void }
+const paymentIs = (key: Pick<Payment, 'siteId' | 'id'>) =>
+  and(eq(learnPayments.siteId, key.siteId), eq(learnPayments.id, key.id))
+
+export async function lockStudent(tx: Tx, siteId: string, studentId: string) {
+  const [student] = await tx
+    .select({ id: learnStudents.id, email: learnStudents.email })
+    .from(learnStudents)
+    .where(and(eq(learnStudents.siteId, siteId), eq(learnStudents.id, studentId)))
+    .for('update')
+  return student
+}
+
+// Платежи на одну цель делят выдачу. Блокировка ученика сериализует их и совпадает с порядком
+// блокировок при удалении аккаунта, когда база отвязывает от него платежи.
+export async function lockPayment(tx: Tx, key: Pick<Payment, 'siteId' | 'id' | 'studentId'>) {
+  if (key.studentId) await lockStudent(tx, key.siteId, key.studentId)
+  const [payment] = await tx.select().from(learnPayments).where(paymentIs(key)).for('update')
+  return payment
+}
+
+export const paymentAmount = ({ priceKopecks, currency }: Payment) => ({
+  kopecks: priceKopecks,
+  currency,
+})
+const sameAmount = (payment: Payment, amount: RemotePayment['amount']) =>
+  amount.kopecks === payment.priceKopecks && amount.currency === payment.currency
+
+export function matchesRemote(payment: Payment, remote: RemotePayment) {
+  return (
+    Uuid().safeParse(remote.paymentId).data === payment.id &&
+    (!payment.providerPaymentId || payment.providerPaymentId === remote.id) &&
+    sameAmount(payment, remote.amount)
+  )
+}
+
+async function record(tx: Tx, payment: Payment, patch: Partial<Payment>) {
+  const [row] = await tx.update(learnPayments).set(patch).where(paymentIs(payment)).returning()
+  if (!row) throw new Error('Состояние платежа не записано')
+  return row
+}
+
+async function queuePaymentMail(
+  tx: Tx,
+  effects: PaymentEffects,
+  payment: Payment,
+  now: Date,
+  access?: { expiresAt: Date | null },
+) {
+  const { siteId, studentId } = payment
+  const [site] = await tx.select({ name: sites.name }).from(sites).where(eq(sites.id, siteId))
+  const [student] = studentId
+    ? await tx
+        .select({ email: learnStudents.email })
+        .from(learnStudents)
+        .where(and(eq(learnStudents.id, studentId), eq(learnStudents.siteId, siteId)))
+    : []
+  const sale = payment.status === 'succeeded'
+  const term = access
+    ? access.expiresAt
+      ? `Доступ открыт до ${new Intl.DateTimeFormat('ru-RU', { dateStyle: 'long', timeZone: 'UTC' }).format(access.expiresAt)}.`
+      : 'Доступ открыт бессрочно.'
+    : 'Срок доступа можно проверить в кабинете.'
+  const data = {
+    siteName: toMailLine(site?.name ?? '', 80, 'Кабинет ученика'),
+    product: toMailLine(payment.title, 128, 'Доступ к курсу'),
+    amount: formatLearnPrice(payment.priceKopecks),
+    term,
+  }
+  if (student)
+    await enqueueMail(
+      tx,
+      {
+        template: sale ? 'learn-access-paid' : 'learn-refund',
+        siteId,
+        to: student.email,
+        data: { ...data, url: payment.returnUrl },
+      },
+      now,
+    )
+  if (!sale) return
+  const owners = await ownerTargets(tx)
+  const admins = await tx
+    .select({ email: users.email })
+    .from(siteMembers)
+    .innerJoin(users, eq(users.id, siteMembers.userId))
+    .where(and(eq(siteMembers.siteId, siteId), eq(siteMembers.role, 'client')))
+  const url = effects.adminUrl
+    ? new URL(`/sales?paymentId=${payment.id}`, effects.adminUrl).href
+    : payment.returnUrl
+  for (const to of new Set([
+    ...owners.map(({ address }) => address),
+    ...admins.map(({ email }) => email),
+  ])) {
+    await enqueueMail(tx, { template: 'learn-sale', siteId, to, data: { ...data, url } }, now)
+  }
+}
+
+export function paymentState(db: Db, effects: PaymentEffects, provider: string) {
+  return async function apply(
+    key: Payment,
+    observation: { remote?: RemotePayment; refund?: RemoteRefund; requestId?: string },
+  ) {
+    const { remote, refund, requestId } = observation
+    const result = await db.transaction(async (tx) => {
+      let payment = await lockPayment(tx, key)
+      if (!payment || payment.provider !== provider) return undefined
+      if (remote && !matchesRemote(payment, remote)) return undefined
+      if (
+        refund &&
+        (refund.providerPaymentId !== (payment.providerPaymentId ?? remote?.id) ||
+          !sameAmount(payment, refund.amount) ||
+          (requestId && requestId !== payment.refundId))
+      )
+        return undefined
+
+      const now = new Date()
+      let mailQueued = false
+      if (remote && payment.status === 'pending') {
+        const access =
+          remote.status === 'succeeded' ? await grantPaymentAccess(tx, payment, now) : undefined
+        payment = await record(tx, payment, {
+          providerPaymentId: remote.id,
+          status: remote.status,
+          confirmationUrl:
+            remote.status === 'pending'
+              ? (remote.confirmationUrl ?? payment.confirmationUrl)
+              : null,
+          test: remote.test ?? payment.test,
+          method: remote.method ?? payment.method,
+          cancellationReason: remote.status === 'canceled' ? remote.cancellationReason : null,
+          paidAt: remote.status === 'succeeded' ? now : null,
+          accessId: access?.accessId,
+          accessExpiresBefore: access?.accessExpiresBefore,
+        })
+        if (payment.status === 'succeeded' && refund?.status !== 'succeeded') {
+          await queuePaymentMail(tx, effects, payment, now, access)
+          mailQueued = true
+        }
+      }
+
+      if (refund && payment.status === 'succeeded') {
+        const complete = refund.status === 'succeeded'
+        payment = await record(tx, payment, {
+          providerRefundId: refund.id,
+          refundStatus: refund.status === 'succeeded' ? null : refund.status,
+          ...(complete && { status: 'refunded', refundedAt: now }),
+        })
+        if (complete) {
+          await rollbackPaymentAccess(tx, payment)
+          await queuePaymentMail(tx, effects, payment, now)
+          mailQueued = true
+        }
+      }
+      return { payment, mailQueued }
+    })
+    if (result?.mailQueued) effects.wake()
+    return result?.payment
+  }
+}

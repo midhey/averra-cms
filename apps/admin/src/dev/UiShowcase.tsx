@@ -34,6 +34,7 @@ import { LearnAccessLabel, LearnStatus, LessonStatus } from '../learn/authoring-
 import { UnitAccessSwitch } from '../learn/CourseTree'
 import { LessonEditor } from '../learn/LessonEditor'
 import { LessonPreview } from '../learn/LessonPreview'
+import { PaymentStatus } from '../learn/PaymentStatus'
 import { PlacementBankSummary } from '../learn/PlacementBankSummary'
 import { MailTemplateEditor } from '../mail/MailTemplateEditor'
 import { MediaCard } from '../media/MediaCard'
@@ -823,6 +824,12 @@ export function UiShowcase() {
             <AccessTerm expiresAt={null} />
             <AccessTerm expiresAt="2026-11-30T12:00:00Z" now={Date.parse('2026-11-29')} />
             <AccessTerm expiresAt="2026-11-28T12:00:00Z" now={Date.parse('2026-11-29')} />
+            <PaymentStatus status="pending" />
+            <PaymentStatus status="succeeded" />
+            <PaymentStatus status="canceled" />
+            <PaymentStatus status="succeeded" refundStatus="pending" />
+            <PaymentStatus status="refunded" />
+            <StatusPill tone="warning">Без чека</StatusPill>
           </div>
           <div className={styles.row}>
             <StatusPill tone="success" appearance="dot">

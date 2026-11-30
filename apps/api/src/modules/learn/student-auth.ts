@@ -3,12 +3,13 @@ import { betterAuth } from 'better-auth'
 import { drizzleAdapter } from 'better-auth/adapters/drizzle'
 import { APIError } from 'better-auth/api'
 import { emailOTP } from 'better-auth/plugins/email-otp'
-import { and, eq, inArray, isNull, lt, or } from 'drizzle-orm'
+import { and, eq, inArray, isNotNull, isNull, lt, or } from 'drizzle-orm'
 import { hashVerificationIdentifier } from '../../auth/password-reset'
 import type { Db } from '../../db/client'
 import {
   learnAccounts,
   learnInvitations,
+  learnPayments,
   learnSessions,
   learnStudents,
   learnVerifications,
@@ -116,7 +117,9 @@ export function createLearnAuth(db: Db, { origin, loginUrl, secure, secret }: Le
             attributes: {
               secure,
               sameSite: 'strict',
-              path: secure ? '/' : '/api/learn/app',
+              // Path=/ и в разработке: страницу после оплаты /pay/<id> браузер иначе открывает
+              // без входа ученика, а на сервере путь и так «/» (этого требует имя __Host-)
+              path: '/',
             },
           },
         },
@@ -280,6 +283,23 @@ export async function deleteLearnStudent(db: Db, siteId: string, studentId: stri
       .where(and(eq(learnStudents.id, studentId), eq(learnStudents.siteId, siteId)))
     if (!student) return false
     await lockLearnEmail(tx, student.email)
+    const [account] = await tx
+      .select({ id: learnStudents.id })
+      .from(learnStudents)
+      .where(and(eq(learnStudents.id, studentId), eq(learnStudents.siteId, siteId)))
+      .for('update')
+    if (!account) return false
+    // Ссылка на чек может раскрывать данные ученика даже после отвязки платежа от аккаунта.
+    await tx
+      .update(learnPayments)
+      .set({ receiptUrl: null })
+      .where(
+        and(
+          eq(learnPayments.studentId, studentId),
+          eq(learnPayments.siteId, siteId),
+          isNotNull(learnPayments.receiptUrl),
+        ),
+      )
     const [removed] = await tx
       .delete(learnStudents)
       .where(eq(learnStudents.id, studentId))
@@ -297,7 +317,12 @@ export async function deleteLearnStudent(db: Db, siteId: string, studentId: stri
         and(
           eq(mailOutbox.siteId, siteId),
           eq(mailOutbox.recipient, student.email),
-          inArray(mailOutbox.template, ['learn-login', 'learn-invitation']),
+          inArray(mailOutbox.template, [
+            'learn-login',
+            'learn-invitation',
+            'learn-access-paid',
+            'learn-refund',
+          ]),
         ),
       )
     return true

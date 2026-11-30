@@ -1,7 +1,10 @@
 import { fileURLToPath } from 'node:url'
 import { expect, type Page, test } from '@playwright/test'
 import { ownerStateFile, urls } from '../urls'
+import { clientIp, separateClientIps } from './client-ip'
 import { waitForMail } from './mailbox'
+
+separateClientIps()
 
 test.use({ storageState: { cookies: [], origins: [] } })
 
@@ -43,7 +46,7 @@ test('прогресс ученика виден на втором устрой�
     })
     .toBe(1)
 
-  const device = await browser.newContext({ baseURL: urls.admin })
+  const device = await browser.newContext({ baseURL: urls.admin, extraHTTPHeaders: clientIp() })
   const owner = await browser.newContext({
     baseURL: urls.admin,
     storageState: fileURLToPath(ownerStateFile),

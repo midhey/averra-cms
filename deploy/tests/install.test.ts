@@ -1040,6 +1040,8 @@ describe('домен кабинета ученика', () => {
     expect(block).toContain("frame-ancestors 'none'")
     expect(block).toContain('@otherApi path /api /api/*')
     expect(block).toMatch(/handle @otherApi \{\s*respond 404/)
+    expect(block).toContain('rewrite @payPage /api/learn/app/payments/{re.learn_return.1}/page')
+    expect(block).toContain('|payments(?:/[0-9a-fA-F-]{36}(?:/page)?)?)$')
     expect(block).toContain(
       'path_regexp ^/api/learn/app/(?:me/(?:state|sync|export|logout|account)|courses/',
     )
@@ -1077,6 +1079,8 @@ describe('домен кабинета ученика', () => {
       expect(text).toContain(`LEARN_ENABLED: \${LEARN_ENABLED:-false}`)
       expect(text).toContain(`LEARN_DOMAIN: \${LEARN_DOMAIN:-}`)
       expect(text).toContain(`LEARN_DOMAIN: \${LEARN_DOMAIN:-http://learn-none.invalid}`)
+      expect(text).toContain(`YOOKASSA_SHOP_ID: \${YOOKASSA_SHOP_ID:-}`)
+      expect(text).toContain(`YOOKASSA_SECRET_KEY: \${YOOKASSA_SECRET_KEY:-}`)
     }
   })
 })

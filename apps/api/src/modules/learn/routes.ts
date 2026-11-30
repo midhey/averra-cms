@@ -30,7 +30,13 @@ import { learnRepo } from './repo'
 import type { LearnAuth } from './student-auth'
 import { learnPolicyUrl } from './student-routes'
 
-export function learnAppRoutes(db: Db, storage: MediaStorage, auth?: LearnAuth, siteUrl?: string) {
+export function learnAppRoutes(
+  db: Db,
+  storage: MediaStorage,
+  auth?: LearnAuth,
+  siteUrl?: string,
+  salesEnabled = false,
+) {
   const learn = learnRepo(db)
   const sites = sitesRepo(db)
   const media = mediaRepo(db)
@@ -71,6 +77,7 @@ export function learnAppRoutes(db: Db, storage: MediaStorage, auth?: LearnAuth, 
             ? { phone, email, address, socials: socialLinks([...new Set(socials)]) }
             : null,
           account: auth ? { policyUrl: learnPolicyUrl(site, siteUrl) } : null,
+          ...(salesEnabled && { salesEnabled: true }),
         },
         200,
       )

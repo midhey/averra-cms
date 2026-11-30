@@ -99,6 +99,7 @@ const permissions = {
   'learn.lesson.publish': ['owner', 'client', 'editor'],
   'learn.delete': ['owner', 'client'],
   'learn.students': ['owner', 'client'],
+  'learn.sales': ['owner', 'client'],
   // Вид шапки и подвала: раскладка, липкость, линия, форма и наведение кнопки, меню на телефоне,
   // фон подвала, шрифт его текста. Это фирменный стиль, как тема: одна правка меняет каждую
   // страницу, а проверка контраста не ловит «некрасиво». Тексты, ссылки и логотип (header.edit)
@@ -138,6 +139,7 @@ export type Permission = keyof typeof permissions
  */
 export const personalData: ReadonlySet<Permission> = new Set([
   'learn.students',
+  'learn.sales',
   'leads.read',
   'leads.manage',
   'leads.settings',
@@ -243,6 +245,7 @@ export const forbiddenMessages: Record<Permission, string> = {
   'learn.lesson.publish': 'Уроки публикуют участники сайта',
   'learn.delete': 'Юниты и уроки удаляют владелец и администратор сайта',
   'learn.students': 'Данные учеников доступны владельцу и администратору сайта',
+  'learn.sales': 'Продажи доступны владельцу и администратору сайта',
   'page.create': 'Создавать страницы этого сайта нельзя',
   'page.publish': 'Публиковать на этом сайте нельзя',
   'page.delete': 'Удалять страницы этого сайта нельзя',

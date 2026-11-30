@@ -181,14 +181,19 @@
 	@disabled host learn-none.invalid
 	@otherApi path /api /api/*
 	@learnFiles path /learn.html /learn-sw.js /learn.webmanifest /learn-icon-192.png /learn-icon-512.png
+	@payPage {
+		method GET HEAD
+		path_regexp learn_return ^/pay/([0-9a-fA-F-]{36})$
+	}
 	@learnerCookie {
-		path_regexp ^/api/learn/app/(?:me/(?:state|sync|export|logout|account)|courses/[a-z0-9-]+(?:/lessons/[a-z0-9-]+)?)$
+		path_regexp ^/api/learn/app/(?:me/(?:state|sync|export|logout|account)|courses/[a-z0-9-]+(?:/lessons/[a-z0-9-]+)?|payments(?:/[0-9a-fA-F-]{36}(?:/page)?)?)$
 		header_regexp learn_student Cookie `(?:^|;[ \t]*)(__Host-averra_learn_session=[a-zA-Z0-9.%_~+/=-]+)(?:;|$)`
 	}
 	@hasLearnerCookie vars_regexp learn_cookie .+
 	@learnCookieWrites path /api/learn/app/auth/verify /api/learn/app/me/logout /api/learn/app/me/account
 	route {
 		respond @disabled 404
+		rewrite @payPage /api/learn/app/payments/{re.learn_return.1}/page
 		# Сохраняем одну cookie по точному имени, даже если браузер прислал другие.
 		vars @learnerCookie learn_cookie {re.learn_student.1}
 		request_header -Cookie

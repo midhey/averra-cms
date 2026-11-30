@@ -1,4 +1,7 @@
 import { expect, test } from '@playwright/test'
+import { separateClientIps } from './client-ip'
+
+separateClientIps()
 
 test.use({ storageState: { cookies: [], origins: [] } })
 

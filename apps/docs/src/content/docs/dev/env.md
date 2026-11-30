@@ -44,6 +44,8 @@ sidebar:
 | `LEARN_ENABLED` | `false` | `true` включает маршруты [Averra Learn](/averra-cms/learn/). Миграции таблиц курсов применяются в обоих режимах |
 | `LEARN_DOMAIN` | — | Необязательное имя домена [кабинета ученика](/averra-cms/learn/cabinet/), например `learn.example.ru`, без схемы и порта. Установщик сохраняет его и включает `LEARN_ENABLED` |
 | `LEARN_ATTEMPT_RETENTION_DAYS` | `180` | Сколько дней хранить ответы на упражнения Learn, от 7 до 1825. Пустое значение даёт срок по умолчанию |
+| `YOOKASSA_SHOP_ID` | — | ID магазина для [платежей Learn](/averra-cms/learn/payments/). Задаётся вместе с секретным ключом |
+| `YOOKASSA_SECRET_KEY` | — | Секретный ключ магазина. Хранится в `.env` сервера. Продажи доступны при включённом Learn и заданной паре ключей |
 
 На сервере переменные модуля можно передать сервису `api` через `compose.override.yaml`.
 

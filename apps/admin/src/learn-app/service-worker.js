@@ -104,6 +104,8 @@ self.addEventListener('fetch', (event) => {
   const { request } = event
   const { origin, pathname, search } = new URL(request.url)
   if (request.method !== 'GET' || origin !== self.location.origin) return
+  // Статус платежа проверяется с сессией на сервере, даже при навигации из офлайн-кабинета.
+  if (pathname.startsWith('/pay/')) return
   if (pathname === '/api' || pathname.startsWith('/api/')) {
     if (request.credentials === 'omit' && !search && publicRead.test(pathname)) {
       event.respondWith(publicData(request, pathname))

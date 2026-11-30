@@ -315,6 +315,26 @@ no-store`, `Referrer-Policy: no-referrer`, публичный снимок та�
 | `POST /api/notifications/service/test` | тестовое уведомление служебным получателям |
 | `GET /api/notifications/outbox` | последние 50 сообщений очереди уведомлений без данных, с подписью события (`title`) |
 
+## Продажи курсов
+
+| Запрос | Что делает |
+|---|---|
+| `GET /api/learn/app/courses/:slug/products` | Видимые товары опубликованного курса и ссылка на оферту. `?unit=<ключ>` оставляет товары, которые открывают указанный юнит. Чтение доступно без входа |
+| `POST /api/learn/app/payments` | `{ productId }` → собственный платёж ученика, статус и адрес страницы оплаты. Требует ученической сессии, `Origin` кабинета и настроенной оферты |
+| `GET /api/learn/app/payments/:paymentId` | Статус своего платежа и срок доступа. Ожидающий платёж сверяется с провайдером не чаще раза в пять секунд |
+| `GET /api/learn/app/payments/:paymentId/page` | HTML-страница собственного платежа. На домене кабинета Caddy направляет сюда `/pay/:paymentId` |
+| `POST /api/learn/app/payments/notify/yookassa` | Уведомление без входа. API проверяет объект у провайдера. Неизвестная операция получает 200, временная ошибка — 500 для повтора |
+| `GET`, `PUT /api/sites/:siteId/learn/sales/settings` | Статус подключения, данные магазина и адрес уведомлений. `PUT` сохраняет путь к оферте и режим чеков |
+| `GET`, `POST /api/sites/:siteId/learn/sales/products` | Список товаров с опубликованными целями и создание товара |
+| `PUT`, `DELETE /api/sites/:siteId/learn/sales/products/:productId` | Правка и снятие товара с продажи |
+| `GET /api/sites/:siteId/learn/sales/payments` | Сводка и список по периоду с поиском, статусом и фильтром по отсутствию чека |
+| `GET /api/sites/:siteId/learn/sales/payments/:paymentId` | Карточка платежа |
+| `PUT /api/sites/:siteId/learn/sales/payments/:paymentId/receipt` | Отметка чека с необязательной ссылкой |
+| `POST /api/sites/:siteId/learn/sales/payments/:paymentId/refund` | Полный возврат или повторная проверка ранее запрошенного возврата |
+
+Маршруты под `/sales` требуют `learn.sales`. Без ключей платёжного провайдера доступно только
+чтение состояния подключения. [Подключение и работа с оплатой](/averra-cms/learn/payments/).
+
 ## Сборка и выгрузка
 
 | Запрос | Что делает |

@@ -10,7 +10,9 @@ import type {
   LearnGrantAccess,
   LearnLessonAccess,
   LearnLessonContent,
+  LearnPaymentStatus,
   LearnPlacementBank,
+  LearnReceiptMode,
   LearnRevisionContent,
   LearnSrsCard,
   LearnStudentState,
@@ -750,6 +752,118 @@ export const learnModuleAccess = pgTable(
   (table) => [
     unique('learn_module_access_target_unique').on(table.studentId, table.courseId, table.moduleId),
     index('learn_module_access_course_idx').on(table.courseId),
+  ],
+)
+
+// Старый API использует уникальность student/course/module в ON CONFLICT при ручной выдаче.
+export const learnPaidModuleAccess = pgTable(
+  'learn_paid_module_access',
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    studentId: uuid()
+      .notNull()
+      .references(() => learnStudents.id, { onDelete: 'cascade' }),
+    courseId: uuid()
+      .notNull()
+      .references(() => learnCourses.id, { onDelete: 'cascade' }),
+    moduleId: text().notNull(),
+    grantedAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+    expiresAt: timestamp({ withTimezone: true }),
+  },
+  (table) => [
+    unique('learn_paid_module_access_target_unique').on(
+      table.studentId,
+      table.courseId,
+      table.moduleId,
+    ),
+    index('learn_paid_module_access_course_idx').on(table.courseId),
+  ],
+)
+
+export const learnSalesSettings = pgTable('learn_sales_settings', {
+  siteId: uuid()
+    .primaryKey()
+    .references(() => sites.id, { onDelete: 'cascade' }),
+  offerPath: text(),
+  receiptMode: text().$type<LearnReceiptMode>().notNull().default('manual'),
+})
+
+export const learnProducts = pgTable(
+  'learn_products',
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    siteId: uuid()
+      .notNull()
+      .references(() => sites.id, { onDelete: 'cascade' }),
+    courseId: uuid().notNull(),
+    moduleId: text(),
+    unitId: uuid(),
+    title: text().notNull(),
+    priceKopecks: integer().notNull(),
+    durationDays: integer(),
+    visible: boolean().notNull().default(true),
+    position: integer().notNull().default(0),
+    createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+    archivedAt: timestamp({ withTimezone: true }),
+  },
+  (table) => [
+    index('learn_products_site_course_idx').on(table.siteId, table.courseId),
+    check(
+      'learn_products_single_target',
+      sql`num_nonnulls(${table.moduleId}, ${table.unitId}) <= 1`,
+    ),
+    check('learn_products_price_positive', sql`${table.priceKopecks} > 0`),
+    check('learn_products_duration_positive', sql`${table.durationDays} > 0`),
+  ],
+)
+
+export const learnPayments = pgTable(
+  'learn_payments',
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    siteId: uuid()
+      .notNull()
+      .references(() => sites.id, { onDelete: 'cascade' }),
+    // При удалении аккаунта остаётся история расчётов без связи с учеником.
+    studentId: uuid().references(() => learnStudents.id, { onDelete: 'set null' }),
+    productId: uuid()
+      .notNull()
+      .references(() => learnProducts.id, { onDelete: 'cascade' }),
+    courseId: uuid().notNull(),
+    moduleId: text(),
+    unitId: uuid(),
+    title: text().notNull(),
+    priceKopecks: integer().notNull(),
+    durationDays: integer(),
+    currency: text().notNull(),
+    status: text().$type<LearnPaymentStatus>().notNull().default('pending'),
+    provider: text().notNull(),
+    providerPaymentId: text(),
+    returnUrl: text().notNull(),
+    confirmationUrl: text(),
+    test: boolean(),
+    method: text(),
+    cancellationReason: text(),
+    createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+    lastCheckedAt: timestamp({ withTimezone: true }),
+    paidAt: timestamp({ withTimezone: true }),
+    refundedAt: timestamp({ withTimezone: true }),
+    refundId: uuid(),
+    providerRefundId: text(),
+    refundRequestedAt: timestamp({ withTimezone: true }),
+    refundStatus: text().$type<'pending' | 'canceled'>(),
+    accessId: uuid(),
+    accessExpiresBefore: timestamp({ withTimezone: true }),
+    receiptRegisteredAt: timestamp({ withTimezone: true }),
+    receiptUrl: text(),
+    receiptMarkedBy: uuid().references(() => users.id, { onDelete: 'set null' }),
+  },
+  (table) => [
+    unique('learn_payments_provider_id_unique').on(table.provider, table.providerPaymentId),
+    index('learn_payments_site_created_idx').on(table.siteId, table.createdAt),
+    index('learn_payments_student_product_idx').on(table.studentId, table.productId),
+    index('learn_payments_access_idx').on(table.accessId),
   ],
 )
 

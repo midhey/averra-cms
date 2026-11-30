@@ -5,6 +5,7 @@ import {
   canEditLessons,
   canEditSeo,
   canEditTheme,
+  canManageSales,
   canManageStudents,
   canSeeLeads,
   canSeeNotifications,
@@ -24,6 +25,8 @@ export type SiteSectionId =
   | 'leads'
   | 'courses'
   | 'students'
+  | 'products'
+  | 'sales'
   | 'notifications'
   | 'seo'
   | 'settings'
@@ -65,6 +68,12 @@ export function siteSections(site: SiteNavigation): SiteSection[] {
   if (canManageStudents(site.access) && site.studentCount !== undefined) {
     sections.push({ id: 'students', label: 'Ученики', icon: 'user' })
   }
+  if (site.learnEnabled && canManageSales(site.access)) {
+    sections.push(
+      { id: 'products', label: 'Товары', icon: 'book' },
+      { id: 'sales', label: 'Продажи', icon: 'status' },
+    )
+  }
   if (canEditTheme(site.access)) sections.push({ id: 'theme', label: 'Тема', icon: 'palette' })
   if (canEditHeader(site.access)) {
     sections.push({ id: 'header', label: 'Шапка и подвал', icon: 'header' })
@@ -85,6 +94,8 @@ const groupOf: Record<SiteSectionId, string> = {
   leads: 'Контент',
   courses: 'Контент',
   students: 'Контент',
+  products: 'Контент',
+  sales: 'Контент',
   theme: 'Оформление',
   header: 'Оформление',
   seo: 'Настройки',

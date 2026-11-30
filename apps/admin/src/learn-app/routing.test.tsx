@@ -16,6 +16,8 @@ it('показывает прогресс и доступы, переключа�
   timeout: 20_000,
 }, async () => {
   const endpoint = '/api/learn/app/courses'
+  let salesEnabled = false
+  let offerUrl: string | null = null
   const course = {
     slug: 'english',
     title: 'Английский',
@@ -61,6 +63,7 @@ it('показывает прогресс и доступы, переключа�
         brand: { text: 'Школа', mark: 'Я', logoUrl: null },
         siteUrl: 'https://example.test',
         theme: defaultTheme,
+        salesEnabled,
       })
     }
     if (path === endpoint) {
@@ -76,6 +79,23 @@ it('показывает прогресс и доступы, переключа�
       ])
     }
     if (path === `${endpoint}/english`) return Response.json(course)
+    if (path === `${endpoint}/english/products`)
+      return Response.json({
+        offerUrl,
+        items: [
+          {
+            id: '00000000-0000-4000-8000-000000000001',
+            title: 'Разговоры на месяц',
+            priceKopecks: 149000,
+            durationDays: 30,
+            moduleId: null,
+            unitKey: 'second',
+            unit: 'Разговоры',
+            course: course.title,
+            module: null,
+          },
+        ],
+      })
     if (path === `${endpoint}/english/lessons/intro`) {
       return Response.json({ id: 'intro', title: 'Знакомство', access: 'free', blocks: [] })
     }
@@ -148,4 +168,18 @@ it('показывает прогресс и доступы, переключа�
   expect(await screen.findByText('Урок откроется, когда преподаватель даст доступ.')).toBeTruthy()
   expect(window.location.pathname).toBe('/learn.html/courses/english/lessons/closed')
   expect(fetch.mock.calls.some(([url]) => String(url).endsWith('/lessons/closed'))).toBe(false)
+  expect(fetch.mock.calls.some(([url]) => String(url).endsWith('/products'))).toBe(false)
+
+  salesEnabled = true
+  await act(async () => {
+    await query.invalidateQueries({ queryKey: ['learn', 'theme'] })
+  })
+  expect(screen.queryByRole('link', { name: 'Войти, чтобы оплатить' })).toBeNull()
+  offerUrl = 'https://example.test/oferta/'
+  await act(async () => {
+    await query.invalidateQueries({ queryKey: ['learn', 'products'] })
+  })
+  expect(await screen.findByRole('heading', { name: 'Открыть доступ' })).toBeTruthy()
+  expect(screen.getByRole('link', { name: 'условия оферты' }).getAttribute('href')).toBe(offerUrl)
+  expect(screen.getByRole('radio', { name: /Разговоры на месяц.*1 месяц/ })).toBeTruthy()
 })

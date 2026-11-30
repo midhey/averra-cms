@@ -12,6 +12,8 @@ import {
   learnCourses,
   learnLessons,
   learnModuleAccess,
+  learnPaidModuleAccess,
+  learnPayments,
   learnProgress,
   learnSessions,
   learnStats,
@@ -366,6 +368,30 @@ export function learnProgressRepo(db: Db, retentionDays: number) {
           .from(learnModuleAccess)
           .innerJoin(learnCourses, eq(learnCourses.id, learnModuleAccess.courseId))
           .where(and(eq(learnModuleAccess.studentId, id), eq(learnCourses.siteId, siteId)))
+        const paidModules = await tx
+          .select({
+            course: learnCourses.slug,
+            module: learnPaidModuleAccess.moduleId,
+            grantedAt: learnPaidModuleAccess.grantedAt,
+            expiresAt: learnPaidModuleAccess.expiresAt,
+          })
+          .from(learnPaidModuleAccess)
+          .innerJoin(learnCourses, eq(learnCourses.id, learnPaidModuleAccess.courseId))
+          .where(and(eq(learnPaidModuleAccess.studentId, id), eq(learnCourses.siteId, siteId)))
+        const purchases = await tx
+          .select({
+            id: learnPayments.id,
+            title: learnPayments.title,
+            status: learnPayments.status,
+            priceKopecks: learnPayments.priceKopecks,
+            currency: learnPayments.currency,
+            createdAt: learnPayments.createdAt,
+            paidAt: learnPayments.paidAt,
+            refundedAt: learnPayments.refundedAt,
+            receiptUrl: learnPayments.receiptUrl,
+          })
+          .from(learnPayments)
+          .where(and(eq(learnPayments.studentId, id), eq(learnPayments.siteId, siteId)))
         return {
           app: 'averra-learn' as const,
           exportedAt: now,
@@ -382,7 +408,11 @@ export function learnProgressRepo(db: Db, retentionDays: number) {
           state,
           attempts,
           access,
-          moduleAccess,
+          moduleAccess: [
+            ...moduleAccess.map((grant) => ({ ...grant, source: 'manual' as const })),
+            ...paidModules.map((grant) => ({ ...grant, source: 'payment' as const })),
+          ],
+          purchases,
         }
       })
     },

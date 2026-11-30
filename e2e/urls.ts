@@ -1,7 +1,7 @@
 import { fileURLToPath } from 'node:url'
 
 // Свои порты, чтобы e2e не мешали pnpm dev (4000, 5173, 4321)
-export const ports = { api: 4100, admin: 5273, renderer: 4421 } as const
+export const ports = { api: 4100, admin: 5273, renderer: 4421, checkout: 4101 } as const
 
 export const urls = {
   api: `http://localhost:${ports.api}`,

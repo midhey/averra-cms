@@ -47,6 +47,8 @@ const siteLinks = {
   leads: { to: '/leads', exact: false },
   courses: { to: '/courses', exact: false },
   students: { to: '/students', exact: false },
+  products: { to: '/products', exact: false },
+  sales: { to: '/sales', exact: false },
   notifications: { to: '/notifications', exact: false },
   seo: { to: '/seo', exact: false },
   settings: { to: '/settings', exact: false },

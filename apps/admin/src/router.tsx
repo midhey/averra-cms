@@ -147,6 +147,8 @@ const SiteSettingsScreen = lazyRouteComponent(
   'SiteSettingsScreen',
 )
 const StudentsScreen = lazyRouteComponent(() => import('./learn/StudentsScreen'), 'StudentsScreen')
+const ProductsScreen = lazyRouteComponent(() => import('./learn/ProductsScreen'), 'ProductsScreen')
+const SalesScreen = lazyRouteComponent(() => import('./learn/SalesScreen'), 'SalesScreen')
 const CoursesScreen = lazyRouteComponent(() => import('./learn/CoursesScreen'), 'CoursesScreen')
 const CourseScreen = lazyRouteComponent(() => import('./learn/CoursesScreen'), 'CourseScreen')
 const LessonEditorScreen = lazyRouteComponent(
@@ -535,6 +537,20 @@ const studentRoute = createRoute({
   ),
 })
 
+const productsRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: '/products',
+  component: ProductsScreen,
+})
+const salesRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: '/sales',
+  validateSearch: ({ paymentId }: Record<string, unknown>): { paymentId?: string } => ({
+    paymentId: Uuid().safeParse(paymentId).data,
+  }),
+  component: () => <SalesScreen paymentId={salesRoute.useSearch().paymentId} />,
+})
+
 // Уведомления: получатели заявок (владелец и администратор сайта) — главное содержимое, их сбой —
 // экран ошибки. Грузятся у любой роли, как заявки: редактору, открывшему адрес напрямую, API
 // ответит 403, и экран ошибки скажет почему, а не покажет пустой экран с одним заголовком. Каналы и
@@ -747,6 +763,8 @@ const routeTree = rootRoute.addChildren([
     lessonEditorRoute,
     placementRoute,
     studentsRoute,
+    productsRoute,
+    salesRoute,
     studentRoute,
     notificationsRoute,
     seoRoute,

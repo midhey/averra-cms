@@ -44,6 +44,8 @@ import {
 } from './notifications/watch'
 import { startNotificationWorker } from './notifications/worker'
 import { sharpOgCards } from './og/sharp-og'
+import type { PaymentProvider } from './payments/provider'
+import { yookassaProvider } from './payments/yookassa'
 import { installationNotFoundPage } from './publish/installation-link'
 import { publishedSite } from './publish/published-site'
 import { createPublishQueue } from './publish/queue'
@@ -309,95 +311,105 @@ const serviceWatch = startServiceWatch({
   log: console.log,
 })
 
-const app = createApp({
-  db,
-  auth,
-  trustedOrigins: [config.ADMIN_URL, config.API_URL],
-  log: console.log,
-  storage,
-  images: sharpProcessor(),
-  icons: sharpIcons(),
-  ogCards: sharpOgCards(),
-  mediaMaxBytes: config.MEDIA_MAX_BYTES,
-  mail: mailDeps,
-  notifications,
-  adminUrl: config.ADMIN_URL,
-  siteUrl: config.SITE_URL,
-  learnEnabled: config.LEARN_ENABLED,
-  learnAppUrl: config.learnLoginUrl && new URL('./', config.learnLoginUrl).href,
-  learnAuth,
-  learnAttemptRetentionDays: config.LEARN_ATTEMPT_RETENTION_DAYS,
-  publisher: publishQueue,
-  published: config.PUBLISH_DIR ? publishedSite(config.PUBLISH_DIR) : undefined,
-  notFoundPage: config.PUBLISH_DIR ? installationNotFoundPage(config.PUBLISH_DIR) : undefined,
-  version: config.AVERRA_VERSION,
-  // Состояние установки: итоги бэкапов и обновлений от deploy/averra.sh и место на дисках
-  host,
-})
+export function serveApi(paymentProvider?: PaymentProvider) {
+  const app = createApp({
+    db,
+    auth,
+    trustedOrigins: [config.ADMIN_URL, config.API_URL],
+    log: console.log,
+    storage,
+    images: sharpProcessor(),
+    icons: sharpIcons(),
+    ogCards: sharpOgCards(),
+    mediaMaxBytes: config.MEDIA_MAX_BYTES,
+    mail: mailDeps,
+    notifications,
+    adminUrl: config.ADMIN_URL,
+    siteUrl: config.SITE_URL,
+    learnEnabled: config.LEARN_ENABLED,
+    learnAppUrl: config.learnLoginUrl && new URL('./', config.learnLoginUrl).href,
+    learnAuth,
+    paymentProvider:
+      paymentProvider ?? (config.learnPayment && yookassaProvider(config.learnPayment)),
+    learnAttemptRetentionDays: config.LEARN_ATTEMPT_RETENTION_DAYS,
+    publisher: publishQueue,
+    published: config.PUBLISH_DIR ? publishedSite(config.PUBLISH_DIR) : undefined,
+    notFoundPage: config.PUBLISH_DIR ? installationNotFoundPage(config.PUBLISH_DIR) : undefined,
+    version: config.AVERRA_VERSION,
+    // Состояние установки: итоги бэкапов и обновлений от deploy/averra.sh и место на дисках
+    host,
+  })
 
-const server = serve(
-  {
-    fetch: serverFetch(app, { trustProxy: config.TRUST_PROXY, loopbackOnly: config.loopbackOnly }),
-    port: config.PORT,
-  },
-  (info) => {
-    console.log(`API: http://localhost:${info.port}/api/health`)
-    if (publishQueue && config.PUBLISH_DIR) {
-      const publishDir = config.PUBLISH_DIR
-      console.log(`Публикация на сервере: сайты собираются в ${publishDir}`)
-      // Сборщик ходит в этот API, поэтому очередь оживает, когда сервер уже слушает порт.
-      // Прерванные перезапуском сборки и опубликованные сайты без текущей версии на диске
-      // (свежая установка, потерянный том) или с версией, собранной до нынешнего формата
-      // релиза (после обновления Averra), собираются заново
-      void (async () => {
-        const published = await sites.sitesWithPublishedPages()
-        const missing: string[] = []
-        for (const siteId of published) {
-          if (await releaseOutdated(publishDir, siteId)) missing.push(siteId)
-        }
-        await publishQueue.resume(interruptedSites, missing)
-      })().catch((error: unknown) =>
-        console.error('Не удалось возобновить сборки сайтов:', errorForLog(error)),
-      )
+  const server = serve(
+    {
+      fetch: serverFetch(app, {
+        trustProxy: config.TRUST_PROXY,
+        loopbackOnly: config.loopbackOnly,
+      }),
+      port: config.PORT,
+    },
+    (info) => {
+      console.log(`API: http://localhost:${info.port}/api/health`)
+      if (publishQueue && config.PUBLISH_DIR) {
+        const publishDir = config.PUBLISH_DIR
+        console.log(`Публикация на сервере: сайты собираются в ${publishDir}`)
+        // Сборщик ходит в этот API, поэтому очередь оживает, когда сервер уже слушает порт.
+        // Прерванные перезапуском сборки и опубликованные сайты без текущей версии на диске
+        // (свежая установка, потерянный том) или с версией, собранной до нынешнего формата
+        // релиза (после обновления Averra), собираются заново
+        void (async () => {
+          const published = await sites.sitesWithPublishedPages()
+          const missing: string[] = []
+          for (const siteId of published) {
+            if (await releaseOutdated(publishDir, siteId)) missing.push(siteId)
+          }
+          await publishQueue.resume(interruptedSites, missing)
+        })().catch((error: unknown) =>
+          console.error('Не удалось возобновить сборки сайтов:', errorForLog(error)),
+        )
+      }
+      if (config.loopbackOnly) {
+        console.log(
+          'Учебный режим (--dev, учебный секрет AUTH_SECRET): только для разработки. ' +
+            'API отвечает лишь на запросы к localhost с этого компьютера',
+        )
+      }
+    },
+  )
+
+  let shuttingDown = false
+
+  async function shutdown() {
+    // Второй Ctrl+C, пока API ждёт обработчик писем, — выйти сразу. Письмо, которое отправлялось,
+    // останется «отправляется» и после аренды уйдёт снова (см. outbox.ts)
+    if (shuttingDown) {
+      console.log('Выход без ожидания отправки письма')
+      process.exit(1)
     }
-    if (config.loopbackOnly) {
+    shuttingDown = true
+    // Сначала обработчик писем: он допишет письмо, которое уже отправляет, и не возьмёт новых.
+    // База закрывается последней — обработчику и запросам она нужна до конца
+    if (mailWorker.busy()) {
       console.log(
-        'Учебный режим (--dev, учебный секрет AUTH_SECRET): только для разработки. ' +
-          'API отвечает лишь на запросы к localhost с этого компьютера',
+        'API дожидается обработчика писем: письмо, которое уже отправляется, допишется ' +
+          '(при зависшем SMTP — до пары минут). Ctrl+C ещё раз — выйти сразу',
       )
     }
-  },
-)
-
-let shuttingDown = false
-
-async function shutdown() {
-  // Второй Ctrl+C, пока API ждёт обработчик писем, — выйти сразу. Письмо, которое отправлялось,
-  // останется «отправляется» и после аренды уйдёт снова (см. outbox.ts)
-  if (shuttingDown) {
-    console.log('Выход без ожидания отправки письма')
-    process.exit(1)
+    // Идущая сборка сайта прерывается и соберётся заново при следующем старте (publish/queue.ts)
+    await publishQueue?.stop()
+    await serviceWatch.stop()
+    await binder.stop()
+    await notificationWorker.stop()
+    await mailWorker.stop()
+    server.close()
+    await mail.close()
+    await close()
+    process.exit(0)
   }
-  shuttingDown = true
-  // Сначала обработчик писем: он допишет письмо, которое уже отправляет, и не возьмёт новых.
-  // База закрывается последней — обработчику и запросам она нужна до конца
-  if (mailWorker.busy()) {
-    console.log(
-      'API дожидается обработчика писем: письмо, которое уже отправляется, допишется ' +
-        '(при зависшем SMTP — до пары минут). Ctrl+C ещё раз — выйти сразу',
-    )
-  }
-  // Идущая сборка сайта прерывается и соберётся заново при следующем старте (publish/queue.ts)
-  await publishQueue?.stop()
-  await serviceWatch.stop()
-  await binder.stop()
-  await notificationWorker.stop()
-  await mailWorker.stop()
-  server.close()
-  await mail.close()
-  await close()
-  process.exit(0)
+
+  process.on('SIGINT', shutdown)
+  process.on('SIGTERM', shutdown)
+  return server
 }
 
-process.on('SIGINT', shutdown)
-process.on('SIGTERM', shutdown)
+if (import.meta.main) serveApi()

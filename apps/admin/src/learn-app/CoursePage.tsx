@@ -3,9 +3,10 @@ import { Outlet, useLocation } from '@tanstack/react-router'
 import { createContext, useContext, useId, useState } from 'react'
 import { Icon } from '../ui/Icon'
 import { Tabs } from '../ui/Tabs'
-import { type CourseOutline, learnQueries } from './api'
+import { type CourseOutline, type CourseProducts, learnQueries } from './api'
 import styles from './learn.module.scss'
 import { LearnLink, tutorFormUrl } from './navigation'
+import { offersForUnit } from './PurchasePanel'
 import {
   courseProgress,
   courseStudy,
@@ -52,6 +53,9 @@ export function CoursePage() {
 function CourseOverview({ course }: { course: CourseOutline }) {
   const { state } = useStudent()
   const { data: site } = useQuery(learnQueries.theme)
+  const { data: products } = useQuery(
+    learnQueries.products(course.slug, Boolean(site?.salesEnabled)),
+  )
   const [selection, setSelection] = useState<string>()
   const hash = useLocation({ select: ({ hash }) => hash })
   const progress = courseProgress(state, course.slug)
@@ -83,7 +87,7 @@ function CourseOverview({ course }: { course: CourseOutline }) {
     ({ unit }) => !course.modules.some(({ id }) => id === unit.moduleId),
   )
   const tutor = tutorFormUrl(course.tutorFormPath, site?.siteUrl)
-  const unitProps = { slug: course.slug, progress, nextId: next?.lesson.id, tutor }
+  const unitProps = { slug: course.slug, progress, nextId: next?.lesson.id, tutor, products }
 
   return (
     <>
@@ -234,6 +238,7 @@ function UnitCard({
   progress,
   nextId,
   tutor,
+  products,
 }: {
   unit: Unit
   number: number
@@ -241,11 +246,14 @@ function UnitCard({
   progress: CourseProgress
   nextId?: string
   tutor?: string
+  products?: CourseProducts
 }) {
   const titleId = useId()
   const locked =
     unit.lessons.length === 0 ? unit.access === 'locked' : !unit.lessons.some(lessonIsOpen)
   const free = unit.lessons.some(({ access }) => access === 'free')
+  const sold = offersForUnit(products, unit).length > 0
+  const firstLocked = unit.lessons.find((lesson) => !lessonIsOpen(lesson))
   return (
     <article className={styles.unit} aria-labelledby={titleId} data-locked={locked || undefined}>
       <div className={styles.cardHeading}>
@@ -296,6 +304,14 @@ function UnitCard({
                     {status === 'new' && 'Не начат'}
                   </span>
                 </LearnLink>
+              ) : sold ? (
+                <LearnLink
+                  className={styles.lockedLesson}
+                  to="/courses/$slug/lessons/$id"
+                  params={{ slug, id: entry.id }}
+                >
+                  <LockIcon /> {entry.title} <span> · Закрыт</span>
+                </LearnLink>
               ) : (
                 <span className={styles.lockedLesson}>
                   {!locked && <LockIcon />} {entry.title}
@@ -306,12 +322,22 @@ function UnitCard({
           )
         })}
       </ol>
-      {locked ? (
+      {locked && sold && firstLocked ? (
+        <div className={styles.unitEnd}>
+          <LearnLink
+            className={styles.textAction}
+            to="/courses/$slug/lessons/$id"
+            params={{ slug, id: firstLocked.id }}
+          >
+            Выбрать доступ <Icon name="arrow-right" size={15} />
+          </LearnLink>
+        </div>
+      ) : locked ? (
         <div className={styles.unitEnd}>
           <p>Откроется, когда преподаватель даст доступ</p>
           {tutor && (
             <a className={styles.textAction} href={tutor}>
-              Записаться на занятие <Icon name="external" size={15} />
+              Попросить доступ у преподавателя <Icon name="external" size={15} />
             </a>
           )}
         </div>

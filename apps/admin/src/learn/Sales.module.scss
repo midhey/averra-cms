@@ -1,0 +1,67 @@
+@use "@averra/ui" as ui;
+
+.panes {
+  display: grid;
+  gap: var(--space-4);
+  align-items: start;
+  grid-template-columns: minmax(0, 1fr);
+  container-type: inline-size;
+}
+
+@container (min-width: #{ui.rem(860)}) {
+  .panes[data-detail] > :first-child { grid-area: 1 / 1; }
+
+  .panes[data-detail] > :last-child {
+    grid-area: 1 / 2;
+    inline-size: clamp(ui.rem(295), 34cqi, ui.rem(430));
+  }
+}
+
+.panel, .filters, .row, .stats {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.panel {
+  flex-direction: column;
+  align-items: stretch;
+  min-inline-size: 0;
+
+  h2, h3, p, dl { margin: 0; }
+  h2, h3 { font-size: var(--font-size-title); }
+}
+
+.filters > :first-child { flex: 1 1 ui.rem(160); }
+.filters > * { min-inline-size: 0; }
+.stats > * { flex: 1 1 ui.rem(145); }
+.statLabel, .muted { color: var(--color-text-muted); }
+
+.statValue {
+  display: block;
+  margin-block-start: var(--space-1);
+  font-size: var(--font-size-title);
+  font-weight: var(--font-weight-bold);
+}
+
+.details {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+  gap: var(--space-2) var(--space-3);
+
+  dt { color: var(--color-text-muted); }
+
+  dd {
+    margin: 0;
+    overflow-wrap: anywhere;
+  }
+}
+
+.record {
+  display: inline-grid;
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+
+.pagination { justify-content: end; }

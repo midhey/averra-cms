@@ -1,5 +1,8 @@
 import { contrastRatio, type Theme, themePresets } from '@averra/schema'
 import { expect, type Locator, test } from '@playwright/test'
+import { separateClientIps } from './client-ip'
+
+separateClientIps()
 
 test.use({ storageState: { cookies: [], origins: [] } })
 

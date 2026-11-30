@@ -80,6 +80,9 @@ describe('состояние', () => {
         expect.objectContaining({ id: 'notification', title: 'Уведомление' }),
         expect.objectContaining({ id: 'learn-login', title: 'Код входа' }),
         expect.objectContaining({ id: 'learn-invitation', title: 'Приглашение в кабинет ученика' }),
+        expect.objectContaining({ id: 'learn-access-paid', title: 'Оплата получена' }),
+        expect.objectContaining({ id: 'learn-sale', title: 'Новая продажа' }),
+        expect.objectContaining({ id: 'learn-refund', title: 'Возврат подтверждён' }),
       ],
     })
   })

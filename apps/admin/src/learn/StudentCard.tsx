@@ -1,4 +1,6 @@
+import { formatLearnPrice } from '@averra/schema'
 import { useMutation, useQuery } from '@tanstack/react-query'
+import { Link } from '@tanstack/react-router'
 import { useId, useState } from 'react'
 import { Button } from '../ui/Button'
 import { useConfirm } from '../ui/Confirm'
@@ -11,6 +13,7 @@ import { AccessTerm } from './AccessTerm'
 import { LearnWriteError } from './authoring-ui'
 import { LearnActions } from './LearnActions'
 import { learnWrite } from './learn-api'
+import { PaymentStatus } from './PaymentStatus'
 import {
   chosenGrant,
   defaultTerm,
@@ -162,6 +165,7 @@ export function StudentCard({
                   <strong>{studentAccessTitle(grant)}</strong>
                   <div className={styles.grantMeta}>
                     <AccessTerm expiresAt={grant.expiresAt} />
+                    <span>{grant.source === 'payment' ? 'Оплата' : 'Выдан вручную'}</span>
                     {grant.grantedBy && <span>Выдал: {grant.grantedBy}</span>}
                     {!grant.available && <StatusPill tone="neutral">Материал скрыт</StatusPill>}
                   </div>
@@ -225,6 +229,27 @@ export function StudentCard({
           </form>
         )}
       </section>
+      {Boolean(data.purchases?.length) && (
+        <section className={styles.cardSection} aria-labelledby={`${id}-purchases`}>
+          <h3 id={`${id}-purchases`}>Покупки</h3>
+          <ul className={styles.grantList}>
+            {data.purchases.map((purchase) => (
+              <li className={styles.grant} key={purchase.id}>
+                <div className={styles.grantInfo}>
+                  <Link to="/sales" search={{ paymentId: purchase.id }}>
+                    {purchase.title}
+                  </Link>
+                  <div className={styles.grantMeta}>
+                    {formatLearnPrice(purchase.priceKopecks)} · {studentDate(purchase.createdAt)}
+                    <PaymentStatus status={purchase.status} refundStatus={purchase.refundStatus} />
+                    {purchase.test && <StatusPill tone="neutral">Тест</StatusPill>}
+                  </div>
+                </div>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
       {!student.invited && <StudentProgress data={data} id={`${id}-progress`} />}
       {extend && (
         <ExtendAccess

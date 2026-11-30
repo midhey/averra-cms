@@ -30,10 +30,12 @@ function startWorker() {
       },
     },
   })
-  function request(url: string, init: RequestInit = { credentials: 'omit' }) {
+  function request(url: string, init: RequestInit = { credentials: 'omit' }, navigate = false) {
     let response: Promise<Response> | undefined
+    const request = new Request(url, init)
+    if (navigate) Object.defineProperty(request, 'mode', { value: 'navigate' })
     listeners.get('fetch')?.({
-      request: new Request(url, init),
+      request,
       respondWith: (result) => {
         response = result
       },
@@ -64,6 +66,9 @@ it('сверяет кеш с оглавлением и пропускает за
   expect(request(`${origin}/api/learn/app/me/state`)).toBeUndefined()
   expect(request(`${origin}/api/learn/app/me/export`)).toBeUndefined()
   expect(request(`${origin}/api/sites`)).toBeUndefined()
+  expect(
+    request(`${origin}/pay/00000000-0000-4000-8000-000000000001`, { credentials: 'include' }, true),
+  ).toBeUndefined()
   expect(fetch).not.toHaveBeenCalled()
 
   fetch.mockResolvedValueOnce(Response.json({ title: 'Открытый урок' }))

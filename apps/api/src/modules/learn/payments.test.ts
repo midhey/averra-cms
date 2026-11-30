@@ -1,0 +1,501 @@
+import { LearnCourse, LearnPaymentParams, LearnProductParams, learnCurrency } from '@averra/schema'
+import { eq } from 'drizzle-orm'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import {
+  learnAccess,
+  learnCourses,
+  learnModuleAccess,
+  learnPaidModuleAccess,
+  learnPayments,
+  learnUnits,
+  mailOutbox,
+} from '../../db/schema'
+import { memoryMailer } from '../../mail/memory-mailer'
+import { PaymentProviderError } from '../../payments/provider'
+import { fakePaymentProvider } from '../../payments/testing/fake-provider'
+import { yookassaProvider } from '../../payments/yookassa'
+import { createTestApi, sendQueue, type TestApi, testOrigins } from '../../testing'
+import { importLearnCourses } from './import'
+import { dayMs } from './payment-access'
+
+const course = LearnCourse.parse({
+  slug: 'practice',
+  content: {
+    title: 'Практикум',
+    description: '',
+    modules: [{ id: 'advanced', title: 'Модуль', description: '' }],
+  },
+  units: [
+    {
+      id: 'unit',
+      content: { title: 'Юнит', description: '', moduleId: 'advanced' },
+      lessons: [{ id: 'lesson', content: { title: 'Закрытый урок', blocks: [] } }],
+    },
+  ],
+})
+const root = '/api/learn/app'
+const lesson = '/courses/practice/lessons/lesson'
+const email = 'buyer@example.test'
+type RequestHeaders = ConstructorParameters<typeof Headers>[0]
+
+function request(
+  app: TestApi['app'],
+  path: string,
+  method = 'GET',
+  data?: unknown,
+  headers?: RequestHeaders,
+) {
+  const requestHeaders = new Headers(headers)
+  if (data !== undefined) requestHeaders.set('Content-Type', 'application/json')
+  return app.request(path, {
+    method,
+    headers: requestHeaders,
+    body: data === undefined ? undefined : JSON.stringify(data),
+  })
+}
+
+describe('Продажа доступа к материалам', () => {
+  let api: TestApi
+  let fake: ReturnType<typeof fakePaymentProvider>
+  let mail: ReturnType<typeof memoryMailer>
+  let admin: string
+  let owner: Awaited<ReturnType<TestApi['loginAs']>>
+  let client: Awaited<ReturnType<TestApi['loginAs']>>
+  let courseId: string
+  let unitId: string
+  let logs: string[]
+
+  beforeEach(async () => {
+    fake = fakePaymentProvider()
+    mail = memoryMailer()
+    logs = []
+    api = await createTestApi({
+      learnEnabled: true,
+      paymentProvider: fake.provider,
+      mail,
+      log: (line) => logs.push(line),
+    })
+    await importLearnCourses(api.db, api.demoSiteId, [course])
+    const [courseRow] = await api.db.select({ id: learnCourses.id }).from(learnCourses)
+    const [unitRow] = await api.db.select({ id: learnUnits.id }).from(learnUnits)
+    if (!courseRow || !unitRow) throw new Error('Тестовый курс не создан')
+    courseId = courseRow.id
+    unitId = unitRow.id
+    admin = `/api/sites/${api.demoSiteId}/learn`
+    owner = await api.loginAs('owner')
+    client = await api.loginAs('client')
+  })
+  afterEach(async () => {
+    await api.close()
+  })
+
+  const seller = (path: string, method = 'GET', data?: unknown, headers = owner.headers) =>
+    request(api.app, `${admin}/sales${path}`, method, data, headers)
+  const notify = (event: string, id: string, other: object = {}) =>
+    request(api.app, `${root}/payments/notify/yookassa`, 'POST', {
+      event,
+      object: { id, ...other },
+    })
+
+  async function login(address = email) {
+    const student = (path: string, method: string, data: unknown) =>
+      request(api.app, `${root}${path}`, method, data, { origin: testOrigins.learn })
+    expect((await student('/auth/request', 'POST', { email: address })).status).toBe(200)
+    await sendQueue(api)
+    const code = mail.sent.findLast(({ to }) => to === address)?.text.match(/^\d{6}$/m)?.[0]
+    const response = await student('/auth/verify', 'POST', { email: address, code, consent: true })
+    expect(response.status).toBe(200)
+    const cookie = response.headers.getSetCookie()[0]?.split(';')[0] ?? ''
+    const { id } = (await response.json()) as { id: string }
+    return { headers: { origin: testOrigins.learn, cookie }, id }
+  }
+
+  async function product(
+    target: { unitId?: string; moduleId?: string } = { unitId },
+    durationDays: number | null = 30,
+  ) {
+    const response = await seller(
+      '/products',
+      'POST',
+      {
+        courseId,
+        ...target,
+        title: 'Доступ к практикуму',
+        priceKopecks: 149050,
+        durationDays,
+        visible: true,
+      },
+      client.headers,
+    )
+    expect(response.status, await response.clone().text()).toBe(201)
+    const { id } = (await response.json()) as { id: string }
+    return LearnProductParams.parse({ productId: id }).productId
+  }
+
+  async function offer() {
+    expect(
+      (await seller('/settings', 'PUT', { offerPath: '/oferta/' }, client.headers)).status,
+    ).toBe(200)
+  }
+
+  const checkout = (productId: string, headers: RequestHeaders) =>
+    request(api.app, `${root}/payments`, 'POST', { productId, priceKopecks: 1 }, headers)
+
+  async function saved(id: string) {
+    const [row] = await api.db.select().from(learnPayments).where(eq(learnPayments.id, id))
+    if (!row) throw new Error('Платёж не записан')
+    return row
+  }
+
+  async function createPayment(productId: string, headers: RequestHeaders) {
+    const response = await checkout(productId, headers)
+    expect(response.status, await response.clone().text()).toBe(200)
+    const body = (await response.json()) as {
+      id: string
+      status: string
+      confirmationUrl: string
+      returnUrl: string
+    }
+    const { paymentId } = LearnPaymentParams.parse({ paymentId: body.id })
+    const payment = await saved(paymentId)
+    if (!payment.providerPaymentId) throw new Error('Провайдер не принял платёж')
+    return { ...body, id: paymentId, remote: payment.providerPaymentId, payment }
+  }
+
+  async function settle(id: string, state: 'succeeded' | 'canceled' = 'succeeded') {
+    fake.setPayment(id, { status: state, method: 'bank_card' })
+    const response = await notify(`payment.${state}`, id)
+    expect(response.status, await response.text()).toBe(200)
+  }
+
+  it('публикует подходящие цены и открывает доступ только после проверки платежа у провайдера', async () => {
+    const productId = await product()
+    const student = await login()
+    const byUnit = `${root}/courses/practice/products?unit=unit`
+    expect(await (await request(api.app, byUnit)).json()).toMatchObject({
+      offerUrl: null,
+      items: [{ id: productId, priceKopecks: 149050 }],
+    })
+    expect((await request(api.app, `${root}/courses/practice/products?unit=another`)).status).toBe(
+      200,
+    )
+    expect((await checkout(productId, student.headers)).status).toBe(404)
+    await offer()
+    expect(await (await request(api.app, byUnit)).json()).toMatchObject({
+      offerUrl: 'https://example.test/oferta/',
+    })
+    expect((await checkout(productId, { origin: testOrigins.learn })).status).toBe(401)
+    expect(
+      (await checkout(productId, { ...student.headers, origin: testOrigins.admin })).status,
+    ).toBe(403)
+    const created = await createPayment(productId, student.headers)
+    expect(created.payment).toMatchObject({
+      provider: 'yookassa',
+      status: 'pending',
+      priceKopecks: 149050,
+      currency: learnCurrency,
+      test: true,
+    })
+    expect(created.returnUrl).toBe(`${testOrigins.learn}/pay/${created.id}`)
+    expect(await (await checkout(productId, student.headers)).json()).toEqual({
+      id: created.id,
+      status: 'pending',
+      confirmationUrl: created.confirmationUrl,
+      returnUrl: created.returnUrl,
+    })
+    const guest = await login('another@example.test')
+    expect(
+      (await request(api.app, `${root}/payments/${created.id}`, 'GET', undefined, guest.headers))
+        .status,
+    ).toBe(404)
+
+    expect(
+      (
+        await notify('payment.succeeded', created.remote, {
+          status: 'succeeded',
+          amount: { value: '1.00' },
+        })
+      ).status,
+    ).toBe(200)
+    fake.setPayment(created.remote, {
+      status: 'succeeded',
+      amount: { kopecks: 12, currency: learnCurrency },
+    })
+    expect((await notify('payment.succeeded', created.remote)).status).toBe(200)
+    fake.setPayment(created.remote, { amount: { kopecks: 149050, currency: 'USD' } })
+    expect((await notify('payment.succeeded', created.remote)).status).toBe(200)
+    fake.setPayment(created.remote, {
+      amount: { kopecks: 149050, currency: learnCurrency },
+      paymentId: crypto.randomUUID(),
+    })
+    expect(
+      (await notify('payment.succeeded', created.remote, { metadata: { paymentId: created.id } }))
+        .status,
+    ).toBe(200)
+    expect(
+      (await request(api.app, `${root}${lesson}`, 'GET', undefined, student.headers)).status,
+    ).toBe(403)
+    expect(await api.db.select().from(learnAccess)).toHaveLength(0)
+    expect(logs.some((line) => line.includes('несовпадающей операции'))).toBe(true)
+
+    fake.setPayment(created.remote, { paymentId: created.id })
+    await settle(created.remote)
+    await settle(created.remote)
+    expect(
+      (await request(api.app, `${root}${lesson}`, 'GET', undefined, student.headers)).status,
+    ).toBe(200)
+    expect((await saved(created.id)).status).toBe('succeeded')
+    expect(await api.db.select().from(learnAccess)).toHaveLength(1)
+    const queued = await api.db.select().from(mailOutbox)
+    expect(
+      queued
+        .filter(({ template }) => template === 'learn-access-paid')
+        .map(({ recipient }) => recipient),
+    ).toEqual([email])
+    expect(
+      queued
+        .filter(({ template }) => template === 'learn-sale')
+        .map(({ recipient }) => recipient)
+        .sort(),
+    ).toEqual([owner.user.email, client.user.email].sort())
+
+    const response = await request(
+      api.app,
+      `${root}/payments/${created.id}/page`,
+      'GET',
+      undefined,
+      student.headers,
+    )
+    expect(response.headers.get('Cache-Control')).toBe('private, no-store')
+    expect(await response.text()).toContain('Чек пришлёт преподаватель на почту')
+  })
+
+  it('продлевает оплату за модуль, откатывает последний срок и сохраняет ручную выдачу', async () => {
+    await offer()
+    const productId = await product({ moduleId: 'advanced' }, 30)
+    const student = await login()
+    const first = await createPayment(productId, student.headers)
+    await settle(first.remote)
+    const firstAccess = (await api.db.select().from(learnPaidModuleAccess))[0]?.expiresAt
+    expect(firstAccess).toBeInstanceOf(Date)
+    expect(
+      (await request(api.app, `${root}${lesson}`, 'GET', undefined, student.headers)).status,
+    ).toBe(200)
+    expect(
+      await (
+        await request(api.app, `${admin}/students/${student.id}`, 'GET', undefined, owner.headers)
+      ).json(),
+    ).toMatchObject({
+      grants: [{ source: 'payment', module: 'Модуль' }],
+      purchases: [{ id: first.id }],
+    })
+    const access = `${admin}/students/${student.id}/access`
+    expect(
+      (
+        await request(
+          api.app,
+          access,
+          'POST',
+          { course: course.slug, target: 'module', module: 'advanced', expiresAt: null },
+          owner.headers,
+        )
+      ).status,
+    ).toBe(200)
+    const manual = await api.db.select().from(learnModuleAccess)
+
+    const second = await createPayment(productId, student.headers)
+    await settle(second.remote)
+    await settle(second.remote)
+    const secondAccess = (await api.db.select().from(learnPaidModuleAccess))[0]?.expiresAt
+    expect(secondAccess?.getTime()).toBe((firstAccess?.getTime() ?? 0) + 30 * dayMs)
+    expect((await saved(second.id)).accessExpiresBefore).toEqual(firstAccess)
+    expect(await api.db.select().from(learnModuleAccess)).toEqual(manual)
+
+    expect((await seller(`/payments/${second.id}/refund`, 'POST')).status).toBe(200)
+    expect((await saved(second.id)).status).toBe('refunded')
+    expect((await api.db.select().from(learnPaidModuleAccess))[0]?.expiresAt).toEqual(firstAccess)
+    const secondRefund = (await saved(second.id)).providerRefundId
+    expect((await notify('refund.succeeded', secondRefund ?? '')).status).toBe(200)
+    expect((await seller(`/payments/${first.id}/refund`, 'POST')).status).toBe(200)
+    expect(await api.db.select().from(learnPaidModuleAccess)).toHaveLength(0)
+    expect(await api.db.select().from(learnModuleAccess)).toEqual(manual)
+    expect(
+      (await request(api.app, `${root}${lesson}`, 'GET', undefined, student.headers)).status,
+    ).toBe(200)
+  })
+
+  it('повторяет неизвестный результат с тем же ключом, сверяет статус GET и сохраняет более поздний доступ при возврате', async () => {
+    await offer()
+    const student = await login()
+    const lifetime = await product({}, null)
+    const term = await product({}, 90)
+    const make = fake.provider.createPayment
+    const creates = vi
+      .spyOn(fake.provider, 'createPayment')
+      .mockImplementationOnce(async (input) => {
+        await make(input)
+        throw new PaymentProviderError('unavailable')
+      })
+    expect((await checkout(lifetime, student.headers)).status).toBe(503)
+    const first = await createPayment(lifetime, student.headers)
+    expect(creates.mock.calls.map(([input]) => input.paymentId)).toEqual([first.id, first.id])
+    fake.setPayment(first.remote, { status: 'succeeded' })
+    expect(
+      await (
+        await request(api.app, `${root}/payments/${first.id}`, 'GET', undefined, student.headers)
+      ).json(),
+    ).toMatchObject({ status: 'succeeded', access: { expiresAt: null } })
+    const second = await createPayment(term, student.headers)
+    await settle(second.remote)
+    expect((await api.db.select().from(learnAccess))[0]?.expiresAt).toBeNull()
+    fake.nextRefund('pending')
+    const refund = `/payments/${first.id}/refund`
+    expect(await (await seller(refund, 'POST')).json()).toMatchObject({
+      status: 'succeeded',
+      refundStatus: 'pending',
+    })
+    const pending = await saved(first.id)
+    await seller(refund, 'POST')
+    expect((await saved(first.id)).refundId).toBe(pending.refundId)
+    if (!pending.providerRefundId) throw new Error('Нет id возврата')
+    fake.setRefund(pending.providerRefundId, { status: 'succeeded' })
+    expect((await notify('refund.succeeded', pending.providerRefundId)).status).toBe(200)
+    expect((await saved(first.id)).status).toBe('refunded')
+    expect((await api.db.select().from(learnAccess))[0]?.expiresAt?.getTime()).toBe(
+      ((await saved(second.id)).paidAt?.getTime() ?? 0) + 90 * dayMs,
+    )
+  })
+
+  it('показывает сводку, отмечает чек и сохраняет платёж при снятии товара с продажи', async () => {
+    await offer()
+    const student = await login()
+    const productId = await product()
+    const first = await createPayment(productId, student.headers)
+    await settle(first.remote, 'canceled')
+    const second = await createPayment(productId, student.headers)
+    await settle(second.remote)
+    const id = second.id
+    const summaries = () => seller('/payments?period=all&withoutReceipt=true')
+    expect(await (await summaries()).json()).toMatchObject({
+      total: 1,
+      summary: { received: 149050, paid: 1, refunds: 0, withoutReceipt: 1 },
+      items: [{ id }],
+    })
+    const receipt = `https://receipt.example.test/${id}`
+    expect(
+      (await seller(`/payments/${id}/receipt`, 'PUT', { url: receipt }, client.headers)).status,
+    ).toBe(200)
+    expect(await (await summaries()).json()).toMatchObject({
+      total: 0,
+      summary: { withoutReceipt: 0 },
+    })
+    expect(await (await seller(`/payments/${id}`)).json()).toMatchObject({
+      receiptUrl: receipt,
+      access: { source: 'payment' },
+      method: 'bank_card',
+    })
+    expect((await seller(`/products/${productId}`, 'DELETE')).status).toBe(200)
+    expect(
+      await (await request(api.app, `${root}/courses/practice/products`)).json(),
+    ).toMatchObject({ items: [] })
+    expect((await checkout(productId, student.headers)).status).toBe(404)
+    expect((await saved(id)).status).toBe('succeeded')
+    expect((await seller(`/payments/${id}/refund`, 'POST')).status).toBe(200)
+    expect(await (await summaries()).json()).toMatchObject({
+      total: 0,
+      summary: { received: 149050, paid: 1, refunds: 149050 },
+    })
+    expect(
+      (await request(api.app, `${root}${lesson}`, 'GET', undefined, student.headers)).status,
+    ).toBe(403)
+    expect(
+      (
+        await request(
+          api.app,
+          `${admin}/students/${student.id}`,
+          'DELETE',
+          undefined,
+          owner.headers,
+        )
+      ).status,
+    ).toBe(200)
+    expect(await saved(id)).toMatchObject({ studentId: null, receiptUrl: null, status: 'refunded' })
+    expect(
+      (await api.db.select().from(mailOutbox)).filter(({ recipient }) => recipient === email),
+    ).toHaveLength(0)
+  })
+
+  it('разрешает продажи только владельцу и администратору сайта, включая защиту от токенов', async () => {
+    const editor = await api.loginAs('editor')
+    const other = await api.loginAs('client', await api.createSite())
+    const { token } = await api.createToken()
+    const path = `${admin}/sales/payments`
+    expect((await seller('/payments', 'GET', undefined, client.headers)).status).toBe(200)
+    expect((await request(api.app, path, 'GET', undefined, editor.headers)).status).toBe(403)
+    expect((await request(api.app, path, 'GET', undefined, other.headers)).status).toBe(404)
+    expect(
+      (await request(api.app, path, 'GET', undefined, { authorization: `Bearer ${token}` })).status,
+    ).toBe(403)
+    expect(
+      (
+        await request(api.app, `${root}/payments/${crypto.randomUUID()}`, 'GET', undefined, {
+          authorization: `Bearer ${token}`,
+        })
+      ).status,
+    ).toBe(401)
+  })
+})
+
+it('выключает маршруты и покупки без ключей, оставляя статус подключения в админке', async () => {
+  const api = await createTestApi({ learnEnabled: true })
+  try {
+    const owner = await api.loginAs('owner')
+    const admin = `/api/sites/${api.demoSiteId}/learn/sales`
+    expect(await (await request(api.app, `${root}/theme`)).json()).not.toHaveProperty(
+      'salesEnabled',
+    )
+    expect((await request(api.app, `${root}/courses/practice/products`)).status).toBe(404)
+    expect(
+      (await request(api.app, `${root}/payments`, 'POST', { productId: crypto.randomUUID() }))
+        .status,
+    ).toBe(404)
+    expect(
+      (
+        await request(api.app, `${root}/payments/notify/yookassa`, 'POST', {
+          event: 'payment.succeeded',
+          object: { id: 'sample' },
+        })
+      ).status,
+    ).toBe(404)
+    expect(
+      (await request(api.app, `${admin}/payments`, 'GET', undefined, owner.headers)).status,
+    ).toBe(404)
+    expect(
+      await (await request(api.app, `${admin}/settings`, 'GET', undefined, owner.headers)).json(),
+    ).toMatchObject({ enabled: false })
+  } finally {
+    await api.close()
+  }
+})
+
+it('после сбоя уведомления просит повторить запрос без секрета в журнале и ответе', async () => {
+  const secretKey = 'test-value-only-in-the-mock'
+  const log = vi.fn()
+  const fetch = vi.fn<typeof globalThis.fetch>().mockRejectedValue(new Error(secretKey))
+  const api = await createTestApi({
+    learnEnabled: true,
+    paymentProvider: yookassaProvider({ shopId: '123456', secretKey }, fetch),
+    log,
+  })
+  try {
+    const response = await request(api.app, `${root}/payments/notify/yookassa`, 'POST', {
+      event: 'payment.succeeded',
+      object: { id: 'unknown' },
+    })
+    expect(response.status).toBe(500)
+    expect(await response.text()).not.toContain(secretKey)
+    expect(JSON.stringify(log.mock.calls)).not.toContain(secretKey)
+  } finally {
+    await api.close()
+  }
+})

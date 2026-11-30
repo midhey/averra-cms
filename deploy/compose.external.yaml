@@ -32,6 +32,8 @@ services:
       SITE_NAME: ${SITE_NAME:-}
       LEARN_ENABLED: ${LEARN_ENABLED:-false}
       LEARN_DOMAIN: ${LEARN_DOMAIN:-}
+      YOOKASSA_SHOP_ID: ${YOOKASSA_SHOP_ID:-}
+      YOOKASSA_SECRET_KEY: ${YOOKASSA_SECRET_KEY:-}
       LEARN_ATTEMPT_RETENTION_DAYS: ${LEARN_ATTEMPT_RETENTION_DAYS:-}
       # Перед API только Caddy, и X-Forwarded-For ставит он сам
       TRUST_PROXY: 'true'

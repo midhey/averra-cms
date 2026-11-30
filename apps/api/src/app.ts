@@ -20,7 +20,10 @@ import { headerRoutes } from './modules/header/routes'
 import { invitationsRoutes, siteInvitationsRoutes } from './modules/invitations/routes'
 import { formsRoutes, type LeadLimits } from './modules/leads/public-routes'
 import { leadsRoutes } from './modules/leads/routes'
+import { learnAdminSalesRoutes } from './modules/learn/admin-sales'
 import { learnAdminStudentRoutes } from './modules/learn/admin-students'
+import { learnPaymentRoutes } from './modules/learn/payment-routes'
+import { learnPaymentsService } from './modules/learn/payments'
 import { learnAdminRoutes, learnAppRoutes } from './modules/learn/routes'
 import type { LearnAuth } from './modules/learn/student-auth'
 import { learnStudentRoutes } from './modules/learn/student-routes'
@@ -44,6 +47,8 @@ import { themeRoutes } from './modules/theme/routes'
 import { tokensRoutes } from './modules/tokens/routes'
 import { type NotificationDeps, notifyDepsOf } from './notifications/deps'
 import type { OgCardRenderers } from './og/card'
+import type { PaymentProvider } from './payments/provider'
+import { YOOKASSA } from './payments/yookassa'
 import type { SitePublisher } from './publish/queue'
 import { createRateLimiter } from './rate-limit'
 
@@ -87,6 +92,7 @@ export type AppDeps = {
   learnEnabled?: boolean
   learnAppUrl?: string
   learnAuth?: LearnAuth
+  paymentProvider?: PaymentProvider
   learnAttemptRetentionDays?: number
   /**
    * Через сколько миллисекунд, не раньше, отвечать на «Забыли пароль?»: по времени ответа
@@ -126,6 +132,7 @@ const RESET_REQUESTS_PER_EMAIL = { max: 3, windowMs: 15 * 60 * 1000 } as const
 export function createApp(deps: AppDeps) {
   const { db, auth, trustedOrigins, log, mail, adminUrl, notifications } = deps
   const learnAppUrl = deps.learnEnabled ? deps.learnAppUrl : undefined
+  const paymentProvider = deps.paymentProvider ?? YOOKASSA
   // Свои на каждый экземпляр API: глобального состояния нет, тесты не делят счётчики.
   // По IP — то же правило, что у Better Auth, но проверяется раньше счётчика адресов
   const resetLimits = {
@@ -154,7 +161,15 @@ export function createApp(deps: AppDeps) {
     )
     .basePath('/api')
     // Закрыто всё, кроме короткого списка в auth/middleware.ts
-    .use(authenticate({ db, auth, trustedOrigins, learnEnabled: deps.learnEnabled }))
+    .use(
+      authenticate({
+        db,
+        auth,
+        trustedOrigins,
+        learnEnabled: deps.learnEnabled,
+        learnPaymentNotification: `/api/learn/app/payments/notify/${paymentProvider.id}`,
+      }),
+    )
     .get('/health', (c) => c.json({ status: 'ok' } as const))
     .route('/preview', publicPreviewRoutes({ db, siteUrl: deps.siteUrl, learnAppUrl }))
     .route('/sites/:siteId/preview-links', previewLinksRoutes({ db, adminUrl }))
@@ -305,12 +320,21 @@ export function createApp(deps: AppDeps) {
     siteUrl: deps.siteUrl,
     attemptRetentionDays: deps.learnAttemptRetentionDays ?? learnAttemptRetentionDays.default,
   }
+  const sales =
+    deps.learnEnabled && deps.learnAuth && deps.paymentProvider
+      ? learnPaymentsService(db, deps.paymentProvider, { wake: mail.wake, adminUrl, log })
+      : undefined
   const withLearn = () =>
     app
-      .route('/learn/app', learnAppRoutes(db, deps.storage, learn.learnAuth, learn.siteUrl))
+      .route(
+        '/learn/app',
+        learnAppRoutes(db, deps.storage, learn.learnAuth, learn.siteUrl, Boolean(sales)),
+      )
       .route('/learn/app', learnStudentRoutes(learn))
+      .route('/learn/app', learnPaymentRoutes(learn, sales))
       .route('/sites/:siteId/learn', learnAdminRoutes(db, learnAppUrl))
       .route('/sites/:siteId/learn/students', learnAdminStudentRoutes(learn))
+      .route('/sites/:siteId/learn/sales', learnAdminSalesRoutes(learn, paymentProvider, sales))
   // Типы RPC описывают маршруты продукта независимо от окружения установки.
   return deps.learnEnabled ? withLearn() : (app as ReturnType<typeof withLearn>)
 }

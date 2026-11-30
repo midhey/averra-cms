@@ -26,6 +26,7 @@ export const siteRights = {
   'learn.lesson.publish': everyone,
   'learn.delete': ownerAndAdmin,
   'learn.students': ownerAndAdmin,
+  'learn.sales': ownerAndAdmin,
   'mail.templates': ownerAndAdmin,
   'mail.templates.draft': ownerAndAdmin,
   'site.export': ownerAndAdmin,
@@ -79,6 +80,7 @@ export const canPublishCourses = allowed('learn.publish')
 export const canPublishLessons = allowed('learn.lesson.publish')
 export const canDeleteLearnContent = allowed('learn.delete')
 export const canManageStudents = allowed('learn.students')
+export const canManageSales = allowed('learn.sales')
 
 /**
  * Раздел «Уведомления»: получателей уведомлений о заявках меняют владелец и администратор сайта

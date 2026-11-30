@@ -28,12 +28,15 @@ import {
   learnInvitations,
   learnLessons,
   learnModuleAccess,
+  learnPaidModuleAccess,
+  learnPayments,
   learnSessions,
   learnStudents,
   learnUnits,
   users,
 } from '../../db/schema'
 import { learnRepo } from './repo'
+import { paymentSummary } from './sales-repo'
 import { grantTarget, moduleTitle, writeGrant } from './student-access'
 import { changeInvitationTerm, setInvitationGrant } from './student-invitations'
 import { studentOverview } from './student-overview'
@@ -120,7 +123,27 @@ function allGrants(db: Db, siteId: string) {
     .innerJoin(learnCourses, eq(learnCourses.id, learnModuleAccess.courseId))
     .leftJoin(users, eq(users.id, learnModuleAccess.grantedBy))
     .where(eq(learnCourses.siteId, siteId))
-  return unionAll(direct, modules).as('learn_grants')
+  const paidModuleName = moduleTitle(learnPaidModuleAccess.moduleId)
+  const paidModules = db
+    .select({
+      id: learnPaidModuleAccess.id,
+      studentId: learnPaidModuleAccess.studentId,
+      course: courseTitle,
+      module: sql<string | null>`coalesce(${paidModuleName}, ${learnPaidModuleAccess.moduleId})`.as(
+        'module',
+      ),
+      unit: sql<string | null>`null::text`.as('unit'),
+      lesson: sql<string | null>`null::text`.as('lesson'),
+      grantedAt: learnPaidModuleAccess.grantedAt,
+      expiresAt: learnPaidModuleAccess.expiresAt,
+      grantedBy: sql<string | null>`null::text`.as('granted_by_name'),
+      source: sql<string>`'payment'::text`.as('source'),
+      available: sql`${paidModuleName} is not null`.mapWith(Boolean).as('available'),
+    })
+    .from(learnPaidModuleAccess)
+    .innerJoin(learnCourses, eq(learnCourses.id, learnPaidModuleAccess.courseId))
+    .where(eq(learnCourses.siteId, siteId))
+  return unionAll(direct, modules, paidModules).as('learn_grants')
 }
 
 function expiryCondition(
@@ -281,18 +304,24 @@ export function learnStudentsRepo(db: Db, retentionDays = 180) {
       const [student] = await db.select(profile).from(learnStudents).where(studentIs(siteId, id))
       const grants = allGrants(db, siteId)
       if (student) {
-        const [details, rows] = await Promise.all([
+        const [details, rows, purchases] = await Promise.all([
           overview.detail(siteId, id, now),
           db
             .select()
             .from(grants)
             .where(eq(grants.studentId, id))
             .orderBy(desc(grants.grantedAt), asc(grants.id)),
+          db
+            .select(paymentSummary)
+            .from(learnPayments)
+            .where(and(eq(learnPayments.siteId, siteId), eq(learnPayments.studentId, id)))
+            .orderBy(desc(learnPayments.createdAt)),
         ])
         return {
           student: { ...student, invited: false },
           ...details,
           grants: rows.map(({ studentId: _studentId, ...grant }) => grant),
+          purchases,
         }
       }
       const [invite] = await db
@@ -313,6 +342,7 @@ export function learnStudentsRepo(db: Db, retentionDays = 180) {
       return {
         student: { ...pending, lastSeenAt: null, invited: true },
         courses: [],
+        purchases: [],
         progress: { attempts: 0, correct: 0, recent: [], topics: [], placement: [] },
         grants:
           target && grant

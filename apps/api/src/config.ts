@@ -318,6 +318,17 @@ const envSchema = (options: ConfigOptions) =>
       // переменную в compose)
       SITE_URL: z.preprocess(emptyToUndefined, Origin.optional()),
       LEARN_ENABLED: z.preprocess(emptyToUndefined, z.stringbool().default(false)),
+      YOOKASSA_SHOP_ID: z.preprocess(
+        emptyToUndefined,
+        z.string().regex(/^\d+$/, 'Укажите числовой ID магазина').optional(),
+      ),
+      YOOKASSA_SECRET_KEY: z.preprocess(
+        emptyToUndefined,
+        z
+          .string()
+          .regex(/^[\x21-\x7e]+$/, 'Укажите секретный ключ без пробелов')
+          .optional(),
+      ),
       LEARN_ATTEMPT_RETENTION_DAYS: z.preprocess(
         emptyToUndefined,
         z.coerce
@@ -420,6 +431,14 @@ const envSchema = (options: ConfigOptions) =>
       }
       checkMail(env, options, ctx)
       // Учебный ключ шифрования — по тем же правилам, что учебный секрет: только учебный режим
+      if (Boolean(env.YOOKASSA_SHOP_ID) !== Boolean(env.YOOKASSA_SECRET_KEY)) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['YOOKASSA_SHOP_ID'],
+          message:
+            'Задайте обе переменные YOOKASSA_SHOP_ID и YOOKASSA_SECRET_KEY или оставьте обе пустыми',
+        })
+      }
       if (env.MAIL_ENCRYPTION_KEY !== undefined) {
         if (isDevMailKey(env.MAIL_ENCRYPTION_KEY)) {
           if (!isLocalDev(env, options)) {
@@ -509,6 +528,10 @@ const envSchema = (options: ConfigOptions) =>
         // В учебном режиме сайт показывает рендерер из pnpm dev
         SITE_URL: env.SITE_URL ?? (localDev ? 'http://localhost:4321' : undefined),
         learnLoginUrl,
+        learnPayment:
+          env.LEARN_ENABLED && env.YOOKASSA_SHOP_ID && env.YOOKASSA_SECRET_KEY
+            ? { shopId: env.YOOKASSA_SHOP_ID, secretKey: env.YOOKASSA_SECRET_KEY }
+            : undefined,
         // Учебный секрет публичный, поэтому такой API отвечает только запросам к localhost
         // с этого компьютера. Это добавочная защита, а не главная: прокси на том же сервере,
         // который шлёт апстриму его Host (nginx по умолчанию), её обходит (см. client-ip.ts)

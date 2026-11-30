@@ -69,13 +69,16 @@ const learnAppPath = /^\/api\/learn\/app(?:\/|$)/
 const publicLearnRoutes = [
   /^\/api\/learn\/app\/(?:theme|logo\/[^/]+)$/,
   /^\/api\/learn\/app\/courses(?:\/[^/]+(?:\/lessons\/[^/]+|\/placement)?)?$/,
+  /^\/api\/learn\/app\/courses\/[^/]+\/products$/,
 ]
 
 function isStudentRoute(method: string, path: string) {
   if (method === 'GET' || method === 'HEAD')
-    return /^\/api\/learn\/app\/me\/(state|export)$/.test(path)
+    return /^\/api\/learn\/app\/(?:me\/(?:state|export)|payments\/[^/]+(?:\/page)?)$/.test(path)
   if (method === 'POST')
-    return /^\/api\/learn\/app\/(auth\/(request|verify)|me\/(sync|logout))$/.test(path)
+    return /^\/api\/learn\/app\/(?:auth\/(?:request|verify)|me\/(?:sync|logout)|payments)$/.test(
+      path,
+    )
   return method === 'DELETE' && path === '/api/learn/app/me/account'
 }
 
@@ -102,19 +105,27 @@ type AuthenticateOptions = {
   /** Откуда принимаем изменяющие запросы с cookie: админка и сам API */
   trustedOrigins: readonly string[]
   learnEnabled?: boolean
+  learnPaymentNotification?: string
 }
 
 /**
  * Кто делает запрос. Токен из Authorization: Bearer — программа (MCP) с правами на свой
  * сайт; иначе cookie сессии Better Auth. Ни того ни другого — 401 в формате ApiError
  */
-export function authenticate({ db, auth, trustedOrigins, learnEnabled }: AuthenticateOptions) {
+export function authenticate({
+  db,
+  auth,
+  trustedOrigins,
+  learnEnabled,
+  learnPaymentNotification,
+}: AuthenticateOptions) {
   const tokens = tokensRepo(db)
   const publicJsonRateLimit = createRateLimiter(PUBLIC_JSON_REQUESTS_PER_IP)
 
   return createMiddleware<AuthEnv>(async (c, next) => {
     const { method, path } = c.req
     if (!learnEnabled && learnRoutes.test(path)) return c.json(notFound('Не найдено'), 404)
+    if (learnEnabled && method === 'POST' && path === learnPaymentNotification) return next()
     const publicLearn =
       learnEnabled &&
       (method === 'GET' || method === 'HEAD') &&
@@ -197,7 +208,7 @@ export function requireSite(db: Db, permission: Permission) {
     if (!role) return c.json(notFound('Сайт не найден'), 404)
     if (c.var.actor.kind === 'token' && personalData.has(permission)) {
       const message =
-        permission === 'learn.students'
+        permission === 'learn.students' || permission === 'learn.sales'
           ? forbiddenMessages[permission]
           : TOKEN_PERSONAL_DATA_MESSAGE
       return c.json(forbidden(message), 403)

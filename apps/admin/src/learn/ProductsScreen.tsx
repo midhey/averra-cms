@@ -1,0 +1,398 @@
+import { formatLearnPrice, type LearnProductInput, learnSaleTerms, learnTerm } from '@averra/schema'
+import { useQuery } from '@tanstack/react-query'
+import { type FormEvent, useState } from 'react'
+import { Button } from '../ui/Button'
+import { Card } from '../ui/Card'
+import { useConfirm } from '../ui/Confirm'
+import { type Column, DataTable } from '../ui/DataTable'
+import { EmptyState } from '../ui/EmptyState'
+import { Checkbox, Select, TextInput } from '../ui/Field'
+import { PageHeader } from '../ui/PageHeader'
+import { FormActions, formClassName, Screen } from '../ui/Screen'
+import { StatusPill } from '../ui/StatusPill'
+import { usePageTitle } from '../ui/use-page-title'
+import { useSiteId } from '../use-site'
+import { LearnWriteError } from './authoring-ui'
+import { useLearnWrite } from './learn-api'
+import styles from './Sales.module.scss'
+import {
+  type ProductCatalog,
+  type ProductRow,
+  productsQuery,
+  type SalesSettings,
+  salesApi,
+  salesSettingsQuery,
+} from './sales-api'
+
+export function ProductsScreen() {
+  const siteId = useSiteId()
+  const settings = useQuery(salesSettingsQuery(siteId))
+  const products = useQuery({ ...productsQuery(siteId), enabled: Boolean(settings.data?.enabled) })
+  const [editId, setEditId] = useState<string | null>()
+  const edit = products.data?.items.find(({ id, archivedAt }) => id === editId && !archivedAt)
+  usePageTitle('Товары')
+  const columns: Column<ProductRow>[] = [
+    {
+      key: 'title',
+      header: 'Товар',
+      cell: (row) =>
+        row.archivedAt ? (
+          <span className={styles.record}>
+            <strong>{row.title}</strong>
+            <span className={styles.muted}>{targetLabel(row)}</span>
+          </span>
+        ) : (
+          <Button variant="ghost" onClick={() => setEditId(row.id)} className={styles.record}>
+            <strong>{row.title}</strong>
+            <span className={styles.muted}>{targetLabel(row)}</span>
+          </Button>
+        ),
+    },
+    { key: 'duration', header: 'Срок', cell: ({ durationDays }) => learnTerm(durationDays) },
+    {
+      key: 'price',
+      header: 'Цена',
+      align: 'end',
+      cell: ({ priceKopecks }) => formatLearnPrice(priceKopecks),
+    },
+    {
+      key: 'visible',
+      header: 'В кабинете',
+      cell: ({ visible, archivedAt }) => (
+        <StatusPill tone={visible && !archivedAt ? 'success' : 'neutral'}>
+          {archivedAt ? 'В архиве' : visible ? 'Показывается' : 'Скрыт'}
+        </StatusPill>
+      ),
+    },
+  ]
+  const editor = Boolean(edit || editId === null)
+  return (
+    <Screen>
+      <PageHeader
+        title="Товары"
+        meta="Что ученик может оплатить в кабинете."
+        actions={
+          settings.data?.enabled &&
+          products.data && (
+            <Button variant="primary" icon="plus" onClick={() => setEditId(null)}>
+              Товар
+            </Button>
+          )
+        }
+      />
+      <LearnWriteError error={settings.error ?? products.error} />
+      {settings.isPending && <p role="status">Загружаем настройки оплаты…</p>}
+      {settings.data && (
+        <ProviderSettings
+          key={settings.data.offerPath ?? ''}
+          siteId={siteId}
+          data={settings.data}
+        />
+      )}
+      {settings.data?.enabled && products.isPending && <p role="status">Загружаем товары…</p>}
+      {products.data && (
+        <div className={styles.panes} data-detail={editor || undefined}>
+          <Card as="section" aria-label="Товары" className={styles.panel}>
+            <h2>Товары · {products.data.items.length}</h2>
+            <DataTable
+              caption="Товары"
+              columns={columns}
+              rows={products.data.items}
+              rowKey={({ id }) => id}
+              currentRowKey={editId ?? undefined}
+              compact
+              minWidth="29rem"
+              empty={
+                <EmptyState icon="book" title="Товаров пока нет" headingLevel={3}>
+                  Добавьте товар для опубликованного курса.
+                </EmptyState>
+              }
+            />
+          </Card>
+          {editor && (
+            <ProductEditor
+              key={edit?.id ?? 'new'}
+              siteId={siteId}
+              catalog={products.data.catalog}
+              product={edit}
+              close={() => setEditId(undefined)}
+            />
+          )}
+        </div>
+      )}
+    </Screen>
+  )
+}
+
+const targetLabel = ({ course, module, unit, moduleId, unitId }: ProductRow) =>
+  [course ?? 'Курс недоступен', module ?? moduleId, unit ?? (unitId && 'Юнит недоступен')]
+    .filter(Boolean)
+    .join(' · ')
+
+function ProviderSettings({ siteId, data }: { siteId: string; data: SalesSettings }) {
+  const [path, setPath] = useState(data.offerPath ?? '')
+  const [copy, setCopy] = useState('')
+  const save = useLearnWrite(siteId)
+  return (
+    <Card as="section" className={styles.panel} aria-label="Приём оплаты">
+      <div className={styles.row}>
+        <h2>Приём оплаты · {data.provider}</h2>
+        <StatusPill tone={data.enabled ? (data.test === true ? 'warning' : 'success') : 'neutral'}>
+          {data.enabled ? (data.test === true ? 'Тестовый режим' : 'Подключено') : 'Выключено'}
+        </StatusPill>
+      </div>
+      {!data.enabled && (
+        <p>
+          Чтобы включить продажи, задайте параметры провайдера в <code>.env</code> сервера.
+          {data.environmentKeys.length > 0 && (
+            <>
+              {' '}
+              <code>{data.environmentKeys.join(', ')}</code>.
+            </>
+          )}
+        </p>
+      )}
+      <dl className={styles.details}>
+        <dt>Магазин</dt>
+        <dd>{data.shopId ?? '—'}</dd>
+        <dt>Режим</dt>
+        <dd>{data.test === true ? 'Тестовый' : data.test === false ? 'Боевой' : 'Не определён'}</dd>
+        <dt>Уведомления</dt>
+        <dd>
+          {data.notificationUrl ? (
+            <>
+              <code>{data.notificationUrl}</code>{' '}
+              <Button
+                size="small"
+                onClick={async () => {
+                  try {
+                    await navigator.clipboard.writeText(data.notificationUrl ?? '')
+                    setCopy('Адрес скопирован')
+                  } catch {
+                    setCopy('Не удалось скопировать адрес. Его можно выделить вручную.')
+                  }
+                }}
+              >
+                Скопировать
+              </Button>
+              {copy && <p role="status">{copy}</p>}
+            </>
+          ) : (
+            'Настройте домен кабинета'
+          )}
+        </dd>
+      </dl>
+      <form
+        className={formClassName}
+        onSubmit={(event) => {
+          event.preventDefault()
+          save.mutate(() =>
+            salesApi.settings.$put({ param: { siteId }, json: { offerPath: path.trim() || null } }),
+          )
+        }}
+      >
+        <TextInput
+          label="Путь к оферте"
+          placeholder="/oferta/"
+          value={path}
+          onChange={(event) => setPath(event.target.value)}
+          hint="Кнопка оплаты появится после сохранения пути к странице оферты на сайте."
+          disabled={!data.enabled || save.isPending}
+          maxLength={2048}
+        />
+        <FormActions>
+          <Button
+            type="submit"
+            disabled={!data.enabled || path.trim() === (data.offerPath ?? '')}
+            loading={save.isPending}
+          >
+            Сохранить оферту
+          </Button>
+        </FormActions>
+      </form>
+      <LearnWriteError error={save.error} />
+      <p className={styles.muted}>
+        Чеки самозанятого регистрируются вручную в «Мой налог» — отмечайте их в «Продажах».
+      </p>
+    </Card>
+  )
+}
+
+function ProductEditor({
+  siteId,
+  catalog,
+  product,
+  close,
+}: {
+  siteId: string
+  catalog: ProductCatalog
+  product?: ProductRow
+  close: () => void
+}) {
+  const [title, setTitle] = useState(product?.title ?? '')
+  const [courseId, setCourseId] = useState(product?.courseId ?? '')
+  const [scope, setScope] = useState(
+    product?.moduleId ? 'module' : product?.unitId ? 'unit' : 'course',
+  )
+  const [target, setTarget] = useState(product?.moduleId ?? product?.unitId ?? '')
+  const [duration, setDuration] = useState(!product ? '30' : String(product.durationDays ?? ''))
+  const [price, setPrice] = useState(
+    product ? String(product.priceKopecks / 100).replace('.', ',') : '',
+  )
+  const [visible, setVisible] = useState(product?.visible ?? true)
+  const [priceError, setPriceError] = useState<string>()
+  const write = useLearnWrite(siteId)
+  const confirm = useConfirm()
+  const course = catalog.find(({ id }) => id === courseId)
+  const endpoint = salesApi.products
+
+  function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    const rubles = price.trim().replace(',', '.')
+    const priceKopecks = Math.round(Number(rubles) * 100)
+    if (!/^\d+(\.\d{1,2})?$/.test(rubles) || priceKopecks < 1 || priceKopecks > 2_147_483_647) {
+      setPriceError('Укажите цену в рублях с точностью до копеек, больше нуля')
+      return
+    }
+    const json: LearnProductInput = {
+      title,
+      courseId,
+      durationDays: duration ? Number(duration) : null,
+      priceKopecks,
+      visible,
+      moduleId: scope === 'module' ? target : null,
+      unitId: scope === 'unit' ? target : null,
+    }
+    write.mutate(
+      () =>
+        product
+          ? endpoint[':productId'].$put({ param: { siteId, productId: product.id }, json })
+          : endpoint.$post({ param: { siteId }, json }),
+      { onSuccess: close },
+    )
+  }
+
+  async function archive() {
+    if (!product) return
+    if (
+      await confirm({
+        title: 'Снять товар с продажи?',
+        description: 'Товар уйдёт в архив. История платежей и купленный доступ сохранятся.',
+        confirmLabel: 'Снять с продажи',
+      })
+    ) {
+      write.mutate(
+        () => endpoint[':productId'].$delete({ param: { siteId, productId: product.id } }),
+        { onSuccess: close },
+      )
+    }
+  }
+
+  return (
+    <Card
+      as="section"
+      aria-label={product ? 'Правка товара' : 'Новый товар'}
+      className={styles.panel}
+    >
+      <h2>{product ? 'Правка товара' : 'Новый товар'}</h2>
+      <form className={formClassName} onSubmit={submit}>
+        <TextInput
+          label="Название товара"
+          required
+          maxLength={128}
+          value={title}
+          onChange={(event) => setTitle(event.target.value)}
+        />
+        <Select
+          label="Курс"
+          required
+          value={courseId}
+          onChange={(event) => {
+            setCourseId(event.target.value)
+            setScope('course')
+            setTarget('')
+          }}
+        >
+          <option value="">Выберите курс</option>
+          {catalog.map(({ id, title }) => (
+            <option value={id} key={id}>
+              {title}
+            </option>
+          ))}
+        </Select>
+        <Select
+          label="Что открывает"
+          value={scope}
+          onChange={(event) => {
+            setScope(event.target.value)
+            setTarget('')
+          }}
+        >
+          <option value="course">Курс целиком</option>
+          {Boolean(course?.modules.length) && <option value="module">Уровень или модуль</option>}
+          {Boolean(course?.units.length) && <option value="unit">Юнит</option>}
+        </Select>
+        {scope !== 'course' && (
+          <Select
+            label={scope === 'module' ? 'Модуль' : 'Юнит'}
+            required
+            value={target}
+            onChange={(event) => setTarget(event.target.value)}
+          >
+            <option value="">Выберите материал</option>
+            {(scope === 'module' ? course?.modules : course?.units)?.map(({ id, title }) => (
+              <option value={id} key={id}>
+                {title}
+              </option>
+            ))}
+          </Select>
+        )}
+        <Select
+          label="Срок доступа"
+          value={duration}
+          onChange={(event) => setDuration(event.target.value)}
+        >
+          {learnSaleTerms.map(({ days, label }) => (
+            <option value={days ?? ''} key={label}>
+              {label}
+            </option>
+          ))}
+          {product?.durationDays &&
+            !learnSaleTerms.some(({ days }) => days === product.durationDays) && (
+              <option value={product.durationDays}>{learnTerm(product.durationDays)}</option>
+            )}
+        </Select>
+        <TextInput
+          label="Цена в рублях"
+          inputMode="decimal"
+          required
+          value={price}
+          error={priceError}
+          onChange={(event) => {
+            setPrice(event.target.value)
+            setPriceError(undefined)
+          }}
+        />
+        <Checkbox
+          label="Показывать в кабинете"
+          checked={visible}
+          onChange={(event) => setVisible(event.target.checked)}
+        />
+        <LearnWriteError error={write.error} />
+        <FormActions>
+          <Button type="submit" variant="primary" loading={write.isPending}>
+            Сохранить товар
+          </Button>
+          <Button onClick={close} disabled={write.isPending}>
+            Закрыть
+          </Button>
+          {product && (
+            <Button variant="danger" onClick={() => void archive()} disabled={write.isPending}>
+              Снять с продажи
+            </Button>
+          )}
+        </FormActions>
+      </form>
+    </Card>
+  )
+}

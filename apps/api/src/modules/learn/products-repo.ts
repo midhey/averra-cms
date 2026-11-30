@@ -1,0 +1,201 @@
+import { type LearnProductInput, LearnSalesSettings } from '@averra/schema'
+import { and, asc, eq, isNotNull, isNull, or, sql } from 'drizzle-orm'
+import { alias } from 'drizzle-orm/pg-core'
+import type { Db } from '../../db/client'
+import { learnCourses, learnProducts, learnSalesSettings, learnUnits } from '../../db/schema'
+import type { DbOrTx } from '../../mail/outbox'
+import { readStoredSettings } from '../settings/read'
+import { effectiveSiteUrl } from '../settings/repo'
+import { moduleTitle, publishedCourseTitle, publishedUnitTitle } from './student-access'
+
+export async function salesSettings(db: DbOrTx, siteId: string) {
+  const [stored] = await db
+    .select()
+    .from(learnSalesSettings)
+    .where(eq(learnSalesSettings.siteId, siteId))
+  return LearnSalesSettings.parse(stored ?? { offerPath: null })
+}
+
+export function salesOfferUrl(
+  site: { settings: unknown },
+  siteUrl: string | undefined,
+  settings: Awaited<ReturnType<typeof salesSettings>>,
+) {
+  const url = effectiveSiteUrl(readStoredSettings(site.settings), siteUrl)
+  return url && settings.offerPath && settings.receiptMode === 'manual'
+    ? new URL(settings.offerPath, url).href
+    : null
+}
+
+const productIs = (siteId: string, id: string) =>
+  and(eq(learnProducts.siteId, siteId), eq(learnProducts.id, id))
+const productModuleTitle = moduleTitle(learnProducts.moduleId)
+const productOnSale = and(
+  isNull(learnProducts.archivedAt),
+  eq(learnProducts.visible, true),
+  isNotNull(learnCourses.published),
+  or(isNull(learnProducts.unitId), isNotNull(learnUnits.published)),
+  or(isNull(learnProducts.moduleId), isNotNull(productModuleTitle)),
+)
+
+function productDetails(db: DbOrTx) {
+  return db
+    .select({
+      product: learnProducts,
+      course: publishedCourseTitle,
+      slug: learnCourses.slug,
+      module: productModuleTitle,
+      unit: publishedUnitTitle,
+      unitKey: learnUnits.key,
+    })
+    .from(learnProducts)
+    .leftJoin(
+      learnCourses,
+      and(
+        eq(learnCourses.id, learnProducts.courseId),
+        eq(learnCourses.siteId, learnProducts.siteId),
+      ),
+    )
+    .leftJoin(
+      learnUnits,
+      and(eq(learnUnits.id, learnProducts.unitId), eq(learnUnits.courseId, learnProducts.courseId)),
+    )
+}
+
+export async function sellableProduct(db: DbOrTx, siteId: string, id: string) {
+  const [row] = await productDetails(db).where(and(productIs(siteId, id), productOnSale))
+  return row?.product
+}
+
+export function productsRepo(db: Db) {
+  return {
+    async forCourse(siteId: string, slug: string, unitKey?: string) {
+      const selected = alias(learnUnits, 'selected_unit')
+      const rows = await productDetails(db)
+        .leftJoin(
+          selected,
+          and(
+            eq(selected.courseId, learnCourses.id),
+            unitKey ? eq(selected.key, unitKey) : sql`false`,
+            isNotNull(selected.published),
+          ),
+        )
+        .where(
+          and(
+            eq(learnProducts.siteId, siteId),
+            eq(learnCourses.slug, slug),
+            productOnSale,
+            unitKey
+              ? and(
+                  isNotNull(selected.id),
+                  or(
+                    eq(learnProducts.unitId, selected.id),
+                    eq(learnProducts.moduleId, sql`${selected.published}->>'moduleId'`),
+                    and(isNull(learnProducts.unitId), isNull(learnProducts.moduleId)),
+                  ),
+                )
+              : undefined,
+          ),
+        )
+        .orderBy(asc(learnProducts.position), asc(learnProducts.createdAt), asc(learnProducts.id))
+      return rows.map(
+        ({
+          product: { id, title, priceKopecks, durationDays, moduleId },
+          course,
+          module,
+          unit,
+          unitKey,
+        }) => ({ id, title, priceKopecks, durationDays, course, module, moduleId, unit, unitKey }),
+      )
+    },
+
+    async list(siteId: string) {
+      const rows = await productDetails(db)
+        .where(eq(learnProducts.siteId, siteId))
+        .orderBy(
+          asc(learnProducts.archivedAt),
+          asc(learnProducts.position),
+          asc(learnProducts.createdAt),
+        )
+      return rows.map(({ product, course, module, unit }) => ({ ...product, course, module, unit }))
+    },
+
+    async catalog(siteId: string) {
+      const courses = await db
+        .select({ id: learnCourses.id, content: learnCourses.published })
+        .from(learnCourses)
+        .where(and(eq(learnCourses.siteId, siteId), isNotNull(learnCourses.published)))
+        .orderBy(asc(learnCourses.position), asc(learnCourses.slug))
+      const units = await db
+        .select({ courseId: learnUnits.courseId, id: learnUnits.id, title: publishedUnitTitle })
+        .from(learnUnits)
+        .innerJoin(learnCourses, eq(learnCourses.id, learnUnits.courseId))
+        .where(and(eq(learnCourses.siteId, siteId), isNotNull(learnUnits.published)))
+        .orderBy(asc(learnUnits.position), asc(learnUnits.key))
+      const byCourse = Map.groupBy(units, ({ courseId }) => courseId)
+      return courses.flatMap(({ id, content }) =>
+        content
+          ? [
+              {
+                id,
+                title: content.title,
+                modules: content.modules.map(({ id, title }) => ({ id, title })),
+                units: byCourse.get(id) ?? [],
+              },
+            ]
+          : [],
+      )
+    },
+
+    async save(
+      siteId: string,
+      input: Required<Pick<LearnProductInput, 'moduleId' | 'unitId'>> & LearnProductInput,
+      id?: string,
+    ) {
+      const [course] = await db
+        .select({ content: learnCourses.published })
+        .from(learnCourses)
+        .where(and(eq(learnCourses.id, input.courseId), eq(learnCourses.siteId, siteId)))
+      if (
+        !course?.content ||
+        (input.moduleId && !course.content.modules.some(({ id }) => id === input.moduleId))
+      )
+        return undefined
+      if (input.unitId) {
+        const [unit] = await db
+          .select({ id: learnUnits.id })
+          .from(learnUnits)
+          .where(
+            and(
+              eq(learnUnits.id, input.unitId),
+              eq(learnUnits.courseId, input.courseId),
+              isNotNull(learnUnits.published),
+            ),
+          )
+        if (!unit) return undefined
+      }
+      const values = { ...input, updatedAt: new Date() }
+      const [row] = id
+        ? await db
+            .update(learnProducts)
+            .set(values)
+            .where(and(productIs(siteId, id), isNull(learnProducts.archivedAt)))
+            .returning()
+        : await db
+            .insert(learnProducts)
+            .values({ ...values, siteId })
+            .returning()
+      return row
+    },
+
+    async archive(siteId: string, id: string) {
+      const now = new Date()
+      const [row] = await db
+        .update(learnProducts)
+        .set({ visible: false, archivedAt: now, updatedAt: now })
+        .where(and(productIs(siteId, id), isNull(learnProducts.archivedAt)))
+        .returning({ id: learnProducts.id })
+      return row
+    },
+  }
+}

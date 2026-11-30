@@ -56,6 +56,11 @@ export default defineConfig({
     // В разработке админка ходит в API через прокси — без CORS
     proxy: {
       '/api': apiUrl,
+      '^/pay/[0-9a-fA-F-]{36}(\\?.*)?$': {
+        target: apiUrl,
+        rewrite: (path) =>
+          path.replace(/^\/pay\/([0-9a-fA-F-]{36})/, '/api/learn/app/payments/$1/page'),
+      },
     },
   },
 })

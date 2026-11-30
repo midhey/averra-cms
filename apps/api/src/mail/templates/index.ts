@@ -15,6 +15,7 @@ import { leadReceivedTemplate } from './lead-received'
 import { leadRecipientsChangedTemplate } from './lead-recipients-changed'
 import { learnInvitationTemplate } from './learn-invitation'
 import { learnLoginTemplate } from './learn-login'
+import { learnAccessPaidTemplate, learnRefundTemplate, learnSaleTemplate } from './learn-sale'
 import { mailSettingsChangedTemplate } from './mail-settings-changed'
 import { mailTestTemplate } from './mail-test'
 import { notificationTemplate } from './notification'
@@ -32,6 +33,9 @@ export const mailTemplates = {
   notification: notificationTemplate,
   'learn-login': learnLoginTemplate,
   'learn-invitation': learnInvitationTemplate,
+  'learn-access-paid': learnAccessPaidTemplate,
+  'learn-sale': learnSaleTemplate,
+  'learn-refund': learnRefundTemplate,
 } as const
 
 export type MailTemplateId = keyof typeof mailTemplates

@@ -11,14 +11,13 @@ import {
   learnAccess,
   learnCourses,
   learnLessons,
-  learnModuleAccess,
   learnPlacement,
   learnRevisions,
   learnUnitRevisions,
   learnUnits,
   users,
 } from '../../db/schema'
-import { publishedUnitModule } from './student-access'
+import { moduleGrantTables, publishedUnitModule } from './student-access'
 
 export const courseIs = (siteId: string, slug: string) =>
   and(eq(learnCourses.siteId, siteId), eq(learnCourses.slug, slug))
@@ -71,20 +70,22 @@ export function learnRepo(db: Db) {
           ),
         ),
     )
-    const module = exists(
-      db
-        .select({ id: learnModuleAccess.id })
-        .from(learnModuleAccess)
-        .where(
-          and(
-            eq(learnModuleAccess.studentId, studentId),
-            eq(learnModuleAccess.courseId, learnCourses.id),
-            eq(learnModuleAccess.moduleId, publishedUnitModule),
-            or(isNull(learnModuleAccess.expiresAt), gt(learnModuleAccess.expiresAt, now)),
+    const modules = moduleGrantTables.map((table) =>
+      exists(
+        db
+          .select({ id: table.id })
+          .from(table)
+          .where(
+            and(
+              eq(table.studentId, studentId),
+              eq(table.courseId, learnCourses.id),
+              eq(table.moduleId, publishedUnitModule),
+              or(isNull(table.expiresAt), gt(table.expiresAt, now)),
+            ),
           ),
-        ),
+      ),
     )
-    return sql<boolean>`(${direct} or ${module})`
+    return sql<boolean>`(${or(direct, ...modules)})`
   }
   async function publishedOutlines(
     siteId: string,

@@ -15,6 +15,7 @@ const studentCourse = studentApp.courses[':slug']
 
 export type CourseOutline = InferResponseType<typeof course.$get, 200>
 export type PublishedLesson = InferResponseType<typeof lesson.$get, 200>
+export type CourseProducts = InferResponseType<typeof course.products.$get, 200>
 
 export class LearnRequestError extends Error {
   constructor(
@@ -44,6 +45,8 @@ async function accountResponse<R extends { ok: boolean; status: number; json(): 
 }
 
 export const learnAccount = {
+  checkout: async (productId: string) =>
+    accountResponse(await studentApp.payments.$post({ json: { productId } })),
   requestCode: async (email: string) =>
     accountResponse(await studentApp.auth.request.$post({ json: { email } })),
   verifyCode: async (json: LearnCodeVerification) =>
@@ -106,6 +109,16 @@ export const learnQueries = {
         return response.json()
       },
       ...(studentId && { gcTime: 0, refetchInterval: 30_000 }),
+    }),
+  products: (slug: string, enabled: boolean) =>
+    queryOptions({
+      queryKey: ['learn', 'products', slug],
+      enabled,
+      queryFn: async () => {
+        const response = await course.products.$get({ param: { slug }, query: {} })
+        if (!response.ok) throw new LearnRequestError(response.status)
+        return response.json()
+      },
     }),
   placement: (slug: string) =>
     queryOptions({

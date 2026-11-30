@@ -1,10 +1,11 @@
 import type { LearnGrantAccess } from '@averra/schema'
-import { and, eq, isNotNull, sql } from 'drizzle-orm'
+import { and, eq, isNotNull, type SQLWrapper, sql } from 'drizzle-orm'
 import {
   learnAccess,
   learnCourses,
   learnLessons,
   learnModuleAccess,
+  learnPaidModuleAccess,
   learnUnits,
 } from '../../db/schema'
 import type { DbOrTx, Tx } from '../../mail/outbox'
@@ -17,7 +18,7 @@ export const publishedLessonTopic = sql<
 >`nullif(trim(${learnLessons.published}->>'topic'), '')`
 export const publishedUnitModule = sql<string | null>`${learnUnits.published}->>'moduleId'`
 
-export function moduleTitle(id: typeof learnModuleAccess.moduleId | typeof publishedUnitModule) {
+export function moduleTitle(id: SQLWrapper) {
   return sql<string | null>`(
     select module->>'title'
     from jsonb_array_elements(${learnCourses.published}->'modules') as module
@@ -25,6 +26,8 @@ export function moduleTitle(id: typeof learnModuleAccess.moduleId | typeof publi
     limit 1
   )`
 }
+
+export const moduleGrantTables = [learnModuleAccess, learnPaidModuleAccess] as const
 
 export async function grantTarget(db: DbOrTx, siteId: string, grant: LearnGrantAccess) {
   const [course] = await db
