@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.8.1](https://github.com/midhey/averra-cms/compare/v0.8.0...v0.8.1) (2026-11-30)
+
+
+### Bug Fixes
+
+* **api:** stop external database connections from hanging forever ([bd0aef7](https://github.com/midhey/averra-cms/commit/bd0aef7e2ffbba919f918d4dc9d1cc61d2a65391))
+
 ## [0.8.0](https://github.com/midhey/averra-cms/compare/v0.7.0...v0.8.0) (2026-11-29)
 
 
