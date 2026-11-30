@@ -5,7 +5,7 @@ import type tls from 'node:tls'
 import pg from 'pg'
 import { describe, expect, it } from 'vitest'
 import { parseConfig } from '../config'
-import { createDb, dbTargetOf } from './client'
+import { createDb, dbTargetOf, poolOptions } from './client'
 
 const prodEnv = {
   NODE_ENV: 'production',
@@ -111,5 +111,17 @@ describe('внешняя база (install.sh --external-db): адрес из .e
     expect(external.data?.DATABASE_EXTERNAL).toBe(true)
     expect(external.data?.DATABASE_URL).toBe(url('sslmode=verify-full'))
     expect(parseConfig(prodEnv).data?.DATABASE_EXTERNAL).toBe(false)
+  })
+})
+
+describe('пул внешней базы', () => {
+  it('сам закрывает простаивающие соединения, держит keepalive и не ждёт подключения вечно', () => {
+    // Посредник (проброс порта, NAT) молча рвёт долго простаивающие соединения, и запрос по такому
+    // соединению висит без ответа. Пул закрывает их раньше и не ждёт подключения бесконечно
+    const options = poolOptions('postgres://u:p@db.example:5432/averra', 5)
+    expect(options).toMatchObject({ max: 5, keepAlive: true })
+    expect(options.idleTimeoutMillis).toBeGreaterThan(0)
+    expect(options.idleTimeoutMillis).toBeLessThanOrEqual(60_000)
+    expect(options.connectionTimeoutMillis).toBeGreaterThan(0)
   })
 })

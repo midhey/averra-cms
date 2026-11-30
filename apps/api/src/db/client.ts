@@ -37,14 +37,29 @@ const DEFAULT_POOL_SIZE = 5
  * массив строк). Совпадение держит интеграционный тест API на настоящем драйвере
  * (db/postgres.test.ts, сервер протокола Postgres поверх PGlite)
  */
+/**
+ * Настройки пула внешней базы. Между API и базой бывают посредники (проброс порта, NAT, балансировщик),
+ * которые молча обрывают долго простаивающие TCP-соединения: клиент об этом не узнаёт, и запрос по
+ * такому соединению ждёт ответа вечно — админка висела на «Загружаю…», пока API не перезапустили.
+ * Поэтому простаивающие соединения закрываем сами раньше любого посредника, включаем TCP keepalive,
+ * а подключение к базе ограничиваем по времени
+ */
+export function poolOptions(url: string, max?: number): pg.PoolConfig {
+  return {
+    connectionString: url,
+    max: max ?? DEFAULT_POOL_SIZE,
+    idleTimeoutMillis: 30_000,
+    connectionTimeoutMillis: 10_000,
+    keepAlive: true,
+    keepAliveInitialDelayMillis: 10_000,
+  }
+}
+
 export function createDb(target?: DbTarget | string) {
   const resolved: DbTarget =
     typeof target === 'object' ? target : { kind: 'pglite', dataDir: target }
   if (resolved.kind === 'postgres') {
-    const pool = new pg.Pool({
-      connectionString: resolved.url,
-      max: resolved.maxConnections ?? DEFAULT_POOL_SIZE,
-    })
+    const pool = new pg.Pool(poolOptions(resolved.url, resolved.maxConnections))
     // Упавшее простаивающее соединение (перезапуск Postgres) не должно ронять процесс:
     // пул выбросит его и откроет новое при следующем запросе
     pool.on('error', (error) => console.error(`Соединение с базой оборвалось: ${error.message}`))
