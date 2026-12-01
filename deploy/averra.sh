@@ -1469,6 +1469,30 @@ next_ensure_dirs() {
   rm -f "$copy"
 }
 
+# Образы прошлых версий: на диске остаются текущая и прежняя (её берёт откат). Версия — это
+# ~0,8 ГБ, а диск у VPS маленький: без чистки он заполнялся бы с каждым обновлением. Удалённое
+# при нужде скачается снова, поэтому сбой чистки обновление не портит
+prune_images() {
+  local current previous api web repo tag old=()
+  current="$(env_get AVERRA_VERSION)"
+  previous="$(env_get AVERRA_PREVIOUS_VERSION)"
+  api="$(env_get AVERRA_API_IMAGE)"
+  web="$(env_get AVERRA_WEB_IMAGE)"
+  [[ -n "$current" ]] || return 0
+  for repo in "${api:-ghcr.io/midhey/averra-api}" "${web:-ghcr.io/midhey/averra-web}"; do
+    while read -r tag; do
+      [[ -n "$tag" && "$tag" != '<none>' && "$tag" != "$current" && "$tag" != "$previous" ]] &&
+        old+=("$repo:$tag")
+    done < <(docker images --format '{{.Tag}}' "$repo" 2>/dev/null || true)
+  done
+  [[ ${#old[@]} -gt 0 ]] || return 0
+  if docker rmi "${old[@]}" >/dev/null 2>&1; then
+    say "Удалены образы прошлых версий: ${old[*]}"
+  else
+    say "Образы прошлых версий удалились не все (${old[*]}): место освободится при следующем обновлении"
+  fi
+}
+
 # Новая версия прошла проверку: новый averra.sh на место, и управление — ему.
 # Этот процесс дальше читает себя из прежнего файла (mv подменяет имя, открытый файл остаётся
 # прежним), а службы systemd, папки и проверку версии ставит уже новый скрипт своей командой
@@ -1486,6 +1510,7 @@ complete_update() {
   rm -rf "$next"
   say "Готово: версия $(run_get TO). Бэкап перед обновлением — $(run_get BACKUP)"
   update_finish updated false ''
+  prune_images
   if [[ $handover -eq 1 ]]; then
     step 'Новый averra.sh ставит свои службы systemd и проверяет версию'
     # Замок обновления новый скрипт не берёт: у проверки версии свой отдельный замок

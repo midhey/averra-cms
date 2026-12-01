@@ -259,5 +259,8 @@ NEXT
       *" purge "*)
         [[ -z "${FAKE_PURGE_FAILS:-}" ]] || exit 1 ;;
     esac ;;
+  # Образы на «сервере»: теги из FAKE_IMAGE_TAGS у каждого репозитория; удалённые — в rmi.log
+  "images --format {{.Tag}} "*) printf '%s\n' ${FAKE_IMAGE_TAGS:-} ;;
+  "rmi "*) printf '%s\n' "${@:2}" >> "$S/rmi.log" ;;
   *) exit 0 ;;
 esac

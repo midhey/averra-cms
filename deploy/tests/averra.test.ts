@@ -76,6 +76,8 @@ type Fakes = {
    * too-big — ответ больше предела
    */
   curlFails?: boolean | 'http' | 'too-big'
+  /** Какие теги есть у образов API и Caddy на сервере (docker images) */
+  imageTags?: string[]
   /** Что ответил разбор релиза в образе API (по умолчанию — релиз 0.7.0) */
   releaseOut?: string
   /** Разбор релиза в образе API не нашёл подходящего релиза; docker — сам контейнер не запустился */
@@ -279,6 +281,7 @@ exec /usr/bin/date "$@"
     if (fakes.systemdRunFails) env.FAKE_SYSTEMD_RUN_FAILS = '1'
     if (fakes.noManifest) env.FAKE_NO_MANIFEST = fakes.noManifest
     if (fakes.pullFails) env.FAKE_PULL_FAILS = '1'
+    if (fakes.imageTags) env.FAKE_IMAGE_TAGS = fakes.imageTags.join(' ')
     if (fakes.dumpFails) env.FAKE_DUMP_FAILS = '1'
     if (fakes.restoreFailsInto) env.FAKE_RESTORE_FAILS_INTO = fakes.restoreFailsInto
     if (fakes.unhealthy) env.FAKE_UNHEALTHY = fakes.unhealthy.join(' ')
@@ -737,6 +740,9 @@ describe('обновление', () => {
       // И API, и Caddy держатся в running — дважды с паузой
       'docker compose ps --status running --services',
       'docker compose ps --status running --services',
+      // Образы прошлых версий: здесь их нет — и удалять нечего
+      'docker images --format {{.Tag}} ghcr.io/midhey/averra-api',
+      'docker images --format {{.Tag}} ghcr.io/midhey/averra-web',
     ])
     expect(srv.env()).toMatch(/^AVERRA_VERSION=0\.7\.0$/m)
     expect(srv.env()).toMatch(/^AVERRA_PREVIOUS_VERSION=0\.6\.0$/m)
@@ -767,6 +773,33 @@ describe('обновление', () => {
     )
     expect(existsSync(join(srv.dir, '.averra-next.sh'))).toBe(false)
     expect(existsSync(join(srv.dir, 'requests'))).toBe(true)
+  })
+
+  it('после удачного обновления на диске остаются образы только текущей и прежней версии', () => {
+    const srv = server()
+    const tags = ['0.7.0', '0.6.0', '0.5.0', '0.4.1', '<none>']
+    const run = srv.run(['update', '--version', '0.7.0', '--yes'], { imageTags: tags })
+    expect(run.status, run.output).toBe(0)
+    expect(srv.log('rmi.log')).toBe(
+      [
+        'ghcr.io/midhey/averra-api:0.5.0',
+        'ghcr.io/midhey/averra-api:0.4.1',
+        'ghcr.io/midhey/averra-web:0.5.0',
+        'ghcr.io/midhey/averra-web:0.4.1',
+        '',
+      ].join('\n'),
+    )
+    expect(run.output).toContain('Удалены образы прошлых версий')
+  })
+
+  it('неудачное обновление образы не трогает: откату нужна прежняя версия', () => {
+    const srv = server()
+    const run = srv.run(['update', '--version', '0.7.0', '--yes'], {
+      imageTags: ['0.7.0', '0.6.0', '0.5.0'],
+      unhealthy: ['0.7.0'],
+    })
+    expect(run.status).not.toBe(0)
+    expect(srv.calls().some((line) => line.startsWith('docker rmi'))).toBe(false)
   })
 
   it('шаги для админки: загрузка образов, бэкап, миграции, проверка — по ходу обновления', () => {
