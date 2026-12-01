@@ -1,9 +1,10 @@
 import { useQuery } from '@tanstack/react-query'
-import { useEffect } from 'react'
+import { useEffect, useState } from 'react'
 import { Icon } from '../ui/Icon'
-import { LearnRequestError, learnQueries } from './api'
+import { LearnRequestError, LearnVersionError, learnQueries } from './api'
 import styles from './learn.module.scss'
 import { LearnLink } from './navigation'
+import { refreshLearnCabinet } from './worker-update'
 
 export function usePageTitle(title: string) {
   const { data } = useQuery(learnQueries.theme)
@@ -11,10 +12,6 @@ export function usePageTitle(title: string) {
   useEffect(() => {
     document.title = name ? `${title} — ${name}` : title
   }, [name, title])
-}
-
-export function Pending() {
-  return <p role="status">Загружаем материалы…</p>
 }
 
 export function NotFound() {
@@ -29,12 +26,39 @@ export function NotFound() {
 
 export function LoadFailure({ error, retry }: { error: Error; retry: () => void }) {
   if (error instanceof LearnRequestError && error.status === 404) return <NotFound />
+  if (error instanceof LearnVersionError) return <CabinetUpdate />
   return (
     <section className={styles.panel}>
       <h1>Материалы не загрузились</h1>
       <p role="alert">Проверь подключение к интернету и попробуй ещё раз.</p>
       <button className={styles.button} type="button" onClick={retry}>
         Повторить загрузку
+      </button>
+    </section>
+  )
+}
+
+export function CabinetUpdate() {
+  const [busy, setBusy] = useState(false)
+  const [failed, setFailed] = useState(false)
+  function update() {
+    setBusy(true)
+    setFailed(false)
+    void refreshLearnCabinet().catch(() => {
+      setBusy(false)
+      setFailed(true)
+    })
+  }
+  return (
+    <section className={styles.panel}>
+      <h2>Материалы не открылись</h2>
+      <p role="alert">
+        {failed
+          ? 'Проверь подключение к интернету и попробуй обновить кабинет ещё раз.'
+          : 'Обнови кабинет, чтобы загрузить версию, которая работает с сервером.'}
+      </p>
+      <button className={styles.button} type="button" onClick={update} disabled={busy}>
+        Обновить кабинет
       </button>
     </section>
   )

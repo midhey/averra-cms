@@ -1,0 +1,47 @@
+import { z } from 'zod'
+import { Uuid } from '../id'
+import { Theme } from '../theme'
+import { LearnAccess, LearnKey } from './common'
+import { LearnCourseOutline, LearnLessonContent } from './course'
+import { LearnPlacementBank } from './placement'
+
+export const LearnCabinetTheme = z.object({
+  name: z.string(),
+  theme: Theme,
+  brand: z
+    .object({ text: z.string(), mark: z.string(), logoUrl: z.string().nullable() })
+    .optional(),
+  siteUrl: z.string().nullable().optional(),
+  contacts: z
+    .object({
+      phone: z.string(),
+      email: z.string(),
+      address: z.string(),
+      socials: z.array(z.object({ href: z.string(), label: z.string() })),
+    })
+    .nullish(),
+  account: z.object({ policyUrl: z.string().nullable() }).nullish(),
+  salesEnabled: z.boolean().optional(),
+})
+export type LearnCabinetTheme = z.infer<typeof LearnCabinetTheme>
+
+// В прежних офлайн-копиях списка курсов оглавления ещё нет.
+export const LearnCabinetCatalog = z.array(LearnCourseOutline.partial({ units: true }))
+export const LearnCabinetLesson = LearnLessonContent.extend({ id: LearnKey, access: LearnAccess })
+export const LearnCabinetPlacement = z.object({ questions: LearnPlacementBank })
+export const LearnCabinetProducts = z.object({
+  offerUrl: z.string().nullable(),
+  items: z.array(
+    z.object({
+      id: Uuid(),
+      title: z.string(),
+      priceKopecks: z.number(),
+      durationDays: z.number().nullable(),
+      course: z.string().nullable(),
+      module: z.string().nullable(),
+      moduleId: LearnKey.nullable(),
+      unit: z.string().nullable(),
+      unitKey: LearnKey.nullable(),
+    }),
+  ),
+})

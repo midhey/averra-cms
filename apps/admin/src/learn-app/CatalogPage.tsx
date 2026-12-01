@@ -1,15 +1,16 @@
 import { countRu, pluralRu } from '@averra/schema'
 import { useQueries, useQuery } from '@tanstack/react-query'
 import { Icon } from '../ui/Icon'
-import { type CourseOutline, LearnRequestError, learnQueries } from './api'
+import { type CatalogCourse, type CourseOutline, LearnRequestError, learnQueries } from './api'
 import { dayKey } from './dates'
+import { CatalogSkeleton, SampleSkeleton } from './LearnSkeleton'
 import styles from './learn.module.scss'
 import { LearnLink, tutorFormUrl } from './navigation'
 import { courseProgress, courseStudy, lessonsProgress, liveStreak } from './progress'
 import { dueQueue } from './srs'
 import type { CourseProgress } from './state-schema'
 import { useStudent } from './student-store'
-import { LoadFailure, LockIcon, Meter, Pending, usePageTitle } from './View'
+import { LoadFailure, LockIcon, Meter, usePageTitle } from './View'
 
 export function CatalogPage() {
   usePageTitle('Курсы')
@@ -28,7 +29,9 @@ export function CatalogPage() {
     })),
   })
   const view = catalog.map((course, index) => {
-    const publicOutline = Array.isArray(course.units) ? course : publicOutlines[index]?.data
+    const publicOutline = course.units
+      ? { ...course, units: course.units }
+      : publicOutlines[index]?.data
     const ownOutline = personal[index]
     const outline = ownOutline?.isSuccess ? ownOutline.data : publicOutline
     const progress = courseProgress(state, course.slug)
@@ -53,6 +56,8 @@ export function CatalogPage() {
   const tutorUrl = tutorFormUrl(tutor?.tutorFormPath, site?.siteUrl)
   const today = dayKey()
   const due = dueQueue(state.vocab, today).length
+
+  if (courses.isPending) return <CatalogSkeleton />
 
   return (
     <div className={styles.home}>
@@ -129,8 +134,6 @@ export function CatalogPage() {
           ) : (
             <LoadFailure error={courses.error} retry={() => void courses.refetch()} />
           )
-        ) : courses.isPending ? (
-          <Pending />
         ) : view.length === 0 ? (
           <p>Курсы пока не опубликованы.</p>
         ) : (
@@ -176,7 +179,7 @@ function CourseCard({
   outline,
   progress,
 }: {
-  course: CourseOutline
+  course: CatalogCourse
   outline?: CourseOutline
   progress: CourseProgress
 }) {
@@ -239,7 +242,10 @@ function CourseCard({
 }
 
 function ExerciseSample({ slug, id }: { slug?: string; id?: string }) {
-  const { data } = useQuery({ ...learnQueries.lesson(slug ?? '', id ?? ''), enabled: Boolean(id) })
+  const { data, isPending } = useQuery({
+    ...learnQueries.lesson(slug ?? '', id ?? ''),
+    enabled: Boolean(id),
+  })
   const exercise = data?.blocks
     .flatMap((block) => (block.type === 'exercise' ? [block.props] : []))
     .find(
@@ -249,6 +255,7 @@ function ExerciseSample({ slug, id }: { slug?: string; id?: string }) {
   const sample = exercise?.type === 'choice' || exercise?.type === 'gap' ? exercise : undefined
   const answer = sample?.type === 'choice' ? sample.options[sample.answer] : sample?.answers[0]
   const [first, ...rest] = sample?.prompt.split('___') ?? ['2 + 3 = ', '']
+  if (id && isPending) return <SampleSkeleton />
   return (
     <figure className={styles.sample} aria-label="Пример упражнения">
       <figcaption className={styles.eyebrow}>

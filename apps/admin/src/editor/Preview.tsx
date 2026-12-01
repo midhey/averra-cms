@@ -23,6 +23,7 @@ import { previewStyleNodes } from '../styles/global-style'
 import { previewFontCss } from '../theme/preview-fonts'
 import { InlineAlert } from '../ui/InlineAlert'
 import { SegmentedControl } from '../ui/SegmentedControl'
+import { Skeleton, SkeletonBar } from '../ui/Skeleton'
 import { NARROW_SCREEN } from '../ui/use-media-query'
 import styles from './Preview.module.scss'
 import { blockIdAt, previewSelectionCss, type SelectionColors } from './preview-selection'
@@ -66,6 +67,24 @@ export function DeviceSwitch({
 }
 
 const EMPTY_DOCUMENT = '<!doctype html><html lang="ru"><head></head><body></body></html>'
+
+export function PreviewSkeleton({ device, toolbar }: { device: Device; toolbar?: ReactNode }) {
+  return (
+    <div className={styles.preview}>
+      {toolbar && <div className={styles.toolbar}>{toolbar}</div>}
+      <div className={styles.stage}>
+        <div className={styles.pendingFrame} style={{ maxInlineSize: DEVICE_WIDTHS[device] }}>
+          <Skeleton className={styles.pendingContent} label="Загружаем предпросмотр страницы">
+            <SkeletonBar width="short" />
+            <SkeletonBar shape="heading" width="medium" />
+            <SkeletonBar width="medium" />
+            <SkeletonBar shape="card" />
+          </Skeleton>
+        </div>
+      </div>
+    </div>
+  )
+}
 
 type PreviewProps = {
   content: PageContent
@@ -175,7 +194,7 @@ export function Preview(props: PreviewProps) {
   // Стили в iframe: CSS блоков из админки (без её глобального слоя), базовые стили лендинга,
   // шрифты и тема сайта и подсветка выбранного блока. Vite подменяет стили при правках, поэтому
   // следим за <head> админки и копируем заново
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!frameDocument || !selectionStyle || !customStyle) return
     // Шрифты темы — перед её переменными, фон-картинка страницы — после, как в <head> сайта
     const themeCss = previewFontCss(theme) + themeToCss(theme) + themeBackgroundCss(theme, media)

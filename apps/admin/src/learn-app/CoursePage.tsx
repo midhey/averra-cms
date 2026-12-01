@@ -1,9 +1,10 @@
 import { useQuery } from '@tanstack/react-query'
-import { Outlet, useLocation } from '@tanstack/react-router'
+import { Outlet, useLocation, useMatchRoute } from '@tanstack/react-router'
 import { createContext, useContext, useId, useState } from 'react'
 import { Icon } from '../ui/Icon'
 import { Tabs } from '../ui/Tabs'
-import { type CourseOutline, type CourseProducts, learnQueries } from './api'
+import { type CourseOutline, type CourseProducts, LearnVersionError, learnQueries } from './api'
+import { LearnSkeleton } from './LearnSkeleton'
 import styles from './learn.module.scss'
 import { LearnLink, tutorFormUrl } from './navigation'
 import { offersForUnit } from './PurchasePanel'
@@ -16,9 +17,10 @@ import {
   lessonsProgress,
   passScore,
 } from './progress'
+import type { LearnRouter } from './router'
 import type { CourseProgress } from './state-schema'
 import { useStudent } from './student-store'
-import { LoadFailure, LockIcon, Meter, Pending, usePageTitle } from './View'
+import { CabinetUpdate, LoadFailure, LockIcon, Meter, usePageTitle } from './View'
 
 const Course = createContext<CourseOutline | null>(null)
 
@@ -32,10 +34,21 @@ export function CourseOutlet({ slug }: { slug: string }) {
   const { studentId } = useStudent()
   const course = useQuery(learnQueries.course(slug))
   const personalized = useQuery(learnQueries.studentCourse(slug, studentId))
-  if (course.error) return <LoadFailure error={course.error} retry={() => void course.refetch()} />
-  if (!course.data) return <Pending />
+  const match = useMatchRoute<LearnRouter>()
+  const incompatible =
+    course.error instanceof LearnVersionError || personalized.error instanceof LearnVersionError
+  if (course.error && (!(course.error instanceof LearnVersionError) || !course.data))
+    return <LoadFailure error={course.error} retry={() => void course.refetch()} />
+  if (!course.data) {
+    if (match({ to: '/courses/$slug/lessons/$id' })) return <LearnSkeleton view="lesson" />
+    if (match({ to: '/courses/$slug/test', fuzzy: true })) return <LearnSkeleton view="placement" />
+    if (match({ to: '/courses/$slug/certificate/$moduleId' }))
+      return <LearnSkeleton view="certificate" />
+    return <LearnSkeleton view="course" />
+  }
   return (
     <Course.Provider value={personalized.isSuccess ? personalized.data : course.data}>
+      {incompatible && <CabinetUpdate />}
       <Outlet />
     </Course.Provider>
   )
@@ -53,7 +66,7 @@ export function CoursePage() {
 function CourseOverview({ course }: { course: CourseOutline }) {
   const { state } = useStudent()
   const { data: site } = useQuery(learnQueries.theme)
-  const { data: products } = useQuery(
+  const { data: products, error: productsError } = useQuery(
     learnQueries.products(course.slug, Boolean(site?.salesEnabled)),
   )
   const [selection, setSelection] = useState<string>()
@@ -126,6 +139,7 @@ function CourseOverview({ course }: { course: CourseOutline }) {
         </div>
       </header>
       {units.length === 0 && <p role="status">Уроки пока не опубликованы.</p>}
+      {productsError instanceof LearnVersionError && <CabinetUpdate />}
       {selected && (
         <Tabs
           label="Уровни и модули"

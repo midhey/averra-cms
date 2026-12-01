@@ -8,7 +8,7 @@ import { LearnLayout } from './LearnLayout'
 import { LessonPage } from './LessonPage'
 import { PlacementPage, PlacementResultPage } from './PlacementPage'
 import { ProgressPage } from './ProgressPage'
-import { NotFound } from './View'
+import { CabinetUpdate, NotFound } from './View'
 import { VocabPage } from './VocabPage'
 
 const root = createRootRoute({ component: LearnLayout, notFoundComponent: NotFound })
@@ -73,5 +73,6 @@ export const router = createRouter({
   basepath: import.meta.env.DEV ? '/learn.html' : '/',
   scrollRestoration: true,
   defaultNotFoundComponent: NotFound,
+  defaultErrorComponent: CabinetUpdate,
 })
 export type LearnRouter = typeof router

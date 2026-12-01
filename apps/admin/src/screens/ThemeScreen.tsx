@@ -19,12 +19,18 @@ import {
   themePresets,
   themeRadiusTitles,
 } from '@averra/schema'
-import { keepPreviousData, useQuery, useQueryClient, useSuspenseQuery } from '@tanstack/react-query'
+import { useQuery, useQueryClient, useSuspenseQuery } from '@tanstack/react-query'
 import { useMemo, useRef, useState } from 'react'
 import { api } from '../api'
 import { useCustomBlockMap } from '../custom-blocks/use-custom-block-map'
 import { DraftActionBar } from '../editor/DraftActionBar'
-import { type Device, DeviceSwitch, initialDevice, Preview } from '../editor/Preview'
+import {
+  type Device,
+  DeviceSwitch,
+  initialDevice,
+  Preview,
+  PreviewSkeleton,
+} from '../editor/Preview'
 import { SiteHistory } from '../editor/SiteHistory'
 import { useDraftActions } from '../editor/use-draft-save'
 import { ApiRequestError, apiRequestError } from '../errors'
@@ -530,9 +536,9 @@ function ThemePreview({ siteId, theme }: { siteId: string; theme: Theme }) {
   const [slug, setSlug] = useState(MAIN_PAGE_SLUG)
   // На телефоне предпросмотр начинается с телефона: «десктоп» в масштабе там не прочитать
   const [device, setDevice] = useState<Device>(initialDevice)
-  // Пока грузится другая страница, остаётся прежняя: пример лендинга на миг не мелькает
-  const page = useQuery({ ...pageQuery(siteId, slug), placeholderData: keepPreviousData })
+  const page = useQuery(pageQuery(siteId, slug))
   const library = useQuery(mediaQuery(siteId))
+  const pending = page.isPending || library.isPending
   const media = useMemo(() => mediaMapOf(library.data?.items ?? []), [library.data])
   // Свои блоки страницы — в новой теме тоже: их CSS построен на ролях темы
   const customBlocks = useCustomBlockMap(siteId)
@@ -560,18 +566,18 @@ function ThemePreview({ siteId, theme }: { siteId: string; theme: Theme }) {
         <DeviceSwitch value={device} onChange={setDevice} />
       </div>
       <p className={styles.note}>
-        {page.isError
-          ? 'Страницу не загрузить — тема показана на примере лендинга. '
-          : empty
-            ? 'На странице пока нет блоков — тема показана на примере лендинга. '
-            : 'Страница в теме с несохранёнными и неопубликованными правками. Редактор страницы показывает тему, которая сейчас на сайте. '}
+        {pending
+          ? null
+          : page.isError
+            ? 'Страницу не загрузить — тема показана на примере лендинга. '
+            : empty
+              ? 'На странице пока нет блоков — тема показана на примере лендинга. '
+              : 'Страница в теме с несохранёнными и неопубликованными правками. Редактор страницы показывает тему, которая сейчас на сайте. '}
         Правки видны сразу, на сайт попадут после публикации.
       </p>
-      <div className={styles.frame} aria-busy={page.isFetching && page.isPlaceholderData}>
-        {page.isPending ? (
-          <p className={styles.loading} role="status">
-            Загружаем страницу…
-          </p>
+      <div className={styles.frame}>
+        {pending ? (
+          <PreviewSkeleton device={device} />
         ) : (
           <Preview
             title="Предпросмотр темы"

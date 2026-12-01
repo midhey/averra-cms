@@ -65,7 +65,13 @@ import {
 } from './queries'
 import { LoginScreen } from './screens/LoginScreen'
 import { OverviewScreen } from './screens/OverviewScreen'
-import { ErrorScreen, NotFoundScreen, PendingScreen } from './screens/StatusScreens'
+import {
+  EditorPendingScreen,
+  ErrorScreen,
+  LearnPendingScreen,
+  NotFoundScreen,
+  PendingScreen,
+} from './screens/StatusScreens'
 import { seoHashRoutes } from './seo/seo-routes'
 import { AdminLayout } from './shell/AdminLayout'
 
@@ -308,6 +314,7 @@ const pagesRoute = createRoute({
 const themeRoute = createRoute({
   getParentRoute: () => appRoute,
   path: '/theme',
+  pendingComponent: EditorPendingScreen,
   loader: async ({ context: { queryClient } }) => {
     const { siteId } = await loadSite(queryClient)
     await Promise.all([
@@ -329,6 +336,7 @@ const themeRoute = createRoute({
 const headerRoute = createRoute({
   getParentRoute: () => appRoute,
   path: '/header',
+  pendingComponent: EditorPendingScreen,
   loader: async ({ context: { queryClient } }) => {
     const { siteId } = await loadSite(queryClient)
     await Promise.all([
@@ -462,6 +470,7 @@ const learnOverviewRoute = createRoute({
 const coursesRoute = createRoute({
   getParentRoute: () => appRoute,
   path: '/courses',
+  pendingComponent: LearnPendingScreen,
   loader: async ({ context: { queryClient } }) =>
     queryClient.fetchQuery(coursesQuery(await siteIdOf(queryClient))),
   component: CoursesScreen,
@@ -470,6 +479,7 @@ const coursesRoute = createRoute({
 const courseRoute = createRoute({
   getParentRoute: () => appRoute,
   path: '/courses/$slug',
+  pendingComponent: LearnPendingScreen,
   beforeLoad: ({ params: { slug } }) => {
     if (!LearnKey.safeParse(slug).success) throw notFound({ data: 'Курс не найден' })
   },
@@ -484,6 +494,7 @@ const courseRoute = createRoute({
 const lessonEditorRoute = createRoute({
   getParentRoute: () => appRoute,
   path: '/courses/$slug/lessons/$lessonId',
+  pendingComponent: EditorPendingScreen,
   beforeLoad: ({ params: { slug, lessonId } }) => {
     if (!LearnKey.safeParse(slug).success || !LearnKey.safeParse(lessonId).success)
       throw notFound({ data: 'Урок не найден' })
@@ -504,6 +515,7 @@ const lessonEditorRoute = createRoute({
 const placementRoute = createRoute({
   getParentRoute: () => appRoute,
   path: '/courses/$slug/placement',
+  pendingComponent: LearnPendingScreen,
   beforeLoad: ({ params: { slug } }) => {
     if (!LearnKey.safeParse(slug).success) throw notFound({ data: 'Курс не найден' })
   },
@@ -528,6 +540,7 @@ function studentsSearch(input: Record<string, unknown>): Partial<LearnStudentLis
 const studentsRoute = createRoute({
   getParentRoute: () => appRoute,
   path: '/students',
+  pendingComponent: LearnPendingScreen,
   validateSearch: studentsSearch,
   loaderDeps: ({ search }) => search,
   loader: async ({ context: { queryClient }, deps }) =>
@@ -541,6 +554,7 @@ const studentsRoute = createRoute({
 const studentRoute = createRoute({
   getParentRoute: () => appRoute,
   path: '/students/$studentId',
+  pendingComponent: LearnPendingScreen,
   validateSearch: studentsSearch,
   beforeLoad: ({ params }) => {
     if (!Uuid().safeParse(params.studentId).success) throw notFound({ data: 'Ученик не найден' })
@@ -726,6 +740,7 @@ const profileRoute = createRoute({
 const editorRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/pages/$slug',
+  pendingComponent: EditorPendingScreen,
   beforeLoad: ({ params }) => checkSlug(params.slug),
   // Страница — всегда свежая из API, не из кеша: редактор берёт её в своё состояние один раз,
   // и устаревший черновик (например, после правки через MCP) при сохранении затёр бы новый

@@ -1,0 +1,36 @@
+@use "@averra/ui" as ui;
+
+.lines {
+  display: grid;
+  gap: var(--space-3);
+}
+
+.label {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.bar {
+  display: block;
+  inline-size: 100%;
+  block-size: 1.15rem;
+  border-radius: var(--radius, var(--radius-control));
+  background: color-mix(in srgb, var(--color-text) 14%, var(--color-surface));
+  animation: pulse 1.6s ease-in-out infinite alternate;
+
+  &[data-width="short"] { inline-size: min(8rem, 100%); }
+  &[data-width="medium"] { inline-size: min(23rem, 75%); }
+  &[data-shape="heading"] { block-size: clamp(1.8rem, 3vw, 2.75rem); }
+  &[data-shape="control"] { block-size: 2.75rem; }
+  &[data-shape="card"] { block-size: 8rem; }
+
+  @include ui.reduced-motion { animation: none; }
+}
+
+@keyframes pulse {
+  to { opacity: 0.55; }
+}

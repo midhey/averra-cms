@@ -97,6 +97,7 @@ export function createAccountStore(storage: () => LocalStorage, anonymous: Anony
     return {
       state: id ? state : guest.state,
       studentId: id,
+      hasSnapshot: remote !== undefined,
       pending: pending.length,
       importPrompt: Boolean(
         id &&

@@ -1,23 +1,28 @@
 import { useQuery } from '@tanstack/react-query'
 import { type ChangeEvent, useState } from 'react'
-import { learnQueries } from './api'
+import { Skeleton, SkeletonBar } from '../ui/Skeleton'
+import { LearnVersionError, learnQueries } from './api'
 import { addDays, dayKey, displayDate } from './dates'
 import { downloadFile } from './download'
+import { StudentDataSkeleton } from './LearnSkeleton'
 import styles from './learn.module.scss'
 import { LearnLink } from './navigation'
 import { achievements, courseProgress, isLevel, liveStreak, passScore } from './progress'
 import { DailyGoal, exportState, importState, type StudentState } from './state-schema'
 import { studentStore, useStudent } from './student-store'
-import { Meter, usePageTitle } from './View'
+import { useProfileLoading } from './sync'
+import { CabinetUpdate, Meter, usePageTitle } from './View'
 
 export function ProgressPage() {
   usePageTitle('Мой прогресс')
-  const { state } = useStudent()
+  const { state, hasSnapshot } = useStudent()
+  const profileLoading = useProfileLoading()
   const today = dayKey()
   const todayXp = state.activity[today] ?? 0
   const passed = Object.values(state.courses)
     .flatMap((course) => Object.values(course.lessons))
     .filter(({ score }) => score >= passScore).length
+  if (profileLoading && !hasSnapshot) return <StudentDataSkeleton view="progress" />
   return (
     <>
       <header className={styles.hero}>
@@ -114,8 +119,20 @@ function GoalForm({ goal }: { goal: number }) {
 }
 
 function CourseResults() {
-  const { data } = useQuery(learnQueries.courses)
+  const { data, error, isPending } = useQuery(learnQueries.courses)
   const { state } = useStudent()
+  const hasResults = Object.values(state.courses).some(
+    ({ placement, certificates }) => placement || Object.keys(certificates).length > 0,
+  )
+  if (!hasResults) return null
+  if (error instanceof LearnVersionError) return <CabinetUpdate />
+  if (isPending)
+    return (
+      <Skeleton className={styles.panel} label="Загружаем результаты курсов">
+        <SkeletonBar shape="heading" width="medium" />
+        <SkeletonBar width="medium" />
+      </Skeleton>
+    )
   const results = data?.flatMap((course) => {
     const progress = courseProgress(state, course.slug)
     const certificates = course.modules.filter(

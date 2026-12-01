@@ -39,7 +39,13 @@ import { type FormEvent, useMemo, useRef, useState } from 'react'
 import { api } from '../api'
 import { useCustomBlockMap } from '../custom-blocks/use-custom-block-map'
 import { DraftActionBar } from '../editor/DraftActionBar'
-import { type Device, DeviceSwitch, initialDevice, Preview } from '../editor/Preview'
+import {
+  type Device,
+  DeviceSwitch,
+  initialDevice,
+  Preview,
+  PreviewSkeleton,
+} from '../editor/Preview'
 import { SandboxPreview } from '../editor/SandboxPreview'
 import { SiteHistory } from '../editor/SiteHistory'
 import { useDraftActions } from '../editor/use-draft-save'
@@ -929,6 +935,7 @@ function HeaderPreview(props: PreviewProps) {
   const [runScripts, setRunScripts] = useState(false)
   const main = useQuery(pageQuery(siteId, MAIN_PAGE_SLUG))
   const library = useQuery(mediaQuery(siteId))
+  const pending = main.isPending || library.isPending
   const media = useMemo(() => mediaMapOf(library.data?.items ?? []), [library.data])
   // Главная со своими блоками (le-english): без их определений на их месте было бы «блока нет»
   const published = useCustomBlockMap(siteId)
@@ -969,14 +976,16 @@ function HeaderPreview(props: PreviewProps) {
     <section aria-label={title} className={styles.preview}>
       <div className={styles.previewBar}>
         <p className={styles.note}>
-          {empty
-            ? `Главная пока пустая — ${subject} показан${focus === 'footer' ? '' : 'а'} с примером лендинга. `
-            : 'Предпросмотр на главной — с настоящей темой сайта. '}
+          {pending
+            ? null
+            : empty
+              ? `Главная пока пустая — ${subject} показан${focus === 'footer' ? '' : 'а'} с примером лендинга. `
+              : 'Предпросмотр на главной — с настоящей темой сайта. '}
           На сайт {subject} попадёт после публикации.
         </p>
         <DeviceSwitch value={device} onChange={setDevice} />
       </div>
-      {chrome.scripts.length > 0 && (
+      {!pending && chrome.scripts.length > 0 && (
         <Switch
           label="Выполнять скрипты своих шапки и подвала"
           hint="В изолированной рамке: скриптам недоступны вход в админку и её данные, рамку на чужой адрес браузер не пускает. Скрипт в рамке может передать введённое в ней наружу (WebRTC, CSP это не закрывает): не вводите в предпросмотре пароли и личные данные, черновик от ИИ сначала прочитайте. Запускаются только скрипты определений; поведение шапки Averra (Esc, закрытие меню после выбора пункта, сжатие при прокрутке) видно только на сайте"
@@ -985,7 +994,9 @@ function HeaderPreview(props: PreviewProps) {
         />
       )}
       <div className={styles.frame}>
-        {scripted ? (
+        {pending ? (
+          <PreviewSkeleton device={device} />
+        ) : scripted ? (
           <SandboxPreview
             title={`${title} со скриптами`}
             content={content}

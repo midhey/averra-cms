@@ -2,8 +2,10 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { RouterProvider } from '@tanstack/react-router'
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
-import { LearnRequestError } from './api'
+import { LearnRequestError, LearnVersionError, learnQueries } from './api'
 import { router } from './router'
+import { studentStore } from './student-store'
+import { connectLearnWorker, themeScriptUrl } from './worker-update'
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -11,7 +13,10 @@ const queryClient = new QueryClient({
       // Запросы при отсутствии сети обслуживает service worker.
       networkMode: 'always',
       retry: (failures, error) =>
-        !(error instanceof LearnRequestError && error.status < 500) && failures < 1,
+        !(
+          error instanceof LearnVersionError ||
+          (error instanceof LearnRequestError && error.status < 500)
+        ) && failures < 1,
     },
   },
 })
@@ -20,18 +25,24 @@ const root = document.getElementById('root')
 if (!root) throw new Error('Не найден элемент #root')
 
 if (import.meta.env.PROD && 'serviceWorker' in navigator) {
-  // При первом открытии запрос мог уйти до активации worker. Повтор заполнит офлайн-кеш.
-  if (!navigator.serviceWorker.controller) {
-    navigator.serviceWorker.addEventListener(
-      'controllerchange',
-      () => {
-        void queryClient.refetchQueries({ type: 'all' })
-      },
-      { once: true },
-    )
-  }
-  void navigator.serviceWorker.register('/learn-sw.js').catch(() => {
-    // В браузерах с ограниченным хранилищем кабинет остаётся доступен через сеть.
+  connectLearnWorker({
+    workers: navigator.serviceWorker,
+    onFirstControl: () => {
+      // Сценарий из head и запросы при первом открытии могли уйти до установки worker.
+      const publicRequest = { credentials: 'omit' } as const
+      void fetch(themeScriptUrl, publicRequest).catch(() => {})
+      const logo = queryClient.getQueryData(learnQueries.theme.queryKey)?.brand?.logoUrl
+      if (logo) void fetch(logo, publicRequest).catch(() => {})
+      void queryClient.refetchQueries({ type: 'all' })
+    },
+    hasUnsavedWork: () => Boolean(document.querySelector('[data-learn-reload-deferred]')),
+    canReload: () => !studentStore.getSnapshot().volatile,
+    onNavigate: (handler) => {
+      router.subscribe('onResolved', ({ pathChanged }) => {
+        if (pathChanged) handler()
+      })
+    },
+    reload: () => window.location.reload(),
   })
 }
 

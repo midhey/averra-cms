@@ -8,6 +8,7 @@ import { EmptyState } from '../ui/EmptyState'
 import { InlineAlert } from '../ui/InlineAlert'
 import { PageHeader } from '../ui/PageHeader'
 import { Screen } from '../ui/Screen'
+import { Skeleton, SkeletonBar, SkeletonLines } from '../ui/Skeleton'
 import { usePageTitle } from '../ui/use-page-title'
 import styles from './StatusScreens.module.scss'
 
@@ -18,6 +19,28 @@ export function PendingScreen() {
       <Spinner />
       Загружаю…
     </p>
+  )
+}
+
+export function EditorPendingScreen() {
+  return (
+    <Screen>
+      <Skeleton className={styles.skeleton} label="Загружаем редактор и предпросмотр">
+        <SkeletonBar shape="heading" width="medium" />
+        <div className={styles.editorSkeleton}>
+          <SkeletonBar shape="card" />
+          <SkeletonBar shape="card" />
+        </div>
+      </Skeleton>
+    </Screen>
+  )
+}
+
+export function LearnPendingScreen() {
+  return (
+    <Screen>
+      <SkeletonLines label="Загружаем раздел обучения" />
+    </Screen>
   )
 }
 

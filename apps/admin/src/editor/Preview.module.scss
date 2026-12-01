@@ -40,6 +40,19 @@
   box-shadow: var(--shadow-raised);
 }
 
+.pendingFrame {
+  inline-size: 100%;
+  min-block-size: 14rem;
+  border-radius: var(--radius-card);
+  background: var(--color-surface);
+}
+
+.pendingContent {
+  display: grid;
+  gap: var(--space-3);
+  padding: var(--space-4);
+}
+
 .frame {
   // В рамке показан сайт: браузерные поля и прокрутка сохраняют его светлую схему
   color-scheme: light;

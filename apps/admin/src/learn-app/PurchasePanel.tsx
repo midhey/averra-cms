@@ -52,7 +52,7 @@ export function PurchasePanel({
   const lessonCount = units.reduce((sum, unit) => sum + unit.lessons.length, 0)
   const next = `/courses/${course.slug}/lessons/${lessonId}`
   return (
-    <div className={pay.layout}>
+    <div className={pay.layout} data-learn-reload-deferred={checkout.isPending || undefined}>
       <section className={pay.card} aria-labelledby={id}>
         <header className={pay.heading}>
           <span className={pay.lock}>

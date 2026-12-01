@@ -20,6 +20,7 @@ import { PageHeader } from '../ui/PageHeader'
 import { Screen } from '../ui/Screen'
 import { SegmentedControl } from '../ui/SegmentedControl'
 import { BarChart, type ChartPoint, chartEmptyMessage, LineChart } from '../ui/SeriesChart'
+import { Skeleton, SkeletonBar } from '../ui/Skeleton'
 import { usePageTitle } from '../ui/use-page-title'
 import { useSiteId } from '../use-site'
 import { learnOverviewQuery } from './learn-api'
@@ -106,11 +107,15 @@ export function LearnOverviewScreen({ search }: { search: LearnOverviewQuery }) 
           {messageOf(overview.error)}
         </InlineAlert>
       ) : overview.isPending || overview.isPlaceholderData ? (
-        <Card>
-          <p className={styles.muted} role="status">
-            Загружаем обзор…
-          </p>
-        </Card>
+        <Skeleton className={styles.metrics} label="Загружаем обзор обучения">
+          {['revenue', 'paying', 'weekly', 'conversion'].map((metric) => (
+            <Card key={metric} padding="compact" className={styles.metric}>
+              <SkeletonBar width="medium" />
+              <SkeletonBar shape="heading" width="short" />
+              <SkeletonBar />
+            </Card>
+          ))}
+        </Skeleton>
       ) : (
         <OverviewData
           data={overview.data}

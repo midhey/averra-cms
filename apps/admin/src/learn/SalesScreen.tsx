@@ -16,6 +16,7 @@ import { Checkbox, Select, TextInput } from '../ui/Field'
 import { InlineAlert } from '../ui/InlineAlert'
 import { PageHeader } from '../ui/PageHeader'
 import { FormActions, formClassName, Screen } from '../ui/Screen'
+import { SkeletonLines } from '../ui/Skeleton'
 import { StatusPill } from '../ui/StatusPill'
 import { usePageTitle } from '../ui/use-page-title'
 import { useSiteId } from '../use-site'
@@ -138,7 +139,7 @@ export function SalesScreen({ paymentId }: { paymentId?: string }) {
         </InlineAlert>
       )}
       {(settings.isPending || (settings.data?.enabled && sales.isPending)) && (
-        <p role="status">Загружаем платежи…</p>
+        <SkeletonLines label="Загружаем платежи" />
       )}
       {summary && (
         <div className={styles.stats}>
@@ -281,7 +282,7 @@ function SelectedPayment({
         <h2>Платёж</h2>
         <Link to="/sales">Закрыть</Link>
       </div>
-      {payment.isPending && <p role="status">Загружаем платёж…</p>}
+      {payment.isPending && <SkeletonLines label="Загружаем платёж" />}
       <LearnWriteError error={payment.error} />
       {payment.data && (
         <PaymentCard

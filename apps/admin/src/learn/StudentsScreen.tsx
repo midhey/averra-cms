@@ -17,6 +17,7 @@ import { InlineAlert } from '../ui/InlineAlert'
 import { PageHeader } from '../ui/PageHeader'
 import { Screen } from '../ui/Screen'
 import { SegmentedControl } from '../ui/SegmentedControl'
+import { SkeletonLines } from '../ui/Skeleton'
 import { StatusPill } from '../ui/StatusPill'
 import { NARROW_SCREEN, useMediaQuery } from '../ui/use-media-query'
 import { usePageTitle } from '../ui/use-page-title'
@@ -219,9 +220,7 @@ export function StudentsScreen({ studentId, search }: Props = {}) {
                 {messageOf(list.error)}
               </InlineAlert>
             ) : list.isPending ? (
-              <p className={styles.emptyText} role="status">
-                Загружаем список…
-              </p>
+              <SkeletonLines label="Загружаем список учеников" />
             ) : (
               <>
                 <DataTable
@@ -317,9 +316,7 @@ function SelectedStudent({
       {messageOf(detail.error)}
     </InlineAlert>
   ) : detail.isPending ? (
-    <p className={styles.emptyText} role="status">
-      Загружаем карточку…
-    </p>
+    <SkeletonLines label="Загружаем карточку ученика" />
   ) : (
     <StudentCard siteId={siteId} data={detail.data} onRemoved={onRemoved} />
   )

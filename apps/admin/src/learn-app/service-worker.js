@@ -4,6 +4,8 @@ const shellCache = `${shellPrefix}${shellVersion}`
 const precache = ['__LEARN_SHELL__']
 const publicDataCache = 'averra-learn-public-v1'
 const fontsCache = 'averra-learn-fonts-v1'
+const themeScript = '/api/learn/app/theme.js'
+const logoPath = /^\/api\/learn\/app\/logo\/[a-f0-9-]+$/i
 const publicRead =
   /^\/api\/learn\/app\/(?:theme|courses(?:\/[a-z0-9-]+(?:\/placement|\/lessons\/[a-z0-9-]+)?)?)$/
 const coursePath = /^\/api\/learn\/app\/courses\/[a-z0-9-]+$/
@@ -36,9 +38,16 @@ self.addEventListener('activate', (event) => {
   )
 })
 
-async function shell() {
-  const cache = await caches.open(shellCache)
-  return (await cache.match('/learn.html')) ?? fetch('/learn.html', { credentials: 'omit' })
+async function shellFile(path) {
+  const cache = await caches.open(shellCache).catch(() => undefined)
+  const request = new Request(path, { cache: 'no-cache', credentials: 'omit' })
+  const saved = await cache?.match(request)
+  if (saved) return saved
+  const response = await fetch(request)
+  // Ручное обновление могло очистить кеш, пока этот worker ещё управляет вкладкой.
+  if (response.ok && !response.redirected)
+    await cache?.put(request, response.clone()).catch(() => {})
+  return response
 }
 
 async function font(request) {
@@ -64,7 +73,7 @@ async function refreshCourseCache(cache, path, { units = [], hasPlacement = fals
   }
 }
 
-async function publicData(request, path) {
+async function publicData(request, path, contentType = 'application/json') {
   const cache = await caches.open(publicDataCache).catch(() => undefined)
   let response
   try {
@@ -75,6 +84,9 @@ async function publicData(request, path) {
     throw error
   }
   if (!cache) return response
+  if (contentType !== 'application/json' && response.status >= 500) {
+    return (await cache.match(request)) ?? response
+  }
   // Отказ сервера главнее офлайн-копии. Обновлённое оглавление тоже снимает закрытые уроки с кеша.
   if (response.status === 403 || response.status === 404) {
     try {
@@ -87,7 +99,7 @@ async function publicData(request, path) {
   } else if (
     response.ok &&
     !response.redirected &&
-    response.headers.get('Content-Type')?.startsWith('application/json')
+    response.headers.get('Content-Type')?.startsWith(contentType)
   ) {
     try {
       if (coursePath.test(path))
@@ -107,20 +119,24 @@ self.addEventListener('fetch', (event) => {
   // Статус платежа проверяется с сессией на сервере, даже при навигации из офлайн-кабинета.
   if (pathname.startsWith('/pay/')) return
   if (pathname === '/api' || pathname.startsWith('/api/')) {
-    if (request.credentials === 'omit' && !search && publicRead.test(pathname)) {
+    if (search) return
+    // Теги script и img на своём домене сами отправляют cookie. Эти ресурсы публичные.
+    const isPublic = request.credentials === 'omit'
+    const theme = pathname === themeScript && (request.destination === 'script' || isPublic)
+    const logo = logoPath.test(pathname) && (request.destination === 'image' || isPublic)
+    if (theme || logo) {
+      const publicRequest = new Request(request, { credentials: 'omit', cache: 'no-cache' })
+      event.respondWith(publicData(publicRequest, pathname, theme ? 'text/javascript' : 'image/'))
+    } else if (isPublic && publicRead.test(pathname)) {
       event.respondWith(publicData(request, pathname))
     }
     return
   }
   if (precache.includes(pathname)) {
-    event.respondWith(
-      caches
-        .open(shellCache)
-        .then(async (cache) => (await cache.match(pathname)) ?? fetch(request)),
-    )
+    event.respondWith(shellFile(pathname))
   } else if (pathname.startsWith('/assets/')) {
     if (request.destination === 'font') event.respondWith(font(request))
   } else if (request.mode === 'navigate') {
-    event.respondWith(shell())
+    event.respondWith(shellFile('/learn.html'))
   }
 })

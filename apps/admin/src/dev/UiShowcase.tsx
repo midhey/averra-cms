@@ -76,6 +76,7 @@ import { PageHeader } from '../ui/PageHeader'
 import { Facts } from '../ui/Screen'
 import { LayoutThumbnail, SegmentedControl } from '../ui/SegmentedControl'
 import { BarChart, LineChart } from '../ui/SeriesChart'
+import { SkeletonLines } from '../ui/Skeleton'
 import { StatusPill, type StatusTone } from '../ui/StatusPill'
 import { Steps } from '../ui/Steps'
 import { Switch } from '../ui/Switch'
@@ -1053,6 +1054,9 @@ export function UiShowcase() {
         </Section>
 
         <Section id="alerts" title="Сообщения">
+          <Card aria-label="Скелетон загрузки">
+            <SkeletonLines label="Загружаем данные карточки" />
+          </Card>
           <InlineAlert tone="info" title="Сайт собирается">
             Обычно это меньше минуты. Страница обновится сама.
           </InlineAlert>

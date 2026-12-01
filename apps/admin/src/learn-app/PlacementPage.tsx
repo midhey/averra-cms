@@ -2,9 +2,10 @@ import { ListenButton } from '@averra/blocks/learn-player'
 import { countRu, type LearnPlacementBank, learnPlacementSkillLabels } from '@averra/schema'
 import { useQuery } from '@tanstack/react-query'
 import { useEffect, useRef, useState } from 'react'
-import { learnQueries } from './api'
+import { LearnVersionError, learnQueries } from './api'
 import { useCourse } from './CoursePage'
 import { dayKey } from './dates'
+import { LearnSkeleton } from './LearnSkeleton'
 import styles from './learn.module.scss'
 import { LearnLink } from './navigation'
 import { PlacementResultView } from './PlacementResultView'
@@ -19,7 +20,7 @@ import {
 import { courseProgress, savePlacement } from './progress'
 import type { PlacementResult } from './state-schema'
 import { studentStore, useStudent } from './student-store'
-import { LoadFailure, NotFound, Pending, usePageTitle } from './View'
+import { CabinetUpdate, LoadFailure, NotFound, usePageTitle } from './View'
 
 type Question = LearnPlacementBank[number]
 type Session = {
@@ -38,9 +39,16 @@ export function PlacementPage() {
   usePageTitle('Тест уровня')
   const bank = useQuery({ ...learnQueries.placement(course.slug), enabled: course.hasPlacement })
   if (!course.hasPlacement) return <NotFound />
-  if (bank.error) return <LoadFailure error={bank.error} retry={() => void bank.refetch()} />
-  if (!bank.data) return <Pending />
-  return <PlacementTest key={course.slug} bank={bank.data.questions} />
+  const incompatible = bank.error instanceof LearnVersionError
+  if (bank.error && (!incompatible || !bank.data))
+    return <LoadFailure error={bank.error} retry={() => void bank.refetch()} />
+  if (!bank.data) return <LearnSkeleton view="placement" />
+  return (
+    <>
+      {incompatible && <CabinetUpdate />}
+      <PlacementTest key={course.slug} bank={bank.data.questions} />
+    </>
+  )
 }
 
 function PlacementTest({ bank }: { bank: LearnPlacementBank }) {
@@ -90,7 +98,7 @@ function PlacementTest({ bank }: { bank: LearnPlacementBank }) {
     const { parts, partIndex, question, answers } = session
     const next = parts[partIndex + 1]
     return (
-      <div className={`${styles.stack} ${styles.placementFlow}`}>
+      <div className={`${styles.stack} ${styles.placementFlow}`} data-learn-reload-deferred="">
         <button
           className={styles.placementQuit}
           type="button"

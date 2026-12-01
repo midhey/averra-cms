@@ -29,12 +29,19 @@ export function useDraftChrome(input: {
   content: PageContent
   media: MediaMap
   customBlocks: CustomBlockMap
-}): { before: ReactNode; extra: ReactNode; placeKeys: string[]; note: ReactNode } {
-  const header = useQuery(headerQuery(input.siteId)).data
-  const footer = useQuery(footerQuery(input.siteId)).data
+}): {
+  before: ReactNode
+  extra: ReactNode
+  placeKeys: string[]
+  note: ReactNode
+  pending: boolean
+} {
+  const { data: header, isPending: headerPending } = useQuery(headerQuery(input.siteId))
+  const { data: footer, isPending: footerPending } = useQuery(footerQuery(input.siteId))
+  const pending = headerPending || footerPending
   // Ответ без черновиков (сбой, старый API) — предпросмотр без шапки и подвала, как раньше
   if (!header?.draft || !footer?.draft || !footer.policy || !footer.consent) {
-    return { before: null, extra: null, placeKeys: [], note: undefined }
+    return { before: null, extra: null, placeKeys: [], note: undefined, pending }
   }
   const headerShown =
     header.published !== null || !sameHeader(header.draft, defaultHeader) ? header.draft : null
@@ -80,5 +87,5 @@ export function useDraftChrome(input: {
         публикации там.
       </>
     ) : undefined
-  return { before: chrome.before, extra, placeKeys: chrome.placeKeys, note }
+  return { before: chrome.before, extra, placeKeys: chrome.placeKeys, note, pending }
 }

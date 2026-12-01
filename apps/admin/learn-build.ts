@@ -33,11 +33,11 @@ export function learnBuild(): Plugin {
         const hash = createHash('sha256').update(html)
         for (const file of publicFiles)
           hash.update(readFileSync(new URL(`./public/${file}`, import.meta.url)))
-        const version = hash.update(shell.join('\n')).digest('hex').slice(0, 16)
         const worker = readFileSync(
           new URL('./src/learn-app/service-worker.js', import.meta.url),
           'utf8',
         )
+        const version = hash.update(shell.join('\n')).update(worker).digest('hex').slice(0, 16)
         this.emitFile({
           type: 'asset',
           fileName: 'learn-sw.js',

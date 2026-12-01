@@ -1,10 +1,14 @@
-import { LearnStudentProfile, LearnSyncSnapshot } from '@averra/schema'
+import type { LearnStudentProfile } from '@averra/schema'
 import { createContext, useContext, useEffect, useState } from 'react'
-import { LearnRequestError, learnAccount } from './api'
+import { LearnRequestError, LearnVersionError, learnAccount } from './api'
 import { studentStore } from './student-store'
 
-export const LearnProfile = createContext<LearnStudentProfile | undefined>(undefined)
-export const useLearnProfile = () => useContext(LearnProfile)
+export const LearnProfile = createContext<{
+  profile?: LearnStudentProfile | undefined
+  loading: boolean
+}>({ loading: false })
+export const useLearnProfile = () => useContext(LearnProfile).profile
+export const useProfileLoading = () => useContext(LearnProfile).loading
 
 async function sync() {
   let studentId = studentStore.getSnapshot().studentId
@@ -19,14 +23,13 @@ async function sync() {
           continue
         }
       }
-      const result = await learnAccount.state()
+      const { profile, snapshot } = await learnAccount.state()
       if (studentStore.getSnapshot().studentId !== studentId) return undefined
-      const profile = LearnStudentProfile.parse(result.profile)
       if (profile.id !== studentId) {
         studentId = profile.id
         studentStore.open(studentId)
       }
-      studentStore.receive(studentId, LearnSyncSnapshot.parse(result.snapshot))
+      studentStore.receive(studentId, snapshot)
       // Первый вход может добавить гостевые изменения после получения серверного снимка.
       if (!studentStore.next(studentId)) return profile
     }
@@ -55,7 +58,7 @@ export function syncStudent() {
 
 export function useLearnSync(enabled: boolean) {
   const [profile, setProfile] = useState<LearnStudentProfile>()
-  const [unavailable, setUnavailable] = useState(false)
+  const [status, setStatus] = useState<'ready' | 'offline' | 'incompatible'>('ready')
   useEffect(() => {
     if (!enabled) return
     let disposed = false
@@ -67,11 +70,11 @@ export function useLearnSync(enabled: boolean) {
         (value) => {
           if (!disposed) {
             setProfile(value)
-            setUnavailable(false)
+            setStatus('ready')
           }
         },
-        () => {
-          if (!disposed) setUnavailable(true)
+        (error: unknown) => {
+          if (!disposed) setStatus(error instanceof LearnVersionError ? 'incompatible' : 'offline')
         },
       )
     }
@@ -93,8 +96,10 @@ export function useLearnSync(enabled: boolean) {
     const reconnect = () => {
       if (studentStore.getSnapshot().studentId) run()
     }
+    const offline = () => setStatus('offline')
     const interval = window.setInterval(reconnect, 20_000)
     window.addEventListener('online', reconnect)
+    window.addEventListener('offline', offline)
     window.addEventListener('focus', reconnect)
     run()
     return () => {
@@ -103,8 +108,9 @@ export function useLearnSync(enabled: boolean) {
       window.clearTimeout(timer)
       window.clearInterval(interval)
       window.removeEventListener('online', reconnect)
+      window.removeEventListener('offline', offline)
       window.removeEventListener('focus', reconnect)
     }
   }, [enabled])
-  return { profile, unavailable }
+  return { profile, unavailable: status !== 'ready', incompatible: status === 'incompatible' }
 }

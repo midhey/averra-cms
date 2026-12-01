@@ -8,6 +8,17 @@
   color: var(--color-text-muted);
 }
 
+.skeleton, .editorSkeleton {
+  display: grid;
+  gap: var(--space-4);
+}
+
+.editorSkeleton {
+  @include ui.breakpoint(medium) {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+  }
+}
+
 .notFound {
   display: grid;
   place-items: center;

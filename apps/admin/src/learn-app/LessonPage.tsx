@@ -2,23 +2,29 @@ import { type ExerciseResult, LessonPlayer } from '@averra/blocks/learn-player'
 import { useQuery } from '@tanstack/react-query'
 import { useEffect, useRef, useState } from 'react'
 import { Icon } from '../ui/Icon'
-import { type CourseOutline, LearnRequestError, learnQueries, type PublishedLesson } from './api'
+import {
+  type CourseOutline,
+  LearnRequestError,
+  LearnVersionError,
+  learnQueries,
+  type PublishedLesson,
+} from './api'
 import { useCourse } from './CoursePage'
 import { dayKey } from './dates'
+import { LearnSkeleton } from './LearnSkeleton'
 import styles from './learn.module.scss'
 import { LearnLink, tutorFormUrl } from './navigation'
 import { offersForUnit, PurchasePanel } from './PurchasePanel'
 import { completeLesson, lessonIsOpen } from './progress'
 import { studentStore, useStudent } from './student-store'
-import { LoadFailure, LockIcon, Meter, NotFound, Pending, usePageTitle } from './View'
+import { CabinetUpdate, LoadFailure, LockIcon, Meter, NotFound, usePageTitle } from './View'
 
 export function LessonPage({ id }: { id: string }) {
   const course = useCourse()
   const { studentId } = useStudent()
   const { data: site } = useQuery(learnQueries.theme)
-  const { data: products } = useQuery(
-    learnQueries.products(course.slug, Boolean(site?.salesEnabled)),
-  )
+  const sales = useQuery(learnQueries.products(course.slug, Boolean(site?.salesEnabled)))
+  const products = sales.data
   const unitIndex = course.units.findIndex((unit) => unit.lessons.some((entry) => entry.id === id))
   const unit = course.units[unitIndex]
   const lessonIndex = unit?.lessons.findIndex((entry) => entry.id === id) ?? -1
@@ -35,6 +41,8 @@ export function LessonPage({ id }: { id: string }) {
     (lesson.error instanceof LearnRequestError && lesson.error.status === 403)
   const tutor = tutorFormUrl(course.tutorFormPath, site?.siteUrl)
   if (locked) {
+    if (site?.salesEnabled && sales.isPending) return <LearnSkeleton view="lesson" />
+    if (sales.error instanceof LearnVersionError) return <CabinetUpdate />
     if (unit && products && offersForUnit(products, unit).length)
       return (
         <>
@@ -73,15 +81,21 @@ export function LessonPage({ id }: { id: string }) {
       </>
     )
   }
-  if (lesson.error) return <LoadFailure error={lesson.error} retry={() => void lesson.refetch()} />
-  if (!lesson.data || (lesson.isFetching && !lesson.isFetchedAfterMount)) return <Pending />
+  const incompatible = lesson.error instanceof LearnVersionError
+  if (lesson.error && (!incompatible || !lesson.data))
+    return <LoadFailure error={lesson.error} retry={() => void lesson.refetch()} />
+  if (!lesson.data || (lesson.isFetching && !lesson.isFetchedAfterMount))
+    return <LearnSkeleton view="lesson" />
   return (
-    <LessonAttempt
-      key={`${studentId ?? 'guest'}/${course.slug}/${id}`}
-      course={course}
-      lesson={lesson.data}
-      context={`Юнит ${unitIndex + 1} · Урок ${lessonIndex + 1}`}
-    />
+    <>
+      {incompatible && <CabinetUpdate />}
+      <LessonAttempt
+        key={`${studentId ?? 'guest'}/${course.slug}/${id}`}
+        course={course}
+        lesson={lesson.data}
+        context={`Юнит ${unitIndex + 1} · Урок ${lessonIndex + 1}`}
+      />
+    </>
   )
 }
 
@@ -187,8 +201,9 @@ function LessonAttempt({
     )
   }
 
+  // На широком экране ответ пишут прямо в конспекте, ещё до перехода в режим тренировки.
   return (
-    <div className={styles.lesson}>
+    <div className={styles.lesson} data-learn-reload-deferred={exercises.length > 0 || undefined}>
       <LessonTop course={course} answered={answeredIds.length} total={exercises.length} />
       <LessonPlayer
         key={attempt}

@@ -9,6 +9,7 @@ import { EmptyState } from '../ui/EmptyState'
 import { Checkbox, Select, TextInput } from '../ui/Field'
 import { PageHeader } from '../ui/PageHeader'
 import { FormActions, formClassName, Screen } from '../ui/Screen'
+import { SkeletonLines } from '../ui/Skeleton'
 import { StatusPill } from '../ui/StatusPill'
 import { usePageTitle } from '../ui/use-page-title'
 import { useSiteId } from '../use-site'
@@ -81,7 +82,7 @@ export function ProductsScreen() {
         }
       />
       <LearnWriteError error={settings.error ?? products.error} />
-      {settings.isPending && <p role="status">Загружаем настройки оплаты…</p>}
+      {settings.isPending && <SkeletonLines label="Загружаем настройки оплаты" />}
       {settings.data && (
         <ProviderSettings
           key={settings.data.offerPath ?? ''}
@@ -89,7 +90,7 @@ export function ProductsScreen() {
           data={settings.data}
         />
       )}
-      {settings.data?.enabled && products.isPending && <p role="status">Загружаем товары…</p>}
+      {settings.data?.enabled && products.isPending && <SkeletonLines label="Загружаем товары" />}
       {products.data && (
         <div className={styles.panes} data-detail={editor || undefined}>
           <Card as="section" aria-label="Товары" className={styles.panel}>

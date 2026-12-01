@@ -11,7 +11,9 @@ import {
   MAIN_PAGE_SLUG,
   socialLinks,
 } from '@averra/schema'
+import { learnBrowserColor, learnThemeCss } from '@averra/tokens/learn-theme'
 import { Hono } from 'hono'
+import { etag } from 'hono/etag'
 import { type AuthEnv, forbidden, notFound, requireSite } from '../../auth/middleware'
 import type { Db } from '../../db/client'
 import type { MediaStorage } from '../../media/storage'
@@ -61,25 +63,53 @@ export function learnAppRoutes(
     }
   }
 
+  async function publicTheme() {
+    const site = await sites.installationSite()
+    if (!site) return undefined
+    const { settings, main, brand } = await siteBrand(site)
+    const { phone, email, address, socials } = footerContacts(settings.organization)
+    return {
+      name: site.name,
+      brand,
+      theme: publishedTheme(site),
+      siteUrl: effectiveSiteUrl(settings, siteUrl),
+      contacts: main?.published
+        ? { phone, email, address, socials: socialLinks([...new Set(socials)]) }
+        : null,
+      account: auth ? { policyUrl: learnPolicyUrl(site, siteUrl) } : null,
+      ...(salesEnabled && { salesEnabled: true as const }),
+    }
+  }
+
   return new Hono<AuthEnv>()
     .get('/theme', async (c) => {
-      const site = await sites.installationSite()
-      if (!site) return c.json(notFound('Сайт не найден'), 404)
-      const { settings, main, brand } = await siteBrand(site)
-      const { phone, email, address, socials } = footerContacts(settings.organization)
-      return c.json(
-        {
-          name: site.name,
-          brand,
-          theme: publishedTheme(site),
-          siteUrl: effectiveSiteUrl(settings, siteUrl),
-          contacts: main?.published
-            ? { phone, email, address, socials: socialLinks([...new Set(socials)]) }
-            : null,
-          account: auth ? { policyUrl: learnPolicyUrl(site, siteUrl) } : null,
-          ...(salesEnabled && { salesEnabled: true }),
-        },
+      const data = await publicTheme()
+      return data ? c.json(data, 200) : c.json(notFound('Сайт не найден'), 404)
+    })
+    .get('/theme.js', etag({ weak: true }), async (c) => {
+      const data = await publicTheme()
+      if (!data) return c.json(notFound('Сайт не найден'), 404)
+      // Кабинет не применяет фон-картинку страниц и CSS окон сайта.
+      const { background: _background, windowCss: _windowCss, ...theme } = data.theme
+      const bootstrap = JSON.stringify({ ...data, theme }).replaceAll('<', '\\u003c')
+      const css = `${learnThemeCss(theme)}:root{background:var(--color-background)}`
+      return c.body(
+        `(() => {
+  const data = ${bootstrap};
+  const style = document.createElement('style');
+  style.id = 'learn-site-theme';
+  style.textContent = ${JSON.stringify(css)};
+  document.head.append(style);
+  document.querySelector('meta[name="theme-color"]').content = ${JSON.stringify(learnBrowserColor(theme))};
+  document.title = data.name;
+  window.__averraLearnTheme = data;
+})();`,
         200,
+        {
+          'Cache-Control': 'public, no-cache',
+          'Content-Type': 'text/javascript; charset=utf-8',
+          'X-Content-Type-Options': 'nosniff',
+        },
       )
     })
     .get('/logo/:mediaId', validate('param', LearnLogoParams), async (c) => {

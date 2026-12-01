@@ -1,7 +1,25 @@
 import type { AppType } from '@averra/api'
-import type { LearnCodeVerification, LearnSyncBatch } from '@averra/schema'
+import {
+  LearnCabinetCatalog,
+  LearnCabinetLesson,
+  LearnCabinetPlacement,
+  LearnCabinetProducts,
+  LearnCabinetTheme,
+  type LearnCodeVerification,
+  LearnCourseOutline,
+  LearnStudentProfile,
+  type LearnSyncBatch,
+  LearnSyncSnapshot,
+} from '@averra/schema'
 import { queryOptions } from '@tanstack/react-query'
-import { hc, type InferResponseType } from 'hono/client'
+import { hc } from 'hono/client'
+import { type ZodType, z } from 'zod'
+
+declare global {
+  interface Window {
+    __averraLearnTheme?: unknown
+  }
+}
 
 const app = hc<AppType>(window.location.origin, {
   init: { credentials: 'omit', cache: 'no-store', redirect: 'error' },
@@ -13,9 +31,10 @@ const studentApp = hc<AppType>(window.location.origin, {
 }).api.learn.app
 const studentCourse = studentApp.courses[':slug']
 
-export type CourseOutline = InferResponseType<typeof course.$get, 200>
-export type PublishedLesson = InferResponseType<typeof lesson.$get, 200>
-export type CourseProducts = InferResponseType<typeof course.products.$get, 200>
+export type CourseOutline = LearnCourseOutline
+export type CatalogCourse = ReturnType<typeof LearnCabinetCatalog.parse>[number]
+export type PublishedLesson = ReturnType<typeof LearnCabinetLesson.parse>
+export type CourseProducts = ReturnType<typeof LearnCabinetProducts.parse>
 
 export class LearnRequestError extends Error {
   constructor(
@@ -26,11 +45,27 @@ export class LearnRequestError extends Error {
   }
 }
 
-type AccountResult<R> = R extends { status: 200; json(): Promise<infer T> } ? T : never
+export class LearnVersionError extends Error {
+  constructor() {
+    super('Ответ сервера несовместим с этой версией кабинета')
+  }
+}
 
-async function accountResponse<R extends { ok: boolean; status: number; json(): Promise<unknown> }>(
-  response: R,
-): Promise<AccountResult<R>> {
+type LearnResponse = { ok: boolean; status: number; json(): Promise<unknown> }
+
+async function read<T>(response: LearnResponse, schema: ZodType<T>): Promise<T> {
+  if (!response.ok) throw new LearnRequestError(response.status)
+  const body = await response.json().catch(() => undefined)
+  const parsed = schema.safeParse(body)
+  if (!parsed.success) throw new LearnVersionError()
+  return parsed.data
+}
+
+type AccountResult<R> = R extends { status: 200; json(): Promise<infer T> } ? T : never
+const accountSnapshot = z.object({ profile: LearnStudentProfile, snapshot: LearnSyncSnapshot })
+const synced = z.object({ ok: z.literal(true) })
+
+async function accountResponse<R extends LearnResponse>(response: R): Promise<AccountResult<R>> {
   const body = await response.json()
   if (!response.ok) {
     const problem = body as { error?: { message?: string; issues?: { message: string }[] } }
@@ -51,9 +86,9 @@ export const learnAccount = {
     accountResponse(await studentApp.auth.request.$post({ json: { email } })),
   verifyCode: async (json: LearnCodeVerification) =>
     accountResponse(await studentApp.auth.verify.$post({ json })),
-  state: async () => accountResponse(await studentApp.me.state.$get()),
+  state: async () => read(await studentApp.me.state.$get(), accountSnapshot),
   sync: async (studentId: string, batch: LearnSyncBatch) =>
-    accountResponse(await studentApp.me.sync.$post({ json: { studentId, batch } })),
+    read(await studentApp.me.sync.$post({ json: { studentId, batch } }), synced),
   export: async () => accountResponse(await studentApp.me.export.$get()),
   logout: async (studentId: string) =>
     accountResponse(await studentApp.me.logout.$post({ json: { studentId } })),
@@ -64,37 +99,22 @@ export const learnAccount = {
 export const learnQueries = {
   theme: queryOptions({
     queryKey: ['learn', 'theme'],
-    queryFn: async () => {
-      const response = await app.theme.$get()
-      if (!response.ok) throw new LearnRequestError(response.status)
-      return response.json()
-    },
+    initialData: () => LearnCabinetTheme.safeParse(window.__averraLearnTheme).data,
+    queryFn: async () => read(await app.theme.$get(), LearnCabinetTheme),
   }),
   courses: queryOptions({
     queryKey: ['learn', 'courses'],
-    queryFn: async () => {
-      const response = await app.courses.$get()
-      if (!response.ok) throw new LearnRequestError(response.status)
-      return response.json()
-    },
+    queryFn: async () => read(await app.courses.$get(), LearnCabinetCatalog),
   }),
   course: (slug: string) =>
     queryOptions({
       queryKey: ['learn', 'course', slug],
-      queryFn: async () => {
-        const response = await course.$get({ param: { slug } })
-        if (!response.ok) throw new LearnRequestError(response.status)
-        return response.json()
-      },
+      queryFn: async () => read(await course.$get({ param: { slug } }), LearnCourseOutline),
     }),
   studentCourse: (slug: string, studentId?: string) =>
     queryOptions({
       queryKey: ['learn', 'student-course', studentId, slug],
-      queryFn: async () => {
-        const response = await studentCourse.$get({ param: { slug } })
-        if (!response.ok) throw new LearnRequestError(response.status)
-        return response.json()
-      },
+      queryFn: async () => read(await studentCourse.$get({ param: { slug } }), LearnCourseOutline),
       enabled: Boolean(studentId),
       gcTime: 0,
       refetchInterval: 30_000,
@@ -104,9 +124,7 @@ export const learnQueries = {
       queryKey: ['learn', 'lesson', slug, id, studentId ?? 'public'],
       queryFn: async () => {
         const endpoint = studentId ? studentCourse.lessons[':id'] : lesson
-        const response = await endpoint.$get({ param: { slug, id } })
-        if (!response.ok) throw new LearnRequestError(response.status)
-        return response.json()
+        return read(await endpoint.$get({ param: { slug, id } }), LearnCabinetLesson)
       },
       ...(studentId && { gcTime: 0, refetchInterval: 30_000 }),
     }),
@@ -114,19 +132,13 @@ export const learnQueries = {
     queryOptions({
       queryKey: ['learn', 'products', slug],
       enabled,
-      queryFn: async () => {
-        const response = await course.products.$get({ param: { slug }, query: {} })
-        if (!response.ok) throw new LearnRequestError(response.status)
-        return response.json()
-      },
+      queryFn: async () =>
+        read(await course.products.$get({ param: { slug }, query: {} }), LearnCabinetProducts),
     }),
   placement: (slug: string) =>
     queryOptions({
       queryKey: ['learn', 'placement', slug],
-      queryFn: async () => {
-        const response = await course.placement.$get({ param: { slug } })
-        if (!response.ok) throw new LearnRequestError(response.status)
-        return response.json()
-      },
+      queryFn: async () =>
+        read(await course.placement.$get({ param: { slug } }), LearnCabinetPlacement),
     }),
 }

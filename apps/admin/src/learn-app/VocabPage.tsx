@@ -1,22 +1,26 @@
 import { ListenButton } from '@averra/blocks/learn-player'
 import { useEffect, useRef, useState } from 'react'
 import { dayKey, displayDate } from './dates'
+import { StudentDataSkeleton } from './LearnSkeleton'
 import styles from './learn.module.scss'
 import { LearnLink } from './navigation'
 import { reviewWord, withWord } from './progress'
 import { dueQueue, GRADES, type Grade, review } from './srs'
 import type { SrsCard } from './state-schema'
 import { studentStore, useStudent } from './student-store'
+import { useProfileLoading } from './sync'
 import { usePageTitle } from './View'
 
 export function VocabPage() {
   usePageTitle('Мой словарь')
-  const { state } = useStudent()
+  const { state, hasSnapshot } = useStudent()
+  const profileLoading = useProfileLoading()
   const [ids, setIds] = useState<string[]>()
   const today = dayKey()
   const cards = Object.entries(state.vocab)
   const queue = dueQueue(state.vocab, today)
   if (ids) return <ReviewSession ids={ids} close={() => setIds(undefined)} />
+  if (profileLoading && !hasSnapshot) return <StudentDataSkeleton view="vocab" />
   return (
     <>
       <header className={styles.hero}>

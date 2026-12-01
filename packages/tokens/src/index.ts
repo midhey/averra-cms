@@ -29,7 +29,7 @@ const radii: Record<Theme['radius'], string> = {
 }
 
 // Шкалы отступов и размеров текста общие для всех сайтов: тема их не меняет, так сохраняется ритм
-const scales = {
+export const themeScales = {
   '--space-1': '0.25rem',
   '--space-2': '0.5rem',
   '--space-3': '0.75rem',
@@ -52,7 +52,7 @@ export function themeToCss(theme: Theme): string {
   // Строка уходит в страницу как есть, поэтому тему ещё раз проверяем схемой
   const { colors, fonts, radius, focus } = Theme.parse(theme)
   const vars = {
-    ...scales,
+    ...themeScales,
     '--color-background': colors.background,
     '--color-surface': colors.surface,
     '--color-text': colors.text,

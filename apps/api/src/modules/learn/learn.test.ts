@@ -1,3 +1,4 @@
+import { runInNewContext } from 'node:vm'
 import {
   defaultHeader,
   defaultTheme,
@@ -5,6 +6,7 @@ import {
   LearnPlacementBank,
   legacyTheme,
   PageContent,
+  themePresets,
 } from '@averra/schema'
 import { and, eq } from 'drizzle-orm'
 import { hc } from 'hono/client'
@@ -22,6 +24,7 @@ import { importLearnCourses, type LearnImportCourse } from './import'
 
 const publicCourses = '/api/learn/app/courses'
 const publicTheme = '/api/learn/app/theme'
+const publicThemeScript = '/api/learn/app/theme.js'
 const adminCourses = (siteId: string) => `/api/sites/${siteId}/learn/courses`
 const titleOf = (id: string) => `Урок ${id}`
 const lesson = (id: string, access?: 'free' | 'locked') => ({
@@ -298,6 +301,62 @@ describe('чтение Learn', () => {
     expect(await (await app.request(publicTheme)).json()).toMatchObject({ contacts: null })
   })
 
+  it('применяет опубликованную тему до запуска кабинета и меняет ETag после публикации', async () => {
+    api = await createTestApi({ learnEnabled: true })
+    const { app, demoSiteId } = api
+    const { headers, user } = await api.loginAs('owner')
+    const themeApi = `/api/sites/${demoSiteId}/theme`
+    const night = themePresets.find(({ id }) => id === 'night')?.theme
+    if (!night) throw new Error('Ночная тема не найдена')
+    const theme = { ...night, browserColor: 'accent' }
+    const first = await app.request(publicThemeScript)
+    const tag = first.headers.get('etag')
+    expect(first.status).toBe(200)
+    expect(tag).toBeTruthy()
+    if (!tag) throw new Error('Нет ETag')
+    expect(first.headers.get('content-type')).toBe('text/javascript; charset=utf-8')
+    expect(first.headers.get('cache-control')).toBe('public, no-cache')
+    expect(first.headers.get('x-content-type-options')).toBe('nosniff')
+    expect((await app.request(publicThemeScript, { method: 'HEAD' })).status).toBe(200)
+    expect((await app.request(publicThemeScript, { method: 'POST' })).status).toBe(401)
+
+    const saved = await app.request(themeApi, {
+      method: 'PUT',
+      headers: { ...headers, 'content-type': 'application/json' },
+      body: JSON.stringify(theme),
+    })
+    expect(saved.status).toBe(200)
+    const revalidate = () => app.request(publicThemeScript, { headers: { 'if-none-match': tag } })
+    expect((await revalidate()).status).toBe(304)
+    expect((await app.request(`${themeApi}/publish`, { method: 'POST', headers })).status).toBe(200)
+
+    const response = await revalidate()
+    expect(response.status).toBe(200)
+    expect(response.headers.get('etag')).not.toBe(tag)
+    const source = await response.text()
+    const withCookie = await app.request(publicThemeScript, { headers })
+    expect(await withCookie.text()).toBe(source)
+    expect(withCookie.headers.has('set-cookie')).toBe(false)
+    expect(source).not.toContain(user.email)
+
+    const style = { id: '', textContent: '' }
+    const meta = { content: '' }
+    const window: { __averraLearnTheme?: unknown } = {}
+    const document = {
+      title: '',
+      createElement: () => style,
+      querySelector: () => meta,
+      head: { append: () => {} },
+    }
+    runInNewContext(source, { document, window })
+    expect(style.id).toBe('learn-site-theme')
+    expect(style.textContent).toContain(`--color-accent:${theme.colors.accent}`)
+    expect(style.textContent).toContain('color-scheme:dark')
+    expect(meta.content).toBe(theme.colors.accent)
+    expect(document.title).toBe('Демо: ремонт квартир')
+    expect(window.__averraLearnTheme).toEqual(await (await app.request(publicTheme)).json())
+  })
+
   it('выдаёт файл логотипа только из опубликованной шапки сайта установки', async () => {
     api = await createTestApi({ learnEnabled: true })
     const { app, db, demoSiteId } = api
@@ -403,6 +462,7 @@ describe('чтение Learn', () => {
     for (const path of [
       publicCourses,
       publicTheme,
+      publicThemeScript,
       `${publicCourses}/english/placement`,
       '/api/learn/app/me/state',
       adminCourses(api.demoSiteId),

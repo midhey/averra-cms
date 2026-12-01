@@ -5,35 +5,76 @@ import worker from './service-worker.js?raw'
 const origin = 'https://learn.example.test'
 const courseUrl = `${origin}/api/learn/app/courses/english`
 const lessonUrl = `${courseUrl}/lessons/intro`
+const themeUrl = `${origin}/api/learn/app/theme.js`
+const logoUrl = `${origin}/api/learn/app/logo/00000000-0000-4000-8000-000000000001`
+const shellCache = 'averra-learn-shell-v2'
 
 function startWorker() {
   const cache = new Map<string, Response>()
+  const shell = new Map<string, Response>()
+  const addAll = vi.fn(async (requests: Request[]) => {
+    for (const request of requests) shell.set(request.url, new Response(request.url))
+  })
+  const existing = [
+    shellCache,
+    'averra-learn-shell-v1',
+    'averra-learn-public-v1',
+    'averra-learn-fonts-v1',
+  ]
   const cacheStorage = {
-    open: async () => ({
-      match: async (request: Request) => cache.get(request.url)?.clone(),
-      put: async (request: Request, response: Response) => cache.set(request.url, response),
-      delete: async (request: Request) => cache.delete(request.url),
-      keys: async () => [...cache.keys()].map((url) => new Request(url)),
-    }),
+    open: async (name: string) => {
+      const entries = name === shellCache ? shell : cache
+      return {
+        addAll,
+        match: async (request: Request | string) =>
+          entries
+            .get(typeof request === 'string' ? new URL(request, origin).href : request.url)
+            ?.clone(),
+        put: async (request: Request, response: Response) => entries.set(request.url, response),
+        delete: async (request: Request) => entries.delete(request.url),
+        keys: async () => [...entries.keys()].map((url) => new Request(url)),
+      }
+    },
+    keys: async () => existing,
+    delete: vi.fn(),
   }
   type FetchEvent = { request: Request; respondWith: (response: Promise<Response>) => void }
-  const listeners = new Map<string, (event: FetchEvent) => void>()
+  type LifecycleEvent = { waitUntil: (work: Promise<unknown>) => void }
+  const listeners = new Map<string, (event: FetchEvent | LifecycleEvent) => void>()
   const fetch = vi.fn<(request: Request) => Promise<Response>>()
-  runInNewContext(worker, {
+  const skipWaiting = vi.fn()
+  const claim = vi.fn()
+  const script = worker
+    .replace("'__LEARN_VERSION__'", "'v2'")
+    .replace("['__LEARN_SHELL__']", "['/learn.html', '/assets/learn.js']")
+  runInNewContext(script, {
     URL,
+    Request: class extends Request {
+      constructor(input: string | Request, init?: RequestInit) {
+        super(typeof input === 'string' ? new URL(input, origin) : input, init)
+      }
+    },
     caches: cacheStorage,
     fetch,
     self: {
       location: { origin },
-      addEventListener: (type: string, listener: (event: FetchEvent) => void) => {
+      skipWaiting,
+      clients: { claim },
+      addEventListener: (type: string, listener: (event: FetchEvent | LifecycleEvent) => void) => {
         listeners.set(type, listener)
       },
     },
   })
-  function request(url: string, init: RequestInit = { credentials: 'omit' }, navigate = false) {
+  function request(
+    url: string,
+    init: RequestInit = { credentials: 'omit' },
+    navigate = false,
+    destination?: RequestDestination,
+  ) {
     let response: Promise<Response> | undefined
     const request = new Request(url, init)
     if (navigate) Object.defineProperty(request, 'mode', { value: 'navigate' })
+    if (destination) Object.defineProperty(request, 'destination', { value: destination })
     listeners.get('fetch')?.({
       request,
       respondWith: (result) => {
@@ -42,7 +83,25 @@ function startWorker() {
     })
     return response
   }
-  return { request, fetch, cache }
+  function lifecycle(type: 'install' | 'activate') {
+    let work: Promise<unknown> | undefined
+    listeners.get(type)?.({
+      waitUntil: (promise) => {
+        work = promise
+      },
+    })
+    return work
+  }
+  return {
+    request,
+    fetch,
+    cache,
+    lifecycle,
+    addAll,
+    skipWaiting,
+    claim,
+    deleteCache: cacheStorage.delete,
+  }
 }
 
 it('сохраняет открытый урок для офлайна и удаляет копию при получении 403', async () => {
@@ -57,6 +116,69 @@ it('сохраняет открытый урок для офлайна и уда
   expect(cache.has(lessonUrl)).toBe(false)
   fetch.mockRejectedValueOnce(new Error('Сети нет'))
   await expect(request(lessonUrl)).rejects.toThrow('Сети нет')
+})
+
+it('ревалидирует публичный сценарий и логотип без cookie и использует их при сбое сети', async () => {
+  const { request, fetch, cache } = startWorker()
+  const script = (body: string) =>
+    new Response(body, { headers: { 'Content-Type': 'text/javascript' } })
+  const getTheme = () => request(themeUrl, { credentials: 'include' }, false, 'script')
+  const getLogo = () => request(logoUrl, { credentials: 'include' }, false, 'image')
+  expect(
+    request(`${themeUrl}?other=1`, { credentials: 'include' }, false, 'script'),
+  ).toBeUndefined()
+  expect(request(themeUrl, { credentials: 'same-origin' })).toBeUndefined()
+  fetch.mockResolvedValueOnce(script('Первая тема')).mockResolvedValueOnce(script('Новая тема'))
+  expect(await (await getTheme())?.text()).toBe('Первая тема')
+  expect(await (await getTheme())?.text()).toBe('Новая тема')
+  expect(fetch.mock.calls[0]?.[0]).toMatchObject({ credentials: 'omit', cache: 'no-cache' })
+  fetch.mockRejectedValueOnce(new Error('Офлайн'))
+  expect(await (await getTheme())?.text()).toBe('Новая тема')
+  fetch.mockResolvedValueOnce(Response.json({}, { status: 503 }))
+  expect(await (await getTheme())?.text()).toBe('Новая тема')
+
+  fetch.mockResolvedValueOnce(
+    new Response('Логотип', { headers: { 'Content-Type': 'image/svg+xml' } }),
+  )
+  expect(await (await getLogo())?.text()).toBe('Логотип')
+  fetch.mockRejectedValueOnce(new Error('Офлайн'))
+  expect(await (await getLogo())?.text()).toBe('Логотип')
+
+  fetch.mockResolvedValueOnce(Response.json({}, { status: 404 }))
+  expect((await getTheme())?.status).toBe(404)
+  expect(cache.has(themeUrl)).toBe(false)
+  fetch.mockRejectedValueOnce(new Error('Офлайн'))
+  await expect(getTheme()).rejects.toThrow('Офлайн')
+})
+
+it('собирает оболочку новой версии до активации и сохраняет материалы и шрифты', async () => {
+  const { request, fetch, lifecycle, addAll, skipWaiting, claim, deleteCache } = startWorker()
+  await lifecycle('install')
+  expect(addAll.mock.calls[0]?.[0].map(({ url, cache }) => [url, cache])).toEqual([
+    [`${origin}/learn.html`, 'reload'],
+    [`${origin}/assets/learn.js`, 'reload'],
+  ])
+  expect(skipWaiting).toHaveBeenCalledOnce()
+  await lifecycle('activate')
+  expect(deleteCache.mock.calls).toEqual([['averra-learn-shell-v1']])
+  expect(claim).toHaveBeenCalledOnce()
+  expect(await (await request(`${origin}/courses/english`, undefined, true))?.text()).toBe(
+    `${origin}/learn.html`,
+  )
+  expect(fetch).not.toHaveBeenCalled()
+})
+
+it('заполняет кеш оболочки после очистки, если вкладкой ещё управляет тот же worker', async () => {
+  const { request, fetch } = startWorker()
+  const navigate = () => request(`${origin}/courses/english`, undefined, true)
+  fetch.mockResolvedValueOnce(new Response('Свежая оболочка'))
+  expect(await (await navigate())?.text()).toBe('Свежая оболочка')
+  expect(fetch.mock.calls[0]?.[0]).toMatchObject({
+    url: `${origin}/learn.html`,
+    credentials: 'omit',
+  })
+  expect(await (await navigate())?.text()).toBe('Свежая оболочка')
+  expect(fetch).toHaveBeenCalledOnce()
 })
 
 it('сверяет кеш с оглавлением и пропускает запросы с cookie и запросы к админке', async () => {

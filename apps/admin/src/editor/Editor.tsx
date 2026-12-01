@@ -53,7 +53,7 @@ import styles from './Editor.module.scss'
 import { History, type HistoryRevision } from './History'
 import { restoredMessage, restoreQuestion, revisionLabel, revisionPreview } from './history-format'
 import { Inspector } from './Inspector'
-import { type Device, DeviceSwitch, initialDevice, Preview } from './Preview'
+import { type Device, DeviceSwitch, initialDevice, Preview, PreviewSkeleton } from './Preview'
 import { PublishRail, type PublishStep } from './PublishRail'
 import { type HeaderMode, SeoPanel, windowTitleError } from './SeoPanel'
 import { useDraftActions } from './use-draft-save'
@@ -225,8 +225,7 @@ export function Editor({ site, page, customBlocks = NO_CUSTOM_BLOCKS }: EditorPr
   )
   const advice = seoAdvice(seoChecks)
   // Предпросмотр — в опубликованной теме: на сайт страница выйдет в ней. Черновик темы виден на
-  // экране «Тема»; без этой подписи правка темы казалась бы «потерянной» в редакторе. Не suspense:
-  // подпись — добавка, её сбой редактору не помеха
+  // экране «Тема»; без этой подписи правка темы казалась бы «потерянной» в редакторе.
   const theme = useQuery(themeQuery(site.id))
   const themeNote = theme.data?.unpublished ? (
     <>
@@ -673,21 +672,28 @@ export function Editor({ site, page, customBlocks = NO_CUSTOM_BLOCKS }: EditorPr
         </div>
 
         <section className={styles.preview} aria-label="Предпросмотр" {...columnProps('preview')}>
-          <Preview
-            content={shownPreview?.content ?? previewContent}
-            learn={learnPreview}
-            theme={site.theme}
-            media={media}
-            device={device}
-            note={previewNote(shownRevision, shown, shownPreview?.error) ?? previewNotes}
-            selectedId={showingRevision ? null : selectedId}
-            onSelectBlock={showingRevision ? undefined : previewSelect}
-            toolbar={narrow ? deviceSwitch : undefined}
-            customBlocks={definitions}
-            before={siteFrame.before}
-            extra={siteFrame.extra}
-            placeKeys={siteFrame.placeKeys}
-          />
+          {theme.isPending ||
+          library.isPending ||
+          siteFrame.pending ||
+          (shownRevision && shown.isPending) ? (
+            <PreviewSkeleton device={device} toolbar={narrow ? deviceSwitch : undefined} />
+          ) : (
+            <Preview
+              content={shownPreview?.content ?? previewContent}
+              learn={learnPreview}
+              theme={theme.data?.published ?? site.theme}
+              media={media}
+              device={device}
+              note={previewNote(shownRevision, shown, shownPreview?.error) ?? previewNotes}
+              selectedId={showingRevision ? null : selectedId}
+              onSelectBlock={showingRevision ? undefined : previewSelect}
+              toolbar={narrow ? deviceSwitch : undefined}
+              customBlocks={definitions}
+              before={siteFrame.before}
+              extra={siteFrame.extra}
+              placeKeys={siteFrame.placeKeys}
+            />
+          )}
         </section>
 
         <div ref={fieldsRef} className={styles.fields} {...columnProps('fields')}>

@@ -2,6 +2,7 @@ import { learnConsentText } from '@averra/schema'
 import { useQuery } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
 import { type FormEvent, useState } from 'react'
+import { Skeleton, SkeletonBar } from '../ui/Skeleton'
 import { LearnRequestError, learnAccount, learnQueries } from './api'
 import { dayKey } from './dates'
 import { downloadFile } from './download'
@@ -9,8 +10,8 @@ import styles from './learn.module.scss'
 import { LearnLink } from './navigation'
 import type { LearnRouter } from './router'
 import { studentStore, useStudent } from './student-store'
-import { syncStudent, useLearnProfile } from './sync'
-import { Pending, usePageTitle } from './View'
+import { syncStudent, useLearnProfile, useProfileLoading } from './sync'
+import { usePageTitle } from './View'
 
 const problem = (error: unknown) =>
   error instanceof LearnRequestError
@@ -54,7 +55,10 @@ export function LoginPage({ next }: { next?: string }) {
   }
 
   return (
-    <section className={styles.panel}>
+    <section
+      className={styles.panel}
+      data-learn-reload-deferred={Boolean(email || sent || busy) || undefined}
+    >
       <h1>Вход в кабинет</h1>
       {studentId ? (
         returnPath ? (
@@ -63,7 +67,13 @@ export function LoginPage({ next }: { next?: string }) {
           <LearnLink to="/profile">Открыть аккаунт</LearnLink>
         )
       ) : isPending ? (
-        <Pending />
+        <Skeleton className={styles.stack} label="Загружаем форму входа">
+          <div className={styles.field}>
+            <SkeletonBar width="short" />
+            <SkeletonBar shape="control" />
+          </div>
+          <SkeletonBar shape="control" width="short" />
+        </Skeleton>
       ) : isError || !data?.account ? (
         <p>Вход сейчас недоступен.</p>
       ) : (
@@ -155,6 +165,7 @@ export function ProfilePage() {
   usePageTitle('Мой аккаунт')
   const { studentId, state } = useStudent()
   const profile = useLearnProfile()
+  const profileLoading = useProfileLoading()
   const navigate = useNavigate<LearnRouter>()
   const [confirm, setConfirm] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -196,10 +207,16 @@ export function ProfilePage() {
   }
 
   return (
-    <section className={styles.panel}>
+    <section className={styles.panel} data-learn-reload-deferred={busy || undefined}>
       <h1>Мой аккаунт</h1>
       {state.name && <p>{state.name}</p>}
-      {profile?.id === studentId && <p>{profile.email}</p>}
+      {profileLoading ? (
+        <Skeleton label="Загружаем профиль ученика">
+          <SkeletonBar width="medium" />
+        </Skeleton>
+      ) : (
+        profile?.id === studentId && <p>{profile.email}</p>
+      )}
       <div className={styles.row}>
         <button
           className={styles.primary}

@@ -1,16 +1,18 @@
 import { telHref } from '@averra/schema'
-import { defaultTheme } from '@averra/tokens'
+import { learnBrowserColor, learnNeutralCss } from '@averra/tokens/learn-theme'
 import { useQuery } from '@tanstack/react-query'
 import { Outlet, useMatchRoute } from '@tanstack/react-router'
 import { useLayoutEffect, useState } from 'react'
 import { learnThemeCss } from '../theme/learn-theme'
 import { Icon } from '../ui/Icon'
-import { learnQueries } from './api'
+import { SkeletonBar } from '../ui/Skeleton'
+import { LearnVersionError, learnQueries } from './api'
 import styles from './learn.module.scss'
 import { LearnLink } from './navigation'
 import type { LearnRouter } from './router'
 import { studentStore, useStudent } from './student-store'
 import { LearnProfile, useLearnSync } from './sync'
+import { CabinetUpdate } from './View'
 
 function Brand({ text, mark, logo }: { text: string; mark?: string; logo?: string | null }) {
   const [failed, setFailed] = useState(false)
@@ -29,19 +31,28 @@ function Brand({ text, mark, logo }: { text: string; mark?: string; logo?: strin
 }
 
 export function LearnLayout() {
-  const { data } = useQuery(learnQueries.theme)
-  const theme = data?.theme ?? defaultTheme
+  const { data, error } = useQuery(learnQueries.theme)
+  const theme = data?.theme
   const contacts = data?.contacts
   const { volatile, studentId, pending, importPrompt } = useStudent()
-  const { profile, unavailable } = useLearnSync(Boolean(data?.account || studentId))
+  const { profile, unavailable, incompatible } = useLearnSync(Boolean(data?.account || studentId))
+  const profileLoading = Boolean(
+    studentId && profile?.id !== studentId && !unavailable && navigator.onLine,
+  )
   const match = useMatchRoute<LearnRouter>()
   const inCourse = Boolean(match({ to: '/courses/$slug', fuzzy: true }))
   const accountRoute = studentId ? '/profile' : '/login'
   useLayoutEffect(() => {
-    const css = document.createElement('style')
-    css.textContent = learnThemeCss(theme)
-    document.head.append(css)
-    return () => css.remove()
+    let style = document.getElementById('learn-site-theme')
+    if (!style) {
+      style = document.createElement('style')
+      style.id = 'learn-site-theme'
+      document.head.append(style)
+    }
+    // Добавляем файлы выбранных шрифтов из Vite и сохраняем начальные цвета до отрисовки React.
+    style.textContent = `${theme ? learnThemeCss(theme) : learnNeutralCss}:root{background:var(--color-background)}`
+    const meta = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]')
+    if (meta) meta.content = theme ? learnBrowserColor(theme) : ''
   }, [theme])
 
   return (
@@ -51,12 +62,16 @@ export function LearnLayout() {
       </a>
       <header className={styles.header}>
         <div className={styles.headerInner}>
-          <Brand
-            key={data?.brand?.logoUrl ?? ''}
-            text={data?.brand?.text ?? data?.name ?? 'Кабинет ученика'}
-            mark={data?.brand?.mark}
-            logo={data?.brand?.logoUrl}
-          />
+          {data ? (
+            <Brand
+              key={data.brand?.logoUrl ?? ''}
+              text={data.brand?.text ?? data.name}
+              mark={data.brand?.mark}
+              logo={data.brand?.logoUrl}
+            />
+          ) : (
+            !error && <SkeletonBar shape="control" width="short" />
+          )}
           <nav className={styles.nav} aria-label="Кабинет ученика">
             <LearnLink
               to="/"
@@ -89,6 +104,7 @@ export function LearnLayout() {
         </div>
       </header>
       <main className={styles.main} id="learn-content" tabIndex={-1}>
+        {(error instanceof LearnVersionError || incompatible) && <CabinetUpdate />}
         {volatile && (
           <p role="status" className={styles.notice}>
             Сейчас прогресс хранится только в этой вкладке. Его можно скачать в разделе «Прогресс».
@@ -126,7 +142,7 @@ export function LearnLayout() {
             </div>
           </section>
         )}
-        <LearnProfile.Provider value={profile}>
+        <LearnProfile.Provider value={{ profile, loading: profileLoading }}>
           <Outlet />
         </LearnProfile.Provider>
       </main>
