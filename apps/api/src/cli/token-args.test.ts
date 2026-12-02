@@ -13,22 +13,22 @@ afterAll(api.close)
 const id = '0b6f0d4e-1c2a-4f3b-9d8e-7a6b5c4d3e2f'
 
 describe('token:create', () => {
-  it('по умолчанию — «только черновики»: черновики блоков да, публикация и удаление нет', () => {
+  it('по умолчанию все дополнительные права выключены', () => {
     expect(parseTokenCreate(['--name', 'mcp']).rights).toEqual({
-      blocksDraft: true,
-      designDraft: true,
+      blocksDraft: false,
+      designDraft: false,
       publish: false,
       delete: false,
     })
   })
 
-  it('--publish и --delete включают права, --no-blocks-draft снимает черновики блоков', () => {
+  it('--publish и --delete включают права, --no-blocks-draft оставляет черновики блоков выключенными', () => {
     expect(
       parseTokenCreate(['--name', 'mcp', '--publish', '--delete', '--no-blocks-draft']).rights,
-    ).toEqual({ blocksDraft: false, designDraft: true, publish: true, delete: true })
+    ).toEqual({ blocksDraft: false, designDraft: false, publish: true, delete: true })
   })
 
-  it('прежний --blocks-draft принимается: право и так включено', () => {
+  it('--blocks-draft явно включает черновики блоков', () => {
     expect(parseTokenCreate(['--name', 'mcp', '--blocks-draft']).rights.blocksDraft).toBe(true)
     expect(() =>
       parseTokenCreate(['--name', 'mcp', '--blocks-draft', '--no-blocks-draft']),

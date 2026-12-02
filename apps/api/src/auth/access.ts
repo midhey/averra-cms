@@ -195,7 +195,7 @@ const GRANT_HINT =
 /**
  * Действия, которые токен получает не по роли, а по отдельному праву, выданному владельцем
  * (колонки api_tokens). Роль «редактор» у токена их не открывает, а без права — 403 с подсказкой.
- * Новый токен — «только черновики» (DRAFTS_ONLY): ему открыты blocks.draft, theme.draft и header.draft
+ * При выпуске эти права включаются только по явному выбору владельца.
  */
 export const tokenGrants: Partial<
   Record<Permission, { grant: keyof TokenRights; message: string }>

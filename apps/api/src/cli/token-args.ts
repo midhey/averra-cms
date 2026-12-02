@@ -1,4 +1,4 @@
-import { DRAFTS_ONLY, TokenName, type TokenRights, tokenRightLabels, Uuid } from '@averra/schema'
+import { NewToken, TokenName, type TokenRights, tokenRightLabels, Uuid } from '@averra/schema'
 import { z } from 'zod'
 import type { Db } from '../db/client'
 import { REVOKED_TOKEN_MESSAGE, tokensRepo } from '../modules/tokens/repo'
@@ -7,16 +7,15 @@ import { args, CliError, check } from './common'
 
 // Разбор аргументов token:create и token:grant и выдача прав — отдельно от самих команд: команды
 // запускаются при импорте, а это проверяют тесты. Права и их значения по умолчанию — те же, что у
-// выпуска в админке (NewToken и DRAFTS_ONLY в @averra/schema)
+// выпуска в админке (NewToken в @averra/schema)
 
 export const tokenCreateUsage = `Выпустить токен API для MCP на сайт установки:
-  pnpm token:create --name mcp [--publish] [--delete] [--no-blocks-draft] [--design-draft on|off] [--by <почта владельца>]
+  pnpm token:create --name mcp [--publish] [--delete] [--blocks-draft] [--design-draft on|off] [--by <почта владельца>]
 
-По умолчанию токен — «только черновики», как в админке: черновики страниц и своих блоков, новые
-страницы, загрузка картинок. --publish разрешает публиковать страницы (MCP: publish_page) и
-«Собрать заново», --delete — удалять страницы и картинки, --no-blocks-draft снимает черновики
-своих блоков. --design-draft on|off включает или выключает черновики темы, шапки и подвала
-(по умолчанию включены). Публикацию, снятие и возврат из истории решает человек. Опубликовать свой блок токен не может никогда: это делает человек в админке.
+По умолчанию доступны черновики страниц, создание страниц и загрузка картинок, как в админке.
+--blocks-draft открывает черновики своих блоков и скрипта сайта. --design-draft on открывает
+черновики темы, шапки и подвала. --publish разрешает публиковать страницы (MCP: publish_page)
+и «Собрать заново», --delete — удалять страницы и картинки.
 Позже права меняют в админке (Разработка → Доступ для ИИ) или командой pnpm token:grant.
 
 Токен показывается один раз. --by нужен, только если владельцев несколько. --site <id сайта> не
@@ -28,7 +27,6 @@ const TokenCreateArgs = z.object({
   by: UserEmail.optional(),
   publish: z.boolean().optional(),
   delete: z.boolean().optional(),
-  // Прежний флаг: право на черновики своих блоков теперь и так есть по умолчанию
   'blocks-draft': z.boolean().optional(),
   'no-blocks-draft': z.boolean().optional(),
   'design-draft': z.enum(['on', 'off'], 'Нужно on или off').optional(),
@@ -56,16 +54,17 @@ export function parseTokenCreate(argv?: string[]) {
   if (values['blocks-draft'] && values['no-blocks-draft']) {
     throw new CliError(`Либо --blocks-draft, либо --no-blocks-draft\n\n${tokenCreateUsage}`)
   }
-  const rights: TokenRights = {
-    blocksDraft: values['no-blocks-draft'] !== true && DRAFTS_ONLY.blocksDraft,
-    designDraft:
-      values['design-draft'] === undefined
-        ? DRAFTS_ONLY.designDraft
-        : values['design-draft'] === 'on',
-    publish: values.publish === true,
-    delete: values.delete === true,
-  }
-  return { site: values.site, name: values.name, by: values.by, rights }
+  const { name, rights } = NewToken.parse({
+    name: values.name,
+    rights: {
+      ...(values['blocks-draft'] && { blocksDraft: true }),
+      ...(values['no-blocks-draft'] && { blocksDraft: false }),
+      ...(values['design-draft'] && { designDraft: values['design-draft'] === 'on' }),
+      ...(values.publish && { publish: true }),
+      ...(values.delete && { delete: true }),
+    },
+  })
+  return { site: values.site, name, by: values.by, rights }
 }
 
 export const tokenGrantUsage = `Включить или выключить права токена API:

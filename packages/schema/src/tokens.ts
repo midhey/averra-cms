@@ -19,10 +19,10 @@ export const TokenRights = z.strictObject({
 })
 export type TokenRights = z.infer<typeof TokenRights>
 
-/** Новый токен — черновики страниц, блоков и оформления, без публикации и удаления */
+/** Новый токен получает базовый доступ к контенту и медиатеке */
 export const DRAFTS_ONLY: TokenRights = {
-  blocksDraft: true,
-  designDraft: true,
+  blocksDraft: false,
+  designDraft: false,
   publish: false,
   delete: false,
 }

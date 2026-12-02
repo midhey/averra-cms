@@ -44,27 +44,27 @@ describe('токены API', () => {
   it('новый токен по умолчанию — «только черновики»; права меняются по одному и читаются при проверке', async () => {
     const { id, token } = await tokens.create({ siteId: api.demoSiteId, name: 'mcp' })
     expect(await rowOf(id)).toMatchObject({
-      blocksDraft: true,
-      designDraft: true,
+      blocksDraft: false,
+      designDraft: false,
       canPublish: false,
       canDelete: false,
     })
     expect(await tokens.setRights(id, { publish: true })).toEqual({
-      blocksDraft: true,
-      designDraft: true,
+      blocksDraft: false,
+      designDraft: false,
       publish: true,
       delete: false,
     })
-    expect((await tokens.verify(token))?.rights).toEqual({
-      blocksDraft: true,
-      designDraft: true,
-      publish: true,
-      delete: false,
-    })
-    await tokens.setRights(id, { blocksDraft: false, delete: true })
     expect((await tokens.verify(token))?.rights).toEqual({
       blocksDraft: false,
-      designDraft: true,
+      designDraft: false,
+      publish: true,
+      delete: false,
+    })
+    await tokens.setRights(id, { blocksDraft: true, delete: true })
+    expect((await tokens.verify(token))?.rights).toEqual({
+      blocksDraft: true,
+      designDraft: false,
       publish: true,
       delete: true,
     })
@@ -88,7 +88,7 @@ describe('токены API', () => {
     expect(await tokens.verify(token)).toEqual({
       id,
       siteId: api.demoSiteId,
-      rights: { blocksDraft: true, designDraft: true, publish: false, delete: false },
+      rights: { blocksDraft: false, designDraft: false, publish: false, delete: false },
     })
     expect((await rowOf(id)).lastUsedAt).toBeInstanceOf(Date)
   })
@@ -131,8 +131,8 @@ describe('токены API', () => {
     expect(item).toMatchObject({ name: 'в списке', siteId: api.demoSiteId, createdBy: owner.email })
     expect(item).not.toHaveProperty('tokenHash')
     expect(item?.rights).toEqual({
-      blocksDraft: true,
-      designDraft: true,
+      blocksDraft: false,
+      designDraft: false,
       publish: false,
       delete: false,
     })
@@ -151,7 +151,11 @@ describe('токены API', () => {
 })
 
 it('право оформления меняется независимо и сразу попадает в проверку и список', async () => {
-  const { id, token } = await tokens.create({ siteId: api.demoSiteId, name: 'оформление' })
+  const { id, token } = await tokens.create({
+    siteId: api.demoSiteId,
+    name: 'оформление',
+    rights: { blocksDraft: true, designDraft: true, publish: false, delete: false },
+  })
   expect((await tokens.verify(token))?.rights.designDraft).toBe(true)
   await tokens.setRights(id, { designDraft: false })
   expect((await tokens.verify(token))?.rights).toEqual({

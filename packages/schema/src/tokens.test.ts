@@ -5,11 +5,11 @@ describe('выпуск токена', () => {
   it('без прав — «только черновики»; названные права поверх них', () => {
     expect(NewToken.parse({ name: ' mcp ' })).toEqual({
       name: 'mcp',
-      rights: { blocksDraft: true, designDraft: true, publish: false, delete: false },
+      rights: { blocksDraft: false, designDraft: false, publish: false, delete: false },
     })
     expect(NewToken.parse({ name: 'mcp', rights: { publish: true } }).rights).toEqual({
-      blocksDraft: true,
-      designDraft: true,
+      blocksDraft: false,
+      designDraft: false,
       publish: true,
       delete: false,
     })

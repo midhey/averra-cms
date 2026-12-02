@@ -92,7 +92,7 @@ describe('выпуск, список, права, отзыв', () => {
     const created = await issue({ name: '  Claude Code Алексея  ' })
     expect(created).toMatchObject({
       name: 'Claude Code Алексея',
-      rights: { blocksDraft: true, designDraft: true, publish: false, delete: false },
+      rights: { blocksDraft: false, designDraft: false, publish: false, delete: false },
       createdBy: owner.user.name,
       lastUsedAt: null,
       revokedAt: null,
@@ -109,7 +109,10 @@ describe('выпуск, список, права, отзыв', () => {
   })
 
   it('выпуск с правами; кривое имя и лишнее поле — 400 с путём до поля', async () => {
-    const all = await issue({ name: 'всё', rights: { publish: true, delete: true } })
+    const all = await issue({
+      name: 'всё',
+      rights: { blocksDraft: true, designDraft: true, publish: true, delete: true },
+    })
     expect(all.rights).toEqual({
       blocksDraft: true,
       designDraft: true,
@@ -138,8 +141,8 @@ describe('выпуск, список, права, отзыв', () => {
     const res = await tokens.rights(owner.headers, created.id, { publish: true })
     expect(res.status).toBe(200)
     expect(((await res.json()) as Item).rights).toEqual({
-      blocksDraft: true,
-      designDraft: true,
+      blocksDraft: false,
+      designDraft: false,
       publish: true,
       delete: false,
     })
@@ -211,7 +214,10 @@ describe('права токена в API', () => {
   })
 
   it('свои блоки: черновик — по праву, а опубликовать и удалить блок нельзя и со всеми правами', async () => {
-    const { token } = await issue({ name: 'всё', rights: { publish: true, delete: true } })
+    const { token } = await issue({
+      name: 'всё',
+      rights: { blocksDraft: true, designDraft: true, publish: true, delete: true },
+    })
     const headers = bearer(token)
     const base = `/api/sites/${demoSiteId}/custom-blocks`
     const created = await app.request(base, {
@@ -229,7 +235,7 @@ describe('права токена в API', () => {
     const remove = await app.request(`${base}/ot-tokena`, { method: 'DELETE', headers })
     expect(remove.status).toBe(403)
 
-    const noBlocks = await issue({ name: 'без блоков', rights: { blocksDraft: false } })
+    const noBlocks = await issue()
     const denied = await app.request(base, {
       method: 'POST',
       headers: json(bearer(noBlocks.token)),

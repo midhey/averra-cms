@@ -26,12 +26,12 @@ test('выпустить токен, скопировать фрагмент .mc
   await expect(page).toHaveURL('/tokens')
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Доступ для ИИ')
 
-  // По умолчанию — «только черновики»: черновики своих блоков да, публикация и удаление нет
+  // Новый токен получает дополнительные права только по выбору владельца.
   const form = page.getByRole('form', { name: 'Выпустить токен' })
-  await expect(form.getByRole('checkbox', { name: 'Черновики своих блоков' })).toBeChecked()
+  await expect(form.getByRole('checkbox', { name: 'Черновики своих блоков' })).not.toBeChecked()
   await expect(
     form.getByRole('checkbox', { name: 'Черновики темы, шапки и подвала' }),
-  ).toBeChecked()
+  ).not.toBeChecked()
   await expect(form.getByRole('checkbox', { name: 'Публикация страниц' })).not.toBeChecked()
   await expect(
     form.getByRole('checkbox', { name: 'Удаление страниц и картинок' }),
@@ -117,7 +117,8 @@ test('выпустить токен, скопировать фрагмент .mc
   const table = page.getByRole('table', { name: 'Токены' })
   const row = table.getByRole('row').filter({ hasText: name })
   await expect(row).toContainText('Только черновики')
-  await expect(row).toContainText('Черновики страниц, черновики своих блоков')
+  await expect(row).toContainText('Черновики страниц')
+  await expect(row).not.toContainText('черновики своих блоков')
   await expect(row).not.toContainText('публикация страниц')
 
   // Телефон: страница не ездит вбок, «Отозвать» видно целиком
@@ -207,6 +208,7 @@ test('права токена меняются в окне и действуют
   await page.goto('/tokens')
   const form = page.getByRole('form', { name: 'Выпустить токен' })
   await form.getByLabel('Имя').fill(name)
+  await form.getByRole('checkbox', { name: 'Черновики темы, шапки и подвала' }).check()
   await form.getByRole('button', { name: 'Выпустить токен' }).click()
   const issued = page.getByRole('dialog', { name: `Токен «${name}» выпущен` })
   const token = await issued.getByLabel('Токен', { exact: true }).inputValue()
