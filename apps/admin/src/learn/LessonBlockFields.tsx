@@ -5,8 +5,9 @@ import type { EditorBlock } from '../editor/draft'
 import { useItemKeys } from '../forms/item-keys'
 import { SchemaForm } from '../forms/SchemaForm'
 import { Button, IconButton } from '../ui/Button'
-import { Select, TextArea, TextInput } from '../ui/Field'
+import { Select, TextInput } from '../ui/Field'
 import { Icon } from '../ui/Icon'
+import { LongTextField } from '../ui/LongTextField'
 import { moveItem } from '../ui/sortable'
 import styles from './LessonEditor.module.scss'
 import { availableLessonBlocks, isLessonExercise, lessonCatalog } from './lesson-catalog'
@@ -69,9 +70,8 @@ export function LessonBlockFields({
         </Select>
       )}
       {exercise && schema.properties?.prompt && (
-        <TextArea
+        <LongTextField
           label="Задание"
-          rows={2}
           hint={
             type === 'choice' || type === 'gap'
               ? 'Три подчёркивания ___ обозначают место для ответа.'
@@ -79,7 +79,7 @@ export function LessonBlockFields({
           }
           error={errors.prompt}
           value={text(props.prompt)}
-          onChange={(event) => change('prompt', event.target.value)}
+          onChange={(value) => change('prompt', value)}
         />
       )}
       {exercise && (
@@ -124,12 +124,11 @@ export function LessonBlockFields({
         />
       )}
       {exercise && (
-        <TextArea
+        <LongTextField
           label="Пояснение после ответа"
-          rows={2}
           value={text(props.explanation)}
           error={errors.explanation}
-          onChange={(event) => change('explanation', event.target.value || undefined)}
+          onChange={(value) => change('explanation', value || undefined)}
         />
       )}
     </>
@@ -378,14 +377,11 @@ function ReadingQuestions({
         return (
           <fieldset key={keys[index]} className={styles.fieldArray}>
             <legend>Вопрос {index + 1}</legend>
-            <TextArea
+            <LongTextField
               label="Задание"
-              rows={2}
               value={text(question.prompt)}
               error={issues.prompt}
-              onChange={(event) =>
-                onChange(questions.with(index, { ...question, prompt: event.target.value }))
-              }
+              onChange={(prompt) => onChange(questions.with(index, { ...question, prompt }))}
             />
             <ChoiceOptions
               value={question}

@@ -12,8 +12,8 @@ type DialogProps = {
   children?: ReactNode
   /** Кнопки внизу: «Отмена», «Удалить» */
   footer?: ReactNode
-  /** large — сетка внутри окна (медиатека), wide — каталог блоков в четыре колонки */
-  size?: 'small' | 'medium' | 'large' | 'wide'
+  /** large — медиатека, wide — каталог блоков, workspace — редактор во всю рабочую область */
+  size?: 'small' | 'medium' | 'large' | 'wide' | 'workspace'
   /**
    * alertdialog — вопрос, на который надо ответить (подтверждение): диктор сразу читает его
    * вместе с описанием

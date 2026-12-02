@@ -34,6 +34,17 @@
   max-width: ui.rem(1120);
 }
 
+.workspace[open] {
+  display: flex;
+  flex-direction: column;
+  block-size: calc(100dvh - 2 * var(--space-4));
+  max-inline-size: none;
+
+  > .body {
+    flex: 1 0 auto;
+  }
+}
+
 .header {
   display: flex;
   gap: var(--space-3);

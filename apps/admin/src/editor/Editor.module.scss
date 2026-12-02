@@ -145,6 +145,10 @@
   flex-wrap: wrap;
   gap: var(--space-2);
   align-items: center;
+
+  &[hidden] {
+    display: none;
+  }
 }
 
 // Ошибки страницы и действия — строкой под полосой
@@ -181,6 +185,11 @@
     grid-template-rows: auto minmax(0, 1fr);
     grid-template-columns: minmax(0, 1fr);
   }
+}
+
+.workspace[data-preview-expanded] {
+  grid-template-rows: minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr);
 }
 
 .tabs {

@@ -96,7 +96,7 @@ export function InstallationScreen() {
   const updating = shouldPoll(data, new Date(data.checkedAt))
 
   return (
-    <Screen narrow>
+    <Screen>
       <PageHeader
         eyebrow="Установка"
         title="Состояние установки"

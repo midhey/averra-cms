@@ -30,7 +30,7 @@ export function NotificationsScreen() {
   const owner = canManageChannels(site.access)
 
   return (
-    <Screen narrow>
+    <Screen>
       <PageHeader eyebrow={site.name} title="Уведомления" />
       <UnsavedChangesGuard>
         {owner && <ChannelsSection />}

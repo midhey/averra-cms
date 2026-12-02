@@ -4,12 +4,15 @@ import { cx } from './cx'
 import styles from './Screen.module.scss'
 
 /**
- * Экран внутри оболочки: свой <main> с полями и вертикальным ритмом концепта
+ * Экран внутри оболочки: свой <main> с общими отступами. narrow — для коротких форм и чтения
  * (документация: Разработчику → Соглашения, «Админка»)
  */
 export function Screen({ children, narrow }: { children: ReactNode; narrow?: boolean }) {
   return <main className={cx(styles.screen, narrow && styles.narrow)}>{children}</main>
 }
+
+/** Список с таблицей и панель деталей, если она открыта */
+export const splitLayoutClassName = styles.splitLayout
 
 type SectionProps = {
   title: ReactNode

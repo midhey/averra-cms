@@ -40,8 +40,8 @@ import { mediaMapOf } from '../media/media-format'
 import { mediaQuery, pageQuery, queryKeys, siteQuery, siteScriptQuery } from '../queries'
 import { UnsavedChangesGuard, useReportUnsaved } from '../seo/unsaved'
 import { CodeEditor } from '../ui/CodeEditor'
-import { TextArea } from '../ui/Field'
 import { InlineAlert } from '../ui/InlineAlert'
+import { LongTextField } from '../ui/LongTextField'
 import { PageHeader } from '../ui/PageHeader'
 import { Screen } from '../ui/Screen'
 import { StatusPill } from '../ui/StatusPill'
@@ -215,15 +215,13 @@ function SiteScriptEditor({ siteId, state }: { siteId: string; state: State }) {
             problems={problems}
             onJump={(line) => selectCodeLine(codeRef.current, line)}
           />
-          <TextArea
+          <LongTextField
             label="Домены внешних скриптов"
             hint="Один на строку, например https://widget.example.ru. С них скрипту можно грузить код, стили, картинки, фреймы и делать запросы — их разрешит CSP сайта. Метрику и GA4 добавлять не нужно"
             mono
-            rows={3}
             value={form.origins}
             error={originsError}
-            onChange={(event) => {
-              const origins = event.currentTarget.value
+            onChange={(origins) => {
               setForm((current) => ({ ...current, origins }))
               actions.clear()
             }}

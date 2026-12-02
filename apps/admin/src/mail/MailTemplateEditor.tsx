@@ -6,8 +6,9 @@ import type { changeMailTemplate, EditableMailTemplate } from '../queries'
 import { useReportUnsaved } from '../seo/unsaved'
 import { Button } from '../ui/Button'
 import { useConfirm } from '../ui/Confirm'
-import { TextArea, TextInput } from '../ui/Field'
+import { TextInput } from '../ui/Field'
 import { InlineAlert } from '../ui/InlineAlert'
+import { LongTextField } from '../ui/LongTextField'
 import styles from './MailTemplateEditor.module.scss'
 
 type Action = Parameters<typeof changeMailTemplate>[2]
@@ -144,16 +145,15 @@ export function MailTemplateEditor({
         error={error('preheader')}
         onChange={(event) => setText({ ...text, preheader: event.target.value })}
       />
-      <TextArea
-        ref={body}
+      <LongTextField
+        textareaRef={body}
         disabled={!!pending}
         label="Текст письма"
         value={text.body}
-        rows={12}
         maxChars={5000}
         error={error('body')}
         hint="Пустая строка разделяет абзацы. > в начале абзаца — пояснение мелким текстом, # — заголовок. Абзац [Текст](https://…) — кнопка. Блок вставляется отдельным абзацем. HTML отображается как текст."
-        onChange={(event) => setText({ ...text, body: event.target.value })}
+        onChange={(body) => setText({ ...text, body })}
       />
       <fieldset className={styles.insertions}>
         <legend>Подстановки и блоки</legend>

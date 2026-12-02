@@ -21,6 +21,8 @@ type PreviewProps = {
     problem?: string | undefined
     request?: PreviewRequest | undefined
     onSelect: (id: string, showFields?: boolean) => void
+    expanded: boolean
+    onTogglePreview: () => void
   }
 }
 
@@ -87,19 +89,24 @@ export function LessonPreview({ lesson, theme = defaultTheme, editing }: Preview
             ]}
             onChange={setWidth}
           />
+          <Button size="small" aria-expanded={editing.expanded} onClick={editing.onTogglePreview}>
+            {editing.expanded ? 'Свернуть предпросмотр' : 'Развернуть предпросмотр'}
+          </Button>
         </div>
       )}
-      {editing?.problem && (
-        <InlineAlert tone="warning">
-          Заполните выбранный блок для предпросмотра. {editing.problem}
-        </InlineAlert>
-      )}
-      <div
-        className={`${styles.preview} ${editorStyles.frame}`}
-        data-frame-width={editing ? width : undefined}
-      >
-        <style>{css}</style>
-        <LessonPlayer lesson={lesson} wrapBlock={wrapBlock} titleLevel={2} />
+      <div className={editing ? editorStyles.previewContent : undefined}>
+        {editing?.problem && (
+          <InlineAlert tone="warning">
+            Заполните выбранный блок для предпросмотра. {editing.problem}
+          </InlineAlert>
+        )}
+        <div
+          className={`${styles.preview} ${editorStyles.frame}`}
+          data-frame-width={editing ? width : undefined}
+        >
+          <style>{css}</style>
+          <LessonPlayer lesson={lesson} wrapBlock={wrapBlock} titleLevel={2} />
+        </div>
       </div>
     </>
   )

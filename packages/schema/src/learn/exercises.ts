@@ -78,7 +78,11 @@ export const learnExerciseTypes = {
   reading: base.extend({
     type: z.literal('reading'),
     title: z.string().optional(),
-    passage: z.string().min(80),
+    passage: z.string().min(80).meta({
+      'x-text-body': true,
+      description:
+        'Пустая строка — новый абзац. «- » — пункт списка, «## » — подзаголовок, «**текст**» — жирный текст.',
+    }),
     questions: z
       .array(question.extend({ options: options(4) }).refine(answerInRange, rangeError))
       .min(1)

@@ -1,22 +1,5 @@
 @use "@averra/ui" as ui;
 
-.panes {
-  display: grid;
-  gap: var(--space-4);
-  align-items: start;
-  grid-template-columns: minmax(0, 1fr);
-  container-type: inline-size;
-}
-
-@container (min-width: #{ui.rem(860)}) {
-  .panes[data-detail] > :first-child { grid-area: 1 / 1; }
-
-  .panes[data-detail] > :last-child {
-    grid-area: 1 / 2;
-    inline-size: clamp(ui.rem(295), 34cqi, ui.rem(430));
-  }
-}
-
 .panel, .filters, .row, .stats {
   display: flex;
   flex-wrap: wrap;

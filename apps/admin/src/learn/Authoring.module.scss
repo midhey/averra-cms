@@ -42,7 +42,7 @@
 
 .editor {
   display: grid;
-  grid-template-columns: minmax(ui.rem(240), 1fr) minmax(0, 2fr);
+  grid-template-columns: minmax(ui.rem(240), 1fr) minmax(ui.rem(360), 2fr);
   gap: var(--space-4);
   align-items: start;
   min-width: 0;

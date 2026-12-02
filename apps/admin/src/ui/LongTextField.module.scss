@@ -1,0 +1,29 @@
+@use "@averra/ui" as ui;
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+
+  &:empty {
+    display: none;
+  }
+}
+
+.input {
+  min-block-size: calc(3lh + #{ui.rem(22)});
+  max-block-size: min(ui.rem(320), 50dvh);
+  overflow: auto;
+  resize: none;
+  scrollbar-gutter: stable;
+}
+
+.expanded {
+  flex: 1;
+
+  .input {
+    flex: 1 0 auto;
+    min-block-size: ui.rem(144);
+    max-block-size: none;
+  }
+}

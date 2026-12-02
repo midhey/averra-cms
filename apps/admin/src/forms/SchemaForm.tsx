@@ -1,6 +1,7 @@
 import { type ComponentType, type ReactNode, useId, useMemo, useState } from 'react'
 import { Button, IconButton } from '../ui/Button'
-import { Select, TextArea, TextInput } from '../ui/Field'
+import { Select, TextInput } from '../ui/Field'
+import { LongTextField } from '../ui/LongTextField'
 import { LayoutThumbnail, SegmentedControl } from '../ui/SegmentedControl'
 import { DragHandle, SortableList, useSortableItem } from '../ui/SortableList'
 import { Switch } from '../ui/Switch'
@@ -47,7 +48,7 @@ type SchemaFormProps = {
   widgets?: Widgets
 }
 
-/** Счётчик символов полезен для коротких текстов, у длинных и у ссылок он только мешает */
+/** Предел для полей со счётчиком в одну строку: у адресов и ссылок он отвлекает от ввода */
 const COUNTER_MAX_LENGTH = 300
 
 /** Форма по JSON Schema: поля, подписи и ограничения берутся из той же схемы, что проверяет API */
@@ -144,13 +145,17 @@ function TextField(props: FieldProps & { multiline?: boolean }) {
     placeholder: typeof schema.default === 'string' ? schema.default : undefined,
     // Почте и телефону счётчик ни к чему: длина у них не та забота, что у заголовка
     maxChars:
-      !mono && !input && schema.maxLength !== undefined && schema.maxLength <= COUNTER_MAX_LENGTH
+      !mono && !input && (multiline || (schema.maxLength ?? 0) <= COUNTER_MAX_LENGTH)
         ? schema.maxLength
         : undefined,
     mono,
   }
   return multiline ? (
-    <TextArea {...common} rows={3} onChange={(event) => update(event.target.value)} />
+    <LongTextField
+      {...common}
+      format={schema['x-text-body'] ? 'text-body' : undefined}
+      onChange={update}
+    />
   ) : (
     <TextInput
       {...common}

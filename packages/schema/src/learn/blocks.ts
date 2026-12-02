@@ -34,7 +34,16 @@ const block = <T extends string, S extends z.ZodType>(type: T, props: S) =>
   z.object({ id: LearnKey, type: z.literal(type), props })
 
 export const learnBlockTypes = {
-  theory: block('theory', z.object({ text: z.string().min(1) })),
+  theory: block(
+    'theory',
+    z.object({
+      text: z.string().min(1).meta({
+        'x-text-body': true,
+        description:
+          'Пустая строка — новый абзац. «- » — пункт списка, «## » — подзаголовок, «**текст**» — жирный текст.',
+      }),
+    }),
+  ),
   examples: block('examples', z.object({ items: LearnTextPairs })),
   vocabulary: block('vocabulary', z.object({ items: z.array(LearnVocabItem).min(1) })),
   dialogue: block('dialogue', LearnDialogue),

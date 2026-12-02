@@ -15,7 +15,7 @@ import { EmptyState } from '../ui/EmptyState'
 import { TextInput } from '../ui/Field'
 import { InlineAlert } from '../ui/InlineAlert'
 import { PageHeader } from '../ui/PageHeader'
-import { Screen } from '../ui/Screen'
+import { Screen, splitLayoutClassName } from '../ui/Screen'
 import { SegmentedControl } from '../ui/SegmentedControl'
 import { SkeletonLines } from '../ui/Skeleton'
 import { StatusPill } from '../ui/StatusPill'
@@ -183,7 +183,7 @@ export function StudentsScreen({ studentId, search }: Props = {}) {
           Приглашение поставлено в очередь отправки.
         </InlineAlert>
       )}
-      <div className={styles.layout} data-card={Boolean(selected) && showList}>
+      <div className={splitLayoutClassName}>
         {showList && (
           <section className={styles.list} aria-label="Список учеников">
             <div className={styles.listHeader}>

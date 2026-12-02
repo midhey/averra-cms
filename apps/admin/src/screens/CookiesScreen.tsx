@@ -37,8 +37,9 @@ import { UnsavedChangesGuard } from '../seo/unsaved'
 import { useSettingsForm } from '../seo/use-settings-form'
 import { Button, buttonClassName } from '../ui/Button'
 import { cx } from '../ui/cx'
-import { Select, TextArea } from '../ui/Field'
+import { Select } from '../ui/Field'
 import { InlineAlert } from '../ui/InlineAlert'
+import { LongTextField } from '../ui/LongTextField'
 import { PageHeader } from '../ui/PageHeader'
 import { formClassName, Screen, Section } from '../ui/Screen'
 import { SegmentedControl } from '../ui/SegmentedControl'
@@ -163,14 +164,13 @@ function CookiesBody() {
             />
           </Section>
           <Section title="Тексты и политика" card>
-            <TextArea
+            <LongTextField
               label="Текст уведомления"
               name="cookies.text"
-              rows={3}
               maxChars={COOKIE_TEXT_MAX}
               value={values.text}
               placeholder={defaultCookieText(values.mode, previewAnalytics(analytics))}
-              onChange={(event) => set('text', event.target.value)}
+              onChange={(value) => set('text', value)}
               error={form.error('cookies.text')}
               hint="Пусто — текст по умолчанию: он называет счётчики сайта. Ссылка на политику добавляется сама"
             />

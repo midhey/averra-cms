@@ -15,7 +15,7 @@ import { EmptyState } from '../ui/EmptyState'
 import { Checkbox, Select, TextInput } from '../ui/Field'
 import { InlineAlert } from '../ui/InlineAlert'
 import { PageHeader } from '../ui/PageHeader'
-import { FormActions, formClassName, Screen } from '../ui/Screen'
+import { FormActions, formClassName, Screen, splitLayoutClassName } from '../ui/Screen'
 import { SkeletonLines } from '../ui/Skeleton'
 import { StatusPill } from '../ui/StatusPill'
 import { usePageTitle } from '../ui/use-page-title'
@@ -154,7 +154,7 @@ export function SalesScreen({ paymentId }: { paymentId?: string }) {
         </div>
       )}
       {settings.data?.enabled && (
-        <div className={styles.panes} data-detail={Boolean(paymentId) || undefined}>
+        <div className={splitLayoutClassName}>
           <Card as="section" aria-label="Платежи" className={styles.panel}>
             <h2>Платежи</h2>
             <div className={styles.filters}>

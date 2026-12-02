@@ -16,6 +16,7 @@ import type { Widgets } from '../forms/SchemaForm'
 import { CustomPlaceFields } from '../header/CustomPlaceFields'
 import { TextArea, TextInput } from '../ui/Field'
 import { InlineAlert } from '../ui/InlineAlert'
+import { LongTextField } from '../ui/LongTextField'
 import { Section } from '../ui/Screen'
 import { SegmentedControl } from '../ui/SegmentedControl'
 import { Switch } from '../ui/Switch'
@@ -183,16 +184,15 @@ export function FooterFields(props: FooterFieldsProps) {
 
       <Section title="Тексты и ссылки" card>
         <div className={styles.fields}>
-          <TextArea
+          <LongTextField
             label="Свой текст"
             name="text"
-            rows={2}
             maxChars={FOOTER_TEXT_MAX}
             hint="Подпись, часы работы — с переносами строк. Пусто — без текста"
             value={form.text}
             error={errors.text}
             disabled={readOnly}
-            onChange={(event) => editor.change({ ...form, text: event.target.value }, 'text')}
+            onChange={(text) => editor.change({ ...form, text }, 'text')}
           />
           <SegmentedControl
             legend="Шрифт своего текста"
@@ -290,15 +290,14 @@ export function FooterFields(props: FooterFieldsProps) {
               disabled={readOnly}
               onChange={(event) => setCallback('button', event.target.value)}
             />
-            <TextArea
+            <LongTextField
               label="Текст после отправки"
               name="callback.successText"
-              rows={2}
               maxChars={300}
               value={callback.successText}
               error={errors['callback.successText']}
               disabled={readOnly}
-              onChange={(event) => setCallback('successText', event.target.value)}
+              onChange={(value) => setCallback('successText', value)}
             />
           </div>
         </Section>

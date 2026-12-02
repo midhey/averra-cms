@@ -30,6 +30,8 @@ export type JsonSchema = {
   'x-input'?: 'email' | 'tel'
   /** Многострочный текст своего блока: поле textarea, даже если текст короткий */
   'x-multiline'?: boolean
+  /** Строка с лёгкой разметкой из parseTextBody */
+  'x-text-body'?: boolean
   /** Подписи вариантов выбора для людей: значение → подпись (тип поля формы: phone → «Телефон») */
   'x-enum-titles'?: Readonly<Record<string, string>>
   /**
@@ -59,7 +61,7 @@ export function fieldKind(schema: JsonSchema): FieldKind {
     case 'string':
       // Строка с шаблоном (ссылка и т.п.), почта и телефон всегда однострочные, даже если
       // допускают 254 или 2048 символов
-      if (schema['x-multiline']) return 'textarea'
+      if (schema['x-multiline'] || schema['x-text-body']) return 'textarea'
       if (schema.pattern || schema['x-input']) return 'text'
       return (schema.maxLength ?? 0) > 150 ? 'textarea' : 'text'
     case 'boolean':

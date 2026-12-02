@@ -78,6 +78,7 @@ import { EmptyState } from '../ui/EmptyState'
 import { Checkbox, Select, TextArea, TextInput } from '../ui/Field'
 import { Icon, iconNames } from '../ui/Icon'
 import { InlineAlert } from '../ui/InlineAlert'
+import { LongTextField } from '../ui/LongTextField'
 import { PageHeader } from '../ui/PageHeader'
 import { Facts } from '../ui/Screen'
 import { LayoutThumbnail, SegmentedControl } from '../ui/SegmentedControl'
@@ -242,6 +243,9 @@ export function UiShowcase() {
   const [cookieMode, setCookieMode] = useState<'consent' | 'notice'>('consent')
   const [cookieLook, setCookieLook] = useState<'bar' | 'card' | 'modal'>('card')
   const [title, setTitle] = useState('Ремонт квартир под ключ — с фиксированной сметой')
+  const [longText, setLongText] = useState(
+    '## Условия доступа\n\nДоступ открывается сразу после регистрации. Ссылку на материалы можно найти в личном кабинете.\n\n- Откройте материалы\n- Сохраните ссылку',
+  )
   const [slug, setSlug] = useState('ceny')
   const [consent, setConsent] = useState(true)
   const [saving, setSaving] = useState(false)
@@ -525,6 +529,15 @@ export function UiShowcase() {
           />
         </Section>
         <Section id="fields" title="Поля">
+          <LongTextField
+            label="Условия доступа"
+            value={longText}
+            onChange={setLongText}
+            maxChars={300}
+            format="text-body"
+            hint="Пустая строка — абзац. Символы «## » и «- » добавляют подзаголовок и пункт списка."
+            error={longText.trim() ? undefined : 'Введите текст'}
+          />
           <div className={styles.grid}>
             <TextArea
               label="Заголовок"

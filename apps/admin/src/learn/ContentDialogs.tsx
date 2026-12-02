@@ -7,7 +7,8 @@ import {
 import { useState } from 'react'
 import { Button } from '../ui/Button'
 import { Dialog } from '../ui/Dialog'
-import { Checkbox, Select, TextArea, TextInput } from '../ui/Field'
+import { Checkbox, Select, TextInput } from '../ui/Field'
+import { LongTextField } from '../ui/LongTextField'
 import { FormActions, formClassName } from '../ui/Screen'
 import styles from './Authoring.module.scss'
 import { exerciseSetTitles, issueAt, LearnWriteError } from './authoring-ui'
@@ -88,11 +89,10 @@ export function CourseSettingsDialog({
           error={issueAt(write.error, 'content.title')}
           onChange={(event) => setContent({ ...content, title: event.target.value })}
         />
-        <TextArea
+        <LongTextField
           label="Описание курса"
           value={content.description}
-          rows={3}
-          onChange={(event) => setContent({ ...content, description: event.target.value })}
+          onChange={(description) => setContent({ ...content, description })}
         />
         <TextInput
           label="Путь к форме записи на занятия"
@@ -205,11 +205,10 @@ export function UnitSettingsDialog({
           error={issueAt(write.error, 'content.title')}
           onChange={(event) => setContent({ ...content, title: event.target.value })}
         />
-        <TextArea
+        <LongTextField
           label="Описание юнита"
           value={content.description}
-          rows={3}
-          onChange={(event) => setContent({ ...content, description: event.target.value })}
+          onChange={(description) => setContent({ ...content, description })}
         />
         {modules.length > 0 && (
           <Select

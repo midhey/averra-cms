@@ -105,6 +105,7 @@ export function LessonEditor(props: EditorProps) {
   const [tab, setTab] = useState<'block' | 'lesson'>('block')
   const [pane, setPane] = useState<Pane>('outline')
   const [previewRequest, setPreviewRequest] = useState<PreviewRequest>()
+  const [previewExpanded, setPreviewExpanded] = useState(false)
   const [runningAction, setRunningAction] = useState<'save' | 'publish'>()
   const busy = Boolean(runningAction || props.accessPending)
   const running = useRef(false)
@@ -186,7 +187,7 @@ export function LessonEditor(props: EditorProps) {
   function select(id: string, showFields = false) {
     setSelected(id)
     setTab('block')
-    if (narrow && showFields && pane !== 'fields') {
+    if (narrow && !previewExpanded && showFields && pane !== 'fields') {
       focusFields.current = true
       setPane('fields')
     }
@@ -286,8 +287,9 @@ export function LessonEditor(props: EditorProps) {
   }
   const tabId = (value: Pane) => `${tabs}-tab-${value}`
   const panelId = (value: Pane) => `${tabs}-pane-${value}`
-  const paneProps = (value: Pane) =>
-    narrow
+  const paneProps = (value: Pane) => {
+    if (previewExpanded) return { hidden: value !== 'preview' }
+    return narrow
       ? {
           role: 'tabpanel',
           id: panelId(value),
@@ -295,6 +297,7 @@ export function LessonEditor(props: EditorProps) {
           hidden: value !== pane,
         }
       : {}
+  }
   const editingBlock = tab === 'block' && block
   const status =
     draft.saving || runningAction === 'save' || props.accessPending
@@ -353,7 +356,7 @@ export function LessonEditor(props: EditorProps) {
           </DraftActionBar>
         </div>
       </header>
-      {narrow && (
+      {narrow && !previewExpanded && (
         <TabList
           label="Панели редактора урока"
           items={panes}
@@ -363,7 +366,11 @@ export function LessonEditor(props: EditorProps) {
           panelId={panelId}
         />
       )}
-      <fieldset disabled={busy} className={styles.workbench}>
+      <fieldset
+        disabled={busy}
+        className={styles.workbench}
+        data-preview-expanded={previewExpanded || undefined}
+      >
         <legend className="visually-hidden">Редактор урока</legend>
         <div className={styles.pane} {...paneProps('outline')}>
           <LessonOutline
@@ -389,6 +396,11 @@ export function LessonEditor(props: EditorProps) {
                 problem: selected ? problems.get(selected)?.message : undefined,
                 request: !narrow || pane === 'preview' ? previewRequest : undefined,
                 onSelect: select,
+                expanded: previewExpanded,
+                onTogglePreview: () => {
+                  setPane('preview')
+                  setPreviewExpanded(!previewExpanded)
+                },
               }}
             />
           </section>

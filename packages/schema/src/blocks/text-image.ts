@@ -31,6 +31,7 @@ export const textImage = defineBlock({
     title: z.string().trim().max(120).optional().meta({ title: 'Заголовок' }),
     body: z.string().trim().min(1).max(TEXT_IMAGE_BODY_MAX).meta({
       title: 'Текст',
+      'x-text-body': true,
       description:
         'Пустая строка — новый абзац. Строка с «- » — пункт списка, строка с «## » — подзаголовок',
     }),

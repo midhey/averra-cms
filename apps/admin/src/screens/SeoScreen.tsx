@@ -31,7 +31,7 @@ import { useSiteId } from '../use-site'
  */
 export function SeoScreen() {
   return (
-    <SeoFrame title="Поиск и соцсети">
+    <SeoFrame title="Поиск и соцсети" narrow>
       {(props) => (
         <>
           <UnsavedChangesGuard saveAll>
@@ -49,7 +49,7 @@ export function SeoScreen() {
 
 export function SeoAnalyticsScreen() {
   return (
-    <SeoFrame title="Аналитика">
+    <SeoFrame title="Аналитика" narrow>
       {(props) => (
         <UnsavedChangesGuard saveAll>
           <AnalyticsSection {...props} />
@@ -61,7 +61,7 @@ export function SeoAnalyticsScreen() {
 
 export function SeoOrganizationScreen() {
   return (
-    <SeoFrame title="Организация">
+    <SeoFrame title="Организация" narrow>
       {(props) => (
         <UnsavedChangesGuard saveAll>
           <OrganizationSection {...props} />
@@ -86,10 +86,11 @@ export function SeoRedirectsScreen() {
 type FrameProps = {
   /** Подраздел — во вкладке браузера, заголовок экрана общий: «SEO и аналитика» */
   title: string
+  narrow?: boolean
   children: (props: { siteId: string; view: SettingsView }) => ReactNode
 }
 
-function SeoFrame({ title, children }: FrameProps) {
+function SeoFrame({ title, narrow, children }: FrameProps) {
   const siteId = useSiteId()
   const { data: view } = useSuspenseQuery(siteSettingsQuery(siteId))
   const { hash } = useLocation()
@@ -101,7 +102,7 @@ function SeoFrame({ title, children }: FrameProps) {
   }, [hash])
 
   return (
-    <Screen narrow>
+    <Screen narrow={narrow}>
       <PageHeader
         eyebrow={view.settings.name}
         title="SEO и аналитика"

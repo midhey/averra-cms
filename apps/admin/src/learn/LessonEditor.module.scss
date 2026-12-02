@@ -45,8 +45,12 @@
   border: 0;
 
   @include ui.breakpoint(medium) {
-    grid-template-columns: minmax(0, 1fr) minmax(0, 2.1fr) minmax(0, 1.45fr);
+    grid-template-columns: minmax(ui.rem(168), .75fr) minmax(0, 2.5fr) minmax(ui.rem(248), 1.3fr);
   }
+}
+
+.workbench[data-preview-expanded] {
+  grid-template-columns: minmax(0, 1fr);
 }
 
 .pane {
@@ -66,21 +70,30 @@
   padding: var(--space-3);
   border-radius: var(--radius-card);
 
-  @include ui.breakpoint(medium) {
-    max-block-size: max(ui.rem(320), calc(100dvh - #{ui.rem(240)}));
-    overflow: auto;
-    scrollbar-gutter: stable;
-  }
-
   h2 {
     margin: 0;
     font-size: var(--font-size-title);
   }
 }
 
+.outline,
+.inspector,
+.previewContent {
+  @include ui.breakpoint(medium) {
+    max-block-size: max(ui.rem(320), calc(100dvh - #{ui.rem(240)}));
+    overflow: auto;
+    scrollbar-gutter: stable;
+  }
+}
+
 .frame[data-frame-width] {
   min-width: 0;
   border-radius: var(--radius-card);
+
+  &[data-frame-width="desktop"] > div > article {
+    // У плеера своя ширина чтения, как в кабинете. По центру она видна целиком при развороте
+    margin-inline: auto;
+  }
 
   &[data-frame-width="phone"] {
     width: min(100%, ui.rem(375));
@@ -106,8 +119,20 @@
 }
 
 .previewPane {
+  grid-template-columns: minmax(0, 1fr);
   align-content: start;
   padding: var(--space-1) var(--space-1) var(--space-4);
+}
+
+.previewContent {
+  display: grid;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.workbench[data-preview-expanded] .previewContent {
+  max-block-size: max(ui.rem(280), calc(100dvh - #{ui.rem(240)}));
+  overflow: auto;
 }
 
 .previewToolbar,

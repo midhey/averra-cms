@@ -331,7 +331,7 @@ describe('узкий экран', () => {
     const banner = screen.getByRole('banner')
     await act(async () => {})
     expect(
-      (within(banner).getByRole('radio', { name: 'Десктоп' }) as HTMLInputElement).checked,
+      (within(banner).getByRole('radio', { name: 'Компьютер' }) as HTMLInputElement).checked,
     ).toBe(true)
   })
 })

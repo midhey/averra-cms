@@ -140,6 +140,7 @@ export function Editor({ site, page, customBlocks = NO_CUSTOM_BLOCKS }: EditorPr
   const [seoOpen, setSeoOpen] = useState(false)
   const [adding, setAdding] = useState(false)
   const [device, setDevice] = useState<Device>(initialDevice)
+  const [previewExpanded, setPreviewExpanded] = useState(false)
   // Версия из истории в предпросмотре. Черновик в редакторе она не трогает
   const [shownRevision, setShownRevision] = useState<HistoryRevision | null>(null)
   const ids = useId()
@@ -501,12 +502,28 @@ export function Editor({ site, page, customBlocks = NO_CUSTOM_BLOCKS }: EditorPr
 
   const showingRevision = shownRevision !== null
   const previewSelect = useCallback((id: string) => selectBlock(id), [selectBlock])
-  const deviceSwitch = <DeviceSwitch value={device} onChange={setDevice} />
+  const deviceSwitch = <DeviceSwitch value={device} onChange={setDevice} desktopLabel="Компьютер" />
+  const previewToolbar = (
+    <>
+      {narrow && deviceSwitch}
+      <Button
+        size="small"
+        aria-expanded={previewExpanded}
+        onClick={() => {
+          setTab('preview')
+          setPreviewExpanded(!previewExpanded)
+        }}
+      >
+        {previewExpanded ? 'Свернуть предпросмотр' : 'Развернуть предпросмотр'}
+      </Button>
+    </>
+  )
 
   // Колонка: на широком экране — просто колонка, на узком — панель своей вкладки
   // «SEO» на узком экране — своя вкладка, но панель у неё та же, что у «Полей»
   const shownTab: Column = tab === 'fields' && seoOpen ? 'seo' : tab
   const columnProps = (column: Column) => {
+    if (previewExpanded) return { hidden: column !== 'preview' }
     if (!narrow) return {}
     const own: Column = column === 'fields' && shownTab === 'seo' ? 'seo' : column
     return {
@@ -573,7 +590,7 @@ export function Editor({ site, page, customBlocks = NO_CUSTOM_BLOCKS }: EditorPr
 
         {!narrow && <div className={styles.devices}>{deviceSwitch}</div>}
 
-        <div className={styles.actions}>
+        <div className={styles.actions} hidden={previewExpanded}>
           {/* Сохранить и опубликовать — в панели внизу, поэтому «SEO» и «История» помещаются с
               подписями. На узком экране «SEO» — четвёртая вкладка, а «История» — иконкой: полоса
               там и так в две строки. Число советов — значком, а словами — в подписи для диктора */}
@@ -638,8 +655,8 @@ export function Editor({ site, page, customBlocks = NO_CUSTOM_BLOCKS }: EditorPr
         </div>
       )}
 
-      <main className={styles.workspace}>
-        {narrow && (
+      <main className={styles.workspace} data-preview-expanded={previewExpanded || undefined}>
+        {narrow && !previewExpanded && (
           <div className={styles.tabs}>
             <TabList
               label="Части редактора"
@@ -676,7 +693,7 @@ export function Editor({ site, page, customBlocks = NO_CUSTOM_BLOCKS }: EditorPr
           library.isPending ||
           siteFrame.pending ||
           (shownRevision && shown.isPending) ? (
-            <PreviewSkeleton device={device} toolbar={narrow ? deviceSwitch : undefined} />
+            <PreviewSkeleton device={device} toolbar={previewToolbar} fluidDesktop />
           ) : (
             <Preview
               content={shownPreview?.content ?? previewContent}
@@ -684,10 +701,11 @@ export function Editor({ site, page, customBlocks = NO_CUSTOM_BLOCKS }: EditorPr
               theme={theme.data?.published ?? site.theme}
               media={media}
               device={device}
+              fluidDesktop
               note={previewNote(shownRevision, shown, shownPreview?.error) ?? previewNotes}
               selectedId={showingRevision ? null : selectedId}
               onSelectBlock={showingRevision ? undefined : previewSelect}
-              toolbar={narrow ? deviceSwitch : undefined}
+              toolbar={previewToolbar}
               customBlocks={definitions}
               before={siteFrame.before}
               extra={siteFrame.extra}

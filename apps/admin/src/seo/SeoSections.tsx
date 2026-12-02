@@ -13,8 +13,9 @@ import { Link } from '@tanstack/react-router'
 import { useState } from 'react'
 import { MediaPickField } from '../media/MediaPickField'
 import { buttonClassName } from '../ui/Button'
-import { Select, TextArea, TextInput } from '../ui/Field'
+import { Select, TextInput } from '../ui/Field'
 import { InlineAlert } from '../ui/InlineAlert'
+import { LongTextField } from '../ui/LongTextField'
 import { Switch } from '../ui/Switch'
 import { SearchSnippet } from './SearchSnippet'
 import { SettingsCard } from './SettingsCard'
@@ -88,13 +89,12 @@ export function GeneralSection({ siteId, view }: SectionProps) {
           </>
         }
       />
-      <TextArea
+      <LongTextField
         label="Описание по умолчанию"
         name="description"
-        rows={3}
         value={values.description}
         maxChars={SEO_DESCRIPTION_MAX}
-        onChange={(event) => set('description', event.target.value)}
+        onChange={(value) => set('description', value)}
         error={form.error('description')}
         hint={`Для страниц без своего описания. Поисковик покажет около ${SEO_DESCRIPTION_RECOMMENDED} символов — главное в начале`}
       />
@@ -402,13 +402,12 @@ export function OrganizationSection({ siteId, view }: SectionProps) {
       <TextInput label="Город" {...address('city')} />
       <TextInput label="Регион" {...address('region')} />
       <TextInput label="Индекс" inputMode="numeric" {...address('postalCode')} />
-      <TextArea
+      <LongTextField
         label="Соцсети"
         name="organization.socials"
-        rows={3}
         mono
         value={values.socials}
-        onChange={(event) => set('socials', event.target.value)}
+        onChange={(value) => set('socials', value)}
         error={form.error('organization.socials')}
         hint="Ссылки https:// по одной в строке: VK, Telegram, Дзен — до 10"
       />

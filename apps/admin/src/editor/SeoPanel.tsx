@@ -25,8 +25,9 @@ import { SearchSnippet } from '../seo/SearchSnippet'
 import { SeoChecks } from '../seo/SeoChecks'
 import { SocialCard } from '../seo/SocialCard'
 import { snippetAddress } from '../seo/seo-format'
-import { TextArea, TextInput } from '../ui/Field'
+import { TextInput } from '../ui/Field'
 import { InlineAlert } from '../ui/InlineAlert'
+import { LongTextField } from '../ui/LongTextField'
 import { SegmentedControl } from '../ui/SegmentedControl'
 import { Switch } from '../ui/Switch'
 import { useDebouncedValue } from '../ui/use-debounced-value'
@@ -197,14 +198,13 @@ export function SeoPanel({
           onChange={(event) => set('title', event.target.value)}
           hint={`Заголовок во вкладке и в поиске, пишется целиком — шаблон сайта не добавляется. Пусто — «${templated}»`}
         />
-        <TextArea
+        <LongTextField
           label="Описание"
           name="seo.description"
-          rows={4}
           value={seo.description ?? ''}
           maxChars={SEO_DESCRIPTION_MAX}
           error={errors.description}
-          onChange={(event) => set('description', event.target.value)}
+          onChange={(value) => set('description', value)}
           hint={
             siteSeo.description
               ? '1–2 предложения о том, что на странице, 70–160 символов. Пусто — описание сайта из раздела «SEO»'
@@ -256,14 +256,13 @@ export function SeoPanel({
           onChange={(event) => set('shareTitle', event.target.value)}
           hint="В превью ссылки в Telegram, ВКонтакте и других: можно живее и с призывом. Пусто — SEO-заголовок"
         />
-        <TextArea
+        <LongTextField
           label="Описание для соцсетей"
           name="seo.shareDescription"
-          rows={3}
           value={seo.shareDescription ?? ''}
           maxChars={SEO_DESCRIPTION_MAX}
           error={errors.shareDescription}
-          onChange={(event) => set('shareDescription', event.target.value)}
+          onChange={(value) => set('shareDescription', value)}
           hint="Текст под заголовком в превью ссылки. Пусто — описание для поисковиков"
         />
         <TextInput

@@ -429,15 +429,14 @@ test('«Уведомления»: адреса — правка → уход с�
     .toEqual(['Уйти без сохранения? На странице есть несохранённые правки. Они пропадут.'])
 })
 
-test('редактор страницы: h1 с названием, а не со слэшем; предпросмотр — «Десктоп»', async ({
+test('редактор страницы: h1 с названием, а не со слэшем; предпросмотр — «Компьютер»', async ({
   page,
 }) => {
   await page.goto(`/pages/${MAIN_PAGE_SLUG}`)
   const h1 = page.getByRole('heading', { level: 1 })
   await expect(h1).toContainText('Редактор страницы «')
   await expect(h1).not.toHaveText('Редактор страницы «/»')
-  // Умолчание предпросмотра в редакторе — «Десктоп», как в теме, шапке и своём блоке
-  await expect(page.getByRole('radio', { name: 'Десктоп' })).toBeChecked()
+  await expect(page.getByRole('radio', { name: 'Компьютер' })).toBeChecked()
 })
 
 test('экран своего блока: предпросмотр — «Десктоп» на 1440 и «Телефон» на 375', async ({

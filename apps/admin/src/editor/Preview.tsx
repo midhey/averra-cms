@@ -21,6 +21,7 @@ import {
 import { createPortal } from 'react-dom'
 import { previewStyleNodes } from '../styles/global-style'
 import { previewFontCss } from '../theme/preview-fonts'
+import { cx } from '../ui/cx'
 import { InlineAlert } from '../ui/InlineAlert'
 import { SegmentedControl } from '../ui/SegmentedControl'
 import { Skeleton, SkeletonBar } from '../ui/Skeleton'
@@ -48,9 +49,11 @@ export const initialDevice = (): Device =>
 export function DeviceSwitch({
   value,
   onChange,
+  desktopLabel = deviceLabels.desktop,
 }: {
   value: Device
   onChange: (device: Device) => void
+  desktopLabel?: string
 }) {
   return (
     <SegmentedControl
@@ -58,7 +61,7 @@ export function DeviceSwitch({
       hideLegend
       options={(Object.keys(DEVICE_WIDTHS) as Device[]).map((name) => ({
         value: name,
-        label: deviceLabels[name],
+        label: name === 'desktop' ? desktopLabel : deviceLabels[name],
       }))}
       value={value}
       onChange={onChange}
@@ -68,12 +71,27 @@ export function DeviceSwitch({
 
 const EMPTY_DOCUMENT = '<!doctype html><html lang="ru"><head></head><body></body></html>'
 
-export function PreviewSkeleton({ device, toolbar }: { device: Device; toolbar?: ReactNode }) {
+export function PreviewSkeleton({
+  device,
+  toolbar,
+  fluidDesktop,
+}: {
+  device: Device
+  toolbar?: ReactNode
+  fluidDesktop?: boolean
+}) {
   return (
     <div className={styles.preview}>
       {toolbar && <div className={styles.toolbar}>{toolbar}</div>}
       <div className={styles.stage}>
-        <div className={styles.pendingFrame} style={{ maxInlineSize: DEVICE_WIDTHS[device] }}>
+        <div
+          className={styles.pendingFrame}
+          style={
+            fluidDesktop && device === 'desktop'
+              ? undefined
+              : { maxInlineSize: DEVICE_WIDTHS[device] }
+          }
+        >
           <Skeleton className={styles.pendingContent} label="Загружаем предпросмотр страницы">
             <SkeletonBar width="short" />
             <SkeletonBar shape="heading" width="medium" />
@@ -93,13 +111,15 @@ type PreviewProps = {
   /** Картинки сайта: блоки берут из справочника адреса вариантов, как на опубликованном сайте */
   media: MediaMap
   device: Device
+  /** «Компьютер» занимает доступную ширину в масштабе 1:1 */
+  fluidDesktop?: boolean
   /** Что показано, если не черновик: например, версия из истории */
   note?: ReactNode
   /** Выбранный блок черновика: он подсвечен рамкой */
   selectedId: string | null
   /** Щелчок по блоку в предпросмотре. Без него (версия из истории) выбирать нечего */
   onSelectBlock?: ((id: string) => void) | undefined
-  /** Над предпросмотром: переключатель ширины на узком экране */
+  /** Действия над рамкой, вне прокрутки страницы */
   toolbar?: ReactNode
   /** Перед страницей в iframe: шапка сайта на экране «Шапка и подвал» */
   before?: ReactNode
@@ -139,8 +159,10 @@ export function Preview(props: PreviewProps) {
     props
   const [frameDocument, setFrameDocument] = useState<Document | null>(null)
   const stageRef = useRef<HTMLDivElement>(null)
-  const [scale, setScale] = useState(1)
+  const [deviceScale, setScale] = useState(1)
   const width = DEVICE_WIDTHS[device]
+  const fluid = props.fluidDesktop && device === 'desktop'
+  const scale = fluid ? 1 : deviceScale
   const selectionStyle = useMemo(() => frameDocument?.createElement('style'), [frameDocument])
   // CSS своих блоков страницы — отдельным тегом после темы, как в <head> сайта: меняется вместе с
   // содержимым, а не с темой
@@ -168,10 +190,10 @@ export function Preview(props: PreviewProps) {
   }, [customStyle, customCss])
   const blockIds = useMemo(() => new Set(content.blocks.map((block) => block.id)), [content])
 
-  // Широкий «десктоп» ужимаем под ширину колонки, чтобы видеть страницу целиком
+  // Фиксированные рамки устройств уменьшаются целиком, если колонка уже выбранной рамки
   useLayoutEffect(() => {
     const stage = stageRef.current
-    if (!stage) return
+    if (fluid || !stage) return
     // Скрытая вкладка (узкий экран) шириной 0: масштаб не трогаем, пока её не покажут
     const fit = (available: number) => {
       if (available > 0) setScale(Math.min(1, available / width))
@@ -189,7 +211,7 @@ export function Preview(props: PreviewProps) {
     })
     observer.observe(stage)
     return () => observer.disconnect()
-  }, [width])
+  }, [fluid, width])
 
   // Стили в iframe: CSS блоков из админки (без её глобального слоя), базовые стили лендинга,
   // шрифты и тема сайта и подсветка выбранного блока. Vite подменяет стили при правках, поэтому
@@ -276,14 +298,16 @@ export function Preview(props: PreviewProps) {
       <div className={styles.note} aria-live="polite">
         {note && <InlineAlert tone="info">{note}</InlineAlert>}
       </div>
-      <div ref={stageRef} className={styles.stage}>
-        <div className={styles.frameBox} style={{ width: width * scale }}>
+      <div ref={stageRef} className={cx(styles.stage, fluid && styles.fluid)}>
+        <div className={styles.frameBox} style={fluid ? undefined : { width: width * scale }}>
           <iframe
             title={props.title ?? 'Предпросмотр страницы'}
             className={styles.frame}
             srcDoc={EMPTY_DOCUMENT}
             sandbox="allow-same-origin"
-            style={{ width, height: `${100 / scale}%`, transform: `scale(${scale})` }}
+            style={
+              fluid ? undefined : { width, height: `${100 / scale}%`, transform: `scale(${scale})` }
+            }
             onLoad={(event) => setFrameDocument(event.currentTarget.contentDocument)}
           />
         </div>

@@ -281,6 +281,7 @@ test('щелчок по блоку в предпросмотре выбирае�
 })
 
 test('переключатель ширины меняет ширину рамки предпросмотра', async ({ page }) => {
+  await page.setViewportSize({ width: 1366, height: 850 })
   const ed = editor(page)
   await ed.open()
   const width = () =>
@@ -288,8 +289,9 @@ test('переключатель ширины меняет ширину рамк
       (frame) => frame.ownerDocument.defaultView?.getComputedStyle(frame).width,
     )
 
-  await expect(ed.device('Десктоп')).toBeChecked()
-  await expect.poll(width).toBe('1280px')
+  await expect(ed.device('Компьютер')).toBeChecked()
+  await expect.poll(width).toBe('1024px')
+  await expect(ed.previewFrame).toHaveCSS('transform', 'none')
   await ed.device('Телефон').check()
   await expect.poll(width).toBe('375px')
   // С клавиатуры: стрелка в группе радиокнопок

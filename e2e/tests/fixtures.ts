@@ -250,7 +250,7 @@ export function editor(page: Page) {
     /** Ссылка из полосы редактора на обзор сайта */
     backToSite: page.getByRole('link', { name: 'Назад к сайту' }),
     /** Переключатель ширины предпросмотра */
-    device: (name: 'Телефон' | 'Планшет' | 'Десктоп') =>
+    device: (name: 'Телефон' | 'Планшет' | 'Компьютер') =>
       page.getByRole('group', { name: 'Ширина предпросмотра' }).getByRole('radio', { name }),
     previewFrame: page.getByTitle('Предпросмотр страницы'),
     inspector,
