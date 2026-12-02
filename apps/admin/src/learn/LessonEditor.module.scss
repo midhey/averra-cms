@@ -76,14 +76,18 @@
   }
 }
 
-.outline,
-.inspector,
 .previewContent {
   @include ui.breakpoint(medium) {
     max-block-size: max(ui.rem(320), calc(100dvh - #{ui.rem(240)}));
     overflow: auto;
     scrollbar-gutter: stable;
   }
+}
+
+// Состав урока и поля блока по бокам от предпросмотра не уезжают при прокрутке страницы
+.outline,
+.inspector {
+  @include ui.sticky-aside(medium);
 }
 
 .frame[data-frame-width] {

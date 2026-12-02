@@ -66,6 +66,14 @@
   border-radius: var(--radius-control);
 }
 
+// Банк вопросов: список вопросов слева остаётся под рукой, пока правится длинный вопрос справа
+.editor > .inspector:first-child {
+  @include ui.breakpoint(medium) {
+    position: sticky;
+    inset-block-start: var(--space-4);
+  }
+}
+
 .questionList {
   max-height: ui.rem(440);
   padding: var(--space-1);
@@ -186,6 +194,9 @@
   .courseLayout > .courseAside {
     grid-column: 2;
     inline-size: clamp(ui.rem(256), 28cqi, ui.rem(352));
+
+    // Колонки включает @container, поэтому без медиазапроса
+    @include ui.sticky-aside(null);
   }
 }
 

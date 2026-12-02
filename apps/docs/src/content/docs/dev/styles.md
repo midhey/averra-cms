@@ -18,7 +18,7 @@ sidebar:
 
 | Вход | Что | CSS |
 |---|---|---|
-| `@use "@averra/ui" as ui;` | Sass API: `ui.rem()`, `ui.em()`, `ui.fluid()`, `ui.focus-ring`, `ui.reduced-motion`, `ui.breakpoint(small \| medium)`, `ui.breakpoint-down(…)` | нет |
+| `@use "@averra/ui" as ui;` | Sass API: `ui.rem()`, `ui.em()`, `ui.fluid()`, `ui.focus-ring`, `ui.reduced-motion`, `ui.breakpoint(small \| medium)`, `ui.breakpoint-down(…)`, `ui.sticky-aside(…)` | нет |
 | `@averra/ui/preset` | токены, сброс, базовые правила, утилиты (`.visually-hidden`, `.skip-link`, `.container`) | да |
 | `@averra/ui/themes/averra` | тема Averra: тёплый светлый фон, синий акцент, Golos Text и JetBrains Mono | да |
 
@@ -90,6 +90,11 @@ sidebar:
 - Размеры — `ui.rem()`; медиазапросы — `ui.breakpoint()` (от ширины) и `ui.breakpoint-down()`
   (уже неё), без сырых `@media` по ширине; кольцо фокуса — `ui.focus-ring`; анимации — с
   `ui.reduced-motion`.
+- Боковая панель рядом с длинным содержимым (карточка ученика или заявки, справка курса, состав и
+  поля урока, предпросмотр баннера cookie) — `@include ui.sticky-aside($from)`: с ширины `$from`
+  она прижата к верху окна при прокрутке, а если выше окна — прокручивается сама. `$from` —
+  ширина, с которой панель точно стоит рядом с содержимым (`medium`, `80rem`, `90rem`), или `null`,
+  когда колонки включает `@container`.
 - Раскладка части экрана, которая живёт и в широкой колонке, и в узкой, — по ширине своего
   контейнера: `container-type: inline-size` и `@container (min-width: …)`, как у списка сведений
   (`Facts`). Без поддержки container queries должна остаться рабочая узкая раскладка.

@@ -98,3 +98,29 @@ for (const width of [390, 1366, 1920]) {
     await expect(filters.getByRole('status')).toHaveText('Найдено 16 из 16')
   })
 }
+
+test('справа на экране курса карточки остаются на экране при прокрутке оглавления', async ({
+  page,
+}) => {
+  // Низкое окно: оглавление длиннее экрана и прокручивается
+  await page.setViewportSize({ width: 1366, height: 400 })
+  await page.goto('/courses/e2e-english')
+  const aside = page.locator('aside').filter({ hasText: 'Новые уроки с ИИ' })
+  await expect(aside).toBeVisible()
+  const top = (await aside.boundingBox())?.y ?? 0
+  const room = Number(
+    await page.evaluate('document.documentElement.scrollHeight - window.innerHeight'),
+  )
+  // Почти до конца: без закрепления колонка ушла бы выше окна, а конец раскладки её ещё не
+  // поджимает (у самого низа закреплённая колонка уходит вместе с раскладкой — так и задумано)
+  const scroll = room - 60
+  expect(scroll).toBeGreaterThan(top)
+  await page.evaluate(`window.scrollTo(0, ${scroll})`)
+  await expect(async () => {
+    const box = await aside.boundingBox()
+    if (!box) throw new Error('Не удалось измерить карточки курса')
+    expect(box.y).toBeGreaterThanOrEqual(0)
+    expect(box.y).toBeLessThan(40)
+    expect(box.y + box.height).toBeLessThanOrEqual(400)
+  }).toPass()
+})

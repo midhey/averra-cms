@@ -31,6 +31,10 @@
 
   > :nth-child(2) {
     flex: var(--split-detail-grow, 2) 1 min(100%, var(--split-detail-basis, #{ui.rem(360)}));
+
+    // С 90rem список и карточка всегда стоят рядом (и с базой 640 + 360 px): карточка остаётся
+    // на экране, пока прокручивается длинный список
+    @include ui.sticky-aside(90rem);
   }
 }
 

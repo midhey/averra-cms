@@ -22,6 +22,9 @@
   @include ui.breakpoint-down(small) {
     max-width: none;
   }
+
+  // С 80rem предпросмотр всегда стоит справа от формы и не уезжает при её прокрутке
+  @include ui.sticky-aside(80rem);
 }
 
 .preview {

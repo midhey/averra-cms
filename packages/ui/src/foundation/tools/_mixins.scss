@@ -73,3 +73,26 @@
     @error "Unknown breakpoint `#{$name}`.";
   }
 }
+
+// Боковая панель рядом с длинным содержимым (карточка, инспектор, справка) остаётся на экране при
+// прокрутке. Высота ограничена окном: длинная панель прокручивается сама, а не уезжает вниз.
+// $from — с какой ширины панель стоит рядом с содержимым; null — правило без медиазапроса (для
+// раскладок, где колонки включает @container)
+@mixin sticky-aside($from: medium, $offset: var(--space-4)) {
+  @if not $from {
+    @include -sticky-aside($offset);
+  } @else {
+    @include breakpoint($from) {
+      @include -sticky-aside($offset);
+    }
+  }
+}
+
+@mixin -sticky-aside($offset) {
+  position: sticky;
+  inset-block-start: $offset;
+  max-block-size: calc(100dvh - 2 * #{$offset});
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+}

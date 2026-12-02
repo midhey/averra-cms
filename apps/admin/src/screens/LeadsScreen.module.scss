@@ -25,10 +25,7 @@
 }
 
 .cardColumn {
-  @include ui.breakpoint(medium) {
-    position: sticky;
-    inset-block-start: var(--space-4);
-  }
+  @include ui.sticky-aside(medium);
 }
 
 // Уже medium: прятать здесь проще, чем возвращать display каждому элементу на десктопе
