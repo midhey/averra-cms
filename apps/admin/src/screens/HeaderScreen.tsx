@@ -83,6 +83,7 @@ import {
 import { UnsavedChangesGuard, useReportUnsaved } from '../seo/unsaved'
 import { Button } from '../ui/Button'
 import { useConfirm } from '../ui/Confirm'
+import { Dialog } from '../ui/Dialog'
 import { TextArea, TextInput } from '../ui/Field'
 import { InlineAlert } from '../ui/InlineAlert'
 import { PageHeader } from '../ui/PageHeader'
@@ -90,6 +91,7 @@ import { formClassName, Screen, Section } from '../ui/Screen'
 import { SegmentedControl } from '../ui/SegmentedControl'
 import { Switch } from '../ui/Switch'
 import { Tabs } from '../ui/Tabs'
+import { NARROW_SCREEN, useMediaQuery } from '../ui/use-media-query'
 import { usePageTitle } from '../ui/use-page-title'
 import { useSiteId } from '../use-site'
 import styles from './HeaderScreen.module.scss'
@@ -132,6 +134,7 @@ export function HeaderScreen() {
           theme={site.theme}
           draft={view.draft}
           onSite={view.published !== null}
+          customHeaderOnSite={Boolean(view.published?.custom)}
           publishedMenu={view.published?.menu ?? null}
           unpublished={view.unpublished}
           pages={view.targets}
@@ -153,6 +156,7 @@ type EditorProps = {
   theme: Parameters<typeof Preview>[0]['theme']
   draft: Header
   onSite: boolean
+  customHeaderOnSite: boolean
   /** Меню опубликованной шапки (null — её нет на сайте): из него разделы подвала на сайте */
   publishedMenu: Header['menu'] | null
   unpublished: boolean
@@ -196,6 +200,9 @@ function HeaderEditor(props: EditorProps) {
   const formRef = useRef<HTMLFormElement>(null)
   const [form, setForm] = useState<Header>(draft)
   const [tab, setTab] = useState<Tab>('header')
+  const narrow = useMediaQuery(NARROW_SCREEN)
+  const [previewOpen, setPreviewOpen] = useState(false)
+  if (!narrow && previewOpen) setPreviewOpen(false)
   // Свои виды шапки и подвала — свои блоки с местом. Владелец видит и черновики (выбрать можно до
   // публикации определения, опубликовать шапку — нет), остальные — опубликованные
   const custom = useQuery(customBlocksQuery(siteId))
@@ -400,6 +407,28 @@ function HeaderEditor(props: EditorProps) {
   })
   const errorOf = (path: string) => errors.errors[path]
   const hidden = hiddenOnText(pages)
+  const preview = (
+    <HeaderPreview
+      siteId={siteId}
+      siteName={props.siteName}
+      theme={props.theme}
+      header={shown.current}
+      footer={footer.shown}
+      pages={pages}
+      contacts={contacts ?? { phone: '', address: '' }}
+      organization={props.footer.contacts ?? emptyFooterContacts}
+      legal={{
+        // Политика — ссылкой, только если опубликована: как на сайте
+        policyHref: props.footer.policy.published ? canonicalPath(props.footer.policy.slug) : null,
+        consentHref: props.footer.consent.published
+          ? siteLinkHref({ page: props.footer.consent.slug })
+          : null,
+        cookieSettings: props.footer.cookieSettings,
+      }}
+      places={[...places.header, ...places.footer]}
+      focus={tab === 'footer' ? 'footer' : 'header'}
+    />
+  )
 
   return (
     <div className={styles.layout}>
@@ -422,6 +451,19 @@ function HeaderEditor(props: EditorProps) {
           value={tab}
           onChange={setTab}
           panelFocusable={false}
+          wrap={narrow}
+          actions={
+            narrow && (
+              <Button
+                icon="eye"
+                size="small"
+                aria-haspopup="dialog"
+                onClick={() => setPreviewOpen(true)}
+              >
+                Предпросмотр
+              </Button>
+            )
+          }
         >
           {tab === 'header' && (
             <div className={styles.panel}>
@@ -839,7 +881,9 @@ function HeaderEditor(props: EditorProps) {
                     if (!footer.pending) void footer.takeDown()
                   }}
                 >
-                  Убрать с сайта
+                  {props.footer.published.custom
+                    ? 'Убрать свой подвал с сайта'
+                    : 'Убрать подвал с сайта'}
                 </Button>
               )}
             </DraftActionBar>
@@ -855,7 +899,7 @@ function HeaderEditor(props: EditorProps) {
                     if (!pending) void onTakeDown()
                   }}
                 >
-                  Убрать с сайта
+                  {props.customHeaderOnSite ? 'Убрать свою шапку с сайта' : 'Убрать шапку с сайта'}
                 </Button>
               )}
             </DraftActionBar>
@@ -881,28 +925,19 @@ function HeaderEditor(props: EditorProps) {
           }}
         />
       </form>
-      <HeaderPreview
-        siteId={siteId}
-        siteName={props.siteName}
-        theme={props.theme}
-        header={shown.current}
-        footer={footer.shown}
-        pages={pages}
-        contacts={contacts ?? { phone: '', address: '' }}
-        organization={props.footer.contacts ?? emptyFooterContacts}
-        legal={{
-          // Политика — ссылкой, только если опубликована: как на сайте
-          policyHref: props.footer.policy.published
-            ? canonicalPath(props.footer.policy.slug)
-            : null,
-          consentHref: props.footer.consent.published
-            ? siteLinkHref({ page: props.footer.consent.slug })
-            : null,
-          cookieSettings: props.footer.cookieSettings,
-        }}
-        places={[...places.header, ...places.footer]}
-        focus={tab === 'footer' ? 'footer' : 'header'}
-      />
+      {narrow ? (
+        <Dialog
+          open={previewOpen}
+          onClose={() => setPreviewOpen(false)}
+          title={tab === 'footer' ? 'Предпросмотр подвала' : 'Предпросмотр шапки'}
+          size="large"
+          footer={<Button onClick={() => setPreviewOpen(false)}>К настройкам</Button>}
+        >
+          {previewOpen && preview}
+        </Dialog>
+      ) : (
+        preview
+      )}
     </div>
   )
 }

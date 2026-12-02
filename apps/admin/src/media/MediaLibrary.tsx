@@ -10,6 +10,7 @@ import { Button, buttonClassName, Spinner } from '../ui/Button'
 import { useConfirm } from '../ui/Confirm'
 import { cx } from '../ui/cx'
 import { EmptyState } from '../ui/EmptyState'
+import { Select, TextInput } from '../ui/Field'
 import { Icon } from '../ui/Icon'
 import { InlineAlert } from '../ui/InlineAlert'
 import styles from './MediaLibrary.module.scss'
@@ -71,6 +72,16 @@ export function MediaLibrary({
   const hintId = useId()
   const [progress, setProgress] = useState<number>()
   const [notice, setNotice] = useState<Notice>()
+  const [fileName, setFileName] = useState('')
+  const [usage, setUsage] = useState('')
+  const term = fileName.trim().toLocaleLowerCase('ru')
+  const visibleItems = onPick
+    ? items
+    : items?.filter(
+        (media) =>
+          media.originalName.toLocaleLowerCase('ru').includes(term) &&
+          (!usage || media.usage.length > 0 === (usage === 'used')),
+      )
   const refresh = () => queryClient.invalidateQueries({ queryKey: queryKeys.media(siteId) })
 
   const upload = useMutation({
@@ -206,9 +217,48 @@ export function MediaLibrary({
         </EmptyState>
       )}
 
-      {items && items.length > 0 && (
+      {!onPick && Boolean(items?.length) && (
+        <div className={styles.filters}>
+          <TextInput
+            type="search"
+            icon="search"
+            label="Имя файла"
+            value={fileName}
+            onChange={(event) => setFileName(event.target.value)}
+          />
+          <Select
+            label="Использование"
+            value={usage}
+            onChange={(event) => setUsage(event.target.value)}
+          >
+            <option value="">Все файлы</option>
+            <option value="used">Используется</option>
+            <option value="unused">Не используется</option>
+          </Select>
+        </div>
+      )}
+      {Boolean(items?.length) && visibleItems?.length === 0 && (
+        <EmptyState
+          title="Файлы не найдены"
+          icon="search"
+          headingLevel={3}
+          action={
+            <Button
+              onClick={() => {
+                setFileName('')
+                setUsage('')
+              }}
+            >
+              Сбросить фильтры
+            </Button>
+          }
+        >
+          Измените имя файла или фильтр использования.
+        </EmptyState>
+      )}
+      {visibleItems && visibleItems.length > 0 && (
         <ul className={styles.grid} aria-label="Картинки сайта">
-          {items.map((media) => (
+          {visibleItems.map((media) => (
             <li
               key={media.id}
               className={cx(styles.card, media.id === selectedId && styles.selected)}

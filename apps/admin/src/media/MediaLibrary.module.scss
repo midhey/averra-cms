@@ -61,6 +61,17 @@
   color: var(--color-text-muted);
 }
 
+.filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+
+  > :first-child {
+    flex: 1 1 ui.rem(240);
+    min-width: 0;
+  }
+}
+
 .grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(min(100%, ui.rem(180)), 1fr));

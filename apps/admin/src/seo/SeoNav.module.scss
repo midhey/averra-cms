@@ -1,18 +1,21 @@
 @use "@averra/ui" as ui;
 
-// Вкладки-ссылки подразделов SEO: на телефоне прокручиваются в строку, а не ломают ширину экрана
-
 .nav {
+  min-width: 0;
   margin-block-start: calc(var(--space-2) * -1);
-  overflow-x: auto;
   border-bottom: ui.rem(1) solid var(--color-border);
 }
 
 .list {
   display: flex;
+  flex-wrap: wrap;
   gap: var(--space-1);
   padding: 0;
   list-style: none;
+
+  > li {
+    max-width: 100%;
+  }
 }
 
 .link {
@@ -21,7 +24,7 @@
   margin-block-end: ui.rem(-1);
   color: var(--color-text-muted);
   text-decoration: none;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
   border-bottom: ui.rem(2) solid transparent;
   border-radius: var(--radius-item) var(--radius-item) 0 0;
 

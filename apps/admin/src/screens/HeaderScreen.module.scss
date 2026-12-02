@@ -1,7 +1,7 @@
 @use "@averra/ui" as ui;
 
 // Две колонки по концепту, как на экране «Тема»: настройки слева, предпросмотр справа и шире.
-// Места на обе не хватает — предпросмотр под настройками
+// На узком экране предпросмотр открывается рядом с вкладками, а поля занимают всю ширину
 .layout {
   display: flex;
   flex-wrap: wrap;
@@ -14,7 +14,7 @@
   min-width: 0;
   max-width: ui.rem(480);
 
-  @include ui.breakpoint-down(small) {
+  @include ui.breakpoint-down(medium) {
     max-width: none;
   }
 }
@@ -58,7 +58,7 @@
   gap: var(--space-3);
   min-width: 0;
 
-  @include ui.breakpoint-down(small) {
+  @include ui.breakpoint-down(medium) {
     position: static;
   }
 }
