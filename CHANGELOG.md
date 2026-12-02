@@ -1,5 +1,37 @@
 # Changelog
 
+## [0.10.0](https://github.com/midhey/averra-cms/compare/v0.9.0...v0.10.0) (2026-12-02)
+
+
+### Features
+
+* **admin:** add site-branded appearance ([539aceb](https://github.com/midhey/averra-cms/commit/539aceb763b54777f1c0fde96b5533c33149fda1))
+* **admin:** filter media and improve mobile site settings ([3421e8e](https://github.com/midhey/averra-cms/commit/3421e8ec208d0b3450bf80c870309443b687954c))
+* **admin:** improve course navigation and placement bank editing ([c007e2c](https://github.com/midhey/averra-cms/commit/c007e2c547b584e5178083fa49edc891df840d34))
+* **admin:** keep side panels in view while scrolling ([1e5ad94](https://github.com/midhey/averra-cms/commit/1e5ad945cd248f907c1f9c9f7776016efdc37841))
+* **admin:** show student progress by course ([f9bfef6](https://github.com/midhey/averra-cms/commit/f9bfef65850323aed755dc4f6f6ea30248d1736b))
+* **admin:** widen workspaces and expand text editing ([c87f6d3](https://github.com/midhey/averra-cms/commit/c87f6d3bb0711d8153d1103225abe869829a5417))
+* **deploy:** remove images of old versions after an update ([c7afe94](https://github.com/midhey/averra-cms/commit/c7afe946ed6437920708ab364fc97c3399bfd4ea))
+* **learn:** add two-step student registration ([93a8ee0](https://github.com/midhey/averra-cms/commit/93a8ee02b9f266d94e73e8aa318c44295a516834))
+* **learn:** expose published vocabulary availability ([0cf771f](https://github.com/midhey/averra-cms/commit/0cf771f289b16266210e663feb4b45755901c585))
+
+
+### Bug Fixes
+
+* **admin:** clarify custom block placement and show script diagnostics ([4220fa9](https://github.com/midhey/averra-cms/commit/4220fa9a2421ecfbf3f8e8db706f4145da8c0909))
+* **admin:** let the site script be published under the admin CSP ([74060ea](https://github.com/midhey/averra-cms/commit/74060eaf508ab065fc61b35f8276d2eac8bc6666))
+* **admin:** name expand buttons after their fields ([88a4d98](https://github.com/midhey/averra-cms/commit/88a4d9874c0ee24dc17e15aaf37ca52ccce11985))
+* **admin:** show the Averra mark as the admin favicon ([5b1aa09](https://github.com/midhey/averra-cms/commit/5b1aa09c30ec8d44ef5b4dbae54fcffb9191bc18))
+* **admin:** simplify payment and mail settings ([b733ae7](https://github.com/midhey/averra-cms/commit/b733ae73db24c7d2b503a2327dae2400640cd154))
+* **admin:** surface code diagnostics and clarify empty states ([40841e5](https://github.com/midhey/averra-cms/commit/40841e598ac0bbeb513198bf5a371ef679b3e3ae))
+* **learn:** contain lesson outlines and disable empty publication ([69e142f](https://github.com/midhey/averra-cms/commit/69e142fe8cfec38f20ed08dedd093e85d3dd5b2c))
+* **learn:** identify test checkout and exclude test sales from totals ([79a83cd](https://github.com/midhey/averra-cms/commit/79a83cd7db60833e2791b21f05e4c92659c3843f))
+* **learn:** improve student cabinet screens across course types ([1c298fa](https://github.com/midhey/averra-cms/commit/1c298fafdd6e7c6bb7756920dea4f305cf2a5d17))
+* **learn:** render the cabinet in the published site theme ([6ff8441](https://github.com/midhey/averra-cms/commit/6ff8441506a5ee91a5c758dd1a66a2951d1b290e))
+* **learn:** standardize lesson and vocabulary field focus ([23951be](https://github.com/midhey/averra-cms/commit/23951be87a772049d7518fcc4916f9d9d91f3200))
+* **learn:** use a floating label for the email code field ([24450dc](https://github.com/midhey/averra-cms/commit/24450dcbff3b28db1c372d98ee3c3c6e665498c1))
+* **tokens:** require opt-in for additional draft rights ([4385ad3](https://github.com/midhey/averra-cms/commit/4385ad3e393f4c1f9a898fc21bee6e168b6ae30c))
+
 ## [0.9.0](https://github.com/midhey/averra-cms/compare/v0.8.1...v0.9.0) (2026-11-30)
 
 
