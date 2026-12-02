@@ -328,6 +328,21 @@ it('считает попытки, выручку, воронку и прогр�
   })
 })
 
+it('исключает тестовые оплаты и возвраты из выручки и платёжных шагов воронки', async () => {
+  await seed(api)
+  await api.db.update(learnPayments).set({ test: true })
+  const { headers } = await api.loginAs('owner')
+  const data = await report(headers, '?period=30d&course=english')
+  expect(data.funnel).toEqual({ registered: 4, finishedTrial: 3, startedCheckout: 0, paid: 0 })
+  expect(data.sales).toMatchObject({
+    netKopecks: 0,
+    previousNetKopecks: 0,
+    paying: 0,
+    trialBuyers: 0,
+  })
+  expect(data.sales?.revenue.every(({ paid, refunds }) => paid === 0 && refunds === 0)).toBe(true)
+})
+
 it('открывает те же группы в списке и CSV и журналирует выгрузку без данных учеников', async () => {
   await seed(api)
   const { headers, user } = await api.loginAs('client')

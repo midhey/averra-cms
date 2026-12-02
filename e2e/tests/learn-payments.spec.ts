@@ -8,11 +8,11 @@ separateClientIps()
 const course = '/learn.html/courses/e2e-english'
 const lesson = `${course}/lessons/locked`
 
-for (const width of [375, 1440]) {
+for (const width of [390, 1366]) {
   test(`покупка, отмена и возврат доступа к курсу при ширине ${width} px`, async ({
     page: admin,
     browser,
-  }) => {
+  }, testInfo) => {
     test.slow()
     await admin.setViewportSize({ width, height: 900 })
     const email = `purchase-${width}@e2e.test`
@@ -61,8 +61,17 @@ for (const width of [375, 1440]) {
       expect(productId).toBeTruthy()
 
       await page.goto(course)
+      const locked = page.getByRole('link', { name: /Разговор в классе.*· Закрыт/ })
+      await expect(locked.getByText('· Закрыт')).toHaveCSS('white-space', 'nowrap')
       await page.getByRole('link', { name: 'Выбрать доступ' }).click()
       await expect(page.getByRole('heading', { name: 'Открыть доступ' })).toBeVisible()
+      await expect(page.getByText('Тестовый режим оплаты: деньги не спишутся')).toBeVisible()
+      await page.screenshot({ path: testInfo.outputPath(`test-checkout-${width}.png`) })
+      if (width === 1366) {
+        await page.setViewportSize({ width: 1920, height: 1000 })
+        await page.screenshot({ path: testInfo.outputPath('test-checkout-1920.png') })
+        await page.setViewportSize({ width, height: 895 })
+      }
       await expect(page.getByRole('link', { name: 'условия оферты' })).toHaveAttribute(
         'href',
         `${urls.renderer}/oferta/`,
@@ -86,7 +95,7 @@ for (const width of [375, 1440]) {
       // Страница сразу уходит на оплату, и тело ответа POST Playwright уже не отдаёт:
       // ожидающий платёж ученика берём из продаж в админке
       const pending = await admin.request.get(`${sales}/payments`, {
-        params: { q: email, status: 'pending' },
+        params: { q: email, status: 'pending', showTest: 'true' },
       })
       expect(pending.ok()).toBe(true)
       const waiting = (await pending.json()) as { items: { id: string }[] }

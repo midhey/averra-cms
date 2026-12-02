@@ -52,9 +52,20 @@
   legend { margin-block-end: var(--space-2); }
 }
 
-.option, .account {
+.option, .account, .testMode {
   padding: var(--space-3);
   border-radius: var(--radius);
+}
+
+.testMode {
+  display: flex;
+  gap: var(--space-2);
+  align-items: center;
+  border: 1px solid var(--color-border);
+  color: var(--color-text);
+  background: var(--learn-wash);
+
+  svg { flex: none; }
 }
 
 .option {

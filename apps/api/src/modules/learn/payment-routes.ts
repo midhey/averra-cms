@@ -63,13 +63,15 @@ export function learnPaymentRoutes(
       validate('query', LearnProductQuery),
       async (c) => {
         c.header('Cache-Control', 'no-store')
-        const site = service && (await sites.installationSite())
-        if (!site || !learnAuth) return c.json(salesNotFound(), 404)
+        if (!service || !learnAuth) return c.json(salesNotFound(), 404)
+        const site = await sites.installationSite()
+        if (!site) return c.json(salesNotFound(), 404)
         const { slug } = c.req.valid('param')
         const { unit } = c.req.valid('query')
         const items = await products.forCourse(site.id, slug, unit)
         const offerUrl = salesOfferUrl(site, siteUrl, await salesSettings(db, site.id))
-        return c.json({ items, offerUrl }, 200)
+        const test = offerUrl && items.length ? (await service.shopInfo(site.id)).test : null
+        return c.json({ items, offerUrl, test }, 200)
       },
     )
     .post('/payments', limitedBody, validate('json', LearnProductParams), async (c) => {

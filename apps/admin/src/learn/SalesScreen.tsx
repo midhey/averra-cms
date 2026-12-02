@@ -114,7 +114,7 @@ export function SalesScreen({ paymentId }: { paymentId?: string }) {
     <Screen>
       <PageHeader
         title="Продажи"
-        meta="Платежи, доступ к материалам, чеки и возвраты."
+        meta="Сводка по оплатам и возвратам за период. Тестовые платежи учитываются только в списке."
         actions={
           settings.data?.enabled && (
             <Select
@@ -143,9 +143,13 @@ export function SalesScreen({ paymentId }: { paymentId?: string }) {
       )}
       {summary && (
         <div className={styles.stats}>
-          <SaleStat label="Получено" value={formatLearnPrice(summary.received)} />
+          <SaleStat label="Получено до возвратов" value={formatLearnPrice(summary.received)} />
           <SaleStat label="Оплат" value={summary.paid} />
           <SaleStat label="Возвраты" value={formatLearnPrice(summary.refunds)} />
+          <SaleStat
+            label="Итого после возвратов"
+            value={formatLearnPrice(summary.received - summary.refunds)}
+          />
           <SaleStat label="Без чека" value={summary.withoutReceipt} />
         </div>
       )}
@@ -187,6 +191,17 @@ export function SalesScreen({ paymentId }: { paymentId?: string }) {
                   setFilters({
                     ...filters,
                     withoutReceipt: event.target.checked ? 'true' : 'false',
+                    offset: 0,
+                  })
+                }
+              />
+              <Checkbox
+                label="Показать тестовые"
+                checked={filters.showTest === 'true'}
+                onChange={(event) =>
+                  setFilters({
+                    ...filters,
+                    showTest: event.target.checked ? 'true' : 'false',
                     offset: 0,
                   })
                 }

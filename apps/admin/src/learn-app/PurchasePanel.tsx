@@ -61,6 +61,12 @@ export function PurchasePanel({
           <h1 id={id}>Открыть доступ</h1>
         </header>
         <p className={styles.muted}>Выбери, к какой части курса открыть доступ.</p>
+        {products.test && (
+          <p className={pay.testMode}>
+            <Icon name="warning" />
+            <strong>Тестовый режим оплаты: деньги не спишутся</strong>
+          </p>
+        )}
         <fieldset className={pay.options}>
           <legend>Варианты доступа</legend>
           {items.map((item) => (

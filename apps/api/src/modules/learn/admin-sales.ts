@@ -7,15 +7,10 @@ import {
   LearnSalesSettings,
   LearnSiteParams,
 } from '@averra/schema'
-import { and, desc, eq, isNotNull } from 'drizzle-orm'
 import { Hono } from 'hono'
 import { type AuthEnv, forbidden, notFound, requireSite } from '../../auth/middleware'
-import { learnPayments, learnSalesSettings } from '../../db/schema'
-import {
-  type PaymentProvider,
-  PaymentProviderError,
-  type PaymentProviderInfo,
-} from '../../payments/provider'
+import { learnSalesSettings } from '../../db/schema'
+import { PaymentProviderError, type PaymentProviderInfo } from '../../payments/provider'
 import { validate, validationError } from '../../validate'
 import { sitesRepo } from '../sites/repo'
 import { providerUnavailable, salesNotFound } from './payment-routes'
@@ -32,21 +27,6 @@ export function learnAdminSalesRoutes(
   const products = productsRepo(db)
   const sales = salesRepo(db)
   const sites = sitesRepo(db)
-  let cachedShop: ReturnType<PaymentProvider['shopInfo']> | undefined
-  let shopCheckedAt = 0
-  async function shopInfo() {
-    if (!service) return undefined
-    if (!cachedShop || Date.now() - shopCheckedAt > 60_000) {
-      cachedShop = service.provider.shopInfo()
-      shopCheckedAt = Date.now()
-    }
-    try {
-      return await cachedShop
-    } catch (error) {
-      if (error instanceof PaymentProviderError) return undefined
-      throw error
-    }
-  }
   return new Hono<AuthEnv>()
     .use('*', requireSite(db, 'learn.sales'))
     .use('*', async (c, next) => {
@@ -62,22 +42,7 @@ export function learnAdminSalesRoutes(
     .get('/settings', validate('param', LearnSiteParams), async (c) => {
       const { siteId } = c.req.valid('param')
       const settings = await salesSettings(db, siteId)
-      const shop = await shopInfo()
-      const [last] =
-        service && shop?.test === undefined
-          ? await db
-              .select({ test: learnPayments.test })
-              .from(learnPayments)
-              .where(
-                and(
-                  eq(learnPayments.siteId, siteId),
-                  eq(learnPayments.provider, provider.id),
-                  isNotNull(learnPayments.test),
-                ),
-              )
-              .orderBy(desc(learnPayments.createdAt))
-              .limit(1)
-          : []
+      const shop = await service?.shopInfo(siteId)
       return c.json(
         {
           ...settings,
@@ -86,7 +51,7 @@ export function learnAdminSalesRoutes(
           providerId: provider.id,
           environmentKeys: provider.environmentKeys ?? [],
           shopId: shop?.shopId ?? null,
-          test: shop?.test ?? last?.test ?? null,
+          test: shop?.test ?? null,
           notificationUrl:
             learnAuth &&
             new URL(`/api/learn/app/payments/notify/${provider.id}`, learnAuth.origin).href,

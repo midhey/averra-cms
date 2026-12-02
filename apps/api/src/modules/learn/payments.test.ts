@@ -174,6 +174,7 @@ describe('Продажа доступа к материалам', () => {
     const byUnit = `${root}/courses/practice/products?unit=unit`
     expect(await (await request(api.app, byUnit)).json()).toMatchObject({
       offerUrl: null,
+      test: null,
       items: [{ id: productId, priceKopecks: 149050 }],
     })
     expect((await request(api.app, `${root}/courses/practice/products?unit=another`)).status).toBe(
@@ -181,8 +182,11 @@ describe('Продажа доступа к материалам', () => {
     )
     expect((await checkout(productId, student.headers)).status).toBe(404)
     await offer()
-    expect(await (await request(api.app, byUnit)).json()).toMatchObject({
+    const publicProducts = await (await request(api.app, byUnit)).json()
+    expect(publicProducts).toEqual({
       offerUrl: 'https://example.test/oferta/',
+      test: true,
+      items: [expect.objectContaining({ id: productId, priceKopecks: 149050 })],
     })
     expect((await checkout(productId, { origin: testOrigins.learn })).status).toBe(401)
     expect(
@@ -366,13 +370,49 @@ describe('Продажа доступа к материалам', () => {
     )
   })
 
-  it('показывает сводку, отмечает чек и сохраняет платёж при снятии товара с продажи', async () => {
+  it.each([true, false])(
+    'проверяет режим предыдущего платежа в текущем магазине (%s)',
+    async (sameShop) => {
+      await offer()
+      const student = await login()
+      await createPayment(await product(), student.headers)
+      const shopInfo = vi.spyOn(fake.provider, 'shopInfo').mockResolvedValue({ shopId: '123456' })
+      if (!sameShop) {
+        vi.spyOn(fake.provider, 'getPayment').mockRejectedValue(
+          new PaymentProviderError('not_found'),
+        )
+      }
+      const products = await request(api.app, `${root}/courses/practice/products`)
+      expect(products.status).toBe(200)
+      expect(await products.json()).toMatchObject({ test: sameShop ? true : null })
+      expect(await (await seller('/settings')).json()).toMatchObject({
+        test: sameShop ? true : null,
+      })
+      expect(shopInfo).toHaveBeenCalledTimes(1)
+    },
+  )
+
+  it('фильтрует тестовые возвраты в списке и сводке, сохраняет чеки при снятии товара с продажи', async () => {
     await offer()
     const student = await login()
     const productId = await product()
     const first = await createPayment(productId, student.headers)
-    await settle(first.remote, 'canceled')
+    await settle(first.remote)
+    expect((await seller(`/payments/${first.id}/refund`, 'POST')).status).toBe(200)
+    const query = '/payments?period=all'
+    const empty = { received: 0, paid: 0, refunds: 0, withoutReceipt: 0 }
+    expect(await (await seller(query)).json()).toMatchObject({
+      total: 0,
+      items: [],
+      summary: empty,
+    })
+    expect(await (await seller(`${query}&showTest=true`)).json()).toMatchObject({
+      total: 1,
+      summary: empty,
+      items: [{ id: first.id, status: 'refunded', test: true }],
+    })
     const second = await createPayment(productId, student.headers)
+    fake.setPayment(second.remote, { test: false })
     await settle(second.remote)
     const id = second.id
     const summaries = () => seller('/payments?period=all&withoutReceipt=true')
@@ -380,6 +420,10 @@ describe('Продажа доступа к материалам', () => {
       total: 1,
       summary: { received: 149050, paid: 1, refunds: 0, withoutReceipt: 1 },
       items: [{ id }],
+    })
+    expect(await (await seller(`${query}&showTest=true`)).json()).toMatchObject({
+      total: 2,
+      summary: { received: 149050, paid: 1, refunds: 0, withoutReceipt: 1 },
     })
     const receipt = `https://receipt.example.test/${id}`
     expect(

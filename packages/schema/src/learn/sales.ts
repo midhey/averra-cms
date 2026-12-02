@@ -50,6 +50,7 @@ export const LearnSalesQuery = z.object({
   q: z.string().trim().max(254).optional(),
   status: LearnPaymentStatus.optional(),
   withoutReceipt: z.enum(['true', 'false']).default('false'),
+  showTest: z.enum(['true', 'false']).default('false'),
   offset: z.coerce.number().int().min(0).max(1_000_000).default(0),
 })
 export type LearnSalesQuery = z.output<typeof LearnSalesQuery>

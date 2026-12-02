@@ -1,5 +1,5 @@
 import { learnCurrency, Uuid } from '@averra/schema'
-import { and, desc, eq, isNull, lte, or } from 'drizzle-orm'
+import { and, desc, eq, isNotNull, isNull, lte, or } from 'drizzle-orm'
 import type { Db } from '../../db/client'
 import { learnPayments } from '../../db/schema'
 import type { PaymentProvider } from '../../payments/provider'
@@ -26,6 +26,40 @@ export function learnPaymentsService(db: Db, provider: PaymentProvider, effects:
   const apply = paymentState(db, effects, provider.id)
   const unknownNotification = () =>
     effects.log('Продажи курсов: уведомление о неизвестной или несовпадающей операции')
+
+  const shops = new Map<string, { expires: number; info: ReturnType<typeof readShopInfo> }>()
+
+  async function readShopInfo(siteId: string) {
+    const shop = await provider.shopInfo().catch((error: unknown) => {
+      if (error instanceof PaymentProviderError) return undefined
+      throw error
+    })
+    const shopId = shop?.shopId ?? null
+    if (shop?.test !== undefined) return { shopId, test: shop.test }
+
+    // Режим прошлого платежа годится, только если его подтверждают ключи текущего магазина.
+    const [last] = await db
+      .select()
+      .from(learnPayments)
+      .where(
+        and(
+          eq(learnPayments.siteId, siteId),
+          eq(learnPayments.provider, provider.id),
+          isNotNull(learnPayments.test),
+          isNotNull(learnPayments.providerPaymentId),
+        ),
+      )
+      .orderBy(desc(learnPayments.createdAt))
+      .limit(1)
+    if (!last?.providerPaymentId) return { shopId, test: null }
+    try {
+      const remote = await provider.getPayment(last.providerPaymentId)
+      return { shopId, test: matchesRemote(last, remote) ? (remote.test ?? last.test) : null }
+    } catch (error) {
+      if (error instanceof PaymentProviderError) return { shopId, test: null }
+      throw error
+    }
+  }
 
   async function pollPayment(payment: Payment) {
     if (
@@ -61,6 +95,14 @@ export function learnPaymentsService(db: Db, provider: PaymentProvider, effects:
 
   return {
     provider,
+    shopInfo(siteId: string) {
+      const now = Date.now()
+      const cached = shops.get(siteId)
+      if (cached && cached.expires > now) return cached.info
+      const info = readShopInfo(siteId)
+      shops.set(siteId, { expires: now + 60_000, info })
+      return info
+    },
     async checkout(input: {
       site: { id: string; settings: unknown }
       studentId: string

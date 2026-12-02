@@ -145,7 +145,7 @@ function Metrics({ sales, activeWeek }: Pick<LearnOverview, 'sales' | 'activeWee
       {sales && (
         <>
           <Metric
-            title="Выручка"
+            title="Выручка после возвратов"
             value={formatLearnPrice(sales.netKopecks)}
             detail={
               sales.previousNetKopecks
@@ -195,10 +195,11 @@ function RevenueChart({
   return (
     <BarChart
       title={daily ? 'Выручка по дням' : 'Выручка по неделям'}
-      description="За вычетом возвратов"
+      description="После возвратов, только реальные платежи"
       category={daily ? 'День' : 'Неделя'}
       valueLabel="Выручка"
       points={points}
+      emptyMessage="Оплат за период нет"
       formatValue={formatLearnPrice}
       formatTick={(value) => `${moneyTick(value / 100)} ₽`}
     />

@@ -107,7 +107,9 @@ export function CatalogPage() {
             <h2 id="learn-resume-title">Продолжим: {next.lesson.title}</h2>
             <p>
               {resume.course.title} · Юнит {next.unitNumber} «{next.unit.title}» · урок{' '}
-              {next.lessonNumber} из {next.unit.lessons.length}
+              <span className={styles.shortLabel}>
+                {next.lessonNumber} из {next.unit.lessons.length}
+              </span>
             </p>
             <Meter
               {...lessonsProgress(next.unit.lessons, resume.progress)}
@@ -209,7 +211,7 @@ function CourseCard({
       {course.modules.length > 0 && (
         <ul className={styles.chips} aria-label="Уровни и модули курса">
           {course.modules.map((module) => (
-            <li key={module.id} className={styles.chip}>
+            <li key={module.id} className={styles.moduleChip}>
               {module.id === module.level?.toLowerCase() ? module.level : module.title}
             </li>
           ))}

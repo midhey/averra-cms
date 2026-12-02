@@ -310,7 +310,7 @@ function UnitCard({
                     {status === 'next' && <Icon name="arrow-right" size={15} />}
                     {status === 'retry' && <Icon name="history" size={15} />}
                   </span>
-                  <span>{entry.title}</span>
+                  <span className={styles.lessonTitle}>{entry.title}</span>
                   <span className={styles.lessonStatus}>
                     {status === 'done' && `Пройден · ${Math.round((attempt?.score ?? 0) * 100)}%`}
                     {status === 'next' && (attempt ? 'Следующий · Повтори' : 'Следующий')}
@@ -324,12 +324,15 @@ function UnitCard({
                   to="/courses/$slug/lessons/$id"
                   params={{ slug, id: entry.id }}
                 >
-                  <LockIcon /> {entry.title} <span> · Закрыт</span>
+                  <LockIcon />
+                  <span className={styles.lessonTitle}>{entry.title}</span>
+                  <span className={styles.lessonStatus}>· Закрыт</span>
                 </LearnLink>
               ) : (
                 <span className={styles.lockedLesson}>
-                  {!locked && <LockIcon />} {entry.title}
-                  {!locked && <span> · Закрыт</span>}
+                  {!locked && <LockIcon />}
+                  <span className={styles.lessonTitle}>{entry.title}</span>
+                  {!locked && <span className={styles.lessonStatus}>· Закрыт</span>}
                 </span>
               )}
             </li>

@@ -49,9 +49,11 @@ export function salesRepo(db: Db) {
       const paid = during(learnPayments.paidAt)
       const refunded = during(learnPayments.refundedAt)
       const site = eq(learnPayments.siteId, siteId)
+      const real = sql`${learnPayments.test} is not true`
       const search = query.q && `%${query.q.replace(/[\\%_]/g, '\\$&')}%`
       const filter = and(
         site,
+        query.showTest === 'true' ? undefined : real,
         or(during(learnPayments.createdAt), paid, refunded),
         query.status ? eq(learnPayments.status, query.status) : undefined,
         query.withoutReceipt === 'true' ? withoutReceipt : undefined,
@@ -80,7 +82,7 @@ export function salesRepo(db: Db) {
           ),
         })
         .from(learnPayments)
-        .where(site)
+        .where(and(site, real))
       const joined = db
         .select({
           ...paymentSummary,

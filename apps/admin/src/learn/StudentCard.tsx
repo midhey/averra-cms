@@ -277,9 +277,7 @@ function StudentProgress({ data, id }: { data: StudentDetail; id: string }) {
       <dl className={styles.metrics}>
         <div>
           <dt>Уроков пройдено</dt>
-          <dd>
-            {passed} из {total}
-          </dd>
+          <dd>{`${passed}\u00a0из\u00a0${total}`}</dd>
         </div>
         <div>
           <dt>Верных ответов</dt>

@@ -31,6 +31,7 @@ export const LearnCabinetLesson = LearnLessonContent.extend({ id: LearnKey, acce
 export const LearnCabinetPlacement = z.object({ questions: LearnPlacementBank })
 export const LearnCabinetProducts = z.object({
   offerUrl: z.string().nullable(),
+  test: z.boolean().nullable().default(null),
   items: z.array(
     z.object({
       id: Uuid(),

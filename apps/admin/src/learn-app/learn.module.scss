@@ -598,7 +598,7 @@
   list-style: none;
 }
 
-.chip, .freeChip {
+.chip, .freeChip, .moduleChip {
   display: inline-flex;
   inline-size: fit-content;
   align-items: center;
@@ -610,6 +610,10 @@
   background: var(--color-background);
   font-family: var(--font-body);
   font-weight: 650;
+}
+
+.chip, .freeChip, .lessonStatus, .shortLabel {
+  white-space: nowrap;
 }
 
 .freeChip {
@@ -749,12 +753,20 @@
 
 .lessonLink, .lockedLesson {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--space-2);
   min-block-size: 2.75rem;
   padding: var(--space-2);
   border-radius: var(--radius);
   text-decoration: none;
+
+  > svg { flex: none; }
+}
+
+.lessonTitle {
+  flex: 1 1 6rem;
+  min-inline-size: 0;
 }
 
 .lessonLink {
@@ -799,7 +811,6 @@
 
 .lessonStatus {
   flex: none;
-  max-inline-size: 45%;
   margin-inline-start: auto;
   color: var(--color-muted);
   font-size: 0.8rem;

@@ -83,7 +83,9 @@ export function Meter({
     <div className={styles.meter}>
       <progress aria-label={label} value={Math.min(done, total)} max={Math.max(1, total)} />
       <span>
-        {done} из {total}
+        <span className={styles.shortLabel}>
+          {done} из {total}
+        </span>
         {suffix && ` ${suffix}`}
       </span>
     </div>
