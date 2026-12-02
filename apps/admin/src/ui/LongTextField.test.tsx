@@ -35,7 +35,7 @@ describe('Длинный текст', () => {
   it('разворачивает по клавиатуре, сохраняет значение и возвращает фокус по «Готово» и Esc', async () => {
     const user = userEvent.setup()
     render(<Example initial="Текст черновика" />)
-    const opener = screen.getByRole('button', { name: 'Развернуть' })
+    const opener = screen.getByRole('button', { name: 'Развернуть Текст' })
     await user.tab()
     expect(document.activeElement).toBe(opener)
     await user.keyboard('{Enter}')
@@ -94,7 +94,7 @@ describe('Длинный текст', () => {
         onChange={onChange}
       />,
     )
-    await user.click(screen.getByRole('button', { name: 'Развернуть' }))
+    await user.click(screen.getByRole('button', { name: 'Развернуть Текст' }))
     const dialog = within(screen.getByRole('dialog'))
     const area = dialog.getByLabelText('Текст')
     const descriptions = area.getAttribute('aria-describedby')?.split(' ') ?? []

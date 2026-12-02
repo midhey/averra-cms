@@ -87,7 +87,7 @@ test('редактор страницы растягивает предпрос�
   await field.fill('Абзац о порядке работы.\n\n'.repeat(14).trim())
   await expect.poll(async () => (await bounds(field)).height).toBeGreaterThan(initialHeight)
   expect((await bounds(field)).height).toBeLessThanOrEqual(321)
-  const expand = ed.inspector.getByRole('button', { name: 'Развернуть', exact: true })
+  const expand = ed.inspector.getByRole('button', { name: 'Развернуть Текст', exact: true })
   await expand.click()
   const dialog = page.getByRole('dialog', { name: 'Редактирование текста' })
   const text = dialog.getByLabel('Текст', { exact: true })

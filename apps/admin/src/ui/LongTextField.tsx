@@ -164,6 +164,8 @@ export function LongTextField({
                 }}
               >
                 Развернуть
+                {/* «Развернуть Подзаголовок»: в инспекторе несколько таких кнопок, диктор их различает */}
+                <span className="visually-hidden"> {label}</span>
               </Button>
             )}
           </div>
