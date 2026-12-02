@@ -1,0 +1,100 @@
+import { LearnPlacementDraft } from '@averra/schema'
+import { expect, test } from '@playwright/test'
+
+for (const width of [390, 1366, 1920]) {
+  test(`оглавление показывает все уровни курса при ширине ${width} px`, async ({
+    page,
+  }, testInfo) => {
+    await page.setViewportSize({ width, height: 900 })
+    await page.goto('/courses/e2e-english')
+    if (width === 390) {
+      const levels = page.getByRole('combobox', { name: 'Уровень', exact: true })
+      await expect(levels.getByRole('option')).toHaveCount(6)
+      await levels.selectOption('c2')
+      await expect(page.getByText('Здесь пока нет юнитов.')).toBeVisible()
+      await levels.selectOption('a2')
+    } else {
+      const levels = page.getByRole('tablist', { name: 'Уровни' })
+      await expect(levels.getByRole('tab')).toHaveText([
+        'A1 · 2',
+        'A2 · 1',
+        'B1 · 0',
+        'B2 · 0',
+        'C1 · 0',
+        'C2 · 0',
+      ])
+      expect(await levels.evaluate((el) => el.scrollWidth)).toBeLessThanOrEqual(
+        await levels.evaluate((el) => el.clientWidth),
+      )
+      await levels.getByRole('tab', { name: /^C2/ }).click()
+      await expect(page.getByText('Здесь пока нет юнитов.')).toBeVisible()
+      await levels.getByRole('tab', { name: /^A2/ }).click()
+    }
+    await expect(page.getByRole('link', { name: 'Как спросить дорогу', exact: true })).toBeVisible()
+    await expect(page.getByRole('link', { name: 'Банк вопросов теста уровня' })).toBeVisible()
+    expect(await page.locator('html').evaluate((el) => el.scrollWidth)).toBeLessThanOrEqual(width)
+    await testInfo.attach(`оглавление-${width}`, {
+      body: await page.screenshot(),
+      contentType: 'image/png',
+    })
+
+    await page.goto('/courses/e2e-photo')
+    await expect(page.getByRole('link', { name: 'Банк вопросов теста уровня' })).toHaveCount(0)
+    if (width === 390) {
+      await page.getByRole('combobox', { name: 'Модуль' }).selectOption('practice')
+    } else {
+      await page.getByRole('tab', { name: /^Практика/ }).click()
+    }
+    await expect(page.getByRole('link', { name: 'Вечерний кадр', exact: true })).toBeVisible()
+  })
+
+  test(`банк ищет и фильтрует вопросы при ширине ${width} px`, async ({ page }, testInfo) => {
+    await page.setViewportSize({ width, height: 900 })
+    const prompt = `Точный вопрос для проверки: ${'длинноесловобезпробелов'.repeat(35)}`
+    await page.route('**/api/sites/*/learn/courses/e2e-placement/placement', async (route) => {
+      const response = await route.fetch()
+      const result = await response.json()
+      const { questions } = LearnPlacementDraft.parse({ questions: result.draft })
+      await route.fulfill({
+        response,
+        json: {
+          ...result,
+          draft: questions.map((item, index) => (index === 0 ? { ...item, prompt } : item)),
+        },
+      })
+    })
+
+    await page.goto('/courses/e2e-placement')
+    await page.getByRole('link', { name: 'Банк вопросов теста уровня' }).click()
+    const filters = page.getByRole('region', { name: 'Вопросы', exact: true })
+    await expect(filters.getByRole('status')).toHaveText('Найдено 16 из 16')
+    await filters.getByRole('combobox', { name: 'Часть' }).selectOption('vocabulary')
+    await filters.getByRole('combobox', { name: 'Уровень' }).selectOption('A2')
+    await expect(filters.getByRole('status')).toHaveText('Найдено 0 из 16')
+    await filters.getByRole('combobox', { name: 'Уровень' }).selectOption('A1')
+    await filters.getByRole('combobox', { name: 'Тема' }).selectOption('Еда и покупки')
+    await expect(filters.getByRole('status')).toHaveText('Найдено 8 из 16')
+    await filters.getByRole('searchbox', { name: 'Поиск по тексту вопроса' }).fill(' ТОЧНЫЙ ')
+    await expect(filters.getByRole('status')).toHaveText('Найдено 1 из 16')
+    const question = filters.getByTitle(prompt)
+    await expect(question).toHaveCSS('text-overflow', 'ellipsis')
+    expect(await question.evaluate((el) => el.scrollWidth > el.clientWidth)).toBe(true)
+    const list = filters.getByRole('list', { name: 'Вопросы теста уровня' })
+    expect(await list.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true)
+    await question.click()
+    await expect(page.getByRole('textbox', { name: 'Текст вопроса' })).toHaveValue(prompt)
+    const table = page.getByRole('table', { name: 'Вопросы по частям и уровням' })
+    const captionFillsTable = await table.locator('caption').evaluate((caption) => {
+      const table = caption.closest('table')
+      return table && caption.getBoundingClientRect().width >= table.clientWidth - 1
+    })
+    expect(captionFillsTable).toBe(true)
+    expect(await page.locator('html').evaluate((el) => el.scrollWidth)).toBeLessThanOrEqual(width)
+    await testInfo.attach(`банк-вопросов-${width}`, {
+      body: await page.screenshot(),
+      contentType: 'image/png',
+    })
+    await filters.getByRole('button', { name: 'Сбросить' }).click()
+    await expect(filters.getByRole('status')).toHaveText('Найдено 16 из 16')
+  })
+}

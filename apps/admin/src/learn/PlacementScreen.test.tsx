@@ -1,0 +1,109 @@
+// @vitest-environment happy-dom
+import { LearnPlacementBank } from '@averra/schema'
+import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react'
+import { afterEach, expect, it, vi } from 'vitest'
+import { renderWithRouter } from '../test/render-with-router'
+import { PlacementScreen } from './PlacementScreen'
+
+const siteId = '275e2d57-beea-401f-ba32-10192c3fd5bc'
+const base = `/api/sites/${siteId}`
+const path = `${base}/learn/courses/photography`
+const longPrompt = `Где находится экспозиция? ${'длинное-слово'.repeat(40)}`
+const questions = LearnPlacementBank.parse([
+  {
+    id: 'first',
+    prompt: 'Как настроить свет?',
+    level: 'A1',
+    skill: 'reading',
+    topic: 'Свет',
+    passage: 'Краткий текст.',
+    options: ['а', 'б', 'в'],
+    answer: 1,
+  },
+  {
+    id: 'second',
+    prompt: longPrompt,
+    level: 'A2',
+    skill: 'vocabulary',
+    topic: 'Камера',
+    options: ['раз', 'два', 'три'],
+    answer: 0,
+  },
+  {
+    id: 'third',
+    prompt: 'Экспозиция и свет',
+    level: 'B1',
+    skill: 'vocabulary',
+    topic: 'Свет',
+    options: ['а', 'б', 'в'],
+    answer: 0,
+  },
+])
+
+vi.mock('../use-site', () => ({ useSiteId: () => siteId }))
+
+afterEach(() => {
+  cleanup()
+  vi.unstubAllGlobals()
+})
+
+it('сочетает фильтры, сохраняет полный текст и верный ответ при перестановке', async () => {
+  let draft = questions
+  const fetch = vi.fn(async (input: string | URL, init?: RequestInit) => {
+    switch (new URL(input, window.location.origin).pathname) {
+      case base:
+        return Response.json({ access: 'owner' })
+      case path:
+        return Response.json({ draft: { title: 'Фотография' } })
+      case `${path}/placement`:
+        if (init?.method === 'PUT') draft = JSON.parse(String(init.body)).questions
+        return Response.json({ draft, published: questions })
+      default:
+        throw new Error('Неизвестный маршрут')
+    }
+  })
+  vi.stubGlobal('fetch', fetch)
+  await renderWithRouter(<PlacementScreen slug="photography" />)
+
+  const list = within(await screen.findByRole('region', { name: 'Вопросы' }))
+  const filter = (name: string, value: string) =>
+    fireEvent.change(list.getByRole('combobox', { name }), { target: { value } })
+  const count = list.getByRole('status')
+  expect(count.textContent).toBe('Найдено 3 из 3')
+  fireEvent.change(list.getByRole('searchbox'), { target: { value: ' ЭКСПОЗИЦИЯ ' } })
+  expect(count.textContent).toBe('Найдено 2 из 3')
+  filter('Часть', 'reading')
+  expect(count.textContent).toBe('Найдено 0 из 3')
+  filter('Часть', 'vocabulary')
+  filter('Уровень', 'A2')
+  filter('Тема', 'Камера')
+  expect(count.textContent).toBe('Найдено 1 из 3')
+  expect(list.getByTitle(longPrompt).textContent).toBe(longPrompt)
+
+  const prompt = screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Текст вопроса' })
+  expect(prompt.value).toBe(longPrompt)
+  fireEvent.change(prompt, { target: { value: 'Новый вопрос' } })
+  expect(count.textContent).toBe('Найдено 0 из 3')
+  expect(document.body.contains(prompt)).toBe(true)
+  expect(
+    screen.getByRole<HTMLButtonElement>('button', { name: 'Удалить вариант 1' }).disabled,
+  ).toBe(true)
+
+  fireEvent.click(screen.getByRole('radio', { name: 'Правильный вариант 2' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Переместить вариант 2' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Выше' }))
+  expect(
+    screen.getByRole<HTMLInputElement>('radio', { name: 'Правильный вариант 1' }).checked,
+  ).toBe(true)
+  expect(screen.getByRole<HTMLInputElement>('textbox', { name: 'Вариант 1' }).value).toBe('два')
+  fireEvent.click(screen.getByRole('button', { name: 'Сохранить черновик' }))
+  await waitFor(() =>
+    expect(draft).toEqual([
+      questions[0],
+      { ...questions[1], prompt: 'Новый вопрос', options: ['два', 'раз', 'три'], answer: 0 },
+      questions[2],
+    ]),
+  )
+  fireEvent.click(list.getByRole('button', { name: 'Сбросить' }))
+  expect(count.textContent).toBe('Найдено 3 из 3')
+})

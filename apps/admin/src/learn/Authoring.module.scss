@@ -3,6 +3,7 @@
 
 .list,
 .questionList {
+  grid-template-columns: minmax(0, 1fr);
   display: grid;
   gap: var(--space-2);
   min-width: 0;
@@ -42,7 +43,7 @@
 
 .editor {
   display: grid;
-  grid-template-columns: minmax(ui.rem(240), 1fr) minmax(ui.rem(360), 2fr);
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr);
   gap: var(--space-4);
   align-items: start;
   min-width: 0;
@@ -68,7 +69,75 @@
 .questionList {
   max-height: ui.rem(440);
   padding: var(--space-1);
-  overflow: auto;
+  overflow-y: auto;
+
+  @include ui.breakpoint-down(small) {
+    max-height: ui.rem(240);
+  }
+}
+
+.questionHeading,
+.questionFilters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  align-items: baseline;
+  justify-content: space-between;
+}
+
+.editorHeading:focus-visible {
+  outline: none;
+}
+
+.questionHeading p,
+.questionMeta {
+  margin: 0;
+  font-size: var(--font-size-caption);
+  font-weight: var(--font-weight-regular);
+  color: var(--color-text-muted);
+}
+
+.questionFilters {
+  align-items: end;
+
+  > div {
+    flex: 1 1 ui.rem(96);
+    min-width: 0;
+  }
+}
+
+.questionList .questionRow {
+  align-items: flex-start;
+  justify-content: flex-start;
+  width: 100%;
+  padding: var(--space-2);
+  text-align: start;
+
+  &[aria-pressed="true"] {
+    background: var(--color-surface-accent);
+    box-shadow: inset ui.rem(3) 0 var(--color-action);
+  }
+}
+
+.questionText {
+  display: grid;
+  flex: 1 1 0;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.questionClip,
+.questionText .questionMeta {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.questionFields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, ui.rem(135)), 1fr));
+  gap: var(--space-3);
 }
 
 // Тема сайта стоит на самом блоке (LessonPreview), имена её переменных — под ней
@@ -192,6 +261,10 @@
   --tabs-backdrop: var(--color-surface);
 
   min-width: 0;
+}
+
+.moduleSelect {
+  margin: var(--space-3) var(--space-4);
 }
 
 .outlineList {

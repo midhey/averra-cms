@@ -7,6 +7,18 @@
   min-width: 0;
 }
 
+.toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  align-items: center;
+
+  > .list {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+}
+
 // На узком экране вкладки прокручиваются внутри полосы, а не раздвигают страницу. Что за краем
 // есть ещё вкладки, показывает тень у края: она видна, пока в ту сторону есть что листать
 // (края определяются по прокрутке и размерам полосы).
@@ -88,6 +100,18 @@
 
 .count {
   font-variant-numeric: tabular-nums;
+}
+
+.wrap {
+  flex-wrap: wrap;
+  overflow: visible;
+
+  > .tab {
+    min-width: 0;
+    max-width: 100%;
+    overflow-wrap: anywhere;
+    white-space: normal;
+  }
 }
 
 .panel {

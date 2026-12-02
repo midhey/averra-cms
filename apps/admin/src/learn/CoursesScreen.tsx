@@ -273,6 +273,11 @@ export function CourseScreen({ slug }: { slug: string }) {
                 Настройки курса
               </Button>
             )}
+            {manage && course.hasPlacement && (
+              <Link to="/courses/$slug/placement" params={{ slug }} className={buttonClassName()}>
+                <Icon name="book" /> Банк вопросов теста уровня
+              </Link>
+            )}
             {canPublish && (
               <Button
                 variant="primary"
@@ -290,10 +295,10 @@ export function CourseScreen({ slug }: { slug: string }) {
                   icon: 'history',
                   run: () => setDialog({ type: 'history', target: { type: 'course' } }),
                 },
-                ...(manage
+                ...(manage && !course.hasPlacement
                   ? [
                       {
-                        label: 'Банк вопросов теста уровня',
+                        label: 'Создать банк вопросов теста уровня',
                         run: () =>
                           void navigate({ to: '/courses/$slug/placement', params: { slug } }),
                       },

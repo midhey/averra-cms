@@ -1,10 +1,12 @@
 import { type KeyboardEvent, type ReactNode, useEffect, useId, useRef, useState } from 'react'
+import { cx } from './cx'
 import styles from './Tabs.module.scss'
 
 export type TabItem<T extends string> = {
   id: T
   label: string
   detail?: string
+  title?: string | undefined
   /** Число в подписи вкладки: «Новые · 3» */
   count?: number | undefined
 }
@@ -19,6 +21,8 @@ type TabListProps<T extends string> = {
   tabId: (id: T) => string
   /** id панели, которой управляет вкладка */
   panelId: (id: T) => string
+  /** Все вкладки видны сразу, при нехватке места идут в следующий ряд */
+  wrap?: boolean | undefined
 }
 
 /**
@@ -33,6 +37,7 @@ export function TabList<T extends string>({
   onChange,
   tabId,
   panelId,
+  wrap = false,
 }: TabListProps<T>) {
   const refs = useRef(new Map<T, HTMLButtonElement>())
   const list = useRef<HTMLDivElement>(null)
@@ -41,7 +46,7 @@ export function TabList<T extends string>({
 
   useEffect(() => {
     const strip = list.current
-    if (!strip) return
+    if (!strip || wrap) return
     const update = () => {
       setMoreStart(strip.scrollLeft > 1)
       setMoreEnd(strip.scrollLeft + strip.clientWidth < strip.scrollWidth - 1)
@@ -55,21 +60,21 @@ export function TabList<T extends string>({
       strip.removeEventListener('scroll', update)
       observer?.disconnect()
     }
-  }, [items])
+  }, [items, wrap])
 
   // Выбранная вкладка не прячется за краем полосы (телефон: «Пример», «История» дальше экрана).
   // Листаем только саму полосу, страница не прыгает
   useEffect(() => {
     const strip = list.current
     const tab = refs.current.get(value)
-    if (!strip || !tab || strip.scrollWidth <= strip.clientWidth) return
+    if (wrap || !strip || !tab || strip.scrollWidth <= strip.clientWidth) return
     const margin = 32
     const left = tab.offsetLeft - margin
     const right = tab.offsetLeft + tab.offsetWidth + margin
     if (left < strip.scrollLeft) strip.scrollTo({ left: Math.max(0, left) })
     else if (right > strip.scrollLeft + strip.clientWidth)
       strip.scrollTo({ left: right - strip.clientWidth })
-  }, [value])
+  }, [value, wrap])
 
   const onKeyDown = (event: KeyboardEvent) => {
     const index = items.findIndex((item) => item.id === value)
@@ -92,10 +97,10 @@ export function TabList<T extends string>({
       ref={list}
       role="tablist"
       aria-label={label}
-      className={styles.list}
+      className={cx(styles.list, wrap && styles.wrap)}
       onKeyDown={onKeyDown}
-      data-more-start={moreStart || undefined}
-      data-more-end={moreEnd || undefined}
+      data-more-start={(!wrap && moreStart) || undefined}
+      data-more-end={(!wrap && moreEnd) || undefined}
     >
       {items.map((item) => {
         const selected = item.id === value
@@ -111,6 +116,7 @@ export function TabList<T extends string>({
             id={tabId(item.id)}
             aria-selected={selected}
             aria-controls={panelId(item.id)}
+            title={item.title}
             tabIndex={selected ? 0 : -1}
             className={styles.tab}
             onClick={() => onChange(item.id)}
@@ -146,6 +152,9 @@ type TabsProps<T extends string> = {
    */
   panelFocusable?: boolean
   className?: string
+  wrap?: boolean
+  /** Действия над разделом рядом с вкладками */
+  actions?: ReactNode
 }
 
 /** Вкладки с одной панелью: в ней содержимое выбранной вкладки. Панель подписана вкладкой */
@@ -157,21 +166,34 @@ export function Tabs<T extends string>({
   children,
   panelFocusable = true,
   className,
+  wrap,
+  actions,
 }: TabsProps<T>) {
   const base = useId()
   const tabId = (id: T) => `${base}-tab-${id}`
   const panelId = `${base}-panel`
+  const list = (
+    <TabList
+      label={label}
+      items={items}
+      value={value}
+      onChange={onChange}
+      tabId={tabId}
+      panelId={() => panelId}
+      wrap={wrap}
+    />
+  )
 
   return (
-    <div className={className ? `${styles.tabs} ${className}` : styles.tabs}>
-      <TabList
-        label={label}
-        items={items}
-        value={value}
-        onChange={onChange}
-        tabId={tabId}
-        panelId={() => panelId}
-      />
+    <div className={cx(styles.tabs, className)}>
+      {actions ? (
+        <div className={styles.toolbar}>
+          {list}
+          {actions}
+        </div>
+      ) : (
+        list
+      )}
       <div
         role="tabpanel"
         id={panelId}

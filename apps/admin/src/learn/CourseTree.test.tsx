@@ -149,6 +149,33 @@ it('ищет урок по названию в разных модулях и п
   expect(screen.queryByRole('switch', { name: 'Доступ к юниту «Правило»' })).toBeNull()
 })
 
+it('на узком экране переключает модули списком и даёт прямую ссылку на существующий банк', async () => {
+  vi.stubGlobal('matchMedia', (media: string) => ({
+    media,
+    matches: true,
+    addEventListener: () => {},
+    removeEventListener: () => {},
+  }))
+  const { queryClient } = await outline()
+  expect(screen.queryByRole('tablist', { name: 'Модули' })).toBeNull()
+  fireEvent.change(screen.getByRole('combobox', { name: 'Модуль' }), { target: { value: 'a2' } })
+  expect(screen.getByRole('link', { name: 'Как найти дорогу' })).toBeTruthy()
+  expect(screen.queryByRole('link', { name: 'Глагол to be' })).toBeNull()
+
+  const name = 'Банк вопросов теста уровня'
+  expect(screen.queryByRole('link', { name })).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: 'Действия с курсом' }))
+  expect(screen.getByRole('button', { name: 'Создать банк вопросов теста уровня' })).toBeTruthy()
+  const { queryKey } = courseQuery(siteId, 'english')
+  act(() =>
+    queryClient.setQueryData(queryKey, (course) => course && { ...course, hasPlacement: true }),
+  )
+  expect((await screen.findByRole('link', { name })).getAttribute('href')).toBe(
+    '/courses/english/placement',
+  )
+  expect(screen.queryByRole('button', { name: 'Создать банк вопросов теста уровня' })).toBeNull()
+})
+
 it('меняет доступ выбранных юнитов одним запросом и подтверждает публикацию', async () => {
   const { fetch } = await outline()
   fireEvent.click(screen.getByRole('checkbox', { name: 'Выбрать юнит «Правило»' }))

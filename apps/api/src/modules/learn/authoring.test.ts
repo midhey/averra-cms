@@ -80,6 +80,7 @@ describe('авторинг курсов', () => {
     const bearer = { authorization: `Bearer ${token}` }
     const payload = { questions: [question] }
     await create(slug)
+    expect(await (await request(`/${slug}`)).json()).toMatchObject({ hasPlacement: false })
 
     const missing = await request(path, 'GET', undefined, bearer)
     expect(missing.status).toBe(404)
@@ -107,7 +108,10 @@ describe('авторинг курсов', () => {
       ).status,
     ).toBe(201)
     expect((await request(`/${slug}/placement`, 'PUT', { questions: [question] })).status).toBe(200)
-    expect(await (await request(`/${slug}`)).json()).toMatchObject({ placementHasChanges: true })
+    expect(await (await request(`/${slug}`)).json()).toMatchObject({
+      hasPlacement: true,
+      placementHasChanges: true,
+    })
     expect((await request(`/${slug}/lessons/idea/publish`, 'POST', undefined, editor)).status).toBe(
       200,
     )
@@ -151,7 +155,10 @@ describe('авторинг курсов', () => {
         .status,
     ).toBe(200)
     expect((await request(`/${slug}/placement`, 'PUT', { questions: [] })).status).toBe(200)
-    expect(await (await request(`/${slug}`)).json()).toMatchObject({ placementHasChanges: true })
+    expect(await (await request(`/${slug}`)).json()).toMatchObject({
+      hasPlacement: true,
+      placementHasChanges: true,
+    })
     expect(await (await publicCourse(slug, '/lessons/idea')).json()).toMatchObject({
       title: 'Первая версия',
     })
@@ -164,7 +171,10 @@ describe('авторинг курсов', () => {
 
     expect((await request(`/${slug}/publish`, 'POST')).status).toBe(200)
     expect((await publicCourse(slug, '/placement')).status).toBe(404)
-    expect(await (await request(`/${slug}`)).json()).toMatchObject({ placementHasChanges: false })
+    expect(await (await request(`/${slug}`)).json()).toMatchObject({
+      hasPlacement: false,
+      placementHasChanges: false,
+    })
     expect(
       (await request(`${lessonPath}/revisions/${oldCourse.id}/restore`, 'POST', undefined, editor))
         .status,

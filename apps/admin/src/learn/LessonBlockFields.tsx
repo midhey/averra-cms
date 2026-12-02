@@ -1,14 +1,14 @@
 import { type LearnExerciseSet, learnExerciseCatalog } from '@averra/schema'
-import { useId, useState } from 'react'
+import { useState } from 'react'
 import { catalogEntry } from '../editor/catalog'
 import type { EditorBlock } from '../editor/draft'
 import { useItemKeys } from '../forms/item-keys'
 import { SchemaForm } from '../forms/SchemaForm'
 import { Button, IconButton } from '../ui/Button'
 import { Select, TextInput } from '../ui/Field'
-import { Icon } from '../ui/Icon'
 import { LongTextField } from '../ui/LongTextField'
 import { moveItem } from '../ui/sortable'
+import { ChoiceOptions } from './ChoiceOptions'
 import styles from './LessonEditor.module.scss'
 import { availableLessonBlocks, isLessonExercise, lessonCatalog } from './lesson-catalog'
 
@@ -211,85 +211,6 @@ function WordOrderField({
           )}
         </div>
       )}
-    </fieldset>
-  )
-}
-
-export function ChoiceOptions({
-  value,
-  errors,
-  max,
-  onChange,
-}: {
-  value: Fields
-  errors: Errors
-  max: number
-  onChange: (value: Fields) => void
-}) {
-  const options = array(value.options).map(text)
-  const { keys, remove } = useItemKeys(options.length)
-  const id = useId()
-  const error = errors.answer ?? errors.options
-  return (
-    <fieldset className={styles.fieldArray} aria-describedby={error ? id : undefined}>
-      <legend>Варианты · отметьте правильный</legend>
-      {options.map((option, index) => (
-        <div
-          className={styles.choiceOption}
-          key={keys[index]}
-          data-correct={value.answer === index}
-        >
-          <label className={styles.choiceRadio}>
-            <input
-              type="radio"
-              name={id}
-              checked={value.answer === index}
-              aria-invalid={errors.answer ? true : undefined}
-              onChange={() => onChange({ ...value, answer: index })}
-            />
-            <span className="visually-hidden">Правильный вариант {index + 1}</span>
-          </label>
-          <TextInput
-            hideLabel
-            label={`Вариант ${index + 1}`}
-            value={option}
-            error={errors[`options.${index}`]}
-            onChange={(event) =>
-              onChange({ ...value, options: options.with(index, event.target.value) })
-            }
-          />
-          {value.answer === index && <Icon name="check" />}
-          <IconButton
-            label={`Удалить вариант ${index + 1}`}
-            icon="trash"
-            size="small"
-            onClick={() => {
-              remove(index)
-              const answer =
-                typeof value.answer === 'number' && value.answer > index
-                  ? value.answer - 1
-                  : value.answer === index
-                    ? undefined
-                    : value.answer
-              onChange({ ...value, options: options.toSpliced(index, 1), answer })
-            }}
-          />
-        </div>
-      ))}
-      {error && (
-        <p id={id} className={styles.fieldError}>
-          {error}
-        </p>
-      )}
-      <Button
-        size="small"
-        variant="ghost"
-        icon="plus"
-        disabled={options.length >= max}
-        onClick={() => onChange({ ...value, options: [...options, ''] })}
-      >
-        Вариант
-      </Button>
     </fieldset>
   )
 }

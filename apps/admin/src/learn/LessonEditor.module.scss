@@ -280,6 +280,20 @@
   }
 }
 
+.sortableChoices {
+  display: grid;
+  gap: var(--space-2);
+  padding: 0;
+  list-style: none;
+}
+
+.sortableChoice {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  min-width: 0;
+}
+
 .choiceRadio {
   display: grid;
   place-items: center;

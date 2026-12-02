@@ -805,6 +805,7 @@ export function UiShowcase() {
         <Section id="tabs" title="Вкладки">
           <Tabs
             label="Фильтр заявок"
+            wrap
             items={[
               { id: 'new', label: 'Новые', count: 3 },
               { id: 'done', label: 'Обработанные', count: 24 },
@@ -1031,6 +1032,7 @@ export function UiShowcase() {
           </div>
           <DataTable
             caption="Страницы сайта"
+            showCaption
             columns={[
               {
                 key: 'title',

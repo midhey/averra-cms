@@ -228,12 +228,18 @@ export function learnRepo(db: Db) {
     },
 
     async adminCourse(siteId: string, slug: string) {
+      // Пустой черновик убирает тест при публикации, а до неё опубликованный банк ещё действует.
+      const draftBank = sql`nullif(${learnPlacement.draft}, '[]'::jsonb)`
       const [row] = await db
         .select({
           course: learnCourses,
+          hasPlacement:
+            sql<boolean>`coalesce(${draftBank}, ${learnPlacement.published}) is not null`.mapWith(
+              Boolean,
+            ),
           // В опубликованном банке пустой список хранится как NULL.
           placementHasChanges:
-            sql<boolean>`nullif(${learnPlacement.draft}, '[]'::jsonb) is distinct from ${learnPlacement.published}`.mapWith(
+            sql<boolean>`${draftBank} is distinct from ${learnPlacement.published}`.mapWith(
               Boolean,
             ),
         })
@@ -241,7 +247,7 @@ export function learnRepo(db: Db) {
         .leftJoin(learnPlacement, placementOfCourse)
         .where(courseIs(siteId, slug))
       if (!row) return undefined
-      const { course, placementHasChanges } = row
+      const { course, hasPlacement, placementHasChanges } = row
       const units = await db
         .select()
         .from(learnUnits)
@@ -274,6 +280,7 @@ export function learnRepo(db: Db) {
       const lessons = Map.groupBy(rows, (lesson) => lesson.unitId)
       return {
         ...course,
+        hasPlacement,
         placementHasChanges,
         units: units.map((unit) => ({
           ...unit,

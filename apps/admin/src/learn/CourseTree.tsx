@@ -1,8 +1,9 @@
 import type { LearnAccess } from '@averra/schema'
 import { Link } from '@tanstack/react-router'
 import { type ReactNode, useState } from 'react'
+import { isLevel } from '../learn-app/progress'
 import { Button, buttonClassName, IconButton } from '../ui/Button'
-import { Checkbox, TextInput } from '../ui/Field'
+import { Checkbox, Select, TextInput } from '../ui/Field'
 import { Icon } from '../ui/Icon'
 import { SegmentedControl } from '../ui/SegmentedControl'
 import { DragHandle, SortableList, useSortableItem } from '../ui/SortableList'
@@ -10,6 +11,7 @@ import { StatusPill } from '../ui/StatusPill'
 import { Switch } from '../ui/Switch'
 import { moveItem } from '../ui/sortable'
 import { type TabItem, Tabs } from '../ui/Tabs'
+import { NARROW_SCREEN, useMediaQuery } from '../ui/use-media-query'
 import styles from './Authoring.module.scss'
 import { LearnAccessLabel, LessonStatus } from './authoring-ui'
 import { exercisesCount, lessonChanged, lessonsCount, unitChanged } from './course-outline'
@@ -87,15 +89,19 @@ export function UnitAccessSwitch({
 
 export function CourseTree(props: Props) {
   const { course, pending, selected, onSelect, onFocusUnit, onAccess, onOrder } = props
+  const narrow = useMediaQuery(NARROW_SCREEN)
   const [search, setSearch] = useState('')
   const [filter, setFilter] = useState<Filter>('all')
   const [openUnits, setOpenUnits] = useState<ReadonlyMap<string, boolean>>(new Map())
   const [chosenModule, setChosenModule] = useState<string>()
-  const modules: TabItem<string>[] = course.draft.modules.map(({ id, title }) => ({
-    id,
-    label: title,
-    count: course.units.filter((unit) => unit.draft.moduleId === id).length,
+  const modules: TabItem<string>[] = course.draft.modules.map((module) => ({
+    id: module.id,
+    label: (isLevel(module) && module.level) || module.title,
+    title: module.title,
+    count: course.units.filter((unit) => unit.draft.moduleId === module.id).length,
   }))
+  const allLevels = course.draft.modules.every(isLevel)
+  const hasLevels = course.draft.modules.some(isLevel)
   const moduleIds = new Set(modules.map(({ id }) => id))
   const unitModule = (unit: UnitRow) =>
     unit.draft.moduleId && moduleIds.has(unit.draft.moduleId) ? unit.draft.moduleId : ungrouped
@@ -362,12 +368,27 @@ export function CourseTree(props: Props) {
           }}
         />
       </div>
-      {course.draft.modules.length ? (
+      {course.draft.modules.length > 0 && narrow && (
+        <Select
+          className={styles.moduleSelect}
+          label={allLevels ? 'Уровень' : hasLevels ? 'Уровень или модуль' : 'Модуль'}
+          value={module}
+          onChange={(event) => setChosenModule(event.target.value)}
+        >
+          {modules.map(({ id, label, title, count }) => (
+            <option key={id} value={id}>
+              {title && !title.includes(label) ? `${label} — ${title}` : (title ?? label)} · {count}
+            </option>
+          ))}
+        </Select>
+      )}
+      {course.draft.modules.length > 0 && !narrow ? (
         <Tabs
           className={styles.moduleTabs}
-          label="Уровни и модули"
+          label={allLevels ? 'Уровни' : hasLevels ? 'Уровни и модули' : 'Модули'}
           items={modules}
           value={module}
+          wrap
           panelFocusable={false}
           onChange={setChosenModule}
         >

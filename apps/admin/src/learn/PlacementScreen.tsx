@@ -1,41 +1,85 @@
-import { LearnPlacementDraft } from '@averra/schema'
+import {
+  LearnLevel,
+  LearnPlacementDraft,
+  LearnPlacementSkill,
+  learnPlacementSkillLabels,
+} from '@averra/schema'
 import { useSuspenseQuery } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { stableJson } from '../editor/draft-state'
 import { ApiRequestError } from '../errors'
-import { SchemaForm } from '../forms/SchemaForm'
+import { countRu } from '../format/plural'
 import { canManageCourses } from '../permissions'
 import { siteQuery } from '../queries'
 import { Button } from '../ui/Button'
-import { EmptyState } from '../ui/EmptyState'
+import { Select, TextInput } from '../ui/Field'
 import { InlineAlert } from '../ui/InlineAlert'
 import { PageHeader } from '../ui/PageHeader'
 import { FormActions, Screen } from '../ui/Screen'
+import { StatusPill } from '../ui/StatusPill'
+import { NARROW_SCREEN, useMediaQuery } from '../ui/use-media-query'
 import { usePageTitle } from '../ui/use-page-title'
 import { useSiteId } from '../use-site'
 import styles from './Authoring.module.scss'
 import { LearnStatus, LearnWriteError, useLearnUnsaved } from './authoring-ui'
 import { courseApi, courseQuery, placementQuery, useLearnWrite } from './learn-api'
-import { errorsUnder, placementQuestionFields } from './lesson-catalog'
+import { errorsUnder } from './lesson-catalog'
 import { PlacementBankSummary } from './PlacementBankSummary'
+import { PlacementQuestionEditor } from './PlacementQuestionEditor'
 
 type Question = Record<string, unknown> & { id: string }
+const noFilters = { query: '', skill: '', level: '', topic: '' }
+type Filters = typeof noFilters
+
+const topicOf = (question: Question) =>
+  typeof question.topic === 'string' ? question.topic.trim() : ''
+const searchText = (text: string) => text.trim().toLocaleLowerCase('ru')
+
+function matches(question: Question, { query, skill, level, topic }: Filters) {
+  const prompt = typeof question.prompt === 'string' ? question.prompt : ''
+  return (
+    searchText(prompt).includes(searchText(query)) &&
+    (!skill || question.skill === skill) &&
+    (!level || question.level === level) &&
+    (!topic || topicOf(question) === topic)
+  )
+}
 
 export function PlacementScreen({ slug }: { slug: string }) {
-  usePageTitle('Банк вопросов теста уровня')
+  usePageTitle('Тест уровня')
   const siteId = useSiteId()
   const { data: site } = useSuspenseQuery(siteQuery(siteId))
   const { data: course } = useSuspenseQuery(courseQuery(siteId, slug))
   const { data: bank } = useSuspenseQuery(placementQuery(siteId, slug))
   const [edits, setEdits] = useState<Question[]>()
   const [selected, setSelected] = useState<string>()
+  const [filters, setFilters] = useState(noFilters)
   const [showErrors, setShowErrors] = useState(false)
+  const narrow = useMediaQuery(NARROW_SCREEN)
+  const editorHeading = useRef<HTMLHeadingElement>(null)
   const write = useLearnWrite(siteId)
   const original = bank?.draft ?? []
   const questions = edits ?? original
-  const position = questions.findIndex(({ id }) => id === selected)
+  const visible = questions.flatMap((question, index) =>
+    matches(question, filters) ? [{ question, index }] : [],
+  )
+  const selectedIndex = questions.findIndex(({ id }) => id === selected)
+  const position = selectedIndex >= 0 ? selectedIndex : (visible[0]?.index ?? -1)
   const question = questions[position]
+  const filtering = Object.values(filters).some(Boolean)
+  const parts = LearnPlacementSkill.options.filter((skill) =>
+    questions.some((question) => question.skill === skill),
+  )
+  const skills = LearnPlacementSkill.options.filter(
+    (skill) => filters.skill === skill || parts.includes(skill),
+  )
+  const levels = LearnLevel.options.filter(
+    (level) => filters.level === level || questions.some((question) => question.level === level),
+  )
+  const topics = [...new Set([...questions.map(topicOf), filters.topic].filter(Boolean))].sort(
+    (a, b) => a.localeCompare(b, 'ru'),
+  )
   const dirty = stableJson(questions) !== stableJson(original)
   const parsed = LearnPlacementDraft.safeParse({ questions })
   const issues = [
@@ -44,15 +88,24 @@ export function PlacementScreen({ slug }: { slug: string }) {
       : []),
     ...(write.error instanceof ApiRequestError ? write.error.issues : []),
   ]
-  const fields = { ...placementQuestionFields.properties }
-  if (question?.skill !== 'listening') delete fields.audio
   useLearnUnsaved(dirty)
+
+  function applyFilters(next: Filters) {
+    setFilters(next)
+    setSelected(question && matches(question, next) ? question.id : undefined)
+  }
+
+  function openQuestion(id: string) {
+    setSelected(id)
+    if (narrow) requestAnimationFrame(() => editorHeading.current?.focus())
+  }
 
   function add() {
     const id = `question-${crypto.randomUUID()}`
     const next = { id, level: 'A1', skill: 'grammar', prompt: '', options: ['', '', ''], answer: 0 }
     setEdits([...questions, next])
-    setSelected(id)
+    openQuestion(id)
+    setFilters(noFilters)
     setShowErrors(false)
     write.reset()
   }
@@ -61,6 +114,8 @@ export function PlacementScreen({ slug }: { slug: string }) {
     if (!question) return
     const next: Question = { ...value, id: question.id }
     if (value.skill !== 'listening') delete next.audio
+    // Правка темы или текста не должна переключать редактор, если вопрос вышел из фильтра.
+    setSelected(question.id)
     setEdits(questions.toSpliced(position, 1, next))
     write.reset()
   }
@@ -69,7 +124,8 @@ export function PlacementScreen({ slug }: { slug: string }) {
     if (!parsed.success) {
       setShowErrors(true)
       const firstIndex = parsed.error.issues[0]?.path[1]
-      if (typeof firstIndex === 'number') setSelected(questions[firstIndex]?.id)
+      const invalid = typeof firstIndex === 'number' ? questions[firstIndex] : undefined
+      if (invalid) openQuestion(invalid.id)
       return
     }
     write.mutate(() => courseApi.placement.$put({ param: { siteId, slug }, json: parsed.data }), {
@@ -83,17 +139,33 @@ export function PlacementScreen({ slug }: { slug: string }) {
   const manage = canManageCourses(site.access)
   return (
     <Screen>
-      <Link to="/courses/$slug" params={{ slug }}>
-        К оглавлению курса
-      </Link>
+      <nav aria-label="Путь" className={styles.breadcrumb}>
+        <Link to="/courses">Курсы</Link>
+        <span aria-hidden="true">/</span>
+        <Link to="/courses/$slug" params={{ slug }}>
+          {course.draft.title}
+        </Link>
+        <span aria-hidden="true">/</span>
+        <span aria-current="page">Тест уровня</span>
+      </nav>
       <PageHeader
-        title="Банк вопросов теста уровня"
-        eyebrow={course.draft.title}
+        title="Тест уровня"
         meta={
-          <LearnStatus
-            published={Boolean(bank?.published)}
-            changed={stableJson(original) !== stableJson(bank?.published ?? [])}
-          />
+          <div className={styles.toolbar}>
+            <span>{countRu(questions.length, ['вопрос', 'вопроса', 'вопросов'])}</span>
+            <span>{countRu(parts.length, ['часть', 'части', 'частей'])}</span>
+            <LearnStatus
+              published={Boolean(bank?.published)}
+              changed={stableJson(original) !== stableJson(bank?.published ?? [])}
+            />
+          </div>
+        }
+        actions={
+          manage && (
+            <Button icon="plus" disabled={write.isPending} onClick={add}>
+              Вопрос
+            </Button>
+          )
         }
       />
       {manage ? (
@@ -102,7 +174,6 @@ export function PlacementScreen({ slug }: { slug: string }) {
             Чтобы обновить тест для учеников, сохраните банк и опубликуйте курс. Пустой банк
             скрывает тест.
           </p>
-          <PlacementBankSummary questions={questions} />
           {showErrors && !parsed.success && (
             <InlineAlert tone="danger" live>
               Исправьте поля вопросов.
@@ -116,34 +187,112 @@ export function PlacementScreen({ slug }: { slug: string }) {
           )}
           <fieldset disabled={write.isPending} className={styles.editor}>
             <legend className="visually-hidden">Редактор вопросов</legend>
-            <div className={styles.inspector}>
-              <ol className={styles.questionList} aria-label="Вопросы теста уровня">
-                {questions.map(({ id, prompt, level }, index) => (
-                  <li key={id}>
-                    <Button
-                      size="small"
-                      aria-pressed={selected === id}
-                      onClick={() => setSelected(id)}
-                    >
-                      {typeof level === 'string' ? `${level} · ` : ''}
-                      {typeof prompt === 'string' && prompt ? prompt : `Вопрос ${index + 1}`}
-                    </Button>
-                  </li>
-                ))}
-              </ol>
-              <FormActions>
-                <Button icon="plus" onClick={add}>
-                  Добавить вопрос
+            <section className={styles.inspector} aria-label="Вопросы">
+              <div className={styles.questionHeading}>
+                <h2>Вопросы</h2>
+                <p role="status">
+                  Найдено {visible.length} из {questions.length}
+                </p>
+              </div>
+              <TextInput
+                label="Поиск по тексту вопроса"
+                type="search"
+                icon="search"
+                value={filters.query}
+                onChange={(event) => applyFilters({ ...filters, query: event.target.value })}
+              />
+              <div className={styles.questionFilters}>
+                <Select
+                  label="Часть"
+                  value={filters.skill}
+                  onChange={(event) => applyFilters({ ...filters, skill: event.target.value })}
+                >
+                  <option value="">Все части</option>
+                  {skills.map((skill) => (
+                    <option key={skill} value={skill}>
+                      {learnPlacementSkillLabels[skill]}
+                    </option>
+                  ))}
+                </Select>
+                <Select
+                  label="Уровень"
+                  value={filters.level}
+                  onChange={(event) => applyFilters({ ...filters, level: event.target.value })}
+                >
+                  <option value="">Все уровни</option>
+                  {levels.map((level) => (
+                    <option key={level} value={level}>
+                      {level}
+                    </option>
+                  ))}
+                </Select>
+                <Select
+                  label="Тема"
+                  value={filters.topic}
+                  onChange={(event) => applyFilters({ ...filters, topic: event.target.value })}
+                >
+                  <option value="">Все темы</option>
+                  {topics.map((topic) => (
+                    <option key={topic} value={topic}>
+                      {topic}
+                    </option>
+                  ))}
+                </Select>
+                <Button
+                  variant="ghost"
+                  disabled={!filtering}
+                  onClick={() => applyFilters(noFilters)}
+                >
+                  Сбросить
                 </Button>
-              </FormActions>
-            </div>
+              </div>
+              {visible.length > 0 ? (
+                <ol className={styles.questionList} aria-label="Вопросы теста уровня">
+                  {visible.map(({ question: item, index }) => {
+                    const prompt =
+                      typeof item.prompt === 'string' && item.prompt.trim()
+                        ? item.prompt
+                        : `Вопрос ${index + 1}`
+                    const skill = LearnPlacementSkill.safeParse(item.skill).data
+                    const meta = [skill && learnPlacementSkillLabels[skill], topicOf(item)]
+                      .filter(Boolean)
+                      .join(' · ')
+                    return (
+                      <li key={item.id}>
+                        <Button
+                          className={styles.questionRow}
+                          variant="ghost"
+                          aria-pressed={question?.id === item.id}
+                          onClick={() => openQuestion(item.id)}
+                        >
+                          {typeof item.level === 'string' && (
+                            <StatusPill tone="neutral">{item.level}</StatusPill>
+                          )}
+                          <span className={styles.questionText}>
+                            <span className={styles.questionClip} title={prompt}>
+                              {prompt}
+                            </span>
+                            {meta && <span className={styles.questionMeta}>{meta}</span>}
+                          </span>
+                        </Button>
+                      </li>
+                    )
+                  })}
+                </ol>
+              ) : (
+                <p className={styles.questionMeta}>
+                  {filtering ? 'По этим фильтрам вопросов нет.' : 'Вопросов пока нет.'}
+                </p>
+              )}
+            </section>
             {question ? (
               <div className={styles.inspector}>
-                <h2>Вопрос {position + 1}</h2>
-                <SchemaForm
+                <h2 ref={editorHeading} tabIndex={-1} className={styles.editorHeading}>
+                  Вопрос {position + 1}
+                </h2>
+                <PlacementQuestionEditor
                   key={question.id}
-                  schema={{ ...placementQuestionFields, properties: fields }}
-                  value={question}
+                  question={question}
                   errors={errorsUnder(issues, `questions.${position}.`)}
                   onChange={update}
                 />
@@ -152,7 +301,7 @@ export function PlacementScreen({ slug }: { slug: string }) {
                     icon="trash"
                     onClick={() => {
                       setEdits(questions.toSpliced(position, 1))
-                      setSelected((questions[position + 1] ?? questions[position - 1])?.id)
+                      setSelected(undefined)
                       write.reset()
                     }}
                   >
@@ -160,18 +309,14 @@ export function PlacementScreen({ slug }: { slug: string }) {
                   </Button>
                 </FormActions>
               </div>
-            ) : (
-              <EmptyState
-                title={questions.length ? 'Выберите вопрос' : 'Вопросов пока нет'}
-                icon="book"
-              />
-            )}
+            ) : null}
           </fieldset>
           <FormActions>
             <Button variant="primary" disabled={!dirty} loading={write.isPending} onClick={save}>
               Сохранить черновик
             </Button>
           </FormActions>
+          <PlacementBankSummary questions={questions} />
         </>
       ) : (
         <InlineAlert tone="info">

@@ -161,6 +161,11 @@
     background: var(--color-surface);
   }
 
+  .caption {
+    display: block;
+    width: 100%;
+  }
+
   .table {
     min-width: 0;
 
