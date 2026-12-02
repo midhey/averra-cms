@@ -140,8 +140,34 @@ describe('чтение Learn', () => {
       .where(and(eq(learnLessons.courseId, course.id), eq(learnLessons.key, 'draft')))
     await db
       .update(learnLessons)
-      .set({ draft: { title: 'Новый заголовок урока', blocks: [] } })
+      .set({
+        draft: {
+          title: 'Новый заголовок урока',
+          blocks: [
+            {
+              id: 'words',
+              type: 'vocabulary',
+              props: { items: [{ word: 'draft word', translation: 'Слово из черновика' }] },
+            },
+          ],
+        },
+      })
       .where(and(eq(learnLessons.courseId, course.id), eq(learnLessons.key, 'free')))
+    await db
+      .update(learnLessons)
+      .set({
+        published: {
+          title: titleOf('locked'),
+          blocks: [
+            {
+              id: 'words',
+              type: 'vocabulary',
+              props: { items: [{ word: 'secret word', translation: 'Слово закрытого урока' }] },
+            },
+          ],
+        },
+      })
+      .where(and(eq(learnLessons.courseId, course.id), eq(learnLessons.key, 'locked')))
     await db
       .update(learnPlacement)
       .set({ draft: bank.map((question) => ({ ...question, id: 'draft-bank' })) })
@@ -155,6 +181,7 @@ describe('чтение Learn', () => {
         slug: 'english',
         title: 'Английский',
         hasPlacement: true,
+        hasVocabulary: true,
         cabinetIntro: 'Языковая практика',
         cabinetResume: 'Возвращаемся к урокам',
         units: [
@@ -174,7 +201,7 @@ describe('чтение Learn', () => {
           },
         ],
       },
-      { slug: 'hidden-course', title: 'Английский', hasPlacement: true },
+      { slug: 'hidden-course', title: 'Английский', hasPlacement: true, hasVocabulary: false },
     ])
     const outline = await app.request(`${publicCourses}/english`)
     expect(outline.status).toBe(200)
@@ -182,6 +209,7 @@ describe('чтение Learn', () => {
     expect(tree).toMatchObject({
       title: 'Английский',
       hasPlacement: true,
+      hasVocabulary: true,
       units: [
         {
           id: 'open-unit',
@@ -201,7 +229,9 @@ describe('чтение Learn', () => {
         },
       ],
     })
-    expect(JSON.stringify(tree)).not.toMatch(/Новый заголовок|Тело|blocks|draft|content/)
+    expect(JSON.stringify(tree)).not.toMatch(
+      /Новый заголовок|Тело|blocks|draft|content|secret word/,
+    )
     await db.update(pages).set({ published: landingPage }).where(eq(pages.siteId, demoSiteId))
     for (const path of ['/api/site/snapshot', `/api/sites/${demoSiteId}/snapshot`]) {
       const response = await app.request(path)
@@ -250,6 +280,13 @@ describe('чтение Learn', () => {
     expect((await app.request(`${publicCourses}/english`, { method: 'HEAD' })).status).toBe(200)
     expect((await app.request(`${publicCourses}/english`, { method: 'POST' })).status).toBe(401)
     expect((await app.request(`${publicCourses.replace('/courses', '')}/other`)).status).toBe(401)
+    await db
+      .update(learnLessons)
+      .set({ published: null })
+      .where(and(eq(learnLessons.courseId, course.id), eq(learnLessons.key, 'locked')))
+    expect(await (await app.request(`${publicCourses}/english`)).json()).toMatchObject({
+      hasVocabulary: false,
+    })
     await db.update(learnCourses).set({ published: null }).where(eq(learnCourses.id, course.id))
     const takenDown = await app.request('/api/site/snapshot')
     expect(await takenDown.json()).toMatchObject({ learn: { courses: [] } })

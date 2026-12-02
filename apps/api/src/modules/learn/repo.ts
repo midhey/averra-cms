@@ -31,6 +31,10 @@ const hasPlacement = isNotNull(learnPlacement.published).mapWith(Boolean)
 export const effectiveLessonAccess = sql<LearnAccess>`coalesce(${learnLessons.access}, ${learnUnits.access})`
 const publishedTitle = sql<string>`${learnLessons.published}->>'title'`
 const publishedTopic = sql<string | null>`${learnLessons.published}->>'topic'`
+const hasVocabulary =
+  sql<boolean>`${learnLessons.published}->'blocks' @> '[{"type":"vocabulary"}]'::jsonb`.mapWith(
+    Boolean,
+  )
 
 export function draftLessonAccess({
   access,
@@ -107,6 +111,7 @@ export function learnRepo(db: Db) {
         lessonId: learnLessons.key,
         title: publishedTitle,
         topic: publishedTopic,
+        hasVocabulary,
         access: effectiveLessonAccess,
         granted: hasGrant(studentId, now),
       })
@@ -138,7 +143,13 @@ export function learnRepo(db: Db) {
       let course = courses.get(row.slug)
       if (!course) {
         course = {
-          outline: { slug: row.slug, ...row.published, hasPlacement: row.hasPlacement, units: [] },
+          outline: {
+            slug: row.slug,
+            ...row.published,
+            hasPlacement: row.hasPlacement,
+            hasVocabulary: false,
+            units: [],
+          },
           units: new Map(),
         }
         courses.set(row.slug, course)
@@ -151,6 +162,7 @@ export function learnRepo(db: Db) {
         course.outline.units.push(unit)
       }
       if (row.lessonId) {
+        if (row.hasVocabulary) course.outline.hasVocabulary = true
         unit.lessons.push({
           id: row.lessonId,
           title: row.title,
