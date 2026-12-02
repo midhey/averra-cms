@@ -1,16 +1,6 @@
 @use "@averra/ui" as ui;
 
-.layout {
-  display: grid;
-  align-items: start;
-  gap: var(--space-4);
-
-  @include ui.breakpoint(medium) {
-    grid-template-columns: 3fr 2fr;
-  }
-}
-
-.sidebar, .card, .options {
+.layout, .card, .options, .checkout {
   display: grid;
   gap: var(--space-3);
 }
@@ -18,29 +8,17 @@
 .card {
   min-inline-size: 0;
   padding: clamp(1rem, 3vw, 2rem);
-  border: 1px solid var(--color-border);
+  border: 2px solid var(--color-accent);
   border-radius: var(--radius);
   background: var(--color-surface);
 
-  h1 { font-size: var(--text-2xl); }
   h2 { font-size: var(--text-xl); }
 }
 
-.heading, .option {
+.option {
   display: flex;
   align-items: center;
   gap: var(--space-3);
-}
-
-.lock, .account { background: var(--learn-wash); }
-
-.lock {
-  display: grid;
-  flex: none;
-  inline-size: 3rem;
-  block-size: 3rem;
-  place-items: center;
-  border-radius: var(--radius);
 }
 
 .options {
@@ -52,7 +30,7 @@
   legend { margin-block-end: var(--space-2); }
 }
 
-.option, .account, .testMode {
+.option, .testMode {
   padding: var(--space-3);
   border-radius: var(--radius);
 }
@@ -62,8 +40,8 @@
   gap: var(--space-2);
   align-items: center;
   border: 1px solid var(--color-border);
-  color: var(--color-text);
-  background: var(--learn-wash);
+  color: var(--learn-note-ink);
+  background: var(--color-surface);
 
   svg { flex: none; }
 }
@@ -85,4 +63,66 @@
   font-size: var(--text-sm);
   color: var(--color-muted);
 }
-.units { padding-inline-start: var(--space-4); }
+
+.scope {
+  display: grid;
+  gap: var(--space-2);
+  padding: 0;
+  list-style: none;
+
+  li {
+    display: flex;
+    align-items: baseline;
+    gap: var(--space-2);
+  }
+
+  svg {
+    flex: none;
+    align-self: start;
+    margin-block-start: var(--space-1);
+    color: var(--learn-accent-ink);
+  }
+}
+
+.details {
+  font-size: var(--text-sm);
+
+  summary {
+    align-content: center;
+    min-block-size: 2.75rem;
+    color: var(--learn-accent-ink);
+    font-weight: 650;
+    cursor: pointer;
+  }
+
+  > div { margin-block-start: var(--space-2); }
+  ul { padding-inline-start: var(--space-4); }
+}
+
+.price {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding-block-start: var(--space-2);
+  border-block-start: 1px solid var(--color-border);
+  color: var(--color-muted);
+
+  strong {
+    color: var(--color-text);
+    font-family: var(--font-heading);
+    font-size: var(--text-xl);
+    white-space: nowrap;
+  }
+}
+
+.checkout {
+  gap: var(--space-2);
+
+  @include ui.breakpoint-down(small) {
+    > :is(a, button) {
+      inline-size: 100%;
+      justify-content: center;
+    }
+  }
+}

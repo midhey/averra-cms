@@ -5,7 +5,7 @@ import { cardKey, type Grade, newCard, review } from './srs'
 import type { CourseProgress, PlacementResult, SrsCard, StudentState } from './state-schema'
 
 export const passScore = learnPassScore
-const xp = { exercise: 2, lesson: 10, perfect: 5, test: 20, review: 1 }
+export const xp = { exercise: 2, lesson: 10, replay: 5, perfect: 5, test: 20, review: 1 } as const
 const emptyCourse: CourseProgress = { lessons: {}, certificates: {}, placement: null }
 
 type CourseModule = CourseOutline['modules'][number]
@@ -25,6 +25,10 @@ export function lessonAttempt(lessons: CourseProgress['lessons'], id: string) {
 export function isLevel(module: CourseModule) {
   // У треков EnglishBook поле level задаёт рекомендацию, а ключ не является уровнем CEFR.
   return module.level !== undefined && module.id === module.level.toLowerCase()
+}
+
+export function courseHasVocabulary(course: Pick<CourseOutline, 'hasVocabulary' | 'exerciseSets'>) {
+  return course.hasVocabulary ?? course.exerciseSets.includes('language')
 }
 
 export function lessonsProgress(lessons: LessonEntry[], progress: CourseProgress) {
@@ -85,6 +89,7 @@ type Achievement = {
   id: string
   title: string
   description: string
+  feature?: 'placement' | 'vocabulary' | 'levels'
   earned: (s: StudentState) => boolean
 }
 const completedLessons = (state: StudentState) =>
@@ -95,6 +100,7 @@ export const achievements: Achievement[] = [
     id: 'placement',
     title: 'Точка отсчёта',
     description: 'Пройти тест уровня',
+    feature: 'placement',
     earned: (s) => Object.values(s.courses).some((course) => course.placement),
   },
   {
@@ -131,18 +137,21 @@ export const achievements: Achievement[] = [
     id: 'words-50',
     title: 'Полсотни слов',
     description: 'Собрать 50 слов в словаре',
+    feature: 'vocabulary',
     earned: (s) => Object.keys(s.vocab).length >= 50,
   },
   {
     id: 'reviews',
     title: 'Повторение — мать учения',
     description: 'Довести 20 слов до интервала в неделю',
+    feature: 'vocabulary',
     earned: (s) => Object.values(s.vocab).filter((card) => card.interval >= 7).length >= 20,
   },
   {
     id: 'level',
     title: 'Уровень взят',
     description: 'Пройти все уроки уровня',
+    feature: 'levels',
     earned: (s) =>
       Object.values(s.courses).some((course) => Object.keys(course.certificates).length > 0),
   },
@@ -222,7 +231,7 @@ export function completeLesson(
   }
   const earnedXp =
     attempt.correct * xp.exercise +
-    (previous ? xp.lesson / 2 : xp.lesson) +
+    (previous ? xp.replay : xp.lesson) +
     (attempt.score === 1 ? xp.perfect : 0)
   const courses = { ...state.courses, [outline.slug]: updated }
   return unlock(addXp({ ...state, courses, vocab }, earnedXp, today), today)

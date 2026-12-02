@@ -26,35 +26,43 @@ export function VocabPage() {
     <>
       <header className={styles.hero}>
         <h1>Мой словарь</h1>
-        <p>
-          Слова из завершённых уроков появляются здесь. От твоей оценки зависит, когда карточка
-          вернётся на повторение.
-        </p>
-        <dl className={styles.stats}>
-          <div>
-            <dt>Слов в словаре</dt>
-            <dd>{cards.length}</dd>
-          </div>
-          <div>
-            <dt>К повторению</dt>
-            <dd>{queue.length}</dd>
-          </div>
-          <div>
-            <dt>Выучено</dt>
-            <dd>{cards.filter(([, card]) => card.interval >= 21).length}</dd>
-          </div>
-        </dl>
-        <div className={styles.row}>
-          <button
-            className={styles.primary}
-            type="button"
-            disabled={!queue.length}
-            onClick={() => setIds(queue.map(([id]) => id))}
-          >
-            Повторить слова
-          </button>
-          {!cards.length && <LearnLink to="/">К урокам</LearnLink>}
-        </div>
+        {cards.length === 0 ? (
+          <>
+            <p>Пока пусто. Слова появятся здесь после завершения уроков со словарём.</p>
+            <LearnLink to="/" className={styles.primary}>
+              К урокам
+            </LearnLink>
+          </>
+        ) : (
+          <>
+            <p>От твоей оценки зависит, когда карточка вернётся на повторение.</p>
+            <dl className={styles.stats}>
+              <div>
+                <dt>Слов в словаре</dt>
+                <dd>{cards.length}</dd>
+              </div>
+              <div>
+                <dt>К повторению</dt>
+                <dd>{queue.length}</dd>
+              </div>
+              <div>
+                <dt>Выучено</dt>
+                <dd>{cards.filter(([, card]) => card.interval >= 21).length}</dd>
+              </div>
+            </dl>
+            {queue.length > 0 ? (
+              <button
+                className={styles.primary}
+                type="button"
+                onClick={() => setIds(queue.map(([id]) => id))}
+              >
+                Повторить слова
+              </button>
+            ) : (
+              <p>На сегодня все слова повторены.</p>
+            )}
+          </>
+        )}
       </header>
       <AddWord />
       {cards.length > 0 && (

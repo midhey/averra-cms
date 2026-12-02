@@ -63,14 +63,14 @@
   line-height: 1.2;
 }
 
-.toc,
+.desktopToc,
 .practiceHeader,
 button.practiceStart,
 button.practiceNext {
   display: none;
 }
 
-.toc {
+.desktopToc {
   position: sticky;
   inset-block-start: 1rem;
   max-block-size: calc(100dvh - 2rem);
@@ -86,6 +86,68 @@ button.practiceNext {
     letter-spacing: 0.06em;
     text-transform: uppercase;
   }
+}
+
+.mobileToc {
+  position: sticky;
+  z-index: 2;
+  inset-block-start: var(--space-2, 0.5rem);
+  max-block-size: min(65dvh, 24rem);
+  overflow: auto;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  background: var(--color-surface);
+
+  > summary {
+    display: flex;
+    min-block-size: 2.75rem;
+    align-items: center;
+    gap: var(--space-2, 0.5rem);
+    padding: var(--space-2, 0.5rem) var(--space-3, 0.75rem);
+    font-weight: 700;
+    cursor: pointer;
+
+    &::before {
+      flex: none;
+      inline-size: 0.45em;
+      block-size: 0.45em;
+      border-block-end: 0.12em solid currentcolor;
+      border-inline-end: 0.12em solid currentcolor;
+      transform: rotate(-45deg);
+      content: "";
+    }
+
+    &::-webkit-details-marker {
+      display: none;
+    }
+  }
+
+  &[open] > summary::before {
+    transform: rotate(45deg);
+  }
+  & > summary:focus-visible {
+    outline-offset: -0.2rem;
+  }
+
+  .toc {
+    display: grid;
+    gap: var(--space-1, 0.25rem);
+    padding: 0 var(--space-2, 0.5rem) var(--space-2, 0.5rem);
+  }
+}
+
+.tocTitle {
+  flex: 1;
+  min-inline-size: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tocCount {
+  color: var(--color-muted);
+  font-size: var(--text-sm, 0.875rem);
+  white-space: nowrap;
 }
 
 .toc a {
@@ -116,7 +178,11 @@ button.practiceNext {
     gap: clamp(2rem, 4vw, 3.5rem);
   }
 
-  .toc {
+  .mobileToc {
+    display: none;
+  }
+
+  .desktopToc {
     display: grid;
     gap: var(--space-1, 0.25rem);
   }
@@ -127,6 +193,12 @@ button.practiceNext {
 .exercise {
   min-inline-size: 0;
   scroll-margin-block-start: var(--space-4, 1rem);
+}
+
+@media (width < 64rem) {
+  .player[data-study] :is(.material, .practice) {
+    scroll-margin-block-start: 4.5rem;
+  }
 }
 
 .lesson a {
@@ -522,7 +594,14 @@ button.practiceNext {
   }
 
   .player[data-learn-practice]
-    :is(.topic, .material, .practice:not([data-current]), .practice h2, .practiceStart) {
+    :is(
+      .mobileToc,
+      .topic,
+      .material,
+      .practice:not([data-current]),
+      .practice h2,
+      .practiceStart
+    ) {
     display: none;
   }
 

@@ -13,8 +13,7 @@ import { lessonBlockTitle } from './LessonOutline'
 
 export type PreviewRequest = { id: string; focus?: boolean }
 
-type PreviewProps = {
-  lesson: LessonPlayerProps['lesson']
+type PreviewProps = Pick<LessonPlayerProps, 'lesson' | 'study'> & {
   theme?: Theme | undefined
   editing?: {
     selected?: string | undefined
@@ -26,7 +25,7 @@ type PreviewProps = {
   }
 }
 
-export function LessonPreview({ lesson, theme = defaultTheme, editing }: PreviewProps) {
+export function LessonPreview({ lesson, study, theme = defaultTheme, editing }: PreviewProps) {
   const [width, setWidth] = useState<'desktop' | 'phone'>('desktop')
   const controls = useRef(new Map<string, HTMLButtonElement>())
   const request = editing?.request
@@ -105,7 +104,7 @@ export function LessonPreview({ lesson, theme = defaultTheme, editing }: Preview
           data-frame-width={editing ? width : undefined}
         >
           <style>{css}</style>
-          <LessonPlayer lesson={lesson} wrapBlock={wrapBlock} titleLevel={2} />
+          <LessonPlayer lesson={lesson} study={study} wrapBlock={wrapBlock} titleLevel={2} />
         </div>
       </div>
     </>

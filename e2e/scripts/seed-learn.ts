@@ -23,7 +23,24 @@ try {
     content: {
       title: 'Английский для начинающих',
       description: 'Уроки для проверки кабинета.',
-      modules: [{ id: 'a1', title: 'Уровень A1', description: '', level: 'A1' }],
+      modules: [
+        {
+          id: 'a1',
+          title: 'Уровень A1',
+          description: 'Первые фразы для общения.',
+          level: 'A1',
+        },
+        {
+          id: 'a2',
+          title: 'A2 — Элементарный',
+          description: 'Уроки о городе и повседневных делах.',
+          level: 'A2',
+        },
+        { id: 'b1', title: 'B1 — Средний', description: '', level: 'B1' },
+        { id: 'b2', title: 'B2 — Выше среднего', description: '', level: 'B2' },
+        { id: 'c1', title: 'C1 — Продвинутый', description: '', level: 'C1' },
+        { id: 'c2', title: 'C2 — В совершенстве', description: '', level: 'C2' },
+      ],
       tutorFormPath: '/learn-demo/#course-form',
     },
     units: [
@@ -48,6 +65,17 @@ try {
                   id: 'samples',
                   type: 'examples',
                   props: { items: [['I am at home.', 'Я дома.']] },
+                },
+                {
+                  id: 'dialogue',
+                  type: 'dialogue',
+                  props: {
+                    title: 'Первый день',
+                    lines: [
+                      { speaker: 'Anna', text: 'Hello!', translation: 'Привет!' },
+                      { speaker: 'Sam', text: 'Hi, Anna!', translation: 'Привет, Анна!' },
+                    ],
+                  },
                 },
                 {
                   id: 'words',
@@ -110,6 +138,11 @@ try {
           },
         ],
       },
+      {
+        id: 'city',
+        content: { title: 'Прогулка по городу', description: '', moduleId: 'a2' },
+        lessons: [{ id: 'street', content: { title: 'Как спросить дорогу', blocks: [] } }],
+      },
     ],
   })
   const placement = LearnPlacementBank.parse([
@@ -126,6 +159,66 @@ try {
     slug: 'e2e-placement',
     content: { title: 'Английский по навыкам', description: 'Тест из двух частей.' },
     units: [],
+  })
+  const photoCourse = LearnCourse.parse({
+    slug: 'e2e-photo',
+    content: {
+      title: 'Мобильная фотография',
+      description: 'Композиция и работа со светом.',
+      modules: [
+        { id: 'basics', title: 'Основы', description: 'Настройки камеры телефона.' },
+        { id: 'practice', title: 'Практика', description: 'Съёмка в вечернем городе.' },
+      ],
+    },
+    units: [
+      {
+        id: 'camera',
+        access: 'free',
+        content: { title: 'Камера телефона', description: '', moduleId: 'basics' },
+        lessons: [
+          {
+            id: 'focus',
+            content: {
+              title: 'Экспозиция и фокус',
+              blocks: [
+                {
+                  id: 'rule',
+                  type: 'theory',
+                  props: { text: 'Коснись объекта на экране, чтобы навести фокус.' },
+                },
+                {
+                  id: 'choice',
+                  type: 'exercise',
+                  props: {
+                    id: 'focus-choice',
+                    type: 'choice',
+                    prompt: 'Как навести фокус?',
+                    options: ['Коснуться объекта на экране', 'Включить вспышку'],
+                    answer: 0,
+                  },
+                },
+                { id: 'summary', type: 'summary', props: { items: ['Проверь резкость снимка.'] } },
+              ],
+            },
+          },
+        ],
+      },
+      {
+        id: 'outdoors',
+        content: { title: 'Съёмка на улице', description: '', moduleId: 'practice' },
+        lessons: [
+          {
+            id: 'evening',
+            content: {
+              title: 'Вечерний кадр',
+              blocks: [
+                { id: 'rule', type: 'theory', props: { text: 'Поставь телефон на опору.' } },
+              ],
+            },
+          },
+        ],
+      },
+    ],
   })
   const overviewCourse = LearnCourse.parse({
     slug: 'e2e-overview',
@@ -161,6 +254,7 @@ try {
   ])
   await importLearnCourses(db, demoSiteId, [
     { ...course, placement },
+    photoCourse,
     { ...placementCourse, placement: parts },
     overviewCourse,
   ])

@@ -15,8 +15,9 @@ export function addDays(day: string, days: number) {
   return new Date(timestamp(day) + days * dayMs).toISOString().slice(0, 10)
 }
 
-export function displayDate(day: string) {
-  return new Intl.DateTimeFormat('ru-RU', { dateStyle: 'long', timeZone: 'UTC' }).format(
-    timestamp(day),
-  )
+export function displayDate(
+  day: string,
+  options: Intl.DateTimeFormatOptions = { dateStyle: 'long' },
+) {
+  return new Intl.DateTimeFormat('ru-RU', { ...options, timeZone: 'UTC' }).format(timestamp(day))
 }

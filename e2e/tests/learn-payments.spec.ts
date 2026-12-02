@@ -62,10 +62,10 @@ for (const width of [390, 1366]) {
       expect(productId).toBeTruthy()
 
       await page.goto(course)
-      const locked = page.getByRole('link', { name: /Разговор в классе.*· Закрыт/ })
-      await expect(locked.getByText('· Закрыт')).toHaveCSS('white-space', 'nowrap')
-      await page.getByRole('link', { name: 'Выбрать доступ' }).click()
-      await expect(page.getByRole('heading', { name: 'Открыть доступ' })).toBeVisible()
+      const locked = page.getByRole('link', { name: /Разговор в классе.*закрыт/ })
+      await expect(locked.getByText('Урок 1 · закрыт')).toHaveCSS('white-space', 'nowrap')
+      await page.getByRole('link', { name: 'Открыть доступ', exact: true }).click()
+      await expect(page.getByRole('heading', { name: 'Разговор в классе', level: 1 })).toBeVisible()
       await expect(page.getByText('Тестовый режим оплаты: деньги не спишутся')).toBeVisible()
       await page.screenshot({ path: testInfo.outputPath(`test-checkout-${width}.png`) })
       if (width === 1366) {
@@ -142,7 +142,7 @@ for (const width of [390, 1366]) {
       await admin.getByRole('button', { name: 'Вернуть деньги', exact: true }).click()
       await expect(card.getByText('Возврат', { exact: true }).first()).toBeVisible()
       await page.goto(lesson)
-      await expect(page.getByRole('heading', { name: 'Открыть доступ' })).toBeVisible()
+      await expect(page.getByRole('heading', { name: 'Разговор в классе', level: 1 })).toBeVisible()
       await expect(page.getByText('Текст закрытого задания')).toHaveCount(0)
     } finally {
       await returning?.close()

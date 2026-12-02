@@ -181,7 +181,9 @@ test('прогресс ученика виден на втором устрой�
     await second.getByRole('link', { name: 'Открыть курс: Английский для начинающих' }).click()
     await expect(second.getByRole('link', { name: /Знакомство.*Пройден.*100%/ })).toBeVisible()
     await expect(
-      second.getByRole('article', { name: 'Разговорная практика' }).getByText('Закрыт'),
+      second
+        .getByRole('article', { name: 'Разговорная практика' })
+        .getByText('Закрыт', { exact: true }),
     ).toBeVisible()
     await second.goto('/learn.html/courses/e2e-english/lessons/locked')
     await expect(second.getByText('Урок откроется, когда преподаватель даст доступ.')).toBeVisible()
@@ -312,7 +314,7 @@ test('автор меняет правильный ответ из живого 
     await page.getByRole('link', { name: courseTitle, exact: true }).click()
     await page.reload()
     const closedUnit = page.getByRole('article', { name: unitTitle })
-    await expect(closedUnit.getByText('Закрыт')).toBeVisible()
+    await expect(closedUnit.getByText('Закрыт', { exact: true })).toBeVisible()
     await expect(closedUnit.getByText(lessonTitle, { exact: true })).toBeVisible()
     await page.goto(`/learn.html/courses/e2e-english/lessons/meeting-${suffix}`)
     await expect(page.getByText('Урок откроется, когда преподаватель даст доступ.')).toBeVisible()

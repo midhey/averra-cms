@@ -1,4 +1,4 @@
-import { formatLearnPrice, learnTerm } from '@averra/schema'
+import { countRu, formatLearnPrice, learnTerm } from '@averra/schema'
 import { useMutation } from '@tanstack/react-query'
 import { useId, useState } from 'react'
 import { Icon } from '../ui/Icon'
@@ -6,17 +6,20 @@ import { type CourseOutline, type CourseProducts, LearnRequestError, learnAccoun
 import styles from './learn.module.scss'
 import { LearnLink } from './navigation'
 import pay from './PurchasePanel.module.scss'
+import { isLevel } from './progress'
 import { useStudent } from './student-store'
 import { useLearnProfile } from './sync'
-import { LockIcon } from './View'
 
 type Unit = CourseOutline['units'][number]
+type Product = CourseProducts['items'][number]
+
+function coversUnit({ unitKey, moduleId }: Product, unit: Unit) {
+  return unitKey ? unitKey === unit.id : !moduleId || moduleId === unit.moduleId
+}
 
 export function offersForUnit(products: CourseProducts | undefined, unit: Unit) {
   if (!products?.offerUrl) return []
-  return products.items.filter(({ unitKey, moduleId }) =>
-    unitKey ? unitKey === unit.id : !moduleId || moduleId === unit.moduleId,
-  )
+  return products.items.filter((item) => coversUnit(item, unit))
 }
 
 export function PurchasePanel({
@@ -44,29 +47,17 @@ export function PurchasePanel({
       window.location.assign(confirmationUrl ?? returnUrl),
   })
   if (!product || !products.offerUrl) return null
-  const units = course.units.filter((unit) =>
-    product.unitKey
-      ? unit.id === product.unitKey
-      : !product.moduleId || unit.moduleId === product.moduleId,
-  )
-  const lessonCount = units.reduce((sum, unit) => sum + unit.lessons.length, 0)
   const next = `/courses/${course.slug}/lessons/${lessonId}`
+  const price = formatLearnPrice(product.priceKopecks)
   return (
     <div className={pay.layout} data-learn-reload-deferred={checkout.isPending || undefined}>
-      <section className={pay.card} aria-labelledby={id}>
-        <header className={pay.heading}>
-          <span className={pay.lock}>
-            <LockIcon />
-          </span>
-          <h1 id={id}>Открыть доступ</h1>
-        </header>
-        <p className={styles.muted}>Выбери, к какой части курса открыть доступ.</p>
-        {products.test && (
-          <p className={pay.testMode}>
-            <Icon name="warning" />
-            <strong>Тестовый режим оплаты: деньги не спишутся</strong>
-          </p>
-        )}
+      {products.test && (
+        <p className={pay.testMode} role="note">
+          <Icon name="warning" />
+          <strong>Тестовый режим оплаты: деньги не спишутся</strong>
+        </p>
+      )}
+      {items.length > 1 && (
         <fieldset className={pay.options}>
           <legend>Варианты доступа</legend>
           {items.map((item) => (
@@ -85,12 +76,41 @@ export function PurchasePanel({
                 <strong>{item.title}</strong>
                 <small>{learnTerm(item.durationDays)}</small>
               </span>
-              <strong>{formatLearnPrice(item.priceKopecks)}</strong>
             </label>
           ))}
         </fieldset>
+      )}
+      <section className={pay.card} aria-labelledby={id}>
+        <h2 id={id}>{product.title}</h2>
+        <IncludedMaterials course={course} product={product} unit={unit} />
+        <p className={pay.price}>
+          <span>Цена</span> <strong>{price}</strong>
+        </p>
+      </section>
+      {checkout.error && (
+        <p role="alert">
+          {checkout.error instanceof LearnRequestError
+            ? checkout.error.message
+            : 'Не удалось начать оплату. Попробуй ещё раз.'}
+        </p>
+      )}
+      <div className={pay.checkout}>
+        {studentId ? (
+          <button
+            className={styles.primary}
+            type="button"
+            disabled={checkout.isPending}
+            onClick={() => checkout.mutate(product.id)}
+          >
+            {checkout.isPending ? 'Открываем оплату…' : `Оплатить ${price}`}
+          </button>
+        ) : (
+          <LearnLink className={styles.primary} to="/login" search={{ next }}>
+            Войти, чтобы оплатить
+          </LearnLink>
+        )}
         {studentId && (
-          <p className={pay.account}>
+          <p className={pay.terms}>
             Доступ откроется{' '}
             {profile?.email ? (
               <>
@@ -102,61 +122,94 @@ export function PurchasePanel({
             после оплаты и будет доступен на других устройствах.
           </p>
         )}
-        {checkout.error && (
-          <p role="alert">
-            {checkout.error instanceof LearnRequestError
-              ? checkout.error.message
-              : 'Не удалось начать оплату. Попробуй ещё раз.'}
-          </p>
-        )}
-        {studentId ? (
-          <button
-            className={styles.primary}
-            type="button"
-            disabled={checkout.isPending}
-            onClick={() => checkout.mutate(product.id)}
-          >
-            {checkout.isPending
-              ? 'Открываем оплату…'
-              : `Оплатить ${formatLearnPrice(product.priceKopecks)}`}
-          </button>
-        ) : (
-          <LearnLink className={styles.primary} to="/login" search={{ next }}>
-            Войти, чтобы оплатить
-          </LearnLink>
-        )}
         <p className={pay.terms}>
-          Чек пришлёт преподаватель на почту. Оплачивая, ты принимаешь{' '}
+          Чек пришлёт продавец на почту. Оплачивая, ты принимаешь{' '}
           <a href={products.offerUrl} target="_blank" rel="noreferrer">
             условия оферты
           </a>
           .
         </p>
-      </section>
-      <aside className={pay.sidebar}>
-        <section className={pay.card} aria-labelledby={`${id}-inside`}>
-          <h2 id={`${id}-inside`}>Что входит</h2>
-          <p>
-            {product.unit ?? product.module ?? course.title} · уроков: {lessonCount}
-          </p>
-          {units.length > 0 && (
-            <ul className={pay.units}>
-              {units.slice(0, 3).map((entry) => (
-                <li key={entry.id}>{entry.title}</li>
-              ))}
-            </ul>
-          )}
-          {units.length > 3 && <p className={styles.muted}>Других юнитов: {units.length - 3}</p>}
-        </section>
-        {tutor && (
-          <section className={pay.card}>
-            <h2>Заниматься с преподавателем</h2>
-            <a className={styles.textAction} href={tutor}>
-              Записаться на занятие <Icon name="external" size={15} />
-            </a>
-          </section>
-        )}
-      </aside>
+      </div>
+      {tutor && (
+        <a className={styles.textAction} href={tutor}>
+          Записаться на занятие <Icon name="external" size={15} />
+        </a>
+      )}
     </div>
+  )
+}
+
+function IncludedMaterials({
+  course,
+  product,
+  unit,
+}: {
+  course: CourseOutline
+  product: Product
+  unit: Unit
+}) {
+  const units = course.units.filter((entry) => coversUnit(product, entry))
+  const groups = course.modules
+    .map((module) => ({ module, entries: units.filter(({ moduleId }) => moduleId === module.id) }))
+    .filter(({ entries }) => entries.length > 0)
+  const ungrouped = units.filter(
+    ({ moduleId }) => !groups.some(({ module }) => module.id === moduleId),
+  )
+  const levels = groups.filter(({ module }) => isLevel(module)).map(({ module }) => module.level)
+  const modules = groups
+    .filter(({ module }) => !isLevel(module))
+    .map(({ module }) => `«${module.title}»`)
+  const lessonCount = units.reduce((sum, entry) => sum + entry.lessons.length, 0)
+  const scope = [
+    levels.length > 0 && `${levels.length === 1 ? 'Уровень' : 'Уровни'} ${levels.join(', ')}`,
+    modules.length > 0 && `${modules.length === 1 ? 'Модуль' : 'Модули'} ${modules.join(', ')}`,
+    countRu(lessonCount, ['урок', 'урока', 'уроков']),
+  ]
+    .filter(Boolean)
+    .join(' · ')
+  return (
+    <>
+      <ul className={pay.scope} aria-label="Что входит">
+        <li>
+          <Icon name="check" /> {scope}
+        </li>
+        <li>
+          <Icon name="check" /> Включая этот урок и весь юнит «{unit.title}»
+        </li>
+        <li>
+          <Icon name="check" />
+          {product.durationDays === null
+            ? 'Бессрочный доступ'
+            : `Доступ на ${countRu(product.durationDays, ['день', 'дня', 'дней'])}`}
+        </li>
+      </ul>
+      <details className={pay.details}>
+        <summary>Юниты в доступе</summary>
+        {groups.map(({ module, entries }) => (
+          <div key={module.id}>
+            <strong>{module.title}</strong>
+            <IncludedUnits units={entries} />
+          </div>
+        ))}
+        {ungrouped.length > 0 && (
+          <div>
+            {groups.length > 0 && <strong>Юниты без модуля</strong>}
+            <IncludedUnits units={ungrouped} />
+          </div>
+        )}
+      </details>
+    </>
+  )
+}
+
+function IncludedUnits({ units }: { units: Unit[] }) {
+  return (
+    <ul>
+      {units.map(({ id, title, lessons }) => (
+        <li key={id}>
+          {title} · {countRu(lessons.length, ['урок', 'урока', 'уроков'])}
+        </li>
+      ))}
+    </ul>
   )
 }

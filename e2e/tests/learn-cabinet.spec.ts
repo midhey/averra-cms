@@ -1,0 +1,256 @@
+import { expect, type Page, type TestInfo, test } from '@playwright/test'
+import { urls } from '../urls'
+import { clientIp, separateClientIps } from './client-ip'
+import { completeLearnRegistration, enterLearnCode, requestLearnCode } from './learn-account'
+
+separateClientIps()
+
+const programs = [
+  {
+    slug: 'e2e-english',
+    title: 'Английский для начинающих',
+    vocabulary: true,
+    tabs: 'Уровни',
+    firstTab: 'A1 0 из 3',
+    secondTab: 'A2 0 из 1',
+    sectionTitle: 'Уровень A1',
+    openLesson: 'Знакомство',
+    lockedLesson: 'Разговор в классе',
+    productScope: 'Уровни A1, A2 · 4 урока',
+    units: ['Начало · 2 урока', 'Разговорная практика · 1 урок', 'Прогулка по городу · 1 урок'],
+    parts: 6,
+  },
+  {
+    slug: 'e2e-photo',
+    title: 'Мобильная фотография',
+    vocabulary: false,
+    tabs: 'Модули',
+    firstTab: 'Основы 0 из 1',
+    secondTab: 'Практика 0 из 1',
+    sectionTitle: 'Основы',
+    openLesson: 'Экспозиция и фокус',
+    lockedLesson: 'Вечерний кадр',
+    productScope: 'Модули «Основы», «Практика» · 2 урока',
+    units: ['Камера телефона · 1 урок', 'Съёмка на улице · 1 урок'],
+    parts: 3,
+  },
+]
+
+async function capture(page: Page, info: TestInfo, name: string, width: number) {
+  await page.screenshot({ path: info.outputPath(`${name}-${width}.png`) })
+  if (width === 1366) {
+    await page.setViewportSize({ width: 1920, height: 1000 })
+    await page.screenshot({ path: info.outputPath(`${name}-1920.png`) })
+    await page.setViewportSize({ width, height: 900 })
+  }
+}
+
+for (const program of programs) {
+  for (const width of [390, 1366]) {
+    test(`состав доступа и навигация в курсе «${program.title}» при ширине ${width} px`, async ({
+      page: admin,
+      browser,
+    }, info) => {
+      test.slow()
+      const { request } = admin
+      const site = await request.get('/api/site')
+      expect(site.ok()).toBe(true)
+      const { id: siteId } = await site.json()
+      const sales = `/api/sites/${siteId}/learn/sales`
+      const settings = await request.get(`${sales}/settings`)
+      expect(settings.ok()).toBe(true)
+      const { offerPath } = await settings.json()
+      const products = await request.get(`${sales}/products`)
+      expect(products.ok()).toBe(true)
+      const { catalog } = (await products.json()) as { catalog: { id: string; title: string }[] }
+      const courseId = catalog.find(({ title }) => title === program.title)?.id
+      if (!courseId) throw new Error(`Тестовый курс «${program.title}» не найден`)
+      const headers = { origin: urls.admin }
+      const learner = await browser.newContext({
+        baseURL: urls.admin,
+        viewport: { width, height: 900 },
+        extraHTTPHeaders: clientIp(),
+      })
+      let productId: string | undefined
+      const productTitle = 'Весь курс на 30 дней'
+      try {
+        expect(
+          (
+            await request.put(`${sales}/settings`, { headers, data: { offerPath: '/oferta/' } })
+          ).ok(),
+        ).toBe(true)
+        const product = await request.post(`${sales}/products`, {
+          headers,
+          data: {
+            courseId,
+            title: productTitle,
+            priceKopecks: 300000,
+            durationDays: 30,
+            visible: true,
+          },
+        })
+        expect(product.status()).toBe(201)
+        productId = (await product.json()).id
+
+        const page = await learner.newPage()
+        const courseUrl = `/learn.html/courses/${program.slug}`
+        if (!program.vocabulary) {
+          // Во втором кабинете на сайте опубликован только курс по фотографии.
+          await page.route('**/api/learn/app/courses', async (route) => {
+            const response = await route.fetch()
+            const courses = (await response.json()) as { slug: string }[]
+            await route.fulfill({
+              response,
+              json: courses.filter(({ slug }) => slug === program.slug),
+            })
+          })
+        }
+        await page.goto('/learn.html')
+        const nav = page.getByRole('navigation', { name: 'Кабинет ученика' })
+        const card = page.getByRole('article', { name: program.title })
+        if (program.vocabulary) {
+          await expect(page.getByRole('link', { name: 'Посмотреть курсы' })).toBeVisible()
+          await expect(card.getByRole('link', { name: 'Узнать свой уровень' })).toHaveAttribute(
+            'href',
+            `${courseUrl}/test`,
+          )
+        } else {
+          await expect(page.getByRole('heading', { level: 1, name: program.title })).toBeVisible()
+          // На телефоне пример упражнения скрыт, чтобы карточки курсов были на первом экране.
+          if (width !== 390)
+            await expect(page.getByRole('figure', { name: 'Пример упражнения' })).toContainText(
+              'Как навести фокус?',
+            )
+          await expect(card.getByRole('link', { name: 'Узнать свой уровень' })).toHaveCount(0)
+        }
+        await expect(nav.getByRole('link', { name: 'Словарь' })).toHaveCount(
+          program.vocabulary ? 1 : 0,
+        )
+
+        await card.getByRole('link', { name: `Открыть курс: ${program.title}` }).click()
+        const tabs = page.getByRole('tablist', { name: program.tabs })
+        await expect(
+          tabs.getByRole('tab', { name: program.firstTab, selected: true }),
+        ).toBeVisible()
+        const sizes = await tabs
+          .getByRole('tab')
+          .evaluateAll((elements) => elements.map((tab) => tab.getBoundingClientRect().top))
+        expect(new Set(sizes).size).toBe(1)
+        expect(await tabs.evaluate((el) => el.scrollWidth)).toBeLessThanOrEqual(
+          (await tabs.evaluate((el) => el.clientWidth)) + 1,
+        )
+        await expect(
+          tabs.getByText(program.firstTab.replace(/^\S+ /, ''), { exact: true }).first(),
+        ).toHaveCSS('white-space', 'nowrap')
+        await expect(
+          page.getByRole('heading', { name: program.sectionTitle, exact: true }),
+        ).toBeVisible()
+        await expect(page.getByRole('link', { name: 'Тест уровня' })).toHaveCount(
+          program.vocabulary ? 1 : 0,
+        )
+        await capture(page, info, `${program.slug}-course`, width)
+
+        if (!program.vocabulary) await tabs.getByRole('tab', { name: program.secondTab }).click()
+        const locked = page.getByRole('link', {
+          name: new RegExp(`${program.lockedLesson}.*закрыт`),
+        })
+        const title = locked.getByText(program.lockedLesson)
+        const status = locked.getByText('Урок 1 · закрыт')
+        await expect(status).toHaveCSS('white-space', 'nowrap')
+        if (width === 390)
+          expect((await status.boundingBox())?.y).toBeGreaterThan(
+            (await title.boundingBox())?.y ?? 0,
+          )
+        await locked.click()
+        await expect(
+          page.getByRole('heading', { level: 1, name: program.lockedLesson }),
+        ).toBeVisible()
+        await expect(page.getByRole('note')).toContainText('Тестовый режим оплаты')
+        const offer = page.getByRole('region', { name: productTitle })
+        const scope = offer.getByRole('list', { name: 'Что входит' })
+        await expect(scope).toContainText(program.productScope)
+        await expect(scope).toContainText('Доступ на 30 дней')
+        await expect(page.getByRole('radio')).toHaveCount(0)
+        const allUnits = offer.getByText('Юниты в доступе', { exact: true })
+        await allUnits.click()
+        for (const name of program.units)
+          await expect(offer.getByText(name, { exact: true })).toBeVisible()
+        await allUnits.click()
+        const login = page.getByRole('link', { name: 'Войти, чтобы оплатить' })
+        const lockedUrl = page.url()
+        await login.click()
+        const email = `${program.slug}-${width}@e2e.test`
+        await requestLearnCode(page, email)
+        await enterLearnCode(page, email)
+        await completeLearnRegistration(page)
+        await expect(page).toHaveURL(lockedUrl)
+        const pay = page.getByRole('button', { name: /^Оплатить/ })
+        await expect(pay).toBeVisible()
+        const summaryBox = await scope.boundingBox()
+        const priceBox = await offer.getByText('Цена', { exact: true }).boundingBox()
+        const payBox = await pay.boundingBox()
+        expect(summaryBox && priceBox && payBox).toBeTruthy()
+        expect((summaryBox?.y ?? 0) + (summaryBox?.height ?? 0)).toBeLessThan(priceBox?.y ?? 0)
+        expect(priceBox?.y).toBeLessThan(payBox?.y ?? 0)
+        await capture(page, info, `${program.slug}-purchase`, width)
+
+        await page.goto(courseUrl)
+        await page
+          .getByRole('link', { name: new RegExp(`^${program.openLesson}.*Следующий`) })
+          .click()
+        const toc = page.getByRole('navigation', { name: 'Части урока' })
+        const summary = page.locator('summary').filter({ hasText: 'В уроке ·' })
+        if (width === 390) {
+          await expect(summary).toContainText(`1 из ${program.parts}`)
+          await expect(toc).toBeHidden()
+          await summary.click()
+        }
+        await expect(toc.getByRole('link')).toHaveCount(program.parts)
+        await capture(page, info, `${program.slug}-lesson`, width)
+        const exercise = toc.getByRole('link', { name: /^Упражнения/ })
+        await exercise.click()
+        await expect(page.getByRole('region', { name: 'Упражнения', exact: true })).toBeFocused()
+        if (width === 390) await expect(toc).toBeHidden()
+
+        if (program.vocabulary) {
+          await nav.getByRole('link', { name: 'Словарь' }).click()
+          await expect(page.getByRole('link', { name: 'К урокам' })).toBeVisible()
+          await expect(page.getByRole('button', { name: 'Повторить слова' })).toHaveCount(0)
+          await capture(page, info, `${program.slug}-vocab`, width)
+        }
+        await page.clock.setFixedTime(new Date(2026, 11, 2, 12))
+        await nav.getByRole('link', { name: 'Прогресс' }).click()
+        const week = page.getByRole('list', { name: 'Опыт по дням, XP' })
+        await expect(week.getByRole('listitem')).toHaveCount(7)
+        expect(
+          new Set(
+            await week
+              .getByRole('listitem')
+              .evaluateAll((days) => days.map((day) => day.getBoundingClientRect().top)),
+          ).size,
+        ).toBe(1)
+        await expect(week.getByRole('listitem', { name: /вторник, 1 декабря/ })).toHaveCSS(
+          'border-inline-start-style',
+          'dashed',
+        )
+        const xp = page.getByText(/XP — очки за занятия/)
+        await expect(xp).toContainText('за каждый верный ответ — 2')
+        if (program.vocabulary) await expect(xp).toContainText('За повтор карточки — 1')
+        else await expect(xp).not.toContainText(/повтор карточки|тест уровня/)
+        await capture(page, info, `${program.slug}-progress`, width)
+        await page.goto(`${courseUrl}/test`)
+        if (program.vocabulary) {
+          await expect(
+            page.getByRole('button', { name: 'Начать тест' }),
+          ).toHaveAccessibleDescription('Около 1 минуты')
+        } else {
+          await expect(page.getByRole('heading', { name: 'Страница не найдена' })).toBeVisible()
+        }
+      } finally {
+        await learner.close()
+        if (productId) await request.delete(`${sales}/products/${productId}`, { headers })
+        await request.put(`${sales}/settings`, { headers, data: { offerPath } })
+      }
+    })
+  }
+}

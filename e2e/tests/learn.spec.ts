@@ -7,7 +7,8 @@ separateClientIps()
 test.use({ storageState: { cookies: [], origins: [] } })
 
 const lessonRoot = '/learn.html/courses/e2e-english/lessons'
-const courseLink = 'Открыть курс: Английский для начинающих'
+const courseTitle = 'Английский для начинающих'
+const courseLink = `Открыть курс: ${courseTitle}`
 
 async function checkColors(locator: Locator, background: string) {
   const [ink, fill] = await locator.evaluate((element) => {
@@ -36,7 +37,7 @@ test('ученик без входа проходит урок, сохраняе
   await expect(page).toHaveTitle(`Курсы — ${name}`)
   await expect(page.getByText('Averra Learn', { exact: true })).toHaveCount(0)
   await checkColors(page.locator('body'), theme.colors.background)
-  await checkColors(page.getByRole('link', { name: 'Узнать свой уровень' }), theme.colors.accent)
+  await checkColors(page.getByRole('link', { name: courseLink }), theme.colors.accent)
   await page.getByRole('link', { name: courseLink }).click()
   await page.getByRole('link', { name: /^Знакомство.*Следующий/ }).click()
   await expect(page.getByRole('heading', { name: 'Знакомство' })).toBeVisible()
@@ -85,7 +86,10 @@ test('ученик без входа проходит урок, сохраняе
 
   await page.getByRole('link', { name: 'Курсы', exact: true }).click()
   await expect(page.getByRole('heading', { name: 'Продолжим: Приветствие' })).toBeVisible()
-  await page.getByRole('link', { name: 'Узнать свой уровень' }).click()
+  await page
+    .getByRole('article', { name: courseTitle })
+    .getByRole('link', { name: 'Узнать свой уровень' })
+    .click()
   await page.getByRole('button', { name: 'Начать тест' }).click()
   await page.getByRole('radio', { name: 'are', exact: true }).check()
   await page.getByRole('button', { name: 'Ответить' }).click()
@@ -120,8 +124,12 @@ test('на телефоне работают нижняя навигация, т
   }
   await expect(page.locator('body')).toHaveCSS('color-scheme', 'dark')
   await checkColors(page.locator('body'), night.colors.background)
-  await checkColors(page.getByRole('link', { name: 'Узнать свой уровень' }), night.colors.accent)
-  await page.getByRole('link', { name: 'Начать с первого урока' }).click()
+  await checkColors(page.getByRole('link', { name: courseLink }), night.colors.accent)
+  await page
+    .getByRole('article', { name: courseTitle })
+    .getByRole('link', { name: 'Начать с первого урока' })
+    .click()
+  await expect(page.locator('summary').filter({ hasText: 'В уроке · Правило' })).toBeVisible()
   await expect(page.getByRole('navigation', { name: 'Части урока' })).toBeHidden()
   await page.getByRole('button', { name: 'Открыть упражнения' }).click()
   await expect(nav).toBeHidden()

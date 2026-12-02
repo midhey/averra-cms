@@ -100,7 +100,13 @@ function CourseOverview({ course }: { course: CourseOutline }) {
     ({ unit }) => !course.modules.some(({ id }) => id === unit.moduleId),
   )
   const tutor = tutorFormUrl(course.tutorFormPath, site?.siteUrl)
-  const unitProps = { slug: course.slug, progress, nextId: next?.lesson.id, tutor, products }
+  const unitProps = {
+    slug: course.slug,
+    progress,
+    nextId: next?.lesson.id,
+    tutor,
+    products: site?.salesEnabled ? products : undefined,
+  }
 
   return (
     <>
@@ -142,16 +148,17 @@ function CourseOverview({ course }: { course: CourseOutline }) {
       {productsError instanceof LearnVersionError && <CabinetUpdate />}
       {selected && (
         <Tabs
-          label="Уровни и модули"
+          label={
+            course.modules.every(isLevel)
+              ? 'Уровни'
+              : course.modules.some(isLevel)
+                ? 'Уровни и модули'
+                : 'Модули'
+          }
           items={tabs.map(({ module, progress }) => ({
             id: module.id,
             label: isLevel(module) ? (module.level ?? module.title) : module.title,
-            detail: [
-              isLevel(module) ? module.title : (module.levelLabel ?? module.level),
-              `${progress.done} из ${progress.total}`,
-            ]
-              .filter(Boolean)
-              .join(' · '),
+            detail: `${progress.done} из ${progress.total}`,
           }))}
           value={selected.module.id}
           onChange={setSelection}
@@ -223,12 +230,18 @@ function ModuleHeading({
   const level = module.levelLabel ?? module.level
   return (
     <div className={styles.levelCard}>
-      {level && <span className={styles.levelMark}>{level}</span>}
       <div className={styles.levelInfo}>
-        <h2>{module.title}</h2>
+        <div className={styles.levelHeading}>
+          <h2>
+            {level && !module.title.includes(level) && `${level} — `}
+            {module.title}
+          </h2>
+          <span className={`${styles.shortLabel} ${styles.muted}`}>
+            {progress.done} из {progress.total}
+          </span>
+        </div>
         {module.description && <p>{module.description}</p>}
         {recommended && <p>Рекомендованный уровень по результатам теста</p>}
-        <Meter {...progress} label={`Пройдено уроков: ${module.title}`} />
       </div>
       {certificate && isLevel(module) ? (
         <LearnLink
@@ -266,7 +279,7 @@ function UnitCard({
   const locked =
     unit.lessons.length === 0 ? unit.access === 'locked' : !unit.lessons.some(lessonIsOpen)
   const free = unit.lessons.some(({ access }) => access === 'free')
-  const sold = offersForUnit(products, unit).length > 0
+  const offers = offersForUnit(products, unit).length
   const firstLocked = unit.lessons.find((lesson) => !lessonIsOpen(lesson))
   return (
     <article className={styles.unit} aria-labelledby={titleId} data-locked={locked || undefined}>
@@ -286,7 +299,7 @@ function UnitCard({
       </div>
       {unit.description && <p className={styles.muted}>{unit.description}</p>}
       <ol className={styles.lessonList}>
-        {unit.lessons.map((entry) => {
+        {unit.lessons.map((entry, index) => {
           const attempt = lessonAttempt(progress.lessons, entry.id)
           const status =
             (attempt?.score ?? 0) >= passScore
@@ -318,7 +331,7 @@ function UnitCard({
                     {status === 'new' && 'Не начат'}
                   </span>
                 </LearnLink>
-              ) : sold ? (
+              ) : offers > 0 ? (
                 <LearnLink
                   className={styles.lockedLesson}
                   to="/courses/$slug/lessons/$id"
@@ -326,27 +339,28 @@ function UnitCard({
                 >
                   <LockIcon />
                   <span className={styles.lessonTitle}>{entry.title}</span>
-                  <span className={styles.lessonStatus}>· Закрыт</span>
+                  <span className={styles.lessonStatus}>Урок {index + 1} · закрыт</span>
                 </LearnLink>
               ) : (
                 <span className={styles.lockedLesson}>
                   {!locked && <LockIcon />}
                   <span className={styles.lessonTitle}>{entry.title}</span>
-                  {!locked && <span className={styles.lessonStatus}>· Закрыт</span>}
+                  <span className={styles.lessonStatus}>Урок {index + 1} · закрыт</span>
                 </span>
               )}
             </li>
           )
         })}
       </ol>
-      {locked && sold && firstLocked ? (
+      {locked && offers > 0 && firstLocked ? (
         <div className={styles.unitEnd}>
           <LearnLink
             className={styles.textAction}
             to="/courses/$slug/lessons/$id"
             params={{ slug, id: firstLocked.id }}
           >
-            Выбрать доступ <Icon name="arrow-right" size={15} />
+            {offers === 1 ? 'Открыть доступ' : 'Выбрать доступ'}
+            <Icon name="arrow-right" size={15} />
           </LearnLink>
         </div>
       ) : locked ? (

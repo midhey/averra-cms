@@ -86,7 +86,9 @@ async function openTest(path = 'test', previous?: LearnPlacementResult) {
 it('даёт выбрать ответ цифрой, переводит к следующей части и показывает её только после нажатия', async () => {
   const { user, saved } = await openTest()
   const before = saved()
-  await user.click(await screen.findByRole('button', { name: 'Начать тест' }))
+  const start = await screen.findByRole('button', { name: 'Начать тест' })
+  expect(start.getAttribute('aria-describedby')).toBe(screen.getByText('Около 1 минуты').id)
+  await user.click(start)
   const progress = within(screen.getByRole('list', { name: 'Части теста' }))
   const grammarProgress = progress.getByRole('progressbar', { name: 'Грамматика' })
   expect(grammarProgress.getAttribute('value')).toBe('0')

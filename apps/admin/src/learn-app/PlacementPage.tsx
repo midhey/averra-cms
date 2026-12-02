@@ -34,6 +34,14 @@ function questionCount({ min, max }: { min: number; max: number }) {
   return min === max ? countRu(min, ['вопрос', 'вопроса', 'вопросов']) : `${min}–${max} вопросов`
 }
 
+const estimatedMinutes = (questions: number) => Math.max(1, Math.round(questions / 3))
+
+function duration(minQuestions: number, maxQuestions = minQuestions) {
+  const from = estimatedMinutes(minQuestions)
+  const to = estimatedMinutes(maxQuestions)
+  return from === to ? countRu(to, ['минуты', 'минут', 'минут']) : `${from}–${to} минут`
+}
+
 export function PlacementPage() {
   const course = useCourse()
   usePageTitle('Тест уровня')
@@ -143,9 +151,17 @@ function PlacementTest({ bank }: { bank: LearnPlacementBank }) {
       <p>{parts.map(({ skill }) => learnPlacementSkillLabels[skill]).join(' · ')}</p>
       <p>Сложность подстраивается под ответы. В конце ты увидишь результат по каждой части.</p>
       <div className={styles.row}>
-        <button className={styles.primary} type="button" onClick={start}>
+        <button
+          className={styles.primary}
+          type="button"
+          aria-describedby="learn-test-duration"
+          onClick={start}
+        >
           Начать тест
         </button>
+        <span id="learn-test-duration" className={styles.muted}>
+          Около {duration(total.min, total.max)}
+        </span>
         {previous && (
           <LearnLink
             className={styles.button}
@@ -199,7 +215,6 @@ function PartBreak({
   const heading = useRef<HTMLHeadingElement>(null)
   useEffect(() => heading.current?.focus(), [])
   const length = partLength(next)
-  const minutes = Math.max(1, Math.round(length.max / 3))
   return (
     <section className={`${styles.panel} ${styles.partBreak}`}>
       <h1 ref={heading} tabIndex={-1}>
@@ -208,7 +223,7 @@ function PartBreak({
       <p>
         Дальше — {learnPlacementSkillLabels[next.skill].toLowerCase()}. {questionCount(length)},
         {' около '}
-        {countRu(minutes, ['минуты', 'минут', 'минут'])}.
+        {duration(length.max)}.
       </p>
       <p className={styles.muted}>Уровень по каждой части появится в конце теста.</p>
       <button type="button" className={styles.primary} onClick={onContinue}>

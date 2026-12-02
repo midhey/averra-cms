@@ -9,6 +9,7 @@ import { SkeletonBar } from '../ui/Skeleton'
 import { LearnVersionError, learnQueries } from './api'
 import styles from './learn.module.scss'
 import { LearnLink } from './navigation'
+import { courseHasVocabulary } from './progress'
 import type { LearnRouter } from './router'
 import { studentStore, useStudent } from './student-store'
 import { LearnProfile, useLearnSync } from './sync'
@@ -40,8 +41,16 @@ export function LearnLayout() {
     studentId && profile?.id !== studentId && !unavailable && navigator.onLine,
   )
   const match = useMatchRoute<LearnRouter>()
-  const inCourse = Boolean(match({ to: '/courses/$slug', fuzzy: true }))
+  const course = match({ to: '/courses/$slug', fuzzy: true })
   const inAuth = Boolean(match({ to: '/login' }) || match({ to: '/register' }))
+  const { data: catalog } = useQuery({ ...learnQueries.courses, enabled: !course && !inAuth })
+  const { data: outline } = useQuery({
+    ...learnQueries.course(course ? course.slug : ''),
+    enabled: Boolean(course),
+  })
+  const hasVocabulary = course
+    ? Boolean(outline && courseHasVocabulary(outline))
+    : Boolean(catalog?.some(courseHasVocabulary))
   const accountRoute = studentId ? '/profile' : '/login'
   useLayoutEffect(() => {
     let style = document.getElementById('learn-site-theme')
@@ -78,14 +87,16 @@ export function LearnLayout() {
               <LearnLink
                 to="/"
                 activeOptions={{ exact: true }}
-                data-section-current={inCourse || undefined}
-                aria-current={inCourse ? 'location' : undefined}
+                data-section-current={Boolean(course) || undefined}
+                aria-current={course ? 'location' : undefined}
               >
                 <Icon name="book" size={22} className={styles.mobileIcon} /> Курсы
               </LearnLink>
-              <LearnLink to="/vocab">
-                <Icon name="menu" size={22} className={styles.mobileIcon} /> Словарь
-              </LearnLink>
+              {hasVocabulary && (
+                <LearnLink to="/vocab">
+                  <Icon name="menu" size={22} className={styles.mobileIcon} /> Словарь
+                </LearnLink>
+              )}
               <LearnLink to="/progress">
                 <Icon name="status" size={22} className={styles.mobileIcon} /> Прогресс
               </LearnLink>
@@ -124,7 +135,7 @@ export function LearnLayout() {
           <section className={styles.notice} aria-labelledby="learn-import-prompt">
             <h2 id="learn-import-prompt">Перенести прогресс из браузера?</h2>
             <p>
-              В аккаунте уже есть прогресс. Можно объединить его с уроками и словарём из этого
+              В аккаунте уже есть прогресс. Можно объединить его с учебными данными из этого
               браузера.
             </p>
             <div className={styles.row}>

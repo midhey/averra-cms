@@ -19,6 +19,7 @@ it('показывает прогресс и доступы, переключа�
   let salesEnabled = false
   let offerUrl: string | null = null
   let testPayment = true
+  let multipleOffers = false
   const course = {
     slug: 'english',
     title: 'Английский',
@@ -32,6 +33,7 @@ it('показывает прогресс и доступы, переключа�
       { id: 'a2', level: 'A2', title: 'Элементарный уровень', description: '' },
     ],
     hasPlacement: true,
+    hasVocabulary: true,
     units: [
       {
         id: 'first',
@@ -75,6 +77,7 @@ it('показывает прогресс и доступы, переключа�
           slug: 'practice',
           title: 'Разговорный курс',
           hasPlacement: false,
+          hasVocabulary: false,
           units: course.units.slice(1),
         },
       ])
@@ -96,6 +99,21 @@ it('показывает прогресс и доступы, переключа�
             course: course.title,
             module: null,
           },
+          ...(multipleOffers
+            ? [
+                {
+                  id: '00000000-0000-4000-8000-000000000002',
+                  title: 'Весь курс навсегда',
+                  priceKopecks: 349000,
+                  durationDays: null,
+                  moduleId: null,
+                  unitKey: null,
+                  unit: null,
+                  course: course.title,
+                  module: null,
+                },
+              ]
+            : []),
         ],
       })
     if (path === `${endpoint}/english/lessons/intro`) {
@@ -122,7 +140,19 @@ it('показывает прогресс и доступы, переключа�
   expect(await screen.findByRole('link', { name: 'Школа' })).toBeTruthy()
   expect(document.title).toBe('Курсы — Языковая школа')
   expect(document.body.textContent).not.toContain('Averra Learn')
-  expect(screen.getByText('Уроки для самостоятельной практики')).toBeTruthy()
+  await waitFor(() => {
+    expect(query.getQueryState(['learn', 'lesson', 'english', 'intro', 'public'])?.status).toBe(
+      'success',
+    )
+  })
+  expect(screen.queryByRole('figure', { name: 'Пример упражнения' })).toBeNull()
+  const englishCard = within(screen.getByRole('article', { name: 'Английский' }))
+  expect(englishCard.getByText('Уроки для самостоятельной практики')).toBeTruthy()
+  expect(englishCard.getByRole('link', { name: 'Узнать свой уровень' }).getAttribute('href')).toBe(
+    '/learn.html/courses/english/test',
+  )
+  const conversationCard = within(screen.getByRole('article', { name: 'Разговорный курс' }))
+  expect(conversationCard.queryByRole('link', { name: 'Узнать свой уровень' })).toBeNull()
   expect(screen.getByRole('link', { name: /Занятия с преподавателем/ }).getAttribute('href')).toBe(
     'https://example.test/zapis/#forma',
   )
@@ -161,7 +191,7 @@ it('показывает прогресс и доступы, переключа�
   screen.getByRole('tab', { name: /^A1/ }).focus()
   await user.keyboard('{ArrowRight}')
   expect(screen.getByRole('tab', { name: /^A2/, selected: true })).toBe(document.activeElement)
-  expect(screen.getByRole('heading', { name: 'Элементарный уровень' })).toBeTruthy()
+  expect(screen.getByRole('heading', { name: 'A2 — Элементарный уровень' })).toBeTruthy()
   expect(window.location.pathname).toMatch(/^\/learn\.html\/courses\/english\/?$/)
 
   await act(async () => {
@@ -181,19 +211,38 @@ it('показывает прогресс и доступы, переключа�
   await act(async () => {
     await query.invalidateQueries({ queryKey: ['learn', 'products'] })
   })
-  expect(await screen.findByRole('heading', { name: 'Открыть доступ' })).toBeTruthy()
+  expect(await screen.findByRole('heading', { name: 'Диалог' })).toBeTruthy()
   const testNotice = 'Тестовый режим оплаты: деньги не спишутся'
   expect(screen.getByText(testNotice)).toBeTruthy()
   expect(screen.getByRole('link', { name: 'условия оферты' }).getAttribute('href')).toBe(offerUrl)
-  expect(screen.getByRole('radio', { name: /Разговоры на месяц.*1 месяц/ })).toBeTruthy()
+  expect(screen.queryByRole('radio')).toBeNull()
+  const priceCard = within(screen.getByRole('region', { name: 'Разговоры на месяц' }))
+  const scope = priceCard.getByRole('list', { name: 'Что входит' })
+  expect(scope.textContent).toContain('Уровень A1 · 1 урок')
+  expect(scope.textContent).toContain('Доступ на 30 дней')
+  expect(
+    scope.compareDocumentPosition(priceCard.getByText('Цена')) & Node.DOCUMENT_POSITION_FOLLOWING,
+  ).toBeTruthy()
+  expect(
+    scope.compareDocumentPosition(screen.getByRole('link', { name: 'Войти, чтобы оплатить' })) &
+      Node.DOCUMENT_POSITION_FOLLOWING,
+  ).toBeTruthy()
+  await user.click(priceCard.getByText('Юниты в доступе'))
+  expect(priceCard.getByText('Разговоры · 1 урок')).toBeTruthy()
   testPayment = false
+  multipleOffers = true
   await act(async () => {
     await query.invalidateQueries({ queryKey: ['learn', 'products'] })
   })
   await waitFor(() => expect(screen.queryByText(testNotice)).toBeNull())
+  await user.click(screen.getByRole('radio', { name: /Весь курс навсегда/ }))
+  const full = within(screen.getByRole('region', { name: 'Весь курс навсегда' }))
+  expect(full.getByText('Уровень A1 · 4 урока')).toBeTruthy()
+  expect(full.getByText('Бессрочный доступ')).toBeTruthy()
 
   await act(async () => {
     router.history.push('/learn.html/courses/english')
   })
-  expect(await screen.findByRole('link', { name: /Диалог.*· Закрыт/ })).toBeTruthy()
+  expect(await screen.findByRole('link', { name: /Диалог.*закрыт/ })).toBeTruthy()
+  expect(screen.getByRole('link', { name: 'Выбрать доступ' })).toBeTruthy()
 })

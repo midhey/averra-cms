@@ -15,7 +15,7 @@ import { LearnSkeleton } from './LearnSkeleton'
 import styles from './learn.module.scss'
 import { LearnLink, tutorFormUrl } from './navigation'
 import { offersForUnit, PurchasePanel } from './PurchasePanel'
-import { completeLesson, lessonIsOpen } from './progress'
+import { completeLesson, courseHasVocabulary, lessonIsOpen } from './progress'
 import { studentStore, useStudent } from './student-store'
 import { CabinetUpdate, LoadFailure, LockIcon, Meter, NotFound, usePageTitle } from './View'
 
@@ -24,7 +24,7 @@ export function LessonPage({ id }: { id: string }) {
   const { studentId } = useStudent()
   const { data: site } = useQuery(learnQueries.theme)
   const sales = useQuery(learnQueries.products(course.slug, Boolean(site?.salesEnabled)))
-  const products = sales.data
+  const products = site?.salesEnabled ? sales.data : undefined
   const unitIndex = course.units.findIndex((unit) => unit.lessons.some((entry) => entry.id === id))
   const unit = course.units[unitIndex]
   const lessonIndex = unit?.lessons.findIndex((entry) => entry.id === id) ?? -1
@@ -34,55 +34,71 @@ export function LessonPage({ id }: { id: string }) {
     enabled: Boolean(entry && (entry.access === 'free' || studentId)),
   })
   usePageTitle(entry?.title ?? 'Урок')
-  if (!entry) return <NotFound />
+  if (!unit || !entry) return <NotFound />
 
   const locked =
     (entry.access === 'locked' && !studentId) ||
     (lesson.error instanceof LearnRequestError && lesson.error.status === 403)
   const tutor = tutorFormUrl(course.tutorFormPath, site?.siteUrl)
   if (locked) {
-    if (site?.salesEnabled && sales.isPending) return <LearnSkeleton view="lesson" />
-    if (sales.error instanceof LearnVersionError) return <CabinetUpdate />
-    if (unit && products && offersForUnit(products, unit).length)
-      return (
-        <>
-          <LessonTop course={course} />
+    const module = course.modules.find(({ id }) => id === unit.moduleId)
+    return (
+      <div className={styles.stack}>
+        <header className={styles.lockedIntro}>
+          <nav className={styles.crumb} aria-label="Хлебные крошки">
+            <LearnLink to="/courses/$slug" params={{ slug: course.slug }}>
+              {course.title}
+            </LearnLink>
+            {module && (
+              <>
+                <Icon name="chevron-right" size={14} />
+                <span>{module.title}</span>
+              </>
+            )}
+          </nav>
+          <p className={styles.muted}>
+            <LockIcon /> Урок закрыт
+          </p>
+          <h1>{entry.title}</h1>
+          <p className={styles.muted}>
+            Юнит {unitIndex + 1} · {unit.title}
+          </p>
+        </header>
+        {site?.salesEnabled && sales.isPending ? (
+          <p role="status">Загружаем варианты доступа…</p>
+        ) : sales.error instanceof LearnVersionError ? (
+          <CabinetUpdate />
+        ) : products && offersForUnit(products, unit).length > 0 ? (
           <PurchasePanel
+            key={id}
             course={course}
             products={products}
             unit={unit}
             lessonId={id}
             tutor={tutor}
           />
-        </>
-      )
-    return (
-      <>
-        <LessonTop course={course} />
-        <section className={styles.panel}>
-          <span className={styles.chip}>
-            <LockIcon /> Закрытый урок
-          </span>
-          <h1>{entry.title}</h1>
-          <p>Урок откроется, когда преподаватель даст доступ.</p>
-          <div className={styles.row}>
-            {!studentId && (
-              <LearnLink
-                to="/login"
-                className={styles.button}
-                search={{ next: `/courses/${course.slug}/lessons/${id}` }}
-              >
-                Войти в кабинет
-              </LearnLink>
-            )}
-            {tutor && (
-              <a className={styles.primary} href={tutor}>
-                Попросить доступ у преподавателя <Icon name="external" />
-              </a>
-            )}
-          </div>
-        </section>
-      </>
+        ) : (
+          <section className={styles.panel}>
+            <p>Урок откроется, когда преподаватель даст доступ.</p>
+            <div className={styles.row}>
+              {!studentId && (
+                <LearnLink
+                  to="/login"
+                  className={styles.button}
+                  search={{ next: `/courses/${course.slug}/lessons/${id}` }}
+                >
+                  Войти в кабинет
+                </LearnLink>
+              )}
+              {tutor && (
+                <a className={styles.primary} href={tutor}>
+                  Попросить доступ у преподавателя <Icon name="external" />
+                </a>
+              )}
+            </div>
+          </section>
+        )}
+      </div>
     )
   }
   const incompatible = lesson.error instanceof LearnVersionError
@@ -212,6 +228,9 @@ function LessonAttempt({
       <LessonPlayer
         key={attempt}
         lesson={lesson}
+        language={
+          course.exerciseSets.includes('language') || courseHasVocabulary(course) ? undefined : 'ru'
+        }
         study={{ context, answered: answeredIds, finishId: 'learn-finish-lesson' }}
         onChecked={(result) => {
           setResults((previous) => ({ ...previous, [result.exerciseId]: result }))

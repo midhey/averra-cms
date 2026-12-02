@@ -1478,8 +1478,9 @@ function LearnShowcase() {
         refresh={async () => {}}
       />
       <details>
-        <summary>Проверка упражнений в кабинете ученика</summary>
+        <summary>Оглавление и упражнения в кабинете ученика</summary>
         <LessonPreview
+          study={{ context: 'Юнит 1 · Урок 1', answered: [] }}
           lesson={{
             id: 'showcase-student',
             title: 'Формы глагола to be',
