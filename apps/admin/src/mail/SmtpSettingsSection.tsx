@@ -1,5 +1,5 @@
 import { CurrentPassword, MailAddress, MailSettingsFields, smtpModes } from '@averra/schema'
-import { useMutation, useQuery, useQueryClient, useSuspenseQuery } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { type FormEvent, useEffect, useId, useRef, useState } from 'react'
 import { api } from '../api'
 import { ApiRequestError, apiRequestError, messageOf } from '../errors'
@@ -11,7 +11,7 @@ import {
 } from '../forms/field-errors'
 import { focusField } from '../forms/use-form-errors'
 import { formatDateTime } from '../pages-format'
-import { mailSmtpQuery, meQuery, queryKeys } from '../queries'
+import { meQuery, queryKeys } from '../queries'
 import { useReportUnsaved } from '../seo/unsaved'
 import { Button } from '../ui/Button'
 import { useConfirm } from '../ui/Confirm'
@@ -40,8 +40,7 @@ import {
  * по ещё не сохранённым настройкам и сохранить с паролем владельца. Пароля SMTP API не отдаёт,
  * и в форму он не возвращается: после сохранения поле пустое, рядом — «задан»
  */
-export function SmtpSettingsSection() {
-  const { data: smtp } = useSuspenseQuery(mailSmtpQuery())
+export function SmtpSettingsSection({ smtp }: { smtp: SmtpView }) {
   // После сохранения или удаления форма собирается заново (key), а сообщение остаётся здесь
   const [notice, setNotice] = useState<string>()
   const noticeRef = useRef<HTMLParagraphElement>(null)
@@ -54,7 +53,13 @@ export function SmtpSettingsSection() {
   return (
     <Section title="Настройки SMTP" card>
       <p className={mutedClassName}>{sourceLabel(smtp)}</p>
-      {smtp.settings && <SavedSettings smtp={smtp} />}
+      {!smtp.editable && smtp.settings && <SavedSettings smtp={smtp} />}
+      {smtp.source === 'database' && smtp.settings?.updatedAt && (
+        <p className={mutedClassName}>
+          Сохранено {formatDateTime(smtp.settings.updatedAt)}
+          {smtp.settings.updatedBy && `, ${smtp.settings.updatedBy}`}
+        </p>
+      )}
       {smtp.lock && <InlineAlert tone="info">{smtp.lock.message}</InlineAlert>}
       {smtp.editable && smtp.key === 'dev' && (
         <InlineAlert tone="warning">
@@ -90,20 +95,6 @@ function SavedSettings({ smtp }: { smtp: SmtpView }) {
     ['Пароль', passwordStateLabel(settings, smtp.source)],
     ['Отправитель', `${settings.fromName} <${settings.fromAddress}>`],
   ]
-  if (smtp.source === 'database') {
-    rows.push([
-      'Проверка подключения',
-      settings.verifiedAt
-        ? `пройдена ${formatDateTime(settings.verifiedAt)}`
-        : 'не делалась: сохранено без проверки',
-    ])
-    if (settings.updatedAt) {
-      rows.push([
-        'Сохранено',
-        `${formatDateTime(settings.updatedAt)}${settings.updatedBy ? `, ${settings.updatedBy}` : ''}`,
-      ])
-    }
-  }
   return <Facts label="Сохранённые настройки SMTP" items={rows} />
 }
 

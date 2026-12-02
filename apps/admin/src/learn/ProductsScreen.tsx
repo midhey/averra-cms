@@ -1,9 +1,10 @@
 import { formatLearnPrice, type LearnProductInput, learnSaleTerms, learnTerm } from '@averra/schema'
 import { useQuery } from '@tanstack/react-query'
-import { type FormEvent, useState } from 'react'
+import { type FormEvent, Fragment, useState } from 'react'
 import { Button } from '../ui/Button'
-import { Card } from '../ui/Card'
+import { Card, cardClassName } from '../ui/Card'
 import { useConfirm } from '../ui/Confirm'
+import { cx } from '../ui/cx'
 import { type Column, DataTable } from '../ui/DataTable'
 import { EmptyState } from '../ui/EmptyState'
 import { Checkbox, Select, TextInput } from '../ui/Field'
@@ -11,6 +12,7 @@ import { PageHeader } from '../ui/PageHeader'
 import { FormActions, formClassName, Screen } from '../ui/Screen'
 import { SkeletonLines } from '../ui/Skeleton'
 import { StatusPill } from '../ui/StatusPill'
+import { NARROW_SCREEN, useMediaQuery } from '../ui/use-media-query'
 import { usePageTitle } from '../ui/use-page-title'
 import { useSiteId } from '../use-site'
 import { LearnWriteError } from './authoring-ui'
@@ -27,6 +29,7 @@ import {
 
 export function ProductsScreen() {
   const siteId = useSiteId()
+  const narrow = useMediaQuery(NARROW_SCREEN)
   const settings = useQuery(salesSettingsQuery(siteId))
   const products = useQuery({ ...productsQuery(siteId), enabled: Boolean(settings.data?.enabled) })
   const [editId, setEditId] = useState<string | null>()
@@ -67,30 +70,29 @@ export function ProductsScreen() {
     },
   ]
   const editor = Boolean(edit || editId === null)
-  return (
-    <Screen>
-      <PageHeader
-        title="Товары"
-        meta="Что ученик может оплатить в кабинете."
-        actions={
-          settings.data?.enabled &&
-          products.data && (
-            <Button variant="primary" icon="plus" onClick={() => setEditId(null)}>
-              Товар
-            </Button>
-          )
-        }
-      />
-      <LearnWriteError error={settings.error ?? products.error} />
-      {settings.isPending && <SkeletonLines label="Загружаем настройки оплаты" />}
-      {settings.data && (
-        <ProviderSettings
-          key={settings.data.offerPath ?? ''}
-          siteId={siteId}
-          data={settings.data}
-        />
-      )}
-      {settings.data?.enabled && products.isPending && <SkeletonLines label="Загружаем товары" />}
+  const settingsData = settings.data
+  const billing = settingsData && (
+    <details key="billing" open={!narrow} className={cx(cardClassName(), styles.paymentSettings)}>
+      <summary className={styles.paymentSummary}>
+        Приём оплаты · {settingsData.provider}{' '}
+        <StatusPill
+          tone={
+            settingsData.enabled ? (settingsData.test === true ? 'warning' : 'success') : 'neutral'
+          }
+        >
+          {settingsData.enabled
+            ? settingsData.test === true
+              ? 'Тестовый режим'
+              : 'Подключено'
+            : 'Выключено'}
+        </StatusPill>
+      </summary>
+      <ProviderSettings key={settingsData.offerPath ?? ''} siteId={siteId} data={settingsData} />
+    </details>
+  )
+  const catalog = (
+    <Fragment key="catalog">
+      {settingsData?.enabled && products.isPending && <SkeletonLines label="Загружаем товары" />}
       {products.data && (
         <div className={styles.panes} data-detail={editor || undefined}>
           <Card as="section" aria-label="Товары" className={styles.panel}>
@@ -121,6 +123,25 @@ export function ProductsScreen() {
           )}
         </div>
       )}
+    </Fragment>
+  )
+  return (
+    <Screen>
+      <PageHeader
+        title="Товары"
+        meta="Что ученик может оплатить в кабинете."
+        actions={
+          settings.data?.enabled &&
+          products.data && (
+            <Button variant="primary" icon="plus" onClick={() => setEditId(null)}>
+              Товар
+            </Button>
+          )
+        }
+      />
+      <LearnWriteError error={settings.error ?? products.error} />
+      {settings.isPending && <SkeletonLines label="Загружаем настройки оплаты" />}
+      {narrow ? [catalog, billing] : [billing, catalog]}
     </Screen>
   )
 }
@@ -135,13 +156,7 @@ function ProviderSettings({ siteId, data }: { siteId: string; data: SalesSetting
   const [copy, setCopy] = useState('')
   const save = useLearnWrite(siteId)
   return (
-    <Card as="section" className={styles.panel} aria-label="Приём оплаты">
-      <div className={styles.row}>
-        <h2>Приём оплаты · {data.provider}</h2>
-        <StatusPill tone={data.enabled ? (data.test === true ? 'warning' : 'success') : 'neutral'}>
-          {data.enabled ? (data.test === true ? 'Тестовый режим' : 'Подключено') : 'Выключено'}
-        </StatusPill>
-      </div>
+    <div className={styles.panel}>
       {!data.enabled && (
         <p>
           Чтобы включить продажи, задайте параметры провайдера в <code>.env</code> сервера.
@@ -215,7 +230,7 @@ function ProviderSettings({ siteId, data }: { siteId: string; data: SalesSetting
       <p className={styles.muted}>
         Чеки самозанятого регистрируются вручную в «Мой налог» — отмечайте их в «Продажах».
       </p>
-    </Card>
+    </div>
   )
 }
 

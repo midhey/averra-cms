@@ -11,7 +11,7 @@ describe('экран «Почта»', () => {
     expect(mailStatusLabel('failed')).toBe('Не отправлено')
   })
 
-  it('SMTP: сервер, шифрование, вход и отправитель', () => {
+  it('в состоянии SMTP показан только провайдер', () => {
     expect(
       providerDetails({
         kind: 'smtp',
@@ -21,13 +21,7 @@ describe('экран «Почта»', () => {
         user: 'noreply@example.ru',
         from,
       }),
-    ).toEqual([
-      ['Провайдер', 'SMTP'],
-      ['Сервер', 'smtp.yandex.ru:587'],
-      ['Шифрование', 'STARTTLS, обязательный'],
-      ['Вход', 'noreply@example.ru'],
-      ['Отправитель', 'Averra CMS <noreply@example.ru>'],
-    ])
+    ).toEqual([['Провайдер', 'SMTP']])
   })
 
   it('файловый ящик говорит, что письма не уходят наружу', () => {

@@ -38,6 +38,16 @@ for (const width of [390, 1366]) {
 
       await admin.goto('/products')
       await expect(admin.getByText('Тестовый режим', { exact: true })).toBeVisible()
+      const configuration = admin.locator('details', { hasText: 'Приём оплаты' })
+      if (width === 390) {
+        await expect(admin.getByLabel('Путь к оферте')).toBeHidden()
+        const list = admin.getByRole('region', { name: 'Товары', exact: true })
+        await expect(list).toBeVisible()
+        const listBox = await list.boundingBox()
+        const settingsBox = await configuration.boundingBox()
+        expect(listBox && settingsBox && listBox.y < settingsBox.y).toBe(true)
+        await configuration.locator('summary').click()
+      }
       await admin.getByLabel('Путь к оферте').fill('/oferta/')
       await admin.getByRole('button', { name: 'Сохранить оферту' }).click()
       await expect(admin.getByRole('button', { name: 'Сохранить оферту' })).toBeDisabled()

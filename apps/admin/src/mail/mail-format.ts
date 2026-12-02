@@ -25,16 +25,7 @@ export function providerDetails(provider: Provider): [string, string][] {
   const from: [string, string] = ['Отправитель', `${provider.from.name} <${provider.from.address}>`]
   switch (provider.kind) {
     case 'smtp':
-      return [
-        ['Провайдер', 'SMTP'],
-        ['Сервер', `${provider.host}:${provider.port}`],
-        [
-          'Шифрование',
-          provider.security === 'tls' ? 'TLS сразу (порт 465)' : 'STARTTLS, обязательный',
-        ],
-        ['Вход', provider.user],
-        from,
-      ]
+      return [['Провайдер', 'SMTP']]
     case 'file':
       return [
         ['Провайдер', 'Файловый ящик: письма не уходят наружу'],

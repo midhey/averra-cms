@@ -93,7 +93,11 @@ test('владелец задаёт SMTP: проверка, сохранение
     // Форма собралась заново: поля паролей пустые, пароль SMTP «задан»
     await expect(section.getByLabel('Пароль SMTP', { exact: true })).toHaveValue('')
     await expect(section.getByLabel('Ваш пароль от админки')).toHaveValue('')
-    await expect(page.getByRole('region', { name: 'Состояние' })).toContainText('localhost:587')
+    const state = page.getByRole('region', { name: 'Состояние' })
+    await expect(state).toContainText('SMTP')
+    await expect(state).not.toContainText('localhost:587')
+    await expect(state.getByText('Последняя проверка подключения')).toBeVisible()
+    await expect(state.locator('time')).toHaveAttribute('datetime', /^\d{4}-\d{2}-\d{2}T/)
     // ADMIN_URL e2e — localhost, а письма теперь уходят по SMTP: экран предупреждает об этом
     // (настоящий ответ API, без подмены). С файловым ящиком предупреждения нет (mail.spec.ts)
     await expect(page.getByRole('region', { name: 'Состояние' })).toContainText(
@@ -109,8 +113,9 @@ test('владелец задаёт SMTP: проверка, сохранение
     await page.reload()
     const saved = page.getByRole('region', { name: 'Настройки SMTP' })
     await expect(saved).toContainText('Настройки SMTP заданы здесь, в админке')
-    await expect(saved.locator('dt:text-is("Пароль") + dd')).toHaveText('задан')
-    await expect(saved.locator('dt:text-is("Проверка подключения") + dd')).toContainText('пройдена')
+    await expect(saved.getByLabel('Сервер SMTP')).toHaveValue('localhost')
+    await expect(saved.getByRole('group', { name: 'Сохранённые настройки SMTP' })).toHaveCount(0)
+    await expect(state.locator('time')).toHaveAttribute('datetime', /^\d{4}-\d{2}-\d{2}T/)
     const passwordField = saved.getByLabel('Пароль SMTP', { exact: true })
     await expect(passwordField).toHaveValue('')
     await expect(passwordField).toHaveAccessibleDescription(/Пароль задан/)

@@ -11,8 +11,9 @@ import {
   providerDetails,
 } from '../mail/mail-format'
 import { SmtpSettingsSection } from '../mail/SmtpSettingsSection'
+import type { SmtpView } from '../mail/smtp-format'
 import { formatDateTime } from '../pages-format'
-import { mailOutboxQuery, mailQuery, queryKeys } from '../queries'
+import { mailOutboxQuery, mailQuery, mailSmtpQuery, queryKeys } from '../queries'
 import { UnsavedChangesGuard } from '../seo/unsaved'
 import { Button, Spinner } from '../ui/Button'
 import { cardClassName } from '../ui/Card'
@@ -41,6 +42,7 @@ const OUTBOX_AS_CARDS = '(width < 80rem)'
  */
 export function MailScreen() {
   const { data: mail } = useSuspenseQuery(mailQuery())
+  const { data: smtp } = useSuspenseQuery(mailSmtpQuery())
   usePageTitle('Почта')
   const titles = new Map(mail.templates.map((template) => [template.id as string, template.title]))
 
@@ -56,18 +58,19 @@ export function MailScreen() {
           </StatusPill>
         }
       />
-      <MailState mail={mail} />
+      <MailState mail={mail} smtp={smtp} />
       <UnsavedChangesGuard>
-        <SmtpSettingsSection />
+        <SmtpSettingsSection smtp={smtp} />
         <MailTemplatesSection />
       </UnsavedChangesGuard>
-      <Outbox titles={titles} />
+      <Outbox titles={titles} settings={mail.settings} />
     </Screen>
   )
 }
 
-function MailState({ mail }: { mail: MailData }) {
-  const { status, settings } = mail
+function MailState({ mail, smtp }: { mail: MailData; smtp: SmtpView }) {
+  const { status } = mail
+  const verifiedAt = smtp.settings?.verifiedAt
   return (
     <Section title="Состояние" card>
       {status.enabled ? (
@@ -80,13 +83,22 @@ function MailState({ mail }: { mail: MailData }) {
           {status.reason}
         </InlineAlert>
       )}
+      {smtp.settings && (
+        <Facts
+          items={[
+            [
+              'Последняя проверка подключения',
+              verifiedAt ? (
+                <time dateTime={verifiedAt}>{formatDateTime(verifiedAt)}</time>
+              ) : (
+                'Нет сохранённого результата'
+              ),
+            ],
+          ]}
+        />
+      )}
       {/* Письма по SMTP со ссылками на localhost: адресат их не откроет (забытый ADMIN_URL) */}
       {mail.linkWarning && <InlineAlert tone="warning">{mail.linkWarning}</InlineAlert>}
-      <p className={mutedClassName}>
-        Письмо пробует уйти {attemptsLabel(settings.maxAttempts)} с растущей паузой. Отправленные и
-        неотправленные письма удаляются через {daysLabel(settings.retentionDays)}: в них
-        персональные данные.
-      </p>
     </Section>
   )
 }
@@ -111,7 +123,13 @@ type OutboxMail = {
   canRetry: boolean
 }
 
-function Outbox({ titles }: { titles: Map<string, string> }) {
+function Outbox({
+  titles,
+  settings,
+}: {
+  titles: Map<string, string>
+  settings: MailData['settings']
+}) {
   const queryClient = useQueryClient()
   const outbox = useQuery(mailOutboxQuery())
   const [notice, setNotice] = useState<Notice>()
@@ -209,6 +227,7 @@ function Outbox({ titles }: { titles: Map<string, string> }) {
   return (
     <Section
       title="Очередь писем"
+      description={`Попытки отправки: ${attemptsLabel(settings.maxAttempts)} с растущей паузой. Письма удаляются через ${daysLabel(settings.retentionDays)}.`}
       actions={
         <Button
           size="small"

@@ -16,6 +16,24 @@
   h2, h3 { font-size: var(--font-size-title); }
 }
 
+.paymentSettings {
+  display: block;
+
+  &[open] > .paymentSummary {
+    margin-block-end: var(--space-3);
+  }
+}
+
+.paymentSummary {
+  font-size: var(--font-size-title);
+  font-weight: var(--font-weight-semibold);
+  cursor: pointer;
+
+  &:focus-visible {
+    @include ui.focus-ring;
+  }
+}
+
 .filters > :first-child { flex: 1 1 ui.rem(160); }
 .filters > * { min-inline-size: 0; }
 .stats > * { flex: 1 1 ui.rem(145); }
