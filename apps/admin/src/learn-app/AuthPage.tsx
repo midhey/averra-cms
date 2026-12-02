@@ -9,7 +9,7 @@ import {
 import { useQuery } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
 import { type FormEvent, useEffect, useRef, useState } from 'react'
-import { Field, FloatingInput } from '../ui/Field'
+import { FloatingInput } from '../ui/Field'
 import { Icon } from '../ui/Icon'
 import { Skeleton, SkeletonBar } from '../ui/Skeleton'
 import { accountProblem, LearnRequestError, learnAccount, learnQueries } from './api'
@@ -240,27 +240,20 @@ export function AuthPage({
             />
           )}
           {step.kind === 'code' && (
-            <Field
+            <FloatingInput
               label="Код из письма"
               className={styles.codeField}
               error={errorAt('code')}
-              announceError
-            >
-              {(control) => (
-                <input
-                  {...control}
-                  ref={input}
-                  name="code"
-                  autoComplete="one-time-code"
-                  inputMode="numeric"
-                  pattern="[0-9]{6}"
-                  maxLength={6}
-                  required
-                  readOnly={busy}
-                  onInput={() => setIssue(undefined)}
-                />
-              )}
-            </Field>
+              ref={input}
+              name="code"
+              autoComplete="one-time-code"
+              inputMode="numeric"
+              pattern="[0-9]{6}"
+              maxLength={6}
+              required
+              readOnly={busy}
+              onInput={() => setIssue(undefined)}
+            />
           )}
           {step.kind === 'profile' && (
             <>

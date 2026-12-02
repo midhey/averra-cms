@@ -443,19 +443,11 @@
   .linkButton { text-align: center; }
 }
 
-.codeField {
-  input {
-    min-block-size: 3.5rem;
-    border-color: var(--color-border-strong);
-    font-family: var(--font-mono);
-    font-size: var(--text-xl);
-    letter-spacing: 0.3em;
-  }
-
-  input[aria-invalid="true"] {
-    border-color: var(--color-danger-text);
-    outline-color: var(--color-danger-text);
-  }
+// Плавающая подпись как у почты; рамку, фокус и ошибку рисует само поле, здесь только цифры кода
+.codeField input {
+  font-family: var(--font-mono);
+  font-size: var(--text-xl);
+  letter-spacing: 0.3em;
 }
 
 .authSteps {
