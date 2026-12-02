@@ -21,6 +21,30 @@ const compileWrapped = (code: string) =>
   // biome-ignore lint/security/noGlobalEval: только строит функцию, код автора не выполняется
   globalThis.eval(`(async (blocks) => {'use strict';\n${code}\n})`)
 
+/**
+ * Можно ли здесь собрать функцию из строки. В админке CSP без 'unsafe-eval': браузер отказывает
+ * любому коду с EvalError, и без этой проверки каждый скрипт выглядел бы «не разбирается» — его
+ * нельзя было опубликовать. Там разбор пропускается: тот же разбор делает API (Node, без CSP) при
+ * сохранении и публикации и возвращает ошибки в состоянии черновика
+ */
+let compileAllowed: boolean | undefined
+export function canCompileScripts(build: () => unknown = () => new AsyncFunction('')) {
+  if (compileAllowed !== undefined) return compileAllowed
+  try {
+    build()
+    compileAllowed = true
+  } catch (error) {
+    // Только запрет CSP. Иная поломка — не повод молча отключать проверку
+    compileAllowed = !(error instanceof EvalError)
+  }
+  return compileAllowed
+}
+
+/** Сбросить запомненный ответ canCompileScripts — для тестов */
+export function resetCompileCheck() {
+  compileAllowed = undefined
+}
+
 /** Вставка, которой нет в корректном коде: там, где она стоит в коде, он перестаёт разбираться */
 const PLUG = '@@@@'
 
@@ -87,7 +111,7 @@ function moduleOnlyProblem(code: string) {
  * доступа к ним. Отдельно — то, что скрипт разбирает, а модуль нет (см. moduleOnlyProblem)
  */
 export function scriptSyntaxError(code: string): string | undefined {
-  if (code.trim() === '') return undefined
+  if (code.trim() === '' || !canCompileScripts()) return undefined
   try {
     new AsyncFunction(
       'blocks',

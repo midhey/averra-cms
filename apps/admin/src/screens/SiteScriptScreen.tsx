@@ -1,5 +1,6 @@
 import {
   type CustomBlockProblem,
+  canCompileScripts,
   customBlockScriptFile,
   scriptProblems,
   siteScriptFile,
@@ -40,7 +41,13 @@ import { usePageTitle } from '../ui/use-page-title'
 import { useSiteId } from '../use-site'
 import styles from './SiteScriptScreen.module.scss'
 
-type State = { draft: SiteScriptInput; published: SiteScriptInput; unpublished: boolean }
+type State = {
+  draft: SiteScriptInput
+  published: SiteScriptInput
+  unpublished: boolean
+  /** Замечания API к сохранённому черновику (см. withProblems в API) */
+  problems?: readonly CustomBlockProblem[]
+}
 
 /** Форма экрана: код и домены одной строкой на домен */
 type Form = { script: string; origins: string }
@@ -81,16 +88,23 @@ function SiteScriptEditor({ siteId, state }: { siteId: string; state: State }) {
   const [saved, setSaved] = useState<Form>(() => formOf(state.draft))
   const [form, setForm] = useState<Form>(saved)
   const [unpublished, setUnpublished] = useState(state.unpublished)
+  // Замечания API к сохранённому черновику: разбор кода там, где браузеру его не дают (CSP админки)
+  const [checked, setChecked] = useState(state.problems ?? [])
   const codeRef = useRef<HTMLTextAreaElement>(null)
 
   const parsed = useMemo(() => scriptOf(form), [form])
   const errors = zodFieldErrors(parsed.error)
   const originsError = Object.entries(errors).find(([path]) => path.startsWith('origins'))?.[1]
   const deferred = useDeferredValue(parsed.success ? parsed.data : null)
-  // Замечания — тем же движком, что проверяет публикация
-  const problems = useMemo(() => (deferred ? scriptProblems(deferred.script) : []), [deferred])
-  const errorCount = problems.filter((problem) => problem.level === 'error').length
   const unsaved = form.script !== saved.script || form.origins !== saved.origins
+  // Замечания — тем же движком, что проверяет публикация. Без разбора в браузере ошибки разбора
+  // берутся из ответа API на сохранённый код: к несохранённому они уже могут не относиться
+  const problems = useMemo(() => {
+    const local = deferred ? scriptProblems(deferred.script) : []
+    if (canCompileScripts() || unsaved) return local
+    return [...checked.filter((problem) => problem.level === 'error'), ...local]
+  }, [deferred, checked, unsaved])
+  const errorCount = problems.filter((problem) => problem.level === 'error').length
   useReportUnsaved(unsaved)
 
   const scriptApi = api.sites[':siteId'].script
@@ -100,6 +114,7 @@ function SiteScriptEditor({ siteId, state }: { siteId: string; state: State }) {
     setSaved(nextForm)
     setForm(nextForm)
     setUnpublished(next.unpublished)
+    setChecked(next.problems ?? [])
     queryClient.setQueryData(queryKeys.siteScript(siteId), next)
   }
   const actions = useDraftActions({

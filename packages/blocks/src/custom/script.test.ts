@@ -1,8 +1,15 @@
 // @vitest-environment happy-dom
 import { starterCustomBlock } from '@averra/schema'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { customBlockProblems } from './render'
-import { customBlockScriptFile, scriptProblems, scriptSyntaxError, siteScriptFile } from './script'
+import {
+  canCompileScripts,
+  customBlockScriptFile,
+  resetCompileCheck,
+  scriptProblems,
+  scriptSyntaxError,
+  siteScriptFile,
+} from './script'
 
 /** Выполнить файл скрипта как модуль страницы: async-функцией, без доступа к модулю теста */
 async function run(file: string) {
@@ -147,5 +154,34 @@ describe('файлы скриптов', () => {
   it('последний комментарий не съедает обёртку, многострочные строки не меняются', async () => {
     await run(siteScriptFile('document.body.dataset.text = `a\n b`\n// конец'))
     expect(document.body.dataset.text).toBe('a\n b')
+  })
+})
+
+describe('CSP без unsafe-eval (админка)', () => {
+  beforeEach(resetCompileCheck)
+  afterEach(resetCompileCheck)
+
+  it('запрет сборки функции из строки отключает разбор в браузере, а не ругает код', () => {
+    const csp = () => {
+      throw new EvalError("Evaluating a string as JavaScript violates CSP: 'unsafe-eval'")
+    }
+    expect(canCompileScripts(csp)).toBe(false)
+    // Ответ запомнен: верный код не помечается ошибкой, разбор оставлен API
+    expect(scriptSyntaxError('const a = 1')).toBeUndefined()
+    expect(scriptProblems('const a = 1').some((problem) => problem.level === 'error')).toBe(false)
+  })
+
+  it('другая поломка сборки разбор не отключает', () => {
+    expect(
+      canCompileScripts(() => {
+        throw new TypeError('что-то иное')
+      }),
+    ).toBe(true)
+    expect(scriptSyntaxError('const = 1')).toBeDefined()
+  })
+
+  it('без CSP код разбирается как раньше', () => {
+    expect(canCompileScripts()).toBe(true)
+    expect(scriptSyntaxError('const = 1')).toBeDefined()
   })
 })

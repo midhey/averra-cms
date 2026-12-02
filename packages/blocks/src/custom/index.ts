@@ -38,7 +38,9 @@ export {
   renderCustomPlaceHtml,
 } from './render'
 export {
+  canCompileScripts,
   customBlockScriptFile,
+  resetCompileCheck,
   scriptProblems,
   scriptSyntaxError,
   siteScriptFile,
