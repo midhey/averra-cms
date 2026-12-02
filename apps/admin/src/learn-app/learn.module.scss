@@ -22,6 +22,13 @@
 
 .shell {
   --color-focus-ring: var(--color-focus);
+  --color-text-muted: var(--color-muted);
+  --color-border-strong: var(--color-muted);
+  --color-danger-text: var(--learn-note-ink);
+  --radius-control: var(--radius);
+  --font-size-small: var(--text-sm);
+  --font-size-caption: var(--text-sm);
+  --font-weight-semibold: 650;
   --learn-gutter: clamp(1rem, 3vw, 2.5rem);
 
   min-block-size: 100dvh;
@@ -31,6 +38,9 @@
   *, *::before, *::after { box-sizing: border-box; }
 
   :focus-visible { @include ui.focus-ring; }
+
+  // Заголовки с tabindex="-1" получают фокус при переходе, чтобы диктор их прочитал.
+  :is(h1, h2, h3)[tabindex="-1"]:focus-visible { outline: none; }
 
   :where(h1, h2, h3, p, ul, ol, dl, dd, figure) { margin: 0; }
 
@@ -59,12 +69,19 @@
     font: inherit;
   }
 
+  :where(input:not([type="checkbox"], [type="radio"]), textarea, select):focus-visible {
+    border-color: var(--color-focus-ring);
+    outline-offset: -1px;
+  }
+
   @include ui.breakpoint-down(small) {
     padding-block-end: calc(4rem + env(safe-area-inset-bottom));
 
-    &:has([data-learn-practice]) {
+    &[data-learn-auth], &:has([data-learn-practice]) {
       padding-block-end: 0;
+    }
 
+    &:has([data-learn-practice]) {
       .main { padding-block-start: 0; }
       :is(.header, .contacts, .lessonTop, .lessonEnd) { display: none; }
     }
@@ -343,7 +360,234 @@
   background: var(--color-on-accent);
 }
 
-.accountAction { flex: none; }
+.accountAction {
+  flex: none;
+
+  @include ui.breakpoint-down(small) {
+    display: none;
+  }
+}
+
+.auth, .authHeading, .profile {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-4);
+}
+
+.auth {
+  inline-size: min(100%, 36rem);
+  margin-inline: auto;
+  gap: var(--space-6);
+
+  form { grid-template-columns: minmax(0, 1fr); }
+
+  button[type="submit"] {
+    inline-size: 100%;
+    min-block-size: 3.25rem;
+    justify-content: center;
+  }
+}
+
+.authHeading {
+  gap: var(--space-2);
+
+  h1 { font-size: var(--text-2xl); }
+  p { color: var(--color-muted); }
+}
+
+.authAddress, .authConsent {
+  display: flex;
+  gap: var(--space-2) var(--space-3);
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-control);
+  background: var(--color-surface);
+}
+
+.authAddress {
+  flex-wrap: wrap;
+  align-items: center;
+
+  strong { flex: 1 1 10rem; }
+}
+
+.linkButton {
+  justify-self: start;
+  min-block-size: 2.75rem;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-control);
+  color: var(--learn-accent-ink);
+  background: none;
+  font: inherit;
+  font-weight: 650;
+  text-align: start;
+  text-decoration: underline;
+  text-underline-offset: 0.18em;
+  cursor: pointer;
+
+  &:disabled {
+    color: var(--color-muted);
+    text-decoration: none;
+    cursor: not-allowed;
+  }
+}
+
+.authHint {
+  color: var(--color-muted);
+  text-align: center;
+
+  a { font-weight: 650; }
+
+  .linkButton { text-align: center; }
+}
+
+.codeField {
+  input {
+    min-block-size: 3.5rem;
+    border-color: var(--color-border-strong);
+    font-family: var(--font-mono);
+    font-size: var(--text-xl);
+    letter-spacing: 0.3em;
+  }
+
+  input[aria-invalid="true"] {
+    border-color: var(--color-danger-text);
+    outline-color: var(--color-danger-text);
+  }
+}
+
+.authSteps {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+  padding: 0;
+  color: var(--learn-accent-ink);
+  font-size: var(--text-sm);
+  font-weight: 650;
+  list-style: none;
+
+  li {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-1);
+  }
+
+  [aria-current="step"] {
+    padding-inline-start: var(--space-3);
+    border-inline-start: 1px solid var(--color-border);
+    color: var(--color-text);
+  }
+}
+
+.authConsent {
+  align-items: start;
+  padding: var(--space-3);
+
+  input {
+    flex: none;
+    inline-size: 1.25em;
+    block-size: 1.25em;
+    margin: var(--space-1) 0 0;
+  }
+}
+
+.authError, .dangerAction:not(:disabled) { color: var(--color-danger-text); }
+.authError { font-size: var(--text-sm); }
+
+.profileHeader {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+
+  > div { min-inline-size: 0; }
+  h1 { font-size: var(--text-2xl); }
+}
+
+.profileMark {
+  display: grid;
+  flex: none;
+  min-inline-size: 3rem;
+  min-block-size: 3rem;
+  place-items: center;
+  border-radius: 50%;
+  color: var(--color-on-accent);
+  background: var(--color-accent);
+  font-family: var(--font-heading);
+  font-size: var(--text-lg);
+}
+
+.accessList, .accessTerms {
+  display: grid;
+  gap: var(--space-2);
+  padding: 0;
+  list-style: none;
+}
+
+.accessCourse {
+  display: grid;
+  gap: var(--space-1);
+  padding: var(--space-3);
+  border-radius: var(--radius-control);
+  background: var(--color-background);
+}
+
+.accessTerms {
+  color: var(--learn-accent-ink);
+  font-size: var(--text-sm);
+
+  li {
+    display: flex;
+    align-items: baseline;
+    gap: var(--space-1);
+  }
+
+  svg {
+    flex: none;
+    align-self: center;
+  }
+}
+
+.profileSync {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-3);
+  border-radius: var(--radius-control);
+  color: var(--learn-accent-ink);
+  background: var(--learn-wash);
+  font-size: var(--text-sm);
+
+  svg { flex: none; }
+}
+
+.profileLogout {
+  @include ui.breakpoint-down(small) {
+    inline-size: 100%;
+    justify-content: center;
+  }
+}
+
+.profileData {
+  padding-block-start: var(--space-2);
+  border-block-start: 1px solid var(--color-border);
+  color: var(--color-muted);
+
+  summary {
+    align-content: center;
+    min-block-size: 2.75rem;
+    font-weight: 650;
+    cursor: pointer;
+  }
+
+  > div {
+    justify-items: start;
+    gap: var(--space-2);
+    padding-block-start: var(--space-2);
+    font-size: var(--text-sm);
+  }
+}
 
 .meter {
   --meter-fill: var(--color-accent);
@@ -1074,7 +1318,7 @@
   gap: var(--space-3);
 }
 
-.field, .fields label {
+.field, .fields > label {
   display: grid;
   gap: var(--space-1);
   align-self: end;
@@ -1082,13 +1326,6 @@
 
 .field:has(input[type="number"]) { max-inline-size: 9rem; }
 .row:has(.field) { align-items: end; }
-
-.check {
-  display: flex;
-  min-block-size: 2.75rem;
-  align-items: center;
-  gap: var(--space-2);
-}
 
 .week {
   grid-template-columns: repeat(auto-fit, minmax(4rem, 1fr));

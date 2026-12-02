@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import { Uuid } from '../id'
-import { MailAddress } from '../mail'
+import { MailAddress, MailUrl } from '../mail'
 import { LearnVocabItem } from './blocks'
 import { LearnKey, LearnLevel } from './common'
 import { LearnOverviewContactFilter, LearnOverviewPeriod } from './overview'
@@ -92,15 +92,41 @@ export function initialLearnState(): LearnStudentState {
 const Email = MailAddress.transform((value) => value.toLowerCase())
 export const LearnEmailRequest = z.strictObject({ email: Email })
 export const LearnOtpCode = z.string().regex(/^\d{6}$/, 'Введите шесть цифр из письма')
-export const LearnCodeVerification = LearnEmailRequest.extend({
-  code: LearnOtpCode,
-  name: LearnStudentName.trim()
-    .refine((name) => !/[\p{Cc}]/u.test(name), 'Имя должно быть в одну строку')
-    .optional(),
+const EnrollmentName = LearnStudentName.trim()
+  .refine((name) => !/[\p{Cc}]/u.test(name), 'Имя должно быть в одну строку')
+  .optional()
+const EmailCode = LearnEmailRequest.extend({ code: LearnOtpCode })
+export const LearnCodeVerification = EmailCode.extend({
+  name: EnrollmentName,
   consent: z.boolean().optional(),
 })
 export type LearnCodeVerification = z.infer<typeof LearnCodeVerification>
+const LearnAuthIntent = z.enum(['login', 'register'])
+export const LearnCodeConfirmation = EmailCode.extend({ intent: LearnAuthIntent })
+export type LearnCodeConfirmation = z.infer<typeof LearnCodeConfirmation>
+export const LearnVerifyRequest = z.union([LearnCodeConfirmation, LearnCodeVerification])
+export type LearnVerifyRequest = z.infer<typeof LearnVerifyRequest>
+const RegistrationConfirmation = z.string().regex(/^[a-f0-9]{64}$/, 'Запросите новый код из письма')
+export const LearnRegistration = LearnEmailRequest.extend({
+  intent: LearnAuthIntent,
+  confirmation: RegistrationConfirmation,
+  name: EnrollmentName,
+  consent: z.literal(true, 'Отметьте согласие на обработку персональных данных'),
+})
+export type LearnRegistration = z.infer<typeof LearnRegistration>
+export const LearnRegistrationRequired = z.object({
+  status: z.literal('registration_required'),
+  confirmation: RegistrationConfirmation,
+  name: LearnStudentName.optional(),
+  policyUrl: MailUrl,
+})
+export type LearnRegistrationRequired = z.infer<typeof LearnRegistrationRequired>
 export const learnConsentText = 'Я согласен на обработку персональных данных по политике сайта'
+export const learnRegistrationConsent = [
+  'Даю согласие на обработку персональных данных по ',
+  'политике',
+  ' этого сайта',
+] as const
 
 const StampedGoal = z.object({ value: LearnDailyGoal, updatedAt: Timestamp })
 const StampedName = z.object({ value: LearnStudentName, updatedAt: Timestamp })
@@ -163,6 +189,7 @@ export type LearnSyncSnapshot = z.infer<typeof LearnSyncSnapshot>
 
 export const LearnStudentProfile = z.object({ id: Uuid(), email: Email, name: LearnStudentName })
 export type LearnStudentProfile = z.infer<typeof LearnStudentProfile>
+export const LearnCodeResult = z.union([LearnStudentProfile, LearnRegistrationRequired])
 
 const LearnStudentSearch = z.object({
   q: z.string().trim().max(254).optional(),
@@ -190,7 +217,7 @@ export const LearnGrantAccess = z.discriminatedUnion('target', [
 export type LearnGrantAccess = z.infer<typeof LearnGrantAccess>
 
 export const LearnInviteStudent = LearnEmailRequest.extend({
-  name: LearnCodeVerification.shape.name,
+  name: EnrollmentName,
   grant: LearnGrantAccess.optional(),
 })
 export type LearnInviteStudent = z.infer<typeof LearnInviteStudent>

@@ -6,9 +6,11 @@ import { studentStore } from './student-store'
 export const LearnProfile = createContext<{
   profile?: LearnStudentProfile | undefined
   loading: boolean
+  unavailable?: boolean
 }>({ loading: false })
-export const useLearnProfile = () => useContext(LearnProfile).profile
-export const useProfileLoading = () => useContext(LearnProfile).loading
+export const useLearnProfileState = () => useContext(LearnProfile)
+export const useLearnProfile = () => useLearnProfileState().profile
+export const useProfileLoading = () => useLearnProfileState().loading
 
 async function sync() {
   let studentId = studentStore.getSnapshot().studentId

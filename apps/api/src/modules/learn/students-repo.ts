@@ -261,7 +261,10 @@ export function learnStudentsRepo(db: Db, retentionDays = 180) {
         return {
           student: { ...student, invited: false },
           ...details,
-          grants: rows.map(({ studentId: _studentId, ...grant }) => grant),
+          grants: rows.map(
+            ({ studentId: _studentId, courseId: _courseId, targetKey: _targetKey, ...grant }) =>
+              grant,
+          ),
           purchases,
         }
       }

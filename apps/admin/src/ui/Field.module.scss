@@ -19,6 +19,65 @@
   min-width: 0;
 }
 
+.floating {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: center;
+  min-block-size: 3.5rem;
+  padding: ui.rem(6) ui.rem(14);
+  color: var(--color-text);
+  background: var(--color-surface);
+  border: ui.rem(1) solid var(--color-border-strong);
+  border-radius: var(--radius-control);
+
+  > .label {
+    position: relative;
+    justify-self: start;
+    overflow-wrap: anywhere;
+    font-size: 0.75em;
+    line-height: 1.25;
+    color: var(--color-text-muted);
+    cursor: text;
+  }
+
+  > .floatingInput {
+    min-inline-size: 0;
+    min-block-size: 1.5em;
+    padding: 0;
+    font: inherit;
+    color: inherit;
+    background: transparent;
+    border: 0;
+    border-radius: 0;
+
+    &:focus { outline: none; }
+  }
+
+  // При автозаполнении подпись остаётся над значением, даже без события ввода.
+  &:not(:focus-within):has(.floatingInput:placeholder-shown:not(:is(:autofill, :-webkit-autofill))) {
+    > :is(.label, .floatingInput) { grid-area: 1 / 1; }
+
+    > .label {
+      align-self: center;
+      font-size: 1em;
+      font-weight: inherit;
+    }
+  }
+
+  &:focus-within {
+    @include ui.focus-ring;
+
+    border-color: var(--color-focus-ring);
+    outline-offset: ui.rem(-1);
+  }
+
+  &:has([aria-invalid="true"]) {
+    border-color: var(--color-danger-text);
+    outline-color: var(--color-danger-text);
+    .label { color: var(--color-danger-text); }
+  }
+}
+
 .input {
   width: 100%;
   min-width: 0;

@@ -75,7 +75,7 @@ import { CountBadge } from '../ui/CountBadge'
 import { DataTable } from '../ui/DataTable'
 import { Dialog } from '../ui/Dialog'
 import { EmptyState } from '../ui/EmptyState'
-import { Checkbox, Select, TextArea, TextInput } from '../ui/Field'
+import { Checkbox, FloatingInput, Select, TextArea, TextInput } from '../ui/Field'
 import { Icon, iconNames } from '../ui/Icon'
 import { InlineAlert } from '../ui/InlineAlert'
 import { LongTextField } from '../ui/LongTextField'
@@ -585,6 +585,14 @@ export function UiShowcase() {
               <option value="editor">{roleLabels.editor}</option>
             </Select>
             <TextInput label="Выключено" defaultValue="Нельзя изменить" disabled />
+            <FloatingInput label="Электронная почта" type="email" autoComplete="email" />
+            <FloatingInput label="Как к вам обращаться" defaultValue="Анна" hint="Необязательно" />
+            <FloatingInput
+              label="Электронная почта с ошибкой"
+              type="email"
+              defaultValue="anna@example"
+              error="Укажите адрес с доменом, например anna@example.ru"
+            />
             <Select label="Список выключен" defaultValue="client" disabled>
               <option value="client">{roleLabels.client}</option>
               <option value="editor">{roleLabels.editor}</option>

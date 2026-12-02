@@ -1,7 +1,7 @@
 import { form } from '@averra/schema'
 import { urls } from '../urls'
 import { editor, expect, sites, test } from './fixtures'
-import { waitForMail } from './mailbox'
+import { completeLearnRegistration, enterLearnCode, requestLearnCode } from './learn-account'
 
 test('с лендинга в тест, открытый урок и аккаунт с сохранённым прогрессом', async ({
   page,
@@ -111,14 +111,9 @@ test('с лендинга в тест, открытый урок и аккаун
 
     await learner.getByRole('link', { name: 'Войти', exact: true }).click()
     const email = `learn-landing-${Date.now()}@e2e.test`
-    await learner.getByLabel('Электронная почта').fill(email)
-    await learner.getByRole('button', { name: 'Получить код' }).click()
-    const mail = await waitForMail(email, 'Код входа')
-    const code = mail.text.match(/^\d{6}$/m)?.[0]
-    if (!code) throw new Error('В письме нет кода входа')
-    await learner.getByLabel('Код из письма').fill(code)
-    await learner.getByRole('checkbox', { name: /согласен на обработку/ }).check()
-    await learner.getByRole('button', { name: 'Войти по коду' }).click()
+    await requestLearnCode(learner, email)
+    await enterLearnCode(learner, email)
+    await completeLearnRegistration(learner)
     await expect(learner.getByRole('heading', { name: 'Мой аккаунт' })).toBeVisible()
     await expect
       .poll(async () => {

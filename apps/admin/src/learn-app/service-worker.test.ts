@@ -186,6 +186,8 @@ it('сверяет кеш с оглавлением и пропускает за
   expect(request(lessonUrl, { credentials: 'include' })).toBeUndefined()
   expect(request(courseUrl, { credentials: 'same-origin' })).toBeUndefined()
   expect(request(`${origin}/api/learn/app/me/state`)).toBeUndefined()
+  expect(request(`${origin}/api/learn/app/me/access`, { credentials: 'include' })).toBeUndefined()
+  expect(request(`${origin}/api/learn/app/auth/register`, { method: 'POST' })).toBeUndefined()
   expect(request(`${origin}/api/learn/app/me/export`)).toBeUndefined()
   expect(request(`${origin}/api/sites`)).toBeUndefined()
   expect(
@@ -200,4 +202,17 @@ it('сверяет кеш с оглавлением и пропускает за
   )
   expect((await request(courseUrl))?.status).toBe(200)
   expect(cache.has(lessonUrl)).toBe(false)
+})
+
+it('открывает регистрацию из офлайн-оболочки и отправляет запросы входа в сеть', async () => {
+  const { request, fetch } = startWorker()
+  fetch.mockResolvedValueOnce(new Response('Кабинет'))
+  expect(await (await request(`${origin}/register`, undefined, true))?.text()).toBe('Кабинет')
+  expect(fetch.mock.calls[0]?.[0]).toMatchObject({
+    url: `${origin}/learn.html`,
+    credentials: 'omit',
+  })
+  for (const path of ['request', 'verify', 'register'])
+    expect(request(`${origin}/api/learn/app/auth/${path}`, { method: 'POST' })).toBeUndefined()
+  expect(fetch).toHaveBeenCalledOnce()
 })

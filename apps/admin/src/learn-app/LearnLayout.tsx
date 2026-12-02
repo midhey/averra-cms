@@ -41,6 +41,7 @@ export function LearnLayout() {
   )
   const match = useMatchRoute<LearnRouter>()
   const inCourse = Boolean(match({ to: '/courses/$slug', fuzzy: true }))
+  const inAuth = Boolean(match({ to: '/login' }) || match({ to: '/register' }))
   const accountRoute = studentId ? '/profile' : '/login'
   useLayoutEffect(() => {
     let style = document.getElementById('learn-site-theme')
@@ -56,7 +57,7 @@ export function LearnLayout() {
   }, [theme])
 
   return (
-    <div className={styles.shell}>
+    <div className={styles.shell} data-learn-auth={inAuth || undefined}>
       <a className={styles.skipLink} href="#learn-content">
         Перейти к содержанию
       </a>
@@ -72,31 +73,33 @@ export function LearnLayout() {
           ) : (
             !error && <SkeletonBar shape="control" width="short" />
           )}
-          <nav className={styles.nav} aria-label="Кабинет ученика">
-            <LearnLink
-              to="/"
-              activeOptions={{ exact: true }}
-              data-section-current={inCourse || undefined}
-              aria-current={inCourse ? 'location' : undefined}
-            >
-              <Icon name="book" size={22} className={styles.mobileIcon} /> Курсы
-            </LearnLink>
-            <LearnLink to="/vocab">
-              <Icon name="menu" size={22} className={styles.mobileIcon} /> Словарь
-            </LearnLink>
-            <LearnLink to="/progress">
-              <Icon name="status" size={22} className={styles.mobileIcon} /> Прогресс
-            </LearnLink>
-            {data?.siteUrl && (
-              <a href={data.siteUrl} className={styles.siteNav}>
-                На сайт <Icon name="external" size={15} />
-              </a>
-            )}
-            <LearnLink to={accountRoute} className={styles.mobileAccount}>
-              <Icon name="user" size={22} /> Аккаунт
-            </LearnLink>
-          </nav>
-          {(studentId || data?.account) && (
+          {!inAuth && (
+            <nav className={styles.nav} aria-label="Кабинет ученика">
+              <LearnLink
+                to="/"
+                activeOptions={{ exact: true }}
+                data-section-current={inCourse || undefined}
+                aria-current={inCourse ? 'location' : undefined}
+              >
+                <Icon name="book" size={22} className={styles.mobileIcon} /> Курсы
+              </LearnLink>
+              <LearnLink to="/vocab">
+                <Icon name="menu" size={22} className={styles.mobileIcon} /> Словарь
+              </LearnLink>
+              <LearnLink to="/progress">
+                <Icon name="status" size={22} className={styles.mobileIcon} /> Прогресс
+              </LearnLink>
+              {data?.siteUrl && (
+                <a href={data.siteUrl} className={styles.siteNav}>
+                  На сайт <Icon name="external" size={15} />
+                </a>
+              )}
+              <LearnLink to={accountRoute} className={styles.mobileAccount}>
+                <Icon name="user" size={22} /> Аккаунт
+              </LearnLink>
+            </nav>
+          )}
+          {!inAuth && (studentId || data?.account) && (
             <LearnLink to={accountRoute} className={`${styles.button} ${styles.accountAction}`}>
               {studentId ? 'Аккаунт' : 'Войти'}
             </LearnLink>
@@ -142,7 +145,7 @@ export function LearnLayout() {
             </div>
           </section>
         )}
-        <LearnProfile.Provider value={{ profile, loading: profileLoading }}>
+        <LearnProfile.Provider value={{ profile, loading: profileLoading, unavailable }}>
           <Outlet />
         </LearnProfile.Provider>
       </main>

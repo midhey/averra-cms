@@ -1043,7 +1043,7 @@ describe('домен кабинета ученика', () => {
     expect(block).toContain('rewrite @payPage /api/learn/app/payments/{re.learn_return.1}/page')
     expect(block).toContain('|payments(?:/[0-9a-fA-F-]{36}(?:/page)?)?)$')
     expect(block).toContain(
-      'path_regexp ^/api/learn/app/(?:me/(?:state|sync|export|logout|account)|courses/',
+      'path_regexp ^/api/learn/app/(?:me/(?:state|access|sync|export|logout|account)|courses/',
     )
     expect(block).toContain(
       'header_regexp learn_student Cookie `(?:^|;[ \\t]*)(__Host-averra_learn_session=',
@@ -1055,7 +1055,7 @@ describe('домен кабинета ученика', () => {
       /handle \/api\/learn\/app\/\* \{\s*reverse_proxy api:4000 \{\s*header_up -Authorization\s*header_down -Set-Cookie\s*header_down -X-Averra-Learn-Session/,
     )
     expect(block).toContain(
-      '@learnCookieWrites path /api/learn/app/auth/verify /api/learn/app/me/logout /api/learn/app/me/account',
+      '@learnCookieWrites path /api/learn/app/auth/verify /api/learn/app/auth/register /api/learn/app/me/logout /api/learn/app/me/account',
     )
     expect(block).toContain(
       '@learnerSession header X-Averra-Learn-Session __Host-averra_learn_session=*',

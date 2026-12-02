@@ -1,171 +1,57 @@
-import { learnConsentText } from '@averra/schema'
+import type { LearnCabinetAccess } from '@averra/schema'
 import { useQuery } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
-import { type FormEvent, useState } from 'react'
+import { useState } from 'react'
+import { Icon } from '../ui/Icon'
 import { Skeleton, SkeletonBar } from '../ui/Skeleton'
-import { LearnRequestError, learnAccount, learnQueries } from './api'
+import { accountProblem, LearnRequestError, learnAccount, learnQueries } from './api'
 import { dayKey } from './dates'
 import { downloadFile } from './download'
 import styles from './learn.module.scss'
 import { LearnLink } from './navigation'
 import type { LearnRouter } from './router'
 import { studentStore, useStudent } from './student-store'
-import { syncStudent, useLearnProfile, useProfileLoading } from './sync'
+import { syncStudent, useLearnProfileState } from './sync'
 import { usePageTitle } from './View'
 
-const problem = (error: unknown) =>
-  error instanceof LearnRequestError
-    ? error.message
-    : 'Не удалось связаться с кабинетом. Проверьте подключение и повторите попытку.'
+const accessDate = new Intl.DateTimeFormat('ru', { dateStyle: 'long' })
 
-export function LoginPage({ next }: { next?: string }) {
-  usePageTitle('Вход в кабинет')
-  const { data, isPending, isError } = useQuery(learnQueries.theme)
-  const { studentId } = useStudent()
-  const navigate = useNavigate<LearnRouter>()
-  const [email, setEmail] = useState('')
-  const [code, setCode] = useState('')
-  const [name, setName] = useState('')
-  const [consent, setConsent] = useState(false)
-  const [sent, setSent] = useState(false)
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState('')
-  const returnPath =
-    next && (import.meta.env.DEV && !next.startsWith('/pay/') ? `/learn.html${next}` : next)
-
-  async function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
-    setError('')
-    setBusy(true)
-    try {
-      if (!sent) {
-        await learnAccount.requestCode(email)
-        setSent(true)
-      } else {
-        const profile = await learnAccount.verifyCode({ email, code, name, consent })
-        studentStore.open(profile.id)
-        if (returnPath) window.location.assign(returnPath)
-        else await navigate({ to: '/profile' })
-      }
-    } catch (error) {
-      setError(problem(error))
-    } finally {
-      setBusy(false)
-    }
-  }
-
+function CourseAccess({ course }: { course: LearnCabinetAccess[number] }) {
   return (
-    <section
-      className={styles.panel}
-      data-learn-reload-deferred={Boolean(email || sent || busy) || undefined}
-    >
-      <h1>Вход в кабинет</h1>
-      {studentId ? (
-        returnPath ? (
-          <a href={returnPath}>Продолжить</a>
-        ) : (
-          <LearnLink to="/profile">Открыть аккаунт</LearnLink>
-        )
-      ) : isPending ? (
-        <Skeleton className={styles.stack} label="Загружаем форму входа">
-          <div className={styles.field}>
-            <SkeletonBar width="short" />
-            <SkeletonBar shape="control" />
-          </div>
-          <SkeletonBar shape="control" width="short" />
-        </Skeleton>
-      ) : isError || !data?.account ? (
-        <p>Вход сейчас недоступен.</p>
+    <li className={styles.accessCourse}>
+      <strong>{course.title}</strong>
+      {course.grants.length > 0 ? (
+        <ul className={styles.accessTerms}>
+          {course.grants.map(({ id, module, unit, lesson, expiresAt }) => (
+            <li key={id}>
+              <Icon name="check" size={16} />
+              <span>
+                {lesson ?? unit ?? module ?? 'Весь курс'} ·{' '}
+                {expiresAt ? (
+                  <>
+                    до <time dateTime={expiresAt}>{accessDate.format(new Date(expiresAt))}</time>
+                  </>
+                ) : (
+                  'бессрочно'
+                )}
+              </span>
+            </li>
+          ))}
+        </ul>
       ) : (
-        <form className={styles.stack} onSubmit={submit}>
-          {sent ? (
-            <>
-              <p>Отправили код на {email}.</p>
-              <label className={styles.field}>
-                Код из письма
-                <input
-                  autoComplete="one-time-code"
-                  inputMode="numeric"
-                  pattern="[0-9]{6}"
-                  maxLength={6}
-                  required
-                  value={code}
-                  onChange={(event) => setCode(event.target.value)}
-                />
-              </label>
-              <label className={styles.field}>
-                Имя при регистрации (необязательно)
-                <input
-                  autoComplete="name"
-                  maxLength={80}
-                  value={name}
-                  onChange={(event) => setName(event.target.value)}
-                />
-              </label>
-              {data.account.policyUrl && (
-                <div className={styles.stack}>
-                  <label className={styles.check}>
-                    <input
-                      type="checkbox"
-                      checked={consent}
-                      onChange={(event) => setConsent(event.target.checked)}
-                    />
-                    {learnConsentText} (при первом входе)
-                  </label>
-                  <a href={data.account.policyUrl} target="_blank" rel="noreferrer">
-                    Политика обработки персональных данных
-                  </a>
-                </div>
-              )}
-            </>
-          ) : (
-            <label className={styles.field}>
-              Электронная почта
-              <input
-                type="email"
-                autoComplete="email"
-                required
-                maxLength={254}
-                value={email}
-                onChange={(event) => setEmail(event.target.value)}
-              />
-            </label>
-          )}
-          {error && (
-            <p className={styles.notice} role="alert">
-              {error}
-            </p>
-          )}
-          <div className={styles.row}>
-            <button type="submit" className={styles.primary} disabled={busy}>
-              {sent ? 'Войти по коду' : 'Получить код'}
-            </button>
-            {sent && (
-              <button
-                type="button"
-                className={styles.button}
-                disabled={busy}
-                onClick={() => {
-                  setSent(false)
-                  setCode('')
-                  setError('')
-                }}
-              >
-                Запросить новый код
-              </button>
-            )}
-          </div>
-        </form>
+        <span className={styles.muted}>
+          {course.hasFreeLessons ? 'Бесплатные уроки' : 'Доступ пока не открыт'}
+        </span>
       )}
-    </section>
+    </li>
   )
 }
 
 export function ProfilePage() {
   usePageTitle('Мой аккаунт')
-  const { studentId, state } = useStudent()
-  const profile = useLearnProfile()
-  const profileLoading = useProfileLoading()
+  const { studentId, state, pending } = useStudent()
+  const { profile, loading: profileLoading, unavailable } = useLearnProfileState()
+  const access = useQuery(learnQueries.access(studentId))
   const navigate = useNavigate<LearnRouter>()
   const [confirm, setConfirm] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -200,81 +86,134 @@ export function ProfilePage() {
         await navigate({ to: '/' })
       }
     } catch (error) {
-      setError(problem(error))
+      setError(accountProblem(error))
     } finally {
       setBusy(false)
     }
   }
 
+  const currentProfile = profile?.id === studentId ? profile : undefined
+  const name = state.name || currentProfile?.name
+  const initial = Array.from(name || currentProfile?.email || '')[0]?.toLocaleUpperCase('ru')
+
   return (
-    <section className={styles.panel} data-learn-reload-deferred={busy || undefined}>
-      <h1>Мой аккаунт</h1>
-      {state.name && <p>{state.name}</p>}
-      {profileLoading ? (
-        <Skeleton label="Загружаем профиль ученика">
-          <SkeletonBar width="medium" />
-        </Skeleton>
-      ) : (
-        profile?.id === studentId && <p>{profile.email}</p>
-      )}
-      <div className={styles.row}>
-        <button
-          className={styles.primary}
-          type="button"
-          disabled={busy}
-          onClick={() => void perform('export', studentId)}
-        >
-          Скачать мои данные
-        </button>
-        <button
-          className={styles.button}
-          type="button"
-          disabled={busy}
-          onClick={() => void perform('logout', studentId)}
-        >
-          Выйти
-        </button>
-        {!confirm && (
+    <div className={styles.profile} data-learn-reload-deferred={busy || undefined}>
+      <header className={styles.profileHeader}>
+        {initial && (
+          <span className={styles.profileMark} aria-hidden="true">
+            {initial}
+          </span>
+        )}
+        <div>
+          <h1>{name || 'Мой аккаунт'}</h1>
+          {profileLoading ? (
+            <Skeleton label="Загружаем профиль ученика">
+              <SkeletonBar width="medium" />
+            </Skeleton>
+          ) : (
+            currentProfile && <p className={styles.muted}>{currentProfile.email}</p>
+          )}
+        </div>
+      </header>
+      <section className={styles.panel} aria-labelledby="learn-profile-access">
+        <h2 id="learn-profile-access">Мой доступ</h2>
+        {access.isPending ? (
+          <Skeleton label="Загружаем доступ к курсам">
+            <SkeletonBar width="medium" />
+          </Skeleton>
+        ) : access.isError ? (
+          <p className={styles.muted}>Не удалось загрузить доступ. Он обновится при подключении.</p>
+        ) : access.data.length ? (
+          <ul className={styles.accessList}>
+            {access.data.map((course) => (
+              <CourseAccess key={course.slug} course={course} />
+            ))}
+          </ul>
+        ) : (
+          <p className={styles.muted}>Опубликованных курсов пока нет.</p>
+        )}
+        <LearnLink className={styles.textAction} to="/">
+          К курсам <Icon name="arrow-right" size={16} />
+        </LearnLink>
+      </section>
+      <p className={styles.profileSync} role="status">
+        <Icon name="sync" />
+        {unavailable || !navigator.onLine
+          ? 'Изменения в браузере синхронизируются после восстановления связи'
+          : pending || profileLoading
+            ? 'Синхронизируем прогресс'
+            : 'Прогресс сохраняется и виден на других устройствах'}
+      </p>
+      <button
+        className={`${styles.button} ${styles.profileLogout}`}
+        type="button"
+        disabled={busy}
+        onClick={() => void perform('logout', studentId)}
+      >
+        Выйти
+      </button>
+      <details
+        className={styles.profileData}
+        onToggle={(event) => {
+          if (!event.currentTarget.open) setConfirm(false)
+        }}
+      >
+        <summary>Мои данные и удаление аккаунта</summary>
+        <div className={styles.stack}>
+          <p>Храним почту, имя, прогресс, словарь, покупки и дату согласия.</p>
+          <a
+            className={styles.textAction}
+            href="/api/learn/app/me/export"
+            aria-disabled={busy || undefined}
+            onClick={(event) => {
+              if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return
+              event.preventDefault()
+              if (!busy) void perform('export', studentId)
+            }}
+          >
+            Скачать мои данные
+          </a>
+          <p id="learn-delete-warning">
+            Удаление завершит все сессии и удалит прогресс, словарь и выданные доступы. Восстановить
+            их нельзя.
+          </p>
           <button
-            className={styles.button}
+            className={`${styles.linkButton} ${styles.dangerAction}`}
             type="button"
             disabled={busy}
-            onClick={() => setConfirm(true)}
+            aria-describedby="learn-delete-warning"
+            aria-expanded={confirm}
+            onClick={() => setConfirm(!confirm)}
           >
-            Удалить аккаунт
+            Удалить аккаунт…
           </button>
-        )}
-      </div>
-      {confirm && (
-        <div className={styles.notice}>
-          <p>
-            Удалить аккаунт, прогресс, словарь и выданные доступы? Восстановить их не получится.
-          </p>
-          <div className={styles.row}>
-            <button
-              className={styles.button}
-              type="button"
-              disabled={busy}
-              onClick={() => void perform('delete', studentId)}
-            >
-              Да, удалить аккаунт
-            </button>
-            <button
-              className={styles.button}
-              type="button"
-              disabled={busy}
-              onClick={() => setConfirm(false)}
-            >
-              Отмена
-            </button>
-          </div>
+          {confirm && (
+            <div className={styles.row}>
+              <button
+                className={`${styles.button} ${styles.dangerAction}`}
+                type="button"
+                disabled={busy}
+                onClick={() => void perform('delete', studentId)}
+              >
+                Да, удалить аккаунт
+              </button>
+              <button
+                className={styles.button}
+                type="button"
+                disabled={busy}
+                onClick={() => setConfirm(false)}
+              >
+                Отмена
+              </button>
+            </div>
+          )}
         </div>
-      )}
+      </details>
       {error && (
         <p className={styles.notice} role="alert">
           {error}
         </p>
       )}
-    </section>
+    </div>
   )
 }

@@ -1,12 +1,15 @@
 import type { AppType } from '@averra/api'
 import {
+  LearnCabinetAccess,
   LearnCabinetCatalog,
   LearnCabinetLesson,
   LearnCabinetPlacement,
   LearnCabinetProducts,
   LearnCabinetTheme,
-  type LearnCodeVerification,
+  type LearnCodeConfirmation,
+  LearnCodeResult,
   LearnCourseOutline,
+  type LearnRegistration,
   LearnStudentProfile,
   type LearnSyncBatch,
   LearnSyncSnapshot,
@@ -40,6 +43,8 @@ export class LearnRequestError extends Error {
   constructor(
     readonly status: number,
     message = `Материал курса недоступен (${status})`,
+    readonly field?: string,
+    readonly retryAfter = 0,
   ) {
     super(message)
   }
@@ -51,11 +56,14 @@ export class LearnVersionError extends Error {
   }
 }
 
-type LearnResponse = { ok: boolean; status: number; json(): Promise<unknown> }
+type LearnResponse = { ok: boolean; status: number; headers: Headers; json(): Promise<unknown> }
 
 async function read<T>(response: LearnResponse, schema: ZodType<T>): Promise<T> {
   if (!response.ok) throw new LearnRequestError(response.status)
-  const body = await response.json().catch(() => undefined)
+  return parse(await response.json().catch(() => undefined), schema)
+}
+
+function parse<T>(body: unknown, schema: ZodType<T>): T {
   const parsed = schema.safeParse(body)
   if (!parsed.success) throw new LearnVersionError()
   return parsed.data
@@ -66,26 +74,37 @@ const accountSnapshot = z.object({ profile: LearnStudentProfile, snapshot: Learn
 const synced = z.object({ ok: z.literal(true) })
 
 async function accountResponse<R extends LearnResponse>(response: R): Promise<AccountResult<R>> {
-  const body = await response.json()
-  if (!response.ok) {
-    const problem = body as { error?: { message?: string; issues?: { message: string }[] } }
-    throw new LearnRequestError(
-      response.status,
-      problem.error?.issues?.[0]?.message ??
-        problem.error?.message ??
-        'Не удалось выполнить запрос',
-    )
-  }
-  return body as AccountResult<R>
+  if (response.ok) return (await response.json()) as AccountResult<R>
+  const problem = (await response.json().catch(() => undefined)) as
+    | { error?: { message?: string; issues?: { path: string; message: string }[] } }
+    | undefined
+  const issue = problem?.error?.issues?.[0]
+  const retryAfter = Number(response.headers.get('Retry-After'))
+  throw new LearnRequestError(
+    response.status,
+    issue?.message ?? problem?.error?.message ?? 'Не удалось выполнить запрос',
+    issue?.path,
+    Number.isFinite(retryAfter) ? Math.max(0, retryAfter) : 0,
+  )
 }
+
+export const accountProblem = (error: unknown) =>
+  error instanceof LearnRequestError
+    ? error.message
+    : 'Не удалось связаться с кабинетом. Проверьте подключение и повторите попытку.'
 
 export const learnAccount = {
   checkout: async (productId: string) =>
     accountResponse(await studentApp.payments.$post({ json: { productId } })),
   requestCode: async (email: string) =>
     accountResponse(await studentApp.auth.request.$post({ json: { email } })),
-  verifyCode: async (json: LearnCodeVerification) =>
-    accountResponse(await studentApp.auth.verify.$post({ json })),
+  verifyCode: async (json: LearnCodeConfirmation) =>
+    parse(await accountResponse(await studentApp.auth.verify.$post({ json })), LearnCodeResult),
+  register: async (json: LearnRegistration) =>
+    parse(
+      await accountResponse(await studentApp.auth.register.$post({ json })),
+      LearnStudentProfile,
+    ),
   state: async () => read(await studentApp.me.state.$get(), accountSnapshot),
   sync: async (studentId: string, batch: LearnSyncBatch) =>
     read(await studentApp.me.sync.$post({ json: { studentId, batch } }), synced),
@@ -106,6 +125,14 @@ export const learnQueries = {
     queryKey: ['learn', 'courses'],
     queryFn: async () => read(await app.courses.$get(), LearnCabinetCatalog),
   }),
+  access: (studentId?: string) =>
+    queryOptions({
+      queryKey: ['learn', 'access', studentId],
+      queryFn: async () => read(await studentApp.me.access.$get(), LearnCabinetAccess),
+      enabled: Boolean(studentId),
+      gcTime: 0,
+      refetchInterval: 30_000,
+    }),
   course: (slug: string) =>
     queryOptions({
       queryKey: ['learn', 'course', slug],

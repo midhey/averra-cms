@@ -67,7 +67,11 @@ export function LessonPage({ id }: { id: string }) {
           <p>Урок откроется, когда преподаватель даст доступ.</p>
           <div className={styles.row}>
             {!studentId && (
-              <LearnLink to="/login" className={styles.button}>
+              <LearnLink
+                to="/login"
+                className={styles.button}
+                search={{ next: `/courses/${course.slug}/lessons/${id}` }}
+              >
                 Войти в кабинет
               </LearnLink>
             )}

@@ -74,9 +74,11 @@ const publicLearnRoutes = [
 
 function isStudentRoute(method: string, path: string) {
   if (method === 'GET' || method === 'HEAD')
-    return /^\/api\/learn\/app\/(?:me\/(?:state|export)|payments\/[^/]+(?:\/page)?)$/.test(path)
+    return /^\/api\/learn\/app\/(?:me\/(?:state|access|export)|payments\/[^/]+(?:\/page)?)$/.test(
+      path,
+    )
   if (method === 'POST')
-    return /^\/api\/learn\/app\/(?:auth\/(?:request|verify)|me\/(?:sync|logout)|payments)$/.test(
+    return /^\/api\/learn\/app\/(?:auth\/(?:request|verify|register)|me\/(?:sync|logout)|payments)$/.test(
       path,
     )
   return method === 'DELETE' && path === '/api/learn/app/me/account'

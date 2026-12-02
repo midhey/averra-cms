@@ -1,9 +1,10 @@
 import {
-  LearnCodeVerification,
   LearnEmailRequest,
+  LearnRegistration,
   LearnSessionAction,
   type LearnStudentProfile,
   LearnSyncRequest,
+  LearnVerifyRequest,
   learnBatchBytes,
   legalPages,
 } from '@averra/schema'
@@ -22,6 +23,7 @@ import { effectiveSiteUrl } from '../settings/repo'
 import { sitesRepo } from '../sites/repo'
 import { learnProgressRepo } from './progress-repo'
 import { deleteLearnStudent, type LearnAuth } from './student-auth'
+import { cabinetAccess } from './student-grants'
 
 export function learnPolicyUrl(site: { settings: unknown }, siteUrl: string | undefined) {
   const settings = readStoredSettings(site.settings)
@@ -43,6 +45,12 @@ type StudentEnv = { Variables: { student: LearnStudentProfile; siteId: string } 
 
 export const learnRequestCodeLimits = { ip: 10, email: 3, windowMs: 15 * 60_000 } as const
 export const learnVerifyCodeLimits = { ip: 30, email: 15, windowMs: 10 * 60_000 } as const
+const policyMissing = () => ({
+  error: {
+    code: 'policy_missing',
+    message: 'На сайте пока недоступна политика обработки персональных данных',
+  },
+})
 
 function otpLimits(options: { ip: number; email: number; windowMs: number }) {
   return {
@@ -72,6 +80,7 @@ export function learnStudentRoutes({
   const progress = learnProgressRepo(db, attemptRetentionDays)
   const send = otpLimits(learnRequestCodeLimits)
   const verify = otpLimits(learnVerifyCodeLimits)
+  const register = otpLimits(learnVerifyCodeLimits)
   const sync = createRateLimiter({ max: 240, windowMs: 60_000 })
   const limitBody = (maxSize: number) =>
     bodyLimit({
@@ -134,7 +143,7 @@ export function learnStudentRoutes({
       origin,
       ipLimit(verify.ip),
       limitBody(8192),
-      validate('json', LearnCodeVerification),
+      validate('json', LearnVerifyRequest),
       async (c) => {
         if (!learnAuth) return c.json(notFound('Вход в кабинет недоступен'), 404)
         const input = c.req.valid('json')
@@ -155,16 +164,7 @@ export function learnStudentRoutes({
             400,
           )
         if (result.status === 'consent') {
-          if (!policy)
-            return c.json(
-              {
-                error: {
-                  code: 'policy_missing',
-                  message: 'На сайте пока недоступна политика обработки персональных данных',
-                },
-              },
-              503,
-            )
+          if (!policy) return c.json(policyMissing(), 503)
           return c.json(
             validationError([
               {
@@ -175,6 +175,37 @@ export function learnStudentRoutes({
             400,
           )
         }
+        if (result.status === 'registration_required') return c.json(result, 200)
+        setStudentCookie(c, result.cookie)
+        return c.json(result.profile, 200)
+      },
+    )
+    .post(
+      '/auth/register',
+      origin,
+      ipLimit(register.ip),
+      limitBody(8192),
+      validate('json', LearnRegistration),
+      async (c) => {
+        if (!learnAuth) return c.json(notFound('Вход в кабинет недоступен'), 404)
+        const input = c.req.valid('json')
+        const limited = rateLimited(c, register.email, mailboxKey(input.email))
+        if (limited) return limited
+        const site = await sites.installationSite()
+        if (!site) return c.json(notFound('Сайт не найден'), 404)
+        const policy = learnPolicyUrl(site, siteUrl)
+        if (!policy) return c.json(policyMissing(), 503)
+        const result = await learnAuth.register(site, policy, input, c.req.raw)
+        if (result.status === 'invalid')
+          return c.json(
+            validationError([
+              {
+                path: 'confirmation',
+                message: 'Подтверждение недействительно. Запросите новый код',
+              },
+            ]),
+            400,
+          )
         setStudentCookie(c, result.cookie)
         return c.json(result.profile, 200)
       },
@@ -192,6 +223,9 @@ export function learnStudentRoutes({
       const state = await progress.state(c.var.siteId, c.var.student.id)
       return state ? c.json(state, 200) : c.json(unauthorized(), 401)
     })
+    .get('/me/access', async (c) =>
+      c.json(await cabinetAccess(db, c.var.siteId, c.var.student.id), 200),
+    )
     .post(
       '/me/sync',
       origin,

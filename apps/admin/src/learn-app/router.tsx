@@ -1,6 +1,7 @@
 import { createRootRoute, createRoute, createRouter } from '@tanstack/react-router'
 import type { ReactElement } from 'react'
-import { LoginPage, ProfilePage } from './AccountPage'
+import { ProfilePage } from './AccountPage'
+import { AuthPage } from './AuthPage'
 import { CatalogPage } from './CatalogPage'
 import { CertificatePage } from './CertificatePage'
 import { CourseOutlet, CoursePage } from './CoursePage'
@@ -47,17 +48,28 @@ const progress = createRoute({
   path: 'progress',
   component: ProgressPage,
 })
+const authSearch = ({ next }: Record<string, unknown>): { next?: string } => ({
+  next:
+    typeof next === 'string' &&
+    /^\/(?:pay\/[0-9a-fA-F-]{36}|courses\/[a-z0-9-]+\/lessons\/[a-z0-9-]+)$/.test(next)
+      ? next
+      : undefined,
+})
 const login = createRoute({
   getParentRoute: () => root,
   path: 'login',
-  validateSearch: ({ next }: Record<string, unknown>): { next?: string } => ({
-    next:
-      typeof next === 'string' &&
-      /^\/(?:pay\/[0-9a-fA-F-]{36}|courses\/[a-z0-9-]+\/lessons\/[a-z0-9-]+)$/.test(next)
-        ? next
-        : undefined,
-  }),
-  component: (): ReactElement => <LoginPage next={login.useSearch<LearnRouter>().next} />,
+  validateSearch: authSearch,
+  component: (): ReactElement => (
+    <AuthPage intent="login" next={login.useSearch<LearnRouter>().next} />
+  ),
+})
+const register = createRoute({
+  getParentRoute: () => root,
+  path: 'register',
+  validateSearch: authSearch,
+  component: (): ReactElement => (
+    <AuthPage intent="register" next={register.useSearch<LearnRouter>().next} />
+  ),
 })
 const profile = createRoute({ getParentRoute: () => root, path: 'profile', component: ProfilePage })
 
@@ -68,6 +80,7 @@ export const router = createRouter({
     vocab,
     progress,
     login,
+    register,
     profile,
   ]),
   basepath: import.meta.env.DEV ? '/learn.html' : '/',

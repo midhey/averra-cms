@@ -2,7 +2,7 @@ import { fileURLToPath } from 'node:url'
 import { expect, type Page, test } from '@playwright/test'
 import { ownerStateFile, urls } from '../urls'
 import { clientIp, separateClientIps } from './client-ip'
-import { waitForMail } from './mailbox'
+import { completeLearnRegistration, enterLearnCode, requestLearnCode } from './learn-account'
 
 separateClientIps()
 
@@ -43,23 +43,113 @@ test.describe('Состав урока в админке', () => {
 
 async function enterLearn(page: Page, email: string, after?: string) {
   await page.goto(`${urls.admin}/learn.html/login`)
-  await page.getByLabel('Электронная почта').fill(email)
-  await page.getByRole('button', { name: 'Получить код' }).click()
-  const mail = await waitForMail(email, 'Код входа', after)
-  const code = mail.text.match(/^\d{6}$/m)?.[0]
-  if (!code) throw new Error('В письме нет кода входа')
-  await page.getByLabel('Код из письма').fill(code)
-  if (!after) await page.getByRole('checkbox', { name: /согласен на обработку/ }).check()
-  await page.getByRole('button', { name: 'Войти по коду' }).click()
+  await requestLearnCode(page, email)
+  const sentAt = await enterLearnCode(page, email, after)
+  if (!after) await completeLearnRegistration(page)
   await expect(page.getByRole('heading', { name: 'Мой аккаунт' })).toBeVisible()
   await expect(page.getByText(email, { exact: true })).toBeVisible()
-  return mail.createdAt
+  return sentAt
 }
+
+test('регистрация по отдельному адресу, смена почты и аккаунт на телефоне', async ({
+  page,
+}, testInfo) => {
+  test.slow()
+  async function capture(name: string) {
+    for (const width of [1920, 1366, 390]) {
+      await page.setViewportSize({ width, height: 895 })
+      expect(await page.locator('body').evaluate((body) => body.scrollWidth)).toBeLessThanOrEqual(
+        width,
+      )
+      await page.screenshot({ path: testInfo.outputPath(`${name}-${width}.png`) })
+    }
+  }
+
+  await page.goto('/learn.html/login')
+  await expect(page.getByLabel('Электронная почта')).toBeVisible()
+  await capture('learn-login')
+  await page.getByRole('link', { name: 'Зарегистрироваться' }).click()
+  await expect(page).toHaveURL(/\/learn\.html\/register$/)
+  const address = page.getByLabel('Электронная почта')
+  // Число элементов перед полем зависит от шапки темы, поэтому идём Tab до поля.
+  const addressId = await address.getAttribute('id')
+  const focused = async () => (await page.evaluate('document.activeElement?.id')) === addressId
+  for (let key = 0; key < 10 && !(await focused()); key++) await page.keyboard.press('Tab')
+  await expect(address).toBeFocused()
+  await expect(address).toHaveCSS('outline-style', 'none')
+  await expect(address.locator('..')).toHaveCSS('outline-style', 'solid')
+  await page.getByRole('button', { name: 'Получить код' }).click()
+  await expect(address).toHaveAttribute('aria-invalid', 'true')
+  await expect(page.getByRole('alert')).toBeVisible()
+
+  // Заполняем значение без события input, как это может сделать менеджер автозаполнения.
+  // Строковая функция в locator.evaluate не вызывается, поэтому ищем поле по id.
+  const field = `document.getElementById(${JSON.stringify(addressId)})`
+  const floatingAboveValue = () =>
+    page.evaluate(`(() => {
+      const el = ${field}
+      const label = el?.labels?.[0]
+      return Boolean(
+        el && label && label.getBoundingClientRect().bottom <= el.getBoundingClientRect().top,
+      )
+    })()`) as Promise<boolean>
+  await page.evaluate(`${field}.value = "learn-autofill@e2e.test"`)
+  await expect.poll(floatingAboveValue).toBe(true)
+  const textZoom = await page.addStyleTag({ content: 'html { font-size: 200%; }' })
+  await expect.poll(floatingAboveValue).toBe(true)
+  expect(await page.locator('body').evaluate((body) => body.scrollWidth)).toBeLessThanOrEqual(390)
+  await textZoom.evaluate((el) => el.remove())
+
+  await requestLearnCode(page, 'learn-mistyped@e2e.test')
+  const code = page.getByLabel('Код из письма')
+  await expect(code).toBeFocused()
+  await expect(page.getByRole('button', { name: 'Отправить код ещё раз' })).toBeDisabled()
+  await code.fill('123')
+  await page.getByRole('button', { name: 'Войти', exact: true }).click()
+  await expect(code).toHaveAttribute('aria-invalid', 'true')
+  await expect(page.getByRole('alert')).toHaveText('Введите шесть цифр из письма')
+  await page.getByRole('button', { name: 'Изменить почту' }).click()
+  await expect(address).toBeFocused()
+  await expect(address).toHaveValue('learn-mistyped@e2e.test')
+
+  const email = 'learn-register@e2e.test'
+  await requestLearnCode(page, email)
+  await expect(code).toHaveValue('')
+  await expect(page.getByText(email, { exact: true })).toBeVisible()
+  await capture('learn-code')
+  await enterLearnCode(page, email)
+  const heading = page.getByRole('heading', { name: 'Новый ученик' })
+  await expect(heading).toBeFocused()
+  await expect(heading).toHaveCSS('outline-style', 'none')
+  const theme = await page.request.get('/api/learn/app/theme')
+  expect(theme.ok()).toBe(true)
+  const { account } = await theme.json()
+  await expect(page.getByRole('link', { name: 'политике', exact: true })).toHaveAttribute(
+    'href',
+    account.policyUrl,
+  )
+  await capture('learn-register')
+  await completeLearnRegistration(page)
+
+  await expect(page.getByText(email, { exact: true })).toBeVisible()
+  await expect(
+    page.getByRole('region', { name: 'Мой доступ' }).getByText('Бесплатные уроки').first(),
+  ).toBeVisible()
+  await expect(page.getByRole('link', { name: 'Аккаунт', exact: true })).toHaveCount(1)
+  await expect(page.getByRole('button', { name: 'Выйти', exact: true })).toBeVisible()
+  await expect(page.getByRole('link', { name: 'Скачать мои данные' })).toHaveCount(0)
+  await capture('learn-account')
+  await page.getByText('Мои данные и удаление аккаунта', { exact: true }).click()
+  await expect(page.getByRole('link', { name: 'Скачать мои данные' })).toBeVisible()
+  await expect(page.getByText(/Восстановить их нельзя/)).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Удалить аккаунт…' })).toBeVisible()
+})
 
 test('прогресс ученика виден на втором устройстве, владелец открывает закрытый юнит', async ({
   page,
   browser,
 }) => {
+  test.slow()
   const email = 'learn-sync@e2e.test'
   const firstCode = await enterLearn(page, email)
   await page.getByRole('link', { name: 'Курсы', exact: true }).click()
@@ -86,7 +176,7 @@ test('прогресс ученика виден на втором устрой�
   })
   try {
     const second = await device.newPage()
-    await enterLearn(second, email, firstCode)
+    const secondCode = await enterLearn(second, email, firstCode)
     await second.getByRole('link', { name: 'Курсы', exact: true }).click()
     await second.getByRole('link', { name: 'Открыть курс: Английский для начинающих' }).click()
     await expect(second.getByRole('link', { name: /Знакомство.*Пройден.*100%/ })).toBeVisible()
@@ -110,6 +200,17 @@ test('прогресс ученика виден на втором устрой�
     await expect(admin.getByText('Доступ выдан.')).toBeVisible()
 
     await second.reload()
+    await expect(second.getByText('Текст закрытого задания')).toBeVisible()
+
+    await second.getByRole('link', { name: 'Аккаунт', exact: true }).click()
+    await second.getByRole('button', { name: 'Выйти', exact: true }).click()
+    await expect(second).toHaveURL(/\/learn\.html\/?$/)
+    const lockedLesson = `${urls.admin}/learn.html/courses/e2e-english/lessons/locked`
+    await second.goto(lockedLesson)
+    await second.getByRole('link', { name: 'Войти в кабинет' }).click()
+    await requestLearnCode(second, email)
+    await enterLearnCode(second, email, secondCode)
+    await expect(second).toHaveURL(lockedLesson)
     await expect(second.getByText('Текст закрытого задания')).toBeVisible()
   } finally {
     await device.close()

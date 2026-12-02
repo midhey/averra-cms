@@ -27,7 +27,7 @@ export async function queueStudentInvitation(
   siteId: string,
   input: LearnInviteStudent,
   actorId: string,
-  queue: (tx: Tx) => Promise<unknown>,
+  queue: (tx: Tx, existingStudent: boolean) => Promise<unknown>,
   now = new Date(),
 ) {
   return db.transaction(async (tx) => {
@@ -62,7 +62,7 @@ export async function queueStudentInvitation(
           },
         })
     }
-    await queue(tx)
+    await queue(tx, Boolean(student))
     return true
   })
 }

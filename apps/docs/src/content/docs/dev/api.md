@@ -320,6 +320,20 @@ no-store`, `Referrer-Policy: no-referrer`, публичный снимок та�
 `GET /api/learn/app/theme.js` отдаёт публичный сценарий с опубликованной темой сайта. Браузер
 выполняет его до запуска кабинета и ревалидирует по `ETag`.
 
+## Вход и аккаунт ученика
+
+| Запрос | Что делает |
+|---|---|
+| `POST /api/learn/app/auth/request` | `{ email }` → `{ ok: true }`. Ставит письмо с кодом в очередь. Ответ одинаковый для новых и зарегистрированных адресов |
+| `POST /api/learn/app/auth/verify` | `{ email, code, intent }`, где `intent` — `login` или `register`. После проверки существующий ученик получает профиль и cookie сессии, новый адрес — `{ status: "registration_required", confirmation, policyUrl, name? }` без сессии |
+| `POST /api/learn/app/auth/register` | `{ email, intent, confirmation, name?, consent: true }` → профиль и cookie сессии. Подтверждение действует пять минут и применяется один раз |
+| `GET /api/learn/app/me/access` | Опубликованные курсы со сведениями о бесплатных уроках и сроках действующих выдач текущего ученика |
+
+Изменяющие запросы проверяют точный `Origin` кабинета. Для `/me/access` нужна ученическая сессия.
+Если старый кабинет отправляет `{ email, code, name?, consent? }` в `/auth/verify`, ответ остаётся
+прежним: профиль и cookie при входе либо ошибка поля `consent` для нового адреса без согласия.
+[Хранение и лимиты](/averra-cms/dev/security/#вход-и-доступ-учеников-learn).
+
 ## Продажи курсов
 
 | Запрос | Что делает |

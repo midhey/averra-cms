@@ -26,6 +26,8 @@ type FieldProps = FieldOwnProps & {
   /** Счётчик символов «49 из 120 символов» */
   counter?: { length: number; max: number } | undefined
   className?: string
+  floating?: boolean
+  announceError?: boolean
   children: (control: FieldControlProps) => ReactNode
 }
 
@@ -49,6 +51,8 @@ export function Field({
   hideLabel,
   counter,
   className,
+  floating,
+  announceError,
   children,
   'aria-describedby': ownDescribedBy,
 }: FieldProps) {
@@ -60,17 +64,30 @@ export function Field({
   const describedBy = [ownDescribedBy, hint && hintId, counter && counterId, error && errorId]
     .filter(Boolean)
     .join(' ')
+  const caption = (
+    <label htmlFor={id} className={cx(styles.label, hideLabel && 'visually-hidden')}>
+      {label}
+    </label>
+  )
+  const control = children({
+    id,
+    ...(describedBy && { 'aria-describedby': describedBy }),
+    ...((error || over) && { 'aria-invalid': true }),
+  })
 
   return (
     <div className={cx(styles.field, className)}>
-      <label htmlFor={id} className={cx(styles.label, hideLabel && 'visually-hidden')}>
-        {label}
-      </label>
-      {children({
-        id,
-        ...(describedBy && { 'aria-describedby': describedBy }),
-        ...((error || over) && { 'aria-invalid': true }),
-      })}
+      {floating ? (
+        <div className={styles.floating}>
+          {caption}
+          {control}
+        </div>
+      ) : (
+        <>
+          {caption}
+          {control}
+        </>
+      )}
       {(hint || counter) && (
         <div className={styles.meta}>
           {hint && (
@@ -86,11 +103,39 @@ export function Field({
         </div>
       )}
       {error && (
-        <p id={errorId} className={styles.error}>
+        <p id={errorId} className={styles.error} role={announceError ? 'alert' : undefined}>
           {error}
         </p>
       )}
     </div>
+  )
+}
+
+type FloatingInputProps = Omit<ComponentPropsWithRef<'input'>, 'id' | 'placeholder'> &
+  Pick<FieldOwnProps, 'label' | 'hint' | 'error'>
+
+export function FloatingInput({
+  label,
+  hint,
+  error,
+  className,
+  'aria-describedby': describedBy,
+  ...input
+}: FloatingInputProps) {
+  return (
+    <Field
+      label={label}
+      hint={hint}
+      error={error}
+      className={className}
+      aria-describedby={describedBy}
+      floating
+      announceError
+    >
+      {(control) => (
+        <input {...input} {...control} placeholder=" " className={styles.floatingInput} />
+      )}
+    </Field>
   )
 }
 

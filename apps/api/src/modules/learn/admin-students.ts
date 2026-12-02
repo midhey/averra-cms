@@ -104,16 +104,23 @@ export function learnAdminStudentRoutes(
         const status = mail.runtime.status()
         if (!status.enabled)
           return c.json({ error: { code: 'mail_disabled', message: status.reason } }, 503)
-        const queued = await queueStudentInvitation(db, siteId, input, actor.user.id, (tx) =>
-          enqueueMail(tx, {
-            template: 'learn-invitation',
-            siteId,
-            to: input.email,
-            data: {
-              url: learnAuth.loginUrl,
-              siteName: toMailLine(site.name, 80, 'Кабинет ученика'),
-            },
-          }),
+        const queued = await queueStudentInvitation(
+          db,
+          siteId,
+          input,
+          actor.user.id,
+          (tx, existingStudent) =>
+            enqueueMail(tx, {
+              template: 'learn-invitation',
+              siteId,
+              to: input.email,
+              data: {
+                url: existingStudent
+                  ? learnAuth.loginUrl
+                  : new URL('./register', learnAuth.loginUrl).href,
+                siteName: toMailLine(site.name, 80, 'Кабинет ученика'),
+              },
+            }),
         )
         if (!queued) return c.json(notFound('Материал курса не найден'), 404)
         mail.wake()

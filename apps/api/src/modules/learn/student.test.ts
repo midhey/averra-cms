@@ -1,4 +1,14 @@
-import { LearnCourse, LearnStudentProfile, LearnSyncBatch, Uuid } from '@averra/schema'
+import {
+  defaultTheme,
+  LearnCabinetAccess,
+  type LearnCodeConfirmation,
+  LearnCourse,
+  LearnRegistrationRequired,
+  LearnStudentProfile,
+  LearnSyncBatch,
+  learnRegistrationConsent,
+  Uuid,
+} from '@averra/schema'
 import { eq } from 'drizzle-orm'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import {
@@ -6,12 +16,15 @@ import {
   learnAttempts,
   learnInvitations,
   learnModuleAccess,
+  learnSessions,
   learnStudents,
   learnVerifications,
   mailOutbox,
+  sites,
 } from '../../db/schema'
 import { memoryMailer } from '../../mail/memory-mailer'
 import { createTestApi, sendQueue, type TestApi, testOrigins } from '../../testing'
+import { sitesRepo } from '../sites/repo'
 import { importLearnCourses } from './import'
 import { learnProgressRepo } from './progress-repo'
 import { learnRequestCodeLimits, learnVerifyCodeLimits } from './student-routes'
@@ -117,6 +130,158 @@ describe('Вход и данные ученика', () => {
     const profile = LearnStudentProfile.parse(await response.json())
     return { id: profile.id, cookie: cookies[0]?.split(';')[0] ?? '' }
   }
+
+  const verify = (json: LearnCodeConfirmation) => request('/auth/verify', 'POST', json)
+
+  async function confirmEmail(
+    address: string,
+    intent: LearnCodeConfirmation['intent'] = 'register',
+  ) {
+    const code = await codeFor(address)
+    const response = await verify({ email: address, code, intent })
+    expect(response.status).toBe(200)
+    expect(response.headers.get('Cache-Control')).toBe('private, no-store')
+    expect(response.headers.getSetCookie()).toHaveLength(0)
+    const registration = LearnRegistrationRequired.parse(await response.json())
+    return {
+      code,
+      registration,
+      input: { email: address, intent, confirmation: registration.confirmation, consent: true },
+    }
+  }
+
+  it.each(['login', 'register'] as const)(
+    'регистрирует новый адрес после кода со сценарием %s',
+    async (intent) => {
+      const { code, input, registration } = await confirmEmail(email, intent)
+      expect(registration.policyUrl).toBe('https://example.test/privacy')
+      expect(registration.name).toBeUndefined()
+      expect(await api.db.select().from(learnStudents)).toHaveLength(0)
+      expect(await api.db.select().from(learnSessions)).toHaveLength(0)
+      const [proof] = await api.db.select().from(learnVerifications)
+      expect(proof?.identifier).toMatch(/^learn-register#/u)
+      expect(proof?.value).toMatch(/^learn-confirmation#[\w-]{43}$/u)
+      expect(proof?.value).not.toContain(input.confirmation)
+      expect((await verify({ email, code, intent })).status).toBe(400)
+      expect((await request('/auth/verify', 'POST', { email, code, consent: true })).status).toBe(
+        400,
+      )
+
+      const noConsent = await request('/auth/register', 'POST', { ...input, consent: false })
+      expect(noConsent.status).toBe(400)
+      expect(await noConsent.json()).toMatchObject({ error: { issues: [{ path: 'consent' }] } })
+      const payload = { ...input, ...(intent === 'login' && { name: 'Анна' }) }
+      const results = await Promise.all([
+        request('/auth/register', 'POST', payload),
+        request('/auth/register', 'POST', payload),
+      ])
+      const [success, replay] = results.sort((a, b) => a.status - b.status)
+      expect(success?.status).toBe(200)
+      expect(replay?.status).toBe(400)
+      expect(replay?.headers.getSetCookie()).toHaveLength(0)
+      const cookie = success?.headers.getSetCookie()[0]
+      expect(cookie).toMatch(
+        /^__Host-averra_learn_session=.*; Path=\/.*; HttpOnly; Secure; SameSite=Strict/,
+      )
+      expect(cookie).not.toMatch(/Domain=/i)
+      expect(success?.headers.get('X-Averra-Learn-Session')).toBe(cookie)
+      expect(success?.headers.get('Cache-Control')).toBe('private, no-store')
+      const profile = LearnStudentProfile.parse(await success?.json())
+      expect(profile).toMatchObject({ email, name: intent === 'login' ? 'Анна' : '' })
+      expect((await request('/me/state', 'GET', undefined, cookie?.split(';')[0])).status).toBe(200)
+      expect(await api.db.select().from(learnStudents)).toMatchObject([
+        {
+          id: profile.id,
+          emailVerified: true,
+          consentPolicyUrl: registration.policyUrl,
+          consentText: learnRegistrationConsent.join(''),
+        },
+      ])
+      expect(await api.db.select().from(learnSessions)).toHaveLength(1)
+      expect(await api.db.select().from(learnVerifications)).toHaveLength(0)
+    },
+  )
+
+  it('после кода входит в существующий аккаунт из обоих сценариев', async () => {
+    const { id } = await login()
+    const [before] = await api.db.select().from(learnStudents).where(eq(learnStudents.id, id))
+    for (const intent of ['login', 'register'] as const) {
+      const code = await codeFor(email)
+      const wrong = code === '000000' ? '000001' : '000000'
+      const invalid = await verify({ email, code: wrong, intent })
+      expect(invalid.status).toBe(400)
+      expect(await invalid.json()).toMatchObject({ error: { issues: [{ path: 'code' }] } })
+      expect(invalid.headers.getSetCookie()).toHaveLength(0)
+      const response = await verify({ email, code, intent })
+      expect(response.status).toBe(200)
+      expect(await response.json()).toEqual({ id, email, name: before?.name })
+      expect(response.headers.getSetCookie()).toHaveLength(1)
+    }
+    const [after] = await api.db.select().from(learnStudents).where(eq(learnStudents.id, id))
+    expect(after).toMatchObject({
+      name: before?.name,
+      consentAt: before?.consentAt,
+      consentText: before?.consentText,
+      consentPolicyUrl: before?.consentPolicyUrl,
+    })
+  })
+
+  it('привязывает подтверждение к сайту, адресу, сценарию и политике', async () => {
+    const { input } = await confirmEmail(email)
+    const complete = (json: unknown = input, origin?: string) =>
+      request('/auth/register', 'POST', json, undefined, origin)
+    expect((await complete(input, testOrigins.admin)).status).toBe(403)
+    expect((await complete({ ...input, email: other })).status).toBe(400)
+    expect((await complete({ ...input, intent: 'login' })).status).toBe(400)
+
+    const secondSite = await sitesRepo(api.db).createSite('Другой сайт', defaultTheme)
+    await api.db
+      .update(sites)
+      .set({ createdAt: new Date('2000-01-01') })
+      .where(eq(sites.id, secondSite.id))
+    expect((await complete()).status).toBe(400)
+    await api.db.delete(sites).where(eq(sites.id, secondSite.id))
+
+    await api.db
+      .update(sites)
+      .set({ settings: { cookies: { policyPage: 'data-policy' } } })
+      .where(eq(sites.id, api.demoSiteId))
+    expect((await complete()).status).toBe(400)
+    await api.db.update(sites).set({ settings: {} }).where(eq(sites.id, api.demoSiteId))
+    expect(await api.db.select().from(learnStudents)).toHaveLength(0)
+    expect((await complete()).status).toBe(200)
+  })
+
+  it('отклоняет истёкшее и заменённое подтверждения и принимает новый код', async () => {
+    const expired = await confirmEmail(email)
+    await api.db.update(learnVerifications).set({ expiresAt: new Date('2000-01-01') })
+    const result = await request('/auth/register', 'POST', expired.input)
+    expect(result.status).toBe(400)
+    expect(await result.json()).toMatchObject({ error: { issues: [{ path: 'confirmation' }] } })
+    const replaced = await confirmEmail(email)
+    const fresh = await confirmEmail(email)
+    expect((await request('/auth/register', 'POST', replaced.input)).status).toBe(400)
+    expect(await api.db.select().from(learnStudents)).toHaveLength(0)
+    expect((await request('/auth/register', 'POST', fresh.input)).status).toBe(200)
+  })
+
+  it('ограничивает завершение регистрации по почтовому ящику и IP', async () => {
+    const complete = (address: string) =>
+      request('/auth/register', 'POST', {
+        email: address,
+        intent: 'register',
+        confirmation: '0'.repeat(64),
+        consent: true,
+      })
+    for (let i = 0; i < learnVerifyCodeLimits.email; i++)
+      expect((await complete(`student+${i}@example.test`)).status).toBe(400)
+    const mailbox = await complete(email)
+    expect(mailbox.status).toBe(429)
+    expect(Number(mailbox.headers.get('Retry-After'))).toBeGreaterThan(0)
+    for (let i = learnVerifyCodeLimits.email + 1; i < learnVerifyCodeLimits.ip; i++)
+      expect((await complete(`other-${i}@example.test`)).status).toBe(400)
+    expect((await complete(other)).status).toBe(429)
+  })
 
   it('регистрирует после проверки кода и согласия, не выдаёт существование аккаунта', async () => {
     const code = await codeFor(email)
@@ -366,10 +531,25 @@ describe('Вход и данные ученика', () => {
     expect((await admin('/invite', 'POST', { email: other })).status).toBe(200)
     await sendQueue(api)
     expect(mail.sent.find((letter) => letter.to === other)?.text).toContain(
+      `${testOrigins.learn}/register`,
+    )
+    expect((await admin('/invite', 'POST', { email })).status).toBe(200)
+    await sendQueue(api)
+    expect(mail.sent.findLast((letter) => letter.to === email)?.text).toContain(
       `${testOrigins.learn}/login`,
     )
     const locked = (key: string, session?: string) =>
       request(`/courses/english/lessons/${key}`, 'GET', undefined, session)
+    const access = async () => {
+      const response = await request('/me/access', 'GET', undefined, cookie)
+      expect(response.status).toBe(200)
+      expect(response.headers.get('Cache-Control')).toBe('private, no-store')
+      return LearnCabinetAccess.parse(await response.json())
+    }
+    expect((await request('/me/access')).status).toBe(401)
+    expect(await access()).toEqual([
+      { slug: 'english', title: 'Английский', hasFreeLessons: true, grants: [] },
+    ])
     expect((await locked('third', cookie)).status).toBe(403)
     const grant = async (target: object) => {
       const response = await admin(`/${id}/access`, 'POST', {
@@ -384,6 +564,11 @@ describe('Вход и данные ученика', () => {
     const revoke = async (accessId: string) =>
       expect((await admin(`/${id}/access/${accessId}`, 'DELETE')).status).toBe(200)
     const unit = await grant({ target: 'unit', unit: 'advanced' })
+    const term = new Date(Date.now() + 86_400_000)
+    await api.db.update(learnAccess).set({ expiresAt: term }).where(eq(learnAccess.id, unit))
+    expect((await access())[0]?.grants).toEqual([
+      { id: unit, module: null, unit: 'Продолжение', lesson: null, expiresAt: term.toISOString() },
+    ])
     expect((await locked('third', cookie)).status).toBe(200)
     expect((await locked('third')).status).toBe(403)
     expect((await locked('second', cookie)).status).toBe(403)
@@ -395,12 +580,16 @@ describe('Вход и данные ученика', () => {
       .set({ expiresAt: new Date('2000-01-01') })
       .where(eq(learnAccess.id, unit))
     expect((await locked('third', cookie)).status).toBe(403)
+    expect((await access())[0]?.grants).toEqual([])
     await revoke(unit)
     const one = await grant({ target: 'lesson', lesson: 'second' })
     expect((await locked('second', cookie)).status).toBe(200)
     await revoke(one)
     expect((await locked('second', cookie)).status).toBe(403)
-    await grant({ target: 'course' })
+    const full = await grant({ target: 'course' })
+    expect((await access())[0]?.grants).toEqual([
+      { id: full, module: null, unit: null, lesson: null, expiresAt: null },
+    ])
     expect((await locked('second', cookie)).status).toBe(200)
     expect((await locked('third', cookie)).status).toBe(200)
     expect((await admin(`/${id}`, 'DELETE')).status).toBe(200)
@@ -465,16 +654,19 @@ describe('Вход и данные ученика', () => {
       ],
     })
     expect(await (await admin('?filter=access')).json()).toMatchObject({ total: 0 })
-    const code = await codeFor(email)
-    expect((await request('/auth/verify', 'POST', { email, code })).status).toBe(400)
+    const { input, registration } = await confirmEmail(email)
+    expect(registration.name).toBe('Анна')
     expect(await api.db.select().from(learnInvitations)).toHaveLength(1)
-    const signedIn = await request('/auth/verify', 'POST', { email, code, consent: true })
+    expect(await api.db.select().from(learnModuleAccess)).toHaveLength(0)
+    const signedIn = await request('/auth/register', 'POST', input)
     expect(signedIn.status).toBe(200)
     const profile = LearnStudentProfile.parse(await signedIn.json())
     expect(profile.name).toBe('Анна')
     const cookie = signedIn.headers.getSetCookie()[0]?.split(';')[0] ?? ''
     const { id } = profile
     expect(await api.db.select().from(learnInvitations)).toHaveLength(0)
+    expect((await request('/auth/register', 'POST', input)).status).toBe(400)
+    expect(await api.db.select().from(learnModuleAccess)).toHaveLength(1)
     expect((await request('/courses/english/lessons/third', 'GET', undefined, cookie)).status).toBe(
       200,
     )

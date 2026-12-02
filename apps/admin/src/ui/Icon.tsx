@@ -125,6 +125,7 @@ const icons = {
   trash: <path d="M3 5h12M7 5V3.5h4V5M4.5 5l.8 10h7.4l.8-10" />,
   download: <path d="M9 3v8.5M5.5 8l3.5 3.5L12.5 8M3.5 14.5h11" />,
   upload: <path d="M9 12V3.5M5.5 7L9 3.5 12.5 7M3.5 14.5h11" />,
+  sync: <path d="M3 8a6 6 0 0 1 10.5-3M15 10a6 6 0 0 1-10.5 3M14 2.5V6h-3.5M4 15.5V12h3.5" />,
   history: (
     <>
       <path d="M3 9a6 6 0 1 0 1.8-4.3M3 3v3h3" />

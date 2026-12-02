@@ -27,6 +27,23 @@ export type LearnCabinetTheme = z.infer<typeof LearnCabinetTheme>
 
 // В прежних офлайн-копиях списка курсов оглавления ещё нет.
 export const LearnCabinetCatalog = z.array(LearnCourseOutline.partial({ units: true }))
+export const LearnCabinetAccess = z.array(
+  z.object({
+    slug: LearnKey,
+    title: z.string(),
+    hasFreeLessons: z.boolean(),
+    grants: z.array(
+      z.object({
+        id: Uuid(),
+        module: z.string().nullable(),
+        unit: z.string().nullable(),
+        lesson: z.string().nullable(),
+        expiresAt: z.iso.datetime({ precision: 3 }).nullable(),
+      }),
+    ),
+  }),
+)
+export type LearnCabinetAccess = z.infer<typeof LearnCabinetAccess>
 export const LearnCabinetLesson = LearnLessonContent.extend({ id: LearnKey, access: LearnAccess })
 export const LearnCabinetPlacement = z.object({ questions: LearnPlacementBank })
 export const LearnCabinetProducts = z.object({

@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test'
 import { urls } from '../urls'
 import { clientIp, separateClientIps } from './client-ip'
-import { waitForMail } from './mailbox'
+import { completeLearnRegistration, enterLearnCode, requestLearnCode } from './learn-account'
 
 separateClientIps()
 
@@ -29,6 +29,7 @@ for (const width of [390, 1366]) {
     })
     let productId: string | undefined
     let noJs: Awaited<ReturnType<typeof browser.newContext>> | undefined
+    let returning: Awaited<ReturnType<typeof browser.newContext>> | undefined
     try {
       const page = await learner.newPage()
       await page.goto(lesson)
@@ -77,14 +78,10 @@ for (const width of [390, 1366]) {
         `${urls.renderer}/oferta/`,
       )
       await page.getByRole('link', { name: 'Войти, чтобы оплатить' }).click()
-      await page.getByLabel('Электронная почта').fill(email)
-      await page.getByRole('button', { name: 'Получить код' }).click()
-      const mail = await waitForMail(email, 'Код входа')
-      const code = mail.text.match(/^\d{6}$/m)?.[0]
-      if (!code) throw new Error('В письме нет кода входа')
-      await page.getByLabel('Код из письма').fill(code)
-      await page.getByRole('checkbox', { name: /согласен на обработку/ }).check()
-      await page.getByRole('button', { name: 'Войти по коду' }).click()
+      await requestLearnCode(page, email)
+      const firstMail = await enterLearnCode(page, email)
+      await completeLearnRegistration(page)
+      await expect(page).toHaveURL(`${urls.admin}${lesson}`)
       await page.getByRole('button', { name: /^Оплатить/ }).click()
       await page.getByRole('link', { name: 'Отменить платёж' }).click()
       await expect(page.getByRole('heading', { name: 'Платёж отменён' })).toBeVisible()
@@ -102,6 +99,16 @@ for (const width of [390, 1366]) {
       const paymentId = waiting.items[0]?.id
       if (!paymentId) throw new Error('Ожидающий платёж не найден в продажах')
       const returnUrl = `${urls.admin}/pay/${paymentId}`
+      returning = await browser.newContext({ baseURL: urls.admin, extraHTTPHeaders: clientIp() })
+      const reopened = await returning.newPage()
+      await reopened.goto(returnUrl)
+      await reopened.getByRole('link', { name: 'Войти в кабинет' }).click()
+      await requestLearnCode(reopened, email)
+      await enterLearnCode(reopened, email, firstMail)
+      await expect(reopened).toHaveURL(returnUrl)
+      await expect(
+        reopened.getByRole('heading', { name: 'Ждём подтверждения оплаты' }),
+      ).toBeVisible()
       noJs = await browser.newContext({
         javaScriptEnabled: false,
         storageState: await learner.storageState(),
@@ -138,6 +145,7 @@ for (const width of [390, 1366]) {
       await expect(page.getByRole('heading', { name: 'Открыть доступ' })).toBeVisible()
       await expect(page.getByText('Текст закрытого задания')).toHaveCount(0)
     } finally {
+      await returning?.close()
       await noJs?.close()
       await learner.close()
       if (productId) await admin.request.delete(`${sales}/products/${productId}`, write)
