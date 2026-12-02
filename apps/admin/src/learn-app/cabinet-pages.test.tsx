@@ -5,6 +5,7 @@ import { RouterProvider } from '@tanstack/react-router'
 import { cleanup, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, expect, it, vi } from 'vitest'
+import { cabinetTestTimeout } from './test-timeout'
 
 const photo = LearnCourseOutline.parse({
   slug: 'photo',
@@ -87,7 +88,7 @@ async function openCabinet(course: LearnCourseOutline) {
 }
 
 it('показывает названия и задания опубликованного курса без словаря и теста', {
-  timeout: 20_000,
+  timeout: cabinetTestTimeout,
 }, async () => {
   const user = await openCabinet(photo)
   expect(await screen.findByRole('heading', { level: 1, name: photo.title })).toBeTruthy()
@@ -120,7 +121,7 @@ it('показывает названия и задания опубликова
 })
 
 it('объясняет пустой словарь и показывает неделю с границей месяца и правилами XP', {
-  timeout: 20_000,
+  timeout: cabinetTestTimeout,
 }, async () => {
   vi.setSystemTime(new Date(2026, 11, 2, 12))
   const english = LearnCourseOutline.parse({

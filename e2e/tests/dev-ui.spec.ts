@@ -332,8 +332,10 @@ test.describe('витрина компонентов', () => {
       .first()
     await expect(track).toHaveCSS('outline-style', 'dashed')
     // Наведение на выключенный вариант ничего не меняет: он не выглядит рабочим
-    const colorOf = () => segment.evaluate('(el) => getComputedStyle(el).color')
+    const colorOf = () =>
+      segment.evaluate((el) => el.ownerDocument.defaultView?.getComputedStyle(el).color)
     const before = await colorOf()
+    expect(before).toMatch(/^(?:rgb|oklch|color)\(/)
     await segment.hover({ force: true })
     // transition цвета короткий: ждём его конца, потом сверяем
     await page.waitForTimeout(400)

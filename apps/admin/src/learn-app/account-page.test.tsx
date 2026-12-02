@@ -5,6 +5,7 @@ import { createMemoryHistory, createRouter, RouterProvider } from '@tanstack/rea
 import { cleanup, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, expect, it, vi } from 'vitest'
+import { cabinetTestTimeout } from './test-timeout'
 
 const root = '/api/learn/app'
 const profile = {
@@ -125,41 +126,45 @@ const resend = () =>
 const changeEmail = () => screen.getByRole('button', { name: 'Изменить почту' })
 const consent = () => screen.queryByRole('checkbox', { name: /согласие на обработку/ })
 
-it('показывает ошибки у поля, даёт сменить адрес и повторить отправку по таймеру', async () => {
-  let now = Date.now()
-  vi.spyOn(Date, 'now').mockImplementation(() => now)
-  const { user, requests } = await cabinet('/login')
-  await emailInput()
-  await user.click(send())
-  expect((await emailInput()).getAttribute('aria-invalid')).toBe('true')
-  expect(screen.getByRole('alert').textContent).toMatch(/адрес почты/)
-  await user.type(await emailInput(), 'wrong@example.test')
-  await user.click(send())
-  const input = await codeInput()
-  expect(document.activeElement).toBe(input)
-  expect(resend().disabled).toBe(true)
-  expect(resend().getAttribute('aria-describedby')).toBe('learn-resend-time')
-  await user.type(input, '654321')
-  await user.click(verify())
-  expect((await screen.findByRole('alert')).textContent).toBe('Код неверен или истёк')
+it(
+  'показывает ошибки у поля, даёт сменить адрес и повторить отправку по таймеру',
+  async () => {
+    let now = Date.now()
+    vi.spyOn(Date, 'now').mockImplementation(() => now)
+    const { user, requests } = await cabinet('/login')
+    await emailInput()
+    await user.click(send())
+    expect((await emailInput()).getAttribute('aria-invalid')).toBe('true')
+    expect(screen.getByRole('alert').textContent).toMatch(/адрес почты/)
+    await user.type(await emailInput(), 'wrong@example.test')
+    await user.click(send())
+    const input = await codeInput()
+    expect(document.activeElement).toBe(input)
+    expect(resend().disabled).toBe(true)
+    expect(resend().getAttribute('aria-describedby')).toBe('learn-resend-time')
+    await user.type(input, '654321')
+    await user.click(verify())
+    expect((await screen.findByRole('alert')).textContent).toBe('Код неверен или истёк')
 
-  await user.click(changeEmail())
-  expect(await emailInput()).toBe(document.activeElement)
-  await user.clear(await emailInput())
-  await user.type(await emailInput(), profile.email)
-  await user.click(send())
-  expect(((await codeInput()) as HTMLInputElement).value).toBe('')
-  expect(screen.getByText(profile.email)).toBeTruthy()
-  await user.type(await codeInput(), '123')
-  now += 61_000
-  await waitFor(() => expect(resend().disabled).toBe(false), { timeout: 2000 })
-  await user.click(resend())
-  expect(((await codeInput()) as HTMLInputElement).value).toBe('')
-  expect(resend().disabled).toBe(true)
-  expect(
-    requests.filter((request) => request.path === `${root}/auth/request`).map(({ body }) => body),
-  ).toEqual([{ email: 'wrong@example.test' }, { email: profile.email }, { email: profile.email }])
-}, 20_000)
+    await user.click(changeEmail())
+    expect(await emailInput()).toBe(document.activeElement)
+    await user.clear(await emailInput())
+    await user.type(await emailInput(), profile.email)
+    await user.click(send())
+    expect(((await codeInput()) as HTMLInputElement).value).toBe('')
+    expect(screen.getByText(profile.email)).toBeTruthy()
+    await user.type(await codeInput(), '123')
+    now += 61_000
+    await waitFor(() => expect(resend().disabled).toBe(false), { timeout: 2000 })
+    await user.click(resend())
+    expect(((await codeInput()) as HTMLInputElement).value).toBe('')
+    expect(resend().disabled).toBe(true)
+    expect(
+      requests.filter((request) => request.path === `${root}/auth/request`).map(({ body }) => body),
+    ).toEqual([{ email: 'wrong@example.test' }, { email: profile.email }, { email: profile.email }])
+  },
+  cabinetTestTimeout,
+)
 
 it.each(['/login', '/register'] as const)(
   'показывает имя приглашённого и согласие только после кода (%s)',
@@ -194,7 +199,7 @@ it.each(['/login', '/register'] as const)(
       body: { email: profile.email, confirmation, intent, name: 'Анна', consent: true },
     })
   },
-  20_000,
+  cabinetTestTimeout,
 )
 
 it('со страницы регистрации открывает существующий аккаунт сразу после кода', async () => {

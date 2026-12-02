@@ -5,6 +5,7 @@ import { RouterProvider } from '@tanstack/react-router'
 import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, expect, it, vi } from 'vitest'
+import { cabinetTestTimeout } from './test-timeout'
 
 afterEach(() => {
   cleanup()
@@ -13,7 +14,7 @@ afterEach(() => {
 })
 
 it('показывает прогресс и доступы, переключает уровни с клавиатуры и открывает прямой адрес', {
-  timeout: 20_000,
+  timeout: cabinetTestTimeout,
 }, async () => {
   const endpoint = '/api/learn/app/courses'
   let salesEnabled = false

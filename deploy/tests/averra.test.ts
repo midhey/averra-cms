@@ -335,9 +335,11 @@ exec /usr/bin/date "$@"
   /** Дождаться конца процесса обновления: его итог — код в .update-exit */
   function waitWorker() {
     const exit = join(dir, '.update-exit')
-    const until = Date.now() + 60_000
+    // С запасом до testTimeout (180 с): в pnpm check параллельно идут тесты других пакетов, и
+    // настоящий bash с подделками docker под нагрузкой не всегда укладывался в минуту
+    const until = Date.now() + 150_000
     while (!existsSync(exit)) {
-      if (Date.now() > until) throw new Error('процесс обновления не кончился за минуту')
+      if (Date.now() > until) throw new Error('процесс обновления не кончился за 150 секунд')
       Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 100)
     }
     return Number(readFileSync(exit, 'utf8').trim())
