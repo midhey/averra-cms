@@ -131,15 +131,10 @@ export function CustomBlocksScreen() {
           {notice.text}
         </InlineAlert>
       )}
-      {!editable && (
-        <InlineAlert tone="info">
-          Свои блоки создаёт владелец установки. Опубликованные блоки есть в «Добавить блок» в
-          редакторе страницы, в разделе «Свои».
-        </InlineAlert>
-      )}
+      {!editable && <InlineAlert tone="info">Свои блоки создаёт владелец установки.</InlineAlert>}
       <Section
         title="Блоки сайта"
-        description="Опубликованный блок появляется в редакторе страниц, в разделе «Свои» каталога"
+        description="Опубликованные блоки страниц добавляют через раздел «Свои» в редакторе"
       >
         {data.blocks.length === 0 ? (
           <EmptyState
@@ -189,12 +184,17 @@ export function CustomBlocksScreen() {
               },
               {
                 key: 'category',
-                header: 'Раздел',
+                header: 'Размещение',
                 cell: (block) => {
                   const definition = block.draft ?? block.published
-                  // Шапка и подвал — не в каталоге: вместо раздела — место
                   if (definition && definition.placement !== 'block') {
-                    return customBlockPlacementTitles[definition.placement]
+                    return (
+                      <>
+                        {editable ? <Link to="/header">Шапка и подвал</Link> : 'Шапка и подвал'}
+                        {' → '}
+                        {definition.placement === 'header' ? 'Вид шапки' : 'Вид подвала'}
+                      </>
+                    )
                   }
                   return definition ? BLOCK_CATEGORIES[definition.category] : '—'
                 },
@@ -321,9 +321,13 @@ function CreateDialog({
         />
         <TextInput
           label="Ключ"
-          hint="Латиница, цифры и дефис. На странице блок — custom:<ключ>. После создания не меняется"
+          hint={
+            placement === 'block'
+              ? 'Латиница, цифры и дефис. На странице блок — custom:<ключ>. После создания не меняется'
+              : 'Латиница, цифры и дефис. После создания не меняется'
+          }
           mono
-          prefix="custom:"
+          {...(placement === 'block' && { prefix: 'custom:' })}
           value={shownKey}
           error={errors.key}
           onChange={(event) => {

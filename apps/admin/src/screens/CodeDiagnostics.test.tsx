@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { canCompileScripts, resetCompileCheck } from '@averra/blocks/custom-engine'
 import { CustomBlockDraft, defaultTheme, PageContent, starterCustomBlock } from '@averra/schema'
 import { cleanup, fireEvent, screen, within } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
@@ -16,7 +17,40 @@ vi.mock('@tanstack/react-router', async (importOriginal) => ({
 
 afterEach(() => {
   cleanup()
+  resetCompileCheck()
   vi.unstubAllGlobals()
+})
+
+it('читает ошибку скрипта своего блока из API при запрете разбора и убирает после правки', async () => {
+  resetCompileCheck()
+  canCompileScripts(() => {
+    throw new EvalError('Разбор запрещён')
+  })
+  const script = 'const = 1'
+  const problem = 'Скрипт не разбирается: ожидалось имя переменной'
+  const block = CustomBlockDraft.parse({
+    ...starterCustomBlock('diagnostics', 'Диагностика'),
+    script,
+  })
+  respondWith({
+    [`${base}/custom-blocks/diagnostics`]: {
+      key: block.key,
+      draft: block,
+      published: null,
+      unpublished: true,
+      usage: [],
+      problems: [{ part: 'script', level: 'error', message: problem, line: 1 }],
+    },
+  })
+  await renderWithRouter(<CustomBlockScreen />)
+  fireEvent.click(await screen.findByRole('button', { name: 'Показать' }))
+  const list = await screen.findByRole('list', { name: 'Замечания' })
+  expect(screen.getByRole('tab', { name: 'Скрипт · 1', selected: true })).toBeTruthy()
+  expect(within(list).getByText(problem)).toBeTruthy()
+  const code = screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Скрипт блока' })
+  expect(code.value).toBe(script)
+  fireEvent.change(code, { target: { value: 'const number = 1' } })
+  expect(screen.queryByText(problem)).toBeNull()
 })
 
 function respondWith(responses: Record<string, unknown>) {

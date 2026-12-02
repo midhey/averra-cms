@@ -1,6 +1,7 @@
 import {
   CUSTOM_FILTERS,
   type CustomBlockProblem,
+  canCompileScripts,
   customBlockProblems,
   customBlockScriptFile,
 } from '@averra/blocks/custom-engine'
@@ -11,7 +12,6 @@ import {
   CustomBlockDraft,
   type CustomBlockDraftInput,
   type CustomFieldInput,
-  customBlockPlacementTitles,
   customBlockProps,
   customBlockType,
   demoPage,
@@ -114,6 +114,7 @@ function CustomBlockEditor({
     () => (view.draft ?? view.published ?? { key: view.key }) as CustomBlockDraftInput,
   )
   const [saved, setSaved] = useState<unknown>(view.draft)
+  const [checked, setChecked] = useState(view.problems ?? [])
   const [published, setPublished] = useState(view.published !== null)
   const [unpublished, setUnpublished] = useState(view.unpublished)
   // Название и ключ человек уже ввёл в окне создания: следующее дело — поля, а не «Основное»
@@ -147,14 +148,17 @@ function CustomBlockEditor({
   // Замечания и предпросмотр — с отставанием от набора: разбор Liquid, пробный рендер и сборка CSS
   // не должны тормозить ввод на тяжёлом шаблоне. Сохраняется всегда свежий draft
   const deferredDraft = useDeferredValue(draft)
-  // Замечания — тем же движком, что проверяет API при публикации (кроме картинок медиатеки:
-  // их API проверит сам)
-  const problems = useMemo(
-    () => (deferredDraft ? customBlockProblems(deferredDraft) : []),
-    [deferredDraft],
-  )
-  const errorCount = problems.filter((problem) => problem.level === 'error').length
   const unsaved = !same(form, saved)
+  // CSP админки может запретить разбор JS. Серверная ошибка относится к сохранённому коду.
+  const problems = useMemo(() => {
+    const local = deferredDraft ? customBlockProblems(deferredDraft) : []
+    if (canCompileScripts() || unsaved) return local
+    return [
+      ...local,
+      ...checked.filter(({ part, level }) => part === 'script' && level === 'error'),
+    ]
+  }, [checked, deferredDraft, unsaved])
+  const errorCount = problems.filter((problem) => problem.level === 'error').length
   useReportUnsaved(unsaved)
 
   // Пока определение не проходит схему, предпросмотр показывает последнее целое
@@ -241,11 +245,13 @@ function CustomBlockEditor({
     },
   })
 
-  const accept = (next: { draft: unknown; published: unknown; unpublished: boolean }) => {
+  const accept = (next: View) => {
     setSaved(next.draft)
     setForm(next.draft as CustomBlockDraftInput)
     setPublished(next.published !== null)
     setUnpublished(next.unpublished)
+    setChecked(next.problems ?? [])
+    queryClient.setQueryData(queryKeys.customBlock(siteId, view.key), next)
   }
 
   // Черновик поменяли со стороны (токен MCP): показываем свежий, публиковать его человек решит сам
@@ -310,7 +316,11 @@ function CustomBlockEditor({
             {placement === 'block' ? (
               <span className={monoClassName}>{customBlockType(view.key)}</span>
             ) : (
-              <span>{customBlockPlacementTitles[placement]}</span>
+              <span>
+                <Link to="/header">Шапка и подвал</Link>
+                {' → '}
+                {placement === 'header' ? 'Вид шапки' : 'Вид подвала'}
+              </span>
             )}{' '}
             <StatusPill tone={status.tone} appearance="dot">
               {status.text}
@@ -469,7 +479,7 @@ function CustomBlockEditor({
 
 const categories = Object.entries(BLOCK_CATEGORIES) as [BlockCategory, string][]
 
-/** Название, описание, раздел каталога и набросок */
+/** Название и описание, для блока страницы — ещё и настройки карточки в каталоге */
 function Basics({
   form,
   errors,
@@ -479,11 +489,16 @@ function Basics({
   errors: Readonly<Partial<Record<string, string>>>
   onChange: (next: Partial<CustomBlockDraftInput>) => void
 }) {
+  const pageBlock = (form.placement ?? 'block') === 'block'
   return (
     <div className={styles.panel}>
       <TextInput
         label="Название"
-        hint="Так блок называется в каталоге редактора"
+        hint={
+          pageBlock
+            ? 'Так блок называется в каталоге редактора'
+            : 'Так вид называется в списке на экране «Шапка и подвал»'
+        }
         value={form.title ?? ''}
         maxChars={60}
         error={errors.title}
@@ -491,43 +506,51 @@ function Basics({
       />
       <TextInput
         label="Описание одной фразой"
-        hint="Чем блок полезен: его видят каталог и нейронка в MCP"
+        hint={
+          pageBlock
+            ? 'Чем блок полезен: его видят каталог и нейронка в MCP'
+            : 'Чем этот вид отличается от других'
+        }
         value={form.description ?? ''}
         maxChars={160}
         error={errors.description}
         onChange={(event) => onChange({ description: event.target.value })}
       />
-      <Select
-        label="Раздел каталога"
-        hint="Где блок обычно стоит на странице. В каталоге он ещё и в разделе «Свои»"
-        value={form.category ?? 'about'}
-        onChange={(event) => {
-          const category = categories.find(([id]) => id === event.target.value)?.[0]
-          if (category) onChange({ category })
-        }}
-      >
-        {categories.map(([id, title]) => (
-          <option key={id} value={id}>
-            {title}
-          </option>
-        ))}
-      </Select>
-      <Select
-        label="Набросок в каталоге"
-        hint="Рисунок карточки в «Добавить блок»: как у похожего встроенного блока"
-        value={form.sketch ?? ''}
-        onChange={(event) => {
-          const sketch = builtinBlocks.find((block) => block.type === event.target.value)?.type
-          onChange({ sketch })
-        }}
-      >
-        <option value="">Общий набросок своего блока</option>
-        {builtinBlocks.map((block) => (
-          <option key={block.type} value={block.type}>
-            Как «{block.title}»
-          </option>
-        ))}
-      </Select>
+      {pageBlock && (
+        <>
+          <Select
+            label="Раздел каталога"
+            hint="Где блок обычно стоит на странице. В каталоге он ещё и в разделе «Свои»"
+            value={form.category ?? 'about'}
+            onChange={(event) => {
+              const category = categories.find(([id]) => id === event.target.value)?.[0]
+              if (category) onChange({ category })
+            }}
+          >
+            {categories.map(([id, title]) => (
+              <option key={id} value={id}>
+                {title}
+              </option>
+            ))}
+          </Select>
+          <Select
+            label="Набросок в каталоге"
+            hint="Рисунок карточки в «Добавить блок»: как у похожего встроенного блока"
+            value={form.sketch ?? ''}
+            onChange={(event) => {
+              const sketch = builtinBlocks.find((block) => block.type === event.target.value)?.type
+              onChange({ sketch })
+            }}
+          >
+            <option value="">Общий набросок своего блока</option>
+            {builtinBlocks.map((block) => (
+              <option key={block.type} value={block.type}>
+                Как «{block.title}»
+              </option>
+            ))}
+          </Select>
+        </>
+      )}
     </div>
   )
 }
@@ -649,7 +672,7 @@ function HistoryPanel({
   siteId: string
   blockKey: string
   unsaved: boolean
-  onRestored: (view: { draft: unknown; published: unknown; unpublished: boolean }) => void
+  onRestored: (view: View) => void
 }) {
   const { data, error, isPending } = useQuery(customBlockRevisionsQuery(siteId, blockKey))
   const confirm = useConfirm()
