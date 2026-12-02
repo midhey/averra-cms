@@ -1,5 +1,6 @@
 import { ListenButton } from '@averra/blocks/learn-player'
 import { useEffect, useRef, useState } from 'react'
+import { FloatingInput } from '../ui/Field'
 import { dayKey, displayDate } from './dates'
 import { StudentDataSkeleton } from './LearnSkeleton'
 import styles from './learn.module.scss'
@@ -115,12 +116,8 @@ function AddWord() {
     >
       <h2>Добавить слово</h2>
       <div className={styles.fields}>
-        <label>
-          Слово или фраза <input name="word" required />
-        </label>
-        <label>
-          Перевод <input name="translation" required />
-        </label>
+        <FloatingInput label="Слово или фраза" name="word" required />
+        <FloatingInput label="Перевод" name="translation" required />
       </div>
       <button className={styles.button} type="submit">
         Добавить

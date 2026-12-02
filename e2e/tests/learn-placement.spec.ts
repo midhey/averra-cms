@@ -9,7 +9,14 @@ for (const width of [375, 1440]) {
   test(`гость проходит тест из двух частей при ширине ${width} px`, async ({ page }) => {
     await page.setViewportSize({ width, height: 900 })
     await page.goto('/learn.html/courses/e2e-placement/test')
-    await page.getByRole('button', { name: 'Начать тест' }).click()
+    const heading = page.getByRole('heading', { name: 'Тест уровня' })
+    const start = page.getByRole('button', { name: 'Начать тест' })
+    await expect(heading).toBeFocused()
+    await expect(heading).toHaveCSS('outline-style', 'none')
+    await page.keyboard.press('Tab')
+    await expect(start).toBeFocused()
+    await expect(start).toHaveCSS('outline-style', 'solid')
+    await page.keyboard.press('Enter')
     const progress = page.getByRole('list', { name: 'Части теста' })
     await expect(progress.getByRole('progressbar', { name: 'Грамматика' })).toHaveAttribute(
       'max',
