@@ -14,9 +14,15 @@ import {
   themePresets,
   themeRadiusTitles,
 } from '@averra/schema'
-import { type ReactNode, useId, useState } from 'react'
+import { type ReactNode, useId, useRef, useState } from 'react'
 import { FieldsBuilder } from '../custom-blocks/FieldsBuilder'
 import { AddBlockDialog } from '../editor/AddBlockDialog'
+import {
+  CodeProblems,
+  CodeProblemsNote,
+  focusCodeProblems,
+  selectCodeLine,
+} from '../editor/CodeProblems'
 import {
   type CatalogSection,
   catalog,
@@ -252,6 +258,8 @@ export function UiShowcase() {
   const [imageSide, setImageSide] = useState<'left' | 'right'>('left')
   const [catalogSection, setCatalogSection] = useState<CatalogSection>('all')
   const [template, setTemplate] = useState(SHOWCASE_TEMPLATE)
+  const templateRef = useRef<HTMLTextAreaElement>(null)
+  const templateProblemsId = useId()
   const [css, setCss] = useState(SHOWCASE_CSS)
   const [script, setScript] = useState(
     [
@@ -602,6 +610,7 @@ export function UiShowcase() {
               language="liquid"
               value={template}
               onChange={setTemplate}
+              textareaRef={templateRef}
               rows={6}
               marks={
                 new Map([
@@ -609,6 +618,21 @@ export function UiShowcase() {
                   [4, 'warning'],
                 ])
               }
+            />
+            <CodeProblems
+              id={templateProblemsId}
+              problems={[
+                { part: 'template', level: 'error', line: 2, message: 'Проверьте ключ поля' },
+              ]}
+              onJump={(line) => selectCodeLine(templateRef.current, line)}
+            />
+            <CodeProblemsNote
+              count={1}
+              listId={templateProblemsId}
+              onShow={() => {
+                selectCodeLine(templateRef.current, 2, false)
+                focusCodeProblems(templateProblemsId)
+              }}
             />
             <CodeEditor label="CSS блока" language="css" value={css} onChange={setCss} rows={5} />
             <CodeEditor

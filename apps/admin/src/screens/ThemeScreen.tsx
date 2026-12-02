@@ -544,10 +544,7 @@ function ThemePreview({ siteId, theme }: { siteId: string; theme: Theme }) {
   const customBlocks = useCustomBlockMap(siteId)
   const draft = page.data?.draft
   const empty = draft !== undefined && draft.blocks.length === 0
-  const content = useMemo(
-    () => (draft && !empty ? draft : PageContent.parse(demoPage)),
-    [draft, empty],
-  )
+  const content = useMemo(() => (empty ? PageContent.parse(demoPage) : draft), [draft, empty])
   return (
     <section aria-label="Предпросмотр темы" className={styles.preview}>
       <div className={styles.previewBar}>
@@ -566,18 +563,18 @@ function ThemePreview({ siteId, theme }: { siteId: string; theme: Theme }) {
         <DeviceSwitch value={device} onChange={setDevice} />
       </div>
       <p className={styles.note}>
-        {pending
+        {pending || !draft
           ? null
-          : page.isError
-            ? 'Страницу не загрузить — тема показана на примере лендинга. '
-            : empty
-              ? 'На странице пока нет блоков — тема показана на примере лендинга. '
-              : 'Страница в теме с несохранёнными и неопубликованными правками. Редактор страницы показывает тему, которая сейчас на сайте. '}
+          : empty
+            ? 'На странице пока нет блоков — тема показана на примере лендинга. '
+            : 'Страница в теме с несохранёнными и неопубликованными правками. Редактор страницы показывает тему, которая сейчас на сайте. '}
         Правки видны сразу, на сайт попадут после публикации.
       </p>
       <div className={styles.frame}>
         {pending ? (
           <PreviewSkeleton device={device} />
+        ) : !content ? (
+          <InlineAlert tone="warning" title="Не удалось загрузить страницу" />
         ) : (
           <Preview
             title="Предпросмотр темы"

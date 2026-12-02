@@ -37,10 +37,11 @@ describe('время дня и длительность', () => {
   })
 
   it('секунды и минуты', () => {
-    expect(formatDuration(41_200)).toBe('41 с')
-    expect(formatDuration(120_000)).toBe('2 мин')
-    expect(formatDuration(125_000)).toBe('2 мин 5 с')
-    expect(formatDuration(-5)).toBe('0 с')
+    expect(formatDuration(41_200)).toBe('41\u00a0с')
+    expect(formatDuration(120_000)).toBe('2\u00a0мин')
+    expect(formatDuration(30_000)).toBe('30\u00a0с')
+    expect(formatDuration(125_000)).toBe('2\u00a0мин 5\u00a0с')
+    expect(formatDuration(-5)).toBe('0\u00a0с')
   })
 })
 

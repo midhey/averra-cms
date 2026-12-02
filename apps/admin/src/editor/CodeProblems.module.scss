@@ -1,0 +1,38 @@
+@use "@averra/ui" as ui;
+
+.note, .ok {
+  display: flex;
+  gap: var(--space-2);
+  align-items: center;
+  font-size: var(--font-size-caption);
+}
+
+.note {
+  flex-wrap: wrap;
+  color: var(--color-text-muted);
+}
+
+.ok {
+  margin: 0;
+  color: var(--color-success-text);
+}
+
+.problems {
+  display: grid;
+  gap: var(--space-2);
+  min-width: 0;
+  padding: 0;
+  margin: 0;
+  list-style: none;
+
+  &:focus { @include ui.focus-ring; }
+}
+
+.problem {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  align-items: baseline;
+  font-size: var(--font-size-small);
+  overflow-wrap: anywhere;
+}

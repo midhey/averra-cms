@@ -944,39 +944,42 @@ function HeaderPreview(props: PreviewProps) {
     [published, props.places],
   )
   const draft = main.data?.draft
-  const empty = draft === undefined || draft.blocks.length === 0
+  const empty = draft?.blocks.length === 0
   const content = useMemo(
     // На главной шапка и подвал могут быть скрыты, но здесь смотрят именно их
-    () => ({
-      ...(empty ? PageContent.parse(demoPage) : draft),
-      hideHeader: false,
-      hideFooter: false,
-    }),
+    () =>
+      draft && {
+        ...(empty ? PageContent.parse(demoPage) : draft),
+        hideHeader: false,
+        hideFooter: false,
+      },
     [draft, empty],
   )
-  const chrome = siteChrome({
-    header,
-    footer: props.footer,
-    siteName,
-    page: { slug: MAIN_PAGE_SLUG, content },
-    pages,
-    contacts: props.contacts,
-    organization: props.organization,
-    legal: props.legal,
-    customBlocks,
-    media,
-  })
+  const chrome =
+    content &&
+    siteChrome({
+      header,
+      footer: props.footer,
+      siteName,
+      page: { slug: MAIN_PAGE_SLUG, content },
+      pages,
+      contacts: props.contacts,
+      organization: props.organization,
+      legal: props.legal,
+      customBlocks,
+      media,
+    })
   const subject = focus === 'footer' ? 'подвал' : 'шапка'
   // На вкладке «Подвал» предпросмотр прокручивается вниз при смене подвала или устройства,
   // а не на каждую перерисовку
   const scrollKey = focus === 'footer' ? JSON.stringify([device, props.footer]) : undefined
   const title = focus === 'footer' ? 'Предпросмотр подвала' : 'Предпросмотр шапки'
-  const scripted = runScripts && chrome.scripts.length > 0
+  const scripted = runScripts && Boolean(chrome?.scripts.length)
   return (
     <section aria-label={title} className={styles.preview}>
       <div className={styles.previewBar}>
         <p className={styles.note}>
-          {pending
+          {pending || !draft
             ? null
             : empty
               ? `Главная пока пустая — ${subject} показан${focus === 'footer' ? '' : 'а'} с примером лендинга. `
@@ -985,7 +988,7 @@ function HeaderPreview(props: PreviewProps) {
         </p>
         <DeviceSwitch value={device} onChange={setDevice} />
       </div>
-      {!pending && chrome.scripts.length > 0 && (
+      {!pending && chrome && chrome.scripts.length > 0 && (
         <Switch
           label="Выполнять скрипты своих шапки и подвала"
           hint="В изолированной рамке: скриптам недоступны вход в админку и её данные, рамку на чужой адрес браузер не пускает. Скрипт в рамке может передать введённое в ней наружу (WebRTC, CSP это не закрывает): не вводите в предпросмотре пароли и личные данные, черновик от ИИ сначала прочитайте. Запускаются только скрипты определений; поведение шапки Averra (Esc, закрытие меню после выбора пункта, сжатие при прокрутке) видно только на сайте"
@@ -996,6 +999,8 @@ function HeaderPreview(props: PreviewProps) {
       <div className={styles.frame}>
         {pending ? (
           <PreviewSkeleton device={device} />
+        ) : !content || !chrome ? (
+          <InlineAlert tone="warning" title="Не удалось загрузить главную страницу" />
         ) : scripted ? (
           <SandboxPreview
             title={`${title} со скриптами`}

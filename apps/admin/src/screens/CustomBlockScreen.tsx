@@ -21,13 +21,26 @@ import {
 import { useMutation, useQuery, useQueryClient, useSuspenseQuery } from '@tanstack/react-query'
 import { getRouteApi, Link, useNavigate } from '@tanstack/react-router'
 import type { InferResponseType } from 'hono/client'
-import { type RefObject, useDeferredValue, useMemo, useRef, useState } from 'react'
+import { useDeferredValue, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { z } from 'zod'
 import { api } from '../api'
 import { blockStatus, publishNotice } from '../custom-blocks/custom-block-format'
 import { FieldsBuilder } from '../custom-blocks/FieldsBuilder'
+import {
+  CodeProblems,
+  CodeProblemsNote,
+  codeMarks,
+  focusCodeProblems,
+  selectCodeLine,
+} from '../editor/CodeProblems'
 import { DraftActionBar } from '../editor/DraftActionBar'
-import { type Device, DeviceSwitch, initialDevice, Preview } from '../editor/Preview'
+import {
+  type Device,
+  DeviceSwitch,
+  initialDevice,
+  Preview,
+  PreviewSkeleton,
+} from '../editor/Preview'
 import { SandboxPreview } from '../editor/SandboxPreview'
 import { useDraftActions } from '../editor/use-draft-save'
 import { ApiRequestError, apiRequestError, messageOf } from '../errors'
@@ -47,9 +60,8 @@ import {
 } from '../queries'
 import { UnsavedChangesGuard, useReportUnsaved } from '../seo/unsaved'
 import { Button, iconButtonClassName } from '../ui/Button'
-import { CodeEditor, type LineMark } from '../ui/CodeEditor'
+import { CodeEditor } from '../ui/CodeEditor'
 import { useConfirm } from '../ui/Confirm'
-import { lineRange } from '../ui/code-highlight'
 import { Select, TextInput } from '../ui/Field'
 import { Icon } from '../ui/Icon'
 import { InlineAlert } from '../ui/InlineAlert'
@@ -109,6 +121,23 @@ function CustomBlockEditor({
   const templateRef = useRef<HTMLTextAreaElement>(null)
   const cssRef = useRef<HTMLTextAreaElement>(null)
   const scriptRef = useRef<HTMLTextAreaElement>(null)
+  const problemsId = useId()
+  const [requestedProblem, setRequestedProblem] = useState<CustomBlockProblem>()
+  useEffect(() => {
+    if (!requestedProblem) return
+    if (requestedProblem.line !== undefined) {
+      const editors = {
+        template: templateRef,
+        css: cssRef,
+        script: scriptRef,
+        fields: null,
+        example: null,
+      }
+      selectCodeLine(editors[requestedProblem.part]?.current, requestedProblem.line, false)
+    }
+    focusCodeProblems(problemsId)
+    setRequestedProblem(undefined)
+  }, [requestedProblem, problemsId])
 
   // Разбор — по значению формы, а не на каждую перерисовку: иначе draft новый каждый раз, и
   // замечания с предпросмотром пересчитывались бы без правок
@@ -243,12 +272,11 @@ function CustomBlockEditor({
     }
   }
 
-  const jump = (ref: RefObject<HTMLTextAreaElement | null>, code: string, line: number) => {
-    const area = ref.current
-    if (!area) return
-    const { start, end } = lineRange(code, line)
-    area.focus()
-    area.setSelectionRange(start, end)
+  const showProblems = () => {
+    const problem = problems.find((item) => item.level === 'error')
+    if (!problem) return
+    setPart(problem.part)
+    setRequestedProblem(problem)
   }
 
   const byPart = (target: CustomBlockProblem['part']) =>
@@ -348,12 +376,13 @@ function CustomBlockEditor({
                   language="liquid"
                   value={form.template ?? ''}
                   onChange={(template) => change({ template })}
-                  marks={marksOf(byPart('template'))}
+                  marks={codeMarks(byPart('template'))}
                   textareaRef={templateRef}
                 />
-                <ProblemList
+                <CodeProblems
+                  id={problemsId}
                   problems={byPart('template')}
-                  onJump={(line) => jump(templateRef, form.template ?? '', line)}
+                  onJump={(line) => selectCodeLine(templateRef.current, line)}
                 />
                 <Cheatsheet fields={draft?.fields ?? []} place={placement !== 'block'} />
               </div>
@@ -366,12 +395,13 @@ function CustomBlockEditor({
                   language="css"
                   value={form.css ?? ''}
                   onChange={(css) => change({ css })}
-                  marks={marksOf(byPart('css'))}
+                  marks={codeMarks(byPart('css'))}
                   textareaRef={cssRef}
                 />
-                <ProblemList
+                <CodeProblems
+                  id={problemsId}
                   problems={byPart('css')}
-                  onJump={(line) => jump(cssRef, form.css ?? '', line)}
+                  onJump={(line) => selectCodeLine(cssRef.current, line)}
                 />
               </div>
             )}
@@ -383,12 +413,13 @@ function CustomBlockEditor({
                   language="js"
                   value={form.script ?? ''}
                   onChange={(script) => change({ script })}
-                  marks={marksOf(byPart('script'))}
+                  marks={codeMarks(byPart('script'))}
                   textareaRef={scriptRef}
                 />
-                <ProblemList
+                <CodeProblems
+                  id={problemsId}
                   problems={byPart('script')}
-                  onJump={(line) => jump(scriptRef, form.script ?? '', line)}
+                  onJump={(line) => selectCodeLine(scriptRef.current, line)}
                 />
                 <p className={styles.note}>
                   Скрипт подключается файлом только на страницах с этим блоком. Проверить его можно
@@ -399,6 +430,9 @@ function CustomBlockEditor({
             )}
             {part === 'example' && (
               <ExamplePanel siteId={siteId} draft={draft} form={form} onChange={change} />
+            )}
+            {(part === 'fields' || part === 'example') && byPart(part).length > 0 && (
+              <CodeProblems id={problemsId} problems={byPart(part)} />
             )}
             {part === 'history' && (
               <HistoryPanel
@@ -421,10 +455,7 @@ function CustomBlockEditor({
               draft={actions}
               note={
                 errorCount > 0 && (
-                  <p className={styles.note}>
-                    Ошибок: {errorCount} — сохранить можно, опубликовать нельзя. Они отмечены на
-                    вкладках.
-                  </p>
+                  <CodeProblemsNote count={errorCount} listId={problemsId} onShow={showProblems} />
                 )
               }
             />
@@ -433,50 +464,6 @@ function CustomBlockEditor({
         <BlockPreview siteId={siteId} theme={theme} draft={shown} />
       </div>
     </>
-  )
-}
-
-/** Строки с замечаниями для поля кода: ошибка главнее предупреждения */
-function marksOf(problems: readonly CustomBlockProblem[]) {
-  const marks = new Map<number, LineMark>()
-  for (const problem of problems) {
-    if (problem.line === undefined) continue
-    if (marks.get(problem.line) !== 'error') marks.set(problem.line, problem.level)
-  }
-  return marks
-}
-
-/** Замечания под полем кода: кнопка со строкой переводит курсор на неё */
-function ProblemList({
-  problems,
-  onJump,
-}: {
-  problems: readonly CustomBlockProblem[]
-  onJump: (line: number) => void
-}) {
-  if (problems.length === 0) {
-    return (
-      <p className={styles.ok} role="status">
-        <Icon name="check" size={16} /> Замечаний нет
-      </p>
-    )
-  }
-  return (
-    <ul className={styles.problems} aria-label="Замечания">
-      {problems.map((problem, index) => (
-        <li key={index} className={styles.problem} data-level={problem.level}>
-          <StatusPill tone={problem.level === 'error' ? 'danger' : 'warning'}>
-            {problem.level === 'error' ? 'Ошибка' : 'Совет'}
-          </StatusPill>
-          {problem.line !== undefined ? (
-            <button type="button" className={styles.jump} onClick={() => onJump(problem.line ?? 1)}>
-              Строка {problem.line}
-            </button>
-          ) : null}
-          <span>{problem.message}</span>
-        </li>
-      ))}
-    </ul>
   )
 }
 
@@ -778,7 +765,9 @@ function BlockPreview({
         onChange={(event) => setRunScript(event.currentTarget.checked)}
       />
       <div className={styles.frame}>
-        {runScript ? (
+        {library.isPending ? (
+          <PreviewSkeleton device={device} />
+        ) : runScript ? (
           <SandboxPreview
             title="Предпросмотр своего блока со скриптом"
             content={content}

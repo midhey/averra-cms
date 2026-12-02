@@ -47,8 +47,8 @@ export function formatTime(iso: string, timeZone?: string) {
 /** Длительность сборки: «41 с», «2 мин 5 с» */
 export function formatDuration(ms: number) {
   const seconds = Math.max(0, Math.round(ms / 1000))
-  if (seconds < 60) return `${seconds} с`
+  if (seconds < 60) return `${seconds}\u00a0с`
   const minutes = Math.floor(seconds / 60)
   const rest = seconds % 60
-  return rest === 0 ? `${minutes} мин` : `${minutes} мин ${rest} с`
+  return rest === 0 ? `${minutes}\u00a0мин` : `${minutes}\u00a0мин ${rest}\u00a0с`
 }

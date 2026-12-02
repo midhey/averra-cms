@@ -7,19 +7,30 @@ import {
 } from '@averra/blocks/custom-engine'
 import {
   customBlockKeysOf,
-  demoPage,
   MAIN_PAGE_SLUG,
-  PageContent,
   SiteScript,
   type SiteScriptInput,
   visibleBlocks,
 } from '@averra/schema'
 import { useQuery, useQueryClient, useSuspenseQuery } from '@tanstack/react-query'
-import { useDeferredValue, useMemo, useRef, useState } from 'react'
+import { useDeferredValue, useId, useMemo, useRef, useState } from 'react'
 import { api } from '../api'
 import { useCustomBlockMap } from '../custom-blocks/use-custom-block-map'
+import {
+  CodeProblems,
+  CodeProblemsNote,
+  codeMarks,
+  focusCodeProblems,
+  selectCodeLine,
+} from '../editor/CodeProblems'
 import { DraftActionBar } from '../editor/DraftActionBar'
-import { type Device, DeviceSwitch, initialDevice, Preview } from '../editor/Preview'
+import {
+  type Device,
+  DeviceSwitch,
+  initialDevice,
+  Preview,
+  PreviewSkeleton,
+} from '../editor/Preview'
 import { SandboxPreview } from '../editor/SandboxPreview'
 import { SiteHistory } from '../editor/SiteHistory'
 import { useDraftActions } from '../editor/use-draft-save'
@@ -28,11 +39,9 @@ import { zodFieldErrors } from '../forms/field-errors'
 import { mediaMapOf } from '../media/media-format'
 import { mediaQuery, pageQuery, queryKeys, siteQuery, siteScriptQuery } from '../queries'
 import { UnsavedChangesGuard, useReportUnsaved } from '../seo/unsaved'
-import { Button } from '../ui/Button'
-import { CodeEditor, type LineMark } from '../ui/CodeEditor'
-import { lineRange } from '../ui/code-highlight'
+import { CodeEditor } from '../ui/CodeEditor'
 import { TextArea } from '../ui/Field'
-import { Icon } from '../ui/Icon'
+import { InlineAlert } from '../ui/InlineAlert'
 import { PageHeader } from '../ui/PageHeader'
 import { Screen } from '../ui/Screen'
 import { StatusPill } from '../ui/StatusPill'
@@ -91,6 +100,7 @@ function SiteScriptEditor({ siteId, state }: { siteId: string; state: State }) {
   // Замечания API к сохранённому черновику: разбор кода там, где браузеру его не дают (CSP админки)
   const [checked, setChecked] = useState(state.problems ?? [])
   const codeRef = useRef<HTMLTextAreaElement>(null)
+  const problemsId = useId()
 
   const parsed = useMemo(() => scriptOf(form), [form])
   const errors = zodFieldErrors(parsed.error)
@@ -159,12 +169,10 @@ function SiteScriptEditor({ siteId, state }: { siteId: string; state: State }) {
     },
   })
 
-  const jump = (line: number) => {
-    const area = codeRef.current
-    if (!area) return
-    const { start, end } = lineRange(form.script, line)
-    area.focus()
-    area.setSelectionRange(start, end)
+  const showProblems = () => {
+    const line = problems.find((item) => item.level === 'error' && item.line !== undefined)?.line
+    if (line !== undefined) selectCodeLine(codeRef.current, line, false)
+    focusCodeProblems(problemsId)
   }
 
   const status = unsaved
@@ -199,10 +207,14 @@ function SiteScriptEditor({ siteId, state }: { siteId: string; state: State }) {
               setForm((current) => ({ ...current, script }))
               actions.clear()
             }}
-            marks={marksOf(problems)}
+            marks={codeMarks(problems)}
             textareaRef={codeRef}
           />
-          <ProblemList problems={problems} onJump={jump} />
+          <CodeProblems
+            id={problemsId}
+            problems={problems}
+            onJump={(line) => selectCodeLine(codeRef.current, line)}
+          />
           <TextArea
             label="Домены внешних скриптов"
             hint="Один на строку, например https://widget.example.ru. С них скрипту можно грузить код, стили, картинки, фреймы и делать запросы — их разрешит CSP сайта. Метрику и GA4 добавлять не нужно"
@@ -221,9 +233,7 @@ function SiteScriptEditor({ siteId, state }: { siteId: string; state: State }) {
               draft={actions}
               note={
                 errorCount > 0 && (
-                  <p className={styles.note}>
-                    Ошибок: {errorCount} — сохранить можно, опубликовать нельзя.
-                  </p>
+                  <CodeProblemsNote count={errorCount} listId={problemsId} onShow={showProblems} />
                 )
               }
             />
@@ -246,49 +256,6 @@ function SiteScriptEditor({ siteId, state }: { siteId: string; state: State }) {
   )
 }
 
-/** Строки с замечаниями для поля кода */
-function marksOf(problems: readonly CustomBlockProblem[]) {
-  const marks = new Map<number, LineMark>()
-  for (const problem of problems) {
-    if (problem.line === undefined) continue
-    if (marks.get(problem.line) !== 'error') marks.set(problem.line, problem.level)
-  }
-  return marks
-}
-
-function ProblemList({
-  problems,
-  onJump,
-}: {
-  problems: readonly CustomBlockProblem[]
-  onJump: (line: number) => void
-}) {
-  if (problems.length === 0) {
-    return (
-      <p className={styles.ok} role="status">
-        <Icon name="check" size={16} /> Замечаний нет
-      </p>
-    )
-  }
-  return (
-    <ul className={styles.problems} aria-label="Замечания">
-      {problems.map((problem, index) => (
-        <li key={index} className={styles.problem}>
-          <StatusPill tone={problem.level === 'error' ? 'danger' : 'warning'}>
-            {problem.level === 'error' ? 'Ошибка' : 'Совет'}
-          </StatusPill>
-          {problem.line !== undefined ? (
-            <Button variant="ghost" size="small" onClick={() => onJump(problem.line ?? 1)}>
-              Строка {problem.line}
-            </Button>
-          ) : null}
-          <span>{problem.message}</span>
-        </li>
-      ))}
-    </ul>
-  )
-}
-
 /**
  * Предпросмотр главной (черновик) с опубликованными своими блоками. «Выполнять скрипты» — та же
  * страница в изолированной рамке со скриптом сайта из формы и скриптами своих блоков страницы
@@ -301,14 +268,11 @@ function ScriptPreview({ siteId, script }: { siteId: string; script: string }) {
   const library = useQuery(mediaQuery(siteId))
   const media = useMemo(() => mediaMapOf(library.data?.items ?? []), [library.data])
   const customBlocks = useCustomBlockMap(siteId)
-  const draft = main.data?.draft
-  const content = useMemo(
-    () => (draft === undefined || draft.blocks.length === 0 ? PageContent.parse(demoPage) : draft),
-    [draft],
-  )
+  const pending = main.isPending || library.isPending
+  const content = main.data?.draft
   const scripts = useMemo(() => {
     const list = script.trim() === '' ? [] : [{ label: 'сайт', file: siteScriptFile(script) }]
-    for (const key of customBlockKeysOf({ blocks: visibleBlocks(content.blocks) })) {
+    for (const key of customBlockKeysOf({ blocks: visibleBlocks(content?.blocks ?? []) })) {
       const block = customBlocks[key]
       if (block?.script?.trim()) {
         list.push({ label: key, file: customBlockScriptFile(key, block.script) })
@@ -326,10 +290,15 @@ function ScriptPreview({ siteId, script }: { siteId: string; script: string }) {
         label="Выполнять скрипты"
         hint="Страница в изолированной рамке: скриптам недоступны вход в админку и её данные, формы не отправляются, рамку на чужой адрес браузер не пускает. Скрипт в рамке может передать введённое в ней наружу (WebRTC, CSP это не закрывает): не вводите в предпросмотре пароли и личные данные, черновик от ИИ сначала прочитайте. Шрифты темы там могут замениться системными"
         checked={run}
+        disabled={pending || !content}
         onChange={(event) => setRun(event.currentTarget.checked)}
       />
       <div className={styles.frame}>
-        {run ? (
+        {pending ? (
+          <PreviewSkeleton device={device} />
+        ) : !content ? (
+          <InlineAlert tone="warning" title="Не удалось загрузить главную страницу" />
+        ) : run ? (
           <SandboxPreview
             title="Главная со скриптами"
             content={content}

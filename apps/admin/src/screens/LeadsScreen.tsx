@@ -125,7 +125,7 @@ function SiteLeads({ siteId }: { siteId: string }) {
           // Пустой список — в панели нечего фокусировать, и по WAI-ARIA сама панель — остановка Tab
           panelFocusable={items.length === 0}
         >
-          <div className={styles.columns}>
+          <div className={styles.columns} data-split={selected || items.length > 0 || undefined}>
             <div className={styles.listColumn}>
               <h2 id={LEADS_LIST_HEADING_ID} className="visually-hidden">
                 Список заявок
@@ -175,9 +175,11 @@ function SiteLeads({ siteId }: { siteId: string }) {
                 </ul>
               )}
             </div>
-            <div className={styles.cardColumn}>
-              <Outlet />
-            </div>
+            {(selected || items.length > 0) && (
+              <div className={styles.cardColumn}>
+                <Outlet />
+              </div>
+            )}
           </div>
         </Tabs>
       </div>

@@ -12,7 +12,7 @@ export const isBuildActive = (status: SiteBuildStatus | undefined) =>
   status === 'queued' || status === 'running'
 
 /** Память сборки в мегабайтах — по ней видно, хватает ли VPS */
-export const formatMegabytes = (bytes: number) => `${Math.round(bytes / 2 ** 20)} МБ`
+export const formatMegabytes = (bytes: number) => `${Math.round(bytes / 2 ** 20)}\u00a0МБ`
 
 /**
  * Что на сайте после упавшей сборки: прежняя версия, если удачная сборка была, иначе — ничего.

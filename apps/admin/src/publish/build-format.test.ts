@@ -22,7 +22,7 @@ describe('сборка сайта словами', () => {
   })
 
   it('память — в мегабайтах', () => {
-    expect(formatMegabytes(372_342_784)).toBe('355 МБ')
+    expect(formatMegabytes(372_342_784)).toBe('355\u00a0МБ')
   })
 
   it('упавшая сборка: прежняя версия — только если удачная сборка была', () => {
@@ -37,7 +37,7 @@ describe('сборка сайта словами', () => {
       finishedAt: '2026-10-19T09:14:11.000Z',
     }
     expect(buildSummary({ ...run, status: 'succeeded' })).toEqual({
-      label: 'Успешно, 41 с',
+      label: 'Успешно, 41\u00a0с',
       tone: 'success',
       at: run.finishedAt,
     })
