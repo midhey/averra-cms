@@ -1,0 +1,67 @@
+@use "@averra/ui" as ui;
+
+.control {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.thumbnail {
+  display: grid;
+  grid-template-columns: 1fr 3fr;
+  width: 100%;
+  min-height: ui.rem(72);
+  overflow: hidden;
+  border: ui.rem(1) solid var(--color-border);
+  border-radius: var(--radius-control);
+}
+
+.sidebar {
+  background: var(--color-surface-sidebar);
+  border-inline-end: ui.rem(1) solid var(--color-border);
+}
+
+.content {
+  display: grid;
+  align-content: center;
+  gap: var(--space-2);
+  padding: var(--space-2);
+}
+
+.title,
+.line {
+  height: ui.rem(4);
+  border-radius: var(--radius-inner);
+}
+
+.title {
+  width: 60%;
+  background: var(--color-text);
+}
+
+.action {
+  width: 45%;
+  height: ui.rem(14);
+  background: var(--color-primary);
+  border-radius: var(--radius-control);
+}
+
+.line {
+  width: 75%;
+  background: var(--color-border-strong);
+}
+
+.hint {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  padding: var(--space-3);
+  font-size: var(--font-size-caption);
+  color: var(--color-text-muted);
+  background: var(--color-background);
+  border-radius: var(--radius-inner);
+
+  svg {
+    flex: none;
+  }
+}

@@ -1,4 +1,5 @@
-import { editor, expect, sidebar, test } from './fixtures'
+import { contrastRatio, defaultTheme, relativeLuminance } from '@averra/schema'
+import { editor, expect, sidebar, sites, test } from './fixtures'
 import { disablePerson, guestContext, newMember, signInContext } from './people'
 
 test('тема профиля сохраняется после перезагрузки, системная следует за устройством', async ({
@@ -7,16 +8,16 @@ test('тема профиля сохраняется после перезагр
   await page.emulateMedia({ colorScheme: 'dark' })
   await page.goto('/profile')
   const root = page.locator('html')
-  const theme = page.getByRole('group', { name: 'Тема админки' })
+  const theme = page.getByRole('group', { name: 'Режим', exact: true })
   // Без настройки сохраняется прежний светлый вид, даже при тёмной схеме устройства
   await expect(root).toHaveAttribute('data-theme', 'light')
   await expect(root).toHaveCSS('color-scheme', 'light')
-  await theme.getByRole('radio', { name: 'Тёмная' }).check()
+  await theme.getByRole('radio', { name: 'Тёмный' }).check()
   await expect(root).toHaveAttribute('data-theme', 'dark')
   await expect(root).toHaveCSS('color-scheme', 'dark')
   await page.reload()
   await expect(root).toHaveAttribute('data-theme', 'dark')
-  await expect(theme.getByRole('radio', { name: 'Тёмная' })).toBeChecked()
+  await expect(theme.getByRole('radio', { name: 'Тёмный' })).toBeChecked()
   await page.emulateMedia({ colorScheme: 'light' })
   await expect(root).toHaveCSS('color-scheme', 'dark')
   await theme.getByRole('radio', { name: 'Как в системе' }).check()
@@ -27,7 +28,7 @@ test('тема профиля сохраняется после перезагр
   await page.reload()
   await expect(root).toHaveAttribute('data-theme', 'system')
   await expect(root).toHaveCSS('color-scheme', 'dark')
-  await theme.getByRole('radio', { name: 'Светлая', exact: true }).check()
+  await theme.getByRole('radio', { name: 'Светлый', exact: true }).check()
   await expect(root).toHaveCSS('color-scheme', 'light')
   await page.setViewportSize({ width: 375, height: 812 })
   expect(
@@ -37,9 +38,128 @@ test('тема профиля сохраняется после перезагр
   ).toBeLessThanOrEqual(0)
 })
 
+test('оформление профиля берёт опубликованные цвета и восстанавливает их до ответа API', async ({
+  page,
+  demoSite,
+}, testInfo) => {
+  const themeApi = sites[':siteId'].theme
+  const param = { siteId: demoSite.id }
+  const theme = {
+    ...defaultTheme,
+    radius: 'large',
+    colors: {
+      background: '#f3ece0',
+      surface: '#fbf7f0',
+      text: '#1e2b25',
+      muted: '#5b645e',
+      accent: '#213d32',
+      onAccent: '#fbf7f0',
+      border: '#d6cdbb',
+    },
+    focus: '#b85418',
+  } as const
+  expect((await themeApi.$put({ param, json: theme })).status).toBe(200)
+  expect((await themeApi.publish.$post({ param })).status).toBe(200)
+
+  await page.goto('/profile')
+  const root = page.locator('html')
+  const select = page.getByRole('group', { name: 'Оформление', exact: true })
+  const branded = select.getByRole('radio', { name: 'В цветах сайта' })
+  const mode = page.getByRole('group', { name: 'Режим', exact: true })
+  const name = page.getByRole('textbox', { name: 'Имя', exact: true })
+  const save = page.getByRole('button', { name: 'Сохранить имя' })
+  await expect(select.getByRole('radio', { name: 'Averra', exact: true })).toBeChecked()
+  await branded.check()
+  await expect(root).toHaveCSS('--color-action', theme.colors.accent)
+  await name.fill('Проверка оформления')
+  await expect(save).toHaveCSS('background-color', 'rgb(33, 61, 50)')
+  await expect(save).toHaveCSS('border-top-left-radius', '16px')
+
+  const colors = await save.evaluate((element) => {
+    const style = element.ownerDocument.defaultView?.getComputedStyle(element)
+    if (!style) throw new Error('Стили кнопки недоступны')
+    const hex = (rgb: string) =>
+      `#${(rgb.match(/\d+/gu) ?? [])
+        .map((channel) => Number(channel).toString(16).padStart(2, '0'))
+        .join('')}`
+    return [hex(style.color), hex(style.backgroundColor)] as const
+  })
+  expect(contrastRatio(...colors)).toBeGreaterThanOrEqual(4.5)
+
+  const shellBackground = await page
+    .locator('body')
+    .evaluate(
+      (body) => body.ownerDocument.defaultView?.getComputedStyle(body).backgroundColor ?? '',
+    )
+  const detail = `**/api/sites/${demoSite.id}`
+  const allowSite = Promise.withResolvers<void>()
+  // Удерживаемые запросы отпускаем до unroute: иначе Playwright сам завершит их раньше обработчика
+  const held: Promise<void>[] = []
+  await page.route(detail, (route) => {
+    const released = allowSite.promise.then(() => route.continue())
+    held.push(released)
+    return released
+  })
+  try {
+    await Promise.all([page.waitForRequest(detail), page.reload({ waitUntil: 'domcontentloaded' })])
+    await expect(page.locator('style[data-admin-global]')).toHaveCount(1)
+    await expect(root).toHaveCSS('background-color', shellBackground)
+    await expect(root).toHaveCSS('--color-primary', theme.colors.accent)
+  } finally {
+    allowSite.resolve()
+    await Promise.all(held)
+    await page.unroute(detail)
+  }
+  await expect(branded).toBeChecked()
+
+  await mode.getByRole('radio', { name: 'Как в системе' }).check()
+  await page.emulateMedia({ colorScheme: 'dark' })
+  await expect(root).toHaveCSS('color-scheme', 'dark')
+  const dark = await root.evaluate(
+    (element) =>
+      element.ownerDocument.defaultView
+        ?.getComputedStyle(element)
+        .getPropertyValue('--color-primary')
+        .trim() ?? '',
+  )
+  expect(relativeLuminance(dark)).toBeGreaterThan(relativeLuminance(theme.colors.accent))
+  await expect(root).toHaveCSS('--color-primary-text', '#000000')
+  await page.emulateMedia({ colorScheme: 'light' })
+  await expect(root).toHaveCSS('--color-primary', theme.colors.accent)
+  for (const width of [1920, 1366, 390]) {
+    await page.setViewportSize({ width, height: 900 })
+    await page.getByRole('region', { name: 'Вид админки' }).screenshot({
+      path: testInfo.outputPath(`profile-site-${width}.png`),
+    })
+    expect(
+      await root.evaluate((element) => element.scrollWidth - element.clientWidth),
+    ).toBeLessThanOrEqual(0)
+  }
+  await page.setViewportSize({ width: 1366, height: 900 })
+
+  const draftAccent = '#7f272e'
+  expect(
+    (
+      await themeApi.$put({
+        param,
+        json: { ...theme, colors: { ...theme.colors, accent: draftAccent } },
+      })
+    ).status,
+  ).toBe(200)
+  await page.getByRole('link', { name: 'Тема', exact: true }).click()
+  await expect(
+    page.getByRole('textbox', { name: 'Акцент (кнопки, ссылки)', exact: true }),
+  ).toHaveValue(draftAccent)
+  const preview = page.frameLocator('iframe[title="Предпросмотр темы"]')
+  await expect(preview.locator('html')).toHaveCSS('--color-accent', draftAccent)
+  await expect(root).toHaveCSS('--color-primary', theme.colors.accent)
+  await page.getByRole('button', { name: 'Опубликовать', exact: true }).click()
+  await expect(root).toHaveCSS('--color-primary', draftAccent)
+})
+
 test('тёмная админка сохраняет светлую схему страниц и писем в предпросмотре', async ({ page }) => {
   await page.goto('/profile')
-  await page.getByRole('radio', { name: 'Тёмная' }).check()
+  await page.getByRole('radio', { name: 'Тёмный' }).check()
   await editor(page).open()
   await expect(page.locator('html')).toHaveCSS('color-scheme', 'dark')
   await expect(page.getByTitle('Предпросмотр страницы', { exact: true })).toHaveCSS(

@@ -9,6 +9,7 @@ import { queryKeys } from './queries'
 import { createAdminRouter } from './router'
 import globalCss from './styles/global.scss?inline'
 import { installGlobalStyle } from './styles/global-style'
+import { AdminSiteThemeSync } from './theme/AdminSiteThemeSync'
 import { ConfirmProvider } from './ui/Confirm'
 
 setupZodMessages()
@@ -48,6 +49,7 @@ if (!root) throw new Error('Не найден элемент #root')
 createRoot(root, { onCaughtError: reportCaughtError }).render(
   <StrictMode>
     <QueryClientProvider client={queryClient}>
+      <AdminSiteThemeSync />
       <ConfirmProvider>
         <RouterProvider router={router} />
       </ConfirmProvider>

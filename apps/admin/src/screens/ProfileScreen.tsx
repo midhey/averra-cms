@@ -51,10 +51,7 @@ export function ProfileScreen() {
           <NameForm name={me.name} />
         </div>
       </Section>
-      <Section
-        title="Оформление"
-        description="Тема админки сохраняется в этом браузере. Сайт и письма выглядят как прежде."
-      >
+      <Section title="Вид админки" description="Оформление и режим сохраняются в этом браузере.">
         <div className={cardClassName()}>
           <AdminThemeControl />
         </div>

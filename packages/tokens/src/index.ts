@@ -21,7 +21,7 @@ export {
 /** Тема нового сайта — из @averra/schema: схема и её значения по умолчанию живут вместе */
 export { defaultTheme }
 
-const radii: Record<Theme['radius'], string> = {
+export const themeRadii: Readonly<Record<Theme['radius'], string>> = {
   none: '0',
   small: '4px',
   medium: '8px',
@@ -77,7 +77,7 @@ export function themeToCss(theme: Theme): string {
     // Моноширинный (номера, надзаголовки, код): не выбран — шрифт устройства
     '--font-mono': fonts.mono ? fontStack(fonts.mono) : MONO,
     '--font-heading-weight': String(fontCatalog[fonts.heading].headingWeight),
-    '--radius': radii[radius],
+    '--radius': themeRadii[radius],
     // Кольцо фокуса: свой цвет темы, иначе акцент (base.css, :focus-visible)
     '--color-focus': focus ?? colors.accent,
     // Затемнение под окном сайта: цвет текста темы, полупрозрачный (#RRGGBBAA)

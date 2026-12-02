@@ -9,7 +9,8 @@ import { averraUiImporter } from '../tools/sass-importer'
 function rootProperties(source: string, selector = ':root') {
   const css = compileString(source, { importers: [averraUiImporter] }).css
   const values = new Map<string, string>()
-  postcss.parse(css).walkRules(selector, (node) => {
+  postcss.parse(css).walkRules((node) => {
+    if (!node.selectors.includes(selector)) return
     node.walkDecls((decl) => {
       if (decl.prop.startsWith('--') || decl.prop === 'color-scheme') {
         values.set(decl.prop, decl.value.trim())

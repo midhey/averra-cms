@@ -11,6 +11,9 @@
     },
     "./themes/averra": {
       "sass": "./src/themes/_averra.scss"
+    },
+    "./themes/site": {
+      "sass": "./src/themes/_site.scss"
     }
   },
   "devEngines": {

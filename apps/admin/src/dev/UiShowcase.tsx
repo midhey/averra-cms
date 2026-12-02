@@ -14,7 +14,8 @@ import {
   themePresets,
   themeRadiusTitles,
 } from '@averra/schema'
-import { type ReactNode, useId, useRef, useState } from 'react'
+import { adminSiteVariables } from '@averra/tokens/admin-theme'
+import { type CSSProperties, type ReactNode, useId, useRef, useState } from 'react'
 import { FieldsBuilder } from '../custom-blocks/FieldsBuilder'
 import { AddBlockDialog } from '../editor/AddBlockDialog'
 import {
@@ -90,6 +91,10 @@ import { Switch } from '../ui/Switch'
 import { TabList, Tabs } from '../ui/Tabs'
 import { usePageTitle } from '../ui/use-page-title'
 import styles from './UiShowcase.module.scss'
+
+const showcasePalette = adminSiteVariables(
+  themePresets.find(({ id }) => id === 'warm')?.theme ?? defaultTheme,
+)
 
 /** Каталог витрины: встроенные блоки и свой блок — раздел «Свои» и общий набросок */
 const SHOWCASE_CATALOG = [
@@ -359,7 +364,38 @@ export function UiShowcase() {
             </>
           }
         />
-        <AdminThemeControl />
+        <AdminThemeControl sitePreview={showcasePalette} />
+        <Section id="themes" title="Оформления админки">
+          <div
+            className={styles.grid}
+            data-site-palette={showcasePalette ? '' : undefined}
+            style={showcasePalette as CSSProperties}
+          >
+            {(['averra', 'site'] as const).flatMap((appearance) =>
+              (['light', 'dark'] as const).map((mode) => {
+                const title = `${appearance === 'averra' ? 'Averra' : 'В цветах сайта'} · ${mode === 'light' ? 'светлый' : 'тёмный'}`
+                return (
+                  <article
+                    key={title}
+                    aria-label={title}
+                    className={styles.themeSample}
+                    data-theme-scope={mode}
+                    data-theme-appearance={appearance}
+                  >
+                    <h3>{title}</h3>
+                    <TextInput label="Название страницы" placeholder="Главная" />
+                    <div className={styles.row}>
+                      <Button variant="primary">Опубликовать страницу</Button>
+                      <StatusPill tone="danger" appearance="dot">
+                        Ошибка
+                      </StatusPill>
+                    </div>
+                  </article>
+                )
+              }),
+            )}
+          </div>
+        </Section>
         <a href="/dev/controls">Варианты переключателей и флажков в обеих темах</a>
 
         <Section id="buttons" title="Кнопки">

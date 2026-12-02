@@ -7,10 +7,10 @@ import { expect, test } from './fixtures'
 test.describe('витрина компонентов', () => {
   test('сводка заявок: пустые строки и тени вкладок в обеих темах', async ({ page }, testInfo) => {
     await page.goto('/dev/ui')
-    const theme = page.getByRole('group', { name: 'Тема админки' })
+    const theme = page.getByRole('group', { name: 'Режим', exact: true })
     const summary = page.getByRole('region', { name: 'Сводка заявок', exact: true })
     const strip = summary.getByRole('tablist', { name: 'Период сводки' })
-    for (const label of ['Тёмная', 'Светлая']) {
+    for (const label of ['Тёмный', 'Светлый']) {
       await theme.getByRole('radio', { name: label, exact: true }).check()
       await summary.getByRole('tab', { name: '7 дней' }).click()
       await expect(summary.getByRole('table')).toHaveCount(0)
@@ -98,16 +98,36 @@ test.describe('витрина компонентов', () => {
 
   test('показывает компоненты в обеих темах', async ({ page }) => {
     await page.goto('/dev/ui')
-    const theme = page.getByRole('group', { name: 'Тема админки' })
+    const theme = page.getByRole('group', { name: 'Режим', exact: true })
     for (const [label, value] of [
-      ['Тёмная', 'dark'],
-      ['Светлая', 'light'],
+      ['Тёмный', 'dark'],
+      ['Светлый', 'light'],
     ] as const) {
       await theme.getByRole('radio', { name: label, exact: true }).check()
       await expect(page.locator('html')).toHaveAttribute('data-theme', value)
       await expect(page.locator('html')).toHaveCSS('color-scheme', value)
       await expect(page.getByRole('heading', { level: 2, name: 'Состояния' })).toBeVisible()
       await expect(page.getByRole('textbox', { name: 'CSS блока', exact: true })).toBeVisible()
+    }
+    const samples = page.getByRole('region', { name: 'Оформления админки' })
+    for (const [label, mode] of [
+      ['светлый', 'light'],
+      ['тёмный', 'dark'],
+    ] as const) {
+      const averra = samples.getByRole('article', { name: `Averra · ${label}` })
+      const site = samples.getByRole('article', { name: `В цветах сайта · ${label}` })
+      await expect(averra).toHaveCSS('color-scheme', mode)
+      await expect(site).toHaveCSS('color-scheme', mode)
+      const { primary, danger } = await averra.evaluate((element) => {
+        const style = element.ownerDocument.defaultView?.getComputedStyle(element)
+        if (!style) throw new Error('Стили образца недоступны')
+        return {
+          primary: style.getPropertyValue('--color-primary'),
+          danger: style.getPropertyValue('--color-danger-text'),
+        }
+      })
+      await expect(site).not.toHaveCSS('--color-primary', primary)
+      await expect(site).toHaveCSS('--color-danger-text', danger)
     }
   })
 

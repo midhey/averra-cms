@@ -4,6 +4,7 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
+    "./admin-theme": "./src/admin-theme.ts",
     "./learn-theme": "./src/learn-theme.ts",
     "./vite": "./src/vite.ts",
     "./font-files": {

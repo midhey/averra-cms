@@ -39,6 +39,14 @@
   align-items: start;
 }
 
+.themeSample {
+  display: grid;
+  gap: var(--space-3);
+  padding: var(--space-card);
+  border: ui.rem(1) solid var(--color-border);
+  border-radius: var(--radius-card);
+}
+
 .narrow {
   max-width: ui.rem(340);
 }

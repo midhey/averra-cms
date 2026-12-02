@@ -119,12 +119,6 @@
   --font-size-lead: var(--type-4);
   --line-height-body: 1.45;
 
-  /* Форма */
-  --radius-inner: 0.375rem;
-  --radius-control: 0.625rem;
-  --radius-item: 0.5rem;
-  --radius-card: 0.875rem;
-
   /* Раскладка: на телефоне поля страницы уже */
   --space-page-inline: 1rem;
   --space-page-block: 1.25rem;
@@ -205,12 +199,28 @@
   }
 }
 
-[data-theme-scope="light"] {
+[data-theme-scope="light"],
+[data-theme-scope="system"] {
   @include light;
 }
 
 [data-theme-scope="dark"] {
   @include dark;
+}
+
+@media (prefers-color-scheme: dark) {
+  [data-theme-scope="system"] {
+    @include dark;
+  }
+}
+
+// Область Averra сохраняет свои скругления и внутри оформления сайта.
+:root,
+[data-theme-scope] {
+  --radius-inner: 0.375rem;
+  --radius-control: 0.625rem;
+  --radius-item: 0.5rem;
+  --radius-card: 0.875rem;
 }
 
 [data-theme-scope] {

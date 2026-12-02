@@ -1,0 +1,64 @@
+// Входы заполняет тема сайта. Маркер готовности включает роли только после установки всей палитры.
+$colors: (
+  background: background,
+  surface-accent: wash,
+  action: accent,
+  action-hover: accent-hover,
+  action-text: on-accent,
+  focus-ring: focus,
+  border-strong: border,
+);
+
+:root {
+  @each $mode in light, dark {
+    @each $role, $input in $colors {
+      --admin-site-#{$mode}-#{$input}: initial;
+    }
+  }
+
+  --admin-site-light-sidebar: initial;
+  --admin-site-radius: initial;
+}
+
+@mixin roles($mode) {
+  @each $role, $input in $colors {
+    --color-#{$role}: var(--admin-site-#{$mode}-#{$input});
+  }
+
+  @if $mode == light {
+    --color-surface-sidebar: var(--admin-site-light-sidebar);
+  }
+
+  --color-primary: var(--color-action);
+  --color-primary-hover: var(--color-action-hover);
+  --color-primary-text: var(--color-action-text);
+  --color-control-border: var(--color-border-strong);
+  --radius-inner: var(--admin-site-radius);
+  --radius-control: var(--admin-site-radius);
+  --radius-item: var(--admin-site-radius);
+  --radius-card: var(--admin-site-radius);
+}
+
+:root[data-site-palette][data-theme-appearance="site"][data-theme="light"],
+[data-site-palette] [data-theme-appearance="site"][data-theme-scope="light"] {
+  @include roles(light);
+}
+
+:root[data-site-palette][data-theme-appearance="site"][data-theme="dark"],
+[data-site-palette] [data-theme-appearance="site"][data-theme-scope="dark"] {
+  @include roles(dark);
+}
+
+@media not all and (prefers-color-scheme: dark) {
+  :root[data-site-palette][data-theme-appearance="site"][data-theme="system"],
+  [data-site-palette] [data-theme-appearance="site"][data-theme-scope="system"] {
+    @include roles(light);
+  }
+}
+
+@media (prefers-color-scheme: dark) {
+  :root[data-site-palette][data-theme-appearance="site"][data-theme="system"],
+  [data-site-palette] [data-theme-appearance="site"][data-theme-scope="system"] {
+    @include roles(dark);
+  }
+}
