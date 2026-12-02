@@ -53,6 +53,18 @@ function mount(
 }
 
 describe('редактор урока', () => {
+  it('сохраняет полный текст длинной строки состава в подсказке', async () => {
+    const text = `${'Проверим гипотезу на примерах. '.repeat(12)}\n\nВторая строка.`.trim()
+    await mount(
+      LearnLessonContent.parse({
+        ...empty,
+        blocks: [{ id: 'theory', type: 'theory', props: { text } }],
+      }),
+    )
+    const outline = within(screen.getByRole('navigation', { name: 'Состав урока' }))
+    expect(outline.getByTitle(/^Теория · Проверим/).getAttribute('title')).toBe(`Теория · ${text}`)
+  })
+
   it('все наброски создают валидные блоки и свежие стабильные ключи', () => {
     const blocks = lessonCatalog.map(newLessonBlock)
     expect(

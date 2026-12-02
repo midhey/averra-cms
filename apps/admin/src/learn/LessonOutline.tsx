@@ -24,7 +24,7 @@ function hintOf({ props, type }: EditorBlock) {
     props.text,
     props.passage,
   ].find((value) => typeof value === 'string' && value.trim())
-  return typeof start === 'string' ? start.trim().split('\n')[0]?.slice(0, 100) : undefined
+  return typeof start === 'string' ? start.trim() : undefined
 }
 
 export function LessonOutline({
@@ -133,7 +133,7 @@ function BlockRow({
           {number !== undefined && <span className={styles.muted}>{number}</span>}
           <span className={styles.blockLabel} title={hint ? `${title} · ${hint}` : title}>
             {title}
-            {hint && ` · ${hint}`}
+            {hint && ` · ${hint.split('\n', 1)[0]}`}
           </span>
           {problem && (
             <span className={styles.problem} title={problem.message}>

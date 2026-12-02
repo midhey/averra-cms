@@ -97,6 +97,14 @@
   border: ui.rem(1) solid var(--color-border);
 }
 
+.outline {
+  grid-template-columns: minmax(0, 1fr);
+
+  > button {
+    white-space: normal;
+  }
+}
+
 .previewPane {
   align-content: start;
   padding: var(--space-1) var(--space-1) var(--space-4);
@@ -121,6 +129,7 @@
 
 .blockList {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--space-1);
   padding: 0;
   margin: 0;
@@ -159,13 +168,14 @@
 
 .blockPick {
   flex: 1;
+  flex-wrap: wrap;
   justify-content: start;
   min-width: 0;
   padding-inline: var(--space-1);
 }
 
 .blockLabel {
-  flex: 1;
+  flex: 1 1 ui.rem(100);
   min-width: 0;
   overflow: hidden;
   text-align: start;

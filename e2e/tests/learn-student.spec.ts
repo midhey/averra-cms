@@ -8,6 +8,39 @@ separateClientIps()
 
 test.use({ storageState: { cookies: [], origins: [] } })
 
+test.describe('Состав урока в админке', () => {
+  test.use({ storageState: fileURLToPath(ownerStateFile) })
+
+  test('длинное объяснение не расширяет документ', async ({ page }, testInfo) => {
+    const text = 'Проверим, что из наблюдений можно получить общее правило. '.repeat(22).trim()
+    await page.route('**/api/sites/*/learn/courses/e2e-english/lessons/open', async (route) => {
+      const response = await route.fetch()
+      const lesson = await response.json()
+      lesson.draft.blocks.unshift({ id: 'long-note', type: 'theory', props: { text } })
+      await route.fulfill({ response, json: lesson })
+    })
+    await page.setViewportSize({ width: 390, height: 895 })
+    await page.goto('/courses/e2e-english/lessons/open')
+    await expect(page.getByRole('tab', { name: 'Состав', selected: true })).toBeVisible()
+    const row = page
+      .getByRole('navigation', { name: 'Состав урока' })
+      .getByTitle(`Теория · ${text}`)
+    await expect(row).toBeVisible()
+    for (const width of [390, 1366, 1920]) {
+      await page.setViewportSize({ width, height: 895 })
+      await expect
+        .poll(() =>
+          page.evaluate<boolean>(
+            'document.scrollingElement.scrollWidth <= document.scrollingElement.clientWidth',
+          ),
+        )
+        .toBe(true)
+      await row.scrollIntoViewIfNeeded()
+      await page.screenshot({ path: testInfo.outputPath(`lesson-outline-${width}.png`) })
+    }
+  })
+})
+
 async function enterLearn(page: Page, email: string, after?: string) {
   await page.goto(`${urls.admin}/learn.html/login`)
   await page.getByLabel('Электронная почта').fill(email)
@@ -67,7 +100,7 @@ test('прогресс ученика виден на втором устрой�
     await admin.goto('/students')
     await admin.getByRole('link', { name: new RegExp(email) }).click()
     await expect(
-      admin.getByRole('region', { name: 'Прогресс', exact: true }).getByText(/^1 из /),
+      admin.getByRole('region', { name: 'Прогресс', exact: true }).getByText(/^1\s+из\s/),
     ).toBeVisible()
     await admin.getByLabel('Курс', { exact: true }).selectOption('e2e-english')
     await admin.getByLabel('Что открыть').selectOption('unit')

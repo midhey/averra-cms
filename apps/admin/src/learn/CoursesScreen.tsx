@@ -31,7 +31,7 @@ import {
   UnitSettingsDialog,
 } from './ContentDialogs'
 import { CourseTree } from './CourseTree'
-import { lessonChanged, lessonsCount } from './course-outline'
+import { lessonChanged, unitChanged } from './course-outline'
 import { LearnActions } from './LearnActions'
 import { LearnHistoryDialog } from './LearnHistoryDialog'
 import {
@@ -149,8 +149,9 @@ export function CourseScreen({ slug }: { slug: string }) {
   const selected = course.units.filter(({ key }) => picked.has(key))
   const selectedKeys = selected.map(({ key }) => key)
   const draftCount = course.units.reduce(
-    (sum, unit) => sum + unit.lessons.filter(lessonChanged).length,
-    0,
+    (sum, unit) => sum + unit.lessons.filter(lessonChanged).length + Number(unitChanged(unit)),
+    Number(stableJson(course.draft) !== stableJson(course.published)) +
+      Number(course.placementHasChanges === true),
   )
   usePageTitle(course.draft.title)
 
@@ -242,9 +243,11 @@ export function CourseScreen({ slug }: { slug: string }) {
             <StatusPill appearance="dot" tone={course.published ? 'success' : 'neutral'}>
               {course.published ? 'Опубликован' : 'Черновик'}
             </StatusPill>
-            <StatusPill appearance="dot" tone={draftCount ? 'warning' : 'neutral'}>
-              {lessonsCount(draftCount)} с неопубликованными правками
-            </StatusPill>
+            {draftCount > 0 && (
+              <StatusPill appearance="dot" tone="warning">
+                Есть неопубликованные правки
+              </StatusPill>
+            )}
             {studentUrl && (
               <span>
                 {studentUrl.host}
@@ -271,8 +274,12 @@ export function CourseScreen({ slug }: { slug: string }) {
               </Button>
             )}
             {canPublish && (
-              <Button variant="primary" disabled={write.isPending} onClick={() => void publish()}>
-                Опубликовать правки · {draftCount}
+              <Button
+                variant="primary"
+                disabled={write.isPending || draftCount === 0}
+                onClick={() => void publish()}
+              >
+                {draftCount ? `Опубликовать правки · ${draftCount}` : 'Все правки опубликованы'}
               </Button>
             )}
             <LearnActions

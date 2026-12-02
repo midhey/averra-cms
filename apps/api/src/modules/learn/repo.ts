@@ -216,8 +216,20 @@ export function learnRepo(db: Db) {
     },
 
     async adminCourse(siteId: string, slug: string) {
-      const [course] = await db.select().from(learnCourses).where(courseIs(siteId, slug))
-      if (!course) return undefined
+      const [row] = await db
+        .select({
+          course: learnCourses,
+          // В опубликованном банке пустой список хранится как NULL.
+          placementHasChanges:
+            sql<boolean>`nullif(${learnPlacement.draft}, '[]'::jsonb) is distinct from ${learnPlacement.published}`.mapWith(
+              Boolean,
+            ),
+        })
+        .from(learnCourses)
+        .leftJoin(learnPlacement, placementOfCourse)
+        .where(courseIs(siteId, slug))
+      if (!row) return undefined
+      const { course, placementHasChanges } = row
       const units = await db
         .select()
         .from(learnUnits)
@@ -250,6 +262,7 @@ export function learnRepo(db: Db) {
       const lessons = Map.groupBy(rows, (lesson) => lesson.unitId)
       return {
         ...course,
+        placementHasChanges,
         units: units.map((unit) => ({
           ...unit,
           lessons: (lessons.get(unit.id) ?? []).map((lesson) => ({

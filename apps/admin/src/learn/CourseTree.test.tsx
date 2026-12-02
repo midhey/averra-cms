@@ -1,8 +1,9 @@
 // @vitest-environment happy-dom
-import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
 import { renderWithRouter } from '../test/render-with-router'
 import { CourseScreen } from './CoursesScreen'
+import { courseQuery } from './learn-api'
 
 const siteId = '275e2d57-beea-401f-ba32-10192c3fd5bc'
 vi.mock('../use-site', () => ({ useSiteId: () => siteId }))
@@ -75,10 +76,50 @@ async function outline() {
     return Response.json({ slug: 'english', draft: content, published: content, units })
   })
   vi.stubGlobal('fetch', fetch)
-  await renderWithRouter(<CourseScreen slug="english" />)
+  const { queryClient } = await renderWithRouter(<CourseScreen slug="english" />)
   await screen.findByRole('heading', { name: 'Оглавление' })
-  return fetch
+  return { fetch, queryClient }
 }
+
+it('отключает общую публикацию без правок и включает при новом черновике', async () => {
+  const { queryClient } = await outline()
+  const { queryKey } = courseQuery(siteId, 'english')
+  const original = queryClient.getQueryData(queryKey)
+  if (!original) throw new Error('Курс не загрузился')
+  expect(
+    (screen.getByRole('button', { name: 'Опубликовать правки · 1' }) as HTMLButtonElement).disabled,
+  ).toBe(false)
+
+  const published = {
+    ...original,
+    units: original.units.map((unit) => ({
+      ...unit,
+      lessons: unit.lessons.map((lesson) => ({ ...lesson, hasChanges: false })),
+    })),
+  }
+  act(() => queryClient.setQueryData(queryKey, published))
+  const inactive = await screen.findByRole<HTMLButtonElement>('button', {
+    name: 'Все правки опубликованы',
+  })
+  expect(inactive.disabled).toBe(true)
+
+  for (const next of [
+    { ...published, placementHasChanges: true },
+    { ...published, draft: { ...published.draft, title: 'Новый заголовок' } },
+    {
+      ...published,
+      units: published.units.map((unit) =>
+        unit.key === 'first' ? { ...unit, draftPosition: 10 } : unit,
+      ),
+    },
+  ]) {
+    act(() => queryClient.setQueryData(queryKey, next))
+    const ready = await screen.findByRole<HTMLButtonElement>('button', {
+      name: 'Опубликовать правки · 1',
+    })
+    expect(ready.disabled).toBe(false)
+  }
+})
 
 it('ищет урок по названию в разных модулях и показывает правки и закрытый доступ', async () => {
   await outline()
@@ -109,7 +150,7 @@ it('ищет урок по названию в разных модулях и п
 })
 
 it('меняет доступ выбранных юнитов одним запросом и подтверждает публикацию', async () => {
-  const fetch = await outline()
+  const { fetch } = await outline()
   fireEvent.click(screen.getByRole('checkbox', { name: 'Выбрать юнит «Правило»' }))
   fireEvent.click(screen.getByRole('checkbox', { name: 'Выбрать юнит «Семья»' }))
   const actions = screen.getByRole('region', { name: 'Действия с выбранными' })
