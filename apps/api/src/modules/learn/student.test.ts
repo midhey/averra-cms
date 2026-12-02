@@ -597,7 +597,18 @@ describe('Вход и данные ученика', () => {
   })
 
   it('показывает приглашение, открывает модуль после согласия и считает прогресс по попыткам', async () => {
-    await importLearnCourses(api.db, api.demoSiteId, [course])
+    const photo = LearnCourse.parse({
+      slug: 'photo',
+      content: { title: 'Фотография', description: '' },
+      units: [
+        {
+          id: 'basics',
+          content: { title: 'Камера', description: '' },
+          lessons: [{ id: 'focus', content: { title: 'Фокус', blocks: [] } }],
+        },
+      ],
+    })
+    await importLearnCourses(api.db, api.demoSiteId, [course, photo])
     const owner = await api.loginAs('owner')
     const client = await api.loginAs('client')
     const editor = await api.loginAs('editor')
@@ -708,7 +719,7 @@ describe('Вход и данные ученика', () => {
           id,
           invited: false,
           lastSeenAt: expect.any(String),
-          progress: { passed: 1, total: 3, current: { module: 'A1', unit: 'Продолжение' } },
+          progress: { passed: 1, total: 4, current: { module: 'A1', unit: 'Продолжение' } },
         },
       ],
     })
@@ -717,6 +728,28 @@ describe('Вход и данные ученика', () => {
     const detail = (await response.json()) as { grants: { id?: unknown }[] }
     expect(detail).toMatchObject({
       grants: [{ module: 'A1', expiresAt: firstExpiry }],
+      courses: [
+        {
+          slug: 'english',
+          title: 'Английский',
+          started: true,
+          passed: 1,
+          total: 3,
+          attempts: 2,
+          correct: 1,
+          placement: { level: 'A2' },
+        },
+        {
+          slug: 'photo',
+          title: 'Фотография',
+          started: false,
+          passed: 0,
+          total: 1,
+          attempts: 0,
+          correct: 0,
+          placement: null,
+        },
+      ],
       progress: {
         attempts: 2,
         correct: 1,

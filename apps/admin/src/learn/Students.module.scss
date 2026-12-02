@@ -1,11 +1,22 @@
 @use "@averra/ui" as ui;
 
+.workspace {
+  --split-list-grow: 2;
+  --split-list-basis: #{ui.rem(400)};
+  --split-detail-grow: 3;
+  --split-detail-basis: #{ui.rem(540)};
+}
+
 .list,
 .card {
   min-width: 0;
   background: var(--color-surface);
   border: ui.rem(1) solid var(--color-border);
   border-radius: var(--radius-card);
+}
+
+.card {
+  container-type: inline-size;
 }
 
 .listHeader,
@@ -82,6 +93,24 @@
   flex-wrap: nowrap;
 }
 
+.cardBody {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: start;
+  border-block-start: ui.rem(1) solid var(--color-border-subtle);
+}
+
+@container (min-width: #{ui.rem(510)}) {
+  .cardBody[data-progress] {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+
+    > :nth-child(2) {
+      border-block-start: 0;
+      border-inline-start: ui.rem(1) solid var(--color-border-subtle);
+    }
+  }
+}
+
 .avatar {
   display: grid;
   flex: none;
@@ -109,12 +138,18 @@
 .cardSection {
   display: grid;
   gap: var(--space-3);
-  border-block-start: ui.rem(1) solid var(--color-border-subtle);
+  min-width: 0;
+  overflow-wrap: anywhere;
 
-  h3 {
+  h3,
+  h4 {
     margin: 0;
     font-size: var(--font-size-body);
   }
+}
+
+.cardSection + .cardSection {
+  border-block-start: ui.rem(1) solid var(--color-border-subtle);
 }
 
 .muted {
@@ -173,21 +208,14 @@
   }
 }
 
-.metrics {
+.purchases,
+.progressTotal {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: var(--space-2);
   margin: 0;
+}
 
-  > div {
-    display: flex;
-    flex-direction: column-reverse;
-    justify-content: start;
-    padding: var(--space-2);
-    background: var(--color-surface-inset);
-    border-radius: var(--radius-control);
-  }
-
+.progressTotal {
   dt {
     font-size: var(--font-size-small);
     color: var(--color-text-muted);
@@ -198,6 +226,20 @@
     font-size: var(--font-size-title);
     font-weight: var(--font-weight-bold);
     overflow-wrap: anywhere;
+  }
+}
+
+.courseProgress {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-2);
+  align-items: baseline;
+  justify-content: space-between;
+
+  + progress {
+    inline-size: 100%;
+    block-size: ui.rem(8);
+    accent-color: var(--color-action);
   }
 }
 

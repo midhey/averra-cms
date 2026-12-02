@@ -10,6 +10,7 @@ import { useDeferredValue, useState } from 'react'
 import { messageOf } from '../errors'
 import { RelativeTime } from '../pages/PagesTable'
 import { Button } from '../ui/Button'
+import { cx } from '../ui/cx'
 import { type Column, DataTable } from '../ui/DataTable'
 import { EmptyState } from '../ui/EmptyState'
 import { TextInput } from '../ui/Field'
@@ -183,7 +184,7 @@ export function StudentsScreen({ studentId, search }: Props = {}) {
           Приглашение поставлено в очередь отправки.
         </InlineAlert>
       )}
-      <div className={splitLayoutClassName}>
+      <div className={cx(splitLayoutClassName, styles.workspace)}>
         {showList && (
           <section className={styles.list} aria-label="Список учеников">
             <div className={styles.listHeader}>

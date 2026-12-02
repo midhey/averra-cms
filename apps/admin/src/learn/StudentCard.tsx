@@ -51,6 +51,7 @@ export function StudentCard({
 }) {
   const id = useId()
   const { student, grants } = data
+  const purchases = data.purchases ?? []
   const name = student.name || 'Без имени'
   const studentId = student.id
   const param = { siteId, studentId }
@@ -145,112 +146,124 @@ export function StudentCard({
           ]}
         />
       </header>
-      <section className={styles.cardSection} aria-labelledby={`${id}-access`}>
-        <h3 id={`${id}-access`}>
-          {student.invited ? 'Доступ при первом входе' : 'Открытый доступ'}
-        </h3>
-        <LearnWriteError error={remove.error ?? revoke.error ?? give.error} />
-        {confirmation && (
-          <InlineAlert tone="success" live>
-            {confirmation}
-          </InlineAlert>
-        )}
-        {!grants.length ? (
-          <p className={styles.muted}>{noGrants}</p>
-        ) : (
-          <ul className={styles.grantList}>
-            {grants.map((grant) => (
-              <li key={grant.id} className={styles.grant}>
-                <div className={styles.grantInfo}>
-                  <strong>{studentAccessTitle(grant)}</strong>
-                  <div className={styles.grantMeta}>
-                    <AccessTerm expiresAt={grant.expiresAt} />
-                    <span>{grant.source === 'payment' ? 'Оплата' : 'Выдан вручную'}</span>
-                    {grant.grantedBy && <span>Выдал: {grant.grantedBy}</span>}
-                    {!grant.available && <StatusPill tone="neutral">Материал скрыт</StatusPill>}
+      <div className={styles.cardBody} data-progress={!student.invited || undefined}>
+        {!student.invited && <StudentProgress data={data} id={`${id}-progress`} />}
+        <section className={styles.cardSection} aria-labelledby={`${id}-access`}>
+          <h3 id={`${id}-access`}>
+            {student.invited
+              ? 'Доступ при первом входе'
+              : purchases.length
+                ? 'Доступ и покупки'
+                : 'Открытый доступ'}
+          </h3>
+          <LearnWriteError error={remove.error ?? revoke.error ?? give.error} />
+          {confirmation && (
+            <InlineAlert tone="success" live>
+              {confirmation}
+            </InlineAlert>
+          )}
+          {!grants.length ? (
+            <p className={styles.muted}>{noGrants}</p>
+          ) : (
+            <ul className={styles.grantList}>
+              {grants.map((grant) => (
+                <li key={grant.id} className={styles.grant}>
+                  <div className={styles.grantInfo}>
+                    <strong>{studentAccessTitle(grant)}</strong>
+                    <div className={styles.grantMeta}>
+                      <AccessTerm expiresAt={grant.expiresAt} />
+                      <span>{grant.source === 'payment' ? 'Оплата' : 'Выдан вручную'}</span>
+                      {grant.grantedBy && <span>Выдал: {grant.grantedBy}</span>}
+                      {!grant.available && <StatusPill tone="neutral">Материал скрыт</StatusPill>}
+                    </div>
                   </div>
-                </div>
-                {grant.source === 'manual' && (
-                  <div className={styles.grantActions}>
-                    {grant.expiresAt && grant.available && (
-                      <Button size="small" disabled={pending} onClick={() => setExtend(grant)}>
-                        Продлить
+                  {grant.source === 'manual' && (
+                    <div className={styles.grantActions}>
+                      {grant.expiresAt && grant.available && (
+                        <Button size="small" disabled={pending} onClick={() => setExtend(grant)}>
+                          Продлить
+                        </Button>
+                      )}
+                      <Button
+                        size="small"
+                        variant="danger"
+                        disabled={pending}
+                        onClick={() => void askRevoke(grant)}
+                      >
+                        Снять
                       </Button>
-                    )}
-                    <Button
-                      size="small"
-                      variant="danger"
-                      disabled={pending}
-                      onClick={() => void askRevoke(grant)}
-                    >
-                      Снять
-                    </Button>
-                  </div>
-                )}
-              </li>
-            ))}
-          </ul>
-        )}
-        <LearnWriteError error={catalog.error} />
-        {catalog.isPending && (
-          <p role="status" className={styles.muted}>
-            Загружаем материалы…
-          </p>
-        )}
-        {catalog.data?.length === 0 && <p className={styles.muted}>Курсы пока не опубликованы.</p>}
-        {Boolean(catalog.data?.length) && (
-          <form
-            aria-label="Открыть доступ"
-            onSubmit={(event) => {
-              event.preventDefault()
-              if (grant) {
-                setConfirmation(undefined)
-                give.mutate()
-              }
-            }}
-          >
-            <fieldset className={styles.grantForm} disabled={pending}>
-              <legend>Открыть доступ</legend>
-              <StudentAccessFields
-                catalog={catalog.data ?? []}
-                choice={choice}
-                onChange={setChoice}
-              />
-              <Button
-                type="submit"
-                variant="primary"
-                size="small"
-                loading={give.isPending}
-                disabled={!grant}
-              >
-                Открыть доступ
-              </Button>
-            </fieldset>
-          </form>
-        )}
-      </section>
-      {Boolean(data.purchases?.length) && (
-        <section className={styles.cardSection} aria-labelledby={`${id}-purchases`}>
-          <h3 id={`${id}-purchases`}>Покупки</h3>
-          <ul className={styles.grantList}>
-            {data.purchases.map((purchase) => (
-              <li className={styles.grant} key={purchase.id}>
-                <div className={styles.grantInfo}>
-                  <Link to="/sales" search={{ paymentId: purchase.id }}>
-                    {purchase.title}
-                  </Link>
-                  <div className={styles.grantMeta}>
-                    {formatLearnPrice(purchase.priceKopecks)} · {studentDate(purchase.createdAt)}
-                    <PaymentStatus status={purchase.status} refundStatus={purchase.refundStatus} />
-                    {purchase.test && <StatusPill tone="neutral">Тест</StatusPill>}
-                  </div>
-                </div>
-              </li>
-            ))}
-          </ul>
+                    </div>
+                  )}
+                </li>
+              ))}
+            </ul>
+          )}
+          {purchases.length > 0 && (
+            <div className={styles.purchases}>
+              <h4>Покупки</h4>
+              <ul className={styles.grantList}>
+                {purchases.map((purchase) => (
+                  <li className={styles.grant} key={purchase.id}>
+                    <div className={styles.grantInfo}>
+                      <Link to="/sales" search={{ paymentId: purchase.id }}>
+                        {purchase.title}
+                      </Link>
+                      <div className={styles.grantMeta}>
+                        {formatLearnPrice(purchase.priceKopecks)} ·{' '}
+                        {studentDate(purchase.createdAt)}
+                        <PaymentStatus
+                          status={purchase.status}
+                          refundStatus={purchase.refundStatus}
+                        />
+                        {purchase.test && <StatusPill tone="neutral">Тест</StatusPill>}
+                      </div>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+          <LearnWriteError error={catalog.error} />
+          {catalog.isPending && (
+            <p role="status" className={styles.muted}>
+              Загружаем материалы…
+            </p>
+          )}
+          {catalog.data?.length === 0 && (
+            <p className={styles.muted}>Курсы пока не опубликованы.</p>
+          )}
+          {Boolean(catalog.data?.length) && (
+            <form
+              aria-label="Открыть доступ"
+              onSubmit={(event) => {
+                event.preventDefault()
+                if (grant) {
+                  setConfirmation(undefined)
+                  give.mutate()
+                }
+              }}
+            >
+              <fieldset className={styles.grantForm} disabled={pending}>
+                <legend>Открыть доступ</legend>
+                <StudentAccessFields
+                  catalog={catalog.data ?? []}
+                  choice={choice}
+                  onChange={setChoice}
+                />
+                <Button
+                  type="submit"
+                  variant="primary"
+                  size="small"
+                  loading={give.isPending}
+                  disabled={!grant}
+                >
+                  Открыть доступ
+                </Button>
+              </fieldset>
+            </form>
+          )}
         </section>
-      )}
-      {!student.invited && <StudentProgress data={data} id={`${id}-progress`} />}
+      </div>
       {extend && (
         <ExtendAccess
           siteId={siteId}
@@ -268,26 +281,40 @@ function StudentProgress({ data, id }: { data: StudentDetail; id: string }) {
   const { courses, progress } = data
   const passed = courses.reduce((total, course) => total + course.passed, 0)
   const total = courses.reduce((sum, course) => sum + course.total, 0)
-  const placement = progress.placement.toSorted((a, b) =>
-    b.result.takenAt.localeCompare(a.result.takenAt),
-  )[0]
   return (
     <section className={styles.cardSection} aria-labelledby={id}>
-      <h3 id={id}>Прогресс</h3>
-      <dl className={styles.metrics}>
-        <div>
-          <dt>Уроков пройдено</dt>
-          <dd>{`${passed}\u00a0из\u00a0${total}`}</dd>
-        </div>
-        <div>
-          <dt>Верных ответов</dt>
-          <dd>{progress.attempts ? percent.format(progress.correct / progress.attempts) : '—'}</dd>
-        </div>
-        <div>
-          <dt>Тест уровня</dt>
-          <dd title={placement?.course}>{placement?.result.level ?? '—'}</dd>
-        </div>
+      <h3 id={id}>Прогресс по курсам</h3>
+      <dl className={styles.progressTotal} aria-label="Итоги по всем опубликованным курсам">
+        <dt>Уроков пройдено по всем опубликованным курсам</dt>
+        <dd>{`${passed}\u00a0из\u00a0${total}`}</dd>
       </dl>
+      <ul className={styles.grantList} aria-label="Прогресс по отдельным курсам">
+        {courses.map((course) => {
+          const facts = [
+            course.attempts > 0 &&
+              `Верных ответов ${percent.format(course.correct / course.attempts)}`,
+            course.placement && `Тест уровня ${course.placement.level}`,
+          ].filter(Boolean)
+          return (
+            <li className={styles.grant} key={course.slug}>
+              <div className={styles.courseProgress}>
+                <strong>{course.title}</strong>
+                <span>{`${course.passed}\u00a0из\u00a0${course.total}`}</span>
+              </div>
+              {course.total > 0 && (
+                <progress aria-label={course.title} max={course.total} value={course.passed} />
+              )}
+              {facts.length > 0 ? (
+                <p className={styles.muted}>{facts.join(' · ')}</p>
+              ) : course.total === 0 ? (
+                <p className={styles.muted}>Нет опубликованных уроков</p>
+              ) : !course.started ? (
+                <p className={styles.muted}>Не начат</p>
+              ) : null}
+            </li>
+          )
+        })}
+      </ul>
       {progress.recent.length > 0 && (
         <ul className={styles.recent} aria-label="Последние пройденные уроки">
           {progress.recent.map(({ id, title, score, date }) => (

@@ -124,6 +124,7 @@ export function studentOverview(db: Db, retentionDays: number) {
       )
       const attemptSummary = db
         .select({
+          slug: learnCourses.slug,
           attempts: count(),
           correct: sql`count(*) filter (where ${learnAttempts.correct})`.mapWith(Number),
         })
@@ -132,6 +133,7 @@ export function studentOverview(db: Db, retentionDays: number) {
         .innerJoin(learnUnits, lessonUnit)
         .innerJoin(learnCourses, lessonCourse)
         .where(eligibleAttempts)
+        .groupBy(learnCourses.slug)
       const exerciseTopic = sql<string | null>`coalesce((
         select nullif(trim(block->'props'->>'topic'), '')
         from jsonb_array_elements(${learnLessons.published}->'blocks') as block
@@ -154,6 +156,7 @@ export function studentOverview(db: Db, retentionDays: number) {
           slug: learnCourses.slug,
           title: publishedCourseTitle,
           total: count(learnLessons.id),
+          started: sql<boolean>`count(${learnProgress.lessonId}) > 0`.mapWith(Boolean),
           passed: sql`count(*) filter (where ${learnProgress.score} >= ${learnPassScore})`.mapWith(
             Number,
           ),
@@ -200,24 +203,33 @@ export function studentOverview(db: Db, retentionDays: number) {
         .select({ courses: learnStats.courses })
         .from(learnStats)
         .where(eq(learnStats.studentId, id))
-      const [courseRows, [[summary], topics], recentRows, [profile]] = await Promise.all([
+      const [courseRows, summaries, topics, recentRows, [profile]] = await Promise.all([
         courses,
-        Promise.all([attemptSummary, wrongTopics]),
+        attemptSummary,
+        wrongTopics,
         recent,
         stats,
       ])
-      const placement = courseRows.flatMap(({ slug, title }) => {
-        const result = profile?.courses[slug]?.placement
-        return result ? [{ course: title, result }] : []
-      })
-      return {
-        courses: courseRows,
-        progress: {
+      const attemptsByCourse = new Map(summaries.map((summary) => [summary.slug, summary]))
+      const courseProgress = courseRows.map((course) => {
+        const summary = attemptsByCourse.get(course.slug)
+        return {
+          ...course,
           attempts: summary?.attempts ?? 0,
           correct: summary?.correct ?? 0,
+          placement: profile?.courses[course.slug]?.placement ?? null,
+        }
+      })
+      return {
+        courses: courseProgress,
+        progress: {
+          attempts: summaries.reduce((total, row) => total + row.attempts, 0),
+          correct: summaries.reduce((total, row) => total + row.correct, 0),
           topics: topics.flatMap(({ topic }) => (topic ? [topic] : [])),
           recent: recentRows,
-          placement,
+          placement: courseProgress.flatMap(({ title, placement }) =>
+            placement ? [{ course: title, result: placement }] : [],
+          ),
         },
       }
     },

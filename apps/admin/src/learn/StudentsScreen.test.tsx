@@ -93,7 +93,28 @@ it('фильтрует записи и показывает прогресс в�
       if (url.pathname === `${base}/${studentId}`)
         return Response.json({
           student,
-          courses: [{ slug: 'test-course', passed: 1, total: 4 }],
+          courses: [
+            {
+              slug: 'test-course',
+              title: 'Английский',
+              passed: 1,
+              total: 4,
+              started: true,
+              attempts: 2,
+              correct: 1,
+              placement: progress.placement[0]?.result,
+            },
+            {
+              slug: 'photo',
+              title: 'Фотография',
+              passed: 0,
+              total: 2,
+              started: false,
+              attempts: 0,
+              correct: 0,
+              placement: null,
+            },
+          ],
           progress,
           grants: [],
         })
@@ -113,9 +134,15 @@ it('фильтрует записи и показывает прогресс в�
   expect(row.getAttribute('data-current')).toBe('true')
   expect(within(row).getByText('Сейчас: A1 · Знакомство')).toBeTruthy()
   const detail = within(await screen.findByRole('complementary', { name: 'Анна' }))
-  expect(detail.getByText('1 из 4')).toBeTruthy()
-  expect(detail.getByText(/^50\s*%$/)).toBeTruthy()
-  expect(detail.getByText('A2')).toBeTruthy()
+  expect(detail.getByText('Уроков пройдено по всем опубликованным курсам')).toBeTruthy()
+  expect(detail.getByText('1 из 6')).toBeTruthy()
+  const courses = within(detail.getByRole('list', { name: 'Прогресс по отдельным курсам' }))
+  const english = courses.getByRole('progressbar', { name: 'Английский' })
+  const photo = courses.getByRole('progressbar', { name: 'Фотография' })
+  expect([english.getAttribute('value'), english.getAttribute('max')]).toEqual(['1', '4'])
+  expect([photo.getAttribute('value'), photo.getAttribute('max')]).toEqual(['0', '2'])
+  expect(courses.getByText(/Верных ответов 50\s*% · Тест уровня A2/)).toBeTruthy()
+  expect(courses.getByText('Не начат')).toBeTruthy()
   expect(detail.getByText('to be')).toBeTruthy()
   const search = screen.getByRole('searchbox', { name: 'Имя или почта ученика' })
   await user.type(search, 'Анна')

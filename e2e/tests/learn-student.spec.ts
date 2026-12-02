@@ -192,8 +192,8 @@ test('прогресс ученика виден на втором устрой�
     await admin.goto('/students')
     await admin.getByRole('link', { name: new RegExp(email) }).click()
     await expect(
-      admin.getByRole('region', { name: 'Прогресс', exact: true }).getByText(/^1\s+из\s/),
-    ).toBeVisible()
+      admin.getByRole('region', { name: 'Прогресс по курсам', exact: true }).locator('dd'),
+    ).toHaveText(/^1\s+из\s/)
     await admin.getByLabel('Курс', { exact: true }).selectOption('e2e-english')
     await admin.getByLabel('Что открыть').selectOption('unit')
     await admin.getByLabel('Юнит', { exact: true }).selectOption('closed-unit')
