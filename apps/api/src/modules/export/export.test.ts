@@ -3,10 +3,10 @@ import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { defaultTheme, themePresets } from '@averra/schema'
-import { eq } from 'drizzle-orm'
+import { eq, sql } from 'drizzle-orm'
 import { unzipSync } from 'fflate'
 import { afterAll, describe, expect, it } from 'vitest'
-import { leads, media, notificationRecipients, pages } from '../../db/schema'
+import { leads, media, notificationRecipients, pages, sites } from '../../db/schema'
 import { mediaKey } from '../../media/storage'
 import { publishedSite } from '../../publish/published-site'
 import { siteReleases } from '../../publish/releases'
@@ -177,6 +177,12 @@ describe('все данные сайта', () => {
       body: JSON.stringify({ hideFromSearch: false, redirects: [{ from: '/old', to: '/new' }] }),
     })
     expect(settings.status).toBe(200)
+    // Значки достижений хранятся рядом с SEO, но вне его схемы — их выгрузка не должна терять
+    const achievementIcons = { 'first-lesson': 'medal' }
+    await api.db
+      .update(sites)
+      .set({ settings: sql`${sites.settings} || ${JSON.stringify({ achievementIcons })}::jsonb` })
+      .where(eq(sites.id, api.demoSiteId))
 
     const res = await api.app.request(url('data'), { headers })
     expect(res.headers.get('content-disposition')).toMatch(
@@ -209,6 +215,7 @@ describe('все данные сайта', () => {
           hideFromSearch: false,
           language: 'ru',
           redirects: [{ from: '/old', to: '/new' }],
+          achievementIcons,
         },
       },
       missingFiles: [`media/${missingId}/original.jpg`],

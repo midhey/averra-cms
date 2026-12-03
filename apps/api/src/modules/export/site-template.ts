@@ -36,6 +36,7 @@ import { readDefinition, storedParts } from '../custom-blocks/repo'
 import { cssMediaIds } from '../custom-blocks/service'
 import { draftFooter, publishedFooter } from '../footer/read'
 import { draftHeader, publishedHeader } from '../header/read'
+import { readLearnCabinetSettings } from '../learn/settings'
 import { contentMediaIssues } from '../media/refs'
 import { createMediaPreparer, displayName } from '../media/routes'
 import { readStoredSettings } from '../settings/read'
@@ -160,14 +161,15 @@ export async function templateEntries({
           header: publishedHeader(site) ?? (site.headerDraft ? draftHeader(site) : null),
           footer: publishedFooter(site) ?? (site.footerDraft ? draftFooter(site) : null),
           script: readSiteScript(site.scriptPublished ?? site.scriptDraft),
-          settings: TemplateSettings.parse(
-            Object.fromEntries(
+          settings: TemplateSettings.parse({
+            ...Object.fromEntries(
               Object.keys(TemplateSettings.shape).map((key) => [
                 key,
                 settings[key as keyof typeof settings],
               ]),
             ),
-          ),
+            ...templateAchievementIcons(site.settings),
+          }),
         },
         pages: pageRows.map((page) => {
           const content = structuredClone(page.published ?? page.draft)
@@ -505,6 +507,8 @@ export async function importTemplate({
           scriptPublished: remapped.site.script,
           scriptDraft: remapped.site.script,
           settings: {
+            // Сырые ключи вне схемы SEO (значки достижений, поля более новой версии) не теряем
+            ...site.settings,
             ...readStoredSettings(site.settings),
             ...remapped.site.settings,
             hideFromSearch: true,
@@ -589,4 +593,10 @@ export async function importTemplate({
     throw error
   }
   return { pages: template.pages.length, media: prepared.length }
+}
+
+/** Значки достижений для шаблона: пустой выбор не пишем, чтобы шаблон открывался и старыми версиями */
+function templateAchievementIcons(stored: Record<string, unknown>) {
+  const { achievementIcons } = readLearnCabinetSettings(stored)
+  return Object.keys(achievementIcons).length > 0 ? { achievementIcons } : {}
 }

@@ -199,6 +199,7 @@ describe('шаблоны сайта', () => {
         footerPublished: defaultFooter,
         scriptPublished: { script: 'console.log(1)', origins: [] },
         themePublished: theme,
+        settings: { ...newSiteSettings(), achievementIcons: { 'first-lesson': 'medal' } },
       })
       .where(eq(sites.id, source))
     const mailText = mailTemplates['lead-received'].defaultText
@@ -227,6 +228,8 @@ describe('шаблоны сайта', () => {
     expect(site?.headerPublished).toEqual(header)
     expect(site?.footerPublished).toEqual(defaultFooter)
     expect(site?.scriptPublished).toEqual({ script: 'console.log(1)', origins: [] })
+    // Значки достижений переезжают вместе с оформлением сайта
+    expect(site?.settings).toMatchObject({ achievementIcons: { 'first-lesson': 'medal' } })
     const [mail] = await api.db
       .select()
       .from(mailTemplateTexts)

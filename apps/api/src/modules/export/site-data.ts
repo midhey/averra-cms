@@ -8,6 +8,7 @@ import { customBlocksRepo } from '../custom-blocks/repo'
 import { draftFooter, publishedFooter } from '../footer/read'
 import { draftHeader, publishedHeader } from '../header/read'
 import { type ExportCursor, LEADS_EXPORT_BATCH, leadsRepo } from '../leads/repo'
+import { readLearnCabinetSettings } from '../learn/settings'
 import { readStoredSettings } from '../settings/read'
 import { publishedSiteScript } from '../site-script/repo'
 import { draftTheme, publishedTheme } from '../theme/read'
@@ -52,7 +53,8 @@ site.json — все данные сайта (формат averra-site-export, �
               уведомлений о заявках: канал, адрес или id чата Telegram, название, события)
               и SEO (settings:
               шаблон заголовка, описание, язык, адрес, индексация, иконка, коды проверки,
-              счётчики аналитики, организация, редиректы);
+              счётчики аналитики, организация, редиректы; значки достижений кабинета обучения
+              achievementIcons — id достижения и имя значка);
   customBlocks — свои блоки сайта: ключ (key; на странице блок с типом custom:<ключ>),
               черновик (draft) и опубликованное определение (published; null — не
               публиковали): название, описание, поля (fields), шаблон Liquid (template), CSS (css)
@@ -182,7 +184,12 @@ export async function* siteDataEntries(source: ExportSource): AsyncGenerator<Zip
         retentionDays: site.leadRetentionDays,
         confirmToVisitor: site.leadConfirmation,
       },
-      settings: readStoredSettings(site.settings),
+      // Значки достижений кабинета лежат в тех же настройках, но вне схемы SEO: без них после
+      // переезда ученики увидят исходные значки
+      settings: {
+        ...readStoredSettings(site.settings),
+        ...readLearnCabinetSettings(site.settings),
+      },
     },
     // Свои блоки: определения — тоже данные сайта (без них страницы со своими блоками не собрать)
     customBlocks: (await customBlocksRepo(db).list(siteId)).map((row) => ({
