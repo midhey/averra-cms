@@ -64,6 +64,12 @@ test('ученик без входа проходит урок, сохраняе
   await expect(toc.getByRole('link', { name: 'Правило' })).toHaveAccessibleDescription('Пройдено')
   await expect(steps.getByRole('listitem').first()).toHaveText('Шаг 1 — пройден')
   await expect(page.getByRole('button', { name: 'Прослушать фразу I am at home.' })).toBeVisible()
+  // Под уроком — переход к соседним открытым урокам, не закрывая этот
+  await expect(
+    page
+      .getByRole('navigation', { name: 'Соседние уроки' })
+      .getByRole('link', { name: /^Следующий урок/ }),
+  ).toHaveAttribute('href', `${lessonRoot}/next`)
   await checkColors(page.getByRole('region', { name: 'Что запомнить' }), theme.colors.accent)
   await toc.getByRole('link', { name: 'Что запомнить' }).click()
   await expect(page.getByRole('button', { name: 'Завершить урок' })).toBeDisabled()

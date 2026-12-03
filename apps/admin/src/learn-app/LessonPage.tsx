@@ -155,6 +155,7 @@ function LessonAttempt({ course, lesson }: { course: CourseOutline; lesson: Publ
   const checked = statuses.filter((status) => status === 'correct' || status === 'incorrect').length
   const entries = course.units.flatMap((unit) => unit.lessons)
   const index = entries.findIndex((entry) => entry.id === lesson.id)
+  const previous = entries.slice(0, index).findLast(lessonIsOpen)
   const next = entries.slice(index + 1).find(lessonIsOpen)
 
   useEffect(() => {
@@ -219,6 +220,7 @@ function LessonAttempt({ course, lesson }: { course: CourseOutline; lesson: Publ
             </section>
           )}
         </div>
+        <LessonNeighbors slug={course.slug} previous={previous} />
         <div className={styles.row}>
           <LearnLink to="/courses/$slug" params={{ slug: course.slug }} className={styles.button}>
             К оглавлению
@@ -259,6 +261,7 @@ function LessonAttempt({ course, lesson }: { course: CourseOutline; lesson: Publ
             deferReload={exercises.length > 0}
           >
             {player}
+            <LessonNeighbors slug={course.slug} previous={previous} next={next} />
           </LessonFrame>
         ),
       }}
@@ -281,5 +284,48 @@ function LessonAttempt({ course, lesson }: { course: CourseOutline; lesson: Publ
           )
       }}
     />
+  )
+}
+
+type LessonLink = { id: string; title: string }
+
+/**
+ * Соседние открытые уроки: перейти к другому уроку можно, не закрывая этот. Ссылки тихие, чтобы
+ * не спорить с кнопкой «Дальше» внизу урока
+ */
+function LessonNeighbors({
+  slug,
+  previous,
+  next,
+}: {
+  slug: string
+  previous?: LessonLink | undefined
+  next?: LessonLink | undefined
+}) {
+  if (!previous && !next) return null
+  return (
+    <nav className={styles.lessonNeighbors} aria-label="Соседние уроки">
+      {previous && (
+        <LearnLink to="/courses/$slug/lessons/$id" params={{ slug, id: previous.id }} rel="prev">
+          <span>
+            <Icon name="chevron-left" size={16} /> Предыдущий урок
+          </span>
+          <span>{previous.title}</span>
+        </LearnLink>
+      )}
+      {next && (
+        <LearnLink
+          to="/courses/$slug/lessons/$id"
+          params={{ slug, id: next.id }}
+          rel="next"
+          data-next=""
+        >
+          <span>
+            Следующий урок <Icon name="chevron-right" size={16} />
+          </span>
+          <span>{next.title}</span>
+        </LearnLink>
+      )}
+    </nav>
   )
 }

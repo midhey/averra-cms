@@ -1418,6 +1418,52 @@
   @include ui.breakpoint-down(medium) { grid-column: 1 / -1; }
 }
 
+.lessonNeighbors {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3) var(--space-6);
+  justify-content: space-between;
+  padding-block-start: var(--space-4);
+  border-block-start: 1px solid var(--color-border);
+
+  a {
+    display: grid;
+    min-inline-size: 0;
+    max-inline-size: 100%;
+    gap: var(--space-1);
+    padding: var(--space-1);
+    margin: calc(var(--space-1) * -1);
+    border-radius: var(--radius-control);
+    color: var(--color-text);
+    text-decoration: none;
+
+    > span:first-child {
+      display: inline-flex;
+      align-items: center;
+      gap: var(--space-1);
+      color: var(--color-muted);
+      font-size: var(--text-sm);
+    }
+
+    > span:last-child {
+      overflow-wrap: anywhere;
+      font-weight: 600;
+      text-decoration: underline;
+      text-decoration-color: var(--color-border);
+      text-underline-offset: 0.2em;
+    }
+
+    &:hover > span:last-child { text-decoration-color: currentcolor; }
+  }
+
+  [data-next] {
+    margin-inline-start: auto;
+    text-align: end;
+
+    > span:first-child { justify-content: end; }
+  }
+}
+
 .contents, .achievements, .review {
   display: grid;
   gap: var(--space-3);
