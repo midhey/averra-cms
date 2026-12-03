@@ -38,6 +38,21 @@ export function VocabPage() {
   const [query, setQuery] = useState('')
   const [removed, setRemoved] = useState<{ key: string; card: SrsCard }>()
   const clearRemoved = useCallback(() => setRemoved(undefined), [])
+  // Кнопка «Удалить» пропадает вместе со строкой, и фокус с клавиатуры уходил бы в body. После
+  // удаления или возврата переводим его на соседнее слово, а если слов не осталось — на заголовок
+  const focusWord = useRef<string | null>(null)
+  const title = useRef<HTMLHeadingElement>(null)
+  const list = useRef<HTMLUListElement>(null)
+  useEffect(() => {
+    const key = focusWord.current
+    if (key === null) return
+    focusWord.current = null
+    const target =
+      key === ''
+        ? null
+        : list.current?.querySelector<HTMLElement>(`[data-remove="${CSS.escape(key)}"]`)
+    ;(target ?? title.current)?.focus()
+  })
   const today = dayKey()
   const cards = Object.entries(state.vocab)
   const queue = dueQueue(state.vocab, today)
@@ -63,7 +78,9 @@ export function VocabPage() {
     <>
       <header className={page.titleRow}>
         <div className={page.head}>
-          <h1>Мой словарь</h1>
+          <h1 ref={title} tabIndex={-1}>
+            Мой словарь
+          </h1>
           {cards.length === 0 ? (
             <p>Пока пусто. Слова появятся здесь после завершения уроков со словарём.</p>
           ) : (
@@ -141,8 +158,8 @@ export function VocabPage() {
           {shown.length === 0 ? (
             <p className={page.note}>Таких слов нет.</p>
           ) : (
-            <ul className={page.words}>
-              {shown.map(([id, card]) => {
+            <ul className={page.words} ref={list}>
+              {shown.map(([id, card], index) => {
                 const stage = stageOf(card)
                 return (
                   <li key={id}>
@@ -181,9 +198,11 @@ export function VocabPage() {
                       <button
                         type="button"
                         className={page.remove}
+                        data-remove={id}
                         aria-label={`Удалить ${card.word}`}
                         title="Удалить из словаря"
                         onClick={() => {
+                          focusWord.current = shown[index + 1]?.[0] ?? shown[index - 1]?.[0] ?? ''
                           studentStore.update((state) => withoutWord(state, id))
                           setRemoved({ key: id, card })
                         }}
@@ -198,18 +217,40 @@ export function VocabPage() {
           )}
         </section>
       )}
-      <Undo removed={removed} clear={clearRemoved} />
+      <Undo
+        removed={removed}
+        clear={clearRemoved}
+        restored={(key) => {
+          focusWord.current = key
+        }}
+      />
     </>
   )
 }
 
-/** Слово удаляется сразу, без вопроса «вы уверены?»: вернуть его можно кнопкой здесь */
-function Undo({ removed, clear }: { removed?: { key: string; card: SrsCard }; clear: () => void }) {
+/**
+ * Слово удаляется сразу, без вопроса «вы уверены?»: вернуть его можно кнопкой здесь. Пока фокус
+ * внутри уведомления, оно не исчезает — иначе кнопка пропала бы из-под клавиатуры
+ */
+function Undo({
+  removed,
+  clear,
+  restored,
+}: {
+  removed?: { key: string; card: SrsCard }
+  clear: () => void
+  restored: (key: string) => void
+}) {
+  const [held, setHeld] = useState(false)
   useEffect(() => {
-    if (!removed) return
+    if (!removed) {
+      setHeld(false)
+      return
+    }
+    if (held) return
     const timer = setTimeout(clear, 10_000)
     return () => clearTimeout(timer)
-  }, [removed, clear])
+  }, [removed, clear, held])
   return (
     <div className={page.toastSlot} role="status">
       {removed && (
@@ -217,8 +258,11 @@ function Undo({ removed, clear }: { removed?: { key: string; card: SrsCard }; cl
           Слово «{removed.card.word}» удалено
           <button
             type="button"
+            onFocus={() => setHeld(true)}
+            onBlur={() => setHeld(false)}
             onClick={() => {
               studentStore.update((state) => restoreWord(state, removed.key, removed.card))
+              restored(removed.key)
               clear()
             }}
           >

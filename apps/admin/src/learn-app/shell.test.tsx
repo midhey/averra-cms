@@ -80,7 +80,7 @@ it(
 )
 
 it(
-  'в словаре слово удаляется сразу и возвращается кнопкой «Вернуть», фильтры сужают список',
+  'в словаре слово удаляется сразу, фокус уходит на соседнее, «Вернуть» возвращает; фильтры сужают список',
   async () => {
     const card = (word: string, translation: string, reps: number, interval: number) => ({
       word,
@@ -111,9 +111,20 @@ it(
       await user.click(within(words).getByRole('button', { name: 'Удалить reliable' }))
       expect(within(words).queryByRole('heading', { name: 'reliable' })).toBeNull()
       expect(vocab()).not.toHaveProperty('one')
+      // Фокус не теряется вместе с исчезнувшей строкой, а переходит на соседнее слово
+      expect(document.activeElement).toBe(
+        within(words).getByRole('button', { name: 'Удалить deadline' }),
+      )
       await user.click(await screen.findByRole('button', { name: 'Вернуть' }))
       expect(await within(words).findByRole('heading', { name: 'reliable' })).toBeTruthy()
       expect(vocab().one?.interval).toBe(9)
+      expect(document.activeElement).toBe(
+        within(words).getByRole('button', { name: 'Удалить reliable' }),
+      )
+
+      await user.click(within(words).getByRole('button', { name: 'Удалить reliable' }))
+      await user.click(within(words).getByRole('button', { name: 'Удалить deadline' }))
+      expect(document.activeElement).toBe(screen.getByRole('heading', { name: 'Мой словарь' }))
     } finally {
       studentStore.update(() => initialLearnState())
     }
