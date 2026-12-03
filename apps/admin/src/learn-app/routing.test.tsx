@@ -5,6 +5,7 @@ import { RouterProvider } from '@tanstack/react-router'
 import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, expect, it, vi } from 'vitest'
+import { levelLabel } from './CatalogPage'
 import { cabinetTestTimeout } from './test-timeout'
 
 afterEach(() => {
@@ -21,7 +22,7 @@ it('показывает прогресс и доступы, переключа�
   let offerUrl: string | null = null
   let testPayment = true
   let multipleOffers = false
-  const course = {
+  const course: LearnCourseOutline = {
     slug: 'english',
     title: 'Английский',
     description: 'Практика английского',
@@ -57,7 +58,15 @@ it('показывает прогресс и доступы, переключа�
         lessons: [{ id: 'closed', title: 'Диалог', access: 'locked' }],
       },
     ],
-  } satisfies LearnCourseOutline
+  }
+  const conversation = {
+    ...course,
+    slug: 'practice',
+    title: 'Разговорный курс',
+    cabinetIntro: 'Приветствие другого курса',
+    hasPlacement: false,
+    hasVocabulary: false,
+  }
   const fetch = vi.fn(async (url: string | URL, init?: RequestInit) => {
     expect(init?.credentials).toBe('omit')
     const path = new URL(url, window.location.origin).pathname
@@ -70,21 +79,12 @@ it('показывает прогресс и доступы, переключа�
         salesEnabled,
       })
     }
-    if (path === endpoint) {
-      return Response.json([
-        course,
-        {
-          ...course,
-          slug: 'practice',
-          title: 'Разговорный курс',
-          hasPlacement: false,
-          hasVocabulary: false,
-          units: course.units.slice(1),
-        },
-      ])
-    }
+    // Список старого формата может вернуть курс без сохранённого в нём оглавления.
+    if (path === endpoint) return Response.json([course, { ...conversation, units: undefined }])
     if (path === `${endpoint}/english`) return Response.json(course)
-    if (path === `${endpoint}/english/products`)
+    if (path === `${endpoint}/practice`)
+      return Response.json({ ...conversation, units: course.units.slice(1) })
+    if (path === `${endpoint}/english/products` || path === `${endpoint}/practice/products`)
       return Response.json({
         offerUrl,
         test: testPayment,
@@ -117,9 +117,6 @@ it('показывает прогресс и доступы, переключа�
             : []),
         ],
       })
-    if (path === `${endpoint}/english/lessons/intro`) {
-      return Response.json({ id: 'intro', title: 'Знакомство', access: 'free', blocks: [] })
-    }
     return Response.json({}, { status: 404 })
   })
   vi.stubGlobal('fetch', fetch)
@@ -135,25 +132,34 @@ it('показывает прогресс и доступы, переключа�
   )
 
   const courseLink = await screen.findByRole('link', { name: 'Открыть курс: Английский' })
-  expect(screen.queryByRole('heading', { name: /^Продолжим/ })).toBeNull()
-  expect(screen.getByText('Есть бесплатные уроки')).toBeTruthy()
-  expect(screen.getByText('По доступу')).toBeTruthy()
+  expect(screen.getByRole('heading', { name: 'Мои курсы', level: 1 })).toBeTruthy()
+  expect(screen.getByRole('heading', { name: 'Все курсы' })).toBeTruthy()
+  expect(screen.getByText('Уроки для самостоятельной практики')).toBeTruthy()
+  expect(screen.queryByText('Приветствие другого курса')).toBeNull()
+  expect(screen.queryByRole('link', { name: 'Продолжить урок' })).toBeNull()
+  expect(screen.getByRole('link', { name: 'Начать первый урок' }).getAttribute('href')).toBe(
+    '/learn.html/courses/english/lessons/intro',
+  )
   expect(await screen.findByRole('link', { name: 'Школа' })).toBeTruthy()
   expect(document.title).toBe('Курсы — Языковая школа')
   expect(document.body.textContent).not.toContain('Averra Learn')
-  await waitFor(() => {
-    expect(query.getQueryState(['learn', 'lesson', 'english', 'intro', 'public'])?.status).toBe(
-      'success',
-    )
-  })
-  expect(screen.queryByRole('figure', { name: 'Пример упражнения' })).toBeNull()
   const englishCard = within(screen.getByRole('article', { name: 'Английский' }))
-  expect(englishCard.getByText('Уроки для самостоятельной практики')).toBeTruthy()
-  expect(englishCard.getByRole('link', { name: 'Узнать свой уровень' }).getAttribute('href')).toBe(
+  expect(englishCard.getByText('A1 · A2')).toBeTruthy()
+  expect(levelLabel(['A1', 'A2', 'B1', 'C2'])).toBe('A1–C2')
+  expect(englishCard.getByText('Не начат')).toBeTruthy()
+  expect(englishCard.getAllByRole('link')).toEqual([courseLink])
+  const placement = within(screen.getByRole('region', { name: 'Не уверены в уровне?' }))
+  expect(placement.getByRole('link', { name: 'Пройти тест' }).getAttribute('href')).toBe(
     '/learn.html/courses/english/test',
   )
   const conversationCard = within(screen.getByRole('article', { name: 'Разговорный курс' }))
-  expect(conversationCard.queryByRole('link', { name: 'Узнать свой уровень' })).toBeNull()
+  expect(await conversationCard.findByText('Доступ закрыт')).toBeTruthy()
+  expect(conversationCard.getAllByRole('link')).toHaveLength(1)
+  expect(
+    conversationCard
+      .getByRole('link', { name: 'Посмотреть программу: Разговорный курс' })
+      .getAttribute('href'),
+  ).toBe('/learn.html/courses/practice')
   expect(screen.getByRole('link', { name: /Занятия с преподавателем/ }).getAttribute('href')).toBe(
     'https://example.test/zapis/#forma',
   )
@@ -169,11 +175,24 @@ it('показывает прогресс и доступы, переключа�
       },
     })),
   )
-  expect(await screen.findByRole('heading', { name: 'Продолжим: Практика' })).toBeTruthy()
-  expect(screen.getByText('Снова за тетрадь')).toBeTruthy()
-  expect(screen.getByRole('progressbar', { name: 'Пройдено в юните' }).getAttribute('value')).toBe(
-    '1',
+  const resume = within(await screen.findByRole('region', { name: 'Практика' }))
+  expect(resume.getByText('Снова за тетрадь')).toBeTruthy()
+  expect(resume.getByRole('link', { name: 'Продолжить урок' }).getAttribute('href')).toBe(
+    '/learn.html/courses/english/lessons/practice',
   )
+  const meter = resume.getByRole('progressbar', { name: 'Пройдено уроков курса' })
+  expect(meter.getAttribute('value')).toBe('1')
+  expect(meter.getAttribute('max')).toBe('4')
+  const nearby = within(resume.getByRole('list', { name: 'Соседние уроки' })).getAllByRole(
+    'listitem',
+  )
+  expect(nearby).toHaveLength(4)
+  expect(nearby[0]?.textContent).toContain('Знакомство — пройден')
+  expect(nearby[1]?.textContent).toContain('Практика')
+  expect(nearby[1]?.getAttribute('aria-current')).toBe('step')
+  expect(nearby[2]?.textContent).toContain('Повторение')
+  expect(nearby[3]?.textContent).toMatch(/Диалог.*Закрыт/)
+  expect(englishCard.getByText('Идёт')).toBeTruthy()
 
   await user.click(courseLink)
   expect(
@@ -246,4 +265,31 @@ it('показывает прогресс и доступы, переключа�
   })
   expect(await screen.findByRole('link', { name: /Диалог.*закрыт/ })).toBeTruthy()
   expect(screen.getByRole('link', { name: 'Выбрать доступ' })).toBeTruthy()
+
+  act(() =>
+    studentStore.update((state) => ({
+      ...state,
+      courses: {
+        english: {
+          lessons: Object.fromEntries(
+            course.units
+              .flatMap(({ lessons }) => lessons)
+              .map(({ id }) => [id, { completedAt: '2026-11-30', score: 1 }]),
+          ),
+          certificates: {},
+          placement: null,
+        },
+      },
+    })),
+  )
+  await user.click(
+    within(screen.getByRole('navigation', { name: 'Кабинет ученика' })).getByRole('link', {
+      name: 'Курсы',
+    }),
+  )
+  const finished = within(await screen.findByRole('article', { name: 'Английский' }))
+  expect(finished.getByText('Пройден')).toBeTruthy()
+  expect(screen.queryByRole('link', { name: /Продолжить урок|Начать первый урок/ })).toBeNull()
+  const paid = within(screen.getByRole('article', { name: 'Разговорный курс' }))
+  expect(await paid.findByText('от 1 490 ₽')).toBeTruthy()
 })

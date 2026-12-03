@@ -1,23 +1,34 @@
-import { countRu, pluralRu } from '@averra/schema'
+import { countRu, formatLearnPrice, pluralRu } from '@averra/schema'
 import { useQueries, useQuery } from '@tanstack/react-query'
 import { useId } from 'react'
 import { Icon } from '../ui/Icon'
+import { AchievementIconSvg } from './achievement-icons'
 import { type CatalogCourse, type CourseOutline, LearnRequestError, learnQueries } from './api'
 import { dayKey } from './dates'
-import { CatalogSkeleton, SampleSkeleton } from './LearnSkeleton'
+import { CatalogSkeleton } from './LearnSkeleton'
 import styles from './learn.module.scss'
 import { LearnLink, tutorFormUrl } from './navigation'
+import { offersForUnit } from './PurchasePanel'
 import {
   courseHasVocabulary,
   courseProgress,
   courseStudy,
+  isLevel,
+  lessonAttempt,
+  lessonIsOpen,
   lessonsProgress,
   liveStreak,
+  passScore,
 } from './progress'
 import { dueQueue } from './srs'
 import type { CourseProgress } from './state-schema'
+import page from './student.module.scss'
 import { useStudent } from './student-store'
 import { LoadFailure, LockIcon, Meter, usePageTitle } from './View'
+
+const lessonForms = ['урок', 'урока', 'уроков'] as const
+const meterForms = ['урока', 'уроков', 'уроков'] as const
+const courseStates = { started: 'Идёт', completed: 'Пройден', new: 'Не начат' } as const
 
 export function CatalogPage() {
   usePageTitle('Курсы')
@@ -47,18 +58,18 @@ export function CatalogPage() {
       outline,
       progress,
       study: outline && courseStudy(outline, progress),
-      free: publicOutline?.units
-        .flatMap(({ lessons }) => lessons)
-        .find(({ access }) => access === 'free'),
     }
   })
-  const singleCourse = view.length === 1 ? view[0]?.course : undefined
   const hasVocabulary = catalog.some(courseHasVocabulary)
-  const sample = view.find(({ free }) => free)
   const resume = view
     .filter(({ study }) => study?.lastStudiedAt && study.next)
     .sort((a, b) => (b.study?.lastStudiedAt ?? '').localeCompare(a.study?.lastStudiedAt ?? ''))[0]
-  const next = resume?.study?.next
+  const first = view[0]
+  const firstLesson = first?.outline?.units.find(({ lessons }) => lessons.length > 0)?.lessons[0]
+  const start = firstLesson && first?.study?.next?.lesson === firstLesson ? first : undefined
+  const featured = resume ?? start
+  const next = featured?.study?.next
+  const placement = catalog.find(({ hasPlacement }) => hasPlacement)
   const tutor = catalog.find(({ tutorFormPath }) => tutorFormPath)
   const tutorUrl = tutorFormUrl(tutor?.tutorFormPath, site?.siteUrl)
   const today = dayKey()
@@ -68,64 +79,27 @@ export function CatalogPage() {
 
   return (
     <div className={styles.home}>
-      <section className={styles.homeHero} aria-labelledby="learn-home-title">
-        <div className={styles.heroCopy}>
-          <p className={styles.handwritten}>
-            {singleCourse?.cabinetIntro ?? 'Учись в своём темпе'}
-          </p>
-          <h1 id="learn-home-title">
-            {singleCourse?.title ?? (
-              <>
-                Мои <span className={styles.marker}>курсы</span>
-              </>
-            )}
-          </h1>
-          <p className={styles.lead}>
-            {hasVocabulary
-              ? 'Открывай уроки, повторяй слова и следи за своим прогрессом.'
-              : 'Открывай уроки и следи за своим прогрессом.'}
-          </p>
-          {view.length > 0 && (
-            <a href="#learn-courses" className={styles.primary}>
-              {singleCourse ? `К программе «${singleCourse.title}»` : 'Посмотреть курсы'}
-            </a>
-          )}
-        </div>
-        <ExerciseSample slug={sample?.course.slug} id={sample?.free?.id} />
-      </section>
+      <header className={page.head}>
+        <p className={page.eyebrow}>{first?.course.cabinetIntro ?? 'Учись в своём темпе'}</p>
+        <h1>Мои курсы</h1>
+      </header>
 
-      {resume && next && (
-        <section className={styles.resume} aria-labelledby="learn-resume-title">
-          <div>
-            {resume.course.cabinetResume && (
-              <p className={styles.handwritten}>{resume.course.cabinetResume}</p>
-            )}
-            <h2 id="learn-resume-title">Продолжим: {next.lesson.title}</h2>
-            <p>
-              {resume.course.title} · Юнит {next.unitNumber} «{next.unit.title}» · урок{' '}
-              <span className={styles.shortLabel}>
-                {next.lessonNumber} из {next.unit.lessons.length}
-              </span>
-            </p>
-            <Meter
-              {...lessonsProgress(next.unit.lessons, resume.progress)}
-              label="Пройдено в юните"
-            />
-          </div>
-          <LearnLink
-            to="/courses/$slug/lessons/$id"
-            params={{ slug: resume.course.slug, id: next.lesson.id }}
-            className={styles.inverseButton}
-          >
-            Продолжить урок <Icon name="arrow-right" />
-          </LearnLink>
-        </section>
+      {featured?.outline && next && (
+        <ResumeCard
+          course={featured.outline}
+          next={next}
+          progress={featured.progress}
+          started={Boolean(resume)}
+        />
       )}
 
-      <section className={styles.courseCards} aria-labelledby="learn-courses">
-        <h2 id="learn-courses" className={styles.sectionTitle} tabIndex={-1}>
-          {singleCourse ? 'Программа курса' : 'Курсы'}
-        </h2>
+      <section className={page.section} aria-labelledby="learn-courses">
+        <div className={page.sectionHead}>
+          <h2 id="learn-courses">Все курсы</h2>
+          {view.length > 0 && (
+            <p className={styles.muted}>{countRu(view.length, ['курс', 'курса', 'курсов'])}</p>
+          )}
+        </div>
         {courses.error ? (
           courses.error instanceof LearnRequestError && courses.error.status === 404 ? (
             <p role="status">Курсы пока недоступны.</p>
@@ -142,13 +116,32 @@ export function CatalogPage() {
                 course={course}
                 outline={outline}
                 progress={progress}
-                study={study}
-                showIntro={!singleCourse}
+                started={Boolean(study?.lastStudiedAt)}
+                salesEnabled={site?.salesEnabled === true}
               />
             ))}
           </div>
         )}
       </section>
+
+      {placement && (
+        <section className={styles.placementCallout} aria-labelledby="learn-placement-title">
+          <span className={styles.placementIcon}>
+            <AchievementIconSvg name="target" />
+          </span>
+          <div>
+            <h2 id="learn-placement-title">Не уверены в уровне?</h2>
+            <p className={styles.muted}>Тест подскажет, с какого уровня начать обучение.</p>
+          </div>
+          <LearnLink
+            to="/courses/$slug/test"
+            params={{ slug: placement.slug }}
+            className={styles.textAction}
+          >
+            Пройти тест <Icon name="arrow-right" />
+          </LearnLink>
+        </section>
+      )}
 
       <section className={styles.quickLinks} aria-label="Учебные действия">
         {hasVocabulary && (
@@ -181,140 +174,160 @@ export function CatalogPage() {
   )
 }
 
+function ResumeCard({
+  course,
+  next,
+  progress,
+  started,
+}: {
+  course: CourseOutline
+  next: NonNullable<ReturnType<typeof courseStudy>['next']>
+  progress: CourseProgress
+  started: boolean
+}) {
+  const lessons = course.units.flatMap((unit) => unit.lessons)
+  const current = lessons.indexOf(next.lesson)
+  const start = Math.max(0, Math.min(current - 1, lessons.length - 4))
+
+  return (
+    <section className={styles.resume} aria-labelledby="learn-resume-title">
+      <div className={styles.resumeMain}>
+        <p className={styles.eyebrow}>{started ? 'Продолжить' : 'Начать курс'}</p>
+        <div>
+          <h2 id="learn-resume-title">{next.lesson.title}</h2>
+          <p className={styles.resumeContext}>
+            {course.title} · Юнит {next.unitNumber} «{next.unit.title}»
+          </p>
+        </div>
+        {started && course.cabinetResume && (
+          <p className={styles.resumeContext}>{course.cabinetResume}</p>
+        )}
+        <Meter
+          {...lessonsProgress(lessons, progress)}
+          label="Пройдено уроков курса"
+          suffix={pluralRu(lessons.length, meterForms)}
+        />
+        <LearnLink
+          to="/courses/$slug/lessons/$id"
+          params={{ slug: course.slug, id: next.lesson.id }}
+          className={styles.inverseButton}
+        >
+          {started ? 'Продолжить урок' : 'Начать первый урок'} <Icon name="arrow-right" />
+        </LearnLink>
+      </div>
+      <ol
+        // biome-ignore lint/a11y/noRedundantRoles: Safari без маркеров теряет семантику списка
+        role="list"
+        aria-label="Соседние уроки"
+        start={start + 1}
+        className={styles.resumeLessons}
+      >
+        {lessons.slice(start, start + 4).map((lesson, index) => {
+          const attempt = lessonAttempt(progress.lessons, lesson.id)
+          const done = (attempt?.score ?? 0) >= passScore
+          const active = lesson.id === next.lesson.id
+          const locked = !done && !lessonIsOpen(lesson)
+          return (
+            <li key={lesson.id} aria-current={active ? 'step' : undefined}>
+              <span className={styles.resumeMark} data-done={done || undefined} aria-hidden="true">
+                {done && <Icon name="check" size={20} />}
+              </span>
+              <span className={styles.resumeLessonTitle}>
+                <span aria-hidden="true">{start + index + 1}. </span>
+                {lesson.title}
+                {done && <span className={page.hidden}> — пройден</span>}
+              </span>
+              {active && (
+                <span className={styles.resumeStatus} aria-hidden="true">
+                  Сейчас
+                </span>
+              )}
+              {locked && <span className={styles.resumeStatus}>Закрыт</span>}
+            </li>
+          )
+        })}
+      </ol>
+    </section>
+  )
+}
+
+// Шесть уровней крупным шрифтом занимают пол-обложки; диапазон читается так же и влезает в строку.
+export function levelLabel(levels: readonly (string | undefined)[]) {
+  return levels.length > 2 ? `${levels[0]}–${levels.at(-1)}` : levels.join(' · ')
+}
+
 function CourseCard({
   course,
   outline,
   progress,
-  study,
-  showIntro,
+  started,
+  salesEnabled,
 }: {
   course: CatalogCourse
   outline?: CourseOutline
   progress: CourseProgress
-  study?: ReturnType<typeof courseStudy>
-  showIntro: boolean
+  started: boolean
+  salesEnabled: boolean
 }) {
   const titleId = useId()
   const units = outline?.units
   const lessons = units?.flatMap((unit) => unit.lessons)
-  const hasFree = lessons?.some(({ access }) => access === 'free')
-  const action = hasFree ? 'Открыть курс' : 'Посмотреть программу'
+  const completion = lessons && lessonsProgress(lessons, progress)
+  const open = lessons?.some(lessonIsOpen)
+  const locked = Boolean(lessons?.length && !open)
+  const { data: products } = useQuery(learnQueries.products(course.slug, salesEnabled && locked))
+  const prices =
+    salesEnabled && locked
+      ? units
+          ?.filter((unit) => unit.lessons.length > 0)
+          .flatMap((unit) => offersForUnit(products, unit).map(({ priceKopecks }) => priceKopecks))
+      : undefined
+  const access = prices?.length ? `от ${formatLearnPrice(Math.min(...prices))}` : 'Доступ закрыт'
+  const studyState =
+    completion?.total && completion.done === completion.total
+      ? 'completed'
+      : started
+        ? 'started'
+        : 'new'
+  const levels = [...new Set(course.modules.filter(isLevel).map(({ level }) => level))]
+  const initial = Array.from(course.title.trim())[0]?.toLocaleUpperCase()
+  const action = open ? 'Открыть курс' : 'Посмотреть программу'
+
   return (
-    <article className={styles.courseCard} aria-labelledby={titleId}>
-      <div className={styles.cardHeading}>
-        <div>
-          {showIntro && course.cabinetIntro && (
-            <p className={styles.handwritten}>{course.cabinetIntro}</p>
-          )}
-          <h3 id={titleId}>{course.title}</h3>
-          {course.description && <p>{course.description}</p>}
-        </div>
-        {lessons && lessons.length > 0 && (
-          <span className={hasFree ? styles.freeChip : styles.chip}>
-            {hasFree ? (
-              'Есть бесплатные уроки'
-            ) : (
-              <>
-                <LockIcon /> По доступу
-              </>
-            )}
+    <article
+      className={styles.courseCard}
+      aria-labelledby={titleId}
+      data-study-state={locked ? undefined : studyState}
+    >
+      <div className={styles.courseCover}>
+        {completion && (
+          <span className={styles.courseStatus}>
+            {locked && <LockIcon />}
+            {locked ? access : courseStates[studyState]}
           </span>
         )}
+        <span className={styles.courseLevel} aria-hidden={levels.length === 0 || undefined}>
+          {levels.length ? levelLabel(levels) : initial}
+        </span>
       </div>
-      {course.modules.length > 0 && (
-        <ul className={styles.chips} aria-label="Уровни и модули курса">
-          {course.modules.map((module) => (
-            <li key={module.id} className={styles.moduleChip}>
-              {module.id === module.level?.toLowerCase() ? module.level : module.title}
-            </li>
-          ))}
-        </ul>
-      )}
-      {units && lessons && (
-        <div className={styles.cardProgress}>
-          <Meter
-            {...lessonsProgress(lessons, progress)}
-            label={`Пройдено в курсе «${course.title}»`}
-            suffix={pluralRu(lessons.length, ['урока', 'уроков', 'уроков'])}
-          />
-          <p className={styles.muted}>
-            {countRu(units.length, ['юнит', 'юнита', 'юнитов'])} ·{' '}
-            {countRu(lessons.length, ['урок', 'урока', 'уроков'])}
-            {course.hasPlacement && ' · тест уровня'}
-          </p>
+      <div className={styles.courseBody}>
+        <div>
+          <h3 id={titleId}>{course.title}</h3>
+          {lessons && <p className={styles.courseMeta}>{countRu(lessons.length, lessonForms)}</p>}
         </div>
-      )}
-      <div className={styles.row}>
-        <LearnLink
-          to="/courses/$slug"
-          params={{ slug: course.slug }}
-          className={hasFree ? styles.primary : styles.button}
-          aria-label={`${action}: ${course.title}`}
-        >
-          {action}
-        </LearnLink>
-        {study?.next && (
+        {course.description && <p className={styles.muted}>{course.description}</p>}
+        <div className={styles.courseEnd}>
+          {completion && <Meter {...completion} label={`Пройдено в курсе «${course.title}»`} />}
           <LearnLink
-            to="/courses/$slug/lessons/$id"
-            params={{ slug: course.slug, id: study.next.lesson.id }}
-            className={styles.button}
-          >
-            {study.lastStudiedAt ? 'Открыть урок' : 'Начать с первого урока'}
-          </LearnLink>
-        )}
-        {course.hasPlacement && (
-          <LearnLink
-            to="/courses/$slug/test"
+            to="/courses/$slug"
             params={{ slug: course.slug }}
             className={styles.button}
+            aria-label={`${action}: ${course.title}`}
           >
-            Узнать свой уровень
+            {action} <Icon name="arrow-right" size={16} />
           </LearnLink>
-        )}
+        </div>
       </div>
     </article>
-  )
-}
-
-function ExerciseSample({ slug, id }: { slug?: string; id?: string }) {
-  const { data, isPending } = useQuery({
-    ...learnQueries.lesson(slug ?? '', id ?? ''),
-    enabled: Boolean(id),
-  })
-  const exercise = data?.blocks
-    .flatMap((block) => (block.type === 'exercise' ? [block.props] : []))
-    .find(
-      (exercise) =>
-        (exercise.type === 'choice' || exercise.type === 'gap') && exercise.prompt.length <= 140,
-    )
-  const sample = exercise?.type === 'choice' || exercise?.type === 'gap' ? exercise : undefined
-  const answer = sample?.type === 'choice' ? sample.options[sample.answer] : sample?.answers[0]
-  if (id && isPending) return <SampleSkeleton />
-  if (!sample || !answer || !data) return null
-  const [first, ...rest] = sample.prompt.split('___')
-  return (
-    <figure className={styles.sample} aria-label="Пример упражнения">
-      <figcaption className={styles.eyebrow}>{data.title}</figcaption>
-      <p className={styles.samplePrompt}>
-        {first}
-        {rest.length > 0 && (
-          <>
-            <strong>{answer}</strong>
-            {rest.join('___')}
-          </>
-        )}
-      </p>
-      {rest.length === 0 && (
-        <p className={styles.samplePrompt}>
-          <strong>{answer}</strong>
-        </p>
-      )}
-      <div className={styles.sampleFooter}>
-        {sample.explanation && sample.explanation.length <= 100 && (
-          <p className={styles.handwritten}>{sample.explanation}</p>
-        )}
-        <span className={styles.sampleStamp}>Верно</span>
-      </div>
-    </figure>
   )
 }

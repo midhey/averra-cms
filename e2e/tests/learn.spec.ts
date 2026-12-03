@@ -37,7 +37,9 @@ test('ученик без входа проходит урок, сохраняе
   await expect(page).toHaveTitle(`Курсы — ${name}`)
   await expect(page.getByText('Averra Learn', { exact: true })).toHaveCount(0)
   await checkColors(page.locator('body'), theme.colors.background)
-  await checkColors(page.getByRole('link', { name: courseLink }), theme.colors.accent)
+  const start = page.getByRole('region', { name: 'Знакомство' })
+  await checkColors(start, theme.colors.accent)
+  await checkColors(start.getByRole('link', { name: 'Начать первый урок' }), theme.colors.onAccent)
   await page.getByRole('link', { name: courseLink }).click()
   await page.getByRole('link', { name: /^Знакомство.*Следующий/ }).click()
   await expect(page.getByRole('heading', { name: 'Знакомство' })).toBeVisible()
@@ -85,11 +87,15 @@ test('ученик без входа проходит урок, сохраняе
   await expect(page.getByRole('heading', { name: 'Повторение завершено' })).toBeVisible()
 
   await page.getByRole('link', { name: 'Курсы', exact: true }).click()
-  await expect(page.getByRole('heading', { name: 'Продолжим: Приветствие' })).toBeVisible()
-  await page
-    .getByRole('article', { name: courseTitle })
-    .getByRole('link', { name: 'Узнать свой уровень' })
-    .click()
+  const resume = page.getByRole('region', { name: 'Приветствие' })
+  await expect(resume.getByRole('link', { name: 'Продолжить урок' })).toHaveAttribute(
+    'href',
+    `${lessonRoot}/next`,
+  )
+  const neighbors = resume.getByRole('list', { name: 'Соседние уроки' }).getByRole('listitem')
+  await expect(neighbors).toHaveCount(4)
+  await expect(neighbors.filter({ hasText: 'Приветствие' })).toHaveAttribute('aria-current', 'step')
+  await page.getByRole('region', { name: 'Не уверены в уровне?' }).getByRole('link').click()
   await page.getByRole('button', { name: 'Начать тест' }).click()
   await page.getByRole('radio', { name: 'are', exact: true }).check()
   await page.getByRole('button', { name: 'Ответить' }).click()
@@ -116,19 +122,19 @@ test('на телефоне работают нижняя навигация, т
   await expect(nav).toHaveCSS('position', 'fixed')
   await expect(nav).toHaveCSS('bottom', '0px')
   await expect(nav.getByRole('link', { name: 'Курсы' })).toHaveAttribute('aria-current', 'page')
-  expect(
-    await page.locator('body').evaluate((body) => body.ownerDocument.documentElement.scrollWidth),
-  ).toBeLessThanOrEqual(375)
   for (const link of await nav.getByRole('link').all()) {
     expect((await link.boundingBox())?.height).toBeGreaterThanOrEqual(44)
   }
   await expect(page.locator('body')).toHaveCSS('color-scheme', 'dark')
   await checkColors(page.locator('body'), night.colors.background)
-  await checkColors(page.getByRole('link', { name: courseLink }), night.colors.accent)
-  await page
-    .getByRole('article', { name: courseTitle })
-    .getByRole('link', { name: 'Начать с первого урока' })
-    .click()
+  const start = page.getByRole('region', { name: 'Знакомство' })
+  await checkColors(start, night.colors.accent)
+  const startLesson = start.getByRole('link', { name: 'Начать первый урок' })
+  await checkColors(startLesson, night.colors.onAccent)
+  const list = start.getByRole('list', { name: 'Соседние уроки' })
+  expect((await list.boundingBox())?.y).toBeGreaterThan((await startLesson.boundingBox())?.y ?? 0)
+  expect(await page.locator('html').evaluate((html) => html.scrollWidth)).toBeLessThanOrEqual(375)
+  await startLesson.click()
   await expect(page.locator('summary').filter({ hasText: 'В уроке · Правило' })).toBeVisible()
   await expect(page.getByRole('navigation', { name: 'Части урока' })).toBeHidden()
   await page.getByRole('button', { name: 'Открыть упражнения' }).click()

@@ -1,20 +1,20 @@
 import { Skeleton, SkeletonBar } from '../ui/Skeleton'
 import styles from './learn.module.scss'
+import page from './student.module.scss'
 
 export type LearnPendingView = 'course' | 'lesson' | 'placement' | 'certificate'
 
-function PendingGrid({ kind }: { kind: 'course' | 'unit' }) {
+function PendingUnits() {
   return (
-    <div className={kind === 'unit' ? styles.unitGrid : styles.courseGrid} aria-hidden="true">
+    <div className={styles.unitGrid} aria-hidden="true">
       {['first', 'second'].map((card) => (
-        <div key={card} className={kind === 'unit' ? styles.unit : styles.courseCard}>
+        <div key={card} className={styles.unit}>
           <SkeletonBar width="short" />
           <SkeletonBar shape="heading" width="medium" />
           <SkeletonBar />
-          {kind === 'unit' && <SkeletonBar shape="control" />}
+          <SkeletonBar shape="control" />
           <SkeletonBar shape="control" />
           <SkeletonBar width="medium" />
-          {kind === 'course' && <SkeletonBar shape="control" width="short" />}
         </div>
       ))}
     </div>
@@ -24,34 +24,44 @@ function PendingGrid({ kind }: { kind: 'course' | 'unit' }) {
 export function CatalogSkeleton() {
   return (
     <Skeleton className={styles.home} label="Загружаем список курсов">
-      <div className={styles.homeHero}>
-        <div className={styles.heroCopy}>
+      <div className={page.head}>
+        <SkeletonBar width="short" />
+        <SkeletonBar shape="heading" width="medium" />
+      </div>
+      <div className={styles.resume} aria-hidden="true">
+        <div className={styles.resumeMain}>
           <SkeletonBar width="short" />
           <SkeletonBar shape="heading" width="medium" />
+          <SkeletonBar />
           <SkeletonBar width="medium" />
           <SkeletonBar shape="control" width="short" />
         </div>
-        <SampleSkeleton />
+        <div className={styles.resumeLessons}>
+          <SkeletonBar shape="control" />
+          <SkeletonBar shape="control" />
+          <SkeletonBar shape="control" />
+        </div>
       </div>
-      <div className={styles.courseCards}>
+      <div className={page.section} aria-hidden="true">
         <SkeletonBar shape="heading" width="short" />
-        <PendingGrid kind="course" />
-      </div>
-      <div className={styles.quickLinks}>
-        <SkeletonBar shape="card" />
-        <SkeletonBar shape="card" />
+        <div className={styles.courseGrid}>
+          {['first', 'second', 'third'].map((card) => (
+            <div key={card} className={styles.courseCard}>
+              <div className={styles.courseCover}>
+                <div className={styles.courseLevel}>
+                  <SkeletonBar shape="heading" width="short" />
+                </div>
+              </div>
+              <div className={styles.courseBody}>
+                <SkeletonBar shape="heading" width="medium" />
+                <SkeletonBar />
+                <SkeletonBar shape="control" width="short" />
+              </div>
+            </div>
+          ))}
+        </div>
       </div>
     </Skeleton>
-  )
-}
-
-export function SampleSkeleton() {
-  return (
-    <div className={styles.sample} aria-hidden="true">
-      <SkeletonBar width="short" />
-      <SkeletonBar shape="heading" />
-      <SkeletonBar width="medium" />
-    </div>
   )
 }
 
@@ -90,7 +100,7 @@ export function LearnSkeleton({ view }: { view: LearnPendingView }) {
             <SkeletonBar width="medium" />
           </div>
         </div>
-        <PendingGrid kind="unit" />
+        <PendingUnits />
       </Skeleton>
     )
   if (view === 'lesson')

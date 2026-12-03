@@ -8,7 +8,6 @@
   --learn-note-ink: var(--learn-accent-ink);
   --learn-inverse-focus: var(--color-on-accent);
   --learn-note-style: italic;
-  --learn-marker: var(--color-background);
   --learn-wash: var(--color-surface);
 }
 
@@ -703,18 +702,14 @@
 
 .home {
   display: grid;
-  gap: clamp(1.5rem, 4.5vw, 3.5rem);
+  gap: clamp(1.5rem, 3.2vw, 2.25rem);
 }
 
-.homeHero, .courseHero, .resume, .tutorCallout, .levelCard {
+.courseHero, .tutorCallout, .levelCard {
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-4) var(--space-8);
   align-items: center;
-}
-
-.homeHero {
-  gap: var(--space-6) clamp(2rem, 4vw, 3.5rem);
 }
 
 .courseHero {
@@ -727,10 +722,6 @@
   flex: 1 1 24rem;
   min-inline-size: 0;
   gap: var(--space-3);
-
-  @include ui.breakpoint(medium) {
-    .homeHero & { gap: var(--space-4); }
-  }
 }
 
 .handwritten {
@@ -741,20 +732,12 @@
   line-height: 1.2;
 }
 
-.marker {
-  padding-inline: 0.08em;
-  background: linear-gradient(transparent 62%, var(--learn-marker) 62%);
-  text-decoration: underline 0.06em var(--learn-marker);
-  text-underline-offset: 0.08em;
-}
-
 .lead {
   max-inline-size: 62ch;
   color: var(--color-muted);
   font-size: var(--text-lg);
 }
 
-.sample,
 .courseCard,
 .unit,
 .quickTile,
@@ -763,18 +746,6 @@
   border: 1px solid var(--color-border);
   border-radius: var(--radius);
   background: var(--color-surface);
-}
-
-.sample {
-  display: grid;
-  flex: 1 1 16rem;
-  min-inline-size: 0;
-  gap: var(--space-3);
-  box-shadow: 0 1.125rem 2.5rem -1.5rem color-mix(in srgb, var(--color-text) 28%, transparent);
-
-  @include ui.breakpoint-down(small) {
-    display: none;
-  }
 }
 
 .eyebrow {
@@ -786,76 +757,210 @@
   text-transform: uppercase;
 }
 
-.samplePrompt {
-  font-family: var(--font-heading);
-  font-size: var(--text-2xl);
-  line-height: 1.32;
-
-  strong {
-    display: inline-block;
-    padding-inline: 0.35em;
-    border-radius: var(--radius);
-    color: var(--color-on-accent);
-    background: var(--color-accent);
-    font-family: var(--font-body);
-    font-size: 0.8em;
-  }
-}
-
-.sampleFooter {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: flex-end;
-  align-items: end;
-  gap: var(--space-2);
-
-  p { flex: 1 1 10rem; }
-}
-
-.sampleStamp {
-  padding: var(--space-1) var(--space-2);
-  border: 2px solid currentcolor;
-  border-radius: var(--radius);
-  color: var(--learn-accent-ink);
-  font-size: var(--text-sm);
-  font-weight: 800;
-  letter-spacing: 0.11em;
-  text-transform: uppercase;
-  transform: rotate(-8deg);
-}
-
 .resume {
-  justify-content: space-between;
-  padding: clamp(1rem, 2.6vw, 2rem);
+  --color-focus-ring: var(--learn-inverse-focus);
+
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  overflow: hidden;
   border-radius: var(--radius);
   color: var(--color-on-accent);
   background: var(--color-accent);
-
-  > div:first-child {
-    display: grid;
-    flex: 1 1 22rem;
-    min-inline-size: 0;
-    gap: var(--space-2);
-  }
-
-  .handwritten { color: inherit; }
 
   .meter {
     --meter-fill: var(--color-on-accent);
     --meter-track: color-mix(in srgb, var(--color-on-accent) 28%, var(--color-accent));
 
     color: inherit;
+
+    progress { block-size: 0.375rem; }
   }
 
-  a:focus-visible {
-    outline-color: var(--learn-inverse-focus);
+  &[aria-hidden="true"] [data-shape] {
+    background: color-mix(in srgb, currentcolor 24%, transparent);
+  }
+
+  @include ui.breakpoint(46rem) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 
-.courseCards {
+.resumeMain, .resumeLessons {
   display: grid;
-  align-content: start;
+  align-content: center;
+  padding: clamp(var(--space-4), 3vw, var(--space-8));
+}
+
+.resumeMain {
+  gap: var(--space-4);
+
+  .eyebrow { color: inherit; }
+
+  h2 {
+    margin-block-end: var(--space-1);
+    font-size: clamp(1.625rem, 3vw, 2.125rem);
+  }
+}
+
+.resumeContext { font-size: var(--text-sm); }
+
+.resumeLessons {
+  gap: var(--space-1);
+  border-block-start: 1px solid color-mix(in srgb, currentcolor 20%, transparent);
+  background: color-mix(in srgb, var(--color-accent) 40%, var(--color-accent-hover));
+  list-style: none;
+
+  li {
+    display: flex;
+    min-block-size: 2.75rem;
+    align-items: center;
+    gap: var(--space-3);
+    padding-block: var(--space-2);
+  }
+
+  li + li { border-block-start: 1px solid color-mix(in srgb, currentcolor 18%, transparent); }
+  li[aria-current] { font-weight: 700; }
+
+  @include ui.breakpoint(46rem) {
+    border-block-start: 0;
+    border-inline-start: 1px solid color-mix(in srgb, currentcolor 20%, transparent);
+  }
+}
+
+.resumeMark {
+  display: grid;
+  flex: none;
+  inline-size: 1.25rem;
+  block-size: 1.25rem;
+  place-items: center;
+  border: 1px solid color-mix(in srgb, currentcolor 55%, transparent);
+  border-radius: 50%;
+
+  &[data-done] { border: 0; }
+  [aria-current] > & { border: 2px solid currentcolor; }
+}
+
+.resumeLessonTitle {
+  flex: 1;
+  min-inline-size: 0;
+}
+
+.resumeStatus { font-size: var(--text-sm); }
+
+.courseGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 18rem), 1fr));
+  gap: var(--space-4);
+}
+
+.courseCard {
+  display: flex;
+  min-inline-size: 0;
+  flex-direction: column;
+  overflow: hidden;
+  padding: 0;
+}
+
+.courseCover {
+  display: flex;
+  min-block-size: 8.25rem;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-4);
+  color: var(--color-text);
+  background: color-mix(in srgb, var(--color-border) 36%, var(--color-background));
+
+  [data-study-state="started"] & {
+    color: var(--color-on-accent);
+    background: var(--color-accent);
+  }
+
+  [data-study-state="completed"] & { background: var(--learn-wash); }
+}
+
+.courseLevel {
+  margin-block-start: auto;
+  font-family: var(--font-heading);
+  font-size: clamp(2.5rem, 4vw, 3.5rem);
+  font-weight: var(--font-heading-weight);
+  line-height: 1;
+
+  // Список уровней («A1 · A2 · B1 · B2») не должен распирать карточку на телефоне.
+  overflow-wrap: anywhere;
+}
+
+.courseStatus {
+  display: inline-flex;
+  align-items: center;
+  align-self: flex-end;
+  gap: var(--space-1);
+  padding: var(--space-1) var(--space-2);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-control);
+  color: var(--color-text);
+  background: var(--color-surface);
+  font-size: 0.75rem;
+  font-weight: 700;
+
+  [data-study-state="completed"] & {
+    border-color: var(--color-accent);
+    color: var(--color-on-accent);
+    background: var(--color-accent);
+  }
+}
+
+.courseBody {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
   gap: var(--space-3);
+  padding: clamp(var(--space-4), 2vw, var(--space-6));
+
+  h3 { margin-block-end: var(--space-1); }
+}
+
+.courseMeta {
+  color: var(--color-muted);
+  font-size: var(--text-sm);
+}
+
+.courseEnd {
+  display: grid;
+  gap: var(--space-3);
+  margin-block-start: auto;
+  padding-block-start: var(--space-1);
+
+  progress { block-size: 0.3125rem; }
+}
+
+.placementCallout {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3) var(--space-4);
+  padding: clamp(var(--space-4), 2.5vw, var(--space-6));
+  border: 1px dashed var(--color-muted);
+  border-radius: var(--radius);
+
+  > div { flex: 1 1 15rem; }
+
+  h2 {
+    margin-block-end: var(--space-1);
+    font-family: var(--font-body);
+    font-size: var(--text-lg);
+    font-weight: 700;
+  }
+}
+
+.placementIcon {
+  display: grid;
+  flex: none;
+  inline-size: 3rem;
+  block-size: 3rem;
+  place-items: center;
+  border-radius: 50%;
+  color: var(--learn-accent-ink);
+  background: var(--learn-wash);
 }
 
 .sectionTitle {
@@ -863,7 +968,7 @@
   border-block-end: 1px solid var(--color-border);
 }
 
-.courseGrid, .unitGrid, .quickLinks {
+.unitGrid {
   display: grid;
   gap: var(--space-3);
 
@@ -871,23 +976,19 @@
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: var(--space-4);
   }
-}
 
-.unitGrid {
   @include ui.breakpoint(medium) {
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 }
 
 .quickLinks {
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-
-  @include ui.breakpoint(medium) {
-    grid-template-columns: repeat(auto-fit, minmax(0, 1fr));
-  }
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
+  gap: var(--space-4);
 }
 
-.courseCard, .unit {
+.unit {
   display: flex;
   flex-direction: column;
   gap: var(--space-3);
@@ -908,15 +1009,7 @@
   }
 }
 
-.chips {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-1);
-  padding: 0;
-  list-style: none;
-}
-
-.chip, .freeChip, .moduleChip {
+.chip, .freeChip {
   display: inline-flex;
   inline-size: fit-content;
   align-items: center;
@@ -941,12 +1034,6 @@
   font-size: var(--text-sm);
 }
 
-.cardProgress {
-  display: grid;
-  gap: var(--space-2);
-  margin-block-start: auto;
-}
-
 .quickTile {
   display: grid;
   gap: var(--space-1);
@@ -961,10 +1048,6 @@
     border-color: var(--color-accent);
 
     .tileAction { text-decoration: underline; }
-  }
-
-  @include ui.breakpoint-down(small) {
-    &:last-child:nth-child(odd) { grid-column: 1 / -1; }
   }
 }
 

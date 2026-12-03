@@ -91,13 +91,13 @@ it('показывает названия и задания опубликова
   timeout: cabinetTestTimeout,
 }, async () => {
   const user = await openCabinet(photo)
-  expect(await screen.findByRole('heading', { level: 1, name: photo.title })).toBeTruthy()
-  expect(screen.getByRole('link', { name: `К программе «${photo.title}»` })).toBeTruthy()
-  const sample = within(await screen.findByRole('figure', { name: 'Пример упражнения' }))
-  expect(sample.getByText('Как навести фокус?')).toBeTruthy()
-  expect(sample.getByText('Коснуться объекта на экране')).toBeTruthy()
+  expect(await screen.findByRole('heading', { level: 1, name: 'Мои курсы' })).toBeTruthy()
+  expect(await screen.findByRole('article', { name: photo.title })).toBeTruthy()
+  expect(screen.getByRole('link', { name: 'Начать первый урок' }).getAttribute('href')).toBe(
+    '/learn.html/courses/photo/lessons/focus',
+  )
   expect(screen.queryByRole('link', { name: /словарь/i })).toBeNull()
-  expect(screen.queryByRole('link', { name: 'Узнать свой уровень' })).toBeNull()
+  expect(screen.queryByRole('region', { name: 'Не уверены в уровне?' })).toBeNull()
 
   await user.click(screen.getByRole('link', { name: `Открыть курс: ${photo.title}` }))
   const modules = within(await screen.findByRole('tablist', { name: 'Модули' }))
@@ -108,6 +108,9 @@ it('показывает названия и задания опубликова
 
   await user.click(screen.getByRole('link', { name: 'Начать курс' }))
   expect(await screen.findByRole('heading', { name: focusLesson.title })).toBeTruthy()
+  const exercises = within(screen.getByRole('region', { name: 'Упражнения' }))
+  expect(exercises.getByText('Как навести фокус?')).toBeTruthy()
+  expect(exercises.getByRole('radio', { name: 'Коснуться объекта на экране' })).toBeTruthy()
   const disclosure = screen.getByText('В уроке · Правило').closest('details')
   if (!disclosure) throw new Error('Мобильное оглавление урока не найдено')
   expect(within(disclosure).getByText('1 из 2')).toBeTruthy()

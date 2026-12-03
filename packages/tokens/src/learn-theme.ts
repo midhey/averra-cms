@@ -50,10 +50,6 @@ export function learnThemeCss(theme: Theme, selector = ':root') {
   }
   const accentInk = ink(accent, '--color-accent', 'var(--color-text)')
   const noteInk = ink(focus, '--color-focus', accentInk)
-  const marker =
-    contrastRatio(text, mixColors(focus, background, 0.22)) >= 4.5
-      ? 'color-mix(in srgb, var(--color-focus) 22%, var(--color-background))'
-      : 'var(--color-background)'
   const wash = hasTint
     ? 'color-mix(in srgb, var(--color-accent) 10%, var(--color-surface))'
     : 'var(--color-surface)'
@@ -64,7 +60,6 @@ export function learnThemeCss(theme: Theme, selector = ':root') {
     '--learn-note-ink': noteInk,
     '--learn-inverse-focus':
       contrastRatio(focus, accent) >= 3 ? 'var(--color-focus)' : 'var(--color-on-accent)',
-    '--learn-marker': marker,
     '--learn-wash': wash,
     '--learn-note-style': theme.fonts.accent ? 'normal' : 'italic',
   }

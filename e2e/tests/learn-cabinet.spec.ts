@@ -107,25 +107,28 @@ for (const program of programs) {
         }
         await page.goto('/learn.html')
         const nav = page.getByRole('navigation', { name: 'Кабинет ученика' })
+        await expect(page.getByRole('heading', { level: 1, name: 'Мои курсы' })).toBeVisible()
+        await expect(page.getByRole('heading', { name: 'Все курсы' })).toBeVisible()
         const card = page.getByRole('article', { name: program.title })
+        await expect(card.getByText('Не начат')).toBeVisible()
+        await expect(card.getByRole('link')).toHaveCount(1)
+        const placement = page.getByRole('region', { name: 'Не уверены в уровне?' })
         if (program.vocabulary) {
-          await expect(page.getByRole('link', { name: 'Посмотреть курсы' })).toBeVisible()
-          await expect(card.getByRole('link', { name: 'Узнать свой уровень' })).toHaveAttribute(
+          await expect(placement.getByRole('link', { name: 'Пройти тест' })).toHaveAttribute(
             'href',
             `${courseUrl}/test`,
           )
         } else {
-          await expect(page.getByRole('heading', { level: 1, name: program.title })).toBeVisible()
-          // На телефоне пример упражнения скрыт, чтобы карточки курсов были на первом экране.
-          if (width !== 390)
-            await expect(page.getByRole('figure', { name: 'Пример упражнения' })).toContainText(
-              'Как навести фокус?',
-            )
-          await expect(card.getByRole('link', { name: 'Узнать свой уровень' })).toHaveCount(0)
+          await expect(placement).toHaveCount(0)
+          await expect(page.getByRole('link', { name: 'Начать первый урок' })).toHaveAttribute(
+            'href',
+            `${courseUrl}/lessons/focus`,
+          )
         }
         await expect(nav.getByRole('link', { name: 'Словарь' })).toHaveCount(
           program.vocabulary ? 1 : 0,
         )
+        await capture(page, info, `${program.slug}-catalog`, width)
 
         await card.getByRole('link', { name: `Открыть курс: ${program.title}` }).click()
         const tabs = page.getByRole('tablist', { name: program.tabs })
