@@ -1,5 +1,6 @@
 import type { LearnExercise } from '@averra/schema'
-import { type ReactNode, useId, useState } from 'react'
+import { type ReactNode, type Ref, useId, useState } from 'react'
+import { ExerciseSubmit } from './ExerciseCard'
 import { ListenButton } from './ListenButton'
 import styles from './player.module.css'
 import { RichText } from './RichText'
@@ -37,34 +38,34 @@ function AnswerForm({
       <fieldset className={styles.fields} disabled={checked}>
         {children}
       </fieldset>
-      {!checked && (
-        <button className={styles.check} type="submit" disabled={!ready}>
-          Проверить
-        </button>
-      )}
+      {!checked && <ExerciseSubmit disabled={!ready}>Проверить</ExerciseSubmit>}
     </form>
   )
 }
 
-function Choices({
+export function ExerciseChoices({
   prompt,
   options,
   value,
   onPick,
   language,
   result,
+  ref,
+  shortcuts,
 }: {
   prompt: string
   options: readonly string[]
-  value: number
+  value: number | null
   onPick: (value: number) => void
   language: string
   result?: 'correct' | 'incorrect' | 'skipped'
+  ref?: Ref<HTMLFieldSetElement>
+  shortcuts?: boolean
 }) {
   const name = useId()
   const feedback = `${name}-feedback`
   return (
-    <fieldset className={`${styles.fields} ${styles.choices}`}>
+    <fieldset ref={ref} className={`${styles.fields} ${styles.choices}`}>
       <legend lang={language}>{prompt}</legend>
       {options.map((option, index) => {
         const selected = index === value
@@ -80,9 +81,15 @@ function Choices({
               checked={selected}
               aria-labelledby={label}
               aria-describedby={status ? feedback : undefined}
+              aria-keyshortcuts={shortcuts ? String(index + 1) : undefined}
               onChange={() => onPick(index)}
             />
-            <span id={label} lang={language}>
+            {shortcuts && (
+              <span className={styles.optionKey} aria-hidden="true">
+                {index + 1}
+              </span>
+            )}
+            <span className={styles.optionText} id={label} lang={language}>
               {option}
             </span>
             {status && (
@@ -112,7 +119,7 @@ export function ChoiceFields({
         <ListenButton text={exercise.audio} language={language} slow transcriptOnError />
       )}
       <AnswerForm answer={answer} ready={answer >= 0} checked={checked} submit={submit}>
-        <Choices
+        <ExerciseChoices
           prompt={exercise.prompt}
           options={exercise.options}
           value={answer}
@@ -282,7 +289,7 @@ export function ReadingFields({
         <RichText text={exercise.passage} heading="h4" />
       </div>
       {exercise.questions.map((question, row) => (
-        <Choices
+        <ExerciseChoices
           key={row}
           prompt={question.prompt}
           options={question.options}

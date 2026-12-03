@@ -1,14 +1,23 @@
 import { LearnLevel, LearnPlacementSkill, learnPlacementSkillLabels } from '@averra/schema'
 import { useQuery } from '@tanstack/react-query'
 import { useEffect, useRef } from 'react'
+import { Icon } from '../ui/Icon'
 import { learnQueries } from './api'
 import { useCourse } from './CoursePage'
 import { displayDate } from './dates'
 import styles from './learn.module.scss'
 import { LearnLink, tutorFormUrl } from './navigation'
+import {
+  PlacementLevelBar,
+  PlacementLevelScale,
+  PlacementSkillIcon,
+  placementCourseLevels,
+} from './PlacementScale'
 import { levelIndex, partTopics, type TestAnswer } from './placement'
+import page from './placement.module.scss'
 import { isLevel } from './progress'
 import type { PlacementResult } from './state-schema'
+import student from './student.module.scss'
 
 export function PlacementResultView({
   result,
@@ -41,26 +50,39 @@ export function PlacementResultView({
   })
   const [lowest, second] = parts.toSorted((a, b) => levelIndex(a.level) - levelIndex(b.level))
   const weakest = lowest && second && lowest.level !== second.level ? lowest.skill : undefined
+  const courseLevels = placementCourseLevels(course.modules)
+  // Оценка по ответам может выйти за набор уровней, для которых есть модули курса.
+  const levels = courseLevels.length
+    ? LearnLevel.options.filter(
+        (level) =>
+          courseLevels.includes(level) ||
+          result.level === level ||
+          parts.some((part) => part.level === level),
+      )
+    : LearnLevel.options
 
   return (
-    <div className={`${styles.stack} ${styles.placementResult}`}>
-      <section className={styles.hero}>
-        <h1 tabIndex={-1} ref={heading}>
-          Твой уровень — {result.level}
-        </h1>
-        {answers && parts.length > 1 && (
-          <p>Общий уровень — по более слабой части, чтобы первые уроки были по силам.</p>
-        )}
-        {result.total !== undefined && (
-          <p>
-            Верных ответов: {result.correct} из {result.total}.
-          </p>
-        )}
-        <p className={styles.muted}>Тест пройден {displayDate(result.takenAt)}.</p>
+    <div className={page.screen}>
+      <section className={`${student.card} ${page.resultSummary}`} aria-labelledby="test-result">
+        <div className={page.resultLead}>
+          <h1 id="test-result" className={page.resultTitle} tabIndex={-1} ref={heading}>
+            <span className={student.eyebrow}>Твой уровень —</span> <strong>{result.level}</strong>
+          </h1>
+          {answers && parts.length > 1 && (
+            <p>Общий уровень — по более слабой части, чтобы первые уроки были по силам.</p>
+          )}
+          {result.total !== undefined && (
+            <p>
+              Верных ответов: {result.correct} из {result.total}.
+            </p>
+          )}
+          <p className={student.note}>Тест пройден {displayDate(result.takenAt)}.</p>
+        </div>
+        <PlacementLevelScale levels={levels} level={result.level} />
       </section>
 
       {parts.length > 0 && (
-        <div className={styles.placementSkills}>
+        <div className={`${student.card} ${page.resultParts}`}>
           {parts.map(({ skill, level, answers }) => {
             const weak = weakest === skill
             const topics = answers && partTopics(answers)
@@ -70,28 +92,19 @@ export function PlacementResultView({
             return (
               <section
                 key={skill}
-                className={`${styles.panel} ${styles.placementSkill}`}
+                className={page.resultPart}
                 aria-labelledby={`test-result-${skill}`}
-                data-weak={weak || undefined}
               >
-                <div className={styles.partHeading}>
-                  <h2 id={`test-result-${skill}`}>{learnPlacementSkillLabels[skill]}</h2>
-                  <strong>Уровень {level}</strong>
+                <div className={page.skillLine}>
+                  <h2 className={page.skillName} id={`test-result-${skill}`}>
+                    <PlacementSkillIcon skill={skill} /> {learnPlacementSkillLabels[skill]}
+                  </h2>
+                  <PlacementLevelBar levels={levels} level={level} />
+                  <strong className={page.skillLevel}>Уровень {level}</strong>
                 </div>
-                <ol className={styles.levelScale} aria-hidden="true">
-                  {LearnLevel.options.map((step) => (
-                    <li
-                      key={step}
-                      data-reached={levelIndex(step) <= levelIndex(level) || undefined}
-                      data-current={level === step || undefined}
-                    >
-                      {step}
-                    </li>
-                  ))}
-                </ol>
-                {weak && <p className={styles.weakPart}>Эта часть слабее — начни с неё</p>}
+                {weak && <p className={page.weakPart}>Эта часть слабее — начни с неё</p>}
                 {answers && (
-                  <p className={styles.muted}>
+                  <p className={student.note}>
                     {correct} из {answers.length} верно.
                   </p>
                 )}
@@ -111,39 +124,41 @@ export function PlacementResultView({
         </div>
       )}
 
-      <section className={styles.panel}>
-        <h2>С чего начать</h2>
-        {first && (
+      <section className={`${student.goal} ${page.recommendation}`} aria-labelledby="test-next">
+        <div className={page.resultLead}>
+          <h2 id="test-next">С чего начать</h2>
           <p>
-            {first.unit.title} · {first.lesson.title}
+            {first
+              ? `${first.unit.title} · ${first.lesson.title}`
+              : (recommended?.title ?? course.title)}
           </p>
+        </div>
+        {first ? (
+          <LearnLink
+            className={styles.inverseButton}
+            to="/courses/$slug/lessons/$id"
+            params={{ slug: course.slug, id: first.lesson.id }}
+          >
+            {recommendedLesson ? `Начать с уровня ${result.level}` : 'Начать бесплатный урок'}
+            <Icon name="arrow-right" />
+          </LearnLink>
+        ) : (
+          <LearnLink
+            className={styles.inverseButton}
+            to="/courses/$slug"
+            params={{ slug: course.slug }}
+            hash={recommended?.id}
+          >
+            К программе курса <Icon name="arrow-right" />
+          </LearnLink>
         )}
+      </section>
+
+      {(tutorHref || restart || course.hasPlacement) && (
         <div className={styles.row}>
-          {first ? (
-            <LearnLink
-              className={styles.primary}
-              to="/courses/$slug/lessons/$id"
-              params={{ slug: course.slug, id: first.lesson.id }}
-            >
-              {recommendedLesson ? `Начать с уровня ${result.level}` : 'Начать бесплатный урок'}
-            </LearnLink>
-          ) : (
-            <LearnLink
-              className={styles.primary}
-              to="/courses/$slug"
-              params={{ slug: course.slug }}
-              hash={recommended?.id}
-            >
-              К программе курса
-            </LearnLink>
-          )}
-          {tutorHref && (
-            <a className={styles.button} href={tutorHref} referrerPolicy="no-referrer">
-              Заниматься с преподавателем
-            </a>
-          )}
           {restart ? (
             <button type="button" className={styles.button} onClick={restart}>
+              <Icon name="sync" />
               Пройти тест ещё раз
             </button>
           ) : (
@@ -153,19 +168,25 @@ export function PlacementResultView({
                 to="/courses/$slug/test"
                 params={{ slug: course.slug }}
               >
+                <Icon name="sync" />
                 Пройти тест ещё раз
               </LearnLink>
             )
           )}
+          {tutorHref && (
+            <a className={styles.button} href={tutorHref} referrerPolicy="no-referrer">
+              Заниматься с преподавателем
+            </a>
+          )}
         </div>
-      </section>
+      )}
 
       {answers && (
         <details className={styles.module}>
           <summary>Разбор ответов</summary>
           <div className={styles.stack}>
             {parts.map(({ skill, answers }) => (
-              <section className={styles.reviewPart} key={skill}>
+              <section className={page.reviewPart} key={skill}>
                 <h3>{learnPlacementSkillLabels[skill]}</h3>
                 <ol className={styles.review}>
                   {answers?.map(({ question, chosen }) => (

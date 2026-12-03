@@ -8,6 +8,7 @@ import {
   ReadingFields,
   TextFields,
 } from './answer-fields'
+import { ExerciseCard } from './ExerciseCard'
 import styles from './player.module.css'
 import { SpeakFields } from './SpeakFields'
 
@@ -80,8 +81,7 @@ function ExerciseInstance({
   const fields = { language, checked, submit }
   const Heading = number === undefined ? 'h2' : 'h3'
   return (
-    <section
-      className={`${styles.exercise} ${styles.stack}`}
+    <ExerciseCard
       aria-labelledby={titleId}
       id={id}
       tabIndex={id ? -1 : undefined}
@@ -137,7 +137,7 @@ function ExerciseInstance({
           </button>
         )}
       </div>
-    </section>
+    </ExerciseCard>
   )
 }
 

@@ -1,5 +1,6 @@
 import { Skeleton, SkeletonBar } from '../ui/Skeleton'
 import styles from './learn.module.scss'
+import placement from './placement.module.scss'
 import page from './student.module.scss'
 
 export type LearnPendingView = 'course' | 'lesson' | 'placement' | 'certificate'
@@ -122,8 +123,26 @@ export function LearnSkeleton({ view }: { view: LearnPendingView }) {
         </div>
       </Skeleton>
     )
+  if (view === 'placement')
+    return (
+      <Skeleton className={placement.intro} label={pendingLabels.placement}>
+        <div className={placement.introLead}>
+          <SkeletonBar width="short" />
+          <SkeletonBar shape="heading" width="medium" />
+          <SkeletonBar />
+          <SkeletonBar width="medium" />
+          <SkeletonBar shape="control" width="short" />
+        </div>
+        <div className={page.card}>
+          <SkeletonBar shape="heading" width="medium" />
+          <SkeletonBar />
+          <SkeletonBar />
+          <SkeletonBar />
+        </div>
+      </Skeleton>
+    )
   return (
-    <Skeleton className={`${styles.hero} ${styles.placementFlow}`} label={pendingLabels[view]}>
+    <Skeleton className={`${styles.hero} ${styles.certificatePending}`} label={pendingLabels[view]}>
       <SkeletonBar shape="heading" width="medium" />
       <SkeletonBar width="short" />
       <SkeletonBar width="medium" />

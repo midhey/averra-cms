@@ -1,3 +1,5 @@
+export { ExerciseChoices } from './answer-fields'
+export { ExerciseCard, ExerciseSubmit } from './ExerciseCard'
 export { ExercisePlayer, type ExercisePlayerProps, type ExerciseResult } from './ExercisePlayer'
 export { type LessonNavigation, LessonPlayer, type LessonPlayerProps } from './LessonPlayer'
 export { ListenButton } from './ListenButton'

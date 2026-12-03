@@ -1447,142 +1447,15 @@
   summary .chip { margin-inline: var(--space-2); }
 }
 
-.placementFlow, .placementResult {
+.certificatePending {
   inline-size: min(100%, 47.5rem);
   margin-inline: auto;
 }
 
-.placementResult { inline-size: min(100%, 62.5rem); }
-
-.placementQuit {
-  min-block-size: 2.75rem;
-  justify-self: end;
-  padding-inline: var(--space-2);
-  border: 0;
-  color: var(--color-text);
-  background: none;
-  font: inherit;
-  text-decoration: underline;
-  cursor: pointer;
-}
-
-.partProgress, .placementSkills {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr));
-  gap: var(--space-3);
-}
-
-.partProgress {
-  padding: 0;
-  list-style: none;
-
-  li {
-    display: grid;
-    align-content: start;
-    gap: var(--space-1);
-  }
-
-  li[aria-current] .partProgressLabel { color: var(--color-text); }
-}
-
-.partProgressLabel, .partHeading {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: space-between;
-  align-items: baseline;
-  gap: var(--space-1) var(--space-2);
-}
-
-.partProgressLabel {
-  color: var(--color-muted);
-  font-size: var(--text-sm);
-}
-
-.partBreak { border-style: dashed; }
-
-.placementSkills { grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr)); }
-
-.placementSkill[data-weak] { border-color: var(--color-accent); }
-
-.weakPart { font-weight: 650; }
-
-.levelScale {
-  display: grid;
-  grid-template-columns: repeat(6, minmax(0, 1fr));
-  gap: var(--space-1);
-  padding: 0;
-  color: var(--color-muted);
-  font-size: var(--text-sm);
-  text-align: center;
-  list-style: none;
-
-  li::before {
-    display: block;
-    block-size: var(--space-2);
-    margin-block-end: var(--space-1);
-    border-radius: var(--radius);
-    background: var(--color-border);
-    content: '';
-  }
-
-  li[data-reached]::before { background: var(--color-accent); }
-
-  li[data-current] {
-    color: var(--color-text);
-    font-weight: 650;
-  }
-}
-
-.reviewPart {
-  display: grid;
-  gap: var(--space-2);
-}
-
-.passage, .flashCard {
+.flashCard {
   padding: var(--space-6);
   border-inline-start: var(--space-1) solid var(--color-accent);
   white-space: pre-line;
-}
-
-.options {
-  display: grid;
-  min-inline-size: 0;
-  gap: var(--space-2);
-  padding: 0;
-  border: 0;
-  margin: 0;
-
-  @include ui.breakpoint(small) {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
-  legend {
-    padding: 0;
-    margin-block-end: var(--space-3);
-    font-weight: 650;
-  }
-}
-
-.option {
-  display: flex;
-  min-block-size: 2.75rem;
-  align-items: center;
-  gap: var(--space-2);
-  padding-inline: var(--space-3);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius);
-  cursor: pointer;
-
-  &:has(:checked) {
-    border-color: var(--color-accent);
-    background: var(--learn-wash);
-  }
-}
-
-.optionKey {
-  flex: none;
-  color: var(--color-muted);
-  font-size: var(--text-sm);
 }
 
 .stats {

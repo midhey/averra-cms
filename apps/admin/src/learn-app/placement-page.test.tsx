@@ -54,15 +54,23 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
-async function openTest(path = 'test', previous?: LearnPlacementResult) {
-  const endpoint = `/api/learn/app/courses/${course.slug}`
-  const url = `/learn.html/courses/${course.slug}/${path}`
+async function openTest({
+  outline = course,
+  bank = questions,
+  previous,
+}: {
+  outline?: LearnCourseOutline
+  bank?: LearnPlacementBank
+  previous?: LearnPlacementResult
+} = {}) {
+  const endpoint = `/api/learn/app/courses/${outline.slug}`
+  const url = `/learn.html/courses/${outline.slug}/test`
   vi.stubGlobal('fetch', async (input: string | URL) => {
     const pathname = new URL(input, window.location.origin).pathname
     if (pathname === '/api/learn/app/theme')
       return Response.json({ name: 'Языковая школа', theme: defaultTheme })
-    if (pathname === endpoint) return Response.json(course)
-    if (pathname === `${endpoint}/placement`) return Response.json({ questions })
+    if (pathname === endpoint) return Response.json(outline)
+    if (pathname === `${endpoint}/placement`) return Response.json({ questions: bank })
     return Response.json({}, { status: 404 })
   })
   window.history.replaceState(null, '', url)
@@ -71,7 +79,7 @@ async function openTest(path = 'test', previous?: LearnPlacementResult) {
   studentStore.update(() => {
     const state = initialLearnState()
     if (previous)
-      state.courses[course.slug] = { lessons: {}, certificates: {}, placement: previous }
+      state.courses[outline.slug] = { lessons: {}, certificates: {}, placement: previous }
     return state
   })
   router.history.replace(url)
@@ -85,12 +93,59 @@ async function openTest(path = 'test', previous?: LearnPlacementResult) {
 }
 
 it(
+  'строит вступление из уровней курса и частей опубликованного банка',
+  async () => {
+    await openTest({
+      outline: {
+        ...course,
+        title: 'Теория музыки',
+        modules: [
+          { id: 'b2', title: 'Сложные темы', level: 'B2', description: '' },
+          { id: 'a1', title: 'Основы', level: 'A1', description: '' },
+          { id: 'practice', title: 'Практика', level: 'C2', description: '' },
+        ],
+      },
+      bank: [
+        ...questions,
+        ...Array.from({ length: 12 }, (_, index): LearnPlacementBank[number] => ({
+          id: `listening-${index + 1}`,
+          skill: 'listening',
+          level: 'B2',
+          audio: 'Пример для задания со звуком.',
+          prompt: 'Что прозвучало?',
+          options: ['Первый вариант', 'Второй вариант', 'Третий вариант'],
+          answer: 1,
+        })),
+      ],
+    })
+    const intro = within(await screen.findByRole('region', { name: 'Тест уровня' }))
+    expect(intro.getByText('Теория музыки · A1–B2')).toBeTruthy()
+    expect(intro.getByText('12–16')).toBeTruthy()
+    expect(intro.getByText('Около 4–5 минут')).toBeTruthy()
+    expect(intro.getByText('Наушники или колонки')).toBeTruthy()
+    expect(intro.getByText('Можно без регистрации')).toBeTruthy()
+    const preview = within(intro.getByRole('figure', { name: 'Пример результата' }))
+    const scale = within(preview.getByRole('list', { name: 'Шкала уровней' }))
+    expect(scale.getAllByRole('listitem').map((level) => level.textContent)).toEqual(['A1', 'B2'])
+    expect(scale.getByText('A1').getAttribute('aria-current')).toBe('true')
+    expect(preview.getByText('Аудирование').querySelector('svg')?.getAttribute('stroke')).toBe(
+      'currentColor',
+    )
+    expect(preview.queryByText('Чтение')).toBeNull()
+  },
+  cabinetTestTimeout,
+)
+
+it(
   'даёт выбрать ответ цифрой, переводит к следующей части и показывает её только после нажатия',
   async () => {
     const { user, saved } = await openTest()
     const before = saved()
     const start = await screen.findByRole('button', { name: 'Начать тест' })
     expect(start.getAttribute('aria-describedby')).toBe(screen.getByText('Около 1 минуты').id)
+    expect(screen.getByText('Английский · A1–A2')).toBeTruthy()
+    expect(screen.getByText('Браузер')).toBeTruthy()
+    expect(screen.queryByText('Наушники или колонки')).toBeNull()
     await user.click(start)
     const progress = within(screen.getByRole('list', { name: 'Части теста' }))
     const grammarProgress = progress.getByRole('progressbar', { name: 'Грамматика' })
@@ -120,6 +175,8 @@ it(
     await user.click(screen.getByRole('button', { name: 'Не знаю' }))
     await user.click(screen.getByRole('button', { name: 'Не знаю' }))
     expect(screen.getByRole('heading', { name: 'Твой уровень — A1' })).toBe(document.activeElement)
+    const scale = within(screen.getByRole('list', { name: 'Шкала уровней' }))
+    expect(scale.getByText('A1').getAttribute('aria-current')).toBe('true')
     expect(screen.getByText(/Общий уровень — по более слабой части/)).toBeTruthy()
     const good = within(screen.getByRole('region', { name: 'Грамматика' }))
     const weak = within(screen.getByRole('region', { name: 'Лексика' }))
@@ -142,10 +199,16 @@ it(
 )
 
 it('сбрасывает незавершённую попытку и сохраняет предыдущий результат', async () => {
-  const { user, saved } = await openTest('test', {
-    level: 'B2',
-    skills: { grammar: 'C1', vocabulary: 'B1' },
-    takenAt: '2026-11-29',
+  const { user, saved } = await openTest({
+    outline: {
+      ...course,
+      modules: [{ id: 'a1', title: 'Начальный', level: 'A1', description: '' }],
+    },
+    previous: {
+      level: 'B2',
+      skills: { grammar: 'C1', vocabulary: 'B1' },
+      takenAt: '2026-11-29',
+    },
   })
   const before = saved()
   await user.click(await screen.findByRole('button', { name: 'Начать тест' }))
@@ -156,8 +219,19 @@ it('сбрасывает незавершённую попытку и сохра
   expect(screen.getByRole('heading', { name: 'Тест уровня' })).toBe(document.activeElement)
   await user.click(screen.getByRole('link', { name: 'Последний результат · B2' }))
   expect(await screen.findByRole('heading', { name: 'Твой уровень — B2' })).toBeTruthy()
+  const scale = within(screen.getByRole('list', { name: 'Шкала уровней' }))
+  expect(scale.getByText('B2').getAttribute('aria-current')).toBe('true')
+  expect(scale.getAllByRole('listitem').map((level) => level.textContent)).toEqual([
+    'A1',
+    'B1',
+    'B2',
+    'C1',
+  ])
   expect(
     within(screen.getByRole('region', { name: 'Лексика' })).getByText('Уровень B1'),
   ).toBeTruthy()
   expect(screen.queryByText('Разбор ответов')).toBeNull()
+  await user.click(screen.getByRole('link', { name: 'Пройти тест ещё раз' }))
+  expect(await screen.findByRole('button', { name: 'Начать тест' })).toBeTruthy()
+  expect(saved()).toBe(before)
 })
