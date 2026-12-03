@@ -1,5 +1,24 @@
 # Changelog
 
+## [0.11.0](https://github.com/midhey/averra-cms/compare/v0.10.0...v0.11.0) (2026-12-03)
+
+
+### Features
+
+* **learn:** make achievement icons configurable ([e6367d7](https://github.com/midhey/averra-cms/commit/e6367d7b514884e8695447ae6e51a097f7448079))
+* **learn:** redesign lesson and course outline screens ([c3c97f1](https://github.com/midhey/averra-cms/commit/c3c97f183b4a65bed2a66543837fa2966a7e94b9))
+* **learn:** redesign progress and vocabulary pages, let students delete words ([48993d1](https://github.com/midhey/averra-cms/commit/48993d1d18b9d9887d53936c64d7e6e974deb392))
+* **learn:** redesign the placement test screens ([f110285](https://github.com/midhey/averra-cms/commit/f11028579eb5f00bc17cdde2fcc4c6d2550601e1))
+* **learn:** redesign the student course catalog ([2270b17](https://github.com/midhey/averra-cms/commit/2270b17af8ff0cfd778541c358f4099f449e0513))
+* **learn:** sticky cabinet header from site settings and footer with contact icons ([27641c1](https://github.com/midhey/averra-cms/commit/27641c1d54dd25afe4be92340fd40816035f58ed))
+
+
+### Bug Fixes
+
+* **learn:** bring back links to neighbouring lessons ([91196e7](https://github.com/midhey/averra-cms/commit/91196e7a39a5e450447ae19b23babfb7910a5c85))
+* **learn:** keep achievement icons in site export and template ([b2c26a3](https://github.com/midhey/averra-cms/commit/b2c26a321da7329e6bd1d0c6d98b6a0bc18bcd18))
+* **learn:** keep keyboard focus after deleting a vocabulary word ([1217824](https://github.com/midhey/averra-cms/commit/1217824f3407c1e1c59d5a79a92958dcd01b1b6e))
+
 ## [0.10.0](https://github.com/midhey/averra-cms/compare/v0.9.0...v0.10.0) (2026-12-02)
 
 
