@@ -1,4 +1,5 @@
 import { learnPassScore } from '@averra/schema'
+import type { AchievementIcon } from './achievement-icons'
 import type { CourseOutline, PublishedLesson } from './api'
 import { daysBetween } from './dates'
 import { cardKey, type Grade, newCard, review } from './srs'
@@ -89,8 +90,11 @@ type Achievement = {
   id: string
   title: string
   description: string
+  icon: AchievementIcon
   feature?: 'placement' | 'vocabulary' | 'levels'
   earned: (s: StudentState) => boolean
+  /** Сколько сделано из нужного — для полосы у ещё не полученного достижения */
+  progress?: (s: StudentState) => { done: number; total: number }
 }
 const completedLessons = (state: StudentState) =>
   Object.values(state.courses).flatMap((course) => Object.values(course.lessons))
@@ -101,57 +105,75 @@ export const achievements: Achievement[] = [
     title: 'Точка отсчёта',
     description: 'Пройти тест уровня',
     feature: 'placement',
+    icon: 'target',
     earned: (s) => Object.values(s.courses).some((course) => course.placement),
   },
   {
     id: 'first-lesson',
     title: 'Первый шаг',
     description: 'Завершить первый урок',
+    icon: 'flag',
     earned: (s) => completedLessons(s).length >= 1,
+    progress: (s) => ({ done: completedLessons(s).length, total: 1 }),
   },
   {
     id: 'ten-lessons',
     title: 'Десятка',
     description: 'Завершить 10 уроков',
+    icon: 'books',
     earned: (s) => completedLessons(s).length >= 10,
+    progress: (s) => ({ done: completedLessons(s).length, total: 10 }),
   },
   {
     id: 'perfect',
     title: 'Без ошибок',
     description: 'Пройти урок на 100%',
+    icon: 'star',
     earned: (s) => completedLessons(s).some((lesson) => lesson.score === 1),
   },
   {
     id: 'streak-3',
     title: 'Три дня подряд',
     description: 'Заниматься 3 дня подряд',
+    icon: 'flame',
     earned: (s) => s.streak.best >= 3,
+    progress: (s) => ({ done: s.streak.best, total: 3 }),
   },
   {
     id: 'streak-7',
     title: 'Неделя',
     description: 'Заниматься 7 дней подряд',
+    icon: 'calendar',
     earned: (s) => s.streak.best >= 7,
+    progress: (s) => ({ done: s.streak.best, total: 7 }),
   },
   {
     id: 'words-50',
     title: 'Полсотни слов',
     description: 'Собрать 50 слов в словаре',
     feature: 'vocabulary',
+    icon: 'book',
     earned: (s) => Object.keys(s.vocab).length >= 50,
+    progress: (s) => ({ done: Object.keys(s.vocab).length, total: 50 }),
   },
   {
     id: 'reviews',
     title: 'Повторение — мать учения',
     description: 'Довести 20 слов до интервала в неделю',
     feature: 'vocabulary',
+    icon: 'repeat',
     earned: (s) => Object.values(s.vocab).filter((card) => card.interval >= 7).length >= 20,
+    progress: (s) => ({
+      done: Object.values(s.vocab).filter((card) => card.interval >= 7).length,
+      total: 20,
+    }),
   },
   {
     id: 'level',
     title: 'Уровень взят',
     description: 'Пройти все уроки уровня',
     feature: 'levels',
+    icon: 'trophy',
     earned: (s) =>
       Object.values(s.courses).some((course) => Object.keys(course.certificates).length > 0),
   },
@@ -186,6 +208,18 @@ export function withWord(
 ) {
   const vocab = { ...state.vocab }
   return saveWord(vocab, item, today) ? unlock({ ...state, vocab }, today) : state
+}
+
+/** Ученик сам убирает слово; синхронизация отправит пустую карточку и удалит её в аккаунте */
+export function withoutWord(state: StudentState, key: string): StudentState {
+  if (!Object.hasOwn(state.vocab, key)) return state
+  const { [key]: _removed, ...vocab } = state.vocab
+  return { ...state, vocab }
+}
+
+/** «Вернуть» после удаления: карточка возвращается с прежними интервалами */
+export function restoreWord(state: StudentState, key: string, card: SrsCard): StudentState {
+  return { ...state, vocab: { ...state.vocab, [key]: card } }
 }
 
 export function reviewWord(state: StudentState, key: string, grade: Grade, today: string) {

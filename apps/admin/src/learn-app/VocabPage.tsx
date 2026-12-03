@@ -1,99 +1,232 @@
 import { ListenButton } from '@averra/blocks/learn-player'
-import { useEffect, useRef, useState } from 'react'
+import { pluralRu } from '@averra/schema'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { FloatingInput } from '../ui/Field'
+import { Icon } from '../ui/Icon'
 import { dayKey, displayDate } from './dates'
 import { StudentDataSkeleton } from './LearnSkeleton'
 import styles from './learn.module.scss'
 import { LearnLink } from './navigation'
-import { reviewWord, withWord } from './progress'
+import { restoreWord, reviewWord, withoutWord, withWord } from './progress'
 import { dueQueue, GRADES, type Grade, review } from './srs'
 import type { SrsCard } from './state-schema'
+import page from './student.module.scss'
 import { studentStore, useStudent } from './student-store'
 import { useProfileLoading } from './sync'
 import { usePageTitle } from './View'
+
+const wordsForms = ['слово', 'слова', 'слов'] as const
+
+type Stage = 'new' | 'learning' | 'learned'
+const stages: Record<Stage, { label: string; filter: string; level: number }> = {
+  new: { label: 'Новое', filter: 'Новые', level: 1 },
+  learning: { label: 'Учу', filter: 'Учу', level: 2 },
+  learned: { label: 'Выучено', filter: 'Выучено', level: 3 },
+}
+// Выученным слово считаем с интервала в три недели — так же, как раньше в счётчике.
+const stageOf = (card: SrsCard): Stage =>
+  card.reps === 0 ? 'new' : card.interval >= 21 ? 'learned' : 'learning'
+
+type Filter = 'all' | 'due' | Stage
 
 export function VocabPage() {
   usePageTitle('Мой словарь')
   const { state, hasSnapshot } = useStudent()
   const profileLoading = useProfileLoading()
   const [ids, setIds] = useState<string[]>()
+  const [filter, setFilter] = useState<Filter>('all')
+  const [query, setQuery] = useState('')
+  const [removed, setRemoved] = useState<{ key: string; card: SrsCard }>()
+  const clearRemoved = useCallback(() => setRemoved(undefined), [])
   const today = dayKey()
   const cards = Object.entries(state.vocab)
   const queue = dueQueue(state.vocab, today)
   if (ids) return <ReviewSession ids={ids} close={() => setIds(undefined)} />
   if (profileLoading && !hasSnapshot) return <StudentDataSkeleton view="vocab" />
+  const count = (stage: Stage) => cards.filter(([, card]) => stageOf(card) === stage).length
+  const needle = query.trim().toLocaleLowerCase('ru')
+  const shown = cards.filter(([, card]) => {
+    if (filter === 'due' && card.due > today) return false
+    if (filter !== 'all' && filter !== 'due' && stageOf(card) !== filter) return false
+    return (
+      !needle ||
+      card.word.toLocaleLowerCase('ru').includes(needle) ||
+      card.translation.toLocaleLowerCase('ru').includes(needle)
+    )
+  })
+  const filters: { id: Filter; label: string }[] = [
+    { id: 'all', label: `Все · ${cards.length}` },
+    { id: 'due', label: `К повтору · ${queue.length}` },
+    ...(['new', 'learning', 'learned'] as const).map((id) => ({ id, label: stages[id].filter })),
+  ]
   return (
     <>
-      <header className={styles.hero}>
-        <h1>Мой словарь</h1>
-        {cards.length === 0 ? (
-          <>
+      <header className={page.titleRow}>
+        <div className={page.head}>
+          <h1>Мой словарь</h1>
+          {cards.length === 0 ? (
             <p>Пока пусто. Слова появятся здесь после завершения уроков со словарём.</p>
-            <LearnLink to="/" className={styles.primary}>
-              К урокам
-            </LearnLink>
-          </>
+          ) : (
+            <p className={page.note}>
+              {cards.length} {pluralRu(cards.length, wordsForms)}
+              {queue.length > 0
+                ? ` · ${queue.length} ждут повторения сегодня`
+                : ' · на сегодня все слова повторены'}
+            </p>
+          )}
+        </div>
+        {cards.length === 0 ? (
+          <LearnLink to="/" className={styles.primary}>
+            К урокам
+          </LearnLink>
         ) : (
-          <>
-            <p>От твоей оценки зависит, когда карточка вернётся на повторение.</p>
-            <dl className={styles.stats}>
-              <div>
-                <dt>Слов в словаре</dt>
-                <dd>{cards.length}</dd>
-              </div>
-              <div>
-                <dt>К повторению</dt>
-                <dd>{queue.length}</dd>
-              </div>
-              <div>
-                <dt>Выучено</dt>
-                <dd>{cards.filter(([, card]) => card.interval >= 21).length}</dd>
-              </div>
-            </dl>
-            {queue.length > 0 ? (
-              <button
-                className={styles.primary}
-                type="button"
-                onClick={() => setIds(queue.map(([id]) => id))}
-              >
-                Повторить слова
-              </button>
-            ) : (
-              <p>На сегодня все слова повторены.</p>
-            )}
-          </>
+          queue.length > 0 && (
+            <button
+              className={styles.primary}
+              type="button"
+              onClick={() => setIds(queue.map(([id]) => id))}
+            >
+              Повторить слова
+              <span className={page.count} aria-hidden="true">
+                {queue.length}
+              </span>
+            </button>
+          )
         )}
       </header>
+      {cards.length > 0 && (
+        <dl className={page.stages}>
+          {(['new', 'learning', 'learned'] as const).map((stage) => (
+            <div key={stage} data-stage={stage}>
+              <dt>{stages[stage].filter}</dt>
+              <dd>{count(stage)}</dd>
+              <span
+                aria-hidden="true"
+                style={{ inlineSize: `${(count(stage) / cards.length) * 100}%` }}
+              />
+            </div>
+          ))}
+        </dl>
+      )}
       <AddWord />
       {cards.length > 0 && (
-        <section aria-labelledby="learn-vocab-words">
-          <h2 id="learn-vocab-words">Все слова</h2>
-          <ul className={styles.contents}>
-            {cards.map(([id, card]) => (
-              <li key={id} className={styles.word}>
-                <div>
-                  <h3 lang="en">
-                    {card.word} {card.ipa && <span className={styles.muted}>{card.ipa}</span>}
-                  </h3>
-                  <p>{card.translation}</p>
-                  {card.example && <p lang="en">{card.example}</p>}
-                  <p className={styles.muted}>
-                    {card.due <= today
-                      ? 'Пора повторить'
-                      : `Следующий повтор — ${displayDate(card.due)}`}
-                  </p>
-                </div>
-                <ListenButton
-                  text={card.word}
-                  language="en-US"
-                  accessibleLabel={`Прослушать ${card.word}`}
-                />
-              </li>
-            ))}
-          </ul>
+        <section className={page.section} aria-labelledby="learn-vocab-words">
+          <h2 id="learn-vocab-words" className={page.hidden}>
+            Все слова
+          </h2>
+          <div className={page.toolbar}>
+            {/* biome-ignore lint/a11y/useSemanticElements: группа переключателей, а не поля формы */}
+            <div role="group" aria-label="Какие слова показать" className={page.filters}>
+              {filters.map(({ id, label }) => (
+                <button
+                  key={id}
+                  type="button"
+                  aria-pressed={filter === id}
+                  onClick={() => setFilter(id)}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+            <label className={page.search}>
+              <span className={page.hidden}>Найти слово</span>
+              <input
+                type="search"
+                placeholder="Найти слово"
+                value={query}
+                onChange={(event) => setQuery(event.target.value)}
+              />
+            </label>
+          </div>
+          {shown.length === 0 ? (
+            <p className={page.note}>Таких слов нет.</p>
+          ) : (
+            <ul className={page.words}>
+              {shown.map(([id, card]) => {
+                const stage = stageOf(card)
+                return (
+                  <li key={id}>
+                    <div>
+                      <h3 lang="en">{card.word}</h3>
+                      {card.ipa && <p className={page.note}>{card.ipa}</p>}
+                    </div>
+                    <div>
+                      <p>{card.translation}</p>
+                      {card.example && (
+                        <p className={page.note} lang="en">
+                          {card.example}
+                        </p>
+                      )}
+                    </div>
+                    <p className={page.stage} data-level={stages[stage].level}>
+                      <span aria-hidden="true">
+                        <span />
+                        <span />
+                        <span />
+                      </span>
+                      {stages[stage].label}
+                    </p>
+                    <p className={page.due} data-now={card.due <= today || undefined}>
+                      {card.due <= today
+                        ? 'Пора повторить'
+                        : `Повтор ${displayDate(card.due, { day: 'numeric', month: 'short' })}`}
+                    </p>
+                    <div className={page.wordActions}>
+                      <ListenButton
+                        text={card.word}
+                        language="en-US"
+                        accessibleLabel={`Прослушать ${card.word}`}
+                        compact
+                      />
+                      <button
+                        type="button"
+                        className={page.remove}
+                        aria-label={`Удалить ${card.word}`}
+                        title="Удалить из словаря"
+                        onClick={() => {
+                          studentStore.update((state) => withoutWord(state, id))
+                          setRemoved({ key: id, card })
+                        }}
+                      >
+                        <Icon name="trash" size={18} />
+                      </button>
+                    </div>
+                  </li>
+                )
+              })}
+            </ul>
+          )}
         </section>
       )}
+      <Undo removed={removed} clear={clearRemoved} />
     </>
+  )
+}
+
+/** Слово удаляется сразу, без вопроса «вы уверены?»: вернуть его можно кнопкой здесь */
+function Undo({ removed, clear }: { removed?: { key: string; card: SrsCard }; clear: () => void }) {
+  useEffect(() => {
+    if (!removed) return
+    const timer = setTimeout(clear, 10_000)
+    return () => clearTimeout(timer)
+  }, [removed, clear])
+  return (
+    <div className={page.toastSlot} role="status">
+      {removed && (
+        <div className={page.toast}>
+          Слово «{removed.card.word}» удалено
+          <button
+            type="button"
+            onClick={() => {
+              studentStore.update((state) => restoreWord(state, removed.key, removed.card))
+              clear()
+            }}
+          >
+            Вернуть
+          </button>
+        </div>
+      )}
+    </div>
   )
 }
 
@@ -101,7 +234,8 @@ function AddWord() {
   const [status, setStatus] = useState('')
   return (
     <form
-      className={styles.panel}
+      className={page.addWord}
+      aria-labelledby="learn-add-word"
       onSubmit={(event) => {
         event.preventDefault()
         const form = event.currentTarget
@@ -122,15 +256,17 @@ function AddWord() {
         setStatus(added ? 'Слово добавлено.' : 'Это слово с таким переводом уже есть.')
       }}
     >
-      <h2>Добавить слово</h2>
-      <div className={styles.fields}>
-        <FloatingInput label="Слово или фраза" name="word" required />
-        <FloatingInput label="Перевод" name="translation" required />
-      </div>
-      <button className={styles.button} type="submit">
-        Добавить
+      <h2 id="learn-add-word" className={page.hidden}>
+        Добавить слово
+      </h2>
+      <FloatingInput label="Слово или фраза" name="word" required />
+      <FloatingInput label="Перевод" name="translation" required />
+      <button className={styles.primary} type="submit">
+        <Icon name="plus" size={16} /> Добавить
       </button>
-      <p role="status">{status}</p>
+      <p role="status" className={page.status}>
+        {status}
+      </p>
     </form>
   )
 }

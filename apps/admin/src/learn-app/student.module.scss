@@ -1,0 +1,683 @@
+@use "@averra/ui" as ui;
+
+// «Прогресс» и «Словарь». Цвета только из темы сайта: акцент, поверхность, текст, граница.
+
+.hidden {
+  position: absolute;
+  inline-size: 1px;
+  block-size: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.head {
+  display: grid;
+  gap: var(--space-2);
+
+  h1 {
+    font-size: clamp(2.25rem, 5vw, 3rem);
+    letter-spacing: -0.02em;
+    line-height: 1.05;
+  }
+}
+
+.eyebrow, .label {
+  color: var(--color-muted);
+  font-size: var(--text-sm);
+  font-weight: 700;
+}
+
+.eyebrow {
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.note, .status {
+  color: var(--color-muted);
+  font-size: var(--text-sm);
+}
+
+.status:empty { display: none; }
+
+.big {
+  font-family: var(--font-heading);
+  font-size: var(--text-3xl);
+  font-weight: var(--font-heading-weight);
+  line-height: 1.1;
+}
+
+.card, .totals, .goal {
+  padding: var(--space-6);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  background: var(--color-surface);
+}
+
+.card {
+  display: grid;
+  align-content: start;
+  gap: var(--space-4);
+}
+
+.section {
+  display: grid;
+  gap: var(--space-4);
+}
+
+.sectionHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-1) var(--space-4);
+}
+
+// ── Прогресс: сегодня ───────────────────────────────────────────────────────────────────────
+
+.today {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr));
+  gap: var(--space-4);
+}
+
+.goal {
+  --color-focus-ring: var(--learn-inverse-focus);
+
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-6);
+  border-color: var(--color-accent);
+  color: var(--color-on-accent);
+  background: var(--color-accent);
+
+  h2 { font-size: var(--text-xl); }
+}
+
+.ring {
+  flex: none;
+  inline-size: 8rem;
+  block-size: 8rem;
+
+  circle {
+    fill: none;
+    stroke-width: 12;
+  }
+}
+
+.ringTrack { stroke: color-mix(in srgb, currentcolor 18%, transparent); }
+
+.ringValue {
+  stroke: currentcolor;
+  stroke-linecap: round;
+}
+
+.ringNumber {
+  fill: currentcolor;
+  font-family: var(--font-heading);
+  font-size: 2.1rem;
+  font-weight: var(--font-heading-weight);
+}
+
+.ringCaption {
+  fill: currentcolor;
+  font-size: 0.8rem;
+  opacity: 0.8;
+}
+
+.goalText {
+  display: grid;
+  flex: 1 1 10rem;
+  gap: var(--space-2);
+}
+
+.goalEdit {
+  summary {
+    display: inline-flex;
+    min-block-size: 2.75rem;
+    align-items: center;
+    cursor: pointer;
+    font-weight: 650;
+    text-decoration: underline;
+    text-underline-offset: 0.2em;
+  }
+
+  // Форма цели внутри тёмной карточки: поле и кнопка на её цветах.
+  form { margin-block-start: var(--space-2); }
+
+  button {
+    border-color: currentcolor;
+    color: inherit;
+    background: transparent;
+  }
+}
+
+.streakHead {
+  display: flex;
+  justify-content: space-between;
+  align-items: start;
+  gap: var(--space-3);
+  color: var(--learn-accent-ink);
+}
+
+.streakDays {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: var(--space-1);
+  padding: 0;
+  color: var(--color-muted);
+  font-size: var(--text-sm);
+  list-style: none;
+  text-align: center;
+
+  li > span:first-child {
+    display: block;
+    block-size: 0.5rem;
+    margin-block-end: var(--space-1);
+    border-radius: 2px;
+    background: var(--color-border);
+  }
+
+  li[data-studied] > span:first-child { background: var(--color-accent); }
+
+  // Сегодня ещё не занимались: штриховка, а не просто другой цвет.
+  li[aria-current]:not([data-studied]) > span:first-child {
+    background: repeating-linear-gradient(
+      135deg,
+      var(--color-accent) 0 2px,
+      var(--color-border) 2px 5px
+    );
+  }
+
+  li[aria-current] {
+    color: var(--color-text);
+    font-weight: 700;
+  }
+}
+
+.totals {
+  display: grid;
+  align-content: center;
+  padding-block: var(--space-2);
+
+  > div {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: var(--space-2);
+    padding-block: var(--space-3);
+  }
+
+  > div + div { border-block-start: 1px solid var(--color-border); }
+
+  dt {
+    color: var(--color-muted);
+    font-size: var(--text-sm);
+    font-weight: 600;
+  }
+
+  dd {
+    font-family: var(--font-heading);
+    font-size: var(--text-2xl);
+    font-weight: var(--font-heading-weight);
+  }
+}
+
+// ── Прогресс: неделя ────────────────────────────────────────────────────────────────────────
+
+.week {
+  // Высоту пунктира цели страница задаёт по данным; без неё он у верхнего края.
+  --goal: 100%;
+
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: var(--space-2);
+  padding: 0;
+  color: var(--color-muted);
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
+  list-style: none;
+  text-align: center;
+
+  li {
+    display: grid;
+    gap: var(--space-2);
+  }
+
+  li[data-month-start] { border-inline-start: 1px dashed var(--color-muted); }
+
+  li[aria-current] {
+    color: var(--color-text);
+    font-weight: 700;
+  }
+
+  // На телефоне «пн 30» иначе переносится и ряд подписей скачет.
+  li > span:last-child {
+    white-space: nowrap;
+
+    @include ui.breakpoint-down(small) { font-size: 0.75rem; }
+  }
+}
+
+.bar {
+  position: relative;
+  display: flex;
+  block-size: 9rem;
+  justify-content: center;
+  align-items: end;
+  border-block-end: 1px solid var(--color-border);
+
+  // Пунктир дневной цели: у каждого дня свой отрезок на одной высоте.
+  &::after {
+    position: absolute;
+    inset-inline: calc(-1 * var(--space-1));
+    inset-block-end: var(--goal);
+    border-block-start: 1.5px dashed var(--color-muted);
+    content: "";
+  }
+
+  > span {
+    position: relative;
+    inline-size: min(100%, 4.5rem);
+    min-block-size: 2px;
+    border-radius: 4px 4px 0 0;
+    background: color-mix(in srgb, var(--color-accent) 45%, var(--color-surface));
+  }
+
+  [aria-current] & > span { background: var(--color-accent); }
+
+  strong {
+    position: absolute;
+    inset-block-end: 100%;
+    inset-inline: 0;
+    padding-block-end: var(--space-1);
+    color: var(--color-text);
+    font-weight: 650;
+  }
+}
+
+// ── Прогресс: достижения ────────────────────────────────────────────────────────────────────
+
+.badges {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 12.5rem), 1fr));
+  gap: var(--space-3);
+  padding: 0;
+  list-style: none;
+
+  li {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+    padding: var(--space-5, 1.25rem);
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius);
+  }
+
+  li[data-earned] { background: var(--color-surface); }
+
+  h3 {
+    margin-block-start: var(--space-2);
+    font-size: var(--text-lg);
+    line-height: 1.2;
+  }
+
+  p {
+    color: var(--color-muted);
+    font-size: var(--text-sm);
+  }
+}
+
+.badgeHead {
+  display: flex;
+  justify-content: space-between;
+  align-items: start;
+  gap: var(--space-2);
+}
+
+.badgeIcon {
+  display: grid;
+  inline-size: 3rem;
+  block-size: 3rem;
+  flex: none;
+  place-items: center;
+  border-radius: 50%;
+  color: var(--color-muted);
+  background: color-mix(in srgb, var(--color-text) 8%, var(--color-background));
+
+  [data-earned] & {
+    color: var(--color-on-accent);
+    background: var(--color-accent);
+  }
+}
+
+.badgeState {
+  color: var(--color-muted);
+  font-size: 0.75rem;
+  font-weight: 700;
+  text-align: end;
+
+  [data-earned] & { color: var(--learn-accent-ink); }
+}
+
+.badgeMeter {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin-block-start: auto;
+  color: var(--color-muted);
+  font-size: 0.75rem;
+  font-variant-numeric: tabular-nums;
+
+  progress {
+    flex: 1;
+    block-size: 0.25rem;
+    overflow: hidden;
+    appearance: none;
+    border: 0;
+    border-radius: 2px;
+    color: var(--color-accent);
+    background: var(--color-border);
+
+    &::-webkit-progress-bar { background: var(--color-border); }
+    &::-webkit-progress-value { background: var(--color-accent); }
+    &::-moz-progress-bar { background: var(--color-accent); }
+  }
+}
+
+.backup {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--space-4);
+  padding-block-start: var(--space-6);
+  border-block-start: 1px solid var(--color-border);
+
+  h2 { font-size: var(--text-lg); }
+
+  > div:first-child { max-inline-size: 36rem; }
+
+  .status { flex-basis: 100%; }
+}
+
+.fileButton {
+  position: relative;
+  display: inline-flex;
+  min-block-size: 2.75rem;
+  align-items: center;
+  padding: var(--space-2) var(--space-4);
+  border: 1px dashed var(--color-muted);
+  border-radius: var(--radius-control);
+  cursor: pointer;
+  font-weight: 650;
+
+  input {
+    position: absolute;
+    inset: 0;
+    opacity: 0;
+    cursor: pointer;
+  }
+
+  &:focus-within { @include ui.focus-ring; }
+}
+
+// ── Словарь ─────────────────────────────────────────────────────────────────────────────────
+
+.titleRow {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: end;
+  gap: var(--space-4);
+}
+
+.count {
+  padding: 0 var(--space-2);
+  border-radius: 4px;
+  color: var(--color-accent);
+  background: var(--color-on-accent);
+  font-size: var(--text-sm);
+  font-weight: 750;
+}
+
+.stages {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr));
+  gap: var(--space-3);
+
+  > div {
+    display: grid;
+    gap: var(--space-1);
+    padding: var(--space-4) var(--space-5, 1.25rem);
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius);
+    background: var(--color-surface);
+  }
+
+  dt {
+    color: var(--color-muted);
+    font-size: var(--text-sm);
+    font-weight: 600;
+  }
+
+  dd {
+    font-family: var(--font-heading);
+    font-size: var(--text-2xl);
+    font-weight: var(--font-heading-weight);
+  }
+
+  > div > span {
+    min-inline-size: 2px;
+    block-size: 0.25rem;
+    border-radius: 2px;
+    background: var(--color-accent);
+  }
+
+  [data-stage="new"] > span { background: var(--color-focus); }
+
+  [data-stage="learning"] > span {
+    background: color-mix(in srgb, var(--color-accent) 45%, var(--color-surface));
+  }
+}
+
+.addWord {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  background: var(--color-surface);
+
+  > :not(button, p, h2) { flex: 1 1 15rem; }
+  .status { flex-basis: 100%; }
+}
+
+.toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+
+  button {
+    min-block-size: 2.75rem;
+    padding: var(--space-1) var(--space-3);
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-control);
+    color: var(--color-text);
+    background: transparent;
+    cursor: pointer;
+    font: inherit;
+    font-size: var(--text-sm);
+    font-weight: 600;
+
+    &:hover { background: var(--learn-wash); }
+  }
+
+  // Выбранный фильтр: заливка и жирный текст.
+  [aria-pressed="true"] {
+    border-color: var(--color-text);
+    color: var(--color-background);
+    background: var(--color-text);
+    font-weight: 750;
+
+    &:hover { background: var(--color-text); }
+  }
+}
+
+.search {
+  flex: 0 1 16rem;
+
+  input { inline-size: 100%; }
+}
+
+.words {
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  background: var(--color-surface);
+  list-style: none;
+
+  li {
+    display: grid;
+    grid-template-columns: minmax(0, 1.2fr) minmax(0, 1.2fr) 8.5rem 9rem auto;
+    align-items: center;
+    gap: var(--space-2) var(--space-4);
+    padding: var(--space-3) var(--space-5, 1.25rem);
+
+    &:hover { background: var(--learn-wash); }
+
+    @include ui.breakpoint-down(medium) {
+      grid-template-columns: minmax(0, 1fr) auto;
+
+      > :nth-child(2), > .stage, > .due { grid-column: 1; }
+
+      > .wordActions {
+        grid-row: 1;
+        grid-column: 2;
+      }
+    }
+  }
+
+  li + li { border-block-start: 1px solid var(--color-border); }
+
+  h3 {
+    font-size: var(--text-lg);
+    line-height: 1.25;
+  }
+}
+
+.stage {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: var(--text-sm);
+  font-weight: 600;
+
+  > span {
+    display: flex;
+    gap: 3px;
+  }
+
+  > span > span {
+    inline-size: 0.875rem;
+    block-size: 0.375rem;
+    border-radius: 2px;
+    background: var(--color-border);
+  }
+
+  &[data-level="1"] > span > span:nth-child(-n + 1),
+  &[data-level="2"] > span > span:nth-child(-n + 2),
+  &[data-level="3"] > span > span { background: var(--color-accent); }
+}
+
+.due {
+  color: var(--color-muted);
+  font-size: var(--text-sm);
+
+  &[data-now] {
+    color: var(--learn-note-ink);
+    font-weight: 700;
+  }
+}
+
+.wordActions {
+  display: flex;
+  justify-content: end;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+// Удаление появляется при наведении на строку или фокусе в ней; на сенсорных экранах видно всегда.
+.remove {
+  display: grid;
+  inline-size: 2.75rem;
+  block-size: 2.75rem;
+  place-items: center;
+  border: 0;
+  border-radius: var(--radius-control);
+  color: var(--learn-note-ink);
+  background: transparent;
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity 0.15s;
+
+  li:hover &, li:focus-within & { opacity: 1; }
+  &:hover { background: var(--learn-wash); }
+
+  @media (hover: none) { opacity: 1; }
+}
+
+.toastSlot {
+  position: fixed;
+  z-index: 6;
+  inset-block-end: calc(var(--space-6) + env(safe-area-inset-bottom));
+  inset-inline: 0;
+  display: flex;
+  justify-content: center;
+  pointer-events: none;
+
+  @include ui.breakpoint-down(small) {
+    inset-block-end: calc(4.5rem + env(safe-area-inset-bottom));
+  }
+}
+
+.toast {
+  --color-focus-ring: var(--color-background);
+
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-2) var(--space-2) var(--space-2) var(--space-4);
+  border-radius: var(--radius);
+  color: var(--color-background);
+  background: var(--color-text);
+  box-shadow: 0 0.5rem 1.5rem color-mix(in srgb, var(--color-text) 25%, transparent);
+  pointer-events: auto;
+
+  button {
+    min-block-size: 2.75rem;
+    padding: var(--space-1) var(--space-3);
+    border: 0;
+    border-radius: var(--radius-control);
+    color: inherit;
+    background: transparent;
+    cursor: pointer;
+    font: inherit;
+    font-weight: 750;
+    text-decoration: underline;
+    text-underline-offset: 0.2em;
+  }
+}

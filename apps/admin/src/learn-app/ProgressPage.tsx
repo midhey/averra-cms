@@ -1,6 +1,8 @@
+import { pluralRu } from '@averra/schema'
 import { useQuery } from '@tanstack/react-query'
-import { type ChangeEvent, useState } from 'react'
+import { type ChangeEvent, type CSSProperties, useState } from 'react'
 import { Skeleton, SkeletonBar } from '../ui/Skeleton'
+import { AchievementIconSvg } from './achievement-icons'
 import { LearnVersionError, learnQueries } from './api'
 import { addDays, dayKey, displayDate } from './dates'
 import { downloadFile } from './download'
@@ -17,9 +19,13 @@ import {
   xp,
 } from './progress'
 import { DailyGoal, exportState, importState, type StudentState } from './state-schema'
+import page from './student.module.scss'
 import { studentStore, useStudent } from './student-store'
 import { useProfileLoading } from './sync'
-import { CabinetUpdate, Meter, usePageTitle } from './View'
+import { CabinetUpdate, usePageTitle } from './View'
+
+const days = ['день', 'дня', 'дней'] as const
+const daysText = (count: number) => `${count} ${pluralRu(count, days)}`
 
 export function ProgressPage() {
   usePageTitle('Мой прогресс')
@@ -39,9 +45,16 @@ export function ProgressPage() {
   if (profileLoading && !hasSnapshot) return <StudentDataSkeleton view="progress" />
   return (
     <>
-      <header className={styles.hero}>
+      <header className={page.head}>
+        <p className={page.eyebrow}>
+          {displayDate(today, { weekday: 'long', day: 'numeric', month: 'long' })}
+        </p>
         <h1>Мой прогресс</h1>
-        <dl className={styles.stats}>
+      </header>
+      <section className={page.today} aria-label="Сегодня">
+        <GoalCard done={todayXp} goal={state.dailyGoal} />
+        <StreakCard state={state} today={today} />
+        <dl className={page.totals}>
           <div>
             <dt>Всего опыта</dt>
             <dd>{state.xp} XP</dd>
@@ -50,71 +63,140 @@ export function ProgressPage() {
             <dt>Пройдено уроков</dt>
             <dd>{passed}</dd>
           </div>
-          <div>
-            <dt>Серия занятий</dt>
-            <dd>{liveStreak(state, today)} дн.</dd>
-          </div>
-          <div>
-            <dt>Лучшая серия</dt>
-            <dd>{state.streak.best} дн.</dd>
-          </div>
+          {features.vocabulary && (
+            <div>
+              <dt>Слов в словаре</dt>
+              <dd>{Object.keys(state.vocab).length}</dd>
+            </div>
+          )}
         </dl>
-      </header>
-      <section className={styles.panel} aria-labelledby="learn-daily-goal">
-        <h2 id="learn-daily-goal">Дневная цель</h2>
-        <Meter done={todayXp} total={state.dailyGoal} label="Опыт за сегодня" />
-        <p className={styles.xpRules}>
+      </section>
+      <section className={page.card} aria-labelledby="learn-week">
+        <ActivityWeek today={today} activity={state.activity} goal={state.dailyGoal} />
+        <p className={page.note}>
           XP — очки за занятия. За первое завершение урока — {xp.lesson}, за повторное — {xp.replay}
           , за каждый верный ответ — {xp.exercise}, за результат 100% — ещё {xp.perfect}.
           {features.placement && ` За тест уровня — ${xp.test}.`}
           {features.vocabulary && ` За повтор карточки — ${xp.review}.`}
         </p>
-        {todayXp >= state.dailyGoal && <p>Цель на сегодня выполнена.</p>}
-        <GoalForm key={state.dailyGoal} goal={state.dailyGoal} />
-        <ActivityWeek today={today} activity={state.activity} />
       </section>
       <CourseResults />
-      <section aria-labelledby="learn-achievements">
-        <h2 id="learn-achievements">Достижения</h2>
-        <ul className={styles.achievements}>
-          {achievements
-            .filter(({ id, feature }) => !feature || features[feature] || state.achievements[id])
-            .map(({ id, title, description }) => {
-              const earned = state.achievements[id]
-              return (
-                <li key={id} className={styles.panel}>
-                  <h3>{title}</h3>
-                  <p>{description}</p>
-                  <p className={styles.muted}>
-                    {earned ? `Получено ${displayDate(earned)}` : 'Впереди'}
-                  </p>
-                </li>
-              )
-            })}
-        </ul>
+      <section className={page.section} aria-labelledby="learn-achievements">
+        <Achievements state={state} features={features} />
       </section>
       <Backup />
     </>
   )
 }
 
-function ActivityWeek({ today, activity }: { today: string; activity: StudentState['activity'] }) {
+function GoalCard({ done, goal }: { done: number; goal: number }) {
+  const radius = 54
+  const length = 2 * Math.PI * radius
+  const share = Math.min(done / Math.max(1, goal), 1)
+  return (
+    <div className={page.goal}>
+      <svg
+        className={page.ring}
+        viewBox="0 0 132 132"
+        role="img"
+        aria-label={`Опыт за сегодня: ${done} из ${goal} XP`}
+      >
+        <circle className={page.ringTrack} cx="66" cy="66" r={radius} />
+        {done > 0 && (
+          <circle
+            className={page.ringValue}
+            cx="66"
+            cy="66"
+            r={radius}
+            strokeDasharray={`${share * length} ${length}`}
+            transform="rotate(-90 66 66)"
+          />
+        )}
+        <text x="66" y="68" textAnchor="middle" className={page.ringNumber}>
+          {done}
+        </text>
+        <text x="66" y="90" textAnchor="middle" className={page.ringCaption}>
+          из {goal} XP
+        </text>
+      </svg>
+      <div className={page.goalText}>
+        <h2 id="learn-daily-goal">Дневная цель</h2>
+        <p>{done >= goal ? 'Цель на сегодня выполнена.' : `Ещё ${goal - done} XP до цели.`}</p>
+        <details className={page.goalEdit}>
+          <summary>Изменить цель</summary>
+          <GoalForm key={goal} goal={goal} />
+        </details>
+      </div>
+    </div>
+  )
+}
+
+function StreakCard({ state, today }: { state: StudentState; today: string }) {
+  const current = liveStreak(state, today)
+  const start = addDays(today, -6)
+  const week = Array.from({ length: 7 }, (_, index) => addDays(start, index))
+  return (
+    <div className={page.card}>
+      <div className={page.streakHead}>
+        <div>
+          <p className={page.label}>Серия занятий</p>
+          <p className={page.big}>{daysText(current)}</p>
+        </div>
+        <AchievementIconSvg name="flame" size={36} />
+      </div>
+      <ol className={page.streakDays} aria-label="Занятия за неделю">
+        {week.map((date) => {
+          const studied = (state.activity[date] ?? 0) > 0
+          return (
+            <li
+              key={date}
+              data-studied={studied || undefined}
+              aria-current={date === today ? 'date' : undefined}
+            >
+              <span aria-hidden="true" />
+              {displayDate(date, { weekday: 'short' })}
+              <span className={page.hidden}>{studied ? ' — занимались' : ' — без занятий'}</span>
+            </li>
+          )
+        })}
+      </ol>
+      <p className={page.note}>Лучшая серия — {daysText(state.streak.best)}.</p>
+    </div>
+  )
+}
+
+function ActivityWeek({
+  today,
+  activity,
+  goal,
+}: {
+  today: string
+  activity: StudentState['activity']
+  goal: number
+}) {
   const start = addDays(today, -6)
   const week = Array.from({ length: 7 }, (_, index) => {
     const date = addDays(start, index)
     return { date, amount: activity[date] ?? 0 }
   })
-  const maximum = Math.max(1, ...week.map(({ amount }) => amount))
+  // Шкала не ниже цели, чтобы пунктир цели всегда был внутри графика.
+  const maximum = Math.max(1, goal, ...week.map(({ amount }) => amount))
+  const total = week.reduce((sum, { amount }) => sum + amount, 0)
   const short = { day: 'numeric', month: 'short' } as const
   return (
-    <div className={styles.weekBlock}>
-      <div className={styles.weekHeading}>
-        <h3>Последние 7 дней</h3>
-        <span className={styles.muted}>
-          {displayDate(start, short)} – {displayDate(today, short)}
-        </span>
+    <>
+      <div className={page.sectionHead}>
+        <h2 id="learn-week">Последние 7 дней</h2>
+        <p className={page.note}>
+          {total} XP · {displayDate(start, short)} – {displayDate(today, short)} · пунктир — дневная
+          цель
+        </p>
       </div>
-      <ul className={styles.week} aria-label="Опыт по дням, XP">
+      <ul
+        className={page.week}
+        aria-label="Опыт по дням, XP"
+        style={{ '--goal': `${(goal / maximum) * 100}%` } as CSSProperties}
+      >
         {week.map(({ date, amount }, index) => (
           <li
             key={date}
@@ -122,16 +204,73 @@ function ActivityWeek({ today, activity }: { today: string; activity: StudentSta
             aria-label={`${displayDate(date, { weekday: 'long' })}, ${displayDate(date)}, ${amount} XP`}
             data-month-start={(index > 0 && date.endsWith('-01')) || undefined}
           >
-            <span className={styles.weekTrack} aria-hidden="true">
-              <span style={{ blockSize: `${(amount / maximum) * 100}%` }} />
+            <span className={page.bar} aria-hidden="true">
+              <span style={{ blockSize: `${(amount / maximum) * 100}%` }}>
+                <strong>{amount}</strong>
+              </span>
             </span>
-            <span>{displayDate(date, { weekday: 'short' })}</span>
-            <time dateTime={date}>{Number(date.slice(-2))}</time>
-            <strong>{amount}</strong>
+            <span aria-hidden="true">
+              {displayDate(date, { weekday: 'short' })}{' '}
+              <time dateTime={date}>{Number(date.slice(-2))}</time>
+            </span>
           </li>
         ))}
       </ul>
-    </div>
+    </>
+  )
+}
+
+function Achievements({
+  state,
+  features,
+}: {
+  state: StudentState
+  features: Record<'vocabulary' | 'placement' | 'levels', boolean | undefined>
+}) {
+  const shown = achievements.filter(
+    ({ id, feature }) => !feature || features[feature] || state.achievements[id],
+  )
+  const open = shown.filter(({ id }) => state.achievements[id]).length
+  return (
+    <>
+      <div className={page.sectionHead}>
+        <h2 id="learn-achievements">Достижения</h2>
+        <p className={page.note}>
+          Открыто {open} из {shown.length}
+        </p>
+      </div>
+      <ul className={page.badges}>
+        {shown.map(({ id, title, description, icon, progress }) => {
+          const earned = state.achievements[id]
+          const step = earned ? undefined : progress?.(state)
+          const done = step && Math.min(step.done, step.total)
+          return (
+            <li key={id} data-earned={earned ? true : undefined}>
+              <div className={page.badgeHead}>
+                <span className={page.badgeIcon}>
+                  <AchievementIconSvg name={icon} />
+                </span>
+                <span className={page.badgeState}>
+                  {earned
+                    ? `Получено ${displayDate(earned, { day: 'numeric', month: 'long' })}`
+                    : 'Впереди'}
+                </span>
+              </div>
+              <h3>{title}</h3>
+              <p>{description}</p>
+              {step && (
+                <div className={page.badgeMeter}>
+                  <progress value={done} max={step.total} aria-label={`${title}: выполнено`} />
+                  <span>
+                    {done} / {step.total}
+                  </span>
+                </div>
+              )}
+            </li>
+          )
+        })}
+      </ul>
+    </>
   )
 }
 
@@ -246,13 +385,15 @@ function Backup() {
   }
 
   return (
-    <section className={styles.panel} aria-labelledby="learn-backup">
-      <h2 id="learn-backup">Резервная копия</h2>
-      <p>
-        {studentId
-          ? 'Копия содержит учебные данные из этого браузера. Полный экспорт доступен в аккаунте.'
-          : 'Учебные данные хранятся в этом браузере. Скачай копию, чтобы перенести их на другое устройство.'}
-      </p>
+    <section className={page.backup} aria-labelledby="learn-backup">
+      <div>
+        <h2 id="learn-backup">Резервная копия</h2>
+        <p className={page.note}>
+          {studentId
+            ? 'Копия содержит учебные данные из этого браузера. Полный экспорт доступен в аккаунте.'
+            : 'Учебные данные хранятся в этом браузере. Скачай копию, чтобы перенести их на другое устройство.'}
+        </p>
+      </div>
       <div className={styles.row}>
         <button
           className={styles.button}
@@ -269,8 +410,9 @@ function Backup() {
           Скачать прогресс
         </button>
         {!studentId && (
-          <label className={styles.field}>
-            Выбрать JSON{' '}
+          // Поле файла спрятано в подписи-кнопке: системная «Выберите файл» выбивалась из дизайна.
+          <label className={page.fileButton}>
+            Загрузить из файла
             <input
               type="file"
               accept="application/json,.json"
@@ -304,7 +446,9 @@ function Backup() {
           </button>
         </div>
       )}
-      <p role="status">{status}</p>
+      <p role="status" className={page.status}>
+        {status}
+      </p>
     </section>
   )
 }
