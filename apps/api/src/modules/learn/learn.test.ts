@@ -321,6 +321,7 @@ describe('чтение Learn', () => {
       brand: { text: 'Демо: ремонт квартир', mark: '', logoUrl: null },
       theme,
       siteUrl: 'https://example.test',
+      stickyHeader: true,
       contacts: {
         phone: '+7 900 123-45-67',
         email: 'info@example.test',

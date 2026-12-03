@@ -55,6 +55,7 @@ export function learnAppRoutes(
       settings,
       main,
       logo,
+      header,
       brand: {
         logoUrl: logo ? `/api/learn/app/logo/${logo}` : null,
         text: (header && header.brand !== 'image' && header.logoText) || site.name,
@@ -66,13 +67,14 @@ export function learnAppRoutes(
   async function publicTheme() {
     const site = await sites.installationSite()
     if (!site) return undefined
-    const { settings, main, brand } = await siteBrand(site)
+    const { settings, main, brand, header } = await siteBrand(site)
     const { phone, email, address, socials } = footerContacts(settings.organization)
     return {
       name: site.name,
       brand,
       theme: publishedTheme(site),
       siteUrl: effectiveSiteUrl(settings, siteUrl),
+      stickyHeader: header?.sticky ?? true,
       contacts: main?.published
         ? { phone, email, address, socials: socialLinks([...new Set(socials)]) }
         : null,

@@ -1,4 +1,4 @@
-import { telHref } from '@averra/schema'
+import { type LearnCabinetTheme, telHref } from '@averra/schema'
 import { learnBrowserColor, learnNeutralCss } from '@averra/tokens/learn-theme'
 import { useQuery } from '@tanstack/react-query'
 import { Outlet, useMatchRoute } from '@tanstack/react-router'
@@ -15,19 +15,58 @@ import { studentStore, useStudent } from './student-store'
 import { LearnProfile, useLearnSync } from './sync'
 import { CabinetUpdate } from './View'
 
-function Brand({ text, mark, logo }: { text: string; mark?: string; logo?: string | null }) {
+// Знак сайта («V» в плашке) кабинет не рисует: рядом с названием он выглядит заглушкой.
+// Есть картинка логотипа — показываем её, иначе название шрифтом заголовков.
+function Brand({ text, logo }: { text: string; logo?: string | null }) {
   const [failed, setFailed] = useState(false)
   return (
     <LearnLink to="/" className={styles.brand}>
-      {logo && !failed ? (
+      {logo && !failed && (
         <img className={styles.brandImage} src={logo} alt="" onError={() => setFailed(true)} />
-      ) : (
-        <span className={styles.brandMark} aria-hidden="true">
-          {mark || Array.from(text)[0]?.toLocaleUpperCase('ru')}
-        </span>
       )}
       <span className={styles.brandName}>{text}</span>
     </LearnLink>
+  )
+}
+
+/** Контакты в подвале — значками: звонок, почта, соцсети. Номер и адрес слышит диктор */
+function ContactIcons({ contacts }: { contacts: NonNullable<LearnCabinetTheme['contacts']> }) {
+  const links = [
+    contacts.phone && {
+      href: telHref(contacts.phone),
+      label: `Позвонить: ${contacts.phone}`,
+      icon: <Icon name="phone" size={20} />,
+    },
+    contacts.email && {
+      href: `mailto:${contacts.email}`,
+      label: `Написать на почту: ${contacts.email}`,
+      icon: <Icon name="mail" size={20} />,
+    },
+    ...contacts.socials.map(({ href, label, short }) => ({
+      href,
+      label,
+      icon:
+        label === 'Telegram' ? (
+          <Icon name="send" size={20} />
+        ) : (
+          <span className={styles.socialShort} aria-hidden="true">
+            {short ?? label.slice(0, 2)}
+          </span>
+        ),
+    })),
+  ].filter((link) => typeof link === 'object')
+  if (links.length === 0) return null
+  return (
+    // biome-ignore lint/a11y/noRedundantRoles: Safari без маркеров списка теряет роль list
+    <ul role="list" className={styles.contactIcons} aria-label="Контакты">
+      {links.map(({ href, label, icon }) => (
+        <li key={href}>
+          <a href={href} aria-label={label} title={label}>
+            {icon}
+          </a>
+        </li>
+      ))}
+    </ul>
   )
 }
 
@@ -70,13 +109,12 @@ export function LearnLayout() {
       <a className={styles.skipLink} href="#learn-content">
         Перейти к содержанию
       </a>
-      <header className={styles.header}>
+      <header className={styles.header} data-sticky={data?.stickyHeader !== false || undefined}>
         <div className={styles.headerInner}>
           {data ? (
             <Brand
               key={data.brand?.logoUrl ?? ''}
               text={data.brand?.text ?? data.name}
-              mark={data.brand?.mark}
               logo={data.brand?.logoUrl}
             />
           ) : (
@@ -160,28 +198,28 @@ export function LearnLayout() {
           <Outlet />
         </LearnProfile.Provider>
       </main>
-      {(data?.siteUrl || contacts || data?.account?.policyUrl) && (
-        <footer className={styles.contacts}>
-          {contacts && (
-            <address className={styles.row} aria-label="Контакты">
-              {contacts.phone && <a href={telHref(contacts.phone)}>{contacts.phone}</a>}
-              {contacts.email && <a href={`mailto:${contacts.email}`}>{contacts.email}</a>}
-              {contacts.address && <span>{contacts.address}</span>}
-              {contacts.socials.map(({ href, label }) => (
-                <a key={href} href={href}>
-                  {label}
-                </a>
-              ))}
-            </address>
-          )}
-          {data?.siteUrl && (
-            <a href={data.siteUrl} className={styles.footerSite}>
-              На сайт <Icon name="external" size={15} />
-            </a>
-          )}
-          {data?.account?.policyUrl && (
-            <a href={data.account.policyUrl}>Политика конфиденциальности</a>
-          )}
+      {data && (
+        <footer className={styles.footer}>
+          <div className={styles.footerInner}>
+            <div className={styles.footerBrand}>
+              <p>{data.brand?.text ?? data.name}</p>
+              {contacts?.address && <address>{contacts.address}</address>}
+            </div>
+            {contacts && <ContactIcons contacts={contacts} />}
+          </div>
+          <div className={styles.footerLegal}>
+            <span>
+              © {new Date().getFullYear()} {data.name}
+            </span>
+            {data.siteUrl && (
+              <a href={data.siteUrl} className={styles.footerSite}>
+                На сайт <Icon name="external" size={15} />
+              </a>
+            )}
+            {data.account?.policyUrl && (
+              <a href={data.account.policyUrl}>Политика конфиденциальности</a>
+            )}
+          </div>
         </footer>
       )}
     </div>
