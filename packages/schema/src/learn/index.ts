@@ -3,6 +3,7 @@ import { Uuid } from '../id'
 import { LearnKey } from './common'
 import { LearnPaymentParams, LearnProductParams } from './sales'
 
+export * from './achievements'
 export * from './answers'
 export * from './authoring'
 export * from './authoring-units'

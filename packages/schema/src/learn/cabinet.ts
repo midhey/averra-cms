@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import { Uuid } from '../id'
 import { Theme } from '../theme'
+import { LearnAchievementIcons } from './achievements'
 import { LearnAccess, LearnKey } from './common'
 import { LearnCourseOutline, LearnLessonContent } from './course'
 import { LearnPlacementBank } from './placement'
@@ -14,6 +15,8 @@ export const LearnCabinetTheme = z.object({
   siteUrl: z.string().nullable().optional(),
   // Галочка «Липкая шапка» сайта; в прежних офлайн-копиях её нет, тогда шапка липкая.
   stickyHeader: z.boolean().optional(),
+  // В прежних офлайн-копиях значки определяет сам кабинет.
+  achievementIcons: LearnAchievementIcons.optional(),
   contacts: z
     .object({
       phone: z.string(),

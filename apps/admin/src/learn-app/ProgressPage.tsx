@@ -1,8 +1,8 @@
-import { pluralRu } from '@averra/schema'
+import { type LearnAchievementIcons, pluralRu } from '@averra/schema'
 import { useQuery } from '@tanstack/react-query'
 import { type ChangeEvent, type CSSProperties, useState } from 'react'
+import { AchievementIcon } from '../ui/AchievementIcon'
 import { Skeleton, SkeletonBar } from '../ui/Skeleton'
-import { AchievementIconSvg } from './achievement-icons'
 import { LearnVersionError, learnQueries } from './api'
 import { addDays, dayKey, displayDate } from './dates'
 import { downloadFile } from './download'
@@ -31,6 +31,7 @@ export function ProgressPage() {
   usePageTitle('Мой прогресс')
   const { state, hasSnapshot } = useStudent()
   const { data: courses } = useQuery(learnQueries.courses)
+  const { data: site } = useQuery(learnQueries.theme)
   const features = {
     vocabulary: courses?.some(courseHasVocabulary),
     placement: courses?.some(({ hasPlacement }) => hasPlacement),
@@ -82,7 +83,7 @@ export function ProgressPage() {
       </section>
       <CourseResults />
       <section className={page.section} aria-labelledby="learn-achievements">
-        <Achievements state={state} features={features} />
+        <Achievements state={state} features={features} icons={site?.achievementIcons} />
       </section>
       <Backup />
     </>
@@ -142,7 +143,7 @@ function StreakCard({ state, today }: { state: StudentState; today: string }) {
           <p className={page.label}>Серия занятий</p>
           <p className={page.big}>{daysText(current)}</p>
         </div>
-        <AchievementIconSvg name="flame" size={36} />
+        <AchievementIcon name="flame" size={36} />
       </div>
       <ol className={page.streakDays} aria-label="Занятия за неделю">
         {week.map((date) => {
@@ -223,9 +224,11 @@ function ActivityWeek({
 function Achievements({
   state,
   features,
+  icons,
 }: {
   state: StudentState
   features: Record<'vocabulary' | 'placement' | 'levels', boolean | undefined>
+  icons: LearnAchievementIcons | undefined
 }) {
   const shown = achievements.filter(
     ({ id, feature }) => !feature || features[feature] || state.achievements[id],
@@ -248,7 +251,7 @@ function Achievements({
             <li key={id} data-earned={earned ? true : undefined}>
               <div className={page.badgeHead}>
                 <span className={page.badgeIcon}>
-                  <AchievementIconSvg name={icon} />
+                  <AchievementIcon name={icons?.[id] ?? icon} />
                 </span>
                 <span className={page.badgeState}>
                   {earned

@@ -5,6 +5,7 @@ import {
   canEditLessons,
   canEditSeo,
   canEditTheme,
+  canManageCourses,
   canManageSales,
   canManageStudents,
   canSeeLeads,
@@ -25,6 +26,7 @@ export type SiteSectionId =
   | 'leads'
   | 'learn-overview'
   | 'courses'
+  | 'learn-achievements'
   | 'students'
   | 'products'
   | 'sales'
@@ -69,6 +71,9 @@ export function siteSections(site: SiteNavigation): SiteSection[] {
   if (site.learnEnabled && canEditLessons(site.access)) {
     sections.push({ id: 'courses', label: 'Курсы', icon: 'book' })
   }
+  if (site.learnEnabled && canManageCourses(site.access)) {
+    sections.push({ id: 'learn-achievements', label: 'Достижения', icon: 'check' })
+  }
   if (canManageStudents(site.access) && site.studentCount !== undefined) {
     sections.push({ id: 'students', label: 'Ученики', icon: 'user' })
   }
@@ -98,6 +103,7 @@ const groupOf: Record<SiteSectionId, string> = {
   leads: 'Контент',
   'learn-overview': 'Обучение',
   courses: 'Обучение',
+  'learn-achievements': 'Обучение',
   students: 'Обучение',
   products: 'Обучение',
   sales: 'Обучение',

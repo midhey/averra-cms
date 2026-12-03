@@ -6,6 +6,7 @@ import {
   type HeaderTargetPage,
   headerLayoutTitles,
   type LearnAccess,
+  type LearnAchievementIcon,
   type LearnLessonContent,
   type MenuItem,
   starterCustomBlock,
@@ -57,6 +58,7 @@ import type { RedirectRow } from '../seo/seo-format'
 import { SiteHeader } from '../shell/SiteHeader'
 import { ColorRow, ContrastBadge, ThemeSwatch } from '../theme/ThemeParts'
 import { escapeBlockedText, issuedDoneLabel } from '../tokens/token-format'
+import { AchievementIconPicker } from '../ui/AchievementIconPicker'
 import { AdminThemeControl } from '../ui/AdminThemeControl'
 import {
   AppShell,
@@ -1459,6 +1461,7 @@ function LeadSummaryExample() {
  */
 function LearnShowcase() {
   const [access, setAccess] = useState<LearnAccess>('free')
+  const [achievementIcon, setAchievementIcon] = useState<LearnAchievementIcon>('medal')
   const [draft, setDraft] = useState<LearnLessonContent>({
     title: 'Знакомство',
     topic: 'Глагол to be',
@@ -1498,6 +1501,17 @@ function LearnShowcase() {
         <LessonStatus published changed />
         <LessonStatus published={false} changed />
       </div>
+      <AchievementIconPicker
+        legend="Значок достижения"
+        value={achievementIcon}
+        onChange={setAchievementIcon}
+      />
+      <AchievementIconPicker
+        legend="Значок достижения при сохранении"
+        value={achievementIcon}
+        onChange={setAchievementIcon}
+        disabled
+      />
       <LearnBlockCourse courseSlug="english" needsTest={false} learn={null} onChange={() => {}} />
       <PlacementBankSummary
         questions={[

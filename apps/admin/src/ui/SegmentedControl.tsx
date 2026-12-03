@@ -6,7 +6,7 @@ import styles from './SegmentedControl.module.scss'
 export type SegmentedOption<T extends string> = {
   value: T
   label: string
-  /** Миниатюра варианта (вид «карточки»): схема блока над подписью */
+  /** Схема блока над подписью или значок варианта */
   thumbnail?: ReactNode
   /** Пояснение под подписью (вид «список»): чем вариант отличается от соседних */
   description?: ReactNode
@@ -22,9 +22,9 @@ type SegmentedControlProps<T extends string> = {
   /**
    * segments — плотная дорожка (ширина предпросмотра), cards — карточки с миниатюрами,
    * list — карточки в столбик с пояснением (режим cookie-уведомления), chips — пилюли
-   * с переносом строк (разделы каталога блоков: вариантов много, подписи разной длины)
+   * с переносом строк, icons — сетка значков с подписями для диктора
    */
-  appearance?: 'segments' | 'cards' | 'list' | 'chips'
+  appearance?: 'segments' | 'cards' | 'list' | 'chips' | 'icons'
   disabled?: boolean
   /** Карточки растягиваются на всю ширину: вариантов мало, подписи длинные (вид cookie) */
   fill?: boolean
@@ -64,6 +64,7 @@ export function SegmentedControl<T extends string>({
 }: SegmentedControlProps<T>) {
   const ownName = useId()
   const name = formName ?? ownName
+  const iconsOnly = appearance === 'icons'
   return (
     <fieldset
       className={cx(
@@ -79,7 +80,11 @@ export function SegmentedControl<T extends string>({
       <legend className={cx(styles.legend, hideLegend && 'visually-hidden')}>{legend}</legend>
       <div className={styles.options}>
         {options.map((option) => (
-          <label key={option.value} className={styles.option}>
+          <label
+            key={option.value}
+            className={styles.option}
+            title={iconsOnly ? option.label : undefined}
+          >
             <input
               type="radio"
               name={name}
@@ -93,7 +98,7 @@ export function SegmentedControl<T extends string>({
                 {option.thumbnail}
               </span>
             )}
-            <span className={styles.label}>{option.label}</span>
+            <span className={iconsOnly ? 'visually-hidden' : styles.label}>{option.label}</span>
             {option.description && <span className={styles.description}>{option.description}</span>}
           </label>
         ))}

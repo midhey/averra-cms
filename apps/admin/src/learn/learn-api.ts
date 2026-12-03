@@ -1,4 +1,4 @@
-import type { LearnOverviewQuery } from '@averra/schema'
+import type { LearnCabinetSettings, LearnOverviewQuery } from '@averra/schema'
 import { queryOptions, useMutation, useQueryClient } from '@tanstack/react-query'
 import type { InferResponseType } from 'hono/client'
 import { api } from '../api'
@@ -17,6 +17,24 @@ export type LearnTarget = { type: 'course' } | { type: 'unit' | 'lesson'; id: st
 type CourseRef = { siteId: string; slug: string }
 
 export const learnKey = (siteId: string) => ['sites', siteId, 'learn'] as const
+
+const learnSettingsApi = api.sites[':siteId'].learn.settings
+
+export const learnSettingsQuery = (siteId: string) =>
+  queryOptions({
+    queryKey: [...learnKey(siteId), 'settings'],
+    queryFn: async ({ signal }) => {
+      const response = await learnSettingsApi.$get({ param: { siteId } }, { init: { signal } })
+      if (response.status !== 200) throw await apiRequestError(response)
+      return response.json()
+    },
+  })
+
+export async function saveLearnSettings(siteId: string, json: LearnCabinetSettings) {
+  const response = await learnSettingsApi.$put({ param: { siteId }, json })
+  if (response.status !== 200) throw await apiRequestError(response)
+  return response.json()
+}
 
 export const learnOverviewQuery = (siteId: string, query: LearnOverviewQuery) =>
   queryOptions({

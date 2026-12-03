@@ -1,5 +1,4 @@
-import { learnPassScore } from '@averra/schema'
-import type { AchievementIcon } from './achievement-icons'
+import { type LearnAchievementId, learnAchievements, learnPassScore } from '@averra/schema'
 import type { CourseOutline, PublishedLesson } from './api'
 import { daysBetween } from './dates'
 import { cardKey, type Grade, newCard, review } from './srs'
@@ -86,11 +85,7 @@ export function addXp(state: StudentState, amount: number, today: string): Stude
   }
 }
 
-type Achievement = {
-  id: string
-  title: string
-  description: string
-  icon: AchievementIcon
+type AchievementRule = {
   feature?: 'placement' | 'vocabulary' | 'levels'
   earned: (s: StudentState) => boolean
   /** Сколько сделано из нужного — для полосы у ещё не полученного достижения */
@@ -99,85 +94,54 @@ type Achievement = {
 const completedLessons = (state: StudentState) =>
   Object.values(state.courses).flatMap((course) => Object.values(course.lessons))
 
-export const achievements: Achievement[] = [
-  {
-    id: 'placement',
-    title: 'Точка отсчёта',
-    description: 'Пройти тест уровня',
+const achievementRules: Record<LearnAchievementId, AchievementRule> = {
+  placement: {
     feature: 'placement',
-    icon: 'target',
     earned: (s) => Object.values(s.courses).some((course) => course.placement),
   },
-  {
-    id: 'first-lesson',
-    title: 'Первый шаг',
-    description: 'Завершить первый урок',
-    icon: 'flag',
+  'first-lesson': {
     earned: (s) => completedLessons(s).length >= 1,
     progress: (s) => ({ done: completedLessons(s).length, total: 1 }),
   },
-  {
-    id: 'ten-lessons',
-    title: 'Десятка',
-    description: 'Завершить 10 уроков',
-    icon: 'books',
+  'ten-lessons': {
     earned: (s) => completedLessons(s).length >= 10,
     progress: (s) => ({ done: completedLessons(s).length, total: 10 }),
   },
-  {
-    id: 'perfect',
-    title: 'Без ошибок',
-    description: 'Пройти урок на 100%',
-    icon: 'star',
+  perfect: {
     earned: (s) => completedLessons(s).some((lesson) => lesson.score === 1),
   },
-  {
-    id: 'streak-3',
-    title: 'Три дня подряд',
-    description: 'Заниматься 3 дня подряд',
-    icon: 'flame',
+  'streak-3': {
     earned: (s) => s.streak.best >= 3,
     progress: (s) => ({ done: s.streak.best, total: 3 }),
   },
-  {
-    id: 'streak-7',
-    title: 'Неделя',
-    description: 'Заниматься 7 дней подряд',
-    icon: 'calendar',
+  'streak-7': {
     earned: (s) => s.streak.best >= 7,
     progress: (s) => ({ done: s.streak.best, total: 7 }),
   },
-  {
-    id: 'words-50',
-    title: 'Полсотни слов',
-    description: 'Собрать 50 слов в словаре',
+  'words-50': {
     feature: 'vocabulary',
-    icon: 'book',
     earned: (s) => Object.keys(s.vocab).length >= 50,
     progress: (s) => ({ done: Object.keys(s.vocab).length, total: 50 }),
   },
-  {
-    id: 'reviews',
-    title: 'Повторение — мать учения',
-    description: 'Довести 20 слов до интервала в неделю',
+  reviews: {
     feature: 'vocabulary',
-    icon: 'repeat',
     earned: (s) => Object.values(s.vocab).filter((card) => card.interval >= 7).length >= 20,
     progress: (s) => ({
       done: Object.values(s.vocab).filter((card) => card.interval >= 7).length,
       total: 20,
     }),
   },
-  {
-    id: 'level',
-    title: 'Уровень взят',
-    description: 'Пройти все уроки уровня',
+  level: {
     feature: 'levels',
-    icon: 'trophy',
     earned: (s) =>
       Object.values(s.courses).some((course) => Object.keys(course.certificates).length > 0),
   },
-]
+}
+
+export const achievements = learnAchievements.map((achievement) => ({
+  ...achievement,
+  ...achievementRules[achievement.id],
+}))
 
 function unlock(state: StudentState, today: string): StudentState {
   const earned = { ...state.achievements }

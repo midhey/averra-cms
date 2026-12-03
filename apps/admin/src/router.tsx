@@ -19,7 +19,13 @@ import {
 } from '@tanstack/react-router'
 import { publishedDefinitions } from './custom-blocks/custom-block-format'
 import { lazyRouteComponent } from './lazy-route'
-import { courseQuery, coursesQuery, lessonQuery, placementQuery } from './learn/learn-api'
+import {
+  courseQuery,
+  coursesQuery,
+  learnSettingsQuery,
+  lessonQuery,
+  placementQuery,
+} from './learn/learn-api'
 import { studentQuery, studentsQuery } from './learn/students-api'
 import { legacySiteTarget } from './legacy-paths'
 import {
@@ -157,6 +163,10 @@ const StudentsScreen = lazyRouteComponent(() => import('./learn/StudentsScreen')
 const LearnOverviewScreen = lazyRouteComponent(
   () => import('./learn/OverviewScreen'),
   'LearnOverviewScreen',
+)
+const AchievementsScreen = lazyRouteComponent(
+  () => import('./learn/AchievementsScreen'),
+  'AchievementsScreen',
 )
 const ProductsScreen = lazyRouteComponent(() => import('./learn/ProductsScreen'), 'ProductsScreen')
 const SalesScreen = lazyRouteComponent(() => import('./learn/SalesScreen'), 'SalesScreen')
@@ -476,6 +486,15 @@ const coursesRoute = createRoute({
   component: CoursesScreen,
 })
 
+const learnAchievementsRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: '/learn/achievements',
+  pendingComponent: LearnPendingScreen,
+  loader: async ({ context: { queryClient } }) =>
+    queryClient.fetchQuery(learnSettingsQuery(await siteIdOf(queryClient))),
+  component: AchievementsScreen,
+})
+
 const courseRoute = createRoute({
   getParentRoute: () => appRoute,
   path: '/courses/$slug',
@@ -793,6 +812,7 @@ const routeTree = rootRoute.addChildren([
     leadsRoute.addChildren([leadsIndexRoute, leadRoute]),
     learnOverviewRoute,
     coursesRoute,
+    learnAchievementsRoute,
     courseRoute,
     lessonEditorRoute,
     placementRoute,

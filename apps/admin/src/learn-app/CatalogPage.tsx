@@ -1,8 +1,8 @@
 import { countRu, formatLearnPrice } from '@averra/schema'
 import { useQueries, useQuery } from '@tanstack/react-query'
 import { useId } from 'react'
+import { AchievementIcon } from '../ui/AchievementIcon'
 import { Icon } from '../ui/Icon'
-import { AchievementIconSvg } from './achievement-icons'
 import { type CatalogCourse, type CourseOutline, LearnRequestError, learnQueries } from './api'
 import { dayKey } from './dates'
 import { CatalogSkeleton } from './LearnSkeleton'
@@ -125,7 +125,7 @@ export function CatalogPage() {
       {placement && (
         <section className={styles.placementCallout} aria-labelledby="learn-placement-title">
           <span className={styles.placementIcon}>
-            <AchievementIconSvg name="target" />
+            <AchievementIcon name="target" />
           </span>
           <div>
             <h2 id="learn-placement-title">Не уверены в уровне?</h2>

@@ -1,7 +1,7 @@
 import type { LessonNavigation } from '@averra/blocks/learn-player'
 import { type ReactNode, type Ref, useLayoutEffect, useRef } from 'react'
+import { AchievementIcon } from '../ui/AchievementIcon'
 import { Icon } from '../ui/Icon'
-import { AchievementIconSvg } from './achievement-icons'
 import styles from './learn.module.scss'
 import { LearnLink } from './navigation'
 import page from './student.module.scss'
@@ -99,7 +99,7 @@ export function LessonFrame({
           </div>
           {xp !== undefined && (
             <p className={styles.lessonXp}>
-              <AchievementIconSvg name="star" size={18} /> +{xp} XP
+              <AchievementIcon name="star" size={18} /> +{xp} XP
             </p>
           )}
         </div>

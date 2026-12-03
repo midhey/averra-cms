@@ -4,6 +4,7 @@ import {
   LearnAdminItemRevisionParams,
   LearnAdminLessonParams,
   LearnAdminRevisionParams,
+  LearnCabinetSettings,
   LearnCourseParams,
   LearnLessonParams,
   LearnLogoParams,
@@ -29,6 +30,7 @@ import { learnAuthoringRepo } from './authoring-repo'
 import { learnAuthoringRoutes } from './authoring-routes'
 import { learnLanding } from './landing'
 import { learnRepo } from './repo'
+import { readLearnCabinetSettings, saveLearnCabinetSettings } from './settings'
 import type { LearnAuth } from './student-auth'
 import { learnPolicyUrl } from './student-routes'
 
@@ -75,6 +77,7 @@ export function learnAppRoutes(
       theme: publishedTheme(site),
       siteUrl: effectiveSiteUrl(settings, siteUrl),
       stickyHeader: header?.sticky ?? true,
+      achievementIcons: readLearnCabinetSettings(site.settings).achievementIcons,
       contacts: main?.published
         ? { phone, email, address, socials: socialLinks([...new Set(socials)]) }
         : null,
@@ -167,8 +170,10 @@ export function learnAppRoutes(
 
 export function learnAdminRoutes(db: Db, appUrl?: string) {
   const learn = learnRepo(db)
+  const sites = sitesRepo(db)
   const read = requireSite(db, 'learn.read')
   const draft = requireSite(db, 'learn.edit')
+  const manage = requireSite(db, 'learn.manage')
   return new Hono<AuthEnv>()
     .get(
       '/landing',
@@ -176,6 +181,26 @@ export function learnAdminRoutes(db: Db, appUrl?: string) {
       requireSite(db, 'page.edit'),
       async (c) => {
         return c.json(await learnLanding(db, c.req.valid('param').siteId, appUrl), 200)
+      },
+    )
+    .get('/settings', validate('param', LearnSiteParams), manage, async (c) => {
+      const site = await sites.find(c.req.valid('param').siteId)
+      return site
+        ? c.json(readLearnCabinetSettings(site.settings), 200)
+        : c.json(notFound('Сайт не найден'), 404)
+    })
+    .put(
+      '/settings',
+      validate('param', LearnSiteParams),
+      manage,
+      validate('json', LearnCabinetSettings),
+      async (c) => {
+        const saved = await saveLearnCabinetSettings(
+          db,
+          c.req.valid('param').siteId,
+          c.req.valid('json'),
+        )
+        return saved ? c.json(saved, 200) : c.json(notFound('Сайт не найден'), 404)
       },
     )
     .get('/courses', validate('param', LearnSiteParams), draft, async (c) => {

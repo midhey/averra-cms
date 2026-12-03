@@ -26,6 +26,7 @@ const publicCourses = '/api/learn/app/courses'
 const publicTheme = '/api/learn/app/theme'
 const publicThemeScript = '/api/learn/app/theme.js'
 const adminCourses = (siteId: string) => `/api/sites/${siteId}/learn/courses`
+const adminSettings = (siteId: string) => `/api/sites/${siteId}/learn/settings`
 const titleOf = (id: string) => `Урок ${id}`
 const lesson = (id: string, access?: 'free' | 'locked') => ({
   id,
@@ -322,6 +323,7 @@ describe('чтение Learn', () => {
       theme,
       siteUrl: 'https://example.test',
       stickyHeader: true,
+      achievementIcons: {},
       contacts: {
         phone: '+7 900 123-45-67',
         email: 'info@example.test',
@@ -337,6 +339,76 @@ describe('чтение Learn', () => {
       .set({ published: null, publishedTitle: null, publishedAt: null })
       .where(eq(pages.siteId, demoSiteId))
     expect(await (await app.request(publicTheme)).json()).toMatchObject({ contacts: null })
+  })
+
+  it('сохраняет значки рядом с SEO и отдаёт их в JSON и начальной теме', async () => {
+    api = await createTestApi({ learnEnabled: true })
+    const { app, db, demoSiteId } = api
+    const client = await api.loginAs('client')
+    const headers = { ...client.headers, 'content-type': 'application/json' }
+    const settingsUrl = adminSettings(demoSiteId)
+    const update = (achievementIcons: object) =>
+      app.request(settingsUrl, {
+        method: 'PUT',
+        headers,
+        body: JSON.stringify({ achievementIcons }),
+      })
+
+    await db
+      .update(sites)
+      .set({ settings: { description: 'Описание школы' } })
+      .where(eq(sites.id, demoSiteId))
+    expect(await (await app.request(settingsUrl, { headers })).json()).toEqual({
+      achievementIcons: {},
+    })
+    const previous = await app.request(publicThemeScript)
+    const tag = previous.headers.get('etag')
+    if (!tag) throw new Error('Нет ETag темы до сохранения')
+
+    const achievementIcons = { 'first-lesson': 'medal' }
+    const saved = await update(achievementIcons)
+    expect(saved.status).toBe(200)
+    expect(await saved.json()).toEqual({ achievementIcons })
+    expect(await (await app.request(settingsUrl, { headers })).json()).toEqual({ achievementIcons })
+    expect(await (await app.request(publicTheme)).json()).toMatchObject({ achievementIcons })
+    const script = await app.request(publicThemeScript, { headers: { 'if-none-match': tag } })
+    expect(script.status).toBe(200)
+    expect(script.headers.get('etag')).not.toBe(tag)
+    expect(await script.text()).toContain(`"achievementIcons":${JSON.stringify(achievementIcons)}`)
+
+    const invalid = await update({ 'first-lesson': 'unlisted' })
+    expect(invalid.status).toBe(400)
+    expect(await invalid.json()).toMatchObject({
+      error: { code: 'validation', issues: [{ path: 'achievementIcons.first-lesson' }] },
+    })
+    const [site] = await db
+      .select({ settings: sites.settings })
+      .from(sites)
+      .where(eq(sites.id, demoSiteId))
+    expect(site?.settings).toEqual({ description: 'Описание школы', achievementIcons })
+
+    expect((await update({})).status).toBe(200)
+    expect(await (await app.request(publicTheme)).json()).toMatchObject({ achievementIcons: {} })
+  })
+
+  it('настройки знаков доступны тому же человеку, что и настройки курсов', async () => {
+    api = await createTestApi({ learnEnabled: true })
+    const { app, demoSiteId } = api
+    const path = adminSettings(demoSiteId)
+    const requests = async (headers: Record<string, string> = {}) => {
+      const read = await app.request(path, { headers })
+      const write = await app.request(path, {
+        method: 'PUT',
+        headers: { ...headers, 'content-type': 'application/json' },
+        body: '{"achievementIcons":{"first-lesson":"heart"}}',
+      })
+      return [read.status, write.status]
+    }
+    expect(await requests()).toEqual([401, 401])
+    expect(await requests((await api.loginAs('editor')).headers)).toEqual([403, 403])
+    const { token } = await api.createToken(demoSiteId, 'Токен курса', { publish: true })
+    expect(await requests({ authorization: `Bearer ${token}` })).toEqual([403, 403])
+    expect(await requests((await api.loginAs('owner')).headers)).toEqual([200, 200])
   })
 
   it('применяет опубликованную тему до запуска кабинета и меняет ETag после публикации', async () => {
@@ -505,6 +577,7 @@ describe('чтение Learn', () => {
       '/api/learn/app/me/state',
       '/api/learn/app/me/access',
       adminCourses(api.demoSiteId),
+      adminSettings(api.demoSiteId),
       `/api/sites/${api.demoSiteId}/learn/students`,
     ]) {
       expect((await api.app.request(path)).status).toBe(404)

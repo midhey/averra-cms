@@ -1,5 +1,11 @@
 // @vitest-environment happy-dom
-import { defaultTheme, initialLearnState, LearnCourseOutline } from '@averra/schema'
+import {
+  defaultTheme,
+  initialLearnState,
+  type LearnAchievementIcons,
+  LearnCourseOutline,
+  learnAchievementIcons,
+} from '@averra/schema'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { RouterProvider } from '@tanstack/react-router'
 import { cleanup, render, screen, within } from '@testing-library/react'
@@ -60,13 +66,13 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
-async function openCabinet(course: LearnCourseOutline) {
+async function openCabinet(course: LearnCourseOutline, achievementIcons?: LearnAchievementIcons) {
   const catalog = '/api/learn/app/courses'
   const endpoint = `${catalog}/${course.slug}`
   vi.stubGlobal('fetch', async (input: string | URL) => {
     const pathname = new URL(input, window.location.origin).pathname
     if (pathname === '/api/learn/app/theme')
-      return Response.json({ name: 'Школа', theme: defaultTheme })
+      return Response.json({ name: 'Школа', theme: defaultTheme, achievementIcons })
     if (pathname === catalog) return Response.json([course])
     if (pathname === endpoint) return Response.json(course)
     if (pathname === `${endpoint}/lessons/focus`) return Response.json(focusLesson)
@@ -85,6 +91,14 @@ async function openCabinet(course: LearnCourseOutline) {
     </QueryClientProvider>,
   )
   return userEvent.setup()
+}
+
+function badgePath(title: string) {
+  return screen
+    .getByRole('heading', { name: title })
+    .closest('li')
+    ?.querySelector('svg path')
+    ?.getAttribute('d')
 }
 
 it('показывает названия и задания опубликованного курса без словаря и теста', {
@@ -134,6 +148,17 @@ it('показывает названия и задания опубликова
   await user.click(await screen.findByRole('link', { name: 'Прогресс' }))
   expect(await screen.findByText(/XP — очки за занятия/)).toBeTruthy()
   expect(screen.queryByText(/тест уровня|повтор карточки|слов в словаре/i)).toBeNull()
+  expect(badgePath('Первый шаг')).toBe(learnAchievementIcons.flag.path)
+})
+
+it('на прогрессе применяет сохранённый значок только к выбранному достижению', {
+  timeout: cabinetTestTimeout,
+}, async () => {
+  const user = await openCabinet(photo, { 'first-lesson': 'rocket' })
+  await user.click(await screen.findByRole('link', { name: 'Прогресс' }))
+  await screen.findByRole('heading', { name: 'Достижения' })
+  expect(badgePath('Первый шаг')).toBe(learnAchievementIcons.rocket.path)
+  expect(badgePath('Без ошибок')).toBe(learnAchievementIcons.star.path)
 })
 
 it('завершает последнее задание из общей панели и показывает XP за каждую попытку', {

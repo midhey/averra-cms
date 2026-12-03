@@ -1,0 +1,42 @@
+@use "@averra/ui" as ui;
+
+.form,
+.list {
+  display: grid;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.list {
+  padding: 0;
+  margin: 0;
+  list-style: none;
+}
+
+.item {
+  display: grid;
+  gap: var(--space-3) var(--space-5);
+  align-items: start;
+  min-width: 0;
+
+  @include ui.breakpoint(76rem) {
+    grid-template-columns: ui.rem(240) minmax(0, 1fr);
+  }
+}
+
+.heading {
+  display: grid;
+  gap: var(--space-1);
+  justify-items: start;
+}
+
+.title {
+  font-size: var(--font-size-title);
+  font-weight: var(--font-weight-semibold);
+}
+
+.actions {
+  position: sticky;
+  inset-block-end: var(--space-3);
+  z-index: 1;
+}

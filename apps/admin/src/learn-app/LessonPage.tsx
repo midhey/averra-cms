@@ -5,8 +5,8 @@ import {
 } from '@averra/blocks/learn-player'
 import { useQuery } from '@tanstack/react-query'
 import { useEffect, useRef, useState } from 'react'
+import { AchievementIcon } from '../ui/AchievementIcon'
 import { Icon } from '../ui/Icon'
-import { AchievementIconSvg } from './achievement-icons'
 import {
   type CourseOutline,
   LearnRequestError,
@@ -200,7 +200,7 @@ function LessonAttempt({ course, lesson }: { course: CourseOutline; lesson: Publ
           <div className={page.card}>
             <p className={page.label}>Опыт за урок</p>
             <p className={`${page.big} ${styles.lessonXp}`}>
-              <AchievementIconSvg name="star" size={28} /> +{outcome.xp} XP
+              <AchievementIcon name="star" size={28} /> +{outcome.xp} XP
             </p>
           </div>
           {next && (

@@ -58,6 +58,7 @@
 // Пунктир — только у видов с собственной рамкой; у дорожки рамки нет (иначе сегмент получил бы
 // толстую рамку по умолчанию), там пунктиром обведена вся дорожка
 .cards .option:has(.input:disabled),
+.icons .option:has(.input:disabled),
 .list .option:has(.input:disabled),
 .chips .option:has(.input:disabled) {
   border-style: dashed;
@@ -127,12 +128,8 @@
   white-space: normal;
 }
 
-.cards .option {
-  flex-direction: column;
-  gap: var(--space-2);
-  align-items: stretch;
-  padding: var(--space-2);
-  font-size: var(--font-size-caption);
+.cards .option,
+.icons .option {
   color: var(--color-text);
   background: var(--color-surface);
   border: ui.rem(2) solid var(--color-control-border);
@@ -153,6 +150,29 @@
       border-color: Highlight;
     }
   }
+}
+
+.cards .option {
+  flex-direction: column;
+  gap: var(--space-2);
+  align-items: stretch;
+  padding: var(--space-2);
+  font-size: var(--font-size-caption);
+}
+
+.icons .options {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, var(--size-control));
+  gap: var(--space-2);
+}
+
+.icons .option {
+  min-height: var(--size-control);
+}
+
+.icons .input {
+  width: 100%;
+  height: 100%;
 }
 
 // Миниатюра — рисунок блока в масштабе: её скругления — часть рисунка, а не форма интерфейса,
@@ -229,7 +249,8 @@ $sketch-media-radius: ui.rem(3);
   font-weight: var(--font-weight-semibold);
 }
 
-.cards .option:has(.input:checked)::after {
+.cards .option:has(.input:checked)::after,
+.icons .option:has(.input:checked)::after {
   position: absolute;
   inset-block-start: ui.rem(8);
   inset-inline-end: ui.rem(11);
@@ -244,6 +265,13 @@ $sketch-media-radius: ui.rem(3);
   @media (forced-colors: active) {
     border-color: Highlight;
   }
+}
+
+.icons .option:has(.input:checked)::after {
+  inset-block-start: ui.rem(3);
+  inset-inline-end: ui.rem(5);
+  width: ui.rem(4);
+  height: ui.rem(7);
 }
 
 // Вариант «по центру»: строки текста посередине миниатюры
