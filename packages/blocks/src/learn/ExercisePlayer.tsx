@@ -33,6 +33,7 @@ export type ExercisePlayerProps = {
   onChecked?: (result: ExerciseResult) => void
   id?: string
   number?: number
+  current?: boolean
   onContinue?: () => void
 }
 
@@ -47,6 +48,7 @@ function ExerciseInstance({
   id,
   number,
   onContinue,
+  current = Boolean(onContinue),
 }: ExercisePlayerProps) {
   const titleId = useId()
   const answerId = `${titleId}-answer`
@@ -83,22 +85,15 @@ function ExerciseInstance({
       aria-labelledby={titleId}
       id={id}
       tabIndex={id ? -1 : undefined}
-      data-current={Boolean(onContinue) || undefined}
+      data-current={current || undefined}
       data-result={result?.status}
     >
-      <header className={styles.exerciseHead}>
-        <Heading className={styles.exerciseKind} id={titleId}>
-          {number !== undefined && `${number} · `}
-          {exerciseTitles[exercise.type]}
-        </Heading>
-        {result?.status === 'correct' && (
-          <span className={styles.stamp} aria-hidden="true">
-            Верно
-          </span>
-        )}
-      </header>
+      <Heading className={styles.exerciseKind} id={titleId}>
+        {number !== undefined && `${number} · `}
+        {exerciseTitles[exercise.type]}
+      </Heading>
       {(exercise.type === 'choice' || exercise.type === 'listen') && (
-        <ChoiceFields exercise={exercise} {...fields} />
+        <ChoiceFields exercise={exercise} {...fields} result={result?.status} />
       )}
       {(exercise.type === 'gap' || exercise.type === 'dictation') && (
         <TextFields exercise={exercise} {...fields} />
@@ -163,9 +158,9 @@ function Feedback({
     <>
       <p className={styles.feedbackTitle}>
         <span className={styles.feedbackMark} aria-hidden="true">
-          {correct ? '✓' : '!'}
+          {correct ? '✓' : '×'}
         </span>
-        <strong>{correct ? 'Верно.' : 'Почти.'}</strong>
+        <strong>{correct ? 'Верно.' : 'Неверно.'}</strong>
       </p>
       {correct ? (
         explanation && <p>{explanation}</p>

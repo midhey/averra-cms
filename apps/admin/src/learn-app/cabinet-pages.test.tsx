@@ -114,13 +114,64 @@ it('показывает названия и задания опубликова
   const disclosure = screen.getByText('В уроке · Правило').closest('details')
   if (!disclosure) throw new Error('Мобильное оглавление урока не найдено')
   expect(within(disclosure).getByText('1 из 2')).toBeTruthy()
-  const href = within(disclosure).getByText('Упражнения · 0/1').getAttribute('href')
+  const href = within(disclosure).getByText('Упражнения · 0/1').closest('a')?.getAttribute('href')
   expect(href).toBe(`#${screen.getByRole('region', { name: 'Упражнения' }).id}`)
   expect(within(disclosure).queryByText(/Слова урока/)).toBeNull()
 
-  await user.click(screen.getByRole('link', { name: 'Прогресс' }))
+  expect(screen.queryByRole('navigation', { name: 'Кабинет ученика' })).toBeNull()
+  expect(screen.queryByRole('contentinfo')).toBeNull()
+  const controls = within(screen.getByRole('navigation', { name: 'Навигация по уроку' }))
+  expect(screen.getByText('шаг 1 из 2')).toBeTruthy()
+  await user.click(controls.getByRole('button', { name: 'Дальше' }))
+  expect(screen.getByText('шаг 2 из 2')).toBeTruthy()
+  expect(screen.getByRole('region', { name: 'Упражнения' })).toBe(document.activeElement)
+  expect(
+    (controls.getByRole('button', { name: 'Завершить урок' }) as HTMLButtonElement).disabled,
+  ).toBe(true)
+  await user.click(controls.getByRole('button', { name: 'Назад' }))
+  expect(screen.getByRole('region', { name: 'Правило' })).toBe(document.activeElement)
+  await user.click(screen.getByRole('link', { name: 'Закрыть урок' }))
+  await user.click(await screen.findByRole('link', { name: 'Прогресс' }))
   expect(await screen.findByText(/XP — очки за занятия/)).toBeTruthy()
   expect(screen.queryByText(/тест уровня|повтор карточки|слов в словаре/i)).toBeNull()
+})
+
+it('завершает последнее задание из общей панели и показывает XP за каждую попытку', {
+  timeout: cabinetTestTimeout,
+}, async () => {
+  const user = await openCabinet(photo)
+  await user.click(await screen.findByRole('link', { name: 'Курсы' }))
+  await user.click(await screen.findByRole('link', { name: 'Начать первый урок' }))
+  await screen.findByRole('heading', { name: focusLesson.title })
+
+  async function finishPractice() {
+    const start = screen.getByRole('button', { name: 'Открыть упражнения' })
+    const controls = within(screen.getByRole('navigation', { name: 'Навигация по уроку' }))
+    await user.click(start)
+    expect(screen.getByRole('region', { name: '1 · Выбор ответа' })).toBe(document.activeElement)
+    const finish = controls.getByRole('button', { name: 'Завершить урок' }) as HTMLButtonElement
+    expect(finish.disabled).toBe(true)
+    await user.click(controls.getByRole('button', { name: 'Назад' }))
+    expect(start).toBe(document.activeElement)
+    await user.click(start)
+    await user.click(screen.getByRole('radio', { name: 'Коснуться объекта на экране' }))
+    await user.click(screen.getByRole('button', { name: 'Проверить' }))
+    expect(finish.disabled).toBe(false)
+    await user.click(finish)
+    expect(screen.getByRole('heading', { name: 'Урок завершён' })).toBe(document.activeElement)
+  }
+
+  await finishPractice()
+  expect(screen.getAllByText('+17 XP')).toHaveLength(2)
+  expect(
+    within(screen.getByRole('list', { name: 'Шаги урока' }))
+      .getAllByRole('listitem')
+      .map((step) => step.textContent),
+  ).toEqual(['Шаг 1 — пройден', 'Шаг 2 — пройден'])
+  await user.click(screen.getByRole('button', { name: 'Повторить урок' }))
+  expect(screen.getByText('шаг 1 из 2')).toBeTruthy()
+  await finishPractice()
+  expect(screen.getAllByText('+12 XP')).toHaveLength(2)
 })
 
 it('объясняет пустой словарь и показывает неделю с границей месяца и правилами XP', {

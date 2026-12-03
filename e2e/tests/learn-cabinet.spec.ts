@@ -155,10 +155,10 @@ for (const program of programs) {
 
         if (!program.vocabulary) await tabs.getByRole('tab', { name: program.secondTab }).click()
         const locked = page.getByRole('link', {
-          name: new RegExp(`${program.lockedLesson}.*закрыт`),
+          name: new RegExp(`${program.lockedLesson}.*Платный · закрыт`),
         })
         const title = locked.getByText(program.lockedLesson)
-        const status = locked.getByText('Урок 1 · закрыт')
+        const status = locked.getByText('Платный · закрыт')
         await expect(status).toHaveCSS('white-space', 'nowrap')
         if (width === 390)
           expect((await status.boundingBox())?.y).toBeGreaterThan(
@@ -212,8 +212,12 @@ for (const program of programs) {
         await capture(page, info, `${program.slug}-lesson`, width)
         const exercise = toc.getByRole('link', { name: /^Упражнения/ })
         await exercise.click()
+        await expect(
+          page.getByText(`шаг ${program.parts - 1} из ${program.parts}`, { exact: true }),
+        ).toBeVisible()
         await expect(page.getByRole('region', { name: 'Упражнения', exact: true })).toBeFocused()
         if (width === 390) await expect(toc).toBeHidden()
+        await page.getByRole('link', { name: 'Закрыть урок' }).click()
 
         if (program.vocabulary) {
           await nav.getByRole('link', { name: 'Словарь' }).click()

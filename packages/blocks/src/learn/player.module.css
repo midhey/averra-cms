@@ -289,14 +289,6 @@ button.practiceNext {
   }
 }
 
-.exerciseHead {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: var(--space-2, 0.5rem);
-}
-
 .exercise .exerciseKind {
   color: var(--color-muted);
   font-family: var(--font-body);
@@ -312,18 +304,6 @@ button.practiceNext {
   font-family: var(--font-heading);
   font-weight: var(--font-heading-weight, 650);
   line-height: 1.25;
-}
-
-.stamp {
-  padding: 0.15em 0.6em;
-  border: 2px solid currentcolor;
-  border-radius: var(--radius);
-  color: var(--learn-accent-ink, var(--color-text));
-  font-size: var(--text-sm, 0.875rem);
-  font-weight: 800;
-  letter-spacing: 0.13em;
-  text-transform: uppercase;
-  transform: rotate(-8deg);
 }
 
 .resultArea {
@@ -458,6 +438,29 @@ button.practiceNext {
     flex: none;
     accent-color: var(--color-accent);
   }
+
+  > span:first-of-type {
+    flex: 1;
+    min-inline-size: 0;
+  }
+
+  &[data-result] {
+    flex-wrap: wrap;
+  }
+
+  &[data-result="incorrect"] {
+    border-style: dashed;
+    border-color: var(--color-focus);
+  }
+}
+
+/* Отметка уходит на свою строку, иначе в узкой плитке она сжимает текст варианта до слогов */
+.optionResult {
+  display: flex;
+  flex: 1 0 100%;
+  align-items: baseline;
+  gap: var(--space-1, 0.25rem);
+  font-size: var(--text-sm, 0.875rem);
 }
 
 .note,
@@ -570,6 +573,117 @@ button.practiceNext {
   outline-offset: -1px;
 }
 
+.player[data-framed] {
+  .lesson {
+    max-inline-size: none;
+  }
+
+  .desktopToc {
+    inset-block-start: calc(var(--lesson-top, 0px) + var(--space-4, 1rem));
+    max-block-size: calc(100dvh - var(--lesson-top, 0px) - var(--lesson-bottom, 0px) - 2rem);
+  }
+
+  .mobileToc {
+    inset-block-start: calc(var(--lesson-top, 0px) + var(--space-2, 0.5rem));
+    max-block-size: min(24rem, 100dvh - var(--lesson-top, 0px) - var(--lesson-bottom, 0px) - 1rem);
+  }
+
+  .toc a {
+    gap: var(--space-3, 0.75rem);
+
+    &[aria-current] {
+      color: var(--color-text);
+      background: var(--learn-wash, var(--color-surface));
+      font-weight: 750;
+    }
+  }
+
+  .stepMark {
+    display: grid;
+    flex: none;
+    inline-size: 1.125rem;
+    block-size: 1.125rem;
+    place-items: center;
+    border: 1px solid var(--color-muted);
+    border-radius: 50%;
+
+    &[data-done] {
+      border-color: transparent;
+    }
+  }
+
+  [aria-current="step"] .stepMark {
+    border: 2px solid currentcolor;
+  }
+
+  .exercise {
+    gap: clamp(1rem, 2vw, 1.75rem);
+    padding: clamp(1rem, 3.5vw, 3rem);
+  }
+
+  .exercise .exerciseKind {
+    font-family: var(--font-heading);
+    font-size: var(--text-lg, 1.125rem);
+    font-weight: var(--font-heading-weight, 650);
+    letter-spacing: normal;
+    text-transform: none;
+  }
+
+  .exercise :is(.prompt, .choices legend) {
+    font-size: clamp(var(--text-xl, 1.5rem), 2.5vw, var(--text-2xl, 1.75rem));
+  }
+
+  .choices {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
+  }
+
+  .option {
+    min-block-size: 3.25rem;
+    padding: var(--space-3, 0.75rem);
+    border-radius: var(--radius);
+    font-size: var(--text-lg, 1.125rem);
+
+    &:has(:checked) {
+      box-shadow: inset 0 0 0 1px currentcolor;
+    }
+  }
+
+  :is(.lesson, .exercise) button {
+    border-radius: var(--radius);
+  }
+
+  .resultArea[data-result] {
+    padding: var(--space-4, 1rem);
+    background: color-mix(in srgb, var(--color-accent) 10%, var(--color-surface));
+  }
+
+  .resultArea[data-result="incorrect"] {
+    background: color-mix(in srgb, var(--color-focus) 10%, var(--color-surface));
+  }
+
+  &[data-learn-practice] {
+    :is(.material, .mobileToc, .practice:not([data-current]), .practice > h2, .practiceStart) {
+      display: none;
+    }
+
+    .practice > .exercise:not([data-current]) {
+      display: none;
+    }
+    .practice[data-current] > .exercise[data-current] {
+      display: grid;
+    }
+
+    .lessonIntro {
+      position: absolute;
+      inline-size: 1px;
+      block-size: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+    }
+  }
+}
+
 @media (width < 40rem) {
   .choices {
     display: grid;
@@ -589,11 +703,11 @@ button.practiceNext {
     display: none;
   }
 
-  .player[data-learn-practice] {
+  .player[data-learn-practice]:not([data-framed]) {
     gap: var(--space-3, 0.75rem);
   }
 
-  .player[data-learn-practice]
+  .player[data-learn-practice]:not([data-framed])
     :is(
       .mobileToc,
       .topic,
@@ -605,13 +719,13 @@ button.practiceNext {
     display: none;
   }
 
-  .player[data-learn-practice] .lesson {
+  .player[data-learn-practice]:not([data-framed]) .lesson {
     gap: var(--space-3, 0.75rem);
     min-block-size: calc(100dvh - 5rem);
   }
 
-  .player[data-learn-practice] .lesson h1,
-  .player[data-learn-practice] .lesson .lessonIntro > h2 {
+  .player[data-learn-practice]:not([data-framed]) .lesson h1,
+  .player[data-learn-practice]:not([data-framed]) .lesson .lessonIntro > h2 {
     color: var(--color-muted);
     font-family: var(--font-body);
     font-size: var(--text-sm, 0.875rem);
@@ -644,7 +758,9 @@ button.practiceNext {
     }
   }
 
-  .player[data-learn-practice] .practice[data-current] > .exercise[data-current] {
+  .player[data-learn-practice]:not([data-framed])
+    .practice[data-current]
+    > .exercise[data-current] {
     display: grid;
     padding: 0;
     border: 0;

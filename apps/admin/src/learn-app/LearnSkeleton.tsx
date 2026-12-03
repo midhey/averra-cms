@@ -6,7 +6,7 @@ export type LearnPendingView = 'course' | 'lesson' | 'placement' | 'certificate'
 
 function PendingUnits() {
   return (
-    <div className={styles.unitGrid} aria-hidden="true">
+    <div className={styles.unitList} aria-hidden="true">
       {['first', 'second'].map((card) => (
         <div key={card} className={styles.unit}>
           <SkeletonBar width="short" />
@@ -79,14 +79,17 @@ export function LearnSkeleton({ view }: { view: LearnPendingView }) {
         <div className={styles.crumb}>
           <SkeletonBar shape="control" width="short" />
         </div>
-        <div className={styles.courseHero}>
-          <div className={styles.heroCopy}>
+        <div className={styles.resume} aria-hidden="true">
+          <div className={styles.resumeMain}>
             <SkeletonBar width="short" />
             <SkeletonBar shape="heading" width="medium" />
             <SkeletonBar width="medium" />
-            <SkeletonBar width="medium" />
+            <SkeletonBar shape="control" width="short" />
           </div>
-          <SkeletonBar shape="control" width="short" />
+          <div className={styles.resumeLessons}>
+            <SkeletonBar shape="control" />
+            <SkeletonBar shape="control" />
+          </div>
         </div>
         <div className={styles.row}>
           <SkeletonBar shape="control" width="short" />
@@ -105,11 +108,7 @@ export function LearnSkeleton({ view }: { view: LearnPendingView }) {
     )
   if (view === 'lesson')
     return (
-      <Skeleton className={styles.lesson} label={pendingLabels.lesson}>
-        <div className={styles.lessonTop}>
-          <SkeletonBar shape="control" width="short" />
-          <SkeletonBar width="medium" />
-        </div>
+      <Skeleton className={styles.stack} label={pendingLabels.lesson}>
         <div className={styles.hero}>
           <SkeletonBar width="short" />
           <SkeletonBar shape="heading" width="medium" />

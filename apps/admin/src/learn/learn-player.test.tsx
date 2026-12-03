@@ -36,10 +36,9 @@ function expectResult(onChecked: ReturnType<typeof open>['onChecked'], correct: 
   expect(onChecked).toHaveBeenCalledExactlyOnceWith(
     expect.objectContaining({ status: correct ? 'correct' : 'incorrect' }),
   )
-  const feedback = screen.getByText(correct ? 'Верно.' : 'Почти.').closest('[role="status"]')
+  const feedback = screen.getByText(correct ? 'Верно.' : 'Неверно.').closest('[role="status"]')
   expect(feedback).toBeTruthy()
   expect(document.activeElement).toBe(feedback)
-  expect(Boolean(screen.queryByText('Верно', { exact: true }))).toBe(correct)
 }
 
 describe.each([true, false])('плеер, правильный ответ: %s', (correct) => {
@@ -54,11 +53,19 @@ describe.each([true, false])('плеер, правильный ответ: %s', 
       explanation: 'Позвонила Тесс.',
     })
     const options = within(screen.getByRole('group', { name: 'Who called?' }))
-    await press(user, options.getByRole('radio', { name: correct ? 'Tess' : 'Greg' }), '[Space]')
+    const selected = options.getByRole('radio', { name: correct ? 'Tess' : 'Greg' })
+    await press(user, selected, '[Space]')
+    expect((selected as HTMLInputElement).checked).toBe(true)
+    expect(selected.getAttribute('aria-describedby')).toBeNull()
     await user.tab()
     expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Проверить' }))
     await user.keyboard('{Enter}')
     expectResult(onChecked, correct)
+    const result = correct ? 'Верный ответ' : 'Неверный ответ'
+    expect(
+      options.getByRole('radio', { name: correct ? 'Tess' : 'Greg', description: result }),
+    ).toBe(selected)
+    expect(options.getByText(result, { exact: false })).toBeTruthy()
   })
 
   it('вписывает пропуск и проверяет Enter', async () => {

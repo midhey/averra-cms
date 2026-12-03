@@ -1,4 +1,4 @@
-import { countRu, formatLearnPrice, pluralRu } from '@averra/schema'
+import { countRu, formatLearnPrice } from '@averra/schema'
 import { useQueries, useQuery } from '@tanstack/react-query'
 import { useId } from 'react'
 import { Icon } from '../ui/Icon'
@@ -14,12 +14,11 @@ import {
   courseProgress,
   courseStudy,
   isLevel,
-  lessonAttempt,
   lessonIsOpen,
   lessonsProgress,
   liveStreak,
-  passScore,
 } from './progress'
+import { ResumeCard } from './ResumeCard'
 import { dueQueue } from './srs'
 import type { CourseProgress } from './state-schema'
 import page from './student.module.scss'
@@ -27,7 +26,6 @@ import { useStudent } from './student-store'
 import { LoadFailure, LockIcon, Meter, usePageTitle } from './View'
 
 const lessonForms = ['урок', 'урока', 'уроков'] as const
-const meterForms = ['урока', 'уроков', 'уроков'] as const
 const courseStates = { started: 'Идёт', completed: 'Пройден', new: 'Не начат' } as const
 
 export function CatalogPage() {
@@ -171,83 +169,6 @@ export function CatalogPage() {
         )}
       </section>
     </div>
-  )
-}
-
-function ResumeCard({
-  course,
-  next,
-  progress,
-  started,
-}: {
-  course: CourseOutline
-  next: NonNullable<ReturnType<typeof courseStudy>['next']>
-  progress: CourseProgress
-  started: boolean
-}) {
-  const lessons = course.units.flatMap((unit) => unit.lessons)
-  const current = lessons.indexOf(next.lesson)
-  const start = Math.max(0, Math.min(current - 1, lessons.length - 4))
-
-  return (
-    <section className={styles.resume} aria-labelledby="learn-resume-title">
-      <div className={styles.resumeMain}>
-        <p className={styles.eyebrow}>{started ? 'Продолжить' : 'Начать курс'}</p>
-        <div>
-          <h2 id="learn-resume-title">{next.lesson.title}</h2>
-          <p className={styles.resumeContext}>
-            {course.title} · Юнит {next.unitNumber} «{next.unit.title}»
-          </p>
-        </div>
-        {started && course.cabinetResume && (
-          <p className={styles.resumeContext}>{course.cabinetResume}</p>
-        )}
-        <Meter
-          {...lessonsProgress(lessons, progress)}
-          label="Пройдено уроков курса"
-          suffix={pluralRu(lessons.length, meterForms)}
-        />
-        <LearnLink
-          to="/courses/$slug/lessons/$id"
-          params={{ slug: course.slug, id: next.lesson.id }}
-          className={styles.inverseButton}
-        >
-          {started ? 'Продолжить урок' : 'Начать первый урок'} <Icon name="arrow-right" />
-        </LearnLink>
-      </div>
-      <ol
-        // biome-ignore lint/a11y/noRedundantRoles: Safari без маркеров теряет семантику списка
-        role="list"
-        aria-label="Соседние уроки"
-        start={start + 1}
-        className={styles.resumeLessons}
-      >
-        {lessons.slice(start, start + 4).map((lesson, index) => {
-          const attempt = lessonAttempt(progress.lessons, lesson.id)
-          const done = (attempt?.score ?? 0) >= passScore
-          const active = lesson.id === next.lesson.id
-          const locked = !done && !lessonIsOpen(lesson)
-          return (
-            <li key={lesson.id} aria-current={active ? 'step' : undefined}>
-              <span className={styles.resumeMark} data-done={done || undefined} aria-hidden="true">
-                {done && <Icon name="check" size={20} />}
-              </span>
-              <span className={styles.resumeLessonTitle}>
-                <span aria-hidden="true">{start + index + 1}. </span>
-                {lesson.title}
-                {done && <span className={page.hidden}> — пройден</span>}
-              </span>
-              {active && (
-                <span className={styles.resumeStatus} aria-hidden="true">
-                  Сейчас
-                </span>
-              )}
-              {locked && <span className={styles.resumeStatus}>Закрыт</span>}
-            </li>
-          )
-        })}
-      </ol>
-    </section>
   )
 }
 

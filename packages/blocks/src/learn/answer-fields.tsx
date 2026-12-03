@@ -52,29 +52,48 @@ function Choices({
   value,
   onPick,
   language,
+  result,
 }: {
   prompt: string
   options: readonly string[]
   value: number
   onPick: (value: number) => void
   language: string
+  result?: 'correct' | 'incorrect' | 'skipped'
 }) {
   const name = useId()
+  const feedback = `${name}-feedback`
   return (
     <fieldset className={`${styles.fields} ${styles.choices}`}>
       <legend lang={language}>{prompt}</legend>
-      {options.map((option, index) => (
-        <label key={option} className={styles.option}>
-          <input
-            type="radio"
-            name={name}
-            value={index}
-            checked={index === value}
-            onChange={() => onPick(index)}
-          />
-          <span lang={language}>{option}</span>
-        </label>
-      ))}
+      {options.map((option, index) => {
+        const selected = index === value
+        const status =
+          selected && (result === 'correct' || result === 'incorrect') ? result : undefined
+        const label = `${name}-${index}`
+        return (
+          <label key={option} className={styles.option} data-result={status}>
+            <input
+              type="radio"
+              name={name}
+              value={index}
+              checked={selected}
+              aria-labelledby={label}
+              aria-describedby={status ? feedback : undefined}
+              onChange={() => onPick(index)}
+            />
+            <span id={label} lang={language}>
+              {option}
+            </span>
+            {status && (
+              <span id={feedback} className={styles.optionResult}>
+                <span aria-hidden="true">{status === 'correct' ? '✓' : '×'}</span>
+                {status === 'correct' ? 'Верный ответ' : 'Неверный ответ'}
+              </span>
+            )}
+          </label>
+        )
+      })}
     </fieldset>
   )
 }
@@ -84,7 +103,8 @@ export function ChoiceFields({
   language,
   checked,
   submit,
-}: ExerciseFieldsProps<'choice' | 'listen'>) {
+  result,
+}: ExerciseFieldsProps<'choice' | 'listen'> & { result?: 'correct' | 'incorrect' | 'skipped' }) {
   const [answer, setAnswer] = useState(-1)
   return (
     <>
@@ -98,6 +118,7 @@ export function ChoiceFields({
           value={answer}
           onPick={setAnswer}
           language={language}
+          result={result}
         />
       </AnswerForm>
     </>

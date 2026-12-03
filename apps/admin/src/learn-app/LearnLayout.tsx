@@ -81,6 +81,7 @@ export function LearnLayout() {
   )
   const match = useMatchRoute<LearnRouter>()
   const course = match({ to: '/courses/$slug', fuzzy: true })
+  const inLesson = Boolean(match({ to: '/courses/$slug/lessons/$id' }))
   const inAuth = Boolean(match({ to: '/login' }) || match({ to: '/register' }))
   const { data: catalog } = useQuery({ ...learnQueries.courses, enabled: !course && !inAuth })
   const { data: outline } = useQuery({
@@ -105,57 +106,68 @@ export function LearnLayout() {
   }, [theme])
 
   return (
-    <div className={styles.shell} data-learn-auth={inAuth || undefined}>
+    <div
+      className={styles.shell}
+      data-learn-auth={inAuth || undefined}
+      data-learn-lesson={inLesson || undefined}
+    >
       <a className={styles.skipLink} href="#learn-content">
         Перейти к содержанию
       </a>
-      <header className={styles.header} data-sticky={data?.stickyHeader !== false || undefined}>
-        <div className={styles.headerInner}>
-          {data ? (
-            <Brand
-              key={data.brand?.logoUrl ?? ''}
-              text={data.brand?.text ?? data.name}
-              logo={data.brand?.logoUrl}
-            />
-          ) : (
-            !error && <SkeletonBar shape="control" width="short" />
-          )}
-          {!inAuth && (
-            <nav className={styles.nav} aria-label="Кабинет ученика">
-              <LearnLink
-                to="/"
-                activeOptions={{ exact: true }}
-                data-section-current={Boolean(course) || undefined}
-                aria-current={course ? 'location' : undefined}
-              >
-                <Icon name="book" size={22} className={styles.mobileIcon} /> Курсы
-              </LearnLink>
-              {hasVocabulary && (
-                <LearnLink to="/vocab">
-                  <Icon name="menu" size={22} className={styles.mobileIcon} /> Словарь
+      {!inLesson && (
+        <header className={styles.header} data-sticky={data?.stickyHeader !== false || undefined}>
+          <div className={styles.headerInner}>
+            {data ? (
+              <Brand
+                key={data.brand?.logoUrl ?? ''}
+                text={data.brand?.text ?? data.name}
+                logo={data.brand?.logoUrl}
+              />
+            ) : (
+              !error && <SkeletonBar shape="control" width="short" />
+            )}
+            {!inAuth && (
+              <nav className={styles.nav} aria-label="Кабинет ученика">
+                <LearnLink
+                  to="/"
+                  activeOptions={{ exact: true }}
+                  data-section-current={Boolean(course) || undefined}
+                  aria-current={course ? 'location' : undefined}
+                >
+                  <Icon name="book" size={22} className={styles.mobileIcon} /> Курсы
                 </LearnLink>
-              )}
-              <LearnLink to="/progress">
-                <Icon name="status" size={22} className={styles.mobileIcon} /> Прогресс
+                {hasVocabulary && (
+                  <LearnLink to="/vocab">
+                    <Icon name="menu" size={22} className={styles.mobileIcon} /> Словарь
+                  </LearnLink>
+                )}
+                <LearnLink to="/progress">
+                  <Icon name="status" size={22} className={styles.mobileIcon} /> Прогресс
+                </LearnLink>
+                {data?.siteUrl && (
+                  <a href={data.siteUrl} className={styles.siteNav}>
+                    На сайт <Icon name="external" size={15} />
+                  </a>
+                )}
+                <LearnLink to={accountRoute} className={styles.mobileAccount}>
+                  <Icon name="user" size={22} /> Аккаунт
+                </LearnLink>
+              </nav>
+            )}
+            {!inAuth && (studentId || data?.account) && (
+              <LearnLink to={accountRoute} className={`${styles.button} ${styles.accountAction}`}>
+                {studentId ? 'Аккаунт' : 'Войти'}
               </LearnLink>
-              {data?.siteUrl && (
-                <a href={data.siteUrl} className={styles.siteNav}>
-                  На сайт <Icon name="external" size={15} />
-                </a>
-              )}
-              <LearnLink to={accountRoute} className={styles.mobileAccount}>
-                <Icon name="user" size={22} /> Аккаунт
-              </LearnLink>
-            </nav>
-          )}
-          {!inAuth && (studentId || data?.account) && (
-            <LearnLink to={accountRoute} className={`${styles.button} ${styles.accountAction}`}>
-              {studentId ? 'Аккаунт' : 'Войти'}
-            </LearnLink>
-          )}
-        </div>
-      </header>
-      <main className={styles.main} id="learn-content" tabIndex={-1}>
+            )}
+          </div>
+        </header>
+      )}
+      <main
+        className={styles.main}
+        data-lesson={inLesson || undefined}
+        id="learn-content"
+        tabIndex={-1}
+      >
         {(error instanceof LearnVersionError || incompatible) && <CabinetUpdate />}
         {volatile && (
           <p role="status" className={styles.notice}>
@@ -198,7 +210,7 @@ export function LearnLayout() {
           <Outlet />
         </LearnProfile.Provider>
       </main>
-      {data && (
+      {data && !inLesson && (
         <footer className={styles.footer}>
           <div className={styles.footerInner}>
             <div className={styles.footerBrand}>

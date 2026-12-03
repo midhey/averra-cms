@@ -1,5 +1,14 @@
 import type { LearnBlock, LearnLessonContent } from '@averra/schema'
-import { Fragment, type ReactNode, useEffect, useId, useMemo, useRef, useState } from 'react'
+import {
+  Fragment,
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+} from 'react'
 import { ExercisePlayer, type ExerciseResult } from './ExercisePlayer'
 import { ListenButton } from './ListenButton'
 import styles from './player.module.css'
@@ -9,7 +18,12 @@ export type LessonPlayerProps = {
   lesson: LearnLessonContent & { id: string }
   language?: string
   onChecked?: (result: ExerciseResult) => void
-  study?: { context: string; answered: readonly string[]; finishId?: string }
+  study?: {
+    context: string
+    answered: readonly string[]
+    finishId?: string
+    frame?: (player: ReactNode, navigation: LessonNavigation) => ReactNode
+  }
   wrapBlock?: (block: LearnBlock, player: ReactNode, number?: number) => ReactNode
   /**
    * Уровень заголовка урока. В кабинете урок — главное на странице (h1), а в предпросмотре админки
@@ -18,12 +32,18 @@ export type LessonPlayerProps = {
   titleLevel?: 1 | 2
 }
 
+export type LessonNavigation = {
+  steps: readonly { id: string; done: boolean }[]
+  index: number
+  previous?: () => void
+  next?: () => void
+  last: boolean
+}
+
 type ExerciseBlock = Extract<LearnBlock, { type: 'exercise' }>
 type MaterialBlock = Exclude<LearnBlock, ExerciseBlock>
-type Part = { id: string; title: string } & (
-  | { block: MaterialBlock }
-  | { exercises: ExerciseBlock[] }
-)
+type ExercisePart = { id: string; title: string; exercises: ExerciseBlock[] }
+type Part = ExercisePart | { id: string; title: string; block: MaterialBlock }
 
 function materialTitle(block: MaterialBlock): string {
   switch (block.type) {
@@ -73,12 +93,17 @@ function LessonInstance({
   const exerciseId = (id: string) => `${prefix}-exercise-${id}`
   const entryId = (id: string) => `${partId(id)}-start`
   const [practice, setPractice] = useState<{ part: string; exercise: string }>()
-  const [currentPart, setCurrentPart] = useState<string>()
   const [focus, setFocus] = useState<{ id: string; fallback?: string }>()
   const mobileToc = useRef<HTMLDetailsElement>(null)
+  const anchorScroll = useRef<number>(undefined)
   const parts = useMemo(() => lessonParts(lesson.blocks), [lesson.blocks])
+  const [position, setPosition] = useState(() => ({
+    id: parts[0]?.id,
+    visited: new Set<string>(),
+  }))
+  const framed = Boolean(study?.frame)
   const practicing = parts.find(
-    (part) =>
+    (part): part is ExercisePart =>
       part.id === practice?.part &&
       'exercises' in part &&
       part.exercises.some(({ id }) => id === practice.exercise),
@@ -90,10 +115,18 @@ function LessonInstance({
   const lastNumber = new Map(exercises.map(({ id }, index) => [id, index + 1]))
   const currentIndex = Math.max(
     0,
-    parts.findIndex(({ id }) => id === currentPart),
+    parts.findIndex(({ id }) => id === (practicing?.id ?? position.id)),
   )
   const current = parts[currentIndex]
   const showToc = Boolean(study && current)
+  const selectPart = useCallback((id: string) => {
+    setPosition((previous) => {
+      if (id === previous.id) return previous
+      const visited = new Set(previous.visited)
+      if (previous.id) visited.add(previous.id)
+      return { id, visited }
+    })
+  }, [])
 
   useEffect(() => {
     if (!showToc || practicing) return
@@ -111,14 +144,25 @@ function LessonInstance({
           details.querySelector('summary')?.focus({ preventScroll: true })
         details.open = false
       }
+      // У конца страницы якорь может не дойти до верхней полосы. Оставляем выбранную часть
+      // текущей, пока ученик снова не прокрутит страницу.
+      if (anchorScroll.current === window.scrollY) return
+      anchorScroll.current = undefined
       // Отступ цели учитывает высоту закреплённого оглавления на узком экране.
       const margin = Number.parseFloat(getComputedStyle(node).scrollMarginBlockStart) || 0
-      const active = sections.findLast(({ node }) => node.getBoundingClientRect().top <= margin + 1)
-      setCurrentPart(active?.id ?? firstId)
+      const root = document.documentElement
+      const padding = framed ? Number.parseFloat(getComputedStyle(root).scrollPaddingBlockStart) : 0
+      const edge = margin + (padding || 0) + 1
+      const atEnd =
+        framed && window.scrollY > 0 && window.scrollY + window.innerHeight >= root.scrollHeight - 1
+      const active = atEnd
+        ? sections.at(-1)
+        : sections.findLast(({ node }) => node.getBoundingClientRect().top <= edge)
+      selectPart(active?.id ?? firstId)
     }
     window.addEventListener('scroll', onScroll, { passive: true })
     return () => window.removeEventListener('scroll', onScroll)
-  }, [parts, prefix, practicing, showToc])
+  }, [framed, parts, prefix, practicing, selectPart, showToc])
 
   useEffect(() => {
     if (!focus) return
@@ -129,14 +173,30 @@ function LessonInstance({
         : focus.fallback
           ? document.getElementById(focus.fallback)
           : null
-    available?.focus()
-  }, [focus])
+    if (!available) return
+    if (framed) {
+      available.focus({ preventScroll: true })
+      available.scrollIntoView?.({ block: 'start' })
+      anchorScroll.current = window.scrollY
+    } else available.focus()
+  }, [focus, framed])
 
-  function openPractice(part: Extract<Part, { exercises: ExerciseBlock[] }>) {
+  function goToPart(part: Part) {
+    if (mobileToc.current?.open) mobileToc.current.open = false
+    setPractice(undefined)
+    selectPart(part.id)
+    setFocus({ id: partId(part.id) })
+  }
+
+  function showExercise(part: ExercisePart, exercise: ExerciseBlock) {
+    selectPart(part.id)
+    setPractice({ part: part.id, exercise: exercise.id })
+    setFocus({ id: exerciseId(exercise.id) })
+  }
+
+  function openPractice(part: ExercisePart) {
     const entry = part.exercises.find(({ props }) => !answered.has(props.id)) ?? part.exercises[0]
-    if (!entry) return
-    setPractice({ part: part.id, exercise: entry.id })
-    setFocus({ id: exerciseId(entry.id) })
+    if (entry) showExercise(part, entry)
   }
 
   function closePractice() {
@@ -145,25 +205,29 @@ function LessonInstance({
     setFocus({ id: entryId(practice.part) })
   }
 
-  function continuePractice(
-    part: Extract<Part, { exercises: ExerciseBlock[] }>,
-    blockIndex: number,
-  ) {
+  function continuePractice(part: ExercisePart, blockIndex: number) {
     const next = part.exercises[blockIndex + 1]
-    if (next) {
-      setPractice({ part: part.id, exercise: next.id })
-      setFocus({ id: exerciseId(next.id) })
-    } else {
-      const following = parts[parts.indexOf(part) + 1]
+    const following = parts[parts.indexOf(part) + 1]
+    if (next) showExercise(part, next)
+    else if (following) goToPart(following)
+    else {
       const fallback = entryId(part.id)
       setPractice(undefined)
-      setFocus({ id: following ? partId(following.id) : (study?.finishId ?? fallback), fallback })
+      setFocus({ id: study?.finishId ?? fallback, fallback })
     }
   }
 
+  const steps = parts.map((part) => ({
+    id: part.id,
+    done:
+      'exercises' in part
+        ? part.exercises.every(({ props }) => answered.has(props.id))
+        : position.visited.has(part.id),
+  }))
   const links =
     showToc &&
-    parts.map((part) => {
+    parts.map((part, index) => {
+      const done = framed && steps[index]?.done
       const hint =
         'exercises' in part
           ? ` · ${part.exercises.filter(({ props }) => answered.has(props.id)).length}/${part.exercises.length}`
@@ -174,32 +238,51 @@ function LessonInstance({
         <a
           key={part.id}
           href={`#${partId(part.id)}`}
-          aria-current={part.id === current?.id ? 'location' : undefined}
-          onClick={() => {
-            setCurrentPart(part.id)
-            if (mobileToc.current?.open) mobileToc.current.open = false
-            setFocus({ id: partId(part.id) })
+          aria-current={part.id === current?.id ? (framed ? 'step' : 'location') : undefined}
+          aria-description={done ? 'Пройдено' : undefined}
+          onClick={(event) => {
+            if (framed) event.preventDefault()
+            goToPart(part)
           }}
         >
-          {part.title}
-          {hint}
+          {framed && (
+            <span className={styles.stepMark} data-done={done || undefined} aria-hidden="true">
+              {done && (
+                <svg
+                  aria-hidden="true"
+                  width="16"
+                  height="16"
+                  viewBox="0 0 16 16"
+                  fill="none"
+                  stroke="currentColor"
+                >
+                  <path d="m3 8 3 3 7-7" strokeWidth="2" />
+                </svg>
+              )}
+            </span>
+          )}
+          <span>
+            {part.title}
+            {hint}
+          </span>
         </a>
       )
     })
 
-  return (
+  const player = (
     <div
       className={styles.player}
       data-study={study ? '' : undefined}
+      data-framed={framed || undefined}
       data-learn-practice={practicing ? '' : undefined}
     >
       {study && showToc && (
         <nav className={`${styles.toc} ${styles.desktopToc}`} aria-label="Части урока">
-          <p>{study.context}</p>
+          <p>{framed ? 'В этом уроке' : study.context}</p>
           {links}
         </nav>
       )}
-      {practicing && (
+      {practicing && !framed && (
         <header className={styles.practiceHeader}>
           <button type="button" onClick={closePractice} aria-label="Закрыть упражнения">
             <span aria-hidden="true">×</span>
@@ -283,7 +366,10 @@ function LessonInstance({
                     language={language}
                     number={number}
                     onChecked={onChecked}
-                    onContinue={current ? () => continuePractice(part, index) : undefined}
+                    current={current}
+                    onContinue={
+                      current && !framed ? () => continuePractice(part, index) : undefined
+                    }
                   />
                 )
                 return (
@@ -298,6 +384,29 @@ function LessonInstance({
       </article>
     </div>
   )
+
+  if (!study?.frame) return player
+  const previousPart = parts[currentIndex - 1]
+  const nextPart = parts[currentIndex + 1]
+  const navigation: LessonNavigation = {
+    index: currentIndex,
+    steps,
+    previous: previousPart && (() => goToPart(previousPart)),
+    next: nextPart && (() => goToPart(nextPart)),
+    last: !nextPart,
+  }
+  if (practicing) {
+    const index = practicing.exercises.findIndex(({ id }) => id === practice?.exercise)
+    const exercise = practicing.exercises[index]
+    const previous = practicing.exercises[index - 1]
+    navigation.previous = previous ? () => showExercise(practicing, previous) : closePractice
+    navigation.next =
+      exercise && answered.has(exercise.props.id)
+        ? () => continuePractice(practicing, index)
+        : undefined
+    navigation.last = !nextPart && index === practicing.exercises.length - 1
+  }
+  return study.frame(player, navigation)
 }
 
 function LessonMaterial({ block, language }: { block: MaterialBlock; language: string }) {

@@ -72,8 +72,8 @@ for (const width of [390, 1366]) {
       expect(productId).toBeTruthy()
 
       await page.goto(course)
-      const locked = page.getByRole('link', { name: /Разговор в классе.*закрыт/ })
-      await expect(locked.getByText('Урок 1 · закрыт')).toHaveCSS('white-space', 'nowrap')
+      const locked = page.getByRole('link', { name: /Разговор в классе.*Платный · закрыт/ })
+      await expect(locked.getByText('Платный · закрыт')).toHaveCSS('white-space', 'nowrap')
       await page.getByRole('link', { name: 'Открыть доступ', exact: true }).click()
       await expect(page.getByRole('heading', { name: 'Разговор в классе', level: 1 })).toBeVisible()
       await expect(page.getByText('Тестовый режим оплаты: деньги не спишутся')).toBeVisible()

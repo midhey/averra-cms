@@ -5,6 +5,7 @@ import { Icon } from '../ui/Icon'
 import { Tabs } from '../ui/Tabs'
 import { type CourseOutline, type CourseProducts, LearnVersionError, learnQueries } from './api'
 import { LearnSkeleton } from './LearnSkeleton'
+import { LessonFrame } from './LessonFrame'
 import styles from './learn.module.scss'
 import { LearnLink, tutorFormUrl } from './navigation'
 import { offersForUnit } from './PurchasePanel'
@@ -17,6 +18,7 @@ import {
   lessonsProgress,
   passScore,
 } from './progress'
+import { ResumeCard } from './ResumeCard'
 import type { LearnRouter } from './router'
 import type { CourseProgress } from './state-schema'
 import { useStudent } from './student-store'
@@ -37,10 +39,24 @@ export function CourseOutlet({ slug }: { slug: string }) {
   const match = useMatchRoute<LearnRouter>()
   const incompatible =
     course.error instanceof LearnVersionError || personalized.error instanceof LearnVersionError
-  if (course.error && (!(course.error instanceof LearnVersionError) || !course.data))
-    return <LoadFailure error={course.error} retry={() => void course.refetch()} />
+  const inLesson = match({ to: '/courses/$slug/lessons/$id' })
+  if (course.error && (!(course.error instanceof LearnVersionError) || !course.data)) {
+    const failure = <LoadFailure error={course.error} retry={() => void course.refetch()} />
+    return inLesson ? (
+      <LessonFrame slug={slug} title="Урок">
+        {failure}
+      </LessonFrame>
+    ) : (
+      failure
+    )
+  }
   if (!course.data) {
-    if (match({ to: '/courses/$slug/lessons/$id' })) return <LearnSkeleton view="lesson" />
+    if (inLesson)
+      return (
+        <LessonFrame slug={slug} title="Урок">
+          <LearnSkeleton view="lesson" />
+        </LessonFrame>
+      )
     if (match({ to: '/courses/$slug/test', fuzzy: true })) return <LearnSkeleton view="placement" />
     if (match({ to: '/courses/$slug/certificate/$moduleId' }))
       return <LearnSkeleton view="certificate" />
@@ -74,7 +90,6 @@ function CourseOverview({ course }: { course: CourseOutline }) {
   const progress = courseProgress(state, course.slug)
   const units = course.units.map((unit, index) => ({ unit, number: index + 1 }))
   const lessons = units.flatMap(({ unit }) => unit.lessons)
-  const overall = lessonsProgress(lessons, progress)
   const { lastStudiedAt, next } = courseStudy(course, progress)
   const recommended = course.modules.find(
     (module) => isLevel(module) && module.level === progress.placement?.level,
@@ -115,35 +130,13 @@ function CourseOverview({ course }: { course: CourseOutline }) {
         <Icon name="chevron-right" size={14} />
         <span aria-current="page">{course.title}</span>
       </nav>
-      <header className={styles.courseHero}>
-        <div className={styles.heroCopy}>
-          <p className={styles.handwritten}>Программа курса</p>
-          <h1>{course.title}</h1>
-          {course.description && <p className={styles.lead}>{course.description}</p>}
-          <Meter {...overall} label="Пройдено уроков курса" />
-        </div>
-        <div className={styles.row}>
-          {next && (
-            <LearnLink
-              className={styles.primary}
-              to="/courses/$slug/lessons/$id"
-              params={{ slug: course.slug, id: next.lesson.id }}
-            >
-              {lastStudiedAt ? `Продолжить урок ${next.lessonNumber}` : 'Начать курс'}
-              <Icon name="arrow-right" />
-            </LearnLink>
-          )}
-          {course.hasPlacement && (
-            <LearnLink
-              className={next ? styles.button : styles.primary}
-              to="/courses/$slug/test"
-              params={{ slug: course.slug }}
-            >
-              Тест уровня
-            </LearnLink>
-          )}
-        </div>
-      </header>
+      <ResumeCard
+        course={course}
+        next={next}
+        progress={progress}
+        started={Boolean(lastStudiedAt)}
+        overview
+      />
       {units.length === 0 && <p role="status">Уроки пока не опубликованы.</p>}
       {productsError instanceof LearnVersionError && <CabinetUpdate />}
       {selected && (
@@ -176,11 +169,14 @@ function CourseOverview({ course }: { course: CourseOutline }) {
             {selected.units.length === 0 ? (
               <p>Уроки в этом модуле пока не опубликованы.</p>
             ) : (
-              <div className={styles.unitGrid}>
+              // biome-ignore lint/a11y/noRedundantRoles: Safari без маркеров теряет семантику списка
+              <ul role="list" className={styles.unitList}>
                 {selected.units.map(({ unit, number }) => (
-                  <UnitCard key={unit.id} unit={unit} number={number} {...unitProps} />
+                  <li key={unit.id}>
+                    <UnitCard unit={unit} number={number} {...unitProps} />
+                  </li>
                 ))}
-              </div>
+              </ul>
             )}
           </div>
         </Tabs>
@@ -190,11 +186,14 @@ function CourseOverview({ course }: { course: CourseOutline }) {
           <h2 id="learn-units" className={styles.sectionTitle}>
             {selected ? 'Другие юниты' : 'Юниты'}
           </h2>
-          <div className={styles.unitGrid}>
+          {/* biome-ignore lint/a11y/noRedundantRoles: Safari без маркеров теряет семантику списка */}
+          <ul role="list" className={styles.unitList}>
             {ungrouped.map(({ unit, number }) => (
-              <UnitCard key={unit.id} unit={unit} number={number} {...unitProps} />
+              <li key={unit.id}>
+                <UnitCard unit={unit} number={number} {...unitProps} />
+              </li>
             ))}
-          </div>
+          </ul>
         </section>
       )}
       {tutor && lessons.some((lesson) => !lessonIsOpen(lesson)) && (
@@ -293,12 +292,13 @@ function UnitCard({
         </div>
         {locked && (
           <span className={styles.chip}>
-            <LockIcon /> Закрыт
+            <LockIcon /> {offers > 0 ? 'Платный' : 'Закрыт'}
           </span>
         )}
       </div>
       {unit.description && <p className={styles.muted}>{unit.description}</p>}
-      <ol className={styles.lessonList}>
+      {/* biome-ignore lint/a11y/noRedundantRoles: Safari без маркеров теряет семантику списка */}
+      <ol role="list" className={styles.lessonList}>
         {unit.lessons.map((entry, index) => {
           const attempt = lessonAttempt(progress.lessons, entry.id)
           const status =
@@ -317,6 +317,7 @@ function UnitCard({
                   params={{ slug, id: entry.id }}
                   className={styles.lessonLink}
                   data-lesson-state={status}
+                  aria-current={status === 'next' ? 'step' : undefined}
                 >
                   <span className={styles.lessonStatusMark} aria-hidden="true">
                     {status === 'done' && <Icon name="check" size={15} />}
@@ -333,17 +334,22 @@ function UnitCard({
                 </LearnLink>
               ) : offers > 0 ? (
                 <LearnLink
-                  className={styles.lockedLesson}
+                  className={styles.lessonLink}
+                  data-lesson-state="paid"
                   to="/courses/$slug/lessons/$id"
                   params={{ slug, id: entry.id }}
                 >
-                  <LockIcon />
+                  <span className={styles.lessonStatusMark} aria-hidden="true">
+                    <LockIcon />
+                  </span>
                   <span className={styles.lessonTitle}>{entry.title}</span>
-                  <span className={styles.lessonStatus}>Урок {index + 1} · закрыт</span>
+                  <span className={styles.lessonStatus}>Платный · закрыт</span>
                 </LearnLink>
               ) : (
-                <span className={styles.lockedLesson}>
-                  {!locked && <LockIcon />}
+                <span className={styles.lessonLink} data-lesson-state="locked">
+                  <span className={styles.lessonStatusMark} aria-hidden="true">
+                    <LockIcon />
+                  </span>
                   <span className={styles.lessonTitle}>{entry.title}</span>
                   <span className={styles.lessonStatus}>Урок {index + 1} · закрыт</span>
                 </span>

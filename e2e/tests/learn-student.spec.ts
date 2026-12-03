@@ -159,6 +159,10 @@ test('прогресс ученика виден на втором устрой�
   await page.getByRole('button', { name: 'Проверить', exact: true }).first().click()
   await page.getByRole('textbox', { name: 'Пропущенное слово' }).fill('am')
   await page.getByRole('button', { name: 'Проверить', exact: true }).click()
+  await page
+    .getByRole('navigation', { name: 'Части урока' })
+    .getByRole('link', { name: 'Что запомнить' })
+    .click()
   await page.getByRole('button', { name: 'Завершить урок' }).click()
   await expect(page.getByRole('heading', { name: 'Урок завершён' })).toBeVisible()
   await expect
@@ -204,6 +208,7 @@ test('прогресс ученика виден на втором устрой�
     await second.reload()
     await expect(second.getByText('Текст закрытого задания')).toBeVisible()
 
+    await second.getByRole('link', { name: 'Закрыть урок' }).click()
     await second.getByRole('link', { name: 'Аккаунт', exact: true }).click()
     await second.getByRole('button', { name: 'Выйти', exact: true }).click()
     await expect(second).toHaveURL(/\/learn\.html\/?$/)
@@ -310,8 +315,7 @@ test('автор меняет правильный ответ из живого 
 
     await admin.getByRole('link', { name: courseTitle, exact: true }).click()
     await publishUnit()
-    // Из урока к оглавлению ведёт ссылка с названием курса в шапке урока.
-    await page.getByRole('link', { name: courseTitle, exact: true }).click()
+    await page.getByRole('link', { name: 'Закрыть урок' }).click()
     await page.reload()
     const closedUnit = page.getByRole('article', { name: unitTitle })
     await expect(closedUnit.getByText('Закрыт', { exact: true })).toBeVisible()

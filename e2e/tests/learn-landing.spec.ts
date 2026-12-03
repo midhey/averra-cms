@@ -106,9 +106,14 @@ test('с лендинга в тест, открытый урок и аккаун
     await learner.getByRole('button', { name: 'Проверить', exact: true }).first().click()
     await learner.getByRole('textbox', { name: 'Пропущенное слово' }).fill('am')
     await learner.getByRole('button', { name: 'Проверить', exact: true }).click()
+    await learner
+      .getByRole('navigation', { name: 'Части урока' })
+      .getByRole('link', { name: 'Что запомнить' })
+      .click()
     await learner.getByRole('button', { name: 'Завершить урок' }).click()
     await expect(learner.getByRole('heading', { name: 'Урок завершён' })).toBeVisible()
 
+    await learner.getByRole('link', { name: 'Закрыть урок' }).click()
     await learner.getByRole('link', { name: 'Войти', exact: true }).click()
     const email = `learn-landing-${Date.now()}@e2e.test`
     await requestLearnCode(learner, email)
