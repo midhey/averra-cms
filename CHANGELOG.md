@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.12.0](https://github.com/midhey/averra-cms/compare/v0.11.0...v0.12.0) (2026-12-04)
+
+
+### Features
+
+* **learn:** add the cabinet home page with a live example and contents ([ef4dde6](https://github.com/midhey/averra-cms/commit/ef4dde659f3dd05c2dfd53ca6252a526993daf4a))
+* **learn:** bring back the course reference with public article pages ([586ac8e](https://github.com/midhey/averra-cms/commit/586ac8e7a74faa500f0cb528dc5a4ae54c74595b))
+
 ## [0.11.0](https://github.com/midhey/averra-cms/compare/v0.10.0...v0.11.0) (2026-12-03)
 
 
