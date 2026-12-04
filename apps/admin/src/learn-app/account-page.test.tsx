@@ -234,7 +234,7 @@ it('показывает срок доступа, а экспорт и удал�
   expect(within(access).getByText(/31 декабря 2040/)).toBeTruthy()
   expect(within(access).getByText('Бесплатные уроки')).toBeTruthy()
   expect(within(access).getByRole('link', { name: 'К курсам' }).getAttribute('href')).toBe(
-    '/learn.html/',
+    '/learn.html/courses',
   )
   const summary = screen.getByText('Мои данные и удаление аккаунта')
   const details = summary.closest('details')

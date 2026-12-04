@@ -67,9 +67,11 @@ export type LearnUnitOutline = z.infer<typeof LearnUnitOutline>
 export const LearnCourseOutline = LearnCourseContent.extend({
   slug: LearnKey,
   hasPlacement: z.boolean(),
-  // Старые офлайн-копии оглавления ещё могут приходить без этого поля.
+  // Старые офлайн-копии оглавления ещё могут приходить без этих полей.
+  placementQuestionCount: z.int().nonnegative().optional(),
   hasVocabulary: z.boolean().optional(),
   hasReference: z.boolean().optional(),
+  referenceArticleCount: z.int().nonnegative().optional(),
   units: z.array(LearnUnitOutline),
 })
 export type LearnCourseOutline = z.infer<typeof LearnCourseOutline>

@@ -4,7 +4,7 @@ import { expect, sites, test } from './fixtures'
 
 test.use({ storageState: { cookies: [], origins: [] } })
 
-test('первый кадр уже в опубликованной теме, пока каталог и JSON темы ещё грузятся', async ({
+test('первый кадр уже в опубликованной теме, пока главная и JSON темы ещё грузятся', async ({
   demoSite,
   page,
 }) => {
@@ -50,10 +50,12 @@ test('первый кадр уже в опубликованной теме, п�
     )
     const loading = page.getByRole('status').and(page.locator('[aria-busy="true"]'))
     await expect(loading).toBeVisible()
-    await expect(loading.getByText('Загружаем список курсов')).toHaveCSS('clip-path', 'inset(50%)')
+    await expect(loading.getByText('Загружаем главную')).toHaveCSS('clip-path', 'inset(50%)')
 
     requests.resolve()
-    await expect(page.getByRole('heading', { name: 'Мои курсы' })).toBeVisible()
+    await expect(
+      page.getByRole('heading', { name: /^Английский для начинающих/, level: 1 }),
+    ).toBeVisible()
     await expect(loading).toHaveCount(0)
   } finally {
     requests.resolve()

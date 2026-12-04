@@ -72,7 +72,7 @@ export function siteSections(site: SiteNavigation): SiteSection[] {
     sections.push({ id: 'courses', label: 'Курсы', icon: 'book' })
   }
   if (site.learnEnabled && canManageCourses(site.access)) {
-    sections.push({ id: 'learn-achievements', label: 'Достижения', icon: 'check' })
+    sections.push({ id: 'learn-achievements', label: 'Настройки кабинета', icon: 'settings' })
   }
   if (canManageStudents(site.access) && site.studentCount !== undefined) {
     sections.push({ id: 'students', label: 'Ученики', icon: 'user' })

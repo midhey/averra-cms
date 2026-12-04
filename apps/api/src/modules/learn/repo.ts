@@ -5,7 +5,20 @@ import {
   type LearnUnitOutline,
   learnLessonAccess,
 } from '@averra/schema'
-import { and, asc, desc, eq, exists, gt, inArray, isNotNull, isNull, or, sql } from 'drizzle-orm'
+import {
+  and,
+  asc,
+  count,
+  desc,
+  eq,
+  exists,
+  gt,
+  inArray,
+  isNotNull,
+  isNull,
+  or,
+  sql,
+} from 'drizzle-orm'
 import type { Db } from '../../db/client'
 import {
   learnAccess,
@@ -107,6 +120,14 @@ export function learnRepo(db: Db) {
     now = new Date(),
   ): Promise<LearnCourseOutline[]> {
     if (slugs?.length === 0) return []
+    const references = db
+      .select({ courseId: learnReferenceArticles.courseId, total: count().as('article_count') })
+      .from(learnReferenceArticles)
+      .where(
+        and(eq(learnReferenceArticles.siteId, siteId), isNotNull(learnReferenceArticles.published)),
+      )
+      .groupBy(learnReferenceArticles.courseId)
+      .as('published_references')
     // Оглавление и статусы берём одним запросом, чтобы импорт не менял их посреди чтения.
     // Содержимое урока остаётся в базе даже для открытых уроков: здесь нужны только подписи.
     const rows = await db
@@ -114,17 +135,8 @@ export function learnRepo(db: Db) {
         slug: learnCourses.slug,
         published: learnCourses.published,
         hasPlacement,
-        hasReference: exists(
-          db
-            .select({ id: learnReferenceArticles.id })
-            .from(learnReferenceArticles)
-            .where(
-              and(
-                eq(learnReferenceArticles.courseId, learnCourses.id),
-                isNotNull(learnReferenceArticles.published),
-              ),
-            ),
-        ).mapWith(Boolean),
+        placementQuestionCount: sql<number | null>`jsonb_array_length(${learnPlacement.published})`,
+        referenceArticleCount: references.total,
         unitId: learnUnits.key,
         unit: learnUnits.published,
         unitAccess: learnUnits.access,
@@ -137,6 +149,7 @@ export function learnRepo(db: Db) {
       })
       .from(learnCourses)
       .leftJoin(learnPlacement, placementOfCourse)
+      .leftJoin(references, eq(references.courseId, learnCourses.id))
       .leftJoin(learnUnits, and(unitOfCourse, isNotNull(learnUnits.published)))
       .leftJoin(learnLessons, and(lessonOfUnit, isNotNull(learnLessons.published)))
       .where(
@@ -160,8 +173,14 @@ export function learnRepo(db: Db) {
             slug: row.slug,
             ...row.published,
             hasPlacement: row.hasPlacement,
+            ...(row.placementQuestionCount && {
+              placementQuestionCount: row.placementQuestionCount,
+            }),
             hasVocabulary: false,
-            ...(row.hasReference && { hasReference: true }),
+            ...(row.referenceArticleCount && {
+              hasReference: true,
+              referenceArticleCount: row.referenceArticleCount,
+            }),
             units: [],
           },
           units: new Map(),

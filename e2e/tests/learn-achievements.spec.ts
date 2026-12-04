@@ -11,7 +11,7 @@ test('сохранённый в админке значок виден учен�
   try {
     await page.goto('/')
     const menu = page.getByRole('list', { name: 'Обучение' })
-    await menu.getByRole('link', { name: 'Достижения' }).click()
+    await menu.getByRole('link', { name: 'Настройки кабинета' }).click()
     const first = page.getByRole('group', { name: 'Первый шаг' })
     await expect(first).toBeVisible()
     await page.setViewportSize({ width: 375, height: 812 })
@@ -22,10 +22,13 @@ test('сохранённый в админке значок виден учен�
     await medal.check()
     await expect(medal).toBeChecked()
     await page.getByRole('button', { name: 'Сохранить' }).click()
-    await expect(page.getByText('Значки сохранены')).toBeVisible()
+    await expect(page.getByText('Настройки сохранены')).toBeVisible()
 
     await page.goto('/learn.html')
-    await page.getByRole('link', { name: 'Прогресс' }).click()
+    await page
+      .getByRole('navigation', { name: 'Кабинет ученика' })
+      .getByRole('link', { name: 'Прогресс' })
+      .click()
     const badge = page.getByRole('listitem').filter({
       has: page.getByRole('heading', { name: 'Первый шаг', exact: true }),
     })

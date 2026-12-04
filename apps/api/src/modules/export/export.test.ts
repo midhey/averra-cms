@@ -177,11 +177,14 @@ describe('все данные сайта', () => {
       body: JSON.stringify({ hideFromSearch: false, redirects: [{ from: '/old', to: '/new' }] }),
     })
     expect(settings.status).toBe(200)
-    // Значки достижений хранятся рядом с SEO, но вне его схемы — их выгрузка не должна терять
-    const achievementIcons = { 'first-lesson': 'medal' }
+    // Настройки кабинета хранятся рядом с SEO, но вне его схемы.
+    const cabinet = {
+      achievementIcons: { 'first-lesson': 'medal' },
+      home: { style: 'plain', title: 'Курс *для всех*', note: 'Откройте учебник' },
+    }
     await api.db
       .update(sites)
-      .set({ settings: sql`${sites.settings} || ${JSON.stringify({ achievementIcons })}::jsonb` })
+      .set({ settings: sql`${sites.settings} || ${JSON.stringify(cabinet)}::jsonb` })
       .where(eq(sites.id, api.demoSiteId))
 
     const res = await api.app.request(url('data'), { headers })
@@ -215,7 +218,7 @@ describe('все данные сайта', () => {
           hideFromSearch: false,
           language: 'ru',
           redirects: [{ from: '/old', to: '/new' }],
-          achievementIcons,
+          ...cabinet,
         },
       },
       missingFiles: [`media/${missingId}/original.jpg`],

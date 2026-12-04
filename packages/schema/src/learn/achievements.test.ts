@@ -1,5 +1,6 @@
 import { expect, it } from 'vitest'
-import { LearnAchievementIcon, LearnCabinetSettings, learnAchievementIcons } from './achievements'
+import { LearnAchievementIcon, learnAchievementIcons } from './achievements'
+import { LearnCabinetSettings } from './cabinet-settings'
 
 it('схема значка перечисляет все варианты общего набора', () => {
   expect(LearnAchievementIcon.options).toEqual(Object.keys(learnAchievementIcons))

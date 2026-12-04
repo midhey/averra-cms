@@ -93,7 +93,7 @@ export function VocabPage() {
           )}
         </div>
         {cards.length === 0 ? (
-          <LearnLink to="/" className={styles.primary}>
+          <LearnLink to="/courses" className={styles.primary}>
             К урокам
           </LearnLink>
         ) : (

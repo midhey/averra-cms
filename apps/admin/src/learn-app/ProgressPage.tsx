@@ -6,16 +6,17 @@ import { Skeleton, SkeletonBar } from '../ui/Skeleton'
 import { LearnVersionError, learnQueries } from './api'
 import { addDays, dayKey, displayDate } from './dates'
 import { downloadFile } from './download'
+import { GoalRing } from './GoalRing'
 import { StudentDataSkeleton } from './LearnSkeleton'
 import styles from './learn.module.scss'
 import { LearnLink } from './navigation'
 import {
-  achievements,
-  courseHasVocabulary,
+  courseFeatures,
   courseProgress,
   isLevel,
   liveStreak,
   passScore,
+  visibleAchievements,
   xp,
 } from './progress'
 import { DailyGoal, exportState, importState, type StudentState } from './state-schema'
@@ -32,11 +33,7 @@ export function ProgressPage() {
   const { state, hasSnapshot } = useStudent()
   const { data: courses } = useQuery(learnQueries.courses)
   const { data: site } = useQuery(learnQueries.theme)
-  const features = {
-    vocabulary: courses?.some(courseHasVocabulary),
-    placement: courses?.some(({ hasPlacement }) => hasPlacement),
-    levels: courses?.some(({ modules }) => modules.some(isLevel)),
-  }
+  const features = courseFeatures(courses)
   const profileLoading = useProfileLoading()
   const today = dayKey()
   const todayXp = state.activity[today] ?? 0
@@ -91,35 +88,9 @@ export function ProgressPage() {
 }
 
 function GoalCard({ done, goal }: { done: number; goal: number }) {
-  const radius = 54
-  const length = 2 * Math.PI * radius
-  const share = Math.min(done / Math.max(1, goal), 1)
   return (
     <div className={page.goal}>
-      <svg
-        className={page.ring}
-        viewBox="0 0 132 132"
-        role="img"
-        aria-label={`Опыт за сегодня: ${done} из ${goal} XP`}
-      >
-        <circle className={page.ringTrack} cx="66" cy="66" r={radius} />
-        {done > 0 && (
-          <circle
-            className={page.ringValue}
-            cx="66"
-            cy="66"
-            r={radius}
-            strokeDasharray={`${share * length} ${length}`}
-            transform="rotate(-90 66 66)"
-          />
-        )}
-        <text x="66" y="68" textAnchor="middle" className={page.ringNumber}>
-          {done}
-        </text>
-        <text x="66" y="90" textAnchor="middle" className={page.ringCaption}>
-          из {goal} XP
-        </text>
-      </svg>
+      <GoalRing done={done} goal={goal} />
       <div className={page.goalText}>
         <h2 id="learn-daily-goal">Дневная цель</h2>
         <p>{done >= goal ? 'Цель на сегодня выполнена.' : `Ещё ${goal - done} XP до цели.`}</p>
@@ -227,12 +198,10 @@ function Achievements({
   icons,
 }: {
   state: StudentState
-  features: Record<'vocabulary' | 'placement' | 'levels', boolean | undefined>
+  features: ReturnType<typeof courseFeatures>
   icons: LearnAchievementIcons | undefined
 }) {
-  const shown = achievements.filter(
-    ({ id, feature }) => !feature || features[feature] || state.achievements[id],
-  )
+  const shown = visibleAchievements(state, features)
   const open = shown.filter(({ id }) => state.achievements[id]).length
   return (
     <>

@@ -105,6 +105,3 @@ export type LearnAchievementId = (typeof learnAchievements)[number]['id']
 const achievementId = z.literal(learnAchievements.map(({ id }) => id))
 export const LearnAchievementIcons = z.partialRecord(achievementId, LearnAchievementIcon)
 export type LearnAchievementIcons = z.infer<typeof LearnAchievementIcons>
-
-export const LearnCabinetSettings = z.strictObject({ achievementIcons: LearnAchievementIcons })
-export type LearnCabinetSettings = z.infer<typeof LearnCabinetSettings>

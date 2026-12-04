@@ -3,7 +3,7 @@ import { CustomBlockDraft } from './custom-blocks'
 import { Footer } from './footer'
 import { Header } from './header'
 import { Uuid } from './id'
-import { LearnAchievementIcons } from './learn/achievements'
+import { LearnCabinetSettingsUpdate } from './learn/cabinet-settings'
 import { MailTemplateText } from './mail-templates'
 import { ExistingPageSlug, MAIN_PAGE_SLUG, PageContent, PageTitle } from './page'
 import { SiteName } from './site'
@@ -25,11 +25,7 @@ export const TemplateSettings = SiteSettings.pick({
   hideFromSearch: true,
   redirects: true,
   cookies: true,
-}).extend({
-  // Значки достижений кабинета — часть оформления сайта. Поле пишется, только когда значки
-  // выбраны: шаблон без него по-прежнему примут и установки прежних версий
-  achievementIcons: LearnAchievementIcons.optional(),
-})
+}).extend(LearnCabinetSettingsUpdate.shape)
 
 export const SiteTemplate = z
   .strictObject({

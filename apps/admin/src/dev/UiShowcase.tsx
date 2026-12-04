@@ -7,6 +7,7 @@ import {
   headerLayoutTitles,
   type LearnAccess,
   type LearnAchievementIcon,
+  type LearnCabinetHome,
   type LearnLessonContent,
   type MenuItem,
   starterCustomBlock,
@@ -39,6 +40,7 @@ import { roleHints, roleLabels } from '../invitations/invitation-format'
 import { LeadSummaryView } from '../leads/LeadSummary'
 import { AccessTerm } from '../learn/AccessTerm'
 import { LearnAccessLabel, LearnStatus, LessonStatus } from '../learn/authoring-ui'
+import { CabinetHomeFields } from '../learn/CabinetHomeFields'
 import { UnitAccessSwitch } from '../learn/CourseTree'
 import { LessonEditor } from '../learn/LessonEditor'
 import { LessonPreview } from '../learn/LessonPreview'
@@ -1464,6 +1466,7 @@ function LeadSummaryExample() {
 function LearnShowcase() {
   const [access, setAccess] = useState<LearnAccess>('free')
   const [achievementIcon, setAchievementIcon] = useState<LearnAchievementIcon>('medal')
+  const [home, setHome] = useState<LearnCabinetHome>({ title: 'Учимся *шаг за шагом*' })
   const [draft, setDraft] = useState<LearnLessonContent>({
     title: 'Знакомство',
     topic: 'Глагол to be',
@@ -1515,6 +1518,10 @@ function LearnShowcase() {
         onChange={setAchievementIcon}
         disabled
       />
+      <details>
+        <summary>Главная кабинета</summary>
+        <CabinetHomeFields value={home} onChange={setHome} />
+      </details>
       <LearnBlockCourse courseSlug="english" needsTest={false} learn={null} onChange={() => {}} />
       <PlacementBankSummary
         questions={[

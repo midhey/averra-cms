@@ -36,6 +36,7 @@ export type ExercisePlayerProps = {
   number?: number
   current?: boolean
   onContinue?: () => void
+  stamp?: boolean
 }
 
 export function ExercisePlayer(props: ExercisePlayerProps) {
@@ -50,6 +51,7 @@ function ExerciseInstance({
   number,
   onContinue,
   current = Boolean(onContinue),
+  stamp,
 }: ExercisePlayerProps) {
   const titleId = useId()
   const answerId = `${titleId}-answer`
@@ -110,7 +112,9 @@ function ExerciseInstance({
       )}
       <div className={styles.resultArea} data-result={result?.status}>
         <div className={styles.feedback} ref={feedback} role="status" tabIndex={-1}>
-          {result && <Feedback exercise={exercise} result={result} language={language} />}
+          {result && (
+            <Feedback exercise={exercise} result={result} language={language} stamp={stamp} />
+          )}
         </div>
         {result?.status === 'incorrect' && (
           <>
@@ -145,10 +149,12 @@ function Feedback({
   exercise,
   result,
   language,
+  stamp,
 }: {
   exercise: LearnExercise
   result: ExerciseResult
   language: string
+  stamp?: boolean | undefined
 }) {
   if (result.status === 'skipped') return <p>Проверка пропущена.</p>
   const correct = result.status === 'correct'
@@ -156,12 +162,16 @@ function Feedback({
   const hint = 'hint' in exercise ? exercise.hint : undefined
   return (
     <>
-      <p className={styles.feedbackTitle}>
-        <span className={styles.feedbackMark} aria-hidden="true">
-          {correct ? '✓' : '×'}
-        </span>
-        <strong>{correct ? 'Верно.' : 'Неверно.'}</strong>
-      </p>
+      {correct && stamp ? (
+        <strong className={styles.stamp}>Верно</strong>
+      ) : (
+        <p className={styles.feedbackTitle}>
+          <span className={styles.feedbackMark} aria-hidden="true">
+            {correct ? '✓' : '×'}
+          </span>
+          <strong>{correct ? 'Верно.' : 'Неверно.'}</strong>
+        </p>
+      )}
       {correct ? (
         explanation && <p>{explanation}</p>
       ) : (

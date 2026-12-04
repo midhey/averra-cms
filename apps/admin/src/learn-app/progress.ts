@@ -1,5 +1,5 @@
 import { type LearnAchievementId, learnAchievements, learnPassScore } from '@averra/schema'
-import type { CourseOutline, PublishedLesson } from './api'
+import type { CatalogCourse, CourseOutline, PublishedLesson } from './api'
 import { daysBetween } from './dates'
 import { cardKey, type Grade, newCard, review } from './srs'
 import type { CourseProgress, PlacementResult, SrsCard, StudentState } from './state-schema'
@@ -29,6 +29,14 @@ export function isLevel(module: CourseModule) {
 
 export function courseHasVocabulary(course: Pick<CourseOutline, 'hasVocabulary' | 'exerciseSets'>) {
   return course.hasVocabulary ?? course.exerciseSets.includes('language')
+}
+
+export function courseFeatures(courses: readonly CatalogCourse[] = []) {
+  return {
+    vocabulary: courses.some(courseHasVocabulary),
+    placement: courses.some(({ hasPlacement }) => hasPlacement),
+    levels: courses.some(({ modules }) => modules.some(isLevel)),
+  }
 }
 
 export function lessonsProgress(lessons: LessonEntry[], progress: CourseProgress) {
@@ -142,6 +150,15 @@ export const achievements = learnAchievements.map((achievement) => ({
   ...achievement,
   ...achievementRules[achievement.id],
 }))
+
+export function visibleAchievements(
+  state: StudentState,
+  features: ReturnType<typeof courseFeatures>,
+) {
+  return achievements.filter(
+    ({ id, feature }) => !feature || features[feature] || state.achievements[id],
+  )
+}
 
 function unlock(state: StudentState, today: string): StudentState {
   const earned = { ...state.achievements }

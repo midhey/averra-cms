@@ -229,7 +229,7 @@ it('отдаёт HTML, метаданные, связанные темы и ка
   expect(markup).toContain('class="site-header"')
   expect(markup).toContain('class="brand-name">Фотошкола</span>')
   expect(markup).toContain(`href="${testOrigins.learn}/">Главная</a>`)
-  expect(markup).toContain(`href="${testOrigins.learn}/#learn-courses">Курсы</a>`)
+  expect(markup).toContain(`href="${testOrigins.learn}/courses">Курсы</a>`)
   expect(markup).toContain(`href="${testOrigins.learn}/login" class="account-action">Войти</a>`)
   expect(markup).toContain('href="tel:+79001234567" aria-label="Позвонить: +7 900 123-45-67"')
   expect(markup).toContain('href="mailto:info@example.test" aria-label="Написать на почту:')
@@ -283,7 +283,17 @@ it('отдаёт HTML, метаданные, связанные темы и ка
   expect(await robots.text()).toContain(`Sitemap: ${testOrigins.learn}/sitemap.xml`)
 
   const courses = '/api/learn/app/courses'
-  expect(await (await app.request(`${courses}/photo`)).json()).toMatchObject({ hasReference: true })
+  expect(await (await app.request(`${courses}/photo`)).json()).toMatchObject({
+    hasReference: true,
+    referenceArticleCount: 3,
+    placementQuestionCount: 1,
+  })
+  expect(await (await app.request(courses)).json()).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({ slug: 'photo', referenceArticleCount: 3 }),
+      expect.objectContaining({ slug: 'composition', referenceArticleCount: 1 }),
+    ]),
+  )
   expect(await (await app.request(`${courses}/second`)).json()).not.toHaveProperty('hasReference')
   expect(await (await app.request(`${courses}/second/lessons/ref`)).json()).toMatchObject({
     referenceSlug: 'photo-aperture',

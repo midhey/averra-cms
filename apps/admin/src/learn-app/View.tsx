@@ -19,7 +19,7 @@ export function NotFound() {
   return (
     <section className={styles.panel}>
       <h1>Страница не найдена</h1>
-      <LearnLink to="/">К списку курсов</LearnLink>
+      <LearnLink to="/courses">К списку курсов</LearnLink>
     </section>
   )
 }

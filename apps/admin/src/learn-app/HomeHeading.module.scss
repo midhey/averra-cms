@@ -1,0 +1,71 @@
+@use "@averra/ui" as ui;
+
+.paper {
+  min-inline-size: 0;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  color: var(--color-text);
+  background-color: var(--color-surface);
+  overflow-wrap: anywhere;
+
+  &[data-home-style="notebook"] {
+    --paper-line: color-mix(in srgb, var(--color-border) 65%, transparent);
+
+    background-image:
+      linear-gradient(var(--paper-line) 1px, transparent 1px),
+      linear-gradient(90deg, var(--paper-line) 1px, transparent 1px);
+    background-size: 1.75rem 1.75rem;
+  }
+}
+
+.copy {
+  display: grid;
+  min-inline-size: 0;
+  gap: var(--space-3);
+  font-family: var(--font-body);
+}
+
+.note {
+  margin: 0;
+  color: var(--learn-note-ink);
+  font-size: var(--text-lg);
+  font-weight: 650;
+
+  [data-home-style="notebook"] & {
+    justify-self: start;
+    font-family: var(--font-accent);
+    font-size: clamp(1.375rem, 2vw, 1.875rem);
+    font-style: var(--learn-note-style);
+    font-weight: 500;
+
+    @include ui.breakpoint(small) {
+      transform: rotate(-1.5deg);
+      transform-origin: left center;
+    }
+  }
+}
+
+.copy .title {
+  margin: 0;
+  font-family: var(--font-heading);
+  font-size: var(--home-title-size, clamp(2.25rem, 4.65vw, 4.75rem));
+  font-weight: var(--font-heading-weight);
+  line-height: 1.07;
+  letter-spacing: -0.025em;
+}
+
+.subtitle {
+  margin: 0;
+  font-size: var(--text-lg);
+  white-space: pre-line;
+}
+
+.marker {
+  color: inherit;
+  background: linear-gradient(
+    transparent 56%,
+    color-mix(in srgb, var(--color-accent) 18%, transparent) 56% 93%,
+    transparent 93%
+  );
+  box-decoration-break: clone;
+}

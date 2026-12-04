@@ -105,7 +105,7 @@ for (const program of programs) {
             })
           })
         }
-        await page.goto('/learn.html')
+        await page.goto('/learn.html/courses')
         const nav = page.getByRole('navigation', { name: 'Кабинет ученика' })
         await expect(page.getByRole('heading', { level: 1, name: 'Мои курсы' })).toBeVisible()
         await expect(page.getByRole('heading', { name: 'Все курсы' })).toBeVisible()

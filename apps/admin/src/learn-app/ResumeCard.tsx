@@ -21,7 +21,9 @@ type ResumeCardProps = {
   course: CourseOutline
   progress: CourseProgress
   started: boolean
-} & ({ overview: true; next?: NextLesson } | { overview?: false; next: NextLesson })
+  next?: NextLesson
+  overview?: boolean
+}
 
 export function ResumeCard({ course, next, progress, started, overview }: ResumeCardProps) {
   const titleId = useId()
@@ -45,12 +47,14 @@ export function ResumeCard({ course, next, progress, started, overview }: Resume
           </div>
         ) : (
           <>
-            <p className={styles.eyebrow}>{started ? 'Продолжить' : 'Начать курс'}</p>
+            {next && <p className={styles.eyebrow}>{started ? 'Продолжить' : 'Начать курс'}</p>}
             <div>
-              <h2 id={titleId}>{next.lesson.title}</h2>
-              <p className={styles.resumeContext}>
-                {course.title} · Юнит {next.unitNumber} «{next.unit.title}»
-              </p>
+              <h2 id={titleId}>{next?.lesson.title ?? course.title}</h2>
+              {next && (
+                <p className={styles.resumeContext}>
+                  {course.title} · Юнит {next.unitNumber} «{next.unit.title}»
+                </p>
+              )}
             </div>
             {started && course.cabinetResume && (
               <p className={styles.resumeContext}>{course.cabinetResume}</p>
@@ -62,7 +66,7 @@ export function ResumeCard({ course, next, progress, started, overview }: Resume
           label="Пройдено уроков курса"
           suffix={pluralRu(lessons.length, meterForms)}
         />
-        {(next || (overview && course.hasPlacement)) && (
+        {(next || !overview || course.hasPlacement) && (
           <div className={styles.row}>
             {next && (
               <LearnLink
@@ -71,6 +75,15 @@ export function ResumeCard({ course, next, progress, started, overview }: Resume
                 className={styles.inverseButton}
               >
                 {action} <Icon name="arrow-right" />
+              </LearnLink>
+            )}
+            {!next && !overview && (
+              <LearnLink
+                to="/courses/$slug"
+                params={{ slug: course.slug }}
+                className={styles.inverseButton}
+              >
+                К программе курса <Icon name="arrow-right" />
               </LearnLink>
             )}
             {overview && course.hasPlacement && (

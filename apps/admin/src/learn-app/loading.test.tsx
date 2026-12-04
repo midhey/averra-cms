@@ -2,7 +2,7 @@
 import { defaultTheme, type LearnCabinetTheme, type LearnCourseOutline } from '@averra/schema'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { RouterProvider } from '@tanstack/react-router'
-import { act, cleanup, render, screen } from '@testing-library/react'
+import { act, cleanup, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, expect, it, vi } from 'vitest'
 import { cabinetTestTimeout } from './test-timeout'
@@ -20,7 +20,7 @@ afterEach(() => {
 
 // Тест поднимает весь роутер кабинета: под полной нагрузкой check ему мало 5 секунд
 it(
-  'сразу рисует оформление сайта, ждёт курсы со скелетоном и предлагает обновление при несовместимом ответе',
+  'сразу рисует оформление сайта, ждёт главную со скелетоном и предлагает обновление при несовместимом ответе',
   async () => {
     const theme = {
       ...defaultTheme,
@@ -69,7 +69,7 @@ it(
       vi.fn(async (url: string | URL) => {
         const path = new URL(url, window.location.origin).pathname
         const response = requests.get(path)
-        return response?.promise ?? Response.json({}, { status: 404 })
+        return response ? (await response.promise).clone() : Response.json({}, { status: 404 })
       }),
     )
     window.history.replaceState(null, '', '/learn.html')
@@ -86,9 +86,9 @@ it(
     expect(style).toContain(`--color-accent:${theme.colors.accent}`)
     expect(style).not.toContain(defaultTheme.colors.accent)
     expect(meta.content).toBe(theme.colors.accent)
-    expect(document.title).toBe('Курсы — Языковая школа')
+    expect(document.title).toBe('Главная — Языковая школа')
     const loading = screen.getByRole('status', { busy: true })
-    expect(loading.textContent).toBe('Загружаем список курсов')
+    expect(loading.textContent).toBe('Загружаем главную')
     expect(loading.querySelector('[aria-hidden]')).toBeTruthy()
     expect(screen.queryByText('Загружаем материалы…')).toBeNull()
 
@@ -96,6 +96,11 @@ it(
       siteResponse.resolve(Response.json(site))
       coursesResponse.resolve(Response.json([course]))
     })
+    await userEvent.click(
+      within(screen.getByRole('navigation', { name: 'Кабинет ученика' })).getByRole('link', {
+        name: 'Курсы',
+      }),
+    )
     await userEvent.click(await screen.findByRole('link', { name: 'Открыть курс: Практика' }))
     expect((await screen.findByRole('status', { busy: true })).textContent).toBe(
       'Загружаем программу курса',

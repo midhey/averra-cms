@@ -120,7 +120,7 @@ it('показывает прогресс и доступы, переключа�
     return Response.json({}, { status: 404 })
   })
   vi.stubGlobal('fetch', fetch)
-  window.history.replaceState(null, '', '/learn.html')
+  window.history.replaceState(null, '', '/learn.html/courses')
   const { router } = await import('./router')
   const { studentStore } = await import('./student-store')
   const query = new QueryClient({ defaultOptions: { queries: { retry: false } } })

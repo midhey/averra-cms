@@ -78,7 +78,7 @@ async function openCabinet(course: LearnCourseOutline, achievementIcons?: LearnA
     if (pathname === `${endpoint}/lessons/focus`) return Response.json(focusLesson)
     return Response.json({}, { status: 404 })
   })
-  const url = '/learn.html'
+  const url = '/learn.html/courses'
   window.history.replaceState(null, '', url)
   const { router } = await import('./router')
   const { studentStore } = await import('./student-store')

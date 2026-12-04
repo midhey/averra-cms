@@ -126,7 +126,7 @@ function CourseOverview({ course }: { course: CourseOutline }) {
   return (
     <>
       <nav className={styles.crumb} aria-label="Хлебные крошки">
-        <LearnLink to="/">Курсы</LearnLink>
+        <LearnLink to="/courses">Курсы</LearnLink>
         <Icon name="chevron-right" size={14} />
         <span aria-current="page">{course.title}</span>
       </nav>

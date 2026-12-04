@@ -132,7 +132,7 @@ export function ProfilePage() {
         ) : (
           <p className={styles.muted}>Опубликованных курсов пока нет.</p>
         )}
-        <LearnLink className={styles.textAction} to="/">
+        <LearnLink className={styles.textAction} to="/courses">
           К курсам <Icon name="arrow-right" size={16} />
         </LearnLink>
       </section>

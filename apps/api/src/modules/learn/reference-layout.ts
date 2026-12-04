@@ -38,16 +38,17 @@ export function referenceBreadcrumbs(crumbs: Breadcrumb[]) {
 }
 
 function header({ site, appUrl }: ReferenceLayout, current: 'page' | 'location') {
-  const coursesUrl = new URL('#learn-courses', appUrl).href
+  const homeUrl = new URL('./', appUrl).href
+  const coursesUrl = new URL('courses', appUrl).href
   const loginUrl = new URL('login', appUrl).href
   return html`<header class="site-header${site.stickyHeader === false ? '' : ' sticky'}">
     <div class="container top">
-      <a class="brand" href="${appUrl}">
+      <a class="brand" href="${homeUrl}">
         ${site.brand?.logoUrl ? html`<img src="${site.brand.logoUrl}" alt="" />` : ''}
         <span class="brand-name">${site.brand?.text ?? site.name}</span>
       </a>
       <nav class="cabinet-nav" aria-label="Кабинет ученика">
-        <a href="${appUrl}">Главная</a>
+        <a href="${homeUrl}">Главная</a>
         <a href="${coursesUrl}">Курсы</a>
         <a href="${learnReferencePath}" aria-current="${current}">${referenceTitle}</a>
         ${site.siteUrl ? html`<a href="${site.siteUrl}">На сайт ${referenceIcon('external')}</a>` : ''}

@@ -3,7 +3,7 @@ import {
   LearnAdminItemRevisionParams,
   LearnAdminLessonParams,
   LearnAdminRevisionParams,
-  LearnCabinetSettings,
+  LearnCabinetSettingsUpdate,
   LearnCourseParams,
   LearnLessonParams,
   LearnLogoParams,
@@ -157,7 +157,7 @@ export function learnAdminRoutes(db: Db, appUrl?: string) {
       '/settings',
       validate('param', LearnSiteParams),
       manage,
-      validate('json', LearnCabinetSettings),
+      validate('json', LearnCabinetSettingsUpdate),
       async (c) => {
         const saved = await saveLearnCabinetSettings(
           db,

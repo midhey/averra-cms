@@ -192,6 +192,15 @@ describe('шаблоны сайта', () => {
     await sitesRepo(api.db).saveDraft(source, 'index', 'Неопубликованные правки', { blocks: [] })
     await sitesRepo(api.db).createPage(source, 'draft', 'Черновик', { blocks: [] })
     const header = Header.parse({})
+    const cabinet = {
+      achievementIcons: { 'first-lesson': 'medal' },
+      home: {
+        style: 'plain',
+        note: 'Учимся вместе',
+        title: 'Уроки *рисования*',
+        subtitle: 'От линии до эскиза',
+      },
+    }
     await api.db
       .update(sites)
       .set({
@@ -199,7 +208,7 @@ describe('шаблоны сайта', () => {
         footerPublished: defaultFooter,
         scriptPublished: { script: 'console.log(1)', origins: [] },
         themePublished: theme,
-        settings: { ...newSiteSettings(), achievementIcons: { 'first-lesson': 'medal' } },
+        settings: { ...newSiteSettings(), ...cabinet },
       })
       .where(eq(sites.id, source))
     const mailText = mailTemplates['lead-received'].defaultText
@@ -219,6 +228,7 @@ describe('шаблоны сайта', () => {
     })
     const original = await archive(source)
     const template = readTemplateArchive(original).template
+    expect(template.site.settings).toMatchObject(cabinet)
     expect(template.media).toHaveLength(1)
     expect(template.pages.find((page) => page.slug === 'index')?.title).toBe('Главная')
     const target = await api.createSite()
@@ -228,8 +238,7 @@ describe('шаблоны сайта', () => {
     expect(site?.headerPublished).toEqual(header)
     expect(site?.footerPublished).toEqual(defaultFooter)
     expect(site?.scriptPublished).toEqual({ script: 'console.log(1)', origins: [] })
-    // Значки достижений переезжают вместе с оформлением сайта
-    expect(site?.settings).toMatchObject({ achievementIcons: { 'first-lesson': 'medal' } })
+    expect(site?.settings).toMatchObject(cabinet)
     const [mail] = await api.db
       .select()
       .from(mailTemplateTexts)

@@ -1,23 +1,16 @@
 import { countRu, formatLearnPrice } from '@averra/schema'
-import { useQueries, useQuery } from '@tanstack/react-query'
+import { useQuery } from '@tanstack/react-query'
 import { useId } from 'react'
 import { AchievementIcon } from '../ui/AchievementIcon'
 import { Icon } from '../ui/Icon'
 import { type CatalogCourse, type CourseOutline, LearnRequestError, learnQueries } from './api'
+import { useCabinetCourses } from './cabinet-courses'
 import { dayKey } from './dates'
 import { CatalogSkeleton } from './LearnSkeleton'
 import styles from './learn.module.scss'
 import { LearnLink, tutorFormUrl } from './navigation'
 import { offersForUnit } from './PurchasePanel'
-import {
-  courseHasVocabulary,
-  courseProgress,
-  courseStudy,
-  isLevel,
-  lessonIsOpen,
-  lessonsProgress,
-  liveStreak,
-} from './progress'
+import { courseHasVocabulary, isLevel, lessonIsOpen, lessonsProgress, liveStreak } from './progress'
 import { ResumeCard } from './ResumeCard'
 import { dueQueue } from './srs'
 import type { CourseProgress } from './state-schema'
@@ -30,34 +23,9 @@ const courseStates = { started: 'Идёт', completed: 'Пройден', new: '�
 
 export function CatalogPage() {
   usePageTitle('Курсы')
-  const courses = useQuery(learnQueries.courses)
   const { data: site } = useQuery(learnQueries.theme)
   const { state, studentId } = useStudent()
-  const catalog = courses.error ? [] : (courses.data ?? [])
-  const personal = useQueries({
-    queries: catalog.map(({ slug }) => learnQueries.studentCourse(slug, studentId)),
-  })
-  // Старый офлайн-кеш списка содержит только названия. Оглавление могло сохраниться отдельно.
-  const publicOutlines = useQueries({
-    queries: catalog.map(({ slug, units }) => ({
-      ...learnQueries.course(slug),
-      enabled: !Array.isArray(units),
-    })),
-  })
-  const view = catalog.map((course, index) => {
-    const publicOutline = course.units
-      ? { ...course, units: course.units }
-      : publicOutlines[index]?.data
-    const ownOutline = personal[index]
-    const outline = ownOutline?.isSuccess ? ownOutline.data : publicOutline
-    const progress = courseProgress(state, course.slug)
-    return {
-      course,
-      outline,
-      progress,
-      study: outline && courseStudy(outline, progress),
-    }
-  })
+  const { courses, catalog, view } = useCabinetCourses(state, studentId)
   const hasVocabulary = catalog.some(courseHasVocabulary)
   const resume = view
     .filter(({ study }) => study?.lastStudiedAt && study.next)

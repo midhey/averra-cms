@@ -5,6 +5,7 @@ import { AuthPage } from './AuthPage'
 import { CatalogPage } from './CatalogPage'
 import { CertificatePage } from './CertificatePage'
 import { CourseOutlet, CoursePage } from './CoursePage'
+import { HomePage } from './HomePage'
 import { LearnLayout } from './LearnLayout'
 import { LessonPage } from './LessonPage'
 import { PlacementPage, PlacementResultPage } from './PlacementPage'
@@ -13,7 +14,8 @@ import { CabinetUpdate, NotFound } from './View'
 import { VocabPage } from './VocabPage'
 
 const root = createRootRoute({ component: LearnLayout, notFoundComponent: NotFound })
-const catalog = createRoute({ getParentRoute: () => root, path: '/', component: CatalogPage })
+const home = createRoute({ getParentRoute: () => root, path: '/', component: HomePage })
+const catalog = createRoute({ getParentRoute: () => root, path: 'courses', component: CatalogPage })
 const course = createRoute({
   getParentRoute: () => root,
   path: 'courses/$slug',
@@ -75,6 +77,7 @@ const profile = createRoute({ getParentRoute: () => root, path: 'profile', compo
 
 export const router = createRouter({
   routeTree: root.addChildren([
+    home,
     catalog,
     course.addChildren([outline, lesson, placement, result, certificate]),
     vocab,

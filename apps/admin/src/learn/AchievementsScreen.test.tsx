@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { LearnCabinetSettings } from '@averra/schema'
+import { defaultTheme, LearnCabinetSettings, LearnCabinetSettingsUpdate } from '@averra/schema'
 import { cleanup, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, expect, it, vi } from 'vitest'
@@ -14,20 +14,37 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
-it('выбирает, сохраняет и сбрасывает значок одного достижения', async () => {
-  let saved: LearnCabinetSettings = { achievementIcons: { perfect: 'heart' } }
-  const writes: LearnCabinetSettings[] = []
+function mockSettings(initial: LearnCabinetSettings) {
+  let saved = initial
+  const writes: LearnCabinetSettingsUpdate[] = []
   vi.stubGlobal('fetch', async (input: string | URL, init?: RequestInit) => {
-    expect(new URL(input, window.location.origin).pathname).toBe(
-      `/api/sites/${siteId}/learn/settings`,
-    )
+    const path = new URL(input, window.location.origin).pathname
+    if (path === `/api/sites/${siteId}`)
+      return Response.json({ name: 'Школа', theme: defaultTheme })
+    if (path === `/api/sites/${siteId}/learn/courses`)
+      return Response.json([
+        {
+          published: {
+            title: 'Фотография',
+            description: 'Свет и композиция',
+            modules: [],
+            exerciseSets: ['basic'],
+          },
+        },
+      ])
+    expect(path).toBe(`/api/sites/${siteId}/learn/settings`)
     if (init?.method === 'PUT') {
-      saved = LearnCabinetSettings.parse(JSON.parse(String(init.body)))
-      writes.push(saved)
+      const update = LearnCabinetSettingsUpdate.parse(JSON.parse(String(init.body)))
+      saved = LearnCabinetSettings.parse({ ...saved, ...update })
+      writes.push(update)
     }
     return Response.json(saved)
   })
+  return writes
+}
 
+it('выбирает, сохраняет и сбрасывает значок одного достижения', async () => {
+  const writes = mockSettings({ achievementIcons: { perfect: 'heart' }, home: { style: 'plain' } })
   const user = userEvent.setup()
   await renderWithRouter(<AchievementsScreen />)
   const first = within(await screen.findByRole('group', { name: 'Первый шаг' }))
@@ -45,15 +62,41 @@ it('выбирает, сохраняет и сбрасывает значок о
   expect(flag.checked).toBe(false)
   expect(writes).toHaveLength(0)
   await user.click(save)
-  await screen.findByText('Значки сохранены')
+  await screen.findByText('Настройки сохранены')
   expect(writes).toEqual([{ achievementIcons: { perfect: 'heart', 'first-lesson': 'medal' } }])
   expect(save.disabled).toBe(true)
 
   await user.click(reset)
   expect(flag.checked).toBe(true)
   await user.click(save)
-  await screen.findByText('Значки сохранены')
+  await screen.findByText('Настройки сохранены')
   expect(writes).toHaveLength(2)
   expect(writes[1]).toEqual({ achievementIcons: { perfect: 'heart' } })
   expect(reset.disabled).toBe(true)
+})
+
+it('предпросмотр показывает курс, маркер и строгий вид, а сохранение меняет только главную', async () => {
+  const writes = mockSettings({ achievementIcons: { perfect: 'heart' } })
+  const user = userEvent.setup()
+  await renderWithRouter(<AchievementsScreen />)
+  const section = within(await screen.findByRole('region', { name: 'Главная кабинета' }))
+  const notebook = section.getByRole<HTMLInputElement>('radio', { name: 'Тетрадь' })
+  expect(notebook.checked).toBe(true)
+  expect(await section.findByRole('heading', { name: 'Фотография', level: 3 })).toBeTruthy()
+  const title = section.getByRole('textbox', { name: 'Заголовок' })
+  await user.type(title, 'Тема *урока*')
+  const preview = section.getByRole('heading', { name: 'Тема урока' })
+  expect(preview.querySelector('mark')?.textContent).toBe('урока')
+
+  await user.click(section.getByRole('radio', { name: 'Строгий' }))
+  expect(preview.querySelector('mark')).toBeNull()
+  await user.click(screen.getByRole('button', { name: 'Сохранить' }))
+  await screen.findByText('Настройки сохранены')
+  expect(writes).toEqual([{ home: { style: 'plain', title: 'Тема *урока*' } }])
+
+  await user.clear(title)
+  await user.click(screen.getByRole('button', { name: 'Сохранить' }))
+  await screen.findByText('Настройки сохранены')
+  expect(writes[1]).toEqual({ home: { style: 'plain' } })
+  expect(section.getByRole('heading', { name: 'Фотография' })).toBeTruthy()
 })

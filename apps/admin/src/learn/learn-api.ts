@@ -1,4 +1,4 @@
-import type { LearnCabinetSettings, LearnOverviewQuery } from '@averra/schema'
+import type { LearnCabinetSettingsUpdate, LearnOverviewQuery } from '@averra/schema'
 import { queryOptions, useMutation, useQueryClient } from '@tanstack/react-query'
 import type { InferResponseType } from 'hono/client'
 import { api } from '../api'
@@ -32,7 +32,7 @@ export const learnSettingsQuery = (siteId: string) =>
     },
   })
 
-export async function saveLearnSettings(siteId: string, json: LearnCabinetSettings) {
+export async function saveLearnSettings(siteId: string, json: LearnCabinetSettingsUpdate) {
   const response = await learnSettingsApi.$put({ param: { siteId }, json })
   if (response.status !== 200) throw await apiRequestError(response)
   return response.json()

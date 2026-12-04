@@ -168,7 +168,7 @@ export async function templateEntries({
                 settings[key as keyof typeof settings],
               ]),
             ),
-            ...templateAchievementIcons(site.settings),
+            ...templateCabinetSettings(site.settings),
           }),
         },
         pages: pageRows.map((page) => {
@@ -507,7 +507,7 @@ export async function importTemplate({
           scriptPublished: remapped.site.script,
           scriptDraft: remapped.site.script,
           settings: {
-            // Сырые ключи вне схемы SEO (значки достижений, поля более новой версии) не теряем
+            // Сырые ключи вне схемы SEO (настройки кабинета, поля более новой версии) не теряем
             ...site.settings,
             ...readStoredSettings(site.settings),
             ...remapped.site.settings,
@@ -595,8 +595,10 @@ export async function importTemplate({
   return { pages: template.pages.length, media: prepared.length }
 }
 
-/** Значки достижений для шаблона: пустой выбор не пишем, чтобы шаблон открывался и старыми версиями */
-function templateAchievementIcons(stored: Record<string, unknown>) {
-  const { achievementIcons } = readLearnCabinetSettings(stored)
-  return Object.keys(achievementIcons).length > 0 ? { achievementIcons } : {}
+function templateCabinetSettings(stored: Record<string, unknown>) {
+  const { achievementIcons, home } = readLearnCabinetSettings(stored)
+  return {
+    ...(Object.keys(achievementIcons).length > 0 && { achievementIcons }),
+    ...(home && { home }),
+  }
 }

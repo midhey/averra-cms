@@ -47,7 +47,7 @@ export async function publicLearnTheme(
     theme: publishedTheme(site),
     siteUrl: effectiveSiteUrl(settings, siteUrl),
     stickyHeader: header?.sticky ?? true,
-    achievementIcons: readLearnCabinetSettings(site.settings).achievementIcons,
+    ...readLearnCabinetSettings(site.settings),
     contacts: main?.published
       ? { phone, email, address, socials: socialLinks([...new Set(socials)]) }
       : null,

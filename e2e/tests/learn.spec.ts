@@ -30,7 +30,7 @@ test('ученик без входа проходит урок, сохраняе
   page,
   request,
 }) => {
-  await page.goto('/learn.html')
+  await page.goto('/learn.html/courses')
   await expect(page.getByRole('heading', { name: 'Мои курсы' })).toBeVisible()
   const site = await request.get('/api/learn/app/theme')
   const { name, theme } = (await site.json()) as { name: string; theme: Theme }
@@ -152,20 +152,23 @@ test('на телефоне работают нижняя навигация, т
   await page.goto('/learn.html')
   const nav = page.getByRole('navigation', { name: 'Кабинет ученика' })
   await expect(nav.getByRole('link')).toHaveText([
+    'Главная',
     'Курсы',
     'Словарь',
-    'Справочник',
     'Прогресс',
+    'Справочник',
     'Аккаунт',
   ])
   await expect(nav).toHaveCSS('position', 'fixed')
   await expect(nav).toHaveCSS('bottom', '0px')
-  await expect(nav.getByRole('link', { name: 'Курсы' })).toHaveAttribute('aria-current', 'page')
+  await expect(nav.getByRole('link', { name: 'Главная' })).toHaveAttribute('aria-current', 'page')
   for (const link of await nav.getByRole('link').all()) {
     expect((await link.boundingBox())?.height).toBeGreaterThanOrEqual(44)
   }
   await expect(page.locator('body')).toHaveCSS('color-scheme', 'dark')
   await checkColors(page.locator('body'), night.colors.background)
+  await nav.getByRole('link', { name: 'Курсы' }).click()
+  await expect(nav.getByRole('link', { name: 'Курсы' })).toHaveAttribute('aria-current', 'page')
   const start = page.getByRole('region', { name: 'Знакомство' })
   await checkColors(start, night.colors.accent)
   const startLesson = start.getByRole('link', { name: 'Начать первый урок' })

@@ -1,0 +1,290 @@
+import { ExercisePlayer } from '@averra/blocks/learn-player'
+import { countRu, type LearnCabinetTheme } from '@averra/schema'
+import { onlineManager, useQuery } from '@tanstack/react-query'
+import { type ReactNode, useSyncExternalStore } from 'react'
+import { AchievementIcon } from '../ui/AchievementIcon'
+import { cx } from '../ui/cx'
+import { Icon } from '../ui/Icon'
+import { Skeleton, SkeletonBar } from '../ui/Skeleton'
+import { learnQueries } from './api'
+import { type CabinetCourse, useCabinetCourses } from './cabinet-courses'
+import { dayKey, displayDate } from './dates'
+import { GoalRing } from './GoalRing'
+import { HomeContents, lessonForms } from './HomeContents'
+import { HomeHeading, HomeMark } from './HomeHeading'
+import heading from './HomeHeading.module.scss'
+import styles from './HomePage.module.scss'
+import layout from './learn.module.scss'
+import { LearnLink } from './navigation'
+import { courseHasVocabulary, liveStreak } from './progress'
+import { ResumeCard } from './ResumeCard'
+import { dueQueue } from './srs'
+import type { StudentState } from './state-schema'
+import page from './student.module.scss'
+import { useStudent } from './student-store'
+import { useProfileLoading } from './sync'
+import { LoadFailure, usePageTitle } from './View'
+
+function firstFreeLesson(view: CabinetCourse[]) {
+  for (const { publicOutline } of view) {
+    const lesson = publicOutline?.units
+      .flatMap(({ lessons }) => lessons)
+      .find(({ access }) => access === 'free')
+    if (lesson && publicOutline) return { slug: publicOutline.slug, lesson }
+  }
+}
+
+export function HomePage() {
+  usePageTitle('Главная')
+  const theme = useQuery(learnQueries.theme)
+  const { state, studentId, hasSnapshot } = useStudent()
+  const { catalog, courses, view, loadingOutlines } = useCabinetCourses(state, studentId)
+  const profileLoading = useProfileLoading() && !hasSnapshot
+  const online = useSyncExternalStore(
+    onlineManager.subscribe,
+    () => navigator.onLine && onlineManager.isOnline(),
+  )
+  const started = view
+    .flatMap(({ outline, progress, study }) =>
+      outline && study?.lastStudiedAt ? [{ outline, progress, study }] : [],
+    )
+    .sort((a, b) => b.study.lastStudiedAt.localeCompare(a.study.lastStudiedAt))
+  const resume = started.find(({ study }) => study.next) ?? started[0]
+  const free = resume ? undefined : firstFreeLesson(view)
+  const example = useQuery({
+    ...learnQueries.lesson(free?.slug ?? '', free?.lesson.id ?? ''),
+    enabled: Boolean(free) && !profileLoading && !loadingOutlines,
+    refetchOnReconnect: true,
+  })
+  const exercise = example.error
+    ? undefined
+    : example.data?.blocks.find(({ type, props }) => type === 'exercise' && props.type === 'choice')
+
+  if (
+    courses.isPending ||
+    (!online && !courses.data) ||
+    theme.isPending ||
+    profileLoading ||
+    loadingOutlines ||
+    (online && example.isLoading)
+  )
+    return <HomeSkeleton />
+  if (courses.error)
+    return <LoadFailure error={courses.error} retry={() => void courses.refetch()} />
+
+  const site = theme.data
+  const style = site?.home?.style ?? 'notebook'
+  const notebook = style === 'notebook'
+  const today = dayKey()
+  const hasVocabulary = catalog.some(courseHasVocabulary)
+  const due = hasVocabulary ? dueQueue(state.vocab, today).length : 0
+  const level =
+    resume?.progress.placement ??
+    view
+      .map(({ progress }) => progress.placement)
+      .filter((result) => result !== null)
+      .sort((a, b) => b.takenAt.localeCompare(a.takenAt))[0]
+  const name = state.name.trim()
+
+  return (
+    <div className={styles.home} data-home-style={style}>
+      {resume ? (
+        <section
+          className={cx(heading.paper, styles.paper, styles.returning)}
+          data-home-style={style}
+        >
+          <div className={styles.returningHead}>
+            <div className={heading.copy}>
+              <p className={heading.note}>С возвращением{name && `, ${name}`}!</p>
+              <h1 className={heading.title}>
+                {resume.study.next ? (
+                  <>
+                    Продолжим с{' '}
+                    <HomeMark notebook={notebook}>урока {resume.study.next.lessonNumber}</HomeMark>
+                  </>
+                ) : (
+                  'Ваши занятия'
+                )}
+              </h1>
+            </div>
+            {level && (
+              <p className={styles.level}>
+                <strong>{level.level}</strong> Уровень по тесту ·{' '}
+                <time dateTime={level.takenAt}>
+                  {displayDate(level.takenAt, { day: 'numeric', month: 'long' })}
+                </time>
+              </p>
+            )}
+          </div>
+          <div className={styles.returningCards}>
+            <ResumeCard
+              course={resume.outline}
+              progress={resume.progress}
+              next={resume.study.next}
+              started
+            />
+            <TodayCard state={state} today={today} due={hasVocabulary ? due : undefined} />
+          </div>
+        </section>
+      ) : (
+        <WelcomeHero site={site} view={view}>
+          {free && exercise?.type === 'exercise' && example.data?.access === 'free' && (
+            <figure className={styles.example}>
+              <figcaption>Попробуйте задание из урока «{free.lesson.title}»</figcaption>
+              {/* Сам плеер проверяет ответ. Без обработчика попытка остаётся внутри карточки. */}
+              <ExercisePlayer
+                key={`${free.slug}/${free.lesson.id}`}
+                exercise={exercise.props}
+                language="und"
+                stamp={notebook}
+              />
+            </figure>
+          )}
+        </WelcomeHero>
+      )}
+      {view.length > 0 && (
+        <HomeContents view={view} state={state} returning={Boolean(resume)} due={due} />
+      )}
+    </div>
+  )
+}
+
+function WelcomeHero({
+  site,
+  view,
+  children,
+}: {
+  site: LearnCabinetTheme | undefined
+  view: CabinetCourse[]
+  children?: ReactNode
+}) {
+  const first = view[0]
+  const placement = view.find(({ course }) => course.hasPlacement)?.course
+  const start = view.find(({ study }) => study?.next)
+  const next = start?.study?.next
+  const lessons = first?.publicOutline?.units.flatMap(({ lessons }) => lessons) ?? []
+  const freeCount = lessons.filter(({ access }) => access === 'free').length
+  return (
+    <section
+      className={cx(heading.paper, styles.paper, styles.welcome)}
+      data-home-style={site?.home?.style ?? 'notebook'}
+    >
+      <div className={styles.welcomeCopy}>
+        <HomeHeading home={site?.home} course={first?.course} siteName={site?.name} />
+        {first && (
+          <div className={layout.row}>
+            {placement && (
+              <LearnLink
+                className={layout.primary}
+                to="/courses/$slug/test"
+                params={{ slug: placement.slug }}
+              >
+                Узнать свой уровень <Icon name="arrow-right" />
+              </LearnLink>
+            )}
+            {start && next ? (
+              <LearnLink
+                className={placement ? layout.button : layout.primary}
+                to="/courses/$slug/lessons/$id"
+                params={{ slug: start.course.slug, id: next.lesson.id }}
+              >
+                Сразу к урокам
+              </LearnLink>
+            ) : (
+              <LearnLink
+                className={placement ? layout.button : layout.primary}
+                to="/courses/$slug"
+                params={{ slug: first.course.slug }}
+              >
+                Сразу к урокам
+              </LearnLink>
+            )}
+          </div>
+        )}
+        {lessons.length > 0 && (
+          // biome-ignore lint/a11y/noRedundantRoles: Safari теряет семантику списка без стандартных маркеров.
+          <ul role="list" className={styles.facts} aria-label="Коротко о курсе">
+            <li>
+              <Icon name="book" /> {countRu(lessons.length, lessonForms)}
+            </li>
+            {freeCount > 0 && (
+              <>
+                <li>
+                  <Icon name="check" /> {countRu(freeCount, lessonForms)} бесплатно
+                </li>
+                <li>
+                  <Icon name="unlock" /> Без регистрации
+                </li>
+              </>
+            )}
+          </ul>
+        )}
+      </div>
+      {children}
+    </section>
+  )
+}
+
+function TodayCard({
+  state,
+  today,
+  due,
+}: {
+  state: StudentState
+  today: string
+  due?: number | undefined
+}) {
+  const xp = state.activity[today] ?? 0
+  const streak = liveStreak(state, today)
+  return (
+    <section className={cx(page.card, styles.today)} aria-labelledby="learn-home-today">
+      <h2 id="learn-home-today">Сегодня</h2>
+      <div className={styles.todayGoal}>
+        <GoalRing done={xp} goal={state.dailyGoal} className={styles.ring} />
+        <p>{xp >= state.dailyGoal ? 'Цель выполнена' : `Ещё ${state.dailyGoal - xp} XP до цели`}</p>
+      </div>
+      {/* biome-ignore lint/a11y/noRedundantRoles: Safari теряет семантику списка без стандартных маркеров. */}
+      <ul role="list" className={styles.facts}>
+        <li>
+          <AchievementIcon name="flame" size={18} /> {countRu(streak, ['день', 'дня', 'дней'])}{' '}
+          подряд
+        </li>
+        {due !== undefined && (
+          <li>
+            <Icon name="book" /> {countRu(due, ['слово', 'слова', 'слов'])} к повтору
+          </li>
+        )}
+      </ul>
+      {due !== undefined && due > 0 && (
+        <LearnLink to="/vocab" className={layout.button}>
+          Повторить слова
+        </LearnLink>
+      )}
+    </section>
+  )
+}
+
+function HomeSkeleton() {
+  return (
+    <Skeleton className={styles.home} label="Загружаем главную">
+      <div className={cx(heading.paper, styles.paper, styles.pending)} aria-hidden="true">
+        <div className={styles.welcomeCopy}>
+          <SkeletonBar width="short" />
+          <SkeletonBar shape="heading" width="medium" />
+          <SkeletonBar />
+          <SkeletonBar shape="control" width="short" />
+        </div>
+        <SkeletonBar shape="card" />
+      </div>
+      <div className={styles.contents} aria-hidden="true">
+        <SkeletonBar shape="heading" width="short" />
+        <div className={styles.contentsList}>
+          <SkeletonBar shape="control" />
+          <SkeletonBar shape="control" />
+          <SkeletonBar shape="control" />
+          <SkeletonBar shape="control" />
+        </div>
+      </div>
+    </Skeleton>
+  )
+}

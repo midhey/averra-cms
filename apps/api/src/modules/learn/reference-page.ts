@@ -317,7 +317,7 @@ export function referenceArticlePage(
   const groups = courseTopicGroups(byLevel(topics), key, content.level, courseSlug)
   const outline = outlineLinks(sections)
   const breadcrumbs = [
-    { label: 'Курсы', href: new URL('#learn-courses', layout.appUrl).href },
+    { label: 'Курсы', href: new URL('courses', layout.appUrl).href },
     { label: referenceTitle, href: learnReferencePath },
     { label: courseTitle, href: learnReferenceCoursePath(courseSlug) },
     { label: title, href: learnReferenceArticlePath(key) },

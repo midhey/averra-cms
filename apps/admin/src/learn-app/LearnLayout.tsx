@@ -85,6 +85,7 @@ export function LearnLayout() {
     studentId && profile?.id !== studentId && !unavailable && navigator.onLine,
   )
   const match = useMatchRoute<LearnRouter>()
+  const inHome = Boolean(match({ to: '/' }))
   const course = match({ to: '/courses/$slug', fuzzy: true })
   const inLesson = Boolean(match({ to: '/courses/$slug/lessons/$id' }))
   const inAuth = Boolean(match({ to: '/login' }) || match({ to: '/register' }))
@@ -117,6 +118,7 @@ export function LearnLayout() {
     <div
       className={styles.shell}
       data-learn-auth={inAuth || undefined}
+      data-learn-home={inHome || undefined}
       data-learn-lesson={inLesson || undefined}
     >
       <a className={styles.skipLink} href="#learn-content">
@@ -136,8 +138,11 @@ export function LearnLayout() {
             )}
             {!inAuth && (
               <nav className={styles.nav} aria-label="Кабинет ученика">
+                <LearnLink to="/" activeOptions={{ exact: true }}>
+                  <Icon name="home" size={22} className={styles.mobileIcon} /> Главная
+                </LearnLink>
                 <LearnLink
-                  to="/"
+                  to="/courses"
                   activeOptions={{ exact: true }}
                   data-section-current={Boolean(course) || undefined}
                   aria-current={course ? 'location' : undefined}
@@ -149,14 +154,14 @@ export function LearnLayout() {
                     <Icon name="menu" size={22} className={styles.mobileIcon} /> Словарь
                   </LearnLink>
                 )}
+                <LearnLink to="/progress">
+                  <Icon name="status" size={22} className={styles.mobileIcon} /> Прогресс
+                </LearnLink>
                 {reference && (
                   <a href={reference}>
                     <Icon name="pages" size={22} className={styles.mobileIcon} /> Справочник
                   </a>
                 )}
-                <LearnLink to="/progress">
-                  <Icon name="status" size={22} className={styles.mobileIcon} /> Прогресс
-                </LearnLink>
                 {data?.siteUrl && (
                   <a href={data.siteUrl} className={styles.siteNav}>
                     На сайт <Icon name="external" size={15} />
