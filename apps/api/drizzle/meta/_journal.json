@@ -260,6 +260,27 @@
       "when": 1796047874843,
       "tag": "0036_white_morg",
       "breakpoints": true
+    },
+    {
+      "idx": 37,
+      "version": "7",
+      "when": 1796381002225,
+      "tag": "0037_learn_reference_course_key",
+      "breakpoints": true
+    },
+    {
+      "idx": 38,
+      "version": "7",
+      "when": 1796381003325,
+      "tag": "0038_learn_reference_articles",
+      "breakpoints": true
+    },
+    {
+      "idx": 39,
+      "version": "7",
+      "when": 1796383471091,
+      "tag": "0039_learn_reference_updated_at",
+      "breakpoints": true
     }
   ]
 }

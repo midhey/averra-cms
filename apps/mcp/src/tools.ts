@@ -19,12 +19,14 @@ import {
   LearnAccess,
   LearnCourseContent,
   LearnCreateLesson,
+  LearnCreateReferenceArticle,
   LearnCreateUnit,
   LearnKey,
   LearnLessonContent,
   LearnLessonDraft,
   LearnPlacementBank,
   LearnPlacementDraft,
+  LearnReferenceContent,
   LearnUnitContent,
   learnBlockCatalog,
   learnBlockTypes,
@@ -134,6 +136,15 @@ const LearnLessonRef = LearnCourseRef.extend({
   lessonId: LearnKey.describe('Ключ урока из get_course'),
 })
 const SaveLessonDraftInput = LearnLessonRef.extend(LearnLessonDraft.shape)
+const ReferenceArticleRef = LearnCourseRef.extend({
+  key: LearnKey.describe('Ключ статьи из list_reference_articles'),
+})
+const ReferenceArticleDraftInput = LearnCourseRef.extend(LearnCreateReferenceArticle.shape)
+const ReferenceArticleRow = z.object({
+  key: LearnKey,
+  draft: LearnReferenceContent,
+  published: LearnReferenceContent.nullable(),
+})
 const PlacementRef = SiteRef.extend({
   courseSlug: LearnKey.describe('Адрес курса (slug из list_courses)'),
 })
@@ -472,6 +483,10 @@ export function cmsTools(client: Api | undefined) {
       getCourse: fail,
       getLesson: fail,
       saveLessonDraft: fail,
+      listReferenceArticles: fail,
+      getReferenceArticle: fail,
+      createReferenceArticleDraft: fail,
+      saveReferenceArticleDraft: fail,
       getPlacement: fail,
       savePlacementDraft: fail,
       createLessonDraft: fail,
@@ -503,6 +518,8 @@ export function cmsTools(client: Api | undefined) {
   const courses = sites[':siteId'].learn.courses
   const course = courses[':slug']
   const lesson = course.lessons[':id']
+  const reference = course.reference
+  const article = reference[':key']
   const customBlocksApi = sites[':siteId']['custom-blocks']
   const page = sites[':siteId'].pages[':slug']
   // SEO сайта (шаблон заголовка, описание и картинка по умолчанию, адрес) — для советов по
@@ -611,6 +628,33 @@ export function cmsTools(client: Api | undefined) {
       const param = { siteId: await siteOf(siteId), slug, id: lessonId }
       await unwrap(() => lesson.$put({ param, json: { content } }))
       return { slug, id: lessonId, status: 'draft' }
+    },
+    listReferenceArticles: async ({ siteId, slug }: z.output<typeof LearnCourseRef>) => {
+      const param = { siteId: await siteOf(siteId), slug }
+      return unwrap(() => reference.$get({ param }))
+    },
+    getReferenceArticle: async ({ siteId, slug, key }: z.output<typeof ReferenceArticleRef>) => {
+      const param = { siteId: await siteOf(siteId), slug, key }
+      return ReferenceArticleRow.parse(await unwrap(() => article.$get({ param })))
+    },
+    createReferenceArticleDraft: async ({
+      siteId,
+      slug,
+      ...json
+    }: z.input<typeof ReferenceArticleDraftInput>) => {
+      const param = { siteId: await siteOf(siteId), slug }
+      await unwrap(() => reference.$post({ param, json }))
+      return { slug, key: json.key, status: 'draft' }
+    },
+    saveReferenceArticleDraft: async ({
+      siteId,
+      slug,
+      key,
+      content,
+    }: z.input<typeof ReferenceArticleDraftInput>) => {
+      const param = { siteId: await siteOf(siteId), slug, key }
+      await unwrap(() => article.$put({ param, json: { content } }))
+      return { slug, key, status: 'draft' }
     },
     getPlacement: async ({ siteId, courseSlug }: z.output<typeof PlacementRef>) => {
       const param = { siteId: await siteOf(siteId), slug: courseSlug }
@@ -1046,6 +1090,48 @@ export function registerTools(server: McpServer, api: Api | undefined) {
       annotations: { readOnlyHint: true },
     },
     async (args) => asText(await tools.getPlacement(args)),
+  )
+  server.registerTool(
+    'list_reference_articles',
+    {
+      title: 'Статьи справочника',
+      description: 'Список статей курса по slug. Возвращает ключ, уровень, название и статус.',
+      inputSchema: LearnCourseRef,
+      annotations: { readOnlyHint: true },
+    },
+    async (args) => asText(await tools.listReferenceArticles(args)),
+  )
+  server.registerTool(
+    'get_reference_article',
+    {
+      title: 'Статья справочника',
+      description: 'Читает черновик и опубликованную версию статьи. Для правок используй draft.',
+      inputSchema: ReferenceArticleRef,
+      annotations: { readOnlyHint: true },
+    },
+    async (args) => asText(await tools.getReferenceArticle(args)),
+  )
+  server.registerTool(
+    'create_reference_article_draft',
+    {
+      title: 'Создать черновик статьи',
+      description:
+        'Добавляет черновик статьи к курсу. Ключ входит в публичный адрес и должен быть уникальным на сайте.',
+      inputSchema: ReferenceArticleDraftInput,
+      annotations: { destructiveHint: false },
+    },
+    async (args) => asText(await tools.createReferenceArticleDraft(args)),
+  )
+  server.registerTool(
+    'save_reference_article_draft',
+    {
+      title: 'Сохранить черновик статьи',
+      description:
+        'Заменяет черновик статьи целиком. Сначала прочитай get_reference_article. Публикует человек в админке.',
+      inputSchema: ReferenceArticleDraftInput,
+      annotations: { idempotentHint: true },
+    },
+    async (args) => asText(await tools.saveReferenceArticleDraft(args)),
   )
   server.registerTool(
     'save_placement_draft',

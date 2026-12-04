@@ -44,6 +44,8 @@ import { LessonEditor } from '../learn/LessonEditor'
 import { LessonPreview } from '../learn/LessonPreview'
 import { PaymentStatus } from '../learn/PaymentStatus'
 import { PlacementBankSummary } from '../learn/PlacementBankSummary'
+import { blankReferenceContent, ReferenceArticleFields } from '../learn/ReferenceArticleFields'
+import { RelatedTopics } from '../learn/ReferenceEditor'
 import { MailTemplateEditor } from '../mail/MailTemplateEditor'
 import { MediaCard } from '../media/MediaCard'
 import { MediaUsage } from '../media/MediaLibrary'
@@ -1486,6 +1488,7 @@ function LearnShowcase() {
     ],
   })
   const [published, setPublished] = useState<LearnLessonContent>()
+  const [reference, setReference] = useState(blankReferenceContent)
   return (
     <>
       <div className={styles.row}>
@@ -1519,6 +1522,16 @@ function LearnShowcase() {
           { skill: 'vocabulary', level: 'B1' },
         ]}
       />
+      <details>
+        <summary>Редактор статьи справочника</summary>
+        <ReferenceArticleFields value={reference} errors={{}} onChange={setReference} />
+        <RelatedTopics
+          current="to-be"
+          articles={[{ key: 'present-simple', title: 'Present Simple', level: 'A1' }]}
+          selected={reference.related}
+          onChange={(related) => setReference({ ...reference, related })}
+        />
+      </details>
       <LessonEditor
         lessonId="showcase"
         initial={draft}

@@ -1,0 +1,57 @@
+import { footerContacts, type LearnCabinetTheme, MAIN_PAGE_SLUG, socialLinks } from '@averra/schema'
+import type { Db } from '../../db/client'
+import type { sites } from '../../db/schema'
+import { publishedHeader } from '../header/read'
+import { readStoredSettings } from '../settings/read'
+import { effectiveSiteUrl } from '../settings/repo'
+import { sitesRepo } from '../sites/repo'
+import { publishedTheme } from '../theme/read'
+import { readLearnCabinetSettings } from './settings'
+import { learnPolicyUrl } from './student-routes'
+
+type Site = typeof sites.$inferSelect
+
+export async function learnSiteBrand(db: Db, site: Site) {
+  const settings = readStoredSettings(site.settings)
+  const main = await sitesRepo(db).findPage(site.id, MAIN_PAGE_SLUG)
+  const header = publishedHeader(site)
+  const logo =
+    header?.brand === 'text'
+      ? null
+      : (header?.logo ?? (main?.published ? settings.organization.logo : null))
+  return {
+    settings,
+    main,
+    logo,
+    header,
+    brand: {
+      logoUrl: logo ? `/api/learn/app/logo/${logo}` : null,
+      text: (header && header.brand !== 'image' && header.logoText) || site.name,
+      mark: header?.brand === 'text' ? header.logoMark : '',
+    },
+  }
+}
+
+export async function publicLearnTheme(
+  db: Db,
+  site: Site,
+  siteUrl?: string,
+  accountsEnabled = false,
+  salesEnabled = false,
+) {
+  const { settings, main, brand, header } = await learnSiteBrand(db, site)
+  const { phone, email, address, socials } = footerContacts(settings.organization)
+  return {
+    name: site.name,
+    brand,
+    theme: publishedTheme(site),
+    siteUrl: effectiveSiteUrl(settings, siteUrl),
+    stickyHeader: header?.sticky ?? true,
+    achievementIcons: readLearnCabinetSettings(site.settings).achievementIcons,
+    contacts: main?.published
+      ? { phone, email, address, socials: socialLinks([...new Set(socials)]) }
+      : null,
+    account: accountsEnabled ? { policyUrl: learnPolicyUrl(site, siteUrl) } : null,
+    ...(salesEnabled && { salesEnabled: true as const }),
+  } satisfies LearnCabinetTheme
+}

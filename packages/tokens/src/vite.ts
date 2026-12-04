@@ -3,6 +3,8 @@ import { createRequire } from 'node:module'
 // не ищет файл без расширения
 import { allFontFiles } from './fonts.ts'
 
+export { allFontFiles, fontFaceCss } from './fonts.ts'
+
 // Файлы шрифтов темы для сборщиков на Vite: виртуальный модуль virtual:averra/font-files —
 // { имя файла: где он }. Пакеты @fontsource — зависимости @averra/tokens, поэтому ищем их отсюда,
 // а не из приложения: админке и рендереру не нужно перечислять шрифты у себя.

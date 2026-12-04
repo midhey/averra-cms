@@ -1,4 +1,9 @@
-import { type LearnCabinetTheme, telHref } from '@averra/schema'
+import {
+  type LearnCabinetTheme,
+  learnReferenceCoursePath,
+  learnReferencePath,
+  telHref,
+} from '@averra/schema'
 import { learnBrowserColor, learnNeutralCss } from '@averra/tokens/learn-theme'
 import { useQuery } from '@tanstack/react-query'
 import { Outlet, useMatchRoute } from '@tanstack/react-router'
@@ -91,6 +96,9 @@ export function LearnLayout() {
   const hasVocabulary = course
     ? Boolean(outline && courseHasVocabulary(outline))
     : Boolean(catalog?.some(courseHasVocabulary))
+  const reference = course
+    ? outline?.hasReference && learnReferenceCoursePath(course.slug)
+    : catalog?.some(({ hasReference }) => hasReference) && learnReferencePath
   const accountRoute = studentId ? '/profile' : '/login'
   useLayoutEffect(() => {
     let style = document.getElementById('learn-site-theme')
@@ -140,6 +148,11 @@ export function LearnLayout() {
                   <LearnLink to="/vocab">
                     <Icon name="menu" size={22} className={styles.mobileIcon} /> Словарь
                   </LearnLink>
+                )}
+                {reference && (
+                  <a href={reference}>
+                    <Icon name="pages" size={22} className={styles.mobileIcon} /> Справочник
+                  </a>
                 )}
                 <LearnLink to="/progress">
                   <Icon name="status" size={22} className={styles.mobileIcon} /> Прогресс

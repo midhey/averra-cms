@@ -13,6 +13,7 @@ import {
   LearnLessonContent,
   LearnLevel,
   LearnPlacementBank,
+  LearnReferenceArticle,
   LearnSource,
   LearnTextPairs,
   LearnUnitContent,
@@ -38,6 +39,7 @@ const SourceLevel = LearnCourseModule.omit({ id: true }).extend({ level: LearnLe
 const SourceTrack = LearnCourseModule.extend({ level: LearnLevel, levelLabel: z.string() })
 
 export const englishBookLessonCounts = { english: 228, 'english-it': 48 }
+export const englishBookArticleCount = 68
 const trackOrder = ['basics', 'team', 'code', 'career']
 
 function parseSource<T extends z.ZodType>(schema: T, input: unknown, source: string) {
@@ -57,14 +59,47 @@ async function readModule<T extends z.ZodType>(path: string, schema: T) {
   return parseSource(schema, imported.default, path)
 }
 
-async function readModules<T extends z.ZodType>(dir: string, pattern: RegExp, schema: T) {
-  const entries = await readdir(dir, { withFileTypes: true })
+async function readModules<T extends z.ZodType>(
+  dir: string,
+  pattern: RegExp,
+  schema: T,
+  optional = false,
+) {
+  const entries = await readdir(dir, { withFileTypes: true }).catch(
+    (error: NodeJS.ErrnoException) => {
+      if (optional && error.code === 'ENOENT') return []
+      throw error
+    },
+  )
   const names = entries
     .filter((entry) => entry.isFile() && pattern.test(entry.name))
     .map((entry) => entry.name)
     .sort()
-  if (names.length === 0) throw new Error(`В папке ${dir} не найдены файлы контента`)
+  if (names.length === 0 && !optional) throw new Error(`В папке ${dir} не найдены файлы контента`)
   return Promise.all(names.map((name) => readModule(join(dir, name), schema)))
+}
+
+function checkReferenceLinks(articles: LearnReferenceArticle[], courses: LearnCourse[]) {
+  // Старые выгрузки без папки справочника по-прежнему можно импортировать.
+  if (articles.length === 0) return
+  const keys = new Set(articles.map(({ slug }) => slug))
+  if (keys.size !== articles.length) throw new Error('Ключи статей EnglishBook повторяются')
+  for (const { slug, related } of articles) {
+    for (const key of related) {
+      if (!keys.has(key)) throw new Error(`В статье ${slug} указана неизвестная тема ${key}`)
+    }
+  }
+  for (const course of courses) {
+    for (const unit of course.units) {
+      for (const {
+        id,
+        content: { grammarRef },
+      } of unit.lessons) {
+        if (grammarRef && !keys.has(grammarRef))
+          throw new Error(`В уроке ${id} указана неизвестная статья ${grammarRef}`)
+      }
+    }
+  }
 }
 
 function lessonOf(lesson: z.infer<typeof SourceLesson>, isIt: boolean) {
@@ -190,5 +225,12 @@ export async function loadEnglishBook(from: string, allFree = false): Promise<Le
     },
     itDir,
   )
-  return [{ ...english, placement }, it]
+  const articles = await readModules(
+    join(content, 'grammar'),
+    /^[a-z0-9-]+\.ts$/,
+    LearnReferenceArticle,
+    true,
+  )
+  checkReferenceLinks(articles, [english, it])
+  return [{ ...english, placement, articles }, it]
 }

@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import { Uuid } from '../id'
 import { LearnKey } from './common'
+import { LearnReferenceParams } from './reference'
 import { LearnPaymentParams, LearnProductParams } from './sales'
 
 export * from './achievements'
@@ -16,6 +17,7 @@ export * from './exercises'
 export * from './landing'
 export * from './overview'
 export * from './placement'
+export * from './reference'
 export * from './sales'
 export * from './student'
 export * from './student-sync'
@@ -26,6 +28,7 @@ export const LearnLessonParams = LearnCourseParams.extend({ id: LearnKey })
 export const LearnSiteParams = z.object({ siteId: Uuid() })
 export const LearnAdminCourseParams = LearnSiteParams.extend(LearnCourseParams.shape)
 export const LearnAdminLessonParams = LearnSiteParams.extend(LearnLessonParams.shape)
+export const LearnAdminReferenceParams = LearnAdminCourseParams.extend(LearnReferenceParams.shape)
 export const LearnAdminRevisionParams = LearnAdminCourseParams.extend({ revisionId: Uuid() })
 export const LearnAdminItemRevisionParams = LearnAdminLessonParams.extend({ revisionId: Uuid() })
 export const LearnAdminStudentParams = LearnSiteParams.extend({ studentId: Uuid() })

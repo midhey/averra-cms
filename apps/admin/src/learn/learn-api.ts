@@ -8,11 +8,13 @@ export const coursesApi = api.sites[':siteId'].learn.courses
 export const courseApi = coursesApi[':slug']
 export const unitApi = courseApi.units[':id']
 export const lessonApi = courseApi.lessons[':id']
+export const referenceApi = courseApi.reference
 export type CourseRow = InferResponseType<typeof coursesApi.$get, 200>[number]
 export type CourseDetail = InferResponseType<typeof courseApi.$get, 200>
 export type UnitRow = CourseDetail['units'][number]
 export type LessonRow = UnitRow['lessons'][number]
 export type AdminLesson = InferResponseType<typeof lessonApi.$get, 200>
+export type ReferenceArticleRow = InferResponseType<typeof referenceApi.$get, 200>[number]
 export type LearnTarget = { type: 'course' } | { type: 'unit' | 'lesson'; id: string }
 type CourseRef = { siteId: string; slug: string }
 
@@ -84,6 +86,26 @@ export const lessonQuery = (siteId: string, slug: string, id: string) =>
     queryKey: [...learnKey(siteId), 'lesson', slug, id],
     queryFn: async () => {
       const response = await lessonApi.$get({ param: { siteId, slug, id } })
+      if (response.status !== 200) throw await apiRequestError(response)
+      return response.json()
+    },
+  })
+
+export const referenceQuery = (siteId: string, slug: string) =>
+  queryOptions({
+    queryKey: [...learnKey(siteId), 'reference', slug],
+    queryFn: async () => {
+      const response = await referenceApi.$get({ param: { siteId, slug } })
+      if (response.status !== 200) throw await apiRequestError(response)
+      return response.json()
+    },
+  })
+
+export const referenceArticleQuery = (siteId: string, slug: string, key: string) =>
+  queryOptions({
+    queryKey: [...learnKey(siteId), 'reference', slug, key],
+    queryFn: async () => {
+      const response = await referenceApi[':key'].$get({ param: { siteId, slug, key } })
       if (response.status !== 200) throw await apiRequestError(response)
       return response.json()
     },

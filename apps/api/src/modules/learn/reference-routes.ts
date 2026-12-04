@@ -1,0 +1,92 @@
+import { LearnReferenceParams, learnReferenceArticlePath, learnReferencePath } from '@averra/schema'
+import { Hono } from 'hono'
+import { etag } from 'hono/etag'
+import { html } from 'hono/html'
+import type { AuthEnv } from '../../auth/middleware'
+import type { Db } from '../../db/client'
+import { validate } from '../../validate'
+import { PAGE_HEADERS } from '../leads/pages'
+import { sitesRepo } from '../sites/repo'
+import { publicLearnTheme } from './cabinet-theme'
+import { referenceArticlePage, referenceIndex } from './reference-page'
+import { learnReferenceRepo } from './reference-repo'
+import { learnRepo } from './repo'
+
+const pageHeaders = {
+  ...PAGE_HEADERS,
+  'Cache-Control': 'public, no-cache',
+  'Content-Security-Policy':
+    "default-src 'none'; style-src 'self' 'unsafe-inline'; img-src 'self'; font-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+}
+const missingHeaders = { ...pageHeaders, 'Cache-Control': 'no-store', 'X-Robots-Tag': 'noindex' }
+
+export function learnReferenceRoutes({
+  db,
+  appUrl,
+  siteUrl,
+  accountsEnabled,
+}: {
+  db: Db
+  appUrl: string | undefined
+  siteUrl: string | undefined
+  accountsEnabled: boolean
+}) {
+  const sites = sitesRepo(db)
+  const reference = learnReferenceRepo(db)
+  const learn = learnRepo(db)
+  const revalidate = etag({ weak: true })
+
+  return new Hono<AuthEnv>()
+    .get('/grammar', revalidate, async (c) => {
+      const site = appUrl && (await sites.installationSite())
+      if (!appUrl || !site) return c.text('Справочник не найден', 404, missingHeaders)
+      const articles = await reference.listPublished(site.id)
+      if (articles.length === 0)
+        return c.text('Справочник пока не опубликован', 404, missingHeaders)
+      const theme = await publicLearnTheme(db, site, siteUrl, accountsEnabled)
+      return c.html(referenceIndex({ site: theme, appUrl }, articles), 200, pageHeaders)
+    })
+    .get('/grammar/:key', validate('param', LearnReferenceParams), revalidate, async (c) => {
+      const { key } = c.req.valid('param')
+      const site = appUrl && (await sites.installationSite())
+      if (!appUrl || !site) return c.text('Статья не найдена', 404, missingHeaders)
+      const article = await reference.publishedArticle(site.id, key)
+      if (!article) return c.text('Статья не найдена', 404, missingHeaders)
+      const keys = article.content.related.filter((key) => key !== article.key)
+      const [theme, topics, related, lesson] = await Promise.all([
+        publicLearnTheme(db, site, siteUrl, accountsEnabled),
+        reference.listPublished(site.id, { courseSlug: article.courseSlug }),
+        reference.listPublished(site.id, { keys }),
+        learn.firstPublishedLessonForReference(site.id, article.key),
+      ])
+      const order = new Map(keys.map((key, index) => [key, index]))
+      related.sort((a, b) => (order.get(a.key) ?? 0) - (order.get(b.key) ?? 0))
+      return c.html(
+        referenceArticlePage({ site: theme, appUrl }, article, topics, related, lesson),
+        200,
+        pageHeaders,
+      )
+    })
+    .get('/sitemap.xml', revalidate, async (c) => {
+      const site = appUrl && (await sites.installationSite())
+      if (!appUrl || !site) return c.text('Карта сайта не найдена', 404, missingHeaders)
+      const articles = await reference.listPublished(site.id)
+      const absolute = (path: string) => new URL(path, appUrl).href
+      const xml = await html`<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+  ${articles.length ? html`<url><loc>${absolute(learnReferencePath)}</loc></url>` : ''}
+  ${articles.map(
+    ({ key, publishedAt }) => html`<url>
+    <loc>${absolute(learnReferenceArticlePath(key))}</loc>
+    ${publishedAt ? html`<lastmod>${publishedAt.toISOString()}</lastmod>` : ''}
+  </url>`,
+  )}
+</urlset>`
+      return c.body(xml, 200, { ...pageHeaders, 'Content-Type': 'application/xml; charset=utf-8' })
+    })
+    .get('/robots.txt', revalidate, (c) => {
+      if (!appUrl) return c.text('Файл robots.txt не найден', 404, missingHeaders)
+      const sitemap = new URL('/sitemap.xml', appUrl).href
+      return c.text(`User-agent: *\nDisallow: /api/\n\nSitemap: ${sitemap}\n`, 200, pageHeaders)
+    })
+}

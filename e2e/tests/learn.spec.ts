@@ -151,7 +151,13 @@ test('на телефоне работают нижняя навигация, т
   await page.setViewportSize({ width: 375, height: 812 })
   await page.goto('/learn.html')
   const nav = page.getByRole('navigation', { name: 'Кабинет ученика' })
-  await expect(nav.getByRole('link')).toHaveText(['Курсы', 'Словарь', 'Прогресс', 'Аккаунт'])
+  await expect(nav.getByRole('link')).toHaveText([
+    'Курсы',
+    'Словарь',
+    'Справочник',
+    'Прогресс',
+    'Аккаунт',
+  ])
   await expect(nav).toHaveCSS('position', 'fixed')
   await expect(nav).toHaveCSS('bottom', '0px')
   await expect(nav.getByRole('link', { name: 'Курсы' })).toHaveAttribute('aria-current', 'page')

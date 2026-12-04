@@ -3,6 +3,7 @@ import {
   type LessonNavigation,
   LessonPlayer,
 } from '@averra/blocks/learn-player'
+import { learnReferenceArticlePath } from '@averra/schema'
 import { useQuery } from '@tanstack/react-query'
 import { useEffect, useRef, useState } from 'react'
 import { AchievementIcon } from '../ui/AchievementIcon'
@@ -261,6 +262,16 @@ function LessonAttempt({ course, lesson }: { course: CourseOutline; lesson: Publ
             deferReload={exercises.length > 0}
           >
             {player}
+            {lesson.referenceSlug && (
+              <div className={styles.row}>
+                <a
+                  className={styles.textAction}
+                  href={learnReferenceArticlePath(lesson.referenceSlug)}
+                >
+                  Подробнее о теме — в справочнике
+                </a>
+              </div>
+            )}
             <LessonNeighbors slug={course.slug} previous={previous} next={next} />
           </LessonFrame>
         ),

@@ -13,6 +13,7 @@ import type {
   LearnPaymentStatus,
   LearnPlacementBank,
   LearnReceiptMode,
+  LearnReferenceContent,
   LearnRevisionContent,
   LearnSrsCard,
   LearnStudentState,
@@ -425,7 +426,10 @@ export const learnCourses = pgTable(
     published: jsonb().$type<LearnCourseContent>(),
     version: integer().notNull().default(0),
   },
-  (table) => [uniqueIndex('learn_courses_site_slug_unique').on(table.siteId, table.slug)],
+  (table) => [
+    uniqueIndex('learn_courses_site_slug_unique').on(table.siteId, table.slug),
+    unique('learn_courses_site_id_unique').on(table.siteId, table.id),
+  ],
 )
 
 export const learnUnits = pgTable(
@@ -511,6 +515,31 @@ export const learnRevisions = pgTable(
       table.version,
     ),
     check('learn_revisions_version_positive', sql`${table.version} > 0`),
+  ],
+)
+
+export const learnReferenceArticles = pgTable(
+  'learn_reference_articles',
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    siteId: uuid().notNull(),
+    courseId: uuid().notNull(),
+    key: text().notNull(),
+    draft: jsonb().$type<LearnReferenceContent>().notNull(),
+    published: jsonb().$type<LearnReferenceContent>(),
+    version: integer().notNull().default(0),
+    publishedAt: timestamp({ withTimezone: true }),
+    updatedAt: timestamp({ withTimezone: true }),
+  },
+  (table) => [
+    foreignKey({
+      name: 'learn_reference_articles_site_course_fk',
+      columns: [table.siteId, table.courseId],
+      foreignColumns: [learnCourses.siteId, learnCourses.id],
+    }).onDelete('cascade'),
+    // Адрес справочника не содержит ключ курса.
+    uniqueIndex('learn_reference_articles_site_key_unique').on(table.siteId, table.key),
+    index('learn_reference_articles_course_id_idx').on(table.courseId),
   ],
 )
 

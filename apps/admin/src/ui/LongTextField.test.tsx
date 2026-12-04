@@ -19,8 +19,8 @@ function Example({
 }
 
 describe('Длинный текст', () => {
-  it('увеличивает высоту по содержимому и уменьшает после удаления', () => {
-    render(<Example initial="Короткий текст" />)
+  it.each([true, false])('меняет высоту по содержимому при expandable=%s', (expandable) => {
+    render(<Example initial="Короткий текст" expandable={expandable} />)
     const area = screen.getByLabelText<HTMLTextAreaElement>('Текст')
     // В happy-dom нет раскладки. Браузер считает переносы и возвращает высоту через scrollHeight
     Object.defineProperty(area, 'scrollHeight', {
@@ -30,6 +30,7 @@ describe('Длинный текст', () => {
     expect(area.style.blockSize).toBe('242px')
     fireEvent.change(area, { target: { value: 'Снова короткий текст' } })
     expect(area.style.blockSize).toBe('42px')
+    expect(Boolean(screen.queryByRole('button', { name: 'Развернуть Текст' }))).toBe(expandable)
   })
 
   it('разворачивает по клавиатуре, сохраняет значение и возвращает фокус по «Готово» и Esc', async () => {

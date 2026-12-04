@@ -1,0 +1,1 @@
+ALTER TABLE "learn_reference_articles" ADD COLUMN "updated_at" timestamp with time zone;

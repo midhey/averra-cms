@@ -118,6 +118,8 @@ self.addEventListener('fetch', (event) => {
   if (request.method !== 'GET' || origin !== self.location.origin) return
   // Статус платежа проверяется с сессией на сервере, даже при навигации из офлайн-кабинета.
   if (pathname.startsWith('/pay/')) return
+  // HTML справочника и файлы для поисковиков отдаёт API при каждом переходе.
+  if (/^\/(?:grammar(?:\/|$)|sitemap\.xml$|robots\.txt$)/.test(pathname)) return
   if (pathname === '/api' || pathname.startsWith('/api/')) {
     if (search) return
     // Теги script и img на своём домене сами отправляют cookie. Эти ресурсы публичные.

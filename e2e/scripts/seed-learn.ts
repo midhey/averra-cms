@@ -1,5 +1,5 @@
 import { fileURLToPath } from 'node:url'
-import { demoSiteId, LearnCourse, LearnPlacementBank } from '@averra/schema'
+import { demoSiteId, LearnCourse, LearnPlacementBank, LearnReferenceArticle } from '@averra/schema'
 import { createDb } from '../../apps/api/src/db/client'
 import { migrateDb } from '../../apps/api/src/db/migrate'
 import {
@@ -53,6 +53,7 @@ try {
             id: 'open',
             content: {
               title: 'Знакомство',
+              grammarRef: 'e2e-to-be',
               blocks: [
                 {
                   id: 'rule',
@@ -252,8 +253,62 @@ try {
       answer: 3,
     })),
   ])
+  const article = LearnReferenceArticle.parse({
+    slug: 'e2e-to-be',
+    title: 'Формы глагола to be',
+    description: 'Употребление am, is и are.',
+    level: 'A1',
+    intro: 'Форма зависит от подлежащего.',
+    sections: [
+      {
+        heading: 'Утвердительная форма',
+        text: 'С **I** используем **am**.',
+        formula: ['I am', 'he, she, it is', 'you, we, they are'],
+        examples: [
+          ['I am ready.', 'Я готов.'],
+          ['She is here.', 'Она здесь.'],
+          ['They are at home.', 'Они дома.'],
+        ],
+      },
+    ],
+    mistakes: [
+      { wrong: 'I is ready.', right: 'I am ready.', note: 'С I нужна форма am.' },
+      { wrong: 'They is here.', right: 'They are here.', note: 'С they нужна форма are.' },
+    ],
+    quiz: [
+      {
+        prompt: 'I ___ ready.',
+        options: ['am', 'is'],
+        answer: 0,
+        explanation: 'После I используем am.',
+      },
+      {
+        prompt: 'They ___ at home.',
+        options: ['are', 'is'],
+        answer: 0,
+        explanation: 'С they используем are.',
+      },
+    ],
+  })
+  const questionArticle = LearnReferenceArticle.parse({
+    slug: 'e2e-to-be-questions',
+    title: 'Вопросы с глаголом to be',
+    description: 'Порядок слов в общих вопросах.',
+    level: 'A2',
+    intro: 'В вопросе форма to be предшествует подлежащему.',
+    sections: [{ heading: 'Общий вопрос', text: 'Сначала поставьте глагол, затем подлежащее.' }],
+    mistakes: [{ wrong: 'You are ready?', right: 'Are you ready?', note: 'Are стоит перед you.' }],
+    quiz: [
+      {
+        prompt: '___ she here?',
+        options: ['Is', 'Are'],
+        answer: 0,
+        explanation: 'Is согласуется с she.',
+      },
+    ],
+  })
   await importLearnCourses(db, demoSiteId, [
-    { ...course, placement },
+    { ...course, placement, articles: [article, questionArticle] },
     photoCourse,
     { ...placementCourse, placement: parts },
     overviewCourse,

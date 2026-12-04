@@ -118,6 +118,13 @@ it('сохраняет открытый урок для офлайна и уда
   await expect(request(lessonUrl)).rejects.toThrow('Сети нет')
 })
 
+it('пропускает загрузку справочника и файлов для поисковиков мимо оболочки кабинета', () => {
+  const { request } = startWorker()
+  for (const path of ['/grammar', '/grammar/', '/grammar/to-be/', '/robots.txt', '/sitemap.xml']) {
+    expect(request(`${origin}${path}`, { credentials: 'same-origin' }, true)).toBeUndefined()
+  }
+})
+
 it('ревалидирует публичный сценарий и логотип без cookie и использует их при сбое сети', async () => {
   const { request, fetch, cache } = startWorker()
   const script = (body: string) =>

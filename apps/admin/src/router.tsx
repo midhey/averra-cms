@@ -25,6 +25,7 @@ import {
   learnSettingsQuery,
   lessonQuery,
   placementQuery,
+  referenceQuery,
 } from './learn/learn-api'
 import { studentQuery, studentsQuery } from './learn/students-api'
 import { legacySiteTarget } from './legacy-paths'
@@ -179,6 +180,10 @@ const LessonEditorScreen = lazyRouteComponent(
 const PlacementScreen = lazyRouteComponent(
   () => import('./learn/PlacementScreen'),
   'PlacementScreen',
+)
+const ReferenceScreen = lazyRouteComponent(
+  () => import('./learn/ReferenceScreen'),
+  'ReferenceScreen',
 )
 const ThemeScreen = lazyRouteComponent(() => import('./screens/ThemeScreen'), 'ThemeScreen')
 const TokensScreen = lazyRouteComponent(() => import('./screens/TokensScreen'), 'TokensScreen')
@@ -551,6 +556,37 @@ const placementRoute = createRoute({
   },
 })
 
+const referenceRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: '/courses/$slug/reference',
+  pendingComponent: LearnPendingScreen,
+  beforeLoad: ({ params: { slug } }) => {
+    if (!LearnKey.safeParse(slug).success) throw notFound({ data: 'Курс не найден' })
+  },
+  validateSearch: (input: Record<string, unknown>): { article?: string; create?: true } => {
+    const article = LearnKey.safeParse(input.article)
+    return article.success
+      ? { article: article.data }
+      : input.create === true
+        ? { create: true }
+        : {}
+  },
+  loader: async ({ context: { queryClient }, params: { slug } }) => {
+    const siteId = await siteIdOf(queryClient)
+    await Promise.all([
+      queryClient.fetchQuery(courseQuery(siteId, slug)),
+      queryClient.fetchQuery(referenceQuery(siteId, slug)),
+    ])
+  },
+  component: () => {
+    const { slug } = referenceRoute.useParams()
+    const { article, create } = referenceRoute.useSearch()
+    return (
+      <ReferenceScreen key={slug} slug={slug} selection={article ?? (create ? null : undefined)} />
+    )
+  },
+})
+
 function studentsSearch(input: Record<string, unknown>): Partial<LearnStudentListQuery> {
   const result = LearnStudentListQuery.safeParse(input)
   return result.success ? result.data : {}
@@ -816,6 +852,7 @@ const routeTree = rootRoute.addChildren([
     courseRoute,
     lessonEditorRoute,
     placementRoute,
+    referenceRoute,
     studentsRoute,
     productsRoute,
     salesRoute,

@@ -12,6 +12,7 @@ import {
   learnCourses,
   learnLessons,
   learnPlacement,
+  learnReferenceArticles,
   learnRevisions,
   learnUnitRevisions,
   learnUnits,
@@ -31,6 +32,14 @@ const hasPlacement = isNotNull(learnPlacement.published).mapWith(Boolean)
 export const effectiveLessonAccess = sql<LearnAccess>`coalesce(${learnLessons.access}, ${learnUnits.access})`
 const publishedTitle = sql<string>`${learnLessons.published}->>'title'`
 const publishedTopic = sql<string | null>`${learnLessons.published}->>'topic'`
+const publishedLessonOrder = [
+  asc(learnCourses.position),
+  asc(learnCourses.slug),
+  asc(learnUnits.position),
+  asc(learnUnits.key),
+  asc(learnLessons.position),
+  asc(learnLessons.key),
+]
 const hasVocabulary =
   sql<boolean>`${learnLessons.published}->'blocks' @> '[{"type":"vocabulary"}]'::jsonb`.mapWith(
     Boolean,
@@ -105,6 +114,17 @@ export function learnRepo(db: Db) {
         slug: learnCourses.slug,
         published: learnCourses.published,
         hasPlacement,
+        hasReference: exists(
+          db
+            .select({ id: learnReferenceArticles.id })
+            .from(learnReferenceArticles)
+            .where(
+              and(
+                eq(learnReferenceArticles.courseId, learnCourses.id),
+                isNotNull(learnReferenceArticles.published),
+              ),
+            ),
+        ).mapWith(Boolean),
         unitId: learnUnits.key,
         unit: learnUnits.published,
         unitAccess: learnUnits.access,
@@ -126,14 +146,7 @@ export function learnRepo(db: Db) {
           slugs && inArray(learnCourses.slug, slugs),
         ),
       )
-      .orderBy(
-        asc(learnCourses.position),
-        asc(learnCourses.slug),
-        asc(learnUnits.position),
-        asc(learnUnits.key),
-        asc(learnLessons.position),
-        asc(learnLessons.key),
-      )
+      .orderBy(...publishedLessonOrder)
     const courses = new Map<
       string,
       { outline: LearnCourseOutline; units: Map<string, LearnUnitOutline> }
@@ -148,6 +161,7 @@ export function learnRepo(db: Db) {
             ...row.published,
             hasPlacement: row.hasPlacement,
             hasVocabulary: false,
+            ...(row.hasReference && { hasReference: true }),
             units: [],
           },
           units: new Map(),
@@ -217,6 +231,30 @@ export function learnRepo(db: Db) {
         .innerJoin(learnPlacement, placementOfCourse)
         .where(publishedCourseIs(siteId, slug))
       return row?.questions
+    },
+
+    async firstPublishedLessonForReference(siteId: string, key: string) {
+      // Публичное оглавление уже показывает названия опубликованных юнитов и адреса уроков.
+      // Доступ к содержимому закрытого урока проверяет кабинет при переходе по ссылке.
+      const [lesson] = await db
+        .select({
+          courseSlug: learnCourses.slug,
+          lessonId: learnLessons.key,
+          unitTitle: sql<string>`${learnUnits.published}->>'title'`,
+        })
+        .from(learnCourses)
+        .innerJoin(learnUnits, and(unitOfCourse, isNotNull(learnUnits.published)))
+        .innerJoin(learnLessons, lessonOfUnit)
+        .where(
+          and(
+            eq(learnCourses.siteId, siteId),
+            isNotNull(learnCourses.published),
+            eq(sql`${learnLessons.published}->>'grammarRef'`, key),
+          ),
+        )
+        .orderBy(...publishedLessonOrder)
+        .limit(1)
+      return lesson
     },
 
     adminCourses(siteId: string) {

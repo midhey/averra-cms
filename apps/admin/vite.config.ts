@@ -3,6 +3,7 @@ import { fontFilesPlugin } from '@averra/tokens/vite'
 import react from '@vitejs/plugin-react'
 import { defineConfig } from 'vite'
 import { learnBuild } from './learn-build.ts'
+import { learnReferenceFonts } from './learn-reference-fonts.ts'
 import { sandboxCsp } from './src/editor/sandbox-document'
 
 // Адрес API и порт переопределяются, чтобы e2e поднимали свою копию рядом с pnpm dev
@@ -16,6 +17,7 @@ export default defineConfig({
     react(),
     fontFilesPlugin({ as: 'url' }),
     learnBuild(),
+    learnReferenceFonts(),
     {
       name: 'shared-preview',
       configureServer(server) {
@@ -56,6 +58,10 @@ export default defineConfig({
     // В разработке админка ходит в API через прокси — без CORS
     proxy: {
       '/api': apiUrl,
+      '^/(?:grammar(?:/|\\?|$)|(?:sitemap\\.xml|robots\\.txt)(?:\\?|$))': {
+        target: apiUrl,
+        rewrite: (path) => `/api/learn/app/reference${path.replace(/^([^?]*)\/(?=\?|$)/, '$1')}`,
+      },
       '^/pay/[0-9a-fA-F-]{36}(\\?.*)?$': {
         target: apiUrl,
         rewrite: (path) =>

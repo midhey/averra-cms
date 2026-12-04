@@ -137,6 +137,13 @@ function CourseOverview({ course }: { course: CourseOutline }) {
         started={Boolean(lastStudiedAt)}
         overview
       />
+      {course.hasReference && (
+        <div className={styles.row}>
+          <a className={styles.textAction} href={learnReferenceCoursePath(course.slug)}>
+            Справочник курса
+          </a>
+        </div>
+      )}
       {units.length === 0 && <p role="status">Уроки пока не опубликованы.</p>}
       {productsError instanceof LearnVersionError && <CabinetUpdate />}
       {selected && (
@@ -389,3 +396,5 @@ function UnitCard({
     </article>
   )
 }
+
+import { learnReferenceCoursePath } from '@averra/schema'

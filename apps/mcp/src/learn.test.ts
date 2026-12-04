@@ -44,6 +44,65 @@ describe('авторинг Learn через MCP', () => {
     await expect(tools.listCourses({})).rejects.toThrow(missingTokenMessage)
   })
 
+  it('читает статьи и сохраняет черновик через MCP', async () => {
+    const { app, demoSiteId } = api
+    const owner = await api.loginAs('owner')
+    const { token } = await api.createToken()
+    const tools = toolsFor(token)
+    const slug = 'mcp-reference'
+    const key = 'focus'
+    const root = `/api/sites/${demoSiteId}/learn/courses`
+    expect(
+      (
+        await app.request(root, {
+          method: 'POST',
+          headers: { ...owner.headers, 'content-type': 'application/json' },
+          body: JSON.stringify({ slug, content: { title: 'Фотография', description: '' } }),
+        })
+      ).status,
+    ).toBe(201)
+    const content = {
+      title: 'Фокус',
+      description: 'Как навести фокус на телефоне.',
+      level: 'Начальный',
+      intro: 'Камера может фокусироваться на выбранном предмете.',
+      sections: [{ heading: 'Наведение фокуса', text: 'Коснись предмета на экране.' }],
+      mistakes: [
+        {
+          wrong: 'Фокус на заднем плане',
+          right: 'Фокус на предмете',
+          note: 'Выбери предмет на экране.',
+        },
+      ],
+      quiz: [
+        {
+          prompt: 'Как задать точку фокуса?',
+          options: ['Коснуться экрана', 'Включить вспышку'],
+          answer: 0,
+          explanation: 'Касание задаёт точку фокуса.',
+        },
+      ],
+    }
+    expect(await tools.listReferenceArticles({ slug })).toEqual([])
+    expect(await tools.createReferenceArticleDraft({ slug, key, content })).toEqual({
+      slug,
+      key,
+      status: 'draft',
+    })
+    expect(await tools.listReferenceArticles({ slug })).toMatchObject([{ key, published: false }])
+    const updated = { ...content, title: 'Фокус на предмете' }
+    expect(await tools.saveReferenceArticleDraft({ slug, key, content: updated })).toEqual({
+      slug,
+      key,
+      status: 'draft',
+    })
+    expect(await tools.getReferenceArticle({ slug, key })).toEqual({
+      key,
+      draft: { ...updated, related: [] },
+      published: null,
+    })
+  })
+
   it('создаёт юнит и урок, обновляет черновик и возвращает ошибки по полям', async () => {
     const { app, demoSiteId } = api
     const owner = await api.loginAs('owner')

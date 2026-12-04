@@ -278,6 +278,9 @@ export function CourseScreen({ slug }: { slug: string }) {
                 <Icon name="book" /> Банк вопросов теста уровня
               </Link>
             )}
+            <Link to="/courses/$slug/reference" params={{ slug }} className={buttonClassName()}>
+              <Icon name="pages" /> Справочник
+            </Link>
             {canPublish && (
               <Button
                 variant="primary"

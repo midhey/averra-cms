@@ -25,6 +25,7 @@ import { learnAdminSalesRoutes } from './modules/learn/admin-sales'
 import { learnAdminStudentRoutes } from './modules/learn/admin-students'
 import { learnPaymentRoutes } from './modules/learn/payment-routes'
 import { learnPaymentsService } from './modules/learn/payments'
+import { learnReferenceRoutes } from './modules/learn/reference-routes'
 import { learnAdminRoutes, learnAppRoutes } from './modules/learn/routes'
 import type { LearnAuth } from './modules/learn/student-auth'
 import { learnStudentRoutes } from './modules/learn/student-routes'
@@ -336,6 +337,15 @@ export function createApp(deps: AppDeps) {
       )
       .route('/learn/app', learnStudentRoutes(learn))
       .route('/learn/app', learnPaymentRoutes(learn, sales))
+      .route(
+        '/learn/app/reference',
+        learnReferenceRoutes({
+          db,
+          appUrl: learnAppUrl,
+          siteUrl: learn.siteUrl,
+          accountsEnabled: Boolean(learn.learnAuth),
+        }),
+      )
       .route('/sites/:siteId/learn', learnAdminRoutes(db, learnAppUrl))
       .route(
         '/sites/:siteId/learn/overview',

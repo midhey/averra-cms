@@ -1,5 +1,4 @@
 import {
-  footerContacts,
   LearnAdminCourseParams,
   LearnAdminItemRevisionParams,
   LearnAdminLessonParams,
@@ -9,8 +8,6 @@ import {
   LearnLessonParams,
   LearnLogoParams,
   LearnSiteParams,
-  MAIN_PAGE_SLUG,
-  socialLinks,
 } from '@averra/schema'
 import { learnBrowserColor, learnThemeCss } from '@averra/tokens/learn-theme'
 import { Hono } from 'hono'
@@ -19,20 +16,18 @@ import { type AuthEnv, forbidden, notFound, requireSite } from '../../auth/middl
 import type { Db } from '../../db/client'
 import type { MediaStorage } from '../../media/storage'
 import { validate } from '../../validate'
-import { publishedHeader } from '../header/read'
 import { mediaRepo } from '../media/repo'
 import { mediaVariantResponse } from '../media/routes'
-import { readStoredSettings } from '../settings/read'
-import { effectiveSiteUrl } from '../settings/repo'
 import { sitesRepo } from '../sites/repo'
-import { publishedTheme } from '../theme/read'
 import { learnAuthoringRepo } from './authoring-repo'
 import { learnAuthoringRoutes } from './authoring-routes'
+import { learnSiteBrand, publicLearnTheme } from './cabinet-theme'
 import { learnLanding } from './landing'
+import { learnReferenceAdminRoutes } from './reference-admin-routes'
+import { learnReferenceRepo } from './reference-repo'
 import { learnRepo } from './repo'
 import { readLearnCabinetSettings, saveLearnCabinetSettings } from './settings'
 import type { LearnAuth } from './student-auth'
-import { learnPolicyUrl } from './student-routes'
 
 export function learnAppRoutes(
   db: Db,
@@ -44,46 +39,12 @@ export function learnAppRoutes(
   const learn = learnRepo(db)
   const sites = sitesRepo(db)
   const media = mediaRepo(db)
-
-  async function siteBrand(site: NonNullable<Awaited<ReturnType<typeof sites.installationSite>>>) {
-    const settings = readStoredSettings(site.settings)
-    const main = await sites.findPage(site.id, MAIN_PAGE_SLUG)
-    const header = publishedHeader(site)
-    const logo =
-      header?.brand === 'text'
-        ? null
-        : (header?.logo ?? (main?.published ? settings.organization.logo : null))
-    return {
-      settings,
-      main,
-      logo,
-      header,
-      brand: {
-        logoUrl: logo ? `/api/learn/app/logo/${logo}` : null,
-        text: (header && header.brand !== 'image' && header.logoText) || site.name,
-        mark: header?.brand === 'text' ? header.logoMark : '',
-      },
-    }
-  }
+  const reference = learnReferenceRepo(db)
 
   async function publicTheme() {
     const site = await sites.installationSite()
     if (!site) return undefined
-    const { settings, main, brand, header } = await siteBrand(site)
-    const { phone, email, address, socials } = footerContacts(settings.organization)
-    return {
-      name: site.name,
-      brand,
-      theme: publishedTheme(site),
-      siteUrl: effectiveSiteUrl(settings, siteUrl),
-      stickyHeader: header?.sticky ?? true,
-      achievementIcons: readLearnCabinetSettings(site.settings).achievementIcons,
-      contacts: main?.published
-        ? { phone, email, address, socials: socialLinks([...new Set(socials)]) }
-        : null,
-      account: auth ? { policyUrl: learnPolicyUrl(site, siteUrl) } : null,
-      ...(salesEnabled && { salesEnabled: true as const }),
-    }
+    return publicLearnTheme(db, site, siteUrl, Boolean(auth), salesEnabled)
   }
 
   return new Hono<AuthEnv>()
@@ -121,7 +82,7 @@ export function learnAppRoutes(
       const { mediaId } = c.req.valid('param')
       const site = await sites.installationSite()
       // У кабинета отдельный домен. Через него нужен только выбранный логотип сайта установки.
-      if (!site || (await siteBrand(site)).logo !== mediaId)
+      if (!site || (await learnSiteBrand(db, site)).logo !== mediaId)
         return c.json(notFound('Логотип не найден'), 404)
       const found = await media.findFiles(mediaId)
       const variant =
@@ -156,8 +117,11 @@ export function learnAppRoutes(
       if (!lesson.published && lesson.access === 'locked') {
         return c.json(forbidden('Урок закрыт. Доступ может открыть администратор курса'), 403)
       }
-      if (!lesson.published) return c.json(notFound('Урок не найден'), 404)
-      return c.json({ id, access: lesson.access, ...lesson.published }, 200)
+      if (!site || !lesson.published) return c.json(notFound('Урок не найден'), 404)
+      const referenceSlug = lesson.published.grammarRef
+        ? await reference.publishedKey(site.id, lesson.published.grammarRef)
+        : undefined
+      return c.json({ id, access: lesson.access, ...lesson.published, referenceSlug }, 200)
     })
     .get('/courses/:slug/placement', validate('param', LearnCourseParams), async (c) => {
       const { slug } = c.req.valid('param')
@@ -296,5 +260,6 @@ export function learnAdminRoutes(db: Db, appUrl?: string) {
         return revision ? c.json(revision, 200) : c.json(notFound('Версия не найдена'), 404)
       },
     )
+    .route('/courses', learnReferenceAdminRoutes(db, appUrl))
     .route('/courses', learnAuthoringRoutes(db))
 }

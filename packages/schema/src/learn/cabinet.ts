@@ -51,7 +51,11 @@ export const LearnCabinetAccess = z.array(
   }),
 )
 export type LearnCabinetAccess = z.infer<typeof LearnCabinetAccess>
-export const LearnCabinetLesson = LearnLessonContent.extend({ id: LearnKey, access: LearnAccess })
+export const LearnCabinetLesson = LearnLessonContent.extend({
+  id: LearnKey,
+  access: LearnAccess,
+  referenceSlug: LearnKey.optional(),
+})
 export const LearnCabinetPlacement = z.object({ questions: LearnPlacementBank })
 export const LearnCabinetProducts = z.object({
   offerUrl: z.string().nullable(),

@@ -26,6 +26,8 @@ type Props = Pick<
   onChange: (value: string) => void
   /** Действия разметки только у текста, который разбирает parseTextBody */
   format?: 'text-body' | undefined
+  /** На широком рабочем экране поле растёт целиком и отдельное окно не требуется */
+  expandable?: boolean
   textareaRef?: RefObject<HTMLTextAreaElement | null>
 }
 
@@ -77,6 +79,7 @@ export function LongTextField({
   maxChars,
   mono,
   format,
+  expandable = true,
   textareaRef,
   name,
   'aria-describedby': describedBy,
@@ -152,7 +155,7 @@ export function LongTextField({
                 </Button>
               </>
             )}
-            {!inDialog && (
+            {!inDialog && expandable && (
               <Button
                 size="small"
                 disabled={inputProps.disabled}
@@ -174,8 +177,13 @@ export function LongTextField({
             {...control}
             ref={ref}
             name={inDialog ? undefined : name}
-            className={cx(fieldStyles.input, mono && fieldStyles.mono, styles.input)}
-            rows={3}
+            className={cx(
+              fieldStyles.input,
+              mono && fieldStyles.mono,
+              styles.input,
+              !expandable && styles.inlineOnly,
+            )}
+            rows={expandable ? 3 : 2}
             value={value}
             onChange={(event) => onChange(event.currentTarget.value)}
           />

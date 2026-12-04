@@ -340,6 +340,9 @@ Averra) и `css`. Нейронка исправляет
 | `get_lesson` | `slug`, `lessonId` | Черновик `draft`, опубликованная версия `published` и ключ юнита |
 | `list_lesson_blocks` | Без аргументов и токена | `blocks`, `exercises` и `rules`. У каждого типа есть назначение и `props` в JSON Schema, у упражнений также `set` |
 | `save_lesson_draft` | `slug`, `lessonId`, полный `content` | Ключ обновлённого урока и статус `draft` |
+| `list_reference_articles` | `slug` курса | Список статей с ключами, уровнем и статусом |
+| `get_reference_article` | `slug` курса и `key` статьи | Черновик и опубликованная версия статьи |
+| `create_reference_article_draft`, `save_reference_article_draft` | `slug` курса, `key` статьи и полный `content` | Ключ статьи и статус `draft`. Публикует человек в админке |
 | `create_lesson_draft` | `slug`, `unitId`, новый `id`, `content` | Черновик в конце юнита, ключ урока и статус `draft` |
 | `create_unit_draft` | `slug`, новый `id`, `content` | Черновик закрытого юнита в конце курса, ключ юнита и статус `draft` |
 | `get_placement` | `courseSlug` (`slug` из `list_courses`) | Вопросы из `draft` и `published` (`null` до публикации) или сообщение «У курса нет теста уровня» |

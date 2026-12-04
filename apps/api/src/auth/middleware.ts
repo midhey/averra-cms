@@ -70,6 +70,7 @@ const publicLearnRoutes = [
   /^\/api\/learn\/app\/(?:theme(?:\.js)?|logo\/[^/]+)$/,
   /^\/api\/learn\/app\/courses(?:\/[^/]+(?:\/lessons\/[^/]+|\/placement)?)?$/,
   /^\/api\/learn\/app\/courses\/[^/]+\/products$/,
+  /^\/api\/learn\/app\/reference\/(?:grammar(?:\/.*)?|sitemap\.xml|robots\.txt)$/,
 ]
 
 function isStudentRoute(method: string, path: string) {

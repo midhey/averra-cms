@@ -12,11 +12,12 @@ import {
   learnCourses,
   learnLessons,
   learnPlacement,
+  learnReferenceArticles,
   learnRevisions,
   learnUnits,
   sites,
 } from '../../db/schema'
-import { englishBookLessonCounts, loadEnglishBook } from './english-book'
+import { englishBookArticleCount, englishBookLessonCounts, loadEnglishBook } from './english-book'
 import { importLearnCourses } from './import'
 
 const englishBook = fileURLToPath(new URL('../../../../../../englishbook/', import.meta.url))
@@ -27,6 +28,26 @@ const placementQuestion = {
   prompt: 'I ___ happy.',
   options: ['am', 'is', 'are'],
   answer: 0,
+}
+const sourceArticle = {
+  slug: 'to-be',
+  title: 'Глагол to be',
+  description: 'Формы глагола и тренажёр.',
+  level: 'A1',
+  intro: 'Форма зависит от подлежащего.',
+  sections: [
+    {
+      heading: 'Формы',
+      text: 'После I пишем am.',
+      formula: ['I am'],
+      examples: [['I am ready.', 'Я готов.']],
+    },
+  ],
+  mistakes: [{ wrong: 'I is', right: 'I am', note: 'Форма первого лица.' }],
+  quiz: [
+    { prompt: 'I ___ ready.', options: ['am', 'is'], answer: 0, explanation: 'После I пишем am.' },
+  ],
+  related: ['question-words'],
 }
 
 async function writeSource(root: string, part: string, content: unknown) {
@@ -92,6 +113,13 @@ async function createSource(root: string) {
     await writeSource(root, `it/${id}/it-${id}-u01.ts`, sourceUnit(`it-${id}-u1`))
   }
   await writeSource(root, 'placement/bank.ts', [placementQuestion])
+  await writeSource(root, 'grammar/to-be.ts', sourceArticle)
+  await writeSource(root, 'grammar/question-words.ts', {
+    ...sourceArticle,
+    slug: 'question-words',
+    title: 'Вопросительные слова',
+    related: ['to-be'],
+  })
 }
 
 async function createSite(db: ReturnType<typeof createDb>['db']) {
@@ -139,14 +167,28 @@ describe('импорт EnglishBook', () => {
       ])
       expect(english?.placement).toEqual([placementQuestion])
       expect(itCourse?.placement).toBeUndefined()
+      expect(english?.articles).toContainEqual(sourceArticle)
+      expect(itCourse?.articles).toBeUndefined()
 
       const expected = [
-        { slug: 'english', units: 7, lessons: 7, exercises: 35, questions: 1 },
-        { slug: 'english-it', units: 4, lessons: 4, exercises: 20, questions: 0 },
+        { slug: 'english', units: 7, lessons: 7, exercises: 35, questions: 1, articles: 2 },
+        { slug: 'english-it', units: 4, lessons: 4, exercises: 20, questions: 0, articles: 0 },
       ]
       expect(await importLearnCourses(db, siteId, courses)).toEqual(expected)
       const rows = await db.select().from(learnLessons).orderBy(asc(learnLessons.id))
       expect(rows).toHaveLength(11)
+      const articles = await db
+        .select()
+        .from(learnReferenceArticles)
+        .orderBy(asc(learnReferenceArticles.key))
+      const beforeArticle = articles.find(({ key }) => key === sourceArticle.slug)
+      const { slug: _slug, ...articleContent } = sourceArticle
+      expect(articles).toHaveLength(2)
+      expect(beforeArticle).toMatchObject({
+        draft: articleContent,
+        published: articleContent,
+        version: 1,
+      })
       expect(rows.find(({ key }) => key === importedLesson?.id)).toMatchObject({
         access: null,
         draft: importedLesson?.content,
@@ -155,14 +197,28 @@ describe('импорт EnglishBook', () => {
       })
       expect(await importLearnCourses(db, siteId, await loadEnglishBook(root))).toEqual(expected)
       expect(await db.select().from(learnLessons).orderBy(asc(learnLessons.id))).toEqual(rows)
+      expect(
+        await db.select().from(learnReferenceArticles).orderBy(asc(learnReferenceArticles.key)),
+      ).toEqual(articles)
       expect(await db.select({ total: count() }).from(learnRevisions)).toEqual([{ total: 13 }])
       expect(await db.select({ total: count() }).from(learnPlacement)).toEqual([{ total: 1 }])
 
+      await writeSource(root, 'grammar/to-be.ts', { ...sourceArticle, title: 'Уточнённая статья' })
       const free = await loadEnglishBook(root, true)
       const lesson = free[0]?.units[0]?.lessons[0]
       if (!lesson) throw new Error('Нет урока для повторного импорта')
       lesson.content.title = 'Уточнённый заголовок'
       await importLearnCourses(db, siteId, free)
+      const [updatedArticle] = await db
+        .select()
+        .from(learnReferenceArticles)
+        .where(eq(learnReferenceArticles.key, sourceArticle.slug))
+      expect(updatedArticle).toMatchObject({
+        id: beforeArticle?.id,
+        version: 2,
+        draft: { title: 'Уточнённая статья' },
+        published: { title: 'Уточнённая статья' },
+      })
       const [updated] = await db.select().from(learnLessons).where(eq(learnLessons.key, lesson.id))
       expect(updated).toMatchObject({
         id: rows.find((row) => row.key === lesson.id)?.id,
@@ -198,13 +254,26 @@ describe('импорт EnglishBook', () => {
         const courses = await loadEnglishBook(englishBook)
         const stats = await importLearnCourses(db, siteId, courses)
         expect(stats).toMatchObject([
-          { slug: 'english', units: 66, lessons: englishBookLessonCounts.english },
-          { slug: 'english-it', units: 16, lessons: englishBookLessonCounts['english-it'] },
+          {
+            slug: 'english',
+            units: 66,
+            lessons: englishBookLessonCounts.english,
+            articles: englishBookArticleCount,
+          },
+          {
+            slug: 'english-it',
+            units: 16,
+            lessons: englishBookLessonCounts['english-it'],
+            articles: 0,
+          },
         ])
         const total = stats.reduce((lessons, course) => lessons + course.lessons, 0)
         expect(await db.select({ total: count() }).from(learnLessons)).toEqual([{ total }])
         expect(await db.select({ total: count() }).from(learnCourses)).toEqual([{ total: 2 }])
         expect(await importLearnCourses(db, siteId, courses)).toEqual(stats)
+        expect(await db.select({ total: count() }).from(learnReferenceArticles)).toEqual([
+          { total: englishBookArticleCount },
+        ])
         expect(await db.select({ total: count() }).from(learnRevisions)).toEqual([
           { total: total + 2 },
         ])

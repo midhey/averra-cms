@@ -1064,7 +1064,13 @@ describe('домен кабинета ученика', () => {
       'header @learnCookieWrites Set-Cookie {rp.header.X-Averra-Learn-Session}',
     )
     expect(block).toContain('exclude Set-Cookie X-Averra-Learn-Session')
-    expect(block.match(/reverse_proxy/g)).toHaveLength(1)
+    // Второй прокси — только публичный справочник: без cookie и авторизации туда и без Set-Cookie
+    // обратно, поэтому сессия ученика через него не ходит
+    expect(block.match(/reverse_proxy/g)).toHaveLength(2)
+    expect(block).toContain('@learnReference path /grammar /grammar/* /sitemap.xml /robots.txt')
+    expect(block).toMatch(
+      /handle @learnReference \{\s*uri strip_suffix \/\s*rewrite \* \/api\/learn\/app\/reference\{uri\}\s*reverse_proxy api:4000 \{\s*header_up -Authorization\s*header_up -Cookie\s*header_down -Set-Cookie\s*\}/,
+    )
     expect(block).toContain('rewrite * /learn.html')
     expect(block).not.toContain('try_files {path}')
     const admin = caddyfile.slice(
@@ -1258,6 +1264,18 @@ describe('Caddyfile: кеш', () => {
       matcher: match[1] ?? '',
       body: match[2] ?? '',
     }))
+
+  it('на домене кабинета справочник получает HTML и заголовки из API', () => {
+    const learn = siteBlock('{$LEARN_DOMAIN:http://learn-none.invalid}')
+    expect(learn).toContain('@learnReference path /grammar /grammar/* /sitemap.xml /robots.txt')
+    const reference = /^\t\thandle @learnReference \{\n([\s\S]*?)^\t\t\}/m.exec(learn)
+    expect(reference?.[1]).toContain('rewrite * /api/learn/app/reference{uri}')
+    expect(reference?.[1]).toContain('header_up -Cookie')
+    expect(reference?.[1]).toContain('header_up -Authorization')
+    const noindex = learn.indexOf('X-Robots-Tag "noindex, nofollow"')
+    expect(noindex).toBeGreaterThan(reference?.index ?? Infinity)
+    expect(learn.indexOf('handle /api/learn/app/*')).toBeGreaterThan(noindex)
+  })
 
   it('админка: index.html и экраны SPA — no-cache на всю ветку, а не только на /index.html', () => {
     const admin = handles(siteBlock('{$ADMIN_DOMAIN}'))

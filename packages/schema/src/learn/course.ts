@@ -69,6 +69,7 @@ export const LearnCourseOutline = LearnCourseContent.extend({
   hasPlacement: z.boolean(),
   // Старые офлайн-копии оглавления ещё могут приходить без этого поля.
   hasVocabulary: z.boolean().optional(),
+  hasReference: z.boolean().optional(),
   units: z.array(LearnUnitOutline),
 })
 export type LearnCourseOutline = z.infer<typeof LearnCourseOutline>

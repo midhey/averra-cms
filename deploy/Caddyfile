@@ -173,14 +173,12 @@
 	encode zstd gzip
 	header {
 		Referrer-Policy "no-referrer"
-		X-Robots-Tag "noindex, nofollow"
 		X-Frame-Options "DENY"
-		Permissions-Policy "microphone=(self), camera=(), geolocation=()"
-		Content-Security-Policy "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self'; font-src 'self' data:; connect-src 'self'; manifest-src 'self'; worker-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
 	}
 	@disabled host learn-none.invalid
 	@otherApi path /api /api/*
-	@learnFiles path /learn.html /learn-sw.js /learn.webmanifest /learn-icon-192.png /learn-icon-512.png
+	@learnFiles path /learn.html /learn-sw.js /learn.webmanifest /learn-icon-192.png /learn-icon-512.png /learn-reference-fonts.css
+	@learnReference path /grammar /grammar/* /sitemap.xml /robots.txt
 	@payPage {
 		method GET HEAD
 		path_regexp learn_return ^/pay/([0-9a-fA-F-]{36})$
@@ -193,6 +191,21 @@
 	@learnCookieWrites path /api/learn/app/auth/verify /api/learn/app/auth/register /api/learn/app/me/logout /api/learn/app/me/account
 	route {
 		respond @disabled 404
+		# Справочник индексируется и получает собственную политику CSP из API.
+		handle @learnReference {
+			uri strip_suffix /
+			rewrite * /api/learn/app/reference{uri}
+			reverse_proxy api:4000 {
+				header_up -Authorization
+				header_up -Cookie
+				header_down -Set-Cookie
+			}
+		}
+		header {
+			X-Robots-Tag "noindex, nofollow"
+			Permissions-Policy "microphone=(self), camera=(), geolocation=()"
+			Content-Security-Policy "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self'; font-src 'self' data:; connect-src 'self'; manifest-src 'self'; worker-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
+		}
 		rewrite @payPage /api/learn/app/payments/{re.learn_return.1}/page
 		# Сохраняем одну cookie по точному имени, даже если браузер прислал другие.
 		vars @learnerCookie learn_cookie {re.learn_student.1}

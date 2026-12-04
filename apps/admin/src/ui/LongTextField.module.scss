@@ -18,6 +18,12 @@
   scrollbar-gutter: stable;
 }
 
+.inlineOnly {
+  min-block-size: calc(2lh + #{ui.rem(22)});
+  max-block-size: none;
+  scrollbar-gutter: auto;
+}
+
 .expanded {
   flex: 1;
 

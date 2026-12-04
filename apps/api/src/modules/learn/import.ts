@@ -1,11 +1,21 @@
 import { isDeepStrictEqual } from 'node:util'
-import type { LearnCourse, LearnLesson, LearnPlacementBank, LearnUnit } from '@averra/schema'
+import type {
+  LearnCourse,
+  LearnLesson,
+  LearnPlacementBank,
+  LearnReferenceArticle,
+  LearnUnit,
+} from '@averra/schema'
 import { and, eq } from 'drizzle-orm'
 import type { Db } from '../../db/client'
 import { learnCourses, learnLessons, learnPlacement, learnUnits, sites } from '../../db/schema'
 import { recordLearnRevision, recordLearnUnitRevision } from './authoring-repo'
+import { importReferenceArticles } from './reference-repo'
 
-export type LearnImportCourse = LearnCourse & { placement?: LearnPlacementBank }
+export type LearnImportCourse = LearnCourse & {
+  placement?: LearnPlacementBank
+  articles?: readonly LearnReferenceArticle[]
+}
 type Tx = Parameters<Parameters<Db['transaction']>[0]>[0]
 type CourseRow = typeof learnCourses.$inferSelect
 type UnitRow = typeof learnUnits.$inferSelect
@@ -195,12 +205,14 @@ export async function importLearnCourses(
         }
       }
       if (course.placement) await savePlacement(tx, courseId, course.placement)
+      if (course.articles) await importReferenceArticles(tx, siteId, courseId, course.articles)
       stats.push({
         slug: course.slug,
         units: course.units.length,
         lessons: lessonCount,
         exercises: exerciseCount,
         questions: course.placement?.length ?? 0,
+        articles: course.articles?.length ?? 0,
       })
     }
     return stats
