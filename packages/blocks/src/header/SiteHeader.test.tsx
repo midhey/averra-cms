@@ -39,6 +39,7 @@ type Options = {
   hideHeader?: boolean
   shortHeader?: boolean
   phone?: string
+  learnMenu?: Parameters<typeof siteHeaderView>[0]['learnMenu']
 }
 
 function viewOf(header: HeaderInput | null, options: Options = {}) {
@@ -54,6 +55,7 @@ function viewOf(header: HeaderInput | null, options: Options = {}) {
       },
     },
     pages,
+    learnMenu: options.learnMenu,
     contacts: { ...contacts, phone: options.phone ?? contacts.phone },
   })
 }
@@ -73,6 +75,27 @@ const menuLinks = (nav: Element | null) =>
   ])
 
 describe('шапка на странице', () => {
+  it('ссылки на кабинет используют адреса сборки и скрываются без кабинета', () => {
+    const header: HeaderInput = {
+      menu: [...menu, { label: 'Кабинет', learn: 'home' }, { label: 'Курсы', learn: 'courses' }],
+    }
+    const learnMenu = {
+      home: 'https://learn.example/',
+      courses: 'https://learn.example/courses',
+      reference: 'https://learn.example/grammar/',
+    }
+    expect(menuLinks(desktopNav(render(header, { learnMenu })))).toEqual([
+      ['Цены', '/#pricing'],
+      ['Работы', '/raboty/'],
+      ['Кабинет', learnMenu.home],
+      ['Курсы', learnMenu.courses],
+    ])
+    expect(menuLinks(desktopNav(render(header)))).toEqual([
+      ['Цены', '/#pricing'],
+      ['Работы', '/raboty/'],
+    ])
+  })
+
   it('не опубликована или скрыта страницей — шапки нет', () => {
     expect(viewOf(null)).toBeNull()
     expect(viewOf({ menu }, { hideHeader: true })).toBeNull()

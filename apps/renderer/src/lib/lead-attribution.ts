@@ -3,6 +3,7 @@ import {
   type Footer,
   footerContacts,
   type Header,
+  type LearnMenuLinks,
   type MediaMap,
   type PageContent,
   type StoredSiteSettings,
@@ -13,7 +14,13 @@ type Page = { slug: string; content: PageContent }
 
 /** Решение для всего снимка: метки нужны и на странице входа, где самой формы может не быть. */
 export function leadAttributionNeeded(input: {
-  site: { name: string; header: Header | null; footer: Footer | null; settings: StoredSiteSettings }
+  site: {
+    name: string
+    header: Header | null
+    footer: Footer | null
+    learnMenu?: LearnMenuLinks | null
+    settings: Pick<StoredSiteSettings, 'organization' | 'cookies' | 'analytics'>
+  }
   pages: readonly Page[]
   media: MediaMap
   customBlocks: CustomBlockMap
@@ -41,6 +48,7 @@ export function leadAttributionNeeded(input: {
       siteName: site.name,
       page,
       header: site.header,
+      learnMenu: site.learnMenu,
       pages: links,
       contacts: footerContacts(site.settings.organization),
       legal,

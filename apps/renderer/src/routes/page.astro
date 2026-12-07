@@ -38,7 +38,13 @@ import SiteHeaderScript from '../components/SiteHeaderScript.astro'
 import VideoPlayer from '../components/VideoPlayer.astro'
 import { siteFontCss, siteFontFiles } from '../lib/fonts'
 import { pageScriptFiles, siteCspOf } from '../lib/scripts'
-import { faqJsonLd, headTags, organizationJsonLd } from '../lib/seo'
+import {
+  breadcrumbJsonLd,
+  faqJsonLd,
+  headTags,
+  organizationJsonLd,
+  websiteJsonLd,
+} from '../lib/seo'
 import { apiOrigin, formActionFor, loadSnapshot, notFoundPage } from '../lib/snapshot'
 
 // Маршрут подключается в astro.config.mjs: при сборке он статический, в dev — по запросу.
@@ -81,7 +87,12 @@ const seoSite = { name: site.name, url: site.url, theme: site.theme, settings: s
 const head = headTags({ site: seoSite, page, media })
 // Разметка для поисковиков — данные (application/ld+json), а не скрипт: CSP её не касается.
 // Счётчики аналитики вставляет модуль cookie-уведомления, inline-скриптов на сайте нет
-const jsonLd = [organizationJsonLd(seoSite, page, media) ?? '', faqJsonLd(seoSite, page) ?? '']
+const jsonLd = [
+  websiteJsonLd(seoSite, page),
+  breadcrumbJsonLd(seoSite, page),
+  organizationJsonLd(seoSite, page, media),
+  faqJsonLd(seoSite, page),
+].filter((tag): tag is string => tag !== undefined)
 // Шрифты темы — свои файлы с сервера сайта (/_fonts/), перед переменными темы. Фон-картинка
 // страницы и свой CSS окон — тоже тема: после переменных
 const themeCss =
@@ -99,6 +110,7 @@ const consentHref = consentPageHref(pages.map((candidate) => candidate.slug))
 // документы и год: всё это шаблон получает данными
 const headerView = siteHeaderView({
   header: site.header,
+  learnMenu: site.learnMenu,
   siteName: site.name,
   page,
   pages: pages.map((candidate) => ({
@@ -120,6 +132,7 @@ const footerView = siteFooterView({
   siteName: site.name,
   page,
   header: site.header,
+  learnMenu: site.learnMenu,
   pages: pages.map((candidate) => ({
     slug: candidate.slug,
     blockIds: candidate.content.blocks.map((block) => block.id),

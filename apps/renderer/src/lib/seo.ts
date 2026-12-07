@@ -1,4 +1,6 @@
 import {
+  BusinessDay,
+  breadcrumbHomeLabel,
   canonicalElsewhere,
   canonicalPath,
   isPlaceholderText,
@@ -15,12 +17,13 @@ import {
   pageDocumentTitle,
   type StoredSiteSettings,
   siteLanguages,
+  siteRobotsTxt,
   splitParagraphs,
   type Theme,
 } from '@averra/schema'
 
 // Всё, что сайт говорит поисковикам, соцсетям и аналитике: <head> страницы, robots.txt,
-// sitemap.xml, манифест и JSON-LD организации. Чистые функции без astro:* — их проверяют тесты
+// sitemap.xml, манифест и JSON-LD. Чистые функции без astro:* — их проверяют тесты
 // рендерера, а page.astro и эндпоинты только подставляют результат. Строки из настроек
 // экранируются здесь: в HTML они попадают через set:html
 
@@ -29,7 +32,7 @@ export type SeoSite = {
   /** Адрес сайта (https://домен) или null — тогда нет canonical, og:url, og:image и sitemap */
   url: string | null
   theme: Theme
-  settings: StoredSiteSettings
+  settings: Omit<StoredSiteSettings, 'learnReferenceSeo'>
 }
 
 export type SeoPage = {
@@ -239,6 +242,54 @@ const scriptJson = (value: unknown) =>
     .replaceAll(' ', '\\u2028')
     .replaceAll(' ', '\\u2029')
 
+const jsonLdTag = (data: unknown) =>
+  `<script type="application/ld+json">${scriptJson(data)}</script>`
+
+const organizationId = (site: SeoSite) => absolute(site, '/#organization')
+
+/** Поисковое название относится ко всему домену и указывается на главной. */
+export function websiteJsonLd(site: SeoSite, page: SeoPage) {
+  const url = absolute(site, '/')
+  if (!url || page.slug !== MAIN_PAGE_SLUG || !isIndexable(site, page)) return undefined
+  const { searchMarkup, language, organization } = site.settings
+  return jsonLdTag({
+    '@context': 'https://schema.org',
+    '@type': 'WebSite',
+    name: searchMarkup.siteName || site.name,
+    ...(searchMarkup.alternateNames.length > 0 && { alternateName: searchMarkup.alternateNames }),
+    url,
+    inLanguage: language,
+    ...(organization.name && { publisher: { '@id': organizationId(site) } }),
+  })
+}
+
+/** У копии с canonical на другой адрес в выдаче будет путь канонической страницы. */
+export function breadcrumbJsonLd(site: SeoSite, page: SeoPage) {
+  const { searchMarkup } = site.settings
+  if (
+    !site.url ||
+    !searchMarkup.breadcrumbs ||
+    page.slug === MAIN_PAGE_SLUG ||
+    !isIndexable(site, page) ||
+    canonicalElsewhere({ slug: page.slug, seo: page.content.seo }, site.url)
+  )
+    return undefined
+
+  const items = [
+    { name: searchMarkup.homeLabel || breadcrumbHomeLabel, item: absolute(site, '/') },
+    { name: page.title, item: absolute(site, canonicalPath(page.slug)) },
+  ]
+  return jsonLdTag({
+    '@context': 'https://schema.org',
+    '@type': 'BreadcrumbList',
+    itemListElement: items.map((item, index) => ({
+      '@type': 'ListItem',
+      position: index + 1,
+      ...item,
+    })),
+  })
+}
+
 /**
  * Убирает пустые строки, пустые списки и вложенные объекты, где нет ничего, кроме @type:
  * в разметке только то, что заполнено
@@ -276,7 +327,7 @@ function contactsForMarkup(site: SeoSite, page: SeoPage) {
  * Нет названия — разметки нет
  */
 export function organizationJsonLd(site: SeoSite, page: SeoPage, media: MediaMap) {
-  const org = site.settings.organization
+  const { organization: org, localBusiness } = site.settings
   if (!org.name) return undefined
   const contacts = contactsForMarkup(site, page)
   if (page.slug !== MAIN_PAGE_SLUG && !contacts) return undefined
@@ -299,7 +350,7 @@ export function organizationJsonLd(site: SeoSite, page: SeoPage, media: MediaMap
   const data = compact({
     '@context': 'https://schema.org',
     '@type': org.type,
-    '@id': absolute(site, '/#organization') ?? '',
+    '@id': organizationId(site),
     name: org.name,
     url: site.url ?? '',
     logo: (logoVariant && absolute(site, logoVariant.url)) ?? '',
@@ -314,13 +365,28 @@ export function organizationJsonLd(site: SeoSite, page: SeoPage, media: MediaMap
           postalCode: org.address.postalCode,
         })
       : compact({ '@type': 'PostalAddress', streetAddress: blockAddress }),
-    // hasMap — свойство места (Place): у «Местного бизнеса» оно есть, у организации — нет
-    hasMap: org.type === 'LocalBusiness' ? (map ?? '') : '',
+    ...(org.type === 'LocalBusiness' && {
+      hasMap: map,
+      priceRange: localBusiness.priceRange,
+      areaServed: localBusiness.areaServed,
+      openingHoursSpecification: BusinessDay.options.flatMap((day) => {
+        const hours = localBusiness.openingHours[day]
+        return hours
+          ? [
+              {
+                '@type': 'OpeningHoursSpecification',
+                dayOfWeek: `https://schema.org/${day}`,
+                ...hours,
+              },
+            ]
+          : []
+      }),
+    }),
     sameAs: org.socials,
     taxID: org.inn,
     identifier: org.ogrn ? { '@type': 'PropertyValue', propertyID: 'ОГРН', value: org.ogrn } : '',
   })
-  return `<script type="application/ld+json">${scriptJson(data)}</script>`
+  return jsonLdTag(data)
 }
 
 /**
@@ -343,26 +409,19 @@ export function faqJsonLd(site: SeoSite, page: SeoPage) {
       acceptedAnswer: { '@type': 'Answer', text: splitParagraphs(item.answer).join('\n\n') },
     })),
   }
-  return `<script type="application/ld+json">${scriptJson(data)}</script>`
+  return jsonLdTag(data)
 }
 
 /**
- * robots.txt. Скрытый сайт закрыт целиком. Иначе закрыт только /api/ (приём форм), а Яндексу
+ * robots.txt. Скрытый сайт закрыт целиком. Иначе закрыт /api/ и действуют правила сайта, а Яндексу
  * сказано не различать адреса по параметру sent (адрес «спасибо» после формы)
  */
 export function robotsTxt(site: SeoSite) {
-  if (site.settings.hideFromSearch) return 'User-agent: *\nDisallow: /\n'
-  const lines = [
-    'User-agent: *',
-    'Disallow: /api/',
-    '',
-    'User-agent: Yandex',
-    'Disallow: /api/',
-    'Clean-param: sent',
-  ]
-  const sitemap = absolute(site, '/sitemap.xml')
-  if (sitemap) lines.push('', `Sitemap: ${sitemap}`)
-  return `${lines.join('\n')}\n`
+  return siteRobotsTxt({
+    sitemap: absolute(site, '/sitemap.xml'),
+    hideFromSearch: site.settings.hideFromSearch,
+    rules: site.settings.robotsRules,
+  })
 }
 
 /**

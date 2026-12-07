@@ -8,6 +8,7 @@ import {
   type HeaderLink,
   type HeaderLook,
   isCurrentLink,
+  type LearnMenuLinks,
   type LinkablePage,
   MAIN_PAGE_SLUG,
   opensNewTab,
@@ -109,6 +110,8 @@ type ViewInput = {
   }
   /** Опубликованные страницы с блоками: куда ссылки шапки ведут на собранном сайте */
   pages: readonly LinkablePage[]
+  /** Адреса кабинета с этой установки; без них пункты обучения скрыты. */
+  learnMenu?: LearnMenuLinks | null | undefined
   /** Телефон и адрес из «SEO → Организация» */
   contacts: HeaderContacts
   /**
@@ -145,8 +148,9 @@ function linkView(
   item: HeaderLink & { label: string; mobileLabel: string },
   pages: readonly LinkablePage[],
   slug: string,
+  learnMenu?: LearnMenuLinks | null,
 ): SiteHeaderLink | null {
-  const { href } = resolveSiteLink(item, pages)
+  const { href } = resolveSiteLink(item, pages, learnMenu)
   if (!href) return null
   return {
     label: item.label,
@@ -163,9 +167,10 @@ export const siteHeaderLinks = (
   menu: readonly (HeaderLink & { label: string; mobileLabel: string })[],
   pages: readonly LinkablePage[],
   slug: string,
+  learnMenu?: LearnMenuLinks | null,
 ) =>
   menu.flatMap((item) => {
-    const link = linkView(item, pages, slug)
+    const link = linkView(item, pages, slug, learnMenu)
     return link ? [link] : []
   })
 
@@ -198,7 +203,7 @@ function customHeaderView(
     menu:
       view.short || !input.header
         ? []
-        : siteHeaderLinks(input.header.menu, input.pages, input.page.slug),
+        : siteHeaderLinks(input.header.menu, input.pages, input.page.slug, input.learnMenu),
     button: view.button,
     brand: view.brand,
     contacts: input.organization ?? emptyFooterContacts,
@@ -213,6 +218,7 @@ function standardHeaderView({
   siteName,
   page,
   pages,
+  learnMenu,
   contacts,
 }: ViewInput): SiteHeaderView | null {
   if (!header || page.content.hideHeader) return null
@@ -238,7 +244,8 @@ function standardHeaderView({
     }
   }
   // В раскладке «Минимум» меню нет — она для промо-страницы: логотип и одна кнопка
-  const menu = header.layout === 'minimal' ? [] : siteHeaderLinks(header.menu, pages, page.slug)
+  const menu =
+    header.layout === 'minimal' ? [] : siteHeaderLinks(header.menu, pages, page.slug, learnMenu)
   const button = header.button && linkView(header.button, pages, page.slug)
   const phone = header.phone && contacts.phone !== '' ? contacts.phone : ''
   return {

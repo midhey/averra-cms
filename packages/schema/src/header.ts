@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import { CustomPlace, customPlaceKey, customPlaceMediaIds, readCustomPlace } from './custom-place'
 import { BlockId } from './define-block'
+import { type LearnMenuLinks, LearnMenuTarget } from './learn/menu'
 import { MediaId } from './media'
 import { ExistingPageSlug, MAIN_PAGE_SLUG } from './page'
 import { canonicalPath } from './seo'
@@ -91,17 +92,35 @@ const linkShape = {
   window: z.boolean().optional().meta({ title: 'Открывать в окне' }),
 }
 
-/** Ссылка шапки: на страницу сайта или внешняя */
+/** Ссылка шапки: на страницу сайта, в кабинет обучения или наружу */
 export type HeaderLink = {
   page?: string | undefined
   block?: string | undefined
   url?: string | undefined
+  learn?: LearnMenuTarget | undefined
   newTab?: boolean | undefined
   window?: boolean | undefined
 }
 
-/** Ровно одна цель: страница (с блоком или без) или внешняя ссылка */
+/** Отдельные ключи целей нужны и для точных ошибок, и для чтения старых черновиков. */
 function oneTarget(link: HeaderLink, ctx: z.RefinementCtx) {
+  if (link.learn !== undefined) {
+    if (link.page !== undefined || link.block !== undefined || link.url !== undefined) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['learn'],
+        message: 'У пункта обучения не должно быть другой цели',
+      })
+    }
+    if (link.window === true) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['window'],
+        message: 'Окном открывается только страница сайта',
+      })
+    }
+    return
+  }
   if (link.url === undefined && link.page === undefined) {
     ctx.addIssue({
       code: 'custom',
@@ -126,7 +145,8 @@ function oneTarget(link: HeaderLink, ctx: z.RefinementCtx) {
 }
 
 /** Ссылка шапки открывает окно: только на страницу сайта (внешнюю схема и так не пустит) */
-export const opensWindow = (link: HeaderLink) => link.window === true && link.url === undefined
+export const opensWindow = (link: HeaderLink) =>
+  link.window === true && link.url === undefined && link.learn === undefined
 
 /** Пункт меню: подпись, подпись для телефона и куда ведёт */
 export const MenuItem = z
@@ -134,6 +154,10 @@ export const MenuItem = z
     label: HeaderLabel.meta({ title: 'Подпись' }),
     mobileLabel: MobileLabel.meta({ title: 'Подпись на телефоне' }),
     ...linkShape,
+    learn: LearnMenuTarget.optional().meta({
+      title: 'Обучение',
+      description: 'home — кабинет, courses — каталог курсов, reference — справочник',
+    }),
   })
   .superRefine(oneTarget)
 export type MenuItem = z.infer<typeof MenuItem>
@@ -300,17 +324,27 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
  * поле, которого эта не знает, — строгая схема отвергла бы из-за него весь пункт. Подпись для
  * телефона и «новая вкладка» с непонятным значением пропадают, а не роняют пункт
  */
-const knownLinkKeys = (value: unknown) => {
+const knownLinkKeys = (value: unknown, menu = false) => {
   if (!isRecord(value)) return value
   const known: Record<string, unknown> = Object.fromEntries(
-    ['page', 'block', 'url', 'label', 'mobileLabel', 'newTab', 'window'].flatMap((key) =>
-      key in value ? [[key, value[key]]] : [],
-    ),
+    [
+      'page',
+      'block',
+      'url',
+      'label',
+      'mobileLabel',
+      'newTab',
+      'window',
+      ...(menu ? ['learn'] : []),
+    ].flatMap((key) => (key in value ? [[key, value[key]]] : [])),
   )
   if (!MobileLabel.safeParse(known.mobileLabel).success) delete known.mobileLabel
   if (known.newTab !== undefined && typeof known.newTab !== 'boolean') delete known.newTab
   // Кривой флажок окна (или окно у внешней ссылки после ручной правки) не роняет весь пункт
-  if (known.window !== undefined && (typeof known.window !== 'boolean' || 'url' in known)) {
+  if (
+    known.window !== undefined &&
+    (typeof known.window !== 'boolean' || 'url' in known || 'learn' in known)
+  ) {
     delete known.window
   }
   return known
@@ -355,7 +389,7 @@ export function readHeader(stored: unknown, onInvalid?: (field: string) => void)
     if (!Array.isArray(source.menu)) return read('menu')
     return source.menu
       .flatMap((stored, index) => {
-        const parsed = MenuItem.safeParse(knownLinkKeys(stored))
+        const parsed = MenuItem.safeParse(knownLinkKeys(stored, true))
         if (parsed.success) return [parsed.data]
         onInvalid?.(`menu.${index}`)
         return []
@@ -388,9 +422,11 @@ export function siteLinkHref(link: SiteLink) {
   return link.block ? `${path}#${link.block}` : path
 }
 
-/** Адрес любой ссылки шапки: внешняя — как есть, страница — путь и якорь */
-export const headerLinkHref = (link: HeaderLink) =>
-  link.url ?? siteLinkHref({ page: link.page ?? MAIN_PAGE_SLUG, block: link.block })
+/** Без адреса кабинета пункт обучения остаётся в меню только как настройка. */
+export const headerLinkHref = (link: HeaderLink, learnMenu?: LearnMenuLinks | null) =>
+  link.learn === undefined
+    ? (link.url ?? siteLinkHref({ page: link.page ?? MAIN_PAGE_SLUG, block: link.block }))
+    : learnMenu?.[link.learn]
 
 /**
  * Поля вида шапки, кроме выбора своего вида (custom). Один список на сервер и админку: новое поле
@@ -429,9 +465,13 @@ export type LinkablePage = {
  * не роняет сборку и не даёт битой ссылки. Временно скрытый блок — без ссылки: она вернётся с
  * показом блока. missing — что пропало: его админка показывает
  */
-export function resolveSiteLink(link: HeaderLink, pages: readonly LinkablePage[]) {
-  // Внешняя ссылка проверена схемой и от страниц сайта не зависит
-  if (link.url !== undefined) return { href: link.url, missing: undefined }
+export function resolveSiteLink(
+  link: HeaderLink,
+  pages: readonly LinkablePage[],
+  learnMenu?: LearnMenuLinks | null,
+) {
+  if (link.learn !== undefined || link.url !== undefined)
+    return { href: headerLinkHref(link, learnMenu), missing: undefined }
   const page = pages.find((candidate) => candidate.slug === link.page)
   if (!page) return { href: undefined, missing: 'page' as const }
   if (link.block && page.hiddenBlockIds?.includes(link.block)) {
@@ -445,7 +485,10 @@ export function resolveSiteLink(link: HeaderLink, pages: readonly LinkablePage[]
 
 /** Пункт ведёт на саму страницу (без блока) — на ней он текущий (aria-current="page") */
 export const isCurrentLink = (link: HeaderLink, slug: string) =>
-  link.url === undefined && link.page === slug && link.block === undefined
+  link.url === undefined &&
+  link.learn === undefined &&
+  link.page === slug &&
+  link.block === undefined
 
 /**
  * Прозрачная шапка поверх первого экрана — только если страница начинается с «Первого экрана» на
@@ -532,7 +575,7 @@ export function headerLinkIssues(
   pages: readonly HeaderTargetPage[],
   stage: 'draft' | 'published',
 ) {
-  const links = [
+  const links: { link: HeaderLink; path: string; subject: string }[] = [
     ...header.menu.map((item, index) => ({
       link: item,
       path: `menu.${index}`,
@@ -543,8 +586,8 @@ export function headerLinkIssues(
       : []),
   ]
   return links.flatMap(({ link, path, subject }) => {
-    // Внешнюю ссылку проверила схема: страниц и блоков у неё нет
-    if (link.url !== undefined) return []
+    // Эти цели не зависят от страниц сайта. Отключение кабинета скрывает пункт только на сайте.
+    if (link.url !== undefined || link.learn !== undefined) return []
     const page = pages.find((candidate) => candidate.slug === link.page)
     if (!page) {
       return [

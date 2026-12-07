@@ -8,6 +8,7 @@ import {
 import { defaultTheme } from '@averra/tokens'
 import { describe, expect, it } from 'vitest'
 import {
+  breadcrumbJsonLd,
   canonicalPath,
   documentTitle,
   faqJsonLd,
@@ -21,6 +22,7 @@ import {
   sitemapXml,
   socialImage,
   webManifest,
+  websiteJsonLd,
 } from './seo'
 
 // Что опубликованный сайт говорит поисковикам, соцсетям и аналитике — по настройкам «SEO»
@@ -69,6 +71,81 @@ const page = (slug: string, extra: Partial<SeoPage> = {}): SeoPage => ({
 })
 
 const head = (s: SeoSite, p: SeoPage) => headTags({ site: s, page: p, media }).join('\n')
+
+const jsonLd = (tag: string | undefined) =>
+  JSON.parse(tag?.match(/<script type="application\/ld\+json">(.*)<\/script>/s)?.[1] ?? 'null')
+
+describe('JSON-LD названия сайта', () => {
+  it('на главной по умолчанию использует название сайта и язык сайта', () => {
+    expect(jsonLd(websiteJsonLd(site({ language: 'en' }), page('index')))).toEqual({
+      '@context': 'https://schema.org',
+      '@type': 'WebSite',
+      name: 'Ремонт & Ко',
+      url: 'https://remont.example/',
+      inLanguage: 'en',
+    })
+  })
+
+  it('выводит имя для поиска, альтернативы и ссылку на существующую организацию', () => {
+    const s = site({
+      searchMarkup: { siteName: 'Ремонт </script>', alternateNames: ['Ремонт и Ко', 'РиК'] },
+      organization: { name: 'ООО «Ремонт»' },
+    })
+    const home = page('index')
+    const tag = websiteJsonLd(s, home)
+    expect(jsonLd(tag)).toMatchObject({
+      name: 'Ремонт </script>',
+      alternateName: ['Ремонт и Ко', 'РиК'],
+      publisher: { '@id': jsonLd(organizationJsonLd(s, home, media))['@id'] },
+    })
+    expect(tag?.match(/<\/script>/g)).toHaveLength(1)
+    expect(tag).not.toContain('ООО «Ремонт»')
+  })
+
+  it('на другой странице, на скрытой главной и без домена разметки нет', () => {
+    expect(websiteJsonLd(site(), page('ceny'))).toBeUndefined()
+    expect(websiteJsonLd(site({ hideFromSearch: true }), page('index'))).toBeUndefined()
+    expect(websiteJsonLd(site({}, null), page('index'))).toBeUndefined()
+  })
+})
+
+describe('JSON-LD хлебных крошек', () => {
+  it('два элемента с абсолютными адресами и заголовком страницы', () => {
+    expect(jsonLd(breadcrumbJsonLd(site(), page('ceny')))).toEqual({
+      '@context': 'https://schema.org',
+      '@type': 'BreadcrumbList',
+      itemListElement: [
+        { '@type': 'ListItem', position: 1, name: 'Главная', item: 'https://remont.example/' },
+        { '@type': 'ListItem', position: 2, name: 'Цены', item: 'https://remont.example/ceny/' },
+      ],
+    })
+    const s = site({ searchMarkup: { homeLabel: 'Ремонт и Ко' }, titleTemplate: '%s — ремонт' })
+    const p = page('ceny', {
+      content: { blocks: [], seo: { title: 'Цены в Твери', canonical: '/ceny' } },
+    })
+    expect(
+      jsonLd(breadcrumbJsonLd(s, p)).itemListElement.map((item: { name: string }) => item.name),
+    ).toEqual(['Ремонт и Ко', 'Цены'])
+  })
+
+  it('не выводит разметку на главной, вне индекса, без домена и по настройке', () => {
+    for (const slug of ['index', '404', 'api', '500'])
+      expect(breadcrumbJsonLd(site(), page(slug))).toBeUndefined()
+    const prices = page('ceny')
+    expect(breadcrumbJsonLd(site({ hideFromSearch: true }), prices)).toBeUndefined()
+    expect(breadcrumbJsonLd(site({ searchMarkup: { breadcrumbs: false } }), prices)).toBeUndefined()
+    expect(breadcrumbJsonLd(site({}, null), prices)).toBeUndefined()
+    for (const seo of [
+      { noindex: true },
+      { canonical: '/other/' },
+      { canonical: 'https://other.example/ceny/' },
+    ]) {
+      expect(
+        breadcrumbJsonLd(site(), page('ceny', { content: { blocks: [], seo } })),
+      ).toBeUndefined()
+    }
+  })
+})
 
 describe('<head> страницы', () => {
   it('шаблон заголовка — у всех, кроме главной; спецсимволы экранируются', () => {
@@ -271,6 +348,44 @@ describe('JSON-LD организации', () => {
     expect(organizationJsonLd(site(), page('index'), media)).toBeUndefined()
   })
 
+  it('часы работы, диапазон цен и область обслуживания относятся только к местному бизнесу', () => {
+    const localBusiness = {
+      openingHours: {
+        Monday: { opens: '09:00', closes: '17:00' },
+        Friday: { opens: '20:00', closes: '02:00' },
+      },
+      priceRange: '500–1500 ₽',
+      areaServed: 'Тверь и область',
+    }
+    const data = (type: string) =>
+      jsonLd(
+        organizationJsonLd(
+          site({ organization: { name: 'Ремонт', type }, localBusiness }),
+          page('index'),
+          media,
+        ),
+      )
+    expect(data('LocalBusiness')).toMatchObject({
+      ...{ priceRange: localBusiness.priceRange, areaServed: localBusiness.areaServed },
+      openingHoursSpecification: [
+        {
+          '@type': 'OpeningHoursSpecification',
+          dayOfWeek: 'https://schema.org/Monday',
+          opens: '09:00',
+          closes: '17:00',
+        },
+        {
+          '@type': 'OpeningHoursSpecification',
+          dayOfWeek: 'https://schema.org/Friday',
+          opens: '20:00',
+          closes: '02:00',
+        },
+      ],
+    })
+    for (const key of ['priceRange', 'areaServed', 'openingHoursSpecification'])
+      expect(data('Organization')).not.toHaveProperty(key)
+  })
+
   it('только заполненное, логотип абсолютным адресом, реквизиты', () => {
     const tag = organizationJsonLd(
       site({
@@ -423,8 +538,18 @@ describe('robots.txt и sitemap.xml', () => {
   })
 
   it('скрытый сайт закрыт целиком и без sitemap', () => {
-    expect(robotsTxt(site({ hideFromSearch: true }))).toBe('User-agent: *\nDisallow: /\n')
+    expect(robotsTxt(site({ hideFromSearch: true, robotsRules: ['Allow: /'] }))).toBe(
+      'User-agent: *\nDisallow: /\n',
+    )
     expect(sitemapXml(site({ hideFromSearch: true }), [page('index')])).not.toContain('<url>')
+  })
+
+  it('правила сайта применяются и к Яндексу, и к остальным роботам', () => {
+    const robotsRules = ['Disallow: /archive/', 'Allow: /archive/public/']
+    const rules = ['Disallow: /api/', ...robotsRules].join('\n')
+    expect(robotsTxt(site({ robotsRules }, null))).toBe(
+      `User-agent: *\n${rules}\n\nUser-agent: Yandex\n${rules}\nClean-param: sent\n`,
+    )
   })
 
   it('sitemap — главная первой, без noindex и 404, с датой публикации', () => {

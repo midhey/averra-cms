@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { defaultNotFoundContent, PageContent } from './page'
+import { ROBOTS_RULES_MAX, RobotsRules } from './search-markup'
 import {
   applyTitleTemplate,
   findRedirect,
@@ -114,6 +115,54 @@ describe('SiteSettingsPatch', () => {
     expect(SiteSettingsPatch.parse({ analytics: { metrika: '98765432' } })).toEqual({
       analytics: { metrika: '98765432', ga4: '' },
     })
+  })
+
+  it('старые настройки получают поисковое имя сайта, обычный путь и пустые дополнительные поля', () => {
+    expect(readSiteSettings({})).toMatchObject({
+      searchMarkup: { siteName: '', alternateNames: [], breadcrumbs: true, homeLabel: '' },
+      localBusiness: { openingHours: {}, priceRange: '', areaServed: '' },
+      robotsRules: [],
+      learnReferenceSeo: { title: '', description: '' },
+    })
+    expect(
+      SiteSettingsPatch.parse({ searchMarkup: { siteName: ' Школа ', alternateNames: [' ШО '] } }),
+    ).toEqual({
+      searchMarkup: { siteName: 'Школа', alternateNames: ['ШО'], breadcrumbs: true, homeLabel: '' },
+    })
+  })
+
+  it('ограничивает SEO справочника и проверяет оба времени в каждом заполненном дне', () => {
+    const invalid = SiteSettingsPatch.safeParse({
+      localBusiness: { openingHours: { Friday: { opens: '25:00' } } },
+      learnReferenceSeo: { title: 'А'.repeat(121), description: 'Б'.repeat(301) },
+    })
+    expect(issuesOf(invalid).map(({ path }) => path)).toEqual([
+      'localBusiness.openingHours.Friday.opens',
+      'localBusiness.openingHours.Friday.closes',
+      'learnReferenceSeo.title',
+      'learnReferenceSeo.description',
+    ])
+  })
+})
+
+describe('правила robots.txt', () => {
+  it('пропускает только правила с путями и ограничивает число строк', () => {
+    const rules = ['Disallow: /архив/', 'Allow: /архив/публичное/']
+    expect(RobotsRules.parse(rules)).toEqual(rules)
+    expect(RobotsRules.safeParse(Array(ROBOTS_RULES_MAX + 1).fill(rules[0])).success).toBe(false)
+  })
+
+  it.each([
+    'User-agent: Yandex',
+    'Sitemap: https://other.example/sitemap.xml',
+    'Disallow: ',
+    'Disallow: //other.example/',
+    'Disallow: /archive/\nUser-agent: *',
+    'Disallow: /archive/ # комментарий',
+    'Allow: /api/',
+    'Allow: /%61pi/public/',
+  ])('отклоняет недопустимую директиву %s', (rule) => {
+    expect(RobotsRules.safeParse([rule]).success).toBe(false)
   })
 })
 

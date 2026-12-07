@@ -63,6 +63,21 @@ pnpm dev
 Строку Astro «getStaticPaths() ignored in dynamic page…» в логе так и задумано: маршрут статический
 только при сборке.
 
+### JSON-LD и robots.txt
+
+`apps/renderer/src/lib/seo.ts` собирает JSON-LD из опубликованных данных. На индексируемой главной
+с заданным доменом выводится `WebSite` с поисковым названием, языком, абсолютным адресом и
+альтернативными названиями. Если задана организация, `publisher` указывает на её `@id`
+`/#organization`. Часы работы, диапазон цен и область обслуживания дополняют тот же объект
+`LocalBusiness`. [Разметка названия сайта](https://developers.google.com/search/docs/appearance/site-names),
+[разметка местного бизнеса](https://developers.google.com/search/docs/appearance/structured-data/local-business).
+
+`BreadcrumbList` описывает путь от главной до опубликованной страницы с собственным каноническим
+адресом. На главной, вне индекса, на 404 и при выключенной настройке его нет. JSON кодируется
+перед вставкой в `<script type="application/ld+json">`. Настройки хранятся в `sites.settings` и
+проверяются схемами `@averra/schema`. Рендерер и предпросмотр админки строят `robots.txt` одной
+функцией `siteRobotsTxt`. [Формат хлебных крошек](https://developers.google.com/search/docs/appearance/structured-data/breadcrumb).
+
 ## Учебный режим
 
 Без своего `AUTH_SECRET` API подписывает cookie учебным секретом, который лежит в репозитории.

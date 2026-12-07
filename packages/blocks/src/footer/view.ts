@@ -8,6 +8,7 @@ import {
   type FooterTone,
   footerRequisites,
   type Header,
+  type LearnMenuLinks,
   type LinkablePage,
   legalPages,
   MAIN_PAGE_SLUG,
@@ -92,6 +93,7 @@ type ViewInput = {
     | null
   /** Опубликованные страницы с блоками: куда ссылки разделов ведут на собранном сайте */
   pages: readonly LinkablePage[]
+  learnMenu?: LearnMenuLinks | null | undefined
   /** Реквизиты, контакты и соцсети из «SEO → Организация» */
   contacts: FooterContacts
   /** Политика и «Настройки cookie» — то же, что у прежней полосы (cookieNoticeView) */
@@ -127,7 +129,7 @@ export function siteFooterView(input: ViewInput): SiteFooterView | null {
   if (!footer || input.page.content.hideFooter) return null
   const sections =
     footer.sections && footer.layout !== 'simple' && input.header
-      ? siteHeaderLinks(input.header.menu, input.pages, input.page.slug)
+      ? siteHeaderLinks(input.header.menu, input.pages, input.page.slug, input.learnMenu)
       : []
   const header = input.header
   const brand = footer.brand
@@ -209,7 +211,7 @@ function customFooterView(
       short: page.content.shortHeader === true && page.slug !== MAIN_PAGE_SLUG,
       home: page.slug === MAIN_PAGE_SLUG,
     },
-    menu: header ? siteHeaderLinks(header.menu, input.pages, page.slug) : [],
+    menu: header ? siteHeaderLinks(header.menu, input.pages, page.slug, input.learnMenu) : [],
     button: button ?? null,
     brand,
     contacts: input.contacts,

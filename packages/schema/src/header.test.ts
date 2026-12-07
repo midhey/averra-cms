@@ -79,6 +79,12 @@ describe('Header', () => {
     ])
   })
 
+  it.each(['home', 'courses', 'reference'])('хранит цель обучения %s без адреса', (learn) => {
+    const menu = [{ label: 'Обучение', mobileLabel: '', learn }]
+    expect(Header.parse({ menu }).menu).toEqual(menu)
+    expect(readHeader({ menu }).menu).toEqual(menu)
+  })
+
   it.each([
     ['внешняя ссылка вместо страницы', { label: 'Вк', page: 'https://vk.com' }],
     ['ссылка строкой', { label: 'Цены', href: '/#ceny' }],
@@ -86,6 +92,11 @@ describe('Header', () => {
     ['якорь с #', { label: 'Цены', page: 'index', block: '#ceny' }],
     ['пустая подпись', { label: '  ', page: 'index' }],
     ['длинная подпись', { label: 'М'.repeat(41), page: 'index' }],
+    ['несуществующая цель обучения', { label: 'Уроки', learn: 'lessons' }],
+    ['обучение вместе со страницей', { label: 'Уроки', learn: 'home', page: 'index' }],
+    ['обучение вместе с блоком', { label: 'Уроки', learn: 'home', block: 'pricing' }],
+    ['обучение вместе со ссылкой', { label: 'Уроки', learn: 'home', url: 'https://example.test' }],
+    ['обучение в окне', { label: 'Уроки', learn: 'home', window: true }],
   ])('не пускает в меню: %s', (_, menuItem) => {
     expect(Header.safeParse({ menu: [menuItem] }).success).toBe(false)
   })
@@ -100,6 +111,7 @@ describe('Header', () => {
     const button = { label: 'Рассчитать', mobileLabel: '', page: 'index', block: 'form-1' }
     expect(Header.parse({ button }).button).toEqual(button)
     expect(Header.safeParse({ button: { label: 'Рассчитать', href: '#form' } }).success).toBe(false)
+    expect(Header.safeParse({ button: { label: 'Курсы', learn: 'courses' } }).success).toBe(false)
   })
 
   it('собирается при прокрутке только липкая шапка — ошибка у поля', () => {

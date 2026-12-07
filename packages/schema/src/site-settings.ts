@@ -3,6 +3,7 @@ import { OptionalEmail, OptionalPhone } from './contact'
 import { CookieSettings } from './cookies'
 import { MediaId } from './media'
 import { SEO_DESCRIPTION_MAX } from './page'
+import { LearnReferenceSeo, LocalBusinessDetails, RobotsRules, SearchMarkup } from './search-markup'
 import { SiteName } from './site'
 import { HTTPS_ORIGIN, HTTPS_URL, isInternalPath } from './url'
 
@@ -379,6 +380,10 @@ const settingsFields = {
   verification: Verification,
   analytics: Analytics,
   organization: Organization,
+  localBusiness: LocalBusinessDetails,
+  searchMarkup: SearchMarkup,
+  robotsRules: RobotsRules,
+  learnReferenceSeo: LearnReferenceSeo,
   redirects: Redirects,
   cookies: CookieSettings,
 }
@@ -397,6 +402,10 @@ const StoredSiteSettings = z.strictObject({
   verification: settingsFields.verification.prefault({}),
   analytics: settingsFields.analytics.prefault({}),
   organization: settingsFields.organization.prefault({}),
+  localBusiness: settingsFields.localBusiness.prefault({}),
+  searchMarkup: settingsFields.searchMarkup.prefault({}),
+  robotsRules: settingsFields.robotsRules.default([]),
+  learnReferenceSeo: settingsFields.learnReferenceSeo.prefault({}),
   redirects: settingsFields.redirects.default([]),
   cookies: settingsFields.cookies.prefault({}),
 })
@@ -466,7 +475,9 @@ export function readSiteSettings(
 }
 
 /** Картинки медиатеки, на которые ссылаются настройки: их нельзя удалить, и они нужны сборке */
-export function settingsMediaIds(settings: StoredSiteSettings) {
+export function settingsMediaIds(
+  settings: Pick<StoredSiteSettings, 'ogImage' | 'icon' | 'organization'>,
+) {
   return [settings.ogImage, settings.icon, settings.organization.logo].filter(
     (id): id is string => id !== null,
   )

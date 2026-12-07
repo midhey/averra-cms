@@ -67,6 +67,7 @@ type Options = {
   contacts?: FooterContacts
   legal?: typeof legal | { policyHref: null; cookieSettings: boolean }
   header?: Parameters<typeof siteFooterView>[0]['header']
+  learnMenu?: Parameters<typeof siteFooterView>[0]['learnMenu']
   formAction?: string | null
   consentHref?: string | null
 }
@@ -78,6 +79,7 @@ function viewOf(footer: FooterInput | null, options: Options = {}) {
     page: { slug: options.slug ?? 'raboty', content: { hideFooter: options.hideFooter } },
     header: options.header === undefined ? header : options.header,
     pages,
+    learnMenu: options.learnMenu,
     contacts: options.contacts ?? contacts,
     legal: options.legal ?? legal,
     formAction: options.formAction,
@@ -99,6 +101,21 @@ const texts = (root: ParentNode, selector: string) =>
   [...root.querySelectorAll(selector)].map((node) => node.textContent?.trim())
 
 describe('siteFooterView', () => {
+  it('разделы подвала берут ссылку справочника из меню шапки', () => {
+    const learnMenu = {
+      home: 'https://learn.example/',
+      courses: 'https://learn.example/courses',
+      reference: 'https://learn.example/grammar/',
+    }
+    const header = { menu: [{ label: 'Справочник', learn: 'reference', mobileLabel: '' }] } as const
+    const options = { header: { menu: [...header.menu] }, learnMenu }
+    expect(
+      render({ layout: 'columns' }, options).querySelector(`a[href="${learnMenu.reference}"]`)
+        ?.textContent,
+    ).toBe('Справочник')
+    expect(viewOf({ layout: 'columns' }, { ...options, learnMenu: null })?.sections).toEqual([])
+  })
+
   it('подвал не публиковали или страница его скрыла — null: внизу прежняя полоса', () => {
     expect(viewOf(null)).toBeNull()
     expect(viewOf({ layout: 'columns' }, { hideFooter: true })).toBeNull()

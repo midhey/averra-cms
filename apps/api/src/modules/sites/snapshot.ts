@@ -2,6 +2,7 @@ import {
   collectMediaRefs,
   footerMediaIds,
   headerMediaIds,
+  LocalBusinessDetails,
   landingCourseSlugs,
   MAIN_PAGE_SLUG,
   Organization,
@@ -14,7 +15,7 @@ import { customBlocksRepo } from '../custom-blocks/repo'
 import { cssMediaIds } from '../custom-blocks/service'
 import { publishedFooter } from '../footer/read'
 import { publishedHeader } from '../header/read'
-import { learnLanding } from '../learn/landing'
+import { learnLanding, learnMenuForSite } from '../learn/landing'
 import { mediaRepo } from '../media/repo'
 import { readStoredSettings } from '../settings/read'
 import { effectiveSiteUrl } from '../settings/repo'
@@ -46,9 +47,17 @@ export async function siteSnapshot(
   const found = await repo.find(siteId)
   if (!found) return undefined
   const pages = await repo.publishedPages(siteId)
-  const stored = readStoredSettings(found.settings)
+  const { learnReferenceSeo: _referenceSeo, ...stored } = readStoredSettings(found.settings)
   const mainPublished = pages.some((page) => page.slug === MAIN_PAGE_SLUG)
-  const settings = mainPublished ? stored : { ...stored, organization: Organization.parse({}) }
+  const organization = mainPublished ? stored.organization : Organization.parse({})
+  const settings = {
+    ...stored,
+    organization,
+    localBusiness:
+      organization.type === 'LocalBusiness' && organization.name
+        ? stored.localBusiness
+        : LocalBusinessDetails.parse({}),
+  }
   // Справочник картинок — только тех, что стоят на опубликованных страницах и в настройках:
   // рендереру нужны их варианты, а остальная медиатека снаружи не видна
   const header = publishedHeader(found)
@@ -74,6 +83,9 @@ export async function siteSnapshot(
       theme,
       header,
       footer,
+      learnMenu: header?.menu.some((item) => item.learn !== undefined)
+        ? await learnMenuForSite(db, siteId, learnAppUrl)
+        : null,
       script: publishedSiteScript(found),
       url: effectiveSiteUrl(settings, siteUrl),
       settings,
