@@ -1,9 +1,14 @@
 import { useSuspenseQuery } from '@tanstack/react-query'
-import { useLocation } from '@tanstack/react-router'
+import { Link, useLocation } from '@tanstack/react-router'
 import { type ReactNode, useEffect } from 'react'
-import { siteSettingsQuery } from '../queries'
+import { siteQuery, siteSettingsQuery } from '../queries'
 import { NotFoundSection } from '../seo/NotFoundSection'
 import { RedirectsSection } from '../seo/RedirectsSection'
+import {
+  ReferenceSeoSection,
+  RobotsSection,
+  SearchAppearanceSection,
+} from '../seo/SearchMarkupSections'
 import { SeoNav } from '../seo/SeoNav'
 import {
   AnalyticsSection,
@@ -53,6 +58,26 @@ export function SeoAnalyticsScreen() {
       {(props) => (
         <UnsavedChangesGuard saveAll>
           <AnalyticsSection {...props} />
+        </UnsavedChangesGuard>
+      )}
+    </SeoFrame>
+  )
+}
+
+export function SeoSearchMarkupScreen() {
+  const siteId = useSiteId()
+  const { data: site } = useSuspenseQuery(siteQuery(siteId))
+  return (
+    <SeoFrame title="Разметка для поиска">
+      {(props) => (
+        <UnsavedChangesGuard saveAll>
+          <SearchAppearanceSection {...props} />
+          <RobotsSection {...props} />
+          {site.learnAppUrl && <ReferenceSeoSection {...props} />}
+          <p>
+            Часы работы, ценовой диапазон и область обслуживания — во вкладке{' '}
+            <Link to="/seo/organization">«Организация»</Link>.
+          </p>
         </UnsavedChangesGuard>
       )}
     </SeoFrame>

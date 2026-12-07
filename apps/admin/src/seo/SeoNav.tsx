@@ -8,6 +8,7 @@ import styles from './SeoNav.module.scss'
  */
 export const seoTabs = [
   { to: '/seo', label: 'Поиск и соцсети' },
+  { to: '/seo/markup', label: 'Разметка для поиска' },
   { to: '/seo/analytics', label: 'Аналитика' },
   { to: '/seo/organization', label: 'Организация' },
   { to: '/seo/redirects', label: 'Редиректы' },

@@ -71,6 +71,14 @@ test('владелец заполняет SEO, сайт пересобирает
   test.slow()
   const icon = await uploadImage(demoSite.id, 512, 512)
   const banner = await uploadImage(demoSite.id, 1200, 630)
+  const param = { siteId: demoSite.id, slug: 'ceny' }
+  const created = await sites[':siteId'].pages[':slug'].$put({
+    param,
+    json: { title: 'Цены', content: { blocks: [] } },
+  })
+  // Страницу «Цены» мог раньше создать другой сценарий на том же демо-сайте
+  expect([200, 201]).toContain(created.status)
+  expect((await sites[':siteId'].pages[':slug'].publish.$post({ param })).status).toBe(200)
 
   // Пункт панели — у владельца
   await page.goto('/')
@@ -104,6 +112,27 @@ test('владелец заполняет SEO, сайт пересобирает
 
   // Аналитика, организация и редиректы — свои подэкраны «SEO и аналитика», вкладками
   const tabs = page.getByRole('navigation', { name: 'Разделы SEO' })
+  await tabs.getByRole('link', { name: 'Разметка для поиска' }).click()
+  await expect(page).toHaveURL('/seo/markup')
+  const appearance = card(page, 'Название и путь в поиске')
+  await appearance.field('Название сайта для поиска').fill('Ремонт у Ивана')
+  await appearance.field('Альтернативные названия').fill('Ремонт\nМастер Иван')
+  await appearance.field('Подпись главной в пути').fill('Сайт')
+  await expect(appearance.region).toContainText('Сайт › Цены')
+  const crumbs = appearance.region.getByRole('switch', { name: 'Хлебные крошки в поиске' })
+  await crumbs.uncheck()
+  await expect(appearance.region).not.toContainText('Сайт › Цены')
+  await crumbs.check()
+  const robotsRules = card(page, 'Правила обхода сайта')
+  await robotsRules.field('Дополнительные строки robots.txt').fill('Disallow: /archive/')
+  await expect(robotsRules.region.locator('pre')).toHaveText('User-agent: *\nDisallow: /\n')
+  const reference = card(page, 'Справочник обучения')
+  await reference.field('Заголовок справочника').fill('Справочник мастера')
+  await reference.field('Описание справочника').fill('Правила и задания')
+  await appearance.save(/Разметка сохранена/)
+  await expect(robotsRules.region.getByRole('status')).toHaveText(/Правила обхода сохранены/)
+  await expect(reference.region.getByRole('status')).toHaveText(/Настройки справочника сохранены/)
+
   await tabs.getByRole('link', { name: 'Аналитика' }).click()
   await expect(page).toHaveURL('/seo/analytics')
   const analytics = card(page, 'Аналитика')
@@ -112,8 +141,13 @@ test('владелец заполняет SEO, сайт пересобирает
 
   await tabs.getByRole('link', { name: 'Организация' }).click()
   const organization = card(page, 'Организация')
+  await organization.field('Вид').selectOption('LocalBusiness')
   await organization.field('Название').fill('ООО «Ремонт у Ивана»')
   await organization.field('Телефон').fill('+7 900 123-45-67')
+  await organization.field('Понедельник — открытие').fill('09:00')
+  await organization.field('Понедельник — закрытие').fill('18:00')
+  await organization.field('Ценовой диапазон').fill('500–1500 ₽')
+  await organization.field('Область обслуживания').fill('Тверь и область')
   await organization.save(/Организация сохранена/)
 
   await tabs.getByRole('link', { name: 'Редиректы' }).click()
@@ -146,14 +180,27 @@ test('владелец заполняет SEO, сайт пересобирает
   expect(index).toContain('<link rel="icon" href="/favicon.ico"')
   // @id один на сайт: на главной и на странице контактов поисковик видит одну организацию
   expect(index).toMatch(
-    /"@type":"Organization","@id":"[^"]+\/#organization","name":"ООО «Ремонт у Ивана»"/,
+    /"@type":"LocalBusiness","@id":"[^"]+\/#organization","name":"ООО «Ремонт у Ивана»"/,
   )
+  expect(index).toContain(
+    '"@type":"WebSite","name":"Ремонт у Ивана","alternateName":["Ремонт","Мастер Иван"]',
+  )
+  expect(index).toContain(`"publisher":{"@id":"${urls.renderer}/#organization"}`)
+  expect(index).toContain(
+    '"priceRange":"500–1500 ₽","areaServed":"Тверь и область","openingHoursSpecification":[',
+  )
+  expect(index).not.toContain('"@type":"BreadcrumbList"')
+  const prices = await served(demoSite.id, 'ceny/index.html')
+  expect(prices).toContain('"@type":"BreadcrumbList"')
+  expect(prices).toContain('"position":1,"name":"Сайт"')
+  expect(prices).toContain('"position":2,"name":"Цены"')
   // Режим согласия по умолчанию: счётчика в HTML нет, его вставит уведомление после согласия
   // (cookies.spec.ts), запасного пикселя без JS тоже нет
   expect(index).not.toContain('mc.yandex.ru')
 
   const robots = await served(demoSite.id, 'robots.txt')
   expect(robots).toContain('Disallow: /api/')
+  expect(robots.match(/Disallow: \/archive\//g)).toHaveLength(2)
   expect(robots).toContain(`Sitemap: ${urls.renderer}/sitemap.xml`)
   expect(await served(demoSite.id, 'sitemap.xml')).toContain(`<loc>${urls.renderer}/</loc>`)
   expect(await served(demoSite.id, 'manifest.webmanifest')).toContain('"/icon-512.png"')
@@ -167,6 +214,7 @@ test('владелец заполняет SEO, сайт пересобирает
   const notFound = await served(demoSite.id, '404.html')
   expect(notFound).toContain('<title>Страница не найдена — Ремонт у Ивана</title>')
   expect(notFound).toContain('<meta name="robots" content="noindex">')
+  expect(notFound).not.toContain('"@type":"BreadcrumbList"')
 
   // Адрес без файла на сервере: Caddy спрашивает API — редирект или страница 404 версии
   const redirect = await fetch(`${urls.api}/api/site/fallback/old-price`, { redirect: 'manual' })

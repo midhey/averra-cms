@@ -92,6 +92,34 @@ function request(
   })
 }
 
+it('SEO оглавления берётся из настроек сайта и не меняет метаданные статей', async () => {
+  api = await createTestApi({ learnEnabled: true })
+  const { app, db, demoSiteId } = api
+  await importLearnCourses(db, demoSiteId, [
+    { ...photo, articles: [LearnReferenceArticle.parse({ ...body, slug: 'photo-aperture' })] },
+  ])
+  const path = `${publicRoot}/grammar`
+  const before = await (await app.request(path)).text()
+  expect(before).toContain('<title>Справочник · ')
+  expect(before).toContain(
+    'Правила, формулы, примеры, частые ошибки и задания для самостоятельной проверки.',
+  )
+
+  const client = await api.loginAs('client')
+  const saved = await request(api, `/api/sites/${demoSiteId}/settings`, 'PATCH', client.headers, {
+    learnReferenceSeo: { title: 'Справочник «Фотография»', description: 'Теория & практика' },
+  })
+  expect(saved.status).toBe(200)
+  const after = await (await app.request(path)).text()
+  expect(after).toContain('<title>Справочник «Фотография»</title>')
+  expect(after).toContain('<meta name="description" content="Теория &amp; практика"')
+  expect(after).toContain('<h1>Справочник</h1>')
+  expect(after).toContain('"name":"Справочник «Фотография»"')
+  const article = await (await app.request(publicArticle)).text()
+  expect(article).toContain('<title>Диафрагма · ')
+  expect(article).toContain('<meta name="description" content="Как диафрагма влияет на снимок."')
+})
+
 it('отдаёт HTML, метаданные, связанные темы и карту только для опубликованных статей', async () => {
   api = await createTestApi({ learnEnabled: true })
   const { app, db, demoSiteId } = api

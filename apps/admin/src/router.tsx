@@ -140,6 +140,10 @@ const ResetPasswordScreen = lazyRouteComponent(
   'ResetPasswordScreen',
 )
 const SeoScreen = lazyRouteComponent(() => import('./screens/SeoScreen'), 'SeoScreen')
+const SeoSearchMarkupScreen = lazyRouteComponent(
+  () => import('./screens/SeoScreen'),
+  'SeoSearchMarkupScreen',
+)
 const SeoAnalyticsScreen = lazyRouteComponent(
   () => import('./screens/SeoScreen'),
   'SeoAnalyticsScreen',
@@ -718,6 +722,13 @@ const seoAnalyticsRoute = createRoute({
   component: SeoAnalyticsScreen,
 })
 
+const seoSearchMarkupRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: '/seo/markup',
+  loader: seoLoader,
+  component: SeoSearchMarkupScreen,
+})
+
 const seoOrganizationRoute = createRoute({
   getParentRoute: () => appRoute,
   path: '/seo/organization',
@@ -859,6 +870,7 @@ const routeTree = rootRoute.addChildren([
     studentRoute,
     notificationsRoute,
     seoRoute,
+    seoSearchMarkupRoute,
     seoAnalyticsRoute,
     seoOrganizationRoute,
     seoRedirectsRoute,

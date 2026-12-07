@@ -1,7 +1,9 @@
 import {
   countRu,
+  defaultLearnReferenceSeo,
   LearnLevel,
   type LearnReferenceContent,
+  type LearnReferenceSeo,
   learnReferenceArticlePath,
   learnReferenceCourseAnchor,
   learnReferenceCoursePath,
@@ -91,14 +93,18 @@ const byCourse = (articles: ArticleSummary[]) =>
   )
 const topicCount = (count: number) => countRu(count, ['тема', 'темы', 'тем'])
 
-export function referenceIndex(layout: ReferenceLayout, articles: ArticleSummary[]) {
+export function referenceIndex(
+  layout: ReferenceLayout,
+  articles: ArticleSummary[],
+  seo: LearnReferenceSeo,
+) {
   const courses = byCourse(articles)
   const levels = [...new Set(articles.map(({ level }) => level))].sort(compare)
-  const description =
-    'Правила, формулы, примеры, частые ошибки и задания для самостоятельной проверки.'
+  const description = defaultLearnReferenceSeo.description
   return referencePage(layout, {
     title: referenceTitle,
     description,
+    seo,
     type: 'CollectionPage',
     breadcrumbs: [
       { label: 'Курсы', href: layout.appUrl },

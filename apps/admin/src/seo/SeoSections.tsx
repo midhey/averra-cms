@@ -17,13 +17,14 @@ import { Select, TextInput } from '../ui/Field'
 import { InlineAlert } from '../ui/InlineAlert'
 import { LongTextField } from '../ui/LongTextField'
 import { Switch } from '../ui/Switch'
+import { LocalBusinessFields } from './LocalBusinessFields'
 import { SearchSnippet } from './SearchSnippet'
 import { SettingsCard } from './SettingsCard'
 import {
-  parseSocials,
   SAMPLE_PAGE_TITLE,
   snippetAddress,
   socialsText,
+  textLines,
   titleExample,
 } from './seo-format'
 import { type SettingsView, useSettingsForm } from './use-settings-form'
@@ -338,11 +339,18 @@ export function OrganizationSection({ siteId, view }: SectionProps) {
     return { ...rest, socials: socialsText(socials) }
   }
   const [values, setValues] = useState(() => initial(view.settings))
+  const [business, setBusiness] = useState(view.settings.localBusiness)
   const form = useSettingsForm({
     siteId,
-    patch: { organization: { ...values, socials: parseSocials(values.socials) } },
+    patch: {
+      organization: { ...values, socials: textLines(values.socials) },
+      ...(values.type === 'LocalBusiness' && { localBusiness: business }),
+    },
     done: 'Организация сохранена. Сайт пересобирается',
-    onSaved: (settings) => setValues(initial(settings)),
+    onSaved: (settings) => {
+      setValues(initial(settings))
+      setBusiness(settings.localBusiness)
+    },
   })
   type Values = typeof values
   const set = <K extends keyof Values>(key: K, value: Values[K]) => {
@@ -423,6 +431,9 @@ export function OrganizationSection({ siteId, view }: SectionProps) {
         {...text('ogrn')}
         hint="Необязательно. 13 или 15 цифр"
       />
+      {values.type === 'LocalBusiness' && (
+        <LocalBusinessFields value={business} onChange={setBusiness} form={form} />
+      )}
     </SettingsCard>
   )
 }

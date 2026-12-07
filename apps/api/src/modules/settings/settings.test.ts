@@ -76,6 +76,13 @@ describe('права', () => {
     const { token } = await api.createToken()
     const bearer = { authorization: `Bearer ${token}` }
     expect((await read(bearer)).status).toBe(403)
+    for (const body of [
+      { searchMarkup: { siteName: 'Поисковое название' } },
+      { robotsRules: ['Disallow: /archive/'] },
+      { localBusiness: { areaServed: 'Тверь' } },
+      { learnReferenceSeo: { title: 'Справочник школы' } },
+    ])
+      expect((await patch(body, bearer)).status).toBe(403)
     expect((await app.request(url)).status).toBe(401)
   })
 })

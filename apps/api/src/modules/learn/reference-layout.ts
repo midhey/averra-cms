@@ -1,4 +1,10 @@
-import { type LearnCabinetTheme, learnReferencePath, telHref } from '@averra/schema'
+import {
+  defaultLearnReferenceSeo,
+  type LearnCabinetTheme,
+  type LearnReferenceSeo,
+  learnReferencePath,
+  telHref,
+} from '@averra/schema'
 import { learnBrowserColor, learnThemeCss } from '@averra/tokens/learn-theme'
 import { html, raw } from 'hono/html'
 import { referenceCss } from './reference-styles'
@@ -6,7 +12,7 @@ import { referenceCss } from './reference-styles'
 export type ReferenceLayout = { site: LearnCabinetTheme; appUrl: string }
 type Breadcrumb = { label: string; href: string }
 
-export const referenceTitle = 'Справочник'
+export const referenceTitle = defaultLearnReferenceSeo.title
 
 const iconPaths = {
   arrow: 'M3.5 9h11M10 4.5L14.5 9 10 13.5',
@@ -109,6 +115,7 @@ export function referencePage(
   data: {
     title: string
     description: string
+    seo?: LearnReferenceSeo
     breadcrumbs: Breadcrumb[]
     type: 'Article' | 'CollectionPage'
     modified?: Date | null
@@ -118,15 +125,18 @@ export function referencePage(
   const { site, appUrl } = layout
   const absolute = (path: string) => new URL(path, appUrl).href
   const canonical = absolute(data.breadcrumbs.at(-1)?.href ?? learnReferencePath)
-  const title = `${data.title} · ${site.name}`
+  const title = data.seo?.title || `${data.title} · ${site.name}`
+  const description = data.seo?.description || data.description
   const image = absolute(site.brand?.logoUrl ?? '/learn-icon-512.png')
   const jsonLd = JSON.stringify({
     '@context': 'https://schema.org',
     '@graph': [
       {
         '@type': data.type,
-        ...(data.type === 'Article' ? { headline: data.title } : { name: data.title }),
-        description: data.description,
+        ...(data.type === 'Article'
+          ? { headline: data.title }
+          : { name: data.seo?.title || data.title }),
+        description,
         url: canonical,
         inLanguage: 'ru',
         ...(data.modified && { dateModified: data.modified.toISOString() }),
@@ -150,11 +160,11 @@ export function referencePage(
         <meta name="viewport" content="width=device-width, initial-scale=1" />
         <meta name="theme-color" content="${learnBrowserColor(site.theme)}" />
         <title>${title}</title>
-        <meta name="description" content="${data.description}" />
+        <meta name="description" content="${description}" />
         <link rel="canonical" href="${canonical}" />
         <meta property="og:type" content="${data.type === 'Article' ? 'article' : 'website'}" />
         <meta property="og:title" content="${title}" />
-        <meta property="og:description" content="${data.description}" />
+        <meta property="og:description" content="${description}" />
         <meta property="og:url" content="${canonical}" />
         <meta property="og:image" content="${image}" />
         <meta property="og:site_name" content="${site.name}" />

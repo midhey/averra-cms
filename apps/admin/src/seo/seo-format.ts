@@ -45,8 +45,8 @@ export function snippetAddress(typed: string, installationUrl: string | null, pa
   return [host, ...parts].join(' › ')
 }
 
-/** Ссылки на соцсети: по одной в строке. Пустые строки не в счёт */
-export const parseSocials = (text: string) =>
+/** Списки в многострочных полях: по одному значению в строке. Пустые строки не в счёт. */
+export const textLines = (text: string) =>
   text
     .split('\n')
     .map((line) => line.trim())

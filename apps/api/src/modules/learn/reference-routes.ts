@@ -6,6 +6,7 @@ import type { AuthEnv } from '../../auth/middleware'
 import type { Db } from '../../db/client'
 import { validate } from '../../validate'
 import { PAGE_HEADERS } from '../leads/pages'
+import { readStoredSettings } from '../settings/read'
 import { sitesRepo } from '../sites/repo'
 import { publicLearnTheme } from './cabinet-theme'
 import { referenceArticlePage, referenceIndex } from './reference-page'
@@ -44,7 +45,12 @@ export function learnReferenceRoutes({
       if (articles.length === 0)
         return c.text('Справочник пока не опубликован', 404, missingHeaders)
       const theme = await publicLearnTheme(db, site, siteUrl, accountsEnabled)
-      return c.html(referenceIndex({ site: theme, appUrl }, articles), 200, pageHeaders)
+      const { learnReferenceSeo } = readStoredSettings(site.settings)
+      return c.html(
+        referenceIndex({ site: theme, appUrl }, articles, learnReferenceSeo),
+        200,
+        pageHeaders,
+      )
     })
     .get('/grammar/:key', validate('param', LearnReferenceParams), revalidate, async (c) => {
       const { key } = c.req.valid('param')

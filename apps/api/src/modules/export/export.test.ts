@@ -171,10 +171,20 @@ describe('все данные сайта', () => {
     ])
 
     // Настройки раздела «SEO» — тоже данные сайта: при переезде их не набирать заново
+    const search = {
+      searchMarkup: { siteName: 'Учебный сайт', alternateNames: ['Школа'], homeLabel: 'Школа' },
+      robotsRules: ['Disallow: /archive/'],
+      localBusiness: { priceRange: '500–1500 ₽', areaServed: 'Тверь' },
+      learnReferenceSeo: { title: 'Справочник школы', description: 'Правила и примеры' },
+    }
     const settings = await api.app.request(`/api/sites/${api.demoSiteId}/settings`, {
       method: 'PATCH',
       headers: { ...headers, 'content-type': 'application/json' },
-      body: JSON.stringify({ hideFromSearch: false, redirects: [{ from: '/old', to: '/new' }] }),
+      body: JSON.stringify({
+        hideFromSearch: false,
+        redirects: [{ from: '/old', to: '/new' }],
+        ...search,
+      }),
     })
     expect(settings.status).toBe(200)
     // Настройки кабинета хранятся рядом с SEO, но вне его схемы.
@@ -230,6 +240,7 @@ describe('все данные сайта', () => {
           hideFromSearch: false,
           language: 'ru',
           redirects: [{ from: '/old', to: '/new' }],
+          ...search,
           ...cabinet,
         },
       },

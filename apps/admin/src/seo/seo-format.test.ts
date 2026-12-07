@@ -4,13 +4,13 @@ import {
   emptyRedirectRow,
   fieldError,
   hasUnsavedChanges,
-  parseSocials,
   redirectRows,
   rowsToRedirects,
   sentIndexes,
   shadowingPage,
   snippetAddress,
   socialsText,
+  textLines,
   titleExample,
 } from './seo-format'
 
@@ -58,7 +58,7 @@ describe('раздел «SEO»: подписи и сборка значений'
   })
 
   it('соцсети — по одной в строке, пустые строки не в счёт', () => {
-    expect(parseSocials(' https://vk.com/a \n\nhttps://t.me/a\n')).toEqual([
+    expect(textLines(' https://vk.com/a \n\nhttps://t.me/a\n')).toEqual([
       'https://vk.com/a',
       'https://t.me/a',
     ])
