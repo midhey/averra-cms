@@ -1,8 +1,13 @@
 // @vitest-environment happy-dom
 
 import { ExercisePlayer, type ExerciseResult, LessonPlayer } from '@averra/blocks/learn-player'
-import { LearnExercise, LearnLessonContent } from '@averra/schema'
-import { cleanup, render, screen, within } from '@testing-library/react'
+import {
+  LearnExercise,
+  LearnLessonContent,
+  learnAudioPhraseId,
+  learnAudioUrl,
+} from '@averra/schema'
+import { cleanup, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useState } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -11,6 +16,7 @@ type Keyboard = ReturnType<typeof userEvent.setup>
 
 afterEach(() => {
   cleanup()
+  vi.restoreAllMocks()
   vi.unstubAllGlobals()
 })
 
@@ -215,6 +221,69 @@ it('озвучивает аудирование в двух темпах и по
   vi.stubGlobal('speechSynthesis', undefined)
   await press(user, screen.getByRole('button', { name: 'Прослушать' }))
   expect(screen.getByText('Woman: I am here.')).toBeTruthy()
+})
+
+it('берёт запись для аудирования и при ошибке воспроизводит тот же текст голосом браузера', async () => {
+  const text = 'Mia: I am ready.'
+  const key = 'a'.repeat(64)
+  const url = learnAudioUrl(key)
+  const speak = vi.fn()
+  vi.stubGlobal('speechSynthesis', { getVoices: () => [], speak, cancel: vi.fn() })
+  vi.stubGlobal(
+    'SpeechSynthesisUtterance',
+    class {
+      constructor(readonly text: string) {}
+    },
+  )
+  const play = vi.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue(undefined)
+  const pause = vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => {})
+  const lesson = LearnLessonContent.parse({
+    title: 'Фраза',
+    blocks: [
+      {
+        id: 'listen',
+        type: 'exercise',
+        props: {
+          id: 'listen',
+          type: 'listen',
+          audio: text,
+          prompt: 'Что прозвучало?',
+          options: ['Да', 'Нет'],
+          answer: 0,
+        },
+      },
+    ],
+  })
+  const { container } = render(
+    <LessonPlayer
+      lesson={{
+        ...lesson,
+        id: 'lesson',
+        audio: {
+          keys: { [learnAudioPhraseId({ text, language: 'en-US' })]: key },
+          urls: { [key]: url },
+        },
+      }}
+    />,
+  )
+  const user = userEvent.setup()
+  await user.click(screen.getByRole('button', { name: 'Прослушать' }))
+  const audio = container.querySelector('audio')
+  expect(audio?.getAttribute('src')).toBe(url)
+  expect(audio?.playbackRate).toBe(1)
+  expect(play).toHaveBeenCalledOnce()
+  expect(speak).not.toHaveBeenCalled()
+  await user.click(screen.getByRole('button', { name: 'Остановить озвучку' }))
+  expect(pause).toHaveBeenCalledOnce()
+
+  play.mockRejectedValueOnce(new Error('Запись недоступна'))
+  await user.click(screen.getByRole('button', { name: 'Медленно' }))
+  expect(audio?.playbackRate).toBeCloseTo(0.65 / 0.92)
+  await waitFor(() =>
+    expect(speak).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ lang: 'en-US', text: 'I am ready.', rate: 0.65 }),
+    ),
+  )
 })
 
 it('при недоступном микрофоне сообщает причину и учитывает пропуск отдельно', async () => {

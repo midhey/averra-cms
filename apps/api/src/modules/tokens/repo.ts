@@ -1,6 +1,6 @@
 import { DRAFTS_ONLY, type TokenRights, type TokenRightsPatch } from '@averra/schema'
 import { constantTimeEqual } from 'better-auth/crypto'
-import { asc, eq } from 'drizzle-orm'
+import { and, asc, desc, eq, isNull, sql } from 'drizzle-orm'
 import type { Db } from '../../db/client'
 import { apiTokens, sites, users } from '../../db/schema'
 import { randomSecret, sha256 } from '../../secrets'
@@ -9,7 +9,10 @@ import { randomSecret, sha256 } from '../../secrets'
 // По id строка находится индексом, а секрет сверяется сравнением хешей за постоянное время:
 // поиск по самому хешу в базе превратил бы сравнение секрета в поиск по индексу
 const TOKEN_FORMAT =
-  /^cms_([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})_[0-9a-f]{64}$/
+  /^cms_(?:voice_)?([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})_[0-9a-f]{64}$/
+
+// После отката API не должен принять коннектор за токен редактора.
+export const LEARN_AUDIO_TOKEN_PREFIX = 'cms_voice_'
 
 /** Что отвечают API и CLI на попытку поменять права отозванному токену */
 export const REVOKED_TOKEN_MESSAGE = 'Токен отозван: права ему уже не нужны. Выпустите новый'
@@ -43,7 +46,22 @@ const rightsColumns = {
   canDelete: apiTokens.canDelete,
 }
 
-export function tokensRepo(db: Db) {
+export function tokensRepo(db: Pick<Db, 'select' | 'insert' | 'update'>) {
+  async function revoke(id: string, siteId?: string) {
+    const [row] = await db
+      .update(apiTokens)
+      .set({ revokedAt: sql`coalesce(${apiTokens.revokedAt}, now())` })
+      .where(
+        and(
+          eq(apiTokens.id, id),
+          eq(apiTokens.learnAudio, siteId !== undefined),
+          siteId === undefined ? undefined : eq(apiTokens.siteId, siteId),
+        ),
+      )
+      .returning({ id: apiTokens.id })
+    return Boolean(row)
+  }
+
   return {
     /**
      * Новый токен. Сам токен возвращается один раз: в базе остаётся только его хеш. Права — все
@@ -54,14 +72,17 @@ export function tokensRepo(db: Db) {
       name,
       createdBy,
       rights = DRAFTS_ONLY,
+      learnAudio = false,
     }: {
       siteId: string
       name: string
       createdBy?: string
       rights?: TokenRights
+      learnAudio?: boolean
     }) {
       const id = crypto.randomUUID()
-      const token = `cms_${id}_${randomSecret()}`
+      const prefix = learnAudio ? LEARN_AUDIO_TOKEN_PREFIX : 'cms_'
+      const token = `${prefix}${id}_${randomSecret()}`
       const [row] = await db
         .insert(apiTokens)
         .values({
@@ -69,7 +90,8 @@ export function tokensRepo(db: Db) {
           siteId,
           name,
           createdBy,
-          ...columnsOf(rights),
+          learnAudio,
+          ...columnsOf(learnAudio ? DRAFTS_ONLY : rights),
           tokenHash: await sha256(token),
         })
         .returning({ createdAt: apiTokens.createdAt })
@@ -86,27 +108,44 @@ export function tokensRepo(db: Db) {
           siteId: apiTokens.siteId,
           tokenHash: apiTokens.tokenHash,
           revokedAt: apiTokens.revokedAt,
+          learnAudio: apiTokens.learnAudio,
           ...rightsColumns,
         })
         .from(apiTokens)
         .where(eq(apiTokens.id, id))
-      if (!row || row.revokedAt) return undefined
+      if (!row || row.revokedAt || row.learnAudio !== token.startsWith(LEARN_AUDIO_TOKEN_PREFIX))
+        return undefined
       if (!constantTimeEqual(await sha256(token), row.tokenHash)) return undefined
       await db.update(apiTokens).set({ lastUsedAt: new Date() }).where(eq(apiTokens.id, id))
-      return { id, siteId: row.siteId, rights: rightsOf(row) }
+      return {
+        id,
+        siteId: row.siteId,
+        rights: rightsOf(row),
+        ...(row.learnAudio && { learnAudio: true as const }),
+      }
     },
 
     /** false — такого токена нет. Повторный отзыв не сдвигает время первого */
-    async revoke(id: string) {
-      const [row] = await db
-        .select({ revokedAt: apiTokens.revokedAt })
+    revoke: (id: string) => revoke(id),
+    revokeAudioComputer: (siteId: string, id: string) => revoke(id, siteId),
+
+    listAudioComputers(siteId: string) {
+      return db
+        .select({
+          id: apiTokens.id,
+          name: apiTokens.name,
+          createdAt: apiTokens.createdAt,
+          lastUsedAt: apiTokens.lastUsedAt,
+        })
         .from(apiTokens)
-        .where(eq(apiTokens.id, id))
-      if (!row) return false
-      if (!row.revokedAt) {
-        await db.update(apiTokens).set({ revokedAt: new Date() }).where(eq(apiTokens.id, id))
-      }
-      return true
+        .where(
+          and(
+            eq(apiTokens.siteId, siteId),
+            eq(apiTokens.learnAudio, true),
+            isNull(apiTokens.revokedAt),
+          ),
+        )
+        .orderBy(desc(apiTokens.createdAt))
     },
 
     /**
@@ -117,7 +156,7 @@ export function tokensRepo(db: Db) {
       const [row] = await db
         .update(apiTokens)
         .set(columnsOf(patch))
-        .where(eq(apiTokens.id, id))
+        .where(and(eq(apiTokens.id, id), eq(apiTokens.learnAudio, false)))
         .returning(rightsColumns)
       return row && rightsOf(row)
     },
@@ -140,6 +179,7 @@ export function tokensRepo(db: Db) {
         .from(apiTokens)
         .innerJoin(sites, eq(sites.id, apiTokens.siteId))
         .leftJoin(users, eq(users.id, apiTokens.createdBy))
+        .where(eq(apiTokens.learnAudio, false))
         .orderBy(asc(apiTokens.createdAt))
       return rows.map(({ blocksDraft, designDraft, canPublish, canDelete, ...row }) => ({
         ...row,

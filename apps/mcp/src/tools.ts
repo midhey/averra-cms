@@ -17,6 +17,7 @@ import {
   isCustomBlockType,
   isPageBlockDefinition,
   LearnAccess,
+  LearnAudioStatus,
   LearnCourseContent,
   LearnCreateLesson,
   LearnCreateReferenceArticle,
@@ -482,6 +483,7 @@ export function cmsTools(client: Api | undefined) {
       listBlocks: async () => blockCatalog(),
       listLessonBlocks: lessonBlockCatalog,
       listCourses: fail,
+      learnAudioStatus: fail,
       getCourse: fail,
       getLesson: fail,
       saveLessonDraft: fail,
@@ -585,6 +587,12 @@ export function cmsTools(client: Api | undefined) {
   }
   return {
     listLessonBlocks: lessonBlockCatalog,
+    learnAudioStatus: async ({ siteId }: SiteRef) => {
+      const param = { siteId: await siteOf(siteId) }
+      return LearnAudioStatus.parse(
+        await unwrap(() => sites[':siteId'].learn.audio.$get({ param })),
+      )
+    },
     listCourses: async ({ siteId }: SiteRef) => {
       const param = { siteId: await siteOf(siteId) }
       const rows = z.array(CourseDraftRow).parse(await unwrap(() => courses.$get({ param })))
@@ -1047,6 +1055,16 @@ const asText = (value: unknown) => ({
 
 export function registerTools(server: McpServer, api: Api | undefined) {
   const tools = cmsTools(api)
+  server.registerTool(
+    'learn_audio_status',
+    {
+      title: 'Состояние озвучки курсов',
+      description: 'Покрытие опубликованных курсов, число фраз в очереди, голос и скорость Kokoro.',
+      inputSchema: SiteRef,
+      annotations: { readOnlyHint: true },
+    },
+    async (args) => asText(await tools.learnAudioStatus(args)),
+  )
   server.registerTool(
     'list_courses',
     {

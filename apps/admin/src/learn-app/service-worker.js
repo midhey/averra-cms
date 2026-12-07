@@ -4,11 +4,14 @@ const shellCache = `${shellPrefix}${shellVersion}`
 const precache = ['__LEARN_SHELL__']
 const publicDataCache = 'averra-learn-public-v1'
 const fontsCache = 'averra-learn-fonts-v1'
+const audioCache = 'averra-learn-audio-v1'
 const themeScript = '/api/learn/app/theme.js'
 const imagePath = /^\/api\/learn\/app\/(?:logo|achievement-image)\/[a-f0-9-]+$/i
 const publicRead =
   /^\/api\/learn\/app\/(?:theme|courses(?:\/[a-z0-9-]+(?:\/placement|\/lessons\/[a-z0-9-]+)?)?)$/
 const coursePath = /^\/api\/learn\/app\/courses\/[a-z0-9-]+$/
+const audioPath = /^\/api\/learn\/app\/audio\/[a-f0-9]{64}$/
+const audioMaterials = /^\/api\/learn\/app\/courses\/[a-z0-9-]+\/(?:lessons\/[a-z0-9-]+|placement)$/
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
@@ -57,6 +60,56 @@ async function font(request) {
   const response = await fetch(request)
   if (response.ok) await cache?.put(request, response.clone()).catch(() => {})
   return response
+}
+
+async function audioFile(path) {
+  const cache = await caches.open(audioCache).catch(() => undefined)
+  const request = new Request(path, { credentials: 'omit' })
+  const cached = await cache?.match(request)
+  if (cached) return cached
+  const response = await fetch(request)
+  if (
+    response.status === 200 &&
+    !response.redirected &&
+    ['audio/ogg', 'audio/mpeg'].includes(response.headers.get('Content-Type'))
+  )
+    await cache?.put(request, response.clone()).catch(() => {})
+  return response
+}
+
+async function audioResponse(request, path) {
+  const response = await audioFile(path)
+  const match = /^bytes=(\d*)-(\d*)$/.exec(request.headers.get('Range') ?? '')
+  const ifRange = request.headers.get('If-Range')
+  if (
+    response.status !== 200 ||
+    !match ||
+    !(match[1] || match[2]) ||
+    (ifRange && ifRange !== response.headers.get('ETag'))
+  )
+    return response
+  // Cache API хранит полный ответ, а Safari и Chromium могут запрашивать только часть записи.
+  const bytes = await response.arrayBuffer()
+  const size = bytes.byteLength
+  const from = match[1] ? Number(match[1]) : Math.max(0, size - Number(match[2]))
+  const to = match[1] && match[2] ? Math.min(size - 1, Number(match[2])) : size - 1
+  if (from > to)
+    return new Response(null, { status: 416, headers: { 'Content-Range': `bytes */${size}` } })
+  const headers = new Headers(response.headers)
+  headers.delete('Content-Encoding')
+  headers.set('Content-Range', `bytes ${from}-${to}/${size}`)
+  headers.set('Content-Length', String(to - from + 1))
+  return new Response(bytes.slice(from, to + 1), { status: 206, headers })
+}
+
+async function cacheMaterialAudio(response) {
+  if (!response.ok) return
+  const { audio } = await response.clone().json()
+  const paths = [...new Set(Object.values(audio?.urls ?? {}))].filter((path) =>
+    audioPath.test(path),
+  )
+  for (let from = 0; from < paths.length; from += 4)
+    await Promise.allSettled(paths.slice(from, from + 4).map(audioFile))
 }
 
 async function refreshCourseCache(cache, path, { units = [], hasPlacement = false } = {}) {
@@ -126,11 +179,16 @@ self.addEventListener('fetch', (event) => {
     const isPublic = request.credentials === 'omit'
     const theme = pathname === themeScript && (request.destination === 'script' || isPublic)
     const image = imagePath.test(pathname) && (request.destination === 'image' || isPublic)
-    if (theme || image) {
+    if (audioPath.test(pathname)) {
+      event.respondWith(audioResponse(request, pathname))
+    } else if (theme || image) {
       const publicRequest = new Request(request, { credentials: 'omit', cache: 'no-cache' })
       event.respondWith(publicData(publicRequest, pathname, theme ? 'text/javascript' : 'image/'))
     } else if (isPublic && publicRead.test(pathname)) {
-      event.respondWith(publicData(request, pathname))
+      const response = publicData(request, pathname)
+      if (audioMaterials.test(pathname))
+        event.waitUntil(response.then(cacheMaterialAudio).catch(() => {}))
+      event.respondWith(response)
     }
     return
   }

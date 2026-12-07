@@ -5,6 +5,7 @@ import type {
   LeadStatus,
   LearnAccess,
   LearnAttempt,
+  LearnAudioVoice,
   LearnCourseContent,
   LearnCourseDetails,
   LearnGrantAccess,
@@ -338,6 +339,8 @@ export const apiTokens = pgTable(
     canPublish: boolean().notNull().default(false),
     // Удаление страниц и картинок медиатеки — так же
     canDelete: boolean().notNull().default(false),
+    // У коннектора нет базовых прав токена редактора.
+    learnAudio: boolean().notNull().default(false),
     // Кто выпустил. Удалили пользователя — токен остаётся, просто без автора
     createdBy: uuid().references(() => users.id, { onDelete: 'set null' }),
     createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
@@ -550,6 +553,46 @@ export const learnPlacement = pgTable('learn_placement', {
   draft: jsonb().$type<LearnPlacementBank>().notNull(),
   published: jsonb().$type<LearnPlacementBank>(),
 })
+
+export const learnAudio = pgTable(
+  'learn_audio',
+  {
+    siteId: uuid()
+      .notNull()
+      .references(() => sites.id, { onDelete: 'cascade' }),
+    key: text().notNull(),
+    phraseHash: text().notNull(),
+    voice: text().$type<LearnAudioVoice>().notNull(),
+    language: text().notNull(),
+    speed: doublePrecision().notNull(),
+    text: text().notNull(),
+    file: text().notNull(),
+    mimeType: text().$type<'audio/ogg' | 'audio/mpeg'>().notNull(),
+    durationMs: integer().notNull(),
+    bytes: integer().notNull(),
+    uploadedByToken: uuid().references(() => apiTokens.id, { onDelete: 'set null' }),
+    createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.siteId, table.key] }),
+    index('learn_audio_phrase_idx').on(table.siteId, table.phraseHash),
+    index('learn_audio_voice_idx').on(table.siteId, table.voice, table.speed),
+    check('learn_audio_size_positive', sql`${table.durationMs} > 0 AND ${table.bytes} > 0`),
+  ],
+)
+
+export const learnAudioPairings = pgTable(
+  'learn_audio_pairings',
+  {
+    siteId: uuid()
+      .primaryKey()
+      .references(() => sites.id, { onDelete: 'cascade' }),
+    codeHash: text().notNull(),
+    expiresAt: timestamp({ withTimezone: true }).notNull(),
+    createdBy: uuid().references(() => users.id, { onDelete: 'set null' }),
+  },
+  (table) => [uniqueIndex('learn_audio_pairings_code_idx').on(table.codeHash)],
+)
 
 export const learnUnitRevisions = pgTable(
   'learn_unit_revisions',

@@ -4,6 +4,7 @@ import {
   LearnAdminItemRevisionParams,
   LearnAdminLessonParams,
   LearnAdminRevisionParams,
+  LearnAudioKeyParams,
   LearnCabinetSettingsUpdate,
   LearnCourseParams,
   LearnLessonParams,
@@ -11,6 +12,8 @@ import {
   LearnMediaParams,
   LearnSiteParams,
   learnAchievementMediaTypes,
+  learnLessonAudioPhrases,
+  learnPlacementAudioPhrases,
 } from '@averra/schema'
 import { learnBrowserColor, learnThemeCss } from '@averra/tokens/learn-theme'
 import { Hono } from 'hono'
@@ -23,6 +26,8 @@ import { validate } from '../../validate'
 import { mediaRepo } from '../media/repo'
 import { mediaVariantResponse } from '../media/routes'
 import { sitesRepo } from '../sites/repo'
+import type { LearnAudioRepo } from './audio-repo'
+import { learnAudioFileResponse } from './audio-routes'
 import { learnAuthoringRepo } from './authoring-repo'
 import { learnAuthoringRoutes } from './authoring-routes'
 import { learnSiteBrand, publicLearnTheme } from './cabinet-theme'
@@ -36,6 +41,7 @@ import type { LearnAuth } from './student-auth'
 export function learnAppRoutes(
   db: Db,
   storage: MediaStorage,
+  audio: LearnAudioRepo,
   auth?: LearnAuth,
   siteUrl?: string,
   salesEnabled = false,
@@ -124,6 +130,11 @@ export function learnAppRoutes(
       const site = await sites.installationSite()
       return c.json(site ? await learn.publishedOutlines(site.id) : [], 200)
     })
+    .get('/audio/:key', validate('param', LearnAudioKeyParams), async (c) => {
+      const site = await sites.installationSite()
+      if (!site) return c.json(notFound('Запись не найдена'), 404)
+      return learnAudioFileResponse(c, audio, site.id, c.req.valid('param').key)
+    })
     .get('/courses/:slug', validate('param', LearnCourseParams), async (c) => {
       const { slug } = c.req.valid('param')
       const site = await sites.installationSite()
@@ -149,14 +160,27 @@ export function learnAppRoutes(
       const referenceSlug = lesson.published.grammarRef
         ? await reference.publishedKey(site.id, lesson.published.grammarRef)
         : undefined
-      return c.json({ id, access: lesson.access, ...lesson.published, referenceSlug }, 200)
+      const recordings = await audio.available(
+        site.id,
+        site.settings,
+        learnLessonAudioPhrases(lesson.published),
+      )
+      return c.json(
+        { id, access: lesson.access, ...lesson.published, referenceSlug, audio: recordings },
+        200,
+      )
     })
     .get('/courses/:slug/placement', validate('param', LearnCourseParams), async (c) => {
       const { slug } = c.req.valid('param')
       const site = await sites.installationSite()
       const questions = site && (await learn.publishedPlacement(site.id, slug))
-      if (!questions) return c.json(notFound('Тест уровня не найден'), 404)
-      return c.json({ questions }, 200)
+      if (!site || !questions) return c.json(notFound('Тест уровня не найден'), 404)
+      const recordings = await audio.available(
+        site.id,
+        site.settings,
+        learnPlacementAudioPhrases(questions),
+      )
+      return c.json({ questions, audio: recordings }, 200)
     })
 }
 

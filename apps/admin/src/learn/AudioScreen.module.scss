@@ -1,0 +1,62 @@
+@use "@averra/ui" as ui;
+
+.settings {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+  gap: var(--space-3);
+
+  @include ui.breakpoint-down(small) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.list {
+  display: grid;
+  gap: var(--space-3);
+  padding: 0;
+  margin: 0;
+  list-style: none;
+}
+
+.coverage {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: var(--space-1) var(--space-3);
+  align-items: baseline;
+  overflow-wrap: anywhere;
+}
+
+.count {
+  color: var(--color-text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.meter {
+  grid-column: 1 / -1;
+  inline-size: 100%;
+  block-size: ui.rem(8);
+  accent-color: var(--color-action);
+
+  @media (forced-colors: none) {
+    overflow: hidden;
+    appearance: none;
+    border: 0;
+    border-radius: var(--radius-pill);
+    background: var(--color-surface-muted);
+
+    &::-webkit-progress-bar { background: var(--color-surface-muted); }
+    &::-webkit-progress-value { background: var(--color-action); }
+    &::-moz-progress-bar { background: var(--color-action); }
+  }
+}
+
+.computer {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  justify-content: space-between;
+  align-items: center;
+  padding-block: var(--space-2);
+  border-block-start: ui.rem(1) solid var(--color-border);
+  overflow-wrap: anywhere;
+}

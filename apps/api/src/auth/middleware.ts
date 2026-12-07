@@ -1,13 +1,15 @@
 import { getIP } from 'better-auth/api'
 import { createMiddleware } from 'hono/factory'
 import type { Db } from '../db/client'
-import { tokensRepo } from '../modules/tokens/repo'
+import { LEARN_AUDIO_TOKEN_PREFIX, tokensRepo } from '../modules/tokens/repo'
 import { createRateLimiter } from '../rate-limit'
 import {
   type Actor,
   can,
   forbiddenMessages,
   installationRolesOf,
+  isLearnAudioRequest,
+  LEARN_AUDIO_TOKEN_MESSAGE,
   type Permission,
   personalData,
   type SiteRole,
@@ -128,6 +130,21 @@ export function authenticate({
   return createMiddleware<AuthEnv>(async (c, next) => {
     const { method, path } = c.req
     if (!learnEnabled && learnRoutes.test(path)) return c.json(notFound('Не найдено'), 404)
+    const authorization = c.req.header('authorization')
+    const bearer =
+      authorization !== undefined && /^bearer\s/i.test(authorization)
+        ? authorization.replace(/^bearer\s+/i, '').trim()
+        : undefined
+    if (bearer?.startsWith(LEARN_AUDIO_TOKEN_PREFIX) && !isLearnAudioRequest(method, path)) {
+      return c.json(forbidden(LEARN_AUDIO_TOKEN_MESSAGE), 403)
+    }
+    if (learnEnabled && method === 'POST' && path === '/api/learn/audio/pair') return next()
+    if (
+      learnEnabled &&
+      (method === 'GET' || method === 'HEAD') &&
+      /^\/api\/learn\/app\/audio\/[^/]+$/.test(path)
+    )
+      return next()
     if (learnEnabled && method === 'POST' && path === learnPaymentNotification) return next()
     const publicLearn =
       learnEnabled &&
@@ -157,16 +174,16 @@ export function authenticate({
       return isStudentRoute(method, path) ? next() : c.json(unauthorized(), 401)
     }
 
-    const authorization = c.req.header('authorization')
-    if (authorization !== undefined && /^bearer\s/i.test(authorization)) {
+    if (bearer !== undefined) {
       // С неверным токеном на cookie не откатываемся: программа должна узнать, что токен плох
-      const token = await tokens.verify(authorization.replace(/^bearer\s+/i, '').trim())
+      const token = await tokens.verify(bearer)
       if (!token) return c.json(unauthorized('Токен API недействителен или отозван'), 401)
       c.set('actor', {
         kind: 'token',
         tokenId: token.id,
         siteId: token.siteId,
         rights: token.rights,
+        learnAudio: token.learnAudio,
       })
       return next()
     }
@@ -209,6 +226,11 @@ export function requireSite(db: Db, permission: Permission) {
     const siteId = c.req.param('siteId')?.toLowerCase()
     const role = siteId === undefined ? undefined : await siteRoleOf(db, c.var.actor, siteId)
     if (!role) return c.json(notFound('Сайт не найден'), 404)
+    if (c.var.actor.kind === 'token' && c.var.actor.learnAudio) {
+      if (permission !== 'learn.audio') return c.json(forbidden(LEARN_AUDIO_TOKEN_MESSAGE), 403)
+      c.set('siteRole', role)
+      return next()
+    }
     if (c.var.actor.kind === 'token' && personalData.has(permission)) {
       const message =
         permission === 'learn.students' || permission === 'learn.sales'

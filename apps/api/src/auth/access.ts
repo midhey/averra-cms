@@ -40,6 +40,7 @@ export type Actor =
        * закрыто, как бы ни решала таблица ролей
        */
       rights: TokenRights
+      learnAudio?: true
     }
 
 /**
@@ -94,6 +95,8 @@ const permissions = {
   'learn.read': ['owner', 'client', 'editor'],
   'learn.edit': ['owner', 'client', 'editor'],
   'learn.manage': ['owner', 'client'],
+  'learn.audio.status': ['owner', 'client'],
+  'learn.audio': [],
   'learn.unit.create': ['owner', 'client'],
   'learn.publish': ['owner', 'client'],
   'learn.lesson.publish': ['owner', 'client', 'editor'],
@@ -157,7 +160,19 @@ export const TOKEN_PERSONAL_DATA_MESSAGE =
 export const tokenOpen: ReadonlySet<Permission> = new Set([
   'mail.templates.draft',
   'learn.unit.create',
+  'learn.audio.status',
 ])
+
+/** У ключа коннектора нет даже базового доступа к черновикам и медиатеке. */
+export function isLearnAudioRequest(method: string, path: string) {
+  return (
+    (method === 'GET' && /^\/api\/sites\/[^/]+\/learn\/audio\/queue$/.test(path)) ||
+    (method === 'PUT' && /^\/api\/sites\/[^/]+\/learn\/audio\/[^/]+$/.test(path))
+  )
+}
+
+export const LEARN_AUDIO_TOKEN_MESSAGE =
+  'Токен компьютера даёт доступ только к очереди и загрузке озвучки'
 
 /** Публикация, снятие с сайта и история меняют весь сайт: их решает человек в админке */
 export const tokenDenied: Partial<Record<Permission, string>> = {
@@ -240,6 +255,8 @@ export const forbiddenMessages: Record<Permission, string> = {
   'learn.read': 'Нет доступа к курсам этого сайта',
   'learn.edit': 'Править курсы этого сайта нельзя',
   'learn.manage': 'Настройки обучения и порядок уроков меняют владелец и администратор сайта',
+  'learn.audio.status': 'Озвучка доступна владельцу и администратору сайта',
+  'learn.audio': 'Подключите компьютер в разделе «Обучение → Озвучка»',
   'learn.unit.create': 'Юниты создают владелец и администратор сайта',
   'learn.publish': 'Курсы и юниты публикуют владелец и администратор сайта',
   'learn.lesson.publish': 'Уроки и статьи справочника публикуют участники сайта',

@@ -8,11 +8,13 @@ const lessonUrl = `${courseUrl}/lessons/intro`
 const themeUrl = `${origin}/api/learn/app/theme.js`
 const logoUrl = `${origin}/api/learn/app/logo/00000000-0000-4000-8000-000000000001`
 const badgeUrl = `${origin}/api/learn/app/achievement-image/00000000-0000-4000-8000-000000000002`
+const audioPath = `/api/learn/app/audio/${'a'.repeat(64)}`
 const shellCache = 'averra-learn-shell-v2'
 
 function startWorker() {
   const cache = new Map<string, Response>()
   const shell = new Map<string, Response>()
+  const recordings = new Map<string, Response>()
   const addAll = vi.fn(async (requests: Request[]) => {
     for (const request of requests) shell.set(request.url, new Response(request.url))
   })
@@ -24,7 +26,8 @@ function startWorker() {
   ]
   const cacheStorage = {
     open: async (name: string) => {
-      const entries = name === shellCache ? shell : cache
+      const entries =
+        name === shellCache ? shell : name === 'averra-learn-audio-v1' ? recordings : cache
       return {
         addAll,
         match: async (request: Request | string) =>
@@ -39,8 +42,12 @@ function startWorker() {
     keys: async () => existing,
     delete: vi.fn(),
   }
-  type FetchEvent = { request: Request; respondWith: (response: Promise<Response>) => void }
   type LifecycleEvent = { waitUntil: (work: Promise<unknown>) => void }
+  type FetchEvent = LifecycleEvent & {
+    request: Request
+    respondWith: (response: Promise<Response>) => void
+  }
+  const background: Promise<unknown>[] = []
   const listeners = new Map<string, (event: FetchEvent | LifecycleEvent) => void>()
   const fetch = vi.fn<(request: Request) => Promise<Response>>()
   const skipWaiting = vi.fn()
@@ -49,6 +56,8 @@ function startWorker() {
     .replace("'__LEARN_VERSION__'", "'v2'")
     .replace("['__LEARN_SHELL__']", "['/learn.html', '/assets/learn.js']")
   runInNewContext(script, {
+    Response,
+    Headers,
     URL,
     Request: class extends Request {
       constructor(input: string | Request, init?: RequestInit) {
@@ -78,6 +87,7 @@ function startWorker() {
     if (destination) Object.defineProperty(request, 'destination', { value: destination })
     listeners.get('fetch')?.({
       request,
+      waitUntil: (work) => background.push(work),
       respondWith: (result) => {
         response = result
       },
@@ -102,6 +112,7 @@ function startWorker() {
     skipWaiting,
     claim,
     deleteCache: cacheStorage.delete,
+    settle: () => Promise.all(background.splice(0)),
   }
 }
 
@@ -124,6 +135,34 @@ it('пропускает загрузку справочника и файлов
   for (const path of ['/grammar', '/grammar/', '/grammar/to-be/', '/robots.txt', '/sitemap.xml']) {
     expect(request(`${origin}${path}`, { credentials: 'same-origin' }, true)).toBeUndefined()
   }
+})
+
+it('кеширует звук открытого урока целиком и отдаёт запрошенный диапазон без сети', async () => {
+  const { request, fetch, settle } = startWorker()
+  fetch.mockResolvedValueOnce(
+    Response.json({
+      title: 'Открытый урок',
+      audio: { urls: { ['a'.repeat(64)]: audioPath, ignored: 'https://other.test/recording.mp3' } },
+    }),
+  )
+  fetch.mockResolvedValueOnce(
+    new Response('audio bytes', { headers: { 'Content-Type': 'audio/mpeg' } }),
+  )
+  expect((await request(lessonUrl))?.status).toBe(200)
+  await settle()
+  expect(fetch.mock.calls).toHaveLength(2)
+  expect(fetch.mock.calls[1]?.[0]).toMatchObject({ url: origin + audioPath, credentials: 'omit' })
+  fetch.mockRejectedValue(new Error('Нет сети'))
+  const fragment = await request(
+    origin + audioPath,
+    { headers: { range: 'bytes=0-4' } },
+    false,
+    'audio',
+  )
+  expect(fragment?.status).toBe(206)
+  expect(fragment?.headers.get('Content-Range')).toBe('bytes 0-4/11')
+  expect(await fragment?.text()).toBe('audio')
+  expect(fetch).toHaveBeenCalledTimes(2)
 })
 
 it('ревалидирует публичный сценарий и картинки без cookie и использует их при сбое сети', async () => {

@@ -1,8 +1,78 @@
+import { learnSpeechText } from '@averra/schema'
+
 type Playback = 'finished' | 'stopped' | 'unavailable'
+type ActivePlayback = { promise: Promise<Playback>; cancel(): void }
 
-let currentSpeech: (() => void) | undefined
+let currentPlayback: ActivePlayback | undefined
 
-export function playSpeech(text: string, language: string, rate: number) {
+export function playLearnAudio(
+  text: string,
+  language: string,
+  rate: number,
+  audio: HTMLAudioElement | null,
+): ActivePlayback | undefined {
+  currentPlayback?.cancel()
+  const started = audio ? playRecording(audio, rate / 0.92) : playSpeech(text, language, rate)
+  if (!started) return undefined
+
+  let active = started
+  const { promise, resolve } = Promise.withResolvers<Playback>()
+  function finish(result: Playback) {
+    if (currentPlayback !== playback) return
+    currentPlayback = undefined
+    resolve(result)
+  }
+  const playback = {
+    promise,
+    cancel() {
+      finish('stopped')
+      active.cancel()
+    },
+  }
+  currentPlayback = playback
+  void started.promise.then(async (result) => {
+    if (currentPlayback !== playback) return
+    if (audio && result === 'unavailable') {
+      const speech = playSpeech(text, language, rate)
+      if (speech) {
+        active = speech
+        finish(await speech.promise)
+        return
+      }
+    }
+    finish(result)
+  })
+  return playback
+}
+
+function playRecording(audio: HTMLAudioElement, rate: number): ActivePlayback {
+  const { promise, resolve } = Promise.withResolvers<Playback>()
+  function finish(result: Playback) {
+    audio.removeEventListener('ended', ended)
+    audio.removeEventListener('error', error)
+    resolve(result)
+  }
+  const ended = () => finish('finished')
+  const error = () => finish('unavailable')
+  audio.addEventListener('ended', ended)
+  audio.addEventListener('error', error)
+  try {
+    audio.playbackRate = rate
+    audio.currentTime = 0
+    void audio.play().catch(error)
+  } catch {
+    error()
+  }
+  return {
+    promise,
+    cancel() {
+      finish('stopped')
+      audio.pause()
+    },
+  }
+}
+
+function playSpeech(text: string, language: string, rate: number): ActivePlayback | undefined {
   if (
     typeof window === 'undefined' ||
     !window.speechSynthesis ||
@@ -10,23 +80,14 @@ export function playSpeech(text: string, language: string, rate: number) {
   ) {
     return undefined
   }
-  currentSpeech?.()
   const synth = window.speechSynthesis
   const { promise, resolve } = Promise.withResolvers<Playback>()
-  const finish = (status: Playback) => {
-    if (currentSpeech === cancel) currentSpeech = undefined
-    resolve(status)
-  }
   const cancel = () => {
-    if (currentSpeech !== cancel) return
-    finish('stopped')
+    resolve('stopped')
     synth.cancel()
   }
-  currentSpeech = cancel
   try {
-    // Метки говорящих в аудировании поясняют реплики и мешают, если синтезатор их читает.
-    const spoken = text.replace(/(^|\n|\.\s+)([A-Z][a-z]+):\s*/g, '$1')
-    const utterance = new SpeechSynthesisUtterance(spoken)
+    const utterance = new SpeechSynthesisUtterance(learnSpeechText(text))
     utterance.lang = language
     utterance.rate = rate
     const prefix = language.toLowerCase().split('-')[0]
@@ -37,11 +98,11 @@ export function playSpeech(text: string, language: string, rate: number) {
       voices.find((candidate) => candidate.lang.toLowerCase() === language.toLowerCase()) ??
       voices[0]
     if (voice) utterance.voice = voice
-    utterance.onend = () => finish('finished')
-    utterance.onerror = () => finish('unavailable')
+    utterance.onend = () => resolve('finished')
+    utterance.onerror = () => resolve('unavailable')
     synth.speak(utterance)
   } catch {
-    finish('unavailable')
+    resolve('unavailable')
   }
   return { promise, cancel }
 }

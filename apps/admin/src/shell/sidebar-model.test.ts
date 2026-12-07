@@ -15,6 +15,7 @@ describe('разделы сайта в панели', () => {
     expect(ids({ ...site, learnEnabled: true })).toContain('courses')
     expect(ids({ ...site, learnEnabled: true })).not.toContain('learn-overview')
     expect(ids({ ...site, learnEnabled: true })).not.toContain('learn-achievements')
+    expect(ids({ ...site, learnEnabled: true })).not.toContain('learn-audio')
     expect(ids({ ...site, learnEnabled: true })).not.toContain('students')
     expect(ids(site)).not.toContain('courses')
   })
@@ -83,7 +84,15 @@ describe('группы разделов', () => {
     for (const access of ['owner', 'client'] as const) {
       expect(titles({ access, newLeads: 0, learnEnabled: true, studentCount: 0 })).toContainEqual([
         'Обучение',
-        ['learn-overview', 'courses', 'learn-achievements', 'students', 'products', 'sales'],
+        [
+          'learn-overview',
+          'courses',
+          'learn-audio',
+          'learn-achievements',
+          'students',
+          'products',
+          'sales',
+        ],
       ])
     }
   })

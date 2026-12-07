@@ -1,6 +1,6 @@
 import { mkdir, readFile, rm, rmdir, writeFile } from 'node:fs/promises'
 import { dirname, isAbsolute, relative, resolve } from 'node:path'
-import { MEDIA_KEY, type MediaStorage } from './storage'
+import { LEARN_AUDIO_FILE_KEY, MEDIA_KEY, type MediaStorage } from './storage'
 
 /**
  * Хранилище в папке на диске: для разработки и пока нет S3. Папки создаются по мере записи,
@@ -12,7 +12,8 @@ export function diskStorage(root: string): MediaStorage {
   // Вторая линия защиты от path traversal: ключ строит сервер, но и здесь он должен быть
   // строго нашего вида, а итоговый путь — внутри корня
   const pathOf = (key: string) => {
-    if (!MEDIA_KEY.test(key)) throw new Error(`Недопустимый ключ файла медиатеки: ${key}`)
+    if (!MEDIA_KEY.test(key) && !LEARN_AUDIO_FILE_KEY.test(key))
+      throw new Error(`Недопустимый ключ файла медиатеки: ${key}`)
     const path = resolve(base, ...key.split('/'))
     const inside = relative(base, path)
     if (inside === '' || inside.startsWith('..') || isAbsolute(inside)) {

@@ -27,6 +27,7 @@ import { completeLesson, courseHasVocabulary, lessonIsOpen } from './progress'
 import page from './student.module.scss'
 import { studentStore, useStudent } from './student-store'
 import { CabinetUpdate, LoadFailure, LockIcon, NotFound, usePageTitle } from './View'
+import { rememberLessonWordAudio } from './vocab-audio'
 
 export function LessonPage({ id }: { id: string }) {
   const course = useCourse()
@@ -164,6 +165,9 @@ function LessonAttempt({ course, lesson }: { course: CourseOutline; lesson: Publ
   useEffect(() => {
     if (outcome) summaryHeading.current?.focus()
   }, [outcome])
+  useEffect(() => {
+    if (lesson.access === 'free') rememberLessonWordAudio(lesson)
+  }, [lesson])
 
   function finish(steps: LessonNavigation['steps']) {
     if (outcome || answeredIds.length !== exercises.length) return
@@ -181,6 +185,7 @@ function LessonAttempt({ course, lesson }: { course: CourseOutline; lesson: Publ
       xp = completed.xp - state.xp
       return completed
     })
+    if (lesson.access === 'locked') rememberLessonWordAudio(lesson)
     setOutcome({ score, xp, steps: steps.map(({ id }) => ({ id, done: true })) })
   }
 

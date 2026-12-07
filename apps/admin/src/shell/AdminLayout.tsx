@@ -48,6 +48,7 @@ const siteLinks = {
   'learn-overview': { to: '/learn/overview', exact: true },
   courses: { to: '/courses', exact: false },
   'learn-achievements': { to: '/learn/achievements', exact: true },
+  'learn-audio': { to: '/learn/audio', exact: true },
   students: { to: '/students', exact: false },
   products: { to: '/products', exact: false },
   sales: { to: '/sales', exact: false },

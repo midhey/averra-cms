@@ -1,9 +1,10 @@
 import { ListenButton } from '@averra/blocks/learn-player'
-import { pluralRu } from '@averra/schema'
+import { learnAudioLanguage, pluralRu } from '@averra/schema'
+import { useQuery } from '@tanstack/react-query'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { FloatingInput } from '../ui/Field'
 import { Icon } from '../ui/Icon'
-import { useCabinetAchievements } from './api'
+import { learnQueries, useCabinetAchievements } from './api'
 import { dayKey, displayDate } from './dates'
 import { StudentDataSkeleton } from './LearnSkeleton'
 import styles from './learn.module.scss'
@@ -15,6 +16,7 @@ import page from './student.module.scss'
 import { studentStore, useStudent } from './student-store'
 import { useProfileLoading } from './sync'
 import { usePageTitle } from './View'
+import { audioWordId, readWordAudio } from './vocab-audio'
 
 const wordsForms = ['слово', 'слова', 'слов'] as const
 
@@ -33,6 +35,9 @@ export function VocabPage() {
   usePageTitle('Мой словарь')
   const { state, hasSnapshot } = useStudent()
   const profileLoading = useProfileLoading()
+  const theme = useQuery(learnQueries.theme)
+  const [wordRecordings] = useState(readWordAudio)
+  const recordings = theme.data?.voiceEnabled ? wordRecordings : undefined
   const [ids, setIds] = useState<string[]>()
   const [filter, setFilter] = useState<Filter>('all')
   const [query, setQuery] = useState('')
@@ -56,7 +61,8 @@ export function VocabPage() {
   const today = dayKey()
   const cards = Object.entries(state.vocab)
   const queue = dueQueue(state.vocab, today)
-  if (ids) return <ReviewSession ids={ids} close={() => setIds(undefined)} />
+  if (ids)
+    return <ReviewSession ids={ids} recordings={recordings} close={() => setIds(undefined)} />
   if (profileLoading && !hasSnapshot) return <StudentDataSkeleton view="vocab" />
   const count = (stage: Stage) => cards.filter(([, card]) => stageOf(card) === stage).length
   const needle = query.trim().toLocaleLowerCase('ru')
@@ -191,7 +197,8 @@ export function VocabPage() {
                     <div className={page.wordActions}>
                       <ListenButton
                         text={card.word}
-                        language="en-US"
+                        language={learnAudioLanguage}
+                        audioUrl={recordings?.[audioWordId(card.word)]}
                         accessibleLabel={`Прослушать ${card.word}`}
                         compact
                       />
@@ -316,7 +323,15 @@ function AddWord() {
   )
 }
 
-function ReviewSession({ ids, close }: { ids: string[]; close: () => void }) {
+function ReviewSession({
+  ids,
+  recordings,
+  close,
+}: {
+  ids: string[]
+  recordings?: Record<string, string>
+  close: () => void
+}) {
   const achievements = useCabinetAchievements()
   const { state } = useStudent()
   const [index, setIndex] = useState(0)
@@ -356,6 +371,7 @@ function ReviewSession({ ids, close }: { ids: string[]; close: () => void }) {
       <FlashCard
         key={`${index}/${id}/${reverse}`}
         card={card}
+        audioUrl={recordings?.[audioWordId(card.word)]}
         reverse={reverse}
         onGrade={(grade) => {
           studentStore.update((state) => reviewWord(state, id, grade, dayKey(), achievements))
@@ -369,10 +385,12 @@ function ReviewSession({ ids, close }: { ids: string[]; close: () => void }) {
 
 function FlashCard({
   card,
+  audioUrl,
   reverse,
   onGrade,
 }: {
   card: SrsCard
+  audioUrl?: string
   reverse: boolean
   onGrade: (grade: Grade) => void
 }) {
@@ -394,7 +412,7 @@ function FlashCard({
             {reverse ? card.word : card.translation} {card.ipa}
           </p>
           {card.example && <p lang="en">{card.example}</p>}
-          <ListenButton text={card.word} language="en-US" />
+          <ListenButton text={card.word} language={learnAudioLanguage} audioUrl={audioUrl} />
           <div className={styles.row}>
             {GRADES.map(({ quality, label }) => (
               <button

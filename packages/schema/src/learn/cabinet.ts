@@ -2,6 +2,7 @@ import { z } from 'zod'
 import { Uuid } from '../id'
 import { Theme } from '../theme'
 import { LearnCabinetAchievement, learnAchievementLimits, learnAchievements } from './achievements'
+import { LearnAudioMap } from './audio'
 import { LearnCabinetSettingsUpdate } from './cabinet-settings'
 import { LearnAccess, LearnKey } from './common'
 import { LearnCourseOutline, LearnLessonContent } from './course'
@@ -33,6 +34,7 @@ export const LearnCabinetTheme = z.object({
     .nullish(),
   account: z.object({ policyUrl: z.string().nullable() }).nullish(),
   salesEnabled: z.boolean().optional(),
+  voiceEnabled: z.boolean().optional(),
 })
 export type LearnCabinetTheme = z.infer<typeof LearnCabinetTheme>
 
@@ -59,8 +61,12 @@ export const LearnCabinetLesson = LearnLessonContent.extend({
   id: LearnKey,
   access: LearnAccess,
   referenceSlug: LearnKey.optional(),
+  audio: LearnAudioMap.optional(),
 })
-export const LearnCabinetPlacement = z.object({ questions: LearnPlacementBank })
+export const LearnCabinetPlacement = z.object({
+  questions: LearnPlacementBank,
+  audio: LearnAudioMap.optional(),
+})
 export const LearnCabinetProducts = z.object({
   offerUrl: z.string().nullable(),
   test: z.boolean().nullable().default(null),

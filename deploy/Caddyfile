@@ -204,7 +204,7 @@
 		header {
 			X-Robots-Tag "noindex, nofollow"
 			Permissions-Policy "microphone=(self), camera=(), geolocation=()"
-			Content-Security-Policy "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self'; font-src 'self' data:; connect-src 'self'; manifest-src 'self'; worker-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
+			Content-Security-Policy "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self'; media-src 'self'; font-src 'self' data:; connect-src 'self'; manifest-src 'self'; worker-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
 		}
 		rewrite @payPage /api/learn/app/payments/{re.learn_return.1}/page
 		# Сохраняем одну cookie по точному имени, даже если браузер прислал другие.

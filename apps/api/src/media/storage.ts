@@ -24,6 +24,7 @@ const FILE_NAME = String.raw`(?:(?:original|\d{1,5})\.(?:avif|webp|jpg|png)|imag
 
 /** Полный ключ: <siteId>/<mediaId>/<файл>. Ничего, кроме этого, хранилище не примет */
 export const MEDIA_KEY = new RegExp(`^${UUID}/${UUID}/${FILE_NAME}$`)
+export const LEARN_AUDIO_FILE_KEY = new RegExp(`^learn-audio/${UUID}/[0-9a-f]{64}\\.(?:ogg|mp3)$`)
 
 /**
  * Ключ файла в хранилище. Все части — из базы и от сервера, а не из запроса, и всё равно
@@ -33,4 +34,14 @@ export function mediaKey(siteId: string, mediaId: string, file: string) {
   const key = `${siteId}/${mediaId}/${file}`
   if (!MEDIA_KEY.test(key)) throw new Error(`Недопустимый ключ файла медиатеки: ${key}`)
   return key
+}
+
+export function learnAudioFileKey(
+  siteId: string,
+  key: string,
+  mimeType: 'audio/ogg' | 'audio/mpeg',
+) {
+  const file = `learn-audio/${siteId}/${key}.${mimeType === 'audio/ogg' ? 'ogg' : 'mp3'}`
+  if (!LEARN_AUDIO_FILE_KEY.test(file)) throw new Error('Недопустимый ключ записи озвучки')
+  return file
 }

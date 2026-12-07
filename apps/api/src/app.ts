@@ -23,6 +23,8 @@ import { leadsRoutes } from './modules/leads/routes'
 import { learnAdminOverviewRoutes } from './modules/learn/admin-overview'
 import { learnAdminSalesRoutes } from './modules/learn/admin-sales'
 import { learnAdminStudentRoutes } from './modules/learn/admin-students'
+import { learnAudioRepo } from './modules/learn/audio-repo'
+import { learnAudioPairRoutes, learnAudioSiteRoutes } from './modules/learn/audio-routes'
 import { learnPaymentRoutes } from './modules/learn/payment-routes'
 import { learnPaymentsService } from './modules/learn/payments'
 import { learnReferenceRoutes } from './modules/learn/reference-routes'
@@ -332,11 +334,12 @@ export function createApp(deps: AppDeps) {
       : undefined
   const hasLearnSales = async (siteId: string) =>
     Boolean(sales) && (await sitesRepo(db).installationSite())?.id === siteId
+  const audio = learnAudioRepo(db, deps.storage)
   const withLearn = () =>
     app
       .route(
         '/learn/app',
-        learnAppRoutes(db, deps.storage, learn.learnAuth, learn.siteUrl, Boolean(sales)),
+        learnAppRoutes(db, deps.storage, audio, learn.learnAuth, learn.siteUrl, Boolean(sales)),
       )
       .route('/learn/app', learnStudentRoutes(learn))
       .route('/learn/app', learnPaymentRoutes(learn, sales))
@@ -350,6 +353,8 @@ export function createApp(deps: AppDeps) {
         }),
       )
       .route('/sites/:siteId/learn', learnAdminRoutes(db, learnAppUrl))
+      .route('/sites/:siteId/learn/audio', learnAudioSiteRoutes(db, audio, log))
+      .route('/learn/audio', learnAudioPairRoutes(db, auth))
       .route(
         '/sites/:siteId/learn/overview',
         learnAdminOverviewRoutes(db, hasLearnSales, learn.attemptRetentionDays),

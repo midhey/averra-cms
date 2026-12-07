@@ -27,6 +27,15 @@ describe('авторинг Learn через MCP', () => {
     )
   }
 
+  it('читает состояние озвучки токеном MCP', async () => {
+    const { token } = await api.createToken()
+    expect(await toolsFor(token).learnAudioStatus({})).toMatchObject({
+      settings: { enabled: false, voice: 'af_heart', speed: 1 },
+      queued: 0,
+      courses: [],
+    })
+  })
+
   it('отдаёт схемы всех блоков и упражнения с подсказками без токена', async () => {
     const tools = cmsTools(undefined)
     const catalog = tools.listLessonBlocks()

@@ -3,6 +3,7 @@ import {
   footerContacts,
   type LearnCabinetTheme,
   MAIN_PAGE_SLUG,
+  readLearnAudioSettings,
   socialLinks,
 } from '@averra/schema'
 import type { Db } from '../../db/client'
@@ -62,5 +63,6 @@ export async function publicLearnTheme(
       : null,
     account: accountsEnabled ? { policyUrl: learnPolicyUrl(site, siteUrl) } : null,
     ...(salesEnabled && { salesEnabled: true as const }),
+    ...(readLearnAudioSettings(site.settings).enabled && { voiceEnabled: true as const }),
   } satisfies LearnCabinetTheme
 }

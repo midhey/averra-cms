@@ -1275,6 +1275,7 @@ describe('Caddyfile: кеш', () => {
     const noindex = learn.indexOf('X-Robots-Tag "noindex, nofollow"')
     expect(noindex).toBeGreaterThan(reference?.index ?? Infinity)
     expect(learn.indexOf('handle /api/learn/app/*')).toBeGreaterThan(noindex)
+    expect(learn).toMatch(/Content-Security-Policy "default-src 'none';[^"]*; media-src 'self';/)
   })
 
   it('админка: index.html и экраны SPA — no-cache на всю ветку, а не только на /index.html', () => {

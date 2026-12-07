@@ -6,6 +6,7 @@ import { LearnPaymentParams, LearnProductParams } from './sales'
 
 export * from './achievements'
 export * from './answers'
+export * from './audio'
 export * from './authoring'
 export * from './authoring-units'
 export * from './blocks'

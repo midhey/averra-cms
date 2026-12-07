@@ -27,6 +27,7 @@ export type SiteSectionId =
   | 'learn-overview'
   | 'courses'
   | 'learn-achievements'
+  | 'learn-audio'
   | 'students'
   | 'products'
   | 'sales'
@@ -72,7 +73,10 @@ export function siteSections(site: SiteNavigation): SiteSection[] {
     sections.push({ id: 'courses', label: 'Курсы', icon: 'book' })
   }
   if (site.learnEnabled && canManageCourses(site.access)) {
-    sections.push({ id: 'learn-achievements', label: 'Настройки кабинета', icon: 'settings' })
+    sections.push(
+      { id: 'learn-audio', label: 'Озвучка', icon: 'media' },
+      { id: 'learn-achievements', label: 'Настройки кабинета', icon: 'settings' },
+    )
   }
   if (canManageStudents(site.access) && site.studentCount !== undefined) {
     sections.push({ id: 'students', label: 'Ученики', icon: 'user' })
@@ -104,6 +108,7 @@ const groupOf: Record<SiteSectionId, string> = {
   'learn-overview': 'Обучение',
   courses: 'Обучение',
   'learn-achievements': 'Обучение',
+  'learn-audio': 'Обучение',
   students: 'Обучение',
   products: 'Обучение',
   sales: 'Обучение',

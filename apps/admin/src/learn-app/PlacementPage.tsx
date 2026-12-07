@@ -2,12 +2,14 @@ import {
   ExerciseCard,
   ExerciseChoices,
   ExerciseSubmit,
+  LearnAudioContext,
   ListenButton,
 } from '@averra/blocks/learn-player'
 import {
   countRu,
   LearnLevel,
   type LearnPlacementBank,
+  learnAudioLanguage,
   learnPlacementSkillLabels,
 } from '@averra/schema'
 import { useQuery } from '@tanstack/react-query'
@@ -73,7 +75,9 @@ export function PlacementPage() {
   return (
     <>
       {incompatible && <CabinetUpdate />}
-      <PlacementTest key={course.slug} bank={bank.data.questions} />
+      <LearnAudioContext value={bank.data.audio}>
+        <PlacementTest key={course.slug} bank={bank.data.questions} />
+      </LearnAudioContext>
     </>
   )
 }
@@ -378,7 +382,7 @@ function QuestionView({
           {question.passage}
         </div>
       )}
-      {question.audio && <ListenButton text={question.audio} language="en-US" />}
+      {question.audio && <ListenButton text={question.audio} language={learnAudioLanguage} />}
       <form
         className={page.questionForm}
         onSubmit={(event) => {

@@ -1,4 +1,10 @@
-import type { LearnBlock, LearnLessonContent } from '@averra/schema'
+import {
+  type LearnAudioMap,
+  type LearnBlock,
+  type LearnLessonContent,
+  learnAudioLanguage,
+  learnDialogueText,
+} from '@averra/schema'
 import {
   Fragment,
   type ReactNode,
@@ -9,13 +15,14 @@ import {
   useRef,
   useState,
 } from 'react'
+import { LearnAudioContext } from './audio-context'
 import { ExercisePlayer, type ExerciseResult } from './ExercisePlayer'
 import { ListenButton } from './ListenButton'
 import styles from './player.module.css'
 import { RichText } from './RichText'
 
 export type LessonPlayerProps = {
-  lesson: LearnLessonContent & { id: string }
+  lesson: LearnLessonContent & { id: string; audio?: LearnAudioMap }
   language?: string
   onChecked?: (result: ExerciseResult) => void
   study?: {
@@ -76,12 +83,16 @@ function lessonParts(blocks: LearnBlock[]) {
 }
 
 export function LessonPlayer(props: LessonPlayerProps) {
-  return <LessonInstance key={props.lesson.id} {...props} />
+  return (
+    <LearnAudioContext value={props.lesson.audio}>
+      <LessonInstance key={props.lesson.id} {...props} />
+    </LearnAudioContext>
+  )
 }
 
 function LessonInstance({
   lesson,
-  language = 'en-US',
+  language = learnAudioLanguage,
   onChecked,
   study,
   wrapBlock,
@@ -503,7 +514,7 @@ function Dialogue({
       {dialogue.context && <p>{dialogue.context}</p>}
       <div className={styles.actions}>
         <ListenButton
-          text={dialogue.lines.map((line) => line.text).join('\n')}
+          text={learnDialogueText(dialogue.lines)}
           language={language}
           label="Прослушать целиком"
           slow

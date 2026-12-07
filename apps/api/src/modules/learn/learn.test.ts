@@ -688,8 +688,10 @@ describe('чтение Learn', () => {
       `${publicCourses}/english/placement`,
       '/api/learn/app/me/state',
       '/api/learn/app/me/access',
+      `/api/learn/app/audio/${'a'.repeat(64)}`,
       adminCourses(api.demoSiteId),
       adminSettings(api.demoSiteId),
+      `/api/sites/${api.demoSiteId}/learn/audio`,
       `/api/sites/${api.demoSiteId}/learn/students`,
     ]) {
       expect((await api.app.request(path)).status).toBe(404)
@@ -700,6 +702,7 @@ describe('чтение Learn', () => {
     expect((await api.app.request('/api/learn/app/auth/register', { method: 'POST' })).status).toBe(
       404,
     )
+    expect((await api.app.request('/api/learn/audio/pair', { method: 'POST' })).status).toBe(404)
     expect((await api.app.request('/api/health')).status).toBe(200)
   })
 })

@@ -1,6 +1,8 @@
-import { useEffect, useRef, useState } from 'react'
+import { learnAudioFor } from '@averra/schema'
+import { useContext, useEffect, useRef, useState } from 'react'
+import { LearnAudioContext } from './audio-context'
 import styles from './player.module.css'
-import { playSpeech } from './speech'
+import { playLearnAudio } from './speech'
 
 type ListenButtonProps = {
   text: string
@@ -10,6 +12,7 @@ type ListenButtonProps = {
   slow?: boolean
   transcriptOnError?: boolean
   compact?: boolean
+  audioUrl?: string
 }
 
 export function ListenButton({
@@ -20,8 +23,12 @@ export function ListenButton({
   slow = false,
   transcriptOnError = false,
   compact = false,
+  audioUrl,
 }: ListenButtonProps) {
-  const playback = useRef<ReturnType<typeof playSpeech>>(undefined)
+  const audio = useContext(LearnAudioContext)
+  const url = audioUrl ?? learnAudioFor(audio, text, language)
+  const recording = useRef<HTMLAudioElement>(null)
+  const playback = useRef<ReturnType<typeof playLearnAudio>>(undefined)
   const [status, setStatus] = useState<'idle' | 'playing' | 'unavailable'>('idle')
   useEffect(
     () => () => {
@@ -33,7 +40,7 @@ export function ListenButton({
   )
 
   function play(rate: number) {
-    const active = playSpeech(text, language, rate)
+    const active = playLearnAudio(text, language, rate, recording.current)
     playback.current = active
     setStatus(active ? 'playing' : 'unavailable')
     if (!active) return
@@ -46,6 +53,10 @@ export function ListenButton({
 
   return (
     <div className={styles.stack}>
+      {url && (
+        // biome-ignore lint/a11y/useMediaCaption: фраза рядом с кнопкой или раскрывается после задания
+        <audio ref={recording} src={url} preload="none" hidden />
+      )}
       <div className={styles.actions}>
         <button
           type="button"

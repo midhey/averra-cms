@@ -19,6 +19,7 @@ import {
 } from '@tanstack/react-router'
 import { publishedDefinitions } from './custom-blocks/custom-block-format'
 import { lazyRouteComponent } from './lazy-route'
+import { audioComputersQuery, learnAudioQuery } from './learn/audio-api'
 import {
   courseQuery,
   coursesQuery,
@@ -173,6 +174,7 @@ const AchievementsScreen = lazyRouteComponent(
   () => import('./learn/AchievementsScreen'),
   'AchievementsScreen',
 )
+const AudioScreen = lazyRouteComponent(() => import('./learn/AudioScreen'), 'AudioScreen')
 const ProductsScreen = lazyRouteComponent(() => import('./learn/ProductsScreen'), 'ProductsScreen')
 const SalesScreen = lazyRouteComponent(() => import('./learn/SalesScreen'), 'SalesScreen')
 const CoursesScreen = lazyRouteComponent(() => import('./learn/CoursesScreen'), 'CoursesScreen')
@@ -502,6 +504,20 @@ const learnAchievementsRoute = createRoute({
   loader: async ({ context: { queryClient } }) =>
     queryClient.fetchQuery(learnSettingsQuery(await siteIdOf(queryClient))),
   component: AchievementsScreen,
+})
+
+const learnAudioRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: '/learn/audio',
+  pendingComponent: LearnPendingScreen,
+  loader: async ({ context: { queryClient } }) => {
+    const siteId = await siteIdOf(queryClient)
+    await Promise.all([
+      queryClient.fetchQuery(learnAudioQuery(siteId)),
+      queryClient.fetchQuery(audioComputersQuery(siteId)),
+    ])
+  },
+  component: AudioScreen,
 })
 
 const courseRoute = createRoute({
@@ -860,6 +876,7 @@ const routeTree = rootRoute.addChildren([
     learnOverviewRoute,
     coursesRoute,
     learnAchievementsRoute,
+    learnAudioRoute,
     courseRoute,
     lessonEditorRoute,
     placementRoute,
