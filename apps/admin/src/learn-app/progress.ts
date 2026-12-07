@@ -29,7 +29,9 @@ export function lessonAttempt(lessons: CourseProgress['lessons'], id: string) {
   return Object.hasOwn(lessons, id) ? lessons[id] : undefined
 }
 
-export function isLevel(module: CourseModule) {
+export function isLevel(
+  module: CourseModule,
+): module is CourseModule & { level: NonNullable<CourseModule['level']> } {
   // У треков EnglishBook поле level задаёт рекомендацию, а ключ не является уровнем CEFR.
   return module.level !== undefined && module.id === module.level.toLowerCase()
 }
@@ -79,6 +81,7 @@ export function courseStudy(course: CourseOutline, progress: CourseProgress) {
     lessonIsOpen(entry.lesson) && (entry.attempt?.score ?? 0) < passScore
   return {
     lastStudiedAt,
+    last: entries[last],
     next: entries.slice(Math.max(0, last)).find(upcoming) ?? entries.find(upcoming),
   }
 }

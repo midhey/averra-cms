@@ -1,16 +1,16 @@
 import { ExercisePlayer } from '@averra/blocks/learn-player'
-import { countRu, type LearnCabinetTheme } from '@averra/schema'
+import { countRu, type LearnCabinetTheme, learnReferencePath } from '@averra/schema'
 import { onlineManager, useQuery } from '@tanstack/react-query'
 import { type ReactNode, useSyncExternalStore } from 'react'
 import { AchievementIcon } from '../ui/AchievementIcon'
 import { cx } from '../ui/cx'
-import { Icon } from '../ui/Icon'
+import { Icon, type IconName } from '../ui/Icon'
 import { Skeleton, SkeletonBar } from '../ui/Skeleton'
 import { learnQueries } from './api'
 import { type CabinetCourse, useCabinetCourses } from './cabinet-courses'
 import { dayKey, displayDate } from './dates'
 import { GoalRing } from './GoalRing'
-import { HomeContents, lessonForms } from './HomeContents'
+import { HomeCourses, HomeLevelRoad, lessonForms } from './HomeCourses'
 import { HomeHeading, HomeMark } from './HomeHeading'
 import heading from './HomeHeading.module.scss'
 import styles from './HomePage.module.scss'
@@ -24,6 +24,8 @@ import page from './student.module.scss'
 import { useStudent } from './student-store'
 import { useProfileLoading } from './sync'
 import { LoadFailure, usePageTitle } from './View'
+
+const wordForms = ['слово', 'слова', 'слов'] as const
 
 function firstFreeLesson(view: CabinetCourse[]) {
   for (const { publicOutline } of view) {
@@ -81,7 +83,7 @@ export function HomePage() {
   const notebook = style === 'notebook'
   const today = dayKey()
   const hasVocabulary = catalog.some(courseHasVocabulary)
-  const due = hasVocabulary ? dueQueue(state.vocab, today).length : 0
+  const due = hasVocabulary ? dueQueue(state.vocab, today).length : undefined
   const level =
     resume?.progress.placement ??
     view
@@ -127,7 +129,7 @@ export function HomePage() {
                 next={resume.study.next}
                 started
               />
-              <TodayCard state={state} today={today} due={hasVocabulary ? due : undefined} />
+              <TodayCard state={state} today={today} due={due} />
             </div>
           </div>
         </section>
@@ -147,9 +149,9 @@ export function HomePage() {
           )}
         </WelcomeHero>
       )}
-      {view.length > 0 && (
-        <HomeContents view={view} state={state} returning={Boolean(resume)} due={due} />
-      )}
+      {view.length > 0 && <HomeCourses view={view} returning={Boolean(resume)} />}
+      <HomeLevelRoad view={view} notebook={notebook} />
+      <HomeTools view={view} due={due} todayXp={state.activity[today] ?? 0} />
     </div>
   )
 }
@@ -255,7 +257,7 @@ function TodayCard({
         </li>
         {due !== undefined && (
           <li>
-            <Icon name="book" /> {countRu(due, ['слово', 'слова', 'слов'])} к повтору
+            <Icon name="book" /> {countRu(due, wordForms)} к повтору
           </li>
         )}
       </ul>
@@ -265,6 +267,80 @@ function TodayCard({
         </LearnLink>
       )}
     </section>
+  )
+}
+
+function HomeTools({
+  view,
+  due,
+  todayXp,
+}: {
+  view: CabinetCourse[]
+  due: number | undefined
+  todayXp: number
+}) {
+  const references = view
+    .map(({ course, publicOutline }) => publicOutline ?? course)
+    .filter(({ hasReference }) => hasReference)
+  const articleCount = references.every(
+    ({ referenceArticleCount }) => referenceArticleCount !== undefined,
+  )
+    ? references.reduce(
+        (total, { referenceArticleCount }) => total + (referenceArticleCount ?? 0),
+        0,
+      )
+    : undefined
+
+  return (
+    <nav className={cx(styles.contentWidth, styles.tools)} aria-label="Инструменты">
+      {due !== undefined && (
+        <LearnLink to="/vocab" className={styles.toolTile}>
+          <ToolContent
+            icon="book"
+            title="Словарь"
+            detail={`${countRu(due, wordForms)} к повтору`}
+          />
+        </LearnLink>
+      )}
+      <LearnLink to="/progress" className={styles.toolTile}>
+        <ToolContent icon="status" title="Прогресс" detail={`${todayXp} XP сегодня`} />
+      </LearnLink>
+      {references.length > 0 && (
+        <a href={learnReferencePath} className={styles.toolTile}>
+          <ToolContent
+            icon="pages"
+            title="Справочник"
+            detail={
+              articleCount === undefined
+                ? undefined
+                : countRu(articleCount, ['статья', 'статьи', 'статей'])
+            }
+          />
+        </a>
+      )}
+    </nav>
+  )
+}
+
+function ToolContent({
+  icon,
+  title,
+  detail,
+}: {
+  icon: IconName
+  title: string
+  detail?: string | undefined
+}) {
+  return (
+    <>
+      <span className={styles.toolIcon}>
+        <Icon name={icon} size={23} />
+      </span>
+      <span className={styles.toolCopy}>
+        <strong>{title}</strong>
+        {detail && <span>{detail}</span>}
+      </span>
+    </>
   )
 }
 
@@ -280,13 +356,11 @@ function HomeSkeleton() {
         </div>
         <SkeletonBar shape="card" />
       </div>
-      <div className={styles.contents} aria-hidden="true">
+      <div className={cx(styles.contentWidth, styles.courses)} aria-hidden="true">
         <SkeletonBar shape="heading" width="short" />
-        <div className={styles.contentsList}>
-          <SkeletonBar shape="control" />
-          <SkeletonBar shape="control" />
-          <SkeletonBar shape="control" />
-          <SkeletonBar shape="control" />
+        <div className={styles.courseGrid} data-pair>
+          <SkeletonBar shape="card" />
+          <SkeletonBar shape="card" />
         </div>
       </div>
     </Skeleton>

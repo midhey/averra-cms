@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 import { Outlet, useLocation, useMatchRoute } from '@tanstack/react-router'
-import { createContext, useContext, useId, useState } from 'react'
+import { createContext, useContext, useId, useLayoutEffect, useRef, useState } from 'react'
 import { Icon } from '../ui/Icon'
 import { Tabs } from '../ui/Tabs'
 import { type CourseOutline, type CourseProducts, LearnVersionError, learnQueries } from './api'
@@ -86,6 +86,7 @@ function CourseOverview({ course }: { course: CourseOutline }) {
     learnQueries.products(course.slug, Boolean(site?.salesEnabled)),
   )
   const [selection, setSelection] = useState<string>()
+  const modulePanel = useRef<HTMLDivElement>(null)
   const hash = useLocation({ select: ({ hash }) => hash })
   const progress = courseProgress(state, course.slug)
   const units = course.units.map((unit, index) => ({ unit, number: index + 1 }))
@@ -111,6 +112,11 @@ function CourseOverview({ course }: { course: CourseOutline }) {
     tabs.find(({ module }) => module.id === recommended?.id) ??
     tabs.find(({ lessons }) => lessons.some(lessonIsOpen)) ??
     tabs[0]
+  const selectedId = selected?.module.id
+  useLayoutEffect(() => {
+    // Роутер может обработать якорь до загрузки программы, когда вкладки ещё нет в DOM.
+    if (hash && selectedId === hash) modulePanel.current?.scrollIntoView({ block: 'start' })
+  }, [hash, selectedId])
   const ungrouped = units.filter(
     ({ unit }) => !course.modules.some(({ id }) => id === unit.moduleId),
   )
@@ -164,7 +170,7 @@ function CourseOverview({ course }: { course: CourseOutline }) {
           onChange={setSelection}
           className={styles.moduleTabs}
         >
-          <div className={styles.stack} id={selected.module.id}>
+          <div className={styles.stack} id={selected.module.id} ref={modulePanel}>
             <ModuleHeading
               module={selected.module}
               slug={course.slug}

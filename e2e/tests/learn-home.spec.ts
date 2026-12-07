@@ -1,4 +1,4 @@
-import { LearnCourseOutline } from '@averra/schema'
+import { LearnCabinetCatalog, LearnCourseOutline } from '@averra/schema'
 import { expect, type Page, type TestInfo, test } from '@playwright/test'
 import { separateClientIps } from './client-ip'
 import { completeLearnRegistration, enterLearnCode, requestLearnCode } from './learn-account'
@@ -8,41 +8,62 @@ separateClientIps()
 
 const course = 'e2e-english'
 const app = '/learn.html'
-const widths = [1366, 1440, 1920, 375]
+const widths = [1366, 1920, 375]
 const navigation = (page: Page) => page.getByRole('navigation', { name: 'Кабинет ученика' })
+const homeCourses = (page: Page) => page.getByRole('region', { name: 'Курсы', exact: true })
+const levelRoad = (page: Page) => page.getByRole('region', { name: 'Дорога по уровням' })
+const homeTools = (page: Page) => page.getByRole('navigation', { name: 'Инструменты' })
 
 async function checkHome(page: Page, info: TestInfo, variant: 'guest' | 'student') {
   const main = page.getByRole('main')
-  const contents = main.getByRole('region', { name: 'Содержание' })
+  const courses = homeCourses(page)
+  const road = levelRoad(page)
   const title = main.getByRole('heading', { level: 1 })
   for (const width of widths) {
     await page.setViewportSize({ width, height: width === 375 ? 812 : 960 })
     await expect(title).toBeVisible()
     const mobile = width === 375
-    const columns = await contents
-      .getByRole('list')
-      .evaluate(
-        (list) =>
-          list.ownerDocument.defaultView?.getComputedStyle(list).gridTemplateColumns.split(' ')
-            .length,
-      )
-    expect(columns).toBe(mobile ? 1 : 2)
+    const cards = await courses.getByRole('article').evaluateAll((items) =>
+      items.map((item) => {
+        const { x, y, width } = item.getBoundingClientRect()
+        return { x, y, width }
+      }),
+    )
+    expect(cards.length).toBeGreaterThanOrEqual(3)
+    const first = cards[0]
+    if (!first) throw new Error('Не видны карточки курсов')
+    expect(cards.filter(({ y }) => y === first.y)).toHaveLength(mobile ? 1 : 3)
+    for (const { width } of cards) expect(width).toBeCloseTo(first.width, 0)
+    const track = road.getByRole('list')
+    const extra = await track.evaluate((list) => list.scrollWidth - list.clientWidth)
+    if (mobile) {
+      expect(extra).toBeGreaterThan(0)
+      await expect(track).toHaveCSS('scroll-snap-type', 'inline mandatory')
+    } else {
+      expect(extra).toBe(0)
+    }
     const { scrollWidth, clientWidth } = await page.locator('html').evaluate((html) => ({
       scrollWidth: html.scrollWidth,
       clientWidth: html.clientWidth,
     }))
     expect(scrollWidth).toBe(clientWidth)
     const grid = await page.getByRole('banner').locator(':scope > div').boundingBox()
-    const contentsBox = await contents.boundingBox()
+    const coursesBox = await courses.boundingBox()
+    const roadHeading = await road.getByRole('heading', { level: 2 }).boundingBox()
+    const toolsBox = await homeTools(page).boundingBox()
     const band = title.locator('xpath=ancestor::section[1]')
     const bandBox = await band.boundingBox()
-    if (!grid || !contentsBox || !bandBox) throw new Error('Не видна сетка главной')
-    expect(contentsBox.x).toBeCloseTo(grid.x, 0)
-    expect(contentsBox.width).toBeCloseTo(grid.width, 0)
+    if (!grid || !coursesBox || !roadHeading || !toolsBox || !bandBox)
+      throw new Error('Не видна сетка главной')
+    for (const section of [coursesBox, roadHeading, toolsBox]) {
+      expect(section.x).toBeCloseTo(grid.x, 0)
+      expect(section.width).toBeCloseTo(grid.width, 0)
+    }
     expect(bandBox.x).toBeCloseTo(0, 0)
     expect(bandBox.width).toBeCloseTo(clientWidth, 0)
     await expect(band).toHaveCSS('background-image', /linear-gradient/)
     await expect(band).toHaveCSS('border-top-width', '0px')
+    await expect(road).toHaveCSS('background-image', /linear-gradient/)
 
     const example = main.getByRole('figure')
     if (variant === 'guest') {
@@ -74,7 +95,9 @@ async function checkHome(page: Page, info: TestInfo, variant: 'guest' | 'student
   }
 }
 
-test('гость пробует упражнение на главной и переходит в каталог курсов', async ({ page }, info) => {
+test('гость пробует упражнение и открывает курсы, тест и инструменты с главной', async ({
+  page,
+}, info) => {
   await page.goto(app)
   await expect(
     page.getByRole('heading', { name: /^Английский для начинающих/, level: 1 }),
@@ -93,18 +116,56 @@ test('гость пробует упражнение на главной и пе
   const stamp = example.getByText('Верно', { exact: true })
   await expect(stamp).toBeVisible()
   await expect(stamp).toHaveCSS('animation-name', 'none')
-  await navigation(page).getByRole('link', { name: 'Прогресс' }).click()
+  const courses = homeCourses(page)
+  const tools = homeTools(page)
+  const progress = tools.getByRole('link', { name: 'Прогресс 0 XP сегодня' })
+  await progress.click()
+  await expect(page.getByRole('heading', { name: 'Мой прогресс', level: 1 })).toBeVisible()
   await expect(page.getByText('0 XP', { exact: true }).first()).toBeVisible()
 
-  await navigation(page).getByRole('link', { name: 'Курсы' }).click()
+  await page.goBack()
+  await courses.getByRole('link', { name: 'Все курсы' }).click()
   await expect(page).toHaveURL(/\/learn\.html\/courses\/?$/)
   await expect(page.getByRole('heading', { name: 'Мои курсы', level: 1 })).toBeVisible()
   await expect(
     page.getByRole('article', { name: 'Английский для начинающих' }).getByText('Не начат'),
   ).toBeVisible()
+
+  await page.goBack()
+  const primary = courses.getByRole('article', { name: 'Английский для начинающих' })
+  await primary.getByRole('link', { name: /^Начать с первого урока/ }).click()
+  await expect(page).toHaveURL(`${app}/courses/${course}/lessons/open`)
+  await expect(page.getByRole('heading', { name: 'Знакомство', level: 1 })).toBeVisible()
+
+  await page.goBack()
+  const placement = courses.getByRole('link', {
+    name: /Не знаете свой уровень.*Английский для начинающих/,
+  })
+  await expect(placement).toHaveCSS('border-top-style', 'solid')
+  await placement.click()
+  await expect(page).toHaveURL(`${app}/courses/${course}/test`)
+  await expect(page.getByRole('heading', { name: 'Тест уровня' })).toBeVisible()
+
+  await page.goBack()
+  const road = levelRoad(page)
+  await expect(road.getByText('Начало · Разговорная практика')).toBeVisible()
+  await road.getByRole('link', { name: '1 урок: A2 — Элементарный' }).click()
+  await expect(page).toHaveURL(`${app}/courses/${course}#a2`)
+  await expect(page.getByRole('tab', { name: /^A2/ })).toHaveAttribute('aria-selected', 'true')
+  await expect(page.locator('#a2').getByText('Прогулка по городу')).toBeInViewport()
+
+  await page.goBack()
+  await tools.getByRole('link', { name: /^Словарь/ }).click()
+  await expect(page).toHaveURL(`${app}/vocab`)
+  await expect(page.getByRole('heading', { name: 'Словарь', level: 1 })).toBeVisible()
+
+  await page.goBack()
+  await tools.getByRole('link', { name: 'Справочник 2 статьи' }).click()
+  await expect(page).toHaveURL('/grammar/')
+  await expect(page.getByRole('heading', { name: 'Справочник', level: 1 })).toBeVisible()
 })
 
-test('ученик видит продолжение, цель и своё содержание на телефоне и широком экране', async ({
+test('ученик видит продолжение, цель и свой уровень на телефоне и широком экране', async ({
   page,
 }, info) => {
   const email = `cabinet-home-${Date.now()}@e2e.test`
@@ -131,7 +192,7 @@ test('ученик видит продолжение, цель и своё со�
   const main = page.getByRole('main')
   await expect(main.getByRole('heading', { name: 'Продолжим с урока 2', level: 1 })).toBeVisible()
   await expect(main.getByText('С возвращением, Анна!')).toBeVisible()
-  await expect(main.getByRole('link', { name: 'Продолжить урок' })).toHaveAttribute(
+  await expect(main.getByRole('link', { name: 'Продолжить урок', exact: true })).toHaveAttribute(
     'href',
     `${app}/courses/${course}/lessons/next`,
   )
@@ -145,8 +206,50 @@ test('ученик видит продолжение, цель и своё со�
     await (await page.request.get(`/api/learn/app/courses/${course}`)).json(),
   )
   const total = outline.units.flatMap(({ lessons }) => lessons).length
+  const card = homeCourses(page).getByRole('article', { name: outline.title })
+  const meter = card.getByRole('progressbar', { name: `Пройдено в курсе «${outline.title}»` })
+  await expect(meter).toHaveAttribute('value', '1')
+  await expect(meter).toHaveAttribute('max', String(total))
+  await expect(levelRoad(page).locator('[aria-current="step"]')).toContainText('Вы здесь')
+  await expect(levelRoad(page).locator('[aria-current="step"]')).toContainText('A1')
   await expect(
-    main.getByRole('region', { name: 'Содержание' }).getByText(`1 из ${total} уроков`),
+    homeTools(page).getByRole('link', { name: 'Словарь 1 слово к повтору' }),
   ).toBeVisible()
+  await expect(homeTools(page).getByRole('link', { name: 'Прогресс 19 XP сегодня' })).toBeVisible()
   await checkHome(page, info, 'student')
+  await card.getByRole('link', { name: /^Продолжить урок 2/ }).click()
+  await expect(page).toHaveURL(`${app}/courses/${course}/lessons/next`)
+  await expect(page.getByRole('heading', { name: 'Приветствие', level: 1 })).toBeVisible()
+})
+
+test('у двух курсов первая карточка шире, а на телефоне обе занимают строку', async ({ page }) => {
+  await page.route('**/api/learn/app/courses', async (route) => {
+    const response = await route.fetch()
+    const catalog = LearnCabinetCatalog.parse(await response.json())
+    await route.fulfill({
+      response,
+      json: catalog.filter(({ slug }) => slug === course || slug === 'e2e-placement'),
+    })
+  })
+  await page.setViewportSize({ width: 1366, height: 960 })
+  await page.goto(app)
+  const cards = homeCourses(page).getByRole('article')
+  await expect(cards).toHaveCount(2)
+  const first = cards.nth(0)
+  const second = cards.nth(1)
+  const wide = await first.boundingBox()
+  const narrow = await second.boundingBox()
+  if (!wide || !narrow) throw new Error('Не видны две карточки курсов')
+  expect(wide.y).toBe(narrow.y)
+  expect(wide.width).toBeGreaterThan(narrow.width)
+
+  await page.setViewportSize({ width: 375, height: 812 })
+  const above = await first.boundingBox()
+  const below = await second.boundingBox()
+  if (!above || !below) throw new Error('Не видны карточки на телефоне')
+  expect(above.width).toBeCloseTo(below.width, 0)
+  expect(below.y).toBeGreaterThan(above.y + above.height)
+  await second.getByRole('link', { name: /^Открыть курс/ }).click()
+  await expect(page).toHaveURL(`${app}/courses/e2e-placement`)
+  await expect(page.getByRole('heading', { name: 'Английский по навыкам', level: 1 })).toBeVisible()
 })

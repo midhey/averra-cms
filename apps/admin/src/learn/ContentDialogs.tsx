@@ -105,7 +105,7 @@ export function CourseSettingsDialog({
         />
         <TextInput
           label="Подпись приветствия в кабинете"
-          hint="Показывается на главной, если курс первый в списке."
+          hint="На обложке курса и в приветствии, если курс первый в списке."
           maxLength={120}
           value={content.cabinetIntro ?? ''}
           error={issueAt(write.error, 'content.cabinetIntro')}
