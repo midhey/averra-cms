@@ -1697,12 +1697,14 @@ const showcasePages: HeaderTargetPage[] = [
  */
 function HeaderShowcase() {
   const [layout, setLayout] = useState<HeaderLayout>('classic')
+  const [learnAvailable, setLearnAvailable] = useState(false)
   const [menu, setMenu] = useState<readonly MenuItem[]>([
     { label: 'Цены', mobileLabel: 'Цены и тарифы', page: 'index', block: 'pricing-1' },
     { label: 'Работы', mobileLabel: '', page: 'raboty' },
     { label: '', mobileLabel: '', page: 'index', block: 'form-1' },
     // Внешняя ссылка: поле адреса и «Открывать в новой вкладке» включено по умолчанию
     { label: 'Telegram', mobileLabel: '', url: 'https://t.me/remont' },
+    { label: 'Обучение', mobileLabel: '', learn: 'courses' },
   ])
   return (
     <>
@@ -1721,6 +1723,7 @@ function HeaderShowcase() {
       <MenuEditor
         items={menu}
         pages={showcasePages}
+        learnAvailable={learnAvailable}
         errors={menu[2]?.label === '' ? { 'menu.2.label': 'Обязательное поле' } : {}}
         warnings={
           new Map([
@@ -1731,6 +1734,11 @@ function HeaderShowcase() {
           ])
         }
         onChange={setMenu}
+      />
+      <Switch
+        label="Кабинет обучения доступен"
+        checked={learnAvailable}
+        onChange={(event) => setLearnAvailable(event.target.checked)}
       />
     </>
   )

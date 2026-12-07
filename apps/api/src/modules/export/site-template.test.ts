@@ -74,6 +74,53 @@ async function upload(siteId: string, used = true) {
 }
 
 describe('шаблоны сайта', () => {
+  it('переносит настройки разметки и цель Learn, сохраняя реквизиты за пределами шаблона', async () => {
+    const source = await api.createSite()
+    const target = await api.createSite()
+    const menu = [{ label: 'Курсы', learn: 'courses', mobileLabel: '' }]
+    const search = {
+      searchMarkup: {
+        siteName: 'Фотошкола',
+        alternateNames: ['Школа фото'],
+        breadcrumbs: false,
+        homeLabel: 'К началу',
+      },
+      localBusiness: {
+        openingHours: { Monday: { opens: '09:00', closes: '18:00' } },
+        priceRange: '500–1500 ₽',
+        areaServed: 'Пермь',
+      },
+      robotsRules: ['Disallow: /archive/'],
+      learnReferenceSeo: { title: 'Справочник по фото', description: 'Правила и примеры' },
+    }
+    await api.db
+      .update(sites)
+      .set({
+        headerPublished: Header.parse({ menu }),
+        settings: {
+          ...newSiteSettings(),
+          ...search,
+          robotsRules: [...search.robotsRules, 'Disallow: /courses/'],
+          organization: Organization.parse({
+            type: 'LocalBusiness',
+            name: 'courses',
+            phone: '+79001234567',
+          }),
+        },
+      })
+      .where(eq(sites.id, source))
+    const bytes = await archive(source)
+    const { template } = readTemplateArchive(bytes)
+    expect(template.site.settings).toMatchObject(search)
+    expect(template.site.settings).not.toHaveProperty('organization')
+    expect(template.site.header?.menu).toEqual(menu)
+
+    await restore(target, bytes)
+    const restored = await sitesRepo(api.db).find(target)
+    expect(restored?.settings).toMatchObject(search)
+    expect(restored?.headerPublished?.menu).toEqual(menu)
+  })
+
   it('прямо исключает заявки, контакты, пользователей, токены и получателей', async () => {
     const siteId = await api.createSite('Шаблон')
     const organization = Organization.parse({

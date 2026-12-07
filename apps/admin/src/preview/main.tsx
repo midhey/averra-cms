@@ -54,6 +54,7 @@ async function showPreview() {
     const chrome = siteChrome({
       header: site.header,
       footer: site.footer,
+      learnMenu: site.learnMenu,
       siteName: site.name,
       page,
       pages: snapshot.pages.map(({ slug, content }) => ({ slug, blocks: content.blocks })),

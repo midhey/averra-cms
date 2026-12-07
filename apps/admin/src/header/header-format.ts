@@ -2,6 +2,7 @@ import {
   type Header,
   type HeaderLink,
   type HeaderTargetPage,
+  LearnMenuTarget,
   MAIN_PAGE_SLUG,
   type MenuItem,
   pageLinkTitle,
@@ -15,8 +16,17 @@ import type { StatusTone } from '../ui/StatusPill'
  */
 export const EXTERNAL_TARGET = '~url'
 
-/** Значение выбора «куда ведёт»: адрес страницы, адрес#блок или внешняя ссылка */
+const learnTargets: Record<LearnMenuTarget, string> = {
+  home: 'Кабинет',
+  courses: 'Курсы',
+  reference: 'Справочник',
+}
+
+const learnTargetValue = (target: LearnMenuTarget) => `~learn:${target}`
+
+/** Значение выбора «куда ведёт»: страница, блок, сайт или раздел обучения. */
 export const targetValue = (link: HeaderLink) => {
+  if (link.learn !== undefined) return learnTargetValue(link.learn)
   if (link.url !== undefined) return EXTERNAL_TARGET
   const page = link.page ?? ''
   return link.block ? `${page}#${link.block}` : page
@@ -28,6 +38,8 @@ export const targetValue = (link: HeaderLink) => {
  */
 export function linkOf(value: string, current?: HeaderLink): HeaderLink {
   if (value === EXTERNAL_TARGET) return { url: current?.url ?? '' }
+  const learn = LearnMenuTarget.options.find((target) => learnTargetValue(target) === value)
+  if (learn) return { learn }
   const [page = '', block] = value.split('#')
   return block ? { page, block } : { page }
 }
@@ -41,6 +53,7 @@ export const withTarget = <T extends { label: string; mobileLabel: string }>(
     page: _page,
     block: _block,
     url: _url,
+    learn: _learn,
     newTab: _newTab,
     window: _window,
     ...rest
@@ -50,6 +63,7 @@ export const withTarget = <T extends { label: string; mobileLabel: string }>(
 
 export type TargetGroup = {
   label: string
+  disabled?: boolean
   options: { value: string; label: string }[]
 }
 
@@ -59,9 +73,13 @@ export type TargetGroup = {
  * прежней опубликованной версии (демо-главная до импорта) только путали бы выбор. Неопубликованная
  * страница — с пометкой: на сайт её пункт попадёт только после публикации. Цель, которой нет в
  * черновике (удалили страницу или блок), остаётся в списке отдельной группой — иначе выбор молча
- * показал бы другую. Последняя группа — внешняя ссылка: Telegram, телефон, почта
+ * показал бы другую. В конце — внешняя ссылка и для пунктов меню ещё цели обучения.
  */
-export function targetGroups(pages: readonly HeaderTargetPage[], current?: HeaderLink) {
+export function targetGroups(
+  pages: readonly HeaderTargetPage[],
+  current?: HeaderLink,
+  learnAvailable?: boolean,
+) {
   const groups: TargetGroup[] = pages.map((page) => ({
     label: page.published ? pageLinkTitle(page) : `${pageLinkTitle(page)} — не опубликована`,
     options: [
@@ -74,7 +92,7 @@ export function targetGroups(pages: readonly HeaderTargetPage[], current?: Heade
         })),
     ],
   }))
-  if (current && current.url === undefined) {
+  if (current && current.url === undefined && current.learn === undefined) {
     const value = targetValue(current)
     const known = groups.some((group) => group.options.some((option) => option.value === value))
     if (!known) {
@@ -94,6 +112,16 @@ export function targetGroups(pages: readonly HeaderTargetPage[], current?: Heade
     label: 'Другой сайт',
     options: [{ value: EXTERNAL_TARGET, label: 'Внешняя ссылка: Telegram, телефон, почта…' }],
   })
+  if (learnAvailable !== undefined) {
+    groups.push({
+      label: learnAvailable ? 'Обучение' : 'Обучение — кабинет не включён для сайта',
+      disabled: !learnAvailable,
+      options: LearnMenuTarget.options.map((target) => ({
+        value: learnTargetValue(target),
+        label: learnTargets[target],
+      })),
+    })
+  }
   return groups
 }
 

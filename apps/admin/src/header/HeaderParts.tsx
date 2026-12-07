@@ -51,6 +51,7 @@ type LinkTargetProps = {
   path: string
   link: HeaderLink
   pages: readonly HeaderTargetPage[]
+  learnAvailable?: boolean
   /** Ошибки полей формы по путям: button.page, button.block, button.url */
   errors: Record<string, string | undefined>
   hint?: string | undefined
@@ -68,12 +69,16 @@ export function LinkTarget({
   path,
   link,
   pages,
+  learnAvailable,
   errors,
   hint,
   disabled,
   onChange,
 }: LinkTargetProps) {
-  const groups = useMemo(() => targetGroups(pages, link), [pages, link])
+  const groups = useMemo(
+    () => targetGroups(pages, link, learnAvailable),
+    [pages, link, learnAvailable],
+  )
   const external = link.url !== undefined
   return (
     <>
@@ -81,13 +86,17 @@ export function LinkTarget({
         label={label}
         name={`${path}.target`}
         value={targetValue(link)}
-        error={errors[`${path}.page`] ?? errors[`${path}.block`]}
-        hint={hint}
+        error={errors[`${path}.page`] ?? errors[`${path}.block`] ?? errors[`${path}.learn`]}
+        hint={
+          link.learn && learnAvailable === false
+            ? 'Пункт скрыт. Для этого сайта нужен включённый кабинет обучения с настроенным адресом.'
+            : hint
+        }
         disabled={disabled}
         onChange={(event) => onChange(linkOf(event.target.value, link))}
       >
         {groups.map((group) => (
-          <optgroup key={group.label} label={group.label}>
+          <optgroup key={group.label} label={group.label} disabled={group.disabled}>
             {group.options.map((option) => (
               <option key={option.value} value={option.value}>
                 {option.label}
@@ -118,7 +127,7 @@ export function LinkTarget({
         hint={external ? 'У ссылок на другие сайты — по умолчанию' : undefined}
         onChange={(event) => onChange({ ...link, newTab: event.target.checked })}
       />
-      {!external && (
+      {!external && link.learn === undefined && (
         <Switch
           label="Открывать в окне"
           name={`${path}.window`}
@@ -139,6 +148,7 @@ export function LinkTarget({
 type MenuEditorProps = {
   items: readonly MenuItem[]
   pages: readonly HeaderTargetPage[]
+  learnAvailable: boolean
   /** Ошибки полей по путям формы: menu.0.label, menu.2.block */
   errors: FieldErrors
   /** Предупреждения пунктов по номеру: цель не опубликована — опубликовать шапку пока нельзя */
@@ -154,6 +164,7 @@ type MenuEditorProps = {
 export function MenuEditor({
   items,
   pages,
+  learnAvailable,
   errors,
   warnings,
   disabled,
@@ -194,7 +205,7 @@ export function MenuEditor({
       </div>
       {items.length === 0 && (
         <p className={styles.empty}>
-          Меню пока пустое. Пункт ведёт на страницу сайта или на блок на ней — например, «Цены».
+          Меню пока пустое. Пункт может вести на страницу, к блоку, по ссылке или в обучение.
         </p>
       )}
       <SortableList entries={entries} noun="пункт" onMove={move}>
@@ -207,6 +218,7 @@ export function MenuEditor({
               index={index}
               count={items.length}
               pages={pages}
+              learnAvailable={learnAvailable}
               errors={errors}
               warning={warnings.get(index)}
               disabled={disabled}
@@ -246,6 +258,7 @@ type MenuRowProps = {
   index: number
   count: number
   pages: readonly HeaderTargetPage[]
+  learnAvailable: boolean
   errors: FieldErrors
   warning: string | undefined
   disabled: boolean | undefined
@@ -260,6 +273,7 @@ function MenuRow({
   index,
   count,
   pages,
+  learnAvailable,
   errors,
   warning,
   disabled,
@@ -306,6 +320,7 @@ function MenuRow({
           path={path}
           link={item}
           pages={pages}
+          learnAvailable={learnAvailable}
           errors={errors}
           hint={warning}
           disabled={disabled}

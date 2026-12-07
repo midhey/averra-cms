@@ -234,7 +234,10 @@ export function createApp(deps: AppDeps) {
     // Тема сайта: черновик и публикация (modules/theme)
     .route('/sites/:siteId/theme', themeRoutes({ db, publisher: deps.publisher, log }))
     // Шапка сайта и меню: черновик и публикация (modules/header)
-    .route('/sites/:siteId/header', headerRoutes({ db, publisher: deps.publisher, log }))
+    .route(
+      '/sites/:siteId/header',
+      headerRoutes({ db, learnAppUrl, publisher: deps.publisher, log }),
+    )
     // Подвал сайта: черновик и публикация (modules/footer)
     .route('/sites/:siteId/footer', footerRoutes({ db, publisher: deps.publisher, log }))
     .route(

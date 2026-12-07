@@ -27,6 +27,7 @@ import {
   headerMobileAlignTitles,
   headerMobileButtonTitles,
   headerMobileMenuTitles,
+  type LearnMenuLinks,
   LOGO_MARK_MAX,
   LOGO_TEXT_MAX,
   MAIN_PAGE_SLUG,
@@ -105,7 +106,7 @@ const tabs = [
 ] as const
 
 /** Поле формы по пути ошибки: у цели пункта одно поле выбора на страницу и блок */
-const fieldName = (path: string) => path.replace(/\.(page|block)$/, '.target')
+const fieldName = (path: string) => path.replace(/\.(page|block|learn)$/, '.target')
 
 /**
  * «Шапка и подвал» по концепту: вкладки «Шапка» (раскладка, поведение, кнопка, логотип), «Меню»
@@ -138,6 +139,7 @@ export function HeaderScreen() {
           publishedMenu={view.published?.menu ?? null}
           unpublished={view.unpublished}
           pages={view.targets}
+          learnMenu={view.learnMenu ?? null}
           contacts={view.contacts}
           readOnly={!canEditHeader(site.access)}
           lookReadOnly={!canEditHeaderLook(site.access)}
@@ -161,6 +163,7 @@ type EditorProps = {
   publishedMenu: Header['menu'] | null
   unpublished: boolean
   pages: HeaderTargetPage[]
+  learnMenu: LearnMenuLinks | null
   /**
    * Телефон и адрес из «SEO → Организация». null — главная не опубликована: на сайте их ещё нет
    * (как и разметки организации), поэтому API их не отдаёт
@@ -190,7 +193,7 @@ type EditorProps = {
 
 /** Меню по смыслу, без порядка ключей: пункты из формы и с сервера сравниваются честно */
 const menuKey = (menu: Header['menu']) =>
-  JSON.stringify(menu.map((item) => [item.label, item.page, item.block ?? '']))
+  JSON.stringify(menu.map((item) => [item.label, item.page, item.block ?? '', item.learn]))
 
 function HeaderEditor(props: EditorProps) {
   const { siteId, draft, onSite, unpublished, pages, contacts, readOnly } = props
@@ -415,6 +418,7 @@ function HeaderEditor(props: EditorProps) {
       header={shown.current}
       footer={footer.shown}
       pages={pages}
+      learnMenu={props.learnMenu}
       contacts={contacts ?? { phone: '', address: '' }}
       organization={props.footer.contacts ?? emptyFooterContacts}
       legal={{
@@ -825,6 +829,7 @@ function HeaderEditor(props: EditorProps) {
                 <MenuEditor
                   items={form.menu}
                   pages={pages}
+                  learnAvailable={props.learnMenu !== null}
                   errors={Object.fromEntries(
                     Object.entries(errors.errors).filter(([path]) => path.startsWith('menu.')),
                   )}
@@ -949,6 +954,7 @@ type PreviewProps = {
   header: Header
   footer: Footer
   pages: readonly HeaderTargetPage[]
+  learnMenu: LearnMenuLinks | null
   contacts: { phone: string; address: string }
   organization: FooterContacts
   legal: { policyHref: string | null; consentHref: string | null; cookieSettings: boolean }
@@ -998,6 +1004,7 @@ function HeaderPreview(props: PreviewProps) {
       siteName,
       page: { slug: MAIN_PAGE_SLUG, content },
       pages,
+      learnMenu: props.learnMenu,
       contacts: props.contacts,
       organization: props.organization,
       legal: props.legal,

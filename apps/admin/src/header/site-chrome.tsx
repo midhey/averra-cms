@@ -12,6 +12,7 @@ import {
   type Footer,
   type FooterContacts,
   Header,
+  type LearnMenuLinks,
   type MediaMap,
   type PageContent,
   visibleBlocks,
@@ -26,6 +27,7 @@ import type { SandboxScript } from '../editor/sandbox-document'
 export type ChromeInput = {
   header: Header | null
   footer: Footer | null
+  learnMenu?: LearnMenuLinks | null | undefined
   siteName: string
   /** Открытая страница: её адрес (текущий пункт) и скрыты ли на ней шапка и подвал */
   page: { slug: string; content: PageContent }
@@ -61,6 +63,7 @@ export function siteChrome(input: ChromeInput): Chrome {
   const year = new Date().getFullYear()
   const headerView = siteHeaderView({
     header: input.header,
+    learnMenu: input.learnMenu,
     siteName: input.siteName,
     page: input.page,
     pages: linkable,
@@ -74,6 +77,7 @@ export function siteChrome(input: ChromeInput): Chrome {
     siteName: input.siteName,
     page: input.page,
     header: input.header,
+    learnMenu: input.learnMenu,
     pages: linkable,
     contacts: input.organization,
     legal: { policyHref: input.legal.policyHref, cookieSettings: input.legal.cookieSettings },

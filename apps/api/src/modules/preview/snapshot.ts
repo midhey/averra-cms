@@ -13,7 +13,7 @@ import { customBlocksRepo, draftOf } from '../custom-blocks/repo'
 import { cssMediaIds } from '../custom-blocks/service'
 import { draftFooter } from '../footer/read'
 import { draftHeader } from '../header/read'
-import { learnLanding } from '../learn/landing'
+import { learnLanding, learnMenuForSite } from '../learn/landing'
 import { mediaRepo } from '../media/repo'
 import { readStoredSettings } from '../settings/read'
 import { effectiveSiteUrl } from '../settings/repo'
@@ -84,6 +84,9 @@ export async function draftSnapshot(
       theme,
       header,
       footer,
+      learnMenu: header.menu.some((item) => item.learn !== undefined)
+        ? await learnMenuForSite(db, siteId, learnAppUrl)
+        : null,
       organization: settings.organization,
       language: settings.language,
       policyPage: settings.cookies.policyPage,

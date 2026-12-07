@@ -2,7 +2,7 @@ import { mkdir, mkdtemp, open, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { AppType } from '@averra/api'
-import { createTestApi } from '@averra/api/testing'
+import { createTestApi, testOrigins } from '@averra/api/testing'
 import { defaultFooter, defaultHeader, defaultTheme, demoPage, PageContent } from '@averra/schema'
 import { hc } from 'hono/client'
 import { afterAll, describe, expect, it, vi } from 'vitest'
@@ -639,6 +639,48 @@ describe('шапка сайта', () => {
       },
     ])
     expect(SaveHeaderDraftInput.parse({ header: result.draft }).header).toEqual(result.draft)
+  })
+
+  it('MCP сохраняет цель обучения, а get_header вычисляет href только для показа', async () => {
+    const active = await createTestApi({ learnEnabled: true })
+    try {
+      const { demoSiteId } = active
+      const { headers } = await active.loginAs('owner')
+      const access = await active.createToken(demoSiteId, 'Меню обучения', { designDraft: true })
+      const client = hc<AppType>('http://cms.test', {
+        fetch: async (input: string | URL | Request, init?: RequestInit) =>
+          active.app.request(input, init),
+        headers: { authorization: `Bearer ${access.token}` },
+      })
+      const editor = cmsTools(client)
+      const draft = SaveHeaderDraftInput.parse({
+        header: { menu: [{ label: 'Курсы', learn: 'courses' }] },
+      })
+      expect(() => z.toJSONSchema(SaveHeaderDraftInput, { io: 'input' })).not.toThrow()
+      expect(await editor.saveHeaderDraft(draft)).toMatchObject({ draft: draft.header })
+      expect(
+        (
+          await active.app.request(`/api/sites/${demoSiteId}/header/publish`, {
+            method: 'POST',
+            headers,
+          })
+        ).status,
+      ).toBe(200)
+      const result = await editor.getHeader({})
+      expect(result.learnMenuAvailable).toBe(true)
+      expect(result.header?.menu).toEqual([
+        {
+          label: 'Курсы',
+          mobileLabel: '',
+          learn: 'courses',
+          href: `${testOrigins.learn}/courses`,
+          newTab: false,
+        },
+      ])
+      expect(SaveHeaderDraftInput.parse({ header: result.draft })).toEqual(draft)
+    } finally {
+      await active.close()
+    }
   })
 })
 

@@ -3,6 +3,7 @@ import {
   demoSiteId,
   type Header,
   type HeaderTargetPage,
+  type LearnMenuLinks,
   LOOK_LOCKED_CODE,
 } from '@averra/schema'
 import { and, eq } from 'drizzle-orm'
@@ -23,6 +24,7 @@ type View = {
   unpublished: boolean
   targets?: HeaderTargetPage[]
   contacts?: { phone: string; address: string } | null
+  learnMenu?: LearnMenuLinks | null
 }
 type Problem = {
   error: { code: string; message: string; issues: { path: string; message: string }[] }
@@ -74,6 +76,18 @@ beforeEach(async () => {
 })
 
 describe('шапка до публикации', () => {
+  it('сохраняет и публикует цель обучения без адреса; на выключенной установке ссылок нет', async () => {
+    const menu = [{ label: 'Справочник', learn: 'reference' }]
+    await ok(await save({ menu }))
+    await ok(await publish())
+    expect(await ok(await read())).toMatchObject({ learnMenu: null, draft: { menu } })
+    const response = await app.request('/api/site/snapshot')
+    expect(await response.json()).toMatchObject({
+      site: { header: { menu }, learnMenu: null },
+      learn: null,
+    })
+  })
+
   it('скрытые блоки не служат целями меню, опубликованный якорь живёт до публикации правки', async () => {
     const [main] = await db
       .select()
@@ -186,6 +200,45 @@ describe('шапка до публикации', () => {
         .where(eq(pages.id, main.id))
     }
   })
+})
+
+it('снимок получает адреса обучения, даже когда на лендинге нет блоков курсов', async () => {
+  const origin = 'http://localhost:5273'
+  const active = await createTestApi({ learnEnabled: true, learnAppUrl: `${origin}/learn.html/` })
+  try {
+    const { headers } = await active.loginAs('owner')
+    const headerPath = `/api/sites/${active.demoSiteId}/header`
+    expect(
+      (
+        await active.app.request(headerPath, {
+          method: 'PUT',
+          headers: json(headers),
+          body: JSON.stringify({ menu: [{ label: 'Курсы', learn: 'courses' }] }),
+        })
+      ).status,
+    ).toBe(200)
+    expect(
+      (await active.app.request(`${headerPath}/publish`, { method: 'POST', headers })).status,
+    ).toBe(200)
+    const learnMenu = {
+      home: `${origin}/learn.html/`,
+      courses: `${origin}/learn.html/courses`,
+      reference: `${origin}/grammar/`,
+    }
+    expect(await (await active.app.request('/api/site/snapshot')).json()).toMatchObject({
+      site: { learnMenu },
+      learn: null,
+    })
+    expect(await (await active.app.request(headerPath, { headers })).json()).toMatchObject({
+      learnMenu,
+    })
+    const other = await active.createSite('Старый дополнительный сайт')
+    expect(
+      await (await active.app.request(`/api/sites/${other}/header`, { headers })).json(),
+    ).toMatchObject({ learnMenu: null })
+  } finally {
+    await active.close()
+  }
 })
 
 describe('черновик и публикация', () => {

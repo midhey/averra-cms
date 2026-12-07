@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { HEADER_LABEL_MAX, SITE_NAME_MAX } from '@averra/schema'
 import type { Browser, Locator, Page } from '@playwright/test'
 import sharp from 'sharp'
-import { publishDir } from '../urls'
+import { publishDir, urls } from '../urls'
 import { expect, sites, test } from './fixtures'
 import { serveRelease } from './release-server'
 
@@ -52,6 +52,46 @@ const noHorizontalScroll = async (page: Page) =>
   (await page.evaluate(
     'document.documentElement.scrollWidth - document.documentElement.clientWidth',
   )) === 0
+
+test('пункт обучения из редактора ведёт в каталог в шапке и разделах подвала', async ({
+  page,
+  browser,
+  demoSite,
+}) => {
+  test.slow()
+  const param = { siteId: demoSite.id }
+  const footer = sites[':siteId'].footer
+  expect((await footer.$put({ param, json: { layout: 'columns', sections: true } })).status).toBe(
+    200,
+  )
+  expect((await footer.publish.$post({ param })).status).toBe(200)
+
+  await page.goto('/header')
+  await page.getByRole('tab', { name: 'Меню' }).click()
+  await page.getByRole('button', { name: 'Пункт меню', exact: true }).click()
+  const item = page.getByRole('list', { name: 'Пункты меню' }).getByRole('listitem')
+  await item.getByRole('textbox', { name: 'Подпись', exact: true }).fill('Каталог обучения')
+  await item.getByRole('combobox', { name: 'Куда ведёт' }).selectOption({ label: 'Курсы' })
+  await expect(item.getByRole('textbox', { name: 'Ссылка', exact: true })).toHaveCount(0)
+  await page.getByRole('button', { name: 'Опубликовать' }).click()
+  await expect(page.getByText(/Шапка опубликована/)).toBeVisible()
+
+  const href = `${urls.admin}/learn.html/courses`
+  await expect.poll(() => servedHtml(demoSite.id), { timeout: 120_000 }).toContain(href)
+  const site = await serveRelease(release(demoSite.id))
+  const visit = await visitor(browser, 1440, false)
+  try {
+    await visit.page.goto(site.url)
+    for (const part of ['header[data-site-header]', 'footer']) {
+      await expect(
+        visit.page.locator(part).getByRole('link', { name: 'Каталог обучения' }),
+      ).toHaveAttribute('href', href)
+    }
+  } finally {
+    await visit.context.close()
+    site.close()
+  }
+})
 
 /** Рамки не пересекаются */
 const apart = (a: Box, b: Box) =>

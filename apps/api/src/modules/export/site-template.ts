@@ -6,6 +6,7 @@ import {
   footerMediaIds,
   headerMediaIds,
   LEGAL_NOTE_BLOCK_ID,
+  LearnMenuTarget,
   legacyTheme,
   MAIN_PAGE_SLUG,
   PageContent,
@@ -82,7 +83,7 @@ function withoutOrganization<T>(
   ]
     .filter((text) => text.length > 0)
     .sort((a, b) => b.length - a.length)
-  const clean = (item: unknown): unknown => {
+  const clean = (item: unknown, path: string): unknown => {
     if (typeof item === 'string') {
       if (/^(?:mailto:|tel:)/i.test(item)) return '#'
       if (organization.socials.includes(item)) return 'https://example.invalid'
@@ -98,7 +99,12 @@ function withoutOrganization<T>(
         text,
       )
     }
-    if (Array.isArray(item)) return item.map(clean)
+    if (Array.isArray(item)) {
+      // Подстановка в пути robots.txt сломала бы директиву и не помогла бы на новом домене.
+      if (path === 'site.settings.robotsRules')
+        return item.filter((rule) => rule === clean(rule, ''))
+      return item.map((child) => clean(child, `${path}[]`))
+    }
     if (item && typeof item === 'object') {
       return Object.fromEntries(
         Object.entries(item).map(([key, child]) => [
@@ -117,15 +123,19 @@ function withoutOrganization<T>(
             'template',
             'windowCss',
             'origins',
-          ].includes(key)
+          ].includes(key) ||
+          (path === 'site.header.menu[]' &&
+            key === 'learn' &&
+            LearnMenuTarget.safeParse(child).success) ||
+          path.startsWith('site.settings.localBusiness.openingHours.')
             ? child
-            : clean(child),
+            : clean(child, path ? `${path}.${key}` : key),
         ]),
       )
     }
     return item
   }
-  return clean(value) as T
+  return clean(value, '') as T
 }
 
 export async function templateEntries({

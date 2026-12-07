@@ -13,6 +13,27 @@ import {
   withTarget,
 } from './header-format'
 
+it('сохраняет цель обучения при отключённом кабинете и заменяет тип цели без старых полей', () => {
+  const item = { label: 'Курсы', mobileLabel: 'Курсы', learn: 'courses' } as const
+  const value = targetValue(item)
+  expect(linkOf(value)).toEqual({ learn: 'courses' })
+  expect(targetGroups([], item, true).at(-1)).toMatchObject({
+    label: 'Обучение',
+    disabled: false,
+    options: expect.arrayContaining([{ value, label: 'Курсы' }]),
+  })
+  expect(targetGroups([], item, false).at(-1)).toMatchObject({ disabled: true })
+  expect(withTarget(item, linkOf('index#ceny'))).toEqual({
+    label: 'Курсы',
+    mobileLabel: 'Курсы',
+    page: 'index',
+    block: 'ceny',
+  })
+  expect(
+    withTarget({ ...item, learn: undefined, page: 'index', window: true }, linkOf(value)),
+  ).toEqual(item)
+})
+
 const page = (overrides: Partial<HeaderTargetPage>): HeaderTargetPage => ({
   slug: 'index',
   title: 'Ремонт',

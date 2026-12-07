@@ -24,6 +24,7 @@ import {
   LearnKey,
   LearnLessonContent,
   LearnLessonDraft,
+  LearnMenuLinks,
   LearnPlacementBank,
   LearnPlacementDraft,
   LearnReferenceContent,
@@ -122,6 +123,7 @@ const SiteHeaderView = z.object({
   published: z.unknown().transform((header) => (header ? readHeader(header) : null)),
   draft: z.unknown().transform((header) => readHeader(header)),
   unpublished: z.boolean().catch(false),
+  learnMenu: LearnMenuLinks.nullable().optional().catch(undefined),
 })
 
 const SiteRef = z.object({
@@ -806,7 +808,7 @@ export function cmsTools(client: Api | undefined) {
       )
       const link = <T extends Parameters<typeof headerLinkHref>[0]>(item: T) => ({
         ...item,
-        href: headerLinkHref(item),
+        href: headerLinkHref(item, view.learnMenu),
         newTab: opensNewTab(item),
       })
       const describe = (header: NonNullable<typeof view.published>) => ({
@@ -828,6 +830,7 @@ export function cmsTools(client: Api | undefined) {
           : 'Шапку ещё не публиковали: на сайте её нет. Её настраивают в админке, «Шапка и подвал»',
         // Черновик возвращаем по схеме Header: вычисленные подписи и href помешали бы сохранить его
         draft: view.draft,
+        learnMenuAvailable: Boolean(view.learnMenu),
         unpublishedDraft: view.unpublished,
         footer: footer.published && describeFooter(footer.published),
         footerDraft: describeFooter(footer.draft),
@@ -1317,7 +1320,7 @@ export function registerTools(server: McpServer, api: Api | undefined) {
     {
       title: 'Шапка и меню сайта',
       description:
-        'Шапка сайта, меню и подвал, как они на сайте сейчас: раскладка, пункты меню (страница и блок или внешняя ссылка, href, новая вкладка), кнопка, логотип, вид, свой вид (custom: ключ своего блока с местом header или footer и его поля; null — стандартный), подвал (вид, фон, свой текст, ссылка на согласие) и черновики. Чтобы не ломать ссылки меню правкой страниц. Перед save_header_draft прочитай draft: сохраняется шапка вместе с меню целиком. Черновик подвала отдельно — get_footer. Публикует и откатывает человек в админке.',
+        'Шапка сайта, меню и подвал: раскладка, пункты меню (страница и блок, внешняя ссылка или learn), вычисленный href, новая вкладка, кнопка, логотип, вид и черновики. learnMenuAvailable сообщает, доступен ли кабинет обучения. У сохранённых пунктов learn без кабинета нет href и они скрыты на сайте. Разделы подвала берут пункты из меню шапки. Свой вид — custom (ключ блока и поля; null — стандартный). Перед save_header_draft прочитай draft: сохраняется вся шапка. Черновик подвала отдельно — get_footer. Публикует и откатывает человек в админке.',
       inputSchema: SiteRef,
       annotations: { readOnlyHint: true },
     },
@@ -1353,7 +1356,7 @@ export function registerTools(server: McpServer, api: Api | undefined) {
     {
       title: 'Сохранить черновик шапки вместе с меню',
       description:
-        'Сохраняет только черновик шапки вместе с меню целиком. Перед правкой прочитай draft через get_header, чтобы сохранить правки человека. На сайт изменения уходят после публикации человеком в админке; снимает с сайта и возвращает из истории тоже человек. Нужно право токена «Черновики темы, шапки и подвала»: владелец включает его в Разработка → Доступ для ИИ или token:grant --design-draft on. Ошибки API с путями полей возвращаются по-русски.',
+        'Сохраняет весь черновик шапки вместе с меню. У пункта обучения укажи learn: home (кабинет), courses (каталог) или reference (справочник) вместо page, block и url. Кабинет доступен, если get_header вернул learnMenuAvailable. Перед правкой прочитай draft через get_header. Публикует, снимает с сайта и возвращает из истории человек в админке. Нужно право токена «Черновики темы, шапки и подвала»: Разработка → Доступ для ИИ или token:grant --design-draft on. Ошибки API с путями полей возвращаются по-русски.',
       inputSchema: SaveHeaderDraftInput,
       annotations: { idempotentHint: true },
     },

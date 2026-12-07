@@ -55,6 +55,7 @@ export function useDraftChrome(input: {
   const chrome = siteChrome({
     header: headerShown,
     footer: footerShown,
+    learnMenu: header.learnMenu,
     siteName: input.siteName,
     page: { slug: input.slug, content: input.content },
     pages: header.targets,

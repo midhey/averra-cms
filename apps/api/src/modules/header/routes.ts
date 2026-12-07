@@ -20,6 +20,7 @@ import type { SitePublisher } from '../../publish/queue'
 import { validate } from '../../validate'
 import { placeMediaIssues } from '../custom-blocks/place-media'
 import { placeDefinitions } from '../custom-blocks/repo'
+import { learnMenuForSite } from '../learn/landing'
 import { readStoredSettings } from '../settings/read'
 import { siteRevisionsRoutes } from '../site-revisions/routes'
 import { sitesRepo } from '../sites/repo'
@@ -29,6 +30,7 @@ const SiteParams = z.object({ siteId: Uuid() })
 
 type HeaderDeps = {
   db: Db
+  learnAppUrl?: string | undefined
   /** Сборка сайта на сервере после публикации шапки. Нет — публикация только меняет базу */
   publisher?: SitePublisher
   log: (message: string) => void
@@ -41,7 +43,7 @@ type HeaderDeps = {
  * владелец и администратор сайта. Токену с designDraft открыт черновик вместе с видом:
  * публикацию и возврат из истории решает человек, глядя на предпросмотр
  */
-export function headerRoutes({ db, publisher, log }: HeaderDeps) {
+export function headerRoutes({ db, learnAppUrl, publisher, log }: HeaderDeps) {
   const repo = headerRepo(db)
   const site = (permission: Parameters<typeof requireSite>[1]) => requireSite(db, permission)
   // Как публикация страницы: сбой постановки в очередь не отменяет изменение, а «Собрать заново»
@@ -107,7 +109,8 @@ export function headerRoutes({ db, publisher, log }: HeaderDeps) {
           c.var.actor.kind === 'user' && onSite
             ? headerContacts(readStoredSettings(found.settings).organization)
             : null
-        return c.json({ ...state, targets, contacts }, 200)
+        const learnMenu = await learnMenuForSite(db, siteId, learnAppUrl)
+        return c.json({ ...state, targets, contacts, learnMenu }, 200)
       })
 
       // Черновик: схема (раскладка, до 8 пунктов, только свои страницы и блоки или внешние
