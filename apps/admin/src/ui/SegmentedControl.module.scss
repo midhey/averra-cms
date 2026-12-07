@@ -49,24 +49,8 @@
   }
 }
 
-// Выключенный вариант («только просмотр»): подпись читаема, пунктир отличает от доступного
-.option:has(.input:disabled) {
-  color: var(--color-disabled-text);
-  cursor: not-allowed;
-}
-
-// Пунктир — только у видов с собственной рамкой; у дорожки рамки нет (иначе сегмент получил бы
-// толстую рамку по умолчанию), там пунктиром обведена вся дорожка
-.cards .option:has(.input:disabled),
-.icons .option:has(.input:disabled),
-.list .option:has(.input:disabled),
-.chips .option:has(.input:disabled) {
-  border-style: dashed;
-  border-color: var(--color-disabled-border);
-}
-
 .segments .options:has(.input:disabled) {
-  outline: ui.rem(1) dashed var(--color-disabled-border);
+  outline: ui.rem(1) solid var(--color-disabled-border);
   outline-offset: ui.rem(-1);
 }
 
@@ -395,6 +379,14 @@ $sketch-media-radius: ui.rem(3);
   @media (forced-colors: active) {
     border-color: Highlight;
   }
+}
+
+:is(.segments, .cards, .icons, .list, .chips) .option:has(.input:disabled) {
+  color: var(--color-disabled-text);
+  background: var(--color-disabled-surface);
+  border-color: var(--color-disabled-border);
+  box-shadow: none;
+  cursor: not-allowed;
 }
 
 // Карточки на всю ширину: пустые колонки схлопываются, три варианта делят строку поровну

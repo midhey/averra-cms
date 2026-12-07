@@ -92,15 +92,15 @@ test('«Только просмотр» помечен, выключенные �
     await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
     await expect(page.getByText('Только просмотр', { exact: true }).first()).toBeVisible()
     if (path !== '/theme') continue
-    // Выключенное поле не бледнеет и отличается пунктиром, а не только цветом
+    // Поля в режиме просмотра сохраняют контраст и сплошную рамку.
     const field = page.locator(
       'input:disabled:not([type=color], [type=radio], [type=checkbox]), select:disabled',
     )
     await expect(field.first()).toBeVisible()
     await expect(field.first()).toHaveCSS('opacity', '1')
-    await expect(field.first()).toHaveCSS('border-top-style', 'dashed')
+    await expect(field.first()).toHaveCSS('border-top-style', 'solid')
     // Палитра в режиме просмотра тоже не выглядит рабочей
     const picker = page.locator('input[type=color]:disabled').first()
-    await expect(picker).toHaveCSS('border-top-style', 'dashed')
+    await expect(picker).toHaveCSS('border-top-style', 'solid')
   }
 })

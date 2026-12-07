@@ -24,10 +24,11 @@ function mockSettings(initial: LearnCabinetSettings) {
     if (path === `/api/sites/${siteId}/learn/courses`)
       return Response.json([
         {
+          slug: 'photo',
           published: {
             title: 'Фотография',
             description: 'Свет и композиция',
-            modules: [],
+            modules: [{ id: 'basics', title: 'Основы света' }],
             exerciseSets: ['basic'],
           },
         },
@@ -47,15 +48,16 @@ it('выбирает, сохраняет и сбрасывает значок о
   const writes = mockSettings({ achievementIcons: { perfect: 'heart' }, home: { style: 'plain' } })
   const user = userEvent.setup()
   await renderWithRouter(<AchievementsScreen />)
-  const first = within(await screen.findByRole('group', { name: 'Первый шаг' }))
+  await user.click(await screen.findByRole('button', { name: 'Изменить: Первый шаг' }))
+  const first = within(await screen.findByRole('group', { name: 'Встроенный значок: Первый шаг' }))
   const flag = first.getByRole<HTMLInputElement>('radio', { name: 'Флаг' })
   const medal = first.getByRole<HTMLInputElement>('radio', { name: 'Медаль' })
   const save = screen.getByRole<HTMLButtonElement>('button', { name: 'Сохранить' })
-  const reset = screen.getByRole<HTMLButtonElement>('button', { name: 'По умолчанию: Первый шаг' })
+  const reset = () => screen.queryByRole('button', { name: 'По умолчанию: Первый шаг' })
   expect(screen.getByText('Завершить первый урок')).toBeTruthy()
   expect(flag.checked).toBe(true)
   expect(save.disabled).toBe(true)
-  expect(reset.disabled).toBe(true)
+  expect(reset()).toBeNull()
 
   await user.click(medal)
   expect(medal.checked).toBe(true)
@@ -66,13 +68,45 @@ it('выбирает, сохраняет и сбрасывает значок о
   expect(writes).toEqual([{ achievementIcons: { perfect: 'heart', 'first-lesson': 'medal' } }])
   expect(save.disabled).toBe(true)
 
-  await user.click(reset)
+  await user.click(screen.getByRole('button', { name: 'По умолчанию: Первый шаг' }))
   expect(flag.checked).toBe(true)
   await user.click(save)
   await screen.findByText('Настройки сохранены')
   expect(writes).toHaveLength(2)
   expect(writes[1]).toEqual({ achievementIcons: { perfect: 'heart' } })
-  expect(reset.disabled).toBe(true)
+  expect(reset()).toBeNull()
+})
+
+it('добавляет достижение, выбирает уровень и сохраняет ключ после переименования', async () => {
+  const writes = mockSettings({ achievementIcons: { perfect: 'heart' } })
+  const user = userEvent.setup()
+  await renderWithRouter(<AchievementsScreen />)
+  await user.click(await screen.findByRole('button', { name: 'Добавить достижение' }))
+  const title = screen.getByRole('textbox', { name: /^Название$/ })
+  await user.type(title, 'Управляю светом')
+  await user.type(screen.getByRole('textbox', { name: /^Описание$/ }), 'Пройти уровень')
+  await user.selectOptions(screen.getByRole('combobox', { name: 'Условие' }), 'level')
+  const course = screen.getByRole('combobox', { name: /^Курс$/ })
+  await screen.findByRole('option', { name: 'Фотография' })
+  await user.selectOptions(course, 'photo')
+  await user.selectOptions(screen.getByRole('combobox', { name: 'Уровень' }), 'basics')
+  await user.click(screen.getByRole('button', { name: 'Сохранить' }))
+  await screen.findByText('Настройки сохранены')
+  const first = writes[0]?.achievements?.custom[0]
+  expect(first).toMatchObject({
+    id: expect.stringMatching(/^custom-/),
+    title: 'Управляю светом',
+    condition: { type: 'level', slug: 'photo', key: 'basics' },
+  })
+  await user.clear(title)
+  await user.type(title, 'Фотограф')
+  await user.click(screen.getByRole('switch', { name: 'Показывать «Первый шаг»' }))
+  await user.click(screen.getByRole('button', { name: 'Сохранить' }))
+  await screen.findByText('Настройки сохранены')
+  expect(writes[1]?.achievements).toMatchObject({
+    builtIn: { 'first-lesson': { disabled: true } },
+    custom: [{ id: first?.id, title: 'Фотограф' }],
+  })
 })
 
 it('предпросмотр показывает курс, маркер и строгий вид, а сохранение меняет только главную', async () => {

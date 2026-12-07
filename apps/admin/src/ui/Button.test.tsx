@@ -63,7 +63,10 @@ describe('Button', () => {
       </>,
     )
     await user.click(screen.getByRole('button', { name: 'Да' }))
-    await user.click(screen.getByRole('button', { name: 'Нет' }))
+    const disabled = screen.getByRole('button', { name: 'Нет' })
+    expect(disabled.getAttribute('aria-disabled')).toBe('true')
+    expect(disabled.getAttribute('title')).toBe('Действие недоступно')
+    await user.click(disabled)
     expect(onClick).toHaveBeenCalledTimes(1)
   })
 })

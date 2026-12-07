@@ -88,33 +88,19 @@
   @include ui.focus-ring;
 }
 
-// Выключена: серая плоская заливка, пунктирная рамка и курсор «нельзя» — отличается формой, а не
-// только цветом. Текст остаётся читаемым (роль disabled-text), прозрачности нет.
-// Идёт действие (aria-busy) — не выключена: у неё спиннер и обычный вид
+// Плоская заливка и курсор показывают недоступность, а у выполняемого действия виден спиннер.
 .button:is(:disabled, [aria-disabled="true"]):not([aria-busy="true"]) {
   color: var(--color-disabled-text);
   cursor: not-allowed;
   background: var(--color-disabled-surface);
   border-color: var(--color-disabled-border);
-  border-style: dashed;
 }
 
-// У видов без рамки (ghost, danger) выключенная не получает коробку: иначе она выглядела бы
-// заметнее рабочих соседей, как нажатая. Фон и рамка прозрачны, признак — цвет disabled-text и
-// пунктирное подчёркивание подписи (у кнопки-иконки подписи нет, ей возвращается рамка, ниже)
+// Выключенное действие без рамки должно оставаться тише соседних кнопок.
 .ghost:is(:disabled, [aria-disabled="true"]):not([aria-busy="true"]),
 .danger:is(:disabled, [aria-disabled="true"]):not([aria-busy="true"]) {
   background: transparent;
   border-color: transparent;
-  text-decoration: underline dashed;
-  text-decoration-thickness: ui.rem(1);
-  text-underline-offset: ui.rem(3);
-}
-
-// У кнопки-иконки подчёркивать нечего: чтобы выключенная отличалась не только цветом значка,
-// у неё остаётся пунктирное кольцо видимой рамки (disabled-border, 3:1 к поверхности)
-.iconOnly:is(.ghost, .danger):is(:disabled, [aria-disabled="true"]):not([aria-busy="true"]) {
-  border-color: var(--color-disabled-border);
 }
 
 .small {

@@ -12,7 +12,8 @@ import { Link, useNavigate } from '@tanstack/react-router'
 import type { ReactNode } from 'react'
 import { messageOf } from '../errors'
 import { Button } from '../ui/Button'
-import { Card } from '../ui/Card'
+import { Card, cardClassName } from '../ui/Card'
+import { cx } from '../ui/cx'
 import { DataTable } from '../ui/DataTable'
 import { Select } from '../ui/Field'
 import { InlineAlert } from '../ui/InlineAlert'
@@ -339,24 +340,30 @@ function ContactGroup({
   const label = learnOverviewContactLabels[query.filter]
   const exportCsv = useMutation({ mutationFn: () => downloadStudentContacts(siteId, query) })
   return (
-    <Card padding="compact" className={styles.contactGroup}>
-      <Link to="/students" search={{ ...query, offset: 0 }} className={styles.contactLink}>
+    <div className={styles.contactGroup}>
+      <Link
+        to="/students"
+        search={{ ...query, offset: 0 }}
+        className={cx(cardClassName({ padding: 'compact', interactive: true }), styles.contactLink)}
+      >
         <strong>{number(total)}</strong>
         <span>{label}</span>
       </Link>
-      <Button
-        size="small"
-        variant="ghost"
-        icon="download"
-        aria-label={`Скачать CSV. ${label}`}
-        disabled={total === 0}
-        loading={exportCsv.isPending}
-        onClick={() => exportCsv.mutate()}
-      >
-        CSV
-      </Button>
+      {total > 0 && (
+        <Button
+          className={styles.contactCsv}
+          size="small"
+          variant="ghost"
+          icon="download"
+          aria-label={`Скачать CSV. ${label}`}
+          loading={exportCsv.isPending}
+          onClick={() => exportCsv.mutate()}
+        >
+          CSV
+        </Button>
+      )}
       {exportCsv.isError && <InlineAlert tone="danger">{messageOf(exportCsv.error)}</InlineAlert>}
-    </Card>
+    </div>
   )
 }
 

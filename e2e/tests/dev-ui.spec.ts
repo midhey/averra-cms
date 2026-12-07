@@ -250,19 +250,22 @@ test.describe('витрина компонентов', () => {
     expect(hover.bg).not.toBe(rest.bg)
     expect(hover.borderColor).not.toBe(rest.borderColor)
     expect(hover.border).toBeGreaterThanOrEqual(3)
-    // Выключенная отличается формой (пунктир), а не только цветом, и не прозрачна
+    // Заливка плоская, рамка сохраняет форму обычной кнопки.
     expect(rest.borderStyle).toBe('solid')
-    expect(disabled.borderStyle).toBe('dashed')
+    expect(disabled.borderStyle).toBe('solid')
+    expect(disabled.bg).not.toBe(rest.bg)
     expect(disabled.opacity).toBe('1')
+    const button = page.locator('#button-states tbody tr').nth(1).locator('td button').nth(3)
+    await expect(button).toHaveAttribute('aria-disabled', 'true')
+    await expect(button).toHaveAttribute('title', 'Действие недоступно')
+    await expect(button).toHaveCSS('cursor', 'not-allowed')
     // Фокус: кольцо видно
     await expect(
       page.locator('#button-states tbody tr').nth(1).locator('td button').nth(2),
     ).toHaveCSS('outline-style', 'solid')
   })
 
-  test('выключенная ghost и danger без коробки: фон и рамка прозрачны, подпись подчёркнута', async ({
-    page,
-  }) => {
+  test('выключенные ghost и danger сохраняют прозрачный фон и простой текст', async ({ page }) => {
     await page.goto('/dev/ui')
     await expect(page.getByRole('heading', { name: 'Ряд состояний кнопок' })).toBeVisible()
     for (const name of ['Ghost', 'Опасная']) {
@@ -274,7 +277,7 @@ test.describe('витрина компонентов', () => {
       })()`)) as { bg: string; border: string; line: string }
       expect(style.bg, name).toBe('rgba(0, 0, 0, 0)')
       expect(style.border, name).toBe('rgba(0, 0, 0, 0)')
-      expect(style.line, name).toBe('underline')
+      expect(style.line, name).toBe('none')
     }
   })
 
@@ -330,7 +333,7 @@ test.describe('витрина компонентов', () => {
       .getByRole('group', { name: 'Ширина (только просмотр)' })
       .locator('div')
       .first()
-    await expect(track).toHaveCSS('outline-style', 'dashed')
+    await expect(track).toHaveCSS('outline-style', 'solid')
     // Наведение на выключенный вариант ничего не меняет: он не выглядит рабочим
     const colorOf = () =>
       segment.evaluate((el) => el.ownerDocument.defaultView?.getComputedStyle(el).color)
@@ -342,36 +345,14 @@ test.describe('витрина компонентов', () => {
     expect(await colorOf()).toBe(before)
   })
 
-  test('выключенная кнопка-иконка отличается формой: видимое пунктирное кольцо', async ({
-    page,
-  }) => {
+  test('выключенная ghost-иконка объясняет состояние в подсказке', async ({ page }) => {
     await page.goto('/dev/ui')
     await expect(page.getByRole('heading', { name: 'Ряд состояний кнопок' })).toBeVisible()
-    // Код выполняется в браузере строкой: типов DOM у e2e нет
-    const ring = (await page.evaluate(`(() => {
-      const row = [...document.querySelectorAll('#button-states tbody tr')]
-        .find((tr) => tr.textContent.startsWith('Иконка ghost'))
-      const button = row.querySelectorAll('td button')[3]
-      const cs = getComputedStyle(button)
-      const channels = (c) => c.match(/[\\d.]+/g).slice(0, 4).map(Number)
-      const lum = (c) => {
-        const [r, g, b] = channels(c).map((v) => {
-          const x = v / 255
-          return x <= 0.03928 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4
-        })
-        return 0.2126 * r + 0.7152 * g + 0.0722 * b
-      }
-      let bg = button
-      while (bg && channels(getComputedStyle(bg).backgroundColor)[3] === 0) bg = bg.parentElement
-      const [hi, lo] = [lum(cs.borderTopColor), lum(getComputedStyle(bg).backgroundColor)].sort((x, y) => y - x)
-      return { style: cs.borderTopStyle, alpha: channels(cs.borderTopColor)[3] ?? 1, contrast: (hi + 0.05) / (lo + 0.05), label: button.getAttribute('aria-label') }
-    })()`)) as { style: string; alpha: number; contrast: number; label: string }
-    expect(ring.style).toBe('dashed')
-    // Рамка не прозрачна и заметна на фоне вокруг (WCAG 1.4.11)
-    expect(ring.alpha).toBeGreaterThan(0)
-    expect(ring.contrast).toBeGreaterThanOrEqual(3)
-    // Подпись для человека и диктора — по-русски
-    expect(ring.label).toBe('Иконка ghost: выключена')
+    const button = page.getByRole('button', { name: 'Иконка ghost: выключена' })
+    await expect(button).toHaveAttribute('aria-disabled', 'true')
+    await expect(button).toHaveAttribute('title', /действие недоступно/)
+    await expect(button).toHaveCSS('border-top-color', 'rgba(0, 0, 0, 0)')
+    await expect(button).toHaveCSS('cursor', 'not-allowed')
   })
 
   test('точку «требует внимания» отличает форма: ромб', async ({ page }) => {

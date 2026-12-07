@@ -130,7 +130,6 @@
 .input:disabled + .track {
   background: var(--color-disabled-surface);
   border-color: var(--color-disabled-border);
-  border-style: dashed;
 
   .thumb {
     color: var(--color-disabled-surface);

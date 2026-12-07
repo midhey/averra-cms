@@ -96,9 +96,11 @@
   }
 }
 
-// Не начнётся: операция кончилась раньше. Отличие — пунктир и слова, не только цвет
+// Подпись шага объясняет, что операция закончилась раньше.
 .skipped .marker {
-  border-style: dashed;
+  color: var(--color-disabled-text);
+  background: var(--color-disabled-surface);
+  border-color: var(--color-disabled-border);
 }
 
 // Идёт — кольцо крутится; без анимации (настройка системы) — просто кольцо

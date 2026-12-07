@@ -571,10 +571,9 @@ button.practiceNext {
 }
 
 .exercise button:disabled {
-  border-style: dashed;
   color: var(--color-muted);
   background: var(--color-background);
-  cursor: default;
+  cursor: not-allowed;
 }
 
 .exercise textarea {

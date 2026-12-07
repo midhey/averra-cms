@@ -31,18 +31,23 @@ export function Button({
   loading = false,
   icon,
   type = 'button',
+  disabled,
+  title,
   className,
   onClick,
   children,
   ...rest
 }: ButtonProps) {
+  const unavailable = disabled || rest['aria-disabled'] === true || rest['aria-disabled'] === 'true'
   return (
     <button
       {...rest}
       type={type}
+      disabled={disabled}
+      title={title ?? (unavailable && !loading ? 'Действие недоступно' : undefined)}
       className={cx(buttonClassName({ variant, size }), className)}
       aria-busy={loading || undefined}
-      aria-disabled={loading || rest['aria-disabled'] || undefined}
+      aria-disabled={loading || unavailable || undefined}
       onClick={(event) => {
         if (loading) {
           event.preventDefault()
@@ -93,6 +98,8 @@ export function IconButton({
   variant = 'ghost',
   size,
   type = 'button',
+  disabled,
+  title,
   className,
   badge,
   ...rest
@@ -100,8 +107,10 @@ export function IconButton({
   return (
     <button
       type={type}
+      disabled={disabled}
+      aria-disabled={disabled || undefined}
       aria-label={label}
-      title={label}
+      title={title ?? (disabled ? `${label} · действие недоступно` : label)}
       className={cx(
         iconButtonClassName({ variant, size }),
         badge ? styles.withBadge : undefined,

@@ -118,7 +118,6 @@
     cursor: not-allowed;
     background: var(--color-disabled-surface);
     border-color: var(--color-disabled-border);
-    border-style: dashed;
 
     // Chrome сам делает выключенный select прозрачным (0,7): без этого подпись бледнее 4,5:1
     opacity: 1;
