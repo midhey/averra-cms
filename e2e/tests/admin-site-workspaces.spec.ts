@@ -4,6 +4,7 @@ import { expect, mediaScreen, sites, test } from './fixtures'
 
 const seo = [
   ['Поиск и соцсети', '/seo'],
+  ['Разметка для поиска', '/seo/markup'],
   ['Аналитика', '/seo/analytics'],
   ['Организация', '/seo/organization'],
   ['Редиректы', '/seo/redirects'],
