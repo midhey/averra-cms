@@ -8,6 +8,44 @@ separateClientIps()
 
 test.use({ storageState: { cookies: [], origins: [] } })
 
+test.describe('Раскладка списка учеников', () => {
+  test.use({ storageState: fileURLToPath(ownerStateFile) })
+
+  test('на широком экране видны все столбцы, на телефоне строки становятся карточками', async ({
+    page,
+  }, info) => {
+    const email = 'overview-expiring@e2e.test'
+    await page.setViewportSize({ width: 1440, height: 960 })
+    await page.goto(`/students?q=${email}`)
+    const list = page.getByRole('group', { name: 'Список учеников', exact: true })
+    const row = list.getByRole('row').filter({ hasText: email })
+    const link = row.getByRole('link', { name: new RegExp(email) })
+    const access = row.getByRole('cell').nth(1).locator('[title]')
+    const card = page.getByRole('complementary', { name: 'Ученик с истекающим доступом' })
+
+    for (const width of [1440, 1920, 375]) {
+      const mobile = width === 375
+      await page.setViewportSize({ width, height: mobile ? 812 : 960 })
+      await expect(link).toBeVisible()
+      await expect(row).toHaveCSS('display', mobile ? 'flex' : 'table-row')
+      expect(await list.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0)
+      await expect(access).toHaveCSS('white-space', 'nowrap')
+      await expect(access).toHaveCSS('text-overflow', 'ellipsis')
+      await expect(access).toHaveAttribute('title', /до /)
+      if (!mobile) {
+        await expect(link).toHaveAttribute('aria-current', /true|page/)
+        await expect(row).toHaveCSS('box-shadow', 'none')
+        await expect(card.getByRole('form', { name: 'Открыть доступ' })).toBeVisible()
+      }
+      await page.screenshot({ path: info.outputPath(`students-${width}.png`), fullPage: true })
+    }
+    await link.click()
+    await expect(page.getByRole('link', { name: 'К списку учеников' })).toBeVisible()
+    await expect(card.getByRole('form', { name: 'Открыть доступ' })).toBeVisible()
+    await page.screenshot({ path: info.outputPath('student-375.png'), fullPage: true })
+  })
+})
+
 test.describe('Состав урока в админке', () => {
   test.use({ storageState: fileURLToPath(ownerStateFile) })
 

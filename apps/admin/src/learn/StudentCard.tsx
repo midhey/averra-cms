@@ -234,17 +234,18 @@ export function StudentCard({
           )}
           {Boolean(catalog.data?.length) && (
             <form
-              aria-label="Открыть доступ"
+              aria-labelledby={`${id}-grant`}
+              className={styles.grantForm}
               onSubmit={(event) => {
                 event.preventDefault()
-                if (grant) {
+                if (grant && !pending) {
                   setConfirmation(undefined)
                   give.mutate()
                 }
               }}
             >
-              <fieldset className={styles.grantForm} disabled={pending}>
-                <legend>Открыть доступ</legend>
+              <h4 id={`${id}-grant`}>Открыть доступ</h4>
+              <fieldset className={styles.grantFields} disabled={pending}>
                 <StudentAccessFields
                   catalog={catalog.data ?? []}
                   choice={choice}
@@ -296,13 +297,18 @@ function StudentProgress({ data, id }: { data: StudentDetail; id: string }) {
             course.placement && `Тест уровня ${course.placement.level}`,
           ].filter(Boolean)
           return (
-            <li className={styles.grant} key={course.slug}>
+            <li className={styles.courseRow} key={course.slug}>
               <div className={styles.courseProgress}>
                 <strong>{course.title}</strong>
                 <span>{`${course.passed}\u00a0из\u00a0${course.total}`}</span>
               </div>
               {course.total > 0 && (
-                <progress aria-label={course.title} max={course.total} value={course.passed} />
+                <progress
+                  className={styles.progressMeter}
+                  aria-label={course.title}
+                  max={course.total}
+                  value={course.passed}
+                />
               )}
               {facts.length > 0 ? (
                 <p className={styles.muted}>{facts.join(' · ')}</p>

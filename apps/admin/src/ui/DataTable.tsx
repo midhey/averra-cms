@@ -81,6 +81,7 @@ const labelOf = <Row,>(column: Column<Row>) =>
   column.label ?? (typeof column.header === 'string' ? column.header : undefined)
 
 type DataTableProps<Row> = {
+  className?: string
   /** Что в таблице: подпись таблицы и области прокрутки для диктора */
   caption: string
   /** Показать подпись над таблицей; по умолчанию её видит только диктор (рядом есть заголовок) */
@@ -110,6 +111,7 @@ type DataTableProps<Row> = {
  * листать стрелками. На телефоне строка — карточка: название, затем «подпись: значение» и действия
  */
 export function DataTable<Row>({
+  className,
   caption,
   showCaption = false,
   columns,
@@ -122,14 +124,14 @@ export function DataTable<Row>({
   compact = false,
 }: DataTableProps<Row>) {
   const [scrollerRef, more] = useMoreAtEnd(!(rows.length === 0 && empty))
-  if (rows.length === 0 && empty) return <div className={styles.frame}>{empty}</div>
+  if (rows.length === 0 && empty) return <div className={cx(styles.frame, className)}>{empty}</div>
   return (
     // Группа, а не region: таблица стоит в разделе экрана с тем же именем, и два ориентира
     // «Страницы» подряд диктору только мешали бы. Подпись нужна: область в порядке Tab
     // biome-ignore lint/a11y/useSemanticElements: fieldset — для полей формы, здесь область прокрутки таблицы
     <div
       role="group"
-      className={cx(styles.frame, styles.scroller)}
+      className={cx(styles.frame, styles.scroller, className)}
       aria-label={caption}
       ref={scrollerRef}
       data-more={more || undefined}

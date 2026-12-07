@@ -57,6 +57,7 @@ function columnsFor(
     {
       key: 'progress',
       header: 'Прогресс',
+      width: '25%',
       cell: ({ progress, invited }) =>
         invited ? (
           <span className={styles.muted}>Ещё не входил</span>
@@ -64,6 +65,7 @@ function columnsFor(
           <>
             <div className={styles.progressLine}>
               <progress
+                className={styles.progressMeter}
                 aria-label="Доля пройденных уроков"
                 value={progress.passed}
                 max={Math.max(progress.total, 1)}
@@ -82,21 +84,20 @@ function columnsFor(
     {
       key: 'access',
       header: 'Доступ',
+      width: '29%',
       cell: ({ access, invited, extraGrants }) => {
         const prefix = invited ? 'Приглашён' : ''
         const expiry = access?.expiresAt ? `до ${studentDate(access.expiresAt)}` : 'бессрочно'
         const label = access
           ? [prefix, studentAccessTitle(access), expiry].filter(Boolean).join(' · ')
           : prefix || 'Только бесплатное'
+        const text = extraGrants > 0 ? `${label} +${extraGrants}` : label
         return (
           <StatusPill
             className={styles.accessPill}
             tone={invited ? 'warning' : access ? 'success' : 'neutral'}
           >
-            <span>
-              {label}
-              {extraGrants > 0 && ` +${extraGrants}`}
-            </span>
+            <span title={text}>{text}</span>
           </StatusPill>
         )
       },
@@ -104,6 +105,7 @@ function columnsFor(
     {
       key: 'visit',
       header: 'Был в кабинете',
+      width: '8rem',
       muted: true,
       cell: ({ lastSeenAt }) => (lastSeenAt ? <RelativeTime iso={lastSeenAt} /> : '—'),
     },
@@ -225,13 +227,15 @@ export function StudentsScreen({ studentId, search }: Props = {}) {
             ) : (
               <>
                 <DataTable
+                  className={styles.tableFrame}
                   caption="Список учеников"
                   columns={columnsFor(selected, filters)}
                   rows={list.data.items}
                   rowKey={(student) => student.id}
                   currentRowKey={selected}
                   compact
-                  minWidth="40rem"
+                  layout="fixed"
+                  minWidth="0"
                   empty={
                     <EmptyState
                       icon="user"

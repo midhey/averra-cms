@@ -1,10 +1,10 @@
 @use "@averra/ui" as ui;
 
 .workspace {
-  --split-list-grow: 2;
-  --split-list-basis: #{ui.rem(400)};
-  --split-detail-grow: 3;
-  --split-detail-basis: #{ui.rem(540)};
+  --split-list-grow: 3;
+  --split-list-basis: #{ui.rem(640)};
+  --split-detail-grow: 2;
+  --split-detail-basis: #{ui.rem(352)};
 }
 
 .list,
@@ -52,19 +52,28 @@
 }
 
 .studentLink {
-  display: inline-grid;
-
-  // Почта переносится только если целиком не влезает: иначе «anna@demo.te / st» при широкой таблице
-  overflow-wrap: break-word;
-
-  &[aria-current] {
-    text-decoration: underline;
-  }
+  display: grid;
+  overflow-wrap: anywhere;
 }
 
 .accessPill {
-  overflow-wrap: anywhere;
-  white-space: normal;
+  min-inline-size: 0;
+  white-space: nowrap;
+
+  > span:last-child {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+}
+
+.list .tableFrame {
+  background: var(--color-surface);
+
+  tr[data-current] { box-shadow: none; }
+
+  @include ui.breakpoint-down(small) {
+    td[data-label="Доступ"] { flex-basis: 100%; }
+  }
 }
 
 .emptyText {
@@ -78,14 +87,29 @@
   flex-wrap: wrap;
   gap: var(--space-2);
   align-items: center;
-  min-width: ui.rem(110);
   font-size: var(--font-size-caption);
 
-  progress {
+  .progressMeter {
     flex: 1 1 ui.rem(50);
     width: ui.rem(65);
-    height: ui.rem(8);
-    accent-color: var(--color-action);
+  }
+}
+
+.progressMeter {
+  inline-size: 100%;
+  block-size: ui.rem(8);
+  accent-color: var(--color-action);
+
+  @media (forced-colors: none) {
+    overflow: hidden;
+    appearance: none;
+    border: 0;
+    border-radius: var(--radius-pill);
+    background: var(--color-surface-muted);
+
+    &::-webkit-progress-bar { background: var(--color-surface-muted); }
+    &::-webkit-progress-value { background: var(--color-action); }
+    &::-moz-progress-bar { background: var(--color-action); }
   }
 }
 
@@ -188,20 +212,22 @@
 }
 
 .formFields,
-.grantForm {
+.grantForm,
+.grantFields {
   display: grid;
   gap: var(--space-3);
 }
 
 .grantForm {
-  padding: var(--space-3);
-  border: ui.rem(1) solid var(--color-border);
-  border-radius: var(--radius-control);
+  padding-block-start: var(--space-3);
+  border-block-start: ui.rem(1) solid var(--color-border-subtle);
+}
 
-  legend {
-    padding-inline: var(--space-1);
-    font-weight: var(--font-weight-semibold);
-  }
+.grantFields {
+  min-inline-size: 0;
+  padding: 0;
+  margin: 0;
+  border: 0;
 
   > button {
     justify-self: start;
@@ -235,12 +261,15 @@
   gap: var(--space-1) var(--space-2);
   align-items: baseline;
   justify-content: space-between;
+}
 
-  + progress {
-    inline-size: 100%;
-    block-size: ui.rem(8);
-    accent-color: var(--color-action);
-  }
+.courseRow {
+  display: grid;
+  gap: var(--space-2);
+  padding: var(--space-2);
+  background: var(--color-surface);
+  border: ui.rem(1) solid var(--color-border-subtle);
+  border-radius: var(--radius-control);
 }
 
 .recent > li {
