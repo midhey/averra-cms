@@ -60,7 +60,15 @@ sidebar:
 Под кнопкой виден юнит. Доступ к закрытому уроку проверяет кабинет. Если у курса есть свои
 опубликованные статьи, кабинет показывает ссылку на его раздел справочника.
 
-[Импорт EnglishBook](/averra-cms/learn/import/) переносит статьи в основной курс с исходными
-названиями и сохраняет ссылки из обоих курсов. На действующей установке маршруты подключаются
-штатным обновлением образов API и web. Чтобы наполнить справочник из EnglishBook, запустите
-импорт из актуальной копии `content/`.
+## Добавить справочник на установку, где курс уже есть
+
+Скопируйте папку статей из актуальной копии EnglishBook в контейнер API:
+
+```sh
+docker compose exec -T api mkdir -p /tmp/englishbook-reference/content/grammar
+docker compose cp /путь/к/englishbook/content/grammar/. api:/tmp/englishbook-reference/content/grammar
+docker compose exec -T api node dist/server/learn-import.js --from /tmp/englishbook-reference --only reference
+```
+
+Команда публикует статьи в существующем курсе `english`. Правки уроков, теста и доступа
+сохраняются. Подробности о режимах работы есть в [описании импорта](/averra-cms/learn/import/).

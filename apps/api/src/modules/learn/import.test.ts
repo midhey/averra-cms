@@ -3,22 +3,30 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import type { ParseArgsOptionsConfig } from 'node:util'
 import { defaultTheme, LearnLevel, legacyTheme } from '@averra/schema'
 import { asc, count, eq } from 'drizzle-orm'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { createDb } from '../../db/client'
 import { migrateDb } from '../../db/migrate'
 import {
+  learnAccess,
   learnCourses,
   learnLessons,
   learnPlacement,
   learnReferenceArticles,
   learnRevisions,
+  learnStudents,
   learnUnits,
   sites,
 } from '../../db/schema'
-import { englishBookArticleCount, englishBookLessonCounts, loadEnglishBook } from './english-book'
-import { importLearnCourses } from './import'
+import {
+  englishBookArticleCount,
+  englishBookLessonCounts,
+  loadEnglishBook,
+  loadEnglishBookReference,
+} from './english-book'
+import { importLearnCourses, importLearnReference } from './import'
 
 const englishBook = fileURLToPath(new URL('../../../../../../englishbook/', import.meta.url))
 const placementQuestion = {
@@ -133,6 +141,96 @@ async function createSite(db: ReturnType<typeof createDb>['db']) {
 }
 
 describe('импорт EnglishBook', () => {
+  it('в режиме справочника обновляет только статьи, включая повторный импорт', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'averra-learn-'))
+    const reference = join(root, 'reference')
+    const { db, close } = createDb()
+    try {
+      const siteId = await createSite(db)
+      await createSource(root)
+      await writeSource(reference, 'grammar/to-be.ts', {
+        ...sourceArticle,
+        title: 'Обновлённое правило',
+        related: ['new-topic'],
+      })
+      await writeSource(reference, 'grammar/new-topic.ts', {
+        ...sourceArticle,
+        slug: 'new-topic',
+        related: [],
+      })
+      const articles = await loadEnglishBookReference(reference)
+      await expect(importLearnReference(db, siteId, articles)).rejects.toThrow(
+        'нет курса «english»',
+      )
+      await importLearnCourses(db, siteId, await loadEnglishBook(root))
+      const [course] = await db.select().from(learnCourses).where(eq(learnCourses.slug, 'english'))
+      const [lesson] = await db.select().from(learnLessons).where(eq(learnLessons.key, 'a1-u1-l1'))
+      const [student] = await db
+        .insert(learnStudents)
+        .values({
+          siteId,
+          email: 'student@example.org',
+          name: 'Ученик',
+          consentAt: new Date(),
+          consentText: 'Согласие ученика',
+          consentPolicyUrl: '/privacy',
+        })
+        .returning()
+      if (!course || !lesson || !student) throw new Error('Не подготовлены данные для теста')
+      await db
+        .update(learnLessons)
+        .set({ draft: { ...lesson.draft, title: 'Черновик владельца' }, draftAccess: 'locked' })
+        .where(eq(learnLessons.id, lesson.id))
+      await db.insert(learnAccess).values({ studentId: student.id, courseId: course.id })
+      const snapshot = () =>
+        Promise.all([
+          db.select().from(learnCourses).orderBy(asc(learnCourses.id)),
+          db.select().from(learnLessons).orderBy(asc(learnLessons.id)),
+          db.select().from(learnRevisions).orderBy(asc(learnRevisions.id)),
+          db.select().from(learnUnits).orderBy(asc(learnUnits.id)),
+          db.select().from(learnPlacement).orderBy(asc(learnPlacement.courseId)),
+          db.select().from(learnAccess).orderBy(asc(learnAccess.id)),
+        ])
+      const before = await snapshot()
+      const readArticle = (key: string) =>
+        db.select().from(learnReferenceArticles).where(eq(learnReferenceArticles.key, key))
+      const [oldArticle] = await readArticle('to-be')
+      vi.doMock('../../cli/common', async (load) => {
+        const common = await load<typeof import('../../cli/common')>()
+        return {
+          ...common,
+          args: (options: ParseArgsOptionsConfig, usage: string) =>
+            common.args(options, usage, ['--from', reference, '--only', 'reference']),
+          openDb: async () => ({ db, close: async () => {} }),
+          run: (task: () => Promise<void>) => task(),
+        }
+      })
+      try {
+        await import('../../cli/learn-import')
+      } finally {
+        vi.doUnmock('../../cli/common')
+      }
+      expect(await snapshot()).toEqual(before)
+      const updated = await readArticle('to-be')
+      expect(updated).toMatchObject([
+        {
+          id: oldArticle?.id,
+          courseId: course.id,
+          version: 2,
+          published: { title: 'Обновлённое правило' },
+        },
+      ])
+      expect(await readArticle('new-topic')).toMatchObject([
+        { courseId: course.id, version: 1, published: { title: sourceArticle.title } },
+      ])
+      await importLearnReference(db, siteId, articles)
+      expect(await readArticle('to-be')).toEqual(updated)
+    } finally {
+      await close()
+      await rm(root, { recursive: true, force: true })
+    }
+  })
+
   it('переносит исходники TS, публикует, сохраняет ключи и историю при повторе', async () => {
     const root = await mkdtemp(join(tmpdir(), 'averra-learn-'))
     const { db, close } = createDb()

@@ -79,9 +79,13 @@ async function readModules<T extends z.ZodType>(
   return Promise.all(names.map((name) => readModule(join(dir, name), schema)))
 }
 
-function checkReferenceLinks(articles: LearnReferenceArticle[], courses: LearnCourse[]) {
-  // Старые выгрузки без папки справочника по-прежнему можно импортировать.
-  if (articles.length === 0) return
+export async function loadEnglishBookReference(from: string, optional = false) {
+  const articles = await readModules(
+    resolve(from, 'content', 'grammar'),
+    /^[a-z0-9-]+\.ts$/,
+    LearnReferenceArticle,
+    optional,
+  )
   const keys = new Set(articles.map(({ slug }) => slug))
   if (keys.size !== articles.length) throw new Error('Ключи статей EnglishBook повторяются')
   for (const { slug, related } of articles) {
@@ -89,6 +93,13 @@ function checkReferenceLinks(articles: LearnReferenceArticle[], courses: LearnCo
       if (!keys.has(key)) throw new Error(`В статье ${slug} указана неизвестная тема ${key}`)
     }
   }
+  return articles
+}
+
+function checkLessonReferences(articles: LearnReferenceArticle[], courses: LearnCourse[]) {
+  // Старые выгрузки без папки справочника по-прежнему можно импортировать.
+  if (articles.length === 0) return
+  const keys = new Set(articles.map(({ slug }) => slug))
   for (const course of courses) {
     for (const unit of course.units) {
       for (const {
@@ -225,12 +236,7 @@ export async function loadEnglishBook(from: string, allFree = false): Promise<Le
     },
     itDir,
   )
-  const articles = await readModules(
-    join(content, 'grammar'),
-    /^[a-z0-9-]+\.ts$/,
-    LearnReferenceArticle,
-    true,
-  )
-  checkReferenceLinks(articles, [english, it])
+  const articles = await loadEnglishBookReference(from, true)
+  checkLessonReferences(articles, [english, it])
   return [{ ...english, placement, articles }, it]
 }

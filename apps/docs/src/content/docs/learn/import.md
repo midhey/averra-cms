@@ -45,6 +45,22 @@ PostgreSQL позволяет запустить команду при рабо�
 импортировать курсы при выключенном Learn. После включения [маршруты Learn](/averra-cms/learn/)
 начнут отдавать опубликованные данные.
 
+## Добавить справочник на установку, где курс уже есть
+
+Чтобы перенести только статьи, достаточно папки `content/grammar` из EnglishBook. На сервере
+скопируйте её в контейнер API и запустите импорт в режиме `--only reference`:
+
+```sh
+docker compose exec -T api mkdir -p /tmp/englishbook-reference/content/grammar
+docker compose cp /путь/к/englishbook/content/grammar/. api:/tmp/englishbook-reference/content/grammar
+docker compose exec -T api node dist/server/learn-import.js --from /tmp/englishbook-reference --only reference
+```
+
+Новые статьи публикуются сразу, существующие обновляются по ключу. Команда ищет курс
+`english` на сайте установки и сообщает об ошибке, если его нет. Этот режим сохраняет
+черновики, публикации и доступ к курсам, юнитам и урокам, а также банк теста. В разработке
+используйте `pnpm learn:import --from ../englishbook --only reference`.
+
 ## Повторный импорт
 
 Команда проверяет данные схемами и в одной транзакции обновляет черновики и публикации по

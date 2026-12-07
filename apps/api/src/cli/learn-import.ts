@@ -5,26 +5,65 @@ import {
   englishBookArticleCount,
   englishBookLessonCounts,
   loadEnglishBook,
+  loadEnglishBookReference,
 } from '../modules/learn/english-book'
-import { importLearnCourses } from '../modules/learn/import'
+import { importLearnCourses, importLearnReference } from '../modules/learn/import'
 import { args, CliError, openDb, resolveSite, run } from './common'
 
+function cliError(message: string) {
+  return (error: unknown): never => {
+    throw new CliError(`${message} ${error instanceof Error ? error.message : String(error)}`)
+  }
+}
+
+function checkArticleCount(count: number) {
+  if (count !== englishBookArticleCount)
+    console.warn(
+      `Число статей ${englishBookSlugs.main} отличается от контрольного числа ${englishBookArticleCount}`,
+    )
+}
+
 await run(async () => {
-  const { from, 'all-free': allFree } = args(
+  const {
+    from,
+    'all-free': allFree,
+    only,
+  } = args(
     {
       from: { type: 'string' },
       'all-free': { type: 'boolean' },
+      only: { type: 'string' },
     },
-    'pnpm learn:import --from <папка EnglishBook> [--all-free]',
+    'pnpm learn:import --from <папка EnglishBook> [--all-free | --only reference]',
   )
   if (!from?.trim()) throw new CliError('Укажите --from <папка EnglishBook>')
 
+  if (only !== undefined && only !== 'reference')
+    throw new CliError('Поддерживаемое значение флага — --only reference')
+  if (only === 'reference' && allFree)
+    throw new CliError('Используйте --only reference без --all-free')
+
   const source = resolve(invocationDirectory(), from)
-  const courses = await loadEnglishBook(source, allFree).catch((error: unknown) => {
-    throw new CliError(
-      `Не удалось прочитать EnglishBook. ${error instanceof Error ? error.message : String(error)}`,
-    )
-  })
+  const readError = cliError('Не удалось прочитать EnglishBook.')
+  if (only === 'reference') {
+    const articles = await loadEnglishBookReference(source).catch(readError)
+    const { db, close } = await openDb()
+    try {
+      const site = await resolveSite(db, undefined)
+      const count = await importLearnReference(db, site.id, articles).catch(
+        cliError('Не удалось импортировать справочник.'),
+      )
+      console.log(
+        `Сайт «${site.name}», курс ${englishBookSlugs.main}: импортировано статей — ${count}`,
+      )
+      checkArticleCount(count)
+    } finally {
+      await close()
+    }
+    return
+  }
+
+  const courses = await loadEnglishBook(source, allFree).catch(readError)
   const { db, close } = await openDb()
   try {
     const site = await resolveSite(db, undefined)
@@ -37,10 +76,7 @@ await run(async () => {
       )
       if (lessons !== expected)
         console.warn(`Число уроков ${slug} отличается от контрольной суммы EnglishBook`)
-      if (slug === englishBookSlugs.main && articles !== englishBookArticleCount)
-        console.warn(
-          `Число статей ${slug} отличается от контрольного числа ${englishBookArticleCount}`,
-        )
+      if (slug === englishBookSlugs.main) checkArticleCount(articles)
     }
   } finally {
     await close()

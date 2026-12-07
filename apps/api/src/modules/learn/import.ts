@@ -1,16 +1,18 @@
 import { isDeepStrictEqual } from 'node:util'
-import type {
-  LearnCourse,
-  LearnLesson,
-  LearnPlacementBank,
-  LearnReferenceArticle,
-  LearnUnit,
+import {
+  englishBookSlugs,
+  type LearnCourse,
+  type LearnLesson,
+  type LearnPlacementBank,
+  type LearnReferenceArticle,
+  type LearnUnit,
 } from '@averra/schema'
 import { and, eq } from 'drizzle-orm'
 import type { Db } from '../../db/client'
 import { learnCourses, learnLessons, learnPlacement, learnUnits, sites } from '../../db/schema'
 import { recordLearnRevision, recordLearnUnitRevision } from './authoring-repo'
 import { importReferenceArticles } from './reference-repo'
+import { courseIs } from './repo'
 
 export type LearnImportCourse = LearnCourse & {
   placement?: LearnPlacementBank
@@ -165,19 +167,42 @@ async function savePlacement(tx: Tx, courseId: string, questions: LearnPlacement
     .onConflictDoUpdate({ target: learnPlacement.courseId, set: snapshot })
 }
 
+async function lockImportSite(tx: Tx, siteId: string) {
+  // Импорты в один сайт должны получить последовательные версии и целые снимки.
+  const [site] = await tx
+    .select({ id: sites.id })
+    .from(sites)
+    .where(eq(sites.id, siteId))
+    .for('update')
+  if (!site) throw new Error('Сайт для импорта не найден')
+}
+
+export async function importLearnReference(
+  db: Db,
+  siteId: string,
+  articles: readonly LearnReferenceArticle[],
+) {
+  return db.transaction(async (tx) => {
+    await lockImportSite(tx, siteId)
+    const [course] = await tx
+      .select({ id: learnCourses.id })
+      .from(learnCourses)
+      .where(courseIs(siteId, englishBookSlugs.main))
+      .for('update')
+    if (!course)
+      throw new Error('На сайте нет курса «english». Сначала создайте или импортируйте курс.')
+    await importReferenceArticles(tx, siteId, course.id, articles)
+    return articles.length
+  })
+}
+
 export async function importLearnCourses(
   db: Db,
   siteId: string,
   courses: readonly LearnImportCourse[],
 ) {
   return db.transaction(async (tx) => {
-    // Два импорта в один сайт должны получить последовательные версии и целые снимки.
-    const [site] = await tx
-      .select({ id: sites.id })
-      .from(sites)
-      .where(eq(sites.id, siteId))
-      .for('update')
-    if (!site) throw new Error('Сайт для импорта не найден')
+    await lockImportSite(tx, siteId)
 
     const stats = []
     for (const [position, course] of courses.entries()) {
