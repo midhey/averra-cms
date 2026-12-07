@@ -1,5 +1,5 @@
 import { learnAudioUrl } from '@averra/schema'
-import { urls } from '../urls'
+import { e2eVersion, urls } from '../urls'
 import { confirmDialog, expect, sites, test } from './fixtures'
 
 test('владелец подключает компьютер, а кабинет проигрывает загруженную запись', async ({
@@ -31,10 +31,18 @@ test('владелец подключает компьютер, а кабине�
     const dialog = page.getByRole('dialog', { name: 'Подключить компьютер' })
     const code = await dialog.getByLabel('Код привязки').inputValue()
     expect(code).toMatch(/^[2-9A-HJ-NP-Z]{4}-[2-9A-HJ-NP-Z]{4}$/)
-    await expect(dialog.getByLabel('Команда для компьютера')).toHaveValue(
-      `npx averra-voice connect ${urls.admin} --code ${code}`,
+    await expect(dialog.getByLabel('Шаг 1. Скачать файл')).toHaveValue(
+      `irm ${urls.admin}/api/learn/audio/connector.mjs -OutFile averra-voice.mjs`,
+    )
+    await expect(dialog.getByLabel('Шаг 2. Подключить компьютер')).toHaveValue(
+      `node averra-voice.mjs connect ${urls.admin} --code ${code}`,
     )
     await dialog.getByRole('button', { name: 'Закрыть', exact: true }).last().click()
+
+    const connector = await request.get(`${urls.admin}/api/learn/audio/connector.mjs`)
+    expect(connector.status()).toBe(200)
+    expect(connector.headers()['content-disposition']).toContain('averra-voice.mjs')
+    expect((await connector.text()).startsWith(`// Averra ${e2eVersion}\n`)).toBe(true)
 
     const pair = await request.post(`${urls.api}/api/learn/audio/pair`, {
       data: { code, name: 'E2E' },

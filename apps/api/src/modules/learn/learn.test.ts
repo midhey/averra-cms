@@ -688,6 +688,7 @@ describe('чтение Learn', () => {
       `${publicCourses}/english/placement`,
       '/api/learn/app/me/state',
       '/api/learn/app/me/access',
+      '/api/learn/audio/connector.mjs',
       `/api/learn/app/audio/${'a'.repeat(64)}`,
       adminCourses(api.demoSiteId),
       adminSettings(api.demoSiteId),

@@ -100,6 +100,7 @@ export async function createTestApi({
   // Адрес опубликованного сайта (SITE_URL) для GET /api/site
   siteUrl,
   learnEnabled,
+  learnVoiceConnector,
   paymentProvider,
   learnAppUrl = `${testOrigins.learn}/`,
   // Страница 404 текущей версии сайта на сервере (fallback домена сайта)
@@ -116,6 +117,7 @@ export async function createTestApi({
   ogCards?: OgCardRenderers
   siteUrl?: string
   learnEnabled?: boolean
+  learnVoiceConnector?: string
   paymentProvider?: import('./payments/provider').PaymentProvider
   learnAppUrl?: string
   notFoundPage?: () => Promise<string | undefined>
@@ -222,6 +224,7 @@ export async function createTestApi({
     adminUrl: testOrigins.admin,
     siteUrl: siteUrl ?? (learnEnabled ? 'https://example.test' : undefined),
     learnEnabled,
+    learnVoiceConnector,
     paymentProvider,
     learnAppUrl,
     learnAuth: learnEnabled

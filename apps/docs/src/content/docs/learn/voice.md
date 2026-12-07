@@ -16,22 +16,78 @@ sidebar:
 
 ## Подключение компьютера
 
-1. После выпуска коннектора нажмите **Подключить компьютер**. Код действует 10 минут и гасится
-   при первом успешном подключении. Выдача следующего кода заменяет предыдущий.
-2. Скопируйте команду из окна и выполните её на компьютере, где будут создаваться записи.
+Для ПК нужен Node.js 22 или новее с npm. Выберите папку для файла коннектора и откройте в ней
+PowerShell. В админке нажмите **Подключить компьютер**. Код действует 10 минут и гасится при
+успешной привязке. Выдача нового кода заменяет предыдущий.
 
-   ```sh
-   npx averra-voice connect https://admin.example.ru --code XXXX-XXXX
+1. Скопируйте из окна команду скачивания. Файл берётся с вашей установки Averra.
+
+   ```powershell
+   irm https://admin.example.ru/api/learn/audio/connector.mjs -OutFile averra-voice.mjs
    ```
 
-3. После подключения компьютер появится в списке. Коннектор читает очередь и отправляет
-   записи по HTTPS. В списке видно время последнего обращения.
+2. Выполните команду привязки в той же папке. При желании задайте имя через `--name`.
 
-Адрес в команде — домен админки. Для обычного подключения достаточно доступа к нему по HTTPS.
-SSH, `sudo` и пароль сервера для подключения не нужны. Коннектор получает отдельный API-токен
-со scope `learn.audio` и хранит его в профиле пользователя компьютера. Токен даёт доступ к
-очереди и загрузке файлов одного сайта. Для отключения компьютера нажмите **Отозвать** в его
-строке. Готовые записи продолжат работать.
+   ```powershell
+   node averra-voice.mjs connect https://admin.example.ru --code XXXX-XXXX --name "Домашний ПК"
+   ```
+
+На Linux и macOS скачайте тот же файл через `curl -fL <адрес файла> -o averra-voice.mjs`, затем
+выполните команду `connect`. Компьютер появится в списке. Токен со scope `learn.audio` даёт
+доступ к очереди и загрузке записей одного сайта. Коннектор использует HTTPS. Токен хранится в
+`%APPDATA%\averra-voice\config.json` на Windows и в `~/.config/averra-voice/config.json` на Linux
+и macOS. Читать файл может текущий пользователь.
+
+## Пробная запись и запуск очереди
+
+```sh
+node averra-voice.mjs sample --text "I would like to hear a sample."
+node averra-voice.mjs run
+node averra-voice.mjs status
+```
+
+`sample` создаёт `averra-voice-sample-*.wav` в текущей папке с голосом Heart и скоростью 1.
+Команда работает до привязки. `run` берёт голос и скорость для каждой фразы из очереди и
+отправляет записи в формате Ogg Opus. `status` проверяет привязку и показывает размер очереди.
+
+При первой генерации npm проверяет целостность пакетов и устанавливает закреплённые версии
+Kokoro, ONNX Runtime и кодировщика Opus в `%LOCALAPPDATA%\averra-voice\runtime` на Windows
+или в `~/.cache/averra-voice/runtime` на Linux и macOS. Модель скачивается с Hugging Face
+в соседнюю папку `models`. Для первого запуска нужен доступ к npm и Hugging Face и около
+1 ГБ свободного места. Установка идёт с правами текущего пользователя.
+
+`--device auto` на Windows пробует DirectML на видеокарте с DirectX 12 и переключается на CPU
+при ошибке. На Linux и macOS `auto` использует CPU. Укажите `--device gpu`, если требуется
+DirectML и при его недоступности запуск должен завершиться ошибкой. `--device cpu` выбирает
+процессор. Флаг доступен для `run`, `watch` и `sample`. Коннектор показывает выбранный режим
+и скорость обработки очереди в фразах за минуту.
+[Требования DirectML](https://onnxruntime.ai/docs/execution-providers/DirectML-ExecutionProvider.html)
+
+Коннектор повторяет загрузку при временной ошибке сети. Ctrl+C останавливает обработку очереди.
+Принятые записи остаются на сервере, а следующая команда `run` получает оставшиеся фразы.
+Если проверка записи на сервере вернула ошибку, коннектор показывает ключ и оставляет фразу
+в очереди. При остановке остаток считается по последнему ответу очереди с учётом выполненных
+загрузок. Следующий `status` покажет актуальный остаток.
+
+## Автоматический запуск
+
+`node averra-voice.mjs watch --every 30m` проходит очередь сразу, затем ждёт 30 минут после
+каждого прохода. Закройте `watch` через Ctrl+C.
+
+Для запуска каждые 30 минут по Планировщику Windows выполните из папки с коннектором одну
+команду в PowerShell. Задача работает, пока ваш пользователь вошёл в Windows. Планировщик
+пропускает следующий запуск, если предыдущий ещё идёт.
+
+```powershell
+Register-ScheduledTask -TaskName 'Averra Voice' -Action (New-ScheduledTaskAction -Execute (Get-Command node.exe -ErrorAction Stop).Source -Argument ('"{0}" run' -f (Resolve-Path -LiteralPath .\averra-voice.mjs).Path)) -Trigger (New-ScheduledTaskTrigger -Once -At (Get-Date).AddMinutes(1) -RepetitionInterval (New-TimeSpan -Minutes 30)) -Settings (New-ScheduledTaskSettingsSet -MultipleInstances IgnoreNew) -Principal (New-ScheduledTaskPrincipal -UserId ([System.Security.Principal.WindowsIdentity]::GetCurrent().Name) -LogonType Interactive -RunLevel Limited)
+```
+
+## Отключение компьютера
+
+Выполните `node averra-voice.mjs disconnect`, чтобы удалить токен на ПК. В админке нажмите
+**Отозвать** в строке компьютера, чтобы сервер прекратил принимать этот токен. Готовые записи
+продолжат работать. Если запуск был настроен через Планировщик Windows, отключите задачу
+**Averra Voice**.
 
 ## Как кабинет воспроизводит запись
 

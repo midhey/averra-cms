@@ -22,6 +22,7 @@ import {
   type AudioComputer,
   type AudioPairing,
   audioComputersQuery,
+  audioConnectorPath,
   audioSampleUrl,
   issueAudioPairing,
   learnAudioQuery,
@@ -243,8 +244,6 @@ function AudioComputers({ siteId }: { siteId: string }) {
 }
 
 function PairingDialog({ pairing, onClose }: { pairing: AudioPairing; onClose: () => void }) {
-  const command = `npx averra-voice connect ${window.location.origin} --code ${pairing.code}`
-  const [copyMessage, setCopyMessage] = useState('')
   return (
     <Dialog
       open
@@ -255,23 +254,54 @@ function PairingDialog({ pairing, onClose }: { pairing: AudioPairing; onClose: (
     >
       <div className={formClassName}>
         <TextInput label="Код привязки" value={pairing.code} readOnly />
-        <TextInput label="Команда для компьютера" value={command} readOnly />
-        <FormActions>
-          <Button
-            onClick={async () => {
-              try {
-                await navigator.clipboard.writeText(command)
-                setCopyMessage('Команда скопирована')
-              } catch {
-                setCopyMessage('Выделите команду в поле и скопируйте её вручную')
-              }
-            }}
-          >
-            Скопировать команду
-          </Button>
-          <span role="status">{copyMessage}</span>
-        </FormActions>
+        <AudioPairingCommands origin={window.location.origin} code={pairing.code} />
       </div>
     </Dialog>
+  )
+}
+
+export function AudioPairingCommands({ origin, code }: { origin: string; code: string }) {
+  const [copyMessage, setCopyMessage] = useState('')
+  const commands = [
+    {
+      label: 'Шаг 1. Скачать файл',
+      text: `irm ${origin}${audioConnectorPath()} -OutFile averra-voice.mjs`,
+      copy: 'Скопировать команду скачивания',
+      copied: 'Команда скачивания скопирована',
+    },
+    {
+      label: 'Шаг 2. Подключить компьютер',
+      text: `node averra-voice.mjs connect ${origin} --code ${code}`,
+      copy: 'Скопировать команду подключения',
+      copied: 'Команда подключения скопирована',
+    },
+  ]
+
+  return (
+    <div className={formClassName}>
+      <p className={mutedClassName}>
+        Выполните обе команды в PowerShell на компьютере с Node.js 22 или новее.
+      </p>
+      {commands.map(({ label, text, copy, copied }) => (
+        <div key={label} className={formClassName}>
+          <TextInput label={label} value={text} readOnly />
+          <FormActions>
+            <Button
+              onClick={async () => {
+                try {
+                  await navigator.clipboard.writeText(text)
+                  setCopyMessage(copied)
+                } catch {
+                  setCopyMessage('Выделите команду в поле и скопируйте её вручную')
+                }
+              }}
+            >
+              {copy}
+            </Button>
+          </FormActions>
+        </div>
+      ))}
+      <div role="status">{copyMessage}</div>
+    </div>
   )
 }

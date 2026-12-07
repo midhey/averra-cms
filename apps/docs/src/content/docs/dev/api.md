@@ -356,9 +356,11 @@ no-store`, `Referrer-Policy: no-referrer`, публичный снимок та�
 | `POST /pairing` | Новый одноразовый `{ code, expiresAt }`, ответ 201 |
 | `GET /computers`, `DELETE /computers/:tokenId` | Список действующих токенов компьютеров и отзыв доступа (204) |
 | `GET /sample/:key` | Пример озвучки в админке |
-| `GET /queue?limit=25` | Токен компьютера получает `{ items: [{ key, text, language, voice, speed }] }`. `limit` от 1 до 100 |
+| `GET /queue?limit=25` | Токен компьютера получает `{ items: [{ key, text, language, voice, speed }], queued }`. `limit` от 1 до 100. `queued` — общее число фраз без записи, включая фразы за пределами пачки |
 | `PUT /:key` | Токен компьютера отправляет бинарное тело Ogg Opus или MP3. Приём подтверждается 204 |
 
+`GET /api/learn/audio/connector.mjs` на домене админки открыто отдаёт файл `averra-voice.mjs`
+с версией установки в первой строке. Привязка и скачивание доступны при включённом Learn.
 Коннектор отправляет `{ code, name }` на `POST /api/learn/audio/pair` домена админки.
 Ответ 201 содержит `{ token, siteId }`. Неверный, использованный или истёкший код даёт 404.
 Далее коннектор передаёт `Authorization: Bearer <token>` и использует полученный `siteId`.

@@ -40,6 +40,7 @@ import { roleHints, roleLabels } from '../invitations/invitation-format'
 import { LeadSummaryView } from '../leads/LeadSummary'
 import { AccessTerm } from '../learn/AccessTerm'
 import { AudioCoverage } from '../learn/AudioCoverage'
+import { AudioPairingCommands } from '../learn/AudioScreen'
 import { LearnAccessLabel, LearnStatus, LessonStatus } from '../learn/authoring-ui'
 import { CabinetHomeFields } from '../learn/CabinetHomeFields'
 import { UnitAccessSwitch } from '../learn/CourseTree'
@@ -996,6 +997,7 @@ export function UiShowcase() {
               <AudioCoverage title="Есть записи" ready={12} total={20} />
               <AudioCoverage title="В очереди" ready={0} total={8} />
               <AudioCoverage title="Без фраз" ready={0} total={0} />
+              <AudioPairingCommands origin="https://admin.example.test" code="ABCD-2345" />
             </div>
           </Card>
         </Section>

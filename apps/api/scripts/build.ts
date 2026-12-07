@@ -10,7 +10,7 @@
 // и src/publish/renderer.ts. Пути от import.meta.url (папка миграций ../../drizzle, рендерер
 // ../../../renderer) поэтому одни и те же в исходниках и в сборке — это проверяет конец скрипта.
 // Запуск: pnpm --filter @averra/api build (Node 24 сама снимает типы с этого файла)
-import { existsSync, readFileSync, rmSync } from 'node:fs'
+import { cpSync, existsSync, readFileSync, rmSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { build } from 'esbuild'
 
@@ -70,6 +70,13 @@ await build({
   },
   logLevel: 'warning',
 })
+
+// Коннектор исполняется отдельно на компьютере владельца, поэтому нужен исходный ESM-файл.
+const connector = 'modules/learn/voice-connector/averra-voice.mjs'
+cpSync(
+  new URL(`../src/${connector}`, import.meta.url),
+  new URL(`../dist/server/${connector}`, import.meta.url),
+)
 
 // Проверяем по факту: путь к миграциям из src/db/migrate.ts от файла в dist/server — это
 // apps/api/drizzle, а к рендереру из src/publish/renderer.ts — apps/renderer

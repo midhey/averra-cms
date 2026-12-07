@@ -142,7 +142,7 @@ export function authenticate({
     if (
       learnEnabled &&
       (method === 'GET' || method === 'HEAD') &&
-      /^\/api\/learn\/app\/audio\/[^/]+$/.test(path)
+      (path === '/api/learn/audio/connector.mjs' || /^\/api\/learn\/app\/audio\/[^/]+$/.test(path))
     )
       return next()
     if (learnEnabled && method === 'POST' && path === learnPaymentNotification) return next()

@@ -69,9 +69,14 @@ it('показывает покрытие, сохраняет голос и вы
   await user.click(screen.getByRole('button', { name: 'Подключить компьютер' }))
   const dialog = within(await screen.findByRole('dialog', { name: 'Подключить компьютер' }))
   expect(dialog.getByLabelText<HTMLInputElement>('Код привязки').value).toBe('ABCD-2345')
-  expect(dialog.getByLabelText<HTMLInputElement>('Команда для компьютера').value).toBe(
-    `npx averra-voice connect ${window.location.origin} --code ABCD-2345`,
-  )
+  const download = `irm ${window.location.origin}/api/learn/audio/connector.mjs -OutFile averra-voice.mjs`
+  const connect = `node averra-voice.mjs connect ${window.location.origin} --code ABCD-2345`
+  expect(dialog.getByLabelText<HTMLInputElement>('Шаг 1. Скачать файл').value).toBe(download)
+  expect(dialog.getByLabelText<HTMLInputElement>('Шаг 2. Подключить компьютер').value).toBe(connect)
+  await user.click(dialog.getByRole('button', { name: 'Скопировать команду скачивания' }))
+  expect(await navigator.clipboard.readText()).toBe(download)
+  await user.click(dialog.getByRole('button', { name: 'Скопировать команду подключения' }))
+  expect(await navigator.clipboard.readText()).toBe(connect)
   await user.click(dialog.getByText('Закрыть', { selector: 'button' }))
   await user.click(screen.getByRole('button', { name: 'Отозвать доступ «Озвучка: ПК»' }))
   const confirm = within(await screen.findByRole('alertdialog'))

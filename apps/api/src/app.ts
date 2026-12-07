@@ -24,7 +24,7 @@ import { learnAdminOverviewRoutes } from './modules/learn/admin-overview'
 import { learnAdminSalesRoutes } from './modules/learn/admin-sales'
 import { learnAdminStudentRoutes } from './modules/learn/admin-students'
 import { learnAudioRepo } from './modules/learn/audio-repo'
-import { learnAudioPairRoutes, learnAudioSiteRoutes } from './modules/learn/audio-routes'
+import { learnAudioPublicRoutes, learnAudioSiteRoutes } from './modules/learn/audio-routes'
 import { learnPaymentRoutes } from './modules/learn/payment-routes'
 import { learnPaymentsService } from './modules/learn/payments'
 import { learnReferenceRoutes } from './modules/learn/reference-routes'
@@ -123,6 +123,8 @@ export type AppDeps = {
   notFoundPage?: () => Promise<string | undefined>
   /** Версия установки (AVERRA_VERSION из образа). По умолчанию dev */
   version?: string
+  /** Исходник коннектора озвучки, который скачивает владелец */
+  learnVoiceConnector?: string
   /**
    * Сведения с сервера для состояния установки: итоги бэкапов, обновлений и проверки новой версии
    * из папки состояния (deploy/averra.sh), место на диске и папка заявок на обновление. Нет — ни
@@ -354,7 +356,10 @@ export function createApp(deps: AppDeps) {
       )
       .route('/sites/:siteId/learn', learnAdminRoutes(db, learnAppUrl))
       .route('/sites/:siteId/learn/audio', learnAudioSiteRoutes(db, audio, log))
-      .route('/learn/audio', learnAudioPairRoutes(db, auth))
+      .route(
+        '/learn/audio',
+        learnAudioPublicRoutes(db, auth, deps.learnVoiceConnector, deps.version),
+      )
       .route(
         '/sites/:siteId/learn/overview',
         learnAdminOverviewRoutes(db, hasLearnSales, learn.attemptRetentionDays),

@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto'
+import { readFile } from 'node:fs/promises'
 import {
   LearnCabinetLesson,
   LearnCourse,
@@ -56,9 +57,19 @@ let owner: Record<string, string>
 let admin: Record<string, string>
 let editor: Record<string, string>
 const logs: string[] = []
+const version = '1.2.3-rc.1'
+const script = await readFile(
+  new URL('./voice-connector/averra-voice.mjs', import.meta.url),
+  'utf8',
+)
 
 beforeAll(async () => {
-  api = await createTestApi({ learnEnabled: true, log: (line) => logs.push(line) })
+  api = await createTestApi({
+    learnEnabled: true,
+    learnVoiceConnector: script,
+    version,
+    log: (line) => logs.push(line),
+  })
   path = `/api/sites/${api.demoSiteId}/learn/audio`
   owner = (await api.loginAs('owner')).headers
   admin = (await api.loginAs('client')).headers
@@ -104,6 +115,22 @@ const exchange = (code: string) =>
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ code, name: 'Учебный ПК' }),
   })
+
+it('отдаёт исходник коннектора с версией установки без входа в админку', async () => {
+  const path = '/api/learn/audio/connector.mjs'
+  const response = await api.app.request(path)
+  expect(response.status).toBe(200)
+  expect(response.headers.get('Content-Type')).toBe('text/javascript; charset=utf-8')
+  expect(response.headers.get('Content-Disposition')).toBe(
+    'attachment; filename="averra-voice.mjs"',
+  )
+  expect(response.headers.get('Cache-Control')).toBe('public, no-cache')
+  expect(await response.text()).toBe(`// Averra ${version}\n${script}`)
+  const head = await api.app.request(path, { method: 'HEAD' })
+  expect(head.status).toBe(200)
+  expect(await head.text()).toBe('')
+  expect((await api.app.request(path, { method: 'POST' })).status).toBe(401)
+})
 
 it('обменивает код один раз, соблюдает срок и даёт компьютеру только доступ к озвучке', async () => {
   expect((await api.app.request(path, { headers: editor })).status).toBe(403)
@@ -152,6 +179,7 @@ it('обменивает код один раз, соблюдает срок и 
     '/api/site',
     '/api/sites',
     '/api/tokens',
+    '/api/learn/audio/connector.mjs',
     '/api/learn/app/courses',
     `/api/sites/${siteId}/pages`,
     `/api/sites/${siteId}/leads`,
@@ -208,7 +236,8 @@ it('озвучивает только опубликованные фразы, �
   expect(await status()).toMatchObject({ settings: { enabled: false }, queued: 0 })
   expect((await putJson(`${path}/settings`, owner, { ...profile, speed: 0.91 })).status).toBe(400)
   expect((await putJson(`${path}/settings`, admin, profile)).status).toBe(200)
-  expect(await queue(1)).toHaveLength(1)
+  const limited = await api.app.request(`${path}/queue?limit=1`, { headers })
+  expect(await limited.json()).toEqual({ items: [expect.any(Object)], queued: 3 })
   const items = await queue()
   expect(items.map(({ text }) => text).sort()).toEqual([openText, lockedText, placementText].sort())
   const key = createHash('sha256').update('["en-us","af_heart",1,"I am ready."]').digest('hex')

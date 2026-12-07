@@ -50,3 +50,7 @@ export function revokeAudioComputer(siteId: string, tokenId: string) {
 export function audioSampleUrl(siteId: string, key: string) {
   return audio.sample[':key'].$url({ param: { siteId, key } }).pathname
 }
+
+export function audioConnectorPath() {
+  return api.learn.audio['connector.mjs'].$url().pathname
+}

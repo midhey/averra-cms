@@ -1,4 +1,4 @@
-import { mkdirSync } from 'node:fs'
+import { mkdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { setupZodMessages } from '@averra/schema'
 import { serve } from '@hono/node-server'
@@ -327,6 +327,12 @@ export function serveApi(paymentProvider?: PaymentProvider) {
     adminUrl: config.ADMIN_URL,
     siteUrl: config.SITE_URL,
     learnEnabled: config.LEARN_ENABLED,
+    learnVoiceConnector: config.LEARN_ENABLED
+      ? readFileSync(
+          new URL('./modules/learn/voice-connector/averra-voice.mjs', import.meta.url),
+          'utf8',
+        )
+      : undefined,
     learnAppUrl: config.learnLoginUrl && new URL('./', config.learnLoginUrl).href,
     learnAuth,
     paymentProvider:

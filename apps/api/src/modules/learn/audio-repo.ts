@@ -234,17 +234,19 @@ export function learnAudioRepo(db: Db, storage: MediaStorage) {
 
     async queue(siteId: string, limit: number) {
       const settings = await settingsFor(siteId)
-      if (!settings?.enabled) return []
+      if (!settings?.enabled) return { items: [], queued: 0 }
       const [{ phrases }, ready] = await Promise.all([
         catalog(siteId, settings),
         readyKeys(siteId, settings),
       ])
-      const queue: QueueItem[] = []
+      const items: QueueItem[] = []
+      let queued = 0
       for (const item of phrases.values()) {
-        if (!ready.has(item.key)) queue.push(item)
-        if (queue.length >= limit) break
+        if (ready.has(item.key)) continue
+        queued++
+        if (items.length < limit) items.push(item)
       }
-      return queue
+      return { items, queued }
     },
 
     async pending(siteId: string, key: string) {

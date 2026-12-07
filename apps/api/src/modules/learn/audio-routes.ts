@@ -111,8 +111,10 @@ export function learnAudioSiteRoutes(
       validate('query', LearnAudioQueueQuery),
       async (c) => {
         c.header('Cache-Control', 'no-store')
-        const items = await audio.queue(c.req.valid('param').siteId, c.req.valid('query').limit)
-        return c.json({ items }, 200)
+        return c.json(
+          await audio.queue(c.req.valid('param').siteId, c.req.valid('query').limit),
+          200,
+        )
       },
     )
     .put('/:key', validate('param', LearnAudioSiteKeyParams), computer, async (c) => {
@@ -150,39 +152,50 @@ export function learnAudioSiteRoutes(
     })
 }
 
-export function learnAudioPairRoutes(db: Db, auth: Auth) {
+export function learnAudioPublicRoutes(db: Db, auth: Auth, script?: string, version = 'dev') {
   const pairing = learnAudioPairing(db)
   const limit = createRateLimiter({ max: 10, windowMs: 60_000 })
-  return new Hono<AuthEnv>().post(
-    '/pair',
-    bodyLimit({
-      maxSize: 2048,
-      onError: (c) => c.json(tooLarge('Запрос привязки слишком большой'), 413),
-    }),
-    async (c, next) => {
-      c.header('Cache-Control', 'no-store')
-      const rate = limit.take(getIP(c.req.raw, auth.options) ?? 'no-trusted-ip')
-      if (rate.allowed) return next()
-      c.header('Retry-After', String(Math.max(1, Math.ceil(rate.retryAfterMs / 1000))))
-      return c.json(
-        {
-          error: {
-            code: 'rate_limited',
-            message: 'Слишком много попыток привязки. Повторите позже',
+  const connector = script && `// Averra ${version.replace(/[^\w.+-]/g, '')}\n${script}`
+  return new Hono<AuthEnv>()
+    .get('/connector.mjs', (c) => {
+      if (!connector) return c.json(notFound('Коннектор озвучки не найден'), 404)
+      return c.body(connector, 200, {
+        'Content-Type': 'text/javascript; charset=utf-8',
+        'Content-Disposition': 'attachment; filename="averra-voice.mjs"',
+        'Cache-Control': 'public, no-cache',
+        'X-Content-Type-Options': 'nosniff',
+      })
+    })
+    .post(
+      '/pair',
+      bodyLimit({
+        maxSize: 2048,
+        onError: (c) => c.json(tooLarge('Запрос привязки слишком большой'), 413),
+      }),
+      async (c, next) => {
+        c.header('Cache-Control', 'no-store')
+        const rate = limit.take(getIP(c.req.raw, auth.options) ?? 'no-trusted-ip')
+        if (rate.allowed) return next()
+        c.header('Retry-After', String(Math.max(1, Math.ceil(rate.retryAfterMs / 1000))))
+        return c.json(
+          {
+            error: {
+              code: 'rate_limited',
+              message: 'Слишком много попыток привязки. Повторите позже',
+            },
           },
-        },
-        429,
-      )
-    },
-    validate('json', LearnAudioPair),
-    async (c) => {
-      const { code, name } = c.req.valid('json')
-      const issued = await pairing.exchange(code, name)
-      return issued
-        ? c.json(issued, 201)
-        : c.json(notFound('Код привязки недействителен. Получите новый код в админке'), 404)
-    },
-  )
+          429,
+        )
+      },
+      validate('json', LearnAudioPair),
+      async (c) => {
+        const { code, name } = c.req.valid('json')
+        const issued = await pairing.exchange(code, name)
+        return issued
+          ? c.json(issued, 201)
+          : c.json(notFound('Код привязки недействителен. Получите новый код в админке'), 404)
+      },
+    )
 }
 
 export async function learnAudioFileResponse(
