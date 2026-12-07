@@ -10,6 +10,8 @@ export const GRADES = [
 export type Grade = (typeof GRADES)[number]['quality']
 type Word = Pick<SrsCard, 'word' | 'translation' | 'ipa' | 'example'>
 
+export const isLearnedWord = (card: SrsCard) => card.reps > 0 && card.interval >= 21
+
 export function cardKey({ word, translation }: Word) {
   const normalize = (value: string) => value.trim().normalize('NFC').toLowerCase()
   return JSON.stringify([normalize(word), normalize(translation)])

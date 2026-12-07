@@ -343,6 +343,14 @@
   block-size: 3rem;
   flex: none;
   place-items: center;
+
+  img {
+    inline-size: 100%;
+    block-size: 100%;
+    padding: var(--space-1);
+    object-fit: contain;
+  }
+
   border-radius: 50%;
   color: var(--color-muted);
   background: color-mix(in srgb, var(--color-text) 8%, var(--color-background));

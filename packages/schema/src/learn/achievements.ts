@@ -1,4 +1,6 @@
 import { z } from 'zod'
+import { MediaId, mediaMimeTypes } from '../media'
+import { LearnKey } from './common'
 
 export const learnAchievementIcons = {
   target: {
@@ -105,3 +107,99 @@ export type LearnAchievementId = (typeof learnAchievements)[number]['id']
 const achievementId = z.literal(learnAchievements.map(({ id }) => id))
 export const LearnAchievementIcons = z.partialRecord(achievementId, LearnAchievementIcon)
 export type LearnAchievementIcons = z.infer<typeof LearnAchievementIcons>
+
+export const learnAchievementLimits = {
+  custom: 30,
+  title: 120,
+  description: 280,
+  threshold: 1_000_000,
+}
+export const learnAchievementMediaTypes = [mediaMimeTypes.png, mediaMimeTypes.svg] as const
+export const learnAchievementImagePath = (mediaId: string) =>
+  `/api/learn/app/achievement-image/${mediaId}`
+
+export const learnAchievementConditionLabels = {
+  lessons: 'Завершено уроков',
+  streak: 'Дней занятий подряд',
+  words: 'Слов в словаре',
+  'learned-words': 'Выучено слов',
+  xp: 'Набрано XP',
+  placement: 'Пройден тест уровня',
+  course: 'Пройден курс',
+  level: 'Пройдены все уроки уровня',
+} as const
+export type LearnAchievementConditionType = keyof typeof learnAchievementConditionLabels
+
+export const LearnAchievementCondition = z.discriminatedUnion('type', [
+  z.strictObject({
+    type: z.enum(['lessons', 'streak', 'words', 'learned-words', 'xp']),
+    threshold: z.int().min(1).max(learnAchievementLimits.threshold),
+  }),
+  z.strictObject({ type: z.literal('placement') }),
+  z.strictObject({ type: z.literal('course'), slug: LearnKey }),
+  // Ключ уровня принадлежит курсу. Эта пара работает и на другом сайте с тем же курсом.
+  z.strictObject({ type: z.literal('level'), slug: LearnKey, key: LearnKey }),
+])
+export type LearnAchievementCondition = z.infer<typeof LearnAchievementCondition>
+
+const title = z.string().trim().min(1, 'Введите название').max(learnAchievementLimits.title)
+const description = z
+  .string()
+  .trim()
+  .min(1, 'Введите описание')
+  .max(learnAchievementLimits.description)
+const customId = LearnKey.refine(
+  (value) => value.startsWith('custom-'),
+  'Ключ своего достижения начинается с custom-',
+)
+const badge = z.strictObject({
+  title,
+  description,
+  icon: LearnAchievementIcon,
+  mediaId: MediaId.optional(),
+})
+const customBadge = badge.extend({ id: customId, condition: LearnAchievementCondition })
+const disabled = z.boolean().optional()
+
+export const LearnAchievementSettings = z.strictObject({
+  builtIn: z.partialRecord(
+    achievementId,
+    z.strictObject({ title: title.optional(), disabled, mediaId: MediaId.optional() }),
+  ),
+  custom: z
+    .array(customBadge.extend({ disabled }))
+    .max(learnAchievementLimits.custom)
+    .refine((items) => new Set(items.map(({ id }) => id)).size === items.length, {
+      message: 'Ключи своих достижений должны быть уникальны',
+    }),
+})
+export type LearnAchievementSettings = z.infer<typeof LearnAchievementSettings>
+
+export const LearnCabinetAchievement = z.union([badge.extend({ id: achievementId }), customBadge])
+export type LearnCabinetAchievement = z.infer<typeof LearnCabinetAchievement>
+
+export function cabinetAchievements({
+  achievementIcons,
+  achievements,
+}: {
+  achievementIcons?: LearnAchievementIcons | undefined
+  achievements?: LearnAchievementSettings | undefined
+} = {}): LearnCabinetAchievement[] {
+  const builtIn = learnAchievements.flatMap((item) => {
+    const change = achievements?.builtIn[item.id]
+    return change?.disabled
+      ? []
+      : [
+          {
+            ...item,
+            title: change?.title ?? item.title,
+            icon: achievementIcons?.[item.id] ?? item.icon,
+            ...(change?.mediaId && { mediaId: change.mediaId }),
+          },
+        ]
+  })
+  return [
+    ...builtIn,
+    ...(achievements?.custom ?? []).flatMap(({ disabled, ...item }) => (disabled ? [] : [item])),
+  ]
+}

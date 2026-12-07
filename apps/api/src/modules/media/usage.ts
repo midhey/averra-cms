@@ -1,4 +1,5 @@
 import {
+  collectMediaRefs,
   footerMediaIds,
   headerMediaIds,
   MAIN_PAGE_SLUG,
@@ -8,7 +9,7 @@ import {
 import { eq } from 'drizzle-orm'
 import { type Actor, can, type SiteRole } from '../../auth/access'
 import type { Db } from '../../db/client'
-import { pages } from '../../db/schema'
+import { pages, sites } from '../../db/schema'
 import { customBlocksRepo } from '../custom-blocks/repo'
 import { footerRepo } from '../footer/repo'
 import { headerRepo } from '../header/repo'
@@ -21,6 +22,7 @@ export type MediaUse =
   | { kind: 'header' }
   | { kind: 'theme'; roles: string[] }
   | { kind: 'seo'; roles: string[] }
+  | { kind: 'achievement' }
   | { kind: 'block'; key: string; title: string }
 
 /** Где в настройках SEO стоит картинка — словами для сообщения */
@@ -127,6 +129,17 @@ export async function mediaUsage(
       const roles = settingsMediaRoles(settings, id)
       if (roles.length > 0) add(id, { kind: 'seo', roles })
     }
+  }
+
+  const [found] = await db
+    .select({ settings: sites.settings })
+    .from(sites)
+    .where(eq(sites.id, siteId))
+  const achievementImages = new Set(
+    collectMediaRefs(found?.settings.achievements).map(({ mediaId }) => mediaId),
+  )
+  for (const id of ids) {
+    if (achievementImages.has(id)) add(id, { kind: 'achievement' })
   }
 
   const blocks = await customBlocksRepo(db).definitionTexts(siteId)

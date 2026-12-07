@@ -278,6 +278,46 @@ describe('шаблоны сайта', () => {
     expect(before.pages[0]?.content.blocks.length).toBe(demoPage.blocks.length)
   })
 
+  it('переносит свою награду и картинку, используемую только в достижениях', async () => {
+    const source = await api.createSite('Школа')
+    const image = await upload(source)
+    const settings = {
+      achievements: {
+        builtIn: { perfect: { disabled: true } },
+        custom: [
+          {
+            id: `custom-${image.id}`,
+            title: 'Основы пройдены',
+            description: 'Пройти все уроки первого уровня',
+            icon: 'trophy',
+            mediaId: image.id,
+            condition: { type: 'level', slug: 'photo', key: 'basics' },
+          },
+        ],
+      },
+    }
+    await api.db.update(sites).set({ settings }).where(eq(sites.id, source))
+    const bytes = await archive(source)
+    const { template, files } = readTemplateArchive(bytes)
+    expect(template.site.settings).toMatchObject(settings)
+    expect(template.media).toMatchObject([{ id: image.id }])
+    expect(files.get(`media/${image.id}/original.png`)).toBeTruthy()
+
+    const target = await api.createSite()
+    expect(await restore(target, bytes)).toEqual({ pages: 1, media: 1 })
+    const [restored] = await api.db.select().from(media).where(eq(media.siteId, target))
+    if (!restored) throw new Error('Не восстановлена картинка достижения')
+    expect(restored.id).not.toBe(image.id)
+    const restoredSite = await sitesRepo(api.db).find(target)
+    expect(restoredSite?.settings).toMatchObject({
+      achievements: {
+        builtIn: settings.achievements.builtIn,
+        custom: [{ ...settings.achievements.custom[0], mediaId: restored.id }],
+      },
+    })
+    expect(await api.storage.get(mediaKey(target, restored.id, restored.originalFile))).toBeTruthy()
+  })
+
   it('очищает SVG тем же путём, что загрузка в медиатеку, и откатывает файлы при сбое', async () => {
     const target = await api.createSite()
     const files = unzipSync(await archive(api.demoSiteId))

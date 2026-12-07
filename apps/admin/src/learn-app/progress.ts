@@ -1,7 +1,14 @@
-import { type LearnAchievementId, learnAchievements, learnPassScore } from '@averra/schema'
+import {
+  cabinetAchievements,
+  type LearnAchievementCondition,
+  type LearnAchievementId,
+  type LearnCabinetAchievement,
+  type LearnCabinetTheme,
+  learnPassScore,
+} from '@averra/schema'
 import type { CatalogCourse, CourseOutline, PublishedLesson } from './api'
 import { daysBetween } from './dates'
-import { cardKey, type Grade, newCard, review } from './srs'
+import { cardKey, type Grade, isLearnedWord, newCard, review } from './srs'
 import type { CourseProgress, PlacementResult, SrsCard, StudentState } from './state-schema'
 
 export const passScore = learnPassScore
@@ -93,79 +100,106 @@ export function addXp(state: StudentState, amount: number, today: string): Stude
   }
 }
 
-type AchievementRule = {
-  feature?: 'placement' | 'vocabulary' | 'levels'
-  earned: (s: StudentState) => boolean
-  /** Сколько сделано из нужного — для полосы у ещё не полученного достижения */
-  progress?: (s: StudentState) => { done: number; total: number }
-}
-const completedLessons = (state: StudentState) =>
-  Object.values(state.courses).flatMap((course) => Object.values(course.lessons))
-
-const achievementRules: Record<LearnAchievementId, AchievementRule> = {
-  placement: {
-    feature: 'placement',
-    earned: (s) => Object.values(s.courses).some((course) => course.placement),
-  },
-  'first-lesson': {
-    earned: (s) => completedLessons(s).length >= 1,
-    progress: (s) => ({ done: completedLessons(s).length, total: 1 }),
-  },
-  'ten-lessons': {
-    earned: (s) => completedLessons(s).length >= 10,
-    progress: (s) => ({ done: completedLessons(s).length, total: 10 }),
-  },
-  perfect: {
-    earned: (s) => completedLessons(s).some((lesson) => lesson.score === 1),
-  },
-  'streak-3': {
-    earned: (s) => s.streak.best >= 3,
-    progress: (s) => ({ done: s.streak.best, total: 3 }),
-  },
-  'streak-7': {
-    earned: (s) => s.streak.best >= 7,
-    progress: (s) => ({ done: s.streak.best, total: 7 }),
-  },
-  'words-50': {
-    feature: 'vocabulary',
-    earned: (s) => Object.keys(s.vocab).length >= 50,
-    progress: (s) => ({ done: Object.keys(s.vocab).length, total: 50 }),
-  },
-  reviews: {
-    feature: 'vocabulary',
-    earned: (s) => Object.values(s.vocab).filter((card) => card.interval >= 7).length >= 20,
-    progress: (s) => ({
-      done: Object.values(s.vocab).filter((card) => card.interval >= 7).length,
-      total: 20,
-    }),
-  },
-  level: {
-    feature: 'levels',
-    earned: (s) =>
-      Object.values(s.courses).some((course) => Object.keys(course.certificates).length > 0),
-  },
+type Feature = keyof ReturnType<typeof courseFeatures>
+type AchievementRule =
+  | LearnAchievementCondition
+  | { type: 'perfect' | 'certificate' }
+  | { type: 'reviews'; threshold: number }
+const builtInRules: Record<LearnAchievementId, AchievementRule & { feature?: Feature }> = {
+  placement: { type: 'placement', feature: 'placement' },
+  'first-lesson': { type: 'lessons', threshold: 1 },
+  'ten-lessons': { type: 'lessons', threshold: 10 },
+  perfect: { type: 'perfect' },
+  'streak-3': { type: 'streak', threshold: 3 },
+  'streak-7': { type: 'streak', threshold: 7 },
+  'words-50': { type: 'words', threshold: 50, feature: 'vocabulary' },
+  reviews: { type: 'reviews', threshold: 20, feature: 'vocabulary' },
+  level: { type: 'certificate', feature: 'levels' },
 }
 
-export const achievements = learnAchievements.map((achievement) => ({
-  ...achievement,
-  ...achievementRules[achievement.id],
-}))
+const defaultAchievements = cabinetAchievements()
+export const achievementDefinitions = (theme?: LearnCabinetTheme) =>
+  theme?.achievements ??
+  (theme?.achievementIcons
+    ? cabinetAchievements({ achievementIcons: theme.achievementIcons })
+    : defaultAchievements)
+
+function checkAchievements(
+  state: StudentState,
+  definitions: readonly LearnCabinetAchievement[],
+  catalog: readonly CatalogCourse[],
+) {
+  const courses = Object.values(state.courses)
+  const lessons = courses.flatMap((course) => Object.values(course.lessons))
+  const words = Object.values(state.vocab)
+  const counters = {
+    lessons: lessons.length,
+    streak: state.streak.best,
+    words: words.length,
+    'learned-words': words.filter(isLearnedWord).length,
+    reviews: words.filter((card) => card.interval >= 7).length,
+    xp: state.xp,
+  }
+
+  function result(rule: AchievementRule) {
+    if ('threshold' in rule) return { done: counters[rule.type], total: rule.threshold }
+    switch (rule.type) {
+      case 'perfect':
+        return lessons.some(({ score }) => score === 1)
+      case 'certificate':
+        return courses.some(({ certificates }) => Object.keys(certificates).length > 0)
+      case 'placement':
+        return courses.some(({ placement }) => placement !== null)
+      case 'course':
+      case 'level': {
+        const units = catalog.find(({ slug }) => slug === rule.slug)?.units ?? []
+        const inScope =
+          rule.type === 'level' ? units.filter(({ moduleId }) => moduleId === rule.key) : units
+        const { done, total } = lessonsProgress(
+          inScope.flatMap((unit) => unit.lessons),
+          courseProgress(state, rule.slug),
+        )
+        return total > 0 ? { done, total } : false
+      }
+    }
+  }
+
+  return definitions.map((item) => {
+    const rule = 'condition' in item ? item.condition : builtInRules[item.id]
+    const evaluation = result(rule)
+    const progress = typeof evaluation === 'object' ? evaluation : undefined
+    return {
+      ...item,
+      feature: 'feature' in rule ? rule.feature : undefined,
+      progress,
+      met: progress ? progress.done >= progress.total : evaluation === true,
+    }
+  })
+}
 
 export function visibleAchievements(
   state: StudentState,
   features: ReturnType<typeof courseFeatures>,
+  definitions: readonly LearnCabinetAchievement[],
+  catalog: readonly CatalogCourse[] = [],
 ) {
-  return achievements.filter(
+  return checkAchievements(state, definitions, catalog).filter(
     ({ id, feature }) => !feature || features[feature] || state.achievements[id],
   )
 }
 
-function unlock(state: StudentState, today: string): StudentState {
-  const earned = { ...state.achievements }
-  for (const item of achievements) {
-    if (!earned[item.id] && item.earned(state)) earned[item.id] = today
-  }
-  return { ...state, achievements: earned }
+export function unlockAchievements(
+  state: StudentState,
+  today: string,
+  definitions: readonly LearnCabinetAchievement[],
+  catalog: readonly CatalogCourse[] = [],
+): StudentState {
+  const locked = definitions.filter(({ id }) => !state.achievements[id])
+  if (locked.length === 0) return state
+  const won = checkAchievements(state, locked, catalog).filter(({ met }) => met)
+  if (!won.length) return state
+  const dates = Object.fromEntries(won.map(({ id }) => [id, today]))
+  return { ...state, achievements: { ...state.achievements, ...dates } }
 }
 
 function saveWord(
@@ -186,9 +220,12 @@ export function withWord(
   state: StudentState,
   item: Pick<SrsCard, 'word' | 'translation' | 'ipa' | 'example'>,
   today: string,
+  definitions: readonly LearnCabinetAchievement[] = defaultAchievements,
 ) {
   const vocab = { ...state.vocab }
-  return saveWord(vocab, item, today) ? unlock({ ...state, vocab }, today) : state
+  return saveWord(vocab, item, today)
+    ? unlockAchievements({ ...state, vocab }, today, definitions)
+    : state
 }
 
 /** Ученик сам убирает слово; синхронизация отправит пустую карточку и удалит её в аккаунте */
@@ -203,17 +240,32 @@ export function restoreWord(state: StudentState, key: string, card: SrsCard): St
   return { ...state, vocab: { ...state.vocab, [key]: card } }
 }
 
-export function reviewWord(state: StudentState, key: string, grade: Grade, today: string) {
+export function reviewWord(
+  state: StudentState,
+  key: string,
+  grade: Grade,
+  today: string,
+  definitions: readonly LearnCabinetAchievement[] = defaultAchievements,
+) {
   const card = Object.hasOwn(state.vocab, key) ? state.vocab[key] : undefined
   if (!card) return state
   const vocab = { ...state.vocab, [key]: review(card, grade, today) }
-  return unlock(addXp({ ...state, vocab }, xp.review, today), today)
+  return unlockAchievements(addXp({ ...state, vocab }, xp.review, today), today, definitions)
 }
 
-export function savePlacement(state: StudentState, slug: string, result: PlacementResult) {
+export function savePlacement(
+  state: StudentState,
+  slug: string,
+  result: PlacementResult,
+  definitions: readonly LearnCabinetAchievement[] = defaultAchievements,
+) {
   const course = { ...courseProgress(state, slug), placement: result }
   const courses = { ...state.courses, [slug]: course }
-  return unlock(addXp({ ...state, courses }, xp.test, result.takenAt), result.takenAt)
+  return unlockAchievements(
+    addXp({ ...state, courses }, xp.test, result.takenAt),
+    result.takenAt,
+    definitions,
+  )
 }
 
 export function completeLesson(
@@ -222,6 +274,7 @@ export function completeLesson(
   lesson: PublishedLesson,
   attempt: { correct: number; score: number },
   today: string,
+  definitions: readonly LearnCabinetAchievement[] = defaultAchievements,
 ) {
   const course = courseProgress(state, outline.slug)
   const previous = lessonAttempt(course.lessons, lesson.id)
@@ -249,5 +302,10 @@ export function completeLesson(
     (previous ? xp.replay : xp.lesson) +
     (attempt.score === 1 ? xp.perfect : 0)
   const courses = { ...state.courses, [outline.slug]: updated }
-  return unlock(addXp({ ...state, courses, vocab }, earnedXp, today), today)
+  return unlockAchievements(
+    addXp({ ...state, courses, vocab }, earnedXp, today),
+    today,
+    definitions,
+    [outline],
+  )
 }

@@ -1,4 +1,10 @@
-import { formatBytes, imageMimeTypes, mediaMimeTypes } from '@averra/schema'
+import {
+  formatBytes,
+  imageMimeTypes,
+  type MediaMimeType,
+  mediaMimeTypes,
+  SVG_MIME_TYPE,
+} from '@averra/schema'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
 import { type ChangeEvent, useId, useState } from 'react'
@@ -42,13 +48,14 @@ type MediaLibraryProps = {
    * показываем и не предлагаем загрузить
    */
   allowSvg?: boolean
+  mimeTypes?: readonly MediaMimeType[] | undefined
 }
 
 type Notice = { kind: 'busy' | 'done' | 'error'; text: string }
 
 // Браузер покажет в выборе файлов только эти типы. Это удобство: проверяет тип API по содержимому
-const acceptAll = Object.values(mediaMimeTypes).join(',')
-const acceptRaster = Object.values(imageMimeTypes).join(',')
+const acceptAll = Object.values(mediaMimeTypes)
+const acceptRaster = Object.values(imageMimeTypes)
 
 /**
  * Медиатека сайта: загрузка и сетка превью. На своём экране — с удалением, в поле «картинка» —
@@ -60,13 +67,18 @@ export function MediaLibrary({
   onPick,
   selectedId,
   allowSvg = true,
+  mimeTypes,
 }: MediaLibraryProps) {
   const queryClient = useQueryClient()
   const { data, error, isPending } = useQuery(mediaQuery(siteId))
   // Роль нужна только ссылкам «где стоит»: раздел, закрытый роли, ссылкой не предлагаем
   const { data: site } = useQuery({ ...siteQuery(siteId), enabled: !onPick })
-  const items = allowSvg ? data?.items : data?.items.filter((media) => !isSvgItem(media))
-  const hiddenSvg = (data?.items.length ?? 0) - (items?.length ?? 0)
+  const allowed = mimeTypes ?? (allowSvg ? acceptAll : acceptRaster)
+  const items = data?.items.filter(({ mimeType }) => allowed.includes(mimeType))
+  const hidden = (data?.items.length ?? 0) - (items?.length ?? 0)
+  const allowedNames = mimeTypes
+    ?.map((type) => (type === SVG_MIME_TYPE ? 'SVG' : type.slice('image/'.length).toUpperCase()))
+    .join(', ')
   const maxBytes = data?.maxBytes
   const inputId = useId()
   const hintId = useId()
@@ -90,10 +102,12 @@ export function MediaLibrary({
       await refresh()
       // SVG в выборе для блока не показываем: без пояснения он «пропал» бы сразу после загрузки
       setNotice(
-        !allowSvg && isSvgItem(media)
+        !allowed.includes(media.mimeType)
           ? {
               kind: 'error',
-              text: `SVG «${media.originalName}» загружен в медиатеку, но сюда его поставить нельзя: SVG — только для логотипов и иконки сайта`,
+              text: allowedNames
+                ? `Файл «${media.originalName}» загружен. Для этого поля подходят ${allowedNames}`
+                : `SVG «${media.originalName}» загружен в медиатеку, но сюда его поставить нельзя: SVG — только для логотипов и иконки сайта`,
             }
           : { kind: 'done', text: `Картинка «${media.originalName}» загружена` },
       )
@@ -163,7 +177,7 @@ export function MediaLibrary({
           id={inputId}
           className={cx(styles.fileInput, 'visually-hidden')}
           type="file"
-          accept={allowSvg ? acceptAll : acceptRaster}
+          accept={allowed.join(',')}
           aria-describedby={hintId}
           disabled={upload.isPending}
           onChange={choose}
@@ -173,11 +187,16 @@ export function MediaLibrary({
           Загрузить картинку
         </label>
         <p id={hintId} className={styles.hint}>
-          JPEG, PNG, WebP или AVIF{maxBytes !== undefined && `, не больше ${formatBytes(maxBytes)}`}
-          . Метаданные (в том числе место съёмки) удаляются, размеры для сайта нарезаются сами.
-          {allowSvg
-            ? ' SVG — для логотипов и иконки сайта: его очищают от скриптов и ссылок наружу'
-            : ' SVG сюда не ставится: он только для логотипов и иконки сайта'}
+          {allowedNames ?? 'JPEG, PNG, WebP или AVIF'}
+          {maxBytes !== undefined && `, не больше ${formatBytes(maxBytes)}`}. Метаданные (в том
+          числе место съёмки) удаляются, размеры для сайта нарезаются сами.
+          {allowedNames
+            ? allowed.includes(SVG_MIME_TYPE)
+              ? ' SVG очищается от скриптов и внешних ссылок.'
+              : ''
+            : allowSvg
+              ? ' SVG — для логотипов и иконки сайта: его очищают от скриптов и ссылок наружу'
+              : ' SVG сюда не ставится: он только для логотипов и иконки сайта'}
         </p>
         {progress !== undefined && (
           <progress
@@ -211,9 +230,11 @@ export function MediaLibrary({
       )}
       {items?.length === 0 && (
         <EmptyState title="Картинок пока нет" icon="media" headingLevel={3}>
-          {hiddenSvg > 0
-            ? 'В медиатеке только SVG, а сюда нужна обычная картинка. Загрузите JPEG, PNG, WebP или AVIF.'
-            : 'Загрузите первую — она появится здесь.'}
+          {hidden === 0
+            ? 'Загрузите первую — она появится здесь.'
+            : allowedNames
+              ? `Загрузите картинку в одном из подходящих форматов: ${allowedNames}.`
+              : 'В медиатеке только SVG, а сюда нужна обычная картинка. Загрузите JPEG, PNG, WebP или AVIF.'}
         </EmptyState>
       )}
 

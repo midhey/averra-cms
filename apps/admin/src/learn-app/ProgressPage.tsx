@@ -1,9 +1,9 @@
-import { type LearnAchievementIcons, pluralRu } from '@averra/schema'
+import { type LearnCabinetAchievement, learnAchievementImagePath, pluralRu } from '@averra/schema'
 import { useQuery } from '@tanstack/react-query'
 import { type ChangeEvent, type CSSProperties, useState } from 'react'
 import { AchievementIcon } from '../ui/AchievementIcon'
 import { Skeleton, SkeletonBar } from '../ui/Skeleton'
-import { LearnVersionError, learnQueries } from './api'
+import { LearnVersionError, learnQueries, useCabinetAchievements } from './api'
 import { addDays, dayKey, displayDate } from './dates'
 import { downloadFile } from './download'
 import { GoalRing } from './GoalRing'
@@ -32,7 +32,7 @@ export function ProgressPage() {
   usePageTitle('Мой прогресс')
   const { state, hasSnapshot } = useStudent()
   const { data: courses } = useQuery(learnQueries.courses)
-  const { data: site } = useQuery(learnQueries.theme)
+  const definitions = useCabinetAchievements()
   const features = courseFeatures(courses)
   const profileLoading = useProfileLoading()
   const today = dayKey()
@@ -41,6 +41,7 @@ export function ProgressPage() {
     .flatMap((course) => Object.values(course.lessons))
     .filter(({ score }) => score >= passScore).length
   if (profileLoading && !hasSnapshot) return <StudentDataSkeleton view="progress" />
+  const achievements = visibleAchievements(state, features, definitions, courses)
   return (
     <>
       <header className={page.head}>
@@ -79,9 +80,11 @@ export function ProgressPage() {
         </p>
       </section>
       <CourseResults />
-      <section className={page.section} aria-labelledby="learn-achievements">
-        <Achievements state={state} features={features} icons={site?.achievementIcons} />
-      </section>
+      {achievements.length > 0 && (
+        <section className={page.section} aria-labelledby="learn-achievements">
+          <Achievements achievements={achievements} state={state} />
+        </section>
+      )}
       <Backup />
     </>
   )
@@ -194,14 +197,11 @@ function ActivityWeek({
 
 function Achievements({
   state,
-  features,
-  icons,
+  achievements: shown,
 }: {
   state: StudentState
-  features: ReturnType<typeof courseFeatures>
-  icons: LearnAchievementIcons | undefined
+  achievements: ReturnType<typeof visibleAchievements>
 }) {
-  const shown = visibleAchievements(state, features)
   const open = shown.filter(({ id }) => state.achievements[id]).length
   return (
     <>
@@ -212,15 +212,16 @@ function Achievements({
         </p>
       </div>
       <ul className={page.badges}>
-        {shown.map(({ id, title, description, icon, progress }) => {
+        {shown.map((achievement) => {
+          const { id, title, description, progress, mediaId } = achievement
           const earned = state.achievements[id]
-          const step = earned ? undefined : progress?.(state)
+          const step = earned ? undefined : progress
           const done = step && Math.min(step.done, step.total)
           return (
             <li key={id} data-earned={earned ? true : undefined}>
               <div className={page.badgeHead}>
                 <span className={page.badgeIcon}>
-                  <AchievementIcon name={icons?.[id] ?? icon} />
+                  <BadgeImage key={mediaId} achievement={achievement} />
                 </span>
                 <span className={page.badgeState}>
                   {earned
@@ -243,6 +244,19 @@ function Achievements({
         })}
       </ul>
     </>
+  )
+}
+
+function BadgeImage({ achievement }: { achievement: LearnCabinetAchievement }) {
+  const [failed, setFailed] = useState(false)
+  return achievement.mediaId && !failed ? (
+    <img
+      src={learnAchievementImagePath(achievement.mediaId)}
+      alt={achievement.title}
+      onError={() => setFailed(true)}
+    />
+  ) : (
+    <AchievementIcon name={achievement.icon} />
   )
 }
 

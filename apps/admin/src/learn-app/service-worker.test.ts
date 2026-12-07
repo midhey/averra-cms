@@ -7,6 +7,7 @@ const courseUrl = `${origin}/api/learn/app/courses/english`
 const lessonUrl = `${courseUrl}/lessons/intro`
 const themeUrl = `${origin}/api/learn/app/theme.js`
 const logoUrl = `${origin}/api/learn/app/logo/00000000-0000-4000-8000-000000000001`
+const badgeUrl = `${origin}/api/learn/app/achievement-image/00000000-0000-4000-8000-000000000002`
 const shellCache = 'averra-learn-shell-v2'
 
 function startWorker() {
@@ -125,12 +126,11 @@ it('пропускает загрузку справочника и файлов
   }
 })
 
-it('ревалидирует публичный сценарий и логотип без cookie и использует их при сбое сети', async () => {
+it('ревалидирует публичный сценарий и картинки без cookie и использует их при сбое сети', async () => {
   const { request, fetch, cache } = startWorker()
   const script = (body: string) =>
     new Response(body, { headers: { 'Content-Type': 'text/javascript' } })
   const getTheme = () => request(themeUrl, { credentials: 'include' }, false, 'script')
-  const getLogo = () => request(logoUrl, { credentials: 'include' }, false, 'image')
   expect(
     request(`${themeUrl}?other=1`, { credentials: 'include' }, false, 'script'),
   ).toBeUndefined()
@@ -144,12 +144,15 @@ it('ревалидирует публичный сценарий и логоти
   fetch.mockResolvedValueOnce(Response.json({}, { status: 503 }))
   expect(await (await getTheme())?.text()).toBe('Новая тема')
 
-  fetch.mockResolvedValueOnce(
-    new Response('Логотип', { headers: { 'Content-Type': 'image/svg+xml' } }),
-  )
-  expect(await (await getLogo())?.text()).toBe('Логотип')
-  fetch.mockRejectedValueOnce(new Error('Офлайн'))
-  expect(await (await getLogo())?.text()).toBe('Логотип')
+  for (const image of [logoUrl, badgeUrl]) {
+    const getImage = () => request(image, { credentials: 'include' }, false, 'image')
+    fetch.mockResolvedValueOnce(
+      new Response('Изображение', { headers: { 'Content-Type': 'image/svg+xml' } }),
+    )
+    expect(await (await getImage())?.text()).toBe('Изображение')
+    fetch.mockRejectedValueOnce(new Error('Офлайн'))
+    expect(await (await getImage())?.text()).toBe('Изображение')
+  }
 
   fetch.mockResolvedValueOnce(Response.json({}, { status: 404 }))
   expect((await getTheme())?.status).toBe(404)

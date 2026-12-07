@@ -14,6 +14,7 @@ import {
   LearnVersionError,
   learnQueries,
   type PublishedLesson,
+  useCabinetAchievements,
 } from './api'
 import { useCourse } from './CoursePage'
 import { dayKey } from './dates'
@@ -140,6 +141,7 @@ export function LessonPage({ id }: { id: string }) {
 }
 
 function LessonAttempt({ course, lesson }: { course: CourseOutline; lesson: PublishedLesson }) {
+  const achievements = useCabinetAchievements()
   const [results, setResults] = useState<Record<string, ExerciseResult>>({})
   const [outcome, setOutcome] = useState<{
     score: number
@@ -168,7 +170,14 @@ function LessonAttempt({ course, lesson }: { course: CourseOutline; lesson: Publ
     const score = checked ? correct / checked : exercises.length ? 0 : 1
     let xp = 0
     studentStore.update((state) => {
-      const completed = completeLesson(state, course, lesson, { correct, score }, dayKey())
+      const completed = completeLesson(
+        state,
+        course,
+        lesson,
+        { correct, score },
+        dayKey(),
+        achievements,
+      )
       xp = completed.xp - state.xp
       return completed
     })

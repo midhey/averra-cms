@@ -17,7 +17,7 @@ type SegmentedControlProps<T extends string> = {
   /** Подпись группы только для диктора: рядом и так понятно, что выбирают */
   hideLegend?: boolean
   options: ReadonlyArray<SegmentedOption<T>>
-  value: T
+  value: T | undefined
   onChange: (value: T) => void
   /**
    * segments — плотная дорожка (ширина предпросмотра), cards — карточки с миниатюрами,

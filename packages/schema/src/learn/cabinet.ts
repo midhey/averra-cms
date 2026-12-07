@@ -1,13 +1,18 @@
 import { z } from 'zod'
 import { Uuid } from '../id'
 import { Theme } from '../theme'
+import { LearnCabinetAchievement, learnAchievementLimits, learnAchievements } from './achievements'
 import { LearnCabinetSettingsUpdate } from './cabinet-settings'
 import { LearnAccess, LearnKey } from './common'
 import { LearnCourseOutline, LearnLessonContent } from './course'
 import { LearnPlacementBank } from './placement'
 
 export const LearnCabinetTheme = z.object({
-  ...LearnCabinetSettingsUpdate.shape,
+  ...LearnCabinetSettingsUpdate.omit({ achievements: true }).shape,
+  achievements: z
+    .array(LearnCabinetAchievement)
+    .max(learnAchievements.length + learnAchievementLimits.custom)
+    .optional(),
   name: z.string(),
   theme: Theme,
   brand: z

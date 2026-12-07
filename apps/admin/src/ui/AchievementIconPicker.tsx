@@ -10,7 +10,7 @@ const options = LearnAchievementIcon.options.map((value) => ({
 
 type Props = {
   legend: string
-  value: LearnAchievementIcon
+  value: LearnAchievementIcon | undefined
   onChange: (value: LearnAchievementIcon) => void
   hideLegend?: boolean
   disabled?: boolean

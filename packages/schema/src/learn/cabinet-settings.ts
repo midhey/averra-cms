@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { LearnAchievementIcons } from './achievements'
+import { LearnAchievementIcons, LearnAchievementSettings } from './achievements'
 
 export const learnCabinetHomeLimits = { note: 120, title: 200, subtitle: 500 } as const
 
@@ -21,6 +21,7 @@ export type LearnCabinetHome = z.infer<typeof LearnCabinetHome>
 
 export const LearnCabinetSettings = z.strictObject({
   achievementIcons: LearnAchievementIcons,
+  achievements: LearnAchievementSettings.optional(),
   home: LearnCabinetHome.optional(),
 })
 export type LearnCabinetSettings = z.infer<typeof LearnCabinetSettings>

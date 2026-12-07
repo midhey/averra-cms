@@ -423,7 +423,12 @@ export function mediaRoutes({ db, storage, images, maxBytes, log }: MediaDeps) {
             return c.json(conflict(message, issues), 409)
           }
 
-          if (!(await repo.delete(siteId, mediaId))) {
+          const deleted = await repo.delete(siteId, mediaId)
+          if (deleted === 'achievement') {
+            const message = 'Картинка используется в достижениях. Уберите её в настройках кабинета'
+            return c.json(conflict(message, [{ path: 'achievements', message }]), 409)
+          }
+          if (deleted === 'missing') {
             return c.json(notFound('Картинка не найдена'), 404)
           }
           const keys = keysOf(files.siteId, files.id, [

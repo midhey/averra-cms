@@ -24,7 +24,8 @@ export * from './student'
 export * from './student-sync'
 
 export const LearnCourseParams = z.object({ slug: LearnKey })
-export const LearnLogoParams = z.object({ mediaId: Uuid() })
+export const LearnMediaParams = z.object({ mediaId: Uuid() })
+export const LearnLogoParams = LearnMediaParams
 export const LearnLessonParams = LearnCourseParams.extend({ id: LearnKey })
 export const LearnSiteParams = z.object({ siteId: Uuid() })
 export const LearnAdminCourseParams = LearnSiteParams.extend(LearnCourseParams.shape)

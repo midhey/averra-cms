@@ -1,8 +1,8 @@
-import type { MediaMimeType } from '@averra/schema'
+import { collectMediaRefs, type MediaMimeType } from '@averra/schema'
 import { and, desc, eq, inArray, or, sql } from 'drizzle-orm'
 import type { Actor } from '../../auth/access'
 import type { Db } from '../../db/client'
-import { apiTokens, media, pages, type StoredVariant, users } from '../../db/schema'
+import { apiTokens, media, pages, type StoredVariant, sites, users } from '../../db/schema'
 
 /** Адрес файла варианта. Относительный: админка ходит через свой прокси, рендерер добавит хост */
 const mediaFileUrl = (mediaId: string, file: string) => `/api/media/${mediaId}/${file}`
@@ -36,6 +36,18 @@ export type NewMedia = {
 
 /** Где используется картинка: адрес и заголовок страницы, в черновике и/или на сайте */
 export type MediaUsage = { slug: string; title: string; draft: boolean; published: boolean }
+
+type Tx = Parameters<Parameters<Db['transaction']>[0]>[0]
+
+/** Чужие и отсутствующие картинки не попадают в набор. */
+export async function mediaTypesForSite(db: Db | Tx, siteId: string, ids: readonly string[]) {
+  if (ids.length === 0) return new Map<string, MediaMimeType>()
+  const rows = await db
+    .select({ id: media.id, mimeType: media.mimeType })
+    .from(media)
+    .where(and(eq(media.siteId, siteId), inArray(media.id, [...new Set(ids)])))
+  return new Map(rows.map((row) => [row.id, row.mimeType]))
+}
 
 export function mediaRepo(db: Db) {
   const listColumns = {
@@ -107,6 +119,7 @@ export function mediaRepo(db: Db) {
         .select({
           id: media.id,
           siteId: media.siteId,
+          mimeType: media.mimeType,
           variants: media.variants,
           originalFile: media.originalFile,
         })
@@ -130,14 +143,7 @@ export function mediaRepo(db: Db) {
      * Какие из этих id есть в медиатеке сайта и какого они типа: SVG ставится не везде. Чужие и
      * несуществующие не попадут
      */
-    async mimeTypes(siteId: string, ids: readonly string[]) {
-      if (ids.length === 0) return new Map<string, MediaMimeType>()
-      const rows = await db
-        .select({ id: media.id, mimeType: media.mimeType })
-        .from(media)
-        .where(and(eq(media.siteId, siteId), inArray(media.id, [...new Set(ids)])))
-      return new Map(rows.map((row) => [row.id, row.mimeType]))
-    },
+    mimeTypes: (siteId: string, ids: readonly string[]) => mediaTypesForSite(db, siteId, ids),
 
     /** Справочник для блоков: id → размеры и варианты. Только картинки этого сайта */
     async files(siteId: string, ids: readonly string[]) {
@@ -174,13 +180,21 @@ export function mediaRepo(db: Db) {
         .orderBy(pages.slug)
     },
 
-    /** false — такой картинки у сайта нет */
-    async delete(siteId: string, mediaId: string) {
-      const deleted = await db
-        .delete(media)
-        .where(and(eq(media.siteId, siteId), eq(media.id, mediaId)))
-        .returning({ id: media.id })
-      return deleted.length > 0
+    delete(siteId: string, mediaId: string) {
+      return db.transaction(async (tx) => {
+        const [site] = await tx
+          .select({ settings: sites.settings })
+          .from(sites)
+          .where(eq(sites.id, siteId))
+          .for('update')
+        if (collectMediaRefs(site?.settings.achievements).some((ref) => ref.mediaId === mediaId))
+          return 'achievement'
+        const deleted = await tx
+          .delete(media)
+          .where(and(eq(media.siteId, siteId), eq(media.id, mediaId)))
+          .returning({ id: media.id })
+        return deleted.length > 0 ? 'deleted' : 'missing'
+      })
     },
   }
 }

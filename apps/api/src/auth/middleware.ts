@@ -67,7 +67,7 @@ const publicJsonRoutes = [
 const learnRoutes = /^\/api\/(?:learn|sites\/[^/]+\/learn)(?:\/|$)/
 const learnAppPath = /^\/api\/learn\/app(?:\/|$)/
 const publicLearnRoutes = [
-  /^\/api\/learn\/app\/(?:theme(?:\.js)?|logo\/[^/]+)$/,
+  /^\/api\/learn\/app\/(?:theme(?:\.js)?|(?:logo|achievement-image)\/[^/]+)$/,
   /^\/api\/learn\/app\/courses(?:\/[^/]+(?:\/lessons\/[^/]+|\/placement)?)?$/,
   /^\/api\/learn\/app\/courses\/[^/]+\/products$/,
   /^\/api\/learn\/app\/reference\/(?:grammar(?:\/.*)?|sitemap\.xml|robots\.txt)$/,

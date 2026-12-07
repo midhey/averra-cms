@@ -1,3 +1,4 @@
+import type { MediaMimeType } from '@averra/schema'
 import { useQuery } from '@tanstack/react-query'
 import { type ReactNode, useId, useState } from 'react'
 import { mediaQuery } from '../queries'
@@ -22,6 +23,7 @@ type MediaPickFieldProps = {
   square?: boolean
   /** SVG можно: логотип и иконка. Картинке для соцсетей — нет, её SVG соцсети не покажут */
   allowSvg?: boolean
+  mimeTypes?: readonly MediaMimeType[] | undefined
   /** Только просмотр: картинку видно, выбрать и убрать нельзя (у кого нет права менять) */
   disabled?: boolean
 }
@@ -40,6 +42,7 @@ export function MediaPickField({
   name,
   square,
   allowSvg = false,
+  mimeTypes,
   disabled = false,
 }: MediaPickFieldProps) {
   const { data: library } = useQuery(mediaQuery(siteId))
@@ -107,6 +110,7 @@ export function MediaPickField({
             siteId={siteId}
             canDelete={false}
             allowSvg={allowSvg}
+            mimeTypes={mimeTypes}
             selectedId={value ?? undefined}
             onPick={(media) => {
               onChange(media.id)

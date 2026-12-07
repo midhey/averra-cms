@@ -1,3 +1,8 @@
+import {
+  cabinetAchievements,
+  type LearnAchievementCondition,
+  type LearnCabinetAchievement,
+} from '@averra/schema'
 import { describe, expect, it } from 'vitest'
 import type { CourseOutline, PublishedLesson } from './api'
 import {
@@ -7,6 +12,8 @@ import {
   lessonsProgress,
   liveStreak,
   reviewWord,
+  unlockAchievements,
+  visibleAchievements,
   withWord,
 } from './progress'
 import { cardKey, dueQueue, newCard, review } from './srs'
@@ -259,4 +266,115 @@ describe('серия и прогресс', () => {
     expect(courseProgress(later, 'english').certificates).toEqual({ a1: tomorrow })
     expect(StudentState.safeParse(later).success).toBe(true)
   })
+})
+
+it('открывает свои достижения по данным ученика и сохраняет дату после смены условий', () => {
+  const conditions: LearnAchievementCondition[] = [
+    { type: 'lessons', threshold: 2 },
+    { type: 'streak', threshold: 3 },
+    { type: 'words', threshold: 2 },
+    { type: 'learned-words', threshold: 1 },
+    { type: 'xp', threshold: 40 },
+    { type: 'placement' },
+    { type: 'course', slug: 'english' },
+    { type: 'level', slug: 'english', key: 'a1' },
+  ]
+  const definitions: LearnCabinetAchievement[] = conditions.map((condition) => ({
+    id: `custom-${condition.type}`,
+    title: 'Достижение',
+    description: 'Условие для проверки.',
+    icon: 'star',
+    condition,
+  }))
+  expect(unlockAchievements(initialState(), today, definitions, [outline]).achievements).toEqual({})
+  const state = {
+    ...initialState(),
+    xp: 40,
+    streak: { current: 1, best: 3, lastDay: today },
+    vocab: {
+      [id]: { ...newCard(word, today), interval: 21, reps: 3 },
+      extra: { ...newCard(word, today), interval: 7, reps: 2 },
+    },
+    courses: {
+      english: {
+        lessons: {
+          first: { score: 1, completedAt: today },
+          second: { score: 0.5, completedAt: today },
+        },
+        certificates: {},
+        placement: { level: 'A1' as const, skills: {}, takenAt: today },
+      },
+    },
+  }
+  const partial = unlockAchievements(state, today, definitions, [outline])
+  expect(partial.achievements).toEqual(
+    Object.fromEntries(definitions.slice(0, 6).map(({ id }) => [id, today])),
+  )
+  const features = { placement: true, vocabulary: true, levels: true }
+  const learned = visibleAchievements(state, features, definitions).find(
+    ({ id }) => id === 'custom-learned-words',
+  )
+  expect(learned?.progress).toEqual({ done: 1, total: 1 })
+  expect(visibleAchievements(state, features, definitions, [outline]).at(-1)?.progress).toEqual({
+    done: 1,
+    total: 2,
+  })
+  const complete = completeLesson(
+    partial,
+    outline,
+    { ...lesson, id: 'second' },
+    { correct: 1, score: 0.6 },
+    tomorrow,
+    [],
+  )
+  expect(unlockAchievements(complete, tomorrow, definitions).achievements).toEqual(
+    partial.achievements,
+  )
+  const awarded = unlockAchievements(complete, tomorrow, definitions, [outline])
+  expect(awarded.achievements).toEqual({
+    ...partial.achievements,
+    'custom-course': tomorrow,
+    'custom-level': tomorrow,
+  })
+  const anotherUnit = {
+    id: 'a2-unit',
+    moduleId: 'a2',
+    title: 'Второй уровень',
+    description: '',
+    access: 'locked',
+    lessons: [{ id: 'third', title: 'Урок другого уровня', access: 'locked' }],
+  } as const
+  const extended: CourseOutline = {
+    ...outline,
+    units: [...outline.units, { ...anotherUnit, lessons: [...anotherUnit.lessons] }],
+  }
+  expect(unlockAchievements(complete, tomorrow, definitions, [extended]).achievements).toEqual({
+    ...partial.achievements,
+    'custom-level': tomorrow,
+  })
+  const renamed = definitions.map((item) =>
+    item.id === 'custom-course'
+      ? {
+          ...item,
+          title: 'Новое название',
+          condition: { type: 'xp', threshold: 1_000_000 } as const,
+        }
+      : item,
+  )
+  expect(unlockAchievements(awarded, tomorrow, renamed, [outline])).toBe(awarded)
+})
+
+it('выключенное встроенное достижение не выдаётся при завершении урока', () => {
+  const definitions = cabinetAchievements({
+    achievements: { builtIn: { perfect: { disabled: true } }, custom: [] },
+  })
+  const state = completeLesson(
+    initialState(),
+    outline,
+    lesson,
+    { correct: 1, score: 1 },
+    today,
+    definitions,
+  )
+  expect(state.achievements).toEqual({ 'first-lesson': today })
 })

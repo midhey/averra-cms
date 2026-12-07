@@ -5,7 +5,7 @@ const precache = ['__LEARN_SHELL__']
 const publicDataCache = 'averra-learn-public-v1'
 const fontsCache = 'averra-learn-fonts-v1'
 const themeScript = '/api/learn/app/theme.js'
-const logoPath = /^\/api\/learn\/app\/logo\/[a-f0-9-]+$/i
+const imagePath = /^\/api\/learn\/app\/(?:logo|achievement-image)\/[a-f0-9-]+$/i
 const publicRead =
   /^\/api\/learn\/app\/(?:theme|courses(?:\/[a-z0-9-]+(?:\/placement|\/lessons\/[a-z0-9-]+)?)?)$/
 const coursePath = /^\/api\/learn\/app\/courses\/[a-z0-9-]+$/
@@ -125,8 +125,8 @@ self.addEventListener('fetch', (event) => {
     // Теги script и img на своём домене сами отправляют cookie. Эти ресурсы публичные.
     const isPublic = request.credentials === 'omit'
     const theme = pathname === themeScript && (request.destination === 'script' || isPublic)
-    const logo = logoPath.test(pathname) && (request.destination === 'image' || isPublic)
-    if (theme || logo) {
+    const image = imagePath.test(pathname) && (request.destination === 'image' || isPublic)
+    if (theme || image) {
       const publicRequest = new Request(request, { credentials: 'omit', cache: 'no-cache' })
       event.respondWith(publicData(publicRequest, pathname, theme ? 'text/javascript' : 'image/'))
     } else if (isPublic && publicRead.test(pathname)) {

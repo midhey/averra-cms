@@ -1,9 +1,12 @@
 import { runInNewContext } from 'node:vm'
 import {
+  cabinetAchievements,
   defaultHeader,
   defaultTheme,
+  LearnCabinetTheme,
   LearnCourse,
   LearnPlacementBank,
+  learnAchievementImagePath,
   learnCabinetHomeLimits,
   legacyTheme,
   PageContent,
@@ -325,6 +328,7 @@ describe('чтение Learn', () => {
       siteUrl: 'https://example.test',
       stickyHeader: true,
       achievementIcons: {},
+      achievements: cabinetAchievements(),
       contacts: {
         phone: '+7 900 123-45-67',
         email: 'info@example.test',
@@ -417,7 +421,20 @@ describe('чтение Learn', () => {
       const write = await app.request(path, {
         method: 'PUT',
         headers: { ...headers, 'content-type': 'application/json' },
-        body: '{"achievementIcons":{"first-lesson":"heart"},"home":{"style":"plain"}}',
+        body: JSON.stringify({
+          achievements: {
+            builtIn: { perfect: { disabled: true } },
+            custom: [
+              {
+                id: 'custom-study',
+                title: 'Начало',
+                description: 'Пройти первый урок',
+                icon: 'heart',
+                condition: { type: 'lessons', threshold: 1 },
+              },
+            ],
+          },
+        }),
       })
       return [read.status, write.status]
     }
@@ -426,6 +443,84 @@ describe('чтение Learn', () => {
     const { token } = await api.createToken(demoSiteId, 'Токен курса', { publish: true })
     expect(await requests({ authorization: `Bearer ${token}` })).toEqual([403, 403])
     expect(await requests((await api.loginAs('owner')).headers)).toEqual([200, 200])
+  })
+
+  it('показывает свои достижения и только выбранные картинки сайта', async () => {
+    api = await createTestApi({ learnEnabled: true })
+    const { app, demoSiteId } = api
+    const other = await api.createSite('Другой сайт')
+    const { headers } = await api.loginAs('owner')
+    async function upload(siteId: string) {
+      const body = new FormData()
+      body.set(
+        'file',
+        new File(
+          [
+            '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20"><circle cx="10" cy="10" r="8"/></svg>',
+          ],
+          'badge.svg',
+          { type: 'image/svg+xml' },
+        ),
+      )
+      const response = await app.request(`/api/sites/${siteId}/media`, {
+        method: 'POST',
+        headers,
+        body,
+      })
+      expect(response.status).toBe(201)
+      return ((await response.json()) as { id: string }).id
+    }
+    const mediaId = await upload(demoSiteId)
+    const otherId = await upload(other)
+    const custom = {
+      id: 'custom-practice',
+      title: 'Практика каждый день',
+      description: 'Заниматься три дня подряд',
+      condition: { type: 'streak', threshold: 3 },
+      icon: 'flame',
+      mediaId,
+    }
+    const builtIn = { 'first-lesson': { title: 'С почином' }, perfect: { disabled: true } }
+    const path = adminSettings(demoSiteId)
+    const update = (item: typeof custom & { disabled?: boolean }) =>
+      app.request(path, {
+        method: 'PUT',
+        headers: { ...headers, 'content-type': 'application/json' },
+        body: JSON.stringify({ achievements: { builtIn, custom: [item] } }),
+      })
+
+    expect((await app.request(learnAchievementImagePath(mediaId))).status).toBe(404)
+    const saved = await update(custom)
+    expect(saved.status).toBe(200)
+    expect(await saved.json()).toMatchObject({ achievements: { builtIn, custom: [custom] } })
+    const foreign = await update({ ...custom, mediaId: otherId })
+    expect(foreign.status).toBe(409)
+    expect(await foreign.json()).toMatchObject({
+      error: { issues: [{ path: 'achievements.custom.0.mediaId' }] },
+    })
+    const theme = LearnCabinetTheme.parse(await (await app.request(publicTheme)).json())
+    expect(theme.achievements).toContainEqual(custom)
+    expect(theme.achievements).toContainEqual(
+      expect.objectContaining({ id: 'first-lesson', title: 'С почином' }),
+    )
+    expect(theme.achievements).not.toContainEqual(expect.objectContaining({ id: 'perfect' }))
+
+    const picture = await app.request(learnAchievementImagePath(mediaId))
+    expect(picture.status).toBe(200)
+    expect(picture.headers.get('content-type')).toBe('image/svg+xml')
+    expect(picture.headers.get('content-security-policy')).toContain('sandbox')
+    expect((await app.request(learnAchievementImagePath(otherId))).status).toBe(404)
+    expect((await app.request(learnAchievementImagePath(mediaId), { method: 'POST' })).status).toBe(
+      401,
+    )
+    expect((await update({ ...custom, disabled: true })).status).toBe(200)
+    expect((await app.request(learnAchievementImagePath(mediaId))).status).toBe(404)
+    const remove = await app.request(`/api/sites/${demoSiteId}/media/${mediaId}`, {
+      method: 'DELETE',
+      headers,
+    })
+    expect(remove.status).toBe(409)
+    expect(await remove.json()).toMatchObject({ error: { issues: [{ path: 'achievements' }] } })
   })
 
   it('применяет опубликованную тему до запуска кабинета и меняет ETag после публикации', async () => {

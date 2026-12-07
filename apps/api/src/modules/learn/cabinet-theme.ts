@@ -1,4 +1,10 @@
-import { footerContacts, type LearnCabinetTheme, MAIN_PAGE_SLUG, socialLinks } from '@averra/schema'
+import {
+  cabinetAchievements,
+  footerContacts,
+  type LearnCabinetTheme,
+  MAIN_PAGE_SLUG,
+  socialLinks,
+} from '@averra/schema'
 import type { Db } from '../../db/client'
 import type { sites } from '../../db/schema'
 import { publishedHeader } from '../header/read'
@@ -40,6 +46,7 @@ export async function publicLearnTheme(
   salesEnabled = false,
 ) {
   const { settings, main, brand, header } = await learnSiteBrand(db, site)
+  const cabinet = readLearnCabinetSettings(site.settings)
   const { phone, email, address, socials } = footerContacts(settings.organization)
   return {
     name: site.name,
@@ -47,7 +54,9 @@ export async function publicLearnTheme(
     theme: publishedTheme(site),
     siteUrl: effectiveSiteUrl(settings, siteUrl),
     stickyHeader: header?.sticky ?? true,
-    ...readLearnCabinetSettings(site.settings),
+    achievementIcons: cabinet.achievementIcons,
+    achievements: cabinetAchievements(cabinet),
+    ...(cabinet.home && { home: cabinet.home }),
     contacts: main?.published
       ? { phone, email, address, socials: socialLinks([...new Set(socials)]) }
       : null,

@@ -1,5 +1,6 @@
 import { countRu, learnReferencePath, pluralRu } from '@averra/schema'
 import type { ReactNode } from 'react'
+import { useCabinetAchievements } from './api'
 import type { CabinetCourse } from './cabinet-courses'
 import styles from './HomePage.module.scss'
 import { LearnLink } from './navigation'
@@ -27,6 +28,7 @@ export function HomeContents({
   returning: boolean
   due: number
 }) {
+  const definitions = useCabinetAchievements()
   const catalog = view.map(({ course, publicOutline }) => publicOutline ?? course)
   const features = courseFeatures(catalog)
   const tests: ContentsRow[] = []
@@ -79,15 +81,18 @@ export function HomeContents({
         : undefined,
     })
   }
-  const achievements = visibleAchievements(state, features)
+  const achievements = visibleAchievements(state, features, definitions, catalog)
   const earned = achievements.filter(({ id }) => state.achievements[id]).length
   rows.push({
     key: 'progress',
     link: <LearnLink to="/progress">Прогресс</LearnLink>,
-    description: 'Дневная цель, серия занятий и достижения.',
-    meta: returning
-      ? `${earned} из ${achievements.length} ${pluralRu(achievements.length, ['достижения', 'достижений', 'достижений'])}`
-      : undefined,
+    description: achievements.length
+      ? 'Дневная цель, серия занятий и достижения.'
+      : 'Дневная цель и серия занятий.',
+    meta:
+      returning && achievements.length
+        ? `${earned} из ${achievements.length} ${pluralRu(achievements.length, ['достижения', 'достижений', 'достижений'])}`
+        : undefined,
   })
 
   const references = catalog.filter(({ hasReference }) => hasReference)

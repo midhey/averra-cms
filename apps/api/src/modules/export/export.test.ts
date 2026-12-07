@@ -180,6 +180,18 @@ describe('все данные сайта', () => {
     // Настройки кабинета хранятся рядом с SEO, но вне его схемы.
     const cabinet = {
       achievementIcons: { 'first-lesson': 'medal' },
+      achievements: {
+        builtIn: { perfect: { disabled: true } },
+        custom: [
+          {
+            id: 'custom-vocabulary',
+            title: 'Свой словарь',
+            description: 'Выучить 15 слов',
+            icon: 'book',
+            condition: { type: 'learned-words', threshold: 15 },
+          },
+        ],
+      },
       home: { style: 'plain', title: 'Курс *для всех*', note: 'Откройте учебник' },
     }
     await api.db

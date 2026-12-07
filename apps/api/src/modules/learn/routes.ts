@@ -1,4 +1,5 @@
 import {
+  cabinetAchievements,
   LearnAdminCourseParams,
   LearnAdminItemRevisionParams,
   LearnAdminLessonParams,
@@ -7,13 +8,16 @@ import {
   LearnCourseParams,
   LearnLessonParams,
   LearnLogoParams,
+  LearnMediaParams,
   LearnSiteParams,
+  learnAchievementMediaTypes,
 } from '@averra/schema'
 import { learnBrowserColor, learnThemeCss } from '@averra/tokens/learn-theme'
 import { Hono } from 'hono'
 import { etag } from 'hono/etag'
 import { type AuthEnv, forbidden, notFound, requireSite } from '../../auth/middleware'
 import type { Db } from '../../db/client'
+import { conflict } from '../../errors'
 import type { MediaStorage } from '../../media/storage'
 import { validate } from '../../validate'
 import { mediaRepo } from '../media/repo'
@@ -92,6 +96,30 @@ export function learnAppRoutes(
         return c.json(notFound('Логотип не найден'), 404)
       return mediaVariantResponse(c, storage, found, variant, 'no-cache')
     })
+    .get('/achievement-image/:mediaId', validate('param', LearnMediaParams), async (c) => {
+      const { mediaId } = c.req.valid('param')
+      const site = await sites.installationSite()
+      const missing = notFound('Картинка достижения не найдена')
+      if (
+        !site ||
+        !cabinetAchievements(readLearnCabinetSettings(site.settings)).some(
+          (item) => item.mediaId === mediaId,
+        )
+      )
+        return c.json(missing, 404)
+      const found = await media.findFiles(mediaId)
+      if (
+        !found ||
+        found.siteId !== site.id ||
+        !learnAchievementMediaTypes.some((type) => type === found.mimeType)
+      )
+        return c.json(missing, 404)
+      const variant = found.variants
+        .filter(({ format }) => format === 'svg' || format === 'webp' || format === 'png')
+        .sort((a, b) => a.width - b.width)[0]
+      if (!variant) return c.json(missing, 404)
+      return mediaVariantResponse(c, storage, found, variant, 'no-cache')
+    })
     .get('/courses', async (c) => {
       const site = await sites.installationSite()
       return c.json(site ? await learn.publishedOutlines(site.id) : [], 200)
@@ -164,7 +192,10 @@ export function learnAdminRoutes(db: Db, appUrl?: string) {
           c.req.valid('param').siteId,
           c.req.valid('json'),
         )
-        return saved ? c.json(saved, 200) : c.json(notFound('Сайт не найден'), 404)
+        if (!saved) return c.json(notFound('Сайт не найден'), 404)
+        if (saved.issues)
+          return c.json(conflict('Проверьте картинки достижений', saved.issues), 409)
+        return c.json(saved.settings, 200)
       },
     )
     .get('/courses', validate('param', LearnSiteParams), draft, async (c) => {

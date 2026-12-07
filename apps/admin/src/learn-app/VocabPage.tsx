@@ -3,12 +3,13 @@ import { pluralRu } from '@averra/schema'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { FloatingInput } from '../ui/Field'
 import { Icon } from '../ui/Icon'
+import { useCabinetAchievements } from './api'
 import { dayKey, displayDate } from './dates'
 import { StudentDataSkeleton } from './LearnSkeleton'
 import styles from './learn.module.scss'
 import { LearnLink } from './navigation'
 import { restoreWord, reviewWord, withoutWord, withWord } from './progress'
-import { dueQueue, GRADES, type Grade, review } from './srs'
+import { dueQueue, GRADES, type Grade, isLearnedWord, review } from './srs'
 import type { SrsCard } from './state-schema'
 import page from './student.module.scss'
 import { studentStore, useStudent } from './student-store'
@@ -23,9 +24,8 @@ const stages: Record<Stage, { label: string; filter: string; level: number }> = 
   learning: { label: 'Учу', filter: 'Учу', level: 2 },
   learned: { label: 'Выучено', filter: 'Выучено', level: 3 },
 }
-// Выученным слово считаем с интервала в три недели — так же, как раньше в счётчике.
 const stageOf = (card: SrsCard): Stage =>
-  card.reps === 0 ? 'new' : card.interval >= 21 ? 'learned' : 'learning'
+  card.reps === 0 ? 'new' : isLearnedWord(card) ? 'learned' : 'learning'
 
 type Filter = 'all' | 'due' | Stage
 
@@ -275,6 +275,7 @@ function Undo({
 }
 
 function AddWord() {
+  const achievements = useCabinetAchievements()
   const [status, setStatus] = useState('')
   return (
     <form
@@ -292,7 +293,7 @@ function AddWord() {
         }
         let added = false
         studentStore.update((state) => {
-          const next = withWord(state, { word, translation }, dayKey())
+          const next = withWord(state, { word, translation }, dayKey(), achievements)
           added = next !== state
           return next
         })
@@ -316,6 +317,7 @@ function AddWord() {
 }
 
 function ReviewSession({ ids, close }: { ids: string[]; close: () => void }) {
+  const achievements = useCabinetAchievements()
   const { state } = useStudent()
   const [index, setIndex] = useState(0)
   const [reverse, setReverse] = useState(false)
@@ -356,7 +358,7 @@ function ReviewSession({ ids, close }: { ids: string[]; close: () => void }) {
         card={card}
         reverse={reverse}
         onGrade={(grade) => {
-          studentStore.update((state) => reviewWord(state, id, grade, dayKey()))
+          studentStore.update((state) => reviewWord(state, id, grade, dayKey(), achievements))
           if (grade === 1 && !again.includes(id)) setAgain([...again, id])
           setIndex(index + 1)
         }}

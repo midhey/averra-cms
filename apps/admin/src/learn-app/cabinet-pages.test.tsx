@@ -3,8 +3,10 @@ import {
   defaultTheme,
   initialLearnState,
   type LearnAchievementIcons,
+  type LearnCabinetAchievement,
   LearnCourseOutline,
   learnAchievementIcons,
+  learnAchievementImagePath,
 } from '@averra/schema'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { RouterProvider } from '@tanstack/react-router'
@@ -66,13 +68,17 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
-async function openCabinet(course: LearnCourseOutline, achievementIcons?: LearnAchievementIcons) {
+async function openCabinet(
+  course: LearnCourseOutline,
+  achievementIcons?: LearnAchievementIcons,
+  achievements?: LearnCabinetAchievement[],
+) {
   const catalog = '/api/learn/app/courses'
   const endpoint = `${catalog}/${course.slug}`
   vi.stubGlobal('fetch', async (input: string | URL) => {
     const pathname = new URL(input, window.location.origin).pathname
     if (pathname === '/api/learn/app/theme')
-      return Response.json({ name: 'Школа', theme: defaultTheme, achievementIcons })
+      return Response.json({ name: 'Школа', theme: defaultTheme, achievementIcons, achievements })
     if (pathname === catalog) return Response.json([course])
     if (pathname === endpoint) return Response.json(course)
     if (pathname === `${endpoint}/lessons/focus`) return Response.json(focusLesson)
@@ -159,6 +165,43 @@ it('на прогрессе применяет сохранённый значо
   await screen.findByRole('heading', { name: 'Достижения' })
   expect(badgePath('Первый шаг')).toBe(learnAchievementIcons.rocket.path)
   expect(badgePath('Без ошибок')).toBe(learnAchievementIcons.star.path)
+})
+
+it('показывает своё достижение с картинкой и датой после выполнения условия', {
+  timeout: cabinetTestTimeout,
+}, async () => {
+  const badge = {
+    id: 'custom-focus',
+    title: 'В фокусе',
+    description: 'Первый результат по фотографии',
+    icon: 'target',
+    condition: { type: 'course', slug: photo.slug },
+    mediaId: '336517ea-e7ba-444b-b699-c2da9d6d3165',
+  } as const
+  const user = await openCabinet(photo, undefined, [badge])
+  const { studentStore } = await import('./student-store')
+  await user.click(await screen.findByRole('link', { name: 'Прогресс' }))
+  const title = await screen.findByRole('heading', { name: badge.title })
+  const item = title.closest('li')
+  if (!item) throw new Error('Не найдена карточка достижения')
+  const current = within(item)
+  expect(current.getByRole('img', { name: badge.title }).getAttribute('src')).toBe(
+    learnAchievementImagePath(badge.mediaId),
+  )
+  expect(current.getByText('Впереди')).toBeTruthy()
+  expect(screen.queryByRole('heading', { name: 'Первый шаг' })).toBeNull()
+  studentStore.update((state) => ({
+    ...state,
+    courses: {
+      [photo.slug]: {
+        lessons: { focus: { score: 1, completedAt: '2026-12-01' } },
+        certificates: {},
+        placement: null,
+      },
+    },
+  }))
+  expect(await current.findByText(/^Получено /)).toBeTruthy()
+  expect(studentStore.getSnapshot().state.achievements[badge.id]).toMatch(/^\d{4}-\d{2}-\d{2}$/)
 })
 
 it('завершает последнее задание из общей панели и показывает XP за каждую попытку', {

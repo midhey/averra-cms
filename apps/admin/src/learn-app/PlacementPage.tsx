@@ -13,7 +13,7 @@ import {
 import { useQuery } from '@tanstack/react-query'
 import { useEffect, useId, useRef, useState } from 'react'
 import { Icon } from '../ui/Icon'
-import { LearnVersionError, learnQueries } from './api'
+import { LearnVersionError, learnQueries, useCabinetAchievements } from './api'
 import { useCourse } from './CoursePage'
 import { dayKey, displayDate } from './dates'
 import { LearnSkeleton } from './LearnSkeleton'
@@ -80,6 +80,7 @@ export function PlacementPage() {
 
 function PlacementTest({ bank }: { bank: LearnPlacementBank }) {
   const course = useCourse()
+  const achievements = useCabinetAchievements()
   const [session, setSession] = useState<Session>()
   const [finished, setFinished] = useState<{ result: PlacementResult; answers: TestAnswer[] }>()
 
@@ -105,7 +106,7 @@ function PlacementTest({ bank }: { bank: LearnPlacementBank }) {
       return
     }
     const result = placementResult(answers, dayKey())
-    studentStore.update((state) => savePlacement(state, course.slug, result))
+    studentStore.update((state) => savePlacement(state, course.slug, result, achievements))
     setSession(undefined)
     setFinished({ result, answers })
   }

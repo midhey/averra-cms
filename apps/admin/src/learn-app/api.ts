@@ -14,14 +14,20 @@ import {
   type LearnSyncBatch,
   LearnSyncSnapshot,
 } from '@averra/schema'
-import { queryOptions } from '@tanstack/react-query'
+import { queryOptions, useQuery } from '@tanstack/react-query'
 import { hc } from 'hono/client'
 import { type ZodType, z } from 'zod'
+import { achievementDefinitions } from './progress'
 
 declare global {
   interface Window {
     __averraLearnTheme?: unknown
   }
+}
+
+export function useCabinetAchievements() {
+  const { data } = useQuery(learnQueries.theme)
+  return achievementDefinitions(data)
 }
 
 const app = hc<AppType>(window.location.origin, {
