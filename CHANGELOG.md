@@ -1,5 +1,29 @@
 # Changelog
 
+## [0.13.0](https://github.com/midhey/averra-cms/compare/v0.12.0...v0.13.0) (2026-12-07)
+
+
+### Features
+
+* **learn:** add the voice connector for a home computer ([75c62db](https://github.com/midhey/averra-cms/commit/75c62db24e31ecb60565b37e3f14c6e80ecbb666))
+* **learn:** show courses, a level road and tools on the cabinet home ([8f7f221](https://github.com/midhey/averra-cms/commit/8f7f22108981488aa3f88cf85a4cae630e125d15))
+* **learn:** voice lessons with recorded audio from a paired computer ([efbb533](https://github.com/midhey/averra-cms/commit/efbb53348a630106e14e31c9bfa62865450e4cc9))
+
+
+### Bug Fixes
+
+* **admin:** add search markup settings ([8dc7bf9](https://github.com/midhey/averra-cms/commit/8dc7bf9089fceb5a75c7ea24372ad10b54ac74a2))
+* **admin:** calm disabled buttons and hide actions that cannot run ([c513bd1](https://github.com/midhey/averra-cms/commit/c513bd14fbcf49e49aa7ffad8e802ae47d2ae93d))
+* **admin:** drop the dashed border from the read-only theme palette ([46601a9](https://github.com/midhey/averra-cms/commit/46601a9288c0dc14996634964967fc57ca5474f6))
+* **admin:** link the learning cabinet from the site menu ([4989a06](https://github.com/midhey/averra-cms/commit/4989a062b16a00d393202dc61904dbd9e4bcef8a))
+* **admin:** one width rule for screens and a full-width toggle ([6c0b065](https://github.com/midhey/averra-cms/commit/6c0b065cbb95c1affe4c8d9343e023eb2457206d))
+* **admin:** tidy the students screen ([75fd352](https://github.com/midhey/averra-cms/commit/75fd3521930e3f215e1c48944e84995203b50489))
+* **blocks:** center the text column on document pages ([0a898ea](https://github.com/midhey/averra-cms/commit/0a898ea1f2f362d45d635a600ab7525dff1f63f8))
+* **learn:** import only the reference into an existing course ([5d8fc12](https://github.com/midhey/averra-cms/commit/5d8fc128fc83b76873fa2ffc878c60e2511d7ae1))
+* **learn:** keep the cabinet home inside the page grid ([35276d3](https://github.com/midhey/averra-cms/commit/35276d30965b03d8f59629e3cf1d78ffdaf9fa22))
+* **learn:** let owners add achievements and use their own icons ([d8d0919](https://github.com/midhey/averra-cms/commit/d8d09199d9748d06902f19e7bb78489aef696e34))
+* **renderer:** mark up the site name and breadcrumbs for search engines ([e1850d7](https://github.com/midhey/averra-cms/commit/e1850d79a73b6591de78cf06e0dae44a10120b73))
+
 ## [0.12.0](https://github.com/midhey/averra-cms/compare/v0.11.0...v0.12.0) (2026-12-04)
 
 
