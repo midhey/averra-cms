@@ -245,6 +245,18 @@ describe('блок «Текст»', () => {
     expect(html).toMatch(/<p>Абзац<\/p>/)
   })
 
+  it('страница только из текста помечена документом, колонку можно задать явно', () => {
+    expect(render(textPage('Абзац'))).toContain('data-text-page="true"')
+    const html = render({
+      blocks: [
+        { id: 'a', type: 'text', props: { body: 'Слева', column: 'start' } },
+        splitHero('b', 'Фото'),
+      ],
+    })
+    expect(html).not.toContain('data-text-page')
+    expect(html).toContain('data-column="start"')
+  })
+
   it('HTML в тексте — текст, а не разметка', () => {
     const html = render(textPage('<img src=x onerror=alert(1)>'))
     expect(html).not.toContain('<img')

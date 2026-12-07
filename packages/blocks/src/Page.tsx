@@ -90,8 +90,16 @@ export function Page({
       priority={index === 0 && !nested}
     />
   ))
+  // Страница только из блоков «Текст» — документ: колонка текста встаёт по центру (Text.module.css)
+  const textPage = visible.length > 0 && visible.every((block) => block.type === 'text')
   // id — цель «К содержимому» в шапке сайта (SiteHeader)
-  return nested ? blocks : <main id={CONTENT_ID}>{blocks}</main>
+  return nested ? (
+    blocks
+  ) : (
+    <main id={CONTENT_ID} data-text-page={textPage || undefined}>
+      {blocks}
+    </main>
+  )
 }
 
 type BlockProps = {

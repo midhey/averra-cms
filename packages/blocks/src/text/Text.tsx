@@ -8,7 +8,7 @@ export function Text({ id, data, headingLevel }: BlockComponentProps<'text'>) {
   const Heading = headingLevel === 1 ? 'h1' : 'h2'
   return (
     <Section id={id} density="compact">
-      <div className={styles.text}>
+      <div className={styles.text} data-column={data.column ?? 'auto'}>
         {data.title && <Heading className={styles.title}>{data.title}</Heading>}
         <TextBody body={data.body} headingLevel={headingLevel} />
       </div>

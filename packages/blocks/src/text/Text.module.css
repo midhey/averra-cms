@@ -9,3 +9,10 @@
 .title {
   font-size: var(--text-2xl);
 }
+
+/* Страница только из текста (политика, условия): колонка по центру, а не прижата влево с пустой
+   половиной экрана справа. На лендинге — слева, вровень с заголовками соседних секций */
+.text[data-column="center"],
+:global([data-text-page]) .text[data-column="auto"] {
+  margin-inline: auto;
+}
