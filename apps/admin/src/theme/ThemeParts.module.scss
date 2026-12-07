@@ -53,7 +53,6 @@
   &:disabled {
     background: var(--color-disabled-surface);
     border-color: var(--color-disabled-border);
-    border-style: dashed;
     cursor: not-allowed;
   }
 }
