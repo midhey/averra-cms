@@ -62,9 +62,7 @@ test('кабинет показывает встроенный значок и �
     await expect(image).toBeVisible()
     await expect(image).toHaveAttribute('src', learnAchievementImagePath(mediaId))
     await expect
-      .poll(
-        async () => await image.evaluate((element) => (element as HTMLImageElement).naturalWidth),
-      )
+      .poll(async () => await image.evaluate((element) => element.naturalWidth))
       .toBeGreaterThan(0)
     expect(await html.evaluate((element) => element.scrollWidth)).toBeLessThanOrEqual(375)
   } finally {

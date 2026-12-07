@@ -53,10 +53,10 @@ async function checkHome(page: Page, info: TestInfo, variant: 'guest' | 'student
         await expect(example).toHaveCSS('transform', 'none')
         expect(exampleBox.y).toBeGreaterThan(copyBox.y + copyBox.height)
       } else {
-        const cardWidth = await example.evaluate((card) => (card as HTMLElement).offsetWidth)
-        const limit = await page
-          .locator('html')
-          .evaluate((html) => 30 * Number.parseFloat(getComputedStyle(html).fontSize))
+        const cardWidth = await example.evaluate((card) => card.offsetWidth)
+        const limit = (await page.evaluate(
+          '30 * parseFloat(getComputedStyle(document.documentElement).fontSize)',
+        )) as number
         expect(cardWidth).toBeLessThanOrEqual(limit)
         // Карточка наклонена, поэтому сравниваем середины, а не края рамок
         expect(exampleBox.x + exampleBox.width / 2).toBeGreaterThan(copyBox.x + copyBox.width)
