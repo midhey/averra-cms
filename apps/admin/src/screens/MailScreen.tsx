@@ -30,9 +30,8 @@ import styles from './MailScreen.module.scss'
 type Notice = { kind: 'done' | 'error'; text: string }
 
 /**
- * Очередь писем — таблицей, когда ей хватает места: панель 16,5rem, поля экрана 5rem и таблица
- * не уже 48rem, а адрес в своей колонке обычно в одну строку. Уже — письма карточками друг под
- * другом: ошибка и «Повторить» видны сразу, а не после прокрутки таблицы
+ * На большом экране таблица очереди помещается в колонку. В остальных случаях письма идут
+ * карточками друг под другом: ошибка и «Повторить» видны сразу, без прокрутки таблицы
  */
 const OUTBOX_AS_CARDS = '(width < 80rem)'
 
@@ -47,8 +46,7 @@ export function MailScreen() {
   const titles = new Map(mail.templates.map((template) => [template.id as string, template.title]))
 
   return (
-    // Не narrow: очереди писем нужна вся ширина. Формы и так ограничены своей шириной
-    <Screen>
+    <Screen layout="column">
       <PageHeader
         eyebrow="Установка"
         title="Почта"

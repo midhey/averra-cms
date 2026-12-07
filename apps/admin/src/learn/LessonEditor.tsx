@@ -518,7 +518,7 @@ export function LessonEditorScreen({ slug, id }: { slug: string; id: string }) {
   const manage = canManageCourses(site.access)
   usePageTitle(lesson.draft.title)
   return (
-    <Screen>
+    <Screen layout="wide">
       <LearnWriteError error={accessWrite.error} />
       <LessonEditor
         key={`${slug}/${id}`}

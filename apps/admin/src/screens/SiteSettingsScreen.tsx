@@ -35,7 +35,7 @@ function SiteSettings({ siteId }: { siteId: string }) {
   }, [hash])
 
   return (
-    <Screen>
+    <Screen layout="column">
       <PageHeader eyebrow={site.name} title="Настройки сайта" />
       <UnsavedChangesGuard>
         {canSeeLeads(site.access) && <LeadSettingsSection id="leads" siteId={siteId} />}

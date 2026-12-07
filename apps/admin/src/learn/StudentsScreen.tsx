@@ -155,7 +155,7 @@ export function StudentsScreen({ studentId, search }: Props = {}) {
   }
 
   return (
-    <Screen>
+    <Screen layout="wide">
       {showList ? (
         <PageHeader
           title="Ученики"

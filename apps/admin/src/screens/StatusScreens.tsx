@@ -24,7 +24,7 @@ export function PendingScreen() {
 
 export function EditorPendingScreen() {
   return (
-    <Screen>
+    <Screen layout="wide">
       <Skeleton className={styles.skeleton} label="Загружаем редактор и предпросмотр">
         <SkeletonBar shape="heading" width="medium" />
         <div className={styles.editorSkeleton}>
@@ -38,7 +38,7 @@ export function EditorPendingScreen() {
 
 export function LearnPendingScreen() {
   return (
-    <Screen>
+    <Screen layout="wide">
       <SkeletonLines label="Загружаем раздел обучения" />
     </Screen>
   )
@@ -111,7 +111,7 @@ export function ErrorScreen({ error }: Pick<ErrorComponentProps, 'error'>) {
   const section = forbidden ? sectionOf(pathname) : undefined
   usePageTitle(forbidden ? 'Нет доступа' : 'Ошибка')
   return (
-    <Screen narrow>
+    <Screen layout="column">
       <PageHeader
         title={
           forbidden

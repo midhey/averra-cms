@@ -64,7 +64,7 @@ export function ReferenceScreen({
 
   if (selection === undefined) {
     return (
-      <Screen>
+      <Screen layout="wide">
         {path}
         <PageHeader
           title="Справочник"
@@ -85,7 +85,7 @@ export function ReferenceScreen({
   }
 
   return (
-    <Screen>
+    <Screen layout="wide">
       <LearnWriteError error={article.error} />
       {selection !== null && !article.data ? (
         <>

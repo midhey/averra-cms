@@ -84,7 +84,7 @@ export function SiteScriptScreen() {
   const { data: state } = useSuspenseQuery(siteScriptQuery(siteId))
   usePageTitle('Скрипт сайта')
   return (
-    <Screen>
+    <Screen layout="column">
       <UnsavedChangesGuard>
         <SiteScriptEditor siteId={siteId} state={state} />
       </UnsavedChangesGuard>

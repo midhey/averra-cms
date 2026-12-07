@@ -1,11 +1,12 @@
 @use "@averra/ui" as ui;
 
-// Две колонки, как у своего блока: код слева, предпросмотр справа; не хватает места — под кодом
+// Предпросмотр встаёт рядом с кодом, как только обеим панелям хватает места
 .layout {
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-6);
   align-items: flex-start;
+  container-type: inline-size;
 }
 
 .settings {
@@ -14,11 +15,6 @@
   flex-direction: column;
   gap: var(--space-4);
   min-width: 0;
-  max-width: ui.rem(720);
-
-  @include ui.breakpoint-down(small) {
-    max-width: none;
-  }
 }
 
 .note {
@@ -40,16 +36,16 @@
 }
 
 .preview {
-  position: sticky;
-  top: var(--space-4);
   display: flex;
   flex: 999 1 ui.rem(420);
   flex-direction: column;
   gap: var(--space-3);
   min-width: 0;
 
-  @include ui.breakpoint-down(small) {
-    position: static;
+  // Ширина обеих панелей (480 и 420 px) и зазор 32 px
+  @container (min-width: #{ui.rem(932)}) {
+    position: sticky;
+    top: var(--space-4);
   }
 }
 

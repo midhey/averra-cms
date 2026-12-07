@@ -19,7 +19,7 @@ function SiteMedia({ siteId }: { siteId: string }) {
   usePageTitle('Медиатека', site.name)
 
   return (
-    <Screen>
+    <Screen layout="wide">
       <PageHeader
         eyebrow={site.name}
         title="Медиатека"

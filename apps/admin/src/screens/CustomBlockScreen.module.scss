@@ -15,11 +15,6 @@
   flex-direction: column;
   gap: var(--space-4);
   min-width: 0;
-  max-width: ui.rem(720);
-
-  @include ui.breakpoint-down(small) {
-    max-width: none;
-  }
 }
 
 .panel {

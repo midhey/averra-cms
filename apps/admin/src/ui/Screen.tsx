@@ -1,14 +1,28 @@
-import { type ReactNode, type Ref, useId } from 'react'
+import { createContext, type ReactNode, type Ref, useId } from 'react'
 import { cardClassName } from './Card'
 import { cx } from './cx'
 import styles from './Screen.module.scss'
+import { useFullScreenWidth } from './screen-width'
 
-/**
- * Экран внутри оболочки: свой <main> с общими отступами. narrow — для коротких форм и чтения
- * (документация: Разработчику → Соглашения, «Админка»)
- */
-export function Screen({ children, narrow }: { children: ReactNode; narrow?: boolean }) {
-  return <main className={cx(styles.screen, narrow && styles.narrow)}>{children}</main>
+export const ScreenWidthContext = createContext<boolean | null>(null)
+
+/** Колонка для настроек и сведений, вся рабочая область для списков и редакторов */
+export function Screen({ children, layout }: { children: ReactNode; layout: 'column' | 'wide' }) {
+  const fullWidth = useFullScreenWidth()
+  const column = layout === 'column'
+  return (
+    <ScreenWidthContext value={column ? fullWidth : null}>
+      <main
+        className={cx(
+          styles.screen,
+          column && styles.column,
+          column && fullWidth && styles.fullWidth,
+        )}
+      >
+        {children}
+      </main>
+    </ScreenWidthContext>
+  )
 }
 
 /** Список с таблицей и панель деталей, если она открыта */

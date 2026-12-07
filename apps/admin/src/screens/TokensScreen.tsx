@@ -99,7 +99,7 @@ export function TokensScreen() {
       key: 'name',
       header: 'Имя',
       wrap: 'anywhere',
-      minWidth: '10rem',
+      minWidth: '9rem',
       cell: (token) => (
         <span className={styles.nameCell}>
           <span className={styles.name}>{token.name}</span>
@@ -110,7 +110,7 @@ export function TokensScreen() {
     {
       key: 'rights',
       header: 'Права',
-      minWidth: '12rem',
+      minWidth: '10rem',
       cell: (token) => (
         <span className={styles.rights}>
           {isDraftsOnly(token.rights) && (
@@ -124,14 +124,12 @@ export function TokensScreen() {
       key: 'createdAt',
       header: 'Выпущен',
       muted: true,
-      wrap: 'nowrap',
       cell: (token) => <time dateTime={token.createdAt}>{formatDateTime(token.createdAt)}</time>,
     },
     {
       key: 'lastUsedAt',
       header: 'Последний раз',
       muted: true,
-      wrap: 'nowrap',
       cell: (token) =>
         token.lastUsedAt ? (
           <time dateTime={token.lastUsedAt} title={formatDateTime(token.lastUsedAt)}>
@@ -187,7 +185,7 @@ export function TokensScreen() {
   ]
 
   return (
-    <Screen>
+    <Screen layout="column">
       <PageHeader eyebrow="Установка" title="Доступ для ИИ" />
       <p className={styles.intro}>
         Токен — ключ, с которым нейронка через MCP-сервер Averra (Claude Code или другой клиент)
@@ -211,7 +209,7 @@ export function TokensScreen() {
           columns={columns}
           rows={tokens}
           rowKey={(token) => token.id}
-          minWidth="56rem"
+          minWidth="48rem"
           compact
           empty={
             <EmptyState title="Токенов пока нет" icon="key" headingLevel={3}>

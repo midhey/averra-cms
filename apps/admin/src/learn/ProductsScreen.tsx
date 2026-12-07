@@ -126,7 +126,7 @@ export function ProductsScreen() {
     </Fragment>
   )
   return (
-    <Screen>
+    <Screen layout="wide">
       <PageHeader
         title="Товары"
         meta="Что ученик может оплатить в кабинете."

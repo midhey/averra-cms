@@ -95,7 +95,7 @@ function SitePages({ siteId }: { siteId: string }) {
     )
 
   return (
-    <Screen>
+    <Screen layout="wide">
       <PageHeader eyebrow={site.name} title="Страницы" meta={pagesSummary(pages)} />
 
       <Section

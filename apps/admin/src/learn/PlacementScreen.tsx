@@ -138,7 +138,7 @@ export function PlacementScreen({ slug }: { slug: string }) {
 
   const manage = canManageCourses(site.access)
   return (
-    <Screen>
+    <Screen layout="wide">
       <nav aria-label="Путь" className={styles.breadcrumb}>
         <Link to="/courses">Курсы</Link>
         <span aria-hidden="true">/</span>

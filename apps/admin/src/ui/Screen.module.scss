@@ -1,6 +1,5 @@
 @use "@averra/ui" as ui;
 
-// Рабочие экраны используют всю ширину оболочки с общими полями страницы
 .screen {
   display: flex;
   flex-direction: column;
@@ -10,9 +9,9 @@
   padding: var(--space-page-block) var(--space-page-inline) var(--space-7);
 }
 
-// Короткая форма или текст для чтения начинаются от того же левого края, что и рабочие экраны
-.narrow {
-  max-width: ui.rem(880);
+// Общий левый край сохраняется при переходе между формами и рабочими экранами
+.column:not(.fullWidth) {
+  max-inline-size: ui.rem(880);
   margin-inline: 0 auto;
 }
 
@@ -116,6 +115,10 @@
   flex-direction: column;
   gap: var(--space-5);
   max-width: ui.rem(560);
+}
+
+:where(.column) .form {
+  max-width: none;
 }
 
 .formActions {

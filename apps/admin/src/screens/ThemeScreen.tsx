@@ -82,7 +82,7 @@ export function ThemeScreen() {
   const { data: view } = useSuspenseQuery(themeQuery(siteId))
   usePageTitle('Тема', site.name)
   return (
-    <Screen>
+    <Screen layout="wide">
       <PageHeader
         eyebrow={site.name}
         title="Тема сайта"

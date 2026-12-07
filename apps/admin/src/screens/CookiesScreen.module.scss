@@ -1,12 +1,12 @@
 @use "@averra/ui" as ui;
 
-// Две колонки по концепту: настройки слева, предпросмотр справа. Колонки переносятся сами, когда
-// места на обе не хватает (широкая панель, узкое окно): предпросмотр тогда под формой
+// В пределах одной колонки предпросмотр идёт под формой. Рядом он держится на экране при прокрутке
 .layout {
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-6);
   align-items: flex-start;
+  container-type: inline-size;
 }
 
 .form {
@@ -17,14 +17,11 @@
 .aside {
   flex: 1 1 ui.rem(320);
   min-width: 0;
-  max-width: ui.rem(440);
 
-  @include ui.breakpoint-down(small) {
-    max-width: none;
+  // Ширина обеих панелей (520 и 320 px) и зазор 32 px
+  @container (min-width: #{ui.rem(872)}) {
+    @include ui.sticky-aside(null);
   }
-
-  // С 80rem предпросмотр всегда стоит справа от формы и не уезжает при её прокрутке
-  @include ui.sticky-aside(80rem);
 }
 
 .preview {

@@ -85,7 +85,7 @@ export function CustomBlocksScreen() {
   }
 
   return (
-    <Screen>
+    <Screen layout="wide">
       <PageHeader
         eyebrow={site.name}
         title="Свои блоки"

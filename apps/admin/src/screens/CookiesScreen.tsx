@@ -99,7 +99,7 @@ function CookiesBody() {
   const problem = policyProblem(pages, values.policyPage)
 
   return (
-    <Screen>
+    <Screen layout="column">
       {/* Подраздел «SEO и аналитика»: заголовок общий, где мы — во вкладках */}
       <PageHeader
         eyebrow={view.settings.name}

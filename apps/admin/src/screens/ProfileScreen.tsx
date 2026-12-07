@@ -37,7 +37,7 @@ export function ProfileScreen() {
   usePageTitle('Профиль')
   if (!me) return null
   return (
-    <Screen narrow>
+    <Screen layout="column">
       <PageHeader title="Профиль" meta="Ваше имя, пароль и входы в админку" />
       <Section title="Кто вы" description="Имя видно в панели слева и в письмах-приглашениях.">
         <Facts

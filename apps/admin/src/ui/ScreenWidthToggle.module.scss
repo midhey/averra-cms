@@ -1,0 +1,10 @@
+@use "@averra/ui" as ui;
+
+.toggle[aria-pressed] {
+  display: none;
+  color: var(--color-text-muted);
+
+  @include ui.breakpoint(ui.rem(1200)) {
+    display: inline-flex;
+  }
+}

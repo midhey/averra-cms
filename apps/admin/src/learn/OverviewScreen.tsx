@@ -67,7 +67,7 @@ export function LearnOverviewScreen({ search }: { search: LearnOverviewQuery }) 
   usePageTitle('Статистика обучения')
 
   return (
-    <Screen>
+    <Screen layout="wide">
       <PageHeader
         title="Статистика"
         eyebrow="Обучение"

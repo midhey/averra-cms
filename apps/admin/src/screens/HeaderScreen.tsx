@@ -121,7 +121,7 @@ export function HeaderScreen() {
   const { data: footer } = useSuspenseQuery(footerQuery(siteId))
   usePageTitle('Шапка и подвал', site.name)
   return (
-    <Screen>
+    <Screen layout="wide">
       <PageHeader
         eyebrow={site.name}
         title="Шапка и подвал"

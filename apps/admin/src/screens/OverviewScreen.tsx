@@ -92,7 +92,7 @@ function Overview({ siteId }: { siteId: string }) {
   const shown = filterPages(pages, search)
 
   return (
-    <Screen>
+    <Screen layout="wide">
       <PageHeader
         title={site.name}
         meta={

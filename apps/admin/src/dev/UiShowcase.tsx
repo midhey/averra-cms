@@ -88,6 +88,7 @@ import { InlineAlert } from '../ui/InlineAlert'
 import { LongTextField } from '../ui/LongTextField'
 import { PageHeader } from '../ui/PageHeader'
 import { Facts } from '../ui/Screen'
+import { ScreenWidthToggle } from '../ui/ScreenWidthToggle'
 import { LayoutThumbnail, SegmentedControl } from '../ui/SegmentedControl'
 import { BarChart, LineChart } from '../ui/SeriesChart'
 import { SkeletonLines } from '../ui/Skeleton'
@@ -184,6 +185,7 @@ const sections = [
   { id: 'charts', label: 'Графики', icon: 'status' },
   { id: 'cards', label: 'Карточки и таблица', icon: 'media' },
   { id: 'alerts', label: 'Сообщения', icon: 'info' },
+  { id: 'screen-width', label: 'Ширина экрана', icon: 'expand-width' },
   { id: 'screens', label: 'Экраны: правки, доступ, медиатека', icon: 'pages' },
   { id: 'dialog', label: 'Окно', icon: 'mail' },
   { id: 'seo', label: 'SEO', icon: 'search' },
@@ -259,6 +261,8 @@ export function UiShowcase() {
   )
   const [slug, setSlug] = useState('ceny')
   const [consent, setConsent] = useState(true)
+  const [columnSampleFull, setColumnSampleFull] = useState(false)
+  const [wideSampleFull, setWideSampleFull] = useState(true)
   const [saving, setSaving] = useState(false)
   const [dialogOpen, setDialogOpen] = useState(false)
   // Подтверждение админки (useConfirm): вместо системного confirm() во всех опасных действиях
@@ -1163,6 +1167,20 @@ export function UiShowcase() {
           >
             API не отвечает. Правки на месте, попробуйте ещё раз.
           </InlineAlert>
+        </Section>
+
+        <Section id="screen-width" title="Ширина экрана">
+          <p className={styles.note}>Переключатель в шапке виден при ширине окна от 1200 px.</p>
+          <div className={styles.row}>
+            <ScreenWidthToggle
+              pressed={columnSampleFull}
+              onToggle={() => setColumnSampleFull(!columnSampleFull)}
+            />
+            <ScreenWidthToggle
+              pressed={wideSampleFull}
+              onToggle={() => setWideSampleFull(!wideSampleFull)}
+            />
+          </div>
         </Section>
 
         <Section id="screens" title="Экраны: правки, доступ, медиатека">

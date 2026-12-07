@@ -111,7 +111,7 @@ export function SalesScreen({ paymentId }: { paymentId?: string }) {
   const { summary } = sales.data ?? {}
   usePageTitle('Продажи')
   return (
-    <Screen>
+    <Screen layout="wide">
       <PageHeader
         title="Продажи"
         meta="Сводка по оплатам и возвратам за период. Тестовые платежи учитываются только в списке."

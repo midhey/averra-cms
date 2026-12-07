@@ -62,7 +62,7 @@ export function AchievementsScreen() {
   })
 
   return (
-    <Screen>
+    <Screen layout="column">
       <PageHeader title="Настройки кабинета" />
       <form
         className={styles.form}

@@ -89,7 +89,7 @@ export function CoursesScreen() {
     </Button>
   )
   return (
-    <Screen>
+    <Screen layout="wide">
       <PageHeader title="Курсы" actions={courses.length > 0 ? addButton : undefined} />
       {courses.length ? (
         <DataTable
@@ -230,7 +230,7 @@ export function CourseScreen({ slug }: { slug: string }) {
   )
 
   return (
-    <Screen>
+    <Screen layout="wide">
       <nav className={styles.breadcrumb} aria-label="Путь">
         <Link to="/courses">Курсы</Link>
         <span aria-hidden="true">/</span>

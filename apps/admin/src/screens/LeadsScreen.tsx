@@ -80,7 +80,7 @@ function SiteLeads({ siteId }: { siteId: string }) {
   ] as const satisfies ReadonlyArray<{ id: Filter; label: string; count?: number | undefined }>
 
   return (
-    <Screen>
+    <Screen layout="wide">
       <PageHeader
         eyebrow={site.name}
         title="Заявки"

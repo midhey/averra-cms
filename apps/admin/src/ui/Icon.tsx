@@ -85,6 +85,8 @@ const icons = {
   'arrow-right': <path d="M3.5 9h11M10 4.5L14.5 9 10 13.5" />,
   'arrow-up': <path d="M9 14.5v-11M4.5 8L9 3.5 13.5 8" />,
   'arrow-down': <path d="M9 3.5v11M4.5 10L9 14.5 13.5 10" />,
+  'expand-width': <path d="M2.5 4v10m13-10v10M5 9h8M7.5 6.5 5 9l2.5 2.5m3-5L13 9l-2.5 2.5" />,
+  'collapse-width': <path d="M2.5 4v10m13-10v10M4 9h4m2 0h4M6 7l2 2-2 2m6-4-2 2 2 2" />,
   search: (
     <>
       <circle cx="8" cy="8" r="5" />

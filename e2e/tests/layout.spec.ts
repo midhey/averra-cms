@@ -8,6 +8,69 @@ import { demo, editor, expect, sidebar, sites, test } from './fixtures'
 const overflowOf = (page: Page) =>
   page.evaluate('document.documentElement.scrollWidth - document.documentElement.clientWidth')
 
+const screenWidth = (page: Page) =>
+  page
+    .getByRole('main')
+    .evaluate((node: { clientWidth: number; parentElement: { clientWidth: number } | null }) => ({
+      content: node.clientWidth,
+      available: node.parentElement?.clientWidth,
+    }))
+
+test('ширина колонки меняется с клавиатуры и запоминается для других экранов', async ({ page }) => {
+  await page.setViewportSize({ width: 1199, height: 900 })
+  await page.goto('/status')
+  await expect(
+    page.getByRole('heading', { name: 'Состояние установки', exact: true }),
+  ).toBeVisible()
+  const toggle = page.getByRole('button', { name: 'Во всю ширину', exact: true })
+  await expect(toggle).toBeHidden()
+  expect((await screenWidth(page)).content).toBe(880)
+  const left = (await page.getByRole('main').boundingBox())?.x
+
+  await page.setViewportSize({ width: 1200, height: 900 })
+  await expect(toggle).toBeVisible()
+  await expect(toggle).toHaveAttribute('aria-pressed', 'false')
+  await page.keyboard.press('Tab')
+  await toggle.focus()
+  await expect(toggle).toHaveCSS('outline-style', 'solid')
+  await page.keyboard.press('Space')
+  await expect(toggle).toHaveAttribute('aria-pressed', 'true')
+  const expanded = await screenWidth(page)
+  expect(expanded.content).toBeGreaterThan(880)
+  expect(expanded.content).toBe(expanded.available)
+  expect((await page.getByRole('main').boundingBox())?.x).toBe(left)
+
+  await page.getByRole('link', { name: 'Профиль', exact: true }).click()
+  await expect(page.getByRole('heading', { name: 'Профиль', exact: true, level: 1 })).toBeVisible()
+  await expect(toggle).toHaveAttribute('aria-pressed', 'true')
+  await page.reload()
+  await expect(toggle).toHaveAttribute('aria-pressed', 'true')
+  await toggle.press('Enter')
+  await expect(toggle).toHaveAttribute('aria-pressed', 'false')
+  expect((await screenWidth(page)).content).toBe(880)
+
+  await page.setViewportSize({ width: 375, height: 812 })
+  await expect(toggle).toBeHidden()
+  const phone = await screenWidth(page)
+  expect(phone.content).toBe(phone.available)
+  expect(phone.content).toBeLessThanOrEqual(375)
+})
+
+test('статистика и список учеников используют всю рабочую область', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  for (const [path, heading] of [
+    ['/learn/overview', 'Статистика'],
+    ['/students', 'Ученики'],
+  ] as const) {
+    await page.goto(path)
+    await expect(page.getByRole('heading', { name: heading, level: 1, exact: true })).toBeVisible()
+    const width = await screenWidth(page)
+    expect(width.content).toBeGreaterThan(880)
+    expect(width.content).toBe(width.available)
+    await expect(page.getByRole('button', { name: 'Во всю ширину' })).toHaveCount(0)
+  }
+})
+
 test('на 375 px ни один экран не прокручивается вбок', async ({ page }) => {
   await page.setViewportSize({ width: 375, height: 812 })
   const screens = [
