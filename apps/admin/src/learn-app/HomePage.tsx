@@ -70,7 +70,11 @@ export function HomePage() {
   )
     return <HomeSkeleton />
   if (courses.error)
-    return <LoadFailure error={courses.error} retry={() => void courses.refetch()} />
+    return (
+      <div className={styles.container}>
+        <LoadFailure error={courses.error} retry={() => void courses.refetch()} />
+      </div>
+    )
 
   const site = theme.data
   const style = site?.home?.style ?? 'notebook'
@@ -89,41 +93,42 @@ export function HomePage() {
   return (
     <div className={styles.home} data-home-style={style}>
       {resume ? (
-        <section
-          className={cx(heading.paper, styles.paper, styles.returning)}
-          data-home-style={style}
-        >
-          <div className={styles.returningHead}>
-            <div className={heading.copy}>
-              <p className={heading.note}>С возвращением{name && `, ${name}`}!</p>
-              <h1 className={heading.title}>
-                {resume.study.next ? (
-                  <>
-                    Продолжим с{' '}
-                    <HomeMark notebook={notebook}>урока {resume.study.next.lessonNumber}</HomeMark>
-                  </>
-                ) : (
-                  'Ваши занятия'
-                )}
-              </h1>
+        <section className={heading.paper} data-home-style={style}>
+          <div className={cx(styles.container, styles.returning)}>
+            <div className={styles.returningHead}>
+              <div className={heading.copy}>
+                <p className={heading.note}>С возвращением{name && `, ${name}`}!</p>
+                <h1 className={heading.title}>
+                  {resume.study.next ? (
+                    <>
+                      Продолжим с{' '}
+                      <HomeMark notebook={notebook}>
+                        урока {resume.study.next.lessonNumber}
+                      </HomeMark>
+                    </>
+                  ) : (
+                    'Ваши занятия'
+                  )}
+                </h1>
+              </div>
+              {level && (
+                <p className={styles.level}>
+                  <strong>{level.level}</strong> Уровень по тесту ·{' '}
+                  <time dateTime={level.takenAt}>
+                    {displayDate(level.takenAt, { day: 'numeric', month: 'long' })}
+                  </time>
+                </p>
+              )}
             </div>
-            {level && (
-              <p className={styles.level}>
-                <strong>{level.level}</strong> Уровень по тесту ·{' '}
-                <time dateTime={level.takenAt}>
-                  {displayDate(level.takenAt, { day: 'numeric', month: 'long' })}
-                </time>
-              </p>
-            )}
-          </div>
-          <div className={styles.returningCards}>
-            <ResumeCard
-              course={resume.outline}
-              progress={resume.progress}
-              next={resume.study.next}
-              started
-            />
-            <TodayCard state={state} today={today} due={hasVocabulary ? due : undefined} />
+            <div className={styles.returningCards}>
+              <ResumeCard
+                course={resume.outline}
+                progress={resume.progress}
+                next={resume.study.next}
+                started
+              />
+              <TodayCard state={state} today={today} due={hasVocabulary ? due : undefined} />
+            </div>
           </div>
         </section>
       ) : (
@@ -165,62 +170,61 @@ function WelcomeHero({
   const lessons = first?.publicOutline?.units.flatMap(({ lessons }) => lessons) ?? []
   const freeCount = lessons.filter(({ access }) => access === 'free').length
   return (
-    <section
-      className={cx(heading.paper, styles.paper, styles.welcome)}
-      data-home-style={site?.home?.style ?? 'notebook'}
-    >
-      <div className={styles.welcomeCopy}>
-        <HomeHeading home={site?.home} course={first?.course} siteName={site?.name} />
-        {first && (
-          <div className={layout.row}>
-            {placement && (
-              <LearnLink
-                className={layout.primary}
-                to="/courses/$slug/test"
-                params={{ slug: placement.slug }}
-              >
-                Узнать свой уровень <Icon name="arrow-right" />
-              </LearnLink>
-            )}
-            {start && next ? (
-              <LearnLink
-                className={placement ? layout.button : layout.primary}
-                to="/courses/$slug/lessons/$id"
-                params={{ slug: start.course.slug, id: next.lesson.id }}
-              >
-                Сразу к урокам
-              </LearnLink>
-            ) : (
-              <LearnLink
-                className={placement ? layout.button : layout.primary}
-                to="/courses/$slug"
-                params={{ slug: first.course.slug }}
-              >
-                Сразу к урокам
-              </LearnLink>
-            )}
-          </div>
-        )}
-        {lessons.length > 0 && (
-          // biome-ignore lint/a11y/noRedundantRoles: Safari теряет семантику списка без стандартных маркеров.
-          <ul role="list" className={styles.facts} aria-label="Коротко о курсе">
-            <li>
-              <Icon name="book" /> {countRu(lessons.length, lessonForms)}
-            </li>
-            {freeCount > 0 && (
-              <>
-                <li>
-                  <Icon name="check" /> {countRu(freeCount, lessonForms)} бесплатно
-                </li>
-                <li>
-                  <Icon name="unlock" /> Без регистрации
-                </li>
-              </>
-            )}
-          </ul>
-        )}
+    <section className={heading.paper} data-home-style={site?.home?.style ?? 'notebook'}>
+      <div className={cx(styles.container, styles.welcome)}>
+        <div className={styles.welcomeCopy}>
+          <HomeHeading home={site?.home} course={first?.course} siteName={site?.name} />
+          {first && (
+            <div className={layout.row}>
+              {placement && (
+                <LearnLink
+                  className={layout.primary}
+                  to="/courses/$slug/test"
+                  params={{ slug: placement.slug }}
+                >
+                  Узнать свой уровень <Icon name="arrow-right" />
+                </LearnLink>
+              )}
+              {start && next ? (
+                <LearnLink
+                  className={placement ? layout.button : layout.primary}
+                  to="/courses/$slug/lessons/$id"
+                  params={{ slug: start.course.slug, id: next.lesson.id }}
+                >
+                  Сразу к урокам
+                </LearnLink>
+              ) : (
+                <LearnLink
+                  className={placement ? layout.button : layout.primary}
+                  to="/courses/$slug"
+                  params={{ slug: first.course.slug }}
+                >
+                  Сразу к урокам
+                </LearnLink>
+              )}
+            </div>
+          )}
+          {lessons.length > 0 && (
+            // biome-ignore lint/a11y/noRedundantRoles: Safari теряет семантику списка без стандартных маркеров.
+            <ul role="list" className={styles.facts} aria-label="Коротко о курсе">
+              <li>
+                <Icon name="book" /> {countRu(lessons.length, lessonForms)}
+              </li>
+              {freeCount > 0 && (
+                <>
+                  <li>
+                    <Icon name="check" /> {countRu(freeCount, lessonForms)} бесплатно
+                  </li>
+                  <li>
+                    <Icon name="unlock" /> Без регистрации
+                  </li>
+                </>
+              )}
+            </ul>
+          )}
+        </div>
+        {children}
       </div>
-      {children}
     </section>
   )
 }
@@ -267,7 +271,7 @@ function TodayCard({
 function HomeSkeleton() {
   return (
     <Skeleton className={styles.home} label="Загружаем главную">
-      <div className={cx(heading.paper, styles.paper, styles.pending)} aria-hidden="true">
+      <div className={cx(styles.container, styles.welcome, styles.pending)} aria-hidden="true">
         <div className={styles.welcomeCopy}>
           <SkeletonBar width="short" />
           <SkeletonBar shape="heading" width="medium" />

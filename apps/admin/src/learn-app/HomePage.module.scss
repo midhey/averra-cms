@@ -6,19 +6,30 @@
   gap: clamp(var(--space-6), 4vw, var(--space-16));
 }
 
-.paper {
-  display: grid;
-  gap: clamp(var(--space-6), 4vw, var(--space-12));
-  padding: clamp(var(--space-4), 3.5vw, var(--space-12));
+.container, .contents {
+  inline-size: var(--learn-content-width);
+  margin-inline: auto;
 }
 
-.welcome, .pending {
+.container {
+  display: grid;
+  gap: clamp(var(--space-6), 4vw, var(--space-12));
+  padding-block: clamp(var(--space-6), 4vw, var(--space-12));
+}
+
+.welcome {
   align-items: center;
 }
 
 @include ui.breakpoint(56rem) {
   .welcome:has(.example), .pending {
     grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
+
+    > :last-child {
+      inline-size: 100%;
+      max-inline-size: 30rem;
+      justify-self: end;
+    }
   }
 }
 
@@ -148,12 +159,13 @@
 .contents {
   display: grid;
   gap: var(--space-3);
+
 }
 
 .contentsList {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: 0 var(--space-6);
+  gap: 0 clamp(var(--space-6), 4vw, var(--space-12));
   padding: 0;
   list-style: none;
 

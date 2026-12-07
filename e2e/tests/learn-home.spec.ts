@@ -32,7 +32,17 @@ async function checkHome(page: Page, info: TestInfo, variant: 'guest' | 'student
       clientWidth: html.clientWidth,
     }))
     expect(scrollWidth).toBe(clientWidth)
-    expect((await contents.boundingBox())?.width).toBeGreaterThan(clientWidth - (mobile ? 40 : 100))
+    const grid = await page.getByRole('banner').locator(':scope > div').boundingBox()
+    const contentsBox = await contents.boundingBox()
+    const band = title.locator('xpath=ancestor::section[1]')
+    const bandBox = await band.boundingBox()
+    if (!grid || !contentsBox || !bandBox) throw new Error('Не видна сетка главной')
+    expect(contentsBox.x).toBeCloseTo(grid.x, 0)
+    expect(contentsBox.width).toBeCloseTo(grid.width, 0)
+    expect(bandBox.x).toBeCloseTo(0, 0)
+    expect(bandBox.width).toBeCloseTo(clientWidth, 0)
+    await expect(band).toHaveCSS('background-image', /linear-gradient/)
+    await expect(band).toHaveCSS('border-top-width', '0px')
 
     const example = main.getByRole('figure')
     if (variant === 'guest') {
@@ -43,6 +53,11 @@ async function checkHome(page: Page, info: TestInfo, variant: 'guest' | 'student
         await expect(example).toHaveCSS('transform', 'none')
         expect(exampleBox.y).toBeGreaterThan(copyBox.y + copyBox.height)
       } else {
+        const cardWidth = await example.evaluate((card) => (card as HTMLElement).offsetWidth)
+        const limit = await page
+          .locator('html')
+          .evaluate((html) => 30 * Number.parseFloat(getComputedStyle(html).fontSize))
+        expect(cardWidth).toBeLessThanOrEqual(limit)
         // Карточка наклонена, поэтому сравниваем середины, а не края рамок
         expect(exampleBox.x + exampleBox.width / 2).toBeGreaterThan(copyBox.x + copyBox.width)
         expect(exampleBox.y).toBeLessThan(copyBox.y + copyBox.height)

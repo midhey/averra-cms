@@ -7,14 +7,15 @@ import {
 import { learnBrowserColor, learnNeutralCss } from '@averra/tokens/learn-theme'
 import { useQuery } from '@tanstack/react-query'
 import { Outlet, useMatchRoute } from '@tanstack/react-router'
-import { useLayoutEffect, useState } from 'react'
+import { useEffect, useLayoutEffect, useState } from 'react'
 import { learnThemeCss } from '../theme/learn-theme'
 import { Icon } from '../ui/Icon'
 import { SkeletonBar } from '../ui/Skeleton'
 import { LearnVersionError, learnQueries } from './api'
+import { dayKey } from './dates'
 import styles from './learn.module.scss'
 import { LearnLink } from './navigation'
-import { courseHasVocabulary } from './progress'
+import { achievementDefinitions, courseHasVocabulary, unlockAchievements } from './progress'
 import type { LearnRouter } from './router'
 import { studentStore, useStudent } from './student-store'
 import { LearnProfile, useLearnSync } from './sync'
@@ -79,7 +80,7 @@ export function LearnLayout() {
   const { data, error } = useQuery(learnQueries.theme)
   const theme = data?.theme
   const contacts = data?.contacts
-  const { volatile, studentId, pending, importPrompt } = useStudent()
+  const { state, volatile, studentId, pending, importPrompt } = useStudent()
   const { profile, unavailable, incompatible } = useLearnSync(Boolean(data?.account || studentId))
   const profileLoading = Boolean(
     studentId && profile?.id !== studentId && !unavailable && navigator.onLine,
@@ -101,6 +102,19 @@ export function LearnLayout() {
     ? outline?.hasReference && learnReferenceCoursePath(course.slug)
     : catalog?.some(({ hasReference }) => hasReference) && learnReferencePath
   const accountRoute = studentId ? '/profile' : '/login'
+  useEffect(() => {
+    if (!data || profileLoading) return
+    const today = dayKey()
+    const badges = achievementDefinitions(data).filter((item) => 'condition' in item)
+    if (!badges.length) return
+    const outlines = outline
+      ? [...(catalog ?? []).filter(({ slug }) => slug !== outline.slug), outline]
+      : catalog
+    // Свои достижения учитывают сохранённый прогресс после синхронизации и правок настроек.
+    const award = (current: typeof state) => unlockAchievements(current, today, badges, outlines)
+    if (award(state) !== state) studentStore.update(award)
+  }, [catalog, data, outline, profileLoading, state])
+
   useLayoutEffect(() => {
     let style = document.getElementById('learn-site-theme')
     if (!style) {
@@ -118,7 +132,6 @@ export function LearnLayout() {
     <div
       className={styles.shell}
       data-learn-auth={inAuth || undefined}
-      data-learn-home={inHome || undefined}
       data-learn-lesson={inLesson || undefined}
     >
       <a className={styles.skipLink} href="#learn-content">
@@ -182,6 +195,7 @@ export function LearnLayout() {
       )}
       <main
         className={styles.main}
+        data-home={inHome || undefined}
         data-lesson={inLesson || undefined}
         id="learn-content"
         tabIndex={-1}
@@ -225,7 +239,13 @@ export function LearnLayout() {
           </section>
         )}
         <LearnProfile.Provider value={{ profile, loading: profileLoading, unavailable }}>
-          <Outlet />
+          {inHome ? (
+            <div className={styles.homeOutlet}>
+              <Outlet />
+            </div>
+          ) : (
+            <Outlet />
+          )}
         </LearnProfile.Provider>
       </main>
       {data && !inLesson && (

@@ -49,8 +49,6 @@
   overflow-wrap: anywhere;
   accent-color: var(--color-accent);
 
-  &[data-learn-home] { --learn-content-width: calc(100% - 2 * var(--learn-gutter)); }
-
   *, *::before, *::after { box-sizing: border-box; }
 
   :focus-visible { @include ui.focus-ring; }
@@ -274,6 +272,18 @@
 
 .main { flex-grow: 1; }
 
+.main[data-home] {
+  inline-size: 100%;
+  padding-block-start: 0;
+
+  > :not(.homeOutlet) {
+    inline-size: var(--learn-content-width);
+    margin-inline: auto;
+
+    &:first-child { margin-block-start: var(--space-4); }
+  }
+}
+
 .main[data-lesson] {
   display: flex;
   flex-direction: column;
@@ -440,7 +450,6 @@
   }
 
   &:disabled {
-    border-style: dashed;
     color: var(--color-muted);
     background: var(--color-background);
     cursor: not-allowed;

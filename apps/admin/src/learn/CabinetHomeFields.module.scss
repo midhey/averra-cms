@@ -29,4 +29,6 @@
   --home-title-size: clamp(1.625rem, 3vw, 2.75rem);
 
   padding: var(--space-5);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
 }
