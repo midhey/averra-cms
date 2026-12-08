@@ -58,6 +58,30 @@ export function lessonsProgress(lessons: LessonEntry[], progress: CourseProgress
   }
 }
 
+export function moduleResults(course: CourseOutline, progress: CourseProgress) {
+  const byModule = Map.groupBy(course.units, ({ moduleId }) => moduleId)
+  const modules: { module?: CourseModule; title: string; units: CourseOutline['units'] }[] =
+    course.modules.map((module) => ({
+      module,
+      title: module.title,
+      units: byModule.get(module.id) ?? [],
+    }))
+  const known = new Set(course.modules.map(({ id }) => id))
+  const ungrouped = course.units.filter(
+    ({ moduleId }) => moduleId === undefined || !known.has(moduleId),
+  )
+  if (ungrouped.length) modules.push({ title: 'Программа курса', units: ungrouped })
+  return modules.map(({ module, title, units }) => {
+    const lessons = units.flatMap(({ lessons }) => lessons)
+    const { done, total } = lessonsProgress(lessons, progress)
+    const best = lessons.reduce<number | undefined>((score, { id }) => {
+      const attempt = lessonAttempt(progress.lessons, id)
+      return attempt ? Math.max(score ?? 0, attempt.score) : score
+    }, undefined)
+    return { module, title, done, total, best }
+  })
+}
+
 export function courseStudy(course: CourseOutline, progress: CourseProgress) {
   const entries = course.units.flatMap((unit, unitIndex) =>
     unit.lessons.map((lesson, lessonIndex) => ({
@@ -189,6 +213,32 @@ export function visibleAchievements(
   return checkAchievements(state, definitions, catalog).filter(
     ({ id, feature }) => !feature || features[feature] || state.achievements[id],
   )
+}
+
+type EvaluatedAchievement = ReturnType<typeof visibleAchievements>[number]
+
+export function achievementProgress({ progress, met }: EvaluatedAchievement) {
+  return progress
+    ? { total: progress.total, done: Math.min(progress.done, progress.total) }
+    : { total: 1, done: met ? 1 : 0 }
+}
+
+export function closestAchievement(
+  state: StudentState,
+  achievements: readonly EvaluatedAchievement[],
+) {
+  let closest: EvaluatedAchievement | undefined
+  let highest = -1
+  for (const achievement of achievements) {
+    if (state.achievements[achievement.id] || achievement.met) continue
+    const { done, total } = achievementProgress(achievement)
+    const share = done / total
+    if (share > highest) {
+      closest = achievement
+      highest = share
+    }
+  }
+  return closest
 }
 
 export function unlockAchievements(
