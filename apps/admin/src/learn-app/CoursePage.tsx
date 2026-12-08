@@ -59,7 +59,7 @@ export function CourseOutlet({ slug }: { slug: string }) {
         </LessonFrame>
       )
     if (match({ to: '/courses/$slug/test', fuzzy: true })) return <LearnSkeleton view="placement" />
-    if (match({ to: '/courses/$slug/certificate/$moduleId' }))
+    if (match({ to: '/courses/$slug/certificate', fuzzy: true }))
       return <LearnSkeleton view="certificate" />
     return <LearnSkeleton view="course" />
   }

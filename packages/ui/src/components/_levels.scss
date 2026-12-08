@@ -241,6 +241,20 @@
     white-space: nowrap;
   }
 
+  &[data-progress] > li {
+    --level: var(--color-success-text);
+
+    @include level-colors;
+
+    &::before {
+      background: linear-gradient(
+        to right,
+        var(--level) var(--segment-value),
+        var(--color-border) var(--segment-value)
+      );
+    }
+  }
+
   @media (forced-colors: active) {
     > li::before {
       border: ui.rem(1) solid CanvasText;

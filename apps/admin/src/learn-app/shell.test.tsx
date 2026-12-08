@@ -154,9 +154,9 @@ it(
       await renderCabinet({ name: 'Школа', theme: defaultTheme }, '/vocab')
       const user = userEvent.setup()
       const words = await screen.findByRole('region', { name: 'Все слова' })
-      await user.click(within(words).getByRole('button', { name: 'Выучено' }))
+      await user.click(within(words).getByRole('button', { name: 'Выучено 1' }))
       expect(within(words).queryByRole('heading', { name: 'reliable' })).toBeNull()
-      await user.click(within(words).getByRole('button', { name: 'Все · 2' }))
+      await user.click(within(words).getByRole('button', { name: 'Все 2' }))
 
       await user.click(within(words).getByRole('button', { name: 'Удалить reliable' }))
       expect(within(words).queryByRole('heading', { name: 'reliable' })).toBeNull()

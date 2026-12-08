@@ -511,6 +511,7 @@ export function CabinetKitShowcase({ Section }: { Section: (props: SectionProps)
             href="#kit-folders"
             tone={1}
           />
+          <FolderCard label="Пройдено уроков" value="49" tone={4} />
         </div>
         <div className={styles.stacks}>
           <CardStack>
@@ -580,6 +581,18 @@ export function CabinetKitShowcase({ Section }: { Section: (props: SectionProps)
               label="Части теста пройдены"
               segments={TEST_PARTS}
               current={TEST_PARTS.length}
+              showLabels
+            />
+          </div>
+          <div className={styles.stack}>
+            <span className={styles.eyebrow}>Прогресс по уровням</span>
+            <SegmentedProgress
+              label="Прогресс по уровням"
+              progress={[
+                { label: 'A1', value: 100, level: 1 },
+                { label: 'A2', value: 30, level: 2 },
+                { label: 'B1', value: 0, level: 3 },
+              ]}
               showLabels
             />
           </div>

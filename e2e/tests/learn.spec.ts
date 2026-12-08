@@ -31,16 +31,16 @@ test('ученик без входа проходит урок, сохраняе
   request,
 }) => {
   await page.goto('/learn.html/courses')
-  await expect(page.getByRole('heading', { name: 'Мои курсы' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Курсы', level: 1 })).toBeVisible()
   const site = await request.get('/api/learn/app/theme')
   const { name, theme } = (await site.json()) as { name: string; theme: Theme }
   await expect(page).toHaveTitle(`Курсы — ${name}`)
   await expect(page.getByText('Averra Learn', { exact: true })).toHaveCount(0)
   await checkColors(page.locator('body'), theme.colors.background)
-  const start = page.getByRole('region', { name: 'Знакомство' })
-  await checkColors(start, theme.colors.accent)
-  await checkColors(start.getByRole('link', { name: 'Начать первый урок' }), theme.colors.onAccent)
   await page.getByRole('link', { name: courseLink }).click()
+  const start = page.getByRole('region', { name: courseTitle })
+  await checkColors(start, theme.colors.accent)
+  await checkColors(start.getByRole('link', { name: 'Начать курс' }), theme.colors.onAccent)
   const currentLesson = page.getByRole('link', { name: /^Знакомство.*Следующий/ })
   await expect(currentLesson).toHaveAttribute('aria-current', 'step')
   await currentLesson.click()
@@ -113,13 +113,15 @@ test('ученик без входа проходит урок, сохраняе
 
   await close.click()
   await page.getByRole('link', { name: 'Словарь' }).click()
-  await page.getByRole('button', { name: 'Повторить слова' }).click()
+  await page.getByRole('link', { name: /^Повторить слова/ }).click()
   await expect(page.getByRole('heading', { name: 'student' })).toBeVisible()
   await page.getByRole('button', { name: 'Показать ответ' }).click()
   await page.getByRole('button', { name: /^Помню/ }).click()
   await expect(page.getByRole('heading', { name: 'Повторение завершено' })).toBeVisible()
 
-  await page.getByRole('link', { name: 'Курсы', exact: true }).click()
+  await page.getByRole('link', { name: 'К словарю' }).click()
+  const nav = page.getByRole('navigation', { name: 'Кабинет ученика' })
+  await nav.getByRole('link', { name: 'Главная' }).click()
   const resume = page.getByRole('region', { name: 'Приветствие' })
   await expect(resume.getByRole('link', { name: 'Продолжить урок' })).toHaveAttribute(
     'href',
@@ -128,6 +130,7 @@ test('ученик без входа проходит урок, сохраняе
   const neighbors = resume.getByRole('list', { name: 'Соседние уроки' }).getByRole('listitem')
   await expect(neighbors).toHaveCount(4)
   await expect(neighbors.filter({ hasText: 'Приветствие' })).toHaveAttribute('aria-current', 'step')
+  await nav.getByRole('link', { name: 'Курсы' }).click()
   await page.getByRole('region', { name: 'Не уверены в уровне?' }).getByRole('link').click()
   await page.getByRole('button', { name: 'Начать тест' }).click()
   await page.getByRole('radio', { name: 'are', exact: true }).check()

@@ -143,9 +143,9 @@ test('гость видит коллаж и открывает курсы, те�
   await page.goBack()
   await courses.getByRole('link', { name: 'Все курсы' }).click()
   await expect(page).toHaveURL(/\/learn\.html\/courses\/?$/)
-  await expect(page.getByRole('heading', { name: 'Мои курсы', level: 1 })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Курсы', level: 1 })).toBeVisible()
   await expect(
-    page.getByRole('article', { name: 'Английский для начинающих' }).getByText('Не начат'),
+    page.getByRole('article', { name: 'Английский для начинающих' }).getByText(/бесплатно/i),
   ).toBeVisible()
 
   await page.goBack()

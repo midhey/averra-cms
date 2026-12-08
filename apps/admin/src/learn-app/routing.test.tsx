@@ -132,15 +132,12 @@ it('показывает прогресс и доступы, переключа�
   )
 
   const courseLink = await screen.findByRole('link', { name: 'Открыть курс: Английский' })
-  expect(screen.getByRole('heading', { name: 'Мои курсы', level: 1 })).toBeTruthy()
+  expect(screen.getByRole('heading', { name: 'Курсы', level: 1 })).toBeTruthy()
   expect(screen.getByRole('heading', { name: 'Все курсы' })).toBeTruthy()
   expect(screen.getByText('Уроки для самостоятельной практики')).toBeTruthy()
   expect(screen.queryByText('Приветствие другого курса')).toBeNull()
   expect(screen.queryByRole('link', { name: 'Продолжить урок' })).toBeNull()
-  expect(screen.getByRole('link', { name: 'Начать первый урок' }).getAttribute('href')).toBe(
-    '/learn.html/courses/english/lessons/intro',
-  )
-  const [header] = screen.getAllByRole('banner')
+  const header = screen.getByRole('navigation', { name: 'Кабинет ученика' }).closest('header')
   if (!header) throw new Error('Шапка кабинета не найдена')
   expect(await within(header).findByRole('link', { name: 'Школа' })).toBeTruthy()
   expect(document.title).toBe('Курсы — Языковая школа')
@@ -148,7 +145,7 @@ it('показывает прогресс и доступы, переключа�
   const englishCard = within(screen.getByRole('article', { name: 'Английский' }))
   expect(englishCard.getByText(/A1 · A2/)).toBeTruthy()
   expect(levelLabel(['A1', 'A2', 'B1', 'C2'])).toBe('A1–C2')
-  expect(englishCard.getByText('Не начат')).toBeTruthy()
+  expect(englishCard.getByText('3 бесплатно')).toBeTruthy()
   expect(englishCard.getAllByRole('link')).toEqual([courseLink])
   const placement = within(screen.getByRole('region', { name: 'Не уверены в уровне?' }))
   expect(placement.getByRole('link', { name: 'Пройти тест' }).getAttribute('href')).toBe(
@@ -177,6 +174,9 @@ it('показывает прогресс и доступы, переключа�
       },
     })),
   )
+  expect(englishCard.getByText('Идёт')).toBeTruthy()
+  const nav = within(screen.getByRole('navigation', { name: 'Кабинет ученика' }))
+  await user.click(nav.getByRole('link', { name: 'Главная' }))
   const resume = within(await screen.findByRole('region', { name: 'Практика' }))
   expect(resume.getByText('Снова за тетрадь')).toBeTruthy()
   expect(resume.getByRole('link', { name: 'Продолжить урок' }).getAttribute('href')).toBe(
@@ -194,9 +194,8 @@ it('показывает прогресс и доступы, переключа�
   expect(nearby[1]?.getAttribute('aria-current')).toBe('step')
   expect(nearby[2]?.textContent).toContain('Повторение')
   expect(nearby[3]?.textContent).toMatch(/Диалог.*Закрыт/)
-  expect(englishCard.getByText('Идёт')).toBeTruthy()
-
-  await user.click(courseLink)
+  await user.click(nav.getByRole('link', { name: 'Курсы' }))
+  await user.click(await screen.findByRole('link', { name: 'Открыть курс: Английский' }))
   expect(
     within(screen.getByRole('navigation', { name: 'Кабинет ученика' }))
       .getByRole('link', { name: 'Курсы' })

@@ -194,7 +194,7 @@ it('показывает гостю реальные счётчики и дек�
   const nav = within(screen.getByRole('navigation', { name: 'Кабинет ученика' }))
   expect(nav.getByRole('link', { name: 'Главная' }).getAttribute('aria-current')).toBe('page')
   await user.click(courses.getByRole('link', { name: 'Все курсы' }))
-  expect(await screen.findByRole('heading', { level: 1, name: 'Мои курсы' })).toBeTruthy()
+  expect(await screen.findByRole('heading', { level: 1, name: 'Курсы' })).toBeTruthy()
   expect(
     screen.getByRole('article', { name: 'Первые шаги' }).querySelector('img')?.getAttribute('src'),
   ).toBe(learnCourseCoverPath(coverMediaId))

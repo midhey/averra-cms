@@ -1,6 +1,8 @@
+import { LearnLevel } from '@averra/schema'
 import { useQueries, useQuery } from '@tanstack/react-query'
+import { levelAt } from '../ui/notebook'
 import { learnQueries } from './api'
-import { courseProgress, courseStudy } from './progress'
+import { courseProgress, courseStudy, isLevel, type moduleResults } from './progress'
 import type { StudentState } from './state-schema'
 
 export function useCabinetCourses(state: StudentState, studentId?: string) {
@@ -41,3 +43,13 @@ export function useCabinetCourses(state: StudentState, studentId?: string) {
 }
 
 export type CabinetCourse = ReturnType<typeof useCabinetCourses>['view'][number]
+
+export function courseSegments(results: ReturnType<typeof moduleResults>) {
+  return results
+    .filter(({ total }) => total > 0)
+    .map(({ module, title, done, total }, index) => ({
+      label: module && isLevel(module) ? module.level : title,
+      value: Math.floor((done / total) * 100),
+      level: levelAt(module && isLevel(module) ? LearnLevel.options.indexOf(module.level) : index),
+    }))
+}

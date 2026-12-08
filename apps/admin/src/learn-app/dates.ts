@@ -15,6 +15,13 @@ export function addDays(day: string, days: number) {
   return new Date(timestamp(day) + days * dayMs).toISOString().slice(0, 10)
 }
 
+export function activityWeek(activity: Readonly<Record<string, number>>, today: string) {
+  return Array.from({ length: 7 }, (_, index) => {
+    const date = addDays(today, index - 6)
+    return { date, amount: activity[date] ?? 0 }
+  })
+}
+
 export function displayDate(
   day: string,
   options: Intl.DateTimeFormatOptions = { dateStyle: 'long' },

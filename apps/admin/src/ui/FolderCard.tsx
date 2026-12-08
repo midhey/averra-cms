@@ -2,6 +2,7 @@ import type { ReactNode } from 'react'
 import { cx } from './cx'
 import styles from './FolderCard.module.scss'
 import { type CardLink, type StickerTone, type Tilt, tiltAttribute } from './notebook'
+import { TextLink } from './TextLink'
 
 type FolderCardProps = {
   /** Надпись папки прописными: «Словарь», «Серия» */
@@ -11,7 +12,7 @@ type FolderCardProps = {
   /** Рукописная пометка под цифрой: «слов к повтору сегодня» */
   note?: ReactNode
   /** Подпись ссылки: «Открыть словарь». Стрелка добавляется сама */
-  action: string
+  action?: string | undefined
   /** Ссылка — Link роутера или <a>; растягивается на всю папку */
   link?: CardLink | undefined
   /** Адрес, если ссылка — обычная <a> */
@@ -19,6 +20,7 @@ type FolderCardProps = {
   tone?: StickerTone | undefined
   tilt?: Tilt | undefined
   className?: string | undefined
+  children?: ReactNode
 }
 
 /**
@@ -35,6 +37,7 @@ export function FolderCard({
   tone = 1,
   tilt = 'none',
   className,
+  children,
 }: FolderCardProps) {
   const text = (
     <>
@@ -46,11 +49,13 @@ export function FolderCard({
       className={cx(styles.root, className)}
       data-tone={tone}
       data-tilt={tiltAttribute(tilt)}
+      data-static={!action || undefined}
     >
       <p data-part="label">{label}</p>
       {value != null && <p data-part="value">{value}</p>}
       {note && <p data-part="note">{note}</p>}
-      {link ? link({ children: text }) : <a href={href}>{text}</a>}
+      {children}
+      {action && (link ? link({ children: text }) : <TextLink href={href}>{text}</TextLink>)}
     </article>
   )
 }

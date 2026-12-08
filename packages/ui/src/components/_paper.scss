@@ -496,6 +496,12 @@
       margin: 0;
     }
 
+    // Вложенное содержимое (неделя, шкала) — отдельной строкой во всю ширину папки
+    > :not([data-part], a) {
+      grid-column: 1 / -1;
+      margin-block-start: var(--space-2);
+    }
+
     // Подпись действия остаётся у диктора, на экране — только стрелка
     [data-part="action-text"] {
       position: absolute;
@@ -509,6 +515,10 @@
 
   @include tilt(-0.8deg, 0.6deg);
   @include lift;
+
+  &[data-static] {
+    display: flex;
+  }
 }
 
 // Стопка листов: <div data-depth="1|2"> <span aria-hidden data-sheet="1"> <span … data-sheet="2">

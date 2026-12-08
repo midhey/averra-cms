@@ -1,4 +1,9 @@
+import { Card } from '../ui/Card'
+import { cx } from '../ui/cx'
 import { Skeleton, SkeletonBar } from '../ui/Skeleton'
+import { CabinetHeading } from './CabinetHeading'
+import catalog from './CatalogPage.module.scss'
+import cabinet from './cabinet.module.scss'
 import styles from './learn.module.scss'
 import placement from './placement.module.scss'
 import page from './student.module.scss'
@@ -24,41 +29,25 @@ function PendingUnits() {
 
 export function CatalogSkeleton() {
   return (
-    <Skeleton className={styles.home} label="Загружаем список курсов">
-      <div className={page.head}>
+    <Skeleton label="Загружаем список курсов">
+      <CabinetHeading className={catalog.heading} aside={<SkeletonBar shape="control" />}>
         <SkeletonBar width="short" />
         <SkeletonBar shape="heading" width="medium" />
-      </div>
-      <div className={styles.resume} aria-hidden="true">
-        <div className={styles.resumeMain}>
-          <SkeletonBar width="short" />
-          <SkeletonBar shape="heading" width="medium" />
-          <SkeletonBar />
-          <SkeletonBar width="medium" />
-          <SkeletonBar shape="control" width="short" />
-        </div>
-        <div className={styles.resumeLessons}>
-          <SkeletonBar shape="control" />
-          <SkeletonBar shape="control" />
-          <SkeletonBar shape="control" />
-        </div>
-      </div>
-      <div className={page.section} aria-hidden="true">
+      </CabinetHeading>
+      <div className={cx(cabinet.sections, cabinet.section)} aria-hidden="true">
         <SkeletonBar shape="heading" width="short" />
-        <div className={styles.courseGrid}>
-          {['first', 'second', 'third'].map((card) => (
-            <div key={card} className={styles.courseCard}>
-              <div className={styles.courseCover}>
-                <div className={styles.courseLevel}>
-                  <SkeletonBar shape="heading" width="short" />
-                </div>
+        <div className={catalog.grid}>
+          {['first', 'second', 'third', 'fourth'].map((card) => (
+            <Card key={card} padding="none" className={catalog.course}>
+              <div className={catalog.cover}>
+                <SkeletonBar shape="card" />
               </div>
-              <div className={styles.courseBody}>
+              <div className={catalog.courseBody}>
                 <SkeletonBar shape="heading" width="medium" />
                 <SkeletonBar />
                 <SkeletonBar shape="control" width="short" />
               </div>
-            </div>
+            </Card>
           ))}
         </div>
       </div>
@@ -156,7 +145,7 @@ export function StudentDataSkeleton({ view }: { view: 'progress' | 'vocab' }) {
   const progress = view === 'progress'
   return (
     <Skeleton
-      className={styles.stack}
+      className={cx(cabinet.sections, styles.stack)}
       label={progress ? 'Загружаем прогресс' : 'Загружаем словарь'}
     >
       <div className={styles.hero}>

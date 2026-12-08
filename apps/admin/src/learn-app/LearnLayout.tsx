@@ -6,7 +6,7 @@ import {
 } from '@averra/schema'
 import { learnBrowserColor, learnNeutralCss } from '@averra/tokens/learn-theme'
 import { useQuery } from '@tanstack/react-query'
-import { Outlet, useMatchRoute } from '@tanstack/react-router'
+import { Outlet, useLocation, useMatchRoute } from '@tanstack/react-router'
 import { useEffect, useLayoutEffect } from 'react'
 import { learnThemeCss } from '../theme/learn-theme'
 import { Button } from '../ui/Button'
@@ -74,6 +74,12 @@ export function LearnLayout() {
   )
   const match = useMatchRoute<LearnRouter>()
   const inHome = Boolean(match({ to: '/' }))
+  const inVocab = Boolean(match({ to: '/vocab' }))
+  const review = useLocation<LearnRouter, boolean>({
+    select: ({ search }) => search.review === true,
+  })
+  const inReview = inVocab && review
+  const fullWidth = inHome || inVocab || match({ to: '/courses' }) || match({ to: '/progress' })
   const course = match({ to: '/courses/$slug', fuzzy: true })
   const inLesson = Boolean(match({ to: '/courses/$slug/lessons/$id' }))
   const inAuth = Boolean(match({ to: '/login' }) || match({ to: '/register' }))
@@ -122,7 +128,7 @@ export function LearnLayout() {
       <TextLink className={styles.skipLink} href="#learn-content">
         Перейти к содержанию
       </TextLink>
-      {!inLesson && (
+      {!inLesson && !inReview && (
         <LearnHeader
           site={data}
           loading={!error}
@@ -134,7 +140,7 @@ export function LearnLayout() {
       )}
       <main
         className={styles.main}
-        data-home={inHome || undefined}
+        data-cabinet-page={Boolean(fullWidth) || undefined}
         data-lesson={inLesson || undefined}
         id="learn-content"
         tabIndex={-1}
@@ -168,8 +174,8 @@ export function LearnLayout() {
           </section>
         )}
         <LearnProfile.Provider value={{ profile, loading: profileLoading, unavailable }}>
-          {inHome ? (
-            <div className={styles.homeOutlet}>
+          {fullWidth ? (
+            <div className={styles.pageOutlet}>
               <Outlet />
             </div>
           ) : (
@@ -177,7 +183,7 @@ export function LearnLayout() {
           )}
         </LearnProfile.Provider>
       </main>
-      {data && !inLesson && (
+      {data && !inLesson && !inReview && (
         <footer className={styles.footer}>
           <div className={styles.footerInner}>
             <div className={styles.footerBrand}>

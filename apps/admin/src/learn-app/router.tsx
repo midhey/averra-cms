@@ -44,7 +44,20 @@ const certificate = createRoute({
     <CertificatePage moduleId={certificate.useParams<LearnRouter>().moduleId} />
   ),
 })
-const vocab = createRoute({ getParentRoute: () => root, path: 'vocab', component: VocabPage })
+const courseCertificate = createRoute({
+  getParentRoute: () => course,
+  path: 'certificate',
+  component: (): ReactElement => <CertificatePage />,
+})
+const vocab = createRoute({
+  getParentRoute: () => root,
+  path: 'vocab',
+  validateSearch: ({ review }: Record<string, unknown>): { review?: true } =>
+    review === true ? { review } : {},
+  component: (): ReactElement => (
+    <VocabPage reviewing={vocab.useSearch<LearnRouter>().review === true} />
+  ),
+})
 const progress = createRoute({
   getParentRoute: () => root,
   path: 'progress',
@@ -79,7 +92,7 @@ export const router = createRouter({
   routeTree: root.addChildren([
     home,
     catalog,
-    course.addChildren([outline, lesson, placement, result, certificate]),
+    course.addChildren([outline, lesson, placement, result, certificate, courseCertificate]),
     vocab,
     progress,
     login,

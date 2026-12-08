@@ -1,20 +1,27 @@
+import type { CSSProperties } from 'react'
 import { cx } from './cx'
+import type { LevelIndex } from './notebook'
 import styles from './SegmentedProgress.module.scss'
+
+type Segment = { label: string; value: number; level?: LevelIndex | undefined }
 
 type SegmentedProgressProps = {
   /** Название полосы для диктора: «Шаги урока», «Части теста» */
   label: string
-  /** Названия отрезков по порядку: «Шаг 1» … или «Грамматика», «Лексика», «Чтение» */
-  segments: readonly string[]
-  /**
-   * Индекс текущего отрезка (с нуля): до него — пройдены, после — впереди. Равен длине
-   * списка — пройдено всё
-   */
-  current: number
-  /** Подписи под отрезками (части теста); без них — только полоса (шаги урока) */
+  /** Подписи под отрезками. Без них — только полоса */
   showLabels?: boolean | undefined
   className?: string | undefined
-}
+} & (
+  | {
+      /** Шаги урока или части теста. Индекс current равен длине списка, если пройдены все */
+      segments: readonly string[]
+      current: number
+    }
+  | {
+      /** Независимый прогресс каждого уровня или модуля в процентах (0–100) */
+      progress: readonly Segment[]
+    }
+)
 
 const STATE_TEXT = { done: 'пройден', current: 'текущий', ahead: 'впереди' } as const
 
@@ -24,11 +31,29 @@ const STATE_TEXT = { done: 'пройден', current: 'текущий', ahead: '
  */
 export function SegmentedProgress({
   label,
-  segments,
-  current,
   showLabels = false,
   className,
+  ...steps
 }: SegmentedProgressProps) {
+  if ('progress' in steps) {
+    return (
+      // biome-ignore lint/a11y/noRedundantRoles: Safari без маркеров теряет семантику списка.
+      <ol role="list" aria-label={label} className={cx(styles.root, className)} data-progress="">
+        {steps.progress.map(({ label, value, level }, index) => (
+          <li
+            key={`${index}-${label}`}
+            data-level={level}
+            style={{ '--segment-value': `${value}%` } as CSSProperties}
+          >
+            <span className={showLabels ? undefined : 'visually-hidden'}>
+              {label} <strong>{value}%</strong>
+            </span>
+          </li>
+        ))}
+      </ol>
+    )
+  }
+  const { segments, current } = steps
   return (
     <ol
       aria-label={label}
