@@ -304,7 +304,7 @@ mark {
 .catalog-level > summary .level-count { flex: none; padding: var(--space-1) var(--space-2) }
 .index-cards, .study-grid { display: grid; gap: var(--space-4) }
 .index-cards {
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 15.5rem), 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 15.5rem), 1fr));
   padding: var(--space-4) var(--space-1);
   scroll-margin-block-start: calc(var(--level-nav-height) + var(--size-control));
 }
