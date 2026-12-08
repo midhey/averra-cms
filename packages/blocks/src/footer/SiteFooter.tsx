@@ -64,6 +64,7 @@ export function SiteFooter({
                         siteName={view.siteName}
                         media={media}
                         size="footer"
+                        tone={view.tone === 'accent' ? 'inverse' : 'default'}
                         preview={preview}
                       />
                     </p>
@@ -112,6 +113,7 @@ export function SiteFooter({
                   siteName={view.siteName}
                   media={media}
                   size="footer"
+                  tone={view.tone === 'accent' ? 'inverse' : 'default'}
                   preview={preview}
                 />
               </p>

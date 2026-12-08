@@ -167,13 +167,21 @@ test('регистрация по отдельному адресу, смена 
     account.policyUrl,
   )
   await capture('learn-register')
+  await page.getByLabel('Как к вам обращаться').fill('Анна')
   await completeLearnRegistration(page)
 
   await expect(page.getByText(email, { exact: true })).toBeVisible()
   await expect(
     page.getByRole('region', { name: 'Мой доступ' }).getByText('Бесплатные уроки').first(),
   ).toBeVisible()
-  await expect(page.getByRole('link', { name: 'Аккаунт', exact: true })).toHaveCount(1)
+  const menu = page.getByText('Меню', { exact: true })
+  await menu.click()
+  const profileLink = page
+    .getByRole('navigation', { name: 'Кабинет ученика' })
+    .getByRole('link', { name: 'Анна', exact: true })
+  await expect(profileLink).toHaveAttribute('href', '/learn.html/profile')
+  await expect(profileLink.locator('[aria-hidden="true"]')).toHaveText('А')
+  await menu.click()
   await expect(page.getByRole('button', { name: 'Выйти', exact: true })).toBeVisible()
   await expect(page.getByRole('link', { name: 'Скачать мои данные' })).toHaveCount(0)
   await capture('learn-account')
@@ -247,7 +255,7 @@ test('прогресс ученика виден на втором устрой�
     await expect(second.getByText('Текст закрытого задания')).toBeVisible()
 
     await second.getByRole('link', { name: 'Закрыть урок' }).click()
-    await second.getByRole('link', { name: 'Аккаунт', exact: true }).click()
+    await second.getByRole('banner').first().locator('a[href="/learn.html/profile"]').click()
     await second.getByRole('button', { name: 'Выйти', exact: true }).click()
     await expect(second).toHaveURL(/\/learn\.html\/?$/)
     const lockedLesson = `${urls.admin}/learn.html/courses/e2e-english/lessons/locked`

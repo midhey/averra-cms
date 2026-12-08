@@ -1,4 +1,5 @@
 import type { MediaMap } from '@averra/schema'
+import { LogoText } from '../ui/LogoText'
 import { Picture } from '../ui/Picture'
 import styles from './Brand.module.css'
 import type { SiteBrandView } from './view'
@@ -10,6 +11,7 @@ type BrandProps = {
   media: MediaMap
   /** В шапке логотип крупнее, в подвале — мельче */
   size: 'header' | 'footer'
+  tone?: 'default' | 'inverse'
   preview?: boolean
 }
 
@@ -19,9 +21,19 @@ type BrandProps = {
  * неё подпись или название сайта, как было всегда. Имя для диктора — подпись: знак — украшение
  * (aria-hidden), картинка при подписи — тоже (alt=""), без подписи её alt — название сайта
  */
-export function Brand({ brand, siteName, media, size, preview }: BrandProps) {
+export function Brand({ brand, siteName, media, size, tone, preview }: BrandProps) {
   const image = brand.image && (media[brand.image] || preview) ? brand.image : null
   const text = brand.text ?? (image ? null : siteName)
+  if (brand.flourish && text !== null) {
+    return (
+      <LogoText
+        text={text}
+        highlight={brand.flourish.highlight}
+        size={size === 'footer' ? 'small' : 'medium'}
+        tone={tone}
+      />
+    )
+  }
   const divided = text !== null && (image !== null || brand.mark !== '')
   return (
     <span className={styles.brand} data-size={size} data-part="brand">

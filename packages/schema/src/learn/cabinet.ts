@@ -17,9 +17,15 @@ export const LearnCabinetTheme = z.object({
   name: z.string(),
   theme: Theme,
   brand: z
-    .object({ text: z.string(), mark: z.string(), logoUrl: z.string().nullable() })
+    .object({
+      text: z.string(),
+      mark: z.string(),
+      logoUrl: z.string().nullable(),
+      flourish: z.object({ highlight: z.string() }).optional(),
+    })
     .optional(),
   siteUrl: z.string().nullable().optional(),
+  siteButton: z.object({ label: z.string(), href: z.string(), newTab: z.boolean() }).optional(),
   // Галочка «Липкая шапка» сайта; в прежних офлайн-копиях её нет, тогда шапка липкая.
   stickyHeader: z.boolean().optional(),
   contacts: z

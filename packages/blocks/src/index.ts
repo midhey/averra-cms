@@ -33,6 +33,7 @@ export {
   settlePlace,
 } from './place/CustomPlace'
 export type { BlockComponentProps, BlockData } from './types'
+export { LogoText } from './ui/LogoText'
 export { themeBackgroundCss } from './ui/theme-background'
 export { compileWindowCss, WINDOW_CSS_SCOPE, windowCssForPage } from './window/css'
 export { windowsAndBehaviors } from './window/needed'

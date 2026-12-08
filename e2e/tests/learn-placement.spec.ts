@@ -25,10 +25,8 @@ for (const width of [375, 1440]) {
     if (!startBox || !previewBox) throw new Error('Вступление должно быть видно целиком по ширине')
     if (width === 375) {
       expect(previewBox.y).toBeGreaterThan(startBox.y)
-      await expect(page.getByRole('navigation', { name: 'Кабинет ученика' })).toHaveCSS(
-        'position',
-        'fixed',
-      )
+      await expect(page.getByText('Меню', { exact: true })).toBeVisible()
+      await expect(page.getByRole('navigation', { name: 'Кабинет ученика' })).toBeHidden()
     } else {
       expect(previewBox.x).toBeGreaterThan(startBox.x + startBox.width)
       expect(previewBox.y).toBeLessThan(startBox.y)

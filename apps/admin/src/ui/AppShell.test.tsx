@@ -2,14 +2,8 @@
 import { act, cleanup, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import {
-  AppShell,
-  initialsOf,
-  NavLinkContent,
-  NavList,
-  navLinkClassName,
-  SidebarUser,
-} from './AppShell'
+import { AppShell, NavLinkContent, NavList, navLinkClassName, SidebarUser } from './AppShell'
+import { initialsOf } from './Avatar'
 
 /**
  * Ширина окна для matchMedia: тесты начинают с телефона, где есть кнопка меню, и могут

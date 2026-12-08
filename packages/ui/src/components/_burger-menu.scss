@@ -119,7 +119,7 @@
     }
 
     // Текущий раздел: жирнее, подложка и рукописное «вы здесь» — не только цветом
-    > a[aria-current="page"] {
+    > a[aria-current] {
       background: var(--color-surface-muted);
       font-weight: var(--font-weight-bold);
     }
@@ -136,8 +136,15 @@
   // Кнопки внизу меню — во всю ширину, одной высоты (вид — мастер-компонент кнопки)
   [data-part="actions"] {
     display: grid;
+    grid-auto-rows: 1fr;
     gap: var(--space-2);
     padding: var(--space-3) var(--space-4) 0;
+
+    > a {
+      min-inline-size: 0;
+      white-space: normal;
+      text-align: center;
+    }
   }
 
   @media (prefers-reduced-motion: no-preference) {

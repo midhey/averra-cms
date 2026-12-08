@@ -7,14 +7,18 @@ import { LogoText } from './LogoText'
 
 afterEach(cleanup)
 
-function Menu() {
+function Menu({ insideCourses = false }: { insideCourses?: boolean }) {
   return (
     <BurgerMenu
       logo={<LogoText text="ValLex English" highlight="Lex" href="/" size="small" />}
       label="Разделы кабинета"
       items={[
-        { label: 'Главная', href: '#home', current: true },
-        { label: 'Курсы', link: (props) => <a href="#courses" data-router="" {...props} /> },
+        { label: 'Главная', href: '#home', current: !insideCourses },
+        {
+          label: 'Курсы',
+          current: insideCourses ? 'location' : undefined,
+          link: (props) => <a href="#courses" data-router="" {...props} />,
+        },
       ]}
       actions={<a href="#login">Войти в кабинет</a>}
     />
@@ -57,6 +61,13 @@ describe('BurgerMenu', () => {
     fireEvent.keyDown(details, { key: 'Escape' })
     expect(details.open).toBe(false)
     expect(document.activeElement).toBe(summary)
+  })
+
+  it('внутри раздела помечает его как текущее место', () => {
+    const { container } = render(<Menu insideCourses />)
+    const courses = container.querySelector('a[data-router]')
+    expect(courses?.getAttribute('aria-current')).toBe('location')
+    expect(courses?.querySelector('[data-part="here"]')?.textContent).toBe('вы здесь')
   })
 })
 

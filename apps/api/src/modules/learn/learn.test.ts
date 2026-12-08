@@ -626,6 +626,27 @@ describe('чтение Learn', () => {
     expect((await app.request(logoUrl)).status).toBe(404)
   })
 
+  it('передаёт кабинету росчерк и главную кнопку опубликованной шапки', async () => {
+    api = await createTestApi({ learnEnabled: true, siteUrl: 'https://school.test' })
+    const { app, db, demoSiteId } = api
+    await db
+      .update(sites)
+      .set({
+        headerPublished: {
+          ...defaultHeader,
+          brand: 'textFlourish',
+          logoText: 'МояШкола',
+          logoHighlight: 'Школа',
+          button: { page: 'index', label: 'Записаться на занятие', mobileLabel: 'Записаться' },
+        },
+      })
+      .where(eq(sites.id, demoSiteId))
+    expect(LearnCabinetTheme.parse(await (await app.request(publicTheme)).json())).toMatchObject({
+      brand: { text: 'МояШкола', mark: '', logoUrl: null, flourish: { highlight: 'Школа' } },
+      siteButton: { label: 'Записаться', href: 'https://school.test/', newTab: false },
+    })
+  })
+
   it('даёт владельцу, администратору сайта и редактору читать, ограничивает токены и чужой сайт', async () => {
     api = await createTestApi({ learnEnabled: true })
     const { app, db, demoSiteId } = api

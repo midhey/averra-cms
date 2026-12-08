@@ -7,33 +7,20 @@ import {
 import { learnBrowserColor, learnNeutralCss } from '@averra/tokens/learn-theme'
 import { useQuery } from '@tanstack/react-query'
 import { Outlet, useMatchRoute } from '@tanstack/react-router'
-import { useEffect, useLayoutEffect, useState } from 'react'
+import { useEffect, useLayoutEffect } from 'react'
 import { learnThemeCss } from '../theme/learn-theme'
+import { Button } from '../ui/Button'
 import { Icon } from '../ui/Icon'
-import { SkeletonBar } from '../ui/Skeleton'
+import { TextLink } from '../ui/TextLink'
 import { LearnVersionError, learnQueries } from './api'
 import { dayKey } from './dates'
+import { LearnBrand, LearnHeader } from './LearnHeader'
 import styles from './learn.module.scss'
-import { LearnLink } from './navigation'
 import { achievementDefinitions, courseHasVocabulary, unlockAchievements } from './progress'
 import type { LearnRouter } from './router'
 import { studentStore, useStudent } from './student-store'
 import { LearnProfile, useLearnSync } from './sync'
 import { CabinetUpdate } from './View'
-
-// Знак сайта («V» в плашке) кабинет не рисует: рядом с названием он выглядит заглушкой.
-// Есть картинка логотипа — показываем её, иначе название шрифтом заголовков.
-function Brand({ text, logo }: { text: string; logo?: string | null }) {
-  const [failed, setFailed] = useState(false)
-  return (
-    <LearnLink to="/" className={styles.brand}>
-      {logo && !failed && (
-        <img className={styles.brandImage} src={logo} alt="" onError={() => setFailed(true)} />
-      )}
-      <span className={styles.brandName}>{text}</span>
-    </LearnLink>
-  )
-}
 
 /** Контакты в подвале — значками: звонок, почта, соцсети. Номер и адрес слышит диктор */
 function ContactIcons({ contacts }: { contacts: NonNullable<LearnCabinetTheme['contacts']> }) {
@@ -101,7 +88,9 @@ export function LearnLayout() {
   const reference = course
     ? outline?.hasReference && learnReferenceCoursePath(course.slug)
     : catalog?.some(({ hasReference }) => hasReference) && learnReferencePath
-  const accountRoute = studentId ? '/profile' : '/login'
+  const studentName = studentId
+    ? state.name.trim() || (profile?.id === studentId && profile.name.trim()) || 'Аккаунт'
+    : undefined
   useEffect(() => {
     if (!data || profileLoading) return
     const today = dayKey()
@@ -129,69 +118,19 @@ export function LearnLayout() {
   }, [theme])
 
   return (
-    <div
-      className={styles.shell}
-      data-learn-auth={inAuth || undefined}
-      data-learn-lesson={inLesson || undefined}
-    >
-      <a className={styles.skipLink} href="#learn-content">
+    <div className={styles.shell} data-learn-lesson={inLesson || undefined}>
+      <TextLink className={styles.skipLink} href="#learn-content">
         Перейти к содержанию
-      </a>
+      </TextLink>
       {!inLesson && (
-        <header className={styles.header} data-sticky={data?.stickyHeader !== false || undefined}>
-          <div className={styles.headerInner}>
-            {data ? (
-              <Brand
-                key={data.brand?.logoUrl ?? ''}
-                text={data.brand?.text ?? data.name}
-                logo={data.brand?.logoUrl}
-              />
-            ) : (
-              !error && <SkeletonBar shape="control" width="short" />
-            )}
-            {!inAuth && (
-              <nav className={styles.nav} aria-label="Кабинет ученика">
-                <LearnLink to="/" activeOptions={{ exact: true }}>
-                  <Icon name="home" size={22} className={styles.mobileIcon} /> Главная
-                </LearnLink>
-                <LearnLink
-                  to="/courses"
-                  activeOptions={{ exact: true }}
-                  data-section-current={Boolean(course) || undefined}
-                  aria-current={course ? 'location' : undefined}
-                >
-                  <Icon name="book" size={22} className={styles.mobileIcon} /> Курсы
-                </LearnLink>
-                {hasVocabulary && (
-                  <LearnLink to="/vocab">
-                    <Icon name="menu" size={22} className={styles.mobileIcon} /> Словарь
-                  </LearnLink>
-                )}
-                <LearnLink to="/progress">
-                  <Icon name="status" size={22} className={styles.mobileIcon} /> Прогресс
-                </LearnLink>
-                {reference && (
-                  <a href={reference}>
-                    <Icon name="pages" size={22} className={styles.mobileIcon} /> Справочник
-                  </a>
-                )}
-                {data?.siteUrl && (
-                  <a href={data.siteUrl} className={styles.siteNav}>
-                    На сайт <Icon name="external" size={15} />
-                  </a>
-                )}
-                <LearnLink to={accountRoute} className={styles.mobileAccount}>
-                  <Icon name="user" size={22} /> Аккаунт
-                </LearnLink>
-              </nav>
-            )}
-            {!inAuth && (studentId || data?.account) && (
-              <LearnLink to={accountRoute} className={`${styles.button} ${styles.accountAction}`}>
-                {studentId ? 'Аккаунт' : 'Войти'}
-              </LearnLink>
-            )}
-          </div>
-        </header>
+        <LearnHeader
+          site={data}
+          loading={!error}
+          authPage={inAuth}
+          studentName={studentName}
+          hasVocabulary={hasVocabulary}
+          reference={reference || undefined}
+        />
       )}
       <main
         className={styles.main}
@@ -221,20 +160,10 @@ export function LearnLayout() {
               браузера.
             </p>
             <div className={styles.row}>
-              <button
-                className={styles.primary}
-                type="button"
-                onClick={() => studentStore.migrate(true)}
-              >
+              <Button variant="primary" onClick={() => studentStore.migrate(true)}>
                 Объединить прогресс
-              </button>
-              <button
-                className={styles.button}
-                type="button"
-                onClick={() => studentStore.migrate(false)}
-              >
-                Оставить в браузере
-              </button>
+              </Button>
+              <Button onClick={() => studentStore.migrate(false)}>Оставить в браузере</Button>
             </div>
           </section>
         )}
@@ -252,23 +181,23 @@ export function LearnLayout() {
         <footer className={styles.footer}>
           <div className={styles.footerInner}>
             <div className={styles.footerBrand}>
-              <p>{data.brand?.text ?? data.name}</p>
+              <LearnBrand key={data.brand?.logoUrl ?? ''} site={data} small inverse />
               {contacts?.address && <address>{contacts.address}</address>}
             </div>
             {contacts && <ContactIcons contacts={contacts} />}
-          </div>
-          <div className={styles.footerLegal}>
-            <span>
-              © {new Date().getFullYear()} {data.name}
-            </span>
-            {data.siteUrl && (
-              <a href={data.siteUrl} className={styles.footerSite}>
-                На сайт <Icon name="external" size={15} />
-              </a>
-            )}
-            {data.account?.policyUrl && (
-              <a href={data.account.policyUrl}>Политика конфиденциальности</a>
-            )}
+            <div className={styles.footerLegal}>
+              <span>
+                © {new Date().getFullYear()} {data.name}
+              </span>
+              {data.siteUrl && (
+                <TextLink href={data.siteUrl} className={styles.footerSite}>
+                  На сайт <Icon name="external" size={15} />
+                </TextLink>
+              )}
+              {data.account?.policyUrl && (
+                <TextLink href={data.account.policyUrl}>Политика конфиденциальности</TextLink>
+              )}
+            </div>
           </div>
         </footer>
       )}

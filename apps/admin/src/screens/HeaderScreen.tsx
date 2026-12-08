@@ -27,6 +27,7 @@ import {
   headerMobileAlignTitles,
   headerMobileButtonTitles,
   headerMobileMenuTitles,
+  headerUsesImage,
   type LearnMenuLinks,
   LOGO_MARK_MAX,
   LOGO_TEXT_MAX,
@@ -642,6 +643,7 @@ function HeaderEditor(props: EditorProps) {
                 <SegmentedControl
                   legend="Логотип в шапке"
                   name="brand"
+                  wrap
                   disabled={readOnly}
                   options={HeaderBrand.options.map((brand) => ({
                     value: brand,
@@ -650,7 +652,7 @@ function HeaderEditor(props: EditorProps) {
                   value={form.brand}
                   onChange={(brand) => change({ ...form, brand })}
                 />
-                {form.brand !== 'text' && (
+                {headerUsesImage(form.brand) && (
                   <MediaPickField
                     siteId={siteId}
                     label="Картинка логотипа"
@@ -667,8 +669,8 @@ function HeaderEditor(props: EditorProps) {
                     onChange={(logo) => change({ ...form, logo }, 'logo')}
                   />
                 )}
-                {form.brand === 'text' && form.logo !== null && (
-                  // В виде «Текст» картинка не хранится: иначе её нельзя было бы удалить из медиатеки
+                {!headerUsesImage(form.brand) && form.logo !== null && (
+                  // Скрытая картинка мешала бы удалить её из медиатеки.
                   <p className={styles.note}>
                     Картинка логотипа уберётся из шапки при сохранении. Вернуть — выбрать «Картинку»
                     до сохранения.
@@ -690,17 +692,35 @@ function HeaderEditor(props: EditorProps) {
                 )}
                 {form.brand !== 'image' && (
                   <TextArea
-                    label="Подпись"
+                    label={form.brand === 'textFlourish' ? 'Текст логотипа' : 'Подпись'}
                     name="logoText"
                     rows={2}
                     value={form.logoText}
                     maxChars={LOGO_TEXT_MAX}
                     placeholder={props.siteName}
-                    hint={`До двух строк, перенос — Enter. Пусто — название сайта «${props.siteName}»`}
+                    hint={
+                      form.brand === 'textFlourish'
+                        ? `Пусто — название сайта «${props.siteName}»`
+                        : `До двух строк, перенос — Enter. Пусто — название сайта «${props.siteName}»`
+                    }
                     error={errorOf('logoText')}
                     disabled={readOnly}
                     onChange={(event) =>
                       change({ ...form, logoText: event.target.value }, 'logoText')
+                    }
+                  />
+                )}
+                {form.brand === 'textFlourish' && (
+                  <TextInput
+                    label="Выделяемая часть"
+                    name="logoHighlight"
+                    value={form.logoHighlight}
+                    maxChars={LOGO_TEXT_MAX}
+                    hint="Введите фрагмент названия с учётом регистра. Он будет выделен цветом и курсивом."
+                    error={errorOf('logoHighlight')}
+                    disabled={readOnly}
+                    onChange={(event) =>
+                      change({ ...form, logoHighlight: event.target.value }, 'logoHighlight')
                     }
                   />
                 )}

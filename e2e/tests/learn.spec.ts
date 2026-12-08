@@ -139,36 +139,58 @@ test('ученик без входа проходит урок, сохраняе
   await expect(page.getByRole('heading', { name: /Твой уровень — [ABC][12]/ })).toBeVisible()
 })
 
-test('на телефоне работают нижняя навигация, тёмная палитра и последовательная тренировка', async ({
+test('на телефоне работают бургер, тёмная палитра и последовательная тренировка', async ({
   page,
 }) => {
   const night = themePresets.find(({ id }) => id === 'night')?.theme
   if (!night) throw new Error('Не найдена ночная тема')
   await page.route('**/api/learn/app/theme', async (route) => {
     const response = await route.fetch()
-    await route.fulfill({ response, json: { ...(await response.json()), theme: night } })
+    await route.fulfill({
+      response,
+      json: {
+        ...(await response.json()),
+        theme: night,
+        siteUrl: 'https://school.test',
+        siteButton: { label: 'Записаться', href: 'https://school.test/#form', newTab: false },
+      },
+    })
   })
   await page.setViewportSize({ width: 375, height: 812 })
   await page.goto('/learn.html')
   const nav = page.getByRole('navigation', { name: 'Кабинет ученика' })
+  const menu = page.getByText('Меню', { exact: true })
+  await expect(nav).toBeHidden()
+  await menu.click()
   await expect(nav.getByRole('link')).toHaveText([
-    'Главная',
+    /Главная.*вы здесь/,
     'Курсы',
     'Словарь',
     'Прогресс',
     'Справочник',
-    'Аккаунт',
+    'На сайт',
+    'Войти в кабинет',
+    'Записаться',
   ])
-  await expect(nav).toHaveCSS('position', 'fixed')
-  await expect(nav).toHaveCSS('bottom', '0px')
-  await expect(nav.getByRole('link', { name: 'Главная' })).toHaveAttribute('aria-current', 'page')
+  await expect(nav).toHaveCSS('position', 'absolute')
+  await expect(nav.getByRole('link', { name: /^Главная/ })).toHaveAttribute('aria-current', 'page')
+  const login = nav.getByRole('link', { name: 'Войти в кабинет' })
+  const siteButton = nav.getByRole('link', { name: 'Записаться' })
+  await expect(login).toHaveAttribute('href', '/learn.html/login')
+  await expect(siteButton).toHaveAttribute('href', 'https://school.test/#form')
+  expect((await login.boundingBox())?.height).toBe((await siteButton.boundingBox())?.height)
   for (const link of await nav.getByRole('link').all()) {
     expect((await link.boundingBox())?.height).toBeGreaterThanOrEqual(44)
   }
   await expect(page.locator('body')).toHaveCSS('color-scheme', 'dark')
   await checkColors(page.locator('body'), night.colors.background)
   await nav.getByRole('link', { name: 'Курсы' }).click()
-  await expect(nav.getByRole('link', { name: 'Курсы' })).toHaveAttribute('aria-current', 'page')
+  await expect(nav).toBeHidden()
+  await menu.click()
+  await expect(nav.getByRole('link', { name: /^Курсы/ })).toHaveAttribute('aria-current', 'page')
+  await page.keyboard.press('Escape')
+  await expect(nav).toBeHidden()
+  await expect(menu).toBeFocused()
   const start = page.getByRole('region', { name: 'Знакомство' })
   await checkColors(start, night.colors.accent)
   const startLesson = start.getByRole('link', { name: 'Начать первый урок' })

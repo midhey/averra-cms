@@ -83,6 +83,7 @@ const icons = {
   'chevron-left': <path d="M11 4L6 9l5 5" />,
   'chevron-right': <path d="M7 4l5 5-5 5" />,
   'arrow-right': <path d="M3.5 9h11M10 4.5L14.5 9 10 13.5" />,
+  'log-in': <path d="M10 3.5h4.5v11H10M2.5 9h8m-3-3 3 3-3 3" />,
   'arrow-up': <path d="M9 14.5v-11M4.5 8L9 3.5 13.5 8" />,
   'arrow-down': <path d="M9 3.5v11M4.5 10L9 14.5 13.5 10" />,
   'expand-width': <path d="M2.5 4v10m13-10v10M5 9h8M7.5 6.5 5 9l2.5 2.5m3-5L13 9l-2.5 2.5" />,

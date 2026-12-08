@@ -250,6 +250,7 @@ export {
   headerMobileButtonTitles,
   headerMobileMenuTitles,
   headerPageUses,
+  headerUsesImage,
   headerWithVisibleLogo,
   isCurrentLink,
   isExternalHref,

@@ -1,5 +1,6 @@
 import { type ReactNode, useEffect, useId, useRef, useState } from 'react'
 import styles from './AppShell.module.scss'
+import { Avatar } from './Avatar'
 import { IconButton } from './Button'
 import { cx } from './cx'
 import { Icon, type IconName } from './Icon'
@@ -202,28 +203,11 @@ export function NavLinkContent({ icon, label, badge, aside }: NavLinkContentProp
 
 type SidebarUserProps = { name: string; roleName: string; action?: ReactNode }
 
-/**
- * Инициалы для аватара: первые буквы двух первых слов. Скобки, кавычки и цифры не в счёт:
- * «Владелец (разработка)» — «ВР», а не «В(»
- */
-export function initialsOf(name: string) {
-  return name
-    .split(/\s+/u)
-    .map((part) => /\p{L}/u.exec(part)?.[0])
-    .filter((letter): letter is string => letter !== undefined)
-    .slice(0, 2)
-    .join('')
-    .toUpperCase()
-}
-
 /** Кто вошёл: инициалы, имя, роль и действие («Выйти») */
 export function SidebarUser({ name, roleName, action }: SidebarUserProps) {
-  const initials = initialsOf(name)
   return (
     <div className={styles.user}>
-      <span className={styles.avatar} aria-hidden="true">
-        {initials}
-      </span>
+      <Avatar name={name} />
       <span className={styles.userText}>
         <span className={styles.userName}>{name}</span>
         <span className={styles.userRole}>{roleName}</span>

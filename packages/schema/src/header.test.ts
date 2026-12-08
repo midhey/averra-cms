@@ -46,6 +46,7 @@ describe('Header', () => {
       brand: 'image',
       logoMark: '',
       logoText: '',
+      logoHighlight: '',
       menu: [],
       look: {
         divider: true,
@@ -58,6 +59,24 @@ describe('Header', () => {
       },
       custom: null,
     })
+  })
+
+  it('читает текстовый логотип с росчерком и сохраняет его без картинки', () => {
+    const input = {
+      brand: 'textFlourish',
+      logoText: 'ValLex English',
+      logoHighlight: ' Lex ',
+      logo: '11111111-1111-4111-8111-111111111111',
+    }
+    const header = Header.parse(input)
+    expect(readHeader(input)).toEqual(header)
+    expect(headerWithVisibleLogo(header)).toMatchObject({
+      brand: 'textFlourish',
+      logoText: 'ValLex English',
+      logoHighlight: 'Lex',
+      logo: null,
+    })
+    expect(Header.safeParse({ ...input, logoHighlight: 'а'.repeat(81) }).success).toBe(false)
   })
 
   it('четыре раскладки, у каждой подпись для людей', () => {

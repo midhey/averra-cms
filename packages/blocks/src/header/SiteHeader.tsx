@@ -78,7 +78,11 @@ export function SiteHeader({ view, media, preview }: SiteHeaderProps) {
           </div>
         )}
         <div className={styles.row}>
-          <a className={styles.brand} href="/">
+          <a
+            className={styles.brand}
+            href="/"
+            aria-label={view.brand.flourish ? (view.brand.text ?? view.siteName) : undefined}
+          >
             <Brand
               brand={view.brand}
               siteName={view.siteName}

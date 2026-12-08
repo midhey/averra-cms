@@ -183,14 +183,17 @@ export const opensNewTab = (link: HeaderLink) =>
  * Логотип в шапке: картинка (без неё — название сайта, как было всегда), текст (знак и подпись)
  * или картинка с подписью рядом
  */
-export const HeaderBrand = z.enum(['image', 'text', 'imageText'])
+export const HeaderBrand = z.enum(['image', 'text', 'imageText', 'textFlourish'])
 export type HeaderBrand = z.infer<typeof HeaderBrand>
 
 export const headerBrandTitles: Record<HeaderBrand, string> = {
   image: 'Картинка',
   text: 'Текст',
   imageText: 'Картинка и текст',
+  textFlourish: 'Текст с росчерком',
 }
+
+export const headerUsesImage = (brand: HeaderBrand) => brand === 'image' || brand === 'imageText'
 
 /** Знак текстового логотипа: одна-четыре буквы акцентным шрифтом («Ve») */
 export const LOGO_MARK_MAX = 4
@@ -282,6 +285,12 @@ const headerFields = {
   brand: HeaderBrand.default('image').meta({ title: 'Логотип в шапке' }),
   logoMark: z.string().trim().max(LOGO_MARK_MAX).default('').meta({ title: 'Знак логотипа' }),
   logoText: LogoText.default('').meta({ title: 'Подпись логотипа' }),
+  logoHighlight: z
+    .string()
+    .trim()
+    .max(LOGO_TEXT_MAX)
+    .default('')
+    .meta({ title: 'Выделяемая часть логотипа' }),
   menu: z.array(MenuItem).max(HEADER_MENU_MAX).default([]).meta({ title: 'Меню' }),
   look: HeaderLook.prefault({}).meta({ title: 'Вид шапки' }),
   /**
@@ -407,6 +416,7 @@ export function readHeader(stored: unknown, onInvalid?: (field: string) => void)
     brand: read('brand'),
     logoMark: read('logoMark'),
     logoText: read('logoText'),
+    logoHighlight: read('logoHighlight'),
     menu: readMenu(),
     look: readLook(source.look, onInvalid),
     custom: readCustom(source.custom, onInvalid),
@@ -523,12 +533,12 @@ export function headerPageUses(header: Pick<Header, 'menu' | 'button'>, slug: st
 }
 
 /**
- * Шапка, какой её сохраняют: у логотипа «Текст» картинки нет. Иначе спрятанная картинка держалась
+ * Шапка, какой её сохраняют: у текстового логотипа картинки нет. Иначе спрятанная картинка держалась
  * бы в шапке (её нельзя удалить из медиатеки, а убрать в этом виде нечем) и сама вернулась бы,
  * стоит переключить вид. Картинку снова выбирают, переключив на «Картинку»
  */
 export const headerWithVisibleLogo = <T extends Pick<Header, 'brand' | 'logo'>>(header: T): T =>
-  header.brand === 'text' && header.logo !== null ? { ...header, logo: null } : header
+  !headerUsesImage(header.brand) && header.logo !== null ? { ...header, logo: null } : header
 
 /** Картинки медиатеки, на которые ссылается шапка: их нельзя удалить, и они нужны сборке */
 export const headerMediaIds = (header: Header | null | undefined) => [

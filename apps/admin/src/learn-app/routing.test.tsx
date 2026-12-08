@@ -140,11 +140,13 @@ it('показывает прогресс и доступы, переключа�
   expect(screen.getByRole('link', { name: 'Начать первый урок' }).getAttribute('href')).toBe(
     '/learn.html/courses/english/lessons/intro',
   )
-  expect(await screen.findByRole('link', { name: 'Школа' })).toBeTruthy()
+  const [header] = screen.getAllByRole('banner')
+  if (!header) throw new Error('Шапка кабинета не найдена')
+  expect(await within(header).findByRole('link', { name: 'Школа' })).toBeTruthy()
   expect(document.title).toBe('Курсы — Языковая школа')
   expect(document.body.textContent).not.toContain('Averra Learn')
   const englishCard = within(screen.getByRole('article', { name: 'Английский' }))
-  expect(englishCard.getByText('A1 · A2')).toBeTruthy()
+  expect(englishCard.getByText(/A1 · A2/)).toBeTruthy()
   expect(levelLabel(['A1', 'A2', 'B1', 'C2'])).toBe('A1–C2')
   expect(englishCard.getByText('Не начат')).toBeTruthy()
   expect(englishCard.getAllByRole('link')).toEqual([courseLink])

@@ -125,9 +125,12 @@ for (const program of programs) {
             `${courseUrl}/lessons/focus`,
           )
         }
+        const menu = page.getByText('Меню', { exact: true })
+        if (width < 1024) await menu.click()
         await expect(nav.getByRole('link', { name: 'Словарь' })).toHaveCount(
           program.vocabulary ? 1 : 0,
         )
+        if (width < 1024) await menu.click()
         await capture(page, info, `${program.slug}-catalog`, width)
 
         await card.getByRole('link', { name: `Открыть курс: ${program.title}` }).click()

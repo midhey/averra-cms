@@ -9,6 +9,8 @@
   --learn-inverse-focus: var(--color-on-accent);
   --learn-note-style: italic;
   --learn-wash: var(--color-surface);
+  --learn-footer-fill: light-dark(var(--color-text), var(--color-background));
+  --learn-footer-ink: light-dark(var(--color-background), var(--color-text));
 
   // Настоящую высоту полос урока выставляет LessonFrame встроенным стилем на корне
   --lesson-top: 0px;
@@ -27,8 +29,8 @@
 
 // Роли кита из темы сайта объявляет тема кабинета (@averra/ui/themes/learn), здесь — только сетка
 .shell {
-  --learn-gutter: clamp(1rem, 3vw, 2.5rem);
-  --learn-content-width: min(100% - 2 * var(--learn-gutter), var(--size-content));
+  --learn-gutter: clamp(var(--space-4), 3vw, var(--space-6));
+  --learn-content-width: calc(min(100%, 77.5rem) - 2 * var(--learn-gutter));
 
   // Подвал всегда внизу окна, даже когда содержимого мало.
   display: flex;
@@ -71,13 +73,6 @@
     outline-offset: -1px;
   }
 
-  @include ui.breakpoint-down(small) {
-    padding-block-end: calc(4rem + env(safe-area-inset-bottom));
-
-    &[data-learn-auth], &[data-learn-lesson] {
-      padding-block-end: 0;
-    }
-  }
 }
 
 .skipLink {
@@ -95,17 +90,16 @@
 }
 
 .header {
+  position: relative;
+  z-index: 4;
   border-block-end: 1px solid var(--color-border);
   background: var(--color-background);
 
   // Как на сайте: галочка «Липкая шапка» в настройках шапки.
   &[data-sticky] {
     position: sticky;
-    z-index: 4;
     inset-block-start: 0;
 
-    // Размытие — на отдельном слое: backdrop-filter у самой шапки сделал бы её опорой для
-    // fixed-потомков, и нижнее меню телефона уехало бы наверх вместе с шапкой.
     @supports (backdrop-filter: blur(1px)) {
       background: transparent;
 
@@ -121,7 +115,7 @@
   }
 }
 
-.headerInner, .main, .footerInner, .footerLegal {
+.headerInner, .main, .footerInner {
   inline-size: var(--learn-content-width);
   margin-inline: auto;
 }
@@ -138,9 +132,8 @@
   justify-content: space-between;
   padding-block: var(--space-2);
 
-  @include ui.breakpoint(small) {
-    flex-wrap: wrap;
-    gap: var(--space-5);
+  @include ui.breakpoint(medium) {
+    gap: var(--space-6);
     padding-block: var(--space-3);
   }
 }
@@ -151,7 +144,7 @@
   min-block-size: 2.75rem;
   gap: var(--space-2);
   align-items: center;
-  color: var(--color-text);
+  color: inherit;
   font-family: var(--font-heading);
   font-size: var(--font-size-title);
   font-weight: var(--font-heading-weight);
@@ -167,7 +160,13 @@
   object-fit: contain;
 }
 
-.brandName { white-space: pre-line; }
+.brandName {
+  display: -webkit-box;
+  overflow: hidden;
+  white-space: pre-line;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
 
 .nav {
   display: flex;
@@ -176,69 +175,10 @@
   align-items: center;
   gap: var(--space-1);
 
-  a {
-    display: inline-flex;
-    justify-content: center;
-    align-items: center;
-    gap: var(--space-1);
-    min-block-size: 2.75rem;
-    padding: var(--space-2) var(--space-3);
-    border-radius: var(--radius-control);
-    color: var(--color-text);
-    font-size: var(--font-size-caption);
-    font-weight: 600;
-    text-decoration: none;
-
-    &:hover {
-      background: var(--color-surface-accent);
-      text-decoration: underline;
-      text-underline-offset: 0.2em;
-    }
-
-    // Текущий раздел: подложка, полоса акцента снизу и жирный текст, не только цвет.
-    &:is([aria-current], [data-section-current]) {
-      background: color-mix(in srgb, var(--color-text) 8%, var(--color-background));
-      box-shadow: inset 0 -2px 0 var(--color-primary);
-      font-weight: 750;
-    }
-  }
-
-  :is(.mobileAccount, .mobileIcon) { display: none; }
-
-  @include ui.breakpoint-down(small) {
-    position: fixed;
-    z-index: 3;
-    inset-block-end: 0;
-    inset-inline: 0;
-    display: grid;
-    grid-auto-flow: column;
-    grid-auto-columns: minmax(min-content, 1fr);
-    gap: var(--space-1);
-    padding: var(--space-1) var(--space-1) calc(var(--space-1) + env(safe-area-inset-bottom));
-    border-block-start: 1px solid var(--color-border);
-    background: var(--color-surface);
-
-    a {
-      flex-direction: column;
-      min-block-size: 3.25rem;
-      padding: var(--space-1) 0;
-      border-radius: var(--radius-card);
-      color: var(--color-text-muted);
-
-      // Шесть пунктов на 375 px: подпись в одну строку, иначе «Справочник» рвётся посреди слова
-      font-size: clamp(0.5625rem, 2.6vw, 0.75rem);
-      line-height: 1.2;
-      white-space: nowrap;
-
-      &:is([aria-current], [data-section-current]) {
-        text-decoration: underline;
-        text-underline-offset: 0.15em;
-      }
-    }
-
-    .siteNav { display: none; }
-    .mobileAccount { display: inline-flex; }
-    .mobileIcon { display: block; }
+  a[aria-current] {
+    background: var(--color-surface-muted);
+    box-shadow: inset 0 -2px 0 var(--color-primary);
+    font-weight: var(--font-weight-bold);
   }
 }
 
@@ -257,7 +197,7 @@
 
 .main[data-home] {
   inline-size: 100%;
-  padding-block-start: 0;
+  padding-block: 0 clamp(var(--space-6), 5.5vw, var(--space-8));
 
   > :not(.homeOutlet) {
     inline-size: var(--learn-content-width);
@@ -280,12 +220,13 @@
   }
 }
 
-// Подвал на акцентном цвете: --color-on-accent тема подбирает читаемым на нём.
 .footer {
-  --color-focus-ring: var(--learn-inverse-focus);
+  --color-action: var(--learn-footer-ink);
+  --color-focus-ring: var(--learn-footer-ink);
+  --logo-inverse-ink: var(--learn-footer-ink);
 
-  color: var(--color-primary-text);
-  background: var(--color-primary);
+  color: var(--learn-footer-ink);
+  background: var(--learn-footer-fill);
   font-size: var(--font-size-caption);
 
   a { color: inherit; }
@@ -297,22 +238,15 @@
   justify-content: space-between;
   align-items: center;
   gap: var(--space-4) var(--space-6);
-  padding-block: var(--space-6) var(--space-5);
+  padding-block: var(--space-6) calc(var(--space-6) + env(safe-area-inset-bottom));
 }
 
 .footerBrand {
   display: grid;
   gap: var(--space-1);
 
-  p {
-    font-family: var(--font-heading);
-    font-size: var(--font-size-title);
-    font-weight: var(--font-heading-weight);
-  }
-
   address {
     font-style: normal;
-    opacity: 0.8;
   }
 }
 
@@ -346,13 +280,6 @@
   flex-wrap: wrap;
   align-items: center;
   gap: var(--space-2) var(--space-5);
-  padding-block: var(--space-3) var(--space-4);
-  border-block-start: 1px solid color-mix(in srgb, currentcolor 20%, transparent);
-
-  span {
-    margin-inline-end: auto;
-    opacity: 0.8;
-  }
 
   a {
     display: inline-flex;
@@ -361,7 +288,7 @@
     gap: var(--space-1);
   }
 
-  @include ui.breakpoint(small) {
+  @include ui.breakpoint-down(medium) {
     .footerSite { display: none; }
   }
 }
@@ -444,10 +371,16 @@
 }
 
 .accountAction {
-  flex: none;
+  max-inline-size: 14rem;
 
-  @include ui.breakpoint-down(small) {
-    display: none;
+  > span:last-child {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  @include ui.breakpoint-down(medium) {
+    max-inline-size: 100%;
   }
 }
 
@@ -846,26 +779,6 @@
   flex-direction: column;
   gap: var(--space-2);
   padding: var(--space-3) var(--space-4);
-  color: var(--color-text);
-  background: color-mix(in srgb, var(--color-border) 36%, var(--color-background));
-
-  [data-study-state="started"] & {
-    color: var(--color-primary-text);
-    background: var(--color-primary);
-  }
-
-  [data-study-state="completed"] & { background: var(--color-surface-accent); }
-}
-
-.courseLevel {
-  margin-block-start: auto;
-  font-family: var(--font-heading);
-  font-size: clamp(2.5rem, 4vw, 3.5rem);
-  font-weight: var(--font-heading-weight);
-  line-height: 1;
-
-  // Список уровней («A1 · A2 · B1 · B2») не должен распирать карточку на телефоне.
-  overflow-wrap: anywhere;
 }
 
 .courseStatus {

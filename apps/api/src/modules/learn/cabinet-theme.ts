@@ -1,9 +1,12 @@
 import {
   cabinetAchievements,
   footerContacts,
+  headerUsesImage,
   type LearnCabinetTheme,
   MAIN_PAGE_SLUG,
+  opensNewTab,
   readLearnAudioSettings,
+  resolveSiteLink,
   socialLinks,
 } from '@averra/schema'
 import type { Db } from '../../db/client'
@@ -23,7 +26,7 @@ export async function learnSiteBrand(db: Db, site: Site) {
   const main = await sitesRepo(db).findPage(site.id, MAIN_PAGE_SLUG)
   const header = publishedHeader(site)
   const logo =
-    header?.brand === 'text'
+    header && !headerUsesImage(header.brand)
       ? null
       : (header?.logo ?? (main?.published ? settings.organization.logo : null))
   return {
@@ -35,6 +38,7 @@ export async function learnSiteBrand(db: Db, site: Site) {
       logoUrl: logo ? `/api/learn/app/logo/${logo}` : null,
       text: (header && header.brand !== 'image' && header.logoText) || site.name,
       mark: header?.brand === 'text' ? header.logoMark : '',
+      ...(header?.brand === 'textFlourish' && { flourish: { highlight: header.logoHighlight } }),
     },
   }
 }
@@ -49,11 +53,43 @@ export async function publicLearnTheme(
   const { settings, main, brand, header } = await learnSiteBrand(db, site)
   const cabinet = readLearnCabinetSettings(site.settings)
   const { phone, email, address, socials } = footerContacts(settings.organization)
+  const url = effectiveSiteUrl(settings, siteUrl)
+  const button = header?.button
+  const target =
+    button?.page && url
+      ? button.page === MAIN_PAGE_SLUG
+        ? main
+        : await sitesRepo(db).findPage(site.id, button.page)
+      : undefined
+  const buttonHref =
+    button &&
+    resolveSiteLink(
+      button,
+      target?.published
+        ? [
+            {
+              slug: target.slug,
+              blockIds: target.published.blocks.filter(({ hidden }) => !hidden).map(({ id }) => id),
+              hiddenBlockIds: target.published.blocks
+                .filter(({ hidden }) => hidden)
+                .map(({ id }) => id),
+            },
+          ]
+        : [],
+    ).href
   return {
     name: site.name,
     brand,
     theme: publishedTheme(site),
-    siteUrl: effectiveSiteUrl(settings, siteUrl),
+    siteUrl: url,
+    ...(button &&
+      buttonHref && {
+        siteButton: {
+          label: button.mobileLabel || button.label,
+          href: new URL(buttonHref, url ?? undefined).href,
+          newTab: opensNewTab(button),
+        },
+      }),
     stickyHeader: header?.sticky ?? true,
     achievementIcons: cabinet.achievementIcons,
     achievements: cabinetAchievements(cabinet),

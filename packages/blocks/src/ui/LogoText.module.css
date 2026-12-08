@@ -1,0 +1,77 @@
+.root {
+  --logo-highlight: var(--hand-ink, var(--color-focus, var(--color-accent)));
+  --logo-flourish: color-mix(in oklab, var(--logo-highlight) 72%, var(--color-surface));
+
+  position: relative;
+  display: inline-block;
+  width: fit-content;
+  min-width: 0;
+  max-width: 100%;
+  padding-block-end: 0.32em;
+  color: inherit;
+  font-family: var(--font-heading, var(--font-title));
+  font-size: 1.5rem;
+  font-weight: var(--font-heading-weight, var(--font-title-weight));
+  line-height: 1.1;
+  text-decoration: none;
+}
+
+.label {
+  display: block;
+  overflow: hidden;
+  padding-block-end: 0.04em;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.label em {
+  color: var(--logo-highlight);
+  font-style: italic;
+}
+
+.root > [data-part="flourish"] {
+  position: absolute;
+  inset-block-end: 0;
+  inset-inline-start: 0;
+  width: 100%;
+  height: 0.42em;
+  overflow: visible;
+  fill: none;
+  stroke: var(--logo-flourish);
+  stroke-linecap: round;
+}
+
+.root > [data-part="pencil"] {
+  position: absolute;
+  inset-block-start: -0.18em;
+  inset-inline-end: -1.1em;
+  width: 0.9em;
+  height: 0.9em;
+  stroke: currentcolor;
+  stroke-linejoin: round;
+  transform: rotate(18deg);
+}
+
+.root > [data-part="pencil"] > :first-child {
+  fill: var(--sticker-1);
+}
+
+.root > [data-part="pencil"] > :last-child {
+  fill: var(--logo-flourish);
+}
+
+.root[data-size="small"] {
+  font-size: 1.3125rem;
+}
+
+.root[data-size="large"] {
+  font-size: clamp(2rem, 1.5rem + 2vw, 2.75rem);
+}
+
+.root[data-tone="inverse"] {
+  --logo-text: var(--logo-inverse-ink, var(--color-primary-text, var(--color-on-accent)));
+  --logo-highlight: color-mix(in oklab, var(--color-focus) 25%, var(--logo-text));
+  --logo-flourish: color-mix(in oklab, var(--color-focus) 60%, var(--logo-text));
+
+  color: var(--logo-text);
+}

@@ -81,7 +81,9 @@ it(
       </QueryClientProvider>,
     )
 
-    expect(await screen.findByRole('link', { name: 'Первый урок' })).toBeTruthy()
+    const [header] = await screen.findAllByRole('banner')
+    if (!header) throw new Error('Шапка кабинета не найдена')
+    expect(within(header).getByRole('link', { name: 'Первый урок' })).toBeTruthy()
     const style = document.getElementById('learn-site-theme')?.textContent
     expect(style).toContain(`--color-accent:${theme.colors.accent}`)
     expect(style).not.toContain(defaultTheme.colors.accent)

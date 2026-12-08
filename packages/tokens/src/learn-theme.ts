@@ -23,6 +23,8 @@ const neutral = {
   '--font-accent': 'var(--font-heading)',
   '--font-mono': 'monospace',
   '--radius': '0.5rem',
+  '--learn-footer-fill': 'light-dark(CanvasText, Canvas)',
+  '--learn-footer-ink': 'light-dark(Canvas, CanvasText)',
 }
 
 function cssRules(selector: string, rules: Record<string, string>) {
@@ -51,7 +53,7 @@ export const learnNeutralCss = cssRules(learnRoot, neutral) + siteScale(learnRoo
 export const learnBrowserColor = (theme: Theme) => theme.colors[theme.browserColor ?? 'background']
 
 export function learnThemeCss(theme: Theme, selector = learnRoot) {
-  const { accent, background, muted, surface, text } = theme.colors
+  const { accent, background, muted, onAccent, surface, text } = theme.colors
   const focus = theme.focus ?? accent
   const tint = mixColors(accent, surface, 0.1)
   const hasTint = [text, muted].every((ink) => contrastRatio(ink, tint) >= 4.5)
@@ -70,6 +72,8 @@ export function learnThemeCss(theme: Theme, selector = learnRoot) {
     ? 'color-mix(in srgb, var(--color-accent) 10%, var(--color-surface))'
     : 'var(--color-surface)'
   const scheme = relativeLuminance(background) < relativeLuminance(text) ? 'dark' : 'light'
+  // Светлый акцент на тёмной теме подходит кнопкам, а подвалу нужна тёмная подложка.
+  const darkAccent = relativeLuminance(accent) < relativeLuminance(onAccent)
   const rules = {
     'color-scheme': scheme,
     '--learn-accent-ink': accentInk,
@@ -78,6 +82,12 @@ export function learnThemeCss(theme: Theme, selector = learnRoot) {
       contrastRatio(focus, accent) >= 3 ? 'var(--color-focus)' : 'var(--color-on-accent)',
     '--learn-wash': wash,
     '--learn-note-style': theme.fonts.accent ? 'normal' : 'italic',
+    '--learn-footer-fill': darkAccent
+      ? 'var(--color-accent)'
+      : 'light-dark(var(--color-text), var(--color-background))',
+    '--learn-footer-ink': darkAccent
+      ? 'var(--color-on-accent)'
+      : 'light-dark(var(--color-background), var(--color-text))',
   }
   return cssRules(selector, { ...themeVariables(theme), ...rules }) + siteScale(selector)
 }

@@ -647,9 +647,6 @@
   justify-content: center;
   pointer-events: none;
 
-  @include ui.breakpoint-down(small) {
-    inset-block-end: calc(4.5rem + env(safe-area-inset-bottom));
-  }
 }
 
 .toast {

@@ -74,7 +74,57 @@ it(
     const [banner] = screen.getAllByRole('banner')
     if (!banner) throw new Error('Шапка кабинета не найдена')
     expect(within(banner).getByRole('link', { name: 'Школа' }).textContent).toBe('Школа')
+    expect(within(banner).getByRole('link', { name: 'Главная' }).getAttribute('aria-current')).toBe(
+      'page',
+    )
+    expect(within(banner).getByRole('link', { name: 'Войти' }).getAttribute('href')).toBe(
+      '/learn.html/login',
+    )
     expect(banner.hasAttribute('data-sticky')).toBe(true)
+  },
+  cabinetTestTimeout,
+)
+
+it(
+  'на телефоне росчерк виден в шапке и подвале, а вход и кнопка сайта внутри меню',
+  async () => {
+    vi.stubGlobal('matchMedia', () => ({
+      matches: true,
+      addEventListener() {},
+      removeEventListener() {},
+    }))
+    const footer = await renderCabinet({
+      name: 'Школа',
+      theme: defaultTheme,
+      brand: { text: 'МояШкола', mark: '', logoUrl: null, flourish: { highlight: 'Школа' } },
+      siteUrl: 'https://example.test',
+      siteButton: { label: 'Записаться', href: 'https://example.test/#form', newTab: false },
+      account: { policyUrl: null },
+    })
+    const banner = screen.getAllByRole('banner')[0]
+    if (!banner) throw new Error('Шапка кабинета не найдена')
+    const mobile = within(banner)
+    const logo = mobile.getByRole('link', { name: 'МояШкола' })
+    expect(logo.querySelector('em')?.textContent).toBe('Школа')
+    expect(logo.querySelector('[data-part="flourish"]')?.getAttribute('aria-hidden')).toBe('true')
+    expect(within(footer).getByRole('link', { name: 'МояШкола' }).dataset.tone).toBe('inverse')
+    const menu = mobile.getByText('Меню', { exact: true })
+    const details = menu.closest('details')
+    expect(details?.open).toBe(false)
+    const user = userEvent.setup()
+    await user.click(menu)
+    expect(details?.open).toBe(true)
+    const nav = within(mobile.getByRole('navigation', { name: 'Кабинет ученика' }))
+    expect(nav.getByRole('link', { name: /^Главная/ }).getAttribute('aria-current')).toBe('page')
+    expect(nav.getByRole('link', { name: 'Войти в кабинет' }).getAttribute('href')).toBe(
+      '/learn.html/login',
+    )
+    expect(nav.getByRole('link', { name: 'Записаться' }).getAttribute('href')).toBe(
+      'https://example.test/#form',
+    )
+    await user.keyboard('{Escape}')
+    expect(details?.open).toBe(false)
+    expect(document.activeElement).toBe(menu)
   },
   cabinetTestTimeout,
 )

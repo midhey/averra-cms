@@ -89,7 +89,9 @@ type ViewInput = {
    */
   header:
     | (Pick<Header, 'menu'> &
-        Partial<Pick<Header, 'brand' | 'logo' | 'logoMark' | 'logoText' | 'button'>>)
+        Partial<
+          Pick<Header, 'brand' | 'logo' | 'logoMark' | 'logoText' | 'logoHighlight' | 'button'>
+        >)
     | null
   /** Опубликованные страницы с блоками: куда ссылки разделов ведут на собранном сайте */
   pages: readonly LinkablePage[]
@@ -139,6 +141,7 @@ export function siteFooterView(input: ViewInput): SiteFooterView | null {
           logo: header?.logo ?? null,
           logoMark: header?.logoMark ?? '',
           logoText: header?.logoText ?? '',
+          logoHighlight: header?.logoHighlight,
         },
         input.siteName,
       )
@@ -201,6 +204,7 @@ function customFooterView(
       logo: header?.logo ?? null,
       logoMark: header?.logoMark ?? '',
       logoText: header?.logoText ?? '',
+      logoHighlight: header?.logoHighlight,
     },
     input.siteName,
   )

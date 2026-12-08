@@ -68,6 +68,19 @@ function render(header: HeaderInput, options: Options = {}) {
 }
 
 const desktopNav = (body: HTMLElement) => body.querySelector('header > div > nav')
+
+it('выводит логотип с росчерком в HTML шапки', () => {
+  const body = render({
+    brand: 'textFlourish',
+    logoText: 'МояШкола',
+    logoHighlight: 'Школа',
+    logo: logoId,
+  })
+  const logo = body.querySelector('header a[href="/"]:has([data-part="flourish"])')
+  expect(logo?.textContent).toBe('МояШкола')
+  expect(logo?.querySelector('em')?.textContent).toBe('Школа')
+  expect(logo?.querySelector('img')).toBeNull()
+})
 const menuLinks = (nav: Element | null) =>
   [...(nav?.querySelectorAll('a') ?? [])].map((link) => [
     link.textContent,

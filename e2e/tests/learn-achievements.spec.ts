@@ -50,6 +50,7 @@ test('кабинет показывает встроенный значок и �
     if (!mediaId) throw new Error('Не сохранена картинка достижения')
 
     await page.goto('/learn.html')
+    await page.getByText('Меню', { exact: true }).click()
     await page
       .getByRole('navigation', { name: 'Кабинет ученика' })
       .getByRole('link', { name: 'Прогресс' })

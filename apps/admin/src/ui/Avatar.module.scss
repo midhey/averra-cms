@@ -1,0 +1,14 @@
+@use "@averra/ui" as ui;
+
+.avatar {
+  display: grid;
+  flex-shrink: 0;
+  place-items: center;
+  inline-size: ui.rem(32);
+  block-size: ui.rem(32);
+  border-radius: var(--radius-pill);
+  background: var(--color-info-surface);
+  color: var(--color-info-text);
+  font-size: var(--font-size-caption);
+  font-weight: var(--font-weight-semibold);
+}

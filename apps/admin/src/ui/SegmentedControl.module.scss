@@ -406,7 +406,7 @@ $sketch-media-radius: ui.rem(3);
   container-type: inline-size;
 }
 
-@container (max-width: #{ui.rem(360)}) {
+@container (max-width: #{ui.rem(480)}) {
   .wrap.segments .options {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));

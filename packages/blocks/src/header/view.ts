@@ -40,7 +40,12 @@ export type SiteHeaderLink = {
  * Логотип, готовый к выводу: картинка (id в медиатеке), знак акцентным шрифтом и подпись. text —
  * подпись или название сайта; null — только картинка (её alt — название сайта)
  */
-export type SiteBrandView = { image: string | null; mark: string; text: string | null }
+export type SiteBrandView = {
+  image: string | null
+  mark: string
+  text: string | null
+  flourish?: { highlight: string } | undefined
+}
 
 /** Шапка, готовая к выводу: ссылки разрешены, лишнее для раскладки и страницы убрано */
 export type SiteHeaderView = {
@@ -129,7 +134,8 @@ type ViewInput = {
  * название сайта; знак — только у вида «Текст»: картинка сама знак
  */
 export function siteBrandView(
-  header: Pick<Header, 'brand' | 'logo' | 'logoMark' | 'logoText'>,
+  header: Pick<Header, 'brand' | 'logo' | 'logoMark' | 'logoText'> &
+    Partial<Pick<Header, 'logoHighlight'>>,
   siteName: string,
 ): SiteBrandView {
   const caption = header.logoText === '' ? siteName : header.logoText
@@ -140,6 +146,13 @@ export function siteBrandView(
   }
   // Знак вписывают только в виде «Текст»: у «Картинки и текста» без картинки — одна подпись
   if (header.brand === 'imageText') return { image: header.logo, mark: '', text: caption }
+  if (header.brand === 'textFlourish')
+    return {
+      image: null,
+      mark: '',
+      text: caption,
+      flourish: { highlight: header.logoHighlight ?? '' },
+    }
   return { image: null, mark: header.logoMark, text: caption }
 }
 

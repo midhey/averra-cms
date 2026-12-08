@@ -3,7 +3,10 @@ import styles from './BurgerMenu.module.scss'
 import { cx } from './cx'
 
 /** Что получает ссылка пункта: подпись и отметка текущего раздела */
-export type BurgerLinkProps = { children: ReactNode; 'aria-current': 'page' | undefined }
+export type BurgerLinkProps = {
+  children: ReactNode
+  'aria-current': 'page' | 'location' | undefined
+}
 
 export type BurgerItem = {
   label: string
@@ -11,7 +14,7 @@ export type BurgerItem = {
   link?: ((props: BurgerLinkProps) => ReactNode) | undefined
   href?: string | undefined
   /** Текущий раздел: жирнее, подложка и рукописное «вы здесь» */
-  current?: boolean | undefined
+  current?: boolean | 'page' | 'location' | undefined
 }
 
 type BurgerMenuProps = {
@@ -81,7 +84,7 @@ export function BurgerMenu({
         {/* biome-ignore lint/a11y/useKeyWithClickEvents: щелчок ловится у ссылок внутри, Enter по ссылке — тот же щелчок */}
         <nav aria-label={label} onClick={closeOnChoice}>
           {items.map((item) => {
-            const current = item.current ? ('page' as const) : undefined
+            const current = item.current === true ? 'page' : item.current || undefined
             const children = (
               <>
                 {item.label}
