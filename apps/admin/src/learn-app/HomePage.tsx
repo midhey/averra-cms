@@ -1,41 +1,34 @@
-import { ExercisePlayer } from '@averra/blocks/learn-player'
-import { countRu, type LearnCabinetTheme, learnReferencePath } from '@averra/schema'
+import { countRu, type LearnCabinetTheme, learnReferencePath, pluralRu } from '@averra/schema'
 import { onlineManager, useQuery } from '@tanstack/react-query'
-import { type ReactNode, useSyncExternalStore } from 'react'
+import { useSyncExternalStore } from 'react'
 import { AchievementIcon } from '../ui/AchievementIcon'
+import { buttonClassName } from '../ui/Button'
+import { Card } from '../ui/Card'
 import { cx } from '../ui/cx'
-import { Icon, type IconName } from '../ui/Icon'
+import { FolderCard } from '../ui/FolderCard'
+import { HandNote } from '../ui/HandNote'
+import { Icon } from '../ui/Icon'
 import { Skeleton, SkeletonBar } from '../ui/Skeleton'
+import { StatusPill } from '../ui/StatusPill'
 import { learnQueries } from './api'
 import { type CabinetCourse, useCabinetCourses } from './cabinet-courses'
 import { dayKey, displayDate } from './dates'
 import { GoalRing } from './GoalRing'
+import { HomeCollage } from './HomeCollage'
 import { HomeCourses, HomeLevelRoad, lessonForms } from './HomeCourses'
 import { HomeHeading, HomeMark } from './HomeHeading'
 import heading from './HomeHeading.module.scss'
 import styles from './HomePage.module.scss'
-import layout from './learn.module.scss'
 import { LearnLink } from './navigation'
-import { courseHasVocabulary, liveStreak } from './progress'
+import { courseHasVocabulary, isLevel, liveStreak } from './progress'
 import { ResumeCard } from './ResumeCard'
-import { SiteScale } from './SiteScale'
 import { dueQueue } from './srs'
 import type { StudentState } from './state-schema'
-import page from './student.module.scss'
 import { useStudent } from './student-store'
 import { useProfileLoading } from './sync'
 import { LoadFailure, usePageTitle } from './View'
 
 const wordForms = ['слово', 'слова', 'слов'] as const
-
-function firstFreeLesson(view: CabinetCourse[]) {
-  for (const { publicOutline } of view) {
-    const lesson = publicOutline?.units
-      .flatMap(({ lessons }) => lessons)
-      .find(({ access }) => access === 'free')
-    if (lesson && publicOutline) return { slug: publicOutline.slug, lesson }
-  }
-}
 
 export function HomePage() {
   usePageTitle('Главная')
@@ -53,23 +46,13 @@ export function HomePage() {
     )
     .sort((a, b) => b.study.lastStudiedAt.localeCompare(a.study.lastStudiedAt))
   const resume = started.find(({ study }) => study.next) ?? started[0]
-  const free = resume ? undefined : firstFreeLesson(view)
-  const example = useQuery({
-    ...learnQueries.lesson(free?.slug ?? '', free?.lesson.id ?? ''),
-    enabled: Boolean(free) && !profileLoading && !loadingOutlines,
-    refetchOnReconnect: true,
-  })
-  const exercise = example.error
-    ? undefined
-    : example.data?.blocks.find(({ type, props }) => type === 'exercise' && props.type === 'choice')
 
   if (
     courses.isPending ||
     (!online && !courses.data) ||
     theme.isPending ||
     profileLoading ||
-    loadingOutlines ||
-    (online && example.isLoading)
+    loadingOutlines
   )
     return <HomeSkeleton />
   if (courses.error)
@@ -100,7 +83,13 @@ export function HomePage() {
           <div className={cx(styles.container, styles.returning)}>
             <div className={styles.returningHead}>
               <div className={heading.copy}>
-                <p className={heading.note}>С возвращением{name && `, ${name}`}!</p>
+                {notebook ? (
+                  <HandNote size="large" tilt="left">
+                    С возвращением{name && `, ${name}`}!
+                  </HandNote>
+                ) : (
+                  <p>С возвращением{name && `, ${name}`}!</p>
+                )}
                 <h1 className={heading.title}>
                   {resume.study.next ? (
                     <>
@@ -135,26 +124,19 @@ export function HomePage() {
           </div>
         </section>
       ) : (
-        <WelcomeHero site={site} view={view}>
-          {free && exercise?.type === 'exercise' && example.data?.access === 'free' && (
-            <figure className={styles.example}>
-              <figcaption>Попробуйте задание из урока «{free.lesson.title}»</figcaption>
-              {/* Сам плеер проверяет ответ. Без обработчика попытка остаётся внутри карточки. */}
-              <SiteScale>
-                <ExercisePlayer
-                  key={`${free.slug}/${free.lesson.id}`}
-                  exercise={exercise.props}
-                  language="und"
-                  stamp={notebook}
-                />
-              </SiteScale>
-            </figure>
-          )}
-        </WelcomeHero>
+        <WelcomeHero site={site} view={view} notebook={notebook} />
       )}
-      {view.length > 0 && <HomeCourses view={view} returning={Boolean(resume)} />}
+      {view.length > 0 && (
+        <HomeCourses view={view} returning={Boolean(resume)} notebook={notebook} />
+      )}
       <HomeLevelRoad view={view} notebook={notebook} />
-      <HomeTools view={view} due={due} todayXp={state.activity[today] ?? 0} />
+      <HomeTools
+        view={view}
+        due={due}
+        todayXp={state.activity[today] ?? 0}
+        dailyGoal={state.dailyGoal}
+        notebook={notebook}
+      />
     </div>
   )
 }
@@ -162,11 +144,11 @@ export function HomePage() {
 function WelcomeHero({
   site,
   view,
-  children,
+  notebook,
 }: {
   site: LearnCabinetTheme | undefined
   view: CabinetCourse[]
-  children?: ReactNode
+  notebook: boolean
 }) {
   const first = view[0]
   const placement = view.find(({ course }) => course.hasPlacement)?.course
@@ -174,16 +156,27 @@ function WelcomeHero({
   const next = start?.study?.next
   const lessons = first?.publicOutline?.units.flatMap(({ lessons }) => lessons) ?? []
   const freeCount = lessons.filter(({ access }) => access === 'free').length
+  const collage = notebook && Boolean(first)
+  const actionClass = buttonClassName({
+    variant: placement ? 'secondary' : 'primary',
+    size: 'large',
+  })
   return (
-    <section className={heading.paper} data-home-style={site?.home?.style ?? 'notebook'}>
-      <div className={cx(styles.container, styles.welcome)}>
+    <section
+      className={cx(heading.paper, styles.welcomeBand)}
+      data-home-style={notebook ? 'notebook' : 'plain'}
+    >
+      <div
+        className={cx(styles.container, styles.welcome)}
+        data-with-collage={collage || undefined}
+      >
         <div className={styles.welcomeCopy}>
           <HomeHeading home={site?.home} course={first?.course} siteName={site?.name} />
           {first && (
-            <div className={layout.row}>
+            <div className={styles.heroActions}>
               {placement && (
                 <LearnLink
-                  className={layout.primary}
+                  className={buttonClassName({ variant: 'primary', size: 'large' })}
                   to="/courses/$slug/test"
                   params={{ slug: placement.slug }}
                 >
@@ -192,7 +185,7 @@ function WelcomeHero({
               )}
               {start && next ? (
                 <LearnLink
-                  className={placement ? layout.button : layout.primary}
+                  className={actionClass}
                   to="/courses/$slug/lessons/$id"
                   params={{ slug: start.course.slug, id: next.lesson.id }}
                 >
@@ -200,7 +193,7 @@ function WelcomeHero({
                 </LearnLink>
               ) : (
                 <LearnLink
-                  className={placement ? layout.button : layout.primary}
+                  className={actionClass}
                   to="/courses/$slug"
                   params={{ slug: first.course.slug }}
                 >
@@ -211,24 +204,30 @@ function WelcomeHero({
           )}
           {lessons.length > 0 && (
             // biome-ignore lint/a11y/noRedundantRoles: Safari теряет семантику списка без стандартных маркеров.
-            <ul role="list" className={styles.facts} aria-label="Коротко о курсе">
+            <ul role="list" className={styles.badges} aria-label="Коротко о курсе">
               <li>
-                <Icon name="book" /> {countRu(lessons.length, lessonForms)}
+                <StatusPill appearance="label" tone="accent">
+                  {countRu(lessons.length, lessonForms)}
+                </StatusPill>
               </li>
               {freeCount > 0 && (
                 <>
                   <li>
-                    <Icon name="check" /> {countRu(freeCount, lessonForms)} бесплатно
+                    <StatusPill appearance="label" tone="success">
+                      {freeCount} бесплатно
+                    </StatusPill>
                   </li>
                   <li>
-                    <Icon name="unlock" /> Без регистрации
+                    <StatusPill appearance="label" tone="warning">
+                      Без регистрации
+                    </StatusPill>
                   </li>
                 </>
               )}
             </ul>
           )}
         </div>
-        {children}
+        {collage && <HomeCollage level={first?.course.modules.find(isLevel)?.level} />}
       </div>
     </section>
   )
@@ -246,7 +245,7 @@ function TodayCard({
   const xp = state.activity[today] ?? 0
   const streak = liveStreak(state, today)
   return (
-    <section className={cx(page.card, styles.today)} aria-labelledby="learn-home-today">
+    <Card as="section" className={styles.today} aria-labelledby="learn-home-today">
       <h2 id="learn-home-today">Сегодня</h2>
       <div className={styles.todayGoal}>
         <GoalRing done={xp} goal={state.dailyGoal} className={styles.ring} />
@@ -265,11 +264,11 @@ function TodayCard({
         )}
       </ul>
       {due !== undefined && due > 0 && (
-        <LearnLink to="/vocab" className={layout.button}>
+        <LearnLink to="/vocab" className={buttonClassName()}>
           Повторить слова
         </LearnLink>
       )}
-    </section>
+    </Card>
   )
 }
 
@@ -277,10 +276,14 @@ function HomeTools({
   view,
   due,
   todayXp,
+  dailyGoal,
+  notebook,
 }: {
   view: CabinetCourse[]
   due: number | undefined
   todayXp: number
+  dailyGoal: number
+  notebook: boolean
 }) {
   const references = view
     .map(({ course, publicOutline }) => publicOutline ?? course)
@@ -297,53 +300,58 @@ function HomeTools({
   return (
     <nav className={cx(styles.contentWidth, styles.tools)} aria-label="Инструменты">
       {due !== undefined && (
-        <LearnLink to="/vocab" className={styles.toolTile}>
-          <ToolContent
-            icon="book"
-            title="Словарь"
-            detail={`${countRu(due, wordForms)} к повтору`}
-          />
-        </LearnLink>
+        <FolderCard
+          label="Словарь"
+          value={due}
+          note={`${pluralRu(due, wordForms)} к повтору сегодня`}
+          action="Открыть словарь"
+          tone={2}
+          tilt={notebook ? 'left' : 'none'}
+          link={(props) => (
+            <LearnLink
+              to="/vocab"
+              aria-label={`Открыть словарь: ${countRu(due, wordForms)} к повтору сегодня`}
+              {...props}
+            />
+          )}
+        />
       )}
-      <LearnLink to="/progress" className={styles.toolTile}>
-        <ToolContent icon="status" title="Прогресс" detail={`${todayXp} XP сегодня`} />
-      </LearnLink>
+      <FolderCard
+        label="Прогресс"
+        value={`${todayXp} XP`}
+        note={`Цель дня — ${dailyGoal} XP`}
+        action="Мой прогресс"
+        tone={3}
+        tilt={notebook ? 'right' : 'none'}
+        link={(props) => (
+          <LearnLink to="/progress" aria-label={`Мой прогресс: ${todayXp} XP сегодня`} {...props} />
+        )}
+      />
       {references.length > 0 && (
-        <a href={learnReferencePath} className={styles.toolTile}>
-          <ToolContent
-            icon="pages"
-            title="Справочник"
-            detail={
-              articleCount === undefined
-                ? undefined
-                : countRu(articleCount, ['статья', 'статьи', 'статей'])
-            }
-          />
-        </a>
+        <FolderCard
+          label="Справочник"
+          value={articleCount}
+          note={
+            articleCount === undefined
+              ? 'Темы курса'
+              : pluralRu(articleCount, ['статья', 'статьи', 'статей'])
+          }
+          action="Открыть справочник"
+          tilt={notebook ? 'left' : 'none'}
+          link={(props) => (
+            <a
+              href={learnReferencePath}
+              aria-label={
+                articleCount === undefined
+                  ? undefined
+                  : `Открыть справочник: ${countRu(articleCount, ['статья', 'статьи', 'статей'])}`
+              }
+              {...props}
+            />
+          )}
+        />
       )}
     </nav>
-  )
-}
-
-function ToolContent({
-  icon,
-  title,
-  detail,
-}: {
-  icon: IconName
-  title: string
-  detail?: string | undefined
-}) {
-  return (
-    <>
-      <span className={styles.toolIcon}>
-        <Icon name={icon} size={23} />
-      </span>
-      <span className={styles.toolCopy}>
-        <strong>{title}</strong>
-        {detail && <span>{detail}</span>}
-      </span>
-    </>
   )
 }
 

@@ -6,6 +6,8 @@ import { LevelTag } from './LevelTag'
 import { type CardLink, type LevelIndex, levelAt } from './notebook'
 
 export type LevelRoadItem = {
+  /** Ключ модуля, если один код встречается несколько раз */
+  id?: string | undefined
   /** Код уровня из данных курса: «A1» */
   code: string
   /** Название: «Начальный» (в карточках) */
@@ -17,6 +19,8 @@ export type LevelRoadItem = {
   link?: CardLink | undefined
   /** Цвет уровня 1…6; без него — по позиции */
   level?: LevelIndex | undefined
+  /** Фактическая отметка по урокам, если она известна */
+  completed?: boolean | undefined
 }
 
 type LevelRoadProps = {
@@ -47,15 +51,18 @@ export function LevelRoad({
   hereNote = 'вы здесь',
   className,
 }: LevelRoadProps) {
+  const listClass = cx(styles.root, className)
   return (
-    <ol aria-label={label} className={cx(styles.root, className)} data-variant={variant}>
+    // biome-ignore lint/a11y/noRedundantRoles: Safari без маркеров теряет семантику списка.
+    <ol role="list" aria-label={label} className={listClass} data-variant={variant}>
       {items.map((item, index) => {
-        const state = index < current ? 'done' : index === current ? 'current' : 'ahead'
+        const completed = item.completed ?? index < current
+        const state = index === current ? 'current' : completed ? 'done' : 'ahead'
         const level = item.level ?? levelAt(index)
         const status = <span className="visually-hidden">, {STATE_TEXT[state]}</span>
         return (
           <li
-            key={item.code}
+            key={item.id ?? item.code}
             data-level={level}
             data-state={state}
             aria-current={state === 'current' ? 'step' : undefined}
@@ -74,6 +81,11 @@ export function LevelRoad({
                   {item.title && <strong>{item.title}</strong>}
                   {status}
                   {item.description && <span data-part="description">{item.description}</span>}
+                  {completed && (
+                    <span data-part="completed" aria-hidden={state === 'done' || undefined}>
+                      ✓ Пройден
+                    </span>
+                  )}
                   {item.meta &&
                     (item.link ? (
                       <span data-part="meta">{item.link({ children: item.meta })}</span>

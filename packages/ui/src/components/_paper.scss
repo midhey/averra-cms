@@ -70,11 +70,13 @@
 
 // Ссылка, растянутая на всю карточку: нажимается вся карточка, а диктор слышит одну ссылку.
 // Кольцо фокуса — у карточки, а не у строчки текста. Карточке нужен position: relative
-@mixin stretched-link {
+@mixin stretched-link($style-link: true) {
   a {
-    @include link.bare-link;
+    @if $style-link {
+      @include link.bare-link;
 
-    font-weight: var(--font-weight-bold);
+      font-weight: var(--font-weight-bold);
+    }
 
     &::after {
       position: absolute;
@@ -90,6 +92,13 @@
   &:has(a:focus-visible) {
     @include ui.focus-ring;
   }
+}
+
+@mixin paper-grid {
+  background-image:
+    linear-gradient(var(--paper-grid) ui.rem(1), transparent ui.rem(1)),
+    linear-gradient(90deg, var(--paper-grid) ui.rem(1), transparent ui.rem(1));
+  background-size: var(--paper-grid-size) var(--paper-grid-size);
 }
 
 // Лист: <div data-rule="lined|grid|plain" data-margin? data-numbered? data-tilt?>
@@ -142,11 +151,9 @@
   }
 
   &[data-rule="grid"] > div {
-    background-image:
-      linear-gradient(var(--paper-grid) ui.rem(1), transparent ui.rem(1)),
-      linear-gradient(90deg, var(--paper-grid) ui.rem(1), transparent ui.rem(1));
+    @include paper-grid;
+
     background-position: 0 var(--space-3);
-    background-size: var(--paper-grid-size) var(--paper-grid-size);
   }
 
   &[data-margin] {
@@ -389,7 +396,8 @@
     inline-size: 0.6em;
   }
 
-  &[data-arrow="up-right"] > [data-part="arrow"] {
+  &[data-arrow="up-right"] > [data-part="arrow"],
+  &[data-arrow="wave"] > [data-part="arrow"] {
     inline-size: 3em;
   }
 

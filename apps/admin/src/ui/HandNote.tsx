@@ -4,10 +4,10 @@ import styles from './HandNote.module.scss'
 import { type Tilt, tiltAttribute } from './notebook'
 
 /** Куда смотрит стрелка-росчерк после подписи */
-export type HandArrow = 'right' | 'down' | 'up-right'
+export type HandArrow = 'right' | 'down' | 'up-right' | 'wave'
 
 type HandNoteProps = {
-  children: ReactNode
+  children?: ReactNode
   arrow?: HandArrow | undefined
   /** ink — чернила пометок темы, muted — тихий, text — цвет окружения */
   tone?: 'ink' | 'muted' | 'text' | undefined
@@ -22,6 +22,7 @@ type HandNoteProps = {
 const ARROWS: Record<HandArrow, { viewBox: string; paths: readonly string[] }> = {
   right: { viewBox: '0 0 60 24', paths: ['M3 16C18 6 34 20 54 10', 'M45 4l10 6-7 9'] },
   down: { viewBox: '0 0 24 48', paths: ['M7 3c12 10 14 26 7 40', 'M5 35l9 9 7-11'] },
+  wave: { viewBox: '0 0 100 40', paths: ['M4 28c10-22 22-22 30 0s22 22 30 0 22-22 30 0'] },
   'up-right': {
     viewBox: '0 0 130 70',
     paths: ['M6 60C40 62 80 50 110 18', 'M96 16l16-2-4 16'],

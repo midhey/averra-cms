@@ -1,53 +1,86 @@
 @use "@averra/ui" as ui;
+@use "@averra/ui/components";
 
 .home {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
+  gap: clamp(var(--space-6), 4.4vw, var(--space-8));
   min-inline-size: 0;
-  gap: clamp(var(--space-5), 4vw, var(--space-8));
+
+  &[data-home-style="plain"] {
+    --sticker-1: var(--color-surface-muted);
+    --sticker-2: var(--color-surface-muted);
+    --sticker-3: var(--color-surface-muted);
+  }
 }
 
-.container, .contentWidth {
+.container,
+.contentWidth {
   inline-size: var(--learn-content-width);
   margin-inline: auto;
 }
 
 .container {
   display: grid;
-  gap: clamp(var(--space-5), 4vw, var(--space-7));
-  padding-block: clamp(var(--space-5), 4vw, var(--space-7));
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.welcomeBand {
+  overflow: clip;
+  border-block-end: 1px solid var(--color-border);
 }
 
 .welcome {
+  position: relative;
+  gap: var(--space-5);
   align-items: center;
+  padding-block: clamp(var(--space-5), 4.5vw, var(--space-8));
 }
 
-@include ui.breakpoint(56rem) {
-  .welcome:has(.example), .pending {
-    grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
-
-    > :last-child {
-      inline-size: 100%;
-      max-inline-size: 30rem;
-      justify-self: end;
-    }
+@include ui.breakpoint(medium) {
+  .welcome[data-with-collage],
+  .pending {
+    grid-template-columns: minmax(0, 1fr) minmax(0, min(44%, 31.25rem));
+    gap: var(--space-7);
   }
 }
 
 .welcomeCopy {
   display: grid;
   min-inline-size: 0;
-  gap: var(--space-5);
+  gap: var(--space-4);
+
+  [data-with-collage] > & {
+    @include ui.breakpoint-down(small) { --home-note-width: calc(100% - 4.75rem); }
+  }
+}
+
+.heroActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+
+  @include ui.breakpoint-down(small) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-2);
+  }
+}
+
+.badges,
+.facts,
+.courseFacts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  padding: 0;
+  list-style: none;
 }
 
 .facts {
-  display: flex;
-  flex-wrap: wrap;
   gap: var(--space-2) var(--space-5);
-  padding: 0;
   color: var(--color-text-muted);
   font-size: var(--font-size-caption);
-  list-style: none;
 
   li {
     display: flex;
@@ -61,46 +94,103 @@
   }
 }
 
-.example {
+.collage {
   display: grid;
+  gap: var(--space-4);
   min-inline-size: 0;
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-card);
-  background: var(--color-surface);
+  pointer-events: none;
 
-  figcaption {
-    padding: var(--space-3) var(--space-4);
-    border-block-end: 1px solid var(--color-border);
-    color: var(--color-text-muted);
-    font-size: var(--font-size-caption);
-    font-weight: 650;
+  @include ui.breakpoint(medium) {
+    position: relative;
+    align-content: start;
+    min-block-size: 24rem;
+    padding: var(--space-7) var(--space-7) 0 var(--space-5);
   }
-
-  > section { border: 0; }
 }
 
-[data-home-style="notebook"] .example {
-  box-shadow: 0 1rem 2rem color-mix(in srgb, var(--color-text) 14%, transparent);
+.collageWave {
+  position: absolute;
+  inset-block-start: var(--space-4);
+  inset-inline-end: 0;
+  opacity: 0.85;
 
-  figcaption {
-    border-block-end: 2px solid color-mix(in srgb, var(--color-primary) 54%, var(--color-border));
+  @include ui.breakpoint(medium) {
+    inset-block-start: 0;
+    inset-inline: 0 auto;
   }
+}
 
-  > section {
-    background-image: repeating-linear-gradient(
-      to bottom,
-      transparent 0 1.7rem,
-      color-mix(in srgb, var(--color-border) 38%, transparent) 1.7rem 1.75rem
-    );
+.collage .collageSheet {
+  border: 1px solid var(--color-border);
+  box-shadow: var(--note-shadow-lift);
+}
+
+.collagePrompt {
+  padding-inline-end: var(--space-7);
+  font-family: var(--font-heading);
+  font-size: clamp(1.375rem, 2.1vw, 1.875rem);
+  line-height: 1.35;
+}
+
+.collageAnswers {
+  display: flex;
+  gap: var(--space-2);
+  margin-block-start: var(--space-4);
+
+  @include ui.breakpoint-down(small) {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+
+    > span { justify-content: center; }
   }
+}
 
-  @include ui.breakpoint(56rem) { transform: rotate(-1.25deg); }
+.collage .collageStamp {
+  position: absolute;
+  inset-block-start: var(--space-7);
+  inset-inline-end: var(--space-3);
+
+  @include ui.breakpoint-down(medium) {
+    inline-size: 4.5rem;
+    font-size: var(--font-size-caption);
+    letter-spacing: 0;
+  }
+}
+
+.collageMood {
+  inline-size: min(100%, 10.5rem);
+  justify-self: end;
+
+  @include ui.breakpoint(medium) {
+    position: absolute;
+    inset-block-start: var(--space-2);
+    inset-inline-end: 0;
+  }
+}
+
+.collageNote,
+.collageArrow {
+  @include ui.breakpoint-down(medium) { display: none; }
+}
+
+.collage .collageNote {
+  position: absolute;
+  inset-block-end: 0;
+  inset-inline-start: 0;
+  max-inline-size: 11rem;
+}
+
+.collage .collageArrow {
+  position: absolute;
+  inset-block-end: var(--space-5);
+  inset-inline-end: var(--space-5);
 }
 
 .returning {
   --home-title-size: clamp(2.125rem, 4vw, 3.75rem);
 
   gap: var(--space-5);
+  padding-block: clamp(var(--space-5), 4vw, var(--space-7));
 }
 
 .returningHead {
@@ -131,12 +221,11 @@
   grid-template-columns: minmax(0, 1fr);
   gap: var(--space-4);
 
-  @include ui.breakpoint(64rem) { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); }
+  @include ui.breakpoint(medium) { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); }
 }
 
-.today {
-  min-inline-size: 0;
-  justify-items: start;
+.returningCards .today {
+  align-items: start;
   padding: clamp(var(--space-4), 2.5vw, var(--space-5));
 
   h2 { font-size: var(--font-size-title); }
@@ -159,27 +248,27 @@
 
 .courses {
   display: grid;
-  gap: var(--space-4);
+  gap: var(--space-5);
 }
 
 .coursesHead {
   display: flex;
   flex-wrap: wrap;
-  align-items: center;
+  align-items: end;
   justify-content: space-between;
   gap: var(--space-2) var(--space-4);
 }
 
-.home .sectionTitle { font-size: clamp(1.875rem, 3vw, 2.5rem); }
+.home .sectionTitle { font-size: clamp(2rem, 3.2vw, 2.75rem); }
 
 .courseGrid {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: var(--space-4);
+  gap: var(--space-5);
 
   @include ui.breakpoint(46rem) {
     &:not(:has(> :only-child)) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-    &[data-pair] { grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); }
+    &[data-pair] { grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); }
   }
 
   @include ui.breakpoint(65rem) {
@@ -187,236 +276,137 @@
   }
 }
 
-.courseCard, .placementStrip, .toolTile {
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-card);
-  background: var(--color-surface);
-}
+.courseGrid .courseCard {
+  @include components.stretched-link(false);
 
-.courseCard {
+  position: relative;
   display: grid;
-  grid-template-columns: clamp(5.5rem, 32%, 12.5rem) minmax(0, 1fr);
-  min-inline-size: 0;
-  overflow: hidden;
-
-  &:focus-within { border-color: var(--color-primary); }
-}
-
-.courseCover {
-  display: flex;
-  min-inline-size: 0;
-  flex-direction: column;
-  justify-content: space-between;
-  gap: var(--space-3);
-  padding: clamp(var(--space-4), 1.5vw, var(--space-5));
-  color: var(--color-text);
-  background: var(--color-surface-accent);
+  grid-template-columns: clamp(6rem, 30%, 12.5rem) minmax(0, 1fr);
+  gap: 0;
+  overflow: visible;
 
   &[data-featured] {
-    color: var(--color-primary-text);
-    background: var(--color-primary);
+    @include ui.breakpoint-down(small) { grid-template-columns: minmax(0, 1fr); }
   }
 }
 
-.courseRange {
-  font-family: var(--font-heading);
-  font-size: clamp(1.375rem, 2.25vw, 2.5rem);
-  font-weight: var(--font-heading-weight);
-  line-height: 1.1;
+[data-home-style="notebook"] .courseGrid .courseCard {
+  @include components.lift-base;
+
+  box-shadow: var(--paper-shadow);
+
+  @include components.lift;
 }
 
-.courseNote {
-  font-family: var(--font-accent);
-  font-size: clamp(1rem, 1.5vw, 1.375rem);
-  font-style: var(--learn-note-style);
-  line-height: 1.2;
+.courseCard .courseCover {
+  border-radius: var(--radius-card) 0 0 var(--radius-card);
+}
+
+@include ui.breakpoint-down(small) {
+  .courseCard[data-featured] .courseCover {
+    min-block-size: 8rem;
+    border-radius: var(--radius-card) var(--radius-card) 0 0;
+  }
 }
 
 .courseBody {
   display: flex;
   flex-direction: column;
-  gap: var(--space-3);
-  padding: clamp(var(--space-3), 1.65vw, var(--space-5));
+  gap: var(--space-2);
+  padding: clamp(var(--space-3), 2vw, var(--space-5));
 
-  > h3 { font-size: clamp(var(--font-size-title), 2vw, 1.75rem); }
+  > h3 { font-size: clamp(var(--font-size-title), 2vw, 1.875rem); }
 }
 
 .courseDescription {
   color: var(--color-text-muted);
   white-space: pre-line;
-}
 
-.courseFacts {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-2);
-  padding: 0;
-  font-size: var(--font-size-caption);
-  list-style: none;
-
-  li {
-    padding: var(--space-1) var(--space-2);
-    border-radius: var(--radius-control);
-    background: var(--color-surface-accent);
+  .courseCard:not([data-featured]) & {
+    @include ui.breakpoint-down(small) { display: none; }
   }
 }
 
 .courseEnd {
   display: grid;
   justify-items: start;
-  gap: var(--space-1);
+  gap: var(--space-2);
   margin-block-start: auto;
 
   > div { inline-size: 100%; }
-}
 
-.placementStrip, .toolTile {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
-  align-items: center;
-  gap: var(--space-2) var(--space-4);
-  padding: var(--space-4);
-  color: var(--color-text);
-  text-decoration: none;
-
-  &:hover { border-color: var(--color-primary); }
-}
-
-.placementStrip {
-  @include ui.breakpoint(small) {
-    grid-template-columns: auto minmax(0, 1fr) auto;
+  // Кнопка не шире карточки: длинная подпись переносится, а не выходит за край
+  > a {
+    max-inline-size: 100%;
+    white-space: normal;
+    text-align: center;
   }
 
-  &:hover .placementAction { text-decoration: underline; }
+  .courseCard[data-featured] & {
+    @include ui.breakpoint-down(small) { justify-items: stretch; }
+  }
 }
 
-.placementAction {
+.placement {
+  @include components.stretched-link(false);
+
+  justify-self: start;
+}
+
+[data-home-style="notebook"] .placement {
+  @include components.lift-base;
+  @include components.lift;
+}
+
+.placementLink {
+  @include components.bare-link;
+
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--space-3);
+  line-height: 1.3;
+
+  &:hover .placementAction { color: var(--color-action); }
+}
+
+.placementCourse {
+  display: block;
+  margin-block-end: var(--space-1);
+  font-size: var(--font-size-caption);
+}
+
+.placementAction,
+.roadLink {
   display: inline-flex;
-  grid-column: 2;
   align-items: center;
   gap: var(--space-1);
-  color: var(--color-action);
-  font-weight: 700;
+  font-weight: var(--font-weight-bold);
+}
 
-  @include ui.breakpoint(small) { grid-column: auto; }
+.placementAction > span {
+  @include ui.breakpoint-down(small) {
+    position: absolute;
+    clip-path: inset(50%);
+  }
 }
 
 .road {
   border-block: 1px solid var(--color-border);
 }
 
-.roadHead p, .roadTopics { color: var(--color-text-muted); }
-
-.roadHead p { margin-block-start: var(--space-2); }
-
-$road-circle-size: 3.25rem;
-
-.roadSteps {
-  display: flex;
-  min-inline-size: 0;
-  overflow-x: auto;
-  padding: var(--space-2);
-  list-style: none;
-  scroll-padding-inline: var(--space-2);
-  scroll-snap-type: inline mandatory;
-}
-
-.roadStep {
-  position: relative;
-  display: flex;
-  min-inline-size: 0;
-  flex: 0 0 11.5rem;
-  flex-direction: column;
+.roadInner {
   gap: var(--space-2);
-  padding-inline-end: var(--space-4);
-  scroll-snap-align: start;
-
-  @include ui.breakpoint(52rem) { flex: 1; }
-
-  &:not(:last-child)::before {
-    position: absolute;
-    inset-block-start: calc($road-circle-size / 2);
-    inset-inline: calc($road-circle-size + var(--space-2)) var(--space-2);
-
-    // Пунктир, а не волосок цвета рамки: на клетчатом фоне тонкая линия терялась
-    border-block-start: 2px dashed var(--color-text-muted);
-    content: "";
-  }
-
-  > h3 {
-    font-family: var(--font-body);
-    font-size: 1rem;
-    font-weight: 700;
-  }
+  padding-block: clamp(var(--space-5), 3vw, var(--space-7));
 }
 
-.levelMarker {
+.roadHead {
   display: grid;
-  justify-items: start;
   gap: var(--space-1);
-}
-
-.levelCircle {
-  display: grid;
-  inline-size: $road-circle-size;
-  block-size: $road-circle-size;
-  place-items: center;
-  border: 1px solid var(--color-primary);
-  border-radius: 50%;
-  color: var(--color-action);
-  background: var(--color-surface);
-  font-family: var(--font-heading);
-  font-size: var(--font-size-title);
-  font-weight: 650;
-
-  &[data-reached] {
-    color: var(--color-primary-text);
-    background: var(--color-primary);
-  }
-}
-
-.levelStatus {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-1);
-  color: var(--color-action);
-  font-size: var(--font-size-caption);
-  font-weight: 700;
-}
-
-.roadTopics { font-size: var(--font-size-caption); }
-
-.roadLink {
-  align-self: start;
-  margin-block-start: auto;
 }
 
 .tools {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
   gap: var(--space-4);
-}
-
-.toolTile:hover strong { text-decoration: underline; }
-
-.toolIcon {
-  display: grid;
-  inline-size: 2.75rem;
-  block-size: 2.75rem;
-  place-items: center;
-  border-radius: var(--radius-control);
-  color: var(--color-action);
-  background: var(--color-surface-accent);
-}
-
-.toolCopy {
-  display: grid;
-  gap: var(--space-1);
-
-  strong { font-size: var(--font-size-lead); }
-
-  > span {
-    color: var(--color-text-muted);
-    font-size: var(--font-size-caption);
-  }
 }

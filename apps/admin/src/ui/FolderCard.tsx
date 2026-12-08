@@ -48,7 +48,7 @@ export function FolderCard({
       data-tilt={tiltAttribute(tilt)}
     >
       <p data-part="label">{label}</p>
-      <p data-part="value">{value}</p>
+      {value != null && <p data-part="value">{value}</p>}
       {note && <p data-part="note">{note}</p>}
       {link ? link({ children: text }) : <a href={href}>{text}</a>}
     </article>

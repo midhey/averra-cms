@@ -475,6 +475,7 @@ export function CabinetKitShowcase({ Section }: { Section: (props: SectionProps)
           <HandNote arrow="up-right" tilt="right">
             ответ сразу
           </HandNote>
+          <HandNote arrow="wave" />
         </div>
       </Section>
 
@@ -550,6 +551,11 @@ export function CabinetKitShowcase({ Section }: { Section: (props: SectionProps)
           ))}
         </div>
         <LevelRoad label="Дорога по уровням курса" items={ROAD} current={1} />
+        <LevelRoad
+          label="Уровни с отдельными отметками прохождения"
+          items={ROAD.map((item, index) => ({ ...item, completed: index === 1 }))}
+          current={2}
+        />
         <div className={styles.scale}>
           <LevelRoad label="Шкала уровней" variant="scale" items={ROAD} current={1} />
           <LevelRoad

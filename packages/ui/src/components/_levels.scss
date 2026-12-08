@@ -68,6 +68,7 @@
   &[data-variant="cards"] {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(ui.rem(150), 1fr));
+    grid-auto-rows: 1fr;
     gap: var(--space-3);
     align-items: stretch;
     padding-block-start: var(--space-5);
@@ -103,7 +104,8 @@
         font-size: var(--font-size-body);
       }
 
-      > [data-part="description"] {
+      > [data-part="description"],
+      > [data-part="completed"] {
         color: var(--color-text-muted);
         font-size: var(--font-size-caption);
       }
@@ -129,7 +131,7 @@
 
     @include ui.breakpoint-down(small) {
       grid-template-columns: none;
-      grid-auto-columns: minmax(ui.rem(176), 72%);
+      grid-auto-columns: ui.rem(150);
       grid-auto-flow: column;
       padding-block-end: var(--space-2);
       overflow-x: auto;

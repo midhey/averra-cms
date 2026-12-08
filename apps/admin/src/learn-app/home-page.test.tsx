@@ -5,6 +5,7 @@ import {
   type LearnCabinetHome,
   LearnCourseOutline,
   type LearnStudentState,
+  learnCourseCoverPath,
 } from '@averra/schema'
 import { onlineManager, QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { createMemoryHistory, createRouter, RouterProvider } from '@tanstack/react-router'
@@ -15,11 +16,13 @@ import { dayKey } from './dates'
 import { studentStore } from './student-store'
 import { cabinetTestTimeout } from './test-timeout'
 
+const coverMediaId = '39a0dc0f-8468-4ca2-8d33-d75080250243'
 const course = LearnCourseOutline.parse({
   slug: 'course',
   title: 'Первые шаги',
   cabinetIntro: 'Добро пожаловать в курс',
   description: 'Короткие уроки и практика.',
+  coverMediaId,
   modules: [
     { id: 'a1', level: 'A1', title: 'Основы', description: '' },
     { id: 'b1', level: 'B1', title: 'Практика', description: '' },
@@ -82,25 +85,6 @@ const trackCourse = LearnCourseOutline.parse({
 })
 
 const endpoint = '/api/learn/app/courses'
-const lesson = {
-  id: 'first',
-  title: 'Знакомство',
-  access: 'free',
-  blocks: [
-    {
-      id: 'task',
-      type: 'exercise',
-      props: {
-        id: 'choice',
-        type: 'choice',
-        prompt: 'Сколько будет 2 + 2?',
-        options: ['Три', 'Четыре'],
-        answer: 1,
-        explanation: 'Два и ещё два — четыре.',
-      },
-    },
-  ],
-}
 
 afterEach(() => {
   cleanup()
@@ -113,26 +97,20 @@ async function openHome({
   home,
   state,
   published = [course],
-  example = lesson,
   loadCatalog,
 }: {
   home?: LearnCabinetHome
   state?: LearnStudentState
   published?: LearnCourseOutline[]
-  example?: typeof lesson
   loadCatalog?: () => Response
 } = {}) {
-  const fetch = vi.fn(async (url: string | URL, init?: RequestInit) => {
+  const fetch = vi.fn(async (url: string | URL, _init?: RequestInit) => {
     const path = new URL(url, window.location.origin).pathname
     if (path === '/api/learn/app/theme')
       return Response.json({ name: 'Школа', theme: defaultTheme, home })
     if (path === endpoint) return loadCatalog ? loadCatalog() : Response.json(published)
     const outline = published.find(({ slug }) => path === `${endpoint}/${slug}`)
     if (outline) return Response.json(outline)
-    if (path === `${endpoint}/course/lessons/first`) {
-      expect(init?.credentials).toBe('omit')
-      return Response.json(example)
-    }
     return Response.json({}, { status: 404 })
   })
   vi.stubGlobal('fetch', fetch)
@@ -151,15 +129,16 @@ async function openHome({
   return { client, fetch, history, user: userEvent.setup() }
 }
 
-it('даёт гостю ответить в общем плеере без XP, попыток и записей прогресса', {
+it('показывает гостю реальные счётчики и декоративное задание без изменения прогресса', {
   timeout: cabinetTestTimeout,
 }, async () => {
   const { user, fetch, history } = await openHome()
+  const before = studentStore.getSnapshot()
   const main = within(await screen.findByRole('main'))
   expect(await main.findByRole('heading', { level: 1, name: 'Первые шаги A1–B1' })).toBeTruthy()
   const facts = within(main.getByRole('list', { name: 'Коротко о курсе' }))
   expect(facts.getByText('4 урока')).toBeTruthy()
-  expect(facts.getByText('3 урока бесплатно')).toBeTruthy()
+  expect(facts.getByText('3 бесплатно')).toBeTruthy()
   expect(facts.getByText('Без регистрации')).toBeTruthy()
   expect(main.getByRole('link', { name: 'Сразу к урокам' }).getAttribute('href')).toBe(
     '/learn.html/courses/course/lessons/first',
@@ -168,9 +147,10 @@ it('даёт гостю ответить в общем плеере без XP, �
     '/learn.html/courses/course/test',
   )
   const courses = within(main.getByRole('region', { name: 'Курсы' }))
-  const card = within(courses.getByRole('article', { name: 'Первые шаги' }))
-  expect(card.getByText('A1–B1')).toBeTruthy()
-  expect(card.getByText('Добро пожаловать в курс')).toBeTruthy()
+  const article = courses.getByRole('article', { name: 'Первые шаги' })
+  const card = within(article)
+  expect(article.querySelector('img')?.getAttribute('src')).toBe(learnCourseCoverPath(coverMediaId))
+  expect(card.queryByText('A1–B1')).toBeNull()
   expect(card.getByText('Короткие уроки и практика.')).toBeTruthy()
   expect(card.getByText('4 урока')).toBeTruthy()
   expect(card.getByText('3 бесплатно')).toBeTruthy()
@@ -188,46 +168,43 @@ it('даёт гостю ответить в общем плеере без XP, �
   expect(road.getByRole('link', { name: '3 урока: Основы' }).getAttribute('href')).toBe(
     '/learn.html/courses/course#a1',
   )
-  expect(road.queryByText('Вы здесь')).toBeNull()
+  expect(road.queryByText(/вы здесь/i)).toBeNull()
 
   const tools = within(main.getByRole('navigation', { name: 'Инструменты' }))
-  expect(tools.getByRole('link', { name: 'Словарь 0 слов к повтору' }).getAttribute('href')).toBe(
-    '/learn.html/vocab',
-  )
-  expect(tools.getByRole('link', { name: 'Прогресс 0 XP сегодня' }).getAttribute('href')).toBe(
-    '/learn.html/progress',
-  )
-  expect(tools.getByRole('link', { name: 'Справочник 3 статьи' }).getAttribute('href')).toBe(
-    '/grammar/',
-  )
+  expect(
+    tools
+      .getByRole('link', { name: /открыть словарь.*0 слов к повтору сегодня/i })
+      .getAttribute('href'),
+  ).toBe('/learn.html/vocab')
+  expect(
+    tools.getByRole('link', { name: /мой прогресс.*0 XP сегодня/i }).getAttribute('href'),
+  ).toBe('/learn.html/progress')
+  expect(
+    tools.getByRole('link', { name: /открыть справочник.*3 статьи/i }).getAttribute('href'),
+  ).toBe('/grammar/')
 
-  const example = within(main.getByRole('figure'))
-  expect(example.getByText('Сколько будет 2 + 2?')).toBeTruthy()
-  expect(example.queryByText('Верно', { exact: true })).toBeNull()
-  const before = studentStore.getSnapshot()
-  await user.click(example.getByRole('radio', { name: 'Четыре' }))
-  await user.click(example.getByRole('button', { name: 'Проверить' }))
-  expect(example.getByRole('status').textContent).toContain('Верно')
-  expect(example.getByText('Верно', { exact: true })).toBeTruthy()
+  const example = main.getByRole('figure', { hidden: true })
+  expect(example.getAttribute('aria-hidden')).toBe('true')
+  expect(within(example).getByText('Верно', { exact: true })).toBeTruthy()
+  expect(example.querySelector('a, button, input, [tabindex]')).toBeNull()
   expect(studentStore.getSnapshot()).toBe(before)
   expect(fetch.mock.calls.every(([, init]) => init?.method === 'GET' || !init?.method)).toBe(true)
-  expect(
-    fetch.mock.calls
-      .filter(([url]) => String(url).includes('/lessons/'))
-      .map(([url]) => new URL(url).pathname),
-  ).toEqual([`${endpoint}/course/lessons/first`])
+  expect(fetch.mock.calls.some(([url]) => String(url).includes('/lessons/'))).toBe(false)
 
   const nav = within(screen.getByRole('navigation', { name: 'Кабинет ученика' }))
   expect(nav.getByRole('link', { name: 'Главная' }).getAttribute('aria-current')).toBe('page')
   await user.click(courses.getByRole('link', { name: 'Все курсы' }))
   expect(await screen.findByRole('heading', { level: 1, name: 'Мои курсы' })).toBeTruthy()
+  expect(
+    screen.getByRole('article', { name: 'Первые шаги' }).querySelector('img')?.getAttribute('src'),
+  ).toBe(learnCourseCoverPath(coverMediaId))
   expect(history.location.pathname).toMatch(/^\/learn\.html\/courses\/?$/)
 })
 
-it('в строгом виде оставляет текст заголовка и показывает пояснение неверного ответа', {
+it('в строгом виде оставляет текст заголовка без разметки и коллажа', {
   timeout: cabinetTestTimeout,
 }, async () => {
-  const { user } = await openHome({
+  await openHome({
     home: { style: 'plain', note: 'Подпись', title: 'Курс *с нуля* <b>с практикой</b>' },
   })
   const title = await screen.findByRole('heading', {
@@ -237,19 +214,14 @@ it('в строгом виде оставляет текст заголовка 
   expect(title.closest('[data-home-style]')?.getAttribute('data-home-style')).toBe('plain')
   expect(title.querySelector('mark, b')).toBeNull()
   expect(screen.queryByText('Подпись')).toBeNull()
-  const example = within(screen.getByRole('figure'))
-  await user.click(example.getByRole('radio', { name: 'Три' }))
-  await user.click(example.getByRole('button', { name: 'Проверить' }))
-  expect(example.getByText('Неверно.', { exact: true })).toBeTruthy()
-  expect(example.getByText('Два и ещё два — четыре.')).toBeTruthy()
+  expect(screen.queryByRole('figure', { hidden: true })).toBeNull()
 })
 
-it('без подходящего упражнения скрывает карточку и оставляет доступный урок', {
+it('без словаря, справочника и теста оставляет переход к уроку и прогресс', {
   timeout: cabinetTestTimeout,
 }, async () => {
   await openHome({
     published: [{ ...course, hasVocabulary: false, hasPlacement: false, hasReference: false }],
-    example: { ...lesson, blocks: [] },
   })
   expect(await screen.findByRole('link', { name: 'Сразу к урокам' })).toBeTruthy()
   expect(screen.queryByRole('figure')).toBeNull()
@@ -258,7 +230,7 @@ it('без подходящего упражнения скрывает карт
   expect(courses.queryByRole('link', { name: /пройти тест/i })).toBeNull()
   const tools = within(screen.getByRole('navigation', { name: 'Инструменты' }))
   expect(tools.getAllByRole('link')).toHaveLength(1)
-  expect(tools.getByRole('link', { name: 'Прогресс 0 XP сегодня' })).toBeTruthy()
+  expect(tools.getByRole('link', { name: /мой прогресс.*0 XP сегодня/i })).toBeTruthy()
 })
 
 it('при закрытой программе ведёт к курсу без обещания бесплатного урока', {
@@ -281,7 +253,7 @@ it('при закрытой программе ведёт к курсу без �
     '/learn.html/courses/course',
   )
   expect(screen.queryByText('Без регистрации')).toBeNull()
-  expect(screen.queryByRole('figure')).toBeNull()
+  expect(screen.getByRole('figure', { hidden: true }).getAttribute('aria-hidden')).toBe('true')
   expect(fetch.mock.calls.some(([url]) => String(url).includes('/lessons/'))).toBe(false)
 })
 
@@ -339,13 +311,14 @@ it('приветствует ученика и показывает продол
     card.getByRole('link', { name: 'Продолжить урок 2: Первые шаги' }).getAttribute('href'),
   ).toBe('/learn.html/courses/course/lessons/second')
   const road = within(screen.getByRole('region', { name: 'Дорога по уровням' }))
-  const here = road.getByText('Вы здесь').closest('li')
+  const here = road.getByText(/вы здесь/i).closest('li')
   expect(here?.getAttribute('aria-current')).toBe('step')
   expect(here?.textContent).toContain('A1')
   const tools = within(screen.getByRole('navigation', { name: 'Инструменты' }))
-  expect(tools.getByText('1 слово к повтору')).toBeTruthy()
-  expect(tools.getByText('31 XP сегодня')).toBeTruthy()
-  expect(screen.queryByRole('figure')).toBeNull()
+  expect(tools.getByRole('link', { name: /1 слово к повтору сегодня/ })).toBeTruthy()
+  expect(tools.getByText('31 XP')).toBeTruthy()
+  expect(tools.getByText('Цель дня — 50 XP')).toBeTruthy()
+  expect(screen.queryByRole('figure', { hidden: true })).toBeNull()
   expect(fetch.mock.calls.some(([url]) => String(url).includes('/lessons/'))).toBe(false)
 })
 
@@ -371,9 +344,9 @@ it('выбирает первый курс с уровнями и открыва
   expect(track.queryByText('Добро пожаловать в курс')).toBeNull()
   expect(track.queryByText('A1', { exact: true })).toBeNull()
   const road = within(screen.getByRole('region', { name: 'Дорога по уровням' }))
-  expect(road.getByText('Первые шаги')).toBeTruthy()
-  expect(road.getByText('Пройден').closest('li')?.textContent).toContain('A1')
-  expect(road.getByText('Вы здесь').closest('li')?.textContent).toContain('B1')
+  expect(road.getByText(/ваш путь в курсе «Первые шаги»/i)).toBeTruthy()
+  expect(road.getByText('✓ Пройден').closest('li')?.textContent).toContain('A1')
+  expect(road.getByText(/вы здесь/i).closest('li')?.textContent).toContain('B1')
   await user.click(road.getByRole('link', { name: '1 урок: Практика' }))
   expect(history.location.hash).toBe('#b1')
   expect((await screen.findByRole('tab', { name: /^B1/ })).getAttribute('aria-selected')).toBe(
@@ -387,6 +360,7 @@ it('для курса без модулей уровня показывает т
 }, async () => {
   await openHome({ published: [trackCourse] })
   expect(await screen.findByText('2 трека')).toBeTruthy()
+  expect(screen.getByRole('article', { name: trackCourse.title }).querySelector('img')).toBeNull()
   expect(screen.queryByRole('region', { name: 'Дорога по уровням' })).toBeNull()
 })
 

@@ -2,12 +2,12 @@ import type { ReactNode } from 'react'
 import { cx } from './cx'
 import styles from './StatusPill.module.scss'
 
-export type StatusTone = 'success' | 'warning' | 'danger' | 'info' | 'neutral'
+export type StatusTone = 'success' | 'warning' | 'danger' | 'info' | 'neutral' | 'accent'
 
 type StatusPillProps = {
   tone: StatusTone
-  /** pill — плашка на цветном фоне (таблицы), dot — точка и текст (строка сведений) */
-  appearance?: 'pill' | 'dot'
+  /** label — плашка со счётчиком, pill и dot — состояние с индикатором */
+  appearance?: 'pill' | 'dot' | 'label'
   /** Место в раскладке экрана (не меняет вид плашки) */
   className?: string | undefined
   children: ReactNode
@@ -20,7 +20,7 @@ type StatusPillProps = {
 export function StatusPill({ tone, appearance = 'pill', className, children }: StatusPillProps) {
   return (
     <span className={cx(styles.status, styles[appearance], styles[tone], className)}>
-      <span className={styles.indicator} aria-hidden="true" />
+      {appearance !== 'label' && <span className={styles.indicator} aria-hidden="true" />}
       {children}
     </span>
   )

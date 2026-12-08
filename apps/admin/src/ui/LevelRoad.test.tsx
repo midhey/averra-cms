@@ -77,6 +77,22 @@ describe('LevelRoad', () => {
     expect(screen.getByRole('link', { name: '44 урока →' }).getAttribute('href')).toBe('/a1')
   })
 
+  it('можно начать с высокого уровня, и ранние уровни остаются непройденными', () => {
+    render(
+      <LevelRoad
+        label="Уровни"
+        items={levels.map((item) => ({ ...item, completed: false }))}
+        current={2}
+      />,
+    )
+    expect(screen.getAllByRole('listitem').map((item) => item.dataset.state)).toEqual([
+      'ahead',
+      'ahead',
+      'current',
+    ])
+    expect(screen.queryByText('✓ Пройден')).toBeNull()
+  })
+
   it('шкала: только коды, текущий отмечен; без текущего все впереди', () => {
     const { rerender } = render(
       <LevelRoad label="Шкала уровней" variant="scale" items={levels} current={2} />,

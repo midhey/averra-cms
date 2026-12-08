@@ -1,13 +1,21 @@
-import { countRu, pluralRu } from '@averra/schema'
+import { countRu, LearnLevel, pluralRu } from '@averra/schema'
 import { useId } from 'react'
 import { AchievementIcon } from '../ui/AchievementIcon'
+import { buttonClassName } from '../ui/Button'
+import { Card } from '../ui/Card'
 import { cx } from '../ui/cx'
+import { HandNote } from '../ui/HandNote'
 import { Icon } from '../ui/Icon'
+import { LevelRoad, type LevelRoadItem } from '../ui/LevelRoad'
+import { levelAt } from '../ui/notebook'
+import { StatusPill } from '../ui/StatusPill'
+import { Sticker } from '../ui/Sticker'
+import { Tape } from '../ui/Tape'
+import { textLinkClassName } from '../ui/TextLink'
+import { CourseCover } from './CourseCover'
 import type { CabinetCourse } from './cabinet-courses'
 import heading from './HomeHeading.module.scss'
-import { HomeLevelMarker } from './HomeLevelMarker'
 import styles from './HomePage.module.scss'
-import layout from './learn.module.scss'
 import { LearnLink } from './navigation'
 import { isLevel, lessonsProgress } from './progress'
 import { Meter } from './View'
@@ -15,9 +23,20 @@ import { Meter } from './View'
 export const lessonForms = ['урок', 'урока', 'уроков'] as const
 const unitForms = ['юнит', 'юнита', 'юнитов'] as const
 const trackForms = ['трек', 'трека', 'треков'] as const
+const questionForms = ['вопрос', 'вопроса', 'вопросов'] as const
 
-export function HomeCourses({ view, returning }: { view: CabinetCourse[]; returning: boolean }) {
-  const tests = view.filter(({ course, publicOutline }) => (publicOutline ?? course).hasPlacement)
+export function HomeCourses({
+  view,
+  returning,
+  notebook,
+}: {
+  view: CabinetCourse[]
+  returning: boolean
+  notebook: boolean
+}) {
+  const tests = view
+    .map(({ course, publicOutline }) => publicOutline ?? course)
+    .filter(({ hasPlacement }) => hasPlacement)
 
   return (
     <section
@@ -25,10 +44,13 @@ export function HomeCourses({ view, returning }: { view: CabinetCourse[]; return
       aria-labelledby="learn-home-courses"
     >
       <div className={styles.coursesHead}>
-        <h2 id="learn-home-courses" className={styles.sectionTitle}>
-          Курсы
-        </h2>
-        <LearnLink to="/courses" className={layout.textAction}>
+        <div>
+          {notebook && <HandNote>Выберите тетрадь</HandNote>}
+          <h2 id="learn-home-courses" className={styles.sectionTitle}>
+            Курсы
+          </h2>
+        </div>
+        <LearnLink to="/courses" className={textLinkClassName({ variant: 'action' })}>
           Все курсы <Icon name="arrow-right" />
         </LearnLink>
       </div>
@@ -39,27 +61,34 @@ export function HomeCourses({ view, returning }: { view: CabinetCourse[]; return
             entry={entry}
             featured={index === 0}
             returning={returning}
+            notebook={notebook}
           />
         ))}
       </div>
-      {tests.map(({ course }) => (
-        <LearnLink
-          key={course.slug}
-          to="/courses/$slug/test"
-          params={{ slug: course.slug }}
-          className={styles.placementStrip}
+      {tests.map(({ slug, title, placementQuestionCount }) => (
+        <Sticker
+          key={slug}
+          font="body"
+          tilt={notebook ? 'left' : 'none'}
+          className={styles.placement}
         >
-          <span className={styles.toolIcon}>
-            <AchievementIcon name="target" size={26} />
-          </span>
-          <span className={styles.toolCopy}>
-            <strong>Не знаете свой уровень?</strong>
-            {tests.length > 1 && <span>{course.title}</span>}
-          </span>
-          <span className={styles.placementAction}>
-            Пройти тест <Icon name="arrow-right" />
-          </span>
-        </LearnLink>
+          {notebook && <Tape position="top-left" />}
+          <LearnLink to="/courses/$slug/test" params={{ slug }} className={styles.placementLink}>
+            <AchievementIcon name="target" size={28} />
+            <span>
+              <strong>Не знаете свой уровень?</strong>
+              {tests.length > 1 && <span className={styles.placementCourse}>{title}</span>}
+              <HandNote as="span" tone="text" size="small">
+                {placementQuestionCount
+                  ? `${countRu(placementQuestionCount, questionForms)}, чтобы выбрать уровень`
+                  : 'Тест подскажет, с чего начать'}
+              </HandNote>
+            </span>
+            <span className={styles.placementAction}>
+              <span>Пройти тест</span> <Icon name="arrow-right" />
+            </span>
+          </LearnLink>
+        </Sticker>
       ))}
     </section>
   )
@@ -69,23 +98,19 @@ function HomeCourseCard({
   entry: { course, outline, study, progress },
   featured,
   returning,
+  notebook,
 }: {
   entry: CabinetCourse
   featured: boolean
   returning: boolean
+  notebook: boolean
 }) {
   const titleId = useId()
   const { units, modules } = outline ?? course
-  const levels = modules.filter(isLevel)
-  const from = levels[0]?.level
-  const to = levels.at(-1)?.level
-  const range = from && to && from !== to ? `${from}–${to}` : from
-  const initial = Array.from(course.title.trim())[0]?.toLocaleUpperCase()
-  const note = course.cabinetIntro?.trim()
   const description = course.description.trim()
   const lessons = units?.flatMap(({ lessons }) => lessons)
   const free = lessons?.filter(({ access }) => access === 'free').length
-  const groupedByTrack = modules.length > 0 && levels.length === 0
+  const groupedByTrack = modules.length > 0 && !modules.some(isLevel)
   const groups = groupedByTrack ? modules.length : units?.length
   const completion = returning && lessons?.length ? lessonsProgress(lessons, progress) : undefined
   const started = Boolean(study?.lastStudiedAt)
@@ -93,24 +118,47 @@ function HomeCourseCard({
   const direct = next && (started || next.lesson === lessons?.[0]) ? next : undefined
   const lessonAction =
     started && direct ? `Продолжить урок ${direct.lessonNumber}` : 'Начать с первого урока'
+  const cover = course.coverMediaId === undefined ? outline?.coverMediaId : course.coverMediaId
+  const textAction = textLinkClassName({ variant: 'action' })
 
   return (
-    <article className={styles.courseCard} aria-labelledby={titleId}>
-      <div className={styles.courseCover} data-featured={featured || undefined}>
-        <span className={styles.courseRange} aria-hidden={!range || undefined}>
-          {range ?? initial}
-        </span>
-        {note && <span className={styles.courseNote}>{note}</span>}
-      </div>
+    <Card
+      as="article"
+      padding="none"
+      interactive
+      className={styles.courseCard}
+      aria-labelledby={titleId}
+      data-featured={featured || undefined}
+    >
+      <CourseCover mediaId={cover} className={styles.courseCover} />
+      {notebook && !featured && <Tape position="top-right" />}
       <div className={styles.courseBody}>
         <h3 id={titleId}>{course.title}</h3>
         {description && <p className={styles.courseDescription}>{description}</p>}
         {(lessons || groups) && (
           // biome-ignore lint/a11y/noRedundantRoles: Safari без маркеров теряет семантику списка.
           <ul role="list" className={styles.courseFacts} aria-label="О курсе">
-            {lessons && <li>{countRu(lessons.length, lessonForms)}</li>}
-            {!!free && <li>{free} бесплатно</li>}
-            {!!groups && <li>{countRu(groups, groupedByTrack ? trackForms : unitForms)}</li>}
+            {lessons && (
+              <li>
+                <StatusPill appearance="label" tone="neutral">
+                  {countRu(lessons.length, lessonForms)}
+                </StatusPill>
+              </li>
+            )}
+            {!!free && (
+              <li>
+                <StatusPill appearance="label" tone="success">
+                  {free} бесплатно
+                </StatusPill>
+              </li>
+            )}
+            {!!groups && (
+              <li>
+                <StatusPill appearance="label" tone="neutral">
+                  {countRu(groups, groupedByTrack ? trackForms : unitForms)}
+                </StatusPill>
+              </li>
+            )}
           </ul>
         )}
         <div className={styles.courseEnd}>
@@ -123,7 +171,7 @@ function HomeCourseCard({
           )}
           {direct ? (
             <LearnLink
-              className={layout.textAction}
+              className={featured ? buttonClassName({ variant: 'primary' }) : textAction}
               to="/courses/$slug/lessons/$id"
               params={{ slug: course.slug, id: direct.lesson.id }}
               aria-label={`${lessonAction}: ${course.title}`}
@@ -132,7 +180,7 @@ function HomeCourseCard({
             </LearnLink>
           ) : (
             <LearnLink
-              className={layout.textAction}
+              className={textAction}
               to="/courses/$slug"
               params={{ slug: course.slug }}
               aria-label={`Открыть курс: ${course.title}`}
@@ -142,7 +190,7 @@ function HomeCourseCard({
           )}
         </div>
       </div>
-    </article>
+    </Card>
   )
 }
 
@@ -157,6 +205,41 @@ export function HomeLevelRoad({ view, notebook }: { view: CabinetCourse[]; noteb
     : undefined
   const currentId =
     current?.id ?? levels.find(({ level }) => level === progress.placement?.level)?.id
+  const unitsByLevel = Map.groupBy(outline.units, ({ moduleId }) => moduleId)
+  const items = levels.map(({ id, level, title }): LevelRoadItem => {
+    const units = unitsByLevel.get(id) ?? []
+    const { done, total } = lessonsProgress(
+      units.flatMap(({ lessons }) => lessons),
+      progress,
+    )
+    const lessonCount = countRu(total, lessonForms)
+    return {
+      id,
+      code: level,
+      title,
+      level: levelAt(LearnLevel.options.indexOf(level)),
+      completed: Boolean(progress.certificates[id]) || (total > 0 && done === total),
+      description: units
+        .slice(0, 3)
+        .map(({ title }) => title)
+        .join(' · '),
+      meta: (
+        <>
+          {lessonCount} <Icon name="arrow-right" size={16} />
+        </>
+      ),
+      link: (props) => (
+        <LearnLink
+          to="/courses/$slug"
+          params={{ slug: outline.slug }}
+          hash={id}
+          className={styles.roadLink}
+          aria-label={`${lessonCount}: ${title}`}
+          {...props}
+        />
+      ),
+    }
+  })
 
   return (
     <section
@@ -164,49 +247,22 @@ export function HomeLevelRoad({ view, notebook }: { view: CabinetCourse[]; noteb
       data-home-style={notebook ? 'notebook' : 'plain'}
       aria-labelledby="learn-home-road"
     >
-      <div className={styles.container}>
+      <div className={cx(styles.container, styles.roadInner)}>
         <div className={styles.roadHead}>
+          {notebook && (
+            <HandNote>
+              {view.length > 1 ? `Ваш путь в курсе «${outline.title}»` : 'Ваш путь'}
+            </HandNote>
+          )}
           <h2 id="learn-home-road" className={styles.sectionTitle}>
             Дорога по уровням
           </h2>
-          {view.length > 1 && <p>{outline.title}</p>}
         </div>
-        {/* biome-ignore lint/a11y/noRedundantRoles: Safari без маркеров теряет семантику списка. */}
-        <ol role="list" className={styles.roadSteps}>
-          {levels.map(({ id, level, title }) => {
-            const units = outline.units.filter(({ moduleId }) => moduleId === id)
-            const { done, total } = lessonsProgress(
-              units.flatMap(({ lessons }) => lessons),
-              progress,
-            )
-            const completed = Boolean(progress.certificates[id]) || (total > 0 && done === total)
-            const here = currentId === id
-            const lessonCount = countRu(total, lessonForms)
-            return (
-              <li key={id} className={styles.roadStep} aria-current={here ? 'step' : undefined}>
-                <HomeLevelMarker level={level} current={here} completed={completed} />
-                <h3>{title}</h3>
-                {units.length > 0 && (
-                  <p className={styles.roadTopics}>
-                    {units
-                      .slice(0, 3)
-                      .map(({ title }) => title)
-                      .join(' · ')}
-                  </p>
-                )}
-                <LearnLink
-                  to="/courses/$slug"
-                  params={{ slug: outline.slug }}
-                  hash={id}
-                  className={cx(layout.textAction, styles.roadLink)}
-                  aria-label={`${lessonCount}: ${title}`}
-                >
-                  {lessonCount} <Icon name="arrow-right" size={16} />
-                </LearnLink>
-              </li>
-            )
-          })}
-        </ol>
+        <LevelRoad
+          label="Уровни курса"
+          items={items}
+          current={levels.findIndex(({ id }) => id === currentId)}
+        />
       </div>
     </section>
   )

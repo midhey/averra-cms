@@ -19,16 +19,21 @@
   border-radius: var(--radius-pill);
 }
 
-.pill {
+.pill,
+.label {
   padding: ui.rem(4) ui.rem(10);
   color: var(--status-text);
   background: var(--status-surface);
   border-radius: var(--radius-pill);
+}
 
-  .indicator {
-    width: ui.rem(7);
-    height: ui.rem(7);
-  }
+.pill .indicator {
+  width: ui.rem(7);
+  height: ui.rem(7);
+}
+
+.label {
+  font-weight: var(--font-weight-bold);
 }
 
 // Точка с текстом стоит на обычном фоне: текст — приглушённый, а не цвета статуса
@@ -66,6 +71,12 @@
   --status-surface: var(--color-neutral-surface);
   --status-text: var(--color-neutral-text);
   --status-indicator: var(--color-neutral-indicator);
+}
+
+.accent {
+  --status-surface: var(--color-primary);
+  --status-text: var(--color-primary-text);
+  --status-indicator: var(--color-primary-text);
 }
 
 // «Нет состояния» — пустое кольцо, а не светлая точка: форма отличает его без цвета, а рамка — роль

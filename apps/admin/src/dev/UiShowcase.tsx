@@ -50,7 +50,6 @@ import { PaymentStatus } from '../learn/PaymentStatus'
 import { PlacementBankSummary } from '../learn/PlacementBankSummary'
 import { blankReferenceContent, ReferenceArticleFields } from '../learn/ReferenceArticleFields'
 import { RelatedTopics } from '../learn/ReferenceEditor'
-import { HomeLevelMarker } from '../learn-app/HomeLevelMarker'
 import { MailTemplateEditor } from '../mail/MailTemplateEditor'
 import { MediaCard } from '../media/MediaCard'
 import { MediaUsage } from '../media/MediaLibrary'
@@ -63,7 +62,6 @@ import { SettingsCardActions } from '../seo/SettingsCard'
 import { SocialCard } from '../seo/SocialCard'
 import type { RedirectRow } from '../seo/seo-format'
 import { SiteHeader } from '../shell/SiteHeader'
-import { learnThemeCss } from '../theme/learn-theme'
 import { ColorRow, ContrastBadge, ThemeSwatch } from '../theme/ThemeParts'
 import { escapeBlockedText, issuedDoneLabel } from '../tokens/token-format'
 import { AchievementIconPicker } from '../ui/AchievementIconPicker'
@@ -929,6 +927,9 @@ export function UiShowcase() {
         <Section id="statuses" title="Состояния">
           <div className={styles.row}>
             <StatusPill tone="neutral">Скрыт на сайте</StatusPill>
+            <StatusPill tone="accent" appearance="label">
+              12 уроков
+            </StatusPill>
             {statuses.map(([tone, label]) => (
               <StatusPill key={label} tone={tone}>
                 {label}
@@ -1567,13 +1568,6 @@ function LearnShowcase() {
       <details>
         <summary>Главная кабинета</summary>
         <CabinetHomeFields value={home} onChange={setHome} />
-        <p>Отметки дороги по уровням</p>
-        <div className={styles.row} data-demo-level-road data-learn-theme="">
-          <style>{learnThemeCss(defaultTheme, '[data-demo-level-road]')}</style>
-          <HomeLevelMarker level="A1" completed />
-          <HomeLevelMarker level="A2" current />
-          <HomeLevelMarker level="B1" />
-        </div>
       </details>
       <LearnBlockCourse courseSlug="english" needsTest={false} learn={null} onChange={() => {}} />
       <PlacementBankSummary

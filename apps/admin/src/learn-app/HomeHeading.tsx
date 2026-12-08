@@ -1,5 +1,6 @@
 import type { LearnCabinetHome, LearnCourseContent } from '@averra/schema'
 import type { ReactNode } from 'react'
+import { HandNote } from '../ui/HandNote'
 import styles from './HomeHeading.module.scss'
 import { isLevel } from './progress'
 
@@ -52,7 +53,11 @@ export function HomeHeading({
 
   return (
     <div className={styles.copy}>
-      {notebook && note && <p className={styles.note}>{note}</p>}
+      {notebook && note && (
+        <HandNote size="large" tilt="left" className={styles.note}>
+          {note}
+        </HandNote>
+      )}
       <Heading className={styles.title}>
         {title ? (
           <MarkedTitle title={title} notebook={notebook} />
