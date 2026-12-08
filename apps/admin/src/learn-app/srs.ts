@@ -21,29 +21,25 @@ export function newCard(word: Word, today: string): SrsCard {
   return { ...word, ef: 2.5, interval: 0, reps: 0, lapses: 0, due: today, addedAt: today }
 }
 
+export function reviewInterval(card: SrsCard, quality: Grade) {
+  if (quality < 3) return 1
+  const reps = card.reps + 1
+  const base = reps === 1 ? 1 : reps === 2 ? 6 : Math.round(card.interval * card.ef)
+  // Сохраняем поправку EnglishBook для уже знакомых слов.
+  const interval = quality === 5 ? (reps === 1 ? 4 : Math.round(base * 1.15)) : base
+  return Math.min(learnMaxReviewInterval, interval)
+}
+
 export function review(card: SrsCard, quality: Grade, today: string): SrsCard {
-  let { interval, reps, lapses } = card
-  if (quality < 3) {
-    reps = 0
-    interval = 1
-    lapses += 1
-  } else {
-    reps += 1
-    if (reps === 1) interval = 1
-    else if (reps === 2) interval = 6
-    else interval = Math.round(interval * card.ef)
-    // Сохраняем поправку EnglishBook для уже знакомых слов.
-    if (quality === 5) interval = reps === 1 ? 4 : Math.round(interval * 1.15)
-  }
-  interval = Math.min(learnMaxReviewInterval, interval)
+  const interval = reviewInterval(card, quality)
   const miss = 5 - quality
   const ef = Math.max(1.3, card.ef + 0.1 - miss * (0.08 + miss * 0.02))
   return {
     ...card,
     ef: Math.round(ef * 100) / 100,
     interval,
-    reps,
-    lapses,
+    reps: quality < 3 ? 0 : card.reps + 1,
+    lapses: quality < 3 ? card.lapses + 1 : card.lapses,
     due: addDays(today, interval),
     firstReviewedAt: card.firstReviewedAt ?? today,
   }

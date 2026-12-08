@@ -9,10 +9,12 @@ import {
   learnAchievementImagePath,
 } from '@averra/schema'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { RouterProvider } from '@tanstack/react-router'
+import { createMemoryHistory, createRouter, RouterProvider } from '@tanstack/react-router'
 import { cleanup, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, expect, it, vi } from 'vitest'
+import { cardKey, newCard } from './srs'
+import { emptySnapshot } from './sync-batches'
 import { cabinetTestTimeout } from './test-timeout'
 
 const photo = LearnCourseOutline.parse({
@@ -72,24 +74,46 @@ async function openCabinet(
   course: LearnCourseOutline,
   achievementIcons?: LearnAchievementIcons,
   achievements?: LearnCabinetAchievement[],
+  options?: {
+    courses?: LearnCourseOutline[]
+    state?: ReturnType<typeof initialLearnState>
+    personal?: LearnCourseOutline[]
+  },
 ) {
   const catalog = '/api/learn/app/courses'
   const endpoint = `${catalog}/${course.slug}`
-  vi.stubGlobal('fetch', async (input: string | URL) => {
+  const profile = {
+    id: '38499924-0b91-4c32-8cf2-6c6daa332565',
+    name: 'Анна',
+    email: 'learner@example.test',
+  }
+  const state = options?.state ?? initialLearnState()
+  const snapshot = { ...emptySnapshot(), state }
+  vi.stubGlobal('fetch', async (input: string | URL, init?: RequestInit) => {
     const pathname = new URL(input, window.location.origin).pathname
     if (pathname === '/api/learn/app/theme')
       return Response.json({ name: 'Школа', theme: defaultTheme, achievementIcons, achievements })
-    if (pathname === catalog) return Response.json([course])
+    if (pathname === catalog) return Response.json(options?.courses ?? [course])
+    if (options?.personal && pathname === '/api/learn/app/me/state')
+      return Response.json({ profile, snapshot })
+    const personal = options?.personal?.find(({ slug }) => pathname === `${catalog}/${slug}`)
+    if (personal && init?.credentials === 'same-origin') return Response.json(personal)
     if (pathname === endpoint) return Response.json(course)
     if (pathname === `${endpoint}/lessons/focus`) return Response.json(focusLesson)
     return Response.json({}, { status: 404 })
   })
   const url = '/learn.html/courses'
-  window.history.replaceState(null, '', url)
-  const { router } = await import('./router')
+  const { router: cabinetRouter } = await import('./router')
   const { studentStore } = await import('./student-store')
-  studentStore.update(() => initialLearnState())
-  router.history.replace(url)
+  studentStore.refresh()
+  if (options?.personal) {
+    studentStore.open(profile.id)
+    studentStore.receive(profile.id, snapshot)
+  } else studentStore.update(() => state)
+  const router = createRouter({
+    ...cabinetRouter.options,
+    history: createMemoryHistory({ initialEntries: [url] }),
+  })
   const query = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   render(
     <QueryClientProvider client={query}>
@@ -111,11 +135,10 @@ it('показывает названия и задания опубликова
   timeout: cabinetTestTimeout,
 }, async () => {
   const user = await openCabinet(photo)
-  expect(await screen.findByRole('heading', { level: 1, name: 'Мои курсы' })).toBeTruthy()
+  expect(await screen.findByRole('heading', { level: 1, name: 'Курсы' })).toBeTruthy()
   expect(await screen.findByRole('article', { name: photo.title })).toBeTruthy()
-  expect(screen.getByRole('link', { name: 'Начать первый урок' }).getAttribute('href')).toBe(
-    '/learn.html/courses/photo/lessons/focus',
-  )
+  expect(screen.queryByRole('heading', { name: 'Мои курсы' })).toBeNull()
+  expect(screen.getByText('Бесплатно')).toBeTruthy()
   expect(screen.queryByRole('link', { name: /словарь/i })).toBeNull()
   expect(screen.queryByRole('region', { name: 'Не уверены в уровне?' })).toBeNull()
 
@@ -208,8 +231,8 @@ it('завершает последнее задание из общей пан�
   timeout: cabinetTestTimeout,
 }, async () => {
   const user = await openCabinet(photo)
-  await user.click(await screen.findByRole('link', { name: 'Курсы' }))
-  await user.click(await screen.findByRole('link', { name: 'Начать первый урок' }))
+  await user.click(await screen.findByRole('link', { name: `Открыть курс: ${photo.title}` }))
+  await user.click(await screen.findByRole('link', { name: 'Начать курс' }))
   await screen.findByRole('heading', { name: focusLesson.title })
 
   async function finishPractice() {
@@ -259,7 +282,7 @@ it('объясняет пустой словарь и показывает не�
   await user.click(await nav.findByRole('link', { name: 'Словарь' }))
   expect(await screen.findByText(/Слова появятся здесь после завершения уроков/)).toBeTruthy()
   expect(screen.getByRole('link', { name: 'К урокам' })).toBeTruthy()
-  expect(screen.queryByRole('button', { name: 'Повторить слова' })).toBeNull()
+  expect(screen.queryByRole('link', { name: /^Повторить слова/ })).toBeNull()
 
   await user.click(screen.getByRole('link', { name: 'Прогресс' }))
   const week = within(await screen.findByRole('list', { name: 'Опыт по дням, XP' }))
@@ -275,4 +298,184 @@ it('объясняет пустой словарь и показывает не�
   expect(rules.textContent).toContain('первое завершение урока — 10, за повторное — 5')
   expect(rules.textContent).toContain('за каждый верный ответ — 2, за результат 100% — ещё 5')
   expect(rules.textContent).toContain('За тест уровня — 20. За повтор карточки — 1.')
+})
+
+it('ищет по названию и описанию во всём каталоге и раскрывает следующие курсы', {
+  timeout: cabinetTestTimeout,
+}, async () => {
+  const courses = Array.from({ length: 14 }, (_, index) => ({
+    ...photo,
+    slug: `photo-${index + 1}`,
+    title: `Программа ${index + 1}`,
+    description: index === 13 ? 'Знакомство со СВЕТОМ' : photo.description,
+  }))
+  const user = await openCabinet(photo, undefined, undefined, { courses })
+  const list = within(await screen.findByRole('region', { name: 'Все курсы' }))
+  const search = screen.getByRole('searchbox', { name: 'Поиск по курсам' })
+  expect(list.getAllByRole('article')).toHaveLength(12)
+  expect(list.queryByRole('group', { name: /фильтр/i })).toBeNull()
+  await user.click(list.getByRole('button', { name: 'Показать ещё 2 курса' }))
+  expect(list.getAllByRole('article')).toHaveLength(14)
+  await user.type(search, '  знакомство со светом  ')
+  expect(list.getAllByRole('article')).toHaveLength(1)
+  expect(list.getByRole('article', { name: 'Программа 14' })).toBeTruthy()
+  await user.clear(search)
+  expect(list.getAllByRole('article')).toHaveLength(12)
+  await user.type(search, 'ПРОГРАММА 13')
+  expect(list.getAllByRole('article')).toEqual([
+    list.getByRole('article', { name: 'Программа 13' }),
+  ])
+  await user.type(search, '99')
+  expect(list.getByText('По этому запросу курсы не найдены.')).toBeTruthy()
+})
+
+it('показывает ученику начатые курсы и курсы с открытым доступом', {
+  timeout: cabinetTestTimeout,
+}, async () => {
+  const first = photo.units[0]
+  if (!first) throw new Error('Не найден тестовый юнит')
+  const paid = {
+    ...photo,
+    slug: 'paid',
+    title: 'Практика фотографа',
+    units: [
+      {
+        ...first,
+        access: 'locked' as const,
+        lessons: [{ id: 'camera', title: 'Камера', access: 'locked' as const }],
+      },
+    ],
+  }
+  const hidden = { ...paid, slug: 'locked', title: 'Закрытый курс' }
+  const granted: LearnCourseOutline = {
+    ...paid,
+    units: [
+      { ...first, lessons: [{ id: 'camera', title: 'Камера', access: 'locked', granted: true }] },
+    ],
+  }
+  const saved = initialLearnState()
+  saved.courses[photo.slug] = {
+    lessons: { focus: { score: 0.4, completedAt: '2026-12-02' } },
+    certificates: {},
+    placement: null,
+  }
+  const user = await openCabinet(photo, undefined, undefined, {
+    courses: [photo, paid, hidden],
+    state: saved,
+    personal: [granted],
+  })
+  const mine = within(await screen.findByRole('region', { name: 'Мои курсы' }))
+  const started = within(mine.getByRole('article', { name: photo.title }))
+  expect(started.getByText('Идёт')).toBeTruthy()
+  expect(started.getByRole('link', { name: 'Продолжить' }).getAttribute('href')).toBe(
+    '/learn.html/courses/photo/lessons/focus',
+  )
+  const available = within(await mine.findByRole('article', { name: paid.title }))
+  expect(available.getByText('Не начат')).toBeTruthy()
+  expect(available.getByRole('link', { name: 'Начать' }).getAttribute('href')).toBe(
+    '/learn.html/courses/paid/lessons/camera',
+  )
+  expect(mine.queryByRole('article', { name: hidden.title })).toBeNull()
+  expect(screen.getByRole('complementary', { name: 'Сегодня' })).toBeTruthy()
+  await user.type(screen.getByRole('searchbox', { name: 'Поиск по курсам' }), paid.title)
+  expect(mine.getAllByRole('article')).toEqual([mine.getByRole('article', { name: paid.title })])
+})
+
+it('показывает ход курса, сохранённый сертификат уровня и сертификат пройденного курса', {
+  timeout: cabinetTestTimeout,
+}, async () => {
+  vi.setSystemTime(new Date(2026, 11, 2, 12))
+  const first = photo.units[0]
+  if (!first) throw new Error('Не найден тестовый юнит')
+  const course: LearnCourseOutline = {
+    ...photo,
+    modules: [{ id: 'a1', level: 'A1', title: 'Первый уровень', description: '' }],
+    units: [
+      { ...first, moduleId: 'a1' },
+      {
+        ...first,
+        id: 'light',
+        moduleId: undefined,
+        lessons: [{ id: 'light', title: 'Портрет', access: 'free' }],
+      },
+    ],
+  }
+  const saved = initialLearnState()
+  saved.xp = 76
+  saved.activity = { '2026-11-30': 30, '2026-12-01': 26, '2026-12-02': 20 }
+  saved.streak = { current: 5, best: 5, lastDay: '2026-12-02' }
+  saved.courses[course.slug] = {
+    lessons: {
+      focus: { score: 0.8, completedAt: '2026-12-01' },
+      light: { score: 0.6, completedAt: '2026-12-02' },
+    },
+    placement: null,
+    certificates: { a1: '2026-12-01' },
+  }
+  const user = await openCabinet(course, undefined, undefined, { state: saved })
+  await user.click(await screen.findByRole('link', { name: 'Прогресс' }))
+  const chart = within(await screen.findByRole('list', { name: 'Опыт по дням, XP' }))
+  expect(chart.getByRole('listitem', { name: /30 XP · цель выполнена/i })).toBeTruthy()
+  expect(chart.getByRole('listitem', { name: /26 XP · меньше цели/i })).toBeTruthy()
+  expect(chart.getByRole('listitem', { name: /20 XP · сегодня, меньше цели/i })).toBeTruthy()
+  const ahead = within(screen.getByRole('complementary', { name: 'Впереди' }))
+  expect(ahead.getByText('5 / 7')).toBeTruthy()
+  const result = within(screen.getByRole('article', { name: course.title }))
+  expect(result.getByRole('list', { name: /уровни и модули/i }).textContent).toContain('A1 100%')
+  expect(result.getByRole('cell', { name: '80%' })).toBeTruthy()
+  expect(result.getByRole('link', { name: 'Сертификат A1' }).getAttribute('href')).toBe(
+    '/learn.html/courses/photo/certificate/a1',
+  )
+  await user.click(result.getByRole('link', { name: 'Сертификат курса' }))
+  expect(await screen.findByRole('heading', { name: 'Сертификат курса' })).toBeTruthy()
+  expect(screen.getByRole('button', { name: 'Скачать PNG' })).toBeTruthy()
+})
+
+it('повторяет слово по клавишам после ответа и показывает фактически начисленный XP', {
+  timeout: cabinetTestTimeout,
+}, async () => {
+  vi.setSystemTime(new Date(2026, 11, 2, 12))
+  const saved = initialLearnState()
+  const word = newCard(
+    { word: 'focus', translation: 'фокус', example: 'Focus on the picture.' },
+    '2026-12-02',
+  )
+  const id = cardKey(word)
+  saved.vocab[id] = word
+  saved.xp = 12
+  const user = await openCabinet({ ...photo, hasVocabulary: true }, undefined, undefined, {
+    state: saved,
+  })
+  await user.click(await screen.findByRole('link', { name: 'Словарь' }))
+  expect(await screen.findByRole('button', { name: 'Прослушать focus' })).toBeTruthy()
+  expect(screen.getByRole('button', { name: 'Удалить focus' })).toBeTruthy()
+  await user.click(screen.getByRole('link', { name: /^Повторить слова\s*1/ }))
+  expect(await screen.findByRole('heading', { name: 'focus' })).toBe(document.activeElement)
+  expect(screen.queryByRole('navigation', { name: 'Кабинет ученика' })).toBeNull()
+  await user.keyboard('4')
+  expect(screen.getByText('Карточка 1 из 1')).toBeTruthy()
+  expect(screen.queryByRole('button', { name: /^Легко/ })).toBeNull()
+  await user.click(screen.getByRole('button', { name: 'Показать ответ' }))
+  expect(screen.getByText('Focus on the picture.')).toBeTruthy()
+  expect(screen.getByRole('button', { name: 'Легко Через 4 дня' })).toBeTruthy()
+  expect(screen.getByRole('button', { name: 'Не помню Снова сегодня' })).toBeTruthy()
+  await user.keyboard('1')
+  expect(await screen.findByText('Карточка 2 из 2')).toBeTruthy()
+  await user.click(screen.getByRole('checkbox', { name: 'Сначала перевод' }))
+  expect(screen.getByRole('heading', { name: 'фокус' })).toBeTruthy()
+  await user.click(screen.getByRole('button', { name: 'Показать ответ' }))
+  expect(screen.getByRole('button', { name: 'Не помню Через 1 день' })).toBeTruthy()
+  await user.keyboard('4')
+  expect(await screen.findByRole('heading', { name: 'Повторение завершено' })).toBe(
+    document.activeElement,
+  )
+  expect(screen.getByText(/Проверено карточек: 2 · \+2 XP/)).toBeTruthy()
+  const { studentStore } = await import('./student-store')
+  expect(studentStore.getSnapshot().state).toMatchObject({
+    xp: 14,
+    vocab: { [id]: { interval: 4, due: '2026-12-06' } },
+  })
+  await user.click(screen.getByRole('link', { name: 'К словарю' }))
+  expect(await screen.findByRole('heading', { name: 'Мой словарь' })).toBeTruthy()
+  expect(screen.getByRole('navigation', { name: 'Кабинет ученика' })).toBeTruthy()
 })

@@ -16,7 +16,7 @@ import {
   visibleAchievements,
   withWord,
 } from './progress'
-import { cardKey, dueQueue, newCard, review } from './srs'
+import { cardKey, dueQueue, GRADES, newCard, review, reviewInterval } from './srs'
 import { exportState, importState, initialState, StudentState } from './state-schema'
 import { createStudentStore, storageKey } from './student-store'
 
@@ -196,6 +196,18 @@ describe('интервалы словаря', () => {
       ef: 1.96,
     })
     expect(review(newCard(word, today), 5, today).interval).toBe(4)
+  })
+
+  it('считает подсказки для всех оценок без изменения карточки', () => {
+    const fresh = newCard(word, today)
+    const learning = review(fresh, 4, today)
+    const learned = Object.freeze({ ...learning, reps: 8, interval: 3_000 })
+    expect(GRADES.map(({ quality }) => reviewInterval(fresh, quality))).toEqual([1, 1, 1, 4])
+    expect(GRADES.map(({ quality }) => reviewInterval(learning, quality))).toEqual([1, 6, 6, 7])
+    for (const { quality } of GRADES) {
+      expect(reviewInterval(learned, quality)).toBe(review(learned, quality, tomorrow).interval)
+    }
+    expect(learned).toMatchObject({ reps: 8, interval: 3_000, firstReviewedAt: today })
   })
 
   it('ставит просроченное первым и ограничивает число новых карточек за день', () => {

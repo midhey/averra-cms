@@ -107,11 +107,17 @@ for (const program of programs) {
         }
         await page.goto('/learn.html/courses')
         const nav = page.getByRole('navigation', { name: 'Кабинет ученика' })
-        await expect(page.getByRole('heading', { level: 1, name: 'Мои курсы' })).toBeVisible()
-        await expect(page.getByRole('heading', { name: 'Все курсы' })).toBeVisible()
-        const card = page.getByRole('article', { name: program.title })
-        await expect(card.getByText('Не начат')).toBeVisible()
+        await expect(page.getByRole('heading', { level: 1, name: 'Курсы' })).toBeVisible()
+        const catalog = page.getByRole('region', { name: 'Все курсы' })
+        const myCourses = page.getByRole('region', { name: 'Мои курсы' })
+        await expect(myCourses).toHaveCount(0)
+        const search = page.getByRole('searchbox', { name: 'Поиск по курсам' })
+        await search.fill(program.title.toUpperCase())
+        await expect(catalog.getByRole('article')).toHaveCount(1)
+        const card = catalog.getByRole('article', { name: program.title })
+        await expect(card.getByText(/бесплатно/i)).toBeVisible()
         await expect(card.getByRole('link')).toHaveCount(1)
+        await search.clear()
         const placement = page.getByRole('region', { name: 'Не уверены в уровне?' })
         if (program.vocabulary) {
           await expect(placement.getByRole('link', { name: 'Пройти тест' })).toHaveAttribute(
@@ -120,10 +126,6 @@ for (const program of programs) {
           )
         } else {
           await expect(placement).toHaveCount(0)
-          await expect(page.getByRole('link', { name: 'Начать первый урок' })).toHaveAttribute(
-            'href',
-            `${courseUrl}/lessons/focus`,
-          )
         }
         const menu = page.getByText('Меню', { exact: true })
         if (width < 1024) await menu.click()
@@ -200,6 +202,14 @@ for (const program of programs) {
         expect(priceBox?.y).toBeLessThan(payBox?.y ?? 0)
         await capture(page, info, `${program.slug}-purchase`, width)
 
+        await page.goto('/learn.html/courses')
+        const personal = myCourses.getByRole('article', { name: program.title })
+        await expect(personal.getByText('Не начат')).toBeVisible()
+        await expect(personal.getByRole('link', { name: 'Начать' })).toBeVisible()
+        await expect(personal.getByRole('list', { name: /прогресс в курсе/i })).toBeVisible()
+        await expect(page.getByRole('complementary', { name: 'Сегодня' })).toBeVisible()
+        await capture(page, info, `${program.slug}-my-courses`, width)
+
         await page.goto(courseUrl)
         await page
           .getByRole('link', { name: new RegExp(`^${program.openLesson}.*Следующий`) })
@@ -223,12 +233,35 @@ for (const program of programs) {
         await page.getByRole('link', { name: 'Закрыть урок' }).click()
 
         if (program.vocabulary) {
+          if (width === 390) await menu.click()
           await nav.getByRole('link', { name: 'Словарь' }).click()
           await expect(page.getByRole('link', { name: 'К урокам' })).toBeVisible()
-          await expect(page.getByRole('button', { name: 'Повторить слова' })).toHaveCount(0)
+          await expect(page.getByRole('link', { name: /^Повторить слова/ })).toHaveCount(0)
+          const term = page.getByRole('textbox', { name: 'Слово или фраза' })
+          if (width === 390) {
+            await expect(term).toBeHidden()
+            await page.locator('summary').filter({ hasText: '+ своё слово' }).click()
+          }
+          await term.fill('example')
+          await page.getByRole('textbox', { name: 'Перевод' }).fill('пример')
+          await page.getByRole('button', { name: 'Добавить' }).click()
+          const sheet = page.getByRole('list', { name: 'Слова', exact: true })
+          await expect(sheet.getByRole('button', { name: 'Прослушать example' })).toBeVisible()
+          await expect(sheet.getByRole('button', { name: 'Удалить example' })).toBeVisible()
           await capture(page, info, `${program.slug}-vocab`, width)
+          await page.getByRole('link', { name: /Повторить слова\s*1/ }).click()
+          await expect(nav).toHaveCount(0)
+          await expect(page.getByText('Карточка 1 из 1')).toBeVisible()
+          await page.getByRole('button', { name: 'Показать ответ' }).click()
+          await expect(page.getByRole('button', { name: /^Легко/ })).toContainText('Через 4 дня')
+          await capture(page, info, `${program.slug}-review`, width)
+          await page.keyboard.press('4')
+          await expect(page.getByRole('heading', { name: 'Повторение завершено' })).toBeFocused()
+          await expect(page.getByText(/\+1 XP/)).toBeVisible()
+          await page.getByRole('link', { name: 'К словарю' }).click()
         }
         await page.clock.setFixedTime(new Date(2026, 11, 2, 12))
+        if (width === 390) await menu.click()
         await nav.getByRole('link', { name: 'Прогресс' }).click()
         const week = page.getByRole('list', { name: 'Опыт по дням, XP' })
         await expect(week.getByRole('listitem')).toHaveCount(7)
@@ -248,6 +281,9 @@ for (const program of programs) {
         if (program.vocabulary) await expect(xp).toContainText('За повтор карточки — 1')
         else await expect(xp).not.toContainText(/повтор карточки|тест уровня/)
         await capture(page, info, `${program.slug}-progress`, width)
+        expect(
+          await page.locator('html').evaluate((element) => element.scrollWidth),
+        ).toBeLessThanOrEqual(width)
         await page.goto(`${courseUrl}/test`)
         if (program.vocabulary) {
           await expect(
