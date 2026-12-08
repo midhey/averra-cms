@@ -94,8 +94,10 @@
   gap: var(--space-3);
   padding: var(--space-3);
 
+  // Обложка — колонка постоянной ширины: от ширины кнопки справа («Продолжить» или «Начать»)
+  // она не зависит, и обложки всех карточек стоят ровно одна под другой
   @include ui.breakpoint(small) {
-    grid-template-columns: minmax(6rem, 1fr) minmax(0, 3fr) auto;
+    grid-template-columns: minmax(6rem, 10.5rem) minmax(0, 1fr) auto;
   }
 
   @include ui.breakpoint-down(small) {
