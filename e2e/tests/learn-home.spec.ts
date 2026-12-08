@@ -177,7 +177,8 @@ test('гость видит коллаж и открывает курсы, те�
   await expect(page.getByRole('heading', { name: 'Словарь', level: 1 })).toBeVisible()
 
   await page.goBack()
-  await tools.getByRole('link', { name: /открыть справочник.*2 статьи/i }).click()
+  // Справочник на главной считает статьи всех курсов: две у английского и одна у фотографии
+  await tools.getByRole('link', { name: /открыть справочник.*3 статьи/i }).click()
   await expect(page).toHaveURL('/grammar/')
   await expect(page.getByRole('heading', { name: 'Справочник', level: 1 })).toBeVisible()
 })
