@@ -601,6 +601,7 @@ export function cmsTools(client: Api | undefined) {
         title: draft.title,
         description: draft.description,
         exerciseSets: draft.exerciseSets,
+        ...(draft.coverMediaId !== undefined && { coverMediaId: draft.coverMediaId }),
         published: published !== null,
       }))
     },
@@ -1070,7 +1071,7 @@ export function registerTools(server: McpServer, api: Api | undefined) {
     {
       title: 'Список курсов',
       description:
-        'Адреса, названия, описания и наборы упражнений курсов сайта токена. Курсы доступны, когда включён Averra Learn.',
+        'Адреса, названия, описания, обложки (coverMediaId) и наборы упражнений курсов сайта токена. Курсы доступны, когда включён Averra Learn.',
       inputSchema: SiteRef,
       annotations: { readOnlyHint: true },
     },
@@ -1081,7 +1082,7 @@ export function registerTools(server: McpServer, api: Api | undefined) {
     {
       title: 'Оглавление курса',
       description:
-        'Курс по slug: настройки черновика, юниты и уроки по порядку, ключи и признак публикации.',
+        'Курс по slug: настройки черновика и обложка (coverMediaId), юниты и уроки по порядку, ключи и признак публикации.',
       inputSchema: LearnCourseRef,
       annotations: { readOnlyHint: true },
     },

@@ -341,6 +341,9 @@ no-store`, `Referrer-Policy: no-referrer`, публичный снимок та�
 `hasVocabulary`, `hasPlacement` и `hasReference`, если у курса опубликованы статьи справочника.
 Для содержания на главной также приходят `placementQuestionCount` с размером опубликованного
 банка вопросов и `referenceArticleCount` с числом опубликованных статей.
+Если задана обложка, в оглавлении есть `coverMediaId`. `GET /api/learn/app/course-cover/:mediaId`
+выдаёт вариант картинки из медиатеки сайта установки, пока он используется в опубликованном
+курсе. MCP возвращает `coverMediaId` черновика в `list_courses` и `get_course`.
 При открытии урока API проверяет доступ к закрытым материалам. Ответ урока включает
 `referenceSlug`, если `grammarRef` указывает на опубликованную статью сайта.
 

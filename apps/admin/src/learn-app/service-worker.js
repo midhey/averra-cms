@@ -6,7 +6,7 @@ const publicDataCache = 'averra-learn-public-v1'
 const fontsCache = 'averra-learn-fonts-v1'
 const audioCache = 'averra-learn-audio-v1'
 const themeScript = '/api/learn/app/theme.js'
-const imagePath = /^\/api\/learn\/app\/(?:logo|achievement-image)\/[a-f0-9-]+$/i
+const imagePath = /^\/api\/learn\/app\/(?:logo|achievement-image|course-cover)\/[a-f0-9-]+$/i
 const publicRead =
   /^\/api\/learn\/app\/(?:theme|courses(?:\/[a-z0-9-]+(?:\/placement|\/lessons\/[a-z0-9-]+)?)?)$/
 const coursePath = /^\/api\/learn\/app\/courses\/[a-z0-9-]+$/

@@ -1,0 +1,1 @@
+CREATE INDEX "learn_courses_site_cover_idx" ON "learn_courses" USING btree ("site_id",("published"->>'coverMediaId')) WHERE "learn_courses"."published" IS NOT NULL;

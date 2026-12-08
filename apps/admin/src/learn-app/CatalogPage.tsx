@@ -4,6 +4,7 @@ import { useId } from 'react'
 import { AchievementIcon } from '../ui/AchievementIcon'
 import { Icon } from '../ui/Icon'
 import { type CatalogCourse, type CourseOutline, LearnRequestError, learnQueries } from './api'
+import { CourseCover } from './CourseCover'
 import { useCabinetCourses } from './cabinet-courses'
 import { dayKey } from './dates'
 import { CatalogSkeleton } from './LearnSkeleton'
@@ -179,8 +180,8 @@ function CourseCard({
         ? 'started'
         : 'new'
   const levels = [...new Set(course.modules.filter(isLevel).map(({ level }) => level))]
-  const initial = Array.from(course.title.trim())[0]?.toLocaleUpperCase()
   const action = open ? 'Открыть курс' : 'Посмотреть программу'
+  const cover = course.coverMediaId === undefined ? outline?.coverMediaId : course.coverMediaId
 
   return (
     <article
@@ -188,21 +189,24 @@ function CourseCard({
       aria-labelledby={titleId}
       data-study-state={locked ? undefined : studyState}
     >
-      <div className={styles.courseCover}>
+      <CourseCover mediaId={cover} className={styles.courseCover}>
         {completion && (
           <span className={styles.courseStatus}>
             {locked && <LockIcon />}
             {locked ? access : courseStates[studyState]}
           </span>
         )}
-        <span className={styles.courseLevel} aria-hidden={levels.length === 0 || undefined}>
-          {levels.length ? levelLabel(levels) : initial}
-        </span>
-      </div>
+      </CourseCover>
       <div className={styles.courseBody}>
         <div>
           <h3 id={titleId}>{course.title}</h3>
-          {lessons && <p className={styles.courseMeta}>{countRu(lessons.length, lessonForms)}</p>}
+          {(lessons || levels.length > 0) && (
+            <p className={styles.courseMeta}>
+              {[lessons && countRu(lessons.length, lessonForms), levelLabel(levels)]
+                .filter(Boolean)
+                .join(' · ')}
+            </p>
+          )}
         </div>
         {course.description && <p className={styles.muted}>{course.description}</p>}
         <div className={styles.courseEnd}>

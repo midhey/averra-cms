@@ -11,6 +11,7 @@ import { and, eq } from 'drizzle-orm'
 import type { Db } from '../../db/client'
 import { learnCourses, learnLessons, learnPlacement, learnUnits, sites } from '../../db/schema'
 import { recordLearnRevision, recordLearnUnitRevision } from './authoring-repo'
+import { courseCoverIssue } from './course-cover'
 import { importReferenceArticles } from './reference-repo'
 import { courseIs } from './repo'
 
@@ -30,12 +31,23 @@ async function saveCourse(tx: Tx, siteId: string, position: number, course: Lear
     .from(learnCourses)
     .where(and(eq(learnCourses.siteId, siteId), eq(learnCourses.slug, slug)))
     .for('update')
+  const issue = await courseCoverIssue(tx, siteId, content.coverMediaId)
+  if (issue) throw new Error(`Курс «${slug}»: ${issue.message}`)
+  // Старые выгрузки не содержат обложку. Оставляем выбор владельца в каждой версии курса.
+  const draft =
+    content.coverMediaId === undefined && prior?.draft.coverMediaId !== undefined
+      ? { ...content, coverMediaId: prior.draft.coverMediaId }
+      : content
+  const published =
+    content.coverMediaId === undefined && prior?.published?.coverMediaId !== undefined
+      ? { ...content, coverMediaId: prior.published.coverMediaId }
+      : content
   const changed =
-    !prior || prior.position !== position || !isDeepStrictEqual(prior.published, content)
-  if (prior && !changed && isDeepStrictEqual(prior.draft, content)) return prior.id
+    !prior || prior.position !== position || !isDeepStrictEqual(prior.published, published)
+  if (prior && !changed && isDeepStrictEqual(prior.draft, draft)) return prior.id
 
   const version = (prior?.version ?? 0) + Number(changed)
-  const snapshot = { position, draft: content, published: content, version }
+  const snapshot = { position, draft, published, version }
   const [saved] = await tx
     .insert(learnCourses)
     .values({ siteId, slug, ...snapshot })
@@ -46,7 +58,7 @@ async function saveCourse(tx: Tx, siteId: string, position: number, course: Lear
     await recordLearnRevision(tx, saved.id, null, version, {
       type: 'course',
       position,
-      content,
+      content: published,
       placement: course.placement,
     })
   return saved.id

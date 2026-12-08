@@ -31,6 +31,7 @@ import { learnAudioFileResponse } from './audio-routes'
 import { learnAuthoringRepo } from './authoring-repo'
 import { learnAuthoringRoutes } from './authoring-routes'
 import { learnSiteBrand, publicLearnTheme } from './cabinet-theme'
+import { courseUsesCover } from './course-cover'
 import { learnLanding } from './landing'
 import { learnReferenceAdminRoutes } from './reference-admin-routes'
 import { learnReferenceRepo } from './reference-repo'
@@ -129,6 +130,21 @@ export function learnAppRoutes(
     .get('/courses', async (c) => {
       const site = await sites.installationSite()
       return c.json(site ? await learn.publishedOutlines(site.id) : [], 200)
+    })
+    .get('/course-cover/:mediaId', validate('param', LearnMediaParams), async (c) => {
+      const { mediaId } = c.req.valid('param')
+      const site = await sites.installationSite()
+      const missing = notFound('Обложка курса не найдена')
+      if (!site || !(await courseUsesCover(db, site.id, mediaId, 'published')))
+        return c.json(missing, 404)
+      const found = await media.findFiles(mediaId)
+      if (!found || found.siteId !== site.id) return c.json(missing, 404)
+      const webp = found.variants
+        .filter(({ format }) => format === 'webp')
+        .sort((a, b) => a.width - b.width)
+      const variant = webp.find(({ width }) => width >= 640) ?? webp.at(-1) ?? found.variants[0]
+      if (!variant) return c.json(missing, 404)
+      return mediaVariantResponse(c, storage, found, variant, 'no-cache')
     })
     .get('/audio/:key', validate('param', LearnAudioKeyParams), async (c) => {
       const site = await sites.installationSite()

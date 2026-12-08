@@ -22,6 +22,7 @@ import {
   sites,
 } from '../../db/schema'
 import { conflict, type Issue } from '../../errors'
+import { courseCoverIssue } from './course-cover'
 import { courseIs, draftLessonAccess } from './repo'
 
 type Tx = Parameters<Parameters<Db['transaction']>[0]>[0]
@@ -255,8 +256,12 @@ export function learnAuthoringRepo(db: Db) {
     siteId: string,
     slug: string,
     operation: (tx: Tx, course: Course) => Promise<LearnWriteResult>,
+    locksMedia = false,
   ) {
     return db.transaction(async (tx) => {
+      // Новая ссылка на картинку и удаление из медиатеки берут замок сайта до замка курса.
+      if (locksMedia)
+        await tx.select({ id: sites.id }).from(sites).where(eq(sites.id, siteId)).for('update')
       // Общий замок курса сериализует публикацию, правки дерева и повторный импорт.
       const [course] = await tx
         .select()
@@ -290,6 +295,8 @@ export function learnAuthoringRepo(db: Db) {
           .where(eq(sites.id, siteId))
           .for('update')
         if (!site) return courseMissing
+        const coverIssue = await courseCoverIssue(tx, siteId, content.coverMediaId)
+        if (coverIssue) return rejected('Проверьте обложку курса', [coverIssue])
         const courses = await tx
           .select({ position: learnCourses.position })
           .from(learnCourses)
@@ -308,10 +315,20 @@ export function learnAuthoringRepo(db: Db) {
     },
 
     saveCourse(siteId: string, slug: string, content: LearnCourseContent) {
-      return edit(siteId, slug, async (tx, course) => {
-        await tx.update(learnCourses).set({ draft: content }).where(eq(learnCourses.id, course.id))
-        return ok
-      })
+      return edit(
+        siteId,
+        slug,
+        async (tx, course) => {
+          const coverIssue = await courseCoverIssue(tx, siteId, content.coverMediaId)
+          if (coverIssue) return rejected('Проверьте обложку курса', [coverIssue])
+          await tx
+            .update(learnCourses)
+            .set({ draft: content })
+            .where(eq(learnCourses.id, course.id))
+          return ok
+        },
+        Boolean(content.coverMediaId),
+      )
     },
 
     createUnit(siteId: string, slug: string, key: string, content: LearnUnitContent) {
@@ -516,6 +533,10 @@ export function learnAuthoringRepo(db: Db) {
             ),
           )
         const content = wholeCourse ? course.draft : (course.published ?? course.draft)
+        if (wholeCourse) {
+          const coverIssue = await courseCoverIssue(tx, siteId, content.coverMediaId)
+          if (coverIssue) return rejected('Проверьте обложку курса', [coverIssue])
+        }
         const issues = [
           ...units.flatMap((unit) =>
             moduleIssue(content, unit.draft).map((issue) => ({
@@ -558,29 +579,36 @@ export function learnAuthoringRepo(db: Db) {
     },
 
     restoreCourse(siteId: string, slug: string, revisionId: string) {
-      return edit(siteId, slug, async (tx, course) => {
-        const [revision] = await tx
-          .select()
-          .from(learnRevisions)
-          .where(
-            and(
-              eq(learnRevisions.courseId, course.id),
-              isNull(learnRevisions.lessonId),
-              eq(learnRevisions.id, revisionId),
-            ),
-          )
-        if (revision?.content.type !== 'course') return revisionMissing
-        const parsed = LearnRevisionContent.safeParse(revision.content)
-        if (!parsed.success) return revisionProblem(revision.version, parsed.error.issues)
-        if (parsed.data.type !== 'course') return revisionMissing
-        await tx
-          .update(learnCourses)
-          .set({ draft: parsed.data.content })
-          .where(eq(learnCourses.id, course.id))
-        if (parsed.data.placement !== undefined)
-          await savePlacement(tx, course.id, parsed.data.placement ?? [])
-        return ok
-      })
+      return edit(
+        siteId,
+        slug,
+        async (tx, course) => {
+          const [revision] = await tx
+            .select()
+            .from(learnRevisions)
+            .where(
+              and(
+                eq(learnRevisions.courseId, course.id),
+                isNull(learnRevisions.lessonId),
+                eq(learnRevisions.id, revisionId),
+              ),
+            )
+          if (revision?.content.type !== 'course') return revisionMissing
+          const parsed = LearnRevisionContent.safeParse(revision.content)
+          if (!parsed.success) return revisionProblem(revision.version, parsed.error.issues)
+          if (parsed.data.type !== 'course') return revisionMissing
+          const coverIssue = await courseCoverIssue(tx, siteId, parsed.data.content.coverMediaId)
+          if (coverIssue) return rejected('Проверьте обложку курса', [coverIssue])
+          await tx
+            .update(learnCourses)
+            .set({ draft: parsed.data.content })
+            .where(eq(learnCourses.id, course.id))
+          if (parsed.data.placement !== undefined)
+            await savePlacement(tx, course.id, parsed.data.placement ?? [])
+          return ok
+        },
+        true,
+      )
     },
 
     restoreUnit(siteId: string, slug: string, key: string, revisionId: string) {

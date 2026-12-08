@@ -432,6 +432,10 @@ export const learnCourses = pgTable(
   (table) => [
     uniqueIndex('learn_courses_site_slug_unique').on(table.siteId, table.slug),
     unique('learn_courses_site_id_unique').on(table.siteId, table.id),
+    // Обложка входит в снимок курса. По индексу проверяем её перед выдачей гостю.
+    index('learn_courses_site_cover_idx')
+      .on(table.siteId, sql`(${table.published}->>'coverMediaId')`)
+      .where(sql`${table.published} IS NOT NULL`),
   ],
 )
 

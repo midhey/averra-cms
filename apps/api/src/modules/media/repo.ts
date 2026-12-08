@@ -3,6 +3,7 @@ import { and, desc, eq, inArray, or, sql } from 'drizzle-orm'
 import type { Actor } from '../../auth/access'
 import type { Db } from '../../db/client'
 import { apiTokens, media, pages, type StoredVariant, sites, users } from '../../db/schema'
+import { courseUsesCover } from '../learn/course-cover'
 
 /** Адрес файла варианта. Относительный: админка ходит через свой прокси, рендерер добавит хост */
 const mediaFileUrl = (mediaId: string, file: string) => `/api/media/${mediaId}/${file}`
@@ -189,6 +190,7 @@ export function mediaRepo(db: Db) {
           .for('update')
         if (collectMediaRefs(site?.settings.achievements).some((ref) => ref.mediaId === mediaId))
           return 'achievement'
+        if (await courseUsesCover(tx, siteId, mediaId, 'draft-or-published')) return 'course-cover'
         const deleted = await tx
           .delete(media)
           .where(and(eq(media.siteId, siteId), eq(media.id, mediaId)))

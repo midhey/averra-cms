@@ -123,6 +123,24 @@ describe('авторинг Learn через MCP', () => {
     const tools = toolsFor(token)
     const slug = 'mcp-english'
     const root = `/api/sites/${demoSiteId}/learn`
+    const body = new FormData()
+    body.set(
+      'file',
+      new File(
+        [
+          '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 12 10"><rect width="12" height="10"/></svg>',
+        ],
+        'cover.svg',
+        { type: 'image/svg+xml' },
+      ),
+    )
+    const upload = await app.request(`/api/sites/${demoSiteId}/media`, {
+      method: 'POST',
+      headers: owner.headers,
+      body,
+    })
+    expect(upload.status).toBe(201)
+    const { id: coverMediaId } = (await upload.json()) as { id: string }
     expect(
       (
         await app.request(`${root}/courses`, {
@@ -134,13 +152,19 @@ describe('авторинг Learn через MCP', () => {
               title: 'Английский через MCP',
               description: '',
               exerciseSets: ['basic', 'language'],
+              coverMediaId,
             },
           }),
         })
       ).status,
     ).toBe(201)
     expect(await tools.listCourses({})).toContainEqual(
-      expect.objectContaining({ slug, title: 'Английский через MCP', published: false }),
+      expect.objectContaining({
+        slug,
+        title: 'Английский через MCP',
+        coverMediaId,
+        published: false,
+      }),
     )
     const unitId = 'at-work'
     expect(
@@ -166,6 +190,7 @@ describe('авторинг Learn через MCP', () => {
       content: { ...content, topic: 'Знакомство' },
     })
     expect(await tools.getCourse({ slug })).toMatchObject({
+      coverMediaId,
       units: [
         { id: unitId, access: 'locked', published: false, lessons: [{ id, published: false }] },
       ],

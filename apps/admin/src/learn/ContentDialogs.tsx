@@ -5,6 +5,7 @@ import {
   LearnLessonAccess,
 } from '@averra/schema'
 import { useState } from 'react'
+import { MediaPickField } from '../media/MediaPickField'
 import { Button } from '../ui/Button'
 import { Dialog } from '../ui/Dialog'
 import { Checkbox, Select, TextInput } from '../ui/Field'
@@ -94,6 +95,16 @@ export function CourseSettingsDialog({
           value={content.description}
           onChange={(description) => setContent({ ...content, description })}
         />
+        <MediaPickField
+          siteId={siteId}
+          label="Обложка"
+          name="coverMediaId"
+          allowSvg
+          hint="Появится на главной и в каталоге кабинета после публикации курса."
+          value={content.coverMediaId ?? null}
+          error={issueAt(write.error, 'content.coverMediaId')}
+          onChange={(coverMediaId) => setContent({ ...content, coverMediaId })}
+        />
         <TextInput
           label="Путь к форме записи на занятия"
           hint="Например, /zapis/#forma. Ссылка появится в кабинете после публикации курса."
@@ -105,7 +116,7 @@ export function CourseSettingsDialog({
         />
         <TextInput
           label="Подпись приветствия в кабинете"
-          hint="На обложке курса и в приветствии, если курс первый в списке."
+          hint="В приветствии на главной, если курс первый в списке."
           maxLength={120}
           value={content.cabinetIntro ?? ''}
           error={issueAt(write.error, 'content.cabinetIntro')}

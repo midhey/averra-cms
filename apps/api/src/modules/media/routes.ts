@@ -428,6 +428,11 @@ export function mediaRoutes({ db, storage, images, maxBytes, log }: MediaDeps) {
             const message = 'Картинка используется в достижениях. Уберите её в настройках кабинета'
             return c.json(conflict(message, [{ path: 'achievements', message }]), 409)
           }
+          if (deleted === 'course-cover') {
+            const message =
+              'Картинка используется как обложка курса. Уберите её в настройках курса и опубликуйте правки'
+            return c.json(conflict(message, [{ path: 'coverMediaId', message }]), 409)
+          }
           if (deleted === 'missing') {
             return c.json(notFound('Картинка не найдена'), 404)
           }

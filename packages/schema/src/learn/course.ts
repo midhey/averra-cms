@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { MediaId } from '../media'
 import { isInternalPath } from '../url'
 import { LearnBlock } from './blocks'
 import { LearnAccess, LearnKey, LearnLevel } from './common'
@@ -33,6 +34,7 @@ const courseModules = z.array(LearnCourseModule).superRefine((modules, ctx) => {
 export const LearnCourseContent = z.object({
   title: z.string().min(1),
   description: z.string(),
+  coverMediaId: MediaId.nullable().optional().meta({ title: 'Обложка' }),
   modules: courseModules.default([]),
   exerciseSets: z.array(LearnExerciseSet).min(1).default(['basic']),
   tutorFormPath: LearnTutorFormPath.optional(),
@@ -40,6 +42,8 @@ export const LearnCourseContent = z.object({
   cabinetResume: z.string().trim().min(1).max(120).optional(),
 })
 export type LearnCourseContent = z.infer<typeof LearnCourseContent>
+
+export const learnCourseCoverPath = (mediaId: string) => `/api/learn/app/course-cover/${mediaId}`
 
 export const LearnUnitContent = z.object({
   title: z.string().min(1),

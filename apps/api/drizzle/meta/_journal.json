@@ -288,6 +288,13 @@
       "when": 1796665859076,
       "tag": "0040_learn_audio",
       "breakpoints": true
+    },
+    {
+      "idx": 41,
+      "version": "7",
+      "when": 1796740443459,
+      "tag": "0041_learn_course_covers",
+      "breakpoints": true
     }
   ]
 }
