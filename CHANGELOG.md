@@ -1,5 +1,31 @@
 # Changelog
 
+## [0.14.0](https://github.com/midhey/averra-cms/compare/v0.13.0...v0.14.0) (2026-12-08)
+
+
+### Features
+
+* **learn:** cabinet shell with a burger menu and text logo ([ed0d44c](https://github.com/midhey/averra-cms/commit/ed0d44c29662ad023394cb11802b9ca9040a37f6))
+* **learn:** course catalog with my courses and filters ([e97e54b](https://github.com/midhey/averra-cms/commit/e97e54b13a0b132e094d037dd215f6dd59fa6d05))
+* **learn:** course cover images ([c541bda](https://github.com/midhey/averra-cms/commit/c541bda48deaef7119f1ac3ade80d017c0204281))
+* **learn:** lesson steps, checks and summary in the notebook style ([f53ce0d](https://github.com/midhey/averra-cms/commit/f53ce0d898243f40b4cbf66173fbdaaabac4da93))
+* **learn:** new cabinet home ([ce75f6f](https://github.com/midhey/averra-cms/commit/ce75f6f2d0e6d8c8032ee8cb786982e307df112a))
+* **learn:** placement test intro, questions and result redesign ([66d9113](https://github.com/midhey/averra-cms/commit/66d91133de7b6b50abf4063ba1ffeffd1f64eec7))
+* **learn:** progress page with weekly chart and stamps ([20b0e70](https://github.com/midhey/averra-cms/commit/20b0e70b96cbdf8cc3c95ea9175003f2908dc3d9))
+* **learn:** reference article with collapsible columns and reading progress ([74ac974](https://github.com/midhey/averra-cms/commit/74ac9748c5fcd9f0cfdb8eb3ddd1eae0189e6b4a))
+* **learn:** reference index as a card catalog ([cc39eec](https://github.com/midhey/averra-cms/commit/cc39eec625b8e76dd245e3dfe6df720e4e1df6bc))
+* **learn:** vocabulary sheet and review with interval hints ([8b42482](https://github.com/midhey/averra-cms/commit/8b4248295dbae43fce6d8ecd44caed83d2114a9f))
+* **ui:** add master components for buttons, links, chips, breadcrumbs and disclosure ([7288604](https://github.com/midhey/averra-cms/commit/7288604205c997c886a7081372c99b9bd710e60a))
+* **ui:** add notebook components and the burger menu ([643cb0d](https://github.com/midhey/averra-cms/commit/643cb0d1990cd54d856d8e5c5c65c0247fbd0a05))
+
+
+### Bug Fixes
+
+* **admin:** keep short wrapping segment options in one row ([f60878c](https://github.com/midhey/averra-cms/commit/f60878c8033ad4495b1715c8e07d1d20c7da9454))
+* **learn:** align course covers in my courses ([388ce48](https://github.com/midhey/averra-cms/commit/388ce48f58b1350e7db5cad85e9f589688391f6c))
+* **learn:** keep reference index cards at card width ([09cf055](https://github.com/midhey/averra-cms/commit/09cf0554a17a6eb1eee3144542456bf94c69e129))
+* **learn:** vocabulary listen buttons use the cabinet master button ([514635a](https://github.com/midhey/averra-cms/commit/514635af15987d2ed31fe817c90a489078843d3d))
+
 ## [0.13.0](https://github.com/midhey/averra-cms/compare/v0.12.0...v0.13.0) (2026-12-07)
 
 
