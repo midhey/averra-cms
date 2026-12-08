@@ -1,4 +1,4 @@
-import { ListenButton } from '@averra/blocks/learn-player'
+import { LearnPlayerUi, ListenButton } from '@averra/blocks/learn-player'
 import { countRu, learnAudioLanguage } from '@averra/schema'
 import { useQuery } from '@tanstack/react-query'
 import { useCallback, useEffect, useRef, useState } from 'react'
@@ -7,6 +7,7 @@ import { CardStack } from '../ui/CardStack'
 import { Disclosure } from '../ui/Disclosure'
 import { FloatingInput, TextInput } from '../ui/Field'
 import { FilterChips } from '../ui/FilterChips'
+import { HandNote } from '../ui/HandNote'
 import { PaperSheet } from '../ui/PaperSheet'
 import { Tape } from '../ui/Tape'
 import { useMediaQuery } from '../ui/use-media-query'
@@ -15,9 +16,9 @@ import { CabinetHeading } from './CabinetHeading'
 import cabinet from './cabinet.module.scss'
 import { dayKey, displayDate } from './dates'
 import { StudentDataSkeleton } from './LearnSkeleton'
+import { lessonNotebook } from './LessonNotebook'
 import { LearnLink } from './navigation'
 import { restoreWord, withoutWord, withWord } from './progress'
-import { SiteScale } from './SiteScale'
 import { dueQueue } from './srs'
 import type { SrsCard } from './state-schema'
 import { studentStore, useStudent } from './student-store'
@@ -121,6 +122,7 @@ export function VocabPage({ reviewing }: { reviewing: boolean }) {
           )
         }
       >
+        <HandNote>Слова из уроков возвращаются сами</HandNote>
         <h1 ref={title} tabIndex={-1}>
           Мой словарь
         </h1>
@@ -277,7 +279,7 @@ function WordRow({
         )}
       </p>
       <div className={styles.wordActions}>
-        <SiteScale>
+        <LearnPlayerUi value={lessonNotebook}>
           <ListenButton
             text={card.word}
             language={learnAudioLanguage}
@@ -285,7 +287,7 @@ function WordRow({
             accessibleLabel={`Прослушать ${card.word}`}
             compact
           />
-        </SiteScale>
+        </LearnPlayerUi>
         <IconButton
           variant="secondary"
           label={`Удалить ${card.word}`}

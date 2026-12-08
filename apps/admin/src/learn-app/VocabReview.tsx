@@ -1,4 +1,4 @@
-import { ListenButton } from '@averra/blocks/learn-player'
+import { LearnPlayerUi, ListenButton } from '@averra/blocks/learn-player'
 import { countRu, learnAudioLanguage } from '@averra/schema'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Button, buttonClassName } from '../ui/Button'
@@ -12,9 +12,9 @@ import { Tape } from '../ui/Tape'
 import { useCabinetAchievements } from './api'
 import cabinet from './cabinet.module.scss'
 import { dayKey } from './dates'
+import { lessonNotebook } from './LessonNotebook'
 import { LearnLink } from './navigation'
 import { reviewWord } from './progress'
-import { SiteScale } from './SiteScale'
 import { GRADES, type Grade, reviewInterval } from './srs'
 import type { SrsCard } from './state-schema'
 import { studentStore, useStudent } from './student-store'
@@ -196,7 +196,7 @@ function FlashCard({
           </h1>
           {(!reverse || revealed) && card.ipa && <p className={cabinet.muted}>{card.ipa}</p>}
           {(!reverse || revealed) && (
-            <SiteScale>
+            <LearnPlayerUi value={lessonNotebook}>
               <ListenButton
                 text={card.word}
                 language={learnAudioLanguage}
@@ -204,7 +204,7 @@ function FlashCard({
                 compact
                 accessibleLabel={`Прослушать ${card.word}`}
               />
-            </SiteScale>
+            </LearnPlayerUi>
           )}
           {revealed ? (
             <div className={styles.answer} ref={answer} tabIndex={-1}>

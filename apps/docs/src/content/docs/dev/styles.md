@@ -231,9 +231,10 @@ sidebar:
   `--font-body` → `--font-sans`, рукописный — `--font-hand`. Предпросмотр в админке ставит
   `data-learn-theme` на свой блок.
 - **Блоки сайта внутри кабинета** (плеер урока, упражнения, `ListenButton` из `@averra/blocks`)
-  остаются на шкале сайта: обёртка `SiteScale` (`data-site-scale`, `display: contents`), на ней
-  `learnThemeCss` объявляет `themeScales`. Предпросмотр урока в админке ставит `data-site-scale` на свой
-  блок.
+  получают мастер-компоненты кабинета через контекст `LearnPlayerUi` (набор `lessonNotebook` из
+  `apps/admin/src/learn-app/LessonNotebook.tsx`) и живут на шкале кита. Без контекста — на сайте и в
+  предпросмотре урока — плеер рисует свои кнопки на шкале сайта: предпросмотр ставит
+  `data-site-scale` на свой блок, на нём `learnThemeCss` объявляет `themeScales`.
 - **Справочник** получает тот же CSS строкой: `packages/ui/src/learn-server.scss` собирается в
   `apps/api/src/modules/learn/reference-kit-css.ts` командой
   `pnpm --filter @averra/ui build:learn-css`. Руками файл не правят — тест `@averra/ui` сверяет строку

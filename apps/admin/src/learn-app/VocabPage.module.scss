@@ -198,13 +198,6 @@
   align-items: center;
   gap: var(--space-1);
 
-  // «Прослушать» из блоков сайта выровнен по размеру кнопки «Удалить» кабинета
-  button {
-    min-inline-size: var(--size-control);
-    min-block-size: var(--size-control);
-    border-radius: var(--radius-control);
-  }
-
   @include ui.breakpoint-down(small) {
     grid-row: 1;
     grid-column: 2;

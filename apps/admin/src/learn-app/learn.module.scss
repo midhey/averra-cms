@@ -1360,6 +1360,3 @@
   font-size: var(--font-size-headline);
   font-weight: var(--font-heading-weight);
 }
-
-// Обёртка блоков сайта (SiteScale): несёт шкалу сайта, своей коробки не создаёт
-.siteScale { display: contents; }
