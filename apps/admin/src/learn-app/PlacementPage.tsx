@@ -1,10 +1,4 @@
-import {
-  ExerciseCard,
-  ExerciseChoices,
-  ExerciseSubmit,
-  LearnAudioContext,
-  ListenButton,
-} from '@averra/blocks/learn-player'
+import { ExerciseChoices, LearnAudioContext, ListenButton } from '@averra/blocks/learn-player'
 import {
   countRu,
   LearnLevel,
@@ -14,7 +8,14 @@ import {
 } from '@averra/schema'
 import { useQuery } from '@tanstack/react-query'
 import { useEffect, useId, useRef, useState } from 'react'
+import { Button, IconButton } from '../ui/Button'
+import { Card, cardClassName } from '../ui/Card'
+import { FolderCard } from '../ui/FolderCard'
 import { Icon } from '../ui/Icon'
+import { PaperSheet } from '../ui/PaperSheet'
+import { SegmentedProgress } from '../ui/SegmentedProgress'
+import { Tape } from '../ui/Tape'
+import { textLinkClassName } from '../ui/TextLink'
 import { LearnVersionError, learnQueries, useCabinetAchievements } from './api'
 import { useCourse } from './CoursePage'
 import { dayKey, displayDate } from './dates'
@@ -22,12 +23,7 @@ import { LearnSkeleton } from './LearnSkeleton'
 import styles from './learn.module.scss'
 import { LearnLink } from './navigation'
 import { PlacementResultView } from './PlacementResultView'
-import {
-  PlacementLevelBar,
-  PlacementLevelScale,
-  PlacementSkillIcon,
-  placementCourseLevels,
-} from './PlacementScale'
+import { PlacementLevelScale, PlacementSkillIcon, placementCourseLevels } from './PlacementScale'
 import {
   nextQuestion,
   type PlacementPart,
@@ -38,7 +34,6 @@ import {
 } from './placement'
 import page from './placement.module.scss'
 import { courseProgress, savePlacement } from './progress'
-import { SiteScale } from './SiteScale'
 import type { PlacementResult } from './state-schema'
 import student from './student.module.scss'
 import { studentStore, useStudent } from './student-store'
@@ -123,30 +118,50 @@ function PlacementTest({ bank }: { bank: LearnPlacementBank }) {
   if (session && part) {
     const { parts, partIndex, question, answers } = session
     const next = parts[partIndex + 1]
+    const index = answers.filter(({ question }) => question.skill === part.skill).length
     return (
-      <div className={styles.stack} data-learn-reload-deferred="">
-        <button className={page.quit} type="button" onClick={() => setSession(undefined)}>
-          <Icon name="close" />
-          Прервать тест
-        </button>
-        <PartProgress session={session} />
-        {question ? (
-          <QuestionView
-            key={question.id}
-            question={question}
-            index={answers.filter(({ question }) => question.skill === part.skill).length}
-            onAnswer={respond}
-          />
-        ) : (
-          next && (
-            <PartBreak
-              completed={part}
-              next={next}
-              number={partIndex + 2}
-              onContinue={() => beginPart(parts, partIndex + 1, answers)}
+      <div data-placement-session="" data-learn-reload-deferred="">
+        <header className={page.sessionHeader}>
+          <div className={page.sessionInner}>
+            <IconButton
+              icon="close"
+              label="Прервать тест"
+              variant="secondary"
+              onClick={() => setSession(undefined)}
             />
-          )
-        )}
+            <div className={page.sessionTitle}>
+              <strong>Тест уровня</strong>
+              <p>
+                Часть {partIndex + 1} из {parts.length} · {learnPlacementSkillLabels[part.skill]}
+                {question && ` · Вопрос ${index + 1} из ${partLength(part).max}`}
+              </p>
+            </div>
+            <SegmentedProgress
+              className={page.sessionProgress}
+              label="Части теста"
+              segments={parts.map(({ skill }) => learnPlacementSkillLabels[skill])}
+              current={question ? partIndex : -1}
+              completed={parts.map(
+                (_, index) => index < partIndex || (index === partIndex && !question),
+              )}
+              showLabels
+            />
+          </div>
+        </header>
+        <div className={page.sessionBody}>
+          {question ? (
+            <QuestionView key={question.id} question={question} onAnswer={respond} />
+          ) : (
+            next && (
+              <PartBreak
+                completed={part}
+                next={next}
+                number={partIndex + 2}
+                onContinue={() => beginPart(parts, partIndex + 1, answers)}
+              />
+            )
+          )}
+        </div>
       </div>
     )
   }
@@ -181,45 +196,98 @@ function PlacementIntro({ bank, start }: { bank: LearnPlacementBank; start: () =
   const exampleLevel =
     levels.find((level) => examples.some((part) => part.level === level)) ?? lowest
   return (
-    <div className={page.screen}>
-      <section className={page.intro} aria-labelledby="learn-test-title">
-        <div className={page.introLead}>
+    <section className={page.intro} aria-labelledby="learn-test-title">
+      <div className={page.introLead}>
+        <header className={page.introHeading}>
           <p className={student.eyebrow}>
             {course.title} · {lowest === highest ? lowest : `${lowest}–${highest}`}
           </p>
           <h1 id="learn-test-title" ref={heading} tabIndex={-1}>
-            Тест уровня
+            Тест <span>уровня</span>
           </h1>
           <p className={page.description}>
             Ответь на вопросы, чтобы узнать свой уровень и увидеть результат по каждой части.
           </p>
-          <dl className={page.facts}>
-            <div>
-              <dt>Вопросов</dt>
-              <dd>{total.min === total.max ? total.min : `${total.min}–${total.max}`}</dd>
-            </div>
-            <div>
-              <dt>Время</dt>
-              <dd id="learn-test-duration">Около {duration(total.min, total.max)}</dd>
-            </div>
-            <div>
-              <dt>Нужно</dt>
-              <dd>{bank.some(({ audio }) => audio) ? 'Наушники или колонки' : 'Браузер'}</dd>
-            </div>
-          </dl>
-          <div className={styles.row}>
-            <button
-              className={`${styles.primary} ${page.start}`}
-              type="button"
-              aria-describedby="learn-test-duration"
-              onClick={start}
-            >
-              Начать тест <Icon name="arrow-right" />
-            </button>
-            <span className={student.note}>Можно без регистрации</span>
+        </header>
+        <section className={page.introParts} aria-labelledby="learn-test-parts">
+          <h2 id="learn-test-parts" className={student.eyebrow}>
+            {countRu(parts.length, ['часть', 'части', 'частей'])} теста
+          </h2>
+          <div className={page.folders}>
+            {parts.map((part, index) => (
+              <FolderCard
+                key={part.skill}
+                label={learnPlacementSkillLabels[part.skill]}
+                value={<PlacementSkillIcon skill={part.skill} />}
+                note={questionCount(partLength(part))}
+                tone={partTones[index]}
+                tilt={index % 2 ? 'right' : 'left'}
+              />
+            ))}
           </div>
-        </div>
-        <figure className={student.card} aria-label="Пример результата">
+        </section>
+        <PaperSheet
+          as="section"
+          numbered
+          className={page.instructions}
+          aria-labelledby="learn-test-steps"
+        >
+          <Tape position="top-right" />
+          <h2 id="learn-test-steps" className={student.eyebrow}>
+            Как проходит тест
+          </h2>
+          <ol>
+            <li>
+              <strong>Ответь или пропусти.</strong> Если не знаешь ответ, нажми «Не знаю». Пропуск
+              учитывается как неверный ответ.
+            </li>
+            <li>
+              <strong>Сложность подстроится.</strong> По твоим ответам кабинет выбирает следующий
+              вопрос из банка этой части.
+            </li>
+            <li>
+              <strong>Пройди тест до конца.</strong> При обновлении страницы ответы текущей попытки
+              сбрасываются.
+            </li>
+          </ol>
+        </PaperSheet>
+      </div>
+      <aside className={page.introAside} aria-label="Начало теста">
+        <PaperSheet rule="plain" className={page.startCard}>
+          <Tape />
+          <dl className={page.facts}>
+            <dt>Вопросов</dt>
+            <dd>{total.min === total.max ? total.min : `${total.min}–${total.max}`}</dd>
+            <dt>Время</dt>
+            <dd id="learn-test-duration">Около {duration(total.min, total.max)}</dd>
+            <dt>Нужно</dt>
+            <dd>{bank.some(({ audio }) => audio) ? 'Наушники или колонки' : 'Браузер'}</dd>
+          </dl>
+          <p className={page.noAccount}>
+            <Icon name="check" /> Можно без регистрации
+          </p>
+          <Button
+            variant="primary"
+            size="large"
+            aria-describedby="learn-test-duration"
+            onClick={start}
+          >
+            Начать тест <Icon name="arrow-right" />
+          </Button>
+          {previous && (
+            <div className={page.previous}>
+              <p className={student.note}>Тест пройден {displayDate(previous.takenAt)}</p>
+              <LearnLink
+                className={textLinkClassName({ variant: 'action' })}
+                to="/courses/$slug/test/result"
+                params={{ slug: course.slug }}
+              >
+                Последний результат · {previous.level} <Icon name="arrow-right" />
+              </LearnLink>
+            </div>
+          )}
+        </PaperSheet>
+        <figure className={cardClassName()} aria-label="Пример результата">
           <figcaption className={student.sectionHead}>
             <span className={student.eyebrow}>Пример результата</span>
             <strong className={page.exampleLevel}>{exampleLevel}</strong>
@@ -232,74 +300,18 @@ function PlacementIntro({ bank, start }: { bank: LearnPlacementBank; start: () =
                 <span className={page.skillName}>
                   <PlacementSkillIcon skill={skill} /> {learnPlacementSkillLabels[skill]}
                 </span>
-                <PlacementLevelBar levels={levels} level={level} />
+                <PlacementLevelScale levels={levels} level={level} compact />
                 <strong className={page.skillLevel}>{level}</strong>
               </li>
             ))}
           </ul>
         </figure>
-      </section>
-
-      {previous && (
-        <div className={`${student.card} ${page.previous}`}>
-          <p className={student.note}>Тест пройден {displayDate(previous.takenAt)}.</p>
-          <LearnLink
-            className={styles.button}
-            to="/courses/$slug/test/result"
-            params={{ slug: course.slug }}
-          >
-            Последний результат · {previous.level} <Icon name="arrow-right" />
-          </LearnLink>
-        </div>
-      )}
-
-      <section className={student.section} aria-labelledby="learn-test-steps">
-        <h2 id="learn-test-steps">Как проходит тест</h2>
-        {/* biome-ignore lint/a11y/noRedundantRoles: Safari без маркеров теряет семантику списка */}
-        <ul className={page.steps} role="list">
-          <li>
-            <h3>Ответь или пропусти</h3>
-            <p>Если не знаешь ответ, нажми «Не знаю». Пропуск учитывается как неверный ответ.</p>
-          </li>
-          <li>
-            <h3>Сложность подстроится</h3>
-            <p>По твоим ответам кабинет выбирает следующий вопрос из банка этой части.</p>
-          </li>
-          <li>
-            <h3>Пройди тест до конца</h3>
-            <p>При обновлении страницы ответы текущей попытки сбрасываются.</p>
-          </li>
-        </ul>
-      </section>
-    </div>
+      </aside>
+    </section>
   )
 }
 
-function PartProgress({ session: { parts, partIndex, question, answers } }: { session: Session }) {
-  return (
-    // biome-ignore lint/a11y/noRedundantRoles: Safari без маркеров теряет семантику списка
-    <ol className={page.segments} aria-label="Части теста" role="list">
-      {parts.map((part, index) => {
-        const name = learnPlacementSkillLabels[part.skill]
-        const count = answers.filter(({ question }) => question.skill === part.skill).length
-        const active = index === partIndex && Boolean(question)
-        const done = index < partIndex || (index === partIndex && !question)
-        const maximum = partLength(part).max
-        return (
-          <li key={part.skill} aria-current={active ? 'step' : undefined}>
-            <div className={page.segmentLabel}>
-              <strong>{name}</strong>
-              <span>{done ? 'Готово' : active ? `${count} из ${maximum}` : 'Дальше'}</span>
-            </div>
-            <div className={`${styles.meter} ${page.segmentMeter}`}>
-              <progress value={count} max={done ? count : maximum} aria-label={name} />
-            </div>
-          </li>
-        )
-      })}
-    </ol>
-  )
-}
+const partTones = [1, 2, 3, 4] as const
 
 function PartBreak({
   completed,
@@ -316,7 +328,7 @@ function PartBreak({
   useEffect(() => heading.current?.focus(), [])
   const length = partLength(next)
   return (
-    <section className={student.card}>
+    <Card as="section">
       <h1 ref={heading} tabIndex={-1}>
         Часть «{learnPlacementSkillLabels[completed.skill]}» завершена
       </h1>
@@ -326,20 +338,18 @@ function PartBreak({
         {duration(length.max)}.
       </p>
       <p className={styles.muted}>Уровень по каждой части появится в конце теста.</p>
-      <button type="button" className={styles.primary} onClick={onContinue}>
+      <Button variant="primary" className={page.continue} onClick={onContinue}>
         Начать часть {number}
-      </button>
-    </section>
+      </Button>
+    </Card>
   )
 }
 
 function QuestionView({
   question,
-  index,
   onAnswer,
 }: {
   question: Question
-  index: number
   onAnswer: (chosen: number | null) => void
 }) {
   const [choice, setChoice] = useState<number | null>(null)
@@ -367,52 +377,111 @@ function QuestionView({
   }, [question.options.length])
 
   return (
-    <SiteScale>
-      <ExerciseCard data-study="" aria-labelledby={titleId}>
-        <header className={page.questionHead}>
-          <p className={student.label}>Вопрос {index + 1}</p>
-          <h1 ref={heading} id={titleId} tabIndex={-1}>
-            {question.audio
-              ? 'Прослушай и ответь'
-              : question.passage
-                ? 'Прочитай и ответь'
-                : 'Выбери ответ'}
-          </h1>
-        </header>
-        {question.passage && (
-          <div className={page.passage} lang="en">
-            {question.passage}
+    <section className={page.question} aria-labelledby={titleId}>
+      <header className={page.questionHead}>
+        <h1 ref={heading} id={titleId} tabIndex={-1}>
+          {question.audio
+            ? 'Прослушай и ответь'
+            : question.passage
+              ? 'Прочитай и ответь'
+              : 'Выбери ответ'}
+        </h1>
+      </header>
+      {(question.passage || question.audio) && (
+        <div className={page.questionMaterial}>
+          {question.passage && (
+            <PaperSheet margin className={page.passage} lang="en">
+              {question.passage}
+            </PaperSheet>
+          )}
+          {question.audio && <PlacementAudio text={question.audio} />}
+        </div>
+      )}
+      <form
+        className={page.questionForm}
+        onSubmit={(event) => {
+          event.preventDefault()
+          if (choice !== null) onAnswer(choice)
+        }}
+      >
+        <ExerciseChoices
+          ref={options}
+          className={page.questionChoices}
+          prompt={question.prompt}
+          options={question.options}
+          value={choice}
+          onPick={setChoice}
+          language="en"
+          shortcuts
+          letters
+        />
+        <div className={page.questionActions}>
+          <Button size="large" onClick={() => onAnswer(null)}>
+            Не знаю
+          </Button>
+          <Button type="submit" variant="primary" size="large" disabled={choice === null}>
+            Ответить <Icon name="arrow-right" />
+          </Button>
+        </div>
+        <span className={student.note}>
+          Можно выбрать ответ цифрами 1–{question.options.length}
+        </span>
+      </form>
+    </section>
+  )
+}
+
+const wave = [10, 18, 31, 22, 15, 27, 39, 27, 33, 18, 23, 34, 40, 24, 18, 28, 36, 23, 15, 9]
+
+function PlacementAudio({ text }: { text: string }) {
+  return (
+    <PaperSheet className={page.audio} margin>
+      <Tape />
+      <h2>
+        <Icon name="headphones" /> Запись
+      </h2>
+      <ListenButton
+        text={text}
+        language={learnAudioLanguage}
+        renderPlayer={({ label, playing, duration, toggle }) => (
+          <div className={page.audioPlayer}>
+            <Button
+              variant="primary"
+              icon={playing ? 'stop' : 'play'}
+              size="large"
+              className={page.audioButton}
+              aria-label={label}
+              onClick={toggle}
+            />
+            <svg
+              width="200"
+              height="44"
+              viewBox="0 0 200 44"
+              preserveAspectRatio="none"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="4"
+              strokeLinecap="round"
+              aria-hidden="true"
+            >
+              {wave.map((height, index) => {
+                const x = index * 10 + 5
+                return <path key={x} d={`M${x} ${22 - height / 2}v${height}`} />
+              })}
+            </svg>
+            {duration !== undefined && (
+              <span>
+                <span className="visually-hidden">Длительность записи </span>
+                {Math.floor(duration / 60)}:{String(Math.floor(duration % 60)).padStart(2, '0')}
+              </span>
+            )}
           </div>
         )}
-        {question.audio && <ListenButton text={question.audio} language={learnAudioLanguage} />}
-        <form
-          className={page.questionForm}
-          onSubmit={(event) => {
-            event.preventDefault()
-            if (choice !== null) onAnswer(choice)
-          }}
-        >
-          <ExerciseChoices
-            ref={options}
-            prompt={question.prompt}
-            options={question.options}
-            value={choice}
-            onPick={setChoice}
-            language="en"
-            shortcuts
-          />
-          <div className={styles.row}>
-            <ExerciseSubmit disabled={choice === null}>Ответить</ExerciseSubmit>
-            <button type="button" onClick={() => onAnswer(null)}>
-              Не знаю
-            </button>
-            <span className={student.note}>
-              Можно выбрать ответ цифрами 1–{question.options.length}
-            </span>
-          </div>
-        </form>
-      </ExerciseCard>
-    </SiteScale>
+      />
+      <p className={student.note}>
+        Можно слушать сколько угодно раз. Текст записи покажем в разборе после теста.
+      </p>
+    </PaperSheet>
   )
 }
 
@@ -426,7 +495,11 @@ export function PlacementResultPage() {
       <section className={styles.panel}>
         <h1>Результата пока нет</h1>
         {course.hasPlacement && (
-          <LearnLink to="/courses/$slug/test" params={{ slug: course.slug }}>
+          <LearnLink
+            to="/courses/$slug/test"
+            params={{ slug: course.slug }}
+            className={textLinkClassName({ variant: 'action' })}
+          >
             Пройти тест уровня
           </LearnLink>
         )}

@@ -126,8 +126,10 @@ it(
     expect(intro.getByText('Можно без регистрации')).toBeTruthy()
     const preview = within(intro.getByRole('figure', { name: 'Пример результата' }))
     const scale = within(preview.getByRole('list', { name: 'Шкала уровней' }))
-    expect(scale.getAllByRole('listitem').map((level) => level.textContent)).toEqual(['A1', 'B2'])
-    expect(scale.getByText('A1').getAttribute('aria-current')).toBe('true')
+    expect(scale.getAllByRole('listitem').map((level) => level.textContent?.split(',')[0])).toEqual(
+      ['A1', 'B2'],
+    )
+    expect(scale.getByText('A1').closest('li')?.getAttribute('aria-current')).toBe('step')
     expect(preview.getByText('Аудирование').querySelector('svg')?.getAttribute('stroke')).toBe(
       'currentColor',
     )
@@ -148,10 +150,11 @@ it(
     expect(screen.queryByText('Наушники или колонки')).toBeNull()
     await user.click(start)
     const progress = within(screen.getByRole('list', { name: 'Части теста' }))
-    const grammarProgress = progress.getByRole('progressbar', { name: 'Грамматика' })
-    expect(grammarProgress.getAttribute('value')).toBe('0')
-    expect(progress.getByRole('progressbar', { name: 'Лексика' })).toBeTruthy()
-    expect(progress.queryByRole('progressbar', { name: 'Чтение' })).toBeNull()
+    const grammarProgress = progress.getByText('Грамматика').closest('li')
+    expect(grammarProgress?.getAttribute('aria-current')).toBe('step')
+    expect(progress.getByText('Лексика').closest('li')?.getAttribute('data-state')).toBe('ahead')
+    expect(progress.queryByText('Чтение')).toBeNull()
+    expect(screen.getByText(/Вопрос 1 из 2/)).toBeTruthy()
 
     for (let index = 0; index < 2; index++) {
       expect(screen.getByRole('button', { name: 'Ответить' })).toHaveProperty('disabled', true)
@@ -159,7 +162,7 @@ it(
       expect(screen.getByRole('radio', { name: 'has', checked: true })).toBe(document.activeElement)
       await user.click(screen.getByRole('button', { name: 'Ответить' }))
     }
-    expect(grammarProgress.getAttribute('value')).toBe('2')
+    expect(grammarProgress?.getAttribute('data-state')).toBe('done')
     expect(screen.getByRole('heading', { name: 'Часть «Грамматика» завершена' })).toBe(
       document.activeElement,
     )
@@ -169,14 +172,14 @@ it(
     expect(saved()).toBe(before)
 
     await user.click(screen.getByRole('button', { name: 'Начать часть 2' }))
-    expect(screen.getByText('Вопрос 1')).toBeTruthy()
+    expect(screen.getByText(/Вопрос 1 из 2/)).toBeTruthy()
     await user.keyboard('4')
     expect(screen.queryByRole('radio', { checked: true })).toBeNull()
     await user.click(screen.getByRole('button', { name: 'Не знаю' }))
     await user.click(screen.getByRole('button', { name: 'Не знаю' }))
     expect(screen.getByRole('heading', { name: 'Твой уровень — A1' })).toBe(document.activeElement)
     const scale = within(screen.getByRole('list', { name: 'Шкала уровней' }))
-    expect(scale.getByText('A1').getAttribute('aria-current')).toBe('true')
+    expect(scale.getByText('A1').closest('li')?.getAttribute('aria-current')).toBe('step')
     expect(screen.getByText(/Общий уровень — по более слабой части/)).toBeTruthy()
     const good = within(screen.getByRole('region', { name: 'Грамматика' }))
     const weak = within(screen.getByRole('region', { name: 'Лексика' }))
@@ -188,7 +191,9 @@ it(
     expect(screen.getAllByText('Эта часть слабее — начни с неё')).toHaveLength(1)
     await user.click(screen.getByText('Разбор ответов'))
     expect(
-      screen.getAllByRole('heading', { level: 3 }).map((heading) => heading.textContent),
+      within(screen.getByRole('region', { name: 'Ответы по частям' }))
+        .getAllByRole('heading', { level: 3 })
+        .map((heading) => heading.textContent),
     ).toEqual(['Грамматика', 'Лексика'])
     expect(screen.getAllByText('Пропущено')).toHaveLength(2)
     expect(saved()).toContain('"skills":{"grammar":"B1","vocabulary":"A1"}')
@@ -220,8 +225,8 @@ it('сбрасывает незавершённую попытку и сохра
   await user.click(screen.getByRole('link', { name: 'Последний результат · B2' }))
   expect(await screen.findByRole('heading', { name: 'Твой уровень — B2' })).toBeTruthy()
   const scale = within(screen.getByRole('list', { name: 'Шкала уровней' }))
-  expect(scale.getByText('B2').getAttribute('aria-current')).toBe('true')
-  expect(scale.getAllByRole('listitem').map((level) => level.textContent)).toEqual([
+  expect(scale.getByText('B2').closest('li')?.getAttribute('aria-current')).toBe('step')
+  expect(scale.getAllByRole('listitem').map((level) => level.textContent?.split(',')[0])).toEqual([
     'A1',
     'B1',
     'B2',

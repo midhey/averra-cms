@@ -1,6 +1,9 @@
 import { LearnLevel, type LearnPlacementBank } from '@averra/schema'
 import { Icon, type IconName } from '../ui/Icon'
+import { LevelRoad } from '../ui/LevelRoad'
+import { levelAt } from '../ui/notebook'
 import type { CourseOutline } from './api'
+import { levelIndex } from './placement'
 import page from './placement.module.scss'
 import { isLevel } from './progress'
 
@@ -24,29 +27,23 @@ export function PlacementSkillIcon({ skill }: { skill: Skill }) {
   return <Icon className={page.skillIcon} name={icons[skill] ?? 'pages'} size={22} />
 }
 
-export function PlacementLevelScale({ levels, level }: { levels: readonly Level[]; level: Level }) {
-  const current = levels.indexOf(level)
+export function PlacementLevelScale({
+  levels,
+  level,
+  compact = false,
+}: {
+  levels: readonly Level[]
+  level: Level
+  compact?: boolean
+}) {
   return (
-    // biome-ignore lint/a11y/noRedundantRoles: Safari без маркеров теряет семантику списка
-    <ol className={page.levelScale} aria-label="Шкала уровней" role="list">
-      {levels.map((step, index) => (
-        <li
-          key={step}
-          data-reached={index <= current || undefined}
-          aria-current={step === level ? 'true' : undefined}
-        >
-          {step}
-        </li>
-      ))}
-    </ol>
-  )
-}
-
-export function PlacementLevelBar({ levels, level }: { levels: readonly Level[]; level: Level }) {
-  const share = (levels.indexOf(level) + 1) / levels.length
-  return (
-    <span className={page.levelBar} aria-hidden="true">
-      <span style={{ inlineSize: `${share * 100}%` }} />
-    </span>
+    <div className={compact ? page.levelBar : page.levelScale} aria-hidden={compact || undefined}>
+      <LevelRoad
+        label="Шкала уровней"
+        items={levels.map((item) => ({ code: item, level: levelAt(levelIndex(item)) }))}
+        current={levels.indexOf(level)}
+        variant={compact ? 'compact' : 'scale'}
+      />
+    </div>
   )
 }
