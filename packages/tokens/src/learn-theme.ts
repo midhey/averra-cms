@@ -1,9 +1,8 @@
 import { contrastRatio, mixColors, relativeLuminance, type Theme } from '@averra/schema'
-import { themeScales, themeToCss } from './index'
+import { themeScales, themeVariables } from './index'
 
-// До ответа сайта сохраняем размеры кабинета и используем нейтральные цвета устройства.
+// До ответа сайта используем нейтральные цвета устройства. Шкалы у кабинета свои (@averra/ui)
 const neutral = {
-  ...themeScales,
   'color-scheme': 'light dark',
   '--color-background': 'Canvas',
   '--color-surface': 'Canvas',
@@ -16,6 +15,8 @@ const neutral = {
   '--color-background-hover': 'color-mix(in srgb, var(--color-text) 10%, var(--color-background))',
   '--color-border': 'color-mix(in srgb, var(--color-text) 25%, var(--color-background))',
   '--color-focus': 'var(--color-text)',
+  '--color-backdrop': 'color-mix(in srgb, var(--color-text) 60%, transparent)',
+  '--accent-link-line': 'var(--color-text)',
   '--font-body': 'system-ui, sans-serif',
   '--font-heading': 'var(--font-body)',
   '--font-heading-weight': '700',
@@ -30,11 +31,26 @@ function cssRules(selector: string, rules: Record<string, string>) {
     .join(';')}}`
 }
 
-export const learnNeutralCss = cssRules(':root', neutral)
+/**
+ * Шкала сайта (--space-6 = 1,5 rem, --text-*, --container) у кабинета расходится со шкалой
+ * frontend-kit (--space-6 = 2 rem): кабинет живёт на шкале кита, а блоки сайта внутри него (плеер
+ * урока, упражнения) — на своей. Обёртка таких блоков помечена data-site-scale
+ */
+const siteScale = (selector: string) =>
+  cssRules(`${selector}[data-site-scale],${selector} [data-site-scale]`, themeScales)
+
+/**
+ * Корень кабинета и справочника. Токены кита (@averra/ui/learn) объявлены на :root и в разработке
+ * встают в <head> позже темы: селектор с атрибутом сильнее, и тема сайта перекрывает значения
+ * кита по умолчанию (--color-background, color-scheme) независимо от порядка стилей
+ */
+export const learnRoot = ':root[data-learn-theme]'
+
+export const learnNeutralCss = cssRules(learnRoot, neutral) + siteScale(learnRoot)
 
 export const learnBrowserColor = (theme: Theme) => theme.colors[theme.browserColor ?? 'background']
 
-export function learnThemeCss(theme: Theme, selector = ':root') {
+export function learnThemeCss(theme: Theme, selector = learnRoot) {
   const { accent, background, muted, surface, text } = theme.colors
   const focus = theme.focus ?? accent
   const tint = mixColors(accent, surface, 0.1)
@@ -63,5 +79,5 @@ export function learnThemeCss(theme: Theme, selector = ':root') {
     '--learn-wash': wash,
     '--learn-note-style': theme.fonts.accent ? 'normal' : 'italic',
   }
-  return themeToCss(theme).replace(':root', selector) + cssRules(selector, rules)
+  return cssRules(selector, { ...themeVariables(theme), ...rules }) + siteScale(selector)
 }

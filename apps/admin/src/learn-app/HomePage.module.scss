@@ -4,7 +4,7 @@
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   min-inline-size: 0;
-  gap: clamp(var(--space-6), 4vw, var(--space-16));
+  gap: clamp(var(--space-5), 4vw, var(--space-8));
 }
 
 .container, .contentWidth {
@@ -14,8 +14,8 @@
 
 .container {
   display: grid;
-  gap: clamp(var(--space-6), 4vw, var(--space-12));
-  padding-block: clamp(var(--space-6), 4vw, var(--space-12));
+  gap: clamp(var(--space-5), 4vw, var(--space-7));
+  padding-block: clamp(var(--space-5), 4vw, var(--space-7));
 }
 
 .welcome {
@@ -37,16 +37,16 @@
 .welcomeCopy {
   display: grid;
   min-inline-size: 0;
-  gap: var(--space-6);
+  gap: var(--space-5);
 }
 
 .facts {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--space-2) var(--space-6);
+  gap: var(--space-2) var(--space-5);
   padding: 0;
-  color: var(--color-muted);
-  font-size: var(--text-sm);
+  color: var(--color-text-muted);
+  font-size: var(--font-size-caption);
   list-style: none;
 
   li {
@@ -57,7 +57,7 @@
 
   svg {
     flex: none;
-    color: var(--learn-accent-ink);
+    color: var(--color-action);
   }
 }
 
@@ -65,14 +65,14 @@
   display: grid;
   min-inline-size: 0;
   border: 1px solid var(--color-border);
-  border-radius: var(--radius);
+  border-radius: var(--radius-card);
   background: var(--color-surface);
 
   figcaption {
     padding: var(--space-3) var(--space-4);
     border-block-end: 1px solid var(--color-border);
-    color: var(--color-muted);
-    font-size: var(--text-sm);
+    color: var(--color-text-muted);
+    font-size: var(--font-size-caption);
     font-weight: 650;
   }
 
@@ -83,7 +83,7 @@
   box-shadow: 0 1rem 2rem color-mix(in srgb, var(--color-text) 14%, transparent);
 
   figcaption {
-    border-block-end: 2px solid color-mix(in srgb, var(--color-accent) 54%, var(--color-border));
+    border-block-end: 2px solid color-mix(in srgb, var(--color-primary) 54%, var(--color-border));
   }
 
   > section {
@@ -100,7 +100,7 @@
 .returning {
   --home-title-size: clamp(2.125rem, 4vw, 3.75rem);
 
-  gap: var(--space-6);
+  gap: var(--space-5);
 }
 
 .returningHead {
@@ -114,15 +114,15 @@
 .level {
   padding: var(--space-2) var(--space-3);
   border: 1px solid var(--color-border);
-  border-radius: var(--radius);
+  border-radius: var(--radius-card);
   background: var(--color-surface);
-  font-size: var(--text-sm);
+  font-size: var(--font-size-caption);
 
   strong {
     margin-inline-end: var(--space-1);
-    color: var(--learn-accent-ink);
+    color: var(--color-action);
     font-family: var(--font-heading);
-    font-size: var(--text-xl);
+    font-size: var(--font-size-title);
   }
 }
 
@@ -137,9 +137,9 @@
 .today {
   min-inline-size: 0;
   justify-items: start;
-  padding: clamp(var(--space-4), 2.5vw, var(--space-6));
+  padding: clamp(var(--space-4), 2.5vw, var(--space-5));
 
-  h2 { font-size: var(--text-xl); }
+  h2 { font-size: var(--font-size-title); }
 }
 
 .todayGoal {
@@ -148,12 +148,12 @@
   align-items: center;
   gap: var(--space-2) var(--space-3);
 
-  p { color: var(--color-muted); }
+  p { color: var(--color-text-muted); }
 
   .ring {
     inline-size: 5.75rem;
     block-size: 5.75rem;
-    color: var(--learn-accent-ink);
+    color: var(--color-action);
   }
 }
 
@@ -189,7 +189,7 @@
 
 .courseCard, .placementStrip, .toolTile {
   border: 1px solid var(--color-border);
-  border-radius: var(--radius);
+  border-radius: var(--radius-card);
   background: var(--color-surface);
 }
 
@@ -199,7 +199,7 @@
   min-inline-size: 0;
   overflow: hidden;
 
-  &:focus-within { border-color: var(--color-accent); }
+  &:focus-within { border-color: var(--color-primary); }
 }
 
 .courseCover {
@@ -208,13 +208,13 @@
   flex-direction: column;
   justify-content: space-between;
   gap: var(--space-3);
-  padding: clamp(var(--space-4), 1.5vw, var(--space-6));
+  padding: clamp(var(--space-4), 1.5vw, var(--space-5));
   color: var(--color-text);
-  background: var(--learn-wash);
+  background: var(--color-surface-accent);
 
   &[data-featured] {
-    color: var(--color-on-accent);
-    background: var(--color-accent);
+    color: var(--color-primary-text);
+    background: var(--color-primary);
   }
 }
 
@@ -236,13 +236,13 @@
   display: flex;
   flex-direction: column;
   gap: var(--space-3);
-  padding: clamp(var(--space-3), 1.65vw, var(--space-6));
+  padding: clamp(var(--space-3), 1.65vw, var(--space-5));
 
-  > h3 { font-size: clamp(var(--text-xl), 2vw, 1.75rem); }
+  > h3 { font-size: clamp(var(--font-size-title), 2vw, 1.75rem); }
 }
 
 .courseDescription {
-  color: var(--color-muted);
+  color: var(--color-text-muted);
   white-space: pre-line;
 }
 
@@ -251,13 +251,13 @@
   flex-wrap: wrap;
   gap: var(--space-2);
   padding: 0;
-  font-size: var(--text-sm);
+  font-size: var(--font-size-caption);
   list-style: none;
 
   li {
     padding: var(--space-1) var(--space-2);
     border-radius: var(--radius-control);
-    background: var(--learn-wash);
+    background: var(--color-surface-accent);
   }
 }
 
@@ -279,7 +279,7 @@
   color: var(--color-text);
   text-decoration: none;
 
-  &:hover { border-color: var(--color-accent); }
+  &:hover { border-color: var(--color-primary); }
 }
 
 .placementStrip {
@@ -295,7 +295,7 @@
   grid-column: 2;
   align-items: center;
   gap: var(--space-1);
-  color: var(--learn-accent-ink);
+  color: var(--color-action);
   font-weight: 700;
 
   @include ui.breakpoint(small) { grid-column: auto; }
@@ -305,7 +305,7 @@
   border-block: 1px solid var(--color-border);
 }
 
-.roadHead p, .roadTopics { color: var(--color-muted); }
+.roadHead p, .roadTopics { color: var(--color-text-muted); }
 
 .roadHead p { margin-block-start: var(--space-2); }
 
@@ -339,7 +339,7 @@ $road-circle-size: 3.25rem;
     inset-inline: calc($road-circle-size + var(--space-2)) var(--space-2);
 
     // Пунктир, а не волосок цвета рамки: на клетчатом фоне тонкая линия терялась
-    border-block-start: 2px dashed var(--color-muted);
+    border-block-start: 2px dashed var(--color-text-muted);
     content: "";
   }
 
@@ -361,17 +361,17 @@ $road-circle-size: 3.25rem;
   inline-size: $road-circle-size;
   block-size: $road-circle-size;
   place-items: center;
-  border: 1px solid var(--color-accent);
+  border: 1px solid var(--color-primary);
   border-radius: 50%;
-  color: var(--learn-accent-ink);
+  color: var(--color-action);
   background: var(--color-surface);
   font-family: var(--font-heading);
-  font-size: var(--text-xl);
+  font-size: var(--font-size-title);
   font-weight: 650;
 
   &[data-reached] {
-    color: var(--color-on-accent);
-    background: var(--color-accent);
+    color: var(--color-primary-text);
+    background: var(--color-primary);
   }
 }
 
@@ -379,12 +379,12 @@ $road-circle-size: 3.25rem;
   display: inline-flex;
   align-items: center;
   gap: var(--space-1);
-  color: var(--learn-accent-ink);
-  font-size: var(--text-sm);
+  color: var(--color-action);
+  font-size: var(--font-size-caption);
   font-weight: 700;
 }
 
-.roadTopics { font-size: var(--text-sm); }
+.roadTopics { font-size: var(--font-size-caption); }
 
 .roadLink {
   align-self: start;
@@ -405,18 +405,18 @@ $road-circle-size: 3.25rem;
   block-size: 2.75rem;
   place-items: center;
   border-radius: var(--radius-control);
-  color: var(--learn-accent-ink);
-  background: var(--learn-wash);
+  color: var(--color-action);
+  background: var(--color-surface-accent);
 }
 
 .toolCopy {
   display: grid;
   gap: var(--space-1);
 
-  strong { font-size: var(--text-lg); }
+  strong { font-size: var(--font-size-lead); }
 
   > span {
-    color: var(--color-muted);
-    font-size: var(--text-sm);
+    color: var(--color-text-muted);
+    font-size: var(--font-size-caption);
   }
 }

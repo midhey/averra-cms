@@ -50,6 +50,9 @@
   --color-action-hover: var(--palette-accent-700);
   --color-action-text: var(--palette-neutral-0);
 
+  /* Подчёркивание текстовой ссылки-действия («Все курсы →»): у темы сайта — свой цвет линии */
+  --color-link-line: var(--color-action);
+
   // Ползунок iOS остаётся светлым и в тёмной теме
   --color-switch-thumb: var(--palette-neutral-0);
 
@@ -95,6 +98,10 @@
   --line-height-body: 1.6;
   --line-height-tight: 1.2;
 
+  /* Рукописные подписи «тетради»: тема со своим рукописным шрифтом ставит его и normal */
+  --font-hand: var(--font-sans);
+  --font-hand-style: italic;
+
   /* Форма: радиусы и тени по роли */
   --radius-inner: var(--radius-small);
   --radius-control: var(--radius-small);
@@ -107,6 +114,7 @@
   /* Раскладка */
   --size-control: 2.75rem;
   --size-control-small: 2.25rem;
+  --size-control-large: 3.25rem;
   --size-sidebar: 16.5rem;
   --space-page-inline: var(--space-4);
   --space-page-block: var(--space-5);

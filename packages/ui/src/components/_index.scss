@@ -1,0 +1,8 @@
+// Стили мастер-компонентов как миксины: один источник для React (apps/admin/src/ui, CSS Modules)
+// и для серверного HTML справочника (src/learn-server.scss). Подключение не выводит CSS.
+// Миксины опираются только на разметку (элементы и атрибуты), не на имена классов, — так
+// контракт разметки один на обе реализации
+@forward "link";
+@forward "breadcrumbs";
+@forward "disclosure";
+@forward "chips";

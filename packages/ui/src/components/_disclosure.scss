@@ -1,0 +1,98 @@
+@use "../foundation" as ui;
+
+// Раскрывашка: <details data-variant="quiet|card|toc"><summary>…</summary><div>…</div></details>.
+// Работает без JS. Плавное раскрытие — прогрессивно: ::details-content и interpolate-size; браузер
+// без них просто открывает сразу. При prefers-reduced-motion — без движения
+@mixin disclosure {
+  // Анимация высоты до auto: без этого block-size: auto не интерполируется
+  interpolate-size: allow-keywords;
+
+  > summary {
+    display: flex;
+    gap: var(--space-2);
+    align-items: center;
+    min-block-size: var(--size-control);
+
+    // Цвет — от окружения: раскрывашка стоит и на тёмной карточке
+    color: inherit;
+    font-weight: var(--font-weight-semibold);
+    list-style: none;
+    cursor: pointer;
+    text-decoration-color: transparent;
+    text-decoration-line: underline;
+    text-decoration-thickness: 0.125rem;
+    text-underline-offset: 0.3125rem;
+    transition: text-decoration-color var(--duration-fast) ease;
+
+    &::-webkit-details-marker {
+      display: none;
+    }
+
+    // Шеврон: вниз — закрыто, вверх — открыто. Состояние слышно и так (details/summary)
+    &::after {
+      flex: none;
+      inline-size: 0.5em;
+      block-size: 0.5em;
+      margin-inline: auto 0.25em;
+      border-block-end: 0.14em solid currentcolor;
+      border-inline-end: 0.14em solid currentcolor;
+      transform: translateY(-25%) rotate(45deg);
+      transition: transform var(--duration-fast) ease;
+      content: "";
+    }
+
+    // Наведение — линия цвета темы, как у ссылки-действия: цвет текста не меняется и на тёмном
+    &:hover {
+      text-decoration-color: var(--color-link-line);
+    }
+  }
+
+  &[open] > summary::after {
+    transform: translateY(25%) rotate(-135deg);
+  }
+
+  @supports selector(::details-content) {
+    &::details-content {
+      block-size: 0;
+      overflow: clip;
+      transition:
+        block-size 0.24s ease,
+        content-visibility 0.24s allow-discrete;
+    }
+
+    &[open]::details-content {
+      block-size: auto;
+    }
+
+    @include ui.reduced-motion {
+      &::details-content {
+        transition: none;
+      }
+    }
+  }
+
+  // Карточка: рамка и поверхность, заголовок и содержимое с полями
+  &[data-variant="card"] {
+    border: ui.rem(1) solid var(--color-border);
+    border-radius: var(--radius-card);
+    background: var(--color-surface);
+
+    > summary {
+      padding-inline: var(--space-4) var(--space-3);
+    }
+
+    > :not(summary) {
+      padding: 0 var(--space-4) var(--space-4);
+    }
+  }
+
+  // Оглавление: компактный надзаголовок колонки («Все темы», «На странице»)
+  &[data-variant="toc"] > summary {
+    min-block-size: ui.rem(32);
+    color: var(--color-text-muted);
+    font-size: var(--font-size-small);
+    font-weight: var(--font-weight-bold);
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+  }
+}

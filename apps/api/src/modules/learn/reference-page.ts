@@ -162,7 +162,7 @@ export function referenceIndex(
                 </ul>
               </section>`,
             )}
-            <a class="text-action" href="${new URL(`courses/${slug}`, layout.appUrl).href}">
+            <a class="text-link text-action" href="${new URL(`courses/${slug}`, layout.appUrl).href}">
               Перейти к урокам ${referenceIcon('arrow')}
             </a>
           </section>`,
@@ -184,7 +184,7 @@ function courseTopicGroups(
         level,
         caption,
         entries,
-      }) => html`<details class="topic-group"${level === currentLevel ? ' open' : ''}>
+      }) => html`<details class="disclosure topic-group" data-variant="toc"${level === currentLevel ? ' open' : ''}>
       <summary>${level}${caption ? ` · ${caption}` : ''}</summary>
       <ul class="topic-list" role="list">
         ${entries.map(
@@ -199,7 +199,7 @@ function courseTopicGroups(
       </ul>
     </details>`,
     )}
-    <a class="text-action all-topics" href="${learnReferenceCoursePath(courseSlug)}">
+    <a class="text-link text-action all-topics" href="${learnReferenceCoursePath(courseSlug)}">
       Все темы курса ${referenceIcon('arrow')}
     </a>
   `
@@ -283,7 +283,7 @@ function quiz(questions: LearnReferenceContent['quiz']) {
           <div class="question-options">
             ${options.map((option) => html`<label><input type="radio" name="question-${index}" /> <span>${option}</span></label>`)}
           </div>
-          <details>
+          <details class="disclosure" data-variant="quiet">
             <summary>Проверить ответ</summary>
             <div class="quiz-answer">
               <p><strong>Правильный ответ:</strong> ${options[answer]}</p>
@@ -357,11 +357,11 @@ export function referenceArticlePage(
       </header>
       <div class="container article-layout">
         <nav class="side-pane topics-sidebar" aria-label="Темы курса">${groups}</nav>
-        <details class="nav-fold topics-fold">
+        <details class="disclosure nav-fold topics-fold" data-variant="card">
           <summary>Все темы</summary>
           <nav aria-label="Темы курса">${groups}</nav>
         </details>
-        <details class="nav-fold outline-fold">
+        <details class="disclosure nav-fold outline-fold" data-variant="card">
           <summary>На странице</summary>
           <nav aria-label="На странице">${outline}</nav>
         </details>
@@ -384,14 +384,14 @@ export function referenceArticlePage(
               </ul>`
                 : html`<a href="${learnReferenceCoursePath(courseSlug)}">Все темы курса</a>`
             }
-            <a class="text-action" href="${courseUrl.href}">Перейти к урокам ${referenceIcon('arrow')}</a>
+            <a class="text-link text-action" href="${courseUrl.href}">Перейти к урокам ${referenceIcon('arrow')}</a>
           </section>
           ${
             hasPlacement
               ? html`<section class="placement-card">
                 <h2 class="note">Не знаете свой уровень?</h2>
                 <p>Тест подскажет, с какой темы начать.</p>
-                <a class="text-action" href="${courseUrl.href}/test">Пройти тест ${referenceIcon('arrow')}</a>
+                <a class="text-link text-action" href="${courseUrl.href}/test">Пройти тест ${referenceIcon('arrow')}</a>
               </section>`
               : ''
           }

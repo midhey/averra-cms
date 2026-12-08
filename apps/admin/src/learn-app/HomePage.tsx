@@ -18,6 +18,7 @@ import layout from './learn.module.scss'
 import { LearnLink } from './navigation'
 import { courseHasVocabulary, liveStreak } from './progress'
 import { ResumeCard } from './ResumeCard'
+import { SiteScale } from './SiteScale'
 import { dueQueue } from './srs'
 import type { StudentState } from './state-schema'
 import page from './student.module.scss'
@@ -139,12 +140,14 @@ export function HomePage() {
             <figure className={styles.example}>
               <figcaption>Попробуйте задание из урока «{free.lesson.title}»</figcaption>
               {/* Сам плеер проверяет ответ. Без обработчика попытка остаётся внутри карточки. */}
-              <ExercisePlayer
-                key={`${free.slug}/${free.lesson.id}`}
-                exercise={exercise.props}
-                language="und"
-                stamp={notebook}
-              />
+              <SiteScale>
+                <ExercisePlayer
+                  key={`${free.slug}/${free.lesson.id}`}
+                  exercise={exercise.props}
+                  language="und"
+                  stamp={notebook}
+                />
+              </SiteScale>
             </figure>
           )}
         </WelcomeHero>

@@ -1,0 +1,94 @@
+@use "../foundation/tokens/notebook";
+
+// Тема кабинета ученика и справочника: роли кита из переменных темы сайта.
+// Сами переменные темы (--color-accent, --color-muted, --font-heading, --radius…) кладёт в <head>
+// learnThemeCss из @averra/tokens — на :root кабинета или на блок предпросмотра в админке. Роли
+// объявлены на том же элементе ([data-learn-theme]), потому что var() вычисляется там, где
+// объявлен: роль, объявленная выше по дереву, не увидела бы тему блока.
+// Имена --color-background, --color-surface, --color-text, --color-border у темы сайта и кита
+// совпадают по смыслу: их пишет сама тема.
+@mixin roles {
+  /* Фон и поверхности */
+  --color-surface-muted: color-mix(in srgb, var(--color-text) 6%, var(--color-surface));
+  --color-surface-sidebar: var(--color-background);
+  --color-surface-inset: color-mix(in srgb, var(--color-text) 4%, var(--color-background));
+  --color-surface-accent: var(--learn-wash);
+
+  /* Текст */
+  --color-text-strong: var(--color-text);
+  --color-text-muted: var(--color-muted);
+  --color-text-placeholder: var(--color-muted);
+
+  /* Границы: у полей — «приглушённый» темы, он читается на фоне не хуже 3:1 */
+  --color-border-strong: var(--color-muted);
+  --color-border-subtle: color-mix(in srgb, var(--color-border) 55%, var(--color-surface));
+  --color-scrollbar-thumb: color-mix(in srgb, var(--color-muted) 45%, transparent);
+  --color-scrollbar-thumb-hover: var(--color-muted);
+
+  /* Органы управления */
+  --color-control-border: var(--color-muted);
+  --color-control-border-hover: var(--color-text);
+  --color-control-hover: var(--color-background-hover);
+  --color-control-active: color-mix(in srgb, var(--color-text) 14%, var(--color-surface));
+  --color-disabled-text: var(--color-muted);
+  --color-disabled-surface: var(--color-background);
+  --color-disabled-border: var(--color-border);
+
+  /*
+   * Акцент: ссылки и выбранное — «чернила акцента» (learnThemeCss подбирает их читаемыми, 4,5:1),
+   * главная кнопка — сам акцент темы с её «текстом на акценте»
+   */
+  --color-action: var(--learn-accent-ink);
+  --color-action-hover: var(--color-text);
+  --color-action-text: var(--color-background);
+  --color-link-line: var(--accent-link-line);
+  --color-primary: var(--color-accent);
+  --color-primary-hover: var(--color-accent-hover);
+  --color-primary-text: var(--color-on-accent);
+  --color-focus-ring: var(--color-focus);
+  --color-overlay: var(--color-backdrop);
+
+  /* Состояния: оттенок состояния, смешанный с поверхностью и текстом темы, — и в тёмной теме */
+  --color-success-surface: color-mix(in srgb, var(--palette-green-500) 16%, var(--color-surface));
+  --color-success-text: color-mix(in oklab, var(--palette-green-700) 70%, var(--color-text));
+  --color-success-indicator: var(--palette-green-500);
+  --color-warning-surface: color-mix(in srgb, var(--palette-amber-500) 18%, var(--color-surface));
+  --color-warning-text: color-mix(in oklab, var(--palette-amber-800) 75%, var(--color-text));
+  --color-warning-indicator: var(--palette-amber-500);
+  --color-danger-surface: color-mix(in srgb, var(--palette-red-500) 14%, var(--color-surface));
+  --color-danger-text: var(--learn-note-ink);
+  --color-danger-indicator: var(--palette-red-500);
+  --color-info-surface: var(--learn-wash);
+  --color-info-text: var(--learn-accent-ink);
+  --color-info-indicator: var(--color-accent);
+  --color-neutral-surface: var(--color-surface-muted);
+  --color-neutral-text: var(--color-muted);
+  --color-neutral-indicator: var(--color-border);
+
+  /* Шрифты: основной и рукописный — из темы; у темы без рукописного шрифта подпись курсивом */
+  --font-sans: var(--font-body);
+  --font-hand: var(--font-accent);
+  --font-hand-style: var(--learn-note-style);
+
+  /* Текст кабинета крупнее интерфейса админки: заголовки «плывут» от телефона к экрану */
+  --font-size-small: var(--type-2);
+  --font-size-caption: var(--type-3);
+  --font-size-lead: var(--type-5);
+  --font-size-title: clamp(1.25rem, 1.1rem + 0.6vw, 1.5rem);
+  --font-size-headline: clamp(1.75rem, 1.4rem + 1.5vw, 2.5rem);
+  --font-size-display: clamp(2.25rem, 1.6rem + 3vw, 3.75rem);
+  --font-weight-semibold: 650;
+  --line-height-body: 1.55;
+
+  /* Форма: один радиус темы на всё */
+  --radius-inner: var(--radius);
+  --radius-control: var(--radius);
+  --radius-item: var(--radius);
+  --radius-card: var(--radius);
+
+  @include notebook.notebook;
+}
+
+[data-learn-theme] {
+  @include roles;
+}

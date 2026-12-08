@@ -4,5 +4,8 @@
 @use "@averra/ui/preset";
 @use "@averra/ui/themes/averra";
 @use "@averra/ui/themes/site";
+
+// Роли кабинета ученика — только в его предпросмотрах внутри админки (data-learn-theme)
+@use "@averra/ui/themes/learn";
 @use "fonts";
 

@@ -38,6 +38,7 @@ import {
 } from './placement'
 import page from './placement.module.scss'
 import { courseProgress, savePlacement } from './progress'
+import { SiteScale } from './SiteScale'
 import type { PlacementResult } from './state-schema'
 import student from './student.module.scss'
 import { studentStore, useStudent } from './student-store'
@@ -366,50 +367,52 @@ function QuestionView({
   }, [question.options.length])
 
   return (
-    <ExerciseCard data-study="" aria-labelledby={titleId}>
-      <header className={page.questionHead}>
-        <p className={student.label}>Вопрос {index + 1}</p>
-        <h1 ref={heading} id={titleId} tabIndex={-1}>
-          {question.audio
-            ? 'Прослушай и ответь'
-            : question.passage
-              ? 'Прочитай и ответь'
-              : 'Выбери ответ'}
-        </h1>
-      </header>
-      {question.passage && (
-        <div className={page.passage} lang="en">
-          {question.passage}
-        </div>
-      )}
-      {question.audio && <ListenButton text={question.audio} language={learnAudioLanguage} />}
-      <form
-        className={page.questionForm}
-        onSubmit={(event) => {
-          event.preventDefault()
-          if (choice !== null) onAnswer(choice)
-        }}
-      >
-        <ExerciseChoices
-          ref={options}
-          prompt={question.prompt}
-          options={question.options}
-          value={choice}
-          onPick={setChoice}
-          language="en"
-          shortcuts
-        />
-        <div className={styles.row}>
-          <ExerciseSubmit disabled={choice === null}>Ответить</ExerciseSubmit>
-          <button type="button" onClick={() => onAnswer(null)}>
-            Не знаю
-          </button>
-          <span className={student.note}>
-            Можно выбрать ответ цифрами 1–{question.options.length}
-          </span>
-        </div>
-      </form>
-    </ExerciseCard>
+    <SiteScale>
+      <ExerciseCard data-study="" aria-labelledby={titleId}>
+        <header className={page.questionHead}>
+          <p className={student.label}>Вопрос {index + 1}</p>
+          <h1 ref={heading} id={titleId} tabIndex={-1}>
+            {question.audio
+              ? 'Прослушай и ответь'
+              : question.passage
+                ? 'Прочитай и ответь'
+                : 'Выбери ответ'}
+          </h1>
+        </header>
+        {question.passage && (
+          <div className={page.passage} lang="en">
+            {question.passage}
+          </div>
+        )}
+        {question.audio && <ListenButton text={question.audio} language={learnAudioLanguage} />}
+        <form
+          className={page.questionForm}
+          onSubmit={(event) => {
+            event.preventDefault()
+            if (choice !== null) onAnswer(choice)
+          }}
+        >
+          <ExerciseChoices
+            ref={options}
+            prompt={question.prompt}
+            options={question.options}
+            value={choice}
+            onPick={setChoice}
+            language="en"
+            shortcuts
+          />
+          <div className={styles.row}>
+            <ExerciseSubmit disabled={choice === null}>Ответить</ExerciseSubmit>
+            <button type="button" onClick={() => onAnswer(null)}>
+              Не знаю
+            </button>
+            <span className={student.note}>
+              Можно выбрать ответ цифрами 1–{question.options.length}
+            </span>
+          </div>
+        </form>
+      </ExerciseCard>
+    </SiteScale>
   )
 }
 

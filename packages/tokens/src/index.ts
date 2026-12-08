@@ -47,12 +47,14 @@ export const themeScales = {
   '--container': '72rem',
 }
 
-/** Тема целиком — одна строка CSS-переменных для <style> в <head> */
-export function themeToCss(theme: Theme): string {
+/**
+ * Переменные темы без шкал: цвета, шрифты, радиус. Шкалы сайта (themeScales) добавляет themeToCss;
+ * кабинет ученика берёт шкалу frontend-kit (@averra/ui), а шкалу сайта — только блокам сайта
+ */
+export function themeVariables(theme: Theme): Record<string, string> {
   // Строка уходит в страницу как есть, поэтому тему ещё раз проверяем схемой
   const { colors, fonts, radius, focus } = Theme.parse(theme)
-  const vars = {
-    ...themeScales,
+  return {
     '--color-background': colors.background,
     '--color-surface': colors.surface,
     '--color-text': colors.text,
@@ -83,6 +85,11 @@ export function themeToCss(theme: Theme): string {
     // Затемнение под окном сайта: цвет текста темы, полупрозрачный (#RRGGBBAA)
     '--color-backdrop': `${colors.text}99`,
   }
+}
+
+/** Тема целиком — одна строка CSS-переменных для <style> в <head> */
+export function themeToCss(theme: Theme): string {
+  const vars = { ...themeScales, ...themeVariables(theme) }
   const declarations = Object.entries(vars).map(([name, value]) => `${name}:${value}`)
   return `:root{${declarations.join(';')}}`
 }

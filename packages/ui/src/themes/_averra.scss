@@ -48,6 +48,7 @@
   --color-action: var(--palette-blue-600);
   --color-action-hover: var(--palette-blue-800);
   --color-action-text: var(--palette-sand-0);
+  --color-link-line: var(--color-action);
   --color-switch-thumb: var(--palette-sand-0);
   --color-primary: var(--palette-ink-950);
   --color-primary-hover: var(--palette-ink-600);
@@ -157,6 +158,7 @@
   --color-action: #9eafff;
   --color-action-hover: #cad3ff;
   --color-action-text: #17191f;
+  --color-link-line: var(--color-action);
   --color-switch-thumb: #fff;
   --color-primary: #eeeef1;
   --color-primary-hover: #aaaeb8;

@@ -1,0 +1,106 @@
+@use "sass:list";
+@use "sass:string";
+
+// Производные токены «тетради»: бумага, клетка, стикеры, скотч, уровни, штампы.
+// Ни одного своего цвета — всё смешивается из ролей темы (_semantic.scss или тема сайта), поэтому
+// тетрадь перекрашивается вместе с темой, светлой и тёмной. Слой семантический: компоненты берут
+// эти имена, а не роли, из которых они собраны.
+
+// Шесть уровней и пять стикеров различаются оттенком. Где браузер понимает относительный цвет
+// (oklch(from …)), оттенки — повороты акцента темы по кругу: палитра остаётся «своей» для любого
+// сайта. Иначе откат — роли состояний и акцента: тоже разные и тоже из темы.
+
+// Цвет уровня смешан с цветом текста, а текст на нём — цвет поверхности: в светлой теме уровень
+// тёмный и текст светлый, в тёмной — наоборот, контраст не ниже 4,5:1 в обеих (проверяет тест).
+
+// Поворот оттенка от акцента для каждого уровня и стикера, градусы
+$level-turns: (0, 60, 120, 180, 240, 300);
+$sticker-turns: (30, 90, 150, 210, 330);
+
+// Откаты без относительного цвета — роли темы в том же порядке
+$level-fallbacks: (
+  var(--color-action),
+  var(--color-success-indicator),
+  var(--color-info-indicator),
+  var(--color-warning-indicator),
+  var(--color-danger-indicator),
+  var(--color-text-muted)
+);
+$sticker-fallbacks: (
+  var(--color-warning-indicator),
+  var(--color-success-indicator),
+  var(--color-danger-indicator),
+  var(--color-info-indicator),
+  var(--color-action)
+);
+
+@function -turn($degrees) {
+  // Строкой: Sass не разбирает относительный цвет и пропускает его в CSS как есть
+  @return string.unquote("oklch(from var(--color-action) 0.64 0.14 calc(h + #{$degrees}))");
+}
+
+@mixin -fallback-hues {
+  @for $i from 1 through 6 {
+    --level-#{$i}-hue: #{list.nth($level-fallbacks, $i)};
+  }
+
+  @for $i from 1 through 5 {
+    --sticker-#{$i}-hue: #{list.nth($sticker-fallbacks, $i)};
+  }
+}
+
+@mixin -turned-hues {
+  @for $i from 1 through 6 {
+    --level-#{$i}-hue: #{-turn(list.nth($level-turns, $i))};
+  }
+
+  @for $i from 1 through 5 {
+    --sticker-#{$i}-hue: #{-turn(list.nth($sticker-turns, $i))};
+  }
+}
+
+@mixin notebook {
+  /* Бумага: поверхность с лёгким оттенком акцента, линейка, красное поле, клетка фона */
+  --paper: color-mix(in oklab, var(--color-surface) 96%, var(--color-action));
+  --paper-line: color-mix(in srgb, var(--color-action) 16%, transparent);
+  --paper-margin: color-mix(in srgb, var(--color-danger-indicator) 55%, transparent);
+  --paper-grid: color-mix(in srgb, var(--color-text) 7%, transparent);
+  --paper-grid-size: 1.5rem;
+  --paper-rule-size: 1.75rem;
+  --paper-shadow: 0 0.1875rem 0 var(--color-border-subtle), 0 0.375rem 0 var(--color-border);
+
+  @include -fallback-hues;
+
+  @supports (color: oklch(from red l c h)) {
+    @include -turned-hues;
+  }
+
+  /* Уровни: насыщенный (язычок, ярлык), текст на нём, мягкий (подложка карточки) */
+  @for $i from 1 through 6 {
+    --level-#{$i}: color-mix(in oklab, var(--level-#{$i}-hue) 62%, var(--color-text));
+    --level-#{$i}-text: var(--color-surface);
+    --level-#{$i}-soft: color-mix(in oklab, var(--level-#{$i}-hue) 18%, var(--color-surface));
+  }
+
+  /* Стикеры — пастель, текст на них обычный */
+  @for $i from 1 through 5 {
+    --sticker-#{$i}: color-mix(in oklab, var(--sticker-#{$i}-hue) 30%, var(--color-surface));
+  }
+
+  --sticker-text: var(--color-text);
+
+  /* Скотч — полупрозрачный, чтобы под ним был виден край листа */
+  --tape: color-mix(in srgb, var(--sticker-1) 72%, transparent);
+  --tape-edge: color-mix(in srgb, var(--color-text) 10%, transparent);
+
+  /* Штампы: «пройдено» и акцентный */
+  --stamp-success: var(--color-success-text);
+  --stamp-accent: var(--color-action);
+}
+
+// Роли в областях темы (витрина, предпросмотр сайта) другие, а производные вычисляются там,
+// где объявлены, — поэтому тетрадь объявлена и на них
+:root,
+[data-theme-scope] {
+  @include notebook;
+}

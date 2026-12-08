@@ -19,9 +19,6 @@ body {
 }
 body:has(.site-header.sticky) { --aside-top: var(--header-offset) }
 main { flex: 1; min-inline-size: 0 }
-a { color: var(--learn-accent-ink); text-underline-offset: .2em }
-a:hover { text-decoration-thickness: .12em }
-:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 3px }
 p, ul, ol { margin: 0 }
 [role=list] { padding: 0; list-style: none }
 .sr-only:not(:focus) {
@@ -40,7 +37,7 @@ p, ul, ol { margin: 0 }
 }
 .skip:focus { background: var(--color-surface); padding: var(--space-2) var(--space-3) }
 .container { inline-size: calc(100% - 2 * var(--gutter)); margin-inline: auto }
-.muted { color: var(--color-muted) }
+.muted { color: var(--color-text-muted) }
 .text-action {
   display: inline-flex;
   align-items: center;
@@ -77,7 +74,7 @@ svg { flex: none }
   text-decoration: none;
 }
 .brand-name {
-  font: var(--font-heading-weight) var(--text-xl)/1.15 var(--font-heading);
+  font: var(--font-heading-weight) var(--font-size-title)/1.15 var(--font-heading);
   letter-spacing: -.01em;
   white-space: pre-line;
 }
@@ -88,33 +85,33 @@ svg { flex: none }
   align-items: center;
   gap: var(--space-1);
   min-block-size: 2.75rem;
-  border-radius: var(--radius);
+  border-radius: var(--radius-card);
   text-decoration: none;
 }
 .cabinet-nav a, .account-action {
   padding: var(--space-2);
   color: var(--color-text);
-  font-size: var(--text-sm);
+  font-size: var(--font-size-caption);
   font-weight: 600;
 }
 .cabinet-nav a:hover, .account-action:hover {
-  background: var(--learn-wash);
+  background: var(--color-surface-accent);
   text-decoration: underline;
 }
 .cabinet-nav [aria-current] {
-  background: var(--learn-wash);
-  box-shadow: inset 0 -2px 0 var(--color-accent);
+  background: var(--color-surface-accent);
+  box-shadow: inset 0 -2px 0 var(--color-primary);
   font-weight: 750;
 }
 .account-action {
   padding-inline: var(--space-3);
-  color: var(--learn-accent-ink);
-  border: 1px solid var(--color-accent);
+  color: var(--color-action);
+  border: 1px solid var(--color-primary);
 }
 .action {
   padding: var(--space-2) var(--space-4);
-  background: var(--color-accent);
-  color: var(--color-on-accent);
+  background: var(--color-primary);
+  color: var(--color-primary-text);
   font-weight: 700;
 }
 .action:hover { text-decoration: underline }
@@ -129,9 +126,9 @@ h1, h2, h3 {
   font-weight: var(--font-heading-weight);
   line-height: 1.18;
 }
-h1 { font-size: var(--text-3xl); line-height: 1.06; letter-spacing: -.02em }
-h2 { font-size: var(--text-2xl) }
-h3 { font-size: var(--text-xl) }
+h1 { font-size: var(--font-size-display); line-height: 1.06; letter-spacing: -.02em }
+h2 { font-size: var(--font-size-headline) }
+h3 { font-size: var(--font-size-title) }
 .paper {
   --paper-line: color-mix(in srgb, var(--color-border) 45%, var(--color-background));
   border-block-end: 1px solid var(--color-border);
@@ -159,36 +156,28 @@ h3 { font-size: var(--text-xl) }
   color: var(--learn-note-ink);
   font-family: var(--font-accent);
   font-style: var(--learn-note-style);
-  font-size: var(--text-lg);
+  font-size: var(--font-size-lead);
   font-weight: 600;
   line-height: 1.2;
 }
 mark {
   padding-inline: .08em;
-  background: linear-gradient(transparent 54%, var(--learn-wash) 54% 92%, transparent 92%);
+  background: linear-gradient(transparent 54%, var(--color-surface-accent) 54% 92%, transparent 92%);
   color: var(--color-text);
   -webkit-box-decoration-break: clone;
   box-decoration-break: clone;
 }
-.lead { max-inline-size: 70ch; font-size: var(--text-lg) }
-.crumbs {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0 var(--space-2);
-  color: var(--color-muted);
-  font-size: var(--text-sm);
-}
-.crumbs li + li::before { content: "/"; margin-inline-end: var(--space-2) }
-.lesson-action { display: grid; justify-items: start; gap: var(--space-2); font-size: var(--text-sm) }
+.lead { max-inline-size: 70ch; font-size: var(--font-size-lead) }
+.lesson-action { display: grid; justify-items: start; gap: var(--space-2); font-size: var(--font-size-caption) }
 
-.index-content, .article-layout { padding-block: clamp(1.5rem, 2.5vw, 2.5rem) var(--space-16) }
-.level-nav, .course { display: grid; gap: var(--space-6) }
+.index-content, .article-layout { padding-block: clamp(1.5rem, 2.5vw, 2.5rem) var(--space-8) }
+.level-nav, .course { display: grid; gap: var(--space-5) }
 .level-tiles { display: flex; flex-wrap: wrap; gap: var(--space-2) }
 .level-tiles a, .index-cards a, .related-links a {
   display: block;
   background: var(--color-surface);
   border: 1px solid var(--color-border);
-  border-radius: var(--radius);
+  border-radius: var(--radius-card);
   color: var(--color-text);
   text-decoration: none;
 }
@@ -198,10 +187,10 @@ mark {
   line-height: 1.3;
 }
 .level-tiles strong, .level-tiles span { display: block }
-.level-tiles strong { font: var(--font-heading-weight) var(--text-xl)/1.2 var(--font-heading) }
-.level-tiles span, .level-count { color: var(--color-muted); font-size: var(--text-sm) }
+.level-tiles strong { font: var(--font-heading-weight) var(--font-size-title)/1.2 var(--font-heading) }
+.level-tiles span, .level-count { color: var(--color-text-muted); font-size: var(--font-size-caption) }
 .course-link { display: inline-block; margin-block-end: var(--space-2); font-weight: 700 }
-.course + .course { margin-block-start: var(--space-12) }
+.course + .course { margin-block-start: var(--space-7) }
 .level-heading {
   display: flex;
   flex-wrap: wrap;
@@ -209,7 +198,7 @@ mark {
   gap: var(--space-2) var(--space-4);
   margin-block-end: var(--space-3);
 }
-.level-heading h3 { font-size: var(--text-2xl) }
+.level-heading h3 { font-size: var(--font-size-headline) }
 .level-count { margin-inline-start: auto }
 .index-cards, .study-grid { display: grid; gap: var(--space-3) }
 .index-cards a {
@@ -219,10 +208,10 @@ mark {
   block-size: 100%;
   padding: var(--space-4);
 }
-.card-title, .example-text { font: var(--font-heading-weight) var(--text-xl)/1.25 var(--font-heading) }
+.card-title, .example-text { font: var(--font-heading-weight) var(--font-size-title)/1.25 var(--font-heading) }
 .card-example { margin-block-start: auto; padding-block-start: var(--space-1) }
 .level-tiles a:hover, .index-cards a:hover, .related-links a:hover {
-  border-color: var(--color-accent);
+  border-color: var(--color-primary);
 }
 .level-tiles a:hover strong, .index-cards a:hover .card-title, .related-links a:hover {
   text-decoration: underline;
@@ -243,67 +232,57 @@ mark {
   display: grid;
   grid-area: outline;
   align-content: start;
-  gap: var(--space-6);
-  margin-block-start: var(--space-6);
+  gap: var(--space-5);
+  margin-block-start: var(--space-5);
 }
 .outline-nav { display: none }
-.side-heading, .topic-group summary, .formula-label {
-  color: var(--color-muted);
-  font: 750 var(--text-sm)/1.35 var(--font-body);
+.side-heading, .formula-label {
+  color: var(--color-text-muted);
+  font: 750 var(--font-size-caption)/1.35 var(--font-body);
   letter-spacing: .06em;
   text-transform: uppercase;
 }
 .side-heading { margin-block-end: var(--space-2) }
-.nav-fold {
-  padding: var(--space-3) var(--space-4);
-  background: var(--color-surface);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius);
-}
-summary { cursor: pointer; color: var(--learn-accent-ink); font-weight: 700 }
-.nav-fold > summary { padding-block: var(--space-1) }
-.nav-fold > nav { margin-block-start: var(--space-2) }
-.topic-group summary { padding: var(--space-2) 0; overflow-wrap: anywhere }
 .topic-group + .topic-group { margin-block-start: var(--space-2) }
-.topic-list { display: grid; gap: var(--space-1); font-size: var(--text-sm) }
+.topic-list { display: grid; gap: var(--space-1); font-size: var(--font-size-caption) }
 .topic-list a {
   display: flex;
   align-items: baseline;
   gap: var(--space-2);
   padding: var(--space-2);
-  border-radius: var(--radius);
+  border-radius: var(--radius-card);
   color: var(--color-text);
   text-decoration: none;
 }
-.topic-list a:hover { background: var(--learn-wash); text-decoration: underline }
+.topic-list a:hover { background: var(--color-surface-accent); text-decoration: underline }
 .topic-list [aria-current=page] {
   align-items: center;
-  background: var(--learn-wash);
+  background: var(--color-surface-accent);
   font-weight: 750;
 }
-.topic-list a svg { color: var(--learn-accent-ink) }
-.all-topics { margin-block-start: var(--space-2); font-size: var(--text-sm) }
+.topic-list a svg { color: var(--color-action) }
+.all-topics { margin-block-start: var(--space-2); font-size: var(--font-size-caption) }
 .related-links { display: flex; flex-wrap: wrap; gap: var(--space-2); margin-block-end: var(--space-2) }
-.related-links a { padding: var(--space-2) var(--space-3); font-size: var(--text-sm) }
-.related .text-action { display: flex; inline-size: fit-content; font-size: var(--text-sm) }
+.related-links a { padding: var(--space-2) var(--space-3); font-size: var(--font-size-caption) }
+.related .text-action { display: flex; inline-size: fit-content; font-size: var(--font-size-caption) }
 .placement-card {
   display: grid;
   gap: var(--space-2);
   padding: var(--space-4);
-  border: 1px solid var(--color-accent);
-  border-radius: var(--radius);
-  background-color: var(--color-accent);
-  background-color: light-dark(var(--color-accent), var(--color-surface));
-  color: var(--color-on-accent);
-  color: light-dark(var(--color-on-accent), var(--color-text));
-  font-size: var(--text-sm);
+  border: 1px solid var(--color-primary);
+  border-radius: var(--radius-card);
+  background-color: var(--color-primary);
+  background-color: light-dark(var(--color-primary), var(--color-surface));
+  color: var(--color-primary-text);
+  color: light-dark(var(--color-primary-text), var(--color-text));
+  font-size: var(--font-size-caption);
 }
 .placement-card .note, .placement-card a { color: inherit }
-.placement-card .note { font-size: var(--text-xl) }
+.placement-card .note { font-size: var(--font-size-title) }
 .placement-card a { justify-self: start }
 .placement-card a:focus-visible {
   outline-color: var(--learn-inverse-focus);
-  outline-color: light-dark(var(--learn-inverse-focus), var(--color-focus));
+  outline-color: light-dark(var(--learn-inverse-focus), var(--color-focus-ring));
 }
 
 .article {
@@ -325,14 +304,14 @@ summary { cursor: pointer; color: var(--learn-accent-ink); font-weight: 700 }
 .rule { display: grid; gap: var(--space-4) var(--column-gap); align-items: start }
 .prose { display: grid; gap: var(--space-3) }
 .prose > :is(p, ul) { max-inline-size: 70ch }
-.prose ul { padding-inline-start: var(--space-6) }
+.prose ul { padding-inline-start: var(--space-5) }
 .formula {
   position: relative;
-  padding: var(--space-3) var(--space-4) var(--space-4) var(--space-8);
+  padding: var(--space-3) var(--space-4) var(--space-4) var(--space-6);
   border: 1px solid var(--color-border);
-  border-radius: var(--radius);
+  border-radius: var(--radius-card);
   background: var(--color-surface);
-  box-shadow: 0 var(--space-2) var(--space-6) color-mix(in srgb, var(--color-text) 9%, transparent);
+  box-shadow: 0 var(--space-2) var(--space-5) color-mix(in srgb, var(--color-text) 9%, transparent);
 }
 .formula::before {
   position: absolute;
@@ -348,7 +327,7 @@ summary { cursor: pointer; color: var(--learn-accent-ink); font-weight: 700 }
     transparent 0 calc(var(--line-height) - 1px),
     color-mix(in srgb, var(--color-border) 60%, transparent) 0 var(--line-height)
   );
-  font: var(--text-lg)/var(--line-height) var(--font-heading);
+  font: var(--font-size-lead)/var(--line-height) var(--font-heading);
 }
 .formula li { white-space: pre-wrap }
 .study-grid > * {
@@ -356,15 +335,15 @@ summary { cursor: pointer; color: var(--learn-accent-ink); font-weight: 700 }
   padding: var(--space-4);
   background: var(--color-surface);
   border: 1px solid var(--color-border);
-  border-radius: var(--radius);
+  border-radius: var(--radius-card);
 }
 .examples li, .mistakes li { display: grid; align-content: start; gap: var(--space-1) }
-.examples .muted, .mistakes .muted, .quiz .muted { font-size: var(--text-sm) }
+.examples .muted, .mistakes .muted, .quiz .muted { font-size: var(--font-size-caption) }
 .mistakes li { gap: var(--space-2) }
 .mistake-wrong, .mistake-right { display: flex; align-items: baseline; gap: var(--space-2) }
 .mistake-wrong { color: var(--learn-note-ink) }
 .mistake-symbol { flex: none; font-weight: 750 }
-.mistake-right .mistake-symbol { color: var(--learn-accent-ink) }
+.mistake-right .mistake-symbol { color: var(--color-action) }
 
 .quiz { align-items: start }
 .quiz fieldset { margin: 0 }
@@ -373,11 +352,11 @@ summary { cursor: pointer; color: var(--learn-accent-ink); font-weight: 700 }
   max-inline-size: 100%;
   padding: 0;
   margin-block-end: var(--space-3);
-  font: var(--font-heading-weight) var(--text-lg)/1.3 var(--font-heading);
+  font: var(--font-heading-weight) var(--font-size-lead)/1.3 var(--font-heading);
 }
 .quiz legend span {
-  color: var(--color-muted);
-  font: var(--text-sm)/1.3 var(--font-body);
+  color: var(--color-text-muted);
+  font: var(--font-size-caption)/1.3 var(--font-body);
 }
 .question-options { clear: both; display: flex; flex-wrap: wrap; gap: var(--space-2) }
 .question-options label {
@@ -389,15 +368,15 @@ summary { cursor: pointer; color: var(--learn-accent-ink); font-weight: 700 }
   min-block-size: 2.75rem;
   padding: var(--space-2) var(--space-3);
   border: 1px solid var(--color-border);
-  border-radius: var(--radius);
+  border-radius: var(--radius-card);
   background: var(--color-background);
   cursor: pointer;
 }
-.question-options input { flex: none; margin: 0; accent-color: var(--color-accent) }
+.question-options input { flex: none; margin: 0; accent-color: var(--color-primary) }
 .question-options label:has(input:checked) {
-  border-color: var(--color-accent);
-  background: var(--learn-wash);
-  box-shadow: inset 0 0 0 1px var(--color-accent);
+  border-color: var(--color-primary);
+  background: var(--color-surface-accent);
+  box-shadow: inset 0 0 0 1px var(--color-primary);
 }
 .quiz details {
   margin-block-start: var(--space-3);
@@ -417,9 +396,9 @@ summary { cursor: pointer; color: var(--learn-accent-ink); font-weight: 700 }
   place-items: center;
   inline-size: 4rem;
   aspect-ratio: 1;
-  border: 3px double var(--learn-accent-ink);
+  border: 3px double var(--color-action);
   border-radius: 50%;
-  color: var(--learn-accent-ink);
+  color: var(--color-action);
   font-size: .75rem;
   font-weight: 800;
   letter-spacing: .07em;
@@ -427,7 +406,7 @@ summary { cursor: pointer; color: var(--learn-accent-ink); font-weight: 700 }
   transform: rotate(-12deg);
 }
 
-.site-footer { color: var(--color-on-accent); background: var(--color-accent); font-size: var(--text-sm) }
+.site-footer { color: var(--color-primary-text); background: var(--color-primary); font-size: var(--font-size-caption) }
 .site-footer a { color: inherit }
 .site-footer :focus-visible { outline-color: var(--learn-inverse-focus) }
 .site-footer address { margin-block-start: var(--space-1); font-style: normal }
@@ -435,9 +414,9 @@ summary { cursor: pointer; color: var(--learn-accent-ink); font-weight: 700 }
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-2) var(--space-6);
+  gap: var(--space-2) var(--space-5);
 }
-.footer-main { justify-content: space-between; padding-block: var(--space-8) var(--space-6) }
+.footer-main { justify-content: space-between; padding-block: var(--space-6) var(--space-5) }
 .contact-icons { display: flex; flex-wrap: wrap; gap: var(--space-2) }
 .contact-icons a {
   display: grid;
@@ -445,7 +424,7 @@ summary { cursor: pointer; color: var(--learn-accent-ink); font-weight: 700 }
   block-size: 2.75rem;
   place-items: center;
   border: 1px solid color-mix(in srgb, currentcolor 35%, transparent);
-  border-radius: var(--radius);
+  border-radius: var(--radius-card);
   font-weight: 750;
   text-decoration: none;
 }
@@ -457,11 +436,11 @@ summary { cursor: pointer; color: var(--learn-accent-ink); font-weight: 700 }
 .footer-legal span { margin-inline-end: auto }
 .footer-legal a { display: inline-flex; min-block-size: 2.75rem; align-items: center; gap: var(--space-1) }
 @media (min-width: 640px) {
-  .top { gap: var(--space-6); padding-block: var(--space-3) }
+  .top { gap: var(--space-5); padding-block: var(--space-3) }
   .brand { flex: initial; max-inline-size: 50% }
   .cabinet-nav { flex: 1; order: initial }
   .cabinet-nav a { padding-inline: var(--space-3) }
-  .article-layout { row-gap: var(--space-6) }
+  .article-layout { row-gap: var(--space-5) }
   .index-cards { grid-template-columns: repeat(auto-fill, minmax(min(100%, 17.5rem), 1fr)) }
   .examples { grid-template-columns: repeat(auto-fill, minmax(min(100%, 16rem), 1fr)) }
   .mistakes { grid-template-columns: repeat(auto-fill, minmax(min(100%, 17rem), 1fr)) }

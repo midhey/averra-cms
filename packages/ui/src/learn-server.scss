@@ -1,0 +1,17 @@
+// CSS серверного справочника: тот же набор, что у кабинета, и мастер-компоненты на тех же
+// миксинах, что у React (apps/admin/src/ui). Собирается в строку TS (tools/learn-css.ts),
+// справочник вставляет её в <style>. Классы — контракт разметки reference-*.ts
+@use "learn";
+@use "components" as components;
+
+.crumbs {
+  @include components.breadcrumbs;
+}
+
+.disclosure {
+  @include components.disclosure;
+}
+
+.text-link {
+  @include components.text-link;
+}

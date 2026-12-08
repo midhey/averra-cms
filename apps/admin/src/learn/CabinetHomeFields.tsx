@@ -74,7 +74,11 @@ export function CabinetHomeFields({
       </div>
       <div className={styles.previewPane}>
         <p className={styles.previewLabel}>Предпросмотр первого экрана</p>
-        <div className={cx(heading.paper, styles.preview)} data-home-style={style}>
+        <div
+          className={cx(heading.paper, styles.preview)}
+          data-home-style={style}
+          data-learn-theme=""
+        >
           <style>{learnThemeCss(theme, `.${styles.preview}`)}</style>
           <HomeHeading home={value} course={course} siteName={siteName} heading="h3" />
         </div>

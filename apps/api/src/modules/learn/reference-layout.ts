@@ -7,6 +7,7 @@ import {
 } from '@averra/schema'
 import { learnBrowserColor, learnThemeCss } from '@averra/tokens/learn-theme'
 import { html, raw } from 'hono/html'
+import { referenceKitCss } from './reference-kit-css'
 import { referenceCss } from './reference-styles'
 
 export type ReferenceLayout = { site: LearnCabinetTheme; appUrl: string }
@@ -31,12 +32,16 @@ export function referenceIcon(name: keyof typeof iconPaths, size = 16) {
   </svg>`
 }
 
+/**
+ * Крошки — та же разметка, что у Breadcrumbs кабинета (apps/admin/src/ui), и тот же CSS (миксин
+ * breadcrumbs в @averra/ui): одна строка, длинное — многоточием, полный текст — в title
+ */
 export function referenceBreadcrumbs(crumbs: Breadcrumb[]) {
-  return html`<nav aria-label="Хлебные крошки">
-    <ol class="crumbs" role="list">
+  return html`<nav class="crumbs" aria-label="Хлебные крошки">
+    <ol role="list">
       ${crumbs.map(
         ({ label, href }, index) => html`<li>
-        ${index === crumbs.length - 1 ? html`<span aria-current="page">${label}</span>` : html`<a href="${href}">${label}</a>`}
+        ${index === crumbs.length - 1 ? html`<span aria-current="page" title="${label}">${label}</span>` : html`<a href="${href}" title="${label}">${label}</a>`}
       </li>`,
       )}
     </ol>
@@ -154,7 +159,7 @@ export function referencePage(
   }).replaceAll('<', '\\u003c')
 
   return html`<!doctype html>
-    <html lang="ru">
+    <html lang="ru" data-learn-theme>
       <head>
         <meta charset="utf-8" />
         <meta name="viewport" content="width=device-width, initial-scale=1" />
@@ -171,7 +176,7 @@ export function referencePage(
         <meta property="og:locale" content="ru_RU" />
         <script type="application/ld+json">${raw(jsonLd)}</script>
         <link rel="stylesheet" href="/learn-reference-fonts.css" />
-        <style>${raw(learnThemeCss(site.theme) + referenceCss)}</style>
+        <style>${raw(learnThemeCss(site.theme) + referenceKitCss + referenceCss)}</style>
       </head>
       <body>
         <a class="skip sr-only" href="#reference-content">Перейти к содержанию</a>

@@ -26,7 +26,7 @@
 .note {
   margin: 0;
   color: var(--learn-note-ink);
-  font-size: var(--text-lg);
+  font-size: var(--font-size-lead);
   font-weight: 650;
 
   [data-home-style="notebook"] & {
@@ -54,7 +54,7 @@
 
 .subtitle {
   margin: 0;
-  font-size: var(--text-lg);
+  font-size: var(--font-size-lead);
   white-space: pre-line;
 }
 
@@ -62,7 +62,7 @@
   color: inherit;
   background: linear-gradient(
     transparent 56%,
-    color-mix(in srgb, var(--color-accent) 18%, transparent) 56% 93%,
+    color-mix(in srgb, var(--color-primary) 18%, transparent) 56% 93%,
     transparent 93%
   );
   box-decoration-break: clone;

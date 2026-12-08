@@ -1,0 +1,107 @@
+@use "../foundation" as ui;
+
+// Хлебные крошки: <nav><ol role="list"><li><a title>…</a></li>…<li><span aria-current="page">…
+// Одна строка без переносов: длинное — многоточием (полный текст — в title), разделитель — жирный
+// шеврон. На телефоне видны два последних пункта, перед ними «…»: «… › Раздел › Тема»
+@mixin breadcrumbs {
+  min-inline-size: 0;
+  font-size: var(--font-size-caption);
+  font-weight: var(--font-weight-semibold);
+  line-height: var(--line-height-tight);
+
+  ol {
+    display: flex;
+    align-items: center;
+    min-inline-size: 0;
+    margin: 0;
+    padding: 0;
+    overflow: hidden;
+    list-style: none;
+    white-space: nowrap;
+  }
+
+  // Сжимаются все пункты по доле своей длины: длинное название уступает больше. Пункт пути не
+  // сжимается в ноль — от него остаётся начало слова и многоточие
+  li {
+    display: flex;
+    flex: 0 1 auto;
+    align-items: center;
+    min-inline-size: 0;
+    color: var(--color-text-muted);
+  }
+
+  li:not(:last-child) {
+    min-inline-size: min(4.5em, max-content);
+  }
+
+  li + li::before {
+    flex: none;
+    inline-size: 0.4em;
+    block-size: 0.4em;
+    margin-inline: 0.55em 0.7em;
+    border-block-start: 0.14em solid currentcolor;
+    border-inline-end: 0.14em solid currentcolor;
+    opacity: 0.7;
+    transform: rotate(45deg);
+    content: "";
+  }
+
+  a,
+  [aria-current] {
+    display: block;
+    min-inline-size: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  a {
+    // Цель нажатия 44 px по высоте, а строка остаётся низкой
+    padding-block: ui.rem(12);
+    margin-block: ui.rem(-12);
+    color: var(--color-text-muted);
+    text-decoration: none;
+    transition: color var(--duration-fast) ease;
+
+    &:hover {
+      color: var(--color-action);
+    }
+  }
+
+  [aria-current] {
+    color: var(--color-text);
+  }
+
+  @include ui.breakpoint-down(small) {
+    // Видны два последних пункта; перед первым из них — многоточие вместо скрытого пути
+    li:not(:nth-last-child(-n + 2)) {
+      display: none;
+    }
+
+    li:nth-last-child(2):not(:first-child)::before {
+      inline-size: auto;
+      block-size: auto;
+      margin-inline: 0 0.55em;
+      border: 0;
+      opacity: 1;
+      transform: none;
+      content: "…";
+    }
+
+    li:nth-last-child(2):not(:first-child)::after {
+      flex: none;
+      inline-size: 0.4em;
+      block-size: 0.4em;
+      margin-inline: 0.55em 0.7em;
+      border-block-start: 0.14em solid currentcolor;
+      border-inline-end: 0.14em solid currentcolor;
+      opacity: 0.7;
+      transform: rotate(45deg);
+      content: "";
+      order: 1;
+    }
+
+    li:nth-last-child(2):not(:first-child) > * {
+      order: 2;
+    }
+  }
+}

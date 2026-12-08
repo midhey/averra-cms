@@ -1,0 +1,66 @@
+@use "../foundation" as ui;
+
+// Фильтр-кнопки: <fieldset><legend>…</legend><button aria-pressed>Подпись <small>12</small>…
+// На телефоне — одна горизонтальная лента без видимой полосы прокрутки (лента листается пальцем)
+@mixin filter-chips {
+  display: flex;
+  min-inline-size: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+
+  @include ui.breakpoint-down(small) {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    overscroll-behavior-inline: contain;
+    scrollbar-width: none;
+
+    &::-webkit-scrollbar {
+      display: none;
+    }
+  }
+
+  button {
+    display: inline-flex;
+    flex: none;
+    gap: var(--space-2);
+    align-items: center;
+    min-block-size: ui.rem(40);
+    padding-inline: var(--space-4);
+    border: ui.rem(1) solid var(--color-control-border);
+    border-radius: var(--radius-pill);
+    color: var(--color-text);
+    background: var(--color-surface);
+    font-weight: var(--font-weight-bold);
+    white-space: nowrap;
+    cursor: pointer;
+    transition:
+      color var(--duration-fast) ease,
+      background-color var(--duration-fast) ease,
+      border-color var(--duration-fast) ease;
+
+    &:hover {
+      background: var(--color-control-hover);
+      border-color: var(--color-control-border-hover);
+    }
+
+    // Выбранный — заливка и галочка: состояние видно не только по цвету
+    &[aria-pressed="true"] {
+      color: var(--color-primary-text);
+      background: var(--color-primary);
+      border-color: var(--color-primary);
+
+      &::before {
+        content: "✓" / "";
+      }
+    }
+
+    small {
+      font-size: var(--font-size-small);
+      font-weight: var(--font-weight-bold);
+      font-variant-numeric: tabular-nums;
+    }
+  }
+}

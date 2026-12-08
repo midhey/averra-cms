@@ -1,0 +1,14 @@
+// Готовый набор CSS кабинета ученика (и справочника — см. learn-server.scss): токены кита,
+// глобальные правила (полоса прокрутки, фокус, выделение, prefers-reduced-motion), утилиты
+// доступности, роли из темы сайта и базовый вид ссылок. Без сброса и без .container: у кабинета
+// свой сброс в оболочке, а сетку задаёт страница. Корень документа помечен data-learn-theme
+@use "foundation/tokens";
+@use "foundation/base/global";
+@use "foundation/utilities/accessibility";
+@use "themes/learn";
+@use "components" as components;
+
+// Нулевая специфичность: любой класс компонента сильнее базового вида ссылки
+:where(a) {
+  @include components.link;
+}

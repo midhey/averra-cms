@@ -1,0 +1,41 @@
+// Ссылки: никакого браузерного синего и подчёркивания «из коробки».
+// Обычная — цвет текста темы и тонкая линия (ссылку в тексте видно не только по цвету, WCAG 1.4.1),
+// под курсором — акцент. Ссылка-действие («Все курсы →») — жирная, линия цвета темы со смещением
+@mixin link {
+  color: var(--color-text);
+  text-decoration-line: underline;
+  text-decoration-color: color-mix(in srgb, currentcolor 35%, transparent);
+  text-decoration-thickness: 0.0625rem;
+  text-underline-offset: 0.2em;
+  transition:
+    color var(--duration-fast) ease,
+    text-decoration-color var(--duration-fast) ease;
+
+  &:hover {
+    color: var(--color-action);
+    text-decoration-color: currentcolor;
+  }
+}
+
+@mixin text-link {
+  color: var(--color-text);
+  font-weight: var(--font-weight-bold);
+  text-decoration-line: underline;
+  text-decoration-color: var(--color-link-line);
+  text-decoration-thickness: 0.125rem;
+  text-underline-offset: 0.3125rem;
+  transition:
+    color var(--duration-fast) ease,
+    text-decoration-color var(--duration-fast) ease;
+
+  &:hover {
+    color: var(--color-action);
+    text-decoration-color: var(--color-action);
+  }
+}
+
+// Ссылка внутри меню, крошек, карточки: подчёркивания нет, вид задаёт сам компонент
+@mixin bare-link {
+  color: inherit;
+  text-decoration: none;
+}

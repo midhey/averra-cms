@@ -11,6 +11,9 @@ Sass-основа админки Averra: foundation из [frontend-kit](https://
 | `@use "@averra/ui" as ui;` | Sass API: `config` (`$root-font-size`, `$content-width`, `$gutter`, `$breakpoint-small`, `$breakpoint-medium`), `ui.rem()`, `ui.em()`, `ui.fluid()`, `ui.focus-ring`, `ui.reduced-motion`, `ui.breakpoint(small \| medium \| <длина>)` (от ширины), `ui.breakpoint-down(…)` (уже неё) | нет |
 | `@use "@averra/ui/preset";` | токены (primitives, semantic), сброс, базовые правила, утилиты `.visually-hidden`, `.visually-hidden-focusable`, `.skip-link`, `.container` | да |
 | `@use "@averra/ui/themes/averra";` | тема Averra: свои палитра, шрифты, радиусы, тени, поля страницы | да |
+| `@use "@averra/ui/themes/learn";` | роли кита из переменных темы сайта на `[data-learn-theme]` (кабинет, его предпросмотры) | да |
+| `@use "@averra/ui/learn";` | набор кабинета ученика: токены, глобальные правила без сброса, утилиты доступности, тема кабинета, базовый вид ссылок | да |
+| `@use "@averra/ui/components";` | миксины мастер-компонентов (`link`, `text-link`, `breadcrumbs`, `disclosure`, `filter-chips`) для CSS-модулей админки и CSS справочника (`src/learn-server.scss` → `pnpm build:learn-css`) | нет |
 
 Подключение в приложении — preset, потом тема (`apps/admin/src/styles/global.scss`). Стиль компонента берёт Sass API и семантические custom properties:
 

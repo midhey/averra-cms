@@ -10,6 +10,7 @@ import { StudentDataSkeleton } from './LearnSkeleton'
 import styles from './learn.module.scss'
 import { LearnLink } from './navigation'
 import { restoreWord, reviewWord, withoutWord, withWord } from './progress'
+import { SiteScale } from './SiteScale'
 import { dueQueue, GRADES, type Grade, isLearnedWord, review } from './srs'
 import type { SrsCard } from './state-schema'
 import page from './student.module.scss'
@@ -195,13 +196,15 @@ export function VocabPage() {
                         : `Повтор ${displayDate(card.due, { day: 'numeric', month: 'short' })}`}
                     </p>
                     <div className={page.wordActions}>
-                      <ListenButton
-                        text={card.word}
-                        language={learnAudioLanguage}
-                        audioUrl={recordings?.[audioWordId(card.word)]}
-                        accessibleLabel={`Прослушать ${card.word}`}
-                        compact
-                      />
+                      <SiteScale>
+                        <ListenButton
+                          text={card.word}
+                          language={learnAudioLanguage}
+                          audioUrl={recordings?.[audioWordId(card.word)]}
+                          accessibleLabel={`Прослушать ${card.word}`}
+                          compact
+                        />
+                      </SiteScale>
                       <button
                         type="button"
                         className={page.remove}
@@ -412,7 +415,9 @@ function FlashCard({
             {reverse ? card.word : card.translation} {card.ipa}
           </p>
           {card.example && <p lang="en">{card.example}</p>}
-          <ListenButton text={card.word} language={learnAudioLanguage} audioUrl={audioUrl} />
+          <SiteScale>
+            <ListenButton text={card.word} language={learnAudioLanguage} audioUrl={audioUrl} />
+          </SiteScale>
           <div className={styles.row}>
             {GRADES.map(({ quality, label }) => (
               <button

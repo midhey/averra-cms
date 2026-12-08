@@ -14,6 +14,15 @@
     },
     "./themes/site": {
       "sass": "./src/themes/_site.scss"
+    },
+    "./themes/learn": {
+      "sass": "./src/themes/_learn.scss"
+    },
+    "./components": {
+      "sass": "./src/components/_index.scss"
+    },
+    "./learn": {
+      "sass": "./src/learn.scss"
     }
   },
   "devEngines": {
@@ -25,7 +34,8 @@
   },
   "scripts": {
     "typecheck": "tsc --noEmit",
-    "test": "vitest run"
+    "test": "vitest run",
+    "build:learn-css": "node tools/build-learn-css.ts"
   },
   "devDependencies": {
     "@types/node": "catalog:",
