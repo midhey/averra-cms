@@ -395,6 +395,7 @@ button.practiceNext {
 
 .actions,
 .row,
+.materialRow,
 .match {
   display: flex;
   flex-wrap: wrap;
@@ -403,16 +404,17 @@ button.practiceNext {
 }
 
 .row,
+.materialRow,
 .match {
   justify-content: space-between;
 }
 
-.row > div:not(:has(button)) {
+:is(.row, .materialRow) > div:not(:has(button)) {
   flex: 1 1 0;
   min-inline-size: min(5rem, 100%);
 }
 
-.row:has(.listenIcon) {
+:is(.row, .materialRow):has(.listenIcon) {
   align-items: flex-start;
 }
 
@@ -517,8 +519,9 @@ button.practiceNext {
   font-weight: 600;
 }
 
-.lesson button,
-.exercise :is(button, input:not([type="radio"]), select, textarea),
+.lesson button:where(:not([data-learn-control])),
+.exercise
+  :is(button:where(:not([data-learn-control])), input:not([type="radio"]), select, textarea),
 .practiceHeader button {
   box-sizing: border-box;
   min-block-size: 2.75rem;
@@ -535,8 +538,8 @@ button.practiceNext {
   inline-size: min(100%, 23rem);
 }
 
-.lesson button,
-.exercise button,
+.lesson button:where(:not([data-learn-control])),
+.exercise button:where(:not([data-learn-control])),
 .practiceHeader button {
   inline-size: fit-content;
   border-radius: 100vmax;
@@ -544,8 +547,8 @@ button.practiceNext {
   cursor: pointer;
 }
 
-.lesson button:hover:not(:disabled),
-.exercise button:hover:not(:disabled),
+.lesson button:hover:not(:disabled, [data-learn-control]),
+.exercise button:hover:not(:disabled, [data-learn-control]),
 .practiceHeader button:hover {
   text-decoration: underline;
   text-underline-offset: 0.15em;
@@ -557,20 +560,20 @@ button.practiceNext {
   text-decoration: underline;
 }
 
-.exercise button.check,
-.lesson button.practiceStart {
+.exercise button.check:not([data-learn-control]),
+.lesson button.practiceStart:not([data-learn-control]) {
   border-color: var(--color-accent);
   background: var(--color-accent);
   color: var(--color-on-accent);
 }
 
-.exercise button.check:hover:not(:disabled),
-.lesson button.practiceStart:hover {
+.exercise button.check:hover:not(:disabled, [data-learn-control]),
+.lesson button.practiceStart:hover:not([data-learn-control]) {
   background: var(--color-accent-hover);
   color: var(--color-on-accent-hover);
 }
 
-.exercise button:disabled {
+.exercise button:disabled:not([data-learn-control]) {
   color: var(--color-muted);
   background: var(--color-background);
   cursor: not-allowed;
@@ -580,7 +583,7 @@ button.practiceNext {
   resize: vertical;
 }
 
-.lesson button.listenIcon {
+.lesson button.listenIcon:not([data-learn-control]) {
   display: grid;
   inline-size: 2.75rem;
   padding: 0;
@@ -593,8 +596,8 @@ button.practiceNext {
   }
 }
 
-.player :focus-visible,
-.exercise :focus-visible,
+.player :focus-visible:where(:not([data-learn-control])),
+.exercise :focus-visible:where(:not([data-learn-control])),
 .feedback:focus-visible {
   outline: 2px solid var(--color-focus, currentcolor);
   outline-offset: 2px;
@@ -610,7 +613,7 @@ button.practiceNext {
 }
 
 .exercise[data-study] button,
-.player[data-framed] :is(.lesson, .exercise) button {
+.player[data-framed] :is(.lesson, .exercise) button:where(:not([data-learn-control])) {
   border-radius: var(--radius);
 }
 
@@ -722,7 +725,89 @@ button.practiceNext {
   }
 }
 
+.player[data-notebook] {
+  grid-template-columns: minmax(0, 1fr);
+
+  .material[data-kind="summary"] {
+    padding: 0;
+    color: inherit;
+    background: none;
+
+    &:focus-visible {
+      outline-color: var(--color-focus-ring);
+      outline-offset: 0.25rem;
+    }
+  }
+
+  .toc {
+    a {
+      overflow-wrap: anywhere;
+    }
+  }
+
+  /* Оглавление урока остаётся под шапкой, чтобы им можно было пользоваться с любого места шага */
+  .notebookToc {
+    position: sticky;
+    z-index: 2;
+    inset-block-start: calc(var(--lesson-top, 0px) + var(--space-2, 0.5rem));
+
+    nav {
+      max-block-size: calc(100dvh - var(--lesson-top, 0px) - var(--lesson-bottom, 0px) - 6rem);
+      overflow: auto;
+    }
+  }
+}
+
+.exercise[data-notebook] {
+  &[data-result="correct"],
+  .option[data-result="correct"] {
+    border-color: var(--color-success-text);
+  }
+
+  &[data-result="incorrect"],
+  .option[data-result="incorrect"] {
+    border-color: var(--color-danger-text);
+  }
+
+  .resultArea[data-result="correct"] {
+    border-inline-start-color: var(--color-success-text);
+    background: var(--color-success-surface);
+  }
+
+  .resultArea[data-result="incorrect"] {
+    border-inline-start-color: var(--color-danger-text);
+    background: var(--color-danger-surface);
+  }
+
+  .feedbackTitle,
+  [data-result="correct"] .optionResult {
+    color: var(--color-success-text);
+  }
+
+  .correction strong,
+  [data-result="incorrect"] .optionResult {
+    color: var(--color-danger-text);
+  }
+
+  [data-solution] {
+    overflow-wrap: anywhere;
+    color: var(--color-success-text);
+    font-family: var(--font-hand, var(--font-heading));
+    font-size: var(--font-size-title, 1.35rem);
+    font-style: var(--font-hand-style, italic);
+    font-weight: 600;
+  }
+
+  &[data-result="incorrect"] [data-user-answer],
+  .option[data-result="incorrect"] .optionText {
+    text-decoration: line-through;
+  }
+}
+
 @media (width < 40rem) {
+  .player[data-learn-practice] .notebookToc {
+    display: none;
+  }
   .choices {
     display: grid;
   }

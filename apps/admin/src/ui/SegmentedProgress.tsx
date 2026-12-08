@@ -1,3 +1,4 @@
+// biome-ignore-all lint/a11y/noRedundantRoles: Safari без маркеров теряет семантику списка.
 import type { CSSProperties } from 'react'
 import { cx } from './cx'
 import type { LevelIndex } from './notebook'
@@ -16,6 +17,8 @@ type SegmentedProgressProps = {
       /** Шаги урока или части теста. Индекс current равен длине списка, если пройдены все */
       segments: readonly string[]
       current: number
+      /** Если шаги можно проходить в произвольном порядке, передайте их фактическое состояние */
+      completed?: readonly boolean[] | undefined
     }
   | {
       /** Независимый прогресс каждого уровня или модуля в процентах (0–100) */
@@ -37,7 +40,6 @@ export function SegmentedProgress({
 }: SegmentedProgressProps) {
   if ('progress' in steps) {
     return (
-      // biome-ignore lint/a11y/noRedundantRoles: Safari без маркеров теряет семантику списка.
       <ol role="list" aria-label={label} className={cx(styles.root, className)} data-progress="">
         {steps.progress.map(({ label, value, level }, index) => (
           <li
@@ -53,20 +55,23 @@ export function SegmentedProgress({
       </ol>
     )
   }
-  const { segments, current } = steps
+  const { segments, current, completed } = steps
   return (
     <ol
+      role="list"
       aria-label={label}
       className={cx(styles.root, className)}
       data-labels={showLabels ? '' : undefined}
     >
       {segments.map((segment, index) => {
-        const state = index < current ? 'done' : index === current ? 'current' : 'ahead'
+        const done = completed?.[index] ?? index < current
+        const active = index === current
+        const state = active ? 'current' : done ? 'done' : 'ahead'
         return (
           <li
             key={`${index}-${segment}`}
             data-state={state}
-            aria-current={state === 'current' ? 'step' : undefined}
+            aria-current={active ? 'step' : undefined}
           >
             <span data-part="label" className={showLabels ? undefined : 'visually-hidden'}>
               {segment}

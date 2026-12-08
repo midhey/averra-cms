@@ -25,6 +25,14 @@
   overflow: hidden;
 }
 
+.inverse {
+  --color-focus-ring: var(--color-primary-text);
+
+  border-color: var(--color-primary);
+  color: var(--color-primary-text);
+  background: var(--color-primary);
+}
+
 .interactive {
   transition: border-color var(--duration-fast) ease;
 

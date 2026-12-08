@@ -1,5 +1,5 @@
 import { checkLearnAnswer, type LearnExercise, type LearnExerciseType } from '@averra/schema'
-import { useEffect, useId, useRef, useState } from 'react'
+import { type ReactNode, useContext, useEffect, useId, useRef, useState } from 'react'
 import {
   ChoiceFields,
   type ExerciseAnswer,
@@ -10,6 +10,7 @@ import {
 } from './answer-fields'
 import { ExerciseCard } from './ExerciseCard'
 import styles from './player.module.css'
+import { LearnPlayerUi, PlayerButton } from './player-ui'
 import { SpeakFields } from './SpeakFields'
 
 const exerciseTitles: Record<LearnExerciseType, string> = {
@@ -54,6 +55,7 @@ function ExerciseInstance({
   stamp,
 }: ExercisePlayerProps) {
   const titleId = useId()
+  const notebook = Boolean(useContext(LearnPlayerUi))
   const answerId = `${titleId}-answer`
   const feedback = useRef<HTMLDivElement>(null)
   const reported = useRef(false)
@@ -89,6 +91,7 @@ function ExerciseInstance({
       tabIndex={id ? -1 : undefined}
       data-current={current || undefined}
       data-result={result?.status}
+      data-notebook={notebook ? '' : undefined}
     >
       <Heading className={styles.exerciseKind} id={titleId}>
         {number !== undefined && `${number} · `}
@@ -113,32 +116,39 @@ function ExerciseInstance({
       <div className={styles.resultArea} data-result={result?.status}>
         <div className={styles.feedback} ref={feedback} role="status" tabIndex={-1}>
           {result && (
-            <Feedback exercise={exercise} result={result} language={language} stamp={stamp} />
+            <Feedback
+              exercise={exercise}
+              result={result}
+              language={language}
+              stamp={stamp}
+              notebook={notebook}
+            />
           )}
         </div>
-        {result?.status === 'incorrect' && (
+        {result?.status === 'incorrect' && !notebook && (
           <>
-            <button
+            <PlayerButton
               type="button"
               aria-expanded={showAnswer}
               aria-controls={answerId}
               onClick={() => setShowAnswer((shown) => !shown)}
             >
               {showAnswer ? 'Скрыть ответ' : 'Показать ответ'}
-            </button>
+            </PlayerButton>
             <div id={answerId} hidden={!showAnswer} className={styles.feedback}>
               {showAnswer && <ExpectedAnswer exercise={exercise} language={language} />}
             </div>
           </>
         )}
         {result && onContinue && (
-          <button
+          <PlayerButton
             className={`${styles.check} ${styles.practiceNext}`}
             type="button"
+            look="primary"
             onClick={onContinue}
           >
             Дальше
-          </button>
+          </PlayerButton>
         )}
       </div>
     </ExerciseCard>
@@ -150,33 +160,35 @@ function Feedback({
   result,
   language,
   stamp,
+  notebook,
 }: {
   exercise: LearnExercise
   result: ExerciseResult
   language: string
   stamp?: boolean | undefined
+  notebook: boolean
 }) {
   if (result.status === 'skipped') return <p>Проверка пропущена.</p>
   const correct = result.status === 'correct'
   const { explanation, translation } = exercise
   const hint = 'hint' in exercise ? exercise.hint : undefined
+  const note = correct ? explanation : explanation || hint
   return (
     <>
-      {correct && stamp ? (
+      {!correct && notebook ? (
+        <ExpectedAnswer exercise={exercise} language={language} notebook />
+      ) : correct && stamp ? (
         <strong className={styles.stamp}>Верно</strong>
       ) : (
         <p className={styles.feedbackTitle}>
           <span className={styles.feedbackMark} aria-hidden="true">
             {correct ? '✓' : '×'}
-          </span>
-          <strong>{correct ? 'Верно.' : 'Неверно.'}</strong>
+          </span>{' '}
+          <strong>{correct ? (notebook ? 'верно' : 'Верно.') : 'Неверно.'}</strong>
         </p>
       )}
-      {correct ? (
-        explanation && <p>{explanation}</p>
-      ) : (
-        <p>{explanation || hint || 'Сравни свой вариант с правильным ответом.'}</p>
-      )}
+      {note && <p>{note}</p>}
+      {!notebook && !correct && !note && <p>Сравни свой вариант с правильным ответом.</p>}
       {translation && exercise.type !== 'speak' && <p>{translation}</p>}
       {correct && exercise.type === 'listen' && (
         <p>
@@ -187,62 +199,81 @@ function Feedback({
   )
 }
 
-function ExpectedAnswer({ exercise, language }: { exercise: LearnExercise; language: string }) {
+function ExpectedAnswer({
+  exercise,
+  language,
+  notebook = false,
+}: {
+  exercise: LearnExercise
+  language: string
+  notebook?: boolean
+}) {
+  function solution(label: string, answer: ReactNode) {
+    return (
+      <p className={notebook ? styles.correction : undefined}>
+        {notebook ? (
+          <strong>
+            <span aria-hidden="true">✕ </span>правильно:
+          </strong>
+        ) : (
+          label
+        )}{' '}
+        <span data-solution="" lang={language}>
+          {answer}
+        </span>
+      </p>
+    )
+  }
+
   switch (exercise.type) {
     case 'match':
       return (
-        <ul>
-          {exercise.pairs.map(([left, right]) => (
-            <li key={left}>
-              <span lang={language}>{left}</span> — {right}
-            </li>
-          ))}
-        </ul>
+        <>
+          {notebook && solution('', null)}
+          <ul>
+            {exercise.pairs.map(([left, right]) => (
+              <li key={left}>
+                <span lang={language}>{left}</span> — <span data-solution="">{right}</span>
+              </li>
+            ))}
+          </ul>
+        </>
       )
     case 'reading':
       return (
-        <ol lang={language}>
-          {exercise.questions.map((question, index) => (
-            <li key={index}>{question.options[question.answer]}</li>
-          ))}
-        </ol>
+        <>
+          {notebook && solution('', null)}
+          <ol lang={language}>
+            {exercise.questions.map((question, index) => (
+              <li key={index} data-solution="">
+                {question.options[question.answer]}
+              </li>
+            ))}
+          </ol>
+        </>
       )
     case 'choice':
-      return (
-        <p>
-          Правильный вариант. <span lang={language}>{exercise.options[exercise.answer]}</span>
-        </p>
-      )
+      return solution('Правильный вариант.', exercise.options[exercise.answer])
     case 'listen':
       return (
         <>
-          <p>
-            Правильный вариант. <span lang={language}>{exercise.options[exercise.answer]}</span>
-          </p>
+          {solution('Правильный вариант.', exercise.options[exercise.answer])}
           <p>
             Текст аудирования. <q lang={language}>{exercise.audio}</q>
           </p>
         </>
       )
     case 'gap':
-      return (
-        <p>
-          Подходит. <span lang={language}>{exercise.answers[0]}</span>
-        </p>
-      )
+      return solution('Подходит.', exercise.answers[0])
     case 'order':
-      return (
-        <p>
-          Правильный порядок. <span lang={language}>{exercise.answer}</span>
-        </p>
-      )
+      return solution('Правильный порядок.', exercise.answer)
     case 'dictation':
-      return (
-        <p>
-          Текст диктанта. <q lang={language}>{exercise.audio}</q>
-        </p>
-      )
+      return solution('Текст диктанта.', <q>{exercise.audio}</q>)
     case 'speak':
-      return <p>Прослушайте образец и сравните с распознанной фразой.</p>
+      return notebook ? (
+        solution('', exercise.phrase)
+      ) : (
+        <p>Прослушайте образец и сравните с распознанной фразой.</p>
+      )
   }
 }

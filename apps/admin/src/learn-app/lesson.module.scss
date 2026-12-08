@@ -1,0 +1,139 @@
+@use "@averra/ui" as ui;
+
+.step, .help, .words, .rule > div, .summary, .summaryCard, .outro {
+  display: grid;
+  min-inline-size: 0;
+  align-content: start;
+  gap: var(--space-4);
+}
+
+.step {
+  @include ui.breakpoint(64rem) {
+    &:has(.help) {
+      grid-template-columns: minmax(0, 1fr) minmax(15rem, 26%);
+      column-gap: var(--space-6);
+    }
+  }
+}
+
+.help {
+  align-self: start;
+
+  @include ui.breakpoint(64rem) {
+    position: sticky;
+    inset-block-start: calc(var(--lesson-top) + var(--space-5));
+  }
+}
+
+.words {
+  gap: var(--space-2);
+
+  ul { list-style: none; }
+}
+
+.word, .reference, .practiceSummary {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.word {
+  justify-content: space-between;
+  padding-block: var(--space-2);
+  border-block-start: 1px solid var(--color-border-subtle);
+  overflow-wrap: anywhere;
+
+  p {
+    color: var(--color-text-muted);
+    font-size: var(--font-size-caption);
+  }
+}
+
+.reference svg { flex: none; }
+
+.rule > div { gap: var(--space-3); }
+
+.rule :is(ul, ol), .memory ul { padding-inline-start: var(--space-4); }
+
+.hint strong {
+  display: block;
+  margin-block-end: var(--space-1);
+}
+
+.dialogue:nth-child(even) {
+  --sticker-1: var(--sticker-3);
+}
+
+.practiceXp {
+  font-family: var(--font-heading);
+  font-size: var(--font-size-title);
+  font-weight: var(--font-heading-weight);
+}
+
+.summary {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-3);
+
+  @include ui.breakpoint(64rem) {
+    grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr));
+    gap: var(--space-5);
+  }
+}
+
+.summaryCard {
+  position: relative;
+  gap: var(--space-2);
+  overflow-wrap: anywhere;
+}
+
+.resultCard { padding-block-start: var(--space-5); }
+
+.passStamp {
+  position: absolute;
+  inset-block-start: calc(-1 * var(--space-4));
+  inset-inline-end: var(--space-2);
+  font-size: var(--font-size-small);
+
+  @include ui.breakpoint-down(small) {
+    --stamp-size: 3.25rem;
+
+    font-size: calc(var(--font-size-small) * 0.85);
+  }
+}
+
+.summaryValue {
+  font-family: var(--font-heading);
+  font-size: clamp(1.65rem, 4vw, 3.25rem);
+  font-weight: var(--font-heading-weight);
+  line-height: 1.05;
+}
+
+.goalNote {
+  font-family: var(--font-hand);
+  font-size: var(--font-size-lead);
+  font-style: var(--font-hand-style);
+}
+
+.reward {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+
+  :is(svg, img) { flex: none; }
+}
+
+section.outro {
+  align-items: center;
+  gap: var(--space-3);
+
+  @include ui.breakpoint(small) { grid-template-columns: minmax(0, 1fr) auto; }
+
+  h2 { color: inherit; }
+}
+
+.summaryActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}

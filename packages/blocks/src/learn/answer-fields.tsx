@@ -1,8 +1,9 @@
 import type { LearnExercise } from '@averra/schema'
-import { type ReactNode, type Ref, useId, useState } from 'react'
+import { type ReactNode, type Ref, useContext, useId, useState } from 'react'
 import { ExerciseSubmit } from './ExerciseCard'
 import { ListenButton } from './ListenButton'
 import styles from './player.module.css'
+import { LearnPlayerUi, PlayerButton } from './player-ui'
 import { RichText } from './RichText'
 import { shuffled } from './shuffle'
 
@@ -52,6 +53,8 @@ export function ExerciseChoices({
   result,
   ref,
   shortcuts,
+  letters,
+  className,
 }: {
   prompt: string
   options: readonly string[]
@@ -61,11 +64,16 @@ export function ExerciseChoices({
   result?: 'correct' | 'incorrect' | 'skipped'
   ref?: Ref<HTMLFieldSetElement>
   shortcuts?: boolean
+  letters?: boolean
+  className?: string
 }) {
   const name = useId()
   const feedback = `${name}-feedback`
   return (
-    <fieldset ref={ref} className={`${styles.fields} ${styles.choices}`}>
+    <fieldset
+      ref={ref}
+      className={[styles.fields, styles.choices, className].filter(Boolean).join(' ')}
+    >
       <legend lang={language}>{prompt}</legend>
       {options.map((option, index) => {
         const selected = index === value
@@ -73,7 +81,7 @@ export function ExerciseChoices({
           selected && (result === 'correct' || result === 'incorrect') ? result : undefined
         const label = `${name}-${index}`
         return (
-          <label key={option} className={styles.option} data-result={status}>
+          <label key={option} className={styles.option} data-result={status} data-part="option">
             <input
               type="radio"
               name={name}
@@ -84,9 +92,9 @@ export function ExerciseChoices({
               aria-keyshortcuts={shortcuts ? String(index + 1) : undefined}
               onChange={() => onPick(index)}
             />
-            {shortcuts && (
-              <span className={styles.optionKey} aria-hidden="true">
-                {index + 1}
+            {(shortcuts || letters) && (
+              <span className={styles.optionKey} data-part="option-key" aria-hidden="true">
+                {letters ? String.fromCharCode(65 + index) : index + 1}
               </span>
             )}
             <span className={styles.optionText} id={label} lang={language}>
@@ -139,6 +147,7 @@ export function TextFields({
   submit,
 }: ExerciseFieldsProps<'gap' | 'dictation'>) {
   const id = useId()
+  const ui = useContext(LearnPlayerUi)
   const [answer, setAnswer] = useState('')
   const input = {
     id,
@@ -147,6 +156,7 @@ export function TextFields({
     autoCapitalize: 'off',
     spellCheck: false,
     value: answer,
+    'data-user-answer': '',
   }
   return (
     <>
@@ -165,7 +175,12 @@ export function TextFields({
               aria-describedby={`${id}-prompt`}
               onChange={(event) => setAnswer(event.target.value)}
             />
-            {exercise.hint && <p className={styles.note}>Подсказка. {exercise.hint}</p>}
+            {exercise.hint &&
+              (ui ? (
+                <ui.Hint>{exercise.hint}</ui.Hint>
+              ) : (
+                <p className={styles.note}>Подсказка. {exercise.hint}</p>
+              ))}
           </>
         ) : (
           <>
@@ -198,6 +213,7 @@ export function OrderFields({ exercise, language, checked, submit }: ExerciseFie
       <p className={styles.prompt}>{exercise.prompt}</p>
       <output
         className={styles.sentence}
+        data-user-answer=""
         aria-label="Собранное предложение"
         lang={sentence ? language : undefined}
       >
@@ -205,24 +221,25 @@ export function OrderFields({ exercise, language, checked, submit }: ExerciseFie
       </output>
       <div className={styles.actions} lang={language}>
         {tokens.map(({ word, index }) => (
-          <button
+          <PlayerButton
             key={index}
             type="button"
             aria-pressed={answer.includes(index)}
             onClick={() => toggle(index)}
           >
             {word}
-          </button>
+          </PlayerButton>
         ))}
       </div>
-      <button type="button" disabled={answer.length === 0} onClick={() => setAnswer([])}>
+      <PlayerButton type="button" disabled={answer.length === 0} onClick={() => setAnswer([])}>
         Сбросить
-      </button>
+      </PlayerButton>
     </AnswerForm>
   )
 }
 
 export function MatchFields({ exercise, language, checked, submit }: ExerciseFieldsProps<'match'>) {
+  const ui = useContext(LearnPlayerUi)
   const [answer, setAnswer] = useState(() => exercise.pairs.map(() => -1))
   const right = shuffled(
     exercise.pairs.map(([, text], index) => ({ text, index })),
@@ -244,6 +261,7 @@ export function MatchFields({ exercise, language, checked, submit }: ExerciseFie
               <span lang={language}>{left}</span>
               <select
                 value={answer[row]}
+                data-user-answer={ui && checked && answer[row] !== row ? '' : undefined}
                 onChange={(event) => {
                   const value = Number(event.target.value)
                   setAnswer((current) =>
@@ -276,6 +294,7 @@ export function ReadingFields({
   checked,
   submit,
 }: ExerciseFieldsProps<'reading'>) {
+  const ui = useContext(LearnPlayerUi)
   const [answer, setAnswer] = useState(() => exercise.questions.map(() => -1))
   return (
     <AnswerForm
@@ -298,6 +317,9 @@ export function ReadingFields({
             setAnswer((current) => current.map((entry, index) => (index === row ? value : entry)))
           }
           language={language}
+          result={
+            ui && checked ? (answer[row] === question.answer ? 'correct' : 'incorrect') : undefined
+          }
         />
       ))}
     </AnswerForm>

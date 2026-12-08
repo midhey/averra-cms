@@ -196,14 +196,17 @@ test('ученик видит продолжение, цель и свой ур�
   await page.goto(`${app}/courses/${course}/lessons/open`)
   await expect(page.getByRole('heading', { name: 'Знакомство', level: 1 })).toBeVisible()
   const outlineNav = page.getByRole('navigation', { name: 'Части урока' })
+  const tocToggle = page.locator('summary').filter({ hasText: 'В уроке ·' })
+  await tocToggle.click()
   await outlineNav.getByRole('link', { name: /^Упражнения/ }).click()
   await page.getByRole('radio', { name: 'I', exact: true }).check()
   await page.getByRole('button', { name: 'Проверить', exact: true }).first().click()
   await page.getByRole('textbox', { name: 'Пропущенное слово' }).fill('am')
   await page.getByRole('button', { name: 'Проверить', exact: true }).click()
+  await tocToggle.click()
   await outlineNav.getByRole('link', { name: 'Что запомнить' }).click()
   await page.getByRole('button', { name: 'Завершить урок' }).click()
-  await page.getByRole('link', { name: 'К оглавлению' }).click()
+  await page.getByRole('link', { name: 'К оглавлению курса' }).click()
   await navigation(page).getByRole('link', { name: 'Главная' }).click()
 
   const main = page.getByRole('main')
@@ -247,19 +250,8 @@ test('на телефоне курсы занимают строку, а дли�
     const catalog = LearnCabinetCatalog.parse(await response.json())
     await route.fulfill({
       response,
-      json: catalog
-        .filter(({ slug }) => slug === course || slug === 'e2e-placement')
-        .map((item) =>
-          item.slug === course
-            ? {
-                ...item,
-                modules: [
-                  ...item.modules,
-                  { id: 'b1', title: 'Средний уровень', level: 'B1', description: '' },
-                ],
-              }
-            : item,
-        ),
+      // В демо-курсе уже все шесть уровней, так что дорога длиннее экрана телефона и без добавок
+      json: catalog.filter(({ slug }) => slug === course || slug === 'e2e-placement'),
     })
   })
   await page.setViewportSize({ width: 1366, height: 960 })
@@ -282,7 +274,7 @@ test('на телефоне курсы занимают строку, а дли�
   expect(below.y).toBeGreaterThan(above.y + above.height)
   const track = levelRoad(page).getByRole('list')
   expect(await track.evaluate((list) => list.scrollWidth - list.clientWidth)).toBeGreaterThan(0)
-  await track.getByText('B1', { exact: true }).scrollIntoViewIfNeeded()
+  await track.getByText('C2', { exact: true }).scrollIntoViewIfNeeded()
   expect(await track.evaluate((list) => list.scrollLeft)).toBeGreaterThan(0)
   await second.getByRole('link', { name: /^Открыть курс/ }).click()
   await expect(page).toHaveURL(`${app}/courses/e2e-placement`)

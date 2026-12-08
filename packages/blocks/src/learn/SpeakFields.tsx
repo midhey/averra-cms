@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react'
 import type { ExerciseFieldsProps } from './answer-fields'
 import { ListenButton } from './ListenButton'
 import styles from './player.module.css'
+import { PlayerButton } from './player-ui'
 import { recordSpeech } from './speech'
 
 const recognitionMessages = {
@@ -65,11 +66,11 @@ export function SpeakFields({
       <ListenButton text={exercise.phrase} language={language} label="Прослушать образец" slow />
       {!checked && (
         <div className={styles.actions}>
-          <button type="button" onClick={() => void record()} disabled={listening}>
+          <PlayerButton type="button" onClick={() => void record()} disabled={listening}>
             {listening ? 'Микрофон слушает…' : heard ? 'Произнести ещё раз' : 'Произнести'}
-          </button>
+          </PlayerButton>
           {listening && (
-            <button
+            <PlayerButton
               type="button"
               onClick={() => {
                 cancel()
@@ -77,14 +78,19 @@ export function SpeakFields({
               }}
             >
               Остановить запись
-            </button>
+            </PlayerButton>
           )}
           {heard && (
-            <button className={styles.check} type="button" onClick={() => submit(heard.text)}>
+            <PlayerButton
+              className={styles.check}
+              look="primary"
+              type="button"
+              onClick={() => submit(heard.text)}
+            >
               Проверить
-            </button>
+            </PlayerButton>
           )}
-          <button
+          <PlayerButton
             type="button"
             onClick={() => {
               cancel()
@@ -92,14 +98,17 @@ export function SpeakFields({
             }}
           >
             Пропустить проверку
-          </button>
+          </PlayerButton>
         </div>
       )}
       {error && <p role="alert">{error}</p>}
       {heard && (
         <p role="status">
-          Распознано <q lang={language}>{heard.text}</q>. Совпало {Math.round(heard.score * 100)}%
-          слов.
+          Распознано{' '}
+          <q data-user-answer="" lang={language}>
+            {heard.text}
+          </q>
+          . Совпало {Math.round(heard.score * 100)}% слов.
         </p>
       )}
     </>

@@ -205,6 +205,7 @@ test('прогресс ученика виден на втором устрой�
   await page.getByRole('button', { name: 'Проверить', exact: true }).first().click()
   await page.getByRole('textbox', { name: 'Пропущенное слово' }).fill('am')
   await page.getByRole('button', { name: 'Проверить', exact: true }).click()
+  await page.locator('summary').filter({ hasText: 'В уроке ·' }).click()
   await page
     .getByRole('navigation', { name: 'Части урока' })
     .getByRole('link', { name: 'Что запомнить' })
@@ -357,7 +358,7 @@ test('автор меняет правильный ответ из живого 
     await expect(page.getByRole('heading', { name: lessonTitle })).toBeVisible()
     await page.getByRole('radio', { name: 'is', exact: true }).check()
     await page.getByRole('button', { name: 'Проверить', exact: true }).click()
-    await expect(page.getByText('Верно.', { exact: true })).toBeVisible()
+    await expect(page.getByText('верно', { exact: true })).toBeVisible()
 
     await admin.getByRole('link', { name: courseTitle, exact: true }).click()
     await publishUnit()

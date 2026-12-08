@@ -1,10 +1,15 @@
 import type { LessonNavigation } from '@averra/blocks/learn-player'
+import { LearnLevel } from '@averra/schema'
 import { type ReactNode, type Ref, useLayoutEffect, useRef } from 'react'
 import { AchievementIcon } from '../ui/AchievementIcon'
+import { Button, iconButtonClassName } from '../ui/Button'
 import { Icon } from '../ui/Icon'
+import { LevelTag } from '../ui/LevelTag'
+import { levelAt } from '../ui/notebook'
+import { SegmentedProgress } from '../ui/SegmentedProgress'
+import { Sticker } from '../ui/Sticker'
 import styles from './learn.module.scss'
 import { LearnLink } from './navigation'
-import page from './student.module.scss'
 
 type LessonControls = {
   navigation: LessonNavigation
@@ -16,6 +21,7 @@ export function LessonFrame({
   slug,
   title,
   children,
+  level,
   xp,
   controls,
   completedSteps,
@@ -24,6 +30,7 @@ export function LessonFrame({
   slug: string
   title: string
   children: ReactNode
+  level?: (typeof LearnLevel.options)[number] | undefined
   xp?: number
   controls?: LessonControls
   completedSteps?: LessonNavigation['steps']
@@ -56,6 +63,7 @@ export function LessonFrame({
 
   const steps = controls?.navigation.steps ?? completedSteps ?? []
   const current = controls?.navigation.index ?? steps.length - 1
+  const Title = controls ? 'h1' : 'strong'
   return (
     <div className={styles.lesson} data-learn-reload-deferred={deferReload || undefined}>
       <header ref={top} className={styles.lessonTop}>
@@ -64,43 +72,43 @@ export function LessonFrame({
             to="/courses/$slug"
             params={{ slug }}
             activeOptions={{ exact: true }}
-            className={styles.lessonBack}
+            className={iconButtonClassName({ variant: 'secondary' })}
             aria-label="Закрыть урок"
             title="К оглавлению курса"
           >
-            <Icon name="close" size={22} />
+            <Icon name="close" />
           </LearnLink>
           <div className={styles.lessonHeading}>
-            <p>
-              <strong title={title}>{title}</strong>
+            <div className={styles.lessonTitle}>
+              {level && (
+                <LevelTag
+                  level={levelAt(LearnLevel.options.indexOf(level))}
+                  title={`Уровень ${level}`}
+                >
+                  {level}
+                </LevelTag>
+              )}
+              <Title title={title}>{title}</Title>
               {steps.length > 0 && (
-                <span>
-                  шаг {current + 1} из {steps.length}
+                <span className={styles.lessonCount}>
+                  {controls ? `шаг ${current + 1} из ${steps.length}` : 'урок завершён'}
                 </span>
               )}
-            </p>
-            {steps.length > 0 && (
-              // biome-ignore lint/a11y/noRedundantRoles: Safari без маркеров теряет семантику списка
-              <ol role="list" className={styles.lessonSteps} aria-label="Шаги урока">
-                {steps.map(({ id, done }, index) => (
-                  <li
-                    key={id}
-                    aria-current={controls && index === current ? 'step' : undefined}
-                    data-done={done || undefined}
-                  >
-                    <span className={page.hidden}>
-                      Шаг {index + 1}
-                      {done ? ' — пройден' : ''}
-                    </span>
-                  </li>
-                ))}
-              </ol>
-            )}
+            </div>
           </div>
           {xp !== undefined && (
-            <p className={styles.lessonXp}>
+            <Sticker className={styles.lessonXp} tone={2} tilt="none" font="body">
               <AchievementIcon name="star" size={18} /> +{xp} XP
-            </p>
+            </Sticker>
+          )}
+          {steps.length > 0 && (
+            <SegmentedProgress
+              className={styles.lessonSteps}
+              label="Шаги урока"
+              segments={steps.map((_, index) => `Шаг ${index + 1}`)}
+              current={controls ? current : steps.length}
+              completed={steps.map(({ done }) => done)}
+            />
           )}
         </div>
       </header>
@@ -120,29 +128,32 @@ function LessonActions({
   return (
     <nav className={styles.lessonActions} ref={elementRef} aria-label="Навигация по уроку">
       <div className={styles.lessonActionsInner}>
-        <button
-          type="button"
-          className={styles.button}
+        <Button
+          size="large"
+          icon="chevron-left"
+          aria-label="Назад"
+          className={styles.lessonPrevious}
           disabled={!navigation.previous}
           onClick={navigation.previous}
         >
-          <Icon name="chevron-left" /> Назад
-        </button>
+          <span>Назад</span>
+        </Button>
         {navigation.last && remaining > 0 && (
           <span className={styles.lessonRemaining} id="learn-remaining">
             Осталось упражнений: {remaining}
           </span>
         )}
-        <button
-          type="button"
-          className={styles.primary}
+        <Button
+          variant="primary"
+          size="large"
+          className={styles.lessonForward}
           aria-describedby={navigation.last && remaining > 0 ? 'learn-remaining' : undefined}
           disabled={navigation.last ? remaining > 0 : !navigation.next}
           onClick={navigation.last ? finish : navigation.next}
         >
           {navigation.last ? 'Завершить урок' : 'Дальше'}
           <Icon name={navigation.last ? 'check' : 'arrow-right'} />
-        </button>
+        </Button>
       </div>
     </nav>
   )

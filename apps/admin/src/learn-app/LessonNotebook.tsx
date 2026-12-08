@@ -1,0 +1,143 @@
+import { type ExerciseResult, type LearnPlayerUi, ListenButton } from '@averra/blocks/learn-player'
+import { type LearnBlock, learnReferenceArticlePath } from '@averra/schema'
+import type { ContextType } from 'react'
+import { Button, iconButtonClassName } from '../ui/Button'
+import { Card } from '../ui/Card'
+import { cx } from '../ui/cx'
+import { Disclosure } from '../ui/Disclosure'
+import { Icon } from '../ui/Icon'
+import { PaperSheet } from '../ui/PaperSheet'
+import { Stamp } from '../ui/Stamp'
+import { Sticker } from '../ui/Sticker'
+import { Tape } from '../ui/Tape'
+import { TextLink, textLinkClassName } from '../ui/TextLink'
+import styles from './lesson.module.scss'
+import { xp } from './progress'
+import student from './student.module.scss'
+
+export const lessonNotebook = {
+  Button: ({ look, className, ...props }) => (
+    <Button
+      {...props}
+      data-learn-control=""
+      className={cx(
+        className,
+        (look === 'play' || look === 'stop') && iconButtonClassName({ variant: 'secondary' }),
+      )}
+      variant={look === 'primary' ? 'primary' : 'secondary'}
+    />
+  ),
+  linkClassName: textLinkClassName(),
+  Hint: ({ children }) => (
+    <Sticker tilt="none" className={styles.hint}>
+      <strong>Подсказка</strong> {children}
+    </Sticker>
+  ),
+  Material: ({ kind, children }) =>
+    kind === 'theory' ? (
+      <PaperSheet className={styles.rule} margin>
+        <Tape position="top-left" />
+        {children}
+      </PaperSheet>
+    ) : (
+      <Sticker tilt="none" tone={2} className={styles.memory}>
+        {children}
+      </Sticker>
+    ),
+  Row: ({ kind, className, children }) =>
+    kind === 'dialogue' ? (
+      <Sticker as="li" className={cx(className, styles.dialogue)} font="body" tilt="none">
+        {children}
+      </Sticker>
+    ) : (
+      <Card as="li" padding="compact" className={className}>
+        {children}
+      </Card>
+    ),
+  Toc: ({ summary, ref, children }) => (
+    <Disclosure summary={summary} ref={ref} variant="card">
+      {children}
+    </Disclosure>
+  ),
+} satisfies NonNullable<ContextType<typeof LearnPlayerUi>>
+
+export function LessonHelp({
+  blocks,
+  referenceSlug,
+  language,
+}: {
+  blocks: readonly LearnBlock[]
+  referenceSlug?: string | undefined
+  language: string
+}) {
+  const words = blocks.flatMap((block) => (block.type === 'vocabulary' ? block.props.items : []))
+  if (!words.length && !referenceSlug) return null
+  return (
+    <aside aria-label="Помощь по уроку" className={styles.help}>
+      {words.length > 0 && (
+        <Card as="section" className={styles.words} aria-labelledby="lesson-help-words">
+          <h2 id="lesson-help-words" className={student.eyebrow}>
+            Слова урока
+          </h2>
+          {/* biome-ignore lint/a11y/noRedundantRoles: Safari без маркеров теряет семантику списка. */}
+          <ul role="list">
+            {words.map(({ word, translation }, index) => (
+              <li className={styles.word} key={`${word}-${index}`}>
+                <div>
+                  <strong lang={language}>{word}</strong>
+                  <p>{translation}</p>
+                </div>
+                <ListenButton
+                  text={word}
+                  language={language}
+                  accessibleLabel={`Озвучить слово ${word}`}
+                  compact
+                />
+              </li>
+            ))}
+          </ul>
+        </Card>
+      )}
+      {referenceSlug && (
+        <Card className={styles.reference}>
+          <Icon name="book" />
+          <TextLink variant="action" href={learnReferenceArticlePath(referenceSlug)}>
+            Подробнее о теме — в справочнике
+          </TextLink>
+        </Card>
+      )}
+    </aside>
+  )
+}
+
+export function PracticeSummary({
+  ids,
+  results,
+}: {
+  ids: readonly string[]
+  results: Record<string, ExerciseResult>
+}) {
+  if (ids.some((id) => !Object.hasOwn(results, id))) return null
+  const statuses = ids.map((id) => results[id]?.status)
+  const correct = statuses.filter((status) => status === 'correct').length
+  const skipped = statuses.filter((status) => status === 'skipped').length
+  const checked = ids.length - skipped
+  return (
+    <Card className={styles.practiceSummary}>
+      {checked > 0 && (
+        <Stamp
+          size="small"
+          tone={correct === checked ? 'success' : 'accent'}
+          label={`${correct} из ${checked} верно`}
+        >
+          {correct}/{checked}
+        </Stamp>
+      )}
+      <div>
+        <p className={student.eyebrow}>Итог упражнений</p>
+        <p className={styles.practiceXp}>+{correct * xp.exercise} XP</p>
+        {skipped > 0 && <p className={student.note}>Пропущено: {skipped}</p>}
+      </div>
+    </Card>
+  )
+}

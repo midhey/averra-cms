@@ -292,7 +292,7 @@
   display: inline-grid;
   flex: none;
   place-items: center;
-  inline-size: ui.rem(108);
+  inline-size: var(--stamp-size, #{ui.rem(108)});
   aspect-ratio: 1;
   padding: var(--space-2);
   border: ui.rem(3) solid currentcolor;
@@ -316,7 +316,7 @@
   }
 
   &[data-size="small"] {
-    inline-size: ui.rem(78);
+    inline-size: var(--stamp-size, #{ui.rem(78)});
     padding: var(--space-1);
     border-width: ui.rem(2.5);
     outline-offset: ui.rem(-7);
@@ -324,7 +324,7 @@
 
   // Крупный — для уровня («Ваш уровень — A2»): шрифт заголовков, без прописных
   &[data-size="large"] {
-    inline-size: ui.rem(120);
+    inline-size: var(--stamp-size, #{ui.rem(120)});
     border-width: ui.rem(4);
     outline-width: ui.rem(2);
     outline-offset: ui.rem(-11);

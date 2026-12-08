@@ -106,6 +106,7 @@ test('с лендинга в тест, открытый урок и аккаун
     await learner.getByRole('button', { name: 'Проверить', exact: true }).first().click()
     await learner.getByRole('textbox', { name: 'Пропущенное слово' }).fill('am')
     await learner.getByRole('button', { name: 'Проверить', exact: true }).click()
+    await learner.locator('summary').filter({ hasText: 'В уроке ·' }).click()
     await learner
       .getByRole('navigation', { name: 'Части урока' })
       .getByRole('link', { name: 'Что запомнить' })

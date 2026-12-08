@@ -155,8 +155,7 @@ it('показывает названия и задания опубликова
   expect(exercises.getByText('Как навести фокус?')).toBeTruthy()
   expect(exercises.getByRole('radio', { name: 'Коснуться объекта на экране' })).toBeTruthy()
   const disclosure = screen.getByText('В уроке · Правило').closest('details')
-  if (!disclosure) throw new Error('Мобильное оглавление урока не найдено')
-  expect(within(disclosure).getByText('1 из 2')).toBeTruthy()
+  if (!disclosure) throw new Error('Оглавление урока не найдено')
   const href = within(disclosure).getByText('Упражнения · 0/1').closest('a')?.getAttribute('href')
   expect(href).toBe(`#${screen.getByRole('region', { name: 'Упражнения' }).id}`)
   expect(within(disclosure).queryByText(/Слова урока/)).toBeNull()
@@ -258,7 +257,7 @@ it('завершает последнее задание из общей пан�
     within(screen.getByRole('list', { name: 'Шаги урока' }))
       .getAllByRole('listitem')
       .map((step) => step.textContent),
-  ).toEqual(['Шаг 1 — пройден', 'Шаг 2 — пройден'])
+  ).toEqual(['Шаг 1, пройден', 'Шаг 2, пройден'])
   await user.click(screen.getByRole('button', { name: 'Повторить урок' }))
   expect(screen.getByText('шаг 1 из 2')).toBeTruthy()
   await finishPractice()

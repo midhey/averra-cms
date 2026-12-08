@@ -66,7 +66,9 @@ const progress = createRoute({
 const authSearch = ({ next }: Record<string, unknown>): { next?: string } => ({
   next:
     typeof next === 'string' &&
-    /^\/(?:pay\/[0-9a-fA-F-]{36}|courses\/[a-z0-9-]+\/lessons\/[a-z0-9-]+)$/.test(next)
+    /^\/(?:pay\/[0-9a-fA-F-]{36}|courses\/[a-z0-9-]+\/(?:lessons\/[a-z0-9-]+|test\/result))$/.test(
+      next,
+    )
       ? next
       : undefined,
 })

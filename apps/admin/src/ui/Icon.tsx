@@ -26,6 +26,8 @@ const icons = {
   headphones: (
     <path d="M3 10V8a6 6 0 0 1 12 0v2M3 10h2.5v5H4a1 1 0 0 1-1-1zM15 10h-2.5v5H14a1 1 0 0 0 1-1z" />
   ),
+  play: <path d="M6 3.5 14.5 9 6 14.5z" />,
+  stop: <rect x="4.5" y="4.5" width="9" height="9" rx="1" />,
   lock: <path d="M5.5 8V6a3.5 3.5 0 0 1 7 0v2M4 8h10v7H4zM9 11v1" />,
   unlock: <path d="M5.5 8V6a3.5 3.5 0 0 1 6.7-1.4M4 8h10v7H4zM9 11v1" />,
   media: (

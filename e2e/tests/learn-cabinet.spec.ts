@@ -216,11 +216,9 @@ for (const program of programs) {
           .click()
         const toc = page.getByRole('navigation', { name: 'Части урока' })
         const summary = page.locator('summary').filter({ hasText: 'В уроке ·' })
-        if (width === 390) {
-          await expect(summary).toContainText(`1 из ${program.parts}`)
-          await expect(toc).toBeHidden()
-          await summary.click()
-        }
+        await expect(page.getByText(`шаг 1 из ${program.parts}`, { exact: true })).toBeVisible()
+        await expect(toc).toBeHidden()
+        await summary.click()
         await expect(toc.getByRole('link')).toHaveCount(program.parts)
         await capture(page, info, `${program.slug}-lesson`, width)
         const exercise = toc.getByRole('link', { name: /^Упражнения/ })
@@ -229,7 +227,7 @@ for (const program of programs) {
           page.getByText(`шаг ${program.parts - 1} из ${program.parts}`, { exact: true }),
         ).toBeVisible()
         await expect(page.getByRole('region', { name: 'Упражнения', exact: true })).toBeFocused()
-        if (width === 390) await expect(toc).toBeHidden()
+        await expect(toc).toBeHidden()
         await page.getByRole('link', { name: 'Закрыть урок' }).click()
 
         if (program.vocabulary) {

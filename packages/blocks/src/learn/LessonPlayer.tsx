@@ -2,6 +2,7 @@ import {
   type LearnAudioMap,
   type LearnBlock,
   type LearnLessonContent,
+  learnAudioFor,
   learnAudioLanguage,
   learnDialogueText,
 } from '@averra/schema'
@@ -9,6 +10,7 @@ import {
   Fragment,
   type ReactNode,
   useCallback,
+  useContext,
   useEffect,
   useId,
   useMemo,
@@ -19,6 +21,7 @@ import { LearnAudioContext } from './audio-context'
 import { ExercisePlayer, type ExerciseResult } from './ExercisePlayer'
 import { ListenButton } from './ListenButton'
 import styles from './player.module.css'
+import { LearnPlayerUi, PlayerButton } from './player-ui'
 import { RichText } from './RichText'
 
 export type LessonPlayerProps = {
@@ -30,6 +33,7 @@ export type LessonPlayerProps = {
     answered: readonly string[]
     finishId?: string
     frame?: (player: ReactNode, navigation: LessonNavigation) => ReactNode
+    practiceSummary?: (exerciseIds: readonly string[]) => ReactNode
   }
   wrapBlock?: (block: LearnBlock, player: ReactNode, number?: number) => ReactNode
   /**
@@ -99,6 +103,7 @@ function LessonInstance({
   titleLevel = 1,
 }: LessonPlayerProps) {
   const Title = titleLevel === 1 ? 'h1' : 'h2'
+  const ui = useContext(LearnPlayerUi)
   const prefix = useId()
   const partId = (id: string) => `${prefix}-part-${id}`
   const exerciseId = (id: string) => `${prefix}-exercise-${id}`
@@ -113,6 +118,8 @@ function LessonInstance({
     visited: new Set<string>(),
   }))
   const framed = Boolean(study?.frame)
+  const hasTitleInFrame = Boolean(framed && ui)
+  const topic = lesson.topic !== lesson.title ? lesson.topic : undefined
   const practicing = parts.find(
     (part): part is ExercisePart =>
       part.id === practice?.part &&
@@ -150,7 +157,7 @@ function LessonInstance({
     const { id: firstId, node } = first
     function onScroll() {
       const details = mobileToc.current
-      if (details?.open) {
+      if (details?.open && !ui) {
         if (details.contains(document.activeElement))
           details.querySelector('summary')?.focus({ preventScroll: true })
         details.open = false
@@ -173,7 +180,7 @@ function LessonInstance({
     }
     window.addEventListener('scroll', onScroll, { passive: true })
     return () => window.removeEventListener('scroll', onScroll)
-  }, [framed, parts, prefix, practicing, selectPart, showToc])
+  }, [framed, parts, prefix, practicing, selectPart, showToc, ui])
 
   useEffect(() => {
     if (!focus) return
@@ -248,6 +255,7 @@ function LessonInstance({
       return (
         <a
           key={part.id}
+          className={ui?.linkClassName}
           href={`#${partId(part.id)}`}
           aria-current={part.id === current?.id ? (framed ? 'step' : 'location') : undefined}
           aria-description={done ? 'Пройдено' : undefined}
@@ -285,9 +293,10 @@ function LessonInstance({
       className={styles.player}
       data-study={study ? '' : undefined}
       data-framed={framed || undefined}
+      data-notebook={ui ? '' : undefined}
       data-learn-practice={practicing ? '' : undefined}
     >
-      {study && showToc && (
+      {study && showToc && !ui && (
         <nav className={`${styles.toc} ${styles.desktopToc}`} aria-label="Части урока">
           <p>{framed ? 'В этом уроке' : study.context}</p>
           {links}
@@ -305,25 +314,35 @@ function LessonInstance({
         </header>
       )}
       <article className={`${styles.lesson} ${styles.stack}`}>
-        <header className={styles.lessonIntro}>
-          {lesson.topic && lesson.topic !== lesson.title && (
-            <p className={styles.topic}>{lesson.topic}</p>
-          )}
-          <Title>{lesson.title}</Title>
-        </header>
-        {study && current && (
-          <details className={styles.mobileToc} ref={mobileToc}>
-            <summary>
-              <span className={styles.tocTitle}>В уроке · {current.title}</span>
-              <span className={styles.tocCount}>
-                {currentIndex + 1} из {parts.length}
-              </span>
-            </summary>
-            <nav className={styles.toc} aria-label="Части урока">
-              {links}
-            </nav>
-          </details>
+        {(!hasTitleInFrame || topic) && (
+          <header className={styles.lessonIntro}>
+            {topic && <p className={styles.topic}>{topic}</p>}
+            {!hasTitleInFrame && <Title>{lesson.title}</Title>}
+          </header>
         )}
+        {study &&
+          current &&
+          (ui ? (
+            <div className={styles.notebookToc}>
+              <ui.Toc summary={`В уроке · ${current.title}`} ref={mobileToc}>
+                <nav className={styles.toc} aria-label="Части урока">
+                  {links}
+                </nav>
+              </ui.Toc>
+            </div>
+          ) : (
+            <details className={styles.mobileToc} ref={mobileToc}>
+              <summary>
+                <span className={styles.tocTitle}>В уроке · {current.title}</span>
+                <span className={styles.tocCount}>
+                  {currentIndex + 1} из {parts.length}
+                </span>
+              </summary>
+              <nav className={styles.toc} aria-label="Части урока">
+                {links}
+              </nav>
+            </details>
+          ))}
         {parts.map((part) => {
           const id = partId(part.id)
           const titleId = `${id}-title`
@@ -357,14 +376,15 @@ function LessonInstance({
             >
               <h2 id={titleId}>{part.title}</h2>
               {study && (
-                <button
+                <PlayerButton
                   className={styles.practiceStart}
                   type="button"
                   id={entryId(part.id)}
+                  look="primary"
                   onClick={() => openPractice(part)}
                 >
                   Открыть упражнения
-                </button>
+                </PlayerButton>
               )}
               {part.exercises.map((block, index) => {
                 const { id, props } = block
@@ -389,6 +409,7 @@ function LessonInstance({
                   </Fragment>
                 )
               })}
+              {study?.practiceSummary?.(part.exercises.map(({ props }) => props.id))}
             </section>
           )
         })}
@@ -421,9 +442,12 @@ function LessonInstance({
 }
 
 function LessonMaterial({ block, language }: { block: MaterialBlock; language: string }) {
+  const ui = useContext(LearnPlayerUi)
   switch (block.type) {
-    case 'theory':
-      return <RichText text={block.props.text} formCards />
+    case 'theory': {
+      const rule = <RichText text={block.props.text} formCards />
+      return ui ? <ui.Material kind="theory">{rule}</ui.Material> : rule
+    }
     case 'examples':
     case 'phrases':
       return <TextPairs items={block.props.items} language={language} />
@@ -456,20 +480,24 @@ function LessonMaterial({ block, language }: { block: MaterialBlock; language: s
       )
     case 'dialogue':
       return <Dialogue dialogue={block.props} language={language} />
-    case 'summary':
-      return (
+    case 'summary': {
+      const summary = (
         <ul>
           {block.props.items.map((item, index) => (
             <li key={`${item}-${index}`}>{item}</li>
           ))}
         </ul>
       )
+      return ui ? <ui.Material kind="summary">{summary}</ui.Material> : summary
+    }
     case 'sources':
       return (
         <ul>
           {block.props.items.map(({ title, url, license }, index) => (
             <li key={`${url}-${index}`}>
-              <a href={url}>{title}</a>
+              <a className={ui?.linkClassName} href={url}>
+                {title}
+              </a>
               {license && ` (${license})`}
             </li>
           ))}
@@ -482,7 +510,7 @@ function TextPairs({ items, language }: { items: readonly [string, string][]; la
   return (
     <ul className={`${styles.rows} ${styles.examples}`}>
       {items.map(([text, translation], index) => (
-        <li className={styles.row} key={`${text}-${index}`}>
+        <MaterialRow kind="example" key={`${text}-${index}`}>
           <ListenButton
             text={text}
             language={language}
@@ -495,9 +523,20 @@ function TextPairs({ items, language }: { items: readonly [string, string][]; la
             </p>
             <p className={styles.note}>{translation}</p>
           </div>
-        </li>
+        </MaterialRow>
       ))}
     </ul>
+  )
+}
+
+function MaterialRow({ kind, children }: { kind: 'example' | 'dialogue'; children: ReactNode }) {
+  const ui = useContext(LearnPlayerUi)
+  return ui ? (
+    <ui.Row kind={kind} className={styles.materialRow}>
+      {children}
+    </ui.Row>
+  ) : (
+    <li className={styles.row}>{children}</li>
   )
 }
 
@@ -509,27 +548,32 @@ function Dialogue({
   language: string
 }) {
   const [translated, setTranslated] = useState(false)
+  const ui = useContext(LearnPlayerUi)
+  const audio = useContext(LearnAudioContext)
+  const transcript = learnDialogueText(dialogue.lines)
   return (
     <>
       {dialogue.context && <p>{dialogue.context}</p>}
       <div className={styles.actions}>
-        <ListenButton
-          text={learnDialogueText(dialogue.lines)}
-          language={language}
-          label="Прослушать целиком"
-          slow
-        />
-        <button
+        {(!ui || learnAudioFor(audio, transcript, language)) && (
+          <ListenButton
+            text={transcript}
+            language={language}
+            label={ui ? 'Весь диалог' : 'Прослушать целиком'}
+            slow
+          />
+        )}
+        <PlayerButton
           type="button"
           aria-pressed={translated}
           onClick={() => setTranslated((shown) => !shown)}
         >
           Перевод
-        </button>
+        </PlayerButton>
       </div>
       <ul className={styles.rows}>
         {dialogue.lines.map(({ speaker, text, translation }, index) => (
-          <li className={styles.row} key={`${text}-${index}`}>
+          <MaterialRow kind="dialogue" key={`${text}-${index}`}>
             <div>
               <p lang={language}>
                 {speaker && <strong>{speaker}. </strong>}
@@ -543,7 +587,7 @@ function Dialogue({
               accessibleLabel={`Прослушать реплику ${text}`}
               compact
             />
-          </li>
+          </MaterialRow>
         ))}
       </ul>
     </>

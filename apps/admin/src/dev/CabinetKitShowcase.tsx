@@ -4,6 +4,7 @@ import { learnThemeCss } from '../theme/learn-theme'
 import { Breadcrumbs, type CrumbLinkProps } from '../ui/Breadcrumbs'
 import { BurgerMenu } from '../ui/BurgerMenu'
 import { Button, buttonClassName, IconButton } from '../ui/Button'
+import { Card } from '../ui/Card'
 import { CardStack } from '../ui/CardStack'
 import { Disclosure } from '../ui/Disclosure'
 import { FilterChips } from '../ui/FilterChips'
@@ -565,11 +566,21 @@ export function CabinetKitShowcase({ Section }: { Section: (props: SectionProps)
             items={ROAD}
             current={-1}
           />
+          <LevelRoad label="Мини-шкала части теста" variant="compact" items={ROAD} current={1} />
+          <Card tone="inverse">
+            <strong>С чего начать</strong>
+            <Button variant="inverse">Начать урок</Button>
+          </Card>
         </div>
         <div className={styles.grid}>
           <div className={styles.stack}>
             <span className={styles.eyebrow}>Шаги урока: шаг 5 из 7</span>
-            <SegmentedProgress label="Шаги урока" segments={LESSON_STEPS} current={4} />
+            <SegmentedProgress
+              label="Шаги урока"
+              segments={LESSON_STEPS}
+              current={4}
+              completed={[true, true, false, true, false, false, false]}
+            />
           </div>
           <div className={styles.stack}>
             <span className={styles.eyebrow}>Части теста</span>

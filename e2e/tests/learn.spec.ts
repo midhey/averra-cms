@@ -10,19 +10,22 @@ const lessonRoot = '/learn.html/courses/e2e-english/lessons'
 const courseTitle = 'Английский для начинающих'
 const courseLink = `Открыть курс: ${courseTitle}`
 
-async function checkColors(locator: Locator, background: string) {
+async function checkColors(locator: Locator, background?: string) {
   const [ink, fill] = await locator.evaluate((element) => {
     const style = element.ownerDocument.defaultView?.getComputedStyle(element)
     if (!style) throw new Error('Не удалось прочитать цвета кабинета')
-    const hex = (color: string) =>
-      `#${color
-        .match(/\d+/g)
-        ?.slice(0, 3)
-        .map((part) => Number(part).toString(16).padStart(2, '0'))
-        .join('')}`
+    const canvas = element.ownerDocument.createElement('canvas').getContext('2d')
+    if (!canvas) throw new Error('Не удалось преобразовать цвет темы')
+    const hex = (color: string) => {
+      canvas.clearRect(0, 0, 1, 1)
+      canvas.fillStyle = color
+      canvas.fillRect(0, 0, 1, 1)
+      const rgb: Uint8ClampedArray = canvas.getImageData(0, 0, 1, 1).data.slice(0, 3)
+      return `#${Array.from(rgb, (part) => part.toString(16).padStart(2, '0')).join('')}`
+    }
     return [hex(style.color), hex(style.backgroundColor)] as const
   })
-  expect(fill).toBe(background.toLowerCase())
+  if (background) expect(fill).toBe(background.toLowerCase())
   expect(contrastRatio(ink, fill)).toBeGreaterThanOrEqual(4.5)
 }
 
@@ -53,16 +56,18 @@ test('ученик без входа проходит урок, сохраняе
   await expect(steps.getByRole('listitem')).toHaveCount(6)
   await expect(steps.getByRole('listitem').first()).toHaveAttribute('aria-current', 'step')
   const toc = page.getByRole('navigation', { name: 'Части урока' })
-  await expect(toc).toHaveCSS('position', 'sticky')
-  await expect(toc.getByText('В этом уроке')).toBeVisible()
+  const tocToggle = page.locator('summary').filter({ hasText: 'В уроке ·' })
+  await expect(tocToggle).toHaveText('В уроке · Правило')
+  await expect(toc).toBeHidden()
   const controls = page.getByRole('navigation', { name: 'Навигация по уроку' })
   await expect(controls).toHaveCSS('position', 'sticky')
   await expect(controls.getByRole('button', { name: 'Назад' })).toBeDisabled()
   await controls.getByRole('button', { name: 'Дальше' }).click()
   await expect(page.getByRole('region', { name: 'Примеры' })).toBeFocused()
+  await tocToggle.click()
   await expect(toc.getByRole('link', { name: 'Примеры' })).toHaveAttribute('aria-current', 'step')
   await expect(toc.getByRole('link', { name: 'Правило' })).toHaveAccessibleDescription('Пройдено')
-  await expect(steps.getByRole('listitem').first()).toHaveText('Шаг 1 — пройден')
+  await expect(steps.getByRole('listitem').first()).toHaveText('Шаг 1, пройден')
   await expect(page.getByRole('button', { name: 'Прослушать фразу I am at home.' })).toBeVisible()
   // Под уроком — переход к соседним открытым урокам, не закрывая этот
   await expect(
@@ -70,28 +75,29 @@ test('ученик без входа проходит урок, сохраняе
       .getByRole('navigation', { name: 'Соседние уроки' })
       .getByRole('link', { name: /^Следующий урок/ }),
   ).toHaveAttribute('href', `${lessonRoot}/next`)
-  await checkColors(page.getByRole('region', { name: 'Что запомнить' }), theme.colors.accent)
+  await checkColors(page.getByRole('region', { name: 'Что запомнить' }).locator('[data-tone]'))
   await toc.getByRole('link', { name: 'Что запомнить' }).click()
   await expect(page.getByRole('button', { name: 'Завершить урок' })).toBeDisabled()
   await controls.getByRole('button', { name: 'Назад' }).click()
   await expect(page.getByRole('region', { name: 'Упражнения', exact: true })).toBeFocused()
   await page.getByRole('radio', { name: 'I', exact: true }).check()
   await page.getByRole('button', { name: 'Проверить', exact: true }).first().click()
-  await expect(page.getByText('Верно.', { exact: true })).toBeVisible()
+  await expect(page.getByRole('status').first()).toHaveText(/✓ верно/)
   await expect(page.getByRole('radio', { name: 'I', exact: true })).toHaveAccessibleDescription(
     'Верный ответ',
   )
   await page.getByRole('textbox', { name: 'Пропущенное слово' }).fill('am')
   await page.getByRole('button', { name: 'Проверить', exact: true }).click()
+  await tocToggle.click()
   await toc.getByRole('link', { name: 'Что запомнить' }).click()
   await page.getByRole('button', { name: 'Завершить урок' }).click()
   await expect(page.getByRole('heading', { name: 'Урок завершён' })).toBeFocused()
   await expect(close.locator('..').getByText('+19 XP')).toBeVisible()
-  await expect(page.getByRole('link', { name: 'Следующий открытый урок' })).toHaveAttribute(
+  await expect(page.getByRole('link', { name: 'Следующий урок', exact: true })).toHaveAttribute(
     'href',
     `${lessonRoot}/next`,
   )
-  await page.getByRole('link', { name: 'К оглавлению' }).click()
+  await page.getByRole('link', { name: 'К оглавлению курса' }).click()
   await page.reload()
   await expect(page.getByRole('link', { name: /Знакомство.*Пройден.*100%/ })).toBeVisible()
   await expect(page.getByRole('link', { name: /Приветствие.*Следующий/ })).toBeVisible()
@@ -194,9 +200,11 @@ test('на телефоне работают бургер, тёмная пали
   await page.keyboard.press('Escape')
   await expect(nav).toBeHidden()
   await expect(menu).toBeFocused()
-  const start = page.getByRole('region', { name: 'Знакомство' })
+  // Карточка начала курса — на странице курса: «Курсы» теперь каталог, а главная гостя — витрина
+  await page.goto('/learn.html/courses/e2e-english')
+  const start = page.getByRole('region', { name: courseTitle })
   await checkColors(start, night.colors.accent)
-  const startLesson = start.getByRole('link', { name: 'Начать первый урок' })
+  const startLesson = start.getByRole('link', { name: 'Начать курс' })
   await checkColors(startLesson, night.colors.onAccent)
   const list = start.getByRole('list', { name: 'Соседние уроки' })
   expect((await list.boundingBox())?.y).toBeGreaterThan((await startLesson.boundingBox())?.y ?? 0)
@@ -217,22 +225,25 @@ test('на телефоне работают бургер, тёмная пали
   expect((await option.boundingBox())?.height).toBeGreaterThanOrEqual(52)
   await page.getByRole('radio', { name: 'I', exact: true }).check()
   await page.getByRole('button', { name: 'Проверить' }).click()
-  await expect(page.getByRole('status')).toHaveText(/Верно\./)
-  await checkColors(next, night.colors.accent)
+  await expect(page.getByRole('status')).toHaveText(/✓ верно/)
+  await expect(next).toBeEnabled()
+  // Кнопка плавно меняет цвет при включении: проверяем, когда переход закончится
+  await expect(() => checkColors(next)).toPass()
   expect((await next.boundingBox())?.y).toBeGreaterThan(680)
   await next.click()
   const gap = page.getByRole('textbox', { name: 'Пропущенное слово' })
   await expect(gap).toBeVisible()
   await gap.fill('is')
   await page.getByRole('button', { name: 'Проверить' }).click()
-  await expect(page.getByRole('status')).toHaveText(/Неверно.*После I нужна форма am/)
-  await page.getByRole('button', { name: 'Показать ответ' }).click()
-  await expect(page.getByText('Подходит.', { exact: false })).toBeVisible()
+  await expect(page.getByRole('status')).toHaveText(/✕ правильно: am.*После I нужна форма am/)
+  await expect(gap).toHaveCSS('text-decoration-line', 'line-through')
+  await expect(page.getByRole('button', { name: 'Исправить ошибку' })).toHaveCount(0)
   await next.click()
   await expect(page.getByRole('region', { name: 'Что запомнить' })).toBeFocused()
-  await checkColors(page.getByRole('region', { name: 'Что запомнить' }), night.colors.accent)
+  await checkColors(page.getByRole('region', { name: 'Что запомнить' }).locator('[data-tone]'))
   await expect(nav).toHaveCount(0)
   await expect(page.getByRole('button', { name: 'Завершить урок' })).toBeEnabled()
   await close.click()
-  await expect(nav).toBeVisible()
+  // На телефоне меню кабинета снова доступно через бургер
+  await expect(menu).toBeVisible()
 })

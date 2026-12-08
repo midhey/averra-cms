@@ -104,6 +104,9 @@ describe('мастер-компоненты: стили', () => {
     expect(
       rule(source, '.root[data-variant=scale] > li[data-state=current]')['box-shadow'],
     ).toMatch(/--hand-ink/u)
+    expect(rule(source, '.root[data-variant=compact] > li[data-state=current]').outline).toMatch(
+      /--hand-ink/u,
+    )
   })
 
   it('ссылки без браузерного синего: цвет текста темы, действие — линия цвета темы', () => {

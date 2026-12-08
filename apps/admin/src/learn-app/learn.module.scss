@@ -18,7 +18,7 @@
 }
 
 // Липкая шапка не должна закрывать заголовок, к которому перешли по якорю или фокусу.
-:global(html:has([data-sticky])) { scroll-padding-block-start: 5rem; }
+:global(html:has([data-sticky]):not(:has([data-placement-session]))) { scroll-padding-block-start: 5rem; }
 
 :global(html:has([data-learn-lesson])) {
   scroll-padding-block: var(--lesson-top, 0) var(--lesson-bottom, 0);
@@ -52,9 +52,10 @@
     line-height: 1.18;
   }
 
-  h1 { font-size: var(--font-size-display); }
-  h2 { font-size: var(--font-size-headline); }
-  h3 { font-size: var(--font-size-title); }
+  // :where — чтобы класс подписи (.eyebrow) мог убрать размер заголовка у h2.
+  :where(h1) { font-size: var(--font-size-display); }
+  :where(h2) { font-size: var(--font-size-headline); }
+  :where(h3) { font-size: var(--font-size-title); }
 
   :where(input:not([type="checkbox"], [type="radio"])) {
     min-inline-size: 0;
@@ -217,6 +218,20 @@
     inline-size: var(--learn-content-width);
     margin-block-start: var(--space-4);
     margin-inline: auto;
+  }
+}
+
+.shell:has([data-placement-session]) {
+  > :is(.header, .footer) { display: none; }
+
+  .main {
+    inline-size: 100%;
+    padding: 0;
+
+    > :not([data-placement-session]) {
+      inline-size: var(--learn-content-width);
+      margin-inline: auto;
+    }
   }
 }
 
@@ -1037,76 +1052,56 @@
 }
 
 .lessonTopInner {
-  display: flex;
-  align-items: center;
-  gap: clamp(var(--space-2), 2vw, var(--space-5));
-  padding-block: var(--space-3);
-}
-
-.lessonBack {
   display: grid;
-  flex: none;
-  inline-size: 2.75rem;
-  block-size: 2.75rem;
-  place-items: center;
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-control);
-  color: var(--color-text);
+  grid-template: "close title xp" auto "close progress xp" auto / auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--space-1) var(--space-4);
+  padding-block: var(--space-3);
 
-  &:hover { background: var(--color-surface-accent); }
+  > a { grid-area: close; }
+
+  @include ui.breakpoint-down(small) {
+    grid-template: "close title xp" auto "progress progress progress" auto / auto minmax(0, 1fr) auto;
+    gap: var(--space-2);
+  }
 }
 
 .lessonHeading {
-  display: grid;
-  flex: 1;
+  grid-area: title;
   min-inline-size: 0;
-  gap: var(--space-1);
-  font-size: var(--font-size-caption);
+}
 
-  p {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: baseline;
-    column-gap: var(--space-3);
-  }
+.lessonTitle {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-2);
 
-  strong {
+  :is(h1, strong) {
+    min-inline-size: 0;
     overflow: hidden;
+    font-family: var(--font-heading);
+    font-size: var(--font-size-lead);
+    font-weight: var(--font-heading-weight);
     text-overflow: ellipsis;
     white-space: nowrap;
   }
 
-  span { color: var(--color-text-muted); }
-}
-
-.lessonSteps {
-  display: flex;
-  padding: 0;
-  list-style: none;
-
-  li {
-    position: relative;
-    flex: 1;
-    min-inline-size: 0;
-    block-size: 0.5rem;
-
-    &::before {
-      position: absolute;
-      inset: 1px min(2px, 8%);
-      border-radius: var(--radius-control);
-      box-shadow: inset 0 0 0 1px var(--color-text-muted);
-      content: "";
-    }
-
-    &[data-done]::before { background: var(--color-primary); }
-
-    &[aria-current]::before {
-      inset-block: 0;
-      background: var(--color-focus-ring);
-      box-shadow: inset 0 0 0 1px var(--color-text);
+  @include ui.breakpoint-down(small) {
+    :is(h1, strong) {
+      flex-basis: 100%;
+      order: -1;
     }
   }
 }
+
+.lessonCount {
+  color: var(--color-text-muted);
+  font-size: var(--font-size-caption);
+  font-weight: var(--font-weight-bold);
+}
+
+.lessonSteps { grid-area: progress; }
 
 .lessonBody {
   display: grid;
@@ -1117,13 +1112,15 @@
   padding-block: clamp(var(--space-4), 3vw, var(--space-7));
 }
 
-.lessonXp {
-  display: flex;
-  flex: none;
+.lessonTopInner .lessonXp {
+  display: inline-flex;
+  grid-area: xp;
   align-items: center;
   gap: var(--space-1);
+  padding: var(--space-1) var(--space-2);
+  font-size: var(--font-size-caption);
   font-variant-numeric: tabular-nums;
-  font-weight: 700;
+  font-weight: var(--font-weight-bold);
   white-space: nowrap;
 }
 
@@ -1142,45 +1139,37 @@
   gap: var(--space-1) var(--space-4);
   padding-block: var(--space-3) calc(var(--space-3) + env(safe-area-inset-bottom));
 
-  .primary { grid-column: 3; }
+  .lessonForward { grid-column: 3; }
 
   @include ui.breakpoint-down(small) {
     grid-template-columns: auto minmax(0, 1fr);
     column-gap: var(--space-2);
 
-    .primary {
+    .lessonPrevious {
+      inline-size: 3.25rem;
+      padding-inline: 0;
+
+      span { display: none; }
+    }
+
+    .lessonForward {
       grid-row: 1;
       grid-column: 2;
-      justify-self: end;
     }
 
     .lessonRemaining {
       grid-row: 2;
       grid-column: 1 / -1;
-      margin: 0;
-      text-align: end;
     }
   }
 }
 
 .lessonRemaining {
-  margin-inline-start: auto;
   color: var(--color-text-muted);
-  font-size: var(--font-size-caption);
-}
-
-.lessonSummary {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
-  gap: var(--space-4);
-}
-
-.lessonNext {
-  place-content: center space-between;
-
-  .eyebrow { color: inherit; }
-
-  @include ui.breakpoint-down(medium) { grid-column: 1 / -1; }
+  font-family: var(--font-hand);
+  font-size: var(--font-size-lead);
+  font-style: var(--font-hand-style);
+  text-align: center;
 }
 
 .lessonNeighbors {

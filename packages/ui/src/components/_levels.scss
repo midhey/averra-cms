@@ -149,7 +149,7 @@
     }
   }
 
-  &[data-variant="scale"] {
+  &:is([data-variant="scale"], [data-variant="compact"]) {
     display: grid;
     grid-auto-columns: minmax(0, 1fr);
     grid-auto-flow: column;
@@ -173,16 +173,33 @@
       background: var(--color-surface-muted);
     }
 
-    // Текущий — двойное кольцо: просвет цвета фона и обводка чернилами пометок
-    > li[data-state="current"] {
-      box-shadow:
-        0 0 0 ui.rem(3) var(--color-background),
-        0 0 0 ui.rem(6) var(--hand-ink);
+  }
 
-      @media (forced-colors: active) {
-        outline: ui.rem(3) solid Highlight;
-        outline-offset: ui.rem(2);
-      }
+  // Кольцо вокруг ярлыка: просвет цвета фона и обводка чернилами пометок.
+  &[data-variant="scale"] > li[data-state="current"] {
+    box-shadow:
+      0 0 0 ui.rem(3) var(--color-background),
+      0 0 0 ui.rem(6) var(--hand-ink);
+
+    @media (forced-colors: active) {
+      outline: ui.rem(3) solid Highlight;
+      outline-offset: ui.rem(2);
+    }
+  }
+
+  &[data-variant="compact"] {
+    gap: var(--space-1);
+    padding: ui.rem(2);
+
+    > li {
+      block-size: ui.rem(8);
+      padding: 0;
+    }
+
+    > li[data-state="current"] {
+      outline: ui.rem(2) solid var(--hand-ink);
+
+      @media (forced-colors: active) { outline-color: Highlight; }
     }
   }
 }
@@ -243,6 +260,7 @@
 
   &[data-progress] > li {
     --level: var(--color-success-text);
+    --segment-value: 0%;
 
     @include level-colors;
 

@@ -29,8 +29,8 @@ type LevelRoadProps = {
   items: readonly LevelRoadItem[]
   /** Индекс текущего уровня (с нуля): до него — пройдены, после — впереди. -1 — ни одного */
   current: number
-  /** cards — карточки с язычками (главная), scale — шкала из плашек (результат теста) */
-  variant?: 'cards' | 'scale' | undefined
+  /** cards — карточки с язычками, scale — шкала с кодами, compact — мини-шкала без подписей */
+  variant?: 'cards' | 'scale' | 'compact' | undefined
   /** Рукописная пометка над текущим уровнем в карточках */
   hereNote?: string | undefined
   className?: string | undefined
@@ -67,9 +67,13 @@ export function LevelRoad({
             data-state={state}
             aria-current={state === 'current' ? 'step' : undefined}
           >
-            {variant === 'scale' ? (
+            {variant !== 'cards' ? (
               <>
-                {item.code}
+                {variant === 'compact' ? (
+                  <span className="visually-hidden">{item.code}</span>
+                ) : (
+                  item.code
+                )}
                 {status}
               </>
             ) : (

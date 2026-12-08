@@ -1,14 +1,16 @@
 import {
   type ExerciseResult,
+  LearnPlayerUi,
   type LessonNavigation,
   LessonPlayer,
 } from '@averra/blocks/learn-player'
-import { learnReferenceArticlePath } from '@averra/schema'
+import { type LearnLevel, learnAudioLanguage } from '@averra/schema'
 import { useQuery } from '@tanstack/react-query'
-import { useEffect, useRef, useState } from 'react'
-import { AchievementIcon } from '../ui/AchievementIcon'
+import { useEffect, useState } from 'react'
 import { Breadcrumbs } from '../ui/Breadcrumbs'
+import { buttonClassName } from '../ui/Button'
 import { Icon } from '../ui/Icon'
+import { textLinkClassName } from '../ui/TextLink'
 import {
   type CourseOutline,
   LearnRequestError,
@@ -21,12 +23,14 @@ import { useCourse } from './CoursePage'
 import { dayKey } from './dates'
 import { LearnSkeleton } from './LearnSkeleton'
 import { LessonFrame } from './LessonFrame'
+import { LessonHelp, lessonNotebook, PracticeSummary } from './LessonNotebook'
+import { type LessonOutcome, LessonSummary } from './LessonSummary'
 import styles from './learn.module.scss'
+import notebook from './lesson.module.scss'
 import { LearnLink, tutorFormUrl } from './navigation'
 import { offersForUnit, PurchasePanel } from './PurchasePanel'
-import { completeLesson, courseHasVocabulary, lessonIsOpen } from './progress'
-import { SiteScale } from './SiteScale'
-import page from './student.module.scss'
+import { completeLesson, courseHasVocabulary, isLevel, lessonIsOpen, xp } from './progress'
+import { dueQueue } from './srs'
 import { studentStore, useStudent } from './student-store'
 import { CabinetUpdate, LoadFailure, LockIcon, NotFound, usePageTitle } from './View'
 import { rememberLessonWordAudio } from './vocab-audio'
@@ -57,10 +61,11 @@ export function LessonPage({ id }: { id: string }) {
     (entry.access === 'locked' && !studentId) ||
     (lesson.error instanceof LearnRequestError && lesson.error.status === 403)
   const tutor = tutorFormUrl(course.tutorFormPath, site?.siteUrl)
+  const module = course.modules.find(({ id }) => id === unit.moduleId)
+  const level = module && isLevel(module) ? module.level : undefined
   if (locked) {
-    const module = course.modules.find(({ id }) => id === unit.moduleId)
     return (
-      <LessonFrame slug={course.slug} title={entry.title}>
+      <LessonFrame slug={course.slug} title={entry.title} level={level}>
         <header className={styles.lockedIntro}>
           <Breadcrumbs
             current={false}
@@ -102,14 +107,14 @@ export function LessonPage({ id }: { id: string }) {
               {!studentId && (
                 <LearnLink
                   to="/login"
-                  className={styles.button}
+                  className={buttonClassName()}
                   search={{ next: `/courses/${course.slug}/lessons/${id}` }}
                 >
                   Войти в кабинет
                 </LearnLink>
               )}
               {tutor && (
-                <a className={styles.primary} href={tutor}>
+                <a className={buttonClassName({ variant: 'primary' })} href={tutor}>
                   Попросить доступ у преподавателя <Icon name="external" />
                 </a>
               )}
@@ -122,13 +127,13 @@ export function LessonPage({ id }: { id: string }) {
   const incompatible = lesson.error instanceof LearnVersionError
   if (lesson.error && (!incompatible || !lesson.data))
     return (
-      <LessonFrame slug={course.slug} title={entry.title}>
+      <LessonFrame slug={course.slug} title={entry.title} level={level}>
         <LoadFailure error={lesson.error} retry={() => void lesson.refetch()} />
       </LessonFrame>
     )
   if (!lesson.data || (lesson.isFetching && !lesson.isFetchedAfterMount))
     return (
-      <LessonFrame slug={course.slug} title={entry.title}>
+      <LessonFrame slug={course.slug} title={entry.title} level={level}>
         <LearnSkeleton view="lesson" />
       </LessonFrame>
     )
@@ -139,20 +144,24 @@ export function LessonPage({ id }: { id: string }) {
         key={`${studentId ?? 'guest'}/${course.slug}/${id}`}
         course={course}
         lesson={lesson.data}
+        level={level}
       />
     </>
   )
 }
 
-function LessonAttempt({ course, lesson }: { course: CourseOutline; lesson: PublishedLesson }) {
+function LessonAttempt({
+  course,
+  lesson,
+  level,
+}: {
+  course: CourseOutline
+  lesson: PublishedLesson
+  level?: (typeof LearnLevel.options)[number] | undefined
+}) {
   const achievements = useCabinetAchievements()
   const [results, setResults] = useState<Record<string, ExerciseResult>>({})
-  const [outcome, setOutcome] = useState<{
-    score: number
-    xp: number
-    steps: LessonNavigation['steps']
-  }>()
-  const summaryHeading = useRef<HTMLHeadingElement>(null)
+  const [outcome, setOutcome] = useState<LessonOutcome>()
   const exercises = lesson.blocks.filter((block) => block.type === 'exercise')
   const answeredIds = exercises
     .map(({ props }) => props.id)
@@ -160,14 +169,17 @@ function LessonAttempt({ course, lesson }: { course: CourseOutline; lesson: Publ
   const statuses = answeredIds.map((id) => results[id]?.status)
   const correct = statuses.filter((status) => status === 'correct').length
   const checked = statuses.filter((status) => status === 'correct' || status === 'incorrect').length
-  const entries = course.units.flatMap((unit) => unit.lessons)
+  const entries = course.units.flatMap((unit) =>
+    unit.lessons.map((entry) => ({ ...entry, unit: unit.title })),
+  )
   const index = entries.findIndex((entry) => entry.id === lesson.id)
   const previous = entries.slice(0, index).findLast(lessonIsOpen)
   const next = entries.slice(index + 1).find(lessonIsOpen)
+  const language =
+    course.exerciseSets.includes('language') || courseHasVocabulary(course)
+      ? learnAudioLanguage
+      : 'ru'
 
-  useEffect(() => {
-    if (outcome) summaryHeading.current?.focus()
-  }, [outcome])
   useEffect(() => {
     if (lesson.access === 'free') rememberLessonWordAudio(lesson)
   }, [lesson])
@@ -175,143 +187,109 @@ function LessonAttempt({ course, lesson }: { course: CourseOutline; lesson: Publ
   function finish(steps: LessonNavigation['steps']) {
     if (outcome || answeredIds.length !== exercises.length) return
     const score = checked ? correct / checked : exercises.length ? 0 : 1
-    let xp = 0
+    const today = dayKey()
+    let summary: LessonOutcome | undefined
     studentStore.update((state) => {
       const completed = completeLesson(
         state,
         course,
         lesson,
         { correct, score },
-        dayKey(),
+        today,
         achievements,
       )
-      xp = completed.xp - state.xp
+      summary = {
+        score,
+        xp: completed.xp - state.xp,
+        dailyXp: completed.activity[today] ?? 0,
+        dailyGoal: completed.dailyGoal,
+        wordsAdded: Object.keys(completed.vocab).length - Object.keys(state.vocab).length,
+        reviewCount: dueQueue(completed.vocab, today).length,
+        awards: achievements.filter(
+          ({ id }) => !state.achievements[id] && completed.achievements[id],
+        ),
+        steps: steps.map(({ id }) => ({ id, done: true })),
+      }
       return completed
     })
     if (lesson.access === 'locked') rememberLessonWordAudio(lesson)
-    setOutcome({ score, xp, steps: steps.map(({ id }) => ({ id, done: true })) })
+    setOutcome(summary)
   }
 
   if (outcome) {
     return (
-      <LessonFrame
+      <LessonSummary
         slug={course.slug}
         title={lesson.title}
-        xp={outcome.xp}
-        completedSteps={outcome.steps}
-      >
-        <div className={page.head}>
-          <h1 ref={summaryHeading} tabIndex={-1}>
-            Урок завершён
-          </h1>
-          <p className={page.note}>{lesson.title}</p>
-        </div>
-        <div className={styles.lessonSummary}>
-          <div className={page.card}>
-            <p className={page.label}>Результат</p>
-            <p className={page.big}>{Math.round(outcome.score * 100)}%</p>
-            <p className={page.note}>
-              {exercises.length
-                ? `Верно: ${correct} из ${checked} проверенных ответов.`
-                : 'Материал изучен.'}
-            </p>
-          </div>
-          <div className={page.card}>
-            <p className={page.label}>Опыт за урок</p>
-            <p className={`${page.big} ${styles.lessonXp}`}>
-              <AchievementIcon name="star" size={28} /> +{outcome.xp} XP
-            </p>
-          </div>
-          {next && (
-            <section className={`${page.goal} ${styles.lessonNext}`} aria-labelledby="learn-next">
-              <div>
-                <p className={styles.eyebrow}>Следующий урок</p>
-                <h2 id="learn-next">{next.title}</h2>
-              </div>
-              <LearnLink
-                to="/courses/$slug/lessons/$id"
-                params={{ slug: course.slug, id: next.id }}
-                className={styles.inverseButton}
-              >
-                Следующий открытый урок <Icon name="arrow-right" />
-              </LearnLink>
-            </section>
-          )}
-        </div>
-        <LessonNeighbors slug={course.slug} previous={previous} />
-        <div className={styles.row}>
-          <LearnLink to="/courses/$slug" params={{ slug: course.slug }} className={styles.button}>
-            К оглавлению
-          </LearnLink>
-          <button
-            className={styles.button}
-            type="button"
-            onClick={() => {
-              setOutcome(undefined)
-              setResults({})
-            }}
-          >
-            Повторить урок
-          </button>
-        </div>
-      </LessonFrame>
+        level={level}
+        outcome={outcome}
+        exerciseCount={exercises.length}
+        correct={correct}
+        checked={checked}
+        next={next}
+        neighbors={<LessonNeighbors slug={course.slug} previous={previous} />}
+        repeat={() => {
+          setOutcome(undefined)
+          setResults({})
+        }}
+      />
     )
   }
 
   return (
-    <LessonPlayer
-      lesson={lesson}
-      language={
-        course.exerciseSets.includes('language') || courseHasVocabulary(course) ? undefined : 'ru'
-      }
-      study={{
-        context: lesson.title,
-        answered: answeredIds,
-        frame: (player, navigation) => (
-          <LessonFrame
-            slug={course.slug}
-            title={lesson.title}
-            controls={{
-              navigation,
-              remaining: exercises.length - answeredIds.length,
-              finish: () => finish(navigation.steps),
-            }}
-            deferReload={exercises.length > 0}
-          >
-            <SiteScale>{player}</SiteScale>
-            {lesson.referenceSlug && (
-              <div className={styles.row}>
-                <a
-                  className={styles.textAction}
-                  href={learnReferenceArticlePath(lesson.referenceSlug)}
-                >
-                  Подробнее о теме — в справочнике
-                </a>
+    <LearnPlayerUi value={lessonNotebook}>
+      <LessonPlayer
+        lesson={lesson}
+        language={language}
+        study={{
+          context: lesson.title,
+          answered: answeredIds,
+          practiceSummary: (ids) => <PracticeSummary ids={ids} results={results} />,
+          frame: (player, navigation) => (
+            <LessonFrame
+              slug={course.slug}
+              title={lesson.title}
+              level={level}
+              xp={correct * xp.exercise}
+              controls={{
+                navigation,
+                remaining: exercises.length - answeredIds.length,
+                finish: () => finish(navigation.steps),
+              }}
+              deferReload={exercises.length > 0}
+            >
+              <div className={notebook.step}>
+                {player}
+                <LessonHelp
+                  blocks={lesson.blocks}
+                  referenceSlug={lesson.referenceSlug}
+                  language={language}
+                />
               </div>
-            )}
-            <LessonNeighbors slug={course.slug} previous={previous} next={next} />
-          </LessonFrame>
-        ),
-      }}
-      onChecked={(result) => {
-        setResults((previous) => ({ ...previous, [result.exerciseId]: result }))
-        if (result.status !== 'skipped')
-          studentStore.update(
-            (state) => state,
-            [
-              {
-                id: crypto.randomUUID(),
-                course: course.slug,
-                lesson: lesson.id,
-                exercise: result.exerciseId,
-                answer: result.answer,
-                correct: result.status === 'correct',
-                answeredAt: new Date().toISOString(),
-              },
-            ],
-          )
-      }}
-    />
+              <LessonNeighbors slug={course.slug} previous={previous} next={next} />
+            </LessonFrame>
+          ),
+        }}
+        onChecked={(result) => {
+          setResults((previous) => ({ ...previous, [result.exerciseId]: result }))
+          if (result.status !== 'skipped')
+            studentStore.update(
+              (state) => state,
+              [
+                {
+                  id: crypto.randomUUID(),
+                  course: course.slug,
+                  lesson: lesson.id,
+                  exercise: result.exerciseId,
+                  answer: result.answer,
+                  correct: result.status === 'correct',
+                  answeredAt: new Date().toISOString(),
+                },
+              ],
+            )
+        }}
+      />
+    </LearnPlayerUi>
   )
 }
 
@@ -334,7 +312,12 @@ function LessonNeighbors({
   return (
     <nav className={styles.lessonNeighbors} aria-label="Соседние уроки">
       {previous && (
-        <LearnLink to="/courses/$slug/lessons/$id" params={{ slug, id: previous.id }} rel="prev">
+        <LearnLink
+          to="/courses/$slug/lessons/$id"
+          params={{ slug, id: previous.id }}
+          rel="prev"
+          className={textLinkClassName()}
+        >
           <span>
             <Icon name="chevron-left" size={16} /> Предыдущий урок
           </span>
@@ -347,6 +330,7 @@ function LessonNeighbors({
           params={{ slug, id: next.id }}
           rel="next"
           data-next=""
+          className={textLinkClassName()}
         >
           <span>
             Следующий урок <Icon name="chevron-right" size={16} />

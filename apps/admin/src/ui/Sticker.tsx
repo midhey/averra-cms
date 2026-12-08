@@ -1,9 +1,9 @@
-import type { ComponentPropsWithRef } from 'react'
+import type { HTMLAttributes } from 'react'
 import { cx } from './cx'
 import { type StickerTone, type Tilt, tiltAttribute } from './notebook'
 import styles from './Sticker.module.scss'
 
-type StickerProps = ComponentPropsWithRef<'div'> & {
+type StickerProps = HTMLAttributes<HTMLElement> & {
   /** Пастельный оттенок темы 1…5 */
   tone?: StickerTone | undefined
   /** hand — рукописный шрифт темы («Small steps, big opportunities ♡»), body — обычный */
@@ -11,7 +11,7 @@ type StickerProps = ComponentPropsWithRef<'div'> & {
   /** Зубчатый низ — «оторван от блока» */
   torn?: boolean | undefined
   tilt?: Tilt | undefined
-  as?: 'div' | 'aside' | undefined
+  as?: 'div' | 'aside' | 'li' | undefined
 }
 
 /**
