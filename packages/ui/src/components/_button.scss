@@ -1,0 +1,59 @@
+@use "../foundation" as ui;
+
+// Общая геометрия и варианты кнопок, используемых в кабинете и справочнике.
+@mixin button-base {
+  display: inline-flex;
+  flex-shrink: 0;
+  gap: var(--space-2);
+  align-items: center;
+  justify-content: center;
+  min-height: var(--size-control);
+  padding-inline: ui.rem(18);
+  border: ui.rem(1) solid transparent;
+  border-radius: var(--radius-control);
+  font-family: inherit;
+  font-size: var(--font-size-body);
+  font-weight: var(--font-weight-semibold);
+  line-height: var(--line-height-tight);
+  text-decoration: none;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    color var(--duration-fast) ease,
+    background-color var(--duration-fast) ease,
+    border-color var(--duration-fast) ease;
+
+  svg {
+    flex-shrink: 0;
+  }
+}
+
+@mixin button-primary {
+  color: var(--color-primary-text);
+  background: var(--color-primary);
+  border-color: var(--color-primary);
+
+  &:is(:hover, [data-demo-state="hover"]):not(:disabled, [aria-disabled="true"]) {
+    background: var(--color-primary-hover);
+    border-color: var(--color-primary-hover);
+  }
+}
+
+@mixin button-secondary-hover {
+  background: var(--color-control-hover);
+  border-color: var(--color-control-border-hover);
+}
+
+@mixin button-secondary {
+  color: var(--color-text);
+  background: var(--color-surface);
+  border-color: var(--color-control-border);
+
+  &:is(:hover, [data-demo-state="hover"]):not(:disabled, [aria-disabled="true"]) {
+    @include button-secondary-hover;
+  }
+
+  &:active:not(:disabled, [aria-disabled="true"]) {
+    background: var(--color-control-active);
+  }
+}

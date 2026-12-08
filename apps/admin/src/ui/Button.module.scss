@@ -1,29 +1,8 @@
 @use "@averra/ui" as ui;
+@use "@averra/ui/components" as components;
 
 .button {
-  display: inline-flex;
-  flex-shrink: 0;
-  gap: var(--space-2);
-  align-items: center;
-  justify-content: center;
-  min-height: var(--size-control);
-  padding-inline: ui.rem(18);
-  border: ui.rem(1) solid transparent;
-  border-radius: var(--radius-control);
-  font-size: var(--font-size-body);
-  font-weight: var(--font-weight-semibold);
-  line-height: var(--line-height-tight);
-  text-decoration: none;
-  white-space: nowrap;
-  cursor: pointer;
-  transition:
-    color var(--duration-fast) ease,
-    background-color var(--duration-fast) ease,
-    border-color var(--duration-fast) ease;
-
-  svg {
-    flex-shrink: 0;
-  }
+  @include components.button-base;
 }
 
 // Идёт действие: кнопка не бледнеет, как выключенная, а показывает спиннер
@@ -34,9 +13,7 @@
 // Рамка есть у каждого вида: у залитой — цвета заливки, у тихой — прозрачная. Высота, отступы и
 // высота строки у всех видов одни, поэтому главная и вторичная рядом одного размера
 .primary {
-  color: var(--color-primary-text);
-  background: var(--color-primary);
-  border-color: var(--color-primary);
+  @include components.button-primary;
 }
 
 // Светлая на тёмной подложке: цвета главной кнопки наоборот
@@ -48,9 +25,7 @@
 
 // Рамка вторичной кнопки — роль «граница органа управления», не меньше 3:1 к фону
 .secondary {
-  color: var(--color-text);
-  background: var(--color-surface);
-  border-color: var(--color-control-border);
+  @include components.button-secondary;
 }
 
 // Тихая (quiet) без рамки в покое: он читается как действие по тексту и значку. Рамка и заливка
@@ -67,25 +42,17 @@
 
 // data-demo-state — только для витрины /dev/ui: показывает наведение и фокус без мыши.
 // Работает так же, как настоящие :hover и :focus-visible
-.primary:is(:hover, [data-demo-state="hover"]):not(:disabled, [aria-disabled="true"]) {
-  background: var(--color-primary-hover);
-  border-color: var(--color-primary-hover);
-}
-
 .inverse:is(:hover, [data-demo-state="hover"]):not(:disabled, [aria-disabled="true"]) {
   background: color-mix(in srgb, var(--color-primary-text) 86%, var(--color-primary));
 }
 
-.secondary:is(:hover, [data-demo-state="hover"]):not(:disabled, [aria-disabled="true"]),
 .quiet:is(:hover, :focus-visible, [data-demo-state="hover"], [data-demo-state="focus"]):not(
     :disabled,
     [aria-disabled="true"]
   ) {
-  background: var(--color-control-hover);
-  border-color: var(--color-control-border-hover);
+  @include components.button-secondary-hover;
 }
 
-.secondary:active:not(:disabled, [aria-disabled="true"]),
 .quiet:active:not(:disabled, [aria-disabled="true"]) {
   background: var(--color-control-active);
 }

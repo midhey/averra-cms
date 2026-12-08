@@ -1,5 +1,5 @@
 import type { LearnReferenceArticle, LearnReferenceContent } from '@averra/schema'
-import { and, asc, eq, inArray, isNotNull, type SQL, sql } from 'drizzle-orm'
+import { and, asc, eq, inArray, isNotNull, or, type SQL, sql } from 'drizzle-orm'
 import type { Db } from '../../db/client'
 import { learnReferenceArticles as articles, learnCourses, learnPlacement } from '../../db/schema'
 import { courseIs } from './repo'
@@ -91,14 +91,26 @@ export function learnReferenceRepo(db: Db) {
     async listPublished(
       siteId: string,
       {
-        keys,
         courseSlug,
+        relatedKeys = [],
       }: {
-        keys?: string[]
         courseSlug?: string
+        relatedKeys?: string[]
       } = {},
     ) {
-      if (keys?.length === 0) return []
+      // Номер связанной карточки берётся из её курса, включая ссылки между курсами.
+      const relatedCourses = relatedKeys.length
+        ? db
+            .select({ id: articles.courseId })
+            .from(articles)
+            .where(
+              and(
+                eq(articles.siteId, siteId),
+                isNotNull(articles.published),
+                inArray(articles.key, relatedKeys),
+              ),
+            )
+        : undefined
       return db
         .select(publishedSummary)
         .from(articles)
@@ -107,8 +119,12 @@ export function learnReferenceRepo(db: Db) {
           and(
             eq(articles.siteId, siteId),
             isPublic,
-            keys && inArray(articles.key, keys),
-            courseSlug ? eq(learnCourses.slug, courseSlug) : undefined,
+            courseSlug
+              ? or(
+                  eq(learnCourses.slug, courseSlug),
+                  relatedCourses && inArray(learnCourses.id, relatedCourses),
+                )
+              : undefined,
           ),
         )
         .orderBy(asc(learnCourses.position), asc(learnCourses.slug), asc(articles.key))

@@ -7,6 +7,7 @@ import {
 } from '@averra/schema'
 import { learnBrowserColor, learnThemeCss } from '@averra/tokens/learn-theme'
 import { html, raw } from 'hono/html'
+import { referenceScriptPath } from './reference-client'
 import { referenceKitCss } from './reference-kit-css'
 import { referenceCss } from './reference-styles'
 
@@ -19,6 +20,7 @@ const iconPaths = {
   arrow: 'M3.5 9h11M10 4.5L14.5 9 10 13.5',
   chevron: 'M7 4l5 5-5 5',
   external: 'M10 3.5h4.5V8M14.5 3.5L8 10M12.5 10.5v4h-9v-9h4',
+  login: 'M7 3h7.5v12H7 M2.5 9H11m-3-3 3 3-3 3',
   phone:
     'M4 2.5h3l1.5 3.5-1.8 1.1a8 8 0 0 0 4.2 4.2L12 9.5l3.5 1.5v3a1.5 1.5 0 0 1-1.5 1.5A12 12 0 0 1 2.5 4 1.5 1.5 0 0 1 4 2.5z',
   mail: 'M4 3.5h10a1.5 1.5 0 0 1 1.5 1.5v8a1.5 1.5 0 0 1-1.5 1.5H4A1.5 1.5 0 0 1 2.5 13V5A1.5 1.5 0 0 1 4 3.5zM2.5 5.5l6.5 4.5 6.5-4.5',
@@ -48,23 +50,64 @@ export function referenceBreadcrumbs(crumbs: Breadcrumb[]) {
   </nav>`
 }
 
+function brand(site: LearnCabinetTheme, href: string, size = 'medium', tone = 'default') {
+  const text = site.brand?.text ?? site.name
+  const flourish = site.brand?.flourish
+  if (flourish) {
+    const highlight = flourish.highlight
+    const at = highlight ? text.indexOf(highlight) : -1
+    return html`<a class="logoText" href="${href}" aria-label="${text}" data-size="${size}" data-tone="${tone}">
+      <span data-part="label">${at < 0 ? text : html`${text.slice(0, at)}<em>${highlight}</em>${text.slice(at + highlight.length)}`}</span>
+      <svg aria-hidden="true" data-part="flourish" viewBox="0 0 300 20" preserveAspectRatio="none">
+        <path d="M4 12C60 4 140 18 200 8s70 4 92 0" stroke-width="4" vector-effect="non-scaling-stroke" />
+      </svg>
+    </a>`
+  }
+  return html`<a class="brand" href="${href}" aria-label="${text}">
+    ${site.brand?.logoUrl ? html`<img src="${site.brand.logoUrl}" alt="" />` : ''}
+    <span class="brand-name">${text}</span>
+  </a>`
+}
+
 function header({ site, appUrl }: ReferenceLayout, current: 'page' | 'location') {
   const homeUrl = new URL('./', appUrl).href
   const coursesUrl = new URL('courses', appUrl).href
   const loginUrl = new URL('login', appUrl).href
+  const links = (mobile: boolean) => html`
+    <a href="${homeUrl}">Главная</a>
+    <a href="${coursesUrl}">Курсы</a>
+    <a href="${learnReferencePath}" aria-current="${current}">${referenceTitle}${mobile ? html` <span data-part="here">вы здесь</span>` : ''}</a>
+    ${site.siteUrl ? html`<a href="${site.siteUrl}">На сайт ${referenceIcon('external')}</a>` : ''}
+  `
+  const siteButton = site.siteButton
   return html`<header class="site-header${site.stickyHeader === false ? '' : ' sticky'}">
     <div class="container top">
-      <a class="brand" href="${homeUrl}">
-        ${site.brand?.logoUrl ? html`<img src="${site.brand.logoUrl}" alt="" />` : ''}
-        <span class="brand-name">${site.brand?.text ?? site.name}</span>
-      </a>
-      <nav class="cabinet-nav" aria-label="Кабинет ученика">
-        <a href="${homeUrl}">Главная</a>
-        <a href="${coursesUrl}">Курсы</a>
-        <a href="${learnReferencePath}" aria-current="${current}">${referenceTitle}</a>
-        ${site.siteUrl ? html`<a href="${site.siteUrl}">На сайт ${referenceIcon('external')}</a>` : ''}
-      </nav>
-      ${site.account ? html`<a href="${loginUrl}" class="account-action">Войти</a>` : ''}
+      ${brand(site, homeUrl)}
+      <nav class="cabinet-nav" aria-label="Кабинет ученика">${links(false)}</nav>
+      ${site.account ? html`<a href="${loginUrl}" class="ref-button" data-variant="secondary">Войти</a>` : ''}
+    </div>
+    <div class="container reference-burger">
+      ${brand(site, homeUrl, 'small')}
+      <details>
+        <summary>Меню <span aria-hidden="true" data-part="burger-icon"><span></span><span></span><span></span></span></summary>
+        <nav aria-label="Кабинет ученика">
+          ${links(true)}
+          ${
+            site.account || siteButton
+              ? html`<div data-part="actions">
+                ${site.account ? html`<a href="${loginUrl}" class="ref-button" data-variant="secondary">${referenceIcon('login')} Войти в кабинет</a>` : ''}
+                ${
+                  siteButton
+                    ? html`<a href="${siteButton.href}" class="ref-button" data-variant="primary"${siteButton.newTab ? html` target="_blank" rel="noopener noreferrer"` : ''}>
+                      ${siteButton.label} ${referenceIcon('arrow')}
+                    </a>`
+                    : ''
+                }
+              </div>`
+              : ''
+          }
+        </nav>
+      </details>
     </div>
   </header>`
 }
@@ -98,11 +141,12 @@ function contactIcons(contacts: LearnCabinetTheme['contacts']) {
   </ul>`
 }
 
-function footer({ contacts, brand, name, siteUrl, account }: LearnCabinetTheme) {
+function footer({ site, appUrl }: ReferenceLayout) {
+  const { contacts, name, siteUrl, account } = site
   return html`<footer class="site-footer">
     <div class="container footer-main">
       <div>
-        <p class="brand-name">${brand?.text ?? name}</p>
+        ${site.brand?.flourish ? brand(site, appUrl, 'small', 'inverse') : html`<p class="brand-name">${site.brand?.text ?? name}</p>`}
         ${contacts?.address ? html`<address>${contacts.address}</address>` : ''}
       </div>
       ${contactIcons(contacts)}
@@ -177,12 +221,13 @@ export function referencePage(
         <script type="application/ld+json">${raw(jsonLd)}</script>
         <link rel="stylesheet" href="/learn-reference-fonts.css" />
         <style>${raw(learnThemeCss(site.theme) + referenceKitCss + referenceCss)}</style>
+        <script src="${referenceScriptPath}" defer></script>
       </head>
       <body>
         <a class="skip sr-only" href="#reference-content">Перейти к содержанию</a>
         ${header(layout, data.type === 'Article' ? 'location' : 'page')}
         <main id="reference-content" tabindex="-1">${data.body}</main>
-        ${footer(site)}
+        ${footer(layout)}
       </body>
     </html>`
 }

@@ -3,6 +3,7 @@
 // справочник вставляет её в <style>. Классы — контракт разметки reference-*.ts
 @use "learn";
 @use "components" as components;
+@use "../../blocks/src/ui/LogoText.module.css";
 
 .crumbs {
   @include components.breadcrumbs;
@@ -14,4 +15,58 @@
 
 .text-link {
   @include components.text-link;
+}
+
+.ref-button {
+  @include components.button-base;
+
+  &[data-variant="primary"] {
+    @include components.button-primary;
+  }
+
+  &[data-variant="secondary"] {
+    @include components.button-secondary;
+  }
+}
+
+.reference-burger {
+  @include components.burger-menu;
+}
+
+.paper-grid {
+  @include components.paper-grid;
+}
+
+.paper-sheet {
+  @include components.paper-sheet;
+}
+
+.topic-card {
+  @include components.stretched-link(false);
+  @include components.lift-base;
+  @include components.lift;
+}
+
+.sticker {
+  @include components.sticker;
+}
+
+.tape {
+  @include components.tape;
+}
+
+.stamp {
+  @include components.stamp;
+}
+
+.hand-note {
+  @include components.hand-note;
+}
+
+.level-tag {
+  @include components.level-tag;
+}
+
+.level-color {
+  @include components.level-colors;
 }

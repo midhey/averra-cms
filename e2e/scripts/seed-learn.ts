@@ -306,10 +306,28 @@ try {
         explanation: 'Is согласуется с she.',
       },
     ],
+    related: [article.slug],
+  })
+  const apertureArticle = LearnReferenceArticle.parse({
+    slug: 'e2e-aperture',
+    title: 'Диафрагма и свет',
+    description: 'Как диафрагма влияет на снимок.',
+    level: 'Основы',
+    intro: 'Диафрагма регулирует поток света.',
+    sections: [{ heading: 'Отверстие', text: 'На f/2 отверстие шире, чем на f/8.' }],
+    mistakes: [{ wrong: 'f/8 шире f/2', right: 'f/2 шире f/8', note: 'Сравнивайте знаменатели.' }],
+    quiz: [
+      {
+        prompt: 'Где отверстие шире?',
+        options: ['f/2', 'f/8'],
+        answer: 0,
+        explanation: 'f/2 меньше f/8.',
+      },
+    ],
   })
   await importLearnCourses(db, demoSiteId, [
     { ...course, placement, articles: [article, questionArticle] },
-    photoCourse,
+    { ...photoCourse, articles: [apertureArticle] },
     { ...placementCourse, placement: parts },
     overviewCourse,
   ])

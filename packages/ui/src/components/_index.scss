@@ -3,6 +3,7 @@
 // Миксины опираются только на разметку (элементы и атрибуты), не на имена классов, — так
 // контракт разметки один на обе реализации
 @forward "link";
+@forward "button";
 @forward "breadcrumbs";
 @forward "disclosure";
 @forward "chips";

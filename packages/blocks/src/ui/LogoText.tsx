@@ -57,7 +57,7 @@ export function LogoText({
 }: LogoTextProps) {
   const children = (
     <>
-      <span className={styles.label}>{splitHighlight(text, highlight)}</span>
+      <span data-part="label">{splitHighlight(text, highlight)}</span>
       <svg aria-hidden="true" data-part="flourish" viewBox="0 0 300 20" preserveAspectRatio="none">
         <path
           d="M4 12C60 4 140 18 200 8s70 4 92 0"
@@ -74,7 +74,7 @@ export function LogoText({
     </>
   )
   const look = {
-    className: [styles.root, className].filter(Boolean).join(' '),
+    className: [styles.logoText, className].filter(Boolean).join(' '),
     'data-size': size,
     'data-tone': tone,
   }

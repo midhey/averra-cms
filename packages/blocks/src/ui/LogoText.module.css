@@ -1,4 +1,4 @@
-.root {
+.logoText {
   --logo-highlight: var(--hand-ink, var(--color-focus, var(--color-accent)));
   --logo-flourish: color-mix(in oklab, var(--logo-highlight) 72%, var(--color-surface));
 
@@ -16,7 +16,7 @@
   text-decoration: none;
 }
 
-.label {
+.logoText > [data-part="label"] {
   display: block;
   overflow: hidden;
   padding-block-end: 0.04em;
@@ -24,12 +24,12 @@
   white-space: nowrap;
 }
 
-.label em {
+.logoText em {
   color: var(--logo-highlight);
   font-style: italic;
 }
 
-.root > [data-part="flourish"] {
+.logoText > [data-part="flourish"] {
   position: absolute;
   inset-block-end: 0;
   inset-inline-start: 0;
@@ -41,7 +41,7 @@
   stroke-linecap: round;
 }
 
-.root > [data-part="pencil"] {
+.logoText > [data-part="pencil"] {
   position: absolute;
   inset-block-start: -0.18em;
   inset-inline-end: -1.1em;
@@ -52,23 +52,23 @@
   transform: rotate(18deg);
 }
 
-.root > [data-part="pencil"] > :first-child {
+.logoText > [data-part="pencil"] > :first-child {
   fill: var(--sticker-1);
 }
 
-.root > [data-part="pencil"] > :last-child {
+.logoText > [data-part="pencil"] > :last-child {
   fill: var(--logo-flourish);
 }
 
-.root[data-size="small"] {
+.logoText[data-size="small"] {
   font-size: 1.3125rem;
 }
 
-.root[data-size="large"] {
+.logoText[data-size="large"] {
   font-size: clamp(2rem, 1.5rem + 2vw, 2.75rem);
 }
 
-.root[data-tone="inverse"] {
+.logoText[data-tone="inverse"] {
   --logo-text: var(--logo-inverse-ink, var(--color-primary-text, var(--color-on-accent)));
   --logo-highlight: color-mix(in oklab, var(--color-focus) 25%, var(--logo-text));
   --logo-flourish: color-mix(in oklab, var(--color-focus) 60%, var(--logo-text));
