@@ -1,0 +1,134 @@
+import { resolve } from 'node:path'
+import postcss from 'postcss'
+import { compile } from 'sass'
+import { describe, expect, it } from 'vitest'
+import { averraUiImporter } from '../tools/sass-importer'
+
+const adminUi = resolve(import.meta.dirname, '../../../apps/admin/src/ui')
+const css = (file: string) => compile(resolve(adminUi, file), { importers: [averraUiImporter] }).css
+
+/** Объявления правила с данным селектором: { свойство: значение } */
+function rule(source: string, selector: string) {
+  const found: Record<string, string> = {}
+  postcss.parse(source).walkRules((node) => {
+    if (node.selector !== selector) return
+    node.walkDecls((decl) => {
+      found[decl.prop] = decl.value
+    })
+  })
+  return found
+}
+
+describe('мастер-компоненты: стили', () => {
+  it('кнопки одного размера во всех видах: рамка у каждого, высоту меняет только размер', () => {
+    const source = css('Button.module.scss')
+    const base = rule(source, '.button')
+    expect(base['min-height']).toBe('var(--size-control)')
+    expect(base.border).toMatch(/solid/u)
+    expect(base['line-height']).toBe('var(--line-height-tight)')
+    for (const variant of ['primary', 'secondary', 'inverse']) {
+      const look = rule(source, `.${variant}`)
+      expect(look['border-color'], variant).toBeDefined()
+      expect(look['min-height'], variant).toBeUndefined()
+      expect(look.padding ?? look['padding-inline'], variant).toBeUndefined()
+      expect(look['line-height'], variant).toBeUndefined()
+    }
+    // У залитой рамка цвета заливки — главная и вторичная рядом не расходятся на 2 px
+    expect(rule(source, '.primary')['border-color']).toBe('var(--color-primary)')
+    expect(rule(source, '.large')['min-height']).toBe('var(--size-control-large)')
+  })
+
+  it('крошки — одна строка с многоточием, на телефоне видны два последних пункта', () => {
+    const source = css('Breadcrumbs.module.scss')
+    expect(rule(source, '.root ol')['white-space']).toBe('nowrap')
+    expect(rule(source, '.root a,\n.root [aria-current]')['text-overflow']).toBe('ellipsis')
+    expect(source).toMatch(/width < 40rem[^}]*li:not\(:nth-last-child\(-n ?\+ ?2\)\)/u)
+    expect(rule(source, '.root a')['text-decoration']).toBe('none')
+  })
+
+  it('раскрывашка открывается плавно, но не при prefers-reduced-motion', () => {
+    const source = css('Disclosure.module.scss')
+    expect(rule(source, '.root')['interpolate-size']).toBe('allow-keywords')
+    expect(source).toMatch(/@supports selector\(::details-content\)/u)
+    expect(source).toMatch(/prefers-reduced-motion: reduce\)\s*\{\s*\.root::details-content/u)
+    expect(rule(source, '.root > summary')['list-style']).toBe('none')
+  })
+
+  it('фильтр-кнопки: на телефоне лента без видимой полосы прокрутки', () => {
+    const source = css('FilterChips.module.scss')
+    expect(source).toMatch(/width < 40rem[^@]*scrollbar-width: none/u)
+    expect(source).toMatch(/::-webkit-scrollbar\s*\{\s*display: none/u)
+    expect(rule(source, '.root button[aria-pressed=true]::before').content).toBeDefined()
+  })
+
+  it('ссылки без браузерного синего: цвет текста темы, действие — линия цвета темы', () => {
+    const source = css('TextLink.module.scss')
+    expect(rule(source, '.link').color).toBe('var(--color-text)')
+    expect(rule(source, '.action')['text-decoration-color']).toBe('var(--color-link-line)')
+  })
+})
+
+// Цвет уровня тетради: оттенок oklch(0.64 0.14 h), смешанный в oklab с текстом темы (62 / 38),
+// текст на нём — поверхность. Проверяем весь круг оттенков в светлой и тёмной теме
+describe('токены тетради: контраст текста на цвете уровня', () => {
+  const toLinear = (c: number) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4)
+  const hex = (value: string) =>
+    [1, 3, 5].map((i) => toLinear(Number.parseInt(value.slice(i, i + 2), 16) / 255)) as [
+      number,
+      number,
+      number,
+    ]
+
+  /** Линейный sRGB → OKLab (Björn Ottosson) */
+  function oklab([r, g, b]: [number, number, number]): [number, number, number] {
+    const l = Math.cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b)
+    const m = Math.cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b)
+    const s = Math.cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b)
+    return [
+      0.2104542553 * l + 0.793617785 * m - 0.0040720468 * s,
+      1.9779984951 * l - 2.428592205 * m + 0.4505937099 * s,
+      0.0259040371 * l + 0.7827717662 * m - 0.808675766 * s,
+    ]
+  }
+
+  /** OKLab → линейный sRGB, за пределами охвата — обрезка, как у браузера */
+  function linear([L, a, b]: [number, number, number]): [number, number, number] {
+    const l = (L + 0.3963377774 * a + 0.2158037573 * b) ** 3
+    const m = (L - 0.1055613458 * a - 0.0638541728 * b) ** 3
+    const s = (L - 0.0894841775 * a - 1.291485548 * b) ** 3
+    const clamp = (v: number) => Math.min(1, Math.max(0, v))
+    return [
+      clamp(4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s),
+      clamp(-1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s),
+      clamp(-0.0041960863 * l - 0.7034186147 * m + 1.707614701 * s),
+    ]
+  }
+
+  const luminance = ([r, g, b]: [number, number, number]) => 0.2126 * r + 0.7152 * g + 0.0722 * b
+  const contrast = (x: number, y: number) => (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05)
+
+  it.each([
+    ['светлая', '#1d2b23', '#fbf8f2'],
+    ['тёмная', '#f2ece1', '#1d2b23'],
+    ['светлая нейтральная', '#252a34', '#ffffff'],
+  ])('%s тема: не ниже 4,5:1 на любом оттенке', (_name, text, surface) => {
+    const ink = oklab(hex(text))
+    const paper = luminance(hex(surface))
+    for (let hue = 0; hue < 360; hue += 10) {
+      const radians = (hue * Math.PI) / 180
+      const tint: [number, number, number] = [
+        0.64,
+        0.14 * Math.cos(radians),
+        0.14 * Math.sin(radians),
+      ]
+      const level = tint.map((v, i) => v * 0.62 + (ink[i] as number) * 0.38) as [
+        number,
+        number,
+        number,
+      ]
+      expect(contrast(luminance(linear(level)), paper), `оттенок ${hue}`).toBeGreaterThanOrEqual(
+        4.5,
+      )
+    }
+  })
+})

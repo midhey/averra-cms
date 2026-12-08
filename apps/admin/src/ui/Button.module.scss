@@ -31,10 +31,19 @@
   cursor: progress;
 }
 
-// Рамка есть у каждого вида, прозрачная у тех, что без неё: размер кнопки не прыгает при наведении
+// Рамка есть у каждого вида: у залитой — цвета заливки, у тихой — прозрачная. Высота, отступы и
+// высота строки у всех видов одни, поэтому главная и вторичная рядом одного размера
 .primary {
   color: var(--color-primary-text);
   background: var(--color-primary);
+  border-color: var(--color-primary);
+}
+
+// Светлая на тёмной подложке: цвета главной кнопки наоборот
+.inverse {
+  color: var(--color-primary);
+  background: var(--color-primary-text);
+  border-color: var(--color-primary-text);
 }
 
 // Рамка вторичной кнопки — роль «граница органа управления», не меньше 3:1 к фону
@@ -44,9 +53,9 @@
   border-color: var(--color-control-border);
 }
 
-// Ghost без рамки в покое: он читается как действие по тексту и значку. Рамка и заливка
+// Тихая (quiet) без рамки в покое: он читается как действие по тексту и значку. Рамка и заливка
 // появляются при наведении и фокусе — как у вторичной, и тоже не меньше 3:1
-.ghost {
+.quiet {
   color: var(--color-text);
   background: transparent;
 }
@@ -60,10 +69,15 @@
 // Работает так же, как настоящие :hover и :focus-visible
 .primary:is(:hover, [data-demo-state="hover"]):not(:disabled, [aria-disabled="true"]) {
   background: var(--color-primary-hover);
+  border-color: var(--color-primary-hover);
+}
+
+.inverse:is(:hover, [data-demo-state="hover"]):not(:disabled, [aria-disabled="true"]) {
+  background: color-mix(in srgb, var(--color-primary-text) 86%, var(--color-primary));
 }
 
 .secondary:is(:hover, [data-demo-state="hover"]):not(:disabled, [aria-disabled="true"]),
-.ghost:is(:hover, :focus-visible, [data-demo-state="hover"], [data-demo-state="focus"]):not(
+.quiet:is(:hover, :focus-visible, [data-demo-state="hover"], [data-demo-state="focus"]):not(
     :disabled,
     [aria-disabled="true"]
   ) {
@@ -72,7 +86,7 @@
 }
 
 .secondary:active:not(:disabled, [aria-disabled="true"]),
-.ghost:active:not(:disabled, [aria-disabled="true"]) {
+.quiet:active:not(:disabled, [aria-disabled="true"]) {
   background: var(--color-control-active);
 }
 
@@ -97,10 +111,16 @@
 }
 
 // Выключенное действие без рамки должно оставаться тише соседних кнопок.
-.ghost:is(:disabled, [aria-disabled="true"]):not([aria-busy="true"]),
+.quiet:is(:disabled, [aria-disabled="true"]):not([aria-busy="true"]),
 .danger:is(:disabled, [aria-disabled="true"]):not([aria-busy="true"]) {
   background: transparent;
   border-color: transparent;
+}
+
+.large {
+  min-height: var(--size-control-large);
+  padding-inline: ui.rem(24);
+  font-size: var(--font-size-lead);
 }
 
 .small {
@@ -162,4 +182,8 @@
     opacity: 0.5;
     animation: none;
   }
+}
+
+.iconOnly.large {
+  min-width: var(--size-control-large);
 }

@@ -4,6 +4,7 @@ import { useState } from 'react'
 import { formatDateTime } from '../pages-format'
 import { canPublishLessons } from '../permissions'
 import { siteQuery } from '../queries'
+import { Breadcrumbs } from '../ui/Breadcrumbs'
 import { buttonClassName } from '../ui/Button'
 import { DataTable } from '../ui/DataTable'
 import { EmptyState } from '../ui/EmptyState'
@@ -14,7 +15,6 @@ import { Screen } from '../ui/Screen'
 import { SkeletonLines } from '../ui/Skeleton'
 import { usePageTitle } from '../ui/use-page-title'
 import { useSiteId } from '../use-site'
-import outlineStyles from './Authoring.module.scss'
 import { LearnStatus, LearnWriteError } from './authoring-ui'
 import {
   courseQuery,
@@ -45,21 +45,22 @@ export function ReferenceScreen({
   const navigate = useNavigate()
   usePageTitle('Справочник')
   const path = (
-    <nav className={outlineStyles.breadcrumb} aria-label="Путь">
-      <Link to="/courses">Курсы</Link>
-      <span aria-hidden="true">/</span>
-      <Link to="/courses/$slug" params={{ slug }}>
-        {course.draft.title}
-      </Link>
-      <span aria-hidden="true">/</span>
-      {selection === undefined ? (
-        <span aria-current="page">Справочник</span>
-      ) : (
-        <Link to={screenPath} params={{ slug }}>
-          Справочник
-        </Link>
-      )}
-    </nav>
+    <Breadcrumbs
+      label="Путь"
+      // Открыта статья — «Справочник» ведёт к списку; сама статья названа в заголовке экрана
+      current={selection === undefined}
+      items={[
+        { label: 'Курсы', link: (props) => <Link to="/courses" {...props} /> },
+        {
+          label: course.draft.title,
+          link: (props) => <Link to="/courses/$slug" params={{ slug }} {...props} />,
+        },
+        {
+          label: 'Справочник',
+          link: (props) => <Link to={screenPath} params={{ slug }} {...props} />,
+        },
+      ]}
+    />
   )
 
   if (selection === undefined) {

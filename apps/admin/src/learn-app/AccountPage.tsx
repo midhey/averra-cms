@@ -2,6 +2,7 @@ import type { LearnCabinetAccess } from '@averra/schema'
 import { useQuery } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
 import { useState } from 'react'
+import { Disclosure } from '../ui/Disclosure'
 import { Icon } from '../ui/Icon'
 import { Skeleton, SkeletonBar } from '../ui/Skeleton'
 import { accountProblem, LearnRequestError, learnAccount, learnQueries } from './api'
@@ -152,13 +153,13 @@ export function ProfilePage() {
       >
         Выйти
       </button>
-      <details
+      <Disclosure
         className={styles.profileData}
+        summary="Мои данные и удаление аккаунта"
         onToggle={(event) => {
           if (!event.currentTarget.open) setConfirm(false)
         }}
       >
-        <summary>Мои данные и удаление аккаунта</summary>
         <div className={styles.stack}>
           <p>Храним почту, имя, прогресс, словарь, покупки и дату согласия.</p>
           <a
@@ -208,7 +209,7 @@ export function ProfilePage() {
             </div>
           )}
         </div>
-      </details>
+      </Disclosure>
       {error && (
         <p className={styles.notice} role="alert">
           {error}

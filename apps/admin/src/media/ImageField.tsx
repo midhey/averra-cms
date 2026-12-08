@@ -110,7 +110,7 @@ export function ImageField({ siteId, ...props }: FieldProps & { siteId: string }
             />
           )}
           <Button
-            variant="ghost"
+            variant="quiet"
             size="small"
             icon="trash"
             className={styles.remove}

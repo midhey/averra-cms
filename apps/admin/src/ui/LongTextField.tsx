@@ -139,7 +139,7 @@ export function LongTextField({
               <>
                 <Button
                   size="small"
-                  variant="ghost"
+                  variant="quiet"
                   disabled={inputProps.disabled}
                   onClick={() => ref.current && formatLines(ref.current, '## ', onChange)}
                 >
@@ -147,7 +147,7 @@ export function LongTextField({
                 </Button>
                 <Button
                   size="small"
-                  variant="ghost"
+                  variant="quiet"
                   disabled={inputProps.disabled}
                   onClick={() => ref.current && formatLines(ref.current, '- ', onChange)}
                 >

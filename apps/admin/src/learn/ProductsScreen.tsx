@@ -46,7 +46,7 @@ export function ProductsScreen() {
             <span className={styles.muted}>{targetLabel(row)}</span>
           </span>
         ) : (
-          <Button variant="ghost" onClick={() => setEditId(row.id)} className={styles.record}>
+          <Button variant="quiet" onClick={() => setEditId(row.id)} className={styles.record}>
             <strong>{row.title}</strong>
             <span className={styles.muted}>{targetLabel(row)}</span>
           </Button>

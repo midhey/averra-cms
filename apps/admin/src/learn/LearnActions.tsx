@@ -64,7 +64,7 @@ export function LearnActions({
               key={action.label}
               size="small"
               icon={action.icon}
-              variant={action.danger ? 'danger' : 'ghost'}
+              variant={action.danger ? 'danger' : 'quiet'}
               disabled={action.disabled}
               onClick={() => {
                 setOpen(false)

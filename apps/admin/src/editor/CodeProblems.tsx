@@ -51,7 +51,7 @@ export function CodeProblemsNote({
   return (
     <div className={styles.note}>
       <span>Ошибок: {count} — сохранить можно, опубликовать нельзя.</span>
-      <Button variant="ghost" size="small" aria-controls={listId} onClick={onShow}>
+      <Button variant="quiet" size="small" aria-controls={listId} onClick={onShow}>
         Показать
       </Button>
     </div>
@@ -82,7 +82,7 @@ export function CodeProblems({
             {level === 'error' ? 'Ошибка' : 'Совет'}
           </StatusPill>
           {line !== undefined && onJump && (
-            <Button variant="ghost" size="small" onClick={() => onJump(line)}>
+            <Button variant="quiet" size="small" onClick={() => onJump(line)}>
               Строка {line}
             </Button>
           )}

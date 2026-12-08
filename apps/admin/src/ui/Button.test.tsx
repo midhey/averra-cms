@@ -2,12 +2,28 @@
 import { cleanup, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { Button, IconButton } from './Button'
+import { Button, buttonClassName, IconButton } from './Button'
 import { Icon, iconNames } from './Icon'
 
 afterEach(cleanup)
 
 describe('Button', () => {
+  it('у каждого вида и размера свой класс; размер по умолчанию — средний', () => {
+    const variants = ['primary', 'secondary', 'quiet', 'inverse', 'danger'] as const
+    const looks = variants.map((variant) => buttonClassName({ variant }))
+    expect(new Set(looks).size).toBe(variants.length)
+    expect(buttonClassName({ size: 'medium' })).toBe(buttonClassName())
+    expect(buttonClassName({ size: 'large' })).not.toBe(buttonClassName({ size: 'small' }))
+    render(
+      <Button variant="inverse" size="large">
+        Начать
+      </Button>,
+    )
+    expect(screen.getByRole('button', { name: 'Начать' }).className).toBe(
+      buttonClassName({ variant: 'inverse', size: 'large' }),
+    )
+  })
+
   it('по умолчанию type="button": случайно форму не отправит', () => {
     render(<Button>Сохранить</Button>)
     expect(screen.getByRole('button', { name: 'Сохранить' })).toHaveProperty('type', 'button')

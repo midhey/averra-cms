@@ -11,6 +11,7 @@ import {
   canPublishCourses,
 } from '../permissions'
 import { siteQuery } from '../queries'
+import { Breadcrumbs } from '../ui/Breadcrumbs'
 import { Button, buttonClassName } from '../ui/Button'
 import { useConfirm } from '../ui/Confirm'
 import { type Column, DataTable } from '../ui/DataTable'
@@ -231,11 +232,13 @@ export function CourseScreen({ slug }: { slug: string }) {
 
   return (
     <Screen layout="wide">
-      <nav className={styles.breadcrumb} aria-label="Путь">
-        <Link to="/courses">Курсы</Link>
-        <span aria-hidden="true">/</span>
-        <span aria-current="page">{course.draft.title}</span>
-      </nav>
+      <Breadcrumbs
+        label="Путь"
+        items={[
+          { label: 'Курсы', link: (props) => <Link to="/courses" {...props} /> },
+          { label: course.draft.title },
+        ]}
+      />
       <PageHeader
         title={course.draft.title}
         meta={

@@ -1,0 +1,10 @@
+@use "@averra/ui/components";
+
+// Вид — миксины @averra/ui: тот же, что у ссылок серверного справочника
+.link {
+  @include components.link;
+}
+
+.action {
+  @include components.text-link;
+}

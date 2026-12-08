@@ -12,6 +12,7 @@ import { ApiRequestError } from '../errors'
 import { countRu } from '../format/plural'
 import { canManageCourses } from '../permissions'
 import { siteQuery } from '../queries'
+import { Breadcrumbs } from '../ui/Breadcrumbs'
 import { Button } from '../ui/Button'
 import { Select, TextInput } from '../ui/Field'
 import { InlineAlert } from '../ui/InlineAlert'
@@ -139,15 +140,17 @@ export function PlacementScreen({ slug }: { slug: string }) {
   const manage = canManageCourses(site.access)
   return (
     <Screen layout="wide">
-      <nav aria-label="Путь" className={styles.breadcrumb}>
-        <Link to="/courses">Курсы</Link>
-        <span aria-hidden="true">/</span>
-        <Link to="/courses/$slug" params={{ slug }}>
-          {course.draft.title}
-        </Link>
-        <span aria-hidden="true">/</span>
-        <span aria-current="page">Тест уровня</span>
-      </nav>
+      <Breadcrumbs
+        label="Путь"
+        items={[
+          { label: 'Курсы', link: (props) => <Link to="/courses" {...props} /> },
+          {
+            label: course.draft.title,
+            link: (props) => <Link to="/courses/$slug" params={{ slug }} {...props} />,
+          },
+          { label: 'Тест уровня' },
+        ]}
+      />
       <PageHeader
         title="Тест уровня"
         meta={
@@ -239,7 +242,7 @@ export function PlacementScreen({ slug }: { slug: string }) {
                   ))}
                 </Select>
                 <Button
-                  variant="ghost"
+                  variant="quiet"
                   disabled={!filtering}
                   onClick={() => applyFilters(noFilters)}
                 >
@@ -261,7 +264,7 @@ export function PlacementScreen({ slug }: { slug: string }) {
                       <li key={item.id}>
                         <Button
                           className={styles.questionRow}
-                          variant="ghost"
+                          variant="quiet"
                           aria-pressed={question?.id === item.id}
                           onClick={() => openQuestion(item.id)}
                         >

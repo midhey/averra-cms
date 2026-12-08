@@ -38,7 +38,7 @@ export function RecipientList({
           </span>
           <Button
             size="small"
-            variant="ghost"
+            variant="quiet"
             icon="close"
             loading={removing === recipient.id}
             disabled={busy || (removing !== undefined && removing !== recipient.id)}

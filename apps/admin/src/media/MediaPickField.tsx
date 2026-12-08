@@ -90,7 +90,7 @@ export function MediaPickField({
       )}
       {value && !disabled && (
         <Button
-          variant="ghost"
+          variant="quiet"
           size="small"
           icon="trash"
           className={styles.remove}

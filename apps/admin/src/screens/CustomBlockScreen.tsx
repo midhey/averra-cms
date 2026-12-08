@@ -330,7 +330,7 @@ function CustomBlockEditor({
         actions={
           <Button
             icon="trash"
-            variant="ghost"
+            variant="quiet"
             loading={remove.isPending}
             onClick={() => void onDelete()}
           >

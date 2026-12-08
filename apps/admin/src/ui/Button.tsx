@@ -3,14 +3,20 @@ import styles from './Button.module.scss'
 import { cx } from './cx'
 import { Icon, type IconName } from './Icon'
 
-export type ButtonVariant = 'primary' | 'secondary' | 'ghost' | 'danger'
-export type ButtonSize = 'medium' | 'small'
+/**
+ * Вид кнопки. primary — главное действие (заливка), secondary — обводка, quiet — без рамки в покое
+ * (рамка появляется при наведении), inverse — светлая кнопка на тёмной или акцентной подложке
+ * (подвал, тёмная карточка «С чего начать»), danger — удаление
+ */
+export type ButtonVariant = 'primary' | 'secondary' | 'quiet' | 'inverse' | 'danger'
+/** Высота: small — 36 px, medium — 44 px, large — 52 px (главная кнопка первого экрана) */
+export type ButtonSize = 'small' | 'medium' | 'large'
 
 type Look = { variant?: ButtonVariant | undefined; size?: ButtonSize | undefined }
 
 /** Вид кнопки для ссылки (Link роутера, mailto): «Новая страница», «Ответить письмом» */
 export function buttonClassName({ variant = 'secondary', size = 'medium' }: Look = {}) {
-  return cx(styles.button, styles[variant], size === 'small' && styles.small)
+  return cx(styles.button, styles[variant], size !== 'medium' && styles[size])
 }
 
 type ButtonProps = ComponentPropsWithRef<'button'> &
@@ -69,10 +75,10 @@ export function Spinner() {
 
 /** Вид кнопки-иконки для ссылки (Link роутера): «Назад к сайту». Подпись — aria-label у ссылки */
 export function iconButtonClassName({
-  variant = 'ghost',
+  variant = 'quiet',
   size = 'medium',
 }: {
-  variant?: 'secondary' | 'ghost' | undefined
+  variant?: 'secondary' | 'quiet' | undefined
   size?: ButtonSize | undefined
 } = {}) {
   return cx(buttonClassName({ variant, size }), styles.iconOnly)
@@ -82,7 +88,7 @@ type IconButtonProps = Omit<ComponentPropsWithRef<'button'>, 'children' | 'aria-
   /** Что делает кнопка: становится aria-label и подсказкой при наведении. Без неё кнопки нет */
   label: string
   icon: IconName
-  variant?: 'secondary' | 'ghost' | undefined
+  variant?: 'secondary' | 'quiet' | undefined
   size?: ButtonSize | undefined
   /**
    * Значок в углу кнопки (CountBadge): «3 совета» у «SEO». Число должно быть и в label — значок
@@ -95,7 +101,7 @@ type IconButtonProps = Omit<ComponentPropsWithRef<'button'>, 'children' | 'aria-
 export function IconButton({
   label,
   icon,
-  variant = 'ghost',
+  variant = 'quiet',
   size,
   type = 'button',
   disabled,

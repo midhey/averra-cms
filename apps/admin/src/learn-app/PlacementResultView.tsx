@@ -1,6 +1,7 @@
 import { LearnLevel, LearnPlacementSkill, learnPlacementSkillLabels } from '@averra/schema'
 import { useQuery } from '@tanstack/react-query'
 import { useEffect, useRef } from 'react'
+import { Disclosure } from '../ui/Disclosure'
 import { Icon } from '../ui/Icon'
 import { learnQueries } from './api'
 import { useCourse } from './CoursePage'
@@ -182,8 +183,7 @@ export function PlacementResultView({
       )}
 
       {answers && (
-        <details className={styles.module}>
-          <summary>Разбор ответов</summary>
+        <Disclosure variant="card" summary="Разбор ответов">
           <div className={styles.stack}>
             {parts.map(({ skill, answers }) => (
               <section className={page.reviewPart} key={skill}>
@@ -215,7 +215,7 @@ export function PlacementResultView({
               </section>
             ))}
           </div>
-        </details>
+        </Disclosure>
       )}
     </div>
   )

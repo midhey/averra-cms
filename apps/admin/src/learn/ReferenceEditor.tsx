@@ -172,7 +172,7 @@ export function ReferenceEditor({
           {row && (row.publicUrl || (canPublish && row.published)) && (
             <div className={styles.publicActions}>
               {canPublish && row.published && (
-                <Button variant="ghost" size="small" onClick={() => setPublished(false)}>
+                <Button variant="quiet" size="small" onClick={() => setPublished(false)}>
                   Снять с публикации
                 </Button>
               )}

@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { Outlet, useLocation, useMatchRoute } from '@tanstack/react-router'
 import { createContext, useContext, useId, useLayoutEffect, useRef, useState } from 'react'
+import { Breadcrumbs } from '../ui/Breadcrumbs'
 import { Icon } from '../ui/Icon'
 import { Tabs } from '../ui/Tabs'
 import { type CourseOutline, type CourseProducts, LearnVersionError, learnQueries } from './api'
@@ -131,11 +132,12 @@ function CourseOverview({ course }: { course: CourseOutline }) {
 
   return (
     <>
-      <nav className={styles.crumb} aria-label="Хлебные крошки">
-        <LearnLink to="/courses">Курсы</LearnLink>
-        <Icon name="chevron-right" size={14} />
-        <span aria-current="page">{course.title}</span>
-      </nav>
+      <Breadcrumbs
+        items={[
+          { label: 'Курсы', link: (props) => <LearnLink to="/courses" {...props} /> },
+          { label: course.title },
+        ]}
+      />
       <ResumeCard
         course={course}
         next={next}

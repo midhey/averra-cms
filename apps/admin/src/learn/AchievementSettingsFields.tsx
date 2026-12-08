@@ -152,7 +152,7 @@ export function AchievementSettingsFields({
               />
               {!savedCustom.some((saved) => saved.id === id) && (
                 <Button
-                  variant="ghost"
+                  variant="quiet"
                   size="small"
                   onClick={() => {
                     onChange(
@@ -213,7 +213,7 @@ export function AchievementSettingsFields({
               />
               {(icon !== defaultIcon || value?.mediaId) && (
                 <Button
-                  variant="ghost"
+                  variant="quiet"
                   size="small"
                   aria-label={`По умолчанию: ${title}`}
                   onClick={() => chooseIcon(defaultIcon)}

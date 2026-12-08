@@ -259,7 +259,7 @@ function MatchPairs({
       {errors.pairs && <p className={styles.fieldError}>{errors.pairs}</p>}
       <Button
         size="small"
-        variant="ghost"
+        variant="quiet"
         icon="plus"
         disabled={pairs.length >= max}
         onClick={() => onChange([...pairs, ['', '']])}
@@ -326,7 +326,7 @@ function ReadingQuestions({
       {errors.questions && <p className={styles.fieldError}>{errors.questions}</p>}
       <Button
         size="small"
-        variant="ghost"
+        variant="quiet"
         icon="plus"
         disabled={questions.length >= max}
         onClick={() => onChange([...questions, { prompt: '', options: ['', ''] }])}

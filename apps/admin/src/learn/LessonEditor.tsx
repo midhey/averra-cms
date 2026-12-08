@@ -20,6 +20,7 @@ import { type ApiIssue, ApiRequestError, messageOf } from '../errors'
 import { SchemaForm } from '../forms/SchemaForm'
 import { canManageCourses, canPublishLessons } from '../permissions'
 import { siteQuery } from '../queries'
+import { Breadcrumbs } from '../ui/Breadcrumbs'
 import { Button } from '../ui/Button'
 import { useConfirm } from '../ui/Confirm'
 import { TextInput } from '../ui/Field'
@@ -31,7 +32,6 @@ import { TabList, Tabs } from '../ui/Tabs'
 import { NARROW_SCREEN, useMediaQuery } from '../ui/use-media-query'
 import { usePageTitle } from '../ui/use-page-title'
 import { useSiteId } from '../use-site'
-import outlineStyles from './Authoring.module.scss'
 import { LearnAccessLabel, LearnWriteError, useLearnUnsaved } from './authoring-ui'
 import { unitNumber } from './course-outline'
 import { LearnActions } from './LearnActions'
@@ -538,19 +538,19 @@ export function LessonEditorScreen({ slug, id }: { slug: string; id: string }) {
             : 'Урок опубликован. Он появится в кабинете после публикации курса и юнита.'
         }
         path={
-          <nav className={outlineStyles.breadcrumb} aria-label="Путь к уроку">
-            <Link to="/courses/$slug" params={{ slug }}>
-              {course.draft.title}
-            </Link>
-            {unit && (
-              <>
-                <span aria-hidden="true">/</span>
-                <span>
-                  Юнит {unitNumber(course.units, unit)} · {unit.draft.title}
-                </span>
-              </>
-            )}
-          </nav>
+          <Breadcrumbs
+            label="Путь к уроку"
+            current={false}
+            items={[
+              {
+                label: course.draft.title,
+                link: (props) => <Link to="/courses/$slug" params={{ slug }} {...props} />,
+              },
+              ...(unit
+                ? [{ label: `Юнит ${unitNumber(course.units, unit)} · ${unit.draft.title}` }]
+                : []),
+            ]}
+          />
         }
         accessPending={accessWrite.isPending}
         access={(disabled) =>

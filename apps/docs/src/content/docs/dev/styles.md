@@ -99,8 +99,9 @@ sidebar:
   контейнера: `container-type: inline-size` и `@container (min-width: …)`, как у списка сведений
   (`Facts`). Без поддержки container queries должна остаться рабочая узкая раскладка.
 - Классы CSS-модулей — `camelCase`; в пакете `ui` — kebab-case и BEM.
-- Переменные темы сайта (`--color-accent`, `--radius`, `--text-lg`…) — только там, где стоит сама
-  тема сайта: кабинет ученика и предпросмотр урока. Имена, которых нет среди ролей админки,
+- Переменные темы сайта (`--color-accent`, `--radius`…) — только там, где стоит сама
+  тема сайта: кабинет ученика и предпросмотр урока. В кабинете стили берут роли кита, а не эти
+  переменные (раздел «Кабинет ученика и справочник» ниже). Имена, которых нет среди ролей админки,
   перечислены в `apps/admin/src/theme/_site-theme.scss`, модуль подключает их
   `@include site-theme.declare` под `:where()`: так `styles.test.ts` видит, откуда берётся
   `var()`, а `site-theme.test.ts` проверяет, что каждое имя пишет `themeToCss`.
@@ -113,8 +114,8 @@ sidebar:
 
 ### Компоненты
 
-`apps/admin/src/ui`: `Button`, `IconButton`, `Icon`, `Field` (`TextInput`, `TextArea`, `Select`),
-`LongTextField`,
+`apps/admin/src/ui`: `Button`, `IconButton`, `Icon`, `TextLink`, `Breadcrumbs`, `Disclosure`,
+`FilterChips`, `Field` (`TextInput`, `TextArea`, `Select`), `LongTextField`,
 `Checkbox`, `Switch`, `SegmentedControl`, `Tabs`, `StatusPill`, `Card`, `DataTable`, `EmptyState`,
 `InlineAlert`, `Dialog`, `AppShell`, `PageHeader`, `Screen`, `Section`, `SortableList`. Оболочка
 экранов — `src/shell`.
@@ -211,6 +212,70 @@ sidebar:
 `theme.test.ts` проверяет полноту ролей Averra, а `admin-theme.test.ts` — перевод разных палитр
 в роли. Контраст текста и кнопок — от 4,5:1, рамок полей и фокуса — от 3:1. E2e профиля проверяет
 смену системного режима, обновление после публикации и восстановление палитры до ответа API.
+
+## Кабинет ученика и справочник
+
+Кабинет (`apps/admin/src/learn-app`) и серверный справочник (`apps/api/src/modules/learn/reference-*.ts`)
+живут на той же шкале и тех же ролях кита, что админка. Отдельной шкалы `packages/tokens`
+(`--space-6` = 1,5 rem, `--text-*`) у них нет.
+
+- **Слои.** `@use "@averra/ui/learn"` (`learn-global.scss` кабинета) — токены кита, глобальные правила
+  (полоса прокрутки, фокус, `prefers-reduced-motion`), утилиты доступности, тема кабинета и базовый вид
+  ссылок. Сброса и `.container` нет. Корень `learn.html` помечен `data-learn-theme`.
+- **Тема сайта → роли.** `learnThemeCss` (`@averra/tokens/learn-theme`) кладёт переменные темы сайта на
+  `:root` кабинета или на блок предпросмотра. `@averra/ui/themes/learn` на том же элементе
+  (`[data-learn-theme]`) переводит их в роли: `--color-muted` → `--color-text-muted`, акцент →
+  `--color-primary`, читаемые «чернила акцента» → `--color-action`, `--radius` → `--radius-*`,
+  `--font-body` → `--font-sans`, рукописный — `--font-hand`. Предпросмотр в админке ставит
+  `data-learn-theme` на свой блок.
+- **Блоки сайта внутри кабинета** (плеер урока, упражнения, `ListenButton` из `@averra/blocks`)
+  остаются на шкале сайта: обёртка `SiteScale` (`data-site-scale`, `display: contents`), на ней
+  `learnThemeCss` объявляет `themeScales`. Предпросмотр урока в админке ставит `data-site-scale` на свой
+  блок.
+- **Справочник** получает тот же CSS строкой: `packages/ui/src/learn-server.scss` собирается в
+  `apps/api/src/modules/learn/reference-kit-css.ts` командой
+  `pnpm --filter @averra/ui build:learn-css`. Руками файл не правят — тест `@averra/ui` сверяет строку
+  с исходником.
+
+### Мастер-компоненты
+
+Один элемент — один компонент: страница не верстает свою кнопку, крошки или раскрывашку. Не хватает
+варианта — проп в компоненте и строка на витрине `/dev/ui` (группа «Кабинет», три темы сайта).
+Стили — миксины `@averra/ui/components`: их берут и CSS-модули React, и CSS справочника, разметка
+одна.
+
+| Компонент | Пропсы | Разметка справочника |
+|---|---|---|
+| `Button`, `buttonClassName` | `variant`: `primary`, `secondary` (обводка), `quiet`, `inverse` (светлая на тёмной подложке), `danger`; `size`: `small`, `medium`, `large`; `loading`, `icon` | — |
+| `TextLink`, `textLinkClassName` | `variant`: `plain` (цвет текста, тонкая линия), `action` (жирная, линия `--color-link-line`) | `class="text-link"` |
+| `Breadcrumbs` | `items: { label, link? }[]` (ссылка — render-функция с `title` и `children`), `label`, `current` | `nav.crumbs > ol > li > a/span[aria-current]` |
+| `Disclosure` | `summary`, `variant`: `quiet`, `card`, `toc`; `open`, `onToggle` | `details.disclosure[data-variant] > summary + div` |
+| `FilterChips` | `label`, `options: { value, label, count? }[]`, `value`, `onChange` | — |
+
+У всех кнопок рамка (у залитой — цвета заливки) и одна высота строки: главная и вторичная рядом
+одного размера. Крошки — одна строка, длинное многоточием, полный текст в `title`, на телефоне
+«… › Раздел › Тема». Раскрывашка открывается плавно (`::details-content`, `interpolate-size`),
+без JS. Фильтры на телефоне — лента без видимой полосы прокрутки. Ссылки нигде не берут браузерный
+синий: в кабинете `:where(a)` — цвет текста темы и тонкая линия, под курсором — акцент.
+
+### Токены «тетради»
+
+`packages/ui/src/foundation/tokens/_notebook.scss` — производные от ролей темы, своих цветов нет:
+
+| Токен | Что |
+|---|---|
+| `--paper`, `--paper-line`, `--paper-margin`, `--paper-rule-size`, `--paper-shadow` | лист, линейка, красное поле, шаг линейки, «стопка» под листом |
+| `--paper-grid`, `--paper-grid-size` | клетка фона |
+| `--level-1…6`, `--level-N-text`, `--level-N-soft` | цвет уровня (язычок, ярлык), текст на нём, мягкая подложка |
+| `--sticker-1…5`, `--sticker-text` | пастельные стикеры |
+| `--tape`, `--tape-edge` | скотч |
+| `--stamp-success`, `--stamp-accent` | штампы «пройдено» и акцентный |
+| `--font-hand`, `--font-hand-style` | рукописные подписи: акцентный шрифт темы, без него — курсив |
+
+Оттенки уровней и стикеров — повороты акцента темы по кругу (`oklch(from …)`), без поддержки
+относительного цвета — роли состояний. Цвет уровня смешан с цветом текста, а текст на нём — цвет
+поверхности: контраст не ниже 4,5:1 в светлой и тёмной теме (`packages/ui/src/components.test.ts`).
+Уровни A1–C2 — данные курса: интерфейс знает только номер уровня.
 
 ## Сайт: блоки и тема
 

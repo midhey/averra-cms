@@ -7,6 +7,7 @@ import { learnReferenceArticlePath } from '@averra/schema'
 import { useQuery } from '@tanstack/react-query'
 import { useEffect, useRef, useState } from 'react'
 import { AchievementIcon } from '../ui/AchievementIcon'
+import { Breadcrumbs } from '../ui/Breadcrumbs'
 import { Icon } from '../ui/Icon'
 import {
   type CourseOutline,
@@ -24,6 +25,7 @@ import styles from './learn.module.scss'
 import { LearnLink, tutorFormUrl } from './navigation'
 import { offersForUnit, PurchasePanel } from './PurchasePanel'
 import { completeLesson, courseHasVocabulary, lessonIsOpen } from './progress'
+import { SiteScale } from './SiteScale'
 import page from './student.module.scss'
 import { studentStore, useStudent } from './student-store'
 import { CabinetUpdate, LoadFailure, LockIcon, NotFound, usePageTitle } from './View'
@@ -60,17 +62,18 @@ export function LessonPage({ id }: { id: string }) {
     return (
       <LessonFrame slug={course.slug} title={entry.title}>
         <header className={styles.lockedIntro}>
-          <nav className={styles.crumb} aria-label="Хлебные крошки">
-            <LearnLink to="/courses/$slug" params={{ slug: course.slug }}>
-              {course.title}
-            </LearnLink>
-            {module && (
-              <>
-                <Icon name="chevron-right" size={14} />
-                <span>{module.title}</span>
-              </>
-            )}
-          </nav>
+          <Breadcrumbs
+            current={false}
+            items={[
+              {
+                label: course.title,
+                link: (props) => (
+                  <LearnLink to="/courses/$slug" params={{ slug: course.slug }} {...props} />
+                ),
+              },
+              ...(module ? [{ label: module.title }] : []),
+            ]}
+          />
           <p className={styles.muted}>
             <LockIcon /> Урок закрыт
           </p>
@@ -275,7 +278,7 @@ function LessonAttempt({ course, lesson }: { course: CourseOutline; lesson: Publ
             }}
             deferReload={exercises.length > 0}
           >
-            {player}
+            <SiteScale>{player}</SiteScale>
             {lesson.referenceSlug && (
               <div className={styles.row}>
                 <a

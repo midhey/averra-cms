@@ -265,10 +265,10 @@ test.describe('витрина компонентов', () => {
     ).toHaveCSS('outline-style', 'solid')
   })
 
-  test('выключенные ghost и danger сохраняют прозрачный фон и простой текст', async ({ page }) => {
+  test('выключенные тихая и опасная сохраняют прозрачный фон и простой текст', async ({ page }) => {
     await page.goto('/dev/ui')
     await expect(page.getByRole('heading', { name: 'Ряд состояний кнопок' })).toBeVisible()
-    for (const name of ['Ghost', 'Опасная']) {
+    for (const name of ['Тихая', 'Опасная']) {
       const style = (await page.evaluate(`(() => {
         const row = [...document.querySelectorAll('#button-states tbody tr')]
           .find((tr) => tr.textContent.startsWith(${JSON.stringify(name)}))
@@ -345,10 +345,10 @@ test.describe('витрина компонентов', () => {
     expect(await colorOf()).toBe(before)
   })
 
-  test('выключенная ghost-иконка объясняет состояние в подсказке', async ({ page }) => {
+  test('выключенная тихая иконка объясняет состояние в подсказке', async ({ page }) => {
     await page.goto('/dev/ui')
     await expect(page.getByRole('heading', { name: 'Ряд состояний кнопок' })).toBeVisible()
-    const button = page.getByRole('button', { name: 'Иконка ghost: выключена' })
+    const button = page.getByRole('button', { name: 'Иконка тихая: выключена' })
     await expect(button).toHaveAttribute('aria-disabled', 'true')
     await expect(button).toHaveAttribute('title', /действие недоступно/)
     await expect(button).toHaveCSS('border-top-color', 'rgba(0, 0, 0, 0)')
@@ -610,7 +610,7 @@ test.describe('витрина компонентов', () => {
       'true',
     )
     await expect(nav).toBeVisible()
-    await nav.getByRole('link', { name: 'Кнопки' }).focus()
+    await nav.getByRole('link', { name: 'Кнопки', exact: true }).focus()
     await page.keyboard.press('Escape')
     await expect(nav).toBeHidden()
     await expect(menu).toBeFocused()

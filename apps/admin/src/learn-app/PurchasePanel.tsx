@@ -1,6 +1,7 @@
 import { countRu, formatLearnPrice, learnTerm } from '@averra/schema'
 import { useMutation } from '@tanstack/react-query'
 import { useId, useState } from 'react'
+import { Disclosure } from '../ui/Disclosure'
 import { Icon } from '../ui/Icon'
 import { type CourseOutline, type CourseProducts, LearnRequestError, learnAccount } from './api'
 import styles from './learn.module.scss'
@@ -183,8 +184,7 @@ function IncludedMaterials({
             : `Доступ на ${countRu(product.durationDays, ['день', 'дня', 'дней'])}`}
         </li>
       </ul>
-      <details className={pay.details}>
-        <summary>Юниты в доступе</summary>
+      <Disclosure className={pay.details} summary="Юниты в доступе">
         {groups.map(({ module, entries }) => (
           <div key={module.id}>
             <strong>{module.title}</strong>
@@ -197,7 +197,7 @@ function IncludedMaterials({
             <IncludedUnits units={ungrouped} />
           </div>
         )}
-      </details>
+      </Disclosure>
     </>
   )
 }

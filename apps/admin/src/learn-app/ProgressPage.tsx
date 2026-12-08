@@ -2,6 +2,7 @@ import { type LearnCabinetAchievement, learnAchievementImagePath, pluralRu } fro
 import { useQuery } from '@tanstack/react-query'
 import { type ChangeEvent, type CSSProperties, useState } from 'react'
 import { AchievementIcon } from '../ui/AchievementIcon'
+import { Disclosure } from '../ui/Disclosure'
 import { Skeleton, SkeletonBar } from '../ui/Skeleton'
 import { LearnVersionError, learnQueries, useCabinetAchievements } from './api'
 import { addDays, dayKey, displayDate } from './dates'
@@ -97,10 +98,9 @@ function GoalCard({ done, goal }: { done: number; goal: number }) {
       <div className={page.goalText}>
         <h2 id="learn-daily-goal">Дневная цель</h2>
         <p>{done >= goal ? 'Цель на сегодня выполнена.' : `Ещё ${goal - done} XP до цели.`}</p>
-        <details className={page.goalEdit}>
-          <summary>Изменить цель</summary>
+        <Disclosure className={page.goalEdit} summary="Изменить цель">
           <GoalForm key={goal} goal={goal} />
-        </details>
+        </Disclosure>
       </div>
     </div>
   )

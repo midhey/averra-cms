@@ -353,7 +353,7 @@ function ContactGroup({
         <Button
           className={styles.contactCsv}
           size="small"
-          variant="ghost"
+          variant="quiet"
           icon="download"
           aria-label={`Скачать CSV. ${label}`}
           loading={exportCsv.isPending}

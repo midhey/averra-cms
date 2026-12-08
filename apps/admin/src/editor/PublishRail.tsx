@@ -90,7 +90,7 @@ export function PublishRail({
       <div className={styles.actions}>
         {liveUrl && (
           <a
-            className={buttonClassName({ variant: 'ghost', size })}
+            className={buttonClassName({ variant: 'quiet', size })}
             href={liveUrl}
             target="_blank"
             rel="noopener noreferrer"

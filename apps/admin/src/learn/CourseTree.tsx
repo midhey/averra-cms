@@ -248,7 +248,7 @@ export function CourseTree(props: Props) {
                       <div className={styles.lessonAdd}>
                         <Button
                           size="small"
-                          variant="ghost"
+                          variant="quiet"
                           icon="plus"
                           onClick={() => props.onAddLesson(unit)}
                         >

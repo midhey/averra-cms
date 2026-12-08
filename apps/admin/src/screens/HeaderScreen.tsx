@@ -879,7 +879,7 @@ function HeaderEditor(props: EditorProps) {
             >
               {props.footer.published !== null && (
                 <Button
-                  variant="ghost"
+                  variant="quiet"
                   loading={footer.takingDown}
                   aria-disabled={footer.pending ? true : undefined}
                   onClick={() => {
@@ -897,7 +897,7 @@ function HeaderEditor(props: EditorProps) {
             <DraftActionBar draft={actions} status={status} submitSave>
               {onSite && (
                 <Button
-                  variant="ghost"
+                  variant="quiet"
                   loading={takeDown.isPending}
                   aria-disabled={pending ? true : undefined}
                   onClick={() => {

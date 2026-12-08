@@ -125,7 +125,7 @@ function BlockRow({
         {sortable && <DragHandle handle={item.handle} label={`Перетащить блок «${title}»`} />}
         <Button
           size="small"
-          variant="ghost"
+          variant="quiet"
           className={styles.blockPick}
           aria-current={selected ? 'true' : undefined}
           onClick={onSelect}

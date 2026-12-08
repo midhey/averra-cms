@@ -57,7 +57,7 @@ export function LessonPreview({ lesson, study, theme = defaultTheme, editing }: 
               else controls.current.delete(block.id)
             }}
             size="small"
-            variant="ghost"
+            variant="quiet"
             icon="edit"
             className={editorStyles.previewSelect}
             aria-label={`Выбрать в предпросмотре: ${title}`}
@@ -101,6 +101,8 @@ export function LessonPreview({ lesson, study, theme = defaultTheme, editing }: 
         )}
         <div
           className={`${styles.preview} ${editorStyles.frame}`}
+          // Плеер — блоки сайта: им нужна шкала сайта (learnThemeCss объявляет её здесь)
+          data-site-scale=""
           data-frame-width={editing ? width : undefined}
         >
           <style>{css}</style>

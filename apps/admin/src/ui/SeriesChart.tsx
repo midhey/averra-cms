@@ -255,7 +255,7 @@ function SeriesChart({
         {ready && (
           <Button
             size="small"
-            variant="ghost"
+            variant="quiet"
             aria-pressed={table}
             onClick={() => setTable(!table)}
           >

@@ -1,0 +1,192 @@
+@use "@averra/ui" as ui;
+
+// Область кабинета на витрине: фон и текст темы сайта, как у корня кабинета
+.cabinet {
+  display: flex;
+  flex-direction: column;
+  gap: ui.rem(36);
+  padding: var(--space-5);
+  border: ui.rem(1) solid var(--color-border);
+  border-radius: var(--radius-card);
+  color: var(--color-text);
+  background: var(--color-background);
+  font-family: var(--font-sans);
+  line-height: var(--line-height-body);
+}
+
+.note {
+  max-inline-size: 70ch;
+  color: var(--color-text-muted);
+  font-size: var(--font-size-caption);
+}
+
+.prose {
+  max-inline-size: 70ch;
+}
+
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  align-items: center;
+}
+
+.grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, ui.rem(260)), 1fr));
+  gap: var(--space-3) var(--space-4);
+  align-items: start;
+}
+
+.grid6 {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, ui.rem(140)), 1fr));
+  gap: var(--space-3);
+}
+
+.narrow {
+  max-inline-size: ui.rem(360);
+}
+
+.states {
+  border-collapse: collapse;
+  overflow-x: auto;
+  display: block;
+
+  th {
+    padding: var(--space-2);
+    color: var(--color-text-muted);
+    font-size: var(--font-size-caption);
+    text-align: start;
+  }
+
+  td {
+    padding: var(--space-2);
+  }
+}
+
+// Тёмная карточка на акценте: светлые кнопки и ссылки берут её цвет
+.inverse {
+  --color-focus-ring: var(--learn-inverse-focus);
+
+  display: grid;
+  gap: var(--space-3);
+  padding: var(--space-5);
+  border-radius: var(--radius-card);
+  color: var(--color-primary-text);
+  background: var(--color-primary);
+}
+
+.paper {
+  display: grid;
+  gap: var(--space-2);
+  max-inline-size: ui.rem(560);
+  padding: var(--space-4) var(--space-5) var(--space-4) var(--space-8);
+  background:
+    linear-gradient(90deg, transparent ui.rem(54), var(--paper-margin) ui.rem(54) ui.rem(56), transparent ui.rem(56)),
+    repeating-linear-gradient(transparent 0 calc(var(--paper-rule-size) - 1px), var(--paper-line) 0 var(--paper-rule-size)),
+    var(--paper);
+  box-shadow: var(--paper-shadow);
+  line-height: var(--paper-rule-size);
+}
+
+.hand {
+  color: var(--color-action);
+  font-family: var(--font-hand);
+  font-size: var(--font-size-title);
+  font-style: var(--font-hand-style);
+}
+
+@for $i from 1 through 6 {
+  .level[data-level="#{$i}"] {
+    color: var(--level-#{$i}-text);
+    background: var(--level-#{$i});
+  }
+
+  .levelSoft[data-level="#{$i}"] {
+    border-block-start: ui.rem(4) solid var(--level-#{$i});
+    background: var(--level-#{$i}-soft);
+  }
+}
+
+.level,
+.levelSoft {
+  display: grid;
+  gap: var(--space-1);
+  padding: var(--space-3);
+  border-radius: var(--radius-card);
+  font-size: var(--font-size-caption);
+}
+
+@for $i from 1 through 5 {
+  .sticker[data-sticker="#{$i}"] {
+    background: var(--sticker-#{$i});
+    transform: rotate(#{($i % 3 - 1) * 1.5}deg);
+  }
+}
+
+.sticker {
+  padding: var(--space-4) var(--space-5);
+  color: var(--sticker-text);
+  font-family: var(--font-hand);
+  font-size: var(--font-size-lead);
+  font-style: var(--font-hand-style);
+  box-shadow: 0 ui.rem(8) ui.rem(16) var(--paper-grid);
+}
+
+.taped {
+  position: relative;
+  padding: var(--space-5) var(--space-4) var(--space-4);
+  background: var(--paper);
+  box-shadow: var(--paper-shadow);
+
+  &::before {
+    position: absolute;
+    inset-block-start: ui.rem(-10);
+    inset-inline-start: 50%;
+    inline-size: ui.rem(88);
+    block-size: ui.rem(24);
+    border-inline: ui.rem(1) dashed var(--tape-edge);
+    background: var(--tape);
+    transform: translateX(-50%) rotate(-3deg);
+    content: "";
+  }
+}
+
+.stamp {
+  display: inline-grid;
+  place-items: center;
+  inline-size: ui.rem(104);
+  aspect-ratio: 1;
+  border: ui.rem(3) double var(--stamp-success);
+  border-radius: var(--radius-pill);
+  color: var(--stamp-success);
+  font-size: var(--font-size-small);
+  font-weight: var(--font-weight-bold);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  transform: rotate(-8deg);
+
+  &[data-tone="accent"] {
+    border-color: var(--stamp-accent);
+    color: var(--stamp-accent);
+    font-size: var(--font-size-title);
+  }
+}
+
+.scroll {
+  max-inline-size: ui.rem(320);
+  max-block-size: ui.rem(72);
+  overflow: auto;
+  padding: var(--space-3);
+  border: ui.rem(1) solid var(--color-border);
+  border-radius: var(--radius-card);
+  background:
+    linear-gradient(var(--paper-grid) ui.rem(1), transparent ui.rem(1)) 0 0 / var(--paper-grid-size) var(--paper-grid-size),
+    linear-gradient(90deg, var(--paper-grid) ui.rem(1), transparent ui.rem(1)) 0 0 / var(--paper-grid-size) var(--paper-grid-size),
+    var(--color-surface);
+
+  p {
+    inline-size: ui.rem(520);
+  }
+}

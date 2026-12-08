@@ -121,7 +121,7 @@ export function ChoiceOptions({
       )}
       <Button
         size="small"
-        variant="ghost"
+        variant="quiet"
         icon="plus"
         disabled={options.length >= max}
         onClick={() => onChange({ ...value, options: [...options, ''] })}

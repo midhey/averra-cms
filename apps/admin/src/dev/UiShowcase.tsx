@@ -101,6 +101,7 @@ import { Steps } from '../ui/Steps'
 import { Switch } from '../ui/Switch'
 import { TabList, Tabs } from '../ui/Tabs'
 import { usePageTitle } from '../ui/use-page-title'
+import { CabinetKitShowcase, cabinetKitSections } from './CabinetKitShowcase'
 import styles from './UiShowcase.module.scss'
 
 const showcasePalette = adminSiteVariables(
@@ -124,16 +125,16 @@ const STATE_LABELS = {
 } as const satisfies Record<(typeof BUTTON_STATES)[number], string>
 const BUTTON_KINDS: ReadonlyArray<{
   name: string
-  variant: 'primary' | 'secondary' | 'ghost' | 'danger'
+  variant: 'primary' | 'secondary' | 'quiet' | 'danger'
   label?: string
   icon?: boolean
 }> = [
   { name: 'Главная', variant: 'primary', label: 'Главная кнопка' },
   { name: 'Вторичная', variant: 'secondary', label: 'Вторичная кнопка' },
-  { name: 'Ghost', variant: 'ghost', label: 'Ghost-кнопка' },
+  { name: 'Тихая', variant: 'quiet', label: 'Тихая кнопка' },
   { name: 'Опасная', variant: 'danger', label: 'Опасная кнопка' },
   { name: 'Иконка вторичная', variant: 'secondary', icon: true },
-  { name: 'Иконка ghost', variant: 'ghost', icon: true },
+  { name: 'Иконка тихая', variant: 'quiet', icon: true },
 ]
 
 const SHOWCASE_TEMPLATE = [
@@ -194,12 +195,15 @@ const sections = [
   { id: 'dialog', label: 'Окно', icon: 'mail' },
   { id: 'seo', label: 'SEO', icon: 'search' },
   { id: 'icons', label: 'Иконки', icon: 'settings' },
+  ...cabinetKitSections,
 ] as const
 
 /** Подписи групп меню витрины: компоненты, затем экраны целиком */
 const showcaseGroups = [
   { title: 'Компоненты', from: 0, to: 7 },
-  { title: 'Экраны', from: 7, to: sections.length },
+  { title: 'Экраны', from: 7, to: sections.length - cabinetKitSections.length },
+  // Мастер-компоненты кабинета и справочника — в теме сайта (data-learn-theme)
+  { title: 'Кабинет', from: sections.length - cabinetKitSections.length, to: sections.length },
 ]
 
 const leadFacts = [
@@ -416,7 +420,7 @@ export function UiShowcase() {
           <div className={styles.row}>
             <Button variant="primary">Опубликовать</Button>
             <Button>Сохранить</Button>
-            <Button variant="ghost" icon="history">
+            <Button variant="quiet" icon="history">
               История
             </Button>
             <Button variant="danger" icon="trash">
@@ -430,11 +434,20 @@ export function UiShowcase() {
             <Button size="small" icon="download">
               Скачать CSV
             </Button>
-            <Button variant="ghost" size="small">
+            <Button variant="quiet" size="small">
               Отмена
             </Button>
             <Button variant="danger" size="small">
               Удалить
+            </Button>
+          </div>
+          <div className={styles.row}>
+            <Button variant="primary" size="large">
+              Большая главная
+            </Button>
+            <Button size="large">Большая вторичная</Button>
+            <Button variant="quiet" size="large">
+              Большая тихая
             </Button>
           </div>
           <div className={styles.row}>
@@ -472,7 +485,7 @@ export function UiShowcase() {
               <CountBadge count={3} tone="danger" />
               <span className="visually-hidden">: 3 совета</span>
             </Button>
-            <a className={buttonClassName({ variant: 'ghost', size: 'small' })} href="#cards">
+            <a className={buttonClassName({ variant: 'quiet', size: 'small' })} href="#cards">
               Ссылка в виде кнопки
               <Icon name="arrow-right" />
             </a>
@@ -521,7 +534,7 @@ export function UiShowcase() {
                             <IconButton
                               label={`${kind.name}: ${STATE_LABELS[state]}`}
                               icon="trash"
-                              variant={kind.variant === 'ghost' ? 'ghost' : 'secondary'}
+                              variant={kind.variant === 'quiet' ? 'quiet' : 'secondary'}
                               disabled={state === 'disabled'}
                               data-demo-state={demo}
                             />
@@ -1455,6 +1468,8 @@ export function UiShowcase() {
             ))}
           </ul>
         </Section>
+
+        <CabinetKitShowcase Section={Section} />
       </main>
     </AppShell>
   )
@@ -1553,7 +1568,7 @@ function LearnShowcase() {
         <summary>Главная кабинета</summary>
         <CabinetHomeFields value={home} onChange={setHome} />
         <p>Отметки дороги по уровням</p>
-        <div className={styles.row} data-demo-level-road>
+        <div className={styles.row} data-demo-level-road data-learn-theme="">
           <style>{learnThemeCss(defaultTheme, '[data-demo-level-road]')}</style>
           <HomeLevelMarker level="A1" completed />
           <HomeLevelMarker level="A2" current />
