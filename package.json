@@ -20,6 +20,7 @@
     "lint:styles": "stylelint \"**/*.scss\"",
     "format": "biome check --write . && stylelint \"**/*.scss\" --fix",
     "check": "pnpm lint && pnpm typecheck && pnpm test && pnpm docs:build",
+    "check:quick": "node scripts/check-quick.mjs",
     "e2e": "pnpm --filter @averra/e2e e2e",
     "docs:dev": "pnpm --filter @averra/docs dev",
     "docs:build": "pnpm --filter @averra/docs build",
