@@ -44,6 +44,9 @@ type SegmentedControlProps<T extends string> = {
   'aria-describedby'?: string | undefined
 }
 
+/** С такой длины подписи дорожке с переносом нужна сетка 2×2 уже в колонке средней ширины */
+const longLabel = 12
+
 /**
  * Выбор одного из нескольких: нативные радиокнопки в fieldset. Tab заходит в группу один раз,
  * стрелки меняют выбор — как у браузера, без своих обработчиков
@@ -72,6 +75,7 @@ export function SegmentedControl<T extends string>({
         styles[appearance],
         fill && styles.fill,
         wrap && styles.wrap,
+        wrap && options.some(({ label }) => label.length > longLabel) && styles.wrapLong,
         columns === 2 && styles.columns2,
       )}
       disabled={disabled}

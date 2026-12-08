@@ -406,10 +406,22 @@ $sketch-media-radius: ui.rem(3);
   container-type: inline-size;
 }
 
-@container (max-width: #{ui.rem(480)}) {
+@mixin wrap-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  width: 100%;
+}
+
+@container (max-width: #{ui.rem(360)}) {
   .wrap.segments .options {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    width: 100%;
+    @include wrap-grid;
+  }
+}
+
+// Длинные подписи («Текст с росчерком») не помещаются в ряд и в колонке пошире, поэтому сетка
+// включается раньше. Короткие («Малые», «Средние») остаются в ряд на широком экране
+@container (max-width: #{ui.rem(480)}) {
+  .wrapLong.segments .options {
+    @include wrap-grid;
   }
 }

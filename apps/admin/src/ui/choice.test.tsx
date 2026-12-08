@@ -59,6 +59,23 @@ describe('SegmentedControl', () => {
     render(<Devices appearance="cards" />)
     expect(screen.getByRole('radio', { name: 'Телефон' })).toBeTruthy()
   })
+
+  it('дорожка с переносом раньше встаёт сеткой только при длинных подписях', () => {
+    const group = (legend: string, labels: string[]) => {
+      render(
+        <SegmentedControl
+          legend={legend}
+          wrap
+          options={labels.map((label) => ({ value: label, label }))}
+          value={labels[0]}
+          onChange={() => {}}
+        />,
+      )
+      return screen.getByRole('group', { name: legend }).className
+    }
+    expect(group('Скругления', ['Нет', 'Малые', 'Средние', 'Большие'])).not.toMatch(/wrapLong/)
+    expect(group('Логотип в шапке', ['Картинка', 'Текст', 'Текст с росчерком'])).toMatch(/wrapLong/)
+  })
 })
 
 function Filter() {
