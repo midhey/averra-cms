@@ -17,12 +17,20 @@
 
 ## Обязательные проверки
 
-Перед тем как сказать «готово»:
+Политика: локально — быстро и по делу, полный набор — в CI (`dev/testing.md`). Перед тем как
+сказать «готово»:
 
 1. `pnpm format` — Biome и stylelint с исправлением.
-2. `pnpm check` — линтер, типы, все тесты, сборка документации с проверкой ссылок. Зелёный.
-3. `pnpm e2e` — если менялись админка, API или рендерер. Зелёный. Браузер один раз:
+2. `pnpm check:quick` — линтер, типы и тесты только пакетов, изменённых относительно
+   `origin/master` (и зависящих от них); сборка документации — если менялась `apps/docs`. Зелёный.
+3. e2e затронутой области, если менялись админка, API или рендерер:
+   `pnpm --filter @averra/e2e exec playwright test tests/<файл>` и
+   `pnpm --filter @averra/e2e exec playwright test --grep @smoke`. Зелёные. Браузер один раз:
    `pnpm --filter @averra/e2e exec playwright install chromium`.
+4. Деплойные тесты (`deploy/`) — только если менялась `deploy/`.
+
+Полный `pnpm check` и весь e2e (три шарда Playwright) идут в CI на push в master и в pull request.
+Перед релизом (PR release-please) CI должен быть зелёным.
 
 Тест пишется вместе с кодом. Как устроены тесты и e2e — `dev/testing.md`.
 
