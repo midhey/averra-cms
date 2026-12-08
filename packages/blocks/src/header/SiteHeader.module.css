@@ -414,7 +414,8 @@
    своей строкой во всю ширину под логотипом и трубкой: рядом с ними на 320 px умещается только
    короткая подпись, а на 640 px длинная подпись рядом с длинным названием сжималась в столбик в
    4–5 строк. Высота строки известна заранее, поэтому прозрачной шапке ниже задан отступ первого
-   экрана без скрипта */
+   экрана без скрипта — с запасом на самый широкий системный шрифт (DejaVu Sans в Linux): на
+   320 px с названием в 80 знаков «Минимум» — 213 px, двухэтажная — 279 px */
 @media (max-width: 47.99rem) {
   .header[data-row-button] .row {
     flex-wrap: wrap;
@@ -434,11 +435,11 @@
   }
 
   .header[data-overlay][data-row-button] ~ main > :first-child {
-    padding-top: calc(10rem + var(--space-12));
+    padding-top: calc(11rem + var(--space-12));
   }
 
   .header[data-overlay][data-row-button][data-layout="double"] ~ main > :first-child {
-    padding-top: calc(14rem + var(--space-12));
+    padding-top: calc(15rem + var(--space-12));
   }
 }
 
@@ -696,14 +697,15 @@
   }
 
   /* Меню по центру: логотип по центру, кнопка справа, меню строкой ниже. Боковые колонки не уже
-     17rem (или 28% строки): иначе длинное название без логотипа забирало всю ширину, и
-     кнопка сжималась в столбик в 5–9 строк */
+     18,5rem (или 30% строки): иначе длинное название без логотипа забирало всю ширину, и
+     кнопка сжималась в столбик в 5–9 строк. Самой длинной подписи (40 знаков) в две строки
+     нужно 280 px шрифтом DejaVu Sans (им system-ui выходит в Linux, он шире Segoe UI) */
   .header[data-layout="center"] .row {
     display: grid;
     grid-template-areas:
       ". brand button"
       "nav nav nav";
-    grid-template-columns: minmax(min(17rem, 28%), 1fr) auto minmax(min(17rem, 28%), 1fr);
+    grid-template-columns: minmax(min(18.5rem, 30%), 1fr) auto minmax(min(18.5rem, 30%), 1fr);
     row-gap: var(--space-3);
   }
 

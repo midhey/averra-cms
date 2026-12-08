@@ -1102,10 +1102,10 @@ test('кнопка липкой шапки без меню (320–1024 px) и д
             '',
           )
           const siteHeader = visit.page.locator('header[data-site-header]')
-          // На 1024 px меню в четыре строки: у center и double шапка выше 14rem (отступа «Классики»),
-          // иначе случай, ради которого им отступ 16,5rem, тест бы не проверял
+          // На 1024 px меню в четыре строки: у center и double шапка выше 15,5rem (отступа
+          // «Классики»), иначе случай, ради которого им отступ 16,5rem, тест бы не проверял
           if (width === 1024 && layout !== 'classic') {
-            expect((await siteHeader.boundingBox())?.height ?? 0, where).toBeGreaterThan(14 * 16)
+            expect((await siteHeader.boundingBox())?.height ?? 0, where).toBeGreaterThan(15.5 * 16)
           }
           await siteHeader.locator('nav a[href$="#calc"]:visible').first().click()
           await expect(visit.page).toHaveURL(/#calc$/)
