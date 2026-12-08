@@ -1,5 +1,6 @@
 import {
   defaultHeader,
+  defaultLearnReferenceSeo,
   defaultTheme,
   LearnCourse,
   LearnPlacementBank,
@@ -11,6 +12,8 @@ import { z } from 'zod'
 import { learnLessons, learnReferenceArticles, sites } from '../../db/schema'
 import { createTestApi, type TestApi, testOrigins } from '../../testing'
 import { importLearnCourses } from './import'
+import { referenceCatalog } from './reference-catalog'
+import { referenceIndex } from './reference-index'
 import { learnReferenceRoutes } from './reference-routes'
 
 const publicRoot = '/api/learn/app/reference'
@@ -120,6 +123,38 @@ it('SEO оглавления берётся из настроек сайта и 
   expect(article).toContain('<meta name="description" content="Как диафрагма влияет на снимок."')
 })
 
+it('пятнадцать курсов помещаются в один селект, а серверный список остаётся в HTML', async () => {
+  const catalog = referenceCatalog(
+    Array.from({ length: 15 }, (_, index) => ({
+      key: `topic-${index + 1}`,
+      title: `Тема ${index + 1}`,
+      description: 'Описание',
+      level: 'Начальный',
+      example: null,
+      courseSlug: index === 14 ? 'course-1-level-1' : `course-${index + 1}`,
+      courseTitle: `Курс ${index + 1}`,
+    })),
+  )
+  const markup = String(
+    await referenceIndex(
+      { appUrl: `${testOrigins.learn}/`, site: { name: 'Школа', theme: defaultTheme } },
+      catalog,
+      defaultLearnReferenceSeo,
+    ),
+  )
+  expect(markup.match(/<select\b/g)).toHaveLength(1)
+  expect(markup.match(/<option\b/g)).toHaveLength(16)
+  expect(markup.match(/<details class="disclosure catalog-course"/g)).toHaveLength(15)
+  expect(markup.match(/<h1>/g)).toHaveLength(1)
+  expect(markup).toContain('role="search" aria-label="Темы справочника" hidden')
+  expect(markup).toContain('data-catalog-course="course-1" open')
+  expect(markup).toContain('data-catalog-course="course-1-level-1">')
+  expect(markup).toContain('id="course-course-1-level-1"')
+  expect(markup).toContain('href="#course-course-1--level-1"')
+  expect(markup).toContain('id="course-course-1--level-1"')
+  expect(markup).toContain('href="/grammar/topic-15/"')
+})
+
 it('отдаёт HTML, метаданные, связанные темы и карту только для опубликованных статей', async () => {
   api = await createTestApi({ learnEnabled: true })
   const { app, db, demoSiteId } = api
@@ -160,6 +195,7 @@ it('отдаёт HTML, метаданные, связанные темы и ка
           slug: 'photo-aperture',
           title: 'Диафрагма *и свет*',
           description: 'Как *диафрагма* влияет на снимок.',
+          related: ['shutter-speed', 'frame', 'unpublished'],
           sections: [
             {
               ...body.sections[0],
@@ -189,7 +225,10 @@ it('отдаёт HTML, метаданные, связанные темы и ка
       ...photo,
       slug: 'composition',
       content: { ...photo.content, title: 'Композиция' },
-      articles: [LearnReferenceArticle.parse({ ...body, slug: 'frame', title: 'Кадрирование' })],
+      articles: [
+        LearnReferenceArticle.parse({ ...body, slug: 'frame', title: 'Кадрирование' }),
+        LearnReferenceArticle.parse({ ...body, slug: 'horizon', title: 'Горизонт' }),
+      ],
     },
   ])
   await db
@@ -209,8 +248,11 @@ it('отдаёт HTML, метаданные, связанные темы и ка
   const index = await app.request(`${publicRoot}/grammar`)
   expect(index.status).toBe(200)
   const list = await index.text()
-  expect(list).toContain('4 темы — от <mark>Начальный</mark> до <mark>Продвинутый</mark>')
-  expect(list).toContain('<h3>Начальный</h3>')
+  expect(list).toContain('картотека · 5 карточек')
+  expect(list).toContain('data-catalog-course="photo" open')
+  expect(list).toContain('data-catalog-course="composition">')
+  expect(list).toContain('data-catalog-level open')
+  expect(list).toContain('aria-label="Хлебные крошки"')
   expect(list).toContain('id="course-photo"')
   expect(list).toContain('href="#course-photo-level-1"')
   expect(list).toContain('id="course-photo-level-1"')
@@ -218,7 +260,7 @@ it('отдаёт HTML, метаданные, связанные темы и ка
   expect(list).toContain('href="/grammar/frame/"')
   expect(list).toContain('href="/grammar/photo-aperture/"')
   expect(list).toContain('Диафрагма <mark>и свет</mark>')
-  expect(list).toContain('class="note card-example">Первый пример</span>')
+  expect(list).toContain('class="hand-note card-example" data-tone="text">Первый пример</p>')
   expect(list).not.toContain('Второй пример')
   expect(list).not.toContain('Только в черновике')
 
@@ -227,6 +269,7 @@ it('отдаёт HTML, метаданные, связанные темы и ка
   expect(response.headers.get('content-type')).toContain('text/html')
   expect(response.headers.get('cache-control')).toBe('public, no-cache')
   expect(response.headers.get('content-security-policy')).toMatch(/^default-src 'none'/)
+  expect(response.headers.get('content-security-policy')).toContain("script-src 'self';")
   expect(response.headers.get('x-robots-tag')).toBeNull()
   const markup = await response.text()
   expect(markup).toContain(`rel="canonical" href="${testOrigins.learn}/grammar/photo-aperture/"`)
@@ -247,18 +290,23 @@ it('отдаёт HTML, метаданные, связанные темы и ка
       },
     ],
   })
-  expect(markup.match(/<script[\s>]/g)).toHaveLength(1)
+  expect(markup.match(/<script[\s>]/g)).toHaveLength(2)
+  expect(markup).toContain('<script src="/grammar/reference.js" defer></script>')
   expect(markup).toContain('<strong>Диафрагма</strong>')
   expect(markup).toContain('&lt;script&gt;лишний текст&lt;/script&gt;')
   expect(markup).toContain('type="radio"')
   expect(markup).toContain('<summary>Проверить ответ</summary>')
   expect(markup).toContain('<strong>Правильный ответ:</strong> f/2')
-  expect(markup).toContain('<span class="stamp" aria-hidden="true">Верно</span>')
+  expect(markup).toContain('class="stamp" data-tone="success" data-size="small"')
+  expect(markup).toContain('<div class="paper-sheet formula" data-rule="lined"')
+  expect(markup).toContain('<div class="article-sample" aria-hidden="true">')
   expect(markup).toContain('class="site-header"')
   expect(markup).toContain('class="brand-name">Фотошкола</span>')
   expect(markup).toContain(`href="${testOrigins.learn}/">Главная</a>`)
   expect(markup).toContain(`href="${testOrigins.learn}/courses">Курсы</a>`)
-  expect(markup).toContain(`href="${testOrigins.learn}/login" class="account-action">Войти</a>`)
+  expect(markup).toContain(
+    `href="${testOrigins.learn}/login" class="ref-button" data-variant="secondary">Войти</a>`,
+  )
   expect(markup).toContain('href="tel:+79001234567" aria-label="Позвонить: +7 900 123-45-67"')
   expect(markup).toContain('href="mailto:info@example.test" aria-label="Написать на почту:')
   expect(markup).toContain('href="https://t.me/example" aria-label="Telegram"')
@@ -269,9 +317,14 @@ it('отдаёт HTML, метаданные, связанные темы и ка
   expect(markup).toContain('aria-label="Темы курса"')
   expect(markup).toContain('href="/grammar/photo-aperture/" aria-current="page"')
   expect(markup).toContain('href="/grammar/depth/"')
+  expect(markup).toContain('aria-controls="reference-topics" aria-expanded="true"')
+  expect(markup).toContain('aria-controls="reference-outline" aria-expanded="true"')
   expect(markup).toMatch(/href="#section-1">.*>01<\/span> Отверстие<\/a>/)
   expect(markup).toContain('<section id="section-1">')
-  expect(markup).not.toContain('href="/grammar/frame/"')
+  expect(markup).toMatch(
+    /data-shape="tab">№ 02 · Начальный<\/span><\/header>\s*<div>\s*<a class="card-title" href="\/grammar\/frame\/">Кадрирование/,
+  )
+  expect(markup).not.toContain('href="/grammar/horizon/"')
   expect(markup).toContain('href="/grammar/shutter-speed/"')
   expect(markup).not.toContain('href="/grammar/unpublished/"')
   expect(markup).toContain(`href="${testOrigins.learn}/courses/photo"`)
@@ -279,6 +332,11 @@ it('отдаёт HTML, метаданные, связанные темы и ка
   expect(markup).toContain('<p class="muted">Юнит · Свет</p>')
   expect(markup).not.toContain('/lessons/closed')
   expect(markup).toContain(`href="${testOrigins.learn}/courses/photo/test"`)
+
+  const script = await app.request(`${publicRoot}/grammar/reference.js`)
+  expect(script.status).toBe(200)
+  expect(script.headers.get('content-type')).toBe('text/javascript; charset=utf-8')
+  expect(script.headers.get('x-content-type-options')).toBe('nosniff')
 
   const depth = await app.request(`${publicRoot}/grammar/depth`)
   expect(await depth.text()).not.toContain('Урок по теме')
@@ -319,7 +377,7 @@ it('отдаёт HTML, метаданные, связанные темы и ка
   expect(await (await app.request(courses)).json()).toEqual(
     expect.arrayContaining([
       expect.objectContaining({ slug: 'photo', referenceArticleCount: 3 }),
-      expect.objectContaining({ slug: 'composition', referenceArticleCount: 1 }),
+      expect.objectContaining({ slug: 'composition', referenceArticleCount: 2 }),
     ]),
   )
   expect(await (await app.request(`${courses}/second`)).json()).not.toHaveProperty('hasReference')

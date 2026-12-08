@@ -8,6 +8,7 @@ test.use({ storageState: { cookies: [], origins: [] } })
 
 const title = 'Формы глагола to be'
 const article = '/grammar/e2e-to-be/'
+const questions = '/grammar/e2e-to-be-questions/'
 const course = '/learn.html/courses/e2e-english'
 const admin = '/courses/e2e-english/reference'
 
@@ -29,6 +30,7 @@ test('справочник и тренажёр доступны без JavaScrip
   const context = await browser.newContext({
     baseURL: urls.admin,
     javaScriptEnabled: false,
+    reducedMotion: 'reduce',
     viewport: { width: 375, height: 812 },
   })
   try {
@@ -36,13 +38,23 @@ test('справочник и тренажёр доступны без JavaScrip
     const list = await page.goto('/grammar/')
     expect(list?.status()).toBe(200)
     expect(list?.headers()['x-robots-tag']).toBeUndefined()
+    await expect(page.locator('html')).toHaveCSS('scroll-behavior', 'auto')
     await expect(page.getByRole('heading', { name: 'Справочник', level: 1 })).toBeVisible()
-    await expect(page.getByRole('heading', { name: 'A1', exact: true })).toBeVisible()
+    await expect(page.getByRole('searchbox', { name: 'Найти карточку' })).toHaveCount(0)
+    const menu = page.locator('summary').filter({ hasText: /^Меню/ })
+    await menu.click()
+    await expect(page.getByRole('link', { name: 'Войти в кабинет' })).toBeVisible()
+    await menu.click()
     const levels = page.getByRole('navigation', { name: 'Уровни справочника' })
-    await levels.getByRole('link', { name: 'A1 1 тема' }).click()
-    await expect(page).toHaveURL(/#course-e2e-english-level-1$/)
+    const a2 = page.locator('#course-e2e-english-level-2')
+    await expect(a2).toBeHidden()
+    await levels.getByRole('link', { name: /A2.*1 тема/ }).click()
+    await expect(page).toHaveURL(/#course-e2e-english-level-2$/)
+    await expect(a2.getByRole('link', { name: 'Вопросы с глаголом to be' })).toBeInViewport()
+    const [nav, group] = await Promise.all([levels.boundingBox(), a2.boundingBox()])
+    expect(group?.y ?? 0).toBeGreaterThan((nav?.y ?? 0) + (nav?.height ?? 0))
     await checkViewportWidth(page)
-    const cardRows = await cardTops(page, '.index-cards > li')
+    const cardRows = await cardTops(page, '[data-catalog-course="e2e-english"] .index-cards > li')
     expect(new Set(cardRows).size).toBe(2)
     await expect(page.locator('.card-example')).toHaveText('I am ready.')
     await page.getByRole('link', { name: title }).click()
@@ -56,16 +68,10 @@ test('справочник и тренажёр доступны без JavaScrip
     const outline = page.getByRole('navigation', { name: 'На странице' })
     await expect(topics).toBeHidden()
     await expect(outline).toBeHidden()
-    await page
-      .locator('summary')
-      .filter({ hasText: /^Все темы$/ })
-      .click()
+    await page.locator('.topics-fold > summary').click()
     await expect(topics.getByRole('link', { name: title })).toHaveAttribute('aria-current', 'page')
     await expect(topics.getByText('A1 · начальный')).toBeVisible()
-    await page
-      .locator('summary')
-      .filter({ hasText: /^На странице$/ })
-      .click()
+    await page.locator('.outline-fold > summary').click()
     await outline.getByRole('link', { name: 'Проверьте себя' }).click()
     await expect(page).toHaveURL(/#quiz$/)
     await expect(page.getByRole('heading', { name: 'Проверьте себя' })).toBeInViewport()
@@ -89,6 +95,14 @@ test('справочник и тренажёр доступны без JavaScrip
       `${urls.admin}${course}`,
     )
     await checkViewportWidth(page)
+
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await expect(topics).toBeVisible()
+    await expect(outline).toBeVisible()
+    await expect(page.locator('[data-pane-toggle]').first()).toBeHidden()
+    await expect(page.locator('[data-reading-meter]').first()).toBeHidden()
+    await page.goto('/grammar/#course-e2e-photo')
+    await expect(page.getByRole('link', { name: 'Диафрагма и свет' })).toBeVisible()
   } finally {
     await context.close()
   }
@@ -102,7 +116,7 @@ for (const width of [1440, 1920]) {
     const outline = page.getByRole('navigation', { name: 'На странице' })
     const rightSidebar = page.getByRole('complementary', { name: 'К статье' })
     await expect(page.getByRole('banner')).toHaveCSS('position', 'sticky')
-    await expect(topics).toHaveCSS('position', 'sticky')
+    await expect(page.locator('.topics-sidebar')).toHaveCSS('position', 'sticky')
     await expect(rightSidebar).toHaveCSS('position', 'sticky')
     await expect(rightSidebar.getByRole('link', { name: 'Пройти тест' })).toHaveAttribute(
       'href',
@@ -116,10 +130,11 @@ for (const width of [1440, 1920]) {
         part.evaluate((element) => ({ ...element.getBoundingClientRect().toJSON() })),
       ),
     )
-    expect(center.width).toBeGreaterThan(width / 2)
+    expect(center.width).toBeGreaterThan(left.width + right.width)
     expect(left.right).toBeLessThan(center.left)
     expect(center.right).toBeLessThan(right.left)
-    expect(right.right - left.left).toBeGreaterThan(width - 100)
+    expect(right.right - left.left).toBeGreaterThan(1200)
+    expect(right.right - left.left).toBeLessThanOrEqual(1240)
     for (const [selector, count] of [
       ['.examples > li', 3],
       ['.mistakes > li', 2],
@@ -135,10 +150,11 @@ for (const width of [1440, 1920]) {
     await checkViewportWidth(page)
 
     await page.goto('/grammar/')
+    await expect(page.locator('html')).toHaveCSS('scroll-behavior', 'smooth')
     const indexWidth = await page
       .locator('.index-content')
       .evaluate((element) => element.clientWidth)
-    expect(indexWidth).toBeGreaterThan(width - 100)
+    expect(indexWidth).toBe(1240)
     await checkViewportWidth(page)
   })
 }
@@ -150,16 +166,89 @@ test('на планшете темы раскрываются над стать�
   await page.goto(article)
   const topics = page.getByRole('navigation', { name: 'Темы курса' })
   await expect(topics).toBeHidden()
-  await page
-    .locator('summary')
-    .filter({ hasText: /^Все темы$/ })
-    .click()
+  await page.locator('.topics-fold > summary').click()
   await expect(topics.getByRole('link', { name: title })).toBeVisible()
   await expect(page.getByRole('navigation', { name: 'На странице' })).toBeVisible()
   await expect(page.getByRole('complementary', { name: 'К статье' })).toHaveCSS(
     'position',
     'sticky',
   )
+  await checkViewportWidth(page)
+})
+
+test('картотека ищет по всем курсам и сужает поиск выбранным курсом', async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 812 })
+  await page.goto('/grammar/')
+  const search = page.getByRole('searchbox', { name: 'Найти карточку' })
+  const courseSelector = page.getByRole('combobox', { name: 'Курс' })
+  const aperture = page.getByRole('link', { name: 'Диафрагма и свет' })
+  const form = page.getByRole('link', { name: title })
+  await expect(courseSelector).toHaveValue('')
+  await expect(form).toBeVisible()
+  await expect(aperture).toBeHidden()
+  await search.fill(' ДИАФРАГМА ')
+  await expect(aperture).toBeVisible()
+  await expect(form).toBeHidden()
+  await expect(page.getByRole('status')).toHaveText('Найдено карточек: 1')
+  await courseSelector.selectOption('e2e-english')
+  await expect(aperture).toBeHidden()
+  await expect(page.getByText('Карточки не найдены')).toBeVisible()
+  await search.clear()
+  await expect(form).toBeVisible()
+  await courseSelector.selectOption('e2e-photo')
+  await expect(aperture).toBeVisible()
+  await expect(form).toBeHidden()
+  await expect(page.getByRole('navigation', { name: 'Уровни справочника' })).toHaveCount(1)
+  await checkViewportWidth(page)
+})
+
+test('оглавление отмечает раздел и прогресс, а колонки помнят ширину между статьями', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await page.goto(article)
+  const outline = page.getByRole('navigation', { name: 'На странице' })
+  const progress = outline.getByRole('progressbar', { name: 'Прочитано' })
+  const rule = outline.getByRole('link', { name: 'Утвердительная форма' })
+  await expect(rule).toHaveAttribute('aria-current', 'location')
+  await expect(progress).toHaveJSProperty('value', 0)
+  const mistakeLink = outline.getByRole('link', { name: 'Частые ошибки' })
+  await mistakeLink.click()
+  await expect(mistakeLink).toHaveAttribute('aria-current', 'location')
+  await expect(rule).not.toHaveAttribute('aria-current')
+  await expect.poll(async () => Number(await progress.getAttribute('value'))).toBeGreaterThan(0)
+
+  const articleWidth = () => page.getByRole('article').evaluate((element) => element.clientWidth)
+  const expandedWidth = await articleWidth()
+  const foldTopics = page.getByRole('button', { name: 'Свернуть «Все темы»' })
+  const foldOutline = page.getByRole('button', { name: 'Свернуть «На странице»' })
+  await expect(foldTopics).toHaveAttribute('aria-controls', 'reference-topics')
+  await expect(foldOutline).toHaveAttribute('aria-controls', 'reference-outline')
+  await foldTopics.press('Enter')
+  await foldOutline.click()
+  const openTopics = page.getByRole('button', { name: 'Развернуть «Все темы»' })
+  const openOutline = page.getByRole('button', { name: 'Развернуть «На странице»' })
+  await expect(openTopics).toHaveAttribute('aria-expanded', 'false')
+  await expect(openOutline).toHaveAttribute('aria-expanded', 'false')
+  await expect(page.locator('#reference-topics')).toBeHidden()
+  await expect(outline).toBeHidden()
+  expect(await articleWidth()).toBeGreaterThan(expandedWidth)
+
+  await page.goto(questions)
+  await expect(openTopics).toHaveAttribute('aria-expanded', 'false')
+  await expect(openOutline).toHaveAttribute('aria-expanded', 'false')
+  await openOutline.press('Enter')
+  await expect(foldOutline).toHaveAttribute('aria-expanded', 'true')
+  await expect(foldOutline).toBeFocused()
+  const related = page.locator('#related')
+  await expect(related.getByRole('link', { name: title })).toHaveAttribute('href', article)
+  await expect(related.getByText('№ 01 · A1')).toBeVisible()
+  await expect(related.getByText('см. также ↗')).toBeVisible()
+  await page.setViewportSize({ width: 375, height: 812 })
+  await expect(page.locator('.topics-fold')).toHaveJSProperty('open', false)
+  await expect(page.locator('.outline-fold')).toHaveJSProperty('open', false)
+  await expect(related.getByRole('link', { name: title })).toBeVisible()
   await checkViewportWidth(page)
 })
 

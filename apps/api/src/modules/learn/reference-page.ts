@@ -1,16 +1,22 @@
 import {
-  countRu,
-  defaultLearnReferenceSeo,
-  LearnLevel,
   type LearnReferenceContent,
-  type LearnReferenceSeo,
   learnReferenceArticlePath,
-  learnReferenceCourseAnchor,
   learnReferenceCoursePath,
   learnReferencePath,
   parseTextBody,
 } from '@averra/schema'
 import { html } from 'hono/html'
+import {
+  inline,
+  levelTag,
+  markedTitle,
+  plainDescription,
+  plainTitle,
+  type ReferenceCourse,
+  tape,
+  topicCard,
+  topicCount,
+} from './reference-catalog'
 import {
   type ReferenceLayout,
   referenceBreadcrumbs,
@@ -19,161 +25,23 @@ import {
   referenceTitle,
 } from './reference-layout'
 
-type ArticleSummary = {
-  key: string
-  title: string
-  description: string
-  example: string | null
-  level: string
-  courseSlug: string
-  courseTitle: string
-}
 type LessonLink = { courseSlug: string; lessonId: string; unitTitle: string }
 
-const strong = /\*\*([^*\n]+)\*\*/g
-const marker = /(?<!\*)\*([^*\s](?:[^*\n]*[^*\s])?)\*(?!\*)/g
-const plainTitle = (text: string) => text.replace(marker, '$1')
-const plainDescription = (text: string) => plainTitle(text.replace(strong, '$1'))
-
-function markedTitle(title: string) {
-  return title.split(marker).map((part, index) => (index % 2 ? html`<mark>${part}</mark>` : part))
-}
-
-function inline(text: string) {
-  return text
-    .split(strong)
-    .map((part, index) => (index % 2 ? html`<strong>${part}</strong>` : part))
-}
-
-function richText(text: string) {
+function richText(text: string, heading: 'h2' | 'h3' = 'h3') {
   return parseTextBody(text).map((part) => {
     if (part.kind === 'list')
       return html`<ul>${part.items.map((item) => html`<li>${inline(item)}</li>`)}</ul>`
-    return part.kind === 'heading'
-      ? html`<h3>${inline(part.text)}</h3>`
-      : html`<p>${inline(part.text)}</p>`
-  })
-}
-
-const levelCaptions = {
-  A1: 'начальный',
-  A2: 'базовый',
-  B1: 'средний',
-  B2: 'выше среднего',
-  C1: 'продвинутый',
-  C2: 'в совершенстве',
-} satisfies Record<(typeof LearnLevel.options)[number], string>
-
-function levelCaption(level: string) {
-  const parsed = LearnLevel.safeParse(level)
-  return parsed.success ? levelCaptions[parsed.data] : undefined
-}
-
-const compare = (a: string, b: string) => a.localeCompare(b, 'ru', { numeric: true })
-const byLevel = (topics: ArticleSummary[]) =>
-  Array.from(Map.groupBy(topics, ({ level }) => level))
-    .sort(([a], [b]) => compare(a, b))
-    .map(([level, entries]) => ({
-      level,
-      caption: levelCaption(level),
-      entries: entries.toSorted((a, b) => compare(plainTitle(a.title), plainTitle(b.title))),
-    }))
-const byCourse = (articles: ArticleSummary[]) =>
-  Array.from(
-    Map.groupBy(articles, ({ courseSlug }) => courseSlug),
-    ([slug, topics]) => ({
-      slug,
-      title: topics[0]?.courseTitle,
-      id: learnReferenceCourseAnchor(slug),
-      levels: byLevel(topics).map((level, index) => ({
-        ...level,
-        id: `${learnReferenceCourseAnchor(slug)}-level-${index + 1}`,
-      })),
-    }),
-  )
-const topicCount = (count: number) => countRu(count, ['тема', 'темы', 'тем'])
-
-export function referenceIndex(
-  layout: ReferenceLayout,
-  articles: ArticleSummary[],
-  seo: LearnReferenceSeo,
-) {
-  const courses = byCourse(articles)
-  const levels = [...new Set(articles.map(({ level }) => level))].sort(compare)
-  const description = defaultLearnReferenceSeo.description
-  return referencePage(layout, {
-    title: referenceTitle,
-    description,
-    seo,
-    type: 'CollectionPage',
-    breadcrumbs: [
-      { label: 'Курсы', href: layout.appUrl },
-      { label: referenceTitle, href: learnReferencePath },
-    ],
-    body: html`
-      <header class="paper">
-        <div class="container index-hero">
-          <div class="intro">
-            <p class="note">${topicCount(articles.length)} ${
-              levels.length > 1
-                ? html`— от <mark>${levels[0]}</mark> до <mark>${levels.at(-1)}</mark>`
-                : html`· уровень <mark>${levels[0]}</mark>`
-            }</p>
-            <h1>${referenceTitle}</h1>
-            <p class="lead">${description}</p>
-          </div>
-          <nav class="level-nav" aria-label="Уровни справочника">
-            ${courses.map(
-              ({ id, title, levels }) => html`<div>
-              ${courses.length > 1 ? html`<a class="course-link" href="#${id}">${title}</a>` : ''}
-              <ul class="level-tiles" role="list">
-                ${levels.map(
-                  ({ id, level, entries }) => html`<li>
-                  <a href="#${id}"><strong>${level}</strong><span>${topicCount(entries.length)}</span></a>
-                </li>`,
-                )}
-              </ul>
-            </div>`,
-            )}
-          </nav>
-        </div>
-      </header>
-      <div class="container index-content">
-        ${courses.map(
-          ({ slug, id, title, levels }) => html`<section class="course" id="${id}">
-            <h2 class="${courses.length === 1 ? 'sr-only' : 'course-heading'}">${title}</h2>
-            ${levels.map(
-              ({ id, level, caption, entries }) => html`<section class="level" id="${id}">
-                <header class="level-heading">
-                  <h3>${level}</h3>
-                  ${caption ? html`<p class="note">${caption}</p>` : ''}
-                  <p class="level-count">${topicCount(entries.length)}</p>
-                </header>
-                <ul class="index-cards" role="list">
-                  ${entries.map(
-                    (entry) => html`<li>
-                    <a href="${learnReferenceArticlePath(entry.key)}" aria-labelledby="topic-${entry.key}" aria-describedby="description-${entry.key}">
-                      <strong id="topic-${entry.key}" class="card-title">${markedTitle(entry.title)}</strong>
-                      <span id="description-${entry.key}" class="muted">${plainDescription(entry.description)}</span>
-                      ${entry.example ? html`<span class="note card-example">${inline(entry.example)}</span>` : ''}
-                    </a>
-                  </li>`,
-                  )}
-                </ul>
-              </section>`,
-            )}
-            <a class="text-link text-action" href="${new URL(`courses/${slug}`, layout.appUrl).href}">
-              Перейти к урокам ${referenceIcon('arrow')}
-            </a>
-          </section>`,
-        )}
-      </div>
-    `,
+    if (part.kind === 'heading') {
+      return heading === 'h2'
+        ? html`<h2>${inline(part.text)}</h2>`
+        : html`<h3>${inline(part.text)}</h3>`
+    }
+    return html`<p>${inline(part.text)}</p>`
   })
 }
 
 function courseTopicGroups(
-  levels: ReturnType<typeof byLevel>,
+  levels: ReferenceCourse['levels'],
   current: string,
   currentLevel: string,
   courseSlug: string,
@@ -183,9 +51,10 @@ function courseTopicGroups(
       ({
         level,
         caption,
+        color,
         entries,
-      }) => html`<details class="disclosure topic-group" data-variant="toc"${level === currentLevel ? ' open' : ''}>
-      <summary>${level}${caption ? ` · ${caption}` : ''}</summary>
+      }) => html`<details class="disclosure topic-group level-color" data-level="${color}" data-variant="toc"${level === currentLevel ? ' open' : ''}>
+      <summary><span>${level}${caption ? ` · ${caption}` : ''}</span><span class="group-count"><span aria-hidden="true">${entries.length}</span><span class="sr-only">${topicCount(entries.length)}</span></span></summary>
       <ul class="topic-list" role="list">
         ${entries.map(
           ({ key, title }) => html`<li>
@@ -206,12 +75,58 @@ function courseTopicGroups(
 }
 
 function outlineLinks(sections: readonly { id: string; number: string; heading: string }[]) {
-  return html`<ol class="topic-list" role="list">
+  return html`<ol class="topic-list outline-list" role="list" data-reference-outline>
     ${sections.map(({ id, number, heading }) => html`<li><a href="#${id}"><span class="section-number" aria-hidden="true">${number}</span> ${heading}</a></li>`)}
     <li><a href="#mistakes">Частые ошибки</a></li>
     <li><a href="#quiz">Проверьте себя</a></li>
-    <li><a href="#related">Связанные темы</a></li>
   </ol>`
+}
+
+function readingMeter(decorative = false) {
+  return html`<span class="reading-meter" data-reading-meter hidden${decorative ? html` aria-hidden="true"` : ''}>
+    <progress aria-label="Прочитано" value="0" max="100"></progress>
+    <span aria-hidden="true">0%</span>
+  </span>`
+}
+
+function levelSwatches(levels: ReferenceCourse['levels']) {
+  return html`<span class="level-swatches" aria-hidden="true">${levels.slice(0, 6).map(({ color }) => html`<span class="level-color" data-level="${color}"></span>`)}</span>`
+}
+
+function paneHeader(
+  title: string,
+  pane: 'topics' | 'outline',
+  railContent: ReturnType<typeof html>,
+) {
+  return html`<div class="pane-header">
+    <p class="side-heading">${title}</p>
+    <button class="ref-button pane-toggle" data-variant="secondary" type="button" hidden
+      aria-controls="reference-${pane}" aria-expanded="true" aria-label="Свернуть «${title}»"
+      data-pane-toggle="${pane}" data-pane-title="${title}">
+      ${referenceIcon('chevron', 14)}
+      <span class="pane-action">Свернуть</span>
+      <span class="pane-rail-label">${title}</span>
+      <span class="pane-rail-detail">${railContent}</span>
+    </button>
+  </div>`
+}
+
+function articleSample(content: LearnReferenceContent) {
+  const example = content.sections.find(({ examples }) => examples?.length)?.examples?.[0]
+  if (!example) return ''
+  const [sample, explanation] = example
+  return html`<div class="article-sample" aria-hidden="true">
+    <div class="paper-sheet sample-sheet" data-rule="lined" data-tilt="left">
+      ${tape()}
+      <header>Пример</header>
+      <div><p class="example-text">${inline(sample)}</p><p class="hand-note" data-size="small">${inline(explanation)}</p></div>
+    </div>
+    <span class="hand-note sample-arrow" data-arrow="up-right">
+      <svg data-part="arrow" viewBox="0 0 130 70" stroke-width="4" aria-hidden="true">
+        <path d="M6 60C40 62 80 50 110 18 M96 16l16-2-4 16" />
+      </svg>
+    </span>
+  </div>`
 }
 
 function ruleSection(
@@ -225,11 +140,12 @@ function ruleSection(
       <div class="prose">${richText(text)}</div>
       ${
         formula?.length
-          ? html`<div class="formula">
-            <p class="formula-label">Формула</p>
-            <ul role="list">
+          ? html`<div class="paper-sheet formula" data-rule="lined" data-tilt="left">
+            ${tape('top-right')}
+            <header>Формула</header>
+            <div><ul role="list">
               ${formula.map((line) => html`<li>${line}</li>`)}
-            </ul>
+            </ul></div>
           </div>`
           : ''
       }
@@ -287,7 +203,7 @@ function quiz(questions: LearnReferenceContent['quiz']) {
             <summary>Проверить ответ</summary>
             <div class="quiz-answer">
               <p><strong>Правильный ответ:</strong> ${options[answer]}</p>
-              <span class="stamp" aria-hidden="true">Верно</span>
+              <span class="stamp" data-tone="success" data-size="small" data-tilt="left" aria-hidden="true">Верно</span>
             </div>
             <p class="muted">${inline(explanation)}</p>
           </details>
@@ -308,8 +224,7 @@ export function referenceArticlePage(
     content: LearnReferenceContent
     publishedAt: Date | null
   },
-  topics: ArticleSummary[],
-  related: ArticleSummary[],
+  catalog: ReferenceCourse[],
   lesson: LessonLink | undefined,
 ) {
   const { key, courseSlug, courseTitle, hasPlacement, content, publishedAt } = article
@@ -320,7 +235,20 @@ export function referenceArticlePage(
     id: `section-${index + 1}`,
     number: String(index + 1).padStart(2, '0'),
   }))
-  const groups = courseTopicGroups(byLevel(topics), key, content.level, courseSlug)
+  const course = catalog.find(({ slug }) => slug === courseSlug)
+  const levels = course?.levels ?? []
+  const currentLevel = levels.find(({ level }) => level === content.level)
+  const currentTopic = currentLevel?.entries.find((entry) => entry.key === key)
+  const summaries = new Map(
+    catalog.flatMap(({ levels }) =>
+      levels.flatMap(({ entries }) => entries.map((entry) => [entry.key, entry] as const)),
+    ),
+  )
+  const related = content.related
+    .filter((entryKey) => entryKey !== key)
+    .map((entryKey) => summaries.get(entryKey))
+    .filter((entry) => entry !== undefined)
+  const groups = courseTopicGroups(levels, key, content.level, courseSlug)
   const outline = outlineLinks(sections)
   const breadcrumbs = [
     { label: 'Курсы', href: new URL('courses', layout.appUrl).href },
@@ -335,18 +263,32 @@ export function referenceArticlePage(
     modified: publishedAt,
     breadcrumbs,
     body: html`
-      <header class="paper">
+      <header class="hero paper-grid">
         <div class="container article-hero">
           ${referenceBreadcrumbs(breadcrumbs)}
-          <div class="intro">
-            <p class="note">${content.level} · ${levelCaption(content.level) ?? 'уровень курса'}</p>
-            <h1 id="reference-title">${markedTitle(content.title)}</h1>
-            <div class="lead prose">${richText(content.intro)}</div>
+          <div class="article-meta">
+            ${levelTag(currentTopic ? `№ ${currentTopic.number} · ${content.level}` : content.level, currentLevel?.color ?? 1)}
+            ${currentLevel?.caption ? html`<p class="hand-note" data-tilt="left">${currentLevel.caption}</p>` : ''}
           </div>
+          <div class="intro">
+            <h1 id="reference-title">${markedTitle(content.title)}</h1>
+            <div class="lead prose">${richText(content.intro, 'h2')}</div>
+          </div>
+          <div class="article-callout" aria-hidden="true">
+            <span class="hand-note hero-wave" data-arrow="wave">
+              <svg data-part="arrow" viewBox="0 0 100 40" stroke-width="4" aria-hidden="true">
+                <path d="M4 28c10-22 22-22 30 0s22 22 30 0 22-22 30 0" />
+              </svg>
+            </span>
+            <div class="sticker hero-sticker" data-tone="3" data-font="hand" data-tilt="right">
+              ${tape()}<p>Шаг за шагом ♡</p>
+            </div>
+          </div>
+          ${articleSample(content)}
           ${
             lesson
               ? html`<div class="lesson-action">
-                <a class="action" href="${new URL(`courses/${lesson.courseSlug}/lessons/${lesson.lessonId}`, layout.appUrl).href}">
+                <a class="ref-button" data-variant="primary" href="${new URL(`courses/${lesson.courseSlug}/lessons/${lesson.lessonId}`, layout.appUrl).href}">
                   Урок по теме ${referenceIcon('arrow')}
                 </a>
                 <p class="muted">Юнит · ${lesson.unitTitle}</p>
@@ -355,14 +297,17 @@ export function referenceArticlePage(
           }
         </div>
       </header>
-      <div class="container article-layout">
-        <nav class="side-pane topics-sidebar" aria-label="Темы курса">${groups}</nav>
+      <div class="container article-layout" data-reference-article>
+        <div class="side-pane topics-sidebar">
+          ${paneHeader('Все темы', 'topics', levelSwatches(levels))}
+          <nav class="pane-body" id="reference-topics" aria-label="Темы курса">${groups}</nav>
+        </div>
         <details class="disclosure nav-fold topics-fold" data-variant="card">
-          <summary>Все темы</summary>
+          <summary>${levelSwatches(levels)} <span>Все темы</span><span class="group-count muted" aria-hidden="true">${course?.count ?? ''}</span></summary>
           <nav aria-label="Темы курса">${groups}</nav>
         </details>
         <details class="disclosure nav-fold outline-fold" data-variant="card">
-          <summary>На странице</summary>
+          <summary><span>На странице</span>${readingMeter(true)}</summary>
           <nav aria-label="На странице">${outline}</nav>
         </details>
         <article class="article" aria-labelledby="reference-title">
@@ -371,30 +316,31 @@ export function referenceArticlePage(
           ${quiz(content.quiz)}
         </article>
         <aside class="side-pane outline-sidebar" aria-label="К статье">
-          <nav class="outline-nav" aria-label="На странице">
-            <p class="side-heading" aria-hidden="true">На странице</p>
-            ${outline}
-          </nav>
-          <section class="related" id="related">
-            <h2 class="side-heading">Связанные темы</h2>
+          ${paneHeader('На странице', 'outline', readingMeter(true))}
+          <div class="pane-body outline-body" id="reference-outline">
+            <nav class="outline-nav" aria-label="На странице">
+              ${readingMeter()}
+              ${outline}
+            </nav>
+            <section class="related" id="related">
+              <h2 class="side-heading">Связанные темы</h2>
+              ${
+                related.length
+                  ? html`<ul class="related-links" role="list">${related.map((entry) => topicCard(entry, true))}</ul>`
+                  : html`<a class="text-link text-action" href="${learnReferenceCoursePath(courseSlug)}">Все темы курса ${referenceIcon('arrow')}</a>`
+              }
+              <a class="text-link text-action" href="${courseUrl.href}">Перейти к урокам ${referenceIcon('arrow')}</a>
+            </section>
             ${
-              related.length
-                ? html`<ul class="related-links" role="list">
-                ${related.map((entry) => html`<li><a href="${learnReferenceArticlePath(entry.key)}">${plainTitle(entry.title)}</a></li>`)}
-              </ul>`
-                : html`<a href="${learnReferenceCoursePath(courseSlug)}">Все темы курса</a>`
+              hasPlacement
+                ? html`<section class="placement-card">
+                  <h2 class="hand-note" data-tone="text">Не знаете свой уровень?</h2>
+                  <p>Тест подскажет, с какой темы начать.</p>
+                  <a class="text-link text-action" href="${courseUrl.href}/test">Пройти тест ${referenceIcon('arrow')}</a>
+                </section>`
+                : ''
             }
-            <a class="text-link text-action" href="${courseUrl.href}">Перейти к урокам ${referenceIcon('arrow')}</a>
-          </section>
-          ${
-            hasPlacement
-              ? html`<section class="placement-card">
-                <h2 class="note">Не знаете свой уровень?</h2>
-                <p>Тест подскажет, с какой темы начать.</p>
-                <a class="text-link text-action" href="${courseUrl.href}/test">Пройти тест ${referenceIcon('arrow')}</a>
-              </section>`
-              : ''
-          }
+          </div>
         </aside>
       </div>`,
   })
