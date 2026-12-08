@@ -2,10 +2,24 @@ import { Theme, themePresets } from '@averra/schema'
 import { type ReactNode, useState } from 'react'
 import { learnThemeCss } from '../theme/learn-theme'
 import { Breadcrumbs, type CrumbLinkProps } from '../ui/Breadcrumbs'
-import { Button, IconButton } from '../ui/Button'
+import { BurgerMenu } from '../ui/BurgerMenu'
+import { Button, buttonClassName, IconButton } from '../ui/Button'
+import { CardStack } from '../ui/CardStack'
 import { Disclosure } from '../ui/Disclosure'
 import { FilterChips } from '../ui/FilterChips'
+import { FolderCard } from '../ui/FolderCard'
+import { HandNote } from '../ui/HandNote'
+import { Icon } from '../ui/Icon'
+import { LevelRoad, type LevelRoadItem } from '../ui/LevelRoad'
+import { LevelTag } from '../ui/LevelTag'
+import { LogoText } from '../ui/LogoText'
+import type { LevelIndex, StickerTone } from '../ui/notebook'
+import { PaperSheet } from '../ui/PaperSheet'
 import { SegmentedControl } from '../ui/SegmentedControl'
+import { SegmentedProgress } from '../ui/SegmentedProgress'
+import { Stamp } from '../ui/Stamp'
+import { Sticker } from '../ui/Sticker'
+import { Tape, type TapePosition } from '../ui/Tape'
 import { TextLink } from '../ui/TextLink'
 import styles from './CabinetKitShowcase.module.scss'
 
@@ -17,6 +31,10 @@ export const cabinetKitSections = [
   { id: 'kit-crumbs', label: 'Кабинет: крошки', icon: 'chevron-right' },
   { id: 'kit-disclosure', label: 'Кабинет: раскрывашки', icon: 'menu' },
   { id: 'kit-notebook', label: 'Кабинет: тетрадь', icon: 'palette' },
+  { id: 'kit-sheets', label: 'Кабинет: листы и стикеры', icon: 'pages' },
+  { id: 'kit-folders', label: 'Кабинет: папки и стопка', icon: 'media' },
+  { id: 'kit-levels', label: 'Кабинет: уровни и шаги', icon: 'status' },
+  { id: 'kit-menu', label: 'Кабинет: меню и логотип', icon: 'header' },
 ] as const
 
 // Тема «тетради» с досок кабинета: кремовая бумага, тёмно-зелёный акцент, рукописный акцентный
@@ -33,6 +51,8 @@ const notebookTheme = Theme.parse({
   },
   fonts: { heading: 'playfair-display', body: 'golos-text', accent: 'caveat' },
   radius: 'small',
+  // Фокус терракотой, как на досках: от него — чернила рукописных пометок (--hand-ink)
+  focus: '#a8481f',
 })
 
 const themes = {
@@ -64,6 +84,58 @@ const VARIANTS = [
 ] as const
 
 const demoLink = (props: CrumbLinkProps) => <a href="#kit-crumbs" {...props} />
+
+const TAPES: readonly TapePosition[] = [
+  'top',
+  'top-left',
+  'top-right',
+  'corner-left',
+  'corner-right',
+]
+const TONES: readonly StickerTone[] = [1, 2, 3, 4, 5]
+const LEVELS: readonly LevelIndex[] = [1, 2, 3, 4, 5, 6]
+
+// Дорога уровней с главной (доска HomeV3): данные — пример курса, интерфейс знает только номер
+const ROAD: readonly LevelRoadItem[] = [
+  ['A1', 'Начальный', 'Hello! · Вещи вокруг · Моя семья', '44 урока'],
+  ['A2', 'Элементарный', 'Сейчас и обычно · Истории жизни · Еда', '44 урока'],
+  ['B1', 'Средний', 'Жизненный опыт · Истории · Будущее', '44 урока'],
+  ['B2', 'Выше среднего', 'Рассказы · Взгляд вперёд · Чужие слова', '44 урока'],
+  ['C1', 'Продвинутый', 'Акцент · Если бы да кабы · Пассив', '26 уроков'],
+  ['C2', 'В совершенстве', 'Фокус · Оттенки смысла · Идиомы', '26 уроков'],
+].map(([code = '', title, description, count]) => ({
+  code,
+  title,
+  description,
+  meta: `${count} →`,
+  link: (props) => <a href="#kit-levels" {...props} />,
+}))
+
+const LESSON_STEPS = ['Правило', 'Слова', 'Диалог', 'Упражнение 1', 'Упражнение 2', 'Аудио', 'Итог']
+const TEST_PARTS = ['Грамматика', 'Лексика', 'Чтение', 'Аудирование']
+
+const MENU_ITEMS = [
+  { label: 'Главная', href: '#kit-menu', current: true },
+  { label: 'Курсы', href: '#kit-menu' },
+  { label: 'Словарь', href: '#kit-menu' },
+  { label: 'Прогресс', href: '#kit-menu' },
+  { label: 'Справочник', href: '#kit-menu' },
+  { label: 'На сайт ↗', href: '#kit-menu' },
+]
+
+const menuActions = (
+  <>
+    <a href="#kit-menu" className={buttonClassName({ variant: 'secondary' })}>
+      <Icon name="user" />
+      Войти в кабинет
+    </a>
+    <a href="#kit-menu" className={buttonClassName({ variant: 'primary' })}>
+      Записаться на пробный урок →
+    </a>
+  </>
+)
+
+const menuLogo = <LogoText text="ValLex English" highlight="Lex" size="small" href="#kit-menu" />
 
 type SectionProps = { id: string; title: string; children: ReactNode }
 
@@ -312,6 +384,235 @@ export function CabinetKitShowcase({ Section }: { Section: (props: SectionProps)
             <a href="#kit-notebook">Ссылка внутри</a> — до области можно дойти с клавиатуры.
           </p>
         </section>
+      </Section>
+
+      <Section id="kit-sheets" title="Кабинет: листы и стикеры">
+        <p className={styles.note}>
+          Лист: линейка, клетка или чистый; поле с красной линией, номера строк на поле, шапка с
+          подчёркиванием, наклон. Скотч, стикеры пяти оттенков темы, штампы и рукописные пометки.
+        </p>
+        <div className={styles.sheets}>
+          <PaperSheet
+            tilt="left"
+            title="Попробуйте · урок 1"
+            titleAside={<LevelTag level={1}>A1</LevelTag>}
+          >
+            <Tape />
+            <p lang="en" className={styles.sheetLine}>
+              I{' '}
+              <HandNote as="span" tone="ink">
+                am
+              </HandNote>{' '}
+              a student.
+            </p>
+            <span className={styles.stampCorner}>
+              <Stamp size="small">Верно</Stamp>
+            </span>
+          </PaperSheet>
+          <PaperSheet numbered aria-label="Упражнение с номерами строк" as="section">
+            <ol>
+              <li lang="en">This is my brother, Max.</li>
+              <li lang="en">I am twelve years old.</li>
+              <li lang="en">They are twins.</li>
+            </ol>
+          </PaperSheet>
+          <PaperSheet rule="grid" title="Клетка" tilt="right">
+            <p>Лист в клетку: черновик, разбор.</p>
+          </PaperSheet>
+          <PaperSheet rule="plain" margin>
+            <p>Чистый лист с полем.</p>
+          </PaperSheet>
+        </div>
+        <div className={styles.tapes}>
+          {TAPES.map((position) => (
+            <PaperSheet key={position} rule="plain">
+              <Tape position={position} />
+              <p>Скотч: {position}</p>
+            </PaperSheet>
+          ))}
+        </div>
+        <div className={styles.stickers}>
+          {TONES.map((tone) => (
+            <Sticker key={tone} tone={tone} tilt={tone % 2 ? 'left' : 'right'}>
+              Стикер {tone}
+            </Sticker>
+          ))}
+          <Sticker tone={3} torn tilt="right">
+            Small steps, big opportunities ♡
+          </Sticker>
+          <Sticker tone={1} font="body" tilt="none">
+            <Tape position="top-left" />
+            <strong>Не знаете свой уровень?</strong>
+            <HandNote size="small" tone="text">
+              15–25 вопросов — и ясно, с какого урока начать
+            </HandNote>
+          </Sticker>
+        </div>
+        <div className={styles.row}>
+          <Stamp>Пройдено</Stamp>
+          <Stamp tone="accent" tilt="right">
+            Новое
+          </Stamp>
+          <Stamp tone="ink" size="small" label="Курс пройден на 100 процентов">
+            100%
+          </Stamp>
+          <Stamp size="small" tilt="none" label="4 из 5 верно">
+            4/5
+          </Stamp>
+          <Stamp size="large">A2</Stamp>
+        </div>
+        <div className={styles.notes}>
+          <HandNote>выберите тетрадь</HandNote>
+          <HandNote size="large" tilt="left">
+            Учитесь в своём темпе ✎
+          </HandNote>
+          <HandNote arrow="right" size="small">
+            ваш путь · листайте
+          </HandNote>
+          <HandNote arrow="down" tone="muted">
+            вы здесь
+          </HandNote>
+          <HandNote arrow="up-right" tilt="right">
+            ответ сразу
+          </HandNote>
+        </div>
+      </Section>
+
+      <Section id="kit-folders" title="Кабинет: папки и стопка">
+        <p className={styles.note}>
+          Папка с язычком: живая цифра, пометка и одна ссылка на всю карточку; под курсором и при
+          фокусе приподнимается (без движения при prefers-reduced-motion). На телефоне — строка.
+        </p>
+        <div className={styles.folders}>
+          <FolderCard
+            label="Словарь"
+            value="12"
+            note="слов к повтору сегодня"
+            action="Открыть словарь"
+            href="#kit-folders"
+            tone={2}
+            tilt="left"
+          />
+          <FolderCard
+            label="Прогресс"
+            value="18 XP"
+            note="цель дня — 30 XP"
+            action="Мой прогресс"
+            href="#kit-folders"
+            tone={3}
+            tilt="right"
+          />
+          <FolderCard
+            label="Справочник"
+            value="71"
+            note="карточка по грамматике"
+            action="В картотеку"
+            href="#kit-folders"
+            tone={1}
+          />
+        </div>
+        <div className={styles.stacks}>
+          <CardStack>
+            <Tape position="top-left" />
+            <span className={styles.eyebrow}>На сегодня</span>
+            <strong lang="en" className={styles.word}>
+              to borrow
+            </strong>
+            <HandNote size="small">…и ещё 11 карточек</HandNote>
+            <Button variant="primary">Повторить слова</Button>
+          </CardStack>
+          <CardStack depth={1}>
+            <span className={styles.eyebrow}>Один лист под карточкой</span>
+            <strong lang="en" className={styles.word}>
+              to look forward to
+            </strong>
+          </CardStack>
+        </div>
+      </Section>
+
+      <Section id="kit-levels" title="Кабинет: уровни и шаги">
+        <p className={styles.note}>
+          Цвет уровня — номер 1…6 из темы; код (A1) — данные курса. Пройдено, текущее и впереди
+          видно не только цветом: обводка, пометка «вы здесь», галочка и текст для диктора.
+        </p>
+        <div className={styles.row}>
+          {LEVELS.map((level) => (
+            <LevelTag key={level} level={level}>
+              Уровень {level}
+            </LevelTag>
+          ))}
+        </div>
+        <div className={styles.tabs}>
+          {LEVELS.map((level) => (
+            <LevelTag key={level} level={level} shape="tab">
+              {ROAD[level - 1]?.code}
+            </LevelTag>
+          ))}
+        </div>
+        <LevelRoad label="Дорога по уровням курса" items={ROAD} current={1} />
+        <div className={styles.scale}>
+          <LevelRoad label="Шкала уровней" variant="scale" items={ROAD} current={1} />
+          <LevelRoad
+            label="Шкала: уровень ещё не определён"
+            variant="scale"
+            items={ROAD}
+            current={-1}
+          />
+        </div>
+        <div className={styles.grid}>
+          <div className={styles.stack}>
+            <span className={styles.eyebrow}>Шаги урока: шаг 5 из 7</span>
+            <SegmentedProgress label="Шаги урока" segments={LESSON_STEPS} current={4} />
+          </div>
+          <div className={styles.stack}>
+            <span className={styles.eyebrow}>Части теста</span>
+            <SegmentedProgress label="Части теста" segments={TEST_PARTS} current={3} showLabels />
+          </div>
+          <div className={styles.stack}>
+            <span className={styles.eyebrow}>Всё пройдено</span>
+            <SegmentedProgress
+              label="Части теста пройдены"
+              segments={TEST_PARTS}
+              current={TEST_PARTS.length}
+              showLabels
+            />
+          </div>
+        </div>
+      </Section>
+
+      <Section id="kit-menu" title="Кабинет: меню и логотип">
+        <p className={styles.note}>
+          Шапка телефона одной строкой: логотип и «Меню ☰». Меню — details без JS: полоски
+          становятся крестиком, «Войти» — вторичная кнопка внутри, под ней главная кнопка сайта.
+        </p>
+        <div className={styles.phones}>
+          <div className={styles.phone}>
+            <BurgerMenu
+              logo={menuLogo}
+              label="Разделы кабинета: закрыто"
+              items={MENU_ITEMS}
+              actions={menuActions}
+            />
+          </div>
+          <div className={styles.phone}>
+            <BurgerMenu
+              logo={menuLogo}
+              label="Разделы кабинета: открыто"
+              items={MENU_ITEMS}
+              actions={menuActions}
+              defaultOpen
+            />
+          </div>
+        </div>
+        <div className={styles.logos}>
+          <LogoText text="ValLex English" highlight="Lex" size="large" pencil />
+          <LogoText text="ValLex English" highlight="Lex" href="#kit-menu" />
+          <LogoText text="ValLex English" highlight="Lex" size="small" />
+          <LogoText text="Averra" />
+        </div>
+        <div className={styles.inverse}>
+          <LogoText text="ValLex English" highlight="Lex" tone="inverse" />
+        </div>
       </Section>
     </div>
   )

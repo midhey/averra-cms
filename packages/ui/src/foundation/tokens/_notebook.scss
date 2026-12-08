@@ -96,6 +96,20 @@ $sticker-fallbacks: (
   /* Штампы: «пройдено» и акцентный */
   --stamp-success: var(--color-success-text);
   --stamp-accent: var(--color-action);
+
+  /*
+   * Чернила рукописных пометок («вы здесь ↓», «см. также»), строчка в логотипе. В кабинете — цвет
+   * фокуса темы (themes/learn), здесь — акцент
+   */
+  --hand-ink: var(--color-action);
+
+  /* Тень листков, стикеров и папок: в покое и приподнятая под курсором — от цвета текста темы */
+  --note-shadow: 0 0.625rem 1.25rem color-mix(in srgb, var(--color-text) 12%, transparent);
+  --note-shadow-lift: 0 1.125rem 2rem color-mix(in srgb, var(--color-text) 16%, transparent);
+
+  /* Шрифт заголовков темы — для цифр на папках, ярлыков уровней и логотипа текстом */
+  --font-title: var(--font-heading, var(--font-sans));
+  --font-title-weight: var(--font-heading-weight, var(--font-weight-semibold));
 }
 
 // Роли в областях темы (витрина, предпросмотр сайта) другие, а производные вычисляются там,

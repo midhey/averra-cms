@@ -190,3 +190,108 @@
     inline-size: ui.rem(520);
   }
 }
+
+// Листы, стикеры, папки: сетки с запасом места под наклон, скотч и язычки
+.sheets,
+.tapes,
+.stickers,
+.folders,
+.stacks {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, ui.rem(260)), 1fr));
+  gap: var(--space-6) var(--space-5);
+  align-items: start;
+  padding-block: var(--space-3);
+}
+
+.tapes {
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, ui.rem(180)), 1fr));
+  padding-inline: var(--space-5);
+}
+
+.stickers {
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, ui.rem(170)), 1fr));
+}
+
+.folders {
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, ui.rem(240)), 1fr));
+}
+
+.sheetLine {
+  font-family: var(--font-title);
+  font-size: var(--font-size-title);
+}
+
+.stampCorner {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.notes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-4) var(--space-6);
+  align-items: end;
+}
+
+.eyebrow {
+  color: var(--color-text-muted);
+  font-size: var(--font-size-small);
+  font-weight: var(--font-weight-bold);
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+
+.word {
+  font-family: var(--font-title);
+  font-size: var(--font-size-headline);
+  font-weight: var(--font-title-weight);
+  line-height: var(--line-height-tight);
+}
+
+.tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  align-items: end;
+  border-block-end: ui.rem(1) solid var(--color-border);
+}
+
+.scale {
+  display: grid;
+  gap: var(--space-4);
+  max-inline-size: ui.rem(640);
+}
+
+.stack {
+  display: grid;
+  gap: var(--space-2);
+}
+
+// Телефон 390 px: шапка в одну строку, открытое меню ложится под ней — нужна высота
+.phones {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-5);
+}
+
+.phone {
+  position: relative;
+  inline-size: min(100%, ui.rem(390));
+  block-size: ui.rem(560);
+  overflow: hidden;
+  border: ui.rem(1) solid var(--color-border);
+  border-radius: var(--radius-card);
+  background: var(--color-background);
+
+  > div {
+    border-block-end: ui.rem(1) solid var(--color-border);
+  }
+}
+
+.logos {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-5) var(--space-7);
+  align-items: end;
+}

@@ -1,0 +1,99 @@
+import type { ReactNode } from 'react'
+import { cx } from './cx'
+import { HandNote } from './HandNote'
+import styles from './LevelRoad.module.scss'
+import { LevelTag } from './LevelTag'
+import { type CardLink, type LevelIndex, levelAt } from './notebook'
+
+export type LevelRoadItem = {
+  /** Код уровня из данных курса: «A1» */
+  code: string
+  /** Название: «Начальный» (в карточках) */
+  title?: string | undefined
+  /** Темы уровня мелко: «Hello! · Вещи вокруг · Моя семья» */
+  description?: ReactNode
+  /** Низ карточки: «44 урока →». С link — ссылка, растянутая на всю карточку */
+  meta?: ReactNode
+  link?: CardLink | undefined
+  /** Цвет уровня 1…6; без него — по позиции */
+  level?: LevelIndex | undefined
+}
+
+type LevelRoadProps = {
+  /** Название списка для диктора: «Уровни курса» */
+  label: string
+  items: readonly LevelRoadItem[]
+  /** Индекс текущего уровня (с нуля): до него — пройдены, после — впереди. -1 — ни одного */
+  current: number
+  /** cards — карточки с язычками (главная), scale — шкала из плашек (результат теста) */
+  variant?: 'cards' | 'scale' | undefined
+  /** Рукописная пометка над текущим уровнем в карточках */
+  hereNote?: string | undefined
+  className?: string | undefined
+}
+
+const STATE_TEXT = { done: 'пройден', current: 'текущий уровень', ahead: 'впереди' } as const
+
+/**
+ * Дорога уровней: где ученик сейчас и что пройдено. Карточки с язычком уровня и пометкой
+ * «вы здесь ↓» (на телефоне — лента без полосы прокрутки) или компактная шкала. Состояние у
+ * диктора — текстом, на экране — не только цветом (обводка, пометка)
+ */
+export function LevelRoad({
+  label,
+  items,
+  current,
+  variant = 'cards',
+  hereNote = 'вы здесь',
+  className,
+}: LevelRoadProps) {
+  return (
+    <ol aria-label={label} className={cx(styles.root, className)} data-variant={variant}>
+      {items.map((item, index) => {
+        const state = index < current ? 'done' : index === current ? 'current' : 'ahead'
+        const level = item.level ?? levelAt(index)
+        const status = <span className="visually-hidden">, {STATE_TEXT[state]}</span>
+        return (
+          <li
+            key={item.code}
+            data-level={level}
+            data-state={state}
+            aria-current={state === 'current' ? 'step' : undefined}
+          >
+            {variant === 'scale' ? (
+              <>
+                {item.code}
+                {status}
+              </>
+            ) : (
+              <>
+                <LevelTag level={level} shape="tab">
+                  {item.code}
+                </LevelTag>
+                <div data-part="card">
+                  {item.title && <strong>{item.title}</strong>}
+                  {status}
+                  {item.description && <span data-part="description">{item.description}</span>}
+                  {item.meta &&
+                    (item.link ? (
+                      <span data-part="meta">{item.link({ children: item.meta })}</span>
+                    ) : (
+                      <span data-part="meta">{item.meta}</span>
+                    ))}
+                </div>
+                {state === 'current' && (
+                  // Диктору состояние уже сказано текстом пункта — пометка только для глаз
+                  <span data-part="here" aria-hidden="true">
+                    <HandNote as="span" size="small" tilt="right">
+                      {hereNote} ↓
+                    </HandNote>
+                  </span>
+                )}
+              </>
+            )}
+          </li>
+        )
+      })}
+    </ol>
+  )
+}

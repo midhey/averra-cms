@@ -1,0 +1,173 @@
+@use "../foundation" as ui;
+
+// Меню-бургер для телефона — одно на кабинет и сайт. Шапка в одну строку: логотип и «Меню ☰».
+// Раскрытие — <details>, без JS; полоски становятся крестиком. Список ложится поверх страницы
+// под строкой шапки. Разметка:
+// <div> <a>логотип</a>
+//   <details> <summary>Меню <span aria-hidden data-part="burger-icon"><span/><span/><span/></span>
+//     </summary>
+//     <nav aria-label> <a aria-current="page">Главная <span data-part="here">вы здесь</span></a> …
+//       <div data-part="actions">вторичная кнопка «Войти», главная кнопка</div></nav></details></div>
+@mixin burger-menu {
+  position: relative;
+  display: flex;
+  gap: var(--space-3);
+  align-items: center;
+  justify-content: space-between;
+  min-inline-size: 0;
+  padding: var(--space-2) var(--space-4);
+
+  > details > summary {
+    display: flex;
+    gap: ui.rem(10);
+    align-items: center;
+    min-block-size: var(--size-control);
+    padding-inline: var(--space-1);
+    color: var(--color-text);
+    font-size: var(--font-size-caption);
+    font-weight: var(--font-weight-bold);
+    list-style: none;
+    cursor: pointer;
+
+    &::-webkit-details-marker {
+      display: none;
+    }
+  }
+
+  [data-part="burger-icon"] {
+    position: relative;
+    flex: none;
+    inline-size: ui.rem(22);
+    block-size: ui.rem(18);
+
+    > span {
+      position: absolute;
+      inset-inline-start: 0;
+      inline-size: 100%;
+      block-size: ui.rem(2);
+      border-radius: ui.rem(2);
+      background: currentcolor;
+    }
+
+    > :nth-child(1) {
+      inset-block-start: 0;
+    }
+
+    > :nth-child(2) {
+      inset-block-start: ui.rem(8);
+    }
+
+    > :nth-child(3) {
+      inset-block-start: ui.rem(16);
+    }
+  }
+
+  > details[open] [data-part="burger-icon"] {
+    > :nth-child(1) {
+      transform: translateY(ui.rem(8)) rotate(45deg);
+    }
+
+    > :nth-child(2) {
+      opacity: 0;
+      transform: scaleX(0.4);
+    }
+
+    > :nth-child(3) {
+      transform: translateY(ui.rem(-8)) rotate(-45deg);
+    }
+  }
+
+  // Список — во всю ширину шапки, сразу под ней; длинный прокручивается сам
+  > details > nav {
+    position: absolute;
+    z-index: 10;
+    inset-block-start: 100%;
+    inset-inline: 0;
+    display: grid;
+    max-block-size: calc(100dvh - #{ui.rem(64)});
+    padding-block: var(--space-1) var(--space-4);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    border-block-start: ui.rem(1) solid var(--color-border);
+    background: var(--color-background);
+    box-shadow: var(--note-shadow);
+
+    > a {
+      display: flex;
+      gap: var(--space-3);
+      align-items: center;
+      justify-content: space-between;
+      min-block-size: ui.rem(48);
+      padding: var(--space-3) var(--space-4);
+      color: var(--color-text);
+      font-weight: var(--font-weight-semibold);
+      text-decoration: none;
+      transition: background-color var(--duration-fast) ease;
+
+      &:hover {
+        background: var(--color-control-hover);
+      }
+
+      // Кольцо внутрь: снаружи его срезала бы прокрутка списка
+      &:focus-visible {
+        outline-offset: ui.rem(-3);
+      }
+    }
+
+    > a + a {
+      border-block-start: ui.rem(1) solid var(--color-border-subtle);
+    }
+
+    // Текущий раздел: жирнее, подложка и рукописное «вы здесь» — не только цветом
+    > a[aria-current="page"] {
+      background: var(--color-surface-muted);
+      font-weight: var(--font-weight-bold);
+    }
+  }
+
+  [data-part="here"] {
+    color: var(--hand-ink);
+    font-family: var(--font-hand);
+    font-size: var(--font-size-lead);
+    font-style: var(--font-hand-style);
+    font-weight: var(--font-weight-regular);
+  }
+
+  // Кнопки внизу меню — во всю ширину, одной высоты (вид — мастер-компонент кнопки)
+  [data-part="actions"] {
+    display: grid;
+    gap: var(--space-2);
+    padding: var(--space-3) var(--space-4) 0;
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    [data-part="burger-icon"] > span {
+      transition:
+        transform 0.25s ease,
+        opacity 0.18s ease;
+    }
+
+    > details[open] > nav > * {
+      animation: burger-item-in 0.2s ease-out backwards;
+    }
+
+    @for $i from 2 through 7 {
+      > details[open] > nav > :nth-child(#{$i}) {
+        animation-delay: #{($i - 1) * 25}ms;
+      }
+    }
+
+    > details[open] > nav > :nth-child(n + 8) {
+      animation-delay: 175ms;
+    }
+  }
+
+  // Пункты въезжают сверху по очереди — как у меню основного сайта. Внутри миксина: CSS выводит
+  // только тот, кто его подключил
+  @keyframes burger-item-in {
+    from {
+      opacity: 0;
+      transform: translateY(ui.rem(-6));
+    }
+  }
+}

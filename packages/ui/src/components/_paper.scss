@@ -1,0 +1,559 @@
+@use "sass:list";
+@use "sass:string";
+@use "../foundation" as ui;
+@use "link";
+
+// Детали «тетради»: лист, стикер, скотч, штамп, рукописная пометка, папка, стопка листов.
+// Цвета — только токены тетради (foundation/tokens/_notebook.scss), значит, всё перекрашивается
+// темой. Как и остальные миксины, опираются на разметку: элементы и data-атрибуты, не классы
+
+// Наклон «как листок»: data-tilt="left|right" задаёт --tilt. На телефоне вдвое спокойнее.
+// Два миксина: tilt-base — свойства (среди свойств компонента), tilt — правила по data-tilt
+// (в конце, после вложенных правил): Sass не любит свойства после вложенных правил
+@mixin tilt-base {
+  --tilt: 0deg;
+
+  transform: rotate(var(--tilt));
+}
+
+@mixin tilt($left, $right) {
+  &[data-tilt="left"] {
+    --tilt: #{$left};
+  }
+
+  &[data-tilt="right"] {
+    --tilt: #{$right};
+  }
+
+  @include ui.breakpoint-down(small) {
+    &[data-tilt="left"] {
+      --tilt: #{$left * 0.5};
+    }
+
+    &[data-tilt="right"] {
+      --tilt: #{$right * 0.5};
+    }
+  }
+}
+
+// Подъём под курсором и при фокусе внутри: лист приподнимается и чуть поворачивается, тень
+// глубже. Только у устройств с наведением; при prefers-reduced-motion — одна тень, без движения.
+// Как и наклон: lift-base — свойство, lift — правила
+@mixin lift-base {
+  transition:
+    transform 0.2s ease,
+    box-shadow 0.2s ease;
+}
+
+@mixin lift {
+  @media (hover: hover) {
+    &:hover {
+      box-shadow: var(--note-shadow-lift);
+      transform: translateY(ui.rem(-5)) rotate(calc(var(--tilt, 0deg) - 0.5deg));
+    }
+  }
+
+  &:has(:focus-visible) {
+    box-shadow: var(--note-shadow-lift);
+    transform: translateY(ui.rem(-5)) rotate(calc(var(--tilt, 0deg) - 0.5deg));
+  }
+
+  @include ui.reduced-motion {
+    transition: none;
+
+    &:hover,
+    &:has(:focus-visible) {
+      transform: rotate(var(--tilt, 0deg));
+    }
+  }
+}
+
+// Ссылка, растянутая на всю карточку: нажимается вся карточка, а диктор слышит одну ссылку.
+// Кольцо фокуса — у карточки, а не у строчки текста. Карточке нужен position: relative
+@mixin stretched-link {
+  a {
+    @include link.bare-link;
+
+    font-weight: var(--font-weight-bold);
+
+    &::after {
+      position: absolute;
+      inset: 0;
+      content: "";
+    }
+
+    &:focus-visible {
+      outline: none;
+    }
+  }
+
+  &:has(a:focus-visible) {
+    @include ui.focus-ring;
+  }
+}
+
+// Лист: <div data-rule="lined|grid|plain" data-margin? data-numbered? data-tilt?>
+//   <header>Шапка <span>…</span></header>? <div>тело</div></div>
+// Линейка и клетка — фон тела: строки текста стоят на линиях (высота строки = шаг линейки).
+// data-margin — красная линия поля, data-numbered — номера пунктов <ol> на поле «от руки»
+@mixin paper-sheet {
+  --sheet-margin: 0rem;
+
+  @include tilt-base;
+
+  position: relative;
+  color: var(--color-text);
+  background-color: var(--paper);
+  box-shadow: var(--paper-shadow);
+
+  // Шапка листа: мелкие прописные, подчёркнута линией цвета поля
+  > header {
+    display: flex;
+    gap: var(--space-3);
+    align-items: center;
+    justify-content: space-between;
+    padding: var(--space-3) var(--space-5);
+    border-block-end: ui.rem(2) solid var(--paper-margin);
+    color: var(--color-text-muted);
+    font-size: var(--font-size-small);
+    font-weight: var(--font-weight-bold);
+    letter-spacing: 0.08em;
+    line-height: var(--line-height-tight);
+    text-transform: uppercase;
+  }
+
+  > div {
+    padding: var(--space-3) var(--space-5) var(--space-4)
+      calc(var(--sheet-margin) + var(--space-4));
+    line-height: var(--paper-rule-size);
+
+    > :where(p, ol, ul, h2, h3) {
+      margin: 0;
+    }
+  }
+
+  // Линия рисуется внизу каждой строки; начало фона совпадает с первой строкой тела
+  &[data-rule="lined"] > div {
+    background-image: repeating-linear-gradient(
+      transparent 0 calc(var(--paper-rule-size) - #{ui.rem(1)}),
+      var(--paper-line) calc(var(--paper-rule-size) - #{ui.rem(1)}) var(--paper-rule-size)
+    );
+    background-position: 0 var(--space-3);
+  }
+
+  &[data-rule="grid"] > div {
+    background-image:
+      linear-gradient(var(--paper-grid) ui.rem(1), transparent ui.rem(1)),
+      linear-gradient(90deg, var(--paper-grid) ui.rem(1), transparent ui.rem(1));
+    background-position: 0 var(--space-3);
+    background-size: var(--paper-grid-size) var(--paper-grid-size);
+  }
+
+  &[data-margin] {
+    --sheet-margin: #{ui.rem(48)};
+
+    &::before {
+      position: absolute;
+      inset-block: 0;
+      inset-inline-start: var(--sheet-margin);
+      border-inline-start: ui.rem(2) solid var(--paper-margin);
+      pointer-events: none;
+      content: "";
+    }
+  }
+
+  // Номера строк — на поле, рукописные и тихие. Список и так нумерованный: номер для глаз,
+  // диктору его не читаем (пустой альтернативный текст у content)
+  &[data-numbered] > div ol {
+    padding: 0;
+    list-style: none;
+    counter-reset: paper-line;
+  }
+
+  &[data-numbered] > div ol > li {
+    position: relative;
+    counter-increment: paper-line;
+
+    &::before {
+      position: absolute;
+      inset-inline-start: calc(-1 * (var(--sheet-margin) + var(--space-4)));
+      inline-size: max(var(--sheet-margin), var(--space-4));
+      color: var(--color-text-muted);
+      font-family: var(--font-hand);
+      font-size: var(--font-size-lead);
+      font-style: var(--font-hand-style);
+      text-align: center;
+      content: counter(paper-line) / "";
+    }
+  }
+
+  @include tilt(-1.5deg, 1.2deg);
+}
+
+// Зубчатый низ стикера: десять зубцов по 0,5 rem
+@function -torn-edge() {
+  $points: (0 0, 100% 0);
+
+  @for $i from 10 through 0 {
+    $y: 100%;
+
+    @if $i % 2 == 0 {
+      $y: calc(100% - #{ui.rem(8)});
+    }
+
+    $points: list.append($points, (#{$i * 10%} $y), comma);
+  }
+
+  @return string.unquote("polygon(#{$points})");
+}
+
+// Стикер: <div data-tone="1…5" data-font="hand|body" data-torn? data-tilt?>…</div>.
+// Пастель темы, текст обычного цвета; рукописный — шрифтом --font-hand
+@mixin sticker {
+  @include tilt-base;
+
+  position: relative;
+  padding: var(--space-4) var(--space-4) var(--space-5);
+  color: var(--sticker-text);
+  background: var(--sticker-1);
+  box-shadow: var(--note-shadow);
+
+  @for $i from 2 through 5 {
+    &[data-tone="#{$i}"] {
+      background: var(--sticker-#{$i});
+    }
+  }
+
+  &[data-font="hand"] {
+    font-family: var(--font-hand);
+    font-size: var(--font-size-lead);
+    font-style: var(--font-hand-style);
+    line-height: 1.15;
+  }
+
+  &[data-torn] {
+    padding-block-end: var(--space-6);
+    clip-path: -torn-edge();
+  }
+
+  @include tilt(-2deg, 2.5deg);
+}
+
+// Скотч: <span aria-hidden data-position="top|top-left|top-right|corner-left|corner-right">.
+// Кладётся внутрь листа, стикера или карточки (у них position: relative) и лежит поверх края
+@mixin tape {
+  position: absolute;
+  z-index: 1;
+  inset-block-start: ui.rem(-11);
+  inset-inline-start: 50%;
+  inline-size: ui.rem(88);
+  block-size: ui.rem(22);
+  border-inline: ui.rem(1) dashed var(--tape-edge);
+  background: var(--tape);
+  pointer-events: none;
+  transform: translateX(-50%) rotate(-2deg);
+
+  &[data-position="top-left"] {
+    inset-inline-start: var(--space-5);
+    transform: rotate(-4deg);
+  }
+
+  &[data-position="top-right"] {
+    inset-inline: auto var(--space-5);
+    transform: rotate(4deg);
+  }
+
+  &[data-position="corner-left"] {
+    inset-block-start: ui.rem(-4);
+    inset-inline-start: ui.rem(-24);
+    transform: rotate(-38deg);
+  }
+
+  &[data-position="corner-right"] {
+    inset-block-start: ui.rem(-4);
+    inset-inline: auto ui.rem(-24);
+    transform: rotate(38deg);
+  }
+}
+
+// Штамп: <span data-tone="success|accent|ink" data-size="small|medium|large" data-tilt?>.
+// Круг с двойной рамкой: сама рамка и обводка внутри неё (outline повторяет скругление), фон —
+// прозрачный, поэтому штамп «ставится» на лист, клетку и стикер
+@mixin stamp {
+  @include tilt-base;
+
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  inline-size: ui.rem(108);
+  aspect-ratio: 1;
+  padding: var(--space-2);
+  border: ui.rem(3) solid currentcolor;
+  border-radius: var(--radius-pill);
+  outline: ui.rem(1.5) solid currentcolor;
+  outline-offset: ui.rem(-9);
+  color: var(--stamp-success);
+  font-size: var(--font-size-small);
+  font-weight: var(--font-weight-bold);
+  letter-spacing: 0.05em;
+  line-height: 1.1;
+  text-align: center;
+  text-transform: uppercase;
+
+  &[data-tone="accent"] {
+    color: var(--stamp-accent);
+  }
+
+  &[data-tone="ink"] {
+    color: var(--hand-ink);
+  }
+
+  &[data-size="small"] {
+    inline-size: ui.rem(78);
+    padding: var(--space-1);
+    border-width: ui.rem(2.5);
+    outline-offset: ui.rem(-7);
+  }
+
+  // Крупный — для уровня («Ваш уровень — A2»): шрифт заголовков, без прописных
+  &[data-size="large"] {
+    inline-size: ui.rem(120);
+    border-width: ui.rem(4);
+    outline-width: ui.rem(2);
+    outline-offset: ui.rem(-11);
+    font-family: var(--font-title);
+    font-size: var(--font-size-headline);
+    font-weight: var(--font-title-weight);
+    letter-spacing: 0;
+    text-transform: none;
+  }
+
+  @include tilt(-12deg, 10deg);
+}
+
+// Рукописная пометка: <p|span data-tone="ink|muted|text" data-size data-arrow? data-tilt?>
+//   текст <svg aria-hidden data-part="arrow">…</svg></p>
+@mixin hand-note {
+  @include tilt-base;
+
+  display: flex;
+  gap: 0.3em;
+  align-items: flex-end;
+  inline-size: fit-content;
+  margin: 0;
+  color: var(--hand-ink);
+  font-family: var(--font-hand);
+  font-size: var(--font-size-title);
+  font-style: var(--font-hand-style);
+  font-weight: var(--font-weight-regular);
+  line-height: 1.15;
+  transform-origin: left center;
+
+  // Внутри строки («I am a student») — строчный элемент, а не отдельный абзац
+  &:is(span) {
+    display: inline-flex;
+  }
+
+  &[data-tone="muted"] {
+    color: var(--color-text-muted);
+  }
+
+  &[data-tone="text"] {
+    color: inherit;
+  }
+
+  &[data-size="small"] {
+    font-size: var(--font-size-lead);
+  }
+
+  &[data-size="large"] {
+    font-size: clamp(1.5rem, 1.3rem + 0.8vw, 1.875rem);
+  }
+
+  > [data-part="arrow"] {
+    flex: none;
+    block-size: auto;
+    overflow: visible;
+    fill: none;
+    stroke: currentcolor;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+
+  &[data-arrow="right"] > [data-part="arrow"] {
+    inline-size: 2em;
+    align-self: center;
+  }
+
+  &[data-arrow="down"] > [data-part="arrow"] {
+    inline-size: 0.6em;
+  }
+
+  &[data-arrow="up-right"] > [data-part="arrow"] {
+    inline-size: 3em;
+  }
+
+  @include tilt(-1.5deg, 1.5deg);
+}
+
+// Папка: <article data-tone="1…5" data-tilt?>
+//   <p data-part="label"> <p data-part="value"> <p data-part="note">?
+//   <a><span data-part="action-text">Открыть словарь</span> <span aria-hidden>→</span></a></article>
+// Язычок сверху — ::before того же цвета. Вся папка — одна ссылка (растянутая), под курсором
+// приподнимается. На телефоне — строка: число слева, подпись и пометка, стрелка справа
+@mixin folder-card {
+  @include tilt-base;
+  @include lift-base;
+
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  margin-block-start: ui.rem(14);
+  padding: var(--space-5) var(--space-5) var(--space-4);
+  border-radius: 0 var(--radius-card) var(--radius-card) var(--radius-card);
+  color: var(--sticker-text);
+  background: var(--sticker-1);
+  box-shadow: var(--note-shadow);
+
+  &::before {
+    position: absolute;
+    inset-block-end: 100%;
+    inset-inline-start: 0;
+    inline-size: min(ui.rem(110), 45%);
+    block-size: ui.rem(14);
+    border-radius: var(--radius-card) var(--radius-card) 0 0;
+    background: inherit;
+    content: "";
+  }
+
+  @for $i from 2 through 5 {
+    &[data-tone="#{$i}"] {
+      background: var(--sticker-#{$i});
+    }
+  }
+
+  > p {
+    margin: 0;
+  }
+
+  > [data-part="label"] {
+    font-size: var(--font-size-small);
+    font-weight: var(--font-weight-bold);
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+  }
+
+  > [data-part="value"] {
+    font-family: var(--font-title);
+    font-size: clamp(2rem, 1.7rem + 1vw, 2.5rem);
+    font-weight: var(--font-title-weight);
+    line-height: 1;
+    font-variant-numeric: lining-nums;
+  }
+
+  > [data-part="note"] {
+    font-family: var(--font-hand);
+    font-size: var(--font-size-lead);
+    font-style: var(--font-hand-style);
+    line-height: 1.2;
+  }
+
+  > a {
+    margin-block-start: var(--space-2);
+  }
+
+  @include stretched-link;
+
+  @include ui.breakpoint-down(small) {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    column-gap: var(--space-4);
+    align-items: center;
+    padding: var(--space-4);
+
+    > [data-part="value"] {
+      grid-row: 1 / span 2;
+      grid-column: 1;
+    }
+
+    > [data-part="label"],
+    > [data-part="note"] {
+      grid-column: 2;
+    }
+
+    > a {
+      grid-row: 1 / span 2;
+      grid-column: 3;
+      margin: 0;
+    }
+
+    // Подпись действия остаётся у диктора, на экране — только стрелка
+    [data-part="action-text"] {
+      position: absolute;
+      inline-size: 1px;
+      block-size: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+      white-space: nowrap;
+    }
+  }
+
+  @include tilt(-0.8deg, 0.6deg);
+  @include lift;
+}
+
+// Стопка листов: <div data-depth="1|2"> <span aria-hidden data-sheet="1"> <span … data-sheet="2">
+//   <div data-part="card">…</div></div>
+// Под карточкой — один или два пастельных листа, повёрнутых в разные стороны
+@mixin card-stack {
+  position: relative;
+  isolation: isolate;
+  padding-block-end: ui.rem(18);
+  padding-inline-end: ui.rem(30);
+
+  > [data-sheet] {
+    position: absolute;
+    z-index: -1;
+    border: ui.rem(1) solid var(--tape-edge);
+  }
+
+  > [data-sheet="1"] {
+    inset: ui.rem(18) ui.rem(4) 0 ui.rem(30);
+    background: var(--sticker-2);
+    transform: rotate(4deg);
+  }
+
+  > [data-sheet="2"] {
+    inset: ui.rem(10) ui.rem(16) ui.rem(8) ui.rem(14);
+    background: var(--sticker-1);
+    transform: rotate(-3deg);
+  }
+
+  > [data-part="card"] {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+    padding: var(--space-5);
+    border: ui.rem(1) solid var(--color-border);
+    color: var(--color-text);
+    background: var(--paper);
+    box-shadow: var(--note-shadow);
+    transform: rotate(-0.6deg);
+  }
+
+  @include ui.breakpoint-down(small) {
+    > [data-sheet="1"] {
+      transform: rotate(2deg);
+    }
+
+    > [data-sheet="2"] {
+      transform: rotate(-1.5deg);
+    }
+
+    > [data-part="card"] {
+      transform: none;
+    }
+  }
+}

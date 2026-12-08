@@ -1,0 +1,5 @@
+@use "@averra/ui/components";
+
+.root {
+  @include components.logo-text;
+}

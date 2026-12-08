@@ -87,6 +87,9 @@
   --radius-card: var(--radius);
 
   @include notebook.notebook;
+
+  /* Рукописные пометки — «чернила пометок» темы (цвет фокуса, подобранный читаемым) */
+  --hand-ink: var(--learn-note-ink);
 }
 
 [data-learn-theme] {

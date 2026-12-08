@@ -115,7 +115,9 @@ sidebar:
 ### Компоненты
 
 `apps/admin/src/ui`: `Button`, `IconButton`, `Icon`, `TextLink`, `Breadcrumbs`, `Disclosure`,
-`FilterChips`, `Field` (`TextInput`, `TextArea`, `Select`), `LongTextField`,
+`FilterChips`, детали «тетради» кабинета (`PaperSheet`, `Tape`, `Sticker`, `Stamp`, `HandNote`,
+`FolderCard`, `CardStack`, `LevelTag`, `LevelRoad`, `SegmentedProgress`, `BurgerMenu`, `LogoText` —
+ниже, в «Кабинет ученика»), `Field` (`TextInput`, `TextArea`, `Select`), `LongTextField`,
 `Checkbox`, `Switch`, `SegmentedControl`, `Tabs`, `StatusPill`, `Card`, `DataTable`, `EmptyState`,
 `InlineAlert`, `Dialog`, `AppShell`, `PageHeader`, `Screen`, `Section`, `SortableList`. Оболочка
 экранов — `src/shell`.
@@ -244,19 +246,48 @@ sidebar:
 Стили — миксины `@averra/ui/components`: их берут и CSS-модули React, и CSS справочника, разметка
 одна.
 
-| Компонент | Пропсы | Разметка справочника |
+| Компонент | Пропсы | Разметка (контракт миксина, общий с серверным HTML) |
 |---|---|---|
 | `Button`, `buttonClassName` | `variant`: `primary`, `secondary` (обводка), `quiet`, `inverse` (светлая на тёмной подложке), `danger`; `size`: `small`, `medium`, `large`; `loading`, `icon` | — |
 | `TextLink`, `textLinkClassName` | `variant`: `plain` (цвет текста, тонкая линия), `action` (жирная, линия `--color-link-line`) | `class="text-link"` |
 | `Breadcrumbs` | `items: { label, link? }[]` (ссылка — render-функция с `title` и `children`), `label`, `current` | `nav.crumbs > ol > li > a/span[aria-current]` |
 | `Disclosure` | `summary`, `variant`: `quiet`, `card`, `toc`; `open`, `onToggle` | `details.disclosure[data-variant] > summary + div` |
 | `FilterChips` | `label`, `options: { value, label, count? }[]`, `value`, `onChange` | — |
+| `PaperSheet` | `rule`: `lined`, `grid`, `plain`; `margin`, `numbered` (номера пунктов `<ol>` на поле), `title`, `titleAside`, `tilt`, `as` | `div[data-rule][data-margin][data-numbered] > header? + div` |
+| `Tape` | `position`: `top`, `top-left`, `top-right`, `corner-left`, `corner-right` | `span[aria-hidden][data-position]` внутри листа или стикера |
+| `Sticker` | `tone`: 1…5, `font`: `hand`, `body`; `torn` (зубчатый низ), `tilt`, `as` | `div[data-tone][data-font][data-torn]` |
+| `Stamp` | `children`, `tone`: `success`, `accent`, `ink`; `size`: `small`, `medium`, `large`; `tilt`, `label` (текст для диктора) | `span[data-tone][data-size]` |
+| `HandNote` | `children`, `arrow`: `right`, `down`, `up-right`; `tone`: `ink`, `muted`, `text`; `size`, `tilt`, `as` | `p[data-tone][data-size][data-arrow] > svg[data-part=arrow]` |
+| `FolderCard` | `label`, `value`, `note`, `action`, `link` или `href`, `tone`, `tilt` | `article[data-tone] > p[data-part=label\|value\|note] + a` |
+| `CardStack` | `depth`: 1, 2; содержимое — в верхней карточке | `div[data-depth] > span[data-sheet]… + div[data-part=card]` |
+| `LevelTag` | `level`: 1…6, `children` (код уровня), `shape`: `tag`, `tab`; `title` | `span[data-level][data-shape]` |
+| `LevelRoad` | `label`, `items: { code, title?, description?, meta?, link?, level? }[]`, `current`, `variant`: `cards`, `scale`; `hereNote` | `ol[data-variant] > li[data-level][data-state]` |
+| `SegmentedProgress` | `label`, `segments: string[]`, `current`, `showLabels` | `ol[data-labels] > li[data-state] > span[data-part=label]` |
+| `BurgerMenu` | `logo`, `items: { label, link? или href?, current? }[]`, `actions`, `label`, `toggleLabel`, `hereNote`, `defaultOpen` | `div > a + details > summary + nav > a… + div[data-part=actions]` |
+| `LogoText` | `text`, `highlight`, `size`: `small`, `medium`, `large`; `tone`: `default`, `inverse`; `pencil`, `link` или `href` | `a[data-size][data-tone] > em + svg[data-part=flourish]` |
 
 У всех кнопок рамка (у залитой — цвета заливки) и одна высота строки: главная и вторичная рядом
 одного размера. Крошки — одна строка, длинное многоточием, полный текст в `title`, на телефоне
 «… › Раздел › Тема». Раскрывашка открывается плавно (`::details-content`, `interpolate-size`),
 без JS. Фильтры на телефоне — лента без видимой полосы прокрутки. Ссылки нигде не берут браузерный
 синий: в кабинете `:where(a)` — цвет текста темы и тонкая линия, под курсором — акцент.
+
+Детали «тетради» (`@averra/ui/components`: `_paper.scss`, `_levels.scss`, `_burger-menu.scss`,
+`_logo-text.scss`) — те же правила:
+
+- **Наклон** `tilt`: `none`, `left`, `right` — на телефоне вдвое спокойнее. **Подъём** папок и
+  карточек дороги уровней — под курсором и при фокусе внутри, при `prefers-reduced-motion` только
+  тень. Карточка-ссылка — одна растянутая ссылка, кольцо фокуса у всей карточки.
+- **Состояние не только цветом.** У дороги уровней и полосы шагов — текст для диктора
+  («пройден», «текущий»), `aria-current="step"`, обводка текущего и пометка «вы здесь»; у пройденных
+  частей теста — галочка. Украшения (скотч, листы под стопкой, росчерки) скрыты от диктора.
+- **Бургер** — шапка телефона одной строкой: логотип и «Меню ☰». Меню — `<details>`: открывается без
+  JS, полоски становятся крестиком, список ложится под строкой шапки; выбор пункта и Esc закрывают
+  его (скрипт только помогает). «Войти» — вторичная кнопка внутри меню, под ней главная. Разметка и
+  миксин `burger-menu` переносимы в шапку сайта.
+- **Логотип текстом** — шрифт заголовков темы (`--font-title`), выделенная часть курсивом чернилами
+  пометок, SVG-росчерк под словом; цвета переопределяются на месте (`--logo-accent`,
+  `--logo-flourish`). Текст остаётся текстом, ссылка получает имя целиком.
 
 ### Токены «тетради»
 
@@ -271,6 +302,9 @@ sidebar:
 | `--tape`, `--tape-edge` | скотч |
 | `--stamp-success`, `--stamp-accent` | штампы «пройдено» и акцентный |
 | `--font-hand`, `--font-hand-style` | рукописные подписи: акцентный шрифт темы, без него — курсив |
+| `--hand-ink` | чернила рукописных пометок: в кабинете — цвет фокуса темы, подобранный читаемым; иначе акцент |
+| `--note-shadow`, `--note-shadow-lift` | тень листков, стикеров и папок: в покое и приподнятая |
+| `--font-title`, `--font-title-weight` | шрифт заголовков темы (цифры на папках, ярлыки уровней, логотип), без него — основной |
 
 Оттенки уровней и стикеров — повороты акцента темы по кругу (`oklch(from …)`), без поддержки
 относительного цвета — роли состояний. Цвет уровня смешан с цветом текста, а текст на нём — цвет

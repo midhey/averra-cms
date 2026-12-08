@@ -1,0 +1,255 @@
+@use "../foundation" as ui;
+@use "paper";
+
+// Уровни и шаги: ярлык уровня, дорога уровней, полоса шагов. Уровень — номер 1…6 в
+// data-level (A1…C2 — данные курса, интерфейс знает только номер). Состояние видно не только
+// цветом: текущий — с обводкой и пометкой, у пройденных шагов в подписи галочка, у диктора — текст
+
+// Цвет уровня по data-level на том же элементе: --level, текст на нём, мягкая подложка
+@mixin level-colors {
+  @for $i from 1 through 6 {
+    &[data-level="#{$i}"] {
+      --level: var(--level-#{$i});
+      --level-ink: var(--level-#{$i}-text);
+      --level-soft: var(--level-#{$i}-soft);
+    }
+  }
+}
+
+// Ярлык уровня: <span data-level="1…6" data-shape="tag|tab">A1</span>.
+// tag — плашка в строке (шапка урока), tab — язычок над карточкой (дорога уровней, картотека)
+@mixin level-tag {
+  --level: var(--level-1);
+  --level-ink: var(--level-1-text);
+
+  display: inline-block;
+  padding: ui.rem(1) var(--space-2);
+  border-radius: var(--radius-inner);
+  color: var(--level-ink);
+  background: var(--level);
+  font-family: var(--font-title);
+  font-size: var(--font-size-small);
+  font-weight: var(--font-title-weight);
+  line-height: 1.4;
+  white-space: nowrap;
+
+  &[data-shape="tab"] {
+    padding: ui.rem(3) var(--space-3);
+    border-radius: var(--radius-card) var(--radius-card) 0 0;
+    font-size: var(--font-size-lead);
+  }
+
+  @include level-colors;
+}
+
+// Дорога уровней: <ol data-variant="cards|scale">
+//   <li data-level data-state="done|current|ahead" aria-current="step"?>…</li></ol>
+// cards — карточки с язычком уровня (главная): <span data-part="tab"> <div data-part="card">
+//   <strong> <span data-part="description"> <a|span data-part="meta"> </div> + пометка «вы здесь»
+//   <… data-part="here">. На телефоне — лента, листается пальцем, полосы не видно.
+// scale — шкала из плашек (результат теста): пройденные цвета уровня, текущий с обводкой
+@mixin level-road {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+
+  > li {
+    --level: var(--level-1);
+    --level-ink: var(--level-1-text);
+
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    min-inline-size: 0;
+
+    @include level-colors;
+  }
+
+  &[data-variant="cards"] {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(ui.rem(150), 1fr));
+    gap: var(--space-3);
+    align-items: stretch;
+    padding-block-start: var(--space-5);
+
+    > li {
+      padding-block-start: ui.rem(30);
+    }
+
+    > li > [data-part="tab"] {
+      position: absolute;
+      inset-block-start: 0;
+      inset-inline-start: var(--space-3);
+    }
+
+    > li > [data-part="card"] {
+      position: relative;
+      display: flex;
+      flex: 1;
+      flex-direction: column;
+      gap: var(--space-1);
+      padding: var(--space-3) var(--space-3) var(--space-3);
+      border: ui.rem(1) solid var(--color-border);
+      border-block-start: ui.rem(4) solid var(--level);
+      border-radius: 0 var(--radius-card) var(--radius-card) var(--radius-card);
+      color: var(--color-text);
+      background: var(--paper);
+
+      @include paper.lift-base;
+      @include paper.stretched-link;
+      @include paper.lift;
+
+      > strong {
+        font-size: var(--font-size-body);
+      }
+
+      > [data-part="description"] {
+        color: var(--color-text-muted);
+        font-size: var(--font-size-caption);
+      }
+
+      > [data-part="meta"] {
+        margin-block-start: auto;
+        padding-block-start: var(--space-2);
+        font-size: var(--font-size-caption);
+        font-weight: var(--font-weight-bold);
+      }
+    }
+
+    > li[data-state="current"] > [data-part="card"] {
+      box-shadow: var(--note-shadow);
+    }
+
+    > li > [data-part="here"] {
+      position: absolute;
+      inset-block-start: calc(-1 * var(--space-5));
+      inset-inline-end: 0;
+      white-space: nowrap;
+    }
+
+    @include ui.breakpoint-down(small) {
+      grid-template-columns: none;
+      grid-auto-columns: minmax(ui.rem(176), 72%);
+      grid-auto-flow: column;
+      padding-block-end: var(--space-2);
+      overflow-x: auto;
+      overscroll-behavior-inline: contain;
+      scroll-snap-type: inline mandatory;
+      scrollbar-width: none;
+
+      &::-webkit-scrollbar {
+        display: none;
+      }
+
+      > li {
+        scroll-snap-align: start;
+      }
+    }
+  }
+
+  &[data-variant="scale"] {
+    display: grid;
+    grid-auto-columns: minmax(0, 1fr);
+    grid-auto-flow: column;
+    gap: var(--space-2);
+    padding: ui.rem(6);
+
+    > li {
+      align-items: center;
+      padding-block: var(--space-2);
+      border-radius: var(--radius-control);
+      color: var(--level-ink);
+      background: var(--level);
+      font-family: var(--font-title);
+      font-size: var(--font-size-lead);
+      font-weight: var(--font-title-weight);
+      line-height: var(--line-height-tight);
+    }
+
+    > li[data-state="ahead"] {
+      color: var(--color-text-muted);
+      background: var(--color-surface-muted);
+    }
+
+    // Текущий — двойное кольцо: просвет цвета фона и обводка чернилами пометок
+    > li[data-state="current"] {
+      box-shadow:
+        0 0 0 ui.rem(3) var(--color-background),
+        0 0 0 ui.rem(6) var(--hand-ink);
+
+      @media (forced-colors: active) {
+        outline: ui.rem(3) solid Highlight;
+        outline-offset: ui.rem(2);
+      }
+    }
+  }
+}
+
+// Полоса шагов: <ol data-labels?> <li data-state="done|current|ahead" aria-current="step"?>
+//   подпись? <span class="visually-hidden">…, пройден</span></li></ol>
+// Отрезок — ::before пункта. Пройденный залит, текущий — пустой с обводкой, впереди — тихий.
+// С data-labels под отрезками подписи (части теста), у пройденных — галочка
+@mixin segmented-progress {
+  display: grid;
+  grid-auto-columns: minmax(0, 1fr);
+  grid-auto-flow: column;
+  gap: ui.rem(6);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+
+  > li {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-1);
+    min-inline-size: 0;
+    color: var(--color-text-muted);
+    font-size: var(--font-size-small);
+    font-weight: var(--font-weight-bold);
+    line-height: var(--line-height-tight);
+
+    &::before {
+      block-size: ui.rem(8);
+      border-radius: var(--radius-pill);
+      background: var(--color-border);
+      content: "";
+    }
+  }
+
+  > li[data-state="done"]::before {
+    background: var(--color-success-text);
+  }
+
+  > li[data-state="current"] {
+    color: var(--color-text);
+
+    &::before {
+      background: var(--paper);
+      box-shadow: inset 0 0 0 ui.rem(2) var(--hand-ink);
+    }
+  }
+
+  &[data-labels] > li[data-state="done"] > [data-part="label"]::after {
+    content: " ✓" / "";
+  }
+
+  > li > [data-part="label"] {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  @media (forced-colors: active) {
+    > li::before {
+      border: ui.rem(1) solid CanvasText;
+    }
+
+    > li[data-state="done"]::before {
+      background: CanvasText;
+    }
+
+    > li[data-state="current"]::before {
+      border: ui.rem(2) solid Highlight;
+    }
+  }
+}

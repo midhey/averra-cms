@@ -61,6 +61,51 @@ describe('мастер-компоненты: стили', () => {
     expect(rule(source, '.root button[aria-pressed=true]::before').content).toBeDefined()
   })
 
+  it('папка приподнимается под курсором, но без движения при prefers-reduced-motion', () => {
+    const source = css('FolderCard.module.scss')
+    expect(source).toMatch(/@media \(hover: hover\)\s*\{\s*\.root:hover\s*\{[^}]*translateY/u)
+    expect(source).toMatch(
+      /prefers-reduced-motion: reduce\)\s*\{\s*\.root\s*\{\s*transition: none;[^@]*\.root:hover,\s*\.root:has\(:focus-visible\)\s*\{\s*transform: rotate\(var\(--tilt, 0deg\)\)/u,
+    )
+    // Вся папка — одна ссылка: растянута на карточку, кольцо фокуса у карточки
+    expect(rule(source, '.root a::after').inset).toBe('0')
+    expect(rule(source, '.root:has(a:focus-visible)').outline).toMatch(/--color-focus-ring/u)
+  })
+
+  it('наклон на телефоне вдвое спокойнее', () => {
+    const source = css('Sticker.module.scss')
+    expect(source).toMatch(/^\.root\[data-tilt=left\]\s*\{\s*--tilt: -2deg/mu)
+    expect(source).toMatch(/width < 40rem\)\s*\{\s*\.root\[data-tilt=left\]\s*\{\s*--tilt: -1deg/u)
+  })
+
+  it('штамп — круг с двойной рамкой и прозрачным фоном', () => {
+    const stamp = rule(css('Stamp.module.scss'), '.root')
+    expect(stamp['border-radius']).toBe('var(--radius-pill)')
+    expect(stamp.border).toMatch(/solid currentcolor/u)
+    expect(stamp.outline).toMatch(/solid currentcolor/u)
+    expect(stamp['outline-offset']).toMatch(/^-/u)
+    expect(stamp.background).toBeUndefined()
+  })
+
+  it('бургер: details без JS, крестик в открытом виде, движение только без reduced-motion', () => {
+    const source = css('BurgerMenu.module.scss')
+    expect(rule(source, '.root > details > summary')['list-style']).toBe('none')
+    expect(
+      rule(source, '.root > details[open] [data-part=burger-icon] > :nth-child(1)').transform,
+    ).toMatch(/rotate\(45deg\)/u)
+    expect(rule(source, '.root > details > nav').position).toBe('absolute')
+    expect(source).toMatch(/prefers-reduced-motion: no-preference\)\s*\{[^@]*transition/u)
+    expect(source).not.toMatch(/prefers-reduced-motion: reduce/u)
+  })
+
+  it('дорога уровней на телефоне — лента без видимой полосы прокрутки', () => {
+    const source = css('LevelRoad.module.scss')
+    expect(source).toMatch(/width < 40rem[^@]*grid-auto-flow: column[^@]*scrollbar-width: none/u)
+    expect(
+      rule(source, '.root[data-variant=scale] > li[data-state=current]')['box-shadow'],
+    ).toMatch(/--hand-ink/u)
+  })
+
   it('ссылки без браузерного синего: цвет текста темы, действие — линия цвета темы', () => {
     const source = css('TextLink.module.scss')
     expect(rule(source, '.link').color).toBe('var(--color-text)')
