@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.14.1](https://github.com/midhey/averra-cms/compare/v0.14.0...v0.14.1) (2026-12-08)
+
+
+### Bug Fixes
+
+* **blocks:** size header reserves for the widest system font ([790b277](https://github.com/midhey/averra-cms/commit/790b277beaff2459bc4dcbdcd17eb8b204820586))
+
 ## [0.14.0](https://github.com/midhey/averra-cms/compare/v0.13.0...v0.14.0) (2026-12-08)
 
 
