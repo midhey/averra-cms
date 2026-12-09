@@ -12,6 +12,8 @@ const widths = [1366, 1920, 375]
 const navigation = (page: Page) => page.getByRole('navigation', { name: 'Кабинет ученика' })
 const homeCourses = (page: Page) => page.getByRole('region', { name: 'Курсы', exact: true })
 const levelRoad = (page: Page) => page.getByRole('region', { name: 'Дорога по уровням' })
+// Положение в раскладке без учёта transform: offset-свойства элемента страницы
+type Box = { offsetLeft: number; offsetTop: number; offsetWidth: number; offsetHeight: number }
 const homeTools = (page: Page) => page.getByRole('navigation', { name: 'Инструменты' })
 
 async function checkHome(page: Page, info: TestInfo, variant: 'guest' | 'student') {
@@ -24,15 +26,12 @@ async function checkHome(page: Page, info: TestInfo, variant: 'guest' | 'student
     await expect(title).toBeVisible()
     const mobile = width === 375
     // Раскладка без учёта наклона карточек (макет поворачивает их на доли градуса)
-    const cards = await courses
-      .getByRole('article')
-      .evaluateAll((items) =>
-        items.map((item) =>
-          item instanceof HTMLElement
-            ? { x: item.offsetLeft, y: item.offsetTop, width: item.offsetWidth }
-            : { x: 0, y: 0, width: 0 },
-        ),
-      )
+    const cards = await courses.getByRole('article').evaluateAll((items) =>
+      items.map((item) => {
+        const { offsetLeft, offsetTop, offsetWidth } = item as unknown as Box
+        return { x: offsetLeft, y: offsetTop, width: offsetWidth }
+      }),
+    )
     expect(cards.length).toBeGreaterThanOrEqual(3)
     const first = cards[0]
     if (!first) throw new Error('Не видны карточки курсов')
@@ -267,11 +266,10 @@ test('на телефоне курсы занимают строку, а дли�
   const second = cards.nth(1)
   // Положение без учёта наклона карточек
   const layout = (card: typeof first) =>
-    card.evaluate((item) =>
-      item instanceof HTMLElement
-        ? { y: item.offsetTop, width: item.offsetWidth, height: item.offsetHeight }
-        : null,
-    )
+    card.evaluate((item) => {
+      const { offsetTop, offsetWidth, offsetHeight } = item as unknown as Box
+      return { y: offsetTop, width: offsetWidth, height: offsetHeight }
+    })
   const wide = await layout(first)
   const narrow = await layout(second)
   if (!wide || !narrow) throw new Error('Не видны две карточки курсов')
