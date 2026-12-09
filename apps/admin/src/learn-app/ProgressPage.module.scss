@@ -1,14 +1,31 @@
 @use "@averra/ui" as ui;
 
+// Шапка (макет ProgressV3): справа листок дневной цели 460 px, по центру по высоте
 .heading {
-  @include ui.breakpoint(small) { grid-template-columns: minmax(0, 1fr) minmax(18rem, 0.85fr); }
+  align-items: center;
+
+  @include ui.breakpoint(small) { grid-template-columns: minmax(0, 1fr) minmax(18rem, 28.75rem); }
+}
+
+.lead {
+  max-inline-size: 52ch;
+  margin-block-start: ui.rem(12);
+  color: color-mix(in srgb, var(--color-text) 60%, var(--color-text-muted));
+  font-size: ui.rem(17);
+}
+
+.goal {
+  background: var(--color-surface);
+  rotate: -1deg;
+  box-shadow: 0 ui.rem(14) ui.rem(30) color-mix(in srgb, var(--color-text) 12%, transparent);
 }
 
 .goal > div {
   display: grid;
-  grid-template-columns: clamp(4.5rem, 8.5vw, 8rem) minmax(0, 1fr);
-  gap: var(--space-3);
-  align-items: start;
+  grid-template-columns: clamp(4.5rem, 8.9vw, 8rem) minmax(0, 1fr);
+  gap: ui.rem(22);
+  align-items: center;
+  padding: ui.rem(22) ui.rem(24);
 
   > svg {
     inline-size: 100%;
@@ -19,14 +36,36 @@
 
 .goalText {
   display: grid;
-  gap: var(--space-1);
+  gap: ui.rem(6);
   align-self: center;
   line-height: var(--line-height-body);
+
+  > strong {
+    font-family: var(--font-heading);
+    font-size: ui.rem(24);
+    font-weight: var(--font-heading-weight);
+    line-height: 1.2;
+  }
 }
 
-.goalText h2 { font-size: var(--font-size-small); }
+.goalText h2 {
+  font-size: ui.rem(12);
+  font-weight: 800;
+  letter-spacing: 0.1em;
+}
 
-.goalEdit summary { color: var(--color-action); }
+// «Изменить цель» — подчёркнутая ссылка макета, форма раскрывается под ней
+.goalEdit summary {
+  justify-self: start;
+  padding: 0;
+  color: var(--color-text);
+  font-size: ui.rem(14);
+  font-weight: 800;
+  text-decoration: underline ui.rem(2) var(--color-link-line, var(--level-3));
+  text-underline-offset: ui.rem(5);
+
+  svg { display: none; }
+}
 
 .goalForm {
   display: grid;
@@ -37,7 +76,8 @@
 .totals {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: var(--space-4);
+  gap: ui.rem(22);
+  padding-block-start: ui.rem(14);
 
   @include ui.breakpoint(medium) { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 }
@@ -48,7 +88,10 @@
   gap: var(--space-5);
 
   @include ui.breakpoint(medium) {
-    &:has(aside) { grid-template-columns: minmax(0, 3fr) minmax(15rem, 1fr); }
+    align-items: stretch;
+    gap: ui.rem(32);
+
+    &:has(aside) { grid-template-columns: minmax(0, 1fr) clamp(15rem, 26vw, #{ui.rem(380)}); }
   }
 }
 
@@ -103,6 +146,22 @@
   text-transform: uppercase;
 }
 
+.activity {
+  justify-items: stretch;
+  align-content: start;
+  gap: ui.rem(16);
+}
+
+// Лист графика: столбики на бумаге, под ними подписи дней
+.chartCard {
+  margin: 0;
+  padding: ui.rem(24) ui.rem(28) ui.rem(18);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-card);
+  background: var(--color-surface);
+  box-shadow: var(--paper-shadow);
+}
+
 .weekHead, .resultHead {
   display: flex;
   align-items: center;
@@ -111,17 +170,21 @@
   gap: var(--space-1) var(--space-3);
 }
 
-.weekHead { flex-wrap: wrap; }
+.weekHead {
+  flex-wrap: wrap;
+  align-items: end;
+}
 
 .legend, .chart, .badges {
   padding: 0;
   list-style: none;
 }
 
+// Цвета столбиков (макет): цель выполнена — основной, меньше цели — бумажный серый, сегодня — оранжевый
 .legend, .chart {
-  --bar-met: var(--color-success-text);
-  --bar-below: color-mix(in srgb, var(--color-text-muted) 48%, var(--color-surface));
-  --bar-today: var(--hand-ink);
+  --bar-met: var(--color-primary);
+  --bar-below: color-mix(in srgb, var(--color-text-muted) 25%, var(--color-border));
+  --bar-today: color-mix(in srgb, var(--level-4) 60%, var(--level-3));
 
   [data-kind="met"] { --bar-color: var(--bar-met); }
   [data-kind="below"] { --bar-color: var(--bar-below); }
@@ -131,9 +194,10 @@
 .legend {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--space-1) var(--space-3);
-  color: var(--color-text-muted);
-  font-size: var(--font-size-small);
+  gap: var(--space-1) ui.rem(16);
+  color: color-mix(in srgb, var(--color-text) 60%, var(--color-text-muted));
+  font-size: ui.rem(13);
+  font-weight: var(--font-weight-bold);
 
   li {
     display: flex;
@@ -142,18 +206,19 @@
   }
 
   li::before {
-    inline-size: 0.75em;
-    block-size: 0.75em;
-    border-radius: var(--radius-inner);
+    inline-size: ui.rem(12);
+    block-size: ui.rem(12);
+    border-radius: ui.rem(3);
     background: var(--bar-color);
     content: "";
   }
 
   [data-kind="goal"]::before {
-    inline-size: 1em;
+    inline-size: ui.rem(18);
     block-size: 0;
-    border-block-start: 2px dashed currentcolor;
+    border-block-start: 2px dashed var(--hand-ink);
     border-radius: 0;
+    background: none;
   }
 }
 
@@ -165,7 +230,8 @@
   display: grid;
   grid-template-columns: repeat(7, minmax(0, 1fr));
   inline-size: 100%;
-  block-size: clamp(9rem, 20vw, 15rem);
+  block-size: clamp(9rem, 20vw, #{ui.rem(262 + 30)});
+  column-gap: ui.rem(18);
   isolation: isolate;
 
   &::before {
@@ -174,9 +240,10 @@
     inset: 0 0 var(--chart-label-height);
     background: repeating-linear-gradient(
       to right,
-      var(--color-text-muted) 0 0.375rem,
+      var(--hand-ink) 0 0.375rem,
       transparent 0.375rem 0.625rem
-    ) 0 calc(100% - var(--goal-position)) / 100% 1px no-repeat;
+    ) 0 calc(100% - var(--goal-position)) / 100% 2px no-repeat;
+    opacity: 0.7;
     content: "";
   }
 
@@ -204,19 +271,27 @@
 
 .bar {
   position: relative;
-  inline-size: min(60%, 4rem);
+  inline-size: min(100%, #{ui.rem(56)});
   min-block-size: 0.25rem;
-  border-radius: var(--radius-inner) var(--radius-inner) 0 0;
+  border-radius: ui.rem(4) ui.rem(4) 0 0;
   background: var(--bar-color);
+
+  // Сегодня — пунктирная рамка вокруг столбика
+  [data-kind="today"] & {
+    outline: 2px dashed var(--bar-color);
+    outline-offset: 2px;
+  }
 
   span {
     position: absolute;
     inset-block-end: 100%;
     inset-inline-start: 50%;
-    color: var(--color-text);
-    font-size: var(--font-size-small);
-    font-weight: var(--font-weight-bold);
+    padding-block-end: ui.rem(6);
+    color: color-mix(in srgb, var(--color-text) 60%, var(--color-text-muted));
+    font-size: ui.rem(13);
+    font-weight: 800;
     font-variant-numeric: tabular-nums;
+    white-space: nowrap;
     translate: -50% 0;
   }
 }
@@ -224,7 +299,8 @@
 .day {
   align-self: center;
   color: var(--color-text-muted);
-  font-size: var(--font-size-small);
+  font-size: ui.rem(13);
+  font-weight: var(--font-weight-bold);
 }
 
 .rules {
@@ -451,4 +527,36 @@
   font-size: var(--font-size-small);
 
   &:empty { display: none; }
+}
+
+// Телефон (макет ProgressV3Mobile): без подзаголовка и пометки цели, кольцо крупнее, папки — текст
+// слева, легенда — под графиком, столбики плотнее
+@include ui.breakpoint-down(small) {
+  .lead { display: none; }
+
+  .goalText > :global(*):nth-child(3) { display: none; }
+
+  .goal > div {
+    grid-template-columns: ui.rem(88) minmax(0, 1fr);
+    gap: ui.rem(16);
+    padding: ui.rem(18);
+  }
+
+  .totals { gap: ui.rem(14); }
+
+  .weekHead { display: contents; }
+
+  .legend { order: 2; }
+  .rules { order: 3; }
+
+  .chartCard { padding: ui.rem(16) ui.rem(12) ui.rem(12); }
+
+  .chart { column-gap: ui.rem(6); }
+
+  .bar span { font-size: ui.rem(11); }
+
+  .day {
+    font-size: ui.rem(11);
+    white-space: nowrap;
+  }
 }

@@ -627,8 +627,10 @@
   @include tilt(-0.8deg, 0.6deg);
   @include lift;
 
+  // Папка без ссылки — столбиком и по левому краю, на телефоне тоже (макеты прогресса)
   &[data-static] {
     display: flex;
+    align-items: start;
   }
 }
 

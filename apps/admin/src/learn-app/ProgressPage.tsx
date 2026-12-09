@@ -1,4 +1,9 @@
-import { countRu, type LearnCabinetAchievement, learnAchievementImagePath } from '@averra/schema'
+import {
+  countRu,
+  type LearnCabinetAchievement,
+  learnAchievementImagePath,
+  pluralRu,
+} from '@averra/schema'
 import { type ChangeEvent, type CSSProperties, useState } from 'react'
 import { AchievementIcon } from '../ui/AchievementIcon'
 import { Button, buttonClassName } from '../ui/Button'
@@ -62,6 +67,9 @@ export function ProgressPage() {
   const passed = Object.values(state.courses)
     .flatMap((course) => Object.values(course.lessons))
     .filter(({ score }) => score >= passScore).length
+  const coursesWithPassed = Object.values(state.courses).filter((course) =>
+    Object.values(course.lessons).some(({ score }) => score >= passScore),
+  ).length
   const words = Object.keys(state.vocab).length
   const due = features.vocabulary || words > 0 ? dueQueue(state.vocab, today).length : undefined
   const achievements = visibleAchievements(state, features, definitions, catalog)
@@ -81,10 +89,13 @@ export function ProgressPage() {
         aside={<GoalCard done={todayXp} goal={state.dailyGoal} />}
       >
         <HandNote>
-          {displayDate(today, { weekday: 'long', day: 'numeric', month: 'long' })}
+          каждый день понемногу <span aria-hidden="true">✎</span>
         </HandNote>
         <h1>Мой прогресс</h1>
-        <p className={cabinet.muted}>Опыт и результаты по всем курсам</p>
+        <p className={styles.lead}>
+          Опыт, серия и словарь считаются по всем курсам. Ниже — что уже пройдено и какие награды на
+          подходе.
+        </p>
       </CabinetHeading>
       <div className={cabinet.sections}>
         <section className={styles.totals} aria-label="Итоги">
@@ -102,12 +113,22 @@ export function ProgressPage() {
             tone={3}
             tilt="right"
           />
-          <FolderCard label="Пройдено уроков" value={number.format(passed)} tone={1} tilt="left" />
+          <FolderCard
+            label="Пройдено уроков"
+            value={number.format(passed)}
+            note={
+              coursesWithPassed > 0
+                ? `в ${countRu(coursesWithPassed, ['курсе', 'курсах', 'курсах'])}`
+                : undefined
+            }
+            tone={1}
+            tilt="left"
+          />
           {due !== undefined && (
             <FolderCard
               label="Слов в словаре"
               value={number.format(words)}
-              note={`${due} к повтору`}
+              note={`${due} ${pluralRu(due, ['ждёт', 'ждут', 'ждут'])} повтора`}
               tone={4}
               tilt="right"
             />
@@ -115,15 +136,17 @@ export function ProgressPage() {
         </section>
 
         <div className={styles.weekLayout}>
-          <Card as="section" className={styles.activity} aria-labelledby="learn-week">
+          <section className={styles.activity} aria-labelledby="learn-week">
             <ActivityWeek week={week} today={today} goal={state.dailyGoal} />
-            <p className={styles.rules}>
-              XP — очки за занятия. За первое завершение урока — {xp.lesson}, за повторное —{' '}
-              {xp.replay}, за каждый верный ответ — {xp.exercise}, за результат 100% — ещё{' '}
-              {xp.perfect}.{features.placement && ` За тест уровня — ${xp.test}.`}
-              {due !== undefined && ` За повтор карточки — ${xp.review}.`}
-            </p>
-          </Card>
+            <Disclosure summary="Как считается XP" className={styles.rules}>
+              <p>
+                XP — очки за занятия. За первое завершение урока — {xp.lesson}, за повторное —{' '}
+                {xp.replay}, за каждый верный ответ — {xp.exercise}, за результат 100% — ещё{' '}
+                {xp.perfect}.{features.placement && ` За тест уровня — ${xp.test}.`}
+                {due !== undefined && ` За повтор карточки — ${xp.review}.`}
+              </p>
+            </Disclosure>
+          </section>
           {(upcoming || due !== undefined || nearest) && (
             <aside className={cabinet.section} aria-labelledby="learn-ahead">
               <div className={styles.sectionHead}>
@@ -200,12 +223,22 @@ function GoalCard({ done, goal }: { done: number; goal: number }) {
         <strong>
           {done >= goal ? 'Цель на сегодня выполнена' : `Ещё ${goal - done} XP до цели`}
         </strong>
+        <HandNote size="small">{goalHint(goal - done)}</HandNote>
         <Disclosure summary="Изменить цель" className={styles.goalEdit}>
           <GoalForm key={goal} goal={goal} />
         </Disclosure>
       </div>
     </PaperSheet>
   )
+}
+
+// Сколько это занятий: урок с упражнениями приносит около 20 XP
+function goalHint(left: number) {
+  if (left <= 0) return 'так держать!'
+  const lessons = Math.ceil(left / 20)
+  return lessons === 1
+    ? '≈ один короткий урок'
+    : `≈ ${countRu(lessons, ['урок', 'урока', 'уроков'])}`
 }
 
 function GoalForm({ goal }: { goal: number }) {
@@ -254,44 +287,49 @@ function ActivityWeek({
           <HandNote>как шла неделя</HandNote>
           <h2 id="learn-week">Последние 7 дней</h2>
         </div>
-        <p className={cabinet.muted}>
-          {displayDate(week[0]?.date ?? today, monthDay)} – {displayDate(today, monthDay)}
-        </p>
+        <ul className={styles.legend} aria-label="Легенда графика">
+          <li data-kind="met">цель выполнена</li>
+          <li data-kind="below">меньше цели</li>
+          <li data-kind="goal">цель {goal} XP</li>
+        </ul>
       </div>
-      <ul className={styles.legend} aria-label="Легенда графика">
-        <li data-kind="met">Цель выполнена</li>
-        <li data-kind="below">Меньше цели</li>
-        <li data-kind="today">Сегодня</li>
-        <li data-kind="goal">Цель {goal} XP</li>
-      </ul>
-      <ul
-        className={styles.chart}
-        aria-label="Опыт по дням, XP"
-        style={{ '--goal-position': `${(goal / maximum) * 100}%` } as CSSProperties}
-      >
-        {week.map(({ date, amount }, index) => {
-          const current = date === today
-          const met = amount >= goal
-          return (
-            <li
-              key={date}
-              aria-current={current ? 'date' : undefined}
-              aria-label={`${displayDate(date, { weekday: 'long' })}, ${displayDate(date)}, ${amount} XP · ${current ? 'сегодня, ' : ''}${met ? 'цель выполнена' : 'меньше цели'}`}
-              data-kind={current ? 'today' : met ? 'met' : 'below'}
-              data-month-start={(index > 0 && date.endsWith('-01')) || undefined}
-            >
-              <span className={styles.barTrack} aria-hidden="true">
-                <span className={styles.bar} style={{ blockSize: `${(amount / maximum) * 100}%` }}>
-                  <span>{amount}</span>
+      <figure className={styles.chartCard}>
+        <figcaption className="visually-hidden">
+          Опыт по дням за неделю, {displayDate(week[0]?.date ?? today, monthDay)} –{' '}
+          {displayDate(today, monthDay)}
+        </figcaption>
+        <ul
+          className={styles.chart}
+          aria-label="Опыт по дням, XP"
+          style={{ '--goal-position': `${(goal / maximum) * 100}%` } as CSSProperties}
+        >
+          {week.map(({ date, amount }, index) => {
+            const current = date === today
+            const met = amount >= goal
+            return (
+              <li
+                key={date}
+                aria-current={current ? 'date' : undefined}
+                aria-label={`${displayDate(date, { weekday: 'long' })}, ${displayDate(date)}, ${amount} XP · ${current ? 'сегодня, ' : ''}${met ? 'цель выполнена' : 'меньше цели'}`}
+                data-kind={current ? 'today' : met ? 'met' : 'below'}
+                data-month-start={(index > 0 && date.endsWith('-01')) || undefined}
+              >
+                <span className={styles.barTrack} aria-hidden="true">
+                  <span
+                    className={styles.bar}
+                    style={{ blockSize: `${(amount / maximum) * 100}%` }}
+                  >
+                    <span>{amount > 0 ? `${amount} XP` : '–'}</span>
+                  </span>
                 </span>
-              </span>
-              <span className={styles.day} aria-hidden="true">
-                {current ? 'сегодня' : displayDate(date, { weekday: 'short' })}
-              </span>
-            </li>
-          )
-        })}
-      </ul>
+                <span className={styles.day} aria-hidden="true">
+                  {current ? 'сегодня' : displayDate(date, { weekday: 'short' })}
+                </span>
+              </li>
+            )
+          })}
+        </ul>
+      </figure>
     </>
   )
 }
