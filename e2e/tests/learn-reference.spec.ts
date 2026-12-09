@@ -266,7 +266,10 @@ test('кабинет показывает ссылку курса и откры�
     '/grammar/#course-e2e-english',
   )
   await page.goto(`${course}/lessons/open`)
-  await page.getByRole('link', { name: 'Подробнее о теме — в справочнике' }).click()
+  await page
+    .getByRole('region', { name: 'В справочнике' })
+    .getByRole('link', { name: 'Открыть карточку' })
+    .click()
   await expect(page).toHaveURL(`${urls.admin}${article}`)
   await expect(page.getByRole('heading', { name: title, level: 1 })).toBeVisible()
 })

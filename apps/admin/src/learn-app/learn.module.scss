@@ -1,4 +1,5 @@
 @use "@averra/ui" as ui;
+@use "@averra/ui/components";
 @use "../theme/site-theme";
 
 :global(:where(:root)) {
@@ -1032,6 +1033,8 @@
 }
 
 .lesson {
+  @include components.paper-grid;
+
   display: flex;
   flex: 1;
   flex-direction: column;

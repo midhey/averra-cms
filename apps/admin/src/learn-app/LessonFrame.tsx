@@ -97,7 +97,7 @@ export function LessonFrame({
             </div>
           </div>
           {xp !== undefined && (
-            <Sticker className={styles.lessonXp} tone={2} tilt="none" font="body">
+            <Sticker className={styles.lessonXp} tone={1} tilt="none" font="body">
               <AchievementIcon name="star" size={18} /> +{xp} XP
             </Sticker>
           )}

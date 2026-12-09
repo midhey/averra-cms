@@ -6,10 +6,8 @@ import { Card } from '../ui/Card'
 import { cx } from '../ui/cx'
 import { Disclosure } from '../ui/Disclosure'
 import { Icon } from '../ui/Icon'
-import { PaperSheet } from '../ui/PaperSheet'
 import { Stamp } from '../ui/Stamp'
 import { Sticker } from '../ui/Sticker'
-import { Tape } from '../ui/Tape'
 import { TextLink, textLinkClassName } from '../ui/TextLink'
 import styles from './lesson.module.scss'
 import { xp } from './progress'
@@ -35,10 +33,7 @@ export const lessonNotebook = {
   ),
   Material: ({ kind, children }) =>
     kind === 'theory' ? (
-      <PaperSheet className={styles.rule} margin>
-        <Tape position="top-left" />
-        {children}
-      </PaperSheet>
+      <div className={styles.rule}>{children}</div>
     ) : (
       <Sticker tilt="none" tone={2} className={styles.memory}>
         {children}
@@ -99,10 +94,13 @@ export function LessonHelp({
         </Card>
       )}
       {referenceSlug && (
-        <Card className={styles.reference}>
-          <Icon name="book" />
+        <Card as="section" className={styles.reference} aria-labelledby="lesson-help-reference">
+          <h2 id="lesson-help-reference" className={student.eyebrow}>
+            В справочнике
+          </h2>
+          <p>Правило целиком: формы, исключения и примеры.</p>
           <TextLink variant="action" href={learnReferenceArticlePath(referenceSlug)}>
-            Подробнее о теме — в справочнике
+            Открыть карточку <Icon name="external" size={16} />
           </TextLink>
         </Card>
       )}

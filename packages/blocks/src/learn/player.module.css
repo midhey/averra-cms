@@ -758,7 +758,28 @@ button.practiceNext {
   }
 }
 
+/* Тетрадь (макет урока): варианты — компактные кнопки в ряд, а не плитки рамки урока на всю ширину */
+@media (width >= 40rem) {
+  .player[data-framed] .exercise[data-notebook] .choices {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2, 0.5rem);
+  }
+
+  .player[data-framed] .exercise[data-notebook] .option {
+    min-block-size: 2.75rem;
+    padding: var(--space-2, 0.5rem) var(--space-4, 1rem);
+    font-size: var(--text-base, 1rem);
+  }
+}
+
 .exercise[data-notebook] {
+  /* Ошибка показана цветом рамки, отметкой «✕ правильно: …» и зачёркиванием — пунктир лишний */
+  &[data-result="incorrect"],
+  .option[data-result="incorrect"] {
+    border-style: solid;
+  }
+
   &[data-result="correct"],
   .option[data-result="correct"] {
     border-color: var(--color-success-text);

@@ -1,6 +1,6 @@
 @use "@averra/ui" as ui;
 
-.step, .help, .words, .rule > div, .summary, .summaryCard, .outro {
+.step, .help, .words, .rule, .summary, .summaryCard, .outro {
   display: grid;
   min-inline-size: 0;
   align-content: start;
@@ -28,7 +28,10 @@
 .words {
   gap: var(--space-2);
 
-  ul { list-style: none; }
+  ul {
+    padding: 0;
+    list-style: none;
+  }
 }
 
 .word, .reference, .practiceSummary {
@@ -38,21 +41,53 @@
   gap: var(--space-3);
 }
 
+// Слово урока — одна строка: слово шрифтом заголовков, перевод справа, кнопка озвучки
 .word {
   justify-content: space-between;
-  padding-block: var(--space-2);
+  padding-block: var(--space-1);
   border-block-start: 1px solid var(--color-border-subtle);
-  overflow-wrap: anywhere;
+
+  // Слово и перевод; перевод уходит под слово, если не помещается строкой
+  > div:first-child {
+    display: flex;
+    flex: 1;
+    flex-wrap: wrap;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 0 var(--space-3);
+    min-inline-size: 0;
+    overflow-wrap: break-word;
+  }
+
+  > :last-child { flex: none; }
+
+  strong {
+    font-family: var(--font-heading);
+    font-size: var(--font-size-lead);
+    font-weight: var(--font-weight-regular);
+  }
 
   p {
+    color: var(--color-text-muted);
+    font-size: var(--font-size-caption);
+    text-align: end;
+  }
+}
+
+// «В справочнике»: язычок слева — цвет первого уровня, как карточки справочника
+.reference {
+  flex-direction: column;
+  align-items: start;
+  gap: var(--space-2);
+  border-inline-start: ui.rem(4) solid var(--level-1);
+
+  > p {
     color: var(--color-text-muted);
     font-size: var(--font-size-caption);
   }
 }
 
-.reference svg { flex: none; }
-
-.rule > div { gap: var(--space-3); }
+.rule { gap: var(--space-3); }
 
 .rule :is(ul, ol), .memory ul { padding-inline-start: var(--space-4); }
 
