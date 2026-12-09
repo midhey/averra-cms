@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.14.2](https://github.com/midhey/averra-cms/compare/v0.14.1...v0.14.2) (2026-12-09)
+
+
+### Bug Fixes
+
+* **learn:** keep the lesson step chosen in the outline when the page shrinks ([0e5394f](https://github.com/midhey/averra-cms/commit/0e5394f39d8d64982567459c75404549124371df))
+
 ## [0.14.1](https://github.com/midhey/averra-cms/compare/v0.14.0...v0.14.1) (2026-12-08)
 
 
