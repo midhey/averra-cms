@@ -214,7 +214,7 @@
   @return string.unquote("polygon(#{$points})");
 }
 
-// Стикер: <div data-tone="1…5" data-font="hand|body" data-torn? data-tilt?>…</div>.
+// Стикер: <div data-tone="1…4" data-font="hand|body" data-torn? data-tilt?>…</div>.
 // Пастель темы, текст обычного цвета; рукописный — шрифтом --font-hand
 @mixin sticker {
   @include tilt-base;
@@ -225,7 +225,7 @@
   background: var(--sticker-1);
   box-shadow: var(--note-shadow);
 
-  @for $i from 2 through 5 {
+  @for $i from 2 through 4 {
     &[data-tone="#{$i}"] {
       background: var(--sticker-#{$i});
     }
@@ -404,7 +404,7 @@
   @include tilt(-1.5deg, 1.5deg);
 }
 
-// Папка: <article data-tone="1…5" data-tilt?>
+// Папка: <article data-tone="1…4" data-tilt?>
 //   <p data-part="label"> <p data-part="value"> <p data-part="note">?
 //   <a><span data-part="action-text">Открыть словарь</span> <span aria-hidden>→</span></a></article>
 // Язычок сверху — ::before того же цвета. Вся папка — одна ссылка (растянутая), под курсором
@@ -435,7 +435,7 @@
     content: "";
   }
 
-  @for $i from 2 through 5 {
+  @for $i from 2 through 4 {
     &[data-tone="#{$i}"] {
       background: var(--sticker-#{$i});
     }

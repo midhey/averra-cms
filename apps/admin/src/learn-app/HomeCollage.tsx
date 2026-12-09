@@ -50,7 +50,7 @@ export function HomeCollage({
           Верно
         </Stamp>
       </PaperSheet>
-      <Sticker tone={3} torn tilt="right" className={styles.collageMood}>
+      <Sticker tone={2} torn tilt="right" className={styles.collageMood}>
         Шаг за шагом к цели ♡
       </Sticker>
       <Sticker className={styles.collageNote}>

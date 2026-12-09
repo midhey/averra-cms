@@ -93,7 +93,7 @@ const TAPES: readonly TapePosition[] = [
   'corner-left',
   'corner-right',
 ]
-const TONES: readonly StickerTone[] = [1, 2, 3, 4, 5]
+const TONES: readonly StickerTone[] = [1, 2, 3, 4]
 const LEVELS: readonly LevelIndex[] = [1, 2, 3, 4, 5, 6]
 
 // Дорога уровней с главной (доска HomeV3): данные — пример курса, интерфейс знает только номер
@@ -363,7 +363,7 @@ export function CabinetKitShowcase({ Section }: { Section: (props: SectionProps)
           ))}
         </div>
         <div className={styles.row}>
-          {[1, 2, 3, 4, 5].map((sticker) => (
+          {[1, 2, 3, 4].map((sticker) => (
             <div key={sticker} className={styles.sticker} data-sticker={sticker}>
               Стикер {sticker}
             </div>

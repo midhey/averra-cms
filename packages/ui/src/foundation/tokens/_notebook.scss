@@ -1,21 +1,18 @@
 @use "sass:list";
 @use "sass:string";
 
-// Производные токены «тетради»: бумага, клетка, стикеры, скотч, уровни, штампы.
-// Ни одного своего цвета — всё смешивается из ролей темы (_semantic.scss или тема сайта), поэтому
-// тетрадь перекрашивается вместе с темой, светлой и тёмной. Слой семантический: компоненты берут
-// эти имена, а не роли, из которых они собраны.
+// Стикеры и уровни берут палитру темы (Theme.palette), скотч — от первого стикера. Без неё тетрадь смешивает цвета из ролей темы,
+// как в админке и в тёмной теме без своей палитры.
 
-// Шесть уровней и пять стикеров различаются оттенком. Где браузер понимает относительный цвет
-// (oklch(from …)), оттенки — повороты акцента темы по кругу: палитра остаётся «своей» для любого
-// сайта. Иначе откат — роли состояний и акцента: тоже разные и тоже из темы.
+// В расчётной палитре оттенки — повороты акцента по кругу (oklch(from …)). Для браузеров без
+// относительных цветов берём роли состояний и акцента.
 
 // Цвет уровня смешан с цветом текста, а текст на нём — цвет поверхности: в светлой теме уровень
 // тёмный и текст светлый, в тёмной — наоборот, контраст не ниже 4,5:1 в обеих (проверяет тест).
 
 // Поворот оттенка от акцента для каждого уровня и стикера, градусы
 $level-turns: (0, 60, 120, 180, 240, 300);
-$sticker-turns: (30, 90, 150, 210, 330);
+$sticker-turns: (30, 90, 150, 210);
 
 // Откаты без относительного цвета — роли темы в том же порядке
 $level-fallbacks: (
@@ -30,8 +27,7 @@ $sticker-fallbacks: (
   var(--color-warning-indicator),
   var(--color-success-indicator),
   var(--color-danger-indicator),
-  var(--color-info-indicator),
-  var(--color-action)
+  var(--color-info-indicator)
 );
 
 @function -turn($degrees) {
@@ -44,7 +40,7 @@ $sticker-fallbacks: (
     --level-#{$i}-hue: #{list.nth($level-fallbacks, $i)};
   }
 
-  @for $i from 1 through 5 {
+  @for $i from 1 through 4 {
     --sticker-#{$i}-hue: #{list.nth($sticker-fallbacks, $i)};
   }
 }
@@ -54,7 +50,7 @@ $sticker-fallbacks: (
     --level-#{$i}-hue: #{-turn(list.nth($level-turns, $i))};
   }
 
-  @for $i from 1 through 5 {
+  @for $i from 1 through 4 {
     --sticker-#{$i}-hue: #{-turn(list.nth($sticker-turns, $i))};
   }
 }
@@ -77,17 +73,17 @@ $sticker-fallbacks: (
 
   /* Уровни: насыщенный (язычок, ярлык), текст на нём, мягкий (подложка карточки) */
   @for $i from 1 through 6 {
-    --level-#{$i}: color-mix(in oklab, var(--level-#{$i}-hue) 62%, var(--color-text));
-    --level-#{$i}-text: var(--color-surface);
-    --level-#{$i}-soft: color-mix(in oklab, var(--level-#{$i}-hue) 18%, var(--color-surface));
+    --level-#{$i}: var(--theme-level-#{$i}, color-mix(in oklab, var(--level-#{$i}-hue) 62%, var(--color-text)));
+    --level-#{$i}-text: var(--theme-level-#{$i}-text, var(--color-surface));
+    --level-#{$i}-soft: color-mix(in oklab, var(--level-#{$i}) 18%, var(--color-surface));
   }
 
   /* Стикеры — пастель, текст на них обычный */
-  @for $i from 1 through 5 {
-    --sticker-#{$i}: color-mix(in oklab, var(--sticker-#{$i}-hue) 30%, var(--color-surface));
+  @for $i from 1 through 4 {
+    --sticker-#{$i}: var(--theme-sticker-#{$i}, color-mix(in oklab, var(--sticker-#{$i}-hue) 30%, var(--color-surface)));
   }
 
-  --sticker-text: var(--color-text);
+  --sticker-text: var(--theme-sticker-text, var(--color-text));
 
   /* Скотч — полупрозрачный, чтобы под ним был виден край листа */
   --tape: color-mix(in srgb, var(--sticker-1) 72%, transparent);

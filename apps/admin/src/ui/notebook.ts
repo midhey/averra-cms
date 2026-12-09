@@ -4,7 +4,7 @@ import type { ReactNode } from 'react'
 export type Tilt = 'none' | 'left' | 'right'
 
 /** Пастельный оттенок стикера или папки — из темы (--sticker-1…5) */
-export type StickerTone = 1 | 2 | 3 | 4 | 5
+export type StickerTone = 1 | 2 | 3 | 4
 
 /** Номер уровня 1…6: цвет --level-N из темы. A1…C2 — данные курса, интерфейс знает только номер */
 export type LevelIndex = 1 | 2 | 3 | 4 | 5 | 6

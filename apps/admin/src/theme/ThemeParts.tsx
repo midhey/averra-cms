@@ -21,13 +21,14 @@ export function ContrastBadge({ check }: { check: ContrastCheck }) {
 }
 
 type ColorRowProps = {
-  colorRole: ThemeColorRole
+  colorRole?: ThemeColorRole
+  name?: string
   title: string
   /** Как набрали в поле: может быть недописан */
   value: string
   /** Последний дописанный цвет: его показывает палитра, пока в поле набирают новый */
   swatch: string
-  check: ContrastCheck | undefined
+  check?: ContrastCheck | undefined
   error: string | undefined
   disabled: boolean
   onChange: (value: string) => void
@@ -41,6 +42,7 @@ type ColorRowProps = {
  */
 export function ColorRow({
   colorRole,
+  name = colorRole && `colors.${colorRole}`,
   title,
   value,
   swatch,
@@ -56,7 +58,7 @@ export function ColorRow({
       <span className={styles.title} aria-hidden="true">
         {title}
       </span>
-      <div className={styles.colorGrid}>
+      <div className={styles.colorGrid} data-contrast={colorRole ? '' : undefined}>
         <label className={styles.picker}>
           <span className="visually-hidden">{title}: палитра</span>
           <input
@@ -70,7 +72,7 @@ export function ColorRow({
         <TextInput
           label={title}
           hideLabel
-          name={`colors.${colorRole}`}
+          name={name}
           value={value}
           mono
           spellCheck={false}
@@ -80,13 +82,17 @@ export function ColorRow({
           onChange={(event) => onChange(event.target.value)}
           className={styles.hex}
         />
-        <span className={styles.check}>
-          {check ? (
-            <ContrastBadge check={check} />
-          ) : (
-            <span className={styles.noCheck}>{colorRole === 'border' ? 'без проверки' : '—'}</span>
-          )}
-        </span>
+        {colorRole && (
+          <span className={styles.check}>
+            {check ? (
+              <ContrastBadge check={check} />
+            ) : (
+              <span className={styles.noCheck}>
+                {colorRole === 'border' ? 'без проверки' : '—'}
+              </span>
+            )}
+          </span>
+        )}
       </div>
     </div>
   )

@@ -99,16 +99,16 @@ export function ProgressPage() {
             label="Всего опыта"
             value={`${number.format(state.xp)} XP`}
             note={`+${number.format(weekXp)} за неделю`}
-            tone={4}
+            tone={1}
             tilt="right"
           />
-          <FolderCard label="Пройдено уроков" value={number.format(passed)} tone={1} tilt="left" />
+          <FolderCard label="Пройдено уроков" value={number.format(passed)} tone={3} tilt="left" />
           {due !== undefined && (
             <FolderCard
               label="Слов в словаре"
               value={number.format(words)}
               note={`${due} к повтору`}
-              tone={5}
+              tone={4}
               tilt="right"
             />
           )}

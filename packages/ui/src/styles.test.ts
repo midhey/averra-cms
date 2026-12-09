@@ -1,6 +1,8 @@
 import { relative, resolve } from 'node:path'
 import { compile, compileString } from 'sass'
 import { describe, expect, it } from 'vitest'
+import { defaultTheme } from '../../schema/src/theme'
+import { learnThemeCss } from '../../tokens/src/learn-theme'
 import { findStyleFiles } from '../tools/check-tokens'
 import { averraUiImporter } from '../tools/sass-importer'
 
@@ -59,7 +61,9 @@ describe('стили на Sass', () => {
   })
 
   it('каждая var(--…) в стилях объявлена в токенах, теме или самом стиле', async () => {
-    const declared = new Set<string>()
+    const declared = new Set(
+      [...learnThemeCss(defaultTheme).matchAll(/(--[\w-]+)\s*:/gu)].map(([, name]) => name),
+    )
     const used = new Map<string, string>()
     for (const file of await scssFiles()) {
       const css = compileFile(file)

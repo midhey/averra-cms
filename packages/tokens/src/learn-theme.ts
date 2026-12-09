@@ -1,4 +1,10 @@
-import { contrastRatio, mixColors, relativeLuminance, type Theme } from '@averra/schema'
+import {
+  contrastRatio,
+  defaultThemePalette,
+  mixColors,
+  relativeLuminance,
+  type Theme,
+} from '@averra/schema'
 import { themeScales, themeVariables } from './index'
 
 // До ответа сайта используем нейтральные цвета устройства. Шкалы у кабинета свои (@averra/ui)
@@ -72,6 +78,23 @@ export function learnThemeCss(theme: Theme, selector = learnRoot) {
     ? 'color-mix(in srgb, var(--color-accent) 10%, var(--color-surface))'
     : 'var(--color-surface)'
   const scheme = relativeLuminance(background) < relativeLuminance(text) ? 'dark' : 'light'
+  const palette = theme.palette ?? (scheme === 'light' ? defaultThemePalette : undefined)
+  const paletteRules: Record<string, string> = {}
+  if (palette) {
+    const inkOn = (color: string) =>
+      contrastRatio(surface, color) > contrastRatio(text, color) ? surface : text
+    const lightestSticker = palette.stickers.reduce((lightest, color) =>
+      relativeLuminance(color) > relativeLuminance(lightest) ? color : lightest,
+    )
+    palette.stickers.forEach((color, i) => {
+      paletteRules[`--theme-sticker-${i + 1}`] = color
+    })
+    palette.levels.forEach((color, i) => {
+      paletteRules[`--theme-level-${i + 1}`] = color
+      paletteRules[`--theme-level-${i + 1}-text`] = inkOn(color)
+    })
+    paletteRules['--theme-sticker-text'] = inkOn(lightestSticker)
+  }
   // Светлый акцент на тёмной теме подходит кнопкам, а подвалу нужна тёмная подложка.
   const darkAccent = relativeLuminance(accent) < relativeLuminance(onAccent)
   const rules = {
@@ -89,5 +112,8 @@ export function learnThemeCss(theme: Theme, selector = learnRoot) {
       ? 'var(--color-on-accent)'
       : 'light-dark(var(--color-background), var(--color-text))',
   }
-  return cssRules(selector, { ...themeVariables(theme), ...rules }) + siteScale(selector)
+  return (
+    cssRules(selector, { ...themeVariables(theme), ...rules, ...paletteRules }) +
+    siteScale(selector)
+  )
 }

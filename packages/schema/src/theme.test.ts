@@ -3,6 +3,7 @@ import { contrastRatio, mixColors } from './contrast'
 import {
   coverScrim,
   defaultTheme,
+  defaultThemePalette,
   derivedBorder,
   legacyTheme,
   readTheme,
@@ -11,6 +12,7 @@ import {
   ThemeColor,
   type ThemeColors,
   ThemeInput,
+  ThemePalette,
   themeContrast,
 } from './theme'
 import { themePresets } from './theme-presets'
@@ -63,6 +65,32 @@ describe('Theme', () => {
   it('прежняя тема без линий — не новая тема: её читает readTheme', () => {
     expect(Theme.safeParse(legacy).success).toBe(false)
   })
+
+  it('палитра необязательна и содержит ровно пять стикеров и шесть уровней', () => {
+    expect(Theme.parse(defaultTheme)).toEqual(defaultTheme)
+    expect(ThemePalette.parse(defaultThemePalette)).toEqual(defaultThemePalette)
+    expect(ThemeInput.parse({ ...defaultTheme, palette: defaultThemePalette }).palette).toEqual(
+      defaultThemePalette,
+    )
+    expect(
+      ThemePalette.safeParse({
+        ...defaultThemePalette,
+        stickers: defaultThemePalette.stickers.slice(1),
+      }).success,
+    ).toBe(false)
+    expect(
+      ThemePalette.safeParse({
+        ...defaultThemePalette,
+        levels: [...defaultThemePalette.levels, '#ffffff'],
+      }).success,
+    ).toBe(false)
+    expect(
+      ThemePalette.safeParse({
+        ...defaultThemePalette,
+        stickers: ['red', ...defaultThemePalette.stickers.slice(1)],
+      }).success,
+    ).toBe(false)
+  })
 })
 
 describe('readTheme — темы существующих сайтов', () => {
@@ -88,6 +116,14 @@ describe('readTheme — темы существующих сайтов', () => {
   it('новая тема читается как есть', () => {
     const theme = { ...defaultTheme, fonts: { heading: 'unbounded', body: 'golos-text' } }
     expect(readTheme(theme)).toEqual(theme)
+  })
+
+  it('читает корректную палитру и отбрасывает повреждённую', () => {
+    const theme = { ...defaultTheme, palette: defaultThemePalette }
+    expect(readTheme(theme)).toEqual(theme)
+    expect(readTheme({ ...theme, palette: { ...defaultThemePalette, levels: [] } })).toEqual(
+      defaultTheme,
+    )
   })
 
   it('незнакомое от более новой версии — значения по умолчанию, лишнее отбрасывается', () => {
@@ -193,6 +229,23 @@ describe('sameTheme', () => {
     const upper = { ...defaultTheme, colors: { ...defaultTheme.colors, accent: '#2F5BEA' } }
     expect(sameTheme(upper, defaultTheme)).toBe(true)
     expect(sameTheme({ ...defaultTheme, radius: 'none' }, defaultTheme)).toBe(false)
+  })
+
+  it('учитывает стикеры и уровни палитры и игнорирует регистр', () => {
+    const palette = defaultThemePalette
+    const theme = { ...defaultTheme, palette }
+    expect(sameTheme(theme, defaultTheme)).toBe(false)
+    const lower = { ...palette, stickers: palette.stickers.map((color) => color.toLowerCase()) }
+    expect(sameTheme(theme, { ...theme, palette: lower })).toBe(true)
+    expect(
+      sameTheme(theme, {
+        ...theme,
+        palette: { ...palette, stickers: palette.stickers.toReversed() },
+      }),
+    ).toBe(false)
+    expect(
+      sameTheme(theme, { ...theme, palette: { ...palette, levels: palette.levels.toReversed() } }),
+    ).toBe(false)
   })
 })
 

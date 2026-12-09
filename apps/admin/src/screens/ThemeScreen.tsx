@@ -42,6 +42,7 @@ import { canEditTheme } from '../permissions'
 import { mediaQuery, pageQuery, pagesQuery, queryKeys, siteQuery, themeQuery } from '../queries'
 import { fieldError } from '../seo/seo-format'
 import { UnsavedChangesGuard, useReportUnsaved } from '../seo/unsaved'
+import { ThemePaletteFields } from '../theme/ThemePaletteFields'
 import { ColorRow, ThemeSwatch } from '../theme/ThemeParts'
 import {
   checksOf,
@@ -185,7 +186,11 @@ function ThemeEditor({ siteId, draft, unpublished, readOnly }: EditorProps) {
         focus: () =>
           requestAnimationFrame(() => {
             const field = name ? formRef.current?.elements.namedItem(name) : null
-            if (field instanceof HTMLElement) field.focus()
+            if (field instanceof HTMLElement) {
+              const disclosure = field.closest('details')
+              if (disclosure) disclosure.open = true
+              field.focus()
+            }
           }),
       }
     },
@@ -318,6 +323,14 @@ function ThemeEditor({ siteId, draft, unpublished, readOnly }: EditorProps) {
             </InlineAlert>
           )}
         </Section>
+
+        <ThemePaletteFields
+          value={form.palette}
+          swatches={previewTheme.palette}
+          errors={errors.errors}
+          disabled={readOnly}
+          onChange={(palette, field) => change({ ...form, palette }, field)}
+        />
 
         <Section title="Шрифты" card>
           <div className={styles.fonts}>

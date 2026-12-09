@@ -6,6 +6,19 @@ import { MediaId } from './media'
 // (например, с `}</style>`) сюда не пропускаем
 export const ThemeColor = z.string().regex(/^#[0-9a-f]{6}$/i, 'Цвет в формате #RRGGBB')
 
+export const ThemePalette = z
+  .strictObject({
+    stickers: z.array(ThemeColor).length(4),
+    levels: z.array(ThemeColor).length(6),
+  })
+  .meta({ title: 'Палитра стикеров и уровней' })
+export type ThemePalette = z.infer<typeof ThemePalette>
+
+export const defaultThemePalette: ThemePalette = {
+  stickers: ['#F6E7A6', '#F2C9BC', '#E4EFE6', '#DCE4EC'],
+  levels: ['#1F3D2C', '#3F7A55', '#E8B86A', '#A8481F', '#6B5B95', '#1D2B23'],
+}
+
 /**
  * Шрифты темы. Системные (system, humanist, serif) — стеки шрифтов устройства, без загрузки: с них
  * темы начинались, и сайты на них остаются как были. Остальные — свои файлы с кириллицей (OFL) со
@@ -112,6 +125,7 @@ export const WINDOW_CSS_MAX = 50_000
 
 export const Theme = z.strictObject({
   colors: ThemeColors,
+  palette: ThemePalette.optional(),
   fonts: z.strictObject({
     heading: ThemeFont.meta({ title: 'Шрифт заголовков', 'x-enum-titles': themeFontTitles }),
     body: ThemeFont.meta({ title: 'Шрифт текста', 'x-enum-titles': themeFontTitles }),
@@ -374,6 +388,7 @@ export function readTheme(stored: unknown, onInvalid?: (field: string) => void):
   const browserColor = optional('browserColor', BrowserColor, theme.browserColor)
   const pageBackground = optional('background', ThemeBackground, theme.background)
   const windowCss = optional('windowCss', z.string().max(WINDOW_CSS_MAX), theme.windowCss)
+  const palette = optional('palette', ThemePalette, theme.palette)
   return {
     colors: {
       background,
@@ -396,6 +411,7 @@ export function readTheme(stored: unknown, onInvalid?: (field: string) => void):
     ...(browserColor !== undefined && { browserColor }),
     ...(pageBackground !== undefined && { background: pageBackground }),
     ...(windowCss !== undefined && windowCss.trim() !== '' && { windowCss }),
+    ...(palette !== undefined && { palette }),
   }
 }
 
@@ -478,6 +494,8 @@ export function sameTheme(a: Theme, b: Theme) {
     a.browserColor === b.browserColor &&
     a.background?.mediaId === b.background?.mediaId &&
     a.background?.size === b.background?.size &&
+    a.palette?.stickers.join().toLowerCase() === b.palette?.stickers.join().toLowerCase() &&
+    a.palette?.levels.join().toLowerCase() === b.palette?.levels.join().toLowerCase() &&
     (a.windowCss ?? '') === (b.windowCss ?? '')
   )
 }

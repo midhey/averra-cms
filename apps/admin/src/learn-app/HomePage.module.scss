@@ -11,6 +11,7 @@
     --sticker-1: var(--color-surface-muted);
     --sticker-2: var(--color-surface-muted);
     --sticker-3: var(--color-surface-muted);
+    --sticker-text: var(--color-text);
   }
 }
 
@@ -75,6 +76,23 @@
   gap: var(--space-2);
   padding: 0;
   list-style: none;
+}
+
+.badges {
+  > li:nth-child(1) > span {
+    --status-surface: var(--level-1);
+    --status-text: var(--level-1-text);
+  }
+
+  > li:nth-child(2) > span {
+    --status-surface: var(--level-2);
+    --status-text: var(--level-2-text);
+  }
+
+  > li:nth-child(3) > span {
+    --status-surface: var(--level-3);
+    --status-text: var(--level-3-text);
+  }
 }
 
 .facts {

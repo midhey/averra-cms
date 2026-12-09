@@ -305,7 +305,7 @@ function HomeTools({
           value={due}
           note={`${pluralRu(due, wordForms)} к повтору сегодня`}
           action="Открыть словарь"
-          tone={2}
+          tone={3}
           tilt={notebook ? 'left' : 'none'}
           link={(props) => (
             <LearnLink
@@ -321,7 +321,7 @@ function HomeTools({
         value={`${todayXp} XP`}
         note={`Цель дня — ${dailyGoal} XP`}
         action="Мой прогресс"
-        tone={3}
+        tone={2}
         tilt={notebook ? 'right' : 'none'}
         link={(props) => (
           <LearnLink to="/progress" aria-label={`Мой прогресс: ${todayXp} XP сегодня`} {...props} />

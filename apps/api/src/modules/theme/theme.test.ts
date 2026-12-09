@@ -1,5 +1,6 @@
 import {
   defaultTheme,
+  defaultThemePalette,
   demoSiteId,
   legacyTheme,
   readTheme,
@@ -126,6 +127,24 @@ describe('черновик и публикация', () => {
   it('без радиуса — средние скругления, как в схеме', async () => {
     const { radius: _radius, ...withoutRadius } = preset('fresh')
     expect((await ok(await save(withoutRadius))).draft.radius).toBe('medium')
+  })
+
+  it('отдельное изменение палитры сохраняется, публикуется и сбрасывается', async () => {
+    const theme = {
+      ...defaultTheme,
+      palette: {
+        ...defaultThemePalette,
+        levels: ['#2a4a38', ...defaultThemePalette.levels.slice(1)],
+      },
+    }
+    expect(await ok(await save(theme))).toEqual({
+      draft: theme,
+      published: defaultTheme,
+      unpublished: true,
+    })
+    expect((await ok(await publish())).published).toEqual(theme)
+    expect((await ok(await save(defaultTheme))).unpublished).toBe(true)
+    expect((await ok(await publish())).published).toEqual(defaultTheme)
   })
 })
 

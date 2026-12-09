@@ -79,7 +79,7 @@
 
 // После .check: в широкой колонке отметка встаёт третьим столбцом
 @container (min-width: #{ui.rem(288)}) {
-  .colorGrid {
+  .colorGrid[data-contrast] {
     grid-template-columns: auto minmax(0, 1fr) ui.rem(104);
   }
 

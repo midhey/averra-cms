@@ -116,9 +116,22 @@ describe('мастер-компоненты: стили', () => {
   })
 })
 
-// Цвет уровня тетради: оттенок oklch(0.64 0.14 h), смешанный в oklab с текстом темы (62 / 38),
-// текст на нём — поверхность. Проверяем весь круг оттенков в светлой и тёмной теме
-describe('токены тетради: контраст текста на цвете уровня', () => {
+describe('токены тетради', () => {
+  it('использует палитру с откатом к формулам и смешивает мягкую подложку с итоговым цветом', () => {
+    const source = compile(resolve(import.meta.dirname, 'foundation/tokens/_notebook.scss')).css
+    const tokens = rule(source, ':root,\n[data-theme-scope]')
+    expect(tokens['--sticker-1']).toContain('var(--theme-sticker-1, color-mix(')
+    expect(tokens['--sticker-text']).toBe('var(--theme-sticker-text, var(--color-text))')
+    expect(tokens['--level-1']).toBe(
+      'var(--theme-level-1, color-mix(in oklab, var(--level-1-hue) 62%, var(--color-text)))',
+    )
+    expect(tokens['--level-1-text']).toBe('var(--theme-level-1-text, var(--color-surface))')
+    expect(tokens['--level-1-soft']).toBe(
+      'color-mix(in oklab, var(--level-1) 18%, var(--color-surface))',
+    )
+    expect(tokens['--tape']).toBe('color-mix(in srgb, var(--sticker-1) 72%, transparent)')
+  })
+
   const toLinear = (c: number) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4)
   const hex = (value: string) =>
     [1, 3, 5].map((i) => toLinear(Number.parseInt(value.slice(i, i + 2), 16) / 255)) as [
@@ -159,7 +172,7 @@ describe('токены тетради: контраст текста на цве
     ['светлая', '#1d2b23', '#fbf8f2'],
     ['тёмная', '#f2ece1', '#1d2b23'],
     ['светлая нейтральная', '#252a34', '#ffffff'],
-  ])('%s тема: не ниже 4,5:1 на любом оттенке', (_name, text, surface) => {
+  ])('%s тема без палитры: не ниже 4,5:1 на любом оттенке', (_name, text, surface) => {
     const ink = oklab(hex(text))
     const paper = luminance(hex(surface))
     for (let hue = 0; hue < 360; hue += 10) {

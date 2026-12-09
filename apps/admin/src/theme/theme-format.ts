@@ -8,6 +8,7 @@ import {
   type ThemeColorRole,
   ThemeColors,
   type ThemeFont,
+  ThemePalette,
   themeContrast,
   themeFontIds,
   themeFontTitles,
@@ -24,6 +25,7 @@ export type ThemeForm = {
   browserColor?: Theme['browserColor']
   background?: Theme['background']
   windowCss?: string | undefined
+  palette?: Theme['palette']
 }
 
 export const formOf = (theme: Theme): ThemeForm => ({
@@ -34,6 +36,7 @@ export const formOf = (theme: Theme): ThemeForm => ({
   ...(theme.browserColor !== undefined && { browserColor: theme.browserColor }),
   ...(theme.background !== undefined && { background: { ...theme.background } }),
   ...(theme.windowCss !== undefined && { windowCss: theme.windowCss }),
+  ...(theme.palette && { palette: theme.palette }),
 })
 
 /**
@@ -48,6 +51,7 @@ function extrasOf(form: ThemeForm): Partial<Theme> {
     ...(form.background !== undefined && { background: form.background }),
     ...(form.windowCss !== undefined &&
       form.windowCss.trim() !== '' && { windowCss: form.windowCss }),
+    ...(form.palette && { palette: form.palette }),
   }
 }
 
@@ -79,7 +83,7 @@ export function normalizeHex(value: string) {
 /** Тема из формы, если все цвета дописаны (#RRGGBB). Контраст здесь не проверяется */
 export function themeOf(form: ThemeForm): Theme | undefined {
   const colors = ThemeColors.safeParse(form.colors)
-  return colors.success
+  return colors.success && ThemePalette.optional().safeParse(form.palette).success
     ? { colors: colors.data, fonts: form.fonts, radius: form.radius, ...extrasOf(form) }
     : undefined
 }
