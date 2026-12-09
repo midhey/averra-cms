@@ -28,6 +28,11 @@ type HostedFont = {
    * шрифтов с засечками (Playfair Display) настоящий курсив — другие буквы
    */
   headingItalic?: boolean
+  /**
+   * Начертания, которые кабинет ученика грузит сверх сайта: макеты кабинета («тетрадь») пишут
+   * подписи 500–800, заголовки 600 и рукописные пометки 500/700. Сайту они не нужны и не грузятся
+   */
+  cabinet?: { body?: number[]; heading?: number; accent?: number[] }
 }
 
 export const fontCatalog: Record<ThemeFont, SystemFont | HostedFont> = {
@@ -48,6 +53,7 @@ export const fontCatalog: Record<ThemeFont, SystemFont | HostedFont> = {
     fallback: SANS,
     headingWeight: 700,
     boldWeight: 600,
+    cabinet: { body: [500, 700, 800] },
   },
   inter: {
     kind: 'hosted',
@@ -85,6 +91,7 @@ export const fontCatalog: Record<ThemeFont, SystemFont | HostedFont> = {
     headingWeight: 500,
     boldWeight: 700,
     headingItalic: true,
+    cabinet: { heading: 600 },
   },
   caveat: {
     kind: 'hosted',
@@ -94,6 +101,7 @@ export const fontCatalog: Record<ThemeFont, SystemFont | HostedFont> = {
     fallback: 'cursive',
     headingWeight: 600,
     boldWeight: 600,
+    cabinet: { accent: [500, 700] },
   },
   lora: {
     kind: 'hosted',
@@ -224,13 +232,60 @@ export function themeFontFiles(theme: Theme): FontFile[] {
   return [...upright, ...italic]
 }
 
+/** Вес заголовков темы в кабинете: свой у шрифта для кабинета, иначе как на сайте */
+export function cabinetHeadingWeight(font: ThemeFont) {
+  const entry = fontCatalog[font]
+  return entry.kind === 'hosted'
+    ? (entry.cabinet?.heading ?? entry.headingWeight)
+    : entry.headingWeight
+}
+
+/**
+ * Файлы шрифтов темы для кабинета ученика: те же, что у сайта, и начертания кабинета (cabinet) —
+ * без них жирный 700/800 и заголовки 600 браузер рисовал бы подменой
+ */
+export function cabinetFontFiles(theme: Theme): FontFile[] {
+  const extra: FontFile[] = []
+  const add = (
+    font: ThemeFont | undefined,
+    pick: (c: NonNullable<HostedFont['cabinet']>) => number[],
+  ) => {
+    const entry = font && fontCatalog[font]
+    if (entry?.kind !== 'hosted' || !entry.cabinet) return
+    extra.push(...filesOf(entry, pick(entry.cabinet)))
+  }
+  add(theme.fonts.body, (c) => c.body ?? [])
+  add(theme.fonts.heading, (c) => (c.heading ? [c.heading] : []))
+  add(theme.fonts.accent, (c) => c.accent ?? [])
+  const heading = fontCatalog[theme.fonts.heading]
+  if (heading.kind === 'hosted' && heading.headingItalic && heading.cabinet?.heading)
+    extra.push(...filesOf(heading, [heading.cabinet.heading], 'italic'))
+  const seen = new Set<string>()
+  return [...themeFontFiles(theme), ...extra].filter(
+    ({ file }) => !seen.has(file) && seen.add(file),
+  )
+}
+
 /** Все файлы каталога: их подключает предпросмотр админки (грузятся только используемые) */
 export function allFontFiles(): FontFile[] {
   return Object.values(fontCatalog).flatMap((entry) =>
     entry.kind === 'hosted'
       ? [
-          ...filesOf(entry, [400, entry.boldWeight, entry.headingWeight]),
-          ...(entry.headingItalic ? filesOf(entry, [entry.headingWeight], 'italic') : []),
+          ...filesOf(entry, [
+            400,
+            entry.boldWeight,
+            entry.headingWeight,
+            ...(entry.cabinet?.body ?? []),
+            ...(entry.cabinet?.accent ?? []),
+            ...(entry.cabinet?.heading ? [entry.cabinet.heading] : []),
+          ]),
+          ...(entry.headingItalic
+            ? filesOf(
+                entry,
+                [entry.headingWeight, ...(entry.cabinet?.heading ? [entry.cabinet.heading] : [])],
+                'italic',
+              )
+            : []),
         ]
       : [],
   )
@@ -250,5 +305,11 @@ export function fontFaceCss<F extends FontFile>(files: readonly F[], url: (file:
 /** Шрифты темы в приложении, которое отдаёт общий каталог файлов Vite. */
 export function themeFontCss(theme: Theme, urls: Readonly<Record<string, string>>) {
   const files = themeFontFiles(theme).filter((file) => urls[file.file] !== undefined)
+  return fontFaceCss(files, (file) => urls[file.file] ?? '')
+}
+
+/** Шрифты темы в кабинете ученика: с начертаниями кабинета */
+export function cabinetFontCss(theme: Theme, urls: Readonly<Record<string, string>>) {
+  const files = cabinetFontFiles(theme).filter((file) => urls[file.file] !== undefined)
   return fontFaceCss(files, (file) => urls[file.file] ?? '')
 }

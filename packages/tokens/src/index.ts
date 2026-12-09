@@ -10,6 +10,9 @@ import { fontCatalog, fontStack, MONO } from './fonts'
 
 export {
   allFontFiles,
+  cabinetFontCss,
+  cabinetFontFiles,
+  cabinetHeadingWeight,
   type FontFile,
   fontCatalog,
   fontFaceCss,

@@ -5,6 +5,7 @@ import {
   relativeLuminance,
   type Theme,
 } from '@averra/schema'
+import { cabinetHeadingWeight } from './fonts'
 import { themeScales, themeVariables } from './index'
 
 // До ответа сайта используем нейтральные цвета устройства. Шкалы у кабинета свои (@averra/ui)
@@ -89,9 +90,13 @@ export function learnThemeCss(theme: Theme, selector = learnRoot) {
     palette.stickers.forEach((color, i) => {
       paletteRules[`--theme-sticker-${i + 1}`] = color
     })
+    // На почти чёрных уровнях макет пишет тёплым золотым, а не светлым: смесь горчичного уровня
+    // и первого стикера, если она читается (4,5:1)
+    const warm = mixColors(palette.levels[2] ?? text, palette.stickers[0] ?? surface, 0.85)
     palette.levels.forEach((color, i) => {
       paletteRules[`--theme-level-${i + 1}`] = color
-      paletteRules[`--theme-level-${i + 1}-text`] = inkOn(color)
+      paletteRules[`--theme-level-${i + 1}-text`] =
+        relativeLuminance(color) < 0.05 && contrastRatio(warm, color) >= 4.5 ? warm : inkOn(color)
     })
     paletteRules['--theme-sticker-text'] = inkOn(lightestSticker)
   }
@@ -99,6 +104,7 @@ export function learnThemeCss(theme: Theme, selector = learnRoot) {
   const darkAccent = relativeLuminance(accent) < relativeLuminance(onAccent)
   const rules = {
     'color-scheme': scheme,
+    '--font-heading-weight': String(cabinetHeadingWeight(theme.fonts.heading)),
     '--learn-accent-ink': accentInk,
     '--learn-note-ink': noteInk,
     '--learn-inverse-focus':
