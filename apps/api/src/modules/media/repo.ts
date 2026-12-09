@@ -1,4 +1,4 @@
-import { collectMediaRefs, type MediaMimeType } from '@averra/schema'
+import { collectMediaRefs, LearnCabinetLogo, type MediaMimeType } from '@averra/schema'
 import { and, desc, eq, inArray, or, sql } from 'drizzle-orm'
 import type { Actor } from '../../auth/access'
 import type { Db } from '../../db/client'
@@ -190,6 +190,8 @@ export function mediaRepo(db: Db) {
           .for('update')
         if (collectMediaRefs(site?.settings.achievements).some((ref) => ref.mediaId === mediaId))
           return 'achievement'
+        const logo = LearnCabinetLogo.safeParse(site?.settings.logo).data
+        if (logo?.light === mediaId || logo?.dark === mediaId) return 'cabinet-logo'
         if (await courseUsesCover(tx, siteId, mediaId, 'draft-or-published')) return 'course-cover'
         const deleted = await tx
           .delete(media)

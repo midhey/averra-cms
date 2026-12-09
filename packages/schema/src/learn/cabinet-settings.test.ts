@@ -1,6 +1,7 @@
 import { expect, it } from 'vitest'
 import {
   LearnCabinetHome,
+  LearnCabinetSettings,
   LearnCabinetSettingsUpdate,
   learnCabinetHomeLimits,
 } from './cabinet-settings'
@@ -26,4 +27,20 @@ it('проверяет предел каждого текста, вид и из�
   expect(LearnCabinetHome.safeParse({ style: 'unknown' }).success).toBe(false)
   expect(LearnCabinetHome.safeParse({ html: '<b>Урок</b>' }).success).toBe(false)
   expect(LearnCabinetSettingsUpdate.safeParse({ home: null }).success).toBe(false)
+})
+
+it('принимает логотип со светлым вариантом и необязательным тёмным', () => {
+  const light = '275e2d57-beea-401f-ba32-10192c3fd5bc'
+  const dark = '4a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d'
+  const settings = { achievementIcons: {} }
+  expect(LearnCabinetSettings.parse(settings)).toEqual(settings)
+  expect(LearnCabinetSettings.parse({ ...settings, logo: { light } }).logo).toEqual({ light })
+  expect(LearnCabinetSettings.parse({ ...settings, logo: { light, dark } }).logo).toEqual({
+    light,
+    dark,
+  })
+  for (const logo of [{ dark }, { light, dark: 'битый id' }, { light, alt: 'Школа' }]) {
+    expect(LearnCabinetSettingsUpdate.safeParse({ logo }).success).toBe(false)
+  }
+  expect(LearnCabinetSettingsUpdate.parse({ logo: null })).toEqual({ logo: null })
 })

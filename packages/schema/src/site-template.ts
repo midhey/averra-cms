@@ -3,7 +3,7 @@ import { CustomBlockDraft } from './custom-blocks'
 import { Footer } from './footer'
 import { Header } from './header'
 import { Uuid } from './id'
-import { LearnCabinetSettingsUpdate } from './learn/cabinet-settings'
+import { LearnCabinetSettings } from './learn/cabinet-settings'
 import { MailTemplateText } from './mail-templates'
 import { ExistingPageSlug, MAIN_PAGE_SLUG, PageContent, PageTitle } from './page'
 import { LearnReferenceSeo, LocalBusinessDetails, RobotsRules, SearchMarkup } from './search-markup'
@@ -27,7 +27,7 @@ export const TemplateSettings = SiteSettings.pick({
   redirects: true,
   cookies: true,
 }).extend({
-  ...LearnCabinetSettingsUpdate.shape,
+  ...LearnCabinetSettings.partial().shape,
   // Старый архив не должен сбросить эти поля, если на новой установке их уже заполнили.
   searchMarkup: SearchMarkup.optional(),
   localBusiness: LocalBusinessDetails.optional(),

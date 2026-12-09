@@ -428,6 +428,10 @@ export function mediaRoutes({ db, storage, images, maxBytes, log }: MediaDeps) {
             const message = 'Картинка используется в достижениях. Уберите её в настройках кабинета'
             return c.json(conflict(message, [{ path: 'achievements', message }]), 409)
           }
+          if (deleted === 'cabinet-logo') {
+            const message = 'Картинка используется как логотип. Уберите её в настройках кабинета'
+            return c.json(conflict(message, [{ path: 'logo', message }]), 409)
+          }
           if (deleted === 'course-cover') {
             const message =
               'Картинка используется как обложка курса. Уберите её в настройках курса и опубликуйте правки'

@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { Uuid } from '../id'
 import { LearnAchievementIcons, LearnAchievementSettings } from './achievements'
 
 export const learnCabinetHomeLimits = { note: 120, title: 200, subtitle: 500 } as const
@@ -19,13 +20,20 @@ export const LearnCabinetHome = z.strictObject({
 })
 export type LearnCabinetHome = z.infer<typeof LearnCabinetHome>
 
+export const LearnCabinetLogo = z
+  .strictObject({ light: Uuid(), dark: Uuid().optional() })
+  .meta({ title: 'Логотип кабинета' })
+
 export const LearnCabinetSettings = z.strictObject({
   achievementIcons: LearnAchievementIcons,
   achievements: LearnAchievementSettings.optional(),
   home: LearnCabinetHome.optional(),
+  logo: LearnCabinetLogo.optional(),
 })
 export type LearnCabinetSettings = z.infer<typeof LearnCabinetSettings>
 
-// Разные разделы можно сохранить независимо. Пустой объект сбрасывает настройки раздела.
-export const LearnCabinetSettingsUpdate = LearnCabinetSettings.partial()
+// Разные разделы сохраняются независимо. Для удаления логотипа передаётся null.
+export const LearnCabinetSettingsUpdate = LearnCabinetSettings.partial().extend({
+  logo: LearnCabinetLogo.nullable().optional(),
+})
 export type LearnCabinetSettingsUpdate = z.infer<typeof LearnCabinetSettingsUpdate>

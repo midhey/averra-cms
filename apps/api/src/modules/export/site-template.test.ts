@@ -3,6 +3,7 @@ import {
   defaultTheme,
   demoPage,
   Header,
+  LearnCabinetLogo,
   newSiteSettings,
   Organization,
   PageContent,
@@ -325,10 +326,12 @@ describe('шаблоны сайта', () => {
     expect(before.pages[0]?.content.blocks.length).toBe(demoPage.blocks.length)
   })
 
-  it('переносит свою награду и картинку, используемую только в достижениях', async () => {
+  it('переносит настройки и картинки своего достижения и логотипа кабинета', async () => {
     const source = await api.createSite('Школа')
     const image = await upload(source)
+    const logo = await upload(source)
     const settings = {
+      logo: { light: logo.id },
       achievements: {
         builtIn: { perfect: { disabled: true } },
         custom: [
@@ -347,15 +350,21 @@ describe('шаблоны сайта', () => {
     const bytes = await archive(source)
     const { template, files } = readTemplateArchive(bytes)
     expect(template.site.settings).toMatchObject(settings)
-    expect(template.media).toMatchObject([{ id: image.id }])
+    expect(template.media.map(({ id }) => id).sort()).toEqual([image.id, logo.id].sort())
     expect(files.get(`media/${image.id}/original.png`)).toBeTruthy()
+    expect(files.get(`media/${logo.id}/original.png`)).toBeTruthy()
 
     const target = await api.createSite()
-    expect(await restore(target, bytes)).toEqual({ pages: 1, media: 1 })
-    const [restored] = await api.db.select().from(media).where(eq(media.siteId, target))
+    expect(await restore(target, bytes)).toEqual({ pages: 1, media: 2 })
+    const restoredSite = await sitesRepo(api.db).find(target)
+    const storedLogo = LearnCabinetLogo.parse(restoredSite?.settings.logo)
+    const restoredImages = await api.db.select().from(media).where(eq(media.siteId, target))
+    const restoredLogo = restoredImages.find(({ id }) => id === storedLogo.light)
+    const restored = restoredImages.find(({ id }) => id !== restoredLogo?.id)
+    expect(restoredLogo?.id).toBeTruthy()
+    expect(restoredLogo?.id).not.toBe(logo.id)
     if (!restored) throw new Error('Не восстановлена картинка достижения')
     expect(restored.id).not.toBe(image.id)
-    const restoredSite = await sitesRepo(api.db).find(target)
     expect(restoredSite?.settings).toMatchObject({
       achievements: {
         builtIn: settings.achievements.builtIn,

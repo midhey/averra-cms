@@ -14,6 +14,7 @@ import {
 } from '@averra/schema'
 import { and, eq } from 'drizzle-orm'
 import { hc } from 'hono/client'
+import sharp from 'sharp'
 import { afterEach, describe, expect, it } from 'vitest'
 import {
   learnCourses,
@@ -624,6 +625,109 @@ describe('чтение Learn', () => {
       brand: { text: 'Школа', mark: 'Ш', logoUrl: null },
     })
     expect((await app.request(logoUrl)).status).toBe(404)
+  })
+
+  it('сохраняет SVG и PNG логотипа кабинета, выдаёт только выбранные картинки и сбрасывает логотип', async () => {
+    api = await createTestApi({ learnEnabled: true })
+    const { app, db, demoSiteId } = api
+    const other = await api.createSite('Другой сайт')
+    const { headers } = await api.loginAs('owner')
+    async function upload(siteId: string, file: File) {
+      const body = new FormData()
+      body.set('file', file)
+      const response = await app.request(`/api/sites/${siteId}/media`, {
+        method: 'POST',
+        headers,
+        body,
+      })
+      expect(response.status).toBe(201)
+      return ((await response.json()) as { id: string }).id
+    }
+    const svg = new File(
+      [
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20"><circle cx="10" cy="10" r="8"/></svg>',
+      ],
+      'logo.svg',
+      { type: 'image/svg+xml' },
+    )
+    const raster = sharp({
+      create: { width: 20, height: 20, channels: 3, background: '#333333' },
+    })
+    const png = new Uint8Array(await raster.clone().png().toBuffer())
+    const jpeg = new Uint8Array(await raster.jpeg().toBuffer())
+    const light = await upload(demoSiteId, svg)
+    const dark = await upload(demoSiteId, new File([png], 'logo.png', { type: 'image/png' }))
+    const legacy = await upload(demoSiteId, new File([jpeg], 'old.jpg', { type: 'image/jpeg' }))
+    const foreign = await upload(other, svg)
+    const logo = { light, dark }
+    const home = { title: 'Главная школы' }
+    const header = {
+      ...defaultHeader,
+      brand: 'imageText' as const,
+      logo: legacy,
+      logoText: 'Школа',
+    }
+    await db
+      .update(sites)
+      .set({ settings: { home }, headerPublished: header })
+      .where(eq(sites.id, demoSiteId))
+
+    const logoPath = (id: string) => `/api/learn/app/logo/${id}`
+    const path = adminSettings(demoSiteId)
+    const update = (logo: object | null) =>
+      app.request(path, {
+        method: 'PUT',
+        headers: { ...headers, 'content-type': 'application/json' },
+        body: JSON.stringify({ logo }),
+      })
+    const brand = async () =>
+      LearnCabinetTheme.parse(await (await app.request(publicTheme)).json()).brand
+    expect((await app.request(logoPath(light))).status).toBe(404)
+    const saved = await update(logo)
+    expect(saved.status).toBe(200)
+    expect(await saved.json()).toEqual({ achievementIcons: {}, home, logo })
+    expect(await brand()).toEqual({
+      logoUrl: logoPath(light),
+      inverseUrl: logoPath(dark),
+      imageOnly: true,
+      text: 'Демо: ремонт квартир',
+      mark: '',
+    })
+    const lightImage = await app.request(logoPath(light))
+    expect(lightImage.status).toBe(200)
+    expect(lightImage.headers.get('content-type')).toBe('image/svg+xml')
+    expect((await app.request(logoPath(dark))).status).toBe(200)
+    expect((await app.request(logoPath(legacy))).status).toBe(200)
+    expect((await app.request(logoPath(foreign))).status).toBe(404)
+
+    const invalid = await update({ light: legacy, dark: foreign })
+    expect(invalid.status).toBe(409)
+    expect(await invalid.json()).toMatchObject({
+      error: {
+        issues: [
+          { path: 'logo.light', message: 'Для логотипа кабинета выберите SVG или PNG' },
+          { path: 'logo.dark', message: 'Картинки нет в медиатеке сайта: выберите другую' },
+        ],
+      },
+    })
+    const remove = () =>
+      app.request(`/api/sites/${demoSiteId}/media/${dark}`, { method: 'DELETE', headers })
+    expect((await remove()).status).toBe(409)
+    expect((await update({ light })).status).toBe(200)
+    expect(await brand()).toMatchObject({ logoUrl: logoPath(light), inverseUrl: null })
+    expect((await app.request(logoPath(dark))).status).toBe(404)
+    expect((await remove()).status).toBe(204)
+    expect(await (await update(null)).json()).toEqual({ achievementIcons: {}, home })
+    expect((await app.request(logoPath(light))).status).toBe(404)
+    await db
+      .update(sites)
+      .set({ settings: { home, logo: { light: 'битый id' } } })
+      .where(eq(sites.id, demoSiteId))
+    expect(await (await app.request(path, { headers })).json()).toEqual({
+      achievementIcons: {},
+      home,
+    })
+    expect(await brand()).toEqual({ logoUrl: logoPath(legacy), text: 'Школа', mark: '' })
   })
 
   it('передаёт кабинету росчерк и главную кнопку опубликованной шапки', async () => {

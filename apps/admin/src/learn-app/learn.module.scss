@@ -161,6 +161,16 @@
   object-fit: contain;
 }
 
+.brandImageOnly {
+  inline-size: auto;
+  max-inline-size: min(15rem, 55vw);
+  block-size: 2.5rem;
+
+  @include ui.breakpoint-down(medium) {
+    block-size: 2rem;
+  }
+}
+
 .brandName {
   display: -webkit-box;
   overflow: hidden;

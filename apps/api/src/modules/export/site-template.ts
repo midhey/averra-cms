@@ -37,7 +37,7 @@ import { readDefinition, storedParts } from '../custom-blocks/repo'
 import { cssMediaIds } from '../custom-blocks/service'
 import { draftFooter, publishedFooter } from '../footer/read'
 import { draftHeader, publishedHeader } from '../header/read'
-import { achievementMediaIssues, readLearnCabinetSettings } from '../learn/settings'
+import { cabinetMediaIssues, cabinetMediaRefs, readLearnCabinetSettings } from '../learn/settings'
 import { contentMediaIssues } from '../media/refs'
 import { createMediaPreparer, displayName } from '../media/routes'
 import { readStoredSettings } from '../settings/read'
@@ -58,7 +58,7 @@ function usedMedia(template: SiteTemplate) {
     ...headerMediaIds(template.site.header),
     ...footerMediaIds(template.site.footer),
     ...[template.site.settings.icon, template.site.settings.ogImage].filter((id) => id !== null),
-    ...collectMediaRefs(template.site.settings.achievements).map(({ mediaId }) => mediaId),
+    ...cabinetMediaRefs(template.site.settings).map(({ mediaId }) => mediaId),
     ...template.customBlocks.flatMap(({ definition }) => [
       ...cssMediaIds(definition.css),
       ...collectMediaRefs(definition.example).map((ref) => ref.mediaId),
@@ -449,12 +449,9 @@ export async function importTemplate({
     prepared.push({ item, upload, size: upload.size ?? data.length, id: crypto.randomUUID() })
   }
   const types = new Map(prepared.map(({ item, upload }) => [item.id, upload.mimeType]))
-  const badgeIssues = achievementMediaIssues(
-    collectMediaRefs(template.site.settings.achievements),
-    types,
-  )
-  if (badgeIssues.length)
-    throw new TemplateError(badgeIssues.map(({ message }) => message).join('. '))
+  const cabinetIssues = cabinetMediaIssues(cabinetMediaRefs(template.site.settings), types)
+  if (cabinetIssues.length)
+    throw new TemplateError(cabinetIssues.map(({ message }) => message).join('. '))
   for (const page of template.pages) {
     const issues = contentMediaIssues(types, page.content)
     if (issues.length)
@@ -627,10 +624,11 @@ export async function importTemplate({
 }
 
 function templateCabinetSettings(stored: Record<string, unknown>) {
-  const { achievementIcons, achievements, home } = readLearnCabinetSettings(stored)
+  const { achievementIcons, achievements, home, logo } = readLearnCabinetSettings(stored)
   return {
     ...(Object.keys(achievementIcons).length > 0 && { achievementIcons }),
     ...(achievements && { achievements }),
     ...(home && { home }),
+    ...(logo && { logo }),
   }
 }

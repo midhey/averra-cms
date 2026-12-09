@@ -9,7 +9,7 @@ import { LearnCourseOutline, LearnLessonContent } from './course'
 import { LearnPlacementBank } from './placement'
 
 export const LearnCabinetTheme = z.object({
-  ...LearnCabinetSettingsUpdate.omit({ achievements: true }).shape,
+  ...LearnCabinetSettingsUpdate.omit({ achievements: true, logo: true }).shape,
   achievements: z
     .array(LearnCabinetAchievement)
     .max(learnAchievements.length + learnAchievementLimits.custom)
@@ -21,6 +21,8 @@ export const LearnCabinetTheme = z.object({
       text: z.string(),
       mark: z.string(),
       logoUrl: z.string().nullable(),
+      imageOnly: z.boolean().optional(),
+      inverseUrl: z.string().nullable().optional(),
       flourish: z.object({ highlight: z.string() }).optional(),
     })
     .optional(),

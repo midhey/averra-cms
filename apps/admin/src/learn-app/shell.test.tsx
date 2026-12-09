@@ -129,6 +129,35 @@ it(
   cabinetTestTimeout,
 )
 
+it.each([null, '/api/learn/app/logo/dark'])(
+  'в шапке только картинка, подвал использует свой логотип %s или название',
+  async (inverseUrl) => {
+    const name = 'Языковая школа'
+    const logoUrl = '/api/learn/app/logo/light'
+    const footer = await renderCabinet({
+      name,
+      theme: defaultTheme,
+      brand: { text: name, mark: '', imageOnly: true, logoUrl, inverseUrl },
+    })
+    const banner = screen.getAllByRole('banner')[0]
+    if (!banner) throw new Error('Шапка кабинета не найдена')
+    const headerBrand = within(banner).getByRole('link', { name })
+    expect(headerBrand.getAttribute('href')).toBe('/learn.html/')
+    expect(within(headerBrand).getByRole('img', { name }).getAttribute('src')).toBe(logoUrl)
+    expect(headerBrand.textContent).toBe('')
+
+    const footerBrand = within(footer).getByRole('link', { name })
+    if (inverseUrl) {
+      expect(within(footerBrand).getByRole('img', { name }).getAttribute('src')).toBe(inverseUrl)
+      expect(footerBrand.textContent).toBe('')
+    } else {
+      expect(within(footerBrand).queryByRole('img')).toBeNull()
+      expect(footerBrand.textContent).toBe(name)
+    }
+  },
+  cabinetTestTimeout,
+)
+
 it(
   'в словаре слово удаляется сразу, фокус уходит на соседнее, «Вернуть» возвращает; фильтры сужают список',
   async () => {

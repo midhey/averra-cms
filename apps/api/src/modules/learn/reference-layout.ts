@@ -53,6 +53,11 @@ export function referenceBreadcrumbs(crumbs: Breadcrumb[]) {
 function brand(site: LearnCabinetTheme, href: string, size = 'medium', tone = 'default') {
   const text = site.brand?.text ?? site.name
   const flourish = site.brand?.flourish
+  if (site.brand?.imageOnly) {
+    const src = tone === 'inverse' ? site.brand.inverseUrl : site.brand.logoUrl
+    if (src)
+      return html`<a class="brand" href="${href}"><img src="${src}" alt="${text}" data-image-only data-size="${size}" /></a>`
+  }
   if (flourish) {
     const highlight = flourish.highlight
     const at = highlight ? text.indexOf(highlight) : -1
@@ -146,7 +151,7 @@ function footer({ site, appUrl }: ReferenceLayout) {
   return html`<footer class="site-footer">
     <div class="container footer-main">
       <div>
-        ${site.brand?.flourish ? brand(site, appUrl, 'small', 'inverse') : html`<p class="brand-name">${site.brand?.text ?? name}</p>`}
+        ${site.brand?.flourish || site.brand?.inverseUrl ? brand(site, appUrl, 'small', 'inverse') : html`<p class="brand-name">${site.brand?.text ?? name}</p>`}
         ${contacts?.address ? html`<address>${contacts.address}</address>` : ''}
       </div>
       ${contactIcons(contacts)}

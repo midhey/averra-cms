@@ -32,8 +32,10 @@ if (import.meta.env.PROD && 'serviceWorker' in navigator) {
       // Сценарий из head и запросы при первом открытии могли уйти до установки worker.
       const publicRequest = { credentials: 'omit' } as const
       void fetch(themeScriptUrl, publicRequest).catch(() => {})
-      const logo = queryClient.getQueryData(learnQueries.theme.queryKey)?.brand?.logoUrl
-      if (logo) void fetch(logo, publicRequest).catch(() => {})
+      const brand = queryClient.getQueryData(learnQueries.theme.queryKey)?.brand
+      for (const logo of new Set([brand?.logoUrl, brand?.inverseUrl])) {
+        if (logo) void fetch(logo, publicRequest).catch(() => {})
+      }
       void queryClient.refetchQueries({ type: 'all' })
     },
     hasUnsavedWork: () => Boolean(document.querySelector('[data-learn-reload-deferred]')),

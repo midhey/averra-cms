@@ -92,15 +92,22 @@ export function learnAppRoutes(
     .get('/logo/:mediaId', validate('param', LearnLogoParams), async (c) => {
       const { mediaId } = c.req.valid('param')
       const site = await sites.installationSite()
-      // У кабинета отдельный домен. Через него нужен только выбранный логотип сайта установки.
-      if (!site || (await learnSiteBrand(db, site)).logo !== mediaId)
-        return c.json(notFound('Логотип не найден'), 404)
+      const missing = notFound('Логотип не найден')
+      if (!site) return c.json(missing, 404)
+      const { logo, cabinet } = await learnSiteBrand(db, site)
+      if (mediaId !== logo && mediaId !== cabinet.logo?.light && mediaId !== cabinet.logo?.dark)
+        return c.json(missing, 404)
       const found = await media.findFiles(mediaId)
       const variant =
         found?.variants.find(({ format }) => format === 'svg' || format === 'webp') ??
         found?.variants[0]
-      if (!found || found.siteId !== site.id || !variant)
-        return c.json(notFound('Логотип не найден'), 404)
+      if (
+        !found ||
+        found.siteId !== site.id ||
+        !variant ||
+        (mediaId !== logo && !learnAchievementMediaTypes.some((type) => type === found.mimeType))
+      )
+        return c.json(missing, 404)
       return mediaVariantResponse(c, storage, found, variant, 'no-cache')
     })
     .get('/achievement-image/:mediaId', validate('param', LearnMediaParams), async (c) => {
@@ -234,7 +241,7 @@ export function learnAdminRoutes(db: Db, appUrl?: string) {
         )
         if (!saved) return c.json(notFound('Сайт не найден'), 404)
         if (saved.issues)
-          return c.json(conflict('Проверьте картинки достижений', saved.issues), 409)
+          return c.json(conflict('Проверьте картинки в настройках кабинета', saved.issues), 409)
         return c.json(saved.settings, 200)
       },
     )

@@ -21,8 +21,11 @@ import { learnPolicyUrl } from './student-routes'
 
 type Site = typeof sites.$inferSelect
 
+const logoPath = (mediaId: string) => `/api/learn/app/logo/${mediaId}`
+
 export async function learnSiteBrand(db: Db, site: Site) {
   const settings = readStoredSettings(site.settings)
+  const cabinet = readLearnCabinetSettings(site.settings)
   const main = await sitesRepo(db).findPage(site.id, MAIN_PAGE_SLUG)
   const header = publishedHeader(site)
   const logo =
@@ -34,12 +37,23 @@ export async function learnSiteBrand(db: Db, site: Site) {
     main,
     logo,
     header,
-    brand: {
-      logoUrl: logo ? `/api/learn/app/logo/${logo}` : null,
-      text: (header && header.brand !== 'image' && header.logoText) || site.name,
-      mark: header?.brand === 'text' ? header.logoMark : '',
-      ...(header?.brand === 'textFlourish' && { flourish: { highlight: header.logoHighlight } }),
-    },
+    cabinet,
+    brand: cabinet.logo
+      ? {
+          logoUrl: logoPath(cabinet.logo.light),
+          inverseUrl: cabinet.logo.dark ? logoPath(cabinet.logo.dark) : null,
+          imageOnly: true,
+          text: site.name,
+          mark: '',
+        }
+      : {
+          logoUrl: logo ? logoPath(logo) : null,
+          text: (header && header.brand !== 'image' && header.logoText) || site.name,
+          mark: header?.brand === 'text' ? header.logoMark : '',
+          ...(header?.brand === 'textFlourish' && {
+            flourish: { highlight: header.logoHighlight },
+          }),
+        },
   }
 }
 
@@ -50,8 +64,7 @@ export async function publicLearnTheme(
   accountsEnabled = false,
   salesEnabled = false,
 ) {
-  const { settings, main, brand, header } = await learnSiteBrand(db, site)
-  const cabinet = readLearnCabinetSettings(site.settings)
+  const { settings, main, brand, header, cabinet } = await learnSiteBrand(db, site)
   const { phone, email, address, socials } = footerContacts(settings.organization)
   const url = effectiveSiteUrl(settings, siteUrl)
   const button = header?.button

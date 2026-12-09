@@ -3,6 +3,7 @@ import {
   LearnAchievementIcons,
   LearnAchievementSettings,
   LearnCabinetHome,
+  LearnCabinetLogo,
   type LearnCabinetSettings,
   type LearnCabinetSettingsUpdate,
   learnAchievementMediaTypes,
@@ -15,15 +16,26 @@ import { mediaTypesForSite } from '../media/repo'
 export function readLearnCabinetSettings(settings: Record<string, unknown>): LearnCabinetSettings {
   const home = LearnCabinetHome.safeParse(settings.home).data
   const achievements = LearnAchievementSettings.safeParse(settings.achievements).data
+  const logo = LearnCabinetLogo.safeParse(settings.logo).data
   return {
     achievementIcons: LearnAchievementIcons.safeParse(settings.achievementIcons).data ?? {},
     ...(achievements && { achievements }),
     ...(home && { home }),
+    ...(logo && { logo }),
   }
 }
 
-export function achievementMediaIssues(
-  refs: ReturnType<typeof collectMediaRefs>,
+export function cabinetMediaRefs(input: Pick<LearnCabinetSettingsUpdate, 'achievements' | 'logo'>) {
+  const refs = collectMediaRefs(input.achievements, ['achievements'])
+  if (input.logo) {
+    refs.push({ mediaId: input.logo.light, path: ['logo', 'light'] })
+    if (input.logo.dark) refs.push({ mediaId: input.logo.dark, path: ['logo', 'dark'] })
+  }
+  return refs
+}
+
+export function cabinetMediaIssues(
+  refs: ReturnType<typeof cabinetMediaRefs>,
   types: ReadonlyMap<string, string>,
 ) {
   return refs.flatMap(({ mediaId, path }) => {
@@ -32,7 +44,9 @@ export function achievementMediaIssues(
       ? 'Картинки нет в медиатеке сайта: выберите другую'
       : learnAchievementMediaTypes.some((allowed) => type === allowed)
         ? undefined
-        : 'Для достижения выберите SVG или PNG'
+        : path[0] === 'logo'
+          ? 'Для логотипа кабинета выберите SVG или PNG'
+          : 'Для достижения выберите SVG или PNG'
     return message ? [{ path: path.join('.'), message }] : []
   })
 }
@@ -50,15 +64,18 @@ export async function saveLearnCabinetSettings(
       .where(eq(sites.id, siteId))
       .for('update')
     if (!site) return undefined
-    const refs = collectMediaRefs(input.achievements, ['achievements'])
+    const refs = cabinetMediaRefs(input)
     const types = await mediaTypesForSite(
       tx,
       siteId,
       refs.map(({ mediaId }) => mediaId),
     )
-    const issues = achievementMediaIssues(refs, types)
+    const issues = cabinetMediaIssues(refs, types)
     if (issues.length) return { issues }
-    const settings = { ...site.settings, ...input }
+    const { logo, ...update } = input
+    const settings: Record<string, unknown> = { ...site.settings, ...update }
+    if (logo === null) delete settings.logo
+    if (logo) settings.logo = logo
     await tx.update(sites).set({ settings }).where(eq(sites.id, siteId))
     return { settings: readLearnCabinetSettings(settings) }
   })

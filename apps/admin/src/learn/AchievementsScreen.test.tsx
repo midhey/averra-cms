@@ -3,6 +3,7 @@ import { defaultTheme, LearnCabinetSettings, LearnCabinetSettingsUpdate } from '
 import { cleanup, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, expect, it, vi } from 'vitest'
+import type { MediaItem } from '../media/media-format'
 import { renderWithRouter } from '../test/render-with-router'
 import { AchievementsScreen } from './AchievementsScreen'
 
@@ -14,13 +15,14 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
-function mockSettings(initial: LearnCabinetSettings) {
+function mockSettings(initial: LearnCabinetSettings, items: MediaItem[] = []) {
   let saved = initial
   const writes: LearnCabinetSettingsUpdate[] = []
   vi.stubGlobal('fetch', async (input: string | URL, init?: RequestInit) => {
     const path = new URL(input, window.location.origin).pathname
     if (path === `/api/sites/${siteId}`)
       return Response.json({ name: 'Школа', theme: defaultTheme })
+    if (path === `/api/sites/${siteId}/media`) return Response.json({ items, maxBytes: 10_000_000 })
     if (path === `/api/sites/${siteId}/learn/courses`)
       return Response.json([
         {
@@ -36,7 +38,8 @@ function mockSettings(initial: LearnCabinetSettings) {
     expect(path).toBe(`/api/sites/${siteId}/learn/settings`)
     if (init?.method === 'PUT') {
       const update = LearnCabinetSettingsUpdate.parse(JSON.parse(String(init.body)))
-      saved = LearnCabinetSettings.parse({ ...saved, ...update })
+      const merged = { ...saved, ...update }
+      saved = LearnCabinetSettings.parse({ ...merged, logo: merged.logo ?? undefined })
       writes.push(update)
     }
     return Response.json(saved)
@@ -133,4 +136,61 @@ it('предпросмотр показывает курс, маркер и ст
   await screen.findByText('Настройки сохранены')
   expect(writes[1]).toEqual({ home: { style: 'plain' } })
   expect(section.getByRole('heading', { name: 'Фотография' })).toBeTruthy()
+})
+
+it('выбирает картинки логотипа обоих вариантов и сохраняет только логотип', async () => {
+  const light = '1915b9ef-ae2c-4f67-8234-fc6d04797516'
+  const dark = 'd42f3e2e-5ab6-4b2b-a5cc-7efba011ff26'
+  const images = [
+    [light, 'light.svg', 'image/svg+xml'],
+    [dark, 'dark.png', 'image/png'],
+    [siteId, 'photo.jpg', 'image/jpeg'],
+  ] as const
+  const items: MediaItem[] = images.map(([id, originalName, mimeType]) => ({
+    id,
+    originalName,
+    mimeType,
+    width: 240,
+    height: 80,
+    size: 2048,
+    createdAt: '2026-11-28T10:00:00.000Z',
+    variants: [],
+    author: null,
+    usage: [],
+  }))
+  const writes = mockSettings(
+    { achievementIcons: { perfect: 'heart' }, home: { style: 'plain' } },
+    items,
+  )
+  const user = userEvent.setup()
+  await renderWithRouter(<AchievementsScreen />)
+  const section = within(await screen.findByRole('region', { name: 'Логотип кабинета' }))
+  const header = within(section.getByRole('group', { name: 'Для шапки' }))
+  const footer = within(section.getByRole('group', { name: 'Для тёмного подвала (необязательно)' }))
+  const save = screen.getByRole<HTMLButtonElement>('button', { name: 'Сохранить' })
+  expect(footer.queryByRole('button', { name: 'Выбрать картинку' })).toBeNull()
+
+  await user.click(header.getByRole('button', { name: 'Выбрать картинку' }))
+  const library = within(await screen.findByRole('dialog'))
+  expect(library.queryByRole('button', { name: /^Выбрать «photo.jpg»/ })).toBeNull()
+  await user.click(await library.findByRole('button', { name: /^Выбрать «light.svg»/ }))
+  await user.click(footer.getByRole('button', { name: 'Выбрать картинку' }))
+  await user.click(
+    within(await screen.findByRole('dialog')).getByRole('button', { name: /^Выбрать «dark.png»/ }),
+  )
+  expect(writes).toHaveLength(0)
+  await user.click(save)
+  await screen.findByText('Настройки сохранены')
+  expect(writes).toEqual([{ logo: { light, dark } }])
+  expect(save.disabled).toBe(true)
+
+  await user.click(footer.getByRole('button', { name: 'Убрать картинку' }))
+  await user.click(save)
+  await screen.findByText('Настройки сохранены')
+  expect(writes[1]).toEqual({ logo: { light } })
+
+  await user.click(header.getByRole('button', { name: 'Убрать картинку' }))
+  await user.click(save)
+  await screen.findByText('Настройки сохранены')
+  expect(writes[2]).toEqual({ logo: null })
 })

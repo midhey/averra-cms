@@ -3,10 +3,12 @@ import {
   LearnCabinetHome,
   type LearnCabinetSettings,
   type LearnCabinetSettingsUpdate,
+  learnAchievementMediaTypes,
 } from '@averra/schema'
 import { useMutation, useQuery, useQueryClient, useSuspenseQuery } from '@tanstack/react-query'
 import { useState } from 'react'
 import { stableJson } from '../editor/draft-state'
+import { MediaPickField } from '../media/MediaPickField'
 import { queryKeys, siteQuery } from '../queries'
 import { Button } from '../ui/Button'
 import { Card } from '../ui/Card'
@@ -16,7 +18,7 @@ import { usePageTitle } from '../ui/use-page-title'
 import { useSiteId } from '../use-site'
 import { AchievementSettingsFields } from './AchievementSettingsFields'
 import styles from './AchievementsScreen.module.scss'
-import { LearnWriteError, useLearnUnsaved } from './authoring-ui'
+import { issueAt, LearnWriteError, useLearnUnsaved } from './authoring-ui'
 import { CabinetHomeFields } from './CabinetHomeFields'
 import { coursesQuery, learnSettingsQuery, saveLearnSettings } from './learn-api'
 
@@ -34,10 +36,12 @@ export function AchievementsScreen() {
   const [draft, setDraft] =
     useState<Pick<LearnCabinetSettings, 'achievementIcons' | 'achievements'>>()
   const [homeDraft, setHomeDraft] = useState<LearnCabinetHome>()
+  const [logoDraft, setLogoDraft] = useState<LearnCabinetSettingsUpdate['logo']>()
   const icons = draft?.achievementIcons ?? saved.achievementIcons
   const savedAchievements = saved.achievements ?? emptyAchievements
   const achievements = draft?.achievements ?? savedAchievements
   const home = homeDraft ?? saved.home ?? {}
+  const logo = logoDraft === undefined ? saved.logo : logoDraft
   const parsedHome = LearnCabinetHome.safeParse(home)
   const parsedAchievements = LearnAchievementSettings.safeParse(achievements)
   const iconsChanged = stableJson(icons) !== stableJson(saved.achievementIcons)
@@ -47,7 +51,8 @@ export function AchievementsScreen() {
   const homeChanged =
     !parsedHome.success || stableJson(parsedHome.data) !== stableJson(saved.home ?? {})
   const valid = parsedHome.success && parsedAchievements.success
-  const changed = iconsChanged || achievementsChanged || homeChanged
+  const logoChanged = stableJson(logo ?? null) !== stableJson(saved.logo ?? null)
+  const changed = iconsChanged || achievementsChanged || homeChanged || logoChanged
   useLearnUnsaved(changed)
   const save = useMutation({
     mutationFn: (input: LearnCabinetSettingsUpdate) => saveLearnSettings(siteId, input),
@@ -56,7 +61,8 @@ export function AchievementsScreen() {
       queryClient.setQueryData(query.queryKey, settings)
       setDraft(undefined)
       setHomeDraft(undefined)
-      if (update.achievements)
+      setLogoDraft(undefined)
+      if (update.achievements || update.logo !== undefined)
         await queryClient.invalidateQueries({ queryKey: queryKeys.media(siteId) })
     },
   })
@@ -73,6 +79,7 @@ export function AchievementsScreen() {
               ...(iconsChanged && { achievementIcons: icons }),
               ...(achievementsChanged && { achievements: parsedAchievements.data }),
               ...(homeChanged && { home: parsedHome.data }),
+              ...(logoChanged && { logo: logo ?? null }),
             })
           }
         }}
@@ -94,6 +101,42 @@ export function AchievementsScreen() {
               save.reset()
             }}
           />
+        </Section>
+        <Section
+          title="Логотип кабинета"
+          description="SVG или PNG. Если логотип кабинета не выбран, используется логотип из шапки сайта."
+          card
+        >
+          <div className={styles.fields}>
+            <MediaPickField
+              siteId={siteId}
+              label="Для шапки"
+              name="logo.light"
+              value={logo?.light ?? null}
+              mimeTypes={learnAchievementMediaTypes}
+              disabled={save.isPending}
+              error={issueAt(save.error, 'logo.light')}
+              onChange={(light) => {
+                setLogoDraft(light ? { ...logo, light } : null)
+                save.reset()
+              }}
+            />
+            <MediaPickField
+              siteId={siteId}
+              label="Для тёмного подвала (необязательно)"
+              name="logo.dark"
+              hint="Сначала выберите логотип для шапки. Без картинки в подвале будет название сайта."
+              value={logo?.dark ?? null}
+              mimeTypes={learnAchievementMediaTypes}
+              disabled={save.isPending || !logo}
+              error={issueAt(save.error, 'logo.dark')}
+              onChange={(dark) => {
+                if (!logo) return
+                setLogoDraft({ light: logo.light, ...(dark && { dark }) })
+                save.reset()
+              }}
+            />
+          </div>
         </Section>
         <AchievementSettingsFields
           siteId={siteId}

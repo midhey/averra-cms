@@ -22,10 +22,10 @@ export function LearnBrand({
   small?: boolean
   inverse?: boolean
 }) {
-  const [failed, setFailed] = useState(false)
+  const [failedUrl, setFailedUrl] = useState<string>()
   const { brand } = site
   const text = brand?.text ?? site.name
-  if (brand?.flourish) {
+  if (brand?.flourish && !brand.imageOnly) {
     return (
       <LogoText
         text={text}
@@ -36,17 +36,19 @@ export function LearnBrand({
       />
     )
   }
+  const url = brand?.imageOnly && inverse ? brand.inverseUrl : brand?.logoUrl
+  const image = url && url !== failedUrl ? url : undefined
   return (
     <LearnLink to="/" className={styles.brand} aria-label={text}>
-      {brand?.logoUrl && !failed && (
+      {image && (
         <img
-          className={styles.brandImage}
-          src={brand.logoUrl}
-          alt=""
-          onError={() => setFailed(true)}
+          className={cx(styles.brandImage, brand?.imageOnly && styles.brandImageOnly)}
+          src={image}
+          alt={brand?.imageOnly ? text : ''}
+          onError={() => setFailedUrl(image)}
         />
       )}
-      <span className={styles.brandName}>{text}</span>
+      {(!brand?.imageOnly || !image) && <span className={styles.brandName}>{text}</span>}
     </LearnLink>
   )
 }

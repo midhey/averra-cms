@@ -78,6 +78,8 @@ svg { flex: none }
   white-space: nowrap;
 }
 .brand img { max-inline-size: 4.5rem; block-size: 2.25rem; object-fit: contain }
+.brand img[data-image-only] { inline-size: auto; max-inline-size: min(15rem, 55vw); block-size: 2.5rem }
+.brand img[data-image-only][data-size=small] { block-size: 2rem }
 .cabinet-nav { flex: 1; gap: var(--space-1) }
 .cabinet-nav a {
   display: inline-flex;
