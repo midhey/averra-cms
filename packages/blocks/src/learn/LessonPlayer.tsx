@@ -112,6 +112,10 @@ function LessonInstance({
   const [focus, setFocus] = useState<{ id: string; fallback?: string }>()
   const mobileToc = useRef<HTMLDetailsElement>(null)
   const anchorScroll = useRef<number>(undefined)
+  // Ученик сам прокрутил страницу после перехода по оглавлению. Без этого сдвиг прокрутки от
+  // сворачивания оглавления (страница стала короче) выглядел бы как прокрутка и уводил на
+  // последнюю часть
+  const userScrolled = useRef(false)
   const parts = useMemo(() => lessonParts(lesson.blocks), [lesson.blocks])
   const [position, setPosition] = useState(() => ({
     id: parts[0]?.id,
@@ -164,6 +168,10 @@ function LessonInstance({
       }
       // У конца страницы якорь может не дойти до верхней полосы. Оставляем выбранную часть
       // текущей, пока ученик снова не прокрутит страницу.
+      if (anchorScroll.current !== undefined && !userScrolled.current) {
+        anchorScroll.current = window.scrollY
+        return
+      }
       if (anchorScroll.current === window.scrollY) return
       anchorScroll.current = undefined
       // Отступ цели учитывает высоту закреплённого оглавления на узком экране.
@@ -178,8 +186,18 @@ function LessonInstance({
         : sections.findLast(({ node }) => node.getBoundingClientRect().top <= edge)
       selectPart(active?.id ?? firstId)
     }
+    function onIntent(event: Event) {
+      // Перетаскивание полосы прокрутки приходит нажатием на сам корень документа
+      if (event.type === 'pointerdown' && event.target !== document.documentElement) return
+      userScrolled.current = true
+    }
+    const intents = ['wheel', 'touchmove', 'keydown', 'pointerdown'] as const
+    for (const type of intents) window.addEventListener(type, onIntent, { passive: true })
     window.addEventListener('scroll', onScroll, { passive: true })
-    return () => window.removeEventListener('scroll', onScroll)
+    return () => {
+      for (const type of intents) window.removeEventListener(type, onIntent)
+      window.removeEventListener('scroll', onScroll)
+    }
   }, [framed, parts, prefix, practicing, selectPart, showToc, ui])
 
   useEffect(() => {
@@ -196,6 +214,7 @@ function LessonInstance({
       available.focus({ preventScroll: true })
       available.scrollIntoView?.({ block: 'start' })
       anchorScroll.current = window.scrollY
+      userScrolled.current = false
     } else available.focus()
   }, [focus, framed])
 

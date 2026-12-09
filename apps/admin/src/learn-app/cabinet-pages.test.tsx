@@ -10,7 +10,7 @@ import {
 } from '@averra/schema'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { createMemoryHistory, createRouter, RouterProvider } from '@tanstack/react-router'
-import { cleanup, render, screen, within } from '@testing-library/react'
+import { act, cleanup, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, expect, it, vi } from 'vitest'
 import { cardKey, newCard } from './srs'
@@ -172,6 +172,29 @@ it('показывает названия и задания опубликова
   ).toBe(true)
   await user.click(controls.getByRole('button', { name: 'Назад' }))
   expect(screen.getByRole('region', { name: 'Правило' })).toBe(document.activeElement)
+  // Страница стала короче (свернулось оглавление) и браузер сам сдвинул прокрутку к концу: это не
+  // прокрутка ученика, шаг остаётся. Колесо — уже прокрутка ученика, и у конца выбирается последний
+  const root = document.documentElement
+  Object.defineProperty(root, 'scrollHeight', {
+    configurable: true,
+    value: window.innerHeight + 400,
+  })
+  Object.defineProperty(window, 'scrollY', { configurable: true, value: 400 })
+  try {
+    act(() => {
+      window.dispatchEvent(new Event('scroll'))
+    })
+    expect(screen.getByText('шаг 1 из 2')).toBeTruthy()
+    act(() => {
+      window.dispatchEvent(new WheelEvent('wheel', { deltaY: 40 }))
+      Object.defineProperty(window, 'scrollY', { configurable: true, value: 410 })
+      window.dispatchEvent(new Event('scroll'))
+    })
+    expect(screen.getByText('шаг 2 из 2')).toBeTruthy()
+  } finally {
+    Object.defineProperty(window, 'scrollY', { configurable: true, value: 0 })
+    Reflect.deleteProperty(root, 'scrollHeight')
+  }
   await user.click(screen.getByRole('link', { name: 'Закрыть урок' }))
   await user.click(await screen.findByRole('link', { name: 'Прогресс' }))
   expect(await screen.findByText(/XP — очки за занятия/)).toBeTruthy()
