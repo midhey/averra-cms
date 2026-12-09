@@ -23,12 +23,16 @@ async function checkHome(page: Page, info: TestInfo, variant: 'guest' | 'student
     await page.setViewportSize({ width, height: width === 375 ? 812 : 960 })
     await expect(title).toBeVisible()
     const mobile = width === 375
-    const cards = await courses.getByRole('article').evaluateAll((items) =>
-      items.map((item) => {
-        const { x, y, width } = item.getBoundingClientRect()
-        return { x, y, width }
-      }),
-    )
+    // Раскладка без учёта наклона карточек (макет поворачивает их на доли градуса)
+    const cards = await courses
+      .getByRole('article')
+      .evaluateAll((items) =>
+        items.map((item) =>
+          item instanceof HTMLElement
+            ? { x: item.offsetLeft, y: item.offsetTop, width: item.offsetWidth }
+            : { x: 0, y: 0, width: 0 },
+        ),
+      )
     expect(cards.length).toBeGreaterThanOrEqual(3)
     const first = cards[0]
     if (!first) throw new Error('Не видны карточки курсов')
@@ -261,15 +265,22 @@ test('на телефоне курсы занимают строку, а дли�
   await expect(cards).toHaveCount(2)
   const first = cards.nth(0)
   const second = cards.nth(1)
-  const wide = await first.boundingBox()
-  const narrow = await second.boundingBox()
+  // Положение без учёта наклона карточек
+  const layout = (card: typeof first) =>
+    card.evaluate((item) =>
+      item instanceof HTMLElement
+        ? { y: item.offsetTop, width: item.offsetWidth, height: item.offsetHeight }
+        : null,
+    )
+  const wide = await layout(first)
+  const narrow = await layout(second)
   if (!wide || !narrow) throw new Error('Не видны две карточки курсов')
   expect(wide.y).toBe(narrow.y)
   expect(wide.width).toBeGreaterThan(narrow.width)
 
   await page.setViewportSize({ width: 375, height: 812 })
-  const above = await first.boundingBox()
-  const below = await second.boundingBox()
+  const above = await layout(first)
+  const below = await layout(second)
   if (!above || !below) throw new Error('Не видны карточки на телефоне')
   expect(above.width).toBeCloseTo(below.width, 0)
   expect(below.y).toBeGreaterThan(above.y + above.height)

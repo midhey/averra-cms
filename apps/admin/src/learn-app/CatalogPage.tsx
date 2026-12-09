@@ -175,11 +175,10 @@ export function CatalogPage() {
                     to="/courses/$slug/test"
                     params={{ slug: placement.slug }}
                     className={styles.testLink}
+                    aria-label="Пройти тест"
                   >
                     <span className={styles.wideText}>Пройти тест</span>
-                    <span className={styles.narrowText} aria-hidden="true">
-                      Тест
-                    </span>{' '}
+                    <span className={styles.narrowText}>Тест</span>{' '}
                     <span aria-hidden="true">→</span>
                   </LearnLink>
                 </section>

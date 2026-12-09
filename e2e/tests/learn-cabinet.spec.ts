@@ -202,12 +202,13 @@ for (const program of programs) {
         expect(priceBox?.y).toBeLessThan(payBox?.y ?? 0)
         await capture(page, info, `${program.slug}-purchase`, width)
 
+        // «Мои курсы» — начатые и купленные (макет): курс с бесплатными уроками, который ещё не
+        // начат, остаётся в общем каталоге со своей меткой
         await page.goto('/learn.html/courses')
-        const personal = myCourses.getByRole('article', { name: program.title })
-        await expect(personal.getByText('Не начат')).toBeVisible()
-        await expect(personal.getByRole('link', { name: 'Начать' })).toBeVisible()
-        await expect(personal.getByRole('list', { name: /прогресс в курсе/i })).toBeVisible()
-        await expect(page.getByRole('complementary', { name: 'Сегодня' })).toBeVisible()
+        await expect(myCourses.getByRole('article', { name: program.title })).toHaveCount(0)
+        await expect(
+          catalog.getByRole('article', { name: program.title }).getByText(/бесплатно/i),
+        ).toBeVisible()
         await capture(page, info, `${program.slug}-my-courses`, width)
 
         await page.goto(courseUrl)

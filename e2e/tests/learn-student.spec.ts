@@ -229,7 +229,8 @@ test('прогресс ученика виден на втором устрой�
     const second = await device.newPage()
     const secondCode = await enterLearn(second, email, firstCode)
     await second.getByRole('link', { name: 'Курсы', exact: true }).click()
-    await second.getByRole('link', { name: 'Открыть курс: Английский для начинающих' }).click()
+    // Курс уже начат на первом устройстве — у карточки каталога действие «Продолжить»
+    await second.getByRole('link', { name: 'Продолжить: Английский для начинающих' }).click()
     await expect(second.getByRole('link', { name: /Знакомство.*Пройден.*100%/ })).toBeVisible()
     await expect(
       second

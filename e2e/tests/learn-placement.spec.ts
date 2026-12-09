@@ -20,7 +20,7 @@ for (const width of [375, 1440]) {
         .getByRole('listitem')
         .filter({ hasText: 'A1' }),
     ).toHaveAttribute('aria-current', 'step')
-    await expect(page.getByText('Английский по навыкам · A1–A2')).toBeVisible()
+    await expect(page.getByText(/узнайте, с какого урока начать/)).toBeVisible()
     await expect(page.getByText(/Можно без регистрации/)).toBeVisible()
     await expect(page.getByText('наушники или колонки')).toHaveCount(0)
     const startBox = await start.boundingBox()
