@@ -36,6 +36,14 @@
   font-weight: var(--font-weight-bold);
 }
 
+.chip {
+  padding: ui.rem(2) ui.rem(7);
+  border: ui.rem(1) solid var(--color-border);
+  border-radius: var(--radius-inner);
+  color: var(--color-text);
+  font-weight: var(--font-weight-bold);
+}
+
 // Точка с текстом стоит на обычном фоне: текст — приглушённый, а не цвета статуса
 .dot {
   font-weight: var(--font-weight-regular);

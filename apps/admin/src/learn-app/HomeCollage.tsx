@@ -29,21 +29,23 @@ export function HomeCollage({
       >
         <Tape />
         <p className={styles.collagePrompt}>
-          У каждого шага есть{' '}
-          <HandNote as="span" size="large">
-            цель
-          </HandNote>
-          .
+          Каждый шаг — к{' '}
+          <span className={styles.collageGap}>
+            <HandNote as="span" size="large">
+              цели
+            </HandNote>
+            .
+          </span>
         </p>
         <div className={styles.collageAnswers}>
           <StatusPill appearance="label" tone="success">
-            цель <Icon name="check" size={16} />
+            цели <Icon name="check" size={16} />
           </StatusPill>
           <StatusPill appearance="label" tone="neutral">
-            пауза
+            паузе
           </StatusPill>
           <StatusPill appearance="label" tone="neutral">
-            время
+            отдыху
           </StatusPill>
         </div>
         <Stamp size="small" className={styles.collageStamp}>

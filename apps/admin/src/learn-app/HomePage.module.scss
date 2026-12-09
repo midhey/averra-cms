@@ -144,11 +144,16 @@
 }
 
 .collagePrompt {
-  padding-inline-end: var(--space-7);
+  padding-inline-end: 5.5rem;
   font-family: var(--font-heading);
-  font-size: clamp(1.375rem, 2.1vw, 1.875rem);
+  font-size: clamp(1.25rem, 1.75vw, 1.625rem);
   line-height: 1.35;
+
+  @include ui.breakpoint-down(small) { padding-inline-end: 4.5rem; }
 }
+
+// Слово с точкой не отрываются друг от друга при переносе
+.collageGap { white-space: nowrap; }
 
 .collageAnswers {
   display: flex;
@@ -167,6 +172,8 @@
   position: absolute;
   inset-block-start: var(--space-7);
   inset-inline-end: var(--space-3);
+
+  @include ui.breakpoint-down(small) { inset-block-start: var(--space-4); }
 
   @include ui.breakpoint-down(medium) {
     inline-size: 4.5rem;
@@ -386,6 +393,11 @@
   line-height: 1.3;
 
   &:hover .placementAction { color: var(--color-action); }
+}
+
+.placementText {
+  display: grid;
+  gap: var(--space-1);
 }
 
 .placementCourse {

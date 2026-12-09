@@ -6,8 +6,11 @@ export type StatusTone = 'success' | 'warning' | 'danger' | 'info' | 'neutral' |
 
 type StatusPillProps = {
   tone: StatusTone
-  /** label — плашка со счётчиком, pill и dot — состояние с индикатором */
-  appearance?: 'pill' | 'dot' | 'label'
+  /**
+   * label — плашка со счётчиком, pill и dot — состояние с индикатором, chip — короткий факт в рамке
+   * («48 уроков», «B1+», «от 990 ₽»): компактный, чтобы несколько фактов умещались строкой
+   */
+  appearance?: 'pill' | 'dot' | 'label' | 'chip'
   /** Место в раскладке экрана (не меняет вид плашки) */
   className?: string | undefined
   children: ReactNode
@@ -20,7 +23,9 @@ type StatusPillProps = {
 export function StatusPill({ tone, appearance = 'pill', className, children }: StatusPillProps) {
   return (
     <span className={cx(styles.status, styles[appearance], styles[tone], className)}>
-      {appearance !== 'label' && <span className={styles.indicator} aria-hidden="true" />}
+      {appearance !== 'label' && appearance !== 'chip' && (
+        <span className={styles.indicator} aria-hidden="true" />
+      )}
       {children}
     </span>
   )

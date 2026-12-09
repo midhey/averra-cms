@@ -101,13 +101,25 @@
       @include paper.lift;
 
       > strong {
+        display: -webkit-box;
+        overflow: hidden;
         font-size: var(--font-size-body);
+        -webkit-box-orient: vertical;
+        -webkit-line-clamp: 2;
       }
 
       > [data-part="description"],
       > [data-part="completed"] {
         color: var(--color-text-muted);
         font-size: var(--font-size-caption);
+      }
+
+      // Подпись — короткий перечень тем: длинные названия уроков не раздувают карточку
+      > [data-part="description"] {
+        display: -webkit-box;
+        overflow: hidden;
+        -webkit-box-orient: vertical;
+        -webkit-line-clamp: 2;
       }
 
       > [data-part="meta"] {

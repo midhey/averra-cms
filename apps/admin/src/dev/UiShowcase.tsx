@@ -930,6 +930,12 @@ export function UiShowcase() {
             <StatusPill tone="accent" appearance="label">
               12 уроков
             </StatusPill>
+            <StatusPill tone="neutral" appearance="chip">
+              48 уроков
+            </StatusPill>
+            <StatusPill tone="neutral" appearance="chip">
+              от 990 ₽
+            </StatusPill>
             {statuses.map(([tone, label]) => (
               <StatusPill key={label} tone={tone}>
                 {label}

@@ -75,7 +75,7 @@ export function HomeCourses({
           {notebook && <Tape position="top-left" />}
           <LearnLink to="/courses/$slug/test" params={{ slug }} className={styles.placementLink}>
             <AchievementIcon name="target" size={28} />
-            <span>
+            <span className={styles.placementText}>
               <strong>Не знаете свой уровень?</strong>
               {tests.length > 1 && <span className={styles.placementCourse}>{title}</span>}
               <HandNote as="span" tone="text" size="small">
@@ -216,7 +216,8 @@ export function HomeLevelRoad({ view, notebook }: { view: CabinetCourse[]; noteb
     return {
       id,
       code: level,
-      title,
+      // Код уровня уже на язычке: «A1 — Начальный уровень» → «Начальный уровень»
+      title: title.replace(new RegExp(String.raw`^${level}\s*[—–:-]\s*`, 'u'), '') || title,
       level: levelAt(LearnLevel.options.indexOf(level)),
       completed: Boolean(progress.certificates[id]) || (total > 0 && done === total),
       description: units

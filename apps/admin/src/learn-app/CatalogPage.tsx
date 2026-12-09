@@ -115,11 +115,7 @@ export function CatalogPage() {
           <div className={styles.sectionHead}>
             <div className={styles.titleRow}>
               <h2 id="learn-courses">Все курсы</h2>
-              {view.length > 0 && (
-                <StatusPill tone="neutral" appearance="label">
-                  {shown.length}
-                </StatusPill>
-              )}
+              {view.length > 0 && <span className={styles.count}>{shown.length}</span>}
             </div>
             {placement && (
               <Sticker tone={1} font="body" tilt="right" className={styles.test}>
@@ -362,7 +358,7 @@ function CourseCard({
         {facts.length > 0 && (
           <p className={styles.facts}>
             {facts.map((fact) => (
-              <StatusPill key={String(fact)} tone="neutral" appearance="label">
+              <StatusPill key={String(fact)} tone="neutral" appearance="chip">
                 {fact}
               </StatusPill>
             ))}
