@@ -58,7 +58,8 @@ describe('мастер-компоненты: стили', () => {
     const source = css('FilterChips.module.scss')
     expect(source).toMatch(/width < 40rem[^@]*scrollbar-width: none/u)
     expect(source).toMatch(/::-webkit-scrollbar\s*\{\s*display: none/u)
-    expect(rule(source, '.root button[aria-pressed=true]::before').content).toBeDefined()
+    // Выбранный — сплошная заливка против рамки у остальных (макеты), без галочки
+    expect(rule(source, '.root button[aria-pressed=true]').background).toBeDefined()
   })
 
   it('папка приподнимается под курсором, но без движения при prefers-reduced-motion', () => {
