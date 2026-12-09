@@ -1,44 +1,80 @@
 @use "@averra/ui" as ui;
 @use "@averra/ui/components";
 
+// Шапка (макет VocabV3): поля 40 / 44, справа стопка карточек 420 px через 48 px
 .heading {
+  align-items: center;
+  padding-block-end: clamp(var(--space-5), 3vw, #{ui.rem(44)});
+
   @include ui.breakpoint(small) {
-    &:has(.preview) { grid-template-columns: minmax(0, 1.6fr) minmax(17rem, 1fr); }
+    column-gap: clamp(var(--space-5), 3.3vw, #{ui.rem(48)});
+
+    &:has(.preview) { grid-template-columns: minmax(0, 1fr) minmax(17rem, 26.25rem); }
   }
+}
+
+.summary {
+  margin-block-start: ui.rem(8);
+  color: color-mix(in srgb, var(--color-text) 60%, var(--color-text-muted));
+  font-size: ui.rem(17);
+
+  strong { color: var(--hand-ink); }
+}
+
+.stages {
+  display: grid;
+  gap: ui.rem(10);
+  max-inline-size: ui.rem(560);
+  margin-block-start: ui.rem(18);
 }
 
 .preview > [data-part="card"] {
   display: grid;
   justify-items: start;
-  gap: var(--space-3);
+  gap: ui.rem(6);
+  padding: ui.rem(22) ui.rem(26);
+  background: var(--color-surface);
 }
 
 .previewCopy {
+  display: grid;
+  gap: ui.rem(6);
+
   strong {
     display: block;
     font-family: var(--font-heading);
-    font-size: var(--font-size-headline);
+    font-size: ui.rem(34);
     font-weight: var(--font-heading-weight);
+    line-height: 1.1;
   }
+
+  p:last-child { font-size: ui.rem(22); }
+}
+
+.reviewAction {
+  margin-block-start: ui.rem(18);
+  padding: ui.rem(13) ui.rem(20);
+  font-size: ui.rem(17);
+  font-weight: 800;
 }
 
 .label {
   color: var(--color-text-muted);
-  font-size: var(--font-size-small);
-  font-weight: var(--font-weight-bold);
-  letter-spacing: 0.08em;
+  font-size: ui.rem(12);
+  font-weight: 800;
+  letter-spacing: 0.1em;
   text-transform: uppercase;
 }
 
+// Счётчик на кнопке — жёлтая пилюля
 .count {
-  display: inline-grid;
-  min-inline-size: 1.5em;
-  min-block-size: 1.5em;
-  place-items: center;
+  min-inline-size: ui.rem(26);
+  padding: ui.rem(1) ui.rem(8);
   border-radius: var(--radius-pill);
-  background: var(--color-primary-text);
-  color: var(--color-primary);
-  font-size: var(--font-size-small);
+  background: color-mix(in srgb, var(--level-3) 70%, var(--sticker-1));
+  color: var(--color-text);
+  font-size: ui.rem(14);
+  text-align: center;
 }
 
 .stage, .stageTrack > span, .stageLegend > div {
@@ -47,11 +83,13 @@
   &[data-stage="learned"] { --stage-color: var(--level-1); }
 }
 
+// Этапы: одна полоса 12 px с зазорами, под ней подписи с числами шрифтом заголовков
 .stageTrack {
   display: flex;
-  block-size: 0.625rem;
+  gap: ui.rem(3);
+  block-size: ui.rem(12);
   overflow: hidden;
-  border-radius: var(--radius-pill);
+  border-radius: ui.rem(4);
 
   span { background: var(--stage-color); }
 }
@@ -59,43 +97,75 @@
 .stageLegend {
   display: flex;
   flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-1) var(--space-4);
-  font-size: var(--font-size-small);
+  align-items: baseline;
+  gap: var(--space-1) ui.rem(28);
 
   div {
     display: flex;
-    align-items: center;
-    gap: var(--space-1);
+    align-items: baseline;
+    gap: ui.rem(8);
   }
 
   div::before {
-    inline-size: 0.65em;
-    block-size: 0.65em;
-    border-radius: var(--radius-pill);
+    inline-size: ui.rem(12);
+    block-size: ui.rem(12);
+    border-radius: ui.rem(3);
     background: var(--stage-color);
     content: "";
   }
 
-  dd { font-weight: var(--font-weight-bold); }
+  dt {
+    color: color-mix(in srgb, var(--color-text) 60%, var(--color-text-muted));
+    font-weight: var(--font-weight-bold);
+  }
+
+  dd {
+    font-family: var(--font-heading);
+    font-size: ui.rem(24);
+    font-weight: var(--font-heading-weight);
+  }
 }
 
+.sections {
+  gap: ui.rem(28);
+  padding-block-start: clamp(var(--space-5), 2.8vw, #{ui.rem(40)});
+}
+
+// «+ своё слово» — строка на листе с пунктирной рамкой, пометка рукописью
 .addWord {
+  border-style: dashed;
+  border-color: var(--color-control-border);
+
   form {
     display: grid;
-    align-items: end;
-    gap: var(--space-2) var(--space-3);
+    align-items: center;
+    gap: var(--space-2) ui.rem(12);
   }
 
   h2 {
     align-self: center;
-    font-size: var(--font-size-lead);
+    margin-inline-end: ui.rem(8);
+    color: var(--hand-ink);
+    font-family: var(--font-hand);
+    font-size: ui.rem(24);
+    font-style: var(--font-hand-style);
+    font-weight: 700;
+    white-space: nowrap;
   }
 
   @include ui.breakpoint(small) {
+    padding: ui.rem(16) ui.rem(18);
+
     summary { display: none; }
     form { grid-template-columns: auto minmax(0, 1fr) minmax(0, 1fr) auto; }
   }
+}
+
+.addAction {
+  min-block-size: ui.rem(52);
+  padding-inline: ui.rem(22);
+  border-color: var(--color-primary);
+  font-weight: 800;
 }
 
 .toolbar {
@@ -104,12 +174,22 @@
   align-items: center;
   gap: var(--space-2) var(--space-4);
 
-  @include ui.breakpoint(medium) { grid-template-columns: minmax(0, 1fr) minmax(12rem, 0.4fr); }
+  @include ui.breakpoint(medium) { grid-template-columns: minmax(0, 1fr) minmax(12rem, #{ui.rem(320)}); }
 }
 
+// Список слов — тетрадный лист: поле 64 px с номерами, колонки 1.1fr / 1.6fr / 130 / 150 / 96
 .words {
-  --word-columns: minmax(0, 1.15fr) minmax(0, 1.55fr) minmax(5rem, 0.55fr)
-    minmax(6.5rem, 0.7fr) auto;
+  --word-columns: minmax(0, 1.1fr) minmax(0, 1.6fr) #{ui.rem(130)} #{ui.rem(150)} #{ui.rem(96)};
+
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-card);
+  overflow: hidden;
+
+  @include ui.breakpoint(small) {
+    &[data-margin] { --sheet-margin: #{ui.rem(64)}; }
+
+    > div { padding: 0 ui.rem(22) 0 calc(var(--sheet-margin) + #{ui.rem(18)}); }
+  }
 
   @include ui.breakpoint-down(small) {
     &[data-margin] { --sheet-margin: 1.35rem; }
@@ -120,15 +200,17 @@
   display: grid;
   grid-template-columns: var(--word-columns);
   align-items: center;
-  gap: var(--space-2) var(--space-3);
-  padding-block: var(--space-3);
+  gap: var(--space-2) ui.rem(18);
+  padding-block: ui.rem(14);
 }
 
 .wordHead {
-  border-block-end: 1px solid var(--paper-margin);
+  margin-inline: calc(-1 * (var(--sheet-margin) + #{ui.rem(18)})) ui.rem(-22);
+  padding: ui.rem(12) ui.rem(22) ui.rem(10) calc(var(--sheet-margin) + #{ui.rem(18)});
+  border-block-end: 2px solid var(--color-border-subtle);
   color: var(--color-text-muted);
-  font-size: var(--font-size-small);
-  font-weight: var(--font-weight-bold);
+  font-size: ui.rem(12);
+  font-weight: 800;
   letter-spacing: 0.08em;
   text-transform: uppercase;
 
@@ -136,10 +218,12 @@
 }
 
 .wordRow {
-  border-block-end: 1px solid var(--color-border-subtle);
+  border-block-end: 1px solid var(--paper-line);
   line-height: var(--line-height-body);
 
   &:last-child { border-block-end: 0; }
+
+  &::before { font-size: ui.rem(20); }
 
   @include ui.breakpoint-down(small) {
     grid-template-columns: minmax(0, 1fr) auto;
@@ -150,11 +234,20 @@
 }
 
 .wordTerm h3 {
-  font-size: var(--font-size-lead);
-  font-weight: var(--font-weight-bold);
+  font-size: ui.rem(21);
+  font-weight: var(--font-heading-weight);
+  line-height: 1.2;
 }
 
-.wordTerm p, .wordMeaning p + p { font-size: var(--font-size-small); }
+.wordTerm p { font-size: ui.rem(13); }
+
+.wordMeaning p:first-child { font-weight: var(--font-weight-bold); }
+
+.wordMeaning p + p {
+  color: color-mix(in srgb, var(--color-text) 50%, var(--color-text-muted));
+  font-size: ui.rem(14);
+  font-style: italic;
+}
 
 .wordMeaning {
   @include ui.breakpoint-down(small) { grid-column: 1 / -1; }
@@ -164,9 +257,9 @@
   display: inline-flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-1);
-  color: var(--color-text-muted);
-  font-size: var(--font-size-small);
+  gap: ui.rem(8);
+  font-size: ui.rem(14);
+  font-weight: var(--font-weight-bold);
 }
 
 .dots {
@@ -174,8 +267,8 @@
   gap: 0.1875rem;
 
   span {
-    inline-size: 0.5rem;
-    block-size: 0.5rem;
+    inline-size: ui.rem(9);
+    block-size: ui.rem(9);
     border-radius: var(--radius-pill);
     background: var(--color-border);
 
@@ -184,19 +277,27 @@
 }
 
 .due {
-  color: var(--color-text-muted);
-  font-size: var(--font-size-small);
+  color: color-mix(in srgb, var(--color-text) 60%, var(--color-text-muted));
+  font-size: ui.rem(14);
+  font-weight: 800;
 
-  &[data-now] {
-    color: var(--hand-ink);
-    font-weight: var(--font-weight-bold);
-  }
+  &[data-now] { color: var(--hand-ink); }
 }
 
 .wordActions {
   display: flex;
   align-items: center;
-  gap: var(--space-1);
+  justify-content: end;
+  gap: ui.rem(6);
+
+  @include ui.breakpoint(small) {
+    > button, > span > button {
+      inline-size: ui.rem(40);
+      min-inline-size: 0;
+      block-size: ui.rem(40);
+      min-block-size: 0;
+    }
+  }
 
   @include ui.breakpoint-down(small) {
     grid-row: 1;
@@ -355,3 +456,54 @@
 
 // Кнопка пустого словаря — по содержимому, а не на всю ширину шапки
 .emptyAction { justify-self: start; }
+
+// Кнопка повтора в шапке — только на телефоне, вместо стопки карточек (макет VocabV3Mobile)
+.reviewNarrow {
+  justify-content: center;
+  min-block-size: ui.rem(52);
+  margin-block-start: ui.rem(18);
+  font-size: ui.rem(17);
+  font-weight: 800;
+}
+
+@include ui.breakpoint-down(small) {
+  .stageLegend {
+    gap: var(--space-1) ui.rem(18);
+    font-size: ui.rem(14);
+
+    dd {
+      font-family: var(--font-sans);
+      font-size: ui.rem(15);
+      font-weight: 800;
+    }
+  }
+
+  .addWord summary {
+    color: var(--hand-ink);
+    font-family: var(--font-hand);
+    font-size: ui.rem(22);
+    font-style: var(--font-hand-style);
+    font-weight: 700;
+  }
+
+  // Строки на телефоне — без номеров на поле; слово к повтору отмечено полосой слева
+  .words {
+    --sheet-margin: 0rem;
+
+    &::before { display: none; }
+
+    > div { padding: 0; }
+
+    ol > li::before { display: none; }
+  }
+
+  .wordRow {
+    padding: ui.rem(14) ui.rem(16);
+
+    &[data-due] { box-shadow: inset ui.rem(4) 0 0 var(--hand-ink); }
+  }
+
+  .wordMeaning p + p { display: none; }
+
+  .wordActions { flex-direction: row-reverse; }
+}

@@ -1,5 +1,5 @@
 import { LearnPlayerUi, ListenButton } from '@averra/blocks/learn-player'
-import { countRu, learnAudioLanguage } from '@averra/schema'
+import { countRu, learnAudioLanguage, pluralRu } from '@averra/schema'
 import { useQuery } from '@tanstack/react-query'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Button, buttonClassName, IconButton } from '../ui/Button'
@@ -11,7 +11,7 @@ import { FilterChips } from '../ui/FilterChips'
 import { HandNote } from '../ui/HandNote'
 import { PaperSheet } from '../ui/PaperSheet'
 import { Tape } from '../ui/Tape'
-import { useMediaQuery } from '../ui/use-media-query'
+import { PHONE_SCREEN, useMediaQuery } from '../ui/use-media-query'
 import { learnQueries, useCabinetAchievements } from './api'
 import { CabinetHeading } from './CabinetHeading'
 import cabinet from './cabinet.module.scss'
@@ -69,6 +69,8 @@ export function VocabPage({ reviewing }: { reviewing: boolean }) {
 
   const today = dayKey()
   const queue = dueQueue(state.vocab, today)
+  // На телефоне вместо стопки карточек — кнопка повтора под этапами (макет VocabV3Mobile)
+  const phone = useMediaQuery(PHONE_SCREEN)
   if (profileLoading && !hasSnapshot) return <StudentDataSkeleton view="vocab" />
   if (reviewing) return <VocabReview ids={queue.map(([id]) => id)} recordings={recordings} />
 
@@ -100,22 +102,23 @@ export function VocabPage({ reviewing }: { reviewing: boolean }) {
       <CabinetHeading
         className={styles.heading}
         aside={
-          first && (
+          first &&
+          !phone && (
             <CardStack className={styles.preview}>
               <Tape position="top-right" />
               <div className={styles.previewCopy}>
                 <p className={styles.label}>На сегодня</p>
                 <strong lang={learnAudioLanguage}>{first.word}</strong>
                 {queue.length > 1 && (
-                  <p className={cabinet.muted}>
-                    И ещё {countRu(queue.length - 1, ['карточка', 'карточки', 'карточек'])}
-                  </p>
+                  <HandNote size="small">
+                    …и ещё {countRu(queue.length - 1, ['карточка', 'карточки', 'карточек'])}
+                  </HandNote>
                 )}
               </div>
               <LearnLink
                 to="/vocab"
                 search={{ review: true }}
-                className={buttonClassName({ variant: 'primary' })}
+                className={cx(buttonClassName({ variant: 'primary' }), styles.reviewAction)}
               >
                 Повторить слова <span className={styles.count}>{queue.length}</span>
               </LearnLink>
@@ -123,7 +126,9 @@ export function VocabPage({ reviewing }: { reviewing: boolean }) {
           )
         }
       >
-        <HandNote>Слова из уроков возвращаются сами</HandNote>
+        <HandNote>
+          слова из уроков возвращаются сами <span aria-hidden="true">✎</span>
+        </HandNote>
         <h1 ref={title} tabIndex={-1}>
           Мой словарь
         </h1>
@@ -139,32 +144,43 @@ export function VocabPage({ reviewing }: { reviewing: boolean }) {
           </>
         ) : (
           <>
-            <p>
+            <p className={styles.summary}>
               {countRu(cards.length, wordsForms)} ·{' '}
               <strong>
                 {queue.length > 0
-                  ? `${queue.length} к повтору сегодня`
+                  ? `${queue.length} ${pluralRu(queue.length, ['ждёт', 'ждут', 'ждут'])} повторения сегодня`
                   : 'На сегодня всё повторено'}
               </strong>
             </p>
-            <div className={styles.stageTrack} aria-hidden="true">
-              {stages.map(({ id }) => (
-                <span key={id} data-stage={id} style={{ flexGrow: counts[id] }} />
-              ))}
+            <div className={styles.stages}>
+              <div className={styles.stageTrack} aria-hidden="true">
+                {stages.map(({ id }) => (
+                  <span key={id} data-stage={id} style={{ flexGrow: counts[id] }} />
+                ))}
+              </div>
+              <dl className={styles.stageLegend} aria-label="Слова по этапам">
+                {stages.map(({ id, label }) => (
+                  <div key={id} data-stage={id}>
+                    <dt>{label}</dt>
+                    <dd>{counts[id]}</dd>
+                  </div>
+                ))}
+              </dl>
             </div>
-            <dl className={styles.stageLegend} aria-label="Слова по этапам">
-              {stages.map(({ id, label }) => (
-                <div key={id} data-stage={id}>
-                  <dt>{label}</dt>
-                  <dd>{counts[id]}</dd>
-                </div>
-              ))}
-            </dl>
+            {queue.length > 0 && phone && (
+              <LearnLink
+                to="/vocab"
+                search={{ review: true }}
+                className={cx(buttonClassName({ variant: 'primary' }), styles.reviewNarrow)}
+              >
+                Повторить слова <span className={styles.count}>{queue.length}</span>
+              </LearnLink>
+            )}
           </>
         )}
       </CabinetHeading>
 
-      <div className={cabinet.sections}>
+      <div className={cx(cabinet.sections, styles.sections)}>
         <AddWord />
         {cards.length > 0 && (
           <section className={cabinet.section} aria-labelledby="learn-vocab-words">
@@ -349,7 +365,7 @@ function Undo({
 
 function AddWord() {
   const achievements = useCabinetAchievements()
-  const mobile = useMediaQuery('(width < 40rem)')
+  const mobile = useMediaQuery(PHONE_SCREEN)
   const [expanded, setExpanded] = useState(false)
   const [status, setStatus] = useState('')
   return (
@@ -389,7 +405,7 @@ function AddWord() {
         </h2>
         <FloatingInput label="Слово или фраза" name="word" required />
         <FloatingInput label="Перевод" name="translation" required />
-        <Button variant="primary" type="submit">
+        <Button type="submit" className={styles.addAction}>
           Добавить
         </Button>
         <p role="status" className={styles.status}>

@@ -56,8 +56,8 @@ $sticker-fallbacks: (
 }
 
 @mixin notebook {
-  /* Бумага: поверхность с лёгким оттенком акцента, линейка, красное поле, клетка фона */
-  --paper: color-mix(in oklab, var(--color-surface) 96%, var(--color-action));
+  /* Бумага — сама поверхность (на макетах листы светлее фона страницы); линейка, поле, клетка */
+  --paper: var(--color-surface);
   --paper-line: color-mix(in srgb, var(--color-action) 16%, transparent);
   --paper-margin: color-mix(in srgb, var(--color-danger-indicator) 55%, transparent);
   --paper-grid: color-mix(in srgb, var(--color-text) 7%, transparent);
