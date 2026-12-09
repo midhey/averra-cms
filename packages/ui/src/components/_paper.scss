@@ -148,6 +148,19 @@
       var(--paper-line) calc(var(--paper-rule-size) - #{ui.rem(1)}) var(--paper-rule-size)
     );
     background-position: 0 var(--space-3);
+
+    // Строки стоят на линейке, только если между ними нет своих зазоров: отступы страниц
+    // (gap у тела и списков) сбивали ритм, и вторая строка пункта ложилась между линиями
+    row-gap: 0;
+
+    :where(ol, ul) { row-gap: 0; }
+
+    // Заголовок внутри листа (мелкие прописные со своей высотой строки) сдвигал все строки ниже
+    > :is(h2, h3, p, ol, ul) { line-height: var(--paper-rule-size); }
+
+    :where(p, li, h2, h3) {
+      margin-block: 0;
+    }
   }
 
   &[data-rule="grid"] > div {

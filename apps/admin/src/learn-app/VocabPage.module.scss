@@ -352,3 +352,6 @@
 
   h1 { font-size: var(--font-size-headline); }
 }
+
+// Кнопка пустого словаря — по содержимому, а не на всю ширину шапки
+.emptyAction { justify-self: start; }

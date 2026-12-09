@@ -99,10 +99,10 @@ export function ProgressPage() {
             label="Всего опыта"
             value={`${number.format(state.xp)} XP`}
             note={`+${number.format(weekXp)} за неделю`}
-            tone={1}
+            tone={3}
             tilt="right"
           />
-          <FolderCard label="Пройдено уроков" value={number.format(passed)} tone={3} tilt="left" />
+          <FolderCard label="Пройдено уроков" value={number.format(passed)} tone={1} tilt="left" />
           {due !== undefined && (
             <FolderCard
               label="Слов в словаре"
@@ -126,7 +126,10 @@ export function ProgressPage() {
           </Card>
           {(upcoming || due !== undefined || nearest) && (
             <aside className={cabinet.section} aria-labelledby="learn-ahead">
-              <h2 id="learn-ahead">Впереди</h2>
+              <div className={styles.sectionHead}>
+                <HandNote>что дальше</HandNote>
+                <h2 id="learn-ahead">Впереди</h2>
+              </div>
               {upcoming && (
                 <Card className={styles.upcoming}>
                   <p className={styles.label}>Следующий урок</p>
@@ -247,7 +250,10 @@ function ActivityWeek({
   return (
     <>
       <div className={styles.weekHead}>
-        <h2 id="learn-week">Последние 7 дней</h2>
+        <div className={styles.sectionHead}>
+          <HandNote>как шла неделя</HandNote>
+          <h2 id="learn-week">Последние 7 дней</h2>
+        </div>
         <p className={cabinet.muted}>
           {displayDate(week[0]?.date ?? today, monthDay)} – {displayDate(today, monthDay)}
         </p>
@@ -317,11 +323,14 @@ function Achievements({
   )
   return (
     <section className={cabinet.section} aria-labelledby="learn-achievements">
-      <div className={styles.weekHead}>
-        <h2 id="learn-achievements">Достижения</h2>
-        <p className={cabinet.muted}>
-          Открыто {earnedCount} из {achievements.length}
-        </p>
+      <div className={styles.sectionHead}>
+        <HandNote>штампы в тетради</HandNote>
+        <div className={styles.titleRow}>
+          <h2 id="learn-achievements">Достижения</h2>
+          <p className={styles.count}>
+            {earnedCount} из {achievements.length}
+          </p>
+        </div>
       </div>
       <ul className={styles.badges}>
         {ordered.map((achievement) => {
@@ -329,12 +338,7 @@ function Achievements({
           const earned = state.achievements[id]
           const icon = <BadgeImage key={mediaId} achievement={achievement} />
           return (
-            <Card
-              as="li"
-              key={id}
-              className={styles.badge}
-              data-earned={Boolean(earned) || undefined}
-            >
+            <li key={id} className={styles.badge} data-earned={Boolean(earned) || undefined}>
               {earned ? (
                 <Stamp size="small" className={styles.badgeIcon}>
                   {icon}
@@ -356,7 +360,7 @@ function Achievements({
                   </>
                 )}
               </div>
-            </Card>
+            </li>
           )
         })}
       </ul>

@@ -60,22 +60,39 @@
 
 .upcoming, .aheadWords, .aheadReward { gap: var(--space-1); }
 
-.upcoming {
-  --color-text: var(--color-primary-text);
-  --color-action: var(--color-primary-text);
-  --color-link-line: var(--color-primary-text);
-  --color-text-muted: var(--color-primary-text);
-  --color-focus-ring: var(--color-primary-text);
-
-  border-color: var(--color-primary);
-  background: var(--color-primary);
-  color: var(--color-primary-text);
+// «Впереди»: светлые карточки с кромкой цвета уровня, награда — жёлтым стикером (как на макете)
+.upcoming, .aheadWords {
+  border-inline-start: ui.rem(4) solid var(--level-1);
 }
 
-.aheadWords { background: var(--sticker-4); }
-.aheadReward { background: var(--sticker-1); }
-.aheadWords, .aheadReward { color: var(--sticker-text); }
-.aheadWords .label, .aheadReward .label { color: inherit; }
+.aheadWords { border-inline-start-color: var(--level-2); }
+
+.aheadReward {
+  background: var(--sticker-1);
+  color: var(--sticker-text);
+
+  .label { color: inherit; }
+}
+
+// Заголовок раздела с рукописной пометкой над ним
+.sectionHead {
+  display: grid;
+  gap: var(--space-1);
+}
+
+.titleRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-2);
+}
+
+// «5 из 9» у заголовка — мелко и приглушённо, шрифтом заголовков
+.count {
+  font-family: var(--font-heading);
+  color: var(--color-text-muted);
+  font-size: var(--font-size-title);
+}
 
 .label {
   color: var(--color-text-muted);
@@ -306,32 +323,44 @@
   }
 }
 
+// Достижения — ряд штампов: полученные залиты цветом уровня, будущие — пунктирный круг
 .badges {
   display: grid;
-  gap: var(--space-3);
-
-  @include ui.breakpoint(small) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-
-  @include ui.breakpoint(medium) { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  grid-template-columns: repeat(auto-fill, minmax(7.5rem, 1fr));
+  gap: var(--space-5) var(--space-3);
 }
 
 .badge {
-  display: grid;
-  grid-template-columns: 4.875rem minmax(0, 1fr);
-  align-items: start;
-  gap: var(--space-3);
-  min-inline-size: 0;
+  --badge: var(--level-1);
+  --badge-ink: var(--level-1-text);
 
-  &:not([data-earned]) {
-    border-style: dashed;
-    background: transparent;
+  display: grid;
+  justify-items: center;
+  align-content: start;
+  gap: var(--space-1);
+  min-inline-size: 0;
+  text-align: center;
+
+  @for $i from 2 through 6 {
+    &:nth-child(6n + #{$i}) {
+      --badge: var(--level-#{$i});
+      --badge-ink: var(--level-#{$i}-text);
+    }
   }
+}
+
+.badge .badgeIcon {
+  border-color: var(--badge);
+  color: var(--badge-ink);
+  background: var(--badge);
+  box-shadow: var(--note-shadow);
 }
 
 .badgeIcon, .badgePlaceholder {
   display: grid;
-  inline-size: 4.875rem;
-  block-size: 4.875rem;
+  inline-size: 5.5rem;
+  block-size: 5.5rem;
+  margin-block-end: var(--space-2);
   place-items: center;
 
   img {
@@ -342,18 +371,39 @@
 }
 
 .badgePlaceholder {
-  border: 1px dashed var(--color-border);
+  border: ui.rem(2) dashed var(--color-border);
   border-radius: var(--radius-pill);
   color: var(--color-text-muted);
 }
 
 .badgeText {
   display: grid;
+  justify-items: center;
   gap: var(--space-1);
 
-  h3 { font-size: var(--font-size-lead); }
-  p, time { color: var(--color-text-muted); }
-  time { font-size: var(--font-size-small); }
+  h3 {
+    font-family: var(--font-sans);
+    font-size: var(--font-size-body);
+    font-weight: var(--font-weight-bold);
+  }
+
+  p {
+    color: var(--color-text-muted);
+    font-size: var(--font-size-small);
+  }
+
+  time {
+    font-size: var(--font-size-small);
+    font-weight: var(--font-weight-bold);
+  }
+
+  // У будущего штампа — счёт «5 / 7» под описанием, полоса короткая
+  .meter {
+    justify-content: center;
+    color: var(--color-text-muted);
+
+    progress { flex: 0 1 4rem; }
+  }
 }
 
 .meter {

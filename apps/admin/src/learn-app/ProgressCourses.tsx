@@ -1,5 +1,6 @@
 import { useId } from 'react'
 import { Card } from '../ui/Card'
+import { HandNote } from '../ui/HandNote'
 import { SegmentedProgress } from '../ui/SegmentedProgress'
 import { Stamp } from '../ui/Stamp'
 import { textLinkClassName } from '../ui/TextLink'
@@ -16,7 +17,10 @@ export function ProgressCourses({ view }: { view: CabinetCourse[] }) {
   if (!view.some(({ outline }) => outline)) return null
   return (
     <section className={cabinet.section} aria-labelledby="learn-course-results">
-      <h2 id="learn-course-results">Результаты курсов</h2>
+      <div className={styles.sectionHead}>
+        <HandNote>по тетрадям</HandNote>
+        <h2 id="learn-course-results">Результаты курсов</h2>
+      </div>
       <div className={styles.results}>
         {view.map((entry) => (
           <CourseResult key={entry.course.slug} entry={entry} />

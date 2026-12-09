@@ -4,6 +4,7 @@ import { useQuery } from '@tanstack/react-query'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Button, buttonClassName, IconButton } from '../ui/Button'
 import { CardStack } from '../ui/CardStack'
+import { cx } from '../ui/cx'
 import { Disclosure } from '../ui/Disclosure'
 import { FloatingInput, TextInput } from '../ui/Field'
 import { FilterChips } from '../ui/FilterChips'
@@ -129,7 +130,10 @@ export function VocabPage({ reviewing }: { reviewing: boolean }) {
         {cards.length === 0 ? (
           <>
             <p>Пока пусто. Слова появятся здесь после завершения уроков со словарём.</p>
-            <LearnLink to="/courses" className={buttonClassName({ variant: 'primary' })}>
+            <LearnLink
+              to="/courses"
+              className={cx(buttonClassName({ variant: 'primary' }), styles.emptyAction)}
+            >
               К урокам
             </LearnLink>
           </>
