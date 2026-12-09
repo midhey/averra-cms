@@ -119,21 +119,24 @@ it(
       ],
     })
     const intro = within(await screen.findByRole('region', { name: 'Тест уровня' }))
-    expect(intro.getByText('Теория музыки · A1–B2')).toBeTruthy()
+    expect(intro.getByText(/узнайте, с какого урока начать/)).toBeTruthy()
     expect(intro.getByText('12–16')).toBeTruthy()
-    expect(intro.getByText('Около 4–5 минут')).toBeTruthy()
-    expect(intro.getByText('Наушники или колонки')).toBeTruthy()
-    expect(intro.getByText('Можно без регистрации')).toBeTruthy()
+    expect(intro.getByText('около 4–5 минут')).toBeTruthy()
+    expect(intro.getByText('наушники или колонки')).toBeTruthy()
+    expect(intro.getByText(/Можно без регистрации/)).toBeTruthy()
+    expect(
+      intro
+        .getByText(/послушайте и ответьте/)
+        .querySelector('svg')
+        ?.getAttribute('stroke'),
+    ).toBe('currentColor')
     const preview = within(intro.getByRole('figure', { name: 'Пример результата' }))
     const scale = within(preview.getByRole('list', { name: 'Шкала уровней' }))
     expect(scale.getAllByRole('listitem').map((level) => level.textContent?.split(',')[0])).toEqual(
       ['A1', 'B2'],
     )
     expect(scale.getByText('A1').closest('li')?.getAttribute('aria-current')).toBe('step')
-    expect(preview.getByText('Аудирование').querySelector('svg')?.getAttribute('stroke')).toBe(
-      'currentColor',
-    )
-    expect(preview.queryByText('Чтение')).toBeNull()
+    expect(preview.getByText('«Ваш уровень — A1» + уровень каждой части')).toBeTruthy()
   },
   cabinetTestTimeout,
 )
@@ -144,10 +147,9 @@ it(
     const { user, saved } = await openTest()
     const before = saved()
     const start = await screen.findByRole('button', { name: 'Начать тест' })
-    expect(start.getAttribute('aria-describedby')).toBe(screen.getByText('Около 1 минуты').id)
-    expect(screen.getByText('Английский · A1–A2')).toBeTruthy()
-    expect(screen.getByText('Браузер')).toBeTruthy()
-    expect(screen.queryByText('Наушники или колонки')).toBeNull()
+    expect(start.getAttribute('aria-describedby')).toBe(screen.getByText('около 1 минуты').id)
+    expect(screen.getByText('только браузер')).toBeTruthy()
+    expect(screen.queryByText('наушники или колонки')).toBeNull()
     await user.click(start)
     const progress = within(screen.getByRole('list', { name: 'Части теста' }))
     const grammarProgress = progress.getByText('Грамматика').closest('li')
@@ -222,7 +224,7 @@ it('сбрасывает незавершённую попытку и сохра
   await user.click(screen.getByRole('button', { name: 'Прервать тест' }))
   expect(saved()).toBe(before)
   expect(screen.getByRole('heading', { name: 'Тест уровня' })).toBe(document.activeElement)
-  await user.click(screen.getByRole('link', { name: 'Последний результат · B2' }))
+  await user.click(screen.getByRole('link', { name: 'Посмотреть результат' }))
   expect(await screen.findByRole('heading', { name: 'Твой уровень — B2' })).toBeTruthy()
   const scale = within(screen.getByRole('list', { name: 'Шкала уровней' }))
   expect(scale.getByText('B2').closest('li')?.getAttribute('aria-current')).toBe('step')

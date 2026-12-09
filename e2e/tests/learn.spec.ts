@@ -144,7 +144,7 @@ test('ученик без входа проходит урок, сохраняе
   await expect(page.getByRole('heading', { name: /Твой уровень — [ABC][12]/ })).toBeVisible()
   await expect(page.getByText(/Верных ответов: 1 из 1/)).toBeVisible()
   await page.reload()
-  await page.getByRole('link', { name: /Последний результат/ }).click()
+  await page.getByRole('link', { name: 'Посмотреть результат' }).click()
   await expect(page.getByRole('heading', { name: /Твой уровень — [ABC][12]/ })).toBeVisible()
 })
 

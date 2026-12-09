@@ -286,7 +286,7 @@ for (const program of programs) {
         if (program.vocabulary) {
           await expect(
             page.getByRole('button', { name: 'Начать тест' }),
-          ).toHaveAccessibleDescription('Около 1 минуты')
+          ).toHaveAccessibleDescription('около 1 минуты')
         } else {
           await expect(page.getByRole('heading', { name: 'Страница не найдена' })).toBeVisible()
         }

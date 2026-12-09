@@ -1,4 +1,5 @@
 @use "@averra/ui" as ui;
+@use "@averra/ui/components";
 
 .screen, .intro, .introLead, .introAside, .introHeading, .introParts, .resultParts,
 .resultSummary, .resultLead, .question, .questionForm, .questionMaterial,
@@ -11,61 +12,175 @@
 
 .screen, .introLead { gap: clamp(var(--space-5), 3vw, var(--space-7)); }
 
+// Вступление теста (макет PlacementIntroV3): колонки 1fr / 420 через 48 px, слева через 34 px
 .intro {
   @include ui.breakpoint(medium) {
-    grid-template-columns: minmax(0, 1fr) minmax(17rem, 30%);
-    column-gap: var(--space-6);
+    grid-template-columns: minmax(0, 1fr) clamp(17rem, 29vw, #{ui.rem(420)});
+    column-gap: clamp(var(--space-5), 3.3vw, #{ui.rem(48)});
+    inline-size: min(100%, #{ui.rem(1176)});
+    margin-inline: auto;
   }
 }
 
-.introHeading, .resultLead { gap: var(--space-2); }
+.introLead { gap: clamp(var(--space-5), 2.4vw, #{ui.rem(34)}); }
+
+.introHeading { gap: 0; }
+
+.introHeading > p:first-child {
+  font-size: clamp(1.5rem, 1.3rem + 0.7vw, 1.875rem);
+  rotate: -2deg;
+  transform-origin: left;
+}
+
+.resultLead { gap: var(--space-2); }
 
 .introHeading h1, .resultTitle {
   font-size: clamp(2.25rem, 5vw, 4rem);
   letter-spacing: -0.02em;
-  line-height: 1.05;
+  line-height: 1.04;
 }
 
+// «уровня» — маркер, как на макете
 .introHeading h1 span {
-  text-decoration: underline color-mix(in srgb, var(--color-action) 45%, transparent) 0.16em;
-  text-underline-offset: 0.1em;
-  text-decoration-skip-ink: none;
+  padding-inline: ui.rem(3);
+  background: linear-gradient(
+    transparent 55%,
+    color-mix(in srgb, var(--sticker-1) 40%, var(--level-3)) 55% 92%,
+    transparent 92%
+  );
 }
 
 .description {
   max-inline-size: 60ch;
-  color: var(--color-text-muted);
-  font-size: var(--font-size-lead);
+  margin-block-start: ui.rem(12);
+  color: color-mix(in srgb, var(--color-text) 60%, var(--color-text-muted));
+  font-size: ui.rem(18);
 }
 
-.folders, .partCards {
+.introParts { gap: ui.rem(14); }
+
+.partsTitle {
+  color: var(--color-text-muted);
+  font-family: var(--font-sans);
+  font-size: ui.rem(13);
+  font-weight: 800;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+
+.partCards {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr));
   gap: var(--space-3);
 }
 
-.folders { row-gap: var(--space-5); }
-
-.instructions > div, .startCard > div {
+// Части — папки с язычком: номер рукописью, название шрифтом заголовков, что проверяет
+.folders {
   display: grid;
-  gap: var(--space-3);
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: ui.rem(24) ui.rem(18);
+  margin: 0;
+  padding: ui.rem(14) 0 0;
+  list-style: none;
+
+  @include ui.breakpoint(medium) { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+
+  > li {
+    @include components.folder-card;
+
+    display: block;
+    padding: ui.rem(18) ui.rem(18) ui.rem(16);
+
+    &::before {
+      inline-size: ui.rem(80);
+      block-size: ui.rem(16);
+      inset-block-start: ui.rem(-13);
+    }
+
+    &:nth-child(4n + 1) { rotate: -0.8deg; }
+    &:nth-child(4n + 2) { rotate: 0.6deg; }
+    &:nth-child(4n + 3) { rotate: -0.4deg; }
+    &:nth-child(4n + 4) { rotate: 0.8deg; }
+  }
+
+  strong {
+    display: block;
+    overflow-wrap: normal;
+    font-family: var(--font-heading);
+    font-size: clamp(1.125rem, 1.53vw, #{ui.rem(22)});
+    font-weight: var(--font-heading-weight);
+  }
+
+  strong + span {
+    font-size: ui.rem(14);
+
+    svg {
+      inline-size: 1em;
+      block-size: 1em;
+      vertical-align: -0.125em;
+    }
+  }
 }
 
-.instructions ol {
+.partNumber {
+  font-family: var(--font-hand);
+  font-size: ui.rem(24);
+  font-style: var(--font-hand-style);
+}
+
+.startCard > div {
   display: grid;
-  gap: var(--space-2);
+  gap: ui.rem(16);
+  padding: ui.rem(26) ui.rem(26) ui.rem(24);
+}
+
+// Лист «Как проходит тест»: линейка 36 px, поле с рукописными номерами. Через .introLead —
+// вес селектора выше правил самого листа
+.introLead .instructions {
+  border: 1px solid var(--color-border-subtle);
+
+  > header {
+    padding-inline-start: calc(var(--sheet-margin) + var(--space-4));
+    font-family: var(--font-sans);
+    font-size: ui.rem(12);
+    font-weight: 800;
+    letter-spacing: 0.1em;
+  }
+
+  > div {
+    padding-inline-end: ui.rem(28);
+
+    ol > li::before {
+      color: var(--hand-ink);
+      font-size: ui.rem(22);
+    }
+  }
+}
+
+.startCard {
+  rotate: -0.6deg;
+  box-shadow: 0 ui.rem(16) ui.rem(34) color-mix(in srgb, var(--color-text) 14%, transparent);
+}
+
+.introAside {
+  gap: ui.rem(20);
+
+  @include ui.breakpoint(medium) {
+    position: sticky;
+    inset-block-start: ui.rem(100);
+  }
 }
 
 .facts {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr);
+  grid-template-columns: auto minmax(0, 1fr);
   align-items: baseline;
-  gap: var(--space-2) var(--space-3);
+  gap: ui.rem(10) ui.rem(18);
+  font-size: ui.rem(15);
 
   dt {
     color: var(--color-text-muted);
-    font-size: var(--font-size-caption);
-    font-weight: var(--font-weight-bold);
+    font-weight: 800;
   }
 
   dd { font-weight: var(--font-weight-bold); }
@@ -77,11 +192,46 @@
   gap: var(--space-2);
 }
 
-.noAccount { color: var(--color-success-text); }
+.noAccount {
+  gap: ui.rem(4);
+  padding: ui.rem(8) ui.rem(12);
+  border-radius: var(--radius-inner);
+  background: var(--sticker-3);
+  color: var(--sticker-3-ink);
+  font-size: ui.rem(14);
+  font-weight: var(--font-weight-bold);
+}
+
+.startAction {
+  justify-content: center;
+  min-block-size: ui.rem(56);
+  font-size: ui.rem(18);
+  font-weight: 800;
+}
 
 .previous {
-  padding-block-start: var(--space-3);
-  border-block-start: 1px solid var(--color-border-subtle);
+  color: var(--color-text-muted);
+  font-size: ui.rem(14);
+
+  b { color: var(--color-text); }
+}
+
+// Пример результата — пунктирная рамка: шкала уровней и рукописная подпись
+.example {
+  display: grid;
+  gap: ui.rem(10);
+  margin: 0;
+  padding: ui.rem(18) ui.rem(20);
+  border: 1px dashed var(--color-control-border);
+  border-radius: var(--radius-card);
+}
+
+.exampleTitle {
+  color: var(--color-text-muted);
+  font-size: ui.rem(12);
+  font-weight: 800;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
 }
 
 .exampleLevel {
@@ -372,3 +522,6 @@ section.recommendation {
 
   small { color: var(--color-text-muted); }
 }
+
+// Вся страница теста — клетчатая бумага, как на макете
+:global(main):has(> .intro, > * > .intro) { @include components.paper-grid; }

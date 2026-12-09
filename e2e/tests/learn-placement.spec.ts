@@ -21,8 +21,8 @@ for (const width of [375, 1440]) {
         .filter({ hasText: 'A1' }),
     ).toHaveAttribute('aria-current', 'step')
     await expect(page.getByText('Английский по навыкам · A1–A2')).toBeVisible()
-    await expect(page.getByText('Можно без регистрации')).toBeVisible()
-    await expect(page.getByText('Наушники или колонки')).toHaveCount(0)
+    await expect(page.getByText(/Можно без регистрации/)).toBeVisible()
+    await expect(page.getByText('наушники или колонки')).toHaveCount(0)
     const startBox = await start.boundingBox()
     const previewBox = await preview.boundingBox()
     const instructionsBox = await page
@@ -102,7 +102,7 @@ for (const width of [375, 1440]) {
     await page.reload()
     await expect(heading).toBeVisible()
     await expect(start).toBeVisible()
-    await page.getByRole('link', { name: 'Последний результат · A1' }).click()
+    await page.getByRole('link', { name: 'Посмотреть результат' }).click()
     await expect(page.getByRole('heading', { name: 'Твой уровень — A1' })).toBeVisible()
     await expect(scale.locator('[aria-current="step"]')).toContainText('A1')
     await expect(grammar.getByText('Уровень B1', { exact: true })).toBeVisible()
