@@ -55,6 +55,10 @@
   gap: var(--space-2, 0.5rem);
 }
 
+.stepKind {
+  display: none;
+}
+
 .lesson .topic {
   color: var(--learn-note-ink, var(--color-text));
   font-family: var(--font-accent, var(--font-heading));
@@ -947,5 +951,42 @@ button.practiceNext {
       inline-size: 100%;
       min-block-size: 3.25rem;
     }
+  }
+}
+
+/* Тетрадь в рамке урока (макеты LessonRuleV3, LessonV3): над шагом — рукописная пометка его вида,
+   крупно — тема урока; заголовок части остаётся для диктора: вид шага уже назван пометкой */
+.player[data-framed][data-notebook] {
+  .lessonIntro {
+    gap: 0;
+  }
+
+  .stepKind {
+    display: block;
+    color: var(--learn-note-ink, var(--color-text));
+    font-family: var(--font-accent, var(--font-heading));
+    font-size: 1.625rem;
+    font-style: var(--learn-note-style, italic);
+    line-height: var(--line-height-body, 1.55);
+    rotate: -1.5deg;
+    transform-origin: left;
+  }
+
+  .stepKind + .topic {
+    color: var(--color-text);
+    font-family: var(--font-heading);
+    font-size: clamp(2.25rem, 3.34vw, 3rem);
+    font-style: normal;
+    font-weight: var(--font-heading-weight, 600);
+    line-height: 1.08;
+  }
+
+  .material > h2,
+  .practice > h2 {
+    position: absolute;
+    inline-size: 1px;
+    block-size: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
   }
 }

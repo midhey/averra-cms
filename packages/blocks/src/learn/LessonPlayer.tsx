@@ -46,6 +46,8 @@ export type LessonPlayerProps = {
 export type LessonNavigation = {
   steps: readonly { id: string; done: boolean }[]
   index: number
+  /** Короткая подсказка к шагу для панели внизу: «прочитайте правило», «ответьте на 2 из 5» */
+  hint?: string | undefined
   previous?: () => void
   next?: () => void
   last: boolean
@@ -72,6 +74,25 @@ function materialTitle(block: MaterialBlock): string {
       return 'Что запомнить'
     case 'sources':
       return 'Источники'
+  }
+}
+
+// Подсказка шага в панели урока (макеты): что сделать здесь, рукописью по центру
+function materialHint(block: MaterialBlock): string | undefined {
+  switch (block.type) {
+    case 'theory':
+      return 'прочитайте правило и примеры'
+    case 'examples':
+    case 'phrases':
+      return 'прочитайте и послушайте примеры'
+    case 'vocabulary':
+      return 'слова попадут в ваш словарь'
+    case 'dialogue':
+      return 'послушайте диалог целиком'
+    case 'summary':
+      return 'запомните главное'
+    case 'sources':
+      return undefined
   }
 }
 
@@ -335,6 +356,9 @@ function LessonInstance({
       <article className={`${styles.lesson} ${styles.stack}`}>
         {(!hasTitleInFrame || topic) && (
           <header className={styles.lessonIntro}>
+            {framed && ui && current && (
+              <p className={styles.stepKind}>{current.title.toLocaleLowerCase('ru')}</p>
+            )}
             {topic && <p className={styles.topic}>{topic}</p>}
             {!hasTitleInFrame && <Title>{lesson.title}</Title>}
           </header>
@@ -439,9 +463,20 @@ function LessonInstance({
   if (!study?.frame) return player
   const previousPart = parts[currentIndex - 1]
   const nextPart = parts[currentIndex + 1]
+  const answeredHere =
+    current && 'exercises' in current
+      ? current.exercises.filter(({ props }) => answered.has(props.id)).length
+      : 0
   const navigation: LessonNavigation = {
     index: currentIndex,
     steps,
+    hint:
+      current &&
+      ('exercises' in current
+        ? answeredHere < current.exercises.length
+          ? `ответьте на задания: ${answeredHere} из ${current.exercises.length}`
+          : 'готово — можно идти дальше'
+        : materialHint(current.block)),
     previous: previousPart && (() => goToPart(previousPart)),
     next: nextPart && (() => goToPart(nextPart)),
     last: !nextPart,

@@ -7,30 +7,55 @@
   gap: var(--space-4);
 }
 
+// Шаг урока и колонка помощи 340 px через 40 px (макеты урока)
 .step {
   @include ui.breakpoint(64rem) {
     &:has(.help) {
-      grid-template-columns: minmax(0, 1fr) minmax(15rem, 26%);
-      column-gap: var(--space-6);
+      grid-template-columns: minmax(0, 1fr) clamp(15rem, 26vw, #{ui.rem(340)});
+      column-gap: clamp(var(--space-5), 2.8vw, #{ui.rem(40)});
     }
   }
 }
 
 .help {
   align-self: start;
+  gap: ui.rem(18);
 
   @include ui.breakpoint(64rem) {
     position: sticky;
-    inset-block-start: calc(var(--lesson-top) + var(--space-5));
+    inset-block-start: calc(var(--lesson-top) + #{ui.rem(48)});
   }
 }
 
+// Слова урока: строки «слово — перевод» через тонкую линию, справа — тихая кнопка озвучки
 .words {
-  gap: var(--space-2);
+  gap: ui.rem(10);
+  padding: ui.rem(18) ui.rem(20);
 
   ul {
     padding: 0;
     list-style: none;
+  }
+
+  h2 {
+    font-family: var(--font-sans);
+    font-size: ui.rem(12);
+    font-weight: 800;
+    letter-spacing: 0.1em;
+  }
+}
+
+.wordsHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0 ui.rem(10);
+
+  > span {
+    color: var(--level-2, var(--color-success-text));
+    font-size: ui.rem(13);
+    font-weight: var(--font-weight-bold);
   }
 }
 
@@ -44,7 +69,8 @@
 // Слово урока — одна строка: слово шрифтом заголовков, перевод справа, кнопка озвучки
 .word {
   justify-content: space-between;
-  padding-block: var(--space-1);
+  gap: ui.rem(10);
+  padding-block: ui.rem(7);
   border-block-start: 1px solid var(--color-border-subtle);
 
   // Слово и перевод; перевод уходит под слово, если не помещается строкой
@@ -63,14 +89,24 @@
 
   strong {
     font-family: var(--font-heading);
-    font-size: var(--font-size-lead);
+    font-size: ui.rem(17);
     font-weight: var(--font-weight-regular);
   }
 
   p {
     color: var(--color-text-muted);
-    font-size: var(--font-size-caption);
+    font-size: ui.rem(14);
     text-align: end;
+  }
+
+  // Озвучка слова — тихий кружок 28 px, чтобы строка оставалась строкой списка
+  button {
+    inline-size: ui.rem(28);
+    min-inline-size: 0;
+    block-size: ui.rem(28);
+    min-block-size: 0;
+    padding: 0;
+    border-radius: 50%;
   }
 }
 
@@ -78,13 +114,25 @@
 .reference {
   flex-direction: column;
   align-items: start;
-  gap: var(--space-2);
-  border-inline-start: ui.rem(4) solid var(--level-1);
+  gap: ui.rem(4);
+  padding: ui.rem(16) ui.rem(18) ui.rem(16) ui.rem(22);
+  border-inline-start: ui.rem(6) solid var(--level-1);
+  border-radius: ui.rem(4) var(--radius-card) var(--radius-card) ui.rem(4);
+  box-shadow: 0 ui.rem(3) 0 var(--color-border-subtle);
+
+  h2 {
+    font-family: var(--font-sans);
+    font-size: ui.rem(12);
+    font-weight: 800;
+    letter-spacing: 0.1em;
+  }
 
   > p {
     color: var(--color-text-muted);
-    font-size: var(--font-size-caption);
+    font-size: ui.rem(14);
   }
+
+  > a { font-size: ui.rem(14); }
 }
 
 .rule { gap: var(--space-3); }

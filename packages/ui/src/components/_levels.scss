@@ -276,7 +276,7 @@
   }
 
   > li[data-state="done"]::before {
-    background: var(--color-success-text);
+    background: var(--level-2, var(--color-success-text));
   }
 
   > li[data-state="current"] {

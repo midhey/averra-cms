@@ -7,7 +7,6 @@ import { Icon } from '../ui/Icon'
 import { LevelTag } from '../ui/LevelTag'
 import { levelAt } from '../ui/notebook'
 import { SegmentedProgress } from '../ui/SegmentedProgress'
-import { Sticker } from '../ui/Sticker'
 import styles from './learn.module.scss'
 import { LearnLink } from './navigation'
 
@@ -97,9 +96,9 @@ export function LessonFrame({
             </div>
           </div>
           {xp !== undefined && (
-            <Sticker className={styles.lessonXp} tone={1} tilt="none" font="body">
+            <p className={styles.lessonXp}>
               <AchievementIcon name="star" size={18} /> +{xp} XP
-            </Sticker>
+            </p>
           )}
           {steps.length > 0 && (
             <SegmentedProgress
@@ -129,7 +128,6 @@ function LessonActions({
     <nav className={styles.lessonActions} ref={elementRef} aria-label="Навигация по уроку">
       <div className={styles.lessonActionsInner}>
         <Button
-          size="large"
           icon="chevron-left"
           aria-label="Назад"
           className={styles.lessonPrevious}
@@ -138,21 +136,26 @@ function LessonActions({
         >
           <span>Назад</span>
         </Button>
-        {navigation.last && remaining > 0 && (
+        {navigation.last && remaining > 0 ? (
           <span className={styles.lessonRemaining} id="learn-remaining">
             Осталось упражнений: {remaining}
           </span>
+        ) : (
+          navigation.hint && (
+            <span className={styles.lessonRemaining} aria-hidden="true">
+              {navigation.hint}
+            </span>
+          )
         )}
         <Button
           variant="primary"
-          size="large"
           className={styles.lessonForward}
           aria-describedby={navigation.last && remaining > 0 ? 'learn-remaining' : undefined}
           disabled={navigation.last ? remaining > 0 : !navigation.next}
           onClick={navigation.last ? finish : navigation.next}
         >
           {navigation.last ? 'Завершить урок' : 'Дальше'}
-          <Icon name={navigation.last ? 'check' : 'arrow-right'} />
+          <Icon name={navigation.last ? 'check' : 'chevron-right'} />
         </Button>
       </div>
     </nav>

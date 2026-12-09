@@ -5,7 +5,6 @@ import { Button, iconButtonClassName } from '../ui/Button'
 import { Card } from '../ui/Card'
 import { cx } from '../ui/cx'
 import { Disclosure } from '../ui/Disclosure'
-import { Icon } from '../ui/Icon'
 import { Stamp } from '../ui/Stamp'
 import { Sticker } from '../ui/Sticker'
 import { TextLink, textLinkClassName } from '../ui/TextLink'
@@ -71,9 +70,12 @@ export function LessonHelp({
     <aside aria-label="Помощь по уроку" className={styles.help}>
       {words.length > 0 && (
         <Card as="section" className={styles.words} aria-labelledby="lesson-help-words">
-          <h2 id="lesson-help-words" className={student.eyebrow}>
-            Слова урока
-          </h2>
+          <div className={styles.wordsHead}>
+            <h2 id="lesson-help-words" className={student.eyebrow}>
+              Слова урока
+            </h2>
+            <span>попадут в словарь</span>
+          </div>
           {/* biome-ignore lint/a11y/noRedundantRoles: Safari без маркеров теряет семантику списка. */}
           <ul role="list">
             {words.map(({ word, translation }, index) => (
@@ -100,7 +102,7 @@ export function LessonHelp({
           </h2>
           <p>Правило целиком: формы, исключения и примеры.</p>
           <TextLink variant="action" href={learnReferenceArticlePath(referenceSlug)}>
-            Открыть карточку <Icon name="external" size={16} />
+            Открыть карточку <span aria-hidden="true">↗</span>
           </TextLink>
         </Card>
       )}
