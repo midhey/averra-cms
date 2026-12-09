@@ -31,7 +31,9 @@
 // Роли кита из темы сайта объявляет тема кабинета (@averra/ui/themes/learn), здесь — только сетка
 .shell {
   --learn-gutter: clamp(var(--space-4), 3vw, var(--space-6));
-  --learn-content-width: calc(min(100%, 77.5rem) - 2 * var(--learn-gutter));
+
+  // Как на макетах: сам контент до 1240 px, поля страницы — снаружи
+  --learn-content-width: min(100% - 2 * var(--learn-gutter), 77.5rem);
 
   // Подвал всегда внизу окна, даже когда содержимого мало.
   display: flex;
@@ -52,6 +54,9 @@
     font-weight: var(--font-heading-weight);
     line-height: 1.18;
   }
+
+  // Макеты кабинета: у заголовков разделов и карточек обычная высота строки текста (1,55)
+  :where(h2, h3) { line-height: var(--line-height-body); }
 
   // :where — чтобы класс подписи (.eyebrow) мог убрать размер заголовка у h2.
   :where(h1) { font-size: var(--font-size-display); }
@@ -132,11 +137,13 @@
 .headerInner {
   flex-wrap: nowrap;
   justify-content: space-between;
-  padding-block: var(--space-2);
+
+  // Макет телефона: шапка 64 px (поля по 10 px)
+  padding-block: ui.rem(10);
 
   @include ui.breakpoint(medium) {
-    gap: var(--space-6);
-    padding-block: var(--space-3);
+    gap: ui.rem(32);
+    padding-block: ui.rem(14);
   }
 }
 
@@ -165,7 +172,9 @@
 .brandImageOnly {
   inline-size: auto;
   max-inline-size: min(15rem, 55vw);
-  block-size: 2.5rem;
+
+  // Макет: логотип шириной 154 px (шрифт 24 px и росчерк под словом)
+  block-size: 2.22rem;
 
   @include ui.breakpoint-down(medium) {
     block-size: 2rem;
@@ -180,16 +189,29 @@
   -webkit-line-clamp: 2;
 }
 
+// Разделы кабинета — как на макете: 15 px, полужирные, плашка у текущего с чертой снизу
 .nav {
   display: flex;
   flex: 1;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-1);
+  gap: ui.rem(4);
+
+  a {
+    min-block-size: 0;
+    padding: ui.rem(8) ui.rem(14);
+    border: 0;
+    border-radius: var(--radius-control);
+    color: var(--color-text-muted);
+    font-size: ui.rem(15);
+    font-weight: 600;
+    line-height: 1.55;
+  }
 
   a[aria-current] {
-    background: var(--color-surface-muted);
+    background: color-mix(in srgb, var(--color-text) 8%, var(--color-background));
     box-shadow: inset 0 -2px 0 var(--color-primary);
+    color: var(--color-text);
     font-weight: var(--font-weight-bold);
   }
 }

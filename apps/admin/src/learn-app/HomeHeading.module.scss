@@ -19,7 +19,7 @@
 .copy {
   display: grid;
   min-inline-size: 0;
-  gap: var(--space-3);
+  gap: ui.rem(18);
   font-family: var(--font-body);
 }
 
@@ -28,15 +28,17 @@
 .copy .title {
   margin: 0;
   font-family: var(--font-heading);
-  font-size: var(--home-title-size, clamp(2.25rem, 4.65vw, 4.75rem));
+  font-size: var(--home-title-size, clamp(2.25rem, 4.72vw, 4.25rem));
   font-weight: var(--font-heading-weight);
-  line-height: 1.07;
-  letter-spacing: -0.025em;
+  line-height: 1.04;
+  letter-spacing: -0.02em;
 }
 
 .subtitle {
+  max-inline-size: 58ch;
   margin: 0;
-  font-size: var(--font-size-lead);
+  color: color-mix(in srgb, var(--color-text) 60%, var(--color-text-muted));
+  font-size: ui.rem(18);
   white-space: pre-line;
 }
 
@@ -44,8 +46,27 @@
   color: inherit;
   background: linear-gradient(
     transparent 56%,
-    var(--sticker-1) 56% 93%,
+    color-mix(in oklab, var(--sticker-1) 55%, var(--level-3)) 56% 93%,
     transparent 93%
   );
+  padding-inline: ui.rem(4);
   box-decoration-break: clone;
+}
+
+// Телефон (макет HomeV3Mobile): пометка 24 px, заголовок 38 px, отступы 6 и 12 px
+@include ui.breakpoint-down(small) {
+  .copy {
+    gap: 0;
+
+    .title {
+      margin-block: ui.rem(6) ui.rem(12);
+      font-size: ui.rem(38);
+      line-height: 1.06;
+      letter-spacing: 0;
+    }
+  }
+
+  .note { font-size: ui.rem(24); }
+
+  .subtitle { font-size: var(--font-size-body); }
 }

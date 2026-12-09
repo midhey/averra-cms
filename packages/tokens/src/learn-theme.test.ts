@@ -24,7 +24,8 @@ it('выводит явную палитру и выбирает текст по
   }
   const css = learnThemeCss({ ...dark, palette })
   expect(css).toContain('--theme-level-1:#111111')
-  expect(css).toContain(`--theme-level-1-text:${dark.colors.text}`)
+  // Почти чёрный уровень — тёплым золотым (горчичный уровень, смешанный с первым стикером)
+  expect(css).toContain('--theme-level-1-text:#c59c5a')
   expect(css).toContain('--theme-level-2:#ffffff')
   expect(css).toContain(`--theme-level-2-text:${dark.colors.surface}`)
   expect(css).toContain('--theme-sticker-1:#000000')

@@ -4,8 +4,12 @@
 .home {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: clamp(var(--space-6), 4.4vw, var(--space-8));
+  gap: clamp(var(--space-6), 4.44vw, #{ui.rem(64)});
   min-inline-size: 0;
+
+  // Макет: под первым экраном 60 px, вокруг дороги 64 px
+
+  > .welcomeBand + * { @include ui.breakpoint(medium) { margin-block-start: ui.rem(-4); } }
 
   &[data-home-style="plain"] {
     --sticker-1: var(--color-surface-muted);
@@ -35,21 +39,22 @@
   position: relative;
   gap: var(--space-5);
   align-items: center;
-  padding-block: clamp(var(--space-5), 4.5vw, var(--space-8));
+  padding-block: clamp(var(--space-5), 4.2vw, #{ui.rem(60)}) clamp(var(--space-5), 4.9vw, #{ui.rem(70)});
 }
 
+// Макет: колонка коллажа 500 px, между колонками 48 px
 @include ui.breakpoint(medium) {
   .welcome[data-with-collage],
   .pending {
     grid-template-columns: minmax(0, 1fr) minmax(0, min(44%, 31.25rem));
-    gap: var(--space-7);
+    gap: ui.rem(48);
   }
 }
 
 .welcomeCopy {
   display: grid;
   min-inline-size: 0;
-  gap: var(--space-4);
+  gap: ui.rem(18);
 
   [data-with-collage] > & {
     @include ui.breakpoint-down(small) { --home-note-width: calc(100% - 4.75rem); }
@@ -59,7 +64,16 @@
 .heroActions {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--space-3);
+  gap: ui.rem(12);
+
+  // Кнопки первого экрана крупнее обычных больших: 17 px, поля 15 × 24 px
+  > a {
+    min-block-size: 0;
+    padding: ui.rem(15) ui.rem(24);
+    font-size: ui.rem(17);
+    font-weight: 700;
+    line-height: 1.4;
+  }
 
   @include ui.breakpoint-down(small) {
     display: grid;
@@ -79,6 +93,16 @@
 }
 
 .badges {
+  gap: ui.rem(10);
+  margin-block-start: ui.rem(4);
+
+  > li > span {
+    padding: ui.rem(5) ui.rem(12);
+    font-size: ui.rem(14);
+    font-weight: 800;
+    line-height: var(--line-height-body);
+  }
+
   > li:nth-child(1) > span {
     --status-surface: var(--level-1);
     --status-text: var(--level-1-text);
@@ -112,103 +136,233 @@
   }
 }
 
+// Коллаж — пример задания (макет HomeV3): на телефоне лист и записка в потоке под текстом, на
+// компьютере — блок 500 × 420 с листом, записками и росчерками на своих местах
 .collage {
   display: grid;
-  gap: var(--space-4);
+  gap: ui.rem(18);
   min-inline-size: 0;
+  margin: 0;
   pointer-events: none;
 
   @include ui.breakpoint(medium) {
     position: relative;
-    align-content: start;
-    min-block-size: 24rem;
-    padding: var(--space-7) var(--space-7) 0 var(--space-5);
+    display: block;
+    block-size: ui.rem(420);
   }
+}
+
+.collageWave,
+.collageArrow {
+  fill: none;
+  stroke: var(--doodle);
+  stroke-linecap: round;
+  stroke-linejoin: round;
 }
 
 .collageWave {
   position: absolute;
-  inset-block-start: var(--space-4);
+  inset-block-start: ui.rem(22);
   inset-inline-end: 0;
-  opacity: 0.85;
+  inline-size: ui.rem(74);
+  block-size: auto;
+  stroke-width: 6;
 
   @include ui.breakpoint(medium) {
-    inset-block-start: 0;
-    inset-inline: 0 auto;
+    inset: 0 auto auto 0;
+    inline-size: ui.rem(120);
   }
 }
 
+.collageArrow {
+  position: absolute;
+  inset-block-end: ui.rem(30);
+  inset-inline-end: ui.rem(20);
+  stroke-width: 4;
+
+  @include ui.breakpoint-down(medium) { display: none; }
+}
+
+// Лист: линовка 36 px голубыми линиями, шапка с язычком уровня, тень и наклон
 .collage .collageSheet {
+  --paper: var(--color-surface);
+  --paper-line: var(--sticker-4);
+  --paper-rule-size: #{ui.rem(36)};
+  --paper-shadow: 0 ui.rem(14) ui.rem(26) color-mix(in srgb, var(--color-text) 14%, transparent);
+
   border: 1px solid var(--color-border);
-  box-shadow: var(--note-shadow-lift);
+  box-shadow: var(--paper-shadow);
+  transform: rotate(-1deg);
+
+  > header {
+    padding: ui.rem(9) ui.rem(18);
+    margin-block-end: ui.rem(8);
+    font-size: ui.rem(11);
+    font-weight: 800;
+
+    // Ярлык уровня в шапке листа — мелкий, основным шрифтом (макет)
+    [data-level] {
+      padding: 0 ui.rem(6);
+      border-radius: ui.rem(4);
+      font-family: var(--font-sans);
+      font-size: inherit;
+      font-weight: 800;
+      letter-spacing: 0;
+    }
+  }
+
+  > div { padding: 0 ui.rem(18) ui.rem(16); }
+
+  @include ui.breakpoint(medium) {
+    --paper-shadow: 0 ui.rem(20) ui.rem(40) color-mix(in srgb, var(--color-text) 16%, transparent);
+
+    position: absolute;
+    inset-block-start: ui.rem(50);
+    inset-inline-start: ui.rem(30);
+    inline-size: ui.rem(454);
+    transform: rotate(-2.5deg);
+
+    > header {
+      padding: ui.rem(12) ui.rem(26);
+      margin-block-end: ui.rem(10);
+      font-size: ui.rem(12);
+    }
+
+    > div { padding: 0 ui.rem(26) ui.rem(20); }
+  }
+}
+
+.collage .collageTape {
+  inset-block-start: ui.rem(-11);
+  inset-inline-start: 40%;
+  inline-size: ui.rem(80);
+  transform: rotate(2deg);
+
+  @include ui.breakpoint(medium) {
+    inset-inline-start: ui.rem(150);
+    inline-size: ui.rem(100);
+  }
 }
 
 .collagePrompt {
-  padding-inline-end: 5.5rem;
+  margin: 0;
   font-family: var(--font-heading);
-  font-size: clamp(1.25rem, 1.75vw, 1.625rem);
-  line-height: 1.35;
+  font-size: ui.rem(25);
+  line-height: ui.rem(32);
 
-  @include ui.breakpoint-down(small) { padding-inline-end: 4.5rem; }
+  @include ui.breakpoint(medium) {
+    font-size: ui.rem(30);
+    line-height: ui.rem(36);
+  }
 }
 
-// Слово с точкой не отрываются друг от друга при переносе
-.collageGap { white-space: nowrap; }
+// Вписанный ответ — рукой, цветом пометок, с чертой снизу
+.collageAnswer {
+  border-block-end: 2px solid var(--hand-ink);
+  color: var(--hand-ink);
+  font-family: var(--font-hand);
+  font-size: 1.2em;
+  font-style: var(--font-hand-style);
+}
 
-.collageAnswers {
+.collageOptions {
   display: flex;
-  gap: var(--space-2);
-  margin-block-start: var(--space-4);
+  gap: ui.rem(8);
+  margin-block-start: ui.rem(12);
 
-  @include ui.breakpoint-down(small) {
-    display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+  > span {
+    flex: 1;
+    padding: ui.rem(9) 0;
+    border: 1px solid var(--color-control-border);
+    border-radius: var(--radius-control);
+    background: var(--color-surface);
+    line-height: 1.55;
+    text-align: center;
+  }
 
-    > span { justify-content: center; }
+  > [data-correct] {
+    border: 2px solid var(--level-2);
+    background: var(--sticker-3);
+    font-weight: 800;
+  }
+
+  @include ui.breakpoint(medium) {
+    gap: ui.rem(10);
+    margin-block-start: ui.rem(16);
+
+    > span {
+      flex: none;
+      padding: ui.rem(8) ui.rem(16);
+    }
   }
 }
 
 .collage .collageStamp {
+  --stamp-success: var(--level-2);
+
   position: absolute;
-  inset-block-start: var(--space-7);
-  inset-inline-end: var(--space-3);
+  inset-block-start: ui.rem(40);
+  inset-inline-end: ui.rem(14);
+  inline-size: ui.rem(65);
+  border-width: 2.5px;
+  font-size: ui.rem(11);
+  letter-spacing: 0.08em;
+  transform: rotate(-14deg);
 
-  @include ui.breakpoint-down(small) { inset-block-start: var(--space-4); }
-
-  @include ui.breakpoint-down(medium) {
-    inline-size: 4.5rem;
-    font-size: var(--font-size-caption);
-    letter-spacing: 0;
+  @include ui.breakpoint(medium) {
+    inset: auto ui.rem(22) ui.rem(18) auto;
+    inline-size: ui.rem(84);
+    border-width: 3px;
+    font-size: ui.rem(14);
   }
 }
 
-.collageMood {
-  inline-size: min(100%, 10.5rem);
+// Записки: розовая с рваным низом и жёлтая со скотчем
+.collage .collageMood,
+.collage .collageNote {
+  font-family: var(--font-hand);
+  font-style: var(--font-hand-style);
+  line-height: 1.1;
+  box-shadow: 0 ui.rem(10) ui.rem(18) color-mix(in srgb, var(--color-text) 12%, transparent);
+}
+
+.collage .collageMood {
   justify-self: end;
+  inline-size: ui.rem(198);
+  padding: ui.rem(10) ui.rem(14) ui.rem(16);
+  color: var(--sticker-2-ink);
+  font-size: ui.rem(20);
+  transform: rotate(3deg);
 
   @include ui.breakpoint(medium) {
     position: absolute;
-    inset-block-start: var(--space-2);
+    inset-block-start: ui.rem(10);
     inset-inline-end: 0;
+    inline-size: ui.rem(192);
+    padding: ui.rem(14) ui.rem(16) ui.rem(22);
+    font-size: ui.rem(23);
+    transform: rotate(5deg);
   }
-}
-
-.collageNote,
-.collageArrow {
-  @include ui.breakpoint-down(medium) { display: none; }
 }
 
 .collage .collageNote {
   position: absolute;
-  inset-block-end: 0;
-  inset-inline-start: 0;
-  max-inline-size: 11rem;
+  inset-block-end: ui.rem(6);
+  inset-inline-start: ui.rem(10);
+  inline-size: ui.rem(202);
+  padding: ui.rem(14) ui.rem(16) ui.rem(20);
+  color: var(--sticker-1-ink);
+  font-size: ui.rem(22);
+  transform: rotate(-4deg);
+
+  @include ui.breakpoint-down(medium) { display: none; }
 }
 
-.collage .collageArrow {
-  position: absolute;
-  inset-block-end: var(--space-5);
-  inset-inline-end: var(--space-5);
+.collage .collageNoteTape {
+  inset-block-start: ui.rem(-10);
+  inset-inline-start: ui.rem(40);
+  inline-size: ui.rem(80);
+  transform: rotate(-3deg);
 }
 
 .returning {
@@ -271,9 +425,10 @@
   }
 }
 
+// Курсы (макет HomeV3): между шапкой раздела и карточками 26 + 14 px, карточки 1,3 : 1
 .courses {
   display: grid;
-  gap: var(--space-5);
+  gap: ui.rem(26);
 }
 
 .coursesHead {
@@ -284,12 +439,13 @@
   gap: var(--space-2) var(--space-4);
 }
 
-.home .sectionTitle { font-size: clamp(2rem, 3.2vw, 2.75rem); }
+.home .sectionTitle { font-size: clamp(2rem, 3.06vw, 2.75rem); }
 
 .courseGrid {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: var(--space-5);
+  gap: ui.rem(26);
+  padding-block-start: ui.rem(14);
 
   @include ui.breakpoint(46rem) {
     &:not(:has(> :only-child)) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -306,9 +462,11 @@
 
   position: relative;
   display: grid;
-  grid-template-columns: clamp(6rem, 30%, 12.5rem) minmax(0, 1fr);
+  grid-template-columns: clamp(6rem, 30%, 9.375rem) minmax(0, 1fr);
   gap: 0;
   overflow: visible;
+
+  &[data-featured] { grid-template-columns: clamp(6rem, 30%, 12.5rem) minmax(0, 1fr); }
 
   &[data-featured] {
     @include ui.breakpoint-down(small) { grid-template-columns: minmax(0, 1fr); }
@@ -319,6 +477,8 @@
   @include components.lift-base;
 
   box-shadow: var(--paper-shadow);
+
+  &:not([data-featured]) { rotate: 0.6deg; }
 
   @include components.lift;
 }
@@ -337,10 +497,26 @@
 .courseBody {
   display: flex;
   flex-direction: column;
-  gap: var(--space-2);
-  padding: clamp(var(--space-3), 2vw, var(--space-5));
+  gap: ui.rem(10);
+  padding: clamp(var(--space-3), 1.8vw, #{ui.rem(26)}) clamp(var(--space-3), 1.8vw, #{ui.rem(26)});
 
-  > h3 { font-size: clamp(var(--font-size-title), 2vw, 1.875rem); }
+  > h3 { font-size: clamp(var(--font-size-title), 1.9vw, 1.6875rem); }
+
+  [data-featured] > & {
+    padding-inline: clamp(var(--space-3), 2vw, #{ui.rem(28)});
+
+    > h3 { font-size: clamp(var(--font-size-title), 2.1vw, 1.875rem); }
+  }
+}
+
+// «Открыть курс →» в карточке — жирный текст без линии: вся карточка и так ссылка
+.cardAction {
+  @include components.bare-link;
+
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  font-weight: 800;
 }
 
 .courseDescription {
@@ -363,8 +539,14 @@
   // Кнопка не шире карточки: длинная подпись переносится, а не выходит за край
   > a {
     max-inline-size: 100%;
+    font-weight: 800;
     white-space: normal;
     text-align: center;
+  }
+
+  > a:not(.cardAction) {
+    padding: ui.rem(10) ui.rem(18);
+    line-height: var(--line-height-body);
   }
 
   .courseCard[data-featured] & {
@@ -383,21 +565,39 @@
   @include components.lift;
 }
 
+// Тест уровня — жёлтый стикер (макет): поля 18 × 26, иконка 34 px, заголовок 18 px, подпись рукой
+.courses .placement {
+  padding: ui.rem(18) ui.rem(26);
+  color: var(--sticker-1-ink);
+  box-shadow: 0 ui.rem(10) ui.rem(20) color-mix(in srgb, var(--color-text) 12%, transparent);
+  rotate: -0.8deg;
+
+  // Значок теста — первый в ссылке; стрелка «Пройти тест →» остаётся своего размера
+  .placementLink > svg:first-child {
+    inline-size: ui.rem(34);
+    block-size: ui.rem(34);
+  }
+
+  strong { font-size: ui.rem(18); }
+
+  .placementText > :last-child { font-size: ui.rem(22); }
+}
+
 .placementLink {
   @include components.bare-link;
 
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto;
   align-items: center;
-  gap: var(--space-3);
-  line-height: 1.3;
+  gap: ui.rem(18);
+  line-height: var(--line-height-body);
 
   &:hover .placementAction { color: var(--color-action); }
 }
 
 .placementText {
   display: grid;
-  gap: var(--space-1);
+  gap: 0;
 }
 
 .placementCourse {
@@ -411,8 +611,10 @@
   display: inline-flex;
   align-items: center;
   gap: var(--space-1);
-  font-weight: var(--font-weight-bold);
+  font-weight: 800;
 }
+
+.placementAction { margin-inline-start: ui.rem(8); }
 
 .placementAction > span {
   @include ui.breakpoint-down(small) {
@@ -426,17 +628,166 @@
 }
 
 .roadInner {
-  gap: var(--space-2);
-  padding-block: clamp(var(--space-5), 3vw, var(--space-7));
+  gap: ui.rem(22);
+  padding-block: clamp(var(--space-5), 2.5vw, #{ui.rem(36)}) clamp(var(--space-5), 2.8vw, #{ui.rem(40)});
+
+  .sectionTitle { font-size: clamp(2rem, 2.78vw, 2.5rem); }
 }
+
+// Подпись дороги: на телефоне — подсказка «листайте», карточки там идут лентой
+.roadNoteNarrow { @include ui.breakpoint(small) { display: none; } }
+.roadNoteWide { @include ui.breakpoint-down(small) { display: none; } }
 
 .roadHead {
   display: grid;
-  gap: var(--space-1);
+  gap: 0;
+
+  @include ui.breakpoint-down(small) {
+    > p { font-size: ui.rem(21); }
+  }
 }
 
 .tools {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
-  gap: var(--space-4);
+  gap: ui.rem(22);
+
+  // Макет: под папками 90 px до подвала (оболочка даёт 76)
+  @include ui.breakpoint(medium) { margin-block-end: ui.rem(14); }
+}
+
+// Телефон (макет HomeV3Mobile): свои размеры почти у каждого элемента
+@include ui.breakpoint-down(small) {
+  .home { gap: ui.rem(30); }
+
+  .welcome {
+    gap: 0;
+    padding-block: ui.rem(26) ui.rem(28);
+  }
+
+  .welcomeCopy { gap: 0; }
+
+  .heroActions {
+    gap: ui.rem(10);
+    margin-block-start: ui.rem(16);
+
+    > a {
+      padding: ui.rem(14);
+      font-size: var(--font-size-body);
+    }
+  }
+
+  .badges {
+    gap: ui.rem(8);
+    margin-block: ui.rem(14) ui.rem(22);
+
+    > li > span {
+      padding: ui.rem(4) ui.rem(10);
+      font-size: ui.rem(13);
+    }
+  }
+
+  .courses { gap: ui.rem(22); }
+
+  .home .sectionTitle { font-size: ui.rem(32); }
+
+  // «Все курсы →» — на одной линии с заголовком «Курсы», а не с пометкой над ним
+  .coursesHead {
+    align-items: last baseline;
+
+    > a { font-size: ui.rem(14); }
+  }
+
+  .courseGrid {
+    gap: ui.rem(22);
+    padding-block-start: 0;
+  }
+
+  .courseGrid .courseCard[data-featured] .courseCover { block-size: ui.rem(130); }
+
+  .courseBody {
+    gap: ui.rem(8);
+    padding: ui.rem(16) ui.rem(16) ui.rem(18);
+
+    > h3 { font-size: ui.rem(24); }
+
+    [data-featured] > & {
+      padding-inline: ui.rem(16);
+
+      > h3 { font-size: ui.rem(24); }
+    }
+
+    .courseCard:not([data-featured]) > & {
+      gap: ui.rem(4);
+      padding: ui.rem(14) ui.rem(14) ui.rem(12);
+
+      > h3 { font-size: ui.rem(20); }
+    }
+  }
+
+  .courseDescription { font-size: ui.rem(14); }
+
+  .courseGrid .courseCard:not([data-featured]) {
+    grid-template-columns: ui.rem(96) minmax(0, 1fr);
+    rotate: none;
+
+    // Факты узкой карточки — строкой «48 уроков · 4 трека», без плашек
+    .courseFacts {
+      gap: 0;
+      color: var(--color-text-muted);
+      font-size: ui.rem(13);
+
+      > li > span {
+        padding: 0;
+        color: inherit;
+        background: none;
+        font-size: inherit;
+        font-weight: var(--font-weight-regular);
+      }
+
+      > li + li::before { content: "\00a0·\00a0"; }
+    }
+
+    .cardAction { font-size: ui.rem(14); }
+  }
+
+  .courseFacts { gap: ui.rem(6); }
+
+  .courseFacts > li > span {
+    padding: ui.rem(2) ui.rem(8);
+    font-size: ui.rem(13);
+  }
+
+  .courseEnd > a:not(.cardAction) {
+    justify-self: stretch;
+    padding: ui.rem(12);
+    margin-block-start: ui.rem(4);
+  }
+
+  .courses .placement {
+    padding: ui.rem(14) ui.rem(16);
+
+    .placementLink > svg:first-child {
+      inline-size: ui.rem(28);
+      block-size: ui.rem(28);
+    }
+
+    strong { font-size: var(--font-size-body); }
+
+    .placementText > :last-child { font-size: ui.rem(19); }
+  }
+
+  .placementLink { gap: ui.rem(12); }
+
+  .roadInner {
+    gap: ui.rem(14);
+    padding-block: ui.rem(24) ui.rem(26);
+
+    .sectionTitle { font-size: ui.rem(28); }
+  }
+
+  .tools {
+    gap: ui.rem(22);
+    padding-block: 0 ui.rem(40);
+  }
 }

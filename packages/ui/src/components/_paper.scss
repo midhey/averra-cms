@@ -75,7 +75,8 @@
     @if $style-link {
       @include link.bare-link;
 
-      font-weight: var(--font-weight-bold);
+      // Макеты: действие в карточке («Открыть словарь →») — 800
+      font-weight: 800;
     }
 
     &::after {
@@ -296,7 +297,7 @@
   }
 }
 
-// Штамп: <span data-tone="success|accent|ink" data-size="small|medium|large" data-tilt?>.
+// Штамп: <span data-tone="success|accent|ink" data-size="small|medium|large" data-ring? data-tilt?>.
 // Круг с двойной рамкой: сама рамка и обводка внутри неё (outline повторяет скругление), фон —
 // прозрачный, поэтому штамп «ставится» на лист, клетку и стикер
 @mixin stamp {
@@ -326,6 +327,10 @@
 
   &[data-tone="ink"] {
     color: var(--hand-ink);
+  }
+
+  &[data-ring="single"] {
+    outline: 0;
   }
 
   &[data-size="small"] {
@@ -363,10 +368,13 @@
   margin: 0;
   color: var(--hand-ink);
   font-family: var(--font-hand);
-  font-size: var(--font-size-title);
+
+  // Макеты: подпись раздела 26 px, рукописный шрифт средним начертанием (Caveat 500) и обычной
+  // высотой строки текста
+  font-size: clamp(1.375rem, 1.2rem + 0.5vw, 1.625rem);
   font-style: var(--font-hand-style);
-  font-weight: var(--font-weight-regular);
-  line-height: 1.15;
+  font-weight: 500;
+  line-height: var(--line-height-body, 1.55);
   transform-origin: left center;
 
   // Внутри строки («I am a student») — строчный элемент, а не отдельный абзац
@@ -426,30 +434,31 @@
   @include tilt-base;
   @include lift-base;
 
+  // Макет папки: поля 26 / 24 / 22 px, язычок 110 × 18 px, текст — тёмный оттенок своего стикера
   position: relative;
   display: flex;
   flex-direction: column;
-  gap: var(--space-1);
-  margin-block-start: ui.rem(14);
-  padding: var(--space-5) var(--space-5) var(--space-4);
-  border-radius: 0 var(--radius-card) var(--radius-card) var(--radius-card);
-  color: var(--sticker-text);
+  gap: ui.rem(6);
+  padding: ui.rem(26) ui.rem(24) ui.rem(22);
+  border-radius: ui.rem(4) ui.rem(14) ui.rem(6) ui.rem(6);
+  color: var(--sticker-1-ink);
   background: var(--sticker-1);
-  box-shadow: var(--note-shadow);
+  box-shadow: 0 ui.rem(8) ui.rem(18) color-mix(in srgb, var(--color-text) 10%, transparent);
 
   &::before {
     position: absolute;
-    inset-block-end: 100%;
+    inset-block-start: ui.rem(-14);
     inset-inline-start: 0;
     inline-size: min(ui.rem(110), 45%);
-    block-size: ui.rem(14);
-    border-radius: var(--radius-card) var(--radius-card) 0 0;
+    block-size: ui.rem(18);
+    border-radius: ui.rem(8) ui.rem(8) 0 0;
     background: inherit;
     content: "";
   }
 
   @for $i from 2 through 4 {
     &[data-tone="#{$i}"] {
+      color: var(--sticker-#{$i}-ink);
       background: var(--sticker-#{$i});
     }
   }
@@ -459,10 +468,11 @@
   }
 
   > [data-part="label"] {
-    font-size: var(--font-size-small);
-    font-weight: var(--font-weight-bold);
+    font-size: ui.rem(12);
+    font-weight: 800;
     letter-spacing: 0.1em;
     text-transform: uppercase;
+    opacity: 0.8;
   }
 
   > [data-part="value"] {
@@ -475,23 +485,43 @@
 
   > [data-part="note"] {
     font-family: var(--font-hand);
-    font-size: var(--font-size-lead);
+    font-size: ui.rem(22);
     font-style: var(--font-hand-style);
+    font-weight: 500;
     line-height: 1.2;
   }
 
   > a {
-    margin-block-start: var(--space-2);
+    margin-block-start: ui.rem(6);
+    font-weight: 800;
+
+    > * { font-weight: inherit; }
   }
 
   @include stretched-link;
 
+  // Телефон (макет): папка-строка — поля 16 × 18, число 30 px, язычок 90 × 16
   @include ui.breakpoint-down(small) {
     display: grid;
-    grid-template-columns: auto minmax(0, 1fr) auto;
-    column-gap: var(--space-4);
+    grid-template-columns: minmax(ui.rem(74), auto) minmax(0, 1fr) auto;
+    gap: 0 ui.rem(14);
     align-items: center;
-    padding: var(--space-4);
+    padding: ui.rem(16) ui.rem(18);
+    border-radius: ui.rem(4) ui.rem(12) ui.rem(6) ui.rem(6);
+
+    &::before {
+      inset-block-start: ui.rem(-12);
+      inline-size: ui.rem(90);
+      block-size: ui.rem(16);
+      border-radius: ui.rem(7) ui.rem(7) 0 0;
+    }
+
+    > [data-part="value"] {
+      font-size: ui.rem(30);
+      line-height: var(--line-height-body, 1.55);
+    }
+    > [data-part="label"] { font-size: ui.rem(11); }
+    > [data-part="note"] { font-size: ui.rem(19); }
 
     > [data-part="value"] {
       grid-row: 1 / span 2;

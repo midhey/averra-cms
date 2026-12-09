@@ -85,6 +85,20 @@ $sticker-fallbacks: (
 
   --sticker-text: var(--theme-sticker-text, var(--color-text));
 
+  /* Текст на стикере — тёмный оттенок самого стикера (макет: коричневый на жёлтом, бурый на розовом) */
+  @for $i from 1 through 4 {
+    --sticker-#{$i}-ink: var(--sticker-text);
+  }
+
+  @supports (color: oklch(from red l c h)) {
+    @for $i from 1 through 4 {
+      --sticker-#{$i}-ink: oklch(from var(--sticker-#{$i}) 32% 0.045 h);
+    }
+  }
+
+  /* Росчерки, стрелки и волны — оранжевый между уровнями B2 и B1 */
+  --doodle: color-mix(in oklab, var(--level-4) 55%, var(--level-3));
+
   /* Скотч — полупрозрачный, чтобы под ним был виден край листа */
   --tape: color-mix(in srgb, var(--sticker-1) 72%, transparent);
   --tape-edge: color-mix(in srgb, var(--color-text) 10%, transparent);

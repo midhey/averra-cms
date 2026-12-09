@@ -55,7 +55,7 @@ export function HomeHeading({
     <div className={styles.copy}>
       {notebook && note && (
         <HandNote size="large" tilt="left" className={styles.note}>
-          {note}
+          {note} <span aria-hidden="true">✎</span>
         </HandNote>
       )}
       <Heading className={styles.title}>

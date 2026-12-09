@@ -139,7 +139,7 @@ it('показывает гостю реальные счётчики и дек�
   const facts = within(main.getByRole('list', { name: 'Коротко о курсе' }))
   expect(facts.getByText('4 урока')).toBeTruthy()
   expect(facts.getByText('3 бесплатно')).toBeTruthy()
-  expect(facts.getByText('Без регистрации')).toBeTruthy()
+  expect(facts.getByText('без регистрации')).toBeTruthy()
   expect(main.getByRole('link', { name: 'Сразу к урокам' }).getAttribute('href')).toBe(
     '/learn.html/courses/course/lessons/first',
   )
@@ -168,7 +168,8 @@ it('показывает гостю реальные счётчики и дек�
   expect(road.getByRole('link', { name: '3 урока: Основы' }).getAttribute('href')).toBe(
     '/learn.html/courses/course#a1',
   )
-  expect(road.queryByText(/вы здесь/i)).toBeNull()
+  // Без прогресса и теста «вы здесь» стоит на первом уровне — отсюда курс и начинается
+  expect(road.getByText(/вы здесь/i)).toBeTruthy()
 
   const tools = within(main.getByRole('navigation', { name: 'Инструменты' }))
   expect(
@@ -179,9 +180,9 @@ it('показывает гостю реальные счётчики и дек�
   expect(
     tools.getByRole('link', { name: /мой прогресс.*0 XP сегодня/i }).getAttribute('href'),
   ).toBe('/learn.html/progress')
-  expect(
-    tools.getByRole('link', { name: /открыть справочник.*3 статьи/i }).getAttribute('href'),
-  ).toBe('/grammar/')
+  expect(tools.getByRole('link', { name: /в картотеку.*3 карточки/i }).getAttribute('href')).toBe(
+    '/grammar/',
+  )
 
   const example = main.getByRole('figure', { hidden: true })
   expect(example.getAttribute('aria-hidden')).toBe('true')
@@ -252,7 +253,7 @@ it('при закрытой программе ведёт к курсу без �
   expect(screen.getByRole('link', { name: 'Открыть курс: Первые шаги' }).getAttribute('href')).toBe(
     '/learn.html/courses/course',
   )
-  expect(screen.queryByText('Без регистрации')).toBeNull()
+  expect(screen.queryByText('без регистрации')).toBeNull()
   expect(screen.getByRole('figure', { hidden: true }).getAttribute('aria-hidden')).toBe('true')
   expect(fetch.mock.calls.some(([url]) => String(url).includes('/lessons/'))).toBe(false)
 })
@@ -317,7 +318,7 @@ it('приветствует ученика и показывает продол
   const tools = within(screen.getByRole('navigation', { name: 'Инструменты' }))
   expect(tools.getByRole('link', { name: /1 слово к повтору сегодня/ })).toBeTruthy()
   expect(tools.getByText('31 XP')).toBeTruthy()
-  expect(tools.getByText('Цель дня — 50 XP')).toBeTruthy()
+  expect(tools.getByText('цель дня — 50 XP')).toBeTruthy()
   expect(screen.queryByRole('figure', { hidden: true })).toBeNull()
   expect(fetch.mock.calls.some(([url]) => String(url).includes('/lessons/'))).toBe(false)
 })

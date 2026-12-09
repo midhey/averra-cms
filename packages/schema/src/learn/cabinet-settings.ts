@@ -12,11 +12,29 @@ const copy = (max: number) =>
     .transform((value) => value || undefined)
     .optional()
 
+/**
+ * Пример задания в коллаже главной (вид «Тетрадь»): подпись листа, фраза с ответом в *звёздочках*,
+ * варианты (верный — тот, что в звёздочках) и две записки. Нет — нейтральный пример кабинета
+ */
+export const LearnCabinetSample = z.strictObject({
+  label: copy(40),
+  sentence: z
+    .string()
+    .trim()
+    .max(80, 'Не больше 80 символов')
+    .refine((text) => /\*[^*]+\*/.test(text), 'Отметьте ответ звёздочками: I *am* a student.'),
+  options: z.array(z.string().trim().min(1).max(24)).min(2).max(4),
+  mood: copy(60),
+  note: copy(60),
+})
+export type LearnCabinetSample = z.infer<typeof LearnCabinetSample>
+
 export const LearnCabinetHome = z.strictObject({
   style: z.enum(['notebook', 'plain']).optional(),
   note: copy(learnCabinetHomeLimits.note),
   title: copy(learnCabinetHomeLimits.title),
   subtitle: copy(learnCabinetHomeLimits.subtitle),
+  sample: LearnCabinetSample.optional(),
 })
 export type LearnCabinetHome = z.infer<typeof LearnCabinetHome>
 

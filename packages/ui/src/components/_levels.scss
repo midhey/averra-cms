@@ -69,18 +69,21 @@
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(ui.rem(150), 1fr));
     grid-auto-rows: 1fr;
-    gap: var(--space-3);
+    gap: ui.rem(14);
     align-items: stretch;
-    padding-block-start: var(--space-5);
 
+    // Макет: язычок 18 px над карточкой, карточка на светлой бумаге с полями 14 / 14 / 12 px
     > li {
-      padding-block-start: ui.rem(30);
+      padding-block-start: ui.rem(22);
     }
 
     > li > [data-part="tab"] {
       position: absolute;
       inset-block-start: 0;
-      inset-inline-start: var(--space-3);
+      inset-inline-start: ui.rem(12);
+      padding: ui.rem(3) ui.rem(12);
+      border-radius: ui.rem(6) ui.rem(6) 0 0;
+      font-size: ui.rem(18);
     }
 
     > li > [data-part="card"] {
@@ -88,13 +91,13 @@
       display: flex;
       flex: 1;
       flex-direction: column;
-      gap: var(--space-1);
-      padding: var(--space-3) var(--space-3) var(--space-3);
+      gap: ui.rem(4);
+      padding: ui.rem(14) ui.rem(14) ui.rem(12);
       border: ui.rem(1) solid var(--color-border);
       border-block-start: ui.rem(4) solid var(--level);
       border-radius: 0 var(--radius-card) var(--radius-card) var(--radius-card);
       color: var(--color-text);
-      background: var(--paper);
+      background: var(--color-surface);
 
       @include paper.lift-base;
       @include paper.stretched-link;
@@ -103,7 +106,7 @@
       > strong {
         display: -webkit-box;
         overflow: hidden;
-        font-size: var(--font-size-body);
+        font-size: ui.rem(15);
         -webkit-box-orient: vertical;
         -webkit-line-clamp: 2;
       }
@@ -111,7 +114,7 @@
       > [data-part="description"],
       > [data-part="completed"] {
         color: var(--color-text-muted);
-        font-size: var(--font-size-caption);
+        font-size: ui.rem(13);
       }
 
       // Подпись — короткий перечень тем: длинные названия уроков не раздувают карточку
@@ -124,9 +127,9 @@
 
       > [data-part="meta"] {
         margin-block-start: auto;
-        padding-block-start: var(--space-2);
-        font-size: var(--font-size-caption);
-        font-weight: var(--font-weight-bold);
+        padding-block-start: ui.rem(6);
+        font-size: ui.rem(14);
+        font-weight: 800;
       }
     }
 
@@ -145,6 +148,31 @@
       grid-template-columns: none;
       grid-auto-columns: ui.rem(150);
       grid-auto-flow: column;
+      gap: ui.rem(10);
+
+      // Макет телефона: карточки мельче — поля 12 / 12 / 10, текст 14 / 12 / 13 px
+      > li { padding-block-start: ui.rem(20); }
+
+      > li > [data-part="tab"] {
+        inset-inline-start: ui.rem(10);
+        padding: ui.rem(2) ui.rem(10);
+        border-radius: ui.rem(5) ui.rem(5) 0 0;
+        font-size: var(--font-size-body);
+      }
+
+      > li > [data-part="card"] {
+        gap: ui.rem(3);
+        padding: ui.rem(12) ui.rem(12) ui.rem(10);
+
+        > strong { font-size: ui.rem(14); }
+        > [data-part="description"] { font-size: ui.rem(12); }
+
+        > [data-part="meta"] {
+          padding-block-start: ui.rem(4);
+          font-size: ui.rem(13);
+        }
+      }
+
       padding-block-end: var(--space-2);
       overflow-x: auto;
       overscroll-behavior-inline: contain;

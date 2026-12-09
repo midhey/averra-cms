@@ -17,6 +17,8 @@ type StampProps = {
    * сам текст штампа
    */
   label?: string | undefined
+  /** single — одна рамка без внутренней обводки (штамп «Верно» на примере задания) */
+  ring?: 'double' | 'single' | undefined
   className?: string | undefined
 }
 
@@ -27,6 +29,7 @@ export function Stamp({
   size = 'medium',
   tilt = 'left',
   label,
+  ring = 'double',
   className,
 }: StampProps) {
   return (
@@ -35,6 +38,7 @@ export function Stamp({
       data-tone={tone}
       data-size={size}
       data-tilt={tiltAttribute(tilt)}
+      data-ring={ring === 'single' ? 'single' : undefined}
     >
       {label ? (
         <>

@@ -41,7 +41,9 @@
   --color-action: var(--learn-accent-ink);
   --color-action-hover: var(--color-text);
   --color-action-text: var(--color-background);
-  --color-link-line: var(--accent-link-line);
+
+  // Линия ссылки-действия — горчичный уровень палитры, как на макетах
+  --color-link-line: var(--level-3);
   --color-primary: var(--color-accent);
   --color-primary-hover: var(--color-accent-hover);
   --color-primary-text: var(--color-on-accent);
@@ -94,4 +96,9 @@
 
 [data-learn-theme] {
   @include roles;
+
+  // Макеты телефона: основной текст кабинета 15 px (на компьютере — 16)
+  @media (width < 40rem) {
+    --font-size-body: 0.9375rem;
+  }
 }

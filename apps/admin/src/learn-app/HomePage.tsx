@@ -219,7 +219,7 @@ function WelcomeHero({
                   </li>
                   <li>
                     <StatusPill appearance="label" tone="warning">
-                      Без регистрации
+                      без регистрации
                     </StatusPill>
                   </li>
                 </>
@@ -227,7 +227,12 @@ function WelcomeHero({
             </ul>
           )}
         </div>
-        {collage && <HomeCollage level={first?.course.modules.find(isLevel)?.level} />}
+        {collage && (
+          <HomeCollage
+            level={first?.course.modules.find(isLevel)?.level}
+            sample={site?.home?.sample}
+          />
+        )}
       </div>
     </section>
   )
@@ -271,6 +276,8 @@ function TodayCard({
     </Card>
   )
 }
+
+const cardForms = ['карточка', 'карточки', 'карточек'] as const
 
 function HomeTools({
   view,
@@ -319,7 +326,7 @@ function HomeTools({
       <FolderCard
         label="Прогресс"
         value={`${todayXp} XP`}
-        note={`Цель дня — ${dailyGoal} XP`}
+        note={`цель дня — ${dailyGoal} XP`}
         action="Мой прогресс"
         tone={2}
         tilt={notebook ? 'right' : 'none'}
@@ -333,10 +340,10 @@ function HomeTools({
           value={articleCount}
           note={
             articleCount === undefined
-              ? 'Темы курса'
-              : pluralRu(articleCount, ['статья', 'статьи', 'статей'])
+              ? 'карточки по грамматике'
+              : `${pluralRu(articleCount, cardForms)} по грамматике`
           }
-          action="Открыть справочник"
+          action="В картотеку"
           tilt={notebook ? 'left' : 'none'}
           link={(props) => (
             <a
@@ -344,7 +351,7 @@ function HomeTools({
               aria-label={
                 articleCount === undefined
                   ? undefined
-                  : `Открыть справочник: ${countRu(articleCount, ['статья', 'статьи', 'статей'])}`
+                  : `В картотеку: ${countRu(articleCount, cardForms)} по грамматике`
               }
               {...props}
             />

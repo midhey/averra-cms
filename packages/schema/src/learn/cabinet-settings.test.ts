@@ -44,3 +44,13 @@ it('принимает логотип со светлым вариантом и 
   }
   expect(LearnCabinetSettingsUpdate.parse({ logo: null })).toEqual({ logo: null })
 })
+
+it('пример задания в коллаже: ответ в звёздочках, от двух до четырёх вариантов', () => {
+  const sample = { sentence: 'I *am* a student.', options: ['am', 'is', 'are'] }
+  expect(LearnCabinetHome.parse({ sample }).sample).toEqual(sample)
+  expect(
+    LearnCabinetHome.safeParse({ sample: { ...sample, sentence: 'I am a student.' } }).success,
+  ).toBe(false)
+  expect(LearnCabinetHome.safeParse({ sample: { ...sample, options: ['am'] } }).success).toBe(false)
+  expect(LearnCabinetHome.parse({ sample: { ...sample, mood: '  ' } }).sample?.mood).toBeUndefined()
+})

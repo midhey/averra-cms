@@ -178,7 +178,7 @@ test('гость видит коллаж и открывает курсы, те�
 
   await page.goBack()
   // Справочник на главной считает статьи всех курсов: две у английского и одна у фотографии
-  await tools.getByRole('link', { name: /открыть справочник.*3 статьи/i }).click()
+  await tools.getByRole('link', { name: /в картотеку.*3 карточки/i }).click()
   await expect(page).toHaveURL('/grammar/')
   await expect(page.getByRole('heading', { name: 'Справочник', level: 1 })).toBeVisible()
 })

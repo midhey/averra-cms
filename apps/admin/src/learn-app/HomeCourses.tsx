@@ -45,7 +45,7 @@ export function HomeCourses({
     >
       <div className={styles.coursesHead}>
         <div>
-          {notebook && <HandNote>Выберите тетрадь</HandNote>}
+          {notebook && <HandNote>выберите тетрадь</HandNote>}
           <h2 id="learn-home-courses" className={styles.sectionTitle}>
             Курсы
           </h2>
@@ -79,9 +79,15 @@ export function HomeCourses({
               <strong>Не знаете свой уровень?</strong>
               {tests.length > 1 && <span className={styles.placementCourse}>{title}</span>}
               <HandNote as="span" tone="text" size="small">
-                {placementQuestionCount
-                  ? `${countRu(placementQuestionCount, questionForms)}, чтобы выбрать уровень`
-                  : 'Тест подскажет, с чего начать'}
+                {placementQuestionCount ? (
+                  <>
+                    {countRu(placementQuestionCount, questionForms)} — и ясно,{' '}
+                    <span className={styles.roadNoteWide}>с какого урока начать</span>
+                    <span className={styles.roadNoteNarrow}>с чего начать</span>
+                  </>
+                ) : (
+                  'Тест подскажет, с чего начать'
+                )}
               </HandNote>
             </span>
             <span className={styles.placementAction}>
@@ -119,7 +125,6 @@ function HomeCourseCard({
   const lessonAction =
     started && direct ? `Продолжить урок ${direct.lessonNumber}` : 'Начать с первого урока'
   const cover = course.coverMediaId === undefined ? outline?.coverMediaId : course.coverMediaId
-  const textAction = textLinkClassName({ variant: 'action' })
 
   return (
     <Card
@@ -140,21 +145,21 @@ function HomeCourseCard({
           <ul role="list" className={styles.courseFacts} aria-label="О курсе">
             {lessons && (
               <li>
-                <StatusPill appearance="label" tone="neutral">
+                <StatusPill appearance="tag" tone="neutral">
                   {countRu(lessons.length, lessonForms)}
                 </StatusPill>
               </li>
             )}
             {!!free && (
               <li>
-                <StatusPill appearance="label" tone="success">
+                <StatusPill appearance="tag" tone="success">
                   {free} бесплатно
                 </StatusPill>
               </li>
             )}
             {!!groups && (
               <li>
-                <StatusPill appearance="label" tone="neutral">
+                <StatusPill appearance="tag" tone="neutral">
                   {countRu(groups, groupedByTrack ? trackForms : unitForms)}
                 </StatusPill>
               </li>
@@ -171,7 +176,7 @@ function HomeCourseCard({
           )}
           {direct ? (
             <LearnLink
-              className={featured ? buttonClassName({ variant: 'primary' }) : textAction}
+              className={featured ? buttonClassName({ variant: 'primary' }) : styles.cardAction}
               to="/courses/$slug/lessons/$id"
               params={{ slug: course.slug, id: direct.lesson.id }}
               aria-label={`${lessonAction}: ${course.title}`}
@@ -180,7 +185,7 @@ function HomeCourseCard({
             </LearnLink>
           ) : (
             <LearnLink
-              className={textAction}
+              className={styles.cardAction}
               to="/courses/$slug"
               params={{ slug: course.slug }}
               aria-label={`Открыть курс: ${course.title}`}
@@ -203,8 +208,11 @@ export function HomeLevelRoad({ view, notebook }: { view: CabinetCourse[]; noteb
     ? (levels.find(({ id }) => id === study.next?.unit.moduleId) ??
       levels.find(({ id }) => id === study.last?.unit.moduleId))
     : undefined
+  // Без прогресса и теста «вы здесь» — на первом уровне: отсюда курс и начинается (макет)
   const currentId =
-    current?.id ?? levels.find(({ level }) => level === progress.placement?.level)?.id
+    current?.id ??
+    levels.find(({ level }) => level === progress.placement?.level)?.id ??
+    levels[0]?.id
   const unitsByLevel = Map.groupBy(outline.units, ({ moduleId }) => moduleId)
   const items = levels.map(({ id, level, title }): LevelRoadItem => {
     const units = unitsByLevel.get(id) ?? []
@@ -252,7 +260,10 @@ export function HomeLevelRoad({ view, notebook }: { view: CabinetCourse[]; noteb
         <div className={styles.roadHead}>
           {notebook && (
             <HandNote>
-              {view.length > 1 ? `Ваш путь в курсе «${outline.title}»` : 'Ваш путь'}
+              <span className={styles.roadNoteWide}>
+                {view.length > 1 ? `ваш путь в курсе «${outline.title}»` : 'ваш путь'}
+              </span>
+              <span className={styles.roadNoteNarrow}>ваш путь · листайте →</span>
             </HandNote>
           )}
           <h2 id="learn-home-road" className={styles.sectionTitle}>
