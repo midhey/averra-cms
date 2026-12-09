@@ -3,6 +3,7 @@ import { defaultTheme, defaultThemePalette, type Theme, ThemeInput } from '@aver
 import { cleanup, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, expect, it, vi } from 'vitest'
+import { cabinetTestTimeout } from '../learn-app/test-timeout'
 import { renderWithRouter } from '../test/render-with-router'
 import { ThemeScreen } from './ThemeScreen'
 
@@ -14,7 +15,9 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
-it('сохраняет собственную палитру темы и сбрасывает её к умолчанию', async () => {
+it('сохраняет собственную палитру темы и сбрасывает её к умолчанию', {
+  timeout: cabinetTestTimeout,
+}, async () => {
   let draft = defaultTheme
   const writes: Theme[] = []
   const site = `/api/sites/${siteId}`

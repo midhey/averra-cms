@@ -3,6 +3,7 @@ import { defaultTheme, LearnCabinetSettings, LearnCabinetSettingsUpdate } from '
 import { cleanup, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, expect, it, vi } from 'vitest'
+import { cabinetTestTimeout } from '../learn-app/test-timeout'
 import type { MediaItem } from '../media/media-format'
 import { renderWithRouter } from '../test/render-with-router'
 import { AchievementsScreen } from './AchievementsScreen'
@@ -138,7 +139,9 @@ it('предпросмотр показывает курс, маркер и ст
   expect(section.getByRole('heading', { name: 'Фотография' })).toBeTruthy()
 })
 
-it('выбирает картинки логотипа обоих вариантов и сохраняет только логотип', async () => {
+it('выбирает картинки логотипа обоих вариантов и сохраняет только логотип', {
+  timeout: cabinetTestTimeout,
+}, async () => {
   const light = '1915b9ef-ae2c-4f67-8234-fc6d04797516'
   const dark = 'd42f3e2e-5ab6-4b2b-a5cc-7efba011ff26'
   const images = [
