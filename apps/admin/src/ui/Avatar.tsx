@@ -12,10 +12,17 @@ export function initialsOf(name: string) {
     .toUpperCase()
 }
 
-/** Рядом с аватаром выводится имя, поэтому инициалы скрыты от диктора. */
-export function Avatar({ name }: { name: string }) {
+/**
+ * Рядом с аватаром выводится имя, поэтому инициалы скрыты от диктора. tone="brand" — заливка
+ * цветом уровня A2 и крупнее (шапка кабинета на макетах)
+ */
+export function Avatar({ name, tone = 'info' }: { name: string; tone?: 'info' | 'brand' }) {
   return (
-    <span className={styles.avatar} aria-hidden="true">
+    <span
+      className={styles.avatar}
+      data-tone={tone === 'brand' ? 'brand' : undefined}
+      aria-hidden="true"
+    >
       {initialsOf(name) || <Icon name="user" />}
     </span>
   )

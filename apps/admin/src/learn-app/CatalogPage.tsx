@@ -1,30 +1,33 @@
-import { countRu, formatLearnPrice } from '@averra/schema'
+import { countRu, formatLearnPrice, pluralRu } from '@averra/schema'
 import { useQuery } from '@tanstack/react-query'
 import { useId, useState } from 'react'
 import { Button, buttonClassName } from '../ui/Button'
 import { Card } from '../ui/Card'
+import { cx } from '../ui/cx'
 import { TextInput } from '../ui/Field'
+import { FilterChips } from '../ui/FilterChips'
 import { FolderCard } from '../ui/FolderCard'
 import { HandNote } from '../ui/HandNote'
 import { Icon } from '../ui/Icon'
 import { SegmentedProgress } from '../ui/SegmentedProgress'
-import { StatusPill, type StatusTone } from '../ui/StatusPill'
+import { StatusPill } from '../ui/StatusPill'
 import { Sticker } from '../ui/Sticker'
 import { Tape } from '../ui/Tape'
-import { TextLink, textLinkClassName } from '../ui/TextLink'
+import { PHONE_SCREEN, useMediaQuery } from '../ui/use-media-query'
 import { LearnRequestError, learnQueries } from './api'
 import { CabinetHeading } from './CabinetHeading'
 import styles from './CatalogPage.module.scss'
 import { CourseCover } from './CourseCover'
 import cabinet from './cabinet.module.scss'
 import { type CabinetCourse, courseSegments, useCabinetCourses } from './cabinet-courses'
-import { activityWeek, dayKey, displayDate } from './dates'
+import { dayKey, displayDate } from './dates'
 import { lessonForms } from './HomeCourses'
 import { CatalogSkeleton } from './LearnSkeleton'
 import { LearnLink, tutorFormUrl } from './navigation'
 import { offersForUnit } from './PurchasePanel'
 import {
   courseHasVocabulary,
+  isLevel,
   lessonIsOpen,
   lessonsProgress,
   liveStreak,
@@ -36,8 +39,9 @@ import { useStudent } from './student-store'
 import { LoadFailure, usePageTitle } from './View'
 
 const PAGE_SIZE = 12
+const ALL = ''
 const courseForms = ['курс', 'курса', 'курсов'] as const
-const actionLink = textLinkClassName({ variant: 'action' })
+type CourseTone = 'new' | 'started' | 'done' | 'free' | 'paid'
 const courseStates = {
   started: { label: 'Идёт', tone: 'info' },
   completed: { label: 'Пройден', tone: 'success' },
@@ -50,18 +54,44 @@ export function CatalogPage() {
   const { state, studentId } = useStudent()
   const { courses, catalog, view } = useCabinetCourses(state, studentId)
   const [query, setQuery] = useState('')
+  // На телефоне страница короче: шесть курсов, дальше — «Показать ещё» (макет)
+  const pageSize = useMediaQuery(PHONE_SCREEN) ? 6 : PAGE_SIZE
   const [limit, setLimit] = useState(PAGE_SIZE)
+  const visible = Math.min(limit, limit === PAGE_SIZE ? pageSize : limit)
+  const [category, setCategory] = useState(ALL)
   const needle = query.trim().normalize('NFC').toLocaleLowerCase('ru')
-  const shown = view.filter(({ course }) =>
+  const found = view.filter(({ course }) =>
     [course.title, course.description].some((text) =>
       text.normalize('NFC').toLocaleLowerCase('ru').includes(needle),
     ),
   )
+  // Фильтр по категориям появляется, когда у курсов заполнено поле «Категория» хотя бы в двух
+  // группах; число у фильтра — курсы под ним с учётом поиска
+  const categories = [
+    ...new Set(view.flatMap(({ course }) => (course.category ? [course.category] : []))),
+  ]
+  const filters =
+    categories.length > 1
+      ? [
+          { value: ALL, label: 'Все', count: found.length },
+          ...categories.map((name) => ({
+            value: name,
+            label: name,
+            count: found.filter(({ course }) => course.category === name).length,
+          })),
+        ]
+      : []
+  const active = filters.some(({ value }) => value === category) ? category : ALL
+  const shown = active === ALL ? found : found.filter(({ course }) => course.category === active)
+  // «Мои курсы» — начатые или купленные, пока не пройдены (макет): бесплатные курсы без начала
+  // и пройденные остаются в общем каталоге со своими метками
   const mine = studentId
-    ? shown.filter(
-        ({ outline, study }) =>
-          study?.lastStudiedAt || outline?.units.some(({ lessons }) => lessons.some(lessonIsOpen)),
-      )
+    ? found.filter(({ outline, study, progress }) => {
+        const lessons = outline?.units.flatMap((unit) => unit.lessons) ?? []
+        const { done, total } = lessonsProgress(lessons, progress)
+        const owned = lessons.some(({ granted }) => granted === true)
+        return (Boolean(study?.lastStudiedAt) || owned) && !(total > 0 && done === total)
+      })
     : []
   const placement = catalog.find(({ hasPlacement }) => hasPlacement)
   const tutor = catalog.find(({ tutorFormPath }) => tutorFormPath)
@@ -89,14 +119,21 @@ export function CatalogPage() {
           />
         }
       >
-        <HandNote>{catalog[0]?.cabinetIntro ?? 'Учись в своём темпе'}</HandNote>
+        <HandNote>
+          {catalog[0]?.cabinetIntro ?? 'Учитесь в своём темпе'} <span aria-hidden="true">✎</span>
+        </HandNote>
         <h1>Курсы</h1>
       </CabinetHeading>
       <div className={cabinet.sections}>
         {mine.length > 0 && (
           <div className={styles.personal}>
             <section className={cabinet.section} aria-labelledby="learn-my-courses">
-              <h2 id="learn-my-courses">Мои курсы</h2>
+              <div>
+                <HandNote>ваши тетради</HandNote>
+                <h2 id="learn-my-courses" className={styles.sectionTitle}>
+                  Мои курсы
+                </h2>
+              </div>
               {mine.map((entry) => (
                 <MyCourse key={entry.course.slug} entry={entry} />
               ))}
@@ -108,36 +145,58 @@ export function CatalogPage() {
                 catalog.some(courseHasVocabulary) || Object.keys(state.vocab).length > 0
               }
               tutorUrl={tutorUrl}
+              tutor={site?.tutor}
             />
           </div>
         )}
-        <section className={cabinet.section} aria-labelledby="learn-courses">
+        <section className={cx(cabinet.section, styles.all)} aria-labelledby="learn-courses">
           <div className={styles.sectionHead}>
-            <div className={styles.titleRow}>
-              <h2 id="learn-courses">Все курсы</h2>
-              {view.length > 0 && <span className={styles.count}>{shown.length}</span>}
+            <div>
+              {mine.length > 0 && <HandNote>выберите следующую тетрадь</HandNote>}
+              <div className={styles.titleRow}>
+                <h2 id="learn-courses" className={styles.sectionTitle}>
+                  Все курсы
+                </h2>
+                {view.length > 0 && <span className={styles.count}>{shown.length}</span>}
+              </div>
             </div>
             {placement && (
+              // Стикер «Не уверены в уровне?» — жёлтый с лентой, справа от заголовка (макет)
               <Sticker tone={1} font="body" tilt="right" className={styles.test}>
                 <Tape position="top-left" />
                 <section aria-labelledby="learn-placement-title" className={styles.testInner}>
                   <div>
                     <h3 id="learn-placement-title">Не уверены в уровне?</h3>
                     <HandNote size="small" tone="text">
-                      Тест подскажет, с чего начать
+                      тест подскажет, с чего начать
                     </HandNote>
                   </div>
                   <LearnLink
                     to="/courses/$slug/test"
                     params={{ slug: placement.slug }}
-                    className={actionLink}
+                    className={styles.testLink}
                   >
-                    Пройти тест <Icon name="arrow-right" size={16} />
+                    <span className={styles.wideText}>Пройти тест</span>
+                    <span className={styles.narrowText} aria-hidden="true">
+                      Тест
+                    </span>{' '}
+                    <span aria-hidden="true">→</span>
                   </LearnLink>
                 </section>
               </Sticker>
             )}
           </div>
+          {filters.length > 0 && (
+            <FilterChips
+              label="Фильтр по направлению"
+              options={filters}
+              value={active}
+              onChange={(value) => {
+                setCategory(value)
+                setLimit(PAGE_SIZE)
+              }}
+            />
+          )}
           {courses.error ? (
             courses.error instanceof LearnRequestError && courses.error.status === 404 ? (
               <p role="status">Курсы пока недоступны.</p>
@@ -150,7 +209,7 @@ export function CatalogPage() {
             <p role="status">По этому запросу курсы не найдены.</p>
           ) : (
             <div className={styles.grid}>
-              {shown.slice(0, limit).map((entry) => (
+              {shown.slice(0, visible).map((entry) => (
                 <CourseCard
                   key={entry.course.slug}
                   entry={entry}
@@ -159,27 +218,67 @@ export function CatalogPage() {
               ))}
             </div>
           )}
-          {shown.length > limit && (
-            <Button className={styles.more} onClick={() => setLimit(limit + PAGE_SIZE)}>
-              Показать ещё {countRu(shown.length - limit, courseForms)}
+          {shown.length > visible && (
+            <Button className={styles.more} onClick={() => setLimit(visible + PAGE_SIZE)}>
+              Показать ещё {countRu(Math.min(PAGE_SIZE, shown.length - visible), courseForms)}{' '}
+              <Icon name="chevron-down" size={16} />
             </Button>
           )}
         </section>
-        {mine.length === 0 && tutorUrl && <Tutor href={tutorUrl} />}
+        {tutorUrl && (
+          <Tutor
+            href={tutorUrl}
+            tutor={site?.tutor}
+            className={mine.length > 0 ? styles.tutorEnd : undefined}
+          />
+        )}
       </div>
     </>
   )
 }
 
-function Tutor({ href }: { href: string }) {
+/** Преподаватель: имя и подпись из настроек кабинета, запись — форма сайта (макет CoursesV3) */
+function Tutor({
+  href,
+  tutor,
+  className,
+}: {
+  href: string
+  tutor?: { name?: string; note?: string } | undefined
+  className?: string | undefined
+}) {
+  const name = tutor?.name?.trim()
   return (
-    <Card className={styles.tutor}>
+    <Card className={cx(styles.tutor, className)}>
       <p className={styles.asideLabel}>Преподаватель</p>
-      <TextLink variant="action" href={href}>
-        Занятия с преподавателем <Icon name="external" size={16} />
-      </TextLink>
+      {name && (
+        <div className={styles.tutorPerson}>
+          <span className={styles.tutorAvatar} aria-hidden="true">
+            {name.charAt(0)}
+          </span>
+          <span>
+            <strong>{name}</strong>
+            {tutor?.note && <span className={styles.tutorNote}>{tutor.note}</span>}
+          </span>
+        </div>
+      )}
+      <a className={buttonClassName({ variant: 'secondary' })} href={href}>
+        Записаться на занятие
+      </a>
     </Card>
   )
+}
+
+// Дни календарной недели — с понедельника, как на макете
+function calendarWeek(today: string) {
+  const date = new Date(`${today}T00:00:00Z`)
+  const monday = new Date(date)
+  monday.setUTCDate(date.getUTCDate() - ((date.getUTCDay() + 6) % 7))
+  return Array.from({ length: 7 }, (_, index) => {
+    const day = new Date(monday)
+    day.setUTCDate(monday.getUTCDate() + index)
+    return day.toISOString().slice(0, 10)
+  })
 }
 
 function CatalogToday({
@@ -187,50 +286,65 @@ function CatalogToday({
   today,
   hasVocabulary,
   tutorUrl,
+  tutor,
 }: {
   state: StudentState
   today: string
   hasVocabulary: boolean
   tutorUrl: string | undefined
+  tutor?: { name?: string; note?: string } | undefined
 }) {
   const due = dueQueue(state.vocab, today).length
+  const streak = liveStreak(state, today)
   return (
     <aside className={styles.today} aria-label="Сегодня">
       <FolderCard
         label="Серия"
-        value={countRu(liveStreak(state, today), ['день', 'дня', 'дней'])}
+        value={countRu(streak, ['день', 'дня', 'дней'])}
+        note={streak > 0 ? 'не прерывайте!' : 'начните сегодня'}
+        layout="inline"
+        tab={false}
         tone={2}
-        action="Посмотреть прогресс"
-        link={(props) => <LearnLink to="/progress" {...props} />}
+        className={styles.streak}
       >
-        <ol className={styles.week} aria-label="Занятия за неделю">
-          {activityWeek(state.activity, today).map(({ date, amount }) => (
-            <li
-              key={date}
-              data-active={amount > 0 || undefined}
-              aria-current={date === today ? 'date' : undefined}
-            >
-              {displayDate(date, { weekday: 'short' })}
-              <span className="visually-hidden">
-                {amount > 0 ? ' · были занятия' : ' · без занятий'}
-              </span>
-            </li>
-          ))}
+        <ol className={styles.week} aria-label="Занятия на этой неделе">
+          {calendarWeek(today).map((date) => {
+            const amount = state.activity[date] ?? 0
+            return (
+              <li
+                key={date}
+                data-active={amount > 0 || undefined}
+                aria-current={date === today ? 'date' : undefined}
+              >
+                {displayDate(date, { weekday: 'short' })}
+                <span className="visually-hidden">
+                  {amount > 0 ? ' · были занятия' : ' · без занятий'}
+                </span>
+              </li>
+            )
+          })}
         </ol>
       </FolderCard>
       {hasVocabulary && (
         <FolderCard
-          tone={1}
+          tone={3}
           label="Словарь"
           value={due}
-          note="к повтору сегодня"
+          note={
+            due > 0
+              ? `${pluralRu(due, ['слово ждёт', 'слова ждут', 'слов ждут'])} повтора`
+              : 'всё повторено'
+          }
+          layout="inline"
+          tab={false}
           action={due > 0 ? 'Повторить' : 'Открыть словарь'}
+          className={styles.vocab}
           link={(props) => (
             <LearnLink to="/vocab" search={due > 0 ? { review: true } : {}} {...props} />
           )}
         />
       )}
-      {tutorUrl && <Tutor href={tutorUrl} />}
+      {tutorUrl && <Tutor href={tutorUrl} tutor={tutor} className={styles.tutorAside} />}
     </aside>
   )
 }
@@ -242,11 +356,24 @@ function MyCourse({ entry: { course, outline, progress, study } }: { entry: Cabi
     outline.units.flatMap(({ lessons }) => lessons),
     progress,
   )
-  const completed = total > 0 && done === total
   const started = Boolean(study?.lastStudiedAt)
-  const status = courseStates[completed ? 'completed' : started ? 'started' : 'new']
+  const status = courseStates[started ? 'started' : 'new']
   const next = study?.next
   const segments = courseSegments(moduleResults(outline, progress))
+  const levels = outline.modules.flatMap(({ level }) => (level ? [level] : []))
+  const nextLevel = outline.modules.find(({ id }) => id === next?.unit.moduleId)?.level
+  const groupedByTrack = outline.modules.length > 0 && !outline.modules.some(isLevel)
+  const groups = groupedByTrack ? outline.modules.length : outline.units.length
+  const meta = started
+    ? [
+        `Пройдено ${done} из ${countRu(total, ['урока', 'уроков', 'уроков'])}`,
+        nextLevel && `уровень ${nextLevel}`,
+      ]
+    : [
+        countRu(total, lessonForms),
+        groupedByTrack && countRu(groups, ['трек', 'трека', 'треков']),
+        levels[0] && `уровень ${levelLabel([...new Set(levels)])}`,
+      ]
   return (
     <Card as="article" padding="none" className={styles.myCard} aria-labelledby={titleId}>
       <CourseCover
@@ -256,33 +383,40 @@ function MyCourse({ entry: { course, outline, progress, study } }: { entry: Cabi
       <div className={styles.myCopy}>
         <div className={styles.titleRow}>
           <h3 id={titleId}>{course.title}</h3>
-          <StatusPill tone={status.tone}>{status.label}</StatusPill>
+          <StatusPill appearance="tag" tone={status.tone}>
+            {status.label}
+          </StatusPill>
         </div>
         {next && (
-          <p>
-            {started ? 'Дальше' : 'Первый доступный урок'} · {next.lesson.title}
+          <p className={styles.myNext}>
+            {started
+              ? `Дальше: ${[nextLevel, next.unit.title].filter(Boolean).join(' · ')} — урок ${next.lessonNumber}`
+              : `Первый урок: «${next.lesson.title}»`}
           </p>
         )}
         {segments.length > 0 && (
           <SegmentedProgress label={`Прогресс в курсе «${course.title}»`} progress={segments} />
         )}
-        {total > 0 && (
-          <p className={cabinet.muted}>
-            Пройдено {done} из {countRu(total, ['урока', 'уроков', 'уроков'])}
-          </p>
-        )}
+        <p className={styles.myMeta}>{meta.filter(Boolean).join(' · ')}</p>
       </div>
       {next ? (
         <LearnLink
           to="/courses/$slug/lessons/$id"
           params={{ slug: course.slug, id: next.lesson.id }}
-          className={buttonClassName({ variant: started ? 'primary' : 'secondary' })}
+          className={cx(
+            buttonClassName({ variant: started ? 'primary' : 'secondary' }),
+            styles.myAction,
+          )}
         >
-          {started ? 'Продолжить' : 'Начать'} <Icon name="arrow-right" size={16} />
+          {started ? 'Продолжить' : 'Начать'} <span aria-hidden="true">→</span>
         </LearnLink>
       ) : (
-        <LearnLink to="/courses/$slug" params={{ slug: course.slug }} className={buttonClassName()}>
-          Открыть курс <Icon name="arrow-right" size={16} />
+        <LearnLink
+          to="/courses/$slug"
+          params={{ slug: course.slug }}
+          className={cx(buttonClassName({ variant: 'secondary' }), styles.myAction)}
+        >
+          Открыть курс <span aria-hidden="true">→</span>
         </LearnLink>
       )}
     </Card>
@@ -291,7 +425,7 @@ function MyCourse({ entry: { course, outline, progress, study } }: { entry: Cabi
 
 // Диапазон помещается в метку даже у курса из шести уровней.
 export function levelLabel(levels: readonly string[]) {
-  return levels.length > 2 ? `${levels[0]}–${levels.at(-1)}` : levels.join(' · ')
+  return levels.length > 1 ? `${levels[0]}–${levels.at(-1)}` : (levels[0] ?? '')
 }
 
 function CourseCard({
@@ -319,22 +453,26 @@ function CourseCard({
   const price = prices.length > 0 ? `от ${formatLearnPrice(Math.min(...prices))}` : undefined
   const completed = total > 0 && done === total
   const started = Boolean(study?.lastStudiedAt)
-  let status: { label: string; tone: StatusTone } = courseStates.new
-  if (completed) status = courseStates.completed
-  else if (total > 0 && !open) status = { label: price ?? 'Доступ закрыт', tone: 'warning' }
-  else if (started) status = courseStates.started
-  else if (total > 0 && free === total) status = { label: 'Бесплатно', tone: 'success' }
-  else if (free > 0) status = { label: `${free} бесплатно`, tone: 'success' }
+  const percent = total > 0 ? Math.round((done / total) * 100) : 0
+  // Метки обложки — как на макете: «Идёт · 6%», «Пройден ✓», «Бесплатно», «3 бесплатно», «Платный»
+  let status: { label: string; tone: CourseTone } = { label: 'Не начат', tone: 'new' }
+  if (completed) status = { label: 'Пройден ✓', tone: 'done' }
+  else if (started) status = { label: `Идёт · ${percent}%`, tone: 'started' }
+  else if (total > 0 && free === total) status = { label: 'Бесплатно', tone: 'free' }
+  else if (free > 0) status = { label: `${free} бесплатно`, tone: 'free' }
+  else if (total > 0 && !open) status = { label: price ? 'Платный' : 'Доступ закрыт', tone: 'paid' }
 
   const levels = levelLabel([
     ...new Set(course.modules.flatMap(({ level }) => (level ? [level] : []))),
   ])
-  const action = open || completed ? 'Открыть курс' : 'Посмотреть программу'
-  const facts = [
-    outline && countRu(total, lessonForms),
-    levels,
-    price !== status.label && price,
-  ].filter(Boolean)
+  const action = completed
+    ? 'Повторить'
+    : started
+      ? 'Продолжить'
+      : open
+        ? 'Открыть курс'
+        : 'Программа курса'
+  const facts = [outline && countRu(total, lessonForms), levels].filter(Boolean)
   return (
     <Card
       as="article"
@@ -349,28 +487,33 @@ function CourseCard({
       />
       <div className={styles.courseBody}>
         {outline && (
-          <StatusPill className={styles.status} tone={status.tone}>
+          <span className={styles.status} data-tone={status.tone}>
             {status.label}
-          </StatusPill>
+          </span>
         )}
         <h3 id={titleId}>{course.title}</h3>
         {course.description && <p className={styles.description}>{course.description}</p>}
-        {facts.length > 0 && (
+        {(facts.length > 0 || price) && (
           <p className={styles.facts}>
             {facts.map((fact) => (
-              <StatusPill key={String(fact)} tone="neutral" appearance="chip">
+              <StatusPill key={String(fact)} tone="neutral" appearance="tag">
                 {fact}
               </StatusPill>
             ))}
+            {price && (
+              <StatusPill tone="neutral" appearance="chip">
+                {price}
+              </StatusPill>
+            )}
           </p>
         )}
         <LearnLink
           to="/courses/$slug"
           params={{ slug: course.slug }}
-          className={actionLink}
+          className={styles.courseAction}
           aria-label={`${action}: ${course.title}`}
         >
-          {action} <Icon name="arrow-right" size={16} />
+          {action} <span aria-hidden="true">→</span>
         </LearnLink>
       </div>
     </Card>

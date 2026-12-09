@@ -467,6 +467,74 @@
     margin: 0;
   }
 
+  // Без язычка — стикер колонки «сегодня» (каталог). На телефоне — плашка в половину строки:
+  // надпись, цифра, пометка столбиком, стрелка ссылки — в углу
+  &[data-tabless] {
+    gap: 0;
+    padding: ui.rem(18) ui.rem(20);
+
+    &::before { display: none; }
+
+    @include ui.breakpoint-down(small) {
+      display: block;
+      padding: ui.rem(14) ui.rem(14) ui.rem(16);
+      text-align: start;
+
+      > [data-part="label"] { font-size: ui.rem(11); }
+
+      > [data-part="line"] {
+        display: block;
+        margin: 0;
+
+        > [data-part="value"] {
+          display: block;
+          font-size: ui.rem(30);
+          line-height: 1.1;
+        }
+
+        > [data-part="note"] { font-size: ui.rem(19); }
+      }
+
+      > a {
+        position: absolute;
+        inset-block-end: ui.rem(16);
+        inset-inline-end: ui.rem(14);
+
+        [data-part="action-text"] {
+          position: absolute;
+          inline-size: 1px;
+          block-size: 1px;
+          overflow: hidden;
+          clip-path: inset(50%);
+          white-space: nowrap;
+        }
+      }
+    }
+  }
+
+  // Пометка в строку справа от цифры: «5 дней  не прерывайте!»
+  > [data-part="line"] {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 0 ui.rem(10);
+    margin: ui.rem(2) 0 0;
+
+    > [data-part="value"] {
+      font-family: var(--font-title);
+      font-size: ui.rem(38);
+      font-weight: var(--font-title-weight);
+      line-height: 1;
+    }
+
+    > [data-part="note"] {
+      font-family: var(--font-hand);
+      font-size: ui.rem(21);
+      font-style: var(--font-hand-style);
+      font-weight: 500;
+    }
+  }
+
   > [data-part="label"] {
     font-size: ui.rem(12);
     font-weight: 800;

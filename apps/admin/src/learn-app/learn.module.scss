@@ -418,8 +418,15 @@
   background: var(--color-primary-text);
 }
 
-.accountAction {
+// Профиль в шапке — аватар и имя без рамки кнопки (макеты): 15 px, 700, между ними 10 px.
+// :is(a) поднимает вес селектора над классом кнопки
+.accountAction:is(a) {
   max-inline-size: 14rem;
+  gap: ui.rem(10);
+  font-size: ui.rem(15);
+  font-weight: var(--font-weight-bold);
+
+  @include ui.breakpoint(medium) { padding-inline: 0; }
 
   > span:last-child {
     overflow: hidden;

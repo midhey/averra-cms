@@ -11,4 +11,13 @@
   color: var(--color-info-text);
   font-size: var(--font-size-caption);
   font-weight: var(--font-weight-semibold);
+
+  &[data-tone="brand"] {
+    inline-size: ui.rem(36);
+    block-size: ui.rem(36);
+    background: var(--level-2, var(--color-primary));
+    color: var(--level-2-text, var(--color-primary-text));
+    font-size: var(--font-size-body);
+    font-weight: 800;
+  }
 }

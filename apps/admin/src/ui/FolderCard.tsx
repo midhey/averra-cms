@@ -19,6 +19,10 @@ type FolderCardProps = {
   href?: string | undefined
   tone?: StickerTone | undefined
   tilt?: Tilt | undefined
+  /** false — без язычка (стикер колонки «сегодня» в каталоге) */
+  tab?: boolean | undefined
+  /** inline — пометка в строку справа от цифры («5 дней не прерывайте!») */
+  layout?: 'stack' | 'inline' | undefined
   className?: string | undefined
   children?: ReactNode
 }
@@ -36,6 +40,8 @@ export function FolderCard({
   href,
   tone = 1,
   tilt = 'none',
+  tab = true,
+  layout = 'stack',
   className,
   children,
 }: FolderCardProps) {
@@ -50,10 +56,21 @@ export function FolderCard({
       data-tone={tone}
       data-tilt={tiltAttribute(tilt)}
       data-static={!action || undefined}
+      data-tabless={tab ? undefined : ''}
+      data-layout={layout === 'inline' ? 'inline' : undefined}
     >
       <p data-part="label">{label}</p>
-      {value != null && <p data-part="value">{value}</p>}
-      {note && <p data-part="note">{note}</p>}
+      {layout === 'inline' ? (
+        <p data-part="line">
+          {value != null && <span data-part="value">{value}</span>}
+          {note && <span data-part="note">{note}</span>}
+        </p>
+      ) : (
+        <>
+          {value != null && <p data-part="value">{value}</p>}
+          {note && <p data-part="note">{note}</p>}
+        </>
+      )}
       {children}
       {action && (link ? link({ children: text }) : <TextLink href={href}>{text}</TextLink>)}
     </article>

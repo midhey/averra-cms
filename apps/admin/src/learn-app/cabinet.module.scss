@@ -14,11 +14,13 @@
   background-color: var(--color-background);
 }
 
+// Шапка страницы кабинета (макеты): поля 40 / 36 px, пометка и заголовок вплотную, справа —
+// поиск или карточка, по нижнему краю
 .heading {
   display: grid;
-  align-items: center;
-  gap: var(--space-5);
-  padding-block: clamp(var(--space-5), 4vw, var(--space-8));
+  align-items: end;
+  gap: var(--space-5) ui.rem(32);
+  padding-block: clamp(var(--space-5), 2.8vw, #{ui.rem(40)}) clamp(var(--space-5), 2.5vw, #{ui.rem(36)});
 }
 
 .headingCopy, .section {
@@ -28,15 +30,26 @@
   align-content: start;
 }
 
+.headingCopy {
+  gap: 0;
+
+  > p:first-child {
+    font-size: clamp(1.5rem, 1.3rem + 0.6vw, 1.75rem);
+    rotate: -2deg;
+    transform-origin: left;
+  }
+}
+
 .headingCopy h1 {
-  font-size: clamp(2.25rem, 5vw, 4.25rem);
-  line-height: 1.06;
+  font-size: clamp(2.25rem, 4.17vw, 3.75rem);
+  line-height: 1.05;
+  letter-spacing: -0.02em;
 }
 
 .sections {
   display: grid;
-  gap: clamp(var(--space-5), 4vw, var(--space-8));
-  padding-block-start: clamp(var(--space-5), 4vw, var(--space-8));
+  gap: clamp(var(--space-5), 4.44vw, #{ui.rem(64)});
+  padding-block-start: clamp(var(--space-5), 4.17vw, #{ui.rem(60)});
 }
 
 .muted { color: var(--color-text-muted); }

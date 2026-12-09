@@ -1,66 +1,112 @@
 @use "@averra/ui" as ui;
+@use "@averra/ui/components";
 
+// Поиск справа — 420 × 50 px (макет)
 .heading {
-  @include ui.breakpoint(small) { grid-template-columns: minmax(0, 1fr) minmax(16rem, 22rem); }
+  @include ui.breakpoint(small) { grid-template-columns: minmax(0, 1fr) minmax(16rem, 26.25rem); }
+
+  input { min-block-size: ui.rem(50); }
+
+  svg {
+    inline-size: ui.rem(20);
+    block-size: ui.rem(20);
+  }
 }
 
+// Мои курсы и колонка «сегодня» (макет CoursesV3): колонка 340 px, между карточками 18 px
 .personal {
   display: grid;
-  gap: var(--space-5);
+  gap: var(--space-5) ui.rem(32);
 
-  @include ui.breakpoint(medium) { grid-template-columns: minmax(0, 3fr) minmax(15rem, 1fr); }
+  @include ui.breakpoint(medium) { grid-template-columns: minmax(0, 1fr) ui.rem(340); }
+
+  > section { gap: ui.rem(18); }
 }
 
 .today {
   display: grid;
-  gap: var(--space-3);
+  gap: ui.rem(16);
   align-content: start;
 
   @include ui.breakpoint(small) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 
-  @include ui.breakpoint(medium) { grid-template-columns: minmax(0, 1fr); }
+  @include ui.breakpoint(medium) {
+    grid-template-columns: minmax(0, 1fr);
+    padding-block-start: ui.rem(58);
+  }
 }
+
+.streak { rotate: 0.6deg; }
+.vocab { rotate: -0.6deg; }
 
 .asideLabel {
   color: var(--color-text-muted);
-  font-size: var(--font-size-small);
-  font-weight: var(--font-weight-bold);
-  letter-spacing: 0.08em;
+  font-size: ui.rem(12);
+  font-weight: 800;
+  letter-spacing: 0.1em;
   text-transform: uppercase;
 }
 
+// Неделя серии: дни с занятиями — плашки цвета уровня B2, остальные — светлые
 .week {
-  display: grid;
-  grid-template-columns: repeat(7, minmax(0, 1fr));
-  gap: var(--space-1);
+  display: flex;
+  gap: ui.rem(6);
+  margin-block-start: ui.rem(10);
   padding: 0;
   list-style: none;
 
   li {
     display: grid;
-    min-block-size: 1.5rem;
+    flex: 1;
+    block-size: ui.rem(26);
     place-items: center;
-    border: 1px solid var(--color-border);
-    border-radius: var(--radius-inner);
-    background: var(--paper);
-    color: var(--color-text);
-    font-size: var(--font-size-small);
+    border-radius: ui.rem(4);
+    background: color-mix(in srgb, var(--color-surface) 50%, transparent);
+    color: inherit;
+    font-size: ui.rem(12);
+    font-weight: 800;
 
     &[data-active] {
-      background: var(--color-primary);
-      color: var(--color-primary-text);
-      font-weight: var(--font-weight-bold);
+      background: var(--level-4);
+      color: var(--level-4-text);
     }
-
-    &[aria-current] { border-style: dashed; }
   }
 }
 
 .tutor {
   display: grid;
   align-content: start;
-  justify-items: start;
-  gap: var(--space-1);
+  gap: ui.rem(10);
+  padding: ui.rem(18) ui.rem(20);
+
+  > a { justify-content: center; }
+}
+
+.tutorPerson {
+  display: flex;
+  align-items: center;
+  gap: ui.rem(12);
+
+  strong { display: block; }
+}
+
+.tutorAvatar {
+  display: grid;
+  flex: none;
+  inline-size: ui.rem(46);
+  block-size: ui.rem(46);
+  place-items: center;
+  border-radius: 50%;
+  background: var(--level-3);
+  color: var(--level-3-text);
+  font-family: var(--font-heading);
+  font-size: ui.rem(20);
+  font-weight: var(--font-heading-weight);
+}
+
+.tutorNote {
+  color: var(--color-text-muted);
+  font-size: ui.rem(14);
 }
 
 .titleRow, .sectionHead {
@@ -70,20 +116,36 @@
   gap: var(--space-2) var(--space-3);
 }
 
-.sectionHead { justify-content: space-between; }
+.sectionHead {
+  align-items: end;
+  justify-content: space-between;
+  gap: var(--space-3) ui.rem(24);
+}
 
 .titleRow { align-items: baseline; }
+
+// Заголовки разделов каталога — 38 px (макет), рукописная пометка над ними вплотную
+.sectionTitle {
+  font-size: clamp(1.75rem, 2.64vw, #{ui.rem(38)});
+  line-height: var(--line-height-body);
+}
 
 // Число курсов у заголовка — мелко и приглушённо, шрифтом заголовков (как на макете)
 .count {
   align-self: baseline;
   color: var(--color-text-muted);
   font-family: var(--font-heading);
-  font-size: var(--font-size-title);
+  font-size: ui.rem(24);
 }
 
+// Стикер «Не уверены в уровне?» — поля 12 / 20, наклон -0.8°
 .test {
-  margin-block: var(--space-2);
+  @include components.lift-base;
+  @include components.lift;
+  @include components.stretched-link($style-link: false);
+
+  padding: ui.rem(12) ui.rem(20);
+  rotate: -0.8deg;
 
   @include ui.breakpoint-down(small) { inline-size: 100%; }
 }
@@ -92,37 +154,53 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-2) var(--space-4);
+  gap: var(--space-2) ui.rem(14);
 
   h3 {
     font-family: var(--font-sans);
     font-size: var(--font-size-body);
     font-weight: var(--font-weight-bold);
+    line-height: var(--line-height-body);
+  }
+
+  h3 + * {
+    font-size: ui.rem(20);
+    line-height: 1.1;
   }
 }
 
+.testLink {
+  color: inherit;
+  font-weight: 800;
+  text-decoration: none;
+}
+
+// Карточка моего курса: обложка 170 × 112, текст, кнопка справа; поля 14 / 24 / 14 / 14
 .myCard {
   display: grid;
   grid-template-columns: minmax(5rem, 30%) minmax(0, 1fr);
   align-items: center;
-  gap: var(--space-3);
-  padding: var(--space-3);
+  gap: ui.rem(24);
+  padding: ui.rem(14) ui.rem(24) ui.rem(14) ui.rem(14);
+  box-shadow: var(--paper-shadow);
 
-  // Обложка — колонка постоянной ширины: от ширины кнопки справа («Продолжить» или «Начать»)
-  // она не зависит, и обложки всех карточек стоят ровно одна под другой
   @include ui.breakpoint(small) {
-    grid-template-columns: minmax(6rem, 10.5rem) minmax(0, 1fr) auto;
+    grid-template-columns: ui.rem(170) minmax(0, 1fr) auto;
   }
 
   @include ui.breakpoint-down(small) {
+    gap: var(--space-3);
+    padding: var(--space-3);
+
     > a { grid-column: 1 / -1; }
   }
+
+  h3 { font-size: ui.rem(25); }
 }
 
 .myCover {
-  min-block-size: 5rem;
-  border-radius: var(--radius-inner);
-  aspect-ratio: 3 / 2;
+  block-size: ui.rem(112);
+  border-radius: ui.rem(4);
 
   @include ui.breakpoint-down(small) { inline-size: min(100%, 8rem); }
 }
@@ -130,14 +208,32 @@
 .myCopy {
   display: grid;
   min-inline-size: 0;
-  gap: var(--space-2);
-
-  p { font-size: var(--font-size-small); }
+  gap: ui.rem(8);
 }
 
+.myNext {
+  color: color-mix(in srgb, var(--color-text) 60%, var(--color-text-muted));
+  font-size: ui.rem(15);
+}
+
+.myMeta {
+  color: var(--color-text-muted);
+  font-size: ui.rem(13);
+  font-weight: var(--font-weight-bold);
+}
+
+.myAction {
+  min-block-size: 0;
+  padding: ui.rem(11) ui.rem(18);
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+// Все курсы: 4 колонки, между карточками 24 / 22 px (макет)
 .grid {
   display: grid;
-  gap: var(--space-4);
+  gap: ui.rem(24) ui.rem(22);
+  padding-block-start: ui.rem(8);
 
   @include ui.breakpoint(small) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 
@@ -145,55 +241,259 @@
 }
 
 .course {
+  @include components.lift-base;
+  @include components.lift;
+  @include components.stretched-link($style-link: false);
+
   position: relative;
   display: grid;
   grid-template-rows: auto 1fr;
   min-inline-size: 0;
   overflow: hidden;
+  box-shadow: var(--paper-shadow);
 
   @include ui.breakpoint-down(small) {
     grid-template: auto / minmax(5.5rem, 28%) minmax(0, 1fr);
+  }
+
+  h3 {
+    font-size: ui.rem(21);
+    line-height: 1.2;
   }
 }
 
 .cover {
   min-inline-size: 0;
-  aspect-ratio: 16 / 9;
+  block-size: ui.rem(150);
 
-  @include ui.breakpoint-down(small) { aspect-ratio: auto; }
+  @include ui.breakpoint-down(small) { block-size: auto; }
 }
 
 .courseBody {
   display: flex;
   flex-direction: column;
   align-items: start;
-  gap: var(--space-2);
+  gap: ui.rem(8);
   min-inline-size: 0;
-  padding: var(--space-4);
-
-  > a { margin-block-start: auto; }
+  padding: ui.rem(16) ui.rem(18) ui.rem(18);
 
   @include ui.breakpoint-down(small) { padding: var(--space-3); }
 }
 
+// Метка на обложке: тон — состояние курса (идёт, пройден, бесплатно, платный), текст называет его
 .status {
+  padding: ui.rem(2) ui.rem(9);
+  border-radius: ui.rem(4);
+  background: var(--color-background);
+  color: var(--color-text);
+  font-size: ui.rem(12);
+  font-weight: 800;
+
+  &[data-tone="started"] {
+    background: var(--sticker-3);
+    color: var(--sticker-3-ink);
+  }
+
+  &[data-tone="done"] {
+    background: var(--color-primary);
+    color: color-mix(in srgb, var(--level-3) 70%, var(--sticker-1));
+  }
+
+  &[data-tone="free"] {
+    background: var(--sticker-1);
+    color: var(--sticker-1-ink);
+  }
+
+  &[data-tone="paid"] {
+    background: var(--sticker-2);
+    color: var(--sticker-2-ink);
+  }
+
   @include ui.breakpoint(small) {
     position: absolute;
-    inset-block-start: var(--space-3);
-    inset-inline-start: var(--space-3);
+    inset-block-start: ui.rem(12);
+    inset-inline-start: ui.rem(12);
     z-index: 1;
   }
 }
 
-.description { color: var(--color-text-muted); }
+.description {
+  color: var(--color-text-muted);
+  font-size: ui.rem(14);
+}
 
 .facts {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--space-1);
+  gap: ui.rem(6);
+
+  > span {
+    padding: ui.rem(2) ui.rem(8);
+    font-size: ui.rem(13);
+  }
 }
+
+.courseAction {
+  margin-block-start: auto;
+  padding-block-start: ui.rem(6);
+  color: var(--color-primary);
+  font-weight: 800;
+  text-decoration: none;
+}
+
+// Раздел «Все курсы»: шапка, фильтр, сетка и «Показать ещё» через 22 px (макет)
+.all { gap: ui.rem(22); }
 
 .more {
   justify-self: center;
-  margin-block-start: var(--space-3);
+  min-block-size: ui.rem(48);
+  padding-inline: ui.rem(24);
+  border-color: var(--color-primary);
+  color: var(--color-primary);
+  font-weight: 800;
+}
+
+.wideText { @include ui.breakpoint-down(small) { display: none; } }
+.narrowText { @include ui.breakpoint(small) { display: none; } }
+
+// Преподаватель: на широком экране — в колонке «сегодня», на телефоне — в конце страницы (макеты)
+.tutorAside { @include ui.breakpoint-down(small) { display: none; } }
+.tutorEnd { @include ui.breakpoint(small) { display: none; } }
+
+// Телефон (макет CoursesV3Mobile)
+@include ui.breakpoint-down(small) {
+  .personal { gap: ui.rem(14); }
+
+  .personal > section, .all { gap: ui.rem(14); }
+
+  .today {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: ui.rem(12);
+    margin-block-start: ui.rem(6);
+  }
+
+  .streak { rotate: 0.8deg; }
+  .vocab { rotate: -0.8deg; }
+  .week { display: none; }
+
+  .sectionTitle { font-size: ui.rem(30); }
+  .count { font-size: ui.rem(20); }
+
+  // Карточка моего курса: обложка 92 × 66 рядом с названием, ниже — шаг, полоска и кнопка
+  .myCard {
+    grid-template-columns: ui.rem(92) minmax(0, 1fr);
+    gap: ui.rem(10) ui.rem(12);
+    padding: ui.rem(12);
+
+    h3 {
+      font-size: ui.rem(20);
+      line-height: 1.15;
+    }
+  }
+
+  .myCover {
+    inline-size: ui.rem(92);
+    block-size: ui.rem(66);
+  }
+
+  .myCopy { display: contents; }
+
+  .myCopy > .titleRow {
+    flex-direction: column;
+    align-items: start;
+    gap: ui.rem(4);
+
+    > span {
+      padding: ui.rem(1) ui.rem(8);
+      font-size: ui.rem(12);
+    }
+  }
+
+  .myCopy > :not(.titleRow) { grid-column: 1 / -1; }
+
+  .myNext { font-size: ui.rem(14); }
+  .myMeta { display: none; }
+
+  .myAction {
+    justify-content: center;
+    padding: ui.rem(11) ui.rem(16);
+  }
+
+  // Шапка «Все курсы» раскрывается: фильтр встаёт между заголовком и стикером теста
+  .sectionHead { display: contents; }
+
+  .test {
+    order: 1;
+    margin-block: ui.rem(8) ui.rem(4);
+    padding: ui.rem(12) ui.rem(16);
+  }
+
+  .testInner {
+    flex-wrap: nowrap;
+    justify-content: space-between;
+    gap: ui.rem(10);
+
+    h3 { font-size: ui.rem(15); }
+    h3 + * { font-size: ui.rem(19); }
+  }
+
+  .testLink { white-space: nowrap; }
+
+  .grid, .more, .all > p { order: 2; }
+
+  .grid {
+    gap: ui.rem(12);
+    padding-block-start: 0;
+  }
+
+  .course {
+    grid-template: auto / ui.rem(104) minmax(0, 1fr);
+    box-shadow: 0 ui.rem(2) 0 var(--color-border-subtle);
+
+    h3 { font-size: ui.rem(18); }
+  }
+
+  .cover { min-block-size: ui.rem(112); }
+
+  .courseBody {
+    gap: ui.rem(5);
+    padding: ui.rem(10) ui.rem(12) ui.rem(12);
+  }
+
+  .status {
+    padding: ui.rem(1) ui.rem(7);
+    font-size: ui.rem(11);
+  }
+
+  .description { display: none; }
+
+  .facts {
+    gap: ui.rem(5);
+
+    > span {
+      padding: ui.rem(1) ui.rem(7);
+      font-size: ui.rem(12);
+    }
+  }
+
+  .courseAction {
+    padding-block-start: 0;
+    font-size: ui.rem(14);
+  }
+
+  .more { justify-self: stretch; }
+
+  .tutor {
+    padding: ui.rem(16);
+
+    .asideLabel { font-size: ui.rem(11); }
+  }
+
+  .tutorAvatar {
+    inline-size: ui.rem(42);
+    block-size: ui.rem(42);
+    font-size: ui.rem(19);
+  }
+
+  .tutorNote { font-size: ui.rem(13); }
 }

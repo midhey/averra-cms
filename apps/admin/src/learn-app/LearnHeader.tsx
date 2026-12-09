@@ -125,7 +125,7 @@ export function LearnHeader({
         styles.accountAction,
       )}
     >
-      <Avatar name={studentName} /> <span title={studentName}>{studentName}</span>
+      <Avatar name={studentName} tone="brand" /> <span title={studentName}>{studentName}</span>
     </LearnLink>
   ) : (
     site?.account && (

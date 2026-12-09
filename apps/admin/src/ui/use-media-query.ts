@@ -23,6 +23,9 @@ export function useMediaQuery(query: string) {
  */
 export const NARROW_SCREEN = '(width < 64rem)'
 
+/** Телефон: граница `ui.breakpoint(small)` */
+export const PHONE_SCREEN = '(width < 40rem)'
+
 /**
  * Средний экран — уже 80rem (1280 px): полосе редактора с подписями у всех кнопок не хватает места,
  * и «SEO» с «Историей» становятся иконками
