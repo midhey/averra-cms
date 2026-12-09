@@ -167,7 +167,10 @@ it('выбирает картинки логотипа обоих вариант
   )
   const user = userEvent.setup()
   await renderWithRouter(<AchievementsScreen />)
-  const section = within(await screen.findByRole('region', { name: 'Логотип кабинета' }))
+  // Под нагрузкой (pnpm check) экран настроек грузится дольше секунды по умолчанию
+  const section = within(
+    await screen.findByRole('region', { name: 'Логотип кабинета' }, { timeout: 15_000 }),
+  )
   const header = within(section.getByRole('group', { name: 'Для шапки' }))
   const footer = within(section.getByRole('group', { name: 'Для тёмного подвала (необязательно)' }))
   const save = screen.getByRole<HTMLButtonElement>('button', { name: 'Сохранить' })

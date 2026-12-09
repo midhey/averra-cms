@@ -32,7 +32,11 @@ test('кабинет показывает встроенный значок и �
     await page.getByRole('button', { name: 'Добавить достижение' }).click()
     await page.getByRole('textbox', { name: 'Название', exact: true }).fill('Свой значок')
     await page.getByRole('textbox', { name: 'Описание', exact: true }).fill('Завершить урок')
-    await page.getByRole('button', { name: 'Выбрать картинку' }).click()
+    // На экране есть и поля логотипа кабинета: картинка — в разделе «Достижения»
+    await page
+      .getByRole('region', { name: 'Достижения', exact: true })
+      .getByRole('button', { name: 'Выбрать картинку' })
+      .click()
     const picker = page.getByRole('dialog', { name: /Медиатека/ })
     await picker.locator('input[type="file"]').setInputFiles({
       name: fileName,

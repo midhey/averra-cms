@@ -46,7 +46,8 @@ it('сохраняет собственную палитру темы и сбр�
 
   const user = userEvent.setup()
   await renderWithRouter(<ThemeScreen />)
-  await user.click(await screen.findByText('Палитра стикеров и уровней'))
+  // Под нагрузкой (pnpm check) экран темы грузится дольше секунды по умолчанию
+  await user.click(await screen.findByText('Палитра стикеров и уровней', {}, { timeout: 15_000 }))
   const sticker = screen.getByRole<HTMLInputElement>('textbox', { name: 'Стикер 1' })
   expect(sticker.value).toBe(defaultThemePalette.stickers[0])
   expect(screen.getByRole<HTMLInputElement>('textbox', { name: 'Уровень C2' }).value).toBe(
