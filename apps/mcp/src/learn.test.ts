@@ -151,6 +151,7 @@ describe('авторинг Learn через MCP', () => {
             content: {
               title: 'Английский через MCP',
               description: '',
+              category: 'Для работы',
               exerciseSets: ['basic', 'language'],
               coverMediaId,
             },
@@ -162,6 +163,7 @@ describe('авторинг Learn через MCP', () => {
       expect.objectContaining({
         slug,
         title: 'Английский через MCP',
+        category: 'Для работы',
         coverMediaId,
         published: false,
       }),
@@ -190,6 +192,7 @@ describe('авторинг Learn через MCP', () => {
       content: { ...content, topic: 'Знакомство' },
     })
     expect(await tools.getCourse({ slug })).toMatchObject({
+      category: 'Для работы',
       coverMediaId,
       units: [
         { id: unitId, access: 'locked', published: false, lessons: [{ id, published: false }] },

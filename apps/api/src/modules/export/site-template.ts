@@ -624,11 +624,12 @@ export async function importTemplate({
 }
 
 function templateCabinetSettings(stored: Record<string, unknown>) {
-  const { achievementIcons, achievements, home, logo } = readLearnCabinetSettings(stored)
+  const { achievementIcons, achievements, home, logo, tutor } = readLearnCabinetSettings(stored)
   return {
     ...(Object.keys(achievementIcons).length > 0 && { achievementIcons }),
     ...(achievements && { achievements }),
     ...(home && { home }),
     ...(logo && { logo }),
+    ...(tutor && { tutor }),
   }
 }

@@ -1,7 +1,13 @@
 import { describe, expect, it } from 'vitest'
 import { checkLearnAnswer, learnSpeechScore } from './answers'
 import { learnLessonAccess } from './common'
-import { LearnCourse, LearnLessonContent, LearnTutorFormPath, LearnUnit } from './course'
+import {
+  LearnCourse,
+  LearnCourseContent,
+  LearnLessonContent,
+  LearnTutorFormPath,
+  LearnUnit,
+} from './course'
 import { LearnExercise } from './exercises'
 import { LearnPlacementBank } from './placement'
 
@@ -108,6 +114,20 @@ describe('проверка ответов Learn', () => {
 })
 
 describe('схемы Learn', () => {
+  it('обрезает пробелы категории курса, пропускает пустую и проверяет длину', () => {
+    const course = { title: 'Английский', description: '' }
+    expect(LearnCourseContent.parse(course)).not.toHaveProperty('category')
+    expect(LearnCourseContent.parse({ ...course, category: '  Для работы  ' }).category).toBe(
+      'Для работы',
+    )
+    expect(LearnCourseContent.parse({ ...course, category: '  ' }).category).toBeUndefined()
+    const category = 'а'.repeat(40)
+    expect(LearnCourseContent.parse({ ...course, category }).category).toBe(category)
+    expect(LearnCourseContent.safeParse({ ...course, category: `${category}а` }).success).toBe(
+      false,
+    )
+  })
+
   it('проверяет ключи блоков и вложенных упражнений', () => {
     const block = {
       id: 'first',

@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { defaultTheme, LearnCabinetSettings, LearnCabinetSettingsUpdate } from '@averra/schema'
-import { cleanup, screen, within } from '@testing-library/react'
+import { cleanup, fireEvent, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, expect, it, vi } from 'vitest'
 import { cabinetTestTimeout } from '../learn-app/test-timeout'
@@ -199,4 +199,94 @@ it('выбирает картинки логотипа обоих вариант
   await user.click(save)
   await screen.findByText('Настройки сохранены')
   expect(writes[2]).toEqual({ logo: null })
+})
+
+it('загружает имя преподавателя и сохраняет только раздел преподавателя', async () => {
+  const writes = mockSettings({
+    achievementIcons: { perfect: 'heart' },
+    home: { style: 'plain' },
+    logo: { light: siteId },
+    tutor: { name: 'Валерия' },
+  })
+  const user = userEvent.setup()
+  await renderWithRouter(<AchievementsScreen />)
+  const section = within(await screen.findByRole('region', { name: 'Преподаватель' }))
+  const name = section.getByRole<HTMLInputElement>('textbox', { name: 'Имя' })
+  const note = section.getByRole<HTMLInputElement>('textbox', { name: 'Подпись' })
+  const save = screen.getByRole<HTMLButtonElement>('button', { name: 'Сохранить' })
+  expect(name.value).toBe('Валерия')
+  expect(save.disabled).toBe(true)
+  await user.type(note, '  занятия 1:1 онлайн  ')
+  await user.click(save)
+  await screen.findByText('Настройки сохранены')
+  expect(writes).toEqual([{ tutor: { name: 'Валерия', note: 'занятия 1:1 онлайн' } }])
+  expect(note.value).toBe('занятия 1:1 онлайн')
+  expect(save.disabled).toBe(true)
+})
+
+it('сохраняет пример задания и сбрасывает его, когда фраза пуста', async () => {
+  const home = { title: 'Английский' }
+  const writes = mockSettings({ achievementIcons: {}, home })
+  const user = userEvent.setup()
+  await renderWithRouter(<AchievementsScreen />)
+  const section = within(await screen.findByRole('region', { name: 'Главная кабинета' }))
+  expect(section.getByRole('heading', { name: 'Пример задания', level: 3 })).toBeTruthy()
+  const fields = [
+    ['Подпись листа', 'Выберите ответ'],
+    ['Фраза (ответ — в *звёздочках*)', 'I *am* a student.'],
+    ['Варианты через запятую', 'am, is,are'],
+    ['Записка на розовом стикере', 'Шаг за шагом'],
+    ['Записка на жёлтом стикере', 'Запишите ответ'],
+  ] as const
+  for (const [name, value] of fields) {
+    const field = section.getByRole<HTMLInputElement>('textbox', { name })
+    fireEvent.change(field, { target: { value } })
+    expect(field.value).toBe(value)
+  }
+  const save = screen.getByRole<HTMLButtonElement>('button', { name: 'Сохранить' })
+  await user.click(save)
+  await screen.findByText('Настройки сохранены')
+  expect(writes).toEqual([
+    {
+      home: {
+        ...home,
+        sample: {
+          label: 'Выберите ответ',
+          sentence: 'I *am* a student.',
+          options: ['am', 'is', 'are'],
+          mood: 'Шаг за шагом',
+          note: 'Запишите ответ',
+        },
+      },
+    },
+  ])
+  expect(section.getByRole<HTMLInputElement>('textbox', { name: fields[2][0] }).value).toBe(
+    'am, is, are',
+  )
+  await user.clear(section.getByRole('textbox', { name: fields[1][0] }))
+  await user.click(save)
+  await screen.findByText('Настройки сохранены')
+  expect(writes[1]).toEqual({ home })
+  expect(section.getByRole<HTMLInputElement>('textbox', { name: fields[2][0] }).value).toBe('')
+})
+
+it('показывает ошибки фразы и варианта в полях примера задания', async () => {
+  const writes = mockSettings({ achievementIcons: {} })
+  await renderWithRouter(<AchievementsScreen />)
+  const section = within(await screen.findByRole('region', { name: 'Главная кабинета' }))
+  const sentence = section.getByRole('textbox', { name: 'Фраза (ответ — в *звёздочках*)' })
+  const options = section.getByRole('textbox', { name: 'Варианты через запятую' })
+  const save = screen.getByRole<HTMLButtonElement>('button', { name: 'Сохранить' })
+  fireEvent.change(options, { target: { value: 'am, is' } })
+  fireEvent.change(sentence, { target: { value: 'I am a student.' } })
+  expect(section.getByText(/Отметьте ответ звёздочками/)).toBeTruthy()
+  expect(sentence.getAttribute('aria-invalid')).toBe('true')
+  expect(save.disabled).toBe(true)
+
+  fireEvent.change(sentence, { target: { value: 'I *am* a student.' } })
+  expect(save.disabled).toBe(false)
+  fireEvent.change(options, { target: { value: `am, ${'a'.repeat(25)}` } })
+  expect(options.getAttribute('aria-invalid')).toBe('true')
+  expect(save.disabled).toBe(true)
+  expect(writes).toEqual([])
 })

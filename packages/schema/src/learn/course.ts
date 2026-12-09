@@ -34,6 +34,17 @@ const courseModules = z.array(LearnCourseModule).superRefine((modules, ctx) => {
 export const LearnCourseContent = z.object({
   title: z.string().min(1),
   description: z.string(),
+  category: z
+    .string()
+    .trim()
+    .max(40)
+    .transform((value) => value || undefined)
+    .optional()
+    .meta({
+      title: 'Категория',
+      description:
+        'Короткое имя группы для фильтра в каталоге: «Общий английский», «Для работы». Пусто — без фильтра',
+    }),
   coverMediaId: MediaId.nullable().optional().meta({ title: 'Обложка' }),
   modules: courseModules.default([]),
   exerciseSets: z.array(LearnExerciseSet).min(1).default(['basic']),

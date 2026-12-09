@@ -242,6 +242,7 @@ describe('шаблоны сайта', () => {
     const header = Header.parse({})
     const cabinet = {
       achievementIcons: { 'first-lesson': 'medal' },
+      tutor: { name: 'Валерия', note: 'занятия 1:1 онлайн' },
       home: {
         style: 'plain',
         note: 'Учимся вместе',

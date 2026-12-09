@@ -1,4 +1,4 @@
-import { LearnCourse, type LearnLessonContent } from '@averra/schema'
+import { LearnCabinetCatalog, LearnCourse, type LearnLessonContent } from '@averra/schema'
 import { eq } from 'drizzle-orm'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { learnAttempts, learnLessons, learnProgress, learnStudents } from '../../db/schema'
@@ -72,6 +72,37 @@ describe('авторинг курсов', () => {
 
   const publicCourse = (slug: string, subpath = '') =>
     api.app.request(`/api/learn/app/courses/${slug}${subpath}`)
+
+  it('сохраняет категорию в черновике и отдаёт её в каталоге после публикации', async () => {
+    const slug = 'categorized'
+    const path = `/${slug}`
+    const catalogCourse = async () => {
+      const response = await api.app.request('/api/learn/app/courses')
+      expect(response.status).toBe(200)
+      return LearnCabinetCatalog.parse(await response.json()).find((course) => course.slug === slug)
+    }
+    const save = (category: string) => request(path, 'PUT', { content: { ...course, category } })
+    await create(slug)
+    expect((await save('  Для работы  ')).status).toBe(200)
+    expect(await (await request(path)).json()).toMatchObject({
+      draft: { category: 'Для работы' },
+    })
+    expect(await catalogCourse()).toBeUndefined()
+    expect((await request(`${path}/publish`, 'POST')).status).toBe(200)
+    expect(await catalogCourse()).toMatchObject({ description: '', category: 'Для работы' })
+
+    const invalid = await save('а'.repeat(41))
+    expect(invalid.status).toBe(400)
+    expect(await invalid.json()).toMatchObject({
+      error: { issues: [{ path: 'content.category' }] },
+    })
+    expect((await save('  ')).status).toBe(200)
+    expect(await catalogCourse()).toMatchObject({ category: 'Для работы' })
+    expect((await request(`${path}/publish`, 'POST')).status).toBe(200)
+    const cleared = await catalogCourse()
+    expect(cleared).toMatchObject({ slug })
+    expect(cleared).not.toHaveProperty('category')
+  })
 
   it('даёт токену сайта читать и сохранять банк с правом на черновики курса', async () => {
     const slug = 'placement-draft'

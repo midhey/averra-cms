@@ -42,11 +42,16 @@ export const LearnCabinetLogo = z
   .strictObject({ light: Uuid(), dark: Uuid().optional() })
   .meta({ title: 'Логотип кабинета' })
 
+export const LearnCabinetTutor = z
+  .strictObject({ name: copy(60), note: copy(80) })
+  .meta({ title: 'Преподаватель' })
+
 export const LearnCabinetSettings = z.strictObject({
   achievementIcons: LearnAchievementIcons,
   achievements: LearnAchievementSettings.optional(),
   home: LearnCabinetHome.optional(),
   logo: LearnCabinetLogo.optional(),
+  tutor: LearnCabinetTutor.optional(),
 })
 export type LearnCabinetSettings = z.infer<typeof LearnCabinetSettings>
 

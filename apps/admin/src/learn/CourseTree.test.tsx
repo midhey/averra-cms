@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { type LearnCourseContent, LearnCourseDraft } from '@averra/schema'
 import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
 import { renderWithRouter } from '../test/render-with-router'
@@ -12,7 +13,7 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
-const content = {
+const content: LearnCourseContent = {
   title: 'Английский',
   description: '',
   exerciseSets: ['basic'],
@@ -47,6 +48,7 @@ function unit(key: string, title: string, lesson: string, changed = false, modul
 }
 
 async function outline() {
+  let draft = content
   let units = [
     unit('first', 'Правило', 'Глагол to be'),
     unit('second', 'Семья', 'Мои родственники', true),
@@ -73,13 +75,42 @@ async function outline() {
     }
     if (url.pathname === `${path}/publish-units`) return Response.json({ ok: true })
     expect(url.pathname).toBe(path)
-    return Response.json({ slug: 'english', draft: content, published: content, units })
+    if (init?.method === 'PUT') {
+      draft = LearnCourseDraft.parse(JSON.parse(String(init.body))).content
+      return Response.json({ ok: true })
+    }
+    return Response.json({ slug: 'english', draft, published: content, units })
   })
   vi.stubGlobal('fetch', fetch)
   const { queryClient } = await renderWithRouter(<CourseScreen slug="english" />)
   await screen.findByRole('heading', { name: 'Оглавление' })
   return { fetch, queryClient }
 }
+
+it('сохраняет категорию в настройках курса и подставляет её при повторном открытии', async () => {
+  const { fetch, queryClient } = await outline()
+  const openSettings = () =>
+    fireEvent.click(screen.getByRole('button', { name: 'Настройки курса' }))
+  openSettings()
+  const category = await screen.findByRole<HTMLInputElement>('textbox', { name: 'Категория' })
+  expect(category.value).toBe('')
+  fireEvent.change(category, { target: { value: 'Для работы' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Сохранить черновик' }))
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+  const save = fetch.mock.calls.find(([, init]) => init?.method === 'PUT')
+  expect(JSON.parse(String(save?.[1]?.body))).toEqual({
+    content: { ...content, category: 'Для работы' },
+  })
+  await waitFor(() =>
+    expect(queryClient.getQueryData(courseQuery(siteId, 'english').queryKey)?.draft.category).toBe(
+      'Для работы',
+    ),
+  )
+  openSettings()
+  expect((await screen.findByRole<HTMLInputElement>('textbox', { name: 'Категория' })).value).toBe(
+    'Для работы',
+  )
+})
 
 it('отключает общую публикацию без правок и включает при новом черновике', async () => {
   const { queryClient } = await outline()

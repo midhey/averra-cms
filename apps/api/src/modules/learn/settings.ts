@@ -6,6 +6,7 @@ import {
   LearnCabinetLogo,
   type LearnCabinetSettings,
   type LearnCabinetSettingsUpdate,
+  LearnCabinetTutor,
   learnAchievementMediaTypes,
 } from '@averra/schema'
 import { eq } from 'drizzle-orm'
@@ -17,11 +18,13 @@ export function readLearnCabinetSettings(settings: Record<string, unknown>): Lea
   const home = LearnCabinetHome.safeParse(settings.home).data
   const achievements = LearnAchievementSettings.safeParse(settings.achievements).data
   const logo = LearnCabinetLogo.safeParse(settings.logo).data
+  const tutor = LearnCabinetTutor.safeParse(settings.tutor).data
   return {
     achievementIcons: LearnAchievementIcons.safeParse(settings.achievementIcons).data ?? {},
     ...(achievements && { achievements }),
     ...(home && { home }),
     ...(logo && { logo }),
+    ...(tutor && { tutor }),
   }
 }
 

@@ -1,6 +1,6 @@
 import {
   LearnAccess,
-  type LearnCourseContent,
+  LearnCourseContent,
   LearnExerciseSet,
   LearnLessonAccess,
 } from '@averra/schema'
@@ -41,6 +41,7 @@ export function CourseSettingsDialog({
     course?.draft ?? { title: '', description: '', exerciseSets: ['basic'], modules: [] },
   )
   const write = useLearnWrite(siteId)
+  const category = LearnCourseContent.shape.category.meta()
   return (
     <Dialog open onClose={onClose} title={course ? 'Настройки курса' : 'Создать курс'}>
       <form
@@ -94,6 +95,14 @@ export function CourseSettingsDialog({
           label="Описание курса"
           value={content.description}
           onChange={(description) => setContent({ ...content, description })}
+        />
+        <TextInput
+          label={category?.title}
+          hint={category?.description}
+          value={content.category ?? ''}
+          maxChars={40}
+          error={issueAt(write.error, 'content.category')}
+          onChange={(event) => setContent({ ...content, category: event.target.value })}
         />
         <MediaPickField
           siteId={siteId}

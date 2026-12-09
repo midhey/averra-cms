@@ -373,7 +373,12 @@ describe('чтение Learn', () => {
 
     const achievementIcons = { 'first-lesson': 'medal' }
     expect((await update({ achievementIcons })).status).toBe(200)
-    const home = { style: 'plain', title: 'Физика *с нуля* </script>', subtitle: 'Свет и звук' }
+    const home = {
+      style: 'plain',
+      title: 'Физика *с нуля* </script>',
+      subtitle: 'Свет и звук',
+      sample: { sentence: 'Звук распространяется в *среде*.', options: ['среде', 'вакууме'] },
+    }
     const settings = { achievementIcons, home }
     const saved = await update({ home })
     expect(saved.status).toBe(200)
@@ -411,6 +416,48 @@ describe('чтение Learn', () => {
       achievementIcons: {},
       home: {},
     })
+  })
+
+  it('читает и сохраняет преподавателя отдельно от других настроек кабинета', async () => {
+    api = await createTestApi({ learnEnabled: true })
+    const { app, db, demoSiteId } = api
+    const { headers } = await api.loginAs('owner')
+    const url = adminSettings(demoSiteId)
+    const home = { title: 'Начало курса' }
+    const tutor = { name: 'Валерия', note: 'занятия 1:1 онлайн' }
+    const update = (input: object) =>
+      app.request(url, {
+        method: 'PUT',
+        headers: { ...headers, 'content-type': 'application/json' },
+        body: JSON.stringify(input),
+      })
+    await db
+      .update(sites)
+      .set({ settings: { home, tutor: { name: 42 } } })
+      .where(eq(sites.id, demoSiteId))
+    expect(await (await app.request(url, { headers })).json()).toEqual({
+      achievementIcons: {},
+      home,
+    })
+    expect(await (await app.request(publicTheme)).json()).not.toHaveProperty('tutor')
+
+    const invalid = await update({ tutor: { note: 'а'.repeat(81) } })
+    expect(invalid.status).toBe(400)
+    expect(await invalid.json()).toMatchObject({ error: { issues: [{ path: 'tutor.note' }] } })
+    const saved = await update({ tutor: { ...tutor, name: '  Валерия  ' } })
+    expect(saved.status).toBe(200)
+    expect(await saved.json()).toEqual({ achievementIcons: {}, home, tutor })
+    expect(await (await app.request(url, { headers })).json()).toEqual({
+      achievementIcons: {},
+      home,
+      tutor,
+    })
+    expect(LearnCabinetTheme.parse(await (await app.request(publicTheme)).json()).tutor).toEqual(
+      tutor,
+    )
+    expect(await (await app.request(publicThemeScript)).text()).toContain(
+      `"tutor":${JSON.stringify(tutor)}`,
+    )
   })
 
   it('настройки кабинета доступны тому же человеку, что и настройки курсов', async () => {

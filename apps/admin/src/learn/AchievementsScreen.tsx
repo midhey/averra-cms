@@ -3,15 +3,18 @@ import {
   LearnCabinetHome,
   type LearnCabinetSettings,
   type LearnCabinetSettingsUpdate,
+  LearnCabinetTutor,
   learnAchievementMediaTypes,
 } from '@averra/schema'
 import { useMutation, useQuery, useQueryClient, useSuspenseQuery } from '@tanstack/react-query'
 import { useState } from 'react'
 import { stableJson } from '../editor/draft-state'
+import { ApiRequestError } from '../errors'
 import { MediaPickField } from '../media/MediaPickField'
 import { queryKeys, siteQuery } from '../queries'
 import { Button } from '../ui/Button'
 import { Card } from '../ui/Card'
+import { TextInput } from '../ui/Field'
 import { PageHeader } from '../ui/PageHeader'
 import { FormActions, mutedClassName, Screen, Section } from '../ui/Screen'
 import { usePageTitle } from '../ui/use-page-title'
@@ -19,7 +22,7 @@ import { useSiteId } from '../use-site'
 import { AchievementSettingsFields } from './AchievementSettingsFields'
 import styles from './AchievementsScreen.module.scss'
 import { issueAt, LearnWriteError, useLearnUnsaved } from './authoring-ui'
-import { CabinetHomeFields } from './CabinetHomeFields'
+import { type CabinetHomeDraft, CabinetHomeFields } from './CabinetHomeFields'
 import { coursesQuery, learnSettingsQuery, saveLearnSettings } from './learn-api'
 
 const emptyAchievements: LearnAchievementSettings = { builtIn: {}, custom: [] }
@@ -35,24 +38,38 @@ export function AchievementsScreen() {
   const featuredCourse = courses?.find(({ published }) => published)?.published ?? undefined
   const [draft, setDraft] =
     useState<Pick<LearnCabinetSettings, 'achievementIcons' | 'achievements'>>()
-  const [homeDraft, setHomeDraft] = useState<LearnCabinetHome>()
+  const [homeDraft, setHomeDraft] = useState<CabinetHomeDraft>()
   const [logoDraft, setLogoDraft] = useState<LearnCabinetSettingsUpdate['logo']>()
+  const [tutorDraft, setTutorDraft] = useState<LearnCabinetSettings['tutor']>()
   const icons = draft?.achievementIcons ?? saved.achievementIcons
   const savedAchievements = saved.achievements ?? emptyAchievements
   const achievements = draft?.achievements ?? savedAchievements
   const home = homeDraft ?? saved.home ?? {}
   const logo = logoDraft === undefined ? saved.logo : logoDraft
-  const parsedHome = LearnCabinetHome.safeParse(home)
+  const tutor = tutorDraft ?? saved.tutor ?? {}
+  const sample = home.sample
+  const parsedHome = LearnCabinetHome.safeParse({
+    ...home,
+    sample: sample?.sentence.trim()
+      ? {
+          ...sample,
+          options: typeof sample.options === 'string' ? sample.options.split(',') : sample.options,
+        }
+      : undefined,
+  })
   const parsedAchievements = LearnAchievementSettings.safeParse(achievements)
+  const parsedTutor = LearnCabinetTutor.safeParse(tutor)
   const iconsChanged = stableJson(icons) !== stableJson(saved.achievementIcons)
   const achievementsChanged =
     !parsedAchievements.success ||
     stableJson(parsedAchievements.data) !== stableJson(savedAchievements)
   const homeChanged =
     !parsedHome.success || stableJson(parsedHome.data) !== stableJson(saved.home ?? {})
-  const valid = parsedHome.success && parsedAchievements.success
+  const tutorChanged =
+    !parsedTutor.success || stableJson(parsedTutor.data) !== stableJson(saved.tutor ?? {})
+  const valid = parsedHome.success && parsedAchievements.success && parsedTutor.success
   const logoChanged = stableJson(logo ?? null) !== stableJson(saved.logo ?? null)
-  const changed = iconsChanged || achievementsChanged || homeChanged || logoChanged
+  const changed = iconsChanged || achievementsChanged || homeChanged || logoChanged || tutorChanged
   useLearnUnsaved(changed)
   const save = useMutation({
     mutationFn: (input: LearnCabinetSettingsUpdate) => saveLearnSettings(siteId, input),
@@ -62,10 +79,25 @@ export function AchievementsScreen() {
       setDraft(undefined)
       setHomeDraft(undefined)
       setLogoDraft(undefined)
+      setTutorDraft(undefined)
       if (update.achievements || update.logo !== undefined)
         await queryClient.invalidateQueries({ queryKey: queryKeys.media(siteId) })
     },
   })
+  const homeIssues =
+    save.error instanceof ApiRequestError
+      ? save.error.issues
+      : parsedHome.error?.issues.map(({ path, message }) => ({
+          path: ['home', ...path].map(String).join('.'),
+          message,
+        }))
+  const homeError = (field: string) => {
+    const key = `home.${field}`
+    return homeIssues?.find(({ path }) => path === key || path.startsWith(`${key}.`))?.message
+  }
+  const tutorError = (field: keyof typeof tutor) =>
+    issueAt(save.error, `tutor.${field}`) ??
+    parsedTutor.error?.issues.find(({ path }) => path[0] === field)?.message
 
   return (
     <Screen layout="column">
@@ -80,6 +112,7 @@ export function AchievementsScreen() {
               ...(achievementsChanged && { achievements: parsedAchievements.data }),
               ...(homeChanged && { home: parsedHome.data }),
               ...(logoChanged && { logo: logo ?? null }),
+              ...(tutorChanged && { tutor: parsedTutor.data }),
             })
           }
         }}
@@ -95,7 +128,7 @@ export function AchievementsScreen() {
             siteName={site?.name}
             theme={site?.theme}
             disabled={save.isPending}
-            error={save.error}
+            errorAt={homeError}
             onChange={(value) => {
               setHomeDraft(value)
               save.reset()
@@ -133,6 +166,32 @@ export function AchievementsScreen() {
               onChange={(dark) => {
                 if (!logo) return
                 setLogoDraft({ light: logo.light, ...(dark && { dark }) })
+                save.reset()
+              }}
+            />
+          </div>
+        </Section>
+        <Section title={LearnCabinetTutor.meta()?.title ?? 'Преподаватель'} card>
+          <div className={styles.fields}>
+            <TextInput
+              label="Имя"
+              value={tutor.name ?? ''}
+              maxChars={60}
+              disabled={save.isPending}
+              error={tutorError('name')}
+              onChange={(event) => {
+                setTutorDraft({ ...tutor, name: event.target.value })
+                save.reset()
+              }}
+            />
+            <TextInput
+              label="Подпись"
+              value={tutor.note ?? ''}
+              maxChars={80}
+              disabled={save.isPending}
+              error={tutorError('note')}
+              onChange={(event) => {
+                setTutorDraft({ ...tutor, note: event.target.value })
                 save.reset()
               }}
             />

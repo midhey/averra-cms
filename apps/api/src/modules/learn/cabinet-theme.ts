@@ -107,6 +107,7 @@ export async function publicLearnTheme(
     achievementIcons: cabinet.achievementIcons,
     achievements: cabinetAchievements(cabinet),
     ...(cabinet.home && { home: cabinet.home }),
+    ...(cabinet.tutor && { tutor: cabinet.tutor }),
     contacts: main?.published
       ? { phone, email, address, socials: socialLinks([...new Set(socials)]) }
       : null,

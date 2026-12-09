@@ -54,3 +54,19 @@ it('пример задания в коллаже: ответ в звёздоч�
   expect(LearnCabinetHome.safeParse({ sample: { ...sample, options: ['am'] } }).success).toBe(false)
   expect(LearnCabinetHome.parse({ sample: { ...sample, mood: '  ' } }).sample?.mood).toBeUndefined()
 })
+
+it('принимает необязательные имя и подпись преподавателя в пределах длины', () => {
+  expect(LearnCabinetSettings.parse({ achievementIcons: {} })).not.toHaveProperty('tutor')
+  expect(
+    LearnCabinetSettingsUpdate.parse({ tutor: { name: '  Валерия ', note: ' ' } }).tutor,
+  ).toEqual({ name: 'Валерия', note: undefined })
+  const tutor = { name: 'а'.repeat(60), note: 'б'.repeat(80) }
+  expect(LearnCabinetSettingsUpdate.parse({ tutor }).tutor).toEqual(tutor)
+  for (const value of [
+    { name: `${tutor.name}а` },
+    { note: `${tutor.note}б` },
+    { tutorFormPath: '/zapis/' },
+  ]) {
+    expect(LearnCabinetSettingsUpdate.safeParse({ tutor: value }).success).toBe(false)
+  }
+})
