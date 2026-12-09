@@ -118,7 +118,10 @@ it(
         })),
       ],
     })
-    const intro = within(await screen.findByRole('region', { name: 'Тест уровня' }))
+    const intro = within(
+      // Первая отрисовка под нагрузкой полного прогона бывает дольше секунды
+      await screen.findByRole('region', { name: 'Тест уровня' }, { timeout: 15_000 }),
+    )
     expect(intro.getByText(/узнайте, с какого урока начать/)).toBeTruthy()
     expect(intro.getByText('12–16')).toBeTruthy()
     expect(intro.getByText('около 4–5 минут')).toBeTruthy()

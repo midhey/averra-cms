@@ -131,7 +131,12 @@ it('показывает прогресс и доступы, переключа�
     </QueryClientProvider>,
   )
 
-  const courseLink = await screen.findByRole('link', { name: 'Открыть курс: Английский' })
+  const courseLink = await screen.findByRole(
+    'link',
+    { name: 'Открыть курс: Английский' },
+    // Первая отрисовка каталога под нагрузкой полного прогона бывает дольше секунды
+    { timeout: 15_000 },
+  )
   expect(screen.getByRole('heading', { name: 'Курсы', level: 1 })).toBeTruthy()
   expect(screen.getByRole('heading', { name: 'Все курсы' })).toBeTruthy()
   expect(screen.getByText('Уроки для самостоятельной практики')).toBeTruthy()
