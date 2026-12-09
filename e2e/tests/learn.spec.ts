@@ -203,9 +203,10 @@ test('на телефоне работают бургер, тёмная пали
   // Карточка начала курса — на странице курса: «Курсы» теперь каталог, а главная гостя — витрина
   await page.goto('/learn.html/courses/e2e-english')
   const start = page.getByRole('region', { name: courseTitle })
-  await checkColors(start, night.colors.accent)
+  // Цвета темы приходят после загрузки и меняются плавно: ждём конца перехода
+  await expect(() => checkColors(start, night.colors.accent)).toPass()
   const startLesson = start.getByRole('link', { name: 'Начать курс' })
-  await checkColors(startLesson, night.colors.onAccent)
+  await expect(() => checkColors(startLesson, night.colors.onAccent)).toPass()
   const list = start.getByRole('list', { name: 'Соседние уроки' })
   expect((await list.boundingBox())?.y).toBeGreaterThan((await startLesson.boundingBox())?.y ?? 0)
   expect(await page.locator('html').evaluate((html) => html.scrollWidth)).toBeLessThanOrEqual(375)

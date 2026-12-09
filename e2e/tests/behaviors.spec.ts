@@ -320,8 +320,8 @@ test('окно с формой: Esc, фон, фокус, отправка с у�
       ctrl.context.waitForEvent('page'),
       ctrl.page.getByRole('link', { name: 'Записаться на урок' }).click({ modifiers: ['Control'] }),
     ])
-    await opened.waitForLoadState()
-    expect(opened.url()).toBe(`${urls.renderer}/zapis/`)
+    // Новая вкладка сначала стоит на about:blank: ждём сам переход, а не первую загрузку
+    await expect(opened).toHaveURL(`${urls.renderer}/zapis/`)
     await expect(ctrl.page.getByRole('dialog', { name: 'Пробный урок' })).toBeHidden()
   } finally {
     await ctrl.context.close()
