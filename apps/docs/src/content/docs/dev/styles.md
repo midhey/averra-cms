@@ -254,7 +254,7 @@ sidebar:
 | `Breadcrumbs` | `items: { label, link? }[]` (ссылка — render-функция с `title` и `children`), `label`, `current` | `nav.crumbs > ol > li > a/span[aria-current]` |
 | `Disclosure` | `summary`, `variant`: `quiet`, `card`, `toc`; `open`, `onToggle` | `details.disclosure[data-variant] > summary + div` |
 | `FilterChips` | `label`, `options: { value, label, count? }[]`, `value`, `onChange` | — |
-| `Select` (`SelectMenu`) | пропсы `<select>`; на компьютере (точный указатель, от 40rem) — свой список, на телефоне — нативный | `div[data-select][data-enhanced] > select + span[data-part=trigger] + div[role=listbox][data-part=list] > div[role=option]` (справочник: `span.select-menu[data-select]`) |
+| `Select` (`SelectMenu`) | пропсы `<select>`; на компьютере (точный указатель, от 40rem) — свой список, на телефоне — нативный | `div[data-enhanced] > select + span[data-part=trigger] + div[role=listbox][data-part=list] > div[role=option]` (справочник: `span.select-menu[data-select]`) |
 | `PaperSheet` | `rule`: `lined`, `grid`, `plain`; `margin`, `numbered` (номера пунктов `<ol>` на поле), `title`, `titleAside`, `tilt`, `as` | `div[data-rule][data-margin][data-numbered] > header? + div` |
 | `Tape` | `position`: `top`, `top-left`, `top-right`, `corner-left`, `corner-right` | `span[aria-hidden][data-position]` внутри листа или стикера |
 | `Sticker` | `tone`: 1…5, `font`: `hand`, `body`; `torn` (зубчатый низ), `tilt`, `as` | `div[data-tone][data-font][data-torn]` |
