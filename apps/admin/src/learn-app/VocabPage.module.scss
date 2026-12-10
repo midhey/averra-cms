@@ -337,33 +337,55 @@
   pointer-events: auto;
 }
 
-.review { @include components.paper-grid; }
+.review {
+  @include components.paper-grid;
 
+  min-block-size: 100dvh;
+}
+
+// Повтор слов (макет VocabReviewV3): шапка-бумага, по центру номер карточки и полоса 420 px
 .reviewHeader {
-  border-block-end: 1px solid var(--color-border);
-  background: var(--color-surface);
+  border-block-end: 1px solid var(--color-border-subtle);
+  background: color-mix(in srgb, var(--color-background) 94%, transparent);
 }
 
 .reviewControls {
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
   align-items: center;
-  gap: var(--space-1) var(--space-4);
-  padding-block: var(--space-2);
+  gap: var(--space-1) ui.rem(24);
+  padding-block: ui.rem(14);
+
+  > a {
+    justify-self: start;
+    font-weight: 800;
+  }
 
   @include ui.breakpoint-down(small) { grid-template-columns: minmax(0, 1fr) auto; }
 }
 
 .reviewPosition {
   display: grid;
-  gap: var(--space-1);
-  font-size: var(--font-size-small);
+  justify-items: center;
+  gap: ui.rem(6);
+  inline-size: ui.rem(420);
+  max-inline-size: 100%;
   text-align: center;
+
+  strong { font-weight: 800; }
 
   progress {
     inline-size: 100%;
-    block-size: 0.5rem;
-    accent-color: var(--color-primary);
+    block-size: ui.rem(8);
+    overflow: hidden;
+    border: 0;
+    border-radius: ui.rem(4);
+    background: color-mix(in srgb, var(--color-border) 80%, var(--color-background));
+    appearance: none;
+
+    &::-webkit-progress-bar { background: transparent; }
+    &::-webkit-progress-value { background: var(--level-2); }
+    &::-moz-progress-bar { background: var(--level-2); }
   }
 
   @include ui.breakpoint-down(small) {
@@ -374,31 +396,66 @@
 
 .reverse {
   display: flex;
+  justify-self: end;
   align-items: center;
-  gap: var(--space-1);
-  font-size: var(--font-size-small);
+  gap: ui.rem(10);
+  font-weight: var(--font-weight-bold);
+
+  input {
+    inline-size: ui.rem(20);
+    block-size: ui.rem(20);
+    accent-color: var(--color-primary);
+  }
 }
 
 .reviewBody {
-  max-inline-size: 47rem;
-  padding-block: clamp(var(--space-5), 5vw, var(--space-8));
+  max-inline-size: ui.rem(600);
+  padding-block: clamp(var(--space-5), 3.9vw, #{ui.rem(56)}) clamp(var(--space-5), 4.4vw, #{ui.rem(64)});
 }
 
 .flash {
   display: grid;
-  gap: var(--space-6);
+  gap: ui.rem(16);
+
+  > p:first-child { font-size: ui.rem(24); }
+
+  // Лист сам — карточка стопки: без второй рамки вокруг
+  [data-part="card"] {
+    padding: 0;
+    border: 0;
+    background: none;
+    box-shadow: none;
+  }
 }
 
+// Карточка — лист в линейку высотой около 400 px: слово крупно по центру, кнопка внизу
 .flashSheet {
-  box-shadow: none;
+  box-shadow: 0 ui.rem(18) ui.rem(36) color-mix(in srgb, var(--color-text) 16%, transparent);
+
+  > header { font-family: var(--font-sans); }
 
   > div {
-    display: grid;
-    justify-items: center;
-    gap: var(--space-2);
-    padding: var(--space-4) var(--space-3);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    min-block-size: ui.rem(340);
+    padding: ui.rem(28) ui.rem(32);
     text-align: center;
+
+    > h1 {
+      margin-block: auto ui.rem(6);
+      font-size: clamp(2.5rem, 4vw, #{ui.rem(58)});
+      line-height: 1.1;
+    }
   }
+}
+
+.revealAction {
+  margin-block-start: auto;
+  min-block-size: ui.rem(52);
+  padding-inline: ui.rem(28);
+  font-size: ui.rem(17);
+  font-weight: 800;
 }
 
 .flashHead {

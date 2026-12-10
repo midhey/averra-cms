@@ -184,13 +184,17 @@ function FlashCard({
 
   return (
     <section className={styles.flash} aria-label="Карточка для повторения">
+      <HandNote size="small">
+        {revealed ? 'честно оцените, как вспомнилось' : 'сначала вспомните сами'}
+      </HandNote>
       <CardStack>
         <Tape />
-        <PaperSheet rule="plain" className={styles.flashSheet}>
-          <div className={styles.flashHead}>
-            <span>{reverse ? 'Перевод' : 'Слово'}</span>
-            <VocabStage card={card} />
-          </div>
+        <PaperSheet
+          rule="lined"
+          className={styles.flashSheet}
+          title={reverse ? 'Перевод' : 'Слово'}
+          titleAside={<VocabStage card={card} />}
+        >
           <h1 tabIndex={-1} ref={heading} lang={reverse ? undefined : learnAudioLanguage}>
             {reverse ? card.translation : card.word}
           </h1>
@@ -201,7 +205,7 @@ function FlashCard({
                 text={card.word}
                 language={learnAudioLanguage}
                 audioUrl={audioUrl}
-                compact
+                label="Послушать"
                 accessibleLabel={`Прослушать ${card.word}`}
               />
             </LearnPlayerUi>
@@ -214,7 +218,11 @@ function FlashCard({
               {card.example && <p lang={learnAudioLanguage}>{card.example}</p>}
             </div>
           ) : (
-            <Button variant="primary" onClick={() => setRevealed(true)}>
+            <Button
+              variant="primary"
+              className={styles.revealAction}
+              onClick={() => setRevealed(true)}
+            >
               Показать ответ
             </Button>
           )}
