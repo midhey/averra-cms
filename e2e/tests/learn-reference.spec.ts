@@ -86,7 +86,7 @@ test('справочник и тренажёр доступны без JavaScrip
     expect(new Set(await cardTops(page, '.examples > li')).size).toBe(3)
     expect(new Set(await cardTops(page, '.mistakes > li')).size).toBe(2)
     expect(new Set(await cardTops(page, '.quiz > fieldset')).size).toBe(2)
-    await expect(page.getByRole('link', { name: 'Урок по теме' })).toHaveAttribute(
+    await expect(page.getByRole('link', { name: /^Урок по теме/ })).toHaveAttribute(
       'href',
       `${urls.admin}${course}/lessons/open`,
     )
@@ -134,7 +134,8 @@ for (const width of [1440, 1920]) {
     expect(left.right).toBeLessThan(center.left)
     expect(center.right).toBeLessThan(right.left)
     expect(right.right - left.left).toBeGreaterThan(1200)
-    expect(right.right - left.left).toBeLessThanOrEqual(1240)
+    // Справочник во всю ширину окна с полями по 40 px (макет картотеки)
+    expect(right.right - left.left).toBeLessThanOrEqual((page.viewportSize()?.width ?? 0) - 80)
     for (const [selector, count] of [
       ['.examples > li', 3],
       ['.mistakes > li', 2],
@@ -154,7 +155,8 @@ for (const width of [1440, 1920]) {
     const indexWidth = await page
       .locator('.index-content')
       .evaluate((element) => element.clientWidth)
-    expect(indexWidth).toBe(1240)
+    // Картотека — во всю ширину окна с полями по 40 px
+    expect(indexWidth).toBe((page.viewportSize()?.width ?? 0) - 80)
     await checkViewportWidth(page)
   })
 }
@@ -176,21 +178,19 @@ test('на планшете темы раскрываются над стать�
   await checkViewportWidth(page)
 })
 
-test('картотека ищет по всем курсам и сужает поиск выбранным курсом', async ({ page }) => {
+test('картотека показывает курс из селекта в шапке и ищет внутри него', async ({ page }) => {
   await page.setViewportSize({ width: 375, height: 812 })
   await page.goto('/grammar/')
   const search = page.getByRole('searchbox', { name: 'Найти карточку' })
   const courseSelector = page.getByRole('combobox', { name: 'Курс' })
   const aperture = page.getByRole('link', { name: 'Диафрагма и свет' })
   const form = page.getByRole('link', { name: title })
-  await expect(courseSelector).toHaveValue('')
+  // Курс выбирают селектом в шапке (макет картотеки): строк курсов над оглавлением нет
+  await expect(courseSelector).toHaveValue('e2e-english')
+  await expect(page.locator('.catalog-course > summary').first()).toBeHidden()
   await expect(form).toBeVisible()
   await expect(aperture).toBeHidden()
   await search.fill(' ДИАФРАГМА ')
-  await expect(aperture).toBeVisible()
-  await expect(form).toBeHidden()
-  await expect(page.getByRole('status')).toHaveText('Найдено карточек: 1')
-  await courseSelector.selectOption('e2e-english')
   await expect(aperture).toBeHidden()
   await expect(page.getByText('Карточки не найдены')).toBeVisible()
   await search.clear()
@@ -198,6 +198,8 @@ test('картотека ищет по всем курсам и сужает п�
   await courseSelector.selectOption('e2e-photo')
   await expect(aperture).toBeVisible()
   await expect(form).toBeHidden()
+  await search.fill(' ДИАФРАГМА ')
+  await expect(page.getByRole('status')).toHaveText('Найдено карточек: 1')
   await expect(page.getByRole('navigation', { name: 'Уровни справочника' })).toHaveCount(1)
   await checkViewportWidth(page)
 })

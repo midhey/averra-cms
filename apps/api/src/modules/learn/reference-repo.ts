@@ -17,6 +17,13 @@ const publishedSummary = {
   level: sql<string>`${articles.published}->>'level'`,
   description: sql<string>`${articles.published}->>'description'`,
   example: sql<string | null>`${articles.published}->'sections'->0->'examples'->0->>0`,
+  // «3 раздела · 6 заданий» на карточке оглавления
+  sections: sql<number>`coalesce(jsonb_array_length(${articles.published}->'sections'), 0)`.mapWith(
+    Number,
+  ),
+  tasks: sql<number>`coalesce(jsonb_array_length(${articles.published}->'quiz'), 0)`.mapWith(
+    Number,
+  ),
   courseSlug: learnCourses.slug,
   courseTitle: sql<string>`${learnCourses.published}->>'title'`,
   publishedAt: articles.publishedAt,

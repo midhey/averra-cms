@@ -687,4 +687,154 @@ mark {
 }
 .footer-legal span { margin-inline-end: auto }
 .footer-legal a { display: inline-flex; min-block-size: var(--size-control); align-items: center; gap: var(--space-1) }
+
+/* Картотека по макету RefIndex3: во всю ширину с полями 40 px, слева оглавление 220 px */
+@media (width >= 64rem) {
+  .container { inline-size: calc(100% - 5rem) }
+  .index-hero { padding-block: 3rem 2.25rem; grid-template-columns: minmax(0, 1fr) auto; gap: 3rem }
+  .index-hero .intro { gap: .625rem }
+  .index-hero .intro > .hand-note { font-size: 1.75rem }
+  .index-hero h1 { font-size: 4rem; line-height: 1.02 }
+  .index-hero .lead { max-inline-size: 60ch; font-size: 1.125rem }
+  .catalog-controls { margin-block-start: .625rem; flex-wrap: nowrap }
+  .catalog-controls label { flex: none; max-inline-size: none }
+  .catalog-controls input { inline-size: 18.75rem }
+  .catalog-controls :is(input, select) { padding: .6875rem .875rem; background: var(--color-surface) }
+  .catalog-box { inline-size: 26.25rem; aspect-ratio: auto; block-size: 13.125rem; margin: 0 }
+  .catalog-box > .hand-note { inset: -1.5rem auto auto -9rem; font-size: 1.375rem; rotate: -6deg }
+  .course-layout { grid-template-columns: 13.75rem minmax(0, 1fr); column-gap: 2.5rem }
+  .level-nav { padding-block-start: 2.25rem }
+  .level-nav > .hand-note { font-size: 1.5rem; margin-block-end: .375rem }
+  .level-nav > ul { gap: .25rem }
+  .level-nav a { gap: .625rem; padding: .5rem .625rem; border-radius: var(--radius-control) }
+  .catalog-groups { gap: 2.125rem; padding-block-start: 2.25rem }
+}
+.title-pencil {
+  color: var(--hand-ink);
+  font-family: var(--font-hand);
+  font-size: .625em;
+  font-weight: 400;
+  vertical-align: middle;
+}
+/* Курс выбирают селектом в шапке (макет): со скриптом строки курсов не нужны */
+[data-catalog-js] .catalog-course > summary { display: none }
+.catalog-box-front {
+  background: color-mix(in srgb, color-mix(in srgb, var(--level-4) 50%, var(--level-3)) 80%, var(--color-text));
+  box-shadow: inset 0 .375rem 0 color-mix(in srgb, white 18%, transparent), 0 .875rem 1.75rem color-mix(in srgb, var(--color-text) 18%, transparent);
+}
+.catalog-box-front > span { font-weight: 800; letter-spacing: .1em; font-size: .75rem }
+
+/* Оглавление: квадрат цвета уровня, код, подпись и число; текущий уровень — подложка */
+.level-nav a::before {
+  inline-size: .75rem;
+  block-size: .75rem;
+  flex: none;
+  border-radius: 3px;
+  background: var(--level);
+  content: "";
+}
+.level-nav a:hover, .level-nav a[aria-current] {
+  background: color-mix(in srgb, var(--color-border) 70%, var(--color-background));
+  color: var(--color-text);
+}
+.level-nav a[aria-current] .level-code { text-decoration: none }
+.level-caption { color: var(--color-text-muted); font-size: .875rem }
+.level-nav .level-count { font-size: .8125rem }
+
+/* Группа уровня: язычок «A1 начальный», линия цвета уровня, справа «19 карточек ▾» */
+.catalog-level > summary h3 { align-items: end; border-block-end: 0 }
+.level-heading {
+  padding: .5rem 1.125rem;
+  border-radius: .5rem .5rem 0 0;
+  background: var(--level);
+  color: var(--level-ink);
+  font: var(--font-heading-weight) 1.625rem/1.3 var(--font-heading);
+}
+.level-heading-note { font: 500 1.375rem/1 var(--font-hand); font-style: var(--font-hand-style) }
+.catalog-level > summary h3::after {
+  flex: 1;
+  order: 1;
+  block-size: 2px;
+  background: var(--level);
+  content: "";
+}
+.catalog-level > summary .level-count { order: 2; padding: 0 0 0 .875rem; font-size: .875rem }
+
+/* Карточка: шапка «№ 01 · A1» с красной чертой, название 21 px, пример рукописью, подпись внизу */
+.index-cards {
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 16.25rem), 1fr));
+  gap: 1.375rem 1.125rem;
+  padding: 1.375rem 0 0;
+}
+.index-cards > li:nth-child(4n + 2) .topic-card { rotate: -1deg }
+.index-cards > li:nth-child(4n + 3) .topic-card { rotate: .6deg }
+.index-cards > li:nth-child(4n) .topic-card { rotate: -.5deg }
+.topic-card:not([data-compact]) {
+  display: flex;
+  flex-direction: column;
+  min-block-size: 12.25rem;
+  border: 1px solid var(--color-border-subtle);
+  border-radius: 4px;
+  box-shadow: 0 2px 0 var(--color-border-subtle), 0 4px 0 var(--color-border);
+}
+.topic-card:not([data-compact]) > header {
+  justify-content: space-between;
+  padding: .5rem 1.25rem;
+  border-block-end: 2px solid var(--paper-margin);
+  background: var(--color-surface);
+  color: var(--color-text-muted);
+  font-size: .75rem;
+  font-weight: 800;
+  letter-spacing: .08em;
+}
+.topic-card:not([data-compact]) > div {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: .375rem;
+  padding: .375rem 1.25rem 1rem;
+}
+.topic-card:not([data-compact]) .card-title { font-size: 1.3125rem; line-height: 1.75rem }
+.topic-card:not([data-compact]) .card-example { color: var(--color-primary); font-size: 1.4375rem; line-height: 1.75rem }
+.card-meta { margin-block-start: auto; color: var(--color-text-muted); font-size: .875rem; line-height: 1.75rem }
+
+/* Статья (макет RefArticle2): «см. также» рукописью, заголовки разделов 32 px */
+.side-heading.hand-note {
+  color: var(--hand-ink);
+  font: 400 1.5rem/1.2 var(--font-hand);
+  font-style: var(--font-hand-style);
+  letter-spacing: 0;
+  text-transform: none;
+}
+@media (width >= 64rem) {
+  .section-heading { font-size: 2rem }
+  .article-hero h1 { font-size: 4rem; line-height: 1.04 }
+}
+
+/* Телефон (макет RefIndex3Mobile): уровни — пилюли с рамкой, карточки ниже */
+@media (width < 64rem) {
+  .level-nav a {
+    padding: .375rem .75rem;
+    border: 1px solid var(--color-control-border);
+    border-radius: var(--radius-pill);
+    background: var(--color-surface);
+    font-size: .875rem;
+  }
+  .level-nav a[aria-current] { border-color: var(--color-text) }
+  .topic-card:not([data-compact]) { min-block-size: 8.5rem }
+}
+
+/* Селект курса — со своей стрелкой ▾ и жирной подписью, как на макете */
+.catalog-controls select {
+  appearance: none;
+  padding-inline-end: 2.5rem;
+  background-color: var(--color-surface);
+  background-image:
+    linear-gradient(45deg, transparent 50%, var(--color-text) 50%),
+    linear-gradient(135deg, var(--color-text) 50%, transparent 50%);
+  background-position: right 1.125rem center, right .8125rem center;
+  background-repeat: no-repeat;
+  background-size: .3125rem .3125rem;
+  font-weight: 700;
+}
 `

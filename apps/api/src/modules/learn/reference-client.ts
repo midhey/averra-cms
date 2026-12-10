@@ -40,7 +40,7 @@ export const referenceClientScript = String.raw`
       }
       let total = 0
       for (const { course, levels } of courses) {
-        const selected = !select?.value || select.value === course.dataset.catalogCourse
+        const selected = select.value === course.dataset.catalogCourse
         let matches = 0
         for (const { level, link, cards } of levels) {
           let count = 0
@@ -55,7 +55,8 @@ export const referenceClientScript = String.raw`
         }
         course.hidden = !selected || matches === 0
         if (selected) total += matches
-        if (selected && query && matches > 0) course.open = true
+        // Курс выбран селектом в шапке — он всегда раскрыт, строка курса скрыта
+        if (selected) course.open = true
       }
       empty.hidden = total > 0
       status.textContent = query ? 'Найдено карточек: ' + total : ''
@@ -69,19 +70,17 @@ export const referenceClientScript = String.raw`
     }
 
     input.addEventListener('input', filter)
-    select?.addEventListener('change', () => {
+    select.addEventListener('change', () => {
       filter()
       const chosen = courses.find(
         ({ course }) => course.dataset.catalogCourse === select.value,
       )?.course
-      if (chosen) {
-        chosen.open = true
-        beforeSearch?.set(chosen, true)
-      }
+      if (chosen) beforeSearch?.set(chosen, true)
     })
     window.addEventListener('hashchange', markLevel)
     markLevel()
     filter()
+    index.dataset.catalogJs = ''
     controls.hidden = false
   }
 

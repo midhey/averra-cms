@@ -116,7 +116,9 @@ it('SEO оглавления берётся из настроек сайта и 
   const after = await (await app.request(path)).text()
   expect(after).toContain('<title>Справочник «Фотография»</title>')
   expect(after).toContain('<meta name="description" content="Теория &amp; практика"')
-  expect(after).toContain('<h1>Справочник</h1>')
+  expect(after).toContain(
+    '<h1>Справочник <span class="title-pencil" aria-hidden="true">✎</span></h1>',
+  )
   expect(after).toContain('"name":"Справочник «Фотография»"')
   const article = await (await app.request(publicArticle)).text()
   expect(article).toContain('<title>Диафрагма · ')
@@ -143,7 +145,7 @@ it('пятнадцать курсов помещаются в один селе�
     ),
   )
   expect(markup.match(/<select\b/g)).toHaveLength(1)
-  expect(markup.match(/<option\b/g)).toHaveLength(16)
+  expect(markup.match(/<option\b/g)).toHaveLength(15)
   expect(markup.match(/<details class="disclosure catalog-course"/g)).toHaveLength(15)
   expect(markup.match(/<h1>/g)).toHaveLength(1)
   expect(markup).toContain('role="search" aria-label="Темы справочника" hidden')
@@ -252,14 +254,16 @@ it('отдаёт HTML, метаданные, связанные темы и ка
   expect(list).toContain('data-catalog-course="photo" open')
   expect(list).toContain('data-catalog-course="composition">')
   expect(list).toContain('data-catalog-level open')
-  expect(list).toContain('aria-label="Хлебные крошки"')
+  // Крошки оглавления — только в разметке для поисковиков, на экране их нет (макет картотеки)
+  expect(list).toContain('BreadcrumbList')
   expect(list).toContain('id="course-photo"')
   expect(list).toContain('href="#course-photo-level-1"')
   expect(list).toContain('id="course-photo-level-1"')
   expect(list).toContain('id="course-composition"')
   expect(list).toContain('href="/grammar/frame/"')
   expect(list).toContain('href="/grammar/photo-aperture/"')
-  expect(list).toContain('Диафрагма <mark>и свет</mark>')
+  // На карточке — короткое название без выделений, полное — в подсказке ссылки
+  expect(list).toContain('title="Диафрагма и свет"')
   expect(list).toContain('class="hand-note card-example" data-tone="text">Первый пример</p>')
   expect(list).not.toContain('Второй пример')
   expect(list).not.toContain('Только в черновике')
@@ -322,14 +326,14 @@ it('отдаёт HTML, метаданные, связанные темы и ка
   expect(markup).toMatch(/href="#section-1">.*>01<\/span> Отверстие<\/a>/)
   expect(markup).toContain('<section id="section-1">')
   expect(markup).toMatch(
-    /data-shape="tab">№ 02 · Начальный<\/span><\/header>\s*<div>\s*<a class="card-title" href="\/grammar\/frame\/">Кадрирование/,
+    /data-shape="tab">№ 02 · Начальный<\/span><\/header>\s*<div>\s*<a class="card-title" href="\/grammar\/frame\/" title="Кадрирование">Кадрирование/,
   )
   expect(markup).not.toContain('href="/grammar/horizon/"')
   expect(markup).toContain('href="/grammar/shutter-speed/"')
   expect(markup).not.toContain('href="/grammar/unpublished/"')
   expect(markup).toContain(`href="${testOrigins.learn}/courses/photo"`)
   expect(markup).toContain(`href="${testOrigins.learn}/courses/photo/lessons/ref"`)
-  expect(markup).toContain('<p class="muted">Юнит · Свет</p>')
+  expect(markup).toContain('Урок по теме: «Свет»')
   expect(markup).not.toContain('/lessons/closed')
   expect(markup).toContain(`href="${testOrigins.learn}/courses/photo/test"`)
 

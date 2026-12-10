@@ -13,7 +13,6 @@ import {
 } from './reference-catalog'
 import {
   type ReferenceLayout,
-  referenceBreadcrumbs,
   referenceIcon,
   referencePage,
   referenceTitle,
@@ -32,8 +31,8 @@ function courseSection(
         <ul role="list">
           ${levels.map(
             ({ id, level, color, caption, entries }) => html`<li>
-              <a href="#${id}">
-                ${levelTag(level, color, 'tab')}
+              <a href="#${id}" class="level-color" data-level="${color}">
+                <strong class="level-code">${level}</strong>
                 ${caption ? html`<span class="level-caption">${caption}</span>` : ''}
                 <span class="level-count"><span aria-hidden="true">${entries.length}</span><span class="sr-only">${topicCount(entries.length)}</span></span>
               </a>
@@ -48,8 +47,8 @@ function courseSection(
             index,
           ) => html`<details class="disclosure catalog-level level-color" data-variant="quiet" data-level="${color}" data-catalog-level${index === 0 ? ' open' : ''}>
             <summary><h3>
-              ${levelTag(caption ? `${level} · ${caption}` : level, color, 'tab')}
-              <span class="level-count">${topicCount(entries.length)}</span>
+              <span class="level-heading">${level}${caption ? html` <span class="level-heading-note">${caption}</span>` : ''}</span>
+              <span class="level-count">${cardCount(entries.length)} <span aria-hidden="true">▾</span></span>
             </h3></summary>
             <ul class="index-cards" id="${id}" role="list">${entries.map((entry) => topicCard(entry))}</ul>
           </details>`,
@@ -87,23 +86,17 @@ export function referenceIndex(
     body: html`
       <header class="hero paper-grid">
         <div class="container index-hero">
-          ${referenceBreadcrumbs(breadcrumbs)}
           <div class="intro">
             <p class="hand-note" data-tilt="left">картотека · ${cardCount(count)}</p>
-            <h1>${referenceTitle}</h1>
+            <h1>${referenceTitle} <span class="title-pencil" aria-hidden="true">✎</span></h1>
             <p class="lead">Каждая тема — на своей карточке: правило, примеры, ошибки и мини-тест.</p>
             <div class="catalog-controls" role="search" aria-label="Темы справочника" hidden>
-              ${
-                courses.length > 1
-                  ? html`<label>
-                      <span class="sr-only">Курс</span>
-                      <select data-catalog-select>
-                        <option value="">Все курсы</option>
-                        ${courses.map(({ slug, title, count }) => html`<option value="${slug}">${title} · ${count}</option>`)}
-                      </select>
-                    </label>`
-                  : ''
-              }
+              <label>
+                <span class="sr-only">Курс</span>
+                <select data-catalog-select>
+                  ${courses.map(({ slug, title, count }) => html`<option value="${slug}">${title} · ${count}</option>`)}
+                </select>
+              </label>
               <label>
                 <span class="sr-only">Найти карточку</span>
                 <input type="search" data-catalog-search placeholder="Найти карточку…" />

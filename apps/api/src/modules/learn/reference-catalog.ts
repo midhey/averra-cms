@@ -11,6 +11,9 @@ type ArticleSummary = {
   title: string
   description: string
   example: string | null
+  /** Число разделов и заданий мини-теста — подпись карточки «3 раздела · 6 заданий» */
+  sections?: number | undefined
+  tasks?: number | undefined
   level: string
   courseSlug: string
   courseTitle: string
@@ -21,6 +24,10 @@ type Topic = ArticleSummary & { number: string; color: number }
 const strong = /\*\*([^*\n]+)\*\*/g
 const marker = /(?<!\*)\*([^*\s](?:[^*\n]*[^*\s])?)\*(?!\*)/g
 export const plainTitle = (text: string) => text.replace(marker, '$1')
+// Название на карточке — до первого двоеточия или тире: «Глагол to be: am, is, are — правило…»
+// становится «Глагол to be». Полное название остаётся у статьи и в подсказке ссылки
+export const headTitle = (text: string) => text.split(/: | — /)[0]?.trim() || text
+export const shortTitle = (text: string) => plainTitle(headTitle(text))
 export const plainDescription = (text: string) => plainTitle(text.replace(strong, '$1'))
 
 export function markedTitle(title: string) {
@@ -83,19 +90,36 @@ export function tape(position: 'top' | 'top-right' = 'top') {
   return html`<span class="tape" data-position="${position}" aria-hidden="true"></span>`
 }
 
+const sectionForms = ['раздел', 'раздела', 'разделов'] as const
+const taskForms = ['задание', 'задания', 'заданий'] as const
+
 export function topicCard(entry: Topic, compact = false) {
-  const { key, number, color, title, level, description, example } = entry
-  return html`<li${compact ? '' : ' data-catalog-card'}>
-    <div class="paper-sheet topic-card" data-rule="${compact ? 'plain' : 'lined'}"${compact ? ' data-compact' : ''}>
+  const { key, number, color, title, level, description, example, sections, tasks } = entry
+  if (compact)
+    return html`<li>
+    <div class="paper-sheet topic-card" data-rule="plain" data-compact>
       <header>${levelTag(`№ ${number} · ${level}`, color, 'tab')}</header>
       <div>
-        <a class="card-title" href="${learnReferenceArticlePath(key)}"${compact ? '' : html` aria-describedby="description-${key}"`}>${markedTitle(title)}</a>
+        <a class="card-title" href="${learnReferenceArticlePath(key)}" title="${plainTitle(title)}">${shortTitle(title)}</a>
         ${example ? html`<p class="hand-note card-example" data-tone="text">${inline(example)}</p>` : ''}
-        ${
-          compact
-            ? html`<span class="hand-note related-note" data-size="small" aria-hidden="true">см. также ↗</span>`
-            : html`<p id="description-${key}" class="muted card-description">${plainDescription(description)}</p>`
-        }
+        <span class="hand-note related-note" data-size="small" aria-hidden="true">см. также ↗</span>
+      </div>
+    </div>
+  </li>`
+  const meta = [
+    sections ? countRu(sections, sectionForms) : '',
+    tasks ? countRu(tasks, taskForms) : '',
+  ].filter(Boolean)
+  // Карточка картотеки (макет RefIndex3): номер и уровень в шапке, короткое название, пример
+  // рукописью и «3 раздела · 6 заданий» внизу. Описание — для поиска и диктора
+  return html`<li data-catalog-card>
+    <div class="paper-sheet topic-card level-color" data-rule="lined" data-level="${color}">
+      <header><span>№ ${number}</span><span>${level}</span></header>
+      <div>
+        <a class="card-title" href="${learnReferenceArticlePath(key)}" title="${plainTitle(title)}" aria-describedby="description-${key}">${shortTitle(title)}</a>
+        ${example ? html`<p class="hand-note card-example" data-tone="text">${inline(example)}</p>` : ''}
+        <p id="description-${key}" class="sr-only card-description">${plainDescription(description)}</p>
+        ${meta.length ? html`<p class="card-meta">${meta.join(' · ')}</p>` : ''}
       </div>
     </div>
   </li>`

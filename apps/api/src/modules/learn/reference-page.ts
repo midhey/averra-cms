@@ -7,12 +7,14 @@ import {
 } from '@averra/schema'
 import { html } from 'hono/html'
 import {
+  headTitle,
   inline,
   levelTag,
   markedTitle,
   plainDescription,
   plainTitle,
   type ReferenceCourse,
+  shortTitle,
   tape,
   topicCard,
   topicCount,
@@ -60,8 +62,8 @@ function courseTopicGroups(
           ({ key, title }) => html`<li>
           ${
             key === current
-              ? html`<a href="${learnReferenceArticlePath(key)}" aria-current="page">${referenceIcon('chevron')} ${plainTitle(title)}</a>`
-              : html`<a href="${learnReferenceArticlePath(key)}">${plainTitle(title)}</a>`
+              ? html`<a href="${learnReferenceArticlePath(key)}" aria-current="page">${referenceIcon('chevron')} ${shortTitle(title)}</a>`
+              : html`<a href="${learnReferenceArticlePath(key)}">${shortTitle(title)}</a>`
           }
         </li>`,
         )}
@@ -271,7 +273,7 @@ export function referenceArticlePage(
             ${currentLevel?.caption ? html`<p class="hand-note" data-tilt="left">${currentLevel.caption}</p>` : ''}
           </div>
           <div class="intro">
-            <h1 id="reference-title">${markedTitle(content.title)}</h1>
+            <h1 id="reference-title">${markedTitle(headTitle(content.title))}</h1>
             <div class="lead prose">${richText(content.intro, 'h2')}</div>
           </div>
           <div class="article-callout" aria-hidden="true">
@@ -289,9 +291,8 @@ export function referenceArticlePage(
             lesson
               ? html`<div class="lesson-action">
                 <a class="ref-button" data-variant="primary" href="${new URL(`courses/${lesson.courseSlug}/lessons/${lesson.lessonId}`, layout.appUrl).href}">
-                  Урок по теме ${referenceIcon('arrow')}
+                  Урок по теме: «${lesson.unitTitle}» ${referenceIcon('arrow')}
                 </a>
-                <p class="muted">Юнит · ${lesson.unitTitle}</p>
               </div>`
               : ''
           }
@@ -323,7 +324,7 @@ export function referenceArticlePage(
               ${outline}
             </nav>
             <section class="related" id="related">
-              <h2 class="side-heading">Связанные темы</h2>
+              <h2 class="side-heading hand-note">см. также ↘</h2>
               ${
                 related.length
                   ? html`<ul class="related-links" role="list">${related.map((entry) => topicCard(entry, true))}</ul>`
