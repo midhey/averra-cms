@@ -213,7 +213,7 @@ test('прогресс ученика виден на втором устрой�
     .getByRole('link', { name: 'Что запомнить' })
     .click()
   await page.getByRole('button', { name: 'Завершить урок' }).click()
-  await expect(page.getByRole('heading', { name: 'Урок завершён' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: /^Урок (пройден|завершён)$/ })).toBeVisible()
   await expect
     .poll(async () => {
       const state = await page.request.get('/api/learn/app/me/state')

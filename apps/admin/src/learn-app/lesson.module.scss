@@ -154,29 +154,123 @@
   font-weight: var(--font-heading-weight);
 }
 
+// Итог урока (макет LessonDoneV3): шапка с повтором справа, четыре карточки, тёмный «Следующий урок»
+.doneHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  justify-content: space-between;
+  gap: var(--space-3) ui.rem(32);
+
+  > div > p:first-child {
+    font-size: clamp(1.5rem, 1.3rem + 0.7vw, 1.875rem);
+    rotate: -2deg;
+    transform-origin: left;
+  }
+
+  h1 {
+    font-size: clamp(2.25rem, 4vw, #{ui.rem(58)});
+    line-height: 1.05;
+  }
+
+  > button {
+    padding: 0;
+    border: 0;
+    background: none;
+    font-family: inherit;
+    font-size: ui.rem(15);
+    font-weight: 800;
+    cursor: pointer;
+  }
+}
+
+.doneSubtitle {
+  margin-block-start: ui.rem(8);
+  color: color-mix(in srgb, var(--color-text) 60%, var(--color-text-muted));
+  font-size: ui.rem(18);
+}
+
 .summary {
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: var(--space-3);
+  align-items: start;
+  gap: ui.rem(22);
+  padding-block-start: ui.rem(14);
 
-  @include ui.breakpoint(64rem) {
-    grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr));
-    gap: var(--space-5);
+  @include ui.breakpoint(64rem) { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+
+  // Телефон (макет LessonDoneV3Mobile): карточки два на два, всё мельче
+  @include ui.breakpoint-down(small) {
+    gap: ui.rem(12);
+
+    .summaryCard, .summaryFolder { padding: ui.rem(14) ui.rem(14) ui.rem(16); }
+
+    .summaryFolder > [data-part="value"], .summaryValue { font-size: ui.rem(30); }
+
+    .summaryFolder > [data-part="note"] { font-size: ui.rem(17); }
+
+    .summaryLabel { font-size: ui.rem(11); }
+
+    .summaryNote { font-size: ui.rem(13); }
+
+    .summaryCard.awardCard {
+      flex-direction: column;
+      justify-content: center;
+      gap: ui.rem(8);
+      text-align: center;
+    }
+
+    .awardBadge {
+      inline-size: ui.rem(56);
+      block-size: ui.rem(56);
+    }
+
+    .awardText > :not(strong) { display: none; }
+
+    .awardText strong { font-size: ui.rem(15); }
   }
 }
 
 .summaryCard {
   position: relative;
-  gap: var(--space-2);
+  gap: ui.rem(4);
+  padding: ui.rem(22) ui.rem(22) ui.rem(20);
   overflow-wrap: anywhere;
 }
 
-.resultCard { padding-block-start: var(--space-5); }
+.resultCard {
+  overflow: visible;
+  box-shadow: var(--paper-shadow);
+}
+
+.summaryFolder { padding: ui.rem(22) ui.rem(22) ui.rem(20); }
+
+.summaryFolder > [data-part="value"], .summaryValue {
+  font-family: var(--font-heading);
+  font-size: clamp(2rem, 3.4vw, #{ui.rem(48)});
+  font-weight: var(--font-heading-weight);
+  line-height: 1;
+}
+
+.summaryFolder > [data-part="note"] { font-size: ui.rem(22); }
+
+.summaryLabel {
+  color: var(--color-text-muted);
+  font-size: ui.rem(12);
+  font-weight: 800;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+
+.summaryNote {
+  color: color-mix(in srgb, var(--color-text) 60%, var(--color-text-muted));
+  font-size: ui.rem(14);
+}
 
 .passStamp {
   position: absolute;
-  inset-block-start: calc(-1 * var(--space-4));
-  inset-inline-end: var(--space-2);
-  font-size: var(--font-size-small);
+  inset-block-start: ui.rem(-18);
+  inset-inline-end: ui.rem(16);
+  font-size: ui.rem(13);
 
   @include ui.breakpoint-down(small) {
     --stamp-size: 3.25rem;
@@ -185,38 +279,92 @@
   }
 }
 
-.summaryValue {
-  font-family: var(--font-heading);
-  font-size: clamp(1.65rem, 4vw, 3.25rem);
-  font-weight: var(--font-heading-weight);
-  line-height: 1.05;
-}
-
-.goalNote {
-  font-family: var(--font-hand);
-  font-size: var(--font-size-lead);
-  font-style: var(--font-hand-style);
-}
-
-.reward {
+// Новая награда — круглая печать цвета уровня B2 с иконкой, рядом название и условие
+.summaryCard.awardCard {
   display: flex;
+  flex-direction: row;
   align-items: center;
-  gap: var(--space-2);
-
-  :is(svg, img) { flex: none; }
+  gap: ui.rem(16);
 }
 
+.awardBadge {
+  display: grid;
+  flex: none;
+  inline-size: ui.rem(76);
+  block-size: ui.rem(76);
+  place-items: center;
+  border: 3px double color-mix(in srgb, var(--color-surface) 60%, transparent);
+  border-radius: 50%;
+  background: var(--level-4);
+  color: var(--level-4-text);
+  box-shadow: 0 ui.rem(6) ui.rem(14) color-mix(in srgb, var(--color-text) 16%, transparent);
+  rotate: -6deg;
+
+  img { border-radius: 50%; }
+}
+
+.awardText {
+  display: grid;
+  gap: ui.rem(2);
+
+  strong { font-size: ui.rem(18); }
+
+  > span:last-child {
+    color: var(--color-text-muted);
+    font-size: ui.rem(13);
+  }
+}
+
+// «Следующий урок» — главное действие: тёмная карточка, кнопка цвета уровня B1
 section.outro {
   align-items: center;
-  gap: var(--space-3);
+  gap: var(--space-3) ui.rem(32);
+  padding: ui.rem(28) ui.rem(32);
+  border-radius: var(--radius-card);
+  background: var(--color-primary);
+  color: var(--color-primary-text);
+  box-shadow: 0 ui.rem(16) ui.rem(30) color-mix(in srgb, var(--color-text) 20%, transparent);
 
   @include ui.breakpoint(small) { grid-template-columns: minmax(0, 1fr) auto; }
 
-  h2 { color: inherit; }
+  h2 {
+    margin-block: ui.rem(4) ui.rem(2);
+    color: inherit;
+    font-size: clamp(1.5rem, 2.4vw, #{ui.rem(34)});
+  }
+
+  p:last-child { color: color-mix(in srgb, var(--color-primary-text) 80%, var(--color-primary)); }
+}
+
+.outroLabel {
+  color: color-mix(in srgb, var(--level-3) 70%, var(--sticker-1));
+  font-size: ui.rem(12);
+  font-weight: 800;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+
+.outroAction:is(a) {
+  border-color: transparent;
+  background: color-mix(in srgb, var(--level-3) 70%, var(--sticker-1));
+  color: var(--color-text);
+  font-weight: 800;
 }
 
 .summaryActions {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--space-2);
+  gap: ui.rem(12);
+
+  @include ui.breakpoint-down(small) {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+
+    > a { justify-content: center; }
+  }
+}
+
+.summaryAction:is(a) {
+  border-color: var(--color-primary);
+  font-weight: 800;
 }

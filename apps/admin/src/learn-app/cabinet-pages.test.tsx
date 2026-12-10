@@ -254,7 +254,9 @@ it('завершает последнее задание из общей пан�
     await user.click(screen.getByRole('button', { name: 'Проверить' }))
     expect(finish.disabled).toBe(false)
     await user.click(finish)
-    expect(screen.getByRole('heading', { name: 'Урок завершён' })).toBe(document.activeElement)
+    expect(screen.getByRole('heading', { name: /^Урок (пройден|завершён)$/ })).toBe(
+      document.activeElement,
+    )
   }
 
   await finishPractice()
@@ -264,7 +266,7 @@ it('завершает последнее задание из общей пан�
       .getAllByRole('listitem')
       .map((step) => step.textContent),
   ).toEqual(['Шаг 1, пройден', 'Шаг 2, пройден'])
-  await user.click(screen.getByRole('button', { name: 'Повторить урок' }))
+  await user.click(screen.getByRole('button', { name: 'Пройти урок ещё раз' }))
   expect(screen.getByText('шаг 1 из 2')).toBeTruthy()
   await finishPractice()
   expect(screen.getAllByText('+12 XP')).toHaveLength(2)

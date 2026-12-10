@@ -92,7 +92,7 @@ test('ученик без входа проходит урок, сохраняе
   await tocToggle.click()
   await toc.getByRole('link', { name: 'Что запомнить' }).click()
   await page.getByRole('button', { name: 'Завершить урок' }).click()
-  await expect(page.getByRole('heading', { name: 'Урок завершён' })).toBeFocused()
+  await expect(page.getByRole('heading', { name: /^Урок (пройден|завершён)$/ })).toBeFocused()
   await expect(close.locator('..').getByText('+19 XP')).toBeVisible()
   await expect(page.getByRole('link', { name: 'Следующий урок', exact: true })).toHaveAttribute(
     'href',

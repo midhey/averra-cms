@@ -114,7 +114,7 @@ test('с лендинга в тест, открытый урок и аккаун
       .getByRole('link', { name: 'Что запомнить' })
       .click()
     await learner.getByRole('button', { name: 'Завершить урок' }).click()
-    await expect(learner.getByRole('heading', { name: 'Урок завершён' })).toBeVisible()
+    await expect(learner.getByRole('heading', { name: /^Урок (пройден|завершён)$/ })).toBeVisible()
 
     await learner.getByRole('link', { name: 'Закрыть урок' }).click()
     await learner.getByRole('link', { name: 'Войти', exact: true }).click()

@@ -7,16 +7,18 @@ import {
 } from '@averra/schema'
 import { type ReactNode, useEffect, useRef } from 'react'
 import { AchievementIcon } from '../ui/AchievementIcon'
-import { Button, buttonClassName } from '../ui/Button'
+import { buttonClassName } from '../ui/Button'
 import { Card } from '../ui/Card'
+import { cx } from '../ui/cx'
+import { FolderCard } from '../ui/FolderCard'
+import { HandNote } from '../ui/HandNote'
 import { Icon } from '../ui/Icon'
 import { Stamp } from '../ui/Stamp'
-import { Sticker } from '../ui/Sticker'
+import { textLinkClassName } from '../ui/TextLink'
 import { LessonFrame } from './LessonFrame'
 import styles from './lesson.module.scss'
 import { LearnLink } from './navigation'
 import { passScore } from './progress'
-import student from './student.module.scss'
 
 export type LessonOutcome = {
   score: number
@@ -55,6 +57,8 @@ export function LessonSummary({
   const heading = useRef<HTMLHeadingElement>(null)
   useEffect(() => heading.current?.focus(), [])
   const goalReached = outcome.dailyXp >= outcome.dailyGoal
+  const passed = outcome.score >= passScore
+  const award = outcome.awards[0]
   return (
     <LessonFrame
       slug={slug}
@@ -63,92 +67,108 @@ export function LessonSummary({
       xp={outcome.xp}
       completedSteps={outcome.steps}
     >
-      <div className={student.head}>
-        <h1 ref={heading} tabIndex={-1}>
-          Урок завершён
-        </h1>
-        <p className={student.note}>{title}</p>
+      <div className={styles.doneHead}>
+        <div>
+          <HandNote>
+            {passed ? 'отличная работа' : 'урок завершён'} <span aria-hidden="true">✎</span>
+          </HandNote>
+          <h1 ref={heading} tabIndex={-1}>
+            {passed ? 'Урок пройден' : 'Урок завершён'}
+          </h1>
+          <p className={styles.doneSubtitle}>{[title, level].filter(Boolean).join(' · ')}</p>
+        </div>
+        <button type="button" className={textLinkClassName()} onClick={repeat}>
+          Пройти урок ещё раз
+        </button>
       </div>
       <div className={styles.summary}>
-        <Card padding="compact" className={`${styles.summaryCard} ${styles.resultCard}`}>
-          <p className={student.eyebrow}>Результат</p>
+        <Card padding="none" className={`${styles.summaryCard} ${styles.resultCard}`}>
+          <p className={styles.summaryLabel}>Результат</p>
           <p className={styles.summaryValue}>{Math.round(outcome.score * 100)}%</p>
-          {outcome.score >= passScore && (
-            <Stamp size="small" className={styles.passStamp}>
+          {passed && (
+            <Stamp size="small" ring="single" className={styles.passStamp}>
               ЗАЧЁТ
             </Stamp>
           )}
-          <p className={student.note}>
+          <p className={styles.summaryNote}>
             {exerciseCount
-              ? `Верно: ${correct} из ${checked} проверенных ответов.`
-              : 'Материал изучен.'}
+              ? `Верно: ${correct} из ${countRu(checked, ['ответа', 'ответов', 'ответов'])}`
+              : 'Материал изучен'}
           </p>
         </Card>
-        <Sticker tone={2} tilt="none" font="body" className={styles.summaryCard}>
-          <p className={student.eyebrow}>Опыт за урок</p>
-          <p className={styles.summaryValue}>+{outcome.xp} XP</p>
-          <p className={styles.goalNote}>
-            {goalReached
-              ? 'Цель дня выполнена ✓'
-              : `Цель дня — ${outcome.dailyXp} из ${outcome.dailyGoal} XP`}
-          </p>
-        </Sticker>
+        <FolderCard
+          label="Опыт за урок"
+          value={`+${outcome.xp} XP`}
+          note={
+            goalReached
+              ? 'цель дня выполнена ✓'
+              : `цель дня — ${outcome.dailyXp} из ${outcome.dailyGoal} XP`
+          }
+          tone={1}
+          tilt="left"
+          className={styles.summaryFolder}
+        />
         {outcome.wordsAdded > 0 && (
-          <Card padding="compact" className={styles.summaryCard}>
-            <p className={student.eyebrow}>В словарь</p>
-            <p className={styles.summaryValue}>
-              +{countRu(outcome.wordsAdded, ['слово', 'слова', 'слов'])}
-            </p>
-            <LearnLink to="/vocab" className={buttonClassName({ variant: 'quiet', size: 'small' })}>
-              Открыть словарь <Icon name="arrow-right" />
-            </LearnLink>
-          </Card>
+          <FolderCard
+            label="В словарь"
+            value={`+${countRu(outcome.wordsAdded, ['слово', 'слова', 'слов'])}`}
+            note="первый повтор — завтра"
+            tone={3}
+            tilt="right"
+            className={styles.summaryFolder}
+          />
         )}
-        {outcome.awards.length > 0 && (
-          <Card padding="compact" className={styles.summaryCard}>
-            <p className={student.eyebrow}>Новая награда</p>
-            {outcome.awards.map(({ id, title, icon, mediaId }) => (
-              <p key={id} className={styles.reward}>
-                {mediaId ? (
-                  <img src={learnAchievementImagePath(mediaId)} alt="" width="32" height="32" />
-                ) : (
-                  <AchievementIcon name={icon} size={32} />
-                )}
-                <strong>{title}</strong>
-              </p>
-            ))}
+        {award && (
+          <Card padding="none" className={`${styles.summaryCard} ${styles.awardCard}`}>
+            <span className={styles.awardBadge} aria-hidden="true">
+              {award.mediaId ? (
+                <img src={learnAchievementImagePath(award.mediaId)} alt="" width="40" height="40" />
+              ) : (
+                <AchievementIcon name={award.icon} size={36} />
+              )}
+            </span>
+            <span className={styles.awardText}>
+              <span className={styles.summaryLabel}>
+                {outcome.awards.length > 1
+                  ? `Новые награды · ${outcome.awards.length}`
+                  : 'Новая награда'}
+              </span>
+              <strong>{award.title}</strong>
+              <span>{award.description}</span>
+            </span>
           </Card>
         )}
       </div>
       {next && (
-        <Card as="section" tone="inverse" className={styles.outro} aria-labelledby="learn-next">
+        <section className={styles.outro} aria-labelledby="learn-next">
           <div>
-            <p>Следующий урок</p>
+            <p className={styles.outroLabel}>Следующий урок</p>
             <h2 id="learn-next">{next.title}</h2>
             <p>{next.unit}</p>
           </div>
           <LearnLink
             to="/courses/$slug/lessons/$id"
             params={{ slug, id: next.id }}
-            className={buttonClassName({ variant: 'inverse', size: 'large' })}
+            className={cx(buttonClassName({ size: 'large' }), styles.outroAction)}
           >
-            Следующий урок <Icon name="arrow-right" />
+            Следующий урок <Icon name="chevron-right" />
           </LearnLink>
-        </Card>
+        </section>
       )}
       {neighbors}
       <div className={styles.summaryActions}>
-        <LearnLink to="/courses/$slug" params={{ slug }} className={buttonClassName()}>
+        <LearnLink
+          to="/courses/$slug"
+          params={{ slug }}
+          className={cx(buttonClassName(), styles.summaryAction)}
+        >
           К оглавлению курса
         </LearnLink>
         {outcome.reviewCount > 0 && (
           <LearnLink to="/vocab" search={{ review: true }} className={buttonClassName()}>
-            Повторить слова
+            Повторить {countRu(outcome.reviewCount, ['слово', 'слова', 'слов'])}
           </LearnLink>
         )}
-        <Button variant="quiet" onClick={repeat}>
-          Повторить урок
-        </Button>
       </div>
     </LessonFrame>
   )
