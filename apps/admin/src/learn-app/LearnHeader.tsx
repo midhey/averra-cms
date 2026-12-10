@@ -106,8 +106,10 @@ export function LearnHeader({
       label: 'На сайт',
       link: ({ children, ...props }) => (
         <a href={siteUrl} {...props}>
-          {children}
-          <Icon name="external" size={15} />
+          {/* Стрелка сразу за подписью, как на макете меню */}
+          <span>
+            {children} <span aria-hidden="true">↗</span>
+          </span>
         </a>
       ),
     })

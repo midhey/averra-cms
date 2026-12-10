@@ -120,7 +120,7 @@
 
     // Текущий раздел: жирнее, подложка и рукописное «вы здесь» — не только цветом
     > a[aria-current] {
-      background: var(--color-surface-muted);
+      background: color-mix(in srgb, var(--color-border) 70%, var(--color-background));
       font-weight: var(--font-weight-bold);
     }
   }
@@ -128,7 +128,7 @@
   [data-part="here"] {
     color: var(--hand-ink);
     font-family: var(--font-hand);
-    font-size: var(--font-size-lead);
+    font-size: ui.rem(20);
     font-style: var(--font-hand-style);
     font-weight: var(--font-weight-regular);
   }

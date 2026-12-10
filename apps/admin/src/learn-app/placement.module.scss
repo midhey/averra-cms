@@ -527,7 +527,10 @@
 }
 
 .resultPart {
-  border-inline-start: ui.rem(5) solid var(--part-level, var(--level-1));
+  // Цвет уровня части задаётся в разметке; по умолчанию — первый уровень
+  --part-level: var(--level-1);
+
+  border-inline-start: ui.rem(5) solid var(--part-level);
   box-shadow: var(--paper-shadow);
 
   &[data-weak] {
