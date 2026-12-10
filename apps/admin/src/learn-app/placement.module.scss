@@ -279,9 +279,10 @@
 
 .levelScale { max-inline-size: 38rem; }
 
+// Шапка теста — полупрозрачная бумага, как у урока (макет PlacementQuestionV3)
 .sessionHeader {
-  border-block-end: 1px solid var(--color-border);
-  background: var(--color-surface);
+  border-block-end: 1px solid var(--color-border-subtle);
+  background: color-mix(in srgb, var(--color-background) 94%, transparent);
 }
 
 .sessionInner, .sessionBody {
@@ -292,9 +293,9 @@
 .sessionInner {
   display: grid;
   grid-template: "close title" auto "close progress" auto / auto minmax(0, 1fr);
-  gap: var(--space-1) var(--space-4);
+  gap: ui.rem(8) ui.rem(24);
   align-items: center;
-  padding-block: var(--space-3);
+  padding-block: ui.rem(12);
 
   > button { grid-area: close; }
 
@@ -313,7 +314,8 @@
 
   strong {
     font-family: var(--font-heading);
-    font-size: var(--font-size-lead);
+    font-size: ui.rem(20);
+    font-weight: var(--font-heading-weight);
   }
 
   p {
@@ -334,45 +336,71 @@
   }
 }
 
-.sessionBody { padding-block: clamp(var(--space-4), 4vw, var(--space-7)); }
+.sessionBody {
+  padding-block: clamp(var(--space-4), 3.3vw, #{ui.rem(48)}) clamp(var(--space-4), 3.9vw, #{ui.rem(56)});
 
+  @include ui.breakpoint(medium) { inline-size: min(100% - 2 * var(--learn-gutter), #{ui.rem(1176)}); }
+}
+
+// Вопрос (макет): слева — пометка, материал и стикер-подсказка, справа — вопрос и варианты
 .question {
-  grid-template-areas: "heading" "answers";
-  gap: var(--space-4);
-
-  &:has(.questionMaterial) { grid-template-areas: "heading" "material" "answers"; }
+  grid-template-areas: "heading" "material" "answers" "hint";
+  gap: ui.rem(14);
 
   @include ui.breakpoint(medium) {
-    &:has(.questionMaterial) {
-      grid-template: "material heading" auto "material answers" 1fr / minmax(0, 0.85fr) minmax(0, 1.15fr);
-      column-gap: var(--space-5);
-    }
+    grid-template: "heading answers" auto "material answers" auto "hint answers" 1fr / minmax(0, 1fr) minmax(0, 1fr);
+    column-gap: ui.rem(48);
   }
 }
 
 .questionHead {
   grid-area: heading;
 
-  h1 { font-size: clamp(1.8rem, 3vw, 2.75rem); }
+  h1 {
+    color: var(--hand-ink);
+    font-family: var(--font-hand);
+    font-size: ui.rem(26);
+    font-style: var(--font-hand-style);
+    font-weight: 500;
+    line-height: var(--line-height-body);
+  }
+}
+
+.question .questionHint {
+  grid-area: hint;
+  place-self: start start;
+  max-inline-size: 22rem;
+  margin-block-start: ui.rem(8);
+  font-size: ui.rem(22);
+  line-height: 1.15;
+
+  @include ui.breakpoint-down(medium) { display: none; }
 }
 
 .questionForm { grid-area: answers; }
 .questionMaterial { grid-area: material; }
 
 .questionChoices {
-  gap: var(--space-2);
+  gap: ui.rem(10);
 
+  .questionForm & legend,
   legend {
-    margin-block-end: var(--space-3);
-    font-size: var(--font-size-title);
+    margin-block-end: ui.rem(18);
+    font-family: var(--font-heading);
+    font-size: clamp(1.5rem, 2.4vw, #{ui.rem(34)});
+    font-weight: var(--font-heading-weight);
+    line-height: 1.2;
   }
 
   [data-part="option"] {
     position: relative;
-    min-block-size: var(--size-control-large);
-    padding: var(--space-2) var(--space-3);
+    gap: ui.rem(14);
+    min-block-size: ui.rem(58);
+    padding: ui.rem(8) ui.rem(18);
     border-radius: var(--radius-control);
     background: var(--color-surface);
+    font-size: ui.rem(17);
+    font-weight: var(--font-weight-bold);
     overflow-wrap: anywhere;
 
     input {
@@ -380,10 +408,17 @@
       opacity: 0;
     }
 
+    // Выбранный — тёмная рамка и жёлтое кольцо, буква в тёмном кружке (макет)
     &:has(:checked) {
-      border-color: var(--color-action);
-      background: var(--color-surface-accent);
-      box-shadow: inset 0 0 0 1px var(--color-action);
+      border-color: var(--color-primary);
+      background: var(--color-surface);
+      box-shadow: inset 0 0 0 1px var(--color-primary), 0 0 0 3px var(--level-3);
+
+      [data-part="option-key"] {
+        border-color: var(--color-primary);
+        background: var(--color-primary);
+        color: color-mix(in srgb, var(--level-3) 70%, var(--sticker-1));
+      }
     }
 
     &:has(:focus-visible) {
@@ -394,13 +429,14 @@
   [data-part="option-key"] {
     display: grid;
     flex: none;
-    inline-size: 2rem;
-    block-size: 2rem;
+    inline-size: ui.rem(28);
+    block-size: ui.rem(28);
     place-items: center;
-    border: 1px solid var(--color-border);
-    border-radius: var(--radius-control);
-    background: var(--color-background);
-    font-weight: var(--font-weight-bold);
+    border: 1px solid var(--color-control-border);
+    border-radius: 50%;
+    background: var(--color-surface);
+    font-size: ui.rem(13);
+    font-weight: 800;
   }
 }
 
@@ -409,14 +445,18 @@
   display: grid;
 }
 
+// «Не знаю» слева, «Ответить» справа, под вариантами
 .questionActions {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);
-  gap: var(--space-2);
+  gap: ui.rem(12);
+  padding-block-start: ui.rem(10);
+
+  > button { font-weight: 800; }
 
   @include ui.breakpoint(small) {
     grid-template-columns: auto auto;
-    justify-content: end;
+    justify-content: space-between;
   }
 }
 
@@ -470,16 +510,37 @@
   }
 }
 
+// Части — два на два: кромка слева цвета уровня части, слабая — красной рамкой
 .partCards {
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr));
-  gap: var(--space-4);
+  grid-template-columns: minmax(0, 1fr);
+  gap: ui.rem(16);
+
+  @include ui.breakpoint(small) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 
-.resultPart[data-weak] {
-  border-inline-start: 0.25rem solid var(--color-action);
+// Экран результата уже шапки сайта на 32 px с каждой стороны, как вступление
+.screen:has(> .resultHero) {
+  @include ui.breakpoint(medium) {
+    inline-size: min(100%, #{ui.rem(1176)});
+    margin-inline: auto;
+  }
 }
 
-.resultPart .skillName { font-size: var(--font-size-lead); }
+.resultPart {
+  border-inline-start: ui.rem(5) solid var(--part-level, var(--level-1));
+  box-shadow: var(--paper-shadow);
+
+  &[data-weak] {
+    border-color: color-mix(in srgb, var(--hand-ink) 45%, transparent);
+    border-inline-start-color: var(--hand-ink);
+  }
+}
+
+.resultPart .skillName {
+  font-family: var(--font-heading);
+  font-size: ui.rem(22);
+  font-weight: var(--font-heading-weight);
+}
 
 .weakPart {
   align-self: start;
@@ -494,14 +555,65 @@
 .confident strong { color: var(--color-success-text); }
 .mixed strong { color: var(--color-danger-text); }
 
+// Результат (макет PlacementResultView): слева уровень и шкала, справа тёмная карточка «С чего начать»
+.resultHero {
+  display: grid;
+  align-items: start;
+  gap: var(--space-5) ui.rem(48);
+
+  @include ui.breakpoint(medium) { grid-template-columns: minmax(0, 1fr) clamp(17rem, 28vw, #{ui.rem(380)}); }
+}
+
+.resultLead > p:first-child {
+  font-size: clamp(1.5rem, 1.3rem + 0.7vw, 1.875rem);
+  rotate: -2deg;
+  transform-origin: left;
+}
+
 section.recommendation {
   display: grid;
-  align-items: center;
-  gap: var(--space-4);
+  gap: ui.rem(14);
+  padding: ui.rem(24);
+  border-radius: var(--radius-card);
+  background: var(--color-primary);
+  color: var(--color-primary-text);
+  box-shadow: 0 ui.rem(16) ui.rem(34) color-mix(in srgb, var(--color-text) 18%, transparent);
 
-  @include ui.breakpoint(small) { grid-template-columns: minmax(0, 1fr) auto; }
+  h2 {
+    color: color-mix(in srgb, var(--level-3) 70%, var(--sticker-1));
+    font-family: var(--font-sans);
+    font-size: ui.rem(12);
+    font-weight: 800;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+  }
 
-  h2 { color: inherit; }
+  .resultLead { gap: ui.rem(6); }
+
+  .resultLead > p:first-child {
+    font-size: inherit;
+    rotate: none;
+  }
+
+  p { color: color-mix(in srgb, var(--color-primary-text) 82%, var(--color-primary)); }
+}
+
+.recommendationTitle {
+  color: var(--color-primary-text);
+  font-family: var(--font-heading);
+  font-size: clamp(1.375rem, 2vw, #{ui.rem(28)});
+  font-weight: var(--font-heading-weight);
+  line-height: 1.2;
+
+  section.recommendation & { color: var(--color-primary-text); }
+}
+
+.recommendationAction:is(a) {
+  justify-content: center;
+  border-color: transparent;
+  background: color-mix(in srgb, var(--level-3) 70%, var(--sticker-1));
+  color: var(--color-text);
+  font-weight: 800;
 }
 
 .recommendationActions {
@@ -525,3 +637,9 @@ section.recommendation {
 
 // Вся страница теста — клетчатая бумага, как на макете
 :global(main):has(> .intro, > * > .intro) { @include components.paper-grid; }
+
+// Сессия теста — тоже на клетчатой бумаге
+:global(main):has([data-placement-session]) { @include components.paper-grid; }
+
+// Результат — тоже на клетчатой бумаге
+:global(main):has(.resultHero) { @include components.paper-grid; }

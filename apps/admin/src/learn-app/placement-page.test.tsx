@@ -92,6 +92,10 @@ async function openTest({
   return { user: userEvent.setup(), saved: () => localStorage.getItem(storageKey) }
 }
 
+// Чип уровня части: на экране «B1», для диктора — «Уровень B1»
+const levelTag = (level: string) => (_: string, element: Element | null) =>
+  element?.textContent === `Уровень ${level}` && element.children.length > 0
+
 it(
   'строит вступление из уровней курса и частей опубликованного банка',
   async () => {
@@ -159,7 +163,7 @@ it(
     expect(grammarProgress?.getAttribute('aria-current')).toBe('step')
     expect(progress.getByText('Лексика').closest('li')?.getAttribute('data-state')).toBe('ahead')
     expect(progress.queryByText('Чтение')).toBeNull()
-    expect(screen.getByText(/Вопрос 1 из 2/)).toBeTruthy()
+    expect(screen.getByText(/вопрос 1 из 2/)).toBeTruthy()
 
     for (let index = 0; index < 2; index++) {
       expect(screen.getByRole('button', { name: 'Ответить' })).toHaveProperty('disabled', true)
@@ -177,23 +181,23 @@ it(
     expect(saved()).toBe(before)
 
     await user.click(screen.getByRole('button', { name: 'Начать часть 2' }))
-    expect(screen.getByText(/Вопрос 1 из 2/)).toBeTruthy()
+    expect(screen.getByText(/вопрос 1 из 2/)).toBeTruthy()
     await user.keyboard('4')
     expect(screen.queryByRole('radio', { checked: true })).toBeNull()
     await user.click(screen.getByRole('button', { name: 'Не знаю' }))
     await user.click(screen.getByRole('button', { name: 'Не знаю' }))
-    expect(screen.getByRole('heading', { name: 'Твой уровень — A1' })).toBe(document.activeElement)
+    expect(screen.getByRole('heading', { name: 'Ваш уровень — A1' })).toBe(document.activeElement)
     const scale = within(screen.getByRole('list', { name: 'Шкала уровней' }))
     expect(scale.getByText('A1').closest('li')?.getAttribute('aria-current')).toBe('step')
     expect(screen.getByText(/Общий уровень — по более слабой части/)).toBeTruthy()
     const good = within(screen.getByRole('region', { name: 'Грамматика' }))
     const weak = within(screen.getByRole('region', { name: 'Лексика' }))
-    expect(good.getByText('Уровень B1')).toBeTruthy()
+    expect(good.getByText(levelTag('B1'))).toBeTruthy()
     expect(good.getByText('Уверенно:').parentElement?.textContent).toBe('Уверенно: Present Simple')
-    expect(weak.getByText('Уровень A1')).toBeTruthy()
-    expect(weak.getByText('Эта часть слабее — начни с неё')).toBeTruthy()
+    expect(weak.getByText(levelTag('A1'))).toBeTruthy()
+    expect(weak.getByText('Эта часть слабее — начните с неё')).toBeTruthy()
     expect(weak.getByText('Путались:').parentElement?.textContent).toBe('Путались: Еда и покупки')
-    expect(screen.getAllByText('Эта часть слабее — начни с неё')).toHaveLength(1)
+    expect(screen.getAllByText('Эта часть слабее — начните с неё')).toHaveLength(1)
     await user.click(screen.getByText('Разбор ответов'))
     expect(
       within(screen.getByRole('region', { name: 'Ответы по частям' }))
@@ -228,7 +232,7 @@ it('сбрасывает незавершённую попытку и сохра
   expect(saved()).toBe(before)
   expect(screen.getByRole('heading', { name: 'Тест уровня' })).toBe(document.activeElement)
   await user.click(screen.getByRole('link', { name: 'Посмотреть результат' }))
-  expect(await screen.findByRole('heading', { name: 'Твой уровень — B2' })).toBeTruthy()
+  expect(await screen.findByRole('heading', { name: 'Ваш уровень — B2' })).toBeTruthy()
   const scale = within(screen.getByRole('list', { name: 'Шкала уровней' }))
   expect(scale.getByText('B2').closest('li')?.getAttribute('aria-current')).toBe('step')
   expect(scale.getAllByRole('listitem').map((level) => level.textContent?.split(',')[0])).toEqual([
@@ -238,7 +242,7 @@ it('сбрасывает незавершённую попытку и сохра
     'C1',
   ])
   expect(
-    within(screen.getByRole('region', { name: 'Лексика' })).getByText('Уровень B1'),
+    within(screen.getByRole('region', { name: 'Лексика' })).getByText(levelTag('B1')),
   ).toBeTruthy()
   expect(screen.queryByText('Разбор ответов')).toBeNull()
   await user.click(screen.getByRole('link', { name: 'Пройти тест ещё раз' }))

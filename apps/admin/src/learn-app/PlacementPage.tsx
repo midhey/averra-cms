@@ -15,6 +15,7 @@ import { HandNote } from '../ui/HandNote'
 import { Icon } from '../ui/Icon'
 import { PaperSheet } from '../ui/PaperSheet'
 import { SegmentedProgress } from '../ui/SegmentedProgress'
+import { Sticker } from '../ui/Sticker'
 import { Tape } from '../ui/Tape'
 import { textLinkClassName } from '../ui/TextLink'
 import { LearnVersionError, learnQueries, useCabinetAchievements } from './api'
@@ -133,8 +134,8 @@ function PlacementTest({ bank }: { bank: LearnPlacementBank }) {
             <div className={page.sessionTitle}>
               <strong>Тест уровня</strong>
               <p>
-                Часть {partIndex + 1} из {parts.length} · {learnPlacementSkillLabels[part.skill]}
-                {question && ` · Вопрос ${index + 1} из ${partLength(part).max}`}
+                часть {partIndex + 1} из {parts.length} · {learnPlacementSkillLabels[part.skill]}
+                {question && ` · вопрос ${index + 1} из ${partLength(part).max}`}
               </p>
             </div>
             <SegmentedProgress
@@ -397,12 +398,15 @@ function QuestionView({
       <header className={page.questionHead}>
         <h1 ref={heading} id={titleId} tabIndex={-1}>
           {question.audio
-            ? 'Прослушай и ответь'
+            ? 'прослушайте и ответьте'
             : question.passage
-              ? 'Прочитай и ответь'
-              : 'Выбери ответ'}
+              ? 'прочитайте и ответьте'
+              : 'выберите ответ'}
         </h1>
       </header>
+      <Sticker tone={1} font="hand" tilt="left" className={page.questionHint} aria-hidden="true">
+        не уверены — «Не знаю» честнее угадывания
+      </Sticker>
       {(question.passage || question.audio) && (
         <div className={page.questionMaterial}>
           {question.passage && (
@@ -436,7 +440,7 @@ function QuestionView({
             Не знаю
           </Button>
           <Button type="submit" variant="primary" size="large" disabled={choice === null}>
-            Ответить <Icon name="arrow-right" />
+            Ответить <Icon name="chevron-right" />
           </Button>
         </div>
         <span className={student.note}>

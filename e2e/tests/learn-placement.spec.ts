@@ -56,7 +56,7 @@ for (const width of [375, 1440]) {
     expect(await documentWidth()).toBeLessThanOrEqual(width)
 
     for (let number = 1; number <= 8; number++) {
-      await expect(page.getByText(new RegExp(`Вопрос ${number} из 8`))).toBeVisible()
+      await expect(page.getByText(new RegExp(`вопрос ${number} из 8`))).toBeVisible()
       await page.keyboard.press('4')
       await expect(page.getByRole('radio', { name: 'goes', exact: true })).toBeChecked()
       await page.getByRole('button', { name: 'Ответить', exact: true }).click()
@@ -67,15 +67,15 @@ for (const width of [375, 1440]) {
       'done',
     )
     await expect(page.getByText(/Дальше — лексика. 8 вопросов, около 3 минут/)).toBeVisible()
-    await expect(page.getByRole('heading', { name: /Твой уровень/ })).toHaveCount(0)
+    await expect(page.getByRole('heading', { name: /Ваш уровень/ })).toHaveCount(0)
     await page.getByRole('button', { name: 'Начать часть 2' }).click()
     await expect(progress.locator('[aria-current="step"]')).toContainText('Лексика')
     for (let number = 1; number <= 8; number++) {
-      await expect(page.getByText(new RegExp(`Вопрос ${number} из 8`))).toBeVisible()
+      await expect(page.getByText(new RegExp(`вопрос ${number} из 8`))).toBeVisible()
       await page.getByRole('button', { name: 'Не знаю' }).click()
     }
 
-    await expect(page.getByRole('heading', { name: 'Твой уровень — A1' })).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Ваш уровень — A1' })).toBeVisible()
     const scale = page.getByRole('list', { name: 'Шкала уровней' })
     await expect(scale.locator('[aria-current="step"]')).toContainText('A1')
     await expect(page.getByRole('link', { name: 'К программе курса' })).toHaveAttribute(
@@ -87,7 +87,7 @@ for (const width of [375, 1440]) {
     await expect(grammar.getByText('Уровень B1', { exact: true })).toBeVisible()
     await expect(grammar.getByText(/Уверенно: Present Simple/)).toBeVisible()
     await expect(vocabulary.getByText('Уровень A1', { exact: true })).toBeVisible()
-    await expect(vocabulary.getByText('Эта часть слабее — начни с неё')).toBeVisible()
+    await expect(vocabulary.getByText('Эта часть слабее — начните с неё')).toBeVisible()
     await expect(vocabulary.getByText(/Путались: Еда и покупки/)).toBeVisible()
     expect(await documentWidth()).toBeLessThanOrEqual(width)
     await page.getByText('Разбор ответов', { exact: true }).click()
@@ -96,14 +96,14 @@ for (const width of [375, 1440]) {
     ).toHaveText(['Грамматика', 'Лексика'])
 
     await page.getByRole('button', { name: 'Пройти тест ещё раз' }).click()
-    await expect(page.getByText(/Вопрос 1 из 8/)).toBeVisible()
+    await expect(page.getByText(/вопрос 1 из 8/)).toBeVisible()
     await page.getByRole('button', { name: 'Не знаю' }).click()
-    await expect(page.getByText(/Вопрос 2 из 8/)).toBeVisible()
+    await expect(page.getByText(/вопрос 2 из 8/)).toBeVisible()
     await page.reload()
     await expect(heading).toBeVisible()
     await expect(start).toBeVisible()
     await page.getByRole('link', { name: 'Посмотреть результат' }).click()
-    await expect(page.getByRole('heading', { name: 'Твой уровень — A1' })).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Ваш уровень — A1' })).toBeVisible()
     await expect(scale.locator('[aria-current="step"]')).toContainText('A1')
     await expect(grammar.getByText('Уровень B1', { exact: true })).toBeVisible()
     await expect(page.getByRole('link', { name: 'Пройти тест ещё раз' })).toHaveAttribute(

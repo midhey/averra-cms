@@ -142,11 +142,11 @@ test('ученик без входа проходит урок, сохраняе
   await page.getByRole('button', { name: 'Начать тест' }).click()
   await page.getByRole('radio', { name: 'are', exact: true }).check()
   await page.getByRole('button', { name: 'Ответить' }).click()
-  await expect(page.getByRole('heading', { name: /Твой уровень — [ABC][12]/ })).toBeVisible()
+  await expect(page.getByRole('heading', { name: /Ваш уровень — [ABC][12]/ })).toBeVisible()
   await expect(page.getByText(/Верных ответов: 1 из 1/)).toBeVisible()
   await page.reload()
   await page.getByRole('link', { name: 'Посмотреть результат' }).click()
-  await expect(page.getByRole('heading', { name: /Твой уровень — [ABC][12]/ })).toBeVisible()
+  await expect(page.getByRole('heading', { name: /Ваш уровень — [ABC][12]/ })).toBeVisible()
 })
 
 test('на телефоне работают бургер, тёмная палитра и последовательная тренировка', async ({

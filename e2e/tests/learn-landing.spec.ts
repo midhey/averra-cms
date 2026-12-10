@@ -97,7 +97,7 @@ test('с лендинга в тест, открытый урок и аккаун
     await learner.getByRole('button', { name: 'Начать тест' }).click()
     await learner.getByRole('radio', { name: 'is', exact: true }).check()
     await learner.getByRole('button', { name: 'Ответить' }).click()
-    await expect(learner.getByRole('heading', { name: 'Твой уровень — A1' })).toBeVisible()
+    await expect(learner.getByRole('heading', { name: 'Ваш уровень — A1' })).toBeVisible()
     await expect(
       learner.getByRole('link', { name: 'Заниматься с преподавателем' }),
     ).toHaveAttribute('href', tutorUrl)
