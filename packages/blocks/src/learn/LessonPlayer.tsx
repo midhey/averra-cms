@@ -144,6 +144,9 @@ function LessonInstance({
   }))
   const framed = Boolean(study?.frame)
   const hasTitleInFrame = Boolean(framed && ui)
+  // Тетрадь в рамке урока (кабинет): по одному шагу на экран, как на макетах. Остальные части не
+  // выводятся, «Дальше» и оглавление переключают шаг
+  const paged = hasTitleInFrame
   const topic = lesson.topic !== lesson.title ? lesson.topic : undefined
   const practicing = parts.find(
     (part): part is ExercisePart =>
@@ -172,7 +175,7 @@ function LessonInstance({
   }, [])
 
   useEffect(() => {
-    if (!showToc || practicing) return
+    if (!showToc || practicing || paged) return
     const sections = parts.flatMap(({ id }) => {
       const node = document.getElementById(`${prefix}-part-${id}`)
       return node ? [{ id, node }] : []
@@ -219,7 +222,7 @@ function LessonInstance({
       for (const type of intents) window.removeEventListener(type, onIntent)
       window.removeEventListener('scroll', onScroll)
     }
-  }, [framed, parts, prefix, practicing, selectPart, showToc, ui])
+  }, [framed, paged, parts, prefix, practicing, selectPart, showToc, ui])
 
   useEffect(() => {
     if (!focus) return
@@ -244,6 +247,8 @@ function LessonInstance({
     setPractice(undefined)
     selectPart(part.id)
     setFocus({ id: partId(part.id) })
+    // Новый шаг начинается сверху экрана
+    if (paged && document.scrollingElement) document.scrollingElement.scrollTop = 0
   }
 
   function showExercise(part: ExercisePart, exercise: ExerciseBlock) {
@@ -387,6 +392,7 @@ function LessonInstance({
             </details>
           ))}
         {parts.map((part) => {
+          if (paged && part.id !== current?.id) return null
           const id = partId(part.id)
           const titleId = `${id}-title`
           if ('block' in part) {

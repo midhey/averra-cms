@@ -1,6 +1,7 @@
 import { learnAudioUrl } from '@averra/schema'
 import { e2eVersion, urls } from '../urls'
 import { confirmDialog, expect, sites, test } from './fixtures'
+import { openLessonPart } from './learn-lesson'
 
 test('владелец подключает компьютер, а кабинет проигрывает загруженную запись', async ({
   demoSite,
@@ -77,6 +78,7 @@ test('владелец подключает компьютер, а кабине�
     expect((await request.get(`${base}/queue`, { headers })).status()).toBe(401)
 
     await page.goto('/learn.html/courses/e2e-english/lessons/open')
+    await openLessonPart(page, 'Примеры')
     await page.getByRole('button', { name: 'Прослушать фразу I am at home.' }).click()
     const audio = page.locator(`audio[src="${learnAudioUrl(phrase.key)}"]`)
     await expect(audio).toHaveCount(1)

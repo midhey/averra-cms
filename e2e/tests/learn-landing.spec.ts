@@ -2,6 +2,7 @@ import { form } from '@averra/schema'
 import { urls } from '../urls'
 import { editor, expect, sites, test } from './fixtures'
 import { completeLearnRegistration, enterLearnCode, requestLearnCode } from './learn-account'
+import { openLessonPart } from './learn-lesson'
 
 test('с лендинга в тест, открытый урок и аккаунт с сохранённым прогрессом', async ({
   page,
@@ -102,6 +103,7 @@ test('с лендинга в тест, открытый урок и аккаун
     ).toHaveAttribute('href', tutorUrl)
     await learner.getByRole('link', { name: 'Начать с уровня A1' }).click()
     await expect(learner).toHaveURL(lessonUrl)
+    await openLessonPart(learner, /^Упражнения/)
     await learner.getByRole('radio', { name: 'I', exact: true }).check()
     await learner.getByRole('button', { name: 'Проверить', exact: true }).first().click()
     await learner.getByRole('textbox', { name: 'Пропущенное слово' }).fill('am')

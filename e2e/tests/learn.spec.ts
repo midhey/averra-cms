@@ -1,6 +1,7 @@
 import { contrastRatio, type Theme, themePresets } from '@averra/schema'
 import { expect, type Locator, test } from '@playwright/test'
 import { separateClientIps } from './client-ip'
+import { openLessonPart } from './learn-lesson'
 
 separateClientIps()
 
@@ -75,8 +76,8 @@ test('ученик без входа проходит урок, сохраняе
       .getByRole('navigation', { name: 'Соседние уроки' })
       .getByRole('link', { name: /^Следующий урок/ }),
   ).toHaveAttribute('href', `${lessonRoot}/next`)
-  await checkColors(page.getByRole('region', { name: 'Что запомнить' }).locator('[data-tone]'))
   await toc.getByRole('link', { name: 'Что запомнить' }).click()
+  await checkColors(page.getByRole('region', { name: 'Что запомнить' }).locator('[data-tone]'))
   await expect(page.getByRole('button', { name: 'Завершить урок' })).toBeDisabled()
   await controls.getByRole('button', { name: 'Назад' }).click()
   await expect(page.getByRole('region', { name: 'Упражнения', exact: true })).toBeFocused()
@@ -217,6 +218,7 @@ test('на телефоне работают бургер, тёмная пали
   const close = page.getByRole('link', { name: 'Закрыть урок' })
   await expect(close).toBeVisible()
   expect(await page.locator('html').evaluate((html) => html.scrollWidth)).toBeLessThanOrEqual(375)
+  await openLessonPart(page, /^Упражнения/)
   await page.getByRole('button', { name: 'Открыть упражнения' }).click()
   await expect(close).toBeVisible()
   const next = page.getByRole('button', { name: 'Дальше' })

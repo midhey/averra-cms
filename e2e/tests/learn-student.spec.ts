@@ -3,6 +3,7 @@ import { expect, type Page, test } from '@playwright/test'
 import { ownerStateFile, urls } from '../urls'
 import { clientIp, separateClientIps } from './client-ip'
 import { completeLearnRegistration, enterLearnCode, requestLearnCode } from './learn-account'
+import { openLessonPart } from './learn-lesson'
 
 separateClientIps()
 
@@ -201,6 +202,7 @@ test('прогресс ученика виден на втором устрой�
   await page.getByRole('link', { name: 'Курсы', exact: true }).click()
   await page.getByRole('link', { name: 'Открыть курс: Английский для начинающих' }).click()
   await page.getByRole('link', { name: /^Знакомство/ }).click()
+  await openLessonPart(page, /^Упражнения/)
   await page.getByRole('radio', { name: 'I', exact: true }).check()
   await page.getByRole('button', { name: 'Проверить', exact: true }).first().click()
   await page.getByRole('textbox', { name: 'Пропущенное слово' }).fill('am')

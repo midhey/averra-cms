@@ -10,7 +10,7 @@ import {
 } from '@averra/schema'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { createMemoryHistory, createRouter, RouterProvider } from '@tanstack/react-router'
-import { act, cleanup, render, screen, within } from '@testing-library/react'
+import { cleanup, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, expect, it, vi } from 'vitest'
 import { cardKey, newCard } from './srs'
@@ -151,13 +151,12 @@ it('показывает названия и задания опубликова
 
   await user.click(screen.getByRole('link', { name: 'Начать курс' }))
   expect(await screen.findByRole('heading', { name: focusLesson.title })).toBeTruthy()
-  const exercises = within(screen.getByRole('region', { name: 'Упражнения' }))
-  expect(exercises.getByText('Как навести фокус?')).toBeTruthy()
-  expect(exercises.getByRole('radio', { name: 'Коснуться объекта на экране' })).toBeTruthy()
+  // По шагу на экран (макет): на первом шаге — только правило, упражнения — на следующем
+  expect(screen.getByRole('region', { name: 'Правило' })).toBeTruthy()
+  expect(screen.queryByRole('region', { name: 'Упражнения' })).toBeNull()
   const disclosure = screen.getByText('В уроке · Правило').closest('details')
   if (!disclosure) throw new Error('Оглавление урока не найдено')
-  const href = within(disclosure).getByText('Упражнения · 0/1').closest('a')?.getAttribute('href')
-  expect(href).toBe(`#${screen.getByRole('region', { name: 'Упражнения' }).id}`)
+  expect(within(disclosure).getByText('Упражнения · 0/1').closest('a')).toBeTruthy()
   expect(within(disclosure).queryByText(/Слова урока/)).toBeNull()
 
   expect(screen.queryByRole('navigation', { name: 'Кабинет ученика' })).toBeNull()
@@ -166,35 +165,17 @@ it('показывает названия и задания опубликова
   expect(screen.getByText('шаг 1 из 2')).toBeTruthy()
   await user.click(controls.getByRole('button', { name: 'Дальше' }))
   expect(screen.getByText('шаг 2 из 2')).toBeTruthy()
+  const exercises = within(screen.getByRole('region', { name: 'Упражнения' }))
   expect(screen.getByRole('region', { name: 'Упражнения' })).toBe(document.activeElement)
+  expect(screen.queryByRole('region', { name: 'Правило' })).toBeNull()
+  expect(exercises.getByText('Как навести фокус?')).toBeTruthy()
+  expect(exercises.getByRole('radio', { name: 'Коснуться объекта на экране' })).toBeTruthy()
   expect(
     (controls.getByRole('button', { name: 'Завершить урок' }) as HTMLButtonElement).disabled,
   ).toBe(true)
   await user.click(controls.getByRole('button', { name: 'Назад' }))
   expect(screen.getByRole('region', { name: 'Правило' })).toBe(document.activeElement)
-  // Страница стала короче (свернулось оглавление) и браузер сам сдвинул прокрутку к концу: это не
-  // прокрутка ученика, шаг остаётся. Колесо — уже прокрутка ученика, и у конца выбирается последний
-  const root = document.documentElement
-  Object.defineProperty(root, 'scrollHeight', {
-    configurable: true,
-    value: window.innerHeight + 400,
-  })
-  Object.defineProperty(window, 'scrollY', { configurable: true, value: 400 })
-  try {
-    act(() => {
-      window.dispatchEvent(new Event('scroll'))
-    })
-    expect(screen.getByText('шаг 1 из 2')).toBeTruthy()
-    act(() => {
-      window.dispatchEvent(new WheelEvent('wheel', { deltaY: 40 }))
-      Object.defineProperty(window, 'scrollY', { configurable: true, value: 410 })
-      window.dispatchEvent(new Event('scroll'))
-    })
-    expect(screen.getByText('шаг 2 из 2')).toBeTruthy()
-  } finally {
-    Object.defineProperty(window, 'scrollY', { configurable: true, value: 0 })
-    Reflect.deleteProperty(root, 'scrollHeight')
-  }
+  expect(screen.getByText('шаг 1 из 2')).toBeTruthy()
   await user.click(screen.getByRole('link', { name: 'Закрыть урок' }))
   await user.click(await screen.findByRole('link', { name: 'Прогресс' }))
   expect(await screen.findByText(/XP — очки за занятия/)).toBeTruthy()
@@ -258,8 +239,10 @@ it('завершает последнее задание из общей пан�
   await screen.findByRole('heading', { name: focusLesson.title })
 
   async function finishPractice() {
-    const start = screen.getByRole('button', { name: 'Открыть упражнения' })
     const controls = within(screen.getByRole('navigation', { name: 'Навигация по уроку' }))
+    // Упражнения — следующий шаг урока
+    await user.click(controls.getByRole('button', { name: 'Дальше' }))
+    const start = screen.getByRole('button', { name: 'Открыть упражнения' })
     await user.click(start)
     expect(screen.getByRole('region', { name: '1 · Выбор ответа' })).toBe(document.activeElement)
     const finish = controls.getByRole('button', { name: 'Завершить урок' }) as HTMLButtonElement
