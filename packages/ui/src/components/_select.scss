@@ -1,0 +1,97 @@
+@use "../foundation" as ui;
+
+// Выбор из списка: <div data-select data-enhanced?>
+//   <select> (источник правды: значение, клавиатура, диктор, формы)
+//   <span data-part="trigger" aria-hidden="true">подпись выбранного</span>?
+//   <div role="listbox" data-part="list"> <div role="option" aria-selected data-active?>…</div> </div>?
+// </div>
+// На телефоне и сенсорном экране остаётся нативный список. На компьютере (точный указатель,
+// ширина от 40rem) скрипт ставит data-enhanced: select прозрачен поверх подписи и держит фокус,
+// мышь открывает наш список, клавиатура — тоже (Enter, пробел, Alt+↓)
+@mixin select-menu {
+  position: relative;
+
+  &[data-enhanced] > select {
+    position: absolute;
+    inset: 0;
+    inline-size: 100%;
+    block-size: 100%;
+    opacity: 0;
+    pointer-events: none;
+  }
+
+  > [data-part="trigger"] {
+    display: flex;
+    align-items: center;
+    min-inline-size: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    cursor: pointer;
+    user-select: none;
+  }
+
+  // Кольцо — когда к полю пришли с клавиатуры; после выбора мышью (data-pointer) его нет
+  &:not([data-pointer]):has(> select:focus-visible) > [data-part="trigger"] {
+    @include ui.focus-ring;
+  }
+
+  // Выключено: вид задаёт поле (серая заливка, пунктир) — без прозрачности, текст читаем
+  &:has(> select:disabled) > [data-part="trigger"] {
+    cursor: not-allowed;
+  }
+
+  > [data-part="list"] {
+    position: absolute;
+    z-index: 30;
+    inset-block-start: calc(100% + #{ui.rem(4)});
+    inset-inline-start: 0;
+    min-inline-size: 100%;
+    max-inline-size: min(28rem, 90vw);
+    max-block-size: min(20rem, 60vh);
+    margin: 0;
+    padding: ui.rem(4);
+    overflow: auto;
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-control);
+    background: var(--color-surface);
+    box-shadow: 0 ui.rem(12) ui.rem(28) color-mix(in srgb, var(--color-text) 16%, transparent);
+    list-style: none;
+    overscroll-behavior: contain;
+
+    &:focus-visible {
+      outline: 0;
+    }
+  }
+
+  [role="option"] {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: ui.rem(12);
+    padding: ui.rem(8) ui.rem(12);
+    border-radius: var(--radius-inner);
+    color: var(--color-text);
+    white-space: nowrap;
+    cursor: pointer;
+
+    // Выбранный — жирнее и с галочкой: не только цветом
+    &[aria-selected="true"] {
+      font-weight: var(--font-weight-bold);
+
+      &::after {
+        color: var(--color-action);
+        content: "✓" / "";
+      }
+    }
+
+    &[data-active] {
+      background: color-mix(in srgb, var(--color-border) 55%, var(--color-surface));
+    }
+
+    &[aria-disabled="true"] {
+      color: var(--color-text-muted);
+      cursor: default;
+    }
+  }
+}

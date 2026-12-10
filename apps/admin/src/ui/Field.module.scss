@@ -201,6 +201,22 @@
   appearance: none;
 }
 
+// Свой список на компьютере: подпись выбранного выглядит как поле, ошибка и выключенное — от select
+.selectBox:has(> select:disabled) > [data-part="trigger"] {
+  color: var(--color-disabled-text);
+  background: var(--color-disabled-surface);
+  border-color: var(--color-disabled-border);
+}
+
+.selectBox:has(> select[aria-invalid="true"]) > [data-part="trigger"] {
+  border-color: var(--color-danger-text);
+}
+
+.selectBox:has(> select:hover:not(:disabled, [aria-invalid="true"])) > [data-part="trigger"],
+.selectBox > [data-part="trigger"]:hover {
+  border-color: var(--color-text-muted);
+}
+
 .meta {
   display: flex;
   flex-wrap: wrap;

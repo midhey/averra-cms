@@ -2,6 +2,7 @@ import { type ComponentPropsWithRef, type ReactNode, useId, useState } from 'rea
 import { cx } from './cx'
 import styles from './Field.module.scss'
 import { Icon, type IconName } from './Icon'
+import { SelectMenu } from './SelectMenu'
 
 /** Что поле передаёт своему элементу ввода: id для подписи, связи с подсказкой и ошибкой */
 export type FieldControlProps = {
@@ -291,11 +292,15 @@ export function Select({
       className={className}
     >
       {(control) => (
-        <div className={styles.selectBox}>
-          <select {...rest} {...control} className={cx(styles.input, styles.select)}>
-            {children}
-          </select>
-        </div>
+        <SelectMenu
+          {...rest}
+          {...control}
+          wrapperClassName={styles.selectBox}
+          className={cx(styles.input, styles.select)}
+          triggerClassName={cx(styles.input, styles.select)}
+        >
+          {children}
+        </SelectMenu>
       )}
     </Field>
   )

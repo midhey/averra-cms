@@ -33,6 +33,10 @@
   @include components.burger-menu;
 }
 
+.select-menu {
+  @include components.select-menu;
+}
+
 .paper-grid {
   @include components.paper-grid;
 }

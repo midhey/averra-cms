@@ -115,7 +115,8 @@ h1, h2, h3 {
 h1 { font-size: var(--font-size-display); line-height: 1.06; letter-spacing: -.02em }
 h2 { font-size: var(--font-size-headline) }
 h3 { font-size: var(--font-size-title) }
-.hero { border-block-end: 1px solid var(--color-border); overflow: clip }
+/* Обрезаем только по ширине: выпадающий список курса уходит ниже шапки */
+.hero { position: relative; z-index: 3; border-block-end: 1px solid var(--color-border); overflow-x: clip }
 .index-hero, .article-hero {
   display: grid;
   align-items: start;
@@ -146,7 +147,7 @@ mark {
   margin-block-start: var(--space-2);
 }
 .catalog-controls label { flex: 1 1 12rem; min-inline-size: 0; max-inline-size: 20rem }
-.catalog-controls :is(input, select) {
+.catalog-controls :is(input, select, [data-part="trigger"]) {
   display: block;
   inline-size: 100%;
   min-inline-size: 0;
@@ -158,7 +159,7 @@ mark {
   background: var(--paper);
   font: inherit;
 }
-.catalog-controls select { font-weight: var(--font-weight-semibold); text-overflow: ellipsis }
+.catalog-controls :is(select, [data-part="trigger"]) { font-weight: var(--font-weight-semibold); text-overflow: ellipsis }
 .catalog-controls input::placeholder { color: var(--color-text-placeholder) }
 .catalog-box {
   position: relative;
@@ -825,7 +826,7 @@ mark {
 }
 
 /* Селект курса — со своей стрелкой ▾ и жирной подписью, как на макете */
-.catalog-controls select {
+.catalog-controls :is(select, [data-part="trigger"]) {
   appearance: none;
   padding-inline-end: 2.5rem;
   background-color: var(--color-surface);

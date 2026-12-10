@@ -323,8 +323,10 @@ test.describe('витрина компонентов', () => {
     await page.goto('/dev/ui')
     const select = page.getByRole('combobox', { name: 'Список выключен' })
     await expect(select).toBeDisabled()
-    // Chrome делает выключенный select прозрачным (0,7): подпись бледнеет ниже 4,5:1
-    await expect(select).toHaveCSS('opacity', '1')
+    // Chrome делает выключенный select прозрачным (0,7): подпись бледнеет ниже 4,5:1. На
+    // компьютере видна подпись нашего списка — она тоже без прозрачности
+    const shown = select.locator('xpath=..').locator('[data-part="trigger"]')
+    await expect((await shown.count()) ? shown : select).toHaveCSS('opacity', '1')
     const group = page.getByRole('group', { name: 'Ширина (только просмотр)' })
     // Выбранный сегмент в покое уже «тёмный» и наведением не меняется: проверяем невыбранный
     const segment = group.locator('label').filter({ hasText: 'Планшет' })

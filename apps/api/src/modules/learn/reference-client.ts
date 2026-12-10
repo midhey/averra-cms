@@ -164,6 +164,135 @@ export const referenceClientScript = String.raw`
     scheduleReading()
   }
 
+  // Свой список вместо нативного на компьютере — та же разметка и логика, что у SelectMenu
+  // кабинета (apps/admin/src/ui/SelectMenu.tsx). Select остаётся источником значения и фокуса
+  function selectMenu(wrapper) {
+    const select = wrapper.querySelector('select')
+    const media = matchMedia('(pointer: fine) and (width >= 40rem)')
+    const trigger = document.createElement('span')
+    trigger.dataset.part = 'trigger'
+    trigger.setAttribute('aria-hidden', 'true')
+    let list
+    let active = -1
+    const label = select.labels?.[0]?.textContent?.trim() || select.getAttribute('aria-label') || ''
+    const options = () => Array.from(select.options)
+    const syncLabel = () => {
+      trigger.textContent = select.selectedOptions[0]?.label ?? ''
+    }
+    function close(refocus) {
+      if (!list) return
+      list.remove()
+      list = undefined
+      document.removeEventListener('pointerdown', outside)
+      if (refocus) select.focus()
+    }
+    function outside(event) {
+      if (!wrapper.contains(event.target)) close(false)
+    }
+    function mark() {
+      for (const [position, item] of Array.from(list.children).entries()) {
+        if (position === active) item.dataset.active = ''
+        else delete item.dataset.active
+      }
+      list.setAttribute('aria-activedescendant', list.children[active]?.id ?? '')
+      list.children[active]?.scrollIntoView({ block: 'nearest' })
+    }
+    function pick(position) {
+      const option = options()[position]
+      if (!option || option.disabled) return
+      if (select.value !== option.value) {
+        select.value = option.value
+        select.dispatchEvent(new Event('change', { bubbles: true }))
+      }
+      close(true)
+    }
+    function step(from, delta) {
+      const all = options()
+      for (let position = from + delta; position >= 0 && position < all.length; position += delta)
+        if (!all[position].disabled) return position
+      return from
+    }
+    function open() {
+      if (list || select.disabled) return
+      list = document.createElement('div')
+      list.dataset.part = 'list'
+      list.setAttribute('role', 'listbox')
+      list.tabIndex = -1
+      if (label) list.setAttribute('aria-label', label)
+      for (const [position, option] of options().entries()) {
+        const item = document.createElement('div')
+        item.id = (select.id || 'select') + '-option-' + position
+        item.setAttribute('role', 'option')
+        item.tabIndex = -1
+        item.textContent = option.label
+        item.setAttribute('aria-selected', String(option.selected))
+        if (option.disabled) item.setAttribute('aria-disabled', 'true')
+        item.addEventListener('pointerenter', () => {
+          if (option.disabled) return
+          active = position
+          mark()
+        })
+        item.addEventListener('click', () => pick(position))
+        list.append(item)
+      }
+      list.addEventListener('keydown', (event) => {
+        const keys = {
+          ArrowDown: () => { active = step(active, 1); mark() },
+          ArrowUp: () => { active = step(active, -1); mark() },
+          Home: () => { active = step(-1, 1); mark() },
+          End: () => { active = step(options().length, -1); mark() },
+          Enter: () => pick(active),
+          ' ': () => pick(active),
+          Escape: () => close(true),
+          Tab: () => close(false),
+        }
+        const action = keys[event.key]
+        if (!action) return
+        if (event.key !== 'Tab') event.preventDefault()
+        action()
+      })
+      wrapper.append(list)
+      active = Math.max(0, select.selectedIndex)
+      mark()
+      list.focus({ preventScroll: true })
+      document.addEventListener('pointerdown', outside)
+    }
+    function apply() {
+      if (media.matches) {
+        wrapper.dataset.enhanced = ''
+        syncLabel()
+        select.after(trigger)
+      } else {
+        close(false)
+        delete wrapper.dataset.enhanced
+        trigger.remove()
+      }
+    }
+    wrapper.addEventListener('keydown', () => delete wrapper.dataset.pointer)
+    trigger.addEventListener('pointerdown', (event) => {
+      if (event.button !== 0) return
+      event.preventDefault()
+      wrapper.dataset.pointer = ''
+      if (list) close(true)
+      else {
+        select.focus({ preventScroll: true })
+        open()
+      }
+    })
+    select.addEventListener('keydown', (event) => {
+      if (!wrapper.hasAttribute('data-enhanced')) return
+      if (['Enter', ' ', 'F4'].includes(event.key) || (event.altKey && event.key === 'ArrowDown')) {
+        event.preventDefault()
+        open()
+      }
+    })
+    select.addEventListener('change', syncLabel)
+    media.addEventListener('change', apply)
+    apply()
+  }
+
+  for (const wrapper of document.querySelectorAll('[data-select]')) selectMenu(wrapper)
+
   const index = document.querySelector('[data-reference-index]')
   if (index) catalogSearch(index)
   const article = document.querySelector('[data-reference-article]')

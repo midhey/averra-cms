@@ -93,9 +93,11 @@ export function referenceIndex(
             <div class="catalog-controls" role="search" aria-label="Темы справочника" hidden>
               <label>
                 <span class="sr-only">Курс</span>
-                <select data-catalog-select>
-                  ${courses.map(({ slug, title, count }) => html`<option value="${slug}">${title} · ${count}</option>`)}
-                </select>
+                <span class="select-menu" data-select>
+                  <select data-catalog-select>
+                    ${courses.map(({ slug, title, count }) => html`<option value="${slug}">${title} · ${count}</option>`)}
+                  </select>
+                </span>
               </label>
               <label>
                 <span class="sr-only">Найти карточку</span>
