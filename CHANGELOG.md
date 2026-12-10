@@ -1,5 +1,36 @@
 # Changelog
 
+## [0.15.0](https://github.com/midhey/averra-cms/compare/v0.14.2...v0.15.0) (2026-12-10)
+
+
+### Features
+
+* **learn:** add course categories, a cabinet tutor and the home sample fields ([d3a9e4b](https://github.com/midhey/averra-cms/commit/d3a9e4b6ee521ecaf534ec0ae9d55eae69a86ebc))
+* **learn:** cabinet logo as an image ([10d5c9f](https://github.com/midhey/averra-cms/commit/10d5c9f0d18686012130166ef36de4ee81099299))
+* **learn:** match placement questions and results to the mockups ([b794285](https://github.com/midhey/averra-cms/commit/b7942854250cb676be751ad11cfc015ad4782f4a))
+* **learn:** match the cabinet home to the mockups pixel by pixel ([f3ee45d](https://github.com/midhey/averra-cms/commit/f3ee45d3f5b787d13e8d379c898325d56426f656))
+* **learn:** match the course catalogue to the mockups ([9d6f139](https://github.com/midhey/averra-cms/commit/9d6f13967c19450ea0d916e66f5cb9b4e7d2953d))
+* **learn:** match the lesson frame to the mockups ([bf51c42](https://github.com/midhey/averra-cms/commit/bf51c42c068762916d246abf37d419268d804d4b))
+* **learn:** match the lesson summary to the mockups ([68a9ac5](https://github.com/midhey/averra-cms/commit/68a9ac5b11c25d036cfa6bac02260cedeac32d07))
+* **learn:** match the placement intro to the mockups ([ed99f3b](https://github.com/midhey/averra-cms/commit/ed99f3bda33c83c49903fd7e3a9c82a29f45a601))
+* **learn:** match the progress page to the mockups ([0e33d7d](https://github.com/midhey/averra-cms/commit/0e33d7d272461f6ee41965323b9804fd9e66ffa9))
+* **learn:** match the reference index and articles to the mockups ([4b39288](https://github.com/midhey/averra-cms/commit/4b39288179e73acdf53d1532c23e7e5d12eb7387))
+* **learn:** match the vocabulary page to the mockups ([d94802e](https://github.com/midhey/averra-cms/commit/d94802e34b99f38472068813a2a0cb2589041454))
+* **learn:** match vocabulary review to the mockups ([271dc2d](https://github.com/midhey/averra-cms/commit/271dc2d410da912e86f20d0811033d9e197308de))
+* **learn:** show one lesson part per screen as on the mockups ([b1c79f3](https://github.com/midhey/averra-cms/commit/b1c79f376f8a33000bf2579d1aea6dba0b5a0882))
+* **theme:** explicit sticker and level palette ([291d927](https://github.com/midhey/averra-cms/commit/291d927e42f7ea82613d1046df6dbaae90220158))
+* **ui:** show a styled select list on desktop and keep the native one on phones ([6364917](https://github.com/midhey/averra-cms/commit/63649171c8ff3d656057e4f49d273c68ca2591b4))
+
+
+### Bug Fixes
+
+* **learn:** keep the placement link named on phones and update e2e for the new layouts ([30b73ad](https://github.com/midhey/averra-cms/commit/30b73ad3bf21806ac96779dd783b4ed6de20867f))
+* **learn:** load the font weights the cabinet mockups use ([fae639f](https://github.com/midhey/averra-cms/commit/fae639f4e8c1d349a53f1ec4ad4b06b2ed5ca43f))
+* **learn:** match lessons to the mockups ([238795b](https://github.com/midhey/averra-cms/commit/238795b127d48ab64ac24f6391ef486ae6c20330))
+* **learn:** match progress, vocabulary and placement to the mockups ([0230db2](https://github.com/midhey/averra-cms/commit/0230db22eda9f8d51605e7b6fcbb01205eef00b5))
+* **learn:** match the cabinet home and course catalog to the mockups ([c133c2e](https://github.com/midhey/averra-cms/commit/c133c2ecb4b884c628e905bce19447ac8c5bb227))
+* **learn:** match the phone menu to the mockup and declare the part level colour ([048112f](https://github.com/midhey/averra-cms/commit/048112f639fa0281dafff5f4e4b69da55ea259bd))
+
 ## [0.14.2](https://github.com/midhey/averra-cms/compare/v0.14.1...v0.14.2) (2026-12-09)
 
 
