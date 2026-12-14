@@ -162,6 +162,16 @@ export function createAccountStore(storage: () => LocalStorage, anonymous: Anony
       put(key, remaining.length || key === migrationKey(id) ? JSON.stringify(remaining) : null)
       refresh()
     },
+    // Слишком большой пакет заменяем частями на его месте в очереди, порядок сохраняется.
+    replace(id: string, key: string, batch: LearnSyncBatch, parts: LearnSyncBatch[]) {
+      if (get(localSession) !== id) return
+      const entry = read(key, QueueEntry) ?? []
+      const index = entry.findIndex((item) => item.id === batch.id)
+      if (index < 0) return
+      entry.splice(index, 1, ...parts)
+      put(key, entry.length || key === migrationKey(id) ? JSON.stringify(entry) : null)
+      refresh()
+    },
     update(change: (state: StudentState) => StudentState, attempts: LearnAttempt[] = []) {
       const { id, state } = local()
       if (!id) return anonymous.update(change)

@@ -2,6 +2,7 @@ import type { LearnStudentProfile } from '@averra/schema'
 import { createContext, useContext, useEffect, useState } from 'react'
 import { LearnRequestError, LearnVersionError, learnAccount } from './api'
 import { studentStore } from './student-store'
+import { splitBatch } from './sync-batches'
 
 export const LearnProfile = createContext<{
   profile?: LearnStudentProfile | undefined
@@ -19,7 +20,18 @@ async function sync() {
       if (studentId) {
         const entry = studentStore.next(studentId)
         if (entry) {
-          await learnAccount.sync(studentId, entry.batch)
+          try {
+            await learnAccount.sync(studentId, entry.batch)
+          } catch (error) {
+            // Пакет больше лимита сервера: делим его и отправляем частями.
+            const parts =
+              error instanceof LearnRequestError && error.status === 413
+                ? splitBatch(entry.batch)
+                : undefined
+            if (!parts) throw error
+            studentStore.replace(studentId, entry.key, entry.batch, parts)
+            continue
+          }
           studentStore.acknowledge(studentId, entry.key, entry.batch)
           if (studentStore.getSnapshot().studentId !== studentId) return undefined
           continue

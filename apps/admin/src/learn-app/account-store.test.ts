@@ -104,3 +104,18 @@ it('по отказу оставляет гостевой прогресс на 
     state: { xp: 12 },
   })
 })
+
+it('заменяет отклонённый пакет частями на его месте в очереди', () => {
+  const { account } = fixture()
+  account.open(id)
+  account.receive(id, emptySnapshot('Анна'))
+  const entry = account.next(id)
+  if (!entry) throw new Error('Пакет переноса потерян')
+  const parts = [
+    { id: crypto.randomUUID(), stats: { xp: 12 } },
+    { id: crypto.randomUUID(), courses: [] },
+  ]
+  account.replace(id, entry.key, entry.batch, parts)
+  expect(account.getSnapshot().pending).toBe(2)
+  expect(account.next(id)?.batch).toEqual(parts[0])
+})
