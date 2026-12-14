@@ -328,13 +328,18 @@ function PaymentCard({
   const target = [data.course, data.module, data.unit].filter(Boolean).join(' · ')
 
   async function askRefund() {
+    // Проверка только уточняет начатый возврат. Если в другой вкладке провайдер его уже отклонил,
+    // сервер не создаст новый, а карточка покажет отказ.
+    if (data.refundStatus === 'pending') {
+      refund.mutate(() => paymentApi.refund.check.$post({ param }))
+      return
+    }
     if (
-      data.refundStatus === 'pending' ||
-      (await confirm({
+      await confirm({
         title: 'Вернуть деньги?',
         description: `Провайдер вернёт ${amount}. Срок купленного доступа будет пересчитан. Чек в «Мой налог» нужно аннулировать вручную.`,
         confirmLabel: 'Вернуть деньги',
-      }))
+      })
     )
       refund.mutate(() => paymentApi.refund.$post({ param }))
   }
