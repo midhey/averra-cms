@@ -2,6 +2,7 @@ import { Footer, sameFooter } from '@averra/schema'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useRef, useState } from 'react'
 import { api } from '../api'
+import { keepEditedDuringSave } from '../editor/draft-state'
 import { useDraftActions } from '../editor/use-draft-save'
 import { ApiRequestError, apiRequestError, messageOf } from '../errors'
 import { issueFieldErrors, zodFieldErrors } from '../forms/field-errors'
@@ -58,10 +59,16 @@ export function useFooterEditor({ siteId, draft, unpublished, onFieldError }: Op
     },
   })
 
+  // Форма, которую отправили: поля, набранные во время запроса, ответ не перезапишет
+  const sent = useRef(form)
+  const adopt = (next: Footer) =>
+    setForm((current) => keepEditedDuringSave(sent.current, current, next))
+
   const actions = useDraftActions({
     unsaved,
     unpublished,
     prepare() {
+      sent.current = form
       if (parsed.success) return { ok: true, body: parsed.data }
       errors.attempt()
       const first = Object.keys(zodFieldErrors(parsed.error))[0]
@@ -86,13 +93,13 @@ export function useFooterEditor({ siteId, draft, unpublished, onFieldError }: Op
     },
     onSaved(saved) {
       updateCache(saved)
-      setForm(saved.draft)
+      adopt(saved.draft)
       errors.reset()
     },
     async onPublished(published) {
       await queryClient.invalidateQueries({ queryKey: queryKeys.siteRevisions(siteId, 'footer') })
       updateCache(published)
-      setForm(published.draft)
+      adopt(published.draft)
       await queryClient.invalidateQueries({ queryKey: queryKeys.build(siteId) })
     },
     savedNotice: {

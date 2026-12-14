@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { draftState, type ServerPage, stableJson } from './draft-state'
+import { draftState, keepEditedDuringSave, type ServerPage, stableJson } from './draft-state'
 
 const draft = {
   blocks: [{ id: 'hero', type: 'hero', props: { title: 'Ремонт', variant: 'left' } }],
@@ -23,6 +23,43 @@ describe('stableJson', () => {
 
   it('порядок в массиве важен', () => {
     expect(stableJson([1, 2])).not.toBe(stableJson([2, 1]))
+  })
+})
+
+describe('keepEditedDuringSave', () => {
+  it('ничего не печатали во время запроса — форма берёт ответ API', () => {
+    const sent = { url: 'https://site.ru/', name: 'Сайт' }
+    expect(
+      keepEditedDuringSave(sent, { ...sent }, { url: 'https://site.ru', name: 'Сайт' }),
+    ).toEqual({ url: 'https://site.ru', name: 'Сайт' })
+  })
+
+  it('поле, набранное во время запроса, остаётся, остальные берут сохранённое', () => {
+    const sent = { colors: { text: '#111111', accent: '#AAAAAA' }, radius: 'md', css: 'a' }
+    const current = { colors: { text: '#111111', accent: '#AAAAAB' }, radius: 'md', css: 'ab' }
+    const saved = { colors: { text: '#111111', accent: '#aaaaaa' }, radius: 'lg', css: 'a' }
+    expect(keepEditedDuringSave(sent, current, saved)).toEqual({
+      colors: { text: '#111111', accent: '#AAAAAB' },
+      radius: 'lg',
+      css: 'ab',
+    })
+  })
+
+  it('правка в списке оставляет список целиком, новое поле — тоже', () => {
+    const sent: Record<string, unknown> = { items: ['a', 'b'], title: 'x' }
+    const current: Record<string, unknown> = { items: ['a', 'bc'], title: 'x', note: 'новое' }
+    const saved: Record<string, unknown> = { items: ['A', 'B'], title: 'X' }
+    expect(keepEditedDuringSave(sent, current, saved)).toEqual({
+      items: ['a', 'bc'],
+      title: 'X',
+      note: 'новое',
+    })
+  })
+
+  it('поле, убранное во время запроса, не возвращается', () => {
+    const sent: Record<string, unknown> = { logo: 'id', title: 'x' }
+    const current: Record<string, unknown> = { title: 'x' }
+    expect(keepEditedDuringSave(sent, current, { logo: 'id', title: 'x' })).toEqual({ title: 'x' })
   })
 })
 

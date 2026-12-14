@@ -24,6 +24,7 @@ import {
   selectCodeLine,
 } from '../editor/CodeProblems'
 import { DraftActionBar } from '../editor/DraftActionBar'
+import { keepEditedDuringSave } from '../editor/draft-state'
 import {
   type Device,
   DeviceSwitch,
@@ -119,10 +120,16 @@ function SiteScriptEditor({ siteId, state }: { siteId: string; state: State }) {
 
   const scriptApi = api.sites[':siteId'].script
   const param = { siteId }
-  const accept = (next: State) => {
+  // Форма, которую отправили: поля, набранные во время запроса, ответ не перезапишет
+  const sent = useRef(form)
+  // Ответ сохранения или публикации — keepEdits: набранное за время запроса остаётся. Свежий
+  // черновик после конфликта заменяет форму целиком
+  const accept = (next: State, keepEdits = false) => {
     const nextForm = formOf(next.draft)
     setSaved(nextForm)
-    setForm(nextForm)
+    setForm((current) =>
+      keepEdits ? keepEditedDuringSave(sent.current, current, nextForm) : nextForm,
+    )
     setUnpublished(next.unpublished)
     setChecked(next.problems ?? [])
     queryClient.setQueryData(queryKeys.siteScript(siteId), next)
@@ -131,6 +138,7 @@ function SiteScriptEditor({ siteId, state }: { siteId: string; state: State }) {
     unsaved,
     unpublished,
     prepare() {
+      sent.current = form
       if (!parsed.success) {
         return { ok: false, notice: { tone: 'danger', text: 'Не сохранить: поправьте домены' } }
       }
@@ -147,9 +155,9 @@ function SiteScriptEditor({ siteId, state }: { siteId: string; state: State }) {
       if (res.status !== 200) throw await apiRequestError(res)
       return res.json()
     },
-    onSaved: accept,
+    onSaved: (saved) => accept(saved, true),
     async onPublished(published) {
-      accept(published)
+      accept(published, true)
       await queryClient.invalidateQueries({ queryKey: queryKeys.siteRevisions(siteId, 'script') })
     },
     savedNotice: {

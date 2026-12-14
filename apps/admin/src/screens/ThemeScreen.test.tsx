@@ -75,3 +75,55 @@ it('сохраняет собственную палитру темы и сбр�
   await screen.findByText('Тема сохранена. На сайте она появится после публикации')
   expect(writes[1]).toEqual(defaultTheme)
 })
+
+it('не затирает правку, набранную, пока шло сохранение', {
+  timeout: cabinetTestTimeout,
+}, async () => {
+  let draft = defaultTheme
+  let answer: () => void = () => {}
+  const site = `/api/sites/${siteId}`
+  vi.stubGlobal('fetch', async (input: string | URL, init?: RequestInit) => {
+    switch (new URL(input, window.location.origin).pathname) {
+      case site:
+        return Response.json({ name: 'Школа', theme: defaultTheme, access: 'owner' })
+      case `${site}/theme`:
+        if (init?.method === 'PUT') {
+          draft = ThemeInput.parse(JSON.parse(String(init.body)))
+          // Ответ задерживается: человек продолжает печатать
+          await new Promise<void>((resolve) => {
+            answer = resolve
+          })
+        }
+        return Response.json({ draft, published: defaultTheme, unpublished: !!draft.palette })
+      case `${site}/pages`:
+        return Response.json([{ slug: 'index', title: 'Главная' }])
+      case `${site}/pages/index`:
+        return Response.json({ draft: { blocks: [] } })
+      case `${site}/media`:
+        return Response.json({ items: [] })
+      case `${site}/custom-blocks`:
+        return Response.json({ blocks: [] })
+      default:
+        return Response.json({}, { status: 404 })
+    }
+  })
+
+  const user = userEvent.setup()
+  await renderWithRouter(<ThemeScreen />)
+  await user.click(await screen.findByText('Палитра стикеров и уровней', {}, { timeout: 15_000 }))
+  const first = screen.getByRole<HTMLInputElement>('textbox', { name: 'Стикер 1' })
+  const second = screen.getByRole<HTMLInputElement>('textbox', { name: 'Стикер 2' })
+  await user.clear(first)
+  await user.type(first, '#fedcba')
+  await user.click(screen.getByRole('button', { name: 'Сохранить' }))
+  await vi.waitFor(() => expect(draft.palette).toBeDefined())
+  // Пока запрос идёт, правим второй стикер
+  await user.clear(second)
+  await user.type(second, '#abcdef')
+  answer()
+  await screen.findByText('Тема сохранена. На сайте она появится после публикации')
+  expect(first.value).toBe('#fedcba')
+  expect(second.value).toBe('#abcdef')
+  // Вторая правка ещё не сохранена: кнопка снова доступна
+  expect(screen.getByRole('button', { name: 'Сохранить' }).getAttribute('aria-disabled')).toBeNull()
+})
