@@ -107,7 +107,7 @@ pnpm e2e --headed               # с окном браузера
 | Команда | На сервере | Что делает |
 |---|---|---|
 | `pnpm site:template --out <файл.zip>` | `node dist/server/site-template.js --out <файл.zip>` | ZIP с контентом и оформлением без данных установки; существующий файл не заменяет |
-| `pnpm site:import-template --file <файл.zip>` | `node dist/server/site-import-template.js --file <файл.zip>` | импорт только на пустой сайт; `--file -` — stdin; при `PUBLISH_DIR` собирает сайт через работающий API |
+| `pnpm site:import-template --file <файл.zip>` | `node dist/server/site-import-template.js --file <файл.zip>` | импорт только на пустой сайт; `--file -` — stdin; при `PUBLISH_DIR` ставит сборку в очередь работающего API и ждёт её итог |
 
 Новая установка: `deploy/install.sh --template <архив>` вместе с обычными флагами.
 Формат, ограничения, отказ при наличии контента и порядок запуска — [Сайт из шаблона](/averra-cms/install/template/).

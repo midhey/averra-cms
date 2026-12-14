@@ -197,6 +197,8 @@ const publishQueue = config.PUBLISH_DIR
   ? createPublishQueue({
       db,
       log: console.log,
+      // Ждущие сборки, заведённые командами сервера (импорт шаблона), берутся за секунды
+      pollMs: 5000,
       build: staticSiteBuilder({
         publishDir: config.PUBLISH_DIR,
         keepReleases: config.PUBLISH_KEEP_RELEASES,

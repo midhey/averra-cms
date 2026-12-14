@@ -24,6 +24,15 @@ const buildColumns = {
 
 /** Журнал сборок сайтов на сервере. Порядок сборок держит очередь (src/publish/queue.ts) */
 export function buildsRepo(db: Db) {
+  /** Сайты с ждущими сборками: их могла завести и команда сервера вне процесса API */
+  async function queuedSites() {
+    const rows = await db
+      .select({ siteId: siteBuilds.siteId })
+      .from(siteBuilds)
+      .where(eq(siteBuilds.status, 'queued'))
+    return rows.map((row) => row.siteId)
+  }
+
   return {
     /**
      * Заводит ждущую сборку сайта. Если она уже ждёт — новую не заводит: та же сборка возьмёт
@@ -94,6 +103,14 @@ export function buildsRepo(db: Db) {
         )
     },
 
+    /** Сборка по id. undefined — её нет (удалена вместе с сайтом или сроком журнала) */
+    async find(id: string) {
+      const [row] = await db.select(buildColumns).from(siteBuilds).where(eq(siteBuilds.id, id))
+      return row
+    },
+
+    queuedSites,
+
     /** Последняя сборка сайта — её показывает админка. undefined — сборок ещё не было */
     async latest(siteId: string) {
       const [row] = await db
@@ -134,11 +151,8 @@ export function buildsRepo(db: Db) {
           ),
         )
         .returning({ siteId: siteBuilds.siteId })
-      const queued = await db
-        .select({ siteId: siteBuilds.siteId })
-        .from(siteBuilds)
-        .where(eq(siteBuilds.status, 'queued'))
-      return [...new Set([...interrupted, ...queued].map((row) => row.siteId))]
+      const queued = await queuedSites()
+      return [...new Set([...interrupted.map((row) => row.siteId), ...queued])]
     },
   }
 }

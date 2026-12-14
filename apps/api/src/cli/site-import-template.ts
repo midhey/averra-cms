@@ -1,14 +1,9 @@
 import { readFile, stat } from 'node:fs/promises'
-import { join } from 'node:path'
 import { TEMPLATE_MAX_BYTES } from '@averra/schema'
 import { diskStorage } from '../media/disk-storage'
 import { sharpProcessor } from '../media/sharp-processor'
-import { buildsRepo } from '../modules/builds/repo'
 import { importTemplate, TemplateError } from '../modules/export/site-template'
-import { sitesRepo } from '../modules/sites/repo'
-import { createPublishQueue } from '../publish/queue'
-import { defaultRendererDir, rendererProcess } from '../publish/renderer'
-import { staticSiteBuilder } from '../publish/site-builder'
+import { requestBuildAndWait } from '../publish/request-build'
 import { args, CliError, openDb, resolveSite, run } from './common'
 
 await run(async () => {
@@ -44,36 +39,23 @@ await run(async () => {
     })
     console.log(`Шаблон импортирован: страниц — ${result.pages}, картинок — ${result.media}`)
     if (config.PUBLISH_DIR) {
-      // На сервере API уже отвечает снимками; сборщик и журнал — те же, что при публикации.
-      const queue = createPublishQueue({
-        db,
-        log: console.log,
-        build: staticSiteBuilder({
-          publishDir: config.PUBLISH_DIR,
-          keepReleases: config.PUBLISH_KEEP_RELEASES,
-          storage,
-          publishedMedia: (id) => sitesRepo(db).publishedMediaIds(id),
-          log: console.log,
-          render: rendererProcess({
-            rendererDir: config.RENDERER_DIR ?? defaultRendererDir(),
-            apiUrl: `http://127.0.0.1:${config.PORT}`,
-            cacheDir: join(config.PUBLISH_DIR, '.cache'),
-            timeoutMs: config.PUBLISH_TIMEOUT_SECONDS * 1000,
-            maxMemoryMb: config.PUBLISH_MAX_MEMORY_MB,
-          }),
-        }),
-      })
-      try {
-        await queue.request(site.id)
-        await queue.idle()
-        const build = await buildsRepo(db).latest(site.id)
-        if (build?.status !== 'succeeded')
-          throw new CliError(
-            'Шаблон импортирован, но сборка не удалась. Причина — в журнале сборок; повторите «Собрать заново» в админке',
-          )
-      } finally {
-        await queue.stop()
-      }
+      // Собирает работающий API своей очередью: вторая сборка в этом процессе шла бы параллельно
+      // с его сборками (двойной пик памяти, общие папки релизов). Ждём итог из журнала: самое
+      // долгое — сборка, которая уже шла, и наша, обе с пределом PUBLISH_TIMEOUT_SECONDS
+      const minutes = Math.ceil((config.PUBLISH_TIMEOUT_SECONDS * 2 + 60) / 60)
+      console.log('Сайт собирает API: жду итог сборки')
+      const build = await requestBuildAndWait(db, site.id, { timeoutMs: minutes * 60_000 })
+      if (build.outcome === 'failed')
+        throw new CliError(
+          'Шаблон импортирован, но сборка не удалась. Причина — в журнале сборок; повторите «Собрать заново» в админке',
+        )
+      if (build.outcome === 'pending')
+        throw new CliError(
+          build.started
+            ? `Шаблон импортирован, но сборка не закончилась за ${minutes} мин. Она продолжается: итог — в журнале сборок в админке`
+            : `Шаблон импортирован, но API не взял сборку за ${minutes} мин — он запущен? Сборка ждёт в журнале: API возьмёт её после запуска`,
+        )
+      console.log('Сайт собран')
     }
   } catch (error) {
     if (error instanceof TemplateError) throw new CliError(error.message)
