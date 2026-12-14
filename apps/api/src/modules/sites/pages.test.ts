@@ -509,6 +509,19 @@ describe('версия черновика страницы', () => {
     expect(await publishedSlugs(site.id)).toEqual(['akcii'])
   })
 
+  it('публикует новую страницу с версией, которую поставила база', async () => {
+    const site = await newSite()
+    // Время создания ставит база с микросекундами, а в JSON оно уходит с миллисекундами:
+    // страницу открыли и сразу публикуют, ничего не сохраняя — это не конфликт
+    const opened = await createPage(site.id, 'novaya', 'hero')
+    const published = await sites[':siteId'].pages[':slug'].publish.$post({
+      param: { siteId: site.id, slug: 'novaya' },
+      json: { updatedAt: opened.updatedAt },
+    })
+    expect(published.status).toBe(200)
+    expect(await publishedSlugs(site.id)).toEqual(['novaya'])
+  })
+
   it('без версии (MCP, скрипты) сохраняет и публикует как раньше', async () => {
     const site = await newSite()
     const param = { siteId: site.id, slug: 'uslugi' }
