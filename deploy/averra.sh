@@ -1073,11 +1073,15 @@ swap_media() {
 
 # Вернуть прежнюю медиатеку на место (подмена не прошла или API не поднялся). В корне удаляется
 # только пришедшее из бэкапа (оно и так есть в архиве) — по списку имён; списка нет — не удаляется
-# ничего, и прежнее, не уместившись рядом, останется в .averra-before-restore (ненулевой код)
+# ничего, и прежнее, не уместившись рядом, останется в .averra-before-restore (ненулевой код).
+# Имя, которое ещё лежит в распакованной медиатеке, из бэкапа в корень не переехало: в корне под
+# ним — прежнее, не успевшее отойти (подмену оборвали на первой фазе, вернёт restore-dump)
 UNSWAP_MEDIA_SCRIPT='cd /data/media || exit 1
 if [ -d .averra-before-restore ]; then
   if [ -f .averra-restore-names ]; then
-    while IFS= read -r name; do [ -z "$name" ] || rm -rf "./$name" || exit 1; done <.averra-restore-names
+    while IFS= read -r name; do
+      [ -z "$name" ] || [ -e ".averra-restore/media/$name" ] || [ -L ".averra-restore/media/$name" ] || rm -rf "./$name" || exit 1
+    done <.averra-restore-names
   fi
   find .averra-before-restore -mindepth 1 -maxdepth 1 -exec mv -t . {} + && rmdir .averra-before-restore || exit 1
 fi
@@ -1219,22 +1223,37 @@ RESTORE_KIND=''
 RESTORE_SOURCE=''
 RESTORE_STARTED=''
 RESTORE_SAFETY=''
+# Страховочный дамп того же времени, что и прежняя медиатека в $MEDIA_BEFORE (mediaDump в итоге):
+# restore-dump этого файла возвращает и её. Переходит от оборванного restore-dump к следующему,
+# пока прежняя медиатека не вернулась: повтор той же команды её не потеряет
+RESTORE_MEDIA_DUMP=''
 
 restore_begin() {
   RESTORE_KIND="$1"
   RESTORE_SOURCE="${2:0:200}"
   RESTORE_STARTED="$(now_iso)"
   RESTORE_SAFETY=''
+  RESTORE_MEDIA_DUMP=''
+}
+
+# Какой дамп идёт в паре с прежней медиатекой — по итогу прошлого восстановления. Итог от версии
+# без mediaDump: у восстановления бэкапа это его страховочный дамп
+restore_media_dump_of() {
+  if [[ "$1" == *'"mediaDump"'* ]]; then
+    json_field "$1" mediaDump
+  elif [[ "$(json_field "$1" kind)" == backup ]]; then
+    json_field "$1" safetyDump
+  fi
 }
 
 restore_state() {
   # restore_state <in-progress|ok|failed> <база заменена: true|false> [<причина>]
   local finished='null'
   [[ "$1" == in-progress ]] || finished="$(json_str "$(now_iso)")"
-  write_state restore-last.json "$(printf '{"kind":%s,"source":%s,"startedAt":%s,"finishedAt":%s,"result":%s,"dbRestored":%s,"safetyDump":%s,"error":%s}' \
+  write_state restore-last.json "$(printf '{"kind":%s,"source":%s,"startedAt":%s,"finishedAt":%s,"result":%s,"dbRestored":%s,"safetyDump":%s,"mediaDump":%s,"error":%s}' \
     "$(json_str "$RESTORE_KIND")" "$(json_str "$RESTORE_SOURCE")" "$(json_str "$RESTORE_STARTED")" \
     "$finished" "$(json_str "$1")" "$2" "$(json_or_null "${RESTORE_SAFETY##*/}")" \
-    "$(json_or_null "${3:-}")")" || true
+    "$(json_or_null "${RESTORE_MEDIA_DUMP##*/}")" "$(json_or_null "${3:-}")")" || true
 }
 
 # restore_fail <база заменена> <причина для состояния> <сообщение человеку>
@@ -1272,6 +1291,7 @@ restore_external() {
       'страховочный дамп текущей базы не снялся (база не ответила?): ничего не менялось'
   fi
   RESTORE_SAFETY="$safety"
+  RESTORE_MEDIA_DUMP="$safety"
   restore_state in-progress false
   say "Страховочный дамп текущей базы: $safety"
   say "Восстановление идёт одной транзакцией: оборвётся — база останется прежней. Вернуть прежнюю базу из страховочного дампа: $AVERRA_DIR/averra.sh restore-dump $safety --yes, потом docker compose --project-directory $AVERRA_DIR up -d"
@@ -1324,6 +1344,7 @@ restore_external() {
   rm -f "$safety"
   write_kept_dumps
   RESTORE_SAFETY=''
+  RESTORE_MEDIA_DUMP=''
   restore_state ok true
   say "Готово: восстановлено из $name. Опубликованные сайты собираются заново из восстановленных базы и медиатеки — итог сборки на экране сайта в админке"
 }
@@ -1342,6 +1363,8 @@ restore_dismiss() {
   RESTORE_SOURCE="$(json_field "$restore" source)"
   RESTORE_STARTED="$(json_field "$restore" startedAt)"
   RESTORE_SAFETY=''
+  # Прежняя медиатека остаётся в $MEDIA_BEFORE: restore-dump её дампа вернёт и её
+  RESTORE_MEDIA_DUMP="$(restore_media_dump_of "$restore")"
   [[ "$RESTORE_KIND" == backup || "$RESTORE_KIND" == dump ]] || RESTORE_KIND=backup
   [[ -n "$RESTORE_SOURCE" ]] || RESTORE_SOURCE='неизвестно'
   [[ -n "$RESTORE_STARTED" ]] || RESTORE_STARTED="$(now_iso)"
@@ -1383,8 +1406,11 @@ cmd_restore_dump() {
   fi
   # Итог прошлого восстановления читается до restore_begin: тот перепишет его своим
   previous="$(cat "$STATE_DIR/restore-last.json" 2>/dev/null || true)"
-  [[ "$(json_field "$previous" safetyDump)" != "$(basename -- "$file")" ]] || media_back=1
   restore_begin dump "$(basename -- "$file")"
+  if [[ "$(restore_media_dump_of "$previous")" == "$(basename -- "$file")" ]]; then
+    media_back=1
+    RESTORE_MEDIA_DUMP="$(basename -- "$file")"
+  fi
   step 'Проверяю дамп во временном контейнере PostgreSQL'
   verify_dump "$file" '' '' ||
     restore_fail false 'дамп не восстановился во временный контейнер: база не тронута' \
@@ -1417,6 +1443,9 @@ cmd_restore_dump() {
       restore_fail true 'база возвращена из страховочного дампа, а прежнюю медиатеку вернуть не вышло — нужен человек на сервере' \
         "база возвращена из $file, а прежнюю медиатеку вернуть не вышло: она в томе медиатеки, папка $MEDIA_BEFORE — верните её содержимое в /data/media руками"
     fi
+    # Прежняя медиатека на месте: оборвётся дальше — повтор команды её уже не трогает
+    RESTORE_MEDIA_DUMP=''
+    restore_state in-progress true
     # Сайты могли собраться из базы и медиатеки бэкапа: API соберёт их заново из прежних
     clear_sites
   fi

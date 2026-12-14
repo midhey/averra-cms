@@ -2679,6 +2679,59 @@ describe('внешняя база (install.sh --external-db)', () => {
     expect(srv.run(['restore', name ?? '', '--yes']).status).toBe(0)
   })
 
+  it('restore-dump оборвался до возврата медиатеки — повтор той же команды возвращает и её', () => {
+    const srv = server({ external: true })
+    expect(srv.run(['backup']).status).toBe(0)
+    const [name] = srv.backups()
+    writeFileSync(join(srv.fake, 'db-ext'), '17\n')
+    writeFileSync(join(srv.fake, 'data', 'media', 'site', 'after-backup.jpg'), 'новая')
+    const run = srv.run(['restore', name ?? '', '--yes'], { killSelfOn: 'find /data/sites' })
+    expect(run.status).not.toBe(0)
+    const [safety] = keptDumps(srv)
+    const file = join(srv.dir, 'backups', safety ?? '')
+    // Второй обрыв: база уже из страховочного дампа, медиатека ещё из бэкапа
+    rmSync(join(srv.fake, 'killed'))
+    const cut = srv.run(['restore-dump', file, '--yes'], { killSelfOn: 'while IFS= read' })
+    expect(cut.status).not.toBe(0)
+    expect(srv.migrations('ext')).toBe('17')
+    expect(srv.media()).toContain('.averra-before-restore/site/after-backup.jpg')
+    expect(srv.state('restore-last.json')).toMatchObject({
+      kind: 'dump',
+      result: 'in-progress',
+      mediaDump: safety,
+    })
+    const again = srv.run(['restore-dump', file, '--yes'])
+    expect(again.status, again.output).toBe(0)
+    expect(srv.migrations('ext')).toBe('17')
+    expect(srv.media()).toEqual(['site/after-backup.jpg', 'site/original.jpg'])
+    expect(srv.state('restore-last.json')).toMatchObject({ result: 'ok', mediaDump: null })
+    expect(srv.run(['restore', name ?? '', '--yes']).status).toBe(0)
+  })
+
+  it('подмену медиатеки оборвали на первой фазе — restore-dump не удаляет прежнее, что не успело отойти', () => {
+    const srv = server({ external: true })
+    expect(srv.run(['backup']).status).toBe(0)
+    const [name] = srv.backups()
+    writeFileSync(join(srv.fake, 'db-ext'), '17\n')
+    writeFileSync(join(srv.fake, 'data', 'media', 'site', 'after-backup.jpg'), 'новая')
+    const run = srv.run(['restore', name ?? '', '--yes'], {
+      killSelfOn: 'mkdir .averra-before-restore',
+    })
+    expect(run.status).not.toBe(0)
+    // Том — как после обрыва посреди первой фазы подмены: имена из бэкапа записаны, часть прежнего
+    // уже отошла в .averra-before-restore, а site ещё в корне и ещё в распакованной медиатеке
+    const root = join(srv.fake, 'data', 'media')
+    mkdirSync(join(root, '.averra-before-restore', 'other'), { recursive: true })
+    writeFileSync(join(root, '.averra-before-restore', 'other', 'moved.jpg'), 'прежняя')
+    writeFileSync(join(root, '.averra-restore-names'), 'site\n')
+    expect(srv.media()).toContain('.averra-restore/media/site/original.jpg')
+    const [safety] = keptDumps(srv)
+    const back = srv.run(['restore-dump', join(srv.dir, 'backups', safety ?? ''), '--yes'])
+    expect(back.status, back.output).toBe(0)
+    expect(srv.migrations('ext')).toBe('17')
+    expect(srv.media()).toEqual(['other/moved.jpg', 'site/after-backup.jpg', 'site/original.jpg'])
+  })
+
   it('восстановление убито при подмене медиатеки — состояние: база уже из бэкапа', () => {
     const srv = server({ external: true })
     expect(srv.run(['backup']).status).toBe(0)
