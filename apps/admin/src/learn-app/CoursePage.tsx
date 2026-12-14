@@ -41,7 +41,9 @@ export function CourseOutlet({ slug }: { slug: string }) {
   const incompatible =
     course.error instanceof LearnVersionError || personalized.error instanceof LearnVersionError
   const inLesson = match({ to: '/courses/$slug/lessons/$id' })
-  if (course.error && (!(course.error instanceof LearnVersionError) || !course.data)) {
+  // Оглавление уже на экране: неудачная фоновая перезагрузка его не убирает — иначе вместе с ним
+  // пропал бы начатый урок и ответы в нём. Ошибку показываем, только когда показывать нечего
+  if (course.error && !course.data) {
     const failure = <LoadFailure error={course.error} retry={() => void course.refetch()} />
     return inLesson ? (
       <LessonFrame slug={slug} title="Урок">
@@ -64,7 +66,9 @@ export function CourseOutlet({ slug }: { slug: string }) {
     return <LearnSkeleton view="course" />
   }
   return (
-    <Course.Provider value={personalized.isSuccess ? personalized.data : course.data}>
+    // Личное оглавление остаётся и после неудачной перезагрузки: иначе ученик на миг видел бы
+    // общее, с закрытыми уроками, а урок перезапросился бы заново без его ответов
+    <Course.Provider value={personalized.data ?? course.data}>
       {incompatible && <CabinetUpdate />}
       <Outlet />
     </Course.Provider>
