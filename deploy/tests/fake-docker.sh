@@ -189,6 +189,13 @@ case "$args" in
     [[ -n "$running" && "$running" != stopped && " ${FAKE_UNHEALTHY:-} " != *" $running "* ]] ;;
   *" stop api"*) echo stopped > "$S/running" ;;
   *" up -d"*)
+    # FAKE_UP_FAILS_ONCE: первый запуск сервисов кончается ошибкой (Docker не создал контейнер,
+    # занят порт), ничего не запустив; следующие — как обычно
+    if [[ -n "${FAKE_UP_FAILS_ONCE:-}" && ! -e "$S/up-failed" ]]; then
+      : > "$S/up-failed"
+      echo 'Error response from daemon: failed to create task for container' >&2
+      exit 1
+    fi
     v="$(version)"
     echo "$v" > "$S/running"
     printf 'compose.yaml=%s\n' "$(head -n 1 "$project/compose.yaml")" >> "$S/calls.log"

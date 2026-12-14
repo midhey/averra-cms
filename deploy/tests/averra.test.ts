@@ -109,6 +109,8 @@ type Fakes = {
   extServerVersion?: string
   /** Фиксированное время для проверки совпавших имён страховочных дампов */
   now?: string
+  /** Первый docker compose up -d кончается ошибкой, ничего не запустив */
+  upFailsOnce?: boolean
 }
 
 /** curl: запоминает аргументы и кладёт в файл из -o ответ GitHub о последнем релизе */
@@ -307,6 +309,7 @@ exec /usr/bin/date "$@"
     if (fakes.killSelfAfterOn) env.FAKE_KILL_SELF_AFTER_ON = fakes.killSelfAfterOn
     if (fakes.extServerVersion) env.FAKE_EXT_SERVER_VERSION = fakes.extServerVersion
     if (fakes.now) env.FAKE_NOW = fakes.now
+    if (fakes.upFailsOnce) env.FAKE_UP_FAILS_ONCE = '1'
     // Запуск не от терминала: скрипт ничего не спрашивает
     const result = spawnSync(bash, ['-c', inBash, 'bash', posix(join(dir, 'averra.sh')), ...args], {
       encoding: 'utf8',
@@ -1500,6 +1503,28 @@ describe('восстановление', () => {
     expect(unswap).toBeLessThan(steps.findLastIndex((line) => line.endsWith('up -d')))
   })
 
+  it('сервисы не запустились (up -d с ошибкой) — откат, как у неподнявшегося API; следующее восстановление проходит', () => {
+    const srv = server()
+    expect(srv.run(['backup']).status).toBe(0)
+    const [name] = srv.backups()
+    writeFileSync(join(srv.fake, 'db-averra'), '17\n')
+    writeFileSync(join(srv.fake, 'data', 'media', 'site', 'after-backup.jpg'), 'новая')
+    const run = srv.run(['restore', name ?? '', '--yes'], { upFailsOnce: true })
+    expect(run.status).toBe(1)
+    expect(run.stderr).toContain('прежние база и медиатека на месте')
+    expect(run.output).not.toContain('Готово')
+    // Прежние база и медиатека на месте, служебной папки .averra-before-restore нет, API запущен
+    expect(srv.migrations()).toBe('17')
+    expect(srv.media()).toEqual(['site/after-backup.jpg', 'site/original.jpg'])
+    expect(existsSync(join(srv.fake, 'db-averra_before_restore'))).toBe(false)
+    expect(srv.running()).toBe('0.6.0')
+    // Ничего не мешает повторить восстановление
+    const again = srv.run(['restore', name ?? '', '--yes'])
+    expect(again.status, again.output).toBe(0)
+    expect(srv.migrations()).toBe('15')
+    expect(srv.media()).toEqual(['site/original.jpg'])
+  })
+
   it('медиатека не подменилась — прежние база и медиатека на месте, сообщение честное', () => {
     const srv = server()
     expect(srv.run(['backup']).status).toBe(0)
@@ -2594,6 +2619,64 @@ describe('внешняя база (install.sh --external-db)', () => {
     expect(srv.migrations('ext')).toBe('17')
     expect(srv.media()).toEqual(['site/after-backup.jpg', 'site/original.jpg'])
     expect(srv.running()).toBe('0.6.0')
+  })
+
+  it('сервисы не запустились (up -d с ошибкой) — страховочный дамп и прежняя медиатека возвращаются', () => {
+    const srv = server({ external: true })
+    expect(srv.run(['backup']).status).toBe(0)
+    const [name] = srv.backups()
+    writeFileSync(join(srv.fake, 'db-ext'), '17\n')
+    writeFileSync(join(srv.fake, 'data', 'media', 'site', 'after-backup.jpg'), 'новая')
+    const run = srv.run(['restore', name ?? '', '--yes'], { upFailsOnce: true })
+    expect(run.status).toBe(1)
+    expect(run.stderr).toContain('прежние база и медиатека на месте')
+    expect(srv.migrations('ext')).toBe('17')
+    expect(srv.media()).toEqual(['site/after-backup.jpg', 'site/original.jpg'])
+    expect(srv.running()).toBe('0.6.0')
+    expect(srv.state('restore-last.json')).toMatchObject({
+      result: 'failed',
+      dbRestored: false,
+      error: 'API не поднялся на восстановленной базе — прежние база и медиатека на месте',
+    })
+    // Следующее восстановление не упирается в .averra-before-restore
+    const again = srv.run(['restore', name ?? '', '--yes'])
+    expect(again.status, again.output).toBe(0)
+    expect(srv.migrations('ext')).toBe('15')
+  })
+
+  it('восстановление убито после подмены медиатеки — restore-dump возвращает и базу, и прежнюю медиатеку', () => {
+    const srv = server({ external: true })
+    expect(srv.run(['backup']).status).toBe(0)
+    const [name] = srv.backups()
+    writeFileSync(join(srv.fake, 'db-ext'), '17\n')
+    writeFileSync(join(srv.fake, 'data', 'media', 'site', 'after-backup.jpg'), 'новая')
+    writeFileSync(join(srv.fake, 'data', 'sites', 'built.html'), 'собранный сайт')
+    // Обрыв на очистке сайтов: база и медиатека уже из бэкапа, прежние картинки — рядом
+    const run = srv.run(['restore', name ?? '', '--yes'], { killSelfOn: 'find /data/sites' })
+    expect(run.status).not.toBe(0)
+    expect(srv.migrations('ext')).toBe('15')
+    expect(srv.media()).toEqual([
+      '.averra-before-restore/site/after-backup.jpg',
+      '.averra-before-restore/site/original.jpg',
+      '.averra-restore-names',
+      'site/original.jpg',
+    ])
+    const [safety] = keptDumps(srv)
+    srv.clearCalls()
+    const back = srv.run(['restore-dump', join(srv.dir, 'backups', safety ?? ''), '--yes'])
+    expect(back.status, back.output).toBe(0)
+    expect(srv.migrations('ext')).toBe('17')
+    expect(srv.media()).toEqual(['site/after-backup.jpg', 'site/original.jpg'])
+    expect(srv.running()).toBe('0.6.0')
+    // Медиатека и сайты возвращаются, пока API остановлен; прежний API собрал сайт из прежних картинок
+    const steps = srv.calls()
+    const unswap = steps.findIndex((line) => line.includes('rm -rf "./$name"'))
+    expect(unswap).toBeGreaterThan(steps.findIndex((line) => line.endsWith('stop api')))
+    expect(unswap).toBeLessThan(steps.findIndex((line) => line.endsWith('up -d')))
+    expect(existsSync(join(srv.fake, 'data', 'sites', 'built.html'))).toBe(false)
+    expect(srv.builds().at(-1)).toBe('build 0.6.0: site/after-backup.jpg site/original.jpg ')
+    // Следующее восстановление не упирается в .averra-before-restore
+    expect(srv.run(['restore', name ?? '', '--yes']).status).toBe(0)
   })
 
   it('восстановление убито при подмене медиатеки — состояние: база уже из бэкапа', () => {
