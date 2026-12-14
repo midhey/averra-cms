@@ -1,5 +1,6 @@
 import {
   applyTitleTemplate,
+  countRu,
   normalizeRedirectPath,
   type Redirect,
   type SiteSettings,
@@ -84,6 +85,17 @@ export function shadowingPage<P extends { slug: string; title: string }>(
   if (!path.startsWith('/')) return undefined
   const normalized = normalizeRedirectPath(path)
   return pages.find((page) => normalizeRedirectPath(pagePath(page.slug)) === normalized)
+}
+
+/**
+ * Предупреждение о строках таблицы редиректов, которые API не прочитал из базы (их записала другая
+ * версия Averra или они повреждены). Остальные редиректы работают, а эти — нет, и на экране их не
+ * видно: сохранение таблицы удалит их из базы. Человек должен узнать об этом до сохранения
+ */
+export function skippedRedirectsNotice(count: number) {
+  if (count <= 0) return undefined
+  const rows = countRu(count, ['строку', 'строки', 'строк'])
+  return `В базе есть ${rows} таблицы, которые эта версия Averra не может прочитать: они не действуют и здесь не показаны. Остальные редиректы работают. Сохранение таблицы удалит непрочитанные строки — при необходимости добавьте их заново`
 }
 
 /**
