@@ -25,6 +25,17 @@ export const LearnLessonDraft = z
     }
   })
 export const LearnCreateLesson = LearnLessonDraft.safeExtend({ id: LearnKey })
+/**
+ * Ревизия черновика урока, которую видел редактор (draftRevision из ответа API). API сверяет её
+ * при сохранении и публикации: черновик, который поменяли в другом месте, молча не затирается и
+ * непрочитанным на сайт не уходит. Без ревизии (MCP) — запись как раньше, без сверки
+ */
+export const LearnDraftRevision = z.int().nonnegative()
+export const LearnLessonSave = LearnLessonDraft.safeExtend({
+  revision: LearnDraftRevision.optional(),
+})
+/** Публикация урока: ревизия черновика, который видел человек. Тело можно не присылать */
+export const LearnLessonPublish = z.object({ revision: LearnDraftRevision.optional() })
 export const LearnLessonAccess = z.enum([...LearnAccess.options, 'inherit'])
 export type LearnLessonAccess = z.infer<typeof LearnLessonAccess>
 export const LearnLessonAccessDraft = z.object({ access: LearnLessonAccess })

@@ -295,6 +295,13 @@
       "when": 1796740443459,
       "tag": "0041_learn_course_covers",
       "breakpoints": true
+    },
+    {
+      "idx": 42,
+      "version": "7",
+      "when": 1797265046121,
+      "tag": "0042_learn_lesson_draft_revision",
+      "breakpoints": true
     }
   ]
 }

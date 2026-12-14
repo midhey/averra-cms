@@ -478,6 +478,9 @@ export const learnLessons = pgTable(
     draft: jsonb().$type<LearnLessonContent>().notNull(),
     published: jsonb().$type<LearnLessonContent>(),
     version: integer().notNull().default(0),
+    // Ревизия черновика: растёт при каждой записи draft. Редактор присылает ту, что видел, —
+    // так вторая вкладка или токен MCP не затрут чужие правки молча
+    draftRevision: integer().notNull().default(0),
     archivedAt: timestamp({ withTimezone: true }),
   },
   (table) => [

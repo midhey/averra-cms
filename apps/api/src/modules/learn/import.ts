@@ -7,7 +7,7 @@ import {
   type LearnReferenceArticle,
   type LearnUnit,
 } from '@averra/schema'
-import { and, eq } from 'drizzle-orm'
+import { and, eq, sql } from 'drizzle-orm'
 import type { Db } from '../../db/client'
 import { learnCourses, learnLessons, learnPlacement, learnUnits, sites } from '../../db/schema'
 import { recordLearnRevision, recordLearnUnitRevision } from './authoring-repo'
@@ -152,7 +152,11 @@ async function saveLesson(
   const [saved] = await tx
     .insert(learnLessons)
     .values({ courseId, key, ...snapshot })
-    .onConflictDoUpdate({ target: [learnLessons.courseId, learnLessons.key], set: snapshot })
+    // Импорт заменяет черновик: ревизия растёт, и открытый редактор не затрёт его своим
+    .onConflictDoUpdate({
+      target: [learnLessons.courseId, learnLessons.key],
+      set: { ...snapshot, draftRevision: sql`${learnLessons.draftRevision} + 1` },
+    })
     .returning({ id: learnLessons.id })
   if (!saved) throw new Error('База не вернула сохранённый урок')
   if (changed)

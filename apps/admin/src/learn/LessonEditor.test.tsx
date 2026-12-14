@@ -1,8 +1,9 @@
 // @vitest-environment happy-dom
-import { LearnLessonContent } from '@averra/schema'
+import { DRAFT_CHANGED_CODE, LearnLessonContent } from '@averra/schema'
 import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { useState } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { ApiRequestError } from '../errors'
 import { renderWithRouter } from '../test/render-with-router'
 import { NARROW_SCREEN } from '../ui/use-media-query'
 import { LessonEditor } from './LessonEditor'
@@ -28,11 +29,13 @@ function pickBlock(label: RegExp) {
 
 function mount(
   initial: LearnLessonContent,
-  save: (content: LearnLessonContent) => Promise<void> = noRequest,
-  publish = vi.fn(noRequest),
+  save: (content: LearnLessonContent, revision: number) => Promise<void> = noRequest,
+  publish: (revision: number) => Promise<void> = vi.fn(noRequest),
+  refresh: () => Promise<void> = noRequest,
 ) {
   function Example() {
     const [content, setContent] = useState(initial)
+    const [revision, setRevision] = useState(7)
     return (
       <LessonEditor
         lessonId="demo"
@@ -40,12 +43,15 @@ function mount(
         unpublished
         sets={['basic']}
         canPublish
-        save={async (saved) => {
-          await save(saved)
+        revision={revision}
+        save={async (saved, base) => {
+          await save(saved, base)
           setContent(saved)
+          setRevision(base + 1)
+          return base + 1
         }}
         publish={publish}
-        refresh={noRequest}
+        refresh={refresh}
       />
     )
   }
@@ -77,7 +83,7 @@ describe('редактор урока', () => {
   })
 
   it('выбирает блок из состава и предпросмотра, меняет ответ и публикует сохранённый черновик', async () => {
-    const save = vi.fn<(content: LearnLessonContent) => Promise<void>>(noRequest)
+    const save = vi.fn<(content: LearnLessonContent, revision: number) => Promise<void>>(noRequest)
     const publish = vi.fn(noRequest)
     await mount(empty, save, publish)
     pickBlock(/^Примеры/)
@@ -108,28 +114,53 @@ describe('редактор урока', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Опубликовать урок' }))
     await waitFor(() => expect(publish).toHaveBeenCalledTimes(1))
-    expect(save).toHaveBeenCalledWith({
-      title: empty.title,
-      blocks: [
-        {
-          id: expect.any(String),
-          type: 'examples',
-          props: { items: [['I am ready.', 'Я наготове.']] },
-        },
-        {
-          id: expect.any(String),
-          type: 'exercise',
-          props: {
+    expect(save).toHaveBeenCalledWith(
+      {
+        title: empty.title,
+        blocks: [
+          {
             id: expect.any(String),
-            type: 'choice',
-            prompt: 'She ___ here.',
-            options: ['am', 'is'],
-            answer: 1,
+            type: 'examples',
+            props: { items: [['I am ready.', 'Я наготове.']] },
           },
-        },
-      ],
-    })
+          {
+            id: expect.any(String),
+            type: 'exercise',
+            props: {
+              id: expect.any(String),
+              type: 'choice',
+              prompt: 'She ___ here.',
+              options: ['am', 'is'],
+              answer: 1,
+            },
+          },
+        ],
+      },
+      // Правки стоят на ревизии, которую отдал сервер, а публикация — на ревизии из ответа
+      7,
+    )
+    expect(publish).toHaveBeenCalledWith(8)
     expect(save.mock.invocationCallOrder[0]).toBeLessThan(publish.mock.invocationCallOrder[0] ?? 0)
+  })
+
+  it('черновик поменяли в другом месте: 409 и «Загрузить свежую версию» без правок экрана', async () => {
+    const refresh = vi.fn(noRequest)
+    const save = vi.fn(async () => {
+      throw new ApiRequestError(409, 'Черновик урока изменили', [], DRAFT_CHANGED_CODE)
+    })
+    await mount(empty, save, vi.fn(noRequest), refresh)
+    const title = screen.getByRole('textbox', { name: 'Название урока' }) as HTMLInputElement
+    fireEvent.change(title, { target: { value: 'Моя правка' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Сохранить черновик' }))
+    expect(
+      await screen.findByText(/Черновик урока изменили\. Загрузите свежую версию/),
+    ).toBeTruthy()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Загрузить свежую версию' }))
+    await waitFor(() => expect(refresh).toHaveBeenCalledTimes(1))
+    expect(title.value).toBe(empty.title)
+    expect(screen.queryByRole('button', { name: 'Загрузить свежую версию' })).toBeNull()
+    expect(screen.getByText('Загружена свежая версия черновика.')).toBeTruthy()
   })
 
   it('помечает пустое задание и отсутствие правильного варианта, сохраняя предпросмотр других блоков', async () => {

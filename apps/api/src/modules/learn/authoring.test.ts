@@ -543,4 +543,42 @@ describe('авторинг курсов', () => {
       expect(revisions).toMatchObject([{ version: 2, author: 'Тестовый client' }, { version: 1 }])
     }
   })
+
+  it('сверяет ревизию черновика урока при сохранении и публикации', async () => {
+    const slug = 'revisions'
+    await create(slug)
+    const lessonPath = `/${slug}/lessons/idea`
+    expect(
+      (await request(`/${slug}/units/first/lessons`, 'POST', { id: 'idea', content: lesson('А') }))
+        .status,
+    ).toBe(201)
+    const revisionOf = async () =>
+      ((await (await request(lessonPath)).json()) as { draftRevision: number }).draftRevision
+    const opened = await revisionOf()
+
+    // Первая вкладка сохраняет со своей ревизией, ревизия растёт — ответ называет новую
+    const first = await request(lessonPath, 'PUT', { content: lesson('Первая'), revision: opened })
+    expect(first.status).toBe(200)
+    expect(await first.json()).toEqual({ ok: true, draftRevision: opened + 1 })
+    expect(await revisionOf()).toBe(opened + 1)
+
+    // Вторая вкладка открыла урок раньше: 409, черновик первой цел
+    const stale = await request(lessonPath, 'PUT', { content: lesson('Вторая'), revision: opened })
+    expect(stale.status).toBe(409)
+    expect(await stale.json()).toMatchObject({ error: { code: 'draft_changed' } })
+    expect(await (await request(lessonPath)).json()).toMatchObject({ draft: { title: 'Первая' } })
+
+    // Публикация с прежней ревизией не выпускает непрочитанный черновик
+    const publish = (revision?: number) =>
+      request(`${lessonPath}/publish`, 'POST', revision === undefined ? undefined : { revision })
+    const refused = await publish(opened)
+    expect(refused.status).toBe(409)
+    expect(await (await request(lessonPath)).json()).toMatchObject({ published: null })
+    expect((await publish(opened + 1)).status).toBe(200)
+
+    // Без ревизии (MCP) — как раньше: сохраняет и публикует текущий черновик
+    expect((await request(lessonPath, 'PUT', { content: lesson('Токен') })).status).toBe(200)
+    expect(await revisionOf()).toBe(opened + 2)
+    expect((await publish()).status).toBe(200)
+  })
 })

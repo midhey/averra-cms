@@ -1,4 +1,5 @@
 import {
+  DRAFT_CHANGED_CODE,
   LearnBlock,
   type LearnExerciseSet,
   type LearnLessonAccess,
@@ -16,7 +17,7 @@ import { DraftActionBar } from '../editor/DraftActionBar'
 import { type EditorBlock, insertBlock, removeBlock, updateBlockProps } from '../editor/draft'
 import { stableJson } from '../editor/draft-state'
 import { useDraftActions } from '../editor/use-draft-save'
-import { type ApiIssue, ApiRequestError, messageOf } from '../errors'
+import { type ApiIssue, ApiRequestError, apiRequestError, messageOf } from '../errors'
 import { SchemaForm } from '../forms/SchemaForm'
 import { canManageCourses, canPublishLessons } from '../permissions'
 import { siteQuery } from '../queries'
@@ -89,8 +90,12 @@ type EditorProps = {
   path?: ReactNode
   access?: (disabled: boolean) => ReactNode
   accessPending?: boolean
-  save: (content: LearnLessonContent) => Promise<void>
-  publish: (content: LearnLessonContent) => Promise<void>
+  /** Ревизия черновика на сервере (draftRevision) */
+  revision: number
+  /** Сохранить черновик поверх ревизии revision. Ответ — новая ревизия */
+  save: (content: LearnLessonContent, revision: number) => Promise<number>
+  /** Опубликовать черновик ревизии revision — того, что видел человек */
+  publish: (revision: number) => Promise<void>
   refresh: () => Promise<void>
   history?: (onRestored: () => void, disabled: boolean) => ReactNode
 }
@@ -132,6 +137,13 @@ export function LessonEditor(props: EditorProps) {
   })
   const unsaved = edits !== undefined && stableJson(edits) !== stableJson(baseline)
   useLearnUnsaved(unsaved)
+  // Ревизия черновика, на которой стоят правки. Пока правок нет, она идёт за сервером (ревизии
+  // только растут); с правками — замирает: черновик, сохранённый за это время в другом месте,
+  // API не даст затереть молча. Ref: публикация после сохранения берёт ревизию из его ответа
+  const revision = useRef(props.revision)
+  if (edits === undefined) revision.current = Math.max(revision.current, props.revision)
+  // Черновик поменяли в другом месте: предлагаем загрузить свежий
+  const [stale, setStale] = useState(false)
 
   const draft = useDraftActions({
     unsaved,
@@ -140,13 +152,14 @@ export function LessonEditor(props: EditorProps) {
       parsed.success && !localIssues.length
         ? { ok: true, body: parsed.data.content }
         : { ok: false, notice: { tone: 'danger', text: 'Исправьте поля урока и блоков.' } },
-    saveRequest: async (content) => {
-      await props.save(content)
-      return content
-    },
-    savedBody: (value) => value,
-    publishRequest: props.publish,
-    onSaved: async () => {
+    saveRequest: async (content) => ({
+      content,
+      revision: await props.save(content, revision.current),
+    }),
+    savedBody: (value) => value.content,
+    publishRequest: () => props.publish(revision.current),
+    onSaved: async (saved) => {
+      revision.current = saved.revision
       await props.refresh()
       setEdits(undefined)
       setSaved(new Date())
@@ -154,9 +167,14 @@ export function LessonEditor(props: EditorProps) {
     onPublished: props.refresh,
     publishedNotice: () => ({ tone: 'success', text: props.publishMessage ?? 'Урок опубликован.' }),
     onFailure: (error) => {
+      const changed = error instanceof ApiRequestError && error.code === DRAFT_CHANGED_CODE
+      setStale(changed)
       if (!(error instanceof ApiRequestError)) return
       setServerIssues(error.issues)
-      return { conflict: error.status === 409, notice: { tone: 'danger', text: messageOf(error) } }
+      const text = changed
+        ? `${error.message}. Загрузите свежую версию — правки на этом экране пропадут, нужное скопируйте заранее`
+        : messageOf(error)
+      return { conflict: error.status === 409, notice: { tone: 'danger', text } }
     },
   })
 
@@ -175,6 +193,20 @@ export function LessonEditor(props: EditorProps) {
     } finally {
       running.current = false
       setRunningAction(undefined)
+    }
+  }
+
+  // Свежий черновик с сервера вместо правок на экране
+  async function loadFresh() {
+    setEdits(undefined)
+    setServerIssues([])
+    setStale(false)
+    draft.clear()
+    try {
+      await props.refresh()
+      draft.notify({ tone: 'success', text: 'Загружена свежая версия черновика.' })
+    } catch (error) {
+      draft.notify({ tone: 'danger', text: `Не удалось загрузить: ${messageOf(error)}` })
     }
   }
 
@@ -341,9 +373,16 @@ export function LessonEditor(props: EditorProps) {
             saveLabel="Сохранить черновик"
             publishLabel="Опубликовать урок"
             note={
-              props.orderChanged && (
-                <p className={styles.muted}>Порядок урока вступит в силу при публикации юнита.</p>
-              )
+              <>
+                {stale && (
+                  <Button size="small" disabled={busy} onClick={() => void loadFresh()}>
+                    Загрузить свежую версию
+                  </Button>
+                )}
+                {props.orderChanged && (
+                  <p className={styles.muted}>Порядок урока вступит в силу при публикации юнита.</p>
+                )}
+              </>
             }
           >
             {props.history?.(() => {
@@ -577,8 +616,14 @@ export function LessonEditorScreen({ slug, id }: { slug: string; id: string }) {
             <LearnAccessLabel access={access === 'inherit' ? unitAccess : access} />
           )
         }
-        save={(content) => learnWrite(lessonApi.$put({ param, json: { content } }))}
-        publish={() => learnWrite(lessonApi.publish.$post({ param }))}
+        revision={lesson.draftRevision}
+        save={async (content, revision) => {
+          const response = await lessonApi.$put({ param, json: { content, revision } })
+          if (response.status !== 200) throw await apiRequestError(response)
+          const saved = await response.json()
+          return 'draftRevision' in saved ? saved.draftRevision : revision + 1
+        }}
+        publish={(revision) => learnWrite(lessonApi.publish.$post({ param, json: { revision } }))}
         refresh={refresh}
         history={(onRestored, disabled) => (
           <>

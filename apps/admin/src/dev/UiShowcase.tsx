@@ -1543,6 +1543,7 @@ function LearnShowcase() {
     ],
   })
   const [published, setPublished] = useState<LearnLessonContent>()
+  const [lessonRevision, setLessonRevision] = useState(0)
   const [reference, setReference] = useState(blankReferenceContent)
   return (
     <>
@@ -1597,8 +1598,13 @@ function LearnShowcase() {
         sets={['basic', 'language']}
         unpublished={draft !== published}
         canPublish
-        save={async (content) => setDraft(content)}
-        publish={async (content) => setPublished(content)}
+        revision={lessonRevision}
+        save={async (content, revision) => {
+          setDraft(content)
+          setLessonRevision(revision + 1)
+          return revision + 1
+        }}
+        publish={async () => setPublished(draft)}
         refresh={async () => {}}
       />
       <details>
