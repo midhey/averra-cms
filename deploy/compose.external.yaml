@@ -38,6 +38,9 @@ services:
       # Перед API только Caddy, и X-Forwarded-For ставит он сам
       TRUST_PROXY: 'true'
       PUBLISH_DIR: /data/sites
+      # Предел кучи сборщика сайта, МБ: install.sh подбирает его по памяти сервера и пишет в .env.
+      # Пусто — значение по умолчанию API (768)
+      PUBLISH_MAX_MEMORY_MB: ${PUBLISH_MAX_MEMORY_MB:-}
       MEDIA_DIR: /data/media
       # Итоги бэкапов и обновлений от averra.sh — для «Состояния» в админке
       STATE_DIR: /data/state
