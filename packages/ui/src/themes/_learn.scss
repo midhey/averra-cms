@@ -90,6 +90,18 @@
 
   @include notebook.notebook;
 
+  /* Вторичная кнопка «бумажная»: тонкая рамка и мягкая тень, под курсором приподнимается */
+  --button-secondary-border: color-mix(in srgb, var(--color-text) 14%, transparent);
+  --button-secondary-border-hover: color-mix(in srgb, var(--color-text) 22%, transparent);
+  --button-secondary-hover: var(--color-surface);
+  --button-secondary-shadow:
+    0 1px 0 color-mix(in srgb, var(--color-text) 10%, transparent),
+    0 0.25rem 0.625rem -0.25rem color-mix(in srgb, var(--color-text) 22%, transparent);
+  --button-secondary-shadow-hover:
+    0 2px 0 color-mix(in srgb, var(--color-text) 10%, transparent),
+    0 0.5rem 1rem -0.375rem color-mix(in srgb, var(--color-text) 26%, transparent);
+  --button-secondary-lift: -1px;
+
   /* Рукописные пометки — «чернила пометок» темы (цвет фокуса, подобранный читаемым) */
   --hand-ink: var(--learn-note-ink);
 }

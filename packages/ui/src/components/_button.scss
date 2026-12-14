@@ -21,7 +21,9 @@
   transition:
     color var(--duration-fast) ease,
     background-color var(--duration-fast) ease,
-    border-color var(--duration-fast) ease;
+    border-color var(--duration-fast) ease,
+    box-shadow var(--duration-fast) ease,
+    translate var(--duration-fast) ease;
 
   svg {
     flex-shrink: 0;
@@ -40,17 +42,23 @@
 }
 
 @mixin button-secondary-hover {
-  background: var(--color-control-hover);
-  border-color: var(--color-control-border-hover);
+  background: var(--button-secondary-hover, var(--color-control-hover));
+  border-color: var(--button-secondary-border-hover, var(--color-control-border-hover));
 }
 
+// Тема может сделать вторичную «бумажной»: своя рамка, тень и подъём под курсором
+// (--button-secondary-*). Без них — обычная рамка органа управления, как в админке
 @mixin button-secondary {
   color: var(--color-text);
   background: var(--color-surface);
-  border-color: var(--color-control-border);
+  border-color: var(--button-secondary-border, var(--color-control-border));
+  box-shadow: var(--button-secondary-shadow, none);
 
   &:is(:hover, [data-demo-state="hover"]):not(:disabled, [aria-disabled="true"]) {
     @include button-secondary-hover;
+
+    box-shadow: var(--button-secondary-shadow-hover, none);
+    translate: 0 var(--button-secondary-lift, 0);
   }
 
   &:active:not(:disabled, [aria-disabled="true"]) {
