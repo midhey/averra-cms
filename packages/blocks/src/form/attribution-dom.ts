@@ -4,6 +4,7 @@ import {
   UTM_KEYS,
   UTM_MAX_LENGTH,
 } from '@averra/schema/lead-attribution'
+import { formAction, formMethod } from './form-dom'
 
 const STORAGE_KEY = 'averra_lead_attribution'
 
@@ -54,8 +55,8 @@ export function startLeadAttribution(
   }
 
   function fill(form: HTMLFormElement) {
-    const action = new URL(form.action, url)
-    if (form.method.toLowerCase() !== 'post' || !action.pathname.startsWith('/api/forms/')) return
+    const action = new URL(formAction(form))
+    if (formMethod(form) !== 'post' || !action.pathname.startsWith('/api/forms/')) return
     const values = {
       ...Object.fromEntries(attribution.tags),
       page_url: `${url.origin}${url.pathname}`,
@@ -68,7 +69,7 @@ export function startLeadAttribution(
         input = doc.createElement('input')
         input.type = 'hidden'
         input.name = name
-        form.append(input)
+        form.appendChild(input)
       }
       input.value = value
     }

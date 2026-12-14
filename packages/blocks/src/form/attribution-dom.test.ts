@@ -55,6 +55,20 @@ describe('метки заявки в обычной POST-форме', () => {
     spy.mockRestore()
   })
 
+  it('поля с ключами action, method и append не мешают меткам', () => {
+    const form = document.querySelector('form') as HTMLFormElement
+    // Браузер отдаёт поле вместо свойства формы с тем же именем; happy-dom — нет, перекрываем сами
+    for (const name of ['action', 'method', 'append']) {
+      const input = document.createElement('input')
+      input.name = name
+      form.appendChild(input)
+      Object.defineProperty(form, name, { configurable: true, value: input })
+    }
+    window.history.replaceState(null, '', '/?utm_source=ya')
+    startLeadAttribution()
+    expect(value('utm_source')).toBe('ya')
+  })
+
   it('прямой заход и форма, добавленная позднее: скрытые поля готовы до обработчика отправки', () => {
     startLeadAttribution()
     expect(value('referrer')).toBe('')
