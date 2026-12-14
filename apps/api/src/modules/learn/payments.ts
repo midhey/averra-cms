@@ -4,7 +4,7 @@ import type { Db } from '../../db/client'
 import { learnPayments } from '../../db/schema'
 import type { PaymentProvider } from '../../payments/provider'
 import { PaymentProviderError } from '../../payments/provider'
-import { type Payment, paymentAccess, paymentTargetOpen } from './payment-access'
+import { type Payment, paymentAccess } from './payment-access'
 import {
   lockPayment,
   lockStudent,
@@ -114,17 +114,12 @@ export function learnPaymentsService(db: Db, provider: PaymentProvider, effects:
     return payment && (await refundClosedSale(payment))
   }
 
-  // Материал удалили, пока ученик платил: доступ не выдан, поэтому деньги возвращаем сами.
+  // Материал закрыли, пока ученик платил: доступ не выдан, и возврат зарезервирован вместе с
+  // подтверждением оплаты. Здесь только доводим его до провайдера, повтор уведомления продолжит
+  // тот же возврат. Старые продажи без доступа сами по себе возврат не запускают.
   async function refundClosedSale(payment: Payment) {
-    if (
-      payment.status !== 'succeeded' ||
-      payment.accessId ||
-      !payment.studentId ||
-      payment.refundStatus === 'canceled' ||
-      (await paymentTargetOpen(db, payment))
-    )
+    if (payment.status !== 'succeeded' || payment.accessId || payment.refundStatus !== 'pending')
       return payment
-    effects.log('Продажи курсов: материал закрыли во время оплаты, оформляем возврат')
     const result = await refund(payment.siteId, payment.id)
     return result.kind === 'ready' ? result.payment : payment
   }
@@ -135,7 +130,9 @@ export function learnPaymentsService(db: Db, provider: PaymentProvider, effects:
     try {
       const remote = await provider.getPayment(payment.providerPaymentId)
       if (!matchesRemote(payment, remote)) return undefined
-      const current = (await settle(payment, { remote })) ?? payment
+      const applied = (await apply(payment, { remote })) ?? payment
+      // Сбой возврата не должен вернуть ученику страницу уже проведённой оплаты.
+      const current = (await refundClosedSale(applied).catch(providerFailure)) ?? applied
       return current.status === 'canceled' ? undefined : current
     } catch (error) {
       if (!(error instanceof PaymentProviderError)) throw error

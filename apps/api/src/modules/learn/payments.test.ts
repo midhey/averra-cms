@@ -582,6 +582,41 @@ describe('Продажа доступа к материалам', () => {
     expect(templates).not.toContain('learn-access-paid')
   })
 
+  it('не повторяет отклонённый автовозврат и не возвращает старые продажи без доступа', async () => {
+    await offer()
+    const student = await login()
+    const productId = await product()
+    const created = await createPayment(productId, student.headers)
+    const removed = await request(
+      api.app,
+      `/api/sites/${api.demoSiteId}/learn/courses/practice/units/unit`,
+      'DELETE',
+      undefined,
+      owner.headers,
+    )
+    expect(removed.status).toBe(200)
+    vi.spyOn(fake.provider, 'createRefund').mockRejectedValueOnce(
+      new PaymentProviderError('rejected'),
+    )
+    fake.setPayment(created.remote, { status: 'succeeded', method: 'bank_card' })
+    expect((await notify('payment.succeeded', created.remote)).status).toBe(500)
+    expect(await saved(created.id)).toMatchObject({ status: 'succeeded', refundStatus: 'canceled' })
+    // Повтор уведомления не запускает новый возврат: решение за владельцем в «Продажах».
+    const refunds = vi.spyOn(fake.provider, 'createRefund')
+    refunds.mockClear()
+    await settle(created.remote)
+    expect(refunds).not.toHaveBeenCalled()
+
+    // Продажа прежней версии: оплачена, доступа нет, возврат не резервировался.
+    await api.db
+      .update(learnPayments)
+      .set({ refundStatus: null, refundId: null, refundRequestedAt: null })
+      .where(eq(learnPayments.id, created.id))
+    await settle(created.remote)
+    expect(refunds).not.toHaveBeenCalled()
+    expect((await saved(created.id)).status).toBe('succeeded')
+  })
+
   it('проверка возврата не создаёт новый, если провайдер отклонил прошлый', async () => {
     await offer()
     const student = await login()
