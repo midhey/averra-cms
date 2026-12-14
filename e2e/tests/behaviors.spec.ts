@@ -140,7 +140,7 @@ async function setUp(page: Page, siteId: string) {
     json: { title: 'Главная', content: { blocks } as never },
   })
   expect(saved.status, await saved.clone().text()).toBe(200)
-  expect((await pages[':slug'].publish.$post({ param: main })).status).toBe(200)
+  expect((await pages[':slug'].publish.$post({ json: {}, param: main })).status).toBe(200)
 }
 
 test('окно с формой: Esc, фон, фокус, отправка с успехом и ошибкой в окне — на 1440 и 375; без JS — переход', async ({

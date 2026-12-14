@@ -210,8 +210,12 @@ test('настроить шапку и меню, опубликовать — н
   })
   expect(promo.status).toBe(200)
   expect(
-    (await sites[':siteId'].pages[':slug'].publish.$post({ param: { ...param, slug: 'promo' } }))
-      .status,
+    (
+      await sites[':siteId'].pages[':slug'].publish.$post({
+        json: {},
+        param: { ...param, slug: 'promo' },
+      })
+    ).status,
   ).toBe(200)
 
   await page.goto('/header')
@@ -443,7 +447,9 @@ test('прозрачная шапка лежит на фото «Первого 
   })
   expect(saved.status).toBe(200)
   const pagePublish = sites[':siteId'].pages[':slug'].publish
-  expect((await pagePublish.$post({ param: { ...param, slug: 'foto' } })).status).toBe(200)
+  expect((await pagePublish.$post({ json: {}, param: { ...param, slug: 'foto' } })).status).toBe(
+    200,
+  )
 
   // Подсказка в админке называет страницу, где прозрачная шапка сработает
   await page.goto('/header')
@@ -651,7 +657,8 @@ test('«Минимум» с самой длинной кнопкой, телеф
   })
   expect(saved.status).toBe(200)
   expect(
-    (await sites[':siteId'].pages[':slug'].publish.$post({ param: { ...param, slug } })).status,
+    (await sites[':siteId'].pages[':slug'].publish.$post({ json: {}, param: { ...param, slug } }))
+      .status,
   ).toBe(200)
 
   // Самая длинная допустимая подпись: на 320 px строкой с логотипом и трубкой ей не уместиться
@@ -1010,7 +1017,8 @@ test('кнопка липкой шапки без меню (320–1024 px) и д
   })
   expect(saved.status).toBe(200)
   expect(
-    (await sites[':siteId'].pages[':slug'].publish.$post({ param: { ...param, slug } })).status,
+    (await sites[':siteId'].pages[':slug'].publish.$post({ json: {}, param: { ...param, slug } }))
+      .status,
   ).toBe(200)
 
   const label = 'Записаться на бесплатный замер и расчёт!'

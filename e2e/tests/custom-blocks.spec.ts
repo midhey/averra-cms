@@ -288,9 +288,9 @@ test('закрытое окно popover не открывается CSS блок
       })
     ).status,
   ).toBe(200)
-  expect((await sites[':siteId'].pages[':slug'].publish.$post({ param: pageParam })).status).toBe(
-    200,
-  )
+  expect(
+    (await sites[':siteId'].pages[':slug'].publish.$post({ json: {}, param: pageParam })).status,
+  ).toBe(200)
 
   const context = await browser.newContext({ locale: 'ru-RU' })
   const site = await context.newPage()

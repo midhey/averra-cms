@@ -17,7 +17,7 @@ async function createLead(siteId: string, fields: Record<string, string>) {
   }
   const page = sites[':siteId'].pages[':slug']
   expect((await page.$put({ param, json: { title: demoPageTitle, content } })).status).toBe(200)
-  expect((await page.publish.$post({ param })).status).toBe(200)
+  expect((await page.publish.$post({ json: {}, param })).status).toBe(200)
 
   const visitor = await request.newContext({
     extraHTTPHeaders: { 'x-forwarded-for': `10.40.${randomInt(256)}.${randomInt(1, 255)}` },

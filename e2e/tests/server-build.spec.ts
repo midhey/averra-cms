@@ -46,7 +46,9 @@ test('публикация собирает сайт в новую версию 
     json: { title: demoPageTitle, content: { blocks } },
   })
   expect(saved.status).toBe(200)
-  expect((await sites[':siteId'].pages[':slug'].publish.$post({ param })).status).toBe(200)
+  expect((await sites[':siteId'].pages[':slug'].publish.$post({ json: {}, param })).status).toBe(
+    200,
+  )
 
   await expect.poll(() => servedHtml(demoSite.id), { timeout: 60_000 }).toContain(title)
   expect(basename(await currentRelease())).not.toBe(before)

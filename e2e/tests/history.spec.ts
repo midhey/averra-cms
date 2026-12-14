@@ -26,7 +26,7 @@ async function publishTwiceViaApi(siteId: string) {
     const { pageTitle, hero } = version(n)
     const content = { blocks: [{ id: 'hero', type: 'hero' as const, props: { title: hero } }] }
     expect((await page.$put({ param, json: { title: pageTitle, content } })).status).toBe(200)
-    expect((await page.publish.$post({ param })).status).toBe(200)
+    expect((await page.publish.$post({ json: {}, param })).status).toBe(200)
   }
 }
 
