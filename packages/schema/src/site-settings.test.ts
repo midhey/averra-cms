@@ -459,6 +459,31 @@ describe('редиректы', () => {
     expect(findRedirect(settings.redirects, '/old%20page')).toBe('/new')
   })
 
+  it('путь запроса от Hono (раскодированный %5C) находит редирект с закодированной \\', () => {
+    const redirects = Redirects.parse([{ from: '/a%5Cb', to: '/new' }])
+    expect(redirects[0]?.from).toBe('/a%5Cb')
+    expect(findRedirect(redirects, '/a\\b')).toBe('/new')
+    expect(findRedirect(redirects, '/a%5cb')).toBe('/new')
+  })
+
+  it('лишний ключ в строке редиректа (его добавила более новая версия) убирается, строка остаётся', () => {
+    const invalid: string[] = []
+    const settings = readSiteSettings(
+      {
+        redirects: [
+          { from: '/a', to: '/x', status: 302 },
+          { from: '/b', to: '/y' },
+        ],
+      },
+      (field) => invalid.push(field),
+    )
+    expect(settings.redirects).toEqual([
+      { from: '/a', to: '/x' },
+      { from: '/b', to: '/y' },
+    ])
+    expect(invalid).toEqual([])
+  })
+
   it('непонятная строка таблицы в базе пропускается одна, остальные редиректы действуют', () => {
     const invalid: [string, number | undefined][] = []
     const settings = readSiteSettings(

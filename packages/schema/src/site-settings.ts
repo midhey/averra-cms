@@ -206,8 +206,11 @@ export const SITE_ROOT_FILES = [
  * начало строки запроса), а пробел или \ в базе не прошли бы проверку схемы при следующем чтении
  */
 const KEEP_ENCODED = /[\s\p{Cc}%;/?:@&=+$,#\\]/gu
-/** Пробел или управляющий символ, набранный как есть (так путь отдаёт Hono: /old page) */
-const RAW_SPACE = /[\s\p{Cc}]/gu
+/**
+ * Пробел, управляющий символ или обратная косая черта, набранные как есть: так путь отдаёт Hono
+ * (/old page, /a\b — decodeURI раскодирует %20 и %5C), а в базе они хранятся закодированными
+ */
+const RAW_UNSAFE = /[\s\p{Cc}\\]/gu
 /** % без двух шестнадцатеричных цифр за ним — это сам знак процента */
 const LONE_PERCENT = /%(?![0-9A-Fa-f]{2})/g
 
@@ -230,7 +233,7 @@ export function normalizeRedirectPath(path: string) {
         return run.toUpperCase()
       }
     })
-    .replace(RAW_SPACE, (char) => encodeURIComponent(char))
+    .replace(RAW_UNSAFE, (char) => encodeURIComponent(char))
   const trimmed = canonical.replace(/\/+$/, '')
   return trimmed === '' ? '/' : trimmed
 }
@@ -482,10 +485,8 @@ export function readSiteSettings(
     const badRows = new Set<number>()
     for (const issue of result.error.issues) {
       const [field, row] = issue.path
-      if (field === 'redirects' && typeof row === 'number' && Array.isArray(value.redirects)) {
-        badRows.add(row)
-        continue
-      }
+      // Лишний ключ (в том числе в строке редиректа: его добавила более новая версия) — убирается,
+      // а строка остаётся
       if (issue.code === 'unrecognized_keys') {
         const target = issue.path.reduce<unknown>(
           (node, key) => (node as Record<PropertyKey, unknown>)?.[key],
@@ -497,6 +498,10 @@ export function readSiteSettings(
             progressed = true
           }
         }
+        continue
+      }
+      if (field === 'redirects' && typeof row === 'number' && Array.isArray(value.redirects)) {
+        badRows.add(row)
         continue
       }
       if (typeof field === 'string' && field in value) {
