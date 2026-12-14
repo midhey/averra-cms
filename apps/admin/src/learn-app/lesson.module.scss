@@ -118,7 +118,7 @@
   padding: ui.rem(16) ui.rem(18) ui.rem(16) ui.rem(22);
   border-inline-start: ui.rem(6) solid var(--level-1);
   border-radius: ui.rem(4) var(--radius-card) var(--radius-card) ui.rem(4);
-  box-shadow: 0 ui.rem(3) 0 var(--color-border-subtle);
+  box-shadow: var(--paper-shadow);
 
   h2 {
     font-family: var(--font-sans);
