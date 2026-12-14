@@ -172,6 +172,11 @@ export function forgetCookies(cookies: string, hostname: string) {
 export type ConsentPorts = {
   readCookies: () => string
   writeCookie: (cookie: string) => void
+  /**
+   * Сказать другим открытым вкладкам сайта, что выбор поменялся: cookie общая, но сама по себе
+   * вкладке о перемене не сообщает. Они перечитают выбор (sync)
+   */
+  announce: () => void
   /** Вставить счётчики с этими номерами */
   loadAnalytics: (ids: { metrika: string; ga4: string }) => void
   /**
@@ -215,6 +220,7 @@ export function createConsent(config: ConsentConfig, ports: ConsentPorts) {
   function choose(next: ConsentChoice) {
     choice = next
     ports.writeCookie(choiceCookie(next, config.secure, services))
+    ports.announce()
     ports.closeSettings()
     ports.hideNotice()
     if (counting(next)) {
@@ -253,6 +259,30 @@ export function createConsent(config: ConsentConfig, ports: ConsentPorts) {
     openSettings: () => ports.openSettings(choice === 'analytics'),
     /** «Сохранить выбор» в окне настроек */
     saveSettings: (analytics: boolean) => choose(analytics ? 'analytics' : 'necessary'),
+    /**
+     * Выбор могли поменять в другой вкладке: cookie там уже записана. Отзыв согласия — стереть
+     * следы и перезагрузить страницу, если счётчики здесь уже работают (выгрузить их нельзя),
+     * согласие — включить счётчики. Сам выбор не пишет и другим вкладкам не сообщает
+     */
+    sync() {
+      const next = readChoice(ports.readCookies(), services)
+      if (next === choice) return
+      choice = next
+      if (counting(next)) {
+        load()
+      } else if (loaded) {
+        loaded = false
+        traces = false
+        ports.forgetAnalytics({ reload: true })
+        return
+      }
+      if (needsNotice(config.mode, next)) {
+        ports.showNotice()
+      } else {
+        ports.closeSettings()
+        ports.hideNotice()
+      }
+    },
   }
 }
 

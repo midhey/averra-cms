@@ -39,6 +39,7 @@ function fakePage(initialCookies = '') {
         const [name, value] = (pair ?? '').split('=')
         if (name) jar.set(name, value ?? '')
       },
+      announce: () => calls.push('announce'),
       loadAnalytics: (ids: { metrika: string; ga4: string }) => {
         calls.push('load')
         loaded.push(ids)
@@ -132,6 +133,7 @@ describe('режим согласия', () => {
     expect(page.calls).toEqual([
       'show',
       `cookie averra_consent=analytics.ym; Max-Age=${CONSENT_MAX_AGE}; Path=/; SameSite=Lax; Secure`,
+      'announce',
       'close settings',
       'hide',
       'load',
@@ -247,6 +249,51 @@ describe('режим согласия', () => {
     const page = fakePage('averra_consent=notice.ym')
     createConsent(config, page.ports).start()
     expect(page.calls).toEqual(['show'])
+  })
+})
+
+describe('выбор в другой вкладке', () => {
+  /** Другая вкладка записала свою cookie выбора: банка cookie общая */
+  const otherTab = (page: ReturnType<typeof fakePage>, value: string) => {
+    const consent = createConsent(config, page.ports)
+    return { consent, write: () => page.ports.writeCookie(`averra_consent=${value}`) }
+  }
+
+  it('отзыв согласия там — здесь стереть следы и перезагрузить, без новой записи и сообщения', () => {
+    const page = fakePage('averra_consent=analytics.ym')
+    const { consent, write } = otherTab(page, 'necessary')
+    consent.start()
+    expect(consent.loaded).toBe(true)
+    write()
+    page.calls.length = 0
+    consent.sync()
+    expect(page.calls).toEqual(['forget'])
+    expect(consent.choice).toBe('necessary')
+    expect(consent.loaded).toBe(false)
+    // Повторная сверка с тем же выбором ничего не делает
+    consent.sync()
+    expect(page.calls).toEqual(['forget'])
+  })
+
+  it('согласие там — здесь уведомление прячется и счётчик грузится', () => {
+    const page = fakePage()
+    const { consent, write } = otherTab(page, 'analytics.ym')
+    consent.start()
+    write()
+    page.calls.length = 0
+    consent.sync()
+    expect(page.calls).toEqual(['load', 'close settings', 'hide'])
+    expect(consent.choice).toBe('analytics')
+  })
+
+  it('отказ там до загрузки здесь — уведомление прячется, перезагружать нечего', () => {
+    const page = fakePage()
+    const { consent, write } = otherTab(page, 'necessary')
+    consent.start()
+    write()
+    page.calls.length = 0
+    consent.sync()
+    expect(page.calls).toEqual(['close settings', 'hide'])
   })
 })
 

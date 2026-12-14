@@ -12,6 +12,9 @@ import {
 // а фокус внутри держит своя ловушка. Глобального HTMLDialogElement там нет вовсе, поэтому окно
 // узнаём по тегу, а методы dialog проверяем перед вызовом
 
+/** Канал, по которому вкладки сайта сообщают друг другу о новом выборе */
+export const CONSENT_CHANNEL = 'averra_consent'
+
 /** Корень уведомления на странице: его ищет скрипт */
 export const CONSENT_ROOT_SELECTOR = '[data-cookie-consent]'
 
@@ -238,11 +241,16 @@ export function startCookieConsent(doc: Document = document) {
       })
     : null
 
+  // Другие вкладки сайта узнают о новом выборе сразу; в браузере без BroadcastChannel — когда
+  // вкладку снова откроют (visibilitychange ниже)
+  const channel =
+    typeof win.BroadcastChannel === 'function' ? new win.BroadcastChannel(CONSENT_CHANNEL) : null
   const ports: ConsentPorts = {
     readCookies: () => doc.cookie,
     writeCookie: (cookie) => {
       doc.cookie = cookie
     },
+    announce: () => channel?.postMessage('changed'),
     loadAnalytics: (ids) => loadAnalytics(doc, ids),
     forgetAnalytics: ({ reload }) => {
       for (const cookie of forgetCookies(doc.cookie, win.location.hostname)) doc.cookie = cookie
@@ -303,6 +311,14 @@ export function startCookieConsent(doc: Document = document) {
       })
     }
   }
+  // Уведомление убрали со страницы (её содержимое заменили) — сверять больше нечего
+  const sync = () => {
+    if (root.isConnected) consent.sync()
+  }
+  if (channel) channel.onmessage = sync
+  doc.addEventListener('visibilitychange', () => {
+    if (doc.visibilityState === 'visible') sync()
+  })
   consent.start()
   return consent
 }

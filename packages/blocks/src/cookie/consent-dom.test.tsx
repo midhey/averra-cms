@@ -3,7 +3,7 @@ import { type CookieLook, type CookieMode, CookieSettings } from '@averra/schema
 import { renderToStaticMarkup } from 'react-dom/server'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { CookieNotice, LegalFooter } from './CookieNotice'
-import { startCookieConsent } from './consent-dom'
+import { CONSENT_CHANNEL, startCookieConsent } from './consent-dom'
 import { cookieNoticeView } from './view'
 
 // Браузерная часть уведомления на настоящей разметке CookieNotice. Главное — старые браузеры
@@ -292,6 +292,32 @@ describe('старый браузер без <dialog> (iOS до 15.4)', () => {
     expect(localStorage.getItem('_ym_uid')).toBeNull()
     expect(sessionStorage.getItem('_ym98765432_lsid')).toBeNull()
     expect(localStorage.getItem('averra_draft')).toBe('чужое')
+    expect(reload).toHaveBeenCalledOnce()
+  })
+
+  it('отзыв согласия в другой вкладке: здесь следы стираются и страница перезагружается', async () => {
+    restore = withoutDialogApi()
+    const reload = vi.spyOn(window.location, 'reload').mockImplementation(() => {})
+    setCookie('averra_consent=analytics.ym; Path=/')
+    setCookie('_ym_uid=1700000000123; Path=/')
+    mount('bar')
+    expect(counters()).toEqual(['https://mc.yandex.ru/metrika/tag.js'])
+    // Другая вкладка: записала отказ и сообщила по каналу
+    setCookie('averra_consent=necessary; Path=/')
+    const other = new BroadcastChannel(CONSENT_CHANNEL)
+    other.postMessage('changed')
+    await vi.waitFor(() => expect(reload).toHaveBeenCalledOnce())
+    other.close()
+    expect(document.cookie).not.toContain('_ym_uid')
+  })
+
+  it('без сообщения: выбор другой вкладки сверяется, когда вкладку снова открыли', () => {
+    restore = withoutDialogApi()
+    const reload = vi.spyOn(window.location, 'reload').mockImplementation(() => {})
+    setCookie('averra_consent=analytics.ym; Path=/')
+    mount('bar')
+    setCookie('averra_consent=necessary; Path=/')
+    document.dispatchEvent(new Event('visibilitychange'))
     expect(reload).toHaveBeenCalledOnce()
   })
 
