@@ -105,16 +105,6 @@ export function learnPaymentRoutes(
         })
         if (result.kind === 'no_offer') return c.json(salesNotFound(), 404)
         if (result.kind === 'missing') return c.json(notFound('Товар недоступен'), 404)
-        if (result.kind === 'needs_confirmation')
-          return c.json(
-            {
-              error: {
-                code: 'payment_pending',
-                message: 'Статус предыдущей попытки оплаты уточняется. Обратитесь к автору курса',
-              },
-            },
-            409,
-          )
         const { id, status, confirmationUrl, returnUrl } = result.payment
         return c.json({ id, status, confirmationUrl, returnUrl }, 200)
       } catch (error) {

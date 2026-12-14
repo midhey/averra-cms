@@ -130,8 +130,14 @@ export function paymentState(db: Db, effects: PaymentEffects, provider: string) 
       const now = new Date()
       let mailQueued = false
       if (remote && payment.status === 'pending') {
-        const access =
+        const grant =
           remote.status === 'succeeded' ? await grantPaymentAccess(tx, payment, now) : undefined
+        // Материал закрыт: письмо об открытом доступе не шлём, ученику придёт письмо о возврате.
+        // Возврат резервируем в той же транзакции, чтобы его довёл любой следующий повтор.
+        const closed = grant === 'closed'
+        const access = closed ? undefined : grant
+        if (closed)
+          effects.log('Продажи курсов: материал закрыли во время оплаты, оформляем возврат')
         payment = await record(tx, payment, {
           providerPaymentId: remote.id,
           status: remote.status,
@@ -145,8 +151,14 @@ export function paymentState(db: Db, effects: PaymentEffects, provider: string) 
           paidAt: remote.status === 'succeeded' ? now : null,
           accessId: access?.accessId,
           accessExpiresBefore: access?.accessExpiresBefore,
+          ...(closed && {
+            refundId: crypto.randomUUID(),
+            refundRequestedAt: now,
+            refundStatus: 'pending' as const,
+            providerRefundId: null,
+          }),
         })
-        if (payment.status === 'succeeded' && refund?.status !== 'succeeded') {
+        if (payment.status === 'succeeded' && refund?.status !== 'succeeded' && !closed) {
           await queuePaymentMail(tx, effects, payment, now, access)
           mailQueued = true
         }

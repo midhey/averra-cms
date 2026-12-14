@@ -33,7 +33,8 @@ type Scope =
   | { type: 'course' }
   | { type: 'unit'; id: string }
   | { type: 'units'; ids: string[] }
-  | { type: 'lesson'; id: string; revision?: number | undefined }
+  // access: false — публикует тот, кто не меняет доступ: черновик доступа ждёт владельца.
+  | { type: 'lesson'; id: string; revision?: number | undefined; access?: boolean }
 
 const ok = { ok: true } as const
 const courseMissing = { status: 404, body: notFound('Курс не найден') } as const
@@ -153,14 +154,20 @@ async function publishLesson(
   unit: Unit,
   publishOrder: boolean,
   userId?: string,
+  applyAccess = true,
 ) {
   const position = publishOrder ? (lesson.draftPosition ?? lesson.position) : lesson.position
-  const access = draftLessonAccess(lesson)
+  const access = applyAccess ? draftLessonAccess(lesson) : lesson.access
+  const draftAccess = applyAccess ? null : lesson.draftAccess
   const changed =
     position !== lesson.position ||
     access !== lesson.access ||
     !isDeepStrictEqual(lesson.draft, lesson.published)
-  if (!changed && lesson.draftAccess === null && (!publishOrder || lesson.draftPosition === null))
+  if (
+    !changed &&
+    draftAccess === lesson.draftAccess &&
+    (!publishOrder || lesson.draftPosition === null)
+  )
     return false
 
   const version = lesson.version + Number(changed)
@@ -170,7 +177,7 @@ async function publishLesson(
       position,
       ...(publishOrder && { draftPosition: null }),
       access,
-      draftAccess: null,
+      draftAccess,
       published: lesson.draft,
       version,
     })
@@ -543,7 +550,7 @@ export function learnAuthoringRepo(db: Db) {
               issues,
             )
           // Порядок меняем сразу для всего списка, чтобы между публикациями двух уроков не было двух первых позиций.
-          await publishLesson(tx, lesson, unit, false, userId)
+          await publishLesson(tx, lesson, unit, false, userId, scope.access ?? true)
           return ok
         }
 
