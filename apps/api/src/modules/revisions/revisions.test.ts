@@ -38,7 +38,7 @@ function pageOf(sites: Sites, siteId: string, slug: string) {
     param,
     save: (title: string, content: PageContentInput = contentWith(title)) =>
       page.$put({ param, json: { title, content } }),
-    publish: () => page.publish.$post({ param }),
+    publish: () => page.publish.$post({ param, json: {} }),
     get: async () => {
       const res = await page.$get({ param })
       if (res.status !== 200) throw new Error(`Ожидали 200, пришёл ${res.status}`)

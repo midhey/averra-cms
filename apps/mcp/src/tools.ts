@@ -1042,7 +1042,7 @@ export function cmsTools(client: Api | undefined) {
     },
     publishPage: async ({ siteId, slug }: PageRef) => {
       const param = { siteId: await siteOf(siteId), slug }
-      return unwrap(() => page.publish.$post({ param }))
+      return unwrap(() => page.publish.$post({ param, json: {} }))
     },
   }
 }

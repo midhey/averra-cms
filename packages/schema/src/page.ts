@@ -235,6 +235,24 @@ export const NewPage = z.strictObject({
 })
 export type NewPage = z.infer<typeof NewPage>
 
+/**
+ * Версия черновика страницы — её updatedAt, как его отдал API. Редактор присылает её при
+ * сохранении и публикации, и API сверяет: черновик с тех пор не меняли (другая вкладка, коллега,
+ * токен MCP) и страницу не удалили. Без версии (MCP, скрипты) — запись как раньше, без сверки
+ */
+export const PageDraftVersion = z.iso.datetime({ offset: true })
+
+/** Сохранение черновика страницы */
+export const PageDraftSave = z.strictObject({
+  title: PageTitle,
+  content: PageContent,
+  updatedAt: PageDraftVersion.optional(),
+})
+export type PageDraftSave = z.infer<typeof PageDraftSave>
+
+/** Публикация страницы: версия черновика, который видел человек. Тело можно не присылать */
+export const PagePublish = z.strictObject({ updatedAt: PageDraftVersion.optional() })
+
 /** Содержимое новой страницы по шаблону. Проходит через схему, поэтому не разойдётся с ней */
 export function pageTemplateContent(template: PageTemplate): PageContent {
   const blocks = template === 'hero' ? [{ id: 'hero', type: 'hero', props: hero.example }] : []

@@ -150,7 +150,7 @@ describe('сайты и страницы', () => {
 
   it('публикует черновик, и он попадает в снимок сайта', async () => {
     const param = { siteId, slug: 'index' }
-    const published = await sites[':siteId'].pages[':slug'].publish.$post({ param })
+    const published = await sites[':siteId'].pages[':slug'].publish.$post({ param, json: {} })
     expect(published.status).toBe(200)
 
     const res = await sites[':siteId'].snapshot.$get({ param: { siteId } })

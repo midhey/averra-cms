@@ -6,9 +6,10 @@ import {
   NOT_FOUND_PAGE_SLUG,
   PAGE_LIST_DEFAULT,
   PageContent,
+  PageDraftSave,
   PageListQuery,
+  PagePublish,
   PageSlug,
-  PageTitle,
   pageTemplateContent,
   type SiteSeo,
   Uuid,
@@ -18,10 +19,10 @@ import { z } from 'zod'
 import { can } from '../../auth/access'
 import { type AuthEnv, notFound, requireSite } from '../../auth/middleware'
 import type { Db } from '../../db/client'
-import { conflict } from '../../errors'
+import { conflict, draftChanged } from '../../errors'
 import { errorForLog } from '../../log-error'
 import type { SitePublisher } from '../../publish/queue'
-import { validate, validationError } from '../../validate'
+import { optionalJsonBody, validate, validationError } from '../../validate'
 import { checkPageCustomBlocks, customBlocksConflict } from '../custom-blocks/service'
 import { headerRepo } from '../header/repo'
 import { leadsRepo } from '../leads/repo'
@@ -41,10 +42,10 @@ const SiteParams = z.object({ siteId: Uuid() })
 // Новую страницу создают только по PageSlug (POST и PUT на свободный адрес)
 const PageParams = SiteParams.extend({ slug: ExistingPageSlug })
 
-const SaveDraft = z.strictObject({
-  title: PageTitle,
-  content: PageContent,
-})
+/** Ответы 409 на сохранение и публикацию с версией черновика, которую видел редактор */
+const PAGE_CHANGED =
+  'Черновик страницы изменили в другом месте (другая вкладка, коллега или токен MCP), пока он был открыт'
+const PAGE_DELETED = 'Страницу удалили, пока она была открыта: сохранить её нельзя'
 
 // Вход проверил authenticate в app.ts. Здесь каждый маршрут сайта объявляет действие
 // через requireSite: он же отвечает 404 на чужой или несуществующий сайт
@@ -205,10 +206,10 @@ export function sitesRoutes({
         '/:siteId/pages/:slug',
         validate('param', PageParams),
         site('page.edit'),
-        validate('json', SaveDraft),
+        validate('json', PageDraftSave),
         async (c) => {
           const { siteId, slug } = c.req.valid('param')
-          const { title } = c.req.valid('json')
+          const { title, updatedAt } = c.req.valid('json')
           // Главная и 404 окном не бывают: админка у них раздела «Окно» не показывает, и снять
           // флажок там было бы нечем
           if (
@@ -234,6 +235,14 @@ export function sitesRoutes({
               conflict('Не все картинки на странице подходят: причина — у каждого поля', missing),
               409,
             )
+          }
+          // Редактор прислал версию черновика: правим только её и никогда не создаём страницу
+          // заново — её могли удалить, пока она была открыта
+          if (updatedAt !== undefined) {
+            const page = await repo.updateDraft(siteId, slug, title, content, updatedAt)
+            if (page) return c.json(page, 200)
+            const current = await repo.findPage(siteId, slug)
+            return c.json(draftChanged(current ? PAGE_CHANGED : PAGE_DELETED), 409)
           }
           const newSlug = PageSlug.safeParse(slug)
           if (can(c.var.siteRole, 'page.create') && newSlug.success) {
@@ -291,18 +300,27 @@ export function sitesRoutes({
         '/:siteId/pages/:slug/publish',
         validate('param', PageParams),
         site('page.publish'),
+        optionalJsonBody,
+        validate('json', PagePublish),
         async (c) => {
           const { siteId, slug } = c.req.valid('param')
+          // Версия черновика, который видел человек: без неё (MCP) публикуется текущий черновик
+          const { updatedAt } = c.req.valid('json')
           // Черновик проверили при сохранении, но определение своего блока с тех пор могли
           // опубликовать заново: данные, которые под него не подходят, на сайт не уходят
           const found = await repo.findPage(siteId, slug)
           if (!found) return c.json(notFound('Страница не найдена'), 404)
+          if (updatedAt !== undefined && found.updatedAt.getTime() !== Date.parse(updatedAt)) {
+            return c.json(draftChanged(PAGE_CHANGED), 409)
+          }
           const draft = PageContent.safeParse(found.draft)
           if (draft.success) {
             const custom = await checkPageCustomBlocks(db, siteId, draft.data)
             if (custom.issues.length > 0) return c.json(customBlocksConflict(custom.issues), 409)
           }
-          const page = await repo.publish(siteId, slug, c.var.actor)
+          // Версия сверяется ещё раз в самой публикации: черновик могли сохранить между запросами
+          const page = await repo.publish(siteId, slug, c.var.actor, updatedAt)
+          if (!page && updatedAt !== undefined) return c.json(draftChanged(PAGE_CHANGED), 409)
           if (!page) return c.json(notFound('Страница не найдена'), 404)
           await rebuild(siteId)
           return c.json(page)

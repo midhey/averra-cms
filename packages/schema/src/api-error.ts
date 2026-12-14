@@ -23,6 +23,13 @@ export const NO_SITE_ACCESS_CODE = 'no_site_access'
  */
 export const LOOK_LOCKED_CODE = 'look_locked'
 
+/**
+ * Код 409: черновик поменяли (другая вкладка, коллега, токен MCP) после того, как редактор его
+ * открыл, или страницу удалили. По нему админка предлагает загрузить свежую версию, а не пишет
+ * это про любой другой конфликт (картинка из медиатеки, ссылка в шапке). Общий для API и админки
+ */
+export const DRAFT_CHANGED_CODE = 'draft_changed'
+
 /** Ошибка API человеческим языком: что не так и в каком поле */
 export function describeApiError(status: number, body: unknown) {
   const parsed = ApiError.safeParse(body)

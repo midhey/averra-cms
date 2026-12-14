@@ -32,6 +32,7 @@ const published: EditorPage = {
   publishedTitle: demoPageTitle,
   published: demoPage,
   publishedAt: '2026-10-12T10:30:00.000Z',
+  updatedAt: '2026-10-12T10:30:00.000Z',
 }
 
 /**
@@ -121,6 +122,83 @@ describe('полоса редактора', () => {
     // Следующая правка снимает итог: дальше плашка говорит о черновике
     await user.type(screen.getByLabelText('Заголовок страницы'), '{Backspace}')
     expect(status().textContent).toBe('Есть несохранённые правки')
+  })
+
+  it('сохранение и публикация присылают версию черновика: публикация — из ответа сохранения', async () => {
+    const user = userEvent.setup()
+    const sent: { method: string; body: Record<string, unknown> }[] = []
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string, init?: RequestInit) => {
+        if (init?.method === 'PUT' || init?.method === 'POST') {
+          const body = JSON.parse(String(init.body))
+          sent.push({ method: init.method, body })
+          if (init.method === 'PUT') {
+            return Response.json({
+              ...published,
+              title: body.title,
+              draft: body.content,
+              updatedAt: '2026-10-13T08:00:00.000Z',
+            })
+          }
+          if (String(url).endsWith('/publish')) {
+            return Response.json({ ...published, updatedAt: '2026-10-13T08:00:00.000Z' })
+          }
+        }
+        return Response.json({ items: [], maxBytes: 1024 })
+      }),
+    )
+    await renderWithRouter(<Editor site={site} page={published} />)
+    await user.type(screen.getByLabelText('Заголовок страницы'), '!')
+    await user.click(screen.getByRole('button', { name: 'Опубликовать' }))
+    await vi.waitFor(() => expect(sent).toHaveLength(2))
+    expect(sent[0]?.body.updatedAt).toBe(published.updatedAt)
+    expect(sent[1]?.body).toEqual({ updatedAt: '2026-10-13T08:00:00.000Z' })
+  })
+
+  it('черновик поменяли в другом месте: 409 и «Загрузить свежую версию»', async () => {
+    const user = userEvent.setup()
+    const fresh = {
+      ...published,
+      title: 'Правка из другой вкладки',
+      updatedAt: '2026-10-14T09:00:00.000Z',
+    }
+    const puts: Record<string, unknown>[] = []
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string, init?: RequestInit) => {
+        if (init?.method === 'PUT') {
+          const body = JSON.parse(String(init.body))
+          puts.push(body)
+          if (body.updatedAt !== fresh.updatedAt) {
+            return Response.json(
+              {
+                error: { code: 'draft_changed', message: 'Черновик страницы изменили', issues: [] },
+              },
+              { status: 409 },
+            )
+          }
+          return Response.json({ ...fresh, title: body.title, draft: body.content })
+        }
+        if (String(url).endsWith('/pages/index')) return Response.json(fresh)
+        return Response.json({ items: [], maxBytes: 1024 })
+      }),
+    )
+    await renderWithRouter(<Editor site={site} page={published} />)
+    const title = screen.getByLabelText('Заголовок страницы') as HTMLInputElement
+    await user.type(title, '!')
+    await user.click(screen.getByRole('button', { name: 'Сохранить' }))
+    const reload = await screen.findByRole('button', { name: 'Загрузить свежую версию' })
+    expect(screen.getByText(/Черновик страницы изменили\. Загрузите свежую версию/)).toBeTruthy()
+
+    await user.click(reload)
+    await vi.waitFor(() => expect(title.value).toBe(fresh.title))
+    expect(screen.queryByRole('button', { name: 'Загрузить свежую версию' })).toBeNull()
+    // Следующее сохранение стоит уже на свежей версии
+    await user.type(title, '?')
+    await user.click(screen.getByRole('button', { name: 'Сохранить' }))
+    await vi.waitFor(() => expect(puts).toHaveLength(2))
+    expect(puts[1]?.updatedAt).toBe(fresh.updatedAt)
   })
 
   it('администратор сайта и редактор публикуют сами: «Опубликовать» есть', async () => {

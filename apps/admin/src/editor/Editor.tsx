@@ -1,6 +1,7 @@
 import {
   type CustomBlockDraft,
   customH1Types,
+  DRAFT_CHANGED_CODE,
   isLearnLandingType,
   MAIN_PAGE_SLUG,
   NOT_FOUND_PAGE_SLUG,
@@ -17,7 +18,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useBlocker } from '@tanstack/react-router'
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { api } from '../api'
-import { apiErrorText, apiRequestError, messageOf } from '../errors'
+import { ApiRequestError, apiRequestError, messageOf } from '../errors'
 import type { FieldProps, Widgets } from '../forms/SchemaForm'
 import { useDraftChrome } from '../header/use-draft-chrome'
 import { learnLandingQuery } from '../learn/learn-api'
@@ -75,6 +76,8 @@ export type EditorPage = {
   publishedTitle: string | null
   published: unknown
   publishedAt: string | null
+  /** Версия черновика: её сверяет API при сохранении и публикации */
+  updatedAt: string
 }
 
 /** Колонка редактора; на узком экране — вкладка */
@@ -133,6 +136,12 @@ export function Editor({ site, page, customBlocks = NO_CUSTOM_BLOCKS }: EditorPr
   )
   // Страница, какой её последний раз отдал API: по ней плашка говорит, опубликовано ли
   const [server, setServer] = useState<ServerPage>(() => serverPageOf(page))
+  // Версия черновика, на которой стоят правки. Сохранение и публикация присылают её, и API не даст
+  // молча затереть черновик, который поменяли в другой вкладке или через MCP. Ref, а не состояние:
+  // публикация после сохранения берёт версию из ответа сохранения в том же действии
+  const version = useRef(page.updatedAt)
+  // Черновик поменяли в другом месте: предлагаем загрузить свежий
+  const [stale, setStale] = useState(false)
   // Идёт возврат версии из истории: сохранять и публиковать в это время нельзя
   const [restoring, setRestoring] = useState(false)
   const [historyOpen, setHistoryOpen] = useState(false)
@@ -300,6 +309,15 @@ export function Editor({ site, page, customBlocks = NO_CUSTOM_BLOCKS }: EditorPr
     onSuccess: refreshPages,
   })
 
+  // Черновик поменяли в другом месте: свежая версия с сервера вместо правок на экране
+  const reload = useMutation({
+    mutationFn: async () => {
+      const res = await pageApi.$get({ param })
+      if (res.status !== 200) throw await apiRequestError(res)
+      return res.json()
+    },
+  })
+
   const shown = useQuery({
     ...revisionQuery(site.id, page.slug, shownRevision?.id ?? ''),
     enabled: shownRevision !== null,
@@ -357,17 +375,18 @@ export function Editor({ site, page, customBlocks = NO_CUSTOM_BLOCKS }: EditorPr
       return { ok: true, body: { title, content } }
     },
     saveRequest: async (body: { title: string; content: PageContent }) => {
-      const res = await pageApi.$put({ param, json: body })
-      if (res.status !== 200) throw new Error(await apiErrorText(res))
+      const res = await pageApi.$put({ param, json: { ...body, updatedAt: version.current } })
+      if (res.status !== 200) throw await apiRequestError(res)
       return res.json()
     },
     savedBody: (saved) => ({ title: saved.title, content: saved.draft }),
     publishRequest: async () => {
-      const res = await pageApi.publish.$post({ param })
-      if (res.status !== 200) throw new Error(await apiErrorText(res))
+      const res = await pageApi.publish.$post({ param, json: { updatedAt: version.current } })
+      if (res.status !== 200) throw await apiRequestError(res)
       return res.json()
     },
     onSaved: async (saved) => {
+      version.current = saved.updatedAt
       setSavedSnapshot(sentSnapshot.current)
       setServer(serverPageOf(saved))
       await refreshPages()
@@ -384,10 +403,61 @@ export function Editor({ site, page, customBlocks = NO_CUSTOM_BLOCKS }: EditorPr
     // savedNotice нет: итог сохранения — сама строка состояния («Сохранено · правки не
     // опубликованы» и подобное)
     publishedNotice: () => ({ tone: 'success', text: 'Опубликовано. Обнови сайт, чтобы увидеть' }),
+    onFailure: (error, action) => {
+      const changed = error instanceof ApiRequestError && error.code === DRAFT_CHANGED_CODE
+      setStale(changed)
+      if (!(error instanceof ApiRequestError)) return undefined
+      if (changed) {
+        return {
+          conflict: true,
+          notice: {
+            tone: 'danger',
+            text: `${error.message}. Загрузите свежую версию — правки на этом экране пропадут, нужное скопируйте заранее`,
+          },
+        }
+      }
+      // Ошибки у полей — списком под сообщением, как их прислал API
+      const lines = error.issues.map((issue) => `- ${issue.path}: ${issue.message}`)
+      const start = action === 'save' ? 'Не удалось сохранить' : 'Не удалось опубликовать'
+      return {
+        conflict: false,
+        notice: {
+          tone: 'danger',
+          text: [`${start}: API ответил ${error.status}: ${error.message}`, ...lines].join('\n'),
+        },
+      }
+    },
   })
-  const busy = draft.pending || restoring
+  const busy = draft.pending || restoring || reload.isPending
   const canSaveNow = dirty && canSave && !busy
   const canPublishNow = canSave && !busy && (dirty || draft.unpublished)
+
+  /** Редактор берёт черновик из ответа API, как при открытии страницы: правки экрана пропадают */
+  function adopt(next: EditorPage) {
+    setTitle(next.title)
+    setBlocks(next.draft.blocks)
+    setSeo(next.draft.seo ?? {})
+    setChrome(chromeOf(next.draft))
+    setSavedSnapshot(
+      snapshotOf(next.title, next.draft.blocks, next.draft.seo ?? {}, chromeOf(next.draft)),
+    )
+    setServer(serverPageOf(next))
+    setSelectedId(next.draft.blocks[0]?.id ?? null)
+    setPreviewContent(next.draft)
+    setShownRevision(null)
+    version.current = next.updatedAt
+    setStale(false)
+  }
+
+  async function loadFresh() {
+    try {
+      adopt(await reload.mutateAsync())
+      await refreshPages()
+      draft.notify({ tone: 'success', text: 'Загружена свежая версия черновика' })
+    } catch (error) {
+      draft.notify({ tone: 'danger', text: `Не удалось загрузить: ${messageOf(error)}` })
+    }
+  }
 
   async function restore(revision: HistoryRevision) {
     if (
@@ -404,24 +474,7 @@ export function Editor({ site, page, customBlocks = NO_CUSTOM_BLOCKS }: EditorPr
     setRestoring(true)
     draft.clear()
     try {
-      const restored = await restoreRevision.mutateAsync(revision.id)
-      // Редактор берёт черновик из ответа API, как при открытии страницы
-      setTitle(restored.title)
-      setBlocks(restored.draft.blocks)
-      setSeo(restored.draft.seo ?? {})
-      setChrome(chromeOf(restored.draft))
-      setSavedSnapshot(
-        snapshotOf(
-          restored.title,
-          restored.draft.blocks,
-          restored.draft.seo ?? {},
-          chromeOf(restored.draft),
-        ),
-      )
-      setServer(serverPageOf(restored))
-      setSelectedId(restored.draft.blocks[0]?.id ?? null)
-      setPreviewContent(restored.draft)
-      setShownRevision(null)
+      adopt(await restoreRevision.mutateAsync(revision.id))
       draft.notify({ tone: 'success', text: restoredMessage(revision, canPublish(site.access)) })
     } catch (error) {
       draft.notify({ tone: 'danger', text: messageOf(error) })
@@ -650,6 +703,13 @@ export function Editor({ site, page, customBlocks = NO_CUSTOM_BLOCKS }: EditorPr
           {notice?.tone === 'danger' && (
             <InlineAlert tone="danger" title="Не получилось">
               {notice.text}
+              {stale && (
+                <div className={styles.alertAction}>
+                  <Button size="small" loading={reload.isPending} onClick={() => void loadFresh()}>
+                    Загрузить свежую версию
+                  </Button>
+                </div>
+              )}
             </InlineAlert>
           )}
         </div>
