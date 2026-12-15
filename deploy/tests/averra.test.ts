@@ -3024,6 +3024,48 @@ describe('внешняя база (install.sh --external-db)', () => {
     expect(srv.run(['restore-dump', '--dismiss']).status).toBe(1)
   })
 
+  it('--dismiss после подмены медиатеки удаляет прежнюю: следующее восстановление не упирается в неё', () => {
+    const srv = server({ external: true })
+    expect(srv.run(['backup']).status).toBe(0)
+    const [name] = srv.backups()
+    writeFileSync(join(srv.fake, 'db-ext'), '17\n')
+    writeFileSync(join(srv.fake, 'data', 'media', 'site', 'after-backup.jpg'), 'новая')
+    const run = srv.run(['restore', name ?? '', '--yes'], { killSelfOn: 'find /data/sites' })
+    expect(run.status).not.toBe(0)
+    expect(srv.state('restore-last.json')).toMatchObject({ dbRestored: true })
+
+    const dismiss = srv.run(['restore-dump', '--dismiss'])
+    expect(dismiss.status, dismiss.output).toBe(0)
+    expect(dismiss.stdout).toContain('Прежняя медиатека удалена')
+    // База и картинки — из бэкапа, прежних картинок и служебного списка имён нет
+    expect(srv.migrations('ext')).toBe('15')
+    expect(srv.media()).toEqual(['site/original.jpg'])
+    expect(srv.state('restore-last.json')).toMatchObject({ result: 'failed', mediaDump: null })
+    expect(srv.run(['restore', name ?? '', '--yes']).status).toBe(0)
+  })
+
+  it('--dismiss после оборванной подмены медиатеки прежние картинки не трогает', () => {
+    const srv = server({ external: true })
+    expect(srv.run(['backup']).status).toBe(0)
+    const [name] = srv.backups()
+    writeFileSync(join(srv.fake, 'db-ext'), '17\n')
+    writeFileSync(join(srv.fake, 'data', 'media', 'site', 'after-backup.jpg'), 'новая')
+    const run = srv.run(['restore', name ?? '', '--yes'], { killSelfOn: 'find /data/sites' })
+    expect(run.status).not.toBe(0)
+    const [safety] = keptDumps(srv)
+    // Подмену оборвали на второй фазе: часть медиатеки бэкапа ещё во временной папке
+    const stage = join(srv.fake, 'data', 'media', '.averra-restore', 'media', 'late')
+    mkdirSync(stage, { recursive: true })
+    writeFileSync(join(stage, 'x.jpg'), 'x')
+
+    const dismiss = srv.run(['restore-dump', '--dismiss'])
+    expect(dismiss.status, dismiss.output).toBe(0)
+    expect(dismiss.stdout).toContain('Прежние картинки остались')
+    expect(dismiss.stdout).toMatch(new RegExp(String.raw`restore-dump \S+/backups/${safety} --yes`))
+    expect(srv.media()).toContain('.averra-before-restore/site/after-backup.jpg')
+    expect(srv.state('restore-last.json')).toMatchObject({ result: 'failed', mediaDump: safety })
+  })
+
   it('оборванное восстановление, а страховочного дампа уже нет — status не зовёт вернуть его', () => {
     const srv = server({ external: true })
     expect(srv.run(['backup']).status).toBe(0)

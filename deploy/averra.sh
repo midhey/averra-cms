@@ -1091,6 +1091,17 @@ unswap_media() {
   compose run --rm --no-deps -T --entrypoint sh api -c "$UNSWAP_MEDIA_SCRIPT" </dev/null
 }
 
+# Чем кончилась подмена медиатеки: none — прежней медиатеки рядом нет, done — подмена дошла до
+# конца (распакованную папку бэкапа она убирает последней), partial — оборвана. Том не прочитался —
+# unknown: тогда ничего не удаляем
+media_swap_state() {
+  local state
+  state="$(compose run --rm --no-deps -T --entrypoint sh api -c \
+    "if [ ! -e $MEDIA_BEFORE ]; then echo none; elif [ -e $MEDIA_STAGE ]; then echo partial; else echo done; fi" \
+    </dev/null 2>/dev/null | tail -n 1)" || true
+  case "$state" in none | done | partial) printf '%s\n' "$state" ;; *) echo unknown ;; esac
+}
+
 drop_media_before() {
   compose run --rm --no-deps -T --entrypoint sh api -c "rm -rf $MEDIA_BEFORE $MEDIA_RESTORED_NAMES" </dev/null
 }
@@ -1368,10 +1379,27 @@ restore_dismiss() {
   [[ "$RESTORE_KIND" == backup || "$RESTORE_KIND" == dump ]] || RESTORE_KIND=backup
   [[ -n "$RESTORE_SOURCE" ]] || RESTORE_SOURCE='неизвестно'
   [[ -n "$RESTORE_STARTED" ]] || RESTORE_STARTED="$(now_iso)"
+  # Подмена медиатеки дошла до конца, и база — из бэкапа: прежние картинки в $MEDIA_BEFORE к
+  # оставленным базе и медиатеке не относятся, и с ними следующее восстановление не запустится —
+  # удаляются. Подмена оборвана или база прежняя — не трогаем: в папке могут быть рабочие картинки
+  local media media_note=''
+  media="$(media_swap_state)"
+  if [[ "$media" == done && $db_restored == true ]]; then
+    if drop_media_before; then
+      RESTORE_MEDIA_DUMP=''
+      media_note=' Прежняя медиатека удалена: база и картинки — из бэкапа.'
+    else
+      media_note=" Прежнюю медиатеку удалить не вышло: она в томе медиатеки, папка $MEDIA_BEFORE — удалите её руками, иначе следующее восстановление не запустится."
+    fi
+  elif [[ "$media" != none ]]; then
+    media_note=" Прежние картинки остались в томе медиатеки, папка $MEDIA_BEFORE: подмена медиатеки не дошла до конца или база прежняя, и часть из них может быть рабочей."
+    [[ -z "$RESTORE_MEDIA_DUMP" ]] ||
+      media_note+=" Вернуть их вместе с базой: $AVERRA_DIR/averra.sh restore-dump $AVERRA_DIR/backups/$RESTORE_MEDIA_DUMP --yes."
+  fi
   restore_state failed "$db_restored" 'оборвалось; на сервере решено оставить базу как есть'
   write_kept_dumps
   compose up -d
-  say 'Оборванное восстановление закрыто: база оставлена как есть, API запущен. Страховочные дампы в папке backups удалятся вместе со старыми бэкапами'
+  say "Оборванное восстановление закрыто: база оставлена как есть, API запущен.$media_note Страховочные дампы в папке backups удалятся вместе со старыми бэкапами"
 }
 
 # Вернуть во внешнюю базу дамп-файл (страховочный дамп прерванного восстановления или отката):
