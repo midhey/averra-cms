@@ -1073,11 +1073,15 @@ swap_media() {
 
 # Вернуть прежнюю медиатеку на место (подмена не прошла или API не поднялся). В корне удаляется
 # только пришедшее из бэкапа (оно и так есть в архиве) — по списку имён; списка нет — не удаляется
-# ничего, и прежнее, не уместившись рядом, останется в .averra-before-restore (ненулевой код)
+# ничего, и прежнее, не уместившись рядом, останется в .averra-before-restore (ненулевой код).
+# Имя, которое ещё лежит в распакованной медиатеке, из бэкапа в корень не переехало: в корне под
+# ним — прежнее, не успевшее отойти (подмену оборвали на первой фазе, вернёт restore-dump)
 UNSWAP_MEDIA_SCRIPT='cd /data/media || exit 1
 if [ -d .averra-before-restore ]; then
   if [ -f .averra-restore-names ]; then
-    while IFS= read -r name; do [ -z "$name" ] || rm -rf "./$name" || exit 1; done <.averra-restore-names
+    while IFS= read -r name; do
+      [ -z "$name" ] || [ -e ".averra-restore/media/$name" ] || [ -L ".averra-restore/media/$name" ] || rm -rf "./$name" || exit 1
+    done <.averra-restore-names
   fi
   find .averra-before-restore -mindepth 1 -maxdepth 1 -exec mv -t . {} + && rmdir .averra-before-restore || exit 1
 fi
@@ -1085,6 +1089,17 @@ rm -rf .averra-restore .averra-restore-names'
 
 unswap_media() {
   compose run --rm --no-deps -T --entrypoint sh api -c "$UNSWAP_MEDIA_SCRIPT" </dev/null
+}
+
+# Чем кончилась подмена медиатеки: none — прежней медиатеки рядом нет, done — подмена дошла до
+# конца (распакованную папку бэкапа она убирает последней), partial — оборвана. Том не прочитался —
+# unknown: тогда ничего не удаляем
+media_swap_state() {
+  local state
+  state="$(compose run --rm --no-deps -T --entrypoint sh api -c \
+    "if [ ! -e $MEDIA_BEFORE ]; then echo none; elif [ -e $MEDIA_STAGE ]; then echo partial; else echo done; fi" \
+    </dev/null 2>/dev/null | tail -n 1)" || true
+  case "$state" in none | done | partial) printf '%s\n' "$state" ;; *) echo unknown ;; esac
 }
 
 drop_media_before() {
@@ -1096,6 +1111,13 @@ drop_media_before() {
 clear_sites() {
   compose run --rm --no-deps -T --entrypoint sh api -c 'find /data/sites -mindepth 1 -maxdepth 1 -exec rm -rf {} +' </dev/null ||
     true
+}
+
+# Запуск сервисов на прежних базе и медиатеке после отката восстановления. Не поднялись — откат
+# всё равно доходит до сообщения, что где лежит: с set -e выход случился бы раньше него
+up_after_rollback() {
+  compose up -d ||
+    say "Сервисы не запустились (сообщение выше): запустите их руками — docker compose --project-directory $AVERRA_DIR up -d"
 }
 
 download_backup() {
@@ -1173,25 +1195,26 @@ cmd_restore() {
     fi
     undo_restore_database averra_before_restore "$failed" ||
       fail "медиатека не подменилась (прежняя на месте), и прежнюю базу вернуть не вышло: на сервере базы $failed (или averra) и averra_before_restore, разберитесь руками"
-    compose up -d
+    up_after_rollback
     fail "медиатека не подменилась — прежние база и медиатека на месте. Восстановленная база — $failed, она удалится со старыми бэкапами (BACKUP_KEEP дней)"
   fi
   step 'Очищаю собранные сайты: API соберёт их заново из восстановленных базы и медиатеки'
   clear_sites
   # Сайт на домене сайта — сайт установки из восстановленной базы: ссылку main на него ставит
   # API при старте, Caddy отдаёт main/current. Править .env не нужно, даже если id у сайта другой
-  compose up -d
-  if ! wait_ready; then
+  # Не запустились сервисы (compose up -d) — тот же откат, что и у неподнявшегося API: иначе
+  # set -e оборвал бы скрипт с остановленным API и прежней медиатекой в $MEDIA_BEFORE
+  if ! compose up -d || ! wait_ready; then
     # undo_restore_database сначала останавливает API: медиатека и сайты возвращаются без него
     undo_restore_database averra_before_restore "$failed" ||
       fail "API не поднялся, и прежнюю базу вернуть не вышло: на сервере базы $failed (или averra) и averra_before_restore, разберитесь руками. Прежние картинки — в томе медиатеки, папка $MEDIA_BEFORE"
     if ! unswap_media; then
-      compose up -d
+      up_after_rollback
       fail "API не поднялся на восстановленной базе. Прежняя база на месте, а прежнюю медиатеку вернуть не вышло: она в томе медиатеки, папка $MEDIA_BEFORE — верните руками. Неподнявшаяся база — $failed"
     fi
     # Неподнявшийся API мог успеть собрать сайты из восстановленной базы: прежний соберёт свои
     clear_sites
-    compose up -d
+    up_after_rollback
     fail "API не поднялся на восстановленной базе — прежние база и медиатека на месте. Неподнявшаяся база — $failed: в ней данные бэкапа, она удалится со старыми бэкапами (BACKUP_KEEP дней)"
   fi
   # Восстановление на месте человек подтвердил: всё после бэкапа ему не нужно
@@ -1211,22 +1234,37 @@ RESTORE_KIND=''
 RESTORE_SOURCE=''
 RESTORE_STARTED=''
 RESTORE_SAFETY=''
+# Страховочный дамп того же времени, что и прежняя медиатека в $MEDIA_BEFORE (mediaDump в итоге):
+# restore-dump этого файла возвращает и её. Переходит от оборванного restore-dump к следующему,
+# пока прежняя медиатека не вернулась: повтор той же команды её не потеряет
+RESTORE_MEDIA_DUMP=''
 
 restore_begin() {
   RESTORE_KIND="$1"
   RESTORE_SOURCE="${2:0:200}"
   RESTORE_STARTED="$(now_iso)"
   RESTORE_SAFETY=''
+  RESTORE_MEDIA_DUMP=''
+}
+
+# Какой дамп идёт в паре с прежней медиатекой — по итогу прошлого восстановления. Итог от версии
+# без mediaDump: у восстановления бэкапа это его страховочный дамп
+restore_media_dump_of() {
+  if [[ "$1" == *'"mediaDump"'* ]]; then
+    json_field "$1" mediaDump
+  elif [[ "$(json_field "$1" kind)" == backup ]]; then
+    json_field "$1" safetyDump
+  fi
 }
 
 restore_state() {
   # restore_state <in-progress|ok|failed> <база заменена: true|false> [<причина>]
   local finished='null'
   [[ "$1" == in-progress ]] || finished="$(json_str "$(now_iso)")"
-  write_state restore-last.json "$(printf '{"kind":%s,"source":%s,"startedAt":%s,"finishedAt":%s,"result":%s,"dbRestored":%s,"safetyDump":%s,"error":%s}' \
+  write_state restore-last.json "$(printf '{"kind":%s,"source":%s,"startedAt":%s,"finishedAt":%s,"result":%s,"dbRestored":%s,"safetyDump":%s,"mediaDump":%s,"error":%s}' \
     "$(json_str "$RESTORE_KIND")" "$(json_str "$RESTORE_SOURCE")" "$(json_str "$RESTORE_STARTED")" \
     "$finished" "$(json_str "$1")" "$2" "$(json_or_null "${RESTORE_SAFETY##*/}")" \
-    "$(json_or_null "${3:-}")")" || true
+    "$(json_or_null "${RESTORE_MEDIA_DUMP##*/}")" "$(json_or_null "${3:-}")")" || true
 }
 
 # restore_fail <база заменена> <причина для состояния> <сообщение человеку>
@@ -1264,6 +1302,7 @@ restore_external() {
       'страховочный дамп текущей базы не снялся (база не ответила?): ничего не менялось'
   fi
   RESTORE_SAFETY="$safety"
+  RESTORE_MEDIA_DUMP="$safety"
   restore_state in-progress false
   say "Страховочный дамп текущей базы: $safety"
   say "Восстановление идёт одной транзакцией: оборвётся — база останется прежней. Вернуть прежнюю базу из страховочного дампа: $AVERRA_DIR/averra.sh restore-dump $safety --yes, потом docker compose --project-directory $AVERRA_DIR up -d"
@@ -1289,25 +1328,25 @@ restore_external() {
     load_dump "$safety" ||
       restore_fail true 'медиатека не подменилась (прежняя на месте), а прежнюю базу вернуть не вышло: она в страховочном дампе, API остановлен' \
         "медиатека не подменилась (прежняя на месте), и прежнюю базу вернуть не вышло: база — из бэкапа $name, прежняя — в страховочном дампе $safety (averra.sh restore-dump $safety). API остановлен"
-    compose up -d
+    up_after_rollback
     restore_fail false 'медиатека не подменилась — прежние база и медиатека на месте' \
       "медиатека не подменилась — прежние база и медиатека на месте. Страховочный дамп: $safety (удалится со старыми бэкапами)"
   fi
   step 'Очищаю собранные сайты: API соберёт их заново из восстановленных базы и медиатеки'
   clear_sites
-  compose up -d
-  if ! wait_ready; then
+  # Не запустились сервисы — тот же откат, что и у неподнявшегося API
+  if ! compose up -d || ! wait_ready; then
     compose stop api || true
     load_dump "$safety" ||
       restore_fail true 'API не поднялся на восстановленной базе, а прежнюю базу вернуть не вышло: она в страховочном дампе, API остановлен' \
         "API не поднялся, и прежнюю базу вернуть не вышло: база — из бэкапа $name, прежняя — в страховочном дампе $safety (averra.sh restore-dump $safety). Прежние картинки — в томе медиатеки, папка $MEDIA_BEFORE"
     if ! unswap_media; then
-      compose up -d
+      up_after_rollback
       restore_fail false 'API не поднялся на восстановленной базе: база прежняя, а прежнюю медиатеку вернуть не вышло — нужен человек на сервере' \
         "API не поднялся на восстановленной базе. Прежняя база на месте, а прежнюю медиатеку вернуть не вышло: она в томе медиатеки, папка $MEDIA_BEFORE — верните руками"
     fi
     clear_sites
-    compose up -d
+    up_after_rollback
     restore_fail false 'API не поднялся на восстановленной базе — прежние база и медиатека на месте' \
       "API не поднялся на восстановленной базе — прежние база и медиатека на месте. Страховочный дамп: $safety (удалится со старыми бэкапами)"
   fi
@@ -1316,6 +1355,7 @@ restore_external() {
   rm -f "$safety"
   write_kept_dumps
   RESTORE_SAFETY=''
+  RESTORE_MEDIA_DUMP=''
   restore_state ok true
   say "Готово: восстановлено из $name. Опубликованные сайты собираются заново из восстановленных базы и медиатеки — итог сборки на экране сайта в админке"
 }
@@ -1334,19 +1374,40 @@ restore_dismiss() {
   RESTORE_SOURCE="$(json_field "$restore" source)"
   RESTORE_STARTED="$(json_field "$restore" startedAt)"
   RESTORE_SAFETY=''
+  # Прежняя медиатека остаётся в $MEDIA_BEFORE: restore-dump её дампа вернёт и её
+  RESTORE_MEDIA_DUMP="$(restore_media_dump_of "$restore")"
   [[ "$RESTORE_KIND" == backup || "$RESTORE_KIND" == dump ]] || RESTORE_KIND=backup
   [[ -n "$RESTORE_SOURCE" ]] || RESTORE_SOURCE='неизвестно'
   [[ -n "$RESTORE_STARTED" ]] || RESTORE_STARTED="$(now_iso)"
+  # Подмена медиатеки дошла до конца, и база — из бэкапа: прежние картинки в $MEDIA_BEFORE к
+  # оставленным базе и медиатеке не относятся, и с ними следующее восстановление не запустится —
+  # удаляются. Подмена оборвана или база прежняя — не трогаем: в папке могут быть рабочие картинки
+  local media media_note=''
+  media="$(media_swap_state)"
+  if [[ "$media" == done && $db_restored == true ]]; then
+    if drop_media_before; then
+      RESTORE_MEDIA_DUMP=''
+      media_note=' Прежняя медиатека удалена: база и картинки — из бэкапа.'
+    else
+      media_note=" Прежнюю медиатеку удалить не вышло: она в томе медиатеки, папка $MEDIA_BEFORE — удалите её руками, иначе следующее восстановление не запустится."
+    fi
+  elif [[ "$media" != none ]]; then
+    media_note=" Прежние картинки остались в томе медиатеки, папка $MEDIA_BEFORE: подмена медиатеки не дошла до конца или база прежняя, и часть из них может быть рабочей."
+    [[ -z "$RESTORE_MEDIA_DUMP" ]] ||
+      media_note+=" Вернуть их вместе с базой: $AVERRA_DIR/averra.sh restore-dump $AVERRA_DIR/backups/$RESTORE_MEDIA_DUMP --yes."
+  fi
   restore_state failed "$db_restored" 'оборвалось; на сервере решено оставить базу как есть'
   write_kept_dumps
   compose up -d
-  say 'Оборванное восстановление закрыто: база оставлена как есть, API запущен. Страховочные дампы в папке backups удалятся вместе со старыми бэкапами'
+  say "Оборванное восстановление закрыто: база оставлена как есть, API запущен.$media_note Страховочные дампы в папке backups удалятся вместе со старыми бэкапами"
 }
 
 # Вернуть во внешнюю базу дамп-файл (страховочный дамп прерванного восстановления или отката):
-# тоже со своим страховочным дампом и одной транзакцией. Только база: медиатека не меняется
+# тоже со своим страховочным дампом и одной транзакцией. Медиатека меняется, только если дамп —
+# страховочный дамп оборванного восстановления: оно могло успеть подменить медиатеку, и прежняя
+# (того же времени, что и дамп) возвращается из $MEDIA_BEFORE вместе с базой
 cmd_restore_dump() {
-  local file='' yes=0 answer safety dismiss=0
+  local file='' yes=0 answer safety dismiss=0 previous media_back=0
   while [[ $# -gt 0 ]]; do
     case "$1" in
       --yes | -y) yes=1; shift ;;
@@ -1371,7 +1432,13 @@ cmd_restore_dump() {
     read -r -p "База заменится содержимым $file. Продолжить? [да/нет] " answer
     [[ "$answer" == 'да' ]] || fail 'отменено'
   fi
+  # Итог прошлого восстановления читается до restore_begin: тот перепишет его своим
+  previous="$(cat "$STATE_DIR/restore-last.json" 2>/dev/null || true)"
   restore_begin dump "$(basename -- "$file")"
+  if [[ "$(restore_media_dump_of "$previous")" == "$(basename -- "$file")" ]]; then
+    media_back=1
+    RESTORE_MEDIA_DUMP="$(basename -- "$file")"
+  fi
   step 'Проверяю дамп во временном контейнере PostgreSQL'
   verify_dump "$file" '' '' ||
     restore_fail false 'дамп не восстановился во временный контейнер: база не тронута' \
@@ -1395,10 +1462,25 @@ cmd_restore_dump() {
       "дамп не загрузился — транзакция откатилась, база прежняя. Страховочный дамп: $safety"
   fi
   restore_state in-progress true
-  compose up -d
-  wait_ready ||
+  if [[ $media_back -eq 1 ]]; then
+    # API остановлен: медиатека и сайты возвращаются без него. Подмены не было — unswap_media
+    # только уберёт распакованную медиатеку бэкапа
+    step 'Возвращаю прежнюю медиатеку (оборванное восстановление могло её подменить)'
+    if ! unswap_media; then
+      up_after_rollback
+      restore_fail true 'база возвращена из страховочного дампа, а прежнюю медиатеку вернуть не вышло — нужен человек на сервере' \
+        "база возвращена из $file, а прежнюю медиатеку вернуть не вышло: она в томе медиатеки, папка $MEDIA_BEFORE — верните её содержимое в /data/media руками"
+    fi
+    # Прежняя медиатека на месте: оборвётся дальше — повтор команды её уже не трогает
+    RESTORE_MEDIA_DUMP=''
+    restore_state in-progress true
+    # Сайты могли собраться из базы и медиатеки бэкапа: API соберёт их заново из прежних
+    clear_sites
+  fi
+  if ! compose up -d || ! wait_ready; then
     restore_fail true 'база заменена дампом, но API не поднялся: прежняя база — в страховочном дампе' \
       "база заменена дампом $file, но API не поднялся. Прежняя база — в страховочном дампе $safety. Лог: docker compose --project-directory $AVERRA_DIR logs api"
+  fi
   # Медиатека бэкапа, распакованная прерванным восстановлением, больше не нужна
   drop_media_stage
   rm -f "$safety"

@@ -35,6 +35,11 @@ export type PublishQueueDeps = {
   build: SiteBuild
   log: (message: string) => void
   now?: () => Date
+  /**
+   * Как часто, мс, смотреть в журнал за ждущими сборками, которые завела команда сервера вне
+   * процесса API (импорт шаблона). Не задано — не смотреть (тесты)
+   */
+  pollMs?: number
 }
 
 /**
@@ -43,9 +48,16 @@ export type PublishQueueDeps = {
  * сайт собирается, заводит ещё одну сборку после текущей (опубликованное читается в начале
  * сборки, и новая правка в текущую могла не попасть); публикация, пока сборка ждёт, новой не
  * заводит. Очередь живёт в процессе API: API на установке один, а журнал сборок — в базе
- * (buildsRepo), он переживает перезапуск (recover)
+ * (buildsRepo), он переживает перезапуск (recover). Команды сервера сами не собирают: они заводят
+ * ждущую сборку в журнале, и очередь API берёт её, заглядывая в журнал раз в pollMs
  */
-export function createPublishQueue({ db, build, log, now = () => new Date() }: PublishQueueDeps) {
+export function createPublishQueue({
+  db,
+  build,
+  log,
+  now = () => new Date(),
+  pollMs,
+}: PublishQueueDeps) {
   const repo = buildsRepo(db)
   // Сайты, которые ждут сборки, по порядку и без повторов
   const waiting: string[] = []
@@ -58,6 +70,8 @@ export function createPublishQueue({ db, build, log, now = () => new Date() }: P
   // (10 секунд до SIGKILL) нельзя. Прерванная остаётся в журнале «идёт» и при следующем старте
   // помечается прерванной и собирается заново (recover)
   const aborter = new AbortController()
+  let poller: ReturnType<typeof setInterval> | undefined
+  let polling = false
 
   function kick() {
     if (loop || stopped || waiting.length === 0) return
@@ -116,11 +130,32 @@ export function createPublishQueue({ db, build, log, now = () => new Date() }: P
     }
   }
 
+  function enqueue(siteId: string) {
+    if (!waiting.includes(siteId)) waiting.push(siteId)
+    kick()
+  }
+
   async function request(siteId: string) {
     if (stopped) return
     await repo.request(siteId, now())
-    if (!waiting.includes(siteId)) waiting.push(siteId)
-    kick()
+    enqueue(siteId)
+  }
+
+  /**
+   * Ждущие сборки из журнала, о которых процесс не знает (их завела команда сервера), — в
+   * очередь. Сайт, который уже ждёт или собирается, второй раз не встаёт: идущую сборку сменит
+   * ждущая, её возьмёт runOne после текущей
+   */
+  async function pickUp() {
+    if (stopped || polling) return
+    polling = true
+    try {
+      for (const siteId of await repo.queuedSites()) enqueue(siteId)
+    } catch (error) {
+      log(`Не удалось проверить журнал сборок: ${String(errorForLog(error))}`)
+    } finally {
+      polling = false
+    }
   }
 
   /**
@@ -142,6 +177,8 @@ export function createPublishQueue({ db, build, log, now = () => new Date() }: P
     for (const siteId of [...sites, ...ensure.filter((id) => !sites.includes(id))]) {
       await request(siteId)
     }
+    // Сборщик ходит в API, поэтому журнал смотрится только с этой минуты: сервер уже слушает порт
+    if (pollMs && !poller && !stopped) poller = setInterval(() => void pickUp(), pollMs)
   }
 
   return {
@@ -158,6 +195,7 @@ export function createPublishQueue({ db, build, log, now = () => new Date() }: P
      */
     async stop() {
       stopped = true
+      clearInterval(poller)
       aborter.abort()
       while (loop) await loop
     },

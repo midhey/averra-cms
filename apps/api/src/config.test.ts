@@ -68,6 +68,13 @@ describe('конфиг', () => {
     expect(site({ ...prodEnv, SITE_NAME: 'я'.repeat(100) }).name).toBe('я'.repeat(80))
   })
 
+  it('предел памяти сборщика: из .env через compose, пустая строка — значение по умолчанию', () => {
+    // compose.yaml передаёт ${PUBLISH_MAX_MEMORY_MB:-}: у установок без строки в .env — пусто
+    expect(parseConfig({ PUBLISH_MAX_MEMORY_MB: '' }, dev).data?.PUBLISH_MAX_MEMORY_MB).toBe(768)
+    expect(parseConfig({ PUBLISH_MAX_MEMORY_MB: '448' }, dev).data?.PUBLISH_MAX_MEMORY_MB).toBe(448)
+    expect(issuePaths({ PUBLISH_MAX_MEMORY_MB: '64' })).toEqual(['PUBLISH_MAX_MEMORY_MB'])
+  })
+
   it('адрес API по умолчанию следует за PORT', () => {
     expect(parseConfig({ PORT: '4100' }, dev).data?.API_URL).toBe('http://localhost:4100')
   })

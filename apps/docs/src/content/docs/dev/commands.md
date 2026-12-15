@@ -69,8 +69,8 @@ sidebar:
 | `averra.sh backups` | сервер | список бэкапов |
 | `averra.sh verify <бэкап>` | сервер | проверить бэкап ещё раз |
 | `averra.sh restore [--from-s3] <бэкап> [--yes]` | сервер | восстановить |
-| `averra.sh restore-dump <файл.dump> [--yes]` | сервер | внешняя база: вернуть страховочный дамп прерванного восстановления или отката — [Бэкапы](/averra-cms/install/backups/#внешняя-база) |
-| `averra.sh restore-dump --dismiss` | сервер | внешняя база: оборванное восстановление — оставить базу как есть, поднять API и закрыть итог |
+| `averra.sh restore-dump <файл.dump> [--yes]` | сервер | внешняя база: вернуть страховочный дамп прерванного восстановления (вместе с прежней медиатекой) или отката — [Бэкапы](/averra-cms/install/backups/#внешняя-база) |
+| `averra.sh restore-dump --dismiss` | сервер | внешняя база: оборванное восстановление — оставить базу как есть, поднять API и закрыть итог; прежняя медиатека удаляется, если подмена дошла до конца |
 | `averra.sh update --version X [--yes]` | сервер | обновить с откатом — [Обновления](/averra-cms/install/updates/) |
 | `averra.sh status [--json]` | сервер | состояние установки |
 | `averra.sh check-update` | сервер | есть ли новая версия: итог — в «Состоянии» ([Обновления](/averra-cms/install/updates/#обновить-из-админки)) |
@@ -107,7 +107,7 @@ pnpm e2e --headed               # с окном браузера
 | Команда | На сервере | Что делает |
 |---|---|---|
 | `pnpm site:template --out <файл.zip>` | `node dist/server/site-template.js --out <файл.zip>` | ZIP с контентом и оформлением без данных установки; существующий файл не заменяет |
-| `pnpm site:import-template --file <файл.zip>` | `node dist/server/site-import-template.js --file <файл.zip>` | импорт только на пустой сайт; `--file -` — stdin; при `PUBLISH_DIR` собирает сайт через работающий API |
+| `pnpm site:import-template --file <файл.zip>` | `node dist/server/site-import-template.js --file <файл.zip>` | импорт только на пустой сайт; `--file -` — stdin; при `PUBLISH_DIR` ставит сборку в очередь работающего API и ждёт её итог |
 
 Новая установка: `deploy/install.sh --template <архив>` вместе с обычными флагами.
 Формат, ограничения, отказ при наличии контента и порядок запуска — [Сайт из шаблона](/averra-cms/install/template/).

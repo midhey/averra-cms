@@ -243,6 +243,14 @@ describe('лимит памяти сборки', () => {
     )
     expect(readEnv(dir).PUBLISH_MAX_MEMORY_MB).toBe('512')
   })
+
+  it('лимит памяти из .env доходит до контейнера API в обоих Compose-файлах', () => {
+    for (const file of [composeFile, externalComposeFile]) {
+      const text = readFileSync(file, 'utf8')
+      const api = text.slice(text.indexOf('  api:'), text.indexOf('  caddy:'))
+      expect(api, file).toMatch(/^ {6}PUBLISH_MAX_MEMORY_MB: \$\{PUBLISH_MAX_MEMORY_MB:-\}$/m)
+    }
+  })
 })
 
 describe('флаги', () => {
