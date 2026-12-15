@@ -14,6 +14,22 @@ export const effectiveSiteUrl = (settings: { url: string }, installationUrl: str
 /** Настройки сайта целиком: название из sites.name, остальное — из sites.settings */
 const view = (name: string, settings: StoredSiteSettings): SiteSettings => ({ name, ...settings })
 
+/**
+ * Настройки для раздела «SEO»: и сколько строк таблицы редиректов из базы не прочитано (их
+ * записала другая версия или они повреждены). Админка предупреждает: такие строки не действуют, а
+ * сохранение таблицы их удалит
+ */
+function screenView(name: string, stored: unknown) {
+  let skippedRedirects = 0
+  const settings = view(
+    name,
+    readStoredSettings(stored, () => {
+      skippedRedirects += 1
+    }),
+  )
+  return { settings, skippedRedirects }
+}
+
 export function settingsRepo(db: Db) {
   return {
     /** Настройки сайта или undefined, если сайта нет */
@@ -23,6 +39,15 @@ export function settingsRepo(db: Db) {
         .from(sites)
         .where(eq(sites.id, siteId))
       return site && view(site.name, readStoredSettings(site.settings))
+    },
+
+    /** Настройки для раздела «SEO» вместе с числом непрочитанных строк редиректов */
+    async readScreen(siteId: string) {
+      const [site] = await db
+        .select({ name: sites.name, settings: sites.settings })
+        .from(sites)
+        .where(eq(sites.id, siteId))
+      return site && screenView(site.name, site.settings)
     },
 
     /**
@@ -42,7 +67,7 @@ export function settingsRepo(db: Db) {
         // записала более новая, установку откатили), не затирается значением по умолчанию
         const stored = { ...site.settings, ...fields }
         await tx.update(sites).set({ name, settings: stored }).where(eq(sites.id, siteId))
-        return view(name, readStoredSettings(stored))
+        return screenView(name, stored)
       })
     },
   }

@@ -200,20 +200,41 @@ export const SITE_ROOT_FILES = [
   '/icon-512.png',
 ] as const
 
-function safeDecode(path: string) {
-  try {
-    return decodeURI(path)
-  } catch {
-    return path
-  }
-}
+/**
+ * Что в пути остаётся закодированным: пробелы и управляющие символы, сам %, разделители адреса и
+ * обратная косая черта. Раскодированными они дали бы другой путь (%2F — не косая черта, %3F — не
+ * начало строки запроса), а пробел или \ в базе не прошли бы проверку схемы при следующем чтении
+ */
+const KEEP_ENCODED = /[\s\p{Cc}%;/?:@&=+$,#\\]/gu
+/**
+ * Пробел, управляющий символ или обратная косая черта, набранные как есть: так путь отдаёт Hono
+ * (/old page, /a\b — decodeURI раскодирует %20 и %5C), а в базе они хранятся закодированными
+ */
+const RAW_UNSAFE = /[\s\p{Cc}\\]/gu
+/** % без двух шестнадцатеричных цифр за ним — это сам знак процента */
+const LONE_PERCENT = /%(?![0-9A-Fa-f]{2})/g
 
 /**
- * Путь в одном виде для сравнения: раскодированный и без косой черты в конце (кроме корня).
- * /old, /old/ и /%D1%81%D1%82%D0%B0%D1%80%D1%8B%D0%B9 → /old, /old, /старый
+ * Путь в одном виде для сравнения и хранения: раскодированный и без косой черты в конце (кроме
+ * корня). Пробелы, % и разделители адреса остаются закодированными (с заглавными буквами), а
+ * набранные как есть — кодируются. Повторная нормализация ничего не меняет: путь из базы при
+ * чтении проходит ту же схему и должен остаться тем же.
+ * /old, /old/ и /%D1%81%D1%82%D0%B0%D1%80%D1%8B%D0%B9 → /old, /old, /старый;
+ * /old%20page и /old page → /old%20page
  */
 export function normalizeRedirectPath(path: string) {
-  const trimmed = safeDecode(path).replace(/\/+$/, '')
+  const canonical = path
+    .replace(LONE_PERCENT, '%25')
+    .replace(/(?:%[0-9A-Fa-f]{2})+/g, (run) => {
+      try {
+        return decodeURIComponent(run).replace(KEEP_ENCODED, (char) => encodeURIComponent(char))
+      } catch {
+        // Не UTF-8 (%E0%A4): остаётся как есть, только в одном регистре
+        return run.toUpperCase()
+      }
+    })
+    .replace(RAW_UNSAFE, (char) => encodeURIComponent(char))
+  const trimmed = canonical.replace(/\/+$/, '')
   return trimmed === '' ? '/' : trimmed
 }
 
@@ -225,8 +246,16 @@ export const RedirectFrom = z
   .trim()
   .max(300)
   .refine(isInternalPath, 'Адрес на этом сайте, с / в начале, например /old-page')
-  .refine((path) => !/[?#\s]/.test(path), 'Без ?, # и пробелов: редирект срабатывает по пути')
+  // Пробел внутри пути допустим: он кодируется (%20), как его отправит браузер. Так же читается
+  // и путь, записанный прежней версией раскодированным (/old page)
+  .refine(
+    (path) => !/[?#\p{Cc}]/u.test(path),
+    'Без ?, # и переводов строки: редирект срабатывает по пути',
+  )
   .transform(normalizeRedirectPath)
+  // Нормализованный путь — тот, что ляжет в базу и будет прочитан этой же схемой: проверки ниже
+  // смотрят на него, а не на набранный
+  .refine((path) => path.length <= 300, 'Слишком длинный адрес: не больше 300 символов')
   .refine((path) => path !== '/', 'С главной перенаправить нельзя: она есть всегда')
   .refine(
     (path) => !SERVICE_PREFIXES.some((prefix) => `${path}/`.startsWith(prefix)),
@@ -432,11 +461,14 @@ export const newSiteSettings = (): StoredSiteSettings =>
  * поле или значение, которого прежняя схема не знает (другой язык, длиннее таблица). Прежняя
  * не должна из-за этого ронять админку, сборку и каждый 404: незнакомые ключи отбрасываются, а
  * поле верхнего уровня с непонятным значением читается значением по умолчанию — о нём
- * сообщается onInvalid. В базе оно остаётся как было (settingsRepo пишет поверх сохранённого)
+ * сообщается onInvalid. В базе оно остаётся как было (settingsRepo пишет поверх сохранённого).
+ *
+ * Таблица редиректов — построчно: одна непонятная строка не должна выключать все 301 сайта.
+ * Такая строка пропускается, onInvalid получает её номер в сохранённой таблице
  */
 export function readSiteSettings(
   stored: unknown,
-  onInvalid?: (field: string) => void,
+  onInvalid?: (field: string, row?: number) => void,
 ): StoredSiteSettings {
   // Копия: лишнее удаляется из неё, а не из того, что передали
   const copy: unknown = JSON.parse(JSON.stringify(stored ?? {}))
@@ -444,11 +476,17 @@ export function readSiteSettings(
     typeof copy === 'object' && copy !== null && !Array.isArray(copy)
       ? (copy as Record<string, unknown>)
       : {}
+  // Номер каждой оставшейся строки редиректов в сохранённой таблице: строки выбывают по одной
+  const redirectRows = Array.isArray(value.redirects) ? value.redirects.map((_, row) => row) : []
   for (;;) {
     const result = StoredSiteSettings.safeParse(value)
     if (result.success) return result.data
     let progressed = false
+    const badRows = new Set<number>()
     for (const issue of result.error.issues) {
+      const [field, row] = issue.path
+      // Лишний ключ (в том числе в строке редиректа: его добавила более новая версия) — убирается,
+      // а строка остаётся
       if (issue.code === 'unrecognized_keys') {
         const target = issue.path.reduce<unknown>(
           (node, key) => (node as Record<PropertyKey, unknown>)?.[key],
@@ -462,12 +500,22 @@ export function readSiteSettings(
         }
         continue
       }
-      const field = issue.path[0]
+      if (field === 'redirects' && typeof row === 'number' && Array.isArray(value.redirects)) {
+        badRows.add(row)
+        continue
+      }
       if (typeof field === 'string' && field in value) {
         delete value[field]
         onInvalid?.(field)
         progressed = true
       }
+    }
+    if (badRows.size > 0 && Array.isArray(value.redirects)) {
+      for (const row of badRows) onInvalid?.('redirects', redirectRows[row])
+      const keep = (_: unknown, row: number) => !badRows.has(row)
+      value.redirects = value.redirects.filter(keep)
+      redirectRows.splice(0, redirectRows.length, ...redirectRows.filter(keep))
+      progressed = true
     }
     // Ошибка, которую не исправить удалением поля, — значит, сломана схема, а не данные
     if (!progressed) throw result.error

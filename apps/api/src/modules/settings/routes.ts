@@ -72,10 +72,18 @@ export function settingsRoutes(deps: SettingsDeps) {
   const pages = sitesRepo(db)
   const site = (permission: Parameters<typeof requireSite>[1]) => requireSite(db, permission)
 
-  const response = (settings: SiteSettings) => ({
+  const response = ({
+    settings,
+    skippedRedirects,
+  }: {
+    settings: SiteSettings
+    skippedRedirects: number
+  }) => ({
     settings,
     installationUrl: siteUrl ?? null,
     url: effectiveSiteUrl(settings, siteUrl),
+    /** Строк таблицы редиректов в базе, которые эта версия не прочитала: они не действуют */
+    skippedRedirects,
   })
 
   /** Картинки настроек — только из медиатеки этого сайта, как картинки страниц */
@@ -196,9 +204,9 @@ export function settingsRoutes(deps: SettingsDeps) {
   return (
     new Hono<AuthEnv>()
       .get('/', validate('param', SiteParams), site('site.settings'), async (c) => {
-        const settings = await repo.read(c.req.valid('param').siteId)
-        if (!settings) return c.json(notFound('Сайт не найден'), 404)
-        return c.json(response(settings), 200)
+        const screen = await repo.readScreen(c.req.valid('param').siteId)
+        if (!screen) return c.json(notFound('Сайт не найден'), 404)
+        return c.json(response(screen), 200)
       })
 
       .patch(

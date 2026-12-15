@@ -2,6 +2,7 @@ import type { SiteSettings } from '@averra/schema'
 import { useSuspenseQuery } from '@tanstack/react-query'
 import { useState } from 'react'
 import { pagesQuery } from '../queries'
+import { InlineAlert } from '../ui/InlineAlert'
 import { RedirectRows } from './RedirectRows'
 import { SettingsCard } from './SettingsCard'
 import {
@@ -11,6 +12,7 @@ import {
   rowsToRedirects,
   sentIndexes,
   shadowingPage,
+  skippedRedirectsNotice,
 } from './seo-format'
 import { type SettingsView, useSettingsForm } from './use-settings-form'
 
@@ -36,6 +38,7 @@ export function RedirectsSection({ siteId, view }: { siteId: string; view: Setti
     onSaved: (settings: SiteSettings) => setRows(redirectRows(settings.redirects)),
   })
   const indexes = sentIndexes(rows)
+  const skipped = skippedRedirectsNotice(view.skippedRedirects)
   // Строка, которая уйдёт в API, — под своим номером в таблице API; пустая — под своим ключом
   const names = (row: RedirectRow, index: number) => {
     const sent = indexes[index]
@@ -51,6 +54,7 @@ export function RedirectsSection({ siteId, view }: { siteId: string; view: Setti
       form={form}
       saveLabel="Сохранить редиректы"
     >
+      {skipped && <InlineAlert tone="warning">{skipped}</InlineAlert>}
       <RedirectRows
         rows={rows}
         names={names}

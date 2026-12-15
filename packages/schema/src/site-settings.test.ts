@@ -394,7 +394,121 @@ describe('редиректы', () => {
     const redirects = Redirects.parse([{ from: '/старый', to: '/new' }])
     expect(findRedirect(redirects, '/%D1%81%D1%82%D0%B0%D1%80%D1%8B%D0%B9/')).toBe('/new')
     expect(findRedirect(redirects, '/другой')).toBeUndefined()
-    expect(normalizeRedirectPath('/%E0%A4%A')).toBe('/%E0%A4%A')
+    // Не UTF-8 остаётся закодированным, одинокий % — это знак процента
+    expect(normalizeRedirectPath('/%e0%a4%A')).toBe('/%E0%A4%25A')
+    expect(normalizeRedirectPath('/100%')).toBe('/100%25')
+  })
+
+  // Закодированный пробел раскодировался в «/old page», а при следующем чтении та же схема его
+  // отклоняла — и вместе с ним всю таблицу (issue #21)
+  it('закодированный пробел в «откуда» переживает сохранение и чтение из базы', () => {
+    const [saved] = Redirects.parse([{ from: '/old%20page', to: '/new' }])
+    expect(saved?.from).toBe('/old%20page')
+    const settings = readSiteSettings({ redirects: [saved] })
+    expect(settings.redirects).toEqual([{ from: '/old%20page', to: '/new' }])
+    // Hono отдаёт путь запроса раскодированным, рендерер — закодированным: оба находят редирект
+    expect(findRedirect(settings.redirects, '/old page')).toBe('/new')
+    expect(findRedirect(settings.redirects, '/old%20page/')).toBe('/new')
+  })
+
+  it('пробел, набранный как есть, кодируется; переводы строки, ? и # — нет', () => {
+    expect(Redirects.parse([{ from: '/old page', to: '/new' }])[0]?.from).toBe('/old%20page')
+    for (const from of ['/a\nb', '/a?b', '/a#b']) {
+      expect(parse([{ from, to: '/new' }]).success, from).toBe(false)
+    }
+  })
+
+  it('кириллица в «откуда» — закодированная и набранная — хранится одинаково и читается из базы', () => {
+    const [encoded, typed] = Redirects.parse([
+      { from: '/%D1%81%D1%82%D0%B0%D1%80%D1%8B%D0%B9', to: '/new' },
+      { from: '/цены 2024', to: '/ceny' },
+    ])
+    expect([encoded?.from, typed?.from]).toEqual(['/старый', '/цены%202024'])
+    expect(readSiteSettings({ redirects: [encoded, typed] }).redirects).toHaveLength(2)
+  })
+
+  it('сохранённое «откуда» при повторной проверке не меняется', () => {
+    const inputs = [
+      '/old%20page',
+      '/old page',
+      '/%D1%81%D1%82%D0%B0%D1%80%D1%8B%D0%B9%20%D0%B0%D0%B4%D1%80%D0%B5%D1%81',
+      '/a%2520b',
+      '/x%2541',
+      '/a%2Fb',
+      '/a%2fb',
+      '/%3Fq',
+      '/%23top',
+      '/a%5Cb',
+      '/a%0Ab',
+      '/a%C2%A0b',
+      '/%E0%A4%A',
+      '/100%',
+      '/скидки%21',
+    ]
+    for (const from of inputs) {
+      const once = Redirects.safeParse([{ from, to: '/new' }])
+      expect(once.success, from).toBe(true)
+      const stored = once.data?.[0]?.from
+      expect(Redirects.parse([{ from: stored, to: '/new' }])[0]?.from, from).toBe(stored)
+    }
+  })
+
+  it('прежняя версия записала «откуда» раскодированным с пробелом — редирект читается и работает', () => {
+    const settings = readSiteSettings({ redirects: [{ from: '/old page', to: '/new' }] })
+    expect(settings.redirects).toEqual([{ from: '/old%20page', to: '/new' }])
+    expect(findRedirect(settings.redirects, '/old%20page')).toBe('/new')
+  })
+
+  it('путь запроса от Hono (раскодированный %5C) находит редирект с закодированной \\', () => {
+    const redirects = Redirects.parse([{ from: '/a%5Cb', to: '/new' }])
+    expect(redirects[0]?.from).toBe('/a%5Cb')
+    expect(findRedirect(redirects, '/a\\b')).toBe('/new')
+    expect(findRedirect(redirects, '/a%5cb')).toBe('/new')
+  })
+
+  it('лишний ключ в строке редиректа (его добавила более новая версия) убирается, строка остаётся', () => {
+    const invalid: string[] = []
+    const settings = readSiteSettings(
+      {
+        redirects: [
+          { from: '/a', to: '/x', status: 302 },
+          { from: '/b', to: '/y' },
+        ],
+      },
+      (field) => invalid.push(field),
+    )
+    expect(settings.redirects).toEqual([
+      { from: '/a', to: '/x' },
+      { from: '/b', to: '/y' },
+    ])
+    expect(invalid).toEqual([])
+  })
+
+  it('непонятная строка таблицы в базе пропускается одна, остальные редиректы действуют', () => {
+    const invalid: [string, number | undefined][] = []
+    const settings = readSiteSettings(
+      {
+        description: 'Ремонт',
+        redirects: [
+          { from: '/a', to: '/x' },
+          { from: '/api/old', to: '/x' },
+          { from: '/b', to: '/y' },
+          { from: '/c', to: 'ftp://example.ru' },
+          { from: '/b', to: '/z' },
+        ],
+      },
+      (field, row) => invalid.push([field, row]),
+    )
+    expect(settings.description).toBe('Ремонт')
+    expect(settings.redirects).toEqual([
+      { from: '/a', to: '/x' },
+      { from: '/b', to: '/y' },
+    ])
+    expect(invalid.toSorted((a, b) => (a[1] ?? 0) - (b[1] ?? 0))).toEqual([
+      ['redirects', 1],
+      ['redirects', 3],
+      ['redirects', 4],
+    ])
   })
 })
 

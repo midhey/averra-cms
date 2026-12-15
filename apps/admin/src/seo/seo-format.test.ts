@@ -8,6 +8,7 @@ import {
   rowsToRedirects,
   sentIndexes,
   shadowingPage,
+  skippedRedirectsNotice,
   snippetAddress,
   socialsText,
   textLines,
@@ -117,5 +118,18 @@ describe('несохранённые правки карточки', () => {
     expect(hasUnsavedChanges({ name: 'Ремонт у Ивана' }, saved)).toBe(true)
     expect(hasUnsavedChanges({ redirects: [] }, saved)).toBe(true)
     expect(hasUnsavedChanges({ url: 'http://remont.ru' }, saved)).toBe(true)
+  })
+})
+
+describe('непрочитанные строки таблицы редиректов', () => {
+  it('нет таких — нет предупреждения', () => {
+    expect(skippedRedirectsNotice(0)).toBeUndefined()
+  })
+
+  it('есть — говорит сколько и что сохранение их удалит', () => {
+    expect(skippedRedirectsNotice(1)).toMatch(/^В базе есть 1 строку таблицы/)
+    expect(skippedRedirectsNotice(3)).toMatch(/3 строки/)
+    expect(skippedRedirectsNotice(5)).toMatch(/5 строк /)
+    expect(skippedRedirectsNotice(2)).toMatch(/Сохранение таблицы удалит непрочитанные строки/)
   })
 })

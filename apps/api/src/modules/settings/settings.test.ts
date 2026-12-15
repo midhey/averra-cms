@@ -13,7 +13,12 @@ import { sameSitePathOf } from './same-site'
 // база, и всё, что из настроек выходит наружу: снимок для рендерера, иконки, редиректы и 404
 
 type Headers = Record<string, string>
-type SettingsView = { settings: SiteSettings; installationUrl: string | null; url: string | null }
+type SettingsView = {
+  settings: SiteSettings
+  installationUrl: string | null
+  url: string | null
+  skippedRedirects: number
+}
 
 const requested: string[] = []
 const publisher: SitePublisher = {
@@ -422,6 +427,66 @@ describe('адреса сайта без файла (Caddy → API)', () => {
       '/ceny?from=old',
     )
     await saved(await patch({ redirects: [] }))
+  })
+
+  it('«откуда» с закодированным пробелом и кириллицей сохраняется, читается и срабатывает', async () => {
+    const view = await saved(
+      await patch({
+        redirects: [
+          { from: '/old%20page', to: '/new' },
+          { from: '/%D1%81%D0%BA%D0%B8%D0%B4%D0%BA%D0%B8', to: '/sale' },
+        ],
+      }),
+    )
+    const expected = [
+      { from: '/old%20page', to: '/new' },
+      { from: '/скидки', to: '/sale' },
+    ]
+    expect(view.settings.redirects).toEqual(expected)
+    // Следующее чтение — той же схемой: таблица не пропадает
+    const again = await saved(await read())
+    expect(again.settings.redirects).toEqual(expected)
+    expect(again.skippedRedirects).toBe(0)
+    expect((await fallback('/old%20page')).headers.get('location')).toBe('/new')
+    expect((await fallback('/%D1%81%D0%BA%D0%B8%D0%B4%D0%BA%D0%B8/')).status).toBe(301)
+    await saved(await patch({ redirects: [] }))
+  })
+
+  it('непонятная строка таблицы в базе не выключает остальные редиректы', async () => {
+    const [site] = await api.db
+      .select({ settings: sites.settings })
+      .from(sites)
+      .where(eq(sites.id, demoSiteId))
+    if (!site) throw new Error('нет демо-сайта')
+    await api.db
+      .update(sites)
+      .set({
+        settings: {
+          ...site.settings,
+          redirects: [
+            { from: '/old page', to: '/new' },
+            { from: '/api/x', to: '/new' },
+            { from: '/kept', to: '/new' },
+          ],
+        },
+      })
+      .where(eq(sites.id, demoSiteId))
+    try {
+      const view = await saved(await read())
+      // Запись прежней версии с пробелом читается, служебный адрес — пропускается один
+      expect(view.settings.redirects).toEqual([
+        { from: '/old%20page', to: '/new' },
+        { from: '/kept', to: '/new' },
+      ])
+      expect(view.skippedRedirects).toBe(1)
+      expect((await fallback('/old%20page')).status).toBe(301)
+      expect((await fallback('/kept')).status).toBe(301)
+      // Сохранение другого раздела таблицу не трогает: строка остаётся в базе
+      expect((await saved(await patch({ hideFromSearch: true }))).skippedRedirects).toBe(1)
+    } finally {
+      await saved(await patch({ redirects: [] }))
+    }
+    expect((await saved(await read())).skippedRedirects).toBe(0)
   })
 
   it('перевод строки в адресе (%0A, %0D) — тоже 404 со страницей сайта, а не «нужен вход»', async () => {
