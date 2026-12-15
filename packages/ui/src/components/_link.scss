@@ -11,7 +11,9 @@
     color var(--duration-fast) ease,
     text-decoration-color var(--duration-fast) ease;
 
-  &:hover {
+  // :where — hover не добавляет веса: в кабинете базовый вид висит на :where(a), и с обычным
+  // :hover он перебил бы цвет кнопки-ссылки (тёмный текст на тёмной кнопке под курсором)
+  &:where(:hover) {
     color: var(--color-action);
     text-decoration-color: currentcolor;
   }
