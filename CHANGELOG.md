@@ -1,5 +1,41 @@
 # Changelog
 
+## [0.16.0](https://github.com/midhey/averra-cms/compare/v0.15.0...v0.16.0) (2026-12-15)
+
+
+### Features
+
+* **learn:** soft paper shadows and paper secondary buttons in the cabinet ([#27](https://github.com/midhey/averra-cms/issues/27)) ([99aef5d](https://github.com/midhey/averra-cms/commit/99aef5ddf0da983b8af6c12765f90f27e9385a10))
+
+
+### Bug Fixes
+
+* **admin:** keep input typed while a draft is being saved ([5f88a5d](https://github.com/midhey/averra-cms/commit/5f88a5d3d4e1b14cc0dea34fcf61318d55fd1bf9)), closes [#22](https://github.com/midhey/averra-cms/issues/22)
+* **admin:** show required groups and links without a value in schema forms ([4b2a088](https://github.com/midhey/averra-cms/commit/4b2a088947e93536399d114f03b0c392eee7fd98)), closes [#25](https://github.com/midhey/averra-cms/issues/25)
+* **api:** build an imported template in the running API queue ([078fe54](https://github.com/midhey/averra-cms/commit/078fe5449181dbf9e11dc6453d9aa65ce73f36ad))
+* **blocks:** send window forms whose fields are named like form properties ([19df6df](https://github.com/midhey/averra-cms/commit/19df6df822623d590aff380069c146c8f5d052b3)), closes [#25](https://github.com/midhey/averra-cms/issues/25)
+* check draft versions on save and publish, keep input typed during saves ([2aef2f4](https://github.com/midhey/averra-cms/commit/2aef2f4c8cc3bfff6734c882ac8e6d0c08b55341))
+* close small 500s and form, cookie and schema form bugs ([5321876](https://github.com/midhey/averra-cms/commit/5321876c7b5866671d8141a67719271e4f003c9e))
+* **cookies:** apply a consent change to other open tabs ([9b8a4a6](https://github.com/midhey/averra-cms/commit/9b8a4a6f73f27c8978f1888eadff2ec88b6580bb)), closes [#25](https://github.com/midhey/averra-cms/issues/25)
+* **custom-blocks:** report a malformed mediaId in the example as a field error ([22f5ed9](https://github.com/midhey/averra-cms/commit/22f5ed9fe978a0f3847dfca6e5a95ce5f181f4ad)), closes [#25](https://github.com/midhey/averra-cms/issues/25)
+* **deploy:** close restore rollback gaps and pass the build memory limit ([6f1e12f](https://github.com/midhey/averra-cms/commit/6f1e12f9dc756b5793b9e804de76c07782f0a3cc))
+* **deploy:** close rollback gaps in restore and restore-dump ([539e78f](https://github.com/midhey/averra-cms/commit/539e78f48da8860e706210b7e3482e5b0712494c))
+* **deploy:** drop the previous media on restore-dump --dismiss after a finished swap ([106520e](https://github.com/midhey/averra-cms/commit/106520e861756e084470ee7073cd77e43e1e5bdc))
+* **deploy:** keep restore-dump media rollback safe on retry and mid-swap ([b867e85](https://github.com/midhey/averra-cms/commit/b867e85a21fe4180a706eb52aff321d617a96a36))
+* **deploy:** pass PUBLISH_MAX_MEMORY_MB to the API container ([5c9ae47](https://github.com/midhey/averra-cms/commit/5c9ae479c281890ea33a60721b9d99f43c274fec))
+* **export:** keep tel: and mailto: header links valid in site templates ([8eb23df](https://github.com/midhey/averra-cms/commit/8eb23df21094dcb54b397b72151588fb013d16bd)), closes [#25](https://github.com/midhey/averra-cms/issues/25)
+* **learn:** check the lesson draft revision on save and publish ([fa117a5](https://github.com/midhey/averra-cms/commit/fa117a51a16df5cd901cd4b4f2fe2c77d013a896)), closes [#22](https://github.com/midhey/averra-cms/issues/22)
+* **learn:** keep lesson answers when a background reload fails ([7c38593](https://github.com/midhey/averra-cms/commit/7c38593b59fc19f5b0da2ac38ca6415c4fb8c172)), closes [#22](https://github.com/midhey/averra-cms/issues/22)
+* **learn:** keep the owner's lesson access draft when an editor publishes ([28d1719](https://github.com/midhey/averra-cms/commit/28d1719ccb61cabebf800ddeadf309874ab04288)), closes [#23](https://github.com/midhey/averra-cms/issues/23)
+* **learn:** recover stuck and stale course payments ([4a2a177](https://github.com/midhey/averra-cms/commit/4a2a177843d4e00dcd07b36070fdddb776a9c4f0)), closes [#23](https://github.com/midhey/averra-cms/issues/23)
+* **learn:** recover stuck and stale course payments and close sync and access gaps ([81b5963](https://github.com/midhey/averra-cms/commit/81b59633d8e98e7a425aac0a04b08935d52da72d))
+* **learn:** reserve the refund for a closed sale with the payment ([297b6d9](https://github.com/midhey/averra-cms/commit/297b6d9caefcc2cb0a5b2729878f3f2e11e91f4d))
+* **learn:** split progress sync batches by request size ([27cda7b](https://github.com/midhey/averra-cms/commit/27cda7b862516163b8f84f23b7acd4fbd8dcf550)), closes [#23](https://github.com/midhey/averra-cms/issues/23)
+* **pages:** check the draft version on save and publish ([e0edf85](https://github.com/midhey/averra-cms/commit/e0edf850834a97bdc0d21398858a0b5586cd8677)), closes [#22](https://github.com/midhey/averra-cms/issues/22)
+* **seo:** keep redirect rows with extra keys and match decoded backslash paths ([089a491](https://github.com/midhey/averra-cms/commit/089a491c8a1f42809a7bf24c808f1929cb3be535))
+* **seo:** keep redirects with percent-encoded paths after saving ([d2edd0e](https://github.com/midhey/averra-cms/commit/d2edd0e7bad2fca39914b79e34aad5cb5418b239))
+* **seo:** keep redirects with percent-encoded paths after saving ([cf94747](https://github.com/midhey/averra-cms/commit/cf94747c29ca7047459b88cd9df9aa4b2e2e95f3)), closes [#21](https://github.com/midhey/averra-cms/issues/21)
+
 ## [0.15.0](https://github.com/midhey/averra-cms/compare/v0.14.2...v0.15.0) (2026-12-10)
 
 
