@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.16.1](https://github.com/midhey/averra-cms/compare/v0.16.0...v0.16.1) (2026-12-15)
+
+
+### Bug Fixes
+
+* **learn:** keep link-styled buttons readable on hover ([248ee7b](https://github.com/midhey/averra-cms/commit/248ee7b331b359156920844c6ea40169e6723d16))
+* **learn:** keep link-styled buttons readable on hover ([5ccc1fb](https://github.com/midhey/averra-cms/commit/5ccc1fb6a7f55a748416c386b7d64465cdffdd52))
+
 ## [0.16.0](https://github.com/midhey/averra-cms/compare/v0.15.0...v0.16.0) (2026-12-15)
 
 
