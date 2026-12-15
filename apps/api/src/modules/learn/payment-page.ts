@@ -130,6 +130,14 @@ export function paymentPageState(
       mark: '↶',
       detail: 'Срок доступа пересчитан с учётом возврата.',
     }
+  if (!access && payment.refundStatus === 'pending')
+    return {
+      product,
+      title: 'Оформляем возврат',
+      mark: '↶',
+      detail:
+        'Материал сняли с продажи, пока шла оплата. Деньги вернутся тем же способом, мы пришлём письмо.',
+    }
   if (access?.expiresAt && access.expiresAt.getTime() <= Date.now())
     return {
       product,

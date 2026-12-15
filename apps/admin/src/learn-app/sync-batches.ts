@@ -4,6 +4,7 @@ import {
   type LearnStudentState,
   type LearnSyncBatch,
   type LearnSyncSnapshot,
+  learnBatchBytes,
   learnBatchSize,
   learnDefaultGoal,
 } from '@averra/schema'
@@ -78,38 +79,76 @@ export function learnBatches(
     after.dailyGoal !== before.dailyGoal ? { value: after.dailyGoal, updatedAt: now } : undefined
   const name = after.name !== before.name ? { value: after.name, updatedAt: now } : undefined
 
-  const changes = Math.max(
-    lessons.length,
-    courses.length,
-    vocab.length,
-    attempts.length,
-    activity.length,
-    achievements.length,
-    xp || bestStreak || dailyGoal || name ? 1 : 0,
+  const first = xp || bestStreak || dailyGoal || name ? { xp, bestStreak, dailyGoal, name } : {}
+  return packBatches(
+    { lessons, courses, vocab, attempts, activity, achievements },
+    first,
+    learnBatchBytes - batchReserveBytes,
   )
+}
+
+type Parts = {
+  lessons: NonNullable<LearnSyncBatch['lessons']>
+  courses: NonNullable<LearnSyncBatch['courses']>
+  vocab: NonNullable<LearnSyncBatch['vocab']>
+  attempts: NonNullable<LearnSyncBatch['attempts']>
+  activity: [string, number][]
+  achievements: [string, string][]
+}
+type Stats = Omit<NonNullable<LearnSyncBatch['stats']>, 'activity' | 'achievements'>
+
+// Запас под studentId, id пакета и ключи JSON: сервер считает размер всего тела запроса.
+const batchReserveBytes = 4 * 1024
+const encoder = new TextEncoder()
+const jsonBytes = (value: unknown) => encoder.encode(JSON.stringify(value)).length
+
+/**
+ * Режет изменения на пакеты по числу записей и по размеру тела. Длинные карточки слов иначе
+ * упираются в лимит сервера, и прогресс ученика перестаёт уходить.
+ */
+export function packBatches(parts: Parts, stats: Stats, budget: number): LearnSyncBatch[] {
   const batches: LearnSyncBatch[] = []
-  for (let offset = 0; offset < changes; offset += learnBatchSize) {
-    const end = offset + learnBatchSize
-    const first = offset === 0
-    const stats =
-      activity.length > offset ||
-      achievements.length > offset ||
-      (first && (xp || bestStreak || dailyGoal || name))
-        ? {
-            activity: activity.slice(offset, end),
-            achievements: achievements.slice(offset, end),
-            ...(first && { xp, bestStreak, dailyGoal, name }),
-          }
-        : undefined
+  const fresh = (): Parts => ({
+    lessons: [],
+    courses: [],
+    vocab: [],
+    attempts: [],
+    activity: [],
+    achievements: [],
+  })
+  let current = fresh()
+  let firstStats: Stats | undefined = Object.keys(stats).length ? stats : undefined
+  let bytes = firstStats ? jsonBytes(firstStats) : 0
+  let empty = !firstStats
+
+  const flush = () => {
+    if (empty) return
+    const { activity, achievements, ...rest } = current
+    const hasStats = activity.length || achievements.length || firstStats
     batches.push({
       id: crypto.randomUUID(),
-      lessons: lessons.slice(offset, end),
-      courses: courses.slice(offset, end),
-      vocab: vocab.slice(offset, end),
-      attempts: attempts.slice(offset, end),
-      stats,
+      ...rest,
+      stats: hasStats ? { activity, achievements, ...firstStats } : undefined,
     })
+    current = fresh()
+    bytes = 0
+    firstStats = undefined
+    empty = true
   }
+
+  for (const key of Object.keys(parts) as (keyof Parts)[]) {
+    for (const item of parts[key]) {
+      const size = jsonBytes(item) + 1
+      if (!empty && (current[key].length >= learnBatchSize || bytes + size > budget)) flush()
+      // Запись больше лимита сервер не примет ни в каком пакете: она осталась бы в очереди
+      // навсегда и задержала остальной прогресс, поэтому её пропускаем.
+      if (size > budget) continue
+      ;(current[key] as unknown[]).push(item)
+      bytes += size
+      empty = false
+    }
+  }
+  flush()
   return batches
 }
 
@@ -129,4 +168,34 @@ export function anonymousBatches(
     [],
     true,
   )
+}
+
+/**
+ * Делит пакет, который сервер отклонил как слишком большой. Такие пакеты могли остаться в
+ * очереди от прежней версии кабинета. undefined — делить нечего, повтор не поможет.
+ */
+export function splitBatch(batch: LearnSyncBatch): LearnSyncBatch[] | undefined {
+  const { activity = [], achievements = [], ...stats } = batch.stats ?? {}
+  const parts: Parts = {
+    lessons: batch.lessons ?? [],
+    courses: batch.courses ?? [],
+    vocab: batch.vocab ?? [],
+    attempts: batch.attempts ?? [],
+    activity: activity as Parts['activity'],
+    achievements,
+  }
+  const batches = packBatches(parts, stats, learnBatchBytes - batchReserveBytes)
+  const records = (items: LearnSyncBatch[]) =>
+    items.reduce(
+      (sum, item) =>
+        sum +
+        (item.lessons?.length ?? 0) +
+        (item.courses?.length ?? 0) +
+        (item.vocab?.length ?? 0) +
+        (item.attempts?.length ?? 0) +
+        (item.stats?.activity?.length ?? 0) +
+        (item.stats?.achievements?.length ?? 0),
+      0,
+    )
+  return batches.length < 2 && records(batches) === records([batch]) ? undefined : batches
 }

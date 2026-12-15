@@ -76,3 +76,42 @@ it('объясняет пустой график выручки при нали�
   expect(await screen.findByText('Оплат за период нет')).toBeTruthy()
   expect(screen.getByText('Воронка учеников')).toBeTruthy()
 })
+
+it('«Проверить возврат» только уточняет начатый возврат и показывает отказ провайдера', async () => {
+  const paymentId = '00000000-0000-4000-8000-000000000003'
+  const detail = {
+    id: paymentId,
+    title: 'Доступ к практикуму',
+    priceKopecks: 75000,
+    status: 'succeeded',
+    refundStatus: 'pending' as 'pending' | 'canceled',
+    test: false,
+    provider: 'yookassa',
+    createdAt: '2026-12-01T07:04:00.000Z',
+    student: null,
+    access: null,
+  }
+  const posts: string[] = []
+  vi.stubGlobal('fetch', async (input: string | URL | Request, init?: RequestInit) => {
+    const request = input instanceof Request ? input : new Request(new URL(input, 'http://x'), init)
+    const url = new URL(request.url)
+    if (request.method === 'POST') {
+      posts.push(url.pathname)
+      // Во второй вкладке провайдер уже отклонил возврат: сервер лишь сообщает об этом.
+      detail.refundStatus = 'canceled'
+      return Response.json({ status: 'succeeded', refundStatus: 'canceled' })
+    }
+    if (url.pathname.endsWith('/settings')) return Response.json({ enabled: true })
+    if (url.pathname.endsWith(`/payments/${paymentId}`)) return Response.json(detail)
+    return Response.json({
+      items: [],
+      total: 0,
+      summary: { received: 0, paid: 0, refunds: 0, withoutReceipt: 0 },
+    })
+  })
+  await renderWithRouter(<SalesScreen paymentId={paymentId} />)
+  fireEvent.click(await screen.findByRole('button', { name: 'Проверить возврат' }))
+  expect(await screen.findByText('Провайдер отклонил возврат. Можно повторить.')).toBeTruthy()
+  expect(posts).toEqual([`/api/sites/${siteId}/learn/sales/payments/${paymentId}/refund/check`])
+  expect(screen.queryByRole('dialog')).toBeNull()
+})

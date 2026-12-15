@@ -461,6 +461,35 @@ describe('авторинг курсов', () => {
     ).toBe(404)
   })
 
+  it('публикация урока редактором оставляет черновик доступа владельца ждать', async () => {
+    const slug = 'access-draft'
+    await create(slug)
+    const lessonPath = `/${slug}/lessons/gated`
+    expect(
+      (
+        await request(`/${slug}/units/first/lessons`, 'POST', {
+          id: 'gated',
+          content: lesson('Черновик'),
+        })
+      ).status,
+    ).toBe(201)
+    expect((await request(`/${slug}/publish`, 'POST')).status).toBe(200)
+    const stored = async () =>
+      (await api.db.select().from(learnLessons).where(eq(learnLessons.key, 'gated')))[0]
+    expect((await request(`${lessonPath}/access`, 'PUT', { access: 'locked' })).status).toBe(200)
+    expect(
+      (await request(lessonPath, 'PUT', { content: lesson('Правка редактора') }, editor)).status,
+    ).toBe(200)
+    expect((await request(`${lessonPath}/publish`, 'POST', undefined, editor)).status).toBe(200)
+    expect(await stored()).toMatchObject({
+      access: null,
+      draftAccess: 'locked',
+      published: { title: 'Правка редактора' },
+    })
+    expect((await request(`${lessonPath}/publish`, 'POST', undefined, owner)).status).toBe(200)
+    expect(await stored()).toMatchObject({ access: 'locked', draftAccess: null })
+  })
+
   it('меняет доступ и публикует выбранные юниты одним действием с историей', async () => {
     const slug = 'bulk'
     const path = `/${slug}`

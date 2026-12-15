@@ -18,6 +18,7 @@ import {
 } from '@averra/schema'
 import { type Context, Hono } from 'hono'
 import { createMiddleware } from 'hono/factory'
+import { can } from '../../auth/access'
 import { type AuthEnv, requireSite } from '../../auth/middleware'
 import type { Db } from '../../db/client'
 import { validate } from '../../validate'
@@ -170,9 +171,11 @@ export function learnAuthoringRoutes(db: Db) {
       requireSite(db, 'learn.lesson.publish'),
       async (c) => {
         const { siteId, slug, id } = c.req.valid('param')
+        // Доступ меняют владелец и администратор: редактор публикует только материалы урока.
+        const access = can(c.var.siteRole, 'learn.manage')
         return reply(
           c,
-          await learn.publish(siteId, slug, { type: 'lesson', id }, publisher(c)),
+          await learn.publish(siteId, slug, { type: 'lesson', id, access }, publisher(c)),
           200,
         )
       },

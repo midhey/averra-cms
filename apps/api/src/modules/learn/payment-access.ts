@@ -1,4 +1,4 @@
-import { and, asc, eq, isNull } from 'drizzle-orm'
+import { and, asc, eq, isNotNull, isNull, sql } from 'drizzle-orm'
 import {
   learnAccess,
   learnCourses,
@@ -7,6 +7,7 @@ import {
   learnUnits,
 } from '../../db/schema'
 import type { DbOrTx, Tx } from '../../mail/outbox'
+import { moduleTitle } from './student-access'
 
 export const dayMs = 86_400_000
 export type Payment = typeof learnPayments.$inferSelect
@@ -49,21 +50,46 @@ async function writeExpiry(
   }
 }
 
-export async function grantPaymentAccess(tx: Tx, payment: Payment, now: Date) {
-  const { studentId, siteId, courseId, moduleId, unitId, durationDays } = payment
-  if (!studentId) return undefined
-  const [course] = await tx
-    .select({ id: learnCourses.id })
+/** Открыт ли ещё купленный материал: курс опубликован, юнит не удалён, модуль есть в курсе. */
+export async function paymentTargetOpen(
+  db: DbOrTx,
+  payment: Pick<Payment, 'siteId' | 'courseId' | 'moduleId' | 'unitId'>,
+) {
+  const { siteId, courseId, moduleId, unitId } = payment
+  const [course] = await db
+    .select({ module: moduleId ? moduleTitle(sql`${moduleId}`) : sql<null>`null` })
     .from(learnCourses)
-    .where(and(eq(learnCourses.id, courseId), eq(learnCourses.siteId, siteId)))
-  if (!course) return undefined
-  if (unitId) {
-    const [unit] = await tx
-      .select({ id: learnUnits.id })
-      .from(learnUnits)
-      .where(and(eq(learnUnits.id, unitId), eq(learnUnits.courseId, courseId)))
-    if (!unit) return undefined
-  }
+    .where(
+      and(
+        eq(learnCourses.id, courseId),
+        eq(learnCourses.siteId, siteId),
+        isNotNull(learnCourses.published),
+      ),
+    )
+  if (!course || (moduleId && course.module === null)) return false
+  if (!unitId) return true
+  const [unit] = await db
+    .select({ id: learnUnits.id })
+    .from(learnUnits)
+    .where(
+      and(
+        eq(learnUnits.id, unitId),
+        eq(learnUnits.courseId, courseId),
+        isNull(learnUnits.archivedAt),
+        isNotNull(learnUnits.published),
+      ),
+    )
+  return Boolean(unit)
+}
+
+/**
+ * Выдаёт доступ по оплате. `closed` — материал удалили или сняли с публикации, пока ученик
+ * платил: доступ к нему не выдаём, а оплату возвращает сервис продаж.
+ */
+export async function grantPaymentAccess(tx: Tx, payment: Payment, now: Date) {
+  const { studentId, courseId, moduleId, unitId, durationDays } = payment
+  if (!studentId) return undefined
+  if (!(await paymentTargetOpen(tx, payment))) return 'closed' as const
   const table = moduleId ? learnPaidModuleAccess : learnAccess
   const [previous] = await tx
     .select({ id: table.id, expiresAt: table.expiresAt })
