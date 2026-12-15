@@ -66,6 +66,9 @@ function usedMedia(template: SiteTemplate) {
   ])
 }
 
+const PLACEHOLDER_MAILTO = 'mailto:mail@example.invalid'
+const PLACEHOLDER_TEL = 'tel:+70000000000'
+
 /** Известные реквизиты убираются и из копий в документах, подвале и текстах писем. */
 function withoutOrganization<T>(
   value: T,
@@ -85,7 +88,10 @@ function withoutOrganization<T>(
     .sort((a, b) => b.length - a.length)
   const clean = (item: unknown, path: string): unknown => {
     if (typeof item === 'string') {
-      if (/^(?:mailto:|tel:)/i.test(item)) return '#'
+      // Заглушка того же вида, а не «#»: шапка и подвал принимают только настоящие tel: и mailto:,
+      // и с «#» шаблон не собрался бы
+      if (/^mailto:/i.test(item)) return PLACEHOLDER_MAILTO
+      if (/^tel:/i.test(item)) return PLACEHOLDER_TEL
       if (organization.socials.includes(item)) return 'https://example.invalid'
       let text = item
       if (siteUrl) {

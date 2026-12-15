@@ -5,6 +5,15 @@
 // внешних загрузок: Astro собирает его в /_astro/… только на страницы, где есть окно или поведение
 // (behaviorsNeeded). Решение — «Решения → Окна и поведения»
 
+import {
+  formAction,
+  formControls,
+  formId,
+  hasFormAction,
+  resetForm,
+  submitForm,
+} from '../form/form-dom'
+
 /** Что скрипту нужно от окна браузера: в тестах — свои наблюдатель, медиазапрос и fetch */
 export type BehaviorsEnvironment = {
   IntersectionObserver?: typeof IntersectionObserver | undefined
@@ -274,7 +283,7 @@ export function startWindows(doc: Document, env: BehaviorsEnvironment) {
     })
     dialog.addEventListener('submit', (event) => {
       const form = event.target as HTMLFormElement | null
-      if (form?.tagName !== 'FORM' || !form.action) return
+      if (form?.tagName !== 'FORM' || !hasFormAction(form)) return
       event.preventDefault()
       void send(form, dialog, env, doc)
     })
@@ -300,7 +309,8 @@ function resetForms(dialog: HTMLElement) {
     dialog.querySelectorAll<HTMLElement>('[data-form-box][data-sent]'),
   )) {
     box.removeAttribute('data-sent')
-    box.querySelector<HTMLFormElement>('form')?.reset()
+    const form = box.querySelector<HTMLFormElement>('form')
+    if (form) resetForm(form)
   }
   for (const error of Array.from(dialog.querySelectorAll<HTMLElement>('[data-form-error]'))) {
     error.hidden = true
@@ -380,10 +390,11 @@ async function send(
   const doFetch = env.fetch
   if (!doFetch) {
     // Без fetch — обычная отправка: ответ API вернёт на страницу-окно с текстом успеха
-    form.submit()
+    submitForm(form)
     return
   }
-  const box = form.closest<HTMLElement>('[data-form-box]')
+  // Через родителя: поле с ключом closest перекрыло бы метод самой формы (form-dom.ts)
+  const box = form.parentElement?.closest<HTMLElement>('[data-form-box]') ?? null
   const errorBox = form.querySelector<HTMLElement>('[data-form-error]')
   const submit = form.querySelector<HTMLButtonElement>('button[type="submit"]')
   // Сообщения полей, которые не к чему привязать (поля нет в форме), — списком в общей ошибке
@@ -416,7 +427,7 @@ async function send(
     }
     let response: Response
     try {
-      response = await doFetch(form.action, {
+      response = await doFetch(formAction(form), {
         method: 'POST',
         body,
         headers: { Accept: 'application/json' },
@@ -439,7 +450,7 @@ async function send(
     let first: HTMLElement | null = null
     const loose: typeof issues = []
     for (const issue of issues) {
-      const field = Array.from(form.elements).find(
+      const field = formControls(form).find(
         (element) => element.getAttribute('name') === issue.path,
       ) as HTMLElement | undefined
       if (!field || !markField(field, issue.message, doc)) loose.push(issue)
@@ -483,7 +494,7 @@ function reachGoal(
   const view = doc.defaultView as (Window & { CustomEvent?: typeof CustomEvent }) | null
   if (view?.CustomEvent) {
     doc.dispatchEvent(
-      new view.CustomEvent('averra:lead', { detail: { window: slug, form: form.id } }),
+      new view.CustomEvent('averra:lead', { detail: { window: slug, form: formId(form) } }),
     )
   }
 }

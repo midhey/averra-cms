@@ -31,11 +31,11 @@ const formPage = PageContent.parse({
   window: { title: 'Запись на урок', closeOnBackdrop: true },
 })
 
-type MountOptions = { closeOnBackdrop?: boolean; extra?: string }
+type MountOptions = { closeOnBackdrop?: boolean; extra?: string; page?: PageContent }
 
-function mount({ closeOnBackdrop = true, extra = '' }: MountOptions = {}) {
-  if (!formPage.window) throw new Error('страница не окно')
-  const content = { ...formPage, window: { ...formPage.window, closeOnBackdrop } }
+function mount({ closeOnBackdrop = true, extra = '', page = formPage }: MountOptions = {}) {
+  if (!page.window) throw new Error('страница не окно')
+  const content = { ...page, window: { ...page.window, closeOnBackdrop } }
   const view = siteWindowView(
     { slug: 'zapis', title: 'Запись', content },
     (slug) => (id) => `http://localhost/api/forms/site/${slug}/${id}`,
@@ -225,6 +225,58 @@ describe('окно сайта', () => {
     expect(ym).toHaveBeenCalledWith(12345, 'reachGoal', 'lead')
     expect(lead).toHaveBeenCalledTimes(1)
     // Закрыли и открыли снова — опять форма
+    click(dialog.querySelector('[data-site-window-close]') as Element)
+    expect(dialog.querySelector('[data-sent]')).toBeNull()
+  })
+
+  it('ключи полей action, submit, closest, elements и id не ломают отправку из окна', async () => {
+    // В DOM поле с name="action" перекрывает form.action, name="submit" — form.submit() и т. д.
+    const names = ['action', 'method', 'submit', 'reset', 'closest', 'elements', 'id']
+    const page = PageContent.parse({
+      ...formPage,
+      blocks: [
+        {
+          id: 'form',
+          type: 'form',
+          props: {
+            title: 'Запись',
+            fields: names.map((name) => ({ name, type: 'text', label: name })),
+            policyUrl: '/privacy',
+          },
+        },
+      ],
+    })
+    const { dialog, link } = mount({ page })
+    const lead = vi.fn()
+    document.addEventListener('averra:lead', lead)
+    const fetch = vi.fn(
+      async () =>
+        new Response(
+          JSON.stringify({
+            error: { code: 'validation', message: 'Поправьте поля', issues: [] },
+          }),
+          { status: 400 },
+        ),
+    )
+    startBehaviors(document, { fetch: fetch as unknown as typeof globalThis.fetch })
+    click(link)
+    const form = dialog.querySelector('form') as HTMLFormElement
+    // happy-dom не перекрывает свойства формы полями, как браузер: перекрываем сами
+    for (const name of names) {
+      const field = form.querySelector(`[name="${name}"]`)
+      Object.defineProperty(form, name, { configurable: true, value: field })
+    }
+    form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
+    const error = dialog.querySelector('[data-form-error]') as HTMLElement
+    await vi.waitFor(() => expect(error.hidden).toBe(false))
+    const [url] = fetch.mock.calls[0] as unknown as [string]
+    expect(url).toBe('http://localhost/api/forms/site/zapis/form')
+
+    fetch.mockImplementation(async () => new Response(JSON.stringify({ status: 'accepted' })))
+    form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
+    await vi.waitFor(() => expect(dialog.querySelector('[data-sent]')).not.toBeNull())
+    expect(lead).toHaveBeenCalledTimes(1)
+    // Закрытие сбрасывает форму методом прототипа: поле reset этому не мешает
     click(dialog.querySelector('[data-site-window-close]') as Element)
     expect(dialog.querySelector('[data-sent]')).toBeNull()
   })

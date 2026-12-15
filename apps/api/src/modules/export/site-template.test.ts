@@ -122,6 +122,31 @@ describe('шаблоны сайта', () => {
     expect(restored?.headerPublished?.menu).toEqual(menu)
   })
 
+  it('шапка со ссылками tel: и mailto: выгружается с заглушками и восстанавливается', async () => {
+    const source = await api.createSite()
+    const target = await api.createSite()
+    await api.db
+      .update(sites)
+      .set({
+        headerPublished: Header.parse({
+          menu: [{ label: 'Почта', url: 'mailto:private@client.test' }],
+          button: { label: 'Позвонить', url: 'tel:+79001234567' },
+        }),
+      })
+      .where(eq(sites.id, source))
+    const bytes = await archive(source)
+    const text = new TextDecoder().decode(unzipSync(bytes)['template.json'])
+    expect(text).not.toContain('private@client.test')
+    expect(text).not.toContain('79001234567')
+    const { template } = readTemplateArchive(bytes)
+    expect(template.site.header?.menu[0]?.url).toBe('mailto:mail@example.invalid')
+    expect(template.site.header?.button?.url).toBe('tel:+70000000000')
+
+    await restore(target, bytes)
+    const restored = await sitesRepo(api.db).find(target)
+    expect(restored?.headerPublished).toMatchObject({ button: { url: 'tel:+70000000000' } })
+  })
+
   it('прямо исключает заявки, контакты, пользователей, токены и получателей', async () => {
     const siteId = await api.createSite('Шаблон')
     const organization = Organization.parse({

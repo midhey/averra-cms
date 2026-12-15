@@ -1,9 +1,12 @@
 // @vitest-environment happy-dom
+import { CustomFieldDef, customBlockProps } from '@averra/schema'
 import { cleanup, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useState } from 'react'
 import { afterEach, describe, expect, it } from 'vitest'
+import { z } from 'zod'
 import { catalogEntry } from '../editor/catalog'
+import type { JsonSchema } from './json-schema'
 import { SchemaForm } from './SchemaForm'
 
 afterEach(cleanup)
@@ -129,6 +132,41 @@ describe('SchemaForm', () => {
     expect(within(button).getByRole('switch', { name: 'Показывать', checked: true })).toBeTruthy()
     expect(formValue().button).toEqual({ label: '', href: '' })
     expect(within(button).getByLabelText('Текст кнопки')).toBeTruthy()
+  })
+
+  it('обязательные группа и ссылка своего блока без значения — поля видны и заполняются', async () => {
+    const user = userEvent.setup()
+    const schema = z.toJSONSchema(
+      customBlockProps(
+        z.array(CustomFieldDef).parse([
+          { type: 'link', name: 'cta', label: 'Кнопка', required: true },
+          {
+            type: 'group',
+            name: 'author',
+            label: 'Автор',
+            required: true,
+            fields: [{ type: 'text', name: 'name', label: 'Имя', required: true }],
+          },
+        ]),
+      ),
+      { io: 'input' },
+    ) as JsonSchema
+    function Form() {
+      const [value, setValue] = useState<Record<string, unknown>>({})
+      return (
+        <>
+          <SchemaForm schema={schema} value={value} errors={{}} onChange={setValue} />
+          <output>{JSON.stringify(value)}</output>
+        </>
+      )
+    }
+    render(<Form />)
+    const author = screen.getByRole('group', { name: 'Автор' })
+    expect(within(author).queryByRole('switch', { name: 'Показывать' })).toBeNull()
+    await user.type(within(author).getByLabelText('Имя'), 'Анна')
+    const cta = screen.getByRole('group', { name: 'Кнопка' })
+    await user.type(within(cta).getByLabelText('Текст кнопки'), 'Купить')
+    expect(formValue()).toEqual({ author: { name: 'Анна' }, cta: { label: 'Купить' } })
   })
 
   it('длинный выбор и да/нет: тип поля формы — список, «Обязательное» — переключатель', () => {

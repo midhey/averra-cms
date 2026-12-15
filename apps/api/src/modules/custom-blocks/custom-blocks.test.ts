@@ -294,6 +294,29 @@ describe('токен с правом на черновики (MCP)', () => {
     expect(saved.published.title).toBe('Тарифы с наклейкой')
   })
 
+  it('выдуманный mediaId в примере — ошибка у поля, а не 500, и блок открывается', async () => {
+    await ok(await send('POST', '', { key: 'tariffs', title: 'Тарифы' }), 201)
+    const definition = tariffs({
+      fields: [{ type: 'image', name: 'photo', label: 'Фото' }],
+      template: '<div>{{ photo.alt }}</div>',
+      css: '',
+      example: { photo: { mediaId: 'photo-1', alt: 'Фото' } },
+    })
+    const saved = await ok<{ problems: { path?: string; level: string }[] }>(
+      await send('PUT', '/tariffs', definition, withGrant),
+    )
+    expect(saved.problems).toContainEqual(
+      expect.objectContaining({ path: 'example.photo.mediaId', level: 'error' }),
+    )
+    expect((await send('GET', '/tariffs', undefined, withGrant)).status).toBe(200)
+    const checked = await ok<{ problems: { path?: string }[] }>(
+      await send('POST', '/check', { definition }, withGrant),
+    )
+    expect(checked.problems).toContainEqual(
+      expect.objectContaining({ path: 'example.photo.mediaId' }),
+    )
+  })
+
   it('владелец публикует только тот черновик, что видел: правка токена после — 409', async () => {
     await createAndPublish()
     const seen = (await ok<{ draft: unknown }>(await send('GET', '/tariffs'))).draft

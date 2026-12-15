@@ -4,6 +4,7 @@ import type { Db } from '../../db/client'
 import { media } from '../../db/schema'
 import type { Issue } from '../../errors'
 import type { Tx } from '../../mail/outbox'
+import { searchableMediaIds } from '../media/repo'
 
 /**
  * Картинки в полях своего вида шапки или подвала, которых нет в медиатеке сайта (удалённые,
@@ -18,8 +19,7 @@ export async function placeMediaIssues(
   if (!custom) return []
   const refs = collectMediaRefs(custom.props, ['custom', 'props'])
   if (refs.length === 0) return []
-  // Не uuid в базу не отдаём: Postgres ответил бы ошибкой вместо «картинки нет»
-  const ids = [...new Set(refs.map((ref) => ref.mediaId).filter((id) => uuidLike.test(id)))]
+  const ids = searchableMediaIds(refs.map((ref) => ref.mediaId))
   const found =
     ids.length === 0
       ? []
@@ -34,5 +34,3 @@ export async function placeMediaIssues(
       : [{ path: ref.path.join('.'), message: 'Картинки нет в медиатеке сайта: выберите другую' }],
   )
 }
-
-const uuidLike = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i

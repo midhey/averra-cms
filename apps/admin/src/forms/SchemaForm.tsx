@@ -288,9 +288,14 @@ const fitsInRow = (schema: JsonSchema) => {
   return children.length === 2 && children.every((child) => fieldKind(child) === 'text')
 }
 
+/**
+ * Группа полей. Необязательная — с переключателем «Показывать»; обязательная показана всегда: без
+ * переключателя иначе её было бы не заполнить, пока значения нет (новый свой блок, пример без
+ * группы). Первая правка поля создаёт объект (setIn)
+ */
 function ObjectField(props: FieldProps) {
   const { schema, value, path, label, required, onChange } = props
-  const present = value !== undefined
+  const present = required || value !== undefined
   const toggle = (on: boolean) => onChange(path, on ? emptyValue(schema) : undefined)
 
   return (
