@@ -64,7 +64,7 @@ function Overview({ siteId }: { siteId: string }) {
   const publishAll = useMutation({
     mutationFn: (targets: readonly PageRow[]) =>
       publishPages(targets, (slug) =>
-        api.sites[':siteId'].pages[':slug'].publish.$post({ param: { siteId, slug } }),
+        api.sites[':siteId'].pages[':slug'].publish.$post({ param: { siteId, slug }, json: {} }),
       ),
     onSettled: () =>
       Promise.all([

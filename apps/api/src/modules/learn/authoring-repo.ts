@@ -21,7 +21,7 @@ import {
   learnUnits,
   sites,
 } from '../../db/schema'
-import { conflict, type Issue } from '../../errors'
+import { conflict, draftChanged, type Issue } from '../../errors'
 import { courseCoverIssue } from './course-cover'
 import { courseIs, draftLessonAccess } from './repo'
 
@@ -34,7 +34,7 @@ type Scope =
   | { type: 'unit'; id: string }
   | { type: 'units'; ids: string[] }
   // access: false — публикует тот, кто не меняет доступ: черновик доступа ждёт владельца.
-  | { type: 'lesson'; id: string; access?: boolean }
+  | { type: 'lesson'; id: string; revision?: number | undefined; access?: boolean }
 
 const ok = { ok: true } as const
 const courseMissing = { status: 404, body: notFound('Курс не найден') } as const
@@ -43,7 +43,24 @@ const lessonMissing = { status: 404, body: notFound('Урок не найден'
 const revisionMissing = { status: 404, body: notFound('Версия не найдена') } as const
 const rejected = (message: string, issues: Issue[] = []) =>
   ({ status: 409, body: conflict(message, issues) }) as const
-export type LearnWriteResult = typeof ok | typeof courseMissing | ReturnType<typeof rejected>
+/** Черновик урока поменяли после того, как редактор его открыл: ревизия уже другая */
+const lessonChanged = {
+  status: 409,
+  body: draftChanged(
+    'Черновик урока изменили в другом месте (другая вкладка, коллега или токен MCP), пока он был открыт',
+  ),
+} as const
+/** Черновик урока сохранён: новая ревизия — для следующего сохранения из того же редактора */
+type LessonSaved = { ok: true; draftRevision: number }
+export type LearnWriteResult =
+  | typeof ok
+  | LessonSaved
+  | typeof courseMissing
+  | ReturnType<typeof rejected>
+  | typeof lessonChanged
+
+/** Следующая ревизия черновика урока: её ставит каждая запись draft */
+const nextDraftRevision = sql`${learnLessons.draftRevision} + 1`
 
 const unitsOf = (courseId: string) =>
   and(eq(learnUnits.courseId, courseId), isNull(learnUnits.archivedAt))
@@ -429,14 +446,30 @@ export function learnAuthoringRepo(db: Db) {
       })
     },
 
-    saveLesson(siteId: string, slug: string, key: string, content: LearnLessonContent) {
+    /**
+     * revision — ревизия черновика, которую видел редактор: другая — 409, черновик не меняется.
+     * Сверка под замком курса, так что запись между сверкой и сохранением не проскочит
+     */
+    saveLesson(
+      siteId: string,
+      slug: string,
+      key: string,
+      content: LearnLessonContent,
+      revision?: number,
+    ) {
       return edit(siteId, slug, async (tx, course) => {
         const lesson = await findLesson(tx, course.id, key)
         if (!lesson) return lessonMissing
+        if (revision !== undefined && revision !== lesson.draftRevision) return lessonChanged
         const problem = draftLessonProblem(course, content)
         if (problem) return problem
-        await tx.update(learnLessons).set({ draft: content }).where(eq(learnLessons.id, lesson.id))
-        return ok
+        const [saved] = await tx
+          .update(learnLessons)
+          .set({ draft: content, draftRevision: nextDraftRevision })
+          .where(eq(learnLessons.id, lesson.id))
+          .returning({ draftRevision: learnLessons.draftRevision })
+        if (!saved) return lessonMissing
+        return { ok: true, draftRevision: saved.draftRevision } satisfies LessonSaved
       })
     },
 
@@ -499,6 +532,9 @@ export function learnAuthoringRepo(db: Db) {
         if (scope.type === 'lesson') {
           const lesson = await findLesson(tx, course.id, scope.id)
           if (!lesson) return lessonMissing
+          // Публикуется только черновик, который видел человек
+          if (scope.revision !== undefined && scope.revision !== lesson.draftRevision)
+            return lessonChanged
           const [unit] = await tx
             .select()
             .from(learnUnits)
@@ -656,7 +692,7 @@ export function learnAuthoringRepo(db: Db) {
         if (problem) return problem
         await tx
           .update(learnLessons)
-          .set({ draft: parsed.data.content })
+          .set({ draft: parsed.data.content, draftRevision: nextDraftRevision })
           .where(eq(learnLessons.id, lesson.id))
         return ok
       })

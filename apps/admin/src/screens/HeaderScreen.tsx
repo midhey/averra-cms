@@ -41,6 +41,7 @@ import { type FormEvent, useMemo, useRef, useState } from 'react'
 import { api } from '../api'
 import { useCustomBlockMap } from '../custom-blocks/use-custom-block-map'
 import { DraftActionBar } from '../editor/DraftActionBar'
+import { keepEditedDuringSave } from '../editor/draft-state'
 import {
   type Device,
   DeviceSwitch,
@@ -303,10 +304,16 @@ function HeaderEditor(props: EditorProps) {
     }
   }
 
+  // Форма, которую отправили: поля, набранные во время запроса, ответ не перезапишет
+  const sent = useRef(form)
+  const adopt = (next: Header) =>
+    setForm((current) => keepEditedDuringSave(sent.current, current, next))
+
   const actions = useDraftActions({
     unsaved,
     unpublished,
     prepare() {
+      sent.current = form
       if (parsed.success) return { ok: true, body: parsed.data }
       errors.attempt()
       return {
@@ -330,7 +337,7 @@ function HeaderEditor(props: EditorProps) {
       queryClient.setQueryData(queryKeys.header(siteId), (current) =>
         current ? { ...current, ...saved } : current,
       )
-      setForm(saved.draft)
+      adopt(saved.draft)
       errors.reset()
     },
     async onPublished(published) {
@@ -338,7 +345,7 @@ function HeaderEditor(props: EditorProps) {
       queryClient.setQueryData(queryKeys.header(siteId), (current) =>
         current ? { ...current, ...published } : current,
       )
-      setForm(published.draft)
+      adopt(published.draft)
       await queryClient.invalidateQueries({ queryKey: queryKeys.build(siteId) })
     },
     savedNotice: {

@@ -1,4 +1,4 @@
-import { LOOK_LOCKED_CODE, NO_SITE_ACCESS_CODE } from '@averra/schema'
+import { DRAFT_CHANGED_CODE, LOOK_LOCKED_CODE, NO_SITE_ACCESS_CODE } from '@averra/schema'
 
 export type Issue = { path: string; message: string }
 
@@ -20,6 +20,14 @@ export const lookLocked = (message: string) => ({ error: { code: LOOK_LOCKED_COD
  */
 export const conflict = (message: string, issues: Issue[] = []) => ({
   error: { code: 'conflict', message, issues },
+})
+
+/**
+ * 409 — черновик поменяли или удалили после того, как редактор его открыл. Код DRAFT_CHANGED_CODE:
+ * админка предложит загрузить свежую версию, а не покажет обычный конфликт
+ */
+export const draftChanged = (message: string) => ({
+  error: { code: DRAFT_CHANGED_CODE, message, issues: [] },
 })
 
 /**

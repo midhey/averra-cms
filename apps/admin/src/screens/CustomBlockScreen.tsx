@@ -34,6 +34,7 @@ import {
   selectCodeLine,
 } from '../editor/CodeProblems'
 import { DraftActionBar } from '../editor/DraftActionBar'
+import { keepEditedDuringSave } from '../editor/draft-state'
 import {
   type Device,
   DeviceSwitch,
@@ -179,10 +180,14 @@ function CustomBlockEditor({
       queryClient.invalidateQueries({ queryKey: queryKeys.customBlockRevisions(siteId, view.key) }),
     ])
 
+  // Форма, которую отправили: поля, набранные во время запроса, ответ не перезапишет
+  const sent = useRef(form)
+
   const actions = useDraftActions({
     unsaved,
     unpublished,
     prepare(action) {
+      sent.current = form
       if (draft) return { ok: true, body: draft }
       // Без правок черновик из сохранённого уже не проходит схему: сохранять нечего, сказать надо
       if (action === 'publish' && !unsaved) {
@@ -211,11 +216,11 @@ function CustomBlockEditor({
       return res.json()
     },
     async onSaved(result) {
-      accept(result)
+      accept(result, true)
       await refresh()
     },
     async onPublished(result) {
-      accept(result)
+      accept(result, true)
       await refresh()
     },
     savedNotice: {
@@ -245,9 +250,14 @@ function CustomBlockEditor({
     },
   })
 
-  const accept = (next: View) => {
+  // Ответ сохранения или публикации — keepEdits: набранное за время запроса остаётся. Свежий
+  // черновик (конфликт, возврат версии) заменяет форму целиком
+  const accept = (next: View, keepEdits = false) => {
+    const nextForm = next.draft as CustomBlockDraftInput
     setSaved(next.draft)
-    setForm(next.draft as CustomBlockDraftInput)
+    setForm((current) =>
+      keepEdits ? keepEditedDuringSave(sent.current, current, nextForm) : nextForm,
+    )
     setPublished(next.published !== null)
     setUnpublished(next.unpublished)
     setChecked(next.problems ?? [])

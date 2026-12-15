@@ -93,7 +93,7 @@ async function resetDemoSite() {
   const page = sites[':siteId'].pages[':slug']
   const saved = await page.$put({ param, json: { title: demoPageTitle, content: demoPage } })
   expect(saved.status, 'сброс черновика демо-страницы').toBe(200)
-  const published = await page.publish.$post({ param })
+  const published = await page.publish.$post({ json: {}, param })
   expect(published.status, 'публикация демо-страницы').toBe(200)
 
   const list = await sites[':siteId'].pages.$get({ param: { siteId: site.id } })

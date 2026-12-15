@@ -1,4 +1,10 @@
-export { ApiError, describeApiError, LOOK_LOCKED_CODE, NO_SITE_ACCESS_CODE } from './api-error'
+export {
+  ApiError,
+  DRAFT_CHANGED_CODE,
+  describeApiError,
+  LOOK_LOCKED_CODE,
+  NO_SITE_ACCESS_CODE,
+} from './api-error'
 export {
   ForgotPassword,
   InvitationAccept,
@@ -376,6 +382,9 @@ export {
   PageCanonical,
   PageContent,
   type PageContentInput,
+  PageDraftSave,
+  PageDraftVersion,
+  PagePublish,
   PageSeo,
   PageSlug,
   PageTemplate,

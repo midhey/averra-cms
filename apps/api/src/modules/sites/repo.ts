@@ -196,12 +196,22 @@ export function sitesRepo(db: Db) {
       return page
     },
 
-    /** Меняет черновик только существующей страницы. Нет такой — undefined */
-    async updateDraft(siteId: string, slug: string, title: string, content: PageContent) {
+    /**
+     * Меняет черновик только существующей страницы. Нет такой — undefined. expected — версия
+     * черновика (updatedAt), которую видел редактор: другая — тоже undefined, черновик не меняется.
+     * Сверка и запись — одним UPDATE, так что правка между ними не проскочит
+     */
+    async updateDraft(
+      siteId: string,
+      slug: string,
+      title: string,
+      content: PageContent,
+      expected?: string,
+    ) {
       const [page] = await db
         .update(pages)
         .set({ title, draft: content, updatedAt: new Date() })
-        .where(pageIs(siteId, slug))
+        .where(and(pageIs(siteId, slug), expected ? draftVersionIs(expected) : undefined))
         .returning()
       return page
     },
@@ -210,8 +220,8 @@ export function sitesRepo(db: Db) {
      * Публикация — копия черновика и заголовка в опубликованную версию плюс запись в историю.
      * Одна транзакция: публикации без версии в истории (и наоборот) не бывает
      */
-    publish(siteId: string, slug: string, actor: Actor) {
-      return db.transaction((tx) => publishPage(tx, siteId, slug, actor))
+    publish(siteId: string, slug: string, actor: Actor, expected?: string) {
+      return db.transaction((tx) => publishPage(tx, siteId, slug, actor, expected))
     },
 
     /**
@@ -294,8 +304,26 @@ export function sitesRepo(db: Db) {
   }
 }
 
-/** Публикация из админки и первоначального импорта пишет одинаковую историю. */
-export async function publishPage(tx: Tx, siteId: string, slug: string, actor?: Actor) {
+/**
+ * Черновик страницы той версии, что видел редактор. Версия — updatedAt из ответа API: в JSON он
+ * с точностью до миллисекунд, а база хранит микросекунды (у новой страницы время ставит сама
+ * база), поэтому сравниваем с точностью до миллисекунд
+ */
+function draftVersionIs(expected: string) {
+  return sql`date_trunc('milliseconds', ${pages.updatedAt}) = ${expected}::timestamptz`
+}
+
+/**
+ * Публикация из админки и первоначального импорта пишет одинаковую историю. expected — версия
+ * черновика, которую видел редактор: другая — undefined, на сайт ничего не уходит
+ */
+export async function publishPage(
+  tx: Tx,
+  siteId: string,
+  slug: string,
+  actor?: Actor,
+  expected?: string,
+) {
   const [page] = await tx
     .update(pages)
     .set({
@@ -303,7 +331,13 @@ export async function publishPage(tx: Tx, siteId: string, slug: string, actor?: 
       publishedTitle: sql`${pages.title}`,
       publishedAt: new Date(),
     })
-    .where(and(eq(pages.siteId, siteId), eq(pages.slug, slug)))
+    .where(
+      and(
+        eq(pages.siteId, siteId),
+        eq(pages.slug, slug),
+        expected ? draftVersionIs(expected) : undefined,
+      ),
+    )
     .returning()
   if (!page) return undefined
   const { published, publishedTitle, publishedAt } = page

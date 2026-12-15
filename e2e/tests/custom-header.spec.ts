@@ -49,7 +49,7 @@ async function customSite(siteId: string) {
   })
   expect(legal.status).toBe(201)
   expect(
-    (await pages[':slug'].publish.$post({ param: { ...param, slug: 'privacy' } })).status,
+    (await pages[':slug'].publish.$post({ json: {}, param: { ...param, slug: 'privacy' } })).status,
   ).toBe(200)
   const settings = await sites[':siteId'].settings.$patch({
     param,
@@ -75,7 +75,9 @@ async function customSite(siteId: string) {
       },
     })
     expect(saved.status, await saved.clone().text()).toBe(200)
-    expect((await pages[':slug'].publish.$post({ param: { ...param, slug } })).status).toBe(200)
+    expect(
+      (await pages[':slug'].publish.$post({ json: {}, param: { ...param, slug } })).status,
+    ).toBe(200)
   }
 
   await createPlace(param, HEADER_KEY, 'header', HEADER_SCRIPT)

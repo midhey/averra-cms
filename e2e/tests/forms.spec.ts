@@ -42,7 +42,7 @@ test('метки переживают переход по сайту: обычн
       })
     ).status,
   ).toBe(200)
-  expect((await pagesApi.publish.$post({ param: home })).status).toBe(200)
+  expect((await pagesApi.publish.$post({ json: {}, param: home })).status).toBe(200)
   expect(
     (
       await pagesApi.$put({
@@ -56,7 +56,7 @@ test('метки переживают переход по сайту: обычн
       })
     ).status,
   ).toBe(200)
-  expect((await pagesApi.publish.$post({ param: contact })).status).toBe(200)
+  expect((await pagesApi.publish.$post({ json: {}, param: contact })).status).toBe(200)
   const context = await browser.newContext({
     javaScriptEnabled: true,
     storageState: { cookies: [], origins: [] },
@@ -201,7 +201,7 @@ test('ловушка для ботов: «Спасибо» на экране, н
     blocks: [...demoPage.blocks, { id: 'lead', type: 'form' as const, props: form.example }],
   }
   expect((await page.$put({ param, json: { title: demoPageTitle, content } })).status).toBe(200)
-  expect((await page.publish.$post({ param })).status).toBe(200)
+  expect((await page.publish.$post({ json: {}, param })).status).toBe(200)
 
   const marker = `Бот ${Date.now()}`
   const email = `bot-${Date.now()}@e2e.test`
@@ -245,7 +245,7 @@ test('форма на неглавной странице без JavaScript: п�
     blocks: [{ id: 'about-form', type: 'form' as const, props: form.example }],
   }
   expect((await page.$put({ param, json: { title: 'О нас', content } })).status).toBe(200)
-  expect((await page.publish.$post({ param })).status).toBe(200)
+  expect((await page.publish.$post({ json: {}, param })).status).toBe(200)
 
   const site = await visitor(browser, `/${slug}`)
   try {
@@ -272,7 +272,7 @@ test('«Скачать CSV» в разделе «Заявки» скачивае
     blocks: [...demoPage.blocks, { id: 'csv-form', type: 'form' as const, props: form.example }],
   }
   expect((await pageApi.$put({ param, json: { title: demoPageTitle, content } })).status).toBe(200)
-  expect((await pageApi.publish.$post({ param })).status).toBe(200)
+  expect((await pageApi.publish.$post({ json: {}, param })).status).toBe(200)
 
   const marker = `Выгрузка ${Date.now()}`
   const site = await visitor(browser)
@@ -335,7 +335,7 @@ test('контакт по способу связи: «Telegram» и «ab» бр
   const pageApi = sites[':siteId'].pages[':slug']
   const content = { blocks: [{ id: 'sign', type: 'form' as const, props }] }
   expect((await pageApi.$put({ param, json: { title: 'Запись', content } })).status).toBe(200)
-  expect((await pageApi.publish.$post({ param })).status).toBe(200)
+  expect((await pageApi.publish.$post({ json: {}, param })).status).toBe(200)
 
   const marker = `Контакт ${Date.now()}`
   const site = await visitor(browser, `/${slug}`)

@@ -24,6 +24,7 @@ import { useMemo, useRef, useState } from 'react'
 import { api } from '../api'
 import { useCustomBlockMap } from '../custom-blocks/use-custom-block-map'
 import { DraftActionBar } from '../editor/DraftActionBar'
+import { keepEditedDuringSave } from '../editor/draft-state'
 import {
   type Device,
   DeviceSwitch,
@@ -146,10 +147,16 @@ function ThemeEditor({ siteId, draft, unpublished, readOnly }: EditorProps) {
     ])
   }
 
+  // Форма, которую отправили: поля, набранные во время запроса, ответ не перезапишет
+  const sent = useRef(form)
+  const adopt = (next: ThemeForm) =>
+    setForm((current) => keepEditedDuringSave(sent.current, current, next))
+
   const actions = useDraftActions({
     unsaved,
     unpublished,
     prepare() {
+      sent.current = form
       // CSS окон проверяется здесь же: ошибка — запрос не уходит, причина названа, фокус в поле
       const cssError = windowCssProblems.find((problem) => problem.level === 'error')
       if (cssError) {
@@ -208,13 +215,13 @@ function ThemeEditor({ siteId, draft, unpublished, readOnly }: EditorProps) {
     onSaved(saved) {
       queryClient.setQueryData(queryKeys.theme(siteId), saved)
       // API приводит тему к одному виду (скругления по умолчанию) — форма берёт сохранённое
-      setForm(formOf(saved.draft))
+      adopt(formOf(saved.draft))
       errors.reset()
     },
     async onPublished(published) {
       await queryClient.invalidateQueries({ queryKey: queryKeys.siteRevisions(siteId, 'theme') })
       queryClient.setQueryData(queryKeys.theme(siteId), published)
-      setForm(formOf(published.draft))
+      adopt(formOf(published.draft))
       await afterChange()
     },
     savedNotice: {

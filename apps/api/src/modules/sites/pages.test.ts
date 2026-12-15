@@ -105,7 +105,7 @@ describe('список страниц', () => {
     await createPage(site.id, 'o-nas', 'hero')
     expect(await row()).toMatchObject({ hasUnpublishedChanges: true, publishedAt: null })
 
-    await page.publish.$post({ param })
+    await page.publish.$post({ param, json: {} })
     const published = await row()
     expect(published?.hasUnpublishedChanges).toBe(false)
     expect(Number.isNaN(Date.parse(published?.publishedAt ?? ''))).toBe(false)
@@ -126,7 +126,7 @@ describe('список страниц', () => {
     await page.$put({ param, json: { title: 'Новый заголовок', content: draft } })
     expect((await row())?.hasUnpublishedChanges).toBe(true)
 
-    await page.publish.$post({ param })
+    await page.publish.$post({ param, json: {} })
     expect((await row())?.hasUnpublishedChanges).toBe(false)
 
     // И правка только блоков
@@ -195,6 +195,7 @@ describe('создание страницы', () => {
 
     await sites[':siteId'].pages[':slug'].publish.$post({
       param: { siteId: site.id, slug: 'promo' },
+      json: {},
     })
     expect(await publishedSlugs(site.id)).toEqual(['promo'])
   })
@@ -296,7 +297,7 @@ describe('удаление страницы', () => {
     await createPage(site.id, 'akciya', 'hero')
     const param = { siteId: site.id, slug: 'akciya' }
     const page = sites[':siteId'].pages[':slug']
-    await page.publish.$post({ param })
+    await page.publish.$post({ param, json: {} })
     expect(await publishedSlugs(site.id)).toEqual(['akciya'])
 
     const res = await page.$delete({ param })
@@ -401,6 +402,7 @@ describe('страницы со старыми адресами', () => {
     expect(saved.status).toBe(200)
     const published = await sites[':siteId'].pages[':slug'].publish.$post({
       param: { siteId: site.id, slug: 'a-' },
+      json: {},
     })
     expect(published.status).toBe(200)
     const history = await app.request(`/api/sites/${site.id}/pages/a-/revisions`, {
@@ -431,5 +433,113 @@ describe('страницы со старыми адресами', () => {
     const post = await sendJson('POST', `/api/sites/${site.id}/pages`, { slug: 'b-', title: 'Б' })
     expect(post.status).toBe(400)
     expect(await slugsOf(site.id)).toEqual(['index'])
+  })
+})
+
+describe('версия черновика страницы', () => {
+  const draftChanged = { error: { code: 'draft_changed' } }
+
+  it('сохранение с прежней версией не затирает чужую правку', async () => {
+    const site = await newSite()
+    const param = { siteId: site.id, slug: 'o-nas' }
+    const page = sites[':siteId'].pages[':slug']
+    // Версия только что созданной страницы — время, которое поставила база (с микросекундами)
+    const opened = await createPage(site.id, 'o-nas', 'hero')
+    const seen = new Date(opened.updatedAt).toISOString()
+
+    // Первая вкладка сохраняет со своей версией и получает новую
+    const first = await page.$put({
+      param,
+      json: { title: 'Первая вкладка', content: otherContent, updatedAt: seen },
+    })
+    if (first.status !== 200) throw new Error(`Ожидали 200, пришёл ${first.status}`)
+    const saved = await first.json()
+    expect(saved.updatedAt).not.toBe(seen)
+
+    // Вторая вкладка открыла страницу раньше: её сохранение — 409, черновик первой цел
+    const second = await page.$put({
+      param,
+      json: { title: 'Вторая вкладка', content: { blocks: [] }, updatedAt: seen },
+    })
+    expect(second.status).toBe(409)
+    expect(await second.json()).toMatchObject(draftChanged)
+    expect((await getPage(site.id, 'o-nas')).title).toBe('Первая вкладка')
+
+    // С новой версией сохраняется
+    const again = await page.$put({
+      param,
+      json: { title: 'Снова первая', content: otherContent, updatedAt: saved.updatedAt },
+    })
+    expect(again.status).toBe(200)
+  })
+
+  it('сохранение с версией не создаёт удалённую страницу заново', async () => {
+    const site = await newSite()
+    const opened = await createPage(site.id, 'promo')
+    const param = { siteId: site.id, slug: 'promo' }
+    const removed = await sites[':siteId'].pages[':slug'].$delete({ param })
+    expect(removed.status).toBe(204)
+
+    const saved = await sites[':siteId'].pages[':slug'].$put({
+      param,
+      json: { title: 'Промо', content: otherContent, updatedAt: opened.updatedAt },
+    })
+    expect(saved.status).toBe(409)
+    expect(await saved.json()).toMatchObject(draftChanged)
+    expect(await slugsOf(site.id)).toEqual(['index'])
+  })
+
+  it('публикация с прежней версией не выпускает на сайт непрочитанный черновик', async () => {
+    const site = await newSite()
+    const param = { siteId: site.id, slug: 'akcii' }
+    const page = sites[':siteId'].pages[':slug']
+    const opened = await createPage(site.id, 'akcii')
+    // Черновик поменяли в другом месте (токен MCP сохраняет без версии)
+    await page.$put({ param, json: { title: 'Чужая правка', content: otherContent } })
+
+    const published = await page.publish.$post({ param, json: { updatedAt: opened.updatedAt } })
+    expect(published.status).toBe(409)
+    expect(await published.json()).toMatchObject(draftChanged)
+    expect(await publishedSlugs(site.id)).toEqual([])
+
+    // С версией, которую человек видит теперь, публикуется
+    const current = await getPage(site.id, 'akcii')
+    const ok = await page.publish.$post({ param, json: { updatedAt: current.updatedAt } })
+    expect(ok.status).toBe(200)
+    expect(await publishedSlugs(site.id)).toEqual(['akcii'])
+  })
+
+  it('публикует новую страницу с версией, которую поставила база', async () => {
+    const site = await newSite()
+    // Время создания ставит база с микросекундами, а в JSON оно уходит с миллисекундами:
+    // страницу открыли и сразу публикуют, ничего не сохраняя — это не конфликт
+    const opened = await createPage(site.id, 'novaya', 'hero')
+    const published = await sites[':siteId'].pages[':slug'].publish.$post({
+      param: { siteId: site.id, slug: 'novaya' },
+      json: { updatedAt: opened.updatedAt },
+    })
+    expect(published.status).toBe(200)
+    expect(await publishedSlugs(site.id)).toEqual(['novaya'])
+  })
+
+  it('без версии (MCP, скрипты) сохраняет и публикует как раньше', async () => {
+    const site = await newSite()
+    const param = { siteId: site.id, slug: 'uslugi' }
+    const saved = await sites[':siteId'].pages[':slug'].$put({
+      param,
+      json: { title: 'Услуги', content: otherContent },
+    })
+    expect(saved.status).toBe(200)
+    // Публикация без тела: так её зовут старые клиенты — и без заголовка, и с Content-Type JSON
+    const published = await app.request(`/api/sites/${site.id}/pages/uslugi/publish`, {
+      method: 'POST',
+      headers: owner.headers,
+    })
+    expect(published.status).toBe(200)
+    const again = await app.request(`/api/sites/${site.id}/pages/uslugi/publish`, {
+      method: 'POST',
+      headers: { ...owner.headers, 'content-type': 'application/json' },
+    })
+    expect(again.status).toBe(200)
   })
 })

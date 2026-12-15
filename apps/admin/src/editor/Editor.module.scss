@@ -249,3 +249,8 @@
 .fields:focus-visible {
   outline-offset: ui.rem(-3);
 }
+
+// Кнопка под текстом ошибки: «Загрузить свежую версию», когда черновик поменяли в другом месте
+.alertAction {
+  margin-top: var(--space-2);
+}

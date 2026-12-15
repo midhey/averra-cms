@@ -3,6 +3,7 @@ import { useMutation, useQueryClient, useSuspenseQuery } from '@tanstack/react-q
 import type { InferResponseType } from 'hono/client'
 import { type FormEvent, type KeyboardEvent, useRef, useState } from 'react'
 import { api } from '../api'
+import { stableJson } from '../editor/draft-state'
 import { ApiRequestError, apiRequestError, messageOf } from '../errors'
 import { type FieldErrors, issueFieldErrors, zodFieldErrors } from '../forms/field-errors'
 import { useFormErrors } from '../forms/use-form-errors'
@@ -36,7 +37,10 @@ type SettingsFormOptions = {
   patch: SiteSettingsPatchInput
   /** Текст после сохранения: «Основное сохранено» */
   done: string
-  /** Сохранено: карточка берёт значения из ответа (API приводит адреса к одному виду) */
+  /**
+   * Сохранено: карточка берёт значения из ответа (API приводит адреса к одному виду). Если за
+   * время запроса в карточке что-то набрали, не зовётся: набранное остаётся, его сохранят следующим
+   */
   onSaved: (settings: SiteSettings) => void
 }
 
@@ -54,6 +58,10 @@ export function useSettingsForm({ siteId, patch, done, onSaved }: SettingsFormOp
   // Сохранённое — из того же запроса, что у экрана: после сохранения его заменяет ответ API
   const { data: view } = useSuspenseQuery(siteSettingsQuery(siteId))
   const unsaved = hasUnsavedChanges(patch, view.settings)
+  // Что отправили и что в карточке сейчас: правки, набранные за время запроса, ответ не затирает
+  const sent = useRef('')
+  const latest = useRef(patch)
+  latest.current = patch
 
   const save = useMutation({
     mutationFn: async (body: SiteSettingsPatch) => {
@@ -64,7 +72,7 @@ export function useSettingsForm({ siteId, patch, done, onSaved }: SettingsFormOp
     onSuccess: async (view) => {
       queryClient.setQueryData(queryKeys.siteSettings(siteId), view)
       form.reset()
-      onSaved(view.settings)
+      if (stableJson(latest.current) === sent.current) onSaved(view.settings)
       setNotice({ kind: 'done', text: done })
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: queryKeys.site(siteId), exact: true }),
@@ -85,6 +93,12 @@ export function useSettingsForm({ siteId, patch, done, onSaved }: SettingsFormOp
     },
   })
 
+  /** Отправить правки карточки, запомнив, какими они ушли */
+  function send(body: SiteSettingsPatch) {
+    sent.current = stableJson(patch)
+    return save.mutateAsync(body)
+  }
+
   /** Показать ошибки полей. false — сохранять нечего из-за ошибки */
   function validate() {
     form.attempt()
@@ -101,7 +115,7 @@ export function useSettingsForm({ siteId, patch, done, onSaved }: SettingsFormOp
     save: async () => {
       if (!parsed.success) return false
       try {
-        await save.mutateAsync(parsed.data)
+        await send(parsed.data)
         return true
       } catch {
         // Причину показал onError: ошибка у поля или сообщение карточки
@@ -134,7 +148,10 @@ export function useSettingsForm({ siteId, patch, done, onSaved }: SettingsFormOp
       focusError()
       return
     }
-    if (parsed.success) save.mutate(parsed.data)
+    if (parsed.success)
+      send(parsed.data).catch(() => {
+        // Причину показал onError
+      })
   }
 
   return {

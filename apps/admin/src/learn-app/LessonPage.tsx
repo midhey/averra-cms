@@ -125,7 +125,9 @@ export function LessonPage({ id }: { id: string }) {
     )
   }
   const incompatible = lesson.error instanceof LearnVersionError
-  if (lesson.error && (!incompatible || !lesson.data))
+  // Урок уже на экране: неудачная фоновая перезагрузка (раз в 30 с) его не убирает — иначе
+  // пропали бы ответы начатой попытки. Ошибку показываем, только когда показывать нечего
+  if (lesson.error && !lesson.data)
     return (
       <LessonFrame slug={course.slug} title={entry.title} level={level}>
         <LoadFailure error={lesson.error} retry={() => void lesson.refetch()} />

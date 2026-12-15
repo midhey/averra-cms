@@ -73,7 +73,7 @@ async function placeBlock(siteId: string, extra: unknown[] = []) {
   expect(
     (await pages[':slug'].$put({ param: main, json: { title, content: content as never } })).status,
   ).toBe(200)
-  expect((await pages[':slug'].publish.$post({ param: main })).status).toBe(200)
+  expect((await pages[':slug'].publish.$post({ json: {}, param: main })).status).toBe(200)
 
   const about = { siteId, slug: 'about' }
   expect(
@@ -88,7 +88,7 @@ async function placeBlock(siteId: string, extra: unknown[] = []) {
       })
     ).status,
   ).toBe(200)
-  expect((await pages[':slug'].publish.$post({ param: about })).status).toBe(200)
+  expect((await pages[':slug'].publish.$post({ json: {}, param: about })).status).toBe(200)
 }
 
 /** Все <script> страницы: адрес или «inline» с типом */
@@ -167,7 +167,9 @@ test('скрипт сайта — на каждой странице, ошибк
       })
     ).status,
   ).toBe(200)
-  expect((await sites[':siteId'].pages[':slug'].publish.$post({ param: about })).status).toBe(200)
+  expect(
+    (await sites[':siteId'].pages[':slug'].publish.$post({ json: {}, param: about })).status,
+  ).toBe(200)
 
   // Скрипт сайта падает сразу после пометки: страница и скрипт блока живут
   const script = sites[':siteId'].script

@@ -112,8 +112,12 @@ test('большой подвал: публикация с политикой, �
   })
   expect(legal.status).toBe(201)
   expect(
-    (await sites[':siteId'].pages[':slug'].publish.$post({ param: { ...param, slug: 'privacy' } }))
-      .status,
+    (
+      await sites[':siteId'].pages[':slug'].publish.$post({
+        json: {},
+        param: { ...param, slug: 'privacy' },
+      })
+    ).status,
   ).toBe(200)
   const policy = await sites[':siteId'].settings.$patch({
     param,
@@ -253,7 +257,9 @@ test('простой подвал: «Настройки cookie» из подва
   })
   expect(legal.status).toBe(201)
   const page = sites[':siteId'].pages[':slug']
-  expect((await page.publish.$post({ param: { ...param, slug: 'privacy' } })).status).toBe(200)
+  expect(
+    (await page.publish.$post({ json: {}, param: { ...param, slug: 'privacy' } })).status,
+  ).toBe(200)
   const settings = await sites[':siteId'].settings.$patch({
     param,
     json: {

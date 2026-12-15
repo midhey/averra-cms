@@ -45,6 +45,7 @@ test('режим согласия на собранном сайте: Метри
   })
   expect(legal.status).toBe(201)
   const published = await sites[':siteId'].pages[':slug'].publish.$post({
+    json: {},
     param: { ...param, slug: 'privacy' },
   })
   expect(published.status).toBe(200)

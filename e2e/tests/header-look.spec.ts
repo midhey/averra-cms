@@ -84,6 +84,7 @@ test('настройки шапки и подвала: админка → сай
   })
   expect(legal.status).toBe(201)
   const consent = await sites[':siteId'].pages[':slug'].publish.$post({
+    json: {},
     param: { ...param, slug: 'consent' },
   })
   expect(consent.status).toBe(200)
@@ -101,8 +102,12 @@ test('настройки шапки и подвала: админка → сай
   })
   expect(thanks.status).toBe(200)
   expect(
-    (await sites[':siteId'].pages[':slug'].publish.$post({ param: { ...param, slug: 'spasibo' } }))
-      .status,
+    (
+      await sites[':siteId'].pages[':slug'].publish.$post({
+        json: {},
+        param: { ...param, slug: 'spasibo' },
+      })
+    ).status,
   ).toBe(200)
 
   // ── Админка: шапка ──────────────────────────────────────────────────────────────────────────

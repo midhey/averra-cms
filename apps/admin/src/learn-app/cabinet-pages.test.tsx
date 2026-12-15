@@ -63,6 +63,9 @@ const focusLesson = {
   ],
 }
 
+// Клиент запросов последнего открытого кабинета: тест может перезапросить данные сам
+let cabinetQuery: QueryClient | undefined
+
 afterEach(() => {
   cleanup()
   localStorage.clear()
@@ -115,6 +118,7 @@ async function openCabinet(
     history: createMemoryHistory({ initialEntries: [url] }),
   })
   const query = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  cabinetQuery = query
   render(
     <QueryClientProvider client={query}>
       <RouterProvider router={router} />
@@ -270,6 +274,46 @@ it('завершает последнее задание из общей пан�
   expect(screen.getByText('шаг 1 из 2')).toBeTruthy()
   await finishPractice()
   expect(screen.getAllByText('+12 XP')).toHaveLength(2)
+})
+
+it('не теряет ответы начатого урока, если фоновая перезагрузка не удалась', {
+  timeout: cabinetTestTimeout,
+}, async () => {
+  const user = await openCabinet(photo)
+  await user.click(await screen.findByRole('link', { name: `Открыть курс: ${photo.title}` }))
+  await user.click(await screen.findByRole('link', { name: 'Начать курс' }))
+  await screen.findByRole('heading', { name: focusLesson.title })
+  const controls = within(screen.getByRole('navigation', { name: 'Навигация по уроку' }))
+  await user.click(controls.getByRole('button', { name: 'Дальше' }))
+  await user.click(screen.getByRole('button', { name: 'Открыть упражнения' }))
+  await user.click(screen.getByRole('radio', { name: 'Коснуться объекта на экране' }))
+  await user.click(screen.getByRole('button', { name: 'Проверить' }))
+  const finish = controls.getByRole('button', { name: 'Завершить урок' }) as HTMLButtonElement
+  expect(finish.disabled).toBe(false)
+
+  // Сеть пропала: курс и урок перезагружаются с ошибкой, и не один раз
+  vi.stubGlobal('fetch', async () => Response.json({}, { status: 503 }))
+  if (!cabinetQuery) throw new Error('Кабинет не открыт')
+  await cabinetQuery.refetchQueries()
+  await cabinetQuery.refetchQueries()
+  const failed = (key: string) =>
+    cabinetQuery?.getQueryCache().find({ queryKey: ['learn', key, photo.slug], exact: false })
+  await vi.waitFor(() => {
+    expect(failed('lesson')?.state.status).toBe('error')
+    expect(failed('course')?.state.status).toBe('error')
+  })
+  // Экран успел отрисовать ошибки
+  await new Promise((resolve) => setTimeout(resolve, 50))
+  expect(screen.queryByText('Материалы не загрузились')).toBeNull()
+  expect(screen.getByRole('heading', { name: focusLesson.title })).toBeTruthy()
+  // Ответ на месте: урок можно завершить
+  expect(
+    (
+      within(screen.getByRole('navigation', { name: 'Навигация по уроку' })).getByRole('button', {
+        name: 'Завершить урок',
+      }) as HTMLButtonElement
+    ).disabled,
+  ).toBe(false)
 })
 
 it('объясняет пустой словарь и показывает неделю с границей месяца и правилами XP', {

@@ -190,7 +190,9 @@ test('страница удаляется только после подтвер
     json: { slug: param.slug, title: 'Старая акция', template: 'hero' },
   })
   expect(created.status).toBe(201)
-  expect((await sites[':siteId'].pages[':slug'].publish.$post({ param })).status).toBe(200)
+  expect((await sites[':siteId'].pages[':slug'].publish.$post({ json: {}, param })).status).toBe(
+    200,
+  )
   expect((await page.request.get(`${urls.renderer}/staraya-akciya`)).status()).toBe(200)
 
   await page.goto('/pages')

@@ -78,7 +78,9 @@ test('владелец заполняет SEO, сайт пересобирает
   })
   // Страницу «Цены» мог раньше создать другой сценарий на том же демо-сайте
   expect([200, 201]).toContain(created.status)
-  expect((await sites[':siteId'].pages[':slug'].publish.$post({ param })).status).toBe(200)
+  expect((await sites[':siteId'].pages[':slug'].publish.$post({ json: {}, param })).status).toBe(
+    200,
+  )
 
   // Пункт панели — у владельца
   await page.goto('/')
@@ -565,7 +567,7 @@ test('SEO страницы в редакторе: советы до публик
   const seo = { canonical: '/ceny', image: { mediaId: photo.id } }
   const draft = { title: 'Цены 2025', content: { blocks: [], seo } }
   expect((await copy.$put({ param, json: draft })).status).toBe(200)
-  expect((await copy.publish.$post({ param })).status).toBe(200)
+  expect((await copy.publish.$post({ json: {}, param })).status).toBe(200)
   let next = ''
   await expect
     .poll(
