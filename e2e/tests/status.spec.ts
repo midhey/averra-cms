@@ -58,10 +58,16 @@ test('«Проверить снова» ждёт свежую проверку �
       },
     })
   })
+  // Экран ждёт проверку опросом раз в 3 с: часы страницы подменены, шаг опроса проматывается
+  await page.clock.install()
   await page.goto('/status')
   await page.getByRole('button', { name: 'Проверить снова' }).click()
   await expect(page.getByText('Проверяю новые версии…', { exact: true })).toBeVisible()
-  await expect(page.getByText('Проверка новых версий завершена.', { exact: true })).toBeVisible()
+  const finished = page.getByText('Проверка новых версий завершена.', { exact: true })
+  await expect(async () => {
+    await page.clock.fastForward(3_100)
+    await expect(finished).toBeVisible({ timeout: 1_000 })
+  }).toPass({ timeout: 15_000 })
   expect(polls).toBeGreaterThan(1)
 })
 

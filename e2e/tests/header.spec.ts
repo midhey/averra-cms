@@ -118,14 +118,12 @@ async function expectCondensedCenter(
   const fullHeight = (await siteHeader.boundingBox())?.height ?? 0
   await visit.page.evaluate('window.scrollTo(0, 900)')
   await expect(siteHeader).toHaveAttribute('data-condensed', '')
-  // Сборка анимируется: меряем, когда высота перестала меняться
-  await expect
-    .poll(async () => {
-      const before = (await siteHeader.boundingBox())?.height
-      await visit.page.waitForTimeout(300)
-      return before === (await siteHeader.boundingBox())?.height
-    })
-    .toBe(true)
+  // Сборка анимируется: меряем, когда закончились переходы шапки и её частей (getAnimations()
+  // пересчитывает стили, поэтому переходы после смены data-condensed уже в списке)
+  await siteHeader.evaluate(async (el) => {
+    const running = el.getAnimations({ subtree: true }).map((animation) => animation.finished)
+    await Promise.allSettled(running)
+  })
   const condensedHeight = (await siteHeader.boundingBox())?.height ?? 0
   expect(condensedHeight, `собранная не выше полной: ${where}`).toBeLessThanOrEqual(fullHeight)
   const others: Record<string, Box | null> = {
@@ -551,10 +549,12 @@ test('собранная шапка не мигает, когда прокрут
               })
               watch.observe(node, { attributes: true, attributeFilter: ['data-condensed'] })
               window.scrollTo(0, ${y})
+              // Переход сборки — 0,24 с (SiteHeader.module.css): мигание из-за scroll anchoring
+              // случилось бы за это время, полсекунды хватает с запасом
               setTimeout(() => {
                 watch.disconnect()
                 resolve(changes)
-              }, 1000)
+              }, 500)
             })`,
           )
           expect(toggles, `${layout}, ${width} px, прокрутка ${y}`).toBeLessThanOrEqual(1)

@@ -1,6 +1,6 @@
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import type { Page } from '@playwright/test'
+import type { Locator, Page } from '@playwright/test'
 import { e2eVersion, requestsDir, stateDir } from '../urls'
 import { expect, test } from './fixtures'
 
@@ -63,6 +63,18 @@ test.afterEach(() => {
 
 const updateSection = (page: Page) => page.getByRole('region', { name: 'Обновление' })
 
+/**
+ * Ждёт текст, который появится после очередного опроса: пока идёт заявка или обновление, экран
+ * перечитывает состояние раз в 3 с (UPDATE_POLL_MS в InstallationScreen.tsx). Часы страницы
+ * подменены (clock.install до загрузки), поэтому шаг опроса проматывается, а не ждётся
+ */
+async function expectAfterPoll(page: Page, locator: Locator, text: string) {
+  await expect(async () => {
+    await page.clock.fastForward(3_100)
+    await expect(locator).toContainText(text, { timeout: 1_000 })
+  }).toPass({ timeout: 15_000 })
+}
+
 /** Текущий шаг обновления (aria-current="step") */
 const currentStep = (page: Page) =>
   updateSection(page)
@@ -73,6 +85,7 @@ test('доступна новая версия → «Обновить» → за
   page,
 }) => {
   releaseFound()
+  await page.clock.install()
   await page.goto('/status')
   const section = updateSection(page)
   await expect(section).toContainText(`Установлена ${e2eVersion} · доступна 0.2.0`)
@@ -108,7 +121,7 @@ test('доступна новая версия → «Обновить» → за
     error: null,
   })
   hostState('update-last.json', updateRun({ startedAt: at, step: 'backup' }))
-  await expect(section).toContainText('Идёт обновление до 0.2.0', { timeout: 15_000 })
+  await expectAfterPoll(page, section, 'Идёт обновление до 0.2.0')
   await expect(currentStep(page)).toContainText('Бэкап базы и медиатеки')
   await expect(currentStep(page)).toContainText('идёт')
 
@@ -116,9 +129,7 @@ test('доступна новая версия → «Обновить» → за
   await page.route(/\/api\/status$/, (route) =>
     route.fulfill({ status: 502, contentType: 'text/plain', body: 'Bad Gateway' }),
   )
-  await expect(section).toContainText('Админка ждёт, пока API перезапустится', {
-    timeout: 30_000,
-  })
+  await expectAfterPoll(page, section, 'Админка ждёт, пока API перезапустится')
   await expect(page.getByText('Не удалось обновить состояние')).toHaveCount(0)
 
   // Новая версия поднялась и прошла проверку. Версия API e2e не меняется — ответ правится так,
@@ -141,7 +152,7 @@ test('доступна новая версия → «Обновить» → за
       json: { ...json, version: '0.2.0', release: { ...json.release, available: null } },
     })
   })
-  await expect(section).toContainText('Обновлено до 0.2.0', { timeout: 30_000 })
+  await expectAfterPoll(page, section, 'Обновлено до 0.2.0')
   await expect(section).toContainText('Установлена 0.2.0 · это последняя версия')
   // Админка тоже новая: страницу предлагают обновить
   await expect(section.getByRole('button', { name: 'Обновить страницу' })).toBeVisible()
@@ -151,6 +162,7 @@ test('откат: новая версия не прошла проверку —
   releaseFound()
   const startedAt = new Date().toISOString()
   hostState('update-last.json', updateRun({ startedAt, step: 'migrate' }))
+  await page.clock.install()
   await page.goto('/status')
   const section = updateSection(page)
   await expect(section).toContainText('Идёт обновление до 0.2.0')
@@ -169,9 +181,10 @@ test('откат: новая версия не прошла проверку —
       error: 'версия 0.2.0 не прошла проверку готовности',
     }),
   )
-  await expect(section).toContainText(
+  await expectAfterPoll(
+    page,
+    section,
     `Обновление до 0.2.0 не прошло — работает прежняя версия ${e2eVersion}`,
-    { timeout: 15_000 },
   )
   await expect(section).toContainText('и базу из бэкапа перед обновлением')
   await expect(section).toContainText('Сообщите студии')

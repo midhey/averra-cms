@@ -327,7 +327,10 @@ test('настройки шапки и подвала: админка → сай
       .locator('header[data-site-header]')
       .getByRole('link', { name: 'Рассчитать стоимость' })
     await calmButton.hover()
-    await calm.page.waitForTimeout(300)
+    // Сверяем после конца переходов CSS, а не после паузы (getAnimations() пересчитывает стили)
+    await calmButton.evaluate(async (el) => {
+      await Promise.allSettled(el.getAnimations().map((animation) => animation.finished))
+    })
     expect((await styleOf(calmButton, ['transform'])).transform).toBe('none')
     await calm.context.close()
 

@@ -343,8 +343,12 @@ test.describe('витрина компонентов', () => {
     const before = await colorOf()
     expect(before).toMatch(/^(?:rgb|oklch|color)\(/)
     await segment.hover({ force: true })
-    // transition цвета короткий: ждём его конца, потом сверяем
-    await page.waitForTimeout(400)
+    // Сверяем после конца переходов CSS, а не после паузы: под нагрузкой пауза могла кончиться
+    // посреди перехода. getAnimations() сам пересчитывает стили, поэтому переход, если наведение
+    // его запустило, уже в списке
+    await segment.evaluate(async (el) => {
+      await Promise.allSettled(el.getAnimations().map((animation) => animation.finished))
+    })
     expect(await colorOf()).toBe(before)
   })
 
