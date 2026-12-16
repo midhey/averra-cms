@@ -35,7 +35,7 @@ sidebar:
 от `origin/master` (`git merge-base`; другая основа — переменная `CHECK_BASE`): коммиты ветки,
 правки в рабочем дереве и новые, ещё не добавленные в git файлы. Сначала печатает план — что
 проверяет, что оставляет CI, — потом выполняет. Если изменений нет — сразу завершается. Если
-`origin/master` не обновлялся больше недели, советует `git fetch`.
+`git fetch` не было больше недели (по времени `.git/FETCH_HEAD`), советует его сделать.
 
 Выбор по путям — чистая функция `planFor` в `scripts/check-quick-plan.mjs`, таблица ниже проверяется
 её тестом (`pnpm test:scripts`). Линтер (Biome и stylelint по всему репозиторию) идёт всегда.
@@ -44,16 +44,17 @@ Typecheck изменённого пакета идёт всегда вместе
 
 | Что поменял | check:quick запускает сам | Руками | Остаётся CI |
 |---|---|---|---|
-| только стили: `*.scss`, `*.css` | стилевые проверки `@averra/ui` (компиляция `.scss` ui и админки, сырые цвета, объявленные `var()`) | глазами на стенде 1440 и 390, светлая и тёмная тема; e2e не нужен | typecheck, тесты, весь e2e |
-| токены, темы, миксины: `packages/ui/src/foundation/{tokens,tools}`, `packages/ui/src/themes`, `packages/ui/src/learn.scss` | как выше и подсказку `pnpm --filter @averra/ui build:learn-css` | глазами: админка и кабинет | всё |
+| только стили: `*.scss`, `*.css` | стилевые проверки `@averra/ui` (компиляция `.scss` ui и админки, сырые цвета, объявленные `var()`) и тесты, которые читают текст CSS (ниже) | глазами на стенде 1440 и 390, светлая и тёмная тема; e2e не нужен | typecheck, тесты, весь e2e |
+| CSS блоков `packages/blocks/src/<папка>/*.css` | как выше; тесты блоков `src/<папка>/` (`base.css` — все тесты блоков) и `apps/renderer/src/lib/theme-roles.test.ts` | как выше | всё |
+| `apps/admin/src/theme/*.scss` | как выше; `src/theme/site-theme.test.ts` админки | как выше | всё |
+| исходники CSS справочника: `packages/ui/src/learn.scss`, `learn-server.scss`, `foundation/{_index.scss,config,tokens,tools}`, `foundation/base/_global.scss`, `foundation/utilities/_accessibility.scss`, `themes/_learn.scss`, `components/`, `packages/blocks/src/ui/LogoText.module.css` | как выше и подсказку `pnpm --filter @averra/ui build:learn-css` (входы — `packages/ui/tools/learn-css.ts`) | глазами: админка и кабинет | всё |
 | `packages/schema` | typecheck схемы и всех зависимых; тесты схемы и `deploy/tests/fleet.test.ts` | e2e области, если менялся контракт API | тесты зависимых, e2e |
 | `packages/tokens`, `packages/blocks`, `packages/ui` (TS) | typecheck пакета и зависимых; все тесты пакета | глазами | тесты зависимых, e2e |
 | `apps/api/src/modules/<модуль>` | typecheck API и зависимых (админка, MCP, рендерер, e2e, пример); тесты `src/modules/<модуль>/` | e2e области и `@smoke` | всё |
-| `apps/api/src/<папка>/…` | то же; тесты `src/<папка>/` | e2e области и `@smoke` | всё |
-| `apps/api/src/*.ts` (`app.ts`, `testing.ts`, `config.ts`…), `src/auth`, `src/db`, `package.json` | то же; все тесты API | e2e области и `@smoke` | всё |
+| остальное в `apps/api`: `src/*.ts` (`app.ts`, `testing.ts`, `config.ts`…), `src/auth`, `src/db`, `src/mail`, `src/publish`, `src/notifications` и другие папки, `package.json` | то же; все тесты API | e2e области и `@smoke` | всё |
 | миграции: `apps/api/drizzle`, `apps/api/src/db/schema.ts` | typecheck API и зависимых; тесты `src/db/` | — | всё |
-| `apps/admin/src/<раздел>/…` | typecheck админки; тесты `src/<раздел>/` | глазами; e2e области и `@smoke` | всё |
-| `apps/admin/src/*.ts(x)` (`api.ts`, `main.tsx`, `router.tsx`) | typecheck админки; все её тесты | глазами; e2e области и `@smoke` | всё |
+| `apps/admin/src/<раздел>/…` из таблицы `adminSections` | typecheck админки; тесты раздела и папок, чьи тесты его импортируют (`leads` — `src/leads/` и `src/screens/`) | глазами; e2e области и `@smoke` | всё |
+| общие папки админки (`ui`, `test`, `forms`, `format`, `editor`, `media`, `seo`, `styles`, `theme` и любая новая), `apps/admin/src/*.ts(x)` (`api.ts`, `main.tsx`, `router.tsx`) | typecheck админки; все её тесты | глазами; e2e области и `@smoke` | всё |
 | `apps/renderer`, `apps/mcp`, `examples/*` | typecheck (`astro check` у рендерера); все тесты пакета | рендерер — e2e и глазами | всё |
 | только тесты `*.test.ts(x)` | typecheck пакета; только эти файлы | — | всё |
 | `e2e/` | typecheck e2e; список изменённых сценариев | `playwright test <файлы>`; помощники и фикстуры — `@smoke` | весь e2e тремя шардами |
@@ -75,7 +76,15 @@ Typecheck изменённого пакета идёт всегда вместе
 | `--typecheck-only` | только линтер и typecheck, например для хука `pre-push` |
 
 Тесты админки CSS не видят: Vitest заменяет стили пустыми, поэтому при правке только стилей их нет
-в плане. Typecheck кэшируется в `node_modules/.cache/tsc` каждого пакета (`incremental` в
+в плане. Исключение — тесты, которые читают файл стилей с диска как текст: тесты блоков сверяют свой
+CSS, `theme-roles.test.ts` рендерера — переменные темы во всех блоках, `site-theme.test.ts` админки —
+список имён в `_site-theme.scss`. Они идут и в режиме «только стили».
+
+Раздел API — только модуль `src/modules/<модуль>/`: остальные папки (`mail`, `auth`, `db`,
+`publish`, `notifications`…) нужны всем модулям, и правка в них запускает все тесты API. В админке
+разделы перечислены в `adminSections` (`scripts/check-quick-plan.mjs`) вместе с папками тестов,
+которые их импортируют; тест скриптов сверяет таблицу с настоящими импортами. Папка не из таблицы —
+общая, и её правка запускает все тесты админки. Typecheck кэшируется в `node_modules/.cache/tsc` каждого пакета (`incremental` в
 `tsconfig.base.json`): повторный проверяет только изменённое.
 
 Тесты `deploy/` гоняют настоящий bash и на Windows идут десятки минут, поэтому check:quick выбирает

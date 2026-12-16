@@ -9,9 +9,17 @@ const ROOT_TYPES = /^tsconfig[^/]*\.json$/
 // Настройки линтеров и корневой package.json: линтер идёт всегда, остальное от них не зависит
 const LINT_CONFIG = /^(biome\.jsonc?|\.stylelintrc[^/]*|stylelint\.config\.[cm]?js)$/
 const STYLE = /\.s?css$/
-// Токены, темы и миксины: из них собран CSS справочника Learn (reference-kit-css.ts в API)
-const TOKENS =
-  /^packages\/ui\/src\/(foundation\/(tokens|tools)|themes)\/|^packages\/ui\/src\/learn\.scss$/
+// Исходники CSS справочника Learn (packages/ui/tools/learn-css.ts собирает его в
+// reference-kit-css.ts API): learn-server.scss, learn.scss и всё, что они подключают.
+// components/_index.scss пробрасывает все компоненты: компиляция читает каждый файл папки
+const LEARN_CSS = [
+  /^packages\/ui\/src\/learn(-server)?\.scss$/,
+  /^packages\/ui\/src\/components\//,
+  /^packages\/ui\/src\/themes\/_learn\.scss$/,
+  /^packages\/ui\/src\/foundation\/(_index\.scss|config\/|tokens\/|tools\/)/,
+  /^packages\/ui\/src\/foundation\/(base\/_global|utilities\/_accessibility)\.scss$/,
+  /^packages\/blocks\/src\/ui\/LogoText\.module\.css$/,
+]
 const UNIT_TEST = /\.test\.tsx?$/
 // Текст рядом с кодом пакета ни типы, ни тесты не меняет
 const TEXT = /\.md$/
@@ -115,7 +123,9 @@ export function planFor(changed, workspace, options = {}) {
     if (STYLE.test(file)) {
       plan.styleGuards = true
       plan.lookAt.push(file)
-      if (TOKENS.test(file)) plan.learnCss = true
+      if (LEARN_CSS.some((source) => source.test(file))) plan.learnCss = true
+      // Тесты, которые читают сам текст CSS: Vitest заменяет импорт стилей пустым, но эти — нет
+      for (const [name, paths] of styleTests(pkg?.name, rel)) addTests(name, paths)
       continue
     }
     beyondStyles = true
@@ -220,21 +230,76 @@ export function dependentsOf(names, workspace) {
   return result
 }
 
+/**
+ * Разделы админки, правку которых можно проверить не всеми её тестами: папка раздела → папки
+ * тестов, которые (через любые файлы) импортируют его код. Остальные папки общие — test, ui,
+ * forms, format, editor, media, seo, styles, theme и любая новая — запускают все тесты
+ * админки: одну ui импортируют ~170 файлов. Таблицу сверяет с импортами тест
+ * check-quick-plan.test.mjs: новый импорт раздела из другой папки уронит его, а не пропустит тесты
+ */
+export const adminSections = new Map([
+  ['custom-blocks', ['custom-blocks', 'screens']],
+  // Единственный тест dev/ — production-build.test.ts: витрины не должны попасть в боевую сборку
+  ['dev', ['dev']],
+  ['export', ['export']],
+  ['footer', ['footer', 'screens']],
+  ['header', ['header', 'editor', 'screens']],
+  ['invitations', ['invitations']],
+  ['leads', ['leads', 'screens']],
+  ['learn', ['learn', 'editor']],
+  ['learn-app', ['learn-app', 'learn', 'screens']],
+  ['mail', ['mail']],
+  ['notifications', ['notifications']],
+  ['pages', ['pages', 'learn', 'screens', 'status']],
+  ['preview', ['preview']],
+  ['publish', ['publish', 'screens']],
+  ['screens', ['screens']],
+  ['setup', ['setup', 'screens']],
+  ['shell', ['shell', 'screens']],
+  ['status', ['status']],
+  ['tokens', ['tokens', 'screens']],
+])
+
 // Тесты рядом с правкой: модуль API или раздел админки. Общие файлы задевают весь пакет. Папка —
 // с `/` на конце: Vitest фильтрует по подстроке пути, и `src/modules/site` иначе зацепил бы
 // `src/modules/sites`
 function nearTests(name, rel) {
-  const [top, dir, sub] = rel.split('/')
-  if (name === '@averra/api' && top === 'src') {
-    if (dir === 'modules' && sub && rel.split('/').length > 3) return [`src/modules/${sub}/`]
-    // app.ts, testing.ts, config.ts и другие файлы корня src, а также db/ и auth/ — у всех
-    if (sub && dir !== 'db' && dir !== 'auth' && dir !== 'modules') return [`src/${dir}/`]
+  const parts = rel.split('/')
+  const [top, dir, sub] = parts
+  if (name === '@averra/api') {
+    if (top === 'src' && dir === 'modules' && sub && parts.length > 3) {
+      return [`src/modules/${sub}/`]
+    }
+    // Остальное в src — общее: mail, auth, db, publish, notifications и файлы корня (app.ts,
+    // testing.ts) нужны модулям, и тест модуля их проверяет. Без папки раздела фильтр не выбрал
+    // бы ни одного теста, а --passWithNoTests выдал бы это за успех
     return 'all'
   }
-  // api.ts, main.tsx, router.tsx и другие файлы корня src админки — у всех разделов
-  if (name === '@averra/admin' && top === 'src' && sub) return [`src/${dir}/`]
-  // Маленькие пакеты целиком: schema 6 с, blocks 16 с, tokens 2 с, renderer 5 с, mcp 25 с
+  if (name === '@averra/admin' && top === 'src' && parts.length > 2) {
+    const folders = adminSections.get(dir)
+    if (folders) return folders.map((folder) => `src/${folder}/`)
+  }
+  // Общие папки и файлы корня src админки (api.ts, main.tsx, router.tsx), а также маленькие
+  // пакеты целиком: schema 6 с, blocks 16 с, tokens 2 с, renderer 5 с, mcp 25 с
   return 'all'
+}
+
+// Стили видят только тесты, которые читают текст CSS с диска. Возвращает пары «пакет → фильтры»
+function styleTests(name, rel) {
+  if (name === '@averra/blocks') {
+    const parts = rel.split('/')
+    // Блоки читают CSS своей папки (SiteHeader.module.css), а base.css в корне src — тесты
+    // behaviors и custom; theme-roles.test.ts рендерера сверяет переменные темы со всеми блоками
+    return [
+      [name, parts.length > 2 ? [`src/${parts[1]}/`] : 'all'],
+      ['@averra/renderer', ['src/lib/theme-roles.test.ts']],
+    ]
+  }
+  // Список имён в _site-theme.scss site-theme.test.ts читает как текст
+  if (name === '@averra/admin' && /^src\/theme\/[^/]+\.scss$/.test(rel)) {
+    return [[name, ['src/theme/site-theme.test.ts']]]
+  }
+  return []
 }
 
 // Тесты deploy гоняют настоящий bash и на Windows идут десятки минут: выбор по файлу. 'all' — весь

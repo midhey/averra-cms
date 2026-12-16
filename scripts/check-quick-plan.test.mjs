@@ -1,7 +1,10 @@
 // Таблица «что поменял → что запускать локально» из dev/testing.md: запуск — node --test scripts/
 import assert from 'node:assert/strict'
+import { readdirSync, readFileSync } from 'node:fs'
+import { join, posix } from 'node:path'
 import { describe, it } from 'node:test'
-import { dependentsOf, planFor } from './check-quick-plan.mjs'
+import { fileURLToPath } from 'node:url'
+import { adminSections, dependentsOf, planFor } from './check-quick-plan.mjs'
 
 // Пакеты и связи — как в репозитории (dependencies и devDependencies с workspace:*)
 const workspace = [
@@ -42,7 +45,7 @@ describe('planFor', () => {
   it('только стили: линтер и стилевые проверки @averra/ui, без typecheck и тестов', () => {
     const result = plan([
       'apps/admin/src/ui/Button.module.scss',
-      'packages/blocks/src/hero.module.css',
+      'apps/admin/src/screens/PagesScreen.module.scss',
     ])
     assert.equal(result.styleOnly, true)
     assert.equal(result.styleGuards, true)
@@ -52,22 +55,65 @@ describe('planFor', () => {
     assert.equal(result.smoke, false)
     assert.deepEqual(result.lookAt, [
       'apps/admin/src/ui/Button.module.scss',
-      'packages/blocks/src/hero.module.css',
+      'apps/admin/src/screens/PagesScreen.module.scss',
     ])
   })
 
-  it('токены, темы и миксины просят пересобрать CSS справочника', () => {
+  it('CSS блоков: тесты папки блока и theme-roles.test.ts рендерера, режим «только стили»', () => {
+    const result = plan(['packages/blocks/src/header/SiteHeader.module.css'])
+    assert.equal(result.styleOnly, true)
+    assert.deepEqual(result.typecheck, [])
+    assert.deepEqual(tests(result), {
+      '@averra/blocks': ['src/header/'],
+      '@averra/renderer': ['src/lib/theme-roles.test.ts'],
+    })
+    assert.equal(result.smoke, false)
+    // base.css читают тесты behaviors и custom: все тесты блоков
+    assert.deepEqual(tests(plan(['packages/blocks/src/base.css'])), {
+      '@averra/blocks': 'all',
+      '@averra/renderer': ['src/lib/theme-roles.test.ts'],
+    })
+  })
+
+  it('стили темы админки: site-theme.test.ts, без остальных тестов админки', () => {
+    const result = plan(['apps/admin/src/theme/_site-theme.scss'])
+    assert.equal(result.styleOnly, true)
+    assert.deepEqual(result.typecheck, [])
+    assert.deepEqual(tests(result), { '@averra/admin': ['src/theme/site-theme.test.ts'] })
+    assert.equal(result.smoke, false)
+    assert.deepEqual(tests(plan(['apps/admin/src/theme/ThemeParts.module.scss'])), {
+      '@averra/admin': ['src/theme/site-theme.test.ts'],
+    })
+  })
+
+  it('исходники CSS справочника просят пересобрать его', () => {
     for (const file of [
-      'packages/ui/src/foundation/tokens/_color.scss',
-      'packages/ui/src/foundation/tools/_mixins.scss',
-      'packages/ui/src/themes/_learn.scss',
       'packages/ui/src/learn.scss',
+      'packages/ui/src/learn-server.scss',
+      'packages/ui/src/foundation/_index.scss',
+      'packages/ui/src/foundation/config/_index.scss',
+      'packages/ui/src/foundation/tokens/_semantic.scss',
+      'packages/ui/src/foundation/tools/_mixins.scss',
+      'packages/ui/src/foundation/base/_global.scss',
+      'packages/ui/src/foundation/utilities/_accessibility.scss',
+      'packages/ui/src/themes/_learn.scss',
+      'packages/ui/src/components/_index.scss',
+      'packages/ui/src/components/_paper.scss',
+      'packages/blocks/src/ui/LogoText.module.css',
     ]) {
       const result = plan([file])
       assert.equal(result.learnCss, true, file)
       assert.equal(result.styleOnly, true, file)
     }
-    assert.equal(plan(['packages/ui/src/components/_button.scss']).learnCss, false)
+    for (const file of [
+      'packages/ui/src/themes/_site.scss',
+      'packages/ui/src/foundation/base/_reset.scss',
+      'packages/ui/src/foundation/utilities/_layout.scss',
+      'packages/blocks/src/ui/Section.module.css',
+      'apps/admin/src/ui/Button.module.scss',
+    ]) {
+      assert.equal(plan([file]).learnCss, false, file)
+    }
   })
 
   it('стили вместе с кодом — уже не режим «только стили»', () => {
@@ -77,7 +123,9 @@ describe('planFor', () => {
     ])
     assert.equal(result.styleOnly, false)
     assert.equal(result.styleGuards, true)
-    assert.deepEqual(tests(result), { '@averra/admin': ['src/pages/'] })
+    assert.deepEqual(tests(result), {
+      '@averra/admin': ['src/pages/', 'src/learn/', 'src/screens/', 'src/status/'],
+    })
   })
 
   it('схема: typecheck всех зависимых, тесты только схемы и fleet.test.ts', () => {
@@ -124,18 +172,22 @@ describe('planFor', () => {
     assert.equal(result.smoke, true)
   })
 
-  it('общие файлы API — все его тесты', () => {
+  it('общие файлы API — все его тесты: раздел только src/modules/<модуль>', () => {
     for (const file of [
       'apps/api/src/app.ts',
       'apps/api/src/testing.ts',
       'apps/api/src/config.ts',
       'apps/api/src/auth/middleware.ts',
       'apps/api/src/db/client.ts',
+      'apps/api/src/mail/queue.ts',
+      'apps/api/src/publish/queue.ts',
+      'apps/api/src/notifications/deps.ts',
+      'apps/api/src/cli/common.ts',
+      'apps/api/src/modules/index.ts',
       'apps/api/package.json',
     ]) {
       assert.equal(plan([file]).tests.get('@averra/api'), 'all', file)
     }
-    assert.deepEqual(plan(['apps/api/src/mail/queue.ts']).tests.get('@averra/api'), ['src/mail/'])
   })
 
   it('миграции — тесты src/db и typecheck зависимых', () => {
@@ -146,9 +198,11 @@ describe('planFor', () => {
     }
   })
 
-  it('админка: тесты раздела; api.ts, main.tsx, router.tsx — все', () => {
+  it('админка: тесты раздела и его импортёров; api.ts, main.tsx, router.tsx — все', () => {
     const section = plan(['apps/admin/src/learn-app/Lesson.tsx'])
-    assert.deepEqual(tests(section), { '@averra/admin': ['src/learn-app/'] })
+    assert.deepEqual(tests(section), {
+      '@averra/admin': ['src/learn-app/', 'src/learn/', 'src/screens/'],
+    })
     assert.deepEqual(section.typecheck, ['@averra/admin'])
     assert.deepEqual(section.lookAt, ['apps/admin/src/learn-app/Lesson.tsx'])
     assert.equal(section.smoke, true)
@@ -156,6 +210,26 @@ describe('planFor', () => {
       'apps/admin/src/api.ts',
       'apps/admin/src/main.tsx',
       'apps/admin/src/router.tsx',
+    ]) {
+      assert.equal(plan([file]).tests.get('@averra/admin'), 'all', file)
+    }
+    assert.deepEqual(plan(['apps/admin/src/screens/LeadsScreen.tsx']).tests.get('@averra/admin'), [
+      'src/screens/',
+    ])
+  })
+
+  it('общие папки админки — все её тесты', () => {
+    for (const file of [
+      'apps/admin/src/ui/Button.tsx',
+      'apps/admin/src/test/render-with-router.tsx',
+      'apps/admin/src/format/plural.ts',
+      'apps/admin/src/forms/use-form.ts',
+      'apps/admin/src/styles/global-style.ts',
+      'apps/admin/src/theme/admin-theme.ts',
+      'apps/admin/src/editor/Editor.tsx',
+      'apps/admin/src/media/MediaPicker.tsx',
+      'apps/admin/src/seo/seo-fields.ts',
+      'apps/admin/src/brand-new/Thing.tsx',
     ]) {
       assert.equal(plan([file]).tests.get('@averra/admin'), 'all', file)
     }
@@ -279,6 +353,52 @@ describe('planFor', () => {
     )
     const result = planFor(['apps/api/src/app.ts'], noTypecheck)
     assert.equal(result.typecheck.includes('@averra/e2e'), false)
+  })
+})
+
+describe('adminSections', () => {
+  // Таблицу сверяем с настоящими импортами: тест, который через любые файлы импортирует код
+  // раздела, должен лежать в одной из папок его списка — иначе check:quick его пропустил бы
+  it('каждый тест, который зависит от раздела, лежит в папках из таблицы', () => {
+    const src = fileURLToPath(new URL('../apps/admin/src/', import.meta.url))
+    const files = readdirSync(src, { recursive: true, encoding: 'utf8' })
+      .map((file) => file.replaceAll('\\', '/'))
+      .filter((file) => /\.tsx?$/.test(file))
+    const known = new Set(files)
+    const resolveImport = (from, spec) => {
+      const path = posix.normalize(posix.join(posix.dirname(from), spec))
+      const candidates = ['', '.ts', '.tsx', '/index.ts', '/index.tsx'].map((end) => path + end)
+      return candidates.find((candidate) => known.has(candidate))
+    }
+    /** @type {Map<string, Set<string>>} файл → кто его импортирует (и import() тоже) */
+    const importers = new Map()
+    for (const file of files) {
+      const source = readFileSync(join(src, file), 'utf8')
+      for (const [, spec] of source.matchAll(/(?:from|import)\s*\(?\s*['"](\.[^'"]+)['"]/g)) {
+        const target = resolveImport(file, spec)
+        if (!target) continue
+        if (!importers.has(target)) importers.set(target, new Set())
+        importers.get(target).add(file)
+      }
+    }
+    const isTest = (file) => /\.test\.tsx?$/.test(file)
+    const folderOf = (file) => (file.includes('/') ? file.split('/')[0] : '')
+    for (const [section, folders] of adminSections) {
+      const start = files.filter((file) => folderOf(file) === section && !isTest(file))
+      assert.ok(start.length > 0, `в таблице раздел ${section}, а папки с кодом нет`)
+      const seen = new Set(start)
+      const queue = [...start]
+      const missed = []
+      while (queue.length > 0) {
+        for (const importer of importers.get(queue.pop()) ?? []) {
+          if (seen.has(importer)) continue
+          seen.add(importer)
+          if (!isTest(importer)) queue.push(importer)
+          else if (!folders.includes(folderOf(importer))) missed.push(importer)
+        }
+      }
+      assert.deepEqual(missed, [], section)
+    }
   })
 })
 

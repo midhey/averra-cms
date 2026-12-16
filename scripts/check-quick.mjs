@@ -7,8 +7,8 @@
 // например для pre-push. Основа сравнения — точка ответвления от CHECK_BASE (по умолчанию
 // origin/master).
 import { spawnSync } from 'node:child_process'
-import { existsSync, readdirSync, readFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
+import { isAbsolute, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { planFor } from './check-quick-plan.mjs'
 
@@ -121,21 +121,31 @@ const plan = planFor(changed, workspace, {
   exists: (file) => existsSync(join(root, file)),
 })
 
-// Старая основа сравнивает с давней точкой и тянет в проверку лишнее
-const baseTime = Number(git(['log', '-1', '--format=%ct', base])[0]) * 1000
-const baseAge = Math.floor((Date.now() - baseTime) / 86_400_000)
+// Старая основа сравнивает с давней точкой и тянет в проверку лишнее. Возраст — от последнего
+// git fetch (время FETCH_HEAD), а не от даты коммита: в тихую неделю без коммитов свежая основа
+// выглядела бы старой. Без FETCH_HEAD (свежий клон, fetch ещё не было) — по дате вершины base
+function lastFetchTime() {
+  // --git-path знает, где FETCH_HEAD у рабочей копии из git worktree; путь — от корня
+  const path = git(['rev-parse', '--git-path', 'FETCH_HEAD'])[0]
+  const file = path && (isAbsolute(path) ? path : join(root, path))
+  if (file && existsSync(file)) return statSync(file).mtimeMs
+  return Number(git(['log', '-1', '--format=%ct', base])[0]) * 1000
+}
+const fetchAge = Math.floor((Date.now() - lastFetchTime()) / 86_400_000)
 
 function printPlan() {
   const list = (items) => (items.length > 0 ? items.join(', ') : '—')
   console.log(`check:quick: основа ${short} (точка ответвления от ${base})`)
-  if (baseAge > 7) {
-    console.log(`  ${base} не обновлялся ${baseAge} дн.: сделайте git fetch, иначе основа старая`)
+  if (fetchAge > 7) {
+    console.log(`  git fetch не было ${fetchAge} дн.: сделайте его, иначе основа ${base} старая`)
   }
   console.log(`  изменённых файлов: ${changed.length}`)
   console.log('  линтер: весь репозиторий')
   if (plan.styleGuards)
     console.log('  стилевые проверки: @averra/ui (компиляция scss, токены, var)')
-  if (plan.styleOnly) console.log('  режим «только стили»: без typecheck, тестов админки и e2e')
+  if (plan.styleOnly) {
+    console.log('  режим «только стили»: без typecheck, e2e и тестов, которые CSS не читают')
+  }
   const typecheckNote = plan.typecheckAll ? ' (все пакеты)' : ''
   console.log(`  typecheck${typecheckNote}: ${list(plan.typecheck)}`)
   if (typecheckOnly) {
@@ -182,14 +192,14 @@ if (!typecheckOnly) {
 
 console.log('')
 if (plan.styleOnly) {
-  console.log('check:quick: только стили — typecheck и тесты админки не нужны (Vitest заменяет CSS')
-  console.log('  пустым), e2e не нужен; остальное — CI на pull request.')
+  console.log('check:quick: только стили — typecheck и остальные тесты не нужны (Vitest заменяет')
+  console.log('  CSS пустым), e2e не нужен; остальное — CI на pull request.')
   console.log('  Посмотрите глазами на стенде 1440 и 390, светлая и тёмная тема.')
 } else if (plan.lookAt.length > 0) {
   console.log('check:quick: менялся интерфейс — посмотрите глазами на стенде 1440 и 390')
 }
 if (plan.learnCss) {
-  console.log('check:quick: менялись токены, темы или миксины — pnpm --filter @averra/ui')
+  console.log('check:quick: менялись исходники CSS справочника — pnpm --filter @averra/ui')
   console.log('  build:learn-css, иначе CSS справочника устареет и упадёт learn-css.test.ts')
 }
 if (plan.smoke || plan.e2eSpecs.length > 0) {
