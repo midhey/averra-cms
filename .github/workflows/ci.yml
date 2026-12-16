@@ -41,9 +41,27 @@ jobs:
           node-version: 24.22.0
       - run: corepack enable && corepack prepare pnpm@12.9.1 --activate
       - run: pnpm install --frozen-lockfile
-      - run: pnpm --filter @averra/e2e exec playwright install --with-deps chromium
-      # Каждый шард поднимает свои API, админку и рендерер с чистой базой (PGlite): общих сервисов нет
+      # Chromium — из кэша по точной версии Playwright из lockfile: скачивать его заново в каждом
+      # шарде — 24–40 с. При попадании в кэш ставятся только системные пакеты браузера
+      - id: playwright
+        run: echo "version=$(pnpm --filter @averra/e2e exec playwright --version | awk '{print $2}')" >> "$GITHUB_OUTPUT"
+      - id: browsers
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ steps.playwright.outputs.version }}
+      - if: steps.browsers.outputs.cache-hit != 'true'
+        run: pnpm --filter @averra/e2e exec playwright install --with-deps chromium
+      - if: steps.browsers.outputs.cache-hit == 'true'
+        run: pnpm --filter @averra/e2e exec playwright install-deps chromium
+      # Каждый шард поднимает свои API, админку и рендерер с чистой базой (PGlite): общих сервисов нет.
+      # Playwright делит тесты между шардами поровну по числу, а тесты второго шарда (шапка на
+      # собранном сайте, Learn) в среднем дольше: веса 6:5:6 дают ему меньше тестов. Переменная —
+      # из Playwright (testActions.js, resolveShardWeightsOption), версия закреплена в lockfile;
+      # после крупной правки набора сверить время шардов в логе и поправить веса
       - run: pnpm --filter @averra/e2e exec playwright test --shard=${{ matrix.shard }}/3
+        env:
+          PWTEST_SHARD_WEIGHTS: '6:5:6'
       - name: Upload e2e traces
         if: failure()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
