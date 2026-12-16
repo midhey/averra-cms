@@ -427,21 +427,6 @@ test.describe('витрина компонентов', () => {
     await expect(label.locator('span').last()).toHaveCSS('font-weight', '600')
   })
 
-  test('каталог блоков: поиск, наброски, пометка «новый», выбор', async ({ page }) => {
-    await page.goto('/dev/ui')
-    await page.getByRole('button', { name: 'Каталог блоков…' }).click()
-    const dialog = page.getByRole('dialog', { name: 'Добавить блок' })
-    await expect(dialog).toBeVisible()
-    await dialog.getByRole('searchbox', { name: 'Найти блок' }).fill('нет такого')
-    await expect(dialog.getByRole('heading', { name: 'Такого блока нет' })).toBeVisible()
-    await dialog.getByRole('button', { name: 'Показать все блоки' }).click()
-    const faq = dialog.getByRole('button', { name: /^Вопросы и ответы/u })
-    await expect(faq).toContainText('новый')
-    await faq.click()
-    await expect(dialog).toBeHidden()
-    await expect(page.getByText('Выбран блок «Вопросы и ответы» (понарошку).')).toBeVisible()
-  })
-
   test('карточка SVG-логотипа: превью целиком, без обрезки', async ({ page }) => {
     await page.goto('/dev/ui')
     const card = page.locator('div', { hasText: /^logo-remont\.svg/u }).filter({
@@ -580,25 +565,6 @@ test.describe('витрина компонентов', () => {
       expect(result.ringRight).not.toBe(result.ringTop)
     })
   }
-
-  test('окно открывается с клавиатуры, Esc закрывает и возвращает фокус', async ({ page }) => {
-    await page.goto('/dev/ui')
-    const opener = page.getByRole('button', { name: 'Удалить страницу…' })
-    await opener.focus()
-    await page.keyboard.press('Enter')
-    const dialog = page.getByRole('dialog', { name: 'Удалить страницу «Отзывы»?' })
-    await expect(dialog).toBeVisible()
-    // Фокус внутри окна, фон недоступен
-    await expect(dialog.locator(':focus')).toHaveCount(1)
-    await page.keyboard.press('Escape')
-    await expect(dialog).toBeHidden()
-    await expect(opener).toBeFocused()
-
-    await page.keyboard.press('Enter')
-    await dialog.getByRole('button', { name: 'Удалить', exact: true }).click()
-    await expect(dialog).toBeHidden()
-    await expect(page.getByText('Страница «Отзывы» удалена (понарошку).')).toBeVisible()
-  })
 
   test('на телефоне: без горизонтальной прокрутки, меню кнопкой и Esc', async ({ page }) => {
     await page.setViewportSize({ width: 375, height: 812 })

@@ -1,5 +1,5 @@
 import { existsSync } from 'node:fs'
-import { readdir, readFile, readlink } from 'node:fs/promises'
+import { readdir, readFile, readlink, stat } from 'node:fs/promises'
 import { basename, join } from 'node:path'
 import { demoPage, demoPageTitle, MAIN_PAGE_SLUG } from '@averra/schema'
 import { publishDir } from '../urls'
@@ -159,11 +159,19 @@ test('первая сборка сайта упала — экран не обе
   await expect(alert).not.toContainText('прежняя версия')
 })
 
-test('сайт выгружается статическим архивом, а все данные — архивом с site.json', async ({
+test('сайт выгружается статическим архивом, все данные — архивом с site.json, шаблон — zip', async ({
   page,
 }) => {
   await page.goto('/settings')
-  // Архив сайта — текущая версия на сервере: дожидаемся, пока фикстурная публикация соберётся
+  await expect(page.getByRole('heading', { name: 'Настройки сайта' })).toBeVisible()
+  // Шаблон сайта — на том же экране настроек
+  const templateDownload = page.waitForEvent('download')
+  await page.getByRole('button', { name: 'Скачать шаблон сайта' }).click()
+  const template = await templateDownload
+  expect(template.suggestedFilename()).toMatch(/template.*\.zip$/)
+  expect((await stat(await template.path())).size).toBeGreaterThan(100)
+
+  // Архив сайта — текущая версия на сервере: дожидаемся, пока сборка демо-сайта закончится
   await expect(
     page.getByRole('region', { name: 'Сайт на сервере' }).getByText(/версия, собранная/),
   ).toBeVisible({ timeout: 60_000 })

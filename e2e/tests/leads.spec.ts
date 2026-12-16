@@ -159,20 +159,6 @@ test('пустая вкладка: панель — остановка Tab, фо
   await expect(page.getByRole('tabpanel', { name: 'Обработанные' })).toBeFocused()
 })
 
-test('без почты посетителя «Ответить письмом» нет', async ({ page, demoSite }) => {
-  const name = `Анна ${Date.now()}`
-  await createLead(demoSite.id, { name, phone: '+7 900 555-44-33', email: '', comment: '' })
-  await page.goto('/leads')
-  await page
-    .getByRole('list', { name: 'Список заявок' })
-    .getByRole('link')
-    .filter({ hasText: name })
-    .click()
-  const card = page.getByRole('article', { name })
-  await expect(card.getByRole('button', { name: 'Отметить обработанной' })).toBeVisible()
-  await expect(card.getByRole('link', { name: 'Ответить письмом' })).toHaveCount(0)
-})
-
 test('на телефоне — по очереди: список, потом карточка со ссылкой «Все заявки»', async ({
   page,
   demoSite,

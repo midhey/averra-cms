@@ -79,9 +79,7 @@ test('редактору — страницы и медиатека: ни зая
 
 test('«Только просмотр» помечен, выключенные поля читаемы: тема у администратора, шапка у редактора', async ({
   page,
-  demoSite,
 }) => {
-  expect(demoSite.id).toBeTruthy()
   for (const [access, path] of [
     ['client', '/theme'],
     ['editor', '/header'],

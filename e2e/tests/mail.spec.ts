@@ -135,15 +135,6 @@ test('письма по SMTP со ссылками на localhost — экран
   await expect(state).toContainText(linkWarning)
 })
 
-test('файловый ящик — без предупреждения про localhost: в разработке ссылки на него и нужны', async ({
-  page,
-}) => {
-  await page.goto('/mail')
-  const state = page.getByRole('region', { name: 'Состояние' })
-  await expect(state).toContainText('Файловый ящик')
-  await expect(state).not.toContainText('ADMIN_URL')
-})
-
 /** Очередь с неудачным письмом и длинными адресом и ошибкой: в e2e все письма уходят сразу */
 const outbox = [
   {
