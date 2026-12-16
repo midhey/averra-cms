@@ -758,6 +758,17 @@ export function UiShowcase() {
             value="phone"
             onChange={() => {}}
           />
+          {/* Выбор сохраняется: группа в фокусе, новый выбор не принимается (aria-busy) */}
+          <SegmentedControl
+            legend="Ширина (сохраняется)"
+            busy
+            options={[
+              { value: 'phone', label: 'Телефон' },
+              { value: 'tablet', label: 'Планшет' },
+            ]}
+            value="tablet"
+            onChange={() => {}}
+          />
           {/* С переносом: в узкой колонке — сетка 2×2, подписи целиком (скругления темы) */}
           <div className={styles.narrow}>
             <SegmentedControl
