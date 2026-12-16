@@ -100,16 +100,39 @@ describe('авторинг Learn через MCP', () => {
     })
     expect(await tools.listReferenceArticles({ slug })).toMatchObject([{ key, published: false }])
     const updated = { ...content, title: 'Фокус на предмете' }
-    expect(await tools.saveReferenceArticleDraft({ slug, key, content: updated })).toEqual({
+    const read = await tools.getReferenceArticle({ slug, key })
+    const saved = await tools.saveReferenceArticleDraft({
       slug,
       key,
-      status: 'draft',
+      content: updated,
+      version: read.version,
     })
+    expect(saved).toEqual({ slug, key, status: 'draft', version: expect.any(String) })
+    expect(saved.version).not.toBe(read.version)
     expect(await tools.getReferenceArticle({ slug, key })).toEqual({
       key,
       draft: { ...updated, related: [] },
       published: null,
+      version: saved.version,
     })
+    // Версия до правки — черновик уже другой: агенту сказано перечитать, а не затирать
+    await expect(
+      tools.saveReferenceArticleDraft({
+        slug,
+        key,
+        content: { ...content, title: 'Чужая правка' },
+        version: read.version,
+      }),
+    ).rejects.toThrow(/Перечитай get_reference_article/)
+    // Тот же черновик ещё раз со старой версией (ответ на прошлый запрос потерялся) — не конфликт
+    expect(
+      await tools.saveReferenceArticleDraft({
+        slug,
+        key,
+        content: { ...updated, related: [] },
+        version: read.version,
+      }),
+    ).toMatchObject({ status: 'draft' })
   })
 
   it('создаёт юнит и урок, обновляет черновик и возвращает ошибки по полям', async () => {
@@ -186,11 +209,23 @@ describe('авторинг Learn через MCP', () => {
       unitId,
       status: 'draft',
     })
-    await tools.saveLessonDraft({
+    const before = await tools.getLesson({ slug, lessonId: id })
+    const saved = await tools.saveLessonDraft({
       slug,
       lessonId: id,
       content: { ...content, topic: 'Знакомство' },
+      revision: before.revision ?? undefined,
     })
+    expect(saved.revision).toBe((before.revision ?? 0) + 1)
+    // Ревизия до сохранения — черновик уже другой: 409 с подсказкой перечитать урок
+    await expect(
+      tools.saveLessonDraft({
+        slug,
+        lessonId: id,
+        content: { ...content, topic: 'Чужая правка' },
+        revision: before.revision ?? undefined,
+      }),
+    ).rejects.toThrow(/Перечитай get_lesson/)
     expect(await tools.getCourse({ slug })).toMatchObject({
       category: 'Для работы',
       coverMediaId,
@@ -204,6 +239,7 @@ describe('авторинг Learn через MCP', () => {
       unitId,
       draft: { ...content, topic: 'Знакомство' },
       published: null,
+      revision: saved.revision,
     })
     await expect(
       tools.saveLessonDraft({
@@ -286,16 +322,27 @@ describe('авторинг Learn через MCP', () => {
       answer: 0,
     } satisfies LearnPlacementBank[number]
     const questions = [question, { ...question, id: 'be-2', prompt: 'I ___ at home.' }]
-    expect(await tools.savePlacementDraft({ courseSlug, placement: { questions } })).toEqual({
+    const first = await tools.savePlacementDraft({
+      courseSlug,
+      placement: { questions },
+      version: null,
+    })
+    expect(first).toEqual({
       courseSlug,
       status: 'draft',
       questions: 2,
+      version: expect.any(String),
     })
     expect(await tools.getPlacement({ courseSlug })).toEqual({
       courseSlug,
       draft: questions,
       published: null,
+      version: first.version,
     })
+    // Версия не та, что у черновика в базе, — 409 с подсказкой перечитать банк
+    await expect(
+      tools.savePlacementDraft({ courseSlug, placement: { questions: [question] }, version: 'x' }),
+    ).rejects.toThrow(/Перечитай get_placement/)
     expect((await app.request(publicPath)).status).toBe(404)
     expect(
       (await app.request(publishPath, { method: 'POST', headers: owner.headers })).status,
@@ -323,6 +370,7 @@ describe('авторинг Learn через MCP', () => {
       courseSlug,
       draft,
       published: questions,
+      version: expect.any(String),
     })
     const published = await app.request(publicPath)
     expect(published.status).toBe(200)
