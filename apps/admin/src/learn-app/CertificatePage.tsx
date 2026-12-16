@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { Button, buttonClassName } from '../ui/Button'
+import { TextInput } from '../ui/Field'
 import { useCourse } from './CoursePage'
 import { displayDate } from './dates'
 import { downloadFile } from './download'
@@ -119,17 +120,17 @@ export function CertificatePage({ moduleId }: { moduleId?: string }) {
         <time dateTime={earned}>{date}</time>
       </section>
       <div className={styles.row}>
-        <label className={styles.field}>
-          Имя на сертификате{' '}
-          <input
-            value={state.name}
-            maxLength={80}
-            onChange={(event) => {
-              const parsed = StudentName.safeParse(event.target.value)
-              if (parsed.success) studentStore.update((state) => ({ ...state, name: parsed.data }))
-            }}
-          />
-        </label>
+        <TextInput
+          className={styles.field}
+          label="Имя на сертификате"
+          value={state.name}
+          maxLength={80}
+          autoComplete="name"
+          onChange={(event) => {
+            const parsed = StudentName.safeParse(event.target.value)
+            if (parsed.success) studentStore.update((state) => ({ ...state, name: parsed.data }))
+          }}
+        />
         <Button variant="primary" onClick={() => void download()}>
           Скачать PNG
         </Button>

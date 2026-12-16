@@ -19,3 +19,35 @@ type TextLinkProps = ComponentPropsWithRef<'a'> & { variant?: TextLinkVariant | 
 export function TextLink({ variant, className, ...rest }: TextLinkProps) {
   return <a {...rest} className={cx(textLinkClassName({ variant }), className)} />
 }
+
+type TextLinkButtonProps = ComponentPropsWithRef<'button'> & {
+  variant?: TextLinkVariant | undefined
+  /** Необратимое действие («Удалить аккаунт…»): текст цвета ошибки */
+  danger?: boolean | undefined
+}
+
+/**
+ * Действие на странице, которое выглядит ссылкой («Изменить почту», «Отправить код ещё раз»).
+ * Настоящая кнопка: переход не происходит, Enter и пробел работают. Высота не меньше 44 px —
+ * цель для пальца. По умолчанию `type="button"`, чтобы не отправлять форму
+ */
+export function TextLinkButton({
+  variant,
+  danger,
+  type = 'button',
+  className,
+  ...rest
+}: TextLinkButtonProps) {
+  return (
+    <button
+      {...rest}
+      type={type}
+      className={cx(
+        textLinkClassName({ variant }),
+        styles.button,
+        danger && styles.danger,
+        className,
+      )}
+    />
+  )
+}

@@ -118,7 +118,10 @@ export function VocabPage({ reviewing }: { reviewing: boolean }) {
               <LearnLink
                 to="/vocab"
                 search={{ review: true }}
-                className={cx(buttonClassName({ variant: 'primary' }), styles.reviewAction)}
+                className={cx(
+                  buttonClassName({ variant: 'primary', size: 'xl' }),
+                  styles.reviewAction,
+                )}
               >
                 Повторить слова <span className={styles.count}>{queue.length}</span>
               </LearnLink>
@@ -171,7 +174,10 @@ export function VocabPage({ reviewing }: { reviewing: boolean }) {
               <LearnLink
                 to="/vocab"
                 search={{ review: true }}
-                className={cx(buttonClassName({ variant: 'primary' }), styles.reviewNarrow)}
+                className={cx(
+                  buttonClassName({ variant: 'primary', size: 'xl' }),
+                  styles.reviewNarrow,
+                )}
               >
                 Повторить слова <span className={styles.count}>{queue.length}</span>
               </LearnLink>

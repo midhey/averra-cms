@@ -2,9 +2,11 @@ import type { LearnCabinetAccess } from '@averra/schema'
 import { useQuery } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
 import { useState } from 'react'
+import { Button } from '../ui/Button'
 import { Disclosure } from '../ui/Disclosure'
 import { Icon } from '../ui/Icon'
 import { Skeleton, SkeletonBar } from '../ui/Skeleton'
+import { TextLinkButton } from '../ui/TextLink'
 import { accountProblem, LearnRequestError, learnAccount, learnQueries } from './api'
 import { dayKey } from './dates'
 import { downloadFile } from './download'
@@ -145,14 +147,13 @@ export function ProfilePage() {
             ? 'Синхронизируем прогресс'
             : 'Прогресс сохраняется и виден на других устройствах'}
       </p>
-      <button
-        className={`${styles.button} ${styles.profileLogout}`}
-        type="button"
+      <Button
+        className={styles.profileLogout}
         disabled={busy}
         onClick={() => void perform('logout', studentId)}
       >
         Выйти
-      </button>
+      </Button>
       <Disclosure
         className={styles.profileData}
         summary="Мои данные и удаление аккаунта"
@@ -178,34 +179,29 @@ export function ProfilePage() {
             Удаление завершит все сессии и удалит прогресс, словарь и выданные доступы. Восстановить
             их нельзя.
           </p>
-          <button
-            className={`${styles.linkButton} ${styles.dangerAction}`}
-            type="button"
+          <TextLinkButton
+            className={styles.profileDelete}
+            variant="action"
+            danger
             disabled={busy}
             aria-describedby="learn-delete-warning"
             aria-expanded={confirm}
             onClick={() => setConfirm(!confirm)}
           >
             Удалить аккаунт…
-          </button>
+          </TextLinkButton>
           {confirm && (
             <div className={styles.row}>
-              <button
-                className={`${styles.button} ${styles.dangerAction}`}
-                type="button"
+              <Button
+                variant="danger"
                 disabled={busy}
                 onClick={() => void perform('delete', studentId)}
               >
                 Да, удалить аккаунт
-              </button>
-              <button
-                className={styles.button}
-                type="button"
-                disabled={busy}
-                onClick={() => setConfirm(false)}
-              >
+              </Button>
+              <Button disabled={busy} onClick={() => setConfirm(false)}>
                 Отмена
-              </button>
+              </Button>
             </div>
           )}
         </div>

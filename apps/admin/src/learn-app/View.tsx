@@ -1,5 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 import { useEffect, useState } from 'react'
+import { Button } from '../ui/Button'
 import { Icon } from '../ui/Icon'
 import { LearnRequestError, LearnVersionError, learnQueries } from './api'
 import styles from './learn.module.scss'
@@ -31,9 +32,7 @@ export function LoadFailure({ error, retry }: { error: Error; retry: () => void 
     <section className={styles.panel}>
       <h1>Материалы не загрузились</h1>
       <p role="alert">Проверь подключение к интернету и попробуй ещё раз.</p>
-      <button className={styles.button} type="button" onClick={retry}>
-        Повторить загрузку
-      </button>
+      <Button onClick={retry}>Повторить загрузку</Button>
     </section>
   )
 }
@@ -57,9 +56,9 @@ export function CabinetUpdate() {
           ? 'Проверь подключение к интернету и попробуй обновить кабинет ещё раз.'
           : 'Обнови кабинет, чтобы загрузить версию, которая работает с сервером.'}
       </p>
-      <button className={styles.button} type="button" onClick={update} disabled={busy}>
+      <Button onClick={update} loading={busy}>
         Обновить кабинет
-      </button>
+      </Button>
     </section>
   )
 }

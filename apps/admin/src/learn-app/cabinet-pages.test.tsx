@@ -509,7 +509,7 @@ it('повторяет слово по клавишам после ответа 
   expect(screen.getByRole('button', { name: 'Не помню Снова сегодня' })).toBeTruthy()
   await user.keyboard('1')
   expect(await screen.findByText('Карточка 2 из 2')).toBeTruthy()
-  await user.click(screen.getByRole('checkbox', { name: 'Сначала перевод' }))
+  await user.click(screen.getByRole('switch', { name: 'Сначала перевод' }))
   expect(screen.getByRole('heading', { name: 'фокус' })).toBeTruthy()
   await user.click(screen.getByRole('button', { name: 'Показать ответ' }))
   expect(screen.getByRole('button', { name: 'Не помню Через 1 день' })).toBeTruthy()

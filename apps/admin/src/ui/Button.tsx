@@ -6,18 +6,40 @@ import { Icon, type IconName } from './Icon'
 /**
  * Вид кнопки. primary — главное действие (заливка), secondary — обводка, quiet — без рамки в покое
  * (рамка появляется при наведении), inverse — светлая кнопка на тёмной или акцентной подложке
- * (подвал, тёмная карточка «С чего начать»), highlight — яркая заливка темы на тёмной карточке
- * («Следующий урок», «Начать с уровня…»; цвет — --button-highlight), danger — удаление
+ * (подвал, тёмная карточка «С чего начать»), outline — прозрачная с рамкой цвета текста подложки:
+ * вторичная рядом с inverse на тёмной карточке («Тест уровня» в программе курса), highlight —
+ * яркая заливка темы на тёмной карточке («Следующий урок», «Начать с уровня…»; цвет —
+ * --button-highlight), danger — удаление
  */
-export type ButtonVariant = 'primary' | 'secondary' | 'quiet' | 'inverse' | 'highlight' | 'danger'
-/** Высота: small — 36 px, medium — 44 px, large — 52 px (главная кнопка первого экрана) */
-export type ButtonSize = 'small' | 'medium' | 'large'
+export type ButtonVariant =
+  | 'primary'
+  | 'secondary'
+  | 'quiet'
+  | 'inverse'
+  | 'outline'
+  | 'highlight'
+  | 'danger'
+/**
+ * Высота: small — 36 px, medium — 44 px, large — 52 px (главная кнопка формы), xl — 54 px и 17 px
+ * текста (кнопки первого экрана кабинета и «Повторить слова» по макетам)
+ */
+export type ButtonSize = 'small' | 'medium' | 'large' | 'xl'
 
-type Look = { variant?: ButtonVariant | undefined; size?: ButtonSize | undefined }
+type Look = {
+  variant?: ButtonVariant | undefined
+  size?: ButtonSize | undefined
+  /** Во всю ширину колонки, подпись по центру и переносится: кнопка формы входа, CTA на телефоне */
+  block?: boolean | undefined
+}
 
 /** Вид кнопки для ссылки (Link роутера, mailto): «Новая страница», «Ответить письмом» */
-export function buttonClassName({ variant = 'secondary', size = 'medium' }: Look = {}) {
-  return cx(styles.button, styles[variant], size !== 'medium' && styles[size])
+export function buttonClassName({ variant = 'secondary', size = 'medium', block }: Look = {}) {
+  return cx(
+    styles.button,
+    styles[variant],
+    size !== 'medium' && styles[size],
+    block && styles.block,
+  )
 }
 
 type ButtonProps = ComponentPropsWithRef<'button'> &
@@ -35,6 +57,7 @@ type ButtonProps = ComponentPropsWithRef<'button'> &
 export function Button({
   variant,
   size,
+  block,
   loading = false,
   icon,
   type = 'button',
@@ -52,7 +75,7 @@ export function Button({
       type={type}
       disabled={disabled}
       title={title ?? (unavailable && !loading ? 'Действие недоступно' : undefined)}
-      className={cx(buttonClassName({ variant, size }), className)}
+      className={cx(buttonClassName({ variant, size, block }), className)}
       aria-busy={loading || undefined}
       aria-disabled={loading || unavailable || undefined}
       onClick={(event) => {

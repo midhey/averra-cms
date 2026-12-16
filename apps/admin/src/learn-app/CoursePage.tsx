@@ -2,6 +2,7 @@ import { useQuery } from '@tanstack/react-query'
 import { Outlet, useLocation, useMatchRoute } from '@tanstack/react-router'
 import { createContext, useContext, useId, useLayoutEffect, useRef, useState } from 'react'
 import { Breadcrumbs } from '../ui/Breadcrumbs'
+import { buttonClassName } from '../ui/Button'
 import { Icon } from '../ui/Icon'
 import { Tabs } from '../ui/Tabs'
 import { type CourseOutline, type CourseProducts, LearnVersionError, learnQueries } from './api'
@@ -221,7 +222,7 @@ function CourseOverview({ course }: { course: CourseOutline }) {
             <h2>Остальное открывает преподаватель</h2>
             <p>Запишись на занятие, чтобы обсудить доступ к урокам.</p>
           </div>
-          <a href={tutor} className={styles.primary}>
+          <a href={tutor} className={buttonClassName({ variant: 'primary' })}>
             Записаться на занятие <Icon name="external" />
           </a>
         </section>
@@ -263,7 +264,7 @@ function ModuleHeading({
       </div>
       {certificate && isLevel(module) ? (
         <LearnLink
-          className={styles.button}
+          className={buttonClassName()}
           to="/courses/$slug/certificate/$moduleId"
           params={{ slug, moduleId: module.id }}
         >

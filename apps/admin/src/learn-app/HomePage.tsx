@@ -159,7 +159,7 @@ function WelcomeHero({
   const collage = notebook && Boolean(first)
   const actionClass = buttonClassName({
     variant: placement ? 'secondary' : 'primary',
-    size: 'large',
+    size: 'xl',
   })
   return (
     <section
@@ -176,7 +176,7 @@ function WelcomeHero({
             <div className={styles.heroActions}>
               {placement && (
                 <LearnLink
-                  className={buttonClassName({ variant: 'primary', size: 'large' })}
+                  className={buttonClassName({ variant: 'primary', size: 'xl' })}
                   to="/courses/$slug/test"
                   params={{ slug: placement.slug }}
                 >

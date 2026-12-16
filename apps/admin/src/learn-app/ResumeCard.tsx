@@ -1,5 +1,6 @@
 import { pluralRu } from '@averra/schema'
 import { useId } from 'react'
+import { buttonClassName } from '../ui/Button'
 import { Icon } from '../ui/Icon'
 import type { CourseOutline } from './api'
 import styles from './learn.module.scss'
@@ -72,7 +73,7 @@ export function ResumeCard({ course, next, progress, started, overview }: Resume
               <LearnLink
                 to="/courses/$slug/lessons/$id"
                 params={{ slug: course.slug, id: next.lesson.id }}
-                className={styles.inverseButton}
+                className={buttonClassName({ variant: 'inverse' })}
               >
                 {action} <Icon name="arrow-right" />
               </LearnLink>
@@ -81,14 +82,14 @@ export function ResumeCard({ course, next, progress, started, overview }: Resume
               <LearnLink
                 to="/courses/$slug"
                 params={{ slug: course.slug }}
-                className={styles.inverseButton}
+                className={buttonClassName({ variant: 'inverse' })}
               >
                 К программе курса <Icon name="arrow-right" />
               </LearnLink>
             )}
             {overview && course.hasPlacement && (
               <LearnLink
-                className={next ? styles.button : styles.inverseButton}
+                className={buttonClassName({ variant: next ? 'outline' : 'inverse' })}
                 to="/courses/$slug/test"
                 params={{ slug: course.slug }}
               >
