@@ -611,12 +611,8 @@ section.recommendation {
   section.recommendation & { color: var(--color-primary-text); }
 }
 
-.recommendationAction:is(a) {
+.recommendationAction {
   justify-content: center;
-  border-color: transparent;
-  background: color-mix(in srgb, var(--level-3) 70%, var(--sticker-1));
-  color: var(--color-text);
-  font-weight: 800;
 }
 
 .recommendationActions {

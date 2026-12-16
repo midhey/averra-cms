@@ -6,9 +6,10 @@ import { Icon, type IconName } from './Icon'
 /**
  * Вид кнопки. primary — главное действие (заливка), secondary — обводка, quiet — без рамки в покое
  * (рамка появляется при наведении), inverse — светлая кнопка на тёмной или акцентной подложке
- * (подвал, тёмная карточка «С чего начать»), danger — удаление
+ * (подвал, тёмная карточка «С чего начать»), highlight — яркая заливка темы на тёмной карточке
+ * («Следующий урок», «Начать с уровня…»; цвет — --button-highlight), danger — удаление
  */
-export type ButtonVariant = 'primary' | 'secondary' | 'quiet' | 'inverse' | 'danger'
+export type ButtonVariant = 'primary' | 'secondary' | 'quiet' | 'inverse' | 'highlight' | 'danger'
 /** Высота: small — 36 px, medium — 44 px, large — 52 px (главная кнопка первого экрана) */
 export type ButtonSize = 'small' | 'medium' | 'large'
 

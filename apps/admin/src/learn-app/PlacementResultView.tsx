@@ -105,7 +105,10 @@ export function PlacementResultView({
           <div className={page.recommendationActions}>
             {first ? (
               <LearnLink
-                className={cx(buttonClassName({ size: 'large' }), page.recommendationAction)}
+                className={cx(
+                  buttonClassName({ variant: 'highlight', size: 'large' }),
+                  page.recommendationAction,
+                )}
                 to="/courses/$slug/lessons/$id"
                 params={{ slug: course.slug, id: first.lesson.id }}
               >
@@ -114,7 +117,10 @@ export function PlacementResultView({
               </LearnLink>
             ) : (
               <LearnLink
-                className={cx(buttonClassName({ size: 'large' }), page.recommendationAction)}
+                className={cx(
+                  buttonClassName({ variant: 'highlight', size: 'large' }),
+                  page.recommendationAction,
+                )}
                 to="/courses/$slug"
                 params={{ slug: course.slug }}
                 hash={recommended?.id}

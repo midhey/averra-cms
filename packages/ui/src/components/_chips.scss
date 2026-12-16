@@ -13,6 +13,11 @@
 
   @include ui.breakpoint-down(small) {
     flex-wrap: nowrap;
+
+    // Лента прокручивается и срезала бы кольцо фокуса крайних чипов: место под кольцо — отступ,
+    // поле возвращает раскладку
+    margin: ui.rem(-4);
+    padding: ui.rem(4);
     overflow-x: auto;
     overscroll-behavior-inline: contain;
     scrollbar-width: none;
