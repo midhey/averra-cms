@@ -136,7 +136,7 @@ const menuActions = (
   </>
 )
 
-const menuLogo = <LogoText text="ValLex English" highlight="Lex" size="small" href="#kit-menu" />
+const menuLogo = <LogoText text="Школа Пример" highlight="Пример" size="small" href="#kit-menu" />
 
 type SectionProps = { id: string; title: string; children: ReactNode }
 
@@ -647,13 +647,13 @@ export function CabinetKitShowcase({ Section }: { Section: (props: SectionProps)
           </div>
         </div>
         <div className={styles.logos}>
-          <LogoText text="ValLex English" highlight="Lex" size="large" pencil />
-          <LogoText text="ValLex English" highlight="Lex" href="#kit-menu" />
-          <LogoText text="ValLex English" highlight="Lex" size="small" />
+          <LogoText text="Школа Пример" highlight="Пример" size="large" pencil />
+          <LogoText text="Школа Пример" highlight="Пример" href="#kit-menu" />
+          <LogoText text="Школа Пример" highlight="Пример" size="small" />
           <LogoText text="Averra" />
         </div>
         <div className={styles.inverse}>
-          <LogoText text="ValLex English" highlight="Lex" tone="inverse" />
+          <LogoText text="Школа Пример" highlight="Пример" tone="inverse" />
         </div>
       </Section>
     </div>
