@@ -1,4 +1,4 @@
-// Таблица «что поменял → что запускать локально» из dev/testing.md: запуск — node --test scripts/
+// Таблица «что поменял → что запускать локально» из dev/testing.md: запуск — pnpm test:scripts
 import assert from 'node:assert/strict'
 import { readdirSync, readFileSync } from 'node:fs'
 import { join, posix } from 'node:path'
