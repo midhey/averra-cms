@@ -45,8 +45,18 @@
   margin-block: var(--space-2);
 }
 
+/* Ссылки бесплатных уроков: цвет текста темы и линия акцента. Общего цвета ссылок у сайта нет, и
+   без цвета они были браузерно-синими (в тёмной теме 1,9:1) */
 .lessons a {
+  color: inherit;
   text-decoration: underline;
+  text-decoration-color: var(--color-accent);
+  text-decoration-thickness: 0.0625rem;
+  text-underline-offset: 0.2em;
+}
+
+.lessons a:hover {
+  text-decoration-thickness: 0.125rem;
 }
 
 .locked {
