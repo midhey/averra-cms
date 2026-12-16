@@ -54,7 +54,7 @@ test('владелец открывает «Почту» из панели: со
   await expect(page.getByRole('region', { name: 'Очередь писем' })).toBeVisible()
 
   const section = page.getByRole('region', { name: 'Шаблоны писем' })
-  for (const { title, text, footer } of templates) {
+  for (const [index, { title, text, footer }] of templates.entries()) {
     const article = section.getByRole('article', { name: title })
     await expect(article).toBeVisible()
     // Шаблоны свёрнуты: письмо собирается, когда его раскрыли
@@ -64,6 +64,9 @@ test('владелец открывает «Почту» из панели: со
     // Раскрывашка называет письмо: в списке кнопок диктор не слышит восемь одинаковых имён
     const summary = article.locator('summary').first()
     await expect(summary).toHaveAccessibleName(`Редактировать письмо «${title}»`)
+    // Предпросмотр у всех писем один механизм, содержимое каждого шаблона проверяет
+    // mail/templates.test.ts: раскрываем два письма, а не все
+    if (index > 1) continue
     await summary.click()
     await article.getByRole('button', { name: 'Обновить предпросмотр' }).click()
     // Письмо в iframe без скриптов: его содержимое — HTML шаблона на примерных данных
