@@ -152,11 +152,19 @@ export const learnRevisionQuery = (ref: CourseRef, target: LearnTarget, revision
     },
   })
 
-export function restoreLearnRevision(ref: CourseRef, target: LearnTarget, revisionId: string) {
+/** revision — ревизия черновика урока в открытом редакторе: черновик, сохранённый с тех пор в
+ * другом месте, возврат не затрёт (409) */
+export function restoreLearnRevision(
+  ref: CourseRef,
+  target: LearnTarget,
+  revisionId: string,
+  revision?: number,
+) {
   const param = { ...ref, revisionId }
   if (target.type === 'course') return courseApi.revisions[':revisionId'].restore.$post({ param })
-  const endpoint = target.type === 'unit' ? unitApi : lessonApi
-  return endpoint.revisions[':revisionId'].restore.$post({ param: { ...param, id: target.id } })
+  const item = { ...param, id: target.id }
+  if (target.type === 'unit') return unitApi.revisions[':revisionId'].restore.$post({ param: item })
+  return lessonApi.revisions[':revisionId'].restore.$post({ param: item, json: { revision } })
 }
 
 type WriteResponse = { ok: boolean; status: number; json(): Promise<unknown> }

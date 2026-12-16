@@ -8,6 +8,7 @@ import {
   type LearnUnitContent,
   LearnUnitRevisionContent,
   learnExerciseSetIssues,
+  learnLessonAccess,
 } from '@averra/schema'
 import { and, eq, inArray, isNull, sql } from 'drizzle-orm'
 import { notFound } from '../../auth/middleware'
@@ -33,7 +34,8 @@ type Scope =
   | { type: 'course' }
   | { type: 'unit'; id: string }
   | { type: 'units'; ids: string[] }
-  // access: false — публикует тот, кто не меняет доступ: черновик доступа ждёт владельца.
+  // access: false — публикует тот, кто не меняет доступ: открытие из черновика ждёт владельца,
+  // закрытие применяется сразу.
   | { type: 'lesson'; id: string; revision?: number | undefined; access?: boolean }
 
 const ok = { ok: true } as const
@@ -157,8 +159,14 @@ async function publishLesson(
   applyAccess = true,
 ) {
   const position = publishOrder ? (lesson.draftPosition ?? lesson.position) : lesson.position
-  const access = applyAccess ? draftLessonAccess(lesson) : lesson.access
-  const draftAccess = applyAccess ? null : lesson.draftAccess
+  // Закрытие, которое ждёт в черновике, применяется при любой публикации: иначе редактор выпустил
+  // бы новый материал открытым, хотя владелец урок уже закрыл. Открытие по-прежнему ждёт владельца.
+  const closes =
+    learnLessonAccess(unit.access, draftLessonAccess(lesson)) === 'locked' &&
+    learnLessonAccess(unit.access, lesson.access) === 'free'
+  const apply = applyAccess || closes
+  const access = apply ? draftLessonAccess(lesson) : lesson.access
+  const draftAccess = apply ? null : lesson.draftAccess
   const changed =
     position !== lesson.position ||
     access !== lesson.access ||
@@ -676,25 +684,35 @@ export function learnAuthoringRepo(db: Db) {
       })
     },
 
-    restoreLesson(siteId: string, slug: string, key: string, revisionId: string) {
+    /** revision — как у saveLesson: возврат не затирает черновик, сохранённый за это время */
+    restoreLesson(
+      siteId: string,
+      slug: string,
+      key: string,
+      revisionId: string,
+      revision?: number,
+    ) {
       return edit(siteId, slug, async (tx, course) => {
         const lesson = await findLesson(tx, course.id, key)
         if (!lesson) return lessonMissing
-        const [revision] = await tx
+        if (revision !== undefined && revision !== lesson.draftRevision) return lessonChanged
+        const [stored] = await tx
           .select()
           .from(learnRevisions)
           .where(and(eq(learnRevisions.lessonId, lesson.id), eq(learnRevisions.id, revisionId)))
-        if (revision?.content.type !== 'lesson') return revisionMissing
-        const parsed = LearnRevisionContent.safeParse(revision.content)
-        if (!parsed.success) return revisionProblem(revision.version, parsed.error.issues)
+        if (stored?.content.type !== 'lesson') return revisionMissing
+        const parsed = LearnRevisionContent.safeParse(stored.content)
+        if (!parsed.success) return revisionProblem(stored.version, parsed.error.issues)
         if (parsed.data.type !== 'lesson') return revisionMissing
         const problem = draftLessonProblem(course, parsed.data.content)
         if (problem) return problem
-        await tx
+        const [saved] = await tx
           .update(learnLessons)
           .set({ draft: parsed.data.content, draftRevision: nextDraftRevision })
           .where(eq(learnLessons.id, lesson.id))
-        return ok
+          .returning({ draftRevision: learnLessons.draftRevision })
+        if (!saved) return lessonMissing
+        return { ok: true, draftRevision: saved.draftRevision } satisfies LessonSaved
       })
     },
 

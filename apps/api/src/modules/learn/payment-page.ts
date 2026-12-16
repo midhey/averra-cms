@@ -138,7 +138,18 @@ export function paymentPageState(
       detail:
         'Материал сняли с продажи, пока шла оплата. Деньги вернутся тем же способом, мы пришлём письмо.',
     }
-  if (access?.expiresAt && access.expiresAt.getTime() <= Date.now())
+  // Оплата прошла, доступа нет: автоматический возврат не удался, его не было у продаж прежней
+  // версии или выдачу забрали вручную. Причину ученику не называем — она бывает разной, а
+  // «Оплата подтверждена» здесь ввела бы его в заблуждение
+  if (!access)
+    return {
+      product,
+      title: 'Доступ не открыт',
+      mark: '!',
+      detail:
+        'Оплата прошла, но доступ по ней не открыт. Преподаватель свяжется с тобой, чтобы открыть доступ или вернуть оплату.',
+    }
+  if (access.expiresAt && access.expiresAt.getTime() <= Date.now())
     return {
       product,
       title: 'Срок доступа истёк',
@@ -146,17 +157,15 @@ export function paymentPageState(
       detail: 'Оплата подтверждена. Можно выбрать новый срок доступа.',
       action: { label: 'Выбрать доступ', href: links.retry },
     }
-  const term = access?.expiresAt
+  const term = access.expiresAt
     ? `Доступ до ${new Intl.DateTimeFormat('ru-RU', { dateStyle: 'long', timeZone: 'UTC' }).format(access.expiresAt)}`.replace(
         /\.?$/,
         '.',
       ) // «2027 г.» уже с точкой
-    : access
-      ? 'Доступ открыт бессрочно.'
-      : 'Срок доступа можно проверить в кабинете.'
+    : 'Доступ открыт бессрочно.'
   return {
     product,
-    title: access ? 'Доступ открыт' : 'Оплата подтверждена',
+    title: 'Доступ открыт',
     mark: '✓',
     detail: `${term} Чек пришлёт преподаватель на почту.`,
     action: { label: 'Начать', href: links.start },

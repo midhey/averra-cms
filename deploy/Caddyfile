@@ -42,6 +42,11 @@
 	handle /api/learn/app/* {
 		respond 404
 	}
+	# Страница 404 сайта — только для домена сайта (handle_errors ниже ходит в api:4000 напрямую).
+	# Здесь HTML сайта оказался бы на одном источнике с cookie сессии админки
+	handle /api/site/fallback* {
+		respond 404
+	}
 
 	handle /api/* {
 		# Caddy передаёт API настоящий Host и ставит X-Forwarded-For адресом клиента: присланный
@@ -73,8 +78,13 @@
 		file_server
 	}
 
+	# Предпросмотр по ссылке открывают и получатели со своей сессией админки: скрипты и запросы —
+	# только свои, чтобы будущая DOM-XSS в обёртке не ушла дальше. Картинки, шрифты и стили не
+	# ограничены здесь: документ рамки (srcdoc) наследует эту политику, а свою строгую он ставит сам
+	# (src/preview/main.tsx). В разработке Vite политику не ставит (inline-скрипты горячей перезагрузки)
 	handle /preview/* {
 		root * /srv/admin
+		header Content-Security-Policy "script-src 'self'; connect-src 'self'; frame-src 'self' blob:; frame-ancestors 'self'; object-src 'none'; base-uri 'none'; form-action 'none'"
 		header Referrer-Policy "no-referrer"
 		header Cache-Control "no-store"
 		header X-Frame-Options "SAMEORIGIN"
@@ -99,7 +109,7 @@
 		# CSP самой админки. Скрипты — только файлами с этого же домена (скрипт темы — public/theme-init.js,
 		# без inline). Стили — с 'unsafe-inline': React ставит style-атрибуты. Шрифты — свои (@fontsource
 		# в сборке). Рамки — только свои (предпросмотр — srcdoc), как в meta в index.html.
-		# Предпросмотр — отдельный блок /preview/* без этой политики
+		# Предпросмотр по ссылке — отдельный блок /preview/* со своей политикой
 		header Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; font-src 'self' data:; connect-src 'self'; frame-src 'self'; frame-ancestors 'self'; object-src 'none'; base-uri 'self'; form-action 'self'"
 		# Адреса экранов админки (/sites/…) — это index.html: маршруты решает сама админка
 		try_files {path} /index.html

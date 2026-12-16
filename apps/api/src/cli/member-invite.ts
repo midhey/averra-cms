@@ -44,7 +44,7 @@ await run(async () => {
     ),
     usage,
   )
-  const { db, auth, config, close } = await openDb()
+  const { db, auth, config, secretBox, close } = await openDb()
   try {
     // Как в API: без почты ссылку никто не получит. SMTP из админки — тоже почта, если API
     // расшифрует его пароль
@@ -68,6 +68,7 @@ await run(async () => {
       role,
       inviter,
       adminUrl: config.ADMIN_URL,
+      secretBox,
     })
     if (!result.ok) {
       if (result.problem === 'site_not_found') throw new CliError(`Нет сайта ${target.id}`)

@@ -6,7 +6,10 @@ import {
   contactKindTitles,
   contactRules,
 } from './contact-kind'
+import { Uuid } from './id'
 import { hasHeaderBreak, MAIL_ADDRESS_PATTERN, MailAddress } from './mail'
+
+export { SUBMISSION_KEY_FIELD } from './lead-attribution-values'
 
 // Формы на сайте. Одна схема поля — два потребителя: компонент блока берёт из неё HTML-атрибуты
 // проверки в браузере (formFieldInput), а API — схему заявки (leadValuesSchema). Правила для
@@ -41,6 +44,8 @@ export const FORM_MAX_FIELDS = 12
 
 /** Скрытое поле-ловушка: человек его не видит и не заполняет, бот заполняет */
 export const HONEYPOT_FIELD = 'website'
+/** Значение ключа отправки. Другое значение API не принимает за ключ и сохраняет заявку как есть */
+export const SubmissionKey = Uuid()
 /** Флажок согласия на обработку персональных данных */
 export const CONSENT_FIELD = 'consent'
 /** Значение, которое шлёт отмеченный флажок формы */

@@ -74,6 +74,15 @@ export const learnSaleTemplate = saleTemplate(
   'На сайте «{siteName}» оплатили «{product}» на сумму {amount}. {term}',
   'Открыть продажи',
 )
+// Деньги списаны, а доступа нет: ученик удалил аккаунт во время оплаты или платёжный сервис
+// отклонил автоматический возврат. Без письма владелец узнал бы об этом, только заметив продажу
+export const learnSaleNoAccessTemplate = saleTemplate(
+  'learn-sale-no-access',
+  'Оплата без доступа',
+  'Уходит владельцам и администраторам сайта, когда оплата прошла, а доступ не выдан',
+  'На сайте «{siteName}» оплатили «{product}» на сумму {amount}, но доступ не выдан. {term}',
+  'Открыть продажи',
+)
 export const learnRefundTemplate = saleTemplate(
   'learn-refund',
   'Возврат подтверждён',

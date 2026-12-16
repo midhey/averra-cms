@@ -12,6 +12,7 @@ import { setSessionCookie } from 'better-auth/cookies'
 import { emailOTP } from 'better-auth/plugins/email-otp'
 import { and, eq, gt, inArray, isNotNull, isNull, lt, or } from 'drizzle-orm'
 import { hashVerificationIdentifier } from '../../auth/password-reset'
+import type { SecretBox } from '../../crypto/secret-box'
 import type { Db } from '../../db/client'
 import {
   learnAccounts,
@@ -99,9 +100,14 @@ export type LearnAuthOptions = {
   loginUrl: string
   secure: boolean
   secret: string
+  /** Ключ MAIL_ENCRYPTION_KEY: код входа лежит в очереди писем зашифрованным. Нет — открытым */
+  secretBox?: SecretBox | undefined
 }
 
-export function createLearnAuth(db: Db, { origin, loginUrl, secure, secret }: LearnAuthOptions) {
+export function createLearnAuth(
+  db: Db,
+  { origin, loginUrl, secure, secret, secretBox }: LearnAuthOptions,
+) {
   const cookieName = secure ? secureCookie : localCookie
   function authFor(connection: DbOrTx, registration?: Enrollment) {
     return betterAuth({
@@ -249,8 +255,18 @@ export function createLearnAuth(db: Db, { origin, loginUrl, secure, secret }: Le
         await tx
           .delete(learnVerifications)
           .where(inArray(learnVerifications.identifier, identifiers))
+        // Прежний неотправленный код больше не нужен, но письмо не удаляем, а гасим: по строкам
+        // очереди считаются суточные пределы кодов (mail/daily-limits.ts), и удаление обнуляло бы
+        // счёт — каждый новый код давал бы ещё пять попыток угадать
         await tx
-          .delete(mailOutbox)
+          .update(mailOutbox)
+          .set({
+            status: 'failed',
+            data: null,
+            claimId: null,
+            lockedUntil: null,
+            lastError: 'Запрошен новый код: это письмо не отправлено',
+          })
           .where(
             and(
               eq(mailOutbox.siteId, site.id),
@@ -267,6 +283,7 @@ export function createLearnAuth(db: Db, { origin, loginUrl, secure, secret }: Le
           to: email,
           siteId: site.id,
           data: { code, siteName: toMailLine(site.name, 80, 'Кабинет ученика') },
+          secretBox,
         })
       })
     },
@@ -365,6 +382,10 @@ export function createLearnAuth(db: Db, { origin, loginUrl, secure, secret }: Le
       })
     },
 
+    /** Есть ли в запросе cookie кабинета (одна, по точному имени). Действует ли — решает student */
+    hasSession(request: Request) {
+      return studentHeaders(request).has('cookie')
+    },
     async student(request: Request, siteId: string) {
       const headers = studentHeaders(request)
       if (!headers.has('cookie')) return undefined

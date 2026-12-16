@@ -25,6 +25,7 @@ export function LearnHistoryDialog({
   target,
   theme,
   canRestore,
+  draftRevision,
   onClose,
   onRestored,
 }: {
@@ -33,8 +34,11 @@ export function LearnHistoryDialog({
   target: LearnTarget
   theme: Theme
   canRestore: boolean
+  /** Ревизия черновика урока, поверх которого возвращают версию (из открытого редактора) */
+  draftRevision?: () => number
   onClose: () => void
-  onRestored?: () => void
+  /** draftRevision — новая ревизия черновика урока из ответа возврата */
+  onRestored?: (draftRevision?: number) => void
 }) {
   const [selected, setSelected] = useState<string>()
   const param = { siteId, slug }
@@ -55,12 +59,30 @@ export function LearnHistoryDialog({
       }))
     )
       return
-    write.mutate(() => restoreLearnRevision(param, target, selected), {
-      onSuccess: () => {
-        onRestored?.()
-        onClose()
+    // Ревизию берём из ответа: обновление запросов приходит позже, и сохранение сразу после
+    // возврата ушло бы со старой ревизией и получило бы ложный 409
+    let restored: number | undefined
+    write.mutate(
+      async () => {
+        const response = await restoreLearnRevision(param, target, selected, draftRevision?.())
+        if (!response.ok) return response
+        const body: unknown = await response.json()
+        if (
+          typeof body === 'object' &&
+          body !== null &&
+          'draftRevision' in body &&
+          typeof body.draftRevision === 'number'
+        )
+          restored = body.draftRevision
+        return { ok: true, status: response.status, json: async () => body }
       },
-    })
+      {
+        onSuccess: () => {
+          onRestored?.(restored)
+          onClose()
+        },
+      },
+    )
   }
 
   return (

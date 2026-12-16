@@ -188,6 +188,44 @@ describe('приём заявки', () => {
     expect(await csv.text()).toContain('"ya";"cpc";"x"')
   })
 
+  it('повтор отправки с тем же ключом и содержимым — успех без второй заявки и писем', async () => {
+    const siteId = await siteWithForm()
+    const key = crypto.randomUUID()
+    const fields = validFields({ email: freshEmail(), _submission: key })
+    // Двойной клик: два запроса сразу, и повтор после обрыва связи — позже
+    const [first, second] = await Promise.all([submit(siteId, fields), submit(siteId, fields)])
+    expect(first?.status).toBe(303)
+    expect(second?.status).toBe(303)
+    const json = await submit(siteId, fields, { headers: { accept: 'application/json' } })
+    expect(json.status).toBe(200)
+    const [lead, ...rest] = await leadsOf(api, siteId)
+    expect(rest).toEqual([])
+    expect(lead?.submissionKey).toBe(key)
+    // Письма «Новая заявка» — по одному на владельца, а не на каждый повтор
+    const newLeadMails = async () =>
+      (await outboxOf(api, siteId)).filter((mail) => mail.template === 'lead-new').length
+    const once = await newLeadMails()
+    expect(once).toBeGreaterThan(0)
+
+    // Тот же ключ, но поправленные поля («Назад» в браузере) — новая заявка
+    expect((await submit(siteId, { ...fields, name: 'Анна Петрова' })).status).toBe(303)
+    expect(await newLeadMails()).toBe(once * 2)
+    // Другой ключ — другая отправка, даже с тем же содержимым
+    expect((await submit(siteId, { ...fields, _submission: crypto.randomUUID() })).status).toBe(303)
+    expect(await leadsOf(api, siteId)).toHaveLength(3)
+  })
+
+  it('без ключа или с неверным ключом заявки сохраняются как раньше, ключ не пишется', async () => {
+    const siteId = await siteWithForm()
+    expect((await submit(siteId, validFields())).status).toBe(303)
+    expect((await submit(siteId, validFields())).status).toBe(303)
+    expect((await submit(siteId, validFields({ _submission: 'not-a-key' }))).status).toBe(303)
+    expect((await submit(siteId, validFields({ _submission: 'not-a-key' }))).status).toBe(303)
+    const rows = await leadsOf(api, siteId)
+    expect(rows).toHaveLength(4)
+    expect(rows.every((row) => row.submissionKey === null)).toBe(true)
+  })
+
   it('согласие — из версии страницы, которую видел посетитель, а не из опубликованной позже', async () => {
     const siteId = await siteWithForm()
     const publishedAt = async () => {

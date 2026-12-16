@@ -14,6 +14,7 @@ import { bodyLimit } from 'hono/body-limit'
 import { createMiddleware } from 'hono/factory'
 import { forbidden, notFound, unauthorized } from '../../auth/middleware'
 import type { Db } from '../../db/client'
+import { checkDailyMail, dailyMailLimits } from '../../mail/daily-limits'
 import { mailboxKey } from '../../mail/mailbox-key'
 import { createRateLimiter, type RateLimiter } from '../../rate-limit'
 import { validate, validationError } from '../../validate'
@@ -49,12 +50,19 @@ export type LearnStudentDeps = {
   attemptRetentionDays: number
   siteUrl?: string
   mail: MailDeps
+  /** Журнал API: туда — исчерпанный суточный предел писем, чтобы студия заметила */
+  log?: (message: string) => void
 }
 
 type StudentEnv = { Variables: { student: LearnStudentProfile; siteId: string } }
 
 export const learnRequestCodeLimits = { ip: 10, email: 3, windowMs: 15 * 60_000 } as const
 export const learnVerifyCodeLimits = { ip: 30, email: 15, windowMs: 10 * 60_000 } as const
+/**
+ * Коды входа на весь сайт за час — как общий лимит приёма заявок. Тратят его только запросы,
+ * прошедшие лимиты IP и ящика: с разных IP аноним не разошлёт больше. Сутки — dailyMailLimits
+ */
+export const learnRequestCodeSiteLimit = { max: 100, windowMs: 60 * 60_000 } as const
 const policyMissing = () => ({
   error: {
     code: 'policy_missing',
@@ -69,15 +77,22 @@ function otpLimits(options: { ip: number; email: number; windowMs: number }) {
   }
 }
 
+function tooMany(
+  c: Context,
+  retryAfterMs: number,
+  message = 'Слишком много запросов. Повторите попытку позже',
+) {
+  c.header('Retry-After', String(Math.max(1, Math.ceil(retryAfterMs / 1000))))
+  return c.json({ error: { code: 'rate_limited', message } }, 429)
+}
+
 function rateLimited(c: Context, limiter: RateLimiter, key: string) {
   const result = limiter.take(key)
-  if (result.allowed) return undefined
-  c.header('Retry-After', String(Math.max(1, Math.ceil(result.retryAfterMs / 1000))))
-  return c.json(
-    { error: { code: 'rate_limited', message: 'Слишком много запросов. Повторите попытку позже' } },
-    429,
-  )
+  return result.allowed ? undefined : tooMany(c, result.retryAfterMs)
 }
+
+/** Журнал о пределе — не чаще раза в час: при атаке каждая строка о каждом отказе забила бы его */
+const LIMIT_LOG_EVERY_MS = 60 * 60_000
 
 export function learnStudentRoutes({
   db,
@@ -85,10 +100,13 @@ export function learnStudentRoutes({
   siteUrl,
   attemptRetentionDays,
   mail,
+  log = () => {},
 }: LearnStudentDeps) {
   const sites = sitesRepo(db)
   const progress = learnProgressRepo(db, attemptRetentionDays)
   const send = otpLimits(learnRequestCodeLimits)
+  const sendPerSite = createRateLimiter(learnRequestCodeSiteLimit)
+  let limitLoggedAt = Number.NEGATIVE_INFINITY
   const verify = otpLimits(learnVerifyCodeLimits)
   const register = otpLimits(learnVerifyCodeLimits)
   const sync = createRateLimiter({ max: 240, windowMs: 60_000 })
@@ -137,10 +155,43 @@ export function learnStudentRoutes({
         if (limited) return limited
         const site = await sites.installationSite()
         if (!site) return c.json(notFound('Сайт не найден'), 404)
+        const perSite = rateLimited(c, sendPerSite, site.id)
+        if (perSite) return perSite
         if (!mail.runtime.status().enabled) {
           return c.json(
             { error: { code: 'mail_disabled', message: 'Вход по почте временно недоступен' } },
             503,
+          )
+        }
+        // Суточные пределы — по очереди писем, они переживают перезапуск API: на ящик (перебор
+        // кода) и на весь сайт (почта клиента не уходит в лимит провайдера и спам)
+        const now = new Date()
+        const mailbox = await checkDailyMail(db, dailyMailLimits.loginCodesPerMailbox, {
+          now,
+          recipient: email,
+          siteId: site.id,
+        })
+        if (!mailbox.allowed) {
+          return tooMany(
+            c,
+            mailbox.retryAfterMs,
+            'На этот адрес за сутки ушло слишком много кодов. Попробуйте позже',
+          )
+        }
+        const daily = await checkDailyMail(db, dailyMailLimits.loginCodes, { now })
+        if (!daily.allowed) {
+          if (now.getTime() - limitLoggedAt >= LIMIT_LOG_EVERY_MS) {
+            limitLoggedAt = now.getTime()
+            log(
+              `[${now.toISOString()}] Кабинет учеников: исчерпан суточный предел кодов входа ` +
+                `(${dailyMailLimits.loginCodes.max} писем), новые коды не отправляются. ` +
+                'Похоже на рассылку на чужие адреса: проверьте запросы /api/learn/app/auth/request',
+            )
+          }
+          return tooMany(
+            c,
+            daily.retryAfterMs,
+            'Вход по почте на сегодня временно недоступен. Попробуйте позже',
           )
         }
         await learnAuth.requestCode(site, email)
@@ -222,6 +273,15 @@ export function learnStudentRoutes({
     )
     .use('/me/*', async (c, next) => {
       if (!learnAuth) return c.json(unauthorized(), 401)
+      // Кабинет спрашивает состояние на каждой странице, и у гостя 401 оставлял красную ошибку в
+      // консоли — среди неё не видно настоящих. Гость (cookie кабинета нет) получает 200 и
+      // profile: null; истёкшая или чужая сессия — по-прежнему 401
+      if (
+        (c.req.method === 'GET' || c.req.method === 'HEAD') &&
+        c.req.path.endsWith('/me/state') &&
+        !learnAuth.hasSession(c.req.raw)
+      )
+        return c.json({ profile: null }, 200)
       const site = await sites.installationSite()
       const student = site && (await learnAuth.student(c.req.raw, site.id))
       if (!site || !student) return c.json(unauthorized(), 401)

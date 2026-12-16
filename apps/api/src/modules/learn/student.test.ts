@@ -9,7 +9,7 @@ import {
   learnRegistrationConsent,
   Uuid,
 } from '@averra/schema'
-import { eq } from 'drizzle-orm'
+import { eq, sql } from 'drizzle-orm'
 import { beforeEach, describe, expect, it } from 'vitest'
 import {
   learnAccess,
@@ -17,17 +17,27 @@ import {
   learnInvitations,
   learnModuleAccess,
   learnSessions,
+  learnStats,
   learnStudents,
+  learnSyncBatches,
   learnVerifications,
+  learnVocab,
   mailOutbox,
   sites,
 } from '../../db/schema'
+import { dailyMailLimits } from '../../mail/daily-limits'
+import { mailboxKey } from '../../mail/mailbox-key'
 import { memoryMailer } from '../../mail/memory-mailer'
 import { createTestApiForTest, sendQueue, type TestApi, testOrigins } from '../../testing'
 import { INVITES_PER_ADDRESS, INVITES_PER_INVITER } from '../invitations/routes'
 import { sitesRepo } from '../sites/repo'
 import { importLearnCourses } from './import'
-import { learnProgressRepo } from './progress-repo'
+import {
+  learnProgressRepo,
+  learnStatsLimits,
+  learnSyncReceipts,
+  learnVocabLimits,
+} from './progress-repo'
 import { learnRequestCodeLimits, learnVerifyCodeLimits } from './student-routes'
 
 const root = '/api/learn/app'
@@ -362,6 +372,79 @@ describe('Вход и данные ученика', () => {
     ).toBe(429)
   })
 
+  /** Письма, которые уже ушли с почты сайта за сутки: по ним считаются суточные пределы */
+  const fillOutbox = (
+    template: string,
+    count: number,
+    to = (i: number) => `sent-${i}@example.test`,
+  ) =>
+    api.db.insert(mailOutbox).values(
+      Array.from({ length: count }, (_, i) => ({
+        template,
+        recipient: to(i),
+        recipientKey: mailboxKey(to(i)),
+        siteId: api.demoSiteId,
+        status: 'failed' as const,
+      })),
+    )
+
+  it('суточные пределы кодов — по очереди писем: на ящик и на весь сайт, с записью в журнал', async () => {
+    // Свой API с журналом: предел сайта пишет туда строку, чтобы студия заметила
+    await api.close()
+    const logged: string[] = []
+    api = await createTestApiForTest({ learnEnabled: true, mail, log: (line) => logged.push(line) })
+
+    // Счёт в базе, а не в памяти: коды, ушедшие до перезапуска API, тоже в нём
+    await fillOutbox('learn-login', dailyMailLimits.loginCodesPerMailbox.max, () => email)
+    const mailbox = await request('/auth/request', 'POST', { email })
+    expect(mailbox.status).toBe(429)
+    expect(Number(mailbox.headers.get('Retry-After'))).toBeGreaterThan(0)
+    expect(await mailbox.json()).toMatchObject({
+      error: { code: 'rate_limited', message: expect.stringContaining('На этот адрес') },
+    })
+    expect((await request('/auth/request', 'POST', { email: other })).status).toBe(200)
+
+    await fillOutbox('learn-login', dailyMailLimits.loginCodes.max)
+    const site = await request('/auth/request', 'POST', { email: 'third@example.test' })
+    expect(site.status).toBe(429)
+    expect(await site.json()).toMatchObject({
+      error: { code: 'rate_limited', message: expect.stringContaining('временно недоступен') },
+    })
+    expect(await request('/auth/request', 'POST', { email: 'fourth@example.test' })).toMatchObject({
+      status: 429,
+    })
+    // Строка в журнале — одна, а не на каждый отказ
+    expect(logged.filter((line) => line.includes('суточный предел кодов входа'))).toHaveLength(1)
+  })
+
+  it('приглашения учеников: лимит на адрес и общий с участниками суточный предел', async () => {
+    const owner = await api.loginAs('owner')
+    const invite = (address: string) =>
+      api.app.request(`/api/sites/${api.demoSiteId}/learn/students/invite`, {
+        method: 'POST',
+        headers: { ...owner.headers, 'content-type': 'application/json' },
+        body: JSON.stringify({ email: address }),
+      })
+    for (let i = 0; i < INVITES_PER_ADDRESS.max; i++) {
+      expect((await invite('pupil@example.test')).status).toBe(200)
+    }
+    const limited = await invite('pupil@example.test')
+    expect(limited.status).toBe(429)
+    expect(await limited.json()).toMatchObject({
+      error: { code: 'rate_limited', message: expect.stringContaining('за час') },
+    })
+
+    // Приглашения участников сайта тратят тот же суточный предел
+    await fillOutbox('invitation', dailyMailLimits.invitations.max)
+    const daily = await invite('fresh@example.test')
+    expect(daily.status).toBe(429)
+    expect(await daily.json()).toMatchObject({
+      error: { code: 'rate_limited', message: expect.stringContaining('участникам и ученикам') },
+    })
+    // Предел — на весь файл (одна база): следующие тесты приглашений его не наследуют
+    await api.db.delete(mailOutbox).where(eq(mailOutbox.template, 'invitation'))
+  })
+
   it('отправляет код по опубликованному шаблону сайта', async () => {
     const owner = await api.loginAs('owner')
     const response = await api.app.request(
@@ -381,13 +464,29 @@ describe('Вход и данные ученика', () => {
     expect(mail.sent.at(-1)?.subject).toBe('Код для уроков')
   })
 
+  it('гостю состояние — 200 и profile: null, истёкшей сессии — 401', async () => {
+    const guest = await request('/me/state')
+    expect(guest.status).toBe(200)
+    expect(await guest.json()).toEqual({ profile: null })
+    const { cookie } = await login()
+    const name = cookie.split('=')[0]
+    expect((await request('/me/state', 'GET', undefined, `${name}=forged.value`)).status).toBe(401)
+    // Остальные маршруты ученика гостю по-прежнему закрыты
+    expect((await request('/me/access')).status).toBe(401)
+    expect((await request('/me/export')).status).toBe(401)
+  })
+
   it('изолирует сессии админки и кабинета, экспортирует и полностью удаляет аккаунт', async () => {
     const owner = await api.loginAs('owner')
     const { id, cookie } = await login()
     expect(
       (await api.app.request(`/api/sites/${api.demoSiteId}`, { headers: { cookie } })).status,
     ).toBe(401)
-    expect((await request('/me/state', 'GET', undefined, owner.headers.cookie)).status).toBe(401)
+    // Cookie админки — не сессия кабинета: для кабинета это гость
+    const asAdmin = await request('/me/state', 'GET', undefined, owner.headers.cookie)
+    expect(asAdmin.status).toBe(200)
+    expect(await asAdmin.json()).toEqual({ profile: null })
+    expect((await request('/me/access', 'GET', undefined, owner.headers.cookie)).status).toBe(401)
     expect(
       (await request('/me/state', 'GET', undefined, `${owner.headers.cookie}; ${cookie}`)).status,
     ).toBe(200)
@@ -500,6 +599,155 @@ describe('Вход и данные ученика', () => {
     expect(await api.db.select().from(learnAttempts)).toEqual([])
   })
 
+  it('ограничивает словарь, статистику и отметки пакетов ученика, не отклоняя пакет', async () => {
+    await importLearnCourses(api.db, api.demoSiteId, [course])
+    const { id } = await login()
+    const repo = learnProgressRepo(api.db, 180, { cards: 2, key: 10, card: 400 })
+    const card = (word: string, example?: string) => ({
+      word,
+      translation: 'перевод',
+      ...(example === undefined ? {} : { example }),
+      ef: 2.5,
+      interval: 1,
+      reps: 1,
+      lapses: 0,
+      due: '2026-01-06',
+      addedAt: '2026-01-05',
+    })
+    const change = (key: string, updatedAt: string, example?: string) => ({
+      key,
+      updatedAt,
+      card: card(key, example),
+    })
+    const sync = (batch: Omit<LearnSyncBatch, 'id'>) =>
+      repo.sync(api.demoSiteId, id, LearnSyncBatch.parse({ id: crypto.randomUUID(), ...batch }))
+    const words = async () =>
+      new Map(
+        (
+          await api.db
+            .select({ key: learnVocab.key, card: learnVocab.card })
+            .from(learnVocab)
+            .where(eq(learnVocab.studentId, id))
+        ).map(({ key, card }) => [key, card]),
+      )
+    const early = '2026-01-05T12:00:00.000Z'
+    const later = '2026-01-06T12:00:00.000Z'
+
+    // Длинный ключ и слишком большая карточка пропущены, третий новый ключ не влез — пакет принят
+    expect(
+      await sync({
+        vocab: [
+          change('one', early),
+          change('k'.repeat(11), early),
+          change('big', early, 'x'.repeat(500)),
+          change('two', early),
+          change('three', early),
+        ],
+        stats: { xp: 5 },
+      }),
+    ).toBe(true)
+    expect([...(await words()).keys()].sort()).toEqual(['one', 'two'])
+
+    // Словарь полон: прежний ключ обновляется и удаляется, новый — нет
+    expect(
+      await sync({
+        vocab: [change('one', later, 'Обновлено'), { key: 'two', updatedAt: later, card: null }],
+      }),
+    ).toBe(true)
+    expect(await sync({ vocab: [change('four', later)] })).toBe(true)
+    const stored = await words()
+    expect([...stored.keys()].sort()).toEqual(['one', 'two'])
+    expect(stored.get('one')).toMatchObject({ example: 'Обновлено' })
+    expect(stored.get('two')).toBeNull()
+
+    // Слишком большая последняя правка пропущена целиком, а не уступает место старой из пакета
+    expect(
+      await sync({
+        vocab: [
+          change('one', '2026-01-07T12:00:00.000Z', 'x'.repeat(500)),
+          change('one', '2026-01-06T13:00:00.000Z', 'Откат'),
+        ],
+      }),
+    ).toBe(true)
+    expect((await words()).get('one')).toMatchObject({ example: 'Обновлено' })
+
+    // Достижения сверх предела не копятся, прежние остаются
+    expect(await sync({ stats: { achievements: [['first-lesson', '2026-01-05']] } })).toBe(true)
+    for (let part = 0; part < 11; part++) {
+      const achievements = Array.from(
+        { length: 50 },
+        (_, index) => [`junk-${part}-${index}`, '2026-01-06'] as [string, string],
+      )
+      expect(await sync({ stats: { achievements } })).toBe(true)
+    }
+    const [stats] = await api.db.select().from(learnStats).where(eq(learnStats.studentId, id))
+    expect(Object.keys(stats?.stats.achievements ?? {})).toHaveLength(learnStatsLimits.achievements)
+    expect(stats?.stats.achievements['first-lesson']).toBe('2026-01-05')
+
+    // Отметки пакетов: старше срока и сверх числа на ученика удаляются при чистке
+    const receipts = async () =>
+      (await api.db.select().from(learnSyncBatches).where(eq(learnSyncBatches.studentId, id)))
+        .length
+    const now = new Date()
+    await api.db
+      .update(learnSyncBatches)
+      .set({ createdAt: new Date(now.getTime() - (learnSyncReceipts.days + 1) * 86_400_000) })
+      .where(eq(learnSyncBatches.studentId, id))
+    await api.db.execute(sql`
+      insert into ${learnSyncBatches} (student_id, id, created_at)
+      select ${id}::uuid, gen_random_uuid(), now() - make_interval(secs => n)
+      from generate_series(1, ${learnSyncReceipts.perStudent + 5}::int) as n
+    `)
+    await learnProgressRepo(api.db, 180).cleanup(now)
+    expect(await receipts()).toBe(learnSyncReceipts.perStudent)
+  })
+
+  it('обрезает длинные ответы и ограничивает попытки ученика за сутки, не отклоняя пакет', async () => {
+    await importLearnCourses(api.db, api.demoSiteId, [course])
+    const { id } = await login()
+    const repo = learnProgressRepo(api.db, 180, learnVocabLimits, { answer: 20, perDay: 3 })
+    const now = new Date('2026-03-10T12:00:00.000Z')
+    const attempt = (answeredAt: string, answer: string | number[] = 'Ответ') => ({
+      id: crypto.randomUUID(),
+      course: 'english',
+      lesson: 'first',
+      exercise: 'question',
+      answeredAt,
+      answer,
+      correct: false,
+    })
+    const sync = (attempts: ReturnType<typeof attempt>[]) =>
+      repo.sync(
+        api.demoSiteId,
+        id,
+        LearnSyncBatch.parse({ id: crypto.randomUUID(), attempts }),
+        now,
+      )
+    const today = '2026-03-10T08:00:00.000Z'
+    const yesterday = '2026-03-09T08:00:00.000Z'
+
+    expect(
+      await sync([
+        attempt(today, 'я'.repeat(30)),
+        attempt(today, `${'a'.repeat(19)}😀`),
+        attempt(today),
+        attempt(today),
+        attempt(yesterday),
+      ]),
+    ).toBe(true)
+    // День уже полон: попытка за него пропущена, за другой день — сохранена, пакет принят
+    expect(await sync([attempt(today), attempt(yesterday, [1, 2])])).toBe(true)
+    const rows = await api.db.select().from(learnAttempts).where(eq(learnAttempts.studentId, id))
+    const on = (day: string) =>
+      rows.filter(({ answeredAt }) => answeredAt.toISOString().startsWith(day))
+    expect(on('2026-03-10')).toHaveLength(3)
+    expect(on('2026-03-09')).toHaveLength(2)
+    // Обрезка не оставляет половину суррогатной пары: jsonb такую строку не примет
+    expect(rows.map(({ answer }) => answer)).toEqual(
+      expect.arrayContaining(['я'.repeat(20), 'a'.repeat(19), 'Ответ', [1, 2]]),
+    )
+  })
+
   it('приглашения учеников — под лимитом на ящик и на того, кто приглашает', async () => {
     const owner = await api.loginAs('owner')
     const invite = (address: string, headers: Record<string, string> = owner.headers) =>
@@ -509,10 +757,10 @@ describe('Вход и данные ученика', () => {
         body: JSON.stringify({ email: address }),
       })
     // Ящик — по mailboxKey: метка «+» и регистр лимит не обходят
-    const variants = ['pupil@example.test', 'Pupil+1@example.test', 'pupil+2@example.test']
+    const variants = ['learner@example.test', 'Learner+1@example.test', 'learner+2@example.test']
     expect(variants).toHaveLength(INVITES_PER_ADDRESS.max)
     for (const address of variants) expect((await invite(address)).status).toBe(200)
-    const tooMany = await invite('pupil+3@example.test')
+    const tooMany = await invite('learner+3@example.test')
     expect(tooMany.status).toBe(429)
     expect(await tooMany.json()).toMatchObject({
       error: {
@@ -521,12 +769,12 @@ describe('Вход и данные ученика', () => {
       },
     })
     await sendQueue(api)
-    expect(mail.sent.filter((letter) => /pupil/i.test(letter.to))).toHaveLength(variants.length)
+    expect(mail.sent.filter((letter) => /learner/i.test(letter.to))).toHaveLength(variants.length)
 
     // Лимит на приглашающего: отказ по ящику тоже тратит попытку (их уже variants.length + 1).
     // Другой участник этим лимитом не задет
     for (let i = variants.length + 1; i < INVITES_PER_INVITER.max; i++) {
-      expect((await invite(`pupil-${i}@example.test`)).status).toBe(200)
+      expect((await invite(`learner-${i}@example.test`)).status).toBe(200)
     }
     const flood = await invite('one-more@example.test')
     expect(flood.status).toBe(429)

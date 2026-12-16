@@ -33,6 +33,7 @@ import { sharpProcessor } from './media/sharp-processor'
 import type { PublishedSite } from './modules/export/routes'
 import type { LeadLimits } from './modules/leads/public-routes'
 import { createLearnAuth, deriveLearnSecret } from './modules/learn/student-auth'
+import type { ReleaseNotFoundPage } from './modules/site/routes'
 import { sitesRepo } from './modules/sites/repo'
 import type { HostStatus } from './modules/status/service'
 import { tokensRepo } from './modules/tokens/repo'
@@ -123,7 +124,7 @@ export async function createTestApi({
   learnVoiceConnector?: string
   paymentProvider?: import('./payments/provider').PaymentProvider
   learnAppUrl?: string
-  notFoundPage?: () => Promise<string | undefined>
+  notFoundPage?: () => Promise<ReleaseNotFoundPage | undefined>
   published?: PublishedSite
   version?: string
   host?: HostStatus
@@ -171,6 +172,9 @@ export async function createTestApi({
   // когда письма уходят. wake считает вызовы — тест проверит, что повтор будит обработчик
   const mailSettings = { maxAttempts: 3, retentionDays: 30 }
   const wakes = { count: 0 }
+  // Ключ MAIL_ENCRYPTION_KEY: пароль SMTP из админки и секреты писем в очереди
+  const secretBox =
+    mailKey === null ? undefined : aesGcmSecretBox(mailKey ?? randomBytes(KEY_BYTES))
   const auth = createAuth({
     db,
     secret: DEV_AUTH_SECRET,
@@ -179,10 +183,9 @@ export async function createTestApi({
     secureCookies: production,
     quiet: true,
     onMailQueued: () => (wakes.count += 1),
+    secretBox,
   })
   // Почта процесса, как в index.ts: окружение главнее админки, без обоих — вариант по умолчанию
-  const secretBox =
-    mailKey === null ? undefined : aesGcmSecretBox(mailKey ?? randomBytes(KEY_BYTES))
   const runtime = createMailRuntime({
     db,
     env: envSmtp
@@ -250,6 +253,7 @@ export async function createTestApi({
           loginUrl: `${testOrigins.learn}/login`,
           secure: true,
           secret: await deriveLearnSecret(DEV_AUTH_SECRET),
+          secretBox,
         })
       : undefined,
     notFoundPage,
@@ -399,7 +403,12 @@ export async function createTestApiForTest(options?: Parameters<typeof createTes
  * должен упасть, а не зависнуть
  */
 export async function sendQueue(api: TestApi, maxPasses = 50) {
-  const options = { db: api.db, mailer: api.mailRuntime.mailer, ...api.mailSettings }
+  const options = {
+    db: api.db,
+    mailer: api.mailRuntime.mailer,
+    secretBox: api.secretBox,
+    ...api.mailSettings,
+  }
   for (let pass = 0; pass < maxPasses; pass += 1) {
     const result = await processOutbox(options)
     if (result.claimed === 0 || result.mailOff || result.serverDown || result.aborted) return

@@ -23,6 +23,7 @@ import {
 } from '../../testing'
 import { importLearnCourses } from './import'
 import { dayMs } from './payment-access'
+import { noAccessReasons } from './payment-state'
 import { abandonedPaymentReason } from './payments'
 
 const course = LearnCourse.parse({
@@ -277,6 +278,33 @@ describe('Продажа доступа к материалам', () => {
     )
     expect(response.headers.get('Cache-Control')).toBe('private, no-store')
     expect(await response.text()).toContain('Чек пришлёт преподаватель на почту')
+  })
+
+  it('уведомление о чужом платеже не идёт к провайдеру и не пишется в журнал', async () => {
+    const getPayment = vi.spyOn(fake.provider, 'getPayment')
+    expect((await notify('payment.succeeded', 'forged-1')).status).toBe(200)
+    expect((await notify('payment.canceled', 'forged-2')).status).toBe(200)
+    expect(getPayment).not.toHaveBeenCalled()
+    expect(logs.some((line) => line.includes('неизвестной'))).toBe(false)
+  })
+
+  it('неизвестный возврат проверяется у провайдера один раз, журнал — одной строкой', async () => {
+    const getRefund = vi.spyOn(fake.provider, 'getRefund')
+    expect((await notify('refund.succeeded', 'unknown-refund')).status).toBe(200)
+    expect((await notify('refund.succeeded', 'unknown-refund')).status).toBe(200)
+    expect(getRefund).toHaveBeenCalledTimes(1)
+    expect((await notify('refund.succeeded', 'another-refund')).status).toBe(200)
+    expect(getRefund).toHaveBeenCalledTimes(2)
+    expect(logs.filter((line) => line.includes('неизвестной'))).toHaveLength(1)
+  })
+
+  it('неизвестные возвраты — общим лимитом: сверх него 429, провайдер повторит позже', async () => {
+    const getRefund = vi.spyOn(fake.provider, 'getRefund')
+    for (let i = 0; i < 30; i += 1) {
+      expect((await notify('refund.succeeded', `flood-${i}`)).status).toBe(200)
+    }
+    expect((await notify('refund.succeeded', 'flood-last')).status).toBe(429)
+    expect(getRefund).toHaveBeenCalledTimes(30)
   })
 
   it('продлевает оплату за модуль, откатывает последний срок и сохраняет ручную выдачу', async () => {
@@ -586,6 +614,38 @@ describe('Продажа доступа к материалам', () => {
     expect(templates).not.toContain('learn-access-paid')
   })
 
+  it('возвращает оплату удалённого во время платежа ученика и пишет владельцу', async () => {
+    await offer()
+    const student = await login()
+    const created = await createPayment(await product(), student.headers)
+    const removed = await request(
+      api.app,
+      `${root}/me/account`,
+      'DELETE',
+      { studentId: student.id },
+      student.headers,
+    )
+    expect(removed.status).toBe(200)
+    fake.nextRefund('pending')
+    await settle(created.remote)
+
+    expect(await saved(created.id)).toMatchObject({
+      status: 'succeeded',
+      studentId: null,
+      accessId: null,
+      refundStatus: 'pending',
+    })
+    expect(await api.db.select().from(learnAccess)).toHaveLength(0)
+    expect(logs.some((line) => line.includes('удалил аккаунт во время оплаты'))).toBe(true)
+    const letters = await api.db.select().from(mailOutbox)
+    expect(letters.map(({ template }) => template)).not.toContain('learn-sale')
+    const notices = letters.filter(({ template }) => template === 'learn-sale-no-access')
+    expect(notices.map(({ recipient }) => recipient).sort()).toEqual(
+      [owner.user.email, client.user.email].sort(),
+    )
+    expect(notices[0]?.data).toMatchObject({ term: noAccessReasons.student })
+  })
+
   it('не повторяет отклонённый автовозврат и не возвращает старые продажи без доступа', async () => {
     await offer()
     const student = await login()
@@ -610,6 +670,18 @@ describe('Продажа доступа к материалам', () => {
     refunds.mockClear()
     await settle(created.remote)
     expect(refunds).not.toHaveBeenCalled()
+    // Владелец узнаёт об отказе письмом один раз, ученик не видит «Оплата подтверждена»
+    const letters = (await api.db.select().from(mailOutbox)).filter(
+      ({ template }) => template === 'learn-sale-no-access',
+    )
+    expect(letters.map(({ recipient }) => recipient).sort()).toEqual(
+      [owner.user.email, client.user.email].sort(),
+    )
+    expect(letters[0]?.data).toMatchObject({ term: noAccessReasons.rejected })
+    const pageUrl = `${root}/payments/${created.id}/page`
+    const page = await (await request(api.app, pageUrl, 'GET', undefined, student.headers)).text()
+    expect(page).toContain('Доступ не открыт')
+    expect(page).not.toContain('Оплата подтверждена')
 
     // Продажа прежней версии: оплачена, доступа нет, возврат не резервировался.
     await api.db
@@ -620,6 +692,47 @@ describe('Продажа доступа к материалам', () => {
     expect(refunds).not.toHaveBeenCalled()
     expect((await saved(created.id)).status).toBe('succeeded')
   })
+
+  it.each(['сразу', 'при проверке'] as const)(
+    'пишет владельцу один раз, если провайдер отменил автовозврат %s',
+    async (when) => {
+      await offer()
+      const student = await login()
+      const created = await createPayment(await product(), student.headers)
+      const removed = await request(
+        api.app,
+        `/api/sites/${api.demoSiteId}/learn/courses/practice/units/unit`,
+        'DELETE',
+        undefined,
+        owner.headers,
+      )
+      expect(removed.status).toBe(200)
+      fake.nextRefund(when === 'сразу' ? 'canceled' : 'pending')
+      await settle(created.remote)
+      if (when === 'при проверке') {
+        const { providerRefundId } = await saved(created.id)
+        if (!providerRefundId) throw new Error('Нет id возврата')
+        fake.setRefund(providerRefundId, { status: 'canceled' })
+        await settle(created.remote)
+      }
+      expect(await saved(created.id)).toMatchObject({
+        status: 'succeeded',
+        accessId: null,
+        refundStatus: 'canceled',
+      })
+      // Повтор уведомления не шлёт второе письмо и не запускает новый возврат.
+      const refunds = vi.spyOn(fake.provider, 'createRefund')
+      await settle(created.remote)
+      expect(refunds).not.toHaveBeenCalled()
+      const letters = (await api.db.select().from(mailOutbox)).filter(
+        ({ template }) => template === 'learn-sale-no-access',
+      )
+      expect(letters.map(({ recipient }) => recipient).sort()).toEqual(
+        [owner.user.email, client.user.email].sort(),
+      )
+      for (const { data } of letters) expect(data).toMatchObject({ term: noAccessReasons.rejected })
+    },
+  )
 
   it('проверка возврата не создаёт новый, если провайдер отклонил прошлый', async () => {
     await offer()
@@ -710,8 +823,9 @@ it('после сбоя уведомления просит повторить �
     log,
   })
   try {
+    // Возврат из кабинета ЮKassa: его ID мы не знаем, поэтому он сверяется у провайдера
     const response = await request(api.app, `${root}/payments/notify/yookassa`, 'POST', {
-      event: 'payment.succeeded',
+      event: 'refund.succeeded',
       object: { id: 'unknown' },
     })
     expect(response.status).toBe(500)

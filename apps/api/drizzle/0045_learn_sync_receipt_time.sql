@@ -1,0 +1,1 @@
+ALTER TABLE "learn_sync_batches" ADD COLUMN "created_at" timestamp with time zone DEFAULT now() NOT NULL;

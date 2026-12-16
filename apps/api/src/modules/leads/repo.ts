@@ -38,6 +38,8 @@ export type NewLead = {
   consentText: string
   consentPolicyUrl: string
   pageVersion: number | null
+  /** Ключ отправки от скрипта сайта (leads.submission_key) */
+  submissionKey?: string
   now: Date
 }
 
@@ -101,6 +103,26 @@ export function leadsRepo(db: Db) {
     },
 
     /** Пишет заявку тем же объектом, что и письма о ней: откатится одно — откатится и другое */
+    /**
+     * Уже сохранённая заявка того же сайта с тем же ключом отправки и тем же содержимым — повтор
+     * одной отправки. Содержимое сверяется, потому что ключ живёт, пока открыта страница: после
+     * «Назад» браузер может вернуть форму с тем же ключом, а человек поправил поля
+     */
+    async findRepeat(tx: DbOrTx, siteId: string, submissionKey: string, data: StoredLeadField[]) {
+      const [row] = await tx
+        .select({ id: leads.id })
+        .from(leads)
+        .where(
+          and(
+            eq(leads.submissionKey, submissionKey),
+            eq(leads.siteId, siteId),
+            sql`${leads.data} = ${JSON.stringify(data)}::jsonb`,
+          ),
+        )
+        .limit(1)
+      return row
+    },
+
     async insert(tx: DbOrTx, lead: NewLead) {
       const { now, ...values } = lead
       const [row] = await tx

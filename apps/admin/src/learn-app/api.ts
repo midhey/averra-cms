@@ -76,7 +76,11 @@ function parse<T>(body: unknown, schema: ZodType<T>): T {
 }
 
 type AccountResult<R> = R extends { status: 200; json(): Promise<infer T> } ? T : never
-const accountSnapshot = z.object({ profile: LearnStudentProfile, snapshot: LearnSyncSnapshot })
+// Гостю (cookie кабинета нет) сервер отвечает 200 и profile: null — без ошибки в консоли
+const accountSnapshot = z.union([
+  z.object({ profile: LearnStudentProfile, snapshot: LearnSyncSnapshot }),
+  z.object({ profile: z.null() }),
+])
 const synced = z.object({ ok: z.literal(true) })
 
 async function accountResponse<R extends LearnResponse>(response: R): Promise<AccountResult<R>> {
