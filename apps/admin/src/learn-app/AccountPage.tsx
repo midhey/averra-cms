@@ -208,9 +208,7 @@ export function ProfilePage() {
           )}
         </div>
       </Disclosure>
-      {error && (
-        <InlineAlert tone="danger">{error}</InlineAlert>
-      )}
+      {error && <InlineAlert tone="danger">{error}</InlineAlert>}
     </div>
   )
 }
