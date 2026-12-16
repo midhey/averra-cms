@@ -103,6 +103,8 @@ type SubmitOptions = {
   headers?: Headers
   slug?: string
   blockId?: string
+  /** Время публикации версии, которую видел посетитель: ?v= в адресе формы (formActionFor) */
+  seenAt?: string
 }
 
 /**
@@ -110,8 +112,9 @@ type SubmitOptions = {
  * (strict-origin-when-cross-origin): в чужой источник (API) только «https://сайт/», без пути
  */
 function submit(siteId: string, fields: Record<string, string>, options: SubmitOptions = {}) {
-  const { testApi = api, headers = {}, slug = 'index', blockId = 'lead' } = options
-  return testApi.app.request(`/api/forms/${siteId}/${slug}/${blockId}`, {
+  const { testApi = api, headers = {}, slug = 'index', blockId = 'lead', seenAt } = options
+  const query = seenAt === undefined ? '' : `?v=${encodeURIComponent(seenAt)}`
+  return testApi.app.request(`/api/forms/${siteId}/${slug}/${blockId}${query}`, {
     method: 'POST',
     headers: {
       'content-type': 'application/x-www-form-urlencoded',
@@ -183,6 +186,48 @@ describe('приём заявки', () => {
     )
     const csv = await api.app.request(`${leadsUrl(siteId)}/export`, { headers: owner.headers })
     expect(await csv.text()).toContain('"ya";"cpc";"x"')
+  })
+
+  it('согласие — из версии страницы, которую видел посетитель, а не из опубликованной позже', async () => {
+    const siteId = await siteWithForm()
+    const publishedAt = async () => {
+      const [page] = await api.db
+        .select({ publishedAt: pages.publishedAt })
+        .from(pages)
+        .where(and(eq(pages.siteId, siteId), eq(pages.slug, 'index')))
+      if (!page?.publishedAt) throw new Error('Главная не опубликована')
+      return page.publishedAt.toISOString()
+    }
+    const firstSeen = await publishedAt()
+    // Пока вкладка с первой версией открыта, форму переопубликовали с новым согласием
+    await saveDraft(api, siteId, [
+      formBlock({ ...formProps, consentText: 'Новое согласие', policyUrl: '/policy-2' }),
+    ])
+    await publish(api, siteId)
+    const secondSeen = await publishedAt()
+    expect(secondSeen).not.toBe(firstSeen)
+
+    const consentOf = async (seenAt?: string) => {
+      await api.db.delete(leads).where(eq(leads.siteId, siteId))
+      expect((await submit(siteId, validFields(), { seenAt })).status).toBe(303)
+      const [lead] = await leadsOf(api, siteId)
+      return {
+        text: lead?.consentText,
+        policy: lead?.consentPolicyUrl,
+        version: lead?.pageVersion,
+      }
+    }
+    expect(await consentOf(firstSeen)).toEqual({
+      text: 'Я согласен на обработку персональных данных',
+      policy: '/privacy',
+      version: 1,
+    })
+    const current = { text: 'Новое согласие', policy: '/policy-2', version: 2 }
+    expect(await consentOf(secondSeen)).toEqual(current)
+    // Без отметки, с кривой или с выдуманной — согласие нынешней версии, как раньше
+    expect(await consentOf()).toEqual(current)
+    expect(await consentOf('вчера')).toEqual(current)
+    expect(await consentOf('2001-01-01T00:00:00.000Z')).toEqual(current)
   })
 
   it('принимает форму и возвращает на страницу с якорем успеха (303)', async () => {

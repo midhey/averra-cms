@@ -704,3 +704,35 @@ describe('миграция 0030_token_design_draft', () => {
     ])
   })
 })
+
+describe('миграция 0043_sessions_forget_ip', () => {
+  it('стирает IP в сессиях админки и учеников, остальное в сессиях не трогает', async () => {
+    client = new PGlite()
+    const before = readdirSync(new URL('../../drizzle', import.meta.url))
+      .filter((name) => name.endsWith('.sql') && name < '0043')
+      .map((name) => name.replace(/\.sql$/, ''))
+      .sort()
+    for (const name of before) await applyMigration(client, name)
+    const siteId = '00000000-0000-4000-8000-000000000043'
+    const userId = '00000000-0000-4000-8000-000000000143'
+    const studentId = '00000000-0000-4000-8000-000000000243'
+    await client.exec(`
+      INSERT INTO sites (id, name, theme) VALUES ('${siteId}', 'Сайт', '{}');
+      INSERT INTO users (id, name, email) VALUES ('${userId}', 'Анна', 'anna@example.ru');
+      INSERT INTO sessions (token, expires_at, ip_address, user_agent, user_id)
+        VALUES ('admin-token', now() + interval '1 day', '203.0.113.7', 'Firefox', '${userId}');
+      INSERT INTO learn_students
+          (id, site_id, email, name, consent_at, consent_text, consent_policy_url)
+        VALUES ('${studentId}', '${siteId}', 'student@example.ru', '', now(), 'Согласие', '/privacy');
+      INSERT INTO learn_sessions (user_id, token, expires_at, ip_address, user_agent)
+        VALUES ('${studentId}', 'learn-token', now() + interval '1 day', '198.51.100.9', 'Safari');
+    `)
+
+    await applyMigration(client, '0043_sessions_forget_ip')
+
+    const admin = await client.query('SELECT token, ip_address, user_agent FROM sessions')
+    expect(admin.rows).toEqual([{ token: 'admin-token', ip_address: null, user_agent: 'Firefox' }])
+    const learn = await client.query('SELECT token, ip_address, user_agent FROM learn_sessions')
+    expect(learn.rows).toEqual([{ token: 'learn-token', ip_address: null, user_agent: 'Safari' }])
+  })
+})

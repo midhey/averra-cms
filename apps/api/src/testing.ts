@@ -16,6 +16,7 @@ import { DEV_AUTH_SECRET } from './config'
 import { aesGcmSecretBox, KEY_BYTES } from './crypto/aes-gcm'
 import { createDb, type DbTarget } from './db/client'
 import { migrateDb } from './db/migrate'
+import { pages } from './db/schema'
 import { seedDemo } from './db/seed'
 import { errorForLog } from './log-error'
 import type { Mailer, SmtpSettings } from './mail/mailer'
@@ -338,6 +339,17 @@ export async function createTestApi({
      * API их не создаёт, но данные по-прежнему разделены по site_id — это проверяют тесты изоляции
      */
     createSite: async (name = 'Другой сайт') => (await sites.createSite(name, defaultTheme)).id,
+    /**
+     * Опубликованная пустая страница — как политика конфиденциальности, без которой ученик не
+     * зарегистрируется, а форма подвала не выйдет на сайт. Прямо в базу: тест проверяет не
+     * публикацию, а то, что от неё зависит
+     */
+    publishPage: async (slug: string, siteId: string = demoSiteId, title = slug) => {
+      const content = { blocks: [] }
+      await db
+        .insert(pages)
+        .values({ siteId, slug, title, draft: content, published: content, publishedTitle: title })
+    },
   }
 }
 

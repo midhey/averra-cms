@@ -12,6 +12,7 @@ import {
   settingsMediaIds,
   type Theme,
   themeMediaIds,
+  visibleBlocks,
 } from '@averra/schema'
 import { and, asc, count, eq, ilike, isNotNull, isNull, max, or, sql } from 'drizzle-orm'
 import type { Actor } from '../../auth/access'
@@ -289,8 +290,13 @@ export function sitesRepo(db: Db) {
       return new Set([
         // Фон страницы и картинки CSS окон: без них в релизе стили темы ссылаются на 404
         ...(site ? themeMediaIds(publishedTheme(site)) : []),
+        // Скрытые блоки не уходят ни в снимок, ни в релиз: их картинкам на сайте делать нечего
         ...rows.flatMap(({ content }) =>
-          content ? collectMediaRefs(content).map((ref) => ref.mediaId) : [],
+          content
+            ? collectMediaRefs({ ...content, blocks: visibleBlocks(content.blocks) }).map(
+                (ref) => ref.mediaId,
+              )
+            : [],
         ),
         ...(site ? settingsMediaIds(readStoredSettings(site.settings)) : []),
         ...(site ? headerMediaIds(publishedHeader(site)) : []),
