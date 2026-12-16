@@ -119,7 +119,8 @@ sidebar:
 `FolderCard`, `CardStack`, `LevelTag`, `LevelRoad`, `SegmentedProgress`, `BurgerMenu`, `LogoText` —
 ниже, в «Кабинет ученика»), `Field` (`TextInput`, `TextArea`, `Select`), `LongTextField`,
 `Checkbox`, `Switch`, `SegmentedControl`, `Tabs`, `StatusPill`, `Card`, `DataTable`, `EmptyState`,
-`InlineAlert`, `Dialog`, `AppShell`, `PageHeader`, `Screen`, `Section`, `SortableList`. Оболочка
+`InlineAlert`, `ProgressBar`, `Dialog`, `AppShell`, `PageHeader`, `Screen`, `Section`,
+`SortableList`. Оболочка
 экранов — `src/shell`.
 
 - Настоящие `button`/`a`/`input` с `label`; кнопка по умолчанию `type="button"`; кнопка-иконка —
@@ -249,8 +250,10 @@ sidebar:
 
 | Компонент | Пропсы | Разметка (контракт миксина, общий с серверным HTML) |
 |---|---|---|
-| `Button`, `buttonClassName` | `variant`: `primary`, `secondary` (обводка), `quiet`, `inverse` (светлая на тёмной подложке), `danger`; `size`: `small`, `medium`, `large`; `loading`, `icon` | — |
+| `Button`, `buttonClassName` | `variant`: `primary`, `secondary` (обводка), `quiet`, `inverse` (светлая на тёмной подложке), `outline` (прозрачная рядом с `inverse`), `highlight`, `danger`; `size`: `small`, `medium`, `large`, `xl` (первый экран кабинета, 17 px); `block` (во всю ширину), `loading`, `icon` | — |
 | `TextLink`, `textLinkClassName` | `variant`: `plain` (цвет текста, тонкая линия), `action` (жирная, линия `--color-link-line`) | `class="text-link"` |
+| `TextLinkButton` | кнопка в виде ссылки («Изменить почту»): `variant` как у `TextLink`, `danger` | — |
+| `ProgressBar` | `value`, `max`, `tone`: `primary`, `action`, `level`, `inverse`; `size`: `medium`, `thin`; подпись — `aria-label` | `progress` |
 | `Breadcrumbs` | `items: { label, link? }[]` (ссылка — render-функция с `title` и `children`), `label`, `current` | `nav.crumbs > ol > li > a/span[aria-current]` |
 | `Disclosure` | `summary`, `variant`: `quiet`, `card`, `toc`; `open`, `onToggle` | `details.disclosure[data-variant] > summary + div` |
 | `FilterChips` | `label`, `options: { value, label, count? }[]`, `value`, `onChange` | — |
