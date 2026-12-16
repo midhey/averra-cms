@@ -14,7 +14,8 @@ import { planFor } from './check-quick-plan.mjs'
 
 const root = fileURLToPath(new URL('..', import.meta.url))
 const base = process.env.CHECK_BASE ?? 'origin/master'
-const args = new Set(process.argv.slice(2))
+// `--` от старой привычки `pnpm run x -- --flag` pnpm передаёт как есть: его пропускаем
+const args = new Set(process.argv.slice(2).filter((arg) => arg !== '--'))
 const known = ['--dry', '--deep', '--full', '--typecheck-only']
 for (const arg of args) {
   if (!known.includes(arg)) {
