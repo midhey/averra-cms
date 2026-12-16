@@ -99,7 +99,8 @@
     text-align: end;
   }
 
-  // Озвучка слова — тихий кружок 28 px, чтобы строка оставалась строкой списка
+  // Озвучка слова — тихий кружок 28 px, чтобы строка оставалась строкой списка. Пальцу нужна цель
+  // 44 px: на сенсорном экране 12 кнопок подряд с шагом 30 px легко перепутать
   button {
     inline-size: ui.rem(28);
     min-inline-size: 0;
@@ -107,6 +108,11 @@
     min-block-size: 0;
     padding: 0;
     border-radius: 50%;
+
+    @media (pointer: coarse) {
+      inline-size: ui.rem(44);
+      block-size: ui.rem(44);
+    }
   }
 }
 

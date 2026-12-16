@@ -288,12 +288,14 @@
   }
 }
 
+// На телефоне штамп стоит на верхнем крае листа, между надписью шапки и ярлыком уровня: в строке
+// задания он закрывал вариант «отдыху» и точку после ответа
 .collage .collageStamp {
   --stamp-success: var(--level-2);
 
   position: absolute;
-  inset-block-start: ui.rem(40);
-  inset-inline-end: ui.rem(14);
+  inset-block-start: ui.rem(-28);
+  inset-inline-end: ui.rem(56);
   inline-size: ui.rem(65);
   border-width: 2.5px;
   font-size: ui.rem(11);
