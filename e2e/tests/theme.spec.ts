@@ -195,13 +195,16 @@ test('акцентный шрифт: выбрать и опубликовать 
   expect(rest.some((file) => file.startsWith('caveat-'))).toBe(false)
 })
 
-test('телефон 375 px: подписи скруглений целиком, без горизонтальной прокрутки', async ({
+// Предпросмотр выбирает ширину по окну при открытии экрана, поэтому на каждой ширине — свой
+// заход на /theme, но в одном тесте
+test('скругления: на 375 px подписи целиком и «Телефон», на 1440 px — в ряд и «Десктоп»', async ({
   page,
 }) => {
+  const names = ['Нет', 'Малые', 'Средние', 'Большие']
   await page.setViewportSize({ width: 375, height: 812 })
   await page.goto('/theme')
   const radius = page.getByRole('group', { name: 'Скругления' })
-  for (const name of ['Нет', 'Малые', 'Средние', 'Большие']) {
+  for (const name of names) {
     const label = radius.getByText(name, { exact: true })
     await expect(label).toBeVisible()
     // Подпись не обрезана многоточием: вся ширина текста помещается
@@ -219,14 +222,11 @@ test('телефон 375 px: подписи скруглений целиком,
       'document.documentElement.scrollWidth - document.documentElement.clientWidth',
     ),
   ).toBe(0)
-})
 
-test('десктоп 1440 px: скругления — одной строкой, предпросмотр — «Десктоп»', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 })
   await page.goto('/theme')
-  const radius = page.getByRole('group', { name: 'Скругления' })
   const tops = new Set<number>()
-  for (const name of ['Нет', 'Малые', 'Средние', 'Большие']) {
+  for (const name of names) {
     const box = await radius.getByText(name, { exact: true }).boundingBox()
     tops.add(Math.round(box?.y ?? -1))
   }
