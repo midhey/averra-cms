@@ -344,13 +344,6 @@ section.outro {
   text-transform: uppercase;
 }
 
-.outroAction:is(a) {
-  border-color: transparent;
-  background: color-mix(in srgb, var(--level-3) 70%, var(--sticker-1));
-  color: var(--color-text);
-  font-weight: 800;
-}
-
 .summaryActions {
   display: flex;
   flex-wrap: wrap;

@@ -9,12 +9,14 @@
   font-weight: var(--font-weight-semibold);
   line-height: var(--line-height-tight);
 
+  // overflow: hidden нужен для многоточия, но срезал кольцо фокуса у пунктов: место под кольцо —
+  // внутренний отступ, а отрицательное поле возвращает раскладку на место
   ol {
     display: flex;
     align-items: center;
     min-inline-size: 0;
-    margin: 0;
-    padding: 0;
+    margin: ui.rem(-4);
+    padding: ui.rem(4);
     overflow: hidden;
     list-style: none;
     white-space: nowrap;

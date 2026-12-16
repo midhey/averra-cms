@@ -83,6 +83,7 @@ describe('Продажа доступа к материалам', () => {
       mail,
       log: (line) => logs.push(line),
     })
+    await api.publishPage('privacy')
     await importLearnCourses(api.db, api.demoSiteId, [course])
     const [courseRow] = await api.db.select({ id: learnCourses.id }).from(learnCourses)
     const [unitRow] = await api.db.select({ id: learnUnits.id }).from(learnUnits)

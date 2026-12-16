@@ -295,7 +295,7 @@ describe('чтение Learn', () => {
 
   it('отдаёт только опубликованную тему сайта установки без входа', async () => {
     const api = await createTestApiForTest({ learnEnabled: true })
-    const { app, db, demoSiteId } = api
+    const { app, db, demoSiteId, publishPage } = api
     const theme = { ...defaultTheme, colors: { ...defaultTheme.colors, accent: '#213d32' } }
     await db
       .update(sites)
@@ -314,6 +314,11 @@ describe('чтение Learn', () => {
         },
       })
       .where(eq(sites.id, demoSiteId))
+    // Политика не опубликована — ссылки на неё в кабинете нет: согласие на 404 не дают
+    expect(await (await app.request(publicTheme)).json()).toMatchObject({
+      account: { policyUrl: null },
+    })
+    await publishPage('privacy')
 
     const response = await app.request(publicTheme)
     expect(response.status).toBe(200)

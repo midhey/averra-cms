@@ -7,7 +7,7 @@ import { expect, test } from './fixtures'
 // Обновление из админки на подложенной папке состояния: файлы, которые на сервере пишет
 // averra.sh (проверка версии, принятая заявка, ход и итог обновления), кладёт сам тест, а заявку
 // из админки он забирает из папки заявок, как служба averra-update-request. Сам хост (разбор
-// заявки, бэкап, откат) проверяют тесты deploy/tests/averra.test.ts
+// заявки, бэкап, откат) проверяют тесты deploy/tests/averra-*.test.ts
 
 const requestFile = join(requestsDir, 'update.json')
 const hostFiles = [

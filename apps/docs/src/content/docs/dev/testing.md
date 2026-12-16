@@ -13,22 +13,95 @@ sidebar:
 | Команда | Что | Когда |
 |---|---|---|
 | `pnpm format` | Biome и stylelint с исправлением | всегда |
-| `pnpm check:quick` | линтер, типы и тесты пакетов, изменённых относительно `origin/master` (и зависящих от них); сборка документации — только если менялась `apps/docs` | всегда |
-| `pnpm --filter @averra/e2e exec playwright test tests/<файл>` | сценарии затронутой области | если менялись админка, API или рендерер |
-| `pnpm --filter @averra/e2e exec playwright test --grep @smoke` | сквозные сценарии с тегом `@smoke` | если менялись админка, API или рендерер |
+| `pnpm check:quick` | линтер; typecheck изменённых пакетов и **всех** зависящих от них; тесты рядом с правкой; сборка документации — если менялась `apps/docs`. Что именно — по таблице ниже | всегда |
+| `pnpm --filter @averra/e2e exec playwright test tests/<файл>` | сценарии затронутой области | если менялся код админки, API или рендерера (не только стили) |
+| `pnpm --filter @averra/e2e exec playwright test --grep @smoke` | сквозные сценарии с тегом `@smoke` | там же |
 
 Локально гоняем только нужное, полный набор — на GitHub. Полный `pnpm check` (линтер, типы, все
-тесты, сборка документации с проверкой ссылок) и весь e2e идут в CI (`.github/workflows/ci.yml`,
-Linux) на каждый push в master и pull request, а `pnpm check` — ещё и перед выпуском образов. Перед
-релизом (pull request release-please) CI должен быть зелёным. Полный `pnpm check` и `pnpm e2e`
-локально можно запустить, когда нужно, но не обязательно. Деплойные тесты запускаем локально, только
-если менялась `deploy/`.
+тесты, тесты скриптов корня, сборка документации с проверкой ссылок) и весь e2e идут в CI
+(`.github/workflows/ci.yml`, Linux) на каждый push в master и pull request, а `pnpm check` — ещё и
+перед выпуском образов. На pull request release-please CI не запускается: его открывает
+`GITHUB_TOKEN`, а такие события не запускают workflow. Поэтому перед релизом — зелёный `ci` на
+последнем коммите master. Полный `pnpm check` и `pnpm e2e` локально можно запустить, когда нужно, но
+не обязательно.
 
-`pnpm check:quick` (`scripts/check-quick.mjs`) сравнивает рабочее дерево с `origin/master` (другая
-основа — переменная `CHECK_BASE`) и гоняет проверки пакетов через фильтр pnpm `...[origin/master]`.
-Если менялись `pnpm-lock.yaml`, `pnpm-workspace.yaml`, настройки Biome или `tsconfig`, проверяются
-все пакеты; если изменений нет — скрипт сразу завершается. Линтер всегда идёт по всему
-репозиторию: он быстрый.
+Ручной typecheck одного пакета — только с зависимыми, с тремя точками:
+`pnpm --filter "...@averra/api" typecheck`. Без них не проверяются пакеты, которые импортируют
+изменённый: так однажды в CI упал typecheck `@averra/e2e` после правки маршрута API.
+
+### Что запускает check:quick
+
+`pnpm check:quick` (`scripts/check-quick.mjs`) берёт изменённые файлы относительно точки ответвления
+от `origin/master` (`git merge-base`; другая основа — переменная `CHECK_BASE`): коммиты ветки,
+правки в рабочем дереве и новые, ещё не добавленные в git файлы. Сначала печатает план — что
+проверяет, что оставляет CI, — потом выполняет. Если изменений нет — сразу завершается. Если
+`git fetch` не было больше недели (по времени `.git/FETCH_HEAD`), советует его сделать.
+
+Выбор по путям — чистая функция `planFor` в `scripts/check-quick-plan.mjs`, таблица ниже проверяется
+её тестом (`pnpm test:scripts`). Линтер (Biome и stylelint по всему репозиторию) идёт всегда.
+Typecheck изменённого пакета идёт всегда вместе со всеми зависимыми (по `dependencies` и
+`devDependencies`), тесты — только рядом с правкой.
+
+| Что поменял | check:quick запускает сам | Руками | Остаётся CI |
+|---|---|---|---|
+| только стили: `*.scss`, `*.css` | стилевые проверки `@averra/ui` (компиляция `.scss` ui и админки, сырые цвета, объявленные `var()`) и тесты, которые читают текст CSS (ниже) | глазами на стенде 1440 и 390, светлая и тёмная тема; e2e не нужен | typecheck, тесты, весь e2e |
+| CSS блоков `packages/blocks/src/<папка>/*.css` | как выше; тесты блоков `src/<папка>/` (`base.css` — все тесты блоков) и `apps/renderer/src/lib/theme-roles.test.ts` | как выше | всё |
+| `apps/admin/src/theme/*.scss` | как выше; `src/theme/site-theme.test.ts` админки | как выше | всё |
+| исходники CSS справочника: `packages/ui/src/learn.scss`, `learn-server.scss`, `foundation/{_index.scss,config,tokens,tools}`, `foundation/base/_global.scss`, `foundation/utilities/_accessibility.scss`, `themes/_learn.scss`, `components/`, `packages/blocks/src/ui/LogoText.module.css` | как выше и подсказку `pnpm --filter @averra/ui build:learn-css` (входы — `packages/ui/tools/learn-css.ts`) | глазами: админка и кабинет | всё |
+| `packages/schema` | typecheck схемы и всех зависимых; тесты схемы и `deploy/tests/fleet.test.ts` | e2e области, если менялся контракт API | тесты зависимых, e2e |
+| `packages/tokens`, `packages/blocks`, `packages/ui` (TS) | typecheck пакета и зависимых; все тесты пакета | глазами | тесты зависимых, e2e |
+| `apps/api/src/modules/<модуль>` | typecheck API и зависимых (админка, MCP, рендерер, e2e, пример); тесты `src/modules/<модуль>/` | e2e области и `@smoke` | всё |
+| остальное в `apps/api`: `src/*.ts` (`app.ts`, `testing.ts`, `config.ts`…), `src/auth`, `src/db`, `src/mail`, `src/publish`, `src/notifications` и другие папки, `package.json` | то же; все тесты API | e2e области и `@smoke` | всё |
+| миграции: `apps/api/drizzle`, `apps/api/src/db/schema.ts` | typecheck API и зависимых; тесты `src/db/` | — | всё |
+| `apps/admin/src/<раздел>/…` из таблицы `adminSections` | typecheck админки; тесты раздела и папок, чьи тесты его импортируют (`leads` — `src/leads/` и `src/screens/`) | глазами; e2e области и `@smoke` | всё |
+| общие папки админки (`ui`, `test`, `forms`, `format`, `editor`, `media`, `seo`, `styles`, `theme` и любая новая), `apps/admin/src/*.ts(x)` (`api.ts`, `main.tsx`, `router.tsx`) | typecheck админки; все её тесты | глазами; e2e области и `@smoke` | всё |
+| `apps/renderer`, `apps/mcp`, `examples/*` | typecheck (`astro check` у рендерера); все тесты пакета | рендерер — e2e и глазами | всё |
+| только тесты `*.test.ts(x)` | typecheck пакета; только эти файлы | — | всё |
+| `e2e/` | typecheck e2e; список изменённых сценариев | `playwright test <файлы>`; помощники и фикстуры — `@smoke` | весь e2e тремя шардами |
+| `apps/docs` | `astro check` и сборка документации со ссылками | — | всё |
+| `deploy/` | typecheck deploy; тесты по файлу — таблица ниже | — | все deploy-тесты на Linux |
+| `scripts/`, корневой `package.json` | тесты скриптов: `node --test` | — | всё |
+| корневые `tsconfig*.json` | typecheck всех пакетов, без тестов | — | всё |
+| `biome.json`, настройки stylelint, `README.md`, `AGENTS.md`, файлы `.md` в пакетах | только линтер | — | всё |
+| `.github/` | только линтер и напоминание | — | сам workflow на pull request |
+| `pnpm-lock.yaml`, `pnpm-workspace.yaml`, `.npmrc` | typecheck всех пакетов и выбор по остальным файлам; полный набор тестов — только с `--full` | — | всё |
+
+Флаги пишутся после команды, например `pnpm check:quick --dry`:
+
+| Флаг | Что |
+|---|---|
+| `--dry` | показать план и выйти |
+| `--deep` | тесты и всех зависимых пакетов, как раньше (deploy и тогда — по файлам). Для рискованных правок |
+| `--full` | полный набор, когда менялись зависимости: это `pnpm check`, 30+ минут на Windows |
+| `--typecheck-only` | только линтер и typecheck, например для хука `pre-push` |
+
+Тесты админки CSS не видят: Vitest заменяет стили пустыми, поэтому при правке только стилей их нет
+в плане. Исключение — тесты, которые читают файл стилей с диска как текст: тесты блоков сверяют свой
+CSS, `theme-roles.test.ts` рендерера — переменные темы во всех блоках, `site-theme.test.ts` админки —
+список имён в `_site-theme.scss`. Они идут и в режиме «только стили».
+
+Раздел API — только модуль `src/modules/<модуль>/`: остальные папки (`mail`, `auth`, `db`,
+`publish`, `notifications`…) нужны всем модулям, и правка в них запускает все тесты API. В админке
+разделы перечислены в `adminSections` (`scripts/check-quick-plan.mjs`) вместе с папками тестов,
+которые их импортируют; тест скриптов сверяет таблицу с настоящими импортами. Папка не из таблицы —
+общая, и её правка запускает все тесты админки. Typecheck кэшируется в `node_modules/.cache/tsc` каждого пакета (`incremental` в
+`tsconfig.base.json`): повторный проверяет только изменённое.
+
+Тесты `deploy/` гоняют настоящий bash и на Windows идут десятки минут, поэтому check:quick выбирает
+их по изменённым файлам, а весь набор идёт в CI.
+
+| Что менялось | Какие тесты deploy |
+|---|---|
+| `install.sh` | `install.test.ts` и `averra-external-db.test.ts` (установка с `--external-db`) |
+| `Dockerfile`, `Caddyfile`, `compose*.yaml` | `install.test.ts` |
+| `averra.sh` | `averra-*.test.ts` и `install.test.ts`: установщик ставит службы самим `averra.sh` и сверяет с ним общий кусок текста |
+| `src/`, `servers.example.txt`, код `packages/schema` | `fleet.test.ts`: от схемы deploy зависит только через `fleet.ts` |
+| файл теста `tests/*.test.ts` | он сам |
+| помощники тестов (`fake-docker.sh`, `bash.ts`, `averra-server.ts`), `package.json` и настройки пакета | все |
+| `pnpm-lock.yaml`, `pnpm-workspace.yaml` с `--full` | все |
+
+Отдельный файл deploy-тестов можно запустить и руками:
+`pnpm --filter @averra/deploy exec vitest run tests/<файл>`.
 
 В CI job `e2e` гоняет весь набор Playwright тремя шардами (`--shard=i/3`, matrix). Каждый шард
 поднимает свои API, админку и рендерер на чистой базе PGlite, внешних сервисов не нужно. Chromium

@@ -243,6 +243,18 @@ export function CabinetKitShowcase({ Section }: { Section: (props: SectionProps)
               Выключена
             </Button>
           </div>
+          <p>«Следующий урок», «Начать с уровня…»: яркая заливка темы — вид highlight.</p>
+          <div className={styles.row}>
+            <Button variant="highlight" size="large">
+              Следующий урок
+            </Button>
+            <Button variant="highlight" data-demo-state="hover">
+              Наведение
+            </Button>
+            <Button variant="highlight" data-demo-state="focus">
+              Фокус
+            </Button>
+          </div>
         </div>
       </Section>
 

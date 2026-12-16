@@ -13,6 +13,7 @@ import { notificationChannels, notificationRecipients, pages } from '../../db/sc
 import type { EventId } from '../../notifications/events'
 import { carries, type NotifyDeps } from '../../notifications/notify'
 import { channelConfigs } from '../../notifications/settings'
+import { draftFooter, publishedFooter } from '../footer/read'
 
 // Факты сайта для шаблонов политики и согласия (legalPageContent): что на сайте включено на
 // самом деле. Шаблон называет только эти сервисы — политика не обещает того, чего нет, и не
@@ -90,7 +91,13 @@ export const moscowDate = (now: Date) =>
 
 export async function legalFacts(
   db: Db,
-  site: { id: string; leadRetentionDays: number; leadConfirmation: boolean },
+  site: {
+    id: string
+    leadRetentionDays: number
+    leadConfirmation: boolean
+    footerPublished: unknown
+    footerDraft: unknown
+  },
   settings: SiteSettings,
   siteUrl: string | null,
   now: Date,
@@ -107,6 +114,11 @@ export async function legalFacts(
   const emailField = forms.some((form) =>
     form.props.fields?.some((field) => field.type === 'email'),
   )
+  // Форма «Перезвоните мне» большого подвала тоже собирает телефон. Считаем и черновик подвала:
+  // большой подвал публикуется только после политики, и политика должна уже знать о форме
+  const footerForm = [publishedFooter(site), draftFooter(site)].some(
+    (footer) => footer?.layout === 'big',
+  )
   const telegram = await leadRecipients(db, site.id, 'telegram')
   const mail = await mailsLeads(db, site.id, notify)
 
@@ -117,7 +129,7 @@ export async function legalFacts(
     metrika: settings.analytics.metrika !== '',
     ga4: settings.analytics.ga4 !== '',
     cookieMode: settings.cookies.mode,
-    forms: forms.length > 0,
+    forms: forms.length > 0 || footerForm,
     telegram,
     mail,
     visitorConfirmation: site.leadConfirmation && emailField,

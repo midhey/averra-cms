@@ -32,6 +32,7 @@ import { mediaRepo } from '../media/repo'
 import { readStoredSettings } from '../settings/read'
 import { effectiveSiteUrl } from '../settings/repo'
 import { publishedTheme } from '../theme/read'
+import { legalPageUses } from './legal-uses'
 import { sitesRepo } from './repo'
 import { setupChecklist } from './setup'
 import { siteSnapshot } from './snapshot'
@@ -287,6 +288,23 @@ export function sitesRoutes({
               ),
               409,
             )
+          }
+          // Опубликованная политика или согласие, на которые ссылаются формы, cookie-плашка или
+          // подвал: после удаления ссылки повели бы на 404, а формы продолжали бы собирать
+          // согласие с документом, которого нет (152-ФЗ). Черновик удалить можно: на сайте его нет
+          const [site, page] = await Promise.all([repo.find(siteId), repo.findPage(siteId, slug)])
+          if (site && page?.published) {
+            const legal = await legalPageUses(db, site, slug, { learnEnabled })
+            if (legal.length > 0) {
+              const message = `Страница на сайте служит документом для сбора персональных данных: ${legal.join('; ')}. Пока на неё ссылаются, удалить её нельзя — иначе ссылки поведут на несуществующую страницу. Поменяйте ссылки там, тогда страницу можно будет удалить`
+              return c.json(
+                conflict(
+                  message,
+                  legal.map((use) => ({ path: 'legal', message: use })),
+                ),
+                409,
+              )
+            }
           }
           const deleted = await repo.deletePage(siteId, slug)
           if (!deleted) return c.json(notFound('Страница не найдена'), 404)
