@@ -63,6 +63,46 @@ describe('BurgerMenu', () => {
     expect(document.activeElement).toBe(summary)
   })
 
+  it('выбор пункта переводит фокус на кнопку меню, а не на скрытую ссылку', async () => {
+    const user = userEvent.setup()
+    render(<Menu />)
+    const summary = screen.getByText('Меню')
+    const details = summary.closest('details') as HTMLDetailsElement
+    details.open = true
+    await user.click(screen.getByRole('link', { name: 'Курсы' }))
+    expect(document.activeElement).toBe(summary)
+  })
+
+  it('Esc закрывает меню и при фокусе вне его; фокус остаётся на месте', () => {
+    render(
+      <>
+        <Menu />
+        <button type="button">На странице</button>
+      </>,
+    )
+    const details = screen.getByText('Меню').closest('details') as HTMLDetailsElement
+    const outside = screen.getByRole('button', { name: 'На странице' })
+    details.open = true
+    outside.focus()
+    fireEvent.keyDown(outside, { key: 'Escape' })
+    expect(details.open).toBe(false)
+    expect(document.activeElement).toBe(outside)
+  })
+
+  it('фокус ушёл из меню наружу — меню закрывается', () => {
+    render(
+      <>
+        <Menu />
+        <button type="button">На странице</button>
+      </>,
+    )
+    const details = screen.getByText('Меню').closest('details') as HTMLDetailsElement
+    const outside = screen.getByRole('button', { name: 'На странице' })
+    details.open = true
+    fireEvent.focusOut(screen.getByRole('link', { name: 'Курсы' }), { relatedTarget: outside })
+    expect(details.open).toBe(false)
+  })
+
   it('внутри раздела помечает его как текущее место', () => {
     const { container } = render(<Menu insideCourses />)
     const courses = container.querySelector('a[data-router]')

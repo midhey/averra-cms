@@ -1,4 +1,11 @@
-import { Fragment, type KeyboardEvent, type MouseEvent, type ReactNode, useRef } from 'react'
+import {
+  type FocusEvent,
+  Fragment,
+  type MouseEvent,
+  type ReactNode,
+  useEffect,
+  useRef,
+} from 'react'
 import styles from './BurgerMenu.module.scss'
 import { cx } from './cx'
 
@@ -39,9 +46,9 @@ type BurgerMenuProps = {
 
 /**
  * Шапка телефона одной строкой: логотип и «Меню ☰». Меню — <details>: открывается без JS,
- * полоски становятся крестиком, список ложится под строкой шапки. Скрипт только помогает:
- * выбор пункта и Esc закрывают меню, фокус возвращается на кнопку. Та же разметка и CSS (миксин
- * burger-menu в @averra/ui) — для шапки сайта
+ * полоски становятся крестиком, список ложится под строкой шапки. Скрипт только помогает: выбор
+ * пункта, Esc и уход фокуса из меню закрывают его, фокус из меню возвращается на кнопку. Та же
+ * разметка и CSS (миксин burger-menu в @averra/ui) — для шапки сайта
  */
 export function BurgerMenu({
   logo,
@@ -55,24 +62,44 @@ export function BurgerMenu({
 }: BurgerMenuProps) {
   const details = useRef<HTMLDetailsElement>(null)
 
-  // Переход внутри приложения не перезагружает страницу: без этого меню осталось бы открытым
+  // Переход внутри приложения не перезагружает страницу: без этого меню осталось бы открытым.
+  // Ссылка скрывается вместе с меню, поэтому фокус — на кнопку меню, а не на body. Если адрес
+  // сменился, дальше фокус уведёт на заголовок нового экрана focusOnRouteChange
   const closeOnChoice = (event: MouseEvent<HTMLElement>) => {
-    if (event.target instanceof Element && event.target.closest('a') && details.current) {
-      details.current.open = false
-    }
-  }
-
-  const closeOnEscape = (event: KeyboardEvent<HTMLDetailsElement>) => {
     const menu = details.current
-    if (event.key !== 'Escape' || !menu?.open) return
+    if (!(event.target instanceof Element && event.target.closest('a') && menu)) return
     menu.open = false
     menu.querySelector('summary')?.focus()
   }
 
+  // Панель лежит поверх страницы: Tab из последнего пункта ушёл бы на ссылку под ней. Меню
+  // закрывается, когда фокус ушёл наружу
+  const closeOnFocusOut = (event: FocusEvent<HTMLDetailsElement>) => {
+    const menu = details.current
+    const next = event.relatedTarget
+    if (menu?.open && next instanceof Node && !menu.contains(next)) menu.open = false
+  }
+
+  // Esc закрывает открытое меню, где бы ни был фокус. Если фокус был в меню, он возвращается на
+  // кнопку; если снаружи — остаётся на месте и становится виден
+  useEffect(() => {
+    const closeOnEscape = (event: KeyboardEvent) => {
+      const menu = details.current
+      if (event.key !== 'Escape' || !menu?.open) return
+      menu.open = false
+      const active = document.activeElement
+      if (!active || active === document.body || menu.contains(active)) {
+        menu.querySelector('summary')?.focus()
+      }
+    }
+    document.addEventListener('keydown', closeOnEscape)
+    return () => document.removeEventListener('keydown', closeOnEscape)
+  }, [])
+
   return (
     <div className={cx(styles.root, className)}>
       {logo}
-      <details ref={details} open={defaultOpen || undefined} onKeyDown={closeOnEscape}>
+      <details ref={details} open={defaultOpen || undefined} onBlur={closeOnFocusOut}>
         <summary>
           {toggleLabel}
           <span aria-hidden="true" data-part="burger-icon">

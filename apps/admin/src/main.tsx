@@ -11,6 +11,7 @@ import globalCss from './styles/global.scss?inline'
 import { installGlobalStyle } from './styles/global-style'
 import { AdminSiteThemeSync } from './theme/AdminSiteThemeSync'
 import { ConfirmProvider } from './ui/Confirm'
+import { focusOnRouteChange } from './ui/route-focus'
 
 setupZodMessages()
 installGlobalStyle(document, globalCss)
@@ -41,6 +42,8 @@ const queryClient = new QueryClient({
   },
 })
 const router = createAdminRouter(queryClient)
+// Новый экран объявляется заголовком, а фокус не теряется вместе со старой ссылкой
+focusOnRouteChange(router, { content: () => document.getElementById('content') })
 
 const root = document.getElementById('root')
 if (!root) throw new Error('Не найден элемент #root')
