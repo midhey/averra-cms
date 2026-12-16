@@ -6,7 +6,7 @@ import {
   RESET_REQUESTS_PER_IP_BACKSTOP,
 } from '../../auth/auth'
 import { RESET_STORED_PREFIX } from '../../auth/password-reset'
-import { verifications } from '../../db/schema'
+import { mailOutbox, verifications } from '../../db/schema'
 import type { MemoryMail } from '../../mail/memory-mailer'
 import { processOutbox } from '../../mail/worker'
 import { createTestApi, TEST_PASSWORD, type TestApi, testOrigins } from '../../testing'
@@ -159,6 +159,24 @@ describe('полный цикл', () => {
     expect(rows).toHaveLength(1)
     expect(rows[0]?.identifier).toMatch(/^reset-password#[A-Za-z0-9_-]{43}$/)
     expect(rows[0]?.identifier).not.toContain(token)
+  })
+
+  it('ссылка лежит в очереди писем только до отправки: ушедшее письмо её не хранит', async () => {
+    const user = await api.createUser('member')
+    await requestReset(user.email)
+    const rowsOf = () =>
+      api.db
+        .select({ status: mailOutbox.status, data: mailOutbox.data })
+        .from(mailOutbox)
+        .where(
+          and(eq(mailOutbox.recipient, user.email), eq(mailOutbox.template, 'password-reset')),
+        )
+    // Пока письмо ждёт отправки, ссылка нужна обработчику — она в данных письма
+    expect(JSON.stringify(await rowsOf())).toContain('/reset-password#token=')
+    const token = tokenOf((await inbox(user.email))[0])
+    const sent = await rowsOf()
+    expect(sent).toEqual([{ status: 'sent', data: null }])
+    expect(JSON.stringify(sent)).not.toContain(token)
   })
 
   it('то, что лежит в базе, токеном не работает — ни через API, ни в Better Auth напрямую', async () => {
