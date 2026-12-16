@@ -216,7 +216,7 @@
   }
 }
 
-.main, .stack, .panel, .hero, .certificate {
+.main, .stack, .hero, .certificate {
   display: grid;
   align-content: start;
   gap: var(--space-4);
@@ -341,7 +341,7 @@
   }
 }
 
-.hero, .panel, .module, .flashCard, .certificate {
+.hero, .module, .flashCard, .certificate {
   padding: var(--space-4);
   border: 1px solid var(--color-border);
   border-radius: var(--radius-card);
@@ -364,6 +364,13 @@
 
 .muted { color: var(--color-text-muted); }
 .muted, .meter, .chip { font-size: var(--font-size-caption); }
+
+// Кнопка в колонке (сетка или Card) — по ширине подписи: иначе колонка растянет мастер-Button
+// на всю ширину
+.fitAction {
+  align-self: start;
+  justify-self: start;
+}
 
 .notice {
   padding: var(--space-2) var(--space-3);
@@ -546,6 +553,8 @@
 }
 
 .profileLogout {
+  justify-self: start;
+
   @include ui.breakpoint-down(small) {
     inline-size: 100%;
     justify-content: center;

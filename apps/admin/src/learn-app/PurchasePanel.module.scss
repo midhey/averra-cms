@@ -15,19 +15,6 @@
   h2 { font-size: var(--font-size-title); }
 }
 
-.testMode {
-  display: flex;
-  padding: var(--space-3);
-  border-radius: var(--radius-card);
-  gap: var(--space-2);
-  align-items: center;
-  border: 1px solid var(--color-border);
-  color: var(--learn-note-ink);
-  background: var(--color-surface);
-
-  svg { flex: none; }
-}
-
 .terms {
   font-size: var(--font-size-caption);
   color: var(--color-text-muted);
@@ -82,6 +69,9 @@
 
 .checkout {
   gap: var(--space-2);
+
+  // Кнопка оплаты — по ширине подписи, на телефоне — во всю ширину (ниже)
+  > :is(a, button) { justify-self: start; }
 
   @include ui.breakpoint-down(small) {
     > :is(a, button) {

@@ -11,6 +11,7 @@ import { useNavigate } from '@tanstack/react-router'
 import { type FormEvent, useEffect, useRef, useState } from 'react'
 import { Button, buttonClassName } from '../ui/Button'
 import { Checkbox } from '../ui/Checkbox'
+import { cx } from '../ui/cx'
 import { FloatingInput } from '../ui/Field'
 import { Icon } from '../ui/Icon'
 import { Skeleton, SkeletonBar } from '../ui/Skeleton'
@@ -199,11 +200,17 @@ export function AuthPage({
       </header>
       {studentId ? (
         returnPath ? (
-          <a className={buttonClassName({ variant: 'primary' })} href={returnPath}>
+          <a
+            className={cx(buttonClassName({ variant: 'primary' }), styles.fitAction)}
+            href={returnPath}
+          >
             Продолжить
           </a>
         ) : (
-          <LearnLink className={buttonClassName({ variant: 'primary' })} to="/profile">
+          <LearnLink
+            className={cx(buttonClassName({ variant: 'primary' }), styles.fitAction)}
+            to="/profile"
+          >
             Открыть аккаунт
           </LearnLink>
         )

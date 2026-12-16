@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { Button, buttonClassName } from '../ui/Button'
+import { Card } from '../ui/Card'
 import { TextInput } from '../ui/Field'
 import { useCourse } from './CoursePage'
 import { displayDate } from './dates'
@@ -86,14 +87,14 @@ export function CertificatePage({ moduleId }: { moduleId?: string }) {
   )
   if (!earned) {
     return (
-      <section className={styles.panel}>
+      <Card as="section">
         <h1>{level ? `Сертификат ${level}` : title} ещё впереди</h1>
         <p>
           Пройди все уроки {level ? 'уровня' : 'курса'} с результатом от {passScore * 100}%.
         </p>
         <Meter done={done} total={total} label={`Пройдено уроков ${level ?? 'курса'}`} />
         {toCourse}
-      </section>
+      </Card>
     )
   }
   const name = state.name.trim() || 'Ученик'

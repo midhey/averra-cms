@@ -3,8 +3,10 @@ import { useQuery } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
 import { useState } from 'react'
 import { Button } from '../ui/Button'
+import { Card } from '../ui/Card'
 import { Disclosure } from '../ui/Disclosure'
 import { Icon } from '../ui/Icon'
+import { InlineAlert } from '../ui/InlineAlert'
 import { Skeleton, SkeletonBar } from '../ui/Skeleton'
 import { TextLinkButton } from '../ui/TextLink'
 import { accountProblem, LearnRequestError, learnAccount, learnQueries } from './api'
@@ -62,10 +64,10 @@ export function ProfilePage() {
 
   if (!studentId)
     return (
-      <section className={styles.panel}>
+      <Card as="section">
         <h1>Мой аккаунт</h1>
         <LearnLink to="/login">Войти</LearnLink>
-      </section>
+      </Card>
     )
 
   async function perform(action: 'export' | 'logout' | 'delete', id: string) {
@@ -118,7 +120,7 @@ export function ProfilePage() {
           )}
         </div>
       </header>
-      <section className={styles.panel} aria-labelledby="learn-profile-access">
+      <Card as="section" aria-labelledby="learn-profile-access">
         <h2 id="learn-profile-access">Мой доступ</h2>
         {access.isPending ? (
           <Skeleton label="Загружаем доступ к курсам">
@@ -138,7 +140,7 @@ export function ProfilePage() {
         <LearnLink className={styles.textAction} to="/courses">
           К курсам <Icon name="arrow-right" size={16} />
         </LearnLink>
-      </section>
+      </Card>
       <p className={styles.profileSync} role="status">
         <Icon name="sync" />
         {unavailable || !navigator.onLine
@@ -207,9 +209,7 @@ export function ProfilePage() {
         </div>
       </Disclosure>
       {error && (
-        <p className={styles.notice} role="alert">
-          {error}
-        </p>
+        <InlineAlert tone="danger">{error}</InlineAlert>
       )}
     </div>
   )

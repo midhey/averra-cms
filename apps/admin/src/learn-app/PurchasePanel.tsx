@@ -4,6 +4,7 @@ import { useId, useState } from 'react'
 import { Button, buttonClassName } from '../ui/Button'
 import { Disclosure } from '../ui/Disclosure'
 import { Icon } from '../ui/Icon'
+import { InlineAlert } from '../ui/InlineAlert'
 import { SegmentedControl } from '../ui/SegmentedControl'
 import { type CourseOutline, type CourseProducts, LearnRequestError, learnAccount } from './api'
 import styles from './learn.module.scss'
@@ -55,10 +56,9 @@ export function PurchasePanel({
   return (
     <div className={pay.layout} data-learn-reload-deferred={checkout.isPending || undefined}>
       {products.test && (
-        <p className={pay.testMode} role="note">
-          <Icon name="warning" />
-          <strong>Тестовый режим оплаты: деньги не спишутся</strong>
-        </p>
+        <div role="note">
+          <InlineAlert tone="warning" title="Тестовый режим оплаты: деньги не спишутся" />
+        </div>
       )}
       {items.length > 1 && (
         <SegmentedControl

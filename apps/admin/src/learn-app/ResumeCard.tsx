@@ -126,7 +126,7 @@ export function ResumeCard({ course, next, progress, started, overview }: Resume
                 <span className={styles.resumeLessonTitle}>
                   <span aria-hidden="true">{start + index + 1}. </span>
                   {lesson.title}
-                  {done && <span className={page.hidden}> — пройден</span>}
+                  {done && <span className="visually-hidden"> — пройден</span>}
                 </span>
                 {active && (
                   <span className={styles.resumeStatus} aria-hidden="true">

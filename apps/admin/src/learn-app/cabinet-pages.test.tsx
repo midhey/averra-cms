@@ -374,7 +374,7 @@ it('ищет по названию и описанию во всём катал�
     list.getByRole('article', { name: 'Программа 13' }),
   ])
   await user.type(search, '99')
-  expect(list.getByText('По этому запросу курсы не найдены.')).toBeTruthy()
+  expect(list.getByRole('heading', { name: 'По этому запросу курсы не найдены' })).toBeTruthy()
 })
 
 it('показывает ученику начатые курсы и курсы с открытым доступом', {

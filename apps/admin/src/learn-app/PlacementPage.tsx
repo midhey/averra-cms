@@ -512,7 +512,7 @@ export function PlacementResultPage() {
   const result = courseProgress(state, course.slug).placement
   if (!result)
     return (
-      <section className={styles.panel}>
+      <Card as="section">
         <h1>Результата пока нет</h1>
         {course.hasPlacement && (
           <LearnLink
@@ -523,7 +523,7 @@ export function PlacementResultPage() {
             Пройти тест уровня
           </LearnLink>
         )}
-      </section>
+      </Card>
     )
   return <PlacementResultView result={result} />
 }

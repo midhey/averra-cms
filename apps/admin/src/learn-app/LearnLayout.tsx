@@ -11,6 +11,7 @@ import { useEffect, useLayoutEffect } from 'react'
 import { learnThemeCss } from '../theme/learn-theme'
 import { Button } from '../ui/Button'
 import { Icon } from '../ui/Icon'
+import { InlineAlert } from '../ui/InlineAlert'
 import { TextLink } from '../ui/TextLink'
 import { LearnVersionError, learnQueries } from './api'
 import { dayKey } from './dates'
@@ -147,16 +148,16 @@ export function LearnLayout() {
       >
         {(error instanceof LearnVersionError || incompatible) && <CabinetUpdate />}
         {volatile && (
-          <p role="status" className={styles.notice}>
+          <InlineAlert tone="info" live>
             Сейчас прогресс хранится только в этой вкладке. Его можно скачать в разделе «Прогресс».
-          </p>
+          </InlineAlert>
         )}
         {studentId && pending > 0 && (
-          <p role="status" className={styles.notice}>
+          <InlineAlert tone={unavailable ? 'warning' : 'info'} live>
             {unavailable
               ? 'Синхронизация пока недоступна. Изменения сохранены в браузере.'
               : 'Есть изменения для синхронизации.'}
-          </p>
+          </InlineAlert>
         )}
         {importPrompt && (
           <section className={styles.notice} aria-labelledby="learn-import-prompt">

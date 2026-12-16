@@ -4,6 +4,7 @@ import { useId, useState } from 'react'
 import { Button, buttonClassName } from '../ui/Button'
 import { Card } from '../ui/Card'
 import { cx } from '../ui/cx'
+import { EmptyState } from '../ui/EmptyState'
 import { TextInput } from '../ui/Field'
 import { FilterChips } from '../ui/FilterChips'
 import { FolderCard } from '../ui/FolderCard'
@@ -198,14 +199,18 @@ export function CatalogPage() {
           )}
           {courses.error ? (
             courses.error instanceof LearnRequestError && courses.error.status === 404 ? (
-              <p role="status">Курсы пока недоступны.</p>
+              <div role="status">
+                <EmptyState icon="book" title="Курсы пока недоступны" />
+              </div>
             ) : (
               <LoadFailure error={courses.error} retry={() => void courses.refetch()} />
             )
           ) : view.length === 0 ? (
-            <p>Курсы пока не опубликованы.</p>
+            <EmptyState icon="book" title="Курсы пока не опубликованы" />
           ) : shown.length === 0 ? (
-            <p role="status">По этому запросу курсы не найдены.</p>
+            <div role="status">
+              <EmptyState icon="search" title="По этому запросу курсы не найдены" />
+            </div>
           ) : (
             <div className={styles.grid}>
               {shown.slice(0, visible).map((entry) => (

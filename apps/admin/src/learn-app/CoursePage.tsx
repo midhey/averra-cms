@@ -3,6 +3,7 @@ import { Outlet, useLocation, useMatchRoute } from '@tanstack/react-router'
 import { createContext, useContext, useId, useLayoutEffect, useRef, useState } from 'react'
 import { Breadcrumbs } from '../ui/Breadcrumbs'
 import { buttonClassName } from '../ui/Button'
+import { EmptyState } from '../ui/EmptyState'
 import { Icon } from '../ui/Icon'
 import { Tabs } from '../ui/Tabs'
 import { type CourseOutline, type CourseProducts, LearnVersionError, learnQueries } from './api'
@@ -157,7 +158,11 @@ function CourseOverview({ course }: { course: CourseOutline }) {
           </a>
         </div>
       )}
-      {units.length === 0 && <p role="status">Уроки пока не опубликованы.</p>}
+      {units.length === 0 && (
+        <div role="status">
+          <EmptyState icon="book" title="Уроки пока не опубликованы" />
+        </div>
+      )}
       {productsError instanceof LearnVersionError && <CabinetUpdate />}
       {selected && (
         <Tabs
