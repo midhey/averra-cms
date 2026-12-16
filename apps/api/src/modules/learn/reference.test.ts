@@ -7,10 +7,10 @@ import {
   LearnReferenceArticle,
 } from '@averra/schema'
 import { eq } from 'drizzle-orm'
-import { afterEach, expect, it } from 'vitest'
+import { expect, it } from 'vitest'
 import { z } from 'zod'
 import { learnLessons, learnReferenceArticles, sites } from '../../db/schema'
-import { createTestApi, type TestApi, testOrigins } from '../../testing'
+import { createTestApiForTest, type TestApi, testOrigins } from '../../testing'
 import { importLearnCourses } from './import'
 import { referenceCatalog } from './reference-catalog'
 import { referenceIndex } from './reference-index'
@@ -69,12 +69,6 @@ const photo = LearnCourse.parse({
 })
 const otherCourse = { ...photo, slug: 'second' }
 
-let api: TestApi | undefined
-afterEach(async () => {
-  await api?.close()
-  api = undefined
-})
-
 function admin(test: TestApi, course = 'photo') {
   return `/api/sites/${test.demoSiteId}/learn/courses/${course}/reference`
 }
@@ -96,7 +90,7 @@ function request(
 }
 
 it('SEO оглавления берётся из настроек сайта и не меняет метаданные статей', async () => {
-  api = await createTestApi({ learnEnabled: true })
+  const api = await createTestApiForTest({ learnEnabled: true })
   const { app, db, demoSiteId } = api
   await importLearnCourses(db, demoSiteId, [
     { ...photo, articles: [LearnReferenceArticle.parse({ ...body, slug: 'photo-aperture' })] },
@@ -158,7 +152,7 @@ it('пятнадцать курсов помещаются в один селе�
 })
 
 it('отдаёт HTML, метаданные, связанные темы и карту только для опубликованных статей', async () => {
-  api = await createTestApi({ learnEnabled: true })
+  const api = await createTestApiForTest({ learnEnabled: true })
   const { app, db, demoSiteId } = api
   // Ссылка на политику в подвале справочника — только на опубликованную страницу
   await api.publishPage('privacy')
@@ -397,7 +391,7 @@ it('отдаёт HTML, метаданные, связанные темы и ка
 })
 
 it('разделяет права на черновик и публикацию, сохраняет черновик после снятия', async () => {
-  api = await createTestApi({ learnEnabled: true })
+  const api = await createTestApiForTest({ learnEnabled: true })
   const { app } = api
   await importLearnCourses(api.db, api.demoSiteId, [photo, otherCourse])
   const { headers: editor } = await api.loginAs('editor')
@@ -467,7 +461,7 @@ it('разделяет права на черновик и публикацию,
 })
 
 it('возвращает 404 на маршрутах справочника при выключенном Learn', async () => {
-  api = await createTestApi({ learnEnabled: false })
+  const api = await createTestApiForTest({ learnEnabled: false })
   for (const path of [
     publicArticle,
     `${publicRoot}/grammar`,

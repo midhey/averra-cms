@@ -149,6 +149,8 @@ describe('черновик и публикация', () => {
 })
 
 describe('контраст', () => {
+  // Здесь — проводка маршрута (400, путь, текст, ничего не записано). Остальные пары контраста
+  // проверяет схема: packages/schema/src/theme.test.ts
   it('непроходящий акцент не сохраняется: 400 с путём до цвета и цифрами', async () => {
     const pale = { ...defaultTheme, colors: { ...defaultTheme.colors, accent: '#ffe066' } }
     const res = await save(pale)
@@ -160,28 +162,6 @@ describe('контраст', () => {
     })
     // Ничего не записано
     expect((await ok(await read())).unpublished).toBe(false)
-  })
-
-  it('бледный приглушённый текст на поверхности (блок «Призыв») — 400', async () => {
-    const theme = { ...defaultTheme, colors: { ...defaultTheme.colors, surface: '#c4c8d0' } }
-    const res = await save(theme)
-    expect(res.status).toBe(400)
-    expect((await issues(res)).map((issue) => issue.path)).toEqual(['colors.muted'])
-  })
-
-  it('акцент, плохо заметный на поверхности (рамка фокуса, кнопки), — 400', async () => {
-    const colors = {
-      background: '#111111',
-      surface: '#222222',
-      text: '#ffffff',
-      muted: '#bbbbbb',
-      accent: '#636363',
-      onAccent: '#ffffff',
-      border: '#333333',
-    }
-    const res = await save({ ...defaultTheme, colors })
-    expect(res.status).toBe(400)
-    expect((await issues(res)).map((issue) => issue.path)).toEqual(['colors.accent'])
   })
 
   it.each(['#ffffff;}body{display:none', '#fff}</style><script>'])(

@@ -1,6 +1,6 @@
 import { LearnCourse, LearnPaymentParams, LearnProductParams, learnCurrency } from '@averra/schema'
 import { eq } from 'drizzle-orm'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   learnAccess,
   learnCourses,
@@ -14,7 +14,13 @@ import { memoryMailer } from '../../mail/memory-mailer'
 import { PaymentProviderError } from '../../payments/provider'
 import { fakePaymentProvider } from '../../payments/testing/fake-provider'
 import { yookassaProvider } from '../../payments/yookassa'
-import { createTestApi, sendQueue, type TestApi, testOrigins } from '../../testing'
+import {
+  createTestApi,
+  createTestApiForTest,
+  sendQueue,
+  type TestApi,
+  testOrigins,
+} from '../../testing'
 import { importLearnCourses } from './import'
 import { dayMs } from './payment-access'
 import { noAccessReasons } from './payment-state'
@@ -71,7 +77,8 @@ describe('Продажа доступа к материалам', () => {
     fake = fakePaymentProvider()
     mail = memoryMailer()
     logs = []
-    api = await createTestApi({
+    // Своё API на тест: закрывается само, даже если beforeEach не уложился в таймаут
+    api = await createTestApiForTest({
       learnEnabled: true,
       paymentProvider: fake.provider,
       mail,
@@ -88,10 +95,6 @@ describe('Продажа доступа к материалам', () => {
     owner = await api.loginAs('owner')
     client = await api.loginAs('client')
   })
-  afterEach(async () => {
-    await api.close()
-  })
-
   const seller = (path: string, method = 'GET', data?: unknown, headers = owner.headers) =>
     request(api.app, `${admin}/sales${path}`, method, data, headers)
   const notify = (event: string, id: string, other: object = {}) =>

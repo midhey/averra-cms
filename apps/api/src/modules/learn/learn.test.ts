@@ -15,7 +15,7 @@ import {
 import { and, eq } from 'drizzle-orm'
 import { hc } from 'hono/client'
 import sharp from 'sharp'
-import { afterEach, describe, expect, it } from 'vitest'
+import { describe, expect, it } from 'vitest'
 import {
   learnCourses,
   learnLessons,
@@ -24,7 +24,7 @@ import {
   pages,
   sites,
 } from '../../db/schema'
-import { createTestApi } from '../../testing'
+import { createTestApiForTest } from '../../testing'
 import { importLearnCourses, type LearnImportCourse } from './import'
 
 const publicCourses = '/api/learn/app/courses'
@@ -102,13 +102,8 @@ const landingPage = PageContent.parse({
 })
 
 describe('чтение Learn', () => {
-  let api: Awaited<ReturnType<typeof createTestApi>> | undefined
-  afterEach(async () => {
-    await api?.close()
-  })
-
   it('отдаёт только опубликованное, соблюдает наследование access и изолирует сайты', async () => {
-    api = await createTestApi({ learnEnabled: true })
+    const api = await createTestApiForTest({ learnEnabled: true })
     const { app, db, demoSiteId } = api
     const [other] = await db
       .insert(sites)
@@ -299,7 +294,7 @@ describe('чтение Learn', () => {
   })
 
   it('отдаёт только опубликованную тему сайта установки без входа', async () => {
-    api = await createTestApi({ learnEnabled: true })
+    const api = await createTestApiForTest({ learnEnabled: true })
     const { app, db, demoSiteId, publishPage } = api
     const theme = { ...defaultTheme, colors: { ...defaultTheme.colors, accent: '#213d32' } }
     await db
@@ -353,7 +348,7 @@ describe('чтение Learn', () => {
   })
 
   it('сохраняет оформление кабинета рядом с SEO и отдаёт его в JSON и начальной теме', async () => {
-    api = await createTestApi({ learnEnabled: true })
+    const api = await createTestApiForTest({ learnEnabled: true })
     const { app, db, demoSiteId } = api
     const client = await api.loginAs('client')
     const headers = { ...client.headers, 'content-type': 'application/json' }
@@ -424,7 +419,7 @@ describe('чтение Learn', () => {
   })
 
   it('читает и сохраняет преподавателя отдельно от других настроек кабинета', async () => {
-    api = await createTestApi({ learnEnabled: true })
+    const api = await createTestApiForTest({ learnEnabled: true })
     const { app, db, demoSiteId } = api
     const { headers } = await api.loginAs('owner')
     const url = adminSettings(demoSiteId)
@@ -466,7 +461,7 @@ describe('чтение Learn', () => {
   })
 
   it('настройки кабинета доступны тому же человеку, что и настройки курсов', async () => {
-    api = await createTestApi({ learnEnabled: true })
+    const api = await createTestApiForTest({ learnEnabled: true })
     const { app, demoSiteId } = api
     const path = adminSettings(demoSiteId)
     const requests = async (headers: Record<string, string> = {}) => {
@@ -499,7 +494,7 @@ describe('чтение Learn', () => {
   })
 
   it('показывает свои достижения и только выбранные картинки сайта', async () => {
-    api = await createTestApi({ learnEnabled: true })
+    const api = await createTestApiForTest({ learnEnabled: true })
     const { app, demoSiteId } = api
     const other = await api.createSite('Другой сайт')
     const { headers } = await api.loginAs('owner')
@@ -577,7 +572,7 @@ describe('чтение Learn', () => {
   })
 
   it('применяет опубликованную тему до запуска кабинета и меняет ETag после публикации', async () => {
-    api = await createTestApi({ learnEnabled: true })
+    const api = await createTestApiForTest({ learnEnabled: true })
     const { app, demoSiteId } = api
     const { headers, user } = await api.loginAs('owner')
     const themeApi = `/api/sites/${demoSiteId}/theme`
@@ -633,7 +628,7 @@ describe('чтение Learn', () => {
   })
 
   it('выдаёт файл логотипа только из опубликованной шапки сайта установки', async () => {
-    api = await createTestApi({ learnEnabled: true })
+    const api = await createTestApiForTest({ learnEnabled: true })
     const { app, db, demoSiteId } = api
     const owner = await api.loginAs('owner')
     const body = new FormData()
@@ -680,7 +675,7 @@ describe('чтение Learn', () => {
   })
 
   it('сохраняет SVG и PNG логотипа кабинета, выдаёт только выбранные картинки и сбрасывает логотип', async () => {
-    api = await createTestApi({ learnEnabled: true })
+    const api = await createTestApiForTest({ learnEnabled: true })
     const { app, db, demoSiteId } = api
     const other = await api.createSite('Другой сайт')
     const { headers } = await api.loginAs('owner')
@@ -783,7 +778,7 @@ describe('чтение Learn', () => {
   })
 
   it('передаёт кабинету росчерк и главную кнопку опубликованной шапки', async () => {
-    api = await createTestApi({ learnEnabled: true, siteUrl: 'https://school.test' })
+    const api = await createTestApiForTest({ learnEnabled: true, siteUrl: 'https://school.test' })
     const { app, db, demoSiteId } = api
     await db
       .update(sites)
@@ -804,7 +799,7 @@ describe('чтение Learn', () => {
   })
 
   it('даёт владельцу, администратору сайта и редактору читать, ограничивает токены и чужой сайт', async () => {
-    api = await createTestApi({ learnEnabled: true })
+    const api = await createTestApiForTest({ learnEnabled: true })
     const { app, db, demoSiteId } = api
     await importLearnCourses(db, demoSiteId, [content])
     const base = `${adminCourses(demoSiteId)}/english`
@@ -849,7 +844,7 @@ describe('чтение Learn', () => {
   })
 
   it('отвечает 404 по обоим префиксам при выключенном модуле', async () => {
-    api = await createTestApi()
+    const api = await createTestApiForTest()
     await importLearnCourses(api.db, api.demoSiteId, [content])
     await api.db
       .update(pages)

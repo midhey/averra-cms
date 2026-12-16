@@ -23,6 +23,7 @@ sidebar:
 | `pnpm lint` | Biome для кода и stylelint для `*.scss`, без исправлений |
 | `pnpm typecheck` | типы во всех пакетах |
 | `pnpm test` | тесты во всех пакетах (Vitest) |
+| `pnpm test:local` | то же по одному пакету: каждый Vitest берёт все ядра, и пакеты не делят процессор. На машине разработчика — вместо `pnpm test`. [Тесты](/averra-cms/dev/testing/) |
 | `pnpm test:scripts` | тесты скриптов корня (`scripts/*.test.mjs`, `node --test`): выбор проверок check:quick |
 | `pnpm build` | сборка всего: API в `apps/api/dist/server`, админка, рендерер, документация. Рендереру нужен запущенный API: он собирает сайт установки |
 | `pnpm docs:dev` | сайт документации на `http://localhost:4330/averra-cms/` |

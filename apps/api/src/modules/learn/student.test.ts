@@ -10,7 +10,7 @@ import {
   Uuid,
 } from '@averra/schema'
 import { eq, sql } from 'drizzle-orm'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it } from 'vitest'
 import {
   learnAccess,
   learnAttempts,
@@ -28,7 +28,7 @@ import {
 import { dailyMailLimits } from '../../mail/daily-limits'
 import { mailboxKey } from '../../mail/mailbox-key'
 import { memoryMailer } from '../../mail/memory-mailer'
-import { createTestApi, sendQueue, type TestApi, testOrigins } from '../../testing'
+import { createTestApiForTest, sendQueue, type TestApi, testOrigins } from '../../testing'
 import { INVITES_PER_ADDRESS, INVITES_PER_INVITER } from '../invitations/routes'
 import { sitesRepo } from '../sites/repo'
 import { importLearnCourses } from './import'
@@ -96,12 +96,9 @@ describe('Вход и данные ученика', () => {
   const other = 'another@example.test'
   beforeEach(async () => {
     mail = memoryMailer()
-    api = await createTestApi({ learnEnabled: true, mail })
+    api = await createTestApiForTest({ learnEnabled: true, mail })
     // Без опубликованной политики регистрация не принимает согласие: его не на что дать
     await api.publishPage('privacy')
-  })
-  afterEach(async () => {
-    await api?.close()
   })
 
   const request = (
@@ -395,7 +392,7 @@ describe('Вход и данные ученика', () => {
     // Свой API с журналом: предел сайта пишет туда строку, чтобы студия заметила
     await api.close()
     const logged: string[] = []
-    api = await createTestApi({ learnEnabled: true, mail, log: (line) => logged.push(line) })
+    api = await createTestApiForTest({ learnEnabled: true, mail, log: (line) => logged.push(line) })
 
     // Счёт в базе, а не в памяти: коды, ушедшие до перезапуска API, тоже в нём
     await fillOutbox('learn-login', dailyMailLimits.loginCodesPerMailbox.max, () => email)

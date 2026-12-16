@@ -3,15 +3,33 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { siteBuilds } from '../db/schema'
 import { BUILDS_KEPT, buildsRepo, INTERRUPTED_BUILD } from '../modules/builds/repo'
 import { createTestApi, type TestApi } from '../testing'
-import { BuildFailure, type BuildResult, createPublishQueue, type SiteBuild } from './queue'
+import {
+  BuildFailure,
+  type BuildResult,
+  createPublishQueue,
+  type PublishQueue,
+  type PublishQueueDeps,
+  type SiteBuild,
+} from './queue'
 
 // Очередь сборок: по одной на установку, без параллельных сборок одного сайта, повторная
 // публикация во время сборки — ещё одна сборка после, во время ожидания — та же. Журнал в базе
 
 const apis: TestApi[] = []
+const queues: PublishQueue[] = []
 afterEach(async () => {
+  // Сначала очереди: тест, снятый по таймауту посреди сборки, иначе оставит цикл очереди писать
+  // журнал в уже закрытую базу, и ошибка вылезет в соседнем тесте
+  for (const queue of queues.splice(0)) await queue.stop()
   for (const api of apis.splice(0)) await api.close()
 })
+
+/** Очередь, которую afterEach остановит сам */
+function queueOf(deps: PublishQueueDeps) {
+  const queue = createPublishQueue(deps)
+  queues.push(queue)
+  return queue
+}
 
 async function setup() {
   const api = await createTestApi()
@@ -72,7 +90,7 @@ describe('очередь сборок сайтов', () => {
   it('удачная сборка пишет в журнал релиз и пик памяти', { timeout: 90_000 }, async () => {
     const { api, siteId } = await setup()
     const control = controlledBuild()
-    const queue = createPublishQueue({ db: api.db, build: control.build, log: () => {} })
+    const queue = queueOf({ db: api.db, build: control.build, log: () => {} })
     await queue.request(siteId)
     expect(await buildsRepo(api.db).latest(siteId)).toMatchObject({ status: 'running' })
     await control.release()
@@ -89,7 +107,7 @@ describe('очередь сборок сайтов', () => {
   it('сборки идут по одной: два сайта и повторные публикации не собираются параллельно', async () => {
     const { api, siteId, secondSiteId } = await setup()
     const control = controlledBuild()
-    const queue = createPublishQueue({ db: api.db, build: control.build, log: () => {} })
+    const queue = queueOf({ db: api.db, build: control.build, log: () => {} })
     await queue.request(siteId)
     await queue.request(secondSiteId)
     await queue.request(siteId)
@@ -108,7 +126,7 @@ describe('очередь сборок сайтов', () => {
   it('публикация, пока сборка сайта ждёт очереди, новой сборки не заводит', async () => {
     const { api, siteId, secondSiteId } = await setup()
     const control = controlledBuild()
-    const queue = createPublishQueue({ db: api.db, build: control.build, log: () => {} })
+    const queue = queueOf({ db: api.db, build: control.build, log: () => {} })
     await queue.request(secondSiteId)
     // Сайт 1 ждёт, пока собирается сайт 2: три публикации — одна ждущая сборка
     await queue.request(siteId)
@@ -126,7 +144,7 @@ describe('очередь сборок сайтов', () => {
     const { api, siteId, secondSiteId } = await setup()
     const control = controlledBuild()
     const logs: string[] = []
-    const queue = createPublishQueue({
+    const queue = queueOf({
       db: api.db,
       build: control.build,
       log: (line) => logs.push(line),
@@ -151,7 +169,7 @@ describe('очередь сборок сайтов', () => {
   it('журнал сайта хранит последние сборки, старые удаляются', async () => {
     const { api, siteId } = await setup()
     let tick = 0
-    const queue = createPublishQueue({
+    const queue = queueOf({
       db: api.db,
       build: async () => ({ release: `r${tick}` }),
       log: () => {},
@@ -168,7 +186,7 @@ describe('очередь сборок сайтов', () => {
     const { api, siteId, secondSiteId } = await setup()
     // Прежний API: сборка сайта 1 шла, сайт 2 ждал — и API остановили
     const before = controlledBuild()
-    const old = createPublishQueue({ db: api.db, build: before.build, log: () => {} })
+    const old = queueOf({ db: api.db, build: before.build, log: () => {} })
     await old.request(siteId)
     await old.request(secondSiteId)
     await waitFor(() => before.pending.length === 1)
@@ -176,7 +194,7 @@ describe('очередь сборок сайтов', () => {
     expect((await journal(api, siteId)).map((row) => row.status)).toEqual(['running'])
 
     const after = controlledBuild()
-    const queue = createPublishQueue({ db: api.db, build: after.build, log: () => {} })
+    const queue = queueOf({ db: api.db, build: after.build, log: () => {} })
     expect((await queue.recover()).sort()).toEqual([siteId, secondSiteId].sort())
     await after.release()
     await after.release()
@@ -192,7 +210,7 @@ describe('очередь сборок сайтов', () => {
     const { api, siteId } = await setup()
     const control = controlledBuild()
     const logs: string[] = []
-    const queue = createPublishQueue({
+    const queue = queueOf({
       db: api.db,
       build: control.build,
       log: (line) => logs.push(line),
@@ -213,13 +231,13 @@ describe('очередь сборок сайтов', () => {
   it('старт в два шага: пометка прерванных до приёма запросов, очередь — после', async () => {
     const { api, siteId } = await setup()
     const before = controlledBuild()
-    const old = createPublishQueue({ db: api.db, build: before.build, log: () => {} })
+    const old = queueOf({ db: api.db, build: before.build, log: () => {} })
     await old.request(siteId)
     await waitFor(() => before.pending.length === 1)
     await old.stop()
 
     const after = controlledBuild()
-    const queue = createPublishQueue({ db: api.db, build: after.build, log: () => {} })
+    const queue = queueOf({ db: api.db, build: after.build, log: () => {} })
     // Шаг 1 — до serve(): прерванная прошлым API сборка помечена
     const sites = await queue.markInterrupted()
     expect(sites).toEqual([siteId])
@@ -238,7 +256,7 @@ describe('очередь сборок сайтов', () => {
   it('recover ставит в очередь и опубликованные сайты без собранной версии', async () => {
     const { api, siteId } = await setup()
     const control = controlledBuild()
-    const queue = createPublishQueue({ db: api.db, build: control.build, log: () => {} })
+    const queue = queueOf({ db: api.db, build: control.build, log: () => {} })
     expect(await queue.recover([siteId])).toEqual([])
     await control.release()
     await queue.idle()
@@ -248,7 +266,7 @@ describe('очередь сборок сайтов', () => {
   it('остановка прерывает идущую сборку и не берёт новых', async () => {
     const { api, siteId } = await setup()
     const control = controlledBuild()
-    const queue = createPublishQueue({ db: api.db, build: control.build, log: () => {} })
+    const queue = queueOf({ db: api.db, build: control.build, log: () => {} })
     await queue.request(siteId)
     await waitFor(() => control.pending.length === 1)
     await queue.stop()

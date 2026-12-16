@@ -512,13 +512,13 @@ describe('токен', () => {
     expect(await tools.listSites()).toEqual([{ id: api.demoSiteId, name: expect.any(String) }])
   })
 
-  it('без токена инструменты с API объясняют, как его получить', async () => {
-    const noToken = cmsTools(undefined)
-    await expect(noToken.listSites()).rejects.toThrow(missingTokenMessage)
-    await expect(noToken.getPage({ siteId: site.id, slug: 'index' })).rejects.toThrow(
-      'pnpm token:create --name mcp',
-    )
-    await expect(noToken.getPage({ slug: 'index' })).rejects.toThrow(missingTokenMessage)
+  // Каталоги блоков живут в самом MCP и без токена работают; всё остальное ходит в API
+  const offline = new Set(['listBlocks', 'listLessonBlocks'])
+  const withApi = Object.entries(cmsTools(undefined)).filter(([name]) => !offline.has(name))
+
+  it.each(withApi)('без токена %s объясняет, как его получить', async (_name, call) => {
+    expect(missingTokenMessage).toContain('pnpm token:create --name mcp')
+    await expect((call as () => Promise<unknown>)()).rejects.toThrow(missingTokenMessage)
   })
 
   it('отозванный токен — понятная ошибка, а не «API ответил 401»', async () => {
@@ -888,10 +888,6 @@ describe('свои блоки: черновики через MCP', () => {
       CheckCustomBlockInput.safeParse({ key: 'a-b', definition: definition.definition }).success,
     ).toBe(false)
     expect(CheckCustomBlockInput.safeParse({ key: 'a-b' }).success).toBe(true)
-  })
-
-  it('без токена инструменты объясняют, как его получить', async () => {
-    await expect(cmsTools(undefined).listCustomBlocks()).rejects.toThrow(missingTokenMessage)
   })
 })
 

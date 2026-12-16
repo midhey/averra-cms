@@ -1,12 +1,12 @@
 // @vitest-environment happy-dom
 import { defaultTheme, type LearnCourseOutline } from '@averra/schema'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { RouterProvider } from '@tanstack/react-router'
+import { createMemoryHistory, RouterProvider } from '@tanstack/react-router'
 import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, expect, it, vi } from 'vitest'
 import { levelLabel } from './CatalogPage'
-import { cabinetTestTimeout } from './test-timeout'
+import { createLearnRouter } from './router'
 
 afterEach(() => {
   cleanup()
@@ -14,9 +14,7 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
-it('показывает прогресс и доступы, переключает уровни с клавиатуры и открывает прямой адрес', {
-  timeout: cabinetTestTimeout,
-}, async () => {
+it('показывает прогресс и доступы, переключает уровни с клавиатуры и открывает прямой адрес', async () => {
   const endpoint = '/api/learn/app/courses'
   let salesEnabled = false
   let offerUrl: string | null = null
@@ -120,8 +118,7 @@ it('показывает прогресс и доступы, переключа�
     return Response.json({}, { status: 404 })
   })
   vi.stubGlobal('fetch', fetch)
-  window.history.replaceState(null, '', '/learn.html/courses')
-  const { router } = await import('./router')
+  const router = createLearnRouter(createMemoryHistory({ initialEntries: ['/learn.html/courses'] }))
   const { studentStore } = await import('./student-store')
   const query = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   const user = userEvent.setup()
@@ -134,8 +131,8 @@ it('показывает прогресс и доступы, переключа�
   const courseLink = await screen.findByRole(
     'link',
     { name: 'Открыть курс: Английский' },
-    // Первая отрисовка каталога под нагрузкой полного прогона бывает дольше секунды
-    { timeout: 15_000 },
+    // Ждём ответа на запросы темы и каталога; страницы кабинета уже загружены статическим импортом
+    { timeout: 3_000 },
   )
   expect(screen.getByRole('heading', { name: 'Курсы', level: 1 })).toBeTruthy()
   expect(screen.getByRole('heading', { name: 'Все курсы' })).toBeTruthy()
@@ -218,13 +215,13 @@ it('показывает прогресс и доступы, переключа�
   await user.keyboard('{ArrowRight}')
   expect(screen.getByRole('tab', { name: /^A2/, selected: true })).toBe(document.activeElement)
   expect(screen.getByRole('heading', { name: 'A2 — Элементарный уровень' })).toBeTruthy()
-  expect(window.location.pathname).toMatch(/^\/learn\.html\/courses\/english\/?$/)
+  expect(router.history.location.pathname).toMatch(/^\/learn\.html\/courses\/english\/?$/)
 
   await act(async () => {
     router.history.push('/learn.html/courses/english/lessons/closed')
   })
   expect(await screen.findByText('Урок откроется, когда преподаватель даст доступ.')).toBeTruthy()
-  expect(window.location.pathname).toBe('/learn.html/courses/english/lessons/closed')
+  expect(router.history.location.pathname).toBe('/learn.html/courses/english/lessons/closed')
   expect(fetch.mock.calls.some(([url]) => String(url).endsWith('/lessons/closed'))).toBe(false)
   expect(fetch.mock.calls.some(([url]) => String(url).endsWith('/products'))).toBe(false)
 

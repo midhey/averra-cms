@@ -8,7 +8,16 @@ import pg from 'pg'
  * PostgreSQL по DATABASE_URL (сервер). Миграции и код запросов у обоих одни
  */
 export type DbTarget =
-  | { kind: 'pglite' /** Без папки база живёт в памяти — так удобно в тестах */; dataDir?: string }
+  | {
+      kind: 'pglite'
+      /** Без папки база живёт в памяти — так удобно в тестах */
+      dataDir?: string
+      /**
+       * Готовая папка данных (снимок dumpDataDir) вместо initdb: тесты грузят базу после миграций
+       * одним снимком на прогон (db/testing/template.ts)
+       */
+      template?: Blob
+    }
   | { kind: 'postgres'; url: string /** Сколько соединений держит пул */; maxConnections?: number }
 
 /**
@@ -70,11 +79,19 @@ export function createDb(target?: DbTarget | string) {
       close: () => pool.end(),
     }
   }
-  const client = new PGlite(resolved.dataDir)
+  // Снимок — только объектом настроек: new PGlite(undefined, { loadDataDir }) молча его
+  // игнорирует и делает пустую базу (client.test.ts)
+  const client = resolved.template
+    ? new PGlite({ dataDir: resolved.dataDir, loadDataDir: resolved.template })
+    : new PGlite(resolved.dataDir)
   return {
     db: drizzlePglite({ client, casing: 'snake_case' }),
     kind: 'pglite' as const,
-    close: () => client.close(),
+    // Повторное закрытие ничего не делает: PGlite на второй close() бросает «PGlite is closed»,
+    // и в тестах это прятало настоящую причину падения (таймаут) за вторичной ошибкой
+    close: async () => {
+      if (!client.closed) await client.close()
+    },
   }
 }
 

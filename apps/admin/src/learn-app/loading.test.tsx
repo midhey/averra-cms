@@ -1,10 +1,11 @@
 // @vitest-environment happy-dom
 import { defaultTheme, type LearnCabinetTheme, type LearnCourseOutline } from '@averra/schema'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { RouterProvider } from '@tanstack/react-router'
+import { createMemoryHistory, RouterProvider } from '@tanstack/react-router'
 import { act, cleanup, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, expect, it, vi } from 'vitest'
+import { createLearnRouter } from './router'
 import { cabinetTestTimeout } from './test-timeout'
 import { refreshLearnCabinet } from './worker-update'
 
@@ -72,8 +73,7 @@ it(
         return response ? (await response.promise).clone() : Response.json({}, { status: 404 })
       }),
     )
-    window.history.replaceState(null, '', '/learn.html')
-    const { router } = await import('./router')
+    const router = createLearnRouter(createMemoryHistory({ initialEntries: ['/learn.html'] }))
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
     render(
       <QueryClientProvider client={queryClient}>

@@ -1,10 +1,11 @@
 // @vitest-environment happy-dom
 import { defaultTheme, initialLearnState } from '@averra/schema'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { createMemoryHistory, createRouter, RouterProvider } from '@tanstack/react-router'
+import { createMemoryHistory, RouterProvider } from '@tanstack/react-router'
 import { cleanup, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, expect, it, vi } from 'vitest'
+import { createLearnRouter } from './router'
 import { cabinetTestTimeout } from './test-timeout'
 
 const root = '/api/learn/app'
@@ -92,12 +93,8 @@ async function cabinet(
     }),
   )
 
-  const { router: learnRouter } = await import('./router')
   const { studentStore } = await import('./student-store')
-  const router = createRouter({
-    ...learnRouter.options,
-    history: createMemoryHistory({ initialEntries: [`/learn.html${path}`] }),
-  })
+  const router = createLearnRouter(createMemoryHistory({ initialEntries: [`/learn.html${path}`] }))
   if (session) studentStore.open(profile.id)
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   render(

@@ -8,11 +8,12 @@ import {
   learnCourseCoverPath,
 } from '@averra/schema'
 import { onlineManager, QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { createMemoryHistory, createRouter, RouterProvider } from '@tanstack/react-router'
+import { createMemoryHistory, RouterProvider } from '@tanstack/react-router'
 import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, expect, it, vi } from 'vitest'
 import { dayKey } from './dates'
+import { createLearnRouter } from './router'
 import { studentStore } from './student-store'
 import { cabinetTestTimeout } from './test-timeout'
 
@@ -114,9 +115,8 @@ async function openHome({
     return Response.json({}, { status: 404 })
   })
   vi.stubGlobal('fetch', fetch)
-  const { router: cabinet } = await import('./router')
   const history = createMemoryHistory({ initialEntries: ['/learn.html/'] })
-  const router = createRouter({ ...cabinet.options, history })
+  const router = createLearnRouter(history)
   studentStore.update(() => state ?? initialLearnState())
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false, networkMode: 'always' } },
