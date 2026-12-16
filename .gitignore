@@ -11,8 +11,10 @@ coverage
 playwright-report
 test-results
 
-# Секреты
+# Секреты: .env и его варианты (.env.local, .env.<клиент>); примеры .env.example — в репозитории
 .env
+.env.*
+!**/.env.example
 
 # Локальный конфиг превью Claude: пути конкретной машины
 .claude/launch.json
