@@ -13,6 +13,11 @@ export const useLearnProfileState = () => useContext(LearnProfile)
 export const useLearnProfile = () => useLearnProfileState().profile
 export const useProfileLoading = () => useLearnProfileState().loading
 
+/** Последний полный снимок: профиль и метка ответа, чтобы перепроверить его без скачивания */
+let known: { profile: LearnStudentProfile; etag?: string | undefined } | undefined
+/** Полный снимок нужен при входе, старте, возврате сети и вкладки, а не после каждого ответа */
+let snapshotWanted = true
+
 async function sync() {
   let studentId = studentStore.getSnapshot().studentId
   try {
@@ -37,10 +42,23 @@ async function sync() {
           continue
         }
       }
-      const state = await learnAccount.state()
+      // Отправленные пакеты acknowledge уже применил к локальной копии снимка тем же
+      // applyLearnBatch, что и сервер. Полный снимок (~155 КБ у живого словаря) после каждого
+      // ответа в уроке только грузил сеть и разбор; расхождения сверит следующая полная сверка
+      const current = known?.profile.id === studentId ? known : undefined
+      if (current && !snapshotWanted) return current.profile
+      snapshotWanted = false
+      const etag = current && studentStore.getSnapshot().hasSnapshot ? current.etag : undefined
+      const state = await learnAccount.state(etag)
       if (studentStore.getSnapshot().studentId !== studentId) return undefined
+      // 304: снимок на сервере тот же, что лежит у кабинета, — не разбираем и не перезаписываем
+      if (!state && current) {
+        if (!studentStore.next(current.profile.id)) return current.profile
+        continue
+      }
       // Гость: сессии кабинета нет — то же, что 401, только без ошибки в консоли
-      if (state.profile === null) {
+      if (!state || state.profile === null) {
+        known = undefined
         if (studentId) studentStore.close(studentId)
         return undefined
       }
@@ -49,12 +67,14 @@ async function sync() {
         studentId = profile.id
         studentStore.open(studentId)
       }
+      known = { profile, etag: state.etag }
       studentStore.receive(studentId, snapshot)
       // Первый вход может добавить гостевые изменения после получения серверного снимка.
       if (!studentStore.next(studentId)) return profile
     }
   } catch (error) {
     if (error instanceof LearnRequestError && error.status === 401) {
+      known = undefined
       if (studentId) studentStore.close(studentId)
       return undefined
     }
@@ -64,7 +84,13 @@ async function sync() {
 
 let inFlight: ReturnType<typeof sync> | undefined
 
-export function syncStudent() {
+/**
+ * full — сверить полный снимок с сервером (по умолчанию). Без него только отправляется очередь:
+ * так кабинет поступает после каждого ответа в уроке
+ */
+export function syncStudent(full = true) {
+  // Просьба о полной сверке посреди отправки очереди не теряется: цикл прочтёт флаг перед концом
+  if (full) snapshotWanted = true
   if (!inFlight) {
     // У вкладок одна cookie и очередь. Сервер дополнительно сверяет ID ученика в каждом пакете.
     inFlight = (
@@ -76,6 +102,9 @@ export function syncStudent() {
   return inFlight
 }
 
+/** Фоновая сверка, пока вкладка видна: изменения с другого устройства и от администратора */
+const backgroundSync = 5 * 60_000
+
 export function useLearnSync(enabled: boolean) {
   const [profile, setProfile] = useState<LearnStudentProfile>()
   const [status, setStatus] = useState<'ready' | 'offline' | 'incompatible'>('ready')
@@ -83,10 +112,10 @@ export function useLearnSync(enabled: boolean) {
     if (!enabled) return
     let disposed = false
     let timer: number | undefined
-    const run = () => {
+    const run = (full = true) => {
       window.clearTimeout(timer)
       if (!navigator.onLine) return
-      void syncStudent().then(
+      void syncStudent(full).then(
         (value) => {
           if (!disposed) {
             setProfile(value)
@@ -108,19 +137,21 @@ export function useLearnSync(enabled: boolean) {
           timer = window.setTimeout(run, 400)
         }
       } else if (current.pending > last.pending) {
+        // Новые ответы: только отправить очередь, полный снимок не нужен
         window.clearTimeout(timer)
-        timer = window.setTimeout(run, 400)
+        timer = window.setTimeout(() => run(false), 400)
       }
       last = current
     })
     const reconnect = () => {
-      if (studentStore.getSnapshot().studentId) run()
+      if (studentStore.getSnapshot().studentId && document.visibilityState === 'visible') run()
     }
     const offline = () => setStatus('offline')
-    const interval = window.setInterval(reconnect, 20_000)
+    const interval = window.setInterval(reconnect, backgroundSync)
     window.addEventListener('online', reconnect)
     window.addEventListener('offline', offline)
-    window.addEventListener('focus', reconnect)
+    // Возврат во вкладку или в приложение на телефоне; focus срабатывал на каждый клик по окну
+    document.addEventListener('visibilitychange', reconnect)
     run()
     return () => {
       disposed = true
@@ -129,7 +160,7 @@ export function useLearnSync(enabled: boolean) {
       window.clearInterval(interval)
       window.removeEventListener('online', reconnect)
       window.removeEventListener('offline', offline)
-      window.removeEventListener('focus', reconnect)
+      document.removeEventListener('visibilitychange', reconnect)
     }
   }, [enabled])
   return { profile, unavailable: status !== 'ready', incompatible: status === 'incompatible' }

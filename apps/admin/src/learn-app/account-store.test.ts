@@ -119,3 +119,25 @@ it('заменяет отклонённый пакет частями на ег�
   expect(account.getSnapshot().pending).toBe(2)
   expect(account.next(id)?.batch).toEqual(parts[0])
 })
+
+it('не разбирает снимок заново и не будит подписчиков, если ничего не изменилось', () => {
+  const { account, storage } = fixture()
+  account.open(id)
+  const remote = emptySnapshot('Анна')
+  remote.state = { ...remote.state, xp: 30, courses: guest.courses }
+  account.receive(id, remote)
+  const before = account.getSnapshot()
+  let notified = 0
+  account.subscribe(() => {
+    notified += 1
+  })
+  account.refresh()
+  expect(account.getSnapshot()).toBe(before)
+  expect(notified).toBe(0)
+  // Другая вкладка записала свежий снимок: строка в хранилище другая, снимок перечитывается
+  const fresh = { ...remote, state: { ...remote.state, xp: 31 } }
+  storage().setItem(`averra-learn:account:${id}:state`, JSON.stringify(fresh))
+  account.refresh()
+  expect(account.getSnapshot().state.xp).toBe(31)
+  expect(notified).toBe(1)
+})
