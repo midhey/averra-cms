@@ -5,6 +5,7 @@ import {
   legacyTheme,
   MAIN_PAGE_SLUG,
   newSiteSettings,
+  type PageBlock,
   type PageContent,
   type PageListQuery,
   SITE_NAME_MAX,
@@ -154,6 +155,38 @@ export function sitesRepo(db: Db) {
       return filters.limit === undefined
         ? query
         : query.limit(filters.limit).offset(filters.offset ?? 0)
+    },
+
+    /**
+     * Блоки черновиков всех страниц сайта одним запросом — для меню предпросмотра: id, тип,
+     * скрытие и курс блоков кабинета. Остальные поля блоков меню не нужны, поэтому их не читаем:
+     * полные страницы по одной занимали пул соединений и гнали из базы мегабайты JSON
+     */
+    draftBlockOutlines(siteId: string) {
+      return db
+        .select({
+          slug: pages.slug,
+          // Только поля, которые читают меню и landingCourseSlugs: тип блока и курс кабинета
+          blocks: sql<PageBlock[]>`(
+            select coalesce(
+              jsonb_agg(
+                jsonb_strip_nulls(jsonb_build_object(
+                  'id', block->'id',
+                  'type', block->'type',
+                  'hidden', block->'hidden',
+                  'props', jsonb_build_object('courseSlug', block->'props'->'courseSlug')
+                ))
+                order by position
+              ),
+              '[]'::jsonb
+            )
+            from jsonb_array_elements(${pages.draft}->'blocks')
+              with ordinality as item(block, position)
+          )`,
+        })
+        .from(pages)
+        .where(eq(pages.siteId, siteId))
+        .orderBy(sql`${pages.slug} <> ${MAIN_PAGE_SLUG}`, asc(pages.slug))
     },
 
     async countPages(siteId: string, filters: PageListQuery) {
