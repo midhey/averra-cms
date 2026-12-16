@@ -296,6 +296,12 @@ describe('флаги', () => {
       expect(run.status, override.join(' ')).toBe(1)
       expect(run.stderr).toContain(message)
     }
+    // Папка с пробелом сломала бы юниты systemd: ExecStart= разбил бы путь на два аргумента
+    for (const bad of ['/opt/my averra', 'opt/averra', '/opt/averra;rm']) {
+      const run = install([...required, '--dir', bad, '--dry-run'])
+      expect(run.status, bad).toBe(1)
+      expect(run.stderr).toContain(`папка установки «${bad}»`)
+    }
   })
 
   it('домен в punycode годится, поддомен админки по умолчанию — admin.<домен>', () => {

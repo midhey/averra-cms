@@ -52,13 +52,15 @@
 
   /* Состояния: оттенок состояния, смешанный с поверхностью и текстом темы, — и в тёмной теме */
   --color-success-surface: color-mix(in srgb, var(--palette-green-500) 16%, var(--color-surface));
-  --color-success-text: color-mix(in oklab, var(--palette-green-700) 70%, var(--color-text));
+
+  /* Текст состояний считает тема (learnThemeCss) с проверкой 4,5:1; запасной — без темы */
+  --color-success-text: var(--learn-success-text, color-mix(in oklab, var(--palette-green-700) 70%, var(--color-text)));
   --color-success-indicator: var(--palette-green-500);
   --color-warning-surface: color-mix(in srgb, var(--palette-amber-500) 18%, var(--color-surface));
-  --color-warning-text: color-mix(in oklab, var(--palette-amber-800) 75%, var(--color-text));
+  --color-warning-text: var(--learn-warning-text, color-mix(in oklab, var(--palette-amber-800) 75%, var(--color-text)));
   --color-warning-indicator: var(--palette-amber-500);
   --color-danger-surface: color-mix(in srgb, var(--palette-red-500) 14%, var(--color-surface));
-  --color-danger-text: var(--learn-note-ink);
+  --color-danger-text: var(--learn-danger-text, color-mix(in oklab, var(--palette-red-700) 75%, var(--color-text)));
   --color-danger-indicator: var(--palette-red-500);
   --color-info-surface: var(--learn-wash);
   --color-info-text: var(--learn-accent-ink);
@@ -101,6 +103,10 @@
     0 2px 0 color-mix(in srgb, var(--color-text) 10%, transparent),
     0 0.5rem 1rem -0.375rem color-mix(in srgb, var(--color-text) 26%, transparent);
   --button-secondary-lift: -1px;
+
+  /* Яркая кнопка на тёмной карточке: горчичный уровень со стикером, как в макете */
+  --button-highlight: color-mix(in srgb, var(--level-3) 70%, var(--sticker-1));
+  --button-highlight-text: var(--color-text);
 
   /* Рукописные пометки — «чернила пометок» темы (цвет фокуса, подобранный читаемым) */
   --hand-ink: var(--learn-note-ink);

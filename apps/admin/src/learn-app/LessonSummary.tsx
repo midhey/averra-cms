@@ -149,7 +149,7 @@ export function LessonSummary({
           <LearnLink
             to="/courses/$slug/lessons/$id"
             params={{ slug, id: next.id }}
-            className={cx(buttonClassName({ size: 'large' }), styles.outroAction)}
+            className={buttonClassName({ variant: 'highlight', size: 'large' })}
           >
             Следующий урок <Icon name="chevron-right" />
           </LearnLink>

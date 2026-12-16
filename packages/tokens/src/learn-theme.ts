@@ -59,6 +59,35 @@ export const learnNeutralCss = cssRules(learnRoot, neutral) + siteScale(learnRoo
 
 export const learnBrowserColor = (theme: Theme) => theme.colors[theme.browserColor ?? 'background']
 
+/** Светлота светлых чернил на тёмном стикере (oklch): тот же оттенок, почти белый */
+const LIGHT_STICKER_INK = '92%'
+
+/** Светлый текст читается на стикере лучше тёмного */
+const stickerNeedsLightInk = (color: string) =>
+  contrastRatio('#ffffff', color) > contrastRatio('#1a1a1a', color)
+
+/**
+ * Цвета состояний кабинета: насыщенный и основной тон из палитры кита (packages/ui/src/foundation/
+ * tokens/_primitives.scss — держать в согласии), доля основного в подложке и доля насыщенного в
+ * тексте. Подложка — основной тон, смешанный с поверхностью темы; текст — насыщенный, смешанный с
+ * текстом темы
+ */
+const STATE_TONES = {
+  success: { strong: '#217a48', base: '#2f9a5a', surface: 0.16, ink: 0.7 },
+  warning: { strong: '#7a4a00', base: '#e3a12f', surface: 0.18, ink: 0.75 },
+  danger: { strong: '#a83232', base: '#d0453c', surface: 0.14, ink: 0.75 },
+} as const
+
+/** Тёплый (красно-оранжевый) цвет: им фокус годится в «красную ручку» ошибок */
+function isWarm(hex: string) {
+  const [r, g, b] = [1, 3, 5].map((at) => Number.parseInt(hex.slice(at, at + 2), 16)) as [
+    number,
+    number,
+    number,
+  ]
+  return r > g && r > b && r - b > 60
+}
+
 export function learnThemeCss(theme: Theme, selector = learnRoot) {
   const { accent, background, muted, onAccent, surface, text } = theme.colors
   const focus = theme.focus ?? accent
@@ -75,6 +104,29 @@ export function learnThemeCss(theme: Theme, selector = learnRoot) {
   }
   const accentInk = ink(accent, '--color-accent', 'var(--color-text)')
   const noteInk = ink(focus, '--color-focus', accentInk)
+  // Текст состояний — насыщенный тон, смешанный с текстом темы настолько, чтобы на своей подложке и
+  // на поверхности было 4,5:1. Иначе в тёмной теме «внимание» выходило 2,6:1, а «успех» — 4:1
+  const stateInk = ({
+    strong,
+    base,
+    surface: share,
+    ink: start,
+  }: (typeof STATE_TONES)[keyof typeof STATE_TONES]) => {
+    const under = mixColors(base, surface, share)
+    for (let weight = start; weight > 0; weight -= 0.05) {
+      const color = mixColors(strong, text, weight)
+      if (contrastRatio(color, under) >= 4.5 && contrastRatio(color, surface) >= 4.5) return color
+    }
+    return text
+  }
+  // Ошибка — красным. «Красная ручка учителя» цветом фокуса — только у тёплого фокуса, который
+  // читается на подложке ошибки: синий или зелёный фокус делал неверный ответ похожим на выбранный
+  const dangerUnder = mixColors(STATE_TONES.danger.base, surface, STATE_TONES.danger.surface)
+  const focusInk = [focus, mixColors(focus, text, 0.75)].find(
+    (color) => readable(color) && contrastRatio(color, dangerUnder) >= 4.5,
+  )
+  const dangerInk =
+    isWarm(focus) && focusInk ? 'var(--learn-note-ink)' : stateInk(STATE_TONES.danger)
   const wash = hasTint
     ? 'color-mix(in srgb, var(--color-accent) 10%, var(--color-surface))'
     : 'var(--color-surface)'
@@ -99,6 +151,15 @@ export function learnThemeCss(theme: Theme, selector = learnRoot) {
         relativeLuminance(color) < 0.05 && contrastRatio(warm, color) >= 4.5 ? warm : inkOn(color)
     })
     paletteRules['--theme-sticker-text'] = inkOn(lightestSticker)
+    // Тёмный стикер — светлые чернила: тёмный оттенок на нём не прочесть
+    palette.stickers.forEach((color, i) => {
+      if (stickerNeedsLightInk(color))
+        paletteRules[`--theme-sticker-${i + 1}-ink-l`] = LIGHT_STICKER_INK
+    })
+  } else if (scheme === 'dark') {
+    // Без палитры стикер — оттенок, смешанный с тёмной поверхностью, то есть тоже тёмный: тёмный
+    // оттенок на нём давал 1,2:1. Светлые чернила — для всех стикеров
+    paletteRules['--sticker-ink-l'] = LIGHT_STICKER_INK
   }
   // Светлый акцент на тёмной теме подходит кнопкам, а подвалу нужна тёмная подложка.
   const darkAccent = relativeLuminance(accent) < relativeLuminance(onAccent)
@@ -107,6 +168,9 @@ export function learnThemeCss(theme: Theme, selector = learnRoot) {
     '--font-heading-weight': String(cabinetHeadingWeight(theme.fonts.heading)),
     '--learn-accent-ink': accentInk,
     '--learn-note-ink': noteInk,
+    '--learn-success-text': stateInk(STATE_TONES.success),
+    '--learn-warning-text': stateInk(STATE_TONES.warning),
+    '--learn-danger-text': dangerInk,
     '--learn-inverse-focus':
       contrastRatio(focus, accent) >= 3 ? 'var(--color-focus)' : 'var(--color-on-accent)',
     '--learn-wash': wash,

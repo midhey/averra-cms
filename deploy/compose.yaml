@@ -5,10 +5,19 @@
 
 name: averra
 
+# Логи контейнеров: Docker по умолчанию пишет их без предела, а API пишет строку на каждый запрос
+# (админка и кабинет опрашивают его постоянно). Три файла по 10 МБ на сервис — диск VPS не забьётся
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: 10m
+    max-file: '3'
+
 services:
   postgres:
     image: postgres:17.11-alpine3.24
     restart: unless-stopped
+    logging: *logging
     environment:
       POSTGRES_USER: averra
       POSTGRES_DB: averra
@@ -34,6 +43,7 @@ services:
   api:
     image: ${AVERRA_API_IMAGE:-ghcr.io/midhey/averra-api}:${AVERRA_VERSION:?задайте AVERRA_VERSION в .env}
     restart: unless-stopped
+    logging: *logging
     depends_on:
       postgres:
         condition: service_healthy
@@ -93,6 +103,7 @@ services:
   caddy:
     image: ${AVERRA_WEB_IMAGE:-ghcr.io/midhey/averra-web}:${AVERRA_VERSION}
     restart: unless-stopped
+    logging: *logging
     depends_on: [api]
     ports:
       - '80:80'

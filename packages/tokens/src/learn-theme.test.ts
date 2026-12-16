@@ -37,4 +37,24 @@ it('в тёмной теме без палитры оставляет расчё
   const css = learnThemeCss(dark)
   expect(css).toContain('color-scheme:dark')
   expect(css).not.toMatch(/--theme-(sticker|level)/u)
+  // Стикеры там тёмные — чернила на них светлые (было 1,2:1)
+  expect(css).toContain('--sticker-ink-l:92%')
+})
+
+it('светлая тема: чернила стикеров остаются тёмными', () => {
+  const css = learnThemeCss(defaultTheme)
+  expect(css).not.toMatch(/sticker(-\d)?-ink-l/u)
+})
+
+it('явная палитра: светлые чернила только у тёмных стикеров', () => {
+  const palette = {
+    levels: defaultThemePalette.levels,
+    stickers: ['#2b2f1c', '#f6e7a8', '#3a2430', '#e9f1ff'],
+  }
+  const css = learnThemeCss({ ...dark, palette })
+  expect(css).toContain('--theme-sticker-1-ink-l:92%')
+  expect(css).toContain('--theme-sticker-3-ink-l:92%')
+  expect(css).not.toContain('--theme-sticker-2-ink-l')
+  expect(css).not.toContain('--theme-sticker-4-ink-l')
+  expect(css).not.toContain('--sticker-ink-l:')
 })

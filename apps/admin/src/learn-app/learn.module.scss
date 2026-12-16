@@ -922,6 +922,10 @@
   &:focus-visible { outline-offset: -0.1875rem; }
 
   &[aria-selected="true"] {
+    // Кольцо фокуса — внутри заливки акцентом: цвета фокуса там не видно (1:1 в любой теме), а
+    // --learn-inverse-focus тема выбирает с контрастом к акценту
+    --color-focus-ring: var(--learn-inverse-focus);
+
     border-color: var(--color-primary);
     color: var(--color-primary-text);
     background: var(--color-primary);

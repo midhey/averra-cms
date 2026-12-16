@@ -631,8 +631,24 @@ describe('скрипт переноса на настоящем API', { timeout:
       ],
     }
 
-    // Чистый старт: документы первого прогона (опубликованные) убираем
+    // Чистый старт: документы первого прогона (опубликованные) убираем. Пока на них ссылаются
+    // форма записи и «Cookie и согласие», API их не удалит (sites/legal-uses.ts): политикой на
+    // время назначаем главную, и ссылки формы записи тоже ведут туда (скрипт вернёт их)
+    await client.patch(`${base}/settings`, { cookies: { policyPage: 'index' } })
+    const zapis = await client.get<{ title: string; draft: { blocks: Block[] } }>(
+      `${base}/pages/zapis`,
+    )
+    const unlinked = zapis.draft.blocks.map((block) => {
+      if (block.type !== 'form') return block
+      // Ссылки формы на время — на главную: без них схема формы блок не примет
+      const props = { ...block.props }
+      for (const key of ['policyUrl', 'consentUrl']) if (key in props) props[key] = '/'
+      return { ...block, props }
+    })
+    await client.put(`${base}/pages/zapis`, { title: zapis.title, content: { blocks: unlinked } })
+    await client.post(`${base}/pages/zapis/publish`, {})
     for (const slug of ['privacy', 'consent']) await client.delete(`${base}/pages/${slug}`)
+    await client.patch(`${base}/settings`, { cookies: { policyPage: '' } })
     const clean = await run()
     expect(clean.rebuiltDocuments).toEqual([])
     expect(clean.repairedDocuments).toEqual([])
