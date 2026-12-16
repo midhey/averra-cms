@@ -21,17 +21,20 @@
 сказать «готово»:
 
 1. `pnpm format` — Biome и stylelint с исправлением.
-2. `pnpm check:quick` — линтер, типы и тесты только пакетов, изменённых относительно
-   `origin/master` (и зависящих от них), тесты `deploy` — по изменённым файлам (`dev/testing.md`);
-   сборка документации — если менялась `apps/docs`. Зелёный.
-3. e2e затронутой области, если менялись админка, API или рендерер:
+2. `pnpm check:quick` — по изменённым файлам относительно точки ответвления от `origin/master`:
+   линтер, typecheck изменённых пакетов и всех зависимых, тесты рядом с правкой, тесты `deploy` —
+   по файлам, документация — если менялась `apps/docs` (таблица — `dev/testing.md`). План —
+   `pnpm check:quick --dry`. Зелёный. Ручной typecheck вместо него — только с зависимыми:
+   `pnpm --filter "...<пакет>" typecheck`, с тремя точками.
+3. e2e затронутой области, если менялся код админки, API или рендерера (правка только стилей —
+   нет, вместо него глазами на стенде 1440 и 390):
    `pnpm --filter @averra/e2e exec playwright test tests/<файл>` и
    `pnpm --filter @averra/e2e exec playwright test --grep @smoke`. Зелёные. Браузер один раз:
    `pnpm --filter @averra/e2e exec playwright install chromium`.
-4. Деплойные тесты (`deploy/`) — только если менялась `deploy/`.
 
 Полный `pnpm check` и весь e2e (три шарда Playwright) идут в CI на push в master и в pull request.
-Перед релизом (PR release-please) CI должен быть зелёным.
+На PR release-please CI не запускается, поэтому перед релизом — зелёный `ci` на последнем коммите
+master.
 
 Тест пишется вместе с кодом. Как устроены тесты и e2e — `dev/testing.md`.
 

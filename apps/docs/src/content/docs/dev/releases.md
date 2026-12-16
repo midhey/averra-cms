@@ -78,7 +78,8 @@ Release-please работает без личного токена, поэтом
 
 - на pull request релиза `ci.yml` сам не запускается (GitHub не запускает workflow на события от
   `GITHUB_TOKEN`). Проверки всё равно идут: `pnpm check` — в `release.yml` перед образами, и
-  `ci.yml` — после вливания в master;
+  `ci.yml` — после вливания в master. Поэтому прежде чем влить pull request релиза, проверьте, что
+  `ci` зелёный на последнем коммите master;
 - `release.yml` не ждёт пуша тега — тег от `GITHUB_TOKEN` его бы и не запустил. Его вызывает
   `release-please.yml` напрямую (`workflow_call`), образы пишет тот же `GITHUB_TOKEN` с правом
   `packages: write`.
