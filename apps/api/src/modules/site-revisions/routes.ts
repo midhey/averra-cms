@@ -25,12 +25,7 @@ export function siteRevisionsRoutes<T>({
   db: Db
   entity: SiteRevisionEntity
   schema: z.ZodType<T>
-  restore: (
-    c: Context<AuthEnv>,
-    siteId: string,
-    content: T,
-    version?: string,
-  ) => Promise<Response>
+  restore: (c: Context<AuthEnv>, siteId: string, content: T, version?: string) => Promise<Response>
 }) {
   const repo = siteRevisionsRepo(db, entity)
   const read: Permission = entity === 'script' ? 'blocks.draft' : 'site.read'

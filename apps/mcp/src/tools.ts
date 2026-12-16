@@ -106,7 +106,12 @@ const SavedDraft = z.object({
 })
 
 /** Версия черновика из ответа API; установка до сверки версий её не отдаёт — тогда null */
-const versionOf = z.string().nullable().optional().catch(null).transform((value) => value ?? null)
+const versionOf = z
+  .string()
+  .nullable()
+  .optional()
+  .catch(null)
+  .transform((value) => value ?? null)
 
 /**
  * Тема из GET /api/sites/:siteId/theme: правим актуальный черновик, сохраняя опубликованное.
@@ -1211,21 +1216,6 @@ export function cmsTools(client: Api | undefined) {
         who: WHO_PUBLISHES,
       }
     },
-          }),
-        )
-        created = true
-        res = await put()
-      }
-      const saved = CustomBlockDetail.parse(await unwrap(async () => res))
-      return {
-        created,
-        // Истории черновиков нет: прежний (мог быть и от человека) заменён целиком
-        note: created ? undefined : DRAFT_REPLACED_NOTE,
-        problems: saved.problems,
-        hasUnpublishedChanges: saved.unpublished,
-        who: WHO_PUBLISHES,
-      }
-    },
 
     /**
      * Проверка без публикации: замечания по частям (шаблон, CSS, пример) и HTML, каким его увидит
@@ -1556,7 +1546,7 @@ export function registerTools(server: McpServer, api: Api | undefined) {
     {
       title: 'Сохранить черновик письма',
       description:
-        'Сохраняет черновик темы, строки-превью и текста письма сайта. Подстановки {имя}; пустая строка — абзац, > в начале — примечание, # в начале — заголовок, абзац [Текст](https://…) — кнопка, адрес https://… в тексте — ссылка. Обязательные блоки вставляй отдельным абзацем. HTML нет. Черновик заменяется целиком; Передай version из чтения: черновик, который изменили после твоего чтения, API не затрёт и ответит ошибкой — тогда перечитай и перенеси правки. Публикует человек в админке.',
+        'Сохраняет черновик темы, строки-превью и текста письма сайта. Подстановки {имя}; пустая строка — абзац, > в начале — примечание, # в начале — заголовок, абзац [Текст](https://…) — кнопка, адрес https://… в тексте — ссылка. Обязательные блоки вставляй отдельным абзацем. HTML нет. Черновик заменяется целиком. Передай version из чтения: черновик, который изменили после твоего чтения, API не затрёт и ответит ошибкой — тогда перечитай и перенеси правки. Публикует человек в админке.',
       inputSchema: SaveMailTemplateTool,
       annotations: { idempotentHint: true },
     },
