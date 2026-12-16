@@ -1,9 +1,13 @@
-import { html } from '../../mail/html'
+import { defaultTheme, type Theme } from '@averra/schema'
+import { themeToCss } from '@averra/tokens'
+import { html, raw } from 'hono/html'
 
 // Страницы, которые API показывает посетителю сайта после отправки формы без JavaScript:
 // ошибка (что не так и как вернуться) или «Заявка отправлена», если вернуть его на сайт нечем.
 // Всё, что пришло извне (подписи полей, тексты блока, адрес страницы), подставляет html`…`
-// с экранированием. Скриптов, внешних стилей и картинок нет: их запрещает и заголовок CSP
+// с экранированием. Скриптов, внешних стилей и картинок нет: их запрещает и заголовок CSP.
+// Вид — в теме сайта (как страница оплаты): посетитель не должен попадать на чужую серую
+// страницу. Шрифты темы не грузятся (CSP), остаётся их запасной системный стек
 
 /** Заголовки ответа-страницы: только встроенные стили, ничего не грузить и никуда не слать */
 export const PAGE_HEADERS = {
@@ -23,7 +27,22 @@ type PageInput = {
   back?: string | undefined
   /** Подпись ссылки back */
   backLabel?: string
+  /** Опубликованная тема сайта. Сайт ещё не известен (форма не найдена) — тема по умолчанию */
+  theme?: Theme | undefined
 }
+
+// Только переменные темы (themeToCss): ни одного своего цвета. Ссылка — цветом текста с
+// подчёркиванием, как ссылки блоков сайта, а не браузерным синим
+const css = `
+*{box-sizing:border-box}
+body{margin:0;font:1rem/1.55 var(--font-body);color:var(--color-text);background:var(--color-background)}
+main{width:min(36rem,100% - 2rem);margin:clamp(1rem,8vw,3rem) auto;padding:1.5rem;background:var(--color-surface);border:1px solid var(--color-border);border-radius:var(--radius);overflow-wrap:anywhere}
+h1{margin:0 0 1rem;font:var(--font-heading-weight) 1.5rem/1.2 var(--font-heading)}
+p,ul{margin:0 0 1rem}
+a{color:var(--color-text);text-decoration-thickness:1px;text-underline-offset:.2em}
+a:hover{text-decoration-thickness:2px}
+a:focus-visible{outline:2px solid var(--color-focus);outline-offset:3px}
+`
 
 export function messagePage({
   title,
@@ -31,6 +50,7 @@ export function messagePage({
   problems = [],
   back,
   backLabel = 'Вернуться к форме',
+  theme = defaultTheme,
 }: PageInput) {
   return html`<!doctype html>
 <html lang="ru">
@@ -39,13 +59,7 @@ export function messagePage({
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex">
 <title>${title}</title>
-<style>
-  body { margin: 0; font: 16px/1.5 -apple-system, 'Segoe UI', Roboto, Arial, sans-serif; color: #1f2430; background: #f4f5f7; }
-  main { max-width: 36rem; margin: 3rem auto; padding: 1.5rem; background: #fff; border: 1px solid #e3e5e9; border-radius: 8px; }
-  h1 { margin: 0 0 1rem; font-size: 1.5rem; line-height: 1.2; }
-  p, ul { margin: 0 0 1rem; }
-  a { color: #2f5bea; }
-</style>
+<style>${raw(themeToCss(theme) + css)}</style>
 </head>
 <body>
 <main>
@@ -55,5 +69,5 @@ ${problems.length > 0 ? html`<ul>${problems.map((problem) => html`<li>${problem}
 ${back ? html`<p><a href="${back}">${backLabel}</a></p>` : ''}
 </main>
 </body>
-</html>`.value
+</html>`
 }
