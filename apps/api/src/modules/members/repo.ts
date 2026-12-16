@@ -3,6 +3,7 @@ import { and, asc, count, eq, isNotNull, isNull } from 'drizzle-orm'
 import type { Db } from '../../db/client'
 import { apiTokens, sessions, siteMembers, users } from '../../db/schema'
 import type { DbOrTx } from '../../mail/outbox'
+import { dropPendingLeadMail } from '../../notifications/channels/email'
 
 // Участники сайта: владельцы установки (users.role = owner) и участники сайта (site_members),
 // плюс отключённые (users.disabled_at). Правила, кто кого меняет, — в routes.ts и access.ts
@@ -139,17 +140,21 @@ export function membersRepo(db: Db) {
     /**
      * Отключить: отметка с прежней ролью, роль member, доступ ко всем сайтам и все сессии — одной
      * транзакцией. Второй браузер человека получит 401 на следующем же запросе, войти снова не
-     * даст Better Auth (auth/auth.ts). Последний владелец — LastOwnerError
+     * даст Better Auth (auth/auth.ts). Неотправленные письма о заявках, которые шли ему как
+     * владельцу, удаляются (если адрес не стоит получателем заявок сайта). Последний владелец —
+     * LastOwnerError
      */
     disable: (userId: string, role: SiteRoleKey, now = new Date()) =>
       db.transaction(async (tx) => {
         await lockOwners(tx)
-        await tx
+        const [user] = await tx
           .update(users)
           .set({ disabledAt: now, disabledRole: role, role: 'member', updatedAt: now })
           .where(eq(users.id, userId))
+          .returning({ email: users.email })
         await tx.delete(siteMembers).where(eq(siteMembers.userId, userId))
         await tx.delete(sessions).where(eq(sessions.userId, userId))
+        if (user) await dropPendingLeadMail(tx, { address: user.email })
         if ((await activeOwners(tx)) === 0) throw new LastOwnerError()
       }),
 

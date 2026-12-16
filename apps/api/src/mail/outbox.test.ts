@@ -1,7 +1,9 @@
+import { randomBytes } from 'node:crypto'
 import { legacyTheme } from '@averra/schema'
 import { defaultTheme } from '@averra/tokens'
 import { eq, sql } from 'drizzle-orm'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
+import { aesGcmSecretBox, KEY_BYTES } from '../crypto/aes-gcm'
 import { createDb, type Db } from '../db/client'
 import { migrateDb } from '../db/migrate'
 import { mailOutbox, sites } from '../db/schema'
@@ -378,8 +380,16 @@ describe('сбои сервера и базы', () => {
 
       // Сервер спросили один раз, а не по разу на каждое письмо пачки
       expect(logins).toBe(1)
-      expect(result).toMatchObject({ claimed: 3, retry: 1, serverDown: true })
-      expect(await rowOf(ids[0] as string)).toMatchObject({ status: 'pending', attempts: 1 })
+      expect(result).toMatchObject({ claimed: 3, retry: 0, failed: 0, serverDown: true })
+      // Письмо, на котором сломалось, попытку не потратило, но отложено на минуту: если рвёт
+      // соединение именно оно, остальные уйдут раньше
+      expect(await rowOf(ids[0] as string)).toMatchObject({
+        status: 'pending',
+        attempts: 0,
+        nextAttemptAt: after(retryDelayMs(1)),
+        lastAttemptAt: T0,
+      })
+      expect((await rowOf(ids[0] as string)).lastError).toContain('Сервер не принял логин')
       for (const id of ids.slice(1)) {
         expect(await rowOf(id)).toMatchObject({ status: 'pending', attempts: 0, claimId: null })
       }
@@ -456,7 +466,7 @@ describe('сбои сервера и базы', () => {
     const first = await enqueueMail(db, testMail('a@example.ru'), after(-2))
     const second = await enqueueMail(db, testMail('b@example.ru'), after(-1))
     await processOutbox({ db, mailer, ...settings, now: () => T0 })
-    expect(await rowOf(first.id)).toMatchObject({ attempts: 1, lastAttemptAt: T0 })
+    expect(await rowOf(first.id)).toMatchObject({ attempts: 0, lastAttemptAt: T0 })
     // Второе письмо взяли в пачку, но отпустили, не отправляя: попытки не было
     expect(await rowOf(second.id)).toMatchObject({ attempts: 0, lastAttemptAt: null })
     const listed = await outboxRepo(db).list({ now: T0 })
@@ -465,8 +475,22 @@ describe('сбои сервера и базы', () => {
     // Следующий проход: теперь первым идёт второе письмо, а первое отпущено — его настоящая
     // попытка (T0) остаётся последней
     await processOutbox({ db, mailer, ...settings, now: () => after(2 * MINUTE) })
-    expect(await rowOf(second.id)).toMatchObject({ attempts: 1, lastAttemptAt: after(2 * MINUTE) })
-    expect(await rowOf(first.id)).toMatchObject({ attempts: 1, lastAttemptAt: T0 })
+    expect(await rowOf(second.id)).toMatchObject({ attempts: 0, lastAttemptAt: after(2 * MINUTE) })
+    expect(await rowOf(first.id)).toMatchObject({ attempts: 0, lastAttemptAt: T0 })
+  })
+
+  it('долгий сбой сервера не сжигает письма: попыток больше, чем maxAttempts, а письмо ждёт', async () => {
+    const mailer = memoryMailer({
+      beforeSend: () => {
+        throw new MailSendError('Не удалось найти сервер smtp.example.ru', false, 'dns')
+      },
+    })
+    const mail = await enqueueMail(db, testMail('a@example.ru'), T0)
+    for (let pass = 0; pass < settings.maxAttempts + 3; pass++) {
+      await processOutbox({ db, mailer, ...settings, now: () => after(pass * 10 * MINUTE) })
+    }
+    expect(await rowOf(mail.id)).toMatchObject({ status: 'pending', attempts: 0 })
+    expect((await rowOf(mail.id)).data).not.toBeNull()
   })
 
   it('сбой письма (не сервера) — остальные письма пачки уходят', async () => {
@@ -625,6 +649,106 @@ describe('письма с одноразовой ссылкой', () => {
 
     expect(mailer.sent.map((mail) => mail.to)).toEqual(['first@example.ru'])
     expect(await rowOf(id)).toMatchObject({ status: 'failed', data: null })
+  })
+})
+
+describe('секрет письма в очереди зашифрован', () => {
+  const settings = { maxAttempts: 3, retentionDays: 30 }
+  const box = aesGcmSecretBox(randomBytes(KEY_BYTES))
+  const reset = (to = 'anna@example.ru') => ({
+    template: 'password-reset' as const,
+    data: {
+      name: 'Анна',
+      url: 'https://admin.example.ru/reset-password#token=SeCrEtToKeN',
+      expiresInMinutes: 60,
+    },
+    to,
+    secretBox: box,
+  })
+
+  it('ссылка сброса лежит зашифрованной, а уходит открытой', async () => {
+    const { id } = await enqueueMail(db, reset(), T0)
+    const row = await rowOf(id)
+    expect(JSON.stringify(row)).not.toContain('SeCrEtToKeN')
+    expect(row.data).toMatchObject({ name: 'Анна', url: expect.stringMatching(/^v1\./) })
+
+    const mailer = memoryMailer()
+    const result = await processOutbox({ db, mailer, secretBox: box, ...settings, now: () => T0 })
+    expect(result).toMatchObject({ sent: 1, failed: 0 })
+    expect(mailer.sent[0]?.text).toContain(
+      'https://admin.example.ru/reset-password#token=SeCrEtToKeN',
+    )
+    expect(await rowOf(id)).toMatchObject({ status: 'sent', data: null })
+  })
+
+  it('приглашение — тоже; письма без секрета не шифруются', async () => {
+    const invite = await enqueueMail(
+      db,
+      {
+        template: 'invitation',
+        data: {
+          inviterName: 'Анна',
+          siteName: 'Ремонт',
+          role: 'editor',
+          url: 'https://admin.example.ru/invite#token=InViTeToKeN',
+          expiresInDays: 7,
+        },
+        to: 'boris@example.ru',
+        secretBox: box,
+      },
+      T0,
+    )
+    expect(JSON.stringify(await rowOf(invite.id))).not.toContain('InViTeToKeN')
+    const plain = await enqueueMail(db, { ...testMail(), secretBox: box }, T0)
+    // Без секретных полей данные лежат как есть (схема шаблона лишь дописывает значения по умолчанию)
+    expect((await rowOf(plain.id)).data).toMatchObject(testMail().data)
+  })
+
+  it('запись из одного письма не открывается в другом', async () => {
+    const first = await enqueueMail(db, reset('a@example.ru'), T0)
+    const second = await enqueueMail(db, reset('b@example.ru'), after(1))
+    const [stolen] = await db
+      .select({ data: mailOutbox.data })
+      .from(mailOutbox)
+      .where(eq(mailOutbox.id, first.id))
+    await db.update(mailOutbox).set({ data: stolen?.data }).where(eq(mailOutbox.id, second.id))
+    await db.delete(mailOutbox).where(eq(mailOutbox.id, first.id))
+
+    const mailer = memoryMailer()
+    // «Сейчас» — после обоих писем: второе поставлено на миллисекунду позже первого
+    const result = await processOutbox({
+      db,
+      mailer,
+      secretBox: box,
+      ...settings,
+      now: () => after(MINUTE),
+    })
+    expect(result).toMatchObject({ sent: 0, failed: 1 })
+    expect(mailer.sent).toHaveLength(0)
+    expect(await rowOf(second.id)).toMatchObject({ status: 'failed', data: null })
+  })
+
+  it('ключ сменился или его нет — письмо не уходит, причина понятна, секрет стёрт', async () => {
+    const { id } = await enqueueMail(db, reset(), T0)
+    const mailer = memoryMailer()
+    const other = aesGcmSecretBox(randomBytes(KEY_BYTES))
+    await processOutbox({ db, mailer, secretBox: other, ...settings, now: () => T0 })
+    expect(mailer.sent).toHaveLength(0)
+    expect(await rowOf(id)).toMatchObject({ status: 'failed', data: null })
+    expect((await rowOf(id)).lastError).toContain('MAIL_ENCRYPTION_KEY сменился')
+
+    const missing = await enqueueMail(db, reset('b@example.ru'), after(1))
+    await processOutbox({ db, mailer, ...settings, now: () => after(2) })
+    expect(mailer.sent).toHaveLength(0)
+    expect((await rowOf(missing.id)).lastError).toContain('без MAIL_ENCRYPTION_KEY')
+  })
+
+  it('письмо, которое легло открытым (до обновления или без ключа), уходит как раньше', async () => {
+    const { id } = await enqueueMail(db, { ...reset(), secretBox: undefined }, T0)
+    expect((await rowOf(id)).data).toMatchObject({ url: reset().data.url })
+    const mailer = memoryMailer()
+    await processOutbox({ db, mailer, secretBox: box, ...settings, now: () => T0 })
+    expect(mailer.sent[0]?.text).toContain(reset().data.url)
   })
 })
 

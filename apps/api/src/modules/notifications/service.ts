@@ -12,6 +12,7 @@ import { notificationRecipients, sites } from '../../db/schema'
 import type { DbOrTx } from '../../mail/outbox'
 import { toMailLine } from '../../mail/templates/line'
 import { type ChannelCheckResult, channelSecretContext } from '../../notifications/channel'
+import { dropPendingLeadMail } from '../../notifications/channels/email'
 import { telegramConnectionOf, telegramSettingsOf } from '../../notifications/channels/telegram'
 import type { NotificationDeps } from '../../notifications/deps'
 import { type NotifyDeps, notifyTargets, ownerTargets } from '../../notifications/notify'
@@ -171,9 +172,12 @@ export function replaceLeadEmails(
   })
 }
 
-/** Удалить адреса почты аудитории, которых нет в списке */
+/**
+ * Удалить адреса почты аудитории, которых нет в списке. Неотправленные письма о заявках удалённым
+ * адресам удаляются вместе с ними: иначе после сбоя SMTP они ушли бы бывшему получателю
+ */
 async function removeEmailsExcept(tx: DbOrTx, siteId: AudienceSite, keep: string[]) {
-  await tx
+  const removed = await tx
     .delete(notificationRecipients)
     .where(
       and(
@@ -184,6 +188,9 @@ async function removeEmailsExcept(tx: DbOrTx, siteId: AudienceSite, keep: string
         ...(keep.length > 0 ? [notInArray(notificationRecipients.address, keep)] : []),
       ),
     )
+    .returning({ address: notificationRecipients.address })
+  if (siteId === null) return
+  for (const { address } of removed) await dropPendingLeadMail(tx, { address, siteId })
 }
 
 /** Служебные адреса почты с событиями: заменить списком */
@@ -235,6 +242,10 @@ export async function removeRecipient(
     if (!row) return false
     await dropPendingFor(tx, row.id)
     await repo.removeRecipient(tx, row.id)
+    // Почта канала ложится сразу в очередь писем, мимо notification_outbox: чистим и её
+    if (row.channel === 'email' && siteId !== null) {
+      await dropPendingLeadMail(tx, { address: row.address, siteId })
+    }
     return true
   }
   if (siteId === null) return db.transaction(remove)

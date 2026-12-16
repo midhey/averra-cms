@@ -22,6 +22,8 @@ import {
   mailOutbox,
   sites,
 } from '../../db/schema'
+import { dailyMailLimits } from '../../mail/daily-limits'
+import { mailboxKey } from '../../mail/mailbox-key'
 import { memoryMailer } from '../../mail/memory-mailer'
 import { createTestApi, sendQueue, type TestApi, testOrigins } from '../../testing'
 import { INVITES_PER_ADDRESS, INVITES_PER_INVITER } from '../invitations/routes'
@@ -365,6 +367,79 @@ describe('Вход и данные ученика', () => {
     ).toBe(429)
   })
 
+  /** Письма, которые уже ушли с почты сайта за сутки: по ним считаются суточные пределы */
+  const fillOutbox = (
+    template: string,
+    count: number,
+    to = (i: number) => `sent-${i}@example.test`,
+  ) =>
+    api.db.insert(mailOutbox).values(
+      Array.from({ length: count }, (_, i) => ({
+        template,
+        recipient: to(i),
+        recipientKey: mailboxKey(to(i)),
+        siteId: api.demoSiteId,
+        status: 'failed' as const,
+      })),
+    )
+
+  it('суточные пределы кодов — по очереди писем: на ящик и на весь сайт, с записью в журнал', async () => {
+    // Свой API с журналом: предел сайта пишет туда строку, чтобы студия заметила
+    await api.close()
+    const logged: string[] = []
+    api = await createTestApi({ learnEnabled: true, mail, log: (line) => logged.push(line) })
+
+    // Счёт в базе, а не в памяти: коды, ушедшие до перезапуска API, тоже в нём
+    await fillOutbox('learn-login', dailyMailLimits.loginCodesPerMailbox.max, () => email)
+    const mailbox = await request('/auth/request', 'POST', { email })
+    expect(mailbox.status).toBe(429)
+    expect(Number(mailbox.headers.get('Retry-After'))).toBeGreaterThan(0)
+    expect(await mailbox.json()).toMatchObject({
+      error: { code: 'rate_limited', message: expect.stringContaining('На этот адрес') },
+    })
+    expect((await request('/auth/request', 'POST', { email: other })).status).toBe(200)
+
+    await fillOutbox('learn-login', dailyMailLimits.loginCodes.max)
+    const site = await request('/auth/request', 'POST', { email: 'third@example.test' })
+    expect(site.status).toBe(429)
+    expect(await site.json()).toMatchObject({
+      error: { code: 'rate_limited', message: expect.stringContaining('временно недоступен') },
+    })
+    expect(await request('/auth/request', 'POST', { email: 'fourth@example.test' })).toMatchObject({
+      status: 429,
+    })
+    // Строка в журнале — одна, а не на каждый отказ
+    expect(logged.filter((line) => line.includes('суточный предел кодов входа'))).toHaveLength(1)
+  })
+
+  it('приглашения учеников: лимит на адрес и общий с участниками суточный предел', async () => {
+    const owner = await api.loginAs('owner')
+    const invite = (address: string) =>
+      api.app.request(`/api/sites/${api.demoSiteId}/learn/students/invite`, {
+        method: 'POST',
+        headers: { ...owner.headers, 'content-type': 'application/json' },
+        body: JSON.stringify({ email: address }),
+      })
+    for (let i = 0; i < INVITES_PER_ADDRESS.max; i++) {
+      expect((await invite('pupil@example.test')).status).toBe(200)
+    }
+    const limited = await invite('pupil@example.test')
+    expect(limited.status).toBe(429)
+    expect(await limited.json()).toMatchObject({
+      error: { code: 'rate_limited', message: expect.stringContaining('за час') },
+    })
+
+    // Приглашения участников сайта тратят тот же суточный предел
+    await fillOutbox('invitation', dailyMailLimits.invitations.max)
+    const daily = await invite('fresh@example.test')
+    expect(daily.status).toBe(429)
+    expect(await daily.json()).toMatchObject({
+      error: { code: 'rate_limited', message: expect.stringContaining('участникам и ученикам') },
+    })
+    // Предел — на весь файл (одна база): следующие тесты приглашений его не наследуют
+    await api.db.delete(mailOutbox).where(eq(mailOutbox.template, 'invitation'))
+  })
+
   it('отправляет код по опубликованному шаблону сайта', async () => {
     const owner = await api.loginAs('owner')
     const response = await api.app.request(
@@ -512,10 +587,10 @@ describe('Вход и данные ученика', () => {
         body: JSON.stringify({ email: address }),
       })
     // Ящик — по mailboxKey: метка «+» и регистр лимит не обходят
-    const variants = ['pupil@example.test', 'Pupil+1@example.test', 'pupil+2@example.test']
+    const variants = ['learner@example.test', 'Learner+1@example.test', 'learner+2@example.test']
     expect(variants).toHaveLength(INVITES_PER_ADDRESS.max)
     for (const address of variants) expect((await invite(address)).status).toBe(200)
-    const tooMany = await invite('pupil+3@example.test')
+    const tooMany = await invite('learner+3@example.test')
     expect(tooMany.status).toBe(429)
     expect(await tooMany.json()).toMatchObject({
       error: {
@@ -524,12 +599,12 @@ describe('Вход и данные ученика', () => {
       },
     })
     await sendQueue(api)
-    expect(mail.sent.filter((letter) => /pupil/i.test(letter.to))).toHaveLength(variants.length)
+    expect(mail.sent.filter((letter) => /learner/i.test(letter.to))).toHaveLength(variants.length)
 
     // Лимит на приглашающего: отказ по ящику тоже тратит попытку (их уже variants.length + 1).
     // Другой участник этим лимитом не задет
     for (let i = variants.length + 1; i < INVITES_PER_INVITER.max; i++) {
-      expect((await invite(`pupil-${i}@example.test`)).status).toBe(200)
+      expect((await invite(`learner-${i}@example.test`)).status).toBe(200)
     }
     const flood = await invite('one-more@example.test')
     expect(flood.status).toBe(429)

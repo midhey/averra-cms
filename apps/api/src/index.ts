@@ -121,6 +121,7 @@ const learnAuth =
         loginUrl: config.learnLoginUrl,
         secure: config.learnLoginUrl.startsWith('https:'),
         secret: await deriveLearnSecret(config.AUTH_SECRET),
+        secretBox: mail.secretBox,
       })
     : undefined
 // Закрытые приглашения (в них адрес человека) живут столько же, сколько письма, а заявки —
@@ -128,6 +129,8 @@ const learnAuth =
 const mailWorker = startMailWorker({
   db,
   mailer: mail.mailer,
+  // Секреты писем в очереди (ссылки, коды) зашифрованы этим ключом: открываются перед отправкой
+  secretBox: mail.secretBox,
   ...mailSettings,
   log: console.log,
   cleanupAlso: [
@@ -171,6 +174,8 @@ const auth = createAuth({
   adminUrl: config.ADMIN_URL,
   secureCookies: config.secureCookies,
   onMailQueued: () => mailWorker.wake(),
+  // Ссылка сброса лежит в очереди зашифрованной, пока письмо ждёт
+  secretBox: mail.secretBox,
 })
 
 if (config.devSeed) {

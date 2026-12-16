@@ -30,7 +30,7 @@ export const learnLoginTemplate = defineMailTemplate({
   },
   schema: z.strictObject({ code: LearnOtpCode, siteName: MailLine(80) }),
   example: { code: '123456', siteName: 'Курсы английского' },
-  secret: { lifetimeMs: () => learnOtpMinutes * 60_000 },
+  secret: { lifetimeMs: () => learnOtpMinutes * 60_000, sealed: ['code'] },
   render({ code, siteName }, ui) {
     const intro = `Введите этот код для входа в кабинет ученика на сайте «${siteName}».`
     const note = `Код действует ${expires}. Если вы не запрашивали код, проигнорируйте письмо.`
