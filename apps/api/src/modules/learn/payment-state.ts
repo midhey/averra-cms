@@ -50,6 +50,75 @@ async function record(tx: Tx, payment: Payment, patch: Partial<Payment>) {
   return row
 }
 
+async function saleMailData(tx: Tx, payment: Payment, term: string) {
+  const [site] = await tx
+    .select({ name: sites.name })
+    .from(sites)
+    .where(eq(sites.id, payment.siteId))
+  return {
+    siteName: toMailLine(site?.name ?? '', 80, 'Кабинет ученика'),
+    product: toMailLine(payment.title, 128, 'Доступ к курсу'),
+    amount: formatLearnPrice(payment.priceKopecks),
+    term,
+  }
+}
+
+/** Владельцы установки и администраторы сайта: им уходят письма о продажах */
+async function sellerMail(
+  tx: Tx,
+  effects: PaymentEffects,
+  payment: Payment,
+  now: Date,
+  mail: { template: 'learn-sale' | 'learn-sale-no-access'; term: string },
+) {
+  const { siteId } = payment
+  const data = await saleMailData(tx, payment, mail.term)
+  const owners = await ownerTargets(tx)
+  const admins = await tx
+    .select({ email: users.email })
+    .from(siteMembers)
+    .innerJoin(users, eq(users.id, siteMembers.userId))
+    .where(and(eq(siteMembers.siteId, siteId), eq(siteMembers.role, 'client')))
+  const url = effects.adminUrl
+    ? new URL(`/sales?paymentId=${payment.id}`, effects.adminUrl).href
+    : payment.returnUrl
+  for (const to of new Set([
+    ...owners.map(({ address }) => address),
+    ...admins.map(({ email }) => email),
+  ])) {
+    await enqueueMail(tx, { template: mail.template, siteId, to, data: { ...data, url } }, now)
+  }
+}
+
+/** Почему оплата осталась без доступа: строка письма владельцу, до 100 символов */
+export const noAccessReasons = {
+  student: 'Ученик удалил аккаунт во время оплаты, оформляем автоматический возврат.',
+  rejected: 'Автоматический возврат отклонён: верните оплату вручную в «Продажах».',
+} as const
+
+/**
+ * Автовозврат кабинет резервирует в той же транзакции, что подтверждает оплату, поэтому время
+ * запроса совпадает со временем оплаты. Возврат, начатый владельцем позже, сюда не подходит.
+ */
+export const automaticRefund = (payment: Payment) =>
+  !payment.accessId &&
+  payment.paidAt !== null &&
+  payment.refundRequestedAt?.getTime() === payment.paidAt.getTime()
+
+/** Письмо владельцу об оплате без доступа — в транзакции, которая это зафиксировала */
+export function queueNoAccessMail(
+  tx: Tx,
+  effects: PaymentEffects,
+  payment: Payment,
+  now: Date,
+  reason: keyof typeof noAccessReasons,
+) {
+  return sellerMail(tx, effects, payment, now, {
+    template: 'learn-sale-no-access',
+    term: noAccessReasons[reason],
+  })
+}
+
 async function queuePaymentMail(
   tx: Tx,
   effects: PaymentEffects,
@@ -58,7 +127,6 @@ async function queuePaymentMail(
   access?: { expiresAt: Date | null },
 ) {
   const { siteId, studentId } = payment
-  const [site] = await tx.select({ name: sites.name }).from(sites).where(eq(sites.id, siteId))
   const [student] = studentId
     ? await tx
         .select({ email: learnStudents.email })
@@ -74,12 +142,7 @@ async function queuePaymentMail(
         ) // «2027 г.» уже с точкой
       : 'Доступ открыт бессрочно.'
     : 'Срок доступа можно проверить в кабинете.'
-  const data = {
-    siteName: toMailLine(site?.name ?? '', 80, 'Кабинет ученика'),
-    product: toMailLine(payment.title, 128, 'Доступ к курсу'),
-    amount: formatLearnPrice(payment.priceKopecks),
-    term,
-  }
+  const data = await saleMailData(tx, payment, term)
   if (student)
     await enqueueMail(
       tx,
@@ -91,22 +154,7 @@ async function queuePaymentMail(
       },
       now,
     )
-  if (!sale) return
-  const owners = await ownerTargets(tx)
-  const admins = await tx
-    .select({ email: users.email })
-    .from(siteMembers)
-    .innerJoin(users, eq(users.id, siteMembers.userId))
-    .where(and(eq(siteMembers.siteId, siteId), eq(siteMembers.role, 'client')))
-  const url = effects.adminUrl
-    ? new URL(`/sales?paymentId=${payment.id}`, effects.adminUrl).href
-    : payment.returnUrl
-  for (const to of new Set([
-    ...owners.map(({ address }) => address),
-    ...admins.map(({ email }) => email),
-  ])) {
-    await enqueueMail(tx, { template: 'learn-sale', siteId, to, data: { ...data, url } }, now)
-  }
+  if (sale) await sellerMail(tx, effects, payment, now, { template: 'learn-sale', term })
 }
 
 export function paymentState(db: Db, effects: PaymentEffects, provider: string) {
@@ -132,12 +180,15 @@ export function paymentState(db: Db, effects: PaymentEffects, provider: string) 
       if (remote && payment.status === 'pending') {
         const grant =
           remote.status === 'succeeded' ? await grantPaymentAccess(tx, payment, now) : undefined
-        // Материал закрыт: письмо об открытом доступе не шлём, ученику придёт письмо о возврате.
-        // Возврат резервируем в той же транзакции, чтобы его довёл любой следующий повтор.
-        const closed = grant === 'closed'
-        const access = closed ? undefined : grant
-        if (closed)
+        // Материал закрыт или ученика уже нет: письмо об открытом доступе не шлём, ученику придёт
+        // письмо о возврате. Возврат резервируем в той же транзакции, чтобы его довёл любой
+        // следующий повтор.
+        const closed = grant === 'closed' || grant === 'no_student'
+        const access = grant === 'closed' || grant === 'no_student' ? undefined : grant
+        if (grant === 'closed')
           effects.log('Продажи курсов: материал закрыли во время оплаты, оформляем возврат')
+        if (grant === 'no_student')
+          effects.log('Продажи курсов: ученик удалил аккаунт во время оплаты, оформляем возврат')
         payment = await record(tx, payment, {
           providerPaymentId: remote.id,
           status: remote.status,
@@ -162,10 +213,22 @@ export function paymentState(db: Db, effects: PaymentEffects, provider: string) 
           await queuePaymentMail(tx, effects, payment, now, access)
           mailQueued = true
         }
+        // Удалённому ученику письмо о возврате не придёт, а продажа без него выглядела бы
+        // обычной: владелец мог бы выбить чек. Сообщаем ему сразу
+        if (grant === 'no_student') {
+          await queueNoAccessMail(tx, effects, payment, now, 'student')
+          mailQueued = true
+        }
       }
 
       if (refund && payment.status === 'succeeded') {
         const complete = refund.status === 'succeeded'
+        // Провайдер отменил автовозврат: деньги у магазина, доступа нет, кабинет возврат больше не
+        // повторит. Пишем владельцу один раз — на переходе из ожидания в отказ
+        const rejected =
+          refund.status === 'canceled' &&
+          payment.refundStatus === 'pending' &&
+          automaticRefund(payment)
         payment = await record(tx, payment, {
           providerRefundId: refund.id,
           refundStatus: refund.status === 'succeeded' ? null : refund.status,
@@ -174,6 +237,11 @@ export function paymentState(db: Db, effects: PaymentEffects, provider: string) 
         if (complete) {
           await rollbackPaymentAccess(tx, payment)
           await queuePaymentMail(tx, effects, payment, now)
+          mailQueued = true
+        }
+        if (rejected) {
+          effects.log('Продажи курсов: автоматический возврат отменён, владельцу ушло письмо')
+          await queueNoAccessMail(tx, effects, payment, now, 'rejected')
           mailQueued = true
         }
       }

@@ -13,6 +13,7 @@ import {
   type PaymentEffects,
   paymentAmount,
   paymentState,
+  queueNoAccessMail,
 } from './payment-state'
 import { salesOfferUrl, salesSettings, sellableProduct } from './products-repo'
 
@@ -177,7 +178,7 @@ export function learnPaymentsService(db: Db, provider: PaymentProvider, effects:
   async function refundClosedSale(payment: Payment) {
     if (payment.status !== 'succeeded' || payment.accessId || payment.refundStatus !== 'pending')
       return payment
-    const result = await refund(payment.siteId, payment.id)
+    const result = await refund(payment.siteId, payment.id, 'request', true)
     return result.kind === 'ready' ? result.payment : payment
   }
 
@@ -273,9 +274,15 @@ export function learnPaymentsService(db: Db, provider: PaymentProvider, effects:
 
   /**
    * Полный возврат. `check` только уточняет уже начатый возврат: устаревшая вкладка админки не
-   * должна создать новый, если провайдер отклонил прошлый.
+   * должна создать новый, если провайдер отклонил прошлый. `automatic` — возврат оплаты без
+   * доступа, который начал сам кабинет: об отказе провайдера владельцу уходит письмо.
    */
-  async function refund(siteId: string, id: string, mode: 'request' | 'check' = 'request') {
+  async function refund(
+    siteId: string,
+    id: string,
+    mode: 'request' | 'check' = 'request',
+    automatic = false,
+  ) {
     const [row] = await db.select().from(learnPayments).where(saleIs(siteId, id))
     if (!row) return { kind: 'missing' } as const
     if (row.status === 'refunded') return { kind: 'ready', payment: row } as const
@@ -328,17 +335,29 @@ export function learnPaymentsService(db: Db, provider: PaymentProvider, effects:
       return { kind: 'ready', payment } as const
     } catch (error) {
       if (error instanceof PaymentProviderError && error.kind === 'rejected' && !providerRefundId) {
-        await db
-          .update(learnPayments)
-          .set({ refundStatus: 'canceled' })
-          .where(
-            and(
-              saleIs(siteId, id),
-              eq(learnPayments.status, 'succeeded'),
-              eq(learnPayments.refundId, refundId),
-              isNull(learnPayments.providerRefundId),
-            ),
-          )
+        const notified = await db.transaction(async (tx) => {
+          const [canceled] = await tx
+            .update(learnPayments)
+            .set({ refundStatus: 'canceled' })
+            .where(
+              and(
+                saleIs(siteId, id),
+                eq(learnPayments.status, 'succeeded'),
+                eq(learnPayments.refundId, refundId),
+                isNull(learnPayments.providerRefundId),
+              ),
+            )
+            .returning()
+          // Деньги у магазина, доступа у ученика нет, повторять возврат кабинет не будет: без
+          // письма владелец узнал бы об этом, только заметив карточку в «Продажах»
+          if (!automatic || !canceled || canceled.accessId) return false
+          await queueNoAccessMail(tx, effects, canceled, new Date(), 'rejected')
+          return true
+        })
+        if (notified) {
+          effects.log('Продажи курсов: автоматический возврат отклонён, владельцу ушло письмо')
+          effects.wake()
+        }
       }
       throw error
     }

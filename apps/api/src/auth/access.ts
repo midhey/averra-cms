@@ -92,7 +92,9 @@ const permissions = {
   // их меняет администратор сайта. Публикация пересобирает весь сайт; редактору (контент) — нет
   'header.edit': ['owner', 'client'],
   'header.draft': ['owner', 'client'],
-  'learn.read': ['owner', 'client', 'editor'],
+  // История курсов: просмотр версий и возврат урока в черновик. Возврат курса и юнита меняет и
+  // доступ, поэтому он под learn.manage
+  'learn.history': ['owner', 'client', 'editor'],
   'learn.edit': ['owner', 'client', 'editor'],
   'learn.manage': ['owner', 'client'],
   'learn.audio.status': ['owner', 'client'],
@@ -176,7 +178,7 @@ export const LEARN_AUDIO_TOKEN_MESSAGE =
 
 /** Публикация, снятие с сайта и история меняют весь сайт: их решает человек в админке */
 export const tokenDenied: Partial<Record<Permission, string>> = {
-  'learn.read': 'Курсы в админке доступны участникам сайта по входу',
+  'learn.history': 'Историю курсов смотрит и возвращает человек в админке',
   'learn.manage': 'Настройки обучения и порядок уроков меняют в админке',
   'learn.publish': 'Курсы и юниты публикует человек в админке',
   'learn.lesson.publish': 'Уроки и статьи справочника публикует человек в админке',
@@ -252,7 +254,7 @@ export const forbiddenMessages: Record<Permission, string> = {
   'preview.share': 'Делиться черновиками могут владелец и администратор сайта',
   'site.read': 'Нет доступа к сайту',
   'page.edit': 'Править страницы этого сайта нельзя',
-  'learn.read': 'Нет доступа к курсам этого сайта',
+  'learn.history': 'История курсов доступна участникам сайта',
   'learn.edit': 'Править курсы этого сайта нельзя',
   'learn.manage': 'Настройки обучения и порядок уроков меняют владелец и администратор сайта',
   'learn.audio.status': 'Озвучка доступна владельцу и администратору сайта',

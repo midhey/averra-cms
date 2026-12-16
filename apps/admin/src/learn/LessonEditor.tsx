@@ -97,7 +97,12 @@ type EditorProps = {
   /** Опубликовать черновик ревизии revision — того, что видел человек */
   publish: (revision: number) => Promise<void>
   refresh: () => Promise<void>
-  history?: (onRestored: () => void, disabled: boolean) => ReactNode
+  /** revision — ревизия черновика, поверх которого возвращают версию из истории */
+  history?: (
+    onRestored: (revision?: number) => void,
+    disabled: boolean,
+    revision: () => number,
+  ) => ReactNode
 }
 
 export function LessonEditor(props: EditorProps) {
@@ -385,13 +390,20 @@ export function LessonEditor(props: EditorProps) {
               </>
             }
           >
-            {props.history?.(() => {
-              setEdits(undefined)
-              setSelected(undefined)
-              setServerIssues([])
-              setSaved(new Date())
-              draft.notify({ tone: 'success', text: 'Версия возвращена в черновик.' })
-            }, busy)}
+            {props.history?.(
+              (restored) => {
+                // Правки сброшены, и черновик на сервере уже новой ревизии: следующее сохранение
+                // должно идти поверх неё, не дожидаясь обновления урока
+                if (restored !== undefined) revision.current = restored
+                setEdits(undefined)
+                setSelected(undefined)
+                setServerIssues([])
+                setSaved(new Date())
+                draft.notify({ tone: 'success', text: 'Версия возвращена в черновик.' })
+              },
+              busy,
+              () => revision.current,
+            )}
           </DraftActionBar>
         </div>
       </header>
@@ -613,7 +625,8 @@ export function LessonEditorScreen({ slug, id }: { slug: string; id: string }) {
               }
             />
           ) : (
-            <LearnAccessLabel access={access === 'inherit' ? unitAccess : access} />
+            // Редактор доступ не меняет: ему важно, как урок открыт сейчас, а не черновик владельца
+            <LearnAccessLabel access={lesson.effectiveAccess} />
           )
         }
         revision={lesson.draftRevision}
@@ -625,7 +638,7 @@ export function LessonEditorScreen({ slug, id }: { slug: string; id: string }) {
         }}
         publish={(revision) => learnWrite(lessonApi.publish.$post({ param, json: { revision } }))}
         refresh={refresh}
-        history={(onRestored, disabled) => (
+        history={(onRestored, disabled, draftRevision) => (
           <>
             <Button icon="history" disabled={disabled} onClick={() => setHistory(true)}>
               История
@@ -637,6 +650,7 @@ export function LessonEditorScreen({ slug, id }: { slug: string; id: string }) {
                 target={{ type: 'lesson', id }}
                 theme={site.theme}
                 canRestore
+                draftRevision={draftRevision}
                 onClose={() => setHistory(false)}
                 onRestored={onRestored}
               />

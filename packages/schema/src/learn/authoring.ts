@@ -36,6 +36,8 @@ export const LearnLessonSave = LearnLessonDraft.safeExtend({
 })
 /** Публикация урока: ревизия черновика, который видел человек. Тело можно не присылать */
 export const LearnLessonPublish = z.object({ revision: LearnDraftRevision.optional() })
+/** Возврат версии урока в черновик: ревизия черновика, поверх которого возвращают */
+export const LearnLessonRestore = LearnLessonPublish
 export const LearnLessonAccess = z.enum([...LearnAccess.options, 'inherit'])
 export type LearnLessonAccess = z.infer<typeof LearnLessonAccess>
 export const LearnLessonAccessDraft = z.object({ access: LearnLessonAccess })

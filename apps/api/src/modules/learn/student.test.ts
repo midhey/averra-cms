@@ -9,7 +9,7 @@ import {
   learnRegistrationConsent,
   Uuid,
 } from '@averra/schema'
-import { eq } from 'drizzle-orm'
+import { eq, sql } from 'drizzle-orm'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import {
   learnAccess,
@@ -17,8 +17,11 @@ import {
   learnInvitations,
   learnModuleAccess,
   learnSessions,
+  learnStats,
   learnStudents,
+  learnSyncBatches,
   learnVerifications,
+  learnVocab,
   mailOutbox,
   sites,
 } from '../../db/schema'
@@ -29,7 +32,12 @@ import { createTestApi, sendQueue, type TestApi, testOrigins } from '../../testi
 import { INVITES_PER_ADDRESS, INVITES_PER_INVITER } from '../invitations/routes'
 import { sitesRepo } from '../sites/repo'
 import { importLearnCourses } from './import'
-import { learnProgressRepo } from './progress-repo'
+import {
+  learnProgressRepo,
+  learnStatsLimits,
+  learnSyncReceipts,
+  learnVocabLimits,
+} from './progress-repo'
 import { learnRequestCodeLimits, learnVerifyCodeLimits } from './student-routes'
 
 const root = '/api/learn/app'
@@ -592,6 +600,155 @@ describe('Вход и данные ученика', () => {
       .where(eq(learnAttempts.studentId, id))
     await learnProgressRepo(api.db, 180).cleanup(new Date())
     expect(await api.db.select().from(learnAttempts)).toEqual([])
+  })
+
+  it('ограничивает словарь, статистику и отметки пакетов ученика, не отклоняя пакет', async () => {
+    await importLearnCourses(api.db, api.demoSiteId, [course])
+    const { id } = await login()
+    const repo = learnProgressRepo(api.db, 180, { cards: 2, key: 10, card: 400 })
+    const card = (word: string, example?: string) => ({
+      word,
+      translation: 'перевод',
+      ...(example === undefined ? {} : { example }),
+      ef: 2.5,
+      interval: 1,
+      reps: 1,
+      lapses: 0,
+      due: '2026-01-06',
+      addedAt: '2026-01-05',
+    })
+    const change = (key: string, updatedAt: string, example?: string) => ({
+      key,
+      updatedAt,
+      card: card(key, example),
+    })
+    const sync = (batch: Omit<LearnSyncBatch, 'id'>) =>
+      repo.sync(api.demoSiteId, id, LearnSyncBatch.parse({ id: crypto.randomUUID(), ...batch }))
+    const words = async () =>
+      new Map(
+        (
+          await api.db
+            .select({ key: learnVocab.key, card: learnVocab.card })
+            .from(learnVocab)
+            .where(eq(learnVocab.studentId, id))
+        ).map(({ key, card }) => [key, card]),
+      )
+    const early = '2026-01-05T12:00:00.000Z'
+    const later = '2026-01-06T12:00:00.000Z'
+
+    // Длинный ключ и слишком большая карточка пропущены, третий новый ключ не влез — пакет принят
+    expect(
+      await sync({
+        vocab: [
+          change('one', early),
+          change('k'.repeat(11), early),
+          change('big', early, 'x'.repeat(500)),
+          change('two', early),
+          change('three', early),
+        ],
+        stats: { xp: 5 },
+      }),
+    ).toBe(true)
+    expect([...(await words()).keys()].sort()).toEqual(['one', 'two'])
+
+    // Словарь полон: прежний ключ обновляется и удаляется, новый — нет
+    expect(
+      await sync({
+        vocab: [change('one', later, 'Обновлено'), { key: 'two', updatedAt: later, card: null }],
+      }),
+    ).toBe(true)
+    expect(await sync({ vocab: [change('four', later)] })).toBe(true)
+    const stored = await words()
+    expect([...stored.keys()].sort()).toEqual(['one', 'two'])
+    expect(stored.get('one')).toMatchObject({ example: 'Обновлено' })
+    expect(stored.get('two')).toBeNull()
+
+    // Слишком большая последняя правка пропущена целиком, а не уступает место старой из пакета
+    expect(
+      await sync({
+        vocab: [
+          change('one', '2026-01-07T12:00:00.000Z', 'x'.repeat(500)),
+          change('one', '2026-01-06T13:00:00.000Z', 'Откат'),
+        ],
+      }),
+    ).toBe(true)
+    expect((await words()).get('one')).toMatchObject({ example: 'Обновлено' })
+
+    // Достижения сверх предела не копятся, прежние остаются
+    expect(await sync({ stats: { achievements: [['first-lesson', '2026-01-05']] } })).toBe(true)
+    for (let part = 0; part < 11; part++) {
+      const achievements = Array.from(
+        { length: 50 },
+        (_, index) => [`junk-${part}-${index}`, '2026-01-06'] as [string, string],
+      )
+      expect(await sync({ stats: { achievements } })).toBe(true)
+    }
+    const [stats] = await api.db.select().from(learnStats).where(eq(learnStats.studentId, id))
+    expect(Object.keys(stats?.stats.achievements ?? {})).toHaveLength(learnStatsLimits.achievements)
+    expect(stats?.stats.achievements['first-lesson']).toBe('2026-01-05')
+
+    // Отметки пакетов: старше срока и сверх числа на ученика удаляются при чистке
+    const receipts = async () =>
+      (await api.db.select().from(learnSyncBatches).where(eq(learnSyncBatches.studentId, id)))
+        .length
+    const now = new Date()
+    await api.db
+      .update(learnSyncBatches)
+      .set({ createdAt: new Date(now.getTime() - (learnSyncReceipts.days + 1) * 86_400_000) })
+      .where(eq(learnSyncBatches.studentId, id))
+    await api.db.execute(sql`
+      insert into ${learnSyncBatches} (student_id, id, created_at)
+      select ${id}::uuid, gen_random_uuid(), now() - make_interval(secs => n)
+      from generate_series(1, ${learnSyncReceipts.perStudent + 5}::int) as n
+    `)
+    await learnProgressRepo(api.db, 180).cleanup(now)
+    expect(await receipts()).toBe(learnSyncReceipts.perStudent)
+  })
+
+  it('обрезает длинные ответы и ограничивает попытки ученика за сутки, не отклоняя пакет', async () => {
+    await importLearnCourses(api.db, api.demoSiteId, [course])
+    const { id } = await login()
+    const repo = learnProgressRepo(api.db, 180, learnVocabLimits, { answer: 20, perDay: 3 })
+    const now = new Date('2026-03-10T12:00:00.000Z')
+    const attempt = (answeredAt: string, answer: string | number[] = 'Ответ') => ({
+      id: crypto.randomUUID(),
+      course: 'english',
+      lesson: 'first',
+      exercise: 'question',
+      answeredAt,
+      answer,
+      correct: false,
+    })
+    const sync = (attempts: ReturnType<typeof attempt>[]) =>
+      repo.sync(
+        api.demoSiteId,
+        id,
+        LearnSyncBatch.parse({ id: crypto.randomUUID(), attempts }),
+        now,
+      )
+    const today = '2026-03-10T08:00:00.000Z'
+    const yesterday = '2026-03-09T08:00:00.000Z'
+
+    expect(
+      await sync([
+        attempt(today, 'я'.repeat(30)),
+        attempt(today, `${'a'.repeat(19)}😀`),
+        attempt(today),
+        attempt(today),
+        attempt(yesterday),
+      ]),
+    ).toBe(true)
+    // День уже полон: попытка за него пропущена, за другой день — сохранена, пакет принят
+    expect(await sync([attempt(today), attempt(yesterday, [1, 2])])).toBe(true)
+    const rows = await api.db.select().from(learnAttempts).where(eq(learnAttempts.studentId, id))
+    const on = (day: string) =>
+      rows.filter(({ answeredAt }) => answeredAt.toISOString().startsWith(day))
+    expect(on('2026-03-10')).toHaveLength(3)
+    expect(on('2026-03-09')).toHaveLength(2)
+    // Обрезка не оставляет половину суррогатной пары: jsonb такую строку не примет
+    expect(rows.map(({ answer }) => answer)).toEqual(
+      expect.arrayContaining(['я'.repeat(20), 'a'.repeat(19), 'Ответ', [1, 2]]),
+    )
   })
 
   it('приглашения учеников — под лимитом на ящик и на того, кто приглашает', async () => {

@@ -765,7 +765,9 @@ export const learnStats = pgTable('learn_stats', {
   nameUpdatedAt: timestamp({ withTimezone: true }),
 })
 
-// Отметка о применённом пакете нужна, пока живёт аккаунт: устройство может долго быть офлайн.
+// Отметка о применённом пакете отсекает повтор, пока устройство может прислать его снова. Срок и
+// число отметок ограничены (learnSyncReceipts в progress-repo.ts): пакет создаётся на каждый ответ,
+// и без чистки таблица растёт, пока жив аккаунт.
 export const learnSyncBatches = pgTable(
   'learn_sync_batches',
   {
@@ -773,6 +775,7 @@ export const learnSyncBatches = pgTable(
       .notNull()
       .references(() => learnStudents.id, { onDelete: 'cascade' }),
     id: uuid().notNull(),
+    createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
   },
   (table) => [primaryKey({ columns: [table.studentId, table.id] })],
 )
