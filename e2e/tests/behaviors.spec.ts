@@ -87,32 +87,41 @@ const signupForm = {
 }
 
 /**
- * Страница-окно /zapis с формой — через админку (панель «SEO» → «Окно»), главная с кнопкой в окно,
- * карточками с появлением и плавным FAQ — через API
+ * Страница-окно /zapis с формой, главная с кнопкой в окно, карточками с появлением и плавным
+ * FAQ. Окно включается через админку (панель «SEO» → «Окно») только там, где это предмет теста
+ * (viaEditor); остальным — тем же содержимым через API, без лишнего прохода по редактору
  */
-async function setUp(page: Page, siteId: string) {
+async function setUp(page: Page, siteId: string, { viaEditor = false } = {}) {
   const pages = sites[':siteId'].pages
   const zapis = { siteId, slug: 'zapis' }
   expect(
     (await pages.$post({ param: { siteId }, json: { slug: 'zapis', title: 'Запись' } })).status,
   ).toBe(201)
-  const content = { blocks: [{ id: 'signup', type: 'form' as const, props: signupForm }] }
-  expect(
-    (await pages[':slug'].$put({ param: zapis, json: { title: 'Запись', content } })).status,
-  ).toBe(200)
-
-  const ed = editor(page)
-  await ed.open('zapis')
-  await page.getByRole('button', { name: /^SEO/ }).click()
-  const panel = page.getByRole('complementary', { name: 'SEO страницы' })
-  await panel.getByRole('switch', { name: 'Открывать страницу окном' }).check()
-  await panel.getByLabel('Заголовок окна').fill('Пробный урок')
-  await panel
-    .getByRole('group', { name: 'Ширина окна' })
-    .getByRole('radio', { name: 'Узкое' })
-    .check()
-  await ed.publishButton.click()
-  await expect(ed.status).toHaveText('Опубликовано. Обнови сайт, чтобы увидеть')
+  const blocks = [{ id: 'signup', type: 'form' as const, props: signupForm }]
+  if (viaEditor) {
+    expect(
+      (await pages[':slug'].$put({ param: zapis, json: { title: 'Запись', content: { blocks } } }))
+        .status,
+    ).toBe(200)
+    const ed = editor(page)
+    await ed.open('zapis')
+    await page.getByRole('button', { name: /^SEO/ }).click()
+    const panel = page.getByRole('complementary', { name: 'SEO страницы' })
+    await panel.getByRole('switch', { name: 'Открывать страницу окном' }).check()
+    await panel.getByLabel('Заголовок окна').fill('Пробный урок')
+    await panel
+      .getByRole('group', { name: 'Ширина окна' })
+      .getByRole('radio', { name: 'Узкое' })
+      .check()
+    await ed.publishButton.click()
+    await expect(ed.status).toHaveText('Опубликовано. Обнови сайт, чтобы увидеть')
+  } else {
+    const content = { blocks, window: { title: 'Пробный урок', width: 'narrow' as const } }
+    expect(
+      (await pages[':slug'].$put({ param: zapis, json: { title: 'Запись', content } })).status,
+    ).toBe(200)
+    expect((await pages[':slug'].publish.$post({ json: {}, param: zapis })).status).toBe(200)
+  }
 
   const main = { siteId, slug: MAIN_PAGE_SLUG }
   const blocks = [
@@ -150,7 +159,7 @@ test('окно с формой: Esc, фон, фокус, отправка с у�
   demoSite,
 }, testInfo) => {
   test.slow()
-  await setUp(page, demoSite.id)
+  await setUp(page, demoSite.id, { viaEditor: true })
 
   for (const width of [1440, 375]) {
     const site = await visitor(browser, width)
