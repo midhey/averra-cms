@@ -214,6 +214,13 @@ describe('авторинг курсов', () => {
       (await request(`${lessonPath}/revisions/${oldLesson.id}/restore`, 'POST', undefined, editor))
         .status,
     ).toBe(200)
+    // Возврат курса и юнита возвращает и доступ, поэтому редактору он закрыт
+    for (const path of [
+      `${unitPath}/revisions/${oldUnit.id}/restore`,
+      `/${slug}/revisions/${oldCourse.id}/restore`,
+    ]) {
+      expect((await request(path, 'POST', undefined, editor)).status).toBe(403)
+    }
     expect((await request(`${unitPath}/revisions/${oldUnit.id}/restore`, 'POST')).status).toBe(200)
     expect((await request(`/${slug}/revisions/${oldCourse.id}/restore`, 'POST')).status).toBe(200)
     expect(await (await request(lessonPath, 'GET', undefined, editor)).json()).toMatchObject({
