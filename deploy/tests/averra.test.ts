@@ -28,6 +28,8 @@ const script = fileURLToPath(new URL('../averra.sh', import.meta.url))
 type Fakes = {
   /** compose pull падает */
   pullFails?: boolean
+  /** Свободно на диске, КБ (df); по умолчанию — с большим запасом */
+  freeKb?: number
   /** pg_dump падает */
   dumpFails?: boolean
   /**
@@ -252,6 +254,13 @@ exec /usr/bin/date "$@"
     '#!/usr/bin/env bash\nprintf \'%s\\n\' "$*" >> "$FAKE_STATE/flock.log"\n[[ -z "$FAKE_LOCKED" ]] || exit 1\n',
   )
   write('sleep', '#!/usr/bin/env bash\nexit 0\n')
+  // df: свободное место задаёт тест (FAKE_FREE_KB), иначе — с запасом, чтобы диск машины не влиял
+  write(
+    'df',
+    `#!/usr/bin/env bash
+printf 'Filesystem 1024-blocks Used Available Capacity Mounted on\\nfake 999999999 0 %s 0%% /\\n' "\${FAKE_FREE_KB:-999999999}"
+`,
+  )
   // setsid есть на любом Linux, в Git Bash его нет: здесь процесс просто уходит в фон
   write('setsid', '#!/usr/bin/env bash\nexec "$@"\n')
   write('systemd-run', FAKE_SYSTEMD_RUN)
@@ -283,6 +292,7 @@ exec /usr/bin/date "$@"
     if (fakes.systemdRunFails) env.FAKE_SYSTEMD_RUN_FAILS = '1'
     if (fakes.noManifest) env.FAKE_NO_MANIFEST = fakes.noManifest
     if (fakes.pullFails) env.FAKE_PULL_FAILS = '1'
+    if (fakes.freeKb !== undefined) env.FAKE_FREE_KB = String(fakes.freeKb)
     if (fakes.imageTags) env.FAKE_IMAGE_TAGS = fakes.imageTags.join(' ')
     if (fakes.dumpFails) env.FAKE_DUMP_FAILS = '1'
     if (fakes.restoreFailsInto) env.FAKE_RESTORE_FAILS_INTO = fakes.restoreFailsInto
@@ -559,6 +569,30 @@ describe('бэкап', () => {
     expect(srv.backups()).toEqual([fresh])
   })
 
+  it('мало места на диске — бэкап не начинается, причина с цифрами в состоянии', () => {
+    const srv = server()
+    // Прошлый бэкап: дамп 100 МБ и медиатека 200 МБ — нужно около 1,2 ГБ
+    mkdirSync(join(srv.dir, 'state'), { recursive: true })
+    writeFileSync(
+      join(srv.dir, 'state', 'backup-last-ok.json'),
+      JSON.stringify({
+        name: '20261201-030000-scheduled',
+        dbBytes: 104857600,
+        mediaBytes: 209715200,
+      }),
+    )
+    const run = srv.run(['backup'], { freeKb: 300 * 1024 })
+    expect(run.status).toBe(1)
+    expect(run.stdout + run.stderr).toContain('свободно 300 МБ, а нужно около')
+    expect(srv.calls().join('\n')).not.toContain('pg_dump')
+    expect(srv.state('backup-last.json')).toMatchObject({
+      ok: false,
+      error: expect.stringContaining('мало места на диске'),
+    })
+    // Места хватает — бэкап идёт
+    expect(srv.run(['backup'], { freeKb: 2 * 1024 * 1024 }).status).toBe(0)
+  })
+
   it('кривой BACKUP_KEEP — отказ до бэкапа, причина видна в состоянии сразу', () => {
     const srv = server({ env: ['BACKUP_KEEP=0'] })
     const run = srv.run(['backup'])
@@ -711,6 +745,21 @@ describe('внешнее хранилище', () => {
     expect(srv.state('backup-last.json')).toMatchObject({ ok: false, remote: 'cleanup-failed' })
   })
 
+  it('бэкапы падают дольше срока — последний удачный остаётся, и в хранилище тоже', () => {
+    const srv = server({ env: [...s3, 'BACKUP_KEEP=3'] })
+    const dir = join(srv.dir, 'backups')
+    const older = `${stampAgo(6)}-scheduled`
+    const lastOk = `${stampAgo(5)}-scheduled`
+    for (const name of [older, lastOk]) mkdirSync(join(dir, name), { recursive: true })
+    const run = srv.run(['backup'], { dumpFails: true, remote: [`${older}/`, `${lastOk}/`] })
+    expect(run.status).toBe(1)
+    // Обе старше срока, но без последней удачной восстанавливаться было бы не из чего
+    expect(srv.backups()).toEqual([lastOk])
+    const calls = srv.calls()
+    expect(calls.some((line) => line.endsWith(` purge averra:${older}`))).toBe(true)
+    expect(calls.some((line) => line.endsWith(` purge averra:${lastOk}`))).toBe(false)
+  })
+
   it('сбой выгрузки — бэкап удачный (локальный проверен), но копия видна как не выгрузившаяся', () => {
     const srv = server({ env: s3 })
     const run = srv.run(['backup'], { rcloneFails: true })
@@ -732,6 +781,8 @@ describe('обновление', () => {
       'docker compose pull api caddy',
       'docker run --rm --entrypoint cat ghcr.io/midhey/averra-api:0.7.0 /app/deploy/compose.yaml',
       'docker run --rm --entrypoint cat ghcr.io/midhey/averra-api:0.7.0 /app/deploy/averra.sh',
+      // Остальные образы — по compose.yaml новой версии, до остановки API
+      expect.stringMatching(/^docker compose -f \S+\/\.next\/compose\.yaml pull$/),
       // Прежний API остановлен до дампа: всё, что он принял, есть в бэкапе
       'docker compose stop api',
       'docker compose exec -T postgres pg_dump -U averra -d averra -Fc',
@@ -795,6 +846,27 @@ describe('обновление', () => {
       ].join('\n'),
     )
     expect(run.output).toContain('Удалены образы прошлых версий')
+  })
+
+  it('мало места на диске — обновление отказывает до скачивания образов, ничего не меняя', () => {
+    const srv = server()
+    mkdirSync(join(srv.dir, 'state'), { recursive: true })
+    writeFileSync(
+      join(srv.dir, 'state', 'backup-last-ok.json'),
+      JSON.stringify({
+        name: '20261201-030000-scheduled',
+        dbBytes: 104857600,
+        mediaBytes: 209715200,
+      }),
+    )
+    const run = srv.run(['update', '--version', '0.7.0', '--yes'], { freeKb: 500 * 1024 })
+    expect(run.status).toBe(1)
+    expect(srv.calls()).toEqual([])
+    expect(srv.env()).toMatch(/^AVERRA_VERSION=0\.6\.0$/m)
+    expect(srv.state('update-last.json')).toMatchObject({
+      result: 'failed',
+      error: expect.stringContaining('мало места на диске'),
+    })
   })
 
   it('неудачное обновление образы не трогает: откату нужна прежняя версия', () => {
