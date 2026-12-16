@@ -174,6 +174,38 @@ describe('привязка чата Telegram', () => {
     expect(row).toMatchObject({ siteId, events: ['lead.new'] })
   })
 
+  it('код гаснет, как только у автора нет права: отключили или сняли роль администратора', async () => {
+    const members = (path: string, init: RequestInit) =>
+      api.app.request(`/api/sites/${siteId}/members${path}`, init)
+
+    const disabled = await api.loginAs('client', siteId)
+    const first = await issue(`/api/sites/${siteId}/notifications/telegram/link`, disabled.headers)
+    const off = await members(`/${disabled.user.id}/disable`, {
+      method: 'POST',
+      headers: owner.headers,
+    })
+    expect(off.status).toBe(200)
+    const one = nextChat()
+    expect(await api.binder.bind(first.code, { id: one, type: 'private' })).toContain(
+      'Код не подошёл',
+    )
+    expect(await chatsOf(one)).toEqual([])
+
+    const demoted = await api.loginAs('client', siteId)
+    const second = await issue(`/api/sites/${siteId}/notifications/telegram/link`, demoted.headers)
+    const role = await members(`/${demoted.user.id}`, {
+      method: 'PATCH',
+      headers: { ...owner.headers, 'content-type': 'application/json' },
+      body: JSON.stringify({ role: 'editor' }),
+    })
+    expect(role.status).toBe(200)
+    const two = nextChat()
+    expect(await api.binder.bind(second.code, { id: two, type: 'private' })).toContain(
+      'Код не подошёл',
+    )
+    expect(await chatsOf(two)).toEqual([])
+  })
+
   it('старое «Старт» без кода — подсказка, а давно отправленное — тишина', async () => {
     const link = await leadLink()
     const id = nextChat()
