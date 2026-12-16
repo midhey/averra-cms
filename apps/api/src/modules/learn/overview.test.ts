@@ -18,7 +18,7 @@ import {
   learnStudents,
 } from '../../db/schema'
 import { fakePaymentProvider } from '../../payments/testing/fake-provider'
-import { createTestApi, type TestApi } from '../../testing'
+import { type TestApi, useTestApi } from '../../testing'
 import { importLearnCourses } from './import'
 import { daysFrom, isoDay } from './overview-period'
 import { learnOverview } from './overview-repo'
@@ -205,15 +205,14 @@ beforeEach(async () => {
   vi.useFakeTimers({ toFake: ['Date'] })
   vi.setSystemTime(now)
   logs = []
-  api = await createTestApi({
+  api = await useTestApi({
     learnEnabled: true,
     paymentProvider: fakePaymentProvider().provider,
     log: (line) => logs.push(line),
   })
 })
-afterEach(async () => {
+afterEach(() => {
   vi.useRealTimers()
-  await api.close()
 })
 
 type RequestHeaders = ConstructorParameters<typeof Headers>[0]

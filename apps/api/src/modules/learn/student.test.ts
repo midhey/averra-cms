@@ -10,7 +10,7 @@ import {
   Uuid,
 } from '@averra/schema'
 import { eq } from 'drizzle-orm'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it } from 'vitest'
 import {
   learnAccess,
   learnAttempts,
@@ -23,7 +23,7 @@ import {
   sites,
 } from '../../db/schema'
 import { memoryMailer } from '../../mail/memory-mailer'
-import { createTestApi, sendQueue, type TestApi, testOrigins } from '../../testing'
+import { sendQueue, type TestApi, testOrigins, useTestApi } from '../../testing'
 import { sitesRepo } from '../sites/repo'
 import { importLearnCourses } from './import'
 import { learnProgressRepo } from './progress-repo'
@@ -85,10 +85,7 @@ describe('Вход и данные ученика', () => {
   const other = 'another@example.test'
   beforeEach(async () => {
     mail = memoryMailer()
-    api = await createTestApi({ learnEnabled: true, mail })
-  })
-  afterEach(async () => {
-    await api?.close()
+    api = await useTestApi({ learnEnabled: true, mail })
   })
 
   const request = (
