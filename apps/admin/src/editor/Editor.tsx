@@ -54,7 +54,15 @@ import styles from './Editor.module.scss'
 import { History, type HistoryRevision } from './History'
 import { restoredMessage, restoreQuestion, revisionLabel, revisionPreview } from './history-format'
 import { Inspector } from './Inspector'
-import { type Device, DeviceSwitch, initialDevice, Preview, PreviewSkeleton } from './Preview'
+import {
+  type DesktopZoom,
+  DesktopZoomSwitch,
+  type Device,
+  DeviceSwitch,
+  initialDevice,
+  Preview,
+  PreviewSkeleton,
+} from './Preview'
 import { PublishRail, type PublishStep } from './PublishRail'
 import { type HeaderMode, SeoPanel, windowTitleError } from './SeoPanel'
 import { useDraftActions } from './use-draft-save'
@@ -149,6 +157,8 @@ export function Editor({ site, page, customBlocks = NO_CUSTOM_BLOCKS }: EditorPr
   const [seoOpen, setSeoOpen] = useState(false)
   const [adding, setAdding] = useState(false)
   const [device, setDevice] = useState<Device>(initialDevice)
+  // «Компьютер» по умолчанию целиком в колонке; 100 % — когда нужно прочитать мелкий текст
+  const [desktopZoom, setDesktopZoom] = useState<DesktopZoom>('fit')
   const [previewExpanded, setPreviewExpanded] = useState(false)
   // Версия из истории в предпросмотре. Черновик в редакторе она не трогает
   const [shownRevision, setShownRevision] = useState<HistoryRevision | null>(null)
@@ -559,6 +569,7 @@ export function Editor({ site, page, customBlocks = NO_CUSTOM_BLOCKS }: EditorPr
   const previewToolbar = (
     <>
       {narrow && deviceSwitch}
+      {device === 'desktop' && <DesktopZoomSwitch value={desktopZoom} onChange={setDesktopZoom} />}
       <Button
         size="small"
         aria-expanded={previewExpanded}
@@ -762,6 +773,7 @@ export function Editor({ site, page, customBlocks = NO_CUSTOM_BLOCKS }: EditorPr
               media={media}
               device={device}
               fluidDesktop
+              desktopZoom={desktopZoom}
               note={previewNote(shownRevision, shown, shownPreview?.error) ?? previewNotes}
               selectedId={showingRevision ? null : selectedId}
               onSelectBlock={showingRevision ? undefined : previewSelect}
