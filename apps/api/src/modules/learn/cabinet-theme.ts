@@ -26,15 +26,17 @@ const logoPath = (mediaId: string) => `/api/learn/app/logo/${mediaId}`
 export async function learnSiteBrand(db: Db, site: Site) {
   const settings = readStoredSettings(site.settings)
   const cabinet = readLearnCabinetSettings(site.settings)
-  const main = await sitesRepo(db).findPage(site.id, MAIN_PAGE_SLUG)
+  // Нужна только отметка «главная опубликована»: её узнаём без чтения JSON страницы. Этот путь
+  // идёт в theme.js, который блокирует первую отрисовку кабинета, и в каждую статью справочника
+  const mainPublished = Boolean(await sitesRepo(db).publishedBlockIds(site.id, MAIN_PAGE_SLUG))
   const header = publishedHeader(site)
   const logo =
     header && !headerUsesImage(header.brand)
       ? null
-      : (header?.logo ?? (main?.published ? settings.organization.logo : null))
+      : (header?.logo ?? (mainPublished ? settings.organization.logo : null))
   return {
     settings,
-    main,
+    mainPublished,
     logo,
     header,
     cabinet,
@@ -64,32 +66,13 @@ export async function publicLearnTheme(
   accountsEnabled = false,
   salesEnabled = false,
 ) {
-  const { settings, main, brand, header, cabinet } = await learnSiteBrand(db, site)
+  const { settings, mainPublished, brand, header, cabinet } = await learnSiteBrand(db, site)
   const { phone, email, address, socials } = footerContacts(settings.organization)
   const url = effectiveSiteUrl(settings, siteUrl)
   const button = header?.button
   const target =
-    button?.page && url
-      ? button.page === MAIN_PAGE_SLUG
-        ? main
-        : await sitesRepo(db).findPage(site.id, button.page)
-      : undefined
-  const buttonHref =
-    button &&
-    resolveSiteLink(
-      button,
-      target?.published
-        ? [
-            {
-              slug: target.slug,
-              blockIds: target.published.blocks.filter(({ hidden }) => !hidden).map(({ id }) => id),
-              hiddenBlockIds: target.published.blocks
-                .filter(({ hidden }) => hidden)
-                .map(({ id }) => id),
-            },
-          ]
-        : [],
-    ).href
+    button?.page && url ? await sitesRepo(db).publishedBlockIds(site.id, button.page) : undefined
+  const buttonHref = button && resolveSiteLink(button, target ? [target] : []).href
   return {
     name: site.name,
     brand,
@@ -108,7 +91,7 @@ export async function publicLearnTheme(
     achievements: cabinetAchievements(cabinet),
     ...(cabinet.home && { home: cabinet.home }),
     ...(cabinet.tutor && { tutor: cabinet.tutor }),
-    contacts: main?.published
+    contacts: mainPublished
       ? { phone, email, address, socials: socialLinks([...new Set(socials)]) }
       : null,
     account: accountsEnabled ? { policyUrl: await learnPolicyUrl(db, site, siteUrl) } : null,

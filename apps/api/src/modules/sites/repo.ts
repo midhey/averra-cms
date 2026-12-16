@@ -170,6 +170,34 @@ export function sitesRepo(db: Db) {
     },
 
     /**
+     * Опубликована ли страница и id её опубликованных блоков — для ссылок кнопки и меню. Полная
+     * строка — это черновик и публикация (у живого лендинга ~2×110 КБ JSON), а нужны только id
+     */
+    async publishedBlockIds(siteId: string, slug: string) {
+      const [page] = await db
+        .select({
+          slug: pages.slug,
+          published: isNotNull(pages.published).mapWith(Boolean),
+          blocks: sql<{ id: string; hidden: boolean }[] | null>`(
+            select jsonb_agg(jsonb_build_object(
+              'id', block->>'id',
+              'hidden', coalesce((block->>'hidden')::boolean, false)
+            ))
+            from jsonb_array_elements(${pages.published}->'blocks') as block
+          )`,
+        })
+        .from(pages)
+        .where(pageIs(siteId, slug))
+      if (!page?.published) return undefined
+      const blocks = page.blocks ?? []
+      return {
+        slug: page.slug,
+        blockIds: blocks.filter(({ hidden }) => !hidden).map(({ id }) => id),
+        hiddenBlockIds: blocks.filter(({ hidden }) => hidden).map(({ id }) => id),
+      }
+    },
+
+    /**
      * Новая страница — только черновик. Если адрес занят, возвращает undefined.
      * Занятость проверяет уникальный индекс, а не отдельный запрос перед вставкой:
      * две одновременные попытки не дадут 500, вторая просто получит «занято»
