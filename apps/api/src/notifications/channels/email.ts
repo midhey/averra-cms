@@ -1,6 +1,8 @@
 import { MailAddress } from '@averra/schema'
+import { and, eq, inArray, isNotNull, notExists, sql } from 'drizzle-orm'
 import { z } from 'zod'
-import { enqueueMail } from '../../mail/outbox'
+import { mailOutbox, notificationRecipients } from '../../db/schema'
+import { type DbOrTx, enqueueMail } from '../../mail/outbox'
 import type { ChannelConfig, NotificationChannel, ReadinessContext } from '../channel'
 import { mailOverrideOf, renderNotification } from '../events'
 
@@ -66,4 +68,41 @@ export const emailChannel: NotificationChannel = {
       )
     }
   },
+}
+
+/**
+ * Удалить неотправленные письма о заявках адресу, который больше не должен их получать:
+ * получателя отвязали или отключили участника, которому заявки шли как владельцу. Письмо канала
+ * ложится в mail_outbox сразу, поэтому dropPendingFor (notification_outbox) его не видит, а после
+ * сбоя SMTP оно ушло бы бывшему получателю. Письмо остаётся, если адрес по-прежнему получатель
+ * заявок сайта этой заявки: тогда он их и так получает. siteId — только письма этого сайта,
+ * без него — всех сайтов
+ */
+export async function dropPendingLeadMail(
+  tx: DbOrTx,
+  { address, siteId }: { address: string; siteId?: string },
+) {
+  await tx
+    .delete(mailOutbox)
+    .where(
+      and(
+        eq(mailOutbox.template, 'lead-new'),
+        isNotNull(mailOutbox.leadId),
+        inArray(mailOutbox.status, ['pending', 'sending']),
+        sql`lower(${mailOutbox.recipient}) = lower(${address})`,
+        ...(siteId === undefined ? [] : [eq(mailOutbox.siteId, siteId)]),
+        notExists(
+          tx
+            .select({ id: notificationRecipients.id })
+            .from(notificationRecipients)
+            .where(
+              and(
+                eq(notificationRecipients.siteId, mailOutbox.siteId),
+                eq(notificationRecipients.channel, 'email'),
+                sql`${notificationRecipients.address} = lower(${mailOutbox.recipient})`,
+              ),
+            ),
+        ),
+      ),
+    )
 }

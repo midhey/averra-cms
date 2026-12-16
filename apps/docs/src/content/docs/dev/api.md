@@ -301,8 +301,8 @@ no-store`, `Referrer-Policy: no-referrer`, публичный снимок та�
 | Запрос | Что делает |
 |---|---|
 | `GET /api/sites/:siteId/notifications` | получатели заявок, готовность каналов и `details` — что канал говорит о себе клиенту (у Telegram — имя бота), куда уведомления уходят сейчас и `warning`, если сообщения канала ждут дольше 15 минут. Редактору — 403 |
-| `PUT /api/sites/:siteId/notifications/email` | `{ addresses }` — до 10 адресов почты; сменились получатели — уведомление владельцам и прежним получателям. Не чаще 10 раз за 15 минут на человека и сайт, иначе 429 |
-| `DELETE /api/sites/:siteId/notifications/recipients/:id` | отвязать получателя: 204, ждущие ему сообщения удаляются |
+| `PUT /api/sites/:siteId/notifications/email` | `{ addresses }` — до 10 адресов почты; сменились получатели — уведомление владельцам и прежним получателям, неотправленные письма о заявках убранным адресам удаляются. Не чаще 10 раз за 15 минут на человека и сайт, иначе 429 |
+| `DELETE /api/sites/:siteId/notifications/recipients/:id` | отвязать получателя: 204, ждущие ему сообщения удаляются, у адреса почты — и письма о заявках в `mail_outbox` |
 | `POST /api/sites/:siteId/notifications/telegram/link` | одноразовый код привязки чата → 201 `{ id, code, expiresAt, links }`; Telegram не готов — 409 |
 | `GET /api/sites/:siteId/notifications/telegram/link/:id` | что с кодом: `waiting`, `bound` (и получатель) или `expired`; `problem` — почему опрос Telegram сейчас не идёт (webhook у бота — 409, нет сети) |
 | `POST /api/sites/:siteId/notifications/test` | тестовое уведомление получателям через очередь → `{ queued, fallback }`; получателей нет — владельцам письмом (`fallback: true`); 10 за 15 минут |
