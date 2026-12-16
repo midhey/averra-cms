@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Подделка docker для tests/averra.test.ts: маленький «сервер» в папке FAKE_STATE. Базы — файлы
+# Подделка docker для tests/averra-*.test.ts: маленький «сервер» в папке FAKE_STATE. Базы — файлы
 # db-<имя> с числом применённых миграций, running — запущенная версия API (stopped — остановлен),
 # data/ — тома media и sites: tar и sh из «контейнера» API выполняются по-настоящему над ними
 # (/data → FAKE_STATE/data). Запуск API «собирает» сайт: в builds.log — какие картинки были в
