@@ -628,6 +628,35 @@ describe('cookie и согласие', () => {
     }
   })
 
+  it('шаблоны знают про форму «Перезвоните мне» в большом подвале, даже в черновике', async () => {
+    // Форм на страницах демо-сайта нет: о заявках политика пишет только из-за подвала
+    await api.db
+      .update(sites)
+      .set({ footerDraft: { layout: 'big' } })
+      .where(eq(sites.id, demoSiteId))
+    try {
+      const res = await legal('privacy')
+      expect(res.status, await res.clone().text()).toBe(201)
+      const text = JSON.stringify(((await res.json()) as { draft: unknown }).draft)
+      expect(text).toContain('Заявки хранятся на сервере Оператора')
+      await removePage('privacy')
+
+      // Маленький подвал формы не выводит — и политика о заявках молчит
+      await api.db
+        .update(sites)
+        .set({ footerDraft: { layout: 'simple' } })
+        .where(eq(sites.id, demoSiteId))
+      const simple = await legal('privacy')
+      expect(simple.status).toBe(201)
+      expect(JSON.stringify(((await simple.json()) as { draft: unknown }).draft)).not.toContain(
+        'Заявки хранятся',
+      )
+    } finally {
+      await removePage('privacy')
+      await api.db.update(sites).set({ footerDraft: null }).where(eq(sites.id, demoSiteId))
+    }
+  })
+
   it('replaceDraft заменяет только черновик существующей страницы, опубликованное остаётся', async () => {
     const send = (body: unknown) =>
       app.request(`${url}/legal-pages`, {
