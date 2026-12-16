@@ -643,5 +643,46 @@ describe('авторинг курсов', () => {
     expect((await request(lessonPath, 'PUT', { content: lesson('Токен') })).status).toBe(200)
     expect(await revisionOf()).toBe(opened + 2)
     expect((await publish()).status).toBe(200)
+
+    // Возврат версии сверяет ревизию так же: свежий черновик коллеги не затирается
+    const [version] = (await (await request(`${lessonPath}/revisions`)).json()) as { id: string }[]
+    const restorePath = `${lessonPath}/revisions/${version?.id}/restore`
+    const outdated = await request(restorePath, 'POST', { revision: opened + 1 }, editor)
+    expect(outdated.status).toBe(409)
+    expect(await outdated.json()).toMatchObject({ error: { code: 'draft_changed' } })
+    expect(await revisionOf()).toBe(opened + 2)
+    const restored = await request(restorePath, 'POST', { revision: opened + 2 }, editor)
+    expect(restored.status).toBe(200)
+    expect(await restored.json()).toEqual({ ok: true, draftRevision: opened + 3 })
+  })
+
+  it('отдаёт историю уроков по праву learn.history: участникам сайта да, токену нет', async () => {
+    const slug = 'history-rights'
+    await create(slug)
+    const lessonPath = `/${slug}/lessons/idea`
+    expect(
+      (await request(`/${slug}/units/first/lessons`, 'POST', { id: 'idea', content: lesson('А') }))
+        .status,
+    ).toBe(201)
+    expect((await request(`${lessonPath}/publish`, 'POST')).status).toBe(200)
+    const { token } = await api.createToken(api.demoSiteId, 'История', {
+      publish: true,
+      delete: true,
+    })
+    const bearer = { authorization: `Bearer ${token}` }
+    for (const who of [owner, client, editor]) {
+      expect((await request(`${lessonPath}/revisions`, 'GET', undefined, who)).status).toBe(200)
+    }
+    const [version] = (await (await request(`${lessonPath}/revisions`)).json()) as { id: string }[]
+    for (const path of [`${lessonPath}/revisions`, `/${slug}/revisions`]) {
+      const denied = await request(path, 'GET', undefined, bearer)
+      expect(denied.status).toBe(403)
+      expect(await denied.json()).toMatchObject({
+        error: { message: 'Историю курсов смотрит и возвращает человек в админке' },
+      })
+    }
+    const restorePath = `${lessonPath}/revisions/${version?.id}/restore`
+    expect((await request(restorePath, 'POST', undefined, bearer)).status).toBe(403)
+    expect((await request(restorePath, 'POST', undefined, editor)).status).toBe(200)
   })
 })

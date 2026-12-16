@@ -25,6 +25,7 @@ export function LearnHistoryDialog({
   target,
   theme,
   canRestore,
+  draftRevision,
   onClose,
   onRestored,
 }: {
@@ -33,6 +34,8 @@ export function LearnHistoryDialog({
   target: LearnTarget
   theme: Theme
   canRestore: boolean
+  /** Ревизия черновика урока, поверх которого возвращают версию (из открытого редактора) */
+  draftRevision?: () => number
   onClose: () => void
   onRestored?: () => void
 }) {
@@ -55,7 +58,7 @@ export function LearnHistoryDialog({
       }))
     )
       return
-    write.mutate(() => restoreLearnRevision(param, target, selected), {
+    write.mutate(() => restoreLearnRevision(param, target, selected, draftRevision?.()), {
       onSuccess: () => {
         onRestored?.()
         onClose()

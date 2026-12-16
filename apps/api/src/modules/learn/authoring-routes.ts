@@ -10,6 +10,7 @@ import {
   LearnDraftOrder,
   LearnLessonAccessDraft,
   LearnLessonPublish,
+  LearnLessonRestore,
   LearnLessonSave,
   LearnPlacementDraft,
   LearnSelectedUnits,
@@ -219,10 +220,15 @@ export function learnAuthoringRoutes(db: Db) {
       .post(
         '/:slug/lessons/:id/revisions/:revisionId/restore',
         validate('param', LearnAdminItemRevisionParams),
-        requireSite(db, 'learn.read'),
+        // Возврат урока меняет только содержание черновика — как сохранение у редактора. Возврат
+        // курса и юнита выше возвращает и доступ, поэтому он под learn.manage
+        requireSite(db, 'learn.history'),
+        optionalJsonBody,
+        validate('json', LearnLessonRestore),
         async (c) => {
           const { siteId, slug, id, revisionId } = c.req.valid('param')
-          return reply(c, await learn.restoreLesson(siteId, slug, id, revisionId), 200)
+          const { revision } = c.req.valid('json')
+          return reply(c, await learn.restoreLesson(siteId, slug, id, revisionId, revision), 200)
         },
       )
       .delete('/:slug/units/:id', item, remove, async (c) => {

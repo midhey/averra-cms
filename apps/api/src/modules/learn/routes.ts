@@ -210,7 +210,7 @@ export function learnAppRoutes(
 export function learnAdminRoutes(db: Db, appUrl?: string) {
   const learn = learnRepo(db)
   const sites = sitesRepo(db)
-  const read = requireSite(db, 'learn.read')
+  const history = requireSite(db, 'learn.history')
   const draft = requireSite(db, 'learn.edit')
   const manage = requireSite(db, 'learn.manage')
   return new Hono<AuthEnv>()
@@ -295,14 +295,19 @@ export function learnAdminRoutes(db: Db, appUrl?: string) {
         return c.json({ draft, published }, 200)
       },
     )
-    .get('/courses/:slug/revisions', validate('param', LearnAdminCourseParams), read, async (c) => {
-      const { siteId, slug } = c.req.valid('param')
-      return c.json(await learn.revisions(siteId, slug), 200)
-    })
+    .get(
+      '/courses/:slug/revisions',
+      validate('param', LearnAdminCourseParams),
+      history,
+      async (c) => {
+        const { siteId, slug } = c.req.valid('param')
+        return c.json(await learn.revisions(siteId, slug), 200)
+      },
+    )
     .get(
       '/courses/:slug/lessons/:id/revisions',
       validate('param', LearnAdminLessonParams),
-      read,
+      history,
       async (c) => {
         const { siteId, slug, id } = c.req.valid('param')
         return c.json(await learn.revisions(siteId, slug, id), 200)
@@ -311,7 +316,7 @@ export function learnAdminRoutes(db: Db, appUrl?: string) {
     .get(
       '/courses/:slug/revisions/:revisionId',
       validate('param', LearnAdminRevisionParams),
-      read,
+      history,
       async (c) => {
         const { siteId, slug, revisionId } = c.req.valid('param')
         const revision = await learn.revision(siteId, slug, revisionId)
@@ -322,7 +327,7 @@ export function learnAdminRoutes(db: Db, appUrl?: string) {
     .get(
       '/courses/:slug/units/:id/revisions',
       validate('param', LearnAdminLessonParams),
-      read,
+      history,
       async (c) => {
         const { siteId, slug, id } = c.req.valid('param')
         return c.json(await learn.unitRevisions(siteId, slug, id), 200)
@@ -331,7 +336,7 @@ export function learnAdminRoutes(db: Db, appUrl?: string) {
     .get(
       '/courses/:slug/units/:id/revisions/:revisionId',
       validate('param', LearnAdminItemRevisionParams),
-      read,
+      history,
       async (c) => {
         const { siteId, slug, id, revisionId } = c.req.valid('param')
         const revision = await learn.unitRevision(siteId, slug, id, revisionId)
