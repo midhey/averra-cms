@@ -527,6 +527,7 @@ export {
   updateBlock,
   updateResultText,
 } from './status'
+export { tabTitle } from './tab-title'
 export {
   parseTextBody,
   plainAccent,

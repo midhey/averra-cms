@@ -31,8 +31,7 @@ import { StatusPill } from '../ui/StatusPill'
 import { moveItem } from '../ui/sortable'
 import { TabList, Tabs } from '../ui/Tabs'
 import { NARROW_SCREEN, useMediaQuery } from '../ui/use-media-query'
-import { usePageTitle } from '../ui/use-page-title'
-import { useSiteId } from '../use-site'
+import { useSiteId, useSitePageTitle } from '../use-site'
 import { LearnAccessLabel, LearnWriteError, useLearnUnsaved } from './authoring-ui'
 import { unitNumber } from './course-outline'
 import { LearnActions } from './LearnActions'
@@ -567,7 +566,7 @@ export function LessonEditorScreen({ slug, id }: { slug: string; id: string }) {
   const access = lesson.draftAccess ?? lesson.access ?? 'inherit'
   const orderChanged = unit?.lessons.find((item) => item.id === id)?.draftPosition != null
   const manage = canManageCourses(site.access)
-  usePageTitle(lesson.draft.title)
+  useSitePageTitle(lesson.draft.title)
   return (
     <Screen layout="wide">
       <LearnWriteError error={accessWrite.error} />

@@ -13,8 +13,7 @@ import { Icon } from '../ui/Icon'
 import { PageHeader } from '../ui/PageHeader'
 import { Screen } from '../ui/Screen'
 import { SkeletonLines } from '../ui/Skeleton'
-import { usePageTitle } from '../ui/use-page-title'
-import { useSiteId } from '../use-site'
+import { useSiteId, useSitePageTitle } from '../use-site'
 import { LearnStatus, LearnWriteError } from './authoring-ui'
 import {
   courseQuery,
@@ -43,7 +42,7 @@ export function ReferenceScreen({
     enabled: typeof selection === 'string',
   })
   const navigate = useNavigate()
-  usePageTitle('Справочник')
+  useSitePageTitle('Справочник')
   const path = (
     <Breadcrumbs
       label="Путь"

@@ -166,7 +166,7 @@ export function Editor({ site, page, customBlocks = NO_CUSTOM_BLOCKS }: EditorPr
   const historyId = `${ids}-history`
   const seoPanelId = `${ids}-seo`
   const titleErrorId = `${ids}-title-error`
-  usePageTitle(title.trim() || pagePath(page.slug), 'редактор')
+  usePageTitle(title.trim() || pagePath(page.slug), site.name)
 
   // Узкий экран: колонки — вкладки. Роли вкладок нужны только там, где вкладки есть
   const narrow = useMediaQuery(NARROW_SCREEN)

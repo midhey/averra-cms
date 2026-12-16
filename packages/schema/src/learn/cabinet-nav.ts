@@ -1,3 +1,4 @@
+import { tabTitle } from '../tab-title'
 import { learnReferencePath } from './reference'
 
 /**
@@ -38,7 +39,7 @@ export function learnCabinetNav({
   )
 }
 
-/** Заголовок вкладки страницы кабинета и справочника: «Курсы — Языковая школа» */
+/** Заголовок вкладки страницы кабинета и справочника: «Курсы — Языковая школа» (как в админке) */
 export function learnPageTitle(title: string, siteName?: string | undefined) {
-  return siteName ? `${title} — ${siteName}` : title
+  return tabTitle(title, siteName)
 }

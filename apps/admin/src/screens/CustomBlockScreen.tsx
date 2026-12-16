@@ -88,7 +88,7 @@ export function CustomBlockScreen() {
   const siteId = useSiteId()
   const { data: site } = useSuspenseQuery(siteQuery(siteId))
   const { data: view } = useSuspenseQuery(customBlockQuery(siteId, key))
-  usePageTitle(view.draft?.title ?? key, 'свой блок')
+  usePageTitle(view.draft?.title ?? key, site.name)
   return (
     <Screen layout="wide">
       <UnsavedChangesGuard>

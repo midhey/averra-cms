@@ -17,8 +17,7 @@ import { Card } from '../ui/Card'
 import { TextInput } from '../ui/Field'
 import { PageHeader } from '../ui/PageHeader'
 import { FormActions, mutedClassName, Screen, Section } from '../ui/Screen'
-import { usePageTitle } from '../ui/use-page-title'
-import { useSiteId } from '../use-site'
+import { useSiteId, useSitePageTitle } from '../use-site'
 import { AchievementSettingsFields } from './AchievementSettingsFields'
 import styles from './AchievementsScreen.module.scss'
 import { issueAt, LearnWriteError, useLearnUnsaved } from './authoring-ui'
@@ -28,7 +27,7 @@ import { coursesQuery, learnSettingsQuery, saveLearnSettings } from './learn-api
 const emptyAchievements: LearnAchievementSettings = { builtIn: {}, custom: [] }
 
 export function AchievementsScreen() {
-  usePageTitle('Настройки кабинета')
+  useSitePageTitle('Настройки кабинета')
   const siteId = useSiteId()
   const queryClient = useQueryClient()
   const query = learnSettingsQuery(siteId)

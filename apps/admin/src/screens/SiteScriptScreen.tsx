@@ -47,8 +47,7 @@ import { PageHeader } from '../ui/PageHeader'
 import { Screen } from '../ui/Screen'
 import { StatusPill } from '../ui/StatusPill'
 import { Switch } from '../ui/Switch'
-import { usePageTitle } from '../ui/use-page-title'
-import { useSiteId } from '../use-site'
+import { useSiteId, useSitePageTitle } from '../use-site'
 import styles from './SiteScriptScreen.module.scss'
 
 type State = {
@@ -83,7 +82,7 @@ const scriptOf = (form: Form) =>
 export function SiteScriptScreen() {
   const siteId = useSiteId()
   const { data: state } = useSuspenseQuery(siteScriptQuery(siteId))
-  usePageTitle('Скрипт сайта')
+  useSitePageTitle('Скрипт сайта')
   // Редактор — вся рабочая область: на широком экране предпросмотр стоит рядом с кодом
   return (
     <Screen layout="wide">

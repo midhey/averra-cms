@@ -9,7 +9,7 @@ import { AudioScreen } from './AudioScreen'
 
 const siteId = '275e2d57-beea-401f-ba32-10192c3fd5bc'
 const computerId = '275e2d57-beea-401f-ba32-10192c3fd5bd'
-vi.mock('../use-site', () => ({ useSiteId: () => siteId }))
+vi.mock('../use-site', () => ({ useSiteId: () => siteId, useSitePageTitle: () => undefined }))
 
 afterEach(() => {
   cleanup()

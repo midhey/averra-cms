@@ -22,8 +22,7 @@ import { Screen } from '../ui/Screen'
 import { SegmentedControl } from '../ui/SegmentedControl'
 import { BarChart, type ChartPoint, chartEmptyMessage, LineChart } from '../ui/SeriesChart'
 import { Skeleton, SkeletonBar } from '../ui/Skeleton'
-import { usePageTitle } from '../ui/use-page-title'
-import { useSiteId } from '../use-site'
+import { useSiteId, useSitePageTitle } from '../use-site'
 import { learnOverviewQuery } from './learn-api'
 import styles from './Overview.module.scss'
 import { downloadStudentContacts } from './students-api'
@@ -64,7 +63,7 @@ export function LearnOverviewScreen({ search }: { search: LearnOverviewQuery }) 
   const course = courses.find(({ slug }) => slug === search.course)
   const setSearch = (next: LearnOverviewQuery) =>
     void navigate({ to: '/learn/overview', search: next })
-  usePageTitle('Статистика обучения')
+  useSitePageTitle('Статистика обучения')
 
   return (
     <Screen layout="wide">

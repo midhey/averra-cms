@@ -40,7 +40,7 @@ const questions = LearnPlacementBank.parse([
   },
 ])
 
-vi.mock('../use-site', () => ({ useSiteId: () => siteId }))
+vi.mock('../use-site', () => ({ useSiteId: () => siteId, useSitePageTitle: () => undefined }))
 
 afterEach(() => {
   cleanup()

@@ -22,8 +22,7 @@ import { PageHeader } from '../ui/PageHeader'
 import { Screen } from '../ui/Screen'
 import { StatusPill } from '../ui/StatusPill'
 import { textLinkClassName } from '../ui/TextLink'
-import { usePageTitle } from '../ui/use-page-title'
-import { useSiteId } from '../use-site'
+import { useSiteId, useSitePageTitle } from '../use-site'
 import styles from './Authoring.module.scss'
 import { exerciseSetTitles, LearnStatus, LearnWriteError, LessonStatus } from './authoring-ui'
 import {
@@ -79,7 +78,7 @@ const columns: Column<CourseRow>[] = [
 ]
 
 export function CoursesScreen() {
-  usePageTitle('Курсы')
+  useSitePageTitle('Курсы')
   const siteId = useSiteId()
   const { data: site } = useSuspenseQuery(siteQuery(siteId))
   const { data: courses } = useSuspenseQuery(coursesQuery(siteId))
@@ -155,7 +154,7 @@ export function CourseScreen({ slug }: { slug: string }) {
     Number(stableJson(course.draft) !== stableJson(course.published)) +
       Number(course.placementHasChanges === true),
   )
-  usePageTitle(course.draft.title)
+  useSitePageTitle(course.draft.title)
 
   function toggleSelection(id: string) {
     setPicked((current) => {
