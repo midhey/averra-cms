@@ -46,7 +46,17 @@ export async function siteSnapshot(
   const repo = sitesRepo(db)
   const found = await repo.find(siteId)
   if (!found) return undefined
-  const pages = await repo.publishedPages(siteId)
+  // Скрытые блоки рендерер и так не выводит, но снимок открыт без входа: скрытый блок (акция,
+  // убранная «на время») не должен читаться по /api/site/snapshot. Поэтому убираем их здесь,
+  // а не полагаемся на рендерер. Остаются только их id: ссылку меню на якорь скрытого блока
+  // рендерер не выводит, а не ведёт на страницу без якоря (resolveSiteLink)
+  const pages = (await repo.publishedPages(siteId)).map((page) => ({
+    ...page,
+    hiddenBlockIds: page.content.blocks
+      .filter((block) => block.hidden === true)
+      .map((block) => block.id),
+    content: { ...page.content, blocks: visibleBlocks(page.content.blocks) },
+  }))
   const { learnReferenceSeo: _referenceSeo, ...stored } = readStoredSettings(found.settings)
   const mainPublished = pages.some((page) => page.slug === MAIN_PAGE_SLUG)
   const organization = mainPublished ? stored.organization : Organization.parse({})
@@ -95,7 +105,7 @@ export async function siteSnapshot(
       db,
       siteId,
       learnAppUrl,
-      landingCourseSlugs(pages.flatMap((page) => visibleBlocks(page.content.blocks))),
+      landingCourseSlugs(pages.flatMap((page) => page.content.blocks)),
     ),
     customBlocks: Object.fromEntries(
       customBlocks.map(({ key, title, fields, template, css, script, placement }) => [

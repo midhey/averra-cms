@@ -1,6 +1,6 @@
+import { randomBytes } from 'node:crypto'
 import { legacyTheme } from '@averra/schema'
 import { defaultTheme } from '@averra/tokens'
-import { randomBytes } from 'node:crypto'
 import { eq, sql } from 'drizzle-orm'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { aesGcmSecretBox, KEY_BYTES } from '../crypto/aes-gcm'

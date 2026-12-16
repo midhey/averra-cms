@@ -98,10 +98,17 @@ async function resetDemoSite() {
 
   const list = await sites[':siteId'].pages.$get({ param: { siteId: site.id } })
   if (list.status !== 200) throw new Error(`Список страниц демо-сайта: ${list.status}`)
-  for (const { slug } of await list.json()) {
-    if (slug === MAIN_PAGE_SLUG) continue
-    const deleted = await page.$delete({ param: { siteId: site.id, slug } })
-    expect(deleted.status, `удаление страницы ${slug} демо-сайта`).toBe(204)
+  // Опубликованную политику или согласие API не удаляет, пока на них ссылается форма
+  // (sites/legal-uses.ts): такие страницы — вторым проходом, когда страницы с формами уже удалены
+  let rest = (await list.json()).map(({ slug }) => slug).filter((slug) => slug !== MAIN_PAGE_SLUG)
+  for (let pass = 0; pass < 2 && rest.length > 0; pass += 1) {
+    const kept: string[] = []
+    for (const slug of rest) {
+      const deleted = await page.$delete({ param: { siteId: site.id, slug } })
+      if (deleted.status === 409 && pass === 0) kept.push(slug)
+      else expect(deleted.status, `удаление страницы ${slug} демо-сайта`).toBe(204)
+    }
+    rest = kept
   }
   await resetCustomBlocks(site.id)
   return site

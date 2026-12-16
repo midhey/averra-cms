@@ -82,27 +82,25 @@ export async function dropPendingLeadMail(
   tx: DbOrTx,
   { address, siteId }: { address: string; siteId?: string },
 ) {
-  await tx
-    .delete(mailOutbox)
-    .where(
-      and(
-        eq(mailOutbox.template, 'lead-new'),
-        isNotNull(mailOutbox.leadId),
-        inArray(mailOutbox.status, ['pending', 'sending']),
-        sql`lower(${mailOutbox.recipient}) = lower(${address})`,
-        ...(siteId === undefined ? [] : [eq(mailOutbox.siteId, siteId)]),
-        notExists(
-          tx
-            .select({ id: notificationRecipients.id })
-            .from(notificationRecipients)
-            .where(
-              and(
-                eq(notificationRecipients.siteId, mailOutbox.siteId),
-                eq(notificationRecipients.channel, 'email'),
-                sql`${notificationRecipients.address} = lower(${mailOutbox.recipient})`,
-              ),
+  await tx.delete(mailOutbox).where(
+    and(
+      eq(mailOutbox.template, 'lead-new'),
+      isNotNull(mailOutbox.leadId),
+      inArray(mailOutbox.status, ['pending', 'sending']),
+      sql`lower(${mailOutbox.recipient}) = lower(${address})`,
+      ...(siteId === undefined ? [] : [eq(mailOutbox.siteId, siteId)]),
+      notExists(
+        tx
+          .select({ id: notificationRecipients.id })
+          .from(notificationRecipients)
+          .where(
+            and(
+              eq(notificationRecipients.siteId, mailOutbox.siteId),
+              eq(notificationRecipients.channel, 'email'),
+              sql`${notificationRecipients.address} = lower(${mailOutbox.recipient})`,
             ),
-        ),
+          ),
       ),
-    )
+    ),
+  )
 }

@@ -174,6 +174,22 @@ describe('полный цикл', () => {
     expect(rows[0]?.identifier).not.toContain(token)
   })
 
+  it('ссылка лежит в очереди писем только до отправки: ушедшее письмо её не хранит', async () => {
+    const user = await api.createUser('member')
+    await requestReset(user.email)
+    const rowsOf = () =>
+      api.db
+        .select({ status: mailOutbox.status, data: mailOutbox.data })
+        .from(mailOutbox)
+        .where(and(eq(mailOutbox.recipient, user.email), eq(mailOutbox.template, 'password-reset')))
+    // Пока письмо ждёт отправки, ссылка нужна обработчику — она в данных письма
+    expect(JSON.stringify(await rowsOf())).toContain('/reset-password#token=')
+    const token = tokenOf((await inbox(user.email))[0])
+    const sent = await rowsOf()
+    expect(sent).toEqual([{ status: 'sent', data: null }])
+    expect(JSON.stringify(sent)).not.toContain(token)
+  })
+
   it('то, что лежит в базе, токеном не работает — ни через API, ни в Better Auth напрямую', async () => {
     const user = await api.createUser('member')
     await requestReset(user.email)
