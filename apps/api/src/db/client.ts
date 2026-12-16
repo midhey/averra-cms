@@ -79,8 +79,10 @@ export function createDb(target?: DbTarget | string) {
       close: () => pool.end(),
     }
   }
+  // Снимок — только объектом настроек: new PGlite(undefined, { loadDataDir }) молча его
+  // игнорирует и делает пустую базу (client.test.ts)
   const client = resolved.template
-    ? new PGlite(resolved.dataDir, { loadDataDir: resolved.template })
+    ? new PGlite({ dataDir: resolved.dataDir, loadDataDir: resolved.template })
     : new PGlite(resolved.dataDir)
   return {
     db: drizzlePglite({ client, casing: 'snake_case' }),
