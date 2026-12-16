@@ -86,6 +86,8 @@ describe('Вход и данные ученика', () => {
   beforeEach(async () => {
     mail = memoryMailer()
     api = await createTestApi({ learnEnabled: true, mail })
+    // Без опубликованной политики регистрация не принимает согласие: его не на что дать
+    await api.publishPage('privacy')
   })
   afterEach(async () => {
     await api?.close()
@@ -236,6 +238,8 @@ describe('Вход и данные ученика', () => {
     expect((await complete({ ...input, intent: 'login' })).status).toBe(400)
 
     const secondSite = await sitesRepo(api.db).createSite('Другой сайт', defaultTheme)
+    // Политика есть и у другого сайта: подтверждение отклоняется из-за сайта, а не из-за неё
+    await api.publishPage('privacy', secondSite.id)
     await api.db
       .update(sites)
       .set({ createdAt: new Date('2000-01-01') })
@@ -247,6 +251,9 @@ describe('Вход и данные ученика', () => {
       .update(sites)
       .set({ settings: { cookies: { policyPage: 'data-policy' } } })
       .where(eq(sites.id, api.demoSiteId))
+    // Выбранная политика ещё не опубликована: согласие с ней дать нельзя
+    expect((await complete()).status).toBe(503)
+    await api.publishPage('data-policy')
     expect((await complete()).status).toBe(400)
     await api.db.update(sites).set({ settings: {} }).where(eq(sites.id, api.demoSiteId))
     expect(await api.db.select().from(learnStudents)).toHaveLength(0)
