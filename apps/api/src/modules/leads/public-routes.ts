@@ -7,6 +7,8 @@ import {
   fieldRules,
   HONEYPOT_FIELD,
   leadValuesSchema,
+  SUBMISSION_KEY_FIELD,
+  SubmissionKey,
   Uuid,
 } from '@averra/schema'
 import { getIP } from 'better-auth/api'
@@ -346,6 +348,8 @@ export function formsRoutes({
         await acceptLead(db, {
           form: published,
           values: parsed.data,
+          // Ключ отправки ставит скрипт сайта; неверное значение — как его отсутствие
+          submissionKey: SubmissionKey.safeParse(raw[SUBMISSION_KEY_FIELD]).data,
           attribution: leadAttribution({
             raw,
             origin: c.req.header('origin'),

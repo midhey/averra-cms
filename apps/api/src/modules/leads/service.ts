@@ -11,7 +11,7 @@ import {
   MAIN_PAGE_SLUG,
   type MailAddress,
 } from '@averra/schema'
-import { and, eq, gt, isNotNull, max } from 'drizzle-orm'
+import { and, eq, gt, isNotNull, max, sql } from 'drizzle-orm'
 import type { z } from 'zod'
 import type { Db } from '../../db/client'
 import { mailOutbox, pageRevisions, pages, type StoredLeadField, sites } from '../../db/schema'
@@ -205,6 +205,8 @@ type AcceptInput = {
   notifications: NotifyDeps
   /** Адрес админки: ссылка на заявку в уведомлении */
   adminUrl: string
+  /** Ключ отправки от скрипта сайта (SUBMISSION_KEY_FIELD): повтор с ним не сохраняется */
+  submissionKey?: string
   now?: Date
 }
 
@@ -222,6 +224,16 @@ export async function acceptLead(db: Db, input: AcceptInput) {
   const email = visitorEmail(data)
 
   return db.transaction(async (tx) => {
+    const { submissionKey } = input
+    if (submissionKey) {
+      // Повтор той же отправки (двойной клик, повтор после обрыва связи) — успех без второй
+      // заявки и без вторых писем. Замок по ключу: два одновременных запроса не разминутся,
+      // второй дождётся первого и увидит его заявку
+      const lock = `lead-submission:${submissionKey}`
+      await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${lock}, 0))`)
+      const repeat = await leadsRepo(db).findRepeat(tx, site.id, submissionKey, data)
+      if (repeat) return { id: repeat.id, notified: false, confirmed: false, repeat: true }
+    }
     const lead = await leadsRepo(db).insert(tx, {
       siteId: site.id,
       pageId: page.id,
@@ -234,6 +246,7 @@ export async function acceptLead(db: Db, input: AcceptInput) {
       consentText: props.consentText,
       consentPolicyUrl: props.policyUrl,
       pageVersion: page.version,
+      ...(submissionKey ? { submissionKey } : {}),
       now,
     })
     const siteName = toMailLine(site.name, 80, 'сайт')
@@ -279,6 +292,6 @@ export async function acceptLead(db: Db, input: AcceptInput) {
       )
       confirmed = true
     }
-    return { id: lead.id, notified: queued, confirmed }
+    return { id: lead.id, notified: queued, confirmed, repeat: false }
   })
 }

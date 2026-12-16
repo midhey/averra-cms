@@ -1,12 +1,24 @@
 import {
   ATTRIBUTION_PREFIX,
   cleanAttributionValue,
+  SUBMISSION_KEY_FIELD,
   UTM_KEYS,
   UTM_MAX_LENGTH,
 } from '@averra/schema/lead-attribution'
 import { formAction, formMethod } from './form-dom'
 
 const STORAGE_KEY = 'averra_lead_attribution'
+
+/** Случайный UUID v4. randomUUID есть только в защищённом контексте (HTTPS, localhost) */
+export function newSubmissionKey(crypto: Crypto | undefined) {
+  if (typeof crypto?.randomUUID === 'function') return crypto.randomUUID()
+  if (typeof crypto?.getRandomValues !== 'function') return undefined
+  const bytes = crypto.getRandomValues(new Uint8Array(16))
+  bytes[6] = ((bytes[6] ?? 0) & 0x0f) | 0x40
+  bytes[8] = ((bytes[8] ?? 0) & 0x3f) | 0x80
+  const hex = Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('')
+  return hex.replace(/^(.{8})(.{4})(.{4})(.{4})(.{12})$/, '$1-$2-$3-$4-$5')
+}
 
 /** Метки живут в одной вкладке; недоступное хранилище не мешает обычному POST. */
 export function startLeadAttribution(
@@ -72,6 +84,21 @@ export function startLeadAttribution(
         form.appendChild(input)
       }
       input.value = value
+    }
+    // Ключ отправки — один на показ формы: двойной клик и повтор после обрыва связи несут тот же
+    // ключ, и API не сохранит вторую такую же заявку. Уже поставленный ключ не меняется
+    const keyInput = form.querySelector<HTMLInputElement>(
+      `input[type="hidden"][name="${SUBMISSION_KEY_FIELD}"]`,
+    )
+    if (!keyInput) {
+      const key = newSubmissionKey(win.crypto)
+      if (key) {
+        const input = doc.createElement('input')
+        input.type = 'hidden'
+        input.name = SUBMISSION_KEY_FIELD
+        input.value = key
+        form.appendChild(input)
+      }
     }
   }
   doc.querySelectorAll<HTMLFormElement>('form').forEach(fill)
