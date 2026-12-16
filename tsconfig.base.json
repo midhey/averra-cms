@@ -13,6 +13,11 @@
     "isolatedModules": true,
     "resolveJsonModule": true,
     "skipLibCheck": true,
-    "noEmit": true
+    "noEmit": true,
+    // Кэш typecheck в node_modules каждого пакета: повторный tsc --noEmit проверяет только
+    // изменённое, а check:quick гоняет typecheck зависимых на каждой правке. ${configDir} — папка
+    // tsconfig пакета, иначе все пакеты писали бы в один файл рядом с этим
+    "incremental": true,
+    "tsBuildInfoFile": "${configDir}/node_modules/.cache/tsc/tsconfig.tsbuildinfo"
   }
 }
