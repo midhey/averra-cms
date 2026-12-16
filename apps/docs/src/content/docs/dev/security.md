@@ -145,8 +145,8 @@ sidebar:
 - **Cookie сессии админки** на сервере — `__Host-averra_session` с `Secure`, `HttpOnly`,
   `SameSite=Lax` и `Path=/`. Префикс `__Host-` запрещает `Domain=`: сайт клиента или соседний
   поддомен не подложит админке свою cookie сессии (ни «вечного выхода», ни входа под чужим
-  аккаунтом). В разработке по HTTP имя — `better-auth.session_token`. Прежняя cookie
-  `__Secure-better-auth.session_token` прежних версий не читается: после обновления все входят заново.
+  аккаунтом). В разработке по HTTP имя — `better-auth.session_token`. Cookie прежних версий
+  `__Secure-better-auth.session_token` не читается: после обновления все входят заново.
 - **Ответ посетителю сайта** — HTML-страница (`messagePage` в `modules/leads/pages.ts`: тег `html` с
   экранированием, `PAGE_HEADERS` с CSP без скриптов). JSON — только по явному `Accept` без
   `text/html` (так шлёт заявку форма в окне сайта) и с `Access-Control-Allow-Origin: *`: в ответе
