@@ -6,7 +6,7 @@ import {
   RESET_REQUESTS_PER_IP_BACKSTOP,
 } from '../../auth/auth'
 import { RESET_STORED_PREFIX } from '../../auth/password-reset'
-import { verifications } from '../../db/schema'
+import { mailOutbox, verifications } from '../../db/schema'
 import type { MemoryMail } from '../../mail/memory-mailer'
 import { processOutbox } from '../../mail/worker'
 import { createTestApi, TEST_PASSWORD, type TestApi, testOrigins } from '../../testing'
@@ -54,7 +54,7 @@ const signIn = (email: string, password: string) =>
 async function inbox(email: string): Promise<MemoryMail[]> {
   const mailer = api.mailer
   if (!mailer) throw new Error('Почта выключена')
-  await processOutbox({ db: api.db, mailer, ...api.mailSettings })
+  await processOutbox({ db: api.db, mailer, secretBox: api.secretBox, ...api.mailSettings })
   return (mailer as unknown as { sent: MemoryMail[] }).sent.filter((mail) => mail.to === email)
 }
 
@@ -91,6 +91,19 @@ describe('полный цикл', () => {
     expect((await signIn(user.email, TEST_PASSWORD)).status).toBe(401)
     // Сессия, открытая до сброса, больше не пускает
     expect((await api.app.request('/api/me', { headers: session })).status).toBe(401)
+  })
+
+  it('пока письмо ждёт в очереди, ссылки сброса в базе открытым текстом нет', async () => {
+    const user = await api.createUser('member')
+    await requestReset(user.email)
+    const [queued] = await api.db
+      .select()
+      .from(mailOutbox)
+      .where(and(eq(mailOutbox.recipient, user.email), eq(mailOutbox.status, 'pending')))
+    expect(queued?.data).toMatchObject({ url: expect.stringMatching(/^v1\./) })
+    const token = tokenOf((await inbox(user.email))[0])
+    expect(JSON.stringify(queued)).not.toContain(token)
+    expect(JSON.stringify(queued)).not.toContain(encodeURIComponent(token))
   })
 
   it('ссылка одноразовая: второй раз — 400 с объяснением по-русски', async () => {

@@ -46,7 +46,7 @@ export const passwordResetTemplate = defineMailTemplate({
     expiresInMinutes: 60,
   },
   // В ссылке токен: в очереди он живёт до отправки и не дольше, чем сама ссылка
-  secret: { lifetimeMs: ({ expiresInMinutes }) => expiresInMinutes * 60 * 1000 },
+  secret: { lifetimeMs: ({ expiresInMinutes }) => expiresInMinutes * 60 * 1000, sealed: ['url'] },
   render({ name, url, expiresInMinutes }, ui) {
     const greeting = `Здравствуйте, ${name}!`
     const intro =

@@ -12,6 +12,7 @@ import { setSessionCookie } from 'better-auth/cookies'
 import { emailOTP } from 'better-auth/plugins/email-otp'
 import { and, eq, gt, inArray, isNotNull, isNull, lt, or } from 'drizzle-orm'
 import { hashVerificationIdentifier } from '../../auth/password-reset'
+import type { SecretBox } from '../../crypto/secret-box'
 import type { Db } from '../../db/client'
 import {
   learnAccounts,
@@ -99,9 +100,14 @@ export type LearnAuthOptions = {
   loginUrl: string
   secure: boolean
   secret: string
+  /** Ключ MAIL_ENCRYPTION_KEY: код входа лежит в очереди писем зашифрованным. Нет — открытым */
+  secretBox?: SecretBox | undefined
 }
 
-export function createLearnAuth(db: Db, { origin, loginUrl, secure, secret }: LearnAuthOptions) {
+export function createLearnAuth(
+  db: Db,
+  { origin, loginUrl, secure, secret, secretBox }: LearnAuthOptions,
+) {
   const cookieName = secure ? secureCookie : localCookie
   function authFor(connection: DbOrTx, registration?: Enrollment) {
     return betterAuth({
@@ -263,6 +269,7 @@ export function createLearnAuth(db: Db, { origin, loginUrl, secure, secret }: Le
           to: email,
           siteId: site.id,
           data: { code, siteName: toMailLine(site.name, 80, 'Кабинет ученика') },
+          secretBox,
         })
       })
     },

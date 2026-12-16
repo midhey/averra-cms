@@ -1,8 +1,10 @@
 import { MailAddress } from '@averra/schema'
 import { and, desc, eq, gt, gte, inArray, isNotNull, isNull, lt, lte, or, sql } from 'drizzle-orm'
+import type { SecretBox } from '../crypto/secret-box'
 import type { Db } from '../db/client'
 import { mailOutbox } from '../db/schema'
 import { mailboxKey } from './mailbox-key'
+import { sealMailData } from './sealed-data'
 import { publishedMailText } from './template-store'
 import {
   MailDataError,
@@ -49,6 +51,11 @@ export type NewMail<T extends MailTemplateId> = {
   siteId?: string
   /** Заявка, о которой письмо: удалится заявка — удалится и письмо */
   leadId?: string
+  /**
+   * Чем зашифровать секрет шаблона (ссылку, код), пока письмо ждёт в очереди: шифрование ключа
+   * MAIL_ENCRYPTION_KEY. Нет ключа — секрет лежит открытым, как до шифрования
+   */
+  secretBox?: SecretBox | undefined
 }
 
 /**
@@ -81,11 +88,14 @@ export async function enqueueMail<T extends MailTemplateId>(
     }
   }
   renderMail(mail.template, data, custom)
+  // id — заранее: он входит в контекст шифрования секрета, запись не переносится в другое письмо
+  const id = crypto.randomUUID()
   const [row] = await db
     .insert(mailOutbox)
     .values({
+      id,
       template: mail.template,
-      data,
+      data: sealMailData(mail.template, data, id, mail.secretBox),
       custom: custom ?? null,
       recipient: to.data,
       recipientKey: mailboxKey(to.data),

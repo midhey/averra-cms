@@ -1,7 +1,9 @@
 import { legacyTheme } from '@averra/schema'
 import { defaultTheme } from '@averra/tokens'
+import { randomBytes } from 'node:crypto'
 import { eq, sql } from 'drizzle-orm'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
+import { aesGcmSecretBox, KEY_BYTES } from '../crypto/aes-gcm'
 import { createDb, type Db } from '../db/client'
 import { migrateDb } from '../db/migrate'
 import { mailOutbox, sites } from '../db/schema'
@@ -647,6 +649,98 @@ describe('письма с одноразовой ссылкой', () => {
 
     expect(mailer.sent.map((mail) => mail.to)).toEqual(['first@example.ru'])
     expect(await rowOf(id)).toMatchObject({ status: 'failed', data: null })
+  })
+})
+
+describe('секрет письма в очереди зашифрован', () => {
+  const settings = { maxAttempts: 3, retentionDays: 30 }
+  const box = aesGcmSecretBox(randomBytes(KEY_BYTES))
+  const reset = (to = 'anna@example.ru') => ({
+    template: 'password-reset' as const,
+    data: {
+      name: 'Анна',
+      url: 'https://admin.example.ru/reset-password#token=SeCrEtToKeN',
+      expiresInMinutes: 60,
+    },
+    to,
+    secretBox: box,
+  })
+
+  it('ссылка сброса лежит зашифрованной, а уходит открытой', async () => {
+    const { id } = await enqueueMail(db, reset(), T0)
+    const row = await rowOf(id)
+    expect(JSON.stringify(row)).not.toContain('SeCrEtToKeN')
+    expect(row.data).toMatchObject({ name: 'Анна', url: expect.stringMatching(/^v1\./) })
+
+    const mailer = memoryMailer()
+    const result = await processOutbox({ db, mailer, secretBox: box, ...settings, now: () => T0 })
+    expect(result).toMatchObject({ sent: 1, failed: 0 })
+    expect(mailer.sent[0]?.text).toContain(
+      'https://admin.example.ru/reset-password#token=SeCrEtToKeN',
+    )
+    expect(await rowOf(id)).toMatchObject({ status: 'sent', data: null })
+  })
+
+  it('приглашение — тоже; письма без секрета не шифруются', async () => {
+    const invite = await enqueueMail(
+      db,
+      {
+        template: 'invitation',
+        data: {
+          inviterName: 'Анна',
+          siteName: 'Ремонт',
+          role: 'editor',
+          url: 'https://admin.example.ru/invite#token=InViTeToKeN',
+          expiresInDays: 7,
+        },
+        to: 'boris@example.ru',
+        secretBox: box,
+      },
+      T0,
+    )
+    expect(JSON.stringify(await rowOf(invite.id))).not.toContain('InViTeToKeN')
+    const plain = await enqueueMail(db, { ...testMail(), secretBox: box }, T0)
+    expect((await rowOf(plain.id)).data).toEqual(testMail().data)
+  })
+
+  it('запись из одного письма не открывается в другом', async () => {
+    const first = await enqueueMail(db, reset('a@example.ru'), T0)
+    const second = await enqueueMail(db, reset('b@example.ru'), after(1))
+    const [stolen] = await db
+      .select({ data: mailOutbox.data })
+      .from(mailOutbox)
+      .where(eq(mailOutbox.id, first.id))
+    await db.update(mailOutbox).set({ data: stolen?.data }).where(eq(mailOutbox.id, second.id))
+    await db.delete(mailOutbox).where(eq(mailOutbox.id, first.id))
+
+    const mailer = memoryMailer()
+    const result = await processOutbox({ db, mailer, secretBox: box, ...settings, now: () => T0 })
+    expect(result).toMatchObject({ sent: 0, failed: 1 })
+    expect(mailer.sent).toHaveLength(0)
+    expect(await rowOf(second.id)).toMatchObject({ status: 'failed', data: null })
+  })
+
+  it('ключ сменился или его нет — письмо не уходит, причина понятна, секрет стёрт', async () => {
+    const { id } = await enqueueMail(db, reset(), T0)
+    const mailer = memoryMailer()
+    const other = aesGcmSecretBox(randomBytes(KEY_BYTES))
+    await processOutbox({ db, mailer, secretBox: other, ...settings, now: () => T0 })
+    expect(mailer.sent).toHaveLength(0)
+    expect(await rowOf(id)).toMatchObject({ status: 'failed', data: null })
+    expect((await rowOf(id)).lastError).toContain('MAIL_ENCRYPTION_KEY сменился')
+
+    const missing = await enqueueMail(db, reset('b@example.ru'), after(1))
+    await processOutbox({ db, mailer, ...settings, now: () => after(2) })
+    expect(mailer.sent).toHaveLength(0)
+    expect((await rowOf(missing.id)).lastError).toContain('без MAIL_ENCRYPTION_KEY')
+  })
+
+  it('письмо, которое легло открытым (до обновления или без ключа), уходит как раньше', async () => {
+    const { id } = await enqueueMail(db, { ...reset(), secretBox: undefined }, T0)
+    expect((await rowOf(id)).data).toMatchObject({ url: reset().data.url })
+    const mailer = memoryMailer()
+    await processOutbox({ db, mailer, secretBox: box, ...settings, now: () => T0 })
+    expect(mailer.sent[0]?.text).toContain(reset().data.url)
   })
 })
 

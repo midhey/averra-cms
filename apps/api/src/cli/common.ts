@@ -77,6 +77,9 @@ export async function openDb({ migrate = true }: { migrate?: boolean } = {}) {
     await closeAll()
     throw error
   }
+  // Ключ MAIL_ENCRYPTION_KEY тот же, что у API: секреты писем, которые команда ставит в очередь
+  // (ссылка приглашения), лежат зашифрованными, и обработчик API их откроет
+  const secretBox = config.mailEncryptionKey ? aesGcmSecretBox(config.mailEncryptionKey) : undefined
   const auth = createAuth({
     db,
     secret: config.AUTH_SECRET,
@@ -84,8 +87,9 @@ export async function openDb({ migrate = true }: { migrate?: boolean } = {}) {
     adminUrl: config.ADMIN_URL,
     secureCookies: config.secureCookies,
     quiet: true,
+    secretBox,
   })
-  return { db, auth, config, close: closeAll }
+  return { db, auth, config, secretBox, close: closeAll }
 }
 
 /**

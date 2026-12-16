@@ -1,7 +1,9 @@
 import type { MailTemplateText } from '@averra/schema'
+import type { SecretBox } from '../crypto/secret-box'
 import type { Db } from '../db/client'
 import { type Mailer, MailSendError, type MailStep } from './mailer'
 import { type ClaimedMail, outboxRepo, retryDelayMs } from './outbox'
+import { unsealMailData } from './sealed-data'
 import { siteMailStyleOf } from './template-store'
 import { type EditableTemplate, validateTemplateText } from './template-text'
 import { MailDataError, MailTemplateId, mailTemplates, renderMail } from './templates'
@@ -28,6 +30,8 @@ export type ProcessOptions = OutboxSettings & {
   batchSize?: number
   /** Остановлен ли обработчик: тогда письма пачки, до которых не дошло, ждут следующего запуска */
   stopped?: () => boolean
+  /** Ключ, которым зашифрованы секреты писем в очереди (MAIL_ENCRYPTION_KEY). Нет — undefined */
+  secretBox?: SecretBox | undefined
   log?: (message: string) => void
 }
 
@@ -94,6 +98,7 @@ export async function processOutbox({
   batchSize = 10,
   stopped = () => false,
   log = () => {},
+  secretBox,
 }: ProcessOptions): Promise<ProcessResult> {
   const repo = outboxRepo(db)
   const result: ProcessResult = {
@@ -167,6 +172,8 @@ export async function processOutbox({
       if (!template.success) {
         throw new MailSendError(`Шаблона «${mail.template}» больше нет`, true)
       }
+      // Секрет (ссылка, код) лежит в очереди зашифрованным: открываем прямо перед сборкой
+      const data = unsealMailData(template.data, mail.data, mail.id, secretBox)
       let custom: MailTemplateText | undefined
       if (mail.custom != null) {
         try {
@@ -174,7 +181,7 @@ export async function processOutbox({
             mailTemplates[template.data] as EditableTemplate,
             mail.custom,
           )
-          renderMail(template.data, mail.data, custom)
+          renderMail(template.data, data, custom)
         } catch {
           custom = undefined
           // Содержимое снимка не логируем: текст мог быть испорчен внешней записью в базу.
@@ -185,7 +192,7 @@ export async function processOutbox({
       }
       const rendered = renderMail(
         template.data,
-        mail.data,
+        data,
         custom,
         await siteMailStyleOf(db, mail.siteId),
       )

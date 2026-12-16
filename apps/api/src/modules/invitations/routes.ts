@@ -138,7 +138,15 @@ export function siteInvitationsRoutes({ db, mail, adminUrl }: InvitationDeps) {
       )
     }
     const now = new Date()
-    const result = await createInvitation(db, { siteId, email, role, inviter, adminUrl, now })
+    const result = await createInvitation(db, {
+      siteId,
+      email,
+      role,
+      inviter,
+      adminUrl,
+      now,
+      secretBox: mail.runtime.secretBox,
+    })
     if (!result.ok) {
       if (result.problem === 'site_not_found') return c.json(notFound('Сайт не найден'), 404)
       const message =

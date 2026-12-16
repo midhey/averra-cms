@@ -89,7 +89,8 @@ async function inbox(email: string): Promise<MemoryMail[]> {
   const mailer = api.mailer
   if (!mailer) throw new Error('Почта выключена')
   // Пачками, пока очередь не опустеет: тест лимита ставит в неё десятки писем
-  while ((await processOutbox({ db: api.db, mailer, ...api.mailSettings })).claimed > 0) {}
+  const options = { db: api.db, mailer, secretBox: api.secretBox, ...api.mailSettings }
+  while ((await processOutbox(options)).claimed > 0) {}
   return (mailer as unknown as { sent: MemoryMail[] }).sent.filter((mail) => mail.to === email)
 }
 
