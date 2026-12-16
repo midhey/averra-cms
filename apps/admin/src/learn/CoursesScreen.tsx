@@ -21,6 +21,7 @@ import { InlineAlert } from '../ui/InlineAlert'
 import { PageHeader } from '../ui/PageHeader'
 import { Screen } from '../ui/Screen'
 import { StatusPill } from '../ui/StatusPill'
+import { textLinkClassName } from '../ui/TextLink'
 import { usePageTitle } from '../ui/use-page-title'
 import { useSiteId } from '../use-site'
 import styles from './Authoring.module.scss'
@@ -514,7 +515,11 @@ function CourseSidebar({
         <p>
           Закрытые уроки отмечены замком в кабинете. Доступ из оглавления меняется при публикации.
         </p>
-        {studentsLink && <Link to="/students">Ученики</Link>}
+        {studentsLink && (
+          <Link to="/students" className={textLinkClassName({ variant: 'action' })}>
+            Ученики
+          </Link>
+        )}
       </section>
       <section className={styles.asideCard}>
         <h2>Состояния уроков</h2>
