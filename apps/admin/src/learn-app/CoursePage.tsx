@@ -175,6 +175,8 @@ function CourseOverview({ course }: { course: CourseOutline }) {
           value={selected.module.id}
           onChange={setSelection}
           className={styles.moduleTabs}
+          // В панели свои ссылки на уроки: лишняя остановка Tab на самой панели не нужна
+          panelFocusable={false}
         >
           <div className={styles.stack} id={selected.module.id} ref={modulePanel}>
             <ModuleHeading

@@ -204,6 +204,10 @@ it(
       await user.click(within(words).getByRole('button', { name: 'Удалить reliable' }))
       await user.click(within(words).getByRole('button', { name: 'Удалить deadline' }))
       expect(document.activeElement).toBe(screen.getByRole('heading', { name: 'Мой словарь' }))
+      // «Вернуть» не пропадает по таймеру: уведомление скрывают сами, фокус — на заголовок
+      await user.click(screen.getByRole('button', { name: 'Скрыть уведомление' }))
+      expect(screen.queryByRole('button', { name: 'Вернуть' })).toBeNull()
+      expect(document.activeElement).toBe(screen.getByRole('heading', { name: 'Мой словарь' }))
     } finally {
       studentStore.update(() => initialLearnState())
     }

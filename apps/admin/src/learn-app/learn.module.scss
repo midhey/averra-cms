@@ -1132,15 +1132,18 @@
   align-items: baseline;
   gap: var(--space-1) ui.rem(12);
 
+  // Длинное название — в две строки, а не многоточием: на 320 px и при 200 % многоточие съедало
+  // конец названия, и прочесть его было негде
   :is(h1, strong) {
+    display: -webkit-box;
     min-inline-size: 0;
     overflow: hidden;
     font-family: var(--font-heading);
     font-size: ui.rem(20);
     font-weight: var(--font-heading-weight);
     line-height: var(--line-height-body);
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
   }
 
   @include ui.breakpoint-down(small) {

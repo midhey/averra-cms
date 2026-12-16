@@ -250,7 +250,7 @@ export function VocabPage({ reviewing }: { reviewing: boolean }) {
         <Undo
           removed={removed}
           clear={clearRemoved}
-          restored={(key) => {
+          focusAfter={(key) => {
             focusWord.current = key
           }}
         />
@@ -320,26 +320,20 @@ function WordRow({
   )
 }
 
-/** Пока фокус внутри уведомления, кнопка «Вернуть» остаётся доступной с клавиатуры. */
+/**
+ * «Вернуть» после удаления слова. Уведомление не исчезает по таймеру: с клавиатуры до него много
+ * Tab, и за десять секунд можно не успеть. Оно стоит до следующего удаления (тогда вернуть можно
+ * последнее слово), до «Вернуть» или до «Скрыть». `focusAfter('')` — фокус на заголовок словаря
+ */
 function Undo({
   removed,
   clear,
-  restored,
+  focusAfter,
 }: {
   removed: { key: string; card: SrsCard } | undefined
   clear: () => void
-  restored: (key: string) => void
+  focusAfter: (key: string) => void
 }) {
-  const [held, setHeld] = useState(false)
-  useEffect(() => {
-    if (!removed) {
-      setHeld(false)
-      return
-    }
-    if (held) return
-    const timer = setTimeout(clear, 10_000)
-    return () => clearTimeout(timer)
-  }, [removed, clear, held])
   return (
     <div className={styles.toastSlot} role="status">
       {removed && (
@@ -347,16 +341,24 @@ function Undo({
           Слово «{removed.card.word}» удалено
           <Button
             size="small"
-            onFocus={() => setHeld(true)}
-            onBlur={() => setHeld(false)}
             onClick={() => {
               studentStore.update((state) => restoreWord(state, removed.key, removed.card))
-              restored(removed.key)
+              focusAfter(removed.key)
               clear()
             }}
           >
             Вернуть
           </Button>
+          <IconButton
+            label="Скрыть уведомление"
+            icon="close"
+            size="small"
+            onClick={() => {
+              // Кнопка исчезает вместе с уведомлением: фокус — на заголовок словаря
+              focusAfter('')
+              clear()
+            }}
+          />
         </div>
       )}
     </div>

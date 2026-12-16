@@ -83,7 +83,8 @@ test('ученик без входа проходит урок, сохраняе
   await expect(page.getByRole('region', { name: 'Упражнения', exact: true })).toBeFocused()
   await page.getByRole('radio', { name: 'I', exact: true }).check()
   await page.getByRole('button', { name: 'Проверить', exact: true }).first().click()
-  await expect(page.getByRole('status').first()).toHaveText(/✓ верно/)
+  // В кабинете есть и постоянные пустые области статуса оболочки: берём итог упражнения
+  await expect(page.getByRole('status').filter({ hasText: /✓ верно/ }).first()).toBeVisible()
   await expect(page.getByRole('radio', { name: 'I', exact: true })).toHaveAccessibleDescription(
     'Верный ответ',
   )
@@ -228,7 +229,7 @@ test('на телефоне работают бургер, тёмная пали
   expect((await option.boundingBox())?.height).toBeGreaterThanOrEqual(52)
   await page.getByRole('radio', { name: 'I', exact: true }).check()
   await page.getByRole('button', { name: 'Проверить' }).click()
-  await expect(page.getByRole('status')).toHaveText(/✓ верно/)
+  await expect(page.getByRole('status').filter({ hasText: /✓ верно/ })).toBeVisible()
   await expect(next).toBeEnabled()
   // Кнопка плавно меняет цвет при включении: проверяем, когда переход закончится
   await expect(() => checkColors(next)).toPass()
@@ -238,7 +239,9 @@ test('на телефоне работают бургер, тёмная пали
   await expect(gap).toBeVisible()
   await gap.fill('is')
   await page.getByRole('button', { name: 'Проверить' }).click()
-  await expect(page.getByRole('status')).toHaveText(/✕ правильно: am.*После I нужна форма am/)
+  await expect(page.getByRole('status').filter({ hasText: /правильно: am/ })).toHaveText(
+    /✕ Неверно\. правильно: am.*После I нужна форма am/,
+  )
   await expect(gap).toHaveCSS('text-decoration-line', 'line-through')
   await expect(page.getByRole('button', { name: 'Исправить ошибку' })).toHaveCount(0)
   await next.click()

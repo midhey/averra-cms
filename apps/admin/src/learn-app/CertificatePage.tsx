@@ -123,6 +123,7 @@ export function CertificatePage({ moduleId }: { moduleId?: string }) {
           Имя на сертификате{' '}
           <input
             value={state.name}
+            autoComplete="name"
             maxLength={80}
             onChange={(event) => {
               const parsed = StudentName.safeParse(event.target.value)

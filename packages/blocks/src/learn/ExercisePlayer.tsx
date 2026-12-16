@@ -213,7 +213,10 @@ function ExpectedAnswer({
       <p className={notebook ? styles.correction : undefined}>
         {notebook ? (
           <strong>
-            <span aria-hidden="true">✕ </span>правильно:
+            {/* Знак ✕ диктор не читает: без слова «Неверно» он услышал бы только «правильно: …»
+                и принял бы ошибку за верный ответ */}
+            <span aria-hidden="true">✕ </span>
+            <span className="visually-hidden">Неверно. </span>правильно:
           </strong>
         ) : (
           label

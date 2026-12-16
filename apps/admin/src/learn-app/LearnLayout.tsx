@@ -63,6 +63,9 @@ function ContactIcons({ contacts }: { contacts: NonNullable<LearnCabinetTheme['c
   )
 }
 
+const volatileNote =
+  'Сейчас прогресс хранится только в этой вкладке. Его можно скачать в разделе «Прогресс».'
+
 export function LearnLayout() {
   const { data, error } = useQuery(learnQueries.theme)
   const theme = data?.theme
@@ -146,18 +149,18 @@ export function LearnLayout() {
         tabIndex={-1}
       >
         {(error instanceof LearnVersionError || incompatible) && <CabinetUpdate />}
-        {volatile && (
-          <p role="status" className={styles.notice}>
-            Сейчас прогресс хранится только в этой вкладке. Его можно скачать в разделе «Прогресс».
-          </p>
-        )}
-        {studentId && pending > 0 && (
-          <p role="status" className={styles.notice}>
-            {unavailable
+        {/* Области статуса стоят на странице всегда, пустыми и скрытыми: часть дикторов не
+            читает живую область, которая появилась в документе сразу вместе с текстом */}
+        <p role="status" className={volatile ? styles.notice : 'visually-hidden'}>
+          {volatile && volatileNote}
+        </p>
+        <p role="status" className={studentId && pending > 0 ? styles.notice : 'visually-hidden'}>
+          {studentId && pending > 0
+            ? unavailable
               ? 'Синхронизация пока недоступна. Изменения сохранены в браузере.'
-              : 'Есть изменения для синхронизации.'}
-          </p>
-        )}
+              : 'Есть изменения для синхронизации.'
+            : null}
+        </p>
         {importPrompt && (
           <section className={styles.notice} aria-labelledby="learn-import-prompt">
             <h2 id="learn-import-prompt">Перенести прогресс из браузера?</h2>
