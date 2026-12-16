@@ -2,6 +2,7 @@
 // относительно origin/master (и тех, что от них зависят). Полный набор (`pnpm check` и весь e2e)
 // идёт в CI. Основа сравнения — CHECK_BASE, по умолчанию origin/master.
 import { spawnSync } from 'node:child_process'
+import { existsSync } from 'node:fs'
 
 const base = process.env.CHECK_BASE ?? 'origin/master'
 
@@ -57,9 +58,51 @@ const everything = changed.some((file) => shared.test(file))
 const packages = ['--filter', everything ? '*' : `...[${base}]`, '--filter', '!averra-cms']
 if (everything) console.log('check:quick: менялись общие файлы корня, проверяются все пакеты')
 
+// Тесты deploy гоняют настоящий bash и на Windows идут десятки минут, поэтому здесь они выбираются
+// по изменённым файлам, а весь набор идёт в CI. 'all' — весь набор, массив — фильтры Vitest
+// (подстроки пути, от папки deploy), пустой массив — ничего
+function deployTests() {
+  const filters = new Set()
+  for (const file of changed) {
+    if (!file.startsWith('deploy/')) continue
+    const name = file.slice('deploy/'.length)
+    if (name === 'install.sh' || /^(Dockerfile|Caddyfile|compose[^/]*\.yaml)$/.test(name)) {
+      filters.add('tests/install.test.ts')
+    } else if (name === 'averra.sh') {
+      // install.sh ставит службы самим averra.sh (install-units), а install.test.ts сверяет общий
+      // с install.sh кусок текста: правка averra.sh задевает и его
+      filters.add('tests/averra-')
+      filters.add('tests/install.test.ts')
+    } else if (name.startsWith('src/') || name === 'servers.example.txt') {
+      filters.add('tests/fleet.test.ts')
+    } else if (/^tests\/[^/]+\.test\.ts$/.test(name)) {
+      // Удалённый файл теста запускать нечего, а фильтр без файлов Vitest считает ошибкой
+      if (existsSync(file)) filters.add(name)
+    } else {
+      // Общие помощники тестов (fake-docker.sh, bash.ts, averra-server.ts) и настройки пакета
+      return 'all'
+    }
+  }
+  // Из пакетов workspace deploy зависит только от @averra/schema, и только src/fleet.ts: правке
+  // схемы хватает fleet.test.ts, а bash-тесты от неё не зависят
+  if (everything || changed.some((file) => file.startsWith('packages/schema/'))) {
+    filters.add('tests/fleet.test.ts')
+  }
+  return [...filters]
+}
+
 pnpm(['lint'])
 pnpm(['-r', ...packages, '--if-present', 'run', 'typecheck'])
-pnpm(['-r', ...packages, '--if-present', 'run', 'test'])
+pnpm(['-r', ...packages, '--filter', '!@averra/deploy', '--if-present', 'run', 'test'])
+
+const deploy = deployTests()
+if (deploy === 'all') {
+  console.log('\ncheck:quick: deploy — весь набор тестов')
+  pnpm(['--filter', '@averra/deploy', 'run', 'test'])
+} else if (deploy.length > 0) {
+  console.log(`\ncheck:quick: deploy — только ${deploy.join(', ')} (весь набор — в CI)`)
+  pnpm(['--filter', '@averra/deploy', 'exec', 'vitest', 'run', ...deploy])
+}
 
 if (everything || changed.some((file) => file.startsWith('apps/docs/'))) {
   pnpm(['docs:build'])
