@@ -199,34 +199,4 @@ test('очередь писем: на 1440 px без прокрутки вбок
   ).toBeLessThanOrEqual(0)
 })
 
-// Как в client.spec.ts, роль подменяется в ответе /api/me, а ответ API о почте — тем 403, который
-// API отдаёт не владельцу (права проверяет apps/api/src/modules/mail/mail.test.ts). Здесь — что
-// админка слушается роли и честно отказывает
-const OWNER_ONLY = 'Почту смотрит и настраивает только владелец админки'
-
-async function actAsMember(page: Page) {
-  await page.route(/\/api\/me$/, async (route) => {
-    const response = await route.fetch()
-    const body = await response.json()
-    await route.fulfill({ response, json: { ...body, user: { ...body.user, role: 'member' } } })
-  })
-  await page.route(/\/api\/mail(\/.*)?$/, (route) =>
-    route.fulfill({ status: 403, json: { error: { code: 'forbidden', message: OWNER_ONLY } } }),
-  )
-}
-
-test('участнику ссылки на почту нет, а по прямому адресу — понятный отказ', async ({
-  page,
-  demoSite,
-}) => {
-  await actAsMember(page)
-  await page.goto('/')
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText(demoSite.name)
-  await expect(page.getByRole('navigation', { name: 'Установка' })).toHaveCount(0)
-  await expect(page.getByRole('link', { name: /^Почта/ })).toHaveCount(0)
-
-  await page.goto('/mail')
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Нет доступа к разделу «Почта»')
-  await expect(page.getByRole('alert')).toHaveText(OWNER_ONLY)
-  await expect(page.getByRole('region', { name: 'Очередь писем' })).toHaveCount(0)
-})
+// Что участнику раздела «Почта» нет, проверяет status.spec.ts (разделы установки глазами участника)
