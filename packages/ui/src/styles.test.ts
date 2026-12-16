@@ -1,7 +1,8 @@
 import { relative, resolve } from 'node:path'
 import { compile, compileString } from 'sass'
 import { describe, expect, it } from 'vitest'
-import { defaultTheme } from '../../schema/src/theme'
+import { defaultTheme, defaultThemePalette } from '../../schema/src/theme'
+import { themePresets } from '../../schema/src/theme-presets'
 import { learnThemeCss } from '../../tokens/src/learn-theme'
 import { findStyleFiles } from '../tools/check-tokens'
 import { averraUiImporter } from '../tools/sass-importer'
@@ -61,8 +62,26 @@ describe('стили на Sass', () => {
   })
 
   it('каждая var(--…) в стилях объявлена в токенах, теме или самом стиле', async () => {
+    // Тема объявляет часть переменных только при нужде (светлые чернила тёмных стикеров): берём
+    // объявления всех готовых тем и тёмной темы с тёмной палитрой
+    const darkPalette = {
+      ...defaultTheme,
+      colors: {
+        ...defaultTheme.colors,
+        background: '#16181d',
+        surface: '#252a34',
+        text: '#ffffff',
+      },
+      palette: {
+        levels: defaultThemePalette.levels,
+        stickers: ['#2b2f1c', '#3a2430', '#1f2a33', '#302820'],
+      },
+    }
+    const themes = [defaultTheme, darkPalette, ...themePresets.map((preset) => preset.theme)]
     const declared = new Set(
-      [...learnThemeCss(defaultTheme).matchAll(/(--[\w-]+)\s*:/gu)].map(([, name]) => name),
+      themes.flatMap((theme) =>
+        [...learnThemeCss(theme).matchAll(/(--[\w-]+)\s*:/gu)].map(([, name]) => name),
+      ),
     )
     const used = new Map<string, string>()
     for (const file of await scssFiles()) {
