@@ -21,6 +21,7 @@ sidebar:
 | `pnpm e2e` | сквозные тесты в браузере (Playwright), весь набор — в CI шардами; локально — файл или `--grep @smoke` — [Тесты](/averra-cms/dev/testing/) |
 | `pnpm format` | Biome и stylelint с исправлением |
 | `pnpm lint` | Biome для кода и stylelint для `*.scss`, без исправлений |
+| `pnpm lint:styles` | только stylelint для `*.scss`, без исправлений (часть `pnpm lint`) |
 | `pnpm typecheck` | типы во всех пакетах |
 | `pnpm test` | тесты во всех пакетах (Vitest) |
 | `pnpm test:local` | то же по одному пакету: каждый Vitest берёт все ядра, и пакеты не делят процессор. На машине разработчика — вместо `pnpm test`. [Тесты](/averra-cms/dev/testing/) |
