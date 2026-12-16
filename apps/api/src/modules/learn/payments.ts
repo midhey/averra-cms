@@ -4,6 +4,7 @@ import type { Db } from '../../db/client'
 import { learnPayments } from '../../db/schema'
 import type { PaymentProvider } from '../../payments/provider'
 import { PaymentProviderError } from '../../payments/provider'
+import { createRateLimiter } from '../../rate-limit'
 import { type Payment, paymentAccess } from './payment-access'
 import {
   lockPayment,
@@ -20,6 +21,14 @@ const pollDelayMs = 5000
 // Повторяем POST только внутри срока, когда провайдер гарантирует идемпотентность.
 const retryWindowMs = 23 * 60 * 60_000
 const isFresh = (date: Date) => Date.now() - date.getTime() < retryWindowMs
+// Уведомления открыты без входа. Строка журнала о неизвестной операции — не чаще раза в 10 минут
+// (с числом пропущенных), запросы к провайдеру по возвратам, которых мы не создавали (возврат из
+// личного кабинета ЮKassa), — общим лимитом, а их отказы помнятся: иначе аноним с разных IP
+// заставлял бы API ходить к провайдеру с ключами магазина и забивал журнал
+const unknownLogMs = 10 * 60_000
+const unknownRefundLookupsPerMinute = 30
+const rejectedRefundMs = 10 * 60_000
+const rejectedRefundsMax = 1000
 const saleIs = (siteId: string, id: string) =>
   and(eq(learnPayments.id, id), eq(learnPayments.siteId, siteId))
 export const abandonedPaymentReason = 'Провайдер не ответил на попытку оплаты, ученик начал новую'
@@ -38,8 +47,56 @@ const sameTerms = (payment: Payment, product: Product) =>
 
 export function learnPaymentsService(db: Db, provider: PaymentProvider, effects: PaymentEffects) {
   const apply = paymentState(db, effects, provider.id)
-  const unknownNotification = () =>
-    effects.log('Продажи курсов: уведомление о неизвестной или несовпадающей операции')
+  const unknownLog = { at: -Infinity, skipped: 0 }
+  function unknownNotification() {
+    const now = Date.now()
+    if (now - unknownLog.at < unknownLogMs) {
+      unknownLog.skipped += 1
+      return
+    }
+    const skipped = unknownLog.skipped ? ` (ещё ${unknownLog.skipped} с прошлой записи)` : ''
+    unknownLog.at = now
+    unknownLog.skipped = 0
+    effects.log(`Продажи курсов: уведомление о неизвестной или несовпадающей операции${skipped}`)
+  }
+  const refundLookups = createRateLimiter({ max: unknownRefundLookupsPerMinute, windowMs: 60_000 })
+  // id возврата → до какого времени не спрашивать о нём провайдера. Map в порядке добавления
+  const rejectedRefunds = new Map<string, number>()
+  function rejectRefund(id: string) {
+    rejectedRefunds.delete(id)
+    if (rejectedRefunds.size >= rejectedRefundsMax) {
+      const oldest = rejectedRefunds.keys().next()
+      if (!oldest.done) rejectedRefunds.delete(oldest.value)
+    }
+    rejectedRefunds.set(id, Date.now() + rejectedRefundMs)
+  }
+
+  /**
+   * Стоит ли спрашивать провайдера об операции из уведомления. Платёж — только тот, что создали
+   * мы: ID провайдера сохраняется до того, как ученик получает страницу оплаты, так что оплатить
+   * платёж без этой записи нельзя. Возврат может быть сделан в кабинете провайдера, его ID мы не
+   * знаем — такие проверяются в пределах общего лимита. 'later' — лимит исчерпан
+   */
+  async function worthAsking(siteId: string, kind: 'payment' | 'refund', objectId: string) {
+    const column =
+      kind === 'payment' ? learnPayments.providerPaymentId : learnPayments.providerRefundId
+    const [known] = await db
+      .select({ id: learnPayments.id })
+      .from(learnPayments)
+      .where(
+        and(
+          eq(learnPayments.siteId, siteId),
+          eq(learnPayments.provider, provider.id),
+          eq(column, objectId),
+        ),
+      )
+      .limit(1)
+    if (known) return 'yes' as const
+    if (kind === 'payment') return 'no' as const
+    const until = rejectedRefunds.get(objectId)
+    if (until !== undefined && until > Date.now()) return 'no' as const
+    return refundLookups.take('unknown').allowed ? ('yes' as const) : ('later' as const)
+  }
 
   const shops = new Map<string, { expires: number; info: ReturnType<typeof readShopInfo> }>()
 
@@ -381,26 +438,45 @@ export function learnPaymentsService(db: Db, provider: PaymentProvider, effects:
       }
     },
 
-    async notification(siteId: string, event: string, objectId: string) {
+    /**
+     * Уведомление провайдера: сверить операцию у него и применить. 'retry' — проверить сейчас
+     * нельзя (лимит), провайдер должен прислать уведомление повторно
+     */
+    async notification(siteId: string, event: string, objectId: string): Promise<'ok' | 'retry'> {
       const kind = provider.notificationKind(event)
-      if (!kind) return
+      if (!kind) return 'ok'
+      const ask = await worthAsking(siteId, kind, objectId)
+      if (ask === 'later') return 'retry'
+      if (ask === 'no') return 'ok'
       try {
         const refund = kind === 'refund' ? await provider.getRefund(objectId) : undefined
-        if (refund && (refund.id !== objectId || refund.status !== 'succeeded'))
-          return unknownNotification()
+        if (refund && (refund.id !== objectId || refund.status !== 'succeeded')) {
+          rejectRefund(objectId)
+          unknownNotification()
+          return 'ok'
+        }
         const remoteId = refund?.providerPaymentId ?? objectId
         const remote = await provider.getPayment(remoteId)
         const id = Uuid().safeParse(remote.paymentId).data
-        if (!id || remote.id !== remoteId || (refund && remote.status !== 'succeeded'))
-          return unknownNotification()
-        const [row] = await db.select().from(learnPayments).where(saleIs(siteId, id))
-        if (!row || row.provider !== provider.id || !matchesRemote(row, remote))
-          return unknownNotification()
+        const [row] = id ? await db.select().from(learnPayments).where(saleIs(siteId, id)) : []
+        if (
+          !row ||
+          remote.id !== remoteId ||
+          (refund && remote.status !== 'succeeded') ||
+          row.provider !== provider.id ||
+          !matchesRemote(row, remote)
+        ) {
+          if (kind === 'refund') rejectRefund(objectId)
+          unknownNotification()
+          return 'ok'
+        }
         if (!(await settle(row, { remote, refund }))) unknownNotification()
+        return 'ok'
       } catch (error) {
-        if (error instanceof PaymentProviderError && error.kind === 'not_found')
-          return unknownNotification()
-        throw error
+        if (!(error instanceof PaymentProviderError) || error.kind !== 'not_found') throw error
+        if (kind === 'refund') rejectRefund(objectId)
+        unknownNotification()
+        return 'ok'
       }
     },
 

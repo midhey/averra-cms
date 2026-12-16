@@ -26,13 +26,14 @@ const publisher: SitePublisher = {
     requested.push(siteId)
   },
 }
-const notFound = { page: undefined as string | undefined }
+const notFound = { page: undefined as string | undefined, csp: undefined as string | undefined }
 const logged: string[] = []
 const api = await createTestApi({
   log: (line) => logged.push(line),
   siteUrl: 'https://example.ru',
   publisher,
-  notFoundPage: async () => notFound.page,
+  notFoundPage: async () =>
+    notFound.page === undefined ? undefined : { html: notFound.page, csp: notFound.csp },
 })
 afterAll(api.close)
 const { app } = api
@@ -505,6 +506,24 @@ describe('адреса сайта без файла (Caddy → API)', () => {
     expect(await res.text()).toBe(notFound.page)
   })
 
+  it('страница 404 сайта — с CSP своей версии и запретом рамок на чужих доменах', async () => {
+    notFound.page = '<!doctype html><title>Нет такой</title>'
+    notFound.csp = "default-src 'self'; script-src 'self' https://mc.yandex.ru"
+    try {
+      const res = await fallback('/nothing')
+      expect(res.headers.get('content-security-policy')).toBe(notFound.csp)
+      expect(res.headers.get('x-frame-options')).toBe('SAMEORIGIN')
+    } finally {
+      notFound.csp = undefined
+    }
+    // У релиза без csp.txt — политика сайта без интеграций: скрипты только свои, без inline
+    const res = await fallback('/nothing')
+    const policy = res.headers.get('content-security-policy') ?? ''
+    expect(policy).toContain("script-src 'self';")
+    expect(policy).toContain("object-src 'none'")
+    expect(res.headers.get('x-frame-options')).toBe('SAMEORIGIN')
+  })
+
   it('заходы на адреса без файла не пишутся в лог API построчно', async () => {
     logged.length = 0
     await fallback('/wp-login.php')
@@ -625,6 +644,35 @@ describe('cookie и согласие', () => {
     } finally {
       await removePage('privacy')
       await saved(await patch({ organization: {}, analytics: {}, cookies: {} }))
+    }
+  })
+
+  it('шаблоны знают про форму «Перезвоните мне» в большом подвале, даже в черновике', async () => {
+    // Форм на страницах демо-сайта нет: о заявках политика пишет только из-за подвала
+    await api.db
+      .update(sites)
+      .set({ footerDraft: { layout: 'big' } })
+      .where(eq(sites.id, demoSiteId))
+    try {
+      const res = await legal('privacy')
+      expect(res.status, await res.clone().text()).toBe(201)
+      const text = JSON.stringify(((await res.json()) as { draft: unknown }).draft)
+      expect(text).toContain('Заявки хранятся на сервере Оператора')
+      await removePage('privacy')
+
+      // Маленький подвал формы не выводит — и политика о заявках молчит
+      await api.db
+        .update(sites)
+        .set({ footerDraft: { layout: 'simple' } })
+        .where(eq(sites.id, demoSiteId))
+      const simple = await legal('privacy')
+      expect(simple.status).toBe(201)
+      expect(JSON.stringify(((await simple.json()) as { draft: unknown }).draft)).not.toContain(
+        'Заявки хранятся',
+      )
+    } finally {
+      await removePage('privacy')
+      await api.db.update(sites).set({ footerDraft: null }).where(eq(sites.id, demoSiteId))
     }
   })
 

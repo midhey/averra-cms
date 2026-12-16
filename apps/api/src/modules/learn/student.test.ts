@@ -27,6 +27,7 @@ import {
 } from '../../db/schema'
 import { memoryMailer } from '../../mail/memory-mailer'
 import { createTestApi, sendQueue, type TestApi, testOrigins } from '../../testing'
+import { INVITES_PER_ADDRESS, INVITES_PER_INVITER } from '../invitations/routes'
 import { sitesRepo } from '../sites/repo'
 import { importLearnCourses } from './import'
 import {
@@ -94,6 +95,8 @@ describe('Вход и данные ученика', () => {
   beforeEach(async () => {
     mail = memoryMailer()
     api = await createTestApi({ learnEnabled: true, mail })
+    // Без опубликованной политики регистрация не принимает согласие: его не на что дать
+    await api.publishPage('privacy')
   })
   afterEach(async () => {
     await api?.close()
@@ -205,7 +208,8 @@ describe('Вход и данные ученика', () => {
           consentText: learnRegistrationConsent.join(''),
         },
       ])
-      expect(await api.db.select().from(learnSessions)).toHaveLength(1)
+      // IP ученика в сессию не пишется: без хука Better Auth положил бы туда IP или пустую строку
+      expect(await api.db.select().from(learnSessions)).toMatchObject([{ ipAddress: null }])
       expect(await api.db.select().from(learnVerifications)).toHaveLength(0)
     },
   )
@@ -243,6 +247,8 @@ describe('Вход и данные ученика', () => {
     expect((await complete({ ...input, intent: 'login' })).status).toBe(400)
 
     const secondSite = await sitesRepo(api.db).createSite('Другой сайт', defaultTheme)
+    // Политика есть и у другого сайта: подтверждение отклоняется из-за сайта, а не из-за неё
+    await api.publishPage('privacy', secondSite.id)
     await api.db
       .update(sites)
       .set({ createdAt: new Date('2000-01-01') })
@@ -254,6 +260,9 @@ describe('Вход и данные ученика', () => {
       .update(sites)
       .set({ settings: { cookies: { policyPage: 'data-policy' } } })
       .where(eq(sites.id, api.demoSiteId))
+    // Выбранная политика ещё не опубликована: согласие с ней дать нельзя
+    expect((await complete()).status).toBe(503)
+    await api.publishPage('data-policy')
     expect((await complete()).status).toBe(400)
     await api.db.update(sites).set({ settings: {} }).where(eq(sites.id, api.demoSiteId))
     expect(await api.db.select().from(learnStudents)).toHaveLength(0)
@@ -383,13 +392,29 @@ describe('Вход и данные ученика', () => {
     expect(mail.sent.at(-1)?.subject).toBe('Код для уроков')
   })
 
+  it('гостю состояние — 200 и profile: null, истёкшей сессии — 401', async () => {
+    const guest = await request('/me/state')
+    expect(guest.status).toBe(200)
+    expect(await guest.json()).toEqual({ profile: null })
+    const { cookie } = await login()
+    const name = cookie.split('=')[0]
+    expect((await request('/me/state', 'GET', undefined, `${name}=forged.value`)).status).toBe(401)
+    // Остальные маршруты ученика гостю по-прежнему закрыты
+    expect((await request('/me/access')).status).toBe(401)
+    expect((await request('/me/export')).status).toBe(401)
+  })
+
   it('изолирует сессии админки и кабинета, экспортирует и полностью удаляет аккаунт', async () => {
     const owner = await api.loginAs('owner')
     const { id, cookie } = await login()
     expect(
       (await api.app.request(`/api/sites/${api.demoSiteId}`, { headers: { cookie } })).status,
     ).toBe(401)
-    expect((await request('/me/state', 'GET', undefined, owner.headers.cookie)).status).toBe(401)
+    // Cookie админки — не сессия кабинета: для кабинета это гость
+    const asAdmin = await request('/me/state', 'GET', undefined, owner.headers.cookie)
+    expect(asAdmin.status).toBe(200)
+    expect(await asAdmin.json()).toEqual({ profile: null })
+    expect((await request('/me/access', 'GET', undefined, owner.headers.cookie)).status).toBe(401)
     expect(
       (await request('/me/state', 'GET', undefined, `${owner.headers.cookie}; ${cookie}`)).status,
     ).toBe(200)
@@ -584,9 +609,7 @@ describe('Вход и данные ученика', () => {
       expect(await sync({ stats: { achievements } })).toBe(true)
     }
     const [stats] = await api.db.select().from(learnStats).where(eq(learnStats.studentId, id))
-    expect(Object.keys(stats?.stats.achievements ?? {})).toHaveLength(
-      learnStatsLimits.achievements,
-    )
+    expect(Object.keys(stats?.stats.achievements ?? {})).toHaveLength(learnStatsLimits.achievements)
     expect(stats?.stats.achievements['first-lesson']).toBe('2026-01-05')
 
     // Отметки пакетов: старше срока и сверх числа на ученика удаляются при чистке
@@ -651,6 +674,43 @@ describe('Вход и данные ученика', () => {
     expect(rows.map(({ answer }) => answer)).toEqual(
       expect.arrayContaining(['я'.repeat(20), 'a'.repeat(19), 'Ответ', [1, 2]]),
     )
+  })
+
+  it('приглашения учеников — под лимитом на ящик и на того, кто приглашает', async () => {
+    const owner = await api.loginAs('owner')
+    const invite = (address: string, headers: Record<string, string> = owner.headers) =>
+      api.app.request(`/api/sites/${api.demoSiteId}/learn/students/invite`, {
+        method: 'POST',
+        headers: { ...headers, 'content-type': 'application/json' },
+        body: JSON.stringify({ email: address }),
+      })
+    // Ящик — по mailboxKey: метка «+» и регистр лимит не обходят
+    const variants = ['pupil@example.test', 'Pupil+1@example.test', 'pupil+2@example.test']
+    expect(variants).toHaveLength(INVITES_PER_ADDRESS.max)
+    for (const address of variants) expect((await invite(address)).status).toBe(200)
+    const tooMany = await invite('pupil+3@example.test')
+    expect(tooMany.status).toBe(429)
+    expect(await tooMany.json()).toMatchObject({
+      error: {
+        code: 'rate_limited',
+        message: expect.stringMatching(/уже ушло несколько приглашений за час\. Подождите \d+ мин/),
+      },
+    })
+    await sendQueue(api)
+    expect(mail.sent.filter((letter) => /pupil/i.test(letter.to))).toHaveLength(variants.length)
+
+    // Лимит на приглашающего: отказ по ящику тоже тратит попытку (их уже variants.length + 1).
+    // Другой участник этим лимитом не задет
+    for (let i = variants.length + 1; i < INVITES_PER_INVITER.max; i++) {
+      expect((await invite(`pupil-${i}@example.test`)).status).toBe(200)
+    }
+    const flood = await invite('one-more@example.test')
+    expect(flood.status).toBe(429)
+    expect(await flood.json()).toMatchObject({
+      error: { message: expect.stringMatching(/^Слишком много приглашений за час/) },
+    })
+    const colleague = await api.loginAs('owner')
+    expect((await invite('one-more@example.test', colleague.headers)).status).toBe(200)
   })
 
   it('выдаёт и отзывает курс, юнит и урок, защищает данные от редактора и токена', async () => {

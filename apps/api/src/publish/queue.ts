@@ -136,9 +136,11 @@ export function createPublishQueue({
   }
 
   async function request(siteId: string) {
-    if (stopped) return
+    // После stop() API ещё несколько секунд принимает запросы (index.ts закрывает сервер
+    // последним). Публикация в эти секунды всё равно записывает ждущую сборку: её подберёт
+    // recover при следующем старте, иначе сайт остался бы на старой версии до новой публикации
     await repo.request(siteId, now())
-    enqueue(siteId)
+    if (!stopped) enqueue(siteId)
   }
 
   /**

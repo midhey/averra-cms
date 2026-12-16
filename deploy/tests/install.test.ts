@@ -1309,11 +1309,35 @@ describe('Caddyfile: кеш', () => {
     expect(directives.get('frame-src')).toEqual(["'self'"])
     expect(directives.get('frame-ancestors')).toEqual(["'self'"])
     expect(policy).not.toMatch(/\*|https?:\/\//)
-    // Предпросмотр — отдельный блок без этой политики (свои скрипты и srcdoc-рамки)
+  })
+
+  it('предпросмотр по ссылке — своя CSP: скрипты и запросы только свои', () => {
     const preview = handles(siteBlock('{$ADMIN_DOMAIN}')).find(
       (branch) => branch.matcher === '/preview/*',
     )
-    expect(preview?.body).not.toContain('Content-Security-Policy')
+    const policy = /header Content-Security-Policy "([^"]+)"/.exec(preview?.body ?? '')?.[1] ?? ''
+    const directives = new Map(
+      policy.split(';').map((part) => {
+        const [name = '', ...values] = part.trim().split(/\s+/)
+        return [name, values] as const
+      }),
+    )
+    expect(directives.get('script-src')).toEqual(["'self'"])
+    expect(directives.get('connect-src')).toEqual(["'self'"])
+    expect(directives.get('frame-src')).toEqual(["'self'", 'blob:'])
+    expect(directives.get('frame-ancestors')).toEqual(["'self'"])
+    expect(directives.get('object-src')).toEqual(["'none'"])
+    expect(directives.get('base-uri')).toEqual(["'none'"])
+    expect(policy).not.toMatch(/\*|https?:\/\/|unsafe/)
+    // Ветка — до SPA: политика админки (frame-src без blob:) сюда не попадает
+    expect(preview?.body).toContain('rewrite * /preview.html')
+  })
+
+  it('страница 404 сайта на домене админки не отдаётся: она только для домена сайта', () => {
+    const fallback = handles(siteBlock('{$ADMIN_DOMAIN}')).find(
+      (branch) => branch.matcher === '/api/site/fallback*',
+    )
+    expect(fallback?.body.trim()).toBe('respond 404')
   })
 
   it('рамка предпросмотра со скриптами — своя CSP: скрипты только data:, сеть закрыта', () => {

@@ -160,6 +160,8 @@ it('пятнадцать курсов помещаются в один селе�
 it('отдаёт HTML, метаданные, связанные темы и карту только для опубликованных статей', async () => {
   api = await createTestApi({ learnEnabled: true })
   const { app, db, demoSiteId } = api
+  // Ссылка на политику в подвале справочника — только на опубликованную страницу
+  await api.publishPage('privacy')
   await db
     .update(sites)
     .set({

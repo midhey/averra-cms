@@ -1008,10 +1008,15 @@ export const leads = pgTable(
     status: text().$type<LeadStatus>().notNull().default('new'),
     processedAt: timestamp({ withTimezone: true }),
     createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+    // Ключ отправки: скрипт сайта ставит его форме один раз на показ. Тот же ключ с тем же
+    // содержимым (двойной клик, повтор после обрыва связи) — та же заявка, вторая не сохраняется
+    // (modules/leads/service.ts). Без скрипта ключа нет — NULL
+    submissionKey: text(),
   },
   (table) => [
     index('leads_site_created_idx').on(table.siteId, table.createdAt),
     index('leads_created_at_idx').on(table.createdAt),
+    index('leads_submission_key_idx').on(table.submissionKey),
     check('leads_status_valid', sql`${table.status} IN ('new', 'processed')`),
     check('leads_source_valid', sql`${table.source} IN ('block', 'footer')`),
     // Обработанная знает, когда её обработали, а новая не притворяется обработанной

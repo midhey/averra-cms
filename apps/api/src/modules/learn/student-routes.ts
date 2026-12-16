@@ -25,12 +25,22 @@ import { learnProgressRepo } from './progress-repo'
 import { deleteLearnStudent, type LearnAuth } from './student-auth'
 import { cabinetAccess } from './student-grants'
 
-export function learnPolicyUrl(site: { settings: unknown }, siteUrl: string | undefined) {
+/**
+ * Адрес политики, с которой ученик соглашается на обработку данных. Только опубликованная
+ * страница: согласие со ссылкой на черновик или 404 по 152-ФЗ не согласие. null — политики
+ * на сайте нет, регистрация отвечает policy_missing, а кабинет не показывает ссылку
+ */
+export async function learnPolicyUrl(
+  db: Db,
+  site: { id: string; settings: unknown },
+  siteUrl: string | undefined,
+) {
   const settings = readStoredSettings(site.settings)
   const url = effectiveSiteUrl(settings, siteUrl)
-  return url
-    ? new URL(`/${settings.cookies.policyPage || legalPages.privacy.slug}`, url).href
-    : null
+  if (!url) return null
+  const slug = settings.cookies.policyPage || legalPages.privacy.slug
+  const page = await sitesRepo(db).findPage(site.id, slug)
+  return page?.published ? new URL(`/${slug}`, url).href : null
 }
 
 export type LearnStudentDeps = {
@@ -151,7 +161,7 @@ export function learnStudentRoutes({
         if (limited) return limited
         const site = await sites.installationSite()
         if (!site) return c.json(notFound('Сайт не найден'), 404)
-        const policy = learnPolicyUrl(site, siteUrl)
+        const policy = await learnPolicyUrl(db, site, siteUrl)
         const result = await learnAuth.verifyCode(site, policy, input, c.req.raw)
         if (result.status === 'invalid')
           return c.json(
@@ -193,7 +203,7 @@ export function learnStudentRoutes({
         if (limited) return limited
         const site = await sites.installationSite()
         if (!site) return c.json(notFound('Сайт не найден'), 404)
-        const policy = learnPolicyUrl(site, siteUrl)
+        const policy = await learnPolicyUrl(db, site, siteUrl)
         if (!policy) return c.json(policyMissing(), 503)
         const result = await learnAuth.register(site, policy, input, c.req.raw)
         if (result.status === 'invalid')
@@ -212,6 +222,15 @@ export function learnStudentRoutes({
     )
     .use('/me/*', async (c, next) => {
       if (!learnAuth) return c.json(unauthorized(), 401)
+      // Кабинет спрашивает состояние на каждой странице, и у гостя 401 оставлял красную ошибку в
+      // консоли — среди неё не видно настоящих. Гость (cookie кабинета нет) получает 200 и
+      // profile: null; истёкшая или чужая сессия — по-прежнему 401
+      if (
+        (c.req.method === 'GET' || c.req.method === 'HEAD') &&
+        c.req.path.endsWith('/me/state') &&
+        !learnAuth.hasSession(c.req.raw)
+      )
+        return c.json({ profile: null }, 200)
       const site = await sites.installationSite()
       const student = site && (await learnAuth.student(c.req.raw, site.id))
       if (!site || !student) return c.json(unauthorized(), 401)

@@ -203,7 +203,13 @@ export function learnPaymentRoutes(
         if (!site) return c.json(salesNotFound(), 404)
         const { event, object } = c.req.valid('json')
         try {
-          await service.notification(site.id, event, object.id)
+          // Неизвестные возвраты проверяются общим лимитом: исчерпан — 429, и провайдер повторит
+          // уведомление позже, а не потеряет его
+          if ((await service.notification(site.id, event, object.id)) === 'retry')
+            return c.json(
+              { error: { code: 'rate_limited', message: 'Слишком много уведомлений' } },
+              429,
+            )
           return c.json({ ok: true }, 200)
         } catch (error) {
           if (error instanceof PaymentProviderError) return c.json(providerUnavailable(), 500)

@@ -80,8 +80,8 @@ const tooManyPublic = (c: Context<AuthEnv>, retryAfterMs: number) => {
   )
 }
 
-/** 429 на приглашение: чей лимит и через сколько минут можно снова */
-function tooManyInvites(message: string, retryAfterMs: number) {
+/** 429 на приглашение: чей лимит и через сколько минут можно снова. И у приглашений учеников */
+export function tooManyInvites(message: string, retryAfterMs: number) {
   const minutes = Math.max(1, Math.ceil(retryAfterMs / 60_000))
   return {
     error: {

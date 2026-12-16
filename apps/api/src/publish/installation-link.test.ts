@@ -1,10 +1,11 @@
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import {
   INSTALLATION_LINK,
   installationLinkTarget,
+  installationNotFoundPage,
   linkInstallationSite,
 } from './installation-link'
 
@@ -43,5 +44,25 @@ describe('ссылка main на сайт установки', () => {
     expect(await installationLinkTarget(dir)).toBe(second)
     await writeFile(join(dir, second, 'marker.txt'), 'второй')
     expect(await readFile(join(dir, INSTALLATION_LINK, 'marker.txt'), 'utf8')).toBe('второй')
+  })
+})
+
+describe('страница 404 текущей версии сайта', () => {
+  it('отдаётся с CSP той же версии; без csp.txt — без строки, без 404.html — ничего', async () => {
+    const dir = await publishDir()
+    await linkInstallationSite(dir, first)
+    const page = installationNotFoundPage(dir)
+    expect(await page()).toBeUndefined()
+
+    const current = join(dir, first, 'current')
+    await mkdir(join(current, '_averra'), { recursive: true })
+    await writeFile(join(current, '404.html'), '<!doctype html><title>Нет</title>')
+    expect(await page()).toEqual({ html: '<!doctype html><title>Нет</title>', csp: undefined })
+
+    await writeFile(join(current, '_averra', 'csp.txt'), "default-src 'self'\n")
+    expect(await page()).toEqual({
+      html: '<!doctype html><title>Нет</title>',
+      csp: "default-src 'self'",
+    })
   })
 })

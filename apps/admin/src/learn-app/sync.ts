@@ -37,8 +37,14 @@ async function sync() {
           continue
         }
       }
-      const { profile, snapshot } = await learnAccount.state()
+      const state = await learnAccount.state()
       if (studentStore.getSnapshot().studentId !== studentId) return undefined
+      // Гость: сессии кабинета нет — то же, что 401, только без ошибки в консоли
+      if (state.profile === null) {
+        if (studentId) studentStore.close(studentId)
+        return undefined
+      }
+      const { profile, snapshot } = state
       if (profile.id !== studentId) {
         studentId = profile.id
         studentStore.open(studentId)

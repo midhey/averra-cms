@@ -12,9 +12,12 @@ import { Hono } from 'hono'
 import { type AuthEnv, forbidden, notFound, requireSite } from '../../auth/middleware'
 import { csvExportStream } from '../../csv'
 import { errorForLog } from '../../log-error'
+import { mailboxKey } from '../../mail/mailbox-key'
 import { enqueueMail } from '../../mail/outbox'
 import { toMailLine } from '../../mail/templates/line'
+import { createRateLimiter } from '../../rate-limit'
 import { validate, validationError } from '../../validate'
+import { INVITES_PER_ADDRESS, INVITES_PER_INVITER, tooManyInvites } from '../invitations/routes'
 import { sitesRepo } from '../sites/repo'
 import { isoDay } from './overview-period'
 import { learnRepo } from './repo'
@@ -35,6 +38,11 @@ export function learnAdminStudentRoutes(
   const students = learnStudentsRepo(db, attemptRetentionDays)
   const sites = sitesRepo(db)
   const usesSales = (filter: string | undefined) => filter === 'inactive' || filter === 'unpaid'
+  // Приглашение ученика — письмо с почты клиента на любой адрес, как приглашение участника: те же
+  // лимиты на того, кто шлёт (увели сессию), и на ящик (не засыпать человека письмами). Ящик —
+  // mailboxKey: vasya+1@… — тот же ящик
+  const invitesByInviter = createRateLimiter(INVITES_PER_INVITER)
+  const invitesByAddress = createRateLimiter(INVITES_PER_ADDRESS)
   return new Hono<AuthEnv>()
     .use('*', requireSite(db, 'learn.students'))
     .use('*', (c, next) => {
@@ -104,6 +112,23 @@ export function learnAdminStudentRoutes(
         const status = mail.runtime.status()
         if (!status.enabled)
           return c.json({ error: { code: 'mail_disabled', message: status.reason } }, 503)
+        const fromInviter = invitesByInviter.take(actor.user.id)
+        if (!fromInviter.allowed) {
+          return c.json(
+            tooManyInvites('Слишком много приглашений за час', fromInviter.retryAfterMs),
+            429,
+          )
+        }
+        const toAddress = invitesByAddress.take(`${siteId} ${mailboxKey(input.email)}`)
+        if (!toAddress.allowed) {
+          return c.json(
+            tooManyInvites(
+              `На ${input.email} уже ушло несколько приглашений за час`,
+              toAddress.retryAfterMs,
+            ),
+            429,
+          )
+        }
         const queued = await queueStudentInvitation(
           db,
           siteId,

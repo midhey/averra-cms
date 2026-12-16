@@ -151,6 +151,10 @@ export function createLearnAuth(db: Db, { origin, loginUrl, secure, secret }: Le
             },
           },
         },
+        // IP ученика в learn_sessions не пишем (152-ФЗ): Better Auth кладёт его туда сам
+        session: {
+          create: { before: async (session) => ({ data: { ...session, ipAddress: null } }) },
+        },
       },
       advanced: {
         // Имя __Host- задаём целиком: оно требует Secure, Path=/ и запрещает Domain.
@@ -361,6 +365,10 @@ export function createLearnAuth(db: Db, { origin, loginUrl, secure, secret }: Le
       })
     },
 
+    /** Есть ли в запросе cookie кабинета (одна, по точному имени). Действует ли — решает student */
+    hasSession(request: Request) {
+      return studentHeaders(request).has('cookie')
+    },
     async student(request: Request, siteId: string) {
       const headers = studentHeaders(request)
       if (!headers.has('cookie')) return undefined

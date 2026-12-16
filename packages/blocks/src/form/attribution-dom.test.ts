@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 // @vitest-environment-options {"url":"https://site.test/"}
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { startLeadAttribution } from './attribution-dom'
+import { newSubmissionKey, startLeadAttribution } from './attribution-dom'
 
 beforeEach(() => {
   document.body.innerHTML = '<form method="post" action="/api/forms/site/index/form"></form>'
@@ -12,6 +12,49 @@ beforeEach(() => {
 
 const value = (key: string) =>
   document.querySelector<HTMLInputElement>(`input[name="_av_${key}"]`)?.value
+
+const UUID_V4 = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/
+
+describe('ключ отправки формы', () => {
+  it('один на показ формы: повторная отправка несёт тот же ключ', () => {
+    startLeadAttribution()
+    const form = document.querySelector('form') as HTMLFormElement
+    const keys = () => form.querySelectorAll<HTMLInputElement>('input[name="_submission"]')
+    expect(keys()).toHaveLength(1)
+    const first = keys()[0]?.value
+    expect(first).toMatch(UUID_V4)
+    // Двойной клик и повтор после обрыва связи: submit приходит снова
+    form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
+    form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
+    expect(keys()).toHaveLength(1)
+    expect(keys()[0]?.value).toBe(first)
+  })
+
+  it('у разных форм — разные ключи', () => {
+    document.body.innerHTML =
+      '<form method="post" action="/api/forms/site/index/a"></form>' +
+      '<form method="post" action="/api/forms/site/index/b"></form>'
+    startLeadAttribution()
+    const [a, b] = Array.from(
+      document.querySelectorAll<HTMLInputElement>('input[name="_submission"]'),
+      (input) => input.value,
+    )
+    expect(a).toMatch(UUID_V4)
+    expect(b).toMatch(UUID_V4)
+    expect(a).not.toBe(b)
+  })
+
+  it('без randomUUID (сайт по HTTP) — UUID v4 из getRandomValues, без crypto — без ключа', () => {
+    const crypto = {
+      getRandomValues: <T extends ArrayBufferView>(array: T) => {
+        new Uint8Array(array.buffer).fill(0xff)
+        return array
+      },
+    } as unknown as Crypto
+    expect(newSubmissionKey(crypto)).toBe('ffffffff-ffff-4fff-bfff-ffffffffffff')
+    expect(newSubmissionKey(undefined)).toBeUndefined()
+  })
+})
 
 describe('метки заявки в обычной POST-форме', () => {
   it('сохраняет кампанию при переходе на другую страницу и передаёт адрес без запроса', () => {

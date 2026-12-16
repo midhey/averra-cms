@@ -77,6 +77,7 @@ describe('Продажа доступа к материалам', () => {
       mail,
       log: (line) => logs.push(line),
     })
+    await api.publishPage('privacy')
     await importLearnCourses(api.db, api.demoSiteId, [course])
     const [courseRow] = await api.db.select({ id: learnCourses.id }).from(learnCourses)
     const [unitRow] = await api.db.select({ id: learnUnits.id }).from(learnUnits)
@@ -274,6 +275,33 @@ describe('Продажа доступа к материалам', () => {
     )
     expect(response.headers.get('Cache-Control')).toBe('private, no-store')
     expect(await response.text()).toContain('Чек пришлёт преподаватель на почту')
+  })
+
+  it('уведомление о чужом платеже не идёт к провайдеру и не пишется в журнал', async () => {
+    const getPayment = vi.spyOn(fake.provider, 'getPayment')
+    expect((await notify('payment.succeeded', 'forged-1')).status).toBe(200)
+    expect((await notify('payment.canceled', 'forged-2')).status).toBe(200)
+    expect(getPayment).not.toHaveBeenCalled()
+    expect(logs.some((line) => line.includes('неизвестной'))).toBe(false)
+  })
+
+  it('неизвестный возврат проверяется у провайдера один раз, журнал — одной строкой', async () => {
+    const getRefund = vi.spyOn(fake.provider, 'getRefund')
+    expect((await notify('refund.succeeded', 'unknown-refund')).status).toBe(200)
+    expect((await notify('refund.succeeded', 'unknown-refund')).status).toBe(200)
+    expect(getRefund).toHaveBeenCalledTimes(1)
+    expect((await notify('refund.succeeded', 'another-refund')).status).toBe(200)
+    expect(getRefund).toHaveBeenCalledTimes(2)
+    expect(logs.filter((line) => line.includes('неизвестной'))).toHaveLength(1)
+  })
+
+  it('неизвестные возвраты — общим лимитом: сверх него 429, провайдер повторит позже', async () => {
+    const getRefund = vi.spyOn(fake.provider, 'getRefund')
+    for (let i = 0; i < 30; i += 1) {
+      expect((await notify('refund.succeeded', `flood-${i}`)).status).toBe(200)
+    }
+    expect((await notify('refund.succeeded', 'flood-last')).status).toBe(429)
+    expect(getRefund).toHaveBeenCalledTimes(30)
   })
 
   it('продлевает оплату за модуль, откатывает последний срок и сохраняет ручную выдачу', async () => {
@@ -699,8 +727,7 @@ describe('Продажа доступа к материалам', () => {
       expect(letters.map(({ recipient }) => recipient).sort()).toEqual(
         [owner.user.email, client.user.email].sort(),
       )
-      for (const { data } of letters)
-        expect(data).toMatchObject({ term: noAccessReasons.rejected })
+      for (const { data } of letters) expect(data).toMatchObject({ term: noAccessReasons.rejected })
     },
   )
 
@@ -793,8 +820,9 @@ it('после сбоя уведомления просит повторить �
     log,
   })
   try {
+    // Возврат из кабинета ЮKassa: его ID мы не знаем, поэтому он сверяется у провайдера
     const response = await request(api.app, `${root}/payments/notify/yookassa`, 'POST', {
-      event: 'payment.succeeded',
+      event: 'refund.succeeded',
       object: { id: 'unknown' },
     })
     expect(response.status).toBe(500)

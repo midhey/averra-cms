@@ -390,16 +390,20 @@ export function LessonEditor(props: EditorProps) {
               </>
             }
           >
-            {props.history?.((restored) => {
-              // Правки сброшены, и черновик на сервере уже новой ревизии: следующее сохранение
-              // должно идти поверх неё, не дожидаясь обновления урока
-              if (restored !== undefined) revision.current = restored
-              setEdits(undefined)
-              setSelected(undefined)
-              setServerIssues([])
-              setSaved(new Date())
-              draft.notify({ tone: 'success', text: 'Версия возвращена в черновик.' })
-            }, busy, () => revision.current)}
+            {props.history?.(
+              (restored) => {
+                // Правки сброшены, и черновик на сервере уже новой ревизии: следующее сохранение
+                // должно идти поверх неё, не дожидаясь обновления урока
+                if (restored !== undefined) revision.current = restored
+                setEdits(undefined)
+                setSelected(undefined)
+                setServerIssues([])
+                setSaved(new Date())
+                draft.notify({ tone: 'success', text: 'Версия возвращена в черновик.' })
+              },
+              busy,
+              () => revision.current,
+            )}
           </DraftActionBar>
         </div>
       </header>

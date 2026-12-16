@@ -42,7 +42,7 @@ import { profileRoutes } from './modules/profile/routes'
 import { revisionsRoutes } from './modules/revisions/routes'
 import { iconsRoutes } from './modules/settings/icons'
 import { settingsRoutes } from './modules/settings/routes'
-import { FALLBACK_PREFIX, siteRoutes } from './modules/site/routes'
+import { FALLBACK_PREFIX, type ReleaseNotFoundPage, siteRoutes } from './modules/site/routes'
 import { siteScriptRoutes } from './modules/site-script/routes'
 import { sitesRepo } from './modules/sites/repo'
 import { sitesRoutes } from './modules/sites/routes'
@@ -117,10 +117,11 @@ export type AppDeps = {
    */
   published?: PublishedSite
   /**
-   * Страница 404 текущей версии сайта на сервере (PUBLISH_DIR/main/current/404.html): её отдаёт
-   * API на адреса домена сайта, где нет файла и нет редиректа. Есть вместе с publisher
+   * Страница 404 текущей версии сайта на сервере (PUBLISH_DIR/main/current/404.html) с CSP той же
+   * версии: её отдаёт API на адреса домена сайта, где нет файла и нет редиректа. Есть вместе с
+   * publisher
    */
-  notFoundPage?: () => Promise<string | undefined>
+  notFoundPage?: () => Promise<ReleaseNotFoundPage | undefined>
   /** Версия установки (AVERRA_VERSION из образа). По умолчанию dev */
   version?: string
   /** Исходник коннектора озвучки, который скачивает владелец */
@@ -135,6 +136,14 @@ export type AppDeps = {
 
 /** Запросов сброса пароля на один адрес: не больше трёх за 15 минут */
 const RESET_REQUESTS_PER_EMAIL = { max: 3, windowMs: 15 * 60 * 1000 } as const
+
+/**
+ * Строка журнала запросов без строки запроса: в параметрах бывают почта и имя (поиск учеников
+ * и заявок, ?q=…) — персональные данные в журнал не пишем (152-ФЗ). Путь остаётся: по нему
+ * видно, что за запрос. Логгер Hono пишет «<-- GET /путь?запрос» и «--> GET /путь?запрос 200 5ms»,
+ * пробелов в адресе нет — запрос кончается на первом пробеле или в конце строки
+ */
+export const withoutQueryString = (line: string) => line.replace(/\?\S*/, '')
 
 export function createApp(deps: AppDeps) {
   const { db, auth, trustedOrigins, log, mail, adminUrl, notifications } = deps
@@ -163,7 +172,8 @@ export function createApp(deps: AppDeps) {
     .use(
       logger((line) => {
         // Секрет предпросмотра находится в пути: в журнал запросов он попадать не должен
-        if (!line.includes(` ${FALLBACK_PREFIX}/`) && !line.includes('/api/preview/')) log(line)
+        if (line.includes(` ${FALLBACK_PREFIX}/`) || line.includes('/api/preview/')) return
+        log(withoutQueryString(line))
       }),
     )
     .basePath('/api')
