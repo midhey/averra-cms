@@ -700,7 +700,8 @@ describe('секрет письма в очереди зашифрован', () 
     )
     expect(JSON.stringify(await rowOf(invite.id))).not.toContain('InViTeToKeN')
     const plain = await enqueueMail(db, { ...testMail(), secretBox: box }, T0)
-    expect((await rowOf(plain.id)).data).toEqual(testMail().data)
+    // Без секретных полей данные лежат как есть (схема шаблона лишь дописывает значения по умолчанию)
+    expect((await rowOf(plain.id)).data).toMatchObject(testMail().data)
   })
 
   it('запись из одного письма не открывается в другом', async () => {
@@ -714,7 +715,14 @@ describe('секрет письма в очереди зашифрован', () 
     await db.delete(mailOutbox).where(eq(mailOutbox.id, first.id))
 
     const mailer = memoryMailer()
-    const result = await processOutbox({ db, mailer, secretBox: box, ...settings, now: () => T0 })
+    // «Сейчас» — после обоих писем: второе поставлено на миллисекунду позже первого
+    const result = await processOutbox({
+      db,
+      mailer,
+      secretBox: box,
+      ...settings,
+      now: () => after(MINUTE),
+    })
     expect(result).toMatchObject({ sent: 0, failed: 1 })
     expect(mailer.sent).toHaveLength(0)
     expect(await rowOf(second.id)).toMatchObject({ status: 'failed', data: null })
