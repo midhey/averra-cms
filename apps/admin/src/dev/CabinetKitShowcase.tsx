@@ -6,28 +6,34 @@ import { BurgerMenu } from '../ui/BurgerMenu'
 import { Button, buttonClassName, IconButton } from '../ui/Button'
 import { Card } from '../ui/Card'
 import { CardStack } from '../ui/CardStack'
+import { Checkbox } from '../ui/Checkbox'
 import { Disclosure } from '../ui/Disclosure'
+import { EmptyState } from '../ui/EmptyState'
 import { FilterChips } from '../ui/FilterChips'
 import { FolderCard } from '../ui/FolderCard'
 import { HandNote } from '../ui/HandNote'
 import { Icon } from '../ui/Icon'
+import { InlineAlert } from '../ui/InlineAlert'
 import { LevelRoad, type LevelRoadItem } from '../ui/LevelRoad'
 import { LevelTag } from '../ui/LevelTag'
 import { LogoText } from '../ui/LogoText'
 import type { LevelIndex, StickerTone } from '../ui/notebook'
 import { PaperSheet } from '../ui/PaperSheet'
+import { ProgressBar } from '../ui/ProgressBar'
 import { SegmentedControl } from '../ui/SegmentedControl'
 import { SegmentedProgress } from '../ui/SegmentedProgress'
 import { Stamp } from '../ui/Stamp'
 import { Sticker } from '../ui/Sticker'
+import { Switch } from '../ui/Switch'
 import { Tape, type TapePosition } from '../ui/Tape'
-import { TextLink } from '../ui/TextLink'
+import { TextLink, TextLinkButton } from '../ui/TextLink'
 import styles from './CabinetKitShowcase.module.scss'
 
 /** Разделы кабинета в меню витрины: id, подпись, значок — как у остальных разделов */
 export const cabinetKitSections = [
   { id: 'kit-buttons', label: 'Кабинет: кнопки', icon: 'overview' },
   { id: 'kit-links', label: 'Кабинет: ссылки', icon: 'pages' },
+  { id: 'kit-states', label: 'Кабинет: прогресс и сообщения', icon: 'status' },
   { id: 'kit-chips', label: 'Кабинет: фильтры', icon: 'check' },
   { id: 'kit-crumbs', label: 'Кабинет: крошки', icon: 'chevron-right' },
   { id: 'kit-disclosure', label: 'Кабинет: раскрывашки', icon: 'menu' },
@@ -167,12 +173,30 @@ export function CabinetKitShowcase({ Section }: { Section: (props: SectionProps)
           вторичная рядом одного размера.
         </p>
         <div className={styles.row}>
-          <Button variant="primary" size="large">
+          <Button variant="primary" size="xl">
             Узнать свой уровень →
           </Button>
-          <Button variant="secondary" size="large">
+          <Button variant="secondary" size="xl">
             Сразу к урокам
           </Button>
+        </div>
+        <p className={styles.note}>
+          Первый экран и «Повторить слова» — size="xl" (17 px). Кнопка формы входа — size="large" и
+          block: во всю ширину колонки, подпись по центру.
+        </p>
+        <div className={styles.narrow}>
+          <Button variant="primary" size="large" block>
+            Получить код
+          </Button>
+        </div>
+        <div className={styles.row}>
+          <TextLinkButton variant="action">Изменить почту</TextLinkButton>
+          <TextLinkButton variant="action" disabled>
+            Отправить код ещё раз
+          </TextLinkButton>
+          <TextLinkButton variant="action" danger>
+            Удалить аккаунт…
+          </TextLinkButton>
         </div>
         <div className={styles.row}>
           <Button variant="primary">Продолжить урок</Button>
@@ -243,6 +267,17 @@ export function CabinetKitShowcase({ Section }: { Section: (props: SectionProps)
               Выключена
             </Button>
           </div>
+          <p>Вторичная рядом с ней («Тест уровня» в программе курса) — вид outline.</p>
+          <div className={styles.row}>
+            <Button variant="outline">Тест уровня</Button>
+            <Button variant="outline" data-demo-state="hover">
+              Наведение
+            </Button>
+            <Button variant="outline" data-demo-state="focus">
+              Фокус
+            </Button>
+          </div>
+          <ProgressBar tone="inverse" size="thin" value={3} max={8} aria-label="Пройдено уроков" />
           <p>«Следующий урок», «Начать с уровня…»: яркая заливка темы — вид highlight.</p>
           <div className={styles.row}>
             <Button variant="highlight" size="large">
@@ -276,6 +311,24 @@ export function CabinetKitShowcase({ Section }: { Section: (props: SectionProps)
           <p>
             На тёмной карточке ссылка берёт цвет карточки: <a href="#kit-links">подробнее</a>.
           </p>
+        </div>
+      </Section>
+
+      <Section id="kit-states" title="Кабинет: прогресс, сообщения, поля">
+        <div className={styles.grid}>
+          <ProgressBar value={5} max={12} aria-label="Пройдено уроков курса" />
+          <ProgressBar tone="level" value={7} max={20} aria-label="Пройдено карточек" />
+          <ProgressBar tone="action" value={12} max={20} aria-label="Есть записи" />
+        </div>
+        <InlineAlert tone="info" live>
+          Сейчас прогресс хранится только в этой вкладке.
+        </InlineAlert>
+        <InlineAlert tone="warning" title="Тестовый режим оплаты: деньги не спишутся" />
+        <InlineAlert tone="danger">Не удалось начать оплату. Попробуй ещё раз.</InlineAlert>
+        <EmptyState icon="search" title="По этому запросу курсы не найдены" />
+        <div className={styles.row}>
+          <Checkbox label="Согласие на обработку персональных данных" />
+          <Switch label="Сначала перевод" />
         </div>
       </Section>
 
