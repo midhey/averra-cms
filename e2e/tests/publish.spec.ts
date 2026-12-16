@@ -48,40 +48,32 @@ test('@smoke скрыть блок → опубликовать → показа
   await expect(site.locator('header a[href="/#contact"]').first()).toBeVisible()
 })
 
-test('сохранённый черновик переживает перезагрузку, но на сайт не попадает', async ({ page }) => {
-  const ed = editor(page)
-  await ed.open()
-
-  await ed.field('Заголовок').fill('Черновой заголовок')
-  await ed.pageTitle.fill('Черновое название')
-  await ed.saveButton.click()
-
-  await expect(ed.status).toHaveText('Сохранено · правки не опубликованы')
-  await expect(ed.saveButton).toBeDisabled()
-
-  await page.reload()
-  await expect(ed.pageTitle).toHaveValue('Черновое название')
-  await expect(ed.field('Заголовок')).toHaveValue('Черновой заголовок')
-  await expect(ed.status).toHaveText('Сохранено · правки не опубликованы')
-
-  const site = await openSite(page)
-  await expect(site).toHaveTitle(demo.pageTitle)
-  await expect(site.getByRole('heading', { level: 1 })).toHaveText(demo.heroTitle)
-})
-
-test('после публикации сайт показывает новый заголовок', async ({ page }) => {
+test('сохранённый черновик переживает перезагрузку и не попадает на сайт до публикации', async ({
+  page,
+}) => {
   const ed = editor(page)
   await ed.open()
 
   await ed.field('Заголовок').fill('Ремонт за 30 дней с гарантией')
   await ed.pageTitle.fill('Ремонт за 30 дней')
   await ed.saveButton.click()
-  await expect(ed.status).toHaveText('Сохранено · правки не опубликованы')
-  await ed.publishButton.click()
 
-  await expect(ed.status).toHaveText(published)
+  await expect(ed.status).toHaveText('Сохранено · правки не опубликованы')
+  await expect(ed.saveButton).toBeDisabled()
+
+  await page.reload()
+  await expect(ed.pageTitle).toHaveValue('Ремонт за 30 дней')
+  await expect(ed.field('Заголовок')).toHaveValue('Ремонт за 30 дней с гарантией')
+  await expect(ed.status).toHaveText('Сохранено · правки не опубликованы')
 
   const site = await openSite(page)
+  await expect(site).toHaveTitle(demo.pageTitle)
+  await expect(site.getByRole('heading', { level: 1 })).toHaveText(demo.heroTitle)
+
+  // После публикации тот же сайт показывает новый заголовок
+  await ed.publishButton.click()
+  await expect(ed.status).toHaveText(published)
+  await site.reload()
   await expect(site).toHaveTitle('Ремонт за 30 дней')
   await expect(site.getByRole('heading', { level: 1 })).toHaveText('Ремонт за 30 дней с гарантией')
 })
