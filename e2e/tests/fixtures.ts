@@ -98,8 +98,16 @@ async function resetDemoSite() {
 
   const list = await sites[':siteId'].pages.$get({ param: { siteId: site.id } })
   if (list.status !== 200) throw new Error(`Список страниц демо-сайта: ${list.status}`)
-  // Опубликованную политику или согласие API не удаляет, пока на них ссылается форма
-  // (sites/legal-uses.ts): такие страницы — вторым проходом, когда страницы с формами уже удалены
+  // Опубликованную политику или согласие API не удаляет, пока на них ссылается форма или кабинет
+  // учеников (sites/legal-uses.ts): такие страницы — вторым проходом, когда страницы с формами
+  // уже удалены. Кабинет без своей политики держит /privacy, поэтому на время удаления политикой
+  // назначена главная (она есть всегда), а потом настройка снова пуста
+  const policy = (policyPage: string) =>
+    sites[':siteId'].settings.$patch({
+      param: { siteId: site.id },
+      json: { cookies: { policyPage } },
+    })
+  expect((await policy(MAIN_PAGE_SLUG)).status, 'временная политика — главная').toBe(200)
   let rest = (await list.json()).map(({ slug }) => slug).filter((slug) => slug !== MAIN_PAGE_SLUG)
   for (let pass = 0; pass < 2 && rest.length > 0; pass += 1) {
     const kept: string[] = []
@@ -110,6 +118,7 @@ async function resetDemoSite() {
     }
     rest = kept
   }
+  expect((await policy('')).status, 'политика снова не выбрана').toBe(200)
   await resetCustomBlocks(site.id)
   return site
 }
