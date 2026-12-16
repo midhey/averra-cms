@@ -27,6 +27,7 @@ import {
   loadEnglishBookReference,
 } from './english-book'
 import { importLearnCourses, importLearnReference } from './import'
+import { importSlugs, learnImportFormats } from './import-formats'
 
 const englishBook = fileURLToPath(new URL('../../../../../../englishbook/', import.meta.url))
 const placementQuestion = {
@@ -159,7 +160,7 @@ describe('импорт EnglishBook', () => {
         related: [],
       })
       const articles = await loadEnglishBookReference(reference)
-      await expect(importLearnReference(db, siteId, articles)).rejects.toThrow(
+      await expect(importLearnReference(db, siteId, 'english', articles)).rejects.toThrow(
         'нет курса «english»',
       )
       await importLearnCourses(db, siteId, await loadEnglishBook(root))
@@ -223,7 +224,7 @@ describe('импорт EnglishBook', () => {
       expect(await readArticle('new-topic')).toMatchObject([
         { courseId: course.id, version: 1, published: { title: sourceArticle.title } },
       ])
-      await importLearnReference(db, siteId, articles)
+      await importLearnReference(db, siteId, 'english', articles)
       expect(await readArticle('to-be')).toEqual(updated)
     } finally {
       await close()
@@ -343,6 +344,27 @@ describe('импорт EnglishBook', () => {
     }
   })
 
+  it('кладёт курсы формата под слагами из команды и проверяет их', async () => {
+    const format = learnImportFormats.englishbook
+    if (!format) throw new Error('Нет формата EnglishBook')
+    expect(importSlugs(format)).toEqual({ main: 'english', it: 'english-it' })
+    expect(importSlugs(format, ['it=english-dev'])).toEqual({ main: 'english', it: 'english-dev' })
+    expect(() => importSlugs(format, ['extra=english'])).toThrow('нет курса «extra»')
+    expect(() => importSlugs(format, ['main'])).toThrow('роль=слаг')
+    expect(() => importSlugs(format, ['main=English'])).toThrow('Слаг «English»')
+    expect(() => importSlugs(format, ['main=english-it'])).toThrow('в разные курсы')
+
+    const root = await mkdtemp(join(tmpdir(), 'averra-learn-'))
+    try {
+      await createSource(root)
+      const slugs = importSlugs(format, ['main=basics', 'it=basics-it'])
+      const courses = await format.loadCourses(root, { allFree: false, slugs })
+      expect(courses.map(({ slug }) => slug)).toEqual(['basics', 'basics-it'])
+    } finally {
+      await rm(root, { recursive: true, force: true })
+    }
+  })
+
   it.skipIf(!existsSync(join(englishBook, 'content', 'course', 'a1', 'meta.ts')))(
     'валидирует и импортирует полный EnglishBook из соседнего репозитория',
     async () => {
@@ -355,13 +377,13 @@ describe('импорт EnglishBook', () => {
           {
             slug: 'english',
             units: 66,
-            lessons: englishBookLessonCounts.english,
+            lessons: englishBookLessonCounts.main,
             articles: englishBookArticleCount,
           },
           {
             slug: 'english-it',
             units: 16,
-            lessons: englishBookLessonCounts['english-it'],
+            lessons: englishBookLessonCounts.it,
             articles: 0,
           },
         ])
