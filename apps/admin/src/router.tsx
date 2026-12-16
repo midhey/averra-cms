@@ -429,7 +429,7 @@ const mediaRoute = createRoute({
     const { siteId } = await loadSite(queryClient)
     // Свежий список, не из кеша: «где стоит» меняется с каждой правкой страниц и шапки, а кеш
     // медиатеки живёт, пока открыт редактор
-    await queryClient.fetchQuery(mediaQuery(siteId))
+    await queryClient.fetchQuery({ ...mediaQuery(siteId), staleTime: 0 })
   },
   component: MediaScreen,
 })
