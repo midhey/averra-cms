@@ -115,6 +115,13 @@ h1, h2, h3 {
 h1 { font-size: var(--font-size-display); line-height: 1.06; letter-spacing: -.02em }
 h2 { font-size: var(--font-size-headline) }
 h3 { font-size: var(--font-size-title) }
+/* Подписи раскрывашек справочника — вид заголовка без роли заголовка (reference-index.ts) */
+.catalog-course-title, .catalog-level-title {
+  font-family: var(--font-heading);
+  font-weight: var(--font-heading-weight);
+  font-size: var(--font-size-title);
+  line-height: 1.18;
+}
 /* Обрезаем только по ширине: выпадающий список курса уходит ниже шапки */
 .hero { position: relative; z-index: 3; border-block-end: 1px solid var(--color-border); overflow-x: clip }
 .index-hero, .article-hero {
@@ -243,14 +250,14 @@ mark {
   border: 1px solid var(--color-border);
   background: var(--color-surface);
 }
-.catalog-course > summary h2 {
+.catalog-course > summary .catalog-course-title {
   display: flex;
   align-items: baseline;
   flex-wrap: wrap;
   gap: var(--space-1) var(--space-3);
   font-size: var(--font-size-title);
 }
-.catalog-course > summary h2 > span { font: var(--font-size-caption)/1.35 var(--font-body) }
+.catalog-course > summary .catalog-course-title > span { font: var(--font-size-caption)/1.35 var(--font-body) }
 .course-layout {
   --level-nav-height: calc(var(--size-control) + 2 * var(--space-2) + 1px);
   display: grid;
@@ -294,7 +301,7 @@ mark {
 .level-nav a[aria-current] .level-tag { text-decoration: underline }
 .level-count { color: var(--color-text-muted); font: var(--font-size-caption)/1.3 var(--font-body) }
 .catalog-groups { display: grid; gap: var(--space-5); min-inline-size: 0 }
-.catalog-level > summary h3 {
+.catalog-level > summary .catalog-level-title {
   display: flex;
   align-items: end;
   justify-content: space-between;
@@ -743,7 +750,7 @@ mark {
 .level-nav .level-count { font-size: .8125rem }
 
 /* Группа уровня: язычок «A1 начальный», линия цвета уровня, справа «19 карточек ▾» */
-.catalog-level > summary h3 { align-items: end; border-block-end: 0 }
+.catalog-level > summary .catalog-level-title { align-items: end; border-block-end: 0 }
 .level-heading {
   padding: .5rem 1.125rem;
   border-radius: .5rem .5rem 0 0;
@@ -752,7 +759,7 @@ mark {
   font: var(--font-heading-weight) 1.625rem/1.3 var(--font-heading);
 }
 .level-heading-note { font: 500 1.375rem/1 var(--font-hand); font-style: var(--font-hand-style) }
-.catalog-level > summary h3::after {
+.catalog-level > summary .catalog-level-title::after {
   flex: 1;
   order: 1;
   block-size: 2px;

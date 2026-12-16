@@ -18,13 +18,19 @@ import {
   referenceTitle,
 } from './reference-layout'
 
+/**
+ * Заголовок внутри <summary> диктор не слышит как заголовок: у summary роль «кнопка» (правило
+ * dev/blocks.md, «Вопросы и ответы»). Поэтому summary — с текстом, а заголовок для навигации —
+ * скрытый, первым внутри раскрытого содержимого: он есть там, где есть что читать
+ */
 function courseSection(
   { id, slug, title, count, levels }: ReferenceCourse,
   appUrl: string,
   open: boolean,
 ) {
   return html`<details class="disclosure catalog-course" data-variant="quiet" data-catalog-course="${slug}"${open ? ' open' : ''}>
-    <summary><h2>${title} <span class="muted">${topicCount(count)}</span></h2></summary>
+    <summary><span class="catalog-course-title">${title} <span class="muted">${topicCount(count)}</span></span></summary>
+    <h2 class="sr-only">${title}</h2>
     <div class="course-layout" id="${id}">
       <nav class="level-nav" aria-label="Уровни справочника">
         <p class="hand-note" aria-hidden="true">оглавление</p>
@@ -46,10 +52,11 @@ function courseSection(
             { id, level, color, caption, entries },
             index,
           ) => html`<details class="disclosure catalog-level level-color" data-variant="quiet" data-level="${color}" data-catalog-level${index === 0 ? ' open' : ''}>
-            <summary><h3>
+            <summary><span class="catalog-level-title">
               <span class="level-heading">${level}${caption ? html` <span class="level-heading-note">${caption}</span>` : ''}</span>
               <span class="level-count">${cardCount(entries.length)} <span aria-hidden="true">▾</span></span>
-            </h3></summary>
+            </span></summary>
+            <h3 class="sr-only">${level}${caption ? ` ${caption}` : ''}</h3>
             <ul class="index-cards" id="${id}" role="list">${entries.map((entry) => topicCard(entry))}</ul>
           </details>`,
         )}
