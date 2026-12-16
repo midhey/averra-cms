@@ -30,6 +30,21 @@ Linux) на каждый push в master и pull request, а `pnpm check` — е�
 все пакеты; если изменений нет — скрипт сразу завершается. Линтер всегда идёт по всему
 репозиторию: он быстрый.
 
+Тесты `deploy/` гоняют настоящий bash и на Windows идут десятки минут, поэтому check:quick выбирает
+их по изменённым файлам, а весь набор идёт в CI. Typecheck deploy идёт как у остальных пакетов.
+
+| Что менялось | Какие тесты deploy |
+|---|---|
+| `install.sh`, `Dockerfile`, `Caddyfile`, `compose*.yaml` | `install.test.ts` |
+| `averra.sh` | `averra-*.test.ts` и `install.test.ts`: установщик ставит службы самим `averra.sh` и сверяет с ним общий кусок текста |
+| `src/fleet.ts`, `servers.example.txt`, `packages/schema` | `fleet.test.ts`: от схемы deploy зависит только через `fleet.ts` |
+| файл теста `tests/*.test.ts` | он сам |
+| помощники тестов (`fake-docker.sh`, `bash.ts`, `averra-server.ts`), `package.json` и настройки пакета | все |
+| общие файлы корня (`pnpm-lock.yaml` и т. п.) | `fleet.test.ts` и что выбрано по файлам выше |
+
+Отдельный файл deploy-тестов можно запустить и руками:
+`pnpm --filter @averra/deploy exec vitest run tests/<файл>`.
+
 В CI job `e2e` гоняет весь набор Playwright тремя шардами (`--shard=i/3`, matrix). Каждый шард
 поднимает свои API, админку и рендерер на чистой базе PGlite, внешних сервисов не нужно. Chromium
 устанавливается командой `pnpm --filter @averra/e2e exec playwright install --with-deps chromium`.
