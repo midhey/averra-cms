@@ -84,11 +84,12 @@ export async function paymentTargetOpen(
 
 /**
  * Выдаёт доступ по оплате. `closed` — материал удалили или сняли с публикации, пока ученик
- * платил: доступ к нему не выдаём, а оплату возвращает сервис продаж.
+ * платил; `no_student` — ученик удалил аккаунт (база отвязала платёж). В обоих случаях доступ
+ * выдать некому или не к чему, и оплату возвращает сервис продаж.
  */
 export async function grantPaymentAccess(tx: Tx, payment: Payment, now: Date) {
   const { studentId, courseId, moduleId, unitId, durationDays } = payment
-  if (!studentId) return undefined
+  if (!studentId) return 'no_student' as const
   if (!(await paymentTargetOpen(tx, payment))) return 'closed' as const
   const table = moduleId ? learnPaidModuleAccess : learnAccess
   const [previous] = await tx
