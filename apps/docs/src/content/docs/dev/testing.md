@@ -97,7 +97,7 @@ CSS, `theme-roles.test.ts` рендерера — переменные темы 
 | `averra.sh` | `averra-*.test.ts` и `install.test.ts`: установщик ставит службы самим `averra.sh` и сверяет с ним общий кусок текста |
 | `src/`, `servers.example.txt`, код `packages/schema` | `fleet.test.ts`: от схемы deploy зависит только через `fleet.ts` |
 | файл теста `tests/*.test.ts` | он сам |
-| помощники тестов (`fake-docker.sh`, `bash.ts`, `averra-server.ts`), `package.json` и настройки пакета | все |
+| помощники тестов (`fake-docker.sh`, `fake-ssh.ts`, `bash.ts`, `averra-server.ts`), `package.json` и настройки пакета | все |
 | `pnpm-lock.yaml`, `pnpm-workspace.yaml` с `--full` | все |
 
 Отдельный файл deploy-тестов можно запустить и руками:
@@ -168,7 +168,7 @@ CSS, `theme-roles.test.ts` рендерера — переменные темы 
 ## Скрипты сервера
 
 - `deploy/install.sh` и `deploy/averra.sh` тестируются **настоящим bash** (на Windows — Git Bash) с
-  подделками внешних команд (`docker`, `ss`, `getent`, `flock`, `systemctl`…) первыми в PATH:
+  подделками внешних команд (`docker`, `ss`, `getent`, `flock`, `systemctl`, `sshd`…) первыми в PATH:
   подделки пишут, с чем их позвали. PATH ставится внутри bash, а не через окружение Node: Git Bash
   ставит `/usr/bin` вперёд унаследованного.
 - Подделка docker (`tests/fake-docker.sh`) ведёт маленький «сервер» — базы как файлы с числом
