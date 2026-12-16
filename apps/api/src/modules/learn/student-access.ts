@@ -12,10 +12,11 @@ import type { DbOrTx, Tx } from '../../mail/outbox'
 
 export const publishedCourseTitle = sql<string>`${learnCourses.published}->>'title'`
 export const publishedUnitTitle = sql<string>`${learnUnits.published}->>'title'`
-export const publishedLessonTitle = sql<string>`${learnLessons.published}->>'title'`
+// Подписи урока — из вычисляемых колонок: без распаковки JSON урока на каждой строке
+export const publishedLessonTitle = sql<string>`${learnLessons.publishedTitle}`
 export const publishedLessonTopic = sql<
   string | null
->`nullif(trim(${learnLessons.published}->>'topic'), '')`
+>`nullif(trim(${learnLessons.publishedTopic}), '')`
 export const publishedUnitModule = sql<string | null>`${learnUnits.published}->>'moduleId'`
 
 export function moduleTitle(id: SQLWrapper) {

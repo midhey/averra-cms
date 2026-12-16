@@ -482,6 +482,15 @@ export const learnLessons = pgTable(
     // так вторая вкладка или токен MCP не затрут чужие правки молча
     draftRevision: integer().notNull().default(0),
     archivedAt: timestamp({ withTimezone: true }),
+    // Подписи для оглавления и ключ справочника считает сама база при каждой записи published.
+    // Иначе каждое чтение оглавления распаковывало JSON всех уроков (~20 КБ каждый) по три раза
+    // на строку, а статья справочника — JSON всех уроков сайта. Путь записи и импорта прежний
+    publishedTitle: text().generatedAlwaysAs(sql`published->>'title'`),
+    publishedTopic: text().generatedAlwaysAs(sql`published->>'topic'`),
+    hasVocabulary: boolean().generatedAlwaysAs(
+      sql`coalesce(published->'blocks' @> '[{"type":"vocabulary"}]'::jsonb, false)`,
+    ),
+    grammarRef: text().generatedAlwaysAs(sql`published->>'grammarRef'`),
   },
   (table) => [
     foreignKey({
@@ -492,6 +501,7 @@ export const learnLessons = pgTable(
     uniqueIndex('learn_lessons_course_key_unique').on(table.courseId, table.key),
     unique('learn_lessons_course_id_unique').on(table.courseId, table.id),
     index('learn_lessons_unit_id_idx').on(table.unitId),
+    index('learn_lessons_grammar_ref_idx').on(table.grammarRef),
     check('learn_lessons_access_valid', sql`${table.access} IN ('free', 'locked')`),
   ],
 )
@@ -559,6 +569,10 @@ export const learnPlacement = pgTable('learn_placement', {
     .references(() => learnCourses.id, { onDelete: 'cascade' }),
   draft: jsonb().$type<LearnPlacementBank>().notNull(),
   published: jsonb().$type<LearnPlacementBank>(),
+  // Число вопросов для оглавления — без распаковки банка на каждой строке урока
+  publishedCount: integer().generatedAlwaysAs(
+    sql`case when jsonb_typeof(published) = 'array' then jsonb_array_length(published) end`,
+  ),
 })
 
 export const learnAudio = pgTable(
