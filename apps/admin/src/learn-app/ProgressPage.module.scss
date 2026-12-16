@@ -478,7 +478,7 @@
     justify-content: center;
     color: var(--color-text-muted);
 
-    progress { flex: 0 1 4rem; }
+    .meterBar { flex: 0 1 4rem; }
   }
 }
 
@@ -489,13 +489,6 @@
   gap: var(--space-2);
   font-size: var(--font-size-small);
   font-weight: var(--font-weight-bold);
-
-  progress {
-    flex: 1;
-    min-inline-size: 0;
-    block-size: 0.5rem;
-    accent-color: var(--color-primary);
-  }
 }
 
 .backup {

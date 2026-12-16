@@ -7,6 +7,7 @@ import { useConfirm } from '../ui/Confirm'
 import { Dialog } from '../ui/Dialog'
 import { Icon } from '../ui/Icon'
 import { InlineAlert } from '../ui/InlineAlert'
+import { ProgressBar } from '../ui/ProgressBar'
 import { FormActions, formClassName } from '../ui/Screen'
 import { StatusPill } from '../ui/StatusPill'
 import { AccessTerm } from './AccessTerm'
@@ -303,8 +304,8 @@ function StudentProgress({ data, id }: { data: StudentDetail; id: string }) {
                 <span>{`${course.passed}\u00a0из\u00a0${course.total}`}</span>
               </div>
               {course.total > 0 && (
-                <progress
-                  className={styles.progressMeter}
+                <ProgressBar
+                  tone="action"
                   aria-label={course.title}
                   max={course.total}
                   value={course.passed}

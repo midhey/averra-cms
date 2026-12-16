@@ -7,6 +7,7 @@ import { cx } from '../ui/cx'
 import { HandNote } from '../ui/HandNote'
 import { Icon } from '../ui/Icon'
 import { PaperSheet } from '../ui/PaperSheet'
+import { ProgressBar } from '../ui/ProgressBar'
 import { Stamp } from '../ui/Stamp'
 import { Switch } from '../ui/Switch'
 import { Tape } from '../ui/Tape'
@@ -60,7 +61,12 @@ export function VocabReview({
             <strong>
               Карточка {index + 1} из {order.length}
             </strong>
-            <progress value={index} max={order.length} aria-label="Пройдено карточек" />
+            <ProgressBar
+              tone="level"
+              value={index}
+              max={order.length}
+              aria-label="Пройдено карточек"
+            />
           </div>
           <Switch
             className={styles.reverse}

@@ -1,3 +1,4 @@
+import { ProgressBar } from '../ui/ProgressBar'
 import styles from './AudioScreen.module.scss'
 
 export function AudioCoverage({
@@ -15,8 +16,9 @@ export function AudioCoverage({
       <span className={styles.count}>
         {ready} из {total}
       </span>
-      <progress
+      <ProgressBar
         className={styles.meter}
+        tone="action"
         aria-label={title}
         max={Math.max(1, total)}
         value={ready}

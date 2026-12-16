@@ -565,40 +565,14 @@
   }
 }
 
+// Полоса — мастер-ProgressBar (ui), здесь только строка «полоса и счёт»
 .meter {
-  --meter-fill: var(--color-primary);
-  --meter-track: color-mix(in srgb, var(--color-border) 72%, var(--color-surface));
-
   display: flex;
   max-inline-size: 34rem;
   align-items: center;
   gap: var(--space-3);
   color: var(--color-text-muted);
   font-variant-numeric: tabular-nums;
-
-  progress {
-    flex: 1;
-    min-inline-size: 0;
-    block-size: 0.5rem;
-    overflow: hidden;
-    appearance: none;
-    border: 0;
-    border-radius: 100vmax;
-    color: var(--meter-fill);
-    background: var(--meter-track);
-
-    &::-webkit-progress-bar { background: var(--meter-track); }
-
-    &::-webkit-progress-value {
-      border-radius: 100vmax;
-      background: var(--meter-fill);
-    }
-
-    &::-moz-progress-bar {
-      border-radius: 100vmax;
-      background: var(--meter-fill);
-    }
-  }
 
   span { flex: none; }
 }
@@ -637,14 +611,7 @@
   color: var(--color-primary-text);
   background: var(--color-primary);
 
-  .meter {
-    --meter-fill: var(--color-primary-text);
-    --meter-track: color-mix(in srgb, var(--color-primary-text) 28%, var(--color-primary));
-
-    color: inherit;
-
-    progress { block-size: 0.375rem; }
-  }
+  .meter { color: inherit; }
 
   &[aria-hidden="true"] [data-shape] {
     background: color-mix(in srgb, currentcolor 24%, transparent);

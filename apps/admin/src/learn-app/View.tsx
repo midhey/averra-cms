@@ -3,6 +3,7 @@ import { useQuery } from '@tanstack/react-query'
 import { useEffect, useState } from 'react'
 import { Button } from '../ui/Button'
 import { Icon } from '../ui/Icon'
+import { ProgressBar, type ProgressSize, type ProgressTone } from '../ui/ProgressBar'
 import { LearnRequestError, LearnVersionError, learnQueries } from './api'
 import styles from './learn.module.scss'
 import { LearnLink } from './navigation'
@@ -68,20 +69,31 @@ export function LockIcon() {
   return <Icon name="lock" />
 }
 
+/** Полоса «X из Y» кабинета: мастер-ProgressBar и счёт рядом */
 export function Meter({
   done,
   total,
   label,
   suffix,
+  tone,
+  size,
 }: {
   done: number
   total: number
   label: string
   suffix?: string
+  tone?: ProgressTone
+  size?: ProgressSize
 }) {
   return (
     <div className={styles.meter}>
-      <progress aria-label={label} value={Math.min(done, total)} max={Math.max(1, total)} />
+      <ProgressBar
+        aria-label={label}
+        value={Math.min(done, total)}
+        max={Math.max(1, total)}
+        tone={tone}
+        size={size}
+      />
       <span>
         <span className={styles.shortLabel}>
           {done} из {total}

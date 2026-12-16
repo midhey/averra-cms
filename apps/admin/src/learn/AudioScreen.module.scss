@@ -31,24 +31,8 @@
   font-variant-numeric: tabular-nums;
 }
 
-.meter {
-  grid-column: 1 / -1;
-  inline-size: 100%;
-  block-size: ui.rem(8);
-  accent-color: var(--color-action);
-
-  @media (forced-colors: none) {
-    overflow: hidden;
-    appearance: none;
-    border: 0;
-    border-radius: var(--radius-pill);
-    background: var(--color-surface-muted);
-
-    &::-webkit-progress-bar { background: var(--color-surface-muted); }
-    &::-webkit-progress-value { background: var(--color-action); }
-    &::-moz-progress-bar { background: var(--color-action); }
-  }
-}
+// Полоса — мастер-ProgressBar, здесь только место в сетке
+.meter { grid-column: 1 / -1; }
 
 .computer {
   display: flex;

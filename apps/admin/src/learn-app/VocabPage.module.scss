@@ -370,20 +370,6 @@
 
   strong { font-weight: 800; }
 
-  progress {
-    inline-size: 100%;
-    block-size: ui.rem(8);
-    overflow: hidden;
-    border: 0;
-    border-radius: ui.rem(4);
-    background: color-mix(in srgb, var(--color-border) 80%, var(--color-background));
-    appearance: none;
-
-    &::-webkit-progress-bar { background: transparent; }
-    &::-webkit-progress-value { background: var(--level-2); }
-    &::-moz-progress-bar { background: var(--level-2); }
-  }
-
   @include ui.breakpoint-down(small) {
     grid-row: 2;
     grid-column: 1 / -1;

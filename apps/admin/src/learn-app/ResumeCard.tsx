@@ -66,6 +66,8 @@ export function ResumeCard({ course, next, progress, started, overview }: Resume
           {...lessonsProgress(lessons, progress)}
           label="Пройдено уроков курса"
           suffix={pluralRu(lessons.length, meterForms)}
+          tone="inverse"
+          size="thin"
         />
         {(next || !overview || course.hasPlacement) && (
           <div className={styles.row}>

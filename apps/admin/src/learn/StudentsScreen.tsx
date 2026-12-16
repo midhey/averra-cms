@@ -16,6 +16,7 @@ import { EmptyState } from '../ui/EmptyState'
 import { TextInput } from '../ui/Field'
 import { InlineAlert } from '../ui/InlineAlert'
 import { PageHeader } from '../ui/PageHeader'
+import { ProgressBar } from '../ui/ProgressBar'
 import { Screen, splitLayoutClassName } from '../ui/Screen'
 import { SegmentedControl } from '../ui/SegmentedControl'
 import { SkeletonLines } from '../ui/Skeleton'
@@ -64,8 +65,9 @@ function columnsFor(
         ) : (
           <>
             <div className={styles.progressLine}>
-              <progress
+              <ProgressBar
                 className={styles.progressMeter}
+                tone="action"
                 aria-label="Доля пройденных уроков"
                 value={progress.passed}
                 max={Math.max(progress.total, 1)}
