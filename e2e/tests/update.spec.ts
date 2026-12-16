@@ -158,46 +158,5 @@ test('доступна новая версия → «Обновить» → за
   await expect(section.getByRole('button', { name: 'Обновить страницу' })).toBeVisible()
 })
 
-test('откат: новая версия не прошла проверку — что случилось и что делать', async ({ page }) => {
-  releaseFound()
-  const startedAt = new Date().toISOString()
-  hostState('update-last.json', updateRun({ startedAt, step: 'migrate' }))
-  await page.clock.install()
-  await page.goto('/status')
-  const section = updateSection(page)
-  await expect(section).toContainText('Идёт обновление до 0.2.0')
-  await expect(currentStep(page)).toContainText('Запуск и миграции базы')
-
-  hostState(
-    'update-last.json',
-    updateRun({
-      startedAt,
-      step: 'rollback',
-      // Не прошёл уже запуск с миграциями: проверка не начиналась
-      failedStep: 'migrate',
-      result: 'rolled-back',
-      dbRestored: true,
-      finishedAt: new Date().toISOString(),
-      error: 'версия 0.2.0 не прошла проверку готовности',
-    }),
-  )
-  await expectAfterPoll(
-    page,
-    section,
-    `Обновление до 0.2.0 не прошло — работает прежняя версия ${e2eVersion}`,
-  )
-  await expect(section).toContainText('и базу из бэкапа перед обновлением')
-  await expect(section).toContainText('Сообщите студии')
-  const steps = section.getByRole('list', { name: 'Шаги обновления' })
-  await expect(
-    steps.getByRole('listitem').filter({ hasText: 'Запуск и миграции базы' }),
-  ).toContainText('не прошло')
-  await expect(
-    steps.getByRole('listitem').filter({ hasText: 'Проверка админки и сайта' }),
-  ).toContainText('не начиналось')
-  await expect(steps.getByRole('listitem').last()).toContainText('Откат на прежнюю версию')
-  // Ту же версию из админки не повторить: кнопки нет, объяснение есть, доступная версия видна
-  await expect(section.getByRole('button', { name: /Обновить до/ })).toHaveCount(0)
-  await expect(section).toContainText('Обновление до 0.2.0 уже не прошло и откатилось')
-  await expect(section).toContainText(`Установлена ${e2eVersion} · доступна 0.2.0`)
-})
+// Откат (шаг отказа, «не начиналось», повтор той же версии) — status.test.ts (failedStep из файла)
+// и UpdateSection.test.tsx админки: браузер там ничего не добавляет
