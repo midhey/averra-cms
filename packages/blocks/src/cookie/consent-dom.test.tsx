@@ -343,11 +343,6 @@ describe('старый браузер без <dialog> (iOS до 15.4)', () => {
     expect(reload).not.toHaveBeenCalled()
   })
 
-  it('настройки поверх окна по центру: Esc и Tab — только у настроек', () => {
-    restore = withoutDialogApi()
-    stackedWindows()
-  })
-
   it('политика не опубликована: подвал с одной «Настройки cookie» показывает скрипт', () => {
     restore = withoutDialogApi()
     mount('card', 'consent', '')
@@ -357,10 +352,16 @@ describe('старый браузер без <dialog> (iOS до 15.4)', () => {
   })
 })
 
+// Один сценарий в обоих окружениях: со своей ловушкой фокуса и с showModal
+it.each([
+  { browser: 'старый браузер без <dialog>', oldBrowser: true },
+  { browser: 'современный браузер', oldBrowser: false },
+])('$browser: настройки поверх окна — Esc и Tab только у настроек', ({ oldBrowser }) => {
+  if (oldBrowser) restore = withoutDialogApi()
+  stackedWindows()
+})
+
 describe('современный браузер', () => {
-  it('настройки поверх окна по центру: Esc и Tab — только у настроек', () => {
-    stackedWindows()
-  })
 
   it('окно по центру — showModal, Esc закрывает без выбора', () => {
     const { notice } = mount('modal')
