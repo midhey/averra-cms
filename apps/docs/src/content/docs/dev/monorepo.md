@@ -24,6 +24,7 @@ packages/
   ui/         # Sass-основа админки: foundation frontend-kit и тема Averra
 deploy/       # Dockerfile, compose.yaml, Caddyfile, install.sh, averra.sh, pnpm fleet и их тесты
 e2e/          # сквозные тесты на Playwright
+examples/     # готовые наборы студии: le-english — перенос самописного сайта на Averra
 ```
 
 ## Кто кого импортирует
