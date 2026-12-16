@@ -299,33 +299,13 @@ test('старые адреса /sites/<id>/… ведут на те же экр
   page,
   demoSite,
 }) => {
-  // Адрес обзора, страниц и редактора — с id демо-сайта, как было до «один сайт — одна установка»
-  await page.goto(`/sites/${demoSite.id}`)
-  await expect(page).toHaveURL('/')
-  await expect(siteScreen(page).heading).toHaveText(demoSite.name)
-
-  await page.goto(`/sites/${demoSite.id}/pages/index`)
-  await expect(page).toHaveURL('/pages/index')
-  await expect(editor(page).pageTitle).toHaveValue(demo.pageTitle)
-
-  // Поиск и якорь сохраняются: вкладка заявок и раздел настроек — те же
+  // Сопоставление старых адресов новым (поиск, якорь, чужой id) — legacy-paths.test.ts. Здесь —
+  // что маршрутизатор админки им пользуется: переход с поиском и якорем открывает тот же экран,
+  // а «Назад» не возвращает на старый адрес — перенаправление заменяет его в истории
+  await page.goto('/pages')
   await page.goto(`/sites/${demoSite.id}/leads?status=new`)
   await expect(page).toHaveURL('/leads?status=new')
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Заявки')
-  await page.goto(`/sites/${demoSite.id}/settings#leads`)
-  await expect(page).toHaveURL('/settings#leads')
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Настройки сайта')
-
-  // id не важен: сайт у установки один, старая закладка на другой сайт ведёт сюда же
-  await page.goto('/sites/00000000-0000-4000-8000-000000000000/media')
-  await expect(page).toHaveURL('/media')
-  await expect(page.getByRole('heading', { level: 1, name: 'Медиатека' })).toBeVisible()
-  await page.goto('/sites')
-  await expect(page).toHaveURL('/')
-  // «Назад» не возвращает на старый адрес: перенаправление заменяет его в истории
-  await page.goto('/pages')
-  await page.goto(`/sites/${demoSite.id}/media`)
-  await expect(page).toHaveURL('/media')
   await page.goBack()
   await expect(page).toHaveURL('/pages')
 })
