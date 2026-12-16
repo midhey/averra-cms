@@ -4,7 +4,7 @@ import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import './learn-global.scss'
 import { LearnRequestError, LearnVersionError, learnQueries } from './api'
-import { router } from './router'
+import { createLearnRouter } from './router'
 import { studentStore } from './student-store'
 import { connectLearnWorker, themeScriptUrl } from './worker-update'
 
@@ -21,6 +21,8 @@ const queryClient = new QueryClient({
     },
   },
 })
+
+const router = createLearnRouter()
 
 const root = document.getElementById('root')
 if (!root) throw new Error('Не найден элемент #root')

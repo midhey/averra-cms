@@ -11,6 +11,7 @@ import { RouterProvider } from '@tanstack/react-router'
 import { cleanup, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, expect, it, vi } from 'vitest'
+import { createLearnRouter } from './router'
 import { cabinetTestTimeout } from './test-timeout'
 
 const course = {
@@ -74,7 +75,7 @@ async function openTest({
     return Response.json({}, { status: 404 })
   })
   window.history.replaceState(null, '', url)
-  const { router } = await import('./router')
+  const router = createLearnRouter()
   const { studentStore, storageKey } = await import('./student-store')
   studentStore.update(() => {
     const state = initialLearnState()

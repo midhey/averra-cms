@@ -5,6 +5,7 @@ import { RouterProvider } from '@tanstack/react-router'
 import { act, cleanup, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, expect, it, vi } from 'vitest'
+import { createLearnRouter } from './router'
 import { cabinetTestTimeout } from './test-timeout'
 import { refreshLearnCabinet } from './worker-update'
 
@@ -73,7 +74,7 @@ it(
       }),
     )
     window.history.replaceState(null, '', '/learn.html')
-    const { router } = await import('./router')
+    const router = createLearnRouter()
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
     render(
       <QueryClientProvider client={queryClient}>

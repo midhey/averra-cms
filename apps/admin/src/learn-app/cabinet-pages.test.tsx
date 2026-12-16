@@ -9,10 +9,11 @@ import {
   learnAchievementImagePath,
 } from '@averra/schema'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { createMemoryHistory, createRouter, RouterProvider } from '@tanstack/react-router'
+import { createMemoryHistory, RouterProvider } from '@tanstack/react-router'
 import { cleanup, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, expect, it, vi } from 'vitest'
+import { createLearnRouter } from './router'
 import { cardKey, newCard } from './srs'
 import { emptySnapshot } from './sync-batches'
 import { cabinetTestTimeout } from './test-timeout'
@@ -106,17 +107,13 @@ async function openCabinet(
     return Response.json({}, { status: 404 })
   })
   const url = '/learn.html/courses'
-  const { router: cabinetRouter } = await import('./router')
   const { studentStore } = await import('./student-store')
   studentStore.refresh()
   if (options?.personal) {
     studentStore.open(profile.id)
     studentStore.receive(profile.id, snapshot)
   } else studentStore.update(() => state)
-  const router = createRouter({
-    ...cabinetRouter.options,
-    history: createMemoryHistory({ initialEntries: [url] }),
-  })
+  const router = createLearnRouter(createMemoryHistory({ initialEntries: [url] }))
   const query = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   cabinetQuery = query
   render(

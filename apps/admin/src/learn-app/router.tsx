@@ -1,4 +1,9 @@
-import { createRootRoute, createRoute, createRouter } from '@tanstack/react-router'
+import {
+  createRootRoute,
+  createRoute,
+  createRouter,
+  type RouterHistory,
+} from '@tanstack/react-router'
 import type { ReactElement } from 'react'
 import { ProfilePage } from './AccountPage'
 import { AuthPage } from './AuthPage'
@@ -90,20 +95,30 @@ const register = createRoute({
 })
 const profile = createRoute({ getParentRoute: () => root, path: 'profile', component: ProfilePage })
 
-export const router = createRouter({
-  routeTree: root.addChildren([
-    home,
-    catalog,
-    course.addChildren([outline, lesson, placement, result, certificate, courseCertificate]),
-    vocab,
-    progress,
-    login,
-    register,
-    profile,
-  ]),
-  basepath: import.meta.env.DEV ? '/learn.html' : '/',
-  scrollRestoration: true,
-  defaultNotFoundComponent: NotFound,
-  defaultErrorComponent: CabinetUpdate,
-})
-export type LearnRouter = typeof router
+const routeTree = root.addChildren([
+  home,
+  catalog,
+  course.addChildren([outline, lesson, placement, result, certificate, courseCertificate]),
+  vocab,
+  progress,
+  login,
+  register,
+  profile,
+])
+
+/**
+ * Роутер кабинета. Фабрика, а не готовый экземпляр: main.tsx создаёт один на страницу, а тесты —
+ * свой на тест (с историей в памяти или браузерной после replaceState), и импортируют модуль
+ * статически: загрузка всех страниц кабинета уходит в сбор файла, а не в таймаут теста
+ */
+export function createLearnRouter(history?: RouterHistory) {
+  return createRouter({
+    routeTree,
+    history,
+    basepath: import.meta.env.DEV ? '/learn.html' : '/',
+    scrollRestoration: true,
+    defaultNotFoundComponent: NotFound,
+    defaultErrorComponent: CabinetUpdate,
+  })
+}
+export type LearnRouter = ReturnType<typeof createLearnRouter>

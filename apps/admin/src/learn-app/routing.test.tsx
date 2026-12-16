@@ -6,7 +6,7 @@ import { act, cleanup, render, screen, waitFor, within } from '@testing-library/
 import userEvent from '@testing-library/user-event'
 import { afterEach, expect, it, vi } from 'vitest'
 import { levelLabel } from './CatalogPage'
-import { cabinetTestTimeout } from './test-timeout'
+import { createLearnRouter } from './router'
 
 afterEach(() => {
   cleanup()
@@ -14,9 +14,7 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
-it('показывает прогресс и доступы, переключает уровни с клавиатуры и открывает прямой адрес', {
-  timeout: cabinetTestTimeout,
-}, async () => {
+it('показывает прогресс и доступы, переключает уровни с клавиатуры и открывает прямой адрес', async () => {
   const endpoint = '/api/learn/app/courses'
   let salesEnabled = false
   let offerUrl: string | null = null
@@ -121,7 +119,8 @@ it('показывает прогресс и доступы, переключа�
   })
   vi.stubGlobal('fetch', fetch)
   window.history.replaceState(null, '', '/learn.html/courses')
-  const { router } = await import('./router')
+  // Роутер — после replaceState: браузерная история берёт адрес при создании
+  const router = createLearnRouter()
   const { studentStore } = await import('./student-store')
   const query = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   const user = userEvent.setup()
@@ -134,8 +133,8 @@ it('показывает прогресс и доступы, переключа�
   const courseLink = await screen.findByRole(
     'link',
     { name: 'Открыть курс: Английский' },
-    // Первая отрисовка каталога под нагрузкой полного прогона бывает дольше секунды
-    { timeout: 15_000 },
+    // Ждём ответа на запросы темы и каталога; страницы кабинета уже загружены статическим импортом
+    { timeout: 3_000 },
   )
   expect(screen.getByRole('heading', { name: 'Курсы', level: 1 })).toBeTruthy()
   expect(screen.getByRole('heading', { name: 'Все курсы' })).toBeTruthy()
