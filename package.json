@@ -15,7 +15,7 @@
     "dev": "pnpm -r --parallel --filter=!@averra/docs dev",
     "build": "pnpm -r build",
     "typecheck": "pnpm -r typecheck",
-    "test": "pnpm -r --no-sort test",
+    "test": "pnpm -r test",
     "test:local": "pnpm -r --no-sort --workspace-concurrency=1 test",
     "lint": "biome check . && pnpm lint:styles",
     "lint:styles": "stylelint \"**/*.scss\"",
