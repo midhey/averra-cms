@@ -20,7 +20,7 @@ sidebar:
 | `pnpm check` | линтер, типы, все тесты, тесты скриптов корня и сборка документации с проверкой ссылок — полный набор, его гоняет CI |
 | `pnpm e2e` | сквозные тесты в браузере (Playwright), весь набор — в CI шардами; локально — файл или `--grep @smoke` — [Тесты](/averra-cms/dev/testing/) |
 | `pnpm format` | Biome и stylelint с исправлением |
-| `pnpm lint` | Biome для кода и stylelint для `*.scss`, без исправлений |
+| `pnpm lint` | Biome для кода и stylelint для `*.scss` и CSS блоков, без исправлений |
 | `pnpm typecheck` | типы во всех пакетах |
 | `pnpm test` | тесты во всех пакетах (Vitest) |
 | `pnpm test:local` | то же по одному пакету: каждый Vitest берёт все ядра, и пакеты не делят процессор. На машине разработчика — вместо `pnpm test`. [Тесты](/averra-cms/dev/testing/) |
@@ -29,7 +29,7 @@ sidebar:
 | `pnpm docs:dev` | сайт документации на `http://localhost:4330/averra-cms/` |
 | `pnpm docs:build` | сборка документации в `apps/docs/dist` с проверкой ссылок |
 | `pnpm --filter @averra/docs preview` | собранная документация (после `docs:build`) на `http://localhost:4330/averra-cms/` — с поиском, которого в `docs:dev` нет |
-| `pnpm --filter @averra/ui build:learn-css` | пересобрать CSS серверного справочника (`apps/api/src/modules/learn/reference-kit-css.ts`) после правки токенов, темы кабинета или миксинов `@averra/ui`. [Стили](/averra-cms/dev/styles/) |
+| `pnpm --filter @averra/ui build:learn-css` | пересобрать CSS серверных страниц: справочника (`apps/api/src/modules/learn/reference-kit-css.ts`) и ответа на форму (`apps/api/src/modules/leads/page-css.ts`) после правки их `.scss`, токенов, темы кабинета или миксинов `@averra/ui`. [Стили](/averra-cms/dev/styles/) |
 | `pnpm db:generate` | миграция по изменениям в `apps/api/src/db/schema.ts` |
 | `pnpm learn:import --from <папка>` | импорт курсов EnglishBook в сайт установки. На сервере — `node dist/server/learn-import.js --from <папка>`. [Импорт EnglishBook](/averra-cms/learn/import/) |
 
