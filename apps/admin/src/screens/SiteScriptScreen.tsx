@@ -84,8 +84,9 @@ export function SiteScriptScreen() {
   const siteId = useSiteId()
   const { data: state } = useSuspenseQuery(siteScriptQuery(siteId))
   usePageTitle('Скрипт сайта')
+  // Редактор — вся рабочая область: на широком экране предпросмотр стоит рядом с кодом
   return (
-    <Screen layout="column">
+    <Screen layout="wide">
       <UnsavedChangesGuard>
         <SiteScriptEditor siteId={siteId} state={state} />
       </UnsavedChangesGuard>
