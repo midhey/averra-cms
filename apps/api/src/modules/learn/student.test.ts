@@ -24,6 +24,7 @@ import {
 } from '../../db/schema'
 import { memoryMailer } from '../../mail/memory-mailer'
 import { createTestApi, sendQueue, type TestApi, testOrigins } from '../../testing'
+import { INVITES_PER_ADDRESS, INVITES_PER_INVITER } from '../invitations/routes'
 import { sitesRepo } from '../sites/repo'
 import { importLearnCourses } from './import'
 import { learnProgressRepo } from './progress-repo'
@@ -500,6 +501,43 @@ describe('Вход и данные ученика', () => {
       .where(eq(learnAttempts.studentId, id))
     await learnProgressRepo(api.db, 180).cleanup(new Date())
     expect(await api.db.select().from(learnAttempts)).toEqual([])
+  })
+
+  it('приглашения учеников — под лимитом на ящик и на того, кто приглашает', async () => {
+    const owner = await api.loginAs('owner')
+    const invite = (address: string, headers: Record<string, string> = owner.headers) =>
+      api.app.request(`/api/sites/${api.demoSiteId}/learn/students/invite`, {
+        method: 'POST',
+        headers: { ...headers, 'content-type': 'application/json' },
+        body: JSON.stringify({ email: address }),
+      })
+    // Ящик — по mailboxKey: метка «+» и регистр лимит не обходят
+    const variants = ['pupil@example.test', 'Pupil+1@example.test', 'pupil+2@example.test']
+    expect(variants).toHaveLength(INVITES_PER_ADDRESS.max)
+    for (const address of variants) expect((await invite(address)).status).toBe(200)
+    const tooMany = await invite('pupil+3@example.test')
+    expect(tooMany.status).toBe(429)
+    expect(await tooMany.json()).toMatchObject({
+      error: {
+        code: 'rate_limited',
+        message: expect.stringMatching(/уже ушло несколько приглашений за час\. Подождите \d+ мин/),
+      },
+    })
+    await sendQueue(api)
+    expect(mail.sent.filter((letter) => /pupil/i.test(letter.to))).toHaveLength(variants.length)
+
+    // Лимит на приглашающего: отказ по ящику тоже тратит попытку (их уже variants.length + 1).
+    // Другой участник этим лимитом не задет
+    for (let i = variants.length + 1; i < INVITES_PER_INVITER.max; i++) {
+      expect((await invite(`pupil-${i}@example.test`)).status).toBe(200)
+    }
+    const flood = await invite('one-more@example.test')
+    expect(flood.status).toBe(429)
+    expect(await flood.json()).toMatchObject({
+      error: { message: expect.stringMatching(/^Слишком много приглашений за час/) },
+    })
+    const colleague = await api.loginAs('owner')
+    expect((await invite('one-more@example.test', colleague.headers)).status).toBe(200)
   })
 
   it('выдаёт и отзывает курс, юнит и урок, защищает данные от редактора и токена', async () => {
