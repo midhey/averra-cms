@@ -142,6 +142,25 @@ describe('снимок сайта', () => {
     expect(await sitesRepo(api.db).publishedMediaIds(siteId)).toEqual(new Set([og.id]))
   })
 
+  it('картинка скрытого блока — ни в справочнике снимка, ни в файлах релиза', async () => {
+    const siteId = await createSite('Сайт со скрытой акцией')
+    const shown = await uploadTo(siteId)
+    const hidden = await uploadTo(siteId)
+    const content = withImage(shown.id, [
+      {
+        id: 'promo',
+        type: 'hero',
+        hidden: true,
+        props: { variant: 'split', title: 'Акция', image: { mediaId: hidden.id, alt: 'Скидка' } },
+      },
+    ])
+    expect((await save('akciya-skrytaya', content, siteId)).status).toBe(200)
+    expect((await publish('akciya-skrytaya', siteId)).status).toBe(200)
+
+    expect(Object.keys(await snapshotMedia(siteId))).toEqual([shown.id])
+    expect(await sitesRepo(api.db).publishedMediaIds(siteId)).toEqual(new Set([shown.id]))
+  })
+
   it('сайт без картинок — пустой справочник', async () => {
     const siteId = await createSite('Сайт без картинок')
     expect(await snapshotMedia(siteId)).toEqual({})

@@ -5,6 +5,7 @@ import { testClient } from 'hono/testing'
 import { afterAll, describe, expect, it } from 'vitest'
 import { pages as pagesTable, sites as sitesTable } from '../../db/schema'
 import { createTestApi } from '../../testing'
+import { legalPageUses } from './legal-uses'
 import { sitesRepo } from './repo'
 
 // Новый сайт в базе, список, создание и удаление страниц.
@@ -427,6 +428,20 @@ describe('удаление страницы', () => {
       expect((await remove(site.id, 'zayavka')).status).toBe(204)
       expect((await remove(site.id, 'consent')).status).toBe(204)
       expect((await remove(site.id, 'privacy')).status).toBe(204)
+    })
+
+    it('кабинет учеников без своей политики держит /privacy: с ней соглашаются ученики', async () => {
+      const site = await newSite()
+      await insertPage(site.id, 'privacy')
+      const stored = { id: site.id, settings: {} }
+      // policyPage пуст — кабинет берёт /privacy (learnPolicyUrl)
+      expect(await legalPageUses(db, stored, 'privacy', { learnEnabled: true })).toEqual([
+        expect.stringContaining('кабинета учеников'),
+      ])
+      // Без Learn и со своей политикой в настройках /privacy кабинету не нужна
+      expect(await legalPageUses(db, stored, 'privacy')).toEqual([])
+      const own = { id: site.id, settings: { cookies: { policyPage: 'politika' } } }
+      expect(await legalPageUses(db, own, 'privacy', { learnEnabled: true })).toEqual([])
     })
 
     it('черновик политики и страницу с похожим адресом удаляет: на сайте их нет или ссылка не на них', async () => {

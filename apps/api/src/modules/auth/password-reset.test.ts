@@ -168,9 +168,7 @@ describe('полный цикл', () => {
       api.db
         .select({ status: mailOutbox.status, data: mailOutbox.data })
         .from(mailOutbox)
-        .where(
-          and(eq(mailOutbox.recipient, user.email), eq(mailOutbox.template, 'password-reset')),
-        )
+        .where(and(eq(mailOutbox.recipient, user.email), eq(mailOutbox.template, 'password-reset')))
     // Пока письмо ждёт отправки, ссылка нужна обработчику — она в данных письма
     expect(JSON.stringify(await rowsOf())).toContain('/reset-password#token=')
     const token = tokenOf((await inbox(user.email))[0])

@@ -1,4 +1,4 @@
-import type { PageContent } from '@averra/schema'
+import { legalPages, type PageContent } from '@averra/schema'
 import { eq } from 'drizzle-orm'
 import type { Db } from '../../db/client'
 import { pages } from '../../db/schema'
@@ -38,13 +38,24 @@ function formUses(content: StoredContent, slug: string) {
  * Где страница slug служит политикой или согласием — подписи для людей, без повторов. Пусто —
  * ссылок нет. Формы считаются и в черновиках: черновик опубликуют, и ссылка выйдет на сайт
  */
-export async function legalPageUses(db: Db, site: { id: string; settings: unknown }, slug: string) {
+export async function legalPageUses(
+  db: Db,
+  site: { id: string; settings: unknown },
+  slug: string,
+  { learnEnabled = false }: { learnEnabled?: boolean } = {},
+) {
   const uses: string[] = []
-  if (readStoredSettings(site.settings).cookies.policyPage === slug) {
+  const { policyPage } = readStoredSettings(site.settings).cookies
+  if (policyPage === slug) {
     uses.push(
       'политика конфиденциальности в «Cookie и согласие» ' +
         '(на неё ведут cookie-плашка, подвал и форма «Перезвоните мне»)',
     )
+  }
+  // Кабинет учеников без своей политики в настройках берёт /privacy (learnPolicyUrl): с ней
+  // соглашаются при регистрации, и её адрес хранится в согласиях учеников
+  if (learnEnabled && policyPage === '' && slug === legalPages.privacy.slug) {
+    uses.push('политика конфиденциальности кабинета учеников (с ней соглашаются при регистрации)')
   }
   const rows = await db
     .select({ slug: pages.slug, draft: pages.draft, published: pages.published })
@@ -52,10 +63,7 @@ export async function legalPageUses(db: Db, site: { id: string; settings: unknow
     .where(eq(pages.siteId, site.id))
   for (const row of rows) {
     if (row.slug === slug) continue
-    const found = [
-      ...formUses(row.published, slug),
-      ...formUses(row.draft, slug),
-    ]
+    const found = [...formUses(row.published, slug), ...formUses(row.draft, slug)]
     for (const { title, what } of found) {
       const role = what === 'policy' ? 'политика' : 'согласие'
       uses.push(`${role} формы «${title}» на странице /${row.slug}`)

@@ -1,4 +1,4 @@
-import { demoPageTitle, type PageContentInput } from '@averra/schema'
+import { demoPageTitle, type PageContent, type PageContentInput } from '@averra/schema'
 import { eq } from 'drizzle-orm'
 import { testClient } from 'hono/testing'
 import { afterAll, describe, expect, it } from 'vitest'
@@ -128,10 +128,15 @@ describe('сайты и страницы', () => {
   })
 
   it('скрытые блоки в открытый снимок не попадают', async () => {
-    const content = {
+    const content: PageContent = {
       blocks: [
-        { id: 'shown', type: 'hero', props: { title: 'На сайте' } },
-        { id: 'promo', type: 'hero', hidden: true, props: { title: 'Скрытая акция' } },
+        { id: 'shown', type: 'hero', props: { variant: 'centered', title: 'На сайте' } },
+        {
+          id: 'promo',
+          type: 'hero',
+          hidden: true,
+          props: { variant: 'centered', title: 'Скрытая акция' },
+        },
       ],
     }
     await db.insert(pagesTable).values({

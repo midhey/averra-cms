@@ -11,6 +11,7 @@ import {
   visibleBlocks,
 } from '@averra/schema'
 import { hc } from 'hono/client'
+import { formActionPath } from './form-action'
 import { ICON_FILES } from './icon-files'
 import { leadAttributionNeeded } from './lead-attribution'
 import { oncePerBuild } from './once-per-build'
@@ -115,12 +116,13 @@ export const formActionFor =
   (
     siteId: string,
     slug: string,
-    publishedAt?: string | null,
-    links: 'api' | 'relative' = CMS_LINKS,
+    {
+      publishedAt,
+      links = CMS_LINKS,
+    }: { publishedAt?: string | null | undefined; links?: 'api' | 'relative' } = {},
   ) =>
   (blockId: string) => {
-    const route = `/api/forms/${encodeURIComponent(siteId)}/${encodeURIComponent(slug)}/${encodeURIComponent(blockId)}`
-    const path = publishedAt ? `${route}?v=${encodeURIComponent(publishedAt)}` : route
+    const path = formActionPath(siteId, slug, blockId, publishedAt)
     return links === 'relative' ? path : new URL(path, CMS_API_URL).href
   }
 

@@ -294,7 +294,7 @@ export function sitesRoutes({
           // согласие с документом, которого нет (152-ФЗ). Черновик удалить можно: на сайте его нет
           const [site, page] = await Promise.all([repo.find(siteId), repo.findPage(siteId, slug)])
           if (site && page?.published) {
-            const legal = await legalPageUses(db, site, slug)
+            const legal = await legalPageUses(db, site, slug, { learnEnabled })
             if (legal.length > 0) {
               const message = `Страница на сайте служит документом для сбора персональных данных: ${legal.join('; ')}. Пока на неё ссылаются, удалить её нельзя — иначе ссылки поведут на несуществующую страницу. Поменяйте ссылки там, тогда страницу можно будет удалить`
               return c.json(

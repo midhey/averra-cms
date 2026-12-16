@@ -186,7 +186,7 @@ const publishedAtOf = new Map(
 )
 const windows = needed.windows.flatMap((candidate) => {
   const view = siteWindowView(candidate, (slug) =>
-    formActionFor(site.id, slug, publishedAtOf.get(slug)),
+    formActionFor(site.id, slug, { publishedAt: publishedAtOf.get(slug) }),
   )
   return view ? [view] : []
 })
@@ -252,7 +252,7 @@ if (import.meta.env.DEV) {
       content={page.content}
       learn={learn}
       media={media}
-      formAction={formActionFor(site.id, page.slug, page.publishedAt)}
+      formAction={formActionFor(site.id, page.slug, { publishedAt: page.publishedAt })}
       customBlocks={customBlocks}
       onCustomBlockError={customBlockError}
     />

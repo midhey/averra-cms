@@ -11,9 +11,9 @@ import { and, eq, sql } from 'drizzle-orm'
 import type { Db } from '../../db/client'
 import { notificationChannels, notificationRecipients, pages } from '../../db/schema'
 import type { EventId } from '../../notifications/events'
-import { draftFooter, publishedFooter } from '../footer/read'
 import { carries, type NotifyDeps } from '../../notifications/notify'
 import { channelConfigs } from '../../notifications/settings'
+import { draftFooter, publishedFooter } from '../footer/read'
 
 // Факты сайта для шаблонов политики и согласия (legalPageContent): что на сайте включено на
 // самом деле. Шаблон называет только эти сервисы — политика не обещает того, чего нет, и не
