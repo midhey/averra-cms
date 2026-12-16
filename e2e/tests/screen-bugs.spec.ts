@@ -463,12 +463,15 @@ test('SEO: Tab по полям не уводит фокус под липкую 
     await expect(page.getByRole('button', { name: 'Сохранить', exact: true })).toBeVisible()
     await page.getByLabel('Название сайта').focus()
     const covered: string[] = []
-    for (let i = 0; i < 40; i++) {
+    let reachedBar = false
+    // Поля идут раньше полосы, поэтому Tab после последнего поля приходит на её «Сохранить»:
+    // там обход и заканчивается. 80 — только предохранитель от бесконечного цикла
+    for (let i = 0; i < 80 && !reachedBar; i++) {
       await page.keyboard.press('Tab')
       // Строкой: у e2e нет DOM-типов, а код выполняется в странице. Меряем, когда прокрутка к
       // полю закончилась (три кадра подряд без сдвига): плавная прокрутка под нагрузкой полного
       // прогона ещё шла, и поле ловилось на полпути под полосой
-      const state = await page.evaluate<string | null>(`(async () => {
+      const state = await page.evaluate<string>(`(async () => {
         const frame = () => new Promise((done) => requestAnimationFrame(done))
         const scrollers = () => [...document.querySelectorAll('*')]
           .filter((el) => el.scrollHeight > el.clientHeight)
@@ -481,9 +484,16 @@ test('SEO: Tab по полям не уводит фокус под липкую 
           still = now === last ? still + 1 : 0
           last = now
         }
+        // Полоса — ближайший липкий предок кнопки «Сохранить», а не класс CSS-модуля: имя класса
+        // может смениться, и тогда проверка молча ничего бы не проверяла
+        const save = [...document.querySelectorAll('button')]
+          .find((el) => el.textContent.trim() === 'Сохранить')
+        let bar = save ? save.parentElement : null
+        while (bar && getComputedStyle(bar).position !== 'sticky') bar = bar.parentElement
+        if (!bar) return 'no-bar'
         const active = document.activeElement
-        const bar = [...document.querySelectorAll('div')].find((el) => /_bar_/.test(el.className))
-        if (!active || !bar || bar.contains(active) || active === document.body) return null
+        if (!active || active === document.body) return 'ok'
+        if (bar.contains(active)) return 'bar'
         // Закрыто полосой — только если прямоугольники пересекаются: в конце страницы полоса
         // стоит на своём месте и кнопки под ней видны, а ссылки панели слева её не касаются
         const box = active.getBoundingClientRect()
@@ -491,10 +501,13 @@ test('SEO: Tab по полям не уводит фокус под липкую 
         const overlaps =
           box.bottom > cover.top && box.top < cover.bottom &&
           box.right > cover.left && box.left < cover.right
-        return overlaps ? active.tagName + '#' + active.id : null
+        return overlaps ? 'covered:' + active.tagName + '#' + active.id : 'ok'
       })()`)
-      if (state) covered.push(state)
+      expect(state, `липкая полоса «Сохранить» на ${size.width} px`).not.toBe('no-bar')
+      if (state === 'bar') reachedBar = true
+      else if (state !== 'ok') covered.push(state)
     }
+    expect(reachedBar, `Tab дошёл до «Сохранить» на ${size.width} px`).toBe(true)
     expect(covered, `под полосой на ${size.width} px`).toEqual([])
   }
 })
