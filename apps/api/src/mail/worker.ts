@@ -82,8 +82,9 @@ export type ProcessResult = {
  * Один проход обработчика: забрать письма, которым пора, и отправить по одному. Перед каждым
  * письмом аренда продлевается: если его уже взял другой обработчик, письмо пропускается.
  * Сбой письма — следующая попытка с растущей паузой, после maxAttempts или при постоянном
- * отказе — failed. Сбой сервера — остальные письма пачки отпускаются без траты попыток.
- * Отказ адресу отправителя (настройки) — отпускаются все, включая это письмо
+ * отказе — failed. Сбой сервера — попытка не тратится ни у этого письма (оно откладывается
+ * на минуту), ни у остальных писем пачки (они отпускаются). Отказ адресу отправителя
+ * (настройки) — отпускаются все, включая это письмо
  */
 export async function processOutbox({
   db,
@@ -201,6 +202,22 @@ export async function processOutbox({
         await releaseRest(batch.slice(index + 1))
         break
       }
+      if (isServerFailure(error)) {
+        // Сломался сервер, а не письмо: попытку не тратим, иначе за долгий сбой DNS или TLS
+        // очередь сгорала бы по письму за проход и ссылки сброса и приглашений стирались бы
+        result.serverDown = true
+        log(
+          `Письмо ${mail.id} (${mail.template}) не отправлено: ${errorText(error)}. ` +
+            'Сбой почтового сервера: попытка не засчитана, письма ждут',
+        )
+        try {
+          await repo.deferAfterServerFailure(mail, { now: now(), error: errorText(error) })
+        } catch {
+          // Не вышло — письмо вернётся в очередь само, когда истечёт аренда
+        }
+        await releaseRest(batch.slice(index + 1))
+        break
+      }
       const permanent =
         error instanceof MailDataError || (error instanceof MailSendError && error.permanent)
       const outcome = await repo.markFailedAttempt(mail, {
@@ -213,11 +230,6 @@ export async function processOutbox({
       log(
         `Письмо ${mail.id} (${mail.template}) не отправлено, попытка ${mail.attempts}: ${errorText(error)}`,
       )
-      if (isServerFailure(error)) {
-        result.serverDown = true
-        await releaseRest(batch.slice(index + 1))
-        break
-      }
       continue
     }
 

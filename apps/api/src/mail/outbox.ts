@@ -275,6 +275,26 @@ export function outboxRepo(db: Db) {
         .where(claimed(mail))
     },
 
+    /**
+     * Сбой сервера (DNS, соединение, TLS, вход) на этом письме: попытка не засчитывается —
+     * виноват сервер, и за долгий сбой головные письма иначе сгорели бы по одному за проход.
+     * Но письмо откладывается на паузу первой попытки, а не встаёт в голову очереди: если
+     * соединение рвёт именно оно, остальные письма успеют уйти раньше него
+     */
+    async deferAfterServerFailure(mail: ClaimedMail, { now, error }: { now: Date; error: string }) {
+      await db
+        .update(mailOutbox)
+        .set({
+          status: 'pending',
+          attempts: sql`${mailOutbox.attempts} - 1`,
+          nextAttemptAt: new Date(now.getTime() + retryDelayMs(1)),
+          lastError: error.slice(0, 1000),
+          claimId: null,
+          lockedUntil: null,
+        })
+        .where(claimed(mail))
+    },
+
     /** Письмо ушло: данные больше не нужны и стираются — в них персональные данные и секреты */
     async markSent(mail: ClaimedMail, { now, messageId }: { now: Date; messageId: string }) {
       await db

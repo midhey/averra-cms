@@ -378,8 +378,16 @@ describe('сбои сервера и базы', () => {
 
       // Сервер спросили один раз, а не по разу на каждое письмо пачки
       expect(logins).toBe(1)
-      expect(result).toMatchObject({ claimed: 3, retry: 1, serverDown: true })
-      expect(await rowOf(ids[0] as string)).toMatchObject({ status: 'pending', attempts: 1 })
+      expect(result).toMatchObject({ claimed: 3, retry: 0, failed: 0, serverDown: true })
+      // Письмо, на котором сломалось, попытку не потратило, но отложено на минуту: если рвёт
+      // соединение именно оно, остальные уйдут раньше
+      expect(await rowOf(ids[0] as string)).toMatchObject({
+        status: 'pending',
+        attempts: 0,
+        nextAttemptAt: after(retryDelayMs(1)),
+        lastAttemptAt: T0,
+      })
+      expect((await rowOf(ids[0] as string)).lastError).toContain('Сервер не принял логин')
       for (const id of ids.slice(1)) {
         expect(await rowOf(id)).toMatchObject({ status: 'pending', attempts: 0, claimId: null })
       }
@@ -456,7 +464,7 @@ describe('сбои сервера и базы', () => {
     const first = await enqueueMail(db, testMail('a@example.ru'), after(-2))
     const second = await enqueueMail(db, testMail('b@example.ru'), after(-1))
     await processOutbox({ db, mailer, ...settings, now: () => T0 })
-    expect(await rowOf(first.id)).toMatchObject({ attempts: 1, lastAttemptAt: T0 })
+    expect(await rowOf(first.id)).toMatchObject({ attempts: 0, lastAttemptAt: T0 })
     // Второе письмо взяли в пачку, но отпустили, не отправляя: попытки не было
     expect(await rowOf(second.id)).toMatchObject({ attempts: 0, lastAttemptAt: null })
     const listed = await outboxRepo(db).list({ now: T0 })
@@ -465,8 +473,22 @@ describe('сбои сервера и базы', () => {
     // Следующий проход: теперь первым идёт второе письмо, а первое отпущено — его настоящая
     // попытка (T0) остаётся последней
     await processOutbox({ db, mailer, ...settings, now: () => after(2 * MINUTE) })
-    expect(await rowOf(second.id)).toMatchObject({ attempts: 1, lastAttemptAt: after(2 * MINUTE) })
-    expect(await rowOf(first.id)).toMatchObject({ attempts: 1, lastAttemptAt: T0 })
+    expect(await rowOf(second.id)).toMatchObject({ attempts: 0, lastAttemptAt: after(2 * MINUTE) })
+    expect(await rowOf(first.id)).toMatchObject({ attempts: 0, lastAttemptAt: T0 })
+  })
+
+  it('долгий сбой сервера не сжигает письма: попыток больше, чем maxAttempts, а письмо ждёт', async () => {
+    const mailer = memoryMailer({
+      beforeSend: () => {
+        throw new MailSendError('Не удалось найти сервер smtp.example.ru', false, 'dns')
+      },
+    })
+    const mail = await enqueueMail(db, testMail('a@example.ru'), T0)
+    for (let pass = 0; pass < settings.maxAttempts + 3; pass++) {
+      await processOutbox({ db, mailer, ...settings, now: () => after(pass * 10 * MINUTE) })
+    }
+    expect(await rowOf(mail.id)).toMatchObject({ status: 'pending', attempts: 0 })
+    expect((await rowOf(mail.id)).data).not.toBeNull()
   })
 
   it('сбой письма (не сервера) — остальные письма пачки уходят', async () => {
