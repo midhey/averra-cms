@@ -183,7 +183,8 @@ export function learnAuthoringRoutes(db: Db) {
         async (c) => {
           const { siteId, slug, id } = c.req.valid('param')
           const { revision } = c.req.valid('json')
-          // Доступ меняют владелец и администратор: редактор публикует только материалы урока.
+          // Открывают урок владелец и администратор. Публикация редактора применяет из черновика
+          // доступа только закрытие, чтобы новый материал не ушёл открытым (authoring-repo.ts).
           const access = can(c.var.siteRole, 'learn.manage')
           return reply(
             c,

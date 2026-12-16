@@ -613,7 +613,8 @@ export function LessonEditorScreen({ slug, id }: { slug: string; id: string }) {
               }
             />
           ) : (
-            <LearnAccessLabel access={access === 'inherit' ? unitAccess : access} />
+            // Редактор доступ не меняет: ему важно, как урок открыт сейчас, а не черновик владельца
+            <LearnAccessLabel access={lesson.effectiveAccess} />
           )
         }
         revision={lesson.draftRevision}

@@ -461,33 +461,67 @@ describe('авторинг курсов', () => {
     ).toBe(404)
   })
 
-  it('публикация урока редактором оставляет черновик доступа владельца ждать', async () => {
+  it('публикация урока редактором применяет закрытие, а открытие оставляет владельцу', async () => {
     const slug = 'access-draft'
     await create(slug)
-    const lessonPath = `/${slug}/lessons/gated`
-    expect(
-      (
-        await request(`/${slug}/units/first/lessons`, 'POST', {
-          id: 'gated',
-          content: lesson('Черновик'),
-        })
-      ).status,
-    ).toBe(201)
+    // Второй юнит закрыт по умолчанию, первый открыт в create()
+    expect((await request(`/${slug}/units`, 'POST', { id: 'second', content: unit })).status).toBe(
+      201,
+    )
+    for (const [unitKey, id] of [
+      ['first', 'gated'],
+      ['second', 'opened'],
+    ] as const) {
+      expect(
+        (
+          await request(`/${slug}/units/${unitKey}/lessons`, 'POST', {
+            id,
+            content: lesson('Черновик'),
+          })
+        ).status,
+      ).toBe(201)
+    }
     expect((await request(`/${slug}/publish`, 'POST')).status).toBe(200)
-    const stored = async () =>
-      (await api.db.select().from(learnLessons).where(eq(learnLessons.key, 'gated')))[0]
-    expect((await request(`${lessonPath}/access`, 'PUT', { access: 'locked' })).status).toBe(200)
+    const stored = async (key: string) =>
+      (await api.db.select().from(learnLessons).where(eq(learnLessons.key, key)))[0]
+    const editAndPublish = async (key: string) => {
+      const path = `/${slug}/lessons/${key}`
+      expect(
+        (await request(path, 'PUT', { content: lesson('Правка редактора') }, editor)).status,
+      ).toBe(200)
+      expect((await request(`${path}/publish`, 'POST', undefined, editor)).status).toBe(200)
+    }
+
+    // Урок наследует открытый юнит, владелец его закрыл: правка редактора не уходит открытой
+    expect(await (await publicCourse(slug, '/lessons/gated')).json()).toMatchObject({
+      title: 'Черновик',
+    })
     expect(
-      (await request(lessonPath, 'PUT', { content: lesson('Правка редактора') }, editor)).status,
+      (await request(`/${slug}/lessons/gated/access`, 'PUT', { access: 'locked' })).status,
     ).toBe(200)
-    expect((await request(`${lessonPath}/publish`, 'POST', undefined, editor)).status).toBe(200)
-    expect(await stored()).toMatchObject({
-      access: null,
-      draftAccess: 'locked',
+    await editAndPublish('gated')
+    expect(await stored('gated')).toMatchObject({
+      access: 'locked',
+      draftAccess: null,
       published: { title: 'Правка редактора' },
     })
-    expect((await request(`${lessonPath}/publish`, 'POST', undefined, owner)).status).toBe(200)
-    expect(await stored()).toMatchObject({ access: 'locked', draftAccess: null })
+    expect((await publicCourse(slug, '/lessons/gated')).status).toBe(403)
+    const editorView = await request(`/${slug}/lessons/gated`, 'GET', undefined, editor)
+    expect(await editorView.json()).toMatchObject({ effectiveAccess: 'locked' })
+
+    // Открытие ждёт владельца: публикация редактора доступ не меняет
+    expect(
+      (await request(`/${slug}/lessons/opened/access`, 'PUT', { access: 'free' })).status,
+    ).toBe(200)
+    await editAndPublish('opened')
+    expect(await stored('opened')).toMatchObject({
+      access: null,
+      draftAccess: 'free',
+      published: { title: 'Правка редактора' },
+    })
+    expect((await publicCourse(slug, '/lessons/opened')).status).toBe(403)
+    expect((await request(`/${slug}/lessons/opened/publish`, 'POST')).status).toBe(200)
+    expect(await stored('opened')).toMatchObject({ access: 'free', draftAccess: null })
   })
 
   it('меняет доступ и публикует выбранные юниты одним действием с историей', async () => {

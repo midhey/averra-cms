@@ -8,6 +8,7 @@ import {
   type LearnUnitContent,
   LearnUnitRevisionContent,
   learnExerciseSetIssues,
+  learnLessonAccess,
 } from '@averra/schema'
 import { and, eq, inArray, isNull, sql } from 'drizzle-orm'
 import { notFound } from '../../auth/middleware'
@@ -33,7 +34,8 @@ type Scope =
   | { type: 'course' }
   | { type: 'unit'; id: string }
   | { type: 'units'; ids: string[] }
-  // access: false — публикует тот, кто не меняет доступ: черновик доступа ждёт владельца.
+  // access: false — публикует тот, кто не меняет доступ: открытие из черновика ждёт владельца,
+  // закрытие применяется сразу.
   | { type: 'lesson'; id: string; revision?: number | undefined; access?: boolean }
 
 const ok = { ok: true } as const
@@ -157,8 +159,14 @@ async function publishLesson(
   applyAccess = true,
 ) {
   const position = publishOrder ? (lesson.draftPosition ?? lesson.position) : lesson.position
-  const access = applyAccess ? draftLessonAccess(lesson) : lesson.access
-  const draftAccess = applyAccess ? null : lesson.draftAccess
+  // Закрытие, которое ждёт в черновике, применяется при любой публикации: иначе редактор выпустил
+  // бы новый материал открытым, хотя владелец урок уже закрыл. Открытие по-прежнему ждёт владельца.
+  const closes =
+    learnLessonAccess(unit.access, draftLessonAccess(lesson)) === 'locked' &&
+    learnLessonAccess(unit.access, lesson.access) === 'free'
+  const apply = applyAccess || closes
+  const access = apply ? draftLessonAccess(lesson) : lesson.access
+  const draftAccess = apply ? null : lesson.draftAccess
   const changed =
     position !== lesson.position ||
     access !== lesson.access ||
