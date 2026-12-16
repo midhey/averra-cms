@@ -250,7 +250,10 @@ exec /usr/bin/date "$@"
     'flock',
     '#!/usr/bin/env bash\nprintf \'%s\\n\' "$*" >> "$FAKE_STATE/flock.log"\n[[ -z "$FAKE_LOCKED" ]] || exit 1\n',
   )
-  write('sleep', '#!/usr/bin/env bash\nexit 0\n')
+  // sleep — короткая настоящая пауза при любом аргументе: ждать секунды тестам незачем, а без паузы
+  // циклы ожидания averra.sh (follow_update) крутятся вхолостую и на каждом круге запускают
+  // процессы, отнимая процессор у фонового обновления, которого ждут
+  write('sleep', '#!/usr/bin/env bash\nexec /usr/bin/sleep 0.05\n')
   // df: свободное место задаёт тест (FAKE_FREE_KB), иначе — с запасом, чтобы диск машины не влиял
   write(
     'df',
