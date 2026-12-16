@@ -3,6 +3,7 @@ import { betterAuth } from 'better-auth'
 import { drizzleAdapter } from 'better-auth/adapters/drizzle'
 import { APIError } from 'better-auth/api'
 import { eq } from 'drizzle-orm'
+import type { SecretBox } from '../crypto/secret-box'
 import type { Db } from '../db/client'
 import { accounts, sessions, users, verifications } from '../db/schema'
 import { errorForLog, withoutQueryParams } from '../log-error'
@@ -28,6 +29,8 @@ export type AuthOptions = {
   quiet?: boolean
   /** Письмо легло в очередь: разбудить обработчик, чтобы оно ушло сразу, а не через опрос */
   onMailQueued?: () => void
+  /** Чем зашифровать ссылку сброса, пока письмо ждёт в очереди (MAIL_ENCRYPTION_KEY) */
+  secretBox?: SecretBox | undefined
 }
 
 /**
@@ -71,6 +74,7 @@ export function createAuth({
   secureCookies,
   quiet,
   onMailQueued,
+  secretBox,
 }: AuthOptions) {
   return betterAuth({
     secret,
@@ -95,7 +99,7 @@ export function createAuth({
       // Письмо — через очередь, ссылка ведёт в админку, а не в API. Better Auth ловит ошибку
       // этой функции и пишет её в лог, ответ на запрос от этого не меняется
       sendResetPassword: async ({ user, token }) => {
-        await queuePasswordResetMail(db, { user, token, adminUrl })
+        await queuePasswordResetMail(db, { user, token, adminUrl, secretBox })
         onMailQueued?.()
       },
       resetPasswordTokenExpiresIn: PASSWORD_RESET_TTL_MINUTES * 60,

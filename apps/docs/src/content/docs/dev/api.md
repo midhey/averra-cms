@@ -244,7 +244,7 @@ no-store`, `Referrer-Policy: no-referrer`, публичный снимок та�
 | Запрос | Что делает |
 |---|---|
 | `GET /api/sites/:siteId/invitations` | приглашения сайта, последние 100, без токенов |
-| `POST /api/sites/:siteId/invitations` | пригласить `{ email, role: "editor" \| "client" }` → 201, письмо в очередь. Владелец, участник или отключённый — 409; нет почты — 503; лимит — 429 |
+| `POST /api/sites/:siteId/invitations` | пригласить `{ email, role: "editor" \| "client" }` → 201, письмо в очередь. Владелец, участник или отключённый — 409; нет почты — 503; лимит — 429: 3 в час на адрес, 50 в час от человека, 150 в сутки вместе с приглашениями учеников |
 | `POST /api/sites/:siteId/invitations/:invitationId/resend` | «Повторить»: ждущее или истёкшее — новое приглашение с той же ролью и письмо, прежняя ссылка гаснет → 201. Принятое, отозванное — 409 |
 | `DELETE /api/sites/:siteId/invitations/:invitationId` | отозвать: 204 (и повторно); принятое — 409 |
 | `POST /api/invitations/lookup` | что за приглашение по токену: сайт, роль, кто пригласил, есть ли вход у адреса. **Открыт** |
@@ -301,8 +301,8 @@ no-store`, `Referrer-Policy: no-referrer`, публичный снимок та�
 | Запрос | Что делает |
 |---|---|
 | `GET /api/sites/:siteId/notifications` | получатели заявок, готовность каналов и `details` — что канал говорит о себе клиенту (у Telegram — имя бота), куда уведомления уходят сейчас и `warning`, если сообщения канала ждут дольше 15 минут. Редактору — 403 |
-| `PUT /api/sites/:siteId/notifications/email` | `{ addresses }` — до 10 адресов почты; сменились получатели — уведомление владельцам и прежним получателям. Не чаще 10 раз за 15 минут на человека и сайт, иначе 429 |
-| `DELETE /api/sites/:siteId/notifications/recipients/:id` | отвязать получателя: 204, ждущие ему сообщения удаляются |
+| `PUT /api/sites/:siteId/notifications/email` | `{ addresses }` — до 10 адресов почты; сменились получатели — уведомление владельцам и прежним получателям, неотправленные письма о заявках убранным адресам удаляются. Не чаще 10 раз за 15 минут на человека и сайт, иначе 429 |
+| `DELETE /api/sites/:siteId/notifications/recipients/:id` | отвязать получателя: 204, ждущие ему сообщения удаляются, у адреса почты — и письма о заявках в `mail_outbox` |
 | `POST /api/sites/:siteId/notifications/telegram/link` | одноразовый код привязки чата → 201 `{ id, code, expiresAt, links }`; Telegram не готов — 409 |
 | `GET /api/sites/:siteId/notifications/telegram/link/:id` | что с кодом: `waiting`, `bound` (и получатель) или `expired`; `problem` — почему опрос Telegram сейчас не идёт (webhook у бота — 409, нет сети) |
 | `POST /api/sites/:siteId/notifications/test` | тестовое уведомление получателям через очередь → `{ queued, fallback }`; получателей нет — владельцам письмом (`fallback: true`); 10 за 15 минут |
@@ -430,7 +430,7 @@ HTML и файлы для роботов ревалидируются по `ETag
 
 | Запрос | Что делает |
 |---|---|
-| `POST /api/learn/app/auth/request` | `{ email }` → `{ ok: true }`. Ставит письмо с кодом в очередь. Ответ одинаковый для новых и зарегистрированных адресов |
+| `POST /api/learn/app/auth/request` | `{ email }` → `{ ok: true }`. Ставит письмо с кодом в очередь. Ответ одинаковый для новых и зарегистрированных адресов. Лимиты — 429 с `Retry-After`: 10 с IP и 3 на ящик за 15 минут, 100 на сайт за час, 10 на ящик и 200 на сайт за сутки |
 | `POST /api/learn/app/auth/verify` | `{ email, code, intent }`, где `intent` — `login` или `register`. После проверки существующий ученик получает профиль и cookie сессии, новый адрес — `{ status: "registration_required", confirmation, policyUrl, name? }` без сессии |
 | `POST /api/learn/app/auth/register` | `{ email, intent, confirmation, name?, consent: true }` → профиль и cookie сессии. Подтверждение действует пять минут и применяется один раз |
 | `GET /api/learn/app/me/access` | Опубликованные курсы со сведениями о бесплатных уроках и сроках действующих выдач текущего ученика |

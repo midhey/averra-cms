@@ -1,5 +1,6 @@
 import { NOTIFICATION_CHATS_MAX, ServiceEventId, TELEGRAM_LINK_TTL_MINUTES } from '@averra/schema'
 import { and, eq, isNull } from 'drizzle-orm'
+import { can, siteRoleOf, type UserRole } from '../../auth/access'
 import type { Db } from '../../db/client'
 import { notificationRecipients, sites, users } from '../../db/schema'
 import type { DbOrTx } from '../../mail/outbox'
@@ -139,6 +140,22 @@ export function telegramBinder({
   }
 
   /**
+   * Есть ли у автора кода сейчас право привязать чат к аудитории: служебные — только владелец,
+   * заявки сайта — как у маршрута выдачи кода (leads.settings). Проверяется при погашении,
+   * а не только при выдаче: роль могли сменить, пока код ждал «Старт»
+   */
+  async function mayLink(
+    creator: { id: string; name: string; email: string; role: UserRole; disabledAt: Date | null },
+    siteId: AudienceSite,
+  ) {
+    if (creator.disabledAt !== null) return false
+    if (siteId === null) return creator.role === 'owner'
+    const { disabledAt: _, ...user } = creator
+    const role = await siteRoleOf(db, { kind: 'user', user }, siteId)
+    return role !== undefined && can(role, 'leads.settings')
+  }
+
+  /**
    * Привязать чат кодом. Код тратится в той же транзакции, что ложится получатель, — условием
    * «не использован и не истёк» в UPDATE: дважды один код не сработает. Код администратора сайта
    * ведёт только к заявкам его сайта: аудитория записана в коде, а не приходит из чата
@@ -149,11 +166,19 @@ export function telegramBinder({
     const peeked = await repo.peekLinkCode(hash, 'telegram', at)
     if (!peeked?.createdBy) return replies.badCode
     const [creator] = await db
-      .select({ name: users.name, email: users.email })
+      .select({
+        id: users.id,
+        name: users.name,
+        email: users.email,
+        role: users.role,
+        disabledAt: users.disabledAt,
+      })
       .from(users)
       .where(eq(users.id, peeked.createdBy))
-    if (!creator) return replies.badCode
     const siteId = peeked.siteId
+    // Код действует, пока у автора есть право привязывать чаты: отключили участника или сняли
+    // с него роль — его код больше не ведёт заявки в чат, хотя 15 минут ещё не прошли
+    if (!creator || !(await mayLink(creator, siteId))) return replies.badCode
     const address = String(chat.id)
 
     type Outcome = 'bound' | 'already' | 'too_many' | 'bad_code'

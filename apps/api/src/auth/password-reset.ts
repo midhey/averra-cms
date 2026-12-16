@@ -1,4 +1,5 @@
 import { and, eq, like, lt } from 'drizzle-orm'
+import type { SecretBox } from '../crypto/secret-box'
 import type { Db } from '../db/client'
 import { verifications } from '../db/schema'
 import { enqueueMail } from '../mail/outbox'
@@ -68,6 +69,8 @@ type ResetMail = {
   /** Токен из Better Auth: в ссылку письма. В базе — только его хеш */
   token: string
   adminUrl: string
+  /** Ключ MAIL_ENCRYPTION_KEY: ссылка лежит в очереди зашифрованной. Нет ключа — открытой */
+  secretBox?: SecretBox | undefined
 }
 
 /**
@@ -75,7 +78,10 @@ type ResetMail = {
  * транзакцией. Сжигаются записи, созданные раньше нынешней, а не «все, кроме нынешней»:
  * при двух одновременных запросах выживет последняя ссылка, а не ни одной
  */
-export async function queuePasswordResetMail(db: Db, { user, token, adminUrl }: ResetMail) {
+export async function queuePasswordResetMail(
+  db: Db,
+  { user, token, adminUrl, secretBox }: ResetMail,
+) {
   const identifier = await hashVerificationIdentifier(`${RESET_IDENTIFIER_PREFIX}${token}`)
   await db.transaction(async (tx) => {
     const [current] = await tx
@@ -95,6 +101,7 @@ export async function queuePasswordResetMail(db: Db, { user, token, adminUrl }: 
         expiresInMinutes: PASSWORD_RESET_TTL_MINUTES,
       },
       to: user.email,
+      secretBox,
     })
   })
 }
