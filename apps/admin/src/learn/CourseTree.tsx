@@ -76,13 +76,18 @@ export function UnitAccessSwitch({
   disabled?: boolean
   onChange: (value: LearnAccess) => void
 }) {
+  // Видимая подпись («Открыт», «Закрыт») входит в имя: голосовой ввод находит переключатель по ней.
+  // Пока доступ сохраняется — aria-disabled, а не disabled: нажатый переключатель не теряет фокус
   return (
     <Switch
-      aria-label={`Доступ к юниту «${title}»`}
+      aria-label={`Доступ к юниту «${title}»: ${access === 'locked' ? 'закрыт' : 'открыт'}`}
       label={<LearnAccessLabel access={access} />}
       checked={access === 'free'}
-      disabled={disabled}
-      onChange={(event) => onChange(event.target.checked ? 'free' : 'locked')}
+      aria-disabled={disabled || undefined}
+      aria-busy={disabled || undefined}
+      onChange={(event) => {
+        if (!disabled) onChange(event.target.checked ? 'free' : 'locked')
+      }}
     />
   )
 }

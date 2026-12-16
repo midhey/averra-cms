@@ -169,15 +169,15 @@ it('ищет урок по названию в разных модулях и п
   expect(screen.getByRole('link', { name: 'Мои родственники' })).toBeTruthy()
   expect(screen.getByText('2 упражнения')).toBeTruthy()
   expect(screen.queryByRole('link', { name: 'Глагол to be' })).toBeNull()
-  fireEvent.click(screen.getByRole('switch', { name: 'Доступ к юниту «Семья»' }))
+  fireEvent.click(screen.getByRole('switch', { name: /^Доступ к юниту «Семья»/ }))
   await waitFor(() =>
     expect(
-      (screen.getByRole('switch', { name: 'Доступ к юниту «Семья»' }) as HTMLInputElement).checked,
+      (screen.getByRole('switch', { name: /^Доступ к юниту «Семья»/ }) as HTMLInputElement).checked,
     ).toBe(false),
   )
   fireEvent.click(screen.getByRole('radio', { name: 'Закрытые' }))
   expect(screen.getByRole('link', { name: 'Мои родственники' })).toBeTruthy()
-  expect(screen.queryByRole('switch', { name: 'Доступ к юниту «Правило»' })).toBeNull()
+  expect(screen.queryByRole('switch', { name: /^Доступ к юниту «Правило»/ })).toBeNull()
 })
 
 it('на узком экране переключает модули списком и даёт прямую ссылку на существующий банк', async () => {
@@ -216,7 +216,7 @@ it('меняет доступ выбранных юнитов одним зап�
   fireEvent.click(within(actions).getByRole('button', { name: 'Закрыть' }))
   await waitFor(() =>
     expect(
-      (screen.getByRole('switch', { name: 'Доступ к юниту «Правило»' }) as HTMLInputElement)
+      (screen.getByRole('switch', { name: /^Доступ к юниту «Правило»/ }) as HTMLInputElement)
         .checked,
     ).toBe(false),
   )

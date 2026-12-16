@@ -100,8 +100,12 @@ export function PurchasePanel({
           <button
             className={styles.primary}
             type="button"
-            disabled={checkout.isPending}
-            onClick={() => checkout.mutate(product.id)}
+            aria-disabled={checkout.isPending || undefined}
+            aria-busy={checkout.isPending || undefined}
+            onClick={() => {
+              // Не disabled: при сбое сети кнопка осталась бы без фокуса
+              if (!checkout.isPending) checkout.mutate(product.id)
+            }}
           >
             {checkout.isPending ? 'Открываем оплату…' : `Оплатить ${price}`}
           </button>

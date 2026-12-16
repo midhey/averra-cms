@@ -1,11 +1,12 @@
 import { type LearnExerciseSet, learnExerciseCatalog } from '@averra/schema'
-import { useState } from 'react'
+import { useId, useRef, useState } from 'react'
 import { catalogEntry } from '../editor/catalog'
 import type { EditorBlock } from '../editor/draft'
 import { useItemKeys } from '../forms/item-keys'
 import { SchemaForm } from '../forms/SchemaForm'
 import { Button, IconButton } from '../ui/Button'
 import { Select, TextInput } from '../ui/Field'
+import { focusAfterRemoval, neighbourTargets } from '../ui/focus-after-removal'
 import { LongTextField } from '../ui/LongTextField'
 import { moveItem } from '../ui/sortable'
 import { ChoiceOptions } from './ChoiceOptions'
@@ -191,20 +192,22 @@ function WordOrderField({
               </li>
             ))}
           </ol>
+          {/* На краю — aria-disabled, а не disabled: слово сдвинули к краю, кнопка осталась в
+              фокусе, иначе фокус упал бы на body */}
           {selected !== undefined && (
             <span className={styles.wordControls}>
               <IconButton
                 label="Сдвинуть слово влево"
                 icon="chevron-left"
                 size="small"
-                disabled={selected === 0}
+                aria-disabled={selected === 0 || undefined}
                 onClick={() => reorder(selected, selected - 1)}
               />
               <IconButton
                 label="Сдвинуть слово вправо"
                 icon="chevron-right"
                 size="small"
-                disabled={selected === words.length - 1}
+                aria-disabled={selected === words.length - 1 || undefined}
                 onClick={() => reorder(selected, selected + 1)}
               />
             </span>
@@ -228,8 +231,11 @@ function MatchPairs({
 }) {
   const pairs = array(value).map((pair) => array(pair).map(text))
   const { keys, remove } = useItemKeys(pairs.length)
+  const errorId = useId()
+  const addButton = useRef<HTMLButtonElement>(null)
+  const full = pairs.length >= max
   return (
-    <fieldset className={styles.fieldArray}>
+    <fieldset className={styles.fieldArray} aria-describedby={errors.pairs ? errorId : undefined}>
       <legend>Пары соответствия</legend>
       {pairs.map((pair, index) => (
         <div key={keys[index]} className={styles.pair}>
@@ -249,20 +255,33 @@ function MatchPairs({
             label={`Удалить пару ${index + 1}`}
             icon="trash"
             size="small"
-            onClick={() => {
+            data-remove-pair=""
+            onClick={(event) => {
+              // Кнопка уходит вместе с парой: фокус — на соседнюю пару или на «Пара»
+              const row = event.currentTarget.closest(`.${styles.pair}`)
+              const targets = [...neighbourTargets(row, '[data-remove-pair]'), addButton.current]
               remove(index)
               onChange(pairs.toSpliced(index, 1))
+              focusAfterRemoval(targets)
             }}
           />
         </div>
       ))}
-      {errors.pairs && <p className={styles.fieldError}>{errors.pairs}</p>}
+      {errors.pairs && (
+        <p id={errorId} className={styles.fieldError}>
+          {errors.pairs}
+        </p>
+      )}
       <Button
+        ref={addButton}
         size="small"
         variant="quiet"
         icon="plus"
-        disabled={pairs.length >= max}
-        onClick={() => onChange([...pairs, ['', '']])}
+        aria-disabled={full || undefined}
+        title={full ? `Больше ${max} пар не добавить` : undefined}
+        onClick={() => {
+          if (!full) onChange([...pairs, ['', '']])
+        }}
       >
         Пара
       </Button>
@@ -285,8 +304,14 @@ function ReadingQuestions({
 }) {
   const questions = array(value).map((item) => item as Fields)
   const { keys, remove } = useItemKeys(questions.length)
+  const errorId = useId()
+  const addButton = useRef<HTMLButtonElement>(null)
+  const full = questions.length >= max
   return (
-    <fieldset className={styles.fieldArray}>
+    <fieldset
+      className={styles.fieldArray}
+      aria-describedby={errors.questions ? errorId : undefined}
+    >
       <legend>Вопросы к тексту</legend>
       {questions.map((question, index) => {
         const prefix = `questions.${index}.`
@@ -313,9 +338,17 @@ function ReadingQuestions({
             <Button
               size="small"
               variant="danger"
-              onClick={() => {
+              data-remove-question=""
+              onClick={(event) => {
+                // Кнопка уходит вместе с вопросом: фокус — на соседний вопрос или на «Вопрос»
+                const item = event.currentTarget.closest('fieldset')
+                const targets = [
+                  ...neighbourTargets(item, '[data-remove-question]'),
+                  addButton.current,
+                ]
                 remove(index)
                 onChange(questions.toSpliced(index, 1))
+                focusAfterRemoval(targets)
               }}
             >
               Удалить вопрос
@@ -323,13 +356,21 @@ function ReadingQuestions({
           </fieldset>
         )
       })}
-      {errors.questions && <p className={styles.fieldError}>{errors.questions}</p>}
+      {errors.questions && (
+        <p id={errorId} className={styles.fieldError}>
+          {errors.questions}
+        </p>
+      )}
       <Button
+        ref={addButton}
         size="small"
         variant="quiet"
         icon="plus"
-        disabled={questions.length >= max}
-        onClick={() => onChange([...questions, { prompt: '', options: ['', ''] }])}
+        aria-disabled={full || undefined}
+        title={full ? `Больше ${max} вопросов не добавить` : undefined}
+        onClick={() => {
+          if (!full) onChange([...questions, { prompt: '', options: ['', ''] }])
+        }}
       >
         Вопрос
       </Button>

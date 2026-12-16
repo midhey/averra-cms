@@ -76,6 +76,7 @@ export function AuthPage({
   const errorAt = (field: string) => (issue?.field === field ? issue.message : undefined)
   const showError = (field: string, message: string) => setIssue({ field, message })
   const changeEmail = () => {
+    if (busy) return
     setIssue(undefined)
     setStep({ kind: 'email', email: step.email })
   }
@@ -105,6 +106,8 @@ export function AuthPage({
     } catch (error) {
       if (error instanceof LearnRequestError && error.retryAfter) postpone(email, error.retryAfter)
       showError(field, accountProblem(error))
+      // Ошибку прочтёт role="alert", а фокус — на поле: исправлять ученику там
+      input.current?.focus()
     } finally {
       setBusy(false)
     }
@@ -155,8 +158,11 @@ export function AuthPage({
       if (step.kind === 'profile' && field === 'confirmation') {
         setStep({ kind: 'code', email: step.email })
         showError('code', accountProblem(error))
-      } else if (step.kind === 'code') showError('code', accountProblem(error))
-      else
+      } else if (step.kind === 'code') {
+        showError('code', accountProblem(error))
+        // Неверный код: фокус на поле, а не там, где была кнопка «Войти»
+        input.current?.focus()
+      } else
         showError(field === 'name' || field === 'consent' ? field : 'form', accountProblem(error))
     } finally {
       setBusy(false)
@@ -188,7 +194,7 @@ export function AuthPage({
                 type="button"
                 className={styles.linkButton}
                 onClick={changeEmail}
-                disabled={busy}
+                aria-disabled={busy || undefined}
               >
                 Изменить почту
               </button>
@@ -298,7 +304,14 @@ export function AuthPage({
               {errorAt('form')}
             </p>
           )}
-          <button type="submit" className={styles.primary} disabled={busy}>
+          {/* Не disabled: выключенная кнопка во время запроса потеряла бы фокус. Повторную отправку
+              останавливает проверка busy в submit */}
+          <button
+            type="submit"
+            className={styles.primary}
+            aria-disabled={busy || undefined}
+            aria-busy={busy || undefined}
+          >
             {step.kind === 'email'
               ? 'Получить код'
               : step.kind === 'code'
@@ -311,8 +324,11 @@ export function AuthPage({
               <button
                 type="button"
                 className={styles.linkButton}
-                disabled={busy || resendIn > 0}
-                onClick={() => void sendCode(step.email, 'code')}
+                aria-disabled={busy || resendIn > 0 || undefined}
+                aria-busy={busy || undefined}
+                onClick={() => {
+                  if (!busy && resendIn === 0) void sendCode(step.email, 'code')
+                }}
                 aria-describedby={resendIn > 0 ? 'learn-resend-time' : undefined}
               >
                 Отправить код ещё раз

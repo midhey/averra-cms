@@ -1,6 +1,7 @@
-import { type ComponentType, type ReactNode, useId, useMemo, useState } from 'react'
+import { type ComponentType, type ReactNode, useId, useMemo, useRef, useState } from 'react'
 import { Button, IconButton } from '../ui/Button'
 import { Select, TextInput } from '../ui/Field'
+import { focusAfterRemoval, neighbourTargets } from '../ui/focus-after-removal'
 import { LongTextField } from '../ui/LongTextField'
 import { LayoutThumbnail, SegmentedControl } from '../ui/SegmentedControl'
 import { DragHandle, SortableList, useSortableItem } from '../ui/SortableList'
@@ -357,13 +358,20 @@ function ListField({ schema, value, path, label, errors, onChange, widgets }: Fi
     itemKeys.move(from, to)
     onChange(path, moveItem(items, from, to))
   }
-  const remove = (index: number) => {
+  const errorId = useId()
+  const limitId = useId()
+  const addButton = useRef<HTMLButtonElement>(null)
+  const remove = (index: number, item: Element | null) => {
+    // Кнопка уходит вместе с пунктом: фокус — на «Удалить» соседнего пункта, в пустом списке —
+    // на «Добавить пункт»
+    const targets = [...neighbourTargets(item, '[data-remove-item]'), addButton.current]
     itemKeys.remove(index)
     onChange(path, items.toSpliced(index, 1))
+    focusAfterRemoval(targets)
   }
 
   return (
-    <fieldset className={styles.group}>
+    <fieldset className={styles.group} aria-describedby={error ? errorId : undefined}>
       <legend className={styles.legend}>{label}</legend>
       <SortableList entries={entries} noun="пункт" onMove={move}>
         <ol className={styles.items}>
@@ -404,16 +412,31 @@ function ListField({ schema, value, path, label, errors, onChange, widgets }: Fi
           ))}
         </ol>
       </SortableList>
-      {error && <p className={styles.error}>{error}</p>}
+      {error && (
+        <p id={errorId} className={styles.error}>
+          {error}
+        </p>
+      )}
+      {/* На пределе — aria-disabled, а не disabled: кнопка остаётся в порядке Tab, а диктор
+          прочитает, почему пункт больше не добавить */}
       <Button
+        ref={addButton}
         size="small"
         icon="plus"
         className={styles.add}
-        disabled={!canAdd}
-        onClick={() => onChange(path, [...items, emptyValue(itemSchema)])}
+        aria-disabled={canAdd ? undefined : true}
+        aria-describedby={canAdd ? undefined : limitId}
+        onClick={() => {
+          if (canAdd) onChange(path, [...items, emptyValue(itemSchema)])
+        }}
       >
         Добавить пункт
       </Button>
+      {!canAdd && (
+        <p id={limitId} className={styles.note}>
+          Пунктов уже {items.length} — больше не поместится.
+        </p>
+      )}
     </fieldset>
   )
 }
@@ -426,7 +449,8 @@ type ListItemProps = {
   count: number
   canRemove: boolean
   onMove: (from: number, to: number) => void
-  onRemove: (index: number) => void
+  /** Пункт и его `li`: от него ищется сосед, на которого перейдёт фокус */
+  onRemove: (index: number, item: Element | null) => void
   children: ReactNode
 }
 
@@ -451,12 +475,18 @@ function ListItem(props: ListItemProps) {
         <span className={styles.itemActions}>
           <IconButton label="Поднять пункт" icon="arrow-up" size="small" {...arrows.up} />
           <IconButton label="Опустить пункт" icon="arrow-down" size="small" {...arrows.down} />
+          {/* aria-disabled, а не disabled: на эту кнопку переходит фокус после удаления соседа,
+              и выключенная его бы потеряла */}
           <IconButton
             label="Удалить пункт"
             icon="trash"
             size="small"
-            disabled={!canRemove}
-            onClick={() => onRemove(index)}
+            data-remove-item=""
+            aria-disabled={canRemove ? undefined : true}
+            title={canRemove ? undefined : 'Удалить пункт · меньше пунктов быть не может'}
+            onClick={(event) => {
+              if (canRemove) onRemove(index, event.currentTarget.closest('li'))
+            }}
           />
         </span>
       </div>

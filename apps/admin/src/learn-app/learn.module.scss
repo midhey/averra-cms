@@ -390,19 +390,20 @@
 
   svg { flex: none; }
 
-  &:hover:not(:disabled) {
+  &:hover:not(:disabled, [aria-disabled="true"]) {
     text-decoration: underline;
     text-underline-offset: 0.16em;
   }
 
-  &:disabled {
+  // Нажатая кнопка на время запроса — aria-disabled: она остаётся в фокусе, а выглядит выключенной
+  &:is(:disabled, [aria-disabled="true"]) {
     color: var(--color-text-muted);
     background: var(--color-background);
     cursor: not-allowed;
   }
 }
 
-.primary:not(:disabled) {
+.primary:not(:disabled, [aria-disabled="true"]) {
   color: var(--color-primary-text);
   background: var(--color-primary);
 
@@ -497,7 +498,7 @@
   text-underline-offset: 0.18em;
   cursor: pointer;
 
-  &:disabled {
+  &:is(:disabled, [aria-disabled="true"]) {
     color: var(--color-text-muted);
     text-decoration: none;
     cursor: not-allowed;
@@ -556,7 +557,8 @@
   }
 }
 
-.authError, .dangerAction:not(:disabled) { color: var(--color-danger-text); }
+.authError,
+.dangerAction:not(:disabled, [aria-disabled="true"]) { color: var(--color-danger-text); }
 .authError { font-size: var(--font-size-caption); }
 
 .profileHeader {
