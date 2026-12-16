@@ -662,6 +662,48 @@ describe('Продажа доступа к материалам', () => {
     expect((await saved(created.id)).status).toBe('succeeded')
   })
 
+  it.each(['сразу', 'при проверке'] as const)(
+    'пишет владельцу один раз, если провайдер отменил автовозврат %s',
+    async (when) => {
+      await offer()
+      const student = await login()
+      const created = await createPayment(await product(), student.headers)
+      const removed = await request(
+        api.app,
+        `/api/sites/${api.demoSiteId}/learn/courses/practice/units/unit`,
+        'DELETE',
+        undefined,
+        owner.headers,
+      )
+      expect(removed.status).toBe(200)
+      fake.nextRefund(when === 'сразу' ? 'canceled' : 'pending')
+      await settle(created.remote)
+      if (when === 'при проверке') {
+        const { providerRefundId } = await saved(created.id)
+        if (!providerRefundId) throw new Error('Нет id возврата')
+        fake.setRefund(providerRefundId, { status: 'canceled' })
+        await settle(created.remote)
+      }
+      expect(await saved(created.id)).toMatchObject({
+        status: 'succeeded',
+        accessId: null,
+        refundStatus: 'canceled',
+      })
+      // Повтор уведомления не шлёт второе письмо и не запускает новый возврат.
+      const refunds = vi.spyOn(fake.provider, 'createRefund')
+      await settle(created.remote)
+      expect(refunds).not.toHaveBeenCalled()
+      const letters = (await api.db.select().from(mailOutbox)).filter(
+        ({ template }) => template === 'learn-sale-no-access',
+      )
+      expect(letters.map(({ recipient }) => recipient).sort()).toEqual(
+        [owner.user.email, client.user.email].sort(),
+      )
+      for (const { data } of letters)
+        expect(data).toMatchObject({ term: noAccessReasons.rejected })
+    },
+  )
+
   it('проверка возврата не создаёт новый, если провайдер отклонил прошлый', async () => {
     await offer()
     const student = await login()

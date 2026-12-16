@@ -96,6 +96,15 @@ export const noAccessReasons = {
   rejected: 'Автоматический возврат отклонён: верните оплату вручную в «Продажах».',
 } as const
 
+/**
+ * Автовозврат кабинет резервирует в той же транзакции, что подтверждает оплату, поэтому время
+ * запроса совпадает со временем оплаты. Возврат, начатый владельцем позже, сюда не подходит.
+ */
+export const automaticRefund = (payment: Payment) =>
+  !payment.accessId &&
+  payment.paidAt !== null &&
+  payment.refundRequestedAt?.getTime() === payment.paidAt.getTime()
+
 /** Письмо владельцу об оплате без доступа — в транзакции, которая это зафиксировала */
 export function queueNoAccessMail(
   tx: Tx,
@@ -214,6 +223,12 @@ export function paymentState(db: Db, effects: PaymentEffects, provider: string) 
 
       if (refund && payment.status === 'succeeded') {
         const complete = refund.status === 'succeeded'
+        // Провайдер отменил автовозврат: деньги у магазина, доступа нет, кабинет возврат больше не
+        // повторит. Пишем владельцу один раз — на переходе из ожидания в отказ
+        const rejected =
+          refund.status === 'canceled' &&
+          payment.refundStatus === 'pending' &&
+          automaticRefund(payment)
         payment = await record(tx, payment, {
           providerRefundId: refund.id,
           refundStatus: refund.status === 'succeeded' ? null : refund.status,
@@ -222,6 +237,11 @@ export function paymentState(db: Db, effects: PaymentEffects, provider: string) 
         if (complete) {
           await rollbackPaymentAccess(tx, payment)
           await queuePaymentMail(tx, effects, payment, now)
+          mailQueued = true
+        }
+        if (rejected) {
+          effects.log('Продажи курсов: автоматический возврат отменён, владельцу ушло письмо')
+          await queueNoAccessMail(tx, effects, payment, now, 'rejected')
           mailQueued = true
         }
       }
