@@ -23,7 +23,7 @@ import { createMiddleware } from 'hono/factory'
 import { can } from '../../auth/access'
 import { type AuthEnv, requireSite } from '../../auth/middleware'
 import type { Db } from '../../db/client'
-import { optionalJsonBody, validate } from '../../validate'
+import { draftVersionQuery, optionalJsonBody, validate } from '../../validate'
 import { type LearnWriteResult, learnAuthoringRepo } from './authoring-repo'
 
 function reply<S extends 200 | 201>(c: Context<AuthEnv>, result: LearnWriteResult, status: S) {
@@ -76,11 +76,20 @@ export function learnAuthoringRoutes(db: Db) {
           return reply(c, await learn.createUnit(siteId, slug, id, content), 201)
         },
       )
-      .put('/:slug/units/:id', item, manage, validate('json', LearnUnitDraft), async (c) => {
-        const { siteId, slug, id } = c.req.valid('param')
-        const { content, access } = c.req.valid('json')
-        return reply(c, await learn.saveUnit(siteId, slug, id, content, access), 200)
-      })
+      // ?version= — версия черновика юнита из оглавления курса: другая — 409, ничего не записано
+      .put(
+        '/:slug/units/:id',
+        item,
+        manage,
+        draftVersionQuery,
+        validate('json', LearnUnitDraft),
+        async (c) => {
+          const { siteId, slug, id } = c.req.valid('param')
+          const { content, access } = c.req.valid('json')
+          const { version } = c.req.valid('query')
+          return reply(c, await learn.saveUnit(siteId, slug, id, content, access, version), 200)
+        },
+      )
       .post(
         '/:slug/units/:id/lessons',
         item,
@@ -138,18 +147,18 @@ export function learnAuthoringRoutes(db: Db) {
           return reply(c, await learn.orderLessons(siteId, slug, id, c.req.valid('json').ids), 200)
         },
       )
+      // ?version= — версия черновика банка из GET placement: другая — 409, ничего не записано
       .put(
         '/:slug/placement',
         course,
         editPlacement,
+        draftVersionQuery,
         validate('json', LearnPlacementDraft),
         async (c) => {
           const { siteId, slug } = c.req.valid('param')
-          return reply(
-            c,
-            await learn.savePlacement(siteId, slug, c.req.valid('json').questions),
-            200,
-          )
+          const { questions } = c.req.valid('json')
+          const { version } = c.req.valid('query')
+          return reply(c, await learn.savePlacement(siteId, slug, questions, version), 200)
         },
       )
       .post('/:slug/publish', course, publish, async (c) => {

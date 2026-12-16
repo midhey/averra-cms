@@ -35,7 +35,7 @@ import { courseUsesCover } from './course-cover'
 import { learnLanding } from './landing'
 import { learnReferenceAdminRoutes } from './reference-admin-routes'
 import { learnReferenceRepo } from './reference-repo'
-import { learnRepo } from './repo'
+import { learnRepo, placementDraftVersion } from './repo'
 import { readLearnCabinetSettings, saveLearnCabinetSettings } from './settings'
 import type { LearnAuth } from './student-auth'
 
@@ -292,7 +292,7 @@ export function learnAdminRoutes(db: Db, appUrl?: string) {
         if (!bank) return c.json(notFound('Курс не найден'), 404)
         const { draft, published } = bank
         if (draft === null) return c.json(notFound('У курса нет теста уровня'), 404)
-        return c.json({ draft, published }, 200)
+        return c.json({ draft, published, version: placementDraftVersion(draft) }, 200)
       },
     )
     .get(

@@ -8,13 +8,16 @@ import {
 import { Hono } from 'hono'
 import { type AuthEnv, notFound, requireSite } from '../../auth/middleware'
 import type { Db } from '../../db/client'
-import { conflict } from '../../errors'
-import { validate } from '../../validate'
+import { conflict, draftChanged } from '../../errors'
+import { draftVersionQuery, validate } from '../../validate'
 import { sitesRepo } from '../sites/repo'
 import { learnReferenceRepo } from './reference-repo'
 
 const courseMissing = notFound('Курс не найден')
 const articleMissing = notFound('Статья не найдена')
+const articleChanged = draftChanged(
+  'Черновик статьи изменили в другом месте (другая вкладка, коллега или токен MCP), пока он был открыт',
+)
 
 export function learnReferenceAdminRoutes(db: Db, appUrl?: string) {
   const reference = learnReferenceRepo(db)
@@ -60,19 +63,40 @@ export function learnReferenceAdminRoutes(db: Db, appUrl?: string) {
         return c.json({ key }, 201)
       },
     )
-    .put('/:slug/reference/:key', item, edit, validate('json', LearnReferenceDraft), async (c) => {
-      const { siteId, slug, key } = c.req.valid('param')
-      const row = await reference.saveDraft(siteId, slug, key, c.req.valid('json').content)
-      return row ? c.json(row, 200) : c.json(articleMissing, 404)
-    })
-    .post('/:slug/reference/:key/publish', item, publish, async (c) => {
-      const { siteId, slug, key } = c.req.valid('param')
-      const row = await reference.setPublished(siteId, slug, key, true)
-      return row ? c.json(row, 200) : c.json(articleMissing, 404)
-    })
+    // ?version= — версия черновика, от которой шли правки (draft-version.ts): другая — 409
+    .put(
+      '/:slug/reference/:key',
+      item,
+      edit,
+      draftVersionQuery,
+      validate('json', LearnReferenceDraft),
+      async (c) => {
+        const { siteId, slug, key } = c.req.valid('param')
+        const { content } = c.req.valid('json')
+        const { version } = c.req.valid('query')
+        const row = await reference.saveDraft(siteId, slug, key, content, version)
+        if (row === 'changed') return c.json(articleChanged, 409)
+        return row ? c.json(row, 200) : c.json(articleMissing, 404)
+      },
+    )
+    // ?version= — версия черновика, который видел человек: без неё публикуется черновик из базы
+    .post(
+      '/:slug/reference/:key/publish',
+      item,
+      publish,
+      draftVersionQuery,
+      async (c) => {
+        const { siteId, slug, key } = c.req.valid('param')
+        const { version } = c.req.valid('query')
+        const row = await reference.setPublished(siteId, slug, key, true, version)
+        if (row === 'changed') return c.json(articleChanged, 409)
+        return row ? c.json(row, 200) : c.json(articleMissing, 404)
+      },
+    )
     .post('/:slug/reference/:key/unpublish', item, publish, async (c) => {
       const { siteId, slug, key } = c.req.valid('param')
       const row = await reference.setPublished(siteId, slug, key, false)
+      if (row === 'changed') return c.json(articleChanged, 409)
       return row ? c.json(row, 200) : c.json(articleMissing, 404)
     })
 }

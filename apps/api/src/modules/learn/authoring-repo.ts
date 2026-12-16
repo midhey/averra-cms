@@ -24,7 +24,7 @@ import {
 } from '../../db/schema'
 import { conflict, draftChanged, type Issue } from '../../errors'
 import { courseCoverIssue } from './course-cover'
-import { courseIs, draftLessonAccess } from './repo'
+import { courseIs, draftLessonAccess, placementDraftVersion, unitDraftVersion } from './repo'
 
 type Tx = Parameters<Parameters<Db['transaction']>[0]>[0]
 type Course = typeof learnCourses.$inferSelect
@@ -52,14 +52,26 @@ const lessonChanged = {
     'Черновик урока изменили в другом месте (другая вкладка, коллега или токен MCP), пока он был открыт',
   ),
 } as const
+/** Черновик юнита или банка теста поменяли после того, как его открыли: версия уже другая */
+const draftDiffers = (what: string) =>
+  ({
+    status: 409,
+    body: draftChanged(
+      `Черновик ${what} изменили в другом месте (другая вкладка, коллега или токен MCP), пока он был открыт`,
+    ),
+  }) as const
 /** Черновик урока сохранён: новая ревизия — для следующего сохранения из того же редактора */
 type LessonSaved = { ok: true; draftRevision: number }
+/** Черновик юнита или банка сохранён: новая версия — для следующего сохранения */
+type DraftSaved = { ok: true; version: string }
 export type LearnWriteResult =
   | typeof ok
   | LessonSaved
+  | DraftSaved
   | typeof courseMissing
   | ReturnType<typeof rejected>
   | typeof lessonChanged
+  | ReturnType<typeof draftDiffers>
 
 /** Следующая ревизия черновика урока: её ставит каждая запись draft */
 const nextDraftRevision = sql`${learnLessons.draftRevision} + 1`
@@ -384,23 +396,32 @@ export function learnAuthoringRepo(db: Db) {
       })
     },
 
+    /**
+     * version — версия черновика юнита, от которой шли правки: другая — 409, ничего не записано.
+     * Сверка под замком курса
+     */
     saveUnit(
       siteId: string,
       slug: string,
       key: string,
       content: LearnUnitContent,
       access: Unit['access'],
+      version?: string,
     ) {
       return edit(siteId, slug, async (tx, course) => {
         const unit = await findUnit(tx, course.id, key)
         if (!unit) return unitMissing
+        if (version !== undefined && unitDraftVersion(unit) !== version) {
+          return draftDiffers('юнита')
+        }
         const issues = moduleIssue(course.draft, content)
         if (issues.length) return rejected('Проверьте модуль юнита', issues)
         await tx
           .update(learnUnits)
           .set({ draft: content, draftAccess: access === unit.access ? null : access })
           .where(eq(learnUnits.id, unit.id))
-        return ok
+        const saved = { draft: content, access: unit.access, draftAccess: access }
+        return { ok: true, version: unitDraftVersion(saved) } satisfies DraftSaved
       })
     },
 
@@ -622,10 +643,23 @@ export function learnAuthoringRepo(db: Db) {
       })
     },
 
-    savePlacement(siteId: string, slug: string, questions: LearnPlacementBank) {
+    /**
+     * version — версия черновика банка, от которой шли правки: другая — 409, ничего не записано.
+     * Сверка под замком курса: банк пишут только под ним
+     */
+    savePlacement(siteId: string, slug: string, questions: LearnPlacementBank, version?: string) {
       return edit(siteId, slug, async (tx, course) => {
+        if (version !== undefined) {
+          const [current] = await tx
+            .select({ draft: learnPlacement.draft })
+            .from(learnPlacement)
+            .where(eq(learnPlacement.courseId, course.id))
+          if (placementDraftVersion(current?.draft) !== version) {
+            return draftDiffers('теста уровня')
+          }
+        }
         await savePlacement(tx, course.id, questions)
-        return ok
+        return { ok: true, version: placementDraftVersion(questions) } satisfies DraftSaved
       })
     },
 

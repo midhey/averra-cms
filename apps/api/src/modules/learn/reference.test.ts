@@ -460,6 +460,38 @@ it('разделяет права на черновик и публикацию,
   expect(await (await app.request(publicArticle)).text()).toContain('Изменённый черновик')
 })
 
+it('сверяет версию черновика статьи при сохранении и публикации', async () => {
+  const api = await createTestApiForTest({ learnEnabled: true })
+  await importLearnCourses(api.db, api.demoSiteId, [photo])
+  const { headers: owner } = await api.loginAs('owner')
+  const root = admin(api)
+  const path = `${root}/photo-aperture`
+  expect(
+    (await request(api, root, 'POST', owner, { key: 'photo-aperture', content: body })).status,
+  ).toBe(201)
+  const read = async () =>
+    (await (await request(api, path, 'GET', owner)).json()) as { version: string }
+  const { version: opened } = await read()
+  const save = (title: string, version: string) =>
+    request(api, `${path}?version=${version}`, 'PUT', owner, { content: { ...body, title } })
+
+  const first = await save('Первая вкладка', opened)
+  expect(first.status).toBe(200)
+  const { version: next } = (await first.json()) as { version: string }
+  expect(next).toBe((await read()).version)
+  // Вторая вкладка (или агент) открыла статью раньше: 409, черновик первой цел
+  const stale = await save('Вторая вкладка', opened)
+  expect(stale.status).toBe(409)
+  expect(await stale.json()).toMatchObject({ error: { code: 'draft_changed' } })
+  // Публикация с прежней версией не выпускает черновик, которого человек не видел
+  expect((await request(api, `${path}/publish?version=${opened}`, 'POST', owner)).status).toBe(409)
+  expect(await (await request(api, path, 'GET', owner)).json()).toMatchObject({
+    draft: { title: 'Первая вкладка' },
+    published: null,
+  })
+  expect((await request(api, `${path}/publish?version=${next}`, 'POST', owner)).status).toBe(200)
+})
+
 it('возвращает 404 на маршрутах справочника при выключенном Learn', async () => {
   const api = await createTestApiForTest({ learnEnabled: false })
   for (const path of [
