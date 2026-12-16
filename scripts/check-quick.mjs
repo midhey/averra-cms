@@ -40,8 +40,10 @@ function git(args) {
 // Изменённые файлы: коммиты и правки против основы плюс новые, ещё не добавленные в git
 const changed = [
   ...new Set([
-    ...git(['diff', '--name-only', base]),
-    ...git(['ls-files', '--others', '--exclude-standard']),
+    // core.quotePath=false: путь с кириллицей git иначе печатает в кавычках с \-кодами, и он не
+    // совпал бы ни с одним правилом ниже
+    ...git(['-c', 'core.quotePath=false', 'diff', '--name-only', base]),
+    ...git(['-c', 'core.quotePath=false', 'ls-files', '--others', '--exclude-standard']),
   ]),
 ]
 
@@ -62,6 +64,8 @@ if (everything) console.log('check:quick: менялись общие файлы
 // по изменённым файлам, а весь набор идёт в CI. 'all' — весь набор, массив — фильтры Vitest
 // (подстроки пути, от папки deploy), пустой массив — ничего
 function deployTests() {
+  // Новая версия Vitest или Node (lockfile) может сломать и bash-тесты: тогда — весь набор
+  if (changed.some((file) => /^pnpm-(lock|workspace)\.yaml$/.test(file))) return 'all'
   const filters = new Set()
   for (const file of changed) {
     if (!file.startsWith('deploy/')) continue
@@ -77,7 +81,8 @@ function deployTests() {
       filters.add('tests/fleet.test.ts')
     } else if (/^tests\/[^/]+\.test\.ts$/.test(name)) {
       // Удалённый файл теста запускать нечего, а фильтр без файлов Vitest считает ошибкой
-      if (existsSync(file)) filters.add(name)
+      // Путь от корня репозитория, а не от папки, откуда запущен скрипт
+      if (existsSync(new URL(`../${file}`, import.meta.url))) filters.add(name)
     } else {
       // Общие помощники тестов (fake-docker.sh, bash.ts, averra-server.ts) и настройки пакета
       return 'all'

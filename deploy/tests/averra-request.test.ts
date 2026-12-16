@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { requestLine, server } from './averra-server'
+import { type Fakes, requestLine, server } from './averra-server'
 import { posix, tempDir } from './bash'
 
 // Скрипт deploy/averra.sh: проверка новой версии и заявка из админки.

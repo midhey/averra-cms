@@ -20,7 +20,7 @@ import { bash, pathEntry, posix, tempDir } from './bash'
 
 export const script = fileURLToPath(new URL('../averra.sh', import.meta.url))
 
-type Fakes = {
+export type Fakes = {
   /** compose pull падает */
   pullFails?: boolean
   /** Свободно на диске, КБ (df); по умолчанию — с большим запасом */
@@ -204,9 +204,7 @@ const EXT_ENV = [
   'AVERRA_PG_IMAGE=postgres:18.6-alpine3.24',
 ]
 
-export function server(
-  options: { env?: string[]; migrations?: number; external?: boolean } = {},
-) {
+export function server(options: { env?: string[]; migrations?: number; external?: boolean } = {}) {
   const root = tempDir('averra-server')
   const dir = join(root, 'averra')
   const fake = join(root, 'fake')
@@ -408,8 +406,6 @@ export function stampAgo(days: number) {
   return `${iso.slice(0, 10).replaceAll('-', '')}-${iso.slice(11, 19).replaceAll(':', '')}`
 }
 
-
 /** Заявка ровно того вида, что пишет API (apps/api/src/status/host.ts) */
 export const requestLine = (version = '0.7.0') =>
   `{"version":"${version}","requestedAt":"2026-10-27T10:00:00.000Z","requestedBy":"0b3f2c4e-1d2a-4c5b-8e9f-0a1b2c3d4e5f"}\n`
-

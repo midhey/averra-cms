@@ -40,7 +40,8 @@ Linux) на каждый push в master и pull request, а `pnpm check` — е�
 | `src/fleet.ts`, `servers.example.txt`, `packages/schema` | `fleet.test.ts`: от схемы deploy зависит только через `fleet.ts` |
 | файл теста `tests/*.test.ts` | он сам |
 | помощники тестов (`fake-docker.sh`, `bash.ts`, `averra-server.ts`), `package.json` и настройки пакета | все |
-| общие файлы корня (`pnpm-lock.yaml` и т. п.) | `fleet.test.ts` и что выбрано по файлам выше |
+| `pnpm-lock.yaml`, `pnpm-workspace.yaml` | весь набор: новая версия Vitest или Node может задеть и bash-тесты |
+| настройки Biome, `tsconfig` | `fleet.test.ts` и что выбрано по файлам выше |
 
 Отдельный файл deploy-тестов можно запустить и руками:
 `pnpm --filter @averra/deploy exec vitest run tests/<файл>`.
