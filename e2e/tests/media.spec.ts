@@ -87,13 +87,7 @@ test('картинка из медиатеки в первом экране spli
   await expect
     .poll(() => img.evaluate((node) => (node as { naturalWidth: number }).naturalWidth))
     .toBeGreaterThan(0)
-
-  // Файл варианта отдаётся с правильным типом и без метаданных
-  const avifUrl = (await avif.getAttribute('srcset'))?.split(' ')[0] ?? ''
-  const res = await site.request.get(avifUrl)
-  expect(res.status()).toBe(200)
-  expect(res.headers()['content-type']).toBe('image/avif')
-  expect((await sharp(await res.body()).metadata()).exif).toBeUndefined()
+  // Тип файла варианта и вырезанные метаданные проверяет modules/media/media.test.ts
 })
 
 test('картинку, которая стоит на странице, удалить нельзя — медиатека говорит где', async ({
@@ -160,15 +154,10 @@ test('SVG: загружается очищенным, ставится лого�
   await expect(media.status).toHaveText(`Картинка «${name}» загружена`)
   await expect(media.item(name)).toContainText('120 × 40 · SVG')
 
-  // Файл — очищенный и с CSP: открытый напрямую, он ничего не исполнит
+  // Превью — файл из API. Что он очищен и отдаётся с CSP sandbox, проверяет
+  // modules/media/svg-upload.test.ts
   const src = await media.item(name).locator('img').getAttribute('src')
   expect(src).toMatch(/\/api\/media\/[0-9a-f-]{36}\/image\.svg$/)
-  const file = await page.request.get(new URL(src ?? '', page.url()).href)
-  expect(file.headers()['content-type']).toBe('image/svg+xml')
-  expect(file.headers()['content-security-policy']).toContain('sandbox')
-  const body = await file.text()
-  expect(body).toContain('<rect width="120" height="40" fill="#f60"/>')
-  expect(body).not.toMatch(/script|onload/)
 
   // SVG без размеров — понятная причина
   const broken = `bez-razmerov-${randomUUID().slice(0, 8)}.svg`

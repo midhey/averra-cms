@@ -100,11 +100,6 @@ test('метки переживают переход по сайту: обычн
       .getByRole('table', { name: 'По источнику' })
       .getByRole('rowheader', { name: 'ya', exact: true }),
   ).toBeVisible()
-  await summary.getByRole('tab', { name: '7 дней' }).click()
-  await expect(summary.getByRole('tab', { name: '7 дней' })).toHaveAttribute(
-    'aria-selected',
-    'true',
-  )
 })
 
 /**

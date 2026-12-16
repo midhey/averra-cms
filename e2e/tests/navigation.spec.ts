@@ -222,15 +222,7 @@ test('страница удаляется только после подтвер
   await expect(screen.row(demo.pageTitle)).toBeVisible()
   await expect(screen.row('Старая акция')).toHaveCount(0)
   expect((await page.request.get(`${urls.renderer}/staraya-akciya`)).status()).toBe(404)
-
-  // Кнопки у главной нет, а API на попытку в обход админки отвечает отказом
-  const main = await sites[':siteId'].pages[':slug'].$delete({
-    param: { siteId: demoSite.id, slug: 'index' },
-  })
-  expect(main.status).toBe(409)
-  expect(await main.json()).toMatchObject({
-    error: { code: 'conflict', message: 'Главную страницу удалить нельзя' },
-  })
+  // Что API не удаляет главную в обход админки, проверяет sites/pages.test.ts
 })
 
 test('уход из редактора с несохранёнными правками спрашивает подтверждение', async ({ page }) => {

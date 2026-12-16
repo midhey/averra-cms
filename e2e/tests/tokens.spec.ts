@@ -26,16 +26,8 @@ test('выпустить токен, скопировать фрагмент .mc
   await expect(page).toHaveURL('/tokens')
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Доступ для ИИ')
 
-  // Новый токен получает дополнительные права только по выбору владельца.
+  // Что дополнительные права по умолчанию выключены, проверяет screens/TokensScreen.test.tsx
   const form = page.getByRole('form', { name: 'Выпустить токен' })
-  await expect(form.getByRole('checkbox', { name: 'Черновики своих блоков' })).not.toBeChecked()
-  await expect(
-    form.getByRole('checkbox', { name: 'Черновики темы, шапки и подвала' }),
-  ).not.toBeChecked()
-  await expect(form.getByRole('checkbox', { name: 'Публикация страниц' })).not.toBeChecked()
-  await expect(
-    form.getByRole('checkbox', { name: 'Удаление страниц и картинок' }),
-  ).not.toBeChecked()
 
   // Пустое имя — ошибка у поля, фокус на нём
   await form.getByRole('button', { name: 'Выпустить токен' }).click()
