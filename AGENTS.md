@@ -22,7 +22,8 @@
 
 1. `pnpm format` — Biome и stylelint с исправлением.
 2. `pnpm check:quick` — линтер, типы и тесты только пакетов, изменённых относительно
-   `origin/master` (и зависящих от них); сборка документации — если менялась `apps/docs`. Зелёный.
+   `origin/master` (и зависящих от них), тесты `deploy` — по изменённым файлам (`dev/testing.md`);
+   сборка документации — если менялась `apps/docs`. Зелёный.
 3. e2e затронутой области, если менялись админка, API или рендерер:
    `pnpm --filter @averra/e2e exec playwright test tests/<файл>` и
    `pnpm --filter @averra/e2e exec playwright test --grep @smoke`. Зелёные. Браузер один раз:
