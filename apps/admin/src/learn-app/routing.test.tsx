@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { defaultTheme, type LearnCourseOutline } from '@averra/schema'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { RouterProvider } from '@tanstack/react-router'
+import { createMemoryHistory, RouterProvider } from '@tanstack/react-router'
 import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, expect, it, vi } from 'vitest'
@@ -118,9 +118,7 @@ it('показывает прогресс и доступы, переключа�
     return Response.json({}, { status: 404 })
   })
   vi.stubGlobal('fetch', fetch)
-  window.history.replaceState(null, '', '/learn.html/courses')
-  // Роутер — после replaceState: браузерная история берёт адрес при создании
-  const router = createLearnRouter()
+  const router = createLearnRouter(createMemoryHistory({ initialEntries: ['/learn.html/courses'] }))
   const { studentStore } = await import('./student-store')
   const query = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   const user = userEvent.setup()
@@ -217,13 +215,13 @@ it('показывает прогресс и доступы, переключа�
   await user.keyboard('{ArrowRight}')
   expect(screen.getByRole('tab', { name: /^A2/, selected: true })).toBe(document.activeElement)
   expect(screen.getByRole('heading', { name: 'A2 — Элементарный уровень' })).toBeTruthy()
-  expect(window.location.pathname).toMatch(/^\/learn\.html\/courses\/english\/?$/)
+  expect(router.history.location.pathname).toMatch(/^\/learn\.html\/courses\/english\/?$/)
 
   await act(async () => {
     router.history.push('/learn.html/courses/english/lessons/closed')
   })
   expect(await screen.findByText('Урок откроется, когда преподаватель даст доступ.')).toBeTruthy()
-  expect(window.location.pathname).toBe('/learn.html/courses/english/lessons/closed')
+  expect(router.history.location.pathname).toBe('/learn.html/courses/english/lessons/closed')
   expect(fetch.mock.calls.some(([url]) => String(url).endsWith('/lessons/closed'))).toBe(false)
   expect(fetch.mock.calls.some(([url]) => String(url).endsWith('/products'))).toBe(false)
 

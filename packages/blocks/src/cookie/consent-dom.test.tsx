@@ -362,7 +362,6 @@ it.each([
 })
 
 describe('современный браузер', () => {
-
   it('окно по центру — showModal, Esc закрывает без выбора', () => {
     const { notice } = mount('modal')
     expect(isOpen(notice)).toBe(true)

@@ -11,7 +11,9 @@ import type {} from './template'
  * globalSetup Vitest: снимок базы после миграций на весь прогон (см. template.ts). Подключается в
  * vitest.config.ts пакетов, тесты которых зовут createTestApi; без него createTestApi мигрирует
  * каждую базу сам, как раньше. Миграции с нуля всё равно идут в каждом прогоне — здесь и в тестах
- * миграций (db/migrate.test.ts и соседи)
+ * миграций (db/migrate.test.ts и соседи). В режиме наблюдения снимок не пересобирается: после
+ * правки миграций Vitest нужно перезапустить (dev/testing.md). Пересборка по хешу файлов миграций —
+ * лишний код ради редкого случая, а перезапуск прост и надёжен
  */
 export async function setup(project: TestProject) {
   const dir = await mkdtemp(join(tmpdir(), 'averra-db-template-'))

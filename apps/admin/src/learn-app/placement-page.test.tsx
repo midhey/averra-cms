@@ -7,7 +7,7 @@ import {
   type LearnPlacementResult,
 } from '@averra/schema'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { RouterProvider } from '@tanstack/react-router'
+import { createMemoryHistory, RouterProvider } from '@tanstack/react-router'
 import { cleanup, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, expect, it, vi } from 'vitest'
@@ -74,8 +74,7 @@ async function openTest({
     if (pathname === `${endpoint}/placement`) return Response.json({ questions: bank })
     return Response.json({}, { status: 404 })
   })
-  window.history.replaceState(null, '', url)
-  const router = createLearnRouter()
+  const router = createLearnRouter(createMemoryHistory({ initialEntries: [url] }))
   const { studentStore, storageKey } = await import('./student-store')
   studentStore.update(() => {
     const state = initialLearnState()
