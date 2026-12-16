@@ -38,7 +38,7 @@ sidebar:
 | `boolean` | `z.boolean().default(…)` |
 | `select` | `z.enum(значения).default(…)` с `x-enum-titles` |
 | `link` | `Button` из `common.ts`: `{ label, href }`, `href` — `Href` |
-| `image` | `Image` из `media.ts`: `{ mediaId, alt }`, alt обязателен, `x-widget: image` |
+| `image` | `Image` из `media.ts`: `{ mediaId, alt, decorative? }`, alt обязателен, кроме декоративной, `x-widget: image` |
 | `repeater` | `z.array(customBlockProps(поля))` с `min`/`max` (без минимума — `default([])`) |
 | `group` | `customBlockProps(поля)` |
 

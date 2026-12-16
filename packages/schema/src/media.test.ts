@@ -36,8 +36,20 @@ describe('Image', () => {
     expect(Image.parse({ mediaId: mediaId.toUpperCase(), alt: 'Фото' }).mediaId).toBe(mediaId)
   })
 
-  it('объясняет, зачем нужен alt', () => {
-    expect(Image.safeParse({ mediaId, alt: '' }).error?.issues[0]?.message).toMatch(/диктор/)
+  it('объясняет, зачем нужен alt, и ставит ошибку у поля alt', () => {
+    const issue = Image.safeParse({ mediaId, alt: '' }).error?.issues[0]
+    expect(issue?.message).toMatch(/диктор/)
+    expect(issue?.path).toEqual(['alt'])
+  })
+
+  it('декоративной картинке описание не нужно; картинка без флажка — как раньше', () => {
+    expect(Image.parse({ mediaId, alt: '', decorative: true })).toEqual({
+      mediaId,
+      alt: '',
+      decorative: true,
+    })
+    expect(Image.safeParse({ mediaId, alt: '', decorative: false }).success).toBe(false)
+    expect(Image.parse({ mediaId, alt: 'Фото' })).toEqual({ mediaId, alt: 'Фото' })
   })
 
   it('несёт пометку для конструктора форм и в обязательном, и в необязательном поле', () => {
