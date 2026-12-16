@@ -201,13 +201,3 @@ test('откат: новая версия не прошла проверку —
   await expect(section).toContainText('Обновление до 0.2.0 уже не прошло и откатилось')
   await expect(section).toContainText(`Установлена ${e2eVersion} · доступна 0.2.0`)
 })
-
-test('без хостовой части (разработка, сервер не через install.sh) — подсказка вместо кнопки', async ({
-  page,
-}) => {
-  await page.goto('/status')
-  const section = updateSection(page)
-  await expect(section).toContainText(`Установлена ${e2eVersion}`)
-  await expect(section).toContainText('работает только на сервере, установленном install.sh')
-  await expect(section.getByRole('button', { name: /Обновить до/ })).toHaveCount(0)
-})

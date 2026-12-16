@@ -21,6 +21,11 @@ test('владелец видит состояние установки с ве�
   await expect(section).toContainText('работает, миграций применено')
   await expect(section).toContainText('ещё не было')
   await expect(section).toContainText('Почта')
+  // Хостовой части нет (разработка, сервер не через install.sh): подсказка вместо кнопки
+  const update = page.getByRole('region', { name: 'Обновление' })
+  await expect(update).toContainText(`Установлена ${e2eVersion}`)
+  await expect(update).toContainText('работает только на сервере, установленном install.sh')
+  await expect(update.getByRole('button', { name: /Обновить до/ })).toHaveCount(0)
 })
 
 test('«Проверить снова» ждёт свежую проверку новых версий', async ({ page }) => {
