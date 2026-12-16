@@ -57,7 +57,8 @@ async function cabinet(
           session = true
           return Response.json(profile)
         case `${root}/me/state`:
-          if (!session) return Response.json({}, { status: 401 })
+          // Гостю сервер отвечает 200 и profile: null (без ошибки в консоли)
+          if (!session) return Response.json({ profile: null })
           return Response.json({
             profile,
             snapshot: {
