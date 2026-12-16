@@ -1,6 +1,8 @@
 import { randomBytes } from 'node:crypto'
 import { mkdir, readFile, readlink, rename, symlink, unlink } from 'node:fs/promises'
 import { basename, join } from 'node:path'
+import { SITE_CSP_FILE } from '@averra/schema'
+import type { ReleaseNotFoundPage } from '../modules/site/routes'
 
 /**
  * Ссылка на папку сайта установки в PUBLISH_DIR: <PUBLISH_DIR>/main → <id сайта>. Caddy отдаёт
@@ -48,18 +50,26 @@ export async function linkInstallationSite(publishDir: string, siteId: string) {
   return true
 }
 
+/** Файл текущей версии сайта установки, или undefined, если его нет */
+async function currentFile(publishDir: string, file: string) {
+  try {
+    return await readFile(join(publishDir, INSTALLATION_LINK, 'current', file), 'utf8')
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return undefined
+    throw error
+  }
+}
+
 /**
  * Страница 404 текущей версии сайта установки: PUBLISH_DIR/main/current/404.html (Astro пишет её
- * в корень релиза). Её отдаёт API на адреса домена сайта, где нет файла (modules/site). Сайт ещё
- * не собран — undefined
+ * в корень релиза) и CSP той же версии. Её отдаёт API на адреса домена сайта, где нет файла
+ * (modules/site). Сайт ещё не собран — undefined
  */
 export function installationNotFoundPage(publishDir: string) {
-  return async () => {
-    try {
-      return await readFile(join(publishDir, INSTALLATION_LINK, 'current', '404.html'), 'utf8')
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return undefined
-      throw error
-    }
+  return async (): Promise<ReleaseNotFoundPage | undefined> => {
+    const html = await currentFile(publishDir, '404.html')
+    if (html === undefined) return undefined
+    const csp = (await currentFile(publishDir, SITE_CSP_FILE))?.trim()
+    return { html, csp: csp || undefined }
   }
 }

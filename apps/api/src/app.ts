@@ -42,7 +42,7 @@ import { profileRoutes } from './modules/profile/routes'
 import { revisionsRoutes } from './modules/revisions/routes'
 import { iconsRoutes } from './modules/settings/icons'
 import { settingsRoutes } from './modules/settings/routes'
-import { FALLBACK_PREFIX, siteRoutes } from './modules/site/routes'
+import { FALLBACK_PREFIX, type ReleaseNotFoundPage, siteRoutes } from './modules/site/routes'
 import { siteScriptRoutes } from './modules/site-script/routes'
 import { sitesRepo } from './modules/sites/repo'
 import { sitesRoutes } from './modules/sites/routes'
@@ -117,10 +117,11 @@ export type AppDeps = {
    */
   published?: PublishedSite
   /**
-   * Страница 404 текущей версии сайта на сервере (PUBLISH_DIR/main/current/404.html): её отдаёт
-   * API на адреса домена сайта, где нет файла и нет редиректа. Есть вместе с publisher
+   * Страница 404 текущей версии сайта на сервере (PUBLISH_DIR/main/current/404.html) с CSP той же
+   * версии: её отдаёт API на адреса домена сайта, где нет файла и нет редиректа. Есть вместе с
+   * publisher
    */
-  notFoundPage?: () => Promise<string | undefined>
+  notFoundPage?: () => Promise<ReleaseNotFoundPage | undefined>
   /** Версия установки (AVERRA_VERSION из образа). По умолчанию dev */
   version?: string
   /** Исходник коннектора озвучки, который скачивает владелец */

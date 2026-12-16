@@ -273,6 +273,15 @@ export function learnStudentRoutes({
     )
     .use('/me/*', async (c, next) => {
       if (!learnAuth) return c.json(unauthorized(), 401)
+      // Кабинет спрашивает состояние на каждой странице, и у гостя 401 оставлял красную ошибку в
+      // консоли — среди неё не видно настоящих. Гость (cookie кабинета нет) получает 200 и
+      // profile: null; истёкшая или чужая сессия — по-прежнему 401
+      if (
+        (c.req.method === 'GET' || c.req.method === 'HEAD') &&
+        c.req.path.endsWith('/me/state') &&
+        !learnAuth.hasSession(c.req.raw)
+      )
+        return c.json({ profile: null }, 200)
       const site = await sites.installationSite()
       const student = site && (await learnAuth.student(c.req.raw, site.id))
       if (!site || !student) return c.json(unauthorized(), 401)

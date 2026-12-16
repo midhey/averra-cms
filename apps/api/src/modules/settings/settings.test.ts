@@ -26,13 +26,14 @@ const publisher: SitePublisher = {
     requested.push(siteId)
   },
 }
-const notFound = { page: undefined as string | undefined }
+const notFound = { page: undefined as string | undefined, csp: undefined as string | undefined }
 const logged: string[] = []
 const api = await createTestApi({
   log: (line) => logged.push(line),
   siteUrl: 'https://example.ru',
   publisher,
-  notFoundPage: async () => notFound.page,
+  notFoundPage: async () =>
+    notFound.page === undefined ? undefined : { html: notFound.page, csp: notFound.csp },
 })
 afterAll(api.close)
 const { app } = api
@@ -503,6 +504,24 @@ describe('адреса сайта без файла (Caddy → API)', () => {
     const res = await fallback('/nothing')
     expect(res.status).toBe(404)
     expect(await res.text()).toBe(notFound.page)
+  })
+
+  it('страница 404 сайта — с CSP своей версии и запретом рамок на чужих доменах', async () => {
+    notFound.page = '<!doctype html><title>Нет такой</title>'
+    notFound.csp = "default-src 'self'; script-src 'self' https://mc.yandex.ru"
+    try {
+      const res = await fallback('/nothing')
+      expect(res.headers.get('content-security-policy')).toBe(notFound.csp)
+      expect(res.headers.get('x-frame-options')).toBe('SAMEORIGIN')
+    } finally {
+      notFound.csp = undefined
+    }
+    // У релиза без csp.txt — политика сайта без интеграций: скрипты только свои, без inline
+    const res = await fallback('/nothing')
+    const policy = res.headers.get('content-security-policy') ?? ''
+    expect(policy).toContain("script-src 'self';")
+    expect(policy).toContain("object-src 'none'")
+    expect(res.headers.get('x-frame-options')).toBe('SAMEORIGIN')
   })
 
   it('заходы на адреса без файла не пишутся в лог API построчно', async () => {

@@ -244,7 +244,11 @@ describe('авторинг Learn через MCP', () => {
       ).status,
     ).toBe(403)
     expect((await app.request(`${root}/students`, { headers: bearer })).status).toBe(403)
-    expect((await app.request('/api/learn/app/me/state', { headers: bearer })).status).toBe(401)
+    // Токен — не сессия ученика: для кабинета это гость, данных ученика нет
+    const state = await app.request('/api/learn/app/me/state', { headers: bearer })
+    expect(state.status).toBe(200)
+    expect(await state.json()).toEqual({ profile: null })
+    expect((await app.request('/api/learn/app/me/access', { headers: bearer })).status).toBe(401)
   })
 
   it('читает и заменяет черновик теста уровня, оставляя публикацию человеку', async () => {

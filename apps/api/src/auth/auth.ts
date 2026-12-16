@@ -13,6 +13,9 @@ import {
   queuePasswordResetMail,
 } from './password-reset'
 
+/** Имя cookie сессии админки в проде. В разработке (HTTP) — better-auth.session_token */
+export const ADMIN_SESSION_COOKIE = '__Host-averra_session'
+
 export type AuthOptions = {
   db: Db
   secret: string
@@ -20,7 +23,7 @@ export type AuthOptions = {
   baseURL: string
   /** Адрес админки: только с него принимаются запросы с cookie */
   adminUrl: string
-  /** Cookie только по HTTPS и с префиксом __Secure- — в проде */
+  /** Cookie только по HTTPS и с префиксом __Host- (сессия) — в проде */
   secureCookies: boolean
   /** В тестах логи Better Auth (например, «не вижу IP клиента») только шумят */
   quiet?: boolean
@@ -152,9 +155,20 @@ export function createAuth({
         '/reset-password': RESET_PASSWORD_REQUESTS_PER_IP,
       },
     },
+    // Сессия в проде — под именем __Host-: такую cookie нельзя поставить с Domain= родительского
+    // домена, поэтому сайт клиента или соседний поддомен не подложит админке свою сессию (cookie
+    // tossing: «вечный выход» или вход под чужим аккаунтом). Имя __Host- задаём целиком, а префикс
+    // Better Auth выключаем: он дописал бы __Secure-. Secure для всех cookie — атрибутом.
+    // Старая cookie __Secure-better-auth.session_token после обновления не читается: один раз
+    // придётся войти заново, как в кабинете (modules/learn/student-auth.ts)
     advanced: {
-      useSecureCookies: secureCookies,
-      defaultCookieAttributes: { httpOnly: true, sameSite: 'lax' },
+      useSecureCookies: false,
+      defaultCookieAttributes: { httpOnly: true, sameSite: 'lax', secure: secureCookies },
+      ...(secureCookies && {
+        cookies: {
+          session_token: { name: ADMIN_SESSION_COOKIE, attributes: { secure: true, path: '/' } },
+        },
+      }),
       database: { generateId: 'uuid' },
     },
     telemetry: { enabled: false },

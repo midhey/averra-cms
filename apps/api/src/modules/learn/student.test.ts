@@ -459,13 +459,29 @@ describe('Вход и данные ученика', () => {
     expect(mail.sent.at(-1)?.subject).toBe('Код для уроков')
   })
 
+  it('гостю состояние — 200 и profile: null, истёкшей сессии — 401', async () => {
+    const guest = await request('/me/state')
+    expect(guest.status).toBe(200)
+    expect(await guest.json()).toEqual({ profile: null })
+    const { cookie } = await login()
+    const name = cookie.split('=')[0]
+    expect((await request('/me/state', 'GET', undefined, `${name}=forged.value`)).status).toBe(401)
+    // Остальные маршруты ученика гостю по-прежнему закрыты
+    expect((await request('/me/access')).status).toBe(401)
+    expect((await request('/me/export')).status).toBe(401)
+  })
+
   it('изолирует сессии админки и кабинета, экспортирует и полностью удаляет аккаунт', async () => {
     const owner = await api.loginAs('owner')
     const { id, cookie } = await login()
     expect(
       (await api.app.request(`/api/sites/${api.demoSiteId}`, { headers: { cookie } })).status,
     ).toBe(401)
-    expect((await request('/me/state', 'GET', undefined, owner.headers.cookie)).status).toBe(401)
+    // Cookie админки — не сессия кабинета: для кабинета это гость
+    const asAdmin = await request('/me/state', 'GET', undefined, owner.headers.cookie)
+    expect(asAdmin.status).toBe(200)
+    expect(await asAdmin.json()).toEqual({ profile: null })
+    expect((await request('/me/access', 'GET', undefined, owner.headers.cookie)).status).toBe(401)
     expect(
       (await request('/me/state', 'GET', undefined, `${owner.headers.cookie}; ${cookie}`)).status,
     ).toBe(200)

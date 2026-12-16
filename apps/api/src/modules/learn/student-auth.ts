@@ -382,6 +382,10 @@ export function createLearnAuth(
       })
     },
 
+    /** Есть ли в запросе cookie кабинета (одна, по точному имени). Действует ли — решает student */
+    hasSession(request: Request) {
+      return studentHeaders(request).has('cookie')
+    },
     async student(request: Request, siteId: string) {
       const headers = studentHeaders(request)
       if (!headers.has('cookie')) return undefined
