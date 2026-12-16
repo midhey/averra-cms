@@ -255,4 +255,25 @@ describe('очередь сборок сайтов', () => {
     await queue.request(siteId)
     expect(control.started).toEqual([siteId])
   })
+
+  it('публикация во время остановки API собирается после следующего старта', async () => {
+    const { api, siteId } = await setup()
+    const before = controlledBuild()
+    const old = createPublishQueue({ db: api.db, build: before.build, log: () => {} })
+    await old.stop()
+    // API ещё принимает запросы: администратор публикует страницу
+    await old.request(siteId)
+    expect(before.started).toEqual([])
+    expect((await journal(api, siteId)).map((row) => row.status)).toEqual(['queued'])
+
+    const after = controlledBuild()
+    const queue = createPublishQueue({ db: api.db, build: after.build, log: () => {} })
+    expect(await queue.recover()).toEqual([siteId])
+    await after.release()
+    await queue.idle()
+    expect(after.started).toEqual([siteId])
+    expect(await journal(api, siteId)).toEqual([
+      { status: 'succeeded', release: 'r1', error: null },
+    ])
+  })
 })
