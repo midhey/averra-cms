@@ -302,6 +302,13 @@
       "when": 1797265046121,
       "tag": "0042_learn_lesson_draft_revision",
       "breakpoints": true
+    },
+    {
+      "idx": 43,
+      "version": "7",
+      "when": 1797425826138,
+      "tag": "0043_learn_sync_receipt_time",
+      "breakpoints": true
     }
   ]
 }
