@@ -364,7 +364,7 @@ export type TestApi = Awaited<ReturnType<typeof createTestApi>>
  * `let api` с закрытием в afterEach закрывала чужой экземпляр: если createTestApi не успевал до
  * таймаута, afterEach второй раз закрывал API прошлого теста, а опоздавший никто не закрывал
  */
-export async function useTestApi(options?: Parameters<typeof createTestApi>[0]) {
+export async function createTestApiForTest(options?: Parameters<typeof createTestApi>[0]) {
   const test = { finished: false }
   let api: TestApi | undefined
   onTestFinished(async () => {

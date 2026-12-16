@@ -10,7 +10,7 @@ import { eq } from 'drizzle-orm'
 import { expect, it } from 'vitest'
 import { z } from 'zod'
 import { learnLessons, learnReferenceArticles, sites } from '../../db/schema'
-import { type TestApi, testOrigins, useTestApi } from '../../testing'
+import { createTestApiForTest, type TestApi, testOrigins } from '../../testing'
 import { importLearnCourses } from './import'
 import { referenceCatalog } from './reference-catalog'
 import { referenceIndex } from './reference-index'
@@ -90,7 +90,7 @@ function request(
 }
 
 it('SEO оглавления берётся из настроек сайта и не меняет метаданные статей', async () => {
-  const api = await useTestApi({ learnEnabled: true })
+  const api = await createTestApiForTest({ learnEnabled: true })
   const { app, db, demoSiteId } = api
   await importLearnCourses(db, demoSiteId, [
     { ...photo, articles: [LearnReferenceArticle.parse({ ...body, slug: 'photo-aperture' })] },
@@ -152,7 +152,7 @@ it('пятнадцать курсов помещаются в один селе�
 })
 
 it('отдаёт HTML, метаданные, связанные темы и карту только для опубликованных статей', async () => {
-  const api = await useTestApi({ learnEnabled: true })
+  const api = await createTestApiForTest({ learnEnabled: true })
   const { app, db, demoSiteId } = api
   await db
     .update(sites)
@@ -389,7 +389,7 @@ it('отдаёт HTML, метаданные, связанные темы и ка
 })
 
 it('разделяет права на черновик и публикацию, сохраняет черновик после снятия', async () => {
-  const api = await useTestApi({ learnEnabled: true })
+  const api = await createTestApiForTest({ learnEnabled: true })
   const { app } = api
   await importLearnCourses(api.db, api.demoSiteId, [photo, otherCourse])
   const { headers: editor } = await api.loginAs('editor')
@@ -459,7 +459,7 @@ it('разделяет права на черновик и публикацию,
 })
 
 it('возвращает 404 на маршрутах справочника при выключенном Learn', async () => {
-  const api = await useTestApi({ learnEnabled: false })
+  const api = await createTestApiForTest({ learnEnabled: false })
   for (const path of [
     publicArticle,
     `${publicRoot}/grammar`,

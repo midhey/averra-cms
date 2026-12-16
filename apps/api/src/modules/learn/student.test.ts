@@ -23,7 +23,7 @@ import {
   sites,
 } from '../../db/schema'
 import { memoryMailer } from '../../mail/memory-mailer'
-import { sendQueue, type TestApi, testOrigins, useTestApi } from '../../testing'
+import { createTestApiForTest, sendQueue, type TestApi, testOrigins } from '../../testing'
 import { sitesRepo } from '../sites/repo'
 import { importLearnCourses } from './import'
 import { learnProgressRepo } from './progress-repo'
@@ -85,7 +85,7 @@ describe('Вход и данные ученика', () => {
   const other = 'another@example.test'
   beforeEach(async () => {
     mail = memoryMailer()
-    api = await useTestApi({ learnEnabled: true, mail })
+    api = await createTestApiForTest({ learnEnabled: true, mail })
   })
 
   const request = (

@@ -1,10 +1,10 @@
 import { LearnCabinetCatalog, LearnCourseContent, learnCourseCoverPath } from '@averra/schema'
 import { expect, it } from 'vitest'
-import { useTestApi } from '../../testing'
+import { createTestApiForTest } from '../../testing'
 import { importLearnCourses } from './import'
 
 it('проверяет права и медиатеку, выдаёт только опубликованную обложку', async () => {
-  const api = await useTestApi({ learnEnabled: true })
+  const api = await createTestApiForTest({ learnEnabled: true })
   const { app, db, demoSiteId } = api
   const { headers } = await api.loginAs('owner')
   const editor = await api.loginAs('editor')

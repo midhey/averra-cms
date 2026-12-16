@@ -14,7 +14,13 @@ import { memoryMailer } from '../../mail/memory-mailer'
 import { PaymentProviderError } from '../../payments/provider'
 import { fakePaymentProvider } from '../../payments/testing/fake-provider'
 import { yookassaProvider } from '../../payments/yookassa'
-import { createTestApi, sendQueue, type TestApi, testOrigins, useTestApi } from '../../testing'
+import {
+  createTestApi,
+  createTestApiForTest,
+  sendQueue,
+  type TestApi,
+  testOrigins,
+} from '../../testing'
 import { importLearnCourses } from './import'
 import { dayMs } from './payment-access'
 import { abandonedPaymentReason } from './payments'
@@ -71,7 +77,7 @@ describe('Продажа доступа к материалам', () => {
     mail = memoryMailer()
     logs = []
     // Своё API на тест: закрывается само, даже если beforeEach не уложился в таймаут
-    api = await useTestApi({
+    api = await createTestApiForTest({
       learnEnabled: true,
       paymentProvider: fake.provider,
       mail,
