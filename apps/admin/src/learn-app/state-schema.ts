@@ -1,6 +1,6 @@
-import { LearnStudentState } from '@averra/schema'
+import { type LearnProgressImport, LearnStudentState } from '@averra/schema'
 import { z } from 'zod'
-import { englishBookProgress } from './english-book-progress'
+import { foreignProgress } from './progress-import'
 
 export {
   initialLearnState as initialState,
@@ -26,11 +26,15 @@ export function exportState(state: LearnStudentState) {
   )
 }
 
-export function importState(json: string): LearnStudentState | undefined {
+// Своя резервная копия читается всегда, файл другого приложения — по настройке кабинета.
+export function importState(
+  json: string,
+  progressImport?: LearnProgressImport,
+): LearnStudentState | undefined {
   try {
     const raw: unknown = JSON.parse(json)
     const native = ExportFile.safeParse(raw)
-    return native.success ? native.data.state : englishBookProgress(raw)
+    return native.success ? native.data.state : foreignProgress(raw, progressImport)
   } catch {
     return undefined
   }

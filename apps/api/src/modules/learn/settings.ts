@@ -7,6 +7,7 @@ import {
   type LearnCabinetSettings,
   type LearnCabinetSettingsUpdate,
   LearnCabinetTutor,
+  LearnProgressImport,
   learnAchievementMediaTypes,
 } from '@averra/schema'
 import { eq } from 'drizzle-orm'
@@ -19,11 +20,13 @@ export function readLearnCabinetSettings(settings: Record<string, unknown>): Lea
   const achievements = LearnAchievementSettings.safeParse(settings.achievements).data
   const logo = LearnCabinetLogo.safeParse(settings.logo).data
   const tutor = LearnCabinetTutor.safeParse(settings.tutor).data
+  const progressImport = LearnProgressImport.safeParse(settings.progressImport).data
   return {
     achievementIcons: LearnAchievementIcons.safeParse(settings.achievementIcons).data ?? {},
     ...(achievements && { achievements }),
     ...(home && { home }),
     ...(logo && { logo }),
+    ...(progressImport && { progressImport }),
     ...(tutor && { tutor }),
   }
 }
@@ -75,10 +78,12 @@ export async function saveLearnCabinetSettings(
     )
     const issues = cabinetMediaIssues(refs, types)
     if (issues.length) return { issues }
-    const { logo, ...update } = input
+    const { logo, progressImport, ...update } = input
     const settings: Record<string, unknown> = { ...site.settings, ...update }
     if (logo === null) delete settings.logo
     if (logo) settings.logo = logo
+    if (progressImport === null) delete settings.progressImport
+    if (progressImport) settings.progressImport = progressImport
     await tx.update(sites).set({ settings }).where(eq(sites.id, siteId))
     return { settings: readLearnCabinetSettings(settings) }
   })

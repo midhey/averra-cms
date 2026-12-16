@@ -4,6 +4,7 @@ import {
   learnAchievementImagePath,
   pluralRu,
 } from '@averra/schema'
+import { useQuery } from '@tanstack/react-query'
 import { type ChangeEvent, type CSSProperties, useState } from 'react'
 import { AchievementIcon } from '../ui/AchievementIcon'
 import { Button, buttonClassName } from '../ui/Button'
@@ -19,7 +20,7 @@ import { Skeleton, SkeletonBar } from '../ui/Skeleton'
 import { Stamp } from '../ui/Stamp'
 import { Tape } from '../ui/Tape'
 import { textLinkClassName } from '../ui/TextLink'
-import { LearnVersionError, useCabinetAchievements } from './api'
+import { LearnVersionError, learnQueries, useCabinetAchievements } from './api'
 import { CabinetHeading } from './CabinetHeading'
 import cabinet from './cabinet.module.scss'
 import { useCabinetCourses } from './cabinet-courses'
@@ -420,6 +421,7 @@ function BadgeImage({ achievement }: { achievement: LearnCabinetAchievement }) {
 }
 
 function Backup({ studentId }: { studentId?: string | undefined }) {
+  const { data: site } = useQuery(learnQueries.theme)
   const [incoming, setIncoming] = useState<StudentState>()
   const [status, setStatus] = useState('')
 
@@ -431,7 +433,7 @@ function Backup({ studentId }: { studentId?: string | undefined }) {
     setIncoming(undefined)
     setStatus('Читаем файл…')
     try {
-      const parsed = importState(await file.text())
+      const parsed = importState(await file.text(), site?.progressImport)
       setIncoming(parsed)
       setStatus(parsed ? 'Файл готов к загрузке.' : 'Выбери корректный файл экспорта прогресса.')
     } catch {

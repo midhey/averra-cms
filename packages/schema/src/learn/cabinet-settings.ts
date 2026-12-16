@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import { Uuid } from '../id'
 import { LearnAchievementIcons, LearnAchievementSettings } from './achievements'
+import { LearnProgressImport } from './progress-import'
 
 export const learnCabinetHomeLimits = { note: 120, title: 200, subtitle: 500 } as const
 
@@ -51,12 +52,14 @@ export const LearnCabinetSettings = z.strictObject({
   achievements: LearnAchievementSettings.optional(),
   home: LearnCabinetHome.optional(),
   logo: LearnCabinetLogo.optional(),
+  progressImport: LearnProgressImport.optional(),
   tutor: LearnCabinetTutor.optional(),
 })
 export type LearnCabinetSettings = z.infer<typeof LearnCabinetSettings>
 
-// Разные разделы сохраняются независимо. Для удаления логотипа передаётся null.
+// Разные разделы сохраняются независимо. Для удаления логотипа и переноса прогресса — null.
 export const LearnCabinetSettingsUpdate = LearnCabinetSettings.partial().extend({
   logo: LearnCabinetLogo.nullable().optional(),
+  progressImport: LearnProgressImport.nullable().optional(),
 })
 export type LearnCabinetSettingsUpdate = z.infer<typeof LearnCabinetSettingsUpdate>
