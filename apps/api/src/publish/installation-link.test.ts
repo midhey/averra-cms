@@ -48,7 +48,7 @@ describe('ссылка main на сайт установки', () => {
 })
 
 describe('страница 404 текущей версии сайта', () => {
-  it('отдаётся вместе с CSP той же версии; без csp.txt — без строки, без 404.html — ничего', async () => {
+  it('отдаётся с CSP той же версии; без csp.txt — без строки, без 404.html — ничего', async () => {
     const dir = await publishDir()
     await linkInstallationSite(dir, first)
     const page = installationNotFoundPage(dir)
