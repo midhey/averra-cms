@@ -106,12 +106,21 @@ function withSiteUrls(media: MediaMap): MediaMap {
  * Куда формы страницы шлют заявки: открытый адрес приёма в API. Форма — обычная HTML-форма
  * method="post", JS на сайте для неё не нужен. В режиме api — на CMS_API_URL (тот же, откуда сайт
  * берёт картинки). В режиме relative — путь от корня сайта: Caddy домена сайта передаёт его в API,
- * и форма уходит на свой же источник
+ * и форма уходит на свой же источник.
+ * publishedAt — когда опубликована версия страницы, которую видит посетитель (?v=): по ней API
+ * записывает в заявку согласие из этой версии, а не из той, что опубликовали, пока вкладка была
+ * открыта
  */
 export const formActionFor =
-  (siteId: string, slug: string, links: 'api' | 'relative' = CMS_LINKS) =>
+  (
+    siteId: string,
+    slug: string,
+    publishedAt?: string | null,
+    links: 'api' | 'relative' = CMS_LINKS,
+  ) =>
   (blockId: string) => {
-    const path = `/api/forms/${encodeURIComponent(siteId)}/${encodeURIComponent(slug)}/${encodeURIComponent(blockId)}`
+    const route = `/api/forms/${encodeURIComponent(siteId)}/${encodeURIComponent(slug)}/${encodeURIComponent(blockId)}`
+    const path = publishedAt ? `${route}?v=${encodeURIComponent(publishedAt)}` : route
     return links === 'relative' ? path : new URL(path, CMS_API_URL).href
   }
 
