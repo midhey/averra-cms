@@ -197,7 +197,8 @@ describe('Вход и данные ученика', () => {
           consentText: learnRegistrationConsent.join(''),
         },
       ])
-      expect(await api.db.select().from(learnSessions)).toHaveLength(1)
+      // IP ученика в сессию не пишется: без хука Better Auth положил бы туда IP или пустую строку
+      expect(await api.db.select().from(learnSessions)).toMatchObject([{ ipAddress: null }])
       expect(await api.db.select().from(learnVerifications)).toHaveLength(0)
     },
   )
