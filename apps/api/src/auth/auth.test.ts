@@ -54,7 +54,7 @@ describe('вход', () => {
     })
   })
 
-  it('в проде cookie только по HTTPS (Secure и префикс __Secure-)', async () => {
+  it('в проде cookie только по HTTPS: имя __Host-, Secure, Path=/ и без Domain', async () => {
     const prod = await createTestApi({ production: true })
     try {
       const user = await prod.createUser('owner')
@@ -65,9 +65,23 @@ describe('вход', () => {
       })
       expect(res.status).toBe(200)
       const [cookie] = res.headers.getSetCookie()
-      expect(cookie).toMatch(/^__Secure-better-auth\.session_token=/)
+      expect(cookie).toMatch(/^__Host-averra_session=/)
       expect(cookie).toMatch(/; Secure/i)
       expect(cookie).toMatch(/HttpOnly/i)
+      expect(cookie).toMatch(/; Path=\/(;|$)/i)
+      expect(cookie).toMatch(/SameSite=Lax/i)
+      expect(cookie).not.toMatch(/Domain=/i)
+
+      // Сессия читается из новой cookie, а прежняя __Secure- больше не принимается
+      const token = cookie?.split(';')[0]?.split('=').slice(1).join('=') ?? ''
+      const me = await prod.app.request('/api/me', {
+        headers: { cookie: `__Host-averra_session=${token}` },
+      })
+      expect(me.status).toBe(200)
+      const legacy = await prod.app.request('/api/me', {
+        headers: { cookie: `__Secure-better-auth.session_token=${token}` },
+      })
+      expect(legacy.status).toBe(401)
     } finally {
       await prod.close()
     }
