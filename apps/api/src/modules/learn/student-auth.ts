@@ -251,8 +251,18 @@ export function createLearnAuth(
         await tx
           .delete(learnVerifications)
           .where(inArray(learnVerifications.identifier, identifiers))
+        // Прежний неотправленный код больше не нужен, но письмо не удаляем, а гасим: по строкам
+        // очереди считаются суточные пределы кодов (mail/daily-limits.ts), и удаление обнуляло бы
+        // счёт — каждый новый код давал бы ещё пять попыток угадать
         await tx
-          .delete(mailOutbox)
+          .update(mailOutbox)
+          .set({
+            status: 'failed',
+            data: null,
+            claimId: null,
+            lockedUntil: null,
+            lastError: 'Запрошен новый код: это письмо не отправлено',
+          })
           .where(
             and(
               eq(mailOutbox.siteId, site.id),

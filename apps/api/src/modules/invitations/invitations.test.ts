@@ -1,6 +1,7 @@
 import { eq, type SQL, sql } from 'drizzle-orm'
 import { afterAll, describe, expect, it, vi } from 'vitest'
-import { userInvitations, users } from '../../db/schema'
+import { mailOutbox, userInvitations, users } from '../../db/schema'
+import { dailyMailLimits } from '../../mail/daily-limits'
 import type { MemoryMail } from '../../mail/memory-mailer'
 import { processOutbox } from '../../mail/worker'
 import { createTestApi, TEST_PASSWORD, type TestApi, testOrigins } from '../../testing'
@@ -633,6 +634,36 @@ describe('лимиты приглашений', () => {
     expect(await errorCode(limited)).toBe('rate_limited')
     // У другого владельца свой счёт
     expect((await invite(siteId, { email: freshEmail(), role: 'client' })).status).toBe(201)
+  })
+
+  it('суточный предел общий с приглашениями учеников и переживает перезапуск: он в базе', async () => {
+    // Своя установка: в общей тесты файла уже потратили часть предела
+    const own = await createTestApi({ resetResponseMs: 0 })
+    try {
+      const boss = await own.loginAs('owner')
+      // Приглашения учеников, ушедшие за сутки (в том числе до перезапуска API)
+      await own.db.insert(mailOutbox).values(
+        Array.from({ length: dailyMailLimits.invitations.max }, (_, i) => ({
+          template: 'learn-invitation',
+          recipient: `pupil-${i}@example.test`,
+          siteId: own.demoSiteId,
+          status: 'failed' as const,
+        })),
+      )
+      const limited = await invite(
+        own.demoSiteId,
+        { email: freshEmail(), role: 'client' },
+        boss.headers,
+        own,
+      )
+      expect(limited.status).toBe(429)
+      expect(await limited.json()).toMatchObject({
+        error: { code: 'rate_limited', message: expect.stringContaining('участникам и ученикам') },
+      })
+      expect(await own.db.select().from(userInvitations)).toEqual([])
+    } finally {
+      await own.close()
+    }
   })
 })
 

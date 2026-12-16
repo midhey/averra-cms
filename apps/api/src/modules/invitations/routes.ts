@@ -18,6 +18,7 @@ import type { Auth } from '../../auth/auth'
 import { type AuthEnv, forbidden, notFound, requireSite } from '../../auth/middleware'
 import type { Db } from '../../db/client'
 import { conflict, invitationError, mailDisabled } from '../../errors'
+import { checkDailyMail, dailyMailLimits } from '../../mail/daily-limits'
 import { createRateLimiter } from '../../rate-limit'
 import { validate } from '../../validate'
 import type { MailDeps } from '../mail/routes'
@@ -47,6 +48,10 @@ export const INVITES_PER_ADDRESS = { max: 3, windowMs: HOUR_MS } as const
 
 /** Приглашений от одного владельца: не больше 50 в час (на случай, если увели сессию) */
 export const INVITES_PER_INVITER = { max: 50, windowMs: HOUR_MS } as const
+
+/** Отказ по общему суточному пределу приглашений участников и учеников (dailyMailLimits) */
+export const DAILY_INVITES_MESSAGE =
+  'За сутки с почты сайта ушло слишком много приглашений (участникам и ученикам вместе)'
 
 /** Ограничение публичных JSON-запросов приглашений по адресу клиента. */
 export const PUBLIC_INVITATION_REQUESTS_PER_IP = { max: 60, windowMs: 60_000 } as const
@@ -81,7 +86,7 @@ const tooManyPublic = (c: Context<AuthEnv>, retryAfterMs: number) => {
 }
 
 /** 429 на приглашение: чей лимит и через сколько минут можно снова */
-function tooManyInvites(message: string, retryAfterMs: number) {
+export function tooManyInvites(message: string, retryAfterMs: number) {
   const minutes = Math.max(1, Math.ceil(retryAfterMs / 60_000))
   return {
     error: {
@@ -138,6 +143,11 @@ export function siteInvitationsRoutes({ db, mail, adminUrl }: InvitationDeps) {
       )
     }
     const now = new Date()
+    // Общий с приглашениями учеников суточный предел: оба письма уходят с ящика клиента
+    const daily = await checkDailyMail(db, dailyMailLimits.invitations, { now })
+    if (!daily.allowed) {
+      return c.json(tooManyInvites(DAILY_INVITES_MESSAGE, daily.retryAfterMs), 429)
+    }
     const result = await createInvitation(db, {
       siteId,
       email,
