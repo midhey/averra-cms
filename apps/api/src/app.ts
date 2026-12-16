@@ -339,6 +339,7 @@ export function createApp(deps: AppDeps) {
     learnAuth: deps.learnAuth,
     siteUrl: deps.siteUrl,
     attemptRetentionDays: deps.learnAttemptRetentionDays ?? learnAttemptRetentionDays.default,
+    log,
   }
   const sales =
     deps.learnEnabled && deps.learnAuth && deps.paymentProvider

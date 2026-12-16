@@ -1,7 +1,9 @@
 import type { MailTemplateText } from '@averra/schema'
+import type { SecretBox } from '../crypto/secret-box'
 import type { Db } from '../db/client'
 import { type Mailer, MailSendError, type MailStep } from './mailer'
 import { type ClaimedMail, outboxRepo, retryDelayMs } from './outbox'
+import { unsealMailData } from './sealed-data'
 import { siteMailStyleOf } from './template-store'
 import { type EditableTemplate, validateTemplateText } from './template-text'
 import { MailDataError, MailTemplateId, mailTemplates, renderMail } from './templates'
@@ -28,6 +30,8 @@ export type ProcessOptions = OutboxSettings & {
   batchSize?: number
   /** Остановлен ли обработчик: тогда письма пачки, до которых не дошло, ждут следующего запуска */
   stopped?: () => boolean
+  /** Ключ, которым зашифрованы секреты писем в очереди (MAIL_ENCRYPTION_KEY). Нет — undefined */
+  secretBox?: SecretBox | undefined
   log?: (message: string) => void
 }
 
@@ -82,8 +86,9 @@ export type ProcessResult = {
  * Один проход обработчика: забрать письма, которым пора, и отправить по одному. Перед каждым
  * письмом аренда продлевается: если его уже взял другой обработчик, письмо пропускается.
  * Сбой письма — следующая попытка с растущей паузой, после maxAttempts или при постоянном
- * отказе — failed. Сбой сервера — остальные письма пачки отпускаются без траты попыток.
- * Отказ адресу отправителя (настройки) — отпускаются все, включая это письмо
+ * отказе — failed. Сбой сервера — попытка не тратится ни у этого письма (оно откладывается
+ * на минуту), ни у остальных писем пачки (они отпускаются). Отказ адресу отправителя
+ * (настройки) — отпускаются все, включая это письмо
  */
 export async function processOutbox({
   db,
@@ -93,6 +98,7 @@ export async function processOutbox({
   batchSize = 10,
   stopped = () => false,
   log = () => {},
+  secretBox,
 }: ProcessOptions): Promise<ProcessResult> {
   const repo = outboxRepo(db)
   const result: ProcessResult = {
@@ -166,6 +172,8 @@ export async function processOutbox({
       if (!template.success) {
         throw new MailSendError(`Шаблона «${mail.template}» больше нет`, true)
       }
+      // Секрет (ссылка, код) лежит в очереди зашифрованным: открываем прямо перед сборкой
+      const data = unsealMailData(template.data, mail.data, mail.id, secretBox)
       let custom: MailTemplateText | undefined
       if (mail.custom != null) {
         try {
@@ -173,7 +181,7 @@ export async function processOutbox({
             mailTemplates[template.data] as EditableTemplate,
             mail.custom,
           )
-          renderMail(template.data, mail.data, custom)
+          renderMail(template.data, data, custom)
         } catch {
           custom = undefined
           // Содержимое снимка не логируем: текст мог быть испорчен внешней записью в базу.
@@ -184,7 +192,7 @@ export async function processOutbox({
       }
       const rendered = renderMail(
         template.data,
-        mail.data,
+        data,
         custom,
         await siteMailStyleOf(db, mail.siteId),
       )
@@ -201,6 +209,22 @@ export async function processOutbox({
         await releaseRest(batch.slice(index + 1))
         break
       }
+      if (isServerFailure(error)) {
+        // Сломался сервер, а не письмо: попытку не тратим, иначе за долгий сбой DNS или TLS
+        // очередь сгорала бы по письму за проход и ссылки сброса и приглашений стирались бы
+        result.serverDown = true
+        log(
+          `Письмо ${mail.id} (${mail.template}) не отправлено: ${errorText(error)}. ` +
+            'Сбой почтового сервера: попытка не засчитана, письма ждут',
+        )
+        try {
+          await repo.deferAfterServerFailure(mail, { now: now(), error: errorText(error) })
+        } catch {
+          // Не вышло — письмо вернётся в очередь само, когда истечёт аренда
+        }
+        await releaseRest(batch.slice(index + 1))
+        break
+      }
       const permanent =
         error instanceof MailDataError || (error instanceof MailSendError && error.permanent)
       const outcome = await repo.markFailedAttempt(mail, {
@@ -213,11 +237,6 @@ export async function processOutbox({
       log(
         `Письмо ${mail.id} (${mail.template}) не отправлено, попытка ${mail.attempts}: ${errorText(error)}`,
       )
-      if (isServerFailure(error)) {
-        result.serverDown = true
-        await releaseRest(batch.slice(index + 1))
-        break
-      }
       continue
     }
 

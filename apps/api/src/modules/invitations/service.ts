@@ -1,4 +1,5 @@
 import { and, eq } from 'drizzle-orm'
+import type { SecretBox } from '../../crypto/secret-box'
 import type { Db } from '../../db/client'
 import { siteMembers, sites, users } from '../../db/schema'
 import { enqueueMail } from '../../mail/outbox'
@@ -23,6 +24,8 @@ type NewInvitationInput = {
   inviter?: { id: string; name: string } | undefined
   adminUrl: string
   now?: Date
+  /** Ключ MAIL_ENCRYPTION_KEY: ссылка лежит в очереди писем зашифрованной. Нет — открытой */
+  secretBox?: SecretBox | undefined
 }
 
 /**
@@ -32,7 +35,7 @@ type NewInvitationInput = {
  * адреса на сайт отзывается
  */
 export async function createInvitation(db: Db, input: NewInvitationInput) {
-  const { siteId, email, role, inviter, adminUrl, now = new Date() } = input
+  const { siteId, email, role, inviter, adminUrl, now = new Date(), secretBox } = input
   const [site] = await db.select({ name: sites.name }).from(sites).where(eq(sites.id, siteId))
   if (!site) return { ok: false as const, problem: 'site_not_found' as const }
 
@@ -66,6 +69,7 @@ export async function createInvitation(db: Db, input: NewInvitationInput) {
         },
         to: email,
         siteId,
+        secretBox,
       },
       now,
     )

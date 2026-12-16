@@ -48,9 +48,11 @@ export type MailTemplate<S extends z.ZodType = z.ZodType> = {
   /**
    * В данных секрет — одноразовая ссылка с токеном (сброс пароля, приглашение). Тогда данные
    * стираются из очереди не только после отправки, но и после неудачи, а письмо, которое
-   * не ушло за lifetimeMs (срок ссылки), не отправляется вовсе и тоже теряет данные
+   * не ушло за lifetimeMs (срок ссылки), не отправляется вовсе и тоже теряет данные.
+   * sealed — строковые поля с самим секретом: пока письмо ждёт, они лежат в очереди
+   * зашифрованными (mail/sealed-data.ts)
    */
-  secret?: { lifetimeMs(data: z.output<S>): number }
+  secret?: { lifetimeMs(data: z.output<S>): number; sealed?: readonly string[] }
   /** parts — абзацы, кнопки и таблицы в оформлении письма: у писем сайта — по его теме */
   render(data: z.output<S>, parts: MailParts): MailContent
 }

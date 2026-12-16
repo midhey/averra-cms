@@ -305,6 +305,50 @@ describe('получатели заявок: владелец и клиент', 
     expect(texts.some((text) => text.includes('Новая заявка'))).toBe(false)
   })
 
+  it('отвязанный адрес не получит заявок, которые ждали в очереди писем (сбой SMTP)', async () => {
+    const siteId = await siteWithForm(api, owner.headers, 'Сайт со сменой адресов')
+    const put = (addresses: string[]) =>
+      api.app.request(`/api/sites/${siteId}/notifications/email`, {
+        method: 'PUT',
+        headers: jsonHeaders(owner.headers),
+        body: JSON.stringify({ addresses }),
+      })
+    expect((await put(['old@client.ru', 'kept@client.ru'])).status).toBe(200)
+    // Заявка пришла, пока оба адреса — получатели; почта не уходит (SMTP лежит)
+    expect((await submitLead(api, siteId)).status).toBe(200)
+    const pendingTo = async () =>
+      (
+        await api.db
+          .select()
+          .from(mailOutbox)
+          .where(and(eq(mailOutbox.siteId, siteId), eq(mailOutbox.template, 'lead-new')))
+      )
+        .map((row) => row.recipient)
+        .sort()
+    expect(await pendingTo()).toEqual(['kept@client.ru', 'old@client.ru'])
+
+    // Адрес убрали из списка — его письмо с заявкой удалено, у оставшегося — нет
+    expect((await put(['kept@client.ru'])).status).toBe(200)
+    expect(await pendingTo()).toEqual(['kept@client.ru'])
+
+    // Отвязали последний — и его письмо удалено
+    const [row] = await api.db
+      .select()
+      .from(notificationRecipients)
+      .where(
+        and(
+          eq(notificationRecipients.siteId, siteId),
+          eq(notificationRecipients.address, 'kept@client.ru'),
+        ),
+      )
+    const removed = await api.app.request(
+      `/api/sites/${siteId}/notifications/recipients/${row?.id}`,
+      { method: 'DELETE', headers: owner.headers },
+    )
+    expect(removed.status).toBe(204)
+    expect(await pendingTo()).toEqual([])
+  })
+
   it('почта выключена флажком — о смене получателей владельцы всё равно узнают', async () => {
     const siteId = await siteWithForm(api, owner.headers, 'Сайт без почтовых уведомлений')
     const client = await api.loginAs('client', siteId)

@@ -1,6 +1,8 @@
-import { eq } from 'drizzle-orm'
+import { and, eq } from 'drizzle-orm'
 import { afterAll, describe, expect, it } from 'vitest'
-import { users } from '../../db/schema'
+import { mailOutbox, users } from '../../db/schema'
+import { memoryMailer } from '../../mail/memory-mailer'
+import { siteWithForm, submitLead } from '../../notifications/testing/scenario'
 import { createTestApi, TEST_PASSWORD, testOrigins } from '../../testing'
 import { LastOwnerError, membersRepo } from './repo'
 
@@ -282,6 +284,40 @@ describe('последний владелец', () => {
         .where(eq(users.id, second.user.id))
       expect(row).toEqual({ role: 'owner', disabledAt: null })
       expect((await solo.app.request('/api/me', { headers: second.headers })).status).toBe(200)
+    } finally {
+      await solo.close()
+    }
+  })
+})
+
+describe('отключение и письма о заявках', () => {
+  it('отключённый владелец не получит заявок, которые ждали в очереди писем', async () => {
+    // Отдельная установка с почтой: заявка без получателей уходит всем владельцам письмом
+    const solo = await createTestApi({ mail: memoryMailer() })
+    try {
+      const first = await solo.loginAs('owner')
+      const second = await solo.loginAs('owner')
+      const siteId = await siteWithForm(solo, first.headers, 'Сайт без получателей')
+      expect((await submitLead(solo, siteId)).status).toBe(200)
+      const pendingTo = async () =>
+        (
+          await solo.db
+            .select({ recipient: mailOutbox.recipient })
+            .from(mailOutbox)
+            .where(and(eq(mailOutbox.siteId, siteId), eq(mailOutbox.template, 'lead-new')))
+        ).map((row) => row.recipient)
+      expect(await pendingTo()).toEqual(
+        expect.arrayContaining([first.user.email, second.user.email]),
+      )
+
+      const off = await solo.app.request(
+        `/api/sites/${solo.demoSiteId}/members/${first.user.id}/disable`,
+        { method: 'POST', headers: second.headers },
+      )
+      expect(off.status).toBe(200)
+      const left = await pendingTo()
+      expect(left).not.toContain(first.user.email)
+      expect(left).toContain(second.user.email)
     } finally {
       await solo.close()
     }

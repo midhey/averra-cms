@@ -51,7 +51,10 @@ export const invitationTemplate = defineMailTemplate({
     expiresInDays: 7,
   },
   // В ссылке токен: в очереди он живёт до отправки и не дольше, чем само приглашение
-  secret: { lifetimeMs: ({ expiresInDays }) => expiresInDays * 24 * 60 * 60 * 1000 },
+  secret: {
+    lifetimeMs: ({ expiresInDays }) => expiresInDays * 24 * 60 * 60 * 1000,
+    sealed: ['url'],
+  },
   render({ inviterName, siteName, role, url, expiresInDays }, ui) {
     const intro = `${inviterName} приглашает вас работать с сайтом «${siteName}» в Averra CMS.`
     const roleLine = `Ваша роль — ${roles[role]}.`
