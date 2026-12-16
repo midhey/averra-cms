@@ -34,7 +34,12 @@ import {
 } from '../editor/Preview'
 import { SandboxPreview } from '../editor/SandboxPreview'
 import { SiteHistory } from '../editor/SiteHistory'
-import { useDraftActions } from '../editor/use-draft-save'
+import {
+  draftChangedNotice,
+  freshLoadedNotice,
+  isDraftChanged,
+  useDraftActions,
+} from '../editor/use-draft-save'
 import { ApiRequestError, apiRequestError, messageOf } from '../errors'
 import { zodFieldErrors } from '../forms/field-errors'
 import { mediaMapOf } from '../media/media-format'
@@ -55,6 +60,8 @@ type State = {
   draft: SiteScriptInput
   published: SiteScriptInput
   unpublished: boolean
+  /** Версия черновика (draft-version.ts): её сверяют сохранение и возврат из истории */
+  version: string
   /** Замечания API к сохранённому черновику (см. withProblems в API) */
   problems?: readonly CustomBlockProblem[]
 }
@@ -100,6 +107,9 @@ function SiteScriptEditor({ siteId, state }: { siteId: string; state: State }) {
   const [unpublished, setUnpublished] = useState(state.unpublished)
   // Замечания API к сохранённому черновику: разбор кода там, где браузеру его не дают (CSP админки)
   const [checked, setChecked] = useState(state.problems ?? [])
+  // Версия черновика, на котором стоят правки формы. Ref: публикация после сохранения в том же
+  // действии берёт версию из ответа сохранения
+  const version = useRef(state.version)
   const codeRef = useRef<HTMLTextAreaElement>(null)
   const problemsId = useId()
 
@@ -132,8 +142,10 @@ function SiteScriptEditor({ siteId, state }: { siteId: string; state: State }) {
     )
     setUnpublished(next.unpublished)
     setChecked(next.problems ?? [])
+    version.current = next.version
     queryClient.setQueryData(queryKeys.siteScript(siteId), next)
   }
+  const fetchFresh = () => queryClient.fetchQuery({ ...siteScriptQuery(siteId), staleTime: 0 })
   const actions = useDraftActions({
     unsaved,
     unpublished,
@@ -145,9 +157,18 @@ function SiteScriptEditor({ siteId, state }: { siteId: string; state: State }) {
       return { ok: true, body: parsed.data }
     },
     async saveRequest(body) {
-      const res = await scriptApi.$put({ param, json: body })
+      const res = await scriptApi.$put({ param, query: { version: version.current }, json: body })
       if (res.status !== 200) throw await apiRequestError(res)
       return res.json()
+    },
+    async fresh() {
+      const next = await fetchFresh()
+      return {
+        body: SiteScript.parse(next.draft),
+        adoptVersion: () => {
+          version.current = next.version
+        },
+      }
     },
     savedBody: (saved) => saved.draft,
     async publishRequest(seen) {
@@ -173,9 +194,27 @@ function SiteScriptEditor({ siteId, state }: { siteId: string; state: State }) {
         if (res.status === 200) accept(await res.json())
         return { conflict: true, notice: { tone: 'warning', text: messageOf(error) } }
       }
+      // При сохранении правки в форме — их свежий черновик не заменяет: человек решает сам
+      if (isDraftChanged(error)) return draftChangedNotice(error)
       return undefined
     },
   })
+
+  // Черновик с сервера вместо формы: после возврата из истории и по «Загрузить свежую версию»
+  const [reloading, setReloading] = useState(false)
+  async function reload() {
+    setReloading(true)
+    try {
+      accept(await fetchFresh())
+      actions.clear()
+      return true
+    } catch (error) {
+      actions.notify({ tone: 'danger', text: `Не удалось загрузить: ${messageOf(error)}` })
+      return false
+    } finally {
+      setReloading(false)
+    }
+  }
 
   const showProblems = () => {
     const line = problems.find((item) => item.level === 'error' && item.line !== undefined)?.line
@@ -237,6 +276,10 @@ function SiteScriptEditor({ siteId, state }: { siteId: string; state: State }) {
           <div className={styles.actions}>
             <DraftActionBar
               draft={actions}
+              loadingFresh={reloading}
+              onLoadFresh={async () => {
+                if (await reload()) actions.notify(freshLoadedNotice)
+              }}
               note={
                 errorCount > 0 && (
                   <CodeProblemsNote count={errorCount} listId={problemsId} onShow={showProblems} />
@@ -249,10 +292,10 @@ function SiteScriptEditor({ siteId, state }: { siteId: string; state: State }) {
             entity="script"
             canRestore
             unsaved={unsaved}
-            busy={actions.pending}
+            busy={actions.pending || reloading}
+            version={() => version.current}
             onRestored={async () => {
-              accept(await queryClient.fetchQuery({ ...siteScriptQuery(siteId), staleTime: 0 }))
-              actions.clear()
+              await reload()
             }}
           />
         </div>

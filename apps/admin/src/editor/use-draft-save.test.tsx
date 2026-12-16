@@ -1,13 +1,16 @@
 // @vitest-environment happy-dom
+import { DRAFT_CHANGED_CODE } from '@averra/schema'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, cleanup, renderHook } from '@testing-library/react'
 import type { ReactNode } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { ApiRequestError } from '../errors'
+import { ApiRequestError, NetworkError } from '../errors'
 import {
   type DraftOptions,
   type DraftPrepared,
+  draftChangedNotice,
   draftPhase,
+  isDraftChanged,
   useDraftActions,
 } from './use-draft-save'
 
@@ -250,5 +253,70 @@ describe('useDraftActions', () => {
     // Экран после ответа принимает сохранённое: правок больше нет
     rerender({ ...opts, unsaved: false })
     expect(result.current.phase).toBe('saved')
+  })
+})
+
+describe('ответ на своё сохранение потерялся (LOG-4)', () => {
+  const changed = () => new ApiRequestError(409, 'Черновик изменили', [], DRAFT_CHANGED_CODE)
+
+  it('409 после обрыва, свежий равен потерянному — версия принята, повтор молча', async () => {
+    let version = 'v1'
+    let call = 0
+    const saveRequest = vi.fn(async (body: Body) => {
+      call += 1
+      // Первый запрос дошёл до API (там уже v2), но ответ потерялся
+      if (call === 1) throw new NetworkError()
+      if (version !== 'v2') throw changed()
+      return { draft: body }
+    })
+    const adoptVersion = vi.fn(() => {
+      version = 'v2'
+    })
+    const fresh = vi.fn(async () => ({ body: { title: 'Черновик' }, adoptVersion }))
+    const { result } = setup(options({ saveRequest, fresh }))
+    await act(async () => {
+      await result.current.save()
+    })
+    expect(result.current.phase).toBe('error')
+    let ok = false
+    await act(async () => {
+      ok = await result.current.save()
+    })
+    expect(ok).toBe(true)
+    expect(adoptVersion).toHaveBeenCalledOnce()
+    expect(saveRequest).toHaveBeenCalledTimes(3)
+  })
+
+  it('свежий черновик другой — честный конфликт, версия не принята', async () => {
+    const saveRequest = vi
+      .fn(async (_body: Body): Promise<Saved> => {
+        throw changed()
+      })
+      .mockRejectedValueOnce(new NetworkError())
+    const adoptVersion = vi.fn()
+    const fresh = vi.fn(async () => ({ body: { title: 'Правка коллеги' }, adoptVersion }))
+    const onFailure = (error: unknown) =>
+      isDraftChanged(error) ? draftChangedNotice(error) : undefined
+    const { result } = setup(options({ saveRequest, fresh, onFailure }))
+    await act(async () => {
+      await result.current.save()
+    })
+    await act(async () => {
+      await result.current.save()
+    })
+    expect(result.current.phase).toBe('conflict')
+    expect(adoptVersion).not.toHaveBeenCalled()
+  })
+
+  it('409 без обрыва перед ним — свежий черновик не запрашивается', async () => {
+    const saveRequest = vi.fn(async (_body: Body): Promise<Saved> => {
+      throw changed()
+    })
+    const fresh = vi.fn(async () => ({ body: { title: 'Черновик' }, adoptVersion: vi.fn() }))
+    const { result } = setup(options({ saveRequest, fresh }))
+    await act(async () => {
+      await result.current.save()
+    })
+    expect(fresh).not.toHaveBeenCalled()
   })
 })

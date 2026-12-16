@@ -184,6 +184,9 @@ export function UnitSettingsDialog({
   const [key, setKey] = useState(unit?.key ?? '')
   const [content, setContent] = useState(unit?.draft ?? { title: '', description: '', moduleId })
   const [access, setAccess] = useState(unit?.draftAccess ?? unit?.access ?? 'locked')
+  // Версия черновика юнита на момент открытия окна: оглавление может обновиться, а форма — нет.
+  // Юнит, который за это время сохранили в другом месте, сохранение не затрёт (409)
+  const [version] = useState(unit?.version)
   const write = useLearnWrite(siteId)
   const param = { siteId, slug: course.slug }
   const modules = course.draft.modules
@@ -200,6 +203,7 @@ export function UnitSettingsDialog({
               unit
                 ? unitApi.$put({
                     param: { ...param, id: unit.key },
+                    query: { version },
                     json: { content: draft, access },
                   })
                 : courseApi.units.$post({ param, json: { id: key.trim(), content: draft } }),

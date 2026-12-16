@@ -23,6 +23,13 @@ type DraftActionBarProps = {
   note?: ReactNode
   /** Кнопки экрана сверх «Сохранить» и «Опубликовать», например «Убрать с сайта» */
   children?: ReactNode
+  /**
+   * Черновик изменили в другом месте (фаза conflict): кнопка «Загрузить свежую версию» в итоге, как
+   * в редакторе страниц. Правки экрана при этом пропадают — об этом говорит текст итога
+   */
+  onLoadFresh?: () => void
+  /** Свежая версия загружается: кнопка показывает загрузку */
+  loadingFresh?: boolean
 }
 
 /**
@@ -39,12 +46,20 @@ export function DraftActionBar({
   submitSave = false,
   note,
   children,
+  onLoadFresh,
+  loadingFresh = false,
 }: DraftActionBarProps) {
   const { unsaved, unpublished, pending, saving, publishing, notice } = draft
+  const fresh =
+    draft.phase === 'conflict' && onLoadFresh ? (
+      <Button size="small" loading={loadingFresh} onClick={onLoadFresh}>
+        Загрузить свежую версию
+      </Button>
+    ) : undefined
   return (
     <>
       {notice && (
-        <InlineAlert tone={notice.tone} live>
+        <InlineAlert tone={notice.tone} live action={fresh}>
           {notice.text}
         </InlineAlert>
       )}

@@ -100,6 +100,7 @@ export function ReferenceScreen({
           slug={slug}
           articleKey={selection}
           draft={selection === null ? undefined : article.data?.draft}
+          version={selection === null ? undefined : article.data?.version}
           articles={articles}
           canPublish={canPublishLessons(site.access)}
           path={path}

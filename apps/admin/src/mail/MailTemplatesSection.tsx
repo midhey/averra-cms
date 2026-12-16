@@ -67,13 +67,17 @@ function TemplateCard({
         ) : fresh ? (
           <MailTemplateEditor
             template={fresh}
-            onAction={async (action, text) => {
-              const result = await changeMailTemplate(siteId, template.id, action, text)
+            onAction={async (action, text, version) => {
+              const result = await changeMailTemplate(siteId, template.id, action, text, version)
               if (action !== 'preview') {
                 await client.invalidateQueries({ queryKey: mailTemplatesQuery(siteId).queryKey })
                 await client.invalidateQueries({ queryKey: ['mail', 'templates'] })
               }
               return result
+            }}
+            onReload={async () => {
+              const rows = await client.fetchQuery({ ...mailTemplatesQuery(siteId), staleTime: 0 })
+              return rows.find((row) => row.id === template.id)
             }}
           />
         ) : (

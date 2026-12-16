@@ -61,10 +61,16 @@ function Overview({ siteId }: { siteId: string }) {
     .at(-1)
 
   const confirm = useConfirm()
+  // Каждая страница публикуется той версией черновика, что была в списке, когда человек нажал
+  // кнопку: черновик, который за это время сохранили в другом месте, на сайт без просмотра не
+  // уйдёт — такая страница попадёт в итог «не опубликованы» с причиной
   const publishAll = useMutation({
     mutationFn: (targets: readonly PageRow[]) =>
       publishPages(targets, (slug) =>
-        api.sites[':siteId'].pages[':slug'].publish.$post({ param: { siteId, slug }, json: {} }),
+        api.sites[':siteId'].pages[':slug'].publish.$post({
+          param: { siteId, slug },
+          json: { updatedAt: targets.find((page) => page.slug === slug)?.updatedAt },
+        }),
       ),
     onSettled: () =>
       Promise.all([
