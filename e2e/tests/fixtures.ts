@@ -1,4 +1,5 @@
 import { readFile } from 'node:fs/promises'
+import { isDeepStrictEqual } from 'node:util'
 import type { AppType } from '@averra/api'
 import {
   defaultFooter,
@@ -12,6 +13,7 @@ import {
   sameFooter,
   sameHeader,
   sameTheme,
+  type SiteSettingsPatchInput,
   type Theme,
 } from '@averra/schema'
 import { test as base, expect, type Locator, type Page } from '@playwright/test'
@@ -54,73 +56,123 @@ async function findDemoSite(): Promise<DemoSite> {
 }
 
 /**
+ * Настройки и главная демо-сайта после полного сброса — так, как их вернул API (с умолчаниями
+ * схемы). Следующий сброс сравнивает с ними и пропускает PATCH настроек и публикацию главной, если
+ * тест их не менял: каждое из этих действий ставит настоящую сборку Astro (API e2e запущен с
+ * PUBLISH_DIR), и сборка шла почти непрерывно, деля процессор с браузером и задерживая тесты,
+ * которые ждут свою сборку. Воркер один, поэтому хватает переменных модуля
+ */
+let settingsAfterReset: unknown
+let mainDraftAfterReset: unknown
+
+/** Настройки SEO — как у нового сайта установки: скрыт от поисковиков, остальное пусто */
+const demoSettings: SiteSettingsPatchInput = {
+  name: DEMO_SITE_NAME,
+  titleTemplate: '',
+  description: '',
+  language: 'ru',
+  url: '',
+  ogImage: null,
+  icon: null,
+  hideFromSearch: true,
+  verification: {},
+  analytics: {},
+  organization: {},
+  localBusiness: {},
+  searchMarkup: {},
+  robotsRules: [],
+  learnReferenceSeo: {},
+  redirects: [],
+  cookies: {},
+}
+
+async function readSettings(siteId: string) {
+  const res = await sites[':siteId'].settings.$get({ param: { siteId } })
+  if (res.status !== 200) throw new Error(`Настройки демо-сайта: ${res.status}`)
+  return (await res.json()).settings
+}
+
+/**
  * Возвращает демо-сайт в исходное состояние: на нём только главная, её черновик и
  * опубликованная версия — демо. Страницы, которые создали другие тесты, удаляются.
  * Так каждый тест стартует с одного и того же известного состояния, в каком бы порядке ни шёл
  */
 async function resetDemoSite() {
   const found = await findDemoSite()
-  // Настройки SEO — как у нового сайта установки: скрыт от поисковиков, остальное пусто
-  const settings = await sites[':siteId'].settings.$patch({
-    param: { siteId: found.id },
-    json: {
-      name: DEMO_SITE_NAME,
-      titleTemplate: '',
-      description: '',
-      language: 'ru',
-      url: '',
-      ogImage: null,
-      icon: null,
-      hideFromSearch: true,
-      verification: {},
-      analytics: {},
-      organization: {},
-      localBusiness: {},
-      searchMarkup: {},
-      robotsRules: [],
-      learnReferenceSeo: {},
-      redirects: [],
-      cookies: {},
-    },
-  })
-  expect(settings.status, 'сброс настроек SEO демо-сайта').toBe(200)
+  let settingsChanged = false
+  const current = await readSettings(found.id)
+  if (settingsAfterReset === undefined || !isDeepStrictEqual(current, settingsAfterReset)) {
+    const settings = await sites[':siteId'].settings.$patch({
+      param: { siteId: found.id },
+      json: demoSettings,
+    })
+    expect(settings.status, 'сброс настроек SEO демо-сайта').toBe(200)
+    settingsChanged = true
+  }
   const site = { ...found, name: DEMO_SITE_NAME }
   await resetTheme(site.id)
   await resetHeader(site.id)
   await resetFooter(site.id)
   await resetSiteScript(site.id)
-  const param = { siteId: site.id, slug: MAIN_PAGE_SLUG }
-  const page = sites[':siteId'].pages[':slug']
-  const saved = await page.$put({ param, json: { title: demoPageTitle, content: demoPage } })
-  expect(saved.status, 'сброс черновика демо-страницы').toBe(200)
-  const published = await page.publish.$post({ json: {}, param })
-  expect(published.status, 'публикация демо-страницы').toBe(200)
+  await resetMainPage(site.id)
 
+  const page = sites[':siteId'].pages[':slug']
   const list = await sites[':siteId'].pages.$get({ param: { siteId: site.id } })
   if (list.status !== 200) throw new Error(`Список страниц демо-сайта: ${list.status}`)
-  // Опубликованную политику или согласие API не удаляет, пока на них ссылается форма или кабинет
-  // учеников (sites/legal-uses.ts): такие страницы — вторым проходом, когда страницы с формами
-  // уже удалены. Кабинет без своей политики держит /privacy, поэтому на время удаления политикой
-  // назначена главная (она есть всегда), а потом настройка снова пуста
-  const policy = (policyPage: string) =>
-    sites[':siteId'].settings.$patch({
-      param: { siteId: site.id },
-      json: { cookies: { policyPage } },
-    })
-  expect((await policy(MAIN_PAGE_SLUG)).status, 'временная политика — главная').toBe(200)
   let rest = (await list.json()).map(({ slug }) => slug).filter((slug) => slug !== MAIN_PAGE_SLUG)
-  for (let pass = 0; pass < 2 && rest.length > 0; pass += 1) {
-    const kept: string[] = []
-    for (const slug of rest) {
-      const deleted = await page.$delete({ param: { siteId: site.id, slug } })
-      if (deleted.status === 409 && pass === 0) kept.push(slug)
-      else expect(deleted.status, `удаление страницы ${slug} демо-сайта`).toBe(204)
+  if (rest.length > 0) {
+    // Опубликованную политику или согласие API не удаляет, пока на них ссылается форма или
+    // кабинет учеников (sites/legal-uses.ts): такие страницы — вторым проходом, когда страницы с
+    // формами уже удалены. Кабинет без своей политики держит /privacy, поэтому на время удаления
+    // политикой назначена главная (она есть всегда), а потом настройка снова пуста. Только когда
+    // удалять есть что: каждая правка настроек — тоже сборка
+    const policy = (policyPage: string) =>
+      sites[':siteId'].settings.$patch({
+        param: { siteId: site.id },
+        json: { cookies: { policyPage } },
+      })
+    expect((await policy(MAIN_PAGE_SLUG)).status, 'временная политика — главная').toBe(200)
+    for (let pass = 0; pass < 2 && rest.length > 0; pass += 1) {
+      const kept: string[] = []
+      for (const slug of rest) {
+        const deleted = await page.$delete({ param: { siteId: site.id, slug } })
+        if (deleted.status === 409 && pass === 0) kept.push(slug)
+        else expect(deleted.status, `удаление страницы ${slug} демо-сайта`).toBe(204)
+      }
+      rest = kept
     }
-    rest = kept
+    expect((await policy('')).status, 'политика снова не выбрана').toBe(200)
+    settingsChanged = true
   }
-  expect((await policy('')).status, 'политика снова не выбрана').toBe(200)
   await resetCustomBlocks(site.id)
+  if (settingsChanged) settingsAfterReset = await readSettings(site.id)
   return site
+}
+
+/**
+ * Черновик и опубликованная версия главной — демо. Сохранение с публикацией — сборка, поэтому
+ * только если тест главную менял
+ */
+async function resetMainPage(siteId: string) {
+  const param = { siteId, slug: MAIN_PAGE_SLUG }
+  const page = sites[':siteId'].pages[':slug']
+  const current = await page.$get({ param })
+  if (current.status !== 200) throw new Error(`Главная демо-сайта: ${current.status}`)
+  const main = await current.json()
+  if (
+    mainDraftAfterReset !== undefined &&
+    main.title === demoPageTitle &&
+    main.publishedTitle === demoPageTitle &&
+    isDeepStrictEqual(main.draft, mainDraftAfterReset) &&
+    isDeepStrictEqual(main.published, mainDraftAfterReset)
+  ) {
+    return
+  }
+  const saved = await page.$put({ param, json: { title: demoPageTitle, content: demoPage } })
+  if (saved.status !== 200) throw new Error(`Сброс черновика демо-страницы: ${saved.status}`)
+  mainDraftAfterReset = (await saved.json()).draft
+  const published = await page.publish.$post({ json: {}, param })
+  expect(published.status, 'публикация демо-страницы').toBe(200)
 }
 
 /**
