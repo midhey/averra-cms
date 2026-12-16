@@ -13,7 +13,6 @@ import { learnBrowserColor, learnThemeCss } from '@averra/tokens/learn-theme'
 import { html, raw } from 'hono/html'
 import { referenceScriptPath } from './reference-client'
 import { referenceKitCss } from './reference-kit-css'
-import { referenceCss } from './reference-styles'
 
 /**
  * vocabulary — есть ли опубликованные уроки со словарём: по нему, как в кабинете, в шапке
@@ -236,7 +235,7 @@ export function referencePage(
         <meta property="og:locale" content="ru_RU" />
         <script type="application/ld+json">${raw(jsonLd)}</script>
         <link rel="stylesheet" href="/learn-reference-fonts.css" />
-        <style>${raw(learnThemeCss(site.theme) + referenceKitCss + referenceCss)}</style>
+        <style>${raw(learnThemeCss(site.theme) + referenceKitCss)}</style>
         <script src="${referenceScriptPath}" defer></script>
       </head>
       <body>

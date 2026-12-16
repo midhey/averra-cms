@@ -199,8 +199,8 @@ if (plan.styleOnly) {
   console.log('check:quick: менялся интерфейс — посмотрите глазами на стенде 1440 и 390')
 }
 if (plan.learnCss) {
-  console.log('check:quick: менялись исходники CSS справочника — pnpm --filter @averra/ui')
-  console.log('  build:learn-css, иначе CSS справочника устареет и упадёт learn-css.test.ts')
+  console.log('check:quick: менялись исходники CSS серверных страниц — pnpm --filter @averra/ui')
+  console.log('  build:learn-css, иначе собранный CSS устареет и упадёт learn-css.test.ts')
 }
 if (plan.smoke || plan.e2eSpecs.length > 0) {
   console.log('check:quick: e2e затронутой области:')

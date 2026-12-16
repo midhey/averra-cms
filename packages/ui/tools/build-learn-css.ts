@@ -1,6 +1,9 @@
 import { writeFileSync } from 'node:fs'
-import { learnCssModule, learnCssModuleSource } from './learn-css.ts'
+import { serverCssModuleSource, serverStyles } from './learn-css.ts'
 
-// Пересобирает CSS серверного справочника после правки токенов, темы кабинета или миксинов
-writeFileSync(learnCssModule, learnCssModuleSource())
-console.log(`Записано: ${learnCssModule}`)
+// Пересобирает CSS серверных страниц (справочник, ответ на форму) после правки их .scss, токенов,
+// темы кабинета или миксинов
+for (const style of serverStyles) {
+  writeFileSync(style.module, serverCssModuleSource(style))
+  console.log(`Записано: ${style.module}`)
+}
