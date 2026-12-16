@@ -5,6 +5,7 @@ import type { Browser, Locator, Page } from '@playwright/test'
 import { publishDir } from '../urls'
 import { expect, sites, test } from './fixtures'
 import { serveRelease } from './release-server'
+import { shot } from './shots'
 
 // Настройки стандартных шапки и подвала (шаг 4.13): владелец в админке ставит логотип текстом,
 // кнопку с текстом для телефона «в строке шапки», вид кнопки и пунктов, меню во весь экран,
@@ -185,10 +186,10 @@ test('настройки шапки и подвала: админка → сай
   await expect(footerPreview.getByRole('link', { name: /^Согласие на обработку/ })).toBeVisible()
   await page.getByRole('button', { name: 'Опубликовать подвал' }).click()
   await expect(page.getByText(/Подвал опубликован/)).toBeVisible()
-  await page.screenshot({ path: testInfo.outputPath('admin-footer-1440.png'), fullPage: true })
+  await shot(page, testInfo.outputPath('admin-footer-1440.png'), { fullPage: true })
   await page.setViewportSize({ width: 375, height: 812 })
   expect(await noHorizontalScroll(page)).toBe(true)
-  await page.screenshot({ path: testInfo.outputPath('admin-footer-375.png'), fullPage: true })
+  await shot(page, testInfo.outputPath('admin-footer-375.png'), { fullPage: true })
   await page.setViewportSize({ width: 1440, height: 900 })
 
   // Редактор страницы: у «Спасибо» шапка короткая
@@ -243,7 +244,7 @@ test('настройки шапки и подвала: админка → сай
       'border-bottom-color': 'rgba(0, 0, 0, 0)',
     })
     expect(await noHorizontalScroll(wide.page)).toBe(true)
-    await wide.page.screenshot({ path: testInfo.outputPath('site-1440-nojs.png') })
+    await shot(wide.page, testInfo.outputPath('site-1440-nojs.png'))
     await wide.context.close()
 
     // С JS: наведение заметно меняет фон и приподнимает кнопку, фокус — кольцо, не сливается
@@ -267,7 +268,7 @@ test('настройки шапки и подвала: админка → сай
       'наведение видно',
     ).toBeGreaterThanOrEqual(1.15)
     expect(contrast(hoverBg, rest.color ?? ''), 'текст на наведении').toBeGreaterThanOrEqual(4.5)
-    await live.page.screenshot({ path: testInfo.outputPath('site-1440-hover.png') })
+    await shot(live.page, testInfo.outputPath('site-1440-hover.png'))
     // Пункт меню под курсором («Цвет акцента»): цвет заметно другой — или, если акцент почти
     // цвета текста, ещё и подчёркивание (WCAG 1.4.1)
     const item = live.page
@@ -299,7 +300,7 @@ test('настройки шапки и подвала: админка → сай
       contrast(rest['background-color'] ?? '', pageBg),
       'кнопка на фоне',
     ).toBeGreaterThanOrEqual(3)
-    await live.page.screenshot({ path: testInfo.outputPath('site-1440-focus.png') })
+    await shot(live.page, testInfo.outputPath('site-1440-focus.png'))
     // Подвал: фон страницы, без линии, свой текст, согласие, без «©»
     const footer = live.page.locator('footer[data-site-footer]')
     await footer.scrollIntoViewIfNeeded()
@@ -316,7 +317,7 @@ test('настройки шапки и подвала: админка → сай
     )
     await expect(footer.locator('[data-part="mark"]')).toHaveText('Ре')
     await expect(footer).not.toContainText('©')
-    await footer.screenshot({ path: testInfo.outputPath('site-1440-footer.png') })
+    await shot(footer, testInfo.outputPath('site-1440-footer.png'))
     await live.context.close()
 
     // «Уменьшить движение» — цвет меняется, кнопка не двигается
@@ -352,7 +353,7 @@ test('настройки шапки и подвала: админка → сай
         `не налезают ${width}`,
       ).toBe(true)
       expect(await noHorizontalScroll(narrow.page)).toBe(true)
-      await narrow.page.screenshot({ path: testInfo.outputPath(`site-${width}-nojs.png`) })
+      await shot(narrow.page, testInfo.outputPath(`site-${width}-nojs.png`))
       await summary.click()
       const panelNav = narrow.page.getByRole('navigation', { name: 'Меню сайта' })
       await expect(panelNav).toBeVisible()
@@ -369,7 +370,7 @@ test('настройки шапки и подвала: админка → сай
       // Низ панели — ровно низ окна, без поправки на высоту шапки: так ловится высота «64 px»
       // вместо настоящей
       expect((panel?.y ?? 0) + (panel?.height ?? 0)).toBeGreaterThanOrEqual(812 - 1)
-      await narrow.page.screenshot({ path: testInfo.outputPath(`site-${width}-nojs-menu.png`) })
+      await shot(narrow.page, testInfo.outputPath(`site-${width}-nojs-menu.png`))
       await narrow.context.close()
     }
 
@@ -401,7 +402,7 @@ test('настройки шапки и подвала: админка → сай
         `подвал у низа ${width}`,
       ).toBe(height)
       expect(await noHorizontalScroll(short.page)).toBe(true)
-      await short.page.screenshot({ path: testInfo.outputPath(`site-${width}-short.png`) })
+      await shot(short.page, testInfo.outputPath(`site-${width}-short.png`))
       await short.context.close()
     }
   } finally {

@@ -1,6 +1,7 @@
 import type { Browser, Page } from '@playwright/test'
 import { urls } from '../urls'
 import { expect, sites, test } from './fixtures'
+import { shot } from './shots'
 
 // Свои шапка и подвал (шаг 4.15): свой блок с местом «шапка» и «подвал» вместо стандартных. Шаблон
 // получает меню, кнопку, логотип и «Организацию» данными; CSS и скрипт определения достают до своей
@@ -172,7 +173,7 @@ test('своя шапка и подвал на сайте: данные, CSS и 
   await expect(legal.getByRole('link', { name: 'Политика конфиденциальности' })).toBeVisible()
   await expect(legal.getByRole('button', { name: 'Настройки cookie' })).toBeVisible()
   expect(await noHorizontalScroll(wide.page)).toBe(true)
-  await wide.page.screenshot({ path: testInfo.outputPath('site-1440.png'), fullPage: true })
+  await shot(wide.page, testInfo.outputPath('site-1440.png'), { fullPage: true })
   // Сборка при прокрутке — на корне своей шапки (главная длиннее экрана)
   await wide.page.goto(`${urls.renderer}/`)
   await wide.page.evaluate('window.scrollTo(0, document.documentElement.scrollHeight)')
@@ -208,7 +209,7 @@ test('своя шапка и подвал на сайте: данные, CSS и 
   ).toBe(true)
   await summary.click()
   expect(await noHorizontalScroll(phone.page)).toBe(true)
-  await phone.page.screenshot({ path: testInfo.outputPath('site-375.png'), fullPage: true })
+  await shot(phone.page, testInfo.outputPath('site-375.png'), { fullPage: true })
   await phone.context.close()
 
   // ── 375, без JS: меню открывается, пункт ведёт к блоку ──────────────────────────────────────
@@ -220,7 +221,7 @@ test('своя шапка и подвал на сайте: данные, CSS и 
     name: 'Преимущества',
   })
   await expect(link).toBeVisible()
-  await plain.page.screenshot({ path: testInfo.outputPath('site-375-nojs-menu.png') })
+  await shot(plain.page, testInfo.outputPath('site-375-nojs-menu.png'))
   await link.click()
   await expect(plain.page).toHaveURL(/#benefits$/)
   // Документы на месте и без JS; «Настройки cookie» без скрипта не показываются
@@ -261,10 +262,10 @@ test('редактор показывает черновую шапку; «Ст�
   await page.getByRole('button', { name: 'Сохранить', exact: true }).click()
   await expect(page.getByText('Шапка сохранена')).toBeVisible()
   expect(await noHorizontalScroll(page)).toBe(true)
-  await page.screenshot({ path: testInfo.outputPath('admin-header-1440.png'), fullPage: true })
+  await shot(page, testInfo.outputPath('admin-header-1440.png'), { fullPage: true })
   await page.setViewportSize({ width: 375, height: 812 })
   expect(await noHorizontalScroll(page)).toBe(true)
-  await page.screenshot({ path: testInfo.outputPath('admin-header-375.png'), fullPage: true })
+  await shot(page, testInfo.outputPath('admin-header-375.png'), { fullPage: true })
   await page.setViewportSize({ width: 1440, height: 900 })
 
   // B12: редактор страницы — с черновой шапкой и подписью, какая она
@@ -275,7 +276,7 @@ test('редактор показывает черновую шапку; «Ст�
   ).toHaveText('ремонт с душой')
   await expect(editorPreview.locator(`footer[data-custom-block="${FOOTER_KEY}"]`)).toBeVisible()
   await expect(page.getByText(/Шапка показана черновиком/)).toBeVisible()
-  await page.screenshot({ path: testInfo.outputPath('admin-editor-1440.png') })
+  await shot(page, testInfo.outputPath('admin-editor-1440.png'))
 
   // Откат: «Стандартная» — и на сайте снова стандартная шапка
   await page.goto('/header')
@@ -320,7 +321,7 @@ test('свой подвал создают в «Свои блоки»: мест�
       .locator('[data-legal-footer]')
       .getByRole('link', { name: 'Политика конфиденциальности' }),
   ).toBeVisible()
-  await page.screenshot({ path: testInfo.outputPath('admin-block-footer-1440.png') })
+  await shot(page, testInfo.outputPath('admin-block-footer-1440.png'))
   await page.setViewportSize({ width: 375, height: 812 })
   expect(await noHorizontalScroll(page)).toBe(true)
 

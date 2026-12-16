@@ -2,6 +2,7 @@ import { expect, test } from '@playwright/test'
 import { urls } from '../urls'
 import { clientIp, separateClientIps } from './client-ip'
 import { completeLearnRegistration, enterLearnCode, requestLearnCode } from './learn-account'
+import { shot, shotsEnabled } from './shots'
 
 separateClientIps()
 
@@ -77,10 +78,11 @@ for (const width of [390, 1366]) {
       await page.getByRole('link', { name: 'Открыть доступ', exact: true }).click()
       await expect(page.getByRole('heading', { name: 'Разговор в классе', level: 1 })).toBeVisible()
       await expect(page.getByText('Тестовый режим оплаты: деньги не спишутся')).toBeVisible()
-      await page.screenshot({ path: testInfo.outputPath(`test-checkout-${width}.png`) })
-      if (width === 1366) {
+      await shot(page, testInfo.outputPath(`test-checkout-${width}.png`))
+      // Ширина 1920 — только ради снимка: без E2E_SHOTS переключать окно незачем
+      if (width === 1366 && shotsEnabled) {
         await page.setViewportSize({ width: 1920, height: 1000 })
-        await page.screenshot({ path: testInfo.outputPath('test-checkout-1920.png') })
+        await shot(page, testInfo.outputPath('test-checkout-1920.png'))
         await page.setViewportSize({ width, height: 895 })
       }
       await expect(page.getByRole('link', { name: 'условия оферты' })).toHaveAttribute(

@@ -4,6 +4,7 @@ import { resolve } from 'node:path'
 import sharp from 'sharp'
 import { urls } from '../urls'
 import { editor, expect, sites, test } from './fixtures'
+import { shot } from './shots'
 
 // Свои блоки: владелец собирает блок «Тарифы с наклейкой» — поля с повторителем и картинкой,
 // шаблон Liquid и CSS, — публикует его; редактор ставит блок на страницу из раздела «Свои»,
@@ -112,10 +113,10 @@ test('свой блок: поля с повторителем и картинк�
   const adminOverflow = () =>
     page.evaluate('document.documentElement.scrollWidth - document.documentElement.clientWidth')
   await page.getByRole('tab', { name: 'Поля' }).click()
-  await page.screenshot({ path: testInfo.outputPath('block-screen-desktop.png'), fullPage: true })
+  await shot(page, testInfo.outputPath('block-screen-desktop.png'), { fullPage: true })
   await page.setViewportSize({ width: 375, height: 812 })
   expect(await adminOverflow(), 'прокрутка экрана блока на 375').toBe(0)
-  await page.screenshot({ path: testInfo.outputPath('block-screen-375.png'), fullPage: true })
+  await shot(page, testInfo.outputPath('block-screen-375.png'), { fullPage: true })
   await page.setViewportSize({ width: 1280, height: 720 })
 
   // Редактор страницы: блок — в разделе «Свои» каталога
@@ -199,7 +200,7 @@ test('свой блок: поля с повторителем и картинк�
     await site.setViewportSize({ width, height })
     await block.scrollIntoViewIfNeeded()
     expect(await overflow(), `горизонтальная прокрутка на ${width}`).toBe(0)
-    await block.screenshot({ path: testInfo.outputPath(`custom-block-${width}.png`) })
+    await shot(block, testInfo.outputPath(`custom-block-${width}.png`))
   }
   await context.close()
 })

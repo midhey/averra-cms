@@ -1,5 +1,6 @@
 import { LearnPlacementDraft } from '@averra/schema'
 import { expect, test } from '@playwright/test'
+import { attachShot } from './shots'
 
 for (const width of [390, 1366, 1920]) {
   test(`оглавление показывает все уровни курса при ширине ${width} px`, async ({
@@ -33,10 +34,7 @@ for (const width of [390, 1366, 1920]) {
     await expect(page.getByRole('link', { name: 'Как спросить дорогу', exact: true })).toBeVisible()
     await expect(page.getByRole('link', { name: 'Банк вопросов теста уровня' })).toBeVisible()
     expect(await page.locator('html').evaluate((el) => el.scrollWidth)).toBeLessThanOrEqual(width)
-    await testInfo.attach(`оглавление-${width}`, {
-      body: await page.screenshot(),
-      contentType: 'image/png',
-    })
+    await attachShot(testInfo, `оглавление-${width}`, page)
 
     await page.goto('/courses/e2e-photo')
     await expect(page.getByRole('link', { name: 'Банк вопросов теста уровня' })).toHaveCount(0)
@@ -90,10 +88,7 @@ for (const width of [390, 1366, 1920]) {
     })
     expect(captionFillsTable).toBe(true)
     expect(await page.locator('html').evaluate((el) => el.scrollWidth)).toBeLessThanOrEqual(width)
-    await testInfo.attach(`банк-вопросов-${width}`, {
-      body: await page.screenshot(),
-      contentType: 'image/png',
-    })
+    await attachShot(testInfo, `банк-вопросов-${width}`, page)
     await filters.getByRole('button', { name: 'Сбросить' }).click()
     await expect(filters.getByRole('status')).toHaveText('Найдено 16 из 16')
   })

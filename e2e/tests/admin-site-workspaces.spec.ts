@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import sharp from 'sharp'
 import { expect, mediaScreen, sites, test } from './fixtures'
+import { attachShot } from './shots'
 
 const seo = [
   ['Поиск и соцсети', '/seo'],
@@ -82,10 +83,7 @@ for (const width of [390, 1366, 1920]) {
       await expect(media.item(freeName)).toBeVisible()
       await expect(media.item(usedName)).toHaveCount(0)
       expect(await page.locator('html').evaluate((el) => el.scrollWidth)).toBeLessThanOrEqual(width)
-      await testInfo.attach(`медиатека-${width}`, {
-        body: await page.screenshot(),
-        contentType: 'image/png',
-      })
+      await attachShot(testInfo, `медиатека-${width}`, page)
       await search.fill('файла-с-таким-именем-нет')
       await expect(page.getByRole('heading', { name: 'Файлы не найдены' })).toBeVisible()
       await page.getByRole('button', { name: 'Сбросить фильтры' }).click()
@@ -113,10 +111,7 @@ for (const width of [390, 1366, 1920]) {
       await expect(link).toHaveAttribute('aria-current', 'page')
     }
     expect(await page.locator('html').evaluate((el) => el.scrollWidth)).toBeLessThanOrEqual(width)
-    await testInfo.attach(`seo-${width}`, {
-      body: await page.screenshot(),
-      contentType: 'image/png',
-    })
+    await attachShot(testInfo, `seo-${width}`, page)
   })
 }
 

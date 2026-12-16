@@ -7,6 +7,7 @@ import sharp from 'sharp'
 import { publishDir, urls } from '../urls'
 import { editor, expect, ownerApi, sites, test } from './fixtures'
 import { serveRelease } from './release-server'
+import { shot } from './shots'
 
 // Окна и поведения (решение «Окна и поведения»): кнопка с «Открывать в окне» открывает
 // страницу-окно поверх, Esc и фон закрывают, фокус возвращается; без JS — переход на страницу;
@@ -179,7 +180,7 @@ test('окно с формой: Esc, фон, фокус, отправка с у�
       expect(box?.width).toBeGreaterThanOrEqual(44)
       expect(box?.height).toBeGreaterThanOrEqual(44)
       expect(await noHorizontalScroll(site.page)).toBe(true)
-      await site.page.screenshot({ path: testInfo.outputPath(`window-${width}.png`) })
+      await shot(site.page, testInfo.outputPath(`window-${width}.png`))
 
       // На 375 окно с формой прокручивается и само получает фокус: Shift+Tab с «Закрыть» ставит
       // фокус на <dialog>, и кольцо фокуса у него видно
@@ -247,7 +248,7 @@ test('окно с формой: Esc, фон, фокус, отправка с у�
       await expect(contact).toBeInViewport({ ratio: 1 })
       await expect(dialog).toBeVisible()
       await expect(site.page).toHaveURL(`${urls.renderer}/`)
-      await site.page.screenshot({ path: testInfo.outputPath(`window-error-${width}.png`) })
+      await shot(site.page, testInfo.outputPath(`window-error-${width}.png`))
 
       // Верный ник — успех в окне, без перехода
       await signup.getByLabel('Где удобнее общаться').selectOption('Telegram')
@@ -257,7 +258,7 @@ test('окно с формой: Esc, фон, фокус, отправка с у�
       await expect(signup).toBeHidden()
       await expect(site.page).toHaveURL(`${urls.renderer}/`)
       expect(site.violations).toEqual([])
-      await site.page.screenshot({ path: testInfo.outputPath(`window-sent-${width}.png`) })
+      await shot(site.page, testInfo.outputPath(`window-sent-${width}.png`))
     } finally {
       await site.context.close()
     }
@@ -502,7 +503,7 @@ test('кнопка и пункт меню шапки с «Открывать в 
       .getByRole('link', { name: 'Запись' })
       .click()
     await expect(dialog).toBeVisible()
-    await wide.page.screenshot({ path: testInfo.outputPath('header-window-1440.png') })
+    await shot(wide.page, testInfo.outputPath('header-window-1440.png'))
     expect(wide.violations).toEqual([])
   } finally {
     await wide.context.close()
@@ -523,7 +524,7 @@ test('кнопка и пункт меню шапки с «Открывать в 
     await expect(dialog).toBeVisible()
     await expect(narrow.page).toHaveURL(`${urls.renderer}/`)
     expect(await noHorizontalScroll(narrow.page)).toBe(true)
-    await narrow.page.screenshot({ path: testInfo.outputPath('header-window-375.png') })
+    await shot(narrow.page, testInfo.outputPath('header-window-375.png'))
     await narrow.page.keyboard.press('Escape')
     await expect(dialog).toBeHidden()
     await expect(burger).toBeFocused()
@@ -592,7 +593,7 @@ test('тема и SEO для соцсетей из админки: моно-шр
   await expect(windowCss).toBeFocused()
   expect(saves).toEqual([])
   await windowCss.fill(css)
-  await page.screenshot({ path: testInfo.outputPath('theme-admin-1440.png'), fullPage: true })
+  await shot(page, testInfo.outputPath('theme-admin-1440.png'), { fullPage: true })
   await page.getByRole('button', { name: 'Сохранить', exact: true }).click()
   await expect(
     page.getByText('Тема сохранена. На сайте она появится после публикации'),
@@ -609,7 +610,7 @@ test('тема и SEO для соцсетей из админки: моно-шр
   await expect(windowCss).toHaveValue(css)
   await page.setViewportSize({ width: 375, height: 812 })
   expect(await noHorizontalScroll(page)).toBe(true)
-  await page.screenshot({ path: testInfo.outputPath('theme-admin-375.png'), fullPage: true })
+  await shot(page, testInfo.outputPath('theme-admin-375.png'), { fullPage: true })
   await page.setViewportSize({ width: 1440, height: 900 })
 
   // Панель «SEO»: поля для соцсетей, после перезагрузки на месте

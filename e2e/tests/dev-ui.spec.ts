@@ -1,4 +1,5 @@
 import { expect, test } from './fixtures'
+import { shot } from './shots'
 
 // Витрина компонентов (/dev/ui, только в разработке): основа экранов.
 // Поведение компонентов проверяют тесты админки (src/ui/*.test.tsx), здесь — настоящий браузер:
@@ -45,7 +46,7 @@ test.describe('витрина компонентов', () => {
           }),
         ).toBe(true)
       }
-      await summary.screenshot({ path: testInfo.outputPath(`lead-summary-${label}.png`) })
+      await shot(summary, testInfo.outputPath(`lead-summary-${label}.png`))
       const positions = await summary
         .getByText(/заявок за этот период нет/)
         .evaluateAll((nodes) => nodes.map((node) => node.getBoundingClientRect().top))

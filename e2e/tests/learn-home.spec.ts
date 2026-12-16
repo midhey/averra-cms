@@ -2,6 +2,7 @@ import { LearnCabinetCatalog, LearnCourseOutline } from '@averra/schema'
 import { expect, type Page, type TestInfo, test } from '@playwright/test'
 import { separateClientIps } from './client-ip'
 import { completeLearnRegistration, enterLearnCode, requestLearnCode } from './learn-account'
+import { shot } from './shots'
 
 test.use({ storageState: { cookies: [], origins: [] } })
 separateClientIps()
@@ -112,7 +113,7 @@ async function checkHome(page: Page, info: TestInfo, variant: 'guest' | 'student
         }),
       ).toBe(0)
     }
-    await page.screenshot({ path: info.outputPath(`${variant}-${width}.png`), fullPage: true })
+    await shot(page, info.outputPath(`${variant}-${width}.png`), { fullPage: true })
   }
 }
 
