@@ -137,6 +137,14 @@ export type AppDeps = {
 /** Запросов сброса пароля на один адрес: не больше трёх за 15 минут */
 const RESET_REQUESTS_PER_EMAIL = { max: 3, windowMs: 15 * 60 * 1000 } as const
 
+/**
+ * Строка журнала запросов без строки запроса: в параметрах бывают почта и имя (поиск учеников
+ * и заявок, ?q=…) — персональные данные в журнал не пишем (152-ФЗ). Путь остаётся: по нему
+ * видно, что за запрос. Логгер Hono пишет «<-- GET /путь?запрос» и «--> GET /путь?запрос 200 5ms»,
+ * пробелов в адресе нет — запрос кончается на первом пробеле или в конце строки
+ */
+export const withoutQueryString = (line: string) => line.replace(/\?\S*/, '')
+
 export function createApp(deps: AppDeps) {
   const { db, auth, trustedOrigins, log, mail, adminUrl, notifications } = deps
   const learnAppUrl = deps.learnEnabled ? deps.learnAppUrl : undefined
@@ -164,7 +172,8 @@ export function createApp(deps: AppDeps) {
     .use(
       logger((line) => {
         // Секрет предпросмотра находится в пути: в журнал запросов он попадать не должен
-        if (!line.includes(` ${FALLBACK_PREFIX}/`) && !line.includes('/api/preview/')) log(line)
+        if (line.includes(` ${FALLBACK_PREFIX}/`) || line.includes('/api/preview/')) return
+        log(withoutQueryString(line))
       }),
     )
     .basePath('/api')

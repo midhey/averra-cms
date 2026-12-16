@@ -1,9 +1,11 @@
-import { hero, type PageContentInput } from '@averra/schema'
+import { hero, type PageContent, type PageContentInput } from '@averra/schema'
 import { defaultTheme } from '@averra/tokens'
+import { eq } from 'drizzle-orm'
 import { testClient } from 'hono/testing'
 import { afterAll, describe, expect, it } from 'vitest'
-import { pages as pagesTable } from '../../db/schema'
+import { pages as pagesTable, sites as sitesTable } from '../../db/schema'
 import { createTestApi } from '../../testing'
+import { legalPageUses } from './legal-uses'
 import { sitesRepo } from './repo'
 
 // Новый сайт в базе, список, создание и удаление страниц.
@@ -348,6 +350,109 @@ describe('удаление страницы', () => {
       content,
     })
     expect(ok.status).toBe(200)
+  })
+
+  describe('политика и согласие, на которые ссылаются', () => {
+    const empty = { blocks: [] }
+    /** Страница прямо в базу: опубликованная (published) или только черновик */
+    const insertPage = (
+      siteId: string,
+      slug: string,
+      draft: object = empty,
+      published: object | null = empty,
+    ) =>
+      // Форма в тесте — только то, что читает проверка ссылок: схему блока она не проходит
+      db.insert(pagesTable).values({
+        siteId,
+        slug,
+        title: slug,
+        draft: draft as PageContent,
+        published: published as PageContent | null,
+        publishedTitle: published ? slug : null,
+      })
+    const formPage = (props: Record<string, string>) => ({
+      blocks: [
+        {
+          id: 'lead',
+          type: 'form',
+          props: { title: 'Заявка', fields: [{ name: 'phone', type: 'phone' }], ...props },
+        },
+      ],
+    })
+    const remove = (siteId: string, slug: string) =>
+      sites[':siteId'].pages[':slug'].$delete({ param: { siteId, slug } })
+    const issuesOf = async (res: { json(): Promise<unknown> }) =>
+      ((await res.json()) as { error: { message: string; issues: { path: string }[] } }).error
+
+    it('политику из «Cookie и согласие» не удаляет, пока её не сменят', async () => {
+      const site = await newSite()
+      await insertPage(site.id, 'privacy')
+      await db
+        .update(sitesTable)
+        .set({ settings: { cookies: { policyPage: 'privacy' } } })
+        .where(eq(sitesTable.id, site.id))
+
+      const res = await remove(site.id, 'privacy')
+      expect(res.status).toBe(409)
+      const error = await issuesOf(res)
+      expect(error.message).toMatch(/^Страница на сайте служит документом/)
+      expect(error.message).toContain('«Cookie и согласие»')
+      expect(error.issues).toEqual([expect.objectContaining({ path: 'legal' })])
+      expect(await publishedSlugs(site.id)).toContain('privacy')
+
+      await db.update(sitesTable).set({ settings: {} }).where(eq(sitesTable.id, site.id))
+      expect((await remove(site.id, 'privacy')).status).toBe(204)
+    })
+
+    it('согласие и политику формы — ни с сайта, ни из черновика формы', async () => {
+      const site = await newSite()
+      await insertPage(site.id, 'consent')
+      await insertPage(site.id, 'privacy')
+      // Форма на сайте ведёт на согласие, а в черновике другой страницы — на политику
+      await insertPage(site.id, 'kontakty', formPage({ consentUrl: '/consent/' }))
+      await insertPage(site.id, 'zayavka', formPage({ policyUrl: '/privacy#cookies' }), null)
+
+      const consent = await remove(site.id, 'consent')
+      expect(consent.status).toBe(409)
+      expect((await issuesOf(consent)).message).toContain(
+        'согласие формы «Заявка» на странице /kontakty',
+      )
+      const privacy = await remove(site.id, 'privacy')
+      expect(privacy.status).toBe(409)
+      expect((await issuesOf(privacy)).message).toContain(
+        'политика формы «Заявка» на странице /zayavka',
+      )
+
+      // Убрали формы — документы удаляются
+      expect((await remove(site.id, 'kontakty')).status).toBe(204)
+      expect((await remove(site.id, 'zayavka')).status).toBe(204)
+      expect((await remove(site.id, 'consent')).status).toBe(204)
+      expect((await remove(site.id, 'privacy')).status).toBe(204)
+    })
+
+    it('кабинет учеников без своей политики держит /privacy: с ней соглашаются ученики', async () => {
+      const site = await newSite()
+      await insertPage(site.id, 'privacy')
+      const stored = { id: site.id, settings: {} }
+      // policyPage пуст — кабинет берёт /privacy (learnPolicyUrl)
+      expect(await legalPageUses(db, stored, 'privacy', { learnEnabled: true })).toEqual([
+        expect.stringContaining('кабинета учеников'),
+      ])
+      // Без Learn и со своей политикой в настройках /privacy кабинету не нужна
+      expect(await legalPageUses(db, stored, 'privacy')).toEqual([])
+      const own = { id: site.id, settings: { cookies: { policyPage: 'politika' } } }
+      expect(await legalPageUses(db, own, 'privacy', { learnEnabled: true })).toEqual([])
+    })
+
+    it('черновик политики и страницу с похожим адресом удаляет: на сайте их нет или ссылка не на них', async () => {
+      const site = await newSite()
+      // Политика ещё не опубликована: ссылки на неё и так ведут в никуда, держать её незачем
+      await insertPage(site.id, 'privacy', empty, null)
+      await insertPage(site.id, 'privacy-old')
+      await insertPage(site.id, 'kontakty', formPage({ policyUrl: '/privacy' }))
+      expect((await remove(site.id, 'privacy-old')).status).toBe(204)
+      expect((await remove(site.id, 'privacy')).status).toBe(204)
+    })
   })
 
   it('удаляет только на своём сайте', async () => {

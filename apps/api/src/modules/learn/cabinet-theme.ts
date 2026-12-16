@@ -111,7 +111,7 @@ export async function publicLearnTheme(
     contacts: main?.published
       ? { phone, email, address, socials: socialLinks([...new Set(socials)]) }
       : null,
-    account: accountsEnabled ? { policyUrl: learnPolicyUrl(site, siteUrl) } : null,
+    account: accountsEnabled ? { policyUrl: await learnPolicyUrl(db, site, siteUrl) } : null,
     ...(salesEnabled && { salesEnabled: true as const }),
     ...(readLearnAudioSettings(site.settings).enabled && { voiceEnabled: true as const }),
   } satisfies LearnCabinetTheme

@@ -107,7 +107,10 @@ export function createAuth({
     // поиск Better Auth «по строке как есть» не принял хеш за токен (auth/password-reset.ts)
     verification: { storeIdentifier: { hash: hashVerificationIdentifier } },
     // Отключённый участник (users.disabled_at) не входит: ни паролем, ни после сброса пароля, ни
-    // сменой пароля. Все его сессии удаляет само отключение (modules/members), а здесь — новые
+    // сменой пароля. Все его сессии удаляет само отключение (modules/members), а здесь — новые.
+    // IP в сессию не пишем (152-ФЗ, документация: Разработчику → Данные): Better Auth кладёт его
+    // в sessions.ip_address сам. advanced.ipAddress.disableIpTracking не подходит — он выключает
+    // и встроенные лимиты по IP (вход, сброс пароля), а IP как ключ счётчика в памяти нам нужен
     databaseHooks: {
       session: {
         create: {
@@ -122,6 +125,7 @@ export function createAuth({
                 code: 'ACCOUNT_DISABLED',
               })
             }
+            return { data: { ...session, ipAddress: null } }
           },
         },
       },

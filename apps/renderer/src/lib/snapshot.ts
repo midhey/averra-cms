@@ -11,6 +11,7 @@ import {
   visibleBlocks,
 } from '@averra/schema'
 import { hc } from 'hono/client'
+import { formActionPath } from './form-action'
 import { ICON_FILES } from './icon-files'
 import { leadAttributionNeeded } from './lead-attribution'
 import { oncePerBuild } from './once-per-build'
@@ -46,9 +47,14 @@ async function fetchSnapshot() {
       learnLandingBlockAvailable(block, snapshot.learn)
     return {
       ...page,
-      hiddenBlockIds: content.blocks
-        .filter((block) => block.hidden === true || !isAvailable(block))
-        .map((block) => block.id),
+      // Скрытые блоки API в снимок не отдаёт, только их id (siteSnapshot); недоступные блоки
+      // программы курса убираем здесь
+      hiddenBlockIds: [
+        ...(page.hiddenBlockIds ?? []),
+        ...content.blocks
+          .filter((block) => block.hidden === true || !isAvailable(block))
+          .map((block) => block.id),
+      ],
       content: { ...content, blocks: visibleBlocks(content.blocks).filter(isAvailable) },
     }
   })
@@ -101,12 +107,22 @@ function withSiteUrls(media: MediaMap): MediaMap {
  * Куда формы страницы шлют заявки: открытый адрес приёма в API. Форма — обычная HTML-форма
  * method="post", JS на сайте для неё не нужен. В режиме api — на CMS_API_URL (тот же, откуда сайт
  * берёт картинки). В режиме relative — путь от корня сайта: Caddy домена сайта передаёт его в API,
- * и форма уходит на свой же источник
+ * и форма уходит на свой же источник.
+ * publishedAt — когда опубликована версия страницы, которую видит посетитель (?v=): по ней API
+ * записывает в заявку согласие из этой версии, а не из той, что опубликовали, пока вкладка была
+ * открыта
  */
 export const formActionFor =
-  (siteId: string, slug: string, links: 'api' | 'relative' = CMS_LINKS) =>
+  (
+    siteId: string,
+    slug: string,
+    {
+      publishedAt,
+      links = CMS_LINKS,
+    }: { publishedAt?: string | null | undefined; links?: 'api' | 'relative' } = {},
+  ) =>
   (blockId: string) => {
-    const path = `/api/forms/${encodeURIComponent(siteId)}/${encodeURIComponent(slug)}/${encodeURIComponent(blockId)}`
+    const path = formActionPath(siteId, slug, blockId, publishedAt)
     return links === 'relative' ? path : new URL(path, CMS_API_URL).href
   }
 

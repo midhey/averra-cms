@@ -151,6 +151,10 @@ export function createLearnAuth(db: Db, { origin, loginUrl, secure, secret }: Le
             },
           },
         },
+        // IP ученика в learn_sessions не пишем (152-ФЗ): Better Auth кладёт его туда сам
+        session: {
+          create: { before: async (session) => ({ data: { ...session, ipAddress: null } }) },
+        },
       },
       advanced: {
         // Имя __Host- задаём целиком: оно требует Secure, Path=/ и запрещает Domain.

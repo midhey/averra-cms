@@ -87,6 +87,24 @@ describe('вход', () => {
     }
   })
 
+  it('IP входа в сессию не пишется, а лимит по IP при этом работает', async () => {
+    const user = await api.createUser('member', 'Без IP')
+    const ip = freshIp()
+    const res = await signIn(user.email, TEST_PASSWORD, ip)
+    expect(res.status).toBe(200)
+    const rows = await api.db
+      .select({ ipAddress: sessions.ipAddress })
+      .from(sessions)
+      .where(eq(sessions.userId, user.id))
+    expect(rows).toHaveLength(1)
+    expect(rows[0]?.ipAddress ?? null).toBeNull()
+    // Хук обнуляет только запись в базе: IP остаётся ключом встроенного лимита Better Auth
+    // (три попытки за 10 секунд), и четвёртая попытка с того же IP — 429
+    await signIn(user.email, 'wrong-password-1', ip)
+    await signIn(user.email, 'wrong-password-1', ip)
+    expect((await signIn(user.email, TEST_PASSWORD, ip)).status).toBe(429)
+  })
+
   it('почту принимает в любом регистре', async () => {
     const res = await signIn(owner.email.toUpperCase(), TEST_PASSWORD)
     expect(res.status).toBe(200)

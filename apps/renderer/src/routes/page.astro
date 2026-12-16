@@ -180,8 +180,14 @@ const needed = windowsAndBehaviors({
     (html): html is string => html !== undefined,
   ),
 })
+// Версия страницы-окна, которую увидит посетитель: с ней форма окна шлёт заявку (formActionFor)
+const publishedAtOf = new Map(
+  pages.map((candidate) => [candidate.slug, candidate.publishedAt] as const),
+)
 const windows = needed.windows.flatMap((candidate) => {
-  const view = siteWindowView(candidate, (slug) => formActionFor(site.id, slug))
+  const view = siteWindowView(candidate, (slug) =>
+    formActionFor(site.id, slug, { publishedAt: publishedAtOf.get(slug) }),
+  )
   return view ? [view] : []
 })
 const ownKeys = [...new Set([...pageKeys, ...needed.windowKeys])]
@@ -246,7 +252,7 @@ if (import.meta.env.DEV) {
       content={page.content}
       learn={learn}
       media={media}
-      formAction={formActionFor(site.id, page.slug)}
+      formAction={formActionFor(site.id, page.slug, { publishedAt: page.publishedAt })}
       customBlocks={customBlocks}
       onCustomBlockError={customBlockError}
     />

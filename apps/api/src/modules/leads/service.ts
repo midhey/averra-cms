@@ -11,7 +11,7 @@ import {
   MAIN_PAGE_SLUG,
   type MailAddress,
 } from '@averra/schema'
-import { and, eq, gt, isNotNull, max, sql } from 'drizzle-orm'
+import { and, desc, eq, gt, isNotNull, max, sql } from 'drizzle-orm'
 import type { z } from 'zod'
 import type { Db } from '../../db/client'
 import { mailOutbox, pageRevisions, pages, type StoredLeadField, sites } from '../../db/schema'
@@ -59,9 +59,37 @@ async function publishedVersion(db: Db, pageId: string) {
 }
 
 /**
+ * Согласие из той версии страницы, которую видел посетитель: seenAt — время её публикации из
+ * адреса формы (?v=, его ставит сборка сайта). Вкладку могли открыть до новой публикации, и
+ * в заявку должен лечь текст согласия и ссылка на политику, под которыми человек поставил
+ * флажок. undefined — такой версии нет (адрес подделан, страницу пересоздали) или в ней нет
+ * этой формы: тогда остаётся согласие нынешней версии, как раньше
+ */
+async function seenConsent(db: Db, pageId: string, blockId: string, seenAt: string | undefined) {
+  const at = seenAt ? new Date(seenAt) : undefined
+  if (!at || Number.isNaN(at.getTime())) return undefined
+  const [revision] = await db
+    .select({ version: pageRevisions.version, content: pageRevisions.content })
+    .from(pageRevisions)
+    .where(and(eq(pageRevisions.pageId, pageId), eq(pageRevisions.publishedAt, at)))
+    .orderBy(desc(pageRevisions.version))
+    .limit(1)
+  const block = revision?.content.blocks?.find(
+    (candidate) => candidate.id === blockId && candidate.type === 'form',
+  )
+  if (!revision || !block) return undefined
+  const props = form.props.safeParse(block.props)
+  if (!props.success) return undefined
+  const { consentText, policyUrl } = props.data
+  return { version: revision.version, consentText, policyUrl }
+}
+
+/**
  * Блок «Форма» с этим id в ОПУБЛИКОВАННОЙ версии страницы — не в черновике: принимаем то, что
  * видит посетитель. Данные из базы снова идут в работу, поэтому блок проверяется нынешней схемой.
- * undefined — страница не опубликована, блока нет, это не форма или он не проходит схему
+ * Поля проверяются по нынешней версии, а согласие — по той, что видел посетитель (seenAt,
+ * seenConsent). undefined — страница не опубликована, блока нет, это не форма или он не проходит
+ * схему
  */
 export async function findPublishedForm(
   db: Db,
@@ -69,6 +97,7 @@ export async function findPublishedForm(
   slug: string,
   blockId: string,
   log?: (message: string) => void,
+  seenAt?: string,
 ): Promise<PublishedForm | undefined> {
   if (blockId === FOOTER_FORM_ID) return findFooterForm(db, siteId, slug)
   const [row] = await db
@@ -95,16 +124,23 @@ export async function findPublishedForm(
     )
     return undefined
   }
+  const seen = await seenConsent(db, row.pageId, blockId, seenAt)
   return {
     site: {
       id: siteId,
       name: row.siteName,
       confirmation: row.confirmation,
     },
-    page: { id: row.pageId, slug, version: await publishedVersion(db, row.pageId) },
+    page: {
+      id: row.pageId,
+      slug,
+      version: seen ? seen.version : await publishedVersion(db, row.pageId),
+    },
     blockId,
     source: 'block',
-    props: props.data,
+    props: seen
+      ? { ...props.data, consentText: seen.consentText, policyUrl: seen.policyUrl }
+      : props.data,
   }
 }
 

@@ -1,5 +1,5 @@
 {
-  "id": "66f44cf5-761d-4621-99f5-72a5ce06e439",
+  "id": "4f5a3cad-6756-4226-8811-c9aa103ebb9d",
   "prevId": "3f7a8975-fc7f-4b21-b6a5-94390fc4add6",
   "version": "7",
   "dialect": "postgresql",
@@ -646,12 +646,6 @@
           "primaryKey": false,
           "notNull": true,
           "default": "now()"
-        },
-        "submission_key": {
-          "name": "submission_key",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
         }
       },
       "indexes": {
@@ -681,21 +675,6 @@
           "columns": [
             {
               "expression": "created_at",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "leads_submission_key_idx": {
-          "name": "leads_submission_key_idx",
-          "columns": [
-            {
-              "expression": "submission_key",
               "isExpression": false,
               "asc": true,
               "nulls": "last"
