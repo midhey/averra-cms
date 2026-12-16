@@ -205,9 +205,18 @@ button.practiceNext {
   }
 }
 
-.lesson a {
+/* Ссылки в тексте урока. :where — без веса: класс компонента (оглавление, кнопка-ссылка) сильнее,
+   иначе оглавление урока всегда было подчёркнуто и акцентного цвета */
+.lesson :where(a) {
   color: var(--learn-accent-ink, var(--color-text));
   text-decoration: underline;
+  text-decoration-thickness: 0.0625rem;
+  text-underline-offset: 0.2em;
+}
+
+.lesson :where(a):where(:hover) {
+  color: var(--color-text);
+  text-decoration-thickness: 0.125rem;
 }
 
 .forms,
@@ -254,7 +263,20 @@ button.practiceNext {
 .material[data-kind="theory"] {
   font-size: var(--text-lg, 1.125rem);
 
-  strong {
+  /* Выделение — маркером под текстом, цвет текста обычный: акцентный цвет с подчёркиванием делал
+     его похожим на ссылку (в теме, где фокус совпадает с акцентом, — неотличимо) */
+  strong:not(.forms strong) {
+    color: var(--color-text);
+    background: linear-gradient(
+      transparent 58%,
+      color-mix(in srgb, var(--color-focus) 26%, transparent) 58%
+    );
+    box-decoration-break: clone;
+  }
+
+  /* Формы в карточках («I am», «he / she / it is») — заголовок карточки, а не выделение в тексте:
+     вид из макета, линия под словом */
+  .forms strong {
     color: var(--learn-accent-ink, var(--color-text));
     text-decoration: underline 0.13em color-mix(in srgb, var(--color-focus) 38%, transparent);
     text-underline-offset: 0.14em;

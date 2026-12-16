@@ -35,6 +35,15 @@
   background: transparent;
 }
 
+// Яркая заливка темы на тёмной карточке. Цвет задаёт тема (кабинет — горчичный уровень со
+// стикером), без темы — как главная. Под курсором заливка темнеет, а не белеет, как у вторичной
+.highlight {
+  color: var(--button-highlight-text, var(--color-primary-text));
+  background: var(--button-highlight, var(--color-primary));
+  border-color: transparent;
+  font-weight: 800;
+}
+
 .danger {
   color: var(--color-danger-text);
   background: transparent;
@@ -44,6 +53,14 @@
 // Работает так же, как настоящие :hover и :focus-visible
 .inverse:is(:hover, [data-demo-state="hover"]):not(:disabled, [aria-disabled="true"]) {
   background: color-mix(in srgb, var(--color-primary-text) 86%, var(--color-primary));
+}
+
+.highlight:is(:hover, [data-demo-state="hover"]):not(:disabled, [aria-disabled="true"]) {
+  background: color-mix(
+    in oklab,
+    var(--button-highlight, var(--color-primary)) 86%,
+    var(--button-highlight-text, var(--color-primary-text))
+  );
 }
 
 .quiet:is(:hover, :focus-visible, [data-demo-state="hover"], [data-demo-state="focus"]):not(
