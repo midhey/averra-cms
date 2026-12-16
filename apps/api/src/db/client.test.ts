@@ -52,6 +52,20 @@ describe('выбор базы по DATABASE_URL', () => {
     expect(postgres.kind).toBe('postgres')
     await postgres.close()
   })
+
+  it('PGlite из снимка папки данных — без initdb, с данными снимка; повторный close не бросает', async () => {
+    // Так тесты грузят базу после миграций (db/testing/template.ts) вместо initdb и миграций
+    const source = createDb()
+    await source.db.$client.exec('CREATE TABLE marks (id integer); INSERT INTO marks VALUES (7)')
+    await source.db.$client.exec('CHECKPOINT')
+    const template = await source.db.$client.dumpDataDir('none')
+    await source.close()
+    await source.close()
+    const copy = createDb({ kind: 'pglite', template })
+    const { rows } = await copy.db.$client.query<{ id: number }>('SELECT id FROM marks')
+    expect(rows).toEqual([{ id: 7 }])
+    await copy.close()
+  })
 })
 
 describe('внешняя база (install.sh --external-db): адрес из .env доходит до драйвера как есть', () => {

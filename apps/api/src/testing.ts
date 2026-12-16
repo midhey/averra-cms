@@ -9,6 +9,7 @@ import {
   type TokenRights,
 } from '@averra/schema'
 import { defaultTheme } from '@averra/tokens'
+import { onTestFinished } from 'vitest'
 import { createApp } from './app'
 import type { MemberRole } from './auth/access'
 import { createAuth } from './auth/auth'
@@ -17,6 +18,7 @@ import { aesGcmSecretBox, KEY_BYTES } from './crypto/aes-gcm'
 import { createDb, type DbTarget } from './db/client'
 import { migrateDb } from './db/migrate'
 import { seedDemo } from './db/seed'
+import { dbTemplate } from './db/testing/template'
 import { errorForLog } from './log-error'
 import type { Mailer, SmtpSettings } from './mail/mailer'
 import { memoryMailer } from './mail/memory-mailer'
@@ -139,16 +141,30 @@ export async function createTestApi({
 } = {}) {
   // Как в index.ts: ошибки проверки — по-русски, тесты видят те же ответы, что админка
   setupZodMessages()
-  const { db, close: closeDb } = createDb(database)
+  // База в памяти — из снимка после миграций, если пакет его сделал (globalSetup, см.
+  // db/testing/template.ts): initdb и все миграции на каждый API были самой долгой частью тестов
+  const template = database ? undefined : await dbTemplate()
+  const { db, close: closeDb } = createDb(database ?? { kind: 'pglite', template })
   // Своя временная папка медиатеки на каждый API. Создаётся при первой записи, удаляется в close
   const mediaDir = join(tmpdir(), `cms-test-media-${randomUUID()}`)
   const storage = diskStorage(mediaDir)
-  const close = async () => {
-    await closeDb()
-    await rm(mediaDir, { recursive: true, force: true })
+  // Закрыть можно сколько угодно раз: второй вызов ждёт первый, а не роняет тест
+  let closing: Promise<void> | undefined
+  const close = () => {
+    closing ??= (async () => {
+      await closeDb()
+      await rm(mediaDir, { recursive: true, force: true })
+    })()
+    return closing
   }
-  await migrateDb(db)
-  await seedDemo(db)
+  try {
+    // На снимке это одно чтение журнала миграций; без снимка — все миграции, как раньше
+    await migrateDb(db)
+    await seedDemo(db)
+  } catch (error) {
+    await close()
+    throw error
+  }
 
   // Обработчик очереди тесты запускают сами (processOutbox, startMailWorker): так им видно,
   // когда письма уходят. wake считает вызовы — тест проверит, что повтор будит обработчик
@@ -342,6 +358,27 @@ export async function createTestApi({
 }
 
 export type TestApi = Awaited<ReturnType<typeof createTestApi>>
+
+/**
+ * API на один тест (в теле теста или в beforeEach): закрывается сам, когда тест кончился. Общая
+ * `let api` с закрытием в afterEach закрывала чужой экземпляр: если createTestApi не успевал до
+ * таймаута, afterEach второй раз закрывал API прошлого теста, а опоздавший никто не закрывал
+ */
+export async function useTestApi(options?: Parameters<typeof createTestApi>[0]) {
+  const test = { finished: false }
+  let api: TestApi | undefined
+  onTestFinished(async () => {
+    test.finished = true
+    await api?.close()
+  })
+  api = await createTestApi(options)
+  if (test.finished) {
+    // Тест уже снят по таймауту: экземпляр никому не нужен, а память PGlite держит
+    await api.close()
+    throw new Error('Тест кончился раньше, чем поднялся тестовый API')
+  }
+  return api
+}
 
 /**
  * Отправить всю очередь писем тестового API через его почту. Проход, который ничего не отправил

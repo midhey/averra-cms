@@ -2,6 +2,9 @@ import { defineConfig } from 'vitest/config'
 
 export default defineConfig({
   test: {
+    // Один раз на прогон: база после миграций в файл, createTestApi грузит её вместо initdb и
+    // всех миграций (src/db/testing/template.ts)
+    globalSetup: ['./src/db/testing/template-setup.ts'],
     // Каждый файл поднимает свой PGlite (Postgres в WASM), а файлы идут параллельно.
     // Под такой нагрузкой новая база в тесте миграций стартует дольше 5 секунд по умолчанию
     testTimeout: 30_000,
