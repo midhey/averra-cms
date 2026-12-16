@@ -1,3 +1,7 @@
+// Сид Learn — импортом в том же процессе, до старта API: он открывает базу, заполняет и закрывает
+// её на верхнем уровне модуля, и только потом выполняется код ниже. Отдельный запуск через pnpm и
+// tsx стоил лишние секунды на каждый подъём e2e
+import './seed-learn'
 import { createServer } from 'node:http'
 import { serveApi } from '../../apps/api/src/index'
 import { fakePaymentProvider } from '../../apps/api/src/payments/testing/fake-provider'

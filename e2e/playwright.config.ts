@@ -47,9 +47,10 @@ export default defineConfig({
       // --dev — учебный режим, как в pnpm dev: без своего AUTH_SECRET, с демо-сайтом и владельцем
       // в пустой базе. Без флага API на учебном секрете не стартует (см. isLocalDev в config.ts).
       // tsx напрямую, а не скрипт start: pnpm мог бы принять --dev за свой флаг.
-      // smtp-certs — CA тестового SMTP-сервера: файл для NODE_EXTRA_CA_CERTS нужен до старта API
+      // smtp-certs — CA тестового SMTP-сервера: файл для NODE_EXTRA_CA_CERTS нужен до старта API.
+      // Сид Learn start-api.ts выполняет сам, импортом seed-learn.ts
       command:
-        'node scripts/clean-data.ts && node scripts/smtp-certs.ts && pnpm --filter @averra/api exec tsx ../../e2e/scripts/seed-learn.ts && pnpm --filter @averra/api exec tsx ../../e2e/scripts/start-api.ts --dev',
+        'node scripts/clean-data.ts && node scripts/smtp-certs.ts && pnpm --filter @averra/api exec tsx ../../e2e/scripts/start-api.ts --dev',
       url: `${urls.api}/api/health/ready`,
       reuseExistingServer: false,
       env: {
