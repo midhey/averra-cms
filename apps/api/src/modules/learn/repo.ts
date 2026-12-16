@@ -252,6 +252,21 @@ export function learnRepo(db: Db) {
       return row?.questions
     },
 
+    async hasPublishedVocabulary(siteId: string) {
+      // Пункт «Словарь» в шапке справочника — по правилу кабинета: есть опубликованный урок со
+      // словарём в опубликованном курсе. Одна строка вместо оглавления всех курсов
+      const [row] = await db
+        .select({ id: learnLessons.id })
+        .from(learnCourses)
+        .innerJoin(learnUnits, and(unitOfCourse, isNotNull(learnUnits.published)))
+        .innerJoin(learnLessons, and(lessonOfUnit, isNotNull(learnLessons.published)))
+        .where(
+          and(eq(learnCourses.siteId, siteId), isNotNull(learnCourses.published), hasVocabulary),
+        )
+        .limit(1)
+      return Boolean(row)
+    },
+
     async firstPublishedLessonForReference(siteId: string, key: string) {
       // Публичное оглавление уже показывает названия опубликованных юнитов и адреса уроков.
       // Доступ к содержимому закрытого урока проверяет кабинет при переходе по ссылке.

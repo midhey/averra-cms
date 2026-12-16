@@ -1,3 +1,4 @@
+import { learnPageTitle } from '@averra/schema'
 import { useQuery } from '@tanstack/react-query'
 import { useEffect, useState } from 'react'
 import { Button } from '../ui/Button'
@@ -11,7 +12,7 @@ export function usePageTitle(title: string) {
   const { data } = useQuery(learnQueries.theme)
   const name = data?.name
   useEffect(() => {
-    document.title = name ? `${title} — ${name}` : title
+    document.title = learnPageTitle(title, name)
   }, [name, title])
 }
 

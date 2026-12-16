@@ -80,23 +80,26 @@ svg { flex: none }
 .brand img { max-inline-size: 4.5rem; block-size: 2.25rem; object-fit: contain }
 .brand img[data-image-only] { inline-size: auto; max-inline-size: min(15rem, 55vw); block-size: 2.5rem }
 .brand img[data-image-only][data-size=small] { block-size: 2rem }
-.cabinet-nav { flex: 1; gap: var(--space-1) }
+/* Разделы — как .nav кабинета (learn.module.scss): 15 px, серые, у текущего плашка с чертой */
+.cabinet-nav { flex: 1; flex-wrap: wrap; gap: .25rem }
 .cabinet-nav a {
   display: inline-flex;
   align-items: center;
   gap: var(--space-1);
-  min-block-size: var(--size-control);
-  padding-inline: var(--space-3);
+  min-block-size: var(--size-control-small);
+  padding: .5rem .875rem;
   border-radius: var(--radius-control);
-  color: var(--color-text);
-  font-size: var(--font-size-caption);
-  font-weight: var(--font-weight-semibold);
+  color: var(--color-text-muted);
+  font-size: .9375rem;
+  font-weight: 600;
+  line-height: 1.55;
   text-decoration: none;
 }
-.cabinet-nav a:hover { background: var(--color-control-hover); color: var(--color-action) }
+.cabinet-nav a:hover { background: var(--button-secondary-hover, var(--color-control-hover)) }
 .cabinet-nav [aria-current] {
-  background: var(--color-surface-accent);
+  background: color-mix(in srgb, var(--color-text) 8%, var(--color-background));
   box-shadow: inset 0 -2px 0 var(--color-primary);
+  color: var(--color-text);
   font-weight: var(--font-weight-bold);
 }
 .site-header .reference-burger { display: none; padding-inline: 0 }
@@ -659,9 +662,15 @@ mark {
   .topics-sidebar { display: grid }
 }
 
-.site-footer { color: var(--color-primary-text); background: var(--color-primary); font-size: var(--font-size-caption) }
+/* Подвал — тот же цвет, что у кабинета: тема решает, акцент это или цвет текста */
+.site-footer {
+  --logo-inverse-ink: var(--learn-footer-ink);
+  color: var(--learn-footer-ink);
+  background: var(--learn-footer-fill);
+  font-size: var(--font-size-caption);
+}
 .site-footer a { color: inherit }
-.site-footer :focus-visible { outline-color: var(--learn-inverse-focus) }
+.site-footer :focus-visible { outline-color: var(--learn-footer-ink) }
 .site-footer address { margin-block-start: var(--space-1); font-style: normal }
 .footer-main, .footer-legal {
   display: flex;
@@ -681,13 +690,14 @@ mark {
   font-weight: var(--font-weight-bold);
   text-decoration: none;
 }
-.contact-icons a:hover { text-decoration: underline; border-color: currentcolor }
+.contact-icons a:hover { background: color-mix(in srgb, currentcolor 12%, transparent) }
 .footer-legal {
   padding-block: var(--space-3) var(--space-4);
   border-block-start: 1px solid color-mix(in srgb, currentcolor 20%, transparent);
 }
 .footer-legal span { margin-inline-end: auto }
 .footer-legal a { display: inline-flex; min-block-size: var(--size-control); align-items: center; gap: var(--space-1) }
+@media (width < 64rem) { .footer-legal .footer-site { display: none } }
 
 /* Картотека по макету RefIndex3: во всю ширину с полями 40 px, слева оглавление 220 px */
 @media (width >= 64rem) {
