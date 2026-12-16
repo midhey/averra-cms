@@ -713,7 +713,8 @@ backup_keep() {
 # Срок хранения (152-ФЗ). Локально — keep последних удачных и ни одного старше keep дней, брошенные
 # временные папки; служебные базы (откат обновления, неудачное восстановление) старше keep дней.
 # Идёт после каждого бэкапа — и удачного, и нет: если бэкапы падают неделями, старые копии всё равно
-# уходят по сроку. Бэкап protect (только что сделанный) не удаляется никогда. Пока обновление не
+# уходят по сроку. Бэкап protect (только что сделанный или, при неудаче, последний удачный) не
+# удаляется никогда. Пока обновление не
 # доведено (есть отметка .update-run), не удаляются и его бэкап, и отложенная им база: из них повтор
 # update откатывает (ночной бэкап после перезагрузки посреди обновления их не тронет)
 rotate_backups() {
@@ -787,13 +788,29 @@ backup_state() {
     "$4" "$5" "$(num_or_null "$6")" "$(num_or_null "$7")" "$(json_str "$8")" "$(json_or_null "$9")"
 }
 
+# Последний удачный бэкап: его срок хранения не удаляет никогда. Если бэкапы падают дольше
+# BACKUP_KEEP дней (кончилось место, не отвечает база), чистка по возрасту иначе убрала бы все копии,
+# и восстанавливаться стало бы не из чего. Имя — из backup-last-ok.json; итога нет — самый свежий
+# бэкап в папке (неполные там не хранятся)
+last_ok_backup() {
+  local state name
+  state="$(cat "$STATE_DIR/backup-last-ok.json" 2>/dev/null || true)"
+  name="$(json_field "$state" name)"
+  if [[ "$name" =~ $BACKUP_NAME_RE && -d "$BACKUP_DIR/$name" ]]; then
+    printf '%s' "$name"
+    return 0
+  fi
+  find "$BACKUP_DIR" -mindepth 1 -maxdepth 1 -type d -printf '%f\n' 2>/dev/null |
+    grep -E "$BACKUP_NAME_RE" | sort | tail -n 1 || true
+}
+
 # Чистка внешнего хранилища, когда новой копии нет (бэкап не удался): срок хранения соблюдается
 # и так. Печатает итог для состояния: off или cleanup-failed
 cleanup_remote_only() {
-  local keep="$1"
+  local keep="$1" protect="$2"
   if ! remote_enabled; then
     printf 'off'
-  elif prepare_remote && cleanup_remote "$keep" '' >/dev/null 2>&1; then
+  elif prepare_remote && cleanup_remote "$keep" "$protect" >/dev/null 2>&1; then
     printf 'off'
   else
     printf 'cleanup-failed'
@@ -807,6 +824,65 @@ dump_db() {
   else
     compose exec -T postgres pg_dump -U averra -d averra -Fc
   fi
+}
+
+# ── Свободное место ────────────────────────────────────────────────────────────────────────
+# Бэкап, обновление и восстановление на время работы держат вторые копии данных: дамп и архив
+# медиатеки, проверочную копию базы, образы новой версии, базу и медиатеку из бэкапа рядом с
+# прежними. Кончится место посреди — откат тоже не поместится, и останется «нужен человек на
+# сервере». Поэтому место проверяется до первого изменения
+
+# Свободно на файловой системе папки, КБ (df -P). Не прочиталось — пусто
+free_kb() { df -Pk -- "$1" 2>/dev/null | awk 'NR == 2 { print $4 }'; }
+
+# Число из итога бэкапа по ключу ("dbBytes":123). Нет — пусто
+json_num() {
+  local re="\"$2\":([0-9]+)"
+  [[ "$1" =~ $re ]] && printf '%s' "${BASH_REMATCH[1]}"
+  return 0
+}
+
+# need_space_kb <backup|update|restore> — сколько нужно, КБ, по размерам последнего удачного бэкапа:
+# dbBytes — сжатый дамп (развёрнутая база в несколько раз больше), mediaBytes — архив медиатеки.
+# Итога нет — пусто: оценить нечем
+need_space_kb() {
+  local state db media extra
+  state="$(cat "$STATE_DIR/backup-last-ok.json" 2>/dev/null || true)"
+  db="$(json_num "$state" dbBytes)"
+  media="$(json_num "$state" mediaBytes)"
+  [[ -n "$db" && -n "$media" ]] || return 0
+  case "$1" in
+    # Дамп и архив + проверочная копия базы (×4 от дампа) + запас 512 МБ
+    backup) extra=524288; printf '%s' $(((db * 5 + media) / 1024 + extra)) ;;
+    # То же + образы новой версии (~1 ГБ)
+    update) extra=1572864; printf '%s' $(((db * 5 + media) / 1024 + extra)) ;;
+    # База бэкапа рядом с прежней, распакованная медиатека рядом с прежней, запас 1 ГБ
+    restore) extra=1048576; printf '%s' $(((db * 8 + media * 2) / 1024 + extra)) ;;
+  esac
+}
+
+# ensure_space <backup|update|restore> — код 1 и сообщение, если места меньше нужного на диске
+# установки или Docker. Оценить нечем (бэкапов ещё не было, df не ответил) — не мешаем: отказ без
+# оснований хуже, чем упасть на нехватке, которую покажет сам шаг
+ensure_space() {
+  local action="$1" need avail dir root dirs=("$AVERRA_DIR")
+  need="$(need_space_kb "$action")"
+  if [[ -z "$need" ]]; then
+    return 0
+  fi
+  # Тома и образы Docker — в его корневой папке (обычно /var/lib/docker), часто на том же диске
+  root=/var/lib/docker
+  [[ ! -d "$root" ]] || dirs+=("$root")
+  for dir in "${dirs[@]}"; do
+    avail="$(free_kb "$dir")"
+    [[ "$avail" =~ ^[0-9]+$ ]] || continue
+    if ((avail < need)); then
+      SPACE_PROBLEM="на диске с $dir свободно $((avail / 1024)) МБ, а нужно около $((need / 1024)) МБ (по размеру последнего бэкапа). Освободите место: старые бэкапы в $BACKUP_DIR, образы прошлых версий (docker image prune -a)"
+      say "Мало места: $SPACE_PROBLEM"
+      return 1
+    fi
+  done
+  return 0
 }
 
 # Делает бэкап; имя — в BACKUP_NAME. Код 1 — бэкап не удался (состояние записано).
@@ -827,6 +903,11 @@ do_backup() {
   # Кривой BACKUP_KEEP — бэкапа нет, и это видно в состоянии сразу, а не через двое суток
   if ! keep="$(backup_keep)"; then
     state="$(backup_state "$name" "$kind" "$started" false false '' '' off 'BACKUP_KEEP в .env неверный: нужно число от 1 до 365')"
+    write_state backup-last.json "$state"
+    return 1
+  fi
+  if ! ensure_space backup; then
+    state="$(backup_state "$name" "$kind" "$started" false false '' '' off "мало места на диске: $SPACE_PROBLEM")"
     write_state backup-last.json "$state"
     return 1
   fi
@@ -890,8 +971,11 @@ do_backup() {
     # Неполный бэкап не хранится: в нём те же персональные данные, а восстановиться из него нельзя
     rm -rf "$tmp"
     say "Бэкап не удался: $error"
-    rotate_backups "$keep" '' || true
-    remote="$(cleanup_remote_only "$keep")"
+    # Новой копии нет — старые уходят по сроку, но последняя удачная остаётся (last_ok_backup)
+    local last_ok
+    last_ok="$(last_ok_backup)"
+    rotate_backups "$keep" "$last_ok" || true
+    remote="$(cleanup_remote_only "$keep" "$last_ok")"
     state="$(backup_state "$name" "$kind" "$started" false false '' '' "$remote" "$error")"
     write_state backup-last.json "$state"
     return 1
@@ -1153,6 +1237,8 @@ cmd_restore() {
     read -r -p "Всё, что изменилось после $name (заявки, страницы, картинки), пропадёт. Восстановить? [да/нет] " answer
     [[ "$answer" == 'да' ]] || fail 'отменено'
   fi
+  # База и медиатека бэкапа встают рядом с прежними: место — до первого изменения
+  ensure_space restore || fail "мало места на диске, ничего не менялось: $SPACE_PROBLEM"
   step 'Проверяю бэкап'
   check_sums "$dir" || fail 'контрольные суммы не сошлись: файлы бэкапа повреждены, ничего не менялось'
   verify_media "$dir/media.tar.gz" || fail 'архив медиатеки не читается, ничего не менялось'
@@ -1432,6 +1518,8 @@ cmd_restore_dump() {
     read -r -p "База заменится содержимым $file. Продолжить? [да/нет] " answer
     [[ "$answer" == 'да' ]] || fail 'отменено'
   fi
+  # Страховочный дамп текущей базы и проверочная копия — рядом с рабочей: место — до изменений
+  ensure_space backup || fail "мало места на диске, база не тронута: $SPACE_PROBLEM"
   # Итог прошлого восстановления читается до restore_begin: тот перепишет его своим
   previous="$(cat "$STATE_DIR/restore-last.json" 2>/dev/null || true)"
   restore_begin dump "$(basename -- "$file")"
@@ -1796,6 +1884,11 @@ update_run() {
   api_image="$(env_get AVERRA_API_IMAGE)"
   [[ -n "$api_image" ]] || api_image='ghcr.io/midhey/averra-api'
 
+  if ! ensure_space update; then
+    update_finish failed false "мало места на диске: $SPACE_PROBLEM"
+    fail "мало места на диске, ничего не менялось: $SPACE_PROBLEM"
+  fi
+
   # 1. Образы новой версии — пока всё работает. Не скачались — ничего не менялось
   step "Скачиваю образы $target"
   if ! AVERRA_VERSION="$target" compose pull api caddy; then
@@ -1816,6 +1909,16 @@ update_run() {
     rm -rf "$next"
     update_finish failed false "в образе нет $compose_source или averra.sh"
     fail "не удалось взять $compose_source и averra.sh из образа новой версии, ничего не менялось"
+  fi
+  # Остальные образы — по compose.yaml новой версии, тоже пока всё работает: в ней может смениться
+  # тег postgres или появиться сервис, и без этого они качались бы уже после остановки API, в окне
+  # простоя, а сбой сети превратился бы в откат. api и caddy уже скачаны — повтор их не тянет
+  local next_compose=(-f "$next/compose.yaml")
+  [[ ! -f "$AVERRA_DIR/compose.override.yaml" ]] || next_compose+=(-f "$AVERRA_DIR/compose.override.yaml")
+  if ! AVERRA_VERSION="$target" compose "${next_compose[@]}" pull; then
+    rm -rf "$next"
+    update_finish failed false 'образы новой версии не скачались'
+    fail 'образы новой версии не скачались, ничего не менялось'
   fi
 
   # 3. API останавливается до бэкапа: с этой минуты заявки и правки не принимаются, и бэкап —

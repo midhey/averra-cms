@@ -128,7 +128,7 @@ case "$args" in
       *) echo 12 ;;
     esac ;;
   *"compose version"*|"info") exit 0 ;;
-  *" pull "*) [[ -z "${FAKE_PULL_FAILS:-}" ]] || exit 1; exit 0 ;;
+  *" pull "*|*" pull") [[ -z "${FAKE_PULL_FAILS:-}" ]] || exit 1; exit 0 ;;
   *"exec -T postgres pg_dump"*)
     [[ -z "${FAKE_DUMP_FAILS:-}" ]] || exit 1
     printf 'DUMP %s\n' "$(cat "$(db averra)")" ;;
