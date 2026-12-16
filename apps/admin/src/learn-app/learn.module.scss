@@ -47,7 +47,14 @@
 
   // Заголовки с tabindex="-1" получают фокус при переходе, чтобы диктор их прочитал.
   :is(h1, h2, h3)[tabindex="-1"]:focus-visible { outline: none; }
+}
 
+// Базовый вид элементов кабинета (вместо сброса) — с нулевым весом: :where(.shell) не добавляет
+// класса к специфичности. Иначе правило весило бы (0,1,0), как класс компонента, и победителя
+// решал бы порядок CSS, то есть порядок импортов модулей, который переставляет сортировка Biome:
+// подпись .eyebrow получала бы размер h2, а поле TextInput — рамку и скругление отсюда.
+// Так любой класс компонента сильнее при любом порядке; см. «Порядок CSS кабинета» в dev/styles.md
+:where(.shell) {
   :where(h1, h2, h3, p, ul, ol, dl, dd, figure) { margin: 0; }
 
   :where(h1, h2, h3) {
@@ -59,7 +66,6 @@
   // Макеты кабинета: у заголовков разделов и карточек обычная высота строки текста (1,55)
   :where(h2, h3) { line-height: var(--line-height-body); }
 
-  // :where — чтобы класс подписи (.eyebrow) мог убрать размер заголовка у h2.
   :where(h1) { font-size: var(--font-size-display); }
   :where(h2) { font-size: var(--font-size-headline); }
   :where(h3) { font-size: var(--font-size-title); }
@@ -76,11 +82,12 @@
     font: inherit;
   }
 
-  :where(input:not([type="checkbox"], [type="radio"]), textarea, select):focus-visible {
+  // Вес (0,1,1): сильнее глобального :focus-visible кита (0,1,0), но слабее фокуса компонента
+  // (.input:focus-visible — 0,2,0)
+  :is(input, textarea, select):where(:not([type="checkbox"], [type="radio"])):focus-visible {
     border-color: var(--color-focus-ring);
     outline-offset: -1px;
   }
-
 }
 
 .skipLink {
