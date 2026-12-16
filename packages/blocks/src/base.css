@@ -6,6 +6,7 @@
 
 body {
   margin: 0;
+
   /* Только цвет, не сокращение background: фон-картинку темы (themeBackgroundCss) ставит <style>
      темы, и в dev и сборке он может встать раньше этого файла — сокращение её бы сбросило */
   background-color: var(--color-background);
@@ -13,6 +14,7 @@ body {
   font-family: var(--font-body);
   font-size: var(--text-base);
   line-height: 1.6;
+
   /* Длинное слово без пробелов (адрес сайта, почта) переносится, а не растягивает сетку и не даёт
      горизонтальную прокрутку. anywhere ещё и сужает минимальную ширину колонок сетки и флекса;
      где его нет (iOS до 15.4), сетки блоков держатся на minmax(0, 1fr) */
@@ -49,6 +51,7 @@ h2,
 h3 {
   margin: 0;
   font-family: var(--font-heading);
+
   /* Вес заголовков — у шрифта темы свой: широкому Unbounded хватает 600, системному нужен 700 */
   font-weight: var(--font-heading-weight, 700);
   line-height: 1.15;
@@ -300,6 +303,7 @@ html[data-window-open="gutter"] {
   [data-av-pending] {
     /* biome-ignore lint/complexity/noImportantStyles: печать сильнее любой метки скрипта */
     opacity: 1 !important;
+
     /* biome-ignore lint/complexity/noImportantStyles: печать сильнее любой метки скрипта */
     transform: none !important;
   }

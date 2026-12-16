@@ -84,7 +84,7 @@
   padding: var(--space-4) var(--space-5) var(--space-4) var(--space-8);
   background:
     linear-gradient(90deg, transparent ui.rem(54), var(--paper-margin) ui.rem(54) ui.rem(56), transparent ui.rem(56)),
-    repeating-linear-gradient(transparent 0 calc(var(--paper-rule-size) - 1px), var(--paper-line) 0 var(--paper-rule-size)),
+    repeating-linear-gradient(transparent 0 calc(var(--paper-rule-size) - ui.rem(1)), var(--paper-line) 0 var(--paper-rule-size)),
     var(--paper);
   box-shadow: var(--paper-shadow);
   line-height: var(--paper-rule-size);

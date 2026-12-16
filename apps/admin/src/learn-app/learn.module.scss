@@ -13,9 +13,10 @@
   --learn-footer-fill: light-dark(var(--color-text), var(--color-background));
   --learn-footer-ink: light-dark(var(--color-background), var(--color-text));
 
-  // Настоящую высоту полос урока выставляет LessonFrame встроенным стилем на корне
-  --lesson-top: 0px;
-  --lesson-bottom: 0px;
+  // Настоящую высоту полос урока выставляет LessonFrame встроенным стилем на корне. Ноль с
+  // единицей: переменная стоит в calc(), а голый 0 там не длина
+  --lesson-top: 0rem;
+  --lesson-bottom: 0rem;
 }
 
 // Липкая шапка не должна закрывать заголовок, к которому перешли по якорю или фокусу.
@@ -115,7 +116,7 @@
         z-index: -1;
         inset: 0;
         background: color-mix(in srgb, var(--color-background) 88%, transparent);
-        backdrop-filter: blur(12px);
+        backdrop-filter: blur(ui.rem(12));
         content: "";
       }
     }
@@ -368,8 +369,7 @@
 // Кнопка в колонке (сетка или Card) — по ширине подписи: иначе колонка растянет мастер-Button
 // на всю ширину
 .fitAction {
-  align-self: start;
-  justify-self: start;
+  place-self: start start;
 }
 
 .notice {
@@ -978,7 +978,7 @@
   position: sticky;
   background: color-mix(in srgb, var(--color-background) 95%, transparent);
 
-  @supports (backdrop-filter: blur(1px)) { backdrop-filter: blur(12px); }
+  @supports (backdrop-filter: blur(1px)) { backdrop-filter: blur(ui.rem(12)); }
 }
 
 .lessonTop {

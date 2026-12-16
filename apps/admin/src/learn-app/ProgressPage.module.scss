@@ -242,7 +242,7 @@
       to right,
       var(--hand-ink) 0 0.375rem,
       transparent 0.375rem 0.625rem
-    ) 0 calc(100% - var(--goal-position)) / 100% 2px no-repeat;
+    ) 0 calc(100% - var(--goal-position)) / 100% ui.rem(2) no-repeat;
     opacity: 0.7;
     content: "";
   }
@@ -364,8 +364,8 @@
     // Узкий экран: в строке модуля название и сертификат, ниже уроки и лучший результат
     thead {
       position: absolute;
-      inline-size: 1px;
-      block-size: 1px;
+      inline-size: ui.rem(1);
+      block-size: ui.rem(1);
       overflow: hidden;
       clip-path: inset(50%);
     }

@@ -79,6 +79,7 @@
 .backdrop {
   position: absolute;
   z-index: -1;
+  /* stylelint-disable-next-line declaration-block-no-redundant-longhand-properties -- см. .scrim */
   top: 0;
   right: 0;
   bottom: 0;
@@ -100,6 +101,7 @@
 .scrim {
   /* Без inset: его нет в Safari до iOS 14.5 */
   position: absolute;
+  /* stylelint-disable-next-line declaration-block-no-redundant-longhand-properties -- см. выше */
   top: 0;
   right: 0;
   bottom: 0;
