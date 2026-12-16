@@ -29,7 +29,12 @@ import { memoryMailer } from '../../mail/memory-mailer'
 import { createTestApi, sendQueue, type TestApi, testOrigins } from '../../testing'
 import { sitesRepo } from '../sites/repo'
 import { importLearnCourses } from './import'
-import { learnProgressRepo, learnStatsLimits, learnSyncReceipts } from './progress-repo'
+import {
+  learnProgressRepo,
+  learnStatsLimits,
+  learnSyncReceipts,
+  learnVocabLimits,
+} from './progress-repo'
 import { learnRequestCodeLimits, learnVerifyCodeLimits } from './student-routes'
 
 const root = '/api/learn/app'
@@ -558,6 +563,17 @@ describe('Вход и данные ученика', () => {
     expect(stored.get('one')).toMatchObject({ example: 'Обновлено' })
     expect(stored.get('two')).toBeNull()
 
+    // Слишком большая последняя правка пропущена целиком, а не уступает место старой из пакета
+    expect(
+      await sync({
+        vocab: [
+          change('one', '2026-01-07T12:00:00.000Z', 'x'.repeat(500)),
+          change('one', '2026-01-06T13:00:00.000Z', 'Откат'),
+        ],
+      }),
+    ).toBe(true)
+    expect((await words()).get('one')).toMatchObject({ example: 'Обновлено' })
+
     // Достижения сверх предела не копятся, прежние остаются
     expect(await sync({ stats: { achievements: [['first-lesson', '2026-01-05']] } })).toBe(true)
     for (let part = 0; part < 11; part++) {
@@ -589,6 +605,52 @@ describe('Вход и данные ученика', () => {
     `)
     await learnProgressRepo(api.db, 180).cleanup(now)
     expect(await receipts()).toBe(learnSyncReceipts.perStudent)
+  })
+
+  it('обрезает длинные ответы и ограничивает попытки ученика за сутки, не отклоняя пакет', async () => {
+    await importLearnCourses(api.db, api.demoSiteId, [course])
+    const { id } = await login()
+    const repo = learnProgressRepo(api.db, 180, learnVocabLimits, { answer: 20, perDay: 3 })
+    const now = new Date('2026-03-10T12:00:00.000Z')
+    const attempt = (answeredAt: string, answer: string | number[] = 'Ответ') => ({
+      id: crypto.randomUUID(),
+      course: 'english',
+      lesson: 'first',
+      exercise: 'question',
+      answeredAt,
+      answer,
+      correct: false,
+    })
+    const sync = (attempts: ReturnType<typeof attempt>[]) =>
+      repo.sync(
+        api.demoSiteId,
+        id,
+        LearnSyncBatch.parse({ id: crypto.randomUUID(), attempts }),
+        now,
+      )
+    const today = '2026-03-10T08:00:00.000Z'
+    const yesterday = '2026-03-09T08:00:00.000Z'
+
+    expect(
+      await sync([
+        attempt(today, 'я'.repeat(30)),
+        attempt(today, `${'a'.repeat(19)}😀`),
+        attempt(today),
+        attempt(today),
+        attempt(yesterday),
+      ]),
+    ).toBe(true)
+    // День уже полон: попытка за него пропущена, за другой день — сохранена, пакет принят
+    expect(await sync([attempt(today), attempt(yesterday, [1, 2])])).toBe(true)
+    const rows = await api.db.select().from(learnAttempts).where(eq(learnAttempts.studentId, id))
+    const on = (day: string) =>
+      rows.filter(({ answeredAt }) => answeredAt.toISOString().startsWith(day))
+    expect(on('2026-03-10')).toHaveLength(3)
+    expect(on('2026-03-09')).toHaveLength(2)
+    // Обрезка не оставляет половину суррогатной пары: jsonb такую строку не примет
+    expect(rows.map(({ answer }) => answer)).toEqual(
+      expect.arrayContaining(['я'.repeat(20), 'a'.repeat(19), 'Ответ', [1, 2]]),
+    )
   })
 
   it('выдаёт и отзывает курс, юнит и урок, защищает данные от редактора и токена', async () => {

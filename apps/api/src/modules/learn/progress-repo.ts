@@ -4,7 +4,7 @@ import {
   type LearnSyncBatch,
   type LearnSyncSnapshot,
 } from '@averra/schema'
-import { and, eq, gt, inArray, isNotNull, lt, or, sql } from 'drizzle-orm'
+import { and, eq, gt, gte, inArray, isNotNull, lt, or, sql } from 'drizzle-orm'
 import type { Db } from '../../db/client'
 import {
   learnAccess,
@@ -34,6 +34,8 @@ const timestamp = (date?: Date | null) => date?.toISOString() ?? null
 type Student = { id: string; siteId: string; name: string }
 type WordChange = NonNullable<LearnSyncBatch['vocab']>[number]
 
+const vocabCardChars = 4_000
+
 /**
  * Пределы словаря ученика на сервере. Общая схема пакета их не знает намеренно: кабинет читает
  * свою очередь той же схемой и молча выбросил бы уже стоящие в ней пакеты. Поэтому запись сверх
@@ -43,11 +45,29 @@ type WordChange = NonNullable<LearnSyncBatch['vocab']>[number]
 export const learnVocabLimits = {
   /** Карточек вместе с отметками об удалении: с запасом больше любого настоящего словаря */
   cards: 20_000,
-  key: 200,
+  /**
+   * Ключ кабинета — JSON из слова и перевода карточки, поэтому он не длиннее самой карточки.
+   * Тот же предел не отбрасывает ключ карточки, которую пропустил предел card
+   */
+  key: vocabCardChars,
   /** Длина карточки в JSON: слово, перевод, пример и счётчики повторения занимают сотни символов */
-  card: 4_000,
+  card: vocabCardChars,
 } as const
 export type LearnVocabLimits = { cards: number; key: number; card: number }
+
+/**
+ * Пределы попыток ученика на сервере — по той же причине, что и у словаря: общая схема пропускает
+ * ответ до 10 000 символов и не знает, сколько попыток уже лежит в базе. Длинный ответ сервер
+ * обрезает, попытки сверх дневного предела молча пропускает: очередь кабинета не застрянет, а один
+ * аккаунт не заполнит диск журналом ответов
+ */
+export const learnAttemptLimits = {
+  /** Символов в текстовом ответе: настоящий ответ ученика — слово, фраза или абзац */
+  answer: 2_000,
+  /** Попыток за сутки UTC по времени ответа: с запасом больше любого дня занятий */
+  perDay: 1_000,
+} as const
+export type LearnAttemptLimits = { answer: number; perDay: number }
 
 /**
  * Отметки о применённых пакетах. Повтор приходит, пока пакет в очереди устройства, то есть до
@@ -260,13 +280,14 @@ async function writeVocab(
   limits: LearnVocabLimits,
 ) {
   const newest = new Map<string, WordChange>()
-  for (const word of changes) {
-    if (!fitsVocab(word, limits)) continue
+  for (const word of changes)
     if (word.updatedAt > (newest.get(word.key)?.updatedAt ?? '')) newest.set(word.key, word)
-  }
-  if (!newest.size) return
+  // Предел проверяем после выбора последней правки: иначе слишком большая новая правка уступила бы
+  // место старой из того же пакета, и карточка откатилась бы назад
+  const fitting = [...newest.values()].filter((word) => fitsVocab(word, limits))
+  if (!fitting.length) return
   const prepared = await Promise.all(
-    [...newest.values()].map(async ({ key, card, updatedAt }) => ({
+    fitting.map(async ({ key, card, updatedAt }) => ({
       studentId,
       key,
       card,
@@ -318,6 +339,49 @@ async function writeVocab(
 
 const attemptCutoff = (now: Date, days: number) => new Date(now.getTime() - days * dayMs)
 
+type AttemptRow = typeof learnAttempts.$inferInsert
+const attemptDay = (date: Date) => date.toISOString().slice(0, 10)
+
+function cutAnswer(answer: AttemptRow['answer'], limit: number) {
+  if (typeof answer !== 'string' || answer.length <= limit) return answer
+  // Половину суррогатной пары не оставляем: jsonb не примет такую строку
+  return answer.slice(0, limit).replace(/[\uD800-\uDBFF]$/, '')
+}
+
+async function writeAttempts(
+  tx: Tx,
+  studentId: string,
+  attempts: AttemptRow[],
+  limits: LearnAttemptLimits,
+) {
+  const days = attempts.map(({ answeredAt }) => attemptDay(answeredAt)).sort()
+  const [first] = days
+  const last = days.at(-1)
+  if (!first || !last) return
+  // Счёт идёт под замком ученика из sync(), так что два пакета не превысят предел вместе
+  const day = sql<string>`to_char(${learnAttempts.answeredAt} at time zone 'UTC', 'YYYY-MM-DD')`
+  const stored = await tx
+    .select({ day, count: sql<number>`count(*)`.mapWith(Number) })
+    .from(learnAttempts)
+    .where(
+      and(
+        eq(learnAttempts.studentId, studentId),
+        gte(learnAttempts.answeredAt, new Date(`${first}T00:00:00.000Z`)),
+        lt(learnAttempts.answeredAt, new Date(Date.parse(`${last}T00:00:00.000Z`) + dayMs)),
+      ),
+    )
+    .groupBy(day)
+  const room = new Map(stored.map(({ day: key, count }) => [key, limits.perDay - count]))
+  const values = attempts.flatMap((attempt) => {
+    const key = attemptDay(attempt.answeredAt)
+    const left = room.get(key) ?? limits.perDay
+    if (left <= 0) return []
+    room.set(key, left - 1)
+    return [{ ...attempt, answer: cutAnswer(attempt.answer, limits.answer) }]
+  })
+  if (values.length) await tx.insert(learnAttempts).values(values).onConflictDoNothing()
+}
+
 function correctClock(batch: LearnSyncBatch, now: Date): LearnSyncBatch {
   const latest = new Date(now.getTime() + clockToleranceMs).toISOString()
   function stamp<T extends { updatedAt: string }>(value: T): T {
@@ -339,6 +403,7 @@ export function learnProgressRepo(
   db: Db,
   retentionDays: number,
   vocabLimits: LearnVocabLimits = learnVocabLimits,
+  attemptLimits: LearnAttemptLimits = learnAttemptLimits,
 ) {
   const studentIs = (siteId: string, id: string) =>
     and(eq(learnStudents.siteId, siteId), eq(learnStudents.id, id))
@@ -414,7 +479,7 @@ export function learnProgressRepo(
             ]
           },
         )
-        if (attempts.length) await tx.insert(learnAttempts).values(attempts).onConflictDoNothing()
+        await writeAttempts(tx, id, attempts, attemptLimits)
         return true
       })
     },
