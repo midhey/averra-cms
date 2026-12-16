@@ -46,9 +46,14 @@ async function fetchSnapshot() {
       learnLandingBlockAvailable(block, snapshot.learn)
     return {
       ...page,
-      hiddenBlockIds: content.blocks
-        .filter((block) => block.hidden === true || !isAvailable(block))
-        .map((block) => block.id),
+      // Скрытые блоки API в снимок не отдаёт, только их id (siteSnapshot); недоступные блоки
+      // программы курса убираем здесь
+      hiddenBlockIds: [
+        ...(page.hiddenBlockIds ?? []),
+        ...content.blocks
+          .filter((block) => block.hidden === true || !isAvailable(block))
+          .map((block) => block.id),
+      ],
       content: { ...content, blocks: visibleBlocks(content.blocks).filter(isAvailable) },
     }
   })

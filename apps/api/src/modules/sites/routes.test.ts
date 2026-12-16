@@ -127,6 +127,44 @@ describe('сайты и страницы', () => {
     await db.delete(pagesTable).where(eq(pagesTable.slug, 'empty-title'))
   })
 
+  it('скрытые блоки в открытый снимок не попадают', async () => {
+    const content = {
+      blocks: [
+        { id: 'shown', type: 'hero', props: { title: 'На сайте' } },
+        { id: 'promo', type: 'hero', hidden: true, props: { title: 'Скрытая акция' } },
+      ],
+    }
+    await db.insert(pagesTable).values({
+      siteId,
+      slug: 'with-hidden',
+      title: 'Со скрытым',
+      draft: content,
+      published: content,
+      publishedTitle: 'Со скрытым',
+    })
+    // Без входа: снимок открыт, и скрытый текст не должен читаться никем
+    const res = await app.request(`/api/sites/${siteId}/snapshot`)
+    expect(res.status).toBe(200)
+    const body = await res.text()
+    expect(body).not.toContain('Скрытая акция')
+    const { pages } = z
+      .object({
+        pages: z.array(
+          z.object({
+            slug: z.string(),
+            hiddenBlockIds: z.array(z.string()),
+            content: z.object({ blocks: z.array(z.unknown()) }),
+          }),
+        ),
+      })
+      .parse(JSON.parse(body))
+    const page = pages.find((candidate) => candidate.slug === 'with-hidden')
+    expect(page?.content.blocks).toEqual([expect.objectContaining({ id: 'shown' })])
+    // Только id: ссылка меню на якорь скрытого блока на сайте не выводится
+    expect(page?.hiddenBlockIds).toEqual(['promo'])
+    await db.delete(pagesTable).where(eq(pagesTable.slug, 'with-hidden'))
+  })
+
   it('сохраняет черновик, не трогая опубликованную версию', async () => {
     const param = { siteId, slug: 'index' }
     const saved = await sites[':siteId'].pages[':slug'].$put({
