@@ -30,6 +30,7 @@ import { sharpProcessor } from './media/sharp-processor'
 import type { PublishedSite } from './modules/export/routes'
 import type { LeadLimits } from './modules/leads/public-routes'
 import { createLearnAuth, deriveLearnSecret } from './modules/learn/student-auth'
+import type { ReleaseNotFoundPage } from './modules/site/routes'
 import { sitesRepo } from './modules/sites/repo'
 import type { HostStatus } from './modules/status/service'
 import { tokensRepo } from './modules/tokens/repo'
@@ -120,7 +121,7 @@ export async function createTestApi({
   learnVoiceConnector?: string
   paymentProvider?: import('./payments/provider').PaymentProvider
   learnAppUrl?: string
-  notFoundPage?: () => Promise<string | undefined>
+  notFoundPage?: () => Promise<ReleaseNotFoundPage | undefined>
   published?: PublishedSite
   version?: string
   host?: HostStatus

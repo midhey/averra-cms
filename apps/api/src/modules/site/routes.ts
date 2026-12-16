@@ -1,4 +1,4 @@
-import { findRedirect, redirectLocation } from '@averra/schema'
+import { findRedirect, redirectLocation, siteCsp } from '@averra/schema'
 import { Hono } from 'hono'
 import { siteRoleOf } from '../../auth/access'
 import { type AuthEnv, notFound } from '../../auth/middleware'
@@ -15,6 +15,19 @@ import { siteSnapshot } from '../sites/snapshot'
 /** Путь, под которым Caddy домена сайта передаёт сюда адрес, где файла нет (deploy/Caddyfile) */
 export const FALLBACK_PREFIX = '/api/site/fallback'
 
+/** Страница 404 текущей версии сайта и CSP той же версии (_averra/csp.txt релиза) */
+export type ReleaseNotFoundPage = {
+  html: string
+  /** Нет файла (сайт собран до появления CSP) — undefined */
+  csp: string | undefined
+}
+
+/**
+ * CSP на случай, когда у релиза нет своей строки: та же политика сайта без интеграций. Скрипты —
+ * только файлами со своего источника, без inline
+ */
+const DEFAULT_SITE_CSP = siteCsp({ metrika: '', ga4: '', origins: [] })
+
 type SiteRoutesDeps = {
   db: Db
   siteUrl: string | undefined
@@ -23,7 +36,7 @@ type SiteRoutesDeps = {
    * Страница 404 текущей версии сайта на сервере (PUBLISH_DIR/main/current/404.html). Нет
    * (разработка, сайт ещё не собран) — короткая страница «Страница не найдена» от API
    */
-  notFoundPage?: () => Promise<string | undefined>
+  notFoundPage?: () => Promise<ReleaseNotFoundPage | undefined>
 }
 
 export function siteRoutes({ db, siteUrl, learnAppUrl, notFoundPage }: SiteRoutesDeps) {
@@ -77,7 +90,15 @@ export function siteRoutes({ db, siteUrl, learnAppUrl, notFoundPage }: SiteRoute
         }
         const page = await notFoundPage?.()
         if (page !== undefined) {
-          return c.html(page, 404, { 'cache-control': 'no-cache' })
+          // HTML сайта не должен рисоваться без CSP ни на каком домене: на домене админки (если
+          // запрос туда всё же дошёл) он оказался бы рядом с cookie сессии. Строка — та же, что
+          // Caddy домена сайта ставит из csp.txt, поэтому там два одинаковых заголовка ничего не
+          // меняют. X-Frame-Options при frame-ancestors браузеры игнорируют, он — для старых
+          return c.html(page.html, 404, {
+            'cache-control': 'no-cache',
+            'content-security-policy': page.csp ?? DEFAULT_SITE_CSP,
+            'x-frame-options': 'SAMEORIGIN',
+          })
         }
         return c.html(
           messagePage({
