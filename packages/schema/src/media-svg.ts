@@ -13,16 +13,23 @@ export type BlockSchemaNode = {
   'x-allow-svg'?: boolean
 }
 
-/** JSON Schema полей блоков — один раз на процесс: схемы не меняются, а ссылок бывает много */
-const blockSchemas = new Map<string, BlockSchemaNode>(
-  blocks.map((block) => [
-    block.type,
-    z.toJSONSchema(block.props, { io: 'input' }) as BlockSchemaNode,
-  ]),
-)
+/**
+ * JSON Schema полей блоков — один раз на процесс: схемы не меняются, а ссылок бывает много.
+ * Строится при первой проверке, а не при импорте: кабинет ученика и предпросмотр грузят пакет
+ * схем, но картинки не проверяют, а на телефоне это десятки миллисекунд на старте
+ */
+let blockSchemas: Map<string, BlockSchemaNode> | undefined
 
 /** Схема полей блока по типу; незнакомый тип (черновик после отката версии) — undefined */
-export const blockPropsSchema = (type: string) => blockSchemas.get(type)
+export function blockPropsSchema(type: string) {
+  blockSchemas ??= new Map<string, BlockSchemaNode>(
+    blocks.map((block) => [
+      block.type,
+      z.toJSONSchema(block.props, { io: 'input' }) as BlockSchemaNode,
+    ]),
+  )
+  return blockSchemas.get(type)
+}
 
 /** Шаг по схеме: номер — в пункт списка, имя — в поле объекта */
 export const schemaStep = (node: BlockSchemaNode | undefined, step: string | number) =>
