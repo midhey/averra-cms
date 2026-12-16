@@ -336,7 +336,8 @@
 .courseAction {
   margin-block-start: auto;
   padding-block-start: ui.rem(6);
-  color: var(--color-primary);
+  // Акценту тема гарантирует только 3:1, тексту нужно 4,5:1 — читаемые «чернила акцента»
+  color: var(--color-action);
   font-weight: 800;
   text-decoration: none;
 }
@@ -349,7 +350,7 @@
   min-block-size: ui.rem(48);
   padding-inline: ui.rem(24);
   border-color: var(--color-primary);
-  color: var(--color-primary);
+  color: var(--color-action);
   font-weight: 800;
 }
 
