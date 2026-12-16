@@ -30,7 +30,7 @@ async function checkColors(locator: Locator, background?: string) {
   expect(contrastRatio(ink, fill)).toBeGreaterThanOrEqual(4.5)
 }
 
-test('ученик без входа проходит урок, сохраняет прогресс и получает результат теста', async ({
+test('@smoke ученик без входа проходит урок, сохраняет прогресс и получает результат теста', async ({
   page,
   request,
 }) => {

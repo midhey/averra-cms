@@ -25,7 +25,7 @@ async function createPage(siteId: string, slug: string) {
 
 const altText = 'Светлая кухня с деревянными фасадами'
 
-test('картинка из медиатеки в первом экране split доходит до сайта в <picture>', async ({
+test('@smoke картинка из медиатеки в первом экране split доходит до сайта в <picture>', async ({
   page,
   demoSite,
 }) => {

@@ -16,7 +16,7 @@ async function servedHtml(siteId: string) {
   return existsSync(file) ? readFile(file, 'utf8') : ''
 }
 
-test('публикация собирает сайт в новую версию на сервере, настройки и обзор это показывают', async ({
+test('@smoke публикация собирает сайт в новую версию на сервере, настройки и обзор это показывают', async ({
   page,
   demoSite,
 }) => {
