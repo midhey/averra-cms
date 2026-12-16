@@ -1,5 +1,6 @@
 import {
   customPlaceIssues,
+  draftVersion,
   type Footer,
   footerPublishIssues,
   sameFooter,
@@ -20,15 +21,25 @@ import { draftFooter, publishedFooter } from './read'
 const columns = { footerPublished: sites.footerPublished, footerDraft: sites.footerDraft }
 
 /**
- * Подвал для экрана «Шапка и подвал»: черновик, что на сайте (null — подвал ещё не публиковали) и
- * есть ли разница
+ * Подвал для экрана «Шапка и подвал»: черновик, что на сайте (null — подвал ещё не публиковали),
+ * есть ли разница и версия черновика (draft-version.ts)
  */
-export type FooterState = { draft: Footer; published: Footer | null; unpublished: boolean }
+export type FooterState = {
+  draft: Footer
+  published: Footer | null
+  unpublished: boolean
+  version: string
+}
 
 const stateOf = (row: { footerPublished: unknown; footerDraft: unknown }): FooterState => {
   const draft = draftFooter(row)
   const published = publishedFooter(row)
-  return { draft, published, unpublished: !published || !sameFooter(draft, published) }
+  return {
+    draft,
+    published,
+    unpublished: !published || !sameFooter(draft, published),
+    version: draftVersion(draft),
+  }
 }
 
 /**
@@ -60,13 +71,15 @@ export function footerRepo(db: Db) {
     /**
      * Черновик подвала. Сайт на сервере не меняется. undefined — сайта нет. lookLocked — вид менять
      * нельзя (администратор сайта): он сверяется с текущим черновиком в этой же транзакции под
-     * блокировкой строки; изменённый вид — 'look', ничего не записано
+     * блокировкой строки; изменённый вид — 'look', ничего не записано. version — версия черновика,
+     * от которой шли правки: другая — 'changed', ничего не записано
      */
     saveDraft(
       siteId: string,
       footer: Footer,
       lookLocked = false,
-    ): Promise<FooterState | 'look' | undefined> {
+      version?: string,
+    ): Promise<FooterState | 'look' | 'changed' | undefined> {
       return db.transaction(async (tx) => {
         const [current] = await tx
           .select(columns)
@@ -74,7 +87,9 @@ export function footerRepo(db: Db) {
           .where(eq(sites.id, siteId))
           .for('update')
         if (!current) return undefined
-        if (lookLocked && !sameFooterLook(stateOf(current).draft, footer)) return 'look'
+        const state = stateOf(current)
+        if (version !== undefined && state.version !== version) return 'changed'
+        if (lookLocked && !sameFooterLook(state.draft, footer)) return 'look'
         const [row] = await tx
           .update(sites)
           .set({ footerDraft: footer })
@@ -87,13 +102,17 @@ export function footerRepo(db: Db) {
     /**
      * Публикация черновика: он становится подвалом сайта. Перед ней — проверка (большому подвалу
      * нужна опубликованная политика). Замечания возвращаются как есть, ничего не меняя. Строка
-     * сайта заблокирована до конца: черновик не поменяется между чтением и записью
+     * сайта заблокирована до конца: черновик не поменяется между чтением и записью. version —
+     * версия черновика, который видел человек: другая — changed, на сайт ничего не уходит
      */
-    publish(siteId: string, actor: Actor) {
+    publish(siteId: string, actor: Actor, version?: string) {
       return db.transaction(async (tx) => {
         const [row] = await tx.select(columns).from(sites).where(eq(sites.id, siteId)).for('update')
         if (!row) return undefined
         const draft = draftFooter(row)
+        if (version !== undefined && draftVersion(draft) !== version) {
+          return { changed: true as const, problem: undefined, state: undefined }
+        }
         const policy = await policyOf(tx, siteId)
         const problem: Issue[] = [
           ...footerPublishIssues(draft, policy?.published === true),
@@ -105,7 +124,7 @@ export function footerRepo(db: Db) {
           ),
           ...(await placeMediaIssues(tx, siteId, draft.custom)),
         ]
-        if (problem.length > 0) return { problem, state: undefined }
+        if (problem.length > 0) return { changed: false as const, problem, state: undefined }
         const [saved] = await tx
           .update(sites)
           .set({ footerPublished: draft, footerDraft: null })
@@ -113,7 +132,7 @@ export function footerRepo(db: Db) {
           .returning(columns)
         if (!saved) throw new Error('База не вернула сайт после публикации подвала')
         await recordSiteRevision(tx, siteId, 'footer', draft, actor)
-        return { problem: undefined, state: stateOf(saved) }
+        return { changed: false as const, problem: undefined, state: stateOf(saved) }
       })
     },
 

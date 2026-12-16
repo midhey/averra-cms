@@ -1,5 +1,6 @@
+import { DraftVersionQuery } from '@averra/schema'
 import { zValidator } from '@hono/zod-validator'
-import type { ValidationTargets } from 'hono'
+import type { Env, MiddlewareHandler, ValidationTargets } from 'hono'
 import { createMiddleware } from 'hono/factory'
 import type { z } from 'zod'
 
@@ -38,3 +39,19 @@ export const optionalJsonBody = createMiddleware(async (c, next) => {
   }
   await next()
 })
+
+/** Что маршрут с версией черновика в адресе принимает и что отдаёт обработчику */
+type DraftVersionMiddleware = MiddlewareHandler<
+  Env,
+  string,
+  { in: { query?: { version?: string | undefined } }; out: { query: DraftVersionQuery } }
+>
+
+/**
+ * Версия черновика в адресе — ?version= (draft-version.ts). Проверка — та же, что у
+ * validate('query', DraftVersionQuery), а тип для клиента — с необязательным query: вызовы без
+ * версии (скрипты, тесты, e2e, старые клоны MCP) его не передают, и запись идёт без сверки, как
+ * раньше. Админка и MCP передают версию, когда она есть
+ */
+const checkDraftVersion = validate('query', DraftVersionQuery)
+export const draftVersionQuery = checkDraftVersion as unknown as DraftVersionMiddleware

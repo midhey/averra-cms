@@ -225,7 +225,7 @@ test('публикуется черновик, который человек в�
   expect((await blocks[':key'].$put({ param, json: changed })).status).toBe(200)
 
   await page.getByRole('button', { name: 'Опубликовать' }).click()
-  await expect(page.getByText(/^Черновик изменили, пока он был открыт/)).toBeVisible()
+  await expect(page.getByText(/^Черновик изменили в другом месте/)).toBeVisible()
   const after = await blocks[':key'].$get({ param })
   if (after.status !== 200) throw new Error(`Блок не прочитан: ${after.status}`)
   expect((await after.json()).published, 'непрочитанная правка не ушла на сайт').toBeNull()
