@@ -114,8 +114,13 @@ it('«Сохранить» шапки и «Сохранить подвал» в�
 })
 
 describe('подсказка у «Разделов» — о меню шапки на сайте, а не о черновике', () => {
-  const menu: Header['menu'] = [{ label: 'Почему мы', page: 'index', block: 'benefits' }]
-  const edited: Header['menu'] = [...menu, { label: 'Связаться', page: 'index', block: 'contact' }]
+  const menu: Header['menu'] = [
+    { label: 'Почему мы', mobileLabel: '', page: 'index', block: 'benefits' },
+  ]
+  const edited: Header['menu'] = [
+    ...menu,
+    { label: 'Связаться', mobileLabel: '', page: 'index', block: 'contact' },
+  ]
   it.each([
     [
       'меню только в черновике',
