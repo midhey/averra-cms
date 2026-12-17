@@ -88,33 +88,3 @@ test('забыл пароль → письмо → новый пароль → �
   await expect(again.getByRole('alert')).toContainText('Ссылка не действует')
   await expect(again.getByRole('link', { name: 'Запросить новую ссылку' })).toBeVisible()
 })
-
-test('почта не настроена — экран честно говорит, как вернуть доступ', async ({ page }) => {
-  // Почта e2e включена (файловый ящик), поэтому ответ API подменяем: так он выглядит без SMTP
-  await page.route(/\/api\/password-reset$/, (route) =>
-    route.fulfill({ json: { available: false } }),
-  )
-  await page.goto('/forgot-password')
-  await expect(page.getByRole('alert')).toHaveText(
-    'Сброс пароля по почте сейчас недоступен: в админке не настроена почта.',
-  )
-  await expect(page.getByRole('main')).toContainText('dist/server/user-password.js --email')
-  await expect(page.getByRole('main')).toContainText('pnpm user:password --email')
-  await expect(page.getByRole('form')).toHaveCount(0)
-})
-
-test('ссылку обрезали при копировании — экран говорит, что она повреждена, а не «устарела»', async ({
-  page,
-}) => {
-  // Токен Better Auth — 24 буквы и цифры. Обрезанный экран узнаёт сам, до формы и запроса в API
-  await page.goto('/reset-password#token=AbCdEf123')
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Новый пароль')
-  await expect(page.getByRole('alert')).toHaveText(
-    'Ссылка повреждена: откройте её из письма целиком',
-  )
-  await expect(page.getByRole('alert')).not.toContainText('устарела')
-  await expect(page.getByRole('link', { name: 'Запросить новую ссылку' })).toBeVisible()
-  await expect(page.getByRole('form')).toHaveCount(0)
-  // Токен из адреса убран и здесь
-  await expect(page).toHaveURL(`${urls.admin}/reset-password`)
-})

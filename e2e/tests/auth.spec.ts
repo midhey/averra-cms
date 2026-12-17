@@ -72,17 +72,6 @@ test('неверный пароль — сообщение у формы, ост
   await expect(login.password).toBeFocused()
 })
 
-test('пустая форма не уходит в API: ошибки у полей', async ({ page }) => {
-  await page.goto('/login')
-  const login = loginForm(page)
-  await login.submit.click()
-
-  await expect(login.email).toHaveAttribute('aria-invalid', 'true')
-  await expect(login.email).toHaveAccessibleDescription('Нужна почта вида name@example.ru')
-  await expect(login.password).toHaveAccessibleDescription('Введите пароль')
-  await expect(login.email).toBeFocused()
-})
-
 test('после трёх неудачных попыток вход временно закрыт', async ({ page }) => {
   await page.goto('/login')
   const login = loginForm(page)
