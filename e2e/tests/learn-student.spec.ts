@@ -8,7 +8,13 @@ import { shot } from './shots'
 
 separateClientIps()
 
-test.use({ storageState: { cookies: [], origins: [] }, trace: 'retain-on-failure' })
+// Действие без срока ждёт до таймаута теста (90 с), и в отчёте не видно, где встало: 15 с хватит
+// любому шагу кабинета. Трасса упавшей попытки — чтобы поймать редкое зависание в CI
+test.use({
+  storageState: { cookies: [], origins: [] },
+  actionTimeout: 15_000,
+  trace: 'retain-on-failure',
+})
 
 test.describe('Раскладка списка учеников', () => {
   test.use({ storageState: fileURLToPath(ownerStateFile) })

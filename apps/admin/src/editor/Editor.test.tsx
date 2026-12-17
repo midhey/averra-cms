@@ -204,18 +204,23 @@ describe('полоса редактора', () => {
 
   it('подписывает тему: показана опубликованная, а правки темы — в разделе «Тема»', async () => {
     let unpublished = false
+    let themeRequests = 0
     vi.stubGlobal('fetch', async (input: string | URL) =>
       new URL(input, window.location.origin).pathname === `/api/sites/${site.id}/theme`
-        ? Response.json({
+        ? (themeRequests++,
+          Response.json({
             draft: { ...defaultTheme, radius: 'large' },
             published: defaultTheme,
             unpublished,
             version: 'v1',
-          })
+          }))
         : Response.json({ items: [], maxBytes: 1024 }),
     )
     const note = /Страница показана в опубликованной теме/
     await renderWithRouter(<Editor site={site} page={published} />)
+    // Тема пришла и разобрана — только тогда отсутствие подписи что-то доказывает
+    await vi.waitFor(() => expect(themeRequests).toBeGreaterThan(0))
+    await act(async () => {})
     await act(async () => {})
     expect(screen.queryByText(note)).toBeNull()
     cleanup()

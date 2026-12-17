@@ -53,7 +53,8 @@ it('упавшая сборка — причина и память, а на са
   expect(alert.textContent).toContain('Последняя сборка упала')
   expect(alert.textContent).toContain('На сайте осталась прежняя версия')
   expect(alert.textContent).toContain('[ERROR] блок «hero» без заголовка')
-  expect(section.textContent).toContain('сборка заняла 360 МБ памяти')
+  // Число и единицу разделяет неразрывный пробел (build-format.ts)
+  expect(section.textContent).toContain('сборка заняла 360\u00a0МБ памяти')
 })
 
 it('первая сборка сайта упала — не обещает «прежнюю версию», которой нет', async () => {
