@@ -32,7 +32,7 @@ describe('шрифты темы на сайте', () => {
       await siteFontFiles({ ...defaultTheme, fonts: { heading: 'manrope', body: 'manrope' } }),
     )
     expect(css).toContain('font-family:"Manrope"')
-    expect(css).toMatch(/src:url\("\/_fonts\/manrope-cyrillic-400-normal-[0-9a-f]{10}\.woff2"\)/)
+    expect(css).toMatch(/src:url\("\/_fonts\/manrope-cyrillic-wght-normal-[0-9a-f]{10}\.woff2"\)/)
     expect(css).not.toContain('googleapis')
   })
 
@@ -44,11 +44,11 @@ describe('шрифты темы на сайте', () => {
       .split('@font-face')
       .filter((face) => face.includes('unicode-range:U+20BD}'))
       .map((face) =>
-        /font-family:"([^"]+)";font-style:normal;font-weight:(\d+)/.exec(face)?.slice(1),
+        /font-family:"([^"]+)";font-style:normal;font-weight:(\d+(?: \d+)?)/.exec(face)?.slice(1),
       )
+    // Manrope вариативный: ₽ всех толщин — один файл с диапазоном весов
     expect(rubleFaces).toEqual([
-      ['Manrope', '400'],
-      ['Manrope', '600'],
+      ['Manrope', '200 800'],
       ['Unbounded', '600'],
     ])
     expect(css).toMatch(/src:url\("\/_fonts\/unbounded-latin-ext-600-normal-[0-9a-f]{10}\.woff2"\)/)

@@ -143,14 +143,14 @@ test('пресет, непроходящий акцент — ошибка, пр
     .toContain('--color-accent:#f5c04a')
   const html = await servedHtml(demoSite.id)
   expect(html).toContain('--font-heading:"Manrope"')
-  expect(html).toMatch(/src:url\("\/_fonts\/manrope-cyrillic-400-normal-[0-9a-f]{10}\.woff2"\)/)
+  expect(html).toMatch(/src:url\("\/_fonts\/manrope-cyrillic-wght-normal-[0-9a-f]{10}\.woff2"\)/)
   expect(html).not.toContain('fonts.googleapis.com')
   // Знак ₽ — шрифтом темы: файл latin-ext с диапазоном из одного ₽ (качается, только если ₽ есть)
   expect(html).toMatch(
-    /src:url\("\/_fonts\/manrope-latin-ext-400-normal-[0-9a-f]{10}\.woff2"\) format\("woff2"\);unicode-range:U\+20BD}/,
+    /src:url\("\/_fonts\/manrope-latin-ext-wght-normal-[0-9a-f]{10}\.woff2"\) format\("woff2"\);unicode-range:U\+20BD}/,
   )
   const fonts = await readdir(join(release(demoSite.id), '_fonts'))
-  expect(fonts.some((file) => file.startsWith('manrope-latin-ext-400-normal-'))).toBe(true)
+  expect(fonts.some((file) => file.startsWith('manrope-latin-ext-wght-normal-'))).toBe(true)
   expect(fonts.every((file) => file.startsWith('manrope-') && file.endsWith('.woff2'))).toBe(true)
 })
 
