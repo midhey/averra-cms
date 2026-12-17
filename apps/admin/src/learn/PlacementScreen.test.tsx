@@ -85,9 +85,10 @@ it('сочетает фильтры, сохраняет полный текст 
   fireEvent.change(prompt, { target: { value: 'Новый вопрос' } })
   expect(count.textContent).toBe('Найдено 0 из 3')
   expect(document.body.contains(prompt)).toBe(true)
+  // Последние два варианта не удалить: кнопка недоступна, но остаётся в фокусе (aria-disabled)
   expect(
-    screen.getByRole<HTMLButtonElement>('button', { name: 'Удалить вариант 1' }).disabled,
-  ).toBe(true)
+    screen.getByRole('button', { name: 'Удалить вариант 1' }).getAttribute('aria-disabled'),
+  ).toBe('true')
 
   fireEvent.click(screen.getByRole('radio', { name: 'Правильный вариант 2' }))
   fireEvent.click(screen.getByRole('button', { name: 'Переместить вариант 2' }))
