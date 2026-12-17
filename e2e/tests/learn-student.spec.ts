@@ -8,7 +8,7 @@ import { shot } from './shots'
 
 separateClientIps()
 
-test.use({ storageState: { cookies: [], origins: [] }, trace: 'on' })
+test.use({ storageState: { cookies: [], origins: [] } })
 
 test.describe('Раскладка списка учеников', () => {
   test.use({ storageState: fileURLToPath(ownerStateFile) })
@@ -196,9 +196,10 @@ test('регистрация по отдельному адресу, смена 
 test('прогресс ученика виден на втором устройстве, владелец открывает закрытый юнит', async ({
   page,
   browser,
-}) => {
+}, testInfo) => {
   test.slow()
-  const email = 'learn-sync@e2e.test'
+  // Своя почта у каждой попытки: повтор после падения иначе встречает уже созданного ученика
+  const email = `learn-sync-${testInfo.retry}@e2e.test`
   const firstCode = await enterLearn(page, email)
   await page.getByRole('link', { name: 'Курсы', exact: true }).click()
   await page.getByRole('link', { name: 'Открыть курс: Английский для начинающих' }).click()
