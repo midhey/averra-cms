@@ -1,5 +1,11 @@
 // @vitest-environment happy-dom
-import { demoPage as demoInput, demoPageTitle, PAGE_MAX_BLOCKS, PageContent } from '@averra/schema'
+import {
+  demoPage as demoInput,
+  demoPageTitle,
+  PAGE_MAX_BLOCKS,
+  PageContent,
+  setupZodMessages,
+} from '@averra/schema'
 import { defaultTheme } from '@averra/tokens'
 import { act, cleanup, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
@@ -8,6 +14,9 @@ import { descriptionOf } from '../test/description'
 import { renderWithRouter } from '../test/render-with-router'
 import { COMPACT_SCREEN } from '../ui/use-media-query'
 import { Editor, type EditorPage, type EditorSite } from './Editor'
+
+// Сообщения схем по-русски, как в админке при старте (main.tsx)
+setupZodMessages()
 
 // Как отдаёт API: значения по умолчанию уже подставлены
 const demoPage = PageContent.parse(demoInput)

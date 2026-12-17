@@ -307,7 +307,7 @@ it('включает перенос прогресса EnglishBook с курсо
 
   await user.selectOptions(format, 'englishbook')
   const main = section.getByRole<HTMLSelectElement>('combobox', { name: /Основной курс/ })
-  await section.findByRole('option', { name: 'Фотография' })
+  await within(main).findByRole('option', { name: 'Фотография' })
   await user.selectOptions(main, 'photo')
   const save = screen.getByRole<HTMLButtonElement>('button', { name: 'Сохранить' })
   await user.click(save)
@@ -335,6 +335,10 @@ it('показывает курс из настройки, которого уж
   await renderWithRouter(<AchievementsScreen />)
   const section = within(await screen.findByRole('region', { name: 'Перенос прогресса' }))
   const itCourse = section.getByRole<HTMLSelectElement>('combobox', { name: /Курс IT/ })
+  // Пока курсы грузятся, значение уже выбрано, а пометка «нет на сайте» — только после ответа
   expect(itCourse.value).toBe('english-it')
-  expect(section.getByRole('option', { name: 'english-it — курса нет на сайте' })).toBeTruthy()
+  expect(
+    await within(itCourse).findByRole('option', { name: 'english-it — курса нет на сайте' }),
+  ).toBeTruthy()
+  expect(itCourse.value).toBe('english-it')
 })

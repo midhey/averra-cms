@@ -68,8 +68,11 @@ async function renderHeader(access: 'owner' | 'client', header: HeaderState) {
   await screen.findByRole('tab', { name: 'Подвал' }, { timeout: 15_000 })
 }
 
+// Выключено само поле, его aria-disabled или вся группа (fieldset disabled — так SegmentedControl)
 const disabled = (element: HTMLElement) =>
-  (element as HTMLInputElement).disabled || element.getAttribute('aria-disabled') === 'true'
+  (element as HTMLInputElement).disabled ||
+  element.getAttribute('aria-disabled') === 'true' ||
+  element.closest('fieldset[disabled]') !== null
 
 /**
  * Администратор сайта: роль подменена в ответе API о сайте — экран слушается роли. Сам запрет

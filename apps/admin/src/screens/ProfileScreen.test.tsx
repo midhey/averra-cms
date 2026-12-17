@@ -16,11 +16,12 @@ it('«Сохранить имя» после сохранения недосту
   })
   vi.stubGlobal('fetch', fetch)
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-  render(
+  const view = (name: string) => (
     <QueryClientProvider client={queryClient}>
-      <NameForm name="Анна" />
-    </QueryClientProvider>,
+      <NameForm name={name} />
+    </QueryClientProvider>
   )
+  const { rerender } = render(view('Анна'))
   const save = screen.getByRole('button', { name: 'Сохранить имя' }) as HTMLButtonElement
   expect(save.disabled).toBe(false)
   expect(save.getAttribute('aria-disabled')).toBe('true')
@@ -36,6 +37,8 @@ it('«Сохранить имя» после сохранения недосту
   fireEvent.click(save)
   await screen.findByText('Имя сохранено')
   expect(fetch).toHaveBeenCalledOnce()
+  // Экран профиля передаёт форме имя из обновлённого кеша — как после ответа API
+  rerender(view('Анна Петрова'))
   // Форма получила новое имя из ответа, правок нет — но нажатая кнопка в фокусе
   await waitFor(() => expect(save.getAttribute('aria-disabled')).toBe('true'))
   expect(document.activeElement).toBe(save)
