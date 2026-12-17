@@ -4,6 +4,7 @@ import {
   type LearnCabinetSettings,
   type LearnCabinetSettingsUpdate,
   LearnCabinetTutor,
+  type LearnProgressImport,
   learnAchievementMediaTypes,
 } from '@averra/schema'
 import { useMutation, useQuery, useQueryClient, useSuspenseQuery } from '@tanstack/react-query'
@@ -23,6 +24,7 @@ import styles from './AchievementsScreen.module.scss'
 import { issueAt, LearnWriteError, useLearnUnsaved } from './authoring-ui'
 import { type CabinetHomeDraft, CabinetHomeFields } from './CabinetHomeFields'
 import { coursesQuery, learnSettingsQuery, saveLearnSettings } from './learn-api'
+import { ProgressImportFields } from './ProgressImportFields'
 
 const emptyAchievements: LearnAchievementSettings = { builtIn: {}, custom: [] }
 
@@ -40,12 +42,15 @@ export function AchievementsScreen() {
   const [homeDraft, setHomeDraft] = useState<CabinetHomeDraft>()
   const [logoDraft, setLogoDraft] = useState<LearnCabinetSettingsUpdate['logo']>()
   const [tutorDraft, setTutorDraft] = useState<LearnCabinetSettings['tutor']>()
+  // undefined — не трогали, null — перенос выключен
+  const [importDraft, setImportDraft] = useState<LearnProgressImport | null>()
   const icons = draft?.achievementIcons ?? saved.achievementIcons
   const savedAchievements = saved.achievements ?? emptyAchievements
   const achievements = draft?.achievements ?? savedAchievements
   const home = homeDraft ?? saved.home ?? {}
   const logo = logoDraft === undefined ? saved.logo : logoDraft
   const tutor = tutorDraft ?? saved.tutor ?? {}
+  const progressImport = importDraft === undefined ? (saved.progressImport ?? null) : importDraft
   const sample = home.sample
   const parsedHome = LearnCabinetHome.safeParse({
     ...home,
@@ -68,7 +73,14 @@ export function AchievementsScreen() {
     !parsedTutor.success || stableJson(parsedTutor.data) !== stableJson(saved.tutor ?? {})
   const valid = parsedHome.success && parsedAchievements.success && parsedTutor.success
   const logoChanged = stableJson(logo ?? null) !== stableJson(saved.logo ?? null)
-  const changed = iconsChanged || achievementsChanged || homeChanged || logoChanged || tutorChanged
+  const importChanged = stableJson(progressImport) !== stableJson(saved.progressImport ?? null)
+  const changed =
+    iconsChanged ||
+    achievementsChanged ||
+    homeChanged ||
+    logoChanged ||
+    tutorChanged ||
+    importChanged
   useLearnUnsaved(changed)
   const save = useMutation({
     mutationFn: (input: LearnCabinetSettingsUpdate) => saveLearnSettings(siteId, input),
@@ -79,6 +91,7 @@ export function AchievementsScreen() {
       setHomeDraft(undefined)
       setLogoDraft(undefined)
       setTutorDraft(undefined)
+      setImportDraft(undefined)
       if (update.achievements || update.logo !== undefined)
         await queryClient.invalidateQueries({ queryKey: queryKeys.media(siteId) })
     },
@@ -112,6 +125,8 @@ export function AchievementsScreen() {
               ...(homeChanged && { home: parsedHome.data }),
               ...(logoChanged && { logo: logo ?? null }),
               ...(tutorChanged && { tutor: parsedTutor.data }),
+              // null снимает настройку: кабинет снова принимает только свою резервную копию
+              ...(importChanged && { progressImport }),
             })
           }
         }}
@@ -196,6 +211,27 @@ export function AchievementsScreen() {
             />
           </div>
         </Section>
+        <Section
+          title="Перенос прогресса"
+          description="Ученик сможет загрузить в разделе «Прогресс» файл другого приложения, и его баллы, словарь и достижения лягут в выбранные курсы сайта."
+          card
+        >
+          <ProgressImportFields
+            value={progressImport}
+            courses={
+              courses?.map(({ slug, draft, published }) => ({
+                slug,
+                title: (published ?? draft).title,
+              })) ?? []
+            }
+            disabled={save.isPending}
+            errorAt={(path) => issueAt(save.error, path)}
+            onChange={(value) => {
+              setImportDraft(value)
+              save.reset()
+            }}
+          />
+        </Section>
         <AchievementSettingsFields
           siteId={siteId}
           settings={achievements}
@@ -212,10 +248,12 @@ export function AchievementsScreen() {
         />
         <Card className={styles.actions} padding="compact">
           <FormActions>
+            {/* aria-disabled, а не disabled: после сохранения правок нет, а нажатая кнопка должна
+                остаться в фокусе, чтобы диктор прочитал «Настройки сохранены» рядом с ней */}
             <Button
               variant="primary"
               type="submit"
-              disabled={!changed || !valid}
+              aria-disabled={!changed || !valid ? true : undefined}
               loading={save.isPending}
             >
               Сохранить

@@ -40,7 +40,11 @@ function mockSettings(initial: LearnCabinetSettings, items: MediaItem[] = []) {
     if (init?.method === 'PUT') {
       const update = LearnCabinetSettingsUpdate.parse(JSON.parse(String(init.body)))
       const merged = { ...saved, ...update }
-      saved = LearnCabinetSettings.parse({ ...merged, logo: merged.logo ?? undefined })
+      saved = LearnCabinetSettings.parse({
+        ...merged,
+        logo: merged.logo ?? undefined,
+        progressImport: merged.progressImport ?? undefined,
+      })
       writes.push(update)
     }
     return Response.json(saved)
@@ -60,7 +64,7 @@ it('выбирает, сохраняет и сбрасывает значок о
   const reset = () => screen.queryByRole('button', { name: 'По умолчанию: Первый шаг' })
   expect(screen.getByText('Завершить первый урок')).toBeTruthy()
   expect(flag.checked).toBe(true)
-  expect(save.disabled).toBe(true)
+  expect(save.getAttribute('aria-disabled')).toBe('true')
   expect(reset()).toBeNull()
 
   await user.click(medal)
@@ -70,7 +74,7 @@ it('выбирает, сохраняет и сбрасывает значок о
   await user.click(save)
   await screen.findByText('Настройки сохранены')
   expect(writes).toEqual([{ achievementIcons: { perfect: 'heart', 'first-lesson': 'medal' } }])
-  expect(save.disabled).toBe(true)
+  expect(save.getAttribute('aria-disabled')).toBe('true')
 
   await user.click(screen.getByRole('button', { name: 'По умолчанию: Первый шаг' }))
   expect(flag.checked).toBe(true)
@@ -188,7 +192,7 @@ it('выбирает картинки логотипа обоих вариант
   await user.click(save)
   await screen.findByText('Настройки сохранены')
   expect(writes).toEqual([{ logo: { light, dark } }])
-  expect(save.disabled).toBe(true)
+  expect(save.getAttribute('aria-disabled')).toBe('true')
 
   await user.click(footer.getByRole('button', { name: 'Убрать картинку' }))
   await user.click(save)
@@ -215,13 +219,13 @@ it('загружает имя преподавателя и сохраняет �
   const note = section.getByRole<HTMLInputElement>('textbox', { name: 'Подпись' })
   const save = screen.getByRole<HTMLButtonElement>('button', { name: 'Сохранить' })
   expect(name.value).toBe('Валерия')
-  expect(save.disabled).toBe(true)
+  expect(save.getAttribute('aria-disabled')).toBe('true')
   await user.type(note, '  занятия 1:1 онлайн  ')
   await user.click(save)
   await screen.findByText('Настройки сохранены')
   expect(writes).toEqual([{ tutor: { name: 'Валерия', note: 'занятия 1:1 онлайн' } }])
   expect(note.value).toBe('занятия 1:1 онлайн')
-  expect(save.disabled).toBe(true)
+  expect(save.getAttribute('aria-disabled')).toBe('true')
 })
 
 it('сохраняет пример задания и сбрасывает его, когда фраза пуста', async () => {
@@ -281,12 +285,56 @@ it('показывает ошибки фразы и варианта в поля
   fireEvent.change(sentence, { target: { value: 'I am a student.' } })
   expect(section.getByText(/Отметьте ответ звёздочками/)).toBeTruthy()
   expect(sentence.getAttribute('aria-invalid')).toBe('true')
-  expect(save.disabled).toBe(true)
+  expect(save.getAttribute('aria-disabled')).toBe('true')
 
   fireEvent.change(sentence, { target: { value: 'I *am* a student.' } })
-  expect(save.disabled).toBe(false)
+  expect(save.getAttribute('aria-disabled')).toBeNull()
   fireEvent.change(options, { target: { value: `am, ${'a'.repeat(25)}` } })
   expect(options.getAttribute('aria-invalid')).toBe('true')
-  expect(save.disabled).toBe(true)
+  expect(save.getAttribute('aria-disabled')).toBe('true')
   expect(writes).toEqual([])
+})
+
+it('включает перенос прогресса EnglishBook с курсом сайта и выключает его через null', async () => {
+  const writes = mockSettings({ achievementIcons: {} })
+  const user = userEvent.setup()
+  await renderWithRouter(<AchievementsScreen />)
+  const section = within(await screen.findByRole('region', { name: 'Перенос прогресса' }))
+  const format = section.getByRole<HTMLSelectElement>('combobox', { name: 'Формат файла' })
+  expect(format.value).toBe('')
+  // Пока перенос выключен, курсы выбирать не нужно
+  expect(section.queryByRole('combobox', { name: /Основной курс/ })).toBeNull()
+
+  await user.selectOptions(format, 'englishbook')
+  const main = section.getByRole<HTMLSelectElement>('combobox', { name: /Основной курс/ })
+  await section.findByRole('option', { name: 'Фотография' })
+  await user.selectOptions(main, 'photo')
+  const save = screen.getByRole<HTMLButtonElement>('button', { name: 'Сохранить' })
+  await user.click(save)
+  await screen.findByText('Настройки сохранены')
+  // Курс IT не выбран — его ключа нет: при переносе этот курс пропускается
+  expect(writes).toEqual([
+    { progressImport: { format: 'englishbook', courses: { main: 'photo' } } },
+  ])
+  expect(save.getAttribute('aria-disabled')).toBe('true')
+  // Нажатая кнопка не выключилась: фокус остался на ней
+  expect(document.activeElement).toBe(save)
+
+  await user.selectOptions(format, '')
+  expect(section.queryByRole('combobox', { name: /Основной курс/ })).toBeNull()
+  await user.click(save)
+  await screen.findByText('Настройки сохранены')
+  expect(writes[1]).toEqual({ progressImport: null })
+})
+
+it('показывает курс из настройки, которого уже нет на сайте', async () => {
+  mockSettings({
+    achievementIcons: {},
+    progressImport: { format: 'englishbook', courses: { main: 'photo', it: 'english-it' } },
+  })
+  await renderWithRouter(<AchievementsScreen />)
+  const section = within(await screen.findByRole('region', { name: 'Перенос прогресса' }))
+  const itCourse = section.getByRole<HTMLSelectElement>('combobox', { name: /Курс IT/ })
+  expect(itCourse.value).toBe('english-it')
+  expect(section.getByRole('option', { name: 'english-it — курса нет на сайте' })).toBeTruthy()
 })
