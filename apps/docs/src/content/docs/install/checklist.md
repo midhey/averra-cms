@@ -278,3 +278,36 @@ IP сервера установки, пользователь по SQL со с�
 78. Повторный запуск без `--redirect-domain` список не меняет; с одним новым флагом — заменяет (старый
     домен больше не отвечает редиректом); `--no-redirect-domains` — список пуст, Caddy стартует с
     заглушкой `redirect-none.invalid` без ошибок.
+
+## SSH и панель хостера
+
+Тесты подделывают sshd и systemd: настоящий OpenSSH на Ubuntu 22.04 и 24.04 и qemu-guest-agent
+проверяются только здесь ([SSH и панель хостера](/averra-cms/install/server/#ssh-и-панель-хостера)).
+Нужен свежий VPS хостера с cloud-init и включённым в панели агентом.
+
+79. До установки: `sshd -T | grep -E '^(passwordauthentication|permitrootlogin)'` — `yes` и `yes`.
+    Вход root по ключу, установка — шаг «Закрываю вход по SSH паролем (ключей у root — N)».
+    `ls -l /etc/ssh/sshd_config.d/00-averra-hardening.conf` — `-rw-r--r--` root; `sshd -T | grep -E
+    '^(passwordauthentication|kbdinteractiveauthentication|permitrootlogin)'` — `no`, `no`,
+    `without-password`. Открытая сессия жива. С машины студии
+    `ssh -o PubkeyAuthentication=no -o PreferredAuthentications=password,keyboard-interactive root@<сервер>`
+    — `Permission denied (publickey)`, по ключу — входит.
+80. Свежий VPS, вход по паролю, `authorized_keys` пуст: `install.sh … --dry-run` — проблема «нет
+    ни одного ключа SSH» с подсказкой `--keep-ssh-password`; настоящий прогон отказывает до
+    `/opt/averra`, файла `00-averra-hardening.conf` нет, вход по паролю работает. С
+    `--keep-ssh-password` установка идёт, файла нет.
+81. Через `sudo`: вход пользователем `ubuntu` по ключу, `sudo bash install.sh …` — считаются
+    ключи `ubuntu`; root по паролю после этого — отказ.
+82. Работающая установка, закрытая раньше вручную тем же `00-averra-hardening.conf`:
+    `averra.sh harden-ssh` — «Записал», в `/etc/ssh/sshd_config.d` один наш файл и файл хостера.
+    Ещё раз — «уже на месте», в `journalctl -u ssh` нет ошибок. Через час
+    `journalctl -u ssh --since -1h | grep -c 'Failed password'` — 0: ботам больше нечего
+    перебирать.
+83. Ubuntu 24.04 с socket activation (`systemctl status ssh.socket` — active): после
+    `harden-ssh` новый вход по паролю — отказ, хотя `ssh.service` мог и не работать до шага.
+84. `averra.sh disable-qemu-agent` (или установка с `--disable-qemu-agent`), в том числе на
+    сервере, где агент уже замаскирован руками, — без ошибок:
+    `systemctl is-enabled qemu-guest-agent` — `masked`, `is-active` — `inactive`; после `reboot` —
+    так же. «Сбросить пароль» в панели хостера не срабатывает — так и ожидается. `systemctl unmask
+    qemu-guest-agent && systemctl start qemu-guest-agent` — агент снова `active`, сброс пароля из
+    панели работает.

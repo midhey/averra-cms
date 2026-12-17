@@ -12,6 +12,7 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
 import { bash, pathEntry, posix, tempDir } from './bash'
+import { fakeSsh, type SshFakes } from './fake-ssh'
 
 // Установщик deploy/install.sh без Docker и без настоящего VPS: сухой прогон, разбор флагов,
 // .env (секреты, права, повторный запуск) и полный прогон с подделками docker, ss, getent и
@@ -46,6 +47,8 @@ type Fakes = {
   dbError?: string
   /** docker pull образа клиента бэкапов (postgres) падает */
   clientPullFails?: boolean
+  /** Ключи SSH того, кто ставит, и ответы sshd (шаг защиты SSH); по умолчанию ключ есть */
+  ssh?: SshFakes
 }
 
 /** Папка с подделками команд: каждая пишет свой вызов (и окружение docker) в журнал */
@@ -73,7 +76,9 @@ function fakeBin(root: string, fakes: Fakes) {
       ({ domain, ips }) =>
         `  ${domain}) printf '%s      STREAM ${domain}\\n' ${v4(ips).join(' ')} ;;`,
     )
-  write('getent', `case "$2" in\n${getent.join('\n')}\n  *) exit 2 ;;\nesac`)
+  // Шаг защиты SSH: sshd и домашняя папка с ключом — подделки, getent passwd отвечает про них
+  const ssh = fakeSsh(root, bin, fakes.ssh)
+  write('getent', `${ssh.getentPasswd}\ncase "$2" in\n${getent.join('\n')}\n  *) exit 2 ;;\nesac`)
   const dig = records.flatMap(({ domain, ips }) => [
     `  "+short A ${domain}") printf '%s\\n' ${v4(ips).join(' ')} ;;`,
     `  "+short AAAA ${domain}") printf '%s\\n' ${v6(ips).join(' ')} ;;`,
@@ -120,7 +125,7 @@ case "$*" in
   *) exit 0 ;;
 esac`,
   )
-  return { bin, log, chmodLog }
+  return { bin, log, chmodLog, ssh }
 }
 
 type Run = { status: number | null; stdout: string; stderr: string; output: string }
@@ -130,7 +135,7 @@ function install(
   options: { fakes?: Fakes; env?: Record<string, string>; cwd?: string } = {},
 ) {
   const root = tempDir()
-  const { bin, log, chmodLog } = fakeBin(root, options.fakes ?? {})
+  const { bin, log, chmodLog, ssh } = fakeBin(root, options.fakes ?? {})
   const systemd = join(root, 'systemd')
   mkdirSync(systemd)
   // Подделки — первыми в PATH уже внутри bash: Git Bash на Windows сам ставит /usr/bin впереди
@@ -142,6 +147,7 @@ function install(
       ...process.env,
       AVERRA_FAKE_BIN: pathEntry(bin),
       AVERRA_SYSTEMD_DIR: posix(systemd),
+      ...ssh.env,
       ...options.env,
     },
     // Без терминала: установщик ничего не спрашивает
@@ -167,7 +173,7 @@ function install(
     existsSync(join(root, 'db-url-env.log'))
       ? readFileSync(join(root, 'db-url-env.log'), 'utf8')
       : ''
-  return { ...run, calls, chmods, chowns, systemd, systemctl, pgEnv, dbUrlEnv }
+  return { ...run, calls, chmods, chowns, systemd, systemctl, pgEnv, dbUrlEnv, ssh }
 }
 
 const required = [
@@ -337,6 +343,14 @@ describe('сухой прогон', () => {
     expect(run.stdout).toContain('ghcr.io/midhey/averra-api:0.6.0')
     expect(run.stdout).toContain('всё в порядке')
     expect(existsSync(dir)).toBe(false)
+    // Ключ SSH проверен тем же averra.sh, вход по паролю не тронут
+    expect(run.stdout).toContain(
+      'SSH:               вход по паролю закроется, root — только по ключу (00-averra-hardening.conf)',
+    )
+    expect(run.stdout).toContain('  SSH: ключей у studio — 1, вход по паролю можно закрыть')
+    expect(run.stdout).not.toContain('qemu-guest-agent')
+    expect(run.ssh.dropin()).toBeNull()
+    expect(run.systemctl()).toBe('')
     // Docker только спрошен, что он есть и отвечает: ни pull, ни up, ни exec
     expect(run.calls().replace(/ \| .*$/gm, '')).toBe('docker compose version\ndocker info\n')
   })
@@ -419,6 +433,9 @@ describe('.env установки', () => {
     // Секреты в вывод не попадают — только их имена
     expect(run.output).not.toContain(env.AUTH_SECRET)
     expect(run.output).not.toContain(env.POSTGRES_PASSWORD)
+    // --env-only сервер не трогает: SSH — тоже
+    expect(run.ssh.calls()).toBe('')
+    expect(run.ssh.dropin()).toBeNull()
   })
 
   it('прогон оборвался посреди записи .env — временного файла с секретами не остаётся', () => {
@@ -578,9 +595,13 @@ describe('полная установка (подделки docker и сети)'
     expect(readFileSync(join(run.systemd, 'averra-check-update.path'), 'utf8')).toMatch(
       /^PathExists=\S*\/inst\/requests\/check-update\.json$/m,
     )
+    // Первым — вход по SSH только по ключу (до папки установки), потом службы Averra. qemu-guest-agent
+    // без флага не трогается
     expect(run.systemctl()).toBe(
-      'daemon-reload\nenable --now averra-backup.timer\nenable --now averra-check-update.path\nenable averra-update-resume.service\nenable --now averra-update-request.path\n',
+      'try-reload-or-restart ssh.service\ndaemon-reload\nenable --now averra-backup.timer\nenable --now averra-check-update.path\nenable averra-update-resume.service\nenable --now averra-update-request.path\n',
     )
+    expect(run.ssh.dropin()).toContain('PasswordAuthentication no\n')
+    expect(run.stdout).toContain('Закрываю вход по SSH паролем (ключей у studio — 1)')
     // Сети нет — проверка версии «не удалась», это видно админке, а установка прошла
     expect(
       JSON.parse(readFileSync(join(dir, 'state', 'release-check.json'), 'utf8')),
@@ -974,6 +995,68 @@ describe('дополнительные домены-редиректы (--redire
         )
       }
     })
+  })
+})
+
+describe('защита SSH и qemu-guest-agent', () => {
+  const owner = { AVERRA_OWNER_PASSWORD: 'пароль-владельца' }
+
+  it('у того, кто ставит, нет ключа SSH — отказ до папки установки и Docker, с подсказкой', () => {
+    const dir = posix(join(tempDir(), 'inst'))
+    const fakes = { dns: dnsOk, ssh: { keys: null } }
+    const dry = install([...required, '--dir', dir, '--dry-run'], { fakes })
+    expect(dry.status).toBe(1)
+    expect(dry.stdout).toContain('не пройдёт: у studio нет ни одного ключа SSH')
+    expect(dry.stdout).toContain('Оставить вход по паролю — флаг --keep-ssh-password')
+    expect(dry.stdout).toContain('Проблем: 1')
+    const run = install([...required, '--dir', dir, '--yes'], { fakes, env: owner })
+    expect(run.status).toBe(1)
+    expect(run.stderr).toContain('у studio нет ни одного ключа SSH')
+    expect(run.stderr).toContain('--keep-ssh-password')
+    expect(existsSync(dir)).toBe(false)
+    expect(run.calls()).not.toMatch(/pull|up -d/)
+    expect(run.ssh.dropin()).toBeNull()
+    expect(run.systemctl()).toBe('')
+  })
+
+  it('--keep-ssh-password — SSH не трогается и без ключа; --disable-qemu-agent — агент замаскирован', () => {
+    const dir = posix(join(tempDir(), 'inst'))
+    const args = [...required, '--dir', dir, '--yes', '--keep-ssh-password', '--disable-qemu-agent']
+    const fakes = { dns: dnsOk, ssh: { keys: null } }
+    const dry = install([...args, '--dry-run'], { fakes })
+    expect(dry.status, dry.output).toBe(0)
+    expect(dry.stdout).toContain('SSH:               вход по паролю остаётся (--keep-ssh-password)')
+    expect(dry.stdout).toContain(
+      'qemu-guest-agent:  выключится и будет замаскирован (--disable-qemu-agent)',
+    )
+    const run = install(args, { fakes, env: owner })
+    expect(run.status, run.output).toBe(0)
+    expect(run.ssh.calls()).toBe('')
+    expect(run.ssh.dropin()).toBeNull()
+    // Агент — до папки установки, как и SSH; потом службы Averra
+    expect(run.systemctl()).toMatch(
+      /^disable --now qemu-guest-agent\.service\nmask --now qemu-guest-agent\.service\ndaemon-reload\n/,
+    )
+    expect(run.systemctl()).not.toContain('ssh.service')
+    expect(run.stdout).toContain('Вернуть: systemctl unmask qemu-guest-agent')
+  })
+
+  it('--disable-qemu-agent с --env-only — отказ: с ним установщик сервер не трогает', () => {
+    const dir = posix(join(tempDir(), 'inst'))
+    const run = install([...required, '--dir', dir, '--env-only', '--disable-qemu-agent'])
+    expect(run.status).toBe(1)
+    expect(run.stderr).toContain('--disable-qemu-agent нельзя совместить с --env-only')
+    expect(run.systemctl()).toBe('')
+    expect(existsSync(dir)).toBe(false)
+  })
+
+  it('справка называет оба флага и цену выключенного агента', () => {
+    const help = install(['--help']).stdout
+    expect(help).toContain('--keep-ssh-password')
+    expect(help).toContain('/etc/ssh/sshd_config.d/00-averra-hardening.conf')
+    expect(help).toContain('--disable-qemu-agent')
+    expect(help).toContain('«сбросить пароль» и «добавить ключ SSH» в панели')
+    expect(help).toContain('заморозка ФС для снимков')
   })
 })
 
