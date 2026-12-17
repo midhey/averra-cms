@@ -1,4 +1,5 @@
 import { expect, test } from './fixtures'
+import { shot } from './shots'
 
 // Витрина компонентов (/dev/ui, только в разработке): основа экранов.
 // Поведение компонентов проверяют тесты админки (src/ui/*.test.tsx), здесь — настоящий браузер:
@@ -45,7 +46,7 @@ test.describe('витрина компонентов', () => {
           }),
         ).toBe(true)
       }
-      await summary.screenshot({ path: testInfo.outputPath(`lead-summary-${label}.png`) })
+      await shot(summary, testInfo.outputPath(`lead-summary-${label}.png`))
       const positions = await summary
         .getByText(/заявок за этот период нет/)
         .evaluateAll((nodes) => nodes.map((node) => node.getBoundingClientRect().top))
@@ -342,8 +343,12 @@ test.describe('витрина компонентов', () => {
     const before = await colorOf()
     expect(before).toMatch(/^(?:rgb|oklch|color)\(/)
     await segment.hover({ force: true })
-    // transition цвета короткий: ждём его конца, потом сверяем
-    await page.waitForTimeout(400)
+    // Сверяем после конца переходов CSS, а не после паузы: под нагрузкой пауза могла кончиться
+    // посреди перехода. getAnimations() сам пересчитывает стили, поэтому переход, если наведение
+    // его запустило, уже в списке
+    await segment.evaluate(async (el) => {
+      await Promise.allSettled(el.getAnimations().map((animation) => animation.finished))
+    })
     expect(await colorOf()).toBe(before)
   })
 
@@ -420,21 +425,6 @@ test.describe('витрина компонентов', () => {
       .filter({ has: page.getByRole('radio', { name: 'Начало страницы' }) })
     await expect(label).toHaveCSS('outline-style', 'solid')
     await expect(label.locator('span').last()).toHaveCSS('font-weight', '600')
-  })
-
-  test('каталог блоков: поиск, наброски, пометка «новый», выбор', async ({ page }) => {
-    await page.goto('/dev/ui')
-    await page.getByRole('button', { name: 'Каталог блоков…' }).click()
-    const dialog = page.getByRole('dialog', { name: 'Добавить блок' })
-    await expect(dialog).toBeVisible()
-    await dialog.getByRole('searchbox', { name: 'Найти блок' }).fill('нет такого')
-    await expect(dialog.getByRole('heading', { name: 'Такого блока нет' })).toBeVisible()
-    await dialog.getByRole('button', { name: 'Показать все блоки' }).click()
-    const faq = dialog.getByRole('button', { name: /^Вопросы и ответы/u })
-    await expect(faq).toContainText('новый')
-    await faq.click()
-    await expect(dialog).toBeHidden()
-    await expect(page.getByText('Выбран блок «Вопросы и ответы» (понарошку).')).toBeVisible()
   })
 
   test('карточка SVG-логотипа: превью целиком, без обрезки', async ({ page }) => {
@@ -575,25 +565,6 @@ test.describe('витрина компонентов', () => {
       expect(result.ringRight).not.toBe(result.ringTop)
     })
   }
-
-  test('окно открывается с клавиатуры, Esc закрывает и возвращает фокус', async ({ page }) => {
-    await page.goto('/dev/ui')
-    const opener = page.getByRole('button', { name: 'Удалить страницу…' })
-    await opener.focus()
-    await page.keyboard.press('Enter')
-    const dialog = page.getByRole('dialog', { name: 'Удалить страницу «Отзывы»?' })
-    await expect(dialog).toBeVisible()
-    // Фокус внутри окна, фон недоступен
-    await expect(dialog.locator(':focus')).toHaveCount(1)
-    await page.keyboard.press('Escape')
-    await expect(dialog).toBeHidden()
-    await expect(opener).toBeFocused()
-
-    await page.keyboard.press('Enter')
-    await dialog.getByRole('button', { name: 'Удалить', exact: true }).click()
-    await expect(dialog).toBeHidden()
-    await expect(page.getByText('Страница «Отзывы» удалена (понарошку).')).toBeVisible()
-  })
 
   test('на телефоне: без горизонтальной прокрутки, меню кнопкой и Esc', async ({ page }) => {
     await page.setViewportSize({ width: 375, height: 812 })

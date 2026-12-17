@@ -27,7 +27,13 @@ export default defineConfig({
   use: {
     baseURL: urls.admin,
     locale: 'ru-RU',
-    trace: 'retain-on-failure',
+    // В CI трасса пишется только на повторе упавшего теста: писать её каждому тесту и стирать у
+    // прошедших — лишние 5–15 % времени. Настоящее падение повторяется, и трасса у него есть.
+    // Локально повторов нет, поэтому трасса — каждому тесту, хранится только у упавших
+    trace: process.env.CI ? 'on-first-retry' : 'retain-on-failure',
+    // Снимок экрана — только упавшему тесту. Снимки для сверки с макетами — с E2E_SHOTS=1
+    // (tests/shots.ts)
+    screenshot: 'only-on-failure',
   },
   projects: [
     // Входит владельцем один раз и сохраняет cookie: остальным тестам не надо проходить
@@ -47,9 +53,10 @@ export default defineConfig({
       // --dev — учебный режим, как в pnpm dev: без своего AUTH_SECRET, с демо-сайтом и владельцем
       // в пустой базе. Без флага API на учебном секрете не стартует (см. isLocalDev в config.ts).
       // tsx напрямую, а не скрипт start: pnpm мог бы принять --dev за свой флаг.
-      // smtp-certs — CA тестового SMTP-сервера: файл для NODE_EXTRA_CA_CERTS нужен до старта API
+      // smtp-certs — CA тестового SMTP-сервера: файл для NODE_EXTRA_CA_CERTS нужен до старта API.
+      // Сид Learn start-api.ts выполняет сам, импортом seed-learn.ts
       command:
-        'node scripts/clean-data.ts && node scripts/smtp-certs.ts && pnpm --filter @averra/api exec tsx ../../e2e/scripts/seed-learn.ts && pnpm --filter @averra/api exec tsx ../../e2e/scripts/start-api.ts --dev',
+        'node scripts/clean-data.ts && node scripts/smtp-certs.ts && pnpm --filter @averra/api exec tsx ../../e2e/scripts/start-api.ts --dev',
       url: `${urls.api}/api/health/ready`,
       reuseExistingServer: false,
       env: {

@@ -1,6 +1,7 @@
 import { contrastRatio, defaultTheme, relativeLuminance } from '@averra/schema'
 import { editor, expect, sidebar, sites, test } from './fixtures'
 import { disablePerson, guestContext, newMember, signInContext } from './people'
+import { shot } from './shots'
 
 test('тема профиля сохраняется после перезагрузки, системная следует за устройством', async ({
   page,
@@ -128,9 +129,10 @@ test('оформление профиля берёт опубликованны�
   await expect(root).toHaveCSS('--color-primary', theme.colors.accent)
   for (const width of [1920, 1366, 390]) {
     await page.setViewportSize({ width, height: 900 })
-    await page.getByRole('region', { name: 'Вид админки' }).screenshot({
-      path: testInfo.outputPath(`profile-site-${width}.png`),
-    })
+    await shot(
+      page.getByRole('region', { name: 'Вид админки' }),
+      testInfo.outputPath(`profile-site-${width}.png`),
+    )
     expect(
       await root.evaluate((element) => element.scrollWidth - element.clientWidth),
     ).toBeLessThanOrEqual(0)

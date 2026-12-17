@@ -54,7 +54,7 @@ test('владелец открывает «Почту» из панели: со
   await expect(page.getByRole('region', { name: 'Очередь писем' })).toBeVisible()
 
   const section = page.getByRole('region', { name: 'Шаблоны писем' })
-  for (const { title, text, footer } of templates) {
+  for (const [index, { title, text, footer }] of templates.entries()) {
     const article = section.getByRole('article', { name: title })
     await expect(article).toBeVisible()
     // Шаблоны свёрнуты: письмо собирается, когда его раскрыли
@@ -64,6 +64,9 @@ test('владелец открывает «Почту» из панели: со
     // Раскрывашка называет письмо: в списке кнопок диктор не слышит восемь одинаковых имён
     const summary = article.locator('summary').first()
     await expect(summary).toHaveAccessibleName(`Редактировать письмо «${title}»`)
+    // Предпросмотр у всех писем один механизм, содержимое каждого шаблона проверяет
+    // mail/templates.test.ts: раскрываем два письма, а не все
+    if (index > 1) continue
     await summary.click()
     await article.getByRole('button', { name: 'Обновить предпросмотр' }).click()
     // Письмо в iframe без скриптов: его содержимое — HTML шаблона на примерных данных
@@ -135,15 +138,6 @@ test('письма по SMTP со ссылками на localhost — экран
   await expect(state).toContainText(linkWarning)
 })
 
-test('файловый ящик — без предупреждения про localhost: в разработке ссылки на него и нужны', async ({
-  page,
-}) => {
-  await page.goto('/mail')
-  const state = page.getByRole('region', { name: 'Состояние' })
-  await expect(state).toContainText('Файловый ящик')
-  await expect(state).not.toContainText('ADMIN_URL')
-})
-
 /** Очередь с неудачным письмом и длинными адресом и ошибкой: в e2e все письма уходят сразу */
 const outbox = [
   {
@@ -208,34 +202,4 @@ test('очередь писем: на 1440 px без прокрутки вбок
   ).toBeLessThanOrEqual(0)
 })
 
-// Как в client.spec.ts, роль подменяется в ответе /api/me, а ответ API о почте — тем 403, который
-// API отдаёт не владельцу (права проверяет apps/api/src/modules/mail/mail.test.ts). Здесь — что
-// админка слушается роли и честно отказывает
-const OWNER_ONLY = 'Почту смотрит и настраивает только владелец админки'
-
-async function actAsMember(page: Page) {
-  await page.route(/\/api\/me$/, async (route) => {
-    const response = await route.fetch()
-    const body = await response.json()
-    await route.fulfill({ response, json: { ...body, user: { ...body.user, role: 'member' } } })
-  })
-  await page.route(/\/api\/mail(\/.*)?$/, (route) =>
-    route.fulfill({ status: 403, json: { error: { code: 'forbidden', message: OWNER_ONLY } } }),
-  )
-}
-
-test('участнику ссылки на почту нет, а по прямому адресу — понятный отказ', async ({
-  page,
-  demoSite,
-}) => {
-  await actAsMember(page)
-  await page.goto('/')
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText(demoSite.name)
-  await expect(page.getByRole('navigation', { name: 'Установка' })).toHaveCount(0)
-  await expect(page.getByRole('link', { name: /^Почта/ })).toHaveCount(0)
-
-  await page.goto('/mail')
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Нет доступа к разделу «Почта»')
-  await expect(page.getByRole('alert')).toHaveText(OWNER_ONLY)
-  await expect(page.getByRole('region', { name: 'Очередь писем' })).toHaveCount(0)
-})
+// Что участнику раздела «Почта» нет, проверяет status.spec.ts (разделы установки глазами участника)

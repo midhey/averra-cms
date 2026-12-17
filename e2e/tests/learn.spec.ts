@@ -30,7 +30,7 @@ async function checkColors(locator: Locator, background?: string) {
   expect(contrastRatio(ink, fill)).toBeGreaterThanOrEqual(4.5)
 }
 
-test('ученик без входа проходит урок, сохраняет прогресс и получает результат теста', async ({
+test('@smoke ученик без входа проходит урок, сохраняет прогресс и получает результат теста', async ({
   page,
   request,
 }) => {
@@ -113,11 +113,7 @@ test('ученик без входа проходит урок, сохраняе
   await expect(page.getByText('Урок откроется, когда преподаватель даст доступ.')).toBeVisible()
   await expect(page.getByRole('link', { name: 'Войти в кабинет' })).toBeVisible()
   await expect(page.getByText('Текст закрытого задания')).toHaveCount(0)
-  const locked = await request.get('/api/learn/app/courses/e2e-english/lessons/locked')
-  expect(locked.status()).toBe(403)
-  expect(await locked.json()).toEqual({
-    error: { code: 'forbidden', message: expect.stringContaining('Урок закрыт') },
-  })
+  // Что API не отдаёт закрытый урок (403 «Урок закрыт»), проверяет modules/learn/learn.test.ts
 
   await close.click()
   await page.getByRole('link', { name: 'Словарь' }).click()

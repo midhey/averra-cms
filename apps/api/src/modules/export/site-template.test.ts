@@ -512,6 +512,18 @@ describe('шаблоны сайта', () => {
       'recipients',
       'domain',
     ])
+    // Подписи и куда ведут пункты — их обзор показывает ссылками (SetupChecklist.test.tsx)
+    const items = await setupChecklist(api.db, site, false)
+    expect(items.map(({ key, label, to }) => ({ key, label, to }))).toEqual([
+      { key: 'organization', label: 'Организация и реквизиты', to: '/seo/organization' },
+      { key: 'documents', label: 'Документы — подставить своё', to: '/pages' },
+      { key: 'smtp', label: 'Почта (SMTP)', to: '/mail' },
+      { key: 'recipients', label: 'Получатели заявок', to: '/notifications' },
+      { key: 'domain', label: 'Домен', to: '/seo' },
+    ])
+    // SITE_URL из окружения — домен уже есть, даже если в настройках сайта адреса нет
+    const withSiteUrl = await setupChecklist(api.db, site, false, 'https://site.test')
+    expect(withSiteUrl.find(({ key }) => key === 'domain')?.done).toBe(true)
     site.settings = {
       ...newSiteSettings(),
       url: 'https://client.test',

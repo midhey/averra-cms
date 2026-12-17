@@ -174,9 +174,18 @@ describe('GET /api/status: содержимое', () => {
       error: 'версия 0.7.0 не прошла проверку готовности',
     }
     try {
-      writeFileSync(join(stateDir, STATE_FILES.updateLast), JSON.stringify(run))
+      // Шаг отката и шаг, на котором новая версия не прошла, доходят до админки как есть: по ним
+      // экран отмечает «не прошло» и «не начиналось» (UpdateSection)
+      writeFileSync(
+        join(stateDir, STATE_FILES.updateLast),
+        JSON.stringify({ ...run, step: 'rollback', failedStep: 'migrate' }),
+      )
       const good = (await status(headers)).body
-      expect(good.update).toMatchObject({ result: 'rolled-back' })
+      expect(good.update).toMatchObject({
+        result: 'rolled-back',
+        step: 'rollback',
+        failedStep: 'migrate',
+      })
       expect(good.updateUnreadable).toBe(false)
       expect(good.problems.map((p) => p.code)).toContain('update_rolled_back')
 

@@ -7,6 +7,7 @@ import sharp from 'sharp'
 import { publishDir, urls } from '../urls'
 import { editor, expect, ownerApi, sites, test } from './fixtures'
 import { serveRelease } from './release-server'
+import { shot } from './shots'
 
 // Окна и поведения (решение «Окна и поведения»): кнопка с «Открывать в окне» открывает
 // страницу-окно поверх, Esc и фон закрывают, фокус возвращается; без JS — переход на страницу;
@@ -86,32 +87,41 @@ const signupForm = {
 }
 
 /**
- * Страница-окно /zapis с формой — через админку (панель «SEO» → «Окно»), главная с кнопкой в окно,
- * карточками с появлением и плавным FAQ — через API
+ * Страница-окно /zapis с формой, главная с кнопкой в окно, карточками с появлением и плавным
+ * FAQ. Окно включается через админку (панель «SEO» → «Окно») только там, где это предмет теста
+ * (viaEditor); остальным — тем же содержимым через API, без лишнего прохода по редактору
  */
-async function setUp(page: Page, siteId: string) {
+async function setUp(page: Page, siteId: string, { viaEditor = false } = {}) {
   const pages = sites[':siteId'].pages
   const zapis = { siteId, slug: 'zapis' }
   expect(
     (await pages.$post({ param: { siteId }, json: { slug: 'zapis', title: 'Запись' } })).status,
   ).toBe(201)
-  const content = { blocks: [{ id: 'signup', type: 'form' as const, props: signupForm }] }
-  expect(
-    (await pages[':slug'].$put({ param: zapis, json: { title: 'Запись', content } })).status,
-  ).toBe(200)
-
-  const ed = editor(page)
-  await ed.open('zapis')
-  await page.getByRole('button', { name: /^SEO/ }).click()
-  const panel = page.getByRole('complementary', { name: 'SEO страницы' })
-  await panel.getByRole('switch', { name: 'Открывать страницу окном' }).check()
-  await panel.getByLabel('Заголовок окна').fill('Пробный урок')
-  await panel
-    .getByRole('group', { name: 'Ширина окна' })
-    .getByRole('radio', { name: 'Узкое' })
-    .check()
-  await ed.publishButton.click()
-  await expect(ed.status).toHaveText('Опубликовано. Обнови сайт, чтобы увидеть')
+  const blocks = [{ id: 'signup', type: 'form' as const, props: signupForm }]
+  if (viaEditor) {
+    expect(
+      (await pages[':slug'].$put({ param: zapis, json: { title: 'Запись', content: { blocks } } }))
+        .status,
+    ).toBe(200)
+    const ed = editor(page)
+    await ed.open('zapis')
+    await page.getByRole('button', { name: /^SEO/ }).click()
+    const panel = page.getByRole('complementary', { name: 'SEO страницы' })
+    await panel.getByRole('switch', { name: 'Открывать страницу окном' }).check()
+    await panel.getByLabel('Заголовок окна').fill('Пробный урок')
+    await panel
+      .getByRole('group', { name: 'Ширина окна' })
+      .getByRole('radio', { name: 'Узкое' })
+      .check()
+    await ed.publishButton.click()
+    await expect(ed.status).toHaveText('Опубликовано. Обнови сайт, чтобы увидеть')
+  } else {
+    const content = { blocks, window: { title: 'Пробный урок', width: 'narrow' as const } }
+    expect(
+      (await pages[':slug'].$put({ param: zapis, json: { title: 'Запись', content } })).status,
+    ).toBe(200)
+    expect((await pages[':slug'].publish.$post({ json: {}, param: zapis })).status).toBe(200)
+  }
 
   const main = { siteId, slug: MAIN_PAGE_SLUG }
   const blocks = [
@@ -149,7 +159,7 @@ test('окно с формой: Esc, фон, фокус, отправка с у�
   demoSite,
 }, testInfo) => {
   test.slow()
-  await setUp(page, demoSite.id)
+  await setUp(page, demoSite.id, { viaEditor: true })
 
   for (const width of [1440, 375]) {
     const site = await visitor(browser, width)
@@ -179,7 +189,7 @@ test('окно с формой: Esc, фон, фокус, отправка с у�
       expect(box?.width).toBeGreaterThanOrEqual(44)
       expect(box?.height).toBeGreaterThanOrEqual(44)
       expect(await noHorizontalScroll(site.page)).toBe(true)
-      await site.page.screenshot({ path: testInfo.outputPath(`window-${width}.png`) })
+      await shot(site.page, testInfo.outputPath(`window-${width}.png`))
 
       // На 375 окно с формой прокручивается и само получает фокус: Shift+Tab с «Закрыть» ставит
       // фокус на <dialog>, и кольцо фокуса у него видно
@@ -247,7 +257,7 @@ test('окно с формой: Esc, фон, фокус, отправка с у�
       await expect(contact).toBeInViewport({ ratio: 1 })
       await expect(dialog).toBeVisible()
       await expect(site.page).toHaveURL(`${urls.renderer}/`)
-      await site.page.screenshot({ path: testInfo.outputPath(`window-error-${width}.png`) })
+      await shot(site.page, testInfo.outputPath(`window-error-${width}.png`))
 
       // Верный ник — успех в окне, без перехода
       await signup.getByLabel('Где удобнее общаться').selectOption('Telegram')
@@ -257,7 +267,7 @@ test('окно с формой: Esc, фон, фокус, отправка с у�
       await expect(signup).toBeHidden()
       await expect(site.page).toHaveURL(`${urls.renderer}/`)
       expect(site.violations).toEqual([])
-      await site.page.screenshot({ path: testInfo.outputPath(`window-sent-${width}.png`) })
+      await shot(site.page, testInfo.outputPath(`window-sent-${width}.png`))
     } finally {
       await site.context.close()
     }
@@ -502,7 +512,7 @@ test('кнопка и пункт меню шапки с «Открывать в 
       .getByRole('link', { name: 'Запись' })
       .click()
     await expect(dialog).toBeVisible()
-    await wide.page.screenshot({ path: testInfo.outputPath('header-window-1440.png') })
+    await shot(wide.page, testInfo.outputPath('header-window-1440.png'))
     expect(wide.violations).toEqual([])
   } finally {
     await wide.context.close()
@@ -523,7 +533,7 @@ test('кнопка и пункт меню шапки с «Открывать в 
     await expect(dialog).toBeVisible()
     await expect(narrow.page).toHaveURL(`${urls.renderer}/`)
     expect(await noHorizontalScroll(narrow.page)).toBe(true)
-    await narrow.page.screenshot({ path: testInfo.outputPath('header-window-375.png') })
+    await shot(narrow.page, testInfo.outputPath('header-window-375.png'))
     await narrow.page.keyboard.press('Escape')
     await expect(dialog).toBeHidden()
     await expect(burger).toBeFocused()
@@ -592,7 +602,7 @@ test('тема и SEO для соцсетей из админки: моно-шр
   await expect(windowCss).toBeFocused()
   expect(saves).toEqual([])
   await windowCss.fill(css)
-  await page.screenshot({ path: testInfo.outputPath('theme-admin-1440.png'), fullPage: true })
+  await shot(page, testInfo.outputPath('theme-admin-1440.png'), { fullPage: true })
   await page.getByRole('button', { name: 'Сохранить', exact: true }).click()
   await expect(
     page.getByText('Тема сохранена. На сайте она появится после публикации'),
@@ -609,7 +619,7 @@ test('тема и SEO для соцсетей из админки: моно-шр
   await expect(windowCss).toHaveValue(css)
   await page.setViewportSize({ width: 375, height: 812 })
   expect(await noHorizontalScroll(page)).toBe(true)
-  await page.screenshot({ path: testInfo.outputPath('theme-admin-375.png'), fullPage: true })
+  await shot(page, testInfo.outputPath('theme-admin-375.png'), { fullPage: true })
   await page.setViewportSize({ width: 1440, height: 900 })
 
   // Панель «SEO»: поля для соцсетей, после перезагрузки на месте

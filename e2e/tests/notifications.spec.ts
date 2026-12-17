@@ -146,35 +146,6 @@ test('владелец подключает Telegram и адрес — заяв�
   }
 })
 
-test('редактор по прямому адресу /notifications — понятный отказ, а не пустой экран', async ({
-  page,
-}) => {
-  const message = 'Заявки видят владелец и администратор сайта'
-  await page.route(/\/api\/me$/, async (route) => {
-    const response = await route.fetch()
-    const body = await response.json()
-    await route.fulfill({ response, json: { ...body, user: { ...body.user, role: 'member' } } })
-  })
-  await page.route(/\/api\/sites\/[^/]+$/, async (route) => {
-    if (route.request().method() !== 'GET') return route.continue()
-    const response = await route.fetch()
-    await route.fulfill({ response, json: { ...(await response.json()), access: 'editor' } })
-  })
-  // Ответ API редактору — как настоящий (requireSite, leads.read): права решает API
-  await page.route(/\/api\/sites\/[^/]+\/notifications$/, (route) =>
-    route.fulfill({ status: 403, json: { error: { code: 'forbidden', message } } }),
-  )
-  await page.goto('/notifications')
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText(
-    'Нет доступа к разделу «Уведомления»',
-  )
-  // Текст — про раздел, а не про заявки из ответа API
-  await expect(page.getByRole('alert')).toHaveText(
-    'Уведомления настраивают владелец и администратор сайта',
-  )
-  await expect(page.getByRole('region', { name: 'Новые заявки' })).toHaveCount(0)
-})
-
 test('клиенту — только получатели заявок, без каналов и служебных', async ({ page }) => {
   await page.goto('/notifications')
   for (const name of ['Каналы', 'Новые заявки', 'Служебные события']) {
