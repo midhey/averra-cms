@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
-import { act, cleanup, screen } from '@testing-library/react'
+import { act, cleanup, screen, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { afterEach, expect, it, vi } from 'vitest'
 import { leadsQuery } from '../queries'
 import { renderWithRouter } from '../test/render-with-router'
@@ -7,16 +8,19 @@ import { NoLeadSelected } from './LeadScreen'
 import { LeadsScreen } from './LeadsScreen'
 
 const siteId = '275e2d57-beea-401f-ba32-10192c3fd5bc'
+// Вкладка из адреса (?status=…): тест выбирает её до отрисовки
+const routeSearch = vi.hoisted(() => ({ status: undefined as string | undefined }))
 vi.mock('../use-site', () => ({ useSiteId: () => siteId }))
 vi.mock('@tanstack/react-router', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@tanstack/react-router')>()),
-  getRouteApi: () => ({ useSearch: () => ({ status: undefined }) }),
+  getRouteApi: () => ({ useSearch: () => ({ status: routeSearch.status }) }),
   Outlet: () => <NoLeadSelected />,
 }))
 
 afterEach(() => {
   cleanup()
   vi.unstubAllGlobals()
+  routeSearch.status = undefined
 })
 
 it('показывает одну заглушку пустого списка, а с заявками предлагает выбрать запись', async () => {
@@ -66,4 +70,36 @@ it('показывает одну заглушку пустого списка, 
   })
   expect(await screen.findByRole('heading', { name: 'Выберите заявку' })).toBeTruthy()
   expect(screen.queryByRole('heading', { name: 'Заявок пока нет' })).toBeNull()
+})
+
+it('пустая вкладка: панель — остановка Tab, фокус не уходит со страницы', async () => {
+  // Обработанных заявок нет: в панели нечего фокусировать, и по WAI-ARIA остановка — сама панель
+  routeSearch.status = 'processed'
+  const base = `/api/sites/${siteId}`
+  const responses: Record<string, unknown> = {
+    [base]: { name: 'Тестовый сайт', newLeads: 0 },
+    [`${base}/leads`]: {
+      items: [],
+      notifications: {
+        enabled: true,
+        recipients: 'owners',
+        reason: null,
+        targets: [],
+        warning: null,
+      },
+    },
+    [`${base}/leads/settings`]: { retentionDays: 180 },
+    [`${base}/leads/summary`]: { total: 0, sources: [], pages: [], forms: [] },
+    [`${base}/pages`]: [],
+  }
+  vi.stubGlobal('fetch', async (input: string | URL) =>
+    Response.json(responses[new URL(input, window.location.origin).pathname]),
+  )
+  const user = userEvent.setup()
+  await renderWithRouter(<LeadsScreen />)
+  expect(await screen.findByRole('heading', { name: 'Таких заявок нет' })).toBeTruthy()
+  const tabs = screen.getByRole('tablist', { name: 'Фильтр заявок' })
+  within(tabs).getByRole('tab', { name: 'Обработанные' }).focus()
+  await user.tab()
+  expect(document.activeElement).toBe(screen.getByRole('tabpanel', { name: 'Обработанные' }))
 })

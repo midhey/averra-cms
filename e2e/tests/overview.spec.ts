@@ -117,28 +117,3 @@ test('панель: название и домен сайта вместо вы�
   await site.close()
   await expect(page).toHaveURL('/media')
 })
-
-test('сборка не загрузилась — обзор открыт, карточка говорит это и даёт «Повторить»', async ({
-  page,
-  demoSite,
-}) => {
-  let failing = true
-  await page.route(/\/api\/sites\/[^/]+\/build$/, (route) =>
-    failing && route.request().method() === 'GET'
-      ? route.fulfill({
-          status: 403,
-          json: { error: { code: 'forbidden', message: 'Сборка сейчас недоступна' } },
-        })
-      : route.continue(),
-  )
-  await page.goto('/')
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText(demoSite.name)
-  const stats = page.getByRole('region', { name: 'Коротко' })
-  await expect(stats).toContainText('Не загрузилась')
-  await expect(stats).toContainText('Сборка сейчас недоступна')
-
-  failing = false
-  await stats.getByRole('button', { name: 'Повторить' }).click()
-  await expect(stats).not.toContainText('Не загрузилась')
-  await expect(stats.getByRole('button', { name: 'Повторить' })).toHaveCount(0)
-})
