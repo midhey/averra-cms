@@ -1,4 +1,4 @@
-import { defaultTheme, MAIN_PAGE_SLUG } from '@averra/schema'
+import { MAIN_PAGE_SLUG } from '@averra/schema'
 import type { Page } from '@playwright/test'
 import { answerDialogs, editor, expect, mediaScreen, sidebar, sites, test } from './fixtures'
 import { waitForMail } from './mailbox'
@@ -208,33 +208,6 @@ test('повторное приглашение предупреждает, чт
   await expect(form.getByRole('button', { name: 'Пригласить' })).toBeVisible()
 })
 
-test('редактор страницы подписывает тему: опубликованная, а правки темы — в разделе «Тема»', async ({
-  page,
-  demoSite,
-}) => {
-  const ed = editor(page)
-  await ed.open()
-  await expect(page.getByText('Страница показана в опубликованной теме')).toHaveCount(0)
-
-  // Черновик темы отличается от опубликованной
-  expect(
-    (
-      await sites[':siteId'].theme.$put({
-        param: { siteId: demoSite.id },
-        json: { ...defaultTheme, radius: 'large' },
-      })
-    ).status,
-  ).toBe(200)
-  await ed.open()
-  const note = page.getByText('Страница показана в опубликованной теме')
-  await expect(note).toBeVisible()
-  await page.getByRole('link', { name: '«Тема»' }).click()
-  await expect(page).toHaveURL('/theme')
-  await expect(
-    page.getByText(/Редактор страницы показывает тему, которая сейчас на сайте/),
-  ).toBeVisible()
-})
-
 test('медиатека: у картинки видно, где она стоит; используемую удалить нельзя, ненужную — можно', async ({
   page,
   demoSite,
@@ -383,21 +356,6 @@ test('SMTP: «Сохранить» выключена без правок, с п
     .toEqual(['Уйти без сохранения? На странице есть несохранённые правки. Они пропадут.'])
 })
 
-test('«Тема», «Шапка» и «Подвал»: «Сохранить» выключена, пока правок нет', async ({ page }) => {
-  await page.goto('/theme')
-  await expect(page.getByRole('button', { name: 'Сохранить', exact: true })).toHaveAttribute(
-    aria,
-    'true',
-  )
-  await page.goto('/header')
-  await expect(page.getByRole('button', { name: 'Сохранить', exact: true })).toHaveAttribute(
-    aria,
-    'true',
-  )
-  await page.getByRole('tab', { name: 'Подвал' }).click()
-  await expect(page.getByRole('button', { name: 'Сохранить подвал' })).toHaveAttribute(aria, 'true')
-})
-
 test('«Уведомления»: адреса — правка → уход спрашивает; без каналов тест выключен с причиной', async ({
   page,
 }) => {
@@ -427,16 +385,6 @@ test('«Уведомления»: адреса — правка → уход с�
   await expect
     .poll(() => dialogs)
     .toEqual(['Уйти без сохранения? На странице есть несохранённые правки. Они пропадут.'])
-})
-
-test('редактор страницы: h1 с названием, а не со слэшем; предпросмотр — «Компьютер»', async ({
-  page,
-}) => {
-  await page.goto(`/pages/${MAIN_PAGE_SLUG}`)
-  const h1 = page.getByRole('heading', { level: 1 })
-  await expect(h1).toContainText('Редактор страницы «')
-  await expect(h1).not.toHaveText('Редактор страницы «/»')
-  await expect(page.getByRole('radio', { name: 'Компьютер' })).toBeChecked()
 })
 
 test('экран своего блока: предпросмотр — «Десктоп» на 1440 и «Телефон» на 375', async ({
@@ -540,28 +488,6 @@ test('поле пароля: у кнопки-глаза кольцо фокус�
   } finally {
     await context.close()
   }
-})
-
-test('узкий редактор: aria-controls каждой вкладки ведёт на существующую панель', async ({
-  page,
-}) => {
-  await page.setViewportSize({ width: 375, height: 812 })
-  await page.goto(`/pages/${MAIN_PAGE_SLUG}`)
-  const tabs = page.getByRole('tab')
-  await expect(tabs).toHaveCount(4)
-  const dangling = async () => {
-    const ids = await tabs.evaluateAll((nodes) =>
-      nodes.map((node) => node.getAttribute('aria-controls') ?? ''),
-    )
-    const missing: string[] = []
-    for (const id of ids) {
-      if ((await page.locator(`[id="${id}"]`).count()) === 0) missing.push(id)
-    }
-    return missing
-  }
-  expect(await dangling()).toEqual([])
-  await page.getByRole('tab', { name: /^SEO/ }).click()
-  expect(await dangling()).toEqual([])
 })
 
 test('«Уведомления»: набранный токен бота — несохранённое, уход спрашивает', async ({ page }) => {

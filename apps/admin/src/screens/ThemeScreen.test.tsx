@@ -1,5 +1,12 @@
 // @vitest-environment happy-dom
-import { defaultTheme, defaultThemePalette, type Theme, ThemeInput } from '@averra/schema'
+import {
+  defaultTheme,
+  defaultThemePalette,
+  demoPage,
+  PageContent,
+  type Theme,
+  ThemeInput,
+} from '@averra/schema'
 import { cleanup, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, expect, it, vi } from 'vitest'
@@ -178,4 +185,40 @@ it('сохраняет со своей версией черновика; чуж
   expect(screen.getByRole('button', { name: 'Сохранить' }).getAttribute('aria-disabled')).toBe(
     'true',
   )
+})
+
+it('предупреждает, что редактор страницы показывает тему, которая сейчас на сайте', {
+  timeout: cabinetTestTimeout,
+}, async () => {
+  const site = `/api/sites/${siteId}`
+  vi.stubGlobal('fetch', async (input: string | URL) => {
+    switch (new URL(input, window.location.origin).pathname) {
+      case site:
+        return Response.json({ name: 'Школа', theme: defaultTheme, access: 'owner' })
+      case `${site}/theme`:
+        return Response.json({
+          draft: { ...defaultTheme, radius: 'large' },
+          published: defaultTheme,
+          unpublished: true,
+        })
+      case `${site}/pages`:
+        return Response.json([{ slug: 'index', title: 'Главная' }])
+      case `${site}/pages/index`:
+        return Response.json({ draft: PageContent.parse(demoPage) })
+      case `${site}/media`:
+        return Response.json({ items: [] })
+      case `${site}/custom-blocks`:
+        return Response.json({ blocks: [] })
+      default:
+        return Response.json({}, { status: 404 })
+    }
+  })
+  await renderWithRouter(<ThemeScreen />)
+  expect(
+    await screen.findByText(
+      /Редактор страницы показывает тему, которая сейчас на сайте/,
+      {},
+      { timeout: 15_000 },
+    ),
+  ).toBeTruthy()
 })

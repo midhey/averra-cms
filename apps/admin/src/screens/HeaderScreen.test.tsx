@@ -99,6 +99,20 @@ it('администратор сайта меняет тексты и ссыл�
   ).toBe(false)
 })
 
+it('«Сохранить» шапки и «Сохранить подвал» выключены, пока правок нет', {
+  timeout: cabinetTestTimeout,
+}, async () => {
+  const user = userEvent.setup()
+  await renderHeader('owner', { draft: defaultHeader, published: defaultHeader })
+  expect(screen.getByRole('button', { name: 'Сохранить' }).getAttribute('aria-disabled')).toBe(
+    'true',
+  )
+  await user.click(screen.getByRole('tab', { name: 'Подвал' }))
+  expect(
+    screen.getByRole('button', { name: 'Сохранить подвал' }).getAttribute('aria-disabled'),
+  ).toBe('true')
+})
+
 describe('подсказка у «Разделов» — о меню шапки на сайте, а не о черновике', () => {
   const menu: Header['menu'] = [{ label: 'Почему мы', page: 'index', block: 'benefits' }]
   const edited: Header['menu'] = [...menu, { label: 'Связаться', page: 'index', block: 'contact' }]
