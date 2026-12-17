@@ -120,7 +120,7 @@ describe('внешняя база (install.sh --external-db)', () => {
     writeFileSync(join(srv.fake, 'db-ext'), '17\n')
     writeFileSync(join(srv.fake, 'data', 'media', 'site', 'after-backup.jpg'), 'новая')
     srv.clearCalls()
-    const run = srv.run(['restore', name ?? '', '--yes'])
+    const run = srv.run(['restore', name ?? '', '--yes'], { now: '2026-12-17T10:00:00Z' })
     expect(run.status, run.output).toBe(0)
     expect(srv.migrations('ext')).toBe('15')
     const steps = srv.calls()
@@ -144,11 +144,24 @@ describe('внешняя база (install.sh --external-db)', () => {
     expect(load).toContain(
       'psql -X -q -v ON_ERROR_STOP=1 --single-transaction -f /tmp/averra-clean.sql -f /tmp/averra.sql',
     )
-    expect(srv.media()).toEqual(['site/original.jpg'])
+    // Прежняя медиатека — рядом, в папке с тем же временем, что у страховочного дампа
+    expect(srv.media()).toEqual([
+      '.averra-before-restore-20261217-100000/site/after-backup.jpg',
+      '.averra-before-restore-20261217-100000/site/original.jpg',
+      'site/original.jpg',
+    ])
     expect(containers(srv)).toEqual([])
-    // Удачно — страховочный дамп удалён: восстановление человек подтвердил
-    expect(keptDumps(srv)).toEqual([])
-    expect(srv.state('kept-dumps.json')).toEqual({ files: [] })
+    // Удачно — страховочный дамп не удаляется сразу (ошибку в выборе бэкапа можно исправить): его и
+    // прежнюю медиатеку удалит срок хранения бэкапов
+    expect(keptDumps(srv)).toEqual(['before-restore-20261217-100000.dump'])
+    expect(dumpFile(srv, 'before-restore-20261217-100000.dump')).toBe('DUMP 17')
+    expect(srv.state('kept-dumps.json')).toEqual({
+      files: ['before-restore-20261217-100000.dump'],
+    })
+    expect(readFileSync(join(srv.dir, 'backups', 'kept-media.list'), 'utf8')).toBe(
+      '20261217-100000\n',
+    )
+    expect(run.stdout).toContain('Прежние данные сохранены на 7 дн.')
     expect(srv.running()).toBe('0.6.0')
     expect(srv.state('restore-last.json')).toMatchObject({
       kind: 'backup',
@@ -591,8 +604,15 @@ describe('внешняя база (install.sh --external-db)', () => {
     expect(srv.state('backup-last.json')).toMatchObject({
       ok: false,
       error:
-        'pg_dump не прошёл: сервер базы — PostgreSQL 19, а клиент бэкапов — 18. Запустите install.sh ещё раз: он возьмёт клиент версии сервера',
+        'pg_dump не прошёл: сервер базы — PostgreSQL 19, а клиент бэкапов — 18; клиента PostgreSQL 19 эта версия Averra не знает (поддерживаются 16–18): нужна версия Averra с его поддержкой (averra.sh update)',
     })
+    // Сервер 18, клиент 17 — клиента ставит install.sh --env-only: полный повтор на работающей
+    // установке отказывает
+    const older = server({ external: true, env: ['AVERRA_PG_IMAGE=postgres:17.11-alpine3.24'] })
+    expect(older.run(['backup'], { dumpFails: true, extServerVersion: '180006' }).status).toBe(1)
+    expect(older.state('backup-last.json').error).toMatch(
+      /^pg_dump не прошёл: сервер базы — PostgreSQL 18, а клиент бэкапов — 17\. Запустите install\.sh --env-only --dir \S+\/averra: он проверит базу и возьмёт клиент версии сервера$/,
+    )
     // Версия та же — причина прежняя
     const same = srv.run(['backup'], { dumpFails: true })
     expect(same.status).toBe(1)

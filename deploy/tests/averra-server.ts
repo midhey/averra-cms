@@ -108,6 +108,11 @@ export type Fakes = {
   now?: string
   /** Первый docker compose up -d кончается ошибкой, ничего не запустив */
   upFailsOnce?: boolean
+  /**
+   * Главному процессу averra.sh приходит SIGTERM (Ctrl+C, обрыв SSH) на первом вызове docker под это
+   * регулярное выражение; сам вызов не выполняется
+   */
+  signalSelfOn?: string
 }
 
 /** curl: запоминает аргументы и кладёт в файл из -o ответ GitHub о последнем релизе */
@@ -318,6 +323,7 @@ printf 'Filesystem 1024-blocks Used Available Capacity Mounted on\\nfake 9999999
     if (fakes.extServerVersion) env.FAKE_EXT_SERVER_VERSION = fakes.extServerVersion
     if (fakes.now) env.FAKE_NOW = fakes.now
     if (fakes.upFailsOnce) env.FAKE_UP_FAILS_ONCE = '1'
+    if (fakes.signalSelfOn) env.FAKE_SIGNAL_SELF_ON = fakes.signalSelfOn
     // Запуск не от терминала: скрипт ничего не спрашивает
     const result = spawnSync(bash, ['-c', inBash, 'bash', posix(join(dir, 'averra.sh')), ...args], {
       encoding: 'utf8',
