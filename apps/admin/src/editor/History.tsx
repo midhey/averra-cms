@@ -90,7 +90,14 @@ export function History(props: HistoryProps) {
             опубликуют.
           </p>
           <div className={styles.actions}>
-            <Button variant="primary" disabled={restoring} onClick={() => onRestore(selected)}>
+            {/* aria-disabled, а не disabled: нажатая кнопка остаётся в фокусе, пока идёт возврат */}
+            <Button
+              variant="primary"
+              aria-disabled={restoring || undefined}
+              onClick={() => {
+                if (!restoring) onRestore(selected)
+              }}
+            >
               Вернуть в черновик
             </Button>
             <Button onClick={() => onSelect(null)}>Показать черновик</Button>

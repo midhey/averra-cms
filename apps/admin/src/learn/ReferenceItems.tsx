@@ -1,6 +1,7 @@
-import type { ReactNode } from 'react'
+import { type ReactNode, useId } from 'react'
 import { useItemKeys } from '../forms/item-keys'
 import { IconButton } from '../ui/Button'
+import { focusAfterRemoval, neighbourTargets } from '../ui/focus-after-removal'
 import { InlineAlert } from '../ui/InlineAlert'
 import { DragHandle, SortableList, useSortableItem } from '../ui/SortableList'
 import { moveItem } from '../ui/sortable'
@@ -27,6 +28,8 @@ export function ReferenceItems<T>({
   footer: ReactNode
 }) {
   const { keys, move, remove } = useItemKeys(items.length)
+  // Метка списка: списки бывают вложенными (примеры внутри раздела), соседа ищем только в своём
+  const listId = useId()
   const entries = items.map((item, index) => ({
     id: keys[index] ?? String(index),
     label: name(item, index),
@@ -50,9 +53,25 @@ export function ReferenceItems<T>({
                 index={index}
                 count={items.length}
                 reorder={reorder}
+                listId={listId}
                 remove={
                   items.length > min
-                    ? () => {
+                    ? (item) => {
+                        // Кнопка уходит вместе с пунктом: фокус — на «Удалить» соседа, иначе на
+                        // «Добавить…» под списком: выбор (связанные темы; фокус держит сам select,
+                        // а не его подпись поверх) или кнопка
+                        const footerButton = () =>
+                          ['select', 'button']
+                            .map((tag) =>
+                              document.querySelector<HTMLElement>(
+                                `[data-reference-footer="${listId}"] ${tag}:not(:disabled)`,
+                              ),
+                            )
+                            .find(Boolean)
+                        focusAfterRemoval([
+                          ...neighbourTargets(item, `[data-remove-reference="${listId}"]`),
+                          footerButton,
+                        ])
                         remove(index)
                         onChange(items.toSpliced(index, 1))
                       }
@@ -68,7 +87,9 @@ export function ReferenceItems<T>({
         </SortableList>
       )}
       {error && <InlineAlert tone="danger">{error}</InlineAlert>}
-      {footer}
+      <div className={styles.groupFooter} data-reference-footer={listId}>
+        {footer}
+      </div>
     </fieldset>
   )
 }
@@ -79,6 +100,7 @@ function ReferenceItem({
   index,
   count,
   reorder,
+  listId,
   remove,
   children,
 }: {
@@ -87,7 +109,9 @@ function ReferenceItem({
   index: number
   count: number
   reorder: (from: number, to: number) => void
-  remove: (() => void) | undefined
+  listId: string
+  /** Удалить пункт; получает его строку — от неё ищется сосед для фокуса */
+  remove: ((item: Element | null) => void) | undefined
   children: (controls: ReactNode) => ReactNode
 }) {
   const sortable = useSortableItem(id)
@@ -102,12 +126,25 @@ function ReferenceItem({
         </>
       )}
       {remove && (
-        <IconButton label={`Удалить «${label}»`} icon="trash" size="small" onClick={remove} />
+        <IconButton
+          label={`Удалить «${label}»`}
+          icon="trash"
+          size="small"
+          data-remove-reference={listId}
+          onClick={(event) =>
+            remove(event.currentTarget.closest(`[data-reference-item="${listId}"]`))
+          }
+        />
       )}
     </div>
   )
   return (
-    <li ref={sortable.ref} style={sortable.style} data-dragging={sortable.dragging}>
+    <li
+      ref={sortable.ref}
+      style={sortable.style}
+      data-dragging={sortable.dragging}
+      data-reference-item={listId}
+    >
       {children(controls)}
     </li>
   )

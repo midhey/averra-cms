@@ -1,6 +1,7 @@
 @use "../foundation" as ui;
 
-// Раскрывашка: <details data-variant="quiet|card|toc"><summary>…</summary><div>…</div></details>.
+// Раскрывашка: <details data-variant="…"><summary>…</summary><div>…</div></details>, виды — ниже.
+// Вид выбирают атрибутом, а не правкой summary снаружи: одна раскрывашка на кабинет и админку.
 // Работает без JS. Плавное раскрытие — прогрессивно: ::details-content и interpolate-size; браузер
 // без них просто открывает сразу. При prefers-reduced-motion — без движения
 @mixin disclosure {
@@ -71,8 +72,9 @@
     }
   }
 
-  // Карточка: рамка и поверхность, заголовок и содержимое с полями
-  &[data-variant="card"] {
+  // Карточка: рамка и поверхность, заголовок и содержимое с полями. add — та же карточка
+  // пунктиром: место, где добавляют своё («+ своё слово»)
+  &:is([data-variant="card"], [data-variant="add"]) {
     border: ui.rem(1) solid var(--color-border);
     border-radius: var(--radius-card);
     background: var(--color-surface);
@@ -84,6 +86,26 @@
     > :not(summary) {
       padding: 0 var(--space-4) var(--space-4);
     }
+  }
+
+  &[data-variant="add"] {
+    border-style: dashed;
+    border-color: var(--color-control-border);
+  }
+
+  // Действие: подчёркнутая ссылка, под которой раскрывается форма («Изменить цель»). Линия цвета
+  // темы видна всегда, вес — как у кнопок темы
+  &[data-variant="action"] > summary {
+    font-size: var(--font-size-caption);
+    font-weight: var(--button-font-weight, var(--font-weight-bold));
+    text-decoration-color: var(--color-link-line);
+  }
+
+  // Под чертой: второстепенный раздел внизу карточки («Мои данные и удаление аккаунта»)
+  &[data-variant="divider"] {
+    padding-block-start: var(--space-2);
+    border-block-start: ui.rem(1) solid var(--color-border);
+    color: var(--color-text-muted);
   }
 
   // Оглавление: компактный надзаголовок колонки («Все темы», «На странице»)

@@ -107,6 +107,9 @@ export function SalesScreen({ paymentId }: { paymentId?: string }) {
     placeholderData: keepPreviousData,
   })
   const total = sales.data?.total ?? 0
+  // Пока грузится следующая страница, листать дальше нельзя: кнопки aria-disabled
+  const firstPage = deferred.offset === 0 || sales.isPlaceholderData
+  const lastPage = deferred.offset + learnSalesPageSize >= total || sales.isPlaceholderData
   const { summary } = sales.data ?? {}
   useSitePageTitle('Продажи')
   return (
@@ -224,15 +227,18 @@ export function SalesScreen({ paymentId }: { paymentId?: string }) {
             )}
             {(total > learnSalesPageSize || deferred.offset > 0) && (
               <div className={`${styles.row} ${styles.pagination}`}>
+                {/* aria-disabled, а не disabled: на первой и последней странице нажатая кнопка
+                    остаётся в фокусе, иначе он упал бы на body */}
                 <Button
                   size="small"
-                  disabled={deferred.offset === 0 || sales.isPlaceholderData}
-                  onClick={() =>
+                  aria-disabled={firstPage || undefined}
+                  onClick={() => {
+                    if (firstPage) return
                     setFilters({
                       ...filters,
                       offset: Math.max(0, deferred.offset - learnSalesPageSize),
                     })
-                  }
+                  }}
                 >
                   Назад
                 </Button>
@@ -242,12 +248,12 @@ export function SalesScreen({ paymentId }: { paymentId?: string }) {
                 </span>
                 <Button
                   size="small"
-                  disabled={
-                    deferred.offset + learnSalesPageSize >= total || sales.isPlaceholderData
-                  }
-                  onClick={() =>
-                    setFilters({ ...filters, offset: deferred.offset + learnSalesPageSize })
-                  }
+                  aria-disabled={lastPage || undefined}
+                  onClick={() => {
+                    if (!lastPage) {
+                      setFilters({ ...filters, offset: deferred.offset + learnSalesPageSize })
+                    }
+                  }}
                 >
                   Дальше
                 </Button>

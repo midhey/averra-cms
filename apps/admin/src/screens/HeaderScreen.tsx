@@ -961,7 +961,7 @@ function HeaderEditor(props: EditorProps) {
               saveLabel="Сохранить подвал"
               publishLabel="Опубликовать подвал"
               loadingFresh={footer.reloading}
-              onLoadFresh={() => void footer.loadFresh()}
+              onLoadFresh={footer.loadFresh}
             >
               {props.footer.published !== null && (
                 <Button
@@ -1015,6 +1015,7 @@ function HeaderEditor(props: EditorProps) {
           onRestored={async () => {
             await (tab === 'footer' ? footer.reload() : reload())
           }}
+          onLoadFresh={tab === 'footer' ? footer.reload : reload}
         />
       </form>
       {narrow ? (

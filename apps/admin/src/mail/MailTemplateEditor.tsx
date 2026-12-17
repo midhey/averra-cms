@@ -7,7 +7,9 @@ import type { changeMailTemplate, EditableMailTemplate } from '../queries'
 import { useReportUnsaved } from '../seo/unsaved'
 import { Button } from '../ui/Button'
 import { useConfirm } from '../ui/Confirm'
+import { Disclosure } from '../ui/Disclosure'
 import { TextInput } from '../ui/Field'
+import { focusAfterRemoval } from '../ui/focus-after-removal'
 import { InlineAlert } from '../ui/InlineAlert'
 import { LongTextField } from '../ui/LongTextField'
 import styles from './MailTemplateEditor.module.scss'
@@ -49,6 +51,7 @@ export function MailTemplateEditor({
   const [stale, setStale] = useState(false)
   const [pending, setPending] = useState<Action | 'reload'>()
   const body = useRef<HTMLTextAreaElement>(null)
+  const subject = useRef<HTMLInputElement>(null)
   const confirm = useConfirm()
   useReportUnsaved(JSON.stringify(text) !== JSON.stringify(baseline))
 
@@ -132,6 +135,8 @@ export function MailTemplateEditor({
       setIssues([])
       setStale(false)
       setNotice({ error: false, text: 'Загружена свежая версия черновика' })
+      // «Загрузить свежую версию» ушла вместе с конфликтом: фокус — на тему, начало правки
+      focusAfterRemoval([subject.current])
     } catch (error) {
       setNotice({ error: true, text: `Не удалось загрузить: ${messageOf(error)}` })
     } finally {
@@ -178,6 +183,7 @@ export function MailTemplateEditor({
         </p>
       )}
       <TextInput
+        ref={subject}
         disabled={!!pending}
         label="Тема"
         value={text.subject}
@@ -271,10 +277,9 @@ export function MailTemplateEditor({
             sandbox=""
             srcDoc={preview.html}
           />
-          <details>
-            <summary>Текстовая версия</summary>
+          <Disclosure summary="Текстовая версия">
             <pre className={styles.text}>{preview.text}</pre>
-          </details>
+          </Disclosure>
         </>
       )}
     </div>

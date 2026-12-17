@@ -2,10 +2,10 @@ import { formatLearnPrice, type LearnProductInput, learnSaleTerms, learnTerm } f
 import { useQuery } from '@tanstack/react-query'
 import { type FormEvent, Fragment, useState } from 'react'
 import { Button } from '../ui/Button'
-import { Card, cardClassName } from '../ui/Card'
+import { Card } from '../ui/Card'
 import { useConfirm } from '../ui/Confirm'
-import { cx } from '../ui/cx'
 import { type Column, DataTable } from '../ui/DataTable'
+import { Disclosure } from '../ui/Disclosure'
 import { EmptyState } from '../ui/EmptyState'
 import { Checkbox, Select, TextInput } from '../ui/Field'
 import { PageHeader } from '../ui/PageHeader'
@@ -71,23 +71,33 @@ export function ProductsScreen() {
   const editor = Boolean(edit || editId === null)
   const settingsData = settings.data
   const billing = settingsData && (
-    <details key="billing" open={!narrow} className={cx(cardClassName(), styles.paymentSettings)}>
-      <summary className={styles.paymentSummary}>
-        Приём оплаты · {settingsData.provider}{' '}
-        <StatusPill
-          tone={
-            settingsData.enabled ? (settingsData.test === true ? 'warning' : 'success') : 'neutral'
-          }
-        >
-          {settingsData.enabled
-            ? settingsData.test === true
-              ? 'Тестовый режим'
-              : 'Подключено'
-            : 'Выключено'}
-        </StatusPill>
-      </summary>
+    <Disclosure
+      key="billing"
+      variant="card"
+      open={!narrow}
+      summary={
+        <span className={styles.paymentSummary}>
+          Приём оплаты · {settingsData.provider}{' '}
+          <StatusPill
+            tone={
+              settingsData.enabled
+                ? settingsData.test === true
+                  ? 'warning'
+                  : 'success'
+                : 'neutral'
+            }
+          >
+            {settingsData.enabled
+              ? settingsData.test === true
+                ? 'Тестовый режим'
+                : 'Подключено'
+              : 'Выключено'}
+          </StatusPill>
+        </span>
+      }
+    >
       <ProviderSettings key={settingsData.offerPath ?? ''} siteId={siteId} data={settingsData} />
-    </details>
+    </Disclosure>
   )
   const catalog = (
     <Fragment key="catalog">
@@ -150,10 +160,12 @@ const targetLabel = ({ course, module, unit, moduleId, unitId }: ProductRow) =>
     .filter(Boolean)
     .join(' · ')
 
-function ProviderSettings({ siteId, data }: { siteId: string; data: SalesSettings }) {
+/** Настройки провайдера оплаты и путь к оферте. Экспорт — для теста */
+export function ProviderSettings({ siteId, data }: { siteId: string; data: SalesSettings }) {
   const [path, setPath] = useState(data.offerPath ?? '')
   const [copy, setCopy] = useState('')
   const save = useLearnWrite(siteId)
+  const offerUnchanged = !data.enabled || path.trim() === (data.offerPath ?? '')
   return (
     <div className={styles.panel}>
       {!data.enabled && (
@@ -201,6 +213,7 @@ function ProviderSettings({ siteId, data }: { siteId: string; data: SalesSetting
         className={formClassName}
         onSubmit={(event) => {
           event.preventDefault()
+          if (offerUnchanged || save.isPending) return
           save.mutate(() =>
             salesApi.settings.$put({ param: { siteId }, json: { offerPath: path.trim() || null } }),
           )
@@ -216,9 +229,11 @@ function ProviderSettings({ siteId, data }: { siteId: string; data: SalesSetting
           maxLength={2048}
         />
         <FormActions>
+          {/* aria-disabled: после сохранения путь совпадает с сохранённым, а нажатая кнопка
+              остаётся в фокусе. Повтор останавливает проверка в onSubmit */}
           <Button
             type="submit"
-            disabled={!data.enabled || path.trim() === (data.offerPath ?? '')}
+            aria-disabled={offerUnchanged || undefined}
             loading={save.isPending}
           >
             Сохранить оферту

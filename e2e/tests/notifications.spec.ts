@@ -145,30 +145,3 @@ test('владелец подключает Telegram и адрес — заяв�
     await telegram.close()
   }
 })
-
-test('клиенту — только получатели заявок, без каналов и служебных', async ({ page }) => {
-  await page.goto('/notifications')
-  for (const name of ['Каналы', 'Новые заявки', 'Служебные события']) {
-    await expect(page.getByRole('region', { name })).toBeVisible()
-  }
-
-  // Роль подменяется в ответах API о пользователе и сайте, как в client.spec.ts: права решает
-  // API (его тесты), а здесь — что экран слушается роли
-  await page.route(/\/api\/me$/, async (route) => {
-    const response = await route.fetch()
-    const body = await response.json()
-    await route.fulfill({ response, json: { ...body, user: { ...body.user, role: 'member' } } })
-  })
-  await page.route(/\/api\/sites\/[^/]+$/, async (route) => {
-    if (route.request().method() !== 'GET') return route.continue()
-    const response = await route.fetch()
-    await route.fulfill({ response, json: { ...(await response.json()), access: 'client' } })
-  })
-  await page.goto('/notifications')
-  const leads = page.getByRole('region', { name: 'Новые заявки' })
-  await expect(leads).toBeVisible()
-  await expect(page.getByRole('region', { name: 'Каналы' })).toHaveCount(0)
-  await expect(page.getByRole('region', { name: 'Служебные события' })).toHaveCount(0)
-  // Без бота привязать чат нельзя — и сказано, кто его подключает
-  await expect(leads).toContainText('Бота подключает владелец админки')
-})

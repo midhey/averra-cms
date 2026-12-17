@@ -126,7 +126,7 @@ describe('planFor', () => {
     assert.equal(result.styleOnly, false)
     assert.equal(result.styleGuards, true)
     assert.deepEqual(tests(result), {
-      '@averra/admin': ['src/pages/', 'src/learn/', 'src/screens/', 'src/status/'],
+      '@averra/admin': ['src/pages/', 'src/learn/', 'src/publish/', 'src/screens/', 'src/status/'],
     })
   })
 

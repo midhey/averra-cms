@@ -2,7 +2,7 @@
 import { cleanup, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { Disclosure } from './Disclosure'
+import { Disclosure, disclosureVariants } from './Disclosure'
 
 afterEach(cleanup)
 
@@ -17,6 +17,16 @@ describe('Disclosure', () => {
     expect(details?.querySelector(':scope > summary')?.textContent).toBe('Все темы')
     expect(details?.getAttribute('data-variant')).toBe('toc')
     expect(details?.open).toBe(false)
+  })
+
+  it.each(disclosureVariants)('вид %s — проп, а не класс снаружи', (variant) => {
+    render(
+      <Disclosure summary="Заголовок" variant={variant}>
+        Текст
+      </Disclosure>,
+    )
+    const details = screen.getByText('Заголовок').closest('details')
+    expect(details?.getAttribute('data-variant')).toBe(variant)
   })
 
   it('по умолчанию тихая; open и onToggle — как у details', async () => {

@@ -108,3 +108,38 @@ it('сочетает фильтры, сохраняет полный текст 
   fireEvent.click(list.getByRole('button', { name: 'Сбросить' }))
   expect(count.textContent).toBe('Найдено 3 из 3')
 })
+
+it('после удаления вопроса фокус — на соседний вопрос, в пустом списке — на заголовок', async () => {
+  const fetch = vi.fn(async (input: string | URL) => {
+    switch (new URL(input, window.location.origin).pathname) {
+      case base:
+        return Response.json({ access: 'owner' })
+      case path:
+        return Response.json({ draft: { title: 'Фотография' } })
+      case `${path}/placement`:
+        return Response.json({ draft: questions.slice(0, 2), published: [] })
+      default:
+        throw new Error('Неизвестный маршрут')
+    }
+  })
+  vi.stubGlobal('fetch', fetch)
+  await renderWithRouter(<PlacementScreen slug="photography" />)
+  const list = within(await screen.findByRole('region', { name: 'Вопросы' }))
+  // Правок нет: «Сохранить черновик» недоступна, но остаётся в порядке Tab
+  const save = screen.getByRole('button', { name: 'Сохранить черновик' }) as HTMLButtonElement
+  expect(save.disabled).toBe(false)
+  expect(save.getAttribute('aria-disabled')).toBe('true')
+
+  // Открыт первый вопрос: после удаления фокус на строке следующего
+  fireEvent.click(screen.getByRole('button', { name: 'Удалить вопрос' }))
+  await waitFor(() =>
+    expect((document.activeElement as HTMLElement | null)?.dataset.questionId).toBe('second'),
+  )
+  expect(list.getByRole('status').textContent).toBe('Найдено 1 из 1')
+
+  fireEvent.click(screen.getByRole('button', { name: 'Удалить вопрос' }))
+  await waitFor(() =>
+    expect(document.activeElement).toBe(list.getByRole('heading', { name: 'Вопросы' })),
+  )
+  expect(list.getByText('Вопросов пока нет.')).toBeTruthy()
+})

@@ -159,6 +159,7 @@ export function ProfilePage() {
         Выйти
       </Button>
       <Disclosure
+        variant="divider"
         className={styles.profileData}
         summary="Мои данные и удаление аккаунта"
         onToggle={(event) => {

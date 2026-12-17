@@ -2,6 +2,7 @@ import { LearnReferenceContent } from '@averra/schema'
 import { type ReactNode, useLayoutEffect, useRef, useState } from 'react'
 import { Button } from '../ui/Button'
 import { Card } from '../ui/Card'
+import { Disclosure } from '../ui/Disclosure'
 import { TextInput } from '../ui/Field'
 import { LongTextField } from '../ui/LongTextField'
 import { ChoiceOptions } from './ChoiceOptions'
@@ -65,12 +66,18 @@ function SectionCard({
   }, [invalid])
 
   return (
-    <Card padding="none" className={styles.sectionCard}>
-      <details ref={disclosure} open={initialOpen}>
-        <summary className={styles.summary}>
-          {value.heading.trim() || `Раздел ${index + 1}`}
-          {invalid && <span className={styles.sectionError}>Есть ошибки</span>}
-        </summary>
+    <div className={styles.sectionCard}>
+      <Disclosure
+        variant="card"
+        ref={disclosure}
+        open={initialOpen}
+        summary={
+          <>
+            {value.heading.trim() || `Раздел ${index + 1}`}
+            {invalid && <span className={styles.sectionError}>Есть ошибки</span>}
+          </>
+        }
+      >
         <div className={styles.sectionFields}>
           <TextInput
             label="Заголовок раздела"
@@ -143,9 +150,9 @@ function SectionCard({
             }
           />
         </div>
-      </details>
+      </Disclosure>
       <div className={styles.sectionActions}>{controls}</div>
-    </Card>
+    </div>
   )
 }
 

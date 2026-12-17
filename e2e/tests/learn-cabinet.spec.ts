@@ -17,8 +17,6 @@ const programs = [
     sectionTitle: 'Уровень A1',
     openLesson: 'Знакомство',
     lockedLesson: 'Разговор в классе',
-    productScope: 'Уровни A1, A2 · 4 урока',
-    units: ['Начало · 2 урока', 'Разговорная практика · 1 урок', 'Прогулка по городу · 1 урок'],
     parts: 6,
   },
   {
@@ -31,8 +29,6 @@ const programs = [
     sectionTitle: 'Основы',
     openLesson: 'Экспозиция и фокус',
     lockedLesson: 'Вечерний кадр',
-    productScope: 'Модули «Основы», «Практика» · 2 урока',
-    units: ['Камера телефона · 1 урок', 'Съёмка на улице · 1 урок'],
     parts: 3,
   },
 ]
@@ -178,14 +174,10 @@ for (const program of programs) {
         await expect(page.getByRole('note')).toContainText('Тестовый режим оплаты')
         const offer = page.getByRole('region', { name: productTitle })
         const scope = offer.getByRole('list', { name: 'Что входит' })
-        await expect(scope).toContainText(program.productScope)
-        await expect(scope).toContainText('Доступ на 30 дней')
+        // Подпись состава, срок и юниты в доступе — PurchasePanel.test.tsx; здесь — что карточка
+        // на месте и вариант один
+        await expect(scope).toBeVisible()
         await expect(page.getByRole('radio')).toHaveCount(0)
-        const allUnits = offer.getByText('Юниты в доступе', { exact: true })
-        await allUnits.click()
-        for (const name of program.units)
-          await expect(offer.getByText(name, { exact: true })).toBeVisible()
-        await allUnits.click()
         const login = page.getByRole('link', { name: 'Войти, чтобы оплатить' })
         const lockedUrl = page.url()
         await login.click()

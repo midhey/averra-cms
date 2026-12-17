@@ -150,6 +150,11 @@
   }
 }
 
+// Обёртка «Добавить…» нужна только для поиска кнопки после удаления пункта: раскладку не меняет
+.groupFooter {
+  display: contents;
+}
+
 .sectionFields .group > legend,
 .metadata .group > legend {
   font-size: var(--font-size-caption);
@@ -176,26 +181,14 @@
   justify-self: start;
 }
 
+// Раздел статьи — карточка мастер-Disclosure. Кнопки раздела (поднять, удалить) стоят поверх
+// заголовка вне <details>, иначе свёрнутый раздел прятал бы их: заголовку оставлено место справа
 .sectionCard {
   position: relative;
-
-  &:has(.sectionActions > div) .summary {
-    padding-inline-end: ui.rem(140);
-  }
-}
-
-.summary {
-  min-block-size: var(--size-control);
-  padding: var(--space-3);
   overflow-wrap: anywhere;
-  font-weight: var(--font-weight-semibold);
-  cursor: pointer;
-  background: var(--color-surface-muted);
 
-  &:focus-visible {
-    @include ui.focus-ring;
-
-    outline-offset: ui.rem(-3);
+  &:has(.sectionActions > div) summary {
+    padding-inline-end: ui.rem(140);
   }
 }
 
@@ -215,8 +208,6 @@
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: var(--space-4);
-  padding: var(--space-3);
-  border-block-start: ui.rem(1) solid var(--color-border);
 }
 
 .itemRow,

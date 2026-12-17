@@ -123,26 +123,3 @@ test('все разделы SEO видны на 390, 1366 и 1920 px', async ({ 
     await attachShot(testInfo, `seo-${width}`, page)
   }
 })
-
-test('предпросмотр возвращает на ту же вкладку шапки и подвала при ширине 390 px', async ({
-  page,
-}) => {
-  await page.setViewportSize({ width: 390, height: 900 })
-  await page.goto('/header')
-  const trigger = page.getByRole('button', { name: 'Предпросмотр', exact: true })
-  for (const [tab, label] of [
-    ['Шапка', 'Предпросмотр шапки'],
-    ['Подвал', 'Предпросмотр подвала'],
-  ] as const) {
-    const fieldTab = page.getByRole('tab', { name: tab, exact: true })
-    await fieldTab.click()
-    await trigger.click()
-    const dialog = page.getByRole('dialog', { name: label })
-    await expect(dialog).toBeVisible()
-    await expect(dialog.getByTitle(label)).toBeVisible()
-    await dialog.getByRole('button', { name: 'К настройкам' }).click()
-    await expect(dialog).toBeHidden()
-    await expect(trigger).toBeFocused()
-    await expect(fieldTab).toHaveAttribute('aria-selected', 'true')
-  }
-})

@@ -202,13 +202,6 @@
   font-weight: var(--font-weight-bold);
 }
 
-.startAction {
-  justify-content: center;
-  min-block-size: ui.rem(56);
-  font-size: ui.rem(18);
-  font-weight: 800;
-}
-
 .previous {
   color: var(--color-text-muted);
   font-size: ui.rem(14);
@@ -452,8 +445,6 @@
   gap: ui.rem(12);
   padding-block-start: ui.rem(10);
 
-  > button { font-weight: 800; }
-
   @include ui.breakpoint(small) {
     grid-template-columns: auto auto;
     justify-content: space-between;
@@ -487,11 +478,8 @@
   }
 }
 
-.audioPlayer .audioButton {
-  inline-size: var(--size-control-large);
-  padding: 0;
-  border-radius: var(--radius-pill);
-}
+// Кнопка «Слушать» — мастер-IconButton размера large; круглая, как в макете плеера
+.audioPlayer .audioButton { border-radius: var(--radius-pill); }
 
 .resultSummary { gap: var(--space-3); }
 
@@ -609,10 +597,6 @@ section.recommendation {
   line-height: 1.2;
 
   section.recommendation & { color: var(--color-primary-text); }
-}
-
-.recommendationAction {
-  justify-content: center;
 }
 
 .recommendationActions {

@@ -68,6 +68,7 @@ import { UnsavedChangesGuard, useReportUnsaved } from '../seo/unsaved'
 import { Button, iconButtonClassName } from '../ui/Button'
 import { CodeEditor } from '../ui/CodeEditor'
 import { useConfirm } from '../ui/Confirm'
+import { Disclosure } from '../ui/Disclosure'
 import { Select, TextInput } from '../ui/Field'
 import { Icon } from '../ui/Icon'
 import { InlineAlert } from '../ui/InlineAlert'
@@ -679,8 +680,7 @@ function Cheatsheet({
             : `{{ ${field.name} }}`,
   )
   return (
-    <details className={styles.cheatsheet}>
-      <summary>Переменные и фильтры</summary>
+    <Disclosure className={styles.cheatsheet} summary="Переменные и фильтры">
       <ul className={styles.code}>
         {lines.map((line, index) => (
           <li key={index} className={monoClassName}>
@@ -700,7 +700,7 @@ function Cheatsheet({
         безопасная ссылка, paragraphs и newline_to_br — абзацы и переносы строк, accent — слова в
         *звёздочках* в {'<em>'}. Подробнее — в документации, «Свои блоки».
       </p>
-    </details>
+    </Disclosure>
   )
 }
 

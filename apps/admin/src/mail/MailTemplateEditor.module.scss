@@ -28,15 +28,6 @@
   overflow-wrap: anywhere;
 }
 
-.summary {
-  cursor: pointer;
-  padding-block: var(--space-3);
-
-  &:focus-visible {
-    @include ui.focus-ring;
-  }
-}
-
 .insertions {
   padding: 0;
   margin: 0;
