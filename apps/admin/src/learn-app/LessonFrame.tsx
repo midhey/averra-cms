@@ -129,6 +129,7 @@ function LessonActions({
       <div className={styles.lessonActionsInner}>
         <Button
           icon="chevron-left"
+          size="large"
           aria-label="Назад"
           className={styles.lessonPrevious}
           disabled={!navigation.previous}
@@ -149,6 +150,7 @@ function LessonActions({
         )}
         <Button
           variant="primary"
+          size="large"
           className={styles.lessonForward}
           aria-describedby={navigation.last && remaining > 0 ? 'learn-remaining' : undefined}
           disabled={navigation.last ? remaining > 0 : !navigation.next}

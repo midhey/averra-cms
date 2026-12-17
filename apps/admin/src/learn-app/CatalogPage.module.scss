@@ -222,13 +222,6 @@
   font-weight: var(--font-weight-bold);
 }
 
-.myAction {
-  min-block-size: 0;
-  padding: ui.rem(11) ui.rem(18);
-  font-weight: 800;
-  white-space: nowrap;
-}
-
 // Все курсы: 4 колонки, между карточками 24 / 22 px (макет)
 .grid {
   display: grid;
@@ -346,13 +339,11 @@
 // Раздел «Все курсы»: шапка, фильтр, сетка и «Показать ещё» через 22 px (макет)
 .all { gap: ui.rem(22); }
 
+// «Показать ещё» — мастер-Button среднего размера; рамка и подпись цвета действия, как в макете
 .more {
   justify-self: center;
-  min-block-size: ui.rem(48);
-  padding-inline: ui.rem(24);
   border-color: var(--color-primary);
   color: var(--color-action);
-  font-weight: 800;
 }
 
 .wideText { @include ui.breakpoint-down(small) { display: none; } }
@@ -415,11 +406,6 @@
 
   .myNext { font-size: ui.rem(14); }
   .myMeta { display: none; }
-
-  .myAction {
-    justify-content: center;
-    padding: ui.rem(11) ui.rem(16);
-  }
 
   // Шапка «Все курсы» раскрывается: фильтр встаёт между заголовком и стикером теста
   .sectionHead { display: contents; }

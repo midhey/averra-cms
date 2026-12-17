@@ -2,7 +2,7 @@
 import { cleanup, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { Button, buttonClassName, IconButton } from './Button'
+import { Button, buttonClassName, IconButton, iconButtonClassName } from './Button'
 import { Icon, iconNames } from './Icon'
 
 afterEach(cleanup)
@@ -93,6 +93,13 @@ describe('IconButton', () => {
     const button = screen.getByRole('button', { name: 'Закрыть' })
     expect(button.getAttribute('title')).toBe('Закрыть')
     expect(button.querySelector('svg')?.getAttribute('aria-hidden')).toBe('true')
+  })
+
+  it('главная кнопка-иконка — заливка primary и квадрат выбранного размера', () => {
+    render(<IconButton label="Слушать" icon="play" variant="primary" size="large" />)
+    const button = screen.getByRole('button', { name: 'Слушать' })
+    expect(button.className).toBe(iconButtonClassName({ variant: 'primary', size: 'large' }))
+    expect(button.className).toContain(buttonClassName({ variant: 'primary', size: 'large' }))
   })
 
   it('без подписи не компилируется', () => {

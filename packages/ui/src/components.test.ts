@@ -7,6 +7,15 @@ import { averraUiImporter } from '../tools/sass-importer'
 const adminUi = resolve(import.meta.dirname, '../../../apps/admin/src/ui')
 const css = (file: string) => compile(resolve(adminUi, file), { importers: [averraUiImporter] }).css
 
+/** Есть ли в CSS правило с таким селектором (в том числе внутри медиазапроса) */
+function hasRule(source: string, selector: string) {
+  let found = false
+  postcss.parse(source).walkRules((node) => {
+    if (node.selector === selector) found = true
+  })
+  return found
+}
+
 /** Объявления правила с данным селектором: { свойство: значение } */
 function rule(source: string, selector: string) {
   const found: Record<string, string> = {}
@@ -36,6 +45,8 @@ describe('мастер-компоненты: стили', () => {
     // У залитой рамка цвета заливки — главная и вторичная рядом не расходятся на 2 px
     expect(rule(source, '.primary')['border-color']).toBe('var(--color-primary)')
     expect(rule(source, '.large')['min-height']).toBe('var(--size-control-large)')
+    // Вес подписи — из темы (кабинет — 800), странице не нужно перебивать его снаружи
+    expect(base['font-weight']).toBe('var(--button-font-weight, var(--font-weight-semibold))')
   })
 
   it('крошки — одна строка с многоточием, на телефоне видны два последних пункта', () => {
@@ -52,6 +63,19 @@ describe('мастер-компоненты: стили', () => {
     expect(source).toMatch(/@supports selector\(::details-content\)/u)
     expect(source).toMatch(/prefers-reduced-motion: reduce\)\s*\{\s*\.root::details-content/u)
     expect(rule(source, '.root > summary')['list-style']).toBe('none')
+  })
+
+  it('виды раскрывашки задаёт мастер: пунктирная карточка, ссылка-действие, раздел под чертой', () => {
+    const source = css('Disclosure.module.scss')
+    // add — та же карточка, что card: одно правило на оба вида
+    expect(source).toMatch(
+      /\.root:is\(\[data-variant="?card"?\], ?\[data-variant="?add"?\]\)\s*\{[^}]*border: [^;]*var\(--color-border\)/u,
+    )
+    expect(rule(source, '.root[data-variant=add]')['border-style']).toBe('dashed')
+    const action = rule(source, '.root[data-variant=action] > summary')
+    expect(action['text-decoration-color']).toBe('var(--color-link-line)')
+    expect(action['font-weight']).toBe('var(--button-font-weight, var(--font-weight-bold))')
+    expect(rule(source, '.root[data-variant=divider]')['border-block-start']).toMatch(/solid/u)
   })
 
   it('фильтр-кнопки: на телефоне лента без видимой полосы прокрутки', () => {
@@ -192,5 +216,46 @@ describe('токены тетради', () => {
         4.5,
       )
     }
+  })
+})
+
+describe('кабинет не меняет размер мастер-кнопки снаружи', () => {
+  // Высоту, поля, кегль и вес даёт Button (size, токен --button-font-weight). Странице остаются
+  // место в сетке и цвет рамки
+  const sizing = [
+    'min-height',
+    'min-block-size',
+    'padding',
+    'padding-inline',
+    'padding-block',
+    'font-size',
+    'font-weight',
+    'line-height',
+  ]
+  const learnApp = (file: string) => css(`../learn-app/${file}`)
+
+  it.each([
+    ['CatalogPage.module.scss', ['.more']],
+    ['VocabPage.module.scss', ['.addAction', '.revealAction', '.reviewControls > a']],
+    ['lesson.module.scss', ['.summaryAction:is(a)']],
+    ['placement.module.scss', ['.audioPlayer .audioButton']],
+    ['HomePage.module.scss', ['.courseEnd > a', '.courseEnd > a:not(.cardAction)']],
+    ['learn.module.scss', ['.lessonActionsInner .lessonForward']],
+  ])('%s', (file, selectors) => {
+    const source = learnApp(file)
+    for (const selector of selectors) {
+      // Селектор, которого больше нет, проверял бы пустоту: переименовали — поправьте и список
+      expect(hasRule(source, selector), `${file}: нет правила ${selector}`).toBe(true)
+      const declared = Object.keys(rule(source, selector))
+      expect(
+        declared.filter((prop) => sizing.includes(prop)),
+        selector,
+      ).toEqual([])
+    }
+  })
+
+  it('прежние классы-размеры удалены', () => {
+    expect(learnApp('CatalogPage.module.scss')).not.toMatch(/\.myAction\b/u)
+    expect(learnApp('placement.module.scss')).not.toMatch(/\.(startAction|recommendationAction)\b/u)
   })
 })

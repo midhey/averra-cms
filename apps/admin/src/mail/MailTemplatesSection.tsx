@@ -4,10 +4,10 @@ import { messageOf } from '../errors'
 import { changeMailTemplate, type EditableMailTemplate, mailTemplatesQuery } from '../queries'
 import { Button } from '../ui/Button'
 import { cardClassName } from '../ui/Card'
+import { Disclosure } from '../ui/Disclosure'
 import { InlineAlert } from '../ui/InlineAlert'
 import { Section } from '../ui/Screen'
 import { MailTemplateEditor } from './MailTemplateEditor'
-import styles from './MailTemplateEditor.module.scss'
 
 export function MailTemplatesSection({ siteId }: { siteId?: string }) {
   const query = useQuery(mailTemplatesQuery(siteId))
@@ -54,12 +54,12 @@ function TemplateCard({
     <article className={cardClassName()} aria-labelledby={headingId}>
       <h3 id={headingId}>{template.title}</h3>
       <p>{template.description}</p>
-      <details
+      <Disclosure
+        summary={`Редактировать письмо «${template.title}»`}
         onToggle={(event) => {
           if (event.currentTarget.open) void load()
         }}
       >
-        <summary className={styles.summary}>Редактировать письмо «{template.title}»</summary>
         {error ? (
           <InlineAlert tone="danger">
             {error} <Button onClick={() => void load()}>Повторить</Button>
@@ -83,7 +83,7 @@ function TemplateCard({
         ) : (
           <p role="status">Загружаю текст…</p>
         )}
-      </details>
+      </Disclosure>
     </article>
   )
 }

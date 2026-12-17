@@ -379,8 +379,8 @@ function AddWord() {
   return (
     <Disclosure
       className={styles.addWord}
-      summary="+ своё слово"
-      variant="card"
+      summary={<span className={styles.addWordSummary}>+ своё слово</span>}
+      variant="add"
       open={!mobile || expanded}
       onToggle={(event) => {
         if (mobile) setExpanded(event.currentTarget.open)
@@ -413,7 +413,7 @@ function AddWord() {
         </h2>
         <FloatingInput label="Слово или фраза" name="word" required />
         <FloatingInput label="Перевод" name="translation" required />
-        <Button type="submit" className={styles.addAction}>
+        <Button type="submit" size="large" className={styles.addAction}>
           Добавить
         </Button>
         <p role="status" className={styles.status}>

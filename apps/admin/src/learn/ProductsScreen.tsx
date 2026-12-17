@@ -2,10 +2,10 @@ import { formatLearnPrice, type LearnProductInput, learnSaleTerms, learnTerm } f
 import { useQuery } from '@tanstack/react-query'
 import { type FormEvent, Fragment, useState } from 'react'
 import { Button } from '../ui/Button'
-import { Card, cardClassName } from '../ui/Card'
+import { Card } from '../ui/Card'
 import { useConfirm } from '../ui/Confirm'
-import { cx } from '../ui/cx'
 import { type Column, DataTable } from '../ui/DataTable'
+import { Disclosure } from '../ui/Disclosure'
 import { EmptyState } from '../ui/EmptyState'
 import { Checkbox, Select, TextInput } from '../ui/Field'
 import { PageHeader } from '../ui/PageHeader'
@@ -71,23 +71,33 @@ export function ProductsScreen() {
   const editor = Boolean(edit || editId === null)
   const settingsData = settings.data
   const billing = settingsData && (
-    <details key="billing" open={!narrow} className={cx(cardClassName(), styles.paymentSettings)}>
-      <summary className={styles.paymentSummary}>
-        Приём оплаты · {settingsData.provider}{' '}
-        <StatusPill
-          tone={
-            settingsData.enabled ? (settingsData.test === true ? 'warning' : 'success') : 'neutral'
-          }
-        >
-          {settingsData.enabled
-            ? settingsData.test === true
-              ? 'Тестовый режим'
-              : 'Подключено'
-            : 'Выключено'}
-        </StatusPill>
-      </summary>
+    <Disclosure
+      key="billing"
+      variant="card"
+      open={!narrow}
+      summary={
+        <span className={styles.paymentSummary}>
+          Приём оплаты · {settingsData.provider}{' '}
+          <StatusPill
+            tone={
+              settingsData.enabled
+                ? settingsData.test === true
+                  ? 'warning'
+                  : 'success'
+                : 'neutral'
+            }
+          >
+            {settingsData.enabled
+              ? settingsData.test === true
+                ? 'Тестовый режим'
+                : 'Подключено'
+              : 'Выключено'}
+          </StatusPill>
+        </span>
+      }
+    >
       <ProviderSettings key={settingsData.offerPath ?? ''} siteId={siteId} data={settingsData} />
-    </details>
+    </Disclosure>
   )
   const catalog = (
     <Fragment key="catalog">

@@ -3,7 +3,6 @@ import { useQuery } from '@tanstack/react-query'
 import { type CSSProperties, useEffect, useRef } from 'react'
 import { Button, buttonClassName } from '../ui/Button'
 import { Card } from '../ui/Card'
-import { cx } from '../ui/cx'
 import { Disclosure } from '../ui/Disclosure'
 import { HandNote } from '../ui/HandNote'
 import { Icon } from '../ui/Icon'
@@ -105,10 +104,7 @@ export function PlacementResultView({
           <div className={page.recommendationActions}>
             {first ? (
               <LearnLink
-                className={cx(
-                  buttonClassName({ variant: 'highlight', size: 'large' }),
-                  page.recommendationAction,
-                )}
+                className={buttonClassName({ variant: 'highlight', size: 'large' })}
                 to="/courses/$slug/lessons/$id"
                 params={{ slug: course.slug, id: first.lesson.id }}
               >
@@ -117,10 +113,7 @@ export function PlacementResultView({
               </LearnLink>
             ) : (
               <LearnLink
-                className={cx(
-                  buttonClassName({ variant: 'highlight', size: 'large' }),
-                  page.recommendationAction,
-                )}
+                className={buttonClassName({ variant: 'highlight', size: 'large' })}
                 to="/courses/$slug"
                 params={{ slug: course.slug }}
                 hash={recommended?.id}

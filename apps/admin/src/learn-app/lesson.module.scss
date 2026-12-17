@@ -363,7 +363,5 @@ section.outro {
   }
 }
 
-.summaryAction:is(a) {
-  border-color: var(--color-primary);
-  font-weight: 800;
-}
+// «К оглавлению курса» — вторичная с рамкой цвета темы (макет); вес — токен темы кабинета
+.summaryAction:is(a) { border-color: var(--color-primary); }

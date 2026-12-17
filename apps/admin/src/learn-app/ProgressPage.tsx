@@ -226,7 +226,7 @@ function GoalCard({ done, goal }: { done: number; goal: number }) {
           {done >= goal ? 'Цель на сегодня выполнена' : `Ещё ${goal - done} XP до цели`}
         </strong>
         <HandNote size="small">{goalHint(goal - done)}</HandNote>
-        <Disclosure summary="Изменить цель" className={styles.goalEdit}>
+        <Disclosure summary="Изменить цель" variant="action">
           {/* Без key: форма, пересозданная после сохранения, унесла бы фокус с кнопки на body */}
           <GoalForm goal={goal} />
         </Disclosure>

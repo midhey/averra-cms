@@ -54,19 +54,6 @@
   letter-spacing: 0.1em;
 }
 
-// «Изменить цель» — подчёркнутая ссылка макета, форма раскрывается под ней
-.goalEdit summary {
-  justify-self: start;
-  padding: 0;
-  color: var(--color-text);
-  font-size: ui.rem(14);
-  font-weight: 800;
-  text-decoration: underline ui.rem(2) var(--color-link-line, var(--level-3));
-  text-underline-offset: ui.rem(5);
-
-  svg { display: none; }
-}
-
 .goalForm {
   display: grid;
   justify-items: start;

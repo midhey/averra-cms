@@ -283,8 +283,7 @@ function PlacementIntro({ bank, start }: { bank: LearnPlacementBank; start: () =
           </p>
           <Button
             variant="primary"
-            size="large"
-            className={page.startAction}
+            size="xl"
             aria-describedby="learn-test-duration"
             onClick={start}
           >
@@ -469,12 +468,12 @@ function PlacementAudio({ text }: { text: string }) {
         language={learnAudioLanguage}
         renderPlayer={({ label, playing, duration, toggle }) => (
           <div className={page.audioPlayer}>
-            <Button
+            <IconButton
               variant="primary"
               icon={playing ? 'stop' : 'play'}
               size="large"
               className={page.audioButton}
-              aria-label={label}
+              label={label}
               onClick={toggle}
             />
             <svg

@@ -222,3 +222,8 @@ it('системная тёмная тема совпадает с явной и
   })
   expect(parents).toEqual(['media (prefers-color-scheme: dark)'])
 })
+
+it('кабинет делает подписи кнопок жирными по макетам: вес — токен темы, а не правки страниц', () => {
+  const learn = rootProperties('@use "@averra/ui/themes/learn";', '[data-learn-theme]')
+  expect(learn.get('--button-font-weight')).toBe('800')
+})
