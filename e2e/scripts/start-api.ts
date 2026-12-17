@@ -1,11 +1,12 @@
-// Сид Learn — импортом в том же процессе, до старта API: он открывает базу, заполняет и закрывает
-// её на верхнем уровне модуля, и только потом выполняется код ниже. Отдельный запуск через pnpm и
-// tsx стоил лишние секунды на каждый подъём e2e
-import './seed-learn'
 import { createServer } from 'node:http'
-import { serveApi } from '../../apps/api/src/index'
 import { fakePaymentProvider } from '../../apps/api/src/payments/testing/fake-provider'
 import { ports, urls } from '../urls'
+
+// Сид Learn — в том же процессе и строго до API: оба открывают одну папку PGlite. Статический импорт
+// тут не годится: верхний await модуля сида не задерживает соседние импорты, и API открыл бы базу
+// раньше, чем сид её закроет. Отдельный запуск через pnpm и tsx стоил лишние секунды на подъём e2e
+await import('./seed-learn')
+const { serveApi } = await import('../../apps/api/src/index')
 
 const fake = fakePaymentProvider(`http://127.0.0.1:${ports.checkout}/`)
 createServer(async (request, response) => {

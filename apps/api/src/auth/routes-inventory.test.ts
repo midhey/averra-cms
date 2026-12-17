@@ -91,6 +91,7 @@ const ownerOnly = ['/api/mail', '/api/notifications', '/api/status', '/api/token
 const tokenNever = [
   ...ownerOnly,
   '/api/sites/:siteId/leads',
+  '/api/sites/:siteId/notifications',
   '/api/sites/:siteId/export',
   '/api/sites/:siteId/learn/students',
   '/api/sites/:siteId/learn/sales',
@@ -99,8 +100,11 @@ const tokenNever = [
 const under = (prefixes: readonly string[]) => (route: Route) =>
   prefixes.some((prefix) => route.path === prefix || route.path.startsWith(`${prefix}/`))
 
-/** Отказ, а не успех и не сбой: 4xx */
-const denied = (status: number) => status >= 400 && status < 500
+/**
+ * Отказ именно в правах: 401 или 403. Любой 4xx не годится — тело {} и несуществующие id дают 400
+ * или 404 и у маршрута, который потерял проверку прав
+ */
+const denied = (status: number) => status === 401 || status === 403
 
 describe('опись маршрутов', () => {
   it('опись построена: в ней сотни маршрутов, среди них известные закрытые', () => {
