@@ -1096,26 +1096,17 @@
   gap: var(--space-1) ui.rem(20);
   padding-block: ui.rem(14) calc(#{ui.rem(14)} + env(safe-area-inset-bottom));
 
-  > button {
-    min-block-size: ui.rem(48);
-    padding-inline: ui.rem(20);
-    font-weight: 800;
-  }
-
-  .lessonForward {
-    grid-column: 3;
-    padding-inline: ui.rem(26);
-  }
+  // Кнопки — мастер-Button size="large" (52 px, макет телефона), здесь только место в сетке
+  .lessonForward { grid-column: 3; }
 
   @include ui.breakpoint-down(small) {
     grid-template-columns: auto minmax(0, 1fr);
     column-gap: ui.rem(10);
     padding-block: ui.rem(10) calc(#{ui.rem(14)} + env(safe-area-inset-bottom));
 
-    > button { min-block-size: ui.rem(52); }
-
+    // «Назад» на телефоне — квадрат со стрелкой: подпись скрыта, имя — aria-label
     .lessonPrevious {
-      inline-size: ui.rem(52);
+      inline-size: var(--size-control-large);
       padding-inline: 0;
 
       span { display: none; }

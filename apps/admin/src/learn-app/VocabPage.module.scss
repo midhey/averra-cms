@@ -157,12 +157,8 @@
   }
 }
 
-.addAction {
-  min-block-size: ui.rem(52);
-  padding-inline: ui.rem(22);
-  border-color: var(--color-primary);
-  font-weight: 800;
-}
+// «Добавить» — мастер-Button size="large" вровень с полями; рамка цвета темы, как в макете
+.addAction { border-color: var(--color-primary); }
 
 .toolbar {
   display: grid;
@@ -352,10 +348,7 @@
   gap: var(--space-1) ui.rem(24);
   padding-block: ui.rem(14);
 
-  > a {
-    justify-self: start;
-    font-weight: 800;
-  }
+  > a { justify-self: start; }
 
   @include ui.breakpoint-down(small) { grid-template-columns: minmax(0, 1fr) auto; }
 }
@@ -424,13 +417,8 @@
   }
 }
 
-.revealAction {
-  margin-block-start: auto;
-  min-block-size: ui.rem(52);
-  padding-inline: ui.rem(28);
-  font-size: ui.rem(17);
-  font-weight: 800;
-}
+// «Показать ответ» — мастер-Button size="xl", прижата к низу карточки
+.revealAction { margin-block-start: auto; }
 
 .flashHead {
   display: flex;
@@ -467,6 +455,8 @@
   @include ui.breakpoint(small) { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 }
 
+// Оценка — две строки (оценка и срок следующего повтора): высота растёт от содержимого,
+// размер кнопки остаётся мастерским
 .grade {
   flex-direction: column;
   gap: var(--space-1);

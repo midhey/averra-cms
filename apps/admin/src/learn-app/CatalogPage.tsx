@@ -416,10 +416,7 @@ function MyCourse({ entry: { course, outline, progress, study } }: { entry: Cabi
         <LearnLink
           to="/courses/$slug/lessons/$id"
           params={{ slug: course.slug, id: next.lesson.id }}
-          className={cx(
-            buttonClassName({ variant: started ? 'primary' : 'secondary' }),
-            styles.myAction,
-          )}
+          className={buttonClassName({ variant: started ? 'primary' : 'secondary' })}
         >
           {started ? 'Продолжить' : 'Начать'} <span aria-hidden="true">→</span>
         </LearnLink>
@@ -427,7 +424,7 @@ function MyCourse({ entry: { course, outline, progress, study } }: { entry: Cabi
         <LearnLink
           to="/courses/$slug"
           params={{ slug: course.slug }}
-          className={cx(buttonClassName({ variant: 'secondary' }), styles.myAction)}
+          className={buttonClassName({ variant: 'secondary' })}
         >
           Открыть курс <span aria-hidden="true">→</span>
         </LearnLink>

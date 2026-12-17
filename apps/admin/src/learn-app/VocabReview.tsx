@@ -229,6 +229,7 @@ function FlashCard({
           ) : (
             <Button
               variant="primary"
+              size="xl"
               className={styles.revealAction}
               onClick={() => setRevealed(true)}
             >

@@ -196,3 +196,42 @@ describe('токены тетради', () => {
     }
   })
 })
+
+describe('кабинет не меняет размер мастер-кнопки снаружи', () => {
+  // Высоту, поля, кегль и вес даёт Button (size, токен --button-font-weight). Странице остаются
+  // место в сетке и цвет рамки
+  const sizing = [
+    'min-height',
+    'min-block-size',
+    'padding',
+    'padding-inline',
+    'padding-block',
+    'font-size',
+    'font-weight',
+    'line-height',
+  ]
+  const learnApp = (file: string) => css(`../learn-app/${file}`)
+
+  it.each([
+    ['CatalogPage.module.scss', ['.more']],
+    ['VocabPage.module.scss', ['.addAction', '.revealAction', '.reviewControls > a']],
+    ['lesson.module.scss', ['.summaryAction:is(a)']],
+    ['placement.module.scss', ['.audioPlayer .audioButton']],
+    ['HomePage.module.scss', ['.courseEnd > a', '.courseEnd > a:not(.cardAction)']],
+    ['learn.module.scss', ['.lessonActionsInner > button', '.lessonActionsInner .lessonForward']],
+  ])('%s', (file, selectors) => {
+    const source = learnApp(file)
+    for (const selector of selectors) {
+      const declared = Object.keys(rule(source, selector))
+      expect(
+        declared.filter((prop) => sizing.includes(prop)),
+        selector,
+      ).toEqual([])
+    }
+  })
+
+  it('прежние классы-размеры удалены', () => {
+    expect(learnApp('CatalogPage.module.scss')).not.toMatch(/\.myAction\b/u)
+    expect(learnApp('placement.module.scss')).not.toMatch(/\.(startAction|recommendationAction)\b/u)
+  })
+})
