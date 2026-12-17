@@ -23,7 +23,12 @@ sidebar:
 - **root** или `sudo`.
 - **Порты 80 и 443** свободны: их займёт Caddy.
 - **Docker с Compose v2.** Нет — установщик поставит пакеты Ubuntu `docker.io` и
-  `docker-compose-v2` по флагу `--install-docker`.
+  `docker-compose-v2` по флагу `--install-docker`. В Ubuntu 22.04 `docker-compose-v2` нет в самом
+  выпуске: он в `jammy-updates`, раздел `universe` (в 24.04 — в выпуске). В образах хостеров они
+  обычно включены; если нет — установщик откажет до установки с подсказкой: включить
+  (`sudo add-apt-repository universe && sudo apt-get update`) или поставить Docker из его
+  репозитория (`docker-ce` и `docker-compose-plugin`). Подключённый репозиторий Docker
+  установщик узнаёт сам и берёт `docker-compose-plugin`.
 - **systemd** — для ежедневного бэкапа по таймеру и обновления, отвязанного от SSH. Без него
   установщик подскажет строку для cron, а обновление пойдёт через `setsid`.
 

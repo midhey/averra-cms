@@ -49,6 +49,8 @@ type Fakes = {
   clientPullFails?: boolean
   /** Ключи SSH того, кто ставит, и ответы sshd (шаг защиты SSH); по умолчанию ключ есть */
   ssh?: SshFakes
+  /** Замок .averra.lock занят: идёт бэкап, восстановление или обновление */
+  lockHeld?: boolean
 }
 
 /** Папка с подделками команд: каждая пишет свой вызов (и окружение docker) в журнал */
@@ -97,6 +99,11 @@ function fakeBin(root: string, fakes: Fakes) {
   write('chown', `printf '%s\\n' "$*" >> "${posix(join(root, 'chown.log'))}"`)
   // curl — сети нет: проверка новой версии при установке «не удалась», установка идёт дальше
   write('curl', 'exit 7')
+  // flock — подделка: в Git Bash его нет, а занятый замок задаёт тест
+  write(
+    'flock',
+    `printf '%s\\n' "$*" >> "${posix(join(root, 'flock.log'))}"\n${fakes.lockHeld ? 'exit 1' : 'exit 0'}`,
+  )
   if (fakes.failEnvMove) {
     write(
       'mv',
@@ -166,6 +173,8 @@ function install(
     existsSync(join(root, 'systemctl.log')) ? readFileSync(join(root, 'systemctl.log'), 'utf8') : ''
   const chowns = () =>
     existsSync(join(root, 'chown.log')) ? readFileSync(join(root, 'chown.log'), 'utf8') : ''
+  const flocks = () =>
+    existsSync(join(root, 'flock.log')) ? readFileSync(join(root, 'flock.log'), 'utf8') : ''
   const pgEnv = () =>
     existsSync(join(root, 'pg-env.log')) ? readFileSync(join(root, 'pg-env.log'), 'utf8') : ''
   /** Вызовы docker, которые унаследовали AVERRA_DATABASE_URL (адрес с паролем) */
@@ -173,7 +182,7 @@ function install(
     existsSync(join(root, 'db-url-env.log'))
       ? readFileSync(join(root, 'db-url-env.log'), 'utf8')
       : ''
-  return { ...run, calls, chmods, chowns, systemd, systemctl, pgEnv, dbUrlEnv, ssh }
+  return { ...run, calls, chmods, chowns, flocks, systemd, systemctl, pgEnv, dbUrlEnv, ssh }
 }
 
 const required = [
@@ -620,8 +629,10 @@ describe('полная установка (подделки docker и сети)'
     expect(withToken.calls()).toContain('docker login ghcr.io -u studio --password-stdin')
     expect(withToken.calls()).not.toContain('ghp_из_окружения')
 
-    const noToken = install([...required, '--dir', dir, '--yes', '--ghcr-user', 'studio'], {
-      fakes: { dns: dnsOk, caddyRunning: true },
+    // Своя папка: на работающей установке повторный прогон отказал бы раньше, чем дошёл до токена
+    const fresh = posix(join(tempDir(), 'inst'))
+    const noToken = install([...required, '--dir', fresh, '--yes', '--ghcr-user', 'studio'], {
+      fakes: { dns: dnsOk },
       env: { AVERRA_OWNER_PASSWORD: 'пароль-владельца' },
     })
     expect(noToken.status).toBe(1)
@@ -651,18 +662,91 @@ describe('полная установка (подделки docker и сети)'
     }
   })
 
-  it('повторный запуск владельца второй раз не создаёт, порты занятые своим Caddy — не помеха', () => {
+  it('повторный полный запуск на работающей установке — отказ: файлы, версия и SSH не тронуты', () => {
     const dir = join(tempDir(), 'inst')
     const options = { fakes: { dns: dnsOk }, env: { AVERRA_OWNER_PASSWORD: 'пароль-владельца' } }
     expect(install([...required, '--dir', posix(dir), '--yes'], options).status).toBe(0)
-    const before = readEnv(dir)
-    const again = install(['--dir', posix(dir), '--yes'], {
-      fakes: { dns: dnsOk, busyPorts: [80, 443], caddyRunning: true },
+    // Файлы установки как после averra.sh update до другой версии: прогон из старой папки их не
+    // перепишет
+    writeFileSync(join(dir, 'compose.yaml'), '# compose 0.7.0\n')
+    writeFileSync(join(dir, 'averra.sh'), '# averra.sh 0.7.0\n')
+    const before = readFileSync(join(dir, '.env'), 'utf8')
+    for (const args of [
+      ['--dir', posix(dir), '--yes'],
+      [...required, '--dir', posix(dir), '--yes'],
+      ['--dir', posix(dir), '--yes', '--version', '0.5.0'],
+      ['--dir', posix(dir), '--dry-run'],
+    ]) {
+      const again = install(args, {
+        fakes: { dns: dnsOk, busyPorts: [80, 443], caddyRunning: true },
+      })
+      expect(again.status, args.join(' ')).toBe(1)
+      expect(again.stderr).toContain('Averra уже установлена')
+      expect(again.stderr).toContain(`${posix(dir)}/averra.sh update --version <версия>`)
+      expect(again.stderr).toContain('--env-only')
+      expect(again.stderr).toContain('averra.sh harden-ssh')
+      expect(again.calls()).toBe('')
+      expect(again.ssh.calls()).toBe('')
+      expect(again.systemctl()).toBe('')
+    }
+    expect(readFileSync(join(dir, '.env'), 'utf8')).toBe(before)
+    expect(readFileSync(join(dir, 'compose.yaml'), 'utf8')).toBe('# compose 0.7.0\n')
+    expect(readFileSync(join(dir, 'averra.sh'), 'utf8')).toBe('# averra.sh 0.7.0\n')
+  })
+
+  it('--env-only на работающей установке: только .env под замком, файлы и версия — нет', () => {
+    const dir = join(tempDir(), 'inst')
+    expect(install([...required, '--dir', posix(dir), '--env-only']).status).toBe(0)
+    const live = readFileSync(join(dir, '.env'), 'utf8').replace(
+      /^OWNER_EMAIL=$/m,
+      'OWNER_EMAIL=studio@example.com',
+    )
+    writeFileSync(join(dir, '.env'), live)
+    writeFileSync(join(dir, 'compose.yaml'), '# compose 0.6.0 установки\n')
+    writeFileSync(join(dir, 'averra.sh'), '# averra.sh 0.6.0 установки\n')
+    const secrets = readEnv(dir)
+
+    // Другая версия — только через averra.sh update: .env не меняется
+    const version = install(['--dir', posix(dir), '--env-only', '--yes', '--version', '0.7.0'])
+    expect(version.status).toBe(1)
+    expect(version.stderr).toContain(`${posix(dir)}/averra.sh update --version 0.7.0`)
+    expect(readFileSync(join(dir, '.env'), 'utf8')).toBe(live)
+
+    // Замок занят (идёт обновление) — .env не меняется
+    const locked = install(
+      ['--dir', posix(dir), '--env-only', '--yes', '--redirect-domain', 'www.example.ru'],
+      { fakes: { lockHeld: true } },
+    )
+    expect(locked.status).toBe(1)
+    expect(locked.stderr).toContain('замок .averra.lock')
+    expect(readFileSync(join(dir, '.env'), 'utf8')).toBe(live)
+
+    const run = install([
+      '--dir',
+      posix(dir),
+      '--env-only',
+      '--yes',
+      '--version',
+      '0.6.0',
+      '--redirect-domain',
+      'www.example.ru',
+    ])
+    expect(run.status, run.output).toBe(0)
+    expect(run.flocks()).toContain('-n 9')
+    expect(readEnv(dir)).toMatchObject({
+      REDIRECT_DOMAINS: 'www.example.ru',
+      AVERRA_VERSION: '0.6.0',
+      OWNER_EMAIL: 'studio@example.com',
+      AUTH_SECRET: secrets.AUTH_SECRET,
+      POSTGRES_PASSWORD: secrets.POSTGRES_PASSWORD,
     })
-    expect(again.status, again.output).toBe(0)
-    expect(again.calls()).not.toContain('user-create')
-    expect(again.calls()).not.toContain('site-create')
-    expect(readEnv(dir)).toEqual(before)
+    expect(readFileSync(join(dir, 'compose.yaml'), 'utf8')).toBe('# compose 0.6.0 установки\n')
+    expect(readFileSync(join(dir, 'averra.sh'), 'utf8')).toBe('# averra.sh 0.6.0 установки\n')
+    expect(run.stdout).toContain(
+      `Применить: sudo docker compose --project-directory ${posix(dir)} up -d`,
+    )
+    expect(run.calls()).toBe('')
+    expect(run.ssh.calls()).toBe('')
   })
 
   it('без пароля владельца и без терминала — отказ, а не владелец без пароля', () => {
@@ -1704,7 +1788,7 @@ describe('внешняя база (--external-db)', () => {
     expect(run.calls()).not.toContain('compose pull')
   })
 
-  it('повтор с адресом другой базы (миграций нет, владелец есть) — отказ, ничего не меняется', () => {
+  it('--env-only на работающей установке проверяет новый адрес: другая база — отказ, ничего не меняется', () => {
     const dir = join(tempDir(), 'inst')
     expect(
       install([...external, '--dir', posix(dir), '--env-only'], {
@@ -1717,8 +1801,9 @@ describe('внешняя база (--external-db)', () => {
     )
     const before = readFileSync(join(dir, '.env'), 'utf8')
     const other = url.replace('/averra_site', '/averra_other')
-    const run = install(['--dir', posix(dir), '--yes'], {
-      fakes: { dns: dnsOk, dbFacts: '180006|t|t|0|f' },
+    // Работающая установка правит .env только --env-only: адрес всё равно проверяется клиентом
+    const run = install(['--dir', posix(dir), '--yes', '--env-only'], {
+      fakes: { dbFacts: '180006|t|t|0|f' },
       env: { AVERRA_DATABASE_URL: other },
     })
     expect(run.status).toBe(1)
@@ -1727,11 +1812,22 @@ describe('внешняя база (--external-db)', () => {
     )
     expect(readFileSync(join(dir, '.env'), 'utf8')).toBe(before)
     expect(run.calls()).not.toMatch(/pull|up -d/)
-    // Та же база с миграциями — повтор проходит
-    const same = install(['--dir', posix(dir), '--yes'], {
-      fakes: { dns: dnsOk, dbFacts: '180006|t|t|30|t' },
+    // Та же база с миграциями — проходит; провайдер поднял сервер до 18 — клиент бэкапов меняется
+    // на версию сервера и скачивается сразу
+    writeFileSync(
+      join(dir, '.env'),
+      readFileSync(join(dir, '.env'), 'utf8').replace(
+        /^AVERRA_PG_IMAGE=.*$/m,
+        'AVERRA_PG_IMAGE=postgres:17.11-alpine3.24',
+      ),
+    )
+    const same = install(['--dir', posix(dir), '--yes', '--env-only'], {
+      fakes: { dbFacts: '180006|t|t|30|t' },
     })
     expect(same.status, same.output).toBe(0)
+    expect(readEnv(dir).AVERRA_PG_IMAGE).toBe('postgres:18.6-alpine3.24')
+    expect(same.calls()).toContain('docker pull postgres:18.6-alpine3.24')
+    expect(same.calls()).not.toMatch(/compose (pull|up)/)
   })
 
   it('своя база без владельца (установка оборвалась) на внешнюю — контейнер postgres убирается', () => {
@@ -1752,9 +1848,9 @@ describe('внешняя база (--external-db)', () => {
       steps.indexOf('docker compose pull'),
     )
     expect(readEnv(dir)).toMatchObject({ AVERRA_DB_MODE: 'external' })
-    // Повтор на внешней базе — уже ничего не убирает
-    const again = install(['--dir', posix(dir), '--yes'], {
-      fakes: { dns: dnsOk, dbFacts: '180006|t|t|30|t' },
+    // Повтор на внешней базе (установка уже работает — только --env-only) ничего не убирает
+    const again = install(['--dir', posix(dir), '--yes', '--env-only'], {
+      fakes: { dbFacts: '180006|t|t|30|t' },
     })
     expect(again.status, again.output).toBe(0)
     expect(again.calls()).not.toContain('rm -sf postgres')
@@ -1983,4 +2079,52 @@ describe('--template', () => {
       expect(calls.indexOf('site-import-template.js')).toBeLessThan(calls.lastIndexOf(' up -d'))
     },
   )
+})
+
+describe('--install-docker: пакет Docker Compose v2', () => {
+  // Функция выбора пакета — из самого install.sh, apt-cache — подделка: настоящий apt и root
+  // тестам недоступны. Ответы apt-cache policy — как у Ubuntu: «Candidate: (none)», если пакета нет
+  // в подключённых источниках
+  function pick(candidates: Record<string, string>) {
+    const text = readFileSync(script, 'utf8')
+    const start = text.indexOf('compose_package() {')
+    const end = text.indexOf('\n}\n', start)
+    expect(start).toBeGreaterThan(0)
+    const root = tempDir()
+    const bin = join(root, 'bin')
+    mkdirSync(bin)
+    const cases = Object.entries(candidates)
+      .map(
+        ([pkg, version]) =>
+          `  ${pkg}) printf '%s:\\n  Installed: (none)\\n  Candidate: %s\\n' "$2" '${version}' ;;`,
+      )
+      .join('\n')
+    writeFileSync(
+      join(bin, 'apt-cache'),
+      `#!/usr/bin/env bash\ncase "$2" in\n${cases}\n  *) printf '%s:\\n  Installed: (none)\\n  Candidate: (none)\\n' "$2" ;;\nesac\n`,
+    )
+    chmodSync(join(bin, 'apt-cache'), 0o755)
+    const program = `${text.slice(start, end + 2)}\ncompose_package`
+    return spawnSync(bash, ['-c', `PATH="$FAKE_BIN:$PATH"; ${program}`], {
+      encoding: 'utf8',
+      env: { ...process.env, FAKE_BIN: pathEntry(bin) },
+    })
+  }
+
+  it('Ubuntu 22.04 с jammy-updates: docker-compose-v2; есть только репозиторий Docker — его плагин', () => {
+    const jammy = pick({ 'docker-compose-v2': '2.40.3+ds1-0ubuntu1~22.04.1' })
+    expect(jammy.status).toBe(0)
+    expect(jammy.stdout).toBe('docker-compose-v2')
+    const docker = pick({ 'docker-compose-plugin': '2.40.3-1~ubuntu.22.04~jammy' })
+    expect(docker.stdout).toBe('docker-compose-plugin')
+  })
+
+  it('пакета нет в источниках (нет universe или updates) — код 1, установщик откажет с подсказкой', () => {
+    const none = pick({})
+    expect(none.status).toBe(1)
+    expect(none.stdout).toBe('')
+    const text = readFileSync(script, 'utf8')
+    expect(text).toContain('в Ubuntu 22.04 он в jammy-updates, раздел universe')
+    expect(text).toContain('apt-get install -y docker.io "$compose_pkg"')
+  })
 })
