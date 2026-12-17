@@ -36,6 +36,8 @@ describe('мастер-компоненты: стили', () => {
     // У залитой рамка цвета заливки — главная и вторичная рядом не расходятся на 2 px
     expect(rule(source, '.primary')['border-color']).toBe('var(--color-primary)')
     expect(rule(source, '.large')['min-height']).toBe('var(--size-control-large)')
+    // Вес подписи — из темы (кабинет — 800), странице не нужно перебивать его снаружи
+    expect(base['font-weight']).toBe('var(--button-font-weight, var(--font-weight-semibold))')
   })
 
   it('крошки — одна строка с многоточием, на телефоне видны два последних пункта', () => {
