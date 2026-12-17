@@ -110,3 +110,51 @@ it('возвращает из мобильного предпросмотра н
   expect(document.activeElement).toBe(preview)
   expect(footer.getAttribute('aria-selected')).toBe('true')
 })
+
+it('предпросмотр на телефоне возвращает на ту же вкладку — и «Шапка», и «Подвал»', async () => {
+  vi.stubGlobal('matchMedia', (media: string) => ({
+    media,
+    matches: media.includes('width'),
+    addEventListener: () => {},
+    removeEventListener: () => {},
+  }))
+  respond({
+    [`${site}/header`]: {
+      draft: defaultHeader,
+      published: defaultHeader,
+      targets: [],
+      contacts: null,
+      unpublished: false,
+    },
+    [`${site}/footer`]: {
+      draft: defaultFooter,
+      published: defaultFooter,
+      unpublished: false,
+      policy: { slug: 'policy', published: false },
+      consent: { slug: 'consent', published: false },
+      cookieSettings: false,
+      contacts: null,
+    },
+    [`${site}/pages/index`]: { draft: PageContent.parse({ blocks: [] }) },
+    [`${site}/media`]: { items: [] },
+    [`${site}/custom-blocks`]: { blocks: [] },
+  })
+  await renderWithRouter(<HeaderScreen />)
+  const user = userEvent.setup()
+  const preview = await screen.findByRole('button', { name: 'Предпросмотр' })
+  for (const [tab, label] of [
+    ['Шапка', 'Предпросмотр шапки'],
+    ['Подвал', 'Предпросмотр подвала'],
+  ] as const) {
+    const fieldTab = screen.getByRole('tab', { name: tab })
+    await user.click(fieldTab)
+    await user.click(preview)
+    const dialog = await screen.findByRole<HTMLDialogElement>('dialog', { name: label })
+    expect(dialog.open).toBe(true)
+    expect(within(dialog).getByRole('region', { name: label })).toBeTruthy()
+    await user.click(within(dialog).getByRole('button', { name: 'К настройкам' }))
+    expect(dialog.open).toBe(false)
+    expect(document.activeElement).toBe(preview)
+    expect(fieldTab.getAttribute('aria-selected')).toBe('true')
+  }
+})
