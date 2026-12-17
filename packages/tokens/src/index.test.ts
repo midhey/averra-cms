@@ -132,10 +132,9 @@ describe('шрифты темы', () => {
       fonts: { heading: 'manrope', body: 'manrope' },
     }).map((file) => file.file)
     expect(new Set(files).size).toBe(files.length)
+    // Manrope вариативный: 400, 600 и 700 — один файл на алфавит
     expect(files.filter((file) => file.includes('-cyrillic-'))).toEqual([
-      'manrope-cyrillic-400-normal.woff2',
-      'manrope-cyrillic-600-normal.woff2',
-      'manrope-cyrillic-700-normal.woff2',
+      'manrope-cyrillic-wght-normal.woff2',
     ])
   })
 
@@ -178,7 +177,11 @@ describe('шрифты темы', () => {
       themeFontFiles(theme)
         .filter((file) => file.subset === 'cyrillic')
         .map((file) => file.file),
-    ).toEqual(['caveat-cyrillic-400-normal.woff2', 'caveat-cyrillic-600-normal.woff2'])
+    ).toEqual(['caveat-cyrillic-wght-normal.woff2'])
+    // Вариативный файл: все толщины Caveat одним @font-face с диапазоном
+    expect(fontFaceCss(themeFontFiles(theme), (file) => file.file)).toContain(
+      'font-family:"Caveat";font-style:normal;font-weight:400 700;',
+    )
   })
 
   it('системные шрифты — ни одного файла', () => {

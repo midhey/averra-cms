@@ -15,7 +15,10 @@ type HostedFont = {
   kind: 'hosted'
   /** Имя семейства в @font-face и font-family */
   family: string
-  /** Пакет @fontsource: файлы — <пакет>/files/<prefix>-<подмножество>-<вес>-normal.woff2 */
+  /**
+   * Пакет @fontsource: файлы — <пакет>/files/<prefix>-<подмножество>-<вес>-normal.woff2. У вариативного
+   * шрифта (variable) — @fontsource-variable и один файл <prefix>-<подмножество>-wght-normal.woff2
+   */
   package: string
   prefix: string
   fallback: string
@@ -33,6 +36,12 @@ type HostedFont = {
    * подписи 500–800, заголовки 600 и рукописные пометки 500/700. Сайту они не нужны и не грузятся
    */
   cabinet?: { body?: number[]; heading?: number; accent?: number[] }
+  /**
+   * Диапазон толщин вариативного файла (@fontsource-variable): все веса в одном файле на
+   * подмножество. Так у шрифтов, которым кабинет берёт много начертаний: Caveat 400–700 вместо трёх
+   * файлов на алфавит, Manrope 200–800 вместо пяти — меньше запросов и байт при первом открытии
+   */
+  variable?: readonly [number, number]
 }
 
 export const fontCatalog: Record<ThemeFont, SystemFont | HostedFont> = {
@@ -48,12 +57,13 @@ export const fontCatalog: Record<ThemeFont, SystemFont | HostedFont> = {
   manrope: {
     kind: 'hosted',
     family: 'Manrope',
-    package: '@fontsource/manrope',
+    package: '@fontsource-variable/manrope',
     prefix: 'manrope',
     fallback: SANS,
     headingWeight: 700,
     boldWeight: 600,
     cabinet: { body: [500, 700, 800] },
+    variable: [200, 800],
   },
   inter: {
     kind: 'hosted',
@@ -96,12 +106,13 @@ export const fontCatalog: Record<ThemeFont, SystemFont | HostedFont> = {
   caveat: {
     kind: 'hosted',
     family: 'Caveat',
-    package: '@fontsource/caveat',
+    package: '@fontsource-variable/caveat',
     prefix: 'caveat',
     fallback: 'cursive',
     headingWeight: 600,
     boldWeight: 600,
     cabinet: { accent: [500, 700] },
+    variable: [400, 700],
   },
   lora: {
     kind: 'hosted',
@@ -165,7 +176,8 @@ type Subset = keyof typeof subsets
 /** Одно начертание одного подмножества — один файл WOFF2 */
 export type FontFile = {
   family: string
-  weight: number
+  /** Вес начертания или диапазон вариативного файла: "400 700" — как в font-weight у @font-face */
+  weight: number | `${number} ${number}`
   style: 'normal' | 'italic'
   subset: Subset
   unicodeRange: string
@@ -179,7 +191,22 @@ function filesOf(
   weights: Iterable<number>,
   style: FontFile['style'] = 'normal',
 ): FontFile[] {
-  return [...new Set(weights)]
+  const wanted = [...new Set(weights)]
+  // Вариативный шрифт: один файл на подмножество закрывает все нужные веса
+  if (entry.variable && style === 'normal') {
+    if (wanted.length === 0) return []
+    const [min, max] = entry.variable
+    return (Object.keys(subsets) as Subset[]).map((subset) => ({
+      family: entry.family,
+      weight: `${min} ${max}` as const,
+      style,
+      subset,
+      unicodeRange: subsets[subset],
+      package: entry.package,
+      file: `${entry.prefix}-${subset}-wght-${style}.woff2`,
+    }))
+  }
+  return wanted
     .sort((a, b) => a - b)
     .flatMap((weight) =>
       (Object.keys(subsets) as Subset[]).map((subset) => ({
