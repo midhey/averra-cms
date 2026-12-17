@@ -486,7 +486,50 @@ describe('statusProblems: внешняя база', () => {
       ).toEqual([])
     })
 
+    it('своя база оборвалась — путь назад restore --rollback, прежняя база не повторяется списком', () => {
+      const kept = 'averra_before_restore_20261016_100000'
+      const problems = statusProblems(
+        facts({
+          db: {
+            up: true,
+            migrations: 15,
+            serviceDatabases: [kept],
+            restore: run({
+              result: 'in-progress',
+              finishedAt: null,
+              dbRestored: true,
+              keptDatabase: kept,
+            }),
+          },
+        }),
+        now,
+      )
+      expect(problems.map((p) => p.code)).toEqual(['restore_interrupted'])
+      expect(problems[0]?.message).toContain(`Прежняя база — ${kept}`)
+      expect(problems[0]?.message).toContain('averra.sh restore --rollback')
+      expect(problems[0]?.message).not.toContain('restore-dump')
+    })
+
+    it('своя база восстановлена — прежняя база видна как данные до восстановления', () => {
+      const kept = 'averra_before_restore_20261016_100000'
+      const problems = statusProblems(
+        facts({
+          db: {
+            up: true,
+            migrations: 15,
+            serviceDatabases: [kept],
+            restore: run({ keptDatabase: kept }),
+          },
+        }),
+        now,
+      )
+      expect(problems.map((p) => p.code)).toEqual(['db_service_databases'])
+      expect(problems[0]?.message).toContain('данные до восстановления из бэкапа')
+      expect(problems[0]?.message).toContain('удалятся вместе со старыми бэкапами')
+    })
+
     it('чужие значения не проходят схему', () => {
+      expect(RestoreRun.safeParse({ ...run({}), keptDatabase: 'averra' }).success).toBe(false)
       expect(RestoreRun.safeParse({ ...run({}), safetyDump: '../x.dump' }).success).toBe(false)
       expect(RestoreRun.safeParse({ ...run({}), result: 'done' }).success).toBe(false)
     })

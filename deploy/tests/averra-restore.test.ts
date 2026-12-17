@@ -9,7 +9,7 @@ import {
 } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { server } from './averra-server'
+import { server, stampAgo } from './averra-server'
 
 // Скрипт deploy/averra.sh: восстановление.
 // Подделки и server() — в averra-server.ts
@@ -24,14 +24,14 @@ describe('восстановление', () => {
     writeFileSync(join(srv.fake, 'data', 'media', 'site', 'after-backup.jpg'), 'новая')
     writeFileSync(join(srv.fake, 'data', 'sites', 'built.html'), 'собранный сайт')
     srv.clearCalls()
-    const run = srv.run(['restore', name ?? '', '--yes'])
+    const run = srv.run(['restore', name ?? '', '--yes'], { now: '2026-12-17T10:00:00Z' })
     expect(run.status, run.output).toBe(0)
     expect(srv.migrations()).toBe('15')
     const steps = srv.calls().map((line) => line.replace(/ -U averra/g, ''))
     const index = (needle: string) => steps.findIndex((line) => line.includes(needle))
     // Дамп встаёт в отдельную базу раньше, чем останавливается API
     expect(index('pg_restore -d averra_restore')).toBeLessThan(index('stop api'))
-    expect(index('stop api')).toBeLessThan(index('RENAME TO averra_before_restore'))
+    expect(index('stop api')).toBeLessThan(index('RENAME TO averra_before_restore_20261217_100000'))
     // Медиатека распаковывается во временную папку до изменений, а подменяет рабочую, пока API
     // остановлен: после переименования баз, до запуска. Сайты очищаются тоже без API
     const stage = index(
@@ -47,13 +47,42 @@ describe('восстановление', () => {
     expect(sites).toBeLessThan(up)
     // Между остановкой и подменой API не запускался
     expect(steps.slice(index('stop api'), swap).some((line) => line.includes('up -d'))).toBe(false)
-    // Медиатека — как в бэкапе, служебных папок не осталось; сайты собраны заново
-    expect(srv.media()).toEqual(['site/original.jpg'])
+    // Медиатека — как в бэкапе; прежняя — рядом, в папке со временем (в бэкапы не попадает);
+    // сайты собраны заново из восстановленной
+    expect(srv.media()).toEqual([
+      '.averra-before-restore-20261217-100000/site/after-backup.jpg',
+      '.averra-before-restore-20261217-100000/site/original.jpg',
+      'site/original.jpg',
+    ])
     expect(existsSync(join(srv.fake, 'data', 'sites', 'built.html'))).toBe(false)
     expect(srv.builds().at(-1)).toBe('build 0.6.0: site/original.jpg ')
-    // Восстановление на месте человек подтвердил: прежние база и медиатека удаляются после успеха
-    expect(existsSync(join(srv.fake, 'db-averra_before_restore'))).toBe(false)
+    // Прежние база и медиатека не удаляются сразу (ошибку в выборе бэкапа можно исправить): база —
+    // под именем со временем, медиатека — в списке для срока хранения
+    expect(srv.migrations('averra_before_restore_20261217_100000')).toBe('17')
+    expect(readFileSync(join(srv.dir, 'backups', 'kept-media.list'), 'utf8')).toBe(
+      '20261217-100000\n',
+    )
+    expect(srv.state('restore-last.json')).toMatchObject({
+      kind: 'backup',
+      source: name,
+      result: 'ok',
+      dbRestored: true,
+      safetyDump: null,
+      keptDatabase: 'averra_before_restore_20261217_100000',
+      error: null,
+    })
     expect(run.stdout).toContain('Опубликованные сайты собираются заново')
+    expect(run.stdout).toContain('Прежние данные сохранены на 7 дн.')
+
+    // Следующее восстановление не упирается в прежнюю медиатеку прошлого и не вкладывает её в свою
+    const again = srv.run(['restore', name ?? '', '--yes'], { now: '2026-12-17T11:00:00Z' })
+    expect(again.status, again.output).toBe(0)
+    expect(srv.media()).toEqual([
+      '.averra-before-restore-20261217-100000/site/after-backup.jpg',
+      '.averra-before-restore-20261217-100000/site/original.jpg',
+      '.averra-before-restore-20261217-110000/site/original.jpg',
+      'site/original.jpg',
+    ])
   })
 
   it('новый сервер с пустой медиатекой: API при старте собирает сайт уже с картинками из бэкапа', () => {
@@ -128,7 +157,16 @@ describe('восстановление', () => {
     expect(failed[0]).toMatch(/^averra_failed_restore_\d{8}_\d{6}$/)
     expect(srv.migrations(failed[0])).toBe('15')
     expect(run.stderr).toContain(`Неподнявшаяся база — ${failed[0]}`)
-    expect(existsSync(join(srv.fake, 'db-averra_before_restore'))).toBe(false)
+    // Прежняя база вернулась на место: под служебным именем её нет
+    expect(
+      readdirSync(srv.fake).filter((file) => file.startsWith('db-averra_before_restore')),
+    ).toEqual([])
+    expect(srv.state('restore-last.json')).toMatchObject({
+      result: 'failed',
+      dbRestored: false,
+      keptDatabase: null,
+      error: 'API не поднялся на восстановленной базе — прежние база и медиатека на месте',
+    })
     // Медиатека — прежняя, служебных папок нет; прежний API собрал сайт из неё
     expect(srv.media()).toEqual(['site/after-backup.jpg'])
     expect(srv.builds().at(-1)).toBe('build 0.6.0: site/after-backup.jpg ')
@@ -158,7 +196,12 @@ describe('восстановление', () => {
     const again = srv.run(['restore', name ?? '', '--yes'])
     expect(again.status, again.output).toBe(0)
     expect(srv.migrations()).toBe('15')
-    expect(srv.media()).toEqual(['site/original.jpg'])
+    // Прежняя медиатека хранится рядом сроком бэкапов (решение №10), сайт видит только восстановленную
+    const kept = '.averra-before-restore-'
+    expect(srv.media().filter((file) => !file.startsWith(kept))).toEqual(['site/original.jpg'])
+    expect(
+      srv.media().some((file) => file.startsWith(kept) && file.endsWith('/site/after-backup.jpg')),
+    ).toBe(true)
   })
 
   it('медиатека не подменилась — прежние база и медиатека на месте, сообщение честное', () => {
@@ -262,17 +305,18 @@ describe('восстановление', () => {
     expect(srv2.run(['backup']).status).toBe(0)
     const [name2] = srv2.backups()
     const broken = srv2.run(['restore', name2 ?? '', '--yes'], {
-      renameFailsFrom: ['averra_restore', 'averra_before_restore'],
+      renameFailsFrom: ['averra_restore', 'averra_before_restore_20261217_100000'],
+      now: '2026-12-17T10:00:00Z',
     })
     expect(broken.status).toBe(1)
     expect(broken.stdout).toContain(
-      'Рабочей базы averra сейчас нет: прежняя лежит под именем averra_before_restore',
+      'Рабочей базы averra сейчас нет: прежняя лежит под именем averra_before_restore_20261217_100000',
     )
     expect(broken.stderr).toContain('рабочая база не на своём месте')
     expect(broken.stderr).not.toContain('не тронут')
   })
 
-  it('уже есть averra_before_restore от прошлого раза — отказ, ни одна база не удаляется', () => {
+  it('уже есть averra_before_restore прежней версии — отказ, ни одна база не удаляется', () => {
     const srv = server()
     expect(srv.run(['backup']).status).toBe(0)
     const [name] = srv.backups()
@@ -284,6 +328,141 @@ describe('восстановление', () => {
     expect(srv.migrations('averra_before_restore')).toBe('14')
     expect(srv.migrations()).toBe('15')
     expect(srv.calls().join('\n')).not.toMatch(/dropdb|stop api|RENAME/)
+  })
+
+  it('прервано сигналом (Ctrl+C, обрыв SSH) после замены базы — trap возвращает прежние базу и медиатеку и поднимает API', () => {
+    const srv = server()
+    expect(srv.run(['backup']).status).toBe(0)
+    const [name] = srv.backups()
+    writeFileSync(join(srv.fake, 'db-averra'), '17\n')
+    writeFileSync(join(srv.fake, 'data', 'media', 'site', 'after-backup.jpg'), 'новая')
+    const run = srv.run(['restore', name ?? '', '--yes'], {
+      signalSelfOn: 'mkdir .averra-before-restore',
+      now: '2026-12-17T10:00:00Z',
+    })
+    // 143 — SIGTERM: восстановление не закончено, но установка в прежнем виде
+    expect(run.status).toBe(143)
+    expect(run.output).toContain('Восстановление прервано (сигнал TERM)')
+    expect(srv.migrations()).toBe('17')
+    expect(srv.media()).toEqual(['site/after-backup.jpg', 'site/original.jpg'])
+    expect(srv.running()).toBe('0.6.0')
+    // База из бэкапа отошла под именем неподнявшейся — её удалит срок хранения
+    expect(srv.migrations('averra_failed_restore_20261217_100000')).toBe('15')
+    expect(existsSync(join(srv.fake, 'db-averra_before_restore_20261217_100000'))).toBe(false)
+    expect(existsSync(join(srv.fake, 'db-averra_restore'))).toBe(false)
+    expect(srv.state('restore-last.json')).toMatchObject({
+      result: 'failed',
+      dbRestored: false,
+      keptDatabase: null,
+      error: 'прервано (сигнал TERM): прежние база и медиатека возвращены, API запущен',
+    })
+    // Ничего не мешает повторить
+    const again = srv.run(['restore', name ?? '', '--yes'])
+    expect(again.status, again.output).toBe(0)
+    expect(srv.migrations()).toBe('15')
+  })
+
+  it('прервано до замены базы — API снова запущен, база не тронута, сайты не пересобираются', () => {
+    const srv = server()
+    expect(srv.run(['backup']).status).toBe(0)
+    const [name] = srv.backups()
+    writeFileSync(join(srv.fake, 'db-averra'), '17\n')
+    writeFileSync(join(srv.fake, 'data', 'sites', 'built.html'), 'собранный сайт')
+    const run = srv.run(['restore', name ?? '', '--yes'], {
+      signalSelfOn: 'RENAME TO averra_before',
+    })
+    expect(run.status).toBe(143)
+    expect(srv.migrations()).toBe('17')
+    expect(srv.running()).toBe('0.6.0')
+    expect(srv.media()).toEqual(['site/original.jpg'])
+    expect(existsSync(join(srv.fake, 'data', 'sites', 'built.html'))).toBe(true)
+    expect(existsSync(join(srv.fake, 'db-averra_restore'))).toBe(false)
+    expect(srv.state('restore-last.json')).toMatchObject({ result: 'failed', dbRestored: false })
+  })
+
+  it('убито (kill -9) после замены базы — status говорит, что делать; restore --rollback возвращает прежнее', () => {
+    const srv = server()
+    expect(srv.run(['backup']).status).toBe(0)
+    const [name] = srv.backups()
+    writeFileSync(join(srv.fake, 'db-averra'), '17\n')
+    writeFileSync(join(srv.fake, 'data', 'media', 'site', 'after-backup.jpg'), 'новая')
+    const run = srv.run(['restore', name ?? '', '--yes'], {
+      killSelfOn: 'mkdir .averra-before-restore',
+      now: '2026-01-01T10:00:00Z',
+    })
+    expect(run.status).not.toBe(0)
+    expect(srv.running()).toBe('stopped')
+    expect(srv.state('restore-last.json')).toMatchObject({
+      kind: 'backup',
+      source: name,
+      result: 'in-progress',
+      finishedAt: null,
+      dbRestored: true,
+      keptDatabase: 'averra_before_restore_20260101_100000',
+    })
+    // API лежит: status без него знает об оборванном восстановлении
+    expect(JSON.parse(srv.run(['status', '--json']).stdout)).toMatchObject({
+      apiDown: true,
+      database: 'own',
+      restore: 'interrupted',
+      restoreLast: { result: 'in-progress', keptDatabase: 'averra_before_restore_20260101_100000' },
+    })
+    const text = srv.run(['status']).stdout
+    expect(text).toContain(`Восстановление базы из ${name} оборвалось после замены базы`)
+    expect(text).toContain('averra.sh restore --rollback')
+    expect(text).not.toContain('restore-dump')
+    // Срок хранения не трогает прежнюю базу незаконченного восстановления, даже старую: это путь назад
+    writeFileSync(join(srv.dir, '.env'), `${srv.env()}BACKUP_KEEP=1\n`)
+    expect(srv.run(['backup']).status).toBe(0)
+    expect(srv.migrations('averra_before_restore_20260101_100000')).toBe('17')
+
+    const back = srv.run(['restore', '--rollback'])
+    expect(back.status, back.output).toBe(0)
+    expect(srv.migrations()).toBe('17')
+    expect(srv.media()).toEqual(['site/after-backup.jpg', 'site/original.jpg'])
+    expect(srv.running()).toBe('0.6.0')
+    expect(srv.migrations('averra_failed_restore_20260101_100000')).toBe('15')
+    expect(srv.state('restore-last.json')).toMatchObject({
+      result: 'failed',
+      keptDatabase: null,
+      error:
+        'оборвалось; на сервере прежние база и медиатека возвращены (averra.sh restore --rollback)',
+    })
+    const twice = srv.run(['restore', '--rollback'])
+    expect(twice.status).toBe(1)
+    expect(twice.stderr).toContain('незаконченного восстановления нет')
+    expect(srv.run(['restore', name ?? '', '--rollback']).stderr).toContain('без бэкапа')
+  })
+
+  it('срок хранения удаляет прежние базу и медиатеку восстановлений старше BACKUP_KEEP дней', () => {
+    const srv = server()
+    const old = stampAgo(9)
+    const fresh = stampAgo(2)
+    writeFileSync(join(srv.fake, `db-averra_before_restore_${old.replace('-', '_')}`), '14\n')
+    writeFileSync(join(srv.fake, `db-averra_before_restore_${fresh.replace('-', '_')}`), '14\n')
+    for (const stamp of [old, fresh]) {
+      mkdirSync(join(srv.fake, 'data', 'media', `.averra-before-restore-${stamp}`, 'site'), {
+        recursive: true,
+      })
+      writeFileSync(
+        join(srv.fake, 'data', 'media', `.averra-before-restore-${stamp}`, 'site', 'old.jpg'),
+        'прежняя',
+      )
+    }
+    mkdirSync(join(srv.dir, 'backups'), { recursive: true })
+    writeFileSync(join(srv.dir, 'backups', 'kept-media.list'), `${old}\n${fresh}\n`)
+    const run = srv.run(['backup'])
+    expect(run.status, run.output).toBe(0)
+    expect(existsSync(join(srv.fake, `db-averra_before_restore_${old.replace('-', '_')}`))).toBe(
+      false,
+    )
+    expect(srv.migrations(`averra_before_restore_${fresh.replace('-', '_')}`)).toBe('14')
+    expect(srv.media()).toEqual([
+      `.averra-before-restore-${fresh}/site/old.jpg`,
+      'site/original.jpg',
+    ])
+    expect(readFileSync(join(srv.dir, 'backups', 'kept-media.list'), 'utf8')).toBe(`${fresh}\n`)
+    expect(run.stdout).toContain(`Удалена прежняя медиатека восстановлений от ${old}`)
   })
 
   it('--from-s3: скачивает и расшифровывает копию, потом восстанавливает', () => {
@@ -307,8 +486,8 @@ describe('восстановление', () => {
     const copy = srv.calls().find((line) => line.includes(` copy averra:${name} /restore`))
     expect(copy).toContain('-e RCLONE_CONFIG_AVERRA_TYPE=crypt')
     expect(srv.calls().join('\n')).not.toContain('YCP-секрет-хранилища')
-    // Ничего временного не осталось
-    expect(readdirSync(join(srv.dir, 'backups'))).toEqual([name])
+    // Ничего временного не осталось: только копия и список сроков прежней медиатеки (решение №10)
+    expect(readdirSync(join(srv.dir, 'backups')).sort()).toEqual([name, 'kept-media.list'].sort())
   })
 
   it('--from-s3 без BACKUP_PASSPHRASE — отказ до скачивания', () => {

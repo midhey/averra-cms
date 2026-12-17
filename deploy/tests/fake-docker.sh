@@ -50,6 +50,19 @@ if [[ -n "${FAKE_KILL_SELF_ON:-}" && "$args" =~ $FAKE_KILL_SELF_ON && ! -e "$S/k
   kill_self
   exit 1
 fi
+# FAKE_SIGNAL_SELF_ON: на первом вызове под это выражение главному процессу averra.sh приходит
+# SIGTERM (как Ctrl+C или обрыв SSH) — его ловит trap; сам вызов не выполняется
+if [[ -n "${FAKE_SIGNAL_SELF_ON:-}" && "$args" =~ $FAKE_SIGNAL_SELF_ON && ! -e "$S/signalled" ]]; then
+  : > "$S/signalled"
+  pid=$PPID
+  main=''
+  while [[ "$pid" =~ ^[0-9]+$ && "$pid" -gt 1 ]] && tr '\0' ' ' <"/proc/$pid/cmdline" 2>/dev/null | grep -q 'averra\.sh'; do
+    main="$pid"
+    if [[ -r "/proc/$pid/ppid" ]]; then pid="$(cat "/proc/$pid/ppid")"; else pid="$(awk '/^PPid:/ {print $2}' "/proc/$pid/status")"; fi
+  done
+  [[ -z "$main" ]] || kill -TERM "$main" 2>/dev/null
+  exit 1
+fi
 # FAKE_KILL_AFTER_ON / FAKE_KILL_SELF_AFTER_ON: вызов выполняется целиком (транзакция зафиксирована),
 # обрыв — сразу после него
 if [[ -n "${FAKE_KILL_AFTER_ON:-}" && "$args" =~ $FAKE_KILL_AFTER_ON && ! -e "$S/killed" ]]; then

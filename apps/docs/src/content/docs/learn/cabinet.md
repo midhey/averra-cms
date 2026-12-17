@@ -266,14 +266,16 @@ service worker сохраняет сам кабинет. Оглавления, �
 
 Добавьте `learn.<домен>` в [DNS](/averra-cms/install/domains/#домен-кабинета-ученика). При новой
 установке передайте `--learn-domain learn.example.ru` вместе с обычными флагами. Для существующей
-установки запустите [установщик](/averra-cms/install/server/) повторно:
+установки запустите [установщик](/averra-cms/install/server/#повторный-запуск) с `--env-only` и
+примените:
 
 ```sh
-sudo bash install.sh --learn-domain learn.example.ru --yes
+sudo bash install.sh --dir /opt/averra --env-only --learn-domain learn.example.ru --yes
+sudo docker compose --project-directory /opt/averra up -d
 ```
 
-Установщик сохраняет домен, включает `LEARN_ENABLED` и проверяет DNS как для админки. Caddy
-выпускает сертификат и отдаёт кабинет по `https://learn.example.ru`. Импортируйте содержимое
+Установщик сохраняет домен и включает `LEARN_ENABLED`; DNS домена проверьте сами
+(`dig +short learn.example.ru`) — `--env-only` сеть не проверяет. Caddy выпускает сертификат и отдаёт кабинет по `https://learn.example.ru`. Импортируйте содержимое
 курсов через [команду импорта](/averra-cms/learn/import/). На всём домене кабинета действует `X-Robots-Tag: noindex,
 nofollow`, а публичные страницы курса можно разместить на основном сайте.
 

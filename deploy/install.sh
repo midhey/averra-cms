@@ -9,8 +9,9 @@
 # PostgreSQL (свою или — с --external-db — проверяет внешнюю) и API, ждёт /api/health/ready, создаёт владельца, поднимает Caddy (SSL сам). Сайт
 # установки (одна установка — один сайт) API создаёт сам при первом запуске: название — SITE_NAME.
 #
-# Повторный запуск безопасен: секреты из .env не перегенерируются, владелец не создаётся второй
-# раз, а новые домены, почта или версия из флагов записываются в .env и применяются.
+# Повторный запуск — только пока установка не закончена (владельца ещё нет): секреты из .env не
+# перегенерируются, владелец не создаётся второй раз. На работающей установке установщик отказывает:
+# версию меняет averra.sh update (бэкап, замок, откат), домены и почту — install.sh --env-only.
 # Учебного режима на сервере нет: API в образе запускается без --dev и с NODE_ENV=production.
 #
 # Полный список флагов: ./install.sh --help.
@@ -51,7 +52,8 @@ usage() {
                           спросят скрыто. Образы Averra публичные, им вход не нужен
   --skip-dns-check        не проверять, что домены указывают на сервер
   --skip-port-check       не проверять, что порты 80 и 443 свободны
-  --install-docker        поставить Docker из пакетов Ubuntu (docker.io, docker-compose-v2)
+  --install-docker        поставить Docker из пакетов Ubuntu (docker.io, docker-compose-v2; в
+                          Ubuntu 22.04 он в jammy-updates, раздел universe)
   --external-db           внешняя PostgreSQL 16–18 вместо своей: адрес — переменной
                           AVERRA_DATABASE_URL или скрытым вводом, только с TLS (sslmode=verify-full)
   --db-ca-file <файл>     корневой сертификат провайдера базы (PEM), если он не из публичных
@@ -65,7 +67,10 @@ usage() {
                           хостера и этот агент подкладывали ключи SSH в VPS клиентов). Цена:
                           перестанут работать «сбросить пароль» и «добавить ключ SSH» в панели
                           и заморозка ФС для снимков — снимок будет как после выключения питания
-  --env-only              только записать папку установки и .env, Docker не трогать
+  --env-only              только записать папку установки и .env, контейнеры не трогать. На
+                          работающей установке — единственный режим повторного запуска: правит
+                          .env (домены, почта, адрес внешней базы) под замком .averra.lock, не
+                          трогая compose.yaml, averra.sh и версию; применить — docker compose up -d
   --dry-run               показать план и пройти проверки (Docker, порты, DNS), ничего не меняя
   --yes                   ничего не спрашивать: всё из флагов и .env
   -h, --help              эта справка
@@ -259,6 +264,25 @@ AVERRA_API_IMAGE="$(pick "$API_IMAGE_ARG" AVERRA_API_IMAGE '')"
 AVERRA_WEB_IMAGE="$(pick "$WEB_IMAGE_ARG" AVERRA_WEB_IMAGE '')"
 [[ -n "$AVERRA_WEB_IMAGE" ]] || AVERRA_WEB_IMAGE='ghcr.io/midhey/averra-web'
 OWNER_EMAIL="$(env_get OWNER_EMAIL)"
+
+# ── Работающая установка ───────────────────────────────────────────────────────────────────
+# Владелец создан — установка работает, в базе данные клиента. Полный повторный прогон из папки с
+# файлами другой версии переписал бы compose.yaml и averra.sh (смешанная по версиям установка), а
+# новая --version сменила бы версию без бэкапа, замка и отката. Поэтому — отказ с подсказкой, куда
+# идти. Пока владельца нет (первая установка оборвалась), повторный прогон доводит её как раньше
+LIVE_INSTALL=0
+[[ -z "$OWNER_EMAIL" ]] || LIVE_INSTALL=1
+CURRENT_VERSION="$(env_get AVERRA_VERSION)"
+if [[ $LIVE_INSTALL -eq 1 && $ENV_ONLY -eq 0 ]]; then
+  fail "Averra уже установлена в $INSTALL_DIR (версия ${CURRENT_VERSION:-?}, владелец $OWNER_EMAIL): повторный install.sh её не перезапускает — он переписал бы compose.yaml и averra.sh файлами из этой папки и сменил бы версию без бэкапа и отката.
+  Обновить или откатить версию: sudo $INSTALL_DIR/averra.sh update --version <версия>
+  Сменить домены, почту, редиректы, адрес внешней базы: sudo bash install.sh --dir $INSTALL_DIR --env-only <флаги>, затем sudo docker compose --project-directory $INSTALL_DIR up -d
+  Закрыть вход по SSH паролем: sudo $INSTALL_DIR/averra.sh harden-ssh; выключить qemu-guest-agent: sudo $INSTALL_DIR/averra.sh disable-qemu-agent
+  Первая установка оборвалась после создания владельца: sudo docker compose --project-directory $INSTALL_DIR up -d и sudo $INSTALL_DIR/averra.sh install-units"
+fi
+if [[ $LIVE_INSTALL -eq 1 && -n "$VERSION_ARG" && "$VERSION_ARG" != "$CURRENT_VERSION" ]]; then
+  fail "версию работающей установки ($CURRENT_VERSION) меняет только averra.sh update — с бэкапом, замком и откатом: sudo $INSTALL_DIR/averra.sh update --version $VERSION_ARG. --env-only версию не трогает"
+fi
 # Название сайта нужно API один раз — при первом запуске, когда сайта ещё нет. Потом оно живёт
 # в базе, и новое значение здесь его не меняет
 SITE_NAME="$(pick "$SITE_NAME_ARG" SITE_NAME '')"
@@ -587,7 +611,21 @@ problem() {
   fail "$*"
 }
 
+# Пакет Docker Compose v2 из apt. В Ubuntu 22.04 docker-compose-v2 нет в самом выпуске — он в
+# jammy-updates (раздел universe), в 24.04 — в выпуске. Без universe или updates в источниках apt
+# пакета нет: тогда честный отказ с подсказкой, а не «Unable to locate package» посреди установки.
+# Docker из его репозитория (docker-ce и docker-compose-plugin) ставится руками: с docker.io не смешиваем
+compose_package() {
+  local pkg
+  # Оба пакета — из Ubuntu: docker.io вместе с плагином из репозитория Docker смешал бы две сборки
+  for pkg in docker.io docker-compose-v2; do
+    apt-cache policy "$pkg" 2>/dev/null | grep -qE '^[[:space:]]*Candidate: [^(]' || return 1
+  done
+  printf '%s' docker-compose-v2
+}
+
 check_docker() {
+  local compose_pkg
   if ! command -v docker >/dev/null 2>&1; then
     if [[ $INSTALL_DOCKER -eq 1 && $DRY_RUN -eq 1 ]]; then
       say '  Docker нет: его поставит --install-docker'
@@ -596,7 +634,9 @@ check_docker() {
       step 'Ставлю Docker из пакетов Ubuntu'
       [[ $EUID -eq 0 ]] || fail 'для --install-docker нужен root (sudo)'
       apt-get update
-      apt-get install -y docker.io docker-compose-v2
+      compose_pkg="$(compose_package)" ||
+        fail 'в источниках apt нет пакетов docker.io и docker-compose-v2: в Ubuntu 22.04 они в разделе universe, docker-compose-v2 — ещё и в jammy-updates. Включите их (sudo add-apt-repository universe && sudo apt-get update) или поставьте Docker из его репозитория (docker-ce и docker-compose-plugin, https://docs.docker.com/engine/install/ubuntu/) и повторите установку'
+      apt-get install -y docker.io "$compose_pkg"
       systemctl enable --now docker
     else
       problem 'нет Docker. Поставьте его: sudo apt-get install -y docker.io docker-compose-v2 (или запустите с --install-docker)'
@@ -604,7 +644,7 @@ check_docker() {
     fi
   fi
   docker compose version >/dev/null 2>&1 ||
-    problem 'нет Docker Compose v2 (docker compose). Ubuntu: sudo apt-get install -y docker-compose-v2' ||
+    problem 'нет Docker Compose v2 (docker compose). Ubuntu: sudo apt-get install -y docker-compose-v2 (в 22.04 — из jammy-updates, раздел universe) или docker-compose-plugin из репозитория Docker' ||
     return 1
   docker info >/dev/null 2>&1 ||
     problem 'Docker не отвечает или нет прав: запустите от root (sudo) или добавьте пользователя в группу docker' ||
@@ -831,6 +871,8 @@ if [[ $DRY_RUN -eq 1 ]]; then
   fi
   [[ $DISABLE_QEMU_AGENT -eq 0 ]] ||
     say 'qemu-guest-agent:  выключится и будет замаскирован (--disable-qemu-agent)'
+  [[ $LIVE_INSTALL -eq 0 ]] ||
+    say "Установка:         работает (версия $CURRENT_VERSION): пишется только .env, compose.yaml и averra.sh не трогаются"
   # Проверки только читают: Docker, порты и DNS — те же, что перед настоящей установкой
   say ''
   [[ -z "$TEMPLATE_FILE" ]] || say "Шаблон:            $TEMPLATE_FILE (импорт после готовности API)"
@@ -847,6 +889,8 @@ if [[ $DRY_RUN -eq 1 ]]; then
     elif [[ "$DB_MODE" == external ]]; then
       say '  внешняя база: не проверяется без Docker'
     fi
+  elif [[ "$DB_MODE" == external && $LIVE_INSTALL -eq 1 ]]; then
+    if check_docker; then check_external_db || true; fi
   fi
   if [[ $PROBLEMS -eq 0 ]]; then
     say '  всё в порядке'
@@ -876,6 +920,15 @@ if [[ $ENV_ONLY -eq 0 ]]; then
     docker pull "$AVERRA_PG_IMAGE" >/dev/null ||
       fail "образ $AVERRA_PG_IMAGE не скачался: без него не снять и не проверить бэкап внешней базы. Причина — в ответе Docker выше: проверьте доступ этого сервера к Docker Hub (registry-1.docker.io) и повторите установку"
   fi
+elif [[ "$DB_MODE" == external && $LIVE_INSTALL -eq 1 ]]; then
+  # Работающая установка правит .env только так: новый адрес (сменили пароль) или новая мажорная
+  # версия сервера у провайдера проверяются тем же клиентом, что при установке, — контейнеры
+  # установки при этом не трогаются. Иначе API не поднялся бы на кривом адресе, а бэкапы падали бы
+  step 'Проверяю внешнюю базу'
+  check_docker
+  check_external_db
+  docker pull "$AVERRA_PG_IMAGE" >/dev/null ||
+    fail "образ $AVERRA_PG_IMAGE не скачался: без него не снять и не проверить бэкап внешней базы. Причина — в ответе Docker выше; .env не менялся"
 elif [[ "$DB_MODE" == external ]]; then
   say 'Внешняя база не проверялась (--env-only): проверит повторный запуск без --env-only'
 fi
@@ -954,8 +1007,23 @@ if [[ $ENV_ONLY -eq 0 && "$DB_MODE_BEFORE" == own && "$DB_MODE" == external && -
   compose rm -sf postgres >/dev/null 2>&1 || true
 fi
 
+# Работающая установка: .env пишут ещё averra.sh update и откат (версия). Тот же замок, что у бэкапа,
+# восстановления и обновления: правка .env не встанет посреди обновления и не затрёт его запись
+if [[ $LIVE_INSTALL -eq 1 ]]; then
+  exec 9>"$INSTALL_DIR/.averra.lock"
+  flock -n 9 ||
+    fail 'идёт бэкап, восстановление или обновление (замок .averra.lock): подождите и повторите; .env не менялся'
+  # .env прочитан до замка (вопросы, проверка внешней базы, docker pull). Обновление или откат могли
+  # закончиться за это время и сменить версию — тогда write_env вернул бы прежнюю. Сверяем под замком
+  if [[ "$(env_get AVERRA_VERSION)" != "$CURRENT_VERSION" ]]; then
+    fail "версию установки сменили, пока шла правка ($CURRENT_VERSION → $(env_get AVERRA_VERSION)): повторите install.sh --env-only; .env не менялся"
+  fi
+fi
+
 step "Пишу $INSTALL_DIR"
-if [[ "$SCRIPT_DIR" != "$(cd "$INSTALL_DIR" 2>/dev/null && pwd || true)" ]]; then
+# compose.yaml и averra.sh работающей установки ведёт averra.sh update (берёт их из образа своей
+# версии): файлы из папки установщика могут быть другой версии и смешали бы установку
+if [[ $LIVE_INSTALL -eq 0 && "$SCRIPT_DIR" != "$(cd "$INSTALL_DIR" 2>/dev/null && pwd || true)" ]]; then
   mkdir -p "$INSTALL_DIR"
   # Внешняя база — свой файл Compose без сервиса postgres (в папке установки он — compose.yaml)
   if [[ "$DB_MODE" == external ]]; then
@@ -991,7 +1059,10 @@ else
   say "Секреты из $ENV_FILE не менялись"
 fi
 
-if [[ $ENV_ONLY -eq 1 ]]; then
+if [[ $ENV_ONLY -eq 1 && $LIVE_INSTALL -eq 1 ]]; then
+  say "Готово: .env записан, контейнеры не перезапускались. Применить: sudo docker compose --project-directory $INSTALL_DIR up -d"
+  exit 0
+elif [[ $ENV_ONLY -eq 1 ]]; then
   say 'Готово: --env-only, Docker не запускался'
   exit 0
 fi
@@ -1094,4 +1165,4 @@ say "Сохраните BACKUP_PASSPHRASE из $ENV_FILE в менеджер п�
 say 'во внешнем хранилище не расшифровать, если сервер пропадёт вместе с .env.'
 say "Бэкап руками: $INSTALL_DIR/averra.sh backup. Обновление: кнопкой в «Состоянии установки» в"
 say "админке или $INSTALL_DIR/averra.sh update --version <версия>"
-say "Повторный запуск с теми же флагами безопасен. Логи: docker compose --project-directory $INSTALL_DIR logs -f"
+say "Сменить домены или почту: install.sh --env-only <флаги>. Логи: docker compose --project-directory $INSTALL_DIR logs -f"

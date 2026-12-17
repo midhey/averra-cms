@@ -80,10 +80,17 @@ export type UpdateStep = z.infer<typeof UpdateStep>
 export const KEPT_DUMP = /^(before-restore|rolled-back)-[0-9]{8}-[0-9]{6}\.dump$/
 
 /**
- * Восстановление внешней базы (averra.sh restore и restore-dump): state/restore-last.json. Своя база
- * этого файла не пишет. in-progress — идёт или оборвалось (API на это время остановлен, так что
- * в «Состоянии» это обычно обрыв); dbRestored — база уже заменена (из бэкапа или дампа);
- * safetyDump — страховочный дамп прежней базы, пока он путь назад
+ * Прежняя рабочая база своей базы после восстановления (deploy/averra.sh): живёт срок хранения
+ * бэкапов, чтобы ошибку в выборе бэкапа можно было исправить
+ */
+export const BEFORE_RESTORE_DATABASE = /^averra_before_restore_[0-9]{8}_[0-9]{6}$/
+
+/**
+ * Восстановление (averra.sh restore своей и внешней базы, restore-dump): state/restore-last.json.
+ * in-progress — идёт или оборвалось (API на это время остановлен, так что в «Состоянии» это обычно
+ * обрыв); dbRestored — база уже заменена (из бэкапа или дампа); safetyDump — страховочный дамп
+ * прежней внешней базы, пока он путь назад; keptDatabase — своя база: имя, под которым отходит
+ * прежняя рабочая база. Нет — внешняя база или файл прежнего averra.sh
  */
 export const RestoreRun = z.object({
   kind: z.enum(['backup', 'dump']),
@@ -94,6 +101,7 @@ export const RestoreRun = z.object({
   result: z.enum(['in-progress', 'ok', 'failed']),
   dbRestored: z.boolean(),
   safetyDump: z.string().regex(KEPT_DUMP).nullable(),
+  keptDatabase: z.string().regex(BEFORE_RESTORE_DATABASE).nullable().optional(),
   error: RunError,
 })
 export type RestoreRun = z.infer<typeof RestoreRun>
@@ -358,12 +366,13 @@ export function updateActivity(
 
 /**
  * Служебные базы с копиями данных, которые оставляют откат обновления и восстановление
- * (deploy/averra.sh): averra_rolled_back_<время>, averra_failed_restore_<время> — их удаляет срок
- * хранения бэкапов; averra_before_restore — прежняя рабочая база неразобранного восстановления,
- * её разбирает человек
+ * (deploy/averra.sh): averra_rolled_back_<время>, averra_failed_restore_<время> и
+ * averra_before_restore_<время> (прежняя рабочая база после восстановления) — их удаляет срок
+ * хранения бэкапов; averra_before_restore без времени — от прежних версий averra.sh, прежняя
+ * рабочая база неразобранного восстановления, её разбирает человек
  */
 export const SERVICE_DATABASE =
-  /^averra_(rolled_back_[0-9]{8}_[0-9]{6}|failed_restore_[0-9]{8}_[0-9]{6}|before_restore)$/
+  /^averra_(rolled_back_[0-9]{8}_[0-9]{6}|failed_restore_[0-9]{8}_[0-9]{6}|before_restore(_[0-9]{8}_[0-9]{6})?)$/
 
 export const StatusProblemCode = z.enum([
   'db_down',
@@ -601,8 +610,10 @@ export function statusProblems(facts: InstallationFacts, now: Date): StatusProbl
       `После отката обновления до ${update.to} данные, принятые после бэкапа, сохранены в страховочном дампе ${update.keptDump}: перенесите нужное (заявки) — дамп удалится вместе со старыми бэкапами`,
     )
   }
-  // Восстановление внешней базы: незаконченное — всегда, не удавшееся — неделю, как откат
+  // Восстановление: незаконченное — всегда, не удавшееся — неделю, как откат. Своя база пишет имя
+  // прежней базы (keptDatabase), путь назад у неё один — averra.sh restore --rollback
   const restore = facts.db.restore ?? null
+  const ownRestore = Boolean(restore?.keptDatabase)
   // Страховочный дамп называем, пока он лежит: срок хранения бэкапов удаляет и его. Списка нет
   // (прежний averra.sh) — не знаем, считаем, что лежит
   const safetyDump = restore?.safetyDump ?? null
@@ -610,7 +621,12 @@ export function statusProblems(facts: InstallationFacts, now: Date): StatusProbl
     safetyDump !== null &&
     (facts.db.keptDumps === undefined || facts.db.keptDumps.includes(safetyDump))
   const restoreDump = dumpKept ? ` Прежняя база — в страховочном дампе ${safetyDump}.` : ''
-  if (restore?.result === 'in-progress') {
+  if (restore?.result === 'in-progress' && ownRestore) {
+    add(
+      'restore_interrupted',
+      `Восстановление базы из ${restore.source} не закончилось — похоже, оборвалось. Прежняя база — ${restore.keptDatabase}. Вернуть прежние базу и медиатеку и поднять API — averra.sh restore --rollback на сервере, потом восстановление можно повторить.`,
+    )
+  } else if (restore?.result === 'in-progress') {
     const way = dumpKept
       ? 'вернуть прежнюю базу — averra.sh restore-dump, оставить как есть — averra.sh restore-dump --dismiss'
       : safetyDump !== null
@@ -642,9 +658,12 @@ export function statusProblems(facts: InstallationFacts, now: Date): StatusProbl
     )
   }
 
-  // Базу от отката уже назвало update_kept_database — здесь остальные
+  // Базу от отката уже назвало update_kept_database, прежнюю базу незаконченного восстановления
+  // своей базы — restore_interrupted: здесь остальные
   const service = facts.db.serviceDatabases.filter(
-    (name) => !(recentUpdate && name === update.keptDatabase),
+    (name) =>
+      !(recentUpdate && name === update.keptDatabase) &&
+      !(restore?.result === 'in-progress' && name === restore.keptDatabase),
   )
   if (service.length > 0) {
     const manual = service.includes('averra_before_restore')
@@ -653,9 +672,12 @@ export function statusProblems(facts: InstallationFacts, now: Date): StatusProbl
     const timed = service.some((name) => name !== 'averra_before_restore')
       ? ' Базы с временем в имени удалятся вместе со старыми бэкапами.'
       : ''
+    const before = service.some((name) => BEFORE_RESTORE_DATABASE.test(name))
+      ? ' averra_before_restore_<время> — данные до восстановления из бэкапа: пока они лежат, их можно вернуть.'
+      : ''
     add(
       'db_service_databases',
-      `На сервере лежат служебные базы с копиями данных: ${service.join(', ')}.${manual}${timed}`,
+      `На сервере лежат служебные базы с копиями данных: ${service.join(', ')}.${manual}${before}${timed}`,
     )
   }
 
