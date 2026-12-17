@@ -10,10 +10,10 @@ import {
   type Footer,
   type Header,
   MAIN_PAGE_SLUG,
+  type SiteSettingsPatchInput,
   sameFooter,
   sameHeader,
   sameTheme,
-  type SiteSettingsPatchInput,
   type Theme,
 } from '@averra/schema'
 import { test as base, expect, type Locator, type Page } from '@playwright/test'

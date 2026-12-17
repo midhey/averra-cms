@@ -153,9 +153,7 @@ export function LearnLayout() {
         {/* Области статуса стоят на странице всегда, пустыми: часть дикторов не читает живую
             область, которая появилась в документе сразу вместе с текстом. Внутри — обычная
             плашка без своей роли */}
-        <div role="status">
-          {volatile && <InlineAlert tone="info">{volatileNote}</InlineAlert>}
-        </div>
+        <div role="status">{volatile && <InlineAlert tone="info">{volatileNote}</InlineAlert>}</div>
         <div role="status">
           {studentId && pending > 0 && (
             <InlineAlert tone={unavailable ? 'warning' : 'info'}>

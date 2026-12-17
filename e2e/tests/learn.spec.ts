@@ -84,7 +84,12 @@ test('@smoke ученик без входа проходит урок, сохр�
   await page.getByRole('radio', { name: 'I', exact: true }).check()
   await page.getByRole('button', { name: 'Проверить', exact: true }).first().click()
   // В кабинете есть и постоянные пустые области статуса оболочки: берём итог упражнения
-  await expect(page.getByRole('status').filter({ hasText: /✓ верно/ }).first()).toBeVisible()
+  await expect(
+    page
+      .getByRole('status')
+      .filter({ hasText: /✓ верно/ })
+      .first(),
+  ).toBeVisible()
   await expect(page.getByRole('radio', { name: 'I', exact: true })).toHaveAccessibleDescription(
     'Верный ответ',
   )

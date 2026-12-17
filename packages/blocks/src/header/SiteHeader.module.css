@@ -491,8 +491,11 @@
   right: 0;
   left: 0;
   max-height: calc(100vh - 5rem);
+
   /* 100 % — высота шапки (панель от неё отсчитывается): шапка бывает выше 5rem, и низ панели
      уходил за край окна. dvh — без панели адреса телефона; старый браузер берёт строку выше */
+
+  /* biome-ignore lint/suspicious/noDuplicateProperties: запасное значение для браузера без dvh */
   max-height: calc(100dvh - 100%);
   overflow-y: auto;
   border-bottom: 1px solid var(--color-border);

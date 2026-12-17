@@ -19,9 +19,7 @@ test('гость проходит тест из двух частей на 375 p
   {
     const start = await page.getByRole('button', { name: 'Начать тест' }).boundingBox()
     const preview = await page.getByRole('figure', { name: 'Пример результата' }).boundingBox()
-    const instructions = await page
-      .getByRole('region', { name: 'Как проходит тест' })
-      .boundingBox()
+    const instructions = await page.getByRole('region', { name: 'Как проходит тест' }).boundingBox()
     if (!start || !preview || !instructions) {
       throw new Error('Вступление на 1440 px должно быть видно целиком')
     }

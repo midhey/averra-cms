@@ -62,9 +62,7 @@ test('покупка, отмена и возврат доступа к курс�
       .getByLabel('Курс', { exact: true })
       .selectOption({ label: 'Английский для начинающих' })
     await admin.getByLabel('Что открывает').selectOption('unit')
-    await admin
-      .getByLabel('Юнит', { exact: true })
-      .selectOption({ label: 'Разговорная практика' })
+    await admin.getByLabel('Юнит', { exact: true }).selectOption({ label: 'Разговорная практика' })
     await admin.getByLabel('Цена в рублях').fill('1490,50')
     await admin.getByRole('button', { name: 'Сохранить товар' }).click()
     await expect(admin.getByRole('button', { name: new RegExp(title) })).toBeVisible()
@@ -128,9 +126,7 @@ test('покупка, отмена и возврат доступа к курс�
     await requestLearnCode(reopened, email)
     await enterLearnCode(reopened, email, firstMail)
     await expect(reopened).toHaveURL(returnUrl)
-    await expect(
-      reopened.getByRole('heading', { name: 'Ждём подтверждения оплаты' }),
-    ).toBeVisible()
+    await expect(reopened.getByRole('heading', { name: 'Ждём подтверждения оплаты' })).toBeVisible()
     noJs = await browser.newContext({
       javaScriptEnabled: false,
       storageState: await learner.storageState(),
@@ -138,9 +134,7 @@ test('покупка, отмена и возврат доступа к курс�
     })
     const fallback = await noJs.newPage()
     await fallback.goto(returnUrl)
-    await expect(
-      fallback.getByRole('heading', { name: 'Ждём подтверждения оплаты' }),
-    ).toBeVisible()
+    await expect(fallback.getByRole('heading', { name: 'Ждём подтверждения оплаты' })).toBeVisible()
     await expect(fallback.getByRole('link', { name: 'Обновить статус' })).toBeVisible()
     await page.getByRole('link', { name: 'Подтвердить оплату' }).click()
     await expect(page.getByRole('heading', { name: 'Доступ открыт' })).toBeVisible()

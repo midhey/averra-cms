@@ -291,7 +291,11 @@ export function learnRepo(db: Db) {
         .innerJoin(learnUnits, and(unitOfCourse, isNotNull(learnUnits.published)))
         .innerJoin(learnLessons, and(lessonOfUnit, isNotNull(learnLessons.published)))
         .where(
-          and(eq(learnCourses.siteId, siteId), isNotNull(learnCourses.published), hasVocabulary),
+          and(
+            eq(learnCourses.siteId, siteId),
+            isNotNull(learnCourses.published),
+            eq(learnLessons.hasVocabulary, true),
+          ),
         )
         .limit(1)
       return Boolean(row)

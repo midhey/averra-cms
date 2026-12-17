@@ -124,7 +124,7 @@ async function setUp(page: Page, siteId: string, { viaEditor = false } = {}) {
   }
 
   const main = { siteId, slug: MAIN_PAGE_SLUG }
-  const blocks = [
+  const mainBlocks = [
     {
       id: 'hero',
       type: 'hero' as const,
@@ -147,7 +147,7 @@ async function setUp(page: Page, siteId: string, { viaEditor = false } = {}) {
   ]
   const saved = await pages[':slug'].$put({
     param: main,
-    json: { title: 'Главная', content: { blocks } as never },
+    json: { title: 'Главная', content: { blocks: mainBlocks } as never },
   })
   expect(saved.status, await saved.clone().text()).toBe(200)
   expect((await pages[':slug'].publish.$post({ json: {}, param: main })).status).toBe(200)
