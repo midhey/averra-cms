@@ -222,3 +222,57 @@ it('предупреждает, что редактор страницы пок�
     ),
   ).toBeTruthy()
 })
+
+it('акцентный шрифт: выбор уходит в fonts.accent, «Как у заголовков» убирает его из темы', {
+  timeout: cabinetTestTimeout,
+}, async () => {
+  // Сборку шрифта на сайте проверяют tokens, renderer (fonts.test.ts) и site-builder.test.ts:
+  // здесь — связка селекта «Акцентный» с полем темы
+  let draft = defaultTheme
+  const writes: Theme[] = []
+  const site = `/api/sites/${siteId}`
+  vi.stubGlobal('fetch', async (input: string | URL, init?: RequestInit) => {
+    switch (new URL(input, window.location.origin).pathname) {
+      case site:
+        return Response.json({ name: 'Школа', theme: defaultTheme, access: 'owner' })
+      case `${site}/theme`:
+        if (init?.method === 'PUT') {
+          draft = ThemeInput.parse(JSON.parse(String(init.body)))
+          writes.push(draft)
+        }
+        return Response.json({ draft, published: defaultTheme, unpublished: true })
+      case `${site}/pages`:
+        return Response.json([{ slug: 'index', title: 'Главная' }])
+      case `${site}/pages/index`:
+        return Response.json({ draft: { blocks: [] } })
+      case `${site}/media`:
+        return Response.json({ items: [] })
+      case `${site}/custom-blocks`:
+        return Response.json({ blocks: [] })
+      default:
+        return Response.json({}, { status: 404 })
+    }
+  })
+
+  const user = userEvent.setup()
+  await renderWithRouter(<ThemeScreen />)
+  const accent = await screen.findByRole<HTMLSelectElement>(
+    'combobox',
+    { name: 'Акцентный' },
+    { timeout: 15_000 },
+  )
+  expect(accent.value).toBe('')
+  const save = screen.getByRole('button', { name: 'Сохранить' })
+
+  await user.selectOptions(accent, 'caveat')
+  expect(save.getAttribute('aria-disabled')).toBeNull()
+  await user.click(save)
+  await screen.findByText('Тема сохранена. На сайте она появится после публикации')
+  expect(writes.at(-1)?.fonts.accent).toBe('caveat')
+
+  await user.selectOptions(accent, '')
+  expect(accent.value).toBe('')
+  await user.click(save)
+  await vi.waitFor(() => expect(writes).toHaveLength(2))
+  expect(writes[1]?.fonts).not.toHaveProperty('accent')
+})
