@@ -614,16 +614,14 @@ problem() {
 # Пакет Docker Compose v2 из apt. В Ubuntu 22.04 docker-compose-v2 нет в самом выпуске — он в
 # jammy-updates (раздел universe), в 24.04 — в выпуске. Без universe или updates в источниках apt
 # пакета нет: тогда честный отказ с подсказкой, а не «Unable to locate package» посреди установки.
-# Подключён репозиторий Docker — годится и его docker-compose-plugin
+# Docker из его репозитория (docker-ce и docker-compose-plugin) ставится руками: с docker.io не смешиваем
 compose_package() {
   local pkg
-  for pkg in docker-compose-v2 docker-compose-plugin; do
-    if apt-cache policy "$pkg" 2>/dev/null | grep -qE '^[[:space:]]*Candidate: [^(]'; then
-      printf '%s' "$pkg"
-      return 0
-    fi
+  # Оба пакета — из Ubuntu: docker.io вместе с плагином из репозитория Docker смешал бы две сборки
+  for pkg in docker.io docker-compose-v2; do
+    apt-cache policy "$pkg" 2>/dev/null | grep -qE '^[[:space:]]*Candidate: [^(]' || return 1
   done
-  return 1
+  printf '%s' docker-compose-v2
 }
 
 check_docker() {
@@ -637,7 +635,7 @@ check_docker() {
       [[ $EUID -eq 0 ]] || fail 'для --install-docker нужен root (sudo)'
       apt-get update
       compose_pkg="$(compose_package)" ||
-        fail 'в источниках apt нет пакета docker-compose-v2: в Ubuntu 22.04 он в jammy-updates, раздел universe. Включите их (sudo add-apt-repository universe && sudo apt-get update) или поставьте Docker из его репозитория (docker-ce и docker-compose-plugin, https://docs.docker.com/engine/install/ubuntu/) и повторите установку'
+        fail 'в источниках apt нет пакетов docker.io и docker-compose-v2: в Ubuntu 22.04 они в разделе universe, docker-compose-v2 — ещё и в jammy-updates. Включите их (sudo add-apt-repository universe && sudo apt-get update) или поставьте Docker из его репозитория (docker-ce и docker-compose-plugin, https://docs.docker.com/engine/install/ubuntu/) и повторите установку'
       apt-get install -y docker.io "$compose_pkg"
       systemctl enable --now docker
     else
@@ -1015,6 +1013,11 @@ if [[ $LIVE_INSTALL -eq 1 ]]; then
   exec 9>"$INSTALL_DIR/.averra.lock"
   flock -n 9 ||
     fail 'идёт бэкап, восстановление или обновление (замок .averra.lock): подождите и повторите; .env не менялся'
+  # .env прочитан до замка (вопросы, проверка внешней базы, docker pull). Обновление или откат могли
+  # закончиться за это время и сменить версию — тогда write_env вернул бы прежнюю. Сверяем под замком
+  if [[ "$(env_get AVERRA_VERSION)" != "$CURRENT_VERSION" ]]; then
+    fail "версию установки сменили, пока шла правка ($CURRENT_VERSION → $(env_get AVERRA_VERSION)): повторите install.sh --env-only; .env не менялся"
+  fi
 fi
 
 step "Пишу $INSTALL_DIR"

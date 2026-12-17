@@ -63,8 +63,11 @@ export function statusLines(status: InstallationStatus) {
         (restore.safetyDump && restore.result !== 'ok'
           ? `; прежняя база — в дампе ${restore.safetyDump}`
           : '') +
-        // Своя база: прежняя рабочая база лежит под этим именем (после удачного — срок хранения)
-        (restore.keptDatabase ? `; прежняя база — ${restore.keptDatabase}` : ''),
+        // Своя база: прежняя рабочая база лежит под этим именем, пока её не убрала ротация по сроку
+        // хранения. Журнал помнит имя и дольше — показываем, только пока база ещё есть
+        (restore.keptDatabase && status.db.serviceDatabases.includes(restore.keptDatabase)
+          ? `; прежняя база — ${restore.keptDatabase}`
+          : ''),
     )
   }
   if (status.db.serviceDatabases.length > 0) {

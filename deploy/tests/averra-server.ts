@@ -344,8 +344,14 @@ printf 'Filesystem 1024-blocks Used Available Capacity Mounted on\\nfake 9999999
       .split('\n')
       .filter(Boolean)
   const state = (file: string) => JSON.parse(readFileSync(join(dir, 'state', file), 'utf8'))
+  // Бэкапы — папки; файлы рядом (kept-media.list — сроки прежней медиатеки) бэкапами не считаются
   const backups = () =>
-    existsSync(join(dir, 'backups')) ? readdirSync(join(dir, 'backups')).sort() : []
+    existsSync(join(dir, 'backups'))
+      ? readdirSync(join(dir, 'backups'), { withFileTypes: true })
+          .filter((entry) => entry.isDirectory())
+          .map((entry) => entry.name)
+          .sort()
+      : []
   const migrations = (db = 'averra') => readFileSync(join(fake, `db-${db}`), 'utf8').trim()
   const env = () => readFileSync(join(dir, '.env'), 'utf8')
   const clearCalls = () => writeFileSync(join(fake, 'calls.log'), '')

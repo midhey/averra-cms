@@ -27,8 +27,8 @@ sidebar:
   выпуске: он в `jammy-updates`, раздел `universe` (в 24.04 — в выпуске). В образах хостеров они
   обычно включены; если нет — установщик откажет до установки с подсказкой: включить
   (`sudo add-apt-repository universe && sudo apt-get update`) или поставить Docker из его
-  репозитория (`docker-ce` и `docker-compose-plugin`). Подключённый репозиторий Docker
-  установщик узнаёт сам и берёт `docker-compose-plugin`.
+  репозитория (`docker-ce` и `docker-compose-plugin`) руками, до запуска установщика: с
+  `docker.io` из Ubuntu плагин Docker установщик не смешивает.
 - **systemd** — для ежедневного бэкапа по таймеру и обновления, отвязанного от SSH. Без него
   установщик подскажет строку для cron, а обновление пойдёт через `setsid`.
 

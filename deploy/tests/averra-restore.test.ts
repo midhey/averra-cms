@@ -196,7 +196,12 @@ describe('восстановление', () => {
     const again = srv.run(['restore', name ?? '', '--yes'])
     expect(again.status, again.output).toBe(0)
     expect(srv.migrations()).toBe('15')
-    expect(srv.media()).toEqual(['site/original.jpg'])
+    // Прежняя медиатека хранится рядом сроком бэкапов (решение №10), сайт видит только восстановленную
+    const kept = '.averra-before-restore-'
+    expect(srv.media().filter((file) => !file.startsWith(kept))).toEqual(['site/original.jpg'])
+    expect(
+      srv.media().some((file) => file.startsWith(kept) && file.endsWith('/site/after-backup.jpg')),
+    ).toBe(true)
   })
 
   it('медиатека не подменилась — прежние база и медиатека на месте, сообщение честное', () => {
@@ -481,8 +486,8 @@ describe('восстановление', () => {
     const copy = srv.calls().find((line) => line.includes(` copy averra:${name} /restore`))
     expect(copy).toContain('-e RCLONE_CONFIG_AVERRA_TYPE=crypt')
     expect(srv.calls().join('\n')).not.toContain('YCP-секрет-хранилища')
-    // Ничего временного не осталось
-    expect(readdirSync(join(srv.dir, 'backups'))).toEqual([name])
+    // Ничего временного не осталось: только копия и список сроков прежней медиатеки (решение №10)
+    expect(readdirSync(join(srv.dir, 'backups')).sort()).toEqual([name, 'kept-media.list'].sort())
   })
 
   it('--from-s3 без BACKUP_PASSPHRASE — отказ до скачивания', () => {

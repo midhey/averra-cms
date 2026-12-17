@@ -218,6 +218,31 @@ describe('statusLines', () => {
     expect(value).toContain('Служебные базы: averra_before_restore_20261016_100000')
   })
 
+  it('прежнюю базу, которую уже убрала ротация, строка восстановления не называет', () => {
+    const value = text(
+      status({
+        db: {
+          up: true,
+          migrations: 15,
+          serviceDatabases: [],
+          restore: {
+            kind: 'backup',
+            source: '20261015-030000-scheduled',
+            startedAt: '2026-10-16T10:00:00Z',
+            finishedAt: '2026-10-16T10:05:00Z',
+            result: 'ok',
+            dbRestored: true,
+            safetyDump: null,
+            keptDatabase: 'averra_before_restore_20261016_100000',
+            error: null,
+          },
+        },
+      }),
+    )
+    expect(value).toContain('восстановлено, 2026-10-16 10:05:00 UTC')
+    expect(value).not.toContain('прежняя база')
+  })
+
   it('служебные базы с копиями данных видны', () => {
     expect(
       text(

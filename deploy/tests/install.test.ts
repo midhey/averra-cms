@@ -779,7 +779,12 @@ describe('полная установка (подделки docker и сети)'
       env: { AVERRA_OWNER_PASSWORD: 'пароль-владельца' },
     })
     expect(nat.status, nat.output).toBe(0)
-    const skipped = install([...required, '--dir', dir, '--yes', '--skip-dns-check'], { fakes: {} })
+    // Установка состоялась, повторный прогон в той же папке откажет: --skip-dns-check — в новой
+    const fresh = posix(join(tempDir(), 'inst'))
+    const skipped = install([...required, '--dir', fresh, '--yes', '--skip-dns-check'], {
+      fakes: {},
+      env: { AVERRA_OWNER_PASSWORD: 'пароль-владельца' },
+    })
     expect(skipped.status, skipped.output).toBe(0)
   })
 
@@ -820,11 +825,12 @@ describe('полная установка (подделки docker и сети)'
       env: owner,
     })
     expect(v6.status, v6.output).toBe(0)
+    // Повторный прогон в той же папке откажет (установка есть): за NAT — в новой
     const nat = install(
       [
         ...required,
         '--dir',
-        dir,
+        posix(join(tempDir(), 'inst')),
         '--yes',
         '--public-ip',
         '203.0.113.5',
@@ -1931,7 +1937,10 @@ describe('внешняя база (--external-db)', () => {
     expect(run.calls()).toMatch(/ -v \/\S*\/provider-ca\.pem:\/run\/averra-db\/ca\.pem:ro /)
     expect(run.pgEnv()).toContain('rootcert=/run/averra-db/ca.pem')
     // Повтор без флага: CA уже в папке установки, адрес из .env его помнит
-    const again = install(['--dir', posix(dir), '--yes', '--env-only'])
+    const again = install(['--dir', posix(dir), '--yes', '--env-only'], {
+      // База уже размечена миграциями: установка работает
+      fakes: { dns: dnsOk, dbFacts: '180006|t|t|40|t' },
+    })
     expect(again.status, again.output).toBe(0)
     expect(readEnv(dir).DATABASE_URL).toContain('sslrootcert=/run/averra-db/ca.pem')
     const notPem = join(root, 'x.pem')
@@ -2111,12 +2120,19 @@ describe('--install-docker: пакет Docker Compose v2', () => {
     })
   }
 
-  it('Ubuntu 22.04 с jammy-updates: docker-compose-v2; есть только репозиторий Docker — его плагин', () => {
-    const jammy = pick({ 'docker-compose-v2': '2.40.3+ds1-0ubuntu1~22.04.1' })
+  it('Ubuntu 22.04 с universe и jammy-updates: docker.io и docker-compose-v2; плагин Docker не смешивается', () => {
+    const jammy = pick({
+      'docker.io': '26.1.3-0ubuntu1~22.04.1',
+      'docker-compose-v2': '2.40.3+ds1-0ubuntu1~22.04.1',
+    })
     expect(jammy.status).toBe(0)
     expect(jammy.stdout).toBe('docker-compose-v2')
-    const docker = pick({ 'docker-compose-plugin': '2.40.3-1~ubuntu.22.04~jammy' })
-    expect(docker.stdout).toBe('docker-compose-plugin')
+    // Есть только плагин из репозитория Docker: с docker.io из Ubuntu его не ставим
+    const docker = pick({
+      'docker.io': '26.1.3-0ubuntu1~22.04.1',
+      'docker-compose-plugin': '2.40.3-1~ubuntu.22.04~jammy',
+    })
+    expect(docker.status).toBe(1)
   })
 
   it('пакета нет в источниках (нет universe или updates) — код 1, установщик откажет с подсказкой', () => {
@@ -2124,7 +2140,7 @@ describe('--install-docker: пакет Docker Compose v2', () => {
     expect(none.status).toBe(1)
     expect(none.stdout).toBe('')
     const text = readFileSync(script, 'utf8')
-    expect(text).toContain('в Ubuntu 22.04 он в jammy-updates, раздел universe')
+    expect(text).toContain('в Ubuntu 22.04 они в разделе universe')
     expect(text).toContain('apt-get install -y docker.io "$compose_pkg"')
   })
 })

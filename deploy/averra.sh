@@ -399,7 +399,7 @@ db_client_env() {
 pg_client() {
   (
     if ! db_client_env; then
-      printf 'Адрес внешней базы (DATABASE_URL) или образ клиента (AVERRA_PG_IMAGE) в .env не годятся: повторите install.sh --external-db\n' >&2
+      printf 'Адрес внешней базы (DATABASE_URL) или образ клиента (AVERRA_PG_IMAGE) в .env не годятся: поправьте их — sudo bash install.sh --dir $AVERRA_DIR --env-only --external-db\n' >&2
       exit 97
     fi
     docker run --rm -i --cap-drop ALL --security-opt no-new-privileges:true \
@@ -1385,8 +1385,8 @@ restore_own() {
     trap - HUP INT TERM
     drop_media_stage
     if [[ $code -eq 2 ]]; then
-      restore_state failed false 'база не восстановлена, и рабочая база не на своём месте — нужен человек на сервере'
-      fail 'база не восстановлена, и рабочая база не на своём месте — что сделать, написано выше'
+      restore_state failed false 'база не восстановлена, и рабочая база не на своём месте: averra.sh restore --rollback'
+      fail 'база не восстановлена, и рабочая база не на своём месте: верните её — sudo averra.sh restore --rollback (подробности выше)'
     fi
     # API мог остановиться перед переименованием баз
     compose up -d api >/dev/null 2>&1 || true
@@ -1539,7 +1539,10 @@ restore_own_rollback_cmd() {
   ! db_external ||
     fail 'restore --rollback — для своей базы. Внешняя: вернуть прежнюю — averra.sh restore-dump <страховочный дамп>, оставить как есть — averra.sh restore-dump --dismiss'
   restore="$(cat "$STATE_DIR/restore-last.json" 2>/dev/null || true)"
-  [[ "$restore" == *'"result":"in-progress"'* ]] ||
+  # Кроме оборванного (in-progress) — сбой между переименованиями баз: рабочая отложена под
+  # прежним именем, новая на место не встала. Что делать, rollback_own_restore решает по базам
+  [[ "$restore" == *'"result":"in-progress"'* ||
+    "$restore" == *'рабочая база не на своём месте'* ]] ||
     fail 'незаконченного восстановления нет: возвращать нечего (averra.sh status)'
   aside="$(json_field "$restore" keptDatabase)"
   [[ "$aside" =~ ^${BEFORE_RESTORE_PREFIX}[0-9]{8}_[0-9]{6}$ ]] ||
