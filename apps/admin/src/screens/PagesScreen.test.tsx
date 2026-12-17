@@ -115,3 +115,35 @@ it('сборка не загрузилась — «Обзор» открыт, к
   await vi.waitFor(() => expect(stats.textContent).not.toContain('Не загрузилась'))
   expect(within(stats).queryByRole('button', { name: 'Повторить' })).toBeNull()
 })
+
+it('упавшая сборка — «Обзор» говорит сразу и ведёт к подробностям в настройки', async () => {
+  // Уронить настоящий Astro нечем: ответ API о сборке подменён, прошлая сборка на сайте осталась
+  const live = {
+    id: 'b1',
+    status: 'succeeded',
+    release: '20261016T080000Z-aaaaaa',
+    error: null,
+    peakRssBytes: 360 * 2 ** 20,
+    requestedAt: '2026-10-16T08:00:00.000Z',
+    startedAt: '2026-10-16T08:00:00.000Z',
+    finishedAt: '2026-10-16T08:00:02.000Z',
+  }
+  const build = {
+    enabled: true,
+    live,
+    latest: { ...live, id: 'b2', status: 'failed', release: null, error: 'Сборка упала' },
+  }
+  vi.stubGlobal('fetch', async (input: string | URL) =>
+    new URL(input, window.location.origin).pathname === `/api/sites/${siteId}/build`
+      ? Response.json(build)
+      : Response.json({}, { status: 404 }),
+  )
+  await renderScreen(<OverviewScreen />, undefined, { build: false })
+  const alert = await screen.findByRole('alert')
+  expect(alert.textContent).toContain('Последняя сборка упала')
+  expect(alert.textContent).toContain('На сайте осталась прежняя версия')
+  expect(screen.getByText(/^Сборка: упала/)).toBeTruthy()
+  expect(within(alert).getByRole('link', { name: 'Подробнее' }).getAttribute('href')).toBe(
+    '/settings#build',
+  )
+})
