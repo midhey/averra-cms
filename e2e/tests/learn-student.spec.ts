@@ -8,7 +8,7 @@ import { shot } from './shots'
 
 separateClientIps()
 
-test.use({ storageState: { cookies: [], origins: [] } })
+test.use({ storageState: { cookies: [], origins: [] }, trace: 'retain-on-failure' })
 
 test.describe('Раскладка списка учеников', () => {
   test.use({ storageState: fileURLToPath(ownerStateFile) })
