@@ -83,6 +83,7 @@ import { useConfirm } from '../ui/Confirm'
 import { CountBadge } from '../ui/CountBadge'
 import { DataTable } from '../ui/DataTable'
 import { Dialog } from '../ui/Dialog'
+import { Disclosure, disclosureVariants } from '../ui/Disclosure'
 import { EmptyState } from '../ui/EmptyState'
 import { Checkbox, FloatingInput, Select, TextArea, TextInput } from '../ui/Field'
 import { Icon, iconNames } from '../ui/Icon'
@@ -181,6 +182,7 @@ const sections = [
   { id: 'code', label: 'Свои блоки', icon: 'blocks' },
   { id: 'choice', label: 'Выбор', icon: 'check' },
   { id: 'tabs', label: 'Вкладки', icon: 'leads' },
+  { id: 'disclosure', label: 'Раскрывашки', icon: 'menu' },
   { id: 'statuses', label: 'Состояния', icon: 'status' },
   { id: 'theme', label: 'Тема сайта', icon: 'palette' },
   { id: 'header', label: 'Шапка и меню', icon: 'header' },
@@ -469,6 +471,7 @@ export function UiShowcase() {
             <IconButton label="Назад к сайту" icon="chevron-left" variant="secondary" />
             <IconButton label="Другие действия" icon="menu" />
             <IconButton label="Закрыть" icon="close" size="small" />
+            <IconButton label="Слушать" icon="play" variant="primary" size="large" />
             <IconButton label="Открыть сайт" icon="external" variant="secondary" size="small" />
             <IconButton label="Выключена" icon="trash" disabled />
             {/* Число на кнопке: советы SEO страницы. Словами — в подписи для диктора */}
@@ -873,6 +876,22 @@ export function UiShowcase() {
               value={cookieLook}
               onChange={setCookieLook}
             />
+          </div>
+        </Section>
+
+        <Section id="disclosure" title="Раскрывашки">
+          {/* Каждый вид мастер-Disclosure: свёрнутый и раскрытый. Вид — проп, не правка summary */}
+          <div className={styles.grid}>
+            {disclosureVariants.map((variant) => (
+              <div key={variant} className={styles.stack}>
+                <Disclosure variant={variant} summary={`${variant}: свёрнуто`}>
+                  <p>Содержимое вида {variant}.</p>
+                </Disclosure>
+                <Disclosure variant={variant} summary={`${variant}: раскрыто`} open>
+                  <p>Содержимое вида {variant}: поля и текст под заголовком.</p>
+                </Disclosure>
+              </div>
+            ))}
           </div>
         </Section>
 
@@ -1620,10 +1639,9 @@ function LearnShowcase() {
         onChange={setAchievementIcon}
         disabled
       />
-      <details>
-        <summary>Главная кабинета</summary>
+      <Disclosure variant="card" summary="Главная кабинета">
         <CabinetHomeFields value={home} onChange={setHome} />
-      </details>
+      </Disclosure>
       <LearnBlockCourse courseSlug="english" needsTest={false} learn={null} onChange={() => {}} />
       <PlacementBankSummary
         questions={[
@@ -1631,8 +1649,7 @@ function LearnShowcase() {
           { skill: 'vocabulary', level: 'B1' },
         ]}
       />
-      <details>
-        <summary>Редактор статьи справочника</summary>
+      <Disclosure variant="card" summary="Редактор статьи справочника">
         <ReferenceArticleFields value={reference} errors={{}} onChange={setReference} />
         <RelatedTopics
           current="to-be"
@@ -1640,7 +1657,7 @@ function LearnShowcase() {
           selected={reference.related}
           onChange={(related) => setReference({ ...reference, related })}
         />
-      </details>
+      </Disclosure>
       <LessonEditor
         lessonId="showcase"
         initial={draft}
@@ -1656,8 +1673,7 @@ function LearnShowcase() {
         publish={async () => setPublished(draft)}
         refresh={async () => {}}
       />
-      <details>
-        <summary>Оглавление и упражнения в кабинете ученика</summary>
+      <Disclosure variant="card" summary="Оглавление и упражнения в кабинете ученика">
         <LessonPreview
           study={{ context: 'Юнит 1 · Урок 1', answered: [] }}
           lesson={{
@@ -1695,7 +1711,7 @@ function LearnShowcase() {
             ],
           }}
         />
-      </details>
+      </Disclosure>
     </>
   )
 }

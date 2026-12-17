@@ -7,6 +7,7 @@ import type { changeMailTemplate, EditableMailTemplate } from '../queries'
 import { useReportUnsaved } from '../seo/unsaved'
 import { Button } from '../ui/Button'
 import { useConfirm } from '../ui/Confirm'
+import { Disclosure } from '../ui/Disclosure'
 import { TextInput } from '../ui/Field'
 import { InlineAlert } from '../ui/InlineAlert'
 import { LongTextField } from '../ui/LongTextField'
@@ -271,10 +272,9 @@ export function MailTemplateEditor({
             sandbox=""
             srcDoc={preview.html}
           />
-          <details>
-            <summary>Текстовая версия</summary>
+          <Disclosure summary="Текстовая версия">
             <pre className={styles.text}>{preview.text}</pre>
-          </details>
+          </Disclosure>
         </>
       )}
     </div>

@@ -32,18 +32,8 @@
   color: var(--color-text-muted);
 }
 
-.cheatsheet {
-  font-size: var(--font-size-small);
-
-  summary {
-    font-weight: var(--font-weight-semibold);
-    cursor: pointer;
-  }
-
-  summary:focus-visible {
-    @include ui.focus-ring;
-  }
-}
+// Шпаргалка — мастер-Disclosure; мельче основного текста, чтобы не спорить с редактором
+.cheatsheet { font-size: var(--font-size-small); }
 
 .code {
   display: flex;
