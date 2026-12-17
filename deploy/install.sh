@@ -4,7 +4,8 @@
 #   sudo ./install.sh --site-domain example.ru --email studio@example.com --version 0.1.0
 #
 # Что делает: проверяет окружение (Docker, свободные порты 80 и 443, DNS доменов указывает на этот
-# сервер), пишет папку установки (compose.yaml и .env с секретами, права 600), поднимает
+# сервер), закрывает вход по SSH паролем (averra.sh harden-ssh; без ключа SSH у того, кто ставит, —
+# отказ), пишет папку установки (compose.yaml и .env с секретами, права 600), поднимает
 # PostgreSQL (свою или — с --external-db — проверяет внешнюю) и API, ждёт /api/health/ready, создаёт владельца, поднимает Caddy (SSL сам). Сайт
 # установки (одна установка — один сайт) API создаёт сам при первом запуске: название — SITE_NAME.
 #
@@ -54,6 +55,16 @@ usage() {
   --external-db           внешняя PostgreSQL 16–18 вместо своей: адрес — переменной
                           AVERRA_DATABASE_URL или скрытым вводом, только с TLS (sslmode=verify-full)
   --db-ca-file <файл>     корневой сертификат провайдера базы (PEM), если он не из публичных
+  --keep-ssh-password     не закрывать вход по SSH паролем. Без флага установщик пишет
+                          /etc/ssh/sshd_config.d/00-averra-hardening.conf: пароль выключен,
+                          root входит только по ключу. Если у того, кто ставит (под sudo —
+                          SUDO_USER), нет ни одного ключа SSH, — отказ: иначе он потерял бы
+                          доступ к серверу
+  --disable-qemu-agent    выключить и замаскировать qemu-guest-agent: через него панель хостера
+                          меняет файлы внутри сервера (в декабре 2026 через уязвимость панели
+                          хостера и этот агент подкладывали ключи SSH в VPS клиентов). Цена:
+                          перестанут работать «сбросить пароль» и «добавить ключ SSH» в панели
+                          и заморозка ФС для снимков — снимок будет как после выключения питания
   --env-only              только записать папку установки и .env, Docker не трогать
   --dry-run               показать план и пройти проверки (Docker, порты, DNS), ничего не меняя
   --yes                   ничего не спрашивать: всё из флагов и .env
@@ -100,6 +111,8 @@ INSTALL_DOCKER=0
 EXTERNAL_DB=0
 DB_CA_FILE_ARG=''
 TEMPLATE_FILE=''
+KEEP_SSH_PASSWORD=0
+DISABLE_QEMU_AGENT=0
 ENV_ONLY=0
 DRY_RUN=0
 ASSUME_YES=0
@@ -131,6 +144,8 @@ while [[ $# -gt 0 ]]; do
     --external-db) EXTERNAL_DB=1; shift ;;
     --db-ca-file) need_value "$@"; DB_CA_FILE_ARG="$2"; shift 2 ;;
     --template) need_value "$@"; TEMPLATE_FILE="$2"; shift 2 ;;
+    --keep-ssh-password) KEEP_SSH_PASSWORD=1; shift ;;
+    --disable-qemu-agent) DISABLE_QEMU_AGENT=1; shift ;;
     --env-only) ENV_ONLY=1; shift ;;
     --dry-run) DRY_RUN=1; shift ;;
     --yes | -y) ASSUME_YES=1; shift ;;
@@ -140,6 +155,9 @@ while [[ $# -gt 0 ]]; do
 done
 
 ENV_FILE="$INSTALL_DIR/.env"
+
+[[ $DISABLE_QEMU_AGENT -eq 0 || $ENV_ONLY -eq 0 ]] ||
+  fail '--disable-qemu-agent нельзя совместить с --env-only: с ним установщик сервер не трогает'
 
 if [[ -n "$TEMPLATE_FILE" ]]; then
   [[ $ENV_ONLY -eq 0 ]] || fail '--template нельзя совместить с --env-only: шаблон требует работающего API'
@@ -675,6 +693,17 @@ check_dns() {
   done
 }
 
+# Есть ли ключ SSH у того, кто ставит: без него шаг защиты SSH откажет, и лучше узнать это до
+# установки. Проверяет сам averra.sh (harden-ssh --check) — тем же кодом, что потом закрывает вход
+check_ssh_keys() {
+  local out
+  if out="$("$BASH" "$SCRIPT_DIR/averra.sh" harden-ssh --check 2>&1)"; then
+    [[ $DRY_RUN -eq 0 ]] || say "$out"
+    return 0
+  fi
+  problem "${out#Ошибка: }. Оставить вход по паролю — флаг --keep-ssh-password"
+}
+
 # Проверка внешней базы тем же клиентом PostgreSQL, что потом снимает бэкапы: вход по TLS с
 # проверкой сертификата, версия сервера и права. Итог — AVERRA_PG_IMAGE (клиент той же версии,
 # что сервер). Пароль уходит в контейнер переменной окружения (-e PGPASSWORD без значения), не
@@ -793,6 +822,15 @@ if [[ $DRY_RUN -eq 1 ]]; then
     say 'База:              своя (контейнер postgres)'
   fi
   [[ -n "$GHCR_USER" ]] && say "Вход в ghcr.io:    $GHCR_USER" || say 'Вход в ghcr.io:    нет (образы публичные или вход уже есть)'
+  if [[ $ENV_ONLY -eq 1 ]]; then
+    say 'SSH:               не трогается (--env-only)'
+  elif [[ $KEEP_SSH_PASSWORD -eq 1 ]]; then
+    say 'SSH:               вход по паролю остаётся (--keep-ssh-password)'
+  else
+    say 'SSH:               вход по паролю закроется, root — только по ключу (00-averra-hardening.conf)'
+  fi
+  [[ $DISABLE_QEMU_AGENT -eq 0 ]] ||
+    say 'qemu-guest-agent:  выключится и будет замаскирован (--disable-qemu-agent)'
   # Проверки только читают: Docker, порты и DNS — те же, что перед настоящей установкой
   say ''
   [[ -z "$TEMPLATE_FILE" ]] || say "Шаблон:            $TEMPLATE_FILE (импорт после готовности API)"
@@ -803,6 +841,7 @@ if [[ $DRY_RUN -eq 1 ]]; then
     if check_docker; then docker_ok=1; fi
     if [[ $SKIP_PORTS -eq 1 ]]; then say '  порты: не проверяются (--skip-port-check)'; else check_ports || true; fi
     if [[ $SKIP_DNS -eq 1 ]]; then say '  DNS: не проверяется (--skip-dns-check)'; else check_dns || true; fi
+    [[ $KEEP_SSH_PASSWORD -eq 1 ]] || check_ssh_keys || true
     if [[ "$DB_MODE" == external && $docker_ok -eq 1 ]]; then
       check_external_db || true
     elif [[ "$DB_MODE" == external ]]; then
@@ -826,6 +865,7 @@ if [[ $ENV_ONLY -eq 0 ]]; then
   check_docker
   [[ $SKIP_PORTS -eq 1 ]] || check_ports
   [[ $SKIP_DNS -eq 1 ]] || check_dns
+  [[ $KEEP_SSH_PASSWORD -eq 1 ]] || check_ssh_keys
   say 'Docker, порты и DNS в порядке'
   if [[ "$DB_MODE" == external ]]; then
     step 'Проверяю внешнюю базу'
@@ -838,6 +878,20 @@ if [[ $ENV_ONLY -eq 0 ]]; then
   fi
 elif [[ "$DB_MODE" == external ]]; then
   say 'Внешняя база не проверялась (--env-only): проверит повторный запуск без --env-only'
+fi
+
+# ── Защита сервера: SSH и канал панели хостера ─────────────────────────────────────────────
+# До папки установки: сервер закрыт, даже если дальше установка упадёт. Делает сам averra.sh — той
+# же командой студия закрывает уже работающие установки. Повторный запуск закрывает снова: файл
+# 00-averra-hardening.conf, удалённый руками, вернётся, если не передать --keep-ssh-password
+
+if [[ $ENV_ONLY -eq 0 && $KEEP_SSH_PASSWORD -eq 0 ]]; then
+  "$BASH" "$SCRIPT_DIR/averra.sh" harden-ssh ||
+    fail 'вход по SSH паролем не закрыт (причина выше). Исправьте и повторите установку; оставить вход по паролю — флаг --keep-ssh-password'
+fi
+if [[ $DISABLE_QEMU_AGENT -eq 1 ]]; then
+  "$BASH" "$SCRIPT_DIR/averra.sh" disable-qemu-agent ||
+    fail 'qemu-guest-agent не выключен (причина выше): повторите установку'
 fi
 
 # ── Папка установки и .env ─────────────────────────────────────────────────────────────────

@@ -13,6 +13,8 @@
 #                                                   (не прошла — откат)
 #   sudo /opt/averra/averra.sh status [--json]      состояние установки (так его берёт pnpm fleet)
 #   sudo /opt/averra/averra.sh check-update         проверить, есть ли новая версия
+#   sudo /opt/averra/averra.sh harden-ssh           закрыть вход по SSH паролем (нужен ключ)
+#   sudo /opt/averra/averra.sh disable-qemu-agent   выключить канал панели хостера внутрь VPS
 #
 # Бэкап и проверку новой версии по расписанию запускает таймер systemd averra-backup.timer,
 # заявку на обновление из админки забирает averra-update-request.path, прерванное перезагрузкой
@@ -47,6 +49,9 @@ CHECK_REQUEST_FILE="$REQUESTS_DIR/check-update.json"
 API_UID=1000
 # Юниты systemd (install-units). Свою папку задают только тесты
 SYSTEMD_DIR="${AVERRA_SYSTEMD_DIR:-/etc/systemd/system}"
+# Настройки sshd (harden-ssh). Свою папку задают только тесты
+SSHD_CONFIG_DIR="${AVERRA_SSHD_DIR:-/etc/ssh/sshd_config.d}"
+SSHD_DROPIN="$SSHD_CONFIG_DIR/00-averra-hardening.conf"
 # Откуда узнавать о новых версиях, если в .env нет UPDATE_SOURCE
 DEFAULT_UPDATE_SOURCE='github:midhey/averra-cms'
 
@@ -73,6 +78,18 @@ usage() {
                                                (UPDATE_SOURCE в .env) и записать итог для админки
   averra.sh install-units                      поставить или обновить службы systemd и папки
                                                (бэкап по расписанию, заявки из админки)
+  averra.sh harden-ssh [--check]               вход по SSH только по ключу: пароль выключен,
+                                               root — только по ключу (файл /etc/ssh/
+                                               sshd_config.d/00-averra-hardening.conf). Если у
+                                               того, кто запускает (под sudo — SUDO_USER), нет
+                                               ключа SSH, — отказ. --check — только проверить,
+                                               ничего не меняя
+  averra.sh disable-qemu-agent                 выключить и замаскировать qemu-guest-agent — канал
+                                               панели хостера внутрь сервера. Цена: перестанут
+                                               работать «сбросить пароль» и «добавить ключ SSH» в
+                                               панели и заморозка ФС для снимков (снимок станет как
+                                               после выключения питания). Вернуть: systemctl unmask
+                                               qemu-guest-agent && systemctl start qemu-guest-agent
   averra.sh help                               эта справка
 
 Обновление из админки: владелец нажимает «Обновить», API кладёт заявку в папку requests, служба
@@ -2689,6 +2706,172 @@ UNIT
   check_update || true
 }
 
+# ── Защита сервера: SSH и канал панели хостера ─────────────────────────────────────────────
+# Хостер (cloud-init) оставляет вход по SSH паролем, в том числе root: его пишет
+# /etc/ssh/sshd_config.d/50-cloud-init.conf, и пароль root перебирают круглые сутки. Свой файл — с
+# номером 00: sshd берёт первое встреченное значение, и файл хостера его не перебьёт. Закрываем,
+# только если у того, кто запускает, есть ключ: иначе он потеряет доступ к серверу
+
+# Кто запускает: под sudo — тот, кто вошёл по SSH (SUDO_USER), иначе — сам root
+ssh_login_user() { printf '%s' "${SUDO_USER:-$(id -un)}"; }
+
+# Файлы ключей пользователя по строке: AuthorizedKeysFile из настроек sshd (%h, %u; путь без «/» —
+# от домашней папки). Без root sshd -T не отвечает (нет ключей хоста) — тогда значение по умолчанию
+ssh_key_files() {
+  local sshd="$1" user="$2" home="$3" spec file files
+  spec="$("$sshd" -T -C "user=$user,host=localhost,addr=127.0.0.1" 2>/dev/null |
+    awk '$1 == "authorizedkeysfile" { $1 = ""; print; exit }' || true)"
+  [[ -n "${spec// /}" ]] || spec='.ssh/authorized_keys .ssh/authorized_keys2'
+  read -r -a files <<<"$spec"
+  for file in "${files[@]}"; do
+    [[ "$file" != none ]] || continue
+    # \% — знак буквой, чтобы не спутать с якорем «в конце строки» у ${x/%…}
+    file="${file//\%h/$home}"
+    file="${file//\%u/$user}"
+    file="${file//\%\%/%}"
+    [[ "$file" == /* ]] || file="$home/$file"
+    printf '%s\n' "$file"
+  done
+}
+
+# Строка ключа: тип и начало base64. Ключ с command= не считается: он пускает только в свою команду,
+# а не в оболочку, — так cloud-init закрывает root («Please login as the user ubuntu»)
+SSH_KEY_RE='(^|[[:space:]])(ssh-(ed25519|rsa|dss)|ecdsa-sha2-nistp(256|384|521)|sk-(ssh-ed25519|ecdsa-sha2-nistp256)@openssh\.com)[[:space:]]+AAAA'
+ssh_key_count() {
+  local file count=0 found
+  while IFS= read -r file; do
+    [[ -n "$file" && -r "$file" ]] || continue
+    found="$(grep -vE '^[[:space:]]*(#|$)' "$file" | grep -E "$SSH_KEY_RE" |
+      grep -cvE '^[[:space:]]*[^[:space:]]*command=' || true)"
+    count=$((count + ${found:-0}))
+  done
+  printf '%s' "$count"
+}
+
+ssh_dropin_text() {
+  cat <<'CONF'
+# Averra: вход по SSH только по ключу. Ведёт averra.sh harden-ssh (его зовёт и install.sh).
+# Номер 00 — чтобы этот файл читался первым: sshd берёт первое значение, и файл хостера
+# 50-cloud-init.conf с PasswordAuthentication yes его не перебьёт.
+# Вернуть вход по паролю: удалить файл, затем systemctl reload ssh
+PasswordAuthentication no
+KbdInteractiveAuthentication no
+PermitRootLogin prohibit-password
+CONF
+}
+
+# Новые настройки действуют на новые входы: открытая сессия не рвётся. На Ubuntu служба — ssh
+# (sshd — на других системах). try-: служба не запущена (socket activation, ещё никто не входил) —
+# настройки прочитаются при её запуске
+reload_sshd() {
+  command -v systemctl >/dev/null 2>&1 || return 1
+  systemctl try-reload-or-restart ssh.service 2>/dev/null ||
+    systemctl try-reload-or-restart sshd.service
+}
+
+# Что sshd на самом деле возьмёт для входа root: значения из sshd -T, а не из нашего файла. Чужой
+# файл раньше нашего или блок Match перебили бы его — тогда вход по паролю остался бы открытым
+sshd_still_open() {
+  local sshd="$1" effective value open=''
+  effective="$("$sshd" -T -C 'user=root,host=localhost,addr=127.0.0.1' 2>/dev/null || true)"
+  value="$(awk '$1 == "passwordauthentication" { print $2; exit }' <<<"$effective")"
+  [[ "$value" == no ]] || open+="${open:+, }PasswordAuthentication ${value:-?}"
+  # До OpenSSH 8.7 — ChallengeResponseAuthentication
+  value="$(awk '$1 == "kbdinteractiveauthentication" || $1 == "challengeresponseauthentication" { print $2; exit }' <<<"$effective")"
+  [[ "$value" == no ]] || open+="${open:+, }KbdInteractiveAuthentication ${value:-?}"
+  # prohibit-password sshd -T печатает прежним именем without-password
+  value="$(awk '$1 == "permitrootlogin" { print $2; exit }' <<<"$effective")"
+  [[ "$value" == without-password || "$value" == prohibit-password || "$value" == no ]] ||
+    open+="${open:+, }PermitRootLogin ${value:-?}"
+  printf '%s' "$open"
+}
+
+cmd_harden_ssh() {
+  local check=0
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      --check) check=1; shift ;;
+      *) fail "непонятный аргумент: $1" ;;
+    esac
+  done
+  local sshd user home files keys
+  if ! sshd="$(command -v sshd)"; then
+    say "$([[ $check -eq 0 ]] || printf '  ')SSH: сервера sshd здесь нет — закрывать нечего"
+    return 0
+  fi
+  user="$(ssh_login_user)"
+  home="$(getent passwd "$user" | cut -d: -f6 || true)"
+  [[ -n "$home" ]] || fail "не нашёл домашнюю папку пользователя $user (getent passwd)"
+  files="$(ssh_key_files "$sshd" "$user" "$home")"
+  keys="$(ssh_key_count <<<"$files")"
+  if [[ $keys -eq 0 ]]; then
+    fail "у $user нет ни одного ключа SSH ($(paste -sd ' ' - <<<"$files")): если закрыть вход по паролю, на сервер будет не войти. Добавьте свой ключ (с машины студии: ssh-copy-id $user@<сервер>), проверьте в новом окне терминала, что вход по нему работает, и повторите"
+  fi
+  [[ -d "$SSHD_CONFIG_DIR" ]] ||
+    fail "нет папки $SSHD_CONFIG_DIR: этот OpenSSH не читает из неё настройки. Нужна Ubuntu 22.04 или 24.04"
+  if [[ $check -eq 1 ]]; then
+    say "  SSH: ключей у $user — $keys, вход по паролю можно закрыть"
+    return 0
+  fi
+  step "Закрываю вход по SSH паролем (ключей у $user — $keys)"
+  [[ -w "$SSHD_CONFIG_DIR" ]] || fail "нет прав на запись в $SSHD_CONFIG_DIR: запустите через sudo"
+  local out
+  # Сначала — что настройки sshd исправны и без нас: иначе его ошибку приняли бы за ошибку
+  # нашего файла
+  out="$("$sshd" -t 2>&1)" ||
+    fail "настройки sshd уже с ошибкой (sshd -t): ${out:-без текста}. Почините их и повторите — ничего не менялось"
+  if [[ -f "$SSHD_DROPIN" ]] && cmp -s "$SSHD_DROPIN" <(ssh_dropin_text); then
+    say "$SSHD_DROPIN уже на месте"
+  else
+    local tmp backup=''
+    # Временные имена — не *.conf: sshd читает из папки только их
+    tmp="$(mktemp "$SSHD_CONFIG_DIR/.00-averra-hardening.conf.XXXXXX")"
+    ssh_dropin_text >"$tmp"
+    chmod 644 "$tmp"
+    if [[ -f "$SSHD_DROPIN" ]]; then
+      backup="$(mktemp "$SSHD_CONFIG_DIR/.00-averra-hardening.conf.prev.XXXXXX")"
+      cp "$SSHD_DROPIN" "$backup"
+    fi
+    mv -f "$tmp" "$SSHD_DROPIN"
+    if ! out="$("$sshd" -t 2>&1)"; then
+      if [[ -n "$backup" ]]; then mv -f "$backup" "$SSHD_DROPIN"; else rm -f "$SSHD_DROPIN"; fi
+      fail "sshd не принял настройки (sshd -t): ${out:-без текста}. Файл $SSHD_DROPIN откатил, sshd не перезагружал: вход прежний"
+    fi
+    [[ -z "$backup" ]] || rm -f "$backup"
+    say "Записал $SSHD_DROPIN, sshd -t его принял"
+  fi
+  local open
+  open="$(sshd_still_open "$sshd")"
+  # Наш файл только закрывает: даже если его что-то перебило, перезагрузить sshd не хуже, чем нет
+  reload_sshd ||
+    fail "настройки записаны и проверены, но sshd не перезагрузился: перезагрузите его сами (systemctl reload ssh)"
+  if [[ -n "$open" ]]; then
+    fail "sshd всё равно берёт для входа root: $open. Их задаёт другой файл в $SSHD_CONFIG_DIR, который читается раньше 00-averra-hardening.conf, или блок Match в /etc/ssh/sshd_config: найдите (grep -ri -E 'PasswordAuthentication|KbdInteractive|PermitRootLogin' /etc/ssh) и уберите"
+  fi
+  say 'Вход по SSH — только по ключу: пароль выключен, root входит только по ключу.'
+  say 'Открытая сессия не прервётся. Не закрывайте её, пока в новом окне не проверите вход по ключу.'
+  say "Вернуть вход по паролю: rm $SSHD_DROPIN && systemctl reload ssh (без SSH — консоль в панели хостера)"
+}
+
+# Канал панели хостера внутрь сервера: через qemu-guest-agent панель меняет пароль, кладёт ключ SSH
+# и замораживает ФС для снимка. В декабре 2026 через уязвимость в панели хостера и этот агент
+# подкладывали ключи SSH в VPS клиентов. Нужен mask, а не только disable: агент запускает udev, как
+# только появляется его порт virtio (у службы в Ubuntu нет [Install]), и disable не помешал бы ему
+# запустить её снова
+cmd_disable_qemu_agent() {
+  [[ $# -eq 0 ]] || fail "непонятный аргумент: $1"
+  command -v systemctl >/dev/null 2>&1 ||
+    fail 'нет systemd: остановите qemu-guest-agent сами (или удалите пакет qemu-guest-agent)'
+  step 'Выключаю qemu-guest-agent и запрещаю ему запускаться'
+  # Пакета нет — выключать нечего, а mask всё равно не даст агенту запуститься, если его поставят
+  systemctl disable --now qemu-guest-agent.service >/dev/null 2>&1 || true
+  systemctl mask --now qemu-guest-agent.service || fail 'qemu-guest-agent не замаскирован (причина выше)'
+  say 'qemu-guest-agent выключен и замаскирован: через него панель хостера больше не меняет файлы в сервере.'
+  say 'Не работают «сбросить пароль» и «добавить ключ SSH» в панели и заморозка ФС для снимков: снимок'
+  say 'теперь — как после выключения питания. Ключи SSH храните у себя, доступ — консоль в панели хостера.'
+  say 'Вернуть: systemctl unmask qemu-guest-agent && systemctl start qemu-guest-agent'
+}
+
 # ── Состояние ──────────────────────────────────────────────────────────────────────────────
 
 # Что с обновлением, если API не отвечает: идёт (API остановлен на время бэкапа и запуска новой
@@ -2813,6 +2996,9 @@ case "$command" in
   # прежний averra.sh после обновления)
   update-request) cmd_update_request "$@" ;;
   install-units) cmd_install_units "$@" ;;
+  # Защита сервера: их зовёт и install.sh (harden-ssh --check — в сухом прогоне)
+  harden-ssh) cmd_harden_ssh "$@" ;;
+  disable-qemu-agent) cmd_disable_qemu_agent "$@" ;;
   # Служебная: папки этой версии — её зовёт прежний averra.sh перед запуском новой версии
   # (update_run). Договор между версиями, как install-units: не переименовывать
   ensure-dirs) [[ $# -eq 0 ]] || fail "непонятный аргумент: $1"; ensure_dirs ;;
