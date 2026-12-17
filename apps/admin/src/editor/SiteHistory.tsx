@@ -1,16 +1,18 @@
 import { useMutation, useQuery } from '@tanstack/react-query'
-import { useId, useState } from 'react'
+import { useId, useRef, useState } from 'react'
 import { api } from '../api'
 import { apiRequestError, messageOf } from '../errors'
 import { formatDateTime } from '../pages-format'
 import { type SiteRevisionEntity, siteRevisionsQuery } from '../queries'
 import { Button } from '../ui/Button'
 import { useConfirm } from '../ui/Confirm'
+import { focusAfterRemoval } from '../ui/focus-after-removal'
 import { InlineAlert } from '../ui/InlineAlert'
 import { StatusPill } from '../ui/StatusPill'
 import styles from './History.module.scss'
 import { authorLabel, restoredMessage, restoreQuestion } from './history-format'
 import { RevisionList } from './RevisionList'
+import { draftChangedNotice, freshLoadedNotice, isDraftChanged } from './use-draft-save'
 
 type Props = {
   siteId: string
@@ -24,6 +26,11 @@ type Props = {
    */
   version?: () => string | undefined
   onRestored: () => Promise<void>
+  /**
+   * «Загрузить свежую версию» после отказа 409 «черновик изменили»: тот же выход, что у конфликта
+   * при сохранении. true — черновик с сервера встал в форму. Без него — только текст ошибки
+   */
+  onLoadFresh?: () => Promise<boolean>
 }
 
 /** История общих настроек: тот же возврат в черновик, что у страниц, без предпросмотра версии */
@@ -35,11 +42,14 @@ export function SiteHistory({
   busy,
   version,
   onRestored,
+  onLoadFresh,
 }: Props) {
   const id = useId()
   const [open, setOpen] = useState(false)
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [notice, setNotice] = useState<string>()
+  const [loadingFresh, setLoadingFresh] = useState(false)
+  const restoreButton = useRef<HTMLButtonElement>(null)
   const confirm = useConfirm()
   const history = useQuery({ ...siteRevisionsQuery(siteId, entity), enabled: open })
   const selected = history.data?.find((revision) => revision.id === selectedId)
@@ -55,6 +65,24 @@ export function SiteHistory({
       setNotice(restoredMessage(selected, true))
     },
   })
+  // Черновик сохранили в другом месте, пока экран был открыт: возврат затёр бы чужие правки
+  const conflict = restore.error && isDraftChanged(restore.error) ? restore.error : undefined
+  const restoreBlocked = busy || restore.isPending || loadingFresh
+
+  async function loadFresh() {
+    if (!onLoadFresh || loadingFresh) return
+    setLoadingFresh(true)
+    try {
+      if (await onLoadFresh()) {
+        restore.reset()
+        setNotice(freshLoadedNotice.text)
+        // Кнопка ушла вместе с конфликтом: фокус — на «Вернуть в черновик», чтобы вернуть снова
+        focusAfterRemoval([restoreButton.current])
+      }
+    } finally {
+      setLoadingFresh(false)
+    }
+  }
 
   return (
     <div>
@@ -95,9 +123,13 @@ export function SiteHistory({
               <p className={styles.hint}>
                 Черновик заменится версией {selected.version}. Сайт изменится после публикации.
               </p>
+              {/* Пока идёт запрос — aria-disabled и загрузка: нажатая кнопка остаётся в фокусе */}
               <Button
-                disabled={busy || restore.isPending}
+                ref={restoreButton}
+                loading={restore.isPending}
+                aria-disabled={restoreBlocked || undefined}
                 onClick={async () => {
+                  if (restoreBlocked) return
                   if (
                     unsaved &&
                     !(await confirm({
@@ -115,10 +147,25 @@ export function SiteHistory({
               </Button>
             </div>
           )}
-          {restore.error && (
-            <InlineAlert tone="danger">
-              Не удалось вернуть версию: {messageOf(restore.error)}
+          {conflict ? (
+            <InlineAlert
+              tone="danger"
+              action={
+                onLoadFresh && (
+                  <Button size="small" loading={loadingFresh} onClick={() => void loadFresh()}>
+                    Загрузить свежую версию
+                  </Button>
+                )
+              }
+            >
+              {draftChangedNotice(conflict).notice.text}
             </InlineAlert>
+          ) : (
+            restore.error && (
+              <InlineAlert tone="danger">
+                Не удалось вернуть версию: {messageOf(restore.error)}
+              </InlineAlert>
+            )
           )}
           {notice && (
             <InlineAlert tone="success" live>

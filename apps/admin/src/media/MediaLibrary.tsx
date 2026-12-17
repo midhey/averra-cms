@@ -7,7 +7,7 @@ import {
 } from '@averra/schema'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
-import { type ChangeEvent, useId, useState } from 'react'
+import { type ChangeEvent, useId, useRef, useState } from 'react'
 import { api } from '../api'
 import { apiRequestError, messageOf } from '../errors'
 import { canDefineBlocks, canEditHeader, canEditSeo } from '../permissions'
@@ -17,6 +17,7 @@ import { useConfirm } from '../ui/Confirm'
 import { cx } from '../ui/cx'
 import { EmptyState } from '../ui/EmptyState'
 import { Select, TextInput } from '../ui/Field'
+import { focusAfterRemoval, neighbourTargets } from '../ui/focus-after-removal'
 import { Icon } from '../ui/Icon'
 import { InlineAlert } from '../ui/InlineAlert'
 import styles from './MediaLibrary.module.scss'
@@ -121,6 +122,9 @@ export function MediaLibrary({
   })
 
   const confirm = useConfirm()
+  // Куда перевести фокус, когда удалённая карточка уйдёт из сетки: считаем при нажатии, пока
+  // карточка ещё на месте
+  const removeFocus = useRef<Parameters<typeof focusAfterRemoval>[0]>([])
   const remove = useMutation({
     mutationFn: async (media: MediaItem) => {
       const res = await api.sites[':siteId'].media[':mediaId'].$delete({
@@ -131,6 +135,7 @@ export function MediaLibrary({
     onSuccess: async (_, media) => {
       await refresh()
       setNotice({ kind: 'done', text: `Картинка «${media.originalName}» удалена` })
+      focusAfterRemoval(removeFocus.current)
     },
     onError: (failure, media) =>
       setNotice({
@@ -154,9 +159,15 @@ export function MediaLibrary({
     upload.mutate(file)
   }
 
-  async function confirmRemove(media: MediaItem) {
+  async function confirmRemove(media: MediaItem, button: HTMLElement) {
     // Кнопка выключена, но по клавише Enter её всё равно можно нажать (aria-disabled)
     if (media.usage.length > 0 || remove.isPending) return
+    // «Удалить» уходит вместе с карточкой: фокус — на «Удалить» соседней, а если картинок не
+    // осталось — на «Загрузить картинку». Итог диктор прочитает из строки состояния
+    removeFocus.current = [
+      ...neighbourTargets(button.closest('li'), '[data-remove-media]'),
+      () => document.getElementById(inputId),
+    ]
     const yes = await confirm({
       title: 'Удалить картинку?',
       description: deleteQuestion(media),
@@ -179,7 +190,13 @@ export function MediaLibrary({
           type="file"
           accept={allowed.join(',')}
           aria-describedby={hintId}
-          disabled={upload.isPending}
+          // Не disabled: поле с фокусом выключилось бы, и фокус упал бы на body. Пока идёт
+          // загрузка, окно выбора файла просто не открывается
+          aria-disabled={upload.isPending || undefined}
+          aria-busy={upload.isPending || undefined}
+          onClick={(event) => {
+            if (upload.isPending) event.preventDefault()
+          }}
           onChange={choose}
         />
         <label htmlFor={inputId} className={cx(buttonClassName(), styles.uploadButton)}>
@@ -333,7 +350,8 @@ export function MediaLibrary({
                     aria-label={`Удалить ${mediaLabel(media)}`}
                     aria-disabled={media.usage.length > 0 || remove.isPending ? true : undefined}
                     aria-describedby={media.usage.length > 0 ? `${media.id}-blocked` : undefined}
-                    onClick={() => confirmRemove(media)}
+                    data-remove-media=""
+                    onClick={(event) => confirmRemove(media, event.currentTarget)}
                   >
                     Удалить
                   </Button>

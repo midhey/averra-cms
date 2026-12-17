@@ -1,5 +1,6 @@
-import type { ReactNode } from 'react'
+import { type ReactNode, useRef } from 'react'
 import { Button } from '../ui/Button'
+import { focusAfterRemoval } from '../ui/focus-after-removal'
 import { InlineAlert } from '../ui/InlineAlert'
 import { FormActions } from '../ui/Screen'
 import { StatusPill, type StatusTone } from '../ui/StatusPill'
@@ -27,7 +28,7 @@ type DraftActionBarProps = {
    * Черновик изменили в другом месте (фаза conflict): кнопка «Загрузить свежую версию» в итоге, как
    * в редакторе страниц. Правки экрана при этом пропадают — об этом говорит текст итога
    */
-  onLoadFresh?: () => void
+  onLoadFresh?: () => unknown
   /** Свежая версия загружается: кнопка показывает загрузку */
   loadingFresh?: boolean
 }
@@ -50,9 +51,21 @@ export function DraftActionBar({
   loadingFresh = false,
 }: DraftActionBarProps) {
   const { unsaved, unpublished, pending, saving, publishing, notice } = draft
+  const freshButton = useRef<HTMLButtonElement>(null)
+  const saveButton = useRef<HTMLButtonElement>(null)
   const fresh =
     draft.phase === 'conflict' && onLoadFresh ? (
-      <Button size="small" loading={loadingFresh} onClick={onLoadFresh}>
+      <Button
+        ref={freshButton}
+        size="small"
+        loading={loadingFresh}
+        onClick={async () => {
+          await onLoadFresh()
+          // Загрузилось — конфликта нет, и кнопка ушла: фокус на «Сохранить», рядом с итогом.
+          // Не загрузилось — кнопка на месте, фокус остаётся на ней
+          focusAfterRemoval([freshButton.current, saveButton.current])
+        }}
+      >
         Загрузить свежую версию
       </Button>
     ) : undefined
@@ -66,6 +79,7 @@ export function DraftActionBar({
       {note}
       <FormActions>
         <Button
+          ref={saveButton}
           type={submitSave ? 'submit' : 'button'}
           loading={saving}
           aria-disabled={!unsaved || pending ? true : undefined}

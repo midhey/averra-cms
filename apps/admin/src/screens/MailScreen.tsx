@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient, useSuspenseQuery } from '@tanstack/react-query'
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { api } from '../api'
 import { apiRequestError, messageOf } from '../errors'
 import { MailTemplatesSection } from '../mail/MailTemplatesSection'
@@ -19,6 +19,7 @@ import { Button, Spinner } from '../ui/Button'
 import { cardClassName } from '../ui/Card'
 import { type Column, DataTable } from '../ui/DataTable'
 import { EmptyState } from '../ui/EmptyState'
+import { focusAfterRemoval, neighbourTargets } from '../ui/focus-after-removal'
 import { InlineAlert } from '../ui/InlineAlert'
 import { PageHeader } from '../ui/PageHeader'
 import { Facts, mutedClassName, Screen, Section } from '../ui/Screen'
@@ -121,7 +122,8 @@ type OutboxMail = {
   canRetry: boolean
 }
 
-function Outbox({
+/** Очередь писем с повтором. Экспорт — для теста */
+export function Outbox({
   titles,
   settings,
 }: {
@@ -131,6 +133,9 @@ function Outbox({
   const queryClient = useQueryClient()
   const outbox = useQuery(mailOutboxQuery())
   const [notice, setNotice] = useState<Notice>()
+  const refreshButton = useRef<HTMLButtonElement>(null)
+  // Куда вернуть фокус после «Повторить»: письмо снова в очереди, и его кнопка исчезает
+  const retryFocus = useRef<Parameters<typeof focusAfterRemoval>[0]>([])
 
   const retry = useMutation({
     mutationFn: async ({ id }: { id: string; recipient: string }) => {
@@ -140,6 +145,7 @@ function Outbox({
     onSuccess: async (_, { recipient }) => {
       setNotice({ kind: 'done', text: `Письмо для ${recipient} снова в очереди` })
       await queryClient.invalidateQueries({ queryKey: queryKeys.mailOutbox })
+      focusAfterRemoval(retryFocus.current)
     },
     onError: (error, { recipient }) =>
       setNotice({
@@ -162,11 +168,23 @@ function Outbox({
   // нет, и повторять нечего
   const retryButton = (mail: OutboxMail) =>
     mail.canRetry && (
+      // Пока идёт запрос — aria-disabled и загрузка, а не disabled: нажатая кнопка не теряет фокус
       <Button
         size="small"
         aria-label={`Повторить письмо для ${mail.recipient}`}
-        disabled={retry.isPending}
-        onClick={() => {
+        data-retry-mail=""
+        loading={retry.isPending && retry.variables?.id === mail.id}
+        aria-disabled={retry.isPending || undefined}
+        onClick={(event) => {
+          if (retry.isPending) return
+          // Кнопка уйдёт, если письмо больше нельзя повторить: тогда фокус — на «Повторить»
+          // соседнего письма, иначе на «Обновить». Осталась на месте — фокус на ней же
+          const own = event.currentTarget
+          retryFocus.current = [
+            own,
+            ...neighbourTargets(own.closest('tr, li'), '[data-retry-mail]'),
+            refreshButton.current,
+          ]
           setNotice(undefined)
           retry.mutate({ id: mail.id, recipient: mail.recipient })
         }}
@@ -228,6 +246,7 @@ function Outbox({
       description={`Попытки отправки: ${attemptsLabel(settings.maxAttempts)} с растущей паузой. Письма удаляются через ${daysLabel(settings.retentionDays)}.`}
       actions={
         <Button
+          ref={refreshButton}
           size="small"
           icon="history"
           loading={outbox.isFetching}

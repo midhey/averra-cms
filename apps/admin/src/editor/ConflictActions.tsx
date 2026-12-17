@@ -2,8 +2,12 @@ import { Button } from '../ui/Button'
 import styles from './Editor.module.scss'
 
 type ConflictActionsProps = {
-  /** changed — черновик поменяли в другом месте, deleted — страницу удалили */
-  stale: 'changed' | 'deleted'
+  /**
+   * changed — черновик поменяли в другом месте, deleted — страницу удалили, restore — черновик
+   * поменяли, пока возвращали версию из истории: «поверх» и «как новую» сохранили бы не ту версию,
+   * а прежнее содержимое экрана, поэтому только свежая версия
+   */
+  stale: 'changed' | 'deleted' | 'restore'
   /** Идёт другое действие: кнопки не срабатывают */
   busy: boolean
   loadingFresh: boolean
@@ -24,6 +28,25 @@ export function ConflictActions({
   onOverwrite,
   onSaveAsNew,
 }: ConflictActionsProps) {
+  // Пока идёт действие — aria-disabled, а не disabled: нажатая кнопка остаётся в фокусе
+  const unavailable = busy || undefined
+  const unless = (action: () => void) => () => {
+    if (!busy) action()
+  }
+  if (stale === 'restore') {
+    return (
+      <div className={styles.alertAction}>
+        <Button
+          size="small"
+          loading={loadingFresh}
+          aria-disabled={unavailable}
+          onClick={unless(onLoadFresh)}
+        >
+          Загрузить свежую версию
+        </Button>
+      </div>
+    )
+  }
   return (
     <div className={styles.alertAction}>
       {stale === 'changed' && (
@@ -31,17 +54,17 @@ export function ConflictActions({
           <Button
             size="small"
             loading={loadingFresh}
-            disabled={busy && !loadingFresh}
-            onClick={onLoadFresh}
+            aria-disabled={unavailable}
+            onClick={unless(onLoadFresh)}
           >
             Загрузить свежую версию
           </Button>
-          <Button size="small" disabled={busy} onClick={onOverwrite}>
+          <Button size="small" aria-disabled={unavailable} onClick={unless(onOverwrite)}>
             Сохранить мои правки поверх
           </Button>
         </>
       )}
-      <Button size="small" disabled={busy} onClick={onSaveAsNew}>
+      <Button size="small" aria-disabled={unavailable} onClick={unless(onSaveAsNew)}>
         Сохранить как новую страницу
       </Button>
     </div>

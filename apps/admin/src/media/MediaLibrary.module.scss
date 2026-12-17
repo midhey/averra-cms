@@ -19,7 +19,7 @@
   @include ui.focus-ring;
 }
 
-.fileInput:disabled + .uploadButton {
+.fileInput[aria-disabled="true"] + .uploadButton {
   cursor: progress;
 }
 

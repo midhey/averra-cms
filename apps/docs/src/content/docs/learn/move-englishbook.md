@@ -10,8 +10,11 @@ sidebar:
 1. [Включите кабинет](/averra-cms/learn/cabinet/#на-сервере) и
    [импортируйте курсы EnglishBook](/averra-cms/learn/import/). Проверьте, что открываются курс,
    урок и тест уровня на новом домене.
-2. Включите перенос прогресса: сохраните в настройках кабинета `progressImport` с форматом
-   `englishbook` и курсами сайта (см. [API настроек кабинета](/averra-cms/dev/api/)):
+2. Включите перенос прогресса: в **Обучение → Настройки кабинета → Перенос прогресса** выберите
+   формат **EnglishBook**, основной курс и курс IT, затем нажмите **Сохранить**
+   ([подробнее](/averra-cms/admin/courses/#перенос-прогресса)). Через API это настройка
+   `progressImport` с форматом `englishbook` и курсами сайта
+   (см. [API настроек кабинета](/averra-cms/dev/api/)):
 
    ```json
    { "progressImport": { "format": "englishbook", "courses": { "main": "english", "it": "english-it" } } }

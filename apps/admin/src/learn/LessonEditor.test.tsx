@@ -159,8 +159,12 @@ describe('редактор урока', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Загрузить свежую версию' }))
     await waitFor(() => expect(refresh).toHaveBeenCalledTimes(1))
     expect(title.value).toBe(empty.title)
-    expect(screen.queryByRole('button', { name: 'Загрузить свежую версию' })).toBeNull()
+    await waitFor(() =>
+      expect(screen.queryByRole('button', { name: 'Загрузить свежую версию' })).toBeNull(),
+    )
     expect(screen.getByText('Загружена свежая версия черновика.')).toBeTruthy()
+    // Кнопка ушла вместе с конфликтом: фокус — на название урока, а не на body
+    await waitFor(() => expect(document.activeElement).toBe(title))
   })
 
   it('помечает пустое задание и отсутствие правильного варианта, сохраняя предпросмотр других блоков', async () => {

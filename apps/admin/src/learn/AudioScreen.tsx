@@ -121,10 +121,12 @@ export function AudioScreen() {
             />
           </div>
           <FormActions>
+            {/* aria-disabled: после сохранения правок нет, а нажатая кнопка остаётся в фокусе.
+                Повтор останавливает проверка в onSubmit */}
             <Button
               variant="primary"
               type="submit"
-              disabled={!changed || !parsed.success}
+              aria-disabled={!changed || !parsed.success ? true : undefined}
               loading={save.isPending}
             >
               Сохранить
