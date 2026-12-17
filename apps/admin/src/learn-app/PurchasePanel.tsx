@@ -140,7 +140,7 @@ export function PurchasePanel({
   )
 }
 
-function IncludedMaterials({
+export function IncludedMaterials({
   course,
   product,
   unit,
