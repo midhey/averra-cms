@@ -75,35 +75,6 @@ test('пустое обязательное поле показывает оши
   await expect(ed.publishButton).toBeDisabled()
 })
 
-test('пустой заголовок страницы показывает ошибку и выключает сохранение', async ({ page }) => {
-  const ed = editor(page)
-  await ed.open()
-
-  await ed.pageTitle.fill('')
-
-  // Текст ошибки виден и связан с полем: экранный диктор прочитает его вместе с подписью
-  await expect(ed.pageTitle).toHaveAttribute('aria-invalid', 'true')
-  await expect(ed.pageTitle).toHaveAccessibleDescription(
-    'Заголовок страницы: Поле не может быть пустым',
-  )
-  await expect(page.getByText('Заголовок страницы: Поле не может быть пустым')).toBeVisible()
-  await expect(ed.saveButton).toBeDisabled()
-  await expect(ed.publishButton).toBeDisabled()
-
-  await ed.pageTitle.fill('Лендинг')
-  await expect(ed.pageTitle).not.toHaveAttribute('aria-invalid')
-  await expect(page.getByText(/Заголовок страницы: /)).toBeHidden()
-  await expect(ed.saveButton).toBeEnabled()
-
-  // Одни пробелы — тоже пустой заголовок, как и в API
-  await ed.pageTitle.fill('   ')
-  await expect(ed.pageTitle).toHaveAccessibleDescription(
-    'Заголовок страницы: Поле не может быть пустым',
-  )
-  await expect(ed.saveButton).toBeDisabled()
-  await expect(ed.publishButton).toBeDisabled()
-})
-
 test('новый блок встаёт после выбранного и сразу виден в предпросмотре', async ({ page }) => {
   const ed = editor(page)
   await ed.open()

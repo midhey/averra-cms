@@ -266,38 +266,3 @@ test('отозванное приглашение больше не открыв
     await context.close()
   }
 })
-
-test('сбой приглашений и почты не прячет сайт: ошибка — внутри раздела «Участники»', async ({
-  page,
-}) => {
-  const failure = { error: { code: 'internal', message: 'Внутренняя ошибка сервера' } }
-  const fail = (url: RegExp) =>
-    page.route(url, (route) =>
-      route.request().method() === 'GET'
-        ? route.fulfill({ status: 500, json: failure })
-        : route.continue(),
-    )
-  await fail(/\/api\/sites\/[^/]+\/invitations$/)
-  await fail(/\/api\/mail$/)
-
-  await page.goto('/settings')
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Настройки сайта')
-  const members = page.getByRole('region', { name: 'Участники' })
-  await expect(members.getByRole('alert')).toContainText(
-    'Не удалось загрузить приглашения: Внутренняя ошибка сервера',
-  )
-  await expect(members).toContainText('Не удалось узнать, настроена ли почта')
-  // Форма приглашения работает: о выключенной почте скажет сам API
-  await expect(members.getByRole('button', { name: 'Пригласить' })).toBeEnabled()
-
-  await page.unrouteAll()
-  await members.getByRole('button', { name: 'Повторить' }).click()
-  // Список загрузился: пустой или с приглашениями других тестов (сайт у установки один)
-  await expect(
-    members
-      .getByText('Приглашений пока нет')
-      .or(members.getByRole('table', { name: 'Приглашения' })),
-  ).toBeVisible()
-  await expect(members.getByRole('alert')).toHaveCount(0)
-  await expect(members).not.toContainText('Не удалось узнать')
-})

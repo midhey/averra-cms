@@ -154,20 +154,6 @@ test('обзор берёт только последние заявки и то
   for (const url of requests) expect(url).toBe(`/api/sites/${demoSite.id}/leads/recent`)
 })
 
-test('пустая вкладка: панель — остановка Tab, фокус не уходит со страницы', async ({ page }) => {
-  // Обработанных заявок нет: ответ API подменён пустым списком
-  await page.route(/\/api\/sites\/[^/]+\/leads\?status=processed$/u, async (route) => {
-    const response = await route.fetch()
-    await route.fulfill({ response, json: { ...(await response.json()), items: [] } })
-  })
-  await page.goto('/leads?status=processed')
-  await expect(page.getByRole('heading', { name: 'Таких заявок нет' })).toBeVisible()
-  const tabs = page.getByRole('tablist', { name: 'Фильтр заявок' })
-  await tabs.getByRole('tab', { name: 'Обработанные' }).focus()
-  await page.keyboard.press('Tab')
-  await expect(page.getByRole('tabpanel', { name: 'Обработанные' })).toBeFocused()
-})
-
 test('на телефоне — по очереди: список, потом карточка со ссылкой «Все заявки»', async ({
   page,
   demoSite,

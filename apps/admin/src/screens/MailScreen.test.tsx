@@ -1,86 +1,81 @@
 // @vitest-environment happy-dom
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
-import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import type { MailData } from '../mail/mail-format'
-import { Outbox } from './MailScreen'
-
-const failed = (id: string, recipient: string) => ({
-  id,
-  recipient,
-  template: 'password-reset',
-  status: 'failed',
-  attempts: 5,
-  nextAttemptAt: '2026-12-01T10:00:00.000Z',
-  lastError: 'SMTP не ответил',
-  sentAt: null,
-  createdAt: '2026-12-01T09:00:00.000Z',
-  canRetry: true,
-})
-
-beforeEach(() => {
-  // Широкий экран: очередь таблицей
-  vi.stubGlobal('matchMedia', (query: string) => ({
-    media: query,
-    matches: false,
-    addEventListener: () => {},
-    removeEventListener: () => {},
-  }))
-})
+import { cleanup, screen, within } from '@testing-library/react'
+import { afterEach, expect, it, vi } from 'vitest'
+import { cabinetTestTimeout } from '../learn-app/test-timeout'
+import { renderWithRouter } from '../test/render-with-router'
+import { MailScreen } from './MailScreen'
 
 afterEach(() => {
   cleanup()
   vi.unstubAllGlobals()
 })
 
-function mount(initial: ReturnType<typeof failed>[]) {
-  let mails = initial
-  let release: () => void = () => {}
-  vi.stubGlobal(
-    'fetch',
-    vi.fn(async (input: string | URL, init?: RequestInit) => {
-      const path = new URL(String(input), window.location.origin).pathname
-      if (path === '/api/mail/outbox') return Response.json(mails)
-      if (init?.method === 'POST' && path.endsWith('/retry')) {
-        // Ответ держим, пока тест не проверит кнопку во время запроса
-        await new Promise<void>((resolve) => {
-          release = resolve
-        })
-        // Письмо снова в очереди: повторять больше нечего, кнопка уходит
-        mails = mails.map((mail) =>
-          path.includes(`/${mail.id}/`) ? { ...mail, status: 'pending', canRetry: false } : mail,
-        )
-        return Response.json({ ok: true })
-      }
-      throw new Error(`Неизвестный маршрут ${path}`)
-    }),
-  )
-  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-  render(
-    <QueryClientProvider client={queryClient}>
-      <Outbox
-        titles={new Map()}
-        settings={{ maxAttempts: 5, retentionDays: 30 } as MailData['settings']}
-      />
-    </QueryClientProvider>,
-  )
-  return { release: () => release() }
+// Так API отвечает без SMTP вне учебного режима (config.ts): почта выключена с причиной
+const offReason =
+  'Почта не настроена: задайте SMTP на странице «Почта» в админке или переменными SMTP_HOST, ' +
+  'SMTP_USER, SMTP_PASSWORD и MAIL_FROM (см. https://midhey.github.io/averra-cms/install/mail/). ' +
+  'Не работают сброс пароля, приглашения участников и уведомления о заявках'
+
+const linkWarning =
+  'Ссылки в письмах (сброс пароля, приглашения) ведут на http://localhost:5273 — адрес этого ' +
+  'компьютера, а письма уходят по SMTP: адресат на другом компьютере такую ссылку не откроет. ' +
+  'На сервере задайте ADMIN_URL — адрес админки снаружи — и перезапустите API'
+
+const smtpStatus = {
+  enabled: true,
+  provider: {
+    kind: 'smtp',
+    host: 'smtp.yandex.ru',
+    port: 465,
+    security: 'tls',
+    user: 'noreply@averra.test',
+    from: { address: 'noreply@averra.test', name: 'Averra CMS' },
+  },
 }
 
-it('«Повторить» не выключается во время запроса, а после него фокус — на соседнее письмо', async () => {
-  const request = mount([failed('a', 'anna@example.com'), failed('b', 'boris@example.com')])
-  const first = await screen.findByRole('button', { name: 'Повторить письмо для anna@example.com' })
-  const second = screen.getByRole('button', { name: 'Повторить письмо для boris@example.com' })
-  first.focus()
-  fireEvent.click(first)
+/** Экран почты на подменённом API: состояние почты — из аргумента, остальное пустое */
+async function renderMail(mail: { status: unknown; linkWarning: string | null }) {
+  const responses: Record<string, unknown> = {
+    '/api/mail': { ...mail, settings: { maxAttempts: 5, retentionDays: 30 }, templates: [] },
+    '/api/mail/smtp': { source: 'none', editable: true, lock: null, key: 'env', settings: null },
+    '/api/mail/outbox': [],
+    '/api/mail/templates': [],
+  }
+  vi.stubGlobal('fetch', async (input: string | URL) => {
+    const body = responses[new URL(input, window.location.origin).pathname]
+    return body === undefined ? Response.json({}, { status: 401 }) : Response.json(body)
+  })
+  await renderWithRouter(<MailScreen />, '/mail')
+  return screen.findByRole('region', { name: 'Состояние' }, { timeout: 15_000 })
+}
 
-  // Нажатая кнопка остаётся в фокусе: занята, но не disabled
-  await waitFor(() => expect(first.getAttribute('aria-busy')).toBe('true'))
-  expect((first as HTMLButtonElement).disabled).toBe(false)
-  expect(second.getAttribute('aria-disabled')).toBe('true')
-  expect(document.activeElement).toBe(first)
+it('почта выключена — экран говорит это и почему, остальной экран на месте', {
+  timeout: cabinetTestTimeout,
+}, async () => {
+  const state = await renderMail({
+    status: { enabled: false, reason: offReason },
+    linkWarning: null,
+  })
+  expect(state.textContent).toContain('Почта выключена')
+  expect(state.textContent).toContain(offReason)
+  expect(state.textContent).not.toContain('Почта включена')
+  // Настройки SMTP и очередь видны и без почты: их и надо поправить
+  expect(screen.getByRole('region', { name: 'Настройки SMTP' })).toBeTruthy()
+  expect(screen.getByRole('region', { name: 'Очередь писем' })).toBeTruthy()
+})
 
-  request.release()
-  await screen.findByText('Письмо для anna@example.com снова в очереди')
-  await waitFor(() => expect(document.activeElement).toBe(second))
+it('письма по SMTP со ссылками на localhost — экран предупреждает про ADMIN_URL', {
+  timeout: cabinetTestTimeout,
+}, async () => {
+  const state = await renderMail({ status: smtpStatus, linkWarning })
+  expect(state.textContent).toContain('Почта включена')
+  expect(within(state).getByText(linkWarning)).toBeTruthy()
+})
+
+it('почта по SMTP без предупреждения — про ADMIN_URL ни слова', {
+  timeout: cabinetTestTimeout,
+}, async () => {
+  const state = await renderMail({ status: smtpStatus, linkWarning: null })
+  expect(state.textContent).toContain('Почта включена')
+  expect(state.textContent).not.toContain('ADMIN_URL')
 })

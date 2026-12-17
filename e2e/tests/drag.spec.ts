@@ -225,14 +225,3 @@ test('стрелки у края списка не теряют фокус', asy
   await expect(ed.itemTitles.nth(3)).toHaveValue(features[2])
   await expect(ed.items.getByRole('button', { name: 'Поднять пункт' }).nth(3)).toBeFocused()
 })
-
-test('ручки подписаны именем блока, а не одинаково', async ({ page }) => {
-  const ed = editor(page)
-  await ed.open()
-  await expect(ed.dragHandle('Первый экран')).toHaveAccessibleName(
-    `Перетащить блок «${demo.heroTitle}»`,
-  )
-  await expect(ed.dragHandle('Преимущества')).toHaveAccessibleName(
-    `Перетащить блок «${demo.featuresTitle}»`,
-  )
-})

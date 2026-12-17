@@ -4,6 +4,7 @@ import { defaultTheme } from '@averra/tokens'
 import { act, cleanup, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { descriptionOf } from '../test/description'
 import { renderWithRouter } from '../test/render-with-router'
 import { COMPACT_SCREEN } from '../ui/use-media-query'
 import { Editor, type EditorPage, type EditorSite } from './Editor'
@@ -249,6 +250,36 @@ describe('полоса редактора', () => {
     await vi.waitFor(() => expect(document.activeElement).toBe(title))
   })
 
+  it('подписывает тему: показана опубликованная, а правки темы — в разделе «Тема»', async () => {
+    let unpublished = false
+    let themeRequests = 0
+    vi.stubGlobal('fetch', async (input: string | URL) =>
+      new URL(input, window.location.origin).pathname === `/api/sites/${site.id}/theme`
+        ? (themeRequests++,
+          Response.json({
+            draft: { ...defaultTheme, radius: 'large' },
+            published: defaultTheme,
+            unpublished,
+            version: 'v1',
+          }))
+        : Response.json({ items: [], maxBytes: 1024 }),
+    )
+    const note = /Страница показана в опубликованной теме/
+    await renderWithRouter(<Editor site={site} page={published} />)
+    // Тема пришла и разобрана — только тогда отсутствие подписи что-то доказывает
+    await vi.waitFor(() => expect(themeRequests).toBeGreaterThan(0))
+    await act(async () => {})
+    await act(async () => {})
+    expect(screen.queryByText(note)).toBeNull()
+    cleanup()
+
+    // Черновик темы отличается от опубликованной
+    unpublished = true
+    await renderWithRouter(<Editor site={site} page={published} />)
+    expect(await screen.findByText(note)).toBeTruthy()
+    expect(screen.getByRole('link', { name: '«Тема»' }).getAttribute('href')).toBe('/theme')
+  })
+
   it('администратор сайта и редактор публикуют сами: «Опубликовать» есть', async () => {
     for (const access of ['client', 'editor'] as const) {
       const { unmount } = await renderWithRouter(
@@ -333,6 +364,18 @@ describe('блоки', () => {
     expect(screen.getByRole('heading', { level: 2, name: 'Призыв к действию' })).toBeTruthy()
   })
 
+  it('ручки перетаскивания подписаны именем блока, а не одинаково', async () => {
+    await renderWithRouter(<Editor site={site} page={published} />)
+    const titles = demoPage.blocks
+      .slice(0, 2)
+      .map((block) => (block.props as { title: string }).title)
+    for (const title of titles) {
+      expect(
+        within(blockList()).getByRole('button', { name: `Перетащить блок «${title}»` }),
+      ).toBeTruthy()
+    }
+  })
+
   it('стрелки и удаление — только у выбранного блока', async () => {
     const user = userEvent.setup()
     await renderWithRouter(<Editor site={site} page={published} />)
@@ -369,6 +412,44 @@ describe('блоки', () => {
 })
 
 describe('заголовок страницы', () => {
+  it('h1 называет страницу по заголовку, а не путём «/» главной', async () => {
+    await renderWithRouter(<Editor site={site} page={published} />)
+    const h1 = screen.getByRole('heading', { level: 1 })
+    expect(h1.textContent).toBe(`Редактор страницы «${demoPageTitle}»`)
+  })
+
+  it('пустой заголовок — ошибка у поля и в описании, сохранить и опубликовать нельзя', async () => {
+    const user = userEvent.setup()
+    // Правки есть: иначе «Опубликовать» выключена и без ошибки
+    await renderWithRouter(<Editor site={site} page={{ ...published, title: 'Новое' }} />)
+    const input = screen.getByLabelText('Заголовок страницы')
+    const save = screen.getByRole('button', { name: 'Сохранить' })
+    const publish = screen.getByRole('button', { name: 'Опубликовать' })
+    const off = (button: HTMLElement) =>
+      (button as HTMLButtonElement).disabled || button.getAttribute('aria-disabled') === 'true'
+    const message = 'Заголовок страницы: Поле не может быть пустым'
+
+    await user.clear(input)
+    // Текст ошибки виден и связан с полем: экранный диктор прочитает его вместе с подписью
+    expect(input.getAttribute('aria-invalid')).toBe('true')
+    expect(descriptionOf(input)).toBe(message)
+    expect(screen.getByText(message)).toBeTruthy()
+    expect(off(save)).toBe(true)
+    expect(off(publish)).toBe(true)
+
+    await user.type(input, 'Лендинг')
+    expect(input.getAttribute('aria-invalid')).toBeNull()
+    expect(screen.queryByText(/Заголовок страницы: /)).toBeNull()
+    expect(off(save)).toBe(false)
+
+    // Одни пробелы — тоже пустой заголовок, как и в API
+    await user.clear(input)
+    await user.type(input, '   ')
+    expect(descriptionOf(input)).toBe(message)
+    expect(off(save)).toBe(true)
+    expect(off(publish)).toBe(true)
+  })
+
   it('поле похоже на текст, но видно, что его можно править: карандаш и подсказка', async () => {
     await renderWithRouter(<Editor site={site} page={published} />)
     const input = screen.getByLabelText('Заголовок страницы')
@@ -449,6 +530,22 @@ describe('узкий экран', () => {
     // Открытая история живёт во вкладке полей и называет её
     await user.click(screen.getByRole('button', { name: 'История' }))
     expect(fieldsTab.textContent).toBe('История')
+  })
+
+  it('aria-controls каждой вкладки ведёт на существующую панель — и после «SEO»', async () => {
+    narrow = true
+    const user = userEvent.setup()
+    await renderWithRouter(<Editor site={site} page={published} />)
+    const tabs = () =>
+      within(screen.getByRole('tablist', { name: 'Части редактора' })).getAllByRole('tab')
+    expect(tabs()).toHaveLength(4)
+    const dangling = () =>
+      tabs()
+        .map((tab) => tab.getAttribute('aria-controls') ?? '')
+        .filter((id) => document.getElementById(id) === null)
+    expect(dangling()).toEqual([])
+    await user.click(screen.getByRole('tab', { name: /^SEO/ }))
+    expect(dangling()).toEqual([])
   })
 
   it('на широком экране вкладок нет, переключатель ширины — в полосе', async () => {

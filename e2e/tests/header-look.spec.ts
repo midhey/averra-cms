@@ -414,34 +414,3 @@ test('настройки шапки и подвала: админка → сай
     site.close()
   }
 })
-
-/**
- * Администратор сайта: роль подменяется в ответе API о сайте (как в client.spec.ts) — экран
- * слушается роли. Сам запрет решает API (header.test.ts): правка вида — 403
- */
-test('администратор сайта меняет тексты и ссылки шапки, а вид — только читает', async ({
-  page,
-}) => {
-  await page.route(/\/api\/sites\/[^/]+$/, async (route) => {
-    if (route.request().method() !== 'GET') return route.continue()
-    const response = await route.fetch()
-    await route.fulfill({ response, json: { ...(await response.json()), access: 'client' } })
-  })
-  await page.goto('/header')
-  await expect(
-    page.getByText(/Раскладку, поведение и вид шапки и подвала меняет владелец/),
-  ).toBeVisible()
-  await expect(page.getByRole('radio', { name: 'Классика' })).toBeDisabled()
-  await expect(page.getByRole('switch', { name: 'Липкая шапка' })).toBeDisabled()
-  await expect(page.getByRole('switch', { name: 'Линия под шапкой' })).toBeDisabled()
-  await expect(page.getByRole('radio', { name: 'В строке шапки' })).toBeDisabled()
-  // Тексты и логотип — его
-  await expect(page.getByRole('radio', { name: 'Текст', exact: true })).toBeEnabled()
-  await expect(page.getByRole('switch', { name: 'Кнопка в шапке' })).toBeEnabled()
-  await page.getByRole('tab', { name: 'Подвал' }).click()
-  await expect(page.getByRole('radio', { name: 'Как у страницы' })).toBeDisabled()
-  await expect(page.getByRole('textbox', { name: 'Свой текст' })).toBeEnabled()
-  await expect(
-    page.getByRole('switch', { name: 'Ссылка на согласие на обработку данных' }),
-  ).toBeEnabled()
-})
