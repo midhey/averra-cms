@@ -21,7 +21,7 @@ await run(async () => {
     // Пользователя ищем до вопроса о пароле: не заставлять вводить его зря
     const user = await users.findByEmail(email)
     if (!user) throw new CliError(`Нет пользователя ${email}`)
-    const password = await readNewPassword('CMS_USER_PASSWORD')
+    const password = await readNewPassword()
     check(NewUser.pick({ password: true }), { password }, usage)
     await users.setPassword(user.id, password)
     console.log(

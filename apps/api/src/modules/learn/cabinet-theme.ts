@@ -91,6 +91,7 @@ export async function publicLearnTheme(
     achievements: cabinetAchievements(cabinet),
     ...(cabinet.home && { home: cabinet.home }),
     ...(cabinet.tutor && { tutor: cabinet.tutor }),
+    ...(cabinet.progressImport && { progressImport: cabinet.progressImport }),
     contacts: mainPublished
       ? { phone, email, address, socials: socialLinks([...new Set(socials)]) }
       : null,

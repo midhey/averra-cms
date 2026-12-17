@@ -33,19 +33,18 @@
 Пароли и токены не передаются аргументами команд и не попадают в git, логи и чат. Пароль
 спрашивается скрытым вводом или кладётся в переменную через `read -rs`.
 
-## Шаг 0. Выпустить первую версию [человек + агент]
+## Шаг 0. Выбрать версию [агент]
 
-Релизов ещё нет: тегов в репозитории нет, образов в GHCR тоже. А `install.sh` требует
-`--version` с опубликованными образами `ghcr.io/midhey/averra-api` и `averra-web`.
+Релизы уже выпускаются: теги `vX.Y.Z` в репозитории, образы `ghcr.io/midhey/averra-api` и
+`averra-web` в GHCR публичные (`dev/releases.md`). `install.sh` требует `--version` с
+опубликованными образами — берём последнюю версию.
 
-1. Агент: убедиться, что `pnpm check` и `pnpm e2e` на `master` зелёные.
-2. **[человек]** Смёржить PR от release-please «release 0.1.0». Он создаст тег `v0.1.0`, а
-   workflow `release` соберёт образы. Как это устроено — `dev/releases.md`.
-3. **[человек]** Один раз сделать оба пакета GHCR публичными: Package settings → Change
-   visibility → Public.
-4. Агент: проверить, что образы скачиваются без входа:
+1. Узнать последнюю версию: последний тег `vX.Y.Z` (`git tag --sort=-v:refname | head -1`) или
+   страница Releases на GitHub. Дальше она — `<версия>`, без `v`.
+2. Убедиться, что `ci` на коммите этого тега зелёный.
+3. Проверить, что образы скачиваются без входа:
    ```bash
-   docker pull ghcr.io/midhey/averra-api:0.1.0
+   docker pull ghcr.io/midhey/averra-api:<версия>
    ```
 
 ## Шаг 1. База данных — решение до установки
@@ -95,9 +94,9 @@ scp deploy/install.sh deploy/averra.sh deploy/compose.yaml deploy/compose.extern
   root@<vps>:/root/averra-deploy/
 # на сервере: сначала проверка без изменений, потом установка (пароль владельца спросит скрыто)
 cd /root/averra-deploy
-sudo bash install.sh --site-domain <домен> --email <почта студии> --version 0.1.0 \
+sudo bash install.sh --site-domain <домен> --email <почта студии> --version <версия> \
   --site-name "Vallex English" --dry-run
-sudo bash install.sh --site-domain <домен> --email <почта студии> --version 0.1.0 \
+sudo bash install.sh --site-domain <домен> --email <почта студии> --version <версия> \
   --site-name "Vallex English"
 ```
 

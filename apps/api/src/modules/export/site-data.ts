@@ -58,7 +58,8 @@ site.json — все данные сайта (формат averra-site-export, �
               сведения о местном бизнесе (localBusiness), правила robots.txt (robotsRules),
               SEO справочника (learnReferenceSeo); оформление кабинета обучения
               (achievementIcons — встроенные значки, achievements — настройки и свои достижения
-              с условиями и картинками, home — вид и тексты главной));
+              с условиями и картинками, home — вид и тексты главной, progressImport — перенос
+              прогресса из файла другого приложения));
   customBlocks — свои блоки сайта: ключ (key; на странице блок с типом custom:<ключ>),
               черновик (draft) и опубликованное определение (published; null — не
               публиковали): название, описание, поля (fields), шаблон Liquid (template), CSS (css)

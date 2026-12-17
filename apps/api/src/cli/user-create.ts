@@ -33,7 +33,7 @@ await run(async () => {
       console.log(`Пользователь ${email} уже есть — ничего не меняю`)
       return
     }
-    const password = await readNewPassword('CMS_USER_PASSWORD')
+    const password = await readNewPassword()
     check(NewUser.pick({ password: true }), { password }, usage)
     const user = await users.create({ email, name, role, password })
     if (!user) throw new CliError(`Пользователь с почтой ${email} уже есть`)

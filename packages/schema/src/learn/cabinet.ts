@@ -7,9 +7,19 @@ import { LearnCabinetSettingsUpdate } from './cabinet-settings'
 import { LearnAccess, LearnKey } from './common'
 import { LearnCourseOutline, LearnLessonContent } from './course'
 import { LearnPlacementBank } from './placement'
+import { LearnProgressImport } from './progress-import'
+
+// Достижения и логотип кабинет получает готовыми, а null у переноса прогресса — только команда
+// сброса настройки
+const cabinetSettings = LearnCabinetSettingsUpdate.omit({
+  achievements: true,
+  logo: true,
+  progressImport: true,
+})
 
 export const LearnCabinetTheme = z.object({
-  ...LearnCabinetSettingsUpdate.omit({ achievements: true, logo: true }).shape,
+  ...cabinetSettings.shape,
+  progressImport: LearnProgressImport.optional(),
   achievements: z
     .array(LearnCabinetAchievement)
     .max(learnAchievements.length + learnAchievementLimits.custom)

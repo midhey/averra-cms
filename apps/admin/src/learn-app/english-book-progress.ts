@@ -1,10 +1,10 @@
 import {
-  englishBookSlugs,
   LearnDay,
   LearnKey,
   LearnLessonProgress,
   LearnLevel,
   LearnPlacementResult,
+  type LearnProgressImport,
   LearnSrsCard,
   LearnStudentState,
   learnMaxReviewInterval,
@@ -36,7 +36,13 @@ const EnglishBookFile = z.union([
   EnglishBookState,
 ])
 
-export function englishBookProgress(json: unknown): LearnStudentState | undefined {
+type EnglishBookCourses = Extract<LearnProgressImport, { format: 'englishbook' }>['courses']
+
+// Адаптер формата EnglishBook: курсы сайта для основного курса и треков IT выбирает владелец.
+export function englishBookProgress(
+  json: unknown,
+  target: EnglishBookCourses,
+): LearnStudentState | undefined {
   const file = EnglishBookFile.safeParse(json)
   if (!file.success) return undefined
   const { lessons, vocab, placement, levelsDone, ...rest } = file.data
@@ -46,10 +52,15 @@ export function englishBookProgress(json: unknown): LearnStudentState | undefine
   const certificates = Object.fromEntries(
     Object.entries(levelsDone).map(([level, day]) => [level.toLowerCase(), day]),
   )
-  if (Object.keys(main).length || placement || Object.keys(certificates).length)
-    courses[englishBookSlugs.main] = { lessons: main, certificates, placement }
-  if (Object.keys(it).length)
-    courses[englishBookSlugs.it] = { lessons: it, certificates: {}, placement: null }
+  if (target.main && (Object.keys(main).length || placement || Object.keys(certificates).length))
+    courses[target.main] = { lessons: main, certificates, placement }
+  if (target.it && Object.keys(it).length) {
+    // Владелец может положить оба курса в один: тогда уроки IT дополняют основной курс.
+    const shared = courses[target.it]
+    courses[target.it] = shared
+      ? { ...shared, lessons: { ...shared.lessons, ...it } }
+      : { lessons: it, certificates: {}, placement: null }
+  }
 
   return LearnStudentState.parse({
     ...rest,

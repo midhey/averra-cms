@@ -330,6 +330,13 @@
       "when": 1797516744025,
       "tag": "0046_learn_published_columns",
       "breakpoints": true
+    },
+    {
+      "idx": 47,
+      "version": "7",
+      "when": 1797517000000,
+      "tag": "0047_learn_progress_import",
+      "breakpoints": true
     }
   ]
 }

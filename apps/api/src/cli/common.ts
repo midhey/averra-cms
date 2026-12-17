@@ -3,7 +3,7 @@ import { type ParseArgsOptionsConfig, parseArgs } from 'node:util'
 import { setupZodMessages } from '@averra/schema'
 import { z } from 'zod'
 import { createAuth } from '../auth/auth'
-import { loadConfig, type MailConfig } from '../config'
+import { CLI_PASSWORD_ENV, cliPasswordFromEnv, loadConfig, type MailConfig } from '../config'
 import { aesGcmSecretBox } from '../crypto/aes-gcm'
 import { createDb, type Db, dbTargetOf } from '../db/client'
 import { DbLockedError, lockDb } from '../db/lock'
@@ -127,11 +127,13 @@ export async function run(main: () => Promise<void>) {
  * Пароль: из переменной окружения или скрытым вводом дважды. Ни сам пароль, ни его длина
  * не выводятся. Без терминала (ввод из файла или конвейера) спросить скрыто нельзя
  */
-export async function readNewPassword(envName: string) {
-  const fromEnv = process.env[envName]
+export async function readNewPassword() {
+  const fromEnv = cliPasswordFromEnv()
   if (fromEnv !== undefined) return fromEnv
   if (!process.stdin.isTTY) {
-    throw new CliError(`Нет терминала для скрытого ввода пароля. Передай его в ${envName}.`)
+    throw new CliError(
+      `Нет терминала для скрытого ввода пароля. Передай его в ${CLI_PASSWORD_ENV}.`,
+    )
   }
   const password = await readHidden('Пароль (не отображается): ')
   const repeat = await readHidden('Ещё раз: ')

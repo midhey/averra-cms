@@ -1,11 +1,10 @@
 import { isDeepStrictEqual } from 'node:util'
-import {
-  englishBookSlugs,
-  type LearnCourse,
-  type LearnLesson,
-  type LearnPlacementBank,
-  type LearnReferenceArticle,
-  type LearnUnit,
+import type {
+  LearnCourse,
+  LearnLesson,
+  LearnPlacementBank,
+  LearnReferenceArticle,
+  LearnUnit,
 } from '@averra/schema'
 import { and, eq, sql } from 'drizzle-orm'
 import type { Db } from '../../db/client'
@@ -196,6 +195,7 @@ async function lockImportSite(tx: Tx, siteId: string) {
 export async function importLearnReference(
   db: Db,
   siteId: string,
+  courseSlug: string,
   articles: readonly LearnReferenceArticle[],
 ) {
   return db.transaction(async (tx) => {
@@ -203,10 +203,10 @@ export async function importLearnReference(
     const [course] = await tx
       .select({ id: learnCourses.id })
       .from(learnCourses)
-      .where(courseIs(siteId, englishBookSlugs.main))
+      .where(courseIs(siteId, courseSlug))
       .for('update')
     if (!course)
-      throw new Error('На сайте нет курса «english». Сначала создайте или импортируйте курс.')
+      throw new Error(`На сайте нет курса «${courseSlug}». Сначала создайте или импортируйте курс.`)
     await importReferenceArticles(tx, siteId, course.id, articles)
     return articles.length
   })
