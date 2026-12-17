@@ -1,10 +1,10 @@
-import { ExistingPageSlug, PageContent, PageTitle, Uuid } from '@averra/schema'
+import { ExistingPageSlug, PageContent, PageRestore, PageTitle, Uuid } from '@averra/schema'
 import { Hono } from 'hono'
 import { z } from 'zod'
 import { type AuthEnv, notFound, requireSite } from '../../auth/middleware'
 import type { Db } from '../../db/client'
-import { conflict } from '../../errors'
-import { validate } from '../../validate'
+import { conflict, draftChanged } from '../../errors'
+import { optionalJsonBody, validate } from '../../validate'
 import { checkPageCustomBlocks } from '../custom-blocks/service'
 import { missingMediaIssues } from '../media/refs'
 import { mediaRepo } from '../media/repo'
@@ -12,6 +12,9 @@ import { sitesRepo } from '../sites/repo'
 import { revisionsRepo } from './repo'
 
 const PageParams = z.object({ siteId: Uuid(), slug: ExistingPageSlug })
+
+const PAGE_CHANGED =
+  'Черновик страницы изменили в другом месте (другая вкладка, коллега или токен MCP), пока он был открыт'
 const RevisionParams = PageParams.extend({ revisionId: Uuid() })
 
 /**
@@ -53,8 +56,13 @@ export function revisionsRoutes({ db }: { db: Db }) {
       '/:revisionId/restore',
       validate('param', RevisionParams),
       requireSite(db, 'page.edit'),
+      // Версия черновика, на котором открыт редактор: черновик, сохранённый за это время в другом
+      // месте, возврат не затирает. Тело можно не присылать — тогда возврат как раньше
+      optionalJsonBody,
+      validate('json', PageRestore),
       async (c) => {
         const { siteId, slug, revisionId } = c.req.valid('param')
+        const { updatedAt } = c.req.valid('json')
         const revision = await revisions.find(siteId, slug, revisionId)
         if (!revision) return c.json(await missing(siteId, slug), 404)
 
@@ -89,7 +97,10 @@ export function revisionsRoutes({ db }: { db: Db }) {
           return c.json(conflict(message, custom.issues), 409)
         }
 
-        const page = await sites.updateDraft(siteId, slug, title.data, custom.content)
+        const page = await sites.updateDraft(siteId, slug, title.data, custom.content, updatedAt)
+        if (!page && updatedAt !== undefined && (await sites.findPage(siteId, slug))) {
+          return c.json(draftChanged(PAGE_CHANGED), 409)
+        }
         if (!page) return c.json(notFound('Страница не найдена'), 404)
         return c.json(page, 200)
       },

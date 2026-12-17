@@ -317,6 +317,21 @@ describe('токен с правом на черновики (MCP)', () => {
     )
   })
 
+  it('сохранение с версией до чужой правки — 409, черновик токена цел', async () => {
+    await createAndPublish()
+    const { version } = await ok<{ version: string }>(await send('GET', '/tariffs'))
+    await ok(await send('PUT', '/tariffs', tariffs({ title: 'Правка токена' }), withGrant))
+    const stale = await send('PUT', `/tariffs?version=${version}`, tariffs({ title: 'Моя' }))
+    expect(stale.status).toBe(409)
+    expect(await stale.json()).toMatchObject({ error: { code: 'draft_changed' } })
+    const current = await ok<{ draft: { title: string }; version: string }>(
+      await send('GET', '/tariffs'),
+    )
+    expect(current.draft.title).toBe('Правка токена')
+    const mine = await send('PUT', `/tariffs?version=${current.version}`, tariffs({ title: 'Моя' }))
+    expect(mine.status).toBe(200)
+  })
+
   it('владелец публикует только тот черновик, что видел: правка токена после — 409', async () => {
     await createAndPublish()
     const seen = (await ok<{ draft: unknown }>(await send('GET', '/tariffs'))).draft

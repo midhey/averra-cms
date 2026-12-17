@@ -1,7 +1,7 @@
 import type { LearnCabinetAccess } from '@averra/schema'
 import { useQuery } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { Disclosure } from '../ui/Disclosure'
 import { Icon } from '../ui/Icon'
 import { Skeleton, SkeletonBar } from '../ui/Skeleton'
@@ -57,6 +57,7 @@ export function ProfilePage() {
   const [confirm, setConfirm] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const deleteToggle = useRef<HTMLButtonElement>(null)
 
   if (!studentId)
     return (
@@ -67,6 +68,7 @@ export function ProfilePage() {
     )
 
   async function perform(action: 'export' | 'logout' | 'delete', id: string) {
+    if (busy) return
     setBusy(true)
     setError('')
     try {
@@ -148,7 +150,8 @@ export function ProfilePage() {
       <button
         className={`${styles.button} ${styles.profileLogout}`}
         type="button"
-        disabled={busy}
+        aria-disabled={busy || undefined}
+        aria-busy={busy || undefined}
         onClick={() => void perform('logout', studentId)}
       >
         Выйти
@@ -179,12 +182,15 @@ export function ProfilePage() {
             их нельзя.
           </p>
           <button
+            ref={deleteToggle}
             className={`${styles.linkButton} ${styles.dangerAction}`}
             type="button"
-            disabled={busy}
+            aria-disabled={busy || undefined}
             aria-describedby="learn-delete-warning"
             aria-expanded={confirm}
-            onClick={() => setConfirm(!confirm)}
+            onClick={() => {
+              if (!busy) setConfirm(!confirm)
+            }}
           >
             Удалить аккаунт…
           </button>
@@ -193,7 +199,8 @@ export function ProfilePage() {
               <button
                 className={`${styles.button} ${styles.dangerAction}`}
                 type="button"
-                disabled={busy}
+                aria-disabled={busy || undefined}
+                aria-busy={busy || undefined}
                 onClick={() => void perform('delete', studentId)}
               >
                 Да, удалить аккаунт
@@ -201,8 +208,13 @@ export function ProfilePage() {
               <button
                 className={styles.button}
                 type="button"
-                disabled={busy}
-                onClick={() => setConfirm(false)}
+                aria-disabled={busy || undefined}
+                onClick={() => {
+                  if (busy) return
+                  // «Отмена» уходит вместе со строкой: фокус — на кнопку, которая её открыла
+                  setConfirm(false)
+                  deleteToggle.current?.focus()
+                }}
               >
                 Отмена
               </button>

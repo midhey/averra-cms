@@ -1,4 +1,5 @@
 import {
+  draftVersion,
   type LearnAccess,
   type LearnCourseOutline,
   type LearnLessonAccess,
@@ -67,6 +68,19 @@ export function draftLessonAccess({
 }) {
   return draftAccess === 'inherit' ? null : (draftAccess ?? access)
 }
+
+/**
+ * Версия черновика юнита (draft-version.ts): содержание и доступ из черновика — их вместе пишет
+ * сохранение юнита. Сверка — под замком курса (authoring-repo.ts)
+ */
+export const unitDraftVersion = (unit: {
+  draft: unknown
+  access: LearnAccess
+  draftAccess: LearnAccess | null
+}) => draftVersion([unit.draft, unit.draftAccess ?? unit.access])
+
+/** Версия черновика банка теста уровня: строки банка ещё нет — версия «пусто» */
+export const placementDraftVersion = (draft: unknown) => draftVersion(draft ?? null)
 
 const unitRevisionSummary = {
   id: learnUnitRevisions.id,
@@ -341,6 +355,7 @@ export function learnRepo(db: Db) {
         placementHasChanges,
         units: units.map((unit) => ({
           ...unit,
+          version: unitDraftVersion(unit),
           lessons: (lessons.get(unit.id) ?? []).map((lesson) => ({
             ...lesson,
             effectiveAccess: learnLessonAccess(unit.access, lesson.access),

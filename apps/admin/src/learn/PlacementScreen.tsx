@@ -54,6 +54,14 @@ export function PlacementScreen({ slug }: { slug: string }) {
   const { data: course } = useSuspenseQuery(courseQuery(siteId, slug))
   const { data: bank } = useSuspenseQuery(placementQuery(siteId, slug))
   const [edits, setEdits] = useState<Question[]>()
+  // Версия банка, от которого пошли правки (draft-version.ts): сохранение не затрёт банк, который
+  // за это время сохранил агент или коллега (409). Банка ещё нет — версии нет: сохранение создаст
+  // его
+  const [editVersion, setEditVersion] = useState<string>()
+  const edit = (next: Question[]) => {
+    if (edits === undefined) setEditVersion(bank?.version)
+    setEdits(next)
+  }
   const [selected, setSelected] = useState<string>()
   const [filters, setFilters] = useState(noFilters)
   const [showErrors, setShowErrors] = useState(false)
@@ -104,7 +112,7 @@ export function PlacementScreen({ slug }: { slug: string }) {
   function add() {
     const id = `question-${crypto.randomUUID()}`
     const next = { id, level: 'A1', skill: 'grammar', prompt: '', options: ['', '', ''], answer: 0 }
-    setEdits([...questions, next])
+    edit([...questions, next])
     openQuestion(id)
     setFilters(noFilters)
     setShowErrors(false)
@@ -117,7 +125,7 @@ export function PlacementScreen({ slug }: { slug: string }) {
     if (value.skill !== 'listening') delete next.audio
     // Правка темы или текста не должна переключать редактор, если вопрос вышел из фильтра.
     setSelected(question.id)
-    setEdits(questions.toSpliced(position, 1, next))
+    edit(questions.toSpliced(position, 1, next))
     write.reset()
   }
 
@@ -129,12 +137,17 @@ export function PlacementScreen({ slug }: { slug: string }) {
       if (invalid) openQuestion(invalid.id)
       return
     }
-    write.mutate(() => courseApi.placement.$put({ param: { siteId, slug }, json: parsed.data }), {
-      onSuccess: () => {
-        setEdits(undefined)
-        setShowErrors(false)
+    const query = { version: editVersion ?? bank?.version }
+    write.mutate(
+      () => courseApi.placement.$put({ param: { siteId, slug }, query, json: parsed.data }),
+      {
+        onSuccess: () => {
+          setEdits(undefined)
+          setEditVersion(undefined)
+          setShowErrors(false)
+        },
       },
-    })
+    )
   }
 
   const manage = canManageCourses(site.access)
@@ -303,7 +316,7 @@ export function PlacementScreen({ slug }: { slug: string }) {
                   <Button
                     icon="trash"
                     onClick={() => {
-                      setEdits(questions.toSpliced(position, 1))
+                      edit(questions.toSpliced(position, 1))
                       setSelected(undefined)
                       write.reset()
                     }}

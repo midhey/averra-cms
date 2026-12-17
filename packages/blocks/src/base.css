@@ -116,6 +116,21 @@ html[data-sticky-header="double"] {
   }
 }
 
+/* Низкое окно: шапка не липнет (SiteHeader.module.css), и отступ под неё не нужен. Селекторы —
+   те же, что выше, чтобы перебить их при любой раскладке */
+@media (max-height: 30rem) {
+  html[data-sticky-header],
+  html[data-sticky-header="center"],
+  html[data-sticky-header="double"],
+  html[data-sticky-header][data-sticky-header-row],
+  html[data-sticky-header="double"][data-sticky-header-row],
+  html[data-sticky-header][data-sticky-header-menu-row],
+  html[data-sticky-header="center"][data-sticky-header-menu-row],
+  html[data-sticky-header="double"][data-sticky-header-menu-row] {
+    scroll-padding-top: 0;
+  }
+}
+
 /* Картинка своего блока не шире блока, даже если CSS блока о ней молчит: фильтр image ставит
    width и height файла (например 960), и без этого правила телефон получил бы прокрутку. CSS
    блока может задать размер сам — его селектор сильнее */

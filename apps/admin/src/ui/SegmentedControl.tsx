@@ -26,6 +26,11 @@ type SegmentedControlProps<T extends string> = {
    */
   appearance?: 'segments' | 'cards' | 'list' | 'chips' | 'icons'
   disabled?: boolean
+  /**
+   * Выбор сохраняется: группа остаётся доступной и в фокусе (disabled его бы сбросил), но новый
+   * выбор не принимается, а диктор слышит «занято»
+   */
+  busy?: boolean
   /** Карточки растягиваются на всю ширину: вариантов мало, подписи длинные (вид cookie) */
   fill?: boolean
   /**
@@ -59,6 +64,7 @@ export function SegmentedControl<T extends string>({
   onChange,
   appearance = 'segments',
   disabled,
+  busy,
   fill,
   wrap,
   columns,
@@ -79,6 +85,7 @@ export function SegmentedControl<T extends string>({
         columns === 2 && styles.columns2,
       )}
       disabled={disabled}
+      aria-busy={busy || undefined}
       aria-describedby={describedBy}
     >
       <legend className={cx(styles.legend, hideLegend && 'visually-hidden')}>{legend}</legend>
@@ -94,7 +101,9 @@ export function SegmentedControl<T extends string>({
               name={name}
               value={option.value}
               checked={option.value === value}
-              onChange={() => onChange(option.value)}
+              onChange={() => {
+                if (!busy) onChange(option.value)
+              }}
               className={styles.input}
             />
             {option.thumbnail && (

@@ -180,8 +180,10 @@ function modal(root: HTMLElement, dialog: DialogElement, options: ModalOptions):
       dialog.removeAttribute('aria-modal')
       onToggle(false)
       if (!root.querySelector('dialog[open]')) root.removeAttribute('data-modal-open')
-      // Кнопка, которая открыла окно, могла пропасть (уведомление скрыто) — тогда фокус на body
+      // Кнопка, которая открыла окно, могла пропасть (уведомление скрыто) — тогда фокус на
+      // содержимое страницы, а не на body
       if (opener?.isConnected && !opener.closest('[hidden]')) opener.focus()
+      else if (layers.length === 0) focusPageContent(doc)
       opener = null
     },
   }
@@ -208,6 +210,43 @@ function forgetStorage(win: Window) {
  */
 const insideCustomBlock = (element: Element) => element.closest('[data-custom-block-root]') !== null
 
+/**
+ * Уведомление ушло, а фокус был в нём (или окно закрылось и вернуть фокус некуда): без этого
+ * фокус упал бы на body, и человек с клавиатуры потерял бы место. Фокус — на содержимое страницы
+ * (main, tabindex="-1"), без прокрутки: следующий Tab ведёт по странице с её начала
+ */
+function focusPageContent(doc: Document) {
+  const main = doc.querySelector<HTMLElement>('main')
+  if (!main) return
+  if (!main.hasAttribute('tabindex')) main.setAttribute('tabindex', '-1')
+  main.focus({ preventScroll: true })
+}
+
+/**
+ * Плашка и карточка лежат поверх низа страницы: элемент, на который перешёл фокус, оказался бы
+ * под ними, а браузер счёл бы его видимым и не прокрутил. Пока они видны, у документа отступ
+ * прокрутки снизу — их высота (scroll-padding-bottom), и фокус останавливается над ними
+ */
+function reserveNoticeSpace(doc: Document, notice: HTMLElement) {
+  const html = doc.documentElement
+  const update = () => {
+    if (notice.hidden) html.style.removeProperty('scroll-padding-bottom')
+    else html.style.setProperty('scroll-padding-bottom', `${notice.offsetHeight}px`)
+  }
+  const ResizeWatcher = doc.defaultView?.ResizeObserver
+  const observer = ResizeWatcher ? new ResizeWatcher(update) : null
+  return {
+    show() {
+      update()
+      observer?.observe(notice)
+    },
+    hide() {
+      observer?.disconnect()
+      update()
+    },
+  }
+}
+
 /** Запустить уведомление на странице. Нет разметки — ничего не делает */
 export function startCookieConsent(doc: Document = document) {
   // Не первый в документе, а вне своих блоков: шаблон блока стоит раньше настоящего уведомления
@@ -225,6 +264,7 @@ export function startCookieConsent(doc: Document = document) {
 
   // Корень без JS скрыт целиком: уведомление показывает только скрипт
   root.hidden = false
+  const space = reserveNoticeSpace(doc, notice)
   let lastFocus: Element | null = null
   // Вид «окно по центру» — <dialog>. По тегу, а не instanceof: в iOS до 15.4 HTMLDialogElement нет
   const layers: DialogElement[] = []
@@ -259,11 +299,22 @@ export function startCookieConsent(doc: Document = document) {
     },
     showNotice: () => {
       if (noticeModal) noticeModal.open(doc.activeElement)
-      else notice.hidden = false
+      else {
+        notice.hidden = false
+        space.show()
+      }
     },
     hideNotice: () => {
+      const hadFocus = notice.contains(doc.activeElement)
       if (noticeModal) noticeModal.close()
-      else notice.hidden = true
+      else {
+        notice.hidden = true
+        space.hide()
+      }
+      const active = doc.activeElement
+      if (hadFocus && (!active || active === doc.body || notice.contains(active))) {
+        focusPageContent(doc)
+      }
     },
     openSettings: (analytics) => {
       if (!settingsModal || !analyticsSwitch) return

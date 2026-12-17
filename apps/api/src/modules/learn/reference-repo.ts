@@ -1,4 +1,8 @@
-import type { LearnReferenceArticle, LearnReferenceContent } from '@averra/schema'
+import {
+  draftVersion,
+  type LearnReferenceArticle,
+  type LearnReferenceContent,
+} from '@averra/schema'
 import { and, asc, eq, inArray, isNotNull, or, type SQL, sql } from 'drizzle-orm'
 import type { Db } from '../../db/client'
 import { learnReferenceArticles as articles, learnCourses, learnPlacement } from '../../db/schema'
@@ -191,12 +195,13 @@ export function learnReferenceRepo(db: Db) {
       )
     },
 
+    /** Статья для редактора и MCP: черновик, опубликованное и версия черновика */
     async adminArticle(siteId: string, slug: string, key: string) {
       const [row] = await db
         .select({ key: articles.key, draft: articles.draft, published: articles.published })
         .from(articles)
         .where(inCourse(siteId, slug, key))
-      return row
+      return row && { ...row, version: draftVersion(row.draft) }
     },
 
     async createDraft(siteId: string, slug: string, key: string, draft: LearnReferenceContent) {
@@ -210,29 +215,67 @@ export function learnReferenceRepo(db: Db) {
       return row ? 'created' : 'taken'
     },
 
-    async saveDraft(siteId: string, slug: string, key: string, draft: LearnReferenceContent) {
-      const [row] = await db
-        .update(articles)
-        .set({ draft, updatedAt: sql`now()` })
-        .where(inCourse(siteId, slug, key))
-        .returning({ key: articles.key })
-      return row
+    /**
+     * version — версия черновика, от которой шли правки: другая — 'changed', ничего не записано.
+     * Строка статьи заблокирована между сверкой и записью
+     */
+    saveDraft(
+      siteId: string,
+      slug: string,
+      key: string,
+      draft: LearnReferenceContent,
+      version?: string,
+    ) {
+      return db.transaction(async (tx) => {
+        const [current] = await tx
+          .select({ draft: articles.draft })
+          .from(articles)
+          .where(inCourse(siteId, slug, key))
+          .for('update')
+        if (!current) return undefined
+        if (version !== undefined && draftVersion(current.draft) !== version) {
+          return 'changed' as const
+        }
+        const [row] = await tx
+          .update(articles)
+          .set({ draft, updatedAt: sql`now()` })
+          .where(inCourse(siteId, slug, key))
+          .returning({ key: articles.key, draft: articles.draft })
+        return row && { key: row.key, version: draftVersion(row.draft) }
+      })
     },
 
-    async setPublished(siteId: string, slug: string, key: string, publish: boolean) {
-      const [row] = await db
-        .update(articles)
-        .set({
-          ...(publish ? publishedSnapshot(articles.draft) : { published: null, publishedAt: null }),
-          updatedAt: changedAt(
-            publish
-              ? sql`${articles.published} is distinct from ${articles.draft}`
-              : sql`${articles.published} is not null`,
-          ),
-        })
-        .where(inCourse(siteId, slug, key))
-        .returning({ key: articles.key })
-      return row
+    /**
+     * Публикация или снятие с сайта. version — версия черновика, который видел человек: другая при
+     * публикации — 'changed', на сайт ничего не уходит. Без неё публикуется черновик из базы
+     */
+    setPublished(siteId: string, slug: string, key: string, publish: boolean, version?: string) {
+      return db.transaction(async (tx) => {
+        const [current] = await tx
+          .select({ draft: articles.draft })
+          .from(articles)
+          .where(inCourse(siteId, slug, key))
+          .for('update')
+        if (!current) return undefined
+        if (publish && version !== undefined && draftVersion(current.draft) !== version) {
+          return 'changed' as const
+        }
+        const [row] = await tx
+          .update(articles)
+          .set({
+            ...(publish
+              ? publishedSnapshot(articles.draft)
+              : { published: null, publishedAt: null }),
+            updatedAt: changedAt(
+              publish
+                ? sql`${articles.published} is distinct from ${articles.draft}`
+                : sql`${articles.published} is not null`,
+            ),
+          })
+          .where(inCourse(siteId, slug, key))
+          .returning({ key: articles.key })
+        return row
+      })
     },
   }
 }

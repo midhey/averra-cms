@@ -8,12 +8,13 @@ import {
   type MenuItem,
   opensNewTab,
 } from '@averra/schema'
-import { useId, useMemo } from 'react'
+import { useId, useMemo, useRef } from 'react'
 import type { FieldErrors } from '../forms/field-errors'
 import { useItemKeys } from '../forms/item-keys'
 import { Button, IconButton } from '../ui/Button'
 import { cx } from '../ui/cx'
 import { Select, TextInput } from '../ui/Field'
+import { focusAfterRemoval, neighbourTargets } from '../ui/focus-after-removal'
 import { DragHandle, SortableList, useSortableItem } from '../ui/SortableList'
 import { Switch } from '../ui/Switch'
 import { moveItem } from '../ui/sortable'
@@ -174,6 +175,7 @@ export function MenuEditor({
   const headingId = useId()
   const limitId = useId()
   const full = items.length >= HEADER_MENU_MAX
+  const addButton = useRef<HTMLButtonElement>(null)
   const entries = useMemo(
     () =>
       items.map((item, index) => ({
@@ -188,9 +190,12 @@ export function MenuEditor({
     onChange(moveItem(items, from, to))
   }
   const update = (index: number, item: MenuItem) => onChange(items.with(index, item))
-  const remove = (index: number) => {
+  const remove = (index: number, row: Element | null) => {
+    // Кнопка уходит вместе с пунктом: фокус — на «Удалить» соседнего пункта или на «Пункт меню»
+    const targets = [...neighbourTargets(row, '[data-remove-item]'), addButton.current]
     keys.remove(index)
     onChange(items.toSpliced(index, 1))
+    focusAfterRemoval(targets)
   }
 
   return (
@@ -224,7 +229,7 @@ export function MenuEditor({
               disabled={disabled}
               onMove={move}
               onChange={(next) => update(index, next)}
-              onRemove={() => remove(index)}
+              onRemove={(row) => remove(index, row)}
             />
           ))}
         </ol>
@@ -232,6 +237,7 @@ export function MenuEditor({
       {!disabled && (
         // На пределе — aria-disabled: кнопка остаётся в порядке Tab, и диктор прочитает почему
         <Button
+          ref={addButton}
           icon="plus"
           className={styles.add}
           aria-disabled={full ? true : undefined}
@@ -264,7 +270,8 @@ type MenuRowProps = {
   disabled: boolean | undefined
   onMove: (from: number, to: number) => void
   onChange: (item: MenuItem) => void
-  onRemove: () => void
+  /** `li` пункта: от него ищется сосед, на которого перейдёт фокус */
+  onRemove: (row: Element | null) => void
 }
 
 function MenuRow({
@@ -345,7 +352,8 @@ function MenuRow({
             label={`Удалить пункт «${name}»`}
             icon="trash"
             size="small"
-            onClick={onRemove}
+            data-remove-item=""
+            onClick={(event) => onRemove(event.currentTarget.closest('li'))}
           />
         </span>
       )}

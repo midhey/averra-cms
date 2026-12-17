@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { CustomFieldDef, customBlockProps } from '@averra/schema'
-import { cleanup, render, screen, within } from '@testing-library/react'
+import { cleanup, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useState } from 'react'
 import { afterEach, describe, expect, it } from 'vitest'
@@ -252,6 +252,45 @@ describe('SchemaForm', () => {
       within(cards()[0] as HTMLElement).getByRole('button', { name: 'Удалить пункт' }),
     )
     expect(formValue().items.map((item: { title: string }) => item.title)).toEqual(['Смета', ''])
+  })
+
+  it('удалили пункт — фокус на соседний, в пустом списке — на «Добавить пункт»', async () => {
+    const user = userEvent.setup()
+    render(
+      <BlockForm
+        type="features"
+        initial={{ items: [{ title: 'Смета' }, { title: 'Гарантия' }] }}
+        errors={{ items: 'Добавьте хотя бы три пункта' }}
+      />,
+    )
+    const items = screen.getByRole('group', { name: 'Пункты' })
+    // Ошибка всего списка связана с группой: диктор прочитает её вместе с подписью
+    const describedBy = items.getAttribute('aria-describedby') ?? ''
+    expect(document.getElementById(describedBy)?.textContent).toBe('Добавьте хотя бы три пункта')
+    const cards = () => within(items).getAllByRole('listitem')
+    await user.click(
+      within(cards()[0] as HTMLElement).getByRole('button', { name: 'Удалить пункт' }),
+    )
+    const left = within(cards()[0] as HTMLElement).getByRole('button', { name: 'Удалить пункт' })
+    await waitFor(() => expect(document.activeElement).toBe(left))
+    // Последний обязательный пункт не удалить, но кнопка остаётся в фокусе
+    expect(left.getAttribute('aria-disabled')).toBe('true')
+    await user.click(left)
+    expect(cards()).toHaveLength(1)
+  })
+
+  it('удалили последний пункт — фокус на «Добавить пункт»', async () => {
+    const user = userEvent.setup()
+    render(
+      <BlockForm
+        type="pricing"
+        initial={{ plans: [{ name: 'Базовый', price: '1 ₽', features: ['Обои'] }] }}
+      />,
+    )
+    const features = screen.getByRole('group', { name: 'Что входит' })
+    await user.click(within(features).getByRole('button', { name: 'Удалить пункт' }))
+    const add = within(features).getByRole('button', { name: 'Добавить пункт' })
+    await waitFor(() => expect(document.activeElement).toBe(add))
   })
 
   it('пункты-строки внутри пункта — карточки с одним полем: «Что входит» у тарифа', async () => {

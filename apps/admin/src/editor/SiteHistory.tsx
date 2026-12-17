@@ -17,11 +17,24 @@ type Props = {
   canRestore: boolean
   unsaved: boolean
   busy: boolean
+  /**
+   * Версия черновика, на котором открыт экран (draft-version.ts): возврат не затрёт черновик,
+   * сохранённый за это время в другом месте. Функция — версия берётся в момент нажатия
+   */
+  version?: () => string | undefined
   onRestored: () => Promise<void>
 }
 
 /** История общих настроек: тот же возврат в черновик, что у страниц, без предпросмотра версии */
-export function SiteHistory({ siteId, entity, canRestore, unsaved, busy, onRestored }: Props) {
+export function SiteHistory({
+  siteId,
+  entity,
+  canRestore,
+  unsaved,
+  busy,
+  version,
+  onRestored,
+}: Props) {
   const id = useId()
   const [open, setOpen] = useState(false)
   const [selectedId, setSelectedId] = useState<string | null>(null)
@@ -34,6 +47,7 @@ export function SiteHistory({ siteId, entity, canRestore, unsaved, busy, onResto
       if (!selected) return
       const res = await api.sites[':siteId'][entity].revisions[':revisionId'].restore.$post({
         param: { siteId, revisionId: selected.id },
+        query: { version: version?.() },
       })
       if (!res.ok) throw await apiRequestError(res)
       await onRestored()

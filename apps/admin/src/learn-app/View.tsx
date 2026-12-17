@@ -42,6 +42,7 @@ export function CabinetUpdate() {
   const [busy, setBusy] = useState(false)
   const [failed, setFailed] = useState(false)
   function update() {
+    if (busy) return
     setBusy(true)
     setFailed(false)
     void refreshLearnCabinet().catch(() => {
@@ -57,7 +58,13 @@ export function CabinetUpdate() {
           ? 'Проверь подключение к интернету и попробуй обновить кабинет ещё раз.'
           : 'Обнови кабинет, чтобы загрузить версию, которая работает с сервером.'}
       </p>
-      <button className={styles.button} type="button" onClick={update} disabled={busy}>
+      <button
+        className={styles.button}
+        type="button"
+        onClick={update}
+        aria-disabled={busy || undefined}
+        aria-busy={busy || undefined}
+      >
         Обновить кабинет
       </button>
     </section>

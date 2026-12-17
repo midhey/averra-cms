@@ -58,8 +58,11 @@ function pageOf(sites: Sites, siteId: string, slug: string) {
       if (res.status !== 200) throw new Error(`Ожидали 200, пришёл ${res.status}`)
       return (await res.json()).content
     },
-    restore: (revisionId: string) =>
-      revisions[':revisionId'].restore.$post({ param: { ...param, revisionId } }),
+    restore: (revisionId: string, updatedAt?: string) =>
+      revisions[':revisionId'].restore.$post({
+        param: { ...param, revisionId },
+        json: { updatedAt },
+      }),
   }
 }
 
@@ -137,7 +140,16 @@ describe('публикация пишет историю', () => {
       content: { blocks: [{ id: 'hero', type: 'hero', props: { title: 'Первая' } }] },
     })
 
-    const restored = await page.restore(first.id)
+    // Редактор открыт на черновике, который с тех пор сохранили в другом месте: возврат не затирает
+    // его (409), а с версией свежего черновика проходит
+    const opened = (await page.get()).updatedAt
+    expect((await page.save('Правка коллеги')).status).toBe(200)
+    const outdated = await page.restore(first.id, opened)
+    expect(outdated.status).toBe(409)
+    expect(await outdated.json()).toMatchObject({ error: { code: 'draft_changed' } })
+    expect((await page.get()).title).toBe('Правка коллеги')
+
+    const restored = await page.restore(first.id, (await page.get()).updatedAt)
     expect(restored.status).toBe(200)
     expect(await restored.json()).toMatchObject({
       title: 'Первая',

@@ -6,13 +6,17 @@ import { z } from 'zod'
 import { type AuthEnv, notFound, requireSite } from '../../auth/middleware'
 import type { Db } from '../../db/client'
 import { media } from '../../db/schema'
+import { draftChanged } from '../../errors'
 import { errorForLog } from '../../log-error'
 import type { SitePublisher } from '../../publish/queue'
-import { validate, validationError } from '../../validate'
+import { draftVersionQuery, validate, validationError } from '../../validate'
 import { siteRevisionsRoutes } from '../site-revisions/routes'
 import { themeRepo } from './repo'
 
 const SiteParams = z.object({ siteId: Uuid() })
+
+const THEME_CHANGED =
+  'Черновик темы изменили в другом месте (другая вкладка, коллега или токен MCP), пока он был открыт'
 
 type Issue = { path: string; message: string }
 
@@ -80,10 +84,13 @@ export function themeRoutes({ db, publisher, log }: ThemeDeps) {
   const repo = themeRepo(db)
   const site = (permission: Parameters<typeof requireSite>[1]) => requireSite(db, permission)
 
-  const saveDraft = async (c: Context<AuthEnv>, siteId: string, theme: Theme) => {
+  // version — версия черновика, от которой шли правки (draft-version.ts): другая — 409, черновик
+  // не меняется. Так же сверяет и возврат из истории
+  const saveDraft = async (c: Context<AuthEnv>, siteId: string, theme: Theme, version?: string) => {
     const issues = await themeIssues(db, siteId, theme)
     if (issues.length > 0) return c.json(validationError(issues), 400)
-    const view = await repo.saveDraft(siteId, theme)
+    const view = await repo.saveDraft(siteId, theme, version)
+    if (view === 'changed') return c.json(draftChanged(THEME_CHANGED), 409)
     if (!view) return c.json(notFound('Сайт не найден'), 404)
     return c.json(view, 200)
   }
@@ -106,39 +113,50 @@ export function themeRoutes({ db, publisher, log }: ThemeDeps) {
         '/',
         validate('param', SiteParams),
         site('theme.draft'),
+        draftVersionQuery,
         validate('json', ThemeInput),
         async (c) => {
-          return saveDraft(c, c.req.valid('param').siteId, c.req.valid('json'))
+          const { version } = c.req.valid('query')
+          return saveDraft(c, c.req.valid('param').siteId, c.req.valid('json'), version)
         },
       )
 
       // Публикация: черновик ещё раз проходит проверку — тема сайта до редактора тем могла быть
       // с плохим контрастом, и опубликовать её как есть, не поправив, нельзя
-      .post('/publish', validate('param', SiteParams), site('theme.edit'), async (c) => {
-        const { siteId } = c.req.valid('param')
-        // Фон-картинку из медиатеки не удалить, пока она в теме («где используется»), а CSS окон
-        // проверен при сохранении черновика: здесь — схема ещё раз
-        const result = await repo.publish(
-          siteId,
-          (draft) =>
-            ThemeInput.safeParse(draft).error?.issues.map((issue) => ({
-              path: issue.path.map(String).join('.'),
-              message: issue.message,
-            })),
-          c.var.actor,
-        )
-        if (!result) return c.json(notFound('Сайт не найден'), 404)
-        if (result.problem) return c.json(validationError(result.problem), 400)
-        // Как публикация страницы: сбой постановки в очередь не отменяет публикацию, а
-        // «Собрать заново» в настройках сайта поставит сборку ещё раз
-        try {
-          await publisher?.request(siteId)
-        } catch (error) {
-          log(
-            `Сайт ${siteId}: не удалось поставить сборку в очередь — ${String(errorForLog(error))}`,
+      // ?version= — версия черновика, который видел человек: без неё публикуется черновик из базы
+      .post(
+        '/publish',
+        validate('param', SiteParams),
+        site('theme.edit'),
+        draftVersionQuery,
+        async (c) => {
+          const { siteId } = c.req.valid('param')
+          // Фон-картинку из медиатеки не удалить, пока она в теме («где используется»), а CSS окон
+          // проверен при сохранении черновика: здесь — схема ещё раз
+          const result = await repo.publish(
+            siteId,
+            (draft) =>
+              ThemeInput.safeParse(draft).error?.issues.map((issue) => ({
+                path: issue.path.map(String).join('.'),
+                message: issue.message,
+              })),
+            c.var.actor,
+            c.req.valid('query').version,
           )
-        }
-        return c.json(result.view, 200)
-      })
+          if (!result) return c.json(notFound('Сайт не найден'), 404)
+          if (result.changed) return c.json(draftChanged(THEME_CHANGED), 409)
+          if (result.problem) return c.json(validationError(result.problem), 400)
+          // Как публикация страницы: сбой постановки в очередь не отменяет публикацию, а
+          // «Собрать заново» в настройках сайта поставит сборку ещё раз
+          try {
+            await publisher?.request(siteId)
+          } catch (error) {
+            log(
+              `Сайт ${siteId}: не удалось поставить сборку в очередь — ${String(errorForLog(error))}`,
+            )
+          }
+          return c.json(result.view, 200)
+        },
+      )
   )
 }

@@ -5,13 +5,17 @@ import type { Permission } from '../../auth/access'
 import { type AuthEnv, notFound, requireSite } from '../../auth/middleware'
 import type { Db } from '../../db/client'
 import { conflict } from '../../errors'
-import { validate } from '../../validate'
+import { draftVersionQuery, validate } from '../../validate'
 import { type SiteRevisionEntity, siteRevisionsRepo } from './repo'
 
 const SiteParams = z.object({ siteId: Uuid() })
 const RevisionParams = SiteParams.extend({ revisionId: Uuid() })
 
-/** Возврат проходит те же проверки, что сохранение черновика; публикацию решает человек */
+/**
+ * Возврат проходит те же проверки, что сохранение черновика; публикацию решает человек. ?version=
+ * — версия черновика, на котором открыт экран: черновик, сохранённый за это время в другом месте,
+ * возврат не затирает (409, как у сохранения)
+ */
 export function siteRevisionsRoutes<T>({
   db,
   entity,
@@ -21,7 +25,12 @@ export function siteRevisionsRoutes<T>({
   db: Db
   entity: SiteRevisionEntity
   schema: z.ZodType<T>
-  restore: (c: Context<AuthEnv>, siteId: string, content: T) => Promise<Response>
+  restore: (
+    c: Context<AuthEnv>,
+    siteId: string,
+    content: T,
+    version?: string,
+  ) => Promise<Response>
 }) {
   const repo = siteRevisionsRepo(db, entity)
   const read: Permission = entity === 'script' ? 'blocks.draft' : 'site.read'
@@ -35,6 +44,7 @@ export function siteRevisionsRoutes<T>({
       '/:revisionId/restore',
       validate('param', RevisionParams),
       requireSite(db, edit),
+      draftVersionQuery,
       async (c) => {
         const { siteId, revisionId } = c.req.valid('param')
         const revision = await repo.find(siteId, revisionId)
@@ -52,7 +62,7 @@ export function siteRevisionsRoutes<T>({
             409,
           )
         }
-        return restore(c, siteId, parsed.data)
+        return restore(c, siteId, parsed.data, c.req.valid('query').version)
       },
     )
 }

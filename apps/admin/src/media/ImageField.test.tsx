@@ -39,6 +39,13 @@ const photoSchema: JsonSchema = {
   'x-widget': 'image',
   properties: { mediaId: { type: 'string' }, alt: { type: 'string', title: 'Описание' } },
 }
+const decorativeSchema: JsonSchema = {
+  ...photoSchema,
+  properties: {
+    ...photoSchema.properties,
+    decorative: { type: 'boolean', title: 'Декоративная картинка' },
+  },
+}
 const logoSchema: JsonSchema = {
   type: 'object',
   'x-widget': 'image',
@@ -81,8 +88,25 @@ describe('ImageField', () => {
     await user.click(screen.getByRole('button', { name: 'Заменить' }))
     const dialog = screen.getByRole('dialog')
     expect(within(dialog).queryByText('stroyka.svg')).toBeNull()
-    await user.click(within(dialog).getByRole('button', { name: /^Выбрать «kuhnya.jpg»/ }))
+    // Выбранная сейчас картинка названа так же, как подписана кнопка: «Выбрана»
+    await user.click(within(dialog).getByRole('button', { name: /^Выбрана «kuhnya.jpg»/ }))
     expect(onChange).toHaveBeenCalledWith(['logo'], { mediaId: photoId, alt: 'Кухня' })
+  })
+
+  it('декоративная картинка: флажок прячет описание и снимается без следа в значении', async () => {
+    const user = userEvent.setup()
+    const { onChange } = field(decorativeSchema, { mediaId: photoId, alt: 'Кухня' })
+    await user.click(screen.getByRole('checkbox', { name: 'Декоративная картинка' }))
+    expect(onChange).toHaveBeenLastCalledWith(['logo'], {
+      mediaId: photoId,
+      alt: 'Кухня',
+      decorative: true,
+    })
+    cleanup()
+    const again = field(decorativeSchema, { mediaId: photoId, alt: '', decorative: true })
+    expect(screen.queryByLabelText(/Описание/)).toBeNull()
+    await user.click(screen.getByRole('checkbox', { name: 'Декоративная картинка' }))
+    expect(again.onChange).toHaveBeenLastCalledWith(['logo'], { mediaId: photoId, alt: '' })
   })
 
   it('логотип: без alt, SVG можно выбрать, значение — только mediaId', async () => {

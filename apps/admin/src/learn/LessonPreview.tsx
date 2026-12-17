@@ -43,6 +43,7 @@ export function LessonPreview({ lesson, study, theme = defaultTheme, editing }: 
     ((block, player, number) => {
       const selected = editing.selected === block.id
       const title = number === undefined ? lessonBlockTitle(block.type) : `Упражнение ${number}`
+      const caption = selected ? `${title} · редактируется` : title
       return (
         // biome-ignore lint/a11y/useKeyWithClickEvents: Тот же выбор доступен кнопкой в обёртке, поля плеера остаются интерактивными.
         // biome-ignore lint/a11y/noStaticElementInteractions: Клик по содержимому тоже открывает поля блока.
@@ -60,14 +61,15 @@ export function LessonPreview({ lesson, study, theme = defaultTheme, editing }: 
             variant="quiet"
             icon="edit"
             className={editorStyles.previewSelect}
-            aria-label={`Выбрать в предпросмотре: ${title}`}
+            // Имя содержит видимую подпись целиком: голосовой ввод находит кнопку по ней
+            aria-label={`Выбрать в предпросмотре: ${caption}`}
             aria-current={selected ? 'true' : undefined}
             onClick={(event) => {
               event.stopPropagation()
               editing.onSelect(block.id, true)
             }}
           >
-            {selected ? `${title} · редактируется` : title}
+            {caption}
           </Button>
           <div key={block.type === 'exercise' ? stableJson(block.props) : block.id}>{player}</div>
         </div>

@@ -127,3 +127,55 @@ it('не затирает правку, набранную, пока шло со
   // Вторая правка ещё не сохранена: кнопка снова доступна
   expect(screen.getByRole('button', { name: 'Сохранить' }).getAttribute('aria-disabled')).toBeNull()
 })
+
+it('сохраняет со своей версией черновика; чужая правка — 409 и «Загрузить свежую версию»', {
+  timeout: cabinetTestTimeout,
+}, async () => {
+  const fresh = { ...defaultTheme, radius: 'large' as const }
+  let server = { draft: defaultTheme, version: 'v1' }
+  const versions: (string | null)[] = []
+  const site = `/api/sites/${siteId}`
+  vi.stubGlobal('fetch', async (input: string | URL, init?: RequestInit) => {
+    const url = new URL(input, window.location.origin)
+    switch (url.pathname) {
+      case site:
+        return Response.json({ name: 'Школа', theme: defaultTheme, access: 'owner' })
+      case `${site}/theme`:
+        if (init?.method === 'PUT') {
+          versions.push(url.searchParams.get('version'))
+          // Пока экран был открыт, черновик сохранили в другом месте
+          server = { draft: fresh, version: 'v2' }
+          return Response.json(
+            { error: { code: 'draft_changed', message: 'Черновик темы изменили', issues: [] } },
+            { status: 409 },
+          )
+        }
+        return Response.json({ ...server, published: defaultTheme, unpublished: true })
+      case `${site}/pages`:
+        return Response.json([{ slug: 'index', title: 'Главная' }])
+      case `${site}/pages/index`:
+        return Response.json({ draft: { blocks: [] } })
+      case `${site}/media`:
+        return Response.json({ items: [] })
+      case `${site}/custom-blocks`:
+        return Response.json({ blocks: [] })
+      default:
+        return Response.json({}, { status: 404 })
+    }
+  })
+
+  const user = userEvent.setup()
+  await renderWithRouter(<ThemeScreen />)
+  await user.click(await screen.findByText('Палитра стикеров и уровней', {}, { timeout: 15_000 }))
+  const sticker = screen.getByRole<HTMLInputElement>('textbox', { name: 'Стикер 1' })
+  await user.clear(sticker)
+  await user.type(sticker, '#fedcba')
+  await user.click(screen.getByRole('button', { name: 'Сохранить' }))
+  await user.click(await screen.findByRole('button', { name: 'Загрузить свежую версию' }))
+  await screen.findByText('Загружена свежая версия черновика')
+  expect(versions).toEqual(['v1'])
+  expect(sticker.value).toBe(defaultThemePalette.stickers[0])
+  expect(screen.getByRole('button', { name: 'Сохранить' }).getAttribute('aria-disabled')).toBe(
+    'true',
+  )
+})

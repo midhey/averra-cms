@@ -51,7 +51,12 @@ import {
 } from '../editor/Preview'
 import { SandboxPreview } from '../editor/SandboxPreview'
 import { SiteHistory } from '../editor/SiteHistory'
-import { useDraftActions } from '../editor/use-draft-save'
+import {
+  draftChangedNotice,
+  freshLoadedNotice,
+  isDraftChanged,
+  useDraftActions,
+} from '../editor/use-draft-save'
 import { ApiRequestError, apiRequestError, messageOf } from '../errors'
 import { FooterFields } from '../footer/FooterFields'
 import { footerHiddenOnText, footerStatus } from '../footer/footer-format'
@@ -136,6 +141,7 @@ export function HeaderScreen() {
           siteName={site.name}
           theme={site.theme}
           draft={view.draft}
+          version={view.version}
           onSite={view.published !== null}
           customHeaderOnSite={Boolean(view.published?.custom)}
           publishedMenu={view.published?.menu ?? null}
@@ -159,6 +165,8 @@ type EditorProps = {
   siteName: string
   theme: Parameters<typeof Preview>[0]['theme']
   draft: Header
+  /** Версия черновика шапки с сервера (draft-version.ts) */
+  version: string
   onSite: boolean
   customHeaderOnSite: boolean
   /** Меню опубликованной шапки (null — её нет на сайте): из него разделы подвала на сайте */
@@ -184,6 +192,7 @@ type EditorProps = {
   /** Подвал с сервера: черновик, что на сайте, политика, «Настройки cookie», контакты */
   footer: {
     draft: Footer
+    version: string
     published: Footer | null
     unpublished: boolean
     policy: { slug: string; published: boolean }
@@ -219,6 +228,7 @@ function HeaderEditor(props: EditorProps) {
   const footer = useFooterEditor({
     siteId,
     draft: props.footer.draft,
+    version: props.footer.version,
     unpublished: props.footer.unpublished,
     onFieldError: (name) => {
       setTab('footer')
@@ -226,12 +236,17 @@ function HeaderEditor(props: EditorProps) {
     },
   })
   // Черновик сменился на сервере (сохранили в другой вкладке): форма без правок берёт новый,
-  // правки человека не трогаем — как на экране «Тема»
+  // правки человека не трогаем — как на экране «Тема». Вместе с черновиком форма берёт и его
+  // версию: её сверяют сохранение и публикация
+  const version = useRef(props.version)
   const [base, setBase] = useState(draft)
   if (!sameHeader(base, draft)) {
     setBase(draft)
     const current = Header.safeParse(form)
-    if (current.success && sameHeader(current.data, base)) setForm(draft)
+    if (current.success && sameHeader(current.data, base)) {
+      setForm(draft)
+      version.current = props.version
+    }
   }
   const parsed = Header.safeParse(form)
   const errors = useFormErrors(zodFieldErrors(parsed.error))
@@ -323,17 +338,36 @@ function HeaderEditor(props: EditorProps) {
       }
     },
     async saveRequest(body) {
-      const res = await api.sites[':siteId'].header.$put({ param: { siteId }, json: body })
+      const res = await api.sites[':siteId'].header.$put({
+        param: { siteId },
+        query: { version: version.current },
+        json: body,
+      })
       if (res.status !== 200) throw await apiRequestError(res)
       return res.json()
     },
     savedBody: (saved) => saved.draft,
+    // Публикуется черновик той версии, что видел человек: меню, которое за это время сохранил
+    // агент, на сайт без просмотра не уйдёт
     async publishRequest() {
-      const res = await api.sites[':siteId'].header.publish.$post({ param: { siteId } })
+      const res = await api.sites[':siteId'].header.publish.$post({
+        param: { siteId },
+        query: { version: version.current },
+      })
       if (res.status !== 200) throw await apiRequestError(res)
       return res.json()
     },
+    async fresh() {
+      const next = await queryClient.fetchQuery({ ...headerQuery(siteId), staleTime: 0 })
+      return {
+        body: next.draft,
+        adoptVersion: () => {
+          version.current = next.version
+        },
+      }
+    },
     onSaved(saved) {
+      version.current = saved.version
       queryClient.setQueryData(queryKeys.header(siteId), (current) =>
         current ? { ...current, ...saved } : current,
       )
@@ -341,6 +375,7 @@ function HeaderEditor(props: EditorProps) {
       errors.reset()
     },
     async onPublished(published) {
+      version.current = published.version
       await queryClient.invalidateQueries({ queryKey: queryKeys.siteRevisions(siteId, 'header') })
       queryClient.setQueryData(queryKeys.header(siteId), (current) =>
         current ? { ...current, ...published } : current,
@@ -357,11 +392,14 @@ function HeaderEditor(props: EditorProps) {
       text: 'Шапка опубликована. Сайт пересобирается — через минуту она будет на всех страницах',
     }),
     async onFailure(error) {
-      // Владелец поменял вид, пока экран был открыт: берём новый вид, тексты остаются
+      if (isDraftChanged(error)) return draftChangedNotice(error)
+      // Владелец поменял вид, пока экран был открыт: берём новый вид, тексты остаются. Черновик с
+      // новым видом человек видит на экране — правки дальше идут от его версии
       if (isLookConflict(error)) {
         try {
           const fresh = await queryClient.fetchQuery({ ...headerQuery(siteId), staleTime: 0 })
           setForm((current) => adoptHeaderLook(current, fresh.draft))
+          version.current = fresh.version
           return { conflict: true, notice: { tone: 'danger', text: LOOK_CHANGED_NOTICE } }
         } catch (reload) {
           return {
@@ -374,7 +412,26 @@ function HeaderEditor(props: EditorProps) {
       return undefined
     },
   })
-  const pending = actions.pending || takeDown.isPending
+  // Черновик шапки с сервера вместо формы: после возврата из истории и по «Загрузить свежую
+  // версию». true — загружен; сбой — итог под кнопками
+  const [reloading, setReloading] = useState(false)
+  async function reload() {
+    setReloading(true)
+    try {
+      const next = await queryClient.fetchQuery({ ...headerQuery(siteId), staleTime: 0 })
+      setForm(next.draft)
+      version.current = next.version
+      errors.reset()
+      actions.clear()
+      return true
+    } catch (error) {
+      actions.notify({ tone: 'danger', text: `Не удалось загрузить: ${messageOf(error)}` })
+      return false
+    } finally {
+      setReloading(false)
+    }
+  }
+  const pending = actions.pending || takeDown.isPending || reloading
 
   async function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -903,6 +960,8 @@ function HeaderEditor(props: EditorProps) {
               status={footerState}
               saveLabel="Сохранить подвал"
               publishLabel="Опубликовать подвал"
+              loadingFresh={footer.reloading}
+              onLoadFresh={() => void footer.loadFresh()}
             >
               {props.footer.published !== null && (
                 <Button
@@ -921,7 +980,15 @@ function HeaderEditor(props: EditorProps) {
             </DraftActionBar>
           )}
           {!readOnly && tab !== 'footer' && (
-            <DraftActionBar draft={actions} status={status} submitSave>
+            <DraftActionBar
+              draft={actions}
+              status={status}
+              submitSave
+              loadingFresh={reloading}
+              onLoadFresh={async () => {
+                if (await reload()) actions.notify(freshLoadedNotice)
+              }}
+            >
               {onSite && (
                 <Button
                   variant="quiet"
@@ -944,16 +1011,9 @@ function HeaderEditor(props: EditorProps) {
           canRestore={!readOnly}
           unsaved={tab === 'footer' ? footer.unsaved : unsaved}
           busy={pending || footer.pending}
+          version={tab === 'footer' ? footer.version : () => version.current}
           onRestored={async () => {
-            if (tab === 'footer') {
-              const next = await queryClient.fetchQuery({ ...footerQuery(siteId), staleTime: 0 })
-              footer.acceptDraft(next.draft)
-            } else {
-              const next = await queryClient.fetchQuery({ ...headerQuery(siteId), staleTime: 0 })
-              setForm(next.draft)
-              errors.reset()
-              actions.clear()
-            }
+            await (tab === 'footer' ? footer.reload() : reload())
           }}
         />
       </form>

@@ -318,7 +318,9 @@ describe('окно сайта', () => {
     expect(error.textContent).not.toContain('напишите ник')
     expect(dialog.querySelector('[data-sent]')).toBeNull()
     expect(dialog.open).toBe(true)
-    expect((form.querySelector('button[type="submit"]') as HTMLButtonElement).disabled).toBe(false)
+    const submit = form.querySelector('button[type="submit"]') as HTMLButtonElement
+    expect(submit.disabled).toBe(false)
+    expect(submit.hasAttribute('aria-disabled')).toBe(false)
   })
 
   it('нет связи — понятная ошибка в окне', async () => {

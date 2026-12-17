@@ -49,6 +49,8 @@ export function Picture({
   }
 
   const loading = priority || eager ? 'eager' : 'lazy'
+  // Декоративная картинка — пустой alt: диктор её пропускает, даже если описание осталось
+  const alt = image.decorative ? '' : image.alt
 
   // SVG — один файл без вариантов (логотип шапки). В блоки API его не пускает, но если он там
   // окажется, выводим его как есть, а не пустое место
@@ -61,7 +63,7 @@ export function Picture({
           src={vector.url}
           width={file.width}
           height={file.height}
-          alt={image.alt}
+          alt={alt}
           loading={loading}
           decoding="async"
         />
@@ -91,7 +93,7 @@ export function Picture({
         sizes={sizes}
         width={file.width}
         height={file.height}
-        alt={image.alt}
+        alt={alt}
         loading={loading}
         fetchPriority={priority ? 'high' : undefined}
         decoding="async"

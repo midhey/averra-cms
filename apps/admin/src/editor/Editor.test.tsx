@@ -673,3 +673,83 @@ describe('панель «SEO»', () => {
     expect(panel().textContent).toContain('Без картинки')
   })
 })
+
+describe('конфликт версий: правки человека не пропадают', () => {
+  const draftChanged = (message: string) =>
+    Response.json({ error: { code: 'draft_changed', message, issues: [] } }, { status: 409 })
+
+  it('«Сохранить мои правки поверх» после подтверждения сохраняет со свежей версией', async () => {
+    const user = userEvent.setup()
+    const fresh = { ...published, title: 'Правка коллеги', updatedAt: '2026-10-14T09:00:00.000Z' }
+    const puts: Record<string, unknown>[] = []
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string, init?: RequestInit) => {
+        if (init?.method === 'PUT') {
+          const body = JSON.parse(String(init.body))
+          puts.push(body)
+          if (body.updatedAt !== fresh.updatedAt) return draftChanged('Черновик страницы изменили')
+          return Response.json({ ...fresh, title: body.title, draft: body.content })
+        }
+        if (String(url).endsWith('/pages/index')) return Response.json(fresh)
+        return Response.json({ items: [], maxBytes: 1024 })
+      }),
+    )
+    await renderWithRouter(<Editor site={site} page={published} />)
+    const title = screen.getByLabelText('Заголовок страницы') as HTMLInputElement
+    await user.type(title, '!')
+    await user.click(screen.getByRole('button', { name: 'Сохранить' }))
+    await user.click(await screen.findByRole('button', { name: 'Сохранить мои правки поверх' }))
+    await user.click(await screen.findByRole('button', { name: 'Сохранить поверх' }))
+    await vi.waitFor(() => expect(puts).toHaveLength(2))
+    // Свои правки — со свежей версией, а не без неё: третья правка снова дала бы 409
+    expect(puts[1]).toMatchObject({ title: `${demoPageTitle}!`, updatedAt: fresh.updatedAt })
+    expect(title.value).toBe(`${demoPageTitle}!`)
+    expect(screen.queryByRole('button', { name: 'Сохранить мои правки поверх' })).toBeNull()
+  })
+
+  it('страницу удалили: только «Сохранить как новую страницу», правки уходят в копию', async () => {
+    const user = userEvent.setup()
+    const requests: { method: string; url: string; body?: Record<string, unknown> }[] = []
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string, init?: RequestInit) => {
+        const method = init?.method ?? 'GET'
+        const body = init?.body ? JSON.parse(String(init.body)) : undefined
+        requests.push({ method, url: String(url), body })
+        if (method === 'PUT' && String(url).endsWith('/pages/index')) {
+          return draftChanged('Страницу удалили, пока она была открыта')
+        }
+        if (method === 'GET' && String(url).endsWith('/pages/index')) {
+          return Response.json({ error: { code: 'not_found', message: 'Нет' } }, { status: 404 })
+        }
+        if (method === 'POST' && String(url).endsWith('/pages')) {
+          return Response.json(
+            { ...published, slug: body.slug, title: body.title, updatedAt: '2026-10-15T00:00:00Z' },
+            { status: 201 },
+          )
+        }
+        if (method === 'PUT') return Response.json({ ...published, slug: 'index-kopiya' })
+        return Response.json({ items: [], maxBytes: 1024 })
+      }),
+    )
+    const { router } = await renderWithRouter(<Editor site={site} page={published} />)
+    await user.type(screen.getByLabelText('Заголовок страницы'), '!')
+    await user.click(screen.getByRole('button', { name: 'Сохранить' }))
+    const saveAsNew = await screen.findByRole('button', { name: 'Сохранить как новую страницу' })
+    // Загружать нечего и сохранять поверх некуда: страницы больше нет
+    expect(screen.queryByRole('button', { name: 'Загрузить свежую версию' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Сохранить мои правки поверх' })).toBeNull()
+    await user.click(saveAsNew)
+    await vi.waitFor(() => expect(router.state.location.pathname).toBe('/pages/index-kopiya'))
+    const created = requests.find((request) => request.method === 'POST')
+    expect(created?.body).toMatchObject({ slug: 'index-kopiya', title: `${demoPageTitle}!` })
+    const copy = requests.find(
+      (request) => request.method === 'PUT' && request.url.endsWith('/pages/index-kopiya'),
+    )
+    expect(copy?.body).toMatchObject({
+      title: `${demoPageTitle}!`,
+      updatedAt: '2026-10-15T00:00:00Z',
+    })
+  })
+})

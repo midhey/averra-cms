@@ -491,6 +491,9 @@
   right: 0;
   left: 0;
   max-height: calc(100vh - 5rem);
+  /* 100 % — высота шапки (панель от неё отсчитывается): шапка бывает выше 5rem, и низ панели
+     уходил за край окна. dvh — без панели адреса телефона; старый браузер берёт строку выше */
+  max-height: calc(100dvh - 100%);
   overflow-y: auto;
   border-bottom: 1px solid var(--color-border);
   padding: var(--space-2) var(--space-4) var(--space-6);
@@ -829,5 +832,18 @@
   .header[data-animate] * {
     transition: none;
     animation: none;
+  }
+}
+
+/* Низкое окно (масштаб 400 % — 320×256, телефон боком): липкая шапка заняла бы почти весь экран и
+   закрывала бы элемент в фокусе. Там она прокручивается вместе со страницей, отступ прокрутки
+   сверху снимает base.css */
+@media (max-height: 30rem) {
+  .header[data-sticky]:not([data-overlay]) {
+    position: relative;
+  }
+
+  .header[data-overlay][data-stuck] {
+    position: absolute;
   }
 }

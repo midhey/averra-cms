@@ -61,7 +61,9 @@ const mediaOf = (value: unknown) => {
 function pictureHtml(value: unknown, sizes: unknown, className: unknown) {
   const file = mediaOf(value)
   if (!file) return ''
-  const alt = escapeHtml(text((value as { alt?: unknown }).alt))
+  // Декоративная картинка — пустой alt, как у Picture встроенных блоков
+  const image = value as { alt?: unknown; decorative?: unknown }
+  const alt = image.decorative === true ? '' : escapeHtml(text(image.alt))
   const classAttr = className ? ` class="${escapeHtml(text(className))}"` : ''
   const size = escapeHtml(text(sizes) || '100vw')
   const priority = current?.priority === true

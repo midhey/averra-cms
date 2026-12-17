@@ -3,6 +3,7 @@ import { RouterProvider } from '@tanstack/react-router'
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import './learn-global.scss'
+import { focusOnRouteChange } from '../ui/route-focus'
 import { LearnRequestError, LearnVersionError, learnQueries } from './api'
 import { createLearnRouter } from './router'
 import { studentStore } from './student-store'
@@ -23,6 +24,8 @@ const queryClient = new QueryClient({
 })
 
 const router = createLearnRouter()
+// Новый экран объявляется заголовком, а фокус не теряется вместе со старой ссылкой
+focusOnRouteChange(router, { content: () => document.getElementById('learn-content') })
 
 const root = document.getElementById('root')
 if (!root) throw new Error('Не найден элемент #root')

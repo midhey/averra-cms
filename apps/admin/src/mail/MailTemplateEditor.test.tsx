@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { DRAFT_CHANGED_CODE } from '@averra/schema'
 import { cleanup, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -17,6 +18,7 @@ const template: EditableMailTemplate = {
   vars: [{ name: 'siteName', label: 'Название сайта' }],
   blocks: [],
   draft: text,
+  version: 'v1',
   draftUpdatedBy: 'токен «Помощник»',
   draftUpdatedAt: null,
   published: null,
@@ -41,7 +43,36 @@ describe('редактор письма', () => {
     await waitFor(() => expect(container.querySelector('iframe')?.getAttribute('sandbox')).toBe(''))
     expect(container.querySelector('iframe')?.getAttribute('srcdoc')).toBe('<p>Пример</p>')
     await userEvent.click(screen.getByRole('button', { name: 'Сохранить черновик' }))
-    expect(action).toHaveBeenLastCalledWith('draft', { ...text, body: '{siteName}Здравствуйте!' })
+    expect(action).toHaveBeenLastCalledWith(
+      'draft',
+      { ...text, body: '{siteName}Здравствуйте!' },
+      'v1',
+    )
+  })
+
+  it('черновик изменили в другом месте: свежая версия заменяет текст и версию', async () => {
+    let changed = true
+    const action = vi.fn(async (_action: string, _text: unknown, _version: string) => {
+      if (changed) {
+        throw new ApiRequestError(409, 'Черновик письма изменили', [], DRAFT_CHANGED_CODE)
+      }
+      return { version: 'v3' }
+    })
+    const fresh = { ...template, draft: { ...text, subject: 'Свежая тема' }, version: 'v2' }
+    render(
+      <ConfirmProvider>
+        <MailTemplateEditor template={template} onAction={action} onReload={async () => fresh} />
+      </ConfirmProvider>,
+    )
+    await userEvent.click(screen.getByRole('button', { name: 'Сохранить черновик' }))
+    expect(await screen.findByText(/Загрузите свежую версию/)).toBeTruthy()
+    await userEvent.click(screen.getByRole('button', { name: 'Загрузить свежую версию' }))
+    await waitFor(() =>
+      expect((screen.getByLabelText('Тема') as HTMLInputElement).value).toBe('Свежая тема'),
+    )
+    changed = false
+    await userEvent.click(screen.getByRole('button', { name: 'Сохранить черновик' }))
+    expect(action).toHaveBeenLastCalledWith('draft', fresh.draft, 'v2')
   })
 
   it('ошибка сервера связана с полем; сброс требует подтверждения', async () => {

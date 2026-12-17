@@ -4,7 +4,7 @@ import {
   learnAchievementImagePath,
   pluralRu,
 } from '@averra/schema'
-import { type ChangeEvent, type CSSProperties, useState } from 'react'
+import { type ChangeEvent, type CSSProperties, useEffect, useState } from 'react'
 import { AchievementIcon } from '../ui/AchievementIcon'
 import { Button, buttonClassName } from '../ui/Button'
 import { Card } from '../ui/Card'
@@ -225,7 +225,8 @@ function GoalCard({ done, goal }: { done: number; goal: number }) {
         </strong>
         <HandNote size="small">{goalHint(goal - done)}</HandNote>
         <Disclosure summary="Изменить цель" className={styles.goalEdit}>
-          <GoalForm key={goal} goal={goal} />
+          {/* Без key: форма, пересозданная после сохранения, унесла бы фокус с кнопки на body */}
+          <GoalForm goal={goal} />
         </Disclosure>
       </div>
     </PaperSheet>
@@ -243,13 +244,20 @@ function goalHint(left: number) {
 
 function GoalForm({ goal }: { goal: number }) {
   const [value, setValue] = useState(String(goal))
+  const [saved, setSaved] = useState<number>()
+  const unchanged = Number(value) === goal
+  // Цель сменили на другом устройстве: поле показывает новую
+  useEffect(() => setValue(String(goal)), [goal])
   return (
     <form
       className={styles.goalForm}
       onSubmit={(event) => {
         event.preventDefault()
+        if (unchanged) return
         const parsed = DailyGoal.safeParse(Number(value))
-        if (parsed.success) studentStore.update((state) => ({ ...state, dailyGoal: parsed.data }))
+        if (!parsed.success) return
+        studentStore.update((state) => ({ ...state, dailyGoal: parsed.data }))
+        setSaved(parsed.data)
       }}
     >
       <TextInput
@@ -262,9 +270,14 @@ function GoalForm({ goal }: { goal: number }) {
         value={value}
         onChange={(event) => setValue(event.target.value)}
       />
-      <Button type="submit" disabled={Number(value) === goal}>
+      {/* aria-disabled, а не disabled: после сохранения кнопка остаётся в фокусе */}
+      <Button type="submit" aria-disabled={unchanged || undefined}>
         Сохранить цель
       </Button>
+      {/* Область есть на странице заранее: диктор прочтёт текст, когда он в ней появится */}
+      <p role="status" className="visually-hidden">
+        {saved !== undefined && saved === goal ? `Цель сохранена: ${saved} XP в день` : ''}
+      </p>
     </form>
   )
 }

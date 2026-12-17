@@ -33,8 +33,13 @@ import {
   PreviewSkeleton,
 } from '../editor/Preview'
 import { SiteHistory } from '../editor/SiteHistory'
-import { useDraftActions } from '../editor/use-draft-save'
-import { ApiRequestError, apiRequestError } from '../errors'
+import {
+  draftChangedNotice,
+  freshLoadedNotice,
+  isDraftChanged,
+  useDraftActions,
+} from '../editor/use-draft-save'
+import { ApiRequestError, apiRequestError, messageOf } from '../errors'
 import { issueFieldErrors, zodFieldErrors } from '../forms/field-errors'
 import { useFormErrors } from '../forms/use-form-errors'
 import { MediaPickField } from '../media/MediaPickField'
@@ -94,6 +99,7 @@ export function ThemeScreen() {
         <ThemeEditor
           siteId={siteId}
           draft={view.draft}
+          version={view.version}
           unpublished={view.unpublished}
           readOnly={!canEditTheme(site.access)}
         />
@@ -102,9 +108,22 @@ export function ThemeScreen() {
   )
 }
 
-type EditorProps = { siteId: string; draft: Theme; unpublished: boolean; readOnly: boolean }
+type EditorProps = {
+  siteId: string
+  draft: Theme
+  /** Версия черновика с сервера (draft-version.ts) */
+  version: string
+  unpublished: boolean
+  readOnly: boolean
+}
 
-function ThemeEditor({ siteId, draft, unpublished, readOnly }: EditorProps) {
+function ThemeEditor({
+  siteId,
+  draft,
+  version: serverVersion,
+  unpublished,
+  readOnly,
+}: EditorProps) {
   const queryClient = useQueryClient()
   const formRef = useRef<HTMLFormElement>(null)
   const windowCssRef = useRef<HTMLTextAreaElement>(null)
@@ -116,9 +135,17 @@ function ThemeEditor({ siteId, draft, unpublished, readOnly }: EditorProps) {
   // правок берёт новый черновик, иначе «Не сохранено» считалось бы против него, а поля — старые.
   // Правки человека не трогаем
   const [base, setBase] = useState(draft)
+  // Версия черновика, на котором стоят правки формы: её сверяют сохранение и публикация. Форма без
+  // правок берёт новый черновик вместе с его версией, а с правками остаётся на своей — сохранение
+  // поверх чужого черновика получит 409, а не затрёт его. Ref: публикация после сохранения в том
+  // же действии берёт версию из ответа сохранения
+  const version = useRef(serverVersion)
   if (!sameTheme(base, draft)) {
     setBase(draft)
-    if (theme && sameTheme(theme, base)) setForm(formOf(draft))
+    if (theme && sameTheme(theme, base)) {
+      setForm(formOf(draft))
+      version.current = serverVersion
+    }
   }
   const parsed = ThemeInput.safeParse(themeInputOf(form))
   const errors = useFormErrors(zodFieldErrors(parsed.error))
@@ -202,23 +229,42 @@ function ThemeEditor({ siteId, draft, unpublished, readOnly }: EditorProps) {
       }
     },
     async saveRequest(body) {
-      const res = await api.sites[':siteId'].theme.$put({ param: { siteId }, json: body })
+      const res = await api.sites[':siteId'].theme.$put({
+        param: { siteId },
+        query: { version: version.current },
+        json: body,
+      })
       if (res.status !== 200) throw await apiRequestError(res)
       return res.json()
     },
     savedBody: (saved) => saved.draft,
+    // Публикуется черновик той версии, что видел человек: чужой (меню агента) на сайт не уйдёт
     async publishRequest() {
-      const res = await api.sites[':siteId'].theme.publish.$post({ param: { siteId } })
+      const res = await api.sites[':siteId'].theme.publish.$post({
+        param: { siteId },
+        query: { version: version.current },
+      })
       if (res.status !== 200) throw await apiRequestError(res)
       return res.json()
     },
+    async fresh() {
+      const view = await queryClient.fetchQuery({ ...themeQuery(siteId), staleTime: 0 })
+      return {
+        body: view.draft,
+        adoptVersion: () => {
+          version.current = view.version
+        },
+      }
+    },
     onSaved(saved) {
+      version.current = saved.version
       queryClient.setQueryData(queryKeys.theme(siteId), saved)
       // API приводит тему к одному виду (скругления по умолчанию) — форма берёт сохранённое
       adopt(formOf(saved.draft))
       errors.reset()
     },
     async onPublished(published) {
+      version.current = published.version
       await queryClient.invalidateQueries({ queryKey: queryKeys.siteRevisions(siteId, 'theme') })
       queryClient.setQueryData(queryKeys.theme(siteId), published)
       adopt(formOf(published.draft))
@@ -233,6 +279,7 @@ function ThemeEditor({ siteId, draft, unpublished, readOnly }: EditorProps) {
       text: 'Тема опубликована. Сайт пересобирается — через минуту новая тема будет на нём',
     }),
     onFailure(error) {
+      if (isDraftChanged(error)) return draftChangedNotice(error)
       // Ошибки у полей — у самих полей; текст под кнопками — общий «Не удалось сохранить: …»
       if (error instanceof ApiRequestError && error.issues.length > 0) {
         errors.showServerErrors(issueFieldErrors(error.issues))
@@ -240,6 +287,26 @@ function ThemeEditor({ siteId, draft, unpublished, readOnly }: EditorProps) {
       return undefined
     },
   })
+
+  // Черновик с сервера вместо формы: после возврата из истории и по «Загрузить свежую версию».
+  // true — загружен; сбой — итог под кнопками
+  const [reloading, setReloading] = useState(false)
+  async function reload() {
+    setReloading(true)
+    try {
+      const next = await queryClient.fetchQuery({ ...themeQuery(siteId), staleTime: 0 })
+      setForm(formOf(next.draft))
+      version.current = next.version
+      errors.reset()
+      actions.clear()
+      return true
+    } catch (error) {
+      actions.notify({ tone: 'danger', text: `Не удалось загрузить: ${messageOf(error)}` })
+      return false
+    } finally {
+      setReloading(false)
+    }
+  }
 
   const preset = theme ? presetOf(theme) : undefined
   // CSS окон проверяется на лету тем же движком, что на сервере: ошибки и предупреждения со строкой
@@ -526,19 +593,27 @@ function ThemeEditor({ siteId, draft, unpublished, readOnly }: EditorProps) {
         {/* Кнопки и итог — прилипают к низу колонки: после правки цвета в середине формы не нужно
             листать до конца, а сообщение об отказе видно сразу у кнопок */}
         <div className={styles.actions}>
-          {!readOnly && <DraftActionBar draft={actions} status={status} submitSave />}
+          {!readOnly && (
+            <DraftActionBar
+              draft={actions}
+              status={status}
+              submitSave
+              loadingFresh={reloading}
+              onLoadFresh={async () => {
+                if (await reload()) actions.notify(freshLoadedNotice)
+              }}
+            />
+          )}
         </div>
         <SiteHistory
           siteId={siteId}
           entity="theme"
           canRestore={!readOnly}
           unsaved={unsaved}
-          busy={actions.pending}
+          busy={actions.pending || reloading}
+          version={() => version.current}
           onRestored={async () => {
-            const next = await queryClient.fetchQuery({ ...themeQuery(siteId), staleTime: 0 })
-            setForm(formOf(next.draft))
-            errors.reset()
-            actions.clear()
+            await reload()
           }}
         />
       </form>

@@ -121,7 +121,11 @@ describe('авторинг курсов', () => {
     for (const who of [editor, bearer]) {
       const response = await request(path, 'GET', undefined, who)
       expect(response.status).toBe(200)
-      expect(await response.json()).toEqual({ draft: [question], published: null })
+      expect(await response.json()).toEqual({
+        draft: [question],
+        published: null,
+        version: expect.any(String),
+      })
     }
   })
 
@@ -235,6 +239,7 @@ describe('авторинг курсов', () => {
     expect(await (await request(`/${slug}/placement`)).json()).toEqual({
       draft: [question],
       published: null,
+      version: expect.any(String),
     })
     expect((await request(`/${slug}/publish`, 'POST')).status).toBe(200)
     expect((await request(`/${slug}/publish`, 'POST')).status).toBe(200)
@@ -661,6 +666,40 @@ describe('авторинг курсов', () => {
     const restored = await request(restorePath, 'POST', { revision: opened + 2 }, editor)
     expect(restored.status).toBe(200)
     expect(await restored.json()).toEqual({ ok: true, draftRevision: opened + 3 })
+  })
+
+  it('сверяет версию черновика юнита и банка теста: чужое сохранение не затирается', async () => {
+    const slug = 'unit-versions'
+    await create(slug)
+    type Outline = { units: { key: string; version: string }[] }
+    const unitVersion = async () =>
+      ((await (await request(`/${slug}`)).json()) as Outline).units[0]?.version ?? ''
+    const opened = await unitVersion()
+    const unitPath = (version: string) => `/${slug}/units/first?version=${version}`
+    const saveUnit = (title: string, version: string) =>
+      request(unitPath(version), 'PUT', { content: { ...unit, title }, access: 'free' })
+
+    const first = await saveUnit('Первая вкладка', opened)
+    expect(first.status).toBe(200)
+    const { version: next } = (await first.json()) as { version: string }
+    expect(next).toBe(await unitVersion())
+    const stale = await saveUnit('Вторая вкладка', opened)
+    expect(stale.status).toBe(409)
+    expect(await stale.json()).toMatchObject({ error: { code: 'draft_changed' } })
+    expect(await (await request(`/${slug}`)).json()).toMatchObject({
+      units: [{ draft: { title: 'Первая вкладка' } }],
+    })
+    expect((await saveUnit('Вторая вкладка', next)).status).toBe(200)
+
+    // Банк теста: версия из GET, а без версии — как раньше (MCP старых установок)
+    const bank = `/${slug}/placement`
+    expect((await request(bank, 'PUT', { questions: [question] })).status).toBe(200)
+    const { version } = (await (await request(bank)).json()) as { version: string }
+    const changed = { questions: [{ ...question, prompt: 'I ___ a teacher.' }] }
+    expect((await request(`${bank}?version=${version}`, 'PUT', changed)).status).toBe(200)
+    const outdated = await request(`${bank}?version=${version}`, 'PUT', { questions: [question] })
+    expect(outdated.status).toBe(409)
+    expect(await (await request(bank)).json()).toMatchObject({ draft: changed.questions })
   })
 
   it('отдаёт историю уроков по праву learn.history: участникам сайта да, токену нет', async () => {

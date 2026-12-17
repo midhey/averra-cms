@@ -1,4 +1,4 @@
-import { legacyTheme, sameTheme, type Theme } from '@averra/schema'
+import { draftVersion, legacyTheme, sameTheme, type Theme } from '@averra/schema'
 import { eq } from 'drizzle-orm'
 import type { Actor } from '../../auth/access'
 import type { Db } from '../../db/client'
@@ -13,13 +13,23 @@ const columns = {
   themeDraft: sites.themeDraft,
 }
 
-/** Тема для экрана «Тема»: черновик, опубликованная и есть ли между ними разница */
-export type ThemeView = { draft: Theme; published: Theme; unpublished: boolean }
+/**
+ * Тема для экрана «Тема»: черновик, опубликованная, есть ли между ними разница и версия черновика
+ * (её присылают при сохранении и публикации, draft-version.ts)
+ */
+export type ThemeView = { draft: Theme; published: Theme; unpublished: boolean; version: string }
 
-const viewOf = (row: { theme: unknown; themePublished: unknown; themeDraft: unknown }) => {
+type Row = { theme: unknown; themePublished: unknown; themeDraft: unknown }
+
+const viewOf = (row: Row) => {
   const draft = draftTheme(row)
   const published = publishedTheme(row)
-  return { draft, published, unpublished: !sameTheme(draft, published) } satisfies ThemeView
+  return {
+    draft,
+    published,
+    unpublished: !sameTheme(draft, published),
+    version: draftVersion(draft),
+  } satisfies ThemeView
 }
 
 export function themeRepo(db: Db) {
@@ -29,14 +39,31 @@ export function themeRepo(db: Db) {
       return row && viewOf(row)
     },
 
-    /** Черновик темы. Сайт на сервере не меняется. undefined — сайта нет */
-    async saveDraft(siteId: string, theme: Theme): Promise<ThemeView | undefined> {
-      const [row] = await db
-        .update(sites)
-        .set({ themeDraft: theme })
-        .where(eq(sites.id, siteId))
-        .returning(columns)
-      return row && viewOf(row)
+    /**
+     * Черновик темы. Сайт на сервере не меняется. undefined — сайта нет. version — версия
+     * черновика, от которой шли правки: другая — 'changed', ничего не записано. Сверка под
+     * блокировкой строки сайта, так что чужое сохранение между ней и записью не проскочит
+     */
+    saveDraft(
+      siteId: string,
+      theme: Theme,
+      version?: string,
+    ): Promise<ThemeView | 'changed' | undefined> {
+      return db.transaction(async (tx) => {
+        const [current] = await tx
+          .select(columns)
+          .from(sites)
+          .where(eq(sites.id, siteId))
+          .for('update')
+        if (!current) return undefined
+        if (version !== undefined && viewOf(current).version !== version) return 'changed'
+        const [row] = await tx
+          .update(sites)
+          .set({ themeDraft: theme })
+          .where(eq(sites.id, siteId))
+          .returning(columns)
+        return row && viewOf(row)
+      })
     },
 
     /**
@@ -44,15 +71,24 @@ export function themeRepo(db: Db) {
      * проекцию в старом формате — её прочтёт версия до редактора тем после отката. check —
      * последняя проверка черновика перед публикацией (контраст): её результат возвращается как
      * есть, ничего не меняя. Строка сайта заблокирована до конца: черновик не поменяется между
-     * чтением и записью
+     * чтением и записью. version — версия черновика, который видел человек: другая — changed, на
+     * сайт ничего не уходит. Без неё (старые клиенты) публикуется черновик из базы, как раньше
      */
-    publish(siteId: string, check: (draft: Theme) => Issue[] | undefined, actor: Actor) {
+    publish(
+      siteId: string,
+      check: (draft: Theme) => Issue[] | undefined,
+      actor: Actor,
+      version?: string,
+    ) {
       return db.transaction(async (tx) => {
         const [row] = await tx.select(columns).from(sites).where(eq(sites.id, siteId)).for('update')
         if (!row) return undefined
         const draft = draftTheme(row)
+        if (version !== undefined && draftVersion(draft) !== version) {
+          return { changed: true as const, problem: undefined, view: undefined }
+        }
         const problem = check(draft)
-        if (problem) return { problem, view: undefined }
+        if (problem) return { changed: false as const, problem, view: undefined }
         const [saved] = await tx
           .update(sites)
           .set({ themePublished: draft, themeDraft: null, theme: legacyTheme(draft) })
@@ -60,7 +96,7 @@ export function themeRepo(db: Db) {
           .returning(columns)
         if (!saved) throw new Error('База не вернула сайт после публикации темы')
         await recordSiteRevision(tx, siteId, 'theme', draft, actor)
-        return { problem: undefined, view: viewOf(saved) }
+        return { changed: false as const, problem: undefined, view: viewOf(saved) }
       })
     },
   }

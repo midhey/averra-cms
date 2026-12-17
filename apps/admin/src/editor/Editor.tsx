@@ -1,7 +1,6 @@
 import {
   type CustomBlockDraft,
   customH1Types,
-  DRAFT_CHANGED_CODE,
   isLearnLandingType,
   MAIN_PAGE_SLUG,
   NOT_FOUND_PAGE_SLUG,
@@ -15,7 +14,7 @@ import {
   type Theme,
 } from '@averra/schema'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Link, useBlocker } from '@tanstack/react-router'
+import { Link, useBlocker, useNavigate } from '@tanstack/react-router'
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { api } from '../api'
 import { ApiRequestError, apiRequestError, messageOf } from '../errors'
@@ -47,6 +46,7 @@ import { usePageTitle } from '../ui/use-page-title'
 import { AddBlockDialog } from './AddBlockDialog'
 import { BlockList } from './BlockList'
 import { blockName } from './block-hint'
+import { ConflictActions } from './ConflictActions'
 import { catalog, customCatalog, entryTitle } from './catalog'
 import { createBlock, type EditorBlock, insertBlock, removeBlock, updateBlockProps } from './draft'
 import { draftState, type ServerPage, samePublished } from './draft-state'
@@ -56,8 +56,9 @@ import { restoredMessage, restoreQuestion, revisionLabel, revisionPreview } from
 import { Inspector } from './Inspector'
 import { type Device, DeviceSwitch, initialDevice, Preview, PreviewSkeleton } from './Preview'
 import { PublishRail, type PublishStep } from './PublishRail'
+import { copySlugs } from './page-copy'
 import { type HeaderMode, SeoPanel, windowTitleError } from './SeoPanel'
-import { useDraftActions } from './use-draft-save'
+import { isDraftChanged, useDraftActions } from './use-draft-save'
 import { validateBlocks } from './validation'
 
 export type EditorSite = {
@@ -140,8 +141,11 @@ export function Editor({ site, page, customBlocks = NO_CUSTOM_BLOCKS }: EditorPr
   // молча затереть черновик, который поменяли в другой вкладке или через MCP. Ref, а не состояние:
   // публикация после сохранения берёт версию из ответа сохранения в том же действии
   const version = useRef(page.updatedAt)
-  // Черновик поменяли в другом месте: предлагаем загрузить свежий
-  const [stale, setStale] = useState(false)
+  // Черновик поменяли в другом месте (changed) или страницу удалили (deleted): что предложить —
+  // загрузить свежий, сохранить свои правки поверх или новой страницей
+  const [stale, setStale] = useState<'changed' | 'deleted' | false>(false)
+  // Идёт «Сохранить поверх» или «Сохранить как новую страницу»
+  const [rescuing, setRescuing] = useState(false)
   // Идёт возврат версии из истории: сохранять и публиковать в это время нельзя
   const [restoring, setRestoring] = useState(false)
   const [historyOpen, setHistoryOpen] = useState(false)
@@ -300,8 +304,11 @@ export function Editor({ site, page, customBlocks = NO_CUSTOM_BLOCKS }: EditorPr
 
   const restoreRevision = useMutation({
     mutationFn: async (revisionId: string) => {
+      // Версия черновика, на котором открыт редактор: черновик, сохранённый за это время в другом
+      // месте, возврат не затрёт (409, как у сохранения)
       const res = await pageApi.revisions[':revisionId'].restore.$post({
         param: { ...param, revisionId },
+        json: { updatedAt: version.current },
       })
       if (res.status !== 200) throw await apiRequestError(res)
       return res.json()
@@ -385,6 +392,16 @@ export function Editor({ site, page, customBlocks = NO_CUSTOM_BLOCKS }: EditorPr
       if (res.status !== 200) throw await apiRequestError(res)
       return res.json()
     },
+    // Ответ на своё сохранение потерялся, а запрос дошёл: свежий черновик равен отправленному
+    fresh: async () => {
+      const next = await reload.mutateAsync()
+      return {
+        body: { title: next.title, content: next.draft },
+        adoptVersion: () => {
+          version.current = next.updatedAt
+        },
+      }
+    },
     onSaved: async (saved) => {
       version.current = saved.updatedAt
       setSavedSnapshot(sentSnapshot.current)
@@ -403,16 +420,23 @@ export function Editor({ site, page, customBlocks = NO_CUSTOM_BLOCKS }: EditorPr
     // savedNotice нет: итог сохранения — сама строка состояния («Сохранено · правки не
     // опубликованы» и подобное)
     publishedNotice: () => ({ tone: 'success', text: 'Опубликовано. Обнови сайт, чтобы увидеть' }),
-    onFailure: (error, action) => {
-      const changed = error instanceof ApiRequestError && error.code === DRAFT_CHANGED_CODE
-      setStale(changed)
+    onFailure: async (error, action) => {
+      setStale(false)
       if (!(error instanceof ApiRequestError)) return undefined
-      if (changed) {
+      if (isDraftChanged(error)) {
+        // Удалили страницу или поменяли черновик: ответ один (409), а выход разный
+        const exists = await pageApi.$get({ param }).then(
+          (res) => res.status !== 404,
+          () => true,
+        )
+        setStale(exists ? 'changed' : 'deleted')
         return {
           conflict: true,
           notice: {
             tone: 'danger',
-            text: `${error.message}. Загрузите свежую версию — правки на этом экране пропадут, нужное скопируйте заранее`,
+            text: exists
+              ? `${error.message}. Загрузите свежую версию — правки на этом экране пропадут. Или сохраните свои правки поверх либо как новую страницу`
+              : `${error.message}. Сохраните правки как новую страницу — иначе они пропадут`,
           },
         }
       }
@@ -428,7 +452,7 @@ export function Editor({ site, page, customBlocks = NO_CUSTOM_BLOCKS }: EditorPr
       }
     },
   })
-  const busy = draft.pending || restoring || reload.isPending
+  const busy = draft.pending || restoring || reload.isPending || rescuing
   const canSaveNow = dirty && canSave && !busy
   const canPublishNow = canSave && !busy && (dirty || draft.unpublished)
 
@@ -456,6 +480,89 @@ export function Editor({ site, page, customBlocks = NO_CUSTOM_BLOCKS }: EditorPr
       draft.notify({ tone: 'success', text: 'Загружена свежая версия черновика' })
     } catch (error) {
       draft.notify({ tone: 'danger', text: `Не удалось загрузить: ${messageOf(error)}` })
+    }
+  }
+
+  const navigate = useNavigate()
+
+  /**
+   * «Сохранить мои правки поверх»: после подтверждения черновик экрана заменяет свежий. Версия —
+   * свежая, а не «без версии»: если черновик успеют поменять ещё раз, сохранение снова откажет
+   */
+  async function overwrite() {
+    const yes = await confirm({
+      title: 'Сохранить ваши правки поверх?',
+      description:
+        'Черновик страницы изменили в другом месте. Ваши правки заменят его целиком — чужие правки пропадут из черновика. На сайте ничего не изменится до публикации.',
+      confirmLabel: 'Сохранить поверх',
+      cancelLabel: 'Отмена',
+    })
+    if (!yes) return
+    setRescuing(true)
+    try {
+      const res = await pageApi.$get({ param })
+      if (res.status === 404) {
+        setStale('deleted')
+        draft.notify({
+          tone: 'danger',
+          text: 'Страницу удалили. Сохраните правки как новую страницу — иначе они пропадут',
+        })
+        return
+      }
+      if (res.status !== 200) throw await apiRequestError(res)
+      version.current = (await res.json()).updatedAt
+      if (await draft.save({ force: true })) setStale(false)
+    } catch (error) {
+      draft.notify({ tone: 'danger', text: `Не удалось сохранить: ${messageOf(error)}` })
+    } finally {
+      setRescuing(false)
+    }
+  }
+
+  /**
+   * «Сохранить как новую страницу»: правки экрана уходят в новую страницу со свободным адресом
+   * (адрес-копия), и редактор открывает её. Исходную страницу это не трогает
+   */
+  async function saveAsNew() {
+    if (!content || !canSave) {
+      draft.notify({ tone: 'danger', text: 'Исправьте ошибки на странице — потом сохраним' })
+      return
+    }
+    setRescuing(true)
+    try {
+      const pagesApi = api.sites[':siteId'].pages
+      let created: { slug: string; updatedAt: string } | undefined
+      for (const slug of copySlugs(page.slug)) {
+        const res = await pagesApi.$post({
+          param: { siteId: site.id },
+          json: { slug, title, template: 'empty' },
+        })
+        if (res.status === 201) {
+          created = await res.json()
+          break
+        }
+        const error = await apiRequestError(res)
+        // Адрес занят — пробуем следующий; другая причина — честная ошибка
+        if (!error.issues.some((issue) => issue.path === 'slug')) throw error
+      }
+      if (!created) {
+        throw new Error('Не нашлось свободного адреса для копии: создайте страницу вручную')
+      }
+      const saved = await pagesApi[':slug'].$put({
+        param: { siteId: site.id, slug: created.slug },
+        json: { title, content, updatedAt: created.updatedAt },
+      })
+      if (saved.status !== 200) throw await apiRequestError(saved)
+      await refreshPages()
+      // Правки — в новой странице: уходим к ней без вопроса о несохранённом
+      await navigate({ to: '/pages/$slug', params: { slug: created.slug }, ignoreBlocker: true })
+    } catch (error) {
+      draft.notify({
+        tone: 'danger',
+        text: `Не удалось сохранить как новую страницу: ${messageOf(error)}`,
+      })
+    } finally {
+      setRescuing(false)
     }
   }
 
@@ -704,11 +811,14 @@ export function Editor({ site, page, customBlocks = NO_CUSTOM_BLOCKS }: EditorPr
             <InlineAlert tone="danger" title="Не получилось">
               {notice.text}
               {stale && (
-                <div className={styles.alertAction}>
-                  <Button size="small" loading={reload.isPending} onClick={() => void loadFresh()}>
-                    Загрузить свежую версию
-                  </Button>
-                </div>
+                <ConflictActions
+                  stale={stale}
+                  busy={busy}
+                  loadingFresh={reload.isPending}
+                  onLoadFresh={() => void loadFresh()}
+                  onOverwrite={() => void overwrite()}
+                  onSaveAsNew={() => void saveAsNew()}
+                />
               )}
             </InlineAlert>
           )}

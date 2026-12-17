@@ -43,7 +43,12 @@ import {
   PreviewSkeleton,
 } from '../editor/Preview'
 import { SandboxPreview } from '../editor/SandboxPreview'
-import { useDraftActions } from '../editor/use-draft-save'
+import {
+  draftChangedNotice,
+  freshLoadedNotice,
+  isDraftChanged,
+  useDraftActions,
+} from '../editor/use-draft-save'
 import { ApiRequestError, apiRequestError, messageOf } from '../errors'
 import { zodFieldErrors } from '../forms/field-errors'
 import type { JsonSchema } from '../forms/json-schema'
@@ -118,6 +123,10 @@ function CustomBlockEditor({
   const [checked, setChecked] = useState(view.problems ?? [])
   const [published, setPublished] = useState(view.published !== null)
   const [unpublished, setUnpublished] = useState(view.unpublished)
+  // Версия черновика, на котором стоят правки формы (draft-version.ts). Ref: возврат из истории и
+  // сохранение берут её в момент запроса
+  const version = useRef(view.version)
+  const [reloading, setReloading] = useState(false)
   // Название и ключ человек уже ввёл в окне создания: следующее дело — поля, а не «Основное»
   const [part, setPart] = useState<Part>('fields')
   const templateRef = useRef<HTMLTextAreaElement>(null)
@@ -203,9 +212,20 @@ function CustomBlockEditor({
       }
     },
     async saveRequest(body) {
-      const res = await blockApi.$put({ param, json: body })
+      const res = await blockApi.$put({ param, query: { version: version.current }, json: body })
       if (res.status !== 200) throw await apiRequestError(res)
       return res.json()
+    },
+    async fresh() {
+      const res = await blockApi.$get({ param })
+      if (res.status !== 200) throw await apiRequestError(res)
+      const next = await res.json()
+      return {
+        body: next.draft as CustomBlockDraft,
+        adoptVersion: () => {
+          version.current = next.version
+        },
+      }
     },
     // Тип ответа API шире схемы, но черновик тот же: его записала эта схема
     savedBody: (saved) => saved.draft as CustomBlockDraft,
@@ -229,7 +249,8 @@ function CustomBlockEditor({
     },
     publishedNotice: (seen, result) => publishNotice(seen.placement, result),
     async onFailure(error, action) {
-      if (action !== 'publish') return undefined
+      // При сохранении правки в форме — их свежий черновик не заменяет: человек решает сам
+      if (action !== 'publish') return isDraftChanged(error) ? draftChangedNotice(error) : undefined
       if (error instanceof ApiRequestError && error.status === 409) {
         await reload()
         return { conflict: true, notice: { tone: 'warning', text: messageOf(error) } }
@@ -261,14 +282,21 @@ function CustomBlockEditor({
     setPublished(next.published !== null)
     setUnpublished(next.unpublished)
     setChecked(next.problems ?? [])
+    version.current = next.version
     queryClient.setQueryData(queryKeys.customBlock(siteId, view.key), next)
   }
 
   // Черновик поменяли со стороны (токен MCP): показываем свежий, публиковать его человек решит сам
   async function reload() {
-    const res = await blockApi.$get({ param })
-    if (res.status === 200) accept(await res.json())
-    await refresh()
+    setReloading(true)
+    try {
+      const res = await blockApi.$get({ param })
+      if (res.status === 200) accept(await res.json())
+      await refresh()
+      return res.status === 200
+    } finally {
+      setReloading(false)
+    }
   }
 
   async function onDelete() {
@@ -459,6 +487,7 @@ function CustomBlockEditor({
                 siteId={siteId}
                 blockKey={view.key}
                 unsaved={unsaved}
+                version={() => version.current}
                 onRestored={(next) => {
                   accept(next)
                   actions.notify({
@@ -473,6 +502,20 @@ function CustomBlockEditor({
           <div className={styles.actions}>
             <DraftActionBar
               draft={actions}
+              loadingFresh={reloading}
+              onLoadFresh={async () => {
+                try {
+                  if (await reload()) {
+                    actions.clear()
+                    actions.notify(freshLoadedNotice)
+                  }
+                } catch (error) {
+                  actions.notify({
+                    tone: 'danger',
+                    text: `Не удалось загрузить: ${messageOf(error)}`,
+                  })
+                }
+              }}
               note={
                 errorCount > 0 && (
                   <CodeProblemsNote count={errorCount} listId={problemsId} onShow={showProblems} />
@@ -677,11 +720,14 @@ function HistoryPanel({
   siteId,
   blockKey,
   unsaved,
+  version,
   onRestored,
 }: {
   siteId: string
   blockKey: string
   unsaved: boolean
+  /** Версия черновика на экране: черновик, сохранённый в другом месте, возврат не затрёт */
+  version: () => string
   onRestored: (view: View) => void
 }) {
   const { data, error, isPending } = useQuery(customBlockRevisionsQuery(siteId, blockKey))
@@ -692,6 +738,7 @@ function HistoryPanel({
         ':revisionId'
       ].restore.$post({
         param: { siteId, key: blockKey, revisionId },
+        query: { version: version() },
       })
       if (res.status !== 200) throw await apiRequestError(res)
       return res.json()

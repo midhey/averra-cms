@@ -1,9 +1,10 @@
 import type { MediaMimeType } from '@averra/schema'
 import { useQuery } from '@tanstack/react-query'
-import { type ReactNode, useId, useState } from 'react'
+import { type ReactNode, useId, useRef, useState } from 'react'
 import { mediaQuery } from '../queries'
 import { Button } from '../ui/Button'
 import { Dialog } from '../ui/Dialog'
+import { focusAfterRemoval } from '../ui/focus-after-removal'
 import styles from './ImageField.module.scss'
 import { MediaCard } from './MediaCard'
 import { MediaLibrary } from './MediaLibrary'
@@ -50,6 +51,7 @@ export function MediaPickField({
   const [picking, setPicking] = useState(false)
   const hintId = useId()
   const errorId = useId()
+  const pickButton = useRef<HTMLButtonElement>(null)
   const describedBy = [hint && hintId, error && errorId].filter(Boolean).join(' ')
 
   return (
@@ -77,7 +79,7 @@ export function MediaPickField({
         }
         action={
           disabled ? undefined : (
-            <Button size="small" name={name} onClick={() => setPicking(true)}>
+            <Button ref={pickButton} size="small" name={name} onClick={() => setPicking(true)}>
               {value ? 'Заменить' : 'Выбрать картинку'}
             </Button>
           )
@@ -94,7 +96,11 @@ export function MediaPickField({
           size="small"
           icon="trash"
           className={styles.remove}
-          onClick={() => onChange(null)}
+          onClick={() => {
+            onChange(null)
+            // «Убрать» исчезает вместе с картинкой: фокус — на «Выбрать картинку»
+            focusAfterRemoval([pickButton.current])
+          }}
         >
           Убрать картинку
         </Button>

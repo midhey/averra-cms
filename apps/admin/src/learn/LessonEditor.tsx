@@ -25,6 +25,7 @@ import { Breadcrumbs } from '../ui/Breadcrumbs'
 import { Button } from '../ui/Button'
 import { useConfirm } from '../ui/Confirm'
 import { TextInput } from '../ui/Field'
+import { focusAfterRemoval } from '../ui/focus-after-removal'
 import { Screen } from '../ui/Screen'
 import { SegmentedControl } from '../ui/SegmentedControl'
 import { StatusPill } from '../ui/StatusPill'
@@ -109,6 +110,7 @@ export function LessonEditor(props: EditorProps) {
   const { initial, lessonId, sets, theme, unpublished, canPublish } = props
   const [edits, setEdits] = useState<Draft>()
   const [selected, setSelected] = useState<string>()
+  const emptyNote = useRef<HTMLParagraphElement>(null)
   const [catalogOpen, setCatalogOpen] = useState(false)
   const [serverIssues, setServerIssues] = useState<readonly ApiIssue[]>([])
   const [saved, setSaved] = useState<Date>()
@@ -250,6 +252,26 @@ export function LessonEditor(props: EditorProps) {
       : { ...source.props }
     change({ fields, blocks: insertBlock(blocks, next, source.id) })
     select(next.id)
+  }
+
+  // Как в редакторе страницы — с подтверждением: фокус остаётся на «Удалить», а выбран уже
+  // следующий блок, и повторный Enter без вопроса молча удалил бы и его
+  async function removeSelected(source: EditorBlock) {
+    const name = lessonBlockTitle(source.type)
+    const yes = await confirm({
+      title: `Удалить блок «${name}»?`,
+      description: 'В кабинете ученика блок пропадёт после публикации урока.',
+      confirmLabel: 'Удалить блок',
+      cancelLabel: 'Оставить',
+    })
+    if (!yes) return
+    const index = blocks.findIndex(({ id }) => id === source.id)
+    const rest = removeBlock(blocks, source.id)
+    change({ fields, blocks: rest })
+    setSelected(rest[Math.min(index, rest.length - 1)]?.id)
+    draft.notify({ tone: 'success', text: `Блок «${name}» удалён.` })
+    // Удалили последний: кнопки «Удалить» больше нет, фокус — на подсказку пустой панели
+    if (rest.length === 0) focusAfterRemoval([() => emptyNote.current])
   }
 
   async function changeType(source: EditorBlock, type: string) {
@@ -516,11 +538,7 @@ export function LessonEditor(props: EditorProps) {
                       <Button
                         size="small"
                         variant="danger"
-                        onClick={() => {
-                          const rest = removeBlock(blocks, block.id)
-                          change({ fields, blocks: rest })
-                          setSelected(rest[Math.min(position, rest.length - 1)]?.id)
-                        }}
+                        onClick={() => void removeSelected(block)}
                       >
                         Удалить
                       </Button>
@@ -534,7 +552,11 @@ export function LessonEditor(props: EditorProps) {
                     onChange={(value) => change({ fields: value, blocks })}
                   />
                 ) : (
-                  <p className={styles.muted}>Выберите блок в составе урока или предпросмотре.</p>
+                  <p ref={emptyNote} tabIndex={-1} className={styles.muted}>
+                    {blocks.length === 0
+                      ? 'В уроке не осталось блоков. Добавьте объяснение или упражнение.'
+                      : 'Выберите блок в составе урока или предпросмотре.'}
+                  </p>
                 )}
               </div>
             </Tabs>
@@ -611,7 +633,8 @@ export function LessonEditorScreen({ slug, id }: { slug: string; id: string }) {
               hideLegend
               appearance="chips"
               value={access}
-              disabled={accessWrite.isPending || disabled}
+              disabled={disabled}
+              busy={accessWrite.isPending}
               options={[
                 {
                   value: 'inherit',

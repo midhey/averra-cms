@@ -37,6 +37,7 @@ export function ReferenceEditor({
   slug,
   articleKey,
   draft,
+  version,
   articles,
   canPublish,
   path,
@@ -46,6 +47,8 @@ export function ReferenceEditor({
   slug: string
   articleKey: string | null
   draft: LearnReferenceContent | undefined
+  /** Версия черновика с сервера (draft-version.ts) */
+  version?: string | undefined
   articles: ReferenceArticleRow[]
   canPublish: boolean
   path: ReactNode
@@ -53,6 +56,13 @@ export function ReferenceEditor({
 }) {
   const [key, setKey] = useState(articleKey ?? '')
   const [edits, setEdits] = useState<ReferenceDraft>()
+  // Версия черновика, от которого пошли правки. Черновик в кеше могут обновить (фокус окна), а
+  // правки — нет: сохранение сверяет ту версию, которую видел человек, и чужое не затрёт (409)
+  const [editVersion, setEditVersion] = useState<string>()
+  const edit = (next: ReferenceDraft) => {
+    if (edits === undefined) setEditVersion(version)
+    setEdits(next)
+  }
   const [showErrors, setShowErrors] = useState(false)
   const write = useLearnWrite(siteId)
   const row = articles.find((article) => article.key === articleKey)
@@ -83,12 +93,14 @@ export function ReferenceEditor({
         articleKey
           ? referenceApi[':key'].$put({
               param: { ...param, key: articleKey },
+              query: { version: editVersion ?? version },
               json: { content: parsed.data.content },
             })
           : referenceApi.$post({ param, json: parsed.data }),
       {
         onSuccess: () => {
           setEdits(undefined)
+          setEditVersion(undefined)
           setShowErrors(false)
           if (!articleKey) onCreated(parsed.data.key)
         },
@@ -100,8 +112,11 @@ export function ReferenceEditor({
     if (!articleKey) return
     const endpoint = referenceApi[':key']
     const param = { siteId, slug, key: articleKey }
+    // Публикуется черновик той версии, что на экране: правок нет, кнопка без них недоступна
     write.mutate(() =>
-      published ? endpoint.publish.$post({ param }) : endpoint.unpublish.$post({ param }),
+      published
+        ? endpoint.publish.$post({ param, query: { version } })
+        : endpoint.unpublish.$post({ param }),
     )
   }
 
@@ -128,13 +143,13 @@ export function ReferenceEditor({
           maxChars={LearnReferenceContent.shape.title.maxLength ?? undefined}
           error={errors.title}
           disabled={write.isPending}
-          onChange={(event) => setEdits({ ...content, title: event.target.value })}
+          onChange={(event) => edit({ ...content, title: event.target.value })}
         />
         <LearnStatus published={row?.published ?? false} changed={row?.changed ?? false} />
       </header>
       <fieldset className={styles.content} disabled={write.isPending}>
         <legend className="visually-hidden">Содержание статьи</legend>
-        <ReferenceArticleFields value={content} errors={errors} onChange={setEdits} />
+        <ReferenceArticleFields value={content} errors={errors} onChange={edit} />
       </fieldset>
       <aside className={styles.inspector} aria-label="Параметры статьи">
         <div className={styles.actionBar}>
@@ -194,7 +209,7 @@ export function ReferenceEditor({
             maxChars={LearnReferenceContent.shape.level.maxLength ?? undefined}
             error={errors.level}
             hint={LearnReferenceContent.shape.level.meta()?.description}
-            onChange={(event) => setEdits({ ...content, level: event.target.value })}
+            onChange={(event) => edit({ ...content, level: event.target.value })}
           />
           <LongTextField
             label="Описание для поиска"
@@ -202,14 +217,14 @@ export function ReferenceEditor({
             expandable={false}
             maxChars={LearnReferenceContent.shape.description.maxLength ?? undefined}
             error={errors.description}
-            onChange={(description) => setEdits({ ...content, description })}
+            onChange={(description) => edit({ ...content, description })}
           />
           <RelatedTopics
             current={key}
             articles={articles}
             selected={content.related}
             error={errors.related}
-            onChange={(related) => setEdits({ ...content, related })}
+            onChange={(related) => edit({ ...content, related })}
           />
         </fieldset>
       </aside>

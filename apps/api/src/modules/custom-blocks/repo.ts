@@ -3,6 +3,7 @@ import {
   CustomBlockDraft as CustomBlockDraftSchema,
   type CustomBlockFieldsSource,
   customBlockType,
+  draftVersion,
   type ImportResolution,
 } from '@averra/schema'
 import { and, asc, desc, eq, isNotNull, max, or, sql } from 'drizzle-orm'
@@ -78,7 +79,7 @@ export async function placeDefinitions(
 const revisionOf = (definition: Record<string, unknown>, script: string) =>
   script === '' ? definition : { ...definition, script }
 
-/** Свой блок для админки: черновик, опубликованное, есть ли разница и время */
+/** Свой блок для админки: черновик, опубликованное, есть ли разница, время и версия черновика */
 export type CustomBlockView = {
   key: string
   draft: CustomBlockDraft | null
@@ -87,7 +88,16 @@ export type CustomBlockView = {
   createdAt: string
   updatedAt: string
   publishedAt: string | null
+  /** Версия черновика (draft-version.ts): её присылают при сохранении и возврате из истории */
+  version: string
 }
+
+/**
+ * Версия черновика — по тому, что лежит в базе, а не по прочитанному определению: черновик, который
+ * эта версия Averra не читает (null), тоже должен отличаться от другого такого же
+ */
+export const blockDraftVersion = (row: Pick<Row, 'draft' | 'scriptDraft'>) =>
+  draftVersion([row.draft, row.scriptDraft])
 
 export const viewOf = (row: Row): CustomBlockView => {
   const draft = draftOf(row)
@@ -103,6 +113,7 @@ export const viewOf = (row: Row): CustomBlockView => {
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
     publishedAt: row.publishedAt?.toISOString() ?? null,
+    version: blockDraftVersion(row),
   }
 }
 
@@ -159,15 +170,30 @@ export function customBlocksRepo(db: Db) {
       return row
     },
 
-    /** Черновик существующего блока. Опубликованное не меняется. Нет блока — undefined */
-    async saveDraft(siteId: string, draft: CustomBlockDraft) {
+    /**
+     * Черновик существующего блока. Опубликованное не меняется. Нет блока — undefined. version —
+     * версия черновика, от которой шли правки: другая — 'changed', ничего не записано. Строка блока
+     * заблокирована до записи
+     */
+    saveDraft(siteId: string, draft: CustomBlockDraft, version?: string) {
       const { definition, script } = storedParts(draft)
-      const [row] = await db
-        .update(customBlocks)
-        .set({ draft: definition, scriptDraft: script, updatedAt: new Date() })
-        .where(blockIs(siteId, draft.key))
-        .returning()
-      return row
+      return db.transaction(async (tx) => {
+        const [current] = await tx
+          .select()
+          .from(customBlocks)
+          .where(blockIs(siteId, draft.key))
+          .for('update')
+        if (!current) return undefined
+        if (version !== undefined && blockDraftVersion(current) !== version) {
+          return 'changed' as const
+        }
+        const [row] = await tx
+          .update(customBlocks)
+          .set({ draft: definition, scriptDraft: script, updatedAt: new Date() })
+          .where(eq(customBlocks.id, current.id))
+          .returning()
+        return row
+      })
     },
 
     /**

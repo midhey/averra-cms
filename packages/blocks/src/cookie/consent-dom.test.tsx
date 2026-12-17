@@ -199,6 +199,21 @@ describe('старый браузер без <dialog> (iOS до 15.4)', () => {
     expect(counters()).toEqual([])
   })
 
+  it('плашка держит место внизу; после выбора фокус — на содержимое, а не на body', () => {
+    restore = withoutDialogApi()
+    const { notice } = mount('bar')
+    const html = document.documentElement
+    expect(html.style.getPropertyValue('scroll-padding-bottom')).toMatch(/px$/)
+    const all = button(notice, 'all')
+    all.focus()
+    all.click()
+    expect(notice.hidden).toBe(true)
+    expect(html.style.getPropertyValue('scroll-padding-bottom')).toBe('')
+    const main = required(document.querySelector<HTMLElement>('main'))
+    expect(document.activeElement).toBe(main)
+    expect(main.getAttribute('tabindex')).toBe('-1')
+  })
+
   it('окно по центру: открыто атрибутом open, «Только необходимые» — без счётчика', () => {
     restore = withoutDialogApi()
     const { root, notice } = mount('modal')

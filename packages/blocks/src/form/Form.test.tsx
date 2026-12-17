@@ -45,6 +45,15 @@ describe('блок «Форма»', () => {
     expect(html).not.toContain('<script')
   })
 
+  it('звёздочка обязательного поля объяснена строкой над полями', () => {
+    expect(html).toMatch(/<p[^>]*aria-hidden="true"[^>]*><span[^>]*>\*<\/span> — обязательные поля/)
+    const optional = render({
+      ...form.example,
+      fields: [{ name: 'email', type: 'email', label: 'Почта' }],
+    })
+    expect(optional).not.toContain('обязательные поля')
+  })
+
   it('атрибуты проверки — из схемы полей', () => {
     const name = tag(html, 'lead-name')
     for (const part of ['type="text"', 'name="name"', 'required=""', 'maxlength="100"']) {

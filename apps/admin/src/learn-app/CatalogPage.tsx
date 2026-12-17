@@ -83,6 +83,14 @@ export function CatalogPage() {
       : []
   const active = filters.some(({ value }) => value === category) ? category : ALL
   const shown = active === ALL ? found : found.filter(({ course }) => course.category === active)
+  // Итог поиска и фильтра — для диктора, в постоянной области статуса (ниже): область, которая
+  // появилась вместе с текстом, часть дикторов не читает
+  const filtering = needle !== '' || active !== ALL
+  const searchStatus = !filtering
+    ? ''
+    : shown.length === 0
+      ? 'Курсов не найдено'
+      : `Найдено: ${countRu(shown.length, courseForms)}`
   // «Мои курсы» — начатые или купленные, пока не пройдены (макет): бесплатные курсы без начала
   // и пройденные остаются в общем каталоге со своими метками
   const mine = studentId
@@ -196,6 +204,9 @@ export function CatalogPage() {
               }}
             />
           )}
+          <p role="status" className="visually-hidden">
+            {view.length > 0 && !courses.error ? searchStatus : ''}
+          </p>
           {courses.error ? (
             courses.error instanceof LearnRequestError && courses.error.status === 404 ? (
               <p role="status">Курсы пока недоступны.</p>
@@ -205,7 +216,7 @@ export function CatalogPage() {
           ) : view.length === 0 ? (
             <p>Курсы пока не опубликованы.</p>
           ) : shown.length === 0 ? (
-            <p role="status">По этому запросу курсы не найдены.</p>
+            <p>По этому запросу курсы не найдены.</p>
           ) : (
             <div className={styles.grid}>
               {shown.slice(0, visible).map((entry) => (

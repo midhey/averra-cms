@@ -141,6 +141,7 @@ function FlashCard({
   const submitted = useRef(false)
   const heading = useRef<HTMLHeadingElement>(null)
   const answer = useRef<HTMLDivElement>(null)
+  const flashCard = useRef<HTMLElement>(null)
   useEffect(() => heading.current?.focus(), [])
   useEffect(() => {
     if (revealed) answer.current?.focus()
@@ -155,8 +156,11 @@ function FlashCard({
     [onGrade],
   )
 
+  // Клавиши 1–4 слушает сама карточка, а не окно: оценка ставится, только когда фокус внутри
+  // карточки. Случайная «1» в другом месте страницы (голосовой ввод, дрожь руки) не оценит слово
   useEffect(() => {
-    if (!revealed) return
+    const section = flashCard.current
+    if (!revealed || !section) return
     const handleKey = (event: KeyboardEvent) => {
       if (
         event.defaultPrevented ||
@@ -178,12 +182,12 @@ function FlashCard({
       event.preventDefault()
       grade(selected.quality)
     }
-    window.addEventListener('keydown', handleKey)
-    return () => window.removeEventListener('keydown', handleKey)
+    section.addEventListener('keydown', handleKey)
+    return () => section.removeEventListener('keydown', handleKey)
   }, [revealed, grade])
 
   return (
-    <section className={styles.flash} aria-label="Карточка для повторения">
+    <section ref={flashCard} className={styles.flash} aria-label="Карточка для повторения">
       <HandNote size="small">
         {revealed ? 'честно оцените, как вспомнилось' : 'сначала вспомните сами'}
       </HandNote>
@@ -246,7 +250,7 @@ function FlashCard({
               </small>
             </Button>
           ))}
-          <p className={cabinet.muted}>Оценки доступны клавишами 1–4.</p>
+          <p className={cabinet.muted}>Пока фокус на карточке, оценки — клавишами 1–4.</p>
         </fieldset>
       )}
     </section>

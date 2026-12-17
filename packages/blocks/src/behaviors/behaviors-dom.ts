@@ -419,7 +419,9 @@ async function send(
   if (errorBox) errorBox.hidden = true
   form.setAttribute('data-form-sending', '')
   form.setAttribute('aria-busy', 'true')
-  if (submit) submit.disabled = true
+  // aria-disabled, а не disabled: выключенная кнопка потеряла бы фокус, и после ошибки человек
+  // начинал бы с начала окна. Повторную отправку останавливает data-form-sending выше
+  submit?.setAttribute('aria-disabled', 'true')
   try {
     const body = new URLSearchParams()
     for (const [key, value] of new FormData(form)) {
@@ -468,7 +470,7 @@ async function send(
   } finally {
     form.removeAttribute('data-form-sending')
     form.removeAttribute('aria-busy')
-    if (submit) submit.disabled = false
+    submit?.removeAttribute('aria-disabled')
   }
 }
 

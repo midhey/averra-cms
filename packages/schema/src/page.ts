@@ -253,6 +253,12 @@ export type PageDraftSave = z.infer<typeof PageDraftSave>
 /** Публикация страницы: версия черновика, который видел человек. Тело можно не присылать */
 export const PagePublish = z.strictObject({ updatedAt: PageDraftVersion.optional() })
 
+/**
+ * Возврат версии из истории: версия черновика, на котором открыт редактор. Без неё — возврат как
+ * раньше; с ней черновик, который за это время сохранили в другом месте, не затирается (409)
+ */
+export const PageRestore = PagePublish
+
 /** Содержимое новой страницы по шаблону. Проходит через схему, поэтому не разойдётся с ней */
 export function pageTemplateContent(template: PageTemplate): PageContent {
   const blocks = template === 'hero' ? [{ id: 'hero', type: 'hero', props: hero.example }] : []

@@ -1,5 +1,6 @@
 import type { MailTemplateText } from '@averra/schema'
 import { useRef, useState } from 'react'
+import { isDraftChanged } from '../editor/use-draft-save'
 import { type ApiIssue, ApiRequestError, messageOf } from '../errors'
 import { formatDateTime } from '../pages-format'
 import type { changeMailTemplate, EditableMailTemplate } from '../queries'
@@ -14,22 +15,39 @@ import styles from './MailTemplateEditor.module.scss'
 type Action = Parameters<typeof changeMailTemplate>[2]
 type Preview = { subject: string; html: string; text: string }
 
+/** Текст в редакторе: черновик, а нет его — опубликованный или стандартный */
+const textOf = (template: EditableMailTemplate) =>
+  template.draft ?? template.published ?? template.defaultText
+
 export function MailTemplateEditor({
   template,
   onAction,
+  onReload,
 }: {
   template: EditableMailTemplate
-  onAction: (action: Action, text: MailTemplateText) => Promise<Preview | null>
+  /**
+   * Действие с текстом. version — версия черновика, на котором стоит редактор (draft-version.ts).
+   * Ответ — предпросмотр или новая версия черновика
+   */
+  onAction: (
+    action: Action,
+    text: MailTemplateText,
+    version: string,
+  ) => Promise<Preview | { version: string } | null>
+  /** Свежий шаблон с сервера: после 409 «черновик изменили» — «Загрузить свежую версию» */
+  onReload?: () => Promise<EditableMailTemplate | undefined>
 }) {
   const [state, setState] = useState(template)
-  const [text, setText] = useState<MailTemplateText>(
-    template.draft ?? template.published ?? template.defaultText,
-  )
+  const [text, setText] = useState<MailTemplateText>(textOf(template))
   const [baseline, setBaseline] = useState(text)
+  // Версия черновика, на котором стоят правки: её сверяют сохранение и публикация
+  const version = useRef(template.version)
   const [preview, setPreview] = useState<Preview>()
   const [issues, setIssues] = useState<readonly ApiIssue[]>([])
   const [notice, setNotice] = useState<{ error: boolean; text: string }>()
-  const [pending, setPending] = useState<Action>()
+  // Черновик изменили в другом месте: рядом с ошибкой — «Загрузить свежую версию»
+  const [stale, setStale] = useState(false)
+  const [pending, setPending] = useState<Action | 'reload'>()
   const body = useRef<HTMLTextAreaElement>(null)
   const confirm = useConfirm()
   useReportUnsaved(JSON.stringify(text) !== JSON.stringify(baseline))
@@ -48,10 +66,12 @@ export function MailTemplateEditor({
       return
     setPending(action)
     setNotice(undefined)
+    setStale(false)
     setIssues([])
     try {
-      const result = await onAction(action, text)
-      if (action === 'preview' && result) setPreview(result)
+      const result = await onAction(action, text, version.current)
+      if (result && 'version' in result) version.current = result.version
+      if (action === 'preview' && result && 'html' in result) setPreview(result)
       else {
         const next =
           action === 'reset'
@@ -85,7 +105,35 @@ export function MailTemplateEditor({
       }
     } catch (error) {
       if (error instanceof ApiRequestError) setIssues(error.issues)
-      setNotice({ error: true, text: messageOf(error) })
+      const changed = isDraftChanged(error)
+      setStale(changed && onReload !== undefined)
+      setNotice({
+        error: true,
+        text: changed
+          ? `${messageOf(error)}. Загрузите свежую версию — правки в форме пропадут, нужное скопируйте заранее`
+          : messageOf(error),
+      })
+    } finally {
+      setPending(undefined)
+    }
+  }
+
+  async function reload() {
+    if (!onReload || pending) return
+    setPending('reload')
+    try {
+      const fresh = await onReload()
+      if (!fresh) throw new Error('Шаблон письма не найден')
+      setState(fresh)
+      setText(textOf(fresh))
+      setBaseline(textOf(fresh))
+      version.current = fresh.version
+      setPreview(undefined)
+      setIssues([])
+      setStale(false)
+      setNotice({ error: false, text: 'Загружена свежая версия черновика' })
+    } catch (error) {
+      setNotice({ error: true, text: `Не удалось загрузить: ${messageOf(error)}` })
     } finally {
       setPending(undefined)
     }
@@ -191,10 +239,26 @@ export function MailTemplateEditor({
         )}
       </div>
       {pending && (
-        <p role="status">{pending === 'preview' ? 'Собираю предпросмотр…' : 'Сохраняю…'}</p>
+        <p role="status">
+          {pending === 'preview'
+            ? 'Собираю предпросмотр…'
+            : pending === 'reload'
+              ? 'Загружаю черновик…'
+              : 'Сохраняю…'}
+        </p>
       )}
       {notice && (
-        <InlineAlert tone={notice.error ? 'danger' : 'success'} live>
+        <InlineAlert
+          tone={notice.error ? 'danger' : 'success'}
+          live
+          action={
+            stale ? (
+              <Button size="small" loading={pending === 'reload'} onClick={() => void reload()}>
+                Загрузить свежую версию
+              </Button>
+            ) : undefined
+          }
+        >
           {notice.text}
         </InlineAlert>
       )}

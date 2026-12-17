@@ -48,6 +48,13 @@ export function Form({ id, data, headingLevel, formAction }: BlockComponentProps
           aria-label={data.title}
           onSubmit={action === undefined ? preventSubmit : undefined}
         >
+          {/* Звёздочку зрячему объясняет эта строка. Диктору она не нужна: обязательность он
+              слышит из атрибута required, а звёздочки у полей от него скрыты */}
+          {data.fields.some((field) => field.required) && (
+            <p className={styles.requiredNote} aria-hidden="true">
+              <span className={styles.required}>*</span> — обязательные поля
+            </p>
+          )}
           {data.fields.map((field) => (
             <Field key={field.name} field={field} id={fieldId(field.name)} />
           ))}
