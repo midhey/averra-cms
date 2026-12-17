@@ -16,10 +16,10 @@ import { can, forbiddenMessages, LOOK_PUBLISH_LOCKED } from '../../auth/access'
 import { type AuthEnv, notFound, requireSite } from '../../auth/middleware'
 import type { Db } from '../../db/client'
 import { pages } from '../../db/schema'
-import { conflict, lookLocked } from '../../errors'
+import { conflict, draftChanged, lookLocked } from '../../errors'
 import { errorForLog } from '../../log-error'
 import type { SitePublisher } from '../../publish/queue'
-import { validate } from '../../validate'
+import { draftVersionQuery, validate } from '../../validate'
 import { placeMediaIssues } from '../custom-blocks/place-media'
 import { placeDefinitions } from '../custom-blocks/repo'
 import { readStoredSettings } from '../settings/read'
@@ -28,6 +28,9 @@ import { sitesRepo } from '../sites/repo'
 import { footerRepo, policyOf } from './repo'
 
 const SiteParams = z.object({ siteId: Uuid() })
+
+const FOOTER_CHANGED =
+  'Черновик подвала изменили в другом месте (другая вкладка, коллега или токен MCP), пока он был открыт'
 
 type FooterDeps = {
   db: Db
@@ -54,7 +57,14 @@ export function footerRoutes({ db, publisher, log }: FooterDeps) {
     }
   }
 
-  const saveDraft = async (c: Context<AuthEnv>, siteId: string, input: Footer) => {
+  // version — версия черновика, от которой шли правки (draft-version.ts): другая — 409, черновик
+  // не меняется. Так же сверяет и возврат из истории
+  const saveDraft = async (
+    c: Context<AuthEnv>,
+    siteId: string,
+    input: Footer,
+    version?: string,
+  ) => {
     const footer = input
     // Владелец доверил токену черновик вместе с видом: человек проверит предпросмотр до публикации.
     // Людям без header.look вид по-прежнему закрыт
@@ -75,7 +85,8 @@ export function footerRoutes({ db, publisher, log }: FooterDeps) {
       return c.json(conflict('Подвал не сохранить: причина — у каждого поля', issues), 409)
     }
     // Вид сверяется ещё раз внутри сохранения, под блокировкой строки сайта
-    const state = await repo.saveDraft(siteId, footer, lookLockedForMe)
+    const state = await repo.saveDraft(siteId, footer, lookLockedForMe, version)
+    if (state === 'changed') return c.json(draftChanged(FOOTER_CHANGED), 409)
     if (state === 'look') return c.json(lookLocked(forbiddenMessages['header.look']), 403)
     if (!state) return c.json(notFound('Сайт не найден'), 404)
     return c.json(state, 200)
@@ -128,31 +139,41 @@ export function footerRoutes({ db, publisher, log }: FooterDeps) {
         '/',
         validate('param', SiteParams),
         site('header.draft'),
+        draftVersionQuery,
         validate('json', Footer),
         async (c) => {
-          return saveDraft(c, c.req.valid('param').siteId, c.req.valid('json'))
+          const { version } = c.req.valid('query')
+          return saveDraft(c, c.req.valid('param').siteId, c.req.valid('json'), version)
         },
       )
 
       // Публикация: большому подвалу нужна опубликованная политика — в нём форма с телефоном
-      .post('/publish', validate('param', SiteParams), site('header.edit'), async (c) => {
-        const { siteId } = c.req.valid('param')
-        // Как у шапки: изменённый вид (его мог положить токен) выпускает на сайт только владелец
-        if (c.var.actor.kind === 'user' && !can(c.var.siteRole, 'header.look')) {
-          const current = await repo.read(siteId)
-          if (current && !sameFooterLook(current.draft, current.published ?? defaultFooter)) {
-            return c.json(lookLocked(LOOK_PUBLISH_LOCKED), 403)
+      // ?version= — версия черновика, который видел человек: без неё публикуется черновик из базы
+      .post(
+        '/publish',
+        validate('param', SiteParams),
+        site('header.edit'),
+        draftVersionQuery,
+        async (c) => {
+          const { siteId } = c.req.valid('param')
+          // Как у шапки: изменённый вид (его мог положить токен) выпускает на сайт только владелец
+          if (c.var.actor.kind === 'user' && !can(c.var.siteRole, 'header.look')) {
+            const current = await repo.read(siteId)
+            if (current && !sameFooterLook(current.draft, current.published ?? defaultFooter)) {
+              return c.json(lookLocked(LOOK_PUBLISH_LOCKED), 403)
+            }
           }
-        }
-        const result = await repo.publish(siteId, c.var.actor)
-        if (!result) return c.json(notFound('Сайт не найден'), 404)
-        if (result.problem) {
-          const first = result.problem[0]?.message ?? ''
-          return c.json(conflict(`Подвал не опубликовать: ${first}`, result.problem), 409)
-        }
-        await rebuild(siteId)
-        return c.json(result.state, 200)
-      })
+          const result = await repo.publish(siteId, c.var.actor, c.req.valid('query').version)
+          if (!result) return c.json(notFound('Сайт не найден'), 404)
+          if (result.changed) return c.json(draftChanged(FOOTER_CHANGED), 409)
+          if (result.problem) {
+            const first = result.problem[0]?.message ?? ''
+            return c.json(conflict(`Подвал не опубликовать: ${first}`, result.problem), 409)
+          }
+          await rebuild(siteId)
+          return c.json(result.state, 200)
+        },
+      )
 
       // Убрать подвал с сайта: внизу страниц снова прежняя полоса с документами, настройки
       // остаются черновиком. Сайт пересобирается, если подвал на нём был

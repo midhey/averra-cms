@@ -567,7 +567,18 @@ describe('Вход и данные ученика', () => {
       },
       second.cookie,
     )
-    const state = await (await request('/me/state', 'GET', undefined, second.cookie)).json()
+    const response = await request('/me/state', 'GET', undefined, second.cookie)
+    const tag = response.headers.get('etag')
+    const state = await response.json()
+    // Кабинет перепроверяет состояние меткой: без изменений — 304 без тела
+    const revalidate = (session: string) =>
+      api.app.request(`${root}/me/state`, {
+        headers: { origin: testOrigins.learn, cookie: session, 'if-none-match': tag ?? '' },
+      })
+    expect(tag).toBeTruthy()
+    const unchanged = await revalidate(second.cookie)
+    expect(unchanged.status).toBe(304)
+    expect(unchanged.headers.get('cache-control')).toBe('private, no-store')
     expect(state).toMatchObject({
       snapshot: {
         state: {
@@ -588,6 +599,7 @@ describe('Вход и данные ученика', () => {
       vocab: [{ key: 'word', updatedAt: '2026-01-06T12:00:00.000Z', card: null }],
     })
     await send({ id: crypto.randomUUID(), vocab: first.vocab })
+    expect((await revalidate(cookie)).status).toBe(200)
     expect(await (await request('/me/state', 'GET', undefined, cookie)).json()).toMatchObject({
       snapshot: { state: { vocab: expect.not.objectContaining({ word: expect.anything() }) } },
     })

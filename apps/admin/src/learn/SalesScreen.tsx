@@ -18,8 +18,7 @@ import { PageHeader } from '../ui/PageHeader'
 import { FormActions, formClassName, Screen, splitLayoutClassName } from '../ui/Screen'
 import { SkeletonLines } from '../ui/Skeleton'
 import { StatusPill } from '../ui/StatusPill'
-import { usePageTitle } from '../ui/use-page-title'
-import { useSiteId } from '../use-site'
+import { useSiteId, useSitePageTitle } from '../use-site'
 import { AccessTerm } from './AccessTerm'
 import { LearnWriteError } from './authoring-ui'
 import { useLearnWrite } from './learn-api'
@@ -109,7 +108,7 @@ export function SalesScreen({ paymentId }: { paymentId?: string }) {
   })
   const total = sales.data?.total ?? 0
   const { summary } = sales.data ?? {}
-  usePageTitle('Продажи')
+  useSitePageTitle('Продажи')
   return (
     <Screen layout="wide">
       <PageHeader

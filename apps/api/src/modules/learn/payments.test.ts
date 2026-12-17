@@ -218,6 +218,18 @@ describe('Продажа доступа к материалам', () => {
       (await request(api.app, `${root}/payments/${created.id}`, 'GET', undefined, guest.headers))
         .status,
     ).toBe(404)
+    // Платёж ждёт банка: страница оплаты без JavaScript обновляет себя сама (meta refresh) —
+    // ученик увидит подтверждение, ничего не нажимая
+    const waitingPage = await request(
+      api.app,
+      `${root}/payments/${created.id}/page`,
+      'GET',
+      undefined,
+      student.headers,
+    )
+    const waitingHtml = await waitingPage.text()
+    expect(waitingHtml).toContain('Ждём подтверждения оплаты')
+    expect(waitingHtml).toContain('<meta http-equiv="refresh" content="5" />')
 
     expect(
       (

@@ -10,6 +10,7 @@ import { InlineAlert } from '../ui/InlineAlert'
 import { StatusPill } from '../ui/StatusPill'
 import styles from './History.module.scss'
 import { authorLabel, restoredMessage, restoreQuestion } from './history-format'
+import { RevisionList } from './RevisionList'
 
 type Props = {
   siteId: string
@@ -17,11 +18,24 @@ type Props = {
   canRestore: boolean
   unsaved: boolean
   busy: boolean
+  /**
+   * Версия черновика, на котором открыт экран (draft-version.ts): возврат не затрёт черновик,
+   * сохранённый за это время в другом месте. Функция — версия берётся в момент нажатия
+   */
+  version?: () => string | undefined
   onRestored: () => Promise<void>
 }
 
 /** История общих настроек: тот же возврат в черновик, что у страниц, без предпросмотра версии */
-export function SiteHistory({ siteId, entity, canRestore, unsaved, busy, onRestored }: Props) {
+export function SiteHistory({
+  siteId,
+  entity,
+  canRestore,
+  unsaved,
+  busy,
+  version,
+  onRestored,
+}: Props) {
   const id = useId()
   const [open, setOpen] = useState(false)
   const [selectedId, setSelectedId] = useState<string | null>(null)
@@ -34,6 +48,7 @@ export function SiteHistory({ siteId, entity, canRestore, unsaved, busy, onResto
       if (!selected) return
       const res = await api.sites[':siteId'][entity].revisions[':revisionId'].restore.$post({
         param: { siteId, revisionId: selected.id },
+        query: { version: version?.() },
       })
       if (!res.ok) throw await apiRequestError(res)
       await onRestored()
@@ -58,31 +73,23 @@ export function SiteHistory({ siteId, entity, canRestore, unsaved, busy, onResto
           {history.data?.length === 0 && (
             <p>Публикаций пока нет. Каждая публикация появится здесь.</p>
           )}
-          <ol className={styles.list}>
-            {history.data?.map((revision) => (
-              <li key={revision.id}>
-                <button
-                  type="button"
-                  className={styles.item}
-                  aria-pressed={selectedId === revision.id}
-                  disabled={restore.isPending}
-                  onClick={() => {
-                    setSelectedId(revision.id)
-                    setNotice(undefined)
-                    restore.reset()
-                  }}
-                >
-                  <span className={styles.version}>
-                    Версия {revision.version}
-                    {revision.current && <StatusPill tone="success">текущая</StatusPill>}
-                  </span>
-                  <span className={styles.meta}>
-                    {formatDateTime(revision.publishedAt)} · {authorLabel(revision.author)}
-                  </span>
-                </button>
-              </li>
-            ))}
-          </ol>
+          {history.data && (
+            <RevisionList
+              items={history.data.map((revision) => ({
+                id: revision.id,
+                version: revision.version,
+                meta: `${formatDateTime(revision.publishedAt)} · ${authorLabel(revision.author)}`,
+                badge: revision.current && <StatusPill tone="success">текущая</StatusPill>,
+              }))}
+              selectedId={selectedId}
+              disabled={restore.isPending}
+              onSelect={(revisionId) => {
+                setSelectedId(revisionId)
+                setNotice(undefined)
+                restore.reset()
+              }}
+            />
+          )}
           {selected && canRestore && (
             <div className={styles.actions}>
               <p className={styles.hint}>

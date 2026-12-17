@@ -56,11 +56,14 @@ test('ширина колонки меняется с клавиатуры и з
   expect(phone.content).toBeLessThanOrEqual(375)
 })
 
-test('статистика и список учеников используют всю рабочую область', async ({ page }) => {
+test('статистика, список учеников и скрипт сайта используют всю рабочую область', async ({
+  page,
+}) => {
   await page.setViewportSize({ width: 1440, height: 900 })
   for (const [path, heading] of [
     ['/learn/overview', 'Статистика'],
     ['/students', 'Ученики'],
+    ['/script', 'Скрипт сайта'],
   ] as const) {
     await page.goto(path)
     await expect(page.getByRole('heading', { name: heading, level: 1, exact: true })).toBeVisible()

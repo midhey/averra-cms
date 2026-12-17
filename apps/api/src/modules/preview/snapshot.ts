@@ -57,13 +57,10 @@ export async function draftSnapshot(
     ...definitions.flatMap((definition) => cssMediaIds(definition.css)),
   ]
   // Для меню нужны лишь адреса и видимые id блоков, а не содержимое остальных страниц.
-  const targets = await repo.listPages(siteId)
-  const drafts = await Promise.all(
-    targets.map(async ({ slug }) => {
-      const page = await repo.findPage(siteId, slug)
-      return { slug, blocks: visibleBlocks(page?.draft.blocks ?? []) }
-    }),
-  )
+  const drafts = (await repo.draftBlockOutlines(siteId)).map(({ slug, blocks }) => ({
+    slug,
+    blocks: visibleBlocks(blocks),
+  }))
   const learn = await learnLanding(
     db,
     siteId,

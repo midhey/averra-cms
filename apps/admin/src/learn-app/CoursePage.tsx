@@ -1,7 +1,17 @@
-import { useQuery } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Outlet, useLocation, useMatchRoute } from '@tanstack/react-router'
-import { createContext, useContext, useId, useLayoutEffect, useRef, useState } from 'react'
+import {
+  createContext,
+  useContext,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from 'react'
 import { Breadcrumbs } from '../ui/Breadcrumbs'
+import { buttonClassName } from '../ui/Button'
+import { EmptyState } from '../ui/EmptyState'
 import { Icon } from '../ui/Icon'
 import { Tabs } from '../ui/Tabs'
 import { type CourseOutline, type CourseProducts, LearnVersionError, learnQueries } from './api'
@@ -41,6 +51,17 @@ export function CourseOutlet({ slug }: { slug: string }) {
   const incompatible =
     course.error instanceof LearnVersionError || personalized.error instanceof LearnVersionError
   const inLesson = match({ to: '/courses/$slug/lessons/$id' })
+  const lessonId = inLesson ? inLesson.id : undefined
+  const queryClient = useQueryClient()
+  const outlineLoaded = Boolean(course.data)
+  // Урок по прямой ссылке запрашиваем вместе с оглавлением, а не после него: иначе до первого
+  // кадра урока на мобильной сети уходил лишний круг к API. Доступ урока ещё неизвестен, поэтому
+  // берём общий адрес — его же урок использует для бесплатных уроков. Закрытый ответит 403, и урок
+  // запросит личный адрес, как раньше
+  useEffect(() => {
+    if (lessonId && !outlineLoaded)
+      void queryClient.prefetchQuery(learnQueries.lesson(slug, lessonId))
+  }, [queryClient, slug, lessonId, outlineLoaded])
   // Оглавление уже на экране: неудачная фоновая перезагрузка его не убирает — иначе вместе с ним
   // пропал бы начатый урок и ответы в нём. Ошибку показываем, только когда показывать нечего
   if (course.error && !course.data) {
@@ -156,7 +177,11 @@ function CourseOverview({ course }: { course: CourseOutline }) {
           </a>
         </div>
       )}
-      {units.length === 0 && <p role="status">Уроки пока не опубликованы.</p>}
+      {units.length === 0 && (
+        <div role="status">
+          <EmptyState icon="book" title="Уроки пока не опубликованы" />
+        </div>
+      )}
       {productsError instanceof LearnVersionError && <CabinetUpdate />}
       {selected && (
         <Tabs
@@ -175,6 +200,8 @@ function CourseOverview({ course }: { course: CourseOutline }) {
           value={selected.module.id}
           onChange={setSelection}
           className={styles.moduleTabs}
+          // В панели свои ссылки на уроки: лишняя остановка Tab на самой панели не нужна
+          panelFocusable={false}
         >
           <div className={styles.stack} id={selected.module.id} ref={modulePanel}>
             <ModuleHeading
@@ -221,7 +248,7 @@ function CourseOverview({ course }: { course: CourseOutline }) {
             <h2>Остальное открывает преподаватель</h2>
             <p>Запишись на занятие, чтобы обсудить доступ к урокам.</p>
           </div>
-          <a href={tutor} className={styles.primary}>
+          <a href={tutor} className={buttonClassName({ variant: 'primary' })}>
             Записаться на занятие <Icon name="external" />
           </a>
         </section>
@@ -263,7 +290,7 @@ function ModuleHeading({
       </div>
       {certificate && isLevel(module) ? (
         <LearnLink
-          className={styles.button}
+          className={buttonClassName()}
           to="/courses/$slug/certificate/$moduleId"
           params={{ slug, moduleId: module.id }}
         >

@@ -141,10 +141,63 @@ describe('черновик и публикация', () => {
       draft: theme,
       published: defaultTheme,
       unpublished: true,
+      version: expect.any(String),
     })
     expect((await ok(await publish())).published).toEqual(theme)
     expect((await ok(await save(defaultTheme))).unpublished).toBe(true)
     expect((await ok(await publish())).published).toEqual(defaultTheme)
+  })
+})
+
+describe('версия черновика', () => {
+  const saveAt = (body: unknown, version: string) =>
+    app.request(`${url}?version=${version}`, {
+      method: 'PUT',
+      headers: json(owner.headers),
+      body: JSON.stringify(body),
+    })
+  const publishAt = (version: string) =>
+    app.request(`${url}/publish?version=${version}`, { method: 'POST', headers: owner.headers })
+  const versionOf = async (res: Response) => ((await ok(res)) as View & { version: string }).version
+
+  it('сохранение и публикация с чужой версией — 409, черновик и сайт не меняются', async () => {
+    const opened = await versionOf(await read())
+    // Пока экран был открыт, черновик сохранили в другом месте (токен, вторая вкладка)
+    const next = await versionOf(await saveAt(preset('night'), opened))
+    expect(next).not.toBe(opened)
+    const stale = await saveAt(preset('warm'), opened)
+    expect(stale.status).toBe(409)
+    expect(await stale.json()).toMatchObject({ error: { code: 'draft_changed' } })
+    expect((await ok(await read())).draft).toEqual(preset('night'))
+
+    // Публикация того, что человек не видел, не проходит, сайт не пересобирается
+    expect((await publishAt(opened)).status).toBe(409)
+    expect(requested).toEqual([])
+    expect((await ok(await publishAt(next))).published).toEqual(preset('night'))
+  })
+
+  it('то же содержимое ещё раз — не конфликт: версия — отпечаток черновика', async () => {
+    const opened = await versionOf(await read())
+    const saved = await versionOf(await saveAt(preset('night'), opened))
+    expect(await versionOf(await saveAt(preset('night'), saved))).toBe(saved)
+  })
+
+  it('возврат из истории с чужой версией — 409', async () => {
+    await ok(await save(preset('warm')))
+    await ok(await publish())
+    const opened = await versionOf(await read())
+    await ok(await save(preset('night')))
+    const history = await app.request(`${url}/revisions`, { headers: owner.headers })
+    const [revision] = (await history.json()) as { id: string }[]
+    const restore = (version: string) =>
+      app.request(`${url}/revisions/${revision?.id}/restore?version=${version}`, {
+        method: 'POST',
+        headers: owner.headers,
+      })
+    expect((await restore(opened)).status).toBe(409)
+    expect((await ok(await read())).draft).toEqual(preset('night'))
+    const current = await versionOf(await read())
+    expect((await ok(await restore(current))).draft).toEqual(preset('warm'))
   })
 })
 

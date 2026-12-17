@@ -47,7 +47,7 @@ Typecheck изменённого пакета идёт всегда вместе
 | только стили: `*.scss`, `*.css` | стилевые проверки `@averra/ui` (компиляция `.scss` ui и админки, сырые цвета, объявленные `var()`) и тесты, которые читают текст CSS (ниже) | глазами на стенде 1440 и 390, светлая и тёмная тема; e2e не нужен | typecheck, тесты, весь e2e |
 | CSS блоков `packages/blocks/src/<папка>/*.css` | как выше; тесты блоков `src/<папка>/` (`base.css` — все тесты блоков) и `apps/renderer/src/lib/theme-roles.test.ts` | как выше | всё |
 | `apps/admin/src/theme/*.scss` | как выше; `src/theme/site-theme.test.ts` админки | как выше | всё |
-| исходники CSS справочника: `packages/ui/src/learn.scss`, `learn-server.scss`, `foundation/{_index.scss,config,tokens,tools}`, `foundation/base/_global.scss`, `foundation/utilities/_accessibility.scss`, `themes/_learn.scss`, `components/`, `packages/blocks/src/ui/LogoText.module.css` | как выше и подсказку `pnpm --filter @averra/ui build:learn-css` (входы — `packages/ui/tools/learn-css.ts`) | глазами: админка и кабинет | всё |
+| исходники CSS серверных страниц: `packages/ui/src/learn.scss`, `learn-server.scss`, `_learn-reference.scss`, `apps/api/src/modules/leads/page.scss`, `foundation/{_index.scss,config,tokens,tools}`, `foundation/base/_global.scss`, `foundation/utilities/_accessibility.scss`, `themes/_learn.scss`, `components/`, `packages/blocks/src/ui/LogoText.module.css` | как выше и подсказку `pnpm --filter @averra/ui build:learn-css` (входы — `packages/ui/tools/learn-css.ts`) | глазами: админка и кабинет | всё |
 | `packages/schema` | typecheck схемы и всех зависимых; тесты схемы и `deploy/tests/fleet.test.ts` | e2e области, если менялся контракт API | тесты зависимых, e2e |
 | `packages/tokens`, `packages/blocks`, `packages/ui` (TS) | typecheck пакета и зависимых; все тесты пакета | глазами | тесты зависимых, e2e |
 | `apps/api/src/modules/<модуль>` | typecheck API и зависимых (админка, MCP, рендерер, e2e, пример); тесты `src/modules/<модуль>/` | e2e области и `@smoke` | всё |
@@ -104,12 +104,24 @@ CSS, `theme-roles.test.ts` рендерера — переменные темы 
 `pnpm --filter @averra/deploy exec vitest run tests/<файл>`.
 
 В CI job `e2e` гоняет весь набор Playwright тремя шардами (`--shard=i/3`, matrix). Каждый шард
-поднимает свои API, админку и рендерер на чистой базе PGlite, внешних сервисов не нужно. Chromium
-устанавливается командой `pnpm --filter @averra/e2e exec playwright install --with-deps chromium`.
-При падении трасса и HTML-отчёт шарда сохраняются артефактом `e2e-traces-<номер>` из
-`e2e/test-results` и `e2e/playwright-report`. Сценарии с тегом `@smoke` — вход, правка и
-публикация страницы, отправка формы и просмотр заявки, предпросмотр по ссылке и тема — входят в
-полный набор и удобны локально как быстрая проверка.
+поднимает свои API, админку и рендерер на чистой базе PGlite, внешних сервисов не нужно. Playwright
+делит тесты между шардами поровну по числу, а тесты второго шарда (шапка на собранном сайте, Learn)
+дольше, поэтому CI задаёт веса `PWTEST_SHARD_WEIGHTS=6:5:6`: после крупной правки набора сверьте
+время шардов в логе. Chromium берётся из кэша по версии Playwright; без кэша ставится командой
+`pnpm --filter @averra/e2e exec playwright install --with-deps chromium`. Трасса в CI пишется только
+на повторе упавшего теста (`trace: on-first-retry`, повтор в CI один), локально — каждому тесту и
+остаётся у упавших. При падении трасса, снимок экрана и HTML-отчёт шарда сохраняются артефактом
+`e2e-traces-<номер>` из `e2e/test-results` и `e2e/playwright-report`.
+
+Сценарии с тегом `@smoke` — вход, правка и публикация страницы, публикация со сборкой настоящим
+Astro в папку релиза, отправка формы и просмотр заявки, предпросмотр по ссылке, картинка из
+медиатеки на сайте и урок Learn без входа — входят в полный набор и удобны локально как быстрая
+проверка (около минуты вместе с подъёмом серверов).
+
+Снимки экрана для сверки с макетами тесты пишут только с переменной `E2E_SHOTS=1`
+(`tests/shots.ts`), например
+`E2E_SHOTS=1 pnpm --filter @averra/e2e exec playwright test tests/header.spec.ts`: эталона у них
+нет, и на обычном прогоне они только тратят время. Файлы — в `e2e/test-results/<тест>/`.
 
 Все тесты Vitest разом — `pnpm test` (так их гоняет CI) или `pnpm test:local`. `pnpm test` пускает
 до четырёх пакетов одновременно, а каждый Vitest берёт воркеров на один меньше, чем ядер: на машине
@@ -204,8 +216,13 @@ Playwright сам поднимает свои API, админку и ренде�
   не завершает.
 - **Независимость.** Фикстура (`tests/fixtures.ts`) перед каждым тестом возвращает демо-сайт к
   исходному: главная — демо, других страниц нет. Сайт у установки один — демо-сайт, и рендерер e2e
-  показывает его без `CMS_SITE_ID`. Проверка —
-  `pnpm e2e --shuffle`.
+  показывает его без `CMS_SITE_ID`. Сохранение настроек и публикация — настоящая сборка Astro,
+  поэтому фикстура делает их, только если тест что-то поменял: сравнивает с состоянием после
+  прошлого сброса. Проверка — `pnpm e2e --shuffle`.
+- **Ожидания — условием, а не паузой.** Опрос экрана и таймеры страницы — подменёнными часами
+  (`page.clock.install()` до загрузки, затем `fastForward`), конец анимации — по
+  `getAnimations()`. Пауза `waitForTimeout` остаётся только там, где проверяется, что ничего не
+  произошло (запроса нет, перехода нет).
 - **Локаторы — по ролям и подписям** (`getByRole`, `getByLabel`), как видит человек с экранным
   диктором. Нет подписи — сначала чиним доступность. Живых областей `role="status"` бывает
   несколько — ищем статус внутри своего раздела.

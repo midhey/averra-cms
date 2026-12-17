@@ -2,6 +2,7 @@ import { form, MAIN_PAGE_SLUG } from '@averra/schema'
 import type { Page } from '@playwright/test'
 import { urls } from '../urls'
 import { expect, sites, test } from './fixtures'
+import { shot } from './shots'
 
 // Свой JS на сайте (решение «Свой JS на сайте»): скрипт своего блока — файлом только на страницах
 // с блоком и один раз; скрипт сайта — на каждой странице; CSP без inline; без JS страница работает;
@@ -227,7 +228,7 @@ test('без JavaScript: блок со скриптом виден, ссылка
       'document.documentElement.scrollWidth - document.documentElement.clientWidth',
     )
     expect(overflow, `горизонтальная прокрутка на ${width}`).toBeLessThanOrEqual(0)
-    await block.screenshot({ path: testInfo.outputPath(`custom-js-nojs-${width}.png`) })
+    await shot(block, testInfo.outputPath(`custom-js-nojs-${width}.png`))
     await context.close()
   }
 })
@@ -391,18 +392,19 @@ test('скрипт сайта в админке: черновик → предп
     page.frameLocator('iframe[data-sandbox-preview]').locator('body[data-site-script="preview"]'),
   ).toHaveCount(1)
 
-  await page.screenshot({ path: testInfo.outputPath('site-script-1440.png'), fullPage: true })
+  await shot(page, testInfo.outputPath('site-script-1440.png'), { fullPage: true })
   await page.setViewportSize({ width: 375, height: 812 })
   await expect(page.getByRole('switch', { name: 'Выполнять скрипты' })).toBeChecked()
   const overflow = await page.evaluate(
     'document.documentElement.scrollWidth - document.documentElement.clientWidth',
   )
   expect(overflow, 'экран на 375 px без прокрутки вбок').toBeLessThanOrEqual(0)
-  await page.screenshot({ path: testInfo.outputPath('site-script-375.png'), fullPage: true })
+  await shot(page, testInfo.outputPath('site-script-375.png'), { fullPage: true })
   // Рамка со скриптами — отдельным снимком: снимок всей страницы не всегда захватывает её содержимое
-  await page
-    .locator('iframe[data-sandbox-preview]')
-    .screenshot({ path: testInfo.outputPath('site-script-375-frame.png') })
+  await shot(
+    page.locator('iframe[data-sandbox-preview]'),
+    testInfo.outputPath('site-script-375-frame.png'),
+  )
   await page.setViewportSize({ width: 1440, height: 900 })
 
   await page.getByRole('button', { name: 'Опубликовать' }).click()

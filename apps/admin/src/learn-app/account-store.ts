@@ -74,6 +74,32 @@ export function createAccountStore(storage: () => LocalStorage, anonymous: Anony
     }
   }
 
+  // Разобранный снимок сервера держим в памяти: refresh() идёт на каждое изменение, а разбор zod
+  // снимка с живым словарём (~155 КБ) на телефоне — десятки миллисекунд. Строку из хранилища
+  // сравниваем с той, из которой разобран снимок: запись другой вкладки её меняет
+  let remoteCache: { key: string; raw: string; value: LearnSyncSnapshot } | undefined
+
+  function readRemote(id: string) {
+    const key = remoteKey(id)
+    const raw = get(key)
+    if (raw === null) return undefined
+    if (remoteCache?.key === key && remoteCache.raw === raw) return remoteCache.value
+    try {
+      const value = LearnSyncSnapshot.parse(JSON.parse(raw))
+      remoteCache = { key, raw, value }
+      return value
+    } catch {
+      return undefined
+    }
+  }
+
+  function writeRemote(id: string, value: LearnSyncSnapshot) {
+    const key = remoteKey(id)
+    const raw = JSON.stringify(value)
+    put(key, raw)
+    remoteCache = { key, raw, value }
+  }
+
   function queued(id: string) {
     return keys(queuePrefix(id)).flatMap((key) =>
       (read(key, QueueEntry) ?? []).map((batch) => ({ key, batch })),
@@ -83,7 +109,7 @@ export function createAccountStore(storage: () => LocalStorage, anonymous: Anony
   function local() {
     const id = Uuid().safeParse(get(localSession)).data
     const pending = id ? queued(id) : []
-    const remote = id ? read(remoteKey(id), LearnSyncSnapshot) : undefined
+    const remote = id ? readRemote(id) : undefined
     const result = pending.reduce(
       (state, { batch }) => applyLearnBatch(state, batch),
       remote ?? emptySnapshot(),
@@ -112,7 +138,14 @@ export function createAccountStore(storage: () => LocalStorage, anonymous: Anony
 
   let snapshot = load()
   function refresh() {
-    snapshot = load()
+    const next = load()
+    // Тот же снимок и та же очередь — прежний объект: подписчики useStudent (весь кабинет) не
+    // перерисовываются ради записи, которая ничего не поменяла
+    const same = (Object.keys(next) as (keyof typeof next)[]).every(
+      (key) => next[key] === snapshot[key],
+    )
+    if (same) return
+    snapshot = next
     for (const listener of listeners) listener()
   }
 
@@ -148,7 +181,7 @@ export function createAccountStore(storage: () => LocalStorage, anonymous: Anony
     next: (id: string) => queued(id)[0],
     receive(id: string, remote: LearnSyncSnapshot) {
       if (get(localSession) !== id) return
-      put(remoteKey(id), JSON.stringify(remote))
+      writeRemote(id, remote)
       if (!hasProgress(remote.state)) migrate(true)
       refresh()
     },
@@ -156,8 +189,7 @@ export function createAccountStore(storage: () => LocalStorage, anonymous: Anony
       if (get(localSession) !== id) return
       const entry = read(key, QueueEntry) ?? []
       if (!entry.some((item) => item.id === batch.id)) return
-      const remote = read(remoteKey(id), LearnSyncSnapshot) ?? emptySnapshot()
-      put(remoteKey(id), JSON.stringify(applyLearnBatch(remote, batch)))
+      writeRemote(id, applyLearnBatch(readRemote(id) ?? emptySnapshot(), batch))
       const remaining = entry.filter((item) => item.id !== batch.id)
       put(key, remaining.length || key === migrationKey(id) ? JSON.stringify(remaining) : null)
       refresh()

@@ -11,6 +11,7 @@ import { useEffect, useLayoutEffect } from 'react'
 import { learnThemeCss } from '../theme/learn-theme'
 import { Button } from '../ui/Button'
 import { Icon } from '../ui/Icon'
+import { InlineAlert } from '../ui/InlineAlert'
 import { TextLink } from '../ui/TextLink'
 import { LearnVersionError, learnQueries } from './api'
 import { dayKey } from './dates'
@@ -62,6 +63,9 @@ function ContactIcons({ contacts }: { contacts: NonNullable<LearnCabinetTheme['c
     </ul>
   )
 }
+
+const volatileNote =
+  'Сейчас прогресс хранится только в этой вкладке. Его можно скачать в разделе «Прогресс».'
 
 export function LearnLayout() {
   const { data, error } = useQuery(learnQueries.theme)
@@ -146,18 +150,19 @@ export function LearnLayout() {
         tabIndex={-1}
       >
         {(error instanceof LearnVersionError || incompatible) && <CabinetUpdate />}
-        {volatile && (
-          <p role="status" className={styles.notice}>
-            Сейчас прогресс хранится только в этой вкладке. Его можно скачать в разделе «Прогресс».
-          </p>
-        )}
-        {studentId && pending > 0 && (
-          <p role="status" className={styles.notice}>
-            {unavailable
-              ? 'Синхронизация пока недоступна. Изменения сохранены в браузере.'
-              : 'Есть изменения для синхронизации.'}
-          </p>
-        )}
+        {/* Области статуса стоят на странице всегда, пустыми: часть дикторов не читает живую
+            область, которая появилась в документе сразу вместе с текстом. Внутри — обычная
+            плашка без своей роли */}
+        <div role="status">{volatile && <InlineAlert tone="info">{volatileNote}</InlineAlert>}</div>
+        <div role="status">
+          {studentId && pending > 0 && (
+            <InlineAlert tone={unavailable ? 'warning' : 'info'}>
+              {unavailable
+                ? 'Синхронизация пока недоступна. Изменения сохранены в браузере.'
+                : 'Есть изменения для синхронизации.'}
+            </InlineAlert>
+          )}
+        </div>
         {importPrompt && (
           <section className={styles.notice} aria-labelledby="learn-import-prompt">
             <h2 id="learn-import-prompt">Перенести прогресс из браузера?</h2>

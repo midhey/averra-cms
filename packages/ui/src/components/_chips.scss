@@ -69,11 +69,11 @@
       small { font-size: ui.rem(12); }
     }
 
+    // Число — тем же цветом, что подпись: полупрозрачное давало 2,85–4,38:1. Отделено весом
     small {
       font-size: ui.rem(13);
       font-weight: 800;
       font-variant-numeric: tabular-nums;
-      opacity: 0.65;
     }
   }
 }

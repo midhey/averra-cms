@@ -1,4 +1,5 @@
 import {
+  draftVersion,
   type LearnAccess,
   type LearnCourseOutline,
   type LearnLessonAccess,
@@ -12,6 +13,7 @@ import {
   desc,
   eq,
   exists,
+  getTableColumns,
   gt,
   inArray,
   isNotNull,
@@ -19,6 +21,7 @@ import {
   or,
   sql,
 } from 'drizzle-orm'
+import type { AnyPgColumn } from 'drizzle-orm/pg-core'
 import type { Db } from '../../db/client'
 import {
   learnAccess,
@@ -43,8 +46,14 @@ const lessonOfUnit = eq(learnLessons.unitId, learnUnits.id)
 const placementOfCourse = eq(learnPlacement.courseId, learnCourses.id)
 const hasPlacement = isNotNull(learnPlacement.published).mapWith(Boolean)
 export const effectiveLessonAccess = sql<LearnAccess>`coalesce(${learnLessons.access}, ${learnUnits.access})`
-const publishedTitle = sql<string>`${learnLessons.published}->>'title'`
-const publishedTopic = sql<string | null>`${learnLessons.published}->>'topic'`
+// Вычисляемые колонки урока — служебные: в ответ админке урок уходит без них, как раньше
+const {
+  publishedTitle: _publishedTitle,
+  publishedTopic: _publishedTopic,
+  hasVocabulary: _hasVocabulary,
+  grammarRef: _grammarRef,
+  ...lessonColumns
+} = getTableColumns(learnLessons)
 const publishedLessonOrder = [
   asc(learnCourses.position),
   asc(learnCourses.slug),
@@ -53,10 +62,13 @@ const publishedLessonOrder = [
   asc(learnLessons.position),
   asc(learnLessons.key),
 ]
-const hasVocabulary =
-  sql<boolean>`${learnLessons.published}->'blocks' @> '[{"type":"vocabulary"}]'::jsonb`.mapWith(
-    Boolean,
-  )
+/**
+ * Первая строка курса или юнита в порядке оглавления. JSON курса и юнита отдаём только в ней:
+ * повторять его в строке каждого урока значило гнать от базы в разы больше, чем нужно
+ */
+const lessonOrder = sql.join(publishedLessonOrder, sql`, `)
+const firstRowOf = (partition: AnyPgColumn) =>
+  sql`row_number() over (partition by ${partition} order by ${lessonOrder}) = 1`
 
 export function draftLessonAccess({
   access,
@@ -67,6 +79,19 @@ export function draftLessonAccess({
 }) {
   return draftAccess === 'inherit' ? null : (draftAccess ?? access)
 }
+
+/**
+ * Версия черновика юнита (draft-version.ts): содержание и доступ из черновика — их вместе пишет
+ * сохранение юнита. Сверка — под замком курса (authoring-repo.ts)
+ */
+export const unitDraftVersion = (unit: {
+  draft: unknown
+  access: LearnAccess
+  draftAccess: LearnAccess | null
+}) => draftVersion([unit.draft, unit.draftAccess ?? unit.access])
+
+/** Версия черновика банка теста уровня: строки банка ещё нет — версия «пусто» */
+export const placementDraftVersion = (draft: unknown) => draftVersion(draft ?? null)
 
 const unitRevisionSummary = {
   id: learnUnitRevisions.id,
@@ -133,17 +158,21 @@ export function learnRepo(db: Db) {
     const rows = await db
       .select({
         slug: learnCourses.slug,
-        published: learnCourses.published,
+        published: sql<typeof learnCourses.$inferSelect.published>`
+          case when ${firstRowOf(learnCourses.id)} then ${learnCourses.published} end
+        `.mapWith(learnCourses.published),
         hasPlacement,
-        placementQuestionCount: sql<number | null>`jsonb_array_length(${learnPlacement.published})`,
+        placementQuestionCount: learnPlacement.publishedCount,
         referenceArticleCount: references.total,
         unitId: learnUnits.key,
-        unit: learnUnits.published,
+        unit: sql<typeof learnUnits.$inferSelect.published>`
+          case when ${firstRowOf(learnUnits.id)} then ${learnUnits.published} end
+        `.mapWith(learnUnits.published),
         unitAccess: learnUnits.access,
         lessonId: learnLessons.key,
-        title: publishedTitle,
-        topic: publishedTopic,
-        hasVocabulary,
+        title: learnLessons.publishedTitle,
+        topic: learnLessons.publishedTopic,
+        hasVocabulary: learnLessons.hasVocabulary,
         access: effectiveLessonAccess,
         granted: hasGrant(studentId, now),
       })
@@ -165,9 +194,9 @@ export function learnRepo(db: Db) {
       { outline: LearnCourseOutline; units: Map<string, LearnUnitOutline> }
     >()
     for (const row of rows) {
-      if (!row.published) continue
       let course = courses.get(row.slug)
       if (!course) {
+        if (!row.published) continue
         course = {
           outline: {
             slug: row.slug,
@@ -187,9 +216,10 @@ export function learnRepo(db: Db) {
         }
         courses.set(row.slug, course)
       }
-      if (!row.unit || !row.unitId || !row.unitAccess) continue
+      if (!row.unitId || !row.unitAccess) continue
       let unit = course.units.get(row.unitId)
       if (!unit) {
+        if (!row.unit) continue
         unit = { id: row.unitId, ...row.unit, access: row.unitAccess, lessons: [] }
         course.units.set(row.unitId, unit)
         course.outline.units.push(unit)
@@ -198,7 +228,7 @@ export function learnRepo(db: Db) {
         if (row.hasVocabulary) course.outline.hasVocabulary = true
         unit.lessons.push({
           id: row.lessonId,
-          title: row.title,
+          title: row.title ?? '',
           topic: row.topic ?? undefined,
           access: row.access,
           ...(row.access === 'locked' && row.granted ? { granted: true as const } : {}),
@@ -252,6 +282,25 @@ export function learnRepo(db: Db) {
       return row?.questions
     },
 
+    async hasPublishedVocabulary(siteId: string) {
+      // Пункт «Словарь» в шапке справочника — по правилу кабинета: есть опубликованный урок со
+      // словарём в опубликованном курсе. Одна строка вместо оглавления всех курсов
+      const [row] = await db
+        .select({ id: learnLessons.id })
+        .from(learnCourses)
+        .innerJoin(learnUnits, and(unitOfCourse, isNotNull(learnUnits.published)))
+        .innerJoin(learnLessons, and(lessonOfUnit, isNotNull(learnLessons.published)))
+        .where(
+          and(
+            eq(learnCourses.siteId, siteId),
+            isNotNull(learnCourses.published),
+            eq(learnLessons.hasVocabulary, true),
+          ),
+        )
+        .limit(1)
+      return Boolean(row)
+    },
+
     async firstPublishedLessonForReference(siteId: string, key: string) {
       // Публичное оглавление уже показывает названия опубликованных юнитов и адреса уроков.
       // Доступ к содержимому закрытого урока проверяет кабинет при переходе по ссылке.
@@ -268,7 +317,7 @@ export function learnRepo(db: Db) {
           and(
             eq(learnCourses.siteId, siteId),
             isNotNull(learnCourses.published),
-            eq(sql`${learnLessons.published}->>'grammarRef'`, key),
+            eq(learnLessons.grammarRef, key),
           ),
         )
         .orderBy(...publishedLessonOrder)
@@ -341,6 +390,7 @@ export function learnRepo(db: Db) {
         placementHasChanges,
         units: units.map((unit) => ({
           ...unit,
+          version: unitDraftVersion(unit),
           lessons: (lessons.get(unit.id) ?? []).map((lesson) => ({
             ...lesson,
             effectiveAccess: learnLessonAccess(unit.access, lesson.access),
@@ -356,7 +406,7 @@ export function learnRepo(db: Db) {
     async adminLesson(siteId: string, slug: string, id: string) {
       const [row] = await db
         .select({
-          lesson: learnLessons,
+          lesson: lessonColumns,
           unitKey: learnUnits.key,
           effectiveAccess: effectiveLessonAccess,
         })

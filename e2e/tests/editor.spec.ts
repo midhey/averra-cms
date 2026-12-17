@@ -291,8 +291,16 @@ test('переключатель ширины меняет ширину рамк
 
   await expect(ed.device('Компьютер')).toBeChecked()
   await expect.poll(width).toBe('1024px')
+  // Колонка на 1366 уже 1024 px: «Компьютер» уменьшен целиком, а «100 %» показывает его 1:1
+  await expect(ed.previewFrame).not.toHaveCSS('transform', 'none')
+  const zoom = page.getByRole('group', { name: 'Масштаб предпросмотра' })
+  await zoom.getByRole('radio', { name: '100 %' }).check()
   await expect(ed.previewFrame).toHaveCSS('transform', 'none')
+  await expect.poll(width).toBe('1024px')
+  await zoom.getByRole('radio', { name: 'По ширине' }).check()
+  await expect(ed.previewFrame).not.toHaveCSS('transform', 'none')
   await ed.device('Телефон').check()
+  await expect(zoom).toHaveCount(0)
   await expect.poll(width).toBe('375px')
   // С клавиатуры: стрелка в группе радиокнопок
   await page.keyboard.press('ArrowRight')

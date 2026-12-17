@@ -7,7 +7,9 @@ import { cx } from '../ui/cx'
 import { HandNote } from '../ui/HandNote'
 import { Icon } from '../ui/Icon'
 import { PaperSheet } from '../ui/PaperSheet'
+import { ProgressBar } from '../ui/ProgressBar'
 import { Stamp } from '../ui/Stamp'
+import { Switch } from '../ui/Switch'
 import { Tape } from '../ui/Tape'
 import { useCabinetAchievements } from './api'
 import cabinet from './cabinet.module.scss'
@@ -59,16 +61,19 @@ export function VocabReview({
             <strong>
               Карточка {index + 1} из {order.length}
             </strong>
-            <progress value={index} max={order.length} aria-label="Пройдено карточек" />
-          </div>
-          <label className={styles.reverse}>
-            <input
-              type="checkbox"
-              checked={reverse}
-              onChange={(event) => setReverse(event.target.checked)}
+            <ProgressBar
+              tone="level"
+              value={index}
+              max={order.length}
+              aria-label="Пройдено карточек"
             />
-            Сначала перевод
-          </label>
+          </div>
+          <Switch
+            className={styles.reverse}
+            label="Сначала перевод"
+            checked={reverse}
+            onChange={(event) => setReverse(event.target.checked)}
+          />
         </div>
       </header>
       <div className={cx(cabinet.container, styles.reviewBody)}>
@@ -141,6 +146,7 @@ function FlashCard({
   const submitted = useRef(false)
   const heading = useRef<HTMLHeadingElement>(null)
   const answer = useRef<HTMLDivElement>(null)
+  const flashCard = useRef<HTMLElement>(null)
   useEffect(() => heading.current?.focus(), [])
   useEffect(() => {
     if (revealed) answer.current?.focus()
@@ -155,8 +161,11 @@ function FlashCard({
     [onGrade],
   )
 
+  // Клавиши 1–4 слушает сама карточка, а не окно: оценка ставится, только когда фокус внутри
+  // карточки. Случайная «1» в другом месте страницы (голосовой ввод, дрожь руки) не оценит слово
   useEffect(() => {
-    if (!revealed) return
+    const section = flashCard.current
+    if (!revealed || !section) return
     const handleKey = (event: KeyboardEvent) => {
       if (
         event.defaultPrevented ||
@@ -178,12 +187,12 @@ function FlashCard({
       event.preventDefault()
       grade(selected.quality)
     }
-    window.addEventListener('keydown', handleKey)
-    return () => window.removeEventListener('keydown', handleKey)
+    section.addEventListener('keydown', handleKey)
+    return () => section.removeEventListener('keydown', handleKey)
   }, [revealed, grade])
 
   return (
-    <section className={styles.flash} aria-label="Карточка для повторения">
+    <section ref={flashCard} className={styles.flash} aria-label="Карточка для повторения">
       <HandNote size="small">
         {revealed ? 'честно оцените, как вспомнилось' : 'сначала вспомните сами'}
       </HandNote>
@@ -246,7 +255,7 @@ function FlashCard({
               </small>
             </Button>
           ))}
-          <p className={cabinet.muted}>Оценки доступны клавишами 1–4.</p>
+          <p className={cabinet.muted}>Пока фокус на карточке, оценки — клавишами 1–4.</p>
         </fieldset>
       )}
     </section>

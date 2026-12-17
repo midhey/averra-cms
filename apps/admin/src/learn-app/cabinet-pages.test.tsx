@@ -374,7 +374,9 @@ it('ищет по названию и описанию во всём катал�
     list.getByRole('article', { name: 'Программа 13' }),
   ])
   await user.type(search, '99')
-  expect(list.getByText('По этому запросу курсы не найдены.')).toBeTruthy()
+  expect(list.getByRole('heading', { name: 'По этому запросу курсы не найдены' })).toBeTruthy()
+  // Итог поиска диктор слышит из постоянной области статуса, а не из абзаца, который появился
+  expect(list.getByText('Курсов не найдено').getAttribute('role')).toBe('status')
 })
 
 it('показывает ученику начатые курсы и курсы с открытым доступом', {
@@ -509,7 +511,7 @@ it('повторяет слово по клавишам после ответа 
   expect(screen.getByRole('button', { name: 'Не помню Снова сегодня' })).toBeTruthy()
   await user.keyboard('1')
   expect(await screen.findByText('Карточка 2 из 2')).toBeTruthy()
-  await user.click(screen.getByRole('checkbox', { name: 'Сначала перевод' }))
+  await user.click(screen.getByRole('switch', { name: 'Сначала перевод' }))
   expect(screen.getByRole('heading', { name: 'фокус' })).toBeTruthy()
   await user.click(screen.getByRole('button', { name: 'Показать ответ' }))
   expect(screen.getByRole('button', { name: 'Не помню Через 1 день' })).toBeTruthy()

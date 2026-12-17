@@ -97,7 +97,7 @@ it('SEO оглавления берётся из настроек сайта и 
   ])
   const path = `${publicRoot}/grammar`
   const before = await (await app.request(path)).text()
-  expect(before).toContain('<title>Справочник · ')
+  expect(before).toContain('<title>Справочник — ')
   expect(before).toContain(
     'Правила, формулы, примеры, частые ошибки и задания для самостоятельной проверки.',
   )
@@ -115,7 +115,7 @@ it('SEO оглавления берётся из настроек сайта и 
   )
   expect(after).toContain('"name":"Справочник «Фотография»"')
   const article = await (await app.request(publicArticle)).text()
-  expect(article).toContain('<title>Диафрагма · ')
+  expect(article).toContain('<title>Диафрагма — ')
   expect(article).toContain('<meta name="description" content="Как диафрагма влияет на снимок."')
 })
 
@@ -133,7 +133,11 @@ it('пятнадцать курсов помещаются в один селе�
   )
   const markup = String(
     await referenceIndex(
-      { appUrl: `${testOrigins.learn}/`, site: { name: 'Школа', theme: defaultTheme } },
+      {
+        appUrl: `${testOrigins.learn}/`,
+        site: { name: 'Школа', theme: defaultTheme },
+        vocabulary: false,
+      },
       catalog,
       defaultLearnReferenceSeo,
     ),
@@ -274,8 +278,8 @@ it('отдаёт HTML, метаданные, связанные темы и ка
   const markup = await response.text()
   expect(markup).toContain(`rel="canonical" href="${testOrigins.learn}/grammar/photo-aperture/"`)
   expect(markup).toContain(`name="description" content="${description}"`)
-  expect(markup).toContain(`property="og:title" content="${headline} · `)
-  expect(markup).toContain(`<title>${headline} · `)
+  expect(markup).toContain(`property="og:title" content="${headline} — `)
+  expect(markup).toContain(`<title>${headline} — `)
   expect(markup).toContain('<h1 id="reference-title">Диафрагма <mark>и свет</mark></h1>')
   const linkedData = markup.match(/<script type="application\/ld\+json">([^<]+)<\/script>/)?.[1]
   expect(JSON.parse(linkedData ?? 'null')).toMatchObject({
@@ -304,6 +308,8 @@ it('отдаёт HTML, метаданные, связанные темы и ка
   expect(markup).toContain('class="brand-name">Фотошкола</span>')
   expect(markup).toContain(`href="${testOrigins.learn}/">Главная</a>`)
   expect(markup).toContain(`href="${testOrigins.learn}/courses">Курсы</a>`)
+  // Меню то же, что в кабинете: «Прогресс» есть всегда, «Справочник» — текущий раздел
+  expect(markup).toContain(`href="${testOrigins.learn}/progress">Прогресс</a>`)
   expect(markup).toContain(
     `href="${testOrigins.learn}/login" class="ref-button" data-variant="secondary">Войти</a>`,
   )
@@ -458,6 +464,38 @@ it('разделяет права на черновик и публикацию,
   })
   expect((await request(api, `${path}/publish`, 'POST', editor)).status).toBe(200)
   expect(await (await app.request(publicArticle)).text()).toContain('Изменённый черновик')
+})
+
+it('сверяет версию черновика статьи при сохранении и публикации', async () => {
+  const api = await createTestApiForTest({ learnEnabled: true })
+  await importLearnCourses(api.db, api.demoSiteId, [photo])
+  const { headers: owner } = await api.loginAs('owner')
+  const root = admin(api)
+  const path = `${root}/photo-aperture`
+  expect(
+    (await request(api, root, 'POST', owner, { key: 'photo-aperture', content: body })).status,
+  ).toBe(201)
+  const read = async () =>
+    (await (await request(api, path, 'GET', owner)).json()) as { version: string }
+  const { version: opened } = await read()
+  const save = (title: string, version: string) =>
+    request(api, `${path}?version=${version}`, 'PUT', owner, { content: { ...body, title } })
+
+  const first = await save('Первая вкладка', opened)
+  expect(first.status).toBe(200)
+  const { version: next } = (await first.json()) as { version: string }
+  expect(next).toBe((await read()).version)
+  // Вторая вкладка (или агент) открыла статью раньше: 409, черновик первой цел
+  const stale = await save('Вторая вкладка', opened)
+  expect(stale.status).toBe(409)
+  expect(await stale.json()).toMatchObject({ error: { code: 'draft_changed' } })
+  // Публикация с прежней версией не выпускает черновик, которого человек не видел
+  expect((await request(api, `${path}/publish?version=${opened}`, 'POST', owner)).status).toBe(409)
+  expect(await (await request(api, path, 'GET', owner)).json()).toMatchObject({
+    draft: { title: 'Первая вкладка' },
+    published: null,
+  })
+  expect((await request(api, `${path}/publish?version=${next}`, 'POST', owner)).status).toBe(200)
 })
 
 it('возвращает 404 на маршрутах справочника при выключенном Learn', async () => {

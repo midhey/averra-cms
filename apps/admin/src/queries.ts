@@ -252,6 +252,10 @@ export const mediaQuery = (siteId: string) =>
       if (res.status !== 200) throw await apiRequestError(res)
       return res.json()
     },
+    // Список с подсчётом «где стоит» читает JSON всех страниц: не перезапрашиваем его на каждый
+    // возврат во вкладку. Загрузка и удаление сбрасывают кеш сами, экран «Медиатека» берёт свежий
+    staleTime: 60_000,
+    refetchOnWindowFocus: false,
   })
 
 /**
@@ -580,11 +584,17 @@ export type EditableMailTemplate = import('hono/client').InferResponseType<
   200
 >[number]
 
+/**
+ * Действие с текстом письма. version — версия черновика, на котором открыт редактор: сохранение и
+ * публикация не затрут черновик, который за это время сохранил токен (409). Ответ — предпросмотр
+ * или новая версия черновика
+ */
 export async function changeMailTemplate(
   siteId: string | undefined,
   template: string,
   action: 'draft' | 'publish' | 'discard' | 'reset' | 'preview',
   text: MailTemplateText,
+  version?: string,
 ) {
   const endpoint = siteId
     ? api.sites[':siteId']['mail-templates'][':template']
@@ -595,14 +605,15 @@ export async function changeMailTemplate(
     if (res.status !== 200) throw await apiRequestError(res)
     return res.json()
   }
+  const versioned = { ...input, query: { version } }
   const res =
     action === 'draft'
-      ? await endpoint.draft.$put(input)
+      ? await endpoint.draft.$put(versioned)
       : action === 'publish'
-        ? await endpoint.publish.$post(input)
+        ? await endpoint.publish.$post(versioned)
         : action === 'discard'
           ? await endpoint.draft.$delete(input)
           : await endpoint.$delete(input)
   if (res.status !== 200) throw await apiRequestError(res)
-  return null
+  return { version: (await res.json()).version }
 }

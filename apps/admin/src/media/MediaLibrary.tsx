@@ -314,7 +314,11 @@ export function MediaLibrary({
                     variant={media.id === selectedId ? 'secondary' : 'primary'}
                     size="small"
                     icon={media.id === selectedId ? 'check' : undefined}
-                    aria-label={`Выбрать ${mediaLabel(media)}`}
+                    // Имя начинается с видимой подписи: голосовой ввод находит кнопку по ней
+                    aria-label={[
+                      media.id === selectedId ? 'Выбрана' : 'Выбрать',
+                      mediaLabel(media),
+                    ].join(' ')}
                     aria-pressed={media.id === selectedId}
                     onClick={() => onPick(media)}
                   >

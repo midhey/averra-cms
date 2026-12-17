@@ -231,7 +231,12 @@ export function OrderFields({ exercise, language, checked, submit }: ExerciseFie
           </PlayerButton>
         ))}
       </div>
-      <PlayerButton type="button" disabled={answer.length === 0} onClick={() => setAnswer([])}>
+      {/* После сброса кнопка остаётся в фокусе: aria-disabled вместо disabled */}
+      <PlayerButton
+        type="button"
+        aria-disabled={answer.length === 0 || undefined}
+        onClick={() => setAnswer([])}
+      >
         Сбросить
       </PlayerButton>
     </AnswerForm>

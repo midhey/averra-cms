@@ -66,7 +66,15 @@ export function SpeakFields({
       <ListenButton text={exercise.phrase} language={language} label="Прослушать образец" slow />
       {!checked && (
         <div className={styles.actions}>
-          <PlayerButton type="button" onClick={() => void record()} disabled={listening}>
+          {/* aria-disabled, а не disabled: нажатая кнопка не теряет фокус, пока слушает микрофон */}
+          <PlayerButton
+            type="button"
+            aria-disabled={listening || undefined}
+            aria-busy={listening || undefined}
+            onClick={() => {
+              if (!listening) void record()
+            }}
+          >
             {listening ? 'Микрофон слушает…' : heard ? 'Произнести ещё раз' : 'Произнести'}
           </PlayerButton>
           {listening && (

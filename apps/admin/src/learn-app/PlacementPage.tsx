@@ -373,8 +373,12 @@ function QuestionView({
   const heading = useRef<HTMLHeadingElement>(null)
   const titleId = useId()
   const options = useRef<HTMLFieldSetElement>(null)
+  const section = useRef<HTMLElement>(null)
   useEffect(() => {
     heading.current?.focus()
+    // Цифры слушает вопрос, а не окно: ответ выбирается, только когда фокус внутри вопроса
+    const area = section.current
+    if (!area) return
     function chooseWithKey(event: KeyboardEvent) {
       if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey) return
       if (
@@ -389,12 +393,12 @@ function QuestionView({
       setChoice(index)
       options.current?.querySelectorAll('input')[index]?.focus()
     }
-    window.addEventListener('keydown', chooseWithKey)
-    return () => window.removeEventListener('keydown', chooseWithKey)
+    area.addEventListener('keydown', chooseWithKey)
+    return () => area.removeEventListener('keydown', chooseWithKey)
   }, [question.options.length])
 
   return (
-    <section className={page.question} aria-labelledby={titleId}>
+    <section ref={section} className={page.question} aria-labelledby={titleId}>
       <header className={page.questionHead}>
         <h1 ref={heading} id={titleId} tabIndex={-1}>
           {question.audio
@@ -512,7 +516,7 @@ export function PlacementResultPage() {
   const result = courseProgress(state, course.slug).placement
   if (!result)
     return (
-      <section className={styles.panel}>
+      <Card as="section">
         <h1>Результата пока нет</h1>
         {course.hasPlacement && (
           <LearnLink
@@ -523,7 +527,7 @@ export function PlacementResultPage() {
             Пройти тест уровня
           </LearnLink>
         )}
-      </section>
+      </Card>
     )
   return <PlacementResultView result={result} />
 }

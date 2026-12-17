@@ -11,6 +11,7 @@ import {
 import { getIP } from 'better-auth/api'
 import { type Context, Hono } from 'hono'
 import { bodyLimit } from 'hono/body-limit'
+import { etag } from 'hono/etag'
 import { createMiddleware } from 'hono/factory'
 import { forbidden, notFound, unauthorized } from '../../auth/middleware'
 import type { Db } from '../../db/client'
@@ -139,206 +140,210 @@ export function learnStudentRoutes({
     if (cookie.startsWith('__Host-')) c.header('X-Averra-Learn-Session', cookie)
   }
 
-  return new Hono<StudentEnv>()
-    .use('/auth/*', privateResponse)
-    .use('/me/*', privateResponse)
-    .post(
-      '/auth/request',
-      origin,
-      ipLimit(send.ip),
-      limitBody(8192),
-      validate('json', LearnEmailRequest),
-      async (c) => {
-        if (!learnAuth) return c.json(notFound('Вход в кабинет недоступен'), 404)
-        const { email } = c.req.valid('json')
-        const limited = rateLimited(c, send.email, mailboxKey(email))
-        if (limited) return limited
-        const site = await sites.installationSite()
-        if (!site) return c.json(notFound('Сайт не найден'), 404)
-        const perSite = rateLimited(c, sendPerSite, site.id)
-        if (perSite) return perSite
-        if (!mail.runtime.status().enabled) {
-          return c.json(
-            { error: { code: 'mail_disabled', message: 'Вход по почте временно недоступен' } },
-            503,
-          )
-        }
-        // Суточные пределы — по очереди писем, они переживают перезапуск API: на ящик (перебор
-        // кода) и на весь сайт (почта клиента не уходит в лимит провайдера и спам)
-        const now = new Date()
-        const mailbox = await checkDailyMail(db, dailyMailLimits.loginCodesPerMailbox, {
-          now,
-          recipient: email,
-          siteId: site.id,
-        })
-        if (!mailbox.allowed) {
-          return tooMany(
-            c,
-            mailbox.retryAfterMs,
-            'На этот адрес за сутки ушло слишком много кодов. Попробуйте позже',
-          )
-        }
-        const daily = await checkDailyMail(db, dailyMailLimits.loginCodes, { now })
-        if (!daily.allowed) {
-          if (now.getTime() - limitLoggedAt >= LIMIT_LOG_EVERY_MS) {
-            limitLoggedAt = now.getTime()
-            log(
-              `[${now.toISOString()}] Кабинет учеников: исчерпан суточный предел кодов входа ` +
-                `(${dailyMailLimits.loginCodes.max} писем), новые коды не отправляются. ` +
-                'Похоже на рассылку на чужие адреса: проверьте запросы /api/learn/app/auth/request',
+  return (
+    new Hono<StudentEnv>()
+      .use('/auth/*', privateResponse)
+      .use('/me/*', privateResponse)
+      .post(
+        '/auth/request',
+        origin,
+        ipLimit(send.ip),
+        limitBody(8192),
+        validate('json', LearnEmailRequest),
+        async (c) => {
+          if (!learnAuth) return c.json(notFound('Вход в кабинет недоступен'), 404)
+          const { email } = c.req.valid('json')
+          const limited = rateLimited(c, send.email, mailboxKey(email))
+          if (limited) return limited
+          const site = await sites.installationSite()
+          if (!site) return c.json(notFound('Сайт не найден'), 404)
+          const perSite = rateLimited(c, sendPerSite, site.id)
+          if (perSite) return perSite
+          if (!mail.runtime.status().enabled) {
+            return c.json(
+              { error: { code: 'mail_disabled', message: 'Вход по почте временно недоступен' } },
+              503,
             )
           }
-          return tooMany(
-            c,
-            daily.retryAfterMs,
-            'Вход по почте на сегодня временно недоступен. Попробуйте позже',
-          )
-        }
-        await learnAuth.requestCode(site, email)
-        mail.wake()
-        return c.json({ ok: true }, 200)
-      },
-    )
-    .post(
-      '/auth/verify',
-      origin,
-      ipLimit(verify.ip),
-      limitBody(8192),
-      validate('json', LearnVerifyRequest),
-      async (c) => {
-        if (!learnAuth) return c.json(notFound('Вход в кабинет недоступен'), 404)
-        const input = c.req.valid('json')
-        const limited = rateLimited(c, verify.email, mailboxKey(input.email))
-        if (limited) return limited
-        const site = await sites.installationSite()
-        if (!site) return c.json(notFound('Сайт не найден'), 404)
-        const policy = await learnPolicyUrl(db, site, siteUrl)
-        const result = await learnAuth.verifyCode(site, policy, input, c.req.raw)
-        if (result.status === 'invalid')
-          return c.json(
-            validationError([
-              {
-                path: 'code',
-                message: 'Код неверен или истёк. Запросите новый код при необходимости',
-              },
-            ]),
-            400,
-          )
-        if (result.status === 'consent') {
-          if (!policy) return c.json(policyMissing(), 503)
-          return c.json(
-            validationError([
-              {
-                path: 'consent',
-                message: 'Для первого входа нужно согласие на обработку персональных данных',
-              },
-            ]),
-            400,
-          )
-        }
-        if (result.status === 'registration_required') return c.json(result, 200)
-        setStudentCookie(c, result.cookie)
-        return c.json(result.profile, 200)
-      },
-    )
-    .post(
-      '/auth/register',
-      origin,
-      ipLimit(register.ip),
-      limitBody(8192),
-      validate('json', LearnRegistration),
-      async (c) => {
-        if (!learnAuth) return c.json(notFound('Вход в кабинет недоступен'), 404)
-        const input = c.req.valid('json')
-        const limited = rateLimited(c, register.email, mailboxKey(input.email))
-        if (limited) return limited
-        const site = await sites.installationSite()
-        if (!site) return c.json(notFound('Сайт не найден'), 404)
-        const policy = await learnPolicyUrl(db, site, siteUrl)
-        if (!policy) return c.json(policyMissing(), 503)
-        const result = await learnAuth.register(site, policy, input, c.req.raw)
-        if (result.status === 'invalid')
-          return c.json(
-            validationError([
-              {
-                path: 'confirmation',
-                message: 'Подтверждение недействительно. Запросите новый код',
-              },
-            ]),
-            400,
-          )
-        setStudentCookie(c, result.cookie)
-        return c.json(result.profile, 200)
-      },
-    )
-    .use('/me/*', async (c, next) => {
-      if (!learnAuth) return c.json(unauthorized(), 401)
-      // Кабинет спрашивает состояние на каждой странице, и у гостя 401 оставлял красную ошибку в
-      // консоли — среди неё не видно настоящих. Гость (cookie кабинета нет) получает 200 и
-      // profile: null; истёкшая или чужая сессия — по-прежнему 401
-      if (
-        (c.req.method === 'GET' || c.req.method === 'HEAD') &&
-        c.req.path.endsWith('/me/state') &&
-        !learnAuth.hasSession(c.req.raw)
+          // Суточные пределы — по очереди писем, они переживают перезапуск API: на ящик (перебор
+          // кода) и на весь сайт (почта клиента не уходит в лимит провайдера и спам)
+          const now = new Date()
+          const mailbox = await checkDailyMail(db, dailyMailLimits.loginCodesPerMailbox, {
+            now,
+            recipient: email,
+            siteId: site.id,
+          })
+          if (!mailbox.allowed) {
+            return tooMany(
+              c,
+              mailbox.retryAfterMs,
+              'На этот адрес за сутки ушло слишком много кодов. Попробуйте позже',
+            )
+          }
+          const daily = await checkDailyMail(db, dailyMailLimits.loginCodes, { now })
+          if (!daily.allowed) {
+            if (now.getTime() - limitLoggedAt >= LIMIT_LOG_EVERY_MS) {
+              limitLoggedAt = now.getTime()
+              log(
+                `[${now.toISOString()}] Кабинет учеников: исчерпан суточный предел кодов входа ` +
+                  `(${dailyMailLimits.loginCodes.max} писем), новые коды не отправляются. ` +
+                  'Похоже на рассылку на чужие адреса: проверьте запросы /api/learn/app/auth/request',
+              )
+            }
+            return tooMany(
+              c,
+              daily.retryAfterMs,
+              'Вход по почте на сегодня временно недоступен. Попробуйте позже',
+            )
+          }
+          await learnAuth.requestCode(site, email)
+          mail.wake()
+          return c.json({ ok: true }, 200)
+        },
       )
-        return c.json({ profile: null }, 200)
-      const site = await sites.installationSite()
-      const student = site && (await learnAuth.student(c.req.raw, site.id))
-      if (!site || !student) return c.json(unauthorized(), 401)
-      c.set('student', student)
-      c.set('siteId', site.id)
-      return next()
-    })
-    .get('/me/state', async (c) => {
-      const state = await progress.state(c.var.siteId, c.var.student.id)
-      return state ? c.json(state, 200) : c.json(unauthorized(), 401)
-    })
-    .get('/me/access', async (c) =>
-      c.json(await cabinetAccess(db, c.var.siteId, c.var.student.id), 200),
-    )
-    .post(
-      '/me/sync',
-      origin,
-      limitBody(learnBatchBytes),
-      validate('json', LearnSyncRequest),
-      async (c) => {
-        const { studentId, batch } = c.req.valid('json')
-        if (studentId !== c.var.student.id)
-          return c.json(unauthorized('Войдите в нужный аккаунт ученика'), 401)
-        const limited = rateLimited(c, sync, c.var.student.id)
-        if (limited) return limited
-        const stored = await progress.sync(c.var.siteId, studentId, batch)
-        return stored ? c.json({ ok: true }, 200) : c.json(unauthorized(), 401)
-      },
-    )
-    .get('/me/export', async (c) => {
-      const data = await progress.export(c.var.siteId, c.var.student.id)
-      if (!data) return c.json(unauthorized(), 401)
-      c.header('Content-Disposition', 'attachment; filename="averra-learn.json"')
-      return c.json(data, 200)
-    })
-    .post(
-      '/me/logout',
-      origin,
-      limitBody(8192),
-      validate('json', LearnSessionAction),
-      async (c) => {
-        if (c.req.valid('json').studentId !== c.var.student.id) return c.json(unauthorized(), 401)
-        setStudentCookie(c, await learnAuth?.signOut(c.req.raw))
-        return c.json({ ok: true }, 200)
-      },
-    )
-    .delete(
-      '/me/account',
-      origin,
-      limitBody(8192),
-      validate('json', LearnSessionAction),
-      async (c) => {
-        if (c.req.valid('json').studentId !== c.var.student.id) return c.json(unauthorized(), 401)
-        if (!(await deleteLearnStudent(db, c.var.siteId, c.var.student.id)))
-          return c.json(unauthorized(), 401)
-        setStudentCookie(c, await learnAuth?.signOut(c.req.raw))
-        return c.json({ ok: true }, 200)
-      },
-    )
+      .post(
+        '/auth/verify',
+        origin,
+        ipLimit(verify.ip),
+        limitBody(8192),
+        validate('json', LearnVerifyRequest),
+        async (c) => {
+          if (!learnAuth) return c.json(notFound('Вход в кабинет недоступен'), 404)
+          const input = c.req.valid('json')
+          const limited = rateLimited(c, verify.email, mailboxKey(input.email))
+          if (limited) return limited
+          const site = await sites.installationSite()
+          if (!site) return c.json(notFound('Сайт не найден'), 404)
+          const policy = await learnPolicyUrl(db, site, siteUrl)
+          const result = await learnAuth.verifyCode(site, policy, input, c.req.raw)
+          if (result.status === 'invalid')
+            return c.json(
+              validationError([
+                {
+                  path: 'code',
+                  message: 'Код неверен или истёк. Запросите новый код при необходимости',
+                },
+              ]),
+              400,
+            )
+          if (result.status === 'consent') {
+            if (!policy) return c.json(policyMissing(), 503)
+            return c.json(
+              validationError([
+                {
+                  path: 'consent',
+                  message: 'Для первого входа нужно согласие на обработку персональных данных',
+                },
+              ]),
+              400,
+            )
+          }
+          if (result.status === 'registration_required') return c.json(result, 200)
+          setStudentCookie(c, result.cookie)
+          return c.json(result.profile, 200)
+        },
+      )
+      .post(
+        '/auth/register',
+        origin,
+        ipLimit(register.ip),
+        limitBody(8192),
+        validate('json', LearnRegistration),
+        async (c) => {
+          if (!learnAuth) return c.json(notFound('Вход в кабинет недоступен'), 404)
+          const input = c.req.valid('json')
+          const limited = rateLimited(c, register.email, mailboxKey(input.email))
+          if (limited) return limited
+          const site = await sites.installationSite()
+          if (!site) return c.json(notFound('Сайт не найден'), 404)
+          const policy = await learnPolicyUrl(db, site, siteUrl)
+          if (!policy) return c.json(policyMissing(), 503)
+          const result = await learnAuth.register(site, policy, input, c.req.raw)
+          if (result.status === 'invalid')
+            return c.json(
+              validationError([
+                {
+                  path: 'confirmation',
+                  message: 'Подтверждение недействительно. Запросите новый код',
+                },
+              ]),
+              400,
+            )
+          setStudentCookie(c, result.cookie)
+          return c.json(result.profile, 200)
+        },
+      )
+      .use('/me/*', async (c, next) => {
+        if (!learnAuth) return c.json(unauthorized(), 401)
+        // Кабинет спрашивает состояние на каждой странице, и у гостя 401 оставлял красную ошибку в
+        // консоли — среди неё не видно настоящих. Гость (cookie кабинета нет) получает 200 и
+        // profile: null; истёкшая или чужая сессия — по-прежнему 401
+        if (
+          (c.req.method === 'GET' || c.req.method === 'HEAD') &&
+          c.req.path.endsWith('/me/state') &&
+          !learnAuth.hasSession(c.req.raw)
+        )
+          return c.json({ profile: null }, 200)
+        const site = await sites.installationSite()
+        const student = site && (await learnAuth.student(c.req.raw, site.id))
+        if (!site || !student) return c.json(unauthorized(), 401)
+        c.set('student', student)
+        c.set('siteId', site.id)
+        return next()
+      })
+      // Кабинет перепроверяет состояние при возврате во вкладку: на 304 он не скачивает, не разбирает
+      // и не перезаписывает снимок ученика. no-store не мешает — копию держит сам кабинет
+      .get('/me/state', etag(), async (c) => {
+        const state = await progress.state(c.var.siteId, c.var.student.id)
+        return state ? c.json(state, 200) : c.json(unauthorized(), 401)
+      })
+      .get('/me/access', etag(), async (c) =>
+        c.json(await cabinetAccess(db, c.var.siteId, c.var.student.id), 200),
+      )
+      .post(
+        '/me/sync',
+        origin,
+        limitBody(learnBatchBytes),
+        validate('json', LearnSyncRequest),
+        async (c) => {
+          const { studentId, batch } = c.req.valid('json')
+          if (studentId !== c.var.student.id)
+            return c.json(unauthorized('Войдите в нужный аккаунт ученика'), 401)
+          const limited = rateLimited(c, sync, c.var.student.id)
+          if (limited) return limited
+          const stored = await progress.sync(c.var.siteId, studentId, batch)
+          return stored ? c.json({ ok: true }, 200) : c.json(unauthorized(), 401)
+        },
+      )
+      .get('/me/export', async (c) => {
+        const data = await progress.export(c.var.siteId, c.var.student.id)
+        if (!data) return c.json(unauthorized(), 401)
+        c.header('Content-Disposition', 'attachment; filename="averra-learn.json"')
+        return c.json(data, 200)
+      })
+      .post(
+        '/me/logout',
+        origin,
+        limitBody(8192),
+        validate('json', LearnSessionAction),
+        async (c) => {
+          if (c.req.valid('json').studentId !== c.var.student.id) return c.json(unauthorized(), 401)
+          setStudentCookie(c, await learnAuth?.signOut(c.req.raw))
+          return c.json({ ok: true }, 200)
+        },
+      )
+      .delete(
+        '/me/account',
+        origin,
+        limitBody(8192),
+        validate('json', LearnSessionAction),
+        async (c) => {
+          if (c.req.valid('json').studentId !== c.var.student.id) return c.json(unauthorized(), 401)
+          if (!(await deleteLearnStudent(db, c.var.siteId, c.var.student.id)))
+            return c.json(unauthorized(), 401)
+          setStudentCookie(c, await learnAuth?.signOut(c.req.raw))
+          return c.json({ ok: true }, 200)
+        },
+      )
+  )
 }

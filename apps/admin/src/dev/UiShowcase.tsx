@@ -25,6 +25,7 @@ import {
   focusCodeProblems,
   selectCodeLine,
 } from '../editor/CodeProblems'
+import { ConflictActions } from '../editor/ConflictActions'
 import {
   type CatalogSection,
   catalog,
@@ -572,6 +573,7 @@ export function UiShowcase() {
                 preheader: 'Спасибо',
                 body: 'Здравствуйте!\n\nВаша заявка получена.',
               },
+              version: 'demo',
               draftUpdatedBy: 'токен «Помощник»',
               draftUpdatedAt: '2026-11-01T09:00:00.000Z',
               published: null,
@@ -754,6 +756,17 @@ export function UiShowcase() {
               { value: 'tablet', label: 'Планшет' },
             ]}
             value="phone"
+            onChange={() => {}}
+          />
+          {/* Выбор сохраняется: группа в фокусе, новый выбор не принимается (aria-busy) */}
+          <SegmentedControl
+            legend="Ширина (сохраняется)"
+            busy
+            options={[
+              { value: 'phone', label: 'Телефон' },
+              { value: 'tablet', label: 'Планшет' },
+            ]}
+            value="tablet"
             onChange={() => {}}
           />
           {/* С переносом: в узкой колонке — сетка 2×2, подписи целиком (скругления темы) */}
@@ -1197,6 +1210,42 @@ export function UiShowcase() {
             action={<Button size="small">Повторить</Button>}
           >
             API не отвечает. Правки на месте, попробуйте ещё раз.
+          </InlineAlert>
+          {/* Конфликт версий на экранах темы, шапки, подвала, скрипта, своих блоков и писем */}
+          <InlineAlert
+            tone="danger"
+            live
+            action={<Button size="small">Загрузить свежую версию</Button>}
+          >
+            Черновик темы изменили в другом месте (другая вкладка, коллега или токен MCP), пока он
+            был открыт. Загрузите свежую версию — правки на этом экране пропадут, нужное скопируйте
+            заранее
+          </InlineAlert>
+          {/* Конфликт версий в редакторе страниц: черновик поменяли и страницу удалили */}
+          <InlineAlert tone="danger" title="Не получилось">
+            Черновик страницы изменили в другом месте (другая вкладка, коллега или токен MCP), пока
+            он был открыт. Загрузите свежую версию — правки на этом экране пропадут. Или сохраните
+            свои правки поверх либо как новую страницу
+            <ConflictActions
+              stale="changed"
+              busy={false}
+              loadingFresh={false}
+              onLoadFresh={() => {}}
+              onOverwrite={() => {}}
+              onSaveAsNew={() => {}}
+            />
+          </InlineAlert>
+          <InlineAlert tone="danger" title="Не получилось">
+            Страницу удалили, пока она была открыта: сохранить её нельзя. Сохраните правки как новую
+            страницу — иначе они пропадут
+            <ConflictActions
+              stale="deleted"
+              busy={false}
+              loadingFresh={false}
+              onLoadFresh={() => {}}
+              onOverwrite={() => {}}
+              onSaveAsNew={() => {}}
+            />
           </InlineAlert>
         </Section>
 

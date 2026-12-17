@@ -9,11 +9,13 @@ const ROOT_TYPES = /^tsconfig[^/]*\.json$/
 // Настройки линтеров и корневой package.json: линтер идёт всегда, остальное от них не зависит
 const LINT_CONFIG = /^(biome\.jsonc?|\.stylelintrc[^/]*|stylelint\.config\.[cm]?js)$/
 const STYLE = /\.s?css$/
-// Исходники CSS справочника Learn (packages/ui/tools/learn-css.ts собирает его в
-// reference-kit-css.ts API): learn-server.scss, learn.scss и всё, что они подключают.
+// Исходники CSS серверных страниц (packages/ui/tools/learn-css.ts собирает их в модули API):
+// справочник — learn-server.scss, раскладка _learn-reference.scss, learn.scss и всё, что они
+// подключают; страница ответа на форму — leads/page.scss.
 // components/_index.scss пробрасывает все компоненты: компиляция читает каждый файл папки
 const LEARN_CSS = [
-  /^packages\/ui\/src\/learn(-server)?\.scss$/,
+  /^packages\/ui\/src\/(learn(-server)?|_learn-reference)\.scss$/,
+  /^apps\/api\/src\/modules\/leads\/page\.scss$/,
   /^packages\/ui\/src\/components\//,
   /^packages\/ui\/src\/themes\/_learn\.scss$/,
   /^packages\/ui\/src\/foundation\/(_index\.scss|config\/|tokens\/|tools\/)/,

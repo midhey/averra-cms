@@ -9,6 +9,7 @@ import { useQuery } from '@tanstack/react-query'
 import { useEffect, useState } from 'react'
 import { Breadcrumbs } from '../ui/Breadcrumbs'
 import { buttonClassName } from '../ui/Button'
+import { Card } from '../ui/Card'
 import { Icon } from '../ui/Icon'
 import { textLinkClassName } from '../ui/TextLink'
 import {
@@ -101,7 +102,7 @@ export function LessonPage({ id }: { id: string }) {
             tutor={tutor}
           />
         ) : (
-          <section className={styles.panel}>
+          <Card as="section">
             <p>Урок откроется, когда преподаватель даст доступ.</p>
             <div className={styles.row}>
               {!studentId && (
@@ -119,13 +120,13 @@ export function LessonPage({ id }: { id: string }) {
                 </a>
               )}
             </div>
-          </section>
+          </Card>
         )}
       </LessonFrame>
     )
   }
   const incompatible = lesson.error instanceof LearnVersionError
-  // Урок уже на экране: неудачная фоновая перезагрузка (раз в 30 с) его не убирает — иначе
+  // Урок уже на экране: неудачная фоновая перезагрузка (раз в 5 минут) его не убирает — иначе
   // пропали бы ответы начатой попытки. Ошибку показываем, только когда показывать нечего
   if (lesson.error && !lesson.data)
     return (

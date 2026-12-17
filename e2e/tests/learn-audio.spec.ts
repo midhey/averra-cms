@@ -1,5 +1,5 @@
 import { learnAudioUrl } from '@averra/schema'
-import { e2eVersion, urls } from '../urls'
+import { urls } from '../urls'
 import { confirmDialog, expect, sites, test } from './fixtures'
 import { openLessonPart } from './learn-lesson'
 
@@ -40,10 +40,7 @@ test('владелец подключает компьютер, а кабине�
     )
     await dialog.getByRole('button', { name: 'Закрыть', exact: true }).last().click()
 
-    const connector = await request.get(`${urls.admin}/api/learn/audio/connector.mjs`)
-    expect(connector.status()).toBe(200)
-    expect(connector.headers()['content-disposition']).toContain('averra-voice.mjs')
-    expect((await connector.text()).startsWith(`// Averra ${e2eVersion}\n`)).toBe(true)
+    // Сам файл подключения (заголовки, версия) проверяет modules/learn/audio.test.ts
 
     const pair = await request.post(`${urls.api}/api/learn/audio/pair`, {
       data: { code, name: 'E2E' },

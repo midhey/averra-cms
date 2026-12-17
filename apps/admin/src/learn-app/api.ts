@@ -75,6 +75,54 @@ function parse<T>(body: unknown, schema: ZodType<T>): T {
   return parsed.data
 }
 
+const notModified = (response: LearnResponse) => response.status === 304
+const revalidate = (etag?: string): { headers: Record<string, string> } => ({
+  headers: etag ? { 'If-None-Match': etag } : {},
+})
+
+/**
+ * Метки прошлых ответов кабинета: перезапрос с If-None-Match получает 304 без тела, и кабинет не
+ * скачивает и не разбирает zod тот же урок или оглавление ещё раз. Только в памяти вкладки
+ */
+const validated = new Map<string, { etag: string; data: unknown }>()
+const validatedLimit = 100
+
+async function readFresh<T>(
+  key: string,
+  request: (options: ReturnType<typeof revalidate>) => Promise<LearnResponse>,
+  schema: ZodType<T>,
+): Promise<T> {
+  const saved = validated.get(key)
+  const response = await request(revalidate(saved?.etag))
+  // Та же ссылка на данные: React Query не перерисует экран ради неизменного ответа
+  if (saved && notModified(response)) return saved.data as T
+  const data = await read(response, schema)
+  validated.delete(key)
+  const etag = response.headers.get('ETag')
+  if (etag) {
+    validated.set(key, { etag, data })
+    const oldest = validated.keys().next().value
+    if (validated.size > validatedLimit && oldest !== undefined) validated.delete(oldest)
+  }
+  return data
+}
+
+/** Тема, каталог и оглавление меняются публикацией: не перезапрашиваем их на каждом экране */
+const publicStaleTime = 5 * 60_000
+/** Личное оглавление и урок: опрос раз в 5 минут, на скрытой вкладке React Query его не ведёт */
+const personalStaleTime = 60_000
+const pollInterval = 5 * 60_000
+
+/** Доступ перезапрашиваем к ближайшему окончанию срока, но не реже опроса */
+function accessInterval(access: LearnCabinetAccess | undefined) {
+  const now = Date.now()
+  const ends = (access ?? []).flatMap(({ grants }) =>
+    grants.flatMap(({ expiresAt }) => (expiresAt ? [Date.parse(expiresAt) - now] : [])),
+  )
+  const next = Math.min(...ends.filter((left) => left > 0))
+  return Number.isFinite(next) ? Math.min(pollInterval, next + 1_000) : pollInterval
+}
+
 type AccountResult<R> = R extends { status: 200; json(): Promise<infer T> } ? T : never
 // Гостю (cookie кабинета нет) сервер отвечает 200 и profile: null — без ошибки в консоли
 const accountSnapshot = z.union([
@@ -115,7 +163,13 @@ export const learnAccount = {
       await accountResponse(await studentApp.auth.register.$post({ json })),
       LearnStudentProfile,
     ),
-  state: async () => read(await studentApp.me.state.$get(), accountSnapshot),
+  /** С меткой прошлого снимка: undefined — на сервере ничего не изменилось (304) */
+  state: async (etag?: string) => {
+    const response = await studentApp.me.state.$get(undefined, revalidate(etag))
+    if (etag && notModified(response)) return undefined
+    const state = await read(response, accountSnapshot)
+    return { ...state, etag: response.headers.get('ETag') ?? undefined }
+  },
   sync: async (studentId: string, batch: LearnSyncBatch) =>
     read(await studentApp.me.sync.$post({ json: { studentId, batch } }), synced),
   export: async () => accountResponse(await studentApp.me.export.$get()),
@@ -129,53 +183,88 @@ export const learnQueries = {
   theme: queryOptions({
     queryKey: ['learn', 'theme'],
     initialData: () => LearnCabinetTheme.safeParse(window.__averraLearnTheme).data,
-    queryFn: async () => read(await app.theme.$get(), LearnCabinetTheme),
+    // Тему только что отдал theme.js: без отметки времени React Query сразу запросил бы её снова
+    initialDataUpdatedAt: () => (window.__averraLearnTheme ? Date.now() : undefined),
+    staleTime: publicStaleTime,
+    queryFn: async () =>
+      readFresh('theme', (options) => app.theme.$get(undefined, options), LearnCabinetTheme),
   }),
   courses: queryOptions({
     queryKey: ['learn', 'courses'],
-    queryFn: async () => read(await app.courses.$get(), LearnCabinetCatalog),
+    staleTime: publicStaleTime,
+    queryFn: async () =>
+      readFresh('courses', (options) => app.courses.$get(undefined, options), LearnCabinetCatalog),
   }),
   access: (studentId?: string) =>
     queryOptions({
       queryKey: ['learn', 'access', studentId],
-      queryFn: async () => read(await studentApp.me.access.$get(), LearnCabinetAccess),
+      queryFn: async () =>
+        readFresh(
+          `access:${studentId}`,
+          (options) => studentApp.me.access.$get(undefined, options),
+          LearnCabinetAccess,
+        ),
       enabled: Boolean(studentId),
       gcTime: 0,
-      refetchInterval: 30_000,
+      refetchInterval: (query) => accessInterval(query.state.data),
     }),
   course: (slug: string) =>
     queryOptions({
       queryKey: ['learn', 'course', slug],
-      queryFn: async () => read(await course.$get({ param: { slug } }), LearnCourseOutline),
+      staleTime: publicStaleTime,
+      queryFn: async () =>
+        readFresh(
+          `course:${slug}`,
+          (options) => course.$get({ param: { slug } }, options),
+          LearnCourseOutline,
+        ),
     }),
   studentCourse: (slug: string, studentId?: string) =>
     queryOptions({
       queryKey: ['learn', 'student-course', studentId, slug],
-      queryFn: async () => read(await studentCourse.$get({ param: { slug } }), LearnCourseOutline),
+      queryFn: async () =>
+        readFresh(
+          `student-course:${studentId}:${slug}`,
+          (options) => studentCourse.$get({ param: { slug } }, options),
+          LearnCourseOutline,
+        ),
       enabled: Boolean(studentId),
       gcTime: 0,
-      refetchInterval: 30_000,
+      staleTime: personalStaleTime,
+      refetchInterval: pollInterval,
     }),
   lesson: (slug: string, id: string, studentId?: string) =>
     queryOptions({
       queryKey: ['learn', 'lesson', slug, id, studentId ?? 'public'],
       queryFn: async () => {
         const endpoint = studentId ? studentCourse.lessons[':id'] : lesson
-        return read(await endpoint.$get({ param: { slug, id } }), LearnCabinetLesson)
+        return readFresh(
+          `lesson:${studentId ?? 'public'}:${slug}/${id}`,
+          (options) => endpoint.$get({ param: { slug, id } }, options),
+          LearnCabinetLesson,
+        )
       },
-      ...(studentId && { gcTime: 0, refetchInterval: 30_000 }),
+      ...(studentId
+        ? { gcTime: 0, staleTime: personalStaleTime, refetchInterval: pollInterval }
+        : { staleTime: publicStaleTime }),
     }),
   products: (slug: string, enabled: boolean) =>
     queryOptions({
       queryKey: ['learn', 'products', slug],
       enabled,
+      staleTime: publicStaleTime,
       queryFn: async () =>
         read(await course.products.$get({ param: { slug }, query: {} }), LearnCabinetProducts),
     }),
   placement: (slug: string) =>
     queryOptions({
       queryKey: ['learn', 'placement', slug],
+      staleTime: publicStaleTime,
       queryFn: async () =>
-        read(await course.placement.$get({ param: { slug } }), LearnCabinetPlacement),
+        readFresh(
+          `placement:${slug}`,
+          (options) => course.placement.$get({ param: { slug } }, options),
+          LearnCabinetPlacement,
+        ),
     }),
 }

@@ -1,20 +1,8 @@
+import { stableJson } from '@averra/schema'
 import type { StatusTone } from '../ui/StatusPill'
 
-/**
- * JSON с упорядоченными ключами: одно и то же содержимое — одна строка, в каком бы порядке ни
- * пришли ключи. Postgres (jsonb) отдаёт ключи в своём порядке, редактор пишет в своём
- */
-export function stableJson(value: unknown): string {
-  return JSON.stringify(value, (_key, inner: unknown) => {
-    if (typeof inner !== 'object' || inner === null || Array.isArray(inner)) return inner
-    const record = inner as Record<string, unknown>
-    return Object.fromEntries(
-      Object.keys(record)
-        .sort()
-        .map((key) => [key, record[key]]),
-    )
-  })
-}
+// JSON с упорядоченными ключами — общий с API и MCP: по нему же считается версия черновика
+export { stableJson }
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value)

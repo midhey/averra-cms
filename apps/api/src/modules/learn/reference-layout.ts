@@ -2,16 +2,23 @@ import {
   defaultLearnReferenceSeo,
   type LearnCabinetTheme,
   type LearnReferenceSeo,
+  learnCabinetNav,
+  learnCabinetNavLabel,
+  learnPageTitle,
   learnReferencePath,
+  learnSiteLinkLabel,
   telHref,
 } from '@averra/schema'
 import { learnBrowserColor, learnThemeCss } from '@averra/tokens/learn-theme'
 import { html, raw } from 'hono/html'
 import { referenceScriptPath } from './reference-client'
 import { referenceKitCss } from './reference-kit-css'
-import { referenceCss } from './reference-styles'
 
-export type ReferenceLayout = { site: LearnCabinetTheme; appUrl: string }
+/**
+ * vocabulary — есть ли опубликованные уроки со словарём: по нему, как в кабинете, в шапке
+ * появляется пункт «Словарь»
+ */
+export type ReferenceLayout = { site: LearnCabinetTheme; appUrl: string; vocabulary: boolean }
 type Breadcrumb = { label: string; href: string }
 
 export const referenceTitle = defaultLearnReferenceSeo.title
@@ -74,28 +81,31 @@ function brand(site: LearnCabinetTheme, href: string, size = 'medium', tone = 'd
   </a>`
 }
 
-function header({ site, appUrl }: ReferenceLayout, current: 'page' | 'location') {
+function header({ site, appUrl, vocabulary }: ReferenceLayout, current: 'page' | 'location') {
   const homeUrl = new URL('./', appUrl).href
-  const coursesUrl = new URL('courses', appUrl).href
   const loginUrl = new URL('login', appUrl).href
+  // Пункты, порядок и подписи — общие с кабинетом (@averra/schema, learnCabinetNav).
+  // «На сайт», как в кабинете, только в меню телефона: в строке разделов его нет
   const links = (mobile: boolean) => html`
-    <a href="${homeUrl}">Главная</a>
-    <a href="${coursesUrl}">Курсы</a>
-    <a href="${learnReferencePath}" aria-current="${current}">${referenceTitle}${mobile ? html` <span data-part="here">вы здесь</span>` : ''}</a>
-    ${site.siteUrl ? html`<a href="${site.siteUrl}">На сайт ${referenceIcon('external')}</a>` : ''}
+    ${learnCabinetNav({ vocabulary, reference: true }).map(({ section, label, path }) =>
+      section === 'reference'
+        ? html`<a href="${path}" aria-current="${current}">${label}${mobile ? html` <span data-part="here">вы здесь</span>` : ''}</a>`
+        : html`<a href="${path === '/' ? homeUrl : new URL(path.slice(1), appUrl).href}">${label}</a>`,
+    )}
+    ${mobile && site.siteUrl ? html`<a href="${site.siteUrl}">${learnSiteLinkLabel} ${referenceIcon('external')}</a>` : ''}
   `
   const siteButton = site.siteButton
   return html`<header class="site-header${site.stickyHeader === false ? '' : ' sticky'}">
     <div class="container top">
       ${brand(site, homeUrl)}
-      <nav class="cabinet-nav" aria-label="Кабинет ученика">${links(false)}</nav>
+      <nav class="cabinet-nav" aria-label="${learnCabinetNavLabel}">${links(false)}</nav>
       ${site.account ? html`<a href="${loginUrl}" class="ref-button" data-variant="secondary">Войти</a>` : ''}
     </div>
     <div class="container reference-burger">
       ${brand(site, homeUrl, 'small')}
       <details>
         <summary>Меню <span aria-hidden="true" data-part="burger-icon"><span></span><span></span><span></span></span></summary>
-        <nav aria-label="Кабинет ученика">
+        <nav aria-label="${learnCabinetNavLabel}">
           ${links(true)}
           ${
             site.account || siteButton
@@ -158,7 +168,7 @@ function footer({ site, appUrl }: ReferenceLayout) {
     </div>
     <div class="container footer-legal">
       <span>© ${new Date().getFullYear()} ${name}</span>
-      ${siteUrl ? html`<a href="${siteUrl}">На сайт ${referenceIcon('external')}</a>` : ''}
+      ${siteUrl ? html`<a class="footer-site" href="${siteUrl}">${learnSiteLinkLabel} ${referenceIcon('external')}</a>` : ''}
       ${account?.policyUrl ? html`<a href="${account.policyUrl}">Политика конфиденциальности</a>` : ''}
     </div>
   </footer>`
@@ -179,7 +189,7 @@ export function referencePage(
   const { site, appUrl } = layout
   const absolute = (path: string) => new URL(path, appUrl).href
   const canonical = absolute(data.breadcrumbs.at(-1)?.href ?? learnReferencePath)
-  const title = data.seo?.title || `${data.title} · ${site.name}`
+  const title = data.seo?.title || learnPageTitle(data.title, site.name)
   const description = data.seo?.description || data.description
   const image = absolute(site.brand?.logoUrl ?? '/learn-icon-512.png')
   const jsonLd = JSON.stringify({
@@ -225,7 +235,7 @@ export function referencePage(
         <meta property="og:locale" content="ru_RU" />
         <script type="application/ld+json">${raw(jsonLd)}</script>
         <link rel="stylesheet" href="/learn-reference-fonts.css" />
-        <style>${raw(learnThemeCss(site.theme) + referenceKitCss + referenceCss)}</style>
+        <style>${raw(learnThemeCss(site.theme) + referenceKitCss)}</style>
         <script src="${referenceScriptPath}" defer></script>
       </head>
       <body>

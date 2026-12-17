@@ -1,6 +1,7 @@
 import type { Theme } from '@averra/schema'
 import { useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
+import { RevisionList } from '../editor/RevisionList'
 import { formatDateTime } from '../pages-format'
 import { Button } from '../ui/Button'
 import { useConfirm } from '../ui/Confirm'
@@ -91,25 +92,24 @@ export function LearnHistoryDialog({
         {history.isPending && <p role="status">Загружаем историю…</p>}
         <LearnWriteError error={history.error} />
         {history.data?.length === 0 && <p className={mutedClassName}>Публикаций пока нет.</p>}
-        <ol className={styles.list} aria-label="Версии">
-          {history.data?.map(({ id, title, version, publishedAt, author }) => (
-            <li key={id}>
-              <Button
-                aria-pressed={selected === id}
-                onClick={() => {
-                  setSelected(id)
-                  write.reset()
-                }}
-              >
-                Версия {version} · {title}
-              </Button>{' '}
-              <span className={mutedClassName}>
-                {formatDateTime(publishedAt)}
-                {author && ` · ${author}`}
-              </span>
-            </li>
-          ))}
-        </ol>
+        {history.data && history.data.length > 0 && (
+          <RevisionList
+            label="Версии"
+            items={history.data.map(({ id, title, version, publishedAt, author }) => ({
+              id,
+              version,
+              meta: author
+                ? `${formatDateTime(publishedAt)} · ${author}`
+                : formatDateTime(publishedAt),
+              title,
+            }))}
+            selectedId={selected}
+            onSelect={(id) => {
+              setSelected(id)
+              write.reset()
+            }}
+          />
+        )}
         {selected && revision.isPending && <p role="status">Загружаем версию…</p>}
         <LearnWriteError error={revision.error} />
         {snapshot?.type === 'lesson' && (

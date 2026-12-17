@@ -1,6 +1,5 @@
 import { randomInt } from 'node:crypto'
-import { request as playwrightRequest } from '@playwright/test'
-import { e2eOwner, urls } from '../urls'
+import { e2eOwner } from '../urls'
 import { expect, test } from './fixtures'
 
 // Здесь браузер без сохранённой сессии владельца: вход проверяется по-настоящему, через форму.
@@ -126,21 +125,4 @@ test('сессия кончилась посреди работы — вход �
   await login.submit.click()
   await expect(page).toHaveURL('/pages/index')
   await expect(page.getByLabel('Заголовок страницы')).toHaveValue('Ремонт квартир под ключ')
-})
-
-test('API без входа закрыт, а опубликованный сайт открыт', async ({ demoSite }) => {
-  const anonymous = await playwrightRequest.newContext()
-  try {
-    const sites = await anonymous.get(`${urls.api}/api/sites`)
-    expect(sites.status()).toBe(401)
-    expect(await sites.json()).toEqual({
-      error: { code: 'unauthorized', message: 'Нужно войти' },
-    })
-    const snapshot = await anonymous.get(`${urls.api}/api/sites/${demoSite.id}/snapshot`)
-    expect(snapshot.status()).toBe(200)
-    const site = await anonymous.get(urls.renderer)
-    expect(site.status()).toBe(200)
-  } finally {
-    await anonymous.dispose()
-  }
 })

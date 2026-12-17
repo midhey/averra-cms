@@ -139,6 +139,37 @@ describe('шаблоны писем: права и уровни', () => {
   })
 })
 
+describe('шаблоны писем: версия черновика', () => {
+  it('черновик токена после чтения не затирается ни сохранением, ни публикацией', async () => {
+    await request(`${base}/lead-received`, 'DELETE')
+    type Row = { id: string; version: string; draft: { subject: string } | null }
+    const read = async () => {
+      const rows = (await (await request(base, 'GET')).json()) as Row[]
+      const row = rows.find((item) => item.id === 'lead-received')
+      if (!row) throw new Error('Нет шаблона lead-received')
+      return row
+    }
+    const opened = (await read()).version
+    const agent = { ...custom, subject: 'Тема от агента — {siteName}' }
+    const saved = await request(`${base}/lead-received/draft`, 'PUT', tokenHeaders, agent)
+    expect(saved.status).toBe(200)
+    expect(((await saved.json()) as { version: string }).version).toBe((await read()).version)
+
+    const draftAt = `${base}/lead-received/draft?version=${opened}`
+    const stale = await request(draftAt, 'PUT', owner.headers, custom)
+    expect(stale.status).toBe(409)
+    expect(await stale.json()).toMatchObject({ error: { code: 'draft_changed' } })
+    const publishAt = `${base}/lead-received/publish?version=${opened}`
+    expect((await request(publishAt, 'POST', owner.headers, custom)).status).toBe(409)
+    expect((await read()).draft?.subject).toBe(agent.subject)
+
+    const current = (await read()).version
+    const published = `${base}/lead-received/publish?version=${current}`
+    expect((await request(published, 'POST', owner.headers, custom)).status).toBe(200)
+    await request(`${base}/lead-received`, 'DELETE')
+  })
+})
+
 describe('публикация и снимок в очереди', () => {
   it('сайт изолирован; черновик не отправляется; снимок остаётся после новой публикации и сброса', async () => {
     const secondId = await api.createSite('Второй сайт')

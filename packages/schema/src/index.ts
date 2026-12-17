@@ -158,6 +158,7 @@ export {
   visibleBlocks,
 } from './define-block'
 export { demoPage, demoPageTitle, demoSiteId } from './demo'
+export { DraftVersion, DraftVersionQuery, draftVersion, stableJson } from './draft-version'
 export {
   defaultFooter,
   emptyFooterContacts,
@@ -387,6 +388,7 @@ export {
   PageDraftSave,
   PageDraftVersion,
   PagePublish,
+  PageRestore,
   PageSeo,
   PageSlug,
   PageTemplate,
@@ -527,6 +529,7 @@ export {
   updateBlock,
   updateResultText,
 } from './status'
+export { tabTitle } from './tab-title'
 export {
   parseTextBody,
   plainAccent,

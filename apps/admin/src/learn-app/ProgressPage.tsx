@@ -4,7 +4,8 @@ import {
   learnAchievementImagePath,
   pluralRu,
 } from '@averra/schema'
-import { type ChangeEvent, type CSSProperties, useState } from 'react'
+import { useQuery } from '@tanstack/react-query'
+import { type ChangeEvent, type CSSProperties, useEffect, useState } from 'react'
 import { AchievementIcon } from '../ui/AchievementIcon'
 import { Button, buttonClassName } from '../ui/Button'
 import { Card } from '../ui/Card'
@@ -15,11 +16,12 @@ import { FolderCard } from '../ui/FolderCard'
 import { HandNote } from '../ui/HandNote'
 import { Icon } from '../ui/Icon'
 import { PaperSheet } from '../ui/PaperSheet'
+import { ProgressBar } from '../ui/ProgressBar'
 import { Skeleton, SkeletonBar } from '../ui/Skeleton'
 import { Stamp } from '../ui/Stamp'
 import { Tape } from '../ui/Tape'
 import { textLinkClassName } from '../ui/TextLink'
-import { LearnVersionError, useCabinetAchievements } from './api'
+import { LearnVersionError, learnQueries, useCabinetAchievements } from './api'
 import { CabinetHeading } from './CabinetHeading'
 import cabinet from './cabinet.module.scss'
 import { useCabinetCourses } from './cabinet-courses'
@@ -225,7 +227,8 @@ function GoalCard({ done, goal }: { done: number; goal: number }) {
         </strong>
         <HandNote size="small">{goalHint(goal - done)}</HandNote>
         <Disclosure summary="Изменить цель" className={styles.goalEdit}>
-          <GoalForm key={goal} goal={goal} />
+          {/* Без key: форма, пересозданная после сохранения, унесла бы фокус с кнопки на body */}
+          <GoalForm goal={goal} />
         </Disclosure>
       </div>
     </PaperSheet>
@@ -243,13 +246,20 @@ function goalHint(left: number) {
 
 function GoalForm({ goal }: { goal: number }) {
   const [value, setValue] = useState(String(goal))
+  const [saved, setSaved] = useState<number>()
+  const unchanged = Number(value) === goal
+  // Цель сменили на другом устройстве: поле показывает новую
+  useEffect(() => setValue(String(goal)), [goal])
   return (
     <form
       className={styles.goalForm}
       onSubmit={(event) => {
         event.preventDefault()
+        if (unchanged) return
         const parsed = DailyGoal.safeParse(Number(value))
-        if (parsed.success) studentStore.update((state) => ({ ...state, dailyGoal: parsed.data }))
+        if (!parsed.success) return
+        studentStore.update((state) => ({ ...state, dailyGoal: parsed.data }))
+        setSaved(parsed.data)
       }}
     >
       <TextInput
@@ -262,9 +272,14 @@ function GoalForm({ goal }: { goal: number }) {
         value={value}
         onChange={(event) => setValue(event.target.value)}
       />
-      <Button type="submit" disabled={Number(value) === goal}>
+      {/* aria-disabled, а не disabled: после сохранения кнопка остаётся в фокусе */}
+      <Button type="submit" aria-disabled={unchanged || undefined}>
         Сохранить цель
       </Button>
+      {/* Область есть на странице заранее: диктор прочтёт текст, когда он в ней появится */}
+      <p role="status" className="visually-hidden">
+        {saved !== undefined && saved === goal ? `Цель сохранена: ${saved} XP в день` : ''}
+      </p>
     </form>
   )
 }
@@ -340,7 +355,12 @@ function AchievementMeter({ achievement }: { achievement: EvaluatedAchievement }
   const { done, total } = achievementProgress(achievement)
   return (
     <div className={styles.meter}>
-      <progress value={done} max={total} aria-label={`Выполнено: ${achievement.title}`} />
+      <ProgressBar
+        className={styles.meterBar}
+        value={done}
+        max={total}
+        aria-label={`Выполнено: ${achievement.title}`}
+      />
       <span>
         {done} / {total}
       </span>
@@ -420,6 +440,7 @@ function BadgeImage({ achievement }: { achievement: LearnCabinetAchievement }) {
 }
 
 function Backup({ studentId }: { studentId?: string | undefined }) {
+  const { data: site } = useQuery(learnQueries.theme)
   const [incoming, setIncoming] = useState<StudentState>()
   const [status, setStatus] = useState('')
 
@@ -431,7 +452,7 @@ function Backup({ studentId }: { studentId?: string | undefined }) {
     setIncoming(undefined)
     setStatus('Читаем файл…')
     try {
-      const parsed = importState(await file.text())
+      const parsed = importState(await file.text(), site?.progressImport)
       setIncoming(parsed)
       setStatus(parsed ? 'Файл готов к загрузке.' : 'Выбери корректный файл экспорта прогресса.')
     } catch {

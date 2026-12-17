@@ -94,6 +94,25 @@ describe('скрипт сайта', () => {
     expect((await request('POST', '/script/publish', { draft: seen.draft })).status).toBe(409)
   })
 
+  it('сохранение с устаревшей версией — 409, со свежей — проходит', async () => {
+    const seen = await ok<ScriptState & { version: string }>(await request('GET', '/script'))
+    const agent = await ok<ScriptState & { version: string }>(
+      await request(
+        'PUT',
+        `/script?version=${seen.version}`,
+        { script: 'console.log(1)' },
+        withGrant,
+      ),
+    )
+    const stale = await request('PUT', `/script?version=${seen.version}`, script)
+    expect(stale.status).toBe(409)
+    expect(await stale.json()).toMatchObject({ error: { code: 'draft_changed' } })
+    expect((await ok<ScriptState>(await request('GET', '/script'))).draft.script).toBe(
+      'console.log(1)',
+    )
+    expect((await request('PUT', `/script?version=${agent.version}`, script)).status).toBe(200)
+  })
+
   it('домен с лишним знаком не попадает в CSP: 400', async () => {
     for (const origin of [
       "https://a.ru 'unsafe-inline'",

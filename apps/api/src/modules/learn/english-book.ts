@@ -3,7 +3,6 @@ import { stripTypeScriptTypes } from 'node:module'
 import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import {
-  englishBookSlugs,
   type LearnBlock,
   LearnCourse,
   LearnCourseModule,
@@ -38,7 +37,14 @@ const SourceUnit = LearnUnitContent.extend({ id: LearnKey, lessons: z.array(Sour
 const SourceLevel = LearnCourseModule.omit({ id: true }).extend({ level: LearnLevel })
 const SourceTrack = LearnCourseModule.extend({ level: LearnLevel, levelLabel: z.string() })
 
-export const englishBookLessonCounts = { english: 228, 'english-it': 48 }
+// Курсы выгрузки EnglishBook: основной A1–C2 и треки IT. Слаги — по умолчанию, команда импорта
+// может положить курсы под другими
+export const englishBookCourses = { main: 'english', it: 'english-it' }
+export type EnglishBookCourses = typeof englishBookCourses
+export const englishBookLessonCounts: Record<keyof EnglishBookCourses, number> = {
+  main: 228,
+  it: 48,
+}
 export const englishBookArticleCount = 68
 const trackOrder = ['basics', 'team', 'code', 'career']
 
@@ -173,7 +179,11 @@ async function readModuleUnits(
   }))
 }
 
-export async function loadEnglishBook(from: string, allFree = false): Promise<LearnImportCourse[]> {
+export async function loadEnglishBook(
+  from: string,
+  allFree = false,
+  slugs: EnglishBookCourses = englishBookCourses,
+): Promise<LearnImportCourse[]> {
   const content = resolve(from, 'content')
   const levels = await Promise.all(
     LearnLevel.options.map(async (level) => {
@@ -210,7 +220,7 @@ export async function loadEnglishBook(from: string, allFree = false): Promise<Le
   const english = parseSource(
     LearnCourse,
     {
-      slug: englishBookSlugs.main,
+      slug: slugs.main,
       content: {
         title: 'Английский A1–C2',
         description:
@@ -225,7 +235,7 @@ export async function loadEnglishBook(from: string, allFree = false): Promise<Le
   const it = parseSource(
     LearnCourse,
     {
-      slug: englishBookSlugs.it,
+      slug: slugs.it,
       content: {
         title: 'Английский для IT',
         description: 'IT-словарь, общение в команде, работа с кодом и собеседования.',

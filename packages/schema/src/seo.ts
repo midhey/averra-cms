@@ -371,7 +371,8 @@ function headingCheck(blocks: readonly SeoBlock[], ownH1?: ReadonlySet<string>):
 
 /**
  * Картинки блоков: объекты с mediaId — где угодно в полях блока. Картинка, у которой по схеме поля
- * нет alt (Logo в «Клиентах»: его описание — название рядом, оно обязательно), не проверяется.
+ * нет alt (Logo в «Клиентах»: его описание — название рядом, оно обязательно), и декоративная
+ * картинка не проверяются.
  * Схему узнаём по типу блока; незнакомый тип — проверяем всё, что похоже на картинку
  */
 function blockImages(blocks: readonly SeoBlock[]) {
@@ -385,6 +386,8 @@ function blockImages(blocks: readonly SeoBlock[]) {
     const record = value as Record<string, unknown>
     if (typeof record.mediaId === 'string') {
       if (node?.properties && !('alt' in node.properties)) return
+      // Декоративной картинке описание не нужно: на сайте у неё alt="", диктор её пропускает
+      if (record.decorative === true) return
       found.push({ block, alt: typeof record.alt === 'string' ? record.alt.trim() : '' })
       return
     }

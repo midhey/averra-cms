@@ -49,6 +49,7 @@
 
 /* Затемнение: в старых Chrome и Safari ::backdrop не наследует переменные темы — тогда запасное */
 .window::backdrop {
+  /* stylelint-disable-next-line function-disallowed-list -- запасной цвет, когда темы нет */
   background: var(--color-backdrop, rgb(0 0 0 / 50%));
 }
 

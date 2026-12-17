@@ -1,5 +1,6 @@
 import type { AppType } from '@averra/api'
 import {
+  ApiError,
   BLOCK_CATEGORIES,
   blocks,
   CustomBlockDraft,
@@ -7,6 +8,8 @@ import {
   customBlockProps,
   customBlockType,
   customH1Types,
+  DRAFT_CHANGED_CODE,
+  DraftVersion,
   describeApiError,
   Footer,
   footerLayoutTitles,
@@ -22,6 +25,7 @@ import {
   LearnCreateLesson,
   LearnCreateReferenceArticle,
   LearnCreateUnit,
+  LearnDraftRevision,
   LearnKey,
   LearnLessonContent,
   LearnLessonDraft,
@@ -39,6 +43,7 @@ import {
   PAGE_LIST_DEFAULT,
   PAGE_LIST_MAX,
   PageContent,
+  PageDraftVersion,
   PageListFilters,
   PageSlug,
   PageTitle,
@@ -53,6 +58,7 @@ import {
   SLUG_RECOMMENDED_MAX,
   SVG_MIME_TYPE,
   seoAdvice,
+  stableJson,
   ThemeInput,
   themeFontTitles,
   Uuid,
@@ -99,6 +105,14 @@ const SavedDraft = z.object({
   }),
 })
 
+/** Версия черновика из ответа API; установка до сверки версий её не отдаёт — тогда null */
+const versionOf = z
+  .string()
+  .nullable()
+  .optional()
+  .catch(null)
+  .transform((value) => value ?? null)
+
 /**
  * Тема из GET /api/sites/:siteId/theme: правим актуальный черновик, сохраняя опубликованное.
  * readTheme допускает поля и шрифты установки новее MCP
@@ -107,6 +121,8 @@ const SiteThemeView = z.object({
   draft: z.unknown().transform((theme) => readTheme(theme)),
   published: z.unknown().transform((theme) => readTheme(theme)),
   unpublished: z.boolean().catch(false),
+  // Версия черновика (draft-version.ts). Установка до сверки версий её не отдаёт — тогда null
+  version: versionOf,
 })
 
 /** Подвал из GET /api/sites/:siteId/footer — так же через readFooter */
@@ -114,6 +130,7 @@ const SiteFooterView = z.object({
   published: z.unknown().transform((footer) => (footer ? readFooter(footer) : null)),
   draft: z.unknown().transform((footer) => readFooter(footer)),
   unpublished: z.boolean().catch(false),
+  version: versionOf,
 })
 
 /**
@@ -125,6 +142,7 @@ const SiteHeaderView = z.object({
   draft: z.unknown().transform((header) => readHeader(header)),
   unpublished: z.boolean().catch(false),
   learnMenu: LearnMenuLinks.nullable().optional().catch(undefined),
+  version: versionOf,
 })
 
 const SiteRef = z.object({
@@ -134,24 +152,54 @@ const SiteRef = z.object({
 })
 type SiteRef = z.output<typeof SiteRef>
 
+/**
+ * Версия черновика в схеме инструмента — обязательна: агент передаёт version из get_* (или из
+ * ответа прошлого сохранения), и API не даст молча затереть правку человека. null — только для
+ * нового (черновика ещё нет) или если get_* вернул null: установка старше сверки версий
+ */
+const versionField = (read: string) =>
+  DraftVersion.nullable().describe(
+    `Версия черновика: version из ${read} или из ответа прошлого сохранения. null — только если черновика ещё нет или ${read} вернул version: null`,
+  )
+/** Та же версия для вызова из кода (скрипты, тесты): без неё — запись без сверки, как раньше */
+const optionalVersion = DraftVersion.nullable().optional()
+
 const LearnCourseRef = SiteRef.extend({ slug: LearnKey.describe('Адрес курса из list_courses') })
 const LearnLessonRef = LearnCourseRef.extend({
   lessonId: LearnKey.describe('Ключ урока из get_course'),
 })
-const SaveLessonDraftInput = LearnLessonRef.extend(LearnLessonDraft.shape)
+const SaveLessonDraftInput = LearnLessonRef.extend(LearnLessonDraft.shape).extend({
+  revision: LearnDraftRevision.optional(),
+})
+const SaveLessonDraftTool = SaveLessonDraftInput.extend({
+  revision: LearnDraftRevision.describe(
+    'Ревизия черновика: revision из get_lesson или из ответа прошлого save_lesson_draft',
+  ),
+})
 const ReferenceArticleRef = LearnCourseRef.extend({
   key: LearnKey.describe('Ключ статьи из list_reference_articles'),
 })
 const ReferenceArticleDraftInput = LearnCourseRef.extend(LearnCreateReferenceArticle.shape)
+const SaveReferenceArticleInput = ReferenceArticleDraftInput.extend({ version: optionalVersion })
+const SaveReferenceArticleTool = ReferenceArticleDraftInput.extend({
+  version: versionField('get_reference_article'),
+})
 const ReferenceArticleRow = z.object({
   key: LearnKey,
   draft: LearnReferenceContent,
   published: LearnReferenceContent.nullable(),
+  version: versionOf,
 })
 const PlacementRef = SiteRef.extend({
   courseSlug: LearnKey.describe('Адрес курса (slug из list_courses)'),
 })
-const SavePlacementDraftInput = PlacementRef.extend({ placement: LearnPlacementDraft })
+const SavePlacementDraftInput = PlacementRef.extend({
+  placement: LearnPlacementDraft,
+  version: optionalVersion,
+})
+const SavePlacementDraftTool = SavePlacementDraftInput.extend({
+  version: versionField('get_placement'),
+})
 const CreateUnitDraftInput = LearnCourseRef.extend(LearnCreateUnit.shape)
 const CreateLessonDraftInput = LearnCourseRef.extend(LearnCreateLesson.shape).extend({
   unitId: LearnKey.describe('Ключ юнита из get_course'),
@@ -179,10 +227,12 @@ const LessonDraftRow = z.object({
   unitKey: LearnKey,
   draft: LearnLessonContent,
   published: LearnLessonContent.nullable(),
+  draftRevision: LearnDraftRevision.optional().catch(undefined),
 })
 const PlacementDraftRow = z.object({
   draft: LearnPlacementDraft.shape.questions,
   published: LearnPlacementBank.nullable(),
+  version: versionOf,
 })
 
 const placementRules = [
@@ -239,9 +289,14 @@ function lessonBlockCatalog() {
   }
 }
 
-export const SaveThemeDraftInput = SiteRef.extend({ theme: ThemeInput })
-export const SaveHeaderDraftInput = SiteRef.extend({ header: Header })
-export const SaveFooterDraftInput = SiteRef.extend({ footer: Footer })
+export const SaveThemeDraftInput = SiteRef.extend({ theme: ThemeInput, version: optionalVersion })
+export const SaveHeaderDraftInput = SiteRef.extend({ header: Header, version: optionalVersion })
+export const SaveFooterDraftInput = SiteRef.extend({ footer: Footer, version: optionalVersion })
+const SaveThemeDraftTool = SaveThemeDraftInput.extend({ version: versionField('get_theme') })
+const SaveHeaderDraftTool = SaveHeaderDraftInput.extend({ version: versionField('get_header') })
+const SaveFooterDraftTool = SaveFooterDraftInput.extend({
+  version: versionField('get_footer (или footerVersion из get_header)'),
+})
 
 export const ListPagesInput = SiteRef.extend(PageListFilters.shape).extend({
   limit: z.number().int().min(1).max(PAGE_LIST_MAX).default(PAGE_LIST_DEFAULT),
@@ -279,8 +334,23 @@ type PageRef = z.output<typeof PageRef>
 export const SaveDraftInput = PageRef.extend({
   title: PageTitle.describe('Заголовок страницы, его видно во вкладке'),
   content: PageContent,
+  updatedAt: PageDraftVersion.nullable().optional(),
 })
 type SaveDraftInput = z.output<typeof SaveDraftInput>
+export const SaveDraftTool = SaveDraftInput.extend({
+  updatedAt: PageDraftVersion.nullable().describe(
+    'Версия черновика: updatedAt из get_page или из ответа прошлого save_draft. null — только для новой страницы, которой ещё нет',
+  ),
+})
+
+/** Публикация: версия черновика, который агент сохранил или прочитал сам */
+export const PublishPageInput = PageRef.extend({ updatedAt: PageDraftVersion.optional() })
+type PublishPageInput = z.output<typeof PublishPageInput>
+const PublishPageTool = PageRef.extend({
+  updatedAt: PageDraftVersion.describe(
+    'Версия черновика, который ты сохранил или прочитал: updatedAt из ответа save_draft или get_page',
+  ),
+})
 
 /** Встроенные блоки с появлением при прокрутке — из схем, чтобы правило не отставало от блоков */
 export const revealBlockTypes: string[] = blocks
@@ -293,7 +363,7 @@ const rules = [
   'Главный заголовок страницы (h1) получает первый видимый блок hero (или свой блок с <h1> в шаблоне, если он первый экран), поэтому начинай страницу с него. Скрытые блоки не участвуют в выборе h1.',
   'Ссылки только https://, http://, /, #, mailto: и tel:.',
   'Лишних полей быть не должно: используй только поля из схем блоков.',
-  'Картинка — { mediaId, alt }: mediaId из медиатеки этого сайта (её пополняют в админке), alt обязателен — коротко, что на картинке. Чужой или выдуманный mediaId API не примет. hero в вариантах split («С картинкой», картинка сбоку) и cover («На фото», фото на весь блок, прозрачная шапка ложится на него) без картинки не пройдёт, в других вариантах картинки быть не должно. SVG из медиатеки (mimeType image/svg+xml) — только для логотипа и иконки сайта и для логотипов клиентов (clients, поле logo — { mediaId } без alt): в остальные картинки блоков и seo.image его ставить нельзя.',
+  'Картинка — { mediaId, alt }: mediaId из медиатеки этого сайта (её пополняют в админке), alt обязателен — коротко, что на картинке. Картинка, которая только украшает (фон, портрет рядом с именем), — { mediaId, alt: "", decorative: true }: на сайте у неё пустой alt, диктор её пропустит. Чужой или выдуманный mediaId API не примет. hero в вариантах split («С картинкой», картинка сбоку) и cover («На фото», фото на весь блок, прозрачная шапка ложится на него) без картинки не пройдёт, в других вариантах картинки быть не должно. SVG из медиатеки (mimeType image/svg+xml) — только для логотипа и иконки сайта и для логотипов клиентов (clients, поле logo — { mediaId } без alt): в остальные картинки блоков и seo.image его ставить нельзя.',
   'Видео (video) — ссылка url на ролик YouTube, Rutube или VK Видео (из адресной строки или «Поделиться»; другие адреса не пройдут), title обязателен, caption и cover — необязательны. cover — своя обложка { mediaId, alt }, лучше 16:9: без неё на странице заглушка в цветах сайта, обложку площадки страница не грузит. Плеер включается по клику, без JavaScript — ссылка на ролик.',
   'Форма заявки (form): у каждого поля уникальный ключ name (латиница, цифры, _; website и consent заняты), тип из списка, у select — варианты options. policyUrl — ссылка на политику конфиденциальности, обязательна; consentUrl — ссылка на текст согласия на обработку персональных данных (/consent), необязательна, но с 2025 года согласие — отдельный документ. Способ связи: у вариантов select необязательный contact (telegram, vk, phone, email — вид связи), а у поля type text — contactBy: name этого select; тогда контакт проверяется по выбранному способу (ник Telegram, телефон, почта), а не принимается любым. contactBy без select, где у вариантов указан contact, форма не сохранит. Форма работает без JavaScript, заявки видны только в админке: через MCP их не прочитать (персональные данные).',
   'Текст (text) — заголовок и текст с лёгкой разметкой: пустая строка — новый абзац, строка с «- » — пункт списка, с «## » — подзаголовок. HTML не работает, он покажется как текст.',
@@ -331,8 +401,14 @@ const publishedCustomBlocks = (body: unknown) =>
   })
 
 /** Определение своего блока, как его сохраняет нейронка: та же схема, что у API (ключ — внутри) */
-export const SaveCustomBlockInput = z.object({ definition: CustomBlockDraft })
+export const SaveCustomBlockInput = z.object({
+  definition: CustomBlockDraft,
+  version: optionalVersion,
+})
 export type SaveCustomBlockInput = z.output<typeof SaveCustomBlockInput>
+const SaveCustomBlockTool = SaveCustomBlockInput.extend({
+  version: versionField('get_custom_block (list_custom_blocks)'),
+})
 
 export const CustomBlockRef = z.object({
   key: CustomBlockKey.describe('Ключ своего блока: латиница, цифры, дефис (tariffs)'),
@@ -369,6 +445,7 @@ const CustomBlockViews = z.object({
         draft: z.unknown(),
         published: z.unknown(),
         unpublished: z.boolean().catch(false),
+        version: versionOf,
       }),
     )
     .catch([]),
@@ -380,6 +457,7 @@ const CustomBlockDetail = z.object({
   unpublished: z.boolean().catch(false),
   problems: z.array(z.unknown()).catch([]),
   usage: z.array(z.unknown()).catch([]),
+  version: versionOf,
 })
 
 const CheckResult = z.object({
@@ -397,8 +475,9 @@ const CheckResult = z.object({
 })
 
 /** Скрипт сайта, как его сохраняет нейронка: код и домены для CSP — та же схема, что у API */
-export const SaveSiteScriptInput = z.object({ script: SiteScript })
+export const SaveSiteScriptInput = z.object({ script: SiteScript, version: optionalVersion })
 export type SaveSiteScriptInput = z.output<typeof SaveSiteScriptInput>
+const SaveSiteScriptTool = SaveSiteScriptInput.extend({ version: versionField('get_site_script') })
 
 /** Скрипт сайта из ответа API: незнакомое поле не ломает разбор */
 const SiteScriptState = z.object({
@@ -406,6 +485,7 @@ const SiteScriptState = z.object({
   published: z.unknown(),
   unpublished: z.boolean().catch(false),
   problems: z.array(z.unknown()).catch([]),
+  version: versionOf,
 })
 
 const WHO_PUBLISHES_SCRIPT =
@@ -455,20 +535,82 @@ const createTokenHint =
 
 export const missingTokenMessage = `Нужен токен API: без него MCP не пускают в Averra CMS. ${createTokenHint}`
 
-async function unwrap(request: () => Promise<ClientResponse<unknown>>) {
+/** Что делать агенту, когда черновик изменили после того, как он его прочитал */
+export const draftChangedHint = (read: string) =>
+  `Черновик изменили после того, как ты его прочитал: человек в админке, другая вкладка или другой агент. Перечитай ${read}, перенеси свои правки на свежий черновик и сохрани с новой версией из ответа. Чужие правки не затирай и не сохраняй без версии`
+
+const isDraftChanged = (status: number, body: unknown) =>
+  status === 409 && ApiError.safeParse(body).data?.error.code === DRAFT_CHANGED_CODE
+
+/**
+ * Сохранение со сверкой версии: read — чем перечитать черновик (для подсказки агенту), saved —
+ * проверка «в базе уже ровно мой черновик». Свой прошлый запрос мог дойти, а ответ потеряться:
+ * тогда 409 — не чужая правка, и ответом служит свежий черновик
+ */
+type DraftCheck = { read: string; saved?: () => Promise<unknown> }
+
+const requestFailed = (cause: unknown) =>
+  new Error('API не отвечает. Запусти его: pnpm dev', { cause })
+
+async function unwrap(request: () => Promise<ClientResponse<unknown>>, draft?: DraftCheck) {
   let res: ClientResponse<unknown>
   try {
     res = await request()
   } catch (cause) {
-    throw new Error('API не отвечает. Запусти его: pnpm dev', { cause })
+    throw requestFailed(cause)
   }
   const body: unknown = await res.json()
   if (res.status === 401) {
     throw new Error(`API не принял токен: он отозван или неверный. ${createTokenHint}`)
   }
+  if (draft && isDraftChanged(res.status, body)) {
+    const saved = await draft.saved?.().catch(() => undefined)
+    if (saved !== undefined) return saved
+    throw new Error(`${describeApiError(res.status, body)}\n${draftChangedHint(draft.read)}`)
+  }
   if (!res.ok) throw new Error(describeApiError(res.status, body))
   return body
 }
+
+/**
+ * Установки старше сверки версий (до 0.16) отвечают 400 на незнакомое поле версии в теле: схема
+ * там строгая. Тогда запрос повторяется без поля, а ответ инструмента честно говорит: сверки нет.
+ * Версия в адресе (?version=) такого не требует: лишний параметр старые установки пропускают
+ */
+async function withVersionFallback(
+  name: string,
+  withVersion: () => Promise<ClientResponse<unknown>>,
+  without: () => Promise<ClientResponse<unknown>>,
+) {
+  const first = await withVersion().catch((cause: unknown) => {
+    throw requestFailed(cause)
+  })
+  if (first.status !== 400) return { response: first, checked: true }
+  const body: unknown = await first.clone().json()
+  const issues = ApiError.safeParse(body).data?.error.issues ?? []
+  if (!issues.some((issue) => issue.path === name || issue.message.includes(name))) {
+    return { response: first, checked: true }
+  }
+  const response = await without().catch((cause: unknown) => {
+    throw requestFailed(cause)
+  })
+  return { response, checked: false }
+}
+
+/** Пометка в ответе, когда установка старая и версию не сверила */
+const NO_VERSION_CHECK =
+  'Установка старше 0.16 не сверяет версию черновика: сохранено без сверки. Если человек правил черновик после твоего чтения, его правки могли пропасть — предупреди его'
+
+/** Свежий черновик равен отправленному: проверка для DraftCheck.saved */
+const sameDraft =
+  (read: () => Promise<unknown>, draftOf: (fresh: unknown) => unknown, sent: unknown) =>
+  async () => {
+    const fresh = await read()
+    return stableJson(draftOf(fresh)) === stableJson(sent) ? fresh : undefined
+  }
+
+const field = (name: string) => (value: unknown) =>
+  typeof value === 'object' && value !== null ? (value as Record<string, unknown>)[name] : undefined
 
 /**
  * Операции поверх API. MCP для API — обычный клиент, как админка, только входит токеном.
@@ -626,20 +768,38 @@ export function cmsTools(client: Api | undefined) {
     },
     getLesson: async ({ siteId, slug, lessonId }: z.output<typeof LearnLessonRef>) => {
       const param = { siteId: await siteOf(siteId), slug, id: lessonId }
-      const { key, unitKey, draft, published } = LessonDraftRow.parse(
+      const { key, unitKey, draft, published, draftRevision } = LessonDraftRow.parse(
         await unwrap(() => lesson.$get({ param })),
       )
-      return { slug, id: key, unitId: unitKey, draft, published }
+      // revision — версия черновика: её передают в save_lesson_draft
+      return { slug, id: key, unitId: unitKey, draft, published, revision: draftRevision ?? null }
     },
     saveLessonDraft: async ({
       siteId,
       slug,
       lessonId,
       content,
+      revision,
     }: z.input<typeof SaveLessonDraftInput>) => {
       const param = { siteId: await siteOf(siteId), slug, id: lessonId }
-      await unwrap(() => lesson.$put({ param, json: { content } }))
-      return { slug, id: lessonId, status: 'draft' }
+      const read = () => unwrap(() => lesson.$get({ param }))
+      const { response, checked } = await withVersionFallback(
+        'revision',
+        () => lesson.$put({ param, json: { content, revision } }),
+        () => lesson.$put({ param, json: { content } }),
+      )
+      const saved = await unwrap(async () => response, {
+        read: 'get_lesson',
+        saved: sameDraft(read, field('draft'), content),
+      })
+      const next = z.object({ draftRevision: LearnDraftRevision }).safeParse(saved)
+      return {
+        slug,
+        id: lessonId,
+        status: 'draft',
+        revision: next.success ? next.data.draftRevision : null,
+        ...(revision !== undefined && !checked && { note: NO_VERSION_CHECK }),
+      }
     },
     listReferenceArticles: async ({ siteId, slug }: z.output<typeof LearnCourseRef>) => {
       const param = { siteId: await siteOf(siteId), slug }
@@ -663,20 +823,26 @@ export function cmsTools(client: Api | undefined) {
       slug,
       key,
       content,
-    }: z.input<typeof ReferenceArticleDraftInput>) => {
+      version,
+    }: z.input<typeof SaveReferenceArticleInput>) => {
       const param = { siteId: await siteOf(siteId), slug, key }
-      await unwrap(() => article.$put({ param, json: { content } }))
-      return { slug, key, status: 'draft' }
+      const read = () => unwrap(() => article.$get({ param }))
+      const saved = await unwrap(
+        () => article.$put({ param, query: { version: version ?? undefined }, json: { content } }),
+        { read: 'get_reference_article', saved: sameDraft(read, field('draft'), content) },
+      )
+      return { slug, key, status: 'draft', version: versionOf.parse(field('version')(saved)) }
     },
     getPlacement: async ({ siteId, courseSlug }: z.output<typeof PlacementRef>) => {
       const param = { siteId: await siteOf(siteId), slug: courseSlug }
-      const { draft, published } = PlacementDraftRow.parse(
+      const { draft, published, version } = PlacementDraftRow.parse(
         await unwrap(() => course.placement.$get({ param })),
       )
       return {
         courseSlug,
         draft,
         published,
+        version,
         ...(!draft.length && !published && { message: 'У курса нет теста уровня' }),
       }
     },
@@ -684,10 +850,25 @@ export function cmsTools(client: Api | undefined) {
       siteId,
       courseSlug,
       placement,
+      version,
     }: z.input<typeof SavePlacementDraftInput>) => {
       const param = { siteId: await siteOf(siteId), slug: courseSlug }
-      await unwrap(() => course.placement.$put({ param, json: placement }))
-      return { courseSlug, status: 'draft', questions: placement.questions.length }
+      const read = () => unwrap(() => course.placement.$get({ param }))
+      const saved = await unwrap(
+        () =>
+          course.placement.$put({
+            param,
+            query: { version: version ?? undefined },
+            json: placement,
+          }),
+        { read: 'get_placement', saved: sameDraft(read, field('draft'), placement.questions) },
+      )
+      return {
+        courseSlug,
+        status: 'draft',
+        questions: placement.questions.length,
+        version: versionOf.parse(field('version')(saved)),
+      }
     },
     createLessonDraft: async ({
       siteId,
@@ -779,10 +960,47 @@ export function cmsTools(client: Api | undefined) {
       const found = await unwrap(() => page.$get({ param }))
       return { ...(found as object), seoChecks: await seoChecksOf(param.siteId, slug, found) }
     },
-    saveDraft: async ({ siteId, slug, title, content }: SaveDraftInput) => {
+    /**
+     * Черновик страницы. updatedAt — версия из get_page или прошлого сохранения: API сверит её и не
+     * затрёт правку человека. null — новая страница: создаётся отдельным запросом, и занятый адрес
+     * не превращается в тихую перезапись (и удалённая страница не воскресает)
+     */
+    saveDraft: async ({ siteId, slug, title, content, updatedAt }: SaveDraftInput) => {
       const param = { siteId: await siteOf(siteId), slug }
-      const saved = await unwrap(() => page.$put({ param, json: { title, content } }))
-      return { seoChecks: await seoChecksOf(param.siteId, slug, saved) }
+      let version = updatedAt ?? undefined
+      if (updatedAt === null) {
+        const created = await sites[':siteId'].pages
+          .$post({ param: { siteId: param.siteId }, json: { slug, title, template: 'empty' } })
+          .catch((cause: unknown) => {
+            throw requestFailed(cause)
+          })
+        if (created.status === 409) {
+          throw new Error(
+            `Страница /${slug}/ уже есть. Прочитай её через get_page, перенеси свои правки на её черновик и сохрани с её updatedAt`,
+          )
+        }
+        const fresh = await unwrap(async () => created)
+        version = z.object({ updatedAt: PageDraftVersion }).parse(fresh).updatedAt
+      }
+      const read = () => unwrap(() => page.$get({ param }))
+      const { response, checked } = await withVersionFallback(
+        'updatedAt',
+        () => page.$put({ param, json: { title, content, updatedAt: version } }),
+        () => page.$put({ param, json: { title, content } }),
+      )
+      const saved = await unwrap(async () => response, {
+        read: 'get_page',
+        saved: sameDraft(
+          read,
+          (fresh) => ({ title: field('title')(fresh), content: field('draft')(fresh) }),
+          { title, content },
+        ),
+      })
+      return {
+        updatedAt: z.string().nullable().catch(null).parse(field('updatedAt')(saved)),
+        seoChecks: await seoChecksOf(param.siteId, slug, saved),
+        ...(version !== undefined && !checked && { note: NO_VERSION_CHECK }),
+      }
     },
     /**
      * Тема на сайте: цвета, шрифты (с названиями) и скругления — чтобы подбирать тексты и картинки
@@ -803,6 +1021,8 @@ export function cmsTools(client: Api | undefined) {
           ...(accent && { accent: themeFontTitles[accent] }),
         },
         unpublishedDraft: view.unpublished,
+        // Версия черновика — её передают в save_theme_draft
+        version: view.version,
       }
     },
     /**
@@ -842,31 +1062,51 @@ export function cmsTools(client: Api | undefined) {
         draft: view.draft,
         learnMenuAvailable: Boolean(view.learnMenu),
         unpublishedDraft: view.unpublished,
+        // Версии черновиков шапки и подвала — их передают в save_header_draft и save_footer_draft
+        version: view.version,
         footer: footer.published && describeFooter(footer.published),
         footerDraft: describeFooter(footer.draft),
         unpublishedFooterDraft: footer.unpublished,
+        footerVersion: footer.version,
       }
     },
     getFooter: async ({ siteId }: SiteRef) => {
       const param = { siteId: await siteOf(siteId) }
       return SiteFooterView.parse(await unwrap(() => sites[':siteId'].footer.$get({ param })))
     },
-    saveThemeDraft: async ({ siteId, theme }: z.output<typeof SaveThemeDraftInput>) => {
+    // Версия — в адресе (?version=): старая установка её пропустит и сохранит без сверки, а
+    // новая не даст затереть черновик, который изменили после чтения
+    saveThemeDraft: async ({ siteId, theme, version }: z.output<typeof SaveThemeDraftInput>) => {
       const param = { siteId: await siteOf(siteId) }
+      const endpoint = sites[':siteId'].theme
+      const read = () => unwrap(() => endpoint.$get({ param }))
       return SiteThemeView.parse(
-        await unwrap(() => sites[':siteId'].theme.$put({ param, json: theme })),
+        await unwrap(
+          () => endpoint.$put({ param, query: { version: version ?? undefined }, json: theme }),
+          { read: 'get_theme', saved: sameDraft(read, field('draft'), theme) },
+        ),
       )
     },
-    saveHeaderDraft: async ({ siteId, header }: z.output<typeof SaveHeaderDraftInput>) => {
+    saveHeaderDraft: async ({ siteId, header, version }: z.output<typeof SaveHeaderDraftInput>) => {
       const param = { siteId: await siteOf(siteId) }
+      const endpoint = sites[':siteId'].header
+      const read = () => unwrap(() => endpoint.$get({ param }))
       return SiteHeaderView.parse(
-        await unwrap(() => sites[':siteId'].header.$put({ param, json: header })),
+        await unwrap(
+          () => endpoint.$put({ param, query: { version: version ?? undefined }, json: header }),
+          { read: 'get_header', saved: sameDraft(read, field('draft'), header) },
+        ),
       )
     },
-    saveFooterDraft: async ({ siteId, footer }: z.output<typeof SaveFooterDraftInput>) => {
+    saveFooterDraft: async ({ siteId, footer, version }: z.output<typeof SaveFooterDraftInput>) => {
       const param = { siteId: await siteOf(siteId) }
+      const endpoint = sites[':siteId'].footer
+      const read = () => unwrap(() => endpoint.$get({ param }))
       return SiteFooterView.parse(
-        await unwrap(() => sites[':siteId'].footer.$put({ param, json: footer })),
+        await unwrap(
+          () => endpoint.$put({ param, query: { version: version ?? undefined }, json: footer }),
+          { read: 'get_footer', saved: sameDraft(read, field('draft'), footer) },
+        ),
       )
     },
     /**
@@ -891,6 +1131,7 @@ export function cmsTools(client: Api | undefined) {
                 : 'опубликован',
             published: published.success,
             hasUnpublishedChanges: view.unpublished,
+            version: view.version,
             definition,
             note:
               definition === null
@@ -913,6 +1154,7 @@ export function cmsTools(client: Api | undefined) {
         draft: detail.draft,
         published: detail.published,
         hasUnpublishedChanges: detail.unpublished,
+        version: detail.version,
         problems: detail.problems,
         usage: detail.usage,
         who: WHO_PUBLISHES,
@@ -923,34 +1165,52 @@ export function cmsTools(client: Api | undefined) {
      * Черновик определения: нет такого ключа — блок создаётся. Опубликованное не меняется. Ответ —
      * замечания к черновику: ошибки шаблона, CSS и примера сохранению не мешают (код пишут по частям)
      */
-    saveCustomBlockDraft: async ({ definition }: SaveCustomBlockInput) => {
+    saveCustomBlockDraft: async ({ definition, version }: SaveCustomBlockInput) => {
       const siteId = await siteOf(undefined)
       const param = { siteId, key: definition.key }
-      const put = () => customBlocksApi[':key'].$put({ param, json: definition })
+      const put = (base?: string) =>
+        customBlocksApi[':key'].$put({ param, query: { version: base }, json: definition })
+      const create = () =>
+        customBlocksApi.$post({
+          param: { siteId },
+          json: { key: definition.key, title: definition.title, placement: definition.placement },
+        })
       let created = false
-      let res = await put().catch((cause: unknown) => {
-        throw new Error('API не отвечает. Запусти его: pnpm dev', { cause })
+      let base = version ?? undefined
+      if (version === null) {
+        // Новый блок: заготовка — отдельным запросом, занятый ключ не перезапишется вслепую
+        const res = await create().catch((cause: unknown) => {
+          throw requestFailed(cause)
+        })
+        if (res.status === 409) {
+          throw new Error(
+            `Свой блок «${definition.key}» уже есть. Прочитай его через get_custom_block, перенеси свои правки на его черновик и сохрани с его version`,
+          )
+        }
+        base = versionOf.parse(field('version')(await unwrap(async () => res))) ?? undefined
+        created = true
+      }
+      let res = await put(base).catch((cause: unknown) => {
+        throw requestFailed(cause)
       })
-      if (res.status === 404) {
-        // Нет такого ключа — создаём блок и сохраняем черновик поверх заготовки
-        await unwrap(() =>
-          customBlocksApi.$post({
-            param: { siteId },
-            json: {
-              key: definition.key,
-              title: definition.title,
-              placement: definition.placement,
-            },
-          }),
-        )
+      if (res.status === 404 && version === undefined) {
+        // Вызов из кода без версии: нет такого ключа — создаём блок и сохраняем поверх заготовки
+        await unwrap(create)
         created = true
         res = await put()
       }
-      const saved = CustomBlockDetail.parse(await unwrap(async () => res))
+      const read = () => unwrap(() => customBlocksApi[':key'].$get({ param }))
+      const saved = CustomBlockDetail.parse(
+        await unwrap(async () => res, {
+          read: 'get_custom_block',
+          saved: sameDraft(read, field('draft'), definition),
+        }),
+      )
       return {
         created,
-        // Истории черновиков нет: прежний (мог быть и от человека) заменён целиком
-        note: created ? undefined : DRAFT_REPLACED_NOTE,
+        // Без версии прежний черновик (мог быть и от человека) заменён целиком, истории нет
+        note: created || version ? undefined : DRAFT_REPLACED_NOTE,
+        version: saved.version,
         problems: saved.problems,
         hasUnpublishedChanges: saved.unpublished,
         who: WHO_PUBLISHES,
@@ -1001,19 +1261,28 @@ export function cmsTools(client: Api | undefined) {
         draft: state.draft,
         published: state.published,
         hasUnpublishedChanges: state.unpublished,
+        version: state.version,
         problems: state.problems,
         who: WHO_PUBLISHES_SCRIPT,
       }
     },
 
     /** Черновик скрипта сайта целиком: код и домены. На сайт не попадает до публикации человеком */
-    saveSiteScriptDraft: async ({ script }: SaveSiteScriptInput) => {
+    saveSiteScriptDraft: async ({ script, version }: SaveSiteScriptInput) => {
       const param = { siteId: await siteOf(undefined) }
+      const endpoint = sites[':siteId'].script
+      const read = () => unwrap(() => endpoint.$get({ param }))
       const state = SiteScriptState.parse(
-        await unwrap(() => sites[':siteId'].script.$put({ param, json: script })),
+        await unwrap(
+          () => endpoint.$put({ param, query: { version: version ?? undefined }, json: script }),
+          { read: 'get_site_script', saved: sameDraft(read, field('draft'), script) },
+        ),
       )
       return {
-        note: DRAFT_REPLACED_NOTE.replace('(list_custom_blocks)', '(get_site_script)'),
+        note: version
+          ? undefined
+          : DRAFT_REPLACED_NOTE.replace('(list_custom_blocks)', '(get_site_script)'),
+        version: state.version,
         problems: state.problems,
         hasUnpublishedChanges: state.unpublished,
         who: WHO_PUBLISHES_SCRIPT,
@@ -1024,13 +1293,30 @@ export function cmsTools(client: Api | undefined) {
       const param = { siteId: await siteOf(undefined) }
       return unwrap(() => sites[':siteId']['mail-templates'].$get({ param }))
     },
-    saveMailTemplateDraft: async ({ template, ...text }: z.infer<typeof MailTemplateInput>) => {
+    saveMailTemplateDraft: async ({
+      template,
+      version,
+      ...text
+    }: z.infer<typeof SaveMailTemplateInput>) => {
       const param = { siteId: await siteOf(undefined), template }
-      await unwrap(() =>
-        sites[':siteId']['mail-templates'][':template'].draft.$put({ param, json: text }),
+      const endpoint = sites[':siteId']['mail-templates']
+      // Черновик письма — в списке шаблонов: другого чтения у одного письма нет
+      const read = async () => {
+        const list = await unwrap(() => endpoint.$get({ param: { siteId: param.siteId } }))
+        return Array.isArray(list) ? list.find((item) => field('id')(item) === template) : undefined
+      }
+      const saved = await unwrap(
+        () =>
+          endpoint[':template'].draft.$put({
+            param,
+            query: { version: version ?? undefined },
+            json: text,
+          }),
+        { read: 'list_mail_templates', saved: sameDraft(read, field('draft'), text) },
       )
       return {
         result: 'Черновик сохранён',
+        version: versionOf.parse(field('version')(saved)),
         who: 'Проверьте и опубликуйте письмо в админке: Уведомления → Письма. Публикует человек.',
       }
     },
@@ -1040,15 +1326,22 @@ export function cmsTools(client: Api | undefined) {
         sites[':siteId']['mail-templates'][':template'].preview.$post({ param, json: text }),
       )
     },
-    publishPage: async ({ siteId, slug }: PageRef) => {
+    /** Публикация того черновика, который агент сохранил или прочитал сам (updatedAt) */
+    publishPage: async ({ siteId, slug, updatedAt }: PublishPageInput) => {
       const param = { siteId: await siteOf(siteId), slug }
-      return unwrap(() => page.publish.$post({ param, json: {} }))
+      return unwrap(() => page.publish.$post({ param, json: { updatedAt } }), {
+        read: 'get_page',
+      })
     },
   }
 }
 
 const MailTemplateInput = MailTemplateText.extend({
   template: z.enum(['lead-new', 'lead-received']),
+})
+const SaveMailTemplateInput = MailTemplateInput.extend({ version: optionalVersion })
+const SaveMailTemplateTool = MailTemplateInput.extend({
+  version: versionField('list_mail_templates (у этого письма)'),
 })
 
 const asText = (value: unknown) => ({
@@ -1094,7 +1387,7 @@ export function registerTools(server: McpServer, api: Api | undefined) {
     {
       title: 'Урок курса',
       description:
-        'Черновик и опубликованная версия одного урока по slug курса и lessonId. Для правок используй draft.',
+        'Черновик, опубликованная версия и revision (версия черновика) одного урока по slug курса и lessonId. Для правок используй draft и передай revision в save_lesson_draft.',
       inputSchema: LearnLessonRef,
       annotations: { readOnlyHint: true },
     },
@@ -1105,8 +1398,8 @@ export function registerTools(server: McpServer, api: Api | undefined) {
     {
       title: 'Банк вопросов теста уровня',
       description: [
-        'Возвращает черновик (draft) и опубликованный банк (published, null до публикации).',
-        'Для правок используй draft.',
+        'Возвращает черновик (draft), опубликованный банк (published, null до публикации) и version — версию черновика.',
+        'Для правок используй draft и передай version в save_placement_draft.',
         placementRules,
       ].join(' '),
       inputSchema: PlacementRef,
@@ -1128,7 +1421,8 @@ export function registerTools(server: McpServer, api: Api | undefined) {
     'get_reference_article',
     {
       title: 'Статья справочника',
-      description: 'Читает черновик и опубликованную версию статьи. Для правок используй draft.',
+      description:
+        'Читает черновик, опубликованную версию статьи и version — версию черновика. Для правок используй draft и передай version в save_reference_article_draft.',
       inputSchema: ReferenceArticleRef,
       annotations: { readOnlyHint: true },
     },
@@ -1150,8 +1444,8 @@ export function registerTools(server: McpServer, api: Api | undefined) {
     {
       title: 'Сохранить черновик статьи',
       description:
-        'Заменяет черновик статьи целиком. Сначала прочитай get_reference_article. Публикует человек в админке.',
-      inputSchema: ReferenceArticleDraftInput,
+        'Заменяет черновик статьи целиком. Сначала прочитай get_reference_article. Передай version из чтения: черновик, который изменили после твоего чтения, API не затрёт и ответит ошибкой — тогда перечитай и перенеси правки. Публикует человек в админке.',
+      inputSchema: SaveReferenceArticleTool,
       annotations: { idempotentHint: true },
     },
     async (args) => asText(await tools.saveReferenceArticleDraft(args)),
@@ -1161,13 +1455,13 @@ export function registerTools(server: McpServer, api: Api | undefined) {
     {
       title: 'Сохранить черновик теста уровня',
       description: [
-        'Заменяет черновик банка целиком. Сначала прочитай get_placement.',
+        'Заменяет черновик банка целиком. Сначала прочитай get_placement. Передай version из чтения: черновик, который изменили после твоего чтения, API не затрёт и ответит ошибкой — тогда перечитай и перенеси правки.',
         'Сохрани ключи и вопросы вне задания. Пустой список очищает черновик.',
         'Публикует человек вместе с курсом.',
         placementRules,
         `Пример одного вопроса в запросе — ${placementExample}`,
       ].join(' '),
-      inputSchema: SavePlacementDraftInput,
+      inputSchema: SavePlacementDraftTool,
       annotations: { idempotentHint: true },
     },
     async (args) => asText(await tools.savePlacementDraft(args)),
@@ -1187,8 +1481,8 @@ export function registerTools(server: McpServer, api: Api | undefined) {
     {
       title: 'Сохранить черновик урока',
       description:
-        'Заменяет черновик урока целиком. Перечитай draft, сохрани ключи блоков и упражнений и исправь ошибки по путям полей. Публикует человек.',
-      inputSchema: SaveLessonDraftInput,
+        'Заменяет черновик урока целиком. Перечитай draft (get_lesson), сохрани ключи блоков и упражнений и исправь ошибки по путям полей. Передай revision из get_lesson или ответа прошлого сохранения: черновик, который изменили после твоего чтения, API не затрёт и ответит ошибкой — тогда перечитай и перенеси правки. Публикует человек.',
+      inputSchema: SaveLessonDraftTool,
       annotations: { idempotentHint: true },
     },
     async (args) => asText(await tools.saveLessonDraft(args)),
@@ -1242,7 +1536,7 @@ export function registerTools(server: McpServer, api: Api | undefined) {
     {
       title: 'Шаблоны писем сайта',
       description:
-        'Переменные, блоки, стандартный текст, черновик и опубликованный текст писем сайта. Публикует человек в админке (Уведомления → Письма). Данных заявок нет. Перед правкой прочитай актуальный черновик: сохранение заменяет его целиком.',
+        'Переменные, блоки, стандартный текст, черновик, его версия (version) и опубликованный текст писем сайта. Публикует человек в админке (Уведомления → Письма). Данных заявок нет. Перед правкой прочитай актуальный черновик: сохранение заменяет его целиком.',
       annotations: { readOnlyHint: true },
     },
     async () => asText(await tools.listMailTemplates()),
@@ -1252,8 +1546,8 @@ export function registerTools(server: McpServer, api: Api | undefined) {
     {
       title: 'Сохранить черновик письма',
       description:
-        'Сохраняет черновик темы, строки-превью и текста письма сайта. Подстановки {имя}; пустая строка — абзац, > в начале — примечание, # в начале — заголовок, абзац [Текст](https://…) — кнопка, адрес https://… в тексте — ссылка. Обязательные блоки вставляй отдельным абзацем. HTML нет. Черновик заменяется целиком; публикует человек в админке.',
-      inputSchema: MailTemplateInput,
+        'Сохраняет черновик темы, строки-превью и текста письма сайта. Подстановки {имя}; пустая строка — абзац, > в начале — примечание, # в начале — заголовок, абзац [Текст](https://…) — кнопка, адрес https://… в тексте — ссылка. Обязательные блоки вставляй отдельным абзацем. HTML нет. Черновик заменяется целиком. Передай version из чтения: черновик, который изменили после твоего чтения, API не затрёт и ответит ошибкой — тогда перечитай и перенеси правки. Публикует человек в админке.',
+      inputSchema: SaveMailTemplateTool,
       annotations: { idempotentHint: true },
     },
     async (args) => asText(await tools.saveMailTemplateDraft(args)),
@@ -1297,7 +1591,7 @@ export function registerTools(server: McpServer, api: Api | undefined) {
     {
       title: 'Страница',
       description:
-        'Черновик и опубликованная версия страницы: SEO — в draft.seo и published.seo; советы по SEO черновика — в seoChecks.',
+        'Черновик и опубликованная версия страницы: SEO — в draft.seo и published.seo; советы по SEO черновика — в seoChecks. updatedAt — версия черновика: передай её в save_draft и publish_page.',
       inputSchema: PageRef,
       annotations: { readOnlyHint: true },
     },
@@ -1309,16 +1603,18 @@ export function registerTools(server: McpServer, api: Api | undefined) {
     {
       title: 'Сохранить черновик',
       description:
-        'Сохраняет черновик страницы целиком: заголовок, все блоки и SEO (content.seo; в ответе get_page оно в draft.seo). У блока hidden: true скрывает его на сайте без удаления, false или отсутствие показывает. Опубликованная версия не меняется до publish_page. Возвращает советы по SEO (seoChecks).',
-      inputSchema: SaveDraftInput,
+        'Сохраняет черновик страницы целиком: заголовок, все блоки и SEO (content.seo; в ответе get_page оно в draft.seo). У блока hidden: true скрывает его на сайте без удаления, false или отсутствие показывает. Опубликованная версия не меняется до publish_page. Передай updatedAt из get_page (null — только для новой страницы): черновик, который изменили после твоего чтения, API не затрёт и ответит ошибкой — тогда перечитай и перенеси правки. Возвращает новый updatedAt и советы по SEO (seoChecks).',
+      inputSchema: SaveDraftTool,
       annotations: { idempotentHint: true },
     },
     async (args) => {
-      const { seoChecks } = await tools.saveDraft(args)
+      const { updatedAt, seoChecks, note } = await tools.saveDraft(args)
       return asText({
         result: `Черновик сохранён: ${args.content.blocks.length} блоков`,
+        updatedAt,
+        note,
         seoChecks,
-        next: 'Чтобы изменения попали на сайт, вызови publish_page',
+        next: 'Чтобы изменения попали на сайт, вызови publish_page с этим updatedAt',
       })
     },
   )
@@ -1328,7 +1624,7 @@ export function registerTools(server: McpServer, api: Api | undefined) {
     {
       title: 'Тема сайта',
       description:
-        'Цвета, шрифты и скругления: опубликованная тема (published и theme) и актуальный черновик (draft). Перед save_theme_draft прочитай draft: сохранение заменит его целиком. Публикует и откатывает человек в админке.',
+        'Цвета, шрифты и скругления: опубликованная тема (published и theme) и актуальный черновик (draft). Перед save_theme_draft прочитай draft и version: сохранение заменит черновик целиком. Публикует и откатывает человек в админке.',
       inputSchema: SiteRef,
       annotations: { readOnlyHint: true },
     },
@@ -1340,7 +1636,7 @@ export function registerTools(server: McpServer, api: Api | undefined) {
     {
       title: 'Шапка и меню сайта',
       description:
-        'Шапка сайта, меню и подвал: раскладка, пункты меню (страница и блок, внешняя ссылка или learn), вычисленный href, новая вкладка, кнопка, логотип, вид и черновики. learnMenuAvailable сообщает, доступен ли кабинет обучения. У сохранённых пунктов learn без кабинета нет href и они скрыты на сайте. Разделы подвала берут пункты из меню шапки. Свой вид — custom (ключ блока и поля; null — стандартный). Перед save_header_draft прочитай draft: сохраняется вся шапка. Черновик подвала отдельно — get_footer. Публикует и откатывает человек в админке.',
+        'Шапка сайта, меню и подвал: раскладка, пункты меню (страница и блок, внешняя ссылка или learn), вычисленный href, новая вкладка, кнопка, логотип, вид и черновики. learnMenuAvailable сообщает, доступен ли кабинет обучения. У сохранённых пунктов learn без кабинета нет href и они скрыты на сайте. Разделы подвала берут пункты из меню шапки. Свой вид — custom (ключ блока и поля; null — стандартный). Перед save_header_draft прочитай draft и version: сохраняется вся шапка. Черновик подвала и его версия (footerVersion) — тоже здесь, а отдельно — get_footer. Публикует и откатывает человек в админке.',
       inputSchema: SiteRef,
       annotations: { readOnlyHint: true },
     },
@@ -1352,7 +1648,7 @@ export function registerTools(server: McpServer, api: Api | undefined) {
     {
       title: 'Подвал сайта',
       description:
-        'Актуальный черновик (draft), опубликованный подвал (published; null — ещё не публиковали) и наличие изменений (unpublished). Контакты организации не возвращаются. Перед save_footer_draft прочитай draft: сохранение заменит его целиком.',
+        'Актуальный черновик (draft), опубликованный подвал (published; null — ещё не публиковали), наличие изменений (unpublished) и версия черновика (version). Контакты организации не возвращаются. Перед save_footer_draft прочитай draft: сохранение заменит его целиком.',
       inputSchema: SiteRef,
       annotations: { readOnlyHint: true },
     },
@@ -1364,8 +1660,8 @@ export function registerTools(server: McpServer, api: Api | undefined) {
     {
       title: 'Сохранить черновик темы',
       description:
-        'Сохраняет только черновик темы целиком. Перед правкой прочитай draft через get_theme, чтобы сохранить правки человека. На сайт изменения уходят после публикации человеком в админке; снимает с сайта и возвращает из истории тоже человек. Нужно право токена «Черновики темы, шапки и подвала»: владелец включает его в Разработка → Доступ для ИИ или token:grant --design-draft on. Ошибки API с путями полей возвращаются по-русски.',
-      inputSchema: SaveThemeDraftInput,
+        'Сохраняет только черновик темы целиком. Перед правкой прочитай draft через get_theme, чтобы сохранить правки человека. Передай version из чтения: черновик, который изменили после твоего чтения, API не затрёт и ответит ошибкой — тогда перечитай и перенеси правки. На сайт изменения уходят после публикации человеком в админке; снимает с сайта и возвращает из истории тоже человек. Нужно право токена «Черновики темы, шапки и подвала»: владелец включает его в Разработка → Доступ для ИИ или token:grant --design-draft on. Ошибки API с путями полей возвращаются по-русски.',
+      inputSchema: SaveThemeDraftTool,
       annotations: { idempotentHint: true },
     },
     async (args) => asText(await tools.saveThemeDraft(args)),
@@ -1376,8 +1672,8 @@ export function registerTools(server: McpServer, api: Api | undefined) {
     {
       title: 'Сохранить черновик шапки вместе с меню',
       description:
-        'Сохраняет весь черновик шапки вместе с меню. У пункта обучения укажи learn: home (кабинет), courses (каталог) или reference (справочник) вместо page, block и url. Кабинет доступен, если get_header вернул learnMenuAvailable. Перед правкой прочитай draft через get_header. Публикует, снимает с сайта и возвращает из истории человек в админке. Нужно право токена «Черновики темы, шапки и подвала»: Разработка → Доступ для ИИ или token:grant --design-draft on. Ошибки API с путями полей возвращаются по-русски.',
-      inputSchema: SaveHeaderDraftInput,
+        'Сохраняет весь черновик шапки вместе с меню. У пункта обучения укажи learn: home (кабинет), courses (каталог) или reference (справочник) вместо page, block и url. Кабинет доступен, если get_header вернул learnMenuAvailable. Перед правкой прочитай draft через get_header. Передай version из чтения: черновик, который изменили после твоего чтения, API не затрёт и ответит ошибкой — тогда перечитай и перенеси правки. Публикует, снимает с сайта и возвращает из истории человек в админке. Нужно право токена «Черновики темы, шапки и подвала»: Разработка → Доступ для ИИ или token:grant --design-draft on. Ошибки API с путями полей возвращаются по-русски.',
+      inputSchema: SaveHeaderDraftTool,
       annotations: { idempotentHint: true },
     },
     async (args) => asText(await tools.saveHeaderDraft(args)),
@@ -1388,8 +1684,8 @@ export function registerTools(server: McpServer, api: Api | undefined) {
     {
       title: 'Сохранить черновик подвала',
       description:
-        'Сохраняет только черновик подвала целиком. Перед правкой прочитай draft через get_footer, чтобы сохранить правки человека. На сайт изменения уходят после публикации человеком в админке; снимает с сайта и возвращает из истории тоже человек. Нужно право токена «Черновики темы, шапки и подвала»: владелец включает его в Разработка → Доступ для ИИ или token:grant --design-draft on. Ошибки API с путями полей возвращаются по-русски.',
-      inputSchema: SaveFooterDraftInput,
+        'Сохраняет только черновик подвала целиком. Перед правкой прочитай draft через get_footer, чтобы сохранить правки человека. Передай version из чтения: черновик, который изменили после твоего чтения, API не затрёт и ответит ошибкой — тогда перечитай и перенеси правки. На сайт изменения уходят после публикации человеком в админке; снимает с сайта и возвращает из истории тоже человек. Нужно право токена «Черновики темы, шапки и подвала»: владелец включает его в Разработка → Доступ для ИИ или token:grant --design-draft on. Ошибки API с путями полей возвращаются по-русски.',
+      inputSchema: SaveFooterDraftTool,
       annotations: { idempotentHint: true },
     },
     async (args) => asText(await tools.saveFooterDraft(args)),
@@ -1411,7 +1707,7 @@ export function registerTools(server: McpServer, api: Api | undefined) {
     {
       title: 'Свой блок',
       description:
-        'Черновик и опубликованная версия одного своего блока, замечания к черновику и страницы, где блок стоит. Нужно право токена на черновики блоков.',
+        'Черновик и опубликованная версия одного своего блока, версия черновика (version), замечания к черновику и страницы, где блок стоит. Нужно право токена на черновики блоков.',
       inputSchema: CustomBlockRef,
       annotations: { readOnlyHint: true },
     },
@@ -1423,8 +1719,8 @@ export function registerTools(server: McpServer, api: Api | undefined) {
     {
       title: 'Сохранить черновик своего блока',
       description:
-        'Сохраняет ЧЕРНОВИК определения своего блока целиком (создаёт блок, если ключа ещё нет): ключ, название, описание, поля, шаблон Liquid, CSS, скрипт (необязательно) и пример данных. Черновик заменяется ЦЕЛИКОМ, истории черновиков нет: если человек правил его в админке, его правки пропадут. Поэтому перед сохранением существующего блока прочитай актуальный черновик (list_custom_blocks) и вноси правку в него. Опубликованное не меняется и на сайт не попадает: публикует блок только человек в админке. Ошибки шаблона и CSS сохранению не мешают, они вернутся в problems — исправь и сохрани снова, затем check_custom_block. Правила — list_custom_blocks.rules. Нужно право токена на черновики блоков.',
-      inputSchema: SaveCustomBlockInput,
+        'Сохраняет ЧЕРНОВИК определения своего блока целиком (создаёт блок, если ключа ещё нет): ключ, название, описание, поля, шаблон Liquid, CSS, скрипт (необязательно) и пример данных. Черновик заменяется ЦЕЛИКОМ, истории черновиков нет. Поэтому перед сохранением существующего блока прочитай актуальный черновик и его version (get_custom_block или list_custom_blocks), вноси правку в него и передай version: черновик, который изменили после твоего чтения, API не затрёт и ответит ошибкой — тогда перечитай и перенеси правки. Для нового блока version: null. Опубликованное не меняется и на сайт не попадает: публикует блок только человек в админке. Ошибки шаблона и CSS сохранению не мешают, они вернутся в problems — исправь и сохрани снова, затем check_custom_block. Правила — list_custom_blocks.rules. Нужно право токена на черновики блоков.',
+      inputSchema: SaveCustomBlockTool,
       annotations: { idempotentHint: true },
     },
     async (args) => {
@@ -1434,6 +1730,7 @@ export function registerTools(server: McpServer, api: Api | undefined) {
       ).length
       return asText({
         result: saved.created ? 'Блок создан, черновик сохранён' : 'Черновик сохранён',
+        version: saved.version,
         note: saved.note,
         errors,
         problems: saved.problems,
@@ -1463,7 +1760,7 @@ export function registerTools(server: McpServer, api: Api | undefined) {
     {
       title: 'Скрипт сайта',
       description:
-        'Свой JS на всех страницах сайта и домены, которые ему разрешены в CSP: черновик, опубликованная версия и замечания. Нужно право токена на черновики своих блоков.',
+        'Свой JS на всех страницах сайта и домены, которые ему разрешены в CSP: черновик, его версия (version), опубликованная версия и замечания. Нужно право токена на черновики своих блоков.',
       annotations: { readOnlyHint: true },
     },
     async () => asText(await tools.getSiteScript()),
@@ -1474,8 +1771,8 @@ export function registerTools(server: McpServer, api: Api | undefined) {
     {
       title: 'Сохранить черновик скрипта сайта',
       description:
-        'Сохраняет ЧЕРНОВИК скрипта сайта целиком: script — тело async-функции (выполняется на каждой странице после загрузки, без import), origins — домены https://…, с которых скрипт грузит код, стили, картинки, фреймы и запросы (попадут в CSP сайта). Черновик заменяется целиком — сначала прочитай его (get_site_script). На сайт не попадает: публикует человек в админке. Скрипт — улучшение поверх рабочего HTML: контент, ссылки и формы обязаны работать без него. Правила — list_custom_blocks.rules (раздел про скрипт). Нужно право токена на черновики своих блоков.',
-      inputSchema: SaveSiteScriptInput,
+        'Сохраняет ЧЕРНОВИК скрипта сайта целиком: script — тело async-функции (выполняется на каждой странице после загрузки, без import), origins — домены https://…, с которых скрипт грузит код, стили, картинки, фреймы и запросы (попадут в CSP сайта). Черновик заменяется целиком — сначала прочитай его (get_site_script). Передай version из чтения: черновик, который изменили после твоего чтения, API не затрёт и ответит ошибкой — тогда перечитай и перенеси правки. На сайт не попадает: публикует человек в админке. Скрипт — улучшение поверх рабочего HTML: контент, ссылки и формы обязаны работать без него. Правила — list_custom_blocks.rules (раздел про скрипт). Нужно право токена на черновики своих блоков.',
+      inputSchema: SaveSiteScriptTool,
       annotations: { idempotentHint: true },
     },
     async (args) => asText(await tools.saveSiteScriptDraft(args)),
@@ -1486,8 +1783,8 @@ export function registerTools(server: McpServer, api: Api | undefined) {
     {
       title: 'Опубликовать страницу',
       description:
-        'Публикует черновик: он заменит то, что сейчас на сайте. Токен «только черновики» публиковать не может — тогда скажи человеку, что черновик готов и его публикуют в админке.',
-      inputSchema: PageRef,
+        'Публикует черновик: он заменит то, что сейчас на сайте. Передай updatedAt из ответа save_draft (или get_page): если человек сохранил черновик после этого, публикация откажет, и на сайт не уйдёт то, чего ты не видел. Токен «только черновики» публиковать не может — тогда скажи человеку, что черновик готов и его публикуют в админке.',
+      inputSchema: PublishPageTool,
       annotations: { destructiveHint: true, idempotentHint: true },
     },
     async (args) => {

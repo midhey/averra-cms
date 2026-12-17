@@ -7,7 +7,7 @@ import { LearnOverviewScreen } from './OverviewScreen'
 import { SalesScreen } from './SalesScreen'
 
 const siteId = '275e2d57-beea-401f-ba32-10192c3fd5bc'
-vi.mock('../use-site', () => ({ useSiteId: () => siteId }))
+vi.mock('../use-site', () => ({ useSiteId: () => siteId, useSitePageTitle: () => undefined }))
 
 afterEach(() => {
   cleanup()

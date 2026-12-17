@@ -4,17 +4,17 @@ import { Hono } from 'hono'
 import { z } from 'zod'
 import { type AuthEnv, notFound, requireSite } from '../../auth/middleware'
 import type { Db } from '../../db/client'
-import { conflict } from '../../errors'
+import { draftChanged } from '../../errors'
 import { errorForLog } from '../../log-error'
 import type { SitePublisher } from '../../publish/queue'
-import { validate, validationError } from '../../validate'
+import { draftVersionQuery, validate, validationError } from '../../validate'
 import { siteRevisionsRoutes } from '../site-revisions/routes'
 import { type SiteScriptState, siteScriptRepo } from './repo'
 
 const SiteParams = z.object({ siteId: Uuid() })
 
 const changedDraft =
-  'Черновик скрипта изменили, пока он был открыт (например, через MCP): проверьте его и опубликуйте снова'
+  'Черновик скрипта изменили в другом месте (другая вкладка, коллега или токен MCP), пока он был открыт'
 
 type Deps = {
   db: Db
@@ -54,8 +54,9 @@ export function siteScriptRoutes({ db, publisher, log }: Deps) {
           db,
           entity: 'script',
           schema: SiteScript,
-          restore: async (c, siteId, draft) => {
-            const state = await repo.saveDraft(siteId, draft)
+          restore: async (c, siteId, draft, version) => {
+            const state = await repo.saveDraft(siteId, draft, version)
+            if (state === 'changed') return c.json(draftChanged(changedDraft), 409)
             if (!state) return c.json(notFound('Сайт не найден'), 404)
             return c.json(withProblems(state), 200)
           },
@@ -67,14 +68,21 @@ export function siteScriptRoutes({ db, publisher, log }: Deps) {
         return c.json(withProblems(state), 200)
       })
 
-      // Черновик сохраняется и с ошибкой разбора — её показывают замечания; опубликовать нельзя
+      // Черновик сохраняется и с ошибкой разбора — её показывают замечания; опубликовать нельзя.
+      // ?version= — версия черновика, от которой шли правки: другая — 409, черновик не меняется
       .put(
         '/',
         validate('param', SiteParams),
         site('blocks.draft'),
+        draftVersionQuery,
         validate('json', SiteScript),
         async (c) => {
-          const state = await repo.saveDraft(c.req.valid('param').siteId, c.req.valid('json'))
+          const state = await repo.saveDraft(
+            c.req.valid('param').siteId,
+            c.req.valid('json'),
+            c.req.valid('query').version,
+          )
+          if (state === 'changed') return c.json(draftChanged(changedDraft), 409)
           if (!state) return c.json(notFound('Сайт не найден'), 404)
           return c.json(withProblems(state), 200)
         },
@@ -107,7 +115,7 @@ export function siteScriptRoutes({ db, publisher, log }: Deps) {
           }
           const result = await repo.publish(siteId, seen, c.var.actor)
           if (!result) return c.json(notFound('Сайт не найден'), 404)
-          if (result.changed) return c.json(conflict(changedDraft), 409)
+          if (result.changed) return c.json(draftChanged(changedDraft), 409)
           await rebuild(siteId)
           return c.json(withProblems(result.state), 200)
         },

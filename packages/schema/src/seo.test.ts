@@ -30,7 +30,8 @@ const site: SiteSeo = {
   hideFromSearch: false,
 }
 
-const hero = (title = 'Ремонт квартир под ключ', image?: { mediaId: string; alt: string }) => ({
+type HeroImage = { mediaId: string; alt: string; decorative?: boolean }
+const hero = (title = 'Ремонт квартир под ключ', image?: HeroImage) => ({
   id: 'hero',
   type: 'hero',
   props: { title, ...(image ? { variant: 'split', image } : {}) },
@@ -309,6 +310,11 @@ describe('проверки: картинки', () => {
       expect(withAlt(alt)?.level).toBe('warning')
     },
   )
+
+  it('декоративная картинка без описания — не беда: на сайте у неё alt=""', () => {
+    const decorative = hero('Ремонт', { mediaId, alt: '', decorative: true })
+    expect(check('alt', page({ blocks: [decorative] }))).toBeUndefined()
+  })
 
   it('осмысленный alt — хорошо', () => {
     expect(isWeakAlt('Кухня после ремонта, белые фасады')).toBe(false)

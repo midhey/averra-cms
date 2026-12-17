@@ -1,10 +1,14 @@
 import type { LearnCabinetAccess } from '@averra/schema'
 import { useQuery } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
-import { useState } from 'react'
+import { useRef, useState } from 'react'
+import { Button } from '../ui/Button'
+import { Card } from '../ui/Card'
 import { Disclosure } from '../ui/Disclosure'
 import { Icon } from '../ui/Icon'
+import { InlineAlert } from '../ui/InlineAlert'
 import { Skeleton, SkeletonBar } from '../ui/Skeleton'
+import { TextLinkButton } from '../ui/TextLink'
 import { accountProblem, LearnRequestError, learnAccount, learnQueries } from './api'
 import { dayKey } from './dates'
 import { downloadFile } from './download'
@@ -57,16 +61,18 @@ export function ProfilePage() {
   const [confirm, setConfirm] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const deleteToggle = useRef<HTMLButtonElement>(null)
 
   if (!studentId)
     return (
-      <section className={styles.panel}>
+      <Card as="section">
         <h1>Мой аккаунт</h1>
         <LearnLink to="/login">Войти</LearnLink>
-      </section>
+      </Card>
     )
 
   async function perform(action: 'export' | 'logout' | 'delete', id: string) {
+    if (busy) return
     setBusy(true)
     setError('')
     try {
@@ -116,7 +122,7 @@ export function ProfilePage() {
           )}
         </div>
       </header>
-      <section className={styles.panel} aria-labelledby="learn-profile-access">
+      <Card as="section" aria-labelledby="learn-profile-access">
         <h2 id="learn-profile-access">Мой доступ</h2>
         {access.isPending ? (
           <Skeleton label="Загружаем доступ к курсам">
@@ -136,7 +142,7 @@ export function ProfilePage() {
         <LearnLink className={styles.textAction} to="/courses">
           К курсам <Icon name="arrow-right" size={16} />
         </LearnLink>
-      </section>
+      </Card>
       <p className={styles.profileSync} role="status">
         <Icon name="sync" />
         {unavailable || !navigator.onLine
@@ -145,14 +151,13 @@ export function ProfilePage() {
             ? 'Синхронизируем прогресс'
             : 'Прогресс сохраняется и виден на других устройствах'}
       </p>
-      <button
-        className={`${styles.button} ${styles.profileLogout}`}
-        type="button"
-        disabled={busy}
+      <Button
+        className={styles.profileLogout}
+        loading={busy}
         onClick={() => void perform('logout', studentId)}
       >
         Выйти
-      </button>
+      </Button>
       <Disclosure
         className={styles.profileData}
         summary="Мои данные и удаление аккаунта"
@@ -178,43 +183,45 @@ export function ProfilePage() {
             Удаление завершит все сессии и удалит прогресс, словарь и выданные доступы. Восстановить
             их нельзя.
           </p>
-          <button
-            className={`${styles.linkButton} ${styles.dangerAction}`}
-            type="button"
-            disabled={busy}
+          <TextLinkButton
+            ref={deleteToggle}
+            className={styles.profileDelete}
+            variant="action"
+            danger
+            aria-disabled={busy || undefined}
             aria-describedby="learn-delete-warning"
             aria-expanded={confirm}
-            onClick={() => setConfirm(!confirm)}
+            onClick={() => {
+              if (!busy) setConfirm(!confirm)
+            }}
           >
             Удалить аккаунт…
-          </button>
+          </TextLinkButton>
           {confirm && (
             <div className={styles.row}>
-              <button
-                className={`${styles.button} ${styles.dangerAction}`}
-                type="button"
-                disabled={busy}
+              <Button
+                variant="danger"
+                loading={busy}
                 onClick={() => void perform('delete', studentId)}
               >
                 Да, удалить аккаунт
-              </button>
-              <button
-                className={styles.button}
-                type="button"
-                disabled={busy}
-                onClick={() => setConfirm(false)}
+              </Button>
+              <Button
+                aria-disabled={busy || undefined}
+                onClick={() => {
+                  if (busy) return
+                  // «Отмена» уходит вместе со строкой: фокус — на кнопку, которая её открыла
+                  setConfirm(false)
+                  deleteToggle.current?.focus()
+                }}
               >
                 Отмена
-              </button>
+              </Button>
             </div>
           )}
         </div>
       </Disclosure>
-      {error && (
-        <p className={styles.notice} role="alert">
-          {error}
-        </p>
-      )}
+      {error && <InlineAlert tone="danger">{error}</InlineAlert>}
     </div>
   )
 }

@@ -14,8 +14,7 @@ import { Checkbox, Select, TextInput } from '../ui/Field'
 import { InlineAlert } from '../ui/InlineAlert'
 import { PageHeader } from '../ui/PageHeader'
 import { FormActions, formClassName, mutedClassName, Screen, Section } from '../ui/Screen'
-import { usePageTitle } from '../ui/use-page-title'
-import { useSiteId } from '../use-site'
+import { useSiteId, useSitePageTitle } from '../use-site'
 import { AudioCoverage } from './AudioCoverage'
 import styles from './AudioScreen.module.scss'
 import {
@@ -32,7 +31,7 @@ import {
 import { LearnWriteError, useLearnUnsaved } from './authoring-ui'
 
 export function AudioScreen() {
-  usePageTitle('Озвучка')
+  useSitePageTitle('Озвучка')
   const siteId = useSiteId()
   const queryClient = useQueryClient()
   const query = learnAudioQuery(siteId)

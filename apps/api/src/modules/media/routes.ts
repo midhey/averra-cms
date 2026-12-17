@@ -478,6 +478,11 @@ export async function mediaVariantResponse(
   variant: StoredVariant,
   cacheControl = 'public, max-age=31536000, immutable',
 ) {
+  // Файл под своим id не меняется никогда, поэтому id и имя файла — точный валидатор. Кабинет
+  // отдаёт логотип и обложки с no-cache: без ETag браузер скачивал бы их заново при каждом открытии
+  const etag = `"${media.id}/${variant.file}"`
+  if (etagMatches(c.req.header('if-none-match'), etag))
+    return c.body(null, 304, { etag, 'cache-control': cacheControl })
   const data = await storage.get(mediaKey(media.siteId, media.id, variant.file))
   if (!data) return c.json(notFound('Файл не найден'), 404)
 
@@ -485,7 +490,14 @@ export async function mediaVariantResponse(
     'content-type': mediaMimeTypes[variant.format],
     'content-length': String(data.byteLength),
     'cache-control': cacheControl,
+    etag,
     'x-content-type-options': 'nosniff',
     ...(variant.format === 'svg' && { 'content-security-policy': SVG_CSP }),
   })
+}
+
+/** If-None-Match может перечислять несколько меток, в том числе слабых (W/) */
+function etagMatches(header: string | undefined, etag: string) {
+  if (!header) return false
+  return header.split(',').some((tag) => tag.trim().replace(/^W\//, '') === etag)
 }

@@ -104,12 +104,12 @@ export function LearnSkeleton({ view }: { view: LearnPendingView }) {
           <SkeletonBar shape="heading" width="medium" />
           <SkeletonBar width="medium" />
         </div>
-        <div className={styles.panel}>
+        <Card>
           <SkeletonBar shape="heading" width="short" />
           <SkeletonBar />
           <SkeletonBar width="medium" />
           <SkeletonBar shape="card" />
-        </div>
+        </Card>
       </Skeleton>
     )
   if (view === 'placement')
@@ -163,7 +163,7 @@ export function StudentDataSkeleton({ view }: { view: 'progress' | 'vocab' }) {
         </div>
         {!progress && <SkeletonBar shape="control" width="short" />}
       </div>
-      <div className={styles.panel}>
+      <Card>
         <SkeletonBar shape="heading" width="medium" />
         {progress ? (
           <SkeletonBar width="medium" />
@@ -174,7 +174,7 @@ export function StudentDataSkeleton({ view }: { view: 'progress' | 'vocab' }) {
           </div>
         )}
         <SkeletonBar shape="control" width="short" />
-      </div>
+      </Card>
     </Skeleton>
   )
 }

@@ -17,8 +17,14 @@ it('дополнительные группы при выпуске выключ
   const design = form.getByRole<HTMLInputElement>('checkbox', {
     name: 'Черновики темы, шапки и подвала',
   })
+  const publish = form.getByRole<HTMLInputElement>('checkbox', { name: 'Публикация страниц' })
+  const remove = form.getByRole<HTMLInputElement>('checkbox', {
+    name: 'Удаление страниц и картинок',
+  })
   expect(blocks.checked).toBe(false)
   expect(design.checked).toBe(false)
+  expect(publish.checked).toBe(false)
+  expect(remove.checked).toBe(false)
   fireEvent.click(blocks)
   expect(blocks.checked).toBe(true)
   expect(design.checked).toBe(false)

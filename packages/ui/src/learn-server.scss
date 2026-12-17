@@ -1,6 +1,7 @@
 // CSS серверного справочника: тот же набор, что у кабинета, и мастер-компоненты на тех же
 // миксинах, что у React (apps/admin/src/ui). Собирается в строку TS (tools/learn-css.ts),
 // справочник вставляет её в <style>. Классы — контракт разметки reference-*.ts
+@use "sass:meta";
 @use "learn";
 @use "components" as components;
 @use "../../blocks/src/ui/LogoText.module.css";
@@ -74,3 +75,7 @@
 .level-color {
   @include components.level-colors;
 }
+
+// Раскладка страниц справочника — последней, как раньше шла строка reference-styles.ts: она
+// уточняет мастер-компоненты (карточку темы, селект курса) и должна стоять после них
+@include meta.load-css("learn-reference");

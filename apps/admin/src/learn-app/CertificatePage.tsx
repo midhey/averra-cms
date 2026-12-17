@@ -1,5 +1,7 @@
 import { useState } from 'react'
 import { Button, buttonClassName } from '../ui/Button'
+import { Card } from '../ui/Card'
+import { TextInput } from '../ui/Field'
 import { useCourse } from './CoursePage'
 import { displayDate } from './dates'
 import { downloadFile } from './download'
@@ -85,14 +87,14 @@ export function CertificatePage({ moduleId }: { moduleId?: string }) {
   )
   if (!earned) {
     return (
-      <section className={styles.panel}>
+      <Card as="section">
         <h1>{level ? `Сертификат ${level}` : title} ещё впереди</h1>
         <p>
           Пройди все уроки {level ? 'уровня' : 'курса'} с результатом от {passScore * 100}%.
         </p>
         <Meter done={done} total={total} label={`Пройдено уроков ${level ?? 'курса'}`} />
         {toCourse}
-      </section>
+      </Card>
     )
   }
   const name = state.name.trim() || 'Ученик'
@@ -119,17 +121,17 @@ export function CertificatePage({ moduleId }: { moduleId?: string }) {
         <time dateTime={earned}>{date}</time>
       </section>
       <div className={styles.row}>
-        <label className={styles.field}>
-          Имя на сертификате{' '}
-          <input
-            value={state.name}
-            maxLength={80}
-            onChange={(event) => {
-              const parsed = StudentName.safeParse(event.target.value)
-              if (parsed.success) studentStore.update((state) => ({ ...state, name: parsed.data }))
-            }}
-          />
-        </label>
+        <TextInput
+          className={styles.field}
+          label="Имя на сертификате"
+          value={state.name}
+          maxLength={80}
+          autoComplete="name"
+          onChange={(event) => {
+            const parsed = StudentName.safeParse(event.target.value)
+            if (parsed.success) studentStore.update((state) => ({ ...state, name: parsed.data }))
+          }}
+        />
         <Button variant="primary" onClick={() => void download()}>
           Скачать PNG
         </Button>

@@ -1,6 +1,7 @@
+import { DRAFT_CHANGED_CODE, stableJson } from '@averra/schema'
 import { useMutation } from '@tanstack/react-query'
-import { useState } from 'react'
-import { messageOf } from '../errors'
+import { useRef, useState } from 'react'
+import { ApiRequestError, messageOf, NetworkError } from '../errors'
 
 /**
  * Состояние черновика на экране: что идёт сейчас и чем кончилось последнее действие. Текст плашки
@@ -20,6 +21,30 @@ export type DraftPrepared<Body> =
 
 /** Итог неудачи: конфликт (черновик или вид поменяли в другом месте) или обычная ошибка */
 export type DraftFailure = { conflict: boolean; notice: DraftNotice }
+
+/** Отказ API «черновик изменили в другом месте» (409 draft_changed) */
+export const isDraftChanged = (
+  error: unknown,
+): error is ApiRequestError & { code: typeof DRAFT_CHANGED_CODE } =>
+  error instanceof ApiRequestError && error.code === DRAFT_CHANGED_CODE
+
+/** Итог под кнопками при таком отказе: что случилось и что сделать */
+export const draftChangedNotice = (error: ApiRequestError): DraftFailure => ({
+  conflict: true,
+  notice: {
+    tone: 'danger',
+    text: `${error.message}. Загрузите свежую версию — правки на этом экране пропадут, нужное скопируйте заранее`,
+  },
+})
+
+/** Итог «Загрузить свежую версию»: черновик с сервера заменил правки экрана */
+export const freshLoadedNotice: DraftNotice = {
+  tone: 'success',
+  text: 'Загружена свежая версия черновика',
+}
+
+/** Свежий черновик с сервера телом сохранения и как принять его версию (см. DraftOptions.fresh) */
+export type FreshDraft<Body> = { body: Body; adoptVersion: () => void }
 
 export type DraftOptions<Body, Saved, Published> = {
   /** Форма не равна черновику на сервере (или он невалидный) */
@@ -42,6 +67,13 @@ export type DraftOptions<Body, Saved, Published> = {
   /** Начало текста ошибки; по умолчанию — «Не удалось сохранить» / «Не удалось опубликовать» */
   failText?: Partial<Record<DraftAction, string>>
   /**
+   * Свежий черновик с сервера. Свой запрос мог дойти, а ответ потеряться (обрыв связи): следующее
+   * сохранение получит 409 «изменили в другом месте», хотя чужих правок нет. Тогда экран
+   * перечитывает черновик, и если он равен телу потерянного запроса, принимает его версию и
+   * молча повторяет сохранение. Без fresh — честный конфликт, как раньше
+   */
+  fresh?: () => Promise<FreshDraft<Body>>
+  /**
    * Разбор ошибки API: конфликт, ошибки у полей, перечитывание. undefined — текст по умолчанию
    * «<начало>: <сообщение>»
    */
@@ -61,8 +93,11 @@ export type DraftControls = {
   pending: boolean
   saving: boolean
   publishing: boolean
-  /** Сохранить черновик. true — сохранён; без правок ничего не делает */
-  save: () => Promise<boolean>
+  /**
+   * Сохранить черновик. true — сохранён; без правок ничего не делает. force — сохранить и без
+   * правок: «Сохранить мои правки поверх» после конфликта при публикации
+   */
+  save: (options?: { force?: boolean }) => Promise<boolean>
   /** Опубликовать; несохранённые правки сначала уходят в черновик. true — опубликовано */
   publish: () => Promise<boolean>
   /** Итог действия, который экран показал сам (возврат версии, удаление) */
@@ -105,6 +140,8 @@ export function useDraftActions<Body, Saved, Published>(
   const [failure, setFailure] = useState<'error' | 'conflict'>()
   // Запрос получает только тело: у TanStack второй аргумент — служебный контекст
   const saveMutation = useMutation({ mutationFn: (body: Body) => options.saveRequest(body) })
+  // Тело сохранения, на которое не пришёл ответ: запрос мог дойти до API (см. fresh)
+  const lost = useRef<{ body: Body } | undefined>(undefined)
   const publishMutation = useMutation({
     mutationFn: (seen: Body) => options.publishRequest(seen),
   })
@@ -131,6 +168,31 @@ export function useDraftActions<Body, Saved, Published>(
     setNotice(report.notice)
   }
 
+  /**
+   * Запрос сохранения. Ответа нет (обрыв) — тело запоминается. 409 «изменили» после такого обрыва —
+   * сверка со свежим черновиком: он равен потерянному телу — это был свой запрос, сохранение
+   * повторяется с его версией
+   */
+  async function send(body: Body): Promise<Saved> {
+    try {
+      const saved = await saveMutation.mutateAsync(body)
+      lost.current = undefined
+      return saved
+    } catch (error) {
+      if (error instanceof NetworkError) {
+        lost.current = { body }
+        throw error
+      }
+      const sent = lost.current
+      lost.current = undefined
+      if (!isDraftChanged(error) || !sent || !options.fresh) throw error
+      const fresh = await options.fresh().catch(() => undefined)
+      if (!fresh || stableJson(fresh.body) !== stableJson(sent.body)) throw error
+      fresh.adoptVersion()
+      return saveMutation.mutateAsync(body)
+    }
+  }
+
   /** Сохранить черновик; отказ или ошибка — итог под кнопками, а результат null */
   async function saveDraft(): Promise<Saved | null> {
     const prepared = options.prepare('save')
@@ -139,7 +201,7 @@ export function useDraftActions<Body, Saved, Published>(
       return null
     }
     try {
-      const saved = await saveMutation.mutateAsync(prepared.body)
+      const saved = await send(prepared.body)
       await options.onSaved(saved)
       setFailure(undefined)
       return saved
@@ -149,8 +211,8 @@ export function useDraftActions<Body, Saved, Published>(
     }
   }
 
-  async function save() {
-    if (pending || !unsaved) return false
+  async function save({ force = false }: { force?: boolean } = {}) {
+    if (pending || (!unsaved && !force)) return false
     setFailure(undefined)
     setNotice(undefined)
     const saved = await saveDraft()

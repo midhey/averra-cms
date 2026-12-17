@@ -138,7 +138,7 @@ it(
     await user.click(send())
     const input = await codeInput()
     expect(document.activeElement).toBe(input)
-    expect(resend().disabled).toBe(true)
+    expect(resend().getAttribute('aria-disabled')).toBe('true')
     expect(resend().getAttribute('aria-describedby')).toBe('learn-resend-time')
     await user.type(input, '654321')
     await user.click(verify())
@@ -153,10 +153,12 @@ it(
     expect(screen.getByText(profile.email)).toBeTruthy()
     await user.type(await codeInput(), '123')
     now += 61_000
-    await waitFor(() => expect(resend().disabled).toBe(false), { timeout: 2000 })
+    await waitFor(() => expect(resend().hasAttribute('aria-disabled')).toBe(false), {
+      timeout: 2000,
+    })
     await user.click(resend())
     expect(((await codeInput()) as HTMLInputElement).value).toBe('')
-    expect(resend().disabled).toBe(true)
+    expect(resend().getAttribute('aria-disabled')).toBe('true')
     expect(
       requests.filter((request) => request.path === `${root}/auth/request`).map(({ body }) => body),
     ).toEqual([{ email: 'wrong@example.test' }, { email: profile.email }, { email: profile.email }])

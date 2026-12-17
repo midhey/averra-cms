@@ -12,9 +12,9 @@ export type LogoLinkProps = {
 }
 
 type LogoTextProps = {
-  /** Название целиком: «ValLex English» */
+  /** Название целиком: «Школа Пример» */
   text: string
-  /** Часть названия курсивом цветом пометок: «Lex». Нет в тексте — выделения нет */
+  /** Часть названия курсивом цветом пометок: «Пример». Нет в тексте — выделения нет */
   highlight?: string | undefined
   /** small — шапка телефона, medium — шапка, large — знак на витрине и в подвале крупно */
   size?: 'small' | 'medium' | 'large' | undefined

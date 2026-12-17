@@ -1,6 +1,7 @@
 import {
   blocks as blockCatalog,
   customPlaceIssues,
+  draftVersion,
   type Header,
   type HeaderTargetBlock,
   type HeaderTargetPage,
@@ -24,15 +25,25 @@ import { draftHeader, publishedHeader } from './read'
 const columns = { headerPublished: sites.headerPublished, headerDraft: sites.headerDraft }
 
 /**
- * Шапка для экрана «Шапка и подвал»: черновик, что на сайте (null — шапку ещё не публиковали) и
- * есть ли разница
+ * Шапка для экрана «Шапка и подвал»: черновик, что на сайте (null — шапку ещё не публиковали),
+ * есть ли разница и версия черновика (draft-version.ts)
  */
-export type HeaderState = { draft: Header; published: Header | null; unpublished: boolean }
+export type HeaderState = {
+  draft: Header
+  published: Header | null
+  unpublished: boolean
+  version: string
+}
 
 const stateOf = (row: { headerPublished: unknown; headerDraft: unknown }): HeaderState => {
   const draft = draftHeader(row)
   const published = publishedHeader(row)
-  return { draft, published, unpublished: !published || !sameHeader(draft, published) }
+  return {
+    draft,
+    published,
+    unpublished: !published || !sameHeader(draft, published),
+    version: draftVersion(draft),
+  }
 }
 
 const typeTitles = new Map<string, string>(blockCatalog.map((block) => [block.type, block.title]))
@@ -134,13 +145,15 @@ export function headerRepo(db: Db) {
      * Черновик шапки. Сайт на сервере не меняется. undefined — сайта нет. lookLocked — вид менять
      * нельзя (администратор сайта): тогда вид сверяется с текущим черновиком в той же транзакции
      * под блокировкой строки, а не отдельным чтением, — владелец не успеет поменять его между
-     * ними; изменённый вид — 'look', ничего не записано
+     * ними; изменённый вид — 'look', ничего не записано. version — версия черновика, от которой шли
+     * правки: другая — 'changed', ничего не записано
      */
     saveDraft(
       siteId: string,
       header: Header,
       lookLocked = false,
-    ): Promise<HeaderState | 'look' | undefined> {
+      version?: string,
+    ): Promise<HeaderState | 'look' | 'changed' | undefined> {
       return db.transaction(async (tx) => {
         const [current] = await tx
           .select(columns)
@@ -148,7 +161,9 @@ export function headerRepo(db: Db) {
           .where(eq(sites.id, siteId))
           .for('update')
         if (!current) return undefined
-        if (lookLocked && !sameHeaderLook(stateOf(current).draft, header)) return 'look'
+        const state = stateOf(current)
+        if (version !== undefined && state.version !== version) return 'changed'
+        if (lookLocked && !sameHeaderLook(state.draft, header)) return 'look'
         const [row] = await tx
           .update(sites)
           .set({ headerDraft: header })
@@ -162,17 +177,22 @@ export function headerRepo(db: Db) {
      * Публикация черновика: он становится шапкой сайта. Перед ней — логотип ещё в медиатеке и
      * check: ведут ли пункты меню на опубликованное. Замечания возвращаются как есть,
      * ничего не меняя. Строка сайта заблокирована до конца: черновик не поменяется между чтением и
-     * записью
+     * записью. version — версия черновика, который видел человек: другая — changed, на сайт ничего
+     * не уходит (меню агента, которого человек не видел, так не опубликовать)
      */
     publish(
       siteId: string,
       check: (draft: Header, targets: HeaderTargetPage[]) => Issue[],
       actor: Actor,
+      version?: string,
     ) {
       return db.transaction(async (tx) => {
         const [row] = await tx.select(columns).from(sites).where(eq(sites.id, siteId)).for('update')
         if (!row) return undefined
         const draft = draftHeader(row)
+        if (version !== undefined && draftVersion(draft) !== version) {
+          return { changed: true as const, problem: undefined, state: undefined }
+        }
         // Свой вид — только опубликованное определение шапки, и его поля должны подойти
         const problem = [
           ...(await logoIssuesOf(tx, siteId, draft)),
@@ -184,7 +204,7 @@ export function headerRepo(db: Db) {
           ),
           ...(await placeMediaIssues(tx, siteId, draft.custom)),
         ]
-        if (problem.length > 0) return { problem, state: undefined }
+        if (problem.length > 0) return { changed: false as const, problem, state: undefined }
         const [saved] = await tx
           .update(sites)
           .set({ headerPublished: draft, headerDraft: null })
@@ -192,7 +212,7 @@ export function headerRepo(db: Db) {
           .returning(columns)
         if (!saved) throw new Error('База не вернула сайт после публикации шапки')
         await recordSiteRevision(tx, siteId, 'header', draft, actor)
-        return { problem: undefined, state: stateOf(saved) }
+        return { changed: false as const, problem: undefined, state: stateOf(saved) }
       })
     },
 

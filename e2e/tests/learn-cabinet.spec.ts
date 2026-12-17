@@ -2,6 +2,7 @@ import { expect, type Page, type TestInfo, test } from '@playwright/test'
 import { urls } from '../urls'
 import { clientIp, separateClientIps } from './client-ip'
 import { completeLearnRegistration, enterLearnCode, requestLearnCode } from './learn-account'
+import { shot, shotsEnabled } from './shots'
 
 separateClientIps()
 
@@ -37,10 +38,11 @@ const programs = [
 ]
 
 async function capture(page: Page, info: TestInfo, name: string, width: number) {
-  await page.screenshot({ path: info.outputPath(`${name}-${width}.png`) })
-  if (width === 1366) {
+  await shot(page, info.outputPath(`${name}-${width}.png`))
+  // Ширина 1920 — только ради снимка: без E2E_SHOTS переключать окно незачем
+  if (width === 1366 && shotsEnabled) {
     await page.setViewportSize({ width: 1920, height: 1000 })
-    await page.screenshot({ path: info.outputPath(`${name}-1920.png`) })
+    await shot(page, info.outputPath(`${name}-1920.png`))
     await page.setViewportSize({ width, height: 900 })
   }
 }

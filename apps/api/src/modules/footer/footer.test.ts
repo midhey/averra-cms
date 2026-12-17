@@ -159,6 +159,27 @@ describe('подвал: черновик и публикация', () => {
   })
 })
 
+describe('подвал: версия черновика', () => {
+  it('сохранение и публикация с прежней версией — 409, чужой черновик цел', async () => {
+    const opened = ((await ok(await read())) as View & { version: string }).version
+    await ok(await save({ ...defaultFooter, text: 'Правка коллеги' }))
+    const stale = await app.request(`${url()}?version=${opened}`, {
+      method: 'PUT',
+      headers: json(owner.headers),
+      body: JSON.stringify({ ...defaultFooter, text: 'Моя правка' }),
+    })
+    expect(stale.status).toBe(409)
+    expect(await stale.json()).toMatchObject({ error: { code: 'draft_changed' } })
+    const published = await app.request(`${url()}/publish?version=${opened}`, {
+      method: 'POST',
+      headers: owner.headers,
+    })
+    expect(published.status).toBe(409)
+    expect(requested).toEqual([])
+    expect((await ok(await read())).draft.text).toBe('Правка коллеги')
+  })
+})
+
 describe('подвал: права и контакты', () => {
   it('контакты «Организации» — людям, токену — нет; читать токену можно, менять — нет', async () => {
     await app.request(`/api/sites/${siteId}/settings`, {

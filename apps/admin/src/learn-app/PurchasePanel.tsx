@@ -1,8 +1,11 @@
 import { countRu, formatLearnPrice, learnTerm } from '@averra/schema'
 import { useMutation } from '@tanstack/react-query'
 import { useId, useState } from 'react'
+import { Button, buttonClassName } from '../ui/Button'
 import { Disclosure } from '../ui/Disclosure'
 import { Icon } from '../ui/Icon'
+import { InlineAlert } from '../ui/InlineAlert'
+import { SegmentedControl } from '../ui/SegmentedControl'
 import { type CourseOutline, type CourseProducts, LearnRequestError, learnAccount } from './api'
 import styles from './learn.module.scss'
 import { LearnLink } from './navigation'
@@ -53,33 +56,27 @@ export function PurchasePanel({
   return (
     <div className={pay.layout} data-learn-reload-deferred={checkout.isPending || undefined}>
       {products.test && (
-        <p className={pay.testMode} role="note">
-          <Icon name="warning" />
-          <strong>Тестовый режим оплаты: деньги не спишутся</strong>
-        </p>
+        <div role="note">
+          <InlineAlert tone="warning" title="Тестовый режим оплаты: деньги не спишутся" />
+        </div>
       )}
       {items.length > 1 && (
-        <fieldset className={pay.options}>
-          <legend>Варианты доступа</legend>
-          {items.map((item) => (
-            <label className={pay.option} key={item.id}>
-              <input
-                name={id}
-                type="radio"
-                checked={item.id === product.id}
-                onChange={() => {
-                  checkout.reset()
-                  setSelected(item.id)
-                }}
-                disabled={checkout.isPending}
-              />
-              <span>
-                <strong>{item.title}</strong>
-                <small>{learnTerm(item.durationDays)}</small>
-              </span>
-            </label>
-          ))}
-        </fieldset>
+        <SegmentedControl
+          legend="Варианты доступа"
+          appearance="list"
+          fill
+          options={items.map((item) => ({
+            value: item.id,
+            label: item.title,
+            description: learnTerm(item.durationDays),
+          }))}
+          value={product.id}
+          onChange={(value) => {
+            checkout.reset()
+            setSelected(value)
+          }}
+          disabled={checkout.isPending}
+        />
       )}
       <section className={pay.card} aria-labelledby={id}>
         <h2 id={id}>{product.title}</h2>
@@ -97,16 +94,19 @@ export function PurchasePanel({
       )}
       <div className={pay.checkout}>
         {studentId ? (
-          <button
-            className={styles.primary}
-            type="button"
-            disabled={checkout.isPending}
+          <Button
+            variant="primary"
+            loading={checkout.isPending}
             onClick={() => checkout.mutate(product.id)}
           >
             {checkout.isPending ? 'Открываем оплату…' : `Оплатить ${price}`}
-          </button>
+          </Button>
         ) : (
-          <LearnLink className={styles.primary} to="/login" search={{ next }}>
+          <LearnLink
+            className={buttonClassName({ variant: 'primary' })}
+            to="/login"
+            search={{ next }}
+          >
             Войти, чтобы оплатить
           </LearnLink>
         )}

@@ -51,12 +51,8 @@
   p:last-child { font-size: ui.rem(22); }
 }
 
-.reviewAction {
-  margin-block-start: ui.rem(18);
-  padding: ui.rem(13) ui.rem(20);
-  font-size: ui.rem(17);
-  font-weight: 800;
-}
+// Размер кнопки — size="xl" мастер-Button, здесь только место в стопке карточек
+.reviewAction { margin-block-start: ui.rem(18); }
 
 .label {
   color: var(--color-text-muted);
@@ -374,38 +370,16 @@
 
   strong { font-weight: 800; }
 
-  progress {
-    inline-size: 100%;
-    block-size: ui.rem(8);
-    overflow: hidden;
-    border: 0;
-    border-radius: ui.rem(4);
-    background: color-mix(in srgb, var(--color-border) 80%, var(--color-background));
-    appearance: none;
-
-    &::-webkit-progress-bar { background: transparent; }
-    &::-webkit-progress-value { background: var(--level-2); }
-    &::-moz-progress-bar { background: var(--level-2); }
-  }
-
   @include ui.breakpoint-down(small) {
     grid-row: 2;
     grid-column: 1 / -1;
   }
 }
 
+// «Сначала перевод» — мастер-Switch справа в шапке повтора
 .reverse {
-  display: flex;
   justify-self: end;
-  align-items: center;
-  gap: ui.rem(10);
   font-weight: var(--font-weight-bold);
-
-  input {
-    inline-size: ui.rem(20);
-    block-size: ui.rem(20);
-    accent-color: var(--color-primary);
-  }
 }
 
 .reviewBody {
@@ -515,13 +489,7 @@
 .emptyAction { justify-self: start; }
 
 // Кнопка повтора в шапке — только на телефоне, вместо стопки карточек (макет VocabV3Mobile)
-.reviewNarrow {
-  justify-content: center;
-  min-block-size: ui.rem(52);
-  margin-block-start: ui.rem(18);
-  font-size: ui.rem(17);
-  font-weight: 800;
-}
+.reviewNarrow { margin-block-start: ui.rem(18); }
 
 @include ui.breakpoint-down(small) {
   .stageLegend {

@@ -4,6 +4,7 @@ import { useId, useState } from 'react'
 import { Button, buttonClassName } from '../ui/Button'
 import { Card } from '../ui/Card'
 import { cx } from '../ui/cx'
+import { EmptyState } from '../ui/EmptyState'
 import { TextInput } from '../ui/Field'
 import { FilterChips } from '../ui/FilterChips'
 import { FolderCard } from '../ui/FolderCard'
@@ -83,6 +84,14 @@ export function CatalogPage() {
       : []
   const active = filters.some(({ value }) => value === category) ? category : ALL
   const shown = active === ALL ? found : found.filter(({ course }) => course.category === active)
+  // Итог поиска и фильтра — для диктора, в постоянной области статуса (ниже): область, которая
+  // появилась вместе с текстом, часть дикторов не читает
+  const filtering = needle !== '' || active !== ALL
+  const searchStatus = !filtering
+    ? ''
+    : shown.length === 0
+      ? 'Курсов не найдено'
+      : `Найдено: ${countRu(shown.length, courseForms)}`
   // «Мои курсы» — начатые или купленные, пока не пройдены (макет): бесплатные курсы без начала
   // и пройденные остаются в общем каталоге со своими метками
   const mine = studentId
@@ -196,16 +205,21 @@ export function CatalogPage() {
               }}
             />
           )}
+          <p role="status" className="visually-hidden">
+            {view.length > 0 && !courses.error ? searchStatus : ''}
+          </p>
           {courses.error ? (
             courses.error instanceof LearnRequestError && courses.error.status === 404 ? (
-              <p role="status">Курсы пока недоступны.</p>
+              <div role="status">
+                <EmptyState icon="book" title="Курсы пока недоступны" />
+              </div>
             ) : (
               <LoadFailure error={courses.error} retry={() => void courses.refetch()} />
             )
           ) : view.length === 0 ? (
-            <p>Курсы пока не опубликованы.</p>
+            <EmptyState icon="book" title="Курсы пока не опубликованы" />
           ) : shown.length === 0 ? (
-            <p role="status">По этому запросу курсы не найдены.</p>
+            <EmptyState icon="search" title="По этому запросу курсы не найдены" />
           ) : (
             <div className={styles.grid}>
               {shown.slice(0, visible).map((entry) => (

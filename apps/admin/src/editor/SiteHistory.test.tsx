@@ -52,6 +52,7 @@ function setup(props: { canRestore?: boolean; unsaved?: boolean; busy?: boolean 
           unsaved={false}
           busy={false}
           onRestored={mocks.restored}
+          version={() => 'v-draft'}
           {...props}
         />
       </ConfirmProvider>
@@ -73,7 +74,11 @@ it('загружает историю по кнопке, показывает а
   expect(screen.getByRole('button', { name: /Версия 1/ }).textContent).toContain('автор неизвестен')
   fireEvent.click(screen.getByRole('button', { name: 'Вернуть в черновик' }))
   await screen.findByText(/Версия 1 возвращена в черновик/)
-  expect(mocks.post).toHaveBeenCalledWith({ param: { siteId: 'site', revisionId: 'old' } })
+  // Версия черновика экрана уходит в запрос: возврат не затрёт чужой черновик
+  expect(mocks.post).toHaveBeenCalledWith({
+    param: { siteId: 'site', revisionId: 'old' },
+    query: { version: 'v-draft' },
+  })
   expect(mocks.restored).toHaveBeenCalledOnce()
   expect(screen.getByText(/На сайт она попадёт после публикации/)).toBeTruthy()
 })

@@ -443,6 +443,10 @@ describe('приём заявки', () => {
     )
     expect(page).toContain(`href="${SITE_ORIGIN}/#lead"`)
     expect(page).not.toContain('<script')
+    // Страница в теме сайта: переменные темы и ссылка цвета текста, а не синяя ссылка Averra.
+    // Акцент темы по умолчанию тоже синий, поэтому проверяем правило ссылки, а не цвет
+    expect(page).toContain('--color-background:')
+    expect(page).toContain('a{color:var(--color-text)')
     expect(await leadsOf(api, siteId)).toEqual([])
   })
 

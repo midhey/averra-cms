@@ -369,6 +369,36 @@ describe('черновик и публикация', () => {
   })
 })
 
+describe('версия черновика', () => {
+  it('публикуется черновик, который видел человек: меню агента после чтения — 409', async () => {
+    await ok(await save({ menu }))
+    const seen = (await ok(await read())) as View & { version: string }
+    // Агент с правом на черновики сохранил своё меню после того, как человек открыл экран
+    const { token } = await api.createToken(demoSiteId, 'агент меню', { designDraft: true })
+    const agent = { authorization: `Bearer ${token}` }
+    await ok(await save({ menu: [{ label: 'Агент', page: 'index', block: 'contact' }] }, agent))
+    const publishAt = (version: string) =>
+      app.request(`${url}/publish?version=${version}`, { method: 'POST', headers: owner.headers })
+    const refused = await publishAt(seen.version)
+    expect(refused.status).toBe(409)
+    expect(await refused.json()).toMatchObject({ error: { code: 'draft_changed' } })
+    expect(await snapshotHeader()).toBeNull()
+    expect(requested).toEqual([])
+    // И сохранение поверх с прежней версией не затирает меню агента
+    const stale = await app.request(`${url}?version=${seen.version}`, {
+      method: 'PUT',
+      headers: json(owner.headers),
+      body: JSON.stringify({ menu }),
+    })
+    expect(stale.status).toBe(409)
+    const fresh = (await ok(await read())) as View & { version: string }
+    expect(fresh.draft.menu).toMatchObject([{ label: 'Агент' }])
+    expect((await ok(await publishAt(fresh.version))).published?.menu).toMatchObject([
+      { label: 'Агент' },
+    ])
+  })
+})
+
 describe('логотип', () => {
   async function uploadLogo() {
     const body = new FormData()

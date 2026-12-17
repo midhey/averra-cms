@@ -30,10 +30,10 @@ import { can } from '../../auth/access'
 import { type AuthEnv, notFound, requireSite } from '../../auth/middleware'
 import type { Db } from '../../db/client'
 import { sites } from '../../db/schema'
-import { conflict } from '../../errors'
+import { conflict, draftChanged } from '../../errors'
 import { errorForLog } from '../../log-error'
 import type { SitePublisher } from '../../publish/queue'
-import { validate, validationError } from '../../validate'
+import { draftVersionQuery, validate, validationError } from '../../validate'
 import { draftFooter, publishedFooter } from '../footer/read'
 import { draftHeader, publishedHeader } from '../header/read'
 import { mediaRepo } from '../media/repo'
@@ -41,7 +41,7 @@ import { customBlocksRepo, draftOf, publishedOf, readDefinition, viewOf } from '
 import { cssMediaIds, definitionProblems, problemIssues, sameDefinition } from './service'
 
 const changedDraft =
-  'Черновик изменили, пока он был открыт (например, через MCP): проверьте его и опубликуйте снова'
+  'Черновик изменили в другом месте (другая вкладка, коллега или токен MCP), пока он был открыт'
 
 const SiteParams = z.object({ siteId: Uuid() })
 const BlockParams = SiteParams.extend({ key: CustomBlockKey })
@@ -277,11 +277,13 @@ export function customBlocksRoutes({ db, publisher, log }: Deps) {
       })
 
       // Черновик сохраняется и с ошибками шаблона, CSS и примера: их показывают замечания.
-      // Структура полей проверяется всегда — из неё строится форма
+      // Структура полей проверяется всегда — из неё строится форма. ?version= — версия черновика,
+      // от которой шли правки: другая — 409, черновик не меняется
       .put(
         '/:key',
         validate('param', BlockParams),
         site('blocks.draft'),
+        draftVersionQuery,
         validate('json', CustomBlockDraft),
         async (c) => {
           const { siteId, key } = c.req.valid('param')
@@ -307,7 +309,8 @@ export function customBlocksRoutes({ db, publisher, log }: Deps) {
               400,
             )
           }
-          const row = await repo.saveDraft(siteId, draft)
+          const row = await repo.saveDraft(siteId, draft, c.req.valid('query').version)
+          if (row === 'changed') return c.json(draftChanged(changedDraft), 409)
           if (!row) return c.json(notFound('Своего блока нет'), 404)
           return c.json(await detailed(siteId, row), 200)
         },
@@ -329,13 +332,13 @@ export function customBlocksRoutes({ db, publisher, log }: Deps) {
           if (!found) return c.json(notFound('Своего блока нет'), 404)
           const draft = draftOf(found)
           if (!draft || !sameDefinition(draft, seen)) {
-            return c.json(conflict(changedDraft), 409)
+            return c.json(draftChanged(changedDraft), 409)
           }
           const problems = problemIssues(await definitionProblems(db, siteId, draft))
           if (problems.length > 0) return c.json(validationError(problems), 400)
           const result = await repo.publish(siteId, draft, c.var.actor)
           if (!result) return c.json(notFound('Своего блока нет'), 404)
-          if (!result.row) return c.json(conflict(changedDraft), 409)
+          if (!result.row) return c.json(draftChanged(changedDraft), 409)
           const definition = publishedOf(result.row)
           const affected = definition
             ? (await repo.publishedPagesWith(siteId, key)).flatMap((page) => {
@@ -382,11 +385,13 @@ export function customBlocksRoutes({ db, publisher, log }: Deps) {
         return c.json(await repo.revisions(siteId, key), 200)
       })
 
-      // Возврат версии в черновик: опубликованное и история не меняются
+      // Возврат версии в черновик: опубликованное и история не меняются. ?version= — как у
+      // сохранения: черновик, сохранённый за это время в другом месте, возврат не затирает
       .post(
         '/:key/revisions/:revisionId/restore',
         validate('param', RevisionParams),
         site('blocks.define'),
+        draftVersionQuery,
         async (c) => {
           const { siteId, key, revisionId } = c.req.valid('param')
           const revision = await repo.revision(siteId, key, revisionId)
@@ -396,7 +401,8 @@ export function customBlocksRoutes({ db, publisher, log }: Deps) {
             const message = `Версия ${revision.version} не подходит под нынешнюю схему своих блоков, вернуть её нельзя`
             return c.json(conflict(message), 409)
           }
-          const row = await repo.saveDraft(siteId, draft)
+          const row = await repo.saveDraft(siteId, draft, c.req.valid('query').version)
+          if (row === 'changed') return c.json(draftChanged(changedDraft), 409)
           if (!row) return c.json(notFound('Своего блока нет'), 404)
           return c.json(await detailed(siteId, row), 200)
         },

@@ -4,10 +4,11 @@ import { ownerStateFile, urls } from '../urls'
 import { clientIp, separateClientIps } from './client-ip'
 import { completeLearnRegistration, enterLearnCode, requestLearnCode } from './learn-account'
 import { openLessonPart } from './learn-lesson'
+import { shot } from './shots'
 
 separateClientIps()
 
-test.use({ storageState: { cookies: [], origins: [] } })
+test.use({ storageState: { cookies: [], origins: [] }, trace: 'retain-on-failure' })
 
 test.describe('Раскладка списка учеников', () => {
   test.use({ storageState: fileURLToPath(ownerStateFile) })
@@ -38,12 +39,12 @@ test.describe('Раскладка списка учеников', () => {
         await expect(row).toHaveCSS('box-shadow', 'none')
         await expect(card.getByRole('form', { name: 'Открыть доступ' })).toBeVisible()
       }
-      await page.screenshot({ path: info.outputPath(`students-${width}.png`), fullPage: true })
+      await shot(page, info.outputPath(`students-${width}.png`), { fullPage: true })
     }
     await link.click()
     await expect(page.getByRole('link', { name: 'К списку учеников' })).toBeVisible()
     await expect(card.getByRole('form', { name: 'Открыть доступ' })).toBeVisible()
-    await page.screenshot({ path: info.outputPath('student-375.png'), fullPage: true })
+    await shot(page, info.outputPath('student-375.png'), { fullPage: true })
   })
 })
 
@@ -75,7 +76,7 @@ test.describe('Состав урока в админке', () => {
         )
         .toBe(true)
       await row.scrollIntoViewIfNeeded()
-      await page.screenshot({ path: testInfo.outputPath(`lesson-outline-${width}.png`) })
+      await shot(page, testInfo.outputPath(`lesson-outline-${width}.png`))
     }
   })
 })
@@ -100,7 +101,7 @@ test('регистрация по отдельному адресу, смена 
       expect(await page.locator('body').evaluate((body) => body.scrollWidth)).toBeLessThanOrEqual(
         width,
       )
-      await page.screenshot({ path: testInfo.outputPath(`${name}-${width}.png`) })
+      await shot(page, testInfo.outputPath(`${name}-${width}.png`))
     }
   }
 
@@ -195,9 +196,10 @@ test('регистрация по отдельному адресу, смена 
 test('прогресс ученика виден на втором устройстве, владелец открывает закрытый юнит', async ({
   page,
   browser,
-}) => {
+}, testInfo) => {
   test.slow()
-  const email = 'learn-sync@e2e.test'
+  // Своя почта у каждой попытки: повтор после падения иначе встречает уже созданного ученика
+  const email = `learn-sync-${testInfo.retry}@e2e.test`
   const firstCode = await enterLearn(page, email)
   await page.getByRole('link', { name: 'Курсы', exact: true }).click()
   await page.getByRole('link', { name: 'Открыть курс: Английский для начинающих' }).click()

@@ -1,6 +1,7 @@
 import type { Browser, Page } from '@playwright/test'
 import { urls } from '../urls'
 import { editor, expect, sites, test } from './fixtures'
+import { shot } from './shots'
 
 // Подвал сайта: владелец выбирает «Большой» на вкладке «Подвал» экрана «Шапка и подвал»,
 // публикация без политики не проходит, с ней — проходит. На сайте без JS на 1440 и 375 подвал
@@ -135,10 +136,10 @@ test('большой подвал: публикация с политикой, �
   await page.getByRole('button', { name: 'Опубликовать подвал' }).click()
   await expect(page.getByText(/Подвал опубликован/)).toBeVisible()
   await expect(page.getByText('Опубликован', { exact: true })).toBeVisible()
-  await page.screenshot({ path: testInfo.outputPath('admin-footer-1440.png'), fullPage: true })
+  await shot(page, testInfo.outputPath('admin-footer-1440.png'), { fullPage: true })
   await page.setViewportSize({ width: 375, height: 812 })
   expect(await noHorizontalScroll(page)).toBe(true)
-  await page.screenshot({ path: testInfo.outputPath('admin-footer-375.png'), fullPage: true })
+  await shot(page, testInfo.outputPath('admin-footer-375.png'), { fullPage: true })
 
   // Сайт без JS на широком экране и телефоне: подвал целиком, без горизонтальной прокрутки
   for (const width of [1440, 375]) {
@@ -168,7 +169,7 @@ test('большой подвал: публикация с политикой, �
     await expect(footer.getByRole('button', { name: 'Настройки cookie' })).toHaveCount(0)
     expect(await noHorizontalScroll(site.page)).toBe(true)
     await footer.scrollIntoViewIfNeeded()
-    await footer.screenshot({ path: testInfo.outputPath(`site-footer-${width}-nojs.png`) })
+    await shot(footer, testInfo.outputPath(`site-footer-${width}-nojs.png`))
     await site.context.close()
   }
 

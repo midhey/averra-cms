@@ -1,7 +1,8 @@
-import { type ReactNode, useId } from 'react'
+import { type ReactNode, useId, useRef } from 'react'
 import { useItemKeys } from '../forms/item-keys'
 import { Button, IconButton } from '../ui/Button'
 import { TextInput } from '../ui/Field'
+import { focusAfterRemoval, neighbourTargets } from '../ui/focus-after-removal'
 import { Icon } from '../ui/Icon'
 import { DragHandle, SortableList, useSortableItem } from '../ui/SortableList'
 import { moveItem } from '../ui/sortable'
@@ -30,6 +31,9 @@ export function ChoiceOptions({
     : []
   const { keys, move, remove } = useItemKeys(options.length)
   const id = useId()
+  const addButton = useRef<HTMLButtonElement>(null)
+  const canRemove = options.length > min
+  const canAdd = options.length < max
   const error = errors.answer ?? errors.options
   const entries = keys.map((id, index) => ({
     id,
@@ -49,7 +53,11 @@ export function ChoiceOptions({
     })
   }
 
-  function removeOption(index: number) {
+  function removeOption(index: number, button: HTMLElement) {
+    // Кнопка уходит вместе с вариантом: фокус — на «Удалить» соседнего варианта или на «Добавить»
+    const item = button.closest(reorderable ? 'li' : `.${styles.choiceOption}`)
+    const targets = [...neighbourTargets(item, '[data-remove-option]'), addButton.current]
+    focusAfterRemoval(targets)
     remove(index)
     const answer =
       typeof value.answer === 'number' && value.answer > index
@@ -88,8 +96,11 @@ export function ChoiceOptions({
           label={`Удалить вариант ${index + 1}`}
           icon="trash"
           size="small"
-          disabled={options.length <= min}
-          onClick={() => removeOption(index)}
+          data-remove-option=""
+          aria-disabled={canRemove ? undefined : true}
+          onClick={(event) => {
+            if (canRemove) removeOption(index, event.currentTarget)
+          }}
         />
       </div>
     )
@@ -119,12 +130,17 @@ export function ChoiceOptions({
           {error}
         </p>
       )}
+      {/* На пределе — aria-disabled: кнопка, нажатая последней, остаётся в фокусе */}
       <Button
+        ref={addButton}
         size="small"
         variant="quiet"
         icon="plus"
-        disabled={options.length >= max}
-        onClick={() => onChange({ ...value, options: [...options, ''] })}
+        aria-disabled={canAdd ? undefined : true}
+        title={canAdd ? undefined : `Больше ${max} вариантов не добавить`}
+        onClick={() => {
+          if (canAdd) onChange({ ...value, options: [...options, ''] })
+        }}
       >
         {reorderable ? 'Добавить вариант' : 'Вариант'}
       </Button>

@@ -1138,3 +1138,51 @@ describe('черновики темы, шапки и подвала через M
     expect((await own.getFooter({})).draft).toEqual(defaultFooter)
   })
 })
+
+describe('версия черновика: MCP не затирает правки человека', () => {
+  it('тема: старая версия — ошибка с подсказкой, своё повторное — не конфликт', async () => {
+    const siteId = await api.createSite('Версии темы MCP')
+    const own = cmsTools(
+      clientWith((await api.createToken(siteId, 'версии', { designDraft: true })).token),
+    )
+    const read = await own.getTheme({})
+    expect(read.version).toEqual(expect.any(String))
+    const mine = { ...read.draft, radius: 'large' as const }
+    const saved = await own.saveThemeDraft({ theme: mine, version: read.version })
+    expect(saved.version).not.toBe(read.version)
+    // Ответ потерялся, агент повторил то же сохранение со старой версией: в базе уже его черновик
+    expect(await own.saveThemeDraft({ theme: mine, version: read.version })).toMatchObject({
+      draft: mine,
+      version: saved.version,
+    })
+    // Черновик с тех пор сохранили другим: старая версия не подходит, агенту сказано перечитать
+    await expect(
+      own.saveThemeDraft({ theme: { ...read.draft, radius: 'none' }, version: read.version }),
+    ).rejects.toThrow(/Перечитай get_theme/)
+    expect((await own.getTheme({})).draft).toMatchObject({ radius: 'large' })
+  })
+
+  it('страница: новая — с null, правка — с updatedAt, публикуется своё', async () => {
+    const siteId = await api.createSite('Версии страниц MCP')
+    const own = cmsTools(
+      clientWith((await api.createToken(siteId, 'страницы', { publish: true })).token),
+    )
+    const content = PageContent.parse({ blocks: [] })
+    const page = (title: string, updatedAt: string | null) =>
+      SaveDraftInput.parse({ slug: 'versii', title, content, updatedAt })
+    const created = await own.saveDraft(page('Версии', null))
+    expect(created.updatedAt).toEqual(expect.any(String))
+    // null — только для новой: занятый адрес не перезаписывается вслепую
+    await expect(own.saveDraft(page('Ещё раз', null))).rejects.toThrow(/уже есть/)
+    const edited = await own.saveDraft(page('Правка', created.updatedAt))
+    await expect(own.saveDraft(page('Чужая', created.updatedAt))).rejects.toThrow(
+      /Перечитай get_page/,
+    )
+    await expect(
+      own.publishPage({ slug: 'versii', updatedAt: created.updatedAt ?? undefined }),
+    ).rejects.toThrow(/Перечитай get_page/)
+    expect(
+      await own.publishPage({ slug: 'versii', updatedAt: edited.updatedAt ?? undefined }),
+    ).toMatchObject({ publishedTitle: 'Правка' })
+  })
+})

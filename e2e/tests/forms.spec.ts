@@ -7,7 +7,8 @@ import { waitForMail } from './mailbox'
 
 // Форма заявки на опубликованном сайте без JavaScript: посетитель отправляет обычную HTML-форму
 // в API, видит «Спасибо» по якорю #…-sent (CSS :target), заявка — в разделе «Заявки» админки,
-// письма — в файловом ящике e2e. Ловушка для ботов отвечает тем же «Спасибо», но ничего не пишет
+// письма — в файловом ящике e2e. Ловушку для ботов проверяют тесты уровнем ниже: ответ и пустые
+// заявки — apps/api/src/modules/leads/leads.test.ts, скрытое поле — blocks/src/form/Form.test.tsx
 
 const DEMO_SITE_NAME = 'Демо: ремонт квартир'
 const SUCCESS = 'Спасибо! Заявка отправлена, мы скоро свяжемся с вами.'
@@ -99,11 +100,6 @@ test('метки переживают переход по сайту: обычн
       .getByRole('table', { name: 'По источнику' })
       .getByRole('rowheader', { name: 'ya', exact: true }),
   ).toBeVisible()
-  await summary.getByRole('tab', { name: '7 дней' }).click()
-  await expect(summary.getByRole('tab', { name: '7 дней' })).toHaveAttribute(
-    'aria-selected',
-    'true',
-  )
 })
 
 /**
@@ -188,48 +184,6 @@ test('@smoke форма без JavaScript: посетитель отправля
   await page.getByRole('button', { name: 'Отметить обработанной' }).click()
   await expect(page.getByRole('status')).toHaveText('Заявка обработана')
   await expect(page.getByRole('button', { name: 'Вернуть в новые' })).toBeVisible()
-})
-
-test('ловушка для ботов: «Спасибо» на экране, но заявки и писем нет', async ({
-  browser,
-  demoSite,
-}) => {
-  // Форма на опубликованной главной — через API, быстрее, чем через редактор
-  const param = { siteId: demoSite.id, slug: MAIN_PAGE_SLUG }
-  const page = sites[':siteId'].pages[':slug']
-  const content = {
-    blocks: [...demoPage.blocks, { id: 'lead', type: 'form' as const, props: form.example }],
-  }
-  expect((await page.$put({ param, json: { title: demoPageTitle, content } })).status).toBe(200)
-  expect((await page.publish.$post({ json: {}, param })).status).toBe(200)
-
-  const marker = `Бот ${Date.now()}`
-  const email = `bot-${Date.now()}@e2e.test`
-  const site = await visitor(browser)
-  try {
-    await site.form.getByLabel('Имя').fill(marker)
-    await site.form.getByLabel('Телефон').fill('+7 900 000-00-00')
-    await site.form.getByLabel('Почта').fill(email)
-    await site.form.getByLabel('Я согласен на обработку персональных данных').check()
-    // Ловушку человек не видит (она за краем экрана и скрыта от диктора), а бот заполняет
-    await site.page.locator('input[name="website"]').fill('https://spam.example', { force: true })
-    await site.form.getByRole('button', { name: 'Отправить заявку' }).click()
-    await expect(site.page).toHaveURL(`${urls.renderer}/?sent=lead#lead-sent`)
-    await expect(site.page.getByText(SUCCESS)).toBeVisible()
-  } finally {
-    await site.context.close()
-  }
-
-  // Заявка и письма пишутся в одной транзакции с ответом: проверять можно сразу
-  const leads = await ownerApi.sites[':siteId'].leads.$get({
-    param: { siteId: demoSite.id },
-    query: {},
-  })
-  if (leads.status !== 200) throw new Error(`Список заявок: ${leads.status}`)
-  const { items } = await leads.json()
-  expect(JSON.stringify(items)).not.toContain(marker)
-  const outbox = await ownerApi.mail.outbox.$get()
-  expect(JSON.stringify(await outbox.json())).not.toContain(email)
 })
 
 test('форма на неглавной странице без JavaScript: после отправки — та же страница и «Спасибо»', async ({

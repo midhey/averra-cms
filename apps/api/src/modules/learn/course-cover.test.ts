@@ -72,6 +72,16 @@ it('проверяет права и медиатеку, выдаёт тольк
   const cover = await image()
   expect(cover.status).toBe(200)
   expect(cover.headers.get('content-type')).toBe('image/svg+xml')
+  expect(cover.headers.get('cache-control')).toBe('no-cache')
+  // Кабинет перепроверяет обложку при каждом открытии: файл не меняется, поэтому ответ — 304
+  const tag = cover.headers.get('etag')
+  expect(tag).toMatch(new RegExp(`^"${mediaId}/`))
+  const again = await app.request(learnCourseCoverPath(mediaId), {
+    headers: { 'if-none-match': `W/${tag}` },
+  })
+  expect(again.status).toBe(304)
+  expect(again.headers.get('etag')).toBe(tag)
+  expect(await again.text()).toBe('')
   expect((await app.request(learnCourseCoverPath(foreignId))).status).toBe(404)
 
   expect((await write('PUT', null)).status).toBe(200)

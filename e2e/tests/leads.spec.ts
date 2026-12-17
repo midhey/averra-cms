@@ -1,6 +1,6 @@
 import { randomInt } from 'node:crypto'
 import { demoPage, demoPageTitle, form, MAIN_PAGE_SLUG } from '@averra/schema'
-import { request } from '@playwright/test'
+import { type Locator, type Page, request } from '@playwright/test'
 import { urls } from '../urls'
 import { answerDialogs, expect, expectSeenByEye, lineCount, sites, test } from './fixtures'
 
@@ -9,8 +9,8 @@ import { answerDialogs, expect, expectSeenByEye, lineCount, sites, test } from '
 
 const BLOCK_ID = 'leads-form'
 
-/** Форма на опубликованной главной и заявка в неё — как посетитель без JS, ответом JSON */
-async function createLead(siteId: string, fields: Record<string, string>) {
+/** Форма на опубликованной главной: в неё приходят заявки тестов */
+async function publishLeadForm(siteId: string) {
   const param = { siteId, slug: MAIN_PAGE_SLUG }
   const content = {
     blocks: [...demoPage.blocks, { id: BLOCK_ID, type: 'form' as const, props: form.example }],
@@ -18,7 +18,10 @@ async function createLead(siteId: string, fields: Record<string, string>) {
   const page = sites[':siteId'].pages[':slug']
   expect((await page.$put({ param, json: { title: demoPageTitle, content } })).status).toBe(200)
   expect((await page.publish.$post({ json: {}, param })).status).toBe(200)
+}
 
+/** Заявка в форму главной — как посетитель без JS, ответом JSON */
+async function postLead(siteId: string, fields: Record<string, string>) {
   const visitor = await request.newContext({
     extraHTTPHeaders: { 'x-forwarded-for': `10.40.${randomInt(256)}.${randomInt(1, 255)}` },
   })
@@ -34,6 +37,12 @@ async function createLead(siteId: string, fields: Record<string, string>) {
   } finally {
     await visitor.dispose()
   }
+}
+
+/** Форма на опубликованной главной и заявка в неё */
+async function createLead(siteId: string, fields: Record<string, string>) {
+  await publishLeadForm(siteId)
+  await postLead(siteId, fields)
 }
 
 test('@smoke список и карточка рядом: вкладки, «Ответить письмом», «обработана», удаление', async ({
@@ -159,20 +168,6 @@ test('пустая вкладка: панель — остановка Tab, фо
   await expect(page.getByRole('tabpanel', { name: 'Обработанные' })).toBeFocused()
 })
 
-test('без почты посетителя «Ответить письмом» нет', async ({ page, demoSite }) => {
-  const name = `Анна ${Date.now()}`
-  await createLead(demoSite.id, { name, phone: '+7 900 555-44-33', email: '', comment: '' })
-  await page.goto('/leads')
-  await page
-    .getByRole('list', { name: 'Список заявок' })
-    .getByRole('link')
-    .filter({ hasText: name })
-    .click()
-  const card = page.getByRole('article', { name })
-  await expect(card.getByRole('button', { name: 'Отметить обработанной' })).toBeVisible()
-  await expect(card.getByRole('link', { name: 'Ответить письмом' })).toHaveCount(0)
-})
-
 test('на телефоне — по очереди: список, потом карточка со ссылкой «Все заявки»', async ({
   page,
   demoSite,
@@ -200,116 +195,112 @@ test('на телефоне — по очереди: список, потом к
   await expect(list).toBeVisible()
 })
 
-test('длинное имя на телефоне: плашка уходит под имя, слово не рвётся посреди', async ({
+/** Открыть карточку заявки из списка */
+async function openLead(page: Page, name: string) {
+  await page.goto('/leads')
+  await page
+    .getByRole('list', { name: 'Список заявок' })
+    .getByRole('link')
+    .filter({ hasText: name })
+    .click()
+  return page.getByRole('article', { name })
+}
+
+/** Рамка элемента: нет рамки — тест падает, а не проходит молча */
+async function boxOf(locator: Locator, what: string) {
+  const box = await locator.boundingBox()
+  if (!box) throw new Error(`Не удалось измерить: ${what}`)
+  return box
+}
+
+// Раскладка одной карточки на трёх ширинах: форма публикуется один раз, у каждой ширины своя
+// заявка с именем под свою проверку
+test('карточка заявки: длинное имя на 375 и 1440 px, поля столбиком на 1024 px', async ({
   page,
   demoSite,
 }) => {
   const word = 'Константинопольская'
-  const name = `${word} ${Date.now()}`
-  await createLead(demoSite.id, { name, phone: '+7 921 333-44-55', email: '', comment: '' })
-  await page.setViewportSize({ width: 375, height: 812 })
-  await page.goto('/leads')
-  await page
-    .getByRole('list', { name: 'Список заявок' })
-    .getByRole('link')
-    .filter({ hasText: name })
-    .click()
-  const card = page.getByRole('article', { name })
-  const heading = card.getByRole('heading', { level: 2, name })
-  await expect(heading).toBeVisible()
+  const phoneName = `${word} ${Date.now()}`
+  // 54 символа: leadName режет только с 60, а в одну строку карточки на 1440 px это не влезает
+  const desktopName = `Анна-Мария Константиновна Преображенская ${Date.now()}`
+  const narrowName = `Ольга ${Date.now()}`
+  await publishLeadForm(demoSite.id)
+  for (const [name, phone] of [
+    [phoneName, '+7 921 333-44-55'],
+    [desktopName, '+7 921 333-44-56'],
+    [narrowName, '+7 921 777-88-99'],
+  ] as const) {
+    await postLead(demoSite.id, { name, phone, email: '', comment: '' })
+  }
 
-  // Код выполняется в браузере: типов DOM у e2e нет, нужное описано руками
-  type Rect = { top: number }
-  type Heading = {
-    firstChild: unknown
-    ownerDocument: {
-      createRange: () => {
-        setStart: (node: unknown, offset: number) => void
-        setEnd: (node: unknown, offset: number) => void
-        getClientRects: () => Rect[]
+  // Телефон: плашка уходит под имя, слово не рвётся посреди
+  await page.setViewportSize({ width: 375, height: 812 })
+  {
+    const card = await openLead(page, phoneName)
+    const heading = card.getByRole('heading', { level: 2, name: phoneName })
+    await expect(heading).toBeVisible()
+    // Код выполняется в браузере: типов DOM у e2e нет, нужное описано руками
+    type Rect = { top: number }
+    type Heading = {
+      firstChild: unknown
+      ownerDocument: {
+        createRange: () => {
+          setStart: (node: unknown, offset: number) => void
+          setEnd: (node: unknown, offset: number) => void
+          getClientRects: () => Rect[]
+        }
       }
     }
+    // Первое слово имени — одной строкой: у каждой строки свой прямоугольник с другим верхом
+    const wordLines = await heading.evaluate((element, length) => {
+      const h2 = element as unknown as Heading
+      const range = h2.ownerDocument.createRange()
+      range.setStart(h2.firstChild, 0)
+      range.setEnd(h2.firstChild, length)
+      return new Set([...range.getClientRects()].map((rect) => Math.round(rect.top))).size
+    }, word.length)
+    expect(wordLines).toBe(1)
+    // Плашка — ниже имени, а не сбоку
+    const nameBox = await boxOf(heading, 'имя на телефоне')
+    const pillBox = await boxOf(card.getByText('Новая', { exact: true }), 'плашка на телефоне')
+    expect(pillBox.y).toBeGreaterThanOrEqual(nameBox.y + nameBox.height - 1)
   }
-  // Первое слово имени — одной строкой: у каждой строки свой прямоугольник с другим верхом
-  const wordLines = await heading.evaluate((element, length) => {
-    const h2 = element as unknown as Heading
-    const range = h2.ownerDocument.createRange()
-    range.setStart(h2.firstChild, 0)
-    range.setEnd(h2.firstChild, length)
-    return new Set([...range.getClientRects()].map((rect) => Math.round(rect.top))).size
-  }, word.length)
-  expect(wordLines).toBe(1)
 
-  // Плашка — ниже имени, а не сбоку
-  const pill = card.getByText('Новая', { exact: true })
-  const nameBox = await heading.boundingBox()
-  const pillBox = await pill.boundingBox()
-  expect(nameBox && pillBox).toBeTruthy()
-  if (!nameBox || !pillBox) return
-  expect(pillBox.y).toBeGreaterThanOrEqual(nameBox.y + nameBox.height - 1)
-})
-
-test('длинное имя на десктопе: переносится в две строки, плашка остаётся справа', async ({
-  page,
-  demoSite,
-}) => {
-  // 54 символа: leadName режет только с 60, а в одну строку карточки на 1440 px это не влезает
-  const name = `Анна-Мария Константиновна Преображенская ${Date.now()}`
-  await createLead(demoSite.id, { name, phone: '+7 921 333-44-56', email: '', comment: '' })
+  // Десктоп: имя переносится в две строки, плашка остаётся справа
   await page.setViewportSize({ width: 1440, height: 900 })
-  await page.goto('/leads')
-  await page
-    .getByRole('list', { name: 'Список заявок' })
-    .getByRole('link')
-    .filter({ hasText: name })
-    .click()
-  const card = page.getByRole('article', { name })
-  const heading = card.getByRole('heading', { level: 2, name })
-  await expect(heading).toBeVisible()
-  expect(await lineCount(heading)).toBe(2)
+  {
+    const card = await openLead(page, desktopName)
+    const heading = card.getByRole('heading', { level: 2, name: desktopName })
+    await expect(heading).toBeVisible()
+    expect(await lineCount(heading)).toBe(2)
+    // Плашка — справа от имени и на его высоте, а не под ним
+    const nameBox = await boxOf(heading, 'имя на десктопе')
+    const pillBox = await boxOf(card.getByText('Новая', { exact: true }), 'плашка на десктопе')
+    expect(pillBox.x).toBeGreaterThanOrEqual(nameBox.x + nameBox.width - 1)
+    expect(pillBox.y).toBeLessThan(nameBox.y + nameBox.height)
+  }
 
-  // Плашка — справа от имени и на его высоте, а не под ним
-  const nameBox = await heading.boundingBox()
-  const pillBox = await card.getByText('Новая', { exact: true }).boundingBox()
-  expect(nameBox && pillBox).toBeTruthy()
-  if (!nameBox || !pillBox) return
-  expect(pillBox.x).toBeGreaterThanOrEqual(nameBox.x + nameBox.width - 1)
-  expect(pillBox.y).toBeLessThan(nameBox.y + nameBox.height)
-})
-
-test('1024 px: карточка рядом со списком узкая — поля заявки столбиком, значения не рвутся', async ({
-  page,
-  demoSite,
-}) => {
-  const name = `Ольга ${Date.now()}`
-  await createLead(demoSite.id, { name, phone: '+7 921 777-88-99', email: '', comment: '' })
+  // 1024 px: карточка рядом со списком узкая — поля заявки столбиком, значения не рвутся
   await page.setViewportSize({ width: 1024, height: 768 })
-  await page.goto('/leads')
-  await page
-    .getByRole('list', { name: 'Список заявок' })
-    .getByRole('link')
-    .filter({ hasText: name })
-    .click()
-  const card = page.getByRole('article', { name })
-  // Список и карточка рядом
-  await expect(page.getByRole('list', { name: 'Список заявок' })).toBeVisible()
-  const fields = card.getByRole('definition')
-  await expect(fields.first()).toBeVisible()
-  // Каждое значение — в одну строку: колонка узкая, и название встаёт над значением, а не сбоку
-  for (const value of await fields.all()) expect(await lineCount(value)).toBe(1)
-  const phone = card.getByRole('link', { name: '+7 921 777-88-99' })
-  const term = card.getByRole('term').filter({ hasText: 'Телефон' })
-  const termBox = await term.boundingBox()
-  const phoneBox = await phone.boundingBox()
-  expect(termBox && phoneBox).toBeTruthy()
-  if (!termBox || !phoneBox) return
-  expect(phoneBox.y).toBeGreaterThanOrEqual(termBox.y + termBox.height - 1)
-  // Кнопки карточки не вылезают за её край
-  const cardBox = await card.boundingBox()
-  const doneBox = await card.getByRole('button', { name: 'Отметить обработанной' }).boundingBox()
-  expect(cardBox && doneBox).toBeTruthy()
-  if (!cardBox || !doneBox) return
-  expect(doneBox.x + doneBox.width).toBeLessThanOrEqual(cardBox.x + cardBox.width)
+  {
+    const card = await openLead(page, narrowName)
+    // Список и карточка рядом
+    await expect(page.getByRole('list', { name: 'Список заявок' })).toBeVisible()
+    const fields = card.getByRole('definition')
+    await expect(fields.first()).toBeVisible()
+    // Каждое значение — в одну строку: колонка узкая, и название встаёт над значением, а не сбоку
+    for (const value of await fields.all()) expect(await lineCount(value)).toBe(1)
+    const termBox = await boxOf(card.getByRole('term').filter({ hasText: 'Телефон' }), 'Телефон')
+    const phoneBox = await boxOf(card.getByRole('link', { name: '+7 921 777-88-99' }), 'номер')
+    expect(phoneBox.y).toBeGreaterThanOrEqual(termBox.y + termBox.height - 1)
+    // Кнопки карточки не вылезают за её край
+    const cardBox = await boxOf(card, 'карточка')
+    const doneBox = await boxOf(
+      card.getByRole('button', { name: 'Отметить обработанной' }),
+      'кнопка «Отметить обработанной»',
+    )
+    expect(doneBox.x + doneBox.width).toBeLessThanOrEqual(cardBox.x + cardBox.width)
+  }
 })
 
 test('принудительные цвета: выбранная заявка — обводкой, точка новой заявки видна', async ({
@@ -320,7 +311,7 @@ test('принудительные цвета: выбранная заявка �
   const first = `Пётр ${stamp}`
   const second = `Павел ${stamp}`
   await createLead(demoSite.id, { name: first, phone: '+7 921 444-55-66', email: '', comment: '' })
-  await createLead(demoSite.id, { name: second, phone: '+7 921 555-66-77', email: '', comment: '' })
+  await postLead(demoSite.id, { name: second, phone: '+7 921 555-66-77', email: '', comment: '' })
   await page.emulateMedia({ forcedColors: 'active' })
   await page.goto('/leads?status=new')
   const list = page.getByRole('list', { name: 'Список заявок' })

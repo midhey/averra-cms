@@ -47,10 +47,17 @@ export function learnReferenceRoutes({
       const articles = await reference.listPublished(site.id)
       if (articles.length === 0)
         return c.text('Справочник пока не опубликован', 404, missingHeaders)
-      const theme = await publicLearnTheme(db, site, siteUrl, accountsEnabled)
+      const [theme, vocabulary] = await Promise.all([
+        publicLearnTheme(db, site, siteUrl, accountsEnabled),
+        learn.hasPublishedVocabulary(site.id),
+      ])
       const { learnReferenceSeo } = readStoredSettings(site.settings)
       return c.html(
-        referenceIndex({ site: theme, appUrl }, referenceCatalog(articles), learnReferenceSeo),
+        referenceIndex(
+          { site: theme, appUrl, vocabulary },
+          referenceCatalog(articles),
+          learnReferenceSeo,
+        ),
         200,
         pageHeaders,
       )
@@ -70,13 +77,19 @@ export function learnReferenceRoutes({
       const article = await reference.publishedArticle(site.id, key)
       if (!article) return c.text('Статья не найдена', 404, missingHeaders)
       const keys = article.content.related.filter((key) => key !== article.key)
-      const [theme, topics, lesson] = await Promise.all([
+      const [theme, topics, lesson, vocabulary] = await Promise.all([
         publicLearnTheme(db, site, siteUrl, accountsEnabled),
         reference.listPublished(site.id, { courseSlug: article.courseSlug, relatedKeys: keys }),
         learn.firstPublishedLessonForReference(site.id, article.key),
+        learn.hasPublishedVocabulary(site.id),
       ])
       return c.html(
-        referenceArticlePage({ site: theme, appUrl }, article, referenceCatalog(topics), lesson),
+        referenceArticlePage(
+          { site: theme, appUrl, vocabulary },
+          article,
+          referenceCatalog(topics),
+          lesson,
+        ),
         200,
         pageHeaders,
       )

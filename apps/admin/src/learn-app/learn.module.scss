@@ -13,9 +13,10 @@
   --learn-footer-fill: light-dark(var(--color-text), var(--color-background));
   --learn-footer-ink: light-dark(var(--color-background), var(--color-text));
 
-  // Настоящую высоту полос урока выставляет LessonFrame встроенным стилем на корне
-  --lesson-top: 0px;
-  --lesson-bottom: 0px;
+  // Настоящую высоту полос урока выставляет LessonFrame встроенным стилем на корне. Ноль с
+  // единицей: переменная стоит в calc(), а голый 0 там не длина
+  --lesson-top: 0rem;
+  --lesson-bottom: 0rem;
 }
 
 // Липкая шапка не должна закрывать заголовок, к которому перешли по якорю или фокусу.
@@ -46,7 +47,14 @@
 
   // Заголовки с tabindex="-1" получают фокус при переходе, чтобы диктор их прочитал.
   :is(h1, h2, h3)[tabindex="-1"]:focus-visible { outline: none; }
+}
 
+// Базовый вид элементов кабинета (вместо сброса) — с нулевым весом: :where(.shell) не добавляет
+// класса к специфичности. Иначе правило весило бы (0,1,0), как класс компонента, и победителя
+// решал бы порядок CSS, то есть порядок импортов модулей, который переставляет сортировка Biome:
+// подпись .eyebrow получала бы размер h2, а поле TextInput — рамку и скругление отсюда.
+// Так любой класс компонента сильнее при любом порядке; см. «Порядок CSS кабинета» в dev/styles.md
+:where(.shell) {
   :where(h1, h2, h3, p, ul, ol, dl, dd, figure) { margin: 0; }
 
   :where(h1, h2, h3) {
@@ -58,7 +66,6 @@
   // Макеты кабинета: у заголовков разделов и карточек обычная высота строки текста (1,55)
   :where(h2, h3) { line-height: var(--line-height-body); }
 
-  // :where — чтобы класс подписи (.eyebrow) мог убрать размер заголовка у h2.
   :where(h1) { font-size: var(--font-size-display); }
   :where(h2) { font-size: var(--font-size-headline); }
   :where(h3) { font-size: var(--font-size-title); }
@@ -75,11 +82,12 @@
     font: inherit;
   }
 
-  :where(input:not([type="checkbox"], [type="radio"]), textarea, select):focus-visible {
+  // Вес (0,1,1): сильнее глобального :focus-visible кита (0,1,0), но слабее фокуса компонента
+  // (.input:focus-visible — 0,2,0)
+  :is(input, textarea, select):where(:not([type="checkbox"], [type="radio"])):focus-visible {
     border-color: var(--color-focus-ring);
     outline-offset: -1px;
   }
-
 }
 
 .skipLink {
@@ -115,7 +123,7 @@
         z-index: -1;
         inset: 0;
         background: color-mix(in srgb, var(--color-background) 88%, transparent);
-        backdrop-filter: blur(12px);
+        backdrop-filter: blur(ui.rem(12));
         content: "";
       }
     }
@@ -216,7 +224,7 @@
   }
 }
 
-.main, .stack, .panel, .hero, .certificate {
+.main, .stack, .hero, .certificate {
   display: grid;
   align-content: start;
   gap: var(--space-4);
@@ -341,7 +349,7 @@
   }
 }
 
-.hero, .panel, .module, .flashCard, .certificate {
+.hero, .module, .flashCard, .certificate {
   padding: var(--space-4);
   border: 1px solid var(--color-border);
   border-radius: var(--radius-card);
@@ -365,57 +373,16 @@
 .muted { color: var(--color-text-muted); }
 .muted, .meter, .chip { font-size: var(--font-size-caption); }
 
+// Кнопка в колонке (сетка или Card) — по ширине подписи: иначе колонка растянет мастер-Button
+// на всю ширину
+.fitAction {
+  place-self: start start;
+}
+
 .notice {
   padding: var(--space-2) var(--space-3);
   border-inline-start: 3px solid var(--color-primary);
   background: var(--color-surface-accent);
-}
-
-.button, .primary, .inverseButton {
-  display: inline-flex;
-  inline-size: fit-content;
-  max-inline-size: 100%;
-  min-block-size: 2.75rem;
-  align-items: center;
-  gap: var(--space-2);
-  padding: var(--space-2) var(--space-4);
-  border: 1px solid var(--color-primary);
-  border-radius: var(--radius-control);
-  color: var(--color-action);
-  background: var(--color-surface);
-  font: inherit;
-  font-weight: 650;
-  text-decoration: none;
-  cursor: pointer;
-
-  svg { flex: none; }
-
-  &:hover:not(:disabled) {
-    text-decoration: underline;
-    text-underline-offset: 0.16em;
-  }
-
-  &:disabled {
-    color: var(--color-text-muted);
-    background: var(--color-background);
-    cursor: not-allowed;
-  }
-}
-
-.primary:not(:disabled) {
-  color: var(--color-primary-text);
-  background: var(--color-primary);
-
-  &:hover {
-    color: var(--color-primary-text);
-    background: var(--color-primary-hover);
-  }
-}
-
-.inverseButton {
-  border-color: var(--color-primary-text);
-  color: var(--color-primary);
-  background: var(--color-primary-text);
 }
 
 // Профиль в шапке — аватар и имя без рамки кнопки (макеты): 15 px, 700, между ними 10 px.
@@ -452,11 +419,6 @@
 
   form { grid-template-columns: minmax(0, 1fr); }
 
-  button[type="submit"] {
-    inline-size: 100%;
-    min-block-size: 3.25rem;
-    justify-content: center;
-  }
 }
 
 .authHeading {
@@ -467,50 +429,29 @@
 }
 
 .authAddress, .authConsent {
-  display: flex;
-  gap: var(--space-2) var(--space-3);
-  padding: var(--space-2) var(--space-3);
   border: 1px solid var(--color-border);
   border-radius: var(--radius-control);
   background: var(--color-surface);
 }
 
 .authAddress {
+  display: flex;
   flex-wrap: wrap;
   align-items: center;
+  gap: var(--space-2) var(--space-3);
+  padding: var(--space-2) var(--space-3);
 
   strong { flex: 1 1 10rem; }
 }
 
-.linkButton {
-  justify-self: start;
-  min-block-size: 2.75rem;
-  padding: 0;
-  border: 0;
-  border-radius: var(--radius-control);
-  color: var(--color-action);
-  background: none;
-  font: inherit;
-  font-weight: 650;
-  text-align: start;
-  text-decoration: underline;
-  text-underline-offset: 0.18em;
-  cursor: pointer;
-
-  &:disabled {
-    color: var(--color-text-muted);
-    text-decoration: none;
-    cursor: not-allowed;
-  }
-}
+// Согласие — мастер-Checkbox в рамке, как на макете регистрации
+.authConsent { padding: var(--space-3); }
 
 .authHint {
   color: var(--color-text-muted);
   text-align: center;
 
   a { font-weight: 650; }
-
-  .linkButton { text-align: center; }
 }
 
 // Плавающая подпись как у почты; рамку, фокус и ошибку рисует само поле, здесь только цифры кода
@@ -544,20 +485,13 @@
   }
 }
 
-.authConsent {
-  align-items: start;
-  padding: var(--space-3);
-
-  input {
-    flex: none;
-    inline-size: 1.25em;
-    block-size: 1.25em;
-    margin: var(--space-1) 0 0;
-  }
+.authError {
+  color: var(--color-danger-text);
+  font-size: var(--font-size-caption);
 }
 
-.authError, .dangerAction:not(:disabled) { color: var(--color-danger-text); }
-.authError { font-size: var(--font-size-caption); }
+// Ссылка-действие удаления — в начале строки, как остальной текст раскрывашки
+.profileDelete { justify-self: start; }
 
 .profileHeader {
   display: flex;
@@ -626,6 +560,8 @@
 }
 
 .profileLogout {
+  justify-self: start;
+
   @include ui.breakpoint-down(small) {
     inline-size: 100%;
     justify-content: center;
@@ -645,40 +581,14 @@
   }
 }
 
+// Полоса — мастер-ProgressBar (ui), здесь только строка «полоса и счёт»
 .meter {
-  --meter-fill: var(--color-primary);
-  --meter-track: color-mix(in srgb, var(--color-border) 72%, var(--color-surface));
-
   display: flex;
   max-inline-size: 34rem;
   align-items: center;
   gap: var(--space-3);
   color: var(--color-text-muted);
   font-variant-numeric: tabular-nums;
-
-  progress {
-    flex: 1;
-    min-inline-size: 0;
-    block-size: 0.5rem;
-    overflow: hidden;
-    appearance: none;
-    border: 0;
-    border-radius: 100vmax;
-    color: var(--meter-fill);
-    background: var(--meter-track);
-
-    &::-webkit-progress-bar { background: var(--meter-track); }
-
-    &::-webkit-progress-value {
-      border-radius: 100vmax;
-      background: var(--meter-fill);
-    }
-
-    &::-moz-progress-bar {
-      border-radius: 100vmax;
-      background: var(--meter-fill);
-    }
-  }
 
   span { flex: none; }
 }
@@ -717,22 +627,7 @@
   color: var(--color-primary-text);
   background: var(--color-primary);
 
-  .meter {
-    --meter-fill: var(--color-primary-text);
-    --meter-track: color-mix(in srgb, var(--color-primary-text) 28%, var(--color-primary));
-
-    color: inherit;
-
-    progress { block-size: 0.375rem; }
-  }
-
-  .button {
-    border-color: currentcolor;
-    color: inherit;
-    background: transparent;
-
-    &:hover { text-decoration: underline; }
-  }
+  .meter { color: inherit; }
 
   &[aria-hidden="true"] [data-shape] {
     background: color-mix(in srgb, currentcolor 24%, transparent);
@@ -1090,7 +985,7 @@
   position: sticky;
   background: color-mix(in srgb, var(--color-background) 95%, transparent);
 
-  @supports (backdrop-filter: blur(1px)) { backdrop-filter: blur(12px); }
+  @supports (backdrop-filter: blur(1px)) { backdrop-filter: blur(ui.rem(12)); }
 }
 
 .lessonTop {
@@ -1130,15 +1025,18 @@
   align-items: baseline;
   gap: var(--space-1) ui.rem(12);
 
+  // Длинное название — в две строки, а не многоточием: на 320 px и при 200 % многоточие съедало
+  // конец названия, и прочесть его было негде
   :is(h1, strong) {
+    display: -webkit-box;
     min-inline-size: 0;
     overflow: hidden;
     font-family: var(--font-heading);
     font-size: ui.rem(20);
     font-weight: var(--font-heading-weight);
     line-height: var(--line-height-body);
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
   }
 
   @include ui.breakpoint-down(small) {

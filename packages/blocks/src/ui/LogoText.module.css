@@ -16,12 +16,14 @@
   text-decoration: none;
 }
 
+/* Длинное название — в две строки, а не многоточием: на 320 px и при 200 % многоточие съедало
+   конец названия. Третья строка уже не помещается в шапку — обрезается */
 .logoText > [data-part="label"] {
-  display: block;
+  display: -webkit-box;
   overflow: hidden;
   padding-block-end: 0.04em;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
 }
 
 .logoText em {

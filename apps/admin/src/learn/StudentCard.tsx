@@ -1,12 +1,14 @@
 import { formatLearnPrice } from '@averra/schema'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
-import { useId, useState } from 'react'
+import { useId, useRef, useState } from 'react'
 import { Button } from '../ui/Button'
 import { useConfirm } from '../ui/Confirm'
 import { Dialog } from '../ui/Dialog'
+import { focusAfterRemoval } from '../ui/focus-after-removal'
 import { Icon } from '../ui/Icon'
 import { InlineAlert } from '../ui/InlineAlert'
+import { ProgressBar } from '../ui/ProgressBar'
 import { FormActions, formClassName } from '../ui/Screen'
 import { StatusPill } from '../ui/StatusPill'
 import { AccessTerm } from './AccessTerm'
@@ -50,6 +52,7 @@ export function StudentCard({
   onRemoved: () => void
 }) {
   const id = useId()
+  const accessHeading = useRef<HTMLHeadingElement>(null)
   const { student, grants } = data
   const purchases = data.purchases ?? []
   const name = student.name || 'Без имени'
@@ -80,6 +83,8 @@ export function StudentCard({
     onSuccess: async () => {
       setConfirmation('Доступ снят.')
       await refresh()
+      // «Снять» ушла вместе со строкой доступа: фокус — на заголовок раздела
+      focusAfterRemoval([accessHeading.current])
     },
   })
   const remove = useMutation({
@@ -149,7 +154,7 @@ export function StudentCard({
       <div className={styles.cardBody} data-progress={!student.invited || undefined}>
         {!student.invited && <StudentProgress data={data} id={`${id}-progress`} />}
         <section className={styles.cardSection} aria-labelledby={`${id}-access`}>
-          <h3 id={`${id}-access`}>
+          <h3 id={`${id}-access`} ref={accessHeading} tabIndex={-1}>
             {student.invited
               ? 'Доступ при первом входе'
               : purchases.length
@@ -180,15 +185,24 @@ export function StudentCard({
                   {grant.source === 'manual' && (
                     <div className={styles.grantActions}>
                       {grant.expiresAt && grant.available && (
-                        <Button size="small" disabled={pending} onClick={() => setExtend(grant)}>
+                        <Button
+                          size="small"
+                          aria-disabled={pending || undefined}
+                          onClick={() => {
+                            if (!pending) setExtend(grant)
+                          }}
+                        >
                           Продлить
                         </Button>
                       )}
                       <Button
                         size="small"
                         variant="danger"
-                        disabled={pending}
-                        onClick={() => void askRevoke(grant)}
+                        aria-disabled={pending || undefined}
+                        loading={revoke.isPending && revoke.variables === grant.id}
+                        onClick={() => {
+                          if (!pending) void askRevoke(grant)
+                        }}
                       >
                         Снять
                       </Button>
@@ -245,7 +259,13 @@ export function StudentCard({
               }}
             >
               <h4 id={`${id}-grant`}>Открыть доступ</h4>
-              <fieldset className={styles.grantFields} disabled={pending}>
+              {/* Пока доступ открывается, поля не выключаем: fieldset disabled выключил бы и
+                  нажатую кнопку, и фокус упал бы на body. Повтор останавливает проверка pending */}
+              <fieldset
+                className={styles.grantFields}
+                disabled={pending && !give.isPending}
+                aria-busy={give.isPending || undefined}
+              >
                 <StudentAccessFields
                   catalog={catalog.data ?? []}
                   choice={choice}
@@ -303,8 +323,8 @@ function StudentProgress({ data, id }: { data: StudentDetail; id: string }) {
                 <span>{`${course.passed}\u00a0из\u00a0${course.total}`}</span>
               </div>
               {course.total > 0 && (
-                <progress
-                  className={styles.progressMeter}
+                <ProgressBar
+                  tone="action"
                   aria-label={course.title}
                   max={course.total}
                   value={course.passed}

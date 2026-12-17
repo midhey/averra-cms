@@ -9,7 +9,7 @@ import { SiteScriptScreen } from './SiteScriptScreen'
 
 const siteId = '275e2d57-beea-401f-ba32-10192c3fd5bc'
 const base = `/api/sites/${siteId}`
-vi.mock('../use-site', () => ({ useSiteId: () => siteId }))
+vi.mock('../use-site', () => ({ useSiteId: () => siteId, useSitePageTitle: () => undefined }))
 vi.mock('@tanstack/react-router', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@tanstack/react-router')>()),
   getRouteApi: () => ({ useParams: () => ({ key: 'diagnostics' }) }),

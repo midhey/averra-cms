@@ -1,13 +1,6 @@
-// Общие стили материала урока, оглавления и теста уровня.
+@use "@averra/ui" as ui;
 
-.hidden {
-  position: absolute;
-  inline-size: 1px;
-  block-size: 1px;
-  overflow: hidden;
-  clip-path: inset(50%);
-  white-space: nowrap;
-}
+// Общие стили материала урока, оглавления и теста уровня.
 
 .head {
   display: grid;

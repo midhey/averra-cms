@@ -8,6 +8,7 @@ import sharp from 'sharp'
 import { publishDir, urls } from '../urls'
 import { expect, sites, test } from './fixtures'
 import { serveRelease } from './release-server'
+import { shot } from './shots'
 
 // «Шапка и подвал»: владелец настраивает шапку и меню, публикация с пунктом на неопубликованную
 // страницу не проходит, без него — проходит. На собранном сайте (папка релиза, как её отдаёт
@@ -117,14 +118,14 @@ async function expectCondensedCenter(
   const fullHeight = (await siteHeader.boundingBox())?.height ?? 0
   await visit.page.evaluate('window.scrollTo(0, 900)')
   await expect(siteHeader).toHaveAttribute('data-condensed', '')
-  // Сборка анимируется: меряем, когда высота перестала меняться
-  await expect
-    .poll(async () => {
-      const before = (await siteHeader.boundingBox())?.height
-      await visit.page.waitForTimeout(300)
-      return before === (await siteHeader.boundingBox())?.height
-    })
-    .toBe(true)
+  // Сборка анимируется: меряем, когда закончились переходы шапки и её частей (getAnimations()
+  // пересчитывает стили, поэтому переходы после смены data-condensed уже в списке)
+  await siteHeader.evaluate(async (el) => {
+    const running = el
+      .getAnimations({ subtree: true })
+      .map((animation: { finished: Promise<unknown> }) => animation.finished)
+    await Promise.allSettled(running)
+  })
   const condensedHeight = (await siteHeader.boundingBox())?.height ?? 0
   expect(condensedHeight, `собранная не выше полной: ${where}`).toBeLessThanOrEqual(fullHeight)
   const others: Record<string, Box | null> = {
@@ -153,7 +154,7 @@ async function expectCondensedCenter(
     }
   }
   expect(await noHorizontalScroll(visit.page)).toBe(true)
-  await visit.page.screenshot({ path: test.info().outputPath(`${where}-condensed.png`) })
+  await shot(visit.page, test.info().outputPath(`${where}-condensed.png`))
   await visit.context.close()
 }
 
@@ -255,7 +256,7 @@ test('настроить шапку и меню, опубликовать — н
       return label ? label.scrollWidth <= label.clientWidth : false
     }),
   ).toBe(true)
-  await centerCard.locator('..').screenshot({ path: testInfo.outputPath('admin-layouts-1440.png') })
+  await shot(centerCard.locator('..'), testInfo.outputPath('admin-layouts-1440.png'))
 
   // Меню: три пункта, один — на неопубликованную страницу
   await page.getByRole('tab', { name: 'Меню' }).click()
@@ -303,10 +304,10 @@ test('настроить шапку и меню, опубликовать — н
   await expect(page.getByText(/Шапка опубликована/)).toBeVisible()
   await expect(page.getByText('Опубликована', { exact: true })).toBeVisible()
 
-  await page.screenshot({ path: testInfo.outputPath('admin-1440.png'), fullPage: true })
+  await shot(page, testInfo.outputPath('admin-1440.png'), { fullPage: true })
   await page.setViewportSize({ width: 375, height: 812 })
   expect(await noHorizontalScroll(page)).toBe(true)
-  await page.screenshot({ path: testInfo.outputPath('admin-375.png'), fullPage: true })
+  await shot(page, testInfo.outputPath('admin-375.png'), { fullPage: true })
 
   // Сайт собран с шапкой; промо — без неё
   await expect
@@ -332,7 +333,7 @@ test('настроить шапку и меню, опубликовать — н
       '/#benefits',
     )
     await expect(wide.page.getByRole('button', { name: 'Меню' })).toBeHidden()
-    await wide.page.screenshot({ path: testInfo.outputPath('site-1440-nojs.png') })
+    await shot(wide.page, testInfo.outputPath('site-1440-nojs.png'))
     await wide.page.keyboard.press('Tab')
     await expect(wide.page.getByRole('link', { name: 'К содержимому' })).toBeFocused()
     // Липкая: прокрутили — шапка сверху
@@ -356,7 +357,7 @@ test('настроить шапку и меню, опубликовать — н
     await expect(panelNav.getByRole('link')).toHaveText(['Почему мы', 'Связаться'])
     await expect(narrow.page.getByRole('link', { name: 'Оставить заявку' })).toBeVisible()
     expect(await noHorizontalScroll(narrow.page)).toBe(true)
-    await narrow.page.screenshot({ path: testInfo.outputPath('site-375-nojs-open.png') })
+    await shot(narrow.page, testInfo.outputPath('site-375-nojs-open.png'))
     await burger.click()
     await expect(panelNav).toBeHidden()
     await narrow.context.close()
@@ -374,7 +375,7 @@ test('настроить шапку и меню, опубликовать — н
     await expect
       .poll(() => header.evaluate((node) => node.getBoundingClientRect().height))
       .toBeLessThan(fullHeight)
-    await live.page.screenshot({ path: testInfo.outputPath('site-1440-condensed.png') })
+    await shot(live.page, testInfo.outputPath('site-1440-condensed.png'))
     await live.page.mouse.wheel(0, -3000)
     await expect(header).not.toHaveAttribute('data-condensed', '')
 
@@ -483,7 +484,7 @@ test('прозрачная шапка лежит на фото «Первого 
       // Затемнение темы по умолчанию — посчитано на худшее фото (coverScrim)
       await expect(hero.locator('[data-hero-cover] > span')).toHaveCSS('opacity', '0.6')
       expect(await noHorizontalScroll(visit.page)).toBe(true)
-      await visit.page.screenshot({ path: testInfo.outputPath(`overlay-${width}-nojs.png`) })
+      await shot(visit.page, testInfo.outputPath(`overlay-${width}-nojs.png`))
       await visit.context.close()
     }
 
@@ -495,7 +496,7 @@ test('прозрачная шапка лежит на фото «Первого 
     await expect(liveHeader).toHaveAttribute('data-stuck', '')
     await expect.poll(() => liveHeader.evaluate((node) => node.getBoundingClientRect().top)).toBe(0)
     await expect(liveHeader).toHaveCSS('color', 'rgb(22, 24, 29)')
-    await live.page.screenshot({ path: testInfo.outputPath('overlay-1440-stuck.png') })
+    await shot(live.page, testInfo.outputPath('overlay-1440-stuck.png'))
     await live.context.close()
   } finally {
     site.close()
@@ -528,7 +529,7 @@ test('собранная шапка не мигает, когда прокрут
         await visit.page.goto(site.url)
         const siteHeader = visit.page.locator('header[data-site-header]')
         await expect(siteHeader).toHaveAttribute('data-animate', '')
-        await visit.page.screenshot({ path: testInfo.outputPath(`${layout}-${width}.png`) })
+        await shot(visit.page, testInfo.outputPath(`${layout}-${width}.png`))
         if (layout === 'center' && width === 1440) {
           // Над меню строкой ниже логотипа — линия, как в концепте
           await expect(siteHeader.locator('nav ul').first()).toHaveCSS('border-top-width', '1px')
@@ -550,10 +551,12 @@ test('собранная шапка не мигает, когда прокрут
               })
               watch.observe(node, { attributes: true, attributeFilter: ['data-condensed'] })
               window.scrollTo(0, ${y})
+              // Переход сборки — 0,24 с (SiteHeader.module.css): мигание из-за scroll anchoring
+              // случилось бы за это время, полсекунды хватает с запасом
               setTimeout(() => {
                 watch.disconnect()
                 resolve(changes)
-              }, 1000)
+              }, 500)
             })`,
           )
           expect(toggles, `${layout}, ${width} px, прокрутка ${y}`).toBeLessThanOrEqual(1)
@@ -715,11 +718,12 @@ test('«Минимум» с самой длинной кнопкой, телеф
               `заголовок под шапкой: ${where}`,
             ).toBeGreaterThanOrEqual(0)
           }
-          await visit.page.screenshot({
-            path: testInfo.outputPath(
+          await shot(
+            visit.page,
+            testInfo.outputPath(
               `minimal-${width}-${javaScriptEnabled ? 'js' : 'nojs'}${path === '/' ? '' : '-cover'}.png`,
             ),
-          })
+          )
         }
         await visit.context.close()
       }
@@ -782,9 +786,7 @@ test('«Минимум» с самой длинной кнопкой, телеф
           const button = await siteHeader.getByRole('link', { name: label }).boundingBox()
           expect(button?.height ?? 0, `кнопка не выше двух строк: ${where}`).toBeLessThan(80)
         }
-        await visit.page.screenshot({
-          path: testInfo.outputPath(`${layout}-${width}-long-name.png`),
-        })
+        await shot(visit.page, testInfo.outputPath(`${layout}-${width}-long-name.png`))
         await visit.context.close()
       }
     } finally {
@@ -820,7 +822,7 @@ test('«Минимум» с самой длинной кнопкой, телеф
     // «Меню» не сжато: подпись в одну строку
     expect((await siteHeader.locator('summary').boundingBox())?.height).toBeLessThan(56)
     expect(await noHorizontalScroll(visit.page)).toBe(true)
-    await visit.page.screenshot({ path: testInfo.outputPath('classic-320-logo.png') })
+    await shot(visit.page, testInfo.outputPath('classic-320-logo.png'))
     // В раскрытом меню номер — контурной кнопкой под основной, как в концепте телефона
     await siteHeader.locator('summary').click()
     const panelPhone = siteHeader
@@ -828,7 +830,7 @@ test('«Минимум» с самой длинной кнопкой, телеф
       .getByRole('link', { name: '+7 (342) 000-00-00' })
     await expect(panelPhone).toBeVisible()
     await expect(panelPhone).toHaveCSS('border-top-width', '2px')
-    await visit.page.screenshot({ path: testInfo.outputPath('classic-320-open.png') })
+    await shot(visit.page, testInfo.outputPath('classic-320-open.png'))
     await visit.context.close()
   } finally {
     withMenu.close()
@@ -906,9 +908,7 @@ test('«Минимум» с самой длинной кнопкой, телеф
           await gapBelowHeader(siteHeader, visit.page.locator('section#top h1')),
           `заголовок первого экрана под шапкой: ${where}`,
         ).toBeGreaterThanOrEqual(0)
-        await visit.page.screenshot({
-          path: testInfo.outputPath(`${layout}-${width}-long-menu.png`),
-        })
+        await shot(visit.page, testInfo.outputPath(`${layout}-${width}-long-menu.png`))
         await visit.context.close()
         if (layout === 'center') {
           await expectCondensedCenter(
@@ -1058,11 +1058,12 @@ test('кнопка липкой шапки без меню (320–1024 px) и д
             await gapBelowHeader(siteHeader, section),
             `верх раздела под шапкой: ${where}`,
           ).toBeGreaterThanOrEqual(0)
-          await visit.page.screenshot({
-            path: testInfo.outputPath(
+          await shot(
+            visit.page,
+            testInfo.outputPath(
               `anchor-${layout}-${width}-${javaScriptEnabled ? 'js' : 'nojs'}.png`,
             ),
-          })
+          )
           await visit.context.close()
         }
       }
@@ -1125,11 +1126,12 @@ test('кнопка липкой шапки без меню (320–1024 px) и д
             await gapBelowHeader(siteHeader, section),
             `верх раздела под шапкой: ${where}`,
           ).toBeGreaterThanOrEqual(0)
-          await visit.page.screenshot({
-            path: testInfo.outputPath(
+          await shot(
+            visit.page,
+            testInfo.outputPath(
               `anchor-${layout}-menu-${width}-${javaScriptEnabled ? 'js' : 'nojs'}.png`,
             ),
-          })
+          )
           await visit.context.close()
         }
       }

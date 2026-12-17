@@ -2,6 +2,7 @@ import { spawn } from 'node:child_process'
 import { mkdir, readlink, rm, symlink } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { buildProcessEnv } from '../config'
 import { BuildFailure } from './queue'
 
 /**
@@ -23,13 +24,6 @@ export const DOT_ASTRO_CACHE = 'dot-astro'
 
 /** Сколько вывода сборщика держать в памяти: на причину сбоя хватает хвоста */
 const OUTPUT_TAIL = 64 * 1024
-
-/**
- * Переменные окружения, которые сборщик получает от API. Только нужное для запуска Node и путей:
- * секреты API (AUTH_SECRET, DATABASE_URL, MAIL_ENCRYPTION_KEY, SMTP_PASSWORD) сборщику не нужны
- * и в его вывод (а через него в журнал сборок и админку) попасть не должны
- */
-const PASSED_ENV = ['PATH', 'HOME', 'USERPROFILE', 'SystemRoot', 'TEMP', 'TMP', 'TMPDIR', 'LANG']
 
 export type RenderOptions = {
   rendererDir: string
@@ -98,12 +92,9 @@ export function rendererProcess(options: RenderOptions): Render {
       throw new BuildFailure(`Не удалось подготовить кеш сборки: ${(error as Error).message}`)
     }
     return new Promise((resolve, reject) => {
-      const env: Record<string, string> = {}
-      for (const key of PASSED_ENV) {
-        const value = process.env[key]
-        if (value !== undefined) env[key] = value
-      }
-      Object.assign(env, {
+      // Секреты API сюда не попадают: из его окружения — только список из config.ts
+      const env: Record<string, string> = {
+        ...buildProcessEnv(),
         NODE_ENV: 'production',
         ASTRO_TELEMETRY_DISABLED: '1',
         CMS_SITE_ID: siteId,
@@ -111,7 +102,7 @@ export function rendererProcess(options: RenderOptions): Render {
         CMS_LINKS: 'relative',
         AVERRA_OUT_DIR: outDir,
         AVERRA_CACHE_DIR: options.cacheDir,
-      })
+      }
       const child = spawn(
         options.nodePath ?? process.execPath,
         [`--max-old-space-size=${options.maxMemoryMb}`, RENDER_SCRIPT],

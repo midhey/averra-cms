@@ -107,6 +107,36 @@ describe('готовые сценарии MCP', () => {
     await server.close()
   })
 
+  it('инструменты сохранения требуют версию черновика', async () => {
+    const { tools } = z
+      .object({
+        tools: z.array(
+          z.object({
+            name: z.string(),
+            inputSchema: z.object({ required: z.array(z.string()).optional() }),
+          }),
+        ),
+      })
+      .parse(await request('tools/list'))
+    const required = (name: string) =>
+      tools.find((tool) => tool.name === name)?.inputSchema.required ?? []
+    expect(required('save_draft')).toContain('updatedAt')
+    expect(required('publish_page')).toContain('updatedAt')
+    expect(required('save_lesson_draft')).toContain('revision')
+    for (const name of [
+      'save_theme_draft',
+      'save_header_draft',
+      'save_footer_draft',
+      'save_custom_block_draft',
+      'save_site_script_draft',
+      'save_mail_template_draft',
+      'save_reference_article_draft',
+      'save_placement_draft',
+    ]) {
+      expect(required(name), name).toContain('version')
+    }
+  })
+
   it('объявляет capability prompts и сценарии с русскими описаниями и аргументами', async () => {
     expect(server.server.getCapabilities()).toHaveProperty('prompts')
     const { prompts } = PromptList.parse(await request('prompts/list'))

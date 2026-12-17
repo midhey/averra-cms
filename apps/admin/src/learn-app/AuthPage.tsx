@@ -9,9 +9,13 @@ import {
 import { useQuery } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
 import { type FormEvent, useEffect, useRef, useState } from 'react'
+import { Button, buttonClassName } from '../ui/Button'
+import { Checkbox } from '../ui/Checkbox'
+import { cx } from '../ui/cx'
 import { FloatingInput } from '../ui/Field'
 import { Icon } from '../ui/Icon'
 import { Skeleton, SkeletonBar } from '../ui/Skeleton'
+import { TextLinkButton } from '../ui/TextLink'
 import { accountProblem, LearnRequestError, learnAccount, learnQueries } from './api'
 import styles from './learn.module.scss'
 import { LearnLink } from './navigation'
@@ -76,6 +80,7 @@ export function AuthPage({
   const errorAt = (field: string) => (issue?.field === field ? issue.message : undefined)
   const showError = (field: string, message: string) => setIssue({ field, message })
   const changeEmail = () => {
+    if (busy) return
     setIssue(undefined)
     setStep({ kind: 'email', email: step.email })
   }
@@ -105,6 +110,8 @@ export function AuthPage({
     } catch (error) {
       if (error instanceof LearnRequestError && error.retryAfter) postpone(email, error.retryAfter)
       showError(field, accountProblem(error))
+      // Ошибку прочтёт role="alert", а фокус — на поле: исправлять ученику там
+      input.current?.focus()
     } finally {
       setBusy(false)
     }
@@ -155,8 +162,11 @@ export function AuthPage({
       if (step.kind === 'profile' && field === 'confirmation') {
         setStep({ kind: 'code', email: step.email })
         showError('code', accountProblem(error))
-      } else if (step.kind === 'code') showError('code', accountProblem(error))
-      else
+      } else if (step.kind === 'code') {
+        showError('code', accountProblem(error))
+        // Неверный код: фокус на поле, а не там, где была кнопка «Войти»
+        input.current?.focus()
+      } else
         showError(field === 'name' || field === 'consent' ? field : 'form', accountProblem(error))
     } finally {
       setBusy(false)
@@ -184,14 +194,13 @@ export function AuthPage({
             <p>Отправили 6 цифр на</p>
             <div className={styles.authAddress}>
               <strong>{step.email}</strong>
-              <button
-                type="button"
-                className={styles.linkButton}
+              <TextLinkButton
+                variant="action"
                 onClick={changeEmail}
-                disabled={busy}
+                aria-disabled={busy || undefined}
               >
                 Изменить почту
-              </button>
+              </TextLinkButton>
             </div>
           </>
         )}
@@ -201,11 +210,17 @@ export function AuthPage({
       </header>
       {studentId ? (
         returnPath ? (
-          <a className={styles.primary} href={returnPath}>
+          <a
+            className={cx(buttonClassName({ variant: 'primary' }), styles.fitAction)}
+            href={returnPath}
+          >
             Продолжить
           </a>
         ) : (
-          <LearnLink className={styles.primary} to="/profile">
+          <LearnLink
+            className={cx(buttonClassName({ variant: 'primary' }), styles.fitAction)}
+            to="/profile"
+          >
             Открыть аккаунт
           </LearnLink>
         )
@@ -268,24 +283,24 @@ export function AuthPage({
                 error={errorAt('name')}
                 onInput={() => setIssue(undefined)}
               />
-              <label className={styles.authConsent}>
-                <input
-                  type="checkbox"
-                  name="consent"
-                  required
-                  disabled={busy}
-                  aria-invalid={errorAt('consent') ? true : undefined}
-                  aria-describedby={errorAt('consent') ? 'learn-consent-error' : undefined}
-                  onChange={() => setIssue(undefined)}
-                />
-                <span>
-                  {consentStart}
-                  <a href={step.registration.policyUrl} target="_blank" rel="noreferrer">
-                    {consentLink}
-                  </a>
-                  {consentEnd}
-                </span>
-              </label>
+              <Checkbox
+                className={styles.authConsent}
+                name="consent"
+                required
+                disabled={busy}
+                aria-invalid={errorAt('consent') ? true : undefined}
+                aria-describedby={errorAt('consent') ? 'learn-consent-error' : undefined}
+                onChange={() => setIssue(undefined)}
+                label={
+                  <>
+                    {consentStart}
+                    <a href={step.registration.policyUrl} target="_blank" rel="noreferrer">
+                      {consentLink}
+                    </a>
+                    {consentEnd}
+                  </>
+                }
+              />
               {errorAt('consent') && (
                 <p id="learn-consent-error" className={styles.authError} role="alert">
                   {errorAt('consent')}
@@ -298,25 +313,28 @@ export function AuthPage({
               {errorAt('form')}
             </p>
           )}
-          <button type="submit" className={styles.primary} disabled={busy}>
+          {/* loading, а не disabled: выключенная кнопка во время запроса потеряла бы фокус */}
+          <Button type="submit" variant="primary" size="large" block loading={busy}>
             {step.kind === 'email'
               ? 'Получить код'
               : step.kind === 'code'
                 ? 'Войти'
                 : 'Создать кабинет'}
-          </button>
+          </Button>
           {step.kind === 'code' && (
             <div className={styles.authHint}>
               <p>Письма нет? Проверьте «Спам».</p>
-              <button
-                type="button"
-                className={styles.linkButton}
-                disabled={busy || resendIn > 0}
-                onClick={() => void sendCode(step.email, 'code')}
+              <TextLinkButton
+                variant="action"
+                aria-disabled={busy || resendIn > 0 || undefined}
+                aria-busy={busy || undefined}
+                onClick={() => {
+                  if (!busy && resendIn === 0) void sendCode(step.email, 'code')
+                }}
                 aria-describedby={resendIn > 0 ? 'learn-resend-time' : undefined}
               >
                 Отправить код ещё раз
-              </button>
+              </TextLinkButton>
               {resendIn > 0 && (
                 <p id="learn-resend-time">
                   Можно через <strong>{timeLabel(resendIn)}</strong>

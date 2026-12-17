@@ -1,7 +1,8 @@
 import { PAGE_MAX_BLOCKS } from '@averra/schema'
-import { type ReactNode, useId, useMemo } from 'react'
+import { type MouseEvent, type ReactNode, type RefObject, useId, useMemo, useRef } from 'react'
 import { Button, IconButton } from '../ui/Button'
 import { useConfirm } from '../ui/Confirm'
+import { focusAfterRemoval, neighbourTargets } from '../ui/focus-after-removal'
 import { DragHandle, SortableList, useSortableItem } from '../ui/SortableList'
 import { StatusPill } from '../ui/StatusPill'
 import { useMoveButtons } from '../ui/use-move-buttons'
@@ -54,6 +55,7 @@ export function BlockList(props: BlockListProps) {
   } = props
   const headingId = useId()
   const limitId = useId()
+  const addButton = useRef<HTMLButtonElement>(null)
   const full = !lesson && blocks.length >= PAGE_MAX_BLOCKS
   const entries = useMemo(
     () => blocks.map((block) => ({ id: block.id, label: blockName(block) })),
@@ -95,6 +97,7 @@ export function BlockList(props: BlockListProps) {
               onSelect={onSelect}
               onMove={onMove}
               onRemove={onRemove}
+              fallbackFocus={addButton}
             />
           ))}
         </ol>
@@ -102,6 +105,7 @@ export function BlockList(props: BlockListProps) {
       {/* На пределе — aria-disabled, а не disabled: кнопка остаётся в порядке Tab, и диктор
           прочитает пояснение рядом, почему блок больше не добавить */}
       <Button
+        ref={addButton}
         icon="plus"
         className={styles.add}
         aria-disabled={full ? true : undefined}
@@ -137,17 +141,35 @@ type BlockItemProps = {
   onSelect: (id: string) => void
   onMove: (from: number, to: number) => void
   onRemove: (id: string) => void
+  /** Куда фокус, если удалили последний блок: «Добавить блок» */
+  fallbackFocus: RefObject<HTMLButtonElement | null>
 }
 
 function BlockItem(props: BlockItemProps) {
-  const { block, index, count, selected, withActions, invalid, title, hint, lesson, ...actions } =
-    props
+  const {
+    block,
+    index,
+    count,
+    selected,
+    withActions,
+    invalid,
+    title,
+    hint,
+    lesson,
+    fallbackFocus,
+    ...actions
+  } = props
   const sortable = useSortableItem(block.id)
   const arrows = useMoveButtons(index, count, actions.onMove)
   const name = blockName(block)
 
   const confirm = useConfirm()
-  const remove = async () => {
+  const remove = async (event: MouseEvent<HTMLButtonElement>) => {
+    // Кнопка уйдёт вместе с блоком: фокус — на соседний блок, а в пустом списке — на «Добавить»
+    const targets = [
+      ...neighbourTargets(event.currentTarget.closest('li'), `.${styles.select}`),
+      fallbackFocus.current,
+    ]
     const yes = await confirm({
       title: `Удалить блок «${name}»?`,
       description: lesson
@@ -156,7 +178,9 @@ function BlockItem(props: BlockItemProps) {
       confirmLabel: 'Удалить блок',
       cancelLabel: 'Оставить',
     })
-    if (yes) actions.onRemove(block.id)
+    if (!yes) return
+    actions.onRemove(block.id)
+    focusAfterRemoval(targets)
   }
 
   return (

@@ -610,6 +610,43 @@ export function invocationDirectory() {
   return process.env.INIT_CWD || process.cwd()
 }
 
+/**
+ * Переменные окружения, которые сборщик сайта получает от API. Только нужное для запуска Node и
+ * путей: секреты API (AUTH_SECRET, DATABASE_URL, MAIL_ENCRYPTION_KEY, SMTP_PASSWORD) сборщику не
+ * нужны и в его вывод (а через него в журнал сборок и админку) попасть не должны
+ */
+const BUILD_PROCESS_ENV = [
+  'PATH',
+  'HOME',
+  'USERPROFILE',
+  'SystemRoot',
+  'TEMP',
+  'TMP',
+  'TMPDIR',
+  'LANG',
+]
+
+/**
+ * Окружение процесса сборки сайта (publish/renderer.ts). Читается здесь, а не в сборщике: так
+ * process.env остаётся в одном файле и видно, что из окружения API уходит наружу
+ */
+export function buildProcessEnv(): Record<string, string> {
+  const env: Record<string, string> = {}
+  for (const key of BUILD_PROCESS_ENV) {
+    const value = process.env[key]
+    if (value !== undefined) env[key] = value
+  }
+  return env
+}
+
+/** Переменная с паролем для pnpm user:create и user:password: скриптам вместо скрытого ввода */
+export const CLI_PASSWORD_ENV = 'CMS_USER_PASSWORD'
+
+/** Пароль команды терминала из CMS_USER_PASSWORD; нет переменной — команда спросит скрыто */
+export function cliPasswordFromEnv(): string | undefined {
+  return process.env[CLI_PASSWORD_ENV]
+}
+
 export function loadConfig(options: ConfigOptions = {}): Config {
   // .env необязателен: в проде переменные приходят из окружения
   if (existsSync('.env')) process.loadEnvFile('.env')

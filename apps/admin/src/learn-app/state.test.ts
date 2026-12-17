@@ -2,6 +2,7 @@ import {
   cabinetAchievements,
   type LearnAchievementCondition,
   type LearnCabinetAchievement,
+  type LearnProgressImport,
 } from '@averra/schema'
 import { describe, expect, it } from 'vitest'
 import type { CourseOutline, PublishedLesson } from './api'
@@ -24,6 +25,10 @@ const today = '2026-11-29'
 const tomorrow = '2026-11-30'
 const word = { word: 'book', translation: 'книга', ipa: '/bʊk/' }
 const id = cardKey(word)
+const englishBook: LearnProgressImport = {
+  format: 'englishbook',
+  courses: { main: 'english', it: 'english-it' },
+}
 
 const outline: CourseOutline = {
   slug: 'english',
@@ -121,7 +126,7 @@ describe('локальное состояние ученика', () => {
       name: 'Анна',
     }
     const exported = { app: 'englishbook', exportedAt: `${today}T15:00:00.000Z`, state: oldState }
-    const restored = importState(JSON.stringify(exported))
+    const restored = importState(JSON.stringify(exported), englishBook)
     if (!restored) throw new Error('Экспорт EnglishBook не распознан')
     expect(restored.courses).toEqual({
       english: {
@@ -158,10 +163,27 @@ describe('локальное состояние ученика', () => {
     ])
     expect(restored).not.toHaveProperty('offers')
     expect(importState(exportState(restored))).toEqual(restored)
-    expect(importState(JSON.stringify(oldState))).toEqual(restored)
+    expect(importState(JSON.stringify(oldState), englishBook)).toEqual(restored)
     expect(
-      importState(JSON.stringify({ ...exported, state: { ...oldState, version: 2 } })),
+      importState(JSON.stringify({ ...exported, state: { ...oldState, version: 2 } }), englishBook),
     ).toBeUndefined()
+
+    // Без настройки кабинет не читает чужой формат, а курсы берёт из настройки владельца.
+    expect(importState(JSON.stringify(exported))).toBeUndefined()
+    const custom = importState(JSON.stringify(exported), {
+      format: 'englishbook',
+      courses: { main: 'basics' },
+    })
+    expect(Object.keys(custom?.courses ?? {})).toEqual(['basics'])
+    expect(custom?.courses.basics?.lessons).toEqual(restored.courses.english?.lessons)
+    const shared = importState(JSON.stringify(exported), {
+      format: 'englishbook',
+      courses: { main: 'english', it: 'english' },
+    })
+    expect(Object.keys(shared?.courses.english?.lessons ?? {})).toEqual([
+      'a1-u01-l01',
+      'it-code-u01-l01',
+    ])
   })
 
   it('держит состояние в памяти, если браузер отказал в записи', () => {

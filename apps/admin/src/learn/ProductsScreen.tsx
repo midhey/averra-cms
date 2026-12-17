@@ -13,8 +13,7 @@ import { FormActions, formClassName, Screen } from '../ui/Screen'
 import { SkeletonLines } from '../ui/Skeleton'
 import { StatusPill } from '../ui/StatusPill'
 import { NARROW_SCREEN, useMediaQuery } from '../ui/use-media-query'
-import { usePageTitle } from '../ui/use-page-title'
-import { useSiteId } from '../use-site'
+import { useSiteId, useSitePageTitle } from '../use-site'
 import { LearnWriteError } from './authoring-ui'
 import { useLearnWrite } from './learn-api'
 import styles from './Sales.module.scss'
@@ -34,7 +33,7 @@ export function ProductsScreen() {
   const products = useQuery({ ...productsQuery(siteId), enabled: Boolean(settings.data?.enabled) })
   const [editId, setEditId] = useState<string | null>()
   const edit = products.data?.items.find(({ id, archivedAt }) => id === editId && !archivedAt)
-  usePageTitle('Товары')
+  useSitePageTitle('Товары')
   const columns: Column<ProductRow>[] = [
     {
       key: 'title',

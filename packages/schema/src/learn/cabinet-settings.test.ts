@@ -70,3 +70,23 @@ it('принимает необязательные имя и подпись п�
     expect(LearnCabinetSettingsUpdate.safeParse({ tutor: value }).success).toBe(false)
   }
 })
+
+it('принимает перенос прогресса с курсами формата и сброс настройки', () => {
+  const progressImport = { format: 'englishbook', courses: { main: 'english', it: 'english-it' } }
+  expect(LearnCabinetSettingsUpdate.parse({ progressImport })).toEqual({ progressImport })
+  expect(LearnCabinetSettingsUpdate.parse({ progressImport: null })).toEqual({
+    progressImport: null,
+  })
+  expect(
+    LearnCabinetSettingsUpdate.safeParse({ progressImport: { format: 'other', courses: {} } })
+      .success,
+  ).toBe(false)
+  expect(
+    LearnCabinetSettingsUpdate.safeParse({
+      progressImport: { format: 'englishbook', courses: { extra: 'english' } },
+    }).success,
+  ).toBe(false)
+  expect(
+    LearnCabinetSettings.safeParse({ achievementIcons: {}, progressImport: null }).success,
+  ).toBe(false)
+})

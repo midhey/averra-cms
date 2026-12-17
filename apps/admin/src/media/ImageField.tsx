@@ -1,17 +1,19 @@
 import { useQuery } from '@tanstack/react-query'
-import { useId, useState } from 'react'
+import { useId, useRef, useState } from 'react'
 import { type Path, pathKey } from '../forms/path'
 import type { FieldProps } from '../forms/SchemaForm'
 import { mediaQuery } from '../queries'
 import { Button } from '../ui/Button'
+import { Checkbox } from '../ui/Checkbox'
 import { Dialog } from '../ui/Dialog'
 import { TextInput } from '../ui/Field'
+import { focusAfterRemoval } from '../ui/focus-after-removal'
 import styles from './ImageField.module.scss'
 import { MediaCard } from './MediaCard'
 import { MediaLibrary } from './MediaLibrary'
 import { type MediaItem, mediaFormats, thumbnailUrl } from './media-format'
 
-type ImageValue = { mediaId?: unknown; alt?: unknown }
+type ImageValue = { mediaId?: unknown; alt?: unknown; decorative?: unknown }
 
 const asImage = (value: unknown): ImageValue | undefined =>
   typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -20,7 +22,8 @@ const asImage = (value: unknown): ImageValue | undefined =>
 
 /**
  * Поле «картинка»: карточка выбранной картинки (превью, имя, размеры и форматы) с «Заменить»
- * и описание (alt) — оно обязательно. Значение — { mediaId, alt }, как в схеме Image. У логотипа
+ * и описание (alt) — оно обязательно, если картинку не отметили декоративной (тогда на сайте
+ * alt=""). Значение — { mediaId, alt, decorative? }, как в схеме Image. У логотипа
  * (Logo) alt нет — его описание название рядом — и можно SVG (пометка x-allow-svg).
  * Медиатека открывается окном (Dialog): фокус остаётся в нём, Esc закрывает, а загрузить
  * новую картинку можно прямо оттуда
@@ -30,20 +33,28 @@ export function ImageField({ siteId, ...props }: FieldProps & { siteId: string }
   const image = asImage(value)
   const mediaId = typeof image?.mediaId === 'string' ? image.mediaId : undefined
   const alt = typeof image?.alt === 'string' ? image.alt : ''
+  const decorative = image?.decorative === true
   const { data: library } = useQuery(mediaQuery(siteId))
   const chosen = library?.items.find((media) => media.id === mediaId)
   const [picking, setPicking] = useState(false)
   const errorId = useId()
   const hintId = useId()
+  const pickButton = useRef<HTMLButtonElement>(null)
 
   const at = (...rest: Path) => errors[pathKey([...path, ...rest])]
   const error = at() ?? at('mediaId')
   const altSchema = schema.properties?.alt
+  const decorativeSchema = schema.properties?.decorative
   const allowSvg = schema['x-allow-svg'] === true
 
   function pick(media: MediaItem) {
-    // Alt остаётся прежним: заменили фото на похожее — описание обычно то же
-    onChange(path, altSchema ? { mediaId: media.id, alt } : { mediaId: media.id })
+    // Alt и флажок остаются прежними: заменили фото на похожее — описание обычно то же
+    onChange(
+      path,
+      altSchema
+        ? { mediaId: media.id, alt, ...(decorative ? { decorative } : {}) }
+        : { mediaId: media.id },
+    )
     setPicking(false)
   }
 
@@ -84,7 +95,7 @@ export function ImageField({ siteId, ...props }: FieldProps & { siteId: string }
           )
         }
         action={
-          <Button size="small" onClick={() => setPicking(true)}>
+          <Button ref={pickButton} size="small" onClick={() => setPicking(true)}>
             {mediaId ? 'Заменить' : 'Выбрать картинку'}
           </Button>
         }
@@ -98,7 +109,22 @@ export function ImageField({ siteId, ...props }: FieldProps & { siteId: string }
 
       {image && (
         <>
-          {altSchema && (
+          {decorativeSchema && (
+            <Checkbox
+              label={decorativeSchema.title ?? 'Декоративная картинка'}
+              hint={
+                decorative
+                  ? 'На сайте у картинки будет пустой alt — диктор её пропустит'
+                  : 'Ничего не сообщает, только украшает: фон, портрет рядом с именем'
+              }
+              checked={decorative}
+              onChange={(event) => {
+                const { decorative: _, ...rest } = image
+                onChange(path, event.target.checked ? { ...rest, decorative: true } : rest)
+              }}
+            />
+          )}
+          {altSchema && !decorative && (
             <TextInput
               label={altSchema.title ?? 'Описание картинки (alt)'}
               hint="Что на картинке — коротко, как сказали бы вслух"
@@ -114,7 +140,11 @@ export function ImageField({ siteId, ...props }: FieldProps & { siteId: string }
             size="small"
             icon="trash"
             className={styles.remove}
-            onClick={() => onChange(path, undefined)}
+            onClick={() => {
+              onChange(path, undefined)
+              // «Убрать» исчезает вместе с картинкой: фокус — на «Выбрать картинку»
+              focusAfterRemoval([pickButton.current])
+            }}
           >
             Убрать картинку
           </Button>

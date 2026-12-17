@@ -43,7 +43,7 @@ const progress = {
   placement: [{ course: 'Английский', result: { level: 'A2', takenAt: '2026-11-29' } }],
   recent: [{ id: 'first', title: 'Первый урок', score: 0.8, date: '2026-11-29' }],
 }
-vi.mock('../use-site', () => ({ useSiteId: () => siteId }))
+vi.mock('../use-site', () => ({ useSiteId: () => siteId, useSitePageTitle: () => undefined }))
 
 afterEach(() => {
   cleanup()
