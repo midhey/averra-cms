@@ -23,7 +23,9 @@ export type DraftPrepared<Body> =
 export type DraftFailure = { conflict: boolean; notice: DraftNotice }
 
 /** Отказ API «черновик изменили в другом месте» (409 draft_changed) */
-export const isDraftChanged = (error: unknown): error is ApiRequestError =>
+export const isDraftChanged = (
+  error: unknown,
+): error is ApiRequestError & { code: typeof DRAFT_CHANGED_CODE } =>
   error instanceof ApiRequestError && error.code === DRAFT_CHANGED_CODE
 
 /** Итог под кнопками при таком отказе: что случилось и что сделать */

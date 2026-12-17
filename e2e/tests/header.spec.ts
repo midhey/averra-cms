@@ -121,7 +121,9 @@ async function expectCondensedCenter(
   // Сборка анимируется: меряем, когда закончились переходы шапки и её частей (getAnimations()
   // пересчитывает стили, поэтому переходы после смены data-condensed уже в списке)
   await siteHeader.evaluate(async (el) => {
-    const running = el.getAnimations({ subtree: true }).map((animation) => animation.finished)
+    const running = el
+      .getAnimations({ subtree: true })
+      .map((animation: { finished: Promise<unknown> }) => animation.finished)
     await Promise.allSettled(running)
   })
   const condensedHeight = (await siteHeader.boundingBox())?.height ?? 0

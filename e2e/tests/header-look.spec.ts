@@ -329,7 +329,9 @@ test('настройки шапки и подвала: админка → сай
     await calmButton.hover()
     // Сверяем после конца переходов CSS, а не после паузы (getAnimations() пересчитывает стили)
     await calmButton.evaluate(async (el) => {
-      await Promise.allSettled(el.getAnimations().map((animation) => animation.finished))
+      await Promise.allSettled(
+        el.getAnimations().map((animation: { finished: Promise<unknown> }) => animation.finished),
+      )
     })
     expect((await styleOf(calmButton, ['transform'])).transform).toBe('none')
     await calm.context.close()

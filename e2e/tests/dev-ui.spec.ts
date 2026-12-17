@@ -347,7 +347,9 @@ test.describe('витрина компонентов', () => {
     // посреди перехода. getAnimations() сам пересчитывает стили, поэтому переход, если наведение
     // его запустило, уже в списке
     await segment.evaluate(async (el) => {
-      await Promise.allSettled(el.getAnimations().map((animation) => animation.finished))
+      await Promise.allSettled(
+        el.getAnimations().map((animation: { finished: Promise<unknown> }) => animation.finished),
+      )
     })
     expect(await colorOf()).toBe(before)
   })
