@@ -379,8 +379,8 @@ function AddWord() {
   return (
     <Disclosure
       className={styles.addWord}
-      summary="+ своё слово"
-      variant="card"
+      summary={<span className={styles.addWordSummary}>+ своё слово</span>}
+      variant="add"
       open={!mobile || expanded}
       onToggle={(event) => {
         if (mobile) setExpanded(event.currentTarget.open)

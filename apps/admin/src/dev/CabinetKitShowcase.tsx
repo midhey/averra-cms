@@ -383,11 +383,29 @@ export function CabinetKitShowcase({ Section }: { Section: (props: SectionProps)
           <Disclosure summary="Разбор ответов (открыто)" open>
             <p>Тихая раскрывашка открыта: шеврон смотрит вверх.</p>
           </Disclosure>
-          <Disclosure variant="card" summary="Мои данные и удаление аккаунта">
-            <p>Храним почту, имя, прогресс и словарь.</p>
+          <Disclosure variant="card" summary="Юниты в доступе">
+            <p>Карточка свёрнута.</p>
           </Disclosure>
-          <Disclosure variant="card" summary="Юниты в доступе" open>
+          <Disclosure variant="card" summary="Юниты в доступе (открыто)" open>
             <p>Карточка открыта: содержимое с полями.</p>
+          </Disclosure>
+          <Disclosure variant="add" summary="+ своё слово">
+            <p>Пунктирная карточка: место, где добавляют своё.</p>
+          </Disclosure>
+          <Disclosure variant="add" summary="+ своё слово (открыто)" open>
+            <p>Форма «Слово или фраза», «Перевод», «Добавить».</p>
+          </Disclosure>
+          <Disclosure variant="action" summary="Изменить цель">
+            <p>Ссылка-действие: линия цвета темы видна всегда.</p>
+          </Disclosure>
+          <Disclosure variant="action" summary="Изменить цель (открыто)" open>
+            <p>Под ссылкой раскрывается форма цели.</p>
+          </Disclosure>
+          <Disclosure variant="divider" summary="Мои данные и удаление аккаунта">
+            <p>Второстепенный раздел под чертой.</p>
+          </Disclosure>
+          <Disclosure variant="divider" summary="Мои данные и удаление аккаунта (открыто)" open>
+            <p>Храним почту, имя, прогресс и словарь.</p>
           </Disclosure>
           <Disclosure variant="toc" summary="Все темы">
             <p>Оглавление свёрнуто.</p>
@@ -397,7 +415,7 @@ export function CabinetKitShowcase({ Section }: { Section: (props: SectionProps)
           </Disclosure>
         </div>
         <div className={styles.inverse}>
-          <Disclosure summary="Изменить цель">
+          <Disclosure summary="Разбор ответов">
             <p>На тёмной карточке раскрывашка берёт её цвет.</p>
           </Disclosure>
         </div>

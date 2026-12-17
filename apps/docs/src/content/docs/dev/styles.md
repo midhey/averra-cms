@@ -269,12 +269,13 @@ sidebar:
 
 | Компонент | Пропсы | Разметка (контракт миксина, общий с серверным HTML) |
 |---|---|---|
-| `Button`, `buttonClassName` | `variant`: `primary`, `secondary` (обводка), `quiet`, `inverse` (светлая на тёмной подложке), `outline` (прозрачная рядом с `inverse`), `highlight`, `danger`; `size`: `small`, `medium`, `large`, `xl` (первый экран кабинета, 17 px); `block` (во всю ширину), `loading`, `icon` | — |
+| `Button`, `buttonClassName` | `variant`: `primary`, `secondary` (обводка), `quiet`, `inverse` (светлая на тёмной подложке), `outline` (прозрачная рядом с `inverse`), `highlight`, `danger`; `size`: `small` (36 px), `medium` (44 px), `large` (52 px), `xl` (54 px, 17 px, первый экран кабинета); `block` (во всю ширину), `loading`, `icon`. Высоту, поля, кегль и вес страница снаружи не меняет — только место в сетке | — |
+| `IconButton`, `iconButtonClassName` | `label` (обязателен), `icon`, `variant`: `quiet`, `secondary`, `primary` («Слушать» в тесте уровня); `size`, `badge` | — |
 | `TextLink`, `textLinkClassName` | `variant`: `plain` (цвет текста, тонкая линия), `action` (жирная, линия `--color-link-line`) | `class="text-link"` |
 | `TextLinkButton` | кнопка в виде ссылки («Изменить почту»): `variant` как у `TextLink`, `danger` | — |
 | `ProgressBar` | `value`, `max`, `tone`: `primary`, `action`, `level`, `inverse`; `size`: `medium`, `thin`; подпись — `aria-label` | `progress` |
 | `Breadcrumbs` | `items: { label, link? }[]` (ссылка — render-функция с `title` и `children`), `label`, `current` | `nav.crumbs > ol > li > a/span[aria-current]` |
-| `Disclosure` | `summary`, `variant`: `quiet`, `card`, `toc`; `open`, `onToggle` | `details.disclosure[data-variant] > summary + div` |
+| `Disclosure` | `summary`, `variant`: `quiet`, `card`, `add` (карточка пунктиром, «+ своё слово»), `action` (подчёркнутая ссылка, «Изменить цель»), `divider` (раздел под чертой, «Мои данные…»), `toc`; `open`, `onToggle`. В админке и кабинете сырой `<details>` не пишут | `details.disclosure[data-variant] > summary + div` |
 | `FilterChips` | `label`, `options: { value, label, count? }[]`, `value`, `onChange` | — |
 | `Select` (`SelectMenu`) | пропсы `<select>`; на компьютере (точный указатель, от 40rem) — свой список, на телефоне — нативный | `div[data-enhanced] > select + span[data-part=trigger] + div[role=listbox][data-part=list] > div[role=option]` (справочник: `span.select-menu[data-select]`) |
 | `PaperSheet` | `rule`: `lined`, `grid`, `plain`; `margin`, `numbered` (номера пунктов `<ol>` на поле), `title`, `titleAside`, `tilt`, `as` | `div[data-rule][data-margin][data-numbered] > header? + div` |
@@ -335,6 +336,7 @@ sidebar:
 | `--hand-ink` | чернила рукописных пометок: в кабинете — цвет фокуса темы, подобранный читаемым; иначе акцент |
 | `--note-shadow`, `--note-shadow-lift` | тень листков, стикеров и папок: в покое и приподнятая |
 | `--button-secondary-border`, `--button-secondary-border-hover`, `--button-secondary-hover`, `--button-secondary-shadow`, `--button-secondary-shadow-hover`, `--button-secondary-lift` | «бумажная» вторичная кнопка темы кабинета: рамка, фон под курсором, тень и подъём; без них — рамка органа управления, как в админке |
+| `--button-font-weight` | вес подписи мастер-`Button` и раскрывашки `action`: в кабинете 800 (макеты), без него — `--font-weight-semibold`. У `small` свой вес; кнопки серверного справочника его пока не читают |
 | `--button-highlight`, `--button-highlight-text` | вид кнопки `highlight` — яркая заливка на тёмной карточке («Следующий урок», «Начать с уровня…»); под курсором темнеет. Без них — как главная |
 | `--font-title`, `--font-title-weight` | шрифт заголовков темы (цифры на папках, ярлыки уровней, логотип), без него — основной |
 

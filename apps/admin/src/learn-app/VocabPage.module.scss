@@ -128,10 +128,9 @@
 }
 
 // «+ своё слово» — строка на листе с пунктирной рамкой, пометка рукописью
+// Пунктирная карточка — вид add мастер-Disclosure; здесь раскладка формы. На компьютере форма
+// открыта всегда, заголовок раскрывашки не нужен
 .addWord {
-  border-style: dashed;
-  border-color: var(--color-control-border);
-
   form {
     display: grid;
     align-items: center;
@@ -493,7 +492,8 @@
     }
   }
 
-  .addWord summary {
+  // Заголовок на телефоне — рукописная пометка, как в макете
+  .addWordSummary {
     color: var(--hand-ink);
     font-family: var(--font-hand);
     font-size: ui.rem(22);

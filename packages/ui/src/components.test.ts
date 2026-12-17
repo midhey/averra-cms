@@ -56,6 +56,19 @@ describe('мастер-компоненты: стили', () => {
     expect(rule(source, '.root > summary')['list-style']).toBe('none')
   })
 
+  it('виды раскрывашки задаёт мастер: пунктирная карточка, ссылка-действие, раздел под чертой', () => {
+    const source = css('Disclosure.module.scss')
+    // add — та же карточка, что card: одно правило на оба вида
+    expect(source).toMatch(
+      /\.root:is\(\[data-variant="?card"?\], ?\[data-variant="?add"?\]\)\s*\{[^}]*border: [^;]*var\(--color-border\)/u,
+    )
+    expect(rule(source, '.root[data-variant=add]')['border-style']).toBe('dashed')
+    const action = rule(source, '.root[data-variant=action] > summary')
+    expect(action['text-decoration-color']).toBe('var(--color-link-line)')
+    expect(action['font-weight']).toBe('var(--button-font-weight, var(--font-weight-bold))')
+    expect(rule(source, '.root[data-variant=divider]')['border-block-start']).toMatch(/solid/u)
+  })
+
   it('фильтр-кнопки: на телефоне лента без видимой полосы прокрутки', () => {
     const source = css('FilterChips.module.scss')
     expect(source).toMatch(/width < 40rem[^@]*scrollbar-width: none/u)
