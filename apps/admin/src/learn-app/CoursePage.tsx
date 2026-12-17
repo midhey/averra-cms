@@ -1,6 +1,14 @@
-import { useQuery } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Outlet, useLocation, useMatchRoute } from '@tanstack/react-router'
-import { createContext, useContext, useId, useLayoutEffect, useRef, useState } from 'react'
+import {
+  createContext,
+  useContext,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from 'react'
 import { Breadcrumbs } from '../ui/Breadcrumbs'
 import { buttonClassName } from '../ui/Button'
 import { EmptyState } from '../ui/EmptyState'
@@ -43,6 +51,17 @@ export function CourseOutlet({ slug }: { slug: string }) {
   const incompatible =
     course.error instanceof LearnVersionError || personalized.error instanceof LearnVersionError
   const inLesson = match({ to: '/courses/$slug/lessons/$id' })
+  const lessonId = inLesson ? inLesson.id : undefined
+  const queryClient = useQueryClient()
+  const outlineLoaded = Boolean(course.data)
+  // Урок по прямой ссылке запрашиваем вместе с оглавлением, а не после него: иначе до первого
+  // кадра урока на мобильной сети уходил лишний круг к API. Доступ урока ещё неизвестен, поэтому
+  // берём общий адрес — его же урок использует для бесплатных уроков. Закрытый ответит 403, и урок
+  // запросит личный адрес, как раньше
+  useEffect(() => {
+    if (lessonId && !outlineLoaded)
+      void queryClient.prefetchQuery(learnQueries.lesson(slug, lessonId))
+  }, [queryClient, slug, lessonId, outlineLoaded])
   // Оглавление уже на экране: неудачная фоновая перезагрузка его не убирает — иначе вместе с ним
   // пропал бы начатый урок и ответы в нём. Ошибку показываем, только когда показывать нечего
   if (course.error && !course.data) {

@@ -252,6 +252,10 @@ export const mediaQuery = (siteId: string) =>
       if (res.status !== 200) throw await apiRequestError(res)
       return res.json()
     },
+    // Список с подсчётом «где стоит» читает JSON всех страниц: не перезапрашиваем его на каждый
+    // возврат во вкладку. Загрузка и удаление сбрасывают кеш сами, экран «Медиатека» берёт свежий
+    staleTime: 60_000,
+    refetchOnWindowFocus: false,
   })
 
 /**

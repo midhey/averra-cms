@@ -11,6 +11,7 @@ import {
 import { getIP } from 'better-auth/api'
 import { type Context, Hono } from 'hono'
 import { bodyLimit } from 'hono/body-limit'
+import { etag } from 'hono/etag'
 import { createMiddleware } from 'hono/factory'
 import { forbidden, notFound, unauthorized } from '../../auth/middleware'
 import type { Db } from '../../db/client'
@@ -289,11 +290,13 @@ export function learnStudentRoutes({
       c.set('siteId', site.id)
       return next()
     })
-    .get('/me/state', async (c) => {
+    // Кабинет перепроверяет состояние при возврате во вкладку: на 304 он не скачивает, не разбирает
+    // и не перезаписывает снимок ученика. no-store не мешает — копию держит сам кабинет
+    .get('/me/state', etag(), async (c) => {
       const state = await progress.state(c.var.siteId, c.var.student.id)
       return state ? c.json(state, 200) : c.json(unauthorized(), 401)
     })
-    .get('/me/access', async (c) =>
+    .get('/me/access', etag(), async (c) =>
       c.json(await cabinetAccess(db, c.var.siteId, c.var.student.id), 200),
     )
     .post(

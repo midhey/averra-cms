@@ -59,7 +59,9 @@ export function learnAppRoutes(
   }
 
   return new Hono<AuthEnv>()
-    .get('/theme', async (c) => {
+    // Кабинет присылает If-None-Match с меткой прошлого ответа: на 304 он не скачивает и не
+    // разбирает тело заново. Метка — хеш тела, поэтому она верна при любой правке в базе
+    .get('/theme', etag(), async (c) => {
       const data = await publicTheme()
       return data ? c.json(data, 200) : c.json(notFound('Сайт не найден'), 404)
     })
@@ -134,7 +136,7 @@ export function learnAppRoutes(
       if (!variant) return c.json(missing, 404)
       return mediaVariantResponse(c, storage, found, variant, 'no-cache')
     })
-    .get('/courses', async (c) => {
+    .get('/courses', etag(), async (c) => {
       const site = await sites.installationSite()
       return c.json(site ? await learn.publishedOutlines(site.id) : [], 200)
     })
@@ -158,7 +160,7 @@ export function learnAppRoutes(
       if (!site) return c.json(notFound('Запись не найдена'), 404)
       return learnAudioFileResponse(c, audio, site.id, c.req.valid('param').key)
     })
-    .get('/courses/:slug', validate('param', LearnCourseParams), async (c) => {
+    .get('/courses/:slug', validate('param', LearnCourseParams), etag(), async (c) => {
       const { slug } = c.req.valid('param')
       const site = await sites.installationSite()
       const student = site && (await auth?.student(c.req.raw, site.id))
@@ -168,7 +170,7 @@ export function learnAppRoutes(
       if (!course) return c.json(notFound('Курс не найден'), 404)
       return c.json(course, 200)
     })
-    .get('/courses/:slug/lessons/:id', validate('param', LearnLessonParams), async (c) => {
+    .get('/courses/:slug/lessons/:id', validate('param', LearnLessonParams), etag(), async (c) => {
       const { slug, id } = c.req.valid('param')
       const site = await sites.installationSite()
       const student = site && (await auth?.student(c.req.raw, site.id))
@@ -193,7 +195,7 @@ export function learnAppRoutes(
         200,
       )
     })
-    .get('/courses/:slug/placement', validate('param', LearnCourseParams), async (c) => {
+    .get('/courses/:slug/placement', validate('param', LearnCourseParams), etag(), async (c) => {
       const { slug } = c.req.valid('param')
       const site = await sites.installationSite()
       const questions = site && (await learn.publishedPlacement(site.id, slug))
