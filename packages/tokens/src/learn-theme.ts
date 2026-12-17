@@ -134,8 +134,13 @@ export function learnThemeCss(theme: Theme, selector = learnRoot) {
   const palette = theme.palette ?? (scheme === 'light' ? defaultThemePalette : undefined)
   const paletteRules: Record<string, string> = {}
   if (palette) {
-    const inkOn = (color: string) =>
-      contrastRatio(surface, color) > contrastRatio(text, color) ? surface : text
+    const inkOn = (color: string) => {
+      const ink = contrastRatio(surface, color) > contrastRatio(text, color) ? surface : text
+      if (contrastRatio(ink, color) >= 4.5) return ink
+      // Цвета темы не дотягивают до 4,5:1 (ярлык A2 в «Тёплой» — 4,24:1): белый или чёрный
+      const white = contrastRatio('#ffffff', color) > contrastRatio('#000000', color)
+      return white ? '#ffffff' : '#000000'
+    }
     const lightestSticker = palette.stickers.reduce((lightest, color) =>
       relativeLuminance(color) > relativeLuminance(lightest) ? color : lightest,
     )

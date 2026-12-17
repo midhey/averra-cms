@@ -23,7 +23,7 @@ test('после входа — сразу обзор сайта: выбират
   // Одна установка — один сайт: первый экран админки — обзор его, без списка и выбора сайта
   await expect(screen.heading).toHaveText(demoSite.name)
   // У каждого экрана свой заголовок вкладки: их различают история браузера и диктор
-  await expect(page).toHaveTitle(`${demoSite.name} — обзор — Averra CMS`)
+  await expect(page).toHaveTitle(`Обзор — ${demoSite.name} — Averra CMS`)
   await expect(page.getByRole('link', { name: 'Все сайты' })).toHaveCount(0)
   await expect(page.getByRole('button', { name: /выбрать другой сайт/ })).toHaveCount(0)
   await expect(page.getByRole('form', { name: 'Новый сайт' })).toHaveCount(0)
@@ -43,7 +43,7 @@ test('после входа — сразу обзор сайта: выбират
   const ed = editor(page)
   await expect(page).toHaveURL('/pages/index')
   await expect(ed.pageTitle).toHaveValue(demo.pageTitle)
-  await expect(page).toHaveTitle(`${demo.pageTitle} — редактор — Averra CMS`)
+  await expect(page).toHaveTitle(`${demo.pageTitle} — ${demoSite.name} — Averra CMS`)
 
   await page.reload()
   await expect(ed.pageTitle).toHaveValue(demo.pageTitle)

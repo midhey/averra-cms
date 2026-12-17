@@ -21,8 +21,8 @@ import { InlineAlert } from '../ui/InlineAlert'
 import { PageHeader } from '../ui/PageHeader'
 import { Screen } from '../ui/Screen'
 import { StatusPill } from '../ui/StatusPill'
-import { usePageTitle } from '../ui/use-page-title'
-import { useSiteId } from '../use-site'
+import { textLinkClassName } from '../ui/TextLink'
+import { useSiteId, useSitePageTitle } from '../use-site'
 import styles from './Authoring.module.scss'
 import { exerciseSetTitles, LearnStatus, LearnWriteError, LessonStatus } from './authoring-ui'
 import {
@@ -78,7 +78,7 @@ const columns: Column<CourseRow>[] = [
 ]
 
 export function CoursesScreen() {
-  usePageTitle('Курсы')
+  useSitePageTitle('Курсы')
   const siteId = useSiteId()
   const { data: site } = useSuspenseQuery(siteQuery(siteId))
   const { data: courses } = useSuspenseQuery(coursesQuery(siteId))
@@ -154,7 +154,7 @@ export function CourseScreen({ slug }: { slug: string }) {
     Number(stableJson(course.draft) !== stableJson(course.published)) +
       Number(course.placementHasChanges === true),
   )
-  usePageTitle(course.draft.title)
+  useSitePageTitle(course.draft.title)
 
   function toggleSelection(id: string) {
     setPicked((current) => {
@@ -514,7 +514,11 @@ function CourseSidebar({
         <p>
           Закрытые уроки отмечены замком в кабинете. Доступ из оглавления меняется при публикации.
         </p>
-        {studentsLink && <Link to="/students">Ученики</Link>}
+        {studentsLink && (
+          <Link to="/students" className={textLinkClassName({ variant: 'action' })}>
+            Ученики
+          </Link>
+        )}
       </section>
       <section className={styles.asideCard}>
         <h2>Состояния уроков</h2>

@@ -8,6 +8,7 @@ import { InlineAlert } from '../ui/InlineAlert'
 import { StatusPill } from '../ui/StatusPill'
 import styles from './History.module.scss'
 import { authorLabel, type HistoryRevision } from './history-format'
+import { RevisionList } from './RevisionList'
 
 export type { HistoryRevision }
 
@@ -63,28 +64,23 @@ export function History(props: HistoryProps) {
       )}
 
       {revisions && revisions.length > 0 && (
-        <ol className={styles.list}>
-          {revisions.map((revision, index) => (
-            <li key={revision.id}>
-              <button
-                type="button"
-                className={styles.item}
-                data-revision-id={revision.id}
-                aria-pressed={revision.id === selectedId}
-                onClick={() => onSelect(revision.id === selectedId ? null : revision)}
-              >
-                <span className={styles.version}>
-                  Версия {revision.version}
-                  {index === 0 && <StatusPill tone="success">сейчас на сайте</StatusPill>}
-                </span>
-                <span className={styles.meta}>
-                  {formatDateTime(revision.publishedAt)} · {authorLabel(revision.author)}
-                </span>
-                <span className={styles.title}>{revision.title}</span>
-              </button>
-            </li>
-          ))}
-        </ol>
+        <RevisionList
+          items={revisions.map((revision, index) => ({
+            id: revision.id,
+            version: revision.version,
+            meta: `${formatDateTime(revision.publishedAt)} · ${authorLabel(revision.author)}`,
+            title: revision.title,
+            badge: index === 0 && <StatusPill tone="success">сейчас на сайте</StatusPill>,
+          }))}
+          selectedId={selectedId}
+          onSelect={(revisionId) =>
+            onSelect(
+              revisionId === selectedId
+                ? null
+                : (revisions.find((revision) => revision.id === revisionId) ?? null),
+            )
+          }
+        />
       )}
 
       {selected && (

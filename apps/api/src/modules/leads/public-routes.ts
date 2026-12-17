@@ -9,6 +9,7 @@ import {
   leadValuesSchema,
   SUBMISSION_KEY_FIELD,
   SubmissionKey,
+  type Theme,
   Uuid,
 } from '@averra/schema'
 import { getIP } from 'better-auth/api'
@@ -22,6 +23,8 @@ import { errorForLog } from '../../log-error'
 import { type NotificationDeps, notifyDepsOf } from '../../notifications/deps'
 import { createRateLimiter } from '../../rate-limit'
 import type { MailDeps } from '../mail/routes'
+import { sitesRepo } from '../sites/repo'
+import { publishedTheme } from '../theme/read'
 import { leadAttribution } from './attribution'
 import { messagePage, PAGE_HEADERS } from './pages'
 import { leadsRepo, storedLeadBytes } from './repo'
@@ -186,9 +189,13 @@ export function formsRoutes({
     c: Context,
     status: ContentfulStatusCode,
     error: { code: string; title: string; message: string },
-    options: { problems?: { path: string; message: string }[]; back?: string } = {},
+    options: {
+      problems?: { path: string; message: string }[]
+      back?: string
+      theme?: Theme | undefined
+    } = {},
   ) {
-    const { problems = [], back } = options
+    const { problems = [], back, theme } = options
     if (wantsJson(c)) {
       return c.json(
         {
@@ -206,6 +213,7 @@ export function formsRoutes({
       message: error.message,
       problems: problems.map((problem) => problem.message),
       back,
+      theme,
     })
     return c.html(page, status, PAGE_HEADERS)
   }
@@ -215,15 +223,27 @@ export function formsRoutes({
    * якорем успеха. sent=<id формы> — адрес «спасибо» для целей аналитики без своего JS (Метрика:
    * «посещение страницы, URL содержит sent=»). Id блока — латиница, цифры, _ и - (BlockId)
    */
-  function success(c: Context, slug: string, blockId: string, successText: string) {
+  async function success(
+    c: Context,
+    form: { siteId: string; slug: string; blockId: string },
+    successText: string,
+  ) {
+    const { siteId, slug, blockId } = form
     if (wantsJson(c)) return c.json({ status: 'accepted' as const }, 200)
     const back = returnUrl(c.req.header('origin'), c.req.header('referer'), slug)
     if (back) return c.redirect(`${back}?sent=${blockId}#${sentAnchor(blockId)}`, 303)
+    const theme = await siteTheme(siteId)
     return c.html(
-      messagePage({ title: 'Заявка отправлена', message: successText }),
+      messagePage({ title: 'Заявка отправлена', message: successText, theme }),
       200,
       PAGE_HEADERS,
     )
+  }
+
+  /** Опубликованная тема сайта для страницы ответа: посетитель остаётся в оформлении сайта */
+  async function siteTheme(siteId: string) {
+    const site = await sitesRepo(db).find(siteId)
+    return site ? publishedTheme(site) : undefined
   }
 
   const notFound = (c: Context) =>
@@ -304,7 +324,7 @@ export function formsRoutes({
       // Ловушка заполнена — бот. Ответ как при успехе, но заявки и писем нет
       if ((raw[HONEYPOT_FIELD] ?? '').trim() !== '') {
         log(`Форма ${siteId}/${slug}/${blockId}: заполнена ловушка, заявка не сохранена`)
-        return success(c, slug, blockId, props.successText)
+        return success(c, params.data, props.successText)
       }
 
       const parsed = leadValuesSchema(props.fields).safeParse(raw)
@@ -316,6 +336,7 @@ export function formsRoutes({
           return { path, message: `${labels.get(path) ?? path} — ${issue.message}` }
         })
         const back = returnUrl(c.req.header('origin'), c.req.header('referer'), slug)
+        const theme = wantsJson(c) ? undefined : await siteTheme(siteId)
         return failure(
           c,
           400,
@@ -325,7 +346,7 @@ export function formsRoutes({
             message:
               'Поправьте поля формы и отправьте её снова. Кнопка «Назад» в браузере вернёт к форме с тем, что вы уже ввели',
           },
-          { problems, ...(back ? { back: `${back}#${blockId}` } : {}) },
+          { problems, theme, ...(back ? { back: `${back}#${blockId}` } : {}) },
         )
       }
 
@@ -376,7 +397,7 @@ export function formsRoutes({
       }
       mail.wake()
       notifications.wake()
-      return success(c, slug, blockId, props.successText)
+      return success(c, params.data, props.successText)
     },
   )
 }

@@ -4,8 +4,16 @@
 @use "@averra/ui/preset";
 @use "@averra/ui/themes/averra";
 @use "@averra/ui/themes/site";
+@use "@averra/ui/components";
 
 // Роли кабинета ученика — только в его предпросмотрах внутри админки (data-learn-theme)
 @use "@averra/ui/themes/learn";
 @use "fonts";
 
+// Мастер-вид ссылок админки — тот же миксин, что у кабинета и TextLink: цвет текста темы, тонкая
+// линия, под курсором акцент. Селектор `a`, а не `:where(a)`, как в кабинете: в сбросе preset уже
+// стоит `a { color: inherit }`, и нулевой вес ему проиграл бы. Любой класс компонента
+// (кнопка-ссылка, пункт меню, карточка) всё равно сильнее, а hover в миксине — через :where
+a {
+  @include components.link;
+}

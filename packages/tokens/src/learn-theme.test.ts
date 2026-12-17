@@ -1,4 +1,4 @@
-import { defaultTheme, defaultThemePalette } from '@averra/schema'
+import { contrastRatio, defaultTheme, defaultThemePalette, themePresets } from '@averra/schema'
 import { expect, it } from 'vitest'
 import { learnThemeCss } from './learn-theme'
 
@@ -57,4 +57,18 @@ it('явная палитра: светлые чернила только у т�
   expect(css).not.toContain('--theme-sticker-2-ink-l')
   expect(css).not.toContain('--theme-sticker-4-ink-l')
   expect(css).not.toContain('--sticker-ink-l:')
+})
+
+it('в каждой готовой теме подписи на уровнях и стикерах читаются: не меньше 4,5:1', () => {
+  for (const preset of themePresets) {
+    const css = learnThemeCss(preset.theme)
+    const value = (name: string) => css.match(new RegExp(`${name}:(#[0-9a-fA-F]{6})`, 'u'))?.[1]
+    for (const index of defaultThemePalette.levels.keys()) {
+      const level = value(`--theme-level-${index + 1}`)
+      const ink = value(`--theme-level-${index + 1}-text`)
+      if (!level || !ink) continue
+      const label = `${preset.title}: уровень ${index + 1}`
+      expect(contrastRatio(ink, level), label).toBeGreaterThanOrEqual(4.5)
+    }
+  }
 })

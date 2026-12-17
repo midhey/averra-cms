@@ -9,9 +9,13 @@ import {
 import { useQuery } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
 import { type FormEvent, useEffect, useRef, useState } from 'react'
+import { Button, buttonClassName } from '../ui/Button'
+import { Checkbox } from '../ui/Checkbox'
+import { cx } from '../ui/cx'
 import { FloatingInput } from '../ui/Field'
 import { Icon } from '../ui/Icon'
 import { Skeleton, SkeletonBar } from '../ui/Skeleton'
+import { TextLinkButton } from '../ui/TextLink'
 import { accountProblem, LearnRequestError, learnAccount, learnQueries } from './api'
 import styles from './learn.module.scss'
 import { LearnLink } from './navigation'
@@ -190,14 +194,13 @@ export function AuthPage({
             <p>Отправили 6 цифр на</p>
             <div className={styles.authAddress}>
               <strong>{step.email}</strong>
-              <button
-                type="button"
-                className={styles.linkButton}
+              <TextLinkButton
+                variant="action"
                 onClick={changeEmail}
                 aria-disabled={busy || undefined}
               >
                 Изменить почту
-              </button>
+              </TextLinkButton>
             </div>
           </>
         )}
@@ -207,11 +210,17 @@ export function AuthPage({
       </header>
       {studentId ? (
         returnPath ? (
-          <a className={styles.primary} href={returnPath}>
+          <a
+            className={cx(buttonClassName({ variant: 'primary' }), styles.fitAction)}
+            href={returnPath}
+          >
             Продолжить
           </a>
         ) : (
-          <LearnLink className={styles.primary} to="/profile">
+          <LearnLink
+            className={cx(buttonClassName({ variant: 'primary' }), styles.fitAction)}
+            to="/profile"
+          >
             Открыть аккаунт
           </LearnLink>
         )
@@ -274,24 +283,24 @@ export function AuthPage({
                 error={errorAt('name')}
                 onInput={() => setIssue(undefined)}
               />
-              <label className={styles.authConsent}>
-                <input
-                  type="checkbox"
-                  name="consent"
-                  required
-                  disabled={busy}
-                  aria-invalid={errorAt('consent') ? true : undefined}
-                  aria-describedby={errorAt('consent') ? 'learn-consent-error' : undefined}
-                  onChange={() => setIssue(undefined)}
-                />
-                <span>
-                  {consentStart}
-                  <a href={step.registration.policyUrl} target="_blank" rel="noreferrer">
-                    {consentLink}
-                  </a>
-                  {consentEnd}
-                </span>
-              </label>
+              <Checkbox
+                className={styles.authConsent}
+                name="consent"
+                required
+                disabled={busy}
+                aria-invalid={errorAt('consent') ? true : undefined}
+                aria-describedby={errorAt('consent') ? 'learn-consent-error' : undefined}
+                onChange={() => setIssue(undefined)}
+                label={
+                  <>
+                    {consentStart}
+                    <a href={step.registration.policyUrl} target="_blank" rel="noreferrer">
+                      {consentLink}
+                    </a>
+                    {consentEnd}
+                  </>
+                }
+              />
               {errorAt('consent') && (
                 <p id="learn-consent-error" className={styles.authError} role="alert">
                   {errorAt('consent')}
@@ -304,26 +313,19 @@ export function AuthPage({
               {errorAt('form')}
             </p>
           )}
-          {/* Не disabled: выключенная кнопка во время запроса потеряла бы фокус. Повторную отправку
-              останавливает проверка busy в submit */}
-          <button
-            type="submit"
-            className={styles.primary}
-            aria-disabled={busy || undefined}
-            aria-busy={busy || undefined}
-          >
+          {/* loading, а не disabled: выключенная кнопка во время запроса потеряла бы фокус */}
+          <Button type="submit" variant="primary" size="large" block loading={busy}>
             {step.kind === 'email'
               ? 'Получить код'
               : step.kind === 'code'
                 ? 'Войти'
                 : 'Создать кабинет'}
-          </button>
+          </Button>
           {step.kind === 'code' && (
             <div className={styles.authHint}>
               <p>Письма нет? Проверьте «Спам».</p>
-              <button
-                type="button"
-                className={styles.linkButton}
+              <TextLinkButton
+                variant="action"
                 aria-disabled={busy || resendIn > 0 || undefined}
                 aria-busy={busy || undefined}
                 onClick={() => {
@@ -332,7 +334,7 @@ export function AuthPage({
                 aria-describedby={resendIn > 0 ? 'learn-resend-time' : undefined}
               >
                 Отправить код ещё раз
-              </button>
+              </TextLinkButton>
               {resendIn > 0 && (
                 <p id="learn-resend-time">
                   Можно через <strong>{timeLabel(resendIn)}</strong>

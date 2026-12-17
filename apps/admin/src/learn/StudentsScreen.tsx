@@ -16,13 +16,13 @@ import { EmptyState } from '../ui/EmptyState'
 import { TextInput } from '../ui/Field'
 import { InlineAlert } from '../ui/InlineAlert'
 import { PageHeader } from '../ui/PageHeader'
+import { ProgressBar } from '../ui/ProgressBar'
 import { Screen, splitLayoutClassName } from '../ui/Screen'
 import { SegmentedControl } from '../ui/SegmentedControl'
 import { SkeletonLines } from '../ui/Skeleton'
 import { StatusPill } from '../ui/StatusPill'
 import { NARROW_SCREEN, useMediaQuery } from '../ui/use-media-query'
-import { usePageTitle } from '../ui/use-page-title'
-import { useSiteId } from '../use-site'
+import { useSiteId, useSitePageTitle } from '../use-site'
 import { lessonsCount } from './course-outline'
 import { InviteStudentDialog } from './InviteStudentDialog'
 import { StudentCard, studentAccessTitle, studentDate } from './StudentCard'
@@ -64,8 +64,9 @@ function columnsFor(
         ) : (
           <>
             <div className={styles.progressLine}>
-              <progress
+              <ProgressBar
                 className={styles.progressMeter}
+                tone="action"
                 aria-label="Доля пройденных уроков"
                 value={progress.passed}
                 max={Math.max(progress.total, 1)}
@@ -135,7 +136,7 @@ export function StudentsScreen({ studentId, search }: Props = {}) {
     !total &&
     !deferred.q &&
     (!deferred.filter || deferred.filter === 'all')
-  usePageTitle('Ученики')
+  useSitePageTitle('Ученики')
   const inviteButton = (
     <Button
       variant="primary"

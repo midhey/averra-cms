@@ -15,6 +15,7 @@ import { FolderCard } from '../ui/FolderCard'
 import { HandNote } from '../ui/HandNote'
 import { Icon } from '../ui/Icon'
 import { PaperSheet } from '../ui/PaperSheet'
+import { ProgressBar } from '../ui/ProgressBar'
 import { Skeleton, SkeletonBar } from '../ui/Skeleton'
 import { Stamp } from '../ui/Stamp'
 import { Tape } from '../ui/Tape'
@@ -353,7 +354,12 @@ function AchievementMeter({ achievement }: { achievement: EvaluatedAchievement }
   const { done, total } = achievementProgress(achievement)
   return (
     <div className={styles.meter}>
-      <progress value={done} max={total} aria-label={`Выполнено: ${achievement.title}`} />
+      <ProgressBar
+        className={styles.meterBar}
+        value={done}
+        max={total}
+        aria-label={`Выполнено: ${achievement.title}`}
+      />
       <span>
         {done} / {total}
       </span>

@@ -7,7 +7,9 @@ import { cx } from '../ui/cx'
 import { HandNote } from '../ui/HandNote'
 import { Icon } from '../ui/Icon'
 import { PaperSheet } from '../ui/PaperSheet'
+import { ProgressBar } from '../ui/ProgressBar'
 import { Stamp } from '../ui/Stamp'
+import { Switch } from '../ui/Switch'
 import { Tape } from '../ui/Tape'
 import { useCabinetAchievements } from './api'
 import cabinet from './cabinet.module.scss'
@@ -59,16 +61,19 @@ export function VocabReview({
             <strong>
               Карточка {index + 1} из {order.length}
             </strong>
-            <progress value={index} max={order.length} aria-label="Пройдено карточек" />
-          </div>
-          <label className={styles.reverse}>
-            <input
-              type="checkbox"
-              checked={reverse}
-              onChange={(event) => setReverse(event.target.checked)}
+            <ProgressBar
+              tone="level"
+              value={index}
+              max={order.length}
+              aria-label="Пройдено карточек"
             />
-            Сначала перевод
-          </label>
+          </div>
+          <Switch
+            className={styles.reverse}
+            label="Сначала перевод"
+            checked={reverse}
+            onChange={(event) => setReverse(event.target.checked)}
+          />
         </div>
       </header>
       <div className={cx(cabinet.container, styles.reviewBody)}>

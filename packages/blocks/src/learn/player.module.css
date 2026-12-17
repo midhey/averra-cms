@@ -129,6 +129,7 @@ button.practiceNext {
   &[open] > summary::before {
     transform: rotate(45deg);
   }
+
   & > summary:focus-visible {
     outline-offset: -0.2rem;
   }
@@ -711,6 +712,7 @@ button.practiceNext {
     .practice > .exercise:not([data-current]) {
       display: none;
     }
+
     .practice[data-current] > .exercise[data-current] {
       display: grid;
     }
@@ -855,6 +857,7 @@ button.practiceNext {
   .player[data-learn-practice] .notebookToc {
     display: none;
   }
+
   .choices {
     display: grid;
   }
@@ -1035,8 +1038,7 @@ button.practiceNext {
   }
 
   button.check {
-    justify-self: start;
-    align-self: start;
+    place-self: start start;
     inline-size: fit-content;
     min-block-size: 2.875rem;
     padding-inline: 1.375rem;

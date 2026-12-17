@@ -322,6 +322,7 @@ label.option {
   border-radius: 1rem;
   background: var(--color-background);
   cursor: pointer;
+  /* stylelint-disable-next-line property-no-vendor-prefix -- Safari до 15.4 знает только -webkit- */
   -webkit-appearance: none;
   appearance: none;
 }

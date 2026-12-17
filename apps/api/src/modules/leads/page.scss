@@ -1,0 +1,50 @@
+// Страница ответа на форму без JavaScript (pages.ts). Собирается в строку TS (page-css.ts)
+// командой `pnpm --filter @averra/ui build:learn-css`, как CSS справочника: так её проверяют
+// stylelint и правила токенов. Только переменные темы (themeToCss), ни одного своего цвета.
+// Ссылка — цветом текста с подчёркиванием, как ссылки блоков сайта, а не браузерным синим
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  color: var(--color-text);
+  background: var(--color-background);
+  font: 1rem/1.55 var(--font-body);
+}
+
+main {
+  width: min(36rem, 100% - 2rem);
+  margin: clamp(1rem, 8vw, 3rem) auto;
+  padding: 1.5rem;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  background: var(--color-surface);
+  overflow-wrap: anywhere;
+}
+
+h1 {
+  margin: 0 0 1rem;
+  font: var(--font-heading-weight) 1.5rem/1.2 var(--font-heading);
+}
+
+p,
+ul {
+  margin: 0 0 1rem;
+}
+
+a {
+  color: var(--color-text);
+  text-decoration-thickness: 1px;
+  text-underline-offset: 0.2em;
+}
+
+a:hover {
+  text-decoration-thickness: 2px;
+}
+
+a:focus-visible {
+  outline: 2px solid var(--color-focus);
+  outline-offset: 3px;
+}

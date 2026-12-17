@@ -1,3 +1,4 @@
+import { readFile } from 'node:fs/promises'
 import { relative, resolve } from 'node:path'
 import { compile, compileString } from 'sass'
 import { describe, expect, it } from 'vitest'
@@ -29,6 +30,19 @@ describe('стили на Sass', () => {
       }
     }
     expect(failures).toEqual([])
+  })
+
+  // dev/styles.md: модуль админки берёт размеры и миксины из кита через ui.*. Без @use он
+  // тянется к сырым px и своим медиазапросам, а линтер видит только следствие
+  it('каждый .module.scss админки начинается с @use "@averra/ui" as ui;', async () => {
+    const modules = (await findStyleFiles(adminSrc)).filter((file) => file.endsWith('.module.scss'))
+    const missing: string[] = []
+    for (const file of modules) {
+      const source = await readFile(file, 'utf8')
+      if (!source.startsWith('@use "@averra/ui" as ui;')) missing.push(relative(repoRoot, file))
+    }
+    expect(modules.length).toBeGreaterThan(0)
+    expect(missing).toEqual([])
   })
 
   it('Sass API не выводит CSS, а preset и тема выводят', () => {

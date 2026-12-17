@@ -40,7 +40,7 @@ function SitePages({ siteId }: { siteId: string }) {
   const headingRef = useRef<HTMLHeadingElement>(null)
   const [notice, setNotice] = useState<Notice>()
   const [search, setSearch] = useState('')
-  usePageTitle(site.name, 'страницы')
+  usePageTitle('Страницы', site.name)
   // Создавать и удалять страницы сейчас могут все роли (auth/access.ts); проверка остаётся на
   // случай, если таблицу сузят: решает API, экран только не предлагает лишнего
   const managePages = canManagePages(site.access)

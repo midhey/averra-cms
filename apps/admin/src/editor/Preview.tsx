@@ -69,6 +69,40 @@ export function DeviceSwitch({
   )
 }
 
+/**
+ * Ширина «Компьютера» в редакторе: с 1024 px у сайта включаются десктопные стили. Колонка уже —
+ * кадр этой ширины уменьшается целиком, шире — кадр занимает её всю в масштабе 1:1
+ */
+export const FLUID_DESKTOP_WIDTH = 1024
+
+/** fit — кадр «Компьютера» по ширине колонки, actual — 100 % с горизонтальной прокруткой */
+export type DesktopZoom = 'fit' | 'actual'
+
+/**
+ * Масштаб «Компьютера»: целиком по ширине колонки или в натуральную величину, когда нужно
+ * прочитать мелкий текст. Только для «Компьютера» — телефон и планшет всегда вписаны в колонку
+ */
+export function DesktopZoomSwitch({
+  value,
+  onChange,
+}: {
+  value: DesktopZoom
+  onChange: (zoom: DesktopZoom) => void
+}) {
+  return (
+    <SegmentedControl
+      legend="Масштаб предпросмотра"
+      hideLegend
+      options={[
+        { value: 'fit', label: 'По ширине' },
+        { value: 'actual', label: '100 %' },
+      ]}
+      value={value}
+      onChange={onChange}
+    />
+  )
+}
+
 const EMPTY_DOCUMENT = '<!doctype html><html lang="ru"><head></head><body></body></html>'
 
 export function PreviewSkeleton({
@@ -111,8 +145,12 @@ type PreviewProps = {
   /** Картинки сайта: блоки берут из справочника адреса вариантов, как на опубликованном сайте */
   media: MediaMap
   device: Device
-  /** «Компьютер» занимает доступную ширину в масштабе 1:1 */
+  /**
+   * «Компьютер» занимает всю ширину колонки, но не уже FLUID_DESKTOP_WIDTH: в узкой колонке кадр
+   * уменьшен (desktopZoom fit) или показан 1:1 с горизонтальной прокруткой (actual)
+   */
   fluidDesktop?: boolean
+  desktopZoom?: DesktopZoom | undefined
   /** Что показано, если не черновик: например, версия из истории */
   note?: ReactNode
   /** Выбранный блок черновика: он подсвечен рамкой */
@@ -159,10 +197,13 @@ export function Preview(props: PreviewProps) {
     props
   const [frameDocument, setFrameDocument] = useState<Document | null>(null)
   const stageRef = useRef<HTMLDivElement>(null)
-  const [deviceScale, setScale] = useState(1)
-  const width = DEVICE_WIDTHS[device]
-  const fluid = props.fluidDesktop && device === 'desktop'
-  const scale = fluid ? 1 : deviceScale
+  // Ширина колонки без полей; null — ещё не измерили, кадр пока в масштабе 1:1
+  const [available, setAvailable] = useState<number | null>(null)
+  const fluid = props.fluidDesktop === true && device === 'desktop'
+  // 100 % — прежний вид: кадр 1:1 и горизонтальная прокрутка, мерить колонку незачем
+  const actual = fluid && props.desktopZoom === 'actual'
+  const width = fluid ? Math.max(FLUID_DESKTOP_WIDTH, available ?? 0) : DEVICE_WIDTHS[device]
+  const scale = actual || available === null ? 1 : Math.min(1, available / width)
   const selectionStyle = useMemo(() => frameDocument?.createElement('style'), [frameDocument])
   // CSS своих блоков страницы — отдельным тегом после темы, как в <head> сайта: меняется вместе с
   // содержимым, а не с темой
@@ -190,13 +231,13 @@ export function Preview(props: PreviewProps) {
   }, [customStyle, customCss])
   const blockIds = useMemo(() => new Set(content.blocks.map((block) => block.id)), [content])
 
-  // Фиксированные рамки устройств уменьшаются целиком, если колонка уже выбранной рамки
+  // Рамка уменьшается целиком, если колонка уже выбранной рамки (и «Компьютера» в 1024 px)
   useLayoutEffect(() => {
     const stage = stageRef.current
-    if (fluid || !stage) return
+    if (actual || !stage) return
     // Скрытая вкладка (узкий экран) шириной 0: масштаб не трогаем, пока её не покажут
-    const fit = (available: number) => {
-      if (available > 0) setScale(Math.min(1, available / width))
+    const fit = (next: number) => {
+      if (next > 0) setAvailable(next)
     }
     // Первый замер делаем сами: ResizeObserver присылает размеры только на кадре отрисовки,
     // а в фоновой вкладке кадров нет
@@ -211,7 +252,7 @@ export function Preview(props: PreviewProps) {
     })
     observer.observe(stage)
     return () => observer.disconnect()
-  }, [fluid, width])
+  }, [actual])
 
   // Стили в iframe: CSS блоков из админки (без её глобального слоя), базовые стили лендинга,
   // шрифты и тема сайта и подсветка выбранного блока. Vite подменяет стили при правках, поэтому
@@ -298,15 +339,22 @@ export function Preview(props: PreviewProps) {
       <div className={styles.note} aria-live="polite">
         {note && <InlineAlert tone="info">{note}</InlineAlert>}
       </div>
-      <div ref={stageRef} className={cx(styles.stage, fluid && styles.fluid)}>
-        <div className={styles.frameBox} style={fluid ? undefined : { width: width * scale }}>
+      <div ref={stageRef} className={cx(styles.stage, actual && styles.fluid)}>
+        <div className={styles.frameBox} style={actual ? undefined : { width: width * scale }}>
           <iframe
             title={props.title ?? 'Предпросмотр страницы'}
             className={styles.frame}
             srcDoc={EMPTY_DOCUMENT}
             sandbox="allow-same-origin"
+            // Без уменьшения transform не ставим: scale(1) — лишний слой и «не none» для проверок
             style={
-              fluid ? undefined : { width, height: `${100 / scale}%`, transform: `scale(${scale})` }
+              actual
+                ? undefined
+                : {
+                    width,
+                    height: `${100 / scale}%`,
+                    transform: scale < 1 ? `scale(${scale})` : undefined,
+                  }
             }
             onLoad={(event) => setFrameDocument(event.currentTarget.contentDocument)}
           />

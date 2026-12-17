@@ -51,7 +51,7 @@ function Overview({ siteId }: { siteId: string }) {
   const { otherSites } = useCurrentSite()
   const queryClient = useQueryClient()
   const [search, setSearch] = useState('')
-  usePageTitle(site.name, 'обзор')
+  usePageTitle('Обзор', site.name)
 
   const changed = pagesWithChanges(pages)
   const lastPublished = pages

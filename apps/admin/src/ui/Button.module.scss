@@ -23,6 +23,14 @@
   border-color: var(--color-primary-text);
 }
 
+// Вторичная на тёмной карточке рядом с inverse: прозрачная, рамка и текст — цвет текста подложки,
+// поэтому кнопке не нужно знать цвета карточки
+.outline {
+  color: inherit;
+  background: transparent;
+  border-color: currentcolor;
+}
+
 // Рамка вторичной кнопки — роль «граница органа управления», не меньше 3:1 к фону
 .secondary {
   @include components.button-secondary;
@@ -53,6 +61,10 @@
 // Работает так же, как настоящие :hover и :focus-visible
 .inverse:is(:hover, [data-demo-state="hover"]):not(:disabled, [aria-disabled="true"]) {
   background: color-mix(in srgb, var(--color-primary-text) 86%, var(--color-primary));
+}
+
+.outline:is(:hover, [data-demo-state="hover"]):not(:disabled, [aria-disabled="true"]) {
+  background: color-mix(in srgb, currentcolor 12%, transparent);
 }
 
 .highlight:is(:hover, [data-demo-state="hover"]):not(:disabled, [aria-disabled="true"]) {
@@ -105,6 +117,20 @@
   min-height: var(--size-control-large);
   padding-inline: ui.rem(24);
   font-size: var(--font-size-lead);
+}
+
+.xl {
+  min-height: ui.rem(54);
+  padding-inline: ui.rem(24);
+  font-size: ui.rem(17);
+  font-weight: 800;
+}
+
+// Во всю ширину: длинная подпись переносится по центру, а не уходит за край карточки
+.block {
+  width: 100%;
+  white-space: normal;
+  text-align: center;
 }
 
 .small {
@@ -170,4 +196,9 @@
 
 .iconOnly.large {
   min-width: var(--size-control-large);
+}
+
+.iconOnly.xl {
+  min-width: ui.rem(54);
+  padding-inline: 0;
 }

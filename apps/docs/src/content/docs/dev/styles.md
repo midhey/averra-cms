@@ -89,7 +89,8 @@ sidebar:
   `.css` в админке.
 - Размеры — `ui.rem()`; медиазапросы — `ui.breakpoint()` (от ширины) и `ui.breakpoint-down()`
   (уже неё), без сырых `@media` по ширине; кольцо фокуса — `ui.focus-ring`; анимации — с
-  `ui.reduced-motion`.
+  `ui.reduced-motion`. Сырой `px` stylelint пропускает только у толщины линий: `border*`,
+  `box-shadow`, `outline*`, `text-decoration-thickness`.
 - Боковая панель рядом с длинным содержимым (карточка ученика или заявки, справка курса, состав и
   поля урока, предпросмотр баннера cookie) — `@include ui.sticky-aside($from)`: с ширины `$from`
   она прижата к верху окна при прокрутке, а если выше окна — прокручивается сама. `$from` —
@@ -119,7 +120,8 @@ sidebar:
 `FolderCard`, `CardStack`, `LevelTag`, `LevelRoad`, `SegmentedProgress`, `BurgerMenu`, `LogoText` —
 ниже, в «Кабинет ученика»), `Field` (`TextInput`, `TextArea`, `Select`), `LongTextField`,
 `Checkbox`, `Switch`, `SegmentedControl`, `Tabs`, `StatusPill`, `Card`, `DataTable`, `EmptyState`,
-`InlineAlert`, `Dialog`, `AppShell`, `PageHeader`, `Screen`, `Section`, `SortableList`. Оболочка
+`InlineAlert`, `ProgressBar`, `Dialog`, `AppShell`, `PageHeader`, `Screen`, `Section`,
+`SortableList`. Оболочка
 экранов — `src/shell`.
 
 - Настоящие `button`/`a`/`input` с `label`; кнопка по умолчанию `type="button"`; кнопка-иконка —
@@ -175,9 +177,19 @@ sidebar:
 
 ### Проверки в `pnpm check`
 
-- stylelint по `*.scss` (конфиг кита, `stylelint.config.mjs`);
+- stylelint по `*.scss` и CSS блоков `packages/blocks/**/*.css` (конфиг кита,
+  `stylelint.config.mjs`). Сверх набора кита:
+  - цвет — только ролью: HEX, именованные цвета и функции `rgb()`/`hsl()`/`oklch()`/`color()` —
+    только в `packages/ui/src/foundation/tokens` и `packages/ui/src/themes`; `color-mix()` с ролями
+    можно;
+  - `var(--palette-*)` и примитивы `--radius-small|medium|round`, `--shadow-small|surface`,
+    `--type-N` — тоже только там;
+  - в админке — сырой `px` только у толщины линий и медиазапросы по ширине только миксинами;
+  - законное исключение (запасной цвет, префикс для старого Safari) — строкой
+    `stylelint-disable-next-line <правило> -- причина`;
 - граница токенов — `packages/ui/src/check-tokens.test.ts`, по всем стилям без исключений;
-- каждый `.scss` компилируется, каждая `var(--…)` объявлена — `styles.test.ts`;
+- каждый `.scss` компилируется, каждая `var(--…)` объявлена, каждый `.module.scss` админки
+  начинается с `@use "@averra/ui" as ui;` — `styles.test.ts`;
 - контраст темы — `theme.test.ts`: текст 4,5:1 (в том числе выключенный), граница полей, кнопок и
   кольцо фокуса 3:1, наведение заметно. Поменяли цвет — тест скажет, если стало нечитаемо.
 
@@ -237,8 +249,16 @@ sidebar:
   `data-site-scale` на свой блок, на нём `learnThemeCss` объявляет `themeScales`.
 - **Справочник** получает тот же CSS строкой: `packages/ui/src/learn-server.scss` собирается в
   `apps/api/src/modules/learn/reference-kit-css.ts` командой
-  `pnpm --filter @averra/ui build:learn-css`. Руками файл не правят — тест `@averra/ui` сверяет строку
-  с исходником.
+  `pnpm --filter @averra/ui build:learn-css`. Раскладка его страниц (шапка, картотека, статья,
+  подвал) — `packages/ui/src/_learn-reference.scss`, она подключается последней и уточняет
+  мастер-компоненты. Руками собранный файл не правят — тест `@averra/ui` сверяет строку с
+  исходником. CSS строкой прямо в `.ts` не пишем: его не видят ни stylelint, ни проверка токенов.
+- **Порядок CSS кабинета.** Порядок, в котором Vite склеивает CSS модулей, — это порядок импортов,
+  а его переставляет сортировка Biome. Поэтому общий вид элементов в оболочке (`learn.module.scss`:
+  отступы и размеры заголовков, вид голого `input`) написан под `:where(.shell)` с нулевым весом:
+  любой класс компонента (`.eyebrow`, `TextInput`) сильнее при любом порядке. Своё правило «для
+  всех элементов кабинета» пишите так же; правило, которое должно выиграть у глобального слоя кита
+  (`:focus-visible`), — с весом элемента, а не класса (пример — фокус поля в оболочке).
 
 ### Мастер-компоненты
 
@@ -249,8 +269,10 @@ sidebar:
 
 | Компонент | Пропсы | Разметка (контракт миксина, общий с серверным HTML) |
 |---|---|---|
-| `Button`, `buttonClassName` | `variant`: `primary`, `secondary` (обводка), `quiet`, `inverse` (светлая на тёмной подложке), `danger`; `size`: `small`, `medium`, `large`; `loading`, `icon` | — |
+| `Button`, `buttonClassName` | `variant`: `primary`, `secondary` (обводка), `quiet`, `inverse` (светлая на тёмной подложке), `outline` (прозрачная рядом с `inverse`), `highlight`, `danger`; `size`: `small`, `medium`, `large`, `xl` (первый экран кабинета, 17 px); `block` (во всю ширину), `loading`, `icon` | — |
 | `TextLink`, `textLinkClassName` | `variant`: `plain` (цвет текста, тонкая линия), `action` (жирная, линия `--color-link-line`) | `class="text-link"` |
+| `TextLinkButton` | кнопка в виде ссылки («Изменить почту»): `variant` как у `TextLink`, `danger` | — |
+| `ProgressBar` | `value`, `max`, `tone`: `primary`, `action`, `level`, `inverse`; `size`: `medium`, `thin`; подпись — `aria-label` | `progress` |
 | `Breadcrumbs` | `items: { label, link? }[]` (ссылка — render-функция с `title` и `children`), `label`, `current` | `nav.crumbs > ol > li > a/span[aria-current]` |
 | `Disclosure` | `summary`, `variant`: `quiet`, `card`, `toc`; `open`, `onToggle` | `details.disclosure[data-variant] > summary + div` |
 | `FilterChips` | `label`, `options: { value, label, count? }[]`, `value`, `onChange` | — |
@@ -324,7 +346,13 @@ sidebar:
 ## Сайт: блоки и тема
 
 - Блоки — `packages/blocks`, стили на **CSS Modules** и **переменных темы**: `var(--color-accent)`,
-  `var(--color-text)`, `var(--space-4)`, `var(--text-sm)`. Конкретных цветов и шрифтов в блоках нет.
+  `var(--color-text)`, `var(--space-4)`, `var(--text-sm)`. Конкретных цветов и шрифтов в блоках нет:
+  CSS блоков проверяет stylelint с теми же правилами цвета, что у админки. Запись медиазапросов
+  диапазоном (`width >= …`) stylelint в блоках не требует: на сайт клиента заходят и со старых
+  iPhone, а в Safari до 16.4 такой запрос не срабатывает.
+- Серверные страницы API на теме сайта (ответ на форму без JavaScript) — тоже `.scss`:
+  `apps/api/src/modules/leads/page.scss` собирается в `page-css.ts` той же командой
+  `pnpm --filter @averra/ui build:learn-css`.
 - Шкалы отступов и размеров текста (`--space-*`, `--text-*`, `--container`) общие для всех сайтов:
   тема их не меняет, так сохраняется ритм.
 

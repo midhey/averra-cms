@@ -20,8 +20,7 @@ import { PageHeader } from '../ui/PageHeader'
 import { FormActions, Screen } from '../ui/Screen'
 import { StatusPill } from '../ui/StatusPill'
 import { NARROW_SCREEN, useMediaQuery } from '../ui/use-media-query'
-import { usePageTitle } from '../ui/use-page-title'
-import { useSiteId } from '../use-site'
+import { useSiteId, useSitePageTitle } from '../use-site'
 import styles from './Authoring.module.scss'
 import { LearnStatus, LearnWriteError, useLearnUnsaved } from './authoring-ui'
 import { courseApi, courseQuery, placementQuery, useLearnWrite } from './learn-api'
@@ -48,7 +47,7 @@ function matches(question: Question, { query, skill, level, topic }: Filters) {
 }
 
 export function PlacementScreen({ slug }: { slug: string }) {
-  usePageTitle('Тест уровня')
+  useSitePageTitle('Тест уровня')
   const siteId = useSiteId()
   const { data: site } = useSuspenseQuery(siteQuery(siteId))
   const { data: course } = useSuspenseQuery(courseQuery(siteId, slug))

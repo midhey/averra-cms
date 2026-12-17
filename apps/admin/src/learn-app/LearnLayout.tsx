@@ -11,6 +11,7 @@ import { useEffect, useLayoutEffect } from 'react'
 import { learnThemeCss } from '../theme/learn-theme'
 import { Button } from '../ui/Button'
 import { Icon } from '../ui/Icon'
+import { InlineAlert } from '../ui/InlineAlert'
 import { TextLink } from '../ui/TextLink'
 import { LearnVersionError, learnQueries } from './api'
 import { dayKey } from './dates'
@@ -149,18 +150,21 @@ export function LearnLayout() {
         tabIndex={-1}
       >
         {(error instanceof LearnVersionError || incompatible) && <CabinetUpdate />}
-        {/* Области статуса стоят на странице всегда, пустыми и скрытыми: часть дикторов не
-            читает живую область, которая появилась в документе сразу вместе с текстом */}
-        <p role="status" className={volatile ? styles.notice : 'visually-hidden'}>
-          {volatile && volatileNote}
-        </p>
-        <p role="status" className={studentId && pending > 0 ? styles.notice : 'visually-hidden'}>
-          {studentId && pending > 0
-            ? unavailable
-              ? 'Синхронизация пока недоступна. Изменения сохранены в браузере.'
-              : 'Есть изменения для синхронизации.'
-            : null}
-        </p>
+        {/* Области статуса стоят на странице всегда, пустыми: часть дикторов не читает живую
+            область, которая появилась в документе сразу вместе с текстом. Внутри — обычная
+            плашка без своей роли */}
+        <div role="status">
+          {volatile && <InlineAlert tone="info">{volatileNote}</InlineAlert>}
+        </div>
+        <div role="status">
+          {studentId && pending > 0 && (
+            <InlineAlert tone={unavailable ? 'warning' : 'info'}>
+              {unavailable
+                ? 'Синхронизация пока недоступна. Изменения сохранены в браузере.'
+                : 'Есть изменения для синхронизации.'}
+            </InlineAlert>
+          )}
+        </div>
         {importPrompt && (
           <section className={styles.notice} aria-labelledby="learn-import-prompt">
             <h2 id="learn-import-prompt">Перенести прогресс из браузера?</h2>

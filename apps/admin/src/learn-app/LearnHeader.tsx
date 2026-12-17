@@ -1,4 +1,10 @@
-import type { LearnCabinetTheme } from '@averra/schema'
+import {
+  type LearnCabinetNavItem,
+  type LearnCabinetTheme,
+  learnCabinetNav,
+  learnCabinetNavLabel,
+  learnSiteLinkLabel,
+} from '@averra/schema'
 import { useMatchRoute } from '@tanstack/react-router'
 import { useState } from 'react'
 import { Avatar } from '../ui/Avatar'
@@ -53,6 +59,9 @@ export function LearnBrand({
   )
 }
 
+/** Разделы, которые ведут внутрь кабинета (справочник — отдельная серверная страница) */
+type CabinetPath = Exclude<LearnCabinetNavItem, { section: 'reference' }>['path']
+
 type LearnHeaderProps = {
   site?: LearnCabinetTheme | undefined
   loading: boolean
@@ -74,36 +83,28 @@ export function LearnHeader({
   const match = useMatchRoute<LearnRouter>()
   const catalog = match({ to: '/courses' })
   const course = match({ to: '/courses/$slug', fuzzy: true })
-  const sections: {
-    to: '/' | '/courses' | '/vocab' | '/progress'
-    label: string
-    current: BurgerLinkProps['aria-current']
-  }[] = [
-    { to: '/', label: 'Главная', current: match({ to: '/' }) ? 'page' : undefined },
-    { to: '/courses', label: 'Курсы', current: catalog ? 'page' : course ? 'location' : undefined },
-  ]
-  if (hasVocabulary)
-    sections.push({
-      to: '/vocab',
-      label: 'Словарь',
-      current: match({ to: '/vocab' }) ? 'page' : undefined,
-    })
-  sections.push({
-    to: '/progress',
-    label: 'Прогресс',
-    current: match({ to: '/progress' }) ? 'page' : undefined,
-  })
-  const navLabel = 'Кабинет ученика'
-  const menuItems: BurgerItem[] = sections.map(({ to, label, current }) => ({
-    label,
-    current,
-    link: (props) => <LearnLink to={to} activeOptions={{ exact: true }} {...props} />,
-  }))
-  if (reference) menuItems.push({ label: 'Справочник', href: reference })
+  // Пункты, порядок и подписи — общие со справочником (@averra/schema, learnCabinetNav)
+  const sections = learnCabinetNav({ vocabulary: hasVocabulary, reference: Boolean(reference) })
+  const current: Record<CabinetPath, BurgerLinkProps['aria-current']> = {
+    '/': match({ to: '/' }) ? 'page' : undefined,
+    '/courses': catalog ? 'page' : course ? 'location' : undefined,
+    '/vocab': match({ to: '/vocab' }) ? 'page' : undefined,
+    '/progress': match({ to: '/progress' }) ? 'page' : undefined,
+  }
+  const navLabel = learnCabinetNavLabel
+  const menuItems: BurgerItem[] = sections.map((item) =>
+    item.section === 'reference'
+      ? { label: item.label, href: reference ?? item.path }
+      : {
+          label: item.label,
+          current: current[item.path],
+          link: (props) => <LearnLink to={item.path} activeOptions={{ exact: true }} {...props} />,
+        },
+  )
   const siteUrl = site?.siteUrl
   if (siteUrl)
     menuItems.push({
-      label: 'На сайт',
+      label: learnSiteLinkLabel,
       link: ({ children, ...props }) => (
         <a href={siteUrl} {...props}>
           {/* Стрелка сразу за подписью, как на макете меню */}
@@ -175,24 +176,26 @@ export function LearnHeader({
           {!authPage && (
             <>
               <nav className={styles.nav} aria-label={navLabel}>
-                {sections.map(({ to, label, current }) => (
-                  <LearnLink
-                    key={to}
-                    to={to}
-                    activeOptions={{ exact: true }}
-                    aria-current={current}
-                    className={buttonClassName({ variant: 'quiet', size: 'small' })}
-                  >
-                    {label}
-                  </LearnLink>
-                ))}
-                {reference && (
-                  <a
-                    href={reference}
-                    className={buttonClassName({ variant: 'quiet', size: 'small' })}
-                  >
-                    Справочник
-                  </a>
+                {sections.map((item) =>
+                  item.section === 'reference' ? (
+                    <a
+                      key={item.section}
+                      href={reference ?? item.path}
+                      className={buttonClassName({ variant: 'quiet', size: 'small' })}
+                    >
+                      {item.label}
+                    </a>
+                  ) : (
+                    <LearnLink
+                      key={item.section}
+                      to={item.path}
+                      activeOptions={{ exact: true }}
+                      aria-current={current[item.path]}
+                      className={buttonClassName({ variant: 'quiet', size: 'small' })}
+                    >
+                      {item.label}
+                    </LearnLink>
+                  ),
                 )}
               </nav>
               {account}
