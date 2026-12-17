@@ -104,6 +104,11 @@ export function syncStudent(full = true) {
 
 /** Фоновая сверка, пока вкладка видна: изменения с другого устройства и от администратора */
 const backgroundSync = 5 * 60_000
+/**
+ * Повтор после сбоя: на мобильной сети navigator.onLine остаётся true и при 5xx или обрыве по
+ * таймауту, и без повтора ответы ученика ждали бы фоновой сверки до пяти минут
+ */
+const retryAfterFailure = 20_000
 
 export function useLearnSync(enabled: boolean) {
   const [profile, setProfile] = useState<LearnStudentProfile>()
@@ -123,7 +128,13 @@ export function useLearnSync(enabled: boolean) {
           }
         },
         (error: unknown) => {
-          if (!disposed) setStatus(error instanceof LearnVersionError ? 'incompatible' : 'offline')
+          if (disposed) return
+          const incompatible = error instanceof LearnVersionError
+          setStatus(incompatible ? 'incompatible' : 'offline')
+          if (!incompatible) {
+            window.clearTimeout(timer)
+            timer = window.setTimeout(() => run(full), retryAfterFailure)
+          }
         },
       )
     }

@@ -156,6 +156,10 @@ test('на телефоне работают бургер, тёмная пали
 }) => {
   const night = themePresets.find(({ id }) => id === 'night')?.theme
   if (!night) throw new Error('Не найдена ночная тема')
+  // Тему кабинет берёт из theme.js до первого запроса: без него запросит /theme, который подменяем
+  await page.route('**/api/learn/app/theme.js', (route) =>
+    route.fulfill({ contentType: 'text/javascript', body: '' }),
+  )
   await page.route('**/api/learn/app/theme', async (route) => {
     const response = await route.fetch()
     await route.fulfill({
