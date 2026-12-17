@@ -152,7 +152,7 @@ export function Editor({ site, page, customBlocks = NO_CUSTOM_BLOCKS }: EditorPr
   const version = useRef(page.updatedAt)
   // Черновик поменяли в другом месте (changed) или страницу удалили (deleted): что предложить —
   // загрузить свежий, сохранить свои правки поверх или новой страницей
-  const [stale, setStale] = useState<'changed' | 'deleted' | false>(false)
+  const [stale, setStale] = useState<'changed' | 'deleted' | 'restore' | false>(false)
   // Идёт «Сохранить поверх» или «Сохранить как новую страницу»
   const [rescuing, setRescuing] = useState(false)
   // Идёт возврат версии из истории: сохранять и публиковать в это время нельзя
@@ -453,19 +453,22 @@ export function Editor({ site, page, customBlocks = NO_CUSTOM_BLOCKS }: EditorPr
    * Отказ 409 «черновик изменили» — при сохранении, публикации и возврате из истории. Удалили
    * страницу или поменяли черновик: ответ один, а выход разный
    */
-  async function staleFailure(error: ApiRequestError): Promise<DraftFailure> {
+  async function staleFailure(error: ApiRequestError, restoring = false): Promise<DraftFailure> {
     const exists = await pageApi.$get({ param }).then(
       (res) => res.status !== 404,
       () => true,
     )
-    setStale(exists ? 'changed' : 'deleted')
+    setStale(exists ? (restoring ? 'restore' : 'changed') : 'deleted')
     return {
       conflict: true,
       notice: {
         tone: 'danger',
-        text: exists
-          ? `${error.message}. Загрузите свежую версию — правки на этом экране пропадут. Или сохраните свои правки поверх либо как новую страницу`
-          : `${error.message}. Сохраните правки как новую страницу — иначе они пропадут`,
+        text:
+          exists && restoring
+            ? `${error.message}. Загрузите свежую версию и верните версию из истории ещё раз`
+            : exists
+              ? `${error.message}. Загрузите свежую версию — правки на этом экране пропадут. Или сохраните свои правки поверх либо как новую страницу`
+              : `${error.message}. Сохраните правки как новую страницу — иначе они пропадут`,
       },
     }
   }
@@ -604,7 +607,7 @@ export function Editor({ site, page, customBlocks = NO_CUSTOM_BLOCKS }: EditorPr
       draft.notify({ tone: 'success', text: restoredMessage(revision, canPublish(site.access)) })
     } catch (error) {
       // Черновик сохранили в другом месте: те же выходы, что при конфликте сохранения
-      if (isDraftChanged(error)) draft.notify((await staleFailure(error)).notice)
+      if (isDraftChanged(error)) draft.notify((await staleFailure(error, true)).notice)
       else draft.notify({ tone: 'danger', text: messageOf(error) })
     } finally {
       setRestoring(false)

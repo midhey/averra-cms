@@ -148,7 +148,8 @@ export function PlacementScreen({ slug }: { slug: string }) {
           )
     focusAfterRemoval([row(neighbour?.question.id), listHeading.current])
     edit(questions.toSpliced(position, 1))
-    setSelected(undefined)
+    // Открытым остаётся вопрос, на который ушёл фокус: строка в фокусе и редактор совпадают
+    setSelected(neighbour?.question.id)
     write.reset()
   }
 

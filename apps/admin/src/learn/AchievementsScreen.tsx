@@ -218,12 +218,10 @@ export function AchievementsScreen() {
         >
           <ProgressImportFields
             value={progressImport}
-            courses={
-              courses?.map(({ slug, draft, published }) => ({
-                slug,
-                title: (published ?? draft).title,
-              })) ?? []
-            }
+            courses={courses?.map(({ slug, draft, published }) => ({
+              slug,
+              title: (published ?? draft).title,
+            }))}
             disabled={save.isPending}
             errorAt={(path) => issueAt(save.error, path)}
             onChange={(value) => {

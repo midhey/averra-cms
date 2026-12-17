@@ -2,8 +2,12 @@ import { Button } from '../ui/Button'
 import styles from './Editor.module.scss'
 
 type ConflictActionsProps = {
-  /** changed — черновик поменяли в другом месте, deleted — страницу удалили */
-  stale: 'changed' | 'deleted'
+  /**
+   * changed — черновик поменяли в другом месте, deleted — страницу удалили, restore — черновик
+   * поменяли, пока возвращали версию из истории: «поверх» и «как новую» сохранили бы не ту версию,
+   * а прежнее содержимое экрана, поэтому только свежая версия
+   */
+  stale: 'changed' | 'deleted' | 'restore'
   /** Идёт другое действие: кнопки не срабатывают */
   busy: boolean
   loadingFresh: boolean
@@ -28,6 +32,20 @@ export function ConflictActions({
   const unavailable = busy || undefined
   const unless = (action: () => void) => () => {
     if (!busy) action()
+  }
+  if (stale === 'restore') {
+    return (
+      <div className={styles.alertAction}>
+        <Button
+          size="small"
+          loading={loadingFresh}
+          aria-disabled={unavailable}
+          onClick={unless(onLoadFresh)}
+        >
+          Загрузить свежую версию
+        </Button>
+      </div>
+    )
   }
   return (
     <div className={styles.alertAction}>

@@ -24,7 +24,8 @@ export function ProgressImportFields({
   onChange,
 }: {
   value: LearnProgressImport | null
-  courses: readonly ProgressImportCourse[]
+  /** undefined — список курсов ещё грузится или не загрузился: сохранённый курс не помечаем пропавшим */
+  courses: readonly ProgressImportCourse[] | undefined
   disabled: boolean
   errorAt: (path: string) => string | undefined
   onChange: (value: LearnProgressImport | null) => void
@@ -32,8 +33,11 @@ export function ProgressImportFields({
   const englishBook = value?.format === 'englishbook' ? value : undefined
   const selected: EnglishBookCourses = englishBook?.courses ?? {}
   // Курс из настройки могли удалить или переименовать слаг: значение показываем, а не теряем молча
+  const known = (slug: string) => courses?.some((course) => course.slug === slug) ?? false
   const missing = (slug: string | undefined) =>
-    slug !== undefined && !courses.some((course) => course.slug === slug)
+    slug !== undefined && courses !== undefined && !known(slug)
+  // Пока список не пришёл, сохранённое значение всё равно нужно в select — иначе он сбросится
+  const pending = (slug: string | undefined) => slug !== undefined && courses === undefined
 
   return (
     <div className={styles.fields}>
@@ -69,12 +73,13 @@ export function ProgressImportFields({
               }}
             >
               <option value="">Не переносить</option>
-              {courses.map((course) => (
+              {(courses ?? []).map((course) => (
                 <option key={course.slug} value={course.slug}>
                   {course.title}
                 </option>
               ))}
               {missing(slug) && <option value={slug}>{slug} — курса нет на сайте</option>}
+              {pending(slug) && <option value={slug}>{slug}</option>}
             </Select>
           )
         })}
