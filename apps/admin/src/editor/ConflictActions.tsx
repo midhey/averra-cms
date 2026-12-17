@@ -24,6 +24,11 @@ export function ConflictActions({
   onOverwrite,
   onSaveAsNew,
 }: ConflictActionsProps) {
+  // Пока идёт действие — aria-disabled, а не disabled: нажатая кнопка остаётся в фокусе
+  const unavailable = busy || undefined
+  const unless = (action: () => void) => () => {
+    if (!busy) action()
+  }
   return (
     <div className={styles.alertAction}>
       {stale === 'changed' && (
@@ -31,17 +36,17 @@ export function ConflictActions({
           <Button
             size="small"
             loading={loadingFresh}
-            disabled={busy && !loadingFresh}
-            onClick={onLoadFresh}
+            aria-disabled={unavailable}
+            onClick={unless(onLoadFresh)}
           >
             Загрузить свежую версию
           </Button>
-          <Button size="small" disabled={busy} onClick={onOverwrite}>
+          <Button size="small" aria-disabled={unavailable} onClick={unless(onOverwrite)}>
             Сохранить мои правки поверх
           </Button>
         </>
       )}
-      <Button size="small" disabled={busy} onClick={onSaveAsNew}>
+      <Button size="small" aria-disabled={unavailable} onClick={unless(onSaveAsNew)}>
         Сохранить как новую страницу
       </Button>
     </div>

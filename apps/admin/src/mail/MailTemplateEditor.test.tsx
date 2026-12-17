@@ -70,6 +70,8 @@ describe('редактор письма', () => {
     await waitFor(() =>
       expect((screen.getByLabelText('Тема') as HTMLInputElement).value).toBe('Свежая тема'),
     )
+    // Кнопка ушла вместе с конфликтом: фокус — на тему, а не на body
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByLabelText('Тема')))
     changed = false
     await userEvent.click(screen.getByRole('button', { name: 'Сохранить черновик' }))
     expect(action).toHaveBeenLastCalledWith('draft', fresh.draft, 'v2')

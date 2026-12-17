@@ -152,3 +152,28 @@ it('фильтрует записи и показывает прогресс в�
   expect(await screen.findByRole('complementary', { name: 'Без имени' })).toBeTruthy()
   expect(screen.queryByRole('row', { name: /anna@example.test/ })).toBeNull()
 })
+
+it('на последней странице «Дальше» недоступна, но не disabled: фокус остаётся на ней', async () => {
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (input: string | URL) => {
+      const url = new URL(input, window.location.origin)
+      if (url.pathname === `${base}/catalog`) return Response.json(catalog)
+      if (url.pathname === `${base}/${studentId}`)
+        return Response.json({ student, courses: [], progress, grants: [] })
+      expect(url.pathname).toBe(base)
+      return Response.json({ items: [student], total: 30 })
+    }),
+  )
+  await renderWithRouter(<StudentsScreen />)
+  const user = userEvent.setup()
+  const next = await screen.findByRole('button', { name: 'Дальше' })
+  const back = screen.getByRole('button', { name: 'Назад' })
+  expect(back.getAttribute('aria-disabled')).toBe('true')
+  expect((back as HTMLButtonElement).disabled).toBe(false)
+  await user.click(next)
+  await screen.findByText('26–30 из 30')
+  await waitFor(() => expect(next.getAttribute('aria-disabled')).toBe('true'))
+  expect((next as HTMLButtonElement).disabled).toBe(false)
+  expect(document.activeElement).toBe(next)
+})

@@ -118,8 +118,8 @@ it('отключает общую публикацию без правок и в
   const original = queryClient.getQueryData(queryKey)
   if (!original) throw new Error('Курс не загрузился')
   expect(
-    (screen.getByRole('button', { name: 'Опубликовать правки · 1' }) as HTMLButtonElement).disabled,
-  ).toBe(false)
+    screen.getByRole('button', { name: 'Опубликовать правки · 1' }).getAttribute('aria-disabled'),
+  ).toBeNull()
 
   const published = {
     ...original,
@@ -132,7 +132,9 @@ it('отключает общую публикацию без правок и в
   const inactive = await screen.findByRole<HTMLButtonElement>('button', {
     name: 'Все правки опубликованы',
   })
-  expect(inactive.disabled).toBe(true)
+  // Недоступна, но не disabled: нажатая только что кнопка не теряет фокус
+  expect(inactive.disabled).toBe(false)
+  expect(inactive.getAttribute('aria-disabled')).toBe('true')
 
   for (const next of [
     { ...published, placementHasChanges: true },
@@ -148,7 +150,7 @@ it('отключает общую публикацию без правок и в
     const ready = await screen.findByRole<HTMLButtonElement>('button', {
       name: 'Опубликовать правки · 1',
     })
-    expect(ready.disabled).toBe(false)
+    expect(ready.getAttribute('aria-disabled')).toBeNull()
   }
 })
 

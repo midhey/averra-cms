@@ -1,8 +1,9 @@
 import { LearnCreateReferenceArticle, LearnReferenceContent } from '@averra/schema'
-import { type ReactNode, useState } from 'react'
+import { type ReactNode, useRef, useState } from 'react'
 import { stableJson } from '../editor/draft-state'
 import { Button, buttonClassName } from '../ui/Button'
 import { Select, TextInput } from '../ui/Field'
+import { focusAfterRemoval } from '../ui/focus-after-removal'
 import { Icon } from '../ui/Icon'
 import { InlineAlert } from '../ui/InlineAlert'
 import { LongTextField } from '../ui/LongTextField'
@@ -65,6 +66,9 @@ export function ReferenceEditor({
   }
   const [showErrors, setShowErrors] = useState(false)
   const write = useLearnWrite(siteId)
+  // Какую кнопку нажали: она показывает загрузку и не выключается, остальные — aria-disabled
+  const [pressed, setPressed] = useState<'save' | 'publish' | 'unpublish'>()
+  const publishButton = useRef<HTMLButtonElement>(null)
   const row = articles.find((article) => article.key === articleKey)
   const baseline = draft ?? blankReferenceContent()
   const content = edits ?? baseline
@@ -88,6 +92,7 @@ export function ReferenceEditor({
       return
     }
     const param = { siteId, slug }
+    setPressed('save')
     write.mutate(
       () =>
         articleKey
@@ -104,21 +109,32 @@ export function ReferenceEditor({
           setShowErrors(false)
           if (!articleKey) onCreated(parsed.data.key)
         },
+        onSettled: () => setPressed(undefined),
       },
     )
   }
 
   function setPublished(published: boolean) {
-    if (!articleKey) return
+    if (!articleKey || write.isPending) return
     const endpoint = referenceApi[':key']
     const param = { siteId, slug, key: articleKey }
+    setPressed(published ? 'publish' : 'unpublish')
     // Публикуется черновик той версии, что на экране: правок нет, кнопка без них недоступна
-    write.mutate(() =>
-      published
-        ? endpoint.publish.$post({ param, query: { version } })
-        : endpoint.unpublish.$post({ param }),
+    write.mutate(
+      () =>
+        published
+          ? endpoint.publish.$post({ param, query: { version } })
+          : endpoint.unpublish.$post({ param }),
+      {
+        // «Снять с публикации» уходит вместе с публикацией: фокус — на «Опубликовать»
+        onSuccess: () => {
+          if (!published) focusAfterRemoval([publishButton.current])
+        },
+        onSettled: () => setPressed(undefined),
+      },
     )
   }
+  const publishBlocked = write.isPending || dirty || Boolean(row?.published && !row.changed)
 
   return (
     <form
@@ -163,13 +179,24 @@ export function ReferenceEditor({
             </StatusPill>
           </output>
           <div className={styles.saveActions}>
-            <Button type="submit" variant="primary" disabled={write.isPending || !dirty}>
+            {/* aria-disabled, а не disabled: нажатая кнопка остаётся в фокусе во время запроса и
+                после него, когда правок уже нет. Повтор останавливают проверки в save и onClick */}
+            <Button
+              type="submit"
+              variant="primary"
+              loading={pressed === 'save'}
+              aria-disabled={write.isPending || !dirty || undefined}
+            >
               Сохранить черновик
             </Button>
             {row && canPublish && (
               <Button
-                disabled={write.isPending || dirty || (row.published && !row.changed)}
-                onClick={() => setPublished(true)}
+                ref={publishButton}
+                loading={pressed === 'publish'}
+                aria-disabled={publishBlocked || undefined}
+                onClick={() => {
+                  if (!publishBlocked) setPublished(true)
+                }}
               >
                 Опубликовать
               </Button>
@@ -182,12 +209,23 @@ export function ReferenceEditor({
           )}
           <LearnWriteError error={write.error} />
         </div>
-        <fieldset className={styles.metadata} disabled={write.isPending}>
+        {/* Поля выключаются на время запроса, но не во время «Снять с публикации»: fieldset
+            выключил бы и нажатую кнопку, и фокус упал бы на body */}
+        <fieldset
+          className={styles.metadata}
+          disabled={write.isPending && pressed !== 'unpublish'}
+          aria-busy={pressed === 'unpublish' || undefined}
+        >
           <legend className="visually-hidden">Настройки статьи</legend>
           {row && (row.publicUrl || (canPublish && row.published)) && (
             <div className={styles.publicActions}>
               {canPublish && row.published && (
-                <Button variant="quiet" size="small" onClick={() => setPublished(false)}>
+                <Button
+                  variant="quiet"
+                  size="small"
+                  loading={pressed === 'unpublish'}
+                  onClick={() => setPublished(false)}
+                >
                   Снять с публикации
                 </Button>
               )}

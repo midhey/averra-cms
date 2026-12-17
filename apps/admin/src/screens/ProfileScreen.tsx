@@ -74,7 +74,8 @@ export function ProfileScreen() {
   )
 }
 
-function NameForm({ name: current }: { name: string }) {
+/** Смена своего имени. Экспорт — для теста */
+export function NameForm({ name: current }: { name: string }) {
   const queryClient = useQueryClient()
   const formRef = useRef<HTMLFormElement>(null)
   const headingId = useId()
@@ -108,6 +109,8 @@ function NameForm({ name: current }: { name: string }) {
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
+    // Имя не менялось: кнопка aria-disabled, но форму всё равно можно отправить Enter
+    if (name.trim() === current || save.isPending) return
     form.attempt()
     setNotice(undefined)
     if (!parsed.success) {
@@ -151,7 +154,8 @@ function NameForm({ name: current }: { name: string }) {
           type="submit"
           variant="primary"
           loading={save.isPending}
-          disabled={name.trim() === current}
+          // aria-disabled: после сохранения имя совпадает с текущим, а кнопка остаётся в фокусе
+          aria-disabled={name.trim() === current || undefined}
         >
           Сохранить имя
         </Button>

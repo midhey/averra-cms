@@ -110,6 +110,8 @@ export function LessonEditor(props: EditorProps) {
   const [edits, setEdits] = useState<Draft>()
   const [selected, setSelected] = useState<string>()
   const emptyNote = useRef<HTMLParagraphElement>(null)
+  const titleInput = useRef<HTMLInputElement>(null)
+  const [loadingFresh, setLoadingFresh] = useState(false)
   const [catalogOpen, setCatalogOpen] = useState(false)
   const [serverIssues, setServerIssues] = useState<readonly ApiIssue[]>([])
   const [saved, setSaved] = useState<Date>()
@@ -202,17 +204,23 @@ export function LessonEditor(props: EditorProps) {
     }
   }
 
-  // Свежий черновик с сервера вместо правок на экране
+  // Свежий черновик с сервера вместо правок на экране. Кнопка живёт, пока идёт загрузка: убрать её
+  // сразу — фокус упал бы на body. После неё фокус — на название урока, начало правки
   async function loadFresh() {
+    if (loadingFresh) return
+    setLoadingFresh(true)
     setEdits(undefined)
     setServerIssues([])
-    setStale(false)
     draft.clear()
     try {
       await props.refresh()
+      setStale(false)
       draft.notify({ tone: 'success', text: 'Загружена свежая версия черновика.' })
+      focusAfterRemoval([titleInput.current])
     } catch (error) {
       draft.notify({ tone: 'danger', text: `Не удалось загрузить: ${messageOf(error)}` })
+    } finally {
+      setLoadingFresh(false)
     }
   }
 
@@ -375,6 +383,7 @@ export function LessonEditor(props: EditorProps) {
       <header className={styles.top}>
         <div className={styles.path}>{props.path}</div>
         <TextInput
+          ref={titleInput}
           label="Название урока"
           hideLabel
           value={typeof fields.title === 'string' ? fields.title : ''}
@@ -401,7 +410,14 @@ export function LessonEditor(props: EditorProps) {
             note={
               <>
                 {stale && (
-                  <Button size="small" disabled={busy} onClick={() => void loadFresh()}>
+                  <Button
+                    size="small"
+                    loading={loadingFresh}
+                    aria-disabled={busy || undefined}
+                    onClick={() => {
+                      if (!busy) void loadFresh()
+                    }}
+                  >
                     Загрузить свежую версию
                   </Button>
                 )}

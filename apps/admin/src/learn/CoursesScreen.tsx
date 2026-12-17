@@ -285,10 +285,14 @@ export function CourseScreen({ slug }: { slug: string }) {
               <Icon name="pages" /> Справочник
             </Link>
             {canPublish && (
+              // aria-disabled, а не disabled: после публикации правок нет, а нажатая кнопка не должна
+              // терять фокус
               <Button
                 variant="primary"
-                disabled={write.isPending || draftCount === 0}
-                onClick={() => void publish()}
+                aria-disabled={write.isPending || draftCount === 0 || undefined}
+                onClick={() => {
+                  if (!write.isPending && draftCount > 0) void publish()
+                }}
               >
                 {draftCount ? `Опубликовать правки · ${draftCount}` : 'Все правки опубликованы'}
               </Button>
@@ -389,23 +393,30 @@ export function CourseScreen({ slug }: { slug: string }) {
             selected.length > 0 && (
               <section aria-label="Действия с выбранными" className={styles.bulk}>
                 <strong>Выбрано {selected.length}</strong>
+                {/* Пока идёт запрос — aria-disabled: нажатая кнопка остаётся в фокусе */}
                 <Button
-                  disabled={write.isPending}
-                  onClick={() => changeAccess(selectedKeys, 'free')}
+                  aria-disabled={write.isPending || undefined}
+                  onClick={() => {
+                    if (!write.isPending) changeAccess(selectedKeys, 'free')
+                  }}
                 >
                   Открыть всем
                 </Button>
                 <Button
-                  disabled={write.isPending}
-                  onClick={() => changeAccess(selectedKeys, 'locked')}
+                  aria-disabled={write.isPending || undefined}
+                  onClick={() => {
+                    if (!write.isPending) changeAccess(selectedKeys, 'locked')
+                  }}
                 >
                   Закрыть
                 </Button>
                 {canPublish && (
                   <Button
                     variant="primary"
-                    disabled={write.isPending}
-                    onClick={() => void publish(selected)}
+                    aria-disabled={write.isPending || undefined}
+                    onClick={() => {
+                      if (!write.isPending) void publish(selected)
+                    }}
                   >
                     Опубликовать правки
                   </Button>
