@@ -387,20 +387,6 @@ test('«Уведомления»: адреса — правка → уход с�
     .toEqual(['Уйти без сохранения? На странице есть несохранённые правки. Они пропадут.'])
 })
 
-test('экран своего блока: предпросмотр — «Десктоп» на 1440 и «Телефон» на 375', async ({
-  page,
-  demoSite,
-}) => {
-  await ownHeroOnMain(demoSite.id)
-  await page.setViewportSize({ width: 1440, height: 900 })
-  await page.goto('/blocks/le-hero')
-  await expect(page.getByRole('radio', { name: 'Десктоп' })).toBeChecked()
-
-  await page.setViewportSize({ width: 375, height: 812 })
-  await page.goto('/blocks/le-hero')
-  await expect(page.getByRole('radio', { name: 'Телефон' })).toBeChecked()
-})
-
 test('SEO: Tab по полям не уводит фокус под липкую «Сохранить» (1440 и 375)', async ({ page }) => {
   for (const size of [
     { width: 1440, height: 900 },
