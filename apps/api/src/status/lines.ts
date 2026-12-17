@@ -62,7 +62,9 @@ export function statusLines(status: InstallationStatus) {
       `Восстановление: из ${restore.source}, ${restoreResultText(restore)}, ${at(restore.finishedAt ?? restore.startedAt)}` +
         (restore.safetyDump && restore.result !== 'ok'
           ? `; прежняя база — в дампе ${restore.safetyDump}`
-          : ''),
+          : '') +
+        // Своя база: прежняя рабочая база лежит под этим именем (после удачного — срок хранения)
+        (restore.keptDatabase ? `; прежняя база — ${restore.keptDatabase}` : ''),
     )
   }
   if (status.db.serviceDatabases.length > 0) {

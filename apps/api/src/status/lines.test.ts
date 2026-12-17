@@ -191,6 +191,33 @@ describe('statusLines', () => {
     )
   })
 
+  it('итог восстановления своей базы называет прежнюю базу', () => {
+    const value = text(
+      status({
+        db: {
+          up: true,
+          migrations: 15,
+          serviceDatabases: ['averra_before_restore_20261016_100000'],
+          restore: {
+            kind: 'backup',
+            source: '20261015-030000-scheduled',
+            startedAt: '2026-10-16T10:00:00Z',
+            finishedAt: '2026-10-16T10:05:00Z',
+            result: 'ok',
+            dbRestored: true,
+            safetyDump: null,
+            keptDatabase: 'averra_before_restore_20261016_100000',
+            error: null,
+          },
+        },
+      }),
+    )
+    expect(value).toContain(
+      'Восстановление: из 20261015-030000-scheduled, восстановлено, 2026-10-16 10:05:00 UTC; прежняя база — averra_before_restore_20261016_100000',
+    )
+    expect(value).toContain('Служебные базы: averra_before_restore_20261016_100000')
+  })
+
   it('служебные базы с копиями данных видны', () => {
     expect(
       text(
