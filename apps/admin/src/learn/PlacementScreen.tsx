@@ -15,6 +15,7 @@ import { siteQuery } from '../queries'
 import { Breadcrumbs } from '../ui/Breadcrumbs'
 import { Button } from '../ui/Button'
 import { Select, TextInput } from '../ui/Field'
+import { focusAfterRemoval } from '../ui/focus-after-removal'
 import { InlineAlert } from '../ui/InlineAlert'
 import { PageHeader } from '../ui/PageHeader'
 import { FormActions, Screen } from '../ui/Screen'
@@ -66,6 +67,7 @@ export function PlacementScreen({ slug }: { slug: string }) {
   const [showErrors, setShowErrors] = useState(false)
   const narrow = useMediaQuery(NARROW_SCREEN)
   const editorHeading = useRef<HTMLHeadingElement>(null)
+  const listHeading = useRef<HTMLHeadingElement>(null)
   const write = useLearnWrite(siteId)
   const original = bank?.draft ?? []
   const questions = edits ?? original
@@ -125,6 +127,28 @@ export function PlacementScreen({ slug }: { slug: string }) {
     // Правка темы или текста не должна переключать редактор, если вопрос вышел из фильтра.
     setSelected(question.id)
     edit(questions.toSpliced(position, 1, next))
+    write.reset()
+  }
+
+  /**
+   * «Удалить вопрос» уходит вместе с редактором: фокус — на соседний вопрос в списке (следующий,
+   * иначе предыдущий), а в пустом списке — на заголовок «Вопросы». Сколько осталось, диктор
+   * прочитает из строки «Найдено N из M»
+   */
+  function removeQuestion() {
+    if (!question) return
+    const at = visible.findIndex((entry) => entry.question.id === question.id)
+    const neighbour = visible[at + 1] ?? visible[at - 1]
+    // id вопроса — любая строка из банка: ищем сравнением, а не селектором с подстановкой
+    const row = (id: string | undefined) => () =>
+      id === undefined
+        ? null
+        : Array.from(document.querySelectorAll<HTMLElement>('[data-question-id]')).find(
+            (element) => element.dataset.questionId === id,
+          )
+    focusAfterRemoval([row(neighbour?.question.id), listHeading.current])
+    edit(questions.toSpliced(position, 1))
+    setSelected(undefined)
     write.reset()
   }
 
@@ -204,7 +228,9 @@ export function PlacementScreen({ slug }: { slug: string }) {
             <legend className="visually-hidden">Редактор вопросов</legend>
             <section className={styles.inspector} aria-label="Вопросы">
               <div className={styles.questionHeading}>
-                <h2>Вопросы</h2>
+                <h2 ref={listHeading} tabIndex={-1}>
+                  Вопросы
+                </h2>
                 <p role="status">
                   Найдено {visible.length} из {questions.length}
                 </p>
@@ -278,6 +304,7 @@ export function PlacementScreen({ slug }: { slug: string }) {
                           className={styles.questionRow}
                           variant="quiet"
                           aria-pressed={question?.id === item.id}
+                          data-question-id={item.id}
                           onClick={() => openQuestion(item.id)}
                         >
                           {typeof item.level === 'string' && (
@@ -312,14 +339,7 @@ export function PlacementScreen({ slug }: { slug: string }) {
                   onChange={update}
                 />
                 <FormActions>
-                  <Button
-                    icon="trash"
-                    onClick={() => {
-                      edit(questions.toSpliced(position, 1))
-                      setSelected(undefined)
-                      write.reset()
-                    }}
-                  >
+                  <Button icon="trash" onClick={removeQuestion}>
                     Удалить вопрос
                   </Button>
                 </FormActions>
@@ -327,7 +347,16 @@ export function PlacementScreen({ slug }: { slug: string }) {
             ) : null}
           </fieldset>
           <FormActions>
-            <Button variant="primary" disabled={!dirty} loading={write.isPending} onClick={save}>
+            {/* После сохранения правок нет: aria-disabled, а не disabled — нажатая кнопка остаётся
+                в фокусе, диктор читает итог */}
+            <Button
+              variant="primary"
+              aria-disabled={dirty ? undefined : true}
+              loading={write.isPending}
+              onClick={() => {
+                if (dirty) save()
+              }}
+            >
               Сохранить черновик
             </Button>
           </FormActions>

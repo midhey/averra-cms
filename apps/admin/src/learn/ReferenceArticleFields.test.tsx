@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { useState } from 'react'
 import { afterEach, expect, it } from 'vitest'
 import {
@@ -75,7 +75,28 @@ it('раскрывает раздел с ошибкой и переносит е
   expect(questions?.contains(example)).toBe(true)
 })
 
-it('выбирает связанные темы текущего курса и сохраняет старую ссылку при добавлении', () => {
+it('после удаления пункта фокус — на «Удалить» соседа, а без соседей — на «Добавить…»', async () => {
+  function Form() {
+    const [content, setContent] = useState(blankReferenceContent)
+    return <ReferenceArticleFields value={content} errors={{}} onChange={setContent} />
+  }
+  render(<Form />)
+  const add = screen.getByRole('button', { name: 'Добавить ошибку' })
+  fireEvent.click(add)
+  fireEvent.click(add)
+  const mistakes = within(screen.getByRole('group', { name: 'Частые ошибки' }))
+  const third = mistakes.getByRole('button', { name: 'Удалить «Ошибка 3»' })
+  fireEvent.click(mistakes.getByRole('button', { name: 'Удалить «Ошибка 2»' }))
+  // Следующий пункт встал на место удалённого: фокус на его «Удалить»
+  await waitFor(() => expect(document.activeElement).toBe(third))
+  expect(third.getAttribute('aria-label')).toBe('Удалить «Ошибка 2»')
+
+  // Осталась одна ошибка — меньше нельзя, «Удалить» у неё нет: фокус на «Добавить ошибку»
+  fireEvent.click(third)
+  await waitFor(() => expect(document.activeElement).toBe(add))
+})
+
+it('выбирает связанные темы текущего курса и сохраняет старую ссылку при добавлении', async () => {
   function Form() {
     const [keys, setKeys] = useState(['old-topic'])
     return (
@@ -99,4 +120,13 @@ it('выбирает связанные темы текущего курса и 
   expect(within(picker).queryByRole('option', { name: 'A1 · Present Simple' })).toBeNull()
   fireEvent.click(screen.getByRole('button', { name: 'Удалить «Present Simple»' }))
   expect(within(picker).getByRole('option', { name: 'A1 · Present Simple' })).toBeTruthy()
+  // Соседняя тема выше: фокус на её «Удалить»
+  await waitFor(() =>
+    expect(document.activeElement).toBe(
+      screen.getByRole('button', { name: 'Удалить «old-topic»' }),
+    ),
+  )
+  // Последняя тема ушла: под списком — выбор новой темы, фокус на нём
+  fireEvent.click(screen.getByRole('button', { name: 'Удалить «old-topic»' }))
+  await waitFor(() => expect(document.activeElement).toBe(picker))
 })

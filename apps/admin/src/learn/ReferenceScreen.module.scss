@@ -150,6 +150,11 @@
   }
 }
 
+// Обёртка «Добавить…» нужна только для поиска кнопки после удаления пункта: раскладку не меняет
+.groupFooter {
+  display: contents;
+}
+
 .sectionFields .group > legend,
 .metadata .group > legend {
   font-size: var(--font-size-caption);
