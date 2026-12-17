@@ -97,12 +97,18 @@ export function Spinner() {
   return <span className={styles.spinner} aria-hidden="true" />
 }
 
+/**
+ * Вид кнопки-иконки: quiet — без рамки в покое, secondary — с рамкой, primary — заливка главного
+ * действия («Слушать» в тесте уровня)
+ */
+export type IconButtonVariant = 'secondary' | 'quiet' | 'primary'
+
 /** Вид кнопки-иконки для ссылки (Link роутера): «Назад к сайту». Подпись — aria-label у ссылки */
 export function iconButtonClassName({
   variant = 'quiet',
   size = 'medium',
 }: {
-  variant?: 'secondary' | 'quiet' | undefined
+  variant?: IconButtonVariant | undefined
   size?: ButtonSize | undefined
 } = {}) {
   return cx(buttonClassName({ variant, size }), styles.iconOnly)
@@ -112,7 +118,7 @@ type IconButtonProps = Omit<ComponentPropsWithRef<'button'>, 'children' | 'aria-
   /** Что делает кнопка: становится aria-label и подсказкой при наведении. Без неё кнопки нет */
   label: string
   icon: IconName
-  variant?: 'secondary' | 'quiet' | undefined
+  variant?: IconButtonVariant | undefined
   size?: ButtonSize | undefined
   /**
    * Значок в углу кнопки (CountBadge): «3 совета» у «SEO». Число должно быть и в label — значок
