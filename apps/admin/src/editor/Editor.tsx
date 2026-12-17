@@ -36,6 +36,7 @@ import {
 import { Button, IconButton, iconButtonClassName } from '../ui/Button'
 import { useConfirm } from '../ui/Confirm'
 import { CountBadge } from '../ui/CountBadge'
+import { focusAfterRemoval } from '../ui/focus-after-removal'
 import { Icon } from '../ui/Icon'
 import { InlineAlert } from '../ui/InlineAlert'
 import type { StatusTone } from '../ui/StatusPill'
@@ -66,7 +67,7 @@ import {
 import { PublishRail, type PublishStep } from './PublishRail'
 import { copySlugs } from './page-copy'
 import { type HeaderMode, SeoPanel, windowTitleError } from './SeoPanel'
-import { isDraftChanged, useDraftActions } from './use-draft-save'
+import { type DraftFailure, isDraftChanged, useDraftActions } from './use-draft-save'
 import { validateBlocks } from './validation'
 
 export type EditorSite = {
@@ -433,23 +434,7 @@ export function Editor({ site, page, customBlocks = NO_CUSTOM_BLOCKS }: EditorPr
     onFailure: async (error, action) => {
       setStale(false)
       if (!(error instanceof ApiRequestError)) return undefined
-      if (isDraftChanged(error)) {
-        // Удалили страницу или поменяли черновик: ответ один (409), а выход разный
-        const exists = await pageApi.$get({ param }).then(
-          (res) => res.status !== 404,
-          () => true,
-        )
-        setStale(exists ? 'changed' : 'deleted')
-        return {
-          conflict: true,
-          notice: {
-            tone: 'danger',
-            text: exists
-              ? `${error.message}. Загрузите свежую версию — правки на этом экране пропадут. Или сохраните свои правки поверх либо как новую страницу`
-              : `${error.message}. Сохраните правки как новую страницу — иначе они пропадут`,
-          },
-        }
-      }
+      if (isDraftChanged(error)) return staleFailure(error)
       // Ошибки у полей — списком под сообщением, как их прислал API
       const lines = error.issues.map((issue) => `- ${issue.path}: ${issue.message}`)
       const start = action === 'save' ? 'Не удалось сохранить' : 'Не удалось опубликовать'
@@ -463,6 +448,27 @@ export function Editor({ site, page, customBlocks = NO_CUSTOM_BLOCKS }: EditorPr
     },
   })
   const busy = draft.pending || restoring || reload.isPending || rescuing
+
+  /**
+   * Отказ 409 «черновик изменили» — при сохранении, публикации и возврате из истории. Удалили
+   * страницу или поменяли черновик: ответ один, а выход разный
+   */
+  async function staleFailure(error: ApiRequestError): Promise<DraftFailure> {
+    const exists = await pageApi.$get({ param }).then(
+      (res) => res.status !== 404,
+      () => true,
+    )
+    setStale(exists ? 'changed' : 'deleted')
+    return {
+      conflict: true,
+      notice: {
+        tone: 'danger',
+        text: exists
+          ? `${error.message}. Загрузите свежую версию — правки на этом экране пропадут. Или сохраните свои правки поверх либо как новую страницу`
+          : `${error.message}. Сохраните правки как новую страницу — иначе они пропадут`,
+      },
+    }
+  }
   const canSaveNow = dirty && canSave && !busy
   const canPublishNow = canSave && !busy && (dirty || draft.unpublished)
 
@@ -488,6 +494,9 @@ export function Editor({ site, page, customBlocks = NO_CUSTOM_BLOCKS }: EditorPr
       adopt(await reload.mutateAsync())
       await refreshPages()
       draft.notify({ tone: 'success', text: 'Загружена свежая версия черновика' })
+      // Кнопка ушла вместе с плашкой конфликта: фокус — на заголовок страницы, начало правки.
+      // Итог диктор прочитает из строки состояния
+      focusAfterRemoval([() => document.getElementById(`${ids}-title`)])
     } catch (error) {
       draft.notify({ tone: 'danger', text: `Не удалось загрузить: ${messageOf(error)}` })
     }
@@ -594,7 +603,9 @@ export function Editor({ site, page, customBlocks = NO_CUSTOM_BLOCKS }: EditorPr
       adopt(await restoreRevision.mutateAsync(revision.id))
       draft.notify({ tone: 'success', text: restoredMessage(revision, canPublish(site.access)) })
     } catch (error) {
-      draft.notify({ tone: 'danger', text: messageOf(error) })
+      // Черновик сохранили в другом месте: те же выходы, что при конфликте сохранения
+      if (isDraftChanged(error)) draft.notify((await staleFailure(error)).notice)
+      else draft.notify({ tone: 'danger', text: messageOf(error) })
     } finally {
       setRestoring(false)
     }

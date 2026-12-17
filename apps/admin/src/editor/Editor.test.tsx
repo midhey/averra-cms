@@ -201,6 +201,54 @@ describe('полоса редактора', () => {
     expect(puts[1]?.updatedAt).toBe(fresh.updatedAt)
   })
 
+  it('возврат из истории на чужом черновике: тот же 409 и «Загрузить свежую версию»', async () => {
+    const user = userEvent.setup()
+    const fresh = {
+      ...published,
+      title: 'Правка из другой вкладки',
+      updatedAt: '2026-10-14T09:00:00.000Z',
+    }
+    const revision = {
+      id: 'r0000000-0000-4000-8000-000000000001',
+      version: 1,
+      title: 'Первая версия',
+      publishedAt: '2026-10-01T10:00:00.000Z',
+      author: null,
+    }
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string, init?: RequestInit) => {
+        const path = String(url)
+        if (init?.method === 'POST' && path.endsWith('/restore')) {
+          return Response.json(
+            { error: { code: 'draft_changed', message: 'Черновик страницы изменили', issues: [] } },
+            { status: 409 },
+          )
+        }
+        if (path.endsWith('/revisions')) return Response.json([revision])
+        if (path.endsWith(`/revisions/${revision.id}`)) {
+          return Response.json({ ...revision, content: demoPage })
+        }
+        if (path.endsWith('/pages/index')) return Response.json(fresh)
+        return Response.json({ items: [], maxBytes: 1024 })
+      }),
+    )
+    await renderWithRouter(<Editor site={site} page={published} />)
+    const title = screen.getByLabelText('Заголовок страницы') as HTMLInputElement
+    await user.click(screen.getAllByRole('button', { name: 'История' })[0] as HTMLElement)
+    await user.click(await screen.findByRole('button', { name: /Версия 1/ }))
+    await user.click(screen.getByRole('button', { name: 'Вернуть в черновик' }))
+
+    // Не голый текст ошибки, а выходы конфликта, как при сохранении
+    const reload = await screen.findByRole('button', { name: 'Загрузить свежую версию' })
+    expect(screen.getByText(/Черновик страницы изменили\. Загрузите свежую версию/)).toBeTruthy()
+    await user.click(reload)
+    await vi.waitFor(() => expect(title.value).toBe(fresh.title))
+    expect(screen.queryByRole('button', { name: 'Загрузить свежую версию' })).toBeNull()
+    // Кнопка ушла вместе с плашкой: фокус — на заголовок страницы, а не на body
+    await vi.waitFor(() => expect(document.activeElement).toBe(title))
+  })
+
   it('администратор сайта и редактор публикуют сами: «Опубликовать» есть', async () => {
     for (const access of ['client', 'editor'] as const) {
       const { unmount } = await renderWithRouter(

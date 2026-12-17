@@ -297,6 +297,7 @@ function SiteScriptEditor({ siteId, state }: { siteId: string; state: State }) {
             onRestored={async () => {
               await reload()
             }}
+            onLoadFresh={reload}
           />
         </div>
         <ScriptPreview siteId={siteId} script={deferred?.script ?? ''} />

@@ -615,6 +615,7 @@ function ThemeEditor({
           onRestored={async () => {
             await reload()
           }}
+          onLoadFresh={reload}
         />
       </form>
       <ThemePreview siteId={siteId} theme={previewTheme} />

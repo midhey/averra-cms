@@ -5,7 +5,12 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { ConfirmProvider } from '../ui/Confirm'
 import { SiteHistory } from './SiteHistory'
 
-const mocks = vi.hoisted(() => ({ post: vi.fn(), load: vi.fn(), restored: vi.fn() }))
+const mocks = vi.hoisted(() => ({
+  post: vi.fn(),
+  load: vi.fn(),
+  restored: vi.fn(),
+  fresh: vi.fn(),
+}))
 vi.mock('../api', () => ({
   api: {
     sites: {
@@ -35,6 +40,7 @@ beforeEach(() => {
   mocks.load.mockResolvedValue(revisions)
   mocks.post.mockResolvedValue(new Response('{}', { status: 200 }))
   mocks.restored.mockResolvedValue(undefined)
+  mocks.fresh.mockResolvedValue(true)
 })
 afterEach(cleanup)
 
@@ -52,6 +58,7 @@ function setup(props: { canRestore?: boolean; unsaved?: boolean; busy?: boolean 
           unsaved={false}
           busy={false}
           onRestored={mocks.restored}
+          onLoadFresh={mocks.fresh}
           version={() => 'v-draft'}
           {...props}
         />
@@ -116,10 +123,36 @@ it('ошибка API остаётся у истории и не заменяет
   expect(mocks.restored).not.toHaveBeenCalled()
 })
 
-it('во время сохранения или публикации возврат выключен', async () => {
+it('черновик изменили в другом месте: тот же итог, что при сохранении, и «Загрузить свежую версию»', async () => {
+  mocks.post.mockResolvedValue(
+    new Response(
+      JSON.stringify({ error: { code: 'draft_changed', message: 'Черновик темы изменили' } }),
+      { status: 409 },
+    ),
+  )
+  setup()
+  await selectFirst()
+  fireEvent.click(screen.getByRole('button', { name: 'Вернуть в черновик' }))
+  await screen.findByText(/Черновик темы изменили\. Загрузите свежую версию/)
+  expect(screen.queryByText(/Не удалось вернуть версию/)).toBeNull()
+  expect(mocks.restored).not.toHaveBeenCalled()
+
+  fireEvent.click(screen.getByRole('button', { name: 'Загрузить свежую версию' }))
+  await screen.findByText('Загружена свежая версия черновика')
+  expect(mocks.fresh).toHaveBeenCalledOnce()
+  // Конфликт снят: кнопки загрузки больше нет, фокус — на «Вернуть в черновик», чтобы вернуть снова
+  expect(screen.queryByRole('button', { name: 'Загрузить свежую версию' })).toBeNull()
+  await waitFor(() =>
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Вернуть в черновик' })),
+  )
+})
+
+it('во время сохранения или публикации возврат недоступен, но кнопка остаётся в фокусе', async () => {
   setup({ busy: true })
   await selectFirst()
-  expect(
-    (screen.getByRole('button', { name: 'Вернуть в черновик' }) as HTMLButtonElement).disabled,
-  ).toBe(true)
+  const button = screen.getByRole('button', { name: 'Вернуть в черновик' }) as HTMLButtonElement
+  expect(button.disabled).toBe(false)
+  expect(button.getAttribute('aria-disabled')).toBe('true')
+  fireEvent.click(button)
+  expect(mocks.post).not.toHaveBeenCalled()
 })
