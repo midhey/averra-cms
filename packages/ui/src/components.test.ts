@@ -7,6 +7,15 @@ import { averraUiImporter } from '../tools/sass-importer'
 const adminUi = resolve(import.meta.dirname, '../../../apps/admin/src/ui')
 const css = (file: string) => compile(resolve(adminUi, file), { importers: [averraUiImporter] }).css
 
+/** Есть ли в CSS правило с таким селектором (в том числе внутри медиазапроса) */
+function hasRule(source: string, selector: string) {
+  let found = false
+  postcss.parse(source).walkRules((node) => {
+    if (node.selector === selector) found = true
+  })
+  return found
+}
+
 /** Объявления правила с данным селектором: { свойство: значение } */
 function rule(source: string, selector: string) {
   const found: Record<string, string> = {}
@@ -231,10 +240,12 @@ describe('кабинет не меняет размер мастер-кнопк�
     ['lesson.module.scss', ['.summaryAction:is(a)']],
     ['placement.module.scss', ['.audioPlayer .audioButton']],
     ['HomePage.module.scss', ['.courseEnd > a', '.courseEnd > a:not(.cardAction)']],
-    ['learn.module.scss', ['.lessonActionsInner > button', '.lessonActionsInner .lessonForward']],
+    ['learn.module.scss', ['.lessonActionsInner .lessonForward']],
   ])('%s', (file, selectors) => {
     const source = learnApp(file)
     for (const selector of selectors) {
+      // Селектор, которого больше нет, проверял бы пустоту: переименовали — поправьте и список
+      expect(hasRule(source, selector), `${file}: нет правила ${selector}`).toBe(true)
       const declared = Object.keys(rule(source, selector))
       expect(
         declared.filter((prop) => sizing.includes(prop)),
