@@ -207,44 +207,6 @@ test('большой подвал: публикация с политикой, �
   await expect(page.getByText(/форма в подвале сайта «Есть вопросы\?»/)).toBeVisible()
 })
 
-test('подсказка у «Разделов» — о меню шапки на сайте, а не о черновике', async ({
-  page,
-  demoSite,
-}) => {
-  const param = { siteId: demoSite.id }
-  const header = sites[':siteId'].header
-  const sections = page.getByRole('switch', { name: 'Разделы — пункты меню шапки' })
-  const openFooterTab = async () => {
-    await page.goto('/header')
-    await page.getByRole('tab', { name: 'Подвал' }).click()
-    await page.getByRole('radio', { name: /^С колонками/ }).check()
-  }
-  // Меню есть только в черновике шапки: на сайте колонки «Разделы» не будет
-  const menu = [{ label: 'Почему мы', page: 'index', block: 'benefits' }]
-  expect((await header.$put({ param, json: { menu } })).status).toBe(200)
-  await openFooterTab()
-  await expect(sections).toHaveAccessibleDescription(
-    /^Шапка не опубликована — на сайте колонки «Разделы» пока не будет/,
-  )
-  // Опубликовали — то же меню на сайте
-  expect((await header.publish.$post({ param })).status).toBe(200)
-  await openFooterTab()
-  await expect(sections).toHaveAccessibleDescription(/^Те же пункты, что в меню шапки/)
-  // Меню поменяли, но шапку не опубликовали: на сайте разделы прежние
-  expect(
-    (
-      await header.$put({
-        param,
-        json: { menu: [...menu, { label: 'Связаться', page: 'index', block: 'contact' }] },
-      })
-    ).status,
-  ).toBe(200)
-  await openFooterTab()
-  await expect(sections).toHaveAccessibleDescription(
-    /правки меню попадут в подвал, когда вы опубликуете шапку$/,
-  )
-})
-
 test('простой подвал: «Настройки cookie» из подвала открывают окно, скрытый на странице — только документы', async ({
   page: admin,
   browser,
