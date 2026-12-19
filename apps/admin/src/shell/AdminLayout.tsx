@@ -1,7 +1,8 @@
-import { useQuery } from '@tanstack/react-query'
-import { Link, Outlet } from '@tanstack/react-router'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { Link, Outlet, useRouterState } from '@tanstack/react-router'
+import { useEffect, useRef } from 'react'
 import { messageOf } from '../errors'
-import { currentSiteQuery, mailQuery, meQuery, siteQuery, statusQuery } from '../queries'
+import { currentSiteQuery, mailQuery, meQuery, queryKeys, siteQuery, statusQuery } from '../queries'
 import {
   AppShell,
   NavGroup,
@@ -68,6 +69,25 @@ const devLinks = {
  * «Разработка» для разработчика сайта. Сайт не загрузился (у участника нет к нему доступа) —
  * панель без него: экран сам скажет почему
  */
+/**
+ * Права участника приходят с сайтом: владелец сменил роль — меню должно поменяться при следующем
+ * переходе (так обещает «Участники»). Панель при переходе не перемонтируется, и запрос сайта сам
+ * не повторился бы — только при возврате фокуса в окно. Поэтому на смену адреса перечитываем сайт в
+ * фоне: экран не ждёт ответа, меню обновится, когда он придёт
+ */
+function useRoleRefreshOnNavigation(siteId: string | undefined) {
+  const queryClient = useQueryClient()
+  const pathname = useRouterState({ select: (state) => state.location.pathname })
+  const last = useRef(pathname)
+  useEffect(() => {
+    // Перечитываем только при смене адреса: загрузка сайта и первая отрисовка — не переход
+    if (last.current === pathname) return
+    last.current = pathname
+    if (siteId)
+      void queryClient.invalidateQueries({ queryKey: queryKeys.site(siteId), exact: true })
+  }, [pathname, siteId, queryClient])
+}
+
 function AdminSidebar() {
   const { data: me } = useQuery(meQuery())
   const { data: installation } = useQuery({ ...currentSiteQuery(), retryOnMount: false })
@@ -76,6 +96,7 @@ function AdminSidebar() {
     enabled: installation !== undefined,
     retryOnMount: false,
   })
+  useRoleRefreshOnNavigation(installation?.id)
   if (!me) return null
   const current = installation && site.data
   const dev = devSections(current || undefined, me.role)
