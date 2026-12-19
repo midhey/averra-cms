@@ -1,6 +1,6 @@
 import { countRu, formatLearnPrice, pluralRu } from '@averra/schema'
 import { useQuery } from '@tanstack/react-query'
-import { useId, useState } from 'react'
+import { useId, useRef, useState } from 'react'
 import { Button, buttonClassName } from '../ui/Button'
 import { Card } from '../ui/Card'
 import { cx } from '../ui/cx'
@@ -8,6 +8,7 @@ import { EmptyState } from '../ui/EmptyState'
 import { TextInput } from '../ui/Field'
 import { FilterChips } from '../ui/FilterChips'
 import { FolderCard } from '../ui/FolderCard'
+import { focusAfterRemoval } from '../ui/focus-after-removal'
 import { HandNote } from '../ui/HandNote'
 import { Icon } from '../ui/Icon'
 import { SegmentedProgress } from '../ui/SegmentedProgress'
@@ -58,6 +59,7 @@ export function CatalogPage() {
   // На телефоне страница короче: шесть курсов, дальше — «Показать ещё» (макет)
   const pageSize = useMediaQuery(PHONE_SCREEN) ? 6 : PAGE_SIZE
   const [limit, setLimit] = useState(PAGE_SIZE)
+  const grid = useRef<HTMLDivElement>(null)
   const visible = Math.min(limit, limit === PAGE_SIZE ? pageSize : limit)
   const [category, setCategory] = useState(ALL)
   const needle = query.trim().normalize('NFC').toLocaleLowerCase('ru')
@@ -221,7 +223,7 @@ export function CatalogPage() {
           ) : shown.length === 0 ? (
             <EmptyState icon="search" title="По этому запросу курсы не найдены" />
           ) : (
-            <div className={styles.grid}>
+            <div className={styles.grid} ref={grid}>
               {shown.slice(0, visible).map((entry) => (
                 <CourseCard
                   key={entry.course.slug}
@@ -232,7 +234,18 @@ export function CatalogPage() {
             </div>
           )}
           {shown.length > visible && (
-            <Button className={styles.more} onClick={() => setLimit(visible + PAGE_SIZE)}>
+            <Button
+              className={styles.more}
+              onClick={() => {
+                // Фокус — на первую новую карточку: на последней порции кнопка исчезнет, а с
+                // клавиатуры продолжают с того, что только что появилось
+                const first = visible
+                setLimit(visible + PAGE_SIZE)
+                focusAfterRemoval([
+                  () => grid.current?.children[first]?.querySelector<HTMLElement>('a, button'),
+                ])
+              }}
+            >
               Показать ещё {countRu(Math.min(PAGE_SIZE, shown.length - visible), courseForms)}{' '}
               <Icon name="chevron-down" size={16} />
             </Button>

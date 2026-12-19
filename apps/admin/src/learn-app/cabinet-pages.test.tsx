@@ -10,7 +10,7 @@ import {
 } from '@averra/schema'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { createMemoryHistory, RouterProvider } from '@tanstack/react-router'
-import { cleanup, render, screen, within } from '@testing-library/react'
+import { cleanup, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, expect, it, vi } from 'vitest'
 import { createLearnRouter } from './router'
@@ -269,6 +269,8 @@ it('завершает последнее задание из общей пан�
   ).toEqual(['Шаг 1, пройден', 'Шаг 2, пройден'])
   await user.click(screen.getByRole('button', { name: 'Пройти урок ещё раз' }))
   expect(screen.getByText('шаг 1 из 2')).toBeTruthy()
+  // Итог урока ушёл вместе с кнопкой: фокус — на заголовке урока, а не на body
+  await waitFor(() => expect(document.activeElement?.tagName).toBe('H1'))
   await finishPractice()
   expect(screen.getAllByText('+12 XP')).toHaveLength(2)
 })
@@ -364,6 +366,12 @@ it('ищет по названию и описанию во всём катал�
   expect(list.queryByRole('group', { name: /фильтр/i })).toBeNull()
   await user.click(list.getByRole('button', { name: 'Показать ещё 2 курса' }))
   expect(list.getAllByRole('article')).toHaveLength(14)
+  // Кнопка ушла вместе с последней порцией: фокус — в первой новой карточке, а не на body
+  await waitFor(() =>
+    expect(
+      list.getByRole('article', { name: 'Программа 13' }).contains(document.activeElement),
+    ).toBe(true),
+  )
   await user.type(search, '  знакомство со светом  ')
   expect(list.getAllByRole('article')).toHaveLength(1)
   expect(list.getByRole('article', { name: 'Программа 14' })).toBeTruthy()

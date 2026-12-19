@@ -11,6 +11,7 @@ import { Breadcrumbs } from '../ui/Breadcrumbs'
 import { buttonClassName } from '../ui/Button'
 import { Card } from '../ui/Card'
 import { Icon } from '../ui/Icon'
+import { focusScreenHeading } from '../ui/route-focus'
 import { textLinkClassName } from '../ui/TextLink'
 import {
   type CourseOutline,
@@ -234,6 +235,8 @@ function LessonAttempt({
         repeat={() => {
           setOutcome(undefined)
           setResults({})
+          // Итог урока с нажатой кнопкой исчезает: фокус — на заголовок урока, а не на body
+          window.setTimeout(() => focusScreenHeading(document.getElementById('learn-content')), 0)
         }}
       />
     )

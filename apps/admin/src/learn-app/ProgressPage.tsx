@@ -5,7 +5,7 @@ import {
   pluralRu,
 } from '@averra/schema'
 import { useQuery } from '@tanstack/react-query'
-import { type ChangeEvent, type CSSProperties, useEffect, useState } from 'react'
+import { type ChangeEvent, type CSSProperties, useEffect, useRef, useState } from 'react'
 import { AchievementIcon } from '../ui/AchievementIcon'
 import { Button, buttonClassName } from '../ui/Button'
 import { Card } from '../ui/Card'
@@ -13,6 +13,7 @@ import { cx } from '../ui/cx'
 import { Disclosure } from '../ui/Disclosure'
 import { TextInput } from '../ui/Field'
 import { FolderCard } from '../ui/FolderCard'
+import { focusAfterRemoval } from '../ui/focus-after-removal'
 import { HandNote } from '../ui/HandNote'
 import { Icon } from '../ui/Icon'
 import { PaperSheet } from '../ui/PaperSheet'
@@ -442,6 +443,7 @@ function BadgeImage({ achievement }: { achievement: LearnCabinetAchievement }) {
 function Backup({ studentId }: { studentId?: string | undefined }) {
   const { data: site } = useQuery(learnQueries.theme)
   const [incoming, setIncoming] = useState<StudentState>()
+  const fileInput = useRef<HTMLInputElement>(null)
   const [status, setStatus] = useState('')
 
   async function chooseFile(event: ChangeEvent<HTMLInputElement>) {
@@ -487,6 +489,7 @@ function Backup({ studentId }: { studentId?: string | undefined }) {
           <label className={cx(buttonClassName(), styles.fileButton)}>
             Загрузить из файла
             <input
+              ref={fileInput}
               className="visually-hidden"
               type="file"
               accept="application/json,.json"
@@ -503,6 +506,8 @@ function Backup({ studentId }: { studentId?: string | undefined }) {
               studentStore.update(() => incoming)
               setIncoming(undefined)
               setStatus('Прогресс загружен.')
+              // Строка с нажатой кнопкой уходит: фокус — туда, откуда начинали, к выбору файла
+              focusAfterRemoval([fileInput.current])
             }}
           >
             Заменить текущий прогресс
@@ -511,6 +516,7 @@ function Backup({ studentId }: { studentId?: string | undefined }) {
             onClick={() => {
               setIncoming(undefined)
               setStatus('')
+              focusAfterRemoval([fileInput.current])
             }}
           >
             Отмена
