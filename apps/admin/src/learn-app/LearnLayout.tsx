@@ -7,11 +7,12 @@ import {
 import { learnBrowserColor, learnNeutralCss } from '@averra/tokens/learn-theme'
 import { useQuery } from '@tanstack/react-query'
 import { Outlet, useLocation, useMatchRoute } from '@tanstack/react-router'
-import { useEffect, useLayoutEffect } from 'react'
+import { useEffect, useLayoutEffect, useState } from 'react'
 import { learnThemeCss } from '../theme/learn-theme'
 import { Button } from '../ui/Button'
 import { Icon } from '../ui/Icon'
 import { InlineAlert } from '../ui/InlineAlert'
+import { focusScreenHeading } from '../ui/route-focus'
 import { TextLink } from '../ui/TextLink'
 import { LearnVersionError, learnQueries } from './api'
 import { dayKey } from './dates'
@@ -72,6 +73,16 @@ export function LearnLayout() {
   const theme = data?.theme
   const contacts = data?.contacts
   const { state, volatile, studentId, pending, importPrompt } = useStudent()
+  // Итог выбора в плашке переноса: плашка уходит вместе с нажатой кнопкой — фокус на заголовок
+  // экрана, а что сделано, диктор прочтёт из области статуса
+  const [importNote, setImportNote] = useState<string>()
+  function answerImport(merge: boolean) {
+    studentStore.migrate(merge)
+    setImportNote(
+      merge ? 'Прогресс из браузера объединён с аккаунтом' : 'Прогресс оставлен в этом браузере',
+    )
+    window.setTimeout(() => focusScreenHeading(document.getElementById('learn-content')), 0)
+  }
   const { profile, unavailable, incompatible } = useLearnSync(Boolean(data?.account || studentId))
   const profileLoading = Boolean(
     studentId && profile?.id !== studentId && !unavailable && navigator.onLine,
@@ -163,6 +174,9 @@ export function LearnLayout() {
             </InlineAlert>
           )}
         </div>
+        <p role="status" className="visually-hidden">
+          {!importPrompt && importNote}
+        </p>
         {importPrompt && (
           <section className={styles.notice} aria-labelledby="learn-import-prompt">
             <h2 id="learn-import-prompt">Перенести прогресс из браузера?</h2>
@@ -171,10 +185,10 @@ export function LearnLayout() {
               браузера.
             </p>
             <div className={styles.row}>
-              <Button variant="primary" onClick={() => studentStore.migrate(true)}>
+              <Button variant="primary" onClick={() => answerImport(true)}>
                 Объединить прогресс
               </Button>
-              <Button onClick={() => studentStore.migrate(false)}>Оставить в браузере</Button>
+              <Button onClick={() => answerImport(false)}>Оставить в браузере</Button>
             </div>
           </section>
         )}

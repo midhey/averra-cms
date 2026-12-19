@@ -247,7 +247,14 @@ export function VocabPage({ reviewing }: { reviewing: boolean }) {
               </PaperSheet>
             )}
             {shown.length > limit && (
-              <Button className={styles.more} onClick={() => setLimit(limit + PAGE_SIZE)}>
+              <Button
+                className={styles.more}
+                onClick={() => {
+                  // Фокус — на первое новое слово: на последней порции кнопка исчезнет
+                  focusWord.current = shown[limit]?.[0] ?? null
+                  setLimit(limit + PAGE_SIZE)
+                }}
+              >
                 Показать ещё {countRu(shown.length - limit, wordsForms)}
               </Button>
             )}
