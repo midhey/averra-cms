@@ -124,3 +124,13 @@ jobs:
             e2e/test-results
             e2e/playwright-report
           if-no-files-found: ignore
+      # Зелёный прогон с повтором (flaky): упавшая первая попытка оставляет трассу
+      # (retain-on-failure в learn-student.spec.ts), иначе она пропадает вместе с раннером и редкое
+      # зависание не разобрать. При падении трассы уже выгружает шаг выше — имена не пересекаются
+      - name: Upload e2e traces of flaky tests
+        if: success() && hashFiles('e2e/test-results/**/trace.zip') != ''
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: e2e-flaky-traces-${{ matrix.shard }}
+          path: e2e/test-results
+          if-no-files-found: ignore

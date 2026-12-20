@@ -114,7 +114,10 @@ CSS, `theme-roles.test.ts` рендерера — переменные темы 
 `pnpm --filter @averra/e2e exec playwright install --with-deps chromium`. Трасса в CI пишется только
 на повторе упавшего теста (`trace: on-first-retry`, повтор в CI один), локально — каждому тесту и
 остаётся у упавших. При падении трасса, снимок экрана и HTML-отчёт шарда сохраняются артефактом
-`e2e-traces-<номер>` из `e2e/test-results` и `e2e/playwright-report`.
+`e2e-traces-<номер>` из `e2e/test-results` и `e2e/playwright-report`. Если прогон зелёный, но тест
+прошёл только с повтора (flaky) и оставил трассу первой попытки, `e2e/test-results` сохраняется
+артефактом `e2e-flaky-traces-<номер>`: открыть — `pnpm --filter @averra/e2e exec playwright
+show-trace <trace.zip>`.
 
 Сценарии с тегом `@smoke` — вход, правка и публикация страницы, публикация со сборкой настоящим
 Astro в папку релиза, отправка формы и просмотр заявки, предпросмотр по ссылке, картинка из
