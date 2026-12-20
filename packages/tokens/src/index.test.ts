@@ -15,6 +15,7 @@ import {
   fontFaceCss,
   fontStack,
   themeFontFiles,
+  themeScheme,
   themeToCss,
 } from './index'
 import { fontFilePath, fontFilesPlugin } from './vite'
@@ -251,5 +252,22 @@ describe('моно-шрифт, кольцо фокуса и затемнение
     expect(themeToCss(defaultTheme)).toContain(`--color-focus:${defaultTheme.colors.accent}`)
     expect(themeToCss({ ...defaultTheme, focus: '#c2410c' })).toContain('--color-focus:#c2410c')
     expect(themeToCss(defaultTheme)).toContain(`--color-backdrop:${defaultTheme.colors.text}99`)
+  })
+
+  it('тёмная тема: тени и затемнение чёрные — от светлого текста выходило свечение и светлая вуаль', () => {
+    const night = {
+      ...defaultTheme,
+      colors: {
+        ...defaultTheme.colors,
+        background: '#14171c',
+        surface: '#1e232b',
+        text: '#eef1f5',
+      },
+    }
+    expect(themeScheme(night.colors)).toBe('dark')
+    expect(themeToCss(night)).toContain('--color-shadow:#000000')
+    expect(themeToCss(night)).toContain('--color-backdrop:#00000099')
+    expect(themeScheme(defaultTheme.colors)).toBe('light')
+    expect(themeToCss(defaultTheme)).toContain(`--color-shadow:${defaultTheme.colors.text}`)
   })
 })

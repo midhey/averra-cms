@@ -4,7 +4,9 @@ import {
   defaultTheme,
   hoverBackground,
   hoverColor,
+  relativeLuminance,
   Theme,
+  type ThemeColors,
 } from '@averra/schema'
 import { fontCatalog, fontStack, MONO } from './fonts'
 
@@ -51,6 +53,21 @@ export const themeScales = {
 }
 
 /**
+ * Схема темы: тёмная, если фон темнее текста. По ней выбирают то, что от цветов темы не выводится
+ * напрямую: color-scheme кабинета, чернила теней и затемнения
+ */
+export const themeScheme = (colors: Pick<ThemeColors, 'background' | 'text'>) =>
+  relativeLuminance(colors.background) < relativeLuminance(colors.text) ? 'dark' : 'light'
+
+/**
+ * Чернила теней и затемнения. В светлой теме — цвет текста (тень того же оттенка, что и текст), в
+ * тёмной — чёрный: от светлого текста под карточкой выходило светлое свечение, а под окном —
+ * светлая вуаль вместо затемнения
+ */
+const shadowInk = (colors: Pick<ThemeColors, 'background' | 'text'>) =>
+  themeScheme(colors) === 'dark' ? '#000000' : colors.text
+
+/**
  * Переменные темы без шкал: цвета, шрифты, радиус. Шкалы сайта (themeScales) добавляет themeToCss;
  * кабинет ученика берёт шкалу frontend-kit (@averra/ui), а шкалу сайта — только блокам сайта
  */
@@ -85,8 +102,10 @@ export function themeVariables(theme: Theme): Record<string, string> {
     '--radius': themeRadii[radius],
     // Кольцо фокуса: свой цвет темы, иначе акцент (base.css, :focus-visible)
     '--color-focus': focus ?? colors.accent,
-    // Затемнение под окном сайта: цвет текста темы, полупрозрачный (#RRGGBBAA)
-    '--color-backdrop': `${colors.text}99`,
+    // Тени карточек, шапки, уведомлений: светлая тема — цвет текста, тёмная — чёрный (shadowInk)
+    '--color-shadow': shadowInk(colors),
+    // Затемнение под окном сайта: чернила теней, полупрозрачные (#RRGGBBAA)
+    '--color-backdrop': `${shadowInk(colors)}99`,
   }
 }
 

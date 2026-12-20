@@ -55,7 +55,7 @@
     border: 1px solid var(--color-border);
     border-radius: var(--radius-control);
     background: var(--color-surface);
-    box-shadow: 0 ui.rem(12) ui.rem(28) color-mix(in srgb, var(--color-text) 16%, transparent);
+    box-shadow: 0 ui.rem(12) ui.rem(28) color-mix(in srgb, var(--paper-shadow-ink, var(--color-text)) 16%, transparent);
     list-style: none;
     overscroll-behavior: contain;
 

@@ -22,7 +22,9 @@ const neutral = {
   '--color-background-hover': 'color-mix(in srgb, var(--color-text) 10%, var(--color-background))',
   '--color-border': 'color-mix(in srgb, var(--color-text) 25%, var(--color-background))',
   '--color-focus': 'var(--color-text)',
-  '--color-backdrop': 'color-mix(in srgb, var(--color-text) 60%, transparent)',
+  // Тени и затемнение в тёмной схеме устройства — чёрные: от светлого текста выходило свечение
+  '--color-shadow': 'light-dark(var(--color-text), #000000)',
+  '--color-backdrop': 'color-mix(in srgb, var(--color-shadow) 60%, transparent)',
   '--accent-link-line': 'var(--color-text)',
   '--font-body': 'system-ui, sans-serif',
   '--font-heading': 'var(--font-body)',

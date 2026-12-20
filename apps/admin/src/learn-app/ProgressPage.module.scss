@@ -17,7 +17,7 @@
 .goal {
   background: var(--color-surface);
   rotate: -1deg;
-  box-shadow: 0 ui.rem(14) ui.rem(30) color-mix(in srgb, var(--color-text) 12%, transparent);
+  box-shadow: 0 ui.rem(14) ui.rem(30) color-mix(in srgb, var(--paper-shadow-ink) 12%, transparent);
 }
 
 .goal > div {
