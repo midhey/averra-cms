@@ -93,6 +93,12 @@ export const unitDraftVersion = (unit: {
 /** Версия черновика банка теста уровня: строки банка ещё нет — версия «пусто» */
 export const placementDraftVersion = (draft: unknown) => draftVersion(draft ?? null)
 
+/**
+ * Версия черновика настроек курса: отпечаток content. Колонка `version` курса — номер публикации,
+ * поэтому в оглавлении версия черновика идёт полем draftVersion
+ */
+export const courseDraftVersion = (course: { draft: unknown }) => draftVersion(course.draft)
+
 const unitRevisionSummary = {
   id: learnUnitRevisions.id,
   version: learnUnitRevisions.version,
@@ -339,6 +345,7 @@ export function learnRepo(db: Db) {
       const [row] = await db
         .select({
           course: learnCourses,
+          placementDraft: learnPlacement.draft,
           hasPlacement:
             sql<boolean>`coalesce(${draftBank}, ${learnPlacement.published}) is not null`.mapWith(
               Boolean,
@@ -353,7 +360,7 @@ export function learnRepo(db: Db) {
         .leftJoin(learnPlacement, placementOfCourse)
         .where(courseIs(siteId, slug))
       if (!row) return undefined
-      const { course, hasPlacement, placementHasChanges } = row
+      const { course, placementDraft, hasPlacement, placementHasChanges } = row
       const units = await db
         .select()
         .from(learnUnits)
@@ -371,6 +378,8 @@ export function learnRepo(db: Db) {
           access: learnLessons.access,
           draftAccess: learnLessons.draftAccess,
           draftPosition: learnLessons.draftPosition,
+          // Ревизия черновика: «Опубликовать правки» присылает её обратно (что видел человек)
+          draftRevision: learnLessons.draftRevision,
           hasChanges:
             sql<boolean>`(${learnLessons.draft} IS DISTINCT FROM ${learnLessons.published})`.mapWith(
               Boolean,
@@ -386,6 +395,10 @@ export function learnRepo(db: Db) {
       const lessons = Map.groupBy(rows, (lesson) => lesson.unitId)
       return {
         ...course,
+        // Версии черновиков настроек и банка: их присылают сохранение настроек, возврат из истории
+        // и «Опубликовать правки» (draft-version.ts)
+        draftVersion: courseDraftVersion(course),
+        placementVersion: placementDraftVersion(placementDraft),
         hasPlacement,
         placementHasChanges,
         units: units.map((unit) => ({

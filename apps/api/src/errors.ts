@@ -26,8 +26,8 @@ export const conflict = (message: string, issues: Issue[] = []) => ({
  * 409 — черновик поменяли или удалили после того, как редактор его открыл. Код DRAFT_CHANGED_CODE:
  * админка предложит загрузить свежую версию, а не покажет обычный конфликт
  */
-export const draftChanged = (message: string) => ({
-  error: { code: DRAFT_CHANGED_CODE, message, issues: [] },
+export const draftChanged = (message: string, issues: Issue[] = []) => ({
+  error: { code: DRAFT_CHANGED_CODE, message, issues },
 })
 
 /**

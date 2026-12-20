@@ -237,7 +237,16 @@ describe('авторинг курсов', () => {
       expect((await request(path, 'POST', undefined, editor)).status).toBe(403)
     }
     expect((await request(`${unitPath}/revisions/${oldUnit.id}/restore`, 'POST')).status).toBe(200)
-    expect((await request(`/${slug}/revisions/${oldCourse.id}/restore`, 'POST')).status).toBe(200)
+    // Банк из снимка возвращается только при версии банка, которую видел человек
+    const { placementVersion } = (await (await request(`/${slug}`)).json()) as {
+      placementVersion: string
+    }
+    const restoredCourse = await request(
+      `/${slug}/revisions/${oldCourse.id}/restore?bankVersion=${placementVersion}`,
+      'POST',
+    )
+    expect(restoredCourse.status).toBe(200)
+    expect(await restoredCourse.json()).toMatchObject({ ok: true, placement: 'restored' })
     expect(await (await request(lessonPath, 'GET', undefined, editor)).json()).toMatchObject({
       draft: { title: 'Первая версия' },
       published: { title: 'Вторая версия' },
@@ -725,6 +734,141 @@ describe('авторинг курсов', () => {
     const outdated = await request(`${bank}?version=${version}`, 'PUT', { questions: [question] })
     expect(outdated.status).toBe(409)
     expect(await (await request(bank)).json()).toMatchObject({ draft: changed.questions })
+  })
+
+  it('возврат курса сверяет версии и не стирает банк теста, которого не было в снимке', async () => {
+    const slug = 'restore-bank'
+    await create(slug)
+    type Outline = { draftVersion: string; placementVersion: string }
+    const outline = async () => (await (await request(`/${slug}`)).json()) as Outline
+    // Версия курса без банка: в снимке placement — null
+    expect((await request(`/${slug}/publish`, 'POST')).status).toBe(200)
+    const [withoutBank] = (await (await request(`/${slug}/revisions`)).json()) as { id: string }[]
+    if (!withoutBank) throw new Error('Нет версии курса')
+    const restorePath = (query: string) => `/${slug}/revisions/${withoutBank.id}/restore${query}`
+
+    // После публикации агент сохранил черновик банка
+    expect((await request(`/${slug}/placement`, 'PUT', { questions: [question] })).status).toBe(200)
+    const seen = await outline()
+    const restored = await request(restorePath(`?version=${seen.draftVersion}`), 'POST')
+    expect(restored.status).toBe(200)
+    expect(await restored.json()).toMatchObject({ ok: true, placement: 'untouched' })
+    expect(await (await request(`/${slug}/placement`)).json()).toMatchObject({ draft: [question] })
+
+    // Настройки курса сохранили в другой вкладке: возврат с версией до этого — 409, ничего не записано
+    const opened = (await outline()).draftVersion
+    const renamed = { content: { ...course, title: 'Другая вкладка' } }
+    const saved = await request(`/${slug}?version=${opened}`, 'PUT', renamed)
+    expect(saved.status).toBe(200)
+    expect(((await saved.json()) as { version: string }).version).toBe(
+      (await outline()).draftVersion,
+    )
+    const staleSave = await request(`/${slug}?version=${opened}`, 'PUT', { content: course })
+    expect(staleSave.status).toBe(409)
+    const stale = await request(restorePath(`?version=${opened}`), 'POST')
+    expect(stale.status).toBe(409)
+    expect(await stale.json()).toMatchObject({ error: { code: 'draft_changed' } })
+    expect(await (await request(`/${slug}`)).json()).toMatchObject({
+      draft: { title: 'Другая вкладка' },
+    })
+
+    // Снимок с банком, а банк с тех пор изменили: банк не трогаем и говорим об этом
+    expect((await request(`/${slug}/publish`, 'POST')).status).toBe(200)
+    const [withBank] = (await (await request(`/${slug}/revisions`)).json()) as { id: string }[]
+    const bankSeen = (await outline()).placementVersion
+    const changed = [{ ...question, prompt: 'I ___ a teacher.' }]
+    expect((await request(`/${slug}/placement`, 'PUT', { questions: changed })).status).toBe(200)
+    const kept = await request(
+      `/${slug}/revisions/${withBank?.id}/restore?bankVersion=${bankSeen}`,
+      'POST',
+    )
+    expect(kept.status).toBe(200)
+    expect(await kept.json()).toMatchObject({ ok: true, placement: 'kept' })
+    expect(await (await request(`/${slug}/placement`)).json()).toMatchObject({ draft: changed })
+
+    // Юнит: версия на экране устарела — 409
+    type Units = { units: { version: string }[] }
+    const unitSeen = ((await (await request(`/${slug}`)).json()) as Units).units[0]?.version
+    const [unitRevision] = (await (await request(`/${slug}/units/first/revisions`)).json()) as {
+      id: string
+    }[]
+    const unitRestore = `/${slug}/units/first/revisions/${unitRevision?.id}/restore`
+    expect(
+      (
+        await request(`/${slug}/units/first?version=${unitSeen}`, 'PUT', {
+          content: { ...unit, title: 'Правка' },
+          access: 'free',
+        })
+      ).status,
+    ).toBe(200)
+    expect((await request(`${unitRestore}?version=${unitSeen}`, 'POST')).status).toBe(409)
+    const fresh = ((await (await request(`/${slug}`)).json()) as Units).units[0]?.version
+    const unitRestored = await request(`${unitRestore}?version=${fresh}`, 'POST')
+    expect(unitRestored.status).toBe(200)
+    expect(await unitRestored.json()).toMatchObject({ ok: true, version: expect.any(String) })
+  })
+
+  it('«Опубликовать правки» с seen: изменённое после просмотра — 409 со списком, ничего не вышло', async () => {
+    const slug = 'publish-seen'
+    await create(slug)
+    const lessons = `/${slug}/units/first/lessons`
+    expect((await request(lessons, 'POST', { id: 'one', content: lesson('Первый') })).status).toBe(
+      201,
+    )
+    type Outline = {
+      draftVersion: string
+      placementVersion: string
+      units: { key: string; version: string; lessons: { id: string; draftRevision: number }[] }[]
+    }
+    const seenOf = async () => {
+      const outline = (await (await request(`/${slug}`)).json()) as Outline
+      return {
+        course: outline.draftVersion,
+        placement: outline.placementVersion,
+        units: Object.fromEntries(outline.units.map(({ key, version }) => [key, version])),
+        lessons: Object.fromEntries(
+          outline.units.flatMap((item) =>
+            item.lessons.map(({ id, draftRevision }) => [id, draftRevision]),
+          ),
+        ),
+      }
+    }
+    const seen = await seenOf()
+    // После того как человек открыл оглавление, агент поправил урок и создал новый
+    const revision = seen.lessons.one
+    expect(
+      (
+        await request(`/${slug}/lessons/one`, 'PUT', {
+          content: lesson('Сырой черновик агента'),
+          revision,
+        })
+      ).status,
+    ).toBe(200)
+    expect((await request(lessons, 'POST', { id: 'two', content: lesson('Новый') })).status).toBe(
+      201,
+    )
+    for (const path of [`/${slug}/publish`, `/${slug}/units/first/publish`]) {
+      const refused = await request(path, 'POST', { seen })
+      expect(refused.status).toBe(409)
+      const body = (await refused.json()) as {
+        error: { code: string; message: string; issues: { path: string }[] }
+      }
+      expect(body.error.code).toBe('draft_changed')
+      expect(body.error.message).toContain('«Сырой черновик агента»')
+      expect(body.error.issues.map(({ path }) => path).sort()).toEqual([
+        'lessons.one',
+        'lessons.two',
+      ])
+    }
+    const units = await request(`/${slug}/publish-units`, 'POST', { ids: ['first'], seen })
+    expect(units.status).toBe(409)
+    expect((await publicCourse(slug)).status).toBe(404)
+
+    // Свежий список — публикуется
+    expect((await request(`/${slug}/publish`, 'POST', { seen: await seenOf() })).status).toBe(200)
+    expect(await (await publicCourse(slug)).json()).toMatchObject({
+      units: [{ lessons: [{ title: 'Сырой черновик агента' }, { title: 'Новый' }] }],
+    })
   })
 
   it('отдаёт историю уроков по праву learn.history: участникам сайта да, токену нет', async () => {
