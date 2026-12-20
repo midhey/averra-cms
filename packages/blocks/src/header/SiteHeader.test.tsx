@@ -3,7 +3,13 @@ import { Header, type HeaderInput, type MediaMap } from '@averra/schema'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
 import { SiteHeader } from './SiteHeader'
-import { headerMenuRow, headerRowButton, headerScriptNeeded, siteHeaderView } from './view'
+import {
+  headerButtonShape,
+  headerMenuRow,
+  headerRowButton,
+  headerScriptNeeded,
+  siteHeaderView,
+} from './view'
 
 // Шапка сайта: каждая раскладка, меню без JS (<details>), текущий пункт, «К содержимому»,
 // прозрачная — только над «Первым экраном» на фото, скрипт — только когда он что-то делает
@@ -442,6 +448,40 @@ describe('настройки шапки: ссылки, логотип, вид, �
     expect(root?.getAttribute('data-link-hover')).toBe('color')
     expect(root?.getAttribute('data-mobile-menu')).toBe('fullscreen')
     expect(root?.getAttribute('data-mobile-align')).toBe('center')
+  })
+
+  it('форма кнопки — для сборки сайта: у html она действует на все кнопки страницы', () => {
+    const shapeOf = (header: HeaderInput) => {
+      const view = viewOf(header)
+      if (!view) throw new Error('Шапки нет')
+      return headerButtonShape(view)
+    }
+    expect(shapeOf({ look: { buttonShape: 'pill' } })).toBe('pill')
+    expect(shapeOf({ look: { buttonShape: 'square' } })).toBe('square')
+    // «Как в теме» — без признака: радиус кнопок из темы
+    expect(shapeOf({})).toBeUndefined()
+  })
+
+  it('кнопка шапки, в меню и номер в меню — мастер Button сайта, компактный', () => {
+    const body = render({
+      menu,
+      button: { label: 'Рассчитать', page: 'index' },
+      phone: true,
+      look: { mobileButton: 'menu' },
+    })
+    const buttons = [...body.querySelectorAll('header a[data-appearance]')]
+    // Строка шапки, раскрытое меню и номер телефона контурной кнопкой
+    expect(buttons.map((link) => link.getAttribute('data-size'))).toEqual([
+      'compact',
+      'compact',
+      'compact',
+    ])
+    expect(buttons.map((link) => link.getAttribute('data-appearance'))).toEqual([
+      'filled',
+      'filled',
+      'outline',
+    ])
+    expect(buttons[2]?.getAttribute('href')).toBe('tel:+73420000000')
   })
 
   it('логотип «текст»: знак акцентным шрифтом (украшение) и подпись в две строки', () => {

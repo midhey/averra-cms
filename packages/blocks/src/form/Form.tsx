@@ -7,6 +7,7 @@ import {
 } from '@averra/schema'
 import type { FormEvent, ReactElement } from 'react'
 import type { BlockComponentProps } from '../types'
+import { Button } from '../ui/Button'
 import { Section } from '../ui/Section'
 import styles from './Form.module.css'
 
@@ -102,9 +103,9 @@ export function Form({ id, data, headingLevel, formAction }: BlockComponentProps
           {/* Общая ошибка — над кнопкой: её только что нажали, значит, сообщение в экране, и на
               телефоне его не надо искать под кнопкой */}
           <div className={styles.error} role="alert" data-form-error="" hidden />
-          <button type="submit" className={styles.submit}>
+          <Button type="submit" className={styles.submit}>
             {data.submitLabel}
-          </button>
+          </Button>
         </form>
       </div>
     </Section>

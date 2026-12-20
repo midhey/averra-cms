@@ -5,6 +5,7 @@ import {
   customBlocksCss,
   FooterSlot,
   HeaderSlot,
+  headerButtonShape,
   headerMenuRow,
   headerRowButton,
   headerScriptNeeded,
@@ -227,6 +228,7 @@ if (import.meta.env.DEV) {
   data-sticky-header={header?.sticky ? (header.custom ? 'custom' : header.layout) : undefined}
   data-sticky-header-row={header?.sticky && !header.custom && headerRowButton(header) ? '' : undefined}
   data-sticky-header-menu-row={header?.sticky && !header.custom && headerMenuRow(header) ? '' : undefined}
+  data-button-shape={header && !header.custom ? headerButtonShape(header) : undefined}
 >
   <head>
     <meta charset="utf-8" />

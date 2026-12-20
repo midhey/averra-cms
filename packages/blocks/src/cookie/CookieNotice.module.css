@@ -193,22 +193,10 @@
   gap: var(--space-2);
 }
 
-/* Кнопки одного вида: «Принять все» не заметнее «Только необходимых» */
+/* Кнопки одного вида: «Принять все» не заметнее «Только необходимых». Вид — мастер Button
+   (компактный), здесь только кегль: рядом с мелким текстом уведомления */
 .button {
-  min-height: 2.75rem;
-  padding: var(--space-2) var(--space-4);
-  border: 0;
-  border-radius: var(--radius);
-  background: var(--color-accent);
-  color: var(--color-on-accent);
-  font: inherit;
-  font-size: var(--text-sm);
-  font-weight: 600;
-  cursor: pointer;
-}
-
-.button:hover {
-  background: var(--color-accent-hover);
+  --button-font-size: var(--text-sm);
 }
 
 .linkButton {
@@ -380,10 +368,6 @@ label.option {
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  .button {
-    transition: background-color 0.15s;
-  }
-
   .switch::before {
     transition:
       left 0.15s,

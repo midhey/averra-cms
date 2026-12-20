@@ -312,6 +312,15 @@ export const headerWatchesScroll = (view: SiteHeaderView) =>
 export const headerRowButton = (view: SiteHeaderView) =>
   view.button !== null && view.menu.length === 0 && !view.short
 
+/**
+ * Форма кнопок по настройке шапки: «таблетка» или прямые углы; undefined — как в теме. Шапка
+ * ставит её у себя, сборка сайта — у html: форма действует на все кнопки сайта (мастер Button),
+ * а не только на кнопки шапки. Своя шапка (шаблон) настройки вида не выводит: сборка у неё
+ * атрибут у html не ставит
+ */
+export const headerButtonShape = (view: SiteHeaderView) =>
+  view.look.buttonShape === 'theme' ? undefined : view.look.buttonShape
+
 /** Самый длинный пункт, который ещё встаёт в строку с логотипом, телефоном и кнопкой */
 const INLINE_ITEM_MAX = 24
 /**

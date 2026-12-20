@@ -91,6 +91,9 @@ async function showPreview() {
     viewport.name = 'viewport'
     viewport.content = 'width=device-width, initial-scale=1'
     doc.head.append(viewport)
+    // Форма кнопок из настройки шапки — у всех кнопок страницы, как на сайте (base.css)
+    const shape = body.querySelector('[data-site-header]')?.getAttribute('data-button-shape')
+    if (shape) doc.documentElement.dataset.buttonShape = shape
     const header = body.querySelector<HTMLElement>('[data-site-header][data-sticky]')
     if (header) {
       doc.documentElement.dataset.stickyHeader = header.dataset.layout ?? 'custom'
