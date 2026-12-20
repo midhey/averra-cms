@@ -616,17 +616,17 @@ describe('панель публикации', () => {
     serverApi()
     const user = userEvent.setup()
     await renderWithRouter(<Editor site={site} page={published} />)
-    expect(currentStep()).toBe('Пройдено: На сайте')
+    expect(currentStep()).toBe('На сайте, пройдено')
     await user.type(screen.getByLabelText('Заголовок страницы'), '!')
     expect(currentStep()).toBe('Правки')
     await user.click(screen.getByRole('button', { name: 'Сохранить' }))
     await vi.waitFor(() => expect(currentStep()).toBe('Черновик сохранён'))
-    expect(spoken(within(rail()).getAllByRole('listitem')[0])).toBe('Пройдено: Правки')
+    expect(spoken(within(rail()).getAllByRole('listitem')[0])).toBe('Правки, пройдено')
     await user.click(screen.getByRole('button', { name: 'Опубликовать' }))
     await vi.waitFor(() =>
       expect(status().textContent).toBe('Опубликовано. Обнови сайт, чтобы увидеть'),
     )
-    expect(currentStep()).toBe('Пройдено: На сайте')
+    expect(currentStep()).toBe('На сайте, пройдено')
   })
 
   it('«Опубликовать» без правок недоступно, когда на сайте уже этот черновик', async () => {
