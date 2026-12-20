@@ -906,4 +906,61 @@ describe('конфликт версий: правки человека не пр
       updatedAt: '2026-10-15T00:00:00Z',
     })
   })
+  it('копия создана, а запись правок упала: повтор пишет в ту же копию, второй копии нет', async () => {
+    const user = userEvent.setup()
+    const requests: { method: string; url: string; body?: Record<string, unknown> }[] = []
+    let copyFails = true
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string, init?: RequestInit) => {
+        const method = init?.method ?? 'GET'
+        const body = init?.body ? JSON.parse(String(init.body)) : undefined
+        requests.push({ method, url: String(url), body })
+        if (String(url).endsWith('/pages/index')) {
+          if (method === 'PUT') return draftChanged('Страницу удалили, пока она была открыта')
+          return Response.json({ error: { code: 'not_found', message: 'Нет' } }, { status: 404 })
+        }
+        if (method === 'POST' && String(url).endsWith('/pages')) {
+          return Response.json(
+            { ...published, slug: body.slug, title: body.title, updatedAt: '2026-10-15T00:00:00Z' },
+            { status: 201 },
+          )
+        }
+        if (String(url).endsWith('/pages/index-kopiya')) {
+          if (method === 'GET') {
+            return Response.json({
+              ...published,
+              slug: 'index-kopiya',
+              updatedAt: '2026-10-15T00:00:01Z',
+            })
+          }
+          if (copyFails) {
+            copyFails = false
+            return Response.json(
+              { error: { code: 'internal', message: 'Сервер не ответил' } },
+              { status: 500 },
+            )
+          }
+          return Response.json({ ...published, slug: 'index-kopiya' })
+        }
+        return Response.json({ items: [], maxBytes: 1024 })
+      }),
+    )
+    const { router } = await renderWithRouter(<Editor site={site} page={published} />)
+    await user.type(screen.getByLabelText('Заголовок страницы'), '!')
+    await user.click(screen.getByRole('button', { name: 'Сохранить' }))
+    await user.click(await screen.findByRole('button', { name: 'Сохранить как новую страницу' }))
+    expect(await screen.findByText(/Не удалось сохранить как новую страницу/)).toBeTruthy()
+    await user.click(screen.getByRole('button', { name: 'Сохранить как новую страницу' }))
+    await vi.waitFor(() => expect(router.state.location.pathname).toBe('/pages/index-kopiya'))
+    expect(requests.filter((request) => request.method === 'POST')).toHaveLength(1)
+    const writes = requests.filter(
+      (request) => request.method === 'PUT' && request.url.endsWith('/pages/index-kopiya'),
+    )
+    // Повтор — в ту же копию и с её свежей версией из чтения
+    expect(writes.map(({ body }) => body?.updatedAt)).toEqual([
+      '2026-10-15T00:00:00Z',
+      '2026-10-15T00:00:01Z',
+    ])
+  })
 })
