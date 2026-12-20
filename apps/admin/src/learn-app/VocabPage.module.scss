@@ -340,6 +340,7 @@
   gap: var(--space-1) ui.rem(24);
   padding-block: ui.rem(14);
 
+  // stylelint-disable-next-line selector-disallowed-list -- место в сетке, вид — мастер
   > a { justify-self: start; }
 
   @include ui.breakpoint-down(small) { grid-template-columns: minmax(0, 1fr) auto; }

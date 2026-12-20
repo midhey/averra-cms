@@ -5,8 +5,6 @@
 .heading {
   @include ui.breakpoint(small) { grid-template-columns: minmax(0, 1fr) minmax(16rem, 26.25rem); }
 
-  input { min-block-size: ui.rem(50); }
-
   svg {
     inline-size: ui.rem(20);
     block-size: ui.rem(20);
@@ -77,8 +75,6 @@
   display: grid;
   align-content: start;
   gap: ui.rem(10);
-
-  > a { justify-content: center; }
 }
 
 .tutorPerson {
@@ -191,6 +187,7 @@
     gap: var(--space-3);
     padding: var(--space-3);
 
+    // stylelint-disable-next-line selector-disallowed-list -- место в сетке, вид — мастер
     > a { grid-column: 1 / -1; }
   }
 

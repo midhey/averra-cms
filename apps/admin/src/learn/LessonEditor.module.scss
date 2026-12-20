@@ -21,11 +21,6 @@
 .title {
   flex: 1 1 ui.rem(240);
   min-width: 0;
-
-  input {
-    font-size: var(--font-size-title);
-    font-weight: var(--font-weight-bold);
-  }
 }
 
 .actions {
@@ -116,10 +111,6 @@
 
 .outline {
   grid-template-columns: minmax(0, 1fr);
-
-  > button {
-    white-space: normal;
-  }
 }
 
 .previewPane {
@@ -232,6 +223,7 @@
   border: ui.rem(1) solid var(--color-border-subtle);
   border-radius: var(--radius-control);
 
+  // stylelint-disable-next-line selector-disallowed-list -- место в сетке, вид — мастер
   > button {
     justify-self: start;
   }
@@ -266,11 +258,6 @@
   padding: 0;
   margin: 0;
   list-style: none;
-
-  button {
-    overflow-wrap: anywhere;
-    white-space: normal;
-  }
 }
 
 .choiceOption {
@@ -301,14 +288,15 @@
 .choiceRadio {
   display: grid;
   place-items: center;
+}
 
-  input {
-    inline-size: ui.rem(18);
-    block-size: ui.rem(18);
-    accent-color: var(--color-action);
+// Своя радиокнопка «правильный вариант» — не мастер, поэтому класс, а не тег
+.choiceRadioInput {
+  inline-size: ui.rem(18);
+  block-size: ui.rem(18);
+  accent-color: var(--color-action);
 
-    @include ui.focus-ring;
-  }
+  @include ui.focus-ring;
 }
 
 .pair {

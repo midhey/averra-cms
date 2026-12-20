@@ -495,6 +495,8 @@
   display: inline-flex;
   align-items: center;
   gap: var(--space-1);
+  max-inline-size: 100%;
+  text-align: center;
   font-weight: 800;
 }
 
@@ -515,13 +517,7 @@
 
   > div { inline-size: 100%; }
 
-  // Кнопка не шире карточки: длинная подпись переносится, а не выходит за край. Размер и вес —
-  // мастер-Button (вес кабинета — токен темы)
-  > a {
-    max-inline-size: 100%;
-    white-space: normal;
-    text-align: center;
-  }
+  // Кнопка не шире карточки и переносит длинную подпись — пропс wrap мастера (HomeCourses.tsx)
 
   .courseCard[data-featured] & {
     @include ui.breakpoint-down(small) { justify-items: stretch; }
@@ -719,6 +715,7 @@
     font-size: ui.rem(13);
   }
 
+  // stylelint-disable-next-line selector-disallowed-list -- место в сетке, вид — мастер
   .courseEnd > a:not(.cardAction) {
     justify-self: stretch;
     margin-block-start: ui.rem(4);

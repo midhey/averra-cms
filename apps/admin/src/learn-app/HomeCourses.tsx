@@ -182,7 +182,9 @@ function HomeCourseCard({
           )}
           {direct ? (
             <LearnLink
-              className={featured ? buttonClassName({ variant: 'primary' }) : styles.cardAction}
+              className={
+                featured ? buttonClassName({ variant: 'primary', wrap: true }) : styles.cardAction
+              }
               to="/courses/$slug/lessons/$id"
               params={{ slug: course.slug, id: direct.lesson.id }}
               aria-label={`${lessonAction}: ${course.title}`}

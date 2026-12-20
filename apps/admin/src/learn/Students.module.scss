@@ -211,6 +211,7 @@
   margin: 0;
   border: 0;
 
+  // stylelint-disable-next-line selector-disallowed-list -- место в сетке, вид — мастер
   > button {
     justify-self: start;
   }

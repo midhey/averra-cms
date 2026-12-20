@@ -457,6 +457,7 @@ function IssuedDialog({ token, onClose }: { token: Issued; onClose: () => void }
             readOnly
             value={token.token}
             className={styles.copyField}
+            mono
             spellCheck={false}
             autoComplete="off"
             onFocus={(event) => event.target.select()}

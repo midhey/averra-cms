@@ -70,6 +70,7 @@
   :where(h2) { font-size: var(--font-size-headline); }
   :where(h3) { font-size: var(--font-size-title); }
 
+  // stylelint-disable-next-line selector-disallowed-list -- база голого поля; :where — вес 0
   :where(input:not([type="checkbox"], [type="radio"])) {
     min-inline-size: 0;
     max-inline-size: 100%;
@@ -84,6 +85,7 @@
 
   // Вес (0,1,1): сильнее глобального :focus-visible кита (0,1,0), но слабее фокуса компонента
   // (.input:focus-visible — 0,2,0)
+  // stylelint-disable-next-line selector-disallowed-list -- только кольцо фокуса, слабее мастера
   :is(input, textarea, select):where(:not([type="checkbox"], [type="radio"])):focus-visible {
     border-color: var(--color-focus-ring);
     outline-offset: -1px;
@@ -217,7 +219,9 @@
 }
 
 // Профиль в шапке — аватар и имя без рамки кнопки (макеты): 15 px, 700, между ними 10 px.
-// :is(a) поднимает вес селектора над классом кнопки
+// :is(a) поднимает вес селектора над классом кнопки. Исключение до своего мастера «профиль в
+// шапке»: вариантом Button этот вид не описать (аватар, имя с обрезкой, без полей на компьютере)
+// stylelint-disable-next-line selector-disallowed-list -- профиль в шапке, ждёт свой мастер
 .accountAction:is(a) {
   max-inline-size: 14rem;
   gap: ui.rem(10);
@@ -281,16 +285,10 @@
 .authHint {
   color: var(--color-text-muted);
   text-align: center;
-
-  a { font-weight: 650; }
 }
 
-// Плавающая подпись как у почты; рамку, фокус и ошибку рисует само поле, здесь только цифры кода
-.codeField input {
-  font-family: var(--font-mono);
-  font-size: var(--font-size-title);
-  letter-spacing: 0.3em;
-}
+// «Войти» / «Зарегистрироваться» в подсказке под формой — класс на ссылке, не правило по тегу
+.authHintLink { font-weight: 650; }
 
 .authSteps {
   display: flex;
@@ -726,6 +724,7 @@
   gap: ui.rem(8) ui.rem(24);
   padding-block: ui.rem(12);
 
+  // stylelint-disable-next-line selector-disallowed-list -- место в сетке, вид — мастер
   > a { grid-area: close; }
 
   @include ui.breakpoint-down(small) {
@@ -862,7 +861,9 @@
   padding-block-start: var(--space-4);
   border-block-start: 1px solid var(--color-border);
 
-  a {
+  // Соседний урок — свой элемент (подпись и название в две строки), а не перекрашенный TextLink:
+  // класс на ссылке, не правило по тегу
+  .neighbor {
     display: grid;
     min-inline-size: 0;
     max-inline-size: 100%;
@@ -964,6 +965,7 @@
   align-self: end;
 }
 
+// stylelint-disable-next-line selector-disallowed-list -- ширина обёртки поля по типу, не поле
 .field:has(input[type="number"]) { max-inline-size: 9rem; }
 .row:has(.field) { align-items: end; }
 

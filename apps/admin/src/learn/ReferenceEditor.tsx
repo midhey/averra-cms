@@ -184,6 +184,7 @@ export function ReferenceEditor({
             <Button
               type="submit"
               variant="primary"
+              block
               loading={pressed === 'save'}
               aria-disabled={write.isPending || !dirty || undefined}
             >
@@ -192,6 +193,7 @@ export function ReferenceEditor({
             {row && canPublish && (
               <Button
                 ref={publishButton}
+                block
                 loading={pressed === 'publish'}
                 aria-disabled={publishBlocked || undefined}
                 onClick={() => {

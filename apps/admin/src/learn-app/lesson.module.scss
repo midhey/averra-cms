@@ -332,10 +332,5 @@ section.outro {
   @include ui.breakpoint-down(small) {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
-
-    > a { justify-content: center; }
   }
 }
-
-// «К оглавлению курса» — вторичная с рамкой цвета темы (макет); вес — токен темы кабинета
-.summaryAction:is(a) { border-color: var(--color-primary); }

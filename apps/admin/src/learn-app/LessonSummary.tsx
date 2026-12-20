@@ -9,7 +9,6 @@ import { type ReactNode, useEffect, useRef } from 'react'
 import { AchievementIcon } from '../ui/AchievementIcon'
 import { buttonClassName } from '../ui/Button'
 import { Card } from '../ui/Card'
-import { cx } from '../ui/cx'
 import { FolderCard } from '../ui/FolderCard'
 import { HandNote } from '../ui/HandNote'
 import { Icon } from '../ui/Icon'
@@ -160,7 +159,7 @@ export function LessonSummary({
         <LearnLink
           to="/courses/$slug"
           params={{ slug }}
-          className={cx(buttonClassName(), styles.summaryAction)}
+          className={buttonClassName({ variant: 'brand' })}
         >
           К оглавлению курса
         </LearnLink>

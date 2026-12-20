@@ -12,7 +12,6 @@ import { buttonClassName } from '../ui/Button'
 import { Card } from '../ui/Card'
 import { Icon } from '../ui/Icon'
 import { focusScreenHeading } from '../ui/route-focus'
-import { textLinkClassName } from '../ui/TextLink'
 import {
   type CourseOutline,
   LearnRequestError,
@@ -322,7 +321,7 @@ function LessonNeighbors({
           to="/courses/$slug/lessons/$id"
           params={{ slug, id: previous.id }}
           rel="prev"
-          className={textLinkClassName()}
+          className={styles.neighbor}
         >
           <span>
             <Icon name="chevron-left" size={16} /> Предыдущий урок
@@ -336,7 +335,7 @@ function LessonNeighbors({
           params={{ slug, id: next.id }}
           rel="next"
           data-next=""
-          className={textLinkClassName()}
+          className={styles.neighbor}
         >
           <span>
             Следующий урок <Icon name="chevron-right" size={16} />

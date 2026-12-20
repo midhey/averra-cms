@@ -258,7 +258,7 @@ export function AuthPage({
           {step.kind === 'code' && (
             <FloatingInput
               label="Код из письма"
-              className={styles.codeField}
+              code
               error={errorAt('code')}
               ref={input}
               name="code"
@@ -339,7 +339,11 @@ export function AuthPage({
       {showForm && step.kind === 'email' && (
         <p className={styles.authHint}>
           {signingUp ? 'Уже есть аккаунт? ' : 'Впервые здесь? '}
-          <LearnLink to={signingUp ? '/login' : '/register'} search={{ next }}>
+          <LearnLink
+            to={signingUp ? '/login' : '/register'}
+            search={{ next }}
+            className={styles.authHintLink}
+          >
             {signingUp ? 'Войти' : 'Зарегистрироваться'}
           </LearnLink>
         </p>

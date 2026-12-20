@@ -63,6 +63,8 @@ export function LearnActions({
             <Button
               key={action.label}
               size="small"
+              wrap
+              align="start"
               icon={action.icon}
               variant={action.danger ? 'danger' : 'quiet'}
               disabled={action.disabled}

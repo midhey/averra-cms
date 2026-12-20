@@ -121,6 +121,7 @@ export function CatalogPage() {
             label="Поиск по курсам"
             placeholder="Найти курс"
             icon="search"
+            size="large"
             hideLabel
             value={query}
             onChange={(event) => {

@@ -84,7 +84,7 @@ export function LessonOutline({
       {blocks.length === 0 && (
         <p className={styles.muted}>Добавьте объяснение или первое упражнение.</p>
       )}
-      <Button size="small" icon="plus" disabled={disabled} onClick={onAdd}>
+      <Button size="small" icon="plus" wrap disabled={disabled} onClick={onAdd}>
         Добавить блок или упражнение
       </Button>
     </nav>
