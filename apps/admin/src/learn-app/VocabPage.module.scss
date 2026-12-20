@@ -282,15 +282,7 @@
   justify-content: end;
   gap: ui.rem(6);
 
-  @include ui.breakpoint(small) {
-    > button, > span > button {
-      inline-size: ui.rem(40);
-      min-inline-size: 0;
-      block-size: ui.rem(40);
-      min-block-size: 0;
-    }
-  }
-
+  // Озвучка и «Удалить» — мастер-кнопки одного размера (44 px): свой размер страница не задаёт
   @include ui.breakpoint-down(small) {
     grid-row: 1;
     grid-column: 2;

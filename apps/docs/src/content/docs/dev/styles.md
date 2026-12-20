@@ -269,8 +269,8 @@ sidebar:
 
 | Компонент | Пропсы | Разметка (контракт миксина, общий с серверным HTML) |
 |---|---|---|
-| `Button`, `buttonClassName` | `variant`: `primary`, `secondary` (обводка), `quiet`, `inverse` (светлая на тёмной подложке), `outline` (прозрачная рядом с `inverse`), `highlight`, `danger`; `size`: `small` (36 px), `medium` (44 px), `large` (52 px), `xl` (54 px, 17 px, первый экран кабинета); `block` (во всю ширину), `loading`, `icon`. Высоту, поля, кегль и вес страница снаружи не меняет — только место в сетке | — |
-| `IconButton`, `iconButtonClassName` | `label` (обязателен), `icon`, `variant`: `quiet`, `secondary`, `primary` («Слушать» в тесте уровня); `size`, `badge` | — |
+| `Button`, `buttonClassName` | `variant`: `primary`, `secondary` (обводка), `quiet`, `inverse` (светлая на тёмной подложке), `outline` (прозрачная рядом с `inverse`), `highlight`, `danger`; `size`: `compact` (28 px, на сенсорном экране 44 — строка списка слов), `small` (36 px), `medium` (44 px), `large` (52 px), `xl` (54 px, 17 px, первый экран кабинета); `block` (во всю ширину), `loading`, `icon`. Высоту, поля, кегль и вес страница снаружи не меняет — только место в сетке | — |
+| `IconButton`, `iconButtonClassName` | `label` (обязателен), `icon`, `variant`: `quiet`, `secondary`, `primary` («Слушать» в тесте уровня); `size` (как у `Button`, `compact` — озвучка в «Словах урока»), `shape`: `square`, `round` (круг), `badge`. Радиус и ширину кнопки страница не задаёт | — |
 | `TextLink`, `textLinkClassName` | `variant`: `plain` (цвет текста, тонкая линия), `action` (жирная, линия `--color-link-line`); `size`: без него — кегль текста вокруг, `body`, `caption` («Справочник курса», «Все курсы →» на телефоне). Ссылка на страницу — `TextLink`, своих классов ссылки-действия у страниц нет | `class="text-link"` |
 | `TextLinkButton` | действие без перехода в виде ссылки («Изменить почту», «Пройти урок ещё раз»): `variant` и `size` как у `TextLink`, `danger` | — |
 | `ProgressBar` | `value`, `max`, `tone`: `primary`, `action`, `level`, `inverse`; `size`: `medium`, `thin`; подпись — `aria-label` | `progress` |

@@ -222,6 +222,20 @@ export function CabinetKitShowcase({ Section }: { Section: (props: SectionProps)
           <IconButton label="Закрыть подсказку" icon="close" variant="secondary" />
           <IconButton label="Настройки урока" icon="settings" />
         </div>
+        <div className={styles.row}>
+          <IconButton
+            label="Озвучить слово"
+            icon="play"
+            variant="secondary"
+            size="compact"
+            shape="round"
+          />
+          <IconButton label="Удалить слово" icon="trash" variant="secondary" size="compact" />
+          <Button size="compact">Компактная</Button>
+        </div>
+        <p className={styles.note}>
+          size="compact" — строка списка слов: 28 px, на сенсорном экране 44. Круг — shape="round".
+        </p>
         <table className={styles.states}>
           <caption className="visually-hidden">Состояния кнопок кабинета</caption>
           <thead>

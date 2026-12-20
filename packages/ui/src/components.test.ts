@@ -49,6 +49,19 @@ describe('мастер-компоненты: стили', () => {
     expect(base['font-weight']).toBe('var(--button-font-weight, var(--font-weight-semibold))')
   })
 
+  it('компактная кнопка — 28 px, на сенсорном экране полная цель; круг — проп формы', () => {
+    const source = css('Button.module.scss')
+    expect(rule(source, '.compact')['min-height']).toBe('1.75rem')
+    expect(rule(source, '.iconOnly.compact')['min-width']).toBe('1.75rem')
+    expect(source).toMatch(
+      /@media \(pointer: coarse\)\s*\{\s*\.compact\s*\{\s*min-height: var\(--size-control\)/u,
+    )
+    expect(source).toMatch(
+      /@media \(pointer: coarse\)\s*\{\s*\.iconOnly\.compact\s*\{\s*min-width: var\(--size-control\)/u,
+    )
+    expect(rule(source, '.round')['border-radius']).toBe('var(--radius-pill)')
+  })
+
   it('крошки — одна строка с многоточием, на телефоне видны два последних пункта', () => {
     const source = css('Breadcrumbs.module.scss')
     expect(rule(source, '.root ol')['white-space']).toBe('nowrap')
@@ -277,6 +290,12 @@ describe('кабинет не меняет размер мастер-кнопк�
         selector,
       ).toEqual([])
     }
+  })
+
+  it('размер озвучки и «Удалить» в списках слов задаёт мастер, а не страница', () => {
+    // Были .word button (28 px и круг) и .wordActions > button (40 px)
+    expect(hasRule(learnApp('lesson.module.scss'), '.word button')).toBe(false)
+    expect(learnApp('VocabPage.module.scss')).not.toMatch(/\.wordActions > (span > )?button/u)
   })
 
   it('прежние классы-размеры удалены', () => {

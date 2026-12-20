@@ -144,6 +144,19 @@
   font-weight: var(--font-weight-medium);
 }
 
+// Компактная — строка списка (озвучка слова): 28 px, чтобы строка оставалась строкой. На
+// сенсорном экране — полная цель 44 px: двенадцать кнопок подряд с шагом 30 px палец путает.
+// Правило мастера, а не страницы: размер выбирают пропсом size="compact"
+.compact {
+  min-height: ui.rem(28);
+  padding-inline: ui.rem(10);
+  font-size: var(--font-size-caption);
+
+  @media (pointer: coarse) {
+    min-height: var(--size-control);
+  }
+}
+
 // Квадратная кнопка-иконка: ширина равна высоте
 .iconOnly {
   min-width: var(--size-control);
@@ -152,6 +165,19 @@
 
 .iconOnly.small {
   min-width: var(--size-control-small);
+}
+
+.iconOnly.compact {
+  min-width: ui.rem(28);
+
+  @media (pointer: coarse) {
+    min-width: var(--size-control);
+  }
+}
+
+// Круглая кнопка-иконка (озвучка слова): форма — пропс shape="round", а не радиус со страницы
+.round {
+  border-radius: var(--radius-pill);
 }
 
 // Значок с числом в углу кнопки-иконки: «SEO» с тремя советами

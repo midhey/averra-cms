@@ -102,6 +102,26 @@ describe('IconButton', () => {
     expect(button.className).toContain(buttonClassName({ variant: 'primary', size: 'large' }))
   })
 
+  it('компактный круг — размер и форма пропсами мастера', () => {
+    render(
+      <IconButton
+        label="Озвучить слово"
+        icon="play"
+        variant="secondary"
+        size="compact"
+        shape="round"
+      />,
+    )
+    const button = screen.getByRole('button', { name: 'Озвучить слово' })
+    const look = iconButtonClassName({ variant: 'secondary', size: 'compact', shape: 'round' })
+    expect(button.className).toBe(look)
+    expect(look).toContain(buttonClassName({ variant: 'secondary', size: 'compact' }))
+    // Круг — отдельный класс: квадратная того же размера отличается только им
+    const square = iconButtonClassName({ variant: 'secondary', size: 'compact' })
+    expect(look.startsWith(square)).toBe(true)
+    expect(look).not.toBe(square)
+  })
+
   it('без подписи не компилируется', () => {
     // @ts-expect-error label обязателен: кнопки-иконки без имени не бывает
     const element = <IconButton icon="close" />

@@ -20,10 +20,14 @@ export type ButtonVariant =
   | 'highlight'
   | 'danger'
 /**
- * Высота: small — 36 px, medium — 44 px, large — 52 px (главная кнопка формы), xl — 54 px и 17 px
- * текста (кнопки первого экрана кабинета и «Повторить слова» по макетам)
+ * Высота: compact — 28 px, на сенсорном экране 44 (озвучка в строке списка слов: строка остаётся
+ * строкой, а пальцу — полная цель), small — 36 px, medium — 44 px, large — 52 px (главная кнопка
+ * формы), xl — 54 px и 17 px текста (кнопки первого экрана кабинета и «Повторить слова» по макетам)
  */
-export type ButtonSize = 'small' | 'medium' | 'large' | 'xl'
+export type ButtonSize = 'compact' | 'small' | 'medium' | 'large' | 'xl'
+
+/** Форма кнопки-иконки: square — скругление органа управления, round — круг (озвучка слова) */
+export type IconButtonShape = 'square' | 'round'
 
 type Look = {
   variant?: ButtonVariant | undefined
@@ -107,11 +111,13 @@ export type IconButtonVariant = 'secondary' | 'quiet' | 'primary'
 export function iconButtonClassName({
   variant = 'quiet',
   size = 'medium',
+  shape = 'square',
 }: {
   variant?: IconButtonVariant | undefined
   size?: ButtonSize | undefined
+  shape?: IconButtonShape | undefined
 } = {}) {
-  return cx(buttonClassName({ variant, size }), styles.iconOnly)
+  return cx(buttonClassName({ variant, size }), styles.iconOnly, shape === 'round' && styles.round)
 }
 
 type IconButtonProps = Omit<ComponentPropsWithRef<'button'>, 'children' | 'aria-label'> & {
@@ -120,6 +126,7 @@ type IconButtonProps = Omit<ComponentPropsWithRef<'button'>, 'children' | 'aria-
   icon: IconName
   variant?: IconButtonVariant | undefined
   size?: ButtonSize | undefined
+  shape?: IconButtonShape | undefined
   /**
    * Значок в углу кнопки (CountBadge): «3 совета» у «SEO». Число должно быть и в label — значок
    * для диктора скрыт
@@ -133,6 +140,7 @@ export function IconButton({
   icon,
   variant = 'quiet',
   size,
+  shape,
   type = 'button',
   disabled,
   title,
@@ -148,7 +156,7 @@ export function IconButton({
       aria-label={label}
       title={title ?? (disabled ? `${label} · действие недоступно` : label)}
       className={cx(
-        iconButtonClassName({ variant, size }),
+        iconButtonClassName({ variant, size, shape }),
         badge ? styles.withBadge : undefined,
         className,
       )}

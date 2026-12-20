@@ -1,7 +1,12 @@
-import { type ExerciseResult, type LearnPlayerUi, ListenButton } from '@averra/blocks/learn-player'
+import {
+  type ExerciseResult,
+  LearnPlayerUi,
+  ListenButton,
+  type PlayerButtonProps,
+} from '@averra/blocks/learn-player'
 import { type LearnBlock, learnReferenceArticlePath } from '@averra/schema'
 import type { ContextType } from 'react'
-import { Button, iconButtonClassName } from '../ui/Button'
+import { Button, type ButtonSize, type IconButtonShape, iconButtonClassName } from '../ui/Button'
 import { Card } from '../ui/Card'
 import { cx } from '../ui/cx'
 import { Disclosure } from '../ui/Disclosure'
@@ -12,18 +17,29 @@ import styles from './lesson.module.scss'
 import { xp } from './progress'
 import student from './student.module.scss'
 
+/**
+ * Кнопка плеера — мастер Button. Кнопка-иконка озвучки (look play/stop) — iconButtonClassName:
+ * размер и форму выбирает тот, кто ставит плеер, пропсами мастера, а не правилом страницы
+ */
+function notebookButton(icon: { size?: ButtonSize; shape?: IconButtonShape } = {}) {
+  return function NotebookButton({ look, className, ...props }: PlayerButtonProps) {
+    return (
+      <Button
+        {...props}
+        data-learn-control=""
+        className={cx(
+          className,
+          (look === 'play' || look === 'stop') &&
+            iconButtonClassName({ variant: 'secondary', ...icon }),
+        )}
+        variant={look === 'primary' ? 'primary' : 'secondary'}
+      />
+    )
+  }
+}
+
 export const lessonNotebook = {
-  Button: ({ look, className, ...props }) => (
-    <Button
-      {...props}
-      data-learn-control=""
-      className={cx(
-        className,
-        (look === 'play' || look === 'stop') && iconButtonClassName({ variant: 'secondary' }),
-      )}
-      variant={look === 'primary' ? 'primary' : 'secondary'}
-    />
-  ),
+  Button: notebookButton(),
   linkClassName: textLinkClassName(),
   Hint: ({ children }) => (
     <Sticker tilt="none" className={styles.hint}>
@@ -55,6 +71,12 @@ export const lessonNotebook = {
   ),
 } satisfies NonNullable<ContextType<typeof LearnPlayerUi>>
 
+// «Слова урока»: озвучка — компактный круг (28 px, на сенсорном экране 44), строка остаётся строкой
+const wordListNotebook = {
+  ...lessonNotebook,
+  Button: notebookButton({ size: 'compact', shape: 'round' }),
+} satisfies NonNullable<ContextType<typeof LearnPlayerUi>>
+
 export function LessonHelp({
   blocks,
   referenceSlug,
@@ -76,23 +98,25 @@ export function LessonHelp({
             </h2>
             <span>попадут в словарь</span>
           </div>
-          {/* biome-ignore lint/a11y/noRedundantRoles: Safari без маркеров теряет семантику списка. */}
-          <ul role="list">
-            {words.map(({ word, translation }, index) => (
-              <li className={styles.word} key={`${word}-${index}`}>
-                <div>
-                  <strong lang={language}>{word}</strong>
-                  <p>{translation}</p>
-                </div>
-                <ListenButton
-                  text={word}
-                  language={language}
-                  accessibleLabel={`Озвучить слово ${word}`}
-                  compact
-                />
-              </li>
-            ))}
-          </ul>
+          <LearnPlayerUi value={wordListNotebook}>
+            {/* biome-ignore lint/a11y/noRedundantRoles: Safari без маркеров теряет семантику списка. */}
+            <ul role="list">
+              {words.map(({ word, translation }, index) => (
+                <li className={styles.word} key={`${word}-${index}`}>
+                  <div>
+                    <strong lang={language}>{word}</strong>
+                    <p>{translation}</p>
+                  </div>
+                  <ListenButton
+                    text={word}
+                    language={language}
+                    accessibleLabel={`Озвучить слово ${word}`}
+                    compact
+                  />
+                </li>
+              ))}
+            </ul>
+          </LearnPlayerUi>
         </Card>
       )}
       {referenceSlug && (
