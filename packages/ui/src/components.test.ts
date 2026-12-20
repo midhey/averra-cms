@@ -259,3 +259,64 @@ describe('кабинет не меняет размер мастер-кнопк�
     expect(learnApp('placement.module.scss')).not.toMatch(/\.(startAction|recommendationAction)\b/u)
   })
 })
+
+describe('кабинет: заливка акцентом, горчица и стикеры', () => {
+  const learnApp = (file: string) => css(`../learn-app/${file}`)
+
+  // Кольцо фокуса зависит от подложки: на заливке акцентом цвет фокуса (= акцент) не виден
+  it.each([
+    ['Card.module.scss', '.inverse'],
+    ['../learn-app/lesson.module.scss', 'section.outro'],
+    ['../learn-app/placement.module.scss', 'section.recommendation'],
+    ['../learn-app/learn.module.scss', '.resume'],
+    ['../learn-app/student.module.scss', '.goal'],
+  ])('%s %s: заливка общим миксином, кольцо фокуса видно', (file, selector) => {
+    const source = css(file)
+    expect(hasRule(source, selector), `${file}: нет правила ${selector}`).toBe(true)
+    const look = rule(source, selector)
+    expect(look.background).toBe('var(--color-primary)')
+    expect(look['--color-focus-ring']).toBe('var(--learn-inverse-focus, var(--color-primary-text))')
+  })
+
+  it('формула горчицы осталась только запасной в теме: страницы берут роли', () => {
+    for (const file of [
+      'lesson.module.scss',
+      'placement.module.scss',
+      'CatalogPage.module.scss',
+      'VocabPage.module.scss',
+    ]) {
+      expect(learnApp(file), file).not.toMatch(/var\(--level-3\) 70%, var\(--sticker-1\)/u)
+    }
+    const theme = rule(
+      compile(resolve(import.meta.dirname, 'learn.scss'), { importers: [averraUiImporter] }).css,
+      '[data-learn-theme]',
+    )
+    expect(theme['--button-highlight']).toMatch(/^var\(--learn-highlight, /u)
+    expect(theme['--button-highlight-text']).toBe('var(--learn-highlight-ink, var(--color-text))')
+    expect(theme['--color-primary-accent']).toBe(
+      'var(--learn-on-primary-accent, var(--color-primary-text))',
+    )
+    expect(theme['--color-neutral-text']).toBe('var(--learn-muted-ink, var(--color-muted))')
+  })
+
+  it('вид главной plain подменяет стикеры вместе с их чернилами', () => {
+    const plain = rule(learnApp('HomePage.module.scss'), '.home[data-home-style="plain"]')
+    const stickers = Object.keys(plain).filter((name) => /^--sticker-\d$/u.test(name))
+    expect(stickers.length).toBeGreaterThan(0)
+    // Чернила на корне посчитаны от прежнего стикера: без подмены — тёмное на тёмном
+    for (const sticker of stickers)
+      expect(plain[`${sticker}-ink`], sticker).toBe('var(--color-text)')
+  })
+
+  it('тени кабинета — чернилами теней темы, а не цветом текста', () => {
+    for (const file of [
+      'HomePage.module.scss',
+      'lesson.module.scss',
+      'placement.module.scss',
+      'ProgressPage.module.scss',
+      'VocabPage.module.scss',
+    ]) {
+      expect(learnApp(file), file).not.toMatch(/box-shadow:[^;]*var\(--color-text\)/u)
+    }
+  })
+})

@@ -11,10 +11,16 @@
 
   > .welcomeBand + * { @include ui.breakpoint(medium) { margin-block-start: ui.rem(-4); } }
 
+  // Чернила стикеров (--sticker-N-ink) вычислены на корне темы от прежних стикеров и подмену здесь
+  // не видят: в тёмной теме с пастельной палитрой выходило тёмное на тёмном, в светлой с тёмными
+  // стикерами — светлое на светлом. Поэтому вместе с подложкой меняются и чернила — на текст темы
   &[data-home-style="plain"] {
     --sticker-1: var(--color-surface-muted);
     --sticker-2: var(--color-surface-muted);
     --sticker-3: var(--color-surface-muted);
+    --sticker-1-ink: var(--color-text);
+    --sticker-2-ink: var(--color-text);
+    --sticker-3-ink: var(--color-text);
     --sticker-text: var(--color-text);
   }
 }
@@ -179,7 +185,7 @@
   --paper: var(--color-surface);
   --paper-line: var(--sticker-4);
   --paper-rule-size: #{ui.rem(36)};
-  --paper-shadow: 0 ui.rem(14) ui.rem(26) color-mix(in srgb, var(--color-text) 14%, transparent);
+  --paper-shadow: 0 ui.rem(14) ui.rem(26) color-mix(in srgb, var(--paper-shadow-ink) 14%, transparent);
 
   border: 1px solid var(--color-border);
   box-shadow: var(--paper-shadow);
@@ -205,7 +211,7 @@
   > div { padding: 0 ui.rem(18) ui.rem(16); }
 
   @include ui.breakpoint(medium) {
-    --paper-shadow: 0 ui.rem(20) ui.rem(40) color-mix(in srgb, var(--color-text) 16%, transparent);
+    --paper-shadow: 0 ui.rem(20) ui.rem(40) color-mix(in srgb, var(--paper-shadow-ink) 16%, transparent);
 
     position: absolute;
     inset-block-start: ui.rem(50);
@@ -316,7 +322,7 @@
   font-family: var(--font-hand);
   font-style: var(--font-hand-style);
   line-height: 1.1;
-  box-shadow: 0 ui.rem(10) ui.rem(18) color-mix(in srgb, var(--color-text) 12%, transparent);
+  box-shadow: 0 ui.rem(10) ui.rem(18) color-mix(in srgb, var(--paper-shadow-ink) 12%, transparent);
 }
 
 .collage .collageMood {
@@ -557,7 +563,7 @@
 .courses .placement {
   padding: ui.rem(18) ui.rem(26);
   color: var(--sticker-1-ink);
-  box-shadow: 0 ui.rem(10) ui.rem(20) color-mix(in srgb, var(--color-text) 12%, transparent);
+  box-shadow: 0 ui.rem(10) ui.rem(20) color-mix(in srgb, var(--paper-shadow-ink) 12%, transparent);
   rotate: -0.8deg;
 
   // Значок теста — первый в ссылке; стрелка «Пройти тест →» остаётся своего размера
