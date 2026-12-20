@@ -430,6 +430,24 @@ describe('приём заявки', () => {
     expect(await leadsOf(api, siteId)).toEqual([])
   })
 
+  it('скрытая на сайте форма после публикации не принимает заявки — 404, как удалённая', async () => {
+    const siteId = await siteWithForm()
+    await saveDraft(api, siteId, [{ ...formBlock(), hidden: true }])
+    await publish(api, siteId)
+    const res = await submit(siteId, validFields({ email: freshEmail() }))
+    expect(res.status).toBe(404)
+    expect(await res.text()).toContain('Форма не найдена')
+    // Ни заявки, ни писем о ней
+    expect(await leadsOf(api, siteId)).toEqual([])
+    expect(await outboxOf(api, siteId)).toEqual([])
+
+    // Показали снова — заявки снова принимаются
+    await saveDraft(api, siteId, [formBlock()])
+    await publish(api, siteId)
+    expect((await submit(siteId, validFields())).status).toBe(303)
+    expect(await leadsOf(api, siteId)).toHaveLength(1)
+  })
+
   it('ошибки — понятная страница с подписями полей и ссылкой назад', async () => {
     const siteId = await siteWithForm()
     const res = await submit(siteId, { name: 'Анна', phone: '12' })

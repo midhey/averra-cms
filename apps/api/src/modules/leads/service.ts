@@ -10,6 +10,7 @@ import {
   leadFormLabel,
   MAIN_PAGE_SLUG,
   type MailAddress,
+  visibleBlocks,
 } from '@averra/schema'
 import { and, desc, eq, gt, isNotNull, max, sql } from 'drizzle-orm'
 import type { z } from 'zod'
@@ -88,8 +89,8 @@ async function seenConsent(db: Db, pageId: string, blockId: string, seenAt: stri
  * Блок «Форма» с этим id в ОПУБЛИКОВАННОЙ версии страницы — не в черновике: принимаем то, что
  * видит посетитель. Данные из базы снова идут в работу, поэтому блок проверяется нынешней схемой.
  * Поля проверяются по нынешней версии, а согласие — по той, что видел посетитель (seenAt,
- * seenConsent). undefined — страница не опубликована, блока нет, это не форма или он не проходит
- * схему
+ * seenConsent). undefined — страница не опубликована, блока нет, это не форма, он скрыт на сайте
+ * или не проходит схему
  */
 export async function findPublishedForm(
   db: Db,
@@ -110,9 +111,13 @@ export async function findPublishedForm(
     .from(pages)
     .innerJoin(sites, eq(sites.id, pages.siteId))
     .where(and(eq(pages.siteId, siteId), eq(pages.slug, slug), isNotNull(pages.published)))
-  const block = row?.published?.blocks.find(
-    (candidate) => candidate.id === blockId && candidate.type === 'form',
-  )
+  // Скрытый блок публикация оставляет в pages.published (его видно в истории), но на сайте его
+  // нет — и заявок он не принимает, как удалённый: форму часто прячут, чтобы остановить спам
+  const block =
+    row?.published &&
+    visibleBlocks(row.published.blocks).find(
+      (candidate) => candidate.id === blockId && candidate.type === 'form',
+    )
   if (!row || !block) return undefined
   const props = form.props.safeParse(block.props)
   if (!props.success) {
