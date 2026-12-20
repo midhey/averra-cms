@@ -1,5 +1,67 @@
 # Changelog
 
+## [0.18.0](https://github.com/midhey/averra-cms/compare/v0.17.0...v0.18.0) (2026-12-20)
+
+
+### Features
+
+* **admin:** offer removing a member's notification recipients when disabling or demoting ([4833fdf](https://github.com/midhey/averra-cms/commit/4833fdfcfa48de88535f33a3de7b676605e496c8)), closes [#54](https://github.com/midhey/averra-cms/issues/54)
+* **api:** cap visitor lead confirmations per day and start new sites with them off ([a9acac3](https://github.com/midhey/averra-cms/commit/a9acac3156223a47b2143d367ca0eefa923abd85)), closes [#55](https://github.com/midhey/averra-cms/issues/55)
+* **api:** keep a reserve of login codes for existing students and warn owners at 80% ([78f2d83](https://github.com/midhey/averra-cms/commit/78f2d8356a601eaea45cd7b770d461b66ef7d09f)), closes [#55](https://github.com/midhey/averra-cms/issues/55)
+* **api:** mail owners leads that a dead Telegram chat no longer accepts ([4ab864a](https://github.com/midhey/averra-cms/commit/4ab864ab5f5a50cb8df76c88e3c90b9b43273f80)), closes [#55](https://github.com/midhey/averra-cms/issues/55)
+* **api:** require a draft version from API tokens when saving drafts ([dc388a6](https://github.com/midhey/averra-cms/commit/dc388a6b953da809fefe02015f024829194bd012)), closes [#57](https://github.com/midhey/averra-cms/issues/57)
+* **blocks:** one Button master for site buttons, header button shape applies to all ([c295318](https://github.com/midhey/averra-cms/commit/c295318de5564b3fb1deb1b1667a35d0bf7d1867)), closes [#66](https://github.com/midhey/averra-cms/issues/66)
+* fix the 19.12 logic and components audit ([f6bf812](https://github.com/midhey/averra-cms/commit/f6bf812c23c89c4fefdfe0eeb88f0b2eaa1bad1e))
+* **learn:** account for partial refunds made in the provider dashboard ([9a050c2](https://github.com/midhey/averra-cms/commit/9a050c212de6cd01e0cdb7d5d189009e356deb52)), closes [#59](https://github.com/midhey/averra-cms/issues/59)
+* **learn:** let the owner check a pending payment with the provider from Sales ([a89c90d](https://github.com/midhey/averra-cms/commit/a89c90dc94013d985c59ad8ba5ef8359541e9726)), closes [#59](https://github.com/midhey/averra-cms/issues/59)
+* **learn:** rebuild the site after a course on a landing page is published ([187839d](https://github.com/midhey/averra-cms/commit/187839da3a749079734c35955618c79b70cedd94)), closes [#60](https://github.com/midhey/averra-cms/issues/60)
+* **learn:** warn about paid access before deleting a unit and mark products that no longer sell ([bb3e87a](https://github.com/midhey/averra-cms/commit/bb3e87aec7d358163e0cb9cb24e47a883f2aedc0)), closes [#59](https://github.com/midhey/averra-cms/issues/59)
+* **seo:** hide window pages from search engines by default ([d6d4f22](https://github.com/midhey/averra-cms/commit/d6d4f22590c5d703c55a4d8a5256d8e6ddffd56e)), closes [#60](https://github.com/midhey/averra-cms/issues/60)
+* **seo:** match redirects case-insensitively for Latin letters ([4dbbebd](https://github.com/midhey/averra-cms/commit/4dbbebde51ed9f7aef8aed4c23bcced5c62f68ab)), closes [#60](https://github.com/midhey/averra-cms/issues/60)
+
+
+### Bug Fixes
+
+* **admin:** announce warnings that appear after a choice and reuse InlineAlert for saved notices ([a85948b](https://github.com/midhey/averra-cms/commit/a85948b8ba0ca326d8209db714272b96b300d03f)), closes [#62](https://github.com/midhey/averra-cms/issues/62)
+* **admin:** block clicks on aria-disabled buttons in the master components ([a5067a9](https://github.com/midhey/averra-cms/commit/a5067a908457efe55d46187a4565d1d7386c0a6e)), closes [#62](https://github.com/midhey/averra-cms/issues/62)
+* **admin:** draw the Averra mark as the SVG logo instead of a letter ([fa5bc8d](https://github.com/midhey/averra-cms/commit/fa5bc8d26bab5fb45fa941bd18d1c816557627cb)), closes [#63](https://github.com/midhey/averra-cms/issues/63)
+* **admin:** keep pressed buttons focusable while their request runs ([9cd1b4a](https://github.com/midhey/averra-cms/commit/9cd1b4a4cc159bb51e6bdc446fb4981ea86f3221)), closes [#62](https://github.com/midhey/averra-cms/issues/62)
+* **admin:** move focus to a neighbour after removing a custom block field ([c7be23e](https://github.com/midhey/averra-cms/commit/c7be23e3f9daa56c3c9b8cdf84e36724a6a8262c)), closes [#62](https://github.com/midhey/averra-cms/issues/62)
+* **admin:** offer ways out of draft conflicts in learn editors ([2b92016](https://github.com/midhey/averra-cms/commit/2b9201662fc20835a590c9624e9fe7503e88f7e3)), closes [#57](https://github.com/midhey/averra-cms/issues/57)
+* **admin:** retry "save as new page" into the copy it already created ([80dfd28](https://github.com/midhey/averra-cms/commit/80dfd28d0858b798ac93f017978e9e1c1b4043bb)), closes [#57](https://github.com/midhey/averra-cms/issues/57)
+* **admin:** show custom block history like every other history ([e7edf68](https://github.com/midhey/averra-cms/commit/e7edf6871278671add41711b9387f23ffe2f1d5a)), closes [#63](https://github.com/midhey/averra-cms/issues/63)
+* **admin:** tell screen readers that external links open a new tab ([17d8bc9](https://github.com/midhey/averra-cms/commit/17d8bc9674d8717fe1a21b02871134e32b13a91a)), closes [#63](https://github.com/midhey/averra-cms/issues/63)
+* **api:** keep the mail worker paused after a server failure until retry or new settings ([074e12f](https://github.com/midhey/averra-cms/commit/074e12f61bf7712ab9f9fa1bca2ebf879cb3da6f)), closes [#55](https://github.com/midhey/averra-cms/issues/55)
+* **api:** reject leads from a form block hidden on the site ([51fd706](https://github.com/midhey/averra-cms/commit/51fd70625608d1efea3841ddc67d878618712485)), closes [#55](https://github.com/midhey/averra-cms/issues/55)
+* **api:** show API tokens only the author type, never people's names ([865c0b3](https://github.com/midhey/averra-cms/commit/865c0b3fb9fa5d49bd9f40ef461470f56018ecaa)), closes [#54](https://github.com/midhey/averra-cms/issues/54)
+* **blocks:** give a window form a new submission key after it is sent and closed ([4fad28e](https://github.com/midhey/averra-cms/commit/4fad28e5f990e133612ffc145b53aa9d9b63e24d)), closes [#55](https://github.com/midhey/averra-cms/issues/55)
+* **blocks:** use one site accordion for FAQ and the course programme ([c6b1ef3](https://github.com/midhey/averra-cms/commit/c6b1ef3e1947bc4e434d7ef6d0c18f0f2d80b47c)), closes [#66](https://github.com/midhey/averra-cms/issues/66)
+* keep phone answer options 52 px, clear redirects before deleting documents in the example, match the right status in cookies e2e ([21f2ca0](https://github.com/midhey/averra-cms/commit/21f2ca0a09f590e96ed9067e6c18f3517846d5c4))
+* **learn:** bound student data on the server and skip locked progress without a grant ([3487476](https://github.com/midhey/averra-cms/commit/34874760fe67332fce3cbefe5397264a24374c42)), closes [#58](https://github.com/midhey/averra-cms/issues/58)
+* **learn:** build the payment page CSS from a shared message page stylesheet ([6bf752a](https://github.com/midhey/averra-cms/commit/6bf752a1c4fda61db5d9c48d3f11a308d368ba37)), closes [#65](https://github.com/midhey/averra-cms/issues/65)
+* **learn:** check draft versions on course restore, settings and bulk publish ([8855aaf](https://github.com/midhey/averra-cms/commit/8855aaf8cdea75674912d01ed6dcbbc4e9b000f4)), closes [#57](https://github.com/midhey/averra-cms/issues/57)
+* **learn:** check the price and term the student saw and refuse lifetime access over lifetime access ([bede2ed](https://github.com/midhey/averra-cms/commit/bede2eda5f30a8dbcb0c7caf2e6b9781a592dfd5)), closes [#59](https://github.com/midhey/averra-cms/issues/59)
+* **learn:** count sales months and show sale times in Moscow time ([7dde300](https://github.com/midhey/averra-cms/commit/7dde3005c11665c2ce3279d8abf3b5d02e114fb3)), closes [#59](https://github.com/midhey/averra-cms/issues/59)
+* **learn:** keep the cabinet queue moving and tell the student about unsaved records ([51846b9](https://github.com/midhey/averra-cms/commit/51846b9c3f5c50648ee61d0f1d39f1fe4b186c99)), closes [#58](https://github.com/midhey/averra-cms/issues/58)
+* **learn:** keep the focus ring visible on accent-filled cards ([50fb581](https://github.com/midhey/averra-cms/commit/50fb581ee7ffa81cd192ca8836c56fd9a91d1c46)), closes [#61](https://github.com/midhey/averra-cms/issues/61)
+* **learn:** pick the cabinet highlight, accent labels and muted text by contrast ([52a5f6c](https://github.com/midhey/averra-cms/commit/52a5f6c30e42de28fa1b5534c6fe34f13373bb80)), closes [#61](https://github.com/midhey/averra-cms/issues/61)
+* **learn:** pick the home hero and all courses link sizes through master props ([0477a78](https://github.com/midhey/averra-cms/commit/0477a78477cc1c09aae507da1d1ed5e47b08d006)), closes [#64](https://github.com/midhey/averra-cms/issues/64)
+* **learn:** recolour sticker inks together with the plain home style ([4a2cc9b](https://github.com/midhey/averra-cms/commit/4a2cc9b5ae91d52b0ff63e303e65d8bb64d8d506)), closes [#61](https://github.com/midhey/averra-cms/issues/61)
+* **learn:** refuse to refund a test payment once live shop keys are configured ([a707162](https://github.com/midhey/averra-cms/commit/a707162b491972f7458b298dc1a54be68b322a76)), closes [#59](https://github.com/midhey/averra-cms/issues/59)
+* **learn:** retry a reserved automatic refund when the payment is polled again ([a422b7d](https://github.com/midhey/averra-cms/commit/a422b7dadb45d1e86e93860e73a1e58c53482a07)), closes [#59](https://github.com/midhey/averra-cms/issues/59)
+* **learn:** show cabinet notices and errors through InlineAlert and EmptyState ([191c128](https://github.com/midhey/averra-cms/commit/191c12836c599a98460342dfcd5a3ee818fa0469)), closes [#64](https://github.com/midhey/averra-cms/issues/64)
+* **learn:** size the word list listen and delete buttons through the master ([ced6199](https://github.com/midhey/averra-cms/commit/ced6199e6cc0c1e7632931fba4f00391555e6874)), closes [#64](https://github.com/midhey/averra-cms/issues/64)
+* **learn:** treat a progress file as a snapshot when merging with the account ([94d8f42](https://github.com/midhey/averra-cms/commit/94d8f42feb1cdfde6fb48fa189a2c7b69a6ceefe)), closes [#58](https://github.com/midhey/averra-cms/issues/58)
+* **mcp:** refuse a blind draft save when the draft already has a version ([9576351](https://github.com/midhey/averra-cms/commit/95763515ab89f80fc5f35dd8ad7e917f25bb3812)), closes [#57](https://github.com/midhey/averra-cms/issues/57)
+* **members:** revoke what a disabled or demoted member issued and check role changes under lock ([e518557](https://github.com/midhey/averra-cms/commit/e5185572cecbc627bc59fa76f377fdfe2d23106f)), closes [#54](https://github.com/midhey/averra-cms/issues/54)
+* **publish:** show what the renderer left out of a successful build ([50bf653](https://github.com/midhey/averra-cms/commit/50bf653043c96e20beb2fa89b46312f6564082f1)), closes [#60](https://github.com/midhey/averra-cms/issues/60)
+* reconcile audit branches: imported progress, token saves, MCP versions, wrong pair marker, header height, regenerated CSS ([1b41854](https://github.com/midhey/averra-cms/commit/1b418544a535766bcf3fb1432a8118fcb0fd0f0a))
+* **sites:** refuse to delete a page that a redirect points to ([70d33aa](https://github.com/midhey/averra-cms/commit/70d33aa46e0a4eb35ca4cd9ad41bbdfe47776431)), closes [#60](https://github.com/midhey/averra-cms/issues/60)
+* **sites:** serve only custom block definitions used on the site ([5a32a5c](https://github.com/midhey/averra-cms/commit/5a32a5c0616eb84d2ff788dfa5c21da7ce733e24)), closes [#60](https://github.com/midhey/averra-cms/issues/60)
+* **theme:** cast shadows and the window backdrop in black on dark themes ([ec685e0](https://github.com/midhey/averra-cms/commit/ec685e060065bfbd320cc0ed4b58313a460137d0)), closes [#61](https://github.com/midhey/averra-cms/issues/61)
+* type the merged tests and slots after combining audit branches ([f604b02](https://github.com/midhey/averra-cms/commit/f604b02bdf05804a28157d77f632ae8b3e946a87))
+* **ui:** put reference and block screen widths on the kit scale ([96df6e1](https://github.com/midhey/averra-cms/commit/96df6e1c86678c431db47e18e6ea7e0ab24efb28)), closes [#66](https://github.com/midhey/averra-cms/issues/66)
+
 ## [0.17.0](https://github.com/midhey/averra-cms/compare/v0.16.1...v0.17.0) (2026-12-19)
 
 
