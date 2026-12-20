@@ -514,6 +514,69 @@ describe('Продажа доступа к материалам', () => {
     ).toHaveLength(0)
   })
 
+  it('учитывает частичный возврат из кабинета провайдера и возвращает остаток из админки', async () => {
+    await offer()
+    const student = await login()
+    const created = await createPayment(await product(), student.headers)
+    fake.setPayment(created.remote, { test: false })
+    await settle(created.remote)
+    const open = async () =>
+      (await request(api.app, `${root}${lesson}`, 'GET', undefined, student.headers)).status
+    const summary = async () =>
+      ((await (await seller('/payments?period=all')).json()) as { summary: object }).summary
+
+    const part = fake.cabinetRefund(created.remote, 50000)
+    expect((await notify('refund.succeeded', part)).status).toBe(200)
+    // Повтор уведомления не считает возврат дважды
+    expect((await notify('refund.succeeded', part)).status).toBe(200)
+    expect(await saved(created.id)).toMatchObject({ status: 'succeeded', refundStatus: null })
+    expect(await open()).toBe(200)
+    expect(await summary()).toMatchObject({ received: 149050, refunds: 50000 })
+    expect(await (await seller(`/payments/${created.id}`)).json()).toMatchObject({
+      status: 'succeeded',
+      refundedKopecks: 50000,
+      refunds: [{ amountKopecks: 50000 }],
+    })
+    expect(await (await seller('/payments?period=all')).json()).toMatchObject({
+      items: [{ id: created.id, refundedKopecks: 50000 }],
+    })
+    expect((await api.db.select().from(mailOutbox)).map(({ template }) => template)).not.toContain(
+      'learn-refund',
+    )
+
+    const refunds = vi.spyOn(fake.provider, 'createRefund')
+    expect((await seller(`/payments/${created.id}/refund`, 'POST')).status).toBe(200)
+    expect(refunds.mock.calls[0]?.[0].amount).toEqual({ kopecks: 99050, currency: learnCurrency })
+    expect((await saved(created.id)).status).toBe('refunded')
+    expect(await open()).toBe(403)
+    expect(await summary()).toMatchObject({ received: 149050, refunds: 149050 })
+  })
+
+  it('два частичных возврата из кабинета на всю сумму закрывают платёж и снимают доступ', async () => {
+    await offer()
+    const student = await login()
+    const created = await createPayment(await product(), student.headers)
+    fake.setPayment(created.remote, { test: false })
+    await settle(created.remote)
+    for (const kopecks of [50000, 99050]) {
+      const id = fake.cabinetRefund(created.remote, kopecks)
+      expect((await notify('refund.succeeded', id)).status).toBe(200)
+    }
+    expect((await saved(created.id)).status).toBe('refunded')
+    expect(
+      (await request(api.app, `${root}${lesson}`, 'GET', undefined, student.headers)).status,
+    ).toBe(403)
+    expect(await (await seller('/payments?period=all')).json()).toMatchObject({
+      summary: { received: 149050, refunds: 149050 },
+    })
+    // Возврат больше цены платежа не принимается
+    const second = await createPayment(await product({}, 90), student.headers)
+    await settle(second.remote)
+    const excess = fake.cabinetRefund(second.remote, 149051)
+    expect((await notify('refund.succeeded', excess)).status).toBe(200)
+    expect((await saved(second.id)).status).toBe('succeeded')
+  })
+
   it('после суток без ответа провайдера закрывает зависшую попытку и начинает новую', async () => {
     await offer()
     const student = await login()

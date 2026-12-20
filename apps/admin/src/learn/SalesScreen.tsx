@@ -88,6 +88,9 @@ const columns: Column<PaymentRow>[] = [
     cell: (row) => (
       <div className={styles.row}>
         <PaymentStatus status={row.status} refundStatus={row.refundStatus} />
+        {row.status === 'succeeded' && row.refundedKopecks > 0 && (
+          <StatusPill tone="warning">Частичный возврат</StatusPill>
+        )}
         {row.status === 'succeeded' && !row.receiptRegisteredAt && (
           <StatusPill tone="warning">Без чека</StatusPill>
         )}
@@ -332,6 +335,9 @@ function PaymentCard({
   const confirm = useConfirm()
   const param = { siteId, paymentId: data.id }
   const amount = formatLearnPrice(data.priceKopecks)
+  // Часть могли вернуть в кабинете провайдера: из админки возвращается остаток
+  const partial = data.status === 'succeeded' && data.refundedKopecks > 0
+  const remaining = formatLearnPrice(data.priceKopecks - data.refundedKopecks)
   const target = [data.course, data.module, data.unit].filter(Boolean).join(' · ')
 
   async function askRefund() {
@@ -344,7 +350,7 @@ function PaymentCard({
     if (
       await confirm({
         title: 'Вернуть деньги?',
-        description: `Провайдер вернёт ${amount}. Срок купленного доступа будет пересчитан. Чек в «Мой налог» нужно аннулировать вручную.`,
+        description: `Провайдер вернёт ${partial ? `остаток ${remaining}` : amount}. Срок купленного доступа будет пересчитан. Чек в «Мой налог» нужно аннулировать вручную.`,
         confirmLabel: 'Вернуть деньги',
       })
     )
@@ -379,6 +385,21 @@ function PaymentCard({
           <>
             <dt>Возврат</dt>
             <dd>{paymentDate(data.refundedAt)}</dd>
+          </>
+        )}
+        {partial && (
+          <>
+            <dt>Частичный возврат</dt>
+            <dd>
+              {formatLearnPrice(data.refundedKopecks)} из {amount}
+              <ul className={styles.refunds}>
+                {data.refunds.map(({ amountKopecks, succeededAt }) => (
+                  <li key={succeededAt}>
+                    {formatLearnPrice(amountKopecks)} · {paymentDate(succeededAt)}
+                  </li>
+                ))}
+              </ul>
+            </dd>
           </>
         )}
         <dt>Доступ</dt>

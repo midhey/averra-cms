@@ -1,7 +1,7 @@
 import { type LearnCheckoutInput, learnCurrency, learnTerm, Uuid } from '@averra/schema'
 import { and, desc, eq, isNotNull, isNull, lte, or, type SQL } from 'drizzle-orm'
 import type { Db } from '../../db/client'
-import { learnPayments } from '../../db/schema'
+import { learnPaymentRefunds, learnPayments } from '../../db/schema'
 import type { PaymentProvider } from '../../payments/provider'
 import { PaymentProviderError } from '../../payments/provider'
 import { createRateLimiter } from '../../rate-limit'
@@ -14,6 +14,7 @@ import {
   paymentAmount,
   paymentState,
   queueNoAccessMail,
+  refundedKopecks,
 } from './payment-state'
 import { salesOfferUrl, salesSettings, sellableProduct } from './products-repo'
 
@@ -94,6 +95,19 @@ export function learnPaymentsService(db: Db, provider: PaymentProvider, effects:
       .limit(1)
     if (known) return 'yes' as const
     if (kind === 'payment') return 'no' as const
+    // Уже учтённый возврат (частичный из кабинета провайдера): повтор уведомления — без лимита
+    const [counted] = await db
+      .select({ id: learnPaymentRefunds.id })
+      .from(learnPaymentRefunds)
+      .where(
+        and(
+          eq(learnPaymentRefunds.siteId, siteId),
+          eq(learnPaymentRefunds.provider, provider.id),
+          eq(learnPaymentRefunds.providerRefundId, objectId),
+        ),
+      )
+      .limit(1)
+    if (counted) return 'yes' as const
     const until = rejectedRefunds.get(objectId)
     if (until !== undefined && until > Date.now()) return 'no' as const
     return refundLookups.take('unknown').allowed ? ('yes' as const) : ('later' as const)
@@ -383,13 +397,15 @@ export function learnPaymentsService(db: Db, provider: PaymentProvider, effects:
       return { kind: 'unavailable' } as const
     if (!providerRefundId && !isFresh(refundRequestedAt))
       return { kind: 'needs_confirmation' } as const
+    // Часть могли уже вернуть в кабинете провайдера: из админки возвращаем остаток
+    const remaining = pending.priceKopecks - (await refundedKopecks(db, pending.id))
     try {
       const remote = providerRefundId
         ? await provider.getRefund(providerRefundId)
         : await provider.createRefund({
             refundId,
             providerPaymentId,
-            amount: paymentAmount(pending),
+            amount: { ...paymentAmount(pending), kopecks: remaining },
           })
       if (providerRefundId && remote.id !== providerRefundId)
         throw new PaymentProviderError('unavailable')

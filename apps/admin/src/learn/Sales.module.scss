@@ -44,6 +44,13 @@
   }
 }
 
+// Возвраты частями: суммы и даты под общей суммой
+.refunds {
+  margin: var(--space-1) 0 0;
+  padding-inline-start: var(--space-4);
+  color: var(--color-text-muted);
+}
+
 .record {
   display: inline-grid;
   text-align: start;

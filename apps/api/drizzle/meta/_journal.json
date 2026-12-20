@@ -337,6 +337,13 @@
       "when": 1797517000000,
       "tag": "0047_learn_progress_import",
       "breakpoints": true
+    },
+    {
+      "idx": 48,
+      "version": "7",
+      "when": 1797517100000,
+      "tag": "0048_learn_payment_refunds",
+      "breakpoints": true
     }
   ]
 }

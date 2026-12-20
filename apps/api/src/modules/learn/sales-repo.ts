@@ -1,9 +1,24 @@
 import { type LearnSalesQuery, learnSalesPageSize } from '@averra/schema'
-import { and, count, desc, eq, gte, ilike, isNotNull, isNull, lt, or, sql } from 'drizzle-orm'
+import { and, asc, count, desc, eq, gte, ilike, isNotNull, isNull, lt, or, sql } from 'drizzle-orm'
 import type { Db } from '../../db/client'
-import { learnCourses, learnPayments, learnStudents, learnUnits, users } from '../../db/schema'
+import {
+  learnCourses,
+  learnPaymentRefunds,
+  learnPayments,
+  learnStudents,
+  learnUnits,
+  users,
+} from '../../db/schema'
 import { paymentAccess } from './payment-access'
 import { moduleTitle, publishedCourseTitle, publishedUnitTitle } from './student-access'
+
+function refundedSum(paymentId: typeof learnPayments.id) {
+  return sql<number>`(select coalesce(sum(${learnPaymentRefunds.amountKopecks}), 0) from ${learnPaymentRefunds} where ${learnPaymentRefunds.paymentId} = ${paymentId})`.mapWith(
+    Number,
+  )
+}
+/** Возврат до таблицы learn_payment_refunds: тогда возвращали только целиком */
+export const legacyRefund = sql`not exists (select 1 from ${learnPaymentRefunds} where ${learnPaymentRefunds.paymentId} = ${learnPayments.id})`
 
 export const paymentSummary = {
   id: learnPayments.id,
@@ -16,6 +31,8 @@ export const paymentSummary = {
   refundedAt: learnPayments.refundedAt,
   receiptRegisteredAt: learnPayments.receiptRegisteredAt,
   refundStatus: learnPayments.refundStatus,
+  // Сумма подтверждённых возвратов: меньше цены у «Оплачен» — частичный возврат
+  refundedKopecks: refundedSum(learnPayments.id),
 }
 const withoutReceipt = and(
   eq(learnPayments.status, 'succeeded'),
@@ -91,13 +108,16 @@ export function salesRepo(db: Db) {
       }
       const paid = during(learnPayments.paidAt)
       const refunded = during(learnPayments.refundedAt)
+      const { succeededAt } = learnPaymentRefunds
+      const refundedPart = and(since && gte(succeededAt, since), until && lt(succeededAt, until))
+      const partDuring = sql`exists (select 1 from ${learnPaymentRefunds} where ${learnPaymentRefunds.paymentId} = ${learnPayments.id} and ${refundedPart ?? sql`true`})`
       const site = eq(learnPayments.siteId, siteId)
       const real = sql`${learnPayments.test} is not true`
       const search = query.q && `%${query.q.replace(/[\\%_]/g, '\\$&')}%`
       const filter = and(
         site,
         query.showTest === 'true' ? undefined : real,
-        or(during(learnPayments.createdAt), paid, refunded),
+        or(during(learnPayments.createdAt), paid, refunded, partDuring),
         query.status ? eq(learnPayments.status, query.status) : undefined,
         query.withoutReceipt === 'true' ? withoutReceipt : undefined,
         search
@@ -116,8 +136,9 @@ export function salesRepo(db: Db) {
               Number,
             ),
           paid: sql`count(*) filter (where ${paid})`.mapWith(Number),
+          // Возвраты до таблицы возвратов — целиком по дате возврата, остальные — суммами ниже
           refunds:
-            sql`coalesce(sum(${learnPayments.priceKopecks}) filter (where ${refunded}), 0)`.mapWith(
+            sql`coalesce(sum(${learnPayments.priceKopecks}) filter (where ${refunded} and ${legacyRefund}), 0)`.mapWith(
               Number,
             ),
           withoutReceipt: sql`count(*) filter (where ${paid} and ${withoutReceipt})`.mapWith(
@@ -126,6 +147,14 @@ export function salesRepo(db: Db) {
         })
         .from(learnPayments)
         .where(and(site, real))
+      // Каждый подтверждённый возврат, в том числе частичный, — по дате подтверждения
+      const [parts] = await db
+        .select({
+          kopecks: sql`coalesce(sum(${learnPaymentRefunds.amountKopecks}), 0)`.mapWith(Number),
+        })
+        .from(learnPaymentRefunds)
+        .innerJoin(learnPayments, eq(learnPayments.id, learnPaymentRefunds.paymentId))
+        .where(and(site, real, refundedPart))
       const joined = db
         .select({
           ...paymentSummary,
@@ -147,7 +176,11 @@ export function salesRepo(db: Db) {
         .from(learnPayments)
         .leftJoin(learnStudents, eq(learnStudents.id, learnPayments.studentId))
         .where(filter)
-      return { items, total: total?.count ?? 0, summary }
+      return {
+        items,
+        total: total?.count ?? 0,
+        summary: summary && { ...summary, refunds: summary.refunds + (parts?.kopecks ?? 0) },
+      }
     },
 
     async detail(siteId: string, id: string) {
@@ -176,10 +209,22 @@ export function salesRepo(db: Db) {
         .leftJoin(users, eq(users.id, learnPayments.receiptMarkedBy))
         .where(sitePayment(siteId, id))
       if (!row) return undefined
+      const refunds = await db
+        .select({
+          amountKopecks: learnPaymentRefunds.amountKopecks,
+          succeededAt: learnPaymentRefunds.succeededAt,
+        })
+        .from(learnPaymentRefunds)
+        .where(eq(learnPaymentRefunds.paymentId, id))
+        .orderBy(asc(learnPaymentRefunds.succeededAt), asc(learnPaymentRefunds.id))
       const { accessId, moduleId, ...payment } = row
       const access =
         row.status === 'succeeded' ? await paymentAccess(db, { accessId, moduleId }) : undefined
-      return { ...payment, access: access ? { ...access, source: 'payment' as const } : null }
+      return {
+        ...payment,
+        refunds,
+        access: access ? { ...access, source: 'payment' as const } : null,
+      }
     },
 
     async markReceipt(
