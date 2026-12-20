@@ -12,6 +12,7 @@ import { Dialog } from '../ui/Dialog'
 import { EmptyState } from '../ui/EmptyState'
 import { Checkbox } from '../ui/Field'
 import { InlineAlert } from '../ui/InlineAlert'
+import { QueryState } from '../ui/QueryState'
 import { mutedClassName } from '../ui/Screen'
 import { SegmentedControl } from '../ui/SegmentedControl'
 import { StatusPill } from '../ui/StatusPill'
@@ -197,38 +198,27 @@ export function MembersTable({ siteId, access }: { siteId: string; access: SiteA
       <h3 ref={headingRef} tabIndex={-1} className={styles.subtitle}>
         Кто работает с сайтом
       </h3>
-      {members.error && (
-        <InlineAlert
-          tone="danger"
-          action={
-            <Button
-              size="small"
-              loading={members.isFetching}
-              onClick={() => void members.refetch()}
-            >
-              Повторить
-            </Button>
-          }
-        >
-          Не удалось загрузить участников: {messageOf(members.error)}
-        </InlineAlert>
-      )}
-      {members.isPending && <p className={mutedClassName}>Загружаем участников…</p>}
-      {members.data && (
-        <DataTable
-          caption="Участники сайта"
-          columns={columns}
-          rows={members.data}
-          rowKey={(member) => member.id}
-          minWidth="44rem"
-          compact
-          empty={
-            <EmptyState title="Участников пока нет" icon="user" headingLevel={3}>
-              Пригласите человека формой ниже.
-            </EmptyState>
-          }
-        />
-      )}
+      <QueryState
+        query={members}
+        loading="Загружаем участников"
+        errorTitle="Не удалось загрузить участников"
+      >
+        {(rows) => (
+          <DataTable
+            caption="Участники сайта"
+            columns={columns}
+            rows={rows}
+            rowKey={(member) => member.id}
+            minWidth="44rem"
+            compact
+            empty={
+              <EmptyState title="Участников пока нет" icon="user" headingLevel={3}>
+                Пригласите человека формой ниже.
+              </EmptyState>
+            }
+          />
+        )}
+      </QueryState>
       {notice?.kind === 'done' && (
         <InlineAlert tone="success" live>
           {notice.text}

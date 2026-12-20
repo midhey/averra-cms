@@ -1,10 +1,9 @@
 import { useQuery } from '@tanstack/react-query'
 import { useEffect, useId, useRef } from 'react'
-import { messageOf } from '../errors'
 import { formatDateTime } from '../pages-format'
 import { revisionsQuery } from '../queries'
 import { Button } from '../ui/Button'
-import { InlineAlert } from '../ui/InlineAlert'
+import { QueryState } from '../ui/QueryState'
 import { StatusPill } from '../ui/StatusPill'
 import styles from './History.module.scss'
 import { authorLabel, type HistoryRevision } from './history-format'
@@ -31,7 +30,8 @@ type HistoryProps = {
 export function History(props: HistoryProps) {
   const { id, siteId, slug, selectedId, restoring, onSelect, onRestore } = props
   const headingId = useId()
-  const { data: revisions, error, isPending } = useQuery(revisionsQuery(siteId, slug))
+  const query = useQuery(revisionsQuery(siteId, slug))
+  const revisions = query.data
   const selected = revisions?.find((revision) => revision.id === selectedId)
   const panelRef = useRef<HTMLElement>(null)
   const lastSelectedId = useRef(selectedId)
@@ -53,35 +53,37 @@ export function History(props: HistoryProps) {
         История публикаций
       </h2>
 
-      {isPending && <p className={styles.empty}>Загружаю историю…</p>}
-      {error && (
-        <InlineAlert tone="danger">Не удалось загрузить историю: {messageOf(error)}</InlineAlert>
-      )}
-      {revisions?.length === 0 && (
-        <p className={styles.empty}>
-          Страницу ещё не публиковали. Каждая публикация появится здесь.
-        </p>
-      )}
-
-      {revisions && revisions.length > 0 && (
-        <RevisionList
-          items={revisions.map((revision, index) => ({
-            id: revision.id,
-            version: revision.version,
-            meta: `${formatDateTime(revision.publishedAt)} · ${authorLabel(revision.author)}`,
-            title: revision.title,
-            badge: index === 0 && <StatusPill tone="success">сейчас на сайте</StatusPill>,
-          }))}
-          selectedId={selectedId}
-          onSelect={(revisionId) =>
-            onSelect(
-              revisionId === selectedId
-                ? null
-                : (revisions.find((revision) => revision.id === revisionId) ?? null),
-            )
-          }
-        />
-      )}
+      <QueryState
+        query={query}
+        loading="Загружаем историю публикаций"
+        errorTitle="Не удалось загрузить историю"
+        isEmpty={(list) => list.length === 0}
+        empty={
+          <p className={styles.empty}>
+            Страницу ещё не публиковали. Каждая публикация появится здесь.
+          </p>
+        }
+      >
+        {(list) => (
+          <RevisionList
+            items={list.map((revision, index) => ({
+              id: revision.id,
+              version: revision.version,
+              meta: `${formatDateTime(revision.publishedAt)} · ${authorLabel(revision.author)}`,
+              title: revision.title,
+              badge: index === 0 && <StatusPill tone="success">сейчас на сайте</StatusPill>,
+            }))}
+            selectedId={selectedId}
+            onSelect={(revisionId) =>
+              onSelect(
+                revisionId === selectedId
+                  ? null
+                  : (list.find((revision) => revision.id === revisionId) ?? null),
+              )
+            }
+          />
+        )}
+      </QueryState>
 
       {selected && (
         <div className={styles.footer}>

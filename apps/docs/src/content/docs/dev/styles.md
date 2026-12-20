@@ -120,7 +120,7 @@ sidebar:
 `FolderCard`, `CardStack`, `LevelTag`, `LevelRoad`, `SegmentedProgress`, `BurgerMenu`, `LogoText` —
 ниже, в «Кабинет ученика»), `Field` (`TextInput`, `TextArea`, `Select`), `LongTextField`,
 `Checkbox`, `Switch`, `SegmentedControl`, `Tabs`, `StatusPill`, `Card`, `DataTable`, `EmptyState`,
-`InlineAlert`, `ProgressBar`, `Dialog`, `AppShell`, `PageHeader`, `Screen`, `Section`,
+`InlineAlert`, `QueryState`, `ProgressBar`, `Dialog`, `AppShell`, `PageHeader`, `Screen`, `Section`,
 `SortableList`. Оболочка
 экранов — `src/shell`.
 
@@ -269,10 +269,13 @@ sidebar:
 
 | Компонент | Пропсы | Разметка (контракт миксина, общий с серверным HTML) |
 |---|---|---|
-| `Button`, `buttonClassName` | `variant`: `primary`, `secondary` (обводка), `quiet`, `inverse` (светлая на тёмной подложке), `outline` (прозрачная рядом с `inverse`), `highlight`, `danger`; `size`: `small` (36 px), `medium` (44 px), `large` (52 px), `xl` (54 px, 17 px, первый экран кабинета); `block` (во всю ширину), `loading`, `icon`. Высоту, поля, кегль и вес страница снаружи не меняет — только место в сетке | — |
-| `IconButton`, `iconButtonClassName` | `label` (обязателен), `icon`, `variant`: `quiet`, `secondary`, `primary` («Слушать» в тесте уровня); `size`, `badge` | — |
+| `Button`, `buttonClassName` | `variant`: `primary`, `secondary` (обводка), `quiet`, `inverse` (светлая на тёмной подложке), `outline` (прозрачная рядом с `inverse`), `highlight`, `danger`; `size`: `small` (36 px), `medium` (44 px), `large` (52 px), `xl` (54 px, 17 px, первый экран кабинета); `block` (во всю ширину), `loading`, `icon`. Нажатие при `loading` и `aria-disabled` гасит сам (и отправку формы). Высоту, поля, кегль и вес страница снаружи не меняет — только место в сетке | — |
+| `IconButton`, `iconButtonClassName` | `label` (обязателен), `icon`, `variant`: `quiet`, `secondary`, `primary` («Слушать» в тесте уровня); `size`, `badge`, `loading` (спиннер вместо иконки); нажатие при `aria-disabled` гасит сам | — |
 | `TextLink`, `textLinkClassName` | `variant`: `plain` (цвет текста, тонкая линия), `action` (жирная, линия `--color-link-line`) | `class="text-link"` |
-| `TextLinkButton` | кнопка в виде ссылки («Изменить почту»): `variant` как у `TextLink`, `danger` | — |
+| `TextLinkButton` | кнопка в виде ссылки («Изменить почту»): `variant` как у `TextLink`, `danger`, `loading`; при `aria-disabled` выглядит недоступной (без линии) и нажатие не срабатывает | — |
+| `InlineAlert` | `tone`: `info`, `success`, `warning`, `danger` (`role="alert"`); `title`, `action`; `live` — появилось после действия или выбора (`role="status"`); `static` — постоянная ошибка без `role="alert"`; `focusable` и `ref` — фокус на итог («Пароль изменён») | — |
+| `QueryState` | `query` (результат `useQuery`), `loading` (подпись скелетона), `skeleton`, `errorTitle`, `isEmpty`, `empty`, `children(data)`: загрузка — скелетон с `role="status"`, ошибка — `InlineAlert` с «Повторить», пусто — `empty` | — |
+| `Switch` | `label`, `hint`, `error`, `variant`; `busy` — идёт запрос после переключения: в фокусе, второе нажатие не срабатывает | — |
 | `ProgressBar` | `value`, `max`, `tone`: `primary`, `action`, `level`, `inverse`; `size`: `medium`, `thin`; подпись — `aria-label` | `progress` |
 | `Breadcrumbs` | `items: { label, link? }[]` (ссылка — render-функция с `title` и `children`), `label`, `current` | `nav.crumbs > ol > li > a/span[aria-current]` |
 | `Disclosure` | `summary`, `variant`: `quiet`, `card`, `add` (карточка пунктиром, «+ своё слово»), `action` (подчёркнутая ссылка, «Изменить цель»), `divider` (раздел под чертой, «Мои данные…»), `toc`; `open`, `onToggle`. В админке и кабинете сырой `<details>` не пишут | `details.disclosure[data-variant] > summary + div` |

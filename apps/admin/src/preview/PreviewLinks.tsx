@@ -11,6 +11,7 @@ import { useConfirm } from '../ui/Confirm'
 import { Dialog } from '../ui/Dialog'
 import { Select, TextInput } from '../ui/Field'
 import { InlineAlert } from '../ui/InlineAlert'
+import { QueryState } from '../ui/QueryState'
 import { formClassName, Section } from '../ui/Screen'
 
 export function PreviewLinks({ id, siteId }: { id?: string; siteId: string }) {
@@ -116,42 +117,44 @@ export function PreviewLinks({ id, siteId }: { id?: string; siteId: string }) {
       {create.error && <InlineAlert tone="danger" title={messageOf(create.error)} />}
       {revoke.error && <InlineAlert tone="danger" title={messageOf(revoke.error)} />}
       {notice && <InlineAlert tone="success" title={notice} live />}
-      {query.error && (
-        <InlineAlert tone="danger" title={messageOf(query.error)}>
-          <Button onClick={() => void query.refetch()}>Повторить</Button>
-        </InlineAlert>
-      )}
-      {query.isPending && <p>Загружаем активные ссылки…</p>}
-      {query.data?.length === 0 && <p>Активных ссылок нет.</p>}
-      {query.data && query.data.length > 0 && (
-        <ul>
-          {query.data.map((link) => (
-            <li key={link.id}>
-              {link.name} · до{' '}
-              <time dateTime={link.expiresAt}>
-                {new Date(link.expiresAt).toLocaleString('ru-RU')}
-              </time>{' '}
-              <Button
-                size="small"
-                loading={revoke.isPending}
-                onClick={async () => {
-                  if (
-                    await confirm({
-                      title: 'Отозвать ссылку?',
-                      description: `«${link.name}» больше не сможет открыть черновики по этой ссылке.`,
-                      confirmLabel: 'Отозвать',
-                      tone: 'danger',
-                    })
-                  )
-                    revoke.mutate(link.id)
-                }}
-              >
-                Отозвать
-              </Button>
-            </li>
-          ))}
-        </ul>
-      )}
+      <QueryState
+        query={query}
+        loading="Загружаем активные ссылки"
+        errorTitle="Не удалось загрузить активные ссылки"
+        isEmpty={(links) => links.length === 0}
+        empty={<p>Активных ссылок нет.</p>}
+      >
+        {(links) => (
+          <ul>
+            {links.map((link) => (
+              <li key={link.id}>
+                {link.name} · до{' '}
+                <time dateTime={link.expiresAt}>
+                  {new Date(link.expiresAt).toLocaleString('ru-RU')}
+                </time>{' '}
+                <Button
+                  size="small"
+                  loading={revoke.isPending && revoke.variables === link.id}
+                  aria-disabled={revoke.isPending || undefined}
+                  onClick={async () => {
+                    if (
+                      await confirm({
+                        title: 'Отозвать ссылку?',
+                        description: `«${link.name}» больше не сможет открыть черновики по этой ссылке.`,
+                        confirmLabel: 'Отозвать',
+                        tone: 'danger',
+                      })
+                    )
+                      revoke.mutate(link.id)
+                  }}
+                >
+                  Отозвать
+                </Button>
+              </li>
+            ))}
+          </ul>
+        )}
+      </QueryState>
       <Dialog
         open={issued !== undefined}
         onClose={() => setIssued(undefined)}

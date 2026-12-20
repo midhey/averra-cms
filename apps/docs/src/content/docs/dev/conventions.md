@@ -156,7 +156,13 @@ sidebar:
   через асинхронный `shouldBlockFn`; системным остаётся только `beforeunload`.
 - Экран внутри оболочки — `Screen` и `PageHeader`, раздел — `Section`: ориентир region с именем по
   h2, по нему раздел находят диктор и e2e. Два ориентира с одним именем рядом не ставим, поэтому
-  область прокрутки `DataTable` — `group`, а не `region`. Итог действия — `InlineAlert` с `live`, ошибка — `InlineAlert tone="danger"`, пусто — `EmptyState`.
+  область прокрутки `DataTable` — `group`, а не `region`. Итог действия — `InlineAlert` с `live`
+  (фокус на итог — `focusable` и `ref`, своя плашка не нужна), предупреждение, появившееся после
+  выбора в форме, — тоже `live`; постоянная ошибка экрана — `InlineAlert tone="danger" static`.
+  Ошибка — `InlineAlert tone="danger"`, пусто — `EmptyState`. Данные из запроса — `QueryState`:
+  загрузка — скелетон с подписью (`role="status"`), ошибка загрузки — `InlineAlert` с «Повторить»,
+  пусто — `empty`. Голый абзац «Загружаю…» без `role="status"` не пишем; экраны переводим на
+  `QueryState` по мере правок.
   Время — `RelativeTime`, склонения — `pluralRu`.
 - Список рядом с карточкой (заявки) — родительский маршрут со списком и ребёнок с карточкой.
 - Перестановка — `SortableList` и `useSortableItem` (dnd-kit) с ручкой и стрелками рядом; тексты для
