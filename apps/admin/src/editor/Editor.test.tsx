@@ -389,10 +389,16 @@ describe('блоки', () => {
     const user = userEvent.setup()
     await renderWithRouter(<Editor site={site} page={published} />)
     const [first, second] = within(blockList()).getAllByRole('listitem') as HTMLElement[]
-    expect(within(first as HTMLElement).getByRole('button', { name: 'Удалить блок' })).toBeTruthy()
-    expect(within(second as HTMLElement).queryByRole('button', { name: 'Удалить блок' })).toBeNull()
+    expect(
+      within(first as HTMLElement).getByRole('button', { name: /^Удалить блок «/ }),
+    ).toBeTruthy()
+    expect(
+      within(second as HTMLElement).queryByRole('button', { name: /^Удалить блок «/ }),
+    ).toBeNull()
     await user.click(within(second as HTMLElement).getByRole('button', { name: /^Преимущества/ }))
-    expect(within(second as HTMLElement).getByRole('button', { name: 'Удалить блок' })).toBeTruthy()
+    expect(
+      within(second as HTMLElement).getByRole('button', { name: /^Удалить блок «/ }),
+    ).toBeTruthy()
   })
 
   it(`на пределе ${PAGE_MAX_BLOCKS} блоков «Добавить блок» недоступна, но в фокусе и с пояснением`, async () => {
@@ -524,12 +530,12 @@ describe('узкий экран', () => {
     await user.click(within(tabs).getByRole('tab', { name: 'Блоки' }))
     const items = within(blockList()).getAllByRole('listitem') as HTMLElement[]
     for (const item of items) {
-      expect(within(item).getByRole('button', { name: 'Поднять блок' })).toBeTruthy()
-      expect(within(item).getByRole('button', { name: 'Удалить блок' })).toBeTruthy()
+      expect(within(item).getByRole('button', { name: /^Поднять блок «/ })).toBeTruthy()
+      expect(within(item).getByRole('button', { name: /^Удалить блок «/ })).toBeTruthy()
     }
     const last = items.at(-1) as HTMLElement
     const lastName = within(last).getAllByRole('button')[1]?.textContent
-    await user.click(within(last).getByRole('button', { name: 'Поднять блок' }))
+    await user.click(within(last).getByRole('button', { name: /^Поднять блок «/ }))
     expect(within(tabs).getByRole('tab', { name: 'Блоки' }).getAttribute('aria-selected')).toBe(
       'true',
     )

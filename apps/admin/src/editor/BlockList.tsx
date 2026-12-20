@@ -1,11 +1,10 @@
 import { PAGE_MAX_BLOCKS } from '@averra/schema'
-import { type MouseEvent, type ReactNode, type RefObject, useId, useMemo, useRef } from 'react'
-import { Button, IconButton } from '../ui/Button'
+import { type ReactNode, type RefObject, useId, useMemo, useRef } from 'react'
+import { AddItemButton } from '../ui/AddItemButton'
 import { useConfirm } from '../ui/Confirm'
-import { focusAfterRemoval, neighbourTargets } from '../ui/focus-after-removal'
+import { ItemActions } from '../ui/ItemActions'
 import { DragHandle, SortableList, useSortableItem } from '../ui/SortableList'
 import { StatusPill } from '../ui/StatusPill'
-import { useMoveButtons } from '../ui/use-move-buttons'
 import styles from './BlockList.module.scss'
 import { blockHint, blockName } from './block-hint'
 import { entryTitle } from './catalog'
@@ -54,7 +53,6 @@ export function BlockList(props: BlockListProps) {
     lesson = false,
   } = props
   const headingId = useId()
-  const limitId = useId()
   const addButton = useRef<HTMLButtonElement>(null)
   const full = !lesson && blocks.length >= PAGE_MAX_BLOCKS
   const entries = useMemo(
@@ -102,25 +100,17 @@ export function BlockList(props: BlockListProps) {
           ))}
         </ol>
       </SortableList>
-      {/* На пределе — aria-disabled, а не disabled: кнопка остаётся в порядке Tab, и диктор
-          прочитает пояснение рядом, почему блок больше не добавить */}
-      <Button
+      <AddItemButton
         ref={addButton}
-        icon="plus"
+        block
         className={styles.add}
-        aria-disabled={full ? true : undefined}
-        aria-describedby={full ? limitId : undefined}
-        onClick={() => {
-          if (!full) onAdd()
-        }}
+        limit={
+          full ? `На странице уже ${PAGE_MAX_BLOCKS} блоков — больше не поместится.` : undefined
+        }
+        onAdd={onAdd}
       >
         Добавить блок
-      </Button>
-      {full && (
-        <p id={limitId} className={styles.empty}>
-          На странице уже {PAGE_MAX_BLOCKS} блоков — больше не поместится.
-        </p>
-      )}
+      </AddItemButton>
       {footer}
     </nav>
   )
@@ -160,28 +150,8 @@ function BlockItem(props: BlockItemProps) {
     ...actions
   } = props
   const sortable = useSortableItem(block.id)
-  const arrows = useMoveButtons(index, count, actions.onMove)
   const name = blockName(block)
-
   const confirm = useConfirm()
-  const remove = async (event: MouseEvent<HTMLButtonElement>) => {
-    // Кнопка уйдёт вместе с блоком: фокус — на соседний блок, а в пустом списке — на «Добавить»
-    const targets = [
-      ...neighbourTargets(event.currentTarget.closest('li'), `.${styles.select}`),
-      fallbackFocus.current,
-    ]
-    const yes = await confirm({
-      title: `Удалить блок «${name}»?`,
-      description: lesson
-        ? 'В кабинете ученика блок пропадёт после публикации урока.'
-        : 'На сайте он пропадёт после публикации.',
-      confirmLabel: 'Удалить блок',
-      cancelLabel: 'Оставить',
-    })
-    if (!yes) return
-    actions.onRemove(block.id)
-    focusAfterRemoval(targets)
-  }
 
   return (
     <li
@@ -209,11 +179,29 @@ function BlockItem(props: BlockItemProps) {
           а лишних остановок Tab у каждого блока нет. Переставить любой блок можно и ручкой.
           На узком экране — у каждого (withActions) */}
       {withActions && (
-        <span className={styles.actions}>
-          <IconButton label="Поднять блок" icon="arrow-up" size="small" {...arrows.up} />
-          <IconButton label="Опустить блок" icon="arrow-down" size="small" {...arrows.down} />
-          <IconButton label="Удалить блок" icon="trash" size="small" onClick={remove} />
-        </span>
+        <ItemActions
+          noun="блок"
+          name={name}
+          index={index}
+          count={count}
+          onMove={actions.onMove}
+          className={styles.actions}
+          // Корзина есть только у выбранного блока: фокус — на соседний блок (его кнопку выбора),
+          // а в пустом списке — на «Добавить блок»
+          focus={{ neighbour: `.${styles.select}`, fallback: () => fallbackFocus.current }}
+          onRemove={async () => {
+            const yes = await confirm({
+              title: `Удалить блок «${name}»?`,
+              description: lesson
+                ? 'В кабинете ученика блок пропадёт после публикации урока.'
+                : 'На сайте он пропадёт после публикации.',
+              confirmLabel: 'Удалить блок',
+              cancelLabel: 'Оставить',
+            })
+            if (yes) actions.onRemove(block.id)
+            return yes
+          }}
+        />
       )}
     </li>
   )

@@ -305,10 +305,11 @@ describe('конструктор полей', () => {
       />,
       { wrapper: ConfirmProvider },
     )
-    expect(
-      screen.getAllByRole('button', { name: 'Добавить поле' })[0]?.getAttribute('aria-disabled'),
-    ).toBe('true')
-    expect(screen.getAllByText('Во всём блоке не больше 60 полей').length).toBeGreaterThan(0)
+    const add = screen.getAllByRole('button', { name: 'Добавить поле' })[0]
+    expect(add?.getAttribute('aria-disabled')).toBe('true')
+    // Причину диктор слышит вместе с кнопкой: пояснение связано с ней
+    const described = document.getElementById(add?.getAttribute('aria-describedby') ?? '')
+    expect(described?.textContent).toBe('Во всём блоке не больше 60 полей')
   })
 
   it('на последнем уровне нет повторителя и группы', () => {

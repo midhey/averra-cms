@@ -1,6 +1,6 @@
 import { LearnReferenceContent } from '@averra/schema'
 import { type ReactNode, useLayoutEffect, useRef, useState } from 'react'
-import { Button } from '../ui/Button'
+import { AddItemButton } from '../ui/AddItemButton'
 import { Card } from '../ui/Card'
 import { Disclosure } from '../ui/Disclosure'
 import { TextInput } from '../ui/Field'
@@ -33,11 +33,12 @@ export function blankReferenceContent(): ReferenceDraft {
   }
 }
 
+/** «Добавить …» под списком статьи: мастер AddItemButton; пределов у этих списков нет */
 function AddItem({ children, onClick }: { children: ReactNode; onClick: () => void }) {
   return (
-    <Button className={styles.add} icon="plus" size="small" onClick={onClick}>
+    <AddItemButton className={styles.add} size="small" onAdd={onClick}>
       {children}
-    </Button>
+    </AddItemButton>
   )
 }
 

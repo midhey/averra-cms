@@ -7,13 +7,14 @@ import {
 } from '@averra/schema'
 import { createContext, type RefObject, useContext, useRef, useState } from 'react'
 import type { FieldErrors } from '../forms/field-errors'
-import { Button, IconButton } from '../ui/Button'
+import { AddItemButton } from '../ui/AddItemButton'
+import { IconButton } from '../ui/Button'
 import { useConfirm } from '../ui/Confirm'
 import { Select, TextInput } from '../ui/Field'
-import { focusAfterRemoval, neighbourTargets } from '../ui/focus-after-removal'
+import { focusAfterRemoval } from '../ui/focus-after-removal'
+import { ItemActions } from '../ui/ItemActions'
 import { Switch } from '../ui/Switch'
 import { moveItem } from '../ui/sortable'
-import { useMoveButtons } from '../ui/use-move-buttons'
 import { changeFieldType, fieldTypesAt, newField, numberOf } from './custom-block-format'
 import styles from './FieldsBuilder.module.scss'
 
@@ -128,24 +129,20 @@ export function FieldsBuilder({
         </ol>
       )}
       {!disabled && (
-        <Button
+        <AddItemButton
           ref={addButton}
           size="small"
-          icon="plus"
-          aria-disabled={full ? true : undefined}
-          onClick={() => {
-            if (!full) onChange([...fields, newField('text', fields)])
-          }}
+          limit={
+            atLevel
+              ? `На одном уровне не больше ${CUSTOM_BLOCK_LIMITS.fieldsPerLevel} полей`
+              : full
+                ? `Во всём блоке не больше ${CUSTOM_BLOCK_LIMITS.fields} полей`
+                : undefined
+          }
+          onAdd={() => onChange([...fields, newField('text', fields)])}
         >
           {depth === 1 ? 'Добавить поле' : 'Добавить поле внутрь'}
-        </Button>
-      )}
-      {!disabled && full && (
-        <p className={styles.limit}>
-          {atLevel
-            ? `На одном уровне не больше ${CUSTOM_BLOCK_LIMITS.fieldsPerLevel} полей`
-            : `Во всём блоке не больше ${CUSTOM_BLOCK_LIMITS.fields} полей`}
-        </p>
+        </AddItemButton>
       )}
     </div>
   )
@@ -191,7 +188,6 @@ function FieldCard({
 }: CardProps) {
   const confirm = useConfirm()
   const hintWhere = useContext(HintWhere)
-  const arrows = useMoveButtons(index, count, onMove)
   const record = field as FieldRecord
   const error = (key: string) => errors[`${path}.${key}`]
   const set = (key: string, value: unknown) => {
@@ -213,44 +209,25 @@ function FieldCard({
           <span className={styles.kind}> · {CUSTOM_FIELD_TYPES[field.type]}</span>
         </Heading>
         {!disabled && (
-          <span className={styles.actions}>
-            <IconButton
-              label={`Поднять поле «${name}»`}
-              icon="arrow-up"
-              size="small"
-              {...arrows.up}
-            />
-            <IconButton
-              label={`Опустить поле «${name}»`}
-              icon="arrow-down"
-              size="small"
-              {...arrows.down}
-            />
-            <IconButton
-              label={`Удалить поле «${name}»`}
-              icon="trash"
-              size="small"
-              data-remove-field=""
-              onClick={async (event) => {
-                // Кнопка уйдёт вместе с карточкой, и окну вернуть фокус будет некуда: цели —
-                // соседнее поле, иначе «Добавить поле». Собираем до await: после него React
-                // обнуляет currentTarget
-                const targets = [
-                  ...neighbourTargets(event.currentTarget.closest('li'), '[data-remove-field]'),
-                  () => fallbackFocus.current,
-                ]
-                const yes = await confirm({
-                  title: `Удалить поле «${name}»?`,
-                  description: 'Его значения в блоках на страницах пропадут после публикации.',
-                  confirmLabel: 'Удалить поле',
-                  cancelLabel: 'Оставить',
-                })
-                if (!yes) return
-                onRemove()
-                focusAfterRemoval(targets)
-              }}
-            />
-          </span>
+          <ItemActions
+            noun="поле"
+            name={name}
+            index={index}
+            count={count}
+            onMove={onMove}
+            scope="field"
+            focus={{ fallback: () => fallbackFocus.current }}
+            onRemove={async () => {
+              const yes = await confirm({
+                title: `Удалить поле «${name}»?`,
+                description: 'Его значения в блоках на страницах пропадут после публикации.',
+                confirmLabel: 'Удалить поле',
+                cancelLabel: 'Оставить',
+              })
+              if (yes) onRemove()
+              return yes
+            }}
+          />
         )}
       </div>
       <fieldset className={styles.fieldset} disabled={disabled}>
@@ -482,21 +459,19 @@ function SelectOptions({ record, set, error }: Omit<SettingsProps, 'field'>) {
           </li>
         ))}
       </ol>
-      <Button
+      <AddItemButton
         size="small"
-        icon="plus"
-        aria-disabled={options.length >= CUSTOM_BLOCK_LIMITS.options ? true : undefined}
-        onClick={() => {
-          if (options.length < CUSTOM_BLOCK_LIMITS.options) {
-            set('options', [
-              ...options,
-              { value: `option-${options.length + 1}`, label: 'Вариант' },
-            ])
-          }
-        }}
+        limit={
+          options.length >= CUSTOM_BLOCK_LIMITS.options
+            ? `Вариантов не больше ${CUSTOM_BLOCK_LIMITS.options}`
+            : undefined
+        }
+        onAdd={() =>
+          set('options', [...options, { value: `option-${options.length + 1}`, label: 'Вариант' }])
+        }
       >
         Добавить вариант
-      </Button>
+      </AddItemButton>
       <Select
         label="По умолчанию"
         value={typeof record.default === 'string' ? record.default : ''}

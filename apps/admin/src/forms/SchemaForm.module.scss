@@ -24,12 +24,6 @@
   color: var(--color-text-muted);
 }
 
-.note {
-  margin: 0;
-  font-size: var(--font-size-caption);
-  color: var(--color-text-muted);
-}
-
 .error {
   margin: 0;
   font-size: var(--font-size-caption);
@@ -115,12 +109,6 @@
   font-weight: var(--font-weight-medium);
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-.itemActions {
-  display: flex;
-  flex-shrink: 0;
-  gap: ui.rem(2);
 }
 
 .itemFields {
