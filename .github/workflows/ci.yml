@@ -1,6 +1,10 @@
 # Проверки на каждый push в master и на pull request: pnpm check на Linux и полный e2e
 # (Playwright) тремя шардами. Так тесты, которые значат что-то только на Linux (права 600 у .env
-# установщика), идут регулярно, а локально хватает pnpm check:quick и e2e затронутой области
+# установщика), идут регулярно, а локально хватает pnpm check:quick и e2e затронутой области.
+# На pull request сначала смотрим, что поменялось (job changes): без кода (.gitignore, prompts/,
+# *.md вне документации) — ничего не запускаем; только документация — одна её сборка с проверкой
+# ссылок; иначе — всё. Push в master проверяется всегда целиком: перед релизом нужен зелёный ci на
+# последнем коммите master
 name: ci
 
 on:
@@ -12,7 +16,38 @@ permissions:
   contents: read
 
 jobs:
+  changes:
+    runs-on: ubuntu-24.04
+    outputs:
+      code: ${{ steps.diff.outputs.code }}
+      docs: ${{ steps.diff.outputs.docs }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - id: diff
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          if [ "$EVENT" != pull_request ]; then
+            echo code=true >> "$GITHUB_OUTPUT"
+            echo docs=true >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          files="$(git diff --name-only "$BASE"...HEAD)"
+          printf '%s\n' "$files"
+          # Без кода: служебные файлы git, промпты и тексты вне сайта документации. Остальное — код
+          nocode='^(\.gitignore|\.gitattributes|prompts/.*|apps/docs/.*|.*\.md)$'
+          if printf '%s\n' "$files" | grep -vE "$nocode" | grep -q .; then code=true; else code=false; fi
+          if printf '%s\n' "$files" | grep -qE '^apps/docs/'; then docs=true; else docs=false; fi
+          echo "code=$code" >> "$GITHUB_OUTPUT"
+          echo "docs=$docs" >> "$GITHUB_OUTPUT"
+
   check:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -25,7 +60,25 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm check
 
+  # Только документация: та же сборка с проверкой ссылок, что в pnpm check, без тестов
+  docs:
+    needs: changes
+    if: needs.changes.outputs.code != 'true' && needs.changes.outputs.docs == 'true'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24.22.0
+      - run: corepack enable && corepack prepare pnpm@12.9.1 --activate
+      - run: pnpm install --frozen-lockfile --filter "@averra/docs..."
+      - run: pnpm docs:build
+
   e2e:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-24.04
     strategy:
       # Шард упал — остальные всё равно доходят до конца: так видно все сломанные сценарии сразу
