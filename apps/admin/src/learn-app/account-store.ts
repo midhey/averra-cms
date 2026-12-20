@@ -24,6 +24,12 @@ type AnonymousStore = {
 const QueueEntry = z.array(LearnSyncBatch)
 const Unsaved = z.int().nonnegative()
 const localSession = 'averra-learn:session'
+/**
+ * Гостевой прогресс загружен из файла (резервной копии или выгрузки аккаунта). Такой прогресс —
+ * снимок, а не новая работа: при объединении с аккаунтом опыт и активность по дням сводятся
+ * максимумом, иначе тот же файл, объединённый на втором устройстве, удваивал бы их
+ */
+export const guestImportedKey = 'averra-learn:v1:imported'
 /** Отклонённых сервером пакетов храним не больше стольких — для разбора, а не для повтора */
 const rejectedLimit = 20
 export const accountPrefix = 'averra-learn:account:'
@@ -168,10 +174,14 @@ export function createAccountStore(storage: () => LocalStorage, anonymous: Anony
     if (!id || !remote || get(migrationKey(id)) !== null) return
     const guest = anonymous.getSnapshot().state
     if (!hasProgress(guest) && !guest.name) return
-    const batches = confirmed ? anonymousBatches(guest, remote, now()) : []
+    const fromFile = get(guestImportedKey) !== null
+    const batches = confirmed ? anonymousBatches(guest, remote, now(), fromFile) : []
     const saved = put(migrationKey(id), JSON.stringify(batches))
     // Отметка и пакеты сохраняются одной записью до очистки гостевого прогресса.
-    if (confirmed && saved) anonymous.update(initialLearnState)
+    if (confirmed && saved) {
+      anonymous.update(initialLearnState)
+      put(guestImportedKey, null)
+    }
     refresh()
   }
 
@@ -248,6 +258,12 @@ export function createAccountStore(storage: () => LocalStorage, anonymous: Anony
     },
     dismissUnsaved(id: string) {
       put(unsavedKey(id), null)
+      refresh()
+    },
+    /** Гость заменяет прогресс файлом: при объединении с аккаунтом файл считается снимком */
+    importGuest(state: StudentState) {
+      anonymous.update(() => state)
+      put(guestImportedKey, '1')
       refresh()
     },
     // Слишком большой пакет заменяем частями на его месте в очереди, порядок сохраняется.

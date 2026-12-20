@@ -142,6 +142,29 @@ it('не разбирает снимок заново и не будит под�
   expect(notified).toBe(1)
 })
 
+it('файл прогресса при объединении — снимок: повторное объединение не растит опыт и активность', () => {
+  const { local, account } = fixture()
+  const file = { ...guest, xp: 500, activity: { [completedAt]: 300, '2026-01-13': 200 } }
+  const remote: LearnSyncSnapshot = {
+    ...emptySnapshot(),
+    state: { ...file, activity: { [completedAt]: 300, '2026-01-13': 150 } },
+  }
+  for (let round = 0; round < 2; round++) {
+    account.importGuest(file)
+    account.open(id)
+    account.receive(id, remote)
+    expect(account.getSnapshot().importPrompt).toBe(true)
+    account.migrate(true)
+    // Опыт аккаунта уже не меньше файла; из активности уходит только то, на что файл больше
+    expect(account.getSnapshot().state).toMatchObject({
+      xp: 500,
+      activity: { [completedAt]: 300, '2026-01-13': 200 },
+    })
+    expect(local.getSnapshot().state.xp).toBe(0)
+    account.close(id, true)
+  }
+})
+
 it('откладывает и отклоняет пакеты, считает пропущенные сервером записи', () => {
   const { account } = fixture()
   account.open(id)

@@ -152,13 +152,22 @@ export function packBatches(parts: Parts, stats: Stats, budget: number): LearnSy
   return batches
 }
 
+/**
+ * Пакеты переноса гостевого прогресса в аккаунт. Прогресс, накопленный гостем, — новая работа: опыт
+ * и активность прибавляются к аккаунту. fromFile — гость загрузил файл, то есть снимок, который,
+ * возможно, уже есть в аккаунте: тогда разница считается от счётчиков аккаунта, и сервер получает
+ * только то, на что файл больше, — по опыту и по каждому дню. Уроки, сертификаты, достижения и
+ * карточки сводятся максимумом и последней правкой и так
+ */
 export function anonymousBatches(
   anonymous: LearnStudentState,
   server: LearnSyncSnapshot,
   now: string,
+  fromFile = false,
 ) {
+  const base = initialLearnState()
   return learnBatches(
-    initialLearnState(),
+    fromFile ? { ...base, xp: server.state.xp, activity: server.state.activity } : base,
     {
       ...anonymous,
       name: server.state.name ? '' : anonymous.name,
