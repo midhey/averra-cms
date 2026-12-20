@@ -1,9 +1,10 @@
-import { eq, sql } from 'drizzle-orm'
+import { and, eq, sql } from 'drizzle-orm'
 import { afterAll, beforeEach, describe, expect, it } from 'vitest'
-import { leads, notificationOutbox } from '../db/schema'
+import { leads, mailOutbox, notificationOutbox } from '../db/schema'
 import { retryDelayMs } from '../mail/outbox'
 import { createTestApi } from '../testing'
 import { enqueueNotifications, notificationOutboxRepo } from './outbox'
+import { leadNotificationSummary } from './recipients'
 import { bindChat, fakeTelegram, saveBot, siteWithForm, submitLead } from './testing/scenario'
 import { processNotifications, startNotificationWorker } from './worker'
 
@@ -111,6 +112,39 @@ describe('очередь уведомлений', () => {
     expect((await pass(later)).retry).toBe(1)
     const [row] = await rowsOf()
     expect(row?.nextAttemptAt.getTime()).toBe(later.getTime() + 600_000)
+  })
+
+  it('единственный чат перестал принимать сообщения — заявки владельцам письмом и предупреждение', async () => {
+    const ownerMail = async () =>
+      (
+        await api.db
+          .select({ leadId: mailOutbox.leadId, recipient: mailOutbox.recipient })
+          .from(mailOutbox)
+          .where(and(eq(mailOutbox.siteId, siteId), eq(mailOutbox.template, 'lead-new')))
+      ).filter((row) => row.recipient === owner.user.email)
+    const summary = () => leadNotificationSummary(api.db, api.notifyDeps(), siteId)
+    const before = (await ownerMail()).length
+
+    // Первая заявка после того, как бота заблокировали: в чат не дошла — запасное письмо
+    await submitLead(api, siteId)
+    const [first] = await rowsOf()
+    fake.failNext({ status: 403, description: 'Forbidden: bot was blocked by the user' }, chatId)
+    const result = await pass(new Date())
+    expect(result).toMatchObject({ failed: 1, fallback: 1 })
+    expect((await ownerMail()).map((row) => row.leadId)).toContain(first?.leadId)
+    expect((await summary()).warning).toContain('не принимает сообщения')
+    expect((await summary()).warning).toContain('владельцам админки письмом')
+
+    // Следующая заявка — сразу и владельцам, и чату: вернут бота — чат оживёт
+    await submitLead(api, siteId)
+    expect(await ownerMail()).toHaveLength(before + 2)
+    expect((await rowsOf()).filter((row) => row.status === 'pending')).toHaveLength(1)
+
+    // Чат снова принимает: сообщение ушло, предупреждения нет, владельцам заявки больше не идут
+    expect((await pass(new Date())).sent).toBe(1)
+    expect((await summary()).warning).toBeNull()
+    await submitLead(api, siteId)
+    expect(await ownerMail()).toHaveLength(before + 2)
   })
 
   it('сбой канала (токен) — попытка не тратится, канал выжидает, остальное ждёт', async () => {

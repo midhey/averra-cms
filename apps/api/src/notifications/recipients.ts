@@ -6,7 +6,7 @@ import type { DbOrTx } from '../mail/outbox'
 import { toMailLine } from '../mail/templates/line'
 import type { ChannelRegistry } from './channel'
 import { carries, type NotifyDeps, notifyTargets, ownerTargets } from './notify'
-import { notificationOutboxRepo } from './outbox'
+import { deadRecipients, notificationOutboxRepo } from './outbox'
 import { channelConfigs, notificationSettingsRepo, type StoredRecipient } from './settings'
 
 // Получатели уведомлений о заявках сайта: их меняют владелец и администратор сайта, а в
@@ -114,7 +114,9 @@ export const STUCK_AFTER_MS = 15 * 60 * 1000
  * Куда сейчас уходят уведомления о заявках сайта — для раздела «Заявки»: готовые получатели
  * или, если их нет, владельцы письмом. enabled: false — не уходят вовсе (почта выключена,
  * Telegram не настроен), reason — почему. warning — канал настроен, но сообщения в нём ждут
- * дольше 15 минут (Telegram недоступен с VPS, токен отозван)
+ * дольше 15 минут (Telegram недоступен с VPS, токен отозван), или чат перестал принимать
+ * сообщения (бота выгнали или заблокировали) — тогда, если других живых получателей нет, заявки
+ * идут владельцам письмом (notify)
  */
 export async function leadNotificationSummary(db: Db, deps: NotifyDeps, siteId: string) {
   const rows = await notificationSettingsRepo(db).subscribed(siteId, 'lead.new')
@@ -128,12 +130,27 @@ export async function leadNotificationSummary(db: Db, deps: NotifyDeps, siteId: 
     const stuck = await notificationOutboxRepo(db).stuck(new Date(Date.now() - STUCK_AFTER_MS), [
       ...new Set(reachable.map((row) => row.channel)),
     ])
+    const dead = await deadRecipients(
+      db,
+      reachable.map((row) => row.id),
+    )
+    const deadRows = reachable.filter((row) => dead.has(row.id))
+    // Запасное письмо владельцам уходит, только если почта сама работает
+    const email = configs.get('email')
+    const ownersByMail = email ? deps.channels.email.ready(email, deps.readiness).ok : false
+    const warnings = [
+      stuckWarning(deps.channels, stuck),
+      deadWarning(
+        deadRows.map((row) => recipientLabel(deps.channels, row)),
+        deadRows.length === reachable.length && ownersByMail,
+      ),
+    ].filter((warning) => warning !== null)
     return {
       enabled: true,
       reason: null,
       recipients: 'custom' as const,
       targets: reachable.map((row) => recipientLabel(deps.channels, row)),
-      warning: stuckWarning(deps.channels, stuck),
+      warning: warnings.length > 0 ? warnings.join('; ') : null,
     }
   }
   const email = configs.get('email')
@@ -154,6 +171,20 @@ export async function leadNotificationSummary(db: Db, deps: NotifyDeps, siteId: 
     targets: [],
     warning: null,
   }
+}
+
+/**
+ * Получатели, которые перестали принимать сообщения, словами. toOwners — живых получателей не
+ * осталось, и заявки уходят владельцам письмом
+ */
+export function deadWarning(labels: readonly string[], toOwners: boolean) {
+  if (labels.length === 0) return null
+  const who = labels.join(', ')
+  const verb = labels.length === 1 ? 'не принимает' : 'не принимают'
+  return (
+    `${who} ${verb} сообщения: бота удалили из чата или заблокировали — привяжите чат заново ` +
+    `в разделе «Уведомления»${toOwners ? '. Пока заявки уходят владельцам админки письмом' : ''}`
+  )
 }
 
 /** Сообщения, которые ждут слишком долго, словами: какой канал и последняя ошибка */

@@ -102,6 +102,12 @@ function SiteLeads({ siteId }: { siteId: string }) {
           {notifications.reason} Заявки сохраняются здесь — заглядывайте в раздел сами.
         </InlineAlert>
       )}
+      {/* Канал работает, но часть сообщений не доходит: чат выгнал бота, Telegram недоступен */}
+      {notifications.enabled && notifications.warning && (
+        <InlineAlert tone="warning" title="Часть уведомлений о заявках не доходит">
+          {notifications.warning}. Заявки сохраняются здесь.
+        </InlineAlert>
+      )}
       {notice?.kind === 'done' && (
         <InlineAlert tone="success" live>
           {notice.text}
