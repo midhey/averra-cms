@@ -1,4 +1,4 @@
-import { expect, type Page } from '@playwright/test'
+import { expect, type Page, test } from '@playwright/test'
 import { ownerApi, sites } from './fixtures'
 import { waitForMail } from './mailbox'
 
@@ -8,20 +8,31 @@ import { waitForMail } from './mailbox'
  * кроме главной, поэтому политика проверяется перед каждым входом, а не один раз в сиде
  */
 export async function ensureLearnPolicy() {
-  const site = await ownerApi.site.$get()
-  if (site.status !== 200) throw new Error(`Сайт установки: API ответил ${site.status}`)
-  const param = { siteId: (await site.json()).id, slug: 'privacy' }
-  const page = sites[':siteId'].pages[':slug']
-  const current = await page.$get({ param })
-  if (current.status === 200 && (await current.json()).published) return
-  if (current.status === 404) {
-    const created = await sites[':siteId'].settings['legal-pages'].$post({
-      param: { siteId: param.siteId },
-      json: { document: 'privacy' },
-    })
-    expect(created.status, 'политика из шаблона').toBe(201)
-  }
-  expect((await page.publish.$post({ json: {}, param })).status, 'публикация политики').toBe(200)
+  await test.step('политика конфиденциальности опубликована', async () => {
+    const site = await ownerApi.site.$get(undefined, limited())
+    if (site.status !== 200) throw new Error(`Сайт установки: API ответил ${site.status}`)
+    const param = { siteId: (await site.json()).id, slug: 'privacy' }
+    const page = sites[':siteId'].pages[':slug']
+    const current = await page.$get({ param }, limited())
+    if (current.status === 200 && (await current.json()).published) return
+    if (current.status === 404) {
+      const created = await sites[':siteId'].settings['legal-pages'].$post(
+        { param: { siteId: param.siteId }, json: { document: 'privacy' } },
+        limited(),
+      )
+      expect(created.status, 'политика из шаблона').toBe(201)
+    }
+    const published = await page.publish.$post({ json: {}, param }, limited())
+    expect(published.status, 'публикация политики').toBe(200)
+  })
+}
+
+/**
+ * Срок запросу из Node: без него fetch ждёт заголовков до 300 с, и тест падает по общему таймауту
+ * без шага и call log. Сигнал новый на каждый запрос — AbortSignal.timeout отсчитывает от создания
+ */
+function limited() {
+  return { init: { signal: AbortSignal.timeout(10_000) } }
 }
 
 export async function requestLearnCode(page: Page, email: string) {
