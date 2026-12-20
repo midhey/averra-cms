@@ -16,7 +16,13 @@ import { mutedClassName } from '../ui/Screen'
 import { SegmentedControl } from '../ui/SegmentedControl'
 import { StatusPill } from '../ui/StatusPill'
 import styles from './InvitationsSection.module.scss'
-import { disableDescription, roleHints, tokensReminder } from './invitation-format'
+import {
+  disableDescription,
+  type MemberRecipient,
+  recipientsWarning,
+  roleHints,
+  tokensReminder,
+} from './invitation-format'
 
 type Member = {
   id: string
@@ -28,6 +34,8 @@ type Member = {
   status: 'active' | 'disabled'
   /** Рабочие токены для ИИ, которые выпустил этот человек: отключение и смена роли их не гасят */
   activeTokens: number
+  /** Получатели уведомлений, которые ведут к нему: отключение и смена роли их не убирают */
+  leadRecipients: MemberRecipient[]
   self: boolean
 }
 
@@ -35,6 +43,45 @@ type Notice = { kind: 'done' | 'error'; text: string }
 
 /** Окно, открытое над таблицей: роль участника или возврат доступа */
 type Open = { kind: 'role' | 'restore'; member: Member } | undefined
+
+/**
+ * Убрать получателей уведомлений, которые ведут к участнику. Ошибка — исключением с текстом API:
+ * вызывающий решает, как сказать о ней (доступ к этому моменту уже мог быть отключён)
+ */
+async function removeRecipients(siteId: string, member: Member) {
+  const res = await api.sites[':siteId'].members[':userId'].recipients.$delete({
+    param: { siteId, userId: member.id },
+  })
+  if (res.status !== 200) throw await apiRequestError(res)
+  return (await res.json()).removed
+}
+
+/** Сказать, что сделано с получателями: дописывается к сообщению об отключении или смене роли */
+const recipientsOutcome = (outcome: RecipientsOutcome) =>
+  outcome.kind === 'none'
+    ? ''
+    : outcome.kind === 'removed'
+      ? ` Получатели уведомлений убраны: ${outcome.count}.`
+      : ` Получателей уведомлений убрать не удалось: ${outcome.message}. Уберите их кнопкой в строке участника или в разделе «Уведомления».`
+
+type RecipientsOutcome =
+  | { kind: 'none' }
+  | { kind: 'removed'; count: number }
+  | { kind: 'failed'; message: string }
+
+/** Убрать получателей, если попросили: отказ не отменяет уже сделанного (отключения, роли) */
+async function maybeRemoveRecipients(
+  siteId: string,
+  member: Member,
+  wanted: boolean,
+): Promise<RecipientsOutcome> {
+  if (!wanted || member.leadRecipients.length === 0) return { kind: 'none' }
+  try {
+    return { kind: 'removed', count: await removeRecipients(siteId, member) }
+  } catch (error) {
+    return { kind: 'failed', message: messageOf(error) }
+  }
+}
 
 /**
  * Кто работает с сайтом: владельцы, администраторы сайта, редакторы и отключённые. Роль,
@@ -48,6 +95,7 @@ export function MembersTable({ siteId, access }: { siteId: string; access: SiteA
   const headingRef = useRef<HTMLHeadingElement>(null)
   const members = useQuery({ ...membersQuery(siteId), retryOnMount: false })
   const [open, setOpen] = useState<Open>()
+  const [disabling, setDisabling] = useState<Member>()
   const [notice, setNotice] = useState<Notice>()
   const assignable = assignableRoles[access]
 
@@ -60,36 +108,55 @@ export function MembersTable({ siteId, access }: { siteId: string; access: SiteA
     ])
 
   const disable = useMutation({
-    mutationFn: async (member: Member) => {
+    mutationFn: async ({ member, dropRecipients }: { member: Member; dropRecipients: boolean }) => {
       const res = await api.sites[':siteId'].members[':userId'].disable.$post({
         param: { siteId, userId: member.id },
       })
       if (res.status !== 200) throw await apiRequestError(res)
+      return maybeRemoveRecipients(siteId, member, dropRecipients)
     },
-    onSuccess: async (_, member) => {
+    onSuccess: async (outcome, { member }) => {
+      setDisabling(undefined)
       await refresh()
       setNotice({
-        kind: 'done',
-        text: `Доступ для ${member.name} отключён: все входы этого человека завершены`,
+        kind: outcome.kind === 'failed' ? 'error' : 'done',
+        text: `Доступ для ${member.name} отключён: все входы этого человека завершены.${recipientsOutcome(outcome)}`,
       })
+      headingRef.current?.focus()
+    },
+    onError: (error, { member }) => {
+      setDisabling(undefined)
+      setNotice({
+        kind: 'error',
+        text: `Не удалось отключить доступ для ${member.name}: ${messageOf(error)}`,
+      })
+    },
+  })
+
+  // У отключённого получатели остались (отключали до появления кнопки или оставили флажком)
+  const dropRecipients = useMutation({
+    mutationFn: (member: Member) => removeRecipients(siteId, member),
+    onSuccess: async (count, member) => {
+      await refresh()
+      setNotice({ kind: 'done', text: `${member.name}: получатели уведомлений убраны (${count})` })
       headingRef.current?.focus()
     },
     onError: (error, member) =>
       setNotice({
         kind: 'error',
-        text: `Не удалось отключить доступ для ${member.name}: ${messageOf(error)}`,
+        text: `Не удалось убрать получателей уведомлений ${member.name}: ${messageOf(error)}`,
       }),
   })
 
-  async function askDisable(member: Member) {
+  async function askDropRecipients(member: Member) {
     setNotice(undefined)
     const yes = await confirm({
-      title: `Отключить доступ для ${member.name}?`,
-      description: disableDescription(member.activeTokens, access === 'owner'),
-      confirmLabel: 'Отключить доступ',
+      title: `Убрать получателей уведомлений ${member.name}?`,
+      description: recipientsWarning(member.leadRecipients),
+      confirmLabel: 'Убрать получателей',
       cancelLabel: 'Оставить',
     })
-    if (yes) disable.mutate(member)
+    if (yes) dropRecipients.mutate(member)
   }
 
   const columns: Column<Member>[] = [
@@ -149,16 +216,29 @@ export function MembersTable({ siteId, access }: { siteId: string; access: SiteA
         }
         if (member.role === null) {
           return (
-            <Button
-              size="small"
-              aria-label={`Вернуть доступ: ${member.name}`}
-              onClick={() => {
-                setNotice(undefined)
-                setOpen({ kind: 'restore', member })
-              }}
-            >
-              Вернуть доступ
-            </Button>
+            <span className={styles.actions}>
+              {member.leadRecipients.length > 0 && (
+                <Button
+                  size="small"
+                  variant="danger"
+                  aria-label={`Убрать получателей уведомлений: ${member.name}`}
+                  disabled={dropRecipients.isPending}
+                  onClick={() => void askDropRecipients(member)}
+                >
+                  Убрать получателей
+                </Button>
+              )}
+              <Button
+                size="small"
+                aria-label={`Вернуть доступ: ${member.name}`}
+                onClick={() => {
+                  setNotice(undefined)
+                  setOpen({ kind: 'restore', member })
+                }}
+              >
+                Вернуть доступ
+              </Button>
+            </span>
           )
         }
         return (
@@ -181,7 +261,10 @@ export function MembersTable({ siteId, access }: { siteId: string; access: SiteA
               variant="danger"
               aria-label={`Отключить доступ: ${member.name}`}
               disabled={disable.isPending}
-              onClick={() => void askDisable(member)}
+              onClick={() => {
+                setNotice(undefined)
+                setDisabling(member)
+              }}
             >
               Отключить
             </Button>
@@ -235,6 +318,14 @@ export function MembersTable({ siteId, access }: { siteId: string; access: SiteA
       )}
       {notice?.kind === 'error' && <InlineAlert tone="danger">{notice.text}</InlineAlert>}
 
+      <DisableDialog
+        member={disabling}
+        access={access}
+        pending={disable.isPending}
+        onClose={() => setDisabling(undefined)}
+        onConfirm={(member, dropRecipients) => disable.mutate({ member, dropRecipients })}
+      />
+
       <RoleDialog
         siteId={siteId}
         access={access}
@@ -276,6 +367,7 @@ function RoleDialog({
   const assignable = assignableRoles[access]
   const [role, setRole] = useState<SiteAccess>('editor')
   const [transfer, setTransfer] = useState(false)
+  const [dropRecipients, setDropRecipients] = useState(true)
   const [error, setError] = useState<string>()
   const [shownFor, setShownFor] = useState<Open>()
 
@@ -292,6 +384,7 @@ function RoleDialog({
           : 'client',
     )
     setTransfer(false)
+    setDropRecipients(true)
     setError(undefined)
   }
 
@@ -314,9 +407,10 @@ function RoleDialog({
         ? await endpoint.restore.$post({ param, json: { role } })
         : await endpoint.$patch({ param, json: { role } })
       if (res.status !== 200) throw await apiRequestError(res)
-      return restoring
-        ? `Доступ для ${member.name} возвращён: роль «${roleLabels[role]}»`
-        : `${member.name}: роль «${roleLabels[role]}». Меню у него поменяется при следующем переходе`
+      if (restoring) return `Доступ для ${member.name} возвращён: роль «${roleLabels[role]}»`
+      const demotedToEditor = role === 'editor' && member.role !== 'editor'
+      const outcome = await maybeRemoveRecipients(siteId, member, demotedToEditor && dropRecipients)
+      return `${member.name}: роль «${roleLabels[role]}». Меню у него поменяется при следующем переходе.${recipientsOutcome(outcome)}`
     },
     onSuccess: (text) => onDone(text),
     onError: (failure) => setError(messageOf(failure)),
@@ -329,6 +423,9 @@ function RoleDialog({
       ? tokensReminder(member.activeTokens, access === 'owner')
       : undefined
   const unchanged = !restoring && role === member.role
+  // Редактор заявок не видит: получатели, которые ведут к нему, теперь лишние
+  const losesLeads = !restoring && role === 'editor' && member.role !== 'editor'
+  const recipientsNotice = losesLeads ? recipientsWarning(member.leadRecipients) : undefined
   const submitLabel = transfer
     ? 'Передать владение'
     : restoring
@@ -388,6 +485,13 @@ function RoleDialog({
         )}
         {/* Понизили владельца, который выпускал токены: токены остаются рабочими */}
         {demotionReminder && <InlineAlert tone="warning">{demotionReminder}</InlineAlert>}
+        {recipientsNotice && (
+          <RecipientsChoice
+            warning={recipientsNotice}
+            checked={dropRecipients}
+            onChange={setDropRecipients}
+          />
+        )}
         {/* Тот уже владелец — передавать нечего: окно предлагает только сменить ему роль */}
         {toOwner && !restoring && access === 'owner' && member.role !== 'owner' && (
           <Checkbox
@@ -399,6 +503,98 @@ function RoleDialog({
         )}
         {error && <InlineAlert tone="danger">{error}</InlineAlert>}
       </form>
+    </Dialog>
+  )
+}
+
+/**
+ * Получатели уведомлений, которые ведут к человеку, и флажок «убрать их» (по умолчанию включён):
+ * в окнах «Отключить» и «Роль». Снять флажок — оставить, например, рабочий чат отдела
+ */
+function RecipientsChoice({
+  warning,
+  checked,
+  onChange,
+}: {
+  warning: string
+  checked: boolean
+  onChange: (checked: boolean) => void
+}) {
+  return (
+    <>
+      <InlineAlert tone="warning">{warning}</InlineAlert>
+      <Checkbox
+        label="Убрать этих получателей"
+        hint="Владельцы получат письмо о том, куда теперь уходят заявки"
+        checked={checked}
+        onChange={(event) => onChange(event.target.checked)}
+      />
+    </>
+  )
+}
+
+/**
+ * Окно «Отключить доступ»: что будет со входами и токенами, а если к человеку ведут получатели
+ * уведомлений — список и флажок убрать их той же кнопкой. Безопасная кнопка — в фокусе
+ */
+function DisableDialog({
+  member,
+  access,
+  pending,
+  onClose,
+  onConfirm,
+}: {
+  member: Member | undefined
+  access: SiteAccess
+  pending: boolean
+  onClose: () => void
+  onConfirm: (member: Member, dropRecipients: boolean) => void
+}) {
+  const cancelRef = useRef<HTMLButtonElement>(null)
+  const [dropRecipients, setDropRecipients] = useState(true)
+  const [shownFor, setShownFor] = useState<Member>()
+
+  // Окно открылось для другого участника — флажок снова включён
+  if (member !== shownFor) {
+    setShownFor(member)
+    setDropRecipients(true)
+  }
+
+  if (!member) return null
+  const warning = recipientsWarning(member.leadRecipients)
+  return (
+    <Dialog
+      open
+      onClose={onClose}
+      title={`Отключить доступ для ${member.name}?`}
+      description={disableDescription(member.activeTokens, access === 'owner')}
+      size="small"
+      role="alertdialog"
+      initialFocus={cancelRef}
+      footer={
+        <>
+          <Button ref={cancelRef} onClick={onClose}>
+            Оставить
+          </Button>
+          <Button
+            variant="danger"
+            loading={pending}
+            onClick={() => onConfirm(member, warning !== undefined && dropRecipients)}
+          >
+            {warning && dropRecipients ? 'Отключить и убрать получателей' : 'Отключить доступ'}
+          </Button>
+        </>
+      }
+    >
+      {warning && (
+        <div className={styles.roleForm}>
+          <RecipientsChoice
+            warning={warning}
+            checked={dropRecipients}
+            onChange={setDropRecipients}
+          />
+        </div>
+      )}
     </Dialog>
   )
 }
