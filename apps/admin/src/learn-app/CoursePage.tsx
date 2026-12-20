@@ -13,7 +13,9 @@ import { Breadcrumbs } from '../ui/Breadcrumbs'
 import { buttonClassName } from '../ui/Button'
 import { EmptyState } from '../ui/EmptyState'
 import { Icon } from '../ui/Icon'
+import { StatusPill } from '../ui/StatusPill'
 import { Tabs } from '../ui/Tabs'
+import { TextLink, textLinkClassName } from '../ui/TextLink'
 import { type CourseOutline, type CourseProducts, LearnVersionError, learnQueries } from './api'
 import { LearnSkeleton } from './LearnSkeleton'
 import { LessonFrame } from './LessonFrame'
@@ -172,9 +174,9 @@ function CourseOverview({ course }: { course: CourseOutline }) {
       />
       {course.hasReference && (
         <div className={styles.row}>
-          <a className={styles.textAction} href={learnReferenceCoursePath(course.slug)}>
+          <TextLink variant="action" size="caption" href={learnReferenceCoursePath(course.slug)}>
             Справочник курса
-          </a>
+          </TextLink>
         </div>
       )}
       {units.length === 0 && (
@@ -199,7 +201,7 @@ function CourseOverview({ course }: { course: CourseOutline }) {
           }))}
           value={selected.module.id}
           onChange={setSelection}
-          className={styles.moduleTabs}
+          appearance="cards"
           // В панели свои ссылки на уроки: лишняя остановка Tab на самой панели не нужна
           panelFocusable={false}
         >
@@ -213,7 +215,11 @@ function CourseOverview({ course }: { course: CourseOutline }) {
               free={selected.lessons.some(({ access }) => access === 'free')}
             />
             {selected.units.length === 0 ? (
-              <p>Уроки в этом модуле пока не опубликованы.</p>
+              <EmptyState
+                icon="book"
+                title="Уроки в этом модуле пока не опубликованы"
+                headingLevel={3}
+              />
             ) : (
               // biome-ignore lint/a11y/noRedundantRoles: Safari без маркеров теряет семантику списка
               <ul role="list" className={styles.unitList}>
@@ -297,7 +303,11 @@ function ModuleHeading({
           Сертификат {module.level}
         </LearnLink>
       ) : (
-        free && <span className={styles.freeChip}>Есть бесплатные уроки</span>
+        free && (
+          <StatusPill appearance="tag" tone="success">
+            Есть бесплатные уроки
+          </StatusPill>
+        )
       )}
     </div>
   )
@@ -337,9 +347,9 @@ function UnitCard({
           <h3 id={titleId}>{unit.title}</h3>
         </div>
         {locked && (
-          <span className={styles.chip}>
+          <StatusPill appearance="chip" tone="neutral">
             <LockIcon /> {offers > 0 ? 'Платный' : 'Закрыт'}
-          </span>
+          </StatusPill>
         )}
       </div>
       {unit.description && <p className={styles.muted}>{unit.description}</p>}
@@ -407,7 +417,7 @@ function UnitCard({
       {locked && offers > 0 && firstLocked ? (
         <div className={styles.unitEnd}>
           <LearnLink
-            className={styles.textAction}
+            className={textLinkClassName({ variant: 'action', size: 'caption' })}
             to="/courses/$slug/lessons/$id"
             params={{ slug, id: firstLocked.id }}
           >
@@ -419,9 +429,9 @@ function UnitCard({
         <div className={styles.unitEnd}>
           <p>Откроется, когда преподаватель даст доступ</p>
           {tutor && (
-            <a className={styles.textAction} href={tutor}>
+            <TextLink variant="action" size="caption" href={tutor}>
               Попросить доступ у преподавателя <Icon name="external" size={15} />
-            </a>
+            </TextLink>
           )}
         </div>
       ) : (

@@ -24,6 +24,24 @@ describe('Button', () => {
     )
   })
 
+  it('brand, wrap и align — пропсы мастера: странице не нужно перебивать кнопку по тегу', () => {
+    expect(buttonClassName({ variant: 'brand' })).not.toBe(
+      buttonClassName({ variant: 'secondary' }),
+    )
+    expect(buttonClassName({ wrap: true })).not.toBe(buttonClassName())
+    expect(buttonClassName({ align: 'start' })).not.toBe(buttonClassName())
+    expect(buttonClassName({ align: 'center' })).toBe(buttonClassName())
+    render(
+      <Button wrap align="start">
+        Длинный пункт меню
+      </Button>,
+    )
+    const button = screen.getByRole('button', { name: 'Длинный пункт меню' })
+    expect(button.className).toBe(buttonClassName({ wrap: true, align: 'start' }))
+    // wrap — пропс вида, в DOM атрибутом не уходит
+    expect(button.hasAttribute('wrap')).toBe(false)
+  })
+
   it('по умолчанию type="button": случайно форму не отправит', () => {
     render(<Button>Сохранить</Button>)
     expect(screen.getByRole('button', { name: 'Сохранить' })).toHaveProperty('type', 'button')
@@ -175,6 +193,26 @@ describe('IconButton', () => {
     expect(screen.getByRole('button', { name: 'Закрыть' }).hasAttribute('aria-disabled')).toBe(
       false,
     )
+  })
+
+  it('компактный круг — размер и форма пропсами мастера', () => {
+    render(
+      <IconButton
+        label="Озвучить слово"
+        icon="play"
+        variant="secondary"
+        size="compact"
+        shape="round"
+      />,
+    )
+    const button = screen.getByRole('button', { name: 'Озвучить слово' })
+    const look = iconButtonClassName({ variant: 'secondary', size: 'compact', shape: 'round' })
+    expect(button.className).toBe(look)
+    expect(look).toContain(buttonClassName({ variant: 'secondary', size: 'compact' }))
+    // Круг — отдельный класс: квадратная того же размера отличается только им
+    const square = iconButtonClassName({ variant: 'secondary', size: 'compact' })
+    expect(look.startsWith(square)).toBe(true)
+    expect(look).not.toBe(square)
   })
 
   it('без подписи не компилируется', () => {

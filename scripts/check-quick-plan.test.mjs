@@ -92,6 +92,8 @@ describe('planFor', () => {
       'packages/ui/src/learn-server.scss',
       'packages/ui/src/_learn-reference.scss',
       'apps/api/src/modules/leads/page.scss',
+      'apps/api/src/modules/learn/payment-page.scss',
+      'apps/api/src/modules/shared/_message-page.scss',
       'packages/ui/src/foundation/_index.scss',
       'packages/ui/src/foundation/config/_index.scss',
       'packages/ui/src/foundation/tokens/_semantic.scss',

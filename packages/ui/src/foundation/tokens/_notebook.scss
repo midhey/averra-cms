@@ -64,11 +64,17 @@ $sticker-fallbacks: (
   --paper-grid-size: 1.5rem;
   --paper-rule-size: 1.75rem;
 
-  /* Тень листа: волосяная обводка и рассеянная тень снизу — от цвета текста темы */
+  /*
+   * Чернила теней: тема сайта даёт --color-shadow (светлая — цвет текста, тёмная — чёрный), иначе
+   * цвет текста. От светлого текста тёмной темы под карточкой выходило светлое свечение
+   */
+  --paper-shadow-ink: var(--color-shadow, var(--color-text));
+
+  /* Тень листа: волосяная обводка от цвета текста (это край, а не тень) и рассеянная тень снизу */
   --paper-shadow:
     0 0 0 1px color-mix(in srgb, var(--color-text) 7%, transparent),
-    0 1px 2px color-mix(in srgb, var(--color-text) 6%, transparent),
-    0 0.625rem 1.5rem -0.625rem color-mix(in srgb, var(--color-text) 22%, transparent);
+    0 1px 2px color-mix(in srgb, var(--paper-shadow-ink) 6%, transparent),
+    0 0.625rem 1.5rem -0.625rem color-mix(in srgb, var(--paper-shadow-ink) 22%, transparent);
 
   @include -fallback-hues;
 
@@ -122,9 +128,9 @@ $sticker-fallbacks: (
    */
   --hand-ink: var(--color-action);
 
-  /* Тень листков, стикеров и папок: в покое и приподнятая под курсором — от цвета текста темы */
-  --note-shadow: 0 0.625rem 1.25rem color-mix(in srgb, var(--color-text) 12%, transparent);
-  --note-shadow-lift: 0 1.125rem 2rem color-mix(in srgb, var(--color-text) 16%, transparent);
+  /* Тень листков, стикеров и папок: в покое и приподнятая под курсором — чернилами теней */
+  --note-shadow: 0 0.625rem 1.25rem color-mix(in srgb, var(--paper-shadow-ink) 12%, transparent);
+  --note-shadow-lift: 0 1.125rem 2rem color-mix(in srgb, var(--paper-shadow-ink) 16%, transparent);
 
   /* Шрифт заголовков темы — для цифр на папках, ярлыков уровней и логотипа текстом */
   --font-title: var(--font-heading, var(--font-sans));

@@ -92,21 +92,9 @@ textarea.input {
   color: inherit;
 }
 
+/* Вид — мастер Button; здесь только место в сетке формы */
 .submit {
   justify-self: start;
-  min-height: 3rem;
-  padding: var(--space-3) var(--space-6);
-  border: 0;
-  border-radius: var(--radius);
-  background: var(--color-accent);
-  color: var(--color-on-accent);
-  font: inherit;
-  font-weight: 600;
-  cursor: pointer;
-}
-
-.submit:hover {
-  background: var(--color-accent-hover);
 }
 
 /* Ловушка для ботов: вне экрана, но не display: none — его боты узнают и пропускают */
@@ -178,8 +166,8 @@ textarea.input {
   border-width: 2px;
 }
 
+/* Идёт отправка: прозрачность даёт мастер, курсор — «ждите» */
 .submit:disabled,
 .submit[aria-disabled="true"] {
   cursor: progress;
-  opacity: 0.7;
 }

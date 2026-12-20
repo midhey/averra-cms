@@ -33,7 +33,18 @@ export const leadPageStyle: ServerStyle = {
   exportName: 'leadPageCss',
 }
 
-export const serverStyles: readonly ServerStyle[] = [learnServerStyle, leadPageStyle]
+/** Страница оплаты /pay/<id>: та же оболочка ответа, что у страницы заявки, логотип школы */
+export const paymentPageStyle: ServerStyle = {
+  source: resolve(apiModules, 'learn/payment-page.scss'),
+  module: resolve(apiModules, 'learn/payment-page-css.ts'),
+  exportName: 'paymentPageCss',
+}
+
+export const serverStyles: readonly ServerStyle[] = [
+  learnServerStyle,
+  leadPageStyle,
+  paymentPageStyle,
+]
 
 export function compileServerCss(style: ServerStyle) {
   return compile(style.source, {

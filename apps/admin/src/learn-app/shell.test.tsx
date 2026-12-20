@@ -16,7 +16,7 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
-async function renderCabinet(site: LearnCabinetTheme, to?: '/vocab') {
+async function renderCabinet(site: LearnCabinetTheme, to?: '/vocab' | '/no-such-page') {
   window.__averraLearnTheme = site
   vi.stubGlobal(
     'fetch',
@@ -221,6 +221,21 @@ it(
     await renderCabinet({ name: 'Школа', theme: defaultTheme, stickyHeader: false })
     // Роутер общий на файл и может стоять на странице со своим <header>: берём шапку оболочки.
     expect(screen.getAllByRole('banner')[0]?.hasAttribute('data-sticky')).toBe(false)
+  },
+  cabinetTestTimeout,
+)
+
+it(
+  'неизвестный адрес — пустое состояние мастера с заголовком первого уровня и путём к курсам',
+  async () => {
+    await renderCabinet({ name: 'Школа', theme: defaultTheme }, '/no-such-page')
+    const heading = await screen.findByRole('heading', { level: 1, name: 'Страница не найдена' })
+    expect(heading).toBeTruthy()
+    expect(screen.getByRole('link', { name: 'К списку курсов' }).getAttribute('href')).toBe(
+      '/learn.html/courses',
+    )
+    // «Не найдено» — не ошибка: живой области тревоги на экране нет
+    expect(screen.queryByRole('alert')).toBeNull()
   },
   cabinetTestTimeout,
 )

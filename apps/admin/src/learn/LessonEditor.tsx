@@ -401,6 +401,7 @@ export function LessonEditor(props: EditorProps) {
         <TextInput
           ref={titleInput}
           label="Название урока"
+          size="title"
           hideLabel
           value={typeof fields.title === 'string' ? fields.title : ''}
           error={metadataErrors.title}

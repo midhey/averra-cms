@@ -113,12 +113,19 @@ export function Field({
 }
 
 type FloatingInputProps = Omit<ComponentPropsWithRef<'input'>, 'id' | 'placeholder'> &
-  Pick<FieldOwnProps, 'label' | 'hint' | 'error'>
+  Pick<FieldOwnProps, 'label' | 'hint' | 'error'> & {
+    /**
+     * Одноразовый код из письма: моноширинные крупные цифры с разрядкой. Вид поля, а не правило
+     * страницы по тегу input
+     */
+    code?: boolean
+  }
 
 export function FloatingInput({
   label,
   hint,
   error,
+  code,
   className,
   'aria-describedby': describedBy,
   ...input
@@ -134,7 +141,12 @@ export function FloatingInput({
       announceError
     >
       {(control) => (
-        <input {...input} {...control} placeholder=" " className={styles.floatingInput} />
+        <input
+          {...input}
+          {...control}
+          placeholder=" "
+          className={cx(styles.floatingInput, code && styles.code)}
+        />
       )}
     </Field>
   )
@@ -150,7 +162,7 @@ function counterOf(value: unknown, maxChars: number | undefined) {
   return { length: typeof value === 'string' ? value.length : 0, max: maxChars }
 }
 
-type TextInputProps = Omit<ComponentPropsWithRef<'input'>, 'id' | 'prefix'> &
+type TextInputProps = Omit<ComponentPropsWithRef<'input'>, 'id' | 'prefix' | 'size'> &
   FieldOwnProps &
   CounterProps & {
     /** Моноширинный шрифт: адреса, ссылки, id */
@@ -159,7 +171,14 @@ type TextInputProps = Omit<ComponentPropsWithRef<'input'>, 'id' | 'prefix'> &
     prefix?: string
     /** Иконка внутри поля слева (лупа у поиска). Только рисунок: смысл несёт подпись поля */
     icon?: IconName
+    /**
+     * Размер поля: large — высота 50 px (поиск в каталоге кабинета по макету), title — кегль и вес
+     * заголовка (название урока в шапке редактора). Страница не меняет их снаружи по тегу input
+     */
+    size?: TextInputSize
   }
+
+export type TextInputSize = 'medium' | 'large' | 'title'
 
 export function TextInput({
   label,
@@ -170,6 +189,7 @@ export function TextInput({
   mono,
   prefix,
   icon,
+  size = 'medium',
   className,
   autoComplete = 'off',
   'aria-describedby': ownDescribedBy,
@@ -210,6 +230,8 @@ export function TextInput({
             className={cx(
               styles.input,
               mono && styles.mono,
+              size === 'large' && styles.inputLarge,
+              size === 'title' && styles.inputTitle,
               prefix && styles.withPrefix,
               isPassword && styles.withReveal,
             )}

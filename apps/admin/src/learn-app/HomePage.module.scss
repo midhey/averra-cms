@@ -11,10 +11,16 @@
 
   > .welcomeBand + * { @include ui.breakpoint(medium) { margin-block-start: ui.rem(-4); } }
 
+  // Чернила стикеров (--sticker-N-ink) вычислены на корне темы от прежних стикеров и подмену здесь
+  // не видят: в тёмной теме с пастельной палитрой выходило тёмное на тёмном, в светлой с тёмными
+  // стикерами — светлое на светлом. Поэтому вместе с подложкой меняются и чернила — на текст темы
   &[data-home-style="plain"] {
     --sticker-1: var(--color-surface-muted);
     --sticker-2: var(--color-surface-muted);
     --sticker-3: var(--color-surface-muted);
+    --sticker-1-ink: var(--color-text);
+    --sticker-2-ink: var(--color-text);
+    --sticker-3-ink: var(--color-text);
     --sticker-text: var(--color-text);
   }
 }
@@ -87,27 +93,7 @@
   gap: ui.rem(10);
   margin-block-start: ui.rem(4);
 
-  > li > span {
-    padding: ui.rem(5) ui.rem(12);
-    font-size: ui.rem(14);
-    font-weight: 800;
-    line-height: var(--line-height-body);
-  }
-
-  > li:nth-child(1) > span {
-    --status-surface: var(--level-1);
-    --status-text: var(--level-1-text);
-  }
-
-  > li:nth-child(2) > span {
-    --status-surface: var(--level-2);
-    --status-text: var(--level-2-text);
-  }
-
-  > li:nth-child(3) > span {
-    --status-surface: var(--level-3);
-    --status-text: var(--level-3-text);
-  }
+  // Цвет и размер плашек — пропсы StatusPill (tone level-N, size large), не порядок пунктов
 }
 
 .facts {
@@ -179,7 +165,7 @@
   --paper: var(--color-surface);
   --paper-line: var(--sticker-4);
   --paper-rule-size: #{ui.rem(36)};
-  --paper-shadow: 0 ui.rem(14) ui.rem(26) color-mix(in srgb, var(--color-text) 14%, transparent);
+  --paper-shadow: 0 ui.rem(14) ui.rem(26) color-mix(in srgb, var(--paper-shadow-ink) 14%, transparent);
 
   border: 1px solid var(--color-border);
   box-shadow: var(--paper-shadow);
@@ -205,7 +191,7 @@
   > div { padding: 0 ui.rem(18) ui.rem(16); }
 
   @include ui.breakpoint(medium) {
-    --paper-shadow: 0 ui.rem(20) ui.rem(40) color-mix(in srgb, var(--color-text) 16%, transparent);
+    --paper-shadow: 0 ui.rem(20) ui.rem(40) color-mix(in srgb, var(--paper-shadow-ink) 16%, transparent);
 
     position: absolute;
     inset-block-start: ui.rem(50);
@@ -316,7 +302,7 @@
   font-family: var(--font-hand);
   font-style: var(--font-hand-style);
   line-height: 1.1;
-  box-shadow: 0 ui.rem(10) ui.rem(18) color-mix(in srgb, var(--color-text) 12%, transparent);
+  box-shadow: 0 ui.rem(10) ui.rem(18) color-mix(in srgb, var(--paper-shadow-ink) 12%, transparent);
 }
 
 .collage .collageMood {
@@ -509,6 +495,8 @@
   display: inline-flex;
   align-items: center;
   gap: var(--space-1);
+  max-inline-size: 100%;
+  text-align: center;
   font-weight: 800;
 }
 
@@ -529,13 +517,7 @@
 
   > div { inline-size: 100%; }
 
-  // Кнопка не шире карточки: длинная подпись переносится, а не выходит за край. Размер и вес —
-  // мастер-Button (вес кабинета — токен темы)
-  > a {
-    max-inline-size: 100%;
-    white-space: normal;
-    text-align: center;
-  }
+  // Кнопка не шире карточки и переносит длинную подпись — пропс wrap мастера (HomeCourses.tsx)
 
   .courseCard[data-featured] & {
     @include ui.breakpoint-down(small) { justify-items: stretch; }
@@ -557,7 +539,7 @@
 .courses .placement {
   padding: ui.rem(18) ui.rem(26);
   color: var(--sticker-1-ink);
-  box-shadow: 0 ui.rem(10) ui.rem(20) color-mix(in srgb, var(--color-text) 12%, transparent);
+  box-shadow: 0 ui.rem(10) ui.rem(20) color-mix(in srgb, var(--paper-shadow-ink) 12%, transparent);
   rotate: -0.8deg;
 
   // Значок теста — первый в ссылке; стрелка «Пройти тест →» остаётся своего размера
@@ -655,24 +637,15 @@
 
   .welcomeCopy { gap: 0; }
 
+  // Размер кнопок на телефоне — проп size мастера (HomePage.tsx), здесь только место
   .heroActions {
     gap: ui.rem(10);
     margin-block-start: ui.rem(16);
-
-    > a {
-      padding: ui.rem(14);
-      font-size: var(--font-size-body);
-    }
   }
 
   .badges {
     gap: ui.rem(8);
     margin-block: ui.rem(14) ui.rem(22);
-
-    > li > span {
-      padding: ui.rem(4) ui.rem(10);
-      font-size: ui.rem(13);
-    }
   }
 
   .courses { gap: ui.rem(22); }
@@ -680,11 +653,7 @@
   .home .sectionTitle { font-size: ui.rem(32); }
 
   // «Все курсы →» — на одной линии с заголовком «Курсы», а не с пометкой над ним
-  .coursesHead {
-    align-items: last baseline;
-
-    > a { font-size: ui.rem(14); }
-  }
+  .coursesHead { align-items: last baseline; }
 
   .courseGrid {
     gap: ui.rem(22);
@@ -746,6 +715,7 @@
     font-size: ui.rem(13);
   }
 
+  // stylelint-disable-next-line selector-disallowed-list -- место в сетке, вид — мастер
   .courseEnd > a:not(.cardAction) {
     justify-self: stretch;
     margin-block-start: ui.rem(4);

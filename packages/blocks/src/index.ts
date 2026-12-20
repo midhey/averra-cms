@@ -15,6 +15,7 @@ export { SiteHeader } from './header/SiteHeader'
 export {
   CONTENT_ID,
   type CustomPlaceView,
+  headerButtonShape,
   headerMenuRow,
   headerRowButton,
   headerScriptNeeded,

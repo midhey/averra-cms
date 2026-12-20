@@ -289,7 +289,11 @@ describe('Продажа доступа к материалам', () => {
       student.headers,
     )
     expect(response.headers.get('Cache-Control')).toBe('private, no-store')
-    expect(await response.text()).toContain('Чек пришлёт преподаватель на почту')
+    const page = await response.text()
+    expect(page).toContain('Чек пришлёт преподаватель на почту')
+    // Шапка — логотип школы из бренда (как в кабинете), CSS собран из payment-page.scss
+    expect(page).toMatch(/<header><a class="brand" href="[^"]+">/u)
+    expect(page).toContain('.primary{display:inline-flex')
   })
 
   it('уведомление о чужом платеже не идёт к провайдеру и не пишется в журнал', async () => {

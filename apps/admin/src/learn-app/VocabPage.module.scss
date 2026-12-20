@@ -62,13 +62,14 @@
   text-transform: uppercase;
 }
 
-// Счётчик на кнопке — жёлтая пилюля
+// Счётчик на кнопке — жёлтая пилюля: та же «горчица», что у кнопки highlight, с её подписью
+// (тема подбирает пару по контрасту)
 .count {
   min-inline-size: ui.rem(26);
   padding: ui.rem(1) ui.rem(8);
   border-radius: var(--radius-pill);
-  background: color-mix(in srgb, var(--level-3) 70%, var(--sticker-1));
-  color: var(--color-text);
+  background: var(--button-highlight);
+  color: var(--button-highlight-text);
   font-size: ui.rem(14);
   text-align: center;
 }
@@ -281,15 +282,7 @@
   justify-content: end;
   gap: ui.rem(6);
 
-  @include ui.breakpoint(small) {
-    > button, > span > button {
-      inline-size: ui.rem(40);
-      min-inline-size: 0;
-      block-size: ui.rem(40);
-      min-block-size: 0;
-    }
-  }
-
+  // Озвучка и «Удалить» — мастер-кнопки одного размера (44 px): свой размер страница не задаёт
   @include ui.breakpoint-down(small) {
     grid-row: 1;
     grid-column: 2;
@@ -347,6 +340,7 @@
   gap: var(--space-1) ui.rem(24);
   padding-block: ui.rem(14);
 
+  // stylelint-disable-next-line selector-disallowed-list -- место в сетке, вид — мастер
   > a { justify-self: start; }
 
   @include ui.breakpoint-down(small) { grid-template-columns: minmax(0, 1fr) auto; }
@@ -396,7 +390,7 @@
 
 // Карточка — лист в линейку высотой около 400 px: слово крупно по центру, кнопка внизу
 .flashSheet {
-  box-shadow: 0 ui.rem(18) ui.rem(36) color-mix(in srgb, var(--color-text) 16%, transparent);
+  box-shadow: 0 ui.rem(18) ui.rem(36) color-mix(in srgb, var(--paper-shadow-ink) 16%, transparent);
 
   > header { font-family: var(--font-sans); }
 

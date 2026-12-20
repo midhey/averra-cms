@@ -2,6 +2,12 @@ import { type KeyboardEvent, type ReactNode, useEffect, useId, useRef, useState 
 import { cx } from './cx'
 import styles from './Tabs.module.scss'
 
+/**
+ * Вид вкладок: line — подписи с чертой под выбранной (экраны админки), cards — карточки в две
+ * строки, название и `detail` («3 из 12»), выбранная залита главным цветом (модули курса в кабинете)
+ */
+export type TabsAppearance = 'line' | 'cards'
+
 export type TabItem<T extends string> = {
   id: T
   label: string
@@ -23,6 +29,7 @@ type TabListProps<T extends string> = {
   panelId: (id: T) => string
   /** Все вкладки видны сразу, при нехватке места идут в следующий ряд */
   wrap?: boolean | undefined
+  appearance?: TabsAppearance | undefined
 }
 
 /**
@@ -38,6 +45,7 @@ export function TabList<T extends string>({
   tabId,
   panelId,
   wrap = false,
+  appearance = 'line',
 }: TabListProps<T>) {
   const refs = useRef(new Map<T, HTMLButtonElement>())
   const list = useRef<HTMLDivElement>(null)
@@ -97,7 +105,7 @@ export function TabList<T extends string>({
       ref={list}
       role="tablist"
       aria-label={label}
-      className={cx(styles.list, wrap && styles.wrap)}
+      className={cx(styles.list, wrap && styles.wrap, appearance === 'cards' && styles.cards)}
       onKeyDown={onKeyDown}
       data-more-start={(!wrap && moreStart) || undefined}
       data-more-end={(!wrap && moreEnd) || undefined}
@@ -153,6 +161,7 @@ type TabsProps<T extends string> = {
   panelFocusable?: boolean
   className?: string
   wrap?: boolean
+  appearance?: TabsAppearance
   /** Действия над разделом рядом с вкладками */
   actions?: ReactNode
 }
@@ -167,6 +176,7 @@ export function Tabs<T extends string>({
   panelFocusable = true,
   className,
   wrap,
+  appearance,
   actions,
 }: TabsProps<T>) {
   const base = useId()
@@ -181,6 +191,7 @@ export function Tabs<T extends string>({
       tabId={tabId}
       panelId={() => panelId}
       wrap={wrap}
+      appearance={appearance}
     />
   )
 

@@ -7,6 +7,11 @@ type CheckboxProps = Omit<ComponentPropsWithRef<'input'>, 'id' | 'type'> & {
   label: ReactNode
   hint?: ReactNode
   error?: string | undefined
+  /**
+   * Ошибка появляется после отправки формы, а фокус остаётся на кнопке: role="alert", чтобы диктор
+   * прочитал её сразу (согласие при регистрации). Как announceError у Field
+   */
+  announceError?: boolean | undefined
   variant?: CheckboxStyle
   indeterminate?: boolean
 }
@@ -16,6 +21,7 @@ export function Checkbox({
   label,
   hint,
   error,
+  announceError,
   variant = CHECKBOX_STYLE,
   indeterminate = false,
   ref,
@@ -57,7 +63,7 @@ export function Checkbox({
         </p>
       )}
       {error && (
-        <p id={errorId} className={styles.error}>
+        <p id={errorId} className={styles.error} role={announceError ? 'alert' : undefined}>
           {error}
         </p>
       )}

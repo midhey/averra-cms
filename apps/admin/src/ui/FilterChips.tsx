@@ -18,7 +18,8 @@ type FilterChipsProps<T extends string> = {
 }
 
 /**
- * Фильтр-кнопки: группа кнопок с aria-pressed, выбран один фильтр. Выбранный — заливка и галочка.
+ * Фильтр-кнопки: группа кнопок с aria-pressed, выбран один фильтр. Выбранный — сплошная заливка
+ * против рамки у остальных (вид — общий миксин chip-pill с SegmentedControl appearance="chips").
  * На телефоне — горизонтальная лента без видимой полосы прокрутки
  */
 export function FilterChips<T extends string>({

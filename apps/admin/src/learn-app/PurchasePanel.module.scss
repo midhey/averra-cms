@@ -70,13 +70,10 @@
 .checkout {
   gap: var(--space-2);
 
-  // Кнопка оплаты — по ширине подписи, на телефоне — во всю ширину (ниже)
-  > :is(a, button) { justify-self: start; }
+  // Кнопка оплаты — по ширине подписи, на телефоне — во всю ширину. Раскладку задаёт сетка, а
+  // не правило по тегу кнопки: подпись по центру и размер — у мастера. Абзац условий от start не
+  // меняется — он и так переносится по ширине колонки
+  justify-items: start;
 
-  @include ui.breakpoint-down(small) {
-    > :is(a, button) {
-      inline-size: 100%;
-      justify-content: center;
-    }
-  }
+  @include ui.breakpoint-down(small) { justify-items: stretch; }
 }

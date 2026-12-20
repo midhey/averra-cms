@@ -75,6 +75,7 @@ export function ChoiceOptions({
         <label className={styles.choiceRadio}>
           <input
             type="radio"
+            className={styles.choiceRadioInput}
             name={id}
             checked={checked}
             aria-invalid={errors.answer ? true : undefined}

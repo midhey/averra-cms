@@ -114,6 +114,75 @@
   }
 }
 
+// Карточки (appearance="cards"): модули курса в кабинете. Две строки — название шрифтом заголовков
+// темы и «3 из 12»; выбранная залита главным цветом и подчёркнута (выбор виден не только цветом).
+// Полоса — подложка акцентного оттенка, тень у края прокрутки — того же цвета
+.cards {
+  --tabs-backdrop: var(--color-surface-accent);
+  --color-control-border: var(--color-text-muted);
+
+  gap: var(--space-1);
+  padding: var(--space-1);
+  background-color: var(--color-surface-accent);
+  border: 0;
+  border-radius: var(--radius-control);
+
+  > .tab {
+    display: grid;
+    flex: 1 0 auto;
+    gap: var(--space-1);
+    align-content: center;
+    padding: var(--space-2) var(--space-3);
+    font: inherit;
+    line-height: 1.3;
+    color: var(--color-text);
+    text-align: center;
+    background: var(--color-surface);
+    border: ui.rem(1) solid var(--color-border);
+    border-radius: var(--radius-control);
+
+    > span:first-child {
+      max-width: ui.rem(240);
+      overflow: hidden;
+      font-family: var(--font-title, inherit);
+      font-size: var(--font-size-title);
+      font-weight: var(--font-title-weight, var(--font-weight-semibold));
+      text-overflow: ellipsis;
+    }
+
+    > span:last-child {
+      font-size: var(--font-size-caption);
+      font-variant-numeric: tabular-nums;
+    }
+
+    &:hover {
+      border-color: var(--color-primary);
+    }
+
+    &[aria-selected="true"] {
+      // Кольцо фокуса — внутри заливки: цвета фокуса на ней не видно (1:1 в любой теме), поэтому
+      // заливка — общим миксином, он меняет и кольцо
+      @include ui.primary-fill;
+
+      font-weight: inherit;
+      text-decoration: underline;
+      text-underline-offset: 0.16em;
+      border-color: var(--color-primary);
+    }
+
+    @include ui.breakpoint-down(small) {
+      padding: var(--space-1);
+
+      > span:first-child {
+        max-width: ui.rem(160);
+        font-family: inherit;
+        font-size: var(--font-size-caption);
+        font-weight: var(--font-weight-bold);
+      }
+    }
+  }
+}
+
 .panel {
   min-width: 0;
 }

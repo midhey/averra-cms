@@ -96,11 +96,11 @@
   position: fixed;
   border-bottom-color: var(--color-border);
   background: var(--color-background);
-  box-shadow: 0 0.375rem 1.25rem color-mix(in srgb, var(--color-text) 10%, transparent);
+  box-shadow: 0 0.375rem 1.25rem color-mix(in srgb, var(--color-shadow) 10%, transparent);
 }
 
 .header[data-sticky][data-condensed] {
-  box-shadow: 0 0.375rem 1.25rem color-mix(in srgb, var(--color-text) 10%, transparent);
+  box-shadow: 0 0.375rem 1.25rem color-mix(in srgb, var(--color-shadow) 10%, transparent);
 }
 
 /* Верхняя строка двухэтажной шапки: адрес и телефон, мелко и на поверхности */
@@ -180,7 +180,8 @@
   min-height: 2.75rem;
   padding: calc(var(--space-2) - 2px) var(--space-4);
   border: 2px solid var(--color-accent);
-  border-radius: var(--radius);
+  /* Форма — как у кнопок сайта (настройка шапки «Форма кнопки») */
+  border-radius: var(--button-radius, var(--radius));
   color: inherit;
   font-weight: 600;
   text-decoration: none;
@@ -292,20 +293,7 @@
   white-space: nowrap;
 }
 
-.button,
-.panelButton {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-height: 2.75rem;
-  padding: var(--space-2) var(--space-4);
-  border-radius: var(--radius);
-  background: var(--color-accent);
-  color: var(--color-on-accent);
-  font-weight: 600;
-  text-align: center;
-  text-decoration: none;
-}
+/* Кнопка шапки — мастер Button (компактный). Здесь только то, что нужно строке шапки */
 
 /* Подпись до 40 символов переносится по словам, а слово длиннее строки — где угодно */
 .button {
@@ -313,14 +301,8 @@
   overflow-wrap: anywhere;
 }
 
-/* Наведение: фон заметно другой в любой теме, текст на нём читается (--color-accent-hover считает
-   тема). Фокус — кольцо цветом текста через полосу фона: кольцо на фоне ≥ 4,5:1, кнопка на фоне
-   ≥ 3:1, и кольцо не сливается с кнопкой даже того же цвета */
-.button:hover,
-.panelButton:hover {
-  background: var(--color-accent-hover);
-}
-
+/* Фокус — кольцо цветом текста через полосу фона: кольцо на фоне ≥ 4,5:1, кнопка на фоне ≥ 3:1,
+   и кольцо не сливается с кнопкой даже того же цвета */
 .button:focus-visible,
 .panelButton:focus-visible,
 .back:focus-visible {
@@ -328,27 +310,21 @@
   outline-offset: 3px;
 }
 
-/* Форма кнопки: «таблетка» и прямые углы — у всех кнопок шапки сразу */
-.header[data-button-shape="pill"] :is(.button, .panelButton, .back, .panelPhone) {
-  border-radius: 999px;
+/* Форма кнопки: «таблетка» и прямые углы — переменной мастера Button. Сборка сайта ставит её и у
+   html (base.css), и форма действует на все кнопки сайта; здесь — для шапки отдельно от страницы
+   (предпросмотр шапки) */
+.header[data-button-shape="pill"] {
+  --button-radius: 999px;
 }
 
-.header[data-button-shape="square"] :is(.button, .panelButton, .back, .panelPhone) {
-  border-radius: 0;
+.header[data-button-shape="square"] {
+  --button-radius: 0;
 }
 
+/* «Цвет и подъём»: кнопка приподнимается с тенью. При «уменьшить движение» — только цвет */
 @media (prefers-reduced-motion: no-preference) {
-  .button,
-  .panelButton {
-    transition:
-      background-color 0.15s,
-      transform 0.15s,
-      box-shadow 0.15s;
-  }
-
-  /* «Цвет и подъём»: кнопка приподнимается с тенью. При «уменьшить движение» — только цвет */
   .header[data-button-hover="lift"] :is(.button, .panelButton):hover {
-    box-shadow: 0 0.5rem 1rem color-mix(in srgb, var(--color-text) 18%, transparent);
+    box-shadow: 0 0.5rem 1rem color-mix(in srgb, var(--color-shadow) 18%, transparent);
     transform: translateY(-2px);
   }
 }
@@ -394,8 +370,9 @@
   }
 }
 
-/* Совсем узкий экран: у «Меню» рядом с кнопкой — только значок, слово слышит диктор */
-@media (max-width: 29.99rem) {
+/* Телефон (уже small шкалы кита, 40rem): у «Меню» рядом с кнопкой — только значок, слово слышит
+   диктор */
+@media (max-width: 39.99rem) {
   .header[data-mobile-button="row"] .summaryText {
     position: absolute;
     width: 1px;
@@ -502,7 +479,7 @@
   padding: var(--space-2) var(--space-4) var(--space-6);
   background: var(--color-background);
   color: var(--color-text);
-  box-shadow: 0 0.75rem 1.5rem color-mix(in srgb, var(--color-text) 12%, transparent);
+  box-shadow: 0 0.75rem 1.5rem color-mix(in srgb, var(--color-shadow) 12%, transparent);
 }
 
 .panelNav .list {
@@ -580,26 +557,6 @@
   display: grid;
   gap: var(--space-3);
   margin-top: var(--space-4);
-}
-
-/* Номер — контурной кнопкой под основной, как в концепте телефона: рамка акцентом, текст —
-   цветом текста (его контраст с фоном тема уже проверила) */
-.panelPhone {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  min-height: 2.75rem;
-  padding: calc(var(--space-2) - 2px) var(--space-4);
-  border: 2px solid var(--color-accent);
-  border-radius: var(--radius);
-  color: var(--color-text);
-  font-weight: 600;
-  text-align: center;
-  text-decoration: none;
-}
-
-.panelPhone:hover {
-  background: var(--color-surface);
 }
 
 .panelAddress {

@@ -1,0 +1,58 @@
+// Общая оболочка простых серверных страниц-ответов без JavaScript: ответ на форму
+// (leads/page.scss) и страница оплаты (learn/payment-page.scss). Раньше страница оплаты писала
+// тот же вид второй раз и строкой в .ts, мимо stylelint. Только переменные темы сайта
+// (themeToCss), ни одного своего цвета. @use выводит базовые правила один раз; card и
+// primary-action — миксины для карточки ответа и кнопки главного действия.
+// Ссылка — цветом текста с подчёркиванием, как ссылки блоков сайта, а не браузерным синим
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  color: var(--color-text);
+  background: var(--color-background);
+  font: 1rem/1.55 var(--font-body);
+}
+
+a {
+  color: var(--color-text);
+  text-decoration-thickness: 1px;
+  text-underline-offset: 0.2em;
+}
+
+a:hover {
+  text-decoration-thickness: 2px;
+}
+
+a:focus-visible {
+  outline: 2px solid var(--color-focus);
+  outline-offset: 3px;
+}
+
+@mixin card {
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  background: var(--color-surface);
+  overflow-wrap: anywhere;
+}
+
+// Главное действие — ссылка видом кнопки. Высота не ниже 44 px, как у кнопок кабинета
+// (--size-control): строка с полями давала около 41 px. Цвета — акцент темы сайта
+@mixin primary-action {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-block-size: 2.75rem;
+  padding: var(--space-2) var(--space-6);
+  border-radius: var(--radius);
+  color: var(--color-on-accent);
+  background: var(--color-accent);
+  font-weight: 700;
+  text-decoration: none;
+
+  &:hover {
+    background: var(--color-accent-hover);
+  }
+}

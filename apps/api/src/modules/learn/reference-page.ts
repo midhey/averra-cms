@@ -102,7 +102,7 @@ function paneHeader(
 ) {
   return html`<div class="pane-header">
     <p class="side-heading">${title}</p>
-    <button class="ref-button pane-toggle" data-variant="secondary" type="button" hidden
+    <button class="ref-button pane-toggle" data-variant="secondary" data-size="small" type="button" hidden
       aria-controls="reference-${pane}" aria-expanded="true" aria-label="Свернуть «${title}»"
       data-pane-toggle="${pane}" data-pane-title="${title}">
       ${referenceIcon('chevron', 14)}
@@ -199,7 +199,7 @@ function quiz(questions: LearnReferenceContent['quiz']) {
         <fieldset>
           <legend><span>${index + 1}.</span> ${prompt}</legend>
           <div class="question-options">
-            ${options.map((option) => html`<label><input type="radio" name="question-${index}" /> <span>${option}</span></label>`)}
+            ${options.map((option) => html`<label><input type="radio" name="question-${index}" /> <span data-part="option-text">${option}</span></label>`)}
           </div>
           <details class="disclosure" data-variant="quiet">
             <summary>Проверить ответ</summary>

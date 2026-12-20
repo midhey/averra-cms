@@ -20,17 +20,23 @@
   padding: ui.rem(16) ui.rem(18);
 }
 
+.roomy {
+  padding: ui.rem(18) ui.rem(20);
+
+  @include ui.breakpoint-down(small) {
+    padding: ui.rem(16);
+  }
+}
+
 .none {
   padding: 0;
   overflow: hidden;
 }
 
 .inverse {
-  --color-focus-ring: var(--color-primary-text);
+  @include ui.primary-fill;
 
   border-color: var(--color-primary);
-  color: var(--color-primary-text);
-  background: var(--color-primary);
 }
 
 .interactive {

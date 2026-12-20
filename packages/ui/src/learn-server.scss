@@ -28,6 +28,58 @@
   &[data-variant="secondary"] {
     @include components.button-secondary;
   }
+
+  // Размеры, ширина и недоступность — те же миксины, что у Button кабинета: странице справочника
+  // не нужно уменьшать кнопку снаружи
+  &[data-size="small"] {
+    @include components.button-size(small);
+  }
+
+  &[data-size="large"] {
+    @include components.button-size(large);
+  }
+
+  &[data-block] {
+    @include components.button-block;
+  }
+
+  &:is(:disabled, [aria-disabled="true"]) {
+    @include components.button-disabled;
+  }
+}
+
+// Шапка, логотип, разделы и подвал — те же миксины, что у кабинета (LearnHeader, LearnLayout)
+.site-header {
+  @include components.learn-header;
+}
+
+.brand {
+  @include components.learn-brand;
+}
+
+.cabinet-nav {
+  @include components.learn-nav;
+}
+
+.site-footer {
+  @include components.learn-footer;
+}
+
+// Поле поиска и выбор курса, вариант ответа «Проверьте себя», полоса чтения — те же миксины,
+// что у Field, вариантов ответа плеера и ProgressBar кабинета
+.catalog-controls :is(input, select, [data-part="trigger"]) {
+  @include components.field;
+}
+
+.question-options label {
+  @include components.choice-option;
+}
+
+.reading-meter progress {
+  @include components.progress(0.3rem);
+
+  --progress-fill: var(--hand-ink);
+  --progress-track: var(--color-border);
 }
 
 .reference-burger {

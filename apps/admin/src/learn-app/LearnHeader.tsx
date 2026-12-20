@@ -44,17 +44,23 @@ export function LearnBrand({
   }
   const url = brand?.imageOnly && inverse ? brand.inverseUrl : brand?.logoUrl
   const image = url && url !== failedUrl ? url : undefined
+  // Разметка миксина learn-brand, общая с логотипом серверного справочника (reference-layout.ts)
   return (
-    <LearnLink to="/" className={styles.brand} aria-label={text}>
+    <LearnLink
+      to="/"
+      className={styles.brand}
+      aria-label={text}
+      data-size={small ? 'small' : 'medium'}
+    >
       {image && (
         <img
-          className={cx(styles.brandImage, brand?.imageOnly && styles.brandImageOnly)}
           src={image}
           alt={brand?.imageOnly ? text : ''}
+          data-image-only={brand?.imageOnly || undefined}
           onError={() => setFailedUrl(image)}
         />
       )}
-      {(!brand?.imageOnly || !image) && <span className={styles.brandName}>{text}</span>}
+      {(!brand?.imageOnly || !image) && <span data-part="name">{text}</span>}
     </LearnLink>
   )
 }
@@ -171,18 +177,15 @@ export function LearnHeader({
           }
         />
       ) : (
-        <div className={styles.headerInner}>
+        <div className={styles.headerInner} data-part="bar">
           {logo}
           {!authPage && (
             <>
+              {/* Пункты — ссылки вида learn-nav, как в справочнике, без мастер-кнопки */}
               <nav className={styles.nav} aria-label={navLabel}>
                 {sections.map((item) =>
                   item.section === 'reference' ? (
-                    <a
-                      key={item.section}
-                      href={reference ?? item.path}
-                      className={buttonClassName({ variant: 'quiet', size: 'small' })}
-                    >
+                    <a key={item.section} href={reference ?? item.path}>
                       {item.label}
                     </a>
                   ) : (
@@ -191,7 +194,6 @@ export function LearnHeader({
                       to={item.path}
                       activeOptions={{ exact: true }}
                       aria-current={current[item.path]}
-                      className={buttonClassName({ variant: 'quiet', size: 'small' })}
                     >
                       {item.label}
                     </LearnLink>

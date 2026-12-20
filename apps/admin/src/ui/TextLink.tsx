@@ -9,28 +9,37 @@ import styles from './TextLink.module.scss'
  */
 export type TextLinkVariant = 'plain' | 'action'
 
+/**
+ * Кегль: без размера — как текст вокруг (ссылка внутри абзаца), body — кегль основного текста,
+ * caption — кегль подписи («Справочник курса», «Все курсы →» на телефоне). Страница кегль ссылки
+ * снаружи не меняет
+ */
+export type TextLinkSize = 'body' | 'caption'
+
+type LinkLook = { variant?: TextLinkVariant | undefined; size?: TextLinkSize | undefined }
+
 /** Вид ссылки для Link роутера: `<LearnLink className={textLinkClassName({ variant: 'action' })}>` */
-export function textLinkClassName({ variant = 'plain' }: { variant?: TextLinkVariant } = {}) {
-  return cx(styles.link, variant === 'action' && styles.action)
+export function textLinkClassName({ variant = 'plain', size }: LinkLook = {}) {
+  return cx(styles.link, variant === 'action' && styles.action, size && styles[size])
 }
 
-type TextLinkProps = ComponentPropsWithRef<'a'> & { variant?: TextLinkVariant | undefined }
+type TextLinkProps = ComponentPropsWithRef<'a'> & LinkLook
 
 /** Текстовая ссылка. Кнопкой не выглядит: для действия-кнопки — buttonClassName */
-export function TextLink({ variant, className, ...rest }: TextLinkProps) {
-  return <a {...rest} className={cx(textLinkClassName({ variant }), className)} />
+export function TextLink({ variant, size, className, ...rest }: TextLinkProps) {
+  return <a {...rest} className={cx(textLinkClassName({ variant, size }), className)} />
 }
 
-type TextLinkButtonProps = ComponentPropsWithRef<'button'> & {
-  variant?: TextLinkVariant | undefined
-  /** Необратимое действие («Удалить аккаунт…»): текст цвета ошибки */
-  danger?: boolean | undefined
-  /**
-   * Идёт действие этой ссылки-кнопки («Отправить код ещё раз»): как у Button — остаётся в фокусе,
-   * нажатие не срабатывает, `aria-busy`, перед подписью спиннер
-   */
-  loading?: boolean | undefined
-}
+type TextLinkButtonProps = ComponentPropsWithRef<'button'> &
+  LinkLook & {
+    /** Необратимое действие («Удалить аккаунт…»): текст цвета ошибки */
+    danger?: boolean | undefined
+    /**
+     * Идёт действие этой ссылки-кнопки («Отправить код ещё раз»): как у Button — остаётся в фокусе,
+     * нажатие не срабатывает, `aria-busy`, перед подписью спиннер
+     */
+    loading?: boolean | undefined
+  }
 
 /**
  * Действие на странице, которое выглядит ссылкой («Изменить почту», «Отправить код ещё раз»).
@@ -42,6 +51,7 @@ type TextLinkButtonProps = ComponentPropsWithRef<'button'> & {
  */
 export function TextLinkButton({
   variant,
+  size,
   danger,
   loading = false,
   type = 'button',
@@ -60,7 +70,7 @@ export function TextLinkButton({
       aria-busy={loading || rest['aria-busy'] || undefined}
       aria-disabled={loading || unavailable || undefined}
       className={cx(
-        textLinkClassName({ variant }),
+        textLinkClassName({ variant, size }),
         styles.button,
         danger && styles.danger,
         className,

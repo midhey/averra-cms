@@ -1,10 +1,18 @@
-import { type ExerciseResult, type LearnPlayerUi, ListenButton } from '@averra/blocks/learn-player'
+import {
+  type ExerciseResult,
+  LearnPlayerUi,
+  ListenButton,
+  type PlayerButtonProps,
+} from '@averra/blocks/learn-player'
 import { type LearnBlock, learnReferenceArticlePath } from '@averra/schema'
 import type { ContextType } from 'react'
-import { Button, iconButtonClassName } from '../ui/Button'
+import { Button, type ButtonSize, type IconButtonShape, iconButtonClassName } from '../ui/Button'
 import { Card } from '../ui/Card'
+import { ChoiceOption } from '../ui/ChoiceOption'
 import { cx } from '../ui/cx'
 import { Disclosure } from '../ui/Disclosure'
+import { Select, TextArea, TextInput } from '../ui/Field'
+import { ProgressBar } from '../ui/ProgressBar'
 import { Stamp } from '../ui/Stamp'
 import { Sticker } from '../ui/Sticker'
 import { TextLink, textLinkClassName } from '../ui/TextLink'
@@ -12,18 +20,29 @@ import styles from './lesson.module.scss'
 import { xp } from './progress'
 import student from './student.module.scss'
 
+/**
+ * Кнопка плеера — мастер Button. Кнопка-иконка озвучки (look play/stop) — iconButtonClassName:
+ * размер и форму выбирает тот, кто ставит плеер, пропсами мастера, а не правилом страницы
+ */
+function notebookButton(icon: { size?: ButtonSize; shape?: IconButtonShape } = {}) {
+  return function NotebookButton({ look, className, ...props }: PlayerButtonProps) {
+    return (
+      <Button
+        {...props}
+        data-learn-control=""
+        className={cx(
+          className,
+          (look === 'play' || look === 'stop') &&
+            iconButtonClassName({ variant: 'secondary', ...icon }),
+        )}
+        variant={look === 'primary' ? 'primary' : 'secondary'}
+      />
+    )
+  }
+}
+
 export const lessonNotebook = {
-  Button: ({ look, className, ...props }) => (
-    <Button
-      {...props}
-      data-learn-control=""
-      className={cx(
-        className,
-        (look === 'play' || look === 'stop') && iconButtonClassName({ variant: 'secondary' }),
-      )}
-      variant={look === 'primary' ? 'primary' : 'secondary'}
-    />
-  ),
+  Button: notebookButton(),
   linkClassName: textLinkClassName(),
   Hint: ({ children }) => (
     <Sticker tilt="none" className={styles.hint}>
@@ -53,6 +72,29 @@ export const lessonNotebook = {
       {children}
     </Disclosure>
   ),
+  // Вариант ответа, поля и полоса прогресса плеера — те же мастера, что у остального кабинета:
+  // вид урока и теста уровня не расходится с «Проверьте себя» справочника (общие миксины)
+  Choice: ({ appearance, result, children }) => (
+    <ChoiceOption appearance={appearance} result={result}>
+      {children}
+    </ChoiceOption>
+  ),
+  Field: (props) => {
+    if (props.multiline) {
+      const { multiline: _multiline, ...rest } = props
+      return <TextArea {...rest} />
+    }
+    const { multiline: _multiline, ...rest } = props
+    return <TextInput {...rest} />
+  },
+  Select: (props) => <Select {...props} />,
+  Progress: (props) => <ProgressBar {...props} />,
+} satisfies NonNullable<ContextType<typeof LearnPlayerUi>>
+
+// «Слова урока»: озвучка — компактный круг (28 px, на сенсорном экране 44), строка остаётся строкой
+const wordListNotebook = {
+  ...lessonNotebook,
+  Button: notebookButton({ size: 'compact', shape: 'round' }),
 } satisfies NonNullable<ContextType<typeof LearnPlayerUi>>
 
 export function LessonHelp({
@@ -69,30 +111,37 @@ export function LessonHelp({
   return (
     <aside aria-label="Помощь по уроку" className={styles.help}>
       {words.length > 0 && (
-        <Card as="section" className={styles.words} aria-labelledby="lesson-help-words">
+        <Card
+          as="section"
+          padding="roomy"
+          className={styles.words}
+          aria-labelledby="lesson-help-words"
+        >
           <div className={styles.wordsHead}>
             <h2 id="lesson-help-words" className={student.eyebrow}>
               Слова урока
             </h2>
             <span>попадут в словарь</span>
           </div>
-          {/* biome-ignore lint/a11y/noRedundantRoles: Safari без маркеров теряет семантику списка. */}
-          <ul role="list">
-            {words.map(({ word, translation }, index) => (
-              <li className={styles.word} key={`${word}-${index}`}>
-                <div>
-                  <strong lang={language}>{word}</strong>
-                  <p>{translation}</p>
-                </div>
-                <ListenButton
-                  text={word}
-                  language={language}
-                  accessibleLabel={`Озвучить слово ${word}`}
-                  compact
-                />
-              </li>
-            ))}
-          </ul>
+          <LearnPlayerUi value={wordListNotebook}>
+            {/* biome-ignore lint/a11y/noRedundantRoles: Safari без маркеров теряет семантику списка. */}
+            <ul role="list">
+              {words.map(({ word, translation }, index) => (
+                <li className={styles.word} key={`${word}-${index}`}>
+                  <div>
+                    <strong lang={language}>{word}</strong>
+                    <p>{translation}</p>
+                  </div>
+                  <ListenButton
+                    text={word}
+                    language={language}
+                    accessibleLabel={`Озвучить слово ${word}`}
+                    compact
+                  />
+                </li>
+              ))}
+            </ul>
+          </LearnPlayerUi>
         </Card>
       )}
       {referenceSlug && (
@@ -101,7 +150,7 @@ export function LessonHelp({
             В справочнике
           </h2>
           <p>Правило целиком: формы, исключения и примеры.</p>
-          <TextLink variant="action" href={learnReferenceArticlePath(referenceSlug)}>
+          <TextLink variant="action" size="caption" href={learnReferenceArticlePath(referenceSlug)}>
             Открыть карточку <span aria-hidden="true">↗</span>
           </TextLink>
         </Card>

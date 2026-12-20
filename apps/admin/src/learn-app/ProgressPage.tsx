@@ -20,6 +20,7 @@ import { PaperSheet } from '../ui/PaperSheet'
 import { ProgressBar } from '../ui/ProgressBar'
 import { Skeleton, SkeletonBar } from '../ui/Skeleton'
 import { Stamp } from '../ui/Stamp'
+import { Sticker } from '../ui/Sticker'
 import { Tape } from '../ui/Tape'
 import { textLinkClassName } from '../ui/TextLink'
 import { LearnVersionError, learnQueries, useCabinetAchievements } from './api'
@@ -188,12 +189,12 @@ export function ProgressPage() {
                 </Card>
               )}
               {nearest && (
-                <Card className={styles.aheadReward}>
+                <Sticker tone={1} font="body" tilt="none" className={styles.aheadReward}>
                   <p className={styles.label}>Ближайшая награда</p>
                   <strong>{nearest.title}</strong>
                   <p>{nearest.description}</p>
                   <AchievementMeter achievement={nearest} />
-                </Card>
+                </Sticker>
               )}
             </aside>
           )}

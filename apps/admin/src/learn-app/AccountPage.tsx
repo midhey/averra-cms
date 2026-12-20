@@ -8,7 +8,7 @@ import { Disclosure } from '../ui/Disclosure'
 import { Icon } from '../ui/Icon'
 import { InlineAlert } from '../ui/InlineAlert'
 import { Skeleton, SkeletonBar } from '../ui/Skeleton'
-import { TextLinkButton } from '../ui/TextLink'
+import { TextLink, TextLinkButton, textLinkClassName } from '../ui/TextLink'
 import { accountProblem, LearnRequestError, learnAccount, learnQueries } from './api'
 import { dayKey } from './dates'
 import { downloadFile } from './download'
@@ -139,7 +139,10 @@ export function ProfilePage() {
         ) : (
           <p className={styles.muted}>Опубликованных курсов пока нет.</p>
         )}
-        <LearnLink className={styles.textAction} to="/courses">
+        <LearnLink
+          className={textLinkClassName({ variant: 'action', size: 'caption' })}
+          to="/courses"
+        >
           К курсам <Icon name="arrow-right" size={16} />
         </LearnLink>
       </Card>
@@ -168,8 +171,10 @@ export function ProfilePage() {
       >
         <div className={styles.stack}>
           <p>Храним почту, имя, прогресс, словарь, покупки и дату согласия.</p>
-          <a
-            className={styles.textAction}
+          {/* Ссылка, а не кнопка: с Ctrl или Cmd файл открывается обычной загрузкой по адресу. Вид —
+              как у «Удалить аккаунт…» рядом: одно действие, один мастер */}
+          <TextLink
+            variant="action"
             href="/api/learn/app/me/export"
             aria-disabled={busy || undefined}
             onClick={(event) => {
@@ -179,7 +184,7 @@ export function ProfilePage() {
             }}
           >
             Скачать мои данные
-          </a>
+          </TextLink>
           <p id="learn-delete-warning">
             Удаление завершит все сессии и удалит прогресс, словарь и выданные доступы. Восстановить
             их нельзя.

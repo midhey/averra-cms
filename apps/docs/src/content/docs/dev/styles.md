@@ -18,7 +18,7 @@ sidebar:
 
 | Вход | Что | CSS |
 |---|---|---|
-| `@use "@averra/ui" as ui;` | Sass API: `ui.rem()`, `ui.em()`, `ui.fluid()`, `ui.focus-ring`, `ui.reduced-motion`, `ui.breakpoint(small \| medium)`, `ui.breakpoint-down(…)`, `ui.sticky-aside(…)` | нет |
+| `@use "@averra/ui" as ui;` | Sass API: `ui.rem()`, `ui.em()`, `ui.fluid()`, `ui.focus-ring`, `ui.reduced-motion`, `ui.breakpoint(small \| tablet \| medium \| wide)`, `ui.breakpoint-down(…)`, `ui.sticky-aside(…)` | нет |
 | `@averra/ui/preset` | токены, сброс, базовые правила, утилиты (`.visually-hidden`, `.skip-link`, `.container`) | да |
 | `@averra/ui/themes/averra` | тема Averra: тёплый светлый фон, синий акцент, Golos Text и JetBrains Mono | да |
 
@@ -88,7 +88,10 @@ sidebar:
 - Только `.module.scss` рядом с компонентом, первой строкой `@use "@averra/ui" as ui;`. Ни одного
   `.css` в админке.
 - Размеры — `ui.rem()`; медиазапросы — `ui.breakpoint()` (от ширины) и `ui.breakpoint-down()`
-  (уже неё), без сырых `@media` по ширине; кольцо фокуса — `ui.focus-ring`; анимации — с
+  (уже неё), без сырых `@media` по ширине. Шкала одна на админку, кит, справочник и блоки сайта:
+  `small` 40rem, `tablet` 48rem, `medium` 64rem, `wide` 75rem (`foundation/config`); блоки сайта —
+  чистый CSS без Sass, их `@media` пишут те же числа. Сырую ширину stylelint ловит в админке и в
+  `packages/ui/src` (кроме `foundation` и тем, где шкала объявлена); кольцо фокуса — `ui.focus-ring`; анимации — с
   `ui.reduced-motion`. Сырой `px` stylelint пропускает только у толщины линий: `border*`,
   `box-shadow`, `outline*`, `text-decoration-thickness`.
 - Боковая панель рядом с длинным содержимым (карточка ученика или заявки, справка курса, состав и
@@ -188,6 +191,11 @@ sidebar:
   - `var(--palette-*)` и примитивы `--radius-small|medium|round`, `--shadow-small|surface`,
     `--type-N` — тоже только там;
   - в админке — сырой `px` только у толщины линий и медиазапросы по ширине только миксинами;
+  - в `.module.scss` админки (кроме самих мастеров в `apps/admin/src/ui`) в селекторе нет тегов
+    `a`, `button`, `input`, `select`, `textarea` (`selector-disallowed-list`): правило по тегу
+    перебивает мастер. Вид — пропсом мастера, место в сетке — классом на обёртке или на элементе;
+    если тег всё же нужен (`justify-self` кнопки в сетке, база голого поля под `:where`, кольцо
+    фокуса), — строка исключения с причиной над правилом;
   - законное исключение (запасной цвет, префикс для старого Safari) — строкой
     `stylelint-disable-next-line <правило> -- причина`;
 - граница токенов — `packages/ui/src/check-tokens.test.ts`, по всем стилям без исключений;
@@ -247,7 +255,11 @@ sidebar:
   `data-learn-theme` на свой блок.
 - **Блоки сайта внутри кабинета** (плеер урока, упражнения, `ListenButton` из `@averra/blocks`)
   получают мастер-компоненты кабинета через контекст `LearnPlayerUi` (набор `lessonNotebook` из
-  `apps/admin/src/learn-app/LessonNotebook.tsx`) и живут на шкале кита. Без контекста — на сайте и в
+  `apps/admin/src/learn-app/LessonNotebook.tsx`) и живут на шкале кита. Слоты: `Button`, `Hint`,
+  `Material`, `Row`, `Toc`, `Choice` (вариант ответа — `ChoiceOption`), `Field` (поле ответа —
+  `TextInput`/`TextArea`), `Select`, `Progress` (`ProgressBar`). Тест уровня берёт варианты через
+  тот же слот (`appearance="card"`), а не переоформляет их снаружи. Правила полей и кнопок сайта в
+  `player.module.css` мастер-элементы (`data-learn-control`) не трогают. Без контекста — на сайте и в
   предпросмотре урока — плеер рисует свои кнопки на шкале сайта: предпросмотр ставит
   `data-site-scale` на свой блок, на нём `learnThemeCss` объявляет `themeScales`.
 - **Справочник** получает тот же CSS строкой: `packages/ui/src/learn-server.scss` собирается в
@@ -270,25 +282,41 @@ sidebar:
 Стили — миксины `@averra/ui/components`: их берут и CSS-модули React, и CSS справочника, разметка
 одна.
 
+Размер выбирают пропсом (`size`, `shape`, `padding`), в том числе на телефоне: если макет телефона
+просит другой размер, страница выбирает его через `useMediaQuery(PHONE_SCREEN)`, а не правилом
+поверх мастера. stylelint запрещает теги мастеров в селекторах модулей админки (см. «Проверки»),
+а тест `packages/ui/src/components.test.ts` дополнительно обходит все `.module.scss` кабинета и
+падает, если правило на `> a`, `> button` или `button` задаёт высоту, поля, кегль или вес.
+
+Сообщения и ошибки кабинета — `InlineAlert` (с `action`: «Повторить загрузку», «Объединить
+прогресс»), экран «не найдено» — `EmptyState` с `headingLevel={1}`, ошибка флажка — проп `error`
+у `Checkbox` (`announceError`, если она появляется после отправки). Своих классов плашек и
+красного текста у страниц нет; `role="alert"` — только у ошибки.
+
 | Компонент | Пропсы | Разметка (контракт миксина, общий с серверным HTML) |
 |---|---|---|
-| `Button`, `buttonClassName` | `variant`: `primary`, `secondary` (обводка), `quiet`, `inverse` (светлая на тёмной подложке), `outline` (прозрачная рядом с `inverse`), `highlight`, `danger`; `size`: `small` (36 px), `medium` (44 px), `large` (52 px), `xl` (54 px, 17 px, первый экран кабинета); `block` (во всю ширину), `loading`, `icon`. Нажатие при `loading` и `aria-disabled` гасит сам (и отправку формы). Высоту, поля, кегль и вес страница снаружи не меняет — только место в сетке | — |
-| `IconButton`, `iconButtonClassName` | `label` (обязателен), `icon`, `variant`: `quiet`, `secondary`, `primary` («Слушать» в тесте уровня); `size`, `badge`, `loading` (спиннер вместо иконки); нажатие при `aria-disabled` гасит сам | — |
-| `TextLink`, `textLinkClassName` | `variant`: `plain` (цвет текста, тонкая линия), `action` (жирная, линия `--color-link-line`) | `class="text-link"` |
-| `TextLinkButton` | кнопка в виде ссылки («Изменить почту»): `variant` как у `TextLink`, `danger`, `loading`; при `aria-disabled` выглядит недоступной (без линии) и нажатие не срабатывает | — |
+| `Button`, `buttonClassName` | `variant`: `primary`, `secondary` (обводка), `quiet`, `inverse` (светлая на тёмной подложке), `outline` (прозрачная рядом с `inverse`), `highlight`, `brand` (вторичная с рамкой цвета темы), `danger`; `size`: `compact` (28 px, на сенсорном экране 44 — строка списка слов), `small` (36 px), `medium` (44 px), `large` (52 px), `xl` (54 px, 17 px, первый экран кабинета); `block` (во всю ширину), `wrap` (подпись переносится, кнопка не шире колонки), `align`: `center`, `start` (пункты меню), `loading`, `icon`. Нажатие при `loading` и `aria-disabled` гасит сам (и отправку формы). Высоту, поля, кегль и вес страница снаружи не меняет — только место в сетке. Миксины `button-base`, `button-size`, `button-block`, `button-disabled` | `a.ref-button[data-variant][data-size=small\|large][data-block][aria-disabled]` |
+| `IconButton`, `iconButtonClassName` | `label` (обязателен), `icon`, `variant`: `quiet`, `secondary`, `primary` («Слушать» в тесте уровня); `size` (как у `Button`, `compact` — озвучка в «Словах урока»), `shape`: `square`, `round` (круг), `badge`, `loading` (спиннер вместо иконки); нажатие при `aria-disabled` гасит сам. Радиус и ширину кнопки страница не задаёт | — |
+| `TextLink`, `textLinkClassName` | `variant`: `plain` (цвет текста, тонкая линия), `action` (жирная, линия `--color-link-line`); `size`: без него — кегль текста вокруг, `body`, `caption` («Справочник курса», «Все курсы →» на телефоне). Ссылка на страницу — `TextLink`, своих классов ссылки-действия у страниц нет | `class="text-link"` |
+| `TextLinkButton` | действие без перехода в виде ссылки («Изменить почту», «Пройти урок ещё раз»): `variant` и `size` как у `TextLink`, `danger`, `loading`; при `aria-disabled` выглядит недоступной (без линии) и нажатие не срабатывает | — |
 | `InlineAlert` | `tone`: `info`, `success`, `warning`, `danger` (`role="alert"`); `title`, `action`; `live` — появилось после действия или выбора (`role="status"`); `static` — постоянная ошибка без `role="alert"`; `focusable` и `ref` — фокус на итог («Пароль изменён») | — |
 | `QueryState` | `query` (результат `useQuery`), `loading` (подпись скелетона), `skeleton`, `errorTitle`, `isEmpty`, `empty`, `children(data)`: загрузка — скелетон с `role="status"`, ошибка — `InlineAlert` с «Повторить», пусто — `empty` | — |
 | `Switch` | `label`, `hint`, `error`, `variant`; `busy` — идёт запрос после переключения: в фокусе, второе нажатие не срабатывает | — |
-| `ProgressBar` | `value`, `max`, `tone`: `primary`, `action`, `level`, `inverse`, `success` («Что заполнить»); `size`: `medium`, `thin`; подпись — `aria-label` (или `aria-hidden`, когда число сказано текстом) | `progress` |
+| `ProgressBar` | `value`, `max`, `tone`: `primary`, `action`, `level`, `inverse`, `success` («Что заполнить»); `size`: `medium`, `thin`; подпись — `aria-label` (или `aria-hidden`, когда число сказано текстом). Миксин `progress` — и у полосы чтения справочника | `progress` |
 | `ItemActions` | действия пункта списка: `noun` («поле», «пункт», «блок») и `name` — в подписях кнопок; `index`, `count`, `onMove`; `onRemove` (вернул `false` — передумали); `removeUnavailable` (причина, корзина `aria-disabled`); `scope`, `focus` (`item`, `neighbour`, `fallback`) — куда фокус после удаления; `layout`: `row`, `column` (на телефоне строкой); `leading` (ручка). Стрелок у единственного пункта нет | — |
 | `AddItemButton` | «Добавить …» под списком: `children`, `onAdd`, `limit` (почему больше нельзя: кнопка `aria-disabled`, пояснение под ней связано `aria-describedby`), `size`, `block`, `ref` | — |
 | `CopyButton`, `useCopy` | `text`, `copied` (итог), `source` (поле, `pre`, `code`: при отказе браузера текст выделяется) и пропсы `Button`; строка состояния `role="status"` есть всегда. `useCopy` — то же без кнопки (окно токена) | — |
 | `Pagination` | `offset`, `pageSize`, `total`, `busy` (грузится страница — листать нельзя), `onChange(offset)`, `label`; одна страница — навигации нет | `nav > button + span + button` |
 | `ExternalLink` | ссылка в новую вкладку: `rel="noopener noreferrer"`, значок «наружу», скрытое «(откроется в новой вкладке)»; `variant`: `plain`, `action`, `inherit`; `button` (`variant`, `size` — вид кнопки); `icon`; `note` — своя скрытая подпись. Свой `<a target="_blank">` не пишем | — |
 | `Note`, `noteClassName` | пояснение-подпись: приглушённый текст без отступов; `size`: `caption`, `small`; `inline` — `span`. Свой `.note`/`.hint` в модуле не заводим, отступ — от раскладки | — |
+| `ChoiceOption` | вариант ответа (радио-карточка): `appearance`: `pill` (урок), `card` (тест уровня: 58 px, буква в кружке, радио скрыто, в контрастном режиме видно); `result`: `correct`, `incorrect` (пунктир и зачёркнутый текст). Миксин `choice-option` — и у «Проверьте себя» справочника | `label[data-appearance][data-result] > input[type=radio] + span[data-part=option-key]? + span[data-part=option-text] + span[data-part=option-result]?` (справочник: `.question-options label`) |
+| `Field` (`TextInput`, `TextArea`, `Select`, `FloatingInput`) | `TextInput`: `size`: `medium`, `large` (50 px, поиск каталога), `title` (кегль и вес заголовка), `mono`, `icon`, `prefix`; `FloatingInput`: `code` (код из письма). Вид поля — миксин `field`: тот же у поиска и выбора курса справочника и у полей ответа плеера в кабинете | `input`, `textarea`, `select`, `span[data-part=trigger]` (справочник: `.catalog-controls`) |
 | `Breadcrumbs` | `items: { label, link? }[]` (ссылка — render-функция с `title` и `children`), `label`, `current` | `nav.crumbs > ol > li > a/span[aria-current]` |
 | `Disclosure` | `summary`, `variant`: `quiet`, `card`, `add` (карточка пунктиром, «+ своё слово»), `action` (подчёркнутая ссылка, «Изменить цель»), `divider` (раздел под чертой, «Мои данные…»), `toc`; `open`, `onToggle`. В админке и кабинете сырой `<details>` не пишут | `details.disclosure[data-variant] > summary + div` |
-| `FilterChips` | `label`, `options: { value, label, count? }[]`, `value`, `onChange` | — |
+| `FilterChips` | `label`, `options: { value, label, count? }[]`, `value`, `onChange`. Вид пилюли — общий миксин `chip-pill` с `SegmentedControl appearance="chips"`: компоненты два (кнопки с `aria-pressed` и радиокнопки), пилюля одна | — |
+| `Card`, `cardClassName` | `padding`: `normal`, `compact`, `roomy` (18 × 20, на телефоне 16 — колонка помощи кабинета), `none`; `tone`: `default`, `inverse`; `interactive`, `as`. Карточка-стикер — мастер `Sticker` (`tilt="none"`, `font="body"`), а не `Card` с фоном стикера | — |
+| `Tabs`, `TabList` | `label`, `items: { id, label, detail?, count? }[]`, `value`, `onChange`, `wrap`; `appearance`: `line` (черта под выбранной), `cards` (карточки в две строки — название и `detail`, выбранная залита главным цветом: модули курса в кабинете). Вид вкладок страница селекторами по `[role="tab"]` не меняет | — |
+| `StatusPill` | `tone`: `success`, `warning`, `danger`, `info`, `neutral`, `accent`, `level-1`…`level-6` (цвет уровня темы); `appearance`: `pill`, `dot`, `label`, `chip`, `tag`; `size`: `medium`, `large` (плашки первого экрана: 14 px, на телефоне 13). Бейджи кабинета — только он, цвет не зависит от порядка пунктов | — |
 | `Select` (`SelectMenu`) | пропсы `<select>`; на компьютере (точный указатель, от 40rem) — свой список, на телефоне — нативный | `div[data-enhanced] > select + span[data-part=trigger] + div[role=listbox][data-part=list] > div[role=option]` (справочник: `span.select-menu[data-select]`) |
 | `PaperSheet` | `rule`: `lined`, `grid`, `plain`; `margin`, `numbered` (номера пунктов `<ol>` на поле), `title`, `titleAside`, `tilt`, `as` | `div[data-rule][data-margin][data-numbered] > header? + div` |
 | `Tape` | `position`: `top`, `top-left`, `top-right`, `corner-left`, `corner-right` | `span[aria-hidden][data-position]` внутри листа или стикера |
@@ -301,6 +329,7 @@ sidebar:
 | `LevelRoad` | `label`, `items: { code, title?, description?, meta?, link?, level? }[]`, `current`, `variant`: `cards`, `scale`; `hereNote` | `ol[data-variant] > li[data-level][data-state]` |
 | `SegmentedProgress` | `label`, `segments: string[]`, `current`, `showLabels` | `ol[data-labels] > li[data-state] > span[data-part=label]` |
 | `BurgerMenu` | `logo`, `items: { label, link? или href?, current? }[]`, `actions`, `label`, `toggleLabel`, `hereNote`, `defaultOpen` | `div > a + details > summary + nav > a… + div[data-part=actions]` |
+| Шапка и подвал кабинета (`LearnHeader`, `LearnBrand`, подвал `LearnLayout`) и справочника (`reference-layout.ts`) | логотип: `small` (меню телефона и подвал), `inverse`; липкая шапка — настройка сайта. Миксины `learn-header`, `learn-brand`, `learn-nav`, `learn-footer`: одна разметка, вид не копируется; высота логотипа-картинки — токен `--learn-logo-height`. Тест `components.test.ts` сверяет объявления кабинета и справочника | `header[data-sticky] > div[data-part=bar] > a.brand[data-size] (img[data-image-only] \| span[data-part=name]) + nav > a[aria-current]`; `footer > div[data-part=main] > (div > a.brand + address) + ul[data-part=contacts]`, `div[data-part=legal] > span + a[data-part=site] + a` |
 | `LogoText` | `text`, `highlight`, `size`: `small`, `medium`, `large`; `tone`: `default`, `inverse`; `pencil`, `link` или `href` | `a[data-size][data-tone] > em + svg[data-part=flourish]` |
 
 У всех кнопок рамка (у залитой — цвета заливки) и одна высота строки: главная и вторичная рядом
@@ -337,10 +366,11 @@ sidebar:
 | Токен | Что |
 |---|---|
 | `--paper`, `--paper-line`, `--paper-margin`, `--paper-rule-size`, `--paper-shadow` | лист, линейка, красное поле, шаг линейки, мягкая тень листа (обводка и рассеянная тень) |
+| `--paper-shadow-ink` | чернила всех теней кита и кабинета: `--color-shadow` темы сайта (светлая — цвет текста, тёмная — чёрный), без него — цвет текста. Волосяные обводки и линии остаются от текста |
 | `--paper-grid`, `--paper-grid-size` | клетка фона |
 | `--level-1…6`, `--level-N-text`, `--level-N-soft` | цвет уровня (язычок, ярлык), текст на нём, мягкая подложка |
 | `--sticker-1…4`, `--sticker-text` | пастельные стикеры, папки-счётчики, плашки |
-| `--sticker-1…4-ink`, `--sticker-ink-l`, `--theme-sticker-N-ink-l` | текст на стикере — оттенок стикера: на светлом тёмный (L 32 %), на тёмном светлый (L 92 %). Светлоту выбирает тема по контрасту: всем стикерам тёмной темы без палитры или отдельному тёмному стикеру палитры |
+| `--sticker-1…4-ink`, `--sticker-ink-l`, `--theme-sticker-N-ink-l` | текст на стикере — оттенок стикера: на светлом тёмный (L 32 %), на тёмном светлый (L 92 %). Светлоту выбирает тема по контрасту: всем стикерам тёмной темы без палитры или отдельному тёмному стикеру палитры. Чернила вычисляются на корне темы: кто подменяет `--sticker-N` ниже по дереву (вид главной `plain`), подменяет и `--sticker-N-ink` |
 | `--learn-success-text`, `--learn-warning-text`, `--learn-danger-text` | текст состояний кабинета: тема смешивает тон состояния с текстом так, чтобы на его подложке было 4,5:1 и в тёмной теме. Ошибка цветом фокуса («красная ручка») — только у тёплого фокуса |
 | `--tape`, `--tape-edge` | скотч |
 | `--stamp-success`, `--stamp-accent` | штампы «пройдено» и акцентный |
@@ -348,8 +378,13 @@ sidebar:
 | `--hand-ink` | чернила рукописных пометок: в кабинете — цвет фокуса темы, подобранный читаемым; иначе акцент |
 | `--note-shadow`, `--note-shadow-lift` | тень листков, стикеров и папок: в покое и приподнятая |
 | `--button-secondary-border`, `--button-secondary-border-hover`, `--button-secondary-hover`, `--button-secondary-shadow`, `--button-secondary-shadow-hover`, `--button-secondary-lift` | «бумажная» вторичная кнопка темы кабинета: рамка, фон под курсором, тень и подъём; без них — рамка органа управления, как в админке |
-| `--button-font-weight` | вес подписи мастер-`Button` и раскрывашки `action`: в кабинете 800 (макеты), без него — `--font-weight-semibold`. У `small` свой вес; кнопки серверного справочника его пока не читают |
-| `--button-highlight`, `--button-highlight-text` | вид кнопки `highlight` — яркая заливка на тёмной карточке («Следующий урок», «Начать с уровня…»); под курсором темнеет. Без них — как главная |
+| `--button-font-weight` | вес подписи мастер-кнопки (миксин `button-base`): в кабинете 800 (макеты), без него — `--font-weight-semibold`. Читают и `Button`, и кнопки серверного справочника (`.ref-button`). У `small` свой вес |
+| `--font-weight-action` | вес видов «действие» во всех темах — 800: `TextLink`/`TextLinkButton` `action`, `Button` `highlight` и `xl`, раскрывашка `action`. Роль в `tokens/_semantic.scss`; число 800 в мастерах не пишут |
+| `--button-highlight`, `--button-highlight-text` | вид кнопки `highlight` — яркая заливка на тёмной карточке («Следующий урок», «Начать с уровня…»), и жёлтый счётчик словаря; под курсором темнеет. В кабинете — роли темы `--learn-highlight`, `--learn-highlight-ink`; без темы — смесь горчичного уровня со стикером и текст; без кита — как главная |
+| `--learn-highlight`, `--learn-highlight-ink` | «горчица» кнопки `highlight` и подпись на ней, их считает `learnThemeCss`: горчичный уровень палитры со стикером (тёмная тема без палитры — палитры макета), подпись — текст, поверхность или фон темы, что даёт 4,5:1, иначе белый или чёрный. Горчица, неотличимая от акцента (меньше 2:1, как в «Ночной»), — наоборот: заливка «текстом на акценте», подпись — акцентом |
+| `--color-primary-accent` (`--learn-on-primary-accent`) | мелкие подписи «горчицей» на заливке акцентом: «Следующий урок», «С чего начать», буква выбранного ответа, «Пройден». Тема сдвигает горчицу к «тексту на акценте», пока не станет 4,5:1 к акценту; без темы — текст на акценте |
+| `--learn-muted-ink` | приглушённый текст кабинета (`--color-text-muted`, `--color-neutral-text`): цвет темы, если он читается 4,5:1 и на приглушённой (`--color-surface-muted`) и «вдавленной» (`--color-surface-inset`) поверхности, иначе сдвинутый к тексту. Пары контраста темы сайта (`contrastPairs`) эти подложки не знают: их нет на сайте |
+| `--learn-inverse-focus` и миксин `ui.primary-fill` | заливка главным цветом (`--color-primary`) с текстом на нём и кольцом фокуса, видимым на этой заливке: в кабинете — `--learn-inverse-focus` (цвет фокуса темы, если он отличается от акцента на 3:1, иначе текст на акценте), вне кабинета — текст на акценте. Все карточки с заливкой акцентом (`Card tone="inverse"`, «Следующий урок», итог теста уровня, «Продолжить», цель недели, выбранная вкладка) берут миксин, а не задают кольцо сами |
 | `--font-title`, `--font-title-weight` | шрифт заголовков темы (цифры на папках, ярлыки уровней, логотип), без него — основной |
 
 В админке и тёмной теме без своей палитры оттенки уровней и стикеров рассчитываются от акцента
@@ -364,9 +399,12 @@ sidebar:
   CSS блоков проверяет stylelint с теми же правилами цвета, что у админки. Запись медиазапросов
   диапазоном (`width >= …`) stylelint в блоках не требует: на сайт клиента заходят и со старых
   iPhone, а в Safari до 16.4 такой запрос не срабатывает.
-- Серверные страницы API на теме сайта (ответ на форму без JavaScript) — тоже `.scss`:
-  `apps/api/src/modules/leads/page.scss` собирается в `page-css.ts` той же командой
-  `pnpm --filter @averra/ui build:learn-css`.
+- Серверные страницы API на теме сайта (ответ на форму без JavaScript, страница оплаты `/pay/<id>`) —
+  тоже `.scss`: `apps/api/src/modules/leads/page.scss` и `apps/api/src/modules/learn/payment-page.scss`
+  собираются в `page-css.ts` и `payment-page-css.ts` той же командой
+  `pnpm --filter @averra/ui build:learn-css`. Оболочка у них общая —
+  `apps/api/src/modules/shared/_message-page.scss` (шрифт, ссылки, фокус, карточка, кнопка главного
+  действия не ниже 44 px). Шапка страницы оплаты — логотип школы, как в кабинете.
 - Шкалы отступов и размеров текста (`--space-*`, `--text-*`, `--container`) общие для всех сайтов:
   тема их не меняет, так сохраняется ритм.
 
@@ -391,7 +429,8 @@ sidebar:
 | `browserColor` (необязательно) | роль темы `background`, `surface`, `text`, `accent` — строка браузера на телефоне | — (`<meta name="theme-color">`); не задан — фон |
 | `background` (необязательно) | `{ mediaId, size: tile \| cover }` — фон-картинка страницы из медиатеки: узор или на всю страницу | — (правило `body` в `<style>` темы, `themeBackgroundCss`); цвет фона остаётся под картинкой |
 | `windowCss` (необязательно) | свой CSS окон сайта, до 50 000 знаков; проверяется движком CSS своих блоков с областью `dialog[data-site-window][data-site-window]` (специфичность выше вида окна по умолчанию), «>» — дети `[data-site-window-content]`, то есть секции блоков; имена `@keyframes` — `site_window--…` | — (только на страницах с окном, `windowCssForPage`) |
-| — (из `text`) | затемнение фона под окном сайта: `text` с прозрачностью 60 % | `--color-backdrop` |
+| — (из `text` и `background`) | чернила теней (шапка, уведомление cookie, карточки кабинета): светлая тема — `text`, тёмная (фон темнее текста, `themeScheme`) — чёрный | `--color-shadow` |
+| — (из `text` и `background`) | затемнение фона под окном сайта: чернила теней (`--color-shadow`) с прозрачностью 60 % | `--color-backdrop` |
 | — (из `text` и `background`) | затемнение фото «Первого экрана» на фото: `coverScrim(colors)` | `--cover-scrim` |
 | — (из `accent` и `onAccent`) | фон кнопки под курсором: `hoverColor(accent, onAccent)` и для «обратной» кнопки цвета `onAccent` | `--color-accent-hover`, `--color-on-accent-hover` |
 | — (из `background`, `surface`, `text`) | подложка пункта меню шапки под курсором: `hoverBackground(colors)` — «Поверхность», если она отличается от фона ≥ 1,15:1, иначе `hoverColor(background, text)` | `--color-background-hover` |

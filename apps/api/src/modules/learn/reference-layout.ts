@@ -57,13 +57,19 @@ export function referenceBreadcrumbs(crumbs: Breadcrumb[]) {
   </nav>`
 }
 
+/**
+ * Логотип — та же разметка, что у LearnBrand кабинета, и тот же CSS (миксин learn-brand):
+ * картинка с data-image-only, имя — data-part="name", размер — data-size на ссылке. Картинка
+ * без светлого варианта в подвале (inverse) не рисуется: остаётся имя, как в кабинете
+ */
 function brand(site: LearnCabinetTheme, href: string, size = 'medium', tone = 'default') {
   const text = site.brand?.text ?? site.name
   const flourish = site.brand?.flourish
-  if (site.brand?.imageOnly) {
-    const src = tone === 'inverse' ? site.brand.inverseUrl : site.brand.logoUrl
+  const imageOnly = site.brand?.imageOnly
+  if (imageOnly) {
+    const src = tone === 'inverse' ? site.brand?.inverseUrl : site.brand?.logoUrl
     if (src)
-      return html`<a class="brand" href="${href}"><img src="${src}" alt="${text}" data-image-only data-size="${size}" /></a>`
+      return html`<a class="brand" href="${href}" data-size="${size}"><img src="${src}" alt="${text}" data-image-only /></a>`
   }
   if (flourish) {
     const highlight = flourish.highlight
@@ -75,9 +81,9 @@ function brand(site: LearnCabinetTheme, href: string, size = 'medium', tone = 'd
       </svg>
     </a>`
   }
-  return html`<a class="brand" href="${href}" aria-label="${text}">
-    ${site.brand?.logoUrl ? html`<img src="${site.brand.logoUrl}" alt="" />` : ''}
-    <span class="brand-name">${text}</span>
+  return html`<a class="brand" href="${href}" aria-label="${text}" data-size="${size}">
+    ${site.brand?.logoUrl && !imageOnly ? html`<img src="${site.brand.logoUrl}" alt="" />` : ''}
+    <span data-part="name">${text}</span>
   </a>`
 }
 
@@ -95,8 +101,8 @@ function header({ site, appUrl, vocabulary }: ReferenceLayout, current: 'page' |
     ${mobile && site.siteUrl ? html`<a href="${site.siteUrl}">${learnSiteLinkLabel} ${referenceIcon('external')}</a>` : ''}
   `
   const siteButton = site.siteButton
-  return html`<header class="site-header${site.stickyHeader === false ? '' : ' sticky'}">
-    <div class="container top">
+  return html`<header class="site-header"${site.stickyHeader === false ? '' : raw(' data-sticky')}>
+    <div class="container top" data-part="bar">
       ${brand(site, homeUrl)}
       <nav class="cabinet-nav" aria-label="${learnCabinetNavLabel}">${links(false)}</nav>
       ${site.account ? html`<a href="${loginUrl}" class="ref-button" data-variant="secondary">Войти</a>` : ''}
@@ -151,24 +157,25 @@ function contactIcons(contacts: LearnCabinetTheme['contacts']) {
     })),
   ].filter((link) => typeof link === 'object')
   if (links.length === 0) return ''
-  return html`<ul class="contact-icons" role="list" aria-label="Контакты">
+  return html`<ul data-part="contacts" role="list" aria-label="Контакты">
     ${links.map(({ href, label, icon }) => html`<li><a href="${href}" aria-label="${label}" title="${label}">${icon}</a></li>`)}
   </ul>`
 }
 
+// Подвал — та же разметка, что у кабинета (LearnLayout), и тот же CSS (миксин learn-footer)
 function footer({ site, appUrl }: ReferenceLayout) {
   const { contacts, name, siteUrl, account } = site
   return html`<footer class="site-footer">
-    <div class="container footer-main">
+    <div class="container" data-part="main">
       <div>
-        ${site.brand?.flourish || site.brand?.inverseUrl ? brand(site, appUrl, 'small', 'inverse') : html`<p class="brand-name">${site.brand?.text ?? name}</p>`}
+        ${brand(site, appUrl, 'small', 'inverse')}
         ${contacts?.address ? html`<address>${contacts.address}</address>` : ''}
       </div>
       ${contactIcons(contacts)}
     </div>
-    <div class="container footer-legal">
+    <div class="container" data-part="legal">
       <span>© ${new Date().getFullYear()} ${name}</span>
-      ${siteUrl ? html`<a class="footer-site" href="${siteUrl}">${learnSiteLinkLabel} ${referenceIcon('external')}</a>` : ''}
+      ${siteUrl ? html`<a data-part="site" href="${siteUrl}">${learnSiteLinkLabel} ${referenceIcon('external')}</a>` : ''}
       ${account?.policyUrl ? html`<a href="${account.policyUrl}">Политика конфиденциальности</a>` : ''}
     </div>
   </footer>`

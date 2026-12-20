@@ -1,5 +1,6 @@
 import type { CookieLook, CookieMode } from '@averra/schema'
 import type { ReactNode } from 'react'
+import { Button } from '../ui/Button'
 import styles from './CookieNotice.module.css'
 
 export type CookieNoticeProps = {
@@ -172,9 +173,9 @@ export function CookieNotice(props: CookieNoticeProps) {
 /** Кнопка уведомления. Все одного вида: ни одна не тянет на себя внимание сильнее другой */
 function ActionButton({ action, children }: { action: string; children: ReactNode }) {
   return (
-    <button type="button" className={styles.button} data-consent-action={action}>
+    <Button type="button" size="compact" className={styles.button} data-consent-action={action}>
       {children}
-    </button>
+    </Button>
   )
 }
 

@@ -546,9 +546,10 @@ button.practiceNext {
   font-weight: 600;
 }
 
+/* Поля и кнопки сайта. Мастер-компоненты кабинета (data-learn-control) — мимо этих правил */
 .lesson button:where(:not([data-learn-control])),
 .exercise
-  :is(button:where(:not([data-learn-control])), input:not([type="radio"]), select, textarea),
+  :is(button, input:not([type="radio"]), select, textarea):where(:not([data-learn-control])),
 .practiceHeader button {
   box-sizing: border-box;
   min-block-size: 2.75rem;
@@ -561,8 +562,11 @@ button.practiceNext {
   font: inherit;
 }
 
-.exercise :is(input:not([type="radio"]), select, textarea) {
+/* Рамка поля — не меньше 3:1 к фону (WCAG 1.4.11): «Линии» темы сайта для этого слишком светлые,
+   а приглушённый текст темы читается 4,5:1 */
+.exercise :is(input:not([type="radio"]), select, textarea):where(:not([data-learn-control])) {
   inline-size: min(100%, 23rem);
+  border-color: var(--color-control-border, var(--color-muted));
 }
 
 .lesson button:where(:not([data-learn-control])),
@@ -634,7 +638,10 @@ button.practiceNext {
   outline: none;
 }
 
-.exercise :is(input:not([type="radio"], [type="checkbox"]), select, textarea):focus-visible {
+.exercise
+  :is(input:not([type="radio"], [type="checkbox"]), select, textarea):where(
+    :not([data-learn-control])
+  ):focus-visible {
   border-color: var(--color-focus, currentcolor);
   outline-offset: -1px;
 }

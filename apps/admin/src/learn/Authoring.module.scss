@@ -158,6 +158,7 @@
   color: var(--color-text);
   background: var(--color-background);
 
+  // stylelint-disable-next-line selector-disallowed-list -- ссылки текста урока; :where — вес 0, мастер сильнее
   :where(a) {
     color: var(--color-accent);
   }
@@ -358,10 +359,4 @@
   border: ui.rem(1) solid var(--color-border);
   border-radius: var(--radius-control);
   box-shadow: var(--shadow-overlay);
-
-  > button {
-    justify-content: start;
-    text-align: start;
-    white-space: normal;
-  }
 }

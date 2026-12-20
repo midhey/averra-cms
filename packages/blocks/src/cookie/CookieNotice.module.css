@@ -40,7 +40,7 @@
   border: 1px solid var(--color-border);
   padding: var(--space-6);
   background: var(--color-background);
-  box-shadow: 0 0.75rem 2rem color-mix(in srgb, var(--color-text) 16%, transparent);
+  box-shadow: 0 0.75rem 2rem color-mix(in srgb, var(--color-shadow) 16%, transparent);
 }
 
 /* Плашка и карточка не выше окна: при масштабе 400 % начало текста иначе ушло бы за верх экрана,
@@ -193,22 +193,10 @@
   gap: var(--space-2);
 }
 
-/* Кнопки одного вида: «Принять все» не заметнее «Только необходимых» */
+/* Кнопки одного вида: «Принять все» не заметнее «Только необходимых». Вид — мастер Button
+   (компактный), здесь только кегль: рядом с мелким текстом уведомления */
 .button {
-  min-height: 2.75rem;
-  padding: var(--space-2) var(--space-4);
-  border: 0;
-  border-radius: var(--radius);
-  background: var(--color-accent);
-  color: var(--color-on-accent);
-  font: inherit;
-  font-size: var(--text-sm);
-  font-weight: 600;
-  cursor: pointer;
-}
-
-.button:hover {
-  background: var(--color-accent-hover);
+  --button-font-size: var(--text-sm);
 }
 
 .linkButton {
@@ -380,10 +368,6 @@ label.option {
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  .button {
-    transition: background-color 0.15s;
-  }
-
   .switch::before {
     transition:
       left 0.15s,

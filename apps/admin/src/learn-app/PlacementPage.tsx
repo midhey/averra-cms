@@ -1,4 +1,9 @@
-import { ExerciseChoices, LearnAudioContext, ListenButton } from '@averra/blocks/learn-player'
+import {
+  ExerciseChoices,
+  LearnAudioContext,
+  LearnPlayerUi,
+  ListenButton,
+} from '@averra/blocks/learn-player'
 import {
   countRu,
   LearnLevel,
@@ -22,6 +27,7 @@ import { LearnVersionError, learnQueries, useCabinetAchievements } from './api'
 import { useCourse } from './CoursePage'
 import { dayKey, displayDate } from './dates'
 import { LearnSkeleton } from './LearnSkeleton'
+import { lessonNotebook } from './LessonNotebook'
 import styles from './learn.module.scss'
 import { LearnLink } from './navigation'
 import { PlacementResultView } from './PlacementResultView'
@@ -427,17 +433,21 @@ function QuestionView({
           if (choice !== null) onAnswer(choice)
         }}
       >
-        <ExerciseChoices
-          ref={options}
-          className={page.questionChoices}
-          prompt={question.prompt}
-          options={question.options}
-          value={choice}
-          onPick={setChoice}
-          language="en"
-          shortcuts
-          letters
-        />
+        {/* Вариант-карточка — мастер ChoiceOption через слот плеера, а не переоформление снаружи */}
+        <LearnPlayerUi value={lessonNotebook}>
+          <ExerciseChoices
+            ref={options}
+            className={page.questionChoices}
+            prompt={question.prompt}
+            options={question.options}
+            value={choice}
+            onPick={setChoice}
+            language="en"
+            shortcuts
+            letters
+            appearance="card"
+          />
+        </LearnPlayerUi>
         <div className={page.questionActions}>
           <Button size="large" onClick={() => onAnswer(null)}>
             Не знаю

@@ -121,6 +121,7 @@ export function CatalogPage() {
             label="Поиск по курсам"
             placeholder="Найти курс"
             icon="search"
+            size="large"
             hideLabel
             value={query}
             onChange={(event) => {
@@ -275,7 +276,7 @@ function Tutor({
 }) {
   const name = tutor?.name?.trim()
   return (
-    <Card className={cx(styles.tutor, className)}>
+    <Card padding="roomy" className={cx(styles.tutor, className)}>
       <p className={styles.asideLabel}>Преподаватель</p>
       {name && (
         <div className={styles.tutorPerson}>

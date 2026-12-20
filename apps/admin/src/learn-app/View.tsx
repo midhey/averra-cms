@@ -1,9 +1,10 @@
 import { learnPageTitle } from '@averra/schema'
 import { useQuery } from '@tanstack/react-query'
 import { useEffect, useState } from 'react'
-import { Button } from '../ui/Button'
-import { Card } from '../ui/Card'
+import { Button, buttonClassName } from '../ui/Button'
+import { EmptyState } from '../ui/EmptyState'
 import { Icon } from '../ui/Icon'
+import { InlineAlert } from '../ui/InlineAlert'
 import { ProgressBar, type ProgressSize, type ProgressTone } from '../ui/ProgressBar'
 import { LearnRequestError, LearnVersionError, learnQueries } from './api'
 import styles from './learn.module.scss'
@@ -18,13 +19,22 @@ export function usePageTitle(title: string) {
   }, [name, title])
 }
 
+// Экраны состояний кабинета — мастера: «не найдено» — EmptyState (заголовок первого уровня, его
+// берёт фокус после перехода), ошибка — InlineAlert danger с действием. role="alert" — только у
+// ошибки, его ставит сам InlineAlert
 export function NotFound() {
   usePageTitle('Страница не найдена')
   return (
-    <Card as="section">
-      <h1>Страница не найдена</h1>
-      <LearnLink to="/courses">К списку курсов</LearnLink>
-    </Card>
+    <EmptyState
+      icon="search"
+      title="Страница не найдена"
+      headingLevel={1}
+      action={
+        <LearnLink className={buttonClassName()} to="/courses">
+          К списку курсов
+        </LearnLink>
+      }
+    />
   )
 }
 
@@ -32,13 +42,12 @@ export function LoadFailure({ error, retry }: { error: Error; retry: () => void 
   if (error instanceof LearnRequestError && error.status === 404) return <NotFound />
   if (error instanceof LearnVersionError) return <CabinetUpdate />
   return (
-    <Card as="section">
-      <h1>Материалы не загрузились</h1>
-      <p role="alert">Проверь подключение к интернету и попробуй ещё раз.</p>
-      <Button className={styles.fitAction} onClick={retry}>
-        Повторить загрузку
-      </Button>
-    </Card>
+    <section className={styles.stack} aria-labelledby="learn-load-failure">
+      <h1 id="learn-load-failure">Материалы не загрузились</h1>
+      <InlineAlert tone="danger" action={<Button onClick={retry}>Повторить загрузку</Button>}>
+        Проверь подключение к интернету и попробуй ещё раз.
+      </InlineAlert>
+    </section>
   )
 }
 
@@ -54,17 +63,19 @@ export function CabinetUpdate() {
     })
   }
   return (
-    <Card as="section">
-      <h2>Материалы не открылись</h2>
-      <p role="alert">
-        {failed
-          ? 'Проверь подключение к интернету и попробуй обновить кабинет ещё раз.'
-          : 'Обнови кабинет, чтобы загрузить версию, которая работает с сервером.'}
-      </p>
-      <Button className={styles.fitAction} onClick={update} loading={busy}>
-        Обновить кабинет
-      </Button>
-    </Card>
+    <InlineAlert
+      tone="danger"
+      title="Материалы не открылись"
+      action={
+        <Button onClick={update} loading={busy}>
+          Обновить кабинет
+        </Button>
+      }
+    >
+      {failed
+        ? 'Проверь подключение к интернету и попробуй обновить кабинет ещё раз.'
+        : 'Обнови кабинет, чтобы загрузить версию, которая работает с сервером.'}
+    </InlineAlert>
   )
 }
 

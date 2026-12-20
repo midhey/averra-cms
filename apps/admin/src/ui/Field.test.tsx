@@ -5,7 +5,8 @@ import { createRef, useState } from 'react'
 import { afterEach, describe, expect, it } from 'vitest'
 import styles from './Checkbox.module.scss'
 import { CHECKBOX_STYLE } from './control-style'
-import { Checkbox, counterText, Select, TextArea, TextInput } from './Field'
+import { Checkbox, counterText, FloatingInput, Select, TextArea, TextInput } from './Field'
+import fieldStyles from './Field.module.scss'
 
 afterEach(cleanup)
 
@@ -52,6 +53,16 @@ describe('поля', () => {
       'Адрес увидят посетители',
       'Обязательно',
     ])
+  })
+
+  it('ошибка флажка: в описании поля, а с announceError — ещё и role="alert"', () => {
+    const { rerender } = render(<Checkbox label="Согласие" error="Нужно согласие" />)
+    const box = screen.getByRole('checkbox', { name: 'Согласие' })
+    expect(box.getAttribute('aria-invalid')).toBe('true')
+    expect(descriptionOf(box)).toEqual(['Нужно согласие'])
+    expect(screen.queryByRole('alert')).toBeNull()
+    rerender(<Checkbox label="Согласие" error="Нужно согласие" announceError />)
+    expect(screen.getByRole('alert').textContent).toBe('Нужно согласие')
   })
 
   it('без ошибки нет aria-invalid и пустого aria-describedby', () => {
@@ -124,6 +135,42 @@ describe('поля', () => {
     const select = screen.getByRole('combobox', { name: 'Роль' })
     await user.selectOptions(select, 'editor')
     expect((select as HTMLSelectElement).value).toBe('editor')
+  })
+})
+
+describe('вид поля — пропсами, а не правилами страницы', () => {
+  it('size: large — высокое поле поиска, title — поле-заголовок, по умолчанию ни того ни другого', () => {
+    render(
+      <>
+        <TextInput label="Поиск" size="large" />
+        <TextInput label="Название урока" size="title" />
+        <TextInput label="Почта" />
+      </>,
+    )
+    const search = screen.getByLabelText('Поиск')
+    const title = screen.getByLabelText('Название урока')
+    const plain = screen.getByLabelText('Почта')
+    expect(search.classList.contains(fieldStyles.inputLarge as string)).toBe(true)
+    expect(title.classList.contains(fieldStyles.inputTitle as string)).toBe(true)
+    expect(plain.classList.contains(fieldStyles.inputLarge as string)).toBe(false)
+    expect(plain.classList.contains(fieldStyles.inputTitle as string)).toBe(false)
+    // Числовой атрибут size поля в DOM не попадает: пропс занят видом
+    expect(search.hasAttribute('size')).toBe(false)
+  })
+
+  it('code — вид поля для кода из письма', () => {
+    render(
+      <>
+        <FloatingInput label="Код из письма" code />
+        <FloatingInput label="Почта" />
+      </>,
+    )
+    expect(
+      screen.getByLabelText('Код из письма').classList.contains(fieldStyles.code as string),
+    ).toBe(true)
+    expect(screen.getByLabelText('Почта').classList.contains(fieldStyles.code as string)).toBe(
+      false,
+    )
   })
 })
 

@@ -63,15 +63,13 @@
 }
 
 .goal {
-  --color-focus-ring: var(--learn-inverse-focus);
+  @include ui.primary-fill;
 
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: var(--space-5);
   border-color: var(--color-primary);
-  color: var(--color-primary-text);
-  background: var(--color-primary);
 
   h2 { font-size: var(--font-size-title); }
 }
