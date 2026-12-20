@@ -1,14 +1,14 @@
 // @vitest-environment happy-dom
 import { cleanup, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { useState } from 'react'
+import { createRef, useState } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { Button } from './Button'
 import { Card } from './Card'
 import { DataTable } from './DataTable'
 import { Dialog } from './Dialog'
 import { EmptyState } from './EmptyState'
-import { InlineAlert } from './InlineAlert'
+import { alertRole, InlineAlert } from './InlineAlert'
 import { PageHeader } from './PageHeader'
 import { StatusPill } from './StatusPill'
 
@@ -115,6 +115,38 @@ describe('InlineAlert', () => {
     )
     expect(screen.getByRole('alert').textContent).toContain('Не вышло сохранить')
     expect(screen.getAllByRole('alert')).toHaveLength(1)
+  })
+
+  it('live — role="status", постоянная ошибка static — без role="alert"', () => {
+    render(
+      <>
+        <InlineAlert tone="warning" live>
+          Владелец может всё
+        </InlineAlert>
+        <InlineAlert tone="danger" static>
+          Приглашения не уйдут
+        </InlineAlert>
+      </>,
+    )
+    expect(screen.getByRole('status').textContent).toContain('Владелец может всё')
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(alertRole({ tone: 'danger', live: true })).toBe('alert')
+    expect(alertRole({ tone: 'danger', static: true, live: true })).toBe('status')
+    expect(alertRole({ tone: 'info' })).toBeUndefined()
+  })
+
+  it('focusable — фокус ставится из кода через ref, в порядок Tab плашка не попадает', () => {
+    const ref = createRef<HTMLDivElement>()
+    render(
+      <InlineAlert ref={ref} tone="success" live focusable>
+        Сохранено
+      </InlineAlert>,
+    )
+    const alert = screen.getByRole('status')
+    expect(ref.current).toBe(alert)
+    expect(alert.getAttribute('tabindex')).toBe('-1')
+    ref.current?.focus()
+    expect(document.activeElement).toBe(alert)
   })
 })
 

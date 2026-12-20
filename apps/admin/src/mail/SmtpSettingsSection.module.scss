@@ -54,10 +54,3 @@
   color: var(--color-danger-text);
 }
 
-// Итог сохранения: на него переводится фокус, когда форма собралась заново
-.notice {
-  padding: ui.rem(14) var(--space-4);
-  color: var(--color-success-text);
-  background: var(--color-success-surface);
-  border-radius: var(--radius-control);
-}

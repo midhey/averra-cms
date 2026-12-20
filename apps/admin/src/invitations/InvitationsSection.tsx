@@ -224,7 +224,13 @@ export function InvitationsSection({
       description="Кто работает с сайтом и с какой ролью. Новых приглашают по почте: человек получит письмо и сам задаст пароль."
     >
       <MembersTable siteId={siteId} access={access} />
-      {mailOff && <InlineAlert tone="danger">Приглашения не уйдут: {mailOff}</InlineAlert>}
+      {/* Постоянное состояние экрана, а не ответ на действие: static, без role="alert" — иначе
+          диктор перебивал бы им каждый заход */}
+      {mailOff && (
+        <InlineAlert tone="danger" static>
+          Приглашения не уйдут: {mailOff}
+        </InlineAlert>
+      )}
       {mail.error && (
         <InlineAlert tone="warning">
           Не удалось узнать, настроена ли почта: {messageOf(mail.error)}. Пригласить всё равно

@@ -189,7 +189,12 @@ function CookiesBody() {
                 ))}
               </Select>
             </div>
-            {problem && <InlineAlert tone="warning">{problem}</InlineAlert>}
+            {/* Появляется после выбора страницы: live, чтобы диктор прочитал */}
+            {problem && (
+              <InlineAlert tone="warning" live>
+                {problem}
+              </InlineAlert>
+            )}
             <LegalTemplates
               siteId={siteId}
               onCreated={(document) => {

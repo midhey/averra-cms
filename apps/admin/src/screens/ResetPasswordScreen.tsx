@@ -57,7 +57,7 @@ export function ResetPasswordScreen() {
 function NewPassword({ token, headingId }: { token: string; headingId: string }) {
   const queryClient = useQueryClient()
   const formRef = useRef<HTMLFormElement>(null)
-  const doneRef = useRef<HTMLParagraphElement>(null)
+  const doneRef = useRef<HTMLDivElement>(null)
   const [password, setPassword] = useState('')
   const [repeat, setRepeat] = useState('')
   const [formError, setFormError] = useState<{ text: string; deadLink: boolean }>()
@@ -96,9 +96,9 @@ function NewPassword({ token, headingId }: { token: string; headingId: string })
   if (reset.isSuccess) {
     return (
       <div className={styles.stack}>
-        <p ref={doneRef} tabIndex={-1} role="status" className={styles.done}>
+        <InlineAlert ref={doneRef} tone="success" live focusable>
           Пароль изменён. Все входы с этим паролем на других устройствах завершены.
-        </p>
+        </InlineAlert>
         <p>
           <Link to="/login" search={{}}>
             Войти

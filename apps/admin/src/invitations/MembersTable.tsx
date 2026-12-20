@@ -380,14 +380,19 @@ function RoleDialog({
             if (value !== 'owner') setTransfer(false)
           }}
         />
+        {/* Предупреждения вырастают из выбора роли: live, иначе диктор их не прочитает */}
         {toOwner && (
-          <InlineAlert tone="warning" title="Владелец может всё">
+          <InlineAlert tone="warning" title="Владелец может всё" live>
             Код своих блоков, тему, токены для ИИ, обновление установки, участников — и сможет
             понизить или отключить других владельцев, в том числе вас.
           </InlineAlert>
         )}
         {/* Понизили владельца, который выпускал токены: токены остаются рабочими */}
-        {demotionReminder && <InlineAlert tone="warning">{demotionReminder}</InlineAlert>}
+        {demotionReminder && (
+          <InlineAlert tone="warning" live>
+            {demotionReminder}
+          </InlineAlert>
+        )}
         {/* Тот уже владелец — передавать нечего: окно предлагает только сменить ему роль */}
         {toOwner && !restoring && access === 'owner' && member.role !== 'owner' && (
           <Checkbox
