@@ -415,12 +415,13 @@ export const cta = defineBlock({
 
 ## Вопросы и ответы
 
-`Faq.tsx` — `<details>` и `<summary>`, без скрипта. Флажок «Плавно раскрывать ответы» (`smooth`)
+`Faq.tsx` — мастер `Accordion` (`<details>` и `<summary>`), без скрипта; «Программа курса» —
+тот же мастер. Флажок «Плавно раскрывать ответы» (`smooth`)
 ставит на `<details>` атрибут `data-av-details`: скрипт поведений анимирует высоту ответа, а без
 него и при «уменьшить движение» это обычный `<details>`. В `summary` только текст вопроса и значок
 (`aria-hidden`): заголовок внутри роли «кнопка» диктор не услышит как заголовок. `summary` —
 блоком, а не флексом: старый Safari флекс-контейнером его не делает; свой значок вместо
-треугольника — `list-style: none` и `::-webkit-details-marker`. Ответ делится на абзацы
+треугольника — `list-style: none` и `::-webkit-details-marker` (всё это — в `ui/Accordion`). Ответ делится на абзацы
 `splitParagraphs` (`text-body.ts`).
 
 Разметка для поисковиков — `faqJsonLd` в `apps/renderer/src/lib/seo.ts`: одна FAQPage на
