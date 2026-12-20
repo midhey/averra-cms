@@ -48,6 +48,9 @@ export function BuildSection({
   const live = build.data?.live ?? null
   const active = isBuildActive(latest?.status)
   const summary = latest ? buildSummary(latest) : undefined
+  // Удачная сборка, в которую что-то не вышло (свой блок, шапка, подвал, скрипт): без списка блок
+  // пропадал бы с сайта молча — сборка зелёная
+  const warnings = latest?.status === 'succeeded' ? (latest.warnings ?? []) : []
 
   return (
     <Section
@@ -132,6 +135,19 @@ export function BuildSection({
                 {failedBuildOutcome(Boolean(live?.finishedAt))}
               </p>
               <pre className={styles.log}>{latest.error}</pre>
+            </InlineAlert>
+          )}
+          {warnings.length > 0 && (
+            <InlineAlert tone="warning" title={`Не вышло на сайт: ${warnings.length}`}>
+              <p>
+                Сборка прошла, но эти части сайта в неё не попали, и посетители их не видят.
+                Поправьте их и опубликуйте снова.
+              </p>
+              <ul className={styles.warnings}>
+                {warnings.map((warning) => (
+                  <li key={warning}>{warning}</li>
+                ))}
+              </ul>
             </InlineAlert>
           )}
           {rebuild.error && (

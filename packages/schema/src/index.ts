@@ -415,7 +415,15 @@ export {
 } from './page-list'
 export { countRu, pluralRu } from './plural'
 export { NewPreviewLink, PreviewLinkParams, PreviewSiteParams, PreviewToken } from './preview'
-export { SITE_BUILD_STATUS_LABELS, SiteBuildStatus } from './publish'
+export {
+  BUILD_WARNING_MAX_LENGTH,
+  BUILD_WARNINGS_MAX,
+  buildWarningsFrom,
+  RENDER_WARNING_PREFIX,
+  renderWarning,
+  SITE_BUILD_STATUS_LABELS,
+  SiteBuildStatus,
+} from './publish'
 export * from './search-markup'
 export {
   canonicalElsewhere,

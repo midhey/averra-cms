@@ -27,6 +27,8 @@ const view = (row: SiteBuildRow | undefined) =>
         release: row.release,
         error: row.error,
         peakRssBytes: row.peakRssBytes,
+        // Что рендерер не вывел при удачной сборке: «Сайт на сервере» показывает список
+        warnings: row.warnings ?? [],
         requestedAt: row.requestedAt.toISOString(),
         startedAt: row.startedAt?.toISOString() ?? null,
         finishedAt: row.finishedAt?.toISOString() ?? null,

@@ -5,8 +5,11 @@ import { buildsRepo } from '../modules/builds/repo'
 // Очередь сборок сайтов на сервере. Без Node API: её тип видят маршруты, а сама
 // сборка (процесс Astro, папки релизов) приходит снаружи функцией build из index.ts
 
-/** Итог удачной сборки: какая папка релиза стала текущей и сколько памяти заняла сборка */
-export type BuildResult = { release: string; peakRssBytes?: number }
+/**
+ * Итог удачной сборки: какая папка релиза стала текущей, сколько памяти заняла сборка и что
+ * рендерер не вывел (свой блок, шапка, подвал, скрипт) — сборка удачна, а этого на сайте нет
+ */
+export type BuildResult = { release: string; peakRssBytes?: number; warnings?: string[] }
 
 /**
  * Собирает опубликованный сайт и делает новую версию текущей. Ошибка — сайт не тронут.
@@ -118,6 +121,11 @@ export function createPublishQueue({
             ? `, пик памяти ${Math.round(result.peakRssBytes / 2 ** 20)} МБ`
             : ''),
       )
+      // Не выведенное — и в журнал API: по нему разбирают сборку на сервере без админки
+      const warnings = result.warnings ?? []
+      if (warnings.length > 0) {
+        log(`Сайт ${siteId}: не выведено при сборке — ${warnings.length}:\n${warnings.join('\n')}`)
+      }
     } catch (error) {
       if (stopped) {
         log(`Сборка сайта ${siteId} прервана остановкой API: соберётся заново при старте`)

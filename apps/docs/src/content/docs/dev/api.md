@@ -491,7 +491,7 @@ HTML и файлы для роботов ревалидируются по `ETag
 
 | Запрос | Что делает |
 |---|---|
-| `GET /api/sites/:siteId/build` | сборка на сервере: `enabled`, последняя (`latest`) и та, что на сайте (`live`) |
+| `GET /api/sites/:siteId/build` | сборка на сервере: `enabled`, последняя (`latest`) и та, что на сайте (`live`); у каждой `warnings` — что рендерер не вывел при удачной сборке |
 | `POST /api/sites/:siteId/build` | «Собрать заново» (все роли, токен — с правом «Публикация страниц») → 202; без `PUBLISH_DIR` — 409 `publish_disabled` |
 | `GET /api/sites/:siteId/export/static` | ZIP текущей версии сайта потоком; токену — 403. Без сборки — 409 `not_built`, больше 3,5 ГБ — 413 |
 | `GET /api/sites/:siteId/export/data` | ZIP с `site.json`, оригиналами картинок и `README.txt` — владелец и администратор сайта |

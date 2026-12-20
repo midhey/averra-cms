@@ -29,6 +29,7 @@ import {
   MAIN_PAGE_SLUG,
   NOT_FOUND_PAGE_SLUG,
   redirectLocation,
+  renderWarning,
 } from '@averra/schema'
 import { themeToCss } from '@averra/tokens'
 import CookieConsent from '../components/CookieConsent.astro'
@@ -146,8 +147,10 @@ const footerView = siteFooterView({
   year: new Date().getFullYear(),
 })
 const pageIds = page.content.blocks.map((block) => block.id)
-// Свой вид шапки или подвала не вывелся — на сайте стандартный, причина — в журнале сборки
-const placeError = (message: string) => console.warn(`Страница ${page.slug}: ${message}`)
+// Свой вид шапки или подвала не вывелся — на сайте стандартный, причина — в журнале сборки: API
+// вынимает такие строки из вывода сборщика по общему началу (renderWarning)
+const placeError = (message: string) =>
+  console.warn(renderWarning(`Страница ${page.slug}: ${message}`))
 // Выводится ли свой вид, решаем до вёрстки <html>: метки липкой шапки, CSS и скрипт своего вида —
 // только когда он на странице, у стандартной на его месте не остаётся чужого
 const headerPlace = headerView
@@ -198,7 +201,7 @@ const customCss =
 // Свой блок, чьи данные не подходят под опубликованное определение, на сайт не попадает: сборка
 // идёт дальше, а причина — в журнале сборки
 const customBlockError = (blockId: string, message: string) =>
-  console.warn(`Страница ${page.slug}, свой блок #${blockId} не выведен: ${message}`)
+  console.warn(renderWarning(`Страница ${page.slug}, свой блок #${blockId} не выведен: ${message}`))
 // Скрипт плеера — только на страницах с блоком «Видео», в том числе в окне
 const hasVideo = needed.video
 // Свой JS: скрипт сайта и скрипты своих блоков этой страницы — файлами /_scripts/, каждый один раз

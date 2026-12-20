@@ -2,6 +2,7 @@ import { spawn } from 'node:child_process'
 import { mkdir, readlink, rm, symlink } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { buildWarningsFrom, RENDER_WARNING_PREFIX } from '@averra/schema'
 import { buildProcessEnv } from '../config'
 import { BuildFailure } from './queue'
 
@@ -25,6 +26,12 @@ export const DOT_ASTRO_CACHE = 'dot-astro'
 /** Сколько вывода сборщика держать в памяти: на причину сбоя хватает хвоста */
 const OUTPUT_TAIL = 64 * 1024
 
+/**
+ * Сколько строк предупреждений рендерера держать до разбора. Их ищем во всём выводе, а не в хвосте:
+ * на большом сайте строка про первую страницу ушла бы из хвоста раньше конца сборки
+ */
+const WARNING_LINES_MAX = 1000
+
 export type RenderOptions = {
   rendererDir: string
   /** Адрес API, откуда сборщик берёт снимок сайта: этот же процесс на loopback */
@@ -46,7 +53,11 @@ export type Render = (input: {
   outDir: string
   /** Остановка API: процесс сборщика убивается сразу */
   signal?: AbortSignal
-}) => Promise<{ peakRssBytes?: number }>
+}) => Promise<{
+  peakRssBytes?: number
+  /** Что рендерер не вывел и почему (RENDER_WARNING_PREFIX): сборка удачна, а блока на сайте нет */
+  warnings?: string[]
+}>
 
 /** Убирает цвета терминала из вывода: в админке они были бы мусором */
 const ANSI_COLOR = new RegExp(`${String.fromCharCode(27)}\\[[0-9;]*m`, 'g')
@@ -115,10 +126,23 @@ export function rendererProcess(options: RenderOptions): Render {
       )
       let stdout = ''
       let output = ''
+      // Недописанная строка каждого потока: кусок вывода может оборваться посреди строки
+      const partial = { stdout: '', stderr: '' }
+      const warningLines: string[] = []
+      const collectWarnings = (text: string, stream: keyof typeof partial) => {
+        const lines = (partial[stream] + text).split('\n')
+        partial[stream] = lines.pop() ?? ''
+        for (const line of lines) {
+          if (line.includes(RENDER_WARNING_PREFIX) && warningLines.length < WARNING_LINES_MAX) {
+            warningLines.push(line)
+          }
+        }
+      }
       const keep = (chunk: Buffer, toStdout: boolean) => {
         const text = chunk.toString('utf8')
         if (toStdout) stdout = (stdout + text).slice(-OUTPUT_TAIL)
         output = (output + text).slice(-OUTPUT_TAIL)
+        collectWarnings(text, toStdout ? 'stdout' : 'stderr')
       }
       child.stdout.on('data', (chunk: Buffer) => keep(chunk, true))
       child.stderr.on('data', (chunk: Buffer) => keep(chunk, false))
@@ -147,7 +171,11 @@ export function rendererProcess(options: RenderOptions): Render {
             ),
           )
         } else if (code === 0) {
-          resolve({ peakRssBytes: peak })
+          // Сборка удачна, но рендерер мог что-то не вывести: причина — в журнал сборки
+          const warnings = buildWarningsFrom(
+            plain([...warningLines, partial.stdout, partial.stderr].join('\n')),
+          )
+          resolve({ peakRssBytes: peak, warnings })
         } else {
           // SIGKILL без нашего таймаута — обычно ядро: процессу не хватило памяти (OOM)
           const reason =

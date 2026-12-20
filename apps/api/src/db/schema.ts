@@ -1231,6 +1231,9 @@ export const siteBuilds = pgTable(
     error: text(),
     // Пиковая память процесса сборки в байтах: хватает ли VPS (цель — 1–2 ГБ)
     peakRssBytes: bigint({ mode: 'number' }),
+    // Что рендерер не вывел при удачной сборке (свой блок, шапка, подвал, скрипт) и почему: сборка
+    // идёт дальше, и без этой записи блок пропадал бы с сайта молча. null — всё выведено
+    warnings: jsonb().$type<string[]>(),
     requestedAt: timestamp({ withTimezone: true }).notNull(),
     startedAt: timestamp({ withTimezone: true }),
     finishedAt: timestamp({ withTimezone: true }),

@@ -157,12 +157,30 @@ describe('сборка сайта в релиз', () => {
     })
     expect(await releaseOutdated(publishDir, siteId)).toBe(true)
     const result = await build(siteId, new AbortController().signal)
-    expect(result).toEqual({ release: expect.any(String), peakRssBytes: 300 * 2 ** 20 })
+    expect(result).toEqual({
+      release: expect.any(String),
+      peakRssBytes: 300 * 2 ** 20,
+      warnings: [],
+    })
     const current = join(publishDir, siteId, 'current')
     expect(await readFile(join(current, 'index.html'), 'utf8')).toContain('Версия 1')
     expect(await readdir(join(current, 'media', mediaId))).toHaveLength(3)
     expect(await readdir(join(current, '_astro'))).not.toContain('client.DEF456.js')
     expect(await releaseOutdated(publishDir, siteId)).toBe(false)
+  })
+
+  it('что рендерер не вывел, уходит в итог сборки', async () => {
+    const publishDir = await tempDir('publish')
+    const render = fakeRender()
+    const warnings = ['Скрипт сайта не выведен: Unexpected token']
+    const build = staticSiteBuilder({
+      publishDir,
+      publishedMedia,
+      keepReleases: 5,
+      storage: await storageWithImage(),
+      render: async (input) => ({ ...(await render(input)), warnings }),
+    })
+    expect(await build(siteId, new AbortController().signal)).toMatchObject({ warnings })
   })
 
   it('версия прежнего формата (без страницы 404) требует пересборки', async () => {

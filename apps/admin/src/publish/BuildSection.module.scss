@@ -16,6 +16,16 @@
   display: none;
 }
 
+// Что не вышло на сайт: причина длинная (путь поля, текст ошибки шаблона) — переносится, а не
+// растягивает карточку
+.warnings {
+  max-height: ui.rem(240);
+  padding-inline-start: var(--space-5);
+  margin-block-start: var(--space-2);
+  overflow: auto;
+  overflow-wrap: anywhere;
+}
+
 // Хвост вывода сборщика: прокрутка внутри, а не вширь страницы
 .log {
   max-height: ui.rem(240);
