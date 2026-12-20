@@ -1,7 +1,7 @@
 import type { LearnAccess } from '@averra/schema'
 import { useSuspenseQuery } from '@tanstack/react-query'
 import { Link, useNavigate } from '@tanstack/react-router'
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { stableJson } from '../editor/draft-state'
 import { isDraftChanged } from '../editor/use-draft-save'
 import {
@@ -15,6 +15,7 @@ import { siteQuery } from '../queries'
 import { Breadcrumbs } from '../ui/Breadcrumbs'
 import { Button, buttonClassName } from '../ui/Button'
 import { useConfirm } from '../ui/Confirm'
+import { CopyButton } from '../ui/CopyButton'
 import { type Column, DataTable } from '../ui/DataTable'
 import { EmptyState } from '../ui/EmptyState'
 import { ExternalLink } from '../ui/ExternalLink'
@@ -527,7 +528,7 @@ function CourseSidebar({
   unit?: UnitRow | undefined
   studentsLink: boolean
 }) {
-  const [copy, setCopy] = useState<{ text: string; copied: boolean }>()
+  const promptRef = useRef<HTMLPreElement>(null)
   const module = course.draft.modules.find(({ id }) => id === unit?.draft.moduleId)
   const level = module?.level ? ` Уровень ${module.level}.` : ' Возьми уровень соседних уроков.'
   const prompt = unit
@@ -543,25 +544,19 @@ function CourseSidebar({
         </p>
         {prompt ? (
           <>
-            <pre className={styles.prompt}>{prompt}</pre>
-            <Button
+            <pre ref={promptRef} className={styles.prompt}>
+              {prompt}
+            </pre>
+            {/* key: у другого юнита свой запрос — строка «скопирован» от прежнего не остаётся */}
+            <CopyButton
+              key={prompt}
               size="small"
-              onClick={async () => {
-                try {
-                  await navigator.clipboard.writeText(prompt)
-                  setCopy({ text: prompt, copied: true })
-                } catch {
-                  setCopy({ text: prompt, copied: false })
-                }
-              }}
+              text={prompt}
+              copied="Запрос скопирован"
+              source={promptRef}
             >
               Скопировать запрос
-            </Button>
-            {copy?.text === prompt && (
-              <span role="status">
-                {copy.copied ? 'Запрос скопирован.' : 'Выделите и скопируйте текст запроса.'}
-              </span>
-            )}
+            </CopyButton>
           </>
         ) : (
           <p>Добавьте юнит, чтобы подготовить запрос.</p>

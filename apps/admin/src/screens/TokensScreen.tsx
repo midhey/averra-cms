@@ -31,6 +31,7 @@ import { InlineAlert } from '../ui/InlineAlert'
 import { PageHeader } from '../ui/PageHeader'
 import { FormActions, formClassName, mutedClassName, Screen, Section } from '../ui/Screen'
 import { StatusPill, type StatusTone } from '../ui/StatusPill'
+import { useCopy } from '../ui/use-copy'
 import { usePageTitle } from '../ui/use-page-title'
 import styles from './TokensScreen.module.scss'
 
@@ -388,7 +389,7 @@ function IssuedDialog({ token, onClose }: { token: Issued; onClose: () => void }
   const tokenRef = useRef<HTMLInputElement>(null)
   const fragmentRef = useRef<HTMLTextAreaElement>(null)
   const copyTokenRef = useRef<HTMLButtonElement>(null)
-  const [copied, setCopied] = useState<{ target: CopyTarget; ok: boolean }>()
+  const copier = useCopy()
   // Хоть что-то скопировано: тогда Esc закрывает окно. Пока нет — токен можно потерять одним
   // нажатием, поэтому Esc окно не закрывает, а закрывают кнопки окна. Esc отменяется в Dialog на
   // keydown; запрос на закрытие не от клавиши (кнопка «Назад») Dialog тоже отклоняет, а если
@@ -404,27 +405,15 @@ function IssuedDialog({ token, onClose }: { token: Issued; onClose: () => void }
   }, [escapeAttempts])
 
   async function copy(target: CopyTarget) {
-    const text = target === 'token' ? token.token : fragment
-    try {
-      await navigator.clipboard.writeText(text)
-      setCopied({ target, ok: true })
+    const copied = await copier.copy(target === 'token' ? token.token : fragment, {
+      copied: target === 'token' ? 'Токен скопирован' : 'Фрагмент .mcp.json скопирован',
+      // Отказ браузера (не https): текст выделяется в поле — его копируют сочетанием клавиш
+      source: target === 'token' ? tokenRef.current : fragmentRef.current,
+    })
+    if (copied) {
       setCopiedAny(true)
       setEscapeAttempts(0)
-    } catch {
-      const field = target === 'token' ? tokenRef.current : fragmentRef.current
-      field?.focus()
-      field?.select()
-      setCopied({ target, ok: false })
     }
-  }
-
-  const copiedText = copied && {
-    ok: copied.ok,
-    text: copied.ok
-      ? copied.target === 'token'
-        ? 'Токен скопирован'
-        : 'Фрагмент .mcp.json скопирован'
-      : 'Браузер не дал скопировать: текст выделен, нажмите Ctrl+C (на Mac — ⌘C)',
   }
 
   return (
@@ -486,9 +475,9 @@ function IssuedDialog({ token, onClose }: { token: Issued; onClose: () => void }
           <Button onClick={() => void copy('fragment')}>Скопировать фрагмент .mcp.json</Button>
         </FormActions>
         <div ref={statusRef} role="status" className={styles.copyStatus}>
-          {copiedText && (
-            <InlineAlert tone={copiedText.ok ? 'success' : 'warning'}>
-              {copiedText.text}
+          {copier.state && (
+            <InlineAlert tone={copier.state.ok ? 'success' : 'warning'}>
+              {copier.state.text}
             </InlineAlert>
           )}
           {/* После неудачного копирования Esc тоже не закрывает окно: подсказка рядом со статусом */}

@@ -1,9 +1,10 @@
 import { formatLearnPrice, type LearnProductInput, learnSaleTerms, learnTerm } from '@averra/schema'
 import { useQuery } from '@tanstack/react-query'
-import { type FormEvent, Fragment, useState } from 'react'
+import { type FormEvent, Fragment, useRef, useState } from 'react'
 import { Button } from '../ui/Button'
 import { Card } from '../ui/Card'
 import { useConfirm } from '../ui/Confirm'
+import { CopyButton } from '../ui/CopyButton'
 import { type Column, DataTable } from '../ui/DataTable'
 import { Disclosure } from '../ui/Disclosure'
 import { EmptyState } from '../ui/EmptyState'
@@ -163,7 +164,7 @@ const targetLabel = ({ course, module, unit, moduleId, unitId }: ProductRow) =>
 /** Настройки провайдера оплаты и путь к оферте. Экспорт — для теста */
 export function ProviderSettings({ siteId, data }: { siteId: string; data: SalesSettings }) {
   const [path, setPath] = useState(data.offerPath ?? '')
-  const [copy, setCopy] = useState('')
+  const addressRef = useRef<HTMLElement>(null)
   const save = useLearnWrite(siteId)
   const offerUnchanged = !data.enabled || path.trim() === (data.offerPath ?? '')
   return (
@@ -188,21 +189,15 @@ export function ProviderSettings({ siteId, data }: { siteId: string; data: Sales
         <dd>
           {data.notificationUrl ? (
             <>
-              <code>{data.notificationUrl}</code>{' '}
-              <Button
+              <code ref={addressRef}>{data.notificationUrl}</code>{' '}
+              <CopyButton
                 size="small"
-                onClick={async () => {
-                  try {
-                    await navigator.clipboard.writeText(data.notificationUrl ?? '')
-                    setCopy('Адрес скопирован')
-                  } catch {
-                    setCopy('Не удалось скопировать адрес. Его можно выделить вручную.')
-                  }
-                }}
+                text={data.notificationUrl}
+                copied="Адрес скопирован"
+                source={addressRef}
               >
                 Скопировать
-              </Button>
-              {copy && <p role="status">{copy}</p>}
+              </CopyButton>
             </>
           ) : (
             'Настройте домен кабинета'

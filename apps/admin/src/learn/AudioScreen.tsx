@@ -9,6 +9,7 @@ import { useRef, useState } from 'react'
 import { formatDateTime } from '../pages-format'
 import { Button } from '../ui/Button'
 import { useConfirm } from '../ui/Confirm'
+import { CopyButton } from '../ui/CopyButton'
 import { Dialog } from '../ui/Dialog'
 import { Checkbox, Select, TextInput } from '../ui/Field'
 import { InlineAlert } from '../ui/InlineAlert'
@@ -263,7 +264,6 @@ function PairingDialog({ pairing, onClose }: { pairing: AudioPairing; onClose: (
 }
 
 export function AudioPairingCommands({ origin, code }: { origin: string; code: string }) {
-  const [copyMessage, setCopyMessage] = useState('')
   const commands = [
     {
       label: 'Шаг 1. Скачать файл',
@@ -284,26 +284,34 @@ export function AudioPairingCommands({ origin, code }: { origin: string; code: s
       <p className={mutedClassName}>
         Выполните обе команды в PowerShell на компьютере с Node.js 22 или новее.
       </p>
-      {commands.map(({ label, text, copy, copied }) => (
-        <div key={label} className={formClassName}>
-          <TextInput label={label} value={text} readOnly />
-          <FormActions>
-            <Button
-              onClick={async () => {
-                try {
-                  await navigator.clipboard.writeText(text)
-                  setCopyMessage(copied)
-                } catch {
-                  setCopyMessage('Выделите команду в поле и скопируйте её вручную')
-                }
-              }}
-            >
-              {copy}
-            </Button>
-          </FormActions>
-        </div>
+      {commands.map((command) => (
+        <PairingCommand key={command.label} {...command} />
       ))}
-      <div role="status">{copyMessage}</div>
+    </div>
+  )
+}
+
+/** Команда в поле и «Скопировать»: при отказе браузера команда выделяется в поле */
+function PairingCommand({
+  label,
+  text,
+  copy,
+  copied,
+}: {
+  label: string
+  text: string
+  copy: string
+  copied: string
+}) {
+  const field = useRef<HTMLInputElement>(null)
+  return (
+    <div className={formClassName}>
+      <TextInput ref={field} label={label} value={text} readOnly />
+      <FormActions>
+        <CopyButton text={text} copied={copied} source={field}>
+          {copy}
+        </CopyButton>
+      </FormActions>
     </div>
   )
 }
