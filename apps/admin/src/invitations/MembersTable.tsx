@@ -180,7 +180,8 @@ export function MembersTable({ siteId, access }: { siteId: string; access: SiteA
               size="small"
               variant="danger"
               aria-label={`Отключить доступ: ${member.name}`}
-              disabled={disable.isPending}
+              loading={disable.isPending && disable.variables?.id === member.id}
+              aria-disabled={disable.isPending || undefined}
               onClick={() => void askDisable(member)}
             >
               Отключить

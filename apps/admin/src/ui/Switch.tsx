@@ -9,6 +9,11 @@ type SwitchProps = Omit<ComponentPropsWithRef<'input'>, 'id' | 'type' | 'role'> 
   hint?: ReactNode
   error?: string | undefined
   variant?: SwitchStyle
+  /**
+   * Идёт запрос после переключения: переключатель остаётся в фокусе (не disabled — иначе фокус
+   * упал бы на body), но второе нажатие не срабатывает, диктор слышит «занято» (`aria-busy`)
+   */
+  busy?: boolean | undefined
 }
 
 /** Нативный input сохраняет поведение формы и клавиатуры при любой внешности. */
@@ -17,7 +22,10 @@ export function Switch({
   hint,
   error,
   variant = SWITCH_STYLE,
+  busy = false,
   className,
+  onClick,
+  onChange,
   'aria-describedby': ownDescribedBy,
   ...rest
 }: SwitchProps) {
@@ -37,6 +45,20 @@ export function Switch({
           className={styles.input}
           aria-describedby={describedBy || undefined}
           aria-invalid={error ? true : rest['aria-invalid']}
+          aria-busy={busy || undefined}
+          aria-disabled={busy || rest['aria-disabled'] || undefined}
+          onClick={(event) => {
+            // preventDefault у флажка возвращает его положение. onChange React шлёт из того же
+            // клика независимо от этого, поэтому его тоже гасим ниже
+            if (busy) {
+              event.preventDefault()
+              return
+            }
+            onClick?.(event)
+          }}
+          onChange={(event) => {
+            if (!busy) onChange?.(event)
+          }}
         />
         <span className={styles.track} aria-hidden="true">
           <span className={styles.thumb}>

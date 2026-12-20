@@ -272,6 +272,8 @@ function ProductEditor({
   const [visible, setVisible] = useState(product?.visible ?? true)
   const [priceError, setPriceError] = useState<string>()
   const write = useLearnWrite(siteId)
+  // Запись одна на сохранение и снятие с продажи: спиннер — у той кнопки, которую нажали
+  const [pressed, setPressed] = useState<'save' | 'archive'>('save')
   const confirm = useConfirm()
   const course = catalog.find(({ id }) => id === courseId)
   const endpoint = salesApi.products
@@ -293,6 +295,7 @@ function ProductEditor({
       moduleId: scope === 'module' ? target : null,
       unitId: scope === 'unit' ? target : null,
     }
+    setPressed('save')
     write.mutate(
       () =>
         product
@@ -311,6 +314,7 @@ function ProductEditor({
         confirmLabel: 'Снять с продажи',
       })
     ) {
+      setPressed('archive')
       write.mutate(
         () => endpoint[':productId'].$delete({ param: { siteId, productId: product.id } }),
         { onSuccess: close },
@@ -410,14 +414,24 @@ function ProductEditor({
         />
         <LearnWriteError error={write.error} />
         <FormActions>
-          <Button type="submit" variant="primary" loading={write.isPending}>
+          <Button
+            type="submit"
+            variant="primary"
+            loading={write.isPending && pressed === 'save'}
+            aria-disabled={write.isPending || undefined}
+          >
             Сохранить товар
           </Button>
-          <Button onClick={close} disabled={write.isPending}>
+          <Button onClick={close} aria-disabled={write.isPending || undefined}>
             Закрыть
           </Button>
           {product && (
-            <Button variant="danger" onClick={() => void archive()} disabled={write.isPending}>
+            <Button
+              variant="danger"
+              onClick={() => void archive()}
+              loading={write.isPending && pressed === 'archive'}
+              aria-disabled={write.isPending || undefined}
+            >
               Снять с продажи
             </Button>
           )}

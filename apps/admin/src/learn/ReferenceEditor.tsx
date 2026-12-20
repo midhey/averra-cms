@@ -69,7 +69,10 @@ export function ReferenceEditor({
   // Версия черновика, от которого пошли правки. Черновик в кеше могут обновить (фокус окна), а
   // правки — нет: сохранение сверяет ту версию, которую видел человек, и чужое не затрёт (409)
   const [editVersion, setEditVersion] = useState<string>()
+  // Пока идёт запись, правки не принимаются: поля не выключаем (поле с фокусом выключилось бы, и
+  // фокус упал бы на body), а гасим изменение здесь — иначе ответ сохранения стёр бы набранное
   const edit = (next: ReferenceDraft) => {
+    if (write.isPending) return
     if (edits === undefined) setEditVersion(version)
     setEdits(next)
     setFreshNotice(undefined)
@@ -204,12 +207,12 @@ export function ReferenceEditor({
           value={content.title}
           maxChars={LearnReferenceContent.shape.title.maxLength ?? undefined}
           error={errors.title}
-          disabled={write.isPending}
+          aria-busy={write.isPending || undefined}
           onChange={(event) => edit({ ...content, title: event.target.value })}
         />
         <LearnStatus published={row?.published ?? false} changed={row?.changed ?? false} />
       </header>
-      <fieldset className={styles.content} disabled={write.isPending}>
+      <fieldset className={styles.content} aria-busy={write.isPending || undefined}>
         <legend className="visually-hidden">Содержание статьи</legend>
         <ReferenceArticleFields value={content} errors={errors} onChange={edit} />
       </fieldset>
@@ -274,13 +277,9 @@ export function ReferenceEditor({
             </InlineAlert>
           )}
         </div>
-        {/* Поля выключаются на время запроса, но не во время «Снять с публикации»: fieldset
-            выключил бы и нажатую кнопку, и фокус упал бы на body */}
-        <fieldset
-          className={styles.metadata}
-          disabled={write.isPending && pressed !== 'unpublish'}
-          aria-busy={pressed === 'unpublish' || undefined}
-        >
+        {/* На время запроса — aria-busy, а не disabled: fieldset выключил бы и поле с фокусом,
+            и нажатую «Снять с публикации», и фокус упал бы на body. Правки гасит edit */}
+        <fieldset className={styles.metadata} aria-busy={write.isPending || undefined}>
           <legend className="visually-hidden">Настройки статьи</legend>
           {row && (row.publicUrl || (canPublish && row.published)) && (
             <div className={styles.publicActions}>
@@ -289,6 +288,7 @@ export function ReferenceEditor({
                   variant="quiet"
                   size="small"
                   loading={pressed === 'unpublish'}
+                  aria-disabled={write.isPending || undefined}
                   onClick={() => setPublished(false)}
                 >
                   Снять с публикации
@@ -304,7 +304,9 @@ export function ReferenceEditor({
             error={errors.key}
             hint="Ключ входит в адрес статьи и связывает её с уроком."
             mono
-            onChange={(event) => setKey(event.target.value)}
+            onChange={(event) => {
+              if (!write.isPending) setKey(event.target.value)
+            }}
           />
           <TextInput
             label="Уровень"

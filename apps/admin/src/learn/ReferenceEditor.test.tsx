@@ -156,3 +156,43 @@ it('после 409 «Загрузить свежую версию» заменя
   )
   expect(screen.getByText('Загружена свежая версия черновика.')).toBeTruthy()
 })
+
+it('во время сохранения поле названия не выключается и не теряет фокус, правки не принимаются', async () => {
+  let release: () => void = () => {}
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (_input: string | URL, init?: RequestInit) => {
+      if (init?.method === 'PUT') {
+        await new Promise<void>((resolve) => {
+          release = resolve
+        })
+        return Response.json({ ok: true })
+      }
+      return Response.json({
+        key: 'to-be',
+        published: null,
+        draft: article('Диафрагма'),
+        version: 'v1',
+      })
+    }),
+  )
+  await renderWithRouter(<ArticleHarness />)
+  const title = (await screen.findByRole('textbox', {
+    name: 'Название статьи',
+  })) as HTMLInputElement
+  title.focus()
+  fireEvent.change(title, { target: { value: 'Моя правка' } })
+  const form = title.closest('form')
+  if (!form) throw new Error('нет формы')
+  // Enter из поля: форма отправляется, фокус остаётся в поле
+  fireEvent.submit(form)
+
+  await waitFor(() => expect(title.getAttribute('aria-busy')).toBe('true'))
+  expect(title.disabled).toBe(false)
+  expect(document.activeElement).toBe(title)
+  fireEvent.change(title, { target: { value: 'Набрано во время записи' } })
+  expect(title.value).toBe('Моя правка')
+
+  release()
+  await waitFor(() => expect(title.hasAttribute('aria-busy')).toBe(false))
+})

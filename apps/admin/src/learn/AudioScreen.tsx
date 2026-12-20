@@ -227,7 +227,8 @@ function AudioComputers({ siteId }: { siteId: string }) {
               <Button
                 variant="danger"
                 size="small"
-                disabled={revoke.isPending}
+                loading={revoke.isPending && revoke.variables?.id === computer.id}
+                aria-disabled={revoke.isPending || undefined}
                 aria-label={`Отозвать доступ «${computer.name}»`}
                 onClick={() => void disconnect(computer)}
               >

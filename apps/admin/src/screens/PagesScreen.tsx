@@ -87,7 +87,8 @@ function SitePages({ siteId }: { siteId: string }) {
         size="small"
         icon="trash"
         aria-label={`Удалить страницу «${page.title}»`}
-        disabled={remove.isPending}
+        loading={remove.isPending && remove.variables?.slug === page.slug}
+        aria-disabled={remove.isPending || undefined}
         onClick={() => confirmRemove(page)}
       >
         Удалить

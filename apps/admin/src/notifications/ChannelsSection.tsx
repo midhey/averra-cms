@@ -85,7 +85,7 @@ function ChannelToggle({ channel }: { channel: Channel }) {
       <Switch
         name={`${channel.kind}-enabled`}
         checked={toggle.isPending ? toggle.variables : channel.enabled}
-        disabled={toggle.isPending}
+        busy={toggle.isPending}
         onChange={(event) => toggle.mutate(event.target.checked)}
         label={channelToggleLabels[channel.kind] ?? `Отправлять уведомления: ${channel.title}`}
       />

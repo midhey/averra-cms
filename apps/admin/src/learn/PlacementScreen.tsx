@@ -68,7 +68,10 @@ export function PlacementScreen({ slug }: { slug: string }) {
   // за это время сохранил агент или коллега (409). Банка ещё нет — версия «пусто»: банк, который
   // появится за это время, тоже даст 409
   const [editVersion, setEditVersion] = useState<string>()
+  // Пока идёт запись, правки не принимаются. Редактор не выключаем (fieldset disabled выключил бы
+  // поле с фокусом, и фокус упал бы на body) — гасим здесь и в add/update/removeQuestion
   const edit = (next: Question[]) => {
+    if (write.isPending) return
     if (edits === undefined) setEditVersion(bank?.version)
     setEdits(next)
   }
@@ -128,6 +131,7 @@ export function PlacementScreen({ slug }: { slug: string }) {
   }
 
   function add() {
+    if (write.isPending) return
     const id = `question-${crypto.randomUUID()}`
     const next = { id, level: 'A1', skill: 'grammar', prompt: '', options: ['', '', ''], answer: 0 }
     edit([...questions, next])
@@ -138,7 +142,7 @@ export function PlacementScreen({ slug }: { slug: string }) {
   }
 
   function update(value: Record<string, unknown>) {
-    if (!question) return
+    if (!question || write.isPending) return
     const next: Question = { ...value, id: question.id }
     if (value.skill !== 'listening') delete next.audio
     // Правка темы или текста не должна переключать редактор, если вопрос вышел из фильтра.
@@ -153,7 +157,7 @@ export function PlacementScreen({ slug }: { slug: string }) {
    * прочитает из строки «Найдено N из M»
    */
   function removeQuestion() {
-    if (!question) return
+    if (!question || write.isPending) return
     const at = visible.findIndex((entry) => entry.question.id === question.id)
     const neighbour = visible[at + 1] ?? visible[at - 1]
     // id вопроса — любая строка из банка: ищем сравнением, а не селектором с подстановкой
@@ -268,7 +272,7 @@ export function PlacementScreen({ slug }: { slug: string }) {
         }
         actions={
           manage && (
-            <Button icon="plus" disabled={write.isPending} onClick={add}>
+            <Button icon="plus" aria-disabled={write.isPending || undefined} onClick={add}>
               Вопрос
             </Button>
           )
@@ -307,7 +311,7 @@ export function PlacementScreen({ slug }: { slug: string }) {
               Черновик банка сохранён.
             </InlineAlert>
           )}
-          <fieldset disabled={write.isPending} className={styles.editor}>
+          <fieldset aria-busy={write.isPending || undefined} className={styles.editor}>
             <legend className="visually-hidden">Редактор вопросов</legend>
             <section className={styles.inspector} aria-label="Вопросы">
               <div className={styles.questionHeading}>

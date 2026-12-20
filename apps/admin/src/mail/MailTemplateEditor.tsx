@@ -217,34 +217,66 @@ export function MailTemplateEditor({
       <fieldset className={styles.insertions}>
         <legend>Подстановки и блоки</legend>
         {template.vars.map(({ name, label }) => (
-          <Button key={name} disabled={!!pending} size="small" onClick={() => insert(name, false)}>
+          <Button
+            key={name}
+            aria-disabled={!!pending || undefined}
+            size="small"
+            onClick={() => insert(name, false)}
+          >
             Вставить {`{${name}}`} — {label}
           </Button>
         ))}
         {template.blocks.map(({ name, label, required }) => (
-          <Button key={name} disabled={!!pending} size="small" onClick={() => insert(name, true)}>
+          <Button
+            key={name}
+            aria-disabled={!!pending || undefined}
+            size="small"
+            onClick={() => insert(name, true)}
+          >
             Вставить {`{${name}}`} — {label}
             {required ? ' (обязательный)' : ''}
           </Button>
         ))}
       </fieldset>
+      {/* Нажатая — со спиннером, остальные — aria-disabled: обе остаются в фокусе, а не disabled */}
       <div className={styles.actions}>
-        <Button disabled={!!pending} onClick={() => void run('preview')}>
+        <Button
+          loading={pending === 'preview'}
+          aria-disabled={!!pending || undefined}
+          onClick={() => void run('preview')}
+        >
           Обновить предпросмотр
         </Button>
-        <Button disabled={!!pending} onClick={() => void run('draft')}>
+        <Button
+          loading={pending === 'draft'}
+          aria-disabled={!!pending || undefined}
+          onClick={() => void run('draft')}
+        >
           Сохранить черновик
         </Button>
-        <Button variant="primary" disabled={!!pending} onClick={() => void run('publish')}>
+        <Button
+          variant="primary"
+          loading={pending === 'publish'}
+          aria-disabled={!!pending || undefined}
+          onClick={() => void run('publish')}
+        >
           Опубликовать
         </Button>
         {state.draft && (
-          <Button disabled={!!pending} onClick={() => void run('discard')}>
+          <Button
+            loading={pending === 'discard'}
+            aria-disabled={!!pending || undefined}
+            onClick={() => void run('discard')}
+          >
             Отменить черновик
           </Button>
         )}
         {(state.published || state.draft) && (
-          <Button disabled={!!pending} onClick={() => void run('reset')}>
+          <Button
+            loading={pending === 'reset'}
+            aria-disabled={!!pending || undefined}
+            onClick={() => void run('reset')}
+          >
             Вернуть стандартный текст
           </Button>
         )}

@@ -8,7 +8,7 @@ import {
   learnAchievementMediaTypes,
 } from '@averra/schema'
 import { useMutation, useQuery, useQueryClient, useSuspenseQuery } from '@tanstack/react-query'
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { stableJson } from '../editor/draft-state'
 import { ApiRequestError } from '../errors'
 import { MediaPickField } from '../media/MediaPickField'
@@ -107,6 +107,7 @@ export function AchievementsScreen() {
     const key = `home.${field}`
     return homeIssues?.find(({ path }) => path === key || path.startsWith(`${key}.`))?.message
   }
+  const saveButton = useRef<HTMLButtonElement>(null)
   const tutorError = (field: keyof typeof tutor) =>
     issueAt(save.error, `tutor.${field}`) ??
     parsedTutor.error?.issues.find(({ path }) => path[0] === field)?.message
@@ -119,6 +120,9 @@ export function AchievementsScreen() {
         onSubmit={(event) => {
           event.preventDefault()
           if (changed && valid && !save.isPending) {
+            // Enter из поля: на время записи поля выключаются, и фокус с поля упал бы на body.
+            // Переводим его на «Сохранить» — она занята, но остаётся в фокусе и объявит итог
+            if (event.currentTarget.contains(document.activeElement)) saveButton.current?.focus()
             save.mutate({
               ...(iconsChanged && { achievementIcons: icons }),
               ...(achievementsChanged && { achievements: parsedAchievements.data }),
@@ -249,6 +253,7 @@ export function AchievementsScreen() {
             {/* aria-disabled, а не disabled: после сохранения правок нет, а нажатая кнопка должна
                 остаться в фокусе, чтобы диктор прочитал «Настройки сохранены» рядом с ней */}
             <Button
+              ref={saveButton}
               variant="primary"
               type="submit"
               aria-disabled={!changed || !valid ? true : undefined}
