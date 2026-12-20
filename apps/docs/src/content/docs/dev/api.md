@@ -227,7 +227,7 @@ no-store`, `Referrer-Policy: no-referrer`, публичный снимок та�
 
 | Запрос | Что делает |
 |---|---|
-| `GET /api/sites/:siteId/pages/:slug/revisions` | публикации, новые сверху, последние 100: `id`, `version`, `title`, `publishedAt`, `author` |
+| `GET /api/sites/:siteId/pages/:slug/revisions` | публикации, новые сверху, последние 100: `id`, `version`, `title`, `publishedAt`, `author` (`{ kind: 'user' \| 'token', name }` или `null`; токену API вместо имени человека — «Участник сайта») |
 | `GET /api/sites/:siteId/pages/:slug/revisions/:revisionId` | версия с `content` |
 | `POST /api/sites/:siteId/pages/:slug/revisions/:revisionId/restore` | вернуть версию в черновик; отвечает страницей. Не проходит нынешние схемы или в ней удалённая картинка — 409. Тело `{ updatedAt? }` (`PageRestore`) можно не присылать; с версией черновик, который сохранили после неё, не затирается — 409 `draft_changed` |
 
@@ -250,9 +250,10 @@ no-store`, `Referrer-Policy: no-referrer`, публичный снимок та�
 
 | Запрос | Что делает |
 |---|---|
-| `GET /api/sites/:siteId/members` | участники: владельцы, участники сайта и отключённые — `{ id, name, email, role, status: "active" \| "disabled", disabledAt, disabledRole, since, self }`; у отключённого `role: null`, а `disabledRole` — роль до отключения |
-| `PATCH /api/sites/:siteId/members/:userId` | сменить роль `{ role: "owner" \| "client" \| "editor" }`; себе — 409; отключённому — 409; последний владелец — 409 |
-| `POST /api/sites/:siteId/members/:userId/disable` | отключить: роль и доступ снимаются, все сессии удаляются, вход не пускает. Себя — 409, последнего владельца — 409 |
+| `GET /api/sites/:siteId/members` | участники: владельцы, участники сайта и отключённые — `{ id, name, email, role, status: "active" \| "disabled", disabledAt, disabledRole, since, activeTokens, leadRecipients, self }`; у отключённого `role: null`, а `disabledRole` — роль до отключения. `leadRecipients` — получатели уведомлений, которые ведут к человеку (чаты, которые он привязал, почта с его адресом): `{ id, channel, title, service }`, служебные — только владельцу |
+| `PATCH /api/sites/:siteId/members/:userId` | сменить роль `{ role: "owner" \| "client" \| "editor" }`; себе — 409; отключённому — 409; последний владелец — 409. Приглашения и коды, которые новая роль выдать не может, отзываются; владельцу, ставшему редактором, не уходят ждущие письма о заявках |
+| `POST /api/sites/:siteId/members/:userId/disable` | отключить: роль и доступ снимаются, все сессии удаляются, вход не пускает; его ждущие приглашения и коды (озвучка, привязка чата) отзываются. Себя — 409, последнего владельца — 409 |
+| `DELETE /api/sites/:siteId/members/:userId/recipients` | убрать получателей уведомлений, которые ведут к участнику (`leadRecipients`); служебных — только владелец. Владельцы получают письмо о смене получателей заявок. Ответ `{ removed, member }` |
 | `POST /api/sites/:siteId/members/:userId/restore` | вернуть доступ `{ role }`; доступ и так есть — 409; администратору сайта — только бывшему редактору (по `disabledRole`), иначе 403 |
 | `POST /api/sites/:siteId/members/:userId/transfer` | передать владение (только владелец): он — `owner`, вошедший — `client`, одной транзакцией. Уже владелец, себе, отключённому — 409 |
 
@@ -510,7 +511,7 @@ HTML и файлы для роботов ревалидируются по `ETag
 
 | Маршрут | Что |
 |---|---|
-| `GET /api/sites/:siteId/mail-templates` | Два шаблона сайта: описание, vars и blocks с подписями, defaultText, draft и published с авторами и временем, `version` — версия черновика |
+| `GET /api/sites/:siteId/mail-templates` | Два шаблона сайта: описание, vars и blocks с подписями, defaultText, draft и published с авторами и временем (токену API вместо имени человека — «Участник сайта»), `version` — версия черновика |
 | `PUT /api/sites/:siteId/mail-templates/:template/draft` | Сохранить черновик (`MailTemplateText`). `?version=` — версия из списка: другая — 409 `draft_changed`. Ответ — `{ ok, version }` |
 | `DELETE /api/sites/:siteId/mail-templates/:template/draft` | Отменить черновик |
 | `POST /api/sites/:siteId/mail-templates/:template/publish` | Опубликовать переданный текст и стереть черновик, только человек. С `?version=` черновик, который за это время сохранил токен, не стирается — 409 `draft_changed` |
@@ -534,7 +535,8 @@ HTML и файлы для роботов ревалидируются по `ETag
 
 Каждая публикация шапки с меню, подвала, темы или скрипта сохраняет снимок в `site_revisions`
 в той же транзакции. Последние 50 версий на сущность; список — новые сверху, без содержимого:
-`id`, `version`, `publishedAt`, `author` (имя пользователя или NULL), `current`.
+`id`, `version`, `publishedAt`, `author` (имя пользователя или NULL; токену API — «Участник
+сайта»), `current`.
 Снятая с публикации шапка или подвал не имеют текущей версии. История до обновления не создаётся.
 Возврат принимает `?version=` — версию черновика, на котором открыт экран: черновик, сохранённый за
 это время в другом месте, не затирается (409 `draft_changed`).
