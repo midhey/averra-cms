@@ -788,6 +788,35 @@ describe('Продажа доступа к материалам', () => {
     },
   )
 
+  it('не возвращает тестовый платёж с ключами боевого магазина и снимает зависший резерв', async () => {
+    await offer()
+    const student = await login()
+    const created = await createPayment(await product(), student.headers)
+    await settle(created.remote)
+    expect((await saved(created.id)).test).toBe(true)
+    // Ключи сменили на боевые: магазин сообщает, что он не тестовый
+    vi.spyOn(fake.provider, 'shopInfo').mockResolvedValue({ shopId: '654321', test: false })
+    const refunds = vi.spyOn(fake.provider, 'createRefund')
+    const response = await seller(`/payments/${created.id}/refund`, 'POST')
+    expect(response.status).toBe(409)
+    expect(await response.json()).toMatchObject({ error: { code: 'refund_test_shop' } })
+    expect(refunds).not.toHaveBeenCalled()
+    expect(await saved(created.id)).toMatchObject({ status: 'succeeded', refundStatus: null })
+
+    // Резерв, начатый до смены ключей и не дошедший до провайдера, снимается
+    await api.db
+      .update(learnPayments)
+      .set({
+        refundStatus: 'pending',
+        refundId: crypto.randomUUID(),
+        refundRequestedAt: new Date(),
+      })
+      .where(eq(learnPayments.id, created.id))
+    expect((await seller(`/payments/${created.id}/refund/check`, 'POST')).status).toBe(409)
+    expect(refunds).not.toHaveBeenCalled()
+    expect((await saved(created.id)).refundStatus).toBe('canceled')
+  })
+
   it('проверка возврата не создаёт новый, если провайдер отклонил прошлый', async () => {
     await offer()
     const student = await login()

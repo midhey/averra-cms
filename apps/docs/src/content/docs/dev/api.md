@@ -482,7 +482,7 @@ HTML и файлы для роботов ревалидируются по `ETag
 | `GET /api/sites/:siteId/learn/sales/payments/:paymentId` | Карточка платежа |
 | `POST /api/sites/:siteId/learn/sales/payments/:paymentId/check` | Сверка ожидающего платежа у провайдера, если уведомление не дошло: не чаще раза в 5 секунд. `409 payment_not_found` — провайдер не знает платёж, например после смены магазина |
 | `PUT /api/sites/:siteId/learn/sales/payments/:paymentId/receipt` | Отметка чека с необязательной ссылкой |
-| `POST /api/sites/:siteId/learn/sales/payments/:paymentId/refund` | Полный возврат или повторная проверка ранее запрошенного возврата |
+| `POST /api/sites/:siteId/learn/sales/payments/:paymentId/refund` | Полный возврат или повторная проверка ранее запрошенного возврата. `409 refund_test_shop` — тестовый платёж при ключах боевого магазина |
 | `POST /api/sites/:siteId/learn/sales/payments/:paymentId/refund/check` | Только проверка ранее запрошенного возврата. Новый возврат не создаётся, ответ — текущее состояние |
 
 Маршруты под `/sales` требуют `learn.sales`. Без ключей платёжного провайдера доступно только

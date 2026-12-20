@@ -46,6 +46,17 @@ export function learnAdminSalesRoutes(
           },
           409,
         )
+      if (result.kind === 'test_shop')
+        return c.json(
+          {
+            error: {
+              code: 'refund_test_shop',
+              message:
+                'Платёж создан в тестовом магазине, а сейчас подключён боевой: вернуть его с текущими ключами нельзя. Деньги по тестовому платежу не списывались',
+            },
+          },
+          409,
+        )
       if (result.kind === 'needs_confirmation')
         return c.json(
           {

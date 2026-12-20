@@ -132,6 +132,15 @@ export function learnPaymentsService(db: Db, provider: PaymentProvider, effects:
     }
   }
 
+  function shopInfo(siteId: string) {
+    const now = Date.now()
+    const cached = shops.get(siteId)
+    if (cached && cached.expires > now) return cached.info
+    const info = readShopInfo(siteId)
+    shops.set(siteId, { expires: now + 60_000, info })
+    return info
+  }
+
   /** Не чаще раза в pollDelayMs: соседние запросы ученика и админки не дёргают провайдера */
   async function claimCheck(payment: Payment, condition: SQL | undefined) {
     const now = new Date()
@@ -308,6 +317,22 @@ export function learnPaymentsService(db: Db, provider: PaymentProvider, effects:
     if (row.status === 'refunded') return { kind: 'ready', payment: row } as const
     if (mode === 'check' && row.refundStatus !== 'pending')
       return { kind: 'ready', payment: row } as const
+    // Тестовый платёж при ключах боевого магазина: боевой магазин его не знает, и запрос возврата
+    // завис бы в ожидании. Отказываем сразу и снимаем резерв, который не дошёл до провайдера
+    if (row.test === true && !row.providerRefundId && (await shopInfo(siteId)).test === false) {
+      if (row.refundStatus === 'pending')
+        await db
+          .update(learnPayments)
+          .set({ refundStatus: 'canceled' })
+          .where(
+            and(
+              saleIs(siteId, id),
+              eq(learnPayments.refundStatus, 'pending'),
+              isNull(learnPayments.providerRefundId),
+            ),
+          )
+      return { kind: 'test_shop' } as const
+    }
     const reserved = await db.transaction(async (tx) => {
       const payment = await lockPayment(tx, row)
       if (payment?.status === 'refunded') return { payment, settled: true }
@@ -385,14 +410,7 @@ export function learnPaymentsService(db: Db, provider: PaymentProvider, effects:
 
   return {
     provider,
-    shopInfo(siteId: string) {
-      const now = Date.now()
-      const cached = shops.get(siteId)
-      if (cached && cached.expires > now) return cached.info
-      const info = readShopInfo(siteId)
-      shops.set(siteId, { expires: now + 60_000, info })
-      return info
-    },
+    shopInfo,
     async checkout(input: {
       site: { id: string; settings: unknown }
       studentId: string
