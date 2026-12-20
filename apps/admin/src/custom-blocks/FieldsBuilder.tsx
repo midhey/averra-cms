@@ -5,11 +5,12 @@ import {
   type CustomFieldInput,
   type CustomFieldType,
 } from '@averra/schema'
-import { createContext, useContext, useRef, useState } from 'react'
+import { createContext, type RefObject, useContext, useRef, useState } from 'react'
 import type { FieldErrors } from '../forms/field-errors'
 import { Button, IconButton } from '../ui/Button'
 import { useConfirm } from '../ui/Confirm'
 import { Select, TextInput } from '../ui/Field'
+import { focusAfterRemoval, neighbourTargets } from '../ui/focus-after-removal'
 import { Switch } from '../ui/Switch'
 import { moveItem } from '../ui/sortable'
 import { useMoveButtons } from '../ui/use-move-buttons'
@@ -91,6 +92,8 @@ export function FieldsBuilder({
   const atLevel = fields.length >= CUSTOM_BLOCK_LIMITS.fieldsPerLevel
   const full = atLevel || all >= CUSTOM_BLOCK_LIMITS.fields
   const keys = useFieldKeys(fields.length)
+  // Куда уйти фокусу, когда удалили последнее поле уровня: на «Добавить поле»
+  const addButton = useRef<HTMLButtonElement>(null)
   const update = (index: number, field: Field) => onChange(fields.with(index, field))
   const move = (from: number, to: number) => {
     keys.move(from, to)
@@ -116,6 +119,7 @@ export function FieldsBuilder({
               total={all}
               errors={errors}
               disabled={disabled}
+              fallbackFocus={addButton}
               onChange={(next) => update(index, next)}
               onMove={move}
               onRemove={() => remove(index)}
@@ -125,6 +129,7 @@ export function FieldsBuilder({
       )}
       {!disabled && (
         <Button
+          ref={addButton}
           size="small"
           icon="plus"
           aria-disabled={full ? true : undefined}
@@ -163,6 +168,8 @@ type CardProps = {
   total: number
   errors: FieldErrors
   disabled: boolean | undefined
+  /** «Добавить поле» своего уровня: фокус после удаления, если соседних полей нет */
+  fallbackFocus: RefObject<HTMLButtonElement | null>
   onChange: (field: Field) => void
   onMove: (from: number, to: number) => void
   onRemove: () => void
@@ -177,6 +184,7 @@ function FieldCard({
   total,
   errors,
   disabled,
+  fallbackFocus,
   onChange,
   onMove,
   onRemove,
@@ -222,14 +230,24 @@ function FieldCard({
               label={`Удалить поле «${name}»`}
               icon="trash"
               size="small"
-              onClick={async () => {
+              data-remove-field=""
+              onClick={async (event) => {
+                // Кнопка уйдёт вместе с карточкой, и окну вернуть фокус будет некуда: цели —
+                // соседнее поле, иначе «Добавить поле». Собираем до await: после него React
+                // обнуляет currentTarget
+                const targets = [
+                  ...neighbourTargets(event.currentTarget.closest('li'), '[data-remove-field]'),
+                  () => fallbackFocus.current,
+                ]
                 const yes = await confirm({
                   title: `Удалить поле «${name}»?`,
                   description: 'Его значения в блоках на страницах пропадут после публикации.',
                   confirmLabel: 'Удалить поле',
                   cancelLabel: 'Оставить',
                 })
-                if (yes) onRemove()
+                if (!yes) return
+                onRemove()
+                focusAfterRemoval(targets)
               }}
             />
           </span>
@@ -447,9 +465,18 @@ function SelectOptions({ record, set, error }: Omit<SettingsProps, 'field'>) {
               label={`Удалить вариант ${index + 1}`}
               icon="trash"
               size="small"
+              data-remove-option=""
               aria-disabled={options.length <= 2 ? true : undefined}
-              onClick={() => {
-                if (options.length > 2) set('options', options.toSpliced(index, 1))
+              onClick={(event) => {
+                if (options.length <= 2) return
+                // Строки — по номеру (key={index}): уходит последняя строка, а не нажатая. Фокус —
+                // на «Удалить» той же позиции, а если удалили последний вариант — предыдущего
+                const list = event.currentTarget.closest('ol')
+                const at = Math.min(index, options.length - 2)
+                set('options', options.toSpliced(index, 1))
+                focusAfterRemoval([
+                  () => list?.querySelectorAll<HTMLElement>('[data-remove-option]')[at],
+                ])
               }}
             />
           </li>
