@@ -21,7 +21,7 @@ import styles from './learn.module.scss'
 import { achievementDefinitions, courseHasVocabulary, unlockAchievements } from './progress'
 import type { LearnRouter } from './router'
 import { studentStore, useStudent } from './student-store'
-import { LearnProfile, useLearnSync } from './sync'
+import { LearnProfile, unsavedNote, useLearnSync } from './sync'
 import { CabinetUpdate } from './View'
 
 /** Контакты в подвале — значками: звонок, почта, соцсети. Номер и адрес слышит диктор */
@@ -72,7 +72,7 @@ export function LearnLayout() {
   const { data, error } = useQuery(learnQueries.theme)
   const theme = data?.theme
   const contacts = data?.contacts
-  const { state, volatile, studentId, pending, importPrompt } = useStudent()
+  const { state, volatile, studentId, pending, unsaved, importPrompt } = useStudent()
   // Итог выбора в плашке переноса: плашка уходит вместе с нажатой кнопкой — фокус на заголовок
   // экрана, а что сделано, диктор прочтёт из области статуса
   const [importNote, setImportNote] = useState<string>()
@@ -83,7 +83,9 @@ export function LearnLayout() {
     )
     window.setTimeout(() => focusScreenHeading(document.getElementById('learn-content')), 0)
   }
-  const { profile, unavailable, incompatible } = useLearnSync(Boolean(data?.account || studentId))
+  const { profile, unavailable, incompatible, serverError } = useLearnSync(
+    Boolean(data?.account || studentId),
+  )
   const profileLoading = Boolean(
     studentId && profile?.id !== studentId && !unavailable && navigator.onLine,
   )
@@ -168,9 +170,23 @@ export function LearnLayout() {
         <div role="status">
           {studentId && pending > 0 && (
             <InlineAlert tone={unavailable ? 'warning' : 'info'}>
-              {unavailable
-                ? 'Синхронизация пока недоступна. Изменения сохранены в браузере.'
-                : 'Есть изменения для синхронизации.'}
+              {serverError
+                ? 'Сервер пока не принимает изменения. Они сохранены в браузере и уйдут позже.'
+                : unavailable
+                  ? 'Синхронизация пока недоступна. Изменения сохранены в браузере.'
+                  : 'Есть изменения для синхронизации.'}
+            </InlineAlert>
+          )}
+        </div>
+        <div role="status">
+          {studentId && unsaved > 0 && (
+            <InlineAlert
+              tone="warning"
+              action={
+                <Button onClick={() => studentStore.dismissUnsaved(studentId)}>Понятно</Button>
+              }
+            >
+              {unsavedNote(unsaved)}
             </InlineAlert>
           )}
         </div>

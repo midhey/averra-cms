@@ -185,17 +185,20 @@ export function splitBatch(batch: LearnSyncBatch): LearnSyncBatch[] | undefined 
     achievements,
   }
   const batches = packBatches(parts, stats, learnBatchBytes - batchReserveBytes)
-  const records = (items: LearnSyncBatch[]) =>
-    items.reduce(
-      (sum, item) =>
-        sum +
-        (item.lessons?.length ?? 0) +
-        (item.courses?.length ?? 0) +
-        (item.vocab?.length ?? 0) +
-        (item.attempts?.length ?? 0) +
-        (item.stats?.activity?.length ?? 0) +
-        (item.stats?.achievements?.length ?? 0),
-      0,
-    )
-  return batches.length < 2 && records(batches) === records([batch]) ? undefined : batches
+  return batches.length < 2 && batchRecords(batches) === batchRecords([batch]) ? undefined : batches
+}
+
+/** Записей в пакетах: уроки, курсы, карточки, ответы, дни активности и достижения */
+export function batchRecords(items: LearnSyncBatch[]) {
+  return items.reduce(
+    (sum, item) =>
+      sum +
+      (item.lessons?.length ?? 0) +
+      (item.courses?.length ?? 0) +
+      (item.vocab?.length ?? 0) +
+      (item.attempts?.length ?? 0) +
+      (item.stats?.activity?.length ?? 0) +
+      (item.stats?.achievements?.length ?? 0),
+    0,
+  )
 }

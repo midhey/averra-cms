@@ -32,6 +32,8 @@ import { audioWordId, readWordAudio } from './vocab-audio'
 
 const wordsForms = ['слово', 'слова', 'слов'] as const
 const PAGE_SIZE = 10
+/** Слово и перевод по 1500 символов с примером и счётчиками укладываются в предел карточки */
+const wordMaxLength = 1500
 
 type Filter = 'all' | 'due' | Stage
 type WordEntry = [string, SrsCard]
@@ -418,8 +420,10 @@ function AddWord() {
         <h2 id="learn-add-word" className={mobile ? 'visually-hidden' : undefined}>
           + своё слово
         </h2>
-        <FloatingInput label="Слово или фраза" name="word" required />
-        <FloatingInput label="Перевод" name="translation" required />
+        {/* Предел карточки на сервере — 4000 символов JSON со словом, переводом и счётчиками:
+            длиннее он молча пропустил бы слово. Поэтому поле не даёт ввести больше */}
+        <FloatingInput label="Слово или фраза" name="word" required maxLength={wordMaxLength} />
+        <FloatingInput label="Перевод" name="translation" required maxLength={wordMaxLength} />
         <Button type="submit" size="large" className={styles.addAction}>
           Добавить
         </Button>

@@ -8,7 +8,13 @@ import {
 } from '@averra/schema'
 import { z } from 'zod'
 import type { StudentState } from './state-schema'
-import { anonymousBatches, emptySnapshot, hasProgress, learnBatches } from './sync-batches'
+import {
+  anonymousBatches,
+  batchRecords,
+  emptySnapshot,
+  hasProgress,
+  learnBatches,
+} from './sync-batches'
 
 type LocalStorage = Pick<Storage, 'getItem' | 'setItem' | 'removeItem' | 'key' | 'length'>
 type AnonymousStore = {
@@ -16,7 +22,10 @@ type AnonymousStore = {
   update(change: (state: StudentState) => StudentState): void
 }
 const QueueEntry = z.array(LearnSyncBatch)
+const Unsaved = z.int().nonnegative()
 const localSession = 'averra-learn:session'
+/** Отклонённых сервером пакетов храним не больше стольких — для разбора, а не для повтора */
+const rejectedLimit = 20
 export const accountPrefix = 'averra-learn:account:'
 export const isAccountKey = (key: string | null) =>
   key === null || key === localSession || key.startsWith(accountPrefix)
@@ -28,6 +37,9 @@ export function createAccountStore(storage: () => LocalStorage, anonymous: Anony
   const remoteKey = (id: string) => `${sessionKey(id)}state`
   const queuePrefix = (id: string) => `${sessionKey(id)}queue:`
   const migrationKey = (id: string) => `${queuePrefix(id)}anonymous`
+  // Вне префикса очереди: эти ключи не отправляются и не считаются в pending
+  const unsavedKey = (id: string) => `${sessionKey(id)}unsaved`
+  const rejectedKey = (id: string) => `${sessionKey(id)}rejected`
   let lastStamp = 0
   const now = () => {
     lastStamp = Math.max(lastStamp + 1, Date.now())
@@ -125,6 +137,8 @@ export function createAccountStore(storage: () => LocalStorage, anonymous: Anony
       studentId: id,
       hasSnapshot: remote !== undefined,
       pending: pending.length,
+      /** Сколько записей сервер не сохранил: ученику об этом коротко сообщает кабинет */
+      unsaved: id ? (read(unsavedKey(id), Unsaved) ?? 0) : 0,
       importPrompt: Boolean(
         id &&
           remote &&
@@ -161,6 +175,20 @@ export function createAccountStore(storage: () => LocalStorage, anonymous: Anony
     refresh()
   }
 
+  function addUnsaved(id: string, records: number) {
+    if (records > 0)
+      put(unsavedKey(id), JSON.stringify((read(unsavedKey(id), Unsaved) ?? 0) + records))
+  }
+
+  /** Убирает пакет из очереди; отметку переноса гостевого прогресса оставляет пустым списком */
+  function dequeue(id: string, key: string, batch: LearnSyncBatch) {
+    const entry = read(key, QueueEntry) ?? []
+    if (!entry.some((item) => item.id === batch.id)) return false
+    const remaining = entry.filter((item) => item.id !== batch.id)
+    put(key, remaining.length || key === migrationKey(id) ? JSON.stringify(remaining) : null)
+    return true
+  }
+
   return {
     getSnapshot: () => snapshot,
     subscribe(listener: () => void) {
@@ -185,13 +213,41 @@ export function createAccountStore(storage: () => LocalStorage, anonymous: Anony
       if (!hasProgress(remote.state)) migrate(true)
       refresh()
     },
-    acknowledge(id: string, key: string, batch: LearnSyncBatch) {
+    /** skipped — сколько записей пакета сервер пропустил: их сверит полный снимок */
+    acknowledge(id: string, key: string, batch: LearnSyncBatch, skipped = 0) {
       if (get(localSession) !== id) return
       const entry = read(key, QueueEntry) ?? []
       if (!entry.some((item) => item.id === batch.id)) return
       writeRemote(id, applyLearnBatch(readRemote(id) ?? emptySnapshot(), batch))
-      const remaining = entry.filter((item) => item.id !== batch.id)
-      put(key, remaining.length || key === migrationKey(id) ? JSON.stringify(remaining) : null)
+      dequeue(id, key, batch)
+      addUnsaved(id, skipped)
+      refresh()
+    },
+    /**
+     * Сервер отклоняет пакет устойчиво: убираем его из очереди, чтобы остальной прогресс уходил,
+     * и считаем его записи несохранёнными. Сам пакет храним рядом — для разбора
+     */
+    reject(id: string, key: string, batch: LearnSyncBatch) {
+      if (get(localSession) !== id || !dequeue(id, key, batch)) return
+      const rejected = read(rejectedKey(id), QueueEntry) ?? []
+      put(rejectedKey(id), JSON.stringify([...rejected, batch].slice(-rejectedLimit)))
+      // Пакет только с опытом или целью — тоже потеря, хоть записей в нём и нет
+      addUnsaved(id, Math.max(1, batchRecords([batch])))
+      refresh()
+    },
+    /**
+     * Переносит пакет в конец очереди. Пакеты — приращения, которые сервер сводит независимо от
+     * порядка (максимум балла, сумма опыта, последняя правка карточки), поэтому сбойный пакет не
+     * должен держать остальные
+     */
+    defer(id: string, key: string, batch: LearnSyncBatch) {
+      if (get(localSession) !== id || !dequeue(id, key, batch)) return
+      // «~» сортируется после цифр меток и после ключа переноса гостя: пакет встаёт в самый конец
+      put(`${queuePrefix(id)}~${now()}:${batch.id}`, JSON.stringify([batch]))
+      refresh()
+    },
+    dismissUnsaved(id: string) {
+      put(unsavedKey(id), null)
       refresh()
     },
     // Слишком большой пакет заменяем частями на его месте в очереди, порядок сохраняется.
