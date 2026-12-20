@@ -86,7 +86,7 @@ export const referenceClientScript = String.raw`
 
   function articleNavigation(layout) {
     const article = layout.querySelector('article')
-    const header = document.querySelector('.site-header.sticky')
+    const header = document.querySelector('.site-header[data-sticky]')
     const sections = Array.from(article.querySelectorAll(':scope > section[id]'))
     const links = layout.querySelectorAll('[data-reference-outline] a')
     const meters = layout.querySelectorAll('[data-reading-meter]')

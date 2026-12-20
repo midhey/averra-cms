@@ -28,7 +28,9 @@ describe('CSS серверного справочника', () => {
     expect(css).toMatch(
       /\.ref-button\[data-size=small\]\{[^}]*min-height:var\(--size-control-small\)/u,
     )
-    expect(css).toMatch(/\.ref-button:is\(:disabled, ?\[aria-disabled=true\]\)\{[^}]*cursor:not-allowed/u)
+    expect(css).toMatch(
+      /\.ref-button:is\(:disabled, ?\[aria-disabled=true\]\)\{[^}]*cursor:not-allowed/u,
+    )
     // Свёртка панели — размер small мастера, а не уменьшение кнопки снаружи
     expect(css).not.toMatch(/\.pane-toggle\{[^}]*padding-inline/u)
   })

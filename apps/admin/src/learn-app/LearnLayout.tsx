@@ -44,16 +44,14 @@ function ContactIcons({ contacts }: { contacts: NonNullable<LearnCabinetTheme['c
         label === 'Telegram' ? (
           <Icon name="send" size={20} />
         ) : (
-          <span className={styles.socialShort} aria-hidden="true">
-            {short ?? label.slice(0, 2)}
-          </span>
+          <span aria-hidden="true">{short ?? label.slice(0, 2)}</span>
         ),
     })),
   ].filter((link) => typeof link === 'object')
   if (links.length === 0) return null
   return (
     // biome-ignore lint/a11y/noRedundantRoles: Safari без маркеров списка теряет роль list
-    <ul role="list" className={styles.contactIcons} aria-label="Контакты">
+    <ul role="list" data-part="contacts" aria-label="Контакты">
       {links.map(({ href, label, icon }) => (
         <li key={href}>
           <a href={href} aria-label={label} title={label}>
@@ -204,26 +202,27 @@ export function LearnLayout() {
         </LearnProfile.Provider>
       </main>
       {data && !inLesson && !inReview && (
+        // Разметка миксина learn-footer, общая с подвалом серверного справочника
         <footer className={styles.footer}>
-          <div className={styles.footerInner}>
-            <div className={styles.footerBrand}>
+          <div className={styles.footerInner} data-part="main">
+            <div>
               <LearnBrand key={data.brand?.logoUrl ?? ''} site={data} small inverse />
               {contacts?.address && <address>{contacts.address}</address>}
             </div>
             {contacts && <ContactIcons contacts={contacts} />}
-            <div className={styles.footerLegal}>
-              <span>
-                © {new Date().getFullYear()} {data.name}
-              </span>
-              {data.siteUrl && (
-                <TextLink href={data.siteUrl} className={styles.footerSite}>
-                  На сайт <Icon name="external" size={15} />
-                </TextLink>
-              )}
-              {data.account?.policyUrl && (
-                <TextLink href={data.account.policyUrl}>Политика конфиденциальности</TextLink>
-              )}
-            </div>
+          </div>
+          <div className={styles.footerInner} data-part="legal">
+            <span>
+              © {new Date().getFullYear()} {data.name}
+            </span>
+            {data.siteUrl && (
+              <TextLink href={data.siteUrl} data-part="site">
+                На сайт <Icon name="external" size={15} />
+              </TextLink>
+            )}
+            {data.account?.policyUrl && (
+              <TextLink href={data.account.policyUrl}>Политика конфиденциальности</TextLink>
+            )}
           </div>
         </footer>
       )}

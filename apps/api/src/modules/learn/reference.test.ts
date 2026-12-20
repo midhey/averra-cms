@@ -304,8 +304,16 @@ it('отдаёт HTML, метаданные, связанные темы и ка
   expect(markup).toContain('class="stamp" data-tone="success" data-size="small"')
   expect(markup).toContain('<div class="paper-sheet formula" data-rule="lined"')
   expect(markup).toContain('<div class="article-sample" aria-hidden="true">')
-  expect(markup).toContain('class="site-header"')
-  expect(markup).toContain('class="brand-name">Фотошкола</span>')
+  // Шапка и подвал — разметка миксинов learn-header и learn-footer, общих с кабинетом
+  expect(markup).toContain('<header class="site-header">')
+  expect(markup).not.toContain('data-sticky')
+  expect(markup).toContain('<div class="container top" data-part="bar">')
+  expect(markup).toContain('data-size="medium">')
+  expect(markup).toContain('<span data-part="name">Фотошкола</span>')
+  expect(markup).toContain('<div class="container" data-part="legal">')
+  expect(markup).toContain('<ul data-part="contacts" role="list" aria-label="Контакты">')
+  // В подвале логотип тот же, что в шапке, а не голое имя абзацем
+  expect(markup).not.toContain('<p class="brand-name">')
   expect(markup).toContain(`href="${testOrigins.learn}/">Главная</a>`)
   expect(markup).toContain(`href="${testOrigins.learn}/courses">Курсы</a>`)
   // Меню то же, что в кабинете: «Прогресс» есть всегда, «Справочник» — текущий раздел

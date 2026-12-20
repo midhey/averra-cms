@@ -1,8 +1,9 @@
-import { readdirSync } from 'node:fs'
+import { readdirSync, readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import postcss from 'postcss'
 import { compile } from 'sass'
 import { describe, expect, it } from 'vitest'
+import { learnServerStyle } from '../tools/learn-css'
 import { averraUiImporter } from '../tools/sass-importer'
 
 const adminUi = resolve(import.meta.dirname, '../../../apps/admin/src/ui')
@@ -299,6 +300,45 @@ describe('токены тетради', () => {
         4.5,
       )
     }
+  })
+})
+
+describe('шапка и подвал кабинета и справочника — одни миксины', () => {
+  // Две копии уже расходились дважды: высота логотипа, вес «Войти», пункты разделов. Сверяем
+  // итоговые объявления: кабинет (learn.module.scss) и справочник (learn-server.scss)
+  const compressed = (file: string) =>
+    compile(file, { importers: [averraUiImporter], style: 'compressed' }).css
+  const cabinet = compressed(resolve(adminUi, '../learn-app/learn.module.scss'))
+  const reference = compressed(learnServerStyle.source)
+
+  it.each([
+    ['.header', '.site-header'],
+    ['.header [data-part=bar]', '.site-header [data-part=bar]'],
+    ['.brand', '.brand'],
+    ['.brand img[data-image-only]', '.brand img[data-image-only]'],
+    ['.nav a', '.cabinet-nav a'],
+    ['.nav [aria-current]', '.cabinet-nav [aria-current]'],
+    ['.footer', '.site-footer'],
+    ['.footer [data-part=contacts] a', '.site-footer [data-part=contacts] a'],
+    ['.footer [data-part=legal]', '.site-footer [data-part=legal]'],
+  ])('%s в кабинете = %s в справочнике', (inCabinet, inReference) => {
+    const declarations = rule(cabinet, inCabinet)
+    expect(Object.keys(declarations).length, inCabinet).toBeGreaterThan(0)
+    expect(rule(reference, inReference)).toEqual(declarations)
+  })
+
+  it('высота логотипа-картинки — один токен, в меню телефона и подвале меньше', () => {
+    expect(rule(cabinet, '.brand')['--learn-logo-height']).toBe('2.22rem')
+    expect(rule(cabinet, '.brand[data-size=small]')['--learn-logo-height']).toBe('2rem')
+    expect(rule(cabinet, '.brand img[data-image-only]')['block-size']).toBe(
+      'var(--learn-logo-height)',
+    )
+  })
+
+  it('пункты разделов кабинета — ссылки вида learn-nav, а не перебитая мастер-кнопка', () => {
+    const source = readFileSync(resolve(adminUi, '../learn-app/LearnHeader.tsx'), 'utf8')
+    const nav = source.slice(source.indexOf('<nav className={styles.nav}'))
+    expect(nav.slice(0, nav.indexOf('</nav>'))).not.toContain('buttonClassName')
   })
 })
 

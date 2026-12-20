@@ -48,6 +48,23 @@
   }
 }
 
+// Шапка, логотип, разделы и подвал — те же миксины, что у кабинета (LearnHeader, LearnLayout)
+.site-header {
+  @include components.learn-header;
+}
+
+.brand {
+  @include components.learn-brand;
+}
+
+.cabinet-nav {
+  @include components.learn-nav;
+}
+
+.site-footer {
+  @include components.learn-footer;
+}
+
 .reference-burger {
   @include components.burger-menu;
 }

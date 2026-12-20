@@ -14,13 +14,14 @@
 }
 
 html {
-  --header-height: calc(var(--size-control) + 2 * var(--space-2) + 1px);
+  // Строка шапки learn-header: логотип 44 px и поля по 14 px, черта снизу
+  --header-height: calc(var(--size-control) + 2 * 0.875rem + 1px);
   --sticky-header-height: 0px;
 
   scroll-padding-block-start: calc(var(--sticky-header-height) + var(--space-4));
 }
 
-html:has(.site-header.sticky) {
+html:has(.site-header[data-sticky]) {
   --sticky-header-height: var(--header-height);
 }
 
@@ -93,112 +94,8 @@ svg {
   flex: none;
 }
 
-.site-header {
-  background: var(--color-background);
-  border-block-end: 1px solid var(--color-border);
-}
-
-.site-header.sticky {
-  position: sticky;
-  inset-block-start: 0;
-  z-index: 4;
-}
-
-@supports (backdrop-filter: blur(1px)) {
-  .site-header.sticky {
-    background: transparent;
-  }
-
-  .site-header.sticky::before {
-    position: absolute;
-    z-index: -1;
-    inset: 0;
-    background: color-mix(in srgb, var(--color-background) 90%, transparent);
-    backdrop-filter: blur(12px);
-    content: "";
-  }
-}
-
-.top,
-.brand,
-.cabinet-nav {
-  display: flex;
-  align-items: center;
-}
-
-.top {
-  gap: var(--space-5);
-  padding-block: var(--space-2);
-}
-
-.brand {
-  min-inline-size: 0;
-  min-block-size: var(--size-control);
-  gap: var(--space-2);
-  color: inherit;
-  text-decoration: none;
-}
-
-// stylelint-disable-next-line selector-class-pattern -- класс LogoText.module.css, без хеша
-.top > :is(.brand, .logoText) {
-  max-inline-size: 33%;
-}
-
-.brand-name {
-  overflow: hidden;
-  font: var(--font-heading-weight) var(--font-size-title) / 1.15 var(--font-heading);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.brand img {
-  max-inline-size: 4.5rem;
-  block-size: 2.25rem;
-  object-fit: contain;
-}
-
-.brand img[data-image-only] {
-  inline-size: auto;
-  max-inline-size: min(15rem, 55vw);
-  block-size: 2.5rem;
-}
-
-.brand img[data-image-only][data-size="small"] {
-  block-size: 2rem;
-}
-
-// Разделы — как .nav кабинета (learn.module.scss): 15 px, серые, у текущего плашка с чертой
-.cabinet-nav {
-  flex: 1;
-  flex-wrap: wrap;
-  gap: 0.25rem;
-}
-
-.cabinet-nav a {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-1);
-  min-block-size: var(--size-control-small);
-  padding: 0.5rem 0.875rem;
-  border-radius: var(--radius-control);
-  color: var(--color-text-muted);
-  font-size: 0.9375rem;
-  font-weight: 600;
-  line-height: 1.55;
-  text-decoration: none;
-}
-
-.cabinet-nav a:hover {
-  background: var(--button-secondary-hover, var(--color-control-hover));
-}
-
-.cabinet-nav [aria-current] {
-  background: color-mix(in srgb, var(--color-text) 8%, var(--color-background));
-  box-shadow: inset 0 -2px 0 var(--color-primary);
-  color: var(--color-text);
-  font-weight: var(--font-weight-bold);
-}
-
+// Шапка, логотип и разделы — миксины learn-header, learn-brand, learn-nav (learn-server.scss),
+// общие с кабинетом. Здесь — только переключение строки и бургера
 .site-header .reference-burger {
   display: none;
   padding-inline: 0;
@@ -1360,84 +1257,6 @@ mark {
 
   .topics-sidebar {
     display: grid;
-  }
-}
-
-// Подвал — тот же цвет, что у кабинета: тема решает, акцент это или цвет текста
-.site-footer {
-  --logo-inverse-ink: var(--learn-footer-ink);
-
-  color: var(--learn-footer-ink);
-  background: var(--learn-footer-fill);
-  font-size: var(--font-size-caption);
-}
-
-.site-footer a {
-  color: inherit;
-}
-
-.site-footer :focus-visible {
-  outline-color: var(--learn-footer-ink);
-}
-
-.site-footer address {
-  margin-block-start: var(--space-1);
-  font-style: normal;
-}
-
-.footer-main,
-.footer-legal {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-2) var(--space-5);
-}
-
-.footer-main {
-  justify-content: space-between;
-  padding-block: var(--space-6) var(--space-5);
-}
-
-.contact-icons {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-2);
-}
-
-.contact-icons a {
-  display: grid;
-  inline-size: var(--size-control);
-  block-size: var(--size-control);
-  place-items: center;
-  border: 1px solid color-mix(in srgb, currentcolor 35%, transparent);
-  border-radius: var(--radius-control);
-  font-weight: var(--font-weight-bold);
-  text-decoration: none;
-}
-
-.contact-icons a:hover {
-  background: color-mix(in srgb, currentcolor 12%, transparent);
-}
-
-.footer-legal {
-  padding-block: var(--space-3) var(--space-4);
-  border-block-start: 1px solid color-mix(in srgb, currentcolor 20%, transparent);
-}
-
-.footer-legal span {
-  margin-inline-end: auto;
-}
-
-.footer-legal a {
-  display: inline-flex;
-  min-block-size: var(--size-control);
-  align-items: center;
-  gap: var(--space-1);
-}
-
-@media (width < 64rem) {
-  .footer-legal .footer-site {
-    display: none;
   }
 }
 

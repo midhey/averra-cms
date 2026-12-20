@@ -302,6 +302,7 @@ sidebar:
 | `LevelRoad` | `label`, `items: { code, title?, description?, meta?, link?, level? }[]`, `current`, `variant`: `cards`, `scale`; `hereNote` | `ol[data-variant] > li[data-level][data-state]` |
 | `SegmentedProgress` | `label`, `segments: string[]`, `current`, `showLabels` | `ol[data-labels] > li[data-state] > span[data-part=label]` |
 | `BurgerMenu` | `logo`, `items: { label, link? или href?, current? }[]`, `actions`, `label`, `toggleLabel`, `hereNote`, `defaultOpen` | `div > a + details > summary + nav > a… + div[data-part=actions]` |
+| Шапка и подвал кабинета (`LearnHeader`, `LearnBrand`, подвал `LearnLayout`) и справочника (`reference-layout.ts`) | логотип: `small` (меню телефона и подвал), `inverse`; липкая шапка — настройка сайта. Миксины `learn-header`, `learn-brand`, `learn-nav`, `learn-footer`: одна разметка, вид не копируется; высота логотипа-картинки — токен `--learn-logo-height`. Тест `components.test.ts` сверяет объявления кабинета и справочника | `header[data-sticky] > div[data-part=bar] > a.brand[data-size] (img[data-image-only] \| span[data-part=name]) + nav > a[aria-current]`; `footer > div[data-part=main] > (div > a.brand + address) + ul[data-part=contacts]`, `div[data-part=legal] > span + a[data-part=site] + a` |
 | `LogoText` | `text`, `highlight`, `size`: `small`, `medium`, `large`; `tone`: `default`, `inverse`; `pencil`, `link` или `href` | `a[data-size][data-tone] > em + svg[data-part=flourish]` |
 
 У всех кнопок рамка (у залитой — цвета заливки) и одна высота строки: главная и вторичная рядом
