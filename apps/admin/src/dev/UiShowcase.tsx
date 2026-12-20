@@ -89,6 +89,7 @@ import { EmptyState } from '../ui/EmptyState'
 import { Checkbox, FloatingInput, Select, TextArea, TextInput } from '../ui/Field'
 import { Icon, iconNames } from '../ui/Icon'
 import { InlineAlert } from '../ui/InlineAlert'
+import { ItemActions } from '../ui/ItemActions'
 import { LongTextField } from '../ui/LongTextField'
 import { PageHeader } from '../ui/PageHeader'
 import { Facts } from '../ui/Screen'
@@ -102,9 +103,9 @@ import { Steps } from '../ui/Steps'
 import { Switch } from '../ui/Switch'
 import { moveItem } from '../ui/sortable'
 import { TabList, Tabs } from '../ui/Tabs'
-import { useMoveButtons } from '../ui/use-move-buttons'
 import { usePageTitle } from '../ui/use-page-title'
 import { CabinetKitShowcase, cabinetKitSections } from './CabinetKitShowcase'
+import { MastersShowcase } from './MastersShowcase'
 import styles from './UiShowcase.module.scss'
 
 const showcasePalette = adminSiteVariables(
@@ -191,6 +192,7 @@ const sections = [
   { id: 'disclosure', label: 'Раскрывашки', icon: 'menu' },
   { id: 'tabs', label: 'Вкладки', icon: 'leads' },
   { id: 'sortable', label: 'Перестановка и аватар', icon: 'menu' },
+  { id: 'masters', label: 'Составные мастера', icon: 'blocks' },
   { id: 'statuses', label: 'Состояния', icon: 'status' },
   { id: 'theme', label: 'Тема сайта', icon: 'palette' },
   { id: 'header', label: 'Шапка и меню', icon: 'header' },
@@ -208,8 +210,8 @@ const sections = [
 
 /** Подписи групп меню витрины: компоненты, затем экраны целиком */
 const showcaseGroups = [
-  { title: 'Компоненты', from: 0, to: 8 },
-  { title: 'Экраны', from: 8, to: sections.length - cabinetKitSections.length },
+  { title: 'Компоненты', from: 0, to: 9 },
+  { title: 'Экраны', from: 9, to: sections.length - cabinetKitSections.length },
   // Мастер-компоненты кабинета и справочника — в теме сайта (data-learn-theme)
   { title: 'Кабинет', from: sections.length - cabinetKitSections.length, to: sections.length },
 ]
@@ -985,6 +987,10 @@ export function UiShowcase() {
           </div>
         </Section>
 
+        <Section id="masters" title="Составные мастера">
+          <MastersShowcase />
+        </Section>
+
         <Section id="statuses" title="Состояния">
           <div className={styles.row}>
             <StatusPill tone="neutral">Скрыт на сайте</StatusPill>
@@ -1634,18 +1640,11 @@ function SortableDemoItem({
   onMove: (from: number, to: number) => void
 }) {
   const sortable = useSortableItem(id)
-  const arrows = useMoveButtons(index, count, onMove)
   return (
     <li ref={sortable.ref} style={sortable.style} className={styles.sortableItem}>
       <DragHandle handle={sortable.handle} label={`Перетащить пункт «${label}»`} />
       <span className={styles.sortableLabel}>{label}</span>
-      <IconButton label={`Поднять пункт «${label}»`} icon="arrow-up" size="small" {...arrows.up} />
-      <IconButton
-        label={`Опустить пункт «${label}»`}
-        icon="arrow-down"
-        size="small"
-        {...arrows.down}
-      />
+      <ItemActions noun="пункт" name={label} index={index} count={count} onMove={onMove} />
     </li>
   )
 }
