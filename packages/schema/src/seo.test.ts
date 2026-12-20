@@ -436,6 +436,18 @@ describe('проверки: адрес, индексация, canonical, кар�
     expect(check('site-hidden')).toBeUndefined()
   })
 
+  it('страница-окно скрыта по умолчанию: спокойный совет; снятый флажок открывает её', () => {
+    const window = { title: 'Запись' }
+    const shown = check('noindex', page({ window }))
+    expect(shown).toMatchObject({ level: 'good', title: 'Страница-окно скрыта от поисковиков' })
+    expect(check('noindex', page({ window, seo: { noindex: true } }))?.level).toBe('warning')
+    expect(check('noindex', page({ window, seo: { noindex: false } }))?.title).toBe(
+      'Страница открыта поисковикам',
+    )
+    // Скрытое окно с canonical на другой адрес — совета про canonical нет: страницы и так нет в поиске
+    expect(check('canonical', page({ window, seo: { canonical: '/uslugi/' } }))).toBeUndefined()
+  })
+
   it('canonical на другой адрес — совет; свой адрес — ничего', () => {
     const other = check('canonical', page({ seo: { canonical: '/uslugi/' } }))
     expect(other?.level).toBe('warning')

@@ -553,6 +553,12 @@ describe('robots.txt и sitemap.xml', () => {
   })
 
   it('sitemap — главная первой, без noindex и 404, с датой публикации', () => {
+    const windowSettings = {
+      title: 'Запись',
+      width: 'medium',
+      surface: 'background',
+      closeOnBackdrop: true,
+    } as const
     const xml = sitemapXml(site(), [
       page('ceny'),
       page('index'),
@@ -566,6 +572,11 @@ describe('robots.txt и sitemap.xml', () => {
       // Служебные адреса из старой базы: /api/ закрыт в robots.txt, /500/ на сервере нет
       page('api'),
       page('500'),
+      // Страница-окно скрыта по умолчанию; снятый флажок (noindex: false) открывает её
+      page('zapis', { content: { blocks: [], window: windowSettings } }),
+      page('okno-v-poiske', {
+        content: { blocks: [], window: windowSettings, seo: { noindex: false } },
+      }),
     ])
     expect(xml).toBe(
       [
@@ -574,6 +585,7 @@ describe('robots.txt и sitemap.xml', () => {
         '  <url><loc>https://remont.example/</loc><lastmod>2026-10-20</lastmod></url>',
         '  <url><loc>https://remont.example/ceny/</loc><lastmod>2026-10-20</lastmod></url>',
         '  <url><loc>https://remont.example/svoya/</loc><lastmod>2026-10-20</lastmod></url>',
+        '  <url><loc>https://remont.example/okno-v-poiske/</loc><lastmod>2026-10-20</lastmod></url>',
         '</urlset>',
         '',
       ].join('\n'),

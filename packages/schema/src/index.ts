@@ -394,6 +394,7 @@ export {
   PageTemplate,
   PageTitle,
   PageWindow,
+  pageNoindex,
   pageTemplateContent,
   RESERVED_PAGE_SLUGS,
   SEO_DESCRIPTION_MAX,

@@ -5,6 +5,7 @@ import {
   type PageSeo,
   PageWindow,
   pageDocumentTitle,
+  pageNoindex,
   SEO_DESCRIPTION_MAX,
   SEO_TITLE_MAX,
   type SeoCheck,
@@ -299,11 +300,26 @@ export function SeoPanel({
             onChange={(event) => set('canonical', event.target.value)}
             hint="Пусто — адрес этой страницы. Другой адрес — если страница копирует другую (та же акция по двум адресам): поисковик покажет тот, а эту уберёт из карты сайта"
           />
+          {/* Окно скрыто по умолчанию (pageNoindex): флажок стоит сам, снятый хранится как
+              noindex: false. У обычной страницы снятый флажок не хранится — правкой не считается */}
           <Switch
-            checked={seo.noindex === true}
-            onChange={(event) => set('noindex', event.target.checked)}
+            checked={pageNoindex({ seo, window })}
+            onChange={(event) =>
+              set(
+                'noindex',
+                window
+                  ? event.target.checked
+                    ? undefined
+                    : false
+                  : event.target.checked || undefined,
+              )
+            }
             label="Скрыть страницу от поисковиков"
-            hint="noindex, и страницы не будет в карте сайта. Для служебных страниц: «Спасибо», политика, черновые акции"
+            hint={
+              window
+                ? 'Страница-окно скрыта по умолчанию: окно с формой в поиске не нужно, в карте сайта его нет. Снимите флажок, только если страницу должны находить в поиске'
+                : 'noindex, и страницы не будет в карте сайта. Для служебных страниц: «Спасибо», политика, черновые акции'
+            }
           />
         </section>
       )}
