@@ -20,4 +20,12 @@
     font-size: var(--font-size-body);
     font-weight: 800;
   }
+
+  // Крупный — карточка ученика: высота контрола, рядом заголовок карточки
+  &[data-size="large"] {
+    inline-size: var(--size-control);
+    block-size: var(--size-control);
+    font-size: var(--font-size-title);
+    font-weight: var(--font-weight-bold);
+  }
 }

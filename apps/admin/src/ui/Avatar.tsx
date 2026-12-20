@@ -12,15 +12,27 @@ export function initialsOf(name: string) {
     .toUpperCase()
 }
 
+/** Размер: small — 32 px (строки списков), large — высота контрола (карточка ученика) */
+export type AvatarSize = 'small' | 'large'
+
 /**
  * Рядом с аватаром выводится имя, поэтому инициалы скрыты от диктора. tone="brand" — заливка
  * цветом уровня A2 и крупнее (шапка кабинета на макетах)
  */
-export function Avatar({ name, tone = 'info' }: { name: string; tone?: 'info' | 'brand' }) {
+export function Avatar({
+  name,
+  tone = 'info',
+  size = 'small',
+}: {
+  name: string
+  tone?: 'info' | 'brand'
+  size?: AvatarSize
+}) {
   return (
     <span
       className={styles.avatar}
       data-tone={tone === 'brand' ? 'brand' : undefined}
+      data-size={size === 'large' ? 'large' : undefined}
       aria-hidden="true"
     >
       {initialsOf(name) || <Icon name="user" />}

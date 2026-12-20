@@ -111,19 +111,6 @@
   }
 }
 
-.avatar {
-  display: grid;
-  flex: none;
-  place-items: center;
-  width: var(--size-control);
-  aspect-ratio: 1;
-  font-size: var(--font-size-title);
-  font-weight: var(--font-weight-bold);
-  color: var(--color-info-text);
-  background: var(--color-info-surface);
-  border-radius: var(--radius-pill);
-}
-
 .identity {
   flex: 1 1 0;
   min-width: 0;
