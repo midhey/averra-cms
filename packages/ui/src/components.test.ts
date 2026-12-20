@@ -74,7 +74,7 @@ describe('мастер-компоненты: стили', () => {
     expect(rule(source, '.root[data-variant=add]')['border-style']).toBe('dashed')
     const action = rule(source, '.root[data-variant=action] > summary')
     expect(action['text-decoration-color']).toBe('var(--color-link-line)')
-    expect(action['font-weight']).toBe('var(--button-font-weight, var(--font-weight-bold))')
+    expect(action['font-weight']).toBe('var(--font-weight-action)')
     expect(rule(source, '.root[data-variant=divider]')['border-block-start']).toMatch(/solid/u)
   })
 
@@ -138,6 +138,23 @@ describe('мастер-компоненты: стили', () => {
     const source = css('TextLink.module.scss')
     expect(rule(source, '.link').color).toBe('var(--color-text)')
     expect(rule(source, '.action')['text-decoration-color']).toBe('var(--color-link-line)')
+  })
+
+  it('вес «действия» — одна роль во всех мастерах, числа 800 в них нет', () => {
+    const action = 'var(--font-weight-action)'
+    const link = css('TextLink.module.scss')
+    expect(rule(link, '.action')['font-weight']).toBe(action)
+    expect(rule(link, '.button:where(.action)')['font-weight']).toBe(action)
+    const button = css('Button.module.scss')
+    expect(rule(button, '.highlight')['font-weight']).toBe(action)
+    expect(rule(button, '.xl')['font-weight']).toBe(action)
+    expect(
+      rule(css('Disclosure.module.scss'), '.root[data-variant=action] > summary')['font-weight'],
+    ).toBe(action)
+    for (const file of ['TextLink.module.scss', 'Button.module.scss', 'Disclosure.module.scss'])
+      expect(css(file), file).not.toMatch(/font-weight: 800/u)
+    const semantic = compile(resolve(import.meta.dirname, 'foundation/tokens/_semantic.scss')).css
+    expect(semantic).toMatch(/--font-weight-action: 800/u)
   })
 })
 

@@ -23,7 +23,7 @@
 }
 
 .button:where(.action) {
-  font-weight: 800;
+  font-weight: var(--font-weight-action);
 }
 
 .danger {
