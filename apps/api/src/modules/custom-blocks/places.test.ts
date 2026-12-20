@@ -149,12 +149,15 @@ describe('свой вид шапки', () => {
 
     await ok(await publishDefinition('my-header'))
     await ok(await send('POST', '/header/publish'))
+    // Опубликованный, но не выбранный вид подвала — не на сайте, и в открытом снимке его нет
+    await ok(await publishDefinition('my-footer'))
     const snapshot = await ok<{
       site: { header: { custom: unknown } }
       customBlocks: Record<string, { placement?: string }>
     }>(await app.request(`${site}/snapshot`))
     expect(snapshot.site.header.custom).toEqual({ key: 'my-header', props: {} })
     expect(snapshot.customBlocks['my-header']?.placement).toBe('header')
+    expect(snapshot.customBlocks['my-footer']).toBeUndefined()
   })
 
   it('поля своего вида проверяются по определению', async () => {

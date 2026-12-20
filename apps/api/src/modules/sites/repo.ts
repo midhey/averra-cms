@@ -26,6 +26,7 @@ import { publishedFooter } from '../footer/read'
 import { publishedHeader } from '../header/read'
 import { readStoredSettings } from '../settings/read'
 import { publishedTheme } from '../theme/read'
+import { usedCustomBlockKeys } from './used-custom-blocks'
 
 /**
  * Название сайта установки, когда SITE_NAME не задан: домен сайта (из SITE_URL), а без него —
@@ -348,6 +349,14 @@ export function sitesRepo(db: Db) {
         })
         .from(sites)
         .where(eq(sites.id, siteId))
+      const header = site ? publishedHeader(site) : null
+      const footer = site ? publishedFooter(site) : null
+      // Свои блоки — те же, что в снимке: стоящие на сайте (sites/used-custom-blocks.ts)
+      const used = usedCustomBlockKeys({
+        pages: rows.flatMap(({ content }) => (content ? [{ content }] : [])),
+        header,
+        footer,
+      })
       return new Set([
         // Фон страницы и картинки CSS окон: без них в релизе стили темы ссылаются на 404
         ...(site ? themeMediaIds(publishedTheme(site)) : []),
@@ -360,12 +369,12 @@ export function sitesRepo(db: Db) {
             : [],
         ),
         ...(site ? settingsMediaIds(readStoredSettings(site.settings)) : []),
-        ...(site ? headerMediaIds(publishedHeader(site)) : []),
-        ...(site ? footerMediaIds(publishedFooter(site)) : []),
-        // Картинки из CSS опубликованных своих блоков (url(media:…))
-        ...(await customBlocksRepo(db).published(siteId)).flatMap((block) =>
-          cssMediaIds(block.css),
-        ),
+        ...(site ? headerMediaIds(header) : []),
+        ...(site ? footerMediaIds(footer) : []),
+        // Картинки из CSS опубликованных своих блоков, стоящих на сайте (url(media:…))
+        ...(await customBlocksRepo(db).published(siteId))
+          .filter((block) => used.has(block.key))
+          .flatMap((block) => cssMediaIds(block.css)),
       ])
     },
   }
