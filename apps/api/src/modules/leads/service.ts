@@ -16,6 +16,7 @@ import { and, desc, eq, gt, isNotNull, max, sql } from 'drizzle-orm'
 import type { z } from 'zod'
 import type { Db } from '../../db/client'
 import { mailOutbox, pageRevisions, pages, type StoredLeadField, sites } from '../../db/schema'
+import { checkDailyMail, dailyMailLimits } from '../../mail/daily-limits'
 import { mailboxKey } from '../../mail/mailbox-key'
 import { type DbOrTx, enqueueMail } from '../../mail/outbox'
 import { leadFormLine } from '../../mail/templates/lead-new'
@@ -256,7 +257,9 @@ type AcceptInput = {
  * а посетитель увидит ошибку, а не «отправлено», о котором никто не узнает. Уведомление «Новая
  * заявка» — получателям сайта по готовым каналам (никого — владельцам письмом, notify).
  * Подтверждение посетителю с фиксированным текстом — письмом, если почта работает, он указал
- * почту, подтверждение на сайте включено и сутки ему его не ставили
+ * почту, подтверждение на сайте включено, сутки ему его не ставили и суточный потолок сайта
+ * (dailyMailLimits.leadConfirmations) не выбран. confirmationLimited — не поставили из-за потолка:
+ * вызывающий пишет это в журнал
  */
 export async function acceptLead(db: Db, input: AcceptInput) {
   const { form: published, values, notifications, adminUrl, now = new Date() } = input
@@ -273,7 +276,15 @@ export async function acceptLead(db: Db, input: AcceptInput) {
       const lock = `lead-submission:${submissionKey}`
       await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${lock}, 0))`)
       const repeat = await leadsRepo(db).findRepeat(tx, site.id, submissionKey, data)
-      if (repeat) return { id: repeat.id, notified: false, confirmed: false, repeat: true }
+      if (repeat) {
+        return {
+          id: repeat.id,
+          notified: false,
+          confirmed: false,
+          confirmationLimited: false,
+          repeat: true,
+        }
+      }
     }
     const lead = await leadsRepo(db).insert(tx, {
       siteId: site.id,
@@ -314,25 +325,37 @@ export async function acceptLead(db: Db, input: AcceptInput) {
     })
 
     let confirmed = false
-    if (
+    let confirmationLimited = false
+    const wantsConfirmation =
       notifications.readiness.mailEnabled &&
-      email &&
+      email !== undefined &&
       site.confirmation &&
       !(await confirmedRecently(tx, site.id, email, now))
-    ) {
-      await enqueueMail(
-        tx,
-        {
-          template: 'lead-received',
-          data: { siteName },
-          to: email,
-          siteId: site.id,
-          leadId: lead.id,
-        },
+    if (email !== undefined && wantsConfirmation) {
+      // Подтверждение уходит на адрес, который ввёл аноним: без потолка форма — рассылка с ящика
+      // клиента на чужие адреса. Потолок выбран — заявка и уведомление о ней остаются, нет только
+      // письма посетителю
+      const daily = await checkDailyMail(tx, dailyMailLimits.leadConfirmations, {
         now,
-      )
-      confirmed = true
+        siteId: site.id,
+      })
+      if (daily.allowed) {
+        await enqueueMail(
+          tx,
+          {
+            template: 'lead-received',
+            data: { siteName },
+            to: email,
+            siteId: site.id,
+            leadId: lead.id,
+          },
+          now,
+        )
+        confirmed = true
+      } else {
+        confirmationLimited = true
+      }
     }
-    return { id: lead.id, notified: queued, confirmed, repeat: false }
+    return { id: lead.id, notified: queued, confirmed, confirmationLimited, repeat: false }
   })
 }

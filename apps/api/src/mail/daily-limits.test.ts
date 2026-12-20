@@ -3,7 +3,12 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { createDb, type Db } from '../db/client'
 import { migrateDb } from '../db/migrate'
 import { mailOutbox } from '../db/schema'
-import { checkDailyMail, type DailyMailLimit } from './daily-limits'
+import {
+  checkDailyMail,
+  type DailyMailLimit,
+  dailyMailLimits,
+  dailyMailUsage,
+} from './daily-limits'
 import { enqueueMail } from './outbox'
 
 // Суточные пределы писем на чужие адреса считаются по очереди писем: окно — последние сутки,
@@ -73,5 +78,19 @@ describe('суточный предел писем', () => {
     await code('a@example.ru', T0)
     await db.update(mailOutbox).set({ status: 'failed', data: null }).where(eq(mailOutbox.id, id))
     expect((await checkDailyMail(db, limit, { now: at(HOUR) })).allowed).toBe(false)
+  })
+
+  it('счёт за сутки — для предупреждения до потолка: сколько и когда самое старое', async () => {
+    expect(await dailyMailUsage(db, limit, { now: T0 })).toEqual({ count: 0, oldest: undefined })
+    await code('a@example.ru', at(-25 * HOUR))
+    await code('b@example.ru', T0)
+    await code('c@example.ru', at(HOUR))
+    expect(await dailyMailUsage(db, limit, { now: at(2 * HOUR) })).toEqual({ count: 2, oldest: T0 })
+  })
+
+  it('коды новым адресам упираются раньше общего предела: остаётся запас ученикам', () => {
+    const { loginCodes, loginCodesNewAddresses } = dailyMailLimits
+    expect(loginCodesNewAddresses.templates).toEqual(loginCodes.templates)
+    expect(loginCodesNewAddresses.max).toBeLessThan(loginCodes.max)
   })
 })

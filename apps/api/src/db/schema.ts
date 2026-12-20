@@ -81,7 +81,9 @@ export const sites = pgTable(
     leadRecipients: jsonb().$type<string[]>().notNull().default([]),
     // Сколько дней хранить заявки: в них персональные данные (152-ФЗ)
     leadRetentionDays: integer().notNull().default(180),
-    // Слать ли посетителю подтверждение, что заявка получена (фиксированный текст)
+    // Слать ли посетителю подтверждение, что заявка получена (фиксированный текст). Новый сайт
+    // создаётся с false (sites/repo.ts createSite); умолчание колонки осталось прежним, чтобы
+    // не менять схему ради одной вставки
     leadConfirmation: boolean().notNull().default(true),
     // SEO и настройки сайта (раздел «SEO»): схема SiteSettings, читает readSiteSettings.
     // Пусто — значения по умолчанию, сайт открыт поисковикам (новый сайт установки — скрыт)

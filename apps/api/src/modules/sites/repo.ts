@@ -72,7 +72,10 @@ export function sitesRepo(db: Db) {
   /**
    * Сайт создаётся сразу с главной: пустой черновик под названием сайта, не опубликован.
    * Без главной у сайта нет корня, а её же запрещено удалять — пусть она будет всегда.
-   * settings — настройки SEO; без них — по умолчанию (сайт открыт поисковикам)
+   * settings — настройки SEO; без них — по умолчанию (сайт открыт поисковикам).
+   * Подтверждение посетителю «заявка получена» у нового сайта выключено: это письмо на адрес,
+   * который вводит аноним, и владелец включает его сам в «Заявках». Умолчание колонки (true)
+   * не трогаем — у сайтов прежних установок остаётся то, что было
    */
   function createSite(name: string, theme: Theme, settings: Partial<StoredSiteSettings> = {}) {
     return db.transaction(async (tx) => {
@@ -80,7 +83,13 @@ export function sitesRepo(db: Db) {
         .insert(sites)
         // Тема — сразу опубликованная, и её проекция в прежнем формате: её читает версия до
         // редактора тем, если установку откатят
-        .values({ name, theme: legacyTheme(theme), themePublished: theme, settings })
+        .values({
+          name,
+          theme: legacyTheme(theme),
+          themePublished: theme,
+          settings,
+          leadConfirmation: false,
+        })
         .returning({ id: sites.id, name: sites.name })
       if (!site) throw new Error('База не вернула созданный сайт')
       await tx
