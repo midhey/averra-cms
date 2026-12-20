@@ -1,5 +1,6 @@
 import { isDeepStrictEqual } from 'node:util'
 import {
+  countRu,
   type LearnCourseContent,
   type LearnLessonAccess,
   type LearnLessonContent,
@@ -12,13 +13,15 @@ import {
   learnExerciseSetIssues,
   learnLessonAccess,
 } from '@averra/schema'
-import { and, eq, inArray, isNull, sql } from 'drizzle-orm'
+import { and, count, eq, gt, inArray, isNull, or, sql } from 'drizzle-orm'
 import { notFound } from '../../auth/middleware'
 import type { Db } from '../../db/client'
 import {
+  learnAccess,
   learnCourses,
   learnLessons,
   learnPlacement,
+  learnProducts,
   learnRevisions,
   learnUnitRevisions,
   learnUnits,
@@ -121,6 +124,35 @@ async function findUnit(tx: Tx, courseId: string, key: string) {
     .from(learnUnits)
     .where(and(unitsOf(courseId), eq(learnUnits.key, key)))
   return unit
+}
+
+/**
+ * Что потеряют покупатели, если удалить юнит: действующие платные доступы именно к нему и товары,
+ * которые его продают. Доступы к курсу и модулю юнит не обнуляет — в них остаются другие юниты
+ */
+async function unitSales(tx: Tx, courseId: string, unitId: string) {
+  const [grants] = await tx
+    .select({ count: count() })
+    .from(learnAccess)
+    .where(
+      and(
+        eq(learnAccess.courseId, courseId),
+        eq(learnAccess.unitId, unitId),
+        eq(learnAccess.source, 'payment'),
+        or(isNull(learnAccess.expiresAt), gt(learnAccess.expiresAt, new Date())),
+      ),
+    )
+  const [products] = await tx
+    .select({ count: count() })
+    .from(learnProducts)
+    .where(
+      and(
+        eq(learnProducts.courseId, courseId),
+        eq(learnProducts.unitId, unitId),
+        isNull(learnProducts.archivedAt),
+      ),
+    )
+  return { paidGrants: grants?.count ?? 0, products: products?.count ?? 0 }
 }
 
 async function findLesson(tx: Tx, courseId: string, key: string) {
@@ -883,10 +915,31 @@ export function learnAuthoringRepo(db: Db) {
       })
     },
 
-    archiveUnit(siteId: string, slug: string, key: string) {
+    /** Сколько платных доступов и товаров заденет удаление юнита — для подтверждения в админке */
+    unitSales(siteId: string, slug: string, key: string) {
+      return db.transaction(async (tx) => {
+        const [course] = await tx
+          .select({ id: learnCourses.id })
+          .from(learnCourses)
+          .where(courseIs(siteId, slug))
+        const unit = course && (await findUnit(tx, course.id, key))
+        return unit ? unitSales(tx, course.id, unit.id) : undefined
+      })
+    },
+
+    /**
+     * `paidConfirmed` — владелец видел, сколько платных доступов и товаров заденет удаление. Без
+     * подтверждения такое удаление не проходит: покупатели потеряли бы оплаченный материал молча
+     */
+    archiveUnit(siteId: string, slug: string, key: string, paidConfirmed = false) {
       return edit(siteId, slug, async (tx, course) => {
         const unit = await findUnit(tx, course.id, key)
         if (!unit) return unitMissing
+        const sales = await unitSales(tx, course.id, unit.id)
+        if ((sales.paidGrants || sales.products) && !paidConfirmed)
+          return rejected(
+            `У юнита ${countRu(sales.paidGrants, ['действующий платный доступ', 'действующих платных доступа', 'действующих платных доступов'])} и ${countRu(sales.products, ['товар', 'товара', 'товаров'])}. Подтвердите удаление: покупатели потеряют этот материал, товары перестанут продаваться`,
+          )
         const archive = { published: null, archivedAt: new Date() }
         await tx
           .update(learnLessons)

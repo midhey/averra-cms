@@ -965,6 +965,34 @@ export const learnPayments = pgTable(
   ],
 )
 
+/**
+ * Подтверждённые провайдером возвраты платежа, в том числе частичные из кабинета ЮKassa. Уникальный
+ * ID возврата у провайдера не даёт посчитать повтор уведомления дважды. Платёж переходит в
+ * `refunded` (и доступ снимается), только когда сумма возвратов достигает цены. Возвраты до этой
+ * таблицы в ней не записаны: у таких платежей `refunded` означает полный возврат
+ */
+export const learnPaymentRefunds = pgTable(
+  'learn_payment_refunds',
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    siteId: uuid()
+      .notNull()
+      .references(() => sites.id, { onDelete: 'cascade' }),
+    paymentId: uuid()
+      .notNull()
+      .references(() => learnPayments.id, { onDelete: 'cascade' }),
+    provider: text().notNull(),
+    providerRefundId: text().notNull(),
+    amountKopecks: integer().notNull(),
+    succeededAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    unique('learn_payment_refunds_provider_id_unique').on(table.provider, table.providerRefundId),
+    index('learn_payment_refunds_payment_idx').on(table.paymentId),
+    check('learn_payment_refunds_amount_positive', sql`${table.amountKopecks} > 0`),
+  ],
+)
+
 // Аккаунт с согласием создаётся при первом входе, поэтому приглашение хранится отдельно.
 export const learnInvitations = pgTable(
   'learn_invitations',

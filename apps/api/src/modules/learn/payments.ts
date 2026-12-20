@@ -1,11 +1,11 @@
-import { learnCurrency, Uuid } from '@averra/schema'
-import { and, desc, eq, isNotNull, isNull, lte, or } from 'drizzle-orm'
+import { type LearnCheckoutInput, learnCurrency, learnTerm, Uuid } from '@averra/schema'
+import { and, desc, eq, isNotNull, isNull, lte, or, type SQL } from 'drizzle-orm'
 import type { Db } from '../../db/client'
-import { learnPayments } from '../../db/schema'
+import { learnPaymentRefunds, learnPayments } from '../../db/schema'
 import type { PaymentProvider } from '../../payments/provider'
 import { PaymentProviderError } from '../../payments/provider'
 import { createRateLimiter } from '../../rate-limit'
-import { type Payment, paymentAccess } from './payment-access'
+import { lifetimePaidAccess, type Payment, paymentAccess } from './payment-access'
 import {
   lockPayment,
   lockStudent,
@@ -14,6 +14,7 @@ import {
   paymentAmount,
   paymentState,
   queueNoAccessMail,
+  refundedKopecks,
 } from './payment-state'
 import { salesOfferUrl, salesSettings, sellableProduct } from './products-repo'
 
@@ -34,6 +35,7 @@ const saleIs = (siteId: string, id: string) =>
 export const abandonedPaymentReason = 'Провайдер не ответил на попытку оплаты, ученик начал новую'
 export const changedTermsReason = 'Условия товара изменились до оплаты, ученик начал новую попытку'
 
+type CheckoutTerms = Pick<LearnCheckoutInput, 'priceKopecks' | 'durationDays'>
 type Product = NonNullable<Awaited<ReturnType<typeof sellableProduct>>>
 // Ожидающий платёж повторяем, только если ученик платит ровно то, что сейчас видит в кабинете.
 const sameTerms = (payment: Payment, product: Product) =>
@@ -93,6 +95,19 @@ export function learnPaymentsService(db: Db, provider: PaymentProvider, effects:
       .limit(1)
     if (known) return 'yes' as const
     if (kind === 'payment') return 'no' as const
+    // Уже учтённый возврат (частичный из кабинета провайдера): повтор уведомления — без лимита
+    const [counted] = await db
+      .select({ id: learnPaymentRefunds.id })
+      .from(learnPaymentRefunds)
+      .where(
+        and(
+          eq(learnPaymentRefunds.siteId, siteId),
+          eq(learnPaymentRefunds.provider, provider.id),
+          eq(learnPaymentRefunds.providerRefundId, objectId),
+        ),
+      )
+      .limit(1)
+    if (counted) return 'yes' as const
     const until = rejectedRefunds.get(objectId)
     if (until !== undefined && until > Date.now()) return 'no' as const
     return refundLookups.take('unknown').allowed ? ('yes' as const) : ('later' as const)
@@ -132,13 +147,17 @@ export function learnPaymentsService(db: Db, provider: PaymentProvider, effects:
     }
   }
 
-  async function pollPayment(payment: Payment) {
-    if (
-      payment.status !== 'pending' ||
-      !payment.providerPaymentId ||
-      payment.provider !== provider.id
-    )
-      return payment
+  function shopInfo(siteId: string) {
+    const now = Date.now()
+    const cached = shops.get(siteId)
+    if (cached && cached.expires > now) return cached.info
+    const info = readShopInfo(siteId)
+    shops.set(siteId, { expires: now + 60_000, info })
+    return info
+  }
+
+  /** Не чаще раза в pollDelayMs: соседние запросы ученика и админки не дёргают провайдера */
+  async function claimCheck(payment: Payment, condition: SQL | undefined) {
     const now = new Date()
     const [claimed] = await db
       .update(learnPayments)
@@ -146,7 +165,7 @@ export function learnPaymentsService(db: Db, provider: PaymentProvider, effects:
       .where(
         and(
           saleIs(payment.siteId, payment.id),
-          eq(learnPayments.status, 'pending'),
+          condition,
           or(
             isNull(learnPayments.lastCheckedAt),
             lte(learnPayments.lastCheckedAt, new Date(now.getTime() - pollDelayMs)),
@@ -154,12 +173,37 @@ export function learnPaymentsService(db: Db, provider: PaymentProvider, effects:
         ),
       )
       .returning({ id: learnPayments.id })
-    if (!claimed) return payment
+    return Boolean(claimed)
+  }
+
+  async function pollPayment(payment: Payment) {
+    if (!payment.providerPaymentId || payment.provider !== provider.id) return payment
+    if (payment.status === 'succeeded') return retryClosedSale(payment)
+    if (payment.status !== 'pending') return payment
+    if (!(await claimCheck(payment, eq(learnPayments.status, 'pending')))) return payment
     const remote = await provider.getPayment(payment.providerPaymentId).catch(providerFailure)
     if (!remote) return payment
     const current = (await apply(payment, { remote })) ?? payment
-    // Возврат повторит следующее уведомление или проверка, ученик пока увидит оплату.
+    // Сбой возврата повторит следующее уведомление или следующий опрос (retryClosedSale), ученик
+    // пока увидит, что возврат оформляется.
     return (await refundClosedSale(current).catch(providerFailure)) ?? current
+  }
+
+  // Автовозврат зарезервирован, но провайдер не ответил. Без HTTP-уведомлений его больше никто не
+  // повторит: доводим при каждом опросе платежа (страница /pay, карточка в кабинете), не чаще
+  // раза в pollDelayMs.
+  async function retryClosedSale(payment: Payment) {
+    if (payment.accessId || payment.refundStatus !== 'pending') return payment
+    const due = await claimCheck(
+      payment,
+      and(
+        eq(learnPayments.status, 'succeeded'),
+        eq(learnPayments.refundStatus, 'pending'),
+        isNull(learnPayments.accessId),
+      ),
+    )
+    if (!due) return payment
+    return (await refundClosedSale(payment).catch(providerFailure)) ?? payment
   }
 
   function providerFailure(error: unknown): undefined {
@@ -199,14 +243,30 @@ export function learnPaymentsService(db: Db, provider: PaymentProvider, effects:
   }
 
   function openPayment(
-    input: { siteId: string; studentId: string; productId: string; appUrl: string },
+    input: {
+      siteId: string
+      studentId: string
+      productId: string
+      appUrl: string
+      seen?: CheckoutTerms
+    },
     skip?: string,
   ) {
-    const { siteId, studentId, productId, appUrl } = input
+    const { siteId, studentId, productId, appUrl, seen } = input
     return db.transaction(async (tx) => {
-      if (!(await lockStudent(tx, siteId, studentId))) return undefined
+      if (!(await lockStudent(tx, siteId, studentId))) return { kind: 'missing' } as const
       const product = await sellableProduct(tx, siteId, productId)
-      if (!product) return undefined
+      if (!product) return { kind: 'missing' } as const
+      // Ученик платит за то, что видел: товар правили, пока была открыта вкладка, — не продаём
+      // по новым условиям молча. Смену цены ЮKassa покажет, а срок ученик узнал бы только после
+      if (
+        (seen?.priceKopecks !== undefined && seen.priceKopecks !== product.priceKopecks) ||
+        (seen?.durationDays !== undefined && seen.durationDays !== product.durationDays)
+      )
+        return { kind: 'terms_changed' } as const
+      // Продление срочного доступа разрешено, бессрочное поверх бессрочного — нет
+      if (product.durationDays === null && (await lifetimePaidAccess(tx, studentId, product)))
+        return { kind: 'access_exists' } as const
       const [pending] = await tx
         .select()
         .from(learnPayments)
@@ -228,7 +288,7 @@ export function learnPaymentsService(db: Db, provider: PaymentProvider, effects:
         terms &&
         (pending.providerPaymentId || isFresh(pending.createdAt))
       )
-        return pending
+        return { kind: 'ready', payment: pending } as const
       if (pending && !pending.providerPaymentId) {
         // Без ID провайдера ученик не получал страницу оплаты, поэтому заплатить по этой
         // попытке нельзя. После суток ключ идемпотентности уже не защищает от второго платежа.
@@ -268,7 +328,8 @@ export function learnPaymentsService(db: Db, provider: PaymentProvider, effects:
           returnUrl: new URL(`/pay/${id}`, appUrl).href,
         })
         .returning()
-      return row
+      if (!row) throw new Error('Попытка оплаты не записана')
+      return { kind: 'ready', payment: row } as const
     })
   }
 
@@ -288,6 +349,22 @@ export function learnPaymentsService(db: Db, provider: PaymentProvider, effects:
     if (row.status === 'refunded') return { kind: 'ready', payment: row } as const
     if (mode === 'check' && row.refundStatus !== 'pending')
       return { kind: 'ready', payment: row } as const
+    // Тестовый платёж при ключах боевого магазина: боевой магазин его не знает, и запрос возврата
+    // завис бы в ожидании. Отказываем сразу и снимаем резерв, который не дошёл до провайдера
+    if (row.test === true && !row.providerRefundId && (await shopInfo(siteId)).test === false) {
+      if (row.refundStatus === 'pending')
+        await db
+          .update(learnPayments)
+          .set({ refundStatus: 'canceled' })
+          .where(
+            and(
+              saleIs(siteId, id),
+              eq(learnPayments.refundStatus, 'pending'),
+              isNull(learnPayments.providerRefundId),
+            ),
+          )
+      return { kind: 'test_shop' } as const
+    }
     const reserved = await db.transaction(async (tx) => {
       const payment = await lockPayment(tx, row)
       if (payment?.status === 'refunded') return { payment, settled: true }
@@ -320,13 +397,15 @@ export function learnPaymentsService(db: Db, provider: PaymentProvider, effects:
       return { kind: 'unavailable' } as const
     if (!providerRefundId && !isFresh(refundRequestedAt))
       return { kind: 'needs_confirmation' } as const
+    // Часть могли уже вернуть в кабинете провайдера: из админки возвращаем остаток
+    const remaining = pending.priceKopecks - (await refundedKopecks(db, pending.id))
     try {
       const remote = providerRefundId
         ? await provider.getRefund(providerRefundId)
         : await provider.createRefund({
             refundId,
             providerPaymentId,
-            amount: paymentAmount(pending),
+            amount: { ...paymentAmount(pending), kopecks: remaining },
           })
       if (providerRefundId && remote.id !== providerRefundId)
         throw new PaymentProviderError('unavailable')
@@ -365,44 +444,40 @@ export function learnPaymentsService(db: Db, provider: PaymentProvider, effects:
 
   return {
     provider,
-    shopInfo(siteId: string) {
-      const now = Date.now()
-      const cached = shops.get(siteId)
-      if (cached && cached.expires > now) return cached.info
-      const info = readShopInfo(siteId)
-      shops.set(siteId, { expires: now + 60_000, info })
-      return info
-    },
+    shopInfo,
     async checkout(input: {
       site: { id: string; settings: unknown }
       studentId: string
       productId: string
+      seen?: CheckoutTerms
       siteUrl?: string
       appUrl: string
     }) {
-      const { site, studentId, productId, siteUrl, appUrl } = input
+      const { site, studentId, productId, seen, siteUrl, appUrl } = input
       const siteId = site.id
       if (!salesOfferUrl(site, siteUrl, await salesSettings(db, siteId)))
         return { kind: 'no_offer' } as const
-      const open = { siteId, studentId, productId, appUrl }
-      let payment = await openPayment(open)
-      if (payment?.providerPaymentId) {
+      const open = { siteId, studentId, productId, appUrl, seen }
+      let opened = await openPayment(open)
+      if (opened.kind === 'ready' && opened.payment.providerPaymentId) {
         const reused = await reusablePayment({
-          ...payment,
-          providerPaymentId: payment.providerPaymentId,
+          ...opened.payment,
+          providerPaymentId: opened.payment.providerPaymentId,
         })
         if (reused) return { kind: 'ready', payment: reused } as const
-        payment = await openPayment(open, payment.id)
+        opened = await openPayment(open, opened.payment.id)
         // Параллельный запрос уже открыл новую попытку у провайдера: отдаём её.
-        if (payment?.providerPaymentId)
-          return { kind: 'ready', payment: await pollPayment(payment) } as const
+        if (opened.kind === 'ready' && opened.payment.providerPaymentId)
+          return { kind: 'ready', payment: await pollPayment(opened.payment) } as const
       }
-      if (!payment) return { kind: 'missing' } as const
+      if (opened.kind !== 'ready') return opened
+      const payment = opened.payment
       try {
         const remote = await provider.createPayment({
           paymentId: payment.id,
           amount: paymentAmount(payment),
-          description: payment.title,
+          // Срок — в описании: ЮKassa показывает его до подтверждения оплаты
+          description: `${payment.title} · ${learnTerm(payment.durationDays)}`,
           returnUrl: payment.returnUrl,
         })
         const updated = await apply(payment, { remote })
@@ -435,6 +510,31 @@ export function learnPaymentsService(db: Db, provider: PaymentProvider, effects:
       return {
         payment,
         access: payment.status === 'succeeded' ? await paymentAccess(db, payment) : undefined,
+      }
+    },
+
+    /**
+     * Ручная сверка ожидающего платежа из «Продаж»: уведомление могло не дойти, а ученик —
+     * не вернуться на /pay. Ошибку провайдера не гасим: владелец должен увидеть, что сверка не
+     * удалась. `not_found` — провайдер не знает платёж, обычно после смены магазина
+     */
+    async checkPayment(siteId: string, id: string) {
+      const [row] = await db.select().from(learnPayments).where(saleIs(siteId, id))
+      if (!row) return { kind: 'missing' } as const
+      if (row.status !== 'pending' || !row.providerPaymentId || row.provider !== provider.id)
+        return { kind: 'ready', payment: row } as const
+      if (!(await claimCheck(row, eq(learnPayments.status, 'pending'))))
+        return { kind: 'ready', payment: row } as const
+      try {
+        const remote = await provider.getPayment(row.providerPaymentId)
+        if (!matchesRemote(row, remote)) return { kind: 'not_found' } as const
+        const current = (await apply(row, { remote })) ?? row
+        const payment = (await refundClosedSale(current).catch(providerFailure)) ?? current
+        return { kind: 'ready', payment } as const
+      } catch (error) {
+        if (error instanceof PaymentProviderError && error.kind === 'not_found')
+          return { kind: 'not_found' } as const
+        throw error
       }
     },
 

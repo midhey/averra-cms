@@ -18,6 +18,18 @@ let known: { profile: LearnStudentProfile; etag?: string | undefined } | undefin
 /** Полный снимок нужен при входе, старте, возврате сети и вкладки, а не после каждого ответа */
 let snapshotWanted = true
 
+/**
+ * Сбои пакетов с ответом 500: сколько раз и сколько пакетов сервер принял к первому сбою. 500 бывает
+ * и у лежащей базы, поэтому пакет уходит в отклонённые, только если после его первого сбоя сервер
+ * принял другой пакет — тогда дело в самом пакете, а не в сервере
+ */
+const serverFailures = new Map<string, { count: number; accepted: number }>()
+const failuresBeforeReject = 3
+let accepted = 0
+
+/** Ответы, которые при повторе того же пакета не изменятся: пакет не проходит проверку сервера */
+const permanentStatuses = new Set([400, 413, 422])
+
 async function sync() {
   let studentId = studentStore.getSnapshot().studentId
   try {
@@ -25,19 +37,45 @@ async function sync() {
       if (studentId) {
         const entry = studentStore.next(studentId)
         if (entry) {
+          let skipped = 0
           try {
-            await learnAccount.sync(studentId, entry.batch)
+            skipped = (await learnAccount.sync(studentId, entry.batch)).skipped ?? 0
           } catch (error) {
+            if (!(error instanceof LearnRequestError)) throw error
             // Пакет больше лимита сервера: делим его и отправляем частями.
-            const parts =
-              error instanceof LearnRequestError && error.status === 413
-                ? splitBatch(entry.batch)
-                : undefined
-            if (!parts) throw error
-            studentStore.replace(studentId, entry.key, entry.batch, parts)
-            continue
+            const parts = error.status === 413 ? splitBatch(entry.batch) : undefined
+            if (parts) {
+              studentStore.replace(studentId, entry.key, entry.batch, parts)
+              continue
+            }
+            if (permanentStatuses.has(error.status)) {
+              // Повтор не поможет, а пакет в голове очереди держал бы весь остальной прогресс
+              studentStore.reject(studentId, entry.key, entry.batch)
+              continue
+            }
+            if (error.status === 500) {
+              const failure = serverFailures.get(entry.batch.id) ?? { count: 0, accepted }
+              failure.count += 1
+              serverFailures.set(entry.batch.id, failure)
+              if (failure.count >= failuresBeforeReject && accepted > failure.accepted) {
+                serverFailures.delete(entry.batch.id)
+                studentStore.reject(studentId, entry.key, entry.batch)
+                continue
+              }
+              // Следующая попытка начнёт с другого пакета: сбойный не держит очередь
+              studentStore.defer(studentId, entry.key, entry.batch)
+            }
+            throw error
           }
-          studentStore.acknowledge(studentId, entry.key, entry.batch)
+          accepted += 1
+          serverFailures.delete(entry.batch.id)
+          studentStore.acknowledge(studentId, entry.key, entry.batch, skipped)
+          // Снимок на сервере изменился, а метка known — от прежнего. Если сервер пропустил часть
+          // пакета, снимок у него тот же, что до пакета, и с этой меткой он ответил бы 304 на
+          // копию, в которой уже лежит пропущенная запись. Без метки сверка скачает снимок
+          if (known) known = { profile: known.profile }
+          // Пропущенное сервером убирает из локальной копии только полный снимок
+          if (skipped) snapshotWanted = true
           if (studentStore.getSnapshot().studentId !== studentId) return undefined
           continue
         }
@@ -110,30 +148,51 @@ const backgroundSync = 5 * 60_000
  */
 const retryAfterFailure = 20_000
 
+/**
+ * Пауза перед повтором: после каждого сбоя подряд вдвое дольше, но не дольше фоновой сверки.
+ * Повтор каждые 20 с без конца нагружал бы сервер, который и так отвечает ошибкой
+ */
+export function retryDelay(failures: number, retryAfterSeconds = 0) {
+  const backoff = Math.min(retryAfterFailure * 2 ** Math.max(0, failures - 1), backgroundSync)
+  return Math.max(backoff, retryAfterSeconds * 1000)
+}
+
+export type LearnSyncStatus = 'ready' | 'offline' | 'server' | 'incompatible'
+
+/** Ответ сервера с ошибкой — не обрыв связи: ученику об этом говорится другими словами */
+export function syncFailureStatus(error: unknown): Exclude<LearnSyncStatus, 'ready'> {
+  if (error instanceof LearnVersionError) return 'incompatible'
+  return error instanceof LearnRequestError ? 'server' : 'offline'
+}
+
 export function useLearnSync(enabled: boolean) {
   const [profile, setProfile] = useState<LearnStudentProfile>()
-  const [status, setStatus] = useState<'ready' | 'offline' | 'incompatible'>('ready')
+  const [status, setStatus] = useState<LearnSyncStatus>('ready')
   useEffect(() => {
     if (!enabled) return
     let disposed = false
     let timer: number | undefined
+    let failures = 0
     const run = (full = true) => {
       window.clearTimeout(timer)
       if (!navigator.onLine) return
       void syncStudent(full).then(
         (value) => {
           if (!disposed) {
+            failures = 0
             setProfile(value)
             setStatus('ready')
           }
         },
         (error: unknown) => {
           if (disposed) return
-          const incompatible = error instanceof LearnVersionError
-          setStatus(incompatible ? 'incompatible' : 'offline')
-          if (!incompatible) {
+          const next = syncFailureStatus(error)
+          setStatus(next)
+          if (next !== 'incompatible') {
+            failures += 1
+            const retryAfter = error instanceof LearnRequestError ? error.retryAfter : 0
             window.clearTimeout(timer)
-            timer = window.setTimeout(() => run(full), retryAfterFailure)
+            timer = window.setTimeout(() => run(full), retryDelay(failures, retryAfter))
           }
         },
       )
@@ -174,5 +233,22 @@ export function useLearnSync(enabled: boolean) {
       document.removeEventListener('visibilitychange', reconnect)
     }
   }, [enabled])
-  return { profile, unavailable: status !== 'ready', incompatible: status === 'incompatible' }
+  return {
+    profile,
+    unavailable: status !== 'ready',
+    incompatible: status === 'incompatible',
+    serverError: status === 'server',
+  }
+}
+
+/**
+ * Сервер пропустил часть записей (урок снят с публикации или закрыт, запись сверх пределов) или
+ * не принял пакет. Ученик узнаёт об этом коротко, а не теряет работу молча
+ */
+export function unsavedNote(count: number) {
+  const last = count % 10
+  const teen = count % 100 >= 11 && count % 100 <= 14
+  const word =
+    last === 1 && !teen ? 'запись' : last >= 2 && last <= 4 && !teen ? 'записи' : 'записей'
+  return `Часть изменений не сохранена на сервере: ${count} ${word}. Остальной прогресс синхронизирован.`
 }

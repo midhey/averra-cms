@@ -35,10 +35,11 @@ import {
   salesSettingsQuery,
 } from './sales-api'
 
+// Время — по Москве, как границы месяцев на сервере, «Мой налог» и кабинет ЮKassa
 const date = new Intl.DateTimeFormat('ru-RU', {
   dateStyle: 'medium',
   timeStyle: 'short',
-  timeZone: 'UTC',
+  timeZone: 'Europe/Moscow',
 })
 const paymentDate = (iso: string) => date.format(new Date(iso))
 const paymentMethods: Record<string, string> = {
@@ -51,7 +52,7 @@ const paymentMethods: Record<string, string> = {
 const columns: Column<PaymentRow>[] = [
   {
     key: 'date',
-    header: 'Дата',
+    header: 'Дата, МСК',
     cell: ({ createdAt }) => <time dateTime={createdAt}>{paymentDate(createdAt)}</time>,
   },
   {
@@ -89,6 +90,9 @@ const columns: Column<PaymentRow>[] = [
     cell: (row) => (
       <div className={styles.row}>
         <PaymentStatus status={row.status} refundStatus={row.refundStatus} />
+        {row.status === 'succeeded' && row.refundedKopecks > 0 && (
+          <StatusPill tone="warning">Частичный возврат</StatusPill>
+        )}
         {row.status === 'succeeded' && !row.receiptRegisteredAt && (
           <StatusPill tone="warning">Без чека</StatusPill>
         )}
@@ -301,9 +305,13 @@ function PaymentCard({
   const [url, setUrl] = useState(data.receiptUrl ?? '')
   const receipt = useLearnWrite(siteId)
   const refund = useLearnWrite(siteId)
+  const check = useLearnWrite(siteId)
   const confirm = useConfirm()
   const param = { siteId, paymentId: data.id }
   const amount = formatLearnPrice(data.priceKopecks)
+  // Часть могли вернуть в кабинете провайдера: из админки возвращается остаток
+  const partial = data.status === 'succeeded' && data.refundedKopecks > 0
+  const remaining = formatLearnPrice(data.priceKopecks - data.refundedKopecks)
   const target = [data.course, data.module, data.unit].filter(Boolean).join(' · ')
 
   async function askRefund() {
@@ -316,7 +324,7 @@ function PaymentCard({
     if (
       await confirm({
         title: 'Вернуть деньги?',
-        description: `Провайдер вернёт ${amount}. Срок купленного доступа будет пересчитан. Чек в «Мой налог» нужно аннулировать вручную.`,
+        description: `Провайдер вернёт ${partial ? `остаток ${remaining}` : amount}. Срок купленного доступа будет пересчитан. Чек в «Мой налог» нужно аннулировать вручную.`,
         confirmLabel: 'Вернуть деньги',
       })
     )
@@ -353,6 +361,21 @@ function PaymentCard({
             <dd>{paymentDate(data.refundedAt)}</dd>
           </>
         )}
+        {partial && (
+          <>
+            <dt>Частичный возврат</dt>
+            <dd>
+              {formatLearnPrice(data.refundedKopecks)} из {amount}
+              <ul className={styles.refunds}>
+                {data.refunds.map(({ amountKopecks, succeededAt }) => (
+                  <li key={succeededAt}>
+                    {formatLearnPrice(amountKopecks)} · {paymentDate(succeededAt)}
+                  </li>
+                ))}
+              </ul>
+            </dd>
+          </>
+        )}
         <dt>Доступ</dt>
         <dd>
           {data.access ? (
@@ -381,6 +404,26 @@ function PaymentCard({
             </>
           )}
         </p>
+      )}
+      {data.status === 'pending' && data.providerPaymentId && (
+        <>
+          <LearnWriteError error={check.error} />
+          {check.isSuccess ? (
+            <p role="status">Провайдер ещё ждёт оплаты.</p>
+          ) : (
+            <p className={styles.muted}>
+              Если ученик оплатил, а статус не сменился, сверьте платёж с провайдером.
+            </p>
+          )}
+          <div className={styles.row}>
+            <Button
+              loading={check.isPending}
+              onClick={() => check.mutate(() => paymentApi.check.$post({ param }))}
+            >
+              Проверить оплату
+            </Button>
+          </div>
+        </>
       )}
       {data.status === 'succeeded' && (
         <>

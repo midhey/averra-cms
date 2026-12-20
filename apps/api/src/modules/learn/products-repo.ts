@@ -55,6 +55,8 @@ function productDetails(db: DbOrTx) {
       module: productModuleTitle,
       unit: publishedUnitTitle,
       unitKey: learnUnits.key,
+      // Видимый товар может не продаваться: юнит удалили, модуль убрали, курс сняли
+      onSale: sql<boolean>`coalesce(${productOnSale ?? sql`false`}, false)`,
     })
     .from(learnProducts)
     .leftJoin(
@@ -121,7 +123,13 @@ export function productsRepo(db: Db) {
           asc(learnProducts.position),
           asc(learnProducts.createdAt),
         )
-      return rows.map(({ product, course, module, unit }) => ({ ...product, course, module, unit }))
+      return rows.map(({ product, course, module, unit, onSale }) => ({
+        ...product,
+        course,
+        module,
+        unit,
+        onSale,
+      }))
     },
 
     async catalog(siteId: string) {

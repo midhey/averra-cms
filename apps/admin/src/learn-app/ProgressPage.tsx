@@ -503,7 +503,7 @@ function Backup({ studentId }: { studentId?: string | undefined }) {
           <Button
             variant="primary"
             onClick={() => {
-              studentStore.update(() => incoming)
+              studentStore.importGuest(incoming)
               setIncoming(undefined)
               setStatus('Прогресс загружен.')
               // Строка с нажатой кнопкой уходит: фокус — туда, откуда начинали, к выбору файла

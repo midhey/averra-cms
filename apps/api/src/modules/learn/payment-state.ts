@@ -1,8 +1,15 @@
 import { formatLearnPrice, Uuid } from '@averra/schema'
-import { and, eq } from 'drizzle-orm'
+import { and, eq, sql } from 'drizzle-orm'
 import type { Db } from '../../db/client'
-import { learnPayments, learnStudents, siteMembers, sites, users } from '../../db/schema'
-import { enqueueMail, type Tx } from '../../mail/outbox'
+import {
+  learnPaymentRefunds,
+  learnPayments,
+  learnStudents,
+  siteMembers,
+  sites,
+  users,
+} from '../../db/schema'
+import { type DbOrTx, enqueueMail, type Tx } from '../../mail/outbox'
 import { toMailLine } from '../../mail/templates/line'
 import { ownerTargets } from '../../notifications/notify'
 import type { RemotePayment, RemoteRefund } from '../../payments/provider'
@@ -35,6 +42,23 @@ export const paymentAmount = ({ priceKopecks, currency }: Payment) => ({
 })
 const sameAmount = (payment: Payment, amount: RemotePayment['amount']) =>
   amount.kopecks === payment.priceKopecks && amount.currency === payment.currency
+
+/** Сколько уже вернули по платежу: сумма подтверждённых провайдером возвратов */
+export async function refundedKopecks(db: DbOrTx, paymentId: string) {
+  const [row] = await db
+    .select({
+      total: sql`coalesce(sum(${learnPaymentRefunds.amountKopecks}), 0)`.mapWith(Number),
+    })
+    .from(learnPaymentRefunds)
+    .where(eq(learnPaymentRefunds.paymentId, paymentId))
+  return row?.total ?? 0
+}
+
+/** Сумма возврата в пределах платежа: частичный из кабинета провайдера тоже подходит */
+const fitsPayment = (payment: Payment, amount: RemotePayment['amount']) =>
+  amount.currency === payment.currency &&
+  amount.kopecks > 0 &&
+  amount.kopecks <= payment.priceKopecks
 
 export function matchesRemote(payment: Payment, remote: RemotePayment) {
   return (
@@ -170,7 +194,7 @@ export function paymentState(db: Db, effects: PaymentEffects, provider: string) 
       if (
         refund &&
         (refund.providerPaymentId !== (payment.providerPaymentId ?? remote?.id) ||
-          !sameAmount(payment, refund.amount) ||
+          !fitsPayment(payment, refund.amount) ||
           (requestId && requestId !== payment.refundId))
       )
         return undefined
@@ -222,18 +246,49 @@ export function paymentState(db: Db, effects: PaymentEffects, provider: string) 
       }
 
       if (refund && payment.status === 'succeeded') {
-        const complete = refund.status === 'succeeded'
+        // Свой возврат — запрошенный кабинетом (ключ совпал) или уже известный по ID. Чужой — из
+        // кабинета провайдера: он не трогает состояние нашего запроса, только сумму возвратов
+        const own =
+          Boolean(requestId) ||
+          (payment.providerRefundId !== null && refund.id === payment.providerRefundId)
+        let complete = false
+        if (refund.status === 'succeeded') {
+          // Уникальный ID возврата: повтор уведомления не посчитает сумму дважды
+          await tx
+            .insert(learnPaymentRefunds)
+            .values({
+              siteId: payment.siteId,
+              paymentId: payment.id,
+              provider,
+              providerRefundId: refund.id,
+              amountKopecks: refund.amount.kopecks,
+              succeededAt: now,
+            })
+            .onConflictDoNothing()
+          // Доступ снимается только при полном возврате, частичный — скидка задним числом
+          complete = (await refundedKopecks(tx, payment.id)) >= payment.priceKopecks
+          if (!complete) effects.log('Продажи курсов: учтён частичный возврат')
+        }
         // Провайдер отменил автовозврат: деньги у магазина, доступа нет, кабинет возврат больше не
         // повторит. Пишем владельцу один раз — на переходе из ожидания в отказ
         const rejected =
+          own &&
           refund.status === 'canceled' &&
           payment.refundStatus === 'pending' &&
           automaticRefund(payment)
-        payment = await record(tx, payment, {
-          providerRefundId: refund.id,
-          refundStatus: refund.status === 'succeeded' ? null : refund.status,
-          ...(complete && { status: 'refunded', refundedAt: now }),
-        })
+        const patch: Partial<Payment> = {
+          ...(own && {
+            providerRefundId: refund.id,
+            refundStatus: refund.status === 'succeeded' ? null : refund.status,
+          }),
+          ...(complete && {
+            status: 'refunded' as const,
+            refundedAt: now,
+            refundStatus: null,
+            providerRefundId: own ? refund.id : (payment.providerRefundId ?? refund.id),
+          }),
+        }
+        if (Object.keys(patch).length) payment = await record(tx, payment, patch)
         if (complete) {
           await rollbackPaymentAccess(tx, payment)
           await queuePaymentMail(tx, effects, payment, now)

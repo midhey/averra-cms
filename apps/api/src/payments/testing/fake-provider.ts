@@ -74,6 +74,18 @@ export function fakePaymentProvider(confirmationRoot = 'https://payments.example
     setRefund(id: string, patch: Partial<RemoteRefund>) {
       refunds.set(id, { ...get(refunds, id), ...patch })
     },
+    /** Возврат из личного кабинета провайдера: мимо API, любой суммы */
+    cabinetRefund(providerPaymentId: string, kopecks: number) {
+      const { amount } = get(payments, providerPaymentId)
+      const id = crypto.randomUUID()
+      refunds.set(id, {
+        id,
+        providerPaymentId,
+        amount: { ...amount, kopecks },
+        status: 'succeeded',
+      })
+      return id
+    },
     nextRefund(status: RemoteRefund['status']) {
       nextRefundStatus = status
     },

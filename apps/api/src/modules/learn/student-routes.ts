@@ -73,6 +73,17 @@ export const learnVerifyCodeLimits = { ip: 30, email: 15, windowMs: 10 * 60_000 
  * прошедшие лимиты IP и ящика: с разных IP аноним не разошлёт больше. Сутки — dailyMailLimits
  */
 export const learnRequestCodeSiteLimit = { max: 100, windowMs: 60 * 60_000 } as const
+/**
+ * Чтение своих данных — по ученику. Кабинет сверяет снимок при открытии, входе, возврате во
+ * вкладку и раз в 5 минут, так что 60 в минуту с запасом. Без лимита поток параллельных запросов
+ * держал бы в памяти API весь словарь и журнал ответов и занимал пул соединений базы
+ */
+export const learnStateLimit = { max: 60, windowMs: 60_000 } as const
+/**
+ * Выгрузка — самый тяжёлый ответ кабинета: по ученику не чаще 5 в минуту и не больше двух
+ * одновременно на весь процесс, чтобы несколько аккаунтов вместе не исчерпали память
+ */
+export const learnExportLimit = { max: 5, windowMs: 60_000, concurrent: 2 } as const
 const policyMissing = () => ({
   error: {
     code: 'policy_missing',
@@ -181,6 +192,9 @@ export function learnStudentRoutes({
   const verify = otpLimits(learnVerifyCodeLimits)
   const register = otpLimits(learnVerifyCodeLimits)
   const sync = createRateLimiter({ max: 240, windowMs: 60_000 })
+  const stateReads = createRateLimiter(learnStateLimit)
+  const exports = createRateLimiter(learnExportLimit)
+  let exporting = 0
   const limitBody = (maxSize: number) =>
     bodyLimit({
       maxSize,
@@ -394,6 +408,8 @@ export function learnStudentRoutes({
       // Кабинет перепроверяет состояние при возврате во вкладку: на 304 он не скачивает, не разбирает
       // и не перезаписывает снимок ученика. no-store не мешает — копию держит сам кабинет
       .get('/me/state', etag(), async (c) => {
+        const limited = rateLimited(c, stateReads, c.var.student.id)
+        if (limited) return limited
         const state = await progress.state(c.var.siteId, c.var.student.id)
         return state ? c.json(state, 200) : c.json(unauthorized(), 401)
       })
@@ -412,14 +428,25 @@ export function learnStudentRoutes({
           const limited = rateLimited(c, sync, c.var.student.id)
           if (limited) return limited
           const stored = await progress.sync(c.var.siteId, studentId, batch)
-          return stored ? c.json({ ok: true }, 200) : c.json(unauthorized(), 401)
+          return stored
+            ? c.json({ ok: true as const, skipped: stored.skipped }, 200)
+            : c.json(unauthorized(), 401)
         },
       )
       .get('/me/export', async (c) => {
-        const data = await progress.export(c.var.siteId, c.var.student.id)
-        if (!data) return c.json(unauthorized(), 401)
-        c.header('Content-Disposition', 'attachment; filename="averra-learn.json"')
-        return c.json(data, 200)
+        const limited = rateLimited(c, exports, c.var.student.id)
+        if (limited) return limited
+        if (exporting >= learnExportLimit.concurrent)
+          return tooMany(c, 5_000, 'Выгрузка сейчас занята. Повторите через несколько секунд')
+        exporting += 1
+        try {
+          const data = await progress.export(c.var.siteId, c.var.student.id)
+          if (!data) return c.json(unauthorized(), 401)
+          c.header('Content-Disposition', 'attachment; filename="averra-learn.json"')
+          return c.json(data, 200)
+        } finally {
+          exporting -= 1
+        }
       })
       .post(
         '/me/logout',

@@ -141,3 +141,52 @@ it('не разбирает снимок заново и не будит под�
   expect(account.getSnapshot().state.xp).toBe(31)
   expect(notified).toBe(1)
 })
+
+it('файл прогресса при объединении — снимок: повторное объединение не растит опыт и активность', () => {
+  const { local, account } = fixture()
+  const file = { ...guest, xp: 500, activity: { [completedAt]: 300, '2026-01-13': 200 } }
+  const remote: LearnSyncSnapshot = {
+    ...emptySnapshot(),
+    state: { ...file, activity: { [completedAt]: 300, '2026-01-13': 150 } },
+  }
+  for (let round = 0; round < 2; round++) {
+    account.importGuest(file)
+    account.open(id)
+    account.receive(id, remote)
+    expect(account.getSnapshot().importPrompt).toBe(true)
+    account.migrate(true)
+    // Опыт аккаунта уже не меньше файла; из активности уходит только то, на что файл больше
+    expect(account.getSnapshot().state).toMatchObject({
+      xp: 500,
+      activity: { [completedAt]: 300, '2026-01-13': 200 },
+    })
+    expect(local.getSnapshot().state.xp).toBe(0)
+    account.close(id, true)
+  }
+})
+
+it('откладывает и отклоняет пакеты, считает пропущенные сервером записи', () => {
+  const { account } = fixture()
+  account.open(id)
+  account.receive(id, emptySnapshot('Анна'))
+  account.update((state) => ({ ...state, xp: state.xp + 5 }))
+  const first = account.next(id)
+  if (!first) throw new Error('Нет пакета')
+  // Отложенный пакет уходит в конец очереди, ничего не теряется
+  account.defer(id, first.key, first.batch)
+  expect(account.getSnapshot().pending).toBe(2)
+  expect(account.next(id)?.batch.id).not.toBe(first.batch.id)
+  const second = account.next(id)
+  if (!second) throw new Error('Нет пакета')
+  account.acknowledge(id, second.key, second.batch, 2)
+  expect(account.getSnapshot()).toMatchObject({ pending: 1, unsaved: 2 })
+  const last = account.next(id)
+  if (!last) throw new Error('Нет пакета')
+  expect(last.batch.id).toBe(first.batch.id)
+  account.reject(id, last.key, last.batch)
+  expect(account.getSnapshot()).toMatchObject({ pending: 0, unsaved: 3 })
+  // Отклонённый пакет не применяется к копии: опыт из него не засчитан
+  expect(account.getSnapshot().state.xp).toBe(12)
+  account.dismissUnsaved(id)
+  expect(account.getSnapshot().unsaved).toBe(0)
+})

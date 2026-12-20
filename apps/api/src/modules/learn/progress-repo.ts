@@ -1,10 +1,11 @@
 import {
   applyLearnBatch,
   initialLearnState,
+  LearnSrsCard,
   type LearnSyncBatch,
   type LearnSyncSnapshot,
 } from '@averra/schema'
-import { and, eq, gt, gte, inArray, isNotNull, lt, or, sql } from 'drizzle-orm'
+import { and, asc, eq, gt, gte, inArray, isNotNull, lt, or, sql } from 'drizzle-orm'
 import type { Db } from '../../db/client'
 import {
   learnAccess,
@@ -25,6 +26,8 @@ import {
 } from '../../db/schema'
 import type { Tx } from '../../mail/outbox'
 import { sha256 } from '../../secrets'
+import { effectiveLessonAccess } from './repo'
+import { moduleGrantTables, publishedUnitModule } from './student-access'
 
 const dayMs = 86_400_000
 const clockToleranceMs = 5 * 60_000
@@ -52,8 +55,14 @@ export const learnVocabLimits = {
   key: vocabCardChars,
   /** Длина карточки в JSON: слово, перевод, пример и счётчики повторения занимают сотни символов */
   card: vocabCardChars,
+  /**
+   * Байт на весь словарь ученика: ключи и карточки в JSON. Число записей само по себе не держит
+   * объём — 20 000 карточек по 4000 символов это сотни мегабайт в базе и в памяти /me/state.
+   * Настоящий словарь в тысячи слов занимает около мегабайта
+   */
+  bytes: 5 * 1024 * 1024,
 } as const
-export type LearnVocabLimits = { cards: number; key: number; card: number }
+export type LearnVocabLimits = { cards: number; key: number; card: number; bytes: number }
 
 /**
  * Пределы попыток ученика на сервере — по той же причине, что и у словаря: общая схема пропускает
@@ -63,11 +72,44 @@ export type LearnVocabLimits = { cards: number; key: number; card: number }
  */
 export const learnAttemptLimits = {
   /** Символов в текстовом ответе: настоящий ответ ученика — слово, фраза или абзац */
-  answer: 2_000,
+  answer: 1_000,
   /** Попыток за сутки UTC по времени ответа: с запасом больше любого дня занятий */
   perDay: 1_000,
+  /**
+   * Попыток ученика всего. Дневной предел за весь срок хранения — до 1825 тысяч строк, поэтому
+   * нужен общий потолок: сверх него удаляются самые старые попытки, свежие ответы не теряются
+   */
+  total: 20_000,
 } as const
-export type LearnAttemptLimits = { answer: number; perDay: number }
+export type LearnAttemptLimits = { answer: number; perDay: number; total: number }
+
+/**
+ * Строка, которую примут text и jsonb Postgres: без NUL и одиночных суррогатов. Такой символ
+ * ронял транзакцию с 500, и пакет навсегда вставал в голову очереди кабинета
+ */
+const cleanText = (value: string) => value.toWellFormed().replaceAll('\u0000', '')
+
+function cleanStrings<T>(value: T): T {
+  if (typeof value === 'string') return cleanText(value) as T
+  if (Array.isArray(value)) return value.map(cleanStrings) as T
+  if (value && typeof value === 'object')
+    return Object.fromEntries(
+      Object.entries(value).map(([key, item]) => [cleanText(key), cleanStrings(item)]),
+    ) as T
+  return value
+}
+
+/**
+ * После чистки слово или ключ карточки может опустеть — такую карточку кабинет не разобрал бы в
+ * снимке, поэтому её пропускаем, как запись сверх предела
+ */
+function cleanVocab(changes: WordChange[]) {
+  return changes.flatMap((change) => {
+    const key = cleanText(change.key)
+    const card = change.card && LearnSrsCard.safeParse(cleanStrings(change.card)).data
+    return key && card !== undefined ? [{ ...change, key, card }] : []
+  })
+}
 
 /**
  * Отметки о применённых пакетах. Повтор приходит, пока пакет в очереди устройства, то есть до
@@ -113,6 +155,16 @@ function newestDays(activity: Record<string, number>, limit: number) {
 
 const fitsVocab = ({ key, card }: WordChange, limits: LearnVocabLimits) =>
   key.length <= limits.key && (card === null || JSON.stringify(card).length <= limits.card)
+
+const encoder = new TextEncoder()
+const vocabBytes = (key: string, card: WordChange['card']) =>
+  encoder.encode(key).length + (card ? encoder.encode(JSON.stringify(card)).length : 0)
+/**
+ * Тот же объём записи, что считает vocabBytes, но по базе. jsonb::text пишет пробелы после «:» и
+ * «,», поэтому хранимая карточка выходит чуть длиннее той же в JSON.stringify: обычное повторение
+ * не растит словарь, и для него не нужен подсчёт всего объёма
+ */
+const storedVocabBytes = sql<number>`(octet_length(${learnVocab.key}) + coalesce(octet_length(${learnVocab.card}::text), 0))`
 
 async function readStats(tx: Tx, student: Student): Promise<LearnSyncSnapshot> {
   const [stored] = await tx.select().from(learnStats).where(eq(learnStats.studentId, student.id))
@@ -209,6 +261,15 @@ async function readState(tx: Tx, student: Student): Promise<LearnSyncSnapshot> {
   return snapshot
 }
 
+type LessonTarget = {
+  id: string
+  courseId: string
+  unitId: string
+  moduleId: string | null
+  free: boolean
+}
+
+/** Опубликованные уроки пакета с тем, что нужно для проверки выдачи */
 async function resolveLessons(tx: Tx, siteId: string, batch: LearnSyncBatch) {
   const refs = new Map(
     [...(batch.lessons ?? []), ...(batch.attempts ?? [])].map(({ course, lesson }) => [
@@ -216,9 +277,17 @@ async function resolveLessons(tx: Tx, siteId: string, batch: LearnSyncBatch) {
       { course, lesson },
     ]),
   )
-  if (!refs.size) return new Map<string, string>()
+  if (!refs.size) return new Map<string, LessonTarget>()
   const rows = await tx
-    .select({ id: learnLessons.id, course: learnCourses.slug, lesson: learnLessons.key })
+    .select({
+      id: learnLessons.id,
+      course: learnCourses.slug,
+      lesson: learnLessons.key,
+      courseId: learnCourses.id,
+      unitId: learnUnits.id,
+      moduleId: publishedUnitModule,
+      access: effectiveLessonAccess,
+    })
     .from(learnLessons)
     .innerJoin(learnUnits, eq(learnUnits.id, learnLessons.unitId))
     .innerJoin(learnCourses, eq(learnCourses.id, learnLessons.courseId))
@@ -235,22 +304,102 @@ async function resolveLessons(tx: Tx, siteId: string, batch: LearnSyncBatch) {
         ),
       ),
     )
-  return new Map(rows.map(({ id, course, lesson }) => [lessonKey(course, lesson), id]))
+  return new Map(
+    rows.map(({ course, lesson, access, ...target }) => [
+      lessonKey(course, lesson),
+      { ...target, free: access === 'free' },
+    ]),
+  )
+}
+
+type Grant = {
+  courseId: string
+  unitId: string | null
+  lessonId: string | null
+  moduleId: string | null
+  grantedAt: Date
+  expiresAt: Date | null
+}
+
+/**
+ * Выдачи ученика на курсы пакета — все, в том числе истёкшие: урок из офлайн-очереди засчитывается,
+ * если выдача была на момент ответа. Снятая выдача удаляется из таблиц, поэтому прогресс,
+ * пришедший после её снятия, теряется — это принято
+ */
+async function readGrants(tx: Tx, studentId: string, lessons: Iterable<LessonTarget>) {
+  const courseIds = [...new Set(Array.from(lessons, ({ courseId }) => courseId))]
+  if (!courseIds.length) return []
+  const direct = await tx
+    .select({
+      courseId: learnAccess.courseId,
+      unitId: learnAccess.unitId,
+      lessonId: learnAccess.lessonId,
+      grantedAt: learnAccess.grantedAt,
+      expiresAt: learnAccess.expiresAt,
+    })
+    .from(learnAccess)
+    .where(and(eq(learnAccess.studentId, studentId), inArray(learnAccess.courseId, courseIds)))
+  const grants = direct.map((grant): Grant => ({ ...grant, moduleId: null }))
+  // По очереди, а не Promise.all: запросы идут в одной транзакции и одном соединении
+  for (const table of moduleGrantTables) {
+    const rows = await tx
+      .select({
+        courseId: table.courseId,
+        moduleId: table.moduleId,
+        grantedAt: table.grantedAt,
+        expiresAt: table.expiresAt,
+      })
+      .from(table)
+      .where(and(eq(table.studentId, studentId), inArray(table.courseId, courseIds)))
+    grants.push(...rows.map((grant): Grant => ({ ...grant, unitId: null, lessonId: null })))
+  }
+  return grants
+}
+
+/** Действовала ли выдача на урок хоть в какой-то момент промежутка [from, to] */
+function granted(lesson: LessonTarget, grants: Grant[], from: number, to: number) {
+  if (lesson.free) return true
+  return grants.some(
+    (grant) =>
+      grant.courseId === lesson.courseId &&
+      grant.grantedAt.getTime() <= to &&
+      (grant.expiresAt === null || grant.expiresAt.getTime() > from) &&
+      (grant.moduleId !== null
+        ? grant.moduleId === lesson.moduleId
+        : (grant.unitId === null && grant.lessonId === null) ||
+          grant.unitId === lesson.unitId ||
+          grant.lessonId === lesson.id),
+  )
+}
+
+/**
+ * День завершения урока — день по часам ученика, а пояса Земли расходятся с UTC от −12 до +14 ч.
+ * Поэтому промежуток дня расширяем на эти часы: урок, пройденный в день покупки, засчитывается
+ */
+function lessonWindow(day: string) {
+  const start = Date.parse(`${day}T00:00:00.000Z`)
+  return [start - 14 * 3_600_000, start + dayMs + 12 * 3_600_000] as const
 }
 
 async function writeProgress(
   tx: Tx,
   studentId: string,
   batch: LearnSyncBatch,
-  ids: Map<string, string>,
+  ids: Map<string, LessonTarget>,
+  grants: Grant[],
 ) {
   const progress = new Map<
     string,
     { studentId: string; lessonId: string; score: number; completedAt: string }
   >()
+  let skipped = 0
   for (const { course, lesson, score, completedAt } of batch.lessons ?? []) {
-    const lessonId = ids.get(lessonKey(course, lesson))
-    if (!lessonId) continue
+    const target = ids.get(lessonKey(course, lesson))
+    if (!target || !granted(target, grants, ...lessonWindow(completedAt))) {
+      skipped += 1
+      continue
+    }
+    const lessonId = target.id
     const previous = progress.get(lessonId)
     progress.set(lessonId, {
       studentId,
@@ -260,7 +409,7 @@ async function writeProgress(
         previous && previous.completedAt < completedAt ? previous.completedAt : completedAt,
     })
   }
-  if (!progress.size) return
+  if (!progress.size) return skipped
   await tx
     .insert(learnProgress)
     .values([...progress.values()])
@@ -271,21 +420,23 @@ async function writeProgress(
         completedAt: sql`least(${learnProgress.completedAt}, excluded.completed_at)`,
       },
     })
+  return skipped
 }
 
+/** Возвращает, сколько карточек пропущено пределами */
 async function writeVocab(
   tx: Tx,
   studentId: string,
   changes: WordChange[],
   limits: LearnVocabLimits,
-) {
+): Promise<number> {
   const newest = new Map<string, WordChange>()
   for (const word of changes)
     if (word.updatedAt > (newest.get(word.key)?.updatedAt ?? '')) newest.set(word.key, word)
   // Предел проверяем после выбора последней правки: иначе слишком большая новая правка уступила бы
   // место старой из того же пакета, и карточка откатилась бы назад
   const fitting = [...newest.values()].filter((word) => fitsVocab(word, limits))
-  if (!fitting.length) return
+  if (!fitting.length) return newest.size
   const prepared = await Promise.all(
     fitting.map(async ({ key, card, updatedAt }) => ({
       studentId,
@@ -293,14 +444,16 @@ async function writeVocab(
       card,
       updatedAt: new Date(updatedAt),
       keyHash: await sha256(key),
+      bytes: vocabBytes(key, card),
     })),
   )
-  // Существующие ключи обновляются всегда, новые — пока словарь не дошёл до предела. Счёт идёт под
-  // замком ученика из sync(), так что два пакета не превысят предел вместе
-  const known = new Set(
+  // Существующие ключи обновляются всегда, новые — пока словарь не дошёл до предела по числу; рост
+  // объёма — пока есть место в байтах. Счёт идёт под замком ученика из sync(), так что два пакета
+  // не превысят предел вместе
+  const known = new Map(
     (
       await tx
-        .select({ keyHash: learnVocab.keyHash })
+        .select({ keyHash: learnVocab.keyHash, bytes: storedVocabBytes.mapWith(Number) })
         .from(learnVocab)
         .where(
           and(
@@ -311,22 +464,33 @@ async function writeVocab(
             ),
           ),
         )
-    ).map(({ keyHash }) => keyHash),
+    ).map(({ keyHash, bytes }) => [keyHash, bytes]),
   )
+  const growth = (word: (typeof prepared)[number]) => word.bytes - (known.get(word.keyHash) ?? 0)
   let room = 0
-  if (prepared.some(({ keyHash }) => !known.has(keyHash))) {
+  let bytesLeft = 0
+  if (prepared.some((word) => !known.has(word.keyHash) || growth(word) > 0)) {
     const [stored] = await tx
-      .select({ cards: sql<number>`count(*)`.mapWith(Number) })
+      .select({
+        cards: sql<number>`count(*)`.mapWith(Number),
+        bytes: sql<number>`coalesce(sum(${storedVocabBytes}), 0)`.mapWith(Number),
+      })
       .from(learnVocab)
       .where(eq(learnVocab.studentId, studentId))
     room = limits.cards - (stored?.cards ?? 0)
+    bytesLeft = limits.bytes - (stored?.bytes ?? 0)
   }
-  const values = prepared.filter(({ keyHash }) => {
-    if (known.has(keyHash)) return true
-    room -= 1
-    return room >= 0
+  const values = prepared.flatMap((word) => {
+    const added = growth(word)
+    const isNew = !known.has(word.keyHash)
+    if ((isNew && room <= 0) || (added > 0 && added > bytesLeft)) return []
+    if (isNew) room -= 1
+    bytesLeft -= added
+    const { bytes: _bytes, ...row } = word
+    return [row]
   })
-  if (!values.length) return
+  const skipped = newest.size - values.length
+  if (!values.length) return skipped
   await tx
     .insert(learnVocab)
     .values(values)
@@ -335,6 +499,7 @@ async function writeVocab(
       set: { card: sql`excluded.card`, updatedAt: sql`excluded.updated_at` },
       setWhere: lt(learnVocab.updatedAt, sql`excluded.updated_at`),
     })
+  return skipped
 }
 
 const attemptCutoff = (now: Date, days: number) => new Date(now.getTime() - days * dayMs)
@@ -348,16 +513,17 @@ function cutAnswer(answer: AttemptRow['answer'], limit: number) {
   return answer.slice(0, limit).replace(/[\uD800-\uDBFF]$/, '')
 }
 
+/** Возвращает, сколько попыток пропущено дневным пределом */
 async function writeAttempts(
   tx: Tx,
   studentId: string,
   attempts: AttemptRow[],
   limits: LearnAttemptLimits,
-) {
+): Promise<number> {
   const days = attempts.map(({ answeredAt }) => attemptDay(answeredAt)).sort()
   const [first] = days
   const last = days.at(-1)
-  if (!first || !last) return
+  if (!first || !last) return 0
   // Счёт идёт под замком ученика из sync(), так что два пакета не превысят предел вместе
   const day = sql<string>`to_char(${learnAttempts.answeredAt} at time zone 'UTC', 'YYYY-MM-DD')`
   const stored = await tx
@@ -379,7 +545,27 @@ async function writeAttempts(
     room.set(key, left - 1)
     return [{ ...attempt, answer: cutAnswer(attempt.answer, limits.answer) }]
   })
-  if (values.length) await tx.insert(learnAttempts).values(values).onConflictDoNothing()
+  if (!values.length) return attempts.length
+  await tx.insert(learnAttempts).values(values).onConflictDoNothing()
+  // Общий потолок: сверх него удаляем самые старые попытки ученика. Индекс первичного ключа
+  // начинается со student_id, так что счёт не читает чужие строки
+  const [total] = await tx
+    .select({ count: sql<number>`count(*)`.mapWith(Number) })
+    .from(learnAttempts)
+    .where(eq(learnAttempts.studentId, studentId))
+  const extra = (total?.count ?? 0) - limits.total
+  if (extra > 0) {
+    const oldest = tx
+      .select({ id: learnAttempts.id })
+      .from(learnAttempts)
+      .where(eq(learnAttempts.studentId, studentId))
+      .orderBy(asc(learnAttempts.answeredAt), asc(learnAttempts.id))
+      .limit(extra)
+    await tx
+      .delete(learnAttempts)
+      .where(and(eq(learnAttempts.studentId, studentId), inArray(learnAttempts.id, oldest)))
+  }
+  return attempts.length - values.length
 }
 
 function correctClock(batch: LearnSyncBatch, now: Date): LearnSyncBatch {
@@ -421,26 +607,41 @@ export function learnProgressRepo(
       })
     },
 
+    /**
+     * Применяет пакет. undefined — ученика нет; skipped — сколько записей пакета сервер пропустил
+     * (урок не опубликован или закрыт без выдачи, запись сверх пределов): кабинет скажет об этом
+     * ученику и сверит снимок, а не будет считать, что всё сохранено
+     */
     sync(siteId: string, id: string, batch: LearnSyncBatch, now = new Date()) {
-      return db.transaction(async (tx) => {
+      return db.transaction(async (tx): Promise<{ skipped: number } | undefined> => {
         // Сериализуем применение пакетов одного ученика, в том числе при входе с двух устройств.
         const [student] = await tx
           .select()
           .from(learnStudents)
           .where(studentIs(siteId, id))
           .for('update')
-        if (!student) return false
+        if (!student) return undefined
         const [receipt] = await tx
           .insert(learnSyncBatches)
           .values({ studentId: id, id: batch.id })
           .onConflictDoNothing()
           .returning({ id: learnSyncBatches.id })
-        if (!receipt) return true
+        if (!receipt) return { skipped: 0 }
 
-        const changes = correctClock(batch, now)
+        const vocab = batch.vocab && cleanVocab(batch.vocab)
+        let skipped = (batch.vocab?.length ?? 0) - (vocab?.length ?? 0)
+        const changes = correctClock(
+          { ...batch, vocab, stats: batch.stats && cleanStrings(batch.stats) },
+          now,
+        )
         const ids = await resolveLessons(tx, siteId, changes)
-        await writeProgress(tx, id, changes, ids)
-        if (changes.vocab?.length) await writeVocab(tx, id, changes.vocab, vocabLimits)
+        const grants = await readGrants(
+          tx,
+          id,
+          [...ids.values()].filter(({ free }) => !free),
+        )
+        skipped += await writeProgress(tx, id, changes, ids, grants)
+        if (changes.vocab?.length) skipped += await writeVocab(tx, id, changes.vocab, vocabLimits)
         if (changes.stats || changes.courses?.length) {
           const keys = changes.courses?.map(({ course }) => course) ?? []
           const valid = keys.length
@@ -456,31 +657,36 @@ export function learnProgressRepo(
                 )
             : []
           const slugs = new Set(valid.map(({ slug }) => slug))
-          await writeStats(tx, student, {
-            ...changes,
-            courses: changes.courses?.filter(({ course }) => slugs.has(course)),
-          })
+          const courses = changes.courses?.filter(({ course }) => slugs.has(course))
+          skipped += (changes.courses?.length ?? 0) - (courses?.length ?? 0)
+          await writeStats(tx, student, { ...changes, courses })
         }
         const cutoff = attemptCutoff(now, retentionDays)
         const attempts = (changes.attempts ?? []).flatMap(
           ({ id: attemptId, course, lesson, answeredAt, exercise, answer, correct }) => {
-            const lessonId = ids.get(lessonKey(course, lesson))
-            if (!lessonId || Date.parse(answeredAt) <= cutoff.getTime()) return []
+            const target = ids.get(lessonKey(course, lesson))
+            const at = Math.min(Date.parse(answeredAt), now.getTime())
+            // Срок хранения — политика установки, а не потеря работы: такие попытки не считаем
+            if (at <= cutoff.getTime()) return []
+            if (!target || !granted(target, grants, at - clockToleranceMs, at + clockToleranceMs)) {
+              skipped += 1
+              return []
+            }
             return [
               {
                 studentId: id,
                 id: attemptId,
-                lessonId,
+                lessonId: target.id,
                 exercise,
-                answer,
+                answer: cleanStrings(answer),
                 correct,
-                answeredAt: new Date(Math.min(Date.parse(answeredAt), now.getTime())),
+                answeredAt: new Date(at),
               },
             ]
           },
         )
-        await writeAttempts(tx, id, attempts, attemptLimits)
-        return true
+        skipped += await writeAttempts(tx, id, attempts, attemptLimits)
+        return { skipped }
       })
     },
 
