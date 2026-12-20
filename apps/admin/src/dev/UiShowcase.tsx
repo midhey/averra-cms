@@ -76,6 +76,7 @@ import {
   SidebarSection,
   SidebarUser,
 } from '../ui/AppShell'
+import { Avatar } from '../ui/Avatar'
 import { Button, buttonClassName, IconButton, iconButtonClassName } from '../ui/Button'
 import { Card, cardClassName } from '../ui/Card'
 import { CodeEditor } from '../ui/CodeEditor'
@@ -95,10 +96,13 @@ import { ScreenWidthToggle } from '../ui/ScreenWidthToggle'
 import { LayoutThumbnail, SegmentedControl } from '../ui/SegmentedControl'
 import { BarChart, LineChart } from '../ui/SeriesChart'
 import { SkeletonLines } from '../ui/Skeleton'
+import { DragHandle, SortableList, useSortableItem } from '../ui/SortableList'
 import { StatusPill, type StatusTone } from '../ui/StatusPill'
 import { Steps } from '../ui/Steps'
 import { Switch } from '../ui/Switch'
+import { moveItem } from '../ui/sortable'
 import { TabList, Tabs } from '../ui/Tabs'
+import { useMoveButtons } from '../ui/use-move-buttons'
 import { usePageTitle } from '../ui/use-page-title'
 import { CabinetKitShowcase, cabinetKitSections } from './CabinetKitShowcase'
 import styles from './UiShowcase.module.scss'
@@ -113,7 +117,8 @@ const SHOWCASE_CATALOG = [
   ...customCatalog([starterCustomBlock('tariffs', 'Тарифы с наклейкой')]),
 ]
 
-const BUTTON_STATES = ['rest', 'hover', 'focus', 'disabled'] as const
+// Новые состояния — в конце: e2e читает первые четыре столбца по номеру
+const BUTTON_STATES = ['rest', 'hover', 'focus', 'disabled', 'unavailable', 'busy'] as const
 
 // Подписи состояний для людей: IconButton кладёт label в aria-label и title
 const STATE_LABELS = {
@@ -121,6 +126,8 @@ const STATE_LABELS = {
   hover: 'наведение',
   focus: 'фокус',
   disabled: 'выключена',
+  unavailable: 'недоступна',
+  busy: 'занята',
 } as const satisfies Record<(typeof BUTTON_STATES)[number], string>
 const BUTTON_KINDS: ReadonlyArray<{
   name: string
@@ -183,6 +190,7 @@ const sections = [
   { id: 'choice', label: 'Выбор', icon: 'check' },
   { id: 'disclosure', label: 'Раскрывашки', icon: 'menu' },
   { id: 'tabs', label: 'Вкладки', icon: 'leads' },
+  { id: 'sortable', label: 'Перестановка и аватар', icon: 'menu' },
   { id: 'statuses', label: 'Состояния', icon: 'status' },
   { id: 'theme', label: 'Тема сайта', icon: 'palette' },
   { id: 'header', label: 'Шапка и меню', icon: 'header' },
@@ -200,8 +208,8 @@ const sections = [
 
 /** Подписи групп меню витрины: компоненты, затем экраны целиком */
 const showcaseGroups = [
-  { title: 'Компоненты', from: 0, to: 7 },
-  { title: 'Экраны', from: 7, to: sections.length - cabinetKitSections.length },
+  { title: 'Компоненты', from: 0, to: 8 },
+  { title: 'Экраны', from: 8, to: sections.length - cabinetKitSections.length },
   // Мастер-компоненты кабинета и справочника — в теме сайта (data-learn-theme)
   { title: 'Кабинет', from: sections.length - cabinetKitSections.length, to: sections.length },
 ]
@@ -504,9 +512,11 @@ export function UiShowcase() {
 
         <Section id="button-states" title="Ряд состояний кнопок">
           <p className={styles.note}>
-            Каждый вид в четырёх состояниях: обычная, наведение, фокус, выключена. Наведение и фокус
-            показаны принудительно. У выключенных кнопок приглушённый текст и подсказка. Кнопки с
-            рамкой сохраняют сплошную линию и получают плоскую заливку.
+            Каждый вид в шести состояниях: обычная, наведение, фокус, выключена (disabled),
+            недоступна (aria-disabled: остаётся в фокусе, нажатие гасит сам компонент) и занята
+            (loading: спиннер, aria-busy). Наведение и фокус показаны принудительно. У выключенных
+            кнопок приглушённый текст и подсказка. Кнопки с рамкой сохраняют сплошную линию и
+            получают плоскую заливку.
           </p>
           <div className={styles.states}>
             <table className={styles.statesTable}>
@@ -537,12 +547,16 @@ export function UiShowcase() {
                               icon="trash"
                               variant={kind.variant === 'quiet' ? 'quiet' : 'secondary'}
                               disabled={state === 'disabled'}
+                              aria-disabled={state === 'unavailable' || undefined}
+                              loading={state === 'busy'}
                               data-demo-state={demo}
                             />
                           ) : (
                             <Button
                               variant={kind.variant}
                               disabled={state === 'disabled'}
+                              aria-disabled={state === 'unavailable' || undefined}
+                              loading={state === 'busy'}
                               data-demo-state={demo}
                             >
                               {kind.label}
@@ -952,6 +966,22 @@ export function UiShowcase() {
                 }
               </div>
             ))}
+          </div>
+        </Section>
+
+        <Section id="sortable" title="Перестановка и аватар">
+          <p className={styles.note}>
+            Пункт списка: ручка (мышью, пальцем и с клавиатуры — пробел, стрелки, пробел) и стрелки
+            рядом. На краю списка стрелка выключена, фокус переходит на соседнюю.
+          </p>
+          <SortableDemo />
+          <div className={styles.row}>
+            <Avatar name="Алексей Семёнов" />
+            <Avatar name="Мария Иванова" tone="brand" />
+            <Avatar name="42" />
+            <span className={styles.muted}>
+              Обычный, brand (шапка кабинета) и без букв в имени — значок
+            </span>
           </div>
         </Section>
 
@@ -1559,6 +1589,64 @@ export function UiShowcase() {
         <CabinetKitShowcase Section={Section} />
       </main>
     </AppShell>
+  )
+}
+
+const SORTABLE_DEMO = [
+  { id: 'hero', label: 'Первый экран' },
+  { id: 'prices', label: 'Цены' },
+  { id: 'faq', label: 'Вопросы' },
+]
+
+/** Перестановка на витрине: та же разметка пункта, что в списках редактора */
+function SortableDemo() {
+  const [items, setItems] = useState(SORTABLE_DEMO)
+  const move = (from: number, to: number) => setItems((list) => [...moveItem(list, from, to)])
+  return (
+    <SortableList entries={items} noun="пункт" onMove={move}>
+      <ol className={styles.sortableDemo}>
+        {items.map((item, index) => (
+          <SortableDemoItem
+            key={item.id}
+            id={item.id}
+            label={item.label}
+            index={index}
+            count={items.length}
+            onMove={move}
+          />
+        ))}
+      </ol>
+    </SortableList>
+  )
+}
+
+function SortableDemoItem({
+  id,
+  label,
+  index,
+  count,
+  onMove,
+}: {
+  id: string
+  label: string
+  index: number
+  count: number
+  onMove: (from: number, to: number) => void
+}) {
+  const sortable = useSortableItem(id)
+  const arrows = useMoveButtons(index, count, onMove)
+  return (
+    <li ref={sortable.ref} style={sortable.style} className={styles.sortableItem}>
+      <DragHandle handle={sortable.handle} label={`Перетащить пункт «${label}»`} />
+      <span className={styles.sortableLabel}>{label}</span>
+      <IconButton label={`Поднять пункт «${label}»`} icon="arrow-up" size="small" {...arrows.up} />
+      <IconButton
+        label={`Опустить пункт «${label}»`}
+        icon="arrow-down"
+        size="small"
+        {...arrows.down}
+      />
+    </li>
   )
 }
 

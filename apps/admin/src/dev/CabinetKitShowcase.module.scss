@@ -295,3 +295,8 @@
   gap: var(--space-5) var(--space-7);
   align-items: end;
 }
+
+// Подписи состояний на тёмной карточке: приглушённый цвет светлой подложки здесь не читается
+.inverse .states th {
+  color: inherit;
+}
