@@ -170,7 +170,7 @@ it('отключает общую публикацию без правок и в
 it('ищет урок по названию в разных модулях и показывает правки и закрытый доступ', async () => {
   await outline()
   expect(screen.getByRole('tab', { name: 'A1 · 2' }).getAttribute('aria-selected')).toBe('true')
-  expect(screen.getByRole('link', { name: 'Открыть как ученик' }).getAttribute('href')).toBe(
+  expect(screen.getByRole('link', { name: /^Открыть как ученик/ }).getAttribute('href')).toBe(
     'https://learn.example.test/courses/english',
   )
   fireEvent.change(screen.getByRole('searchbox', { name: 'Найти урок' }), {

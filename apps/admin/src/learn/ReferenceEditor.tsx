@@ -4,10 +4,10 @@ import { ConflictActions } from '../editor/ConflictActions'
 import { stableJson } from '../editor/draft-state'
 import { isDraftChanged, useLostSaveRetry } from '../editor/use-draft-save'
 import { messageOf } from '../errors'
-import { Button, buttonClassName } from '../ui/Button'
+import { Button } from '../ui/Button'
+import { ExternalLink } from '../ui/ExternalLink'
 import { Select, TextInput } from '../ui/Field'
 import { focusAfterRemoval } from '../ui/focus-after-removal'
-import { Icon } from '../ui/Icon'
 import { InlineAlert } from '../ui/InlineAlert'
 import { LongTextField } from '../ui/LongTextField'
 import { StatusPill } from '../ui/StatusPill'
@@ -30,15 +30,10 @@ import styles from './ReferenceScreen.module.scss'
 
 export function PublicArticleLink({ row }: { row: ReferenceArticleRow }) {
   return row.publicUrl ? (
-    <a
-      href={row.publicUrl}
-      target="_blank"
-      rel="noreferrer"
-      className={buttonClassName({ size: 'small' })}
-      aria-label={`Открыть статью «${row.title}»`}
-    >
-      Открыть статью <Icon name="external" />
-    </a>
+    // Название статьи — скрытой частью подписи, а не aria-label: тот заменил бы и слова о вкладке
+    <ExternalLink href={row.publicUrl} button={{ size: 'small' }}>
+      Открыть статью<span className="visually-hidden"> «{row.title}»</span>
+    </ExternalLink>
   ) : null
 }
 

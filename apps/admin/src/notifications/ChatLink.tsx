@@ -2,8 +2,8 @@ import { useMutation, useQuery } from '@tanstack/react-query'
 import { useEffect, useState } from 'react'
 import { messageOf } from '../errors'
 import { queryKeys } from '../queries'
-import { Button, buttonClassName, Spinner } from '../ui/Button'
-import { Icon } from '../ui/Icon'
+import { Button, Spinner } from '../ui/Button'
+import { ExternalLink } from '../ui/ExternalLink'
 import { InlineAlert } from '../ui/InlineAlert'
 import styles from './Notifications.module.scss'
 import { linkExpiryLabel, recipientName } from './notifications-format'
@@ -82,24 +82,12 @@ export function ChatLink({
             «Добавить в группу».
           </p>
           <div className={styles.linkActions}>
-            <a
-              className={buttonClassName({ variant: 'primary', size: 'small' })}
-              href={link.links.chat}
-              target="_blank"
-              rel="noreferrer"
-            >
-              <Icon name="external" />
+            <ExternalLink href={link.links.chat} button={{ variant: 'primary', size: 'small' }}>
               Открыть чат с ботом
-            </a>
-            <a
-              className={buttonClassName({ size: 'small' })}
-              href={link.links.group}
-              target="_blank"
-              rel="noreferrer"
-            >
-              <Icon name="external" />
+            </ExternalLink>
+            <ExternalLink href={link.links.group} button={{ size: 'small' }}>
               Добавить в группу
-            </a>
+            </ExternalLink>
           </div>
           <p>
             Или отправьте боту сообщение <span className={styles.code}>/start {link.code}</span>.{' '}

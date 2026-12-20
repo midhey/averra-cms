@@ -17,6 +17,7 @@ import { Button, buttonClassName } from '../ui/Button'
 import { useConfirm } from '../ui/Confirm'
 import { type Column, DataTable } from '../ui/DataTable'
 import { EmptyState } from '../ui/EmptyState'
+import { ExternalLink } from '../ui/ExternalLink'
 import { Icon } from '../ui/Icon'
 import { InlineAlert } from '../ui/InlineAlert'
 import { PageHeader } from '../ui/PageHeader'
@@ -306,14 +307,9 @@ export function CourseScreen({ slug }: { slug: string }) {
         actions={
           <>
             {studentUrl && (
-              <a
-                href={studentUrl.href}
-                target="_blank"
-                rel="noreferrer"
-                className={buttonClassName()}
-              >
-                Открыть как ученик <Icon name="external" />
-              </a>
+              <ExternalLink href={studentUrl.href} button={{}}>
+                Открыть как ученик
+              </ExternalLink>
             )}
             {manage && (
               <Button icon="settings" onClick={() => setDialog({ type: 'settings' })}>

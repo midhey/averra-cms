@@ -12,6 +12,7 @@ import { Card } from '../ui/Card'
 import { useConfirm } from '../ui/Confirm'
 import { type Column, DataTable } from '../ui/DataTable'
 import { EmptyState } from '../ui/EmptyState'
+import { ExternalLink } from '../ui/ExternalLink'
 import { Checkbox, Select, TextInput } from '../ui/Field'
 import { InlineAlert } from '../ui/InlineAlert'
 import { PageHeader } from '../ui/PageHeader'
@@ -403,10 +404,7 @@ function PaymentCard({
           {data.receiptUrl && (
             <>
               {' '}
-              ·{' '}
-              <a href={data.receiptUrl} target="_blank" rel="noreferrer">
-                Открыть чек
-              </a>
+              · <ExternalLink href={data.receiptUrl}>Открыть чек</ExternalLink>
             </>
           )}
         </p>

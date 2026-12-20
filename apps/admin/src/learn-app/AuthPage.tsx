@@ -12,6 +12,7 @@ import { type FormEvent, useEffect, useRef, useState } from 'react'
 import { Button, buttonClassName } from '../ui/Button'
 import { Checkbox } from '../ui/Checkbox'
 import { cx } from '../ui/cx'
+import { ExternalLink } from '../ui/ExternalLink'
 import { FloatingInput } from '../ui/Field'
 import { Icon } from '../ui/Icon'
 import { Skeleton, SkeletonBar } from '../ui/Skeleton'
@@ -294,9 +295,9 @@ export function AuthPage({
                 label={
                   <>
                     {consentStart}
-                    <a href={step.registration.policyUrl} target="_blank" rel="noreferrer">
+                    <ExternalLink href={step.registration.policyUrl} variant="inherit" icon={false}>
                       {consentLink}
-                    </a>
+                    </ExternalLink>
                     {consentEnd}
                   </>
                 }

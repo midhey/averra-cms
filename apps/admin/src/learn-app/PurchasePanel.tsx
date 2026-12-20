@@ -3,6 +3,7 @@ import { useMutation } from '@tanstack/react-query'
 import { useId, useState } from 'react'
 import { Button, buttonClassName } from '../ui/Button'
 import { Disclosure } from '../ui/Disclosure'
+import { ExternalLink } from '../ui/ExternalLink'
 import { Icon } from '../ui/Icon'
 import { InlineAlert } from '../ui/InlineAlert'
 import { SegmentedControl } from '../ui/SegmentedControl'
@@ -125,9 +126,9 @@ export function PurchasePanel({
         )}
         <p className={pay.terms}>
           Чек пришлёт продавец на почту. Оплачивая, ты принимаешь{' '}
-          <a href={products.offerUrl} target="_blank" rel="noreferrer">
+          <ExternalLink href={products.offerUrl} variant="inherit" icon={false}>
             условия оферты
-          </a>
+          </ExternalLink>
           .
         </p>
       </div>
