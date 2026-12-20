@@ -77,7 +77,6 @@
   display: grid;
   align-content: start;
   gap: ui.rem(10);
-  padding: ui.rem(18) ui.rem(20);
 
   > a { justify-content: center; }
 }
@@ -471,11 +470,7 @@
 
   .more { justify-self: stretch; }
 
-  .tutor {
-    padding: ui.rem(16);
-
-    .asideLabel { font-size: ui.rem(11); }
-  }
+  .tutor .asideLabel { font-size: ui.rem(11); }
 
   .tutorAvatar {
     inline-size: ui.rem(42);

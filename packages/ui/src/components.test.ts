@@ -82,6 +82,12 @@ describe('мастер-компоненты: стили', () => {
     expect(source).toMatch(/width < 40rem\)\s*\{\s*\.large\s*\{[^}]*font-size: 0\.8125rem/u)
   })
 
+  it('карточка: просторные поля — пропс padding="roomy", на телефоне 16 px', () => {
+    const source = css('Card.module.scss')
+    expect(rule(source, '.roomy').padding).toBe('1.125rem 1.25rem')
+    expect(source).toMatch(/width < 40rem\)\s*\{\s*\.roomy\s*\{\s*padding: 1rem/u)
+  })
+
   it('крошки — одна строка с многоточием, на телефоне видны два последних пункта', () => {
     const source = css('Breadcrumbs.module.scss')
     expect(rule(source, '.root ol')['white-space']).toBe('nowrap')
@@ -351,6 +357,10 @@ describe('кабинет не меняет размер мастер-кнопк�
     expect(learnApp('learn.module.scss')).not.toMatch(/\.textAction\b/u)
     expect(hasRule(learnApp('lesson.module.scss'), '.doneHead > button')).toBe(false)
     expect(learnApp('HomePage.module.scss')).not.toMatch(/\.(heroActions|coursesHead) > a/u)
+    // Поля и цвет карточек — пропсы Card (padding="roomy") и мастер Sticker, а не правила страниц
+    expect(rule(learnApp('CatalogPage.module.scss'), '.tutor').padding).toBeUndefined()
+    expect(rule(learnApp('lesson.module.scss'), '.words').padding).toBeUndefined()
+    expect(learnApp('ProgressPage.module.scss')).not.toMatch(/background: var\(--sticker-1\)/u)
     // Бейджи кабинета — StatusPill: ни своих .chip/.freeChip, ни перекраски по номеру пункта
     expect(learnApp('learn.module.scss')).not.toMatch(/\.(chip|freeChip)\b/u)
     expect(learnApp('HomePage.module.scss')).not.toMatch(/\.badges[^{]*(nth-child|> span)/u)

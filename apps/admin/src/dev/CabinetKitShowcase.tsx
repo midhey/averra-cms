@@ -699,6 +699,10 @@ export function CabinetKitShowcase({ Section }: { Section: (props: SectionProps)
             <strong>С чего начать</strong>
             <Button variant="inverse">Начать урок</Button>
           </Card>
+          <Card padding="roomy">
+            <strong>Слова урока</strong>
+            <span>padding="roomy": 18 × 20, на телефоне 16</span>
+          </Card>
         </div>
         <div className={styles.grid}>
           <div className={styles.stack}>

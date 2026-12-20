@@ -275,7 +275,7 @@ function Tutor({
 }) {
   const name = tutor?.name?.trim()
   return (
-    <Card className={cx(styles.tutor, className)}>
+    <Card padding="roomy" className={cx(styles.tutor, className)}>
       <p className={styles.asideLabel}>Преподаватель</p>
       {name && (
         <div className={styles.tutorPerson}>

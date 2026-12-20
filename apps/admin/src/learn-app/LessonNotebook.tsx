@@ -91,7 +91,12 @@ export function LessonHelp({
   return (
     <aside aria-label="Помощь по уроку" className={styles.help}>
       {words.length > 0 && (
-        <Card as="section" className={styles.words} aria-labelledby="lesson-help-words">
+        <Card
+          as="section"
+          padding="roomy"
+          className={styles.words}
+          aria-labelledby="lesson-help-words"
+        >
           <div className={styles.wordsHead}>
             <h2 id="lesson-help-words" className={student.eyebrow}>
               Слова урока
