@@ -371,7 +371,7 @@
 .crumb { display: flex; }
 
 .muted { color: var(--color-text-muted); }
-.muted, .meter, .chip { font-size: var(--font-size-caption); }
+.muted, .meter { font-size: var(--font-size-caption); }
 
 // Кнопка в колонке (сетка или Card) — по ширине подписи: иначе колонка растянет мастер-Button
 // на всю ширину
@@ -730,29 +730,8 @@
   }
 }
 
-.chip, .freeChip {
-  display: inline-flex;
-  inline-size: fit-content;
-  align-items: center;
-  gap: var(--space-1);
-  padding: var(--space-1) var(--space-2);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-card);
-  color: var(--color-text-muted);
-  background: var(--color-background);
-  font-family: var(--font-body);
-  font-weight: 650;
-}
-
-.chip, .freeChip, .lessonStatus, .shortLabel {
+.lessonStatus, .shortLabel {
   white-space: nowrap;
-}
-
-.freeChip {
-  border-radius: var(--radius-control);
-  color: var(--color-action);
-  background: var(--color-surface-accent);
-  font-size: var(--font-size-caption);
 }
 
 .moduleTabs [role="tablist"] {
@@ -1187,7 +1166,6 @@
   }
 
   summary + div { margin-block-start: var(--space-4); }
-  summary .chip { margin-inline: var(--space-2); }
 }
 
 .certificatePending {

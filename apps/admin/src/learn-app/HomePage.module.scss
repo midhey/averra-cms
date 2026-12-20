@@ -93,27 +93,7 @@
   gap: ui.rem(10);
   margin-block-start: ui.rem(4);
 
-  > li > span {
-    padding: ui.rem(5) ui.rem(12);
-    font-size: ui.rem(14);
-    font-weight: 800;
-    line-height: var(--line-height-body);
-  }
-
-  > li:nth-child(1) > span {
-    --status-surface: var(--level-1);
-    --status-text: var(--level-1-text);
-  }
-
-  > li:nth-child(2) > span {
-    --status-surface: var(--level-2);
-    --status-text: var(--level-2-text);
-  }
-
-  > li:nth-child(3) > span {
-    --status-surface: var(--level-3);
-    --status-text: var(--level-3-text);
-  }
+  // Цвет и размер плашек — пропсы StatusPill (tone level-N, size large), не порядок пунктов
 }
 
 .facts {
@@ -670,11 +650,6 @@
   .badges {
     gap: ui.rem(8);
     margin-block: ui.rem(14) ui.rem(22);
-
-    > li > span {
-      padding: ui.rem(4) ui.rem(10);
-      font-size: ui.rem(13);
-    }
   }
 
   .courses { gap: ui.rem(22); }

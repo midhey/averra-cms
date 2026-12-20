@@ -13,6 +13,7 @@ import { Breadcrumbs } from '../ui/Breadcrumbs'
 import { buttonClassName } from '../ui/Button'
 import { EmptyState } from '../ui/EmptyState'
 import { Icon } from '../ui/Icon'
+import { StatusPill } from '../ui/StatusPill'
 import { Tabs } from '../ui/Tabs'
 import { TextLink, textLinkClassName } from '../ui/TextLink'
 import { type CourseOutline, type CourseProducts, LearnVersionError, learnQueries } from './api'
@@ -298,7 +299,11 @@ function ModuleHeading({
           Сертификат {module.level}
         </LearnLink>
       ) : (
-        free && <span className={styles.freeChip}>Есть бесплатные уроки</span>
+        free && (
+          <StatusPill appearance="tag" tone="success">
+            Есть бесплатные уроки
+          </StatusPill>
+        )
       )}
     </div>
   )
@@ -338,9 +343,9 @@ function UnitCard({
           <h3 id={titleId}>{unit.title}</h3>
         </div>
         {locked && (
-          <span className={styles.chip}>
+          <StatusPill appearance="chip" tone="neutral">
             <LockIcon /> {offers > 0 ? 'Платный' : 'Закрыт'}
-          </span>
+          </StatusPill>
         )}
       </div>
       {unit.description && <p className={styles.muted}>{unit.description}</p>}

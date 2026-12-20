@@ -23,6 +23,7 @@ import { ProgressBar } from '../ui/ProgressBar'
 import { SegmentedControl } from '../ui/SegmentedControl'
 import { SegmentedProgress } from '../ui/SegmentedProgress'
 import { Stamp } from '../ui/Stamp'
+import { StatusPill } from '../ui/StatusPill'
 import { Sticker } from '../ui/Sticker'
 import { Switch } from '../ui/Switch'
 import { Tape, type TapePosition } from '../ui/Tape'
@@ -350,6 +351,26 @@ export function CabinetKitShowcase({ Section }: { Section: (props: SectionProps)
         <InlineAlert tone="warning" title="Тестовый режим оплаты: деньги не спишутся" />
         <InlineAlert tone="danger">Не удалось начать оплату. Попробуй ещё раз.</InlineAlert>
         <EmptyState icon="search" title="По этому запросу курсы не найдены" />
+        <div className={styles.row}>
+          <StatusPill appearance="label" tone="level-1" size="large">
+            48 уроков
+          </StatusPill>
+          <StatusPill appearance="label" tone="level-2" size="large">
+            12 бесплатно
+          </StatusPill>
+          <StatusPill appearance="label" tone="level-3" size="large">
+            без регистрации
+          </StatusPill>
+          <StatusPill appearance="tag" tone="success">
+            Есть бесплатные уроки
+          </StatusPill>
+          <StatusPill appearance="chip" tone="neutral">
+            <Icon name="lock" /> Платный
+          </StatusPill>
+        </div>
+        <p className={styles.note}>
+          Плашки первого экрана — tone level-1…6 и size="large"; цвет не зависит от порядка пунктов.
+        </p>
         <div className={styles.row}>
           <Checkbox label="Согласие на обработку персональных данных" />
           <Switch label="Сначала перевод" />

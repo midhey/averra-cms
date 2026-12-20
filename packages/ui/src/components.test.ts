@@ -63,6 +63,25 @@ describe('мастер-компоненты: стили', () => {
     expect(rule(source, '.round')['border-radius']).toBe('var(--radius-pill)')
   })
 
+  it('плашка: цвет уровня и крупный размер — пропсы мастера', () => {
+    const source = css('StatusPill.module.scss')
+    for (const level of [1, 2, 3, 4, 5, 6]) {
+      const tone = rule(source, `.level-${level}`)
+      expect(tone['--status-surface'], `level-${level}`).toBe(
+        `var(--level-${level}, var(--color-primary))`,
+      )
+      expect(tone['--status-text'], `level-${level}`).toBe(
+        `var(--level-${level}-text, var(--color-primary-text))`,
+      )
+    }
+    const large = rule(source, '.large')
+    expect(large['font-weight']).toBe('var(--font-weight-action)')
+    expect(large['font-size']).toBe('0.875rem')
+    // Перекрывает поля вида label при равном весе селектора — значит, ниже по файлу
+    expect(source.lastIndexOf('.large {')).toBeGreaterThan(source.indexOf('.label {'))
+    expect(source).toMatch(/width < 40rem\)\s*\{\s*\.large\s*\{[^}]*font-size: 0\.8125rem/u)
+  })
+
   it('крошки — одна строка с многоточием, на телефоне видны два последних пункта', () => {
     const source = css('Breadcrumbs.module.scss')
     expect(rule(source, '.root ol')['white-space']).toBe('nowrap')
@@ -332,6 +351,9 @@ describe('кабинет не меняет размер мастер-кнопк�
     expect(learnApp('learn.module.scss')).not.toMatch(/\.textAction\b/u)
     expect(hasRule(learnApp('lesson.module.scss'), '.doneHead > button')).toBe(false)
     expect(learnApp('HomePage.module.scss')).not.toMatch(/\.(heroActions|coursesHead) > a/u)
+    // Бейджи кабинета — StatusPill: ни своих .chip/.freeChip, ни перекраски по номеру пункта
+    expect(learnApp('learn.module.scss')).not.toMatch(/\.(chip|freeChip)\b/u)
+    expect(learnApp('HomePage.module.scss')).not.toMatch(/\.badges[^{]*(nth-child|> span)/u)
   })
 })
 

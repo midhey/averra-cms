@@ -210,19 +210,19 @@ function WelcomeHero({
             // biome-ignore lint/a11y/noRedundantRoles: Safari теряет семантику списка без стандартных маркеров.
             <ul role="list" className={styles.badges} aria-label="Коротко о курсе">
               <li>
-                <StatusPill appearance="label" tone="accent">
+                <StatusPill appearance="label" tone="level-1" size="large">
                   {countRu(lessons.length, lessonForms)}
                 </StatusPill>
               </li>
               {freeCount > 0 && (
                 <>
                   <li>
-                    <StatusPill appearance="label" tone="success">
+                    <StatusPill appearance="label" tone="level-2" size="large">
                       {freeCount} бесплатно
                     </StatusPill>
                   </li>
                   <li>
-                    <StatusPill appearance="label" tone="warning">
+                    <StatusPill appearance="label" tone="level-3" size="large">
                       без регистрации
                     </StatusPill>
                   </li>
