@@ -20,6 +20,7 @@ import { Select, TextInput } from '../ui/Field'
 import { focusAfterRemoval, neighbourTargets } from '../ui/focus-after-removal'
 import { Icon } from '../ui/Icon'
 import { InlineAlert } from '../ui/InlineAlert'
+import { ProgressBar } from '../ui/ProgressBar'
 import styles from './MediaLibrary.module.scss'
 import {
   deleteBlockedText,
@@ -216,7 +217,9 @@ export function MediaLibrary({
               : ' SVG сюда не ставится: он только для логотипов и иконки сайта'}
         </p>
         {progress !== undefined && (
-          <progress
+          <ProgressBar
+            tone="action"
+            size="thin"
             className={styles.progress}
             max={1}
             value={progress}

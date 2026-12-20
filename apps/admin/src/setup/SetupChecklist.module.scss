@@ -13,19 +13,10 @@
   font-weight: var(--font-weight-semibold);
 }
 
+// Полоса — мастер ProgressBar; здесь только её доля в строке
 .bar {
   flex: 1 1 ui.rem(160);
-  height: ui.rem(6);
-  overflow: hidden;
-  background: var(--color-surface-inset);
-  border-radius: var(--radius-pill);
-}
-
-.fill {
-  display: block;
-  height: 100%;
-  background: var(--color-success-indicator);
-  border-radius: inherit;
+  width: auto;
 }
 
 .list {
@@ -89,7 +80,3 @@
   }
 }
 
-.hint {
-  font-size: var(--font-size-small);
-  color: var(--color-text-muted);
-}

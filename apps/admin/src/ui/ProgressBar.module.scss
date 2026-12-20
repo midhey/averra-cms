@@ -51,6 +51,11 @@
   --progress-track: color-mix(in srgb, var(--color-primary-text) 28%, var(--color-primary));
 }
 
+.success {
+  --progress-fill: var(--color-success-indicator);
+  --progress-track: var(--color-surface-inset);
+}
+
 .thin {
   height: ui.rem(6);
 }
