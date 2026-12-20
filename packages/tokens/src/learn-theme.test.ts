@@ -1,5 +1,11 @@
-import { contrastRatio, defaultTheme, defaultThemePalette, themePresets } from '@averra/schema'
-import { expect, it } from 'vitest'
+import {
+  contrastRatio,
+  defaultTheme,
+  defaultThemePalette,
+  mixColors,
+  themePresets,
+} from '@averra/schema'
+import { describe, expect, it } from 'vitest'
 import { learnThemeCss } from './learn-theme'
 
 const dark = {
@@ -72,3 +78,111 @@ it('в каждой готовой теме подписи на уровнях �
     }
   }
 })
+
+describe('горчица и подписи на заливке акцентом — по контрасту (TOK-1)', () => {
+  const darkPalette = {
+    ...dark,
+    palette: {
+      levels: defaultThemePalette.levels,
+      stickers: ['#2b2f1c', '#3a2430', '#1f2a33', '#302820'],
+    },
+  }
+  // Светлая тема со светлым акцентом: горчица на нём сливается, как в «Ночной»
+  const lightAccent = {
+    ...defaultTheme,
+    colors: { ...defaultTheme.colors, accent: '#f0c04a', onAccent: '#1a1408' },
+  }
+  const themes = [
+    ['по умолчанию', defaultTheme],
+    ['тёмная без палитры', dark],
+    ['тёмная с тёмной палитрой', darkPalette],
+    ['светлая со светлым акцентом', lightAccent],
+    ...themePresets.map((preset) => [preset.title, preset.theme] as const),
+  ] as const
+
+  it.each(themes)(
+    '«%s»: подпись кнопки highlight и подписи на акценте — не меньше 4,5:1',
+    (_title, theme) => {
+      const css = learnThemeCss(theme)
+      const { accent } = theme.colors
+      const highlight = hexOf(css, '--learn-highlight')
+      const ink = hexOf(css, '--learn-highlight-ink')
+      const label = hexOf(css, '--learn-on-primary-accent')
+      expect(contrastRatio(ink, highlight)).toBeGreaterThanOrEqual(4.5)
+      expect(contrastRatio(label, accent)).toBeGreaterThanOrEqual(4.5)
+      // Кнопка лежит на карточке цвета акцента — её видно на карточке
+      expect(contrastRatio(highlight, accent)).toBeGreaterThanOrEqual(2)
+    },
+  )
+
+  it('светлые готовые темы оставляют горчицу макета на кнопке, «Ночная» — наоборот', () => {
+    const mustard = mixColors(
+      defaultThemePalette.levels[2] as string,
+      defaultThemePalette.stickers[0] as string,
+      0.7,
+    )
+    for (const preset of themePresets.filter((item) => item.id !== 'night')) {
+      expect(hexOf(learnThemeCss(preset.theme), '--learn-highlight'), preset.title).toBe(mustard)
+    }
+    const night = themePresets.find((item) => item.id === 'night')?.theme
+    if (!night) throw new Error('нет «Ночной»')
+    const css = learnThemeCss(night)
+    // На жёлтом акценте горчица сливается (1,1:1): заливка — «текст на акценте», подпись — акцент
+    expect(hexOf(css, '--learn-highlight')).toBe(night.colors.onAccent)
+    expect(hexOf(css, '--learn-highlight-ink')).toBe(night.colors.accent)
+  })
+
+  it('«Строгая»: горчица и так читается на чёрном акценте — подпись не сдвигается', () => {
+    const strict = themePresets.find((item) => item.id === 'strict')?.theme
+    if (!strict) throw new Error('нет «Строгой»')
+    const css = learnThemeCss(strict)
+    expect(hexOf(css, '--learn-on-primary-accent')).toBe(hexOf(css, '--learn-highlight'))
+  })
+})
+
+describe('приглушённый текст на приглушённой и «вдавленной» поверхности (TOK-5)', () => {
+  /** Приглушённый ровно на пределе 4,5:1 к белой поверхности */
+  const edge = {
+    ...defaultTheme,
+    colors: { ...defaultTheme.colors, background: '#ffffff', surface: '#ffffff', muted: '#767676' },
+  }
+
+  it('готовые темы с запасом: приглушённый остаётся цветом темы', () => {
+    for (const preset of themePresets) {
+      expect(learnThemeCss(preset.theme), preset.title).toContain(
+        '--learn-muted-ink:var(--color-muted)',
+      )
+    }
+  })
+
+  it('приглушённый на пределе сдвигается к тексту и читается на всех четырёх подложках', () => {
+    const { background, surface, text, muted } = edge.colors
+    expect(contrastRatio(muted, surface)).toBeGreaterThanOrEqual(4.5)
+    const ink = hexOf(learnThemeCss(edge), '--learn-muted-ink')
+    expect(ink).not.toBe(muted)
+    // Доли — как у --color-surface-muted и --color-surface-inset в themes/_learn.scss
+    const bases = [
+      background,
+      surface,
+      mixColors(text, surface, 0.06),
+      mixColors(text, background, 0.04),
+    ]
+    for (const base of bases) expect(contrastRatio(ink, base), base).toBeGreaterThanOrEqual(4.5)
+  })
+})
+
+describe('тени и затемнение по схеме темы (TOK-3)', () => {
+  it('светлая тема — от цвета текста, тёмная — чёрные', () => {
+    expect(learnThemeCss(defaultTheme)).toContain(`--color-shadow:${defaultTheme.colors.text}`)
+    const css = learnThemeCss(dark)
+    expect(css).toContain('--color-shadow:#000000')
+    expect(css).toContain('--color-backdrop:#00000099')
+  })
+})
+
+/** Значение переменной из CSS темы как есть (#RRGGBB или var(…)) */
+function hexOf(css: string, name: string) {
+  const value = css.match(new RegExp(`${name}:([^;}]+)`, 'u'))?.[1]
+  if (!value) throw new Error(`нет ${name}`)
+  return value
+}

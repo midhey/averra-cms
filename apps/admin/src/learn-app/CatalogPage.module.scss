@@ -289,7 +289,7 @@
 
   &[data-tone="done"] {
     background: var(--color-primary);
-    color: color-mix(in srgb, var(--level-3) 70%, var(--sticker-1));
+    color: var(--color-primary-accent);
   }
 
   &[data-tone="free"] {
