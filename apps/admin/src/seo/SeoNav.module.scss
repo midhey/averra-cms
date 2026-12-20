@@ -1,45 +1,6 @@
 @use "@averra/ui" as ui;
 
+// Вкладки стоят вплотную под шапкой экрана: подтягиваем к ней, вид — у мастера NavTabs
 .nav {
-  min-width: 0;
   margin-block-start: calc(var(--space-2) * -1);
-  border-bottom: ui.rem(1) solid var(--color-border);
-}
-
-.list {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-1);
-  padding: 0;
-  list-style: none;
-
-  > li {
-    max-width: 100%;
-  }
-}
-
-.link {
-  display: block;
-  padding: ui.rem(10) ui.rem(12);
-  margin-block-end: ui.rem(-1);
-  color: var(--color-text-muted);
-  text-decoration: none;
-  overflow-wrap: anywhere;
-  border-bottom: ui.rem(2) solid transparent;
-  border-radius: var(--radius-item) var(--radius-item) 0 0;
-
-  &:hover {
-    color: var(--color-text);
-  }
-
-  &:focus-visible {
-    @include ui.focus-ring;
-  }
-
-  // Текущий подраздел — не только цветом: жирный шрифт и черта снизу
-  &[aria-current="page"] {
-    font-weight: var(--font-weight-semibold);
-    color: var(--color-text);
-    border-bottom-color: var(--color-action);
-  }
 }

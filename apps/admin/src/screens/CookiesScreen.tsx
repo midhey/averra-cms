@@ -40,6 +40,7 @@ import { cx } from '../ui/cx'
 import { Select } from '../ui/Field'
 import { InlineAlert } from '../ui/InlineAlert'
 import { LongTextField } from '../ui/LongTextField'
+import { Note } from '../ui/Note'
 import { PageHeader } from '../ui/PageHeader'
 import { formClassName, Screen, Section } from '../ui/Screen'
 import { SegmentedControl } from '../ui/SegmentedControl'
@@ -189,7 +190,12 @@ function CookiesBody() {
                 ))}
               </Select>
             </div>
-            {problem && <InlineAlert tone="warning">{problem}</InlineAlert>}
+            {/* Появляется после выбора страницы: live, чтобы диктор прочитал */}
+            {problem && (
+              <InlineAlert tone="warning" live>
+                {problem}
+              </InlineAlert>
+            )}
             <LegalTemplates
               siteId={siteId}
               onCreated={(document) => {
@@ -309,11 +315,11 @@ function CookiePreview(props: PreviewProps) {
             }
           />
         </div>
-        <p className={styles.note}>
+        <Note>
           {!shown && 'Счётчиков нет — так уведомление будет выглядеть, когда вы их добавите. '}
           Цвета и шрифт берутся из темы сайта. Выбор посетителя хранится год; ссылка «Настройки
           cookie» внизу страницы снова откроет окно.
-        </p>
+        </Note>
       </Section>
     </div>
   )
@@ -376,12 +382,12 @@ function LegalTemplates({
           </div>
         )
       })}
-      <p className={styles.note}>
+      <Note>
         Шаблон подставит название, ИНН, ОГРН, адрес и почту из «SEO» → «Организация» и упомянет
         включённые сервисы: счётчики, формы заявок, уведомления в Telegram. Это черновик, а не
         юридическая гарантия: проверьте текст с юристом перед публикацией. Форма заявки ссылается на
         /privacy и /consent.
-      </p>
+      </Note>
       {created && !create.isPending && (
         <InlineAlert tone="success" live>
           Черновик «{legalPages[created].title}» создан. Проверьте его с юристом, поправьте и

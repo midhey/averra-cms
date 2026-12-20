@@ -226,7 +226,7 @@ function UserBlock({ name, roleName }: { name: string; roleName: string }) {
             label="Выйти"
             icon="logout"
             size="small"
-            disabled={logout.isPending}
+            loading={logout.isPending}
             onClick={() => logout.mutate()}
           />
         }

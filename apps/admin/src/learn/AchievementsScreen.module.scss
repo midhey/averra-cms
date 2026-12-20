@@ -61,6 +61,7 @@
   border: 0;
   border-block-start: 1px solid var(--color-border-subtle);
 
+  // stylelint-disable-next-line selector-disallowed-list -- место в сетке, вид — мастер
   > button { justify-self: start; }
 }
 

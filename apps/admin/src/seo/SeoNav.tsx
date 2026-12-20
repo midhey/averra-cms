@@ -1,4 +1,5 @@
 import { Link } from '@tanstack/react-router'
+import { NavTabs } from '../ui/Tabs'
 import styles from './SeoNav.module.scss'
 
 /**
@@ -17,16 +18,13 @@ export const seoTabs = [
 
 export function SeoNav() {
   return (
-    <nav aria-label="Разделы SEO" className={styles.nav}>
-      <ul className={styles.list}>
-        {seoTabs.map((tab) => (
-          <li key={tab.to}>
-            <Link to={tab.to} activeOptions={{ exact: true }} className={styles.link}>
-              {tab.label}
-            </Link>
-          </li>
-        ))}
-      </ul>
-    </nav>
+    <NavTabs
+      label="Разделы SEO"
+      className={styles.nav}
+      items={seoTabs.map((tab) => ({
+        label: tab.label,
+        link: (props) => <Link to={tab.to} activeOptions={{ exact: true }} {...props} />,
+      }))}
+    />
   )
 }

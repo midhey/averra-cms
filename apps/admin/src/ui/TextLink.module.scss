@@ -23,15 +23,40 @@
 }
 
 .button:where(.action) {
-  font-weight: 800;
+  font-weight: var(--font-weight-action);
 }
 
 .danger {
   color: var(--color-danger-text);
 }
 
-.button:disabled {
+// Недоступна и при aria-disabled (так её держат в фокусе на время паузы или запроса): иначе ссылка
+// выглядела бы рабочей и красилась под курсором, а нажатие молча не срабатывало. Признак не только
+// цвет — линия пропадает. Правило ниже миксинов и той же или большей специфичности, поэтому
+// перебивает и наведение
+.button:is(:disabled, [aria-disabled="true"]) {
   color: var(--color-text-muted);
   text-decoration-line: none;
   cursor: not-allowed;
+}
+
+// Идёт действие: вид недоступной, курсор — «занято», перед подписью спиннер
+.button[aria-busy="true"] {
+  cursor: progress;
+}
+
+.spinner {
+  display: inline-block;
+  margin-inline-end: var(--space-2);
+  vertical-align: -0.125em;
+}
+
+// Кегль — пропсом size, ссылка без размера наследует кегль текста вокруг. Правила после .button:
+// её font: inherit иначе сбросил бы размер у кнопки-ссылки
+.body {
+  font-size: var(--font-size-body);
+}
+
+.caption {
+  font-size: var(--font-size-caption);
 }

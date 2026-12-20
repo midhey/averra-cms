@@ -127,6 +127,7 @@ describe('состояние сборки и «Собрать заново»', (
         release: '20261016T080001Z-abcdef',
         peakRssBytes: 380 * 2 ** 20,
         error: null,
+        warnings: [],
       })
       expect(ok.live).toEqual(ok.latest)
 
@@ -144,6 +145,33 @@ describe('состояние сборки и «Собрать заново»', (
       })
       // На сайте осталась прежняя версия — её и показывает live
       expect(failed.live).toMatchObject({ release: '20261016T080001Z-abcdef' })
+    } finally {
+      await api.close()
+    }
+  })
+
+  it('удачная сборка с невыведенными блоками показывает, что не вышло и почему', async () => {
+    const holder: { queue?: ReturnType<typeof createPublishQueue> } = {}
+    const api = await createTestApi({
+      publisher: { request: (siteId) => holder.queue?.request(siteId) ?? Promise.resolve() },
+    })
+    const logs: string[] = []
+    try {
+      const warnings = ['Страница index, свой блок #b1 не выведен: нет поля «name»']
+      holder.queue = createPublishQueue({
+        db: api.db,
+        log: (message) => logs.push(message),
+        build: async () => ({ release: '20261016T080001Z-abcdef', warnings }),
+      })
+      const { headers } = await api.loginAs('owner')
+      const url = `/api/sites/${api.demoSiteId}/build`
+      await api.app.request(url, { method: 'POST', headers })
+      await holder.queue.idle()
+      const view = (await (await api.app.request(url, { headers })).json()) as BuildView
+      expect(view.latest).toMatchObject({ status: 'succeeded', warnings })
+      expect(view.live).toMatchObject({ warnings })
+      // И в журнал API: по нему разбирают сборку без админки
+      expect(logs.some((line) => line.includes(warnings[0] ?? '-'))).toBe(true)
     } finally {
       await api.close()
     }

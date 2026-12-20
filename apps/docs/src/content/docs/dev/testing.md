@@ -50,7 +50,7 @@ Typecheck изменённого пакета идёт всегда вместе
 | только стили: `*.scss`, `*.css` | стилевые проверки `@averra/ui` (компиляция `.scss` ui и админки, сырые цвета, объявленные `var()`) и тесты, которые читают текст CSS (ниже) | глазами на стенде 1440 и 390, светлая и тёмная тема; e2e не нужен | typecheck, тесты, весь e2e |
 | CSS блоков `packages/blocks/src/<папка>/*.css` | как выше; тесты блоков `src/<папка>/` (`base.css` — все тесты блоков) и `apps/renderer/src/lib/theme-roles.test.ts` | как выше | всё |
 | `apps/admin/src/theme/*.scss` | как выше; `src/theme/site-theme.test.ts` админки | как выше | всё |
-| исходники CSS серверных страниц: `packages/ui/src/learn.scss`, `learn-server.scss`, `_learn-reference.scss`, `apps/api/src/modules/leads/page.scss`, `foundation/{_index.scss,config,tokens,tools}`, `foundation/base/_global.scss`, `foundation/utilities/_accessibility.scss`, `themes/_learn.scss`, `components/`, `packages/blocks/src/ui/LogoText.module.css` | как выше и подсказку `pnpm --filter @averra/ui build:learn-css` (входы — `packages/ui/tools/learn-css.ts`) | глазами: админка и кабинет | всё |
+| исходники CSS серверных страниц: `packages/ui/src/learn.scss`, `learn-server.scss`, `_learn-reference.scss`, `apps/api/src/modules/leads/page.scss`, `learn/payment-page.scss`, `shared/_message-page.scss`, `foundation/{_index.scss,config,tokens,tools}`, `foundation/base/_global.scss`, `foundation/utilities/_accessibility.scss`, `themes/_learn.scss`, `components/`, `packages/blocks/src/ui/LogoText.module.css` | как выше и подсказку `pnpm --filter @averra/ui build:learn-css` (входы — `packages/ui/tools/learn-css.ts`) | глазами: админка и кабинет | всё |
 | `packages/schema` | typecheck схемы и всех зависимых; тесты схемы и `deploy/tests/fleet.test.ts` | e2e области, если менялся контракт API | тесты зависимых, e2e |
 | `packages/tokens`, `packages/blocks`, `packages/ui` (TS) | typecheck пакета и зависимых; все тесты пакета | глазами | тесты зависимых, e2e |
 | `apps/api/src/modules/<модуль>` | typecheck API и зависимых (админка, MCP, рендерер, e2e, пример); тесты `src/modules/<модуль>/` | e2e области и `@smoke` | всё |
@@ -114,7 +114,10 @@ CSS, `theme-roles.test.ts` рендерера — переменные темы 
 `pnpm --filter @averra/e2e exec playwright install --with-deps chromium`. Трасса в CI пишется только
 на повторе упавшего теста (`trace: on-first-retry`, повтор в CI один), локально — каждому тесту и
 остаётся у упавших. При падении трасса, снимок экрана и HTML-отчёт шарда сохраняются артефактом
-`e2e-traces-<номер>` из `e2e/test-results` и `e2e/playwright-report`.
+`e2e-traces-<номер>` из `e2e/test-results` и `e2e/playwright-report`. Если прогон зелёный, но тест
+прошёл только с повтора (flaky) и оставил трассу первой попытки, `e2e/test-results` сохраняется
+артефактом `e2e-flaky-traces-<номер>`: открыть — `pnpm --filter @averra/e2e exec playwright
+show-trace <trace.zip>`.
 
 Сценарии с тегом `@smoke` — вход, правка и публикация страницы, публикация со сборкой настоящим
 Astro в папку релиза, отправка формы и просмотр заявки, предпросмотр по ссылке, картинка из

@@ -16,6 +16,7 @@ import { EmptyState } from '../ui/EmptyState'
 import { TextInput } from '../ui/Field'
 import { InlineAlert } from '../ui/InlineAlert'
 import { PageHeader } from '../ui/PageHeader'
+import { Pagination } from '../ui/Pagination'
 import { ProgressBar } from '../ui/ProgressBar'
 import { Screen, splitLayoutClassName } from '../ui/Screen'
 import { SegmentedControl } from '../ui/SegmentedControl'
@@ -128,9 +129,6 @@ export function StudentsScreen({ studentId, search }: Props = {}) {
     enabled: showList,
   })
   const total = list.data?.total ?? 0
-  // Пока грузится следующая страница, листать дальше нельзя: кнопки aria-disabled
-  const firstPage = !deferred.offset || list.isPlaceholderData
-  const lastPage = deferred.offset + learnStudentsPageSize >= total || list.isPlaceholderData
   const contact = LearnOverviewContactFilter.safeParse(filters.filter).data
   const selected = studentId ?? (!narrow ? list.data?.items[0]?.id : undefined)
   const initialEmpty =
@@ -253,43 +251,16 @@ export function StudentsScreen({ studentId, search }: Props = {}) {
                     </EmptyState>
                   }
                 />
-                {(deferred.offset > 0 || total > learnStudentsPageSize) && (
-                  <div className={styles.pagination}>
-                    {/* aria-disabled, а не disabled: на первой и последней странице нажатая
-                        кнопка остаётся в фокусе, иначе он упал бы на body */}
-                    <Button
-                      size="small"
-                      aria-disabled={firstPage || undefined}
-                      onClick={() => {
-                        if (firstPage) return
-                        setFilters({
-                          ...filters,
-                          offset: Math.max(0, deferred.offset - learnStudentsPageSize),
-                        })
-                      }}
-                    >
-                      Назад
-                    </Button>
-                    <span>
-                      {Math.min(deferred.offset + 1, total)}–
-                      {Math.min(deferred.offset + learnStudentsPageSize, total)} из {total}
-                    </span>
-                    <Button
-                      size="small"
-                      aria-disabled={lastPage || undefined}
-                      onClick={() => {
-                        if (!lastPage) {
-                          setFilters({
-                            ...filters,
-                            offset: deferred.offset + learnStudentsPageSize,
-                          })
-                        }
-                      }}
-                    >
-                      Дальше
-                    </Button>
-                  </div>
-                )}
+                <Pagination
+                  label="Страницы учеников"
+                  className={styles.pagination}
+                  offset={deferred.offset}
+                  pageSize={learnStudentsPageSize}
+                  total={total}
+                  // Пока грузится следующая страница, листать дальше нельзя
+                  busy={list.isPlaceholderData}
+                  onChange={(offset) => setFilters({ ...filters, offset })}
+                />
               </>
             )}
           </section>

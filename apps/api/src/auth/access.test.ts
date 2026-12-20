@@ -32,6 +32,16 @@ const request = {
     app.request(page(siteId, slug), { headers }),
   save: (headers: Headers, slug: string, siteId = demoSiteId) =>
     app.request(page(siteId, slug), { method: 'PUT', headers: json(headers), body: draft(slug) }),
+  /** Токен сохраняет только с версией (иначе 428): создаёт страницу и пишет поверх её updatedAt */
+  saveAsToken: async (headers: Headers, slug: string, siteId = demoSiteId) => {
+    const created = await request.create(headers, slug, siteId)
+    const { updatedAt } = (await created.json()) as { updatedAt: string }
+    return app.request(page(siteId, slug), {
+      method: 'PUT',
+      headers: json(headers),
+      body: JSON.stringify({ ...JSON.parse(draft(slug)), updatedAt }),
+    })
+  },
   create: (headers: Headers, slug: string, siteId = demoSiteId) =>
     app.request(`/api/sites/${siteId}/pages`, {
       method: 'POST',
@@ -284,7 +294,9 @@ describe('токен API', () => {
 
   it('работает как редактор своего сайта: черновик, публикация, удаление', async () => {
     const { token } = await api.createToken()
-    expect((await request.save(bearer(token), 'by-token')).status).toBe(200)
+    expect((await request.saveAsToken(bearer(token), 'by-token')).status).toBe(200)
+    // Без версии токен черновик не пишет: агент не затрёт правки человека вслепую
+    expect((await request.save(bearer(token), 'by-token')).status).toBe(428)
     expect((await request.publish(bearer(token), 'by-token')).status).toBe(200)
     expect((await request.remove(bearer(token), 'by-token')).status).toBe(204)
     expect(await (await request.site(bearer(token))).json()).toMatchObject({ access: 'editor' })
@@ -338,7 +350,10 @@ describe('токен API', () => {
 
   it('изменяющим запросам Origin не нужен: у токена нет cookie, которую подставит браузер', async () => {
     const { token } = await api.createToken()
-    const res = await request.save({ ...bearer(token), origin: 'https://evil.example' }, 'origin')
+    const res = await request.saveAsToken(
+      { ...bearer(token), origin: 'https://evil.example' },
+      'origin',
+    )
     expect(res.status).toBe(200)
   })
 

@@ -179,3 +179,27 @@
 .narrowTable {
   max-width: ui.rem(420);
 }
+
+// Перестановка на витрине: пункт как в списках редактора — ручка, подпись, стрелки
+.sortableDemo {
+  display: grid;
+  gap: var(--space-2);
+  max-inline-size: ui.rem(420);
+  padding: 0;
+  margin: 0;
+  list-style: none;
+}
+
+.sortableItem {
+  display: flex;
+  gap: var(--space-2);
+  align-items: center;
+  padding: var(--space-2) var(--space-3);
+  background: var(--color-surface);
+  border: ui.rem(1) solid var(--color-border);
+  border-radius: var(--radius-control);
+}
+
+.sortableLabel {
+  flex: 1;
+}

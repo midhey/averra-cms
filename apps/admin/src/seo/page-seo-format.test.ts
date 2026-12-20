@@ -5,10 +5,10 @@ import { adviceText, checkPageSeo, clip, normalizedSeo, sortedChecks } from './p
 const mediaId = '11111111-1111-4111-8111-111111111111'
 
 describe('SEO страницы для сохранения', () => {
-  it('пустые строки, пробелы и снятый флажок — как будто полей нет', () => {
-    expect(
-      normalizedSeo({ title: '  ', description: '', canonical: ' ', noindex: false }),
-    ).toBeUndefined()
+  it('пустые строки и пробелы — как будто полей нет; явное «индексировать» окна хранится', () => {
+    expect(normalizedSeo({ title: '  ', description: '', canonical: ' ' })).toBeUndefined()
+    // noindex: false — снятый флажок у страницы-окна, без него окно скрыто от поисковиков
+    expect(normalizedSeo({ title: ' ', noindex: false })).toEqual({ noindex: false })
     expect(normalizedSeo({ title: 'Цены', image: { mediaId }, noindex: true })).toEqual({
       title: 'Цены',
       image: { mediaId },

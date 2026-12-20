@@ -358,10 +358,57 @@ export const Redirects = z
     }
   })
 
-/** Куда перенаправить путь запроса, или undefined. Таблица уже проверена схемой */
+/**
+ * Редиректы, которые ведут на этот путь сайта (`/sale`): путём или ссылкой https на свой сайт, с
+ * `?…` и `#…` или без. Страницу по такому адресу удалять нельзя — редирект повёл бы на 404
+ */
+export function redirectsTo(
+  redirects: readonly Redirect[],
+  path: string,
+  sameSitePath?: SameSitePath,
+): Redirect[] {
+  const target = normalizeRedirectPath(path)
+  return redirects.filter(({ to }) => targetPath(to, sameSitePath) === target)
+}
+
+/**
+ * Путь без учёта регистра латиницы: A–Z → a–z. Кириллица и коды %XX остаются как есть — у
+ * кириллицы регистр может значить другое слово, а коды в нормализованном пути уже в одном регистре
+ */
+const asciiFolded = (path: string) =>
+  path.replace(/%[0-9A-F]{2}|[A-Z]+/g, (part) => (part.startsWith('%') ? part : part.toLowerCase()))
+
+/**
+ * Куда перенаправить путь запроса, или undefined. Таблица уже проверена схемой. Сначала точное
+ * совпадение, потом — без учёта регистра латиницы: в старых ссылках после переезда часто
+ * заглавные (/Old-Page), а путь на сервере регистрозависим. Точное совпадение главнее: таблица
+ * с /Old и /old работает как записана.
+ *
+ * Схема ищет петли только по точным совпадениям, а без учёта регистра петля возможна
+ * (/Sale → /sale, /a → /B и /b → /a). Поэтому совпадение без регистра берётся, только если цепочка
+ * от него не возвращается туда, где уже была: иначе посетитель получит 404, а не «слишком много
+ * перенаправлений». Ссылки https здесь считаются внешними: адреса сайта функция не знает
+ */
 export function findRedirect(redirects: readonly Redirect[], requestPath: string) {
   const path = normalizeRedirectPath(requestPath)
-  return redirects.find((redirect) => redirect.from === path)?.to
+  const exact = redirects.find((redirect) => redirect.from === path)
+  if (exact) return exact.to
+  const byFolded = new Map<string, string>()
+  for (const { from, to } of redirects) {
+    if (!byFolded.has(asciiFolded(from))) byFolded.set(asciiFolded(from), to)
+  }
+  const byFrom = new Map(redirects.map(({ from, to }) => [from, to]))
+  const lookup = (step: string) => byFrom.get(step) ?? byFolded.get(asciiFolded(step))
+  const found = byFolded.get(asciiFolded(path))
+  if (found === undefined) return undefined
+  const visited = new Set([asciiFolded(path)])
+  for (let step = targetPath(found, undefined); step !== undefined; ) {
+    if (visited.has(asciiFolded(step))) return undefined
+    visited.add(asciiFolded(step))
+    const to = lookup(step)
+    step = to === undefined ? undefined : targetPath(to, undefined)
+  }
+  return found
 }
 
 /**

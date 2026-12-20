@@ -11,6 +11,7 @@ import {
   DRAFT_CHANGED_CODE,
   DraftVersion,
   describeApiError,
+  draftVersion,
   Footer,
   footerLayoutTitles,
   footerToneTitles,
@@ -102,6 +103,8 @@ const SavedDraft = z.object({
       })
       .optional()
       .catch(undefined),
+    // Страница-окно по умолчанию скрыта от поисковиков: совет SEO должен это знать
+    window: z.unknown().optional(),
   }),
 })
 
@@ -159,9 +162,12 @@ type SiteRef = z.output<typeof SiteRef>
  */
 const versionField = (read: string) =>
   DraftVersion.nullable().describe(
-    `Версия черновика: version из ${read} или из ответа прошлого сохранения. null — только если черновика ещё нет или ${read} вернул version: null`,
+    `Версия черновика: version из ${read} или из ответа прошлого сохранения. null — только если черновика ещё нет или ${read} вернул version: null. Если черновик есть, null отклоняется без записи`,
   )
-/** Та же версия для вызова из кода (скрипты, тесты): без неё — запись без сверки, как раньше */
+/**
+ * Та же версия для вызова из кода (скрипты, тесты): без неё MCP берёт версию текущего черновика и
+ * пишет поверх него, как раньше. Агенту это недоступно: в схеме инструмента поле обязательно
+ */
 const optionalVersion = DraftVersion.nullable().optional()
 
 const LearnCourseRef = SiteRef.extend({ slug: LearnKey.describe('Адрес курса из list_courses') })
@@ -373,7 +379,7 @@ const rules = [
   'gallery — 1–24 фото { image, caption }, image необязателен (без него — пустая плашка до замены). reviews — 1–12 отзывов { quote, name, caption, photo }: только настоящие отзывы из брифа, иначе заглушки. clients — 2–24 клиента { name, logo }, name — название компании, оно же alt логотипа. team — 1–24 человека { name, role, photo }. contacts — телефон (phone), почта (email), адрес (address), часы (hours) строками, хотя бы одно из phone, email, address; карта — mapService (yandex или 2gis) и необязательные coordinates «широта, долгота», ссылку «Открыть на карте» блок строит сам, чужую карту не встраивает. markup: true добавляет разметку организации из настроек «SEO → Организация» — ставь, только если человек об этом просил.',
   `SEO страницы — необязательное поле seo рядом с blocks: { title, description, shareTitle, shareDescription, image, imageAlt, canonical, noindex }, все поля необязательны. Без title заголовок во вкладке и в поиске собирается по шаблону сайта из заголовка страницы; title пишется целиком, шаблон к нему не добавляется — лучше ${SEO_TITLE_RANGE.min}–${SEO_TITLE_RANGE.max} символов. description — 1–2 предложения о том, что на странице, ${SEO_DESCRIPTION_RANGE.min}–${SEO_DESCRIPTION_RANGE.max} символов (без него берётся описание сайта).`,
   'seo.shareTitle и seo.shareDescription — заголовок и описание для превью ссылки в мессенджерах и соцсетях (og:title, og:description), если они должны отличаться от поисковых: короче и живее; пусто — title и description. seo.imageAlt — что на картинке для соцсетей (og:image:alt), коротко, для незрячих.',
-  'seo.image — { mediaId } картинки для соцсетей из медиатеки, лучше 1200 × 630; без неё — картинка сайта, а если нет и её — карточка из заголовка страницы. seo.canonical — путь на этом сайте (/ceny/) или https://…, только если страница копирует другую; иначе не задавай. noindex: true скрывает страницу от поисковиков — только для служебных страниц («Спасибо», политика).',
+  'seo.image — { mediaId } картинки для соцсетей из медиатеки, лучше 1200 × 630; без неё — картинка сайта, а если нет и её — карточка из заголовка страницы. seo.canonical — путь на этом сайте (/ceny/) или https://…, только если страница копирует другую; иначе не задавай. noindex: true скрывает страницу от поисковиков — только для служебных страниц («Спасибо», политика). Страница-окно (content.window) скрыта от поисковиков и без noindex; noindex: false открывает её поиску.',
   `Адрес новой страницы — короткий, 2–4 слова, не длиннее ${SLUG_RECOMMENDED_MAX} символов. У картинок в блоках alt описывает, что на картинке, а не имя файла.`,
   'get_page и save_draft возвращают seoChecks — советы по SEO черновика (warning — стоит поправить, problem — важно). Публиковать они не мешают, но поправь их, если можешь.',
   'Страница с адресом 404 — служебная: её показывают на адресах, где страницы нет. Делай её из блоков, как обычную, с кнопкой на главную.',
@@ -597,6 +603,27 @@ async function withVersionFallback(
   return { response, checked: false }
 }
 
+/** Отказ на version: null, когда у черновика версия есть: сохранение вслепую затёрло бы чужое */
+export const versionRequiredMessage = (read: string) =>
+  `У черновика уже есть версия: прочитай ${read} и передай version из ответа. Ничего не записано: без версии сохранение затёрло бы правки человека`
+
+/**
+ * С какой версией сохранять. version: null — «черновика нет или установка без версий»: MCP
+ * перечитывает черновик, и если версия у него есть (актуальная установка), отказывает без записи.
+ * Без сверки пишет, только когда get_* сам вернул version: null (установка старше 0.16).
+ * undefined — вызов из кода: поверх текущего черновика, с его версией
+ */
+async function baseVersion(
+  version: string | null | undefined,
+  current: () => Promise<string | null>,
+  read: string,
+) {
+  if (version) return version
+  const now = await current()
+  if (version === null && now !== null) throw new Error(versionRequiredMessage(read))
+  return now ?? undefined
+}
+
 /** Пометка в ответе, когда установка старая и версию не сверила */
 const NO_VERSION_CHECK =
   'Установка старше 0.16 не сверяет версию черновика: сохранено без сверки. Если человек правил черновик после твоего чтения, его правки могли пропасть — предупреди его'
@@ -705,7 +732,7 @@ export function cmsTools(client: Api | undefined) {
         ? await ownH1Of(siteId)
         : undefined
       const checks = pageSeoChecks(
-        { slug, title, blocks: draft.blocks, seo: draft.seo },
+        { slug, title, blocks: draft.blocks, seo: draft.seo, window: draft.window },
         siteSeo,
         ownH1 ? { ownH1 } : {},
       )
@@ -783,9 +810,14 @@ export function cmsTools(client: Api | undefined) {
     }: z.input<typeof SaveLessonDraftInput>) => {
       const param = { siteId: await siteOf(siteId), slug, id: lessonId }
       const read = () => unwrap(() => lesson.$get({ param }))
+      // Вызов из кода без ревизии: API требует её от токена (иначе 428) — берём ревизию черновика
+      const current =
+        revision === undefined
+          ? z.object({ draftRevision: LearnDraftRevision }).parse(await read()).draftRevision
+          : revision
       const { response, checked } = await withVersionFallback(
         'revision',
-        () => lesson.$put({ param, json: { content, revision } }),
+        () => lesson.$put({ param, json: { content, revision: current } }),
         () => lesson.$put({ param, json: { content } }),
       )
       const saved = await unwrap(async () => response, {
@@ -827,8 +859,13 @@ export function cmsTools(client: Api | undefined) {
     }: z.input<typeof SaveReferenceArticleInput>) => {
       const param = { siteId: await siteOf(siteId), slug, key }
       const read = () => unwrap(() => article.$get({ param }))
+      const base = await baseVersion(
+        version,
+        async () => versionOf.parse(field('version')(await read())),
+        'get_reference_article',
+      )
       const saved = await unwrap(
-        () => article.$put({ param, query: { version: version ?? undefined }, json: { content } }),
+        () => article.$put({ param, query: { version: base }, json: { content } }),
         { read: 'get_reference_article', saved: sameDraft(read, field('draft'), content) },
       )
       return { slug, key, status: 'draft', version: versionOf.parse(field('version')(saved)) }
@@ -854,11 +891,29 @@ export function cmsTools(client: Api | undefined) {
     }: z.input<typeof SavePlacementDraftInput>) => {
       const param = { siteId: await siteOf(siteId), slug: courseSlug }
       const read = () => unwrap(() => course.placement.$get({ param }))
+      const base = await baseVersion(
+        version,
+        async () => {
+          const res = await course.placement.$get({ param }).catch((cause: unknown) => {
+            throw requestFailed(cause)
+          })
+          // Банка ещё нет — создание. Версия «пусто» в ?version=: банк, который появится между
+          // чтением и записью, даст 409, а не будет затёрт
+          if (res.status === 404) {
+            const body: unknown = await res.clone().json()
+            if (ApiError.safeParse(body).data?.error.message.includes('нет теста уровня')) {
+              return null
+            }
+          }
+          return versionOf.parse(field('version')(await unwrap(async () => res)))
+        },
+        'get_placement',
+      )
       const saved = await unwrap(
         () =>
           course.placement.$put({
             param,
-            query: { version: version ?? undefined },
+            query: { version: base ?? draftVersion(null) },
             json: placement,
           }),
         { read: 'get_placement', saved: sameDraft(read, field('draft'), placement.questions) },
@@ -968,7 +1023,20 @@ export function cmsTools(client: Api | undefined) {
     saveDraft: async ({ siteId, slug, title, content, updatedAt }: SaveDraftInput) => {
       const param = { siteId: await siteOf(siteId), slug }
       let version = updatedAt ?? undefined
-      if (updatedAt === null) {
+      let create = updatedAt === null
+      // Вызов из кода без версии: API требует её от токена (иначе 428) — берём версию текущего
+      // черновика, а страницы нет — создаём, как с null
+      if (updatedAt === undefined) {
+        const current = await page.$get({ param }).catch((cause: unknown) => {
+          throw requestFailed(cause)
+        })
+        if (current.status === 404) create = true
+        else {
+          const fresh = await unwrap(async () => current)
+          version = z.object({ updatedAt: PageDraftVersion }).parse(fresh).updatedAt
+        }
+      }
+      if (create) {
         const created = await sites[':siteId'].pages
           .$post({ param: { siteId: param.siteId }, json: { slug, title, template: 'empty' } })
           .catch((cause: unknown) => {
@@ -1080,33 +1148,48 @@ export function cmsTools(client: Api | undefined) {
       const param = { siteId: await siteOf(siteId) }
       const endpoint = sites[':siteId'].theme
       const read = () => unwrap(() => endpoint.$get({ param }))
+      const base = await baseVersion(
+        version,
+        async () => versionOf.parse(field('version')(await read())),
+        'get_theme',
+      )
       return SiteThemeView.parse(
-        await unwrap(
-          () => endpoint.$put({ param, query: { version: version ?? undefined }, json: theme }),
-          { read: 'get_theme', saved: sameDraft(read, field('draft'), theme) },
-        ),
+        await unwrap(() => endpoint.$put({ param, query: { version: base }, json: theme }), {
+          read: 'get_theme',
+          saved: sameDraft(read, field('draft'), theme),
+        }),
       )
     },
     saveHeaderDraft: async ({ siteId, header, version }: z.output<typeof SaveHeaderDraftInput>) => {
       const param = { siteId: await siteOf(siteId) }
       const endpoint = sites[':siteId'].header
       const read = () => unwrap(() => endpoint.$get({ param }))
+      const base = await baseVersion(
+        version,
+        async () => versionOf.parse(field('version')(await read())),
+        'get_header',
+      )
       return SiteHeaderView.parse(
-        await unwrap(
-          () => endpoint.$put({ param, query: { version: version ?? undefined }, json: header }),
-          { read: 'get_header', saved: sameDraft(read, field('draft'), header) },
-        ),
+        await unwrap(() => endpoint.$put({ param, query: { version: base }, json: header }), {
+          read: 'get_header',
+          saved: sameDraft(read, field('draft'), header),
+        }),
       )
     },
     saveFooterDraft: async ({ siteId, footer, version }: z.output<typeof SaveFooterDraftInput>) => {
       const param = { siteId: await siteOf(siteId) }
       const endpoint = sites[':siteId'].footer
       const read = () => unwrap(() => endpoint.$get({ param }))
+      const base = await baseVersion(
+        version,
+        async () => versionOf.parse(field('version')(await read())),
+        'get_footer',
+      )
       return SiteFooterView.parse(
-        await unwrap(
-          () => endpoint.$put({ param, query: { version: version ?? undefined }, json: footer }),
-          { read: 'get_footer', saved: sameDraft(read, field('draft'), footer) },
-        ),
+        await unwrap(() => endpoint.$put({ param, query: { version: base }, json: footer }), {
+          read: 'get_footer',
+          saved: sameDraft(read, field('draft'), footer),
+        }),
       )
     },
     /**
@@ -1189,16 +1272,19 @@ export function cmsTools(client: Api | undefined) {
         }
         base = versionOf.parse(field('version')(await unwrap(async () => res))) ?? undefined
         created = true
+      } else if (version === undefined) {
+        // Вызов из кода без версии: поверх текущего черновика, а нет такого ключа — создаём блок и
+        // сохраняем поверх заготовки. API без версии от токена черновик не пишет
+        const current = await customBlocksApi[':key'].$get({ param }).catch((cause: unknown) => {
+          throw requestFailed(cause)
+        })
+        const source = current.status === 404 ? create : async () => current
+        base = versionOf.parse(field('version')(await unwrap(source))) ?? undefined
+        created = current.status === 404
       }
-      let res = await put(base).catch((cause: unknown) => {
+      const res = await put(base).catch((cause: unknown) => {
         throw requestFailed(cause)
       })
-      if (res.status === 404 && version === undefined) {
-        // Вызов из кода без версии: нет такого ключа — создаём блок и сохраняем поверх заготовки
-        await unwrap(create)
-        created = true
-        res = await put()
-      }
       const read = () => unwrap(() => customBlocksApi[':key'].$get({ param }))
       const saved = CustomBlockDetail.parse(
         await unwrap(async () => res, {
@@ -1272,13 +1358,19 @@ export function cmsTools(client: Api | undefined) {
       const param = { siteId: await siteOf(undefined) }
       const endpoint = sites[':siteId'].script
       const read = () => unwrap(() => endpoint.$get({ param }))
+      const base = await baseVersion(
+        version,
+        async () => versionOf.parse(field('version')(await read())),
+        'get_site_script',
+      )
       const state = SiteScriptState.parse(
-        await unwrap(
-          () => endpoint.$put({ param, query: { version: version ?? undefined }, json: script }),
-          { read: 'get_site_script', saved: sameDraft(read, field('draft'), script) },
-        ),
+        await unwrap(() => endpoint.$put({ param, query: { version: base }, json: script }), {
+          read: 'get_site_script',
+          saved: sameDraft(read, field('draft'), script),
+        }),
       )
       return {
+        // Без версии от агента (вызов из кода или старая установка) прежний черновик заменён целиком
         note: version
           ? undefined
           : DRAFT_REPLACED_NOTE.replace('(list_custom_blocks)', '(get_site_script)'),
@@ -1305,11 +1397,16 @@ export function cmsTools(client: Api | undefined) {
         const list = await unwrap(() => endpoint.$get({ param: { siteId: param.siteId } }))
         return Array.isArray(list) ? list.find((item) => field('id')(item) === template) : undefined
       }
+      const base = await baseVersion(
+        version,
+        async () => versionOf.parse(field('version')(await read())),
+        'list_mail_templates',
+      )
       const saved = await unwrap(
         () =>
           endpoint[':template'].draft.$put({
             param,
-            query: { version: version ?? undefined },
+            query: { version: base },
             json: text,
           }),
         { read: 'list_mail_templates', saved: sameDraft(read, field('draft'), text) },

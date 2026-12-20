@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto'
 import { customBlockScriptFile, scriptSyntaxError, siteScriptFile } from '@averra/blocks'
-import { type SiteScript, siteCsp } from '@averra/schema'
+import { renderWarning, type SiteScript, siteCsp } from '@averra/schema'
 
 // Свой JS на сайте: каждый скрипт — отдельный файл /_scripts/<имя>.<хеш>.js. Хеш содержимого в
 // имени: файл не меняется под своим адресом, сервер отдаёт его с кешем навсегда, а новая версия
@@ -37,7 +37,8 @@ function fileOf(prefix: string, content: string): ScriptFile {
 function usable(code: string | undefined, what: string): code is string {
   if (!code || code.trim() === '') return false
   const error = scriptSyntaxError(code)
-  if (error) console.warn(`${what} не выведен: ${error}`)
+  // Общее начало строки — чтобы API показал причину в журнале сборки (renderWarning)
+  if (error) console.warn(renderWarning(`${what} не выведен: ${error}`))
   return error === undefined
 }
 

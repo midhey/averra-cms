@@ -2,6 +2,8 @@ import { FORM_MAX_FIELDS, form } from '@averra/schema'
 import { and, eq, sql } from 'drizzle-orm'
 import { afterAll, describe, expect, it, vi } from 'vitest'
 import { leads, mailOutbox, pages, type StoredLeadField, sites } from '../../db/schema'
+import { dailyMailLimits } from '../../mail/daily-limits'
+import { mailboxKey } from '../../mail/mailbox-key'
 import { memoryMailer } from '../../mail/memory-mailer'
 import { createTestApi, sendQueue, type TestApi } from '../../testing'
 import { LEAD_BODY_LIMIT } from './public-routes'
@@ -49,11 +51,16 @@ const formBlock = (props: Record<string, unknown> = formProps) => ({
 
 let siteCount = 0
 
-/** Новый сайт владельца с опубликованной главной, на которой стоит форма */
+/**
+ * Новый сайт владельца с опубликованной главной, на которой стоит форма. Подтверждение
+ * посетителю включено, как его включает владелец в «Заявках»: у нового сайта оно выключено
+ * (это проверяет тест настроек заявок), а тесты здесь проверяют само письмо
+ */
 async function siteWithForm(testApi: TestApi = api, headers: Headers = owner.headers) {
   siteCount += 1
   // API сайтов не создаёт (одна установка — один сайт): сайт кладётся напрямую (testing.ts)
   const id = await testApi.createSite(`Ремонт ${siteCount}`)
+  await testApi.db.update(sites).set({ leadConfirmation: true }).where(eq(sites.id, id))
   await saveDraft(testApi, id, [formBlock()], headers)
   await publish(testApi, id, headers)
   return id
@@ -428,6 +435,24 @@ describe('приём заявки', () => {
     expect((await submit(siteId, validFields())).status).toBe(404)
     expect((await submit(crypto.randomUUID(), validFields())).status).toBe(404)
     expect(await leadsOf(api, siteId)).toEqual([])
+  })
+
+  it('скрытая на сайте форма после публикации не принимает заявки — 404, как удалённая', async () => {
+    const siteId = await siteWithForm()
+    await saveDraft(api, siteId, [{ ...formBlock(), hidden: true }])
+    await publish(api, siteId)
+    const res = await submit(siteId, validFields({ email: freshEmail() }))
+    expect(res.status).toBe(404)
+    expect(await res.text()).toContain('Форма не найдена')
+    // Ни заявки, ни писем о ней
+    expect(await leadsOf(api, siteId)).toEqual([])
+    expect(await outboxOf(api, siteId)).toEqual([])
+
+    // Показали снова — заявки снова принимаются
+    await saveDraft(api, siteId, [formBlock()])
+    await publish(api, siteId)
+    expect((await submit(siteId, validFields())).status).toBe(303)
+    expect(await leadsOf(api, siteId)).toHaveLength(1)
   })
 
   it('ошибки — понятная страница с подписями полей и ссылкой назад', async () => {
@@ -922,6 +947,46 @@ describe('письма о заявке', () => {
     expect((await outboxOf(api, other)).map((mail) => mail.template)).toContain('lead-received')
   })
 
+  it('суточный потолок подтверждений сайта: заявка и письмо владельцам есть, письма посетителю нет', async () => {
+    const logs: string[] = []
+    const logged = await createTestApi({ mail: memoryMailer(), log: (line) => logs.push(line) })
+    try {
+      const loggedOwner = await logged.loginAs('owner')
+      const siteId = await siteWithForm(logged, loggedOwner.headers)
+      // Подтверждения, ушедшие за сутки: счёт — по очереди писем, он переживает перезапуск API
+      const max = dailyMailLimits.leadConfirmations.max
+      await logged.db.insert(mailOutbox).values(
+        Array.from({ length: max }, (_, i) => ({
+          template: 'lead-received',
+          recipient: `sent-${i}@example.ru`,
+          recipientKey: mailboxKey(`sent-${i}@example.ru`),
+          siteId,
+          status: 'sent' as const,
+          sentAt: new Date(),
+        })),
+      )
+      for (const email of [freshEmail(), freshEmail()]) {
+        const res = await submit(siteId, validFields({ email }), { testApi: logged })
+        expect(res.status).toBe(303)
+      }
+      expect(await leadsOf(logged, siteId)).toHaveLength(2)
+      const queued = (await outboxOf(logged, siteId)).map((mail) => mail.template)
+      expect(queued.filter((template) => template === 'lead-received')).toHaveLength(max)
+      expect(queued.filter((template) => template === 'lead-new')).toHaveLength(2)
+      // В журнале — одна строка, а не на каждую заявку
+      expect(logs.filter((line) => line.includes('суточный предел подтверждений'))).toHaveLength(1)
+
+      // Потолок у каждого сайта свой
+      const other = await siteWithForm(logged, loggedOwner.headers)
+      await submit(other, validFields({ email: freshEmail() }), { testApi: logged })
+      expect((await outboxOf(logged, other)).map((mail) => mail.template)).toContain(
+        'lead-received',
+      )
+    } finally {
+      await logged.close()
+    }
+  })
+
   it('почта выключена: заявка сохраняется, писем нет, раздел говорит об этом', async () => {
     const off = await createTestApi({ mail: 'off' })
     try {
@@ -1317,11 +1382,13 @@ describe('раздел «Заявки» в админке', () => {
     }
   })
 
-  it('настройки заявок: схема, сохранение и чтение', async () => {
-    const siteId = await siteWithForm()
+  it('настройки заявок: схема, сохранение и чтение; у нового сайта подтверждение выключено', async () => {
+    // Подтверждение — письмо на адрес, который вводит аноним: новый сайт без него, владелец
+    // включает его сам
+    const siteId = await api.createSite('Новый сайт')
     const url = `${leadsUrl(siteId)}/settings`
     const initial = await api.app.request(url, { headers: owner.headers })
-    expect(await initial.json()).toEqual({ retentionDays: 180, confirmToVisitor: true })
+    expect(await initial.json()).toEqual({ retentionDays: 180, confirmToVisitor: false })
     // Адресов в настройках заявок больше нет: их ведёт модуль уведомлений
     const bad = await api.app.request(url, {
       method: 'PUT',

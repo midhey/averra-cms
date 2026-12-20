@@ -11,6 +11,7 @@ import type { FormEvent } from 'react'
 import { sentAnchor } from '../form/Form'
 import { Brand } from '../header/Brand'
 import { NewTabNote, tabProps } from '../header/new-tab'
+import { Button } from '../ui/Button'
 import styles from './SiteFooter.module.css'
 import type { FooterCallbackView, SiteFooterView } from './view'
 
@@ -283,9 +284,9 @@ function Callback({ callback }: { callback: FooterCallbackView }) {
               </div>
             )
           })}
-          <button type="submit" className={styles.submit}>
+          <Button type="submit" className={styles.submit}>
             {callback.button}
-          </button>
+          </Button>
         </div>
         {/* Ловушка для ботов: человек её не видит и не заполняет */}
         <div className={styles.trap} aria-hidden="true">

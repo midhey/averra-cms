@@ -5,6 +5,7 @@
 // внешних загрузок: Astro собирает его в /_astro/… только на страницы, где есть окно или поведение
 // (behaviorsNeeded). Решение — «Решения → Окна и поведения»
 
+import { SUBMISSION_KEY_FIELD } from '@averra/schema/lead-attribution'
 import {
   formAction,
   formControls,
@@ -310,7 +311,17 @@ function resetForms(dialog: HTMLElement) {
   )) {
     box.removeAttribute('data-sent')
     const form = box.querySelector<HTMLFormElement>('form')
-    if (form) resetForm(form)
+    if (!form) continue
+    resetForm(form)
+    // Ключ отправки — один на показ формы. reset() скрытое поле не чистит, и новая заявка
+    // с теми же значениями (автозаполнение) ушла бы со старым ключом: API принял бы её за повтор
+    // и молча не сохранил. Без поля скрипт атрибуции поставит новый ключ при следующей отправке.
+    // После ошибки ключ остаётся: повтор той же заявки должен остаться повтором
+    for (const key of Array.from(
+      form.querySelectorAll(`input[type="hidden"][name="${SUBMISSION_KEY_FIELD}"]`),
+    )) {
+      key.remove()
+    }
   }
   for (const error of Array.from(dialog.querySelectorAll<HTMLElement>('[data-form-error]'))) {
     error.hidden = true

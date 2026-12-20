@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { DraftVersion } from '../draft-version'
 import { LearnAccess, LearnKey } from './common'
 import { LearnCourseContent, LearnLessonContent, LearnUnitContent } from './course'
 import { LearnPlacementQuestions } from './placement'
@@ -28,7 +29,8 @@ export const LearnCreateLesson = LearnLessonDraft.safeExtend({ id: LearnKey })
 /**
  * Ревизия черновика урока, которую видел редактор (draftRevision из ответа API). API сверяет её
  * при сохранении и публикации: черновик, который поменяли в другом месте, молча не затирается и
- * непрочитанным на сайт не уходит. Без ревизии (MCP) — запись как раньше, без сверки
+ * непрочитанным на сайт не уходит. Без ревизии — запись без сверки (скрипты); токену API она
+ * обязательна, MCP присылает её всегда
  */
 export const LearnDraftRevision = z.int().nonnegative()
 export const LearnLessonSave = LearnLessonDraft.safeExtend({
@@ -38,6 +40,33 @@ export const LearnLessonSave = LearnLessonDraft.safeExtend({
 export const LearnLessonPublish = z.object({ revision: LearnDraftRevision.optional() })
 /** Возврат версии урока в черновик: ревизия черновика, поверх которого возвращают */
 export const LearnLessonRestore = LearnLessonPublish
+/**
+ * Что видел человек перед «Опубликовать правки» курса или юнита: ревизии уроков (draftRevision) и
+ * версии юнитов из оглавления, версии настроек курса и банка теста. Изменившееся после — 409
+ * draft_changed со списком, ничего не опубликовано. Урок или юнит, которого нет в списке (его
+ * создали после), тоже считается изменившимся
+ */
+export const LearnPublishSeen = z.object({
+  lessons: z.record(LearnKey, LearnDraftRevision),
+  units: z.record(LearnKey, DraftVersion),
+  course: DraftVersion.optional(),
+  placement: DraftVersion.optional(),
+})
+export type LearnPublishSeen = z.infer<typeof LearnPublishSeen>
+/** Тело публикации курса и юнита: можно не присылать (скрипты) — тогда без сверки, как раньше */
+export const LearnPublishDraft = z.object({ seen: LearnPublishSeen.optional() })
+/**
+ * Возврат версии курса из истории: version — версия настроек курса на экране (draftVersion из
+ * оглавления), bankVersion — версия банка теста на экране. Банк из снимка возвращается только при
+ * совпавшей bankVersion; снимок без банка банк не трогает
+ */
+export const LearnCourseRestoreQuery = z.object({
+  version: DraftVersion.optional(),
+  bankVersion: DraftVersion.optional(),
+})
+/** Что стало с банком теста при возврате курса: вернули, снимок без банка, банк изменили */
+export const LearnRestoredPlacement = z.enum(['restored', 'untouched', 'kept'])
+export type LearnRestoredPlacement = z.infer<typeof LearnRestoredPlacement>
 export const LearnLessonAccess = z.enum([...LearnAccess.options, 'inherit'])
 export type LearnLessonAccess = z.infer<typeof LearnLessonAccess>
 export const LearnLessonAccessDraft = z.object({ access: LearnLessonAccess })

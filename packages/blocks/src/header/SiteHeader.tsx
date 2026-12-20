@@ -1,9 +1,11 @@
 import type { MediaMap } from '@averra/schema'
+import { Button } from '../ui/Button'
 import { Brand } from './Brand'
 import { NewTabNote, tabProps } from './new-tab'
 import styles from './SiteHeader.module.css'
 import {
   CONTENT_ID,
+  headerButtonShape,
   headerMenuRow,
   headerRowButton,
   headerWatchesScroll,
@@ -56,7 +58,7 @@ export function SiteHeader({ view, media, preview }: SiteHeaderProps) {
         // Длинное меню на широком экране — своей строкой под логотипом (headerMenuRow)
         data-menu-row={headerMenuRow(view) ? '' : undefined}
         data-line={look.divider ? undefined : 'none'}
-        data-button-shape={look.buttonShape === 'theme' ? undefined : look.buttonShape}
+        data-button-shape={headerButtonShape(view)}
         data-button-hover={look.buttonHover === 'shade' ? undefined : look.buttonHover}
         data-link-hover={look.linkHover === 'underline' ? undefined : look.linkHover}
         data-mobile-button={
@@ -113,10 +115,15 @@ export function SiteHeader({ view, media, preview }: SiteHeaderProps) {
                 </a>
               )}
               {button && (
-                <a className={styles.button} href={button.href} {...tabProps(button)}>
+                <Button
+                  href={button.href}
+                  size="compact"
+                  className={styles.button}
+                  {...tabProps(button)}
+                >
                   <ButtonLabel label={button.label} mobileLabel={button.mobileLabel} />
                   <NewTabNote link={button} className={styles.visuallyHidden} />
-                </a>
+                </Button>
               )}
               {hasPanel && (
                 <details className={styles.menu} data-header-menu="">
@@ -129,19 +136,21 @@ export function SiteHeader({ view, media, preview }: SiteHeaderProps) {
                     {(buttonInPanel || phone || view.address) && (
                       <div className={styles.panelActions}>
                         {button && buttonInPanel && (
-                          <a
-                            className={styles.panelButton}
+                          <Button
                             href={button.href}
+                            size="compact"
+                            className={styles.panelButton}
                             {...tabProps(button)}
                           >
                             {button.mobileLabel || button.label}
                             <NewTabNote link={button} className={styles.visuallyHidden} />
-                          </a>
+                          </Button>
                         )}
                         {phone && (
-                          <a className={styles.panelPhone} href={phone.href}>
+                          // Номер — контурной кнопкой под основной, как в концепте телефона
+                          <Button href={phone.href} appearance="outline" size="compact">
                             {phone.text}
-                          </a>
+                          </Button>
                         )}
                         {/* Адрес — как в концепте телефона, под номером */}
                         {view.address && <p className={styles.panelAddress}>{view.address}</p>}

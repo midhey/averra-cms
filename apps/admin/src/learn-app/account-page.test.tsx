@@ -179,7 +179,7 @@ it.each(['/login', '/register'] as const)(
     const heading = await screen.findByRole('heading', { name: 'Новый ученик' })
     expect(heading).toBe(document.activeElement)
     expect(screen.getByLabelText<HTMLInputElement>('Как к вам обращаться').value).toBe('Анна')
-    expect(screen.getByRole('link', { name: 'политике' }).getAttribute('href')).toBe(policyUrl)
+    expect(screen.getByRole('link', { name: /^политике/ }).getAttribute('href')).toBe(policyUrl)
     const complete = () => screen.getByRole('button', { name: 'Создать кабинет' })
     await user.click(complete())
     expect(consent()?.getAttribute('aria-invalid')).toBe('true')

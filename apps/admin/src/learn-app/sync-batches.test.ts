@@ -6,7 +6,7 @@ import {
   learnBatchSize,
 } from '@averra/schema'
 import { expect, it } from 'vitest'
-import { learnBatches, splitBatch } from './sync-batches'
+import { anonymousBatches, emptySnapshot, learnBatches, splitBatch } from './sync-batches'
 
 const studentId = '8c14a850-081b-4537-9e1c-c4c976bf0308'
 const now = '2026-12-14T10:00:00.000Z'
@@ -71,4 +71,27 @@ it('делит пакет из старой очереди, который се�
   for (const part of parts ?? []) expect(bodyBytes(part)).toBeLessThanOrEqual(learnBatchBytes)
   expect(parts?.flatMap(({ vocab }) => vocab ?? [])).toEqual(old.vocab)
   expect(splitBatch({ id: crypto.randomUUID(), vocab: old.vocab.slice(0, 1) })).toBeUndefined()
+})
+
+it('гостевой прогресс прибавляет опыт к аккаунту, а файл — только то, на что он больше', () => {
+  const guest = { ...initialLearnState(), xp: 40, activity: { '2026-12-10': 30, '2026-12-11': 10 } }
+  const server = {
+    ...emptySnapshot(),
+    state: { ...initialLearnState(), xp: 100, activity: { '2026-12-10': 50 } },
+  }
+  const [added] = anonymousBatches(guest, server, now)
+  expect(added?.stats).toMatchObject({
+    xp: 40,
+    activity: [
+      ['2026-12-10', 30],
+      ['2026-12-11', 10],
+    ],
+  })
+  const [snapshot] = anonymousBatches(guest, server, now, true)
+  // Опыт файла меньше, чем в аккаунте, — не прибавляется; по дням — только превышение
+  expect(snapshot?.stats?.xp ?? 0).toBe(0)
+  expect(snapshot?.stats?.activity).toEqual([['2026-12-11', 10]])
+  // Перенос помечен: сервер сверит доступ к закрытым урокам на сейчас, а не на день урока
+  expect(added?.imported).toBe(true)
+  expect(snapshot?.imported).toBe(true)
 })

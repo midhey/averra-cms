@@ -174,10 +174,19 @@ describe('права токена в API', () => {
       body: JSON.stringify({ slug, title: 'Черновик' }),
     })
     expect(created.status).toBe(201)
-    const saved = await app.request(page(slug), {
+    const { updatedAt } = (await created.json()) as { updatedAt: string }
+    // Без версии черновика токен страницу не перезаписывает
+    const blind = await app.request(page(slug), {
       method: 'PUT',
       headers: json(headers),
       body: JSON.stringify({ title: 'Черновик', content: { blocks: [] } }),
+    })
+    expect(blind.status).toBe(428)
+    expect(await blind.json()).toMatchObject({ error: { code: 'draft_version_required' } })
+    const saved = await app.request(page(slug), {
+      method: 'PUT',
+      headers: json(headers),
+      body: JSON.stringify({ title: 'Черновик', content: { blocks: [] }, updatedAt }),
     })
     expect(saved.status).toBe(200)
 

@@ -12,8 +12,10 @@ import { type FormEvent, useEffect, useRef, useState } from 'react'
 import { Button, buttonClassName } from '../ui/Button'
 import { Checkbox } from '../ui/Checkbox'
 import { cx } from '../ui/cx'
+import { ExternalLink } from '../ui/ExternalLink'
 import { FloatingInput } from '../ui/Field'
 import { Icon } from '../ui/Icon'
+import { InlineAlert } from '../ui/InlineAlert'
 import { Skeleton, SkeletonBar } from '../ui/Skeleton'
 import { TextLinkButton } from '../ui/TextLink'
 import { accountProblem, LearnRequestError, learnAccount, learnQueries } from './api'
@@ -257,7 +259,7 @@ export function AuthPage({
           {step.kind === 'code' && (
             <FloatingInput
               label="Код из письма"
-              className={styles.codeField}
+              code
               error={errorAt('code')}
               ref={input}
               name="code"
@@ -288,31 +290,22 @@ export function AuthPage({
                 name="consent"
                 required
                 disabled={busy}
-                aria-invalid={errorAt('consent') ? true : undefined}
-                aria-describedby={errorAt('consent') ? 'learn-consent-error' : undefined}
+                error={errorAt('consent')}
+                announceError
                 onChange={() => setIssue(undefined)}
                 label={
                   <>
                     {consentStart}
-                    <a href={step.registration.policyUrl} target="_blank" rel="noreferrer">
+                    <ExternalLink href={step.registration.policyUrl} variant="inherit" icon={false}>
                       {consentLink}
-                    </a>
+                    </ExternalLink>
                     {consentEnd}
                   </>
                 }
               />
-              {errorAt('consent') && (
-                <p id="learn-consent-error" className={styles.authError} role="alert">
-                  {errorAt('consent')}
-                </p>
-              )}
             </>
           )}
-          {errorAt('form') && (
-            <p className={styles.authError} role="alert">
-              {errorAt('form')}
-            </p>
-          )}
+          {errorAt('form') && <InlineAlert tone="danger">{errorAt('form')}</InlineAlert>}
           {/* loading, а не disabled: выключенная кнопка во время запроса потеряла бы фокус */}
           <Button type="submit" variant="primary" size="large" block loading={busy}>
             {step.kind === 'email'
@@ -347,7 +340,11 @@ export function AuthPage({
       {showForm && step.kind === 'email' && (
         <p className={styles.authHint}>
           {signingUp ? 'Уже есть аккаунт? ' : 'Впервые здесь? '}
-          <LearnLink to={signingUp ? '/login' : '/register'} search={{ next }}>
+          <LearnLink
+            to={signingUp ? '/login' : '/register'}
+            search={{ next }}
+            className={styles.authHintLink}
+          >
             {signingUp ? 'Войти' : 'Зарегистрироваться'}
           </LearnLink>
         </p>

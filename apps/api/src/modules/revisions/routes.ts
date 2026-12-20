@@ -1,6 +1,7 @@
 import { ExistingPageSlug, PageContent, PageRestore, PageTitle, Uuid } from '@averra/schema'
 import { Hono } from 'hono'
 import { z } from 'zod'
+import { authorFor } from '../../auth/author-view'
 import { type AuthEnv, notFound, requireSite } from '../../auth/middleware'
 import type { Db } from '../../db/client'
 import { conflict, draftChanged } from '../../errors'
@@ -37,7 +38,12 @@ export function revisionsRoutes({ db }: { db: Db }) {
       if (!(await sites.findPage(siteId, slug))) {
         return c.json(notFound('Страница не найдена'), 404)
       }
-      return c.json(await revisions.list(siteId, slug), 200)
+      const actor = c.var.actor
+      const rows = await revisions.list(siteId, slug)
+      return c.json(
+        rows.map((row) => ({ ...row, author: authorFor(actor, row.author) })),
+        200,
+      )
     })
 
     .get(
@@ -48,7 +54,7 @@ export function revisionsRoutes({ db }: { db: Db }) {
         const { siteId, slug, revisionId } = c.req.valid('param')
         const revision = await revisions.find(siteId, slug, revisionId)
         if (!revision) return c.json(await missing(siteId, slug), 404)
-        return c.json(revision, 200)
+        return c.json({ ...revision, author: authorFor(c.var.actor, revision.author) }, 200)
       },
     )
 

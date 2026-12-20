@@ -238,6 +238,7 @@ test('права токена меняются в окне и действуют
   const theme = (await (await page.request.get(themeUrl, { headers })).json()) as {
     draft: unknown
     published: unknown
+    version: string
   }
   const denied = await page.request.put(themeUrl, { headers, data: theme.draft })
   expect(denied.status()).toBe(403)
@@ -249,7 +250,11 @@ test('права токена меняются в окне и действуют
   await rights.getByRole('button', { name: 'Сохранить права' }).click()
   await expect(rights).toBeHidden()
   await expect(row).toContainText('черновики темы, шапки и подвала')
-  const saved = await page.request.put(themeUrl, { headers, data: theme.draft })
+  // Токен сохраняет черновик только с версией из чтения, как MCP
+  const saved = await page.request.put(`${themeUrl}?version=${theme.version}`, {
+    headers,
+    data: theme.draft,
+  })
   expect(saved.status()).toBe(200)
   expect((await saved.json()).published).toEqual(theme.published)
   // Убираем за собой: токен с правом публикации не должен пережить тест

@@ -269,8 +269,12 @@ export function createApp(deps: AppDeps) {
     .route('/media', mediaFilesRoutes(deps))
     .route('/sites/:siteId/invitations', siteInvitationsRoutes({ db, mail, adminUrl }))
     .route('/invitations', invitationsRoutes({ db, auth }))
-    // Участники сайта: роль, отключение, передача владения (modules/members)
-    .route('/sites/:siteId/members', membersRoutes({ db }))
+    // Участники сайта: роль, отключение, передача владения, отвязка их получателей заявок
+    // (modules/members)
+    .route(
+      '/sites/:siteId/members',
+      membersRoutes({ db, notify: () => notifyDepsOf(mail, notifications) }),
+    )
     .route('/sites/:siteId/mail-templates', mailTemplateRoutes(db, 'site', deps.learnEnabled))
     .route('/mail', mailRoutes({ db, mail, passwords, log, adminUrl }))
     // Токены API для MCP: выпуск, права, отзыв — только владельцу (modules/tokens)
@@ -365,7 +369,10 @@ export function createApp(deps: AppDeps) {
           accountsEnabled: Boolean(learn.learnAuth),
         }),
       )
-      .route('/sites/:siteId/learn', learnAdminRoutes(db, learnAppUrl))
+      .route(
+        '/sites/:siteId/learn',
+        learnAdminRoutes(db, learnAppUrl, { publisher: deps.publisher, log }),
+      )
       .route('/sites/:siteId/learn/audio', learnAudioSiteRoutes(db, audio, log))
       .route(
         '/learn/audio',

@@ -7,6 +7,7 @@ import {
   MAIN_PAGE_SLUG,
   NOT_FOUND_PAGE_SLUG,
   type PageSeo,
+  pageNoindex,
   SEO_DESCRIPTION_RECOMMENDED,
 } from './page'
 import { pluralRu } from './plural'
@@ -248,6 +249,8 @@ export type SeoCheckPage = {
   /** Блоки черновика как есть: правка идёт, и схему они могут ещё не проходить */
   blocks: readonly SeoBlock[]
   seo?: PageSeo | undefined
+  /** Настройки окна: страница-окно по умолчанию скрыта от поисковиков (pageNoindex) */
+  window?: unknown
 }
 
 const chars = (count: number) => `${count} ${pluralRu(count, ['символ', 'символа', 'символов'])}`
@@ -504,7 +507,17 @@ export function pageSeoChecks(
         'Так и задумано, пока сайт делают. При запуске владелец снимает флажок «Скрыть сайт от поисковиков» в разделе «SEO».',
     })
   }
-  if (seo.noindex) {
+  const hidden = pageNoindex({ seo, window: page.window })
+  if (hidden && seo.noindex !== true) {
+    // Окно скрыто само: это не случайность, а умолчание — совет спокойный
+    checks.push({
+      id: 'noindex',
+      level: 'good',
+      title: 'Страница-окно скрыта от поисковиков',
+      advice:
+        'Окно с формой в поиске не нужно, поэтому его нет в выдаче и в карте сайта. Если страницу всё же должны находить — снимите флажок «Скрыть страницу от поисковиков».',
+    })
+  } else if (hidden) {
     checks.push({
       id: 'noindex',
       level: 'warning',
@@ -515,7 +528,7 @@ export function pageSeoChecks(
   } else if (!site.hideFromSearch) {
     checks.push({ id: 'noindex', level: 'good', title: 'Страница открыта поисковикам' })
   }
-  if (!seo.noindex && canonicalElsewhere(page, site.url)) {
+  if (!hidden && canonicalElsewhere(page, site.url)) {
     checks.push({
       id: 'canonical',
       level: 'warning',

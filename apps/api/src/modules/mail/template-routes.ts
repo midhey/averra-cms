@@ -2,6 +2,7 @@ import { draftVersion, MailTemplateText, Uuid } from '@averra/schema'
 import { and, eq } from 'drizzle-orm'
 import { Hono } from 'hono'
 import { z } from 'zod'
+import { authorNameFor } from '../../auth/author-view'
 import { type AuthEnv, notFound, requireOwner, requireSite } from '../../auth/middleware'
 import type { Db } from '../../db/client'
 import { apiTokens, mailTemplateTexts, sites } from '../../db/schema'
@@ -14,13 +15,19 @@ import {
 } from '../../mail/template-text'
 import { MailDataError, MailTemplateId, mailTemplates, previewMail } from '../../mail/templates'
 import { toMailLine } from '../../mail/templates/line'
-import { draftVersionQuery, validate, validationError } from '../../validate'
+import { draftVersionQuery, tokenDraftVersion, validate, validationError } from '../../validate'
 
 const Params = z.object({ template: z.string() })
 const SiteParams = z.object({ siteId: Uuid() })
 
 const MAIL_CHANGED =
   'Черновик письма изменили в другом месте (другая вкладка, коллега или токен MCP), пока он был открыт'
+
+/**
+ * Так начинается «кто правил черновик», если правил токен: «токен «Название»». Токену API такую
+ * запись отдаём как есть, а имя человека заменяем (auth/author-view.ts)
+ */
+const TOKEN_AUTHOR_PREFIX = 'токен «'
 
 /** Версия черновика письма (draft-version.ts). Черновика нет — тоже версия: «пусто» */
 const mailDraftVersion = (draft: unknown) => draftVersion(draft ?? null)
@@ -66,10 +73,14 @@ export function mailTemplateRoutes(db: Db, scope: 'site' | 'installation', learn
                 draft: row?.draft ?? null,
                 version: mailDraftVersion(row?.draft),
                 draftUpdatedAt: row?.draftUpdatedAt ?? null,
-                draftUpdatedBy: row?.draftUpdatedBy ?? null,
+                draftUpdatedBy: authorNameFor(
+                  c.var.actor,
+                  row?.draftUpdatedBy ?? null,
+                  TOKEN_AUTHOR_PREFIX,
+                ),
                 published: row?.published ?? null,
                 publishedAt: row?.publishedAt ?? null,
-                publishedBy: row?.publishedBy ?? null,
+                publishedBy: authorNameFor(c.var.actor, row?.publishedBy ?? null),
               }
             }),
           200,
@@ -90,31 +101,37 @@ export function mailTemplateRoutes(db: Db, scope: 'site' | 'installation', learn
         return next()
       })
       // ?version= — версия черновика, от которой шли правки: другая — 409, черновик не меняется
-      .put('/:template/draft', draftVersionQuery, validate('json', MailTemplateText), async (c) => {
-        const template = c.req.param('template') as MailTemplateId
-        const input = c.req.valid('json')
-        const error = textError(template, input)
-        if (error) return c.json(error, 400)
-        const actor = c.var.actor
-        let by: string
-        if (actor.kind === 'user') by = actor.user.name
-        else {
-          const [token] = await db
-            .select({ name: apiTokens.name })
-            .from(apiTokens)
-            .where(eq(apiTokens.id, actor.tokenId))
-          by = `токен «${token?.name ?? 'ИИ'}»`
-        }
-        const saved = await save(
-          db,
-          siteIdOf(c.req.param('siteId')),
-          template,
-          { draft: input, draftUpdatedAt: new Date(), draftUpdatedBy: by },
-          c.req.valid('query').version,
-        )
-        if (!saved) return c.json(draftChanged(MAIL_CHANGED), 409)
-        return c.json({ ok: true, version: mailDraftVersion(input) }, 200)
-      })
+      .put(
+        '/:template/draft',
+        draftVersionQuery,
+        validate('json', MailTemplateText),
+        tokenDraftVersion,
+        async (c) => {
+          const template = c.req.param('template') as MailTemplateId
+          const input = c.req.valid('json')
+          const error = textError(template, input)
+          if (error) return c.json(error, 400)
+          const actor = c.var.actor
+          let by: string
+          if (actor.kind === 'user') by = actor.user.name
+          else {
+            const [token] = await db
+              .select({ name: apiTokens.name })
+              .from(apiTokens)
+              .where(eq(apiTokens.id, actor.tokenId))
+            by = `${TOKEN_AUTHOR_PREFIX}${token?.name ?? 'ИИ'}»`
+          }
+          const saved = await save(
+            db,
+            siteIdOf(c.req.param('siteId')),
+            template,
+            { draft: input, draftUpdatedAt: new Date(), draftUpdatedBy: by },
+            c.req.valid('query').version,
+          )
+          if (!saved) return c.json(draftChanged(MAIL_CHANGED), 409)
+          return c.json({ ok: true, version: mailDraftVersion(input) }, 200)
+        },
+      )
       .delete('/:template/draft', async (c) => {
         await db
           .update(mailTemplateTexts)

@@ -185,9 +185,11 @@ test('экран «Cookie и согласие»: режим, вид, предп�
     .locator('..')
     .getByRole('button', { name: 'Создать из шаблона' })
     .click()
-  await expect(legal.getByRole('status')).toContainText('проверьте его с юристом', {
-    ignoreCase: true,
-  })
+  // Областей статуса две: итог создания и предупреждение о неопубликованной странице (оно тоже
+  // объявляется диктору, когда появляется)
+  await expect(
+    legal.getByRole('status').filter({ hasText: /проверьте его с юристом/i }),
+  ).toBeVisible()
   await expect(page.getByLabel('Страница политики конфиденциальности')).toHaveValue('privacy')
   await expect(legal.getByText(/ещё не опубликована/)).toBeVisible()
   await expect(legal.getByRole('link', { name: 'Открыть /privacy в редакторе' })).toBeVisible()

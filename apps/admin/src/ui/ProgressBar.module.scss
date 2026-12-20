@@ -1,39 +1,9 @@
 @use "@averra/ui" as ui;
+@use "@averra/ui/components";
 
-// Заполнение и дорожка — переменные: тон меняет только их. В режиме высокой контрастности полоса
-// остаётся системной — своя раскраска там пропала бы
 .bar {
-  --progress-fill: var(--color-primary);
-  --progress-track: color-mix(in srgb, var(--color-border) 72%, var(--color-surface));
-
-  display: block;
-  flex: 1;
-  width: 100%;
-  min-width: 0;
-  height: ui.rem(8);
-  accent-color: var(--progress-fill);
-
-  @media (forced-colors: none) {
-    overflow: hidden;
-    appearance: none;
-    background: var(--progress-track);
-    border: 0;
-    border-radius: var(--radius-pill);
-
-    &::-webkit-progress-bar {
-      background: var(--progress-track);
-    }
-
-    &::-webkit-progress-value {
-      background: var(--progress-fill);
-      border-radius: var(--radius-pill);
-    }
-
-    &::-moz-progress-bar {
-      background: var(--progress-fill);
-      border-radius: var(--radius-pill);
-    }
-  }
+  // Вид полосы — миксин, общий с плеером урока и полосой чтения справочника
+  @include components.progress;
 }
 
 .action {
@@ -49,6 +19,11 @@
 .inverse {
   --progress-fill: var(--color-primary-text);
   --progress-track: color-mix(in srgb, var(--color-primary-text) 28%, var(--color-primary));
+}
+
+.success {
+  --progress-fill: var(--color-success-indicator);
+  --progress-track: var(--color-surface-inset);
 }
 
 .thin {

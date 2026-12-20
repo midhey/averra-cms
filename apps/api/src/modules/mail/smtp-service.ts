@@ -1,4 +1,4 @@
-import { eq } from 'drizzle-orm'
+import { and, eq, isNull } from 'drizzle-orm'
 import type { SessionUser } from '../../auth/access'
 import type { Db } from '../../db/client'
 import { users } from '../../db/schema'
@@ -245,12 +245,16 @@ type ChangeDeps = {
   db: Db
   runtime: MailRuntime
   log: (message: string) => void
-  wake: () => void
+  /** force: true — снять паузу обработчика после сбоя сервера (MailDeps.wake) */
+  wake: (force?: boolean) => void
 }
 
-/** Все владельцы: им уходит письмо «Настройки почты изменены» */
+/** Все владельцы с доступом: им уходит письмо «Настройки почты изменены» */
 const ownersOf = (db: Db) =>
-  db.select({ email: users.email }).from(users).where(eq(users.role, 'owner'))
+  db
+    .select({ email: users.email })
+    .from(users)
+    .where(and(eq(users.role, 'owner'), isNull(users.disabledAt)))
 
 /**
  * Кто поменял — для лога. Имя одной строкой: имя, заведённое до схемы UserName, могло быть
@@ -345,7 +349,7 @@ export async function saveSmtp(
   )
   // Обработчик — сразу: письма владельцам, выход из паузы после сбоя сервера на прежних
   // настройках (например, отказа адресу отправителя) и новая попытка перечитать настройки
-  wake()
+  wake(true)
   return { ok: true, fields, notified: owners.length }
 }
 
@@ -389,6 +393,6 @@ export async function removeSmtp({ db, runtime, log, wake }: ChangeDeps, user: S
     `[${now.toISOString()}] Настройки почты (SMTP) удалены из админки: ${whoIs(user)}. ` +
       `Теперь: ${providerLine(after)}`,
   )
-  wake()
+  wake(true)
   return { ok: true as const, notified: owners.length }
 }

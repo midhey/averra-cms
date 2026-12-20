@@ -65,16 +65,15 @@
   }
 }
 
-// Тёмная карточка на акценте: светлые кнопки и ссылки берут её цвет
+// Тёмная карточка на акценте: светлые кнопки и ссылки берут её цвет. Заливка и кольцо фокуса —
+// тем же миксином, что у карточек кабинета: витрина показывает их настоящее кольцо
 .inverse {
-  --color-focus-ring: var(--learn-inverse-focus);
+  @include ui.primary-fill;
 
   display: grid;
   gap: var(--space-3);
   padding: var(--space-5);
   border-radius: var(--radius-card);
-  color: var(--color-primary-text);
-  background: var(--color-primary);
 }
 
 .paper {
@@ -294,4 +293,9 @@
   flex-wrap: wrap;
   gap: var(--space-5) var(--space-7);
   align-items: end;
+}
+
+// Подписи состояний на тёмной карточке: приглушённый цвет светлой подложки здесь не читается
+.inverse .states th {
+  color: inherit;
 }

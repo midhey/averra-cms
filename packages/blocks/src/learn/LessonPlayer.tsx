@@ -21,7 +21,7 @@ import { LearnAudioContext } from './audio-context'
 import { ExercisePlayer, type ExerciseResult } from './ExercisePlayer'
 import { ListenButton } from './ListenButton'
 import styles from './player.module.css'
-import { LearnPlayerUi, PlayerButton } from './player-ui'
+import { LearnPlayerUi, PlayerButton, PlayerProgress } from './player-ui'
 import { RichText } from './RichText'
 
 export type LessonPlayerProps = {
@@ -352,7 +352,7 @@ function LessonInstance({
           <button type="button" onClick={closePractice} aria-label="Закрыть упражнения">
             <span aria-hidden="true">×</span>
           </button>
-          <progress aria-label="Выполнено упражнений" value={done} max={total} />
+          <PlayerProgress aria-label="Выполнено упражнений" value={done} max={total} />
           <span>
             {done} из {total}
           </span>

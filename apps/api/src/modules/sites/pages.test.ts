@@ -330,6 +330,45 @@ describe('удаление страницы', () => {
     expect(await publishedSlugs(demo.id)).toContain('index')
   })
 
+  it('не удаляет опубликованную страницу, на которую ведёт редирект: 409 со списком', async () => {
+    const site = await newSite()
+    const page = sites[':siteId'].pages[':slug']
+    for (const slug of ['sale', 'chernovik']) await createPage(site.id, slug, 'hero')
+    await page.publish.$post({ param: { siteId: site.id, slug: 'sale' }, json: {} })
+    const redirects = [
+      { from: '/akciya', to: '/sale/?utm_source=mail' },
+      { from: '/old-sale', to: 'https://example.ru/sale#top' },
+      { from: '/pohozhaya', to: '/sale-2024' },
+      { from: '/draft', to: '/chernovik' },
+    ]
+    await db
+      .update(sitesTable)
+      .set({ settings: { url: 'https://example.ru', redirects } })
+      .where(eq(sitesTable.id, site.id))
+
+    const res = await page.$delete({ param: { siteId: site.id, slug: 'sale' } })
+    expect(res.status).toBe(409)
+    const { error } = (await res.json()) as {
+      error: { message: string; issues: { path: string; message: string }[] }
+    }
+    expect(error.message).toMatch(/^На страницу ведут редиректы/)
+    // Редактор таблицу редиректов не видит — ответ сам говорит, какие мешают
+    expect(error.issues).toEqual([
+      { path: 'redirects', message: '/akciya → /sale/?utm_source=mail' },
+      { path: 'redirects', message: '/old-sale → https://example.ru/sale#top' },
+    ])
+    expect(await publishedSlugs(site.id)).toContain('sale')
+
+    // Черновик на сайте не виден: редирект на него и так ведёт в никуда — удалить можно
+    expect((await page.$delete({ param: { siteId: site.id, slug: 'chernovik' } })).status).toBe(204)
+    // Редиректы убрали — страница удаляется
+    await db
+      .update(sitesTable)
+      .set({ settings: { url: 'https://example.ru', redirects: redirects.slice(2) } })
+      .where(eq(sitesTable.id, site.id))
+    expect((await page.$delete({ param: { siteId: site.id, slug: 'sale' } })).status).toBe(204)
+  })
+
   it('главная и 404 окном не бывают: window у них — 400 по-русски, обычная страница — можно', async () => {
     const site = await newSite()
     const content = { blocks: [], window: { title: 'Окно' } }

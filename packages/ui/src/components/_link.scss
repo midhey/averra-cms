@@ -21,7 +21,7 @@
 
 @mixin text-link {
   color: var(--color-text);
-  font-weight: 800;
+  font-weight: var(--font-weight-action);
   text-decoration-line: underline;
   text-decoration-color: var(--color-link-line);
   text-decoration-thickness: 0.125rem;

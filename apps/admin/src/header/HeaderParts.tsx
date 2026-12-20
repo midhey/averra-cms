@@ -8,17 +8,17 @@ import {
   type MenuItem,
   opensNewTab,
 } from '@averra/schema'
-import { useId, useMemo, useRef } from 'react'
+import { type RefObject, useId, useMemo, useRef } from 'react'
 import type { FieldErrors } from '../forms/field-errors'
 import { useItemKeys } from '../forms/item-keys'
-import { Button, IconButton } from '../ui/Button'
+import { AddItemButton } from '../ui/AddItemButton'
 import { cx } from '../ui/cx'
 import { Select, TextInput } from '../ui/Field'
-import { focusAfterRemoval, neighbourTargets } from '../ui/focus-after-removal'
+import { ItemActions } from '../ui/ItemActions'
+import { Note } from '../ui/Note'
 import { DragHandle, SortableList, useSortableItem } from '../ui/SortableList'
 import { Switch } from '../ui/Switch'
 import { moveItem } from '../ui/sortable'
-import { useMoveButtons } from '../ui/use-move-buttons'
 import styles from './HeaderParts.module.scss'
 import {
   linkOf,
@@ -173,7 +173,6 @@ export function MenuEditor({
 }: MenuEditorProps) {
   const keys = useItemKeys(items.length)
   const headingId = useId()
-  const limitId = useId()
   const full = items.length >= HEADER_MENU_MAX
   const addButton = useRef<HTMLButtonElement>(null)
   const entries = useMemo(
@@ -190,12 +189,9 @@ export function MenuEditor({
     onChange(moveItem(items, from, to))
   }
   const update = (index: number, item: MenuItem) => onChange(items.with(index, item))
-  const remove = (index: number, row: Element | null) => {
-    // Кнопка уходит вместе с пунктом: фокус — на «Удалить» соседнего пункта или на «Пункт меню»
-    const targets = [...neighbourTargets(row, '[data-remove-item]'), addButton.current]
+  const remove = (index: number) => {
     keys.remove(index)
     onChange(items.toSpliced(index, 1))
-    focusAfterRemoval(targets)
   }
 
   return (
@@ -209,9 +205,9 @@ export function MenuEditor({
         </span>
       </div>
       {items.length === 0 && (
-        <p className={styles.empty}>
+        <Note>
           Меню пока пустое. Пункт может вести на страницу, к блоку, по ссылке или в обучение.
-        </p>
+        </Note>
       )}
       <SortableList entries={entries} noun="пункт" onMove={move}>
         <ol className={styles.list} aria-labelledby={headingId}>
@@ -228,31 +224,26 @@ export function MenuEditor({
               warning={warnings.get(index)}
               disabled={disabled}
               onMove={move}
+              addButton={addButton}
               onChange={(next) => update(index, next)}
-              onRemove={(row) => remove(index, row)}
+              onRemove={() => remove(index)}
             />
           ))}
         </ol>
       </SortableList>
       {!disabled && (
-        // На пределе — aria-disabled: кнопка остаётся в порядке Tab, и диктор прочитает почему
-        <Button
+        <AddItemButton
           ref={addButton}
-          icon="plus"
-          className={styles.add}
-          aria-disabled={full ? true : undefined}
-          aria-describedby={full ? limitId : undefined}
-          onClick={() => {
-            if (!full) onChange([...items, newMenuItem()])
-          }}
+          block
+          limit={
+            full
+              ? `В меню уже ${HEADER_MENU_MAX} пунктов — больше в строку шапки не встанет.`
+              : undefined
+          }
+          onAdd={() => onChange([...items, newMenuItem()])}
         >
           Пункт меню
-        </Button>
-      )}
-      {full && (
-        <p id={limitId} className={styles.empty}>
-          В меню уже {HEADER_MENU_MAX} пунктов — больше в строку шапки не встанет.
-        </p>
+        </AddItemButton>
       )}
     </div>
   )
@@ -269,9 +260,10 @@ type MenuRowProps = {
   warning: string | undefined
   disabled: boolean | undefined
   onMove: (from: number, to: number) => void
+  /** «Пункт меню»: фокус после удаления, когда соседей не осталось */
+  addButton: RefObject<HTMLButtonElement | null>
   onChange: (item: MenuItem) => void
-  /** `li` пункта: от него ищется сосед, на которого перейдёт фокус */
-  onRemove: (row: Element | null) => void
+  onRemove: () => void
 }
 
 function MenuRow({
@@ -284,12 +276,12 @@ function MenuRow({
   errors,
   warning,
   disabled,
+  addButton,
   onMove,
   onChange,
   onRemove,
 }: MenuRowProps) {
   const sortable = useSortableItem(id)
-  const arrows = useMoveButtons(index, count, onMove)
   const name = menuItemName(item, index)
   const path = `menu.${index}`
   return (
@@ -335,27 +327,21 @@ function MenuRow({
         />
       </div>
       {!disabled && (
-        <span className={styles.actions}>
-          <IconButton
-            label={`Поднять пункт «${name}»`}
-            icon="arrow-up"
-            size="small"
-            {...arrows.up}
-          />
-          <IconButton
-            label={`Опустить пункт «${name}»`}
-            icon="arrow-down"
-            size="small"
-            {...arrows.down}
-          />
-          <IconButton
-            label={`Удалить пункт «${name}»`}
-            icon="trash"
-            size="small"
-            data-remove-item=""
-            onClick={(event) => onRemove(event.currentTarget.closest('li'))}
-          />
-        </span>
+        <ItemActions
+          noun="пункт"
+          name={name}
+          index={index}
+          count={count}
+          onMove={onMove}
+          layout="column"
+          scope="menu-item"
+          focus={{ fallback: () => addButton.current }}
+          className={styles.actions}
+          onRemove={() => {
+            onRemove()
+            return true
+          }}
+        />
       )}
     </li>
   )

@@ -18,6 +18,9 @@ export type ClaimedNotification = {
   event: string
   data: unknown
   attempts: number
+  /** Сайт и заявка события: по ним запасное письмо владельцам, если чат заявку не принял */
+  siteId: string | null
+  leadId: string | null
 }
 
 /** Поставить сообщения в очередь тем же объектом базы или транзакции, что и событие */
@@ -104,6 +107,8 @@ export function notificationOutboxRepo(db: Db) {
           event: notificationOutbox.event,
           data: notificationOutbox.data,
           attempts: notificationOutbox.attempts,
+          siteId: notificationOutbox.siteId,
+          leadId: notificationOutbox.leadId,
           nextAttemptAt: notificationOutbox.nextAttemptAt,
           createdAt: notificationOutbox.createdAt,
         })
@@ -298,6 +303,36 @@ export function notificationOutboxRepo(db: Db) {
       return rows.map((row) => ({ ...row, count: Number(row.count) }))
     },
   }
+}
+
+/**
+ * Получатели, которые перестали принимать сообщения: последнее законченное сообщение (ушло или
+ * окончательно не ушло) — неудача. Так выглядит чат, из которого бота выгнали или где его
+ * заблокировали: Telegram отвечает 403 или «чат не найден», и повторять бессмысленно. Сбой
+ * канала целиком (сеть, токен) сюда не попадает: такие сообщения ждут, а не падают. Ушло
+ * следующее сообщение (чат вернули) — получатель снова живой
+ */
+export async function deadRecipients(tx: DbOrTx, recipientIds: readonly string[]) {
+  if (recipientIds.length === 0) return new Set<string>()
+  const rows = await tx
+    .selectDistinctOn([notificationOutbox.recipientId], {
+      recipientId: notificationOutbox.recipientId,
+      status: notificationOutbox.status,
+    })
+    .from(notificationOutbox)
+    .where(
+      and(
+        inArray(notificationOutbox.recipientId, [...recipientIds]),
+        inArray(notificationOutbox.status, ['sent', 'failed']),
+      ),
+    )
+    .orderBy(
+      notificationOutbox.recipientId,
+      desc(sql`coalesce(${notificationOutbox.lastAttemptAt}, ${notificationOutbox.createdAt})`),
+    )
+  return new Set(
+    rows.flatMap((row) => (row.status === 'failed' && row.recipientId ? [row.recipientId] : [])),
+  )
 }
 
 /** Удалить ждущие сообщения получателю, которого отвязывают: заявки ему больше не уходят */

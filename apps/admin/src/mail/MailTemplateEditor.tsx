@@ -1,6 +1,6 @@
 import type { MailTemplateText } from '@averra/schema'
 import { useRef, useState } from 'react'
-import { isDraftChanged } from '../editor/use-draft-save'
+import { isDraftChanged, useLostSaveRetry } from '../editor/use-draft-save'
 import { type ApiIssue, ApiRequestError, messageOf } from '../errors'
 import { formatDateTime } from '../pages-format'
 import type { changeMailTemplate, EditableMailTemplate } from '../queries'
@@ -53,6 +53,7 @@ export function MailTemplateEditor({
   const body = useRef<HTMLTextAreaElement>(null)
   const subject = useRef<HTMLInputElement>(null)
   const confirm = useConfirm()
+  const retry = useLostSaveRetry()
   useReportUnsaved(JSON.stringify(text) !== JSON.stringify(baseline))
 
   async function run(action: Action) {
@@ -72,7 +73,11 @@ export function MailTemplateEditor({
     setStale(false)
     setIssues([])
     try {
-      const result = await onAction(action, text, version.current)
+      // Ответ на прошлое сохранение черновика мог потеряться: повтор с версией отправленного текста
+      const result =
+        action === 'draft'
+          ? await retry(text, (lost) => onAction(action, text, lost ?? version.current))
+          : await onAction(action, text, version.current)
       if (result && 'version' in result) version.current = result.version
       if (action === 'preview' && result && 'html' in result) setPreview(result)
       else {
@@ -212,34 +217,66 @@ export function MailTemplateEditor({
       <fieldset className={styles.insertions}>
         <legend>Подстановки и блоки</legend>
         {template.vars.map(({ name, label }) => (
-          <Button key={name} disabled={!!pending} size="small" onClick={() => insert(name, false)}>
+          <Button
+            key={name}
+            aria-disabled={!!pending || undefined}
+            size="small"
+            onClick={() => insert(name, false)}
+          >
             Вставить {`{${name}}`} — {label}
           </Button>
         ))}
         {template.blocks.map(({ name, label, required }) => (
-          <Button key={name} disabled={!!pending} size="small" onClick={() => insert(name, true)}>
+          <Button
+            key={name}
+            aria-disabled={!!pending || undefined}
+            size="small"
+            onClick={() => insert(name, true)}
+          >
             Вставить {`{${name}}`} — {label}
             {required ? ' (обязательный)' : ''}
           </Button>
         ))}
       </fieldset>
+      {/* Нажатая — со спиннером, остальные — aria-disabled: обе остаются в фокусе, а не disabled */}
       <div className={styles.actions}>
-        <Button disabled={!!pending} onClick={() => void run('preview')}>
+        <Button
+          loading={pending === 'preview'}
+          aria-disabled={!!pending || undefined}
+          onClick={() => void run('preview')}
+        >
           Обновить предпросмотр
         </Button>
-        <Button disabled={!!pending} onClick={() => void run('draft')}>
+        <Button
+          loading={pending === 'draft'}
+          aria-disabled={!!pending || undefined}
+          onClick={() => void run('draft')}
+        >
           Сохранить черновик
         </Button>
-        <Button variant="primary" disabled={!!pending} onClick={() => void run('publish')}>
+        <Button
+          variant="primary"
+          loading={pending === 'publish'}
+          aria-disabled={!!pending || undefined}
+          onClick={() => void run('publish')}
+        >
           Опубликовать
         </Button>
         {state.draft && (
-          <Button disabled={!!pending} onClick={() => void run('discard')}>
+          <Button
+            loading={pending === 'discard'}
+            aria-disabled={!!pending || undefined}
+            onClick={() => void run('discard')}
+          >
             Отменить черновик
           </Button>
         )}
         {(state.published || state.draft) && (
-          <Button disabled={!!pending} onClick={() => void run('reset')}>
+          <Button
+            loading={pending === 'reset'}
+            aria-disabled={!!pending || undefined}
+            onClick={() => void run('reset')}
+          >
             Вернуть стандартный текст
           </Button>
         )}

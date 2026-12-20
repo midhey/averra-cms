@@ -26,6 +26,7 @@ import { publishedFooter } from '../footer/read'
 import { publishedHeader } from '../header/read'
 import { readStoredSettings } from '../settings/read'
 import { publishedTheme } from '../theme/read'
+import { usedCustomBlockKeys } from './used-custom-blocks'
 
 /**
  * Название сайта установки, когда SITE_NAME не задан: домен сайта (из SITE_URL), а без него —
@@ -72,7 +73,10 @@ export function sitesRepo(db: Db) {
   /**
    * Сайт создаётся сразу с главной: пустой черновик под названием сайта, не опубликован.
    * Без главной у сайта нет корня, а её же запрещено удалять — пусть она будет всегда.
-   * settings — настройки SEO; без них — по умолчанию (сайт открыт поисковикам)
+   * settings — настройки SEO; без них — по умолчанию (сайт открыт поисковикам).
+   * Подтверждение посетителю «заявка получена» у нового сайта выключено: это письмо на адрес,
+   * который вводит аноним, и владелец включает его сам в «Заявках». Умолчание колонки (true)
+   * не трогаем — у сайтов прежних установок остаётся то, что было
    */
   function createSite(name: string, theme: Theme, settings: Partial<StoredSiteSettings> = {}) {
     return db.transaction(async (tx) => {
@@ -80,7 +84,13 @@ export function sitesRepo(db: Db) {
         .insert(sites)
         // Тема — сразу опубликованная, и её проекция в прежнем формате: её читает версия до
         // редактора тем, если установку откатят
-        .values({ name, theme: legacyTheme(theme), themePublished: theme, settings })
+        .values({
+          name,
+          theme: legacyTheme(theme),
+          themePublished: theme,
+          settings,
+          leadConfirmation: false,
+        })
         .returning({ id: sites.id, name: sites.name })
       if (!site) throw new Error('База не вернула созданный сайт')
       await tx
@@ -348,6 +358,14 @@ export function sitesRepo(db: Db) {
         })
         .from(sites)
         .where(eq(sites.id, siteId))
+      const header = site ? publishedHeader(site) : null
+      const footer = site ? publishedFooter(site) : null
+      // Свои блоки — те же, что в снимке: стоящие на сайте (sites/used-custom-blocks.ts)
+      const used = usedCustomBlockKeys({
+        pages: rows.flatMap(({ content }) => (content ? [{ content }] : [])),
+        header,
+        footer,
+      })
       return new Set([
         // Фон страницы и картинки CSS окон: без них в релизе стили темы ссылаются на 404
         ...(site ? themeMediaIds(publishedTheme(site)) : []),
@@ -360,12 +378,12 @@ export function sitesRepo(db: Db) {
             : [],
         ),
         ...(site ? settingsMediaIds(readStoredSettings(site.settings)) : []),
-        ...(site ? headerMediaIds(publishedHeader(site)) : []),
-        ...(site ? footerMediaIds(publishedFooter(site)) : []),
-        // Картинки из CSS опубликованных своих блоков (url(media:…))
-        ...(await customBlocksRepo(db).published(siteId)).flatMap((block) =>
-          cssMediaIds(block.css),
-        ),
+        ...(site ? headerMediaIds(header) : []),
+        ...(site ? footerMediaIds(footer) : []),
+        // Картинки из CSS опубликованных своих блоков, стоящих на сайте (url(media:…))
+        ...(await customBlocksRepo(db).published(siteId))
+          .filter((block) => used.has(block.key))
+          .flatMap((block) => cssMediaIds(block.css)),
       ])
     },
   }

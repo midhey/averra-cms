@@ -152,7 +152,7 @@ describe('обработчик в процессе API', () => {
     await until(async () => (await statusOf(old?.id as string)) === undefined)
   })
 
-  it('сервер не принял вход — обработчик выжидает, а не логинится на каждом круге; wake будит', async () => {
+  it('сервер не принял вход — обработчик выжидает, а не логинится на каждом круге; паузу снимает только wake(true)', async () => {
     let logins = 0
     const mailer = memoryMailer({
       beforeSend: () => {
@@ -176,9 +176,35 @@ describe('обработчик в процессе API', () => {
     expect(logins).toBe(1)
     expect(logs.join('\n')).toContain('следующая попытка через 60 с')
 
-    // «Повторить» в админке будит обработчик и во время паузы
-    worker.wake()
+    // Заявки и коды входа будят обработчик обычным wake(): во время паузы входа он не даёт,
+    // иначе посетители логинили бы на сломанный сервер на каждом запросе
+    for (let i = 0; i < 5; i++) worker.wake()
+    await new Promise((resolve) => setTimeout(resolve, 100))
+    expect(logins).toBe(1)
+
+    // «Повторить» и смена настроек будят с force и во время паузы
+    worker.wake(true)
     await until(() => logins === 2)
+  })
+
+  it('wake посреди неудачного прохода не даёт сразу ещё одного входа', async () => {
+    let logins = 0
+    let releaseSend = () => {}
+    const mailer = memoryMailer({
+      beforeSend: async () => {
+        logins += 1
+        // Первый вход висит, пока тест не разбудит обработчик посреди прохода
+        if (logins === 1) await new Promise<void>((resolve) => (releaseSend = resolve))
+        throw new MailSendError('Сервер не принял логин или пароль', false, 'auth')
+      },
+    })
+    await enqueueMail(db, testMail('a@example.ru'), new Date(Date.now() - 1000))
+    worker = startMailWorker({ db, mailer, ...settings, intervalMs: 20 })
+    await until(() => logins === 1)
+    worker.wake()
+    releaseSend()
+    await new Promise((resolve) => setTimeout(resolve, 200))
+    expect(logins).toBe(1)
   })
 
   it('сервер не принял адрес отправителя — очередь не сжигается за один круг, обработчик выжидает', async () => {

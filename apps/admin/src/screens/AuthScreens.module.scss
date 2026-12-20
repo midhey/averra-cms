@@ -30,13 +30,6 @@
   font-weight: var(--font-weight-semibold);
 }
 
-// Итог, на который переводят фокус (форма пропала): плашка «успех»
-.done {
-  padding: ui.rem(14) var(--space-4);
-  color: var(--color-success-text);
-  background: var(--color-success-surface);
-  border-radius: var(--radius-control);
-}
 
 .loading {
   display: flex;

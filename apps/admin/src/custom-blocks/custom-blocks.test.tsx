@@ -3,7 +3,7 @@ import { CustomBlockDraft, type CustomFieldInput, starterCustomBlock } from '@av
 import { cleanup, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useState } from 'react'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { catalog, customCatalog, filterCatalog, sectionsFor, sectionTitle } from '../editor/catalog'
 import { createBlock } from '../editor/draft'
 import { validateBlocks } from '../editor/validation'
@@ -227,6 +227,60 @@ describe('конструктор полей', () => {
     )
   })
 
+  it('удаление поля с клавиатуры: фокус на соседнее поле, у последнего — на «Добавить поле»', async () => {
+    function Builder() {
+      const [fields, setFields] = useState<CustomFieldInput[]>([
+        { type: 'text', name: 'title', label: 'Заголовок', required: false },
+        { type: 'text', name: 'text', label: 'Текст', required: false },
+      ])
+      return <FieldsBuilder fields={fields} onChange={setFields} errors={{}} path="fields" />
+    }
+    const user = userEvent.setup()
+    render(<Builder />, { wrapper: ConfirmProvider })
+    screen.getByRole('button', { name: 'Удалить поле «Заголовок»' }).focus()
+    await user.keyboard('{Enter}')
+    await user.click(await screen.findByRole('button', { name: 'Удалить поле' }))
+    await vi.waitFor(() =>
+      expect(document.activeElement).toBe(
+        screen.getByRole('button', { name: 'Удалить поле «Текст»' }),
+      ),
+    )
+    await user.keyboard('{Enter}')
+    await user.click(await screen.findByRole('button', { name: 'Удалить поле' }))
+    await vi.waitFor(() =>
+      expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Добавить поле' })),
+    )
+  })
+
+  it('удаление последнего варианта выбора: фокус на «Удалить» предыдущего, а не на body', async () => {
+    function Builder() {
+      const [fields, setFields] = useState<CustomFieldInput[]>([
+        {
+          type: 'select',
+          name: 'size',
+          label: 'Размер',
+          required: false,
+          options: [
+            { value: 's', label: 'S' },
+            { value: 'm', label: 'M' },
+            { value: 'l', label: 'L' },
+          ],
+        },
+      ])
+      return <FieldsBuilder fields={fields} onChange={setFields} errors={{}} path="fields" />
+    }
+    const user = userEvent.setup()
+    render(<Builder />, { wrapper: ConfirmProvider })
+    screen.getByRole('button', { name: 'Удалить вариант 3' }).focus()
+    await user.keyboard('{Enter}')
+    expect(screen.queryByRole('button', { name: 'Удалить вариант 3' })).toBeNull()
+    await vi.waitFor(() =>
+      expect(document.activeElement).toBe(
+        screen.getByRole('button', { name: 'Удалить вариант 2' }),
+      ),
+    )
+  })
+
   it('при 60 полях во всём блоке «Добавить поле» закрыто с пояснением', () => {
     const group = (name: string, count: number): CustomFieldInput => ({
       type: 'group',
@@ -251,10 +305,11 @@ describe('конструктор полей', () => {
       />,
       { wrapper: ConfirmProvider },
     )
-    expect(
-      screen.getAllByRole('button', { name: 'Добавить поле' })[0]?.getAttribute('aria-disabled'),
-    ).toBe('true')
-    expect(screen.getAllByText('Во всём блоке не больше 60 полей').length).toBeGreaterThan(0)
+    const add = screen.getAllByRole('button', { name: 'Добавить поле' })[0]
+    expect(add?.getAttribute('aria-disabled')).toBe('true')
+    // Причину диктор слышит вместе с кнопкой: пояснение связано с ней
+    const described = document.getElementById(add?.getAttribute('aria-describedby') ?? '')
+    expect(described?.textContent).toBe('Во всём блоке не больше 60 полей')
   })
 
   it('на последнем уровне нет повторителя и группы', () => {

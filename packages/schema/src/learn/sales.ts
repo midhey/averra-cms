@@ -41,6 +41,15 @@ export const LearnProductInput = z
 export type LearnProductInput = z.input<typeof LearnProductInput>
 
 export const LearnProductParams = z.object({ productId: Uuid() })
+/**
+ * Оплата из кабинета: цена и срок, которые ученик видел. Необязательны для старых вкладок; если
+ * переданы и товар с тех пор изменился, сервер отвечает 409 `payment_terms_changed`
+ */
+export const LearnCheckoutInput = LearnProductParams.extend({
+  priceKopecks: z.number().int().positive().max(2_147_483_647).optional(),
+  durationDays: z.number().int().positive().max(36500).nullable().optional(),
+})
+export type LearnCheckoutInput = z.infer<typeof LearnCheckoutInput>
 export const LearnPaymentParams = z.object({ paymentId: Uuid() })
 export const LearnProductQuery = z.object({ unit: LearnKey.optional() })
 export const LearnPaymentStatus = z.enum(['pending', 'succeeded', 'canceled', 'refunded'])

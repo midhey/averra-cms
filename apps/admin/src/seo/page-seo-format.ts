@@ -4,8 +4,10 @@ import { countRu } from '../format/plural'
 // SEO страницы в редакторе: что сохранять, где ошибка, как показать сниппет и проверки
 
 /**
- * SEO страницы в том виде, в каком его хранить: пустые строки и снятый флажок — как будто их нет.
- * Так нетронутая страница сохраняется без поля seo и не числится изменённой
+ * SEO страницы в том виде, в каком его хранить: пустые строки — как будто их нет. Так нетронутая
+ * страница сохраняется без поля seo и не числится изменённой. noindex: false — не «пусто», а
+ * снятый флажок у страницы-окна: окно скрыто от поисковиков по умолчанию (pageNoindex), и только
+ * так его открывают. У обычной страницы панель снятый флажок не хранит вовсе
  */
 export function normalizedSeo(seo: PageSeo): PageSeo | undefined {
   const text = (value: string | undefined) => (value?.trim() ? value : undefined)
@@ -23,7 +25,7 @@ export function normalizedSeo(seo: PageSeo): PageSeo | undefined {
     ...(imageAlt !== undefined ? { imageAlt } : {}),
     ...(seo.image ? { image: seo.image } : {}),
     ...(canonical !== undefined ? { canonical } : {}),
-    ...(seo.noindex === true ? { noindex: true } : {}),
+    ...(seo.noindex !== undefined ? { noindex: seo.noindex } : {}),
   }
   return Object.keys(result).length > 0 ? result : undefined
 }

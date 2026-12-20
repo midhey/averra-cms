@@ -6,7 +6,7 @@ import {
   type Theme,
 } from '@averra/schema'
 import { cabinetHeadingWeight } from './fonts'
-import { themeScales, themeVariables } from './index'
+import { themeScales, themeScheme, themeVariables } from './index'
 
 // До ответа сайта используем нейтральные цвета устройства. Шкалы у кабинета свои (@averra/ui)
 const neutral = {
@@ -22,7 +22,9 @@ const neutral = {
   '--color-background-hover': 'color-mix(in srgb, var(--color-text) 10%, var(--color-background))',
   '--color-border': 'color-mix(in srgb, var(--color-text) 25%, var(--color-background))',
   '--color-focus': 'var(--color-text)',
-  '--color-backdrop': 'color-mix(in srgb, var(--color-text) 60%, transparent)',
+  // Тени и затемнение в тёмной схеме устройства — чёрные: от светлого текста выходило свечение
+  '--color-shadow': 'light-dark(var(--color-text), #000000)',
+  '--color-backdrop': 'color-mix(in srgb, var(--color-shadow) 60%, transparent)',
   '--accent-link-line': 'var(--color-text)',
   '--font-body': 'system-ui, sans-serif',
   '--font-heading': 'var(--font-body)',
@@ -78,6 +80,18 @@ const STATE_TONES = {
   danger: { strong: '#a83232', base: '#d0453c', surface: 0.14, ink: 0.75 },
 } as const
 
+/** Белый или чёрный — что контрастнее на этом цвете (один из них даёт не меньше 4,58:1) */
+const blackOrWhite = (color: string) =>
+  contrastRatio('#ffffff', color) > contrastRatio('#000000', color) ? '#ffffff' : '#000000'
+
+/**
+ * Насколько «горчица» должна отличаться от заливки акцентом, на которой лежит кнопка highlight.
+ * Это не порог чтения (подпись кнопки проверяется на 4,5:1 отдельно), а «кнопку видно на карточке»:
+ * в «Яркой» горчица на оранжевом — 2,9:1 и читается кнопкой, в «Ночной» на жёлтом акценте — 1,1:1
+ * и кнопка сливается с карточкой
+ */
+const HIGHLIGHT_ON_CARD_MIN = 2
+
 /** Тёплый (красно-оранжевый) цвет: им фокус годится в «красную ручку» ошибок */
 function isWarm(hex: string) {
   const [r, g, b] = [1, 3, 5].map((at) => Number.parseInt(hex.slice(at, at + 2), 16)) as [
@@ -130,8 +144,58 @@ export function learnThemeCss(theme: Theme, selector = learnRoot) {
   const wash = hasTint
     ? 'color-mix(in srgb, var(--color-accent) 10%, var(--color-surface))'
     : 'var(--color-surface)'
-  const scheme = relativeLuminance(background) < relativeLuminance(text) ? 'dark' : 'light'
+  const scheme = themeScheme(theme.colors)
   const palette = theme.palette ?? (scheme === 'light' ? defaultThemePalette : undefined)
+  // «Горчица» макета — горчичный уровень, смешанный с первым стикером. Раньше её смешивал CSS
+  // (color-mix в _learn.scss) без проверки контраста: подписи на заливке акцентом выходили 1,6–3,9:1.
+  // Тёмная тема без своей палитры берёт горчицу палитры макета: расчётный уровень там — поворот
+  // оттенка акцента, и «горчица» становилась серо-бирюзовой
+  const mustardSource = palette ?? defaultThemePalette
+  const mustard = mixColors(
+    mustardSource.levels[2] ?? accent,
+    mustardSource.stickers[0] ?? surface,
+    0.7,
+  )
+  // Подпись на заливке: текст темы, как на макете; не читается — поверхность или фон, затем белый
+  // или чёрный
+  const inkOnFill = (fill: string) =>
+    [text, surface, background].find((ink) => contrastRatio(ink, fill) >= 4.5) ?? blackOrWhite(fill)
+  // Кнопка highlight стоит на карточке цвета акцента. Горчица, неотличимая от неё, — наоборот:
+  // заливка «текстом на акценте», подпись — акцентом (эту пару тема проверяет на 4,5:1 при сохранении)
+  const highlightVisible = contrastRatio(mustard, accent) >= HIGHLIGHT_ON_CARD_MIN
+  const highlight = highlightVisible ? mustard : onAccent
+  const highlightInk = highlightVisible
+    ? inkOnFill(mustard)
+    : contrastRatio(accent, onAccent) >= 4.5
+      ? accent
+      : blackOrWhite(onAccent)
+  // Мелкие подписи горчицей на заливке акцентом («Следующий урок», «С чего начать», «Пройден»):
+  // горчица, сдвинутая к «тексту на акценте», пока не прочтётся на 4,5:1
+  const onPrimaryAccent = (() => {
+    for (let step = 10; step >= 0; step -= 1) {
+      const color = mixColors(mustard, onAccent, step / 10)
+      if (contrastRatio(color, accent) >= 4.5) return color
+    }
+    return blackOrWhite(accent)
+  })()
+  // Приглушённый текст кабинет кладёт и на приглушённую поверхность (плашка нейтрального
+  // статуса), и на «вдавленную»: тема проверяет приглушённый только на фоне и поверхности, а на
+  // этих подложках он теряет до 0,5 — сдвиг к тексту, пока не станет 4,5:1 на всех четырёх.
+  // Доли — как у --color-surface-muted и --color-surface-inset в _learn.scss
+  const mutedBases = [
+    background,
+    surface,
+    mixColors(text, surface, 0.06),
+    mixColors(text, background, 0.04),
+  ]
+  const mutedInk = (() => {
+    for (let step = 10; step >= 0; step -= 1) {
+      const color = mixColors(muted, text, step / 10)
+      if (mutedBases.every((base) => contrastRatio(color, base) >= 4.5))
+        return step === 10 ? 'var(--color-muted)' : color
+    }
+    return 'var(--color-text)'
+  })()
   const paletteRules: Record<string, string> = {}
   if (palette) {
     const inkOn = (color: string) => {
@@ -179,6 +243,10 @@ export function learnThemeCss(theme: Theme, selector = learnRoot) {
     '--learn-inverse-focus':
       contrastRatio(focus, accent) >= 3 ? 'var(--color-focus)' : 'var(--color-on-accent)',
     '--learn-wash': wash,
+    '--learn-highlight': highlight,
+    '--learn-highlight-ink': highlightInk,
+    '--learn-on-primary-accent': onPrimaryAccent,
+    '--learn-muted-ink': mutedInk,
     '--learn-note-style': theme.fonts.accent ? 'normal' : 'italic',
     '--learn-footer-fill': darkAccent
       ? 'var(--color-accent)'

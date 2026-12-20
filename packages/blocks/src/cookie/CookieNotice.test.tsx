@@ -25,7 +25,7 @@ function renderNotice(input: Settings, published: string[] = ['index', 'privacy'
 const buttonClasses = (html: string) =>
   [
     ...html.matchAll(
-      /<button type="button" class="([^"]+)" data-consent-action="(all|necessary)"/g,
+      /<button type="button" class="([^"]+)"[^>]*data-consent-action="(all|necessary)"/g,
     ),
   ].map((match) => match[1])
 

@@ -137,9 +137,8 @@ describe('API на драйвере node-postgres (DATABASE_URL)', () => {
 
     // Очередь писем: аренда, отметки «отправлено» — через тот же драйвер
     await sendQueue(api)
-    expect(mailer.sent.map((mail) => mail.to).sort()).toEqual(
-      ['anna@example.ru', owner.user.email].sort(),
-    )
+    // Подтверждение посетителю у нового сайта выключено по умолчанию: письмо — только владельцу
+    expect(mailer.sent.map((mail) => mail.to)).toEqual([owner.user.email])
   })
 
   it('CSV заявок отдаётся потоком и на этом драйвере', async () => {

@@ -1,10 +1,11 @@
-import { formatLearnPrice, type Theme } from '@averra/schema'
+import { formatLearnPrice, type LearnCabinetTheme, type Theme } from '@averra/schema'
 import { themeToCss } from '@averra/tokens'
 import { eq } from 'drizzle-orm'
 import { html, raw } from 'hono/html'
 import type { Db } from '../../db/client'
 import { learnCourses, learnUnits } from '../../db/schema'
 import type { Payment } from './payment-access'
+import { paymentPageCss } from './payment-page-css'
 import { learnRepo } from './repo'
 
 export async function paymentLinks(db: Db, payment: Payment, appUrl: string) {
@@ -42,25 +43,27 @@ export async function paymentLinks(db: Db, payment: Payment, appUrl: string) {
   return { start: lessonLink(open?.id), retry: lessonLink(locked?.id) }
 }
 
-const css = `
-*{box-sizing:border-box}
-body{margin:0;background:var(--color-background);color:var(--color-text);font:1rem/1.55 var(--font-body)}
-header{border-bottom:1px solid var(--color-border);padding:var(--space-4);background:var(--color-surface)}
-header a{font-weight:700;text-decoration:none}
-main{max-width:43rem;margin:clamp(1.5rem,8vw,5rem) auto;padding:0 var(--space-4)}
-section{display:grid;justify-items:center;gap:var(--space-4);text-align:center;padding:clamp(1.25rem,5vw,3rem);border:1px solid var(--color-border);border-radius:var(--radius);background:var(--color-surface);overflow-wrap:anywhere}
-h1{font:var(--font-heading-weight) var(--text-2xl)/1.14 var(--font-heading);margin:0}
-p{margin:0;color:var(--color-muted)}
-a{color:var(--color-text)}
-a:focus-visible{outline:2px solid var(--color-focus);outline-offset:3px}
-.mark{display:grid;place-items:center;width:3rem;height:3rem;border-radius:50%;background:var(--color-accent);color:var(--color-on-accent);font-size:var(--text-xl)}
-.primary{padding:var(--space-2) var(--space-4);border-radius:var(--radius);background:var(--color-accent);color:var(--color-on-accent);text-decoration:none;font-weight:700}
-.primary:hover{background:var(--color-accent-hover)}
-`
+type PaymentBrand = NonNullable<LearnCabinetTheme['brand']>
+
+/**
+ * Логотип школы — как в шапке кабинета и справочника: картинка из бренда или имя текстом.
+ * Текстовый логотип с росчерком здесь остаётся текстом: CSS LogoText на эту страницу не идёт
+ */
+function paymentBrand(brand: PaymentBrand | undefined, siteName: string, home: string) {
+  const text = brand?.text ?? siteName
+  if (brand?.imageOnly && brand.logoUrl)
+    return html`<a class="brand" href="${home}"><img src="${brand.logoUrl}" alt="${text}" data-image-only /></a>`
+  return html`<a class="brand" href="${home}">
+    ${brand?.logoUrl && !brand.imageOnly ? html`<img src="${brand.logoUrl}" alt="" />` : ''}
+    <span>${text}</span>
+  </a>`
+}
 
 export function paymentPage(data: {
   siteName: string
   theme: Theme
+  /** Бренд школы (learnSiteBrand): логотип в шапке страницы */
+  brand?: PaymentBrand | undefined
   home: string
   title: string
   mark: string
@@ -81,10 +84,10 @@ export function paymentPage(data: {
         ${data.waiting ? html`<meta http-equiv="refresh" content="5" />` : ''}
         ${data.refreshTo ? html`<meta http-equiv="refresh" content="0;url=${data.refreshTo}" />` : ''}
         <title>${data.title} · ${data.siteName}</title>
-        <style>${raw(themeToCss(data.theme) + css)}</style>
+        <style>${raw(themeToCss(data.theme) + paymentPageCss)}</style>
       </head>
       <body>
-        <header><a href="${data.home}">${data.siteName}</a></header>
+        <header>${paymentBrand(data.brand, data.siteName, data.home)}</header>
         <main>
           <section aria-labelledby="payment-title">
             <span class="mark" aria-hidden="true">${data.mark}</span>

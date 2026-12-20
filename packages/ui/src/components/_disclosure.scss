@@ -94,10 +94,10 @@
   }
 
   // Действие: подчёркнутая ссылка, под которой раскрывается форма («Изменить цель»). Линия цвета
-  // темы видна всегда, вес — как у кнопок темы
+  // темы видна всегда, вес — общий у всех видов «действие» (как у ссылки-действия)
   &[data-variant="action"] > summary {
     font-size: var(--font-size-caption);
-    font-weight: var(--button-font-weight, var(--font-weight-bold));
+    font-weight: var(--font-weight-action);
     text-decoration-color: var(--color-link-line);
   }
 

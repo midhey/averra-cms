@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react'
+import type { ReactNode, Ref } from 'react'
 import { cx } from './cx'
 import { Icon, type IconName } from './Icon'
 import styles from './InlineAlert.module.scss'
@@ -19,21 +19,59 @@ type InlineAlertProps = {
   /** Кнопка рядом: «Повторить», «Открыть настройки» */
   action?: ReactNode
   /**
-   * Итог действия, который появился после нажатия («Сохранено»): role="status", диктор прочитает
-   * его, не прерывая. Ошибка — всегда role="alert"
+   * Сообщение появилось в ответ на действие человека: итог нажатия («Сохранено») или
+   * предупреждение, которое выросло из выбора в форме («Владелец может всё» после выбора роли).
+   * role="status": диктор прочитает его, не прерывая. Без live такое появление он пропустит
    */
   live?: boolean
+  /**
+   * Ошибка-состояние, которая есть на экране с самого открытия и не связана с действием
+   * («Приглашения не уйдут: почта выключена»): без role="alert", иначе диктор перебивал бы ею
+   * каждый заход на экран. Только для danger — остальные тоны и так без роли
+   */
+  static?: boolean
+  /**
+   * Перевести на плашку фокус после действия, когда форма под ней поменялась или ушла
+   * («Пароль изменён»): tabIndex=-1 — фокус ставится из кода, в порядок Tab она не попадает
+   */
+  focusable?: boolean
+  /** Для фокуса из кода вместе с focusable */
+  ref?: Ref<HTMLDivElement>
+  className?: string | undefined
+}
+
+/** Какая роль у плашки: от неё зависит, прочитает ли диктор её появление и перебьёт ли ради неё */
+export function alertRole({
+  tone,
+  live,
+  static: isStatic,
+}: Pick<InlineAlertProps, 'tone' | 'live' | 'static'>) {
+  if (tone === 'danger' && !isStatic) return 'alert'
+  return live ? 'status' : undefined
 }
 
 /**
  * Сообщение внутри экрана. Ошибка — role="alert": диктор прочитает её сразу, как она появилась
- * (общая ошибка формы, соглашения). Остальные тоны — обычный текст или, с live, role="status"
+ * (общая ошибка формы, соглашения), кроме постоянной (`static`). Остальные тоны — обычный текст
+ * или, с live, role="status"
  */
-export function InlineAlert({ tone, title, children, action, live }: InlineAlertProps) {
+export function InlineAlert({
+  tone,
+  title,
+  children,
+  action,
+  live,
+  static: isStatic,
+  focusable,
+  ref,
+  className,
+}: InlineAlertProps) {
   return (
     <div
-      className={cx(styles.alert, styles[tone])}
-      role={tone === 'danger' ? 'alert' : live ? 'status' : undefined}
+      ref={ref}
+      className={cx(styles.alert, styles[tone], className)}
+      role={alertRole({ tone, live, static: isStatic })}
+      tabIndex={focusable ? -1 : undefined}
     >
       <Icon name={toneIcons[tone]} className={styles.icon} />
       <div className={styles.body}>

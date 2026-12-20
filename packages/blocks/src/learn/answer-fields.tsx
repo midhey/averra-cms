@@ -3,7 +3,13 @@ import { type ReactNode, type Ref, useContext, useId, useState } from 'react'
 import { ExerciseSubmit } from './ExerciseCard'
 import { ListenButton } from './ListenButton'
 import styles from './player.module.css'
-import { LearnPlayerUi, PlayerButton } from './player-ui'
+import {
+  LearnPlayerUi,
+  PlayerButton,
+  type PlayerChoiceProps,
+  PlayerField,
+  PlayerSelect,
+} from './player-ui'
 import { RichText } from './RichText'
 import { shuffled } from './shuffle'
 
@@ -54,6 +60,7 @@ export function ExerciseChoices({
   ref,
   shortcuts,
   letters,
+  appearance = 'pill',
   className,
 }: {
   prompt: string
@@ -65,8 +72,11 @@ export function ExerciseChoices({
   ref?: Ref<HTMLFieldSetElement>
   shortcuts?: boolean
   letters?: boolean
+  /** pill — таблетки в строку (урок), card — карточки с буквой друг под другом (тест уровня) */
+  appearance?: PlayerChoiceProps['appearance']
   className?: string
 }) {
+  const ui = useContext(LearnPlayerUi)
   const name = useId()
   const feedback = `${name}-feedback`
   return (
@@ -80,8 +90,8 @@ export function ExerciseChoices({
         const status =
           selected && (result === 'correct' || result === 'incorrect') ? result : undefined
         const label = `${name}-${index}`
-        return (
-          <label key={option} className={styles.option} data-result={status} data-part="option">
+        const content = (
+          <>
             <input
               type="radio"
               name={name}
@@ -97,15 +107,26 @@ export function ExerciseChoices({
                 {letters ? String.fromCharCode(65 + index) : index + 1}
               </span>
             )}
-            <span className={styles.optionText} id={label} lang={language}>
+            <span className={styles.optionText} data-part="option-text" id={label} lang={language}>
               {option}
             </span>
             {status && (
-              <span id={feedback} className={styles.optionResult}>
+              <span id={feedback} className={styles.optionResult} data-part="option-result">
                 <span aria-hidden="true">{status === 'correct' ? '✓' : '×'}</span>
                 {status === 'correct' ? 'Верный ответ' : 'Неверный ответ'}
               </span>
             )}
+          </>
+        )
+        // Кабинет рисует вариант мастером (вид — миксин choice-option), сайт — своей таблеткой
+        return ui ? (
+          <ui.Choice key={option} appearance={appearance} result={status}>
+            {content}
+          </ui.Choice>
+        ) : (
+          // biome-ignore lint/a11y/noLabelWithoutControl: радио лежит внутри подписи (content)
+          <label key={option} className={styles.option} data-result={status} data-part="option">
+            {content}
           </label>
         )
       })}
@@ -150,13 +171,14 @@ export function TextFields({
   const ui = useContext(LearnPlayerUi)
   const [answer, setAnswer] = useState('')
   const input = {
-    id,
     lang: language,
     autoComplete: 'off',
     autoCapitalize: 'off',
     spellCheck: false,
     value: answer,
     'data-user-answer': '',
+    // Правила полей сайта в player.module.css мастер-поле кабинета не трогают
+    'data-learn-control': ui ? '' : undefined,
   }
   return (
     <>
@@ -169,9 +191,10 @@ export function TextFields({
             <p className={styles.prompt} id={`${id}-prompt`} lang={language}>
               {exercise.prompt}
             </p>
-            <label htmlFor={id}>Пропущенное слово</label>
-            <input
+            <PlayerField
               {...input}
+              label="Пропущенное слово"
+              multiline={false}
               aria-describedby={`${id}-prompt`}
               onChange={(event) => setAnswer(event.target.value)}
             />
@@ -183,10 +206,13 @@ export function TextFields({
               ))}
           </>
         ) : (
-          <>
-            <label htmlFor={id}>Запишите услышанное</label>
-            <textarea {...input} rows={2} onChange={(event) => setAnswer(event.target.value)} />
-          </>
+          <PlayerField
+            {...input}
+            label="Запишите услышанное"
+            multiline
+            rows={2}
+            onChange={(event) => setAnswer(event.target.value)}
+          />
         )}
       </AnswerForm>
     </>
@@ -261,31 +287,32 @@ export function MatchFields({ exercise, language, checked, submit }: ExerciseFie
       <p className={styles.prompt}>{exercise.prompt}</p>
       <ul className={styles.rows}>
         {exercise.pairs.map(([left], row) => (
-          <li key={left}>
-            <label className={styles.match}>
-              <span lang={language}>{left}</span>
-              <select
-                value={answer[row]}
-                data-user-answer={ui && checked && answer[row] !== row ? '' : undefined}
-                onChange={(event) => {
-                  const value = Number(event.target.value)
-                  setAnswer((current) =>
-                    current.map((entry, index) => (index === row ? value : entry)),
-                  )
-                }}
-              >
-                <option value={-1}>Выберите пару</option>
-                {right.map(({ text, index }) => (
-                  <option
-                    key={index}
-                    value={index}
-                    disabled={answer[row] !== index && answer.includes(index)}
-                  >
-                    {text}
-                  </option>
-                ))}
-              </select>
-            </label>
+          // Неверная пара отмечается на строке, а не на select: в кабинете виден не нативный select
+          // (он прозрачный под кнопкой SelectMenu), а кнопка — её и зачёркивает стиль
+          <li key={left} data-wrong-pair={ui && checked && answer[row] !== row ? '' : undefined}>
+            <PlayerSelect
+              className={styles.match}
+              label={<span lang={language}>{left}</span>}
+              value={answer[row]}
+              data-learn-control={ui ? '' : undefined}
+              onChange={(event) => {
+                const value = Number(event.target.value)
+                setAnswer((current) =>
+                  current.map((entry, index) => (index === row ? value : entry)),
+                )
+              }}
+            >
+              <option value={-1}>Выберите пару</option>
+              {right.map(({ text, index }) => (
+                <option
+                  key={index}
+                  value={index}
+                  disabled={answer[row] !== index && answer.includes(index)}
+                >
+                  {text}
+                </option>
+              ))}
+            </PlayerSelect>
           </li>
         ))}
       </ul>

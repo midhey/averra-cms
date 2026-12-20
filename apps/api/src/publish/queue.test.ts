@@ -294,4 +294,35 @@ describe('очередь сборок сайтов', () => {
       { status: 'succeeded', release: 'r1', error: null },
     ])
   })
+
+  it('отложенная сборка: пачка просьб — одна сборка после задержки', async () => {
+    const { api, siteId } = await setup()
+    const control = controlledBuild()
+    const queue = queueOf({ db: api.db, build: control.build, log: () => {}, soonMs: 50 })
+    queue.requestSoon(siteId)
+    queue.requestSoon(siteId)
+    // До задержки сборки нет и в журнале её ещё нет
+    expect(control.started).toEqual([])
+    expect(await journal(api, siteId)).toEqual([])
+    await waitFor(() => control.started.length === 1)
+    await control.release()
+    await queue.idle()
+    expect(control.started).toEqual([siteId])
+    expect((await journal(api, siteId)).map((row) => row.status)).toEqual(['succeeded'])
+  })
+
+  it('остановка API не теряет отложенную сборку: она ждёт в журнале следующего старта', async () => {
+    const { api, siteId } = await setup()
+    const control = controlledBuild()
+    const queue = createPublishQueue({
+      db: api.db,
+      build: control.build,
+      log: () => {},
+      soonMs: 60_000,
+    })
+    queue.requestSoon(siteId)
+    await queue.stop()
+    expect(control.started).toEqual([])
+    expect((await journal(api, siteId)).map((row) => row.status)).toEqual(['queued'])
+  })
 })

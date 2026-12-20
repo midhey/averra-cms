@@ -9,10 +9,13 @@ import { shot } from './shots'
 separateClientIps()
 
 // Действие без срока ждёт до таймаута теста (90 с), и в отчёте не видно, где встало: 15 с хватит
-// любому шагу кабинета. Трасса упавшей попытки — чтобы поймать редкое зависание в CI
+// любому шагу кабинета. Навигации нужен свой срок: Playwright ставит контексту navigationTimeout 0,
+// и он приоритетнее actionTimeout, так что goto и reload без него ждали бы все 90 с. Трасса
+// упавшей попытки — чтобы поймать редкое зависание в CI (выгружается и при зелёном повторе)
 test.use({
   storageState: { cookies: [], origins: [] },
   actionTimeout: 15_000,
+  navigationTimeout: 15_000,
   trace: 'retain-on-failure',
 })
 
@@ -170,7 +173,7 @@ test('регистрация по отдельному адресу, смена 
   const theme = await page.request.get('/api/learn/app/theme')
   expect(theme.ok()).toBe(true)
   const { account } = await theme.json()
-  await expect(page.getByRole('link', { name: 'политике', exact: true })).toHaveAttribute(
+  await expect(page.getByRole('link', { name: /^политике/ })).toHaveAttribute(
     'href',
     account.policyUrl,
   )

@@ -5,6 +5,7 @@ import { mediaQuery } from '../queries'
 import { Button } from '../ui/Button'
 import { Dialog } from '../ui/Dialog'
 import { focusAfterRemoval } from '../ui/focus-after-removal'
+import { Note } from '../ui/Note'
 import styles from './ImageField.module.scss'
 import { MediaCard } from './MediaCard'
 import { MediaLibrary } from './MediaLibrary'
@@ -57,11 +58,7 @@ export function MediaPickField({
   return (
     <fieldset className={styles.field} aria-describedby={describedBy || undefined}>
       <legend className={styles.legend}>{label}</legend>
-      {hint && (
-        <p id={hintId} className={styles.hint}>
-          {hint}
-        </p>
-      )}
+      {hint && <Note id={hintId}>{hint}</Note>}
       <MediaCard
         square={square}
         whole={chosen !== undefined && isSvgItem(chosen)}

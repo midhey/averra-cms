@@ -3,8 +3,11 @@ import styles from './Card.module.scss'
 import { cx } from './cx'
 
 type CardLook = {
-  /** none — содержимое само задаёт поля (таблица), compact — плотнее (заявка в списке) */
-  padding?: 'normal' | 'compact' | 'none' | undefined
+  /**
+   * none — содержимое само задаёт поля (таблица), compact — плотнее (заявка в списке), roomy —
+   * колонка помощи кабинета 18 × 20, на телефоне 16 («Слова урока», «Преподаватель»)
+   */
+  padding?: 'normal' | 'compact' | 'roomy' | 'none' | undefined
   /** Вся карточка — ссылка или кнопка: подсветка при наведении */
   interactive?: boolean | undefined
   /** inverse — контрастная карточка с главным следующим действием */

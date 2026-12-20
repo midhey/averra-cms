@@ -1,7 +1,9 @@
-import { Button, buttonClassName } from '../ui/Button'
+import { Button } from '../ui/Button'
 import { cx } from '../ui/cx'
-import { Icon } from '../ui/Icon'
+import { ExternalLink } from '../ui/ExternalLink'
+import { Note } from '../ui/Note'
 import { StatusPill, type StatusTone } from '../ui/StatusPill'
+import { type StepItem, Steps } from '../ui/Steps'
 import styles from './PublishRail.module.scss'
 
 /** Где правка на пути «изменил → сохранил → опубликовал» */
@@ -59,46 +61,33 @@ export function PublishRail({
     <section className={cx(styles.rail, className)} aria-label="Публикация">
       <div className={styles.state}>
         {!narrow && (
-          <ol className={styles.steps} aria-label="Путь правки">
-            {steps.map((item, index) => {
+          <Steps
+            layout="inline"
+            label="Путь правки"
+            items={steps.map((item, index): StepItem => {
               // «На сайте» — последний шаг: дошли до него — он тоже пройден
               const done = index < current || (step === 'live' && index === current)
-              return (
-                <li
-                  key={item.id}
-                  className={styles.step}
-                  data-state={done ? 'done' : index === current ? 'current' : 'next'}
-                  aria-current={index === current ? 'step' : undefined}
-                >
-                  <span className={styles.mark} aria-hidden="true">
-                    {done ? <Icon name="check" size={12} /> : index + 1}
-                  </span>
-                  {done && <span className="visually-hidden">Пройдено: </span>}
-                  {item.label}
-                </li>
-              )
+              return {
+                id: item.id,
+                label: item.label,
+                state: done ? 'done' : index === current ? 'current' : 'pending',
+                current: index === current,
+              }
             })}
-          </ol>
+          />
         )}
         <span role="status" className={styles.status}>
           <StatusPill tone={status.tone} appearance={narrow ? 'dot' : 'pill'}>
             {status.label}
           </StatusPill>
         </span>
-        {publishNote && <span className={styles.note}>{publishNote}</span>}
+        {publishNote && <Note inline>{publishNote}</Note>}
       </div>
       <div className={styles.actions}>
         {liveUrl && (
-          <a
-            className={buttonClassName({ variant: 'quiet', size })}
-            href={liveUrl}
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            <Icon name="external" size={16} />
+          <ExternalLink href={liveUrl} button={{ variant: 'quiet', size }}>
             {narrow ? 'На сайте' : 'Открыть на сайте'}
-            <span className="visually-hidden"> (откроется в новой вкладке)</span>
-          </a>
+          </ExternalLink>
         )}
         {/* Недоступность — aria-disabled, а не disabled: после сохранения кнопка остаётся
             в фокусе, и следующий Tab идёт дальше по панели, а не с начала страницы */}

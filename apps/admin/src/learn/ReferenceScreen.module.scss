@@ -77,23 +77,18 @@
   grid-template-columns: minmax(0, 1fr);
   gap: var(--space-2);
   align-items: stretch;
-
-  > button {
-    justify-content: center;
-    white-space: normal;
-  }
 }
 
-.publicActions,
-.itemActions {
+.publicActions {
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-1);
   align-items: center;
 }
 
+// Кнопки пункта — мастер ItemActions; здесь только место в строке пункта (ниже)
 .itemActions {
-  justify-content: flex-end;
+  min-width: 0;
 }
 
 @include ui.breakpoint-down(medium) {

@@ -89,8 +89,17 @@ describe('скрипт сайта', () => {
   })
 
   it('черновик поменяли после того, как человек его видел, — 409', async () => {
-    const seen = await ok<ScriptState>(await request('PUT', '/script', script))
-    await ok(await request('PUT', '/script', { script: 'console.log(1)' }, withGrant))
+    const seen = await ok<ScriptState & { version: string }>(
+      await request('PUT', '/script', script),
+    )
+    await ok(
+      await request(
+        'PUT',
+        `/script?version=${seen.version}`,
+        { script: 'console.log(1)' },
+        withGrant,
+      ),
+    )
     expect((await request('POST', '/script/publish', { draft: seen.draft })).status).toBe(409)
   })
 
@@ -140,8 +149,15 @@ describe('скрипт сайта', () => {
     // Токен без права «Черновики своих блоков»
     expect((await request('GET', '/script', undefined, plain)).status).toBe(403)
     expect((await request('PUT', '/script', script, plain)).status).toBe(403)
-    // С правом — черновик да, публикация нет
-    const saved = await ok<ScriptState>(await request('PUT', '/script', script, withGrant))
+    // С правом — черновик да (только с версией из чтения), публикация нет
+    const blind = await request('PUT', '/script', script, withGrant)
+    expect(blind.status).toBe(428)
+    const { version } = await ok<{ version: string }>(
+      await request('GET', '/script', undefined, withGrant),
+    )
+    const saved = await ok<ScriptState>(
+      await request('PUT', `/script?version=${version}`, script, withGrant),
+    )
     const denied = await request('POST', '/script/publish', { draft: saved.draft }, withGrant)
     expect(denied.status).toBe(403)
     expect(await denied.text()).toContain('скрипт сайта только владелец')
@@ -180,6 +196,14 @@ describe('скрипт своего блока', () => {
       await blocks('/tabs', 'PUT', block('console.log(1)')),
     )
     await ok(await blocks('/tabs/publish', 'POST', { draft: first.draft }))
+    // В снимок идут определения только тех своих блоков, что стоят на опубликованной странице
+    await ok(
+      await request('PUT', '/pages/index', {
+        title: 'Главная',
+        content: { blocks: [{ id: 'tabs-1', type: 'custom:tabs', props: { title: 'Вкладки' } }] },
+      }),
+    )
+    await ok(await request('POST', '/pages/index/publish'))
     expect((await snapshot()).customBlocks.tabs?.script).toBe('console.log(1)')
     const [revision] = await db.select().from(customBlockRevisions)
     expect(revision?.definition).toMatchObject({ script: 'console.log(1)' })
@@ -189,6 +213,9 @@ describe('скрипт своего блока', () => {
     )
     expect(edited.unpublished).toBe(true)
     expect((await snapshot()).customBlocks.tabs?.script).toBe('console.log(1)')
+    // Главная — снова без блока: определения стираются перед каждым тестом
+    await ok(await request('PUT', '/pages/index', { title: 'Главная', content: { blocks: [] } }))
+    await ok(await request('POST', '/pages/index/publish'))
   })
 
   it('ошибка разбора скрипта не даёт опубликовать блок', async () => {
@@ -204,8 +231,11 @@ describe('скрипт своего блока', () => {
 
   it('токен с правом пишет скрипт в черновик, опубликовать не может', async () => {
     await ok(await blocks('', 'POST', { key: 'tabs', title: 'Вкладки' }, withGrant), 201)
+    const { version } = await ok<{ version: string }>(
+      await blocks('/tabs', 'GET', undefined, withGrant),
+    )
     const saved = await ok<{ draft: unknown }>(
-      await blocks('/tabs', 'PUT', block('console.log(1)'), withGrant),
+      await blocks(`/tabs?version=${version}`, 'PUT', block('console.log(1)'), withGrant),
     )
     expect((await blocks('/tabs/publish', 'POST', { draft: saved.draft }, withGrant)).status).toBe(
       403,

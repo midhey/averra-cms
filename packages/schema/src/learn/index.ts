@@ -40,3 +40,8 @@ export const LearnAdminStudentParams = LearnSiteParams.extend({ studentId: Uuid(
 export const LearnAdminAccessParams = LearnAdminStudentParams.extend({ accessId: Uuid() })
 export const LearnAdminProductParams = LearnSiteParams.extend(LearnProductParams.shape)
 export const LearnAdminPaymentParams = LearnSiteParams.extend(LearnPaymentParams.shape)
+/**
+ * Удаление юнита, на который есть действующие платные доступы или товары: без `paid=confirm`
+ * сервер отвечает 409 с числами, чтобы владелец решил осознанно
+ */
+export const LearnUnitRemoveQuery = z.object({ paid: z.literal('confirm').optional() })

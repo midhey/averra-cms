@@ -1,0 +1,148 @@
+@use "../foundation" as ui;
+
+// Вариант ответа (радио-карточка) — один вид у вопроса урока и теста уровня в кабинете
+// (ChoiceOption через LearnPlayerUi.Choice) и у «Проверьте себя» справочника. Раньше это были
+// три вёрстки. Выбранный вариант — не только цветом: двойная рамка и жирный текст. Разметка:
+// <label [data-appearance="pill|card"] [data-result="correct|incorrect"]>
+//   <input type="radio"> <span data-part="option-key">A</span>?
+//   <span data-part="option-text">…</span> <span data-part="option-result">Верный ответ</span>?
+// </label>
+@mixin choice-option {
+  display: flex;
+  min-inline-size: 0;
+  max-inline-size: 100%;
+  min-block-size: var(--size-control);
+  gap: var(--space-2);
+  align-items: center;
+  padding: var(--space-2) var(--space-3);
+  border: ui.rem(1) solid var(--color-control-border);
+  border-radius: var(--radius-control);
+  color: var(--color-text);
+  background: var(--color-surface);
+  cursor: pointer;
+
+  > input {
+    flex: none;
+    margin: 0;
+    accent-color: var(--color-primary);
+  }
+
+  // Кольцо фокуса — у всего варианта, а не у кружка радио
+  > input:focus-visible {
+    outline: none;
+  }
+
+  &:has(:focus-visible) {
+    @include ui.focus-ring;
+  }
+
+  &:has(:checked) {
+    border-color: var(--color-primary);
+    background: var(--color-surface-accent);
+    box-shadow: inset 0 0 0 ui.rem(1) var(--color-primary);
+    font-weight: var(--font-weight-bold);
+  }
+
+  &:has(:disabled) {
+    cursor: default;
+  }
+
+  [data-part="option-key"] {
+    color: var(--color-text-muted);
+    font-size: var(--font-size-caption);
+    font-variant-numeric: tabular-nums;
+  }
+
+  [data-part="option-text"] {
+    flex: 1;
+    min-inline-size: 0;
+  }
+
+  // Отметка уходит на свою строку, иначе в узкой плитке она сжимает текст варианта до слогов
+  [data-part="option-result"] {
+    display: flex;
+    flex: 1 0 100%;
+    gap: var(--space-1);
+    align-items: baseline;
+    font-size: var(--font-size-caption);
+  }
+
+  &[data-result] {
+    flex-wrap: wrap;
+  }
+
+  // Неверный — пунктир и зачёркнутый текст, а не только красный цвет
+  &[data-result="incorrect"] {
+    border-style: dashed;
+    border-color: var(--color-danger-text);
+
+    [data-part="option-text"] {
+      text-decoration: line-through;
+    }
+  }
+
+  // Урок: варианты в строку «таблетками»
+  &[data-appearance="pill"] {
+    border-radius: var(--radius-pill);
+
+    // На телефоне варианты встают столбиком: строка 52 px и крупный кегль — цель для пальца, как
+    // было у плеера до общего миксина
+    @include ui.breakpoint-down(small) {
+      min-block-size: ui.rem(52);
+      border-radius: var(--radius-control);
+      font-size: ui.rem(18);
+    }
+  }
+
+  // Тест уровня: карточка 58 px, буква в кружке, выбранный — тёмная рамка и жёлтое кольцо (макет).
+  // Радио скрыто, но остаётся в порядке фокуса и для диктора; в режиме высокой контрастности
+  // кольцо и заливку стирает система — тогда виден сам кружок радио
+  &[data-appearance="card"] {
+    position: relative;
+    gap: ui.rem(14);
+    min-block-size: ui.rem(58);
+    padding: ui.rem(8) ui.rem(18);
+    font-size: ui.rem(17);
+    font-weight: var(--font-weight-bold);
+    overflow-wrap: anywhere;
+
+    > input {
+      position: absolute;
+      opacity: 0;
+    }
+
+    [data-part="option-key"] {
+      display: grid;
+      flex: none;
+      inline-size: ui.rem(28);
+      block-size: ui.rem(28);
+      place-items: center;
+      border: ui.rem(1) solid var(--color-control-border);
+      border-radius: 50%;
+      color: var(--color-text);
+      background: var(--color-surface);
+      font-size: ui.rem(13);
+      font-weight: var(--font-weight-action);
+    }
+
+    &:has(:checked) {
+      background: var(--color-surface);
+      box-shadow:
+        inset 0 0 0 ui.rem(1) var(--color-primary),
+        0 0 0 ui.rem(3) var(--level-3, var(--color-primary));
+
+      [data-part="option-key"] {
+        border-color: var(--color-primary);
+        color: var(--color-primary-accent);
+        background: var(--color-primary);
+      }
+    }
+
+    @media (forced-colors: active) {
+      > input {
+        position: static;
+        opacity: 1;
+      }
+    }
+  }
+}

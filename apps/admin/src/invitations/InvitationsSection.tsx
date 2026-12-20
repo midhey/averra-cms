@@ -181,7 +181,11 @@ export function InvitationsSection({
               <Button
                 size="small"
                 aria-label={`Отправить ещё раз: ${invitation.email}`}
-                disabled={resend.isPending || mailOff !== undefined}
+                // Почта выключена — кнопки нет по сути (disabled). Идёт запрос — нажатая остаётся
+                // в фокусе со спиннером, соседние недоступны, но тоже в фокусе
+                disabled={mailOff !== undefined}
+                loading={resend.isPending && resend.variables?.id === invitation.id}
+                aria-disabled={resend.isPending || undefined}
                 onClick={() => {
                   setNotice(undefined)
                   resend.mutate({ id: invitation.id, email: invitation.email })
@@ -195,7 +199,8 @@ export function InvitationsSection({
                 variant="danger"
                 size="small"
                 aria-label={`Отозвать приглашение для ${invitation.email}`}
-                disabled={revoke.isPending}
+                loading={revoke.isPending && revoke.variables?.id === invitation.id}
+                aria-disabled={revoke.isPending || undefined}
                 onClick={async () => {
                   // Ссылку из письма потом не вернуть — только прислать новое приглашение
                   const yes = await confirm({
@@ -224,7 +229,13 @@ export function InvitationsSection({
       description="Кто работает с сайтом и с какой ролью. Новых приглашают по почте: человек получит письмо и сам задаст пароль."
     >
       <MembersTable siteId={siteId} access={access} />
-      {mailOff && <InlineAlert tone="danger">Приглашения не уйдут: {mailOff}</InlineAlert>}
+      {/* Постоянное состояние экрана, а не ответ на действие: static, без role="alert" — иначе
+          диктор перебивал бы им каждый заход */}
+      {mailOff && (
+        <InlineAlert tone="danger" static>
+          Приглашения не уйдут: {mailOff}
+        </InlineAlert>
+      )}
       {mail.error && (
         <InlineAlert tone="warning">
           Не удалось узнать, настроена ли почта: {messageOf(mail.error)}. Пригласить всё равно

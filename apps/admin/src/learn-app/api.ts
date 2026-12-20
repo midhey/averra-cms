@@ -129,7 +129,8 @@ const accountSnapshot = z.union([
   z.object({ profile: LearnStudentProfile, snapshot: LearnSyncSnapshot }),
   z.object({ profile: z.null() }),
 ])
-const synced = z.object({ ok: z.literal(true) })
+// skipped — сколько записей пакета сервер пропустил; у прежнего API поля нет
+const synced = z.object({ ok: z.literal(true), skipped: z.int().nonnegative().optional() })
 
 async function accountResponse<R extends LearnResponse>(response: R): Promise<AccountResult<R>> {
   if (response.ok) return (await response.json()) as AccountResult<R>
@@ -152,8 +153,15 @@ export const accountProblem = (error: unknown) =>
     : 'Не удалось связаться с кабинетом. Проверьте подключение и повторите попытку.'
 
 export const learnAccount = {
-  checkout: async (productId: string) =>
-    accountResponse(await studentApp.payments.$post({ json: { productId } })),
+  // Цена и срок — те, что ученик видел: если товар с тех пор правили, сервер ответит 409
+  checkout: async ({
+    id,
+    priceKopecks,
+    durationDays,
+  }: Pick<CourseProducts['items'][number], 'id' | 'priceKopecks' | 'durationDays'>) =>
+    accountResponse(
+      await studentApp.payments.$post({ json: { productId: id, priceKopecks, durationDays } }),
+    ),
   requestCode: async (email: string) =>
     accountResponse(await studentApp.auth.request.$post({ json: { email } })),
   verifyCode: async (json: LearnCodeConfirmation) =>
@@ -170,8 +178,12 @@ export const learnAccount = {
     const state = await read(response, accountSnapshot)
     return { ...state, etag: response.headers.get('ETag') ?? undefined }
   },
+  // Через accountResponse: на 429 кабинету нужен Retry-After, чтобы не повторять раньше срока
   sync: async (studentId: string, batch: LearnSyncBatch) =>
-    read(await studentApp.me.sync.$post({ json: { studentId, batch } }), synced),
+    parse(
+      await accountResponse(await studentApp.me.sync.$post({ json: { studentId, batch } })),
+      synced,
+    ),
   export: async () => accountResponse(await studentApp.me.export.$get()),
   logout: async (studentId: string) =>
     accountResponse(await studentApp.me.logout.$post({ json: { studentId } })),

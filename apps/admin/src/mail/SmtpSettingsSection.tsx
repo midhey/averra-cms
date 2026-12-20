@@ -43,7 +43,7 @@ import {
 export function SmtpSettingsSection({ smtp }: { smtp: SmtpView }) {
   // После сохранения или удаления форма собирается заново (key), а сообщение остаётся здесь
   const [notice, setNotice] = useState<string>()
-  const noticeRef = useRef<HTMLParagraphElement>(null)
+  const noticeRef = useRef<HTMLDivElement>(null)
 
   // Форма собралась заново: фокус — на итог, а не в никуда
   useEffect(() => {
@@ -76,9 +76,9 @@ export function SmtpSettingsSection({ smtp }: { smtp: SmtpView }) {
         />
       )}
       {notice && (
-        <p ref={noticeRef} tabIndex={-1} role="status" className={styles.notice}>
+        <InlineAlert ref={noticeRef} tone="success" live focusable>
           {notice}
-        </p>
+        </InlineAlert>
       )}
     </Section>
   )

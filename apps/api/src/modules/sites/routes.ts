@@ -11,6 +11,7 @@ import {
   PagePublish,
   PageSlug,
   pageTemplateContent,
+  redirectsTo,
   type SiteSeo,
   Uuid,
 } from '@averra/schema'
@@ -19,7 +20,7 @@ import { z } from 'zod'
 import { can } from '../../auth/access'
 import { type AuthEnv, notFound, requireSite } from '../../auth/middleware'
 import type { Db } from '../../db/client'
-import { conflict, draftChanged } from '../../errors'
+import { conflict, draftChanged, draftVersionRequired } from '../../errors'
 import { errorForLog } from '../../log-error'
 import type { SitePublisher } from '../../publish/queue'
 import { optionalJsonBody, validate, validationError } from '../../validate'
@@ -31,6 +32,7 @@ import { missingMediaIssues } from '../media/refs'
 import { mediaRepo } from '../media/repo'
 import { readStoredSettings } from '../settings/read'
 import { effectiveSiteUrl } from '../settings/repo'
+import { sameSitePathOf } from '../settings/same-site'
 import { publishedTheme } from '../theme/read'
 import { legalPageUses } from './legal-uses'
 import { sitesRepo } from './repo'
@@ -237,6 +239,11 @@ export function sitesRoutes({
               409,
             )
           }
+          // Токен API (MCP) правит страницу только со сверкой: новую он создаёт через POST, а запись
+          // без версии затёрла бы правку человека
+          if (c.var.actor.kind === 'token' && updatedAt === undefined) {
+            return c.json(draftVersionRequired('updatedAt'), 428)
+          }
           // Редактор прислал версию черновика: правим только её и никогда не создаём страницу
           // заново — её могли удалить, пока она была открыта
           if (updatedAt !== undefined) {
@@ -289,11 +296,32 @@ export function sitesRoutes({
               409,
             )
           }
-          // Опубликованная политика или согласие, на которые ссылаются формы, cookie-плашка или
-          // подвал: после удаления ссылки повели бы на 404, а формы продолжали бы собирать
-          // согласие с документом, которого нет (152-ФЗ). Черновик удалить можно: на сайте его нет
           const [site, page] = await Promise.all([repo.find(siteId), repo.findPage(siteId, slug)])
+          // Редирект на опубликованную страницу: после удаления он вёл бы на 404. Таблицу
+          // редиректов редактор не видит, поэтому список — в ответе. Черновик удалить можно:
+          // редирект на него и так ведёт в никуда
           if (site && page?.published) {
+            const settings = readStoredSettings(site.settings)
+            const url = effectiveSiteUrl(settings, siteUrl)
+            const targets = redirectsTo(
+              settings.redirects,
+              `/${slug}`,
+              url ? sameSitePathOf(url) : undefined,
+            )
+            if (targets.length > 0) {
+              const list = targets.map(({ from, to }) => `${from} → ${to}`)
+              const message = `На страницу ведут редиректы: ${list.join(', ')}. Уберите их или поменяйте адрес «куда» в разделе «SEO → Редиректы» (это может владелец или администратор сайта), тогда страницу можно будет удалить`
+              return c.json(
+                conflict(
+                  message,
+                  list.map((item) => ({ path: 'redirects', message: item })),
+                ),
+                409,
+              )
+            }
+            // Опубликованная политика или согласие, на которые ссылаются формы, cookie-плашка или
+            // подвал: после удаления ссылки повели бы на 404, а формы продолжали бы собирать
+            // согласие с документом, которого нет (152-ФЗ)
             const legal = await legalPageUses(db, site, slug, { learnEnabled })
             if (legal.length > 0) {
               const message = `Страница на сайте служит документом для сбора персональных данных: ${legal.join('; ')}. Пока на неё ссылаются, удалить её нельзя — иначе ссылки поведут на несуществующую страницу. Поменяйте ссылки там, тогда страницу можно будет удалить`

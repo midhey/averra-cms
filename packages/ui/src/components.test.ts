@@ -1,7 +1,10 @@
+import { readdirSync, readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
+import { pathToFileURL } from 'node:url'
 import postcss from 'postcss'
 import { compile } from 'sass'
 import { describe, expect, it } from 'vitest'
+import { learnServerStyle } from '../tools/learn-css'
 import { averraUiImporter } from '../tools/sass-importer'
 
 const adminUi = resolve(import.meta.dirname, '../../../apps/admin/src/ui')
@@ -12,6 +15,18 @@ function hasRule(source: string, selector: string) {
   let found = false
   postcss.parse(source).walkRules((node) => {
     if (node.selector === selector) found = true
+  })
+  return found
+}
+
+/** Объявления правила вне медиазапросов: значение для телефона не перекрывает основное */
+function topRule(source: string, selector: string) {
+  const found: Record<string, string> = {}
+  postcss.parse(source).walkRules((node) => {
+    if (node.selector !== selector || node.parent?.type !== 'root') return
+    node.walkDecls((decl) => {
+      found[decl.prop] = decl.value
+    })
   })
   return found
 }
@@ -49,6 +64,44 @@ describe('мастер-компоненты: стили', () => {
     expect(base['font-weight']).toBe('var(--button-font-weight, var(--font-weight-semibold))')
   })
 
+  it('компактная кнопка — 28 px, на сенсорном экране полная цель; круг — проп формы', () => {
+    const source = css('Button.module.scss')
+    expect(topRule(source, '.compact')['min-height']).toBe('1.75rem')
+    expect(topRule(source, '.iconOnly.compact')['min-width']).toBe('1.75rem')
+    expect(source).toMatch(
+      /@media \(pointer: coarse\)\s*\{\s*\.compact\s*\{\s*min-height: var\(--size-control\)/u,
+    )
+    expect(source).toMatch(
+      /@media \(pointer: coarse\)\s*\{\s*\.iconOnly\.compact\s*\{\s*min-width: var\(--size-control\)/u,
+    )
+    expect(rule(source, '.round')['border-radius']).toBe('var(--radius-pill)')
+  })
+
+  it('плашка: цвет уровня и крупный размер — пропсы мастера', () => {
+    const source = css('StatusPill.module.scss')
+    for (const level of [1, 2, 3, 4, 5, 6]) {
+      const tone = rule(source, `.level${level}`)
+      expect(tone['--status-surface'], `level-${level}`).toBe(
+        `var(--level-${level}, var(--color-primary))`,
+      )
+      expect(tone['--status-text'], `level-${level}`).toBe(
+        `var(--level-${level}-text, var(--color-primary-text))`,
+      )
+    }
+    const large = topRule(source, '.large')
+    expect(large['font-weight']).toBe('var(--font-weight-action)')
+    expect(large['font-size']).toBe('0.875rem')
+    // Перекрывает поля вида label при равном весе селектора — значит, ниже по файлу
+    expect(source.lastIndexOf('.large {')).toBeGreaterThan(source.indexOf('.label {'))
+    expect(source).toMatch(/width < 40rem\)\s*\{\s*\.large\s*\{[^}]*font-size: 0\.8125rem/u)
+  })
+
+  it('карточка: просторные поля — пропс padding="roomy", на телефоне 16 px', () => {
+    const source = css('Card.module.scss')
+    expect(topRule(source, '.roomy').padding).toBe('1.125rem 1.25rem')
+    expect(source).toMatch(/width < 40rem\)\s*\{\s*\.roomy\s*\{\s*padding: 1rem/u)
+  })
+
   it('крошки — одна строка с многоточием, на телефоне видны два последних пункта', () => {
     const source = css('Breadcrumbs.module.scss')
     expect(rule(source, '.root ol')['white-space']).toBe('nowrap')
@@ -74,7 +127,7 @@ describe('мастер-компоненты: стили', () => {
     expect(rule(source, '.root[data-variant=add]')['border-style']).toBe('dashed')
     const action = rule(source, '.root[data-variant=action] > summary')
     expect(action['text-decoration-color']).toBe('var(--color-link-line)')
-    expect(action['font-weight']).toBe('var(--button-font-weight, var(--font-weight-bold))')
+    expect(action['font-weight']).toBe('var(--font-weight-action)')
     expect(rule(source, '.root[data-variant=divider]')['border-block-start']).toMatch(/solid/u)
   })
 
@@ -84,6 +137,25 @@ describe('мастер-компоненты: стили', () => {
     expect(source).toMatch(/::-webkit-scrollbar\s*\{\s*display: none/u)
     // Выбранный — сплошная заливка против рамки у остальных (макеты), без галочки
     expect(rule(source, '.root button[aria-pressed=true]').background).toBeDefined()
+  })
+
+  it('пилюля выбора одна: FilterChips и SegmentedControl chips — общий миксин вида', () => {
+    const filter = css('FilterChips.module.scss')
+    const segmented = css('SegmentedControl.module.scss')
+    const look = ['min-block-size', 'padding-inline', 'border', 'border-radius', 'font-size']
+    const pick = (source: string, selector: string) => {
+      const declared = rule(source, selector)
+      return Object.fromEntries(look.map((prop) => [prop, declared[prop]]))
+    }
+    const button = pick(filter, '.root button')
+    expect(button['min-block-size']).toBe('2.5rem')
+    expect(pick(segmented, '.chips .option')).toEqual(button)
+    expect(rule(segmented, '.chips .option:hover:not(:has(.input:disabled))').background).toBe(
+      rule(filter, '.root button:hover').background,
+    )
+    expect(rule(segmented, '.chips .option:has(.input:checked)').background).toBe(
+      rule(filter, '.root button[aria-pressed=true]').background,
+    )
   })
 
   it('папка приподнимается под курсором, но без движения при prefers-reduced-motion', () => {
@@ -138,6 +210,31 @@ describe('мастер-компоненты: стили', () => {
     const source = css('TextLink.module.scss')
     expect(rule(source, '.link').color).toBe('var(--color-text)')
     expect(rule(source, '.action')['text-decoration-color']).toBe('var(--color-link-line)')
+  })
+
+  it('кегль ссылки — пропс size, и font: inherit кнопки-ссылки его не сбрасывает', () => {
+    const source = css('TextLink.module.scss')
+    expect(rule(source, '.caption')['font-size']).toBe('var(--font-size-caption)')
+    expect(rule(source, '.body')['font-size']).toBe('var(--font-size-body)')
+    // Тот же вес селектора, поэтому выигрывает правило ниже по файлу
+    expect(source.indexOf('.caption {')).toBeGreaterThan(source.indexOf('.button {'))
+  })
+
+  it('вес «действия» — одна роль во всех мастерах, числа 800 в них нет', () => {
+    const action = 'var(--font-weight-action)'
+    const link = css('TextLink.module.scss')
+    expect(rule(link, '.action')['font-weight']).toBe(action)
+    expect(rule(link, '.button:where(.action)')['font-weight']).toBe(action)
+    const button = css('Button.module.scss')
+    expect(rule(button, '.highlight')['font-weight']).toBe(action)
+    expect(rule(button, '.xl')['font-weight']).toBe(action)
+    expect(
+      rule(css('Disclosure.module.scss'), '.root[data-variant=action] > summary')['font-weight'],
+    ).toBe(action)
+    for (const file of ['TextLink.module.scss', 'Button.module.scss', 'Disclosure.module.scss'])
+      expect(css(file), file).not.toMatch(/font-weight: 800/u)
+    const semantic = compile(resolve(import.meta.dirname, 'foundation/tokens/_semantic.scss')).css
+    expect(semantic).toMatch(/--font-weight-action: 800/u)
   })
 })
 
@@ -219,6 +316,79 @@ describe('токены тетради', () => {
   })
 })
 
+describe('шапка и подвал кабинета и справочника — одни миксины', () => {
+  // Две копии уже расходились дважды: высота логотипа, вес «Войти», пункты разделов. Сверяем
+  // итоговые объявления: кабинет (learn.module.scss) и справочник (learn-server.scss)
+  const compressed = (file: string) =>
+    compile(file, { importers: [averraUiImporter], style: 'compressed' }).css
+  const cabinet = compressed(resolve(adminUi, '../learn-app/learn.module.scss'))
+  const reference = compressed(learnServerStyle.source)
+
+  it.each([
+    ['.header', '.site-header'],
+    ['.header [data-part=bar]', '.site-header [data-part=bar]'],
+    ['.brand', '.brand'],
+    ['.brand img[data-image-only]', '.brand img[data-image-only]'],
+    ['.nav a', '.cabinet-nav a'],
+    ['.nav [aria-current]', '.cabinet-nav [aria-current]'],
+    ['.footer', '.site-footer'],
+    ['.footer [data-part=contacts] a', '.site-footer [data-part=contacts] a'],
+    ['.footer [data-part=legal]', '.site-footer [data-part=legal]'],
+  ])('%s в кабинете = %s в справочнике', (inCabinet, inReference) => {
+    const declarations = rule(cabinet, inCabinet)
+    expect(Object.keys(declarations).length, inCabinet).toBeGreaterThan(0)
+    expect(rule(reference, inReference)).toEqual(declarations)
+  })
+
+  it('высота логотипа-картинки — один токен, в меню телефона и подвале меньше', () => {
+    expect(rule(cabinet, '.brand')['--learn-logo-height']).toBe('2.22rem')
+    expect(rule(cabinet, '.brand[data-size=small]')['--learn-logo-height']).toBe('2rem')
+    expect(rule(cabinet, '.brand img[data-image-only]')['block-size']).toBe(
+      'var(--learn-logo-height)',
+    )
+  })
+
+  it('пункты разделов кабинета — ссылки вида learn-nav, а не перебитая мастер-кнопка', () => {
+    const source = readFileSync(resolve(adminUi, '../learn-app/LearnHeader.tsx'), 'utf8')
+    const nav = source.slice(source.indexOf('<nav className={styles.nav}'))
+    expect(nav.slice(0, nav.indexOf('</nav>'))).not.toContain('buttonClassName')
+  })
+})
+
+describe('вариант ответа, поле и полоса прогресса — миксины кабинета и справочника', () => {
+  const compressed = (file: string) =>
+    compile(file, { importers: [averraUiImporter], style: 'compressed' }).css
+  const reference = compressed(learnServerStyle.source)
+
+  it('вариант ответа: тот же вид у ChoiceOption и «Проверьте себя» справочника', () => {
+    const option = rule(compressed(resolve(adminUi, 'ChoiceOption.module.scss')), '.option')
+    expect(option.border).toBe('.0625rem solid var(--color-control-border)')
+    expect(rule(reference, '.question-options label')).toEqual(option)
+  })
+
+  it('карточка теста уровня: радио скрыто, но в контрастном режиме видно; выбор не только цветом', () => {
+    const source = compressed(resolve(adminUi, 'ChoiceOption.module.scss'))
+    expect(topRule(source, '.option[data-appearance=card]>input').opacity).toBe('0')
+    expect(source).toMatch(
+      /@media ?\(forced-colors: ?active\) ?\{\.option\[data-appearance=card\]>input\{[^}]*opacity:1/u,
+    )
+    expect(rule(source, '.option:has(:checked)')['font-weight']).toBe('var(--font-weight-bold)')
+    expect(rule(source, '.option[data-result=incorrect]')['border-style']).toBe('dashed')
+  })
+
+  it('поле: Field и поиск справочника на одном миксине, полоса — тоже', () => {
+    const input = rule(compressed(resolve(adminUi, 'Field.module.scss')), '.input')
+    const search = rule(reference, '.catalog-controls :is(input,select,[data-part=trigger])')
+    expect(search.border).toBe(input.border)
+    expect(search['border-radius']).toBe(input['border-radius'])
+    const bar = rule(compressed(resolve(adminUi, 'ProgressBar.module.scss')), '.bar')
+    expect(bar.height).toBe('.5rem')
+    const meter = rule(reference, '.reading-meter progress')
+    expect(meter['--progress-fill']).toBe('var(--hand-ink)')
+    expect(meter['accent-color']).toBe(bar['accent-color'])
+  })
+})
+
 describe('кабинет не меняет размер мастер-кнопки снаружи', () => {
   // Высоту, поля, кегль и вес даёт Button (size, токен --button-font-weight). Странице остаются
   // место в сетке и цвет рамки
@@ -237,9 +407,8 @@ describe('кабинет не меняет размер мастер-кнопк�
   it.each([
     ['CatalogPage.module.scss', ['.more']],
     ['VocabPage.module.scss', ['.addAction', '.revealAction', '.reviewControls > a']],
-    ['lesson.module.scss', ['.summaryAction:is(a)']],
     ['placement.module.scss', ['.audioPlayer .audioButton']],
-    ['HomePage.module.scss', ['.courseEnd > a', '.courseEnd > a:not(.cardAction)']],
+    ['HomePage.module.scss', ['.courseEnd > a:not(.cardAction)']],
     ['learn.module.scss', ['.lessonActionsInner .lessonForward']],
   ])('%s', (file, selectors) => {
     const source = learnApp(file)
@@ -254,8 +423,184 @@ describe('кабинет не меняет размер мастер-кнопк�
     }
   })
 
+  // Мастер-кнопка и мастер-ссылка в разметке страницы — `> a`, `> button`, `> :is(a, button)` или
+  // `button` где угодно внутри класса. Обходим все модули кабинета, а не ручной список: так
+  // ловятся и новые правила (раньше `.heroActions > a` и `.coursesHead > a` прошли мимо списка)
+  const masterTag =
+    /(?:>\s*(?:a|button|:is\((?:a|button)(?:,\s*(?:a|button))*\))|\sbutton)(?:::?[\w-]+(?:\([^)]*\))?)*$/u
+
+  // Правила общих миксинов кита, а не страницы: ссылка карточки-папки — часть мастера folder-card
+  const fromKitMixins = new Set(['.folders > li > a'])
+
+  it('ни один модуль кабинета не меняет размер мастер-кнопки или ссылки по тегу', () => {
+    const files = readdirSync(resolve(adminUi, '../learn-app')).filter((name) =>
+      name.endsWith('.module.scss'),
+    )
+    expect(files.length).toBeGreaterThan(5)
+    const found: string[] = []
+    for (const file of files) {
+      postcss.parse(learnApp(file)).walkRules((node) => {
+        for (const selector of node.selectors) {
+          if (!masterTag.test(selector.trim()) || fromKitMixins.has(selector.trim())) continue
+          node.each((child) => {
+            if (child.type === 'decl' && sizing.includes(child.prop))
+              found.push(`${file}: ${selector} { ${child.prop} }`)
+          })
+        }
+      })
+    }
+    expect(found).toEqual([])
+  })
+
+  // stylelint ловит тег мастера в селекторах всех модулей админки (кроме самих мастеров). Проверяем
+  // выражение из конфига: правило с опечаткой в регулярке молча пропускало бы всё
+  it('правило stylelint запрещает тег мастера в селекторах модулей админки', async () => {
+    const configUrl = pathToFileURL(resolve(import.meta.dirname, '../../../stylelint.config.mjs'))
+    const config = (await import(configUrl.href)).default as {
+      overrides: { files: string[]; rules: Record<string, unknown> }[]
+    }
+    const pages = config.overrides.find((item) =>
+      item.files.includes('apps/admin/src/**/*.module.scss'),
+    )
+    const masters = config.overrides.find((item) =>
+      item.files.includes('apps/admin/src/ui/**/*.module.scss'),
+    )
+    expect(masters?.rules['selector-disallowed-list']).toBeNull()
+    if (!pages) throw new Error('нет правила selector-disallowed-list для модулей админки')
+    const [patterns, options] = pages.rules['selector-disallowed-list'] as [
+      string[],
+      { splitList: boolean },
+    ]
+    expect(options.splitList).toBe(true)
+    const source = patterns[0] ?? ''
+    const pattern = new RegExp(source.slice(1, -1), 'u')
+    for (const selector of [
+      '.cardRow > button',
+      '.heroActions > a',
+      '.word button',
+      '.heading input',
+      '> :is(a, button)',
+      '.accountAction:is(a)',
+      'a:where(:not(:first-child))',
+      '.focusDemo input + span',
+      'textarea',
+      '.form select:focus-visible',
+    ])
+      expect(pattern.test(selector), selector).toBe(true)
+    for (const selector of [
+      '.button',
+      '.actions',
+      '.input',
+      '.selectBox',
+      '.textarea',
+      '[type="button"]',
+      '.card > .cardAction',
+      '.anchor',
+      'article > header',
+    ])
+      expect(pattern.test(selector), selector).toBe(false)
+  })
+
+  it('размер озвучки и «Удалить» в списках слов задаёт мастер, а не страница', () => {
+    // Были .word button (28 px и круг) и .wordActions > button (40 px)
+    expect(hasRule(learnApp('lesson.module.scss'), '.word button')).toBe(false)
+    expect(learnApp('VocabPage.module.scss')).not.toMatch(/\.wordActions > (span > )?button/u)
+  })
+
+  it('перенос подписи, поле поиска и код из письма — пропсы мастеров, а не правила страниц', () => {
+    expect(learnApp('CatalogPage.module.scss')).not.toMatch(/\binput\s*\{/u)
+    expect(learnApp('learn.module.scss')).not.toMatch(/\.codeField\b|\.authHint a\b/u)
+    expect(learnApp('lesson.module.scss')).not.toMatch(/\.summaryAction\b/u)
+    expect(learnApp('HomePage.module.scss')).not.toMatch(/white-space: normal/u)
+    expect(learnApp('PurchasePanel.module.scss')).not.toMatch(/:is\(a, button\)/u)
+    expect(css('Button.module.scss')).toMatch(/\.brand\s*\{[^}]*--button-secondary-border/u)
+    expect(rule(css('Field.module.scss'), '.inputLarge')['min-block-size']).toBeDefined()
+  })
+
   it('прежние классы-размеры удалены', () => {
     expect(learnApp('CatalogPage.module.scss')).not.toMatch(/\.myAction\b/u)
     expect(learnApp('placement.module.scss')).not.toMatch(/\.(startAction|recommendationAction)\b/u)
+    // Ссылка-действие — TextLink/TextLinkButton с size, своей копии вида у страниц нет
+    expect(learnApp('learn.module.scss')).not.toMatch(/\.textAction\b/u)
+    expect(hasRule(learnApp('lesson.module.scss'), '.doneHead > button')).toBe(false)
+    expect(learnApp('HomePage.module.scss')).not.toMatch(/\.(heroActions|coursesHead) > a/u)
+    // Поля и цвет карточек — пропсы Card (padding="roomy") и мастер Sticker, а не правила страниц
+    expect(rule(learnApp('CatalogPage.module.scss'), '.tutor').padding).toBeUndefined()
+    expect(rule(learnApp('lesson.module.scss'), '.words').padding).toBeUndefined()
+    expect(learnApp('ProgressPage.module.scss')).not.toMatch(/background: var\(--sticker-1\)/u)
+    // Вкладки-карточки модулей — Tabs appearance="cards", без селекторов по [role] поверх мастера
+    expect(learnApp('learn.module.scss')).not.toMatch(/moduleTabs|\[role=("?)tab/u)
+    // Бейджи кабинета — StatusPill: ни своих .chip/.freeChip, ни перекраски по номеру пункта
+    expect(learnApp('learn.module.scss')).not.toMatch(/\.(chip|freeChip)\b/u)
+    expect(learnApp('HomePage.module.scss')).not.toMatch(/\.badges[^{]*(nth-child|> span)/u)
+  })
+})
+
+describe('кабинет: заливка акцентом, горчица и стикеры', () => {
+  const learnApp = (file: string) => css(`../learn-app/${file}`)
+
+  // Кольцо фокуса зависит от подложки: на заливке акцентом цвет фокуса (= акцент) не виден
+  it.each([
+    ['Card.module.scss', '.inverse'],
+    ['Tabs.module.scss', '.cards > .tab[aria-selected=true]'],
+    ['../learn-app/lesson.module.scss', 'section.outro'],
+    ['../learn-app/placement.module.scss', 'section.recommendation'],
+    ['../learn-app/learn.module.scss', '.resume'],
+    ['../learn-app/student.module.scss', '.goal'],
+  ])('%s %s: заливка общим миксином, кольцо фокуса видно', (file, selector) => {
+    const source = css(file)
+    expect(hasRule(source, selector), `${file}: нет правила ${selector}`).toBe(true)
+    const look = rule(source, selector)
+    expect(look.background).toBe('var(--color-primary)')
+    expect(look['--color-focus-ring']).toBe('var(--learn-inverse-focus, var(--color-primary-text))')
+  })
+
+  it('формула горчицы осталась только запасной в теме: страницы берут роли', () => {
+    for (const file of [
+      'lesson.module.scss',
+      'placement.module.scss',
+      'CatalogPage.module.scss',
+      'VocabPage.module.scss',
+    ]) {
+      expect(learnApp(file), file).not.toMatch(/var\(--level-3\) 70%, var\(--sticker-1\)/u)
+    }
+    const theme = rule(
+      compile(resolve(import.meta.dirname, 'learn.scss'), { importers: [averraUiImporter] }).css,
+      '[data-learn-theme]',
+    )
+    expect(theme['--button-highlight']).toMatch(/^var\(--learn-highlight, /u)
+    expect(theme['--button-highlight-text']).toBe('var(--learn-highlight-ink, var(--color-text))')
+    expect(theme['--color-primary-accent']).toBe(
+      'var(--learn-on-primary-accent, var(--color-primary-text))',
+    )
+    expect(theme['--color-neutral-text']).toBe('var(--learn-muted-ink, var(--color-muted))')
+  })
+
+  it('вид главной plain подменяет стикеры вместе с их чернилами', () => {
+    const source = learnApp('HomePage.module.scss')
+    // Sass убирает кавычки в значении атрибута, если они не нужны
+    const plain = {
+      ...rule(source, '.home[data-home-style=plain]'),
+      ...rule(source, '.home[data-home-style="plain"]'),
+    }
+    const stickers = Object.keys(plain).filter((name) => /^--sticker-\d$/u.test(name))
+    expect(stickers.length).toBeGreaterThan(0)
+    // Чернила на корне посчитаны от прежнего стикера: без подмены — тёмное на тёмном
+    for (const sticker of stickers)
+      expect(plain[`${sticker}-ink`], sticker).toBe('var(--color-text)')
+  })
+
+  it('тени кабинета — чернилами теней темы, а не цветом текста', () => {
+    for (const file of [
+      'HomePage.module.scss',
+      'lesson.module.scss',
+      'placement.module.scss',
+      'ProgressPage.module.scss',
+      'VocabPage.module.scss',
+    ]) {
+      expect(learnApp(file), file).not.toMatch(
+        /box-shadow:[^;]*(?<!--paper-shadow-ink, )var\(--color-text\)/u,
+      )
+    }
   })
 })

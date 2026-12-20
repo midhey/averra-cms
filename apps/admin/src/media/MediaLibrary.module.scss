@@ -33,10 +33,9 @@
   color: var(--color-text-muted);
 }
 
+// Полоса загрузки — мастер ProgressBar; здесь только её предел ширины в строке
 .progress {
-  width: 100%;
   max-width: ui.rem(320);
-  accent-color: var(--color-action);
 }
 
 // Живая область есть всегда: пустая не должна занимать место

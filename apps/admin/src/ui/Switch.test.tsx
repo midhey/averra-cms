@@ -92,4 +92,26 @@ describe('Switch', () => {
     form.reset()
     expect(ref.current?.checked).toBe(true)
   })
+
+  it('busy: остаётся в фокусе, второе нажатие не переключает', async () => {
+    const changes: boolean[] = []
+    const user = userEvent.setup()
+    render(
+      <Switch
+        label="Telegram"
+        checked
+        busy
+        onChange={(event) => changes.push(event.target.checked)}
+      />,
+    )
+    const input = screen.getByRole('switch', { name: 'Telegram' })
+    expect(input.hasAttribute('disabled')).toBe(false)
+    expect(input.getAttribute('aria-busy')).toBe('true')
+    await user.tab()
+    expect(document.activeElement).toBe(input)
+    await user.keyboard(' ')
+    await user.click(input)
+    expect(changes).toEqual([])
+    expect(document.activeElement).toBe(input)
+  })
 })

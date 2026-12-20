@@ -3,6 +3,8 @@ import { zValidator } from '@hono/zod-validator'
 import type { Env, MiddlewareHandler, ValidationTargets } from 'hono'
 import { createMiddleware } from 'hono/factory'
 import type { z } from 'zod'
+import type { AuthEnv } from './auth/middleware'
+import { draftVersionRequired } from './errors'
 
 /** Тело ответа 400: вход не прошёл проверку. issues — путь до поля и что не так */
 export const validationError = (issues: { path: string; message: string }[]) => ({
@@ -55,3 +57,15 @@ type DraftVersionMiddleware = MiddlewareHandler<
  */
 const checkDraftVersion = validate('query', DraftVersionQuery)
 export const draftVersionQuery = checkDraftVersion as unknown as DraftVersionMiddleware
+
+/**
+ * Сохранение черновика токеном API (MCP) — только с версией в ?version=: MCP передаёт её всегда, а
+ * клон, скрипт или прямой запрос с токеном без неё затёр бы правку человека молча. Ставится после
+ * проверки доступа и тела, чтобы 403 и 400 оставались прежними. Людям версия необязательна
+ */
+export const tokenDraftVersion = createMiddleware<AuthEnv>(async (c, next) => {
+  if (c.var.actor.kind === 'token' && !c.req.query('version')) {
+    return c.json(draftVersionRequired('version'), 428)
+  }
+  await next()
+})

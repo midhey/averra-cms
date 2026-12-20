@@ -1,0 +1,71 @@
+/* Раскрывашка сайта (мастер Accordion). Блок задаёт шрифт и поля строки своим классом, но не
+   свойства ниже: класс блока и мастер одной силы, победитель зависел бы от порядка CSS в сборке */
+
+/* summary — блоком, а не flex: старый Safari не делает summary флекс-контейнером. Место под
+   значок справа — отступом, сам значок — абсолютно */
+.summary {
+  position: relative;
+  display: block;
+  min-height: 1.5rem;
+  padding-inline-end: var(--space-12);
+  cursor: pointer;
+  list-style: none;
+}
+
+/* Свой значок вместо треугольника браузера: в Safari треугольник — отдельный псевдоэлемент */
+.summary::-webkit-details-marker {
+  display: none;
+}
+
+/* Кольцо фокуса — как у всего сайта (base.css), но своим правилом: раскрывашка в предпросмотре
+   и в своих блоках не должна зависеть от того, дошло ли общее правило */
+.summary:focus-visible {
+  outline: 3px solid var(--color-focus);
+  outline-offset: 3px;
+}
+
+/* «+», у открытой — «−». Акцентом: значку как графике хватает порога 3, а акцент на поверхности
+   тема проверяет строго */
+.marker {
+  position: absolute;
+  top: 50%;
+  right: var(--space-2);
+  width: 1rem;
+  height: 1rem;
+  margin-top: -0.5rem;
+}
+
+.marker::before,
+.marker::after {
+  position: absolute;
+  top: calc(50% - 1px);
+  left: 0;
+  width: 100%;
+  height: 2px;
+  border-radius: 1px;
+  background: var(--color-accent);
+  content: "";
+}
+
+.marker::after {
+  transform: rotate(90deg);
+}
+
+.item[open] > .summary .marker::after {
+  transform: rotate(0deg);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .marker::after {
+    transition: transform 0.2s;
+  }
+}
+
+/* Контрастная тема Windows: фон псевдоэлементов сбрасывается, значок рисуем системным текстом */
+@media (forced-colors: active) {
+  .marker::before,
+  .marker::after {
+    background: CanvasText;
+    forced-color-adjust: none;
+  }
+}

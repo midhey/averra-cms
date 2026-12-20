@@ -2,6 +2,7 @@ import { formatLearnPrice } from '@averra/schema'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
 import { useId, useRef, useState } from 'react'
+import { Avatar } from '../ui/Avatar'
 import { Button } from '../ui/Button'
 import { useConfirm } from '../ui/Confirm'
 import { Dialog } from '../ui/Dialog'
@@ -127,9 +128,7 @@ export function StudentCard({
   return (
     <aside className={styles.card} aria-labelledby={id}>
       <header className={styles.cardHeader}>
-        <span className={styles.avatar} aria-hidden="true">
-          {(student.name || student.email).slice(0, 1).toLocaleUpperCase('ru')}
-        </span>
+        <Avatar name={student.name || student.email} size="large" />
         <div className={styles.identity}>
           <h2 id={id}>{name}</h2>
           <div className={styles.muted}>{student.email}</div>

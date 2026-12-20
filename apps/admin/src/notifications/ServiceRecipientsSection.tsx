@@ -123,7 +123,7 @@ export function ServiceRecipientsSection() {
           label="Проверять доступность сайта и сертификаты"
           hint="Раз в 5 минут по публичным HTTPS-адресам сайта и админки. В разработке проверка выключена."
           checked={monitoringEnabled}
-          disabled={monitoring.isPending}
+          busy={monitoring.isPending}
           onChange={(event) => monitoring.mutate(event.target.checked)}
         />
         {recipients.length > 0 ? (
@@ -144,7 +144,7 @@ export function ServiceRecipientsSection() {
                 recipient={recipient}
                 events={events}
                 skips={skipsOf(recipient.channel)}
-                disabled={setEvents.isPending || saveEmails.isPending}
+                busy={setEvents.isPending || saveEmails.isPending}
                 onChange={(next) => {
                   setNotice(undefined)
                   if (recipient.channel === 'email') {
@@ -232,20 +232,24 @@ function RecipientEvents({
   recipient,
   events,
   skips,
-  disabled,
+  busy,
   onChange,
 }: {
   recipient: RecipientView
   events: ServiceEvent[]
   /** События, которые канал получателя не возит (почта — «Почта не работает») */
   skips: readonly string[]
-  disabled: boolean
+  /**
+   * Идёт запись после щелчка по флажку: флажки не выключаем — нажатый с фокусом выключился бы, и
+   * фокус упал бы на body. Новые щелчки гасит onChange
+   */
+  busy: boolean
   onChange: (events: ServiceEventId[]) => void
 }) {
   const legendId = useId()
   const selected = new Set(recipient.events)
   return (
-    <fieldset className={styles.events} aria-labelledby={legendId}>
+    <fieldset className={styles.events} aria-labelledby={legendId} aria-busy={busy || undefined}>
       <legend id={legendId} className="visually-hidden">
         События для {recipientName(recipient)}
       </legend>
@@ -257,8 +261,9 @@ function RecipientEvents({
             key={event.id}
             name={`${recipient.id}-${event.id}`}
             checked={checked}
-            disabled={disabled || (checked && selected.size === 1) || (mailOnly && !checked)}
+            disabled={(checked && selected.size === 1) || (mailOnly && !checked)}
             onChange={(change) => {
+              if (busy) return
               const next = events
                 .map((item) => item.id)
                 .filter((id) => (id === event.id ? change.target.checked : selected.has(id)))

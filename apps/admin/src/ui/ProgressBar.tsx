@@ -5,9 +5,10 @@ import styles from './ProgressBar.module.scss'
 /**
  * Цвет заполнения. primary — акцент темы (прогресс курса в кабинете), action — читаемые «чернила
  * акцента» на мягкой дорожке (админка: озвучка, ученики), level — уровень темы (словарь), inverse —
- * на акцентной карточке («Продолжить» в программе курса)
+ * на акцентной карточке («Продолжить» в программе курса), success — готовность («Что заполнить»
+ * на обзоре: сколько пунктов уже сделано)
  */
-export type ProgressTone = 'primary' | 'action' | 'level' | 'inverse'
+export type ProgressTone = 'primary' | 'action' | 'level' | 'inverse' | 'success'
 /** Толщина: medium — 8 px, thin — 6 px (полоса внутри тёмной карточки) */
 export type ProgressSize = 'medium' | 'thin'
 

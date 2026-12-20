@@ -81,7 +81,9 @@ export const sites = pgTable(
     leadRecipients: jsonb().$type<string[]>().notNull().default([]),
     // Сколько дней хранить заявки: в них персональные данные (152-ФЗ)
     leadRetentionDays: integer().notNull().default(180),
-    // Слать ли посетителю подтверждение, что заявка получена (фиксированный текст)
+    // Слать ли посетителю подтверждение, что заявка получена (фиксированный текст). Новый сайт
+    // создаётся с false (sites/repo.ts createSite); умолчание колонки осталось прежним, чтобы
+    // не менять схему ради одной вставки
     leadConfirmation: boolean().notNull().default(true),
     // SEO и настройки сайта (раздел «SEO»): схема SiteSettings, читает readSiteSettings.
     // Пусто — значения по умолчанию, сайт открыт поисковикам (новый сайт установки — скрыт)
@@ -963,6 +965,34 @@ export const learnPayments = pgTable(
   ],
 )
 
+/**
+ * Подтверждённые провайдером возвраты платежа, в том числе частичные из кабинета ЮKassa. Уникальный
+ * ID возврата у провайдера не даёт посчитать повтор уведомления дважды. Платёж переходит в
+ * `refunded` (и доступ снимается), только когда сумма возвратов достигает цены. Возвраты до этой
+ * таблицы в ней не записаны: у таких платежей `refunded` означает полный возврат
+ */
+export const learnPaymentRefunds = pgTable(
+  'learn_payment_refunds',
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    siteId: uuid()
+      .notNull()
+      .references(() => sites.id, { onDelete: 'cascade' }),
+    paymentId: uuid()
+      .notNull()
+      .references(() => learnPayments.id, { onDelete: 'cascade' }),
+    provider: text().notNull(),
+    providerRefundId: text().notNull(),
+    amountKopecks: integer().notNull(),
+    succeededAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    unique('learn_payment_refunds_provider_id_unique').on(table.provider, table.providerRefundId),
+    index('learn_payment_refunds_payment_idx').on(table.paymentId),
+    check('learn_payment_refunds_amount_positive', sql`${table.amountKopecks} > 0`),
+  ],
+)
+
 // Аккаунт с согласием создаётся при первом входе, поэтому приглашение хранится отдельно.
 export const learnInvitations = pgTable(
   'learn_invitations',
@@ -1231,6 +1261,9 @@ export const siteBuilds = pgTable(
     error: text(),
     // Пиковая память процесса сборки в байтах: хватает ли VPS (цель — 1–2 ГБ)
     peakRssBytes: bigint({ mode: 'number' }),
+    // Что рендерер не вывел при удачной сборке (свой блок, шапка, подвал, скрипт) и почему: сборка
+    // идёт дальше, и без этой записи блок пропадал бы с сайта молча. null — всё выведено
+    warnings: jsonb().$type<string[]>(),
     requestedAt: timestamp({ withTimezone: true }).notNull(),
     startedAt: timestamp({ withTimezone: true }),
     finishedAt: timestamp({ withTimezone: true }),

@@ -12,6 +12,7 @@ import { StatusPill } from '../ui/StatusPill'
 import { Sticker } from '../ui/Sticker'
 import { Tape } from '../ui/Tape'
 import { textLinkClassName } from '../ui/TextLink'
+import { PHONE_SCREEN, useMediaQuery } from '../ui/use-media-query'
 import { CourseCover } from './CourseCover'
 import type { CabinetCourse } from './cabinet-courses'
 import heading from './HomeHeading.module.scss'
@@ -34,6 +35,8 @@ export function HomeCourses({
   returning: boolean
   notebook: boolean
 }) {
+  // «Все курсы →» на телефоне — кеглем подписи (макет HomeV3Mobile): размер — пропсом TextLink
+  const phone = useMediaQuery(PHONE_SCREEN)
   const tests = view
     .map(({ course, publicOutline }) => publicOutline ?? course)
     .filter(({ hasPlacement }) => hasPlacement)
@@ -50,7 +53,10 @@ export function HomeCourses({
             Курсы
           </h2>
         </div>
-        <LearnLink to="/courses" className={textLinkClassName({ variant: 'action' })}>
+        <LearnLink
+          to="/courses"
+          className={textLinkClassName({ variant: 'action', size: phone ? 'caption' : undefined })}
+        >
           Все курсы <Icon name="arrow-right" />
         </LearnLink>
       </div>
@@ -176,7 +182,9 @@ function HomeCourseCard({
           )}
           {direct ? (
             <LearnLink
-              className={featured ? buttonClassName({ variant: 'primary' }) : styles.cardAction}
+              className={
+                featured ? buttonClassName({ variant: 'primary', wrap: true }) : styles.cardAction
+              }
               to="/courses/$slug/lessons/$id"
               params={{ slug: course.slug, id: direct.lesson.id }}
               aria-label={`${lessonAction}: ${course.title}`}

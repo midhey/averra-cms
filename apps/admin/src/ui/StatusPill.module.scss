@@ -121,3 +121,26 @@
   border-radius: 0;
   clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%);
 }
+
+// Цвет уровня темы (1…6, tone="level-N"): заливка уровня и текст на ней. Без тетради — как accent
+@for $level from 1 through 6 {
+  .level#{$level} {
+    --status-surface: var(--level-#{$level}, var(--color-primary));
+    --status-text: var(--level-#{$level}-text, var(--color-primary-text));
+    --status-indicator: var(--level-#{$level}-text, var(--color-primary-text));
+  }
+}
+
+// Крупная плашка первого экрана кабинета (макеты): 14 px, поля 5 × 12, вес «действия»; на
+// телефоне — 13 px и 4 × 10. В конце файла: при равном весе селектора перекрывает поля вида
+.large {
+  padding: ui.rem(5) ui.rem(12);
+  font-size: ui.rem(14);
+  font-weight: var(--font-weight-action);
+  line-height: var(--line-height-body);
+
+  @include ui.breakpoint-down(small) {
+    padding: ui.rem(4) ui.rem(10);
+    font-size: ui.rem(13);
+  }
+}

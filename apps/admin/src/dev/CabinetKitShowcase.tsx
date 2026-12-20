@@ -7,6 +7,7 @@ import { Button, buttonClassName, IconButton } from '../ui/Button'
 import { Card } from '../ui/Card'
 import { CardStack } from '../ui/CardStack'
 import { Checkbox } from '../ui/Checkbox'
+import { ChoiceOption } from '../ui/ChoiceOption'
 import { Disclosure } from '../ui/Disclosure'
 import { EmptyState } from '../ui/EmptyState'
 import { FilterChips } from '../ui/FilterChips'
@@ -23,8 +24,10 @@ import { ProgressBar } from '../ui/ProgressBar'
 import { SegmentedControl } from '../ui/SegmentedControl'
 import { SegmentedProgress } from '../ui/SegmentedProgress'
 import { Stamp } from '../ui/Stamp'
+import { StatusPill } from '../ui/StatusPill'
 import { Sticker } from '../ui/Sticker'
 import { Switch } from '../ui/Switch'
+import { Tabs } from '../ui/Tabs'
 import { Tape, type TapePosition } from '../ui/Tape'
 import { TextLink, TextLinkButton } from '../ui/TextLink'
 import styles from './CabinetKitShowcase.module.scss'
@@ -35,6 +38,7 @@ export const cabinetKitSections = [
   { id: 'kit-links', label: 'Кабинет: ссылки', icon: 'pages' },
   { id: 'kit-states', label: 'Кабинет: прогресс и сообщения', icon: 'status' },
   { id: 'kit-chips', label: 'Кабинет: фильтры', icon: 'check' },
+  { id: 'kit-tabs', label: 'Кабинет: вкладки-карточки', icon: 'pages' },
   { id: 'kit-crumbs', label: 'Кабинет: крошки', icon: 'chevron-right' },
   { id: 'kit-disclosure', label: 'Кабинет: раскрывашки', icon: 'menu' },
   { id: 'kit-notebook', label: 'Кабинет: тетрадь', icon: 'palette' },
@@ -81,7 +85,28 @@ const STATES = [
   ['hover', 'наведение'],
   ['focus', 'фокус'],
   ['disabled', 'выключена'],
+  ['unavailable', 'недоступна'],
+  ['busy', 'занята'],
 ] as const
+
+// Кнопки тёмной карточки: те же состояния, на тёмной подложке
+const DARK_VARIANTS = [
+  ['inverse', 'Светлая'],
+  ['outline', 'Контурная'],
+  ['highlight', 'Яркая'],
+] as const
+
+type DemoState = (typeof STATES)[number][0]
+
+/** Пропсы кнопки витрины для состояния: наведение и фокус — принудительно, без мыши */
+function demoProps(state: DemoState) {
+  return {
+    disabled: state === 'disabled',
+    'aria-disabled': state === 'unavailable' || undefined,
+    loading: state === 'busy',
+    'data-demo-state': state === 'hover' || state === 'focus' ? state : undefined,
+  }
+}
 
 const VARIANTS = [
   ['primary', 'Главная'],
@@ -154,6 +179,8 @@ type SectionProps = { id: string; title: string; children: ReactNode }
 export function CabinetKitShowcase({ Section }: { Section: (props: SectionProps) => ReactNode }) {
   const [themeId, setThemeId] = useState<ThemeId>('notebook')
   const [filter, setFilter] = useState<'all' | 'due' | 'new' | 'learned'>('all')
+  const [moduleTab, setModuleTab] = useState<'a1' | 'a2' | 'b1'>('a1')
+  const [accessKind, setAccessKind] = useState<'all' | 'paid' | 'free'>('all')
   return (
     <div className={styles.cabinet} data-demo-cabinet="" data-learn-theme="">
       <style>{learnThemeCss(themes[themeId].theme, '[data-demo-cabinet]')}</style>
@@ -189,10 +216,32 @@ export function CabinetKitShowcase({ Section }: { Section: (props: SectionProps)
             Получить код
           </Button>
         </div>
+        <p className={styles.note}>
+          «К оглавлению курса» — вид brand: вторичная с рамкой цвета темы. wrap — длинная подпись
+          переносится, кнопка не шире колонки (кнопка в узкой карточке курса).
+        </p>
+        <div className={styles.row}>
+          <Button variant="brand">К оглавлению курса</Button>
+          <Button variant="brand" data-demo-state="hover">
+            Наведение
+          </Button>
+        </div>
+        <div className={styles.narrow}>
+          <Button variant="primary" wrap>
+            Продолжить урок «Present Perfect и разница с Past Simple»
+          </Button>
+        </div>
         <div className={styles.row}>
           <TextLinkButton variant="action">Изменить почту</TextLinkButton>
           <TextLinkButton variant="action" disabled>
+            Выключена (disabled)
+          </TextLinkButton>
+          {/* Так её держат на минуту паузы: в фокусе, но выглядит недоступной */}
+          <TextLinkButton variant="action" aria-disabled>
             Отправить код ещё раз
+          </TextLinkButton>
+          <TextLinkButton variant="action" loading>
+            Меняем почту
           </TextLinkButton>
           <TextLinkButton variant="action" danger>
             Удалить аккаунт…
@@ -221,7 +270,23 @@ export function CabinetKitShowcase({ Section }: { Section: (props: SectionProps)
           <Button loading>Сохраняю…</Button>
           <IconButton label="Закрыть подсказку" icon="close" variant="secondary" />
           <IconButton label="Настройки урока" icon="settings" />
+          <IconButton label="Выход из кабинета: недоступна" icon="logout" aria-disabled />
+          <IconButton label="Выход из кабинета: занята" icon="logout" loading />
         </div>
+        <div className={styles.row}>
+          <IconButton
+            label="Озвучить слово"
+            icon="play"
+            variant="secondary"
+            size="compact"
+            shape="round"
+          />
+          <IconButton label="Удалить слово" icon="trash" variant="secondary" size="compact" />
+          <Button size="compact">Компактная</Button>
+        </div>
+        <p className={styles.note}>
+          size="compact" — строка списка слов: 28 px, на сенсорном экране 44. Круг — shape="round".
+        </p>
         <table className={styles.states}>
           <caption className="visually-hidden">Состояния кнопок кабинета</caption>
           <thead>
@@ -240,11 +305,7 @@ export function CabinetKitShowcase({ Section }: { Section: (props: SectionProps)
                 <th scope="row">{name}</th>
                 {STATES.map(([state, label]) => (
                   <td key={state}>
-                    <Button
-                      variant={variant}
-                      disabled={state === 'disabled'}
-                      data-demo-state={state === 'hover' || state === 'focus' ? state : undefined}
-                    >
+                    <Button variant={variant} {...demoProps(state)}>
                       {name}: {label}
                     </Button>
                   </td>
@@ -259,23 +320,10 @@ export function CabinetKitShowcase({ Section }: { Section: (props: SectionProps)
             <Button variant="inverse" size="large">
               Начать с A2
             </Button>
-            <Button variant="inverse">Обычная</Button>
-            <Button variant="inverse" data-demo-state="hover">
-              Наведение
-            </Button>
-            <Button variant="inverse" disabled>
-              Выключена
-            </Button>
           </div>
           <p>Вторичная рядом с ней («Тест уровня» в программе курса) — вид outline.</p>
           <div className={styles.row}>
             <Button variant="outline">Тест уровня</Button>
-            <Button variant="outline" data-demo-state="hover">
-              Наведение
-            </Button>
-            <Button variant="outline" data-demo-state="focus">
-              Фокус
-            </Button>
           </div>
           <ProgressBar tone="inverse" size="thin" value={3} max={8} aria-label="Пройдено уроков" />
           <p>«Следующий урок», «Начать с уровня…»: яркая заливка темы — вид highlight.</p>
@@ -283,13 +331,34 @@ export function CabinetKitShowcase({ Section }: { Section: (props: SectionProps)
             <Button variant="highlight" size="large">
               Следующий урок
             </Button>
-            <Button variant="highlight" data-demo-state="hover">
-              Наведение
-            </Button>
-            <Button variant="highlight" data-demo-state="focus">
-              Фокус
-            </Button>
           </div>
+          <table className={styles.states}>
+            <caption className="visually-hidden">Состояния кнопок тёмной карточки</caption>
+            <thead>
+              <tr>
+                <td />
+                {STATES.map(([state, label]) => (
+                  <th key={state} scope="col">
+                    {label}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {DARK_VARIANTS.map(([variant, name]) => (
+                <tr key={variant}>
+                  <th scope="row">{name}</th>
+                  {STATES.map(([state, label]) => (
+                    <td key={state}>
+                      <Button variant={variant} {...demoProps(state)}>
+                        {name}: {label}
+                      </Button>
+                    </td>
+                  ))}
+                </tr>
+              ))}
+            </tbody>
+          </table>
         </div>
       </Section>
 
@@ -306,7 +375,17 @@ export function CabinetKitShowcase({ Section }: { Section: (props: SectionProps)
           <TextLink href="#kit-links" variant="action">
             Открыть справочник →
           </TextLink>
+          <TextLink href="#kit-links" variant="action" size="caption">
+            Справочник курса
+          </TextLink>
+          <TextLinkButton variant="action" size="caption">
+            Пройти урок ещё раз
+          </TextLinkButton>
         </div>
+        <p className={styles.note}>
+          Кегль — пропс size: без него как текст вокруг, body, caption. Страница кегль ссылки не
+          меняет.
+        </p>
         <div className={styles.inverse}>
           <p>
             На тёмной карточке ссылка берёт цвет карточки: <a href="#kit-links">подробнее</a>.
@@ -320,12 +399,59 @@ export function CabinetKitShowcase({ Section }: { Section: (props: SectionProps)
           <ProgressBar tone="level" value={7} max={20} aria-label="Пройдено карточек" />
           <ProgressBar tone="action" value={12} max={20} aria-label="Есть записи" />
         </div>
+        {/* Вариант ответа плеера: таблетка урока, карточка теста уровня, неверный после проверки */}
+        <fieldset className={styles.row}>
+          <legend>Вариант ответа (ChoiceOption)</legend>
+          <ChoiceOption>
+            <input type="radio" name="kit-choice" defaultChecked />{' '}
+            <span data-part="option-text">went</span>
+          </ChoiceOption>
+          <ChoiceOption result="incorrect">
+            <input type="radio" name="kit-choice-checked" defaultChecked />{' '}
+            <span data-part="option-text">goed</span>
+            <span data-part="option-result">× Неверный ответ</span>
+          </ChoiceOption>
+          <ChoiceOption appearance="card">
+            <input type="radio" name="kit-choice-card" defaultChecked />
+            <span data-part="option-key" aria-hidden="true">
+              A
+            </span>
+            <span data-part="option-text">I have been here since Monday.</span>
+          </ChoiceOption>
+          <ChoiceOption appearance="card">
+            <input type="radio" name="kit-choice-card" />
+            <span data-part="option-key" aria-hidden="true">
+              B
+            </span>
+            <span data-part="option-text">I am here since Monday.</span>
+          </ChoiceOption>
+        </fieldset>
         <InlineAlert tone="info" live>
           Сейчас прогресс хранится только в этой вкладке.
         </InlineAlert>
         <InlineAlert tone="warning" title="Тестовый режим оплаты: деньги не спишутся" />
         <InlineAlert tone="danger">Не удалось начать оплату. Попробуй ещё раз.</InlineAlert>
         <EmptyState icon="search" title="По этому запросу курсы не найдены" />
+        <div className={styles.row}>
+          <StatusPill appearance="label" tone="level-1" size="large">
+            48 уроков
+          </StatusPill>
+          <StatusPill appearance="label" tone="level-2" size="large">
+            12 бесплатно
+          </StatusPill>
+          <StatusPill appearance="label" tone="level-3" size="large">
+            без регистрации
+          </StatusPill>
+          <StatusPill appearance="tag" tone="success">
+            Есть бесплатные уроки
+          </StatusPill>
+          <StatusPill appearance="chip" tone="neutral">
+            <Icon name="lock" /> Платный
+          </StatusPill>
+        </div>
+        <p className={styles.note}>
+          Плашки первого экрана — tone level-1…6 и size="large"; цвет не зависит от порядка пунктов.
+        </p>
         <div className={styles.row}>
           <Checkbox label="Согласие на обработку персональных данных" />
           <Switch label="Сначала перевод" />
@@ -348,6 +474,41 @@ export function CabinetKitShowcase({ Section }: { Section: (props: SectionProps)
           На телефоне (уже 640 px) — одна строка, лента листается пальцем, полосы прокрутки не
           видно.
         </p>
+        <SegmentedControl
+          legend="Вид доступа"
+          appearance="chips"
+          value={accessKind}
+          onChange={setAccessKind}
+          options={[
+            { value: 'all', label: 'Все' },
+            { value: 'paid', label: 'Купленные' },
+            { value: 'free', label: 'Выданные бесплатно' },
+          ]}
+        />
+        <p className={styles.note}>
+          SegmentedControl appearance="chips" (радиокнопки) и FilterChips (aria-pressed) — одна
+          пилюля: общий миксин chip-pill, различается только семантика.
+        </p>
+      </Section>
+
+      <Section id="kit-tabs" title="Кабинет: вкладки-карточки">
+        <Tabs
+          label="Уровни"
+          appearance="cards"
+          items={[
+            { id: 'a1', label: 'A1', detail: '3 из 12' },
+            { id: 'a2', label: 'A2', detail: '0 из 10' },
+            { id: 'b1', label: 'B1 Intermediate', detail: '0 из 14' },
+          ]}
+          value={moduleTab}
+          onChange={setModuleTab}
+          panelFocusable={false}
+        >
+          <p className={styles.note}>
+            Tabs appearance="cards": покой, наведение — рамка цвета темы, выбранная — заливка и
+            подчёркивание, кольцо фокуса — внутри заливки (стрелками по вкладкам).
+          </p>
+        </Tabs>
       </Section>
 
       <Section id="kit-crumbs" title="Кабинет: крошки">
@@ -653,6 +814,10 @@ export function CabinetKitShowcase({ Section }: { Section: (props: SectionProps)
           <Card tone="inverse">
             <strong>С чего начать</strong>
             <Button variant="inverse">Начать урок</Button>
+          </Card>
+          <Card padding="roomy">
+            <strong>Слова урока</strong>
+            <span>padding="roomy": 18 × 20, на телефоне 16</span>
           </Card>
         </div>
         <div className={styles.grid}>

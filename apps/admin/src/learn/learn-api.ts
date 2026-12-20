@@ -152,26 +152,45 @@ export const learnRevisionQuery = (ref: CourseRef, target: LearnTarget, revision
     },
   })
 
-/** revision — ревизия черновика урока в открытом редакторе: черновик, сохранённый с тех пор в
- * другом месте, возврат не затрёт (409) */
+/**
+ * Версии черновика на экране, поверх которого возвращают версию из истории: черновик, сохранённый
+ * с тех пор в другом месте, возврат не затрёт (409). revision — ревизия урока в открытом редакторе,
+ * version — версия настроек курса (draftVersion) или юнита, bankVersion — версия банка теста:
+ * банк из снимка курса возвращается, только если она совпала
+ */
+export type RestoreVersions = {
+  revision?: number | undefined
+  version?: string | undefined
+  bankVersion?: string | undefined
+}
+
 export function restoreLearnRevision(
   ref: CourseRef,
   target: LearnTarget,
   revisionId: string,
-  revision?: number,
+  { revision, version, bankVersion }: RestoreVersions = {},
 ) {
   const param = { ...ref, revisionId }
-  if (target.type === 'course') return courseApi.revisions[':revisionId'].restore.$post({ param })
+  if (target.type === 'course')
+    return courseApi.revisions[':revisionId'].restore.$post({
+      param,
+      query: { version, bankVersion },
+    })
   const item = { ...param, id: target.id }
-  if (target.type === 'unit') return unitApi.revisions[':revisionId'].restore.$post({ param: item })
+  if (target.type === 'unit')
+    return unitApi.revisions[':revisionId'].restore.$post({ param: item, query: { version } })
   return lessonApi.revisions[':revisionId'].restore.$post({ param: item, json: { revision } })
 }
 
 type WriteResponse = { ok: boolean; status: number; json(): Promise<unknown> }
 
-export async function learnWrite(response: Promise<WriteResponse>) {
+/**
+ * Запись в API с разбором ошибки. Запрос может сам разобрать ответ и ничего не вернуть
+ * (useLostSaveRetry повторяет его после потерянного ответа) — тогда ошибку он уже бросил сам
+ */
+export async function learnWrite(response: Promise<WriteResponse | undefined>) {
   const result = await response
-  if (!result.ok) throw await apiRequestError(result)
+  if (result && !result.ok) throw await apiRequestError(result)
 }
 
 export function useLearnRefresh(siteId: string) {
@@ -182,7 +201,7 @@ export function useLearnRefresh(siteId: string) {
 export function useLearnWrite(siteId: string) {
   const refresh = useLearnRefresh(siteId)
   return useMutation({
-    mutationFn: (request: () => Promise<WriteResponse>) => learnWrite(request()),
+    mutationFn: (request: () => Promise<WriteResponse | undefined>) => learnWrite(request()),
     onSuccess: refresh,
   })
 }

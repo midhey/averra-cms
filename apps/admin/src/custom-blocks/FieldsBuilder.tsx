@@ -5,14 +5,16 @@ import {
   type CustomFieldInput,
   type CustomFieldType,
 } from '@averra/schema'
-import { createContext, useContext, useRef, useState } from 'react'
+import { createContext, type RefObject, useContext, useRef, useState } from 'react'
 import type { FieldErrors } from '../forms/field-errors'
-import { Button, IconButton } from '../ui/Button'
+import { AddItemButton } from '../ui/AddItemButton'
+import { IconButton } from '../ui/Button'
 import { useConfirm } from '../ui/Confirm'
 import { Select, TextInput } from '../ui/Field'
+import { focusAfterRemoval } from '../ui/focus-after-removal'
+import { ItemActions } from '../ui/ItemActions'
 import { Switch } from '../ui/Switch'
 import { moveItem } from '../ui/sortable'
-import { useMoveButtons } from '../ui/use-move-buttons'
 import { changeFieldType, fieldTypesAt, newField, numberOf } from './custom-block-format'
 import styles from './FieldsBuilder.module.scss'
 
@@ -91,6 +93,8 @@ export function FieldsBuilder({
   const atLevel = fields.length >= CUSTOM_BLOCK_LIMITS.fieldsPerLevel
   const full = atLevel || all >= CUSTOM_BLOCK_LIMITS.fields
   const keys = useFieldKeys(fields.length)
+  // Куда уйти фокусу, когда удалили последнее поле уровня: на «Добавить поле»
+  const addButton = useRef<HTMLButtonElement>(null)
   const update = (index: number, field: Field) => onChange(fields.with(index, field))
   const move = (from: number, to: number) => {
     keys.move(from, to)
@@ -116,6 +120,7 @@ export function FieldsBuilder({
               total={all}
               errors={errors}
               disabled={disabled}
+              fallbackFocus={addButton}
               onChange={(next) => update(index, next)}
               onMove={move}
               onRemove={() => remove(index)}
@@ -124,23 +129,20 @@ export function FieldsBuilder({
         </ol>
       )}
       {!disabled && (
-        <Button
+        <AddItemButton
+          ref={addButton}
           size="small"
-          icon="plus"
-          aria-disabled={full ? true : undefined}
-          onClick={() => {
-            if (!full) onChange([...fields, newField('text', fields)])
-          }}
+          limit={
+            atLevel
+              ? `На одном уровне не больше ${CUSTOM_BLOCK_LIMITS.fieldsPerLevel} полей`
+              : full
+                ? `Во всём блоке не больше ${CUSTOM_BLOCK_LIMITS.fields} полей`
+                : undefined
+          }
+          onAdd={() => onChange([...fields, newField('text', fields)])}
         >
           {depth === 1 ? 'Добавить поле' : 'Добавить поле внутрь'}
-        </Button>
-      )}
-      {!disabled && full && (
-        <p className={styles.limit}>
-          {atLevel
-            ? `На одном уровне не больше ${CUSTOM_BLOCK_LIMITS.fieldsPerLevel} полей`
-            : `Во всём блоке не больше ${CUSTOM_BLOCK_LIMITS.fields} полей`}
-        </p>
+        </AddItemButton>
       )}
     </div>
   )
@@ -163,6 +165,8 @@ type CardProps = {
   total: number
   errors: FieldErrors
   disabled: boolean | undefined
+  /** «Добавить поле» своего уровня: фокус после удаления, если соседних полей нет */
+  fallbackFocus: RefObject<HTMLButtonElement | null>
   onChange: (field: Field) => void
   onMove: (from: number, to: number) => void
   onRemove: () => void
@@ -177,13 +181,13 @@ function FieldCard({
   total,
   errors,
   disabled,
+  fallbackFocus,
   onChange,
   onMove,
   onRemove,
 }: CardProps) {
   const confirm = useConfirm()
   const hintWhere = useContext(HintWhere)
-  const arrows = useMoveButtons(index, count, onMove)
   const record = field as FieldRecord
   const error = (key: string) => errors[`${path}.${key}`]
   const set = (key: string, value: unknown) => {
@@ -205,34 +209,25 @@ function FieldCard({
           <span className={styles.kind}> · {CUSTOM_FIELD_TYPES[field.type]}</span>
         </Heading>
         {!disabled && (
-          <span className={styles.actions}>
-            <IconButton
-              label={`Поднять поле «${name}»`}
-              icon="arrow-up"
-              size="small"
-              {...arrows.up}
-            />
-            <IconButton
-              label={`Опустить поле «${name}»`}
-              icon="arrow-down"
-              size="small"
-              {...arrows.down}
-            />
-            <IconButton
-              label={`Удалить поле «${name}»`}
-              icon="trash"
-              size="small"
-              onClick={async () => {
-                const yes = await confirm({
-                  title: `Удалить поле «${name}»?`,
-                  description: 'Его значения в блоках на страницах пропадут после публикации.',
-                  confirmLabel: 'Удалить поле',
-                  cancelLabel: 'Оставить',
-                })
-                if (yes) onRemove()
-              }}
-            />
-          </span>
+          <ItemActions
+            noun="поле"
+            name={name}
+            index={index}
+            count={count}
+            onMove={onMove}
+            scope="field"
+            focus={{ fallback: () => fallbackFocus.current }}
+            onRemove={async () => {
+              const yes = await confirm({
+                title: `Удалить поле «${name}»?`,
+                description: 'Его значения в блоках на страницах пропадут после публикации.',
+                confirmLabel: 'Удалить поле',
+                cancelLabel: 'Оставить',
+              })
+              if (yes) onRemove()
+              return yes
+            }}
+          />
         )}
       </div>
       <fieldset className={styles.fieldset} disabled={disabled}>
@@ -447,29 +442,36 @@ function SelectOptions({ record, set, error }: Omit<SettingsProps, 'field'>) {
               label={`Удалить вариант ${index + 1}`}
               icon="trash"
               size="small"
+              data-remove-option=""
               aria-disabled={options.length <= 2 ? true : undefined}
-              onClick={() => {
-                if (options.length > 2) set('options', options.toSpliced(index, 1))
+              onClick={(event) => {
+                if (options.length <= 2) return
+                // Строки — по номеру (key={index}): уходит последняя строка, а не нажатая. Фокус —
+                // на «Удалить» той же позиции, а если удалили последний вариант — предыдущего
+                const list = event.currentTarget.closest('ol')
+                const at = Math.min(index, options.length - 2)
+                set('options', options.toSpliced(index, 1))
+                focusAfterRemoval([
+                  () => list?.querySelectorAll<HTMLElement>('[data-remove-option]')[at],
+                ])
               }}
             />
           </li>
         ))}
       </ol>
-      <Button
+      <AddItemButton
         size="small"
-        icon="plus"
-        aria-disabled={options.length >= CUSTOM_BLOCK_LIMITS.options ? true : undefined}
-        onClick={() => {
-          if (options.length < CUSTOM_BLOCK_LIMITS.options) {
-            set('options', [
-              ...options,
-              { value: `option-${options.length + 1}`, label: 'Вариант' },
-            ])
-          }
-        }}
+        limit={
+          options.length >= CUSTOM_BLOCK_LIMITS.options
+            ? `Вариантов не больше ${CUSTOM_BLOCK_LIMITS.options}`
+            : undefined
+        }
+        onAdd={() =>
+          set('options', [...options, { value: `option-${options.length + 1}`, label: 'Вариант' }])
+        }
       >
         Добавить вариант
-      </Button>
+      </AddItemButton>
       <Select
         label="По умолчанию"
         value={typeof record.default === 'string' ? record.default : ''}

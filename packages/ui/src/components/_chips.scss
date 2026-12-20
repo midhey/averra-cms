@@ -1,5 +1,66 @@
 @use "../foundation" as ui;
 
+// Пилюля выбора — общий вид FilterChips (кнопки с aria-pressed) и SegmentedControl
+// appearance="chips" (радиокнопки). Семантика разная, поэтому компонентов два, а вид один: размер,
+// рамка, наведение и выбранное. Миксины опираются только на то, к чему их подключили: наведение и
+// выбор каждый компонент вешает на свой селектор (:hover у кнопки, :has(:checked) у подписи)
+@mixin chip-pill {
+  display: inline-flex;
+  flex: none;
+  gap: ui.rem(8);
+  align-items: center;
+  min-block-size: ui.rem(40);
+  padding-inline: ui.rem(16);
+  border: ui.rem(1) solid var(--color-control-border);
+  border-radius: var(--radius-pill);
+  color: var(--color-text);
+  background: var(--color-surface);
+  font: inherit;
+  font-size: ui.rem(15);
+  font-weight: var(--font-weight-bold);
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    color var(--duration-fast) ease,
+    background-color var(--duration-fast) ease,
+    border-color var(--duration-fast) ease;
+
+  // Телефон (макеты): пилюли плотнее — 14 px, поля 14, между текстом и числом 6
+  @include ui.breakpoint-down(small) {
+    gap: ui.rem(6);
+    padding-inline: ui.rem(14);
+    font-size: ui.rem(14);
+
+    small { font-size: ui.rem(12); }
+  }
+
+  // Число — тем же цветом, что подпись: полупрозрачное давало 2,85–4,38:1. Отделено весом
+  small {
+    font-size: ui.rem(13);
+    font-weight: var(--font-weight-action);
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+@mixin chip-pill-hover {
+  background: var(--color-control-hover);
+  border-color: var(--color-control-border-hover);
+}
+
+// Выбранная — сплошная заливка против рамки у остальных: разница видна и без цвета (макеты).
+// Контрастная тема сбросила бы заливку, и выбор пропал бы — системная пара «выделение»
+@mixin chip-pill-selected {
+  color: var(--color-primary-text);
+  background: var(--color-primary);
+  border-color: var(--color-primary);
+
+  @media (forced-colors: active) {
+    color: HighlightText;
+    background: Highlight;
+    forced-color-adjust: none;
+  }
+}
+
 // Фильтр-кнопки: <fieldset><legend>…</legend><button aria-pressed>Подпись <small>12</small>…
 // На телефоне — одна горизонтальная лента без видимой полосы прокрутки (лента листается пальцем)
 @mixin filter-chips {
@@ -28,52 +89,14 @@
   }
 
   button {
-    display: inline-flex;
-    flex: none;
-    gap: ui.rem(8);
-    align-items: center;
-    min-block-size: ui.rem(40);
-    padding-inline: ui.rem(16);
-    border: ui.rem(1) solid var(--color-control-border);
-    border-radius: var(--radius-pill);
-    color: var(--color-text);
-    background: var(--color-surface);
-    font: inherit;
-    font-size: ui.rem(15);
-    font-weight: var(--font-weight-bold);
-    white-space: nowrap;
-    cursor: pointer;
-    transition:
-      color var(--duration-fast) ease,
-      background-color var(--duration-fast) ease,
-      border-color var(--duration-fast) ease;
+    @include chip-pill;
 
     &:hover {
-      background: var(--color-control-hover);
-      border-color: var(--color-control-border-hover);
+      @include chip-pill-hover;
     }
 
-    // Выбранный — сплошная заливка против рамки у остальных: разница видна и без цвета (макеты)
     &[aria-pressed="true"] {
-      color: var(--color-primary-text);
-      background: var(--color-primary);
-      border-color: var(--color-primary);
-    }
-
-    // Телефон (макеты): чипы плотнее — 14 px, поля 14, между текстом и числом 6
-    @include ui.breakpoint-down(small) {
-      gap: ui.rem(6);
-      padding-inline: ui.rem(14);
-      font-size: ui.rem(14);
-
-      small { font-size: ui.rem(12); }
-    }
-
-    // Число — тем же цветом, что подпись: полупрозрачное давало 2,85–4,38:1. Отделено весом
-    small {
-      font-size: ui.rem(13);
-      font-weight: 800;
-      font-variant-numeric: tabular-nums;
+      @include chip-pill-selected;
     }
   }
 }

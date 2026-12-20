@@ -40,8 +40,11 @@ export function staticSiteBuilder({
     const name = releaseName(now())
     const tmpDir = await releases.prepare(name)
     let peakRssBytes: number | undefined
+    let warnings: string[] = []
     try {
-      ;({ peakRssBytes } = await render({ siteId, outDir: tmpDir, signal }))
+      const rendered = await render({ siteId, outDir: tmpDir, signal })
+      peakRssBytes = rendered.peakRssBytes
+      warnings = rendered.warnings ?? []
       const previous = await releases.current()
       await copyReferencedMedia({
         outDir: tmpDir,
@@ -66,7 +69,7 @@ export function staticSiteBuilder({
     } catch (error) {
       log(`Сайт ${siteId}: не удалось удалить старые версии — ${(error as Error).message}`)
     }
-    return { release: name, peakRssBytes }
+    return { release: name, peakRssBytes, warnings }
   }
 }
 

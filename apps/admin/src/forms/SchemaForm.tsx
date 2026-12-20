@@ -1,13 +1,21 @@
-import { type ComponentType, type ReactNode, useId, useMemo, useRef, useState } from 'react'
-import { Button, IconButton } from '../ui/Button'
+import {
+  type ComponentType,
+  type ReactNode,
+  type RefObject,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+} from 'react'
+import { AddItemButton } from '../ui/AddItemButton'
 import { Select, TextInput } from '../ui/Field'
-import { focusAfterRemoval, neighbourTargets } from '../ui/focus-after-removal'
+import { ItemActions } from '../ui/ItemActions'
 import { LongTextField } from '../ui/LongTextField'
+import { Note } from '../ui/Note'
 import { LayoutThumbnail, SegmentedControl } from '../ui/SegmentedControl'
 import { DragHandle, SortableList, useSortableItem } from '../ui/SortableList'
 import { Switch } from '../ui/Switch'
 import { moveItem } from '../ui/sortable'
-import { useMoveButtons } from '../ui/use-move-buttons'
 import { useItemKeys } from './item-keys'
 import {
   emptyValue,
@@ -117,7 +125,7 @@ function SchemaField(props: FieldProps) {
 }
 
 function Unsupported({ label }: { label: string }) {
-  return <p className={styles.note}>Поле «{label}» пока не редактируется в админке</p>
+  return <Note>Поле «{label}» пока не редактируется в админке</Note>
 }
 
 /** Подпись поля: у необязательного — пометка, чтобы не гадать, можно ли оставить пустым */
@@ -359,15 +367,10 @@ function ListField({ schema, value, path, label, errors, onChange, widgets }: Fi
     onChange(path, moveItem(items, from, to))
   }
   const errorId = useId()
-  const limitId = useId()
   const addButton = useRef<HTMLButtonElement>(null)
-  const remove = (index: number, item: Element | null) => {
-    // Кнопка уходит вместе с пунктом: фокус — на «Удалить» соседнего пункта, в пустом списке —
-    // на «Добавить пункт»
-    const targets = [...neighbourTargets(item, '[data-remove-item]'), addButton.current]
+  const remove = (index: number) => {
     itemKeys.remove(index)
     onChange(path, items.toSpliced(index, 1))
-    focusAfterRemoval(targets)
   }
 
   return (
@@ -383,6 +386,7 @@ function ListField({ schema, value, path, label, errors, onChange, widgets }: Fi
               index={index}
               count={items.length}
               canRemove={canRemove}
+              addButton={addButton}
               onMove={move}
               onRemove={remove}
             >
@@ -417,48 +421,37 @@ function ListField({ schema, value, path, label, errors, onChange, widgets }: Fi
           {error}
         </p>
       )}
-      {/* На пределе — aria-disabled, а не disabled: кнопка остаётся в порядке Tab, а диктор
-          прочитает, почему пункт больше не добавить */}
-      <Button
+      <AddItemButton
         ref={addButton}
         size="small"
-        icon="plus"
         className={styles.add}
-        aria-disabled={canAdd ? undefined : true}
-        aria-describedby={canAdd ? undefined : limitId}
-        onClick={() => {
-          if (canAdd) onChange(path, [...items, emptyValue(itemSchema)])
-        }}
+        limit={canAdd ? undefined : `Пунктов уже ${items.length} — больше не поместится.`}
+        onAdd={() => onChange(path, [...items, emptyValue(itemSchema)])}
       >
         Добавить пункт
-      </Button>
-      {!canAdd && (
-        <p id={limitId} className={styles.note}>
-          Пунктов уже {items.length} — больше не поместится.
-        </p>
-      )}
+      </AddItemButton>
     </fieldset>
   )
 }
 
 type ListItemProps = {
   id: string
-  /** Имя пункта для подписи ручки: заголовок или номер */
+  /** Имя пункта для подписей ручки и кнопок: заголовок или номер */
   name: string
   index: number
   count: number
   canRemove: boolean
+  /** «Добавить пункт»: фокус после удаления, когда соседей не осталось */
+  addButton: RefObject<HTMLButtonElement | null>
   onMove: (from: number, to: number) => void
-  /** Пункт и его `li`: от него ищется сосед, на которого перейдёт фокус */
-  onRemove: (index: number, item: Element | null) => void
+  onRemove: (index: number) => void
   children: ReactNode
 }
 
 /** Пункт списка — карточка: шапка с ручкой, номером и именем, стрелками и удалением, ниже поля */
 function ListItem(props: ListItemProps) {
-  const { id, name, index, count, canRemove, onMove, onRemove, children } = props
+  const { id, name, index, count, canRemove, addButton, onMove, onRemove, children } = props
   const sortable = useSortableItem(id)
-  const arrows = useMoveButtons(index, count, onMove)
   return (
     <li
       ref={sortable.ref}
@@ -472,23 +465,20 @@ function ListItem(props: ListItemProps) {
           <span className={styles.itemNumber}>№ {index + 1}</span>
           {name !== `№ ${index + 1}` && <span className={styles.itemTitle}>{name}</span>}
         </span>
-        <span className={styles.itemActions}>
-          <IconButton label="Поднять пункт" icon="arrow-up" size="small" {...arrows.up} />
-          <IconButton label="Опустить пункт" icon="arrow-down" size="small" {...arrows.down} />
-          {/* aria-disabled, а не disabled: на эту кнопку переходит фокус после удаления соседа,
-              и выключенная его бы потеряла */}
-          <IconButton
-            label="Удалить пункт"
-            icon="trash"
-            size="small"
-            data-remove-item=""
-            aria-disabled={canRemove ? undefined : true}
-            title={canRemove ? undefined : 'Удалить пункт · меньше пунктов быть не может'}
-            onClick={(event) => {
-              if (canRemove) onRemove(index, event.currentTarget.closest('li'))
-            }}
-          />
-        </span>
+        <ItemActions
+          noun="пункт"
+          name={name}
+          index={index}
+          count={count}
+          onMove={onMove}
+          scope="schema-item"
+          focus={{ fallback: () => addButton.current }}
+          removeUnavailable={canRemove ? undefined : 'меньше пунктов быть не может'}
+          onRemove={() => {
+            onRemove(index)
+            return true
+          }}
+        />
       </div>
       <div className={styles.itemFields}>{children}</div>
     </li>

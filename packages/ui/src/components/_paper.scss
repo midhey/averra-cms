@@ -443,7 +443,7 @@
   border-radius: ui.rem(4) ui.rem(14) ui.rem(6) ui.rem(6);
   color: var(--sticker-1-ink);
   background: var(--sticker-1);
-  box-shadow: 0 ui.rem(8) ui.rem(18) color-mix(in srgb, var(--color-text) 10%, transparent);
+  box-shadow: 0 ui.rem(8) ui.rem(18) color-mix(in srgb, var(--paper-shadow-ink, var(--color-text)) 10%, transparent);
 
   &::before {
     position: absolute;

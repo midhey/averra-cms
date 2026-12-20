@@ -7,7 +7,7 @@ import type { Db } from '../../db/client'
 import { draftChanged } from '../../errors'
 import { errorForLog } from '../../log-error'
 import type { SitePublisher } from '../../publish/queue'
-import { draftVersionQuery, validate, validationError } from '../../validate'
+import { draftVersionQuery, tokenDraftVersion, validate, validationError } from '../../validate'
 import { siteRevisionsRoutes } from '../site-revisions/routes'
 import { type SiteScriptState, siteScriptRepo } from './repo'
 
@@ -76,6 +76,7 @@ export function siteScriptRoutes({ db, publisher, log }: Deps) {
         site('blocks.draft'),
         draftVersionQuery,
         validate('json', SiteScript),
+        tokenDraftVersion,
         async (c) => {
           const state = await repo.saveDraft(
             c.req.valid('param').siteId,

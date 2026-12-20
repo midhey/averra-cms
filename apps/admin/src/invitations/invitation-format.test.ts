@@ -5,6 +5,7 @@ import {
   disableDescription,
   isDeadInvitation,
   pendingInvitationFor,
+  recipientsWarning,
   replaceWarning,
   roleLabels,
   statusLabels,
@@ -103,5 +104,23 @@ describe('окно «Отключить доступ»', () => {
     for (const count of [5, 11, 12, 20]) {
       expect(tokensReminder(count, true), String(count)).toContain(`Выпущено им ${count} токенов`)
     }
+  })
+})
+
+describe('получатели уведомлений ушедшего', () => {
+  const chat = { id: 'r1', channel: 'telegram', title: 'Telegram «Отдел продаж»', service: false }
+  const mail = { id: 'r2', channel: 'email', title: 'ivan@example.test', service: true }
+
+  it('нет получателей — предупреждать не о чем', () => {
+    expect(recipientsWarning([])).toBeUndefined()
+  })
+
+  it('перечисляет получателей, служебных помечает', () => {
+    expect(recipientsWarning([chat])).toBe(
+      'К нему ведёт получатель уведомлений: Telegram «Отдел продаж». Заявки посетителей будут приходить туда, пока получателей не убрать.',
+    )
+    expect(recipientsWarning([chat, mail])).toContain(
+      'К нему ведут получатели уведомлений: Telegram «Отдел продаж», ivan@example.test (служебные)',
+    )
   })
 })

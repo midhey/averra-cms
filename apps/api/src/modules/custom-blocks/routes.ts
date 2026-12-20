@@ -33,7 +33,7 @@ import { sites } from '../../db/schema'
 import { conflict, draftChanged } from '../../errors'
 import { errorForLog } from '../../log-error'
 import type { SitePublisher } from '../../publish/queue'
-import { draftVersionQuery, validate, validationError } from '../../validate'
+import { draftVersionQuery, tokenDraftVersion, validate, validationError } from '../../validate'
 import { draftFooter, publishedFooter } from '../footer/read'
 import { draftHeader, publishedHeader } from '../header/read'
 import { mediaRepo } from '../media/repo'
@@ -285,6 +285,7 @@ export function customBlocksRoutes({ db, publisher, log }: Deps) {
         site('blocks.draft'),
         draftVersionQuery,
         validate('json', CustomBlockDraft),
+        tokenDraftVersion,
         async (c) => {
           const { siteId, key } = c.req.valid('param')
           const draft = c.req.valid('json')

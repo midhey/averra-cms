@@ -17,6 +17,7 @@ import { CustomPlaceFields } from '../header/CustomPlaceFields'
 import { TextArea, TextInput } from '../ui/Field'
 import { InlineAlert } from '../ui/InlineAlert'
 import { LongTextField } from '../ui/LongTextField'
+import { Note } from '../ui/Note'
 import { Section } from '../ui/Screen'
 import { SegmentedControl } from '../ui/SegmentedControl'
 import { Switch } from '../ui/Switch'
@@ -103,9 +104,9 @@ export function FooterFields(props: FooterFieldsProps) {
             disabled={readOnly}
             onChange={(event) => editor.change({ ...form, consent: event.target.checked })}
           />
-          <p className={styles.note}>
+          <Note className={styles.note}>
             Ссылки «Политика конфиденциальности» и «Настройки cookie» есть в любом виде.
-          </p>
+          </Note>
         </Section>
         <InlineAlert tone="info">
           {props.hiddenOn ? `${props.hiddenOn}. ` : ''}Скрыть подвал на отдельной странице — в
@@ -139,13 +140,13 @@ export function FooterFields(props: FooterFieldsProps) {
             {errors.layout}
           </p>
         )}
-        <p className={styles.note}>
+        <Note className={styles.note}>
           {organizationNote(props.contacts, form.layout)}{' '}
           {organizationLink('Открыть «Организацию»')}
-        </p>
-        <p className={styles.note}>
+        </Note>
+        <Note className={styles.note}>
           Ссылки «Политика конфиденциальности» и «Настройки cookie» есть в любом виде.
-        </p>
+        </Note>
         {lookReadOnly && !readOnly && (
           <InlineAlert tone="info">
             Вид подвала, фон, линию и шрифт текста меняет владелец установки. Тексты и ссылки вы
@@ -173,7 +174,7 @@ export function FooterFields(props: FooterFieldsProps) {
           value={form.tone}
           onChange={(tone) => editor.change({ ...form, tone })}
         />
-        <p className={styles.note}>{toneHints[form.tone]}.</p>
+        <Note className={styles.note}>{toneHints[form.tone]}.</Note>
         <Switch
           label="Линия над подвалом"
           checked={form.divider}

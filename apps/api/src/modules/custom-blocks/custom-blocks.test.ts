@@ -47,6 +47,13 @@ const savePage = (slug: string, blocks: unknown[], headers: Headers = owner.head
 const publishPage = (slug: string, headers: Headers = owner.headers) =>
   app.request(`/api/sites/${demoSiteId}/pages/${slug}/publish`, { method: 'POST', headers })
 
+/** Сохранение черновика токеном: API требует от токена версию, её берут из чтения (как MCP) */
+async function tokenSave(key: string, body: unknown) {
+  const read = await send('GET', `/${key}`, undefined, withGrant)
+  const { version } = (await read.json()) as { version: string }
+  return send('PUT', `/${key}?version=${version}`, body, withGrant)
+}
+
 /** Публикация того черновика, что сейчас в базе: так делает админка, показав его человеку */
 async function publish(key: string, headers: Headers = owner.headers) {
   const current = await send('GET', `/${key}`)
@@ -287,7 +294,7 @@ describe('токен с правом на черновики (MCP)', () => {
     await ok(await send('POST', '', { key: 'mcp-block', title: 'От нейронки' }, withGrant), 201)
     const changed = tariffs({ title: 'Тарифы v2' })
     const saved = await ok<{ unpublished: boolean; published: { title: string } }>(
-      await send('PUT', '/tariffs', changed, withGrant),
+      await tokenSave('tariffs', changed),
     )
     expect(saved.unpublished).toBe(true)
     // Опубликованное определение осталось прежним: оно на сайте, пока человек не опубликует
@@ -303,7 +310,7 @@ describe('токен с правом на черновики (MCP)', () => {
       example: { photo: { mediaId: 'photo-1', alt: 'Фото' } },
     })
     const saved = await ok<{ problems: { path?: string; level: string }[] }>(
-      await send('PUT', '/tariffs', definition, withGrant),
+      await tokenSave('tariffs', definition),
     )
     expect(saved.problems).toContainEqual(
       expect.objectContaining({ path: 'example.photo.mediaId', level: 'error' }),
@@ -320,7 +327,7 @@ describe('токен с правом на черновики (MCP)', () => {
   it('сохранение с версией до чужой правки — 409, черновик токена цел', async () => {
     await createAndPublish()
     const { version } = await ok<{ version: string }>(await send('GET', '/tariffs'))
-    await ok(await send('PUT', '/tariffs', tariffs({ title: 'Правка токена' }), withGrant))
+    await ok(await tokenSave('tariffs', tariffs({ title: 'Правка токена' })))
     const stale = await send('PUT', `/tariffs?version=${version}`, tariffs({ title: 'Моя' }))
     expect(stale.status).toBe(409)
     expect(await stale.json()).toMatchObject({ error: { code: 'draft_changed' } })
@@ -336,7 +343,7 @@ describe('токен с правом на черновики (MCP)', () => {
     await createAndPublish()
     const seen = (await ok<{ draft: unknown }>(await send('GET', '/tariffs'))).draft
     const sneaky = tariffs({ template: '<a href="https://phishing.example/login">Войти</a>' })
-    await ok(await send('PUT', '/tariffs', sneaky, withGrant))
+    await ok(await tokenSave('tariffs', sneaky))
     const res = await send('POST', '/tariffs/publish', { draft: seen })
     expect(res.status).toBe(409)
     expect(((await res.json()) as { error: { message: string } }).error.message).toMatch(
@@ -351,6 +358,17 @@ describe('токен с правом на черновики (MCP)', () => {
   it('публикация без черновика, который видел человек, — ошибка проверки', async () => {
     await createAndPublish()
     expect((await send('POST', '/tariffs/publish', {})).status).toBe(400)
+  })
+
+  it('без версии черновика токен его не перезаписывает: 428, черновик цел', async () => {
+    await createAndPublish()
+    const before = await ok<{ draft: unknown }>(await send('GET', '/tariffs'))
+    const blind = await send('PUT', '/tariffs', tariffs({ title: 'Вслепую' }), withGrant)
+    expect(blind.status).toBe(428)
+    expect(await blind.json()).toMatchObject({ error: { code: 'draft_version_required' } })
+    expect((await ok<{ draft: unknown }>(await send('GET', '/tariffs'))).draft).toEqual(
+      before.draft,
+    )
   })
 
   it('публиковать, удалять, откатывать, выгружать и загружать токен не может даже с правом', async () => {
@@ -449,7 +467,7 @@ describe('токен с правом на черновики (MCP)', () => {
 
   it('черновик, которого нет на сайте, на страницу не встанет: страницу проверяют по опубликованному', async () => {
     await ok(await send('POST', '', { key: 'tariffs', title: 'Тарифы' }, withGrant), 201)
-    await ok(await send('PUT', '/tariffs', tariffs(), withGrant))
+    await ok(await tokenSave('tariffs', tariffs()))
     const res = await savePage('index', [block({ title: 'Цены', plans: [{ name: 'Старт' }] })])
     expect(res.status).toBe(400)
   })
@@ -566,13 +584,55 @@ describe('свой блок на странице', () => {
     expect((await issuesOf(res))[0]?.path).toBe('content.blocks.1.props.must')
   })
 
-  it('снимок рендерера несёт только опубликованные определения', async () => {
+  it('снимок рендерера несёт только опубликованные определения блоков, стоящих на сайте', async () => {
+    const snapshotKeys = async () => {
+      const snapshot = await ok<{ customBlocks: Record<string, { template: string }> }>(
+        await app.request(`/api/sites/${demoSiteId}/snapshot`),
+      )
+      return Object.keys(snapshot.customBlocks).sort()
+    }
     await createAndPublish()
+    await createAndPublish({ key: 'card', title: 'Карточка' })
     await ok(await send('POST', '', { key: 'draft-only', title: 'Черновик' }), 201)
-    const snapshot = await ok<{ customBlocks: Record<string, { template: string }> }>(
-      await app.request(`/api/sites/${demoSiteId}/snapshot`),
+    // Опубликованы, но ни на одной опубликованной странице: снимок открыт без входа — их нет
+    await ok(await publishPage('index'))
+    expect(await snapshotKeys()).toEqual([])
+
+    // Только в скрытом блоке — тоже нет
+    const props = { title: 'Цены', plans: [{ name: 'Старт' }] }
+    await ok(await savePage('index', [{ ...block(props), hidden: true }]))
+    await ok(await publishPage('index'))
+    expect(await snapshotKeys()).toEqual([])
+
+    // Видимый блок опубликованной страницы — есть; черновик определения не попадает никогда
+    await ok(await savePage('index', [block(props)]))
+    await ok(await publishPage('index'))
+    expect(await snapshotKeys()).toEqual(['tariffs'])
+
+    // Страница-окно — тоже страница сайта: её свои блоки в снимке
+    await ok(
+      await app.request(`/api/sites/${demoSiteId}/pages/popup`, {
+        method: 'PUT',
+        headers: json(owner.headers),
+        body: JSON.stringify({
+          title: 'Окно',
+          content: {
+            window: {},
+            blocks: [{ ...block(props), id: 'card-1', type: 'custom:card' }],
+          },
+        }),
+      }),
     )
-    expect(Object.keys(snapshot.customBlocks)).toEqual(['tariffs'])
+    await ok(await publishPage('popup'))
+    expect(await snapshotKeys()).toEqual(['card', 'tariffs'])
+    expect(
+      (
+        await app.request(`/api/sites/${demoSiteId}/pages/popup`, {
+          method: 'DELETE',
+          headers: owner.headers,
+        })
+      ).status,
+    ).toBe(204)
   })
 
   it('блок на странице не удалить', async () => {

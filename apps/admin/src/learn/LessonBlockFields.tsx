@@ -178,6 +178,7 @@ function WordOrderField({
               <li key={keys[index]}>
                 <Button
                   size="small"
+                  wrap
                   variant={selected === index ? 'primary' : 'secondary'}
                   aria-pressed={selected === index}
                   onClick={() => setSelected(index)}

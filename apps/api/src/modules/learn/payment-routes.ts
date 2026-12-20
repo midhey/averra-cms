@@ -1,8 +1,8 @@
 import {
+  LearnCheckoutInput,
   LearnCourseParams,
   LearnPaymentNotification,
   LearnPaymentParams,
-  LearnProductParams,
   LearnProductQuery,
 } from '@averra/schema'
 import { getIP } from 'better-auth/api'
@@ -15,6 +15,7 @@ import { createRateLimiter } from '../../rate-limit'
 import { validate } from '../../validate'
 import { sitesRepo } from '../sites/repo'
 import { publishedTheme } from '../theme/read'
+import { learnSiteBrand } from './cabinet-theme'
 import { paymentLinks, paymentPage, paymentPageState } from './payment-page'
 import type { LearnPaymentsService } from './payments'
 import { productsRepo, salesOfferUrl, salesSettings } from './products-repo'
@@ -74,7 +75,7 @@ export function learnPaymentRoutes(
         return c.json({ items, offerUrl, test }, 200)
       },
     )
-    .post('/payments', limitedBody, validate('json', LearnProductParams), async (c) => {
+    .post('/payments', limitedBody, validate('json', LearnCheckoutInput), async (c) => {
       privateResponse(c)
       if (!service || !learnAuth || !appUrl) return c.json(salesNotFound(), 404)
       if (c.req.header('origin') !== learnAuth.origin)
@@ -96,15 +97,37 @@ export function learnPaymentRoutes(
         )
       }
       try {
+        const { productId, priceKopecks, durationDays } = c.req.valid('json')
         const result = await service.checkout({
           site,
           studentId: student.id,
-          productId: c.req.valid('json').productId,
+          productId,
+          seen: { priceKopecks, durationDays },
           siteUrl,
           appUrl,
         })
         if (result.kind === 'no_offer') return c.json(salesNotFound(), 404)
         if (result.kind === 'missing') return c.json(notFound('Товар недоступен'), 404)
+        if (result.kind === 'terms_changed')
+          return c.json(
+            {
+              error: {
+                code: 'payment_terms_changed',
+                message: 'Цена или срок доступа изменились. Проверь новые условия и оплати снова',
+              },
+            },
+            409,
+          )
+        if (result.kind === 'access_exists')
+          return c.json(
+            {
+              error: {
+                code: 'access_exists',
+                message: 'Бессрочный доступ к этому материалу уже есть. Обнови страницу',
+              },
+            },
+            409,
+          )
         const { id, status, confirmationUrl, returnUrl } = result.payment
         return c.json({ id, status, confirmationUrl, returnUrl }, 200)
       } catch (error) {
@@ -136,7 +159,9 @@ export function learnPaymentRoutes(
       const site = await sites.installationSite()
       if (!site) return c.json(salesNotFound(), 404)
       const id = c.req.valid('param').paymentId
-      const data = { siteName: site.name, theme: publishedTheme(site), home: appUrl }
+      // Логотип школы в шапке — как в кабинете, а не одно имя текстом
+      const { brand } = await learnSiteBrand(db, site)
+      const data = { siteName: site.name, theme: publishedTheme(site), home: appUrl, brand }
       const student = await learnAuth.student(c.req.raw, site.id)
       if (!student && c.req.query('back') === undefined) {
         // ЮKassa возвращает ученика со своего домена, а cookie кабинета — SameSite=Strict:

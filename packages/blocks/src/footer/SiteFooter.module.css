@@ -316,34 +316,20 @@
   font-size: var(--text-base);
 }
 
+/* Вид — мастер Button, цвета — палитрой подвала через его переменные: на фоне акцента кнопка
+   инвертирована */
 .submit {
-  min-height: 3rem;
-  padding: var(--space-3) var(--space-6);
-  border: 0;
-  border-radius: var(--radius);
-  background: var(--footer-button-bg);
-  color: var(--footer-button-text);
-  font: inherit;
-  font-size: var(--text-base);
-  font-weight: 600;
-  cursor: pointer;
+  --button-bg: var(--footer-button-bg);
+  --button-text: var(--footer-button-text);
+  --button-hover: var(--footer-button-hover);
+  --button-font-size: var(--text-base);
 }
 
-/* Наведение: фон заметно другой в любой теме (hoverColor темы). Фокус — кольцо цветом текста
-   подвала через полосу фона: кольцо и кнопка контрастны к фону подвала и не сливаются */
-.submit:hover {
-  background: var(--footer-button-hover);
-}
-
+/* Фокус — кольцо цветом текста подвала через полосу фона: кольцо и кнопка контрастны к фону
+   подвала и не сливаются */
 .submit:focus-visible {
   outline: 3px solid var(--footer-text);
   outline-offset: 3px;
-}
-
-@media (prefers-reduced-motion: no-preference) {
-  .submit {
-    transition: background-color 0.15s;
-  }
 }
 
 .consent {

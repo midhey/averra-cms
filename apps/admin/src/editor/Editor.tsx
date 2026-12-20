@@ -150,6 +150,9 @@ export function Editor({ site, page, customBlocks = NO_CUSTOM_BLOCKS }: EditorPr
   // молча затереть черновик, который поменяли в другой вкладке или через MCP. Ref, а не состояние:
   // публикация после сохранения берёт версию из ответа сохранения в том же действии
   const version = useRef(page.updatedAt)
+  // Копия, которую уже создало «Сохранить как новую страницу», а запись правок в неё не прошла:
+  // повтор пишет в неё же, а не создаёт следующую копию
+  const createdCopy = useRef<{ slug: string } | undefined>(undefined)
   // Черновик поменяли в другом месте (changed) или страницу удалили (deleted): что предложить —
   // загрузить свежий, сохранить свои правки поверх или новой страницей
   const [stale, setStale] = useState<'changed' | 'deleted' | 'restore' | false>(false)
@@ -242,11 +245,17 @@ export function Editor({ site, page, customBlocks = NO_CUSTOM_BLOCKS }: EditorPr
   const seoChecks = useMemo(
     () =>
       pageSeoChecks(
-        { slug: page.slug, title: title.trim(), blocks, seo: normalizedSeo(seo) },
+        {
+          slug: page.slug,
+          title: title.trim(),
+          blocks,
+          seo: normalizedSeo(seo),
+          window: chrome.window,
+        },
         site.seo,
         { ownH1 },
       ),
-    [page.slug, title, blocks, seo, site.seo, ownH1],
+    [page.slug, title, blocks, seo, site.seo, ownH1, chrome.window],
   )
   const advice = seoAdvice(seoChecks)
   // Предпросмотр — в опубликованной теме: на сайт страница выйдет в ней. Черновик темы виден на
@@ -489,6 +498,7 @@ export function Editor({ site, page, customBlocks = NO_CUSTOM_BLOCKS }: EditorPr
     setPreviewContent(next.draft)
     setShownRevision(null)
     version.current = next.updatedAt
+    createdCopy.current = undefined
     setStale(false)
   }
 
@@ -554,7 +564,18 @@ export function Editor({ site, page, customBlocks = NO_CUSTOM_BLOCKS }: EditorPr
     try {
       const pagesApi = api.sites[':siteId'].pages
       let created: { slug: string; updatedAt: string } | undefined
-      for (const slug of copySlugs(page.slug)) {
+      // Прошлая попытка создала копию, но правки в неё не записались (обрыв, ошибка сервера) или
+      // ответ на запись потерялся: пишем в ту же копию с её свежей версией. Копию удалили — заново
+      if (createdCopy.current) {
+        const param = { siteId: site.id, slug: createdCopy.current.slug }
+        const res = await pagesApi[':slug'].$get({ param })
+        if (res.status === 200) {
+          const copy = await res.json()
+          created = { slug: copy.slug, updatedAt: copy.updatedAt }
+        } else if (res.status === 404) createdCopy.current = undefined
+        else throw await apiRequestError(res)
+      }
+      for (const slug of created ? [] : copySlugs(page.slug)) {
         const res = await pagesApi.$post({
           param: { siteId: site.id },
           json: { slug, title, template: 'empty' },
@@ -570,11 +591,17 @@ export function Editor({ site, page, customBlocks = NO_CUSTOM_BLOCKS }: EditorPr
       if (!created) {
         throw new Error('Не нашлось свободного адреса для копии: создайте страницу вручную')
       }
+      if (!createdCopy.current) {
+        createdCopy.current = { slug: created.slug }
+        // Копия уже есть в списке страниц, даже если запись правок ниже не пройдёт
+        await refreshPages()
+      }
       const saved = await pagesApi[':slug'].$put({
         param: { siteId: site.id, slug: created.slug },
         json: { title, content, updatedAt: created.updatedAt },
       })
       if (saved.status !== 200) throw await apiRequestError(saved)
+      createdCopy.current = undefined
       await refreshPages()
       // Правки — в новой странице: уходим к ней без вопроса о несохранённом
       await navigate({ to: '/pages/$slug', params: { slug: created.slug }, ignoreBlocker: true })

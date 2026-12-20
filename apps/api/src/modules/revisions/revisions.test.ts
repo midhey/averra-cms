@@ -36,8 +36,8 @@ function pageOf(sites: Sites, siteId: string, slug: string) {
   const revisions = page.revisions
   return {
     param,
-    save: (title: string, content: PageContentInput = contentWith(title)) =>
-      page.$put({ param, json: { title, content } }),
+    save: (title: string, content: PageContentInput = contentWith(title), updatedAt?: string) =>
+      page.$put({ param, json: { title, content, updatedAt } }),
     publish: () => page.publish.$post({ param, json: {} }),
     get: async () => {
       const res = await page.$get({ param })
@@ -212,8 +212,28 @@ describe('публикация пишет историю', () => {
     const siteId = await newSite()
     const { token } = await api.createToken(siteId, 'mcp')
     const page = pageOf(client({ authorization: `Bearer ${token}` }), siteId, 'index')
-    await publishVersion(page, 'Из MCP')
+    // Токен сохраняет страницу только с версией черновика (updatedAt из чтения)
+    const { updatedAt } = await page.get()
+    expect((await page.save('Из MCP', undefined, updatedAt)).status).toBe(200)
+    expect((await page.publish()).status).toBe(200)
     expect((await page.revisions())[0]?.author).toEqual({ kind: 'token', name: 'mcp' })
+  })
+
+  it('токен не видит имён людей: автор-человек для него — «Участник сайта»', async () => {
+    const siteId = await newSite()
+    await publishVersion(pageOf(asOwner, siteId, 'index'), 'От человека')
+    const { token } = await api.createToken(siteId)
+    const page = pageOf(client({ authorization: `Bearer ${token}` }), siteId, 'index')
+    const [latest] = await page.revisions()
+    expect(latest?.author).toEqual({ kind: 'user', name: 'Участник сайта' })
+    if (!latest) throw new Error('Нет версий')
+    const one = await page.revision(latest.id)
+    expect(JSON.stringify(await one.json())).not.toContain(owner.user.name)
+    // Человеку в админке — имя коллеги, как раньше
+    expect((await pageOf(asOwner, siteId, 'index').revisions())[0]?.author).toEqual({
+      kind: 'user',
+      name: owner.user.name,
+    })
   })
 
   it('сбой записи версии откатывает и публикацию', async () => {

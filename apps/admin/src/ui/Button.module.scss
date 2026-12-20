@@ -2,11 +2,8 @@
 @use "@averra/ui/components" as components;
 
 .button {
+  // Вес подписи (--button-font-weight) — внутри миксина, общий со справочником
   @include components.button-base;
-
-  // Вес подписи задаёт тема: кабинет — 800 по макетам (--button-font-weight), без темы — как
-  // у остального интерфейса. Так страницам не нужно перебивать вес мастер-кнопки снаружи
-  font-weight: var(--button-font-weight, var(--font-weight-semibold));
 }
 
 // Идёт действие: кнопка не бледнеет, как выключенная, а показывает спиннер
@@ -53,7 +50,15 @@
   color: var(--button-highlight-text, var(--color-primary-text));
   background: var(--button-highlight, var(--color-primary));
   border-color: transparent;
-  font-weight: 800;
+  font-weight: var(--font-weight-action);
+}
+
+// Вторичная с рамкой цвета темы: рамку меняет переменная, поэтому наведение, тень и подъём —
+// как у вторичной, а не копия её правил
+.brand {
+  --button-secondary-border: var(--color-primary);
+
+  @include components.button-secondary;
 }
 
 .danger {
@@ -102,12 +107,8 @@
   @include ui.focus-ring;
 }
 
-// Плоская заливка и курсор показывают недоступность, а у выполняемого действия виден спиннер.
 .button:is(:disabled, [aria-disabled="true"]):not([aria-busy="true"]) {
-  color: var(--color-disabled-text);
-  cursor: not-allowed;
-  background: var(--color-disabled-surface);
-  border-color: var(--color-disabled-border);
+  @include components.button-disabled;
 }
 
 // Выключенное действие без рамки должно оставаться тише соседних кнопок.
@@ -117,31 +118,39 @@
   border-color: transparent;
 }
 
+// Размеры — миксины, общие со справочником (data-size)
 .large {
-  min-height: var(--size-control-large);
-  padding-inline: ui.rem(24);
-  font-size: var(--font-size-lead);
+  @include components.button-size(large);
 }
 
 .xl {
-  min-height: ui.rem(54);
-  padding-inline: ui.rem(24);
-  font-size: ui.rem(17);
-  font-weight: 800;
+  @include components.button-size(xl);
 }
 
-// Во всю ширину: длинная подпись переносится по центру, а не уходит за край карточки
 .block {
-  width: 100%;
+  @include components.button-block;
+}
+
+// Перенос подписи — пропс wrap: раньше страницы ставили white-space кнопке по тегу
+.wrap {
+  max-inline-size: 100%;
   white-space: normal;
+  overflow-wrap: anywhere;
   text-align: center;
 }
 
+.alignStart {
+  justify-content: start;
+  text-align: start;
+}
+
 .small {
-  min-height: var(--size-control-small);
-  padding-inline: ui.rem(12);
-  font-size: var(--font-size-caption);
-  font-weight: var(--font-weight-medium);
+  @include components.button-size(small);
+}
+
+// Компактная — пропс size="compact": правило мастера, а не страницы
+.compact {
+  @include components.button-size(compact);
 }
 
 // Квадратная кнопка-иконка: ширина равна высоте
@@ -152,6 +161,19 @@
 
 .iconOnly.small {
   min-width: var(--size-control-small);
+}
+
+.iconOnly.compact {
+  min-width: ui.rem(28);
+
+  @media (pointer: coarse) {
+    min-width: var(--size-control);
+  }
+}
+
+// Круглая кнопка-иконка (озвучка слова): форма — пропс shape="round", а не радиус со страницы
+.round {
+  border-radius: var(--radius-pill);
 }
 
 // Значок с числом в углу кнопки-иконки: «SEO» с тремя советами

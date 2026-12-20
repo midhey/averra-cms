@@ -5,8 +5,6 @@
 .heading {
   @include ui.breakpoint(small) { grid-template-columns: minmax(0, 1fr) minmax(16rem, 26.25rem); }
 
-  input { min-block-size: ui.rem(50); }
-
   svg {
     inline-size: ui.rem(20);
     block-size: ui.rem(20);
@@ -77,9 +75,6 @@
   display: grid;
   align-content: start;
   gap: ui.rem(10);
-  padding: ui.rem(18) ui.rem(20);
-
-  > a { justify-content: center; }
 }
 
 .tutorPerson {
@@ -192,6 +187,7 @@
     gap: var(--space-3);
     padding: var(--space-3);
 
+    // stylelint-disable-next-line selector-disallowed-list -- место в сетке, вид — мастер
     > a { grid-column: 1 / -1; }
   }
 
@@ -289,7 +285,7 @@
 
   &[data-tone="done"] {
     background: var(--color-primary);
-    color: color-mix(in srgb, var(--level-3) 70%, var(--sticker-1));
+    color: var(--color-primary-accent);
   }
 
   &[data-tone="free"] {
@@ -471,11 +467,7 @@
 
   .more { justify-self: stretch; }
 
-  .tutor {
-    padding: ui.rem(16);
-
-    .asideLabel { font-size: ui.rem(11); }
-  }
+  .tutor .asideLabel { font-size: ui.rem(11); }
 
   .tutorAvatar {
     inline-size: ui.rem(42);

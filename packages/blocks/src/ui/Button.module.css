@@ -1,0 +1,73 @@
+/* Кнопка сайта. Блок подменяет вид переменными на своём классе, а не перебивкой свойств: класс
+   блока и мастер одной силы, и победитель зависел бы от порядка CSS в сборке.
+   --button-bg, --button-text, --button-hover — цвета (подвал на своём фоне);
+   --button-font-size — кегль (cookie-уведомление мельче);
+   --button-radius — форма: её задаёт настройка шапки «Форма кнопки» сразу для всех кнопок сайта
+   (атрибут data-button-shape у html, base.css) */
+.button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 3rem;
+  padding: var(--space-3) var(--space-6);
+  border: 0;
+  border-radius: var(--button-radius, var(--radius));
+  background: var(--button-bg, var(--color-accent));
+  color: var(--button-text, var(--color-on-accent));
+  font-family: inherit;
+  font-size: var(--button-font-size, 1em);
+  font-weight: 600;
+  line-height: inherit;
+  text-align: center;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.button:hover {
+  background: var(--button-hover, var(--color-accent-hover));
+}
+
+/* Компактная — 44 px: столько нужно пальцу, а рядом с текстом уведомления и в строке шапки
+   кнопка в 48 px выглядит крупнее соседей */
+.button[data-size="compact"] {
+  min-height: 2.75rem;
+  padding: var(--space-2) var(--space-4);
+}
+
+/* Рамка — тем же акцентом, настоящей границей (тень пропала бы в контрастной теме Windows).
+   Её ширину вычитаем из отступов: по размеру кнопки рядом не различаются */
+.button[data-appearance="outline"] {
+  padding: calc(var(--space-3) - 2px) calc(var(--space-6) - 2px);
+  border: 2px solid var(--button-bg, var(--color-accent));
+  background: transparent;
+  color: var(--color-text);
+}
+
+.button[data-appearance="outline"][data-size="compact"] {
+  padding: calc(var(--space-2) - 2px) calc(var(--space-4) - 2px);
+}
+
+.button[data-appearance="outline"]:hover {
+  background: var(--color-surface);
+}
+
+.button[data-wide="true"] {
+  display: flex;
+  width: 100%;
+}
+
+/* Недоступная (форма отправляется). Через :where — слабее класса блока: форма ставит свой курсор
+   «идёт отправка» */
+.button:where(:disabled, [aria-disabled="true"]) {
+  cursor: default;
+  opacity: 0.7;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .button {
+    transition:
+      background-color 0.15s,
+      transform 0.15s,
+      box-shadow 0.15s;
+  }
+}

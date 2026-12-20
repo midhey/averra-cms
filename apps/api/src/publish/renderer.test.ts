@@ -51,7 +51,7 @@ describe('процесс сборщика', () => {
     process.env.AUTH_SECRET = 'секрет-api-который-сборщику-не-нужен'
     try {
       const result = await rendererProcess(options(dir))({ siteId: 'site-1', outDir: out })
-      expect(result).toEqual({ peakRssBytes: 4242 })
+      expect(result).toEqual({ peakRssBytes: 4242, warnings: [] })
     } finally {
       if (previous === undefined) delete process.env.AUTH_SECRET
       else process.env.AUTH_SECRET = previous
@@ -110,6 +110,26 @@ describe('процесс сборщика', () => {
     // Второй запуск: ссылка уже есть — не ошибка
     await render({ siteId: 's', outDir: out })
     expect(JSON.parse(await readFile(join(out, 'answer.json'), 'utf8'))).toEqual({ answer: 42 })
+  })
+
+  it('код 0 с предупреждениями рендерера — сборка удачна, причины возвращаются', async () => {
+    // Предупреждение про первую страницу — до длинного вывода: хвост вывода его бы уже не держал
+    const dir = await fakeRenderer(`
+      console.warn('\\u001b[33m[averra] не выведено: Страница index, свой блок #b1 не выведен: нет поля\\u001b[39m')
+      console.log('x'.repeat(100 * 1024))
+      process.stderr.write('[averra] не выведено: Скрипт сайта ')
+      process.stderr.write('не выведен: Unexpected token\\n')
+      console.warn('[averra] не выведено: Страница index, свой блок #b1 не выведен: нет поля')
+      console.log(JSON.stringify({ peakRssBytes: 7 }))
+    `)
+    const result = await rendererProcess(options(dir))({ siteId: 's', outDir: await outDir() })
+    expect(result).toEqual({
+      peakRssBytes: 7,
+      warnings: [
+        'Страница index, свой блок #b1 не выведен: нет поля',
+        'Скрипт сайта не выведен: Unexpected token',
+      ],
+    })
   })
 
   it('ненулевой код — BuildFailure с хвостом вывода без цветов терминала', async () => {

@@ -1,22 +1,27 @@
 import { isDeepStrictEqual } from 'node:util'
 import {
+  countRu,
   type LearnCourseContent,
   type LearnLessonAccess,
   type LearnLessonContent,
   type LearnPlacementBank,
+  type LearnPublishSeen,
+  type LearnRestoredPlacement,
   LearnRevisionContent,
   type LearnUnitContent,
   LearnUnitRevisionContent,
   learnExerciseSetIssues,
   learnLessonAccess,
 } from '@averra/schema'
-import { and, eq, inArray, isNull, sql } from 'drizzle-orm'
+import { and, count, eq, gt, inArray, isNull, or, sql } from 'drizzle-orm'
 import { notFound } from '../../auth/middleware'
 import type { Db } from '../../db/client'
 import {
+  learnAccess,
   learnCourses,
   learnLessons,
   learnPlacement,
+  learnProducts,
   learnRevisions,
   learnUnitRevisions,
   learnUnits,
@@ -24,16 +29,23 @@ import {
 } from '../../db/schema'
 import { conflict, draftChanged, type Issue } from '../../errors'
 import { courseCoverIssue } from './course-cover'
-import { courseIs, draftLessonAccess, placementDraftVersion, unitDraftVersion } from './repo'
+import {
+  courseDraftVersion,
+  courseIs,
+  draftLessonAccess,
+  placementDraftVersion,
+  unitDraftVersion,
+} from './repo'
 
 type Tx = Parameters<Parameters<Db['transaction']>[0]>[0]
 type Course = typeof learnCourses.$inferSelect
 type Unit = typeof learnUnits.$inferSelect
 type Lesson = typeof learnLessons.$inferSelect
+// seen — что видел человек перед публикацией (LearnPublishSeen): изменившееся после — 409
 type Scope =
-  | { type: 'course' }
-  | { type: 'unit'; id: string }
-  | { type: 'units'; ids: string[] }
+  | { type: 'course'; seen?: LearnPublishSeen | undefined }
+  | { type: 'unit'; id: string; seen?: LearnPublishSeen | undefined }
+  | { type: 'units'; ids: string[]; seen?: LearnPublishSeen | undefined }
   // access: false — публикует тот, кто не меняет доступ: открытие из черновика ждёт владельца,
   // закрытие применяется сразу.
   | { type: 'lesson'; id: string; revision?: number | undefined; access?: boolean }
@@ -64,10 +76,35 @@ const draftDiffers = (what: string) =>
 type LessonSaved = { ok: true; draftRevision: number }
 /** Черновик юнита или банка сохранён: новая версия — для следующего сохранения */
 type DraftSaved = { ok: true; version: string }
+/** Версия курса возвращена в черновик: новая версия настроек и что стало с банком теста */
+type CourseRestored = { ok: true; version: string; placement: LearnRestoredPlacement }
+
+/** Сколько изменившихся материалов назвать в тексте 409 — остальные «и ещё N» */
+const LISTED_CHANGES = 5
+
+/**
+ * 409 на «Опубликовать правки»: что изменили после того, как человек открыл оглавление. Список —
+ * в issues (путь до урока или юнита), первые названия — в тексте
+ */
+function changedSinceSeen(changes: { path: string; title: string }[]) {
+  const named = changes.slice(0, LISTED_CHANGES).map(({ title }) => `«${title}»`)
+  const rest = changes.length - named.length
+  const list = rest > 0 ? `${named.join(', ')} и ещё ${rest}` : named.join(', ')
+  return {
+    status: 409,
+    body: draftChanged(
+      `Пока оглавление было открыто, черновики изменили в другом месте: ${list}. Ничего не опубликовано — обновите оглавление, проверьте правки и опубликуйте снова`,
+      changes.map(({ path, title }) => ({ path, message: `«${title}» изменили после просмотра` })),
+    ),
+  } as const
+}
+
 export type LearnWriteResult =
   | typeof ok
   | LessonSaved
   | DraftSaved
+  | CourseRestored
+  | ReturnType<typeof changedSinceSeen>
   | typeof courseMissing
   | ReturnType<typeof rejected>
   | typeof lessonChanged
@@ -87,6 +124,35 @@ async function findUnit(tx: Tx, courseId: string, key: string) {
     .from(learnUnits)
     .where(and(unitsOf(courseId), eq(learnUnits.key, key)))
   return unit
+}
+
+/**
+ * Что потеряют покупатели, если удалить юнит: действующие платные доступы именно к нему и товары,
+ * которые его продают. Доступы к курсу и модулю юнит не обнуляет — в них остаются другие юниты
+ */
+async function unitSales(tx: Tx, courseId: string, unitId: string) {
+  const [grants] = await tx
+    .select({ count: count() })
+    .from(learnAccess)
+    .where(
+      and(
+        eq(learnAccess.courseId, courseId),
+        eq(learnAccess.unitId, unitId),
+        eq(learnAccess.source, 'payment'),
+        or(isNull(learnAccess.expiresAt), gt(learnAccess.expiresAt, new Date())),
+      ),
+    )
+  const [products] = await tx
+    .select({ count: count() })
+    .from(learnProducts)
+    .where(
+      and(
+        eq(learnProducts.courseId, courseId),
+        eq(learnProducts.unitId, unitId),
+        isNull(learnProducts.archivedAt),
+      ),
+    )
+  return { paidGrants: grants?.count ?? 0, products: products?.count ?? 0 }
 }
 
 async function findLesson(tx: Tx, courseId: string, key: string) {
@@ -295,6 +361,44 @@ async function publishCourse(tx: Tx, course: Course, unitsChanged: boolean, user
   )
 }
 
+/**
+ * Что изменилось после того, как человек открыл оглавление: уроки с другой ревизией черновика или
+ * которых не было в списке, юниты с другой версией, а у публикации курса — настройки и банк теста
+ */
+async function changesAfterSeen(
+  tx: Tx,
+  seen: LearnPublishSeen,
+  course: Course,
+  units: Unit[],
+  lessons: Lesson[],
+  wholeCourse: boolean,
+) {
+  const changes: { path: string; title: string }[] = []
+  if (wholeCourse && seen.course !== undefined && courseDraftVersion(course) !== seen.course) {
+    changes.push({ path: 'course', title: `Настройки курса «${course.draft.title}»` })
+  }
+  for (const unit of units) {
+    if (seen.units[unit.key] !== unitDraftVersion(unit)) {
+      changes.push({ path: `units.${unit.key}`, title: unit.draft.title })
+    }
+  }
+  for (const lesson of lessons) {
+    if (seen.lessons[lesson.key] !== lesson.draftRevision) {
+      changes.push({ path: `lessons.${lesson.key}`, title: lesson.draft.title })
+    }
+  }
+  if (wholeCourse && seen.placement !== undefined) {
+    const [bank] = await tx
+      .select({ draft: learnPlacement.draft })
+      .from(learnPlacement)
+      .where(eq(learnPlacement.courseId, course.id))
+    if (placementDraftVersion(bank?.draft) !== seen.placement) {
+      changes.push({ path: 'placement', title: 'Банк вопросов теста уровня' })
+    }
+  }
+  return changes
+}
+
 export function learnAuthoringRepo(db: Db) {
   function edit(
     siteId: string,
@@ -358,18 +462,25 @@ export function learnAuthoringRepo(db: Db) {
       })
     },
 
-    saveCourse(siteId: string, slug: string, content: LearnCourseContent) {
+    /**
+     * version — версия настроек курса, от которой шли правки (draftVersion из оглавления): другая —
+     * 409, ничего не записано. Сверка под замком курса
+     */
+    saveCourse(siteId: string, slug: string, content: LearnCourseContent, version?: string) {
       return edit(
         siteId,
         slug,
         async (tx, course) => {
+          if (version !== undefined && courseDraftVersion(course) !== version) {
+            return draftDiffers('настроек курса')
+          }
           const coverIssue = await courseCoverIssue(tx, siteId, content.coverMediaId)
           if (coverIssue) return rejected('Проверьте обложку курса', [coverIssue])
           await tx
             .update(learnCourses)
             .set({ draft: content })
             .where(eq(learnCourses.id, course.id))
-          return ok
+          return { ok: true, version: courseDraftVersion({ draft: content }) } satisfies DraftSaved
         },
         Boolean(content.coverMediaId),
       )
@@ -628,6 +739,17 @@ export function learnAuthoringRepo(db: Db) {
             'Проверьте модули и наборы упражнений. Изменения настроек вступают в силу при публикации курса',
             issues,
           )
+        if (scope.seen) {
+          const changes = await changesAfterSeen(
+            tx,
+            scope.seen,
+            course,
+            units,
+            lessons,
+            wholeCourse,
+          )
+          if (changes.length) return changedSinceSeen(changes)
+        }
 
         const byUnit = Map.groupBy(lessons, ({ unitId }) => unitId)
         let unitsChanged = false
@@ -663,11 +785,25 @@ export function learnAuthoringRepo(db: Db) {
       })
     },
 
-    restoreCourse(siteId: string, slug: string, revisionId: string) {
+    /**
+     * version — версия настроек курса на экране: другая — 409, ничего не записано. Банк теста из
+     * снимка возвращается, только если в снимке есть вопросы и bankVersion совпала с банком в базе:
+     * снимок без банка значит «банка тогда не было», а не «очистить», и работа, сохранённая после
+     * (человеком или токеном), молча не стирается. Что стало с банком — в ответе
+     */
+    restoreCourse(
+      siteId: string,
+      slug: string,
+      revisionId: string,
+      versions: { version?: string | undefined; bankVersion?: string | undefined } = {},
+    ) {
       return edit(
         siteId,
         slug,
         async (tx, course) => {
+          if (versions.version !== undefined && courseDraftVersion(course) !== versions.version) {
+            return draftDiffers('курса')
+          }
           const [revision] = await tx
             .select()
             .from(learnRevisions)
@@ -688,18 +824,33 @@ export function learnAuthoringRepo(db: Db) {
             .update(learnCourses)
             .set({ draft: parsed.data.content })
             .where(eq(learnCourses.id, course.id))
-          if (parsed.data.placement !== undefined)
-            await savePlacement(tx, course.id, parsed.data.placement ?? [])
-          return ok
+          let placement: LearnRestoredPlacement = 'untouched'
+          const questions = parsed.data.placement
+          if (questions?.length) {
+            const [bank] = await tx
+              .select({ draft: learnPlacement.draft })
+              .from(learnPlacement)
+              .where(eq(learnPlacement.courseId, course.id))
+            if (placementDraftVersion(bank?.draft) === versions.bankVersion) {
+              await savePlacement(tx, course.id, questions)
+              placement = 'restored'
+            } else placement = 'kept'
+          }
+          const version = courseDraftVersion({ draft: parsed.data.content })
+          return { ok: true, version, placement } satisfies CourseRestored
         },
         true,
       )
     },
 
-    restoreUnit(siteId: string, slug: string, key: string, revisionId: string) {
+    /** version — версия черновика юнита на экране, как у saveUnit: другая — 409, ничего не записано */
+    restoreUnit(siteId: string, slug: string, key: string, revisionId: string, version?: string) {
       return edit(siteId, slug, async (tx, course) => {
         const unit = await findUnit(tx, course.id, key)
         if (!unit) return unitMissing
+        if (version !== undefined && unitDraftVersion(unit) !== version) {
+          return draftDiffers('юнита')
+        }
         const [revision] = await tx
           .select()
           .from(learnUnitRevisions)
@@ -714,7 +865,8 @@ export function learnAuthoringRepo(db: Db) {
           .update(learnUnits)
           .set({ draft: content, draftAccess: access === unit.access ? null : access })
           .where(eq(learnUnits.id, unit.id))
-        return ok
+        const saved = { draft: content, access: unit.access, draftAccess: access }
+        return { ok: true, version: unitDraftVersion(saved) } satisfies DraftSaved
       })
     },
 
@@ -763,10 +915,31 @@ export function learnAuthoringRepo(db: Db) {
       })
     },
 
-    archiveUnit(siteId: string, slug: string, key: string) {
+    /** Сколько платных доступов и товаров заденет удаление юнита — для подтверждения в админке */
+    unitSales(siteId: string, slug: string, key: string) {
+      return db.transaction(async (tx) => {
+        const [course] = await tx
+          .select({ id: learnCourses.id })
+          .from(learnCourses)
+          .where(courseIs(siteId, slug))
+        const unit = course && (await findUnit(tx, course.id, key))
+        return unit ? unitSales(tx, course.id, unit.id) : undefined
+      })
+    },
+
+    /**
+     * `paidConfirmed` — владелец видел, сколько платных доступов и товаров заденет удаление. Без
+     * подтверждения такое удаление не проходит: покупатели потеряли бы оплаченный материал молча
+     */
+    archiveUnit(siteId: string, slug: string, key: string, paidConfirmed = false) {
       return edit(siteId, slug, async (tx, course) => {
         const unit = await findUnit(tx, course.id, key)
         if (!unit) return unitMissing
+        const sales = await unitSales(tx, course.id, unit.id)
+        if ((sales.paidGrants || sales.products) && !paidConfirmed)
+          return rejected(
+            `У юнита ${countRu(sales.paidGrants, ['действующий платный доступ', 'действующих платных доступа', 'действующих платных доступов'])} и ${countRu(sales.products, ['товар', 'товара', 'товаров'])}. Подтвердите удаление: покупатели потеряют этот материал, товары перестанут продаваться`,
+          )
         const archive = { published: null, archivedAt: new Date() }
         await tx
           .update(learnLessons)

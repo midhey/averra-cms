@@ -10,6 +10,7 @@ import { HandNote } from '../ui/HandNote'
 import { Icon } from '../ui/Icon'
 import { Skeleton, SkeletonBar } from '../ui/Skeleton'
 import { StatusPill } from '../ui/StatusPill'
+import { PHONE_SCREEN, useMediaQuery } from '../ui/use-media-query'
 import { learnQueries } from './api'
 import { type CabinetCourse, useCabinetCourses } from './cabinet-courses'
 import { dayKey, displayDate } from './dates'
@@ -157,9 +158,12 @@ function WelcomeHero({
   const lessons = first?.publicOutline?.units.flatMap(({ lessons }) => lessons) ?? []
   const freeCount = lessons.filter(({ access }) => access === 'free').length
   const collage = notebook && Boolean(first)
+  // Макеты: кнопки первого экрана — xl, на телефоне (HomeV3Mobile) — обычного размера во всю
+  // ширину. Размер — пропсом мастера, а не правилом страницы поверх xl
+  const heroSize = useMediaQuery(PHONE_SCREEN) ? 'medium' : 'xl'
   const actionClass = buttonClassName({
     variant: placement ? 'secondary' : 'primary',
-    size: 'xl',
+    size: heroSize,
   })
   return (
     <section
@@ -176,7 +180,7 @@ function WelcomeHero({
             <div className={styles.heroActions}>
               {placement && (
                 <LearnLink
-                  className={buttonClassName({ variant: 'primary', size: 'xl' })}
+                  className={buttonClassName({ variant: 'primary', size: heroSize })}
                   to="/courses/$slug/test"
                   params={{ slug: placement.slug }}
                 >
@@ -206,19 +210,19 @@ function WelcomeHero({
             // biome-ignore lint/a11y/noRedundantRoles: Safari теряет семантику списка без стандартных маркеров.
             <ul role="list" className={styles.badges} aria-label="Коротко о курсе">
               <li>
-                <StatusPill appearance="label" tone="accent">
+                <StatusPill appearance="label" tone="level-1" size="large">
                   {countRu(lessons.length, lessonForms)}
                 </StatusPill>
               </li>
               {freeCount > 0 && (
                 <>
                   <li>
-                    <StatusPill appearance="label" tone="success">
+                    <StatusPill appearance="label" tone="level-2" size="large">
                       {freeCount} бесплатно
                     </StatusPill>
                   </li>
                   <li>
-                    <StatusPill appearance="label" tone="warning">
+                    <StatusPill appearance="label" tone="level-3" size="large">
                       без регистрации
                     </StatusPill>
                   </li>

@@ -17,7 +17,7 @@
 .goal {
   background: var(--color-surface);
   rotate: -1deg;
-  box-shadow: 0 ui.rem(14) ui.rem(30) color-mix(in srgb, var(--color-text) 12%, transparent);
+  box-shadow: 0 ui.rem(14) ui.rem(30) color-mix(in srgb, var(--paper-shadow-ink) 12%, transparent);
 }
 
 .goal > div {
@@ -90,19 +90,14 @@
 
 .upcoming, .aheadWords, .aheadReward { gap: var(--space-1); }
 
-// «Впереди»: светлые карточки с кромкой цвета уровня, награда — жёлтым стикером (как на макете)
+// «Впереди»: светлые карточки с кромкой цвета уровня, награда — мастер Sticker (как на макете)
 .upcoming, .aheadWords {
   border-inline-start: ui.rem(4) solid var(--level-1);
 }
 
 .aheadWords { border-inline-start-color: var(--level-2); }
 
-.aheadReward {
-  background: var(--sticker-1);
-  color: var(--sticker-text);
-
-  .label { color: inherit; }
-}
+.aheadReward .label { color: inherit; }
 
 // Заголовок раздела с рукописной пометкой над ним
 .sectionHead {

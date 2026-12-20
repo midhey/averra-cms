@@ -145,7 +145,7 @@ describe('Продажа доступа к материалам', () => {
   }
 
   const checkout = (productId: string, headers: RequestHeaders) =>
-    request(api.app, `${root}/payments`, 'POST', { productId, priceKopecks: 1 }, headers)
+    request(api.app, `${root}/payments`, 'POST', { productId }, headers)
 
   async function saved(id: string) {
     const [row] = await api.db.select().from(learnPayments).where(eq(learnPayments.id, id))
@@ -289,7 +289,11 @@ describe('Продажа доступа к материалам', () => {
       student.headers,
     )
     expect(response.headers.get('Cache-Control')).toBe('private, no-store')
-    expect(await response.text()).toContain('Чек пришлёт преподаватель на почту')
+    const page = await response.text()
+    expect(page).toContain('Чек пришлёт преподаватель на почту')
+    // Шапка — логотип школы из бренда (как в кабинете), CSS собран из payment-page.scss
+    expect(page).toMatch(/<header><a class="brand" href="[^"]+">/u)
+    expect(page).toContain('.primary{display:inline-flex')
   })
 
   it('уведомление о чужом платеже не идёт к провайдеру и не пишется в журнал', async () => {
@@ -514,6 +518,69 @@ describe('Продажа доступа к материалам', () => {
     ).toHaveLength(0)
   })
 
+  it('учитывает частичный возврат из кабинета провайдера и возвращает остаток из админки', async () => {
+    await offer()
+    const student = await login()
+    const created = await createPayment(await product(), student.headers)
+    fake.setPayment(created.remote, { test: false })
+    await settle(created.remote)
+    const open = async () =>
+      (await request(api.app, `${root}${lesson}`, 'GET', undefined, student.headers)).status
+    const summary = async () =>
+      ((await (await seller('/payments?period=all')).json()) as { summary: object }).summary
+
+    const part = fake.cabinetRefund(created.remote, 50000)
+    expect((await notify('refund.succeeded', part)).status).toBe(200)
+    // Повтор уведомления не считает возврат дважды
+    expect((await notify('refund.succeeded', part)).status).toBe(200)
+    expect(await saved(created.id)).toMatchObject({ status: 'succeeded', refundStatus: null })
+    expect(await open()).toBe(200)
+    expect(await summary()).toMatchObject({ received: 149050, refunds: 50000 })
+    expect(await (await seller(`/payments/${created.id}`)).json()).toMatchObject({
+      status: 'succeeded',
+      refundedKopecks: 50000,
+      refunds: [{ amountKopecks: 50000 }],
+    })
+    expect(await (await seller('/payments?period=all')).json()).toMatchObject({
+      items: [{ id: created.id, refundedKopecks: 50000 }],
+    })
+    expect((await api.db.select().from(mailOutbox)).map(({ template }) => template)).not.toContain(
+      'learn-refund',
+    )
+
+    const refunds = vi.spyOn(fake.provider, 'createRefund')
+    expect((await seller(`/payments/${created.id}/refund`, 'POST')).status).toBe(200)
+    expect(refunds.mock.calls[0]?.[0].amount).toEqual({ kopecks: 99050, currency: learnCurrency })
+    expect((await saved(created.id)).status).toBe('refunded')
+    expect(await open()).toBe(403)
+    expect(await summary()).toMatchObject({ received: 149050, refunds: 149050 })
+  })
+
+  it('два частичных возврата из кабинета на всю сумму закрывают платёж и снимают доступ', async () => {
+    await offer()
+    const student = await login()
+    const created = await createPayment(await product(), student.headers)
+    fake.setPayment(created.remote, { test: false })
+    await settle(created.remote)
+    for (const kopecks of [50000, 99050]) {
+      const id = fake.cabinetRefund(created.remote, kopecks)
+      expect((await notify('refund.succeeded', id)).status).toBe(200)
+    }
+    expect((await saved(created.id)).status).toBe('refunded')
+    expect(
+      (await request(api.app, `${root}${lesson}`, 'GET', undefined, student.headers)).status,
+    ).toBe(403)
+    expect(await (await seller('/payments?period=all')).json()).toMatchObject({
+      summary: { received: 149050, refunds: 149050 },
+    })
+    // Возврат больше цены платежа не принимается
+    const second = await createPayment(await product({}, 90), student.headers)
+    await settle(second.remote)
+    const excess = fake.cabinetRefund(second.remote, 149051)
+    expect((await notify('refund.succeeded', excess)).status).toBe(200)
+    expect((await saved(second.id)).status).toBe('succeeded')
+  })
+
   it('после суток без ответа провайдера закрывает зависшую попытку и начинает новую', async () => {
     await offer()
     const student = await login()
@@ -540,6 +607,47 @@ describe('Продажа доступа к материалам', () => {
     expect(
       (await request(api.app, `${root}${lesson}`, 'GET', undefined, student.headers)).status,
     ).toBe(200)
+  })
+
+  it('сверяет цену и срок, которые видел ученик, и пишет срок в описание платежа', async () => {
+    await offer()
+    const student = await login()
+    const productId = await product()
+    const pay = (terms: object) =>
+      request(api.app, `${root}/payments`, 'POST', { productId, ...terms }, student.headers)
+    // Вкладка открыта до правки товара: срок был 12 месяцев, теперь 30 дней
+    const stale = await pay({ priceKopecks: 149050, durationDays: 365 })
+    expect(stale.status).toBe(409)
+    expect(await stale.json()).toMatchObject({ error: { code: 'payment_terms_changed' } })
+    expect((await pay({ priceKopecks: 99000, durationDays: 30 })).status).toBe(409)
+    expect(await api.db.select().from(learnPayments)).toHaveLength(0)
+
+    const creates = vi.spyOn(fake.provider, 'createPayment')
+    expect((await pay({ priceKopecks: 149050, durationDays: 30 })).status).toBe(200)
+    expect(creates.mock.calls[0]?.[0].description).toBe('Доступ к практикуму · 1 месяц')
+  })
+
+  it('не продаёт бессрочный доступ поверх купленного бессрочного, а продление срочного — да', async () => {
+    await offer()
+    const student = await login()
+    const lifetime = await product({}, null)
+    const first = await createPayment(lifetime, student.headers)
+    await settle(first.remote)
+    const again = await checkout(lifetime, student.headers)
+    expect(again.status).toBe(409)
+    expect(await again.json()).toMatchObject({ error: { code: 'access_exists' } })
+    // Бессрочный юнит при бессрочном курсе тоже ничего не даёт
+    const unitLifetime = await product({ unitId }, null)
+    expect((await checkout(unitLifetime, student.headers)).status).toBe(409)
+    expect(await api.db.select().from(learnPayments)).toHaveLength(1)
+
+    // Срочный товар по-прежнему можно купить: это продление, так задумано
+    const term = await product({ moduleId: 'advanced' }, 30)
+    expect((await checkout(term, student.headers)).status).toBe(200)
+
+    // Другой ученик без доступа покупает бессрочный как обычно
+    const other = await login('other@example.test')
+    expect((await checkout(lifetime, other.headers)).status).toBe(200)
   })
 
   it('не повторяет ожидающий платёж после смены цены, магазина или его отмены', async () => {
@@ -586,13 +694,53 @@ describe('Продажа доступа к материалам', () => {
     expect((await saved(otherShop.id)).status).toBe('canceled')
   })
 
+  it('перед удалением юнита называет число платных доступов и товаров, товар — «Не продаётся»', async () => {
+    await offer()
+    const student = await login()
+    const productId = await product()
+    const created = await createPayment(productId, student.headers)
+    await settle(created.remote)
+    const unitPath = `${admin}/courses/practice/units/unit`
+    const sales = async () =>
+      (await request(api.app, `${unitPath}/sales`, 'GET', undefined, owner.headers)).json()
+    expect(await sales()).toEqual({ paidGrants: 1, products: 1 })
+    // Истёкший доступ покупатель уже не теряет
+    const [grant] = await api.db.select().from(learnAccess)
+    if (!grant) throw new Error('Доступ не выдан')
+    await api.db
+      .update(learnAccess)
+      .set({ expiresAt: new Date(Date.now() - dayMs) })
+      .where(eq(learnAccess.id, grant.id))
+    expect(await sales()).toEqual({ paidGrants: 0, products: 1 })
+    await api.db
+      .update(learnAccess)
+      .set({ expiresAt: grant.expiresAt })
+      .where(eq(learnAccess.id, grant.id))
+
+    const refused = await request(api.app, unitPath, 'DELETE', undefined, owner.headers)
+    expect(refused.status).toBe(409)
+    const { error } = (await refused.json()) as { error: { message: string } }
+    expect(error.message).toContain('1 действующий платный доступ')
+    expect(error.message).toContain('1 товар')
+    expect(
+      (await request(api.app, `${root}${lesson}`, 'GET', undefined, student.headers)).status,
+    ).toBe(200)
+
+    const confirmed = `${unitPath}?paid=confirm`
+    expect((await request(api.app, confirmed, 'DELETE', undefined, owner.headers)).status).toBe(200)
+    expect(await (await seller('/products')).json()).toMatchObject({
+      items: [{ id: productId, visible: true, archivedAt: null, onSale: false }],
+    })
+    expect((await checkout(productId, student.headers)).status).toBe(404)
+  })
+
   it('возвращает оплату, если юнит удалили, пока ученик платил', async () => {
     await offer()
     const student = await login()
     const created = await createPayment(await product(), student.headers)
     const removed = await request(
       api.app,
-      `/api/sites/${api.demoSiteId}/learn/courses/practice/units/unit`,
+      `/api/sites/${api.demoSiteId}/learn/courses/practice/units/unit?paid=confirm`,
       'DELETE',
       undefined,
       owner.headers,
@@ -624,6 +772,48 @@ describe('Продажа доступа к материалам', () => {
     const templates = (await api.db.select().from(mailOutbox)).map(({ template }) => template)
     expect(templates).toContain('learn-refund')
     expect(templates).not.toContain('learn-access-paid')
+  })
+
+  it('доводит автовозврат при следующем опросе платежа, если провайдер не ответил', async () => {
+    await offer()
+    const student = await login()
+    const created = await createPayment(await product(), student.headers)
+    const removed = await request(
+      api.app,
+      `/api/sites/${api.demoSiteId}/learn/courses/practice/units/unit?paid=confirm`,
+      'DELETE',
+      undefined,
+      owner.headers,
+    )
+    expect(removed.status).toBe(200)
+    // Уведомления не настроены: оплату находит только опрос со страницы /pay
+    const refunds = vi
+      .spyOn(fake.provider, 'createRefund')
+      .mockRejectedValueOnce(new PaymentProviderError('unavailable'))
+    fake.setPayment(created.remote, { status: 'succeeded', method: 'bank_card' })
+    const poll = () =>
+      request(api.app, `${root}/payments/${created.id}`, 'GET', undefined, student.headers)
+    expect((await poll()).status).toBe(200)
+    expect(await saved(created.id)).toMatchObject({
+      status: 'succeeded',
+      accessId: null,
+      refundStatus: 'pending',
+      providerRefundId: null,
+    })
+    expect(refunds).toHaveBeenCalledTimes(1)
+    // Сразу же повтор не идёт к провайдеру: не чаще раза в несколько секунд
+    expect((await poll()).status).toBe(200)
+    expect(refunds).toHaveBeenCalledTimes(1)
+
+    await api.db
+      .update(learnPayments)
+      .set({ lastCheckedAt: new Date(Date.now() - 60_000) })
+      .where(eq(learnPayments.id, created.id))
+    const reserved = await saved(created.id)
+    expect((await poll()).status).toBe(200)
+    expect(refunds).toHaveBeenCalledTimes(2)
+    expect(refunds.mock.calls[1]?.[0].refundId).toBe(reserved.refundId)
+    expect((await saved(created.id)).status).toBe('refunded')
   })
 
   it('возвращает оплату удалённого во время платежа ученика и пишет владельцу', async () => {
@@ -665,7 +855,7 @@ describe('Продажа доступа к материалам', () => {
     const created = await createPayment(productId, student.headers)
     const removed = await request(
       api.app,
-      `/api/sites/${api.demoSiteId}/learn/courses/practice/units/unit`,
+      `/api/sites/${api.demoSiteId}/learn/courses/practice/units/unit?paid=confirm`,
       'DELETE',
       undefined,
       owner.headers,
@@ -713,7 +903,7 @@ describe('Продажа доступа к материалам', () => {
       const created = await createPayment(await product(), student.headers)
       const removed = await request(
         api.app,
-        `/api/sites/${api.demoSiteId}/learn/courses/practice/units/unit`,
+        `/api/sites/${api.demoSiteId}/learn/courses/practice/units/unit?paid=confirm`,
         'DELETE',
         undefined,
         owner.headers,
@@ -746,6 +936,35 @@ describe('Продажа доступа к материалам', () => {
     },
   )
 
+  it('не возвращает тестовый платёж с ключами боевого магазина и снимает зависший резерв', async () => {
+    await offer()
+    const student = await login()
+    const created = await createPayment(await product(), student.headers)
+    await settle(created.remote)
+    expect((await saved(created.id)).test).toBe(true)
+    // Ключи сменили на боевые: магазин сообщает, что он не тестовый
+    vi.spyOn(fake.provider, 'shopInfo').mockResolvedValue({ shopId: '654321', test: false })
+    const refunds = vi.spyOn(fake.provider, 'createRefund')
+    const response = await seller(`/payments/${created.id}/refund`, 'POST')
+    expect(response.status).toBe(409)
+    expect(await response.json()).toMatchObject({ error: { code: 'refund_test_shop' } })
+    expect(refunds).not.toHaveBeenCalled()
+    expect(await saved(created.id)).toMatchObject({ status: 'succeeded', refundStatus: null })
+
+    // Резерв, начатый до смены ключей и не дошедший до провайдера, снимается
+    await api.db
+      .update(learnPayments)
+      .set({
+        refundStatus: 'pending',
+        refundId: crypto.randomUUID(),
+        refundRequestedAt: new Date(),
+      })
+      .where(eq(learnPayments.id, created.id))
+    expect((await seller(`/payments/${created.id}/refund/check`, 'POST')).status).toBe(409)
+    expect(refunds).not.toHaveBeenCalled()
+    expect((await saved(created.id)).refundStatus).toBe('canceled')
+  })
+
   it('проверка возврата не создаёт новый, если провайдер отклонил прошлый', async () => {
     await offer()
     const student = await login()
@@ -770,6 +989,45 @@ describe('Продажа доступа к материалам', () => {
       (await seller(`/payments/${created.id}/refund/check`, 'POST', undefined, client.headers))
         .status,
     ).toBe(200)
+  })
+
+  it('сверяет ожидающий платёж по кнопке в «Продажах», если уведомление не дошло', async () => {
+    await offer()
+    const student = await login()
+    const productId = await product()
+    const created = await createPayment(productId, student.headers)
+    // Ученик оплатил в приложении банка и не вернулся на /pay, уведомление не настроено
+    fake.setPayment(created.remote, { status: 'succeeded', method: 'sbp' })
+    const editor = await api.loginAs('editor')
+    const check = `/payments/${created.id}/check`
+    expect((await seller(check, 'POST', undefined, editor.headers)).status).toBe(403)
+    expect((await saved(created.id)).status).toBe('pending')
+    const response = await seller(check, 'POST', undefined, client.headers)
+    expect(await response.json()).toEqual({ status: 'succeeded', refundStatus: null })
+    expect(await saved(created.id)).toMatchObject({ status: 'succeeded', method: 'sbp' })
+    expect(
+      (await request(api.app, `${root}${lesson}`, 'GET', undefined, student.headers)).status,
+    ).toBe(200)
+    // Повторная сверка подтверждённого платежа ничего не меняет и не пишет второе письмо
+    expect(await (await seller(check, 'POST')).json()).toEqual({
+      status: 'succeeded',
+      refundStatus: null,
+    })
+    const sales = (await api.db.select().from(mailOutbox)).filter(
+      ({ template }) => template === 'learn-access-paid',
+    )
+    expect(sales).toHaveLength(1)
+
+    // Платёж другого магазина: провайдер его не знает — понятный отказ, статус прежний
+    const other = await createPayment(await product({}, 90), student.headers)
+    vi.spyOn(fake.provider, 'getPayment').mockRejectedValueOnce(
+      new PaymentProviderError('not_found'),
+    )
+    const foreign = await seller(`/payments/${other.id}/check`, 'POST')
+    expect(foreign.status).toBe(409)
+    expect(await foreign.json()).toMatchObject({ error: { code: 'payment_not_found' } })
+    expect((await saved(other.id)).status).toBe('pending')
+    expect((await seller(`/payments/${crypto.randomUUID()}/check`, 'POST')).status).toBe(404)
   })
 
   it('разрешает продажи только владельцу и администратору сайта, включая защиту от токенов', async () => {

@@ -304,8 +304,17 @@ it('отдаёт HTML, метаданные, связанные темы и ка
   expect(markup).toContain('class="stamp" data-tone="success" data-size="small"')
   expect(markup).toContain('<div class="paper-sheet formula" data-rule="lined"')
   expect(markup).toContain('<div class="article-sample" aria-hidden="true">')
-  expect(markup).toContain('class="site-header"')
-  expect(markup).toContain('class="brand-name">Фотошкола</span>')
+  // Шапка и подвал — разметка миксинов learn-header и learn-footer, общих с кабинетом
+  expect(markup).toContain('<header class="site-header">')
+  // Шапка не липкая (sticky: false): атрибута нет у тега, хотя правило [data-sticky] есть в CSS
+  expect(markup).not.toMatch(/<header class="site-header"[^>]*data-sticky/)
+  expect(markup).toContain('<div class="container top" data-part="bar">')
+  expect(markup).toContain('data-size="medium">')
+  expect(markup).toContain('<span data-part="name">Фотошкола</span>')
+  expect(markup).toContain('<div class="container" data-part="legal">')
+  expect(markup).toContain('<ul data-part="contacts" role="list" aria-label="Контакты">')
+  // В подвале логотип тот же, что в шапке, а не голое имя абзацем
+  expect(markup).not.toContain('<p class="brand-name">')
   expect(markup).toContain(`href="${testOrigins.learn}/">Главная</a>`)
   expect(markup).toContain(`href="${testOrigins.learn}/courses">Курсы</a>`)
   // Меню то же, что в кабинете: «Прогресс» есть всегда, «Справочник» — текущий раздел
@@ -442,13 +451,13 @@ it('разделяет права на черновик и публикацию,
       publicUrl: `${testOrigins.learn}/grammar/photo-aperture/`,
     },
   ])
-  expect(
-    (
-      await request(api, path, 'PUT', bearer, {
-        content: { ...body, title: 'Изменённый черновик' },
-      })
-    ).status,
-  ).toBe(200)
+  const edit = { content: { ...body, title: 'Изменённый черновик' } }
+  // Токен пишет черновик только с версией из чтения
+  expect((await request(api, path, 'PUT', bearer, edit)).status).toBe(428)
+  const { version } = (await (await request(api, path, 'GET', bearer)).json()) as {
+    version: string
+  }
+  expect((await request(api, `${path}?version=${version}`, 'PUT', bearer, edit)).status).toBe(200)
   const [edited] = z
     .array(z.object({ updatedAt: z.iso.datetime() }).loose())
     .parse(await (await request(api, root, 'GET', editor)).json())

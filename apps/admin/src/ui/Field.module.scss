@@ -1,4 +1,5 @@
 @use "@averra/ui" as ui;
+@use "@averra/ui/components";
 
 .field {
   display: flex;
@@ -53,6 +54,13 @@
     &:focus { outline: none; }
   }
 
+  // Код из письма — пропс code: цифры видно издалека, разрядка отделяет их друг от друга
+  > .code {
+    font-family: var(--font-mono);
+    font-size: var(--font-size-title);
+    letter-spacing: 0.3em;
+  }
+
   // При автозаполнении подпись остаётся над значением, даже без события ввода.
   &:not(:focus-within):has(.floatingInput:placeholder-shown:not(:is(:autofill, :-webkit-autofill))) {
     > :is(.label, .floatingInput) { grid-area: 1 / 1; }
@@ -79,61 +87,23 @@
 }
 
 .input {
-  width: 100%;
-  min-width: 0;
-  min-height: var(--size-control);
-  padding: ui.rem(10) ui.rem(12);
-  font-size: var(--font-size-body);
-  line-height: var(--line-height-body);
-  color: var(--color-text);
-  background: var(--color-surface);
-  border: ui.rem(1) solid var(--color-border-strong);
-  border-radius: var(--radius-control);
-  transition: border-color var(--duration-fast) ease;
-
-  &::placeholder {
-    color: var(--color-text-placeholder);
-    opacity: 1;
-  }
-
-  // Поле с ошибкой при наведении остаётся красным: hover не трогает [aria-invalid]
-  &:hover:not(:disabled, [aria-invalid="true"]) {
-    border-color: var(--color-text-muted);
-  }
-
-  // Кольцо фокуса — от foundation, но у поля оно ложится прямо на рамку: с зазором рамка и
-  // кольцо читались двойной обводкой. Толщина кольца та же, фокус виден не хуже
-  &:focus-visible {
-    border-color: var(--color-focus-ring);
-    outline-offset: ui.rem(-1);
-  }
-
-  &[aria-invalid="true"] {
-    border-color: var(--color-danger-text);
-  }
-
-  // Выключено или «только просмотр»: серая заливка и пунктир, текст читаем (не прозрачность)
-  &:disabled {
-    color: var(--color-disabled-text);
-    cursor: not-allowed;
-    background: var(--color-disabled-surface);
-    border-color: var(--color-disabled-border);
-
-    // Chrome сам делает выключенный select прозрачным (0,7): без этого подпись бледнее 4,5:1
-    opacity: 1;
-    -webkit-text-fill-color: var(--color-disabled-text);
-  }
-
-  // Поле с ошибкой в фокусе: кольцо того же цвета, что и рамка, иначе красная рамка и синее
-  // кольцо выглядят двойной обводкой. Кольцо остаётся той же толщины, фокус виден
-  &[aria-invalid="true"]:focus-visible {
-    outline-color: var(--color-danger-text);
-  }
+  // Вид поля — миксин, общий с полями плеера урока и поиском справочника
+  @include components.field;
 }
 
 .mono {
   font-family: var(--font-mono);
   font-size: var(--font-size-caption);
+}
+
+// Размеры — пропс size у TextInput, а не правило страницы по тегу input
+.inputLarge {
+  min-block-size: ui.rem(50);
+}
+
+.inputTitle {
+  font-size: var(--font-size-title);
+  font-weight: var(--font-weight-bold);
 }
 
 .textarea {

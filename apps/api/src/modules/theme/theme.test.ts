@@ -40,6 +40,16 @@ const save = (body: unknown, headers: Headers = owner.headers) =>
 const publish = (headers: Headers = owner.headers) =>
   app.request(`${url}/publish`, { method: 'POST', headers })
 
+/** Сохранение токеном: API требует от токена версию черновика — её берут из чтения, как MCP */
+async function tokenSave(body: unknown, headers: Headers) {
+  const { version } = (await (await read(headers)).json()) as { version: string }
+  return app.request(`${url}?version=${version}`, {
+    method: 'PUT',
+    headers: json(headers),
+    body: JSON.stringify(body),
+  })
+}
+
 async function ok(res: Response) {
   expect(res.status, await res.clone().text()).toBe(200)
   return (await res.json()) as View
@@ -410,7 +420,9 @@ describe('черновики оформления по праву токена',
     const headers = { authorization: `Bearer ${granted.token}` }
     const before = await ok(await read())
     const content = preset('night')
-    const saved = await ok(await save(content, headers))
+    // Без версии черновика токен его не перезаписывает
+    expect((await save(content, headers)).status).toBe(428)
+    const saved = await ok(await tokenSave(content, headers))
     expect(saved.draft).toMatchObject(content)
     expect(saved.published).toEqual(before.published)
     expect(saved.unpublished).toBe(true)

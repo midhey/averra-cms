@@ -1,9 +1,10 @@
 import { formatLearnPrice, type LearnProductInput, learnSaleTerms, learnTerm } from '@averra/schema'
 import { useQuery } from '@tanstack/react-query'
-import { type FormEvent, Fragment, useState } from 'react'
+import { type FormEvent, Fragment, useRef, useState } from 'react'
 import { Button } from '../ui/Button'
 import { Card } from '../ui/Card'
 import { useConfirm } from '../ui/Confirm'
+import { CopyButton } from '../ui/CopyButton'
 import { type Column, DataTable } from '../ui/DataTable'
 import { Disclosure } from '../ui/Disclosure'
 import { EmptyState } from '../ui/EmptyState'
@@ -61,9 +62,15 @@ export function ProductsScreen() {
     {
       key: 'visible',
       header: 'В кабинете',
-      cell: ({ visible, archivedAt }) => (
-        <StatusPill tone={visible && !archivedAt ? 'success' : 'neutral'}>
-          {archivedAt ? 'В архиве' : visible ? 'Показывается' : 'Скрыт'}
+      cell: ({ visible, archivedAt, onSale }) => (
+        <StatusPill tone={archivedAt || !visible ? 'neutral' : onSale ? 'success' : 'warning'}>
+          {archivedAt
+            ? 'В архиве'
+            : !visible
+              ? 'Скрыт'
+              : onSale
+                ? 'Показывается'
+                : 'Не продаётся: материал снят'}
         </StatusPill>
       ),
     },
@@ -156,14 +163,18 @@ export function ProductsScreen() {
 }
 
 const targetLabel = ({ course, module, unit, moduleId, unitId }: ProductRow) =>
-  [course ?? 'Курс недоступен', module ?? moduleId, unit ?? (unitId && 'Юнит недоступен')]
+  [
+    course ?? 'Курс недоступен',
+    module ?? (moduleId && 'Модуль недоступен'),
+    unit ?? (unitId && 'Юнит недоступен'),
+  ]
     .filter(Boolean)
     .join(' · ')
 
 /** Настройки провайдера оплаты и путь к оферте. Экспорт — для теста */
 export function ProviderSettings({ siteId, data }: { siteId: string; data: SalesSettings }) {
   const [path, setPath] = useState(data.offerPath ?? '')
-  const [copy, setCopy] = useState('')
+  const addressRef = useRef<HTMLElement>(null)
   const save = useLearnWrite(siteId)
   const offerUnchanged = !data.enabled || path.trim() === (data.offerPath ?? '')
   return (
@@ -188,21 +199,15 @@ export function ProviderSettings({ siteId, data }: { siteId: string; data: Sales
         <dd>
           {data.notificationUrl ? (
             <>
-              <code>{data.notificationUrl}</code>{' '}
-              <Button
+              <code ref={addressRef}>{data.notificationUrl}</code>{' '}
+              <CopyButton
                 size="small"
-                onClick={async () => {
-                  try {
-                    await navigator.clipboard.writeText(data.notificationUrl ?? '')
-                    setCopy('Адрес скопирован')
-                  } catch {
-                    setCopy('Не удалось скопировать адрес. Его можно выделить вручную.')
-                  }
-                }}
+                text={data.notificationUrl}
+                copied="Адрес скопирован"
+                source={addressRef}
               >
                 Скопировать
-              </Button>
-              {copy && <p role="status">{copy}</p>}
+              </CopyButton>
             </>
           ) : (
             'Настройте домен кабинета'
@@ -272,6 +277,8 @@ function ProductEditor({
   const [visible, setVisible] = useState(product?.visible ?? true)
   const [priceError, setPriceError] = useState<string>()
   const write = useLearnWrite(siteId)
+  // Запись одна на сохранение и снятие с продажи: спиннер — у той кнопки, которую нажали
+  const [pressed, setPressed] = useState<'save' | 'archive'>('save')
   const confirm = useConfirm()
   const course = catalog.find(({ id }) => id === courseId)
   const endpoint = salesApi.products
@@ -293,6 +300,7 @@ function ProductEditor({
       moduleId: scope === 'module' ? target : null,
       unitId: scope === 'unit' ? target : null,
     }
+    setPressed('save')
     write.mutate(
       () =>
         product
@@ -311,6 +319,7 @@ function ProductEditor({
         confirmLabel: 'Снять с продажи',
       })
     ) {
+      setPressed('archive')
       write.mutate(
         () => endpoint[':productId'].$delete({ param: { siteId, productId: product.id } }),
         { onSuccess: close },
@@ -410,14 +419,24 @@ function ProductEditor({
         />
         <LearnWriteError error={write.error} />
         <FormActions>
-          <Button type="submit" variant="primary" loading={write.isPending}>
+          <Button
+            type="submit"
+            variant="primary"
+            loading={write.isPending && pressed === 'save'}
+            aria-disabled={write.isPending || undefined}
+          >
             Сохранить товар
           </Button>
-          <Button onClick={close} disabled={write.isPending}>
+          <Button onClick={close} aria-disabled={write.isPending || undefined}>
             Закрыть
           </Button>
           {product && (
-            <Button variant="danger" onClick={() => void archive()} disabled={write.isPending}>
+            <Button
+              variant="danger"
+              onClick={() => void archive()}
+              loading={write.isPending && pressed === 'archive'}
+              aria-disabled={write.isPending || undefined}
+            >
               Снять с продажи
             </Button>
           )}

@@ -42,6 +42,16 @@ const save = (body: unknown, headers: Headers = owner.headers) =>
   app.request(url(), { method: 'PUT', headers: json(headers), body: JSON.stringify(body) })
 const publish = (headers: Headers = owner.headers) =>
   app.request(`${url()}/publish`, { method: 'POST', headers })
+
+/** Сохранение токеном: API требует от токена версию черновика — её берут из чтения, как MCP */
+async function tokenSave(body: unknown, headers: Headers) {
+  const { version } = (await (await read(headers)).json()) as { version: string }
+  return app.request(`${url()}?version=${version}`, {
+    method: 'PUT',
+    headers: json(headers),
+    body: JSON.stringify(body),
+  })
+}
 const takeDown = (headers: Headers = owner.headers) =>
   app.request(url(), { method: 'DELETE', headers })
 
@@ -359,7 +369,7 @@ describe('черновики оформления по праву токена',
     const headers = { authorization: `Bearer ${granted.token}` }
     const before = await ok(await read())
     const content = { ...defaultFooter, tone: 'accent', text: 'Новый подвал' }
-    const saved = await ok(await save(content, headers))
+    const saved = await ok(await tokenSave(content, headers))
     expect(saved.draft).toMatchObject(content)
     expect(saved.published).toEqual(before.published)
     expect(saved.unpublished).toBe(true)
@@ -380,7 +390,7 @@ describe('черновики оформления по праву токена',
   it('вид, изменённый токеном, администратор сайта не публикует, владелец — публикует', async () => {
     const granted = await api.createToken(siteId, 'вид', { designDraft: true })
     const headers = { authorization: `Bearer ${granted.token}` }
-    await ok(await save({ ...defaultFooter, tone: 'accent' }, headers))
+    await ok(await tokenSave({ ...defaultFooter, tone: 'accent' }, headers))
     const admin = await api.loginAs('client', siteId)
     const denied = await publish(admin.headers)
     expect(denied.status).toBe(403)

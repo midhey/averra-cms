@@ -1,0 +1,229 @@
+@use "../foundation" as ui;
+
+// Шапка и подвал кабинета (LearnHeader.tsx, LearnLayout.tsx) и серверного справочника
+// (reference-layout.ts) — один вид на одной разметке. Раньше это были две копии, и высота
+// логотипа, вес «Войти» и пункты разделов разошлись уже дважды. Ширину строки задаёт страница
+// (контейнер), миксины — только вид. Разметка:
+// <header [data-sticky]>
+//   <div data-part="bar"> <a логотип [data-size]> <nav> <a [aria-current]>… </nav> <a «Войти»> </div>
+// </header>
+// <footer>
+//   <div data-part="main"> <div> логотип <address> </div> <ul data-part="contacts"> <li><a> </ul> </div>
+//   <div data-part="legal"> <span>©</span> <a data-part="site"> <a политика> </div>
+// </footer>
+
+// Строка шапки: телефон — 64 px (поля по 10 px), компьютер — поля по 14 px, как на макете
+@mixin learn-header {
+  position: relative;
+  z-index: 4;
+  border-block-end: ui.rem(1) solid var(--color-border);
+  background: var(--color-background);
+
+  // Как на сайте: галочка «Липкая шапка» в настройках шапки
+  &[data-sticky] {
+    position: sticky;
+    inset-block-start: 0;
+
+    @supports (backdrop-filter: blur(1px)) {
+      background: transparent;
+
+      &::before {
+        position: absolute;
+        z-index: -1;
+        inset: 0;
+        background: color-mix(in srgb, var(--color-background) 88%, transparent);
+        backdrop-filter: blur(ui.rem(12));
+        content: "";
+      }
+    }
+  }
+
+  [data-part="bar"] {
+    display: flex;
+    gap: var(--space-3);
+    align-items: center;
+    justify-content: space-between;
+    padding-block: ui.rem(10);
+
+    @include ui.breakpoint(medium) {
+      gap: ui.rem(32);
+      padding-block: ui.rem(14);
+
+      // Длинное имя школы не выдавливает разделы
+      > :first-child {
+        max-inline-size: 33%;
+      }
+    }
+  }
+}
+
+// Логотип-картинка или имя текстом (текстовый логотип с росчерком — LogoText). Высота картинки —
+// один токен --learn-logo-height: макет — 154 px шириной при шрифте 24 px, в меню телефона и
+// подвале (data-size="small") — 32 px
+@mixin learn-brand {
+  --learn-logo-height: 2.22rem;
+
+  display: inline-flex;
+  min-inline-size: 0;
+  min-block-size: var(--size-control);
+  gap: var(--space-2);
+  align-items: center;
+  color: inherit;
+  font-family: var(--font-heading);
+  font-size: var(--font-size-title);
+  font-weight: var(--font-heading-weight);
+  letter-spacing: -0.01em;
+  line-height: 1.15;
+  text-decoration: none;
+
+  &[data-size="small"] {
+    --learn-logo-height: 2rem;
+  }
+
+  img {
+    flex: none;
+    max-inline-size: ui.rem(72);
+    block-size: ui.rem(36);
+    object-fit: contain;
+  }
+
+  img[data-image-only] {
+    inline-size: auto;
+    max-inline-size: min(15rem, 55vw);
+    block-size: var(--learn-logo-height);
+  }
+
+  [data-part="name"] {
+    display: -webkit-box;
+    overflow: hidden;
+    white-space: pre-line;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+  }
+}
+
+// Разделы — как на макете: 15 px, полужирные, серые, у текущего плашка с чертой снизу. Пункт —
+// ссылка этого вида, а не мастер-кнопка, перебитая снаружи
+@mixin learn-nav {
+  display: flex;
+  flex: 1;
+  flex-wrap: wrap;
+  gap: ui.rem(4);
+  align-items: center;
+
+  a {
+    display: inline-flex;
+    gap: var(--space-1);
+    align-items: center;
+    padding: ui.rem(8) ui.rem(14);
+    border-radius: var(--radius-control);
+    color: var(--color-text-muted);
+    font-size: ui.rem(15);
+    font-weight: var(--font-weight-semibold);
+    line-height: 1.55;
+    text-decoration: none;
+    transition: background-color var(--duration-fast) ease;
+  }
+
+  a:hover {
+    background: var(--button-secondary-hover, var(--color-control-hover));
+  }
+
+  a:focus-visible {
+    @include ui.focus-ring;
+  }
+
+  // Текущий раздел — не только цветом: черта снизу и жирный вес
+  [aria-current] {
+    background: color-mix(in srgb, var(--color-text) 8%, var(--color-background));
+    box-shadow: inset 0 ui.rem(-2) 0 var(--color-primary);
+    color: var(--color-text);
+    font-weight: var(--font-weight-bold);
+  }
+}
+
+// Подвал — цвет решает тема (--learn-footer-fill: акцент или цвет текста). Две строки: логотип
+// с адресом и контакты, под чертой — © и ссылки
+@mixin learn-footer {
+  --color-action: var(--learn-footer-ink);
+  --color-focus-ring: var(--learn-footer-ink);
+  --logo-inverse-ink: var(--learn-footer-ink);
+
+  color: var(--learn-footer-ink);
+  background: var(--learn-footer-fill);
+  font-size: var(--font-size-caption);
+
+  a {
+    color: inherit;
+  }
+
+  :focus-visible {
+    outline-color: var(--learn-footer-ink);
+  }
+
+  address {
+    margin-block-start: var(--space-1);
+    font-style: normal;
+  }
+
+  [data-part="main"],
+  [data-part="legal"] {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2) var(--space-5);
+    align-items: center;
+  }
+
+  [data-part="main"] {
+    justify-content: space-between;
+    padding-block: var(--space-6) var(--space-5);
+  }
+
+  [data-part="contacts"] {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+
+    a {
+      display: grid;
+      inline-size: var(--size-control);
+      block-size: var(--size-control);
+      place-items: center;
+      border: ui.rem(1) solid color-mix(in srgb, currentcolor 35%, transparent);
+      border-radius: var(--radius-control);
+      font-size: var(--font-size-caption);
+      font-weight: var(--font-weight-bold);
+      text-decoration: none;
+    }
+
+    a:hover {
+      background: color-mix(in srgb, currentcolor 12%, transparent);
+    }
+  }
+
+  [data-part="legal"] {
+    padding-block: var(--space-3) calc(var(--space-4) + env(safe-area-inset-bottom));
+    border-block-start: ui.rem(1) solid color-mix(in srgb, currentcolor 20%, transparent);
+
+    > span {
+      margin-inline-end: auto;
+    }
+
+    a {
+      display: inline-flex;
+      min-block-size: var(--size-control);
+      gap: var(--space-1);
+      align-items: center;
+    }
+  }
+
+  // «На сайт» на телефоне — в меню шапки
+  @include ui.breakpoint-down(medium) {
+    [data-part="site"] {
+      display: none;
+    }
+  }
+}

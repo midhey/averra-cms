@@ -1,6 +1,8 @@
 @use "../foundation" as ui;
 
-// Общая геометрия и варианты кнопок, используемых в кабинете и справочнике.
+// Общая геометрия, размеры, состояния и варианты кнопок кабинета (Button.module.scss) и
+// серверного справочника (learn-server.scss). Разметка справочника: размер — data-size,
+// во всю ширину — data-block, недоступность — disabled или aria-disabled="true".
 @mixin button-base {
   display: inline-flex;
   flex-shrink: 0;
@@ -13,7 +15,10 @@
   border-radius: var(--radius-control);
   font-family: inherit;
   font-size: var(--font-size-body);
-  font-weight: var(--font-weight-semibold);
+
+  // Вес подписи задаёт тема: кабинет — 800 по макетам (--button-font-weight), без темы — как
+  // у остального интерфейса. Здесь, а не в React-модуле: иначе кнопки справочника весили 600
+  font-weight: var(--button-font-weight, var(--font-weight-semibold));
   line-height: var(--line-height-tight);
   text-decoration: none;
   white-space: nowrap;
@@ -64,4 +69,52 @@
   &:active:not(:disabled, [aria-disabled="true"]) {
     background: var(--color-control-active);
   }
+}
+
+// Размеры мастера. Высота, поля и кегль меняются только здесь: странице перебивать их снаружи
+// нельзя (components.test.ts), не хватает размера — новый вариант миксина и пропса
+@mixin button-size($size) {
+  @if $size == small {
+    min-height: var(--size-control-small);
+    padding-inline: ui.rem(12);
+    font-size: var(--font-size-caption);
+    font-weight: var(--font-weight-medium);
+  } @else if $size == compact {
+    // Строка списка (озвучка слова): 28 px, чтобы строка оставалась строкой. На сенсорном экране —
+    // полная цель 44 px: двенадцать кнопок подряд с шагом 30 px палец путает
+    min-height: ui.rem(28);
+    padding-inline: ui.rem(10);
+    font-size: var(--font-size-caption);
+
+    @media (pointer: coarse) {
+      min-height: var(--size-control);
+    }
+  } @else if $size == large {
+    min-height: var(--size-control-large);
+    padding-inline: ui.rem(24);
+    font-size: var(--font-size-lead);
+  } @else if $size == xl {
+    min-height: ui.rem(54);
+    padding-inline: ui.rem(24);
+    font-size: ui.rem(17);
+    font-weight: var(--font-weight-action);
+  } @else {
+    @error "Неизвестный размер кнопки: #{$size}";
+  }
+}
+
+// Во всю ширину: длинная подпись переносится по центру, а не уходит за край карточки
+@mixin button-block {
+  width: 100%;
+  white-space: normal;
+  text-align: center;
+}
+
+// Недоступная: плоская заливка и курсор. Состояние видно не только цветом — меняется и курсор,
+// а у выполняемого действия (aria-busy) вместо бледности спиннер, поэтому его не трогаем
+@mixin button-disabled {
+  color: var(--color-disabled-text);
+  cursor: not-allowed;
+  background: var(--color-disabled-surface);
+  border-color: var(--color-disabled-border);
 }

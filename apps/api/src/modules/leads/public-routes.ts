@@ -20,6 +20,7 @@ import { z } from 'zod'
 import type { Auth } from '../../auth/auth'
 import type { Db } from '../../db/client'
 import { errorForLog } from '../../log-error'
+import { dailyMailLimits } from '../../mail/daily-limits'
 import { type NotificationDeps, notifyDepsOf } from '../../notifications/deps'
 import { createRateLimiter } from '../../rate-limit'
 import type { MailDeps } from '../mail/routes'
@@ -51,6 +52,7 @@ export type LeadLimits = {
 
 /** Окно дневного предела объёма */
 const LEAD_VOLUME_WINDOW_MS = 24 * 60 * 60 * 1000
+const HOUR_MS = 60 * 60 * 1000
 
 /**
  * С одного IP — 5 заявок за 10 минут, на сайт — 100 за час и не больше 10 МБ данных крупных
@@ -169,6 +171,9 @@ export function formsRoutes({
   const byIp = createRateLimiter(limits.perIp)
   const bySite = createRateLimiter(limits.perSite)
   const repo = leadsRepo(db)
+  // Журнал о потолке подтверждений — не чаще раза в час на сайт: при рассылке строка на каждую
+  // заявку забила бы журнал
+  const confirmationsLoggedAt = new Map<string, number>()
 
   /**
    * JSON — для формы в окне сайта: её скрипт шлёт заявку fetch-запросом и показывает итог в окне.
@@ -369,7 +374,7 @@ export function formsRoutes({
       if (!siteLimit.allowed) return tooMany(c, siteLimit.retryAfterMs)
 
       try {
-        await acceptLead(db, {
+        const accepted = await acceptLead(db, {
           form: published,
           values: parsed.data,
           // Ключ отправки ставит скрипт сайта; неверное значение — как его отсутствие
@@ -384,6 +389,17 @@ export function formsRoutes({
           notifications: notifyDepsOf(mail, notifications),
           adminUrl,
         })
+        if (accepted.confirmationLimited) {
+          const now = Date.now()
+          if (now - (confirmationsLoggedAt.get(siteId) ?? Number.NEGATIVE_INFINITY) >= HOUR_MS) {
+            confirmationsLoggedAt.set(siteId, now)
+            log(
+              `Форма ${siteId}/${slug}/${blockId}: исчерпан суточный предел подтверждений посетителям ` +
+                `(${dailyMailLimits.leadConfirmations.max} писем), заявки сохраняются без письма посетителю. ` +
+                'Похоже на рассылку на чужие адреса через форму',
+            )
+          }
+        }
       } catch (error) {
         // Транзакция откатилась: нет ни заявки, ни писем. Посетитель должен узнать, что заявка
         // не ушла, — страницей, а не JSON общего обработчика ошибок

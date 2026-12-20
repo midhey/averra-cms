@@ -1,0 +1,11 @@
+@use "@averra/ui" as ui;
+
+// Живая область есть всегда, даже пустая: спрятанную (display: none) диктор может не услышать
+.status {
+  font-size: var(--font-size-caption);
+  color: var(--color-success-text);
+}
+
+.failed {
+  color: var(--color-warning-text);
+}

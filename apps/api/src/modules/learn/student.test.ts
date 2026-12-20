@@ -15,6 +15,7 @@ import {
   learnAccess,
   learnAttempts,
   learnInvitations,
+  learnLessons,
   learnModuleAccess,
   learnSessions,
   learnStats,
@@ -32,13 +33,30 @@ import { createTestApiForTest, sendQueue, type TestApi, testOrigins } from '../.
 import { INVITES_PER_ADDRESS, INVITES_PER_INVITER } from '../invitations/routes'
 import { sitesRepo } from '../sites/repo'
 import { importLearnCourses } from './import'
+
+/** Ответ /me/state в проверках: снимок ученика, поля — как их читают тесты */
+type StudentStateBody = {
+  snapshot: {
+    state: {
+      courses: Record<string, { lessons: Record<string, unknown> }>
+      vocab: Record<string, unknown>
+    }
+  }
+}
+
 import {
+  learnAttemptLimits,
   learnProgressRepo,
   learnStatsLimits,
   learnSyncReceipts,
   learnVocabLimits,
 } from './progress-repo'
-import { learnRequestCodeLimits, learnVerifyCodeLimits } from './student-routes'
+import {
+  learnExportLimit,
+  learnRequestCodeLimits,
+  learnStateLimit,
+  learnVerifyCodeLimits,
+} from './student-routes'
 
 const root = '/api/learn/app'
 const course = LearnCourse.parse({
@@ -417,6 +435,58 @@ describe('Вход и данные ученика', () => {
     expect(logged.filter((line) => line.includes('суточный предел кодов входа'))).toHaveLength(1)
   })
 
+  it('коды входа: запас суточного предела — ученикам и приглашённым, владельцам письмо на 80 %', async () => {
+    await api.close()
+    const logged: string[] = []
+    api = await createTestApiForTest({ learnEnabled: true, mail, log: (line) => logged.push(line) })
+    const owner = await api.loginAs('owner')
+    const warnings = async () =>
+      (
+        await api.db
+          .select({ recipient: mailOutbox.recipient })
+          .from(mailOutbox)
+          .where(eq(mailOutbox.template, 'notification'))
+      ).map((row) => row.recipient)
+
+    // Новые адреса выбрали свою часть предела: чужому адресу кода нет
+    await fillOutbox('learn-login', dailyMailLimits.loginCodesNewAddresses.max)
+    const stranger = await request('/auth/request', 'POST', { email: 'stranger@example.test' })
+    expect(stranger.status).toBe(429)
+    expect(logged.some((line) => line.includes('на новые адреса'))).toBe(true)
+
+    // Приглашённый и ученик сайта получают код из запаса
+    await api.db
+      .insert(learnInvitations)
+      .values({ siteId: api.demoSiteId, email: 'invited@example.test', name: 'Приглашённый' })
+    expect((await request('/auth/request', 'POST', { email: 'invited@example.test' })).status).toBe(
+      200,
+    )
+    expect(await warnings()).toEqual([])
+
+    // Дошли до 80 % предела — владельцам одно письмо, а не на каждый следующий код
+    const warnAt = dailyMailLimits.loginCodes.max * 0.8
+    await fillOutbox('learn-login', warnAt - dailyMailLimits.loginCodesNewAddresses.max - 1)
+    expect((await request('/auth/request', 'POST', { email: 'invited@example.test' })).status).toBe(
+      200,
+    )
+    expect(await warnings()).toEqual([owner.user.email])
+    expect(logged.some((line) => line.includes('владельцам ушло предупреждение'))).toBe(true)
+    await request('/auth/request', 'POST', { email: 'invited@example.test' })
+    expect(await warnings()).toEqual([owner.user.email])
+
+    // Весь предел выбран — отказ и ученикам (другой приглашённый: у первого кончился лимит
+    // запросов на адрес в памяти)
+    await api.db
+      .insert(learnInvitations)
+      .values({ siteId: api.demoSiteId, email: 'second@example.test', name: 'Второй' })
+    await fillOutbox('learn-login', dailyMailLimits.loginCodes.max)
+    const full = await request('/auth/request', 'POST', { email: 'second@example.test' })
+    expect(full.status).toBe(429)
+    expect(await full.json()).toMatchObject({
+      error: { message: expect.stringContaining('временно недоступен') },
+    })
+  })
+
   it('приглашения учеников: лимит на адрес и общий с участниками суточный предел', async () => {
     const owner = await api.loginAs('owner')
     const invite = (address: string) =>
@@ -544,32 +614,40 @@ describe('Вход и данные ученика', () => {
     await send(first)
     await send(first)
     const second = await login()
-    await send(
+    // Закрытый урок 'second' без выдачи сервер пропускает и говорит об этом кабинету
+    const partial = await request(
+      '/me/sync',
+      'POST',
       {
-        id: crypto.randomUUID(),
-        lessons: [
-          { course: 'english', lesson: 'first', score: 0.4, completedAt: '2026-01-06' },
-          { course: 'english', lesson: 'second', score: 1, completedAt: '2026-01-06' },
-        ],
-        vocab: [{ key: 'word', updatedAt: '2026-01-01T12:00:00.000Z', card: null }],
-        stats: { xp: 10, activity: [['2026-01-06', 10]] },
-        attempts: [
-          {
-            id: crypto.randomUUID(),
-            course: 'english',
-            lesson: 'first',
-            exercise: 'question',
-            answeredAt: new Date().toISOString(),
-            answer: 'Ответ',
-            correct: true,
-          },
-        ],
+        studentId: id,
+        batch: {
+          id: crypto.randomUUID(),
+          lessons: [
+            { course: 'english', lesson: 'first', score: 0.4, completedAt: '2026-01-06' },
+            { course: 'english', lesson: 'second', score: 1, completedAt: '2026-01-06' },
+          ],
+          vocab: [{ key: 'word', updatedAt: '2026-01-01T12:00:00.000Z', card: null }],
+          stats: { xp: 10, activity: [['2026-01-06', 10]] },
+          attempts: [
+            {
+              id: crypto.randomUUID(),
+              course: 'english',
+              lesson: 'first',
+              exercise: 'question',
+              answeredAt: new Date().toISOString(),
+              answer: 'Ответ',
+              correct: true,
+            },
+          ],
+        },
       },
       second.cookie,
     )
+    expect(partial.status).toBe(200)
+    expect(await partial.json()).toEqual({ ok: true, skipped: 1 })
     const response = await request('/me/state', 'GET', undefined, second.cookie)
     const tag = response.headers.get('etag')
-    const state = await response.json()
+    const state = (await response.json()) as StudentStateBody
     // Кабинет перепроверяет состояние меткой: без изменений — 304 без тела
     const revalidate = (session: string) =>
       api.app.request(`${root}/me/state`, {
@@ -585,11 +663,12 @@ describe('Вход и данные ученика', () => {
           xp: 22,
           dailyGoal: 45,
           streak: { current: 2, best: 2 },
-          courses: { english: { lessons: { first: { score: 0.8 }, second: { score: 1 } } } },
+          courses: { english: { lessons: { first: { score: 0.8 } } } },
           vocab: { word: { interval: 6 } },
         },
       },
     })
+    expect(state.snapshot.state.courses.english?.lessons.second).toBeUndefined()
     const exported = await (await request('/me/export', 'GET', undefined, cookie)).json()
     expect(exported).toMatchObject({
       attempts: [{ answer: 'Ответ', course: 'english', lesson: 'first' }],
@@ -614,7 +693,12 @@ describe('Вход и данные ученика', () => {
   it('ограничивает словарь, статистику и отметки пакетов ученика, не отклоняя пакет', async () => {
     await importLearnCourses(api.db, api.demoSiteId, [course])
     const { id } = await login()
-    const repo = learnProgressRepo(api.db, 180, { cards: 2, key: 10, card: 400 })
+    const repo = learnProgressRepo(api.db, 180, {
+      cards: 2,
+      key: 10,
+      card: 400,
+      bytes: learnVocabLimits.bytes,
+    })
     const card = (word: string, example?: string) => ({
       word,
       translation: 'перевод',
@@ -657,7 +741,7 @@ describe('Вход и данные ученика', () => {
         ],
         stats: { xp: 5 },
       }),
-    ).toBe(true)
+    ).toEqual({ skipped: 3 })
     expect([...(await words()).keys()].sort()).toEqual(['one', 'two'])
 
     // Словарь полон: прежний ключ обновляется и удаляется, новый — нет
@@ -665,8 +749,8 @@ describe('Вход и данные ученика', () => {
       await sync({
         vocab: [change('one', later, 'Обновлено'), { key: 'two', updatedAt: later, card: null }],
       }),
-    ).toBe(true)
-    expect(await sync({ vocab: [change('four', later)] })).toBe(true)
+    ).toEqual({ skipped: 0 })
+    expect(await sync({ vocab: [change('four', later)] })).toEqual({ skipped: 1 })
     const stored = await words()
     expect([...stored.keys()].sort()).toEqual(['one', 'two'])
     expect(stored.get('one')).toMatchObject({ example: 'Обновлено' })
@@ -680,17 +764,19 @@ describe('Вход и данные ученика', () => {
           change('one', '2026-01-06T13:00:00.000Z', 'Откат'),
         ],
       }),
-    ).toBe(true)
+    ).toEqual({ skipped: 1 })
     expect((await words()).get('one')).toMatchObject({ example: 'Обновлено' })
 
     // Достижения сверх предела не копятся, прежние остаются
-    expect(await sync({ stats: { achievements: [['first-lesson', '2026-01-05']] } })).toBe(true)
+    expect(await sync({ stats: { achievements: [['first-lesson', '2026-01-05']] } })).toEqual({
+      skipped: 0,
+    })
     for (let part = 0; part < 11; part++) {
       const achievements = Array.from(
         { length: 50 },
         (_, index) => [`junk-${part}-${index}`, '2026-01-06'] as [string, string],
       )
-      expect(await sync({ stats: { achievements } })).toBe(true)
+      expect(await sync({ stats: { achievements } })).toEqual({ skipped: 0 })
     }
     const [stats] = await api.db.select().from(learnStats).where(eq(learnStats.studentId, id))
     expect(Object.keys(stats?.stats.achievements ?? {})).toHaveLength(learnStatsLimits.achievements)
@@ -717,7 +803,11 @@ describe('Вход и данные ученика', () => {
   it('обрезает длинные ответы и ограничивает попытки ученика за сутки, не отклоняя пакет', async () => {
     await importLearnCourses(api.db, api.demoSiteId, [course])
     const { id } = await login()
-    const repo = learnProgressRepo(api.db, 180, learnVocabLimits, { answer: 20, perDay: 3 })
+    const repo = learnProgressRepo(api.db, 180, learnVocabLimits, {
+      answer: 20,
+      perDay: 3,
+      total: learnAttemptLimits.total,
+    })
     const now = new Date('2026-03-10T12:00:00.000Z')
     const attempt = (answeredAt: string, answer: string | number[] = 'Ответ') => ({
       id: crypto.randomUUID(),
@@ -746,9 +836,9 @@ describe('Вход и данные ученика', () => {
         attempt(today),
         attempt(yesterday),
       ]),
-    ).toBe(true)
+    ).toEqual({ skipped: 1 })
     // День уже полон: попытка за него пропущена, за другой день — сохранена, пакет принят
-    expect(await sync([attempt(today), attempt(yesterday, [1, 2])])).toBe(true)
+    expect(await sync([attempt(today), attempt(yesterday, [1, 2])])).toEqual({ skipped: 1 })
     const rows = await api.db.select().from(learnAttempts).where(eq(learnAttempts.studentId, id))
     const on = (day: string) =>
       rows.filter(({ answeredAt }) => answeredAt.toISOString().startsWith(day))
@@ -758,6 +848,241 @@ describe('Вход и данные ученика', () => {
     expect(rows.map(({ answer }) => answer)).toEqual(
       expect.arrayContaining(['я'.repeat(20), 'a'.repeat(19), 'Ответ', [1, 2]]),
     )
+  })
+
+  it('ограничивает словарь ученика по байтам и попытки — общим потолком', async () => {
+    await importLearnCourses(api.db, api.demoSiteId, [course])
+    const { id } = await login()
+    const budget = 1_000
+    const repo = learnProgressRepo(
+      api.db,
+      180,
+      { ...learnVocabLimits, bytes: budget },
+      { ...learnAttemptLimits, total: 5 },
+    )
+    const now = new Date('2026-03-10T12:00:00.000Z')
+    const card = (word: string, example: string) => ({
+      key: word,
+      updatedAt: '2026-03-01T12:00:00.000Z',
+      card: {
+        word,
+        translation: 'перевод',
+        example,
+        ef: 2.5,
+        interval: 1,
+        reps: 1,
+        lapses: 0,
+        due: '2026-03-02',
+        addedAt: '2026-03-01',
+      },
+    })
+    const sync = (batch: Omit<LearnSyncBatch, 'id'>) =>
+      repo.sync(
+        api.demoSiteId,
+        id,
+        LearnSyncBatch.parse({ id: crypto.randomUUID(), ...batch }),
+        now,
+      )
+    const vocabBytes = async () => {
+      const [row] = await api.db
+        .select({
+          count: sql<number>`count(*)`.mapWith(Number),
+          bytes:
+            sql<number>`coalesce(sum(octet_length(key) + octet_length(card::text)), 0)`.mapWith(
+              Number,
+            ),
+        })
+        .from(learnVocab)
+        .where(eq(learnVocab.studentId, id))
+      return row ?? { count: 0, bytes: 0 }
+    }
+
+    // Двадцать карточек по ~250 байт в бюджет 1000 байт не влезают: часть пропущена, пакет принят
+    const words = Array.from({ length: 20 }, (_, index) => card(`w${index}`, 'x'.repeat(100)))
+    const first = await sync({ vocab: words })
+    const stored = await vocabBytes()
+    expect(stored.count).toBeGreaterThan(0)
+    expect(stored.count).toBeLessThan(20)
+    expect(stored.bytes).toBeLessThanOrEqual(budget + stored.count * 30)
+    expect(first).toEqual({ skipped: 20 - stored.count })
+    // Рост существующей карточки сверх бюджета пропущен, уменьшение принимается всегда
+    expect(
+      await sync({ vocab: [{ ...card('w0', 'y'.repeat(2_000)), updatedAt: now.toISOString() }] }),
+    ).toEqual({ skipped: 1 })
+    expect(
+      await sync({ vocab: [{ ...card('w0', 'коротко'), updatedAt: now.toISOString() }] }),
+    ).toEqual({ skipped: 0 })
+
+    // Сверх общего потолка попыток удаляются самые старые, новые ответы сохраняются
+    const attempt = (answeredAt: string) => ({
+      id: crypto.randomUUID(),
+      course: 'english',
+      lesson: 'first',
+      exercise: 'question',
+      answeredAt,
+      answer: 'Ответ',
+      correct: true,
+    })
+    const early = ['01', '02', '03', '04'].map((day) => attempt(`2026-03-${day}T08:00:00.000Z`))
+    expect(await sync({ attempts: early })).toEqual({ skipped: 0 })
+    const late = ['07', '08', '09'].map((day) => attempt(`2026-03-${day}T08:00:00.000Z`))
+    expect(await sync({ attempts: late })).toEqual({ skipped: 0 })
+    const rows = await api.db.select().from(learnAttempts).where(eq(learnAttempts.studentId, id))
+    expect(rows.map(({ id: attemptId }) => attemptId).sort()).toEqual(
+      [...early.slice(2), ...late].map(({ id: attemptId }) => attemptId).sort(),
+    )
+  })
+
+  it('чистит NUL и одиночные суррогаты в пакете вместо ошибки 500', async () => {
+    await importLearnCourses(api.db, api.demoSiteId, [course])
+    const { id, cookie } = await login()
+    const card = (word: string) => ({
+      word,
+      translation: 'перевод',
+      ef: 2.5,
+      interval: 1,
+      reps: 1,
+      lapses: 0,
+      due: '2026-01-06',
+      addedAt: '2026-01-05',
+    })
+    const updatedAt = '2026-01-05T12:00:00.000Z'
+    const batch = {
+      id: crypto.randomUUID(),
+      vocab: [
+        { key: 'k\u0000', updatedAt, card: card('a\u0000b') },
+        // Слово из одного NUL после чистки пустое: карточку кабинет не разобрал бы — пропуск
+        { key: 'empty', updatedAt, card: card('\u0000') },
+      ],
+      stats: { name: { value: 'Ан\u0000на', updatedAt } },
+      attempts: [
+        {
+          id: crypto.randomUUID(),
+          course: 'english',
+          lesson: 'first',
+          exercise: 'question',
+          answeredAt: new Date().toISOString(),
+          answer: 'ok\uD83D',
+          correct: false,
+        },
+      ],
+    }
+    const response = await request('/me/sync', 'POST', { studentId: id, batch }, cookie)
+    expect(response.status).toBe(200)
+    expect(await response.json()).toEqual({ ok: true, skipped: 1 })
+    const state = (await (
+      await request('/me/state', 'GET', undefined, cookie)
+    ).json()) as StudentStateBody
+    expect(state).toMatchObject({
+      profile: { name: 'Анна' },
+      snapshot: { state: { vocab: { k: { word: 'ab' } } } },
+    })
+    expect(state.snapshot.state.vocab.empty).toBeUndefined()
+    expect(await api.db.select({ answer: learnAttempts.answer }).from(learnAttempts)).toEqual([
+      { answer: 'ok\uFFFD' },
+    ])
+  })
+
+  it('засчитывает закрытый урок, только если выдача была на момент ответа', async () => {
+    await importLearnCourses(api.db, api.demoSiteId, [course])
+    const { id } = await login()
+    const repo = learnProgressRepo(api.db, 180)
+    const now = new Date('2026-03-10T12:00:00.000Z')
+    const [locked] = await api.db
+      .select({ id: learnLessons.id, courseId: learnLessons.courseId })
+      .from(learnLessons)
+      .where(eq(learnLessons.key, 'second'))
+    if (!locked) throw new Error('Нет урока second')
+    const attempt = (answeredAt: string) => ({
+      id: crypto.randomUUID(),
+      course: 'english',
+      lesson: 'second',
+      exercise: 'question',
+      answeredAt,
+      answer: 'Ответ',
+      correct: true,
+    })
+    const sync = (batch: Omit<LearnSyncBatch, 'id'>) =>
+      repo.sync(
+        api.demoSiteId,
+        id,
+        LearnSyncBatch.parse({ id: crypto.randomUUID(), ...batch }),
+        now,
+      )
+    const lesson = { course: 'english', lesson: 'second', score: 1, completedAt: '2026-02-15' }
+    // Без выдачи — пропуск, без ошибки
+    expect(
+      await sync({ lessons: [lesson], attempts: [attempt('2026-02-15T10:00:00.000Z')] }),
+    ).toEqual({ skipped: 2 })
+    // Выдача на урок, уже истёкшая: ответ из офлайн-очереди в её сроке засчитан, до и после — нет
+    await api.db.insert(learnAccess).values({
+      studentId: id,
+      courseId: locked.courseId,
+      lessonId: locked.id,
+      grantedAt: new Date('2026-02-01T10:00:00.000Z'),
+      expiresAt: new Date('2026-03-01T00:00:00.000Z'),
+    })
+    expect(
+      await sync({
+        lessons: [lesson],
+        attempts: [
+          attempt('2026-01-20T10:00:00.000Z'),
+          attempt('2026-02-20T10:00:00.000Z'),
+          attempt('2026-03-05T10:00:00.000Z'),
+        ],
+      }),
+    ).toEqual({ skipped: 2 })
+    const exported = await repo.export(api.demoSiteId, id, now)
+    expect(exported?.state.courses.english?.lessons.second).toEqual({
+      score: 1,
+      completedAt: '2026-02-15',
+    })
+    expect(exported?.attempts).toHaveLength(1)
+  })
+
+  it('перенос прогресса засчитывает закрытый урок, если доступ есть сейчас', async () => {
+    await importLearnCourses(api.db, api.demoSiteId, [course])
+    const { id } = await login()
+    const repo = learnProgressRepo(api.db, 180)
+    const now = new Date('2026-03-10T12:00:00.000Z')
+    const [locked] = await api.db
+      .select({ id: learnLessons.id, courseId: learnLessons.courseId })
+      .from(learnLessons)
+      .where(eq(learnLessons.key, 'second'))
+    if (!locked) throw new Error('Нет урока second')
+    // Курс купили сегодня, а урок пройден в EnglishBook ещё в январе
+    await api.db.insert(learnAccess).values({
+      studentId: id,
+      courseId: locked.courseId,
+      grantedAt: new Date('2026-03-10T09:00:00.000Z'),
+    })
+    const lesson = { course: 'english', lesson: 'second', score: 1, completedAt: '2026-01-15' }
+    const batch = (imported: boolean) =>
+      LearnSyncBatch.parse({
+        id: crypto.randomUUID(),
+        lessons: [lesson],
+        ...(imported ? { imported: true } : {}),
+      })
+    // Обычный пакет с той же датой — выдачи на день урока не было
+    expect(await repo.sync(api.demoSiteId, id, batch(false), now)).toEqual({ skipped: 1 })
+    // Перенос — доступ сверяется на сейчас
+    expect(await repo.sync(api.demoSiteId, id, batch(true), now)).toEqual({ skipped: 0 })
+    const exported = await repo.export(api.demoSiteId, id, now)
+    expect(exported?.state.courses.english?.lessons.second?.completedAt).toBe('2026-01-15')
+  })
+
+  it('ограничивает чтение снимка и выгрузку по ученику', async () => {
+    const { cookie } = await login()
+    for (let index = 0; index < learnStateLimit.max; index++)
+      expect((await request('/me/state', 'GET', undefined, cookie)).status).toBe(200)
+    const state = await request('/me/state', 'GET', undefined, cookie)
+    expect(state.status).toBe(429)
+    expect(Number(state.headers.get('retry-after'))).toBeGreaterThan(0)
+    for (let index = 0; index < learnExportLimit.max; index++)
+      expect((await request('/me/export', 'GET', undefined, cookie)).status).toBe(200)
+    const exported = await request('/me/export', 'GET', undefined, cookie)
+    expect(exported.status).toBe(429)
+    expect(Number(exported.headers.get('retry-after'))).toBeGreaterThan(0)
   })
 
   it('приглашения учеников — под лимитом на ящик и на того, кто приглашает', async () => {

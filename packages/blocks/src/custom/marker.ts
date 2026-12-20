@@ -43,6 +43,8 @@ const RESERVED_DATA = [
   'hero-cover',
   'row-button',
   'menu-row',
+  // Форма кнопок сайта из настроек шапки: её читают общие стили кнопки (blocks/src/ui/Button)
+  'button-shape',
   // Окна сайта и метки скрипта поведений. Сами поведения (data-av-window, data-av-reveal…) — нет:
   // их шаблон ставит законно (BEHAVIOR_ATTRIBUTES)
   'site-window',

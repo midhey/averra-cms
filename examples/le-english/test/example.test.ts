@@ -647,6 +647,8 @@ describe('скрипт переноса на настоящем API', { timeout:
     })
     await client.put(`${base}/pages/zapis`, { title: zapis.title, content: { blocks: unlinked } })
     await client.post(`${base}/pages/zapis/publish`, {})
+    // Страницу, на которую ведут редиректы, удалить нельзя: сначала убираем редиректы на документы
+    await client.patch(`${base}/settings`, { redirects: [] })
     for (const slug of ['privacy', 'consent']) await client.delete(`${base}/pages/${slug}`)
     await client.patch(`${base}/settings`, { cookies: { policyPage: '' } })
     const clean = await run()
