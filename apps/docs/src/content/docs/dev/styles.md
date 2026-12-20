@@ -188,6 +188,11 @@ sidebar:
   - `var(--palette-*)` и примитивы `--radius-small|medium|round`, `--shadow-small|surface`,
     `--type-N` — тоже только там;
   - в админке — сырой `px` только у толщины линий и медиазапросы по ширине только миксинами;
+  - в `.module.scss` админки (кроме самих мастеров в `apps/admin/src/ui`) в селекторе нет тегов
+    `a`, `button`, `input`, `select`, `textarea` (`selector-disallowed-list`): правило по тегу
+    перебивает мастер. Вид — пропсом мастера, место в сетке — классом на обёртке или на элементе;
+    если тег всё же нужен (`justify-self` кнопки в сетке, база голого поля под `:where`, кольцо
+    фокуса), — строка исключения с причиной над правилом;
   - законное исключение (запасной цвет, префикс для старого Safari) — строкой
     `stylelint-disable-next-line <правило> -- причина`;
 - граница токенов — `packages/ui/src/check-tokens.test.ts`, по всем стилям без исключений;
@@ -276,7 +281,8 @@ sidebar:
 
 Размер выбирают пропсом (`size`, `shape`, `padding`), в том числе на телефоне: если макет телефона
 просит другой размер, страница выбирает его через `useMediaQuery(PHONE_SCREEN)`, а не правилом
-поверх мастера. Тест `packages/ui/src/components.test.ts` обходит все `.module.scss` кабинета и
+поверх мастера. stylelint запрещает теги мастеров в селекторах модулей админки (см. «Проверки»),
+а тест `packages/ui/src/components.test.ts` дополнительно обходит все `.module.scss` кабинета и
 падает, если правило на `> a`, `> button` или `button` задаёт высоту, поля, кегль или вес.
 
 Сообщения и ошибки кабинета — `InlineAlert` (с `action`: «Повторить загрузку», «Объединить
@@ -286,13 +292,13 @@ sidebar:
 
 | Компонент | Пропсы | Разметка (контракт миксина, общий с серверным HTML) |
 |---|---|---|
-| `Button`, `buttonClassName` | `variant`: `primary`, `secondary` (обводка), `quiet`, `inverse` (светлая на тёмной подложке), `outline` (прозрачная рядом с `inverse`), `highlight`, `danger`; `size`: `compact` (28 px, на сенсорном экране 44 — строка списка слов), `small` (36 px), `medium` (44 px), `large` (52 px), `xl` (54 px, 17 px, первый экран кабинета); `block` (во всю ширину), `loading`, `icon`. Высоту, поля, кегль и вес страница снаружи не меняет — только место в сетке. Миксины `button-base`, `button-size`, `button-block`, `button-disabled` | `a.ref-button[data-variant][data-size=small\|large][data-block][aria-disabled]` |
+| `Button`, `buttonClassName` | `variant`: `primary`, `secondary` (обводка), `quiet`, `inverse` (светлая на тёмной подложке), `outline` (прозрачная рядом с `inverse`), `highlight`, `brand` (вторичная с рамкой цвета темы), `danger`; `size`: `compact` (28 px, на сенсорном экране 44 — строка списка слов), `small` (36 px), `medium` (44 px), `large` (52 px), `xl` (54 px, 17 px, первый экран кабинета); `block` (во всю ширину), `wrap` (подпись переносится, кнопка не шире колонки), `align`: `center`, `start` (пункты меню), `loading`, `icon`. Высоту, поля, кегль и вес страница снаружи не меняет — только место в сетке. Миксины `button-base`, `button-size`, `button-block`, `button-disabled` | `a.ref-button[data-variant][data-size=small\|large][data-block][aria-disabled]` |
 | `IconButton`, `iconButtonClassName` | `label` (обязателен), `icon`, `variant`: `quiet`, `secondary`, `primary` («Слушать» в тесте уровня); `size` (как у `Button`, `compact` — озвучка в «Словах урока»), `shape`: `square`, `round` (круг), `badge`. Радиус и ширину кнопки страница не задаёт | — |
 | `TextLink`, `textLinkClassName` | `variant`: `plain` (цвет текста, тонкая линия), `action` (жирная, линия `--color-link-line`); `size`: без него — кегль текста вокруг, `body`, `caption` («Справочник курса», «Все курсы →» на телефоне). Ссылка на страницу — `TextLink`, своих классов ссылки-действия у страниц нет | `class="text-link"` |
 | `TextLinkButton` | действие без перехода в виде ссылки («Изменить почту», «Пройти урок ещё раз»): `variant` и `size` как у `TextLink`, `danger` | — |
 | `ProgressBar` | `value`, `max`, `tone`: `primary`, `action`, `level`, `inverse`; `size`: `medium`, `thin`; подпись — `aria-label`. Миксин `progress` — и у полосы чтения справочника | `progress` |
 | `ChoiceOption` | вариант ответа (радио-карточка): `appearance`: `pill` (урок), `card` (тест уровня: 58 px, буква в кружке, радио скрыто, в контрастном режиме видно); `result`: `correct`, `incorrect` (пунктир и зачёркнутый текст). Миксин `choice-option` — и у «Проверьте себя» справочника | `label[data-appearance][data-result] > input[type=radio] + span[data-part=option-key]? + span[data-part=option-text] + span[data-part=option-result]?` (справочник: `.question-options label`) |
-| `Field` (`TextInput`, `TextArea`, `Select`) | вид поля — миксин `field`: тот же у поиска и выбора курса справочника и у полей ответа плеера в кабинете | `input`, `textarea`, `select`, `span[data-part=trigger]` (справочник: `.catalog-controls`) |
+| `Field` (`TextInput`, `TextArea`, `Select`, `FloatingInput`) | `TextInput`: `size`: `medium`, `large` (50 px, поиск каталога), `title` (кегль и вес заголовка), `mono`, `icon`, `prefix`; `FloatingInput`: `code` (код из письма). Вид поля — миксин `field`: тот же у поиска и выбора курса справочника и у полей ответа плеера в кабинете | `input`, `textarea`, `select`, `span[data-part=trigger]` (справочник: `.catalog-controls`) |
 | `Breadcrumbs` | `items: { label, link? }[]` (ссылка — render-функция с `title` и `children`), `label`, `current` | `nav.crumbs > ol > li > a/span[aria-current]` |
 | `Disclosure` | `summary`, `variant`: `quiet`, `card`, `add` (карточка пунктиром, «+ своё слово»), `action` (подчёркнутая ссылка, «Изменить цель»), `divider` (раздел под чертой, «Мои данные…»), `toc`; `open`, `onToggle`. В админке и кабинете сырой `<details>` не пишут | `details.disclosure[data-variant] > summary + div` |
 | `FilterChips` | `label`, `options: { value, label, count? }[]`, `value`, `onChange`. Вид пилюли — общий миксин `chip-pill` с `SegmentedControl appearance="chips"`: компоненты два (кнопки с `aria-pressed` и радиокнопки), пилюля одна | — |

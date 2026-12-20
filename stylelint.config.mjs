@@ -27,6 +27,22 @@ const rawTokens = [
   '/var\\(\\s*--(radius-(small|medium|round)|shadow-(small|surface)|type-\\d+)\\s*[,)]/',
 ]
 
+// Мастер-кнопка, ссылка и поля — компоненты из apps/admin/src/ui: размер, поля, кегль и цвет у них
+// задают пропсы (size, variant, tone). Правило страницы по тегу (`.row > button`, `.card a`)
+// молча перебивает мастер, поэтому в модулях админки тег a/button/input/select/textarea в
+// селекторе запрещён. Законное исключение (сброс ссылки внутри мастера, :focus-visible поля) —
+// строкой `stylelint-disable-next-line selector-disallowed-list -- причина` над правилом
+const masterTags = '/(?:^|[\\s>+~(,])(?:a|button|input|select|textarea)(?![\\w-])/'
+const masterTagRule = [
+  [masterTags],
+  {
+    splitList: true,
+    message:
+      'Тег мастера (a, button, input, select, textarea) в селекторе страницы перебивает компонент: ' +
+      'вид — пропсом мастера, место в сетке — классом на обёртке',
+  },
+]
+
 const tokenRulesOff = {
   'color-no-hex': null,
   'color-named': null,
@@ -100,6 +116,16 @@ export default {
           { message: 'Ширина экрана — ui.breakpoint() или ui.breakpoint-down()' },
         ],
       },
+    },
+    {
+      // Страницы админки и кабинета не переопределяют мастер по тегу (см. masterTagRule)
+      files: ['apps/admin/src/**/*.module.scss'],
+      rules: { 'selector-disallowed-list': masterTagRule },
+    },
+    {
+      // Сами мастера владеют своей разметкой: Field стилит свой input, Button — свой button
+      files: ['apps/admin/src/ui/**/*.module.scss'],
+      rules: { 'selector-disallowed-list': null },
     },
     {
       // Кит: мастер-компоненты и справочник — ширина экрана только шкалой кита. Шкалу объявляют

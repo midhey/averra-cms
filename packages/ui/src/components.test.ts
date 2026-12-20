@@ -1,5 +1,6 @@
 import { readdirSync, readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
+import { pathToFileURL } from 'node:url'
 import postcss from 'postcss'
 import { compile } from 'sass'
 import { describe, expect, it } from 'vitest'
@@ -394,9 +395,8 @@ describe('кабинет не меняет размер мастер-кнопк�
   it.each([
     ['CatalogPage.module.scss', ['.more']],
     ['VocabPage.module.scss', ['.addAction', '.revealAction', '.reviewControls > a']],
-    ['lesson.module.scss', ['.summaryAction:is(a)']],
     ['placement.module.scss', ['.audioPlayer .audioButton']],
-    ['HomePage.module.scss', ['.courseEnd > a', '.courseEnd > a:not(.cardAction)']],
+    ['HomePage.module.scss', ['.courseEnd > a:not(.cardAction)']],
     ['learn.module.scss', ['.lessonActionsInner .lessonForward']],
   ])('%s', (file, selectors) => {
     const source = learnApp(file)
@@ -437,10 +437,69 @@ describe('кабинет не меняет размер мастер-кнопк�
     expect(found).toEqual([])
   })
 
+  // stylelint ловит тег мастера в селекторах всех модулей админки (кроме самих мастеров). Проверяем
+  // выражение из конфига: правило с опечаткой в регулярке молча пропускало бы всё
+  it('правило stylelint запрещает тег мастера в селекторах модулей админки', async () => {
+    const configUrl = pathToFileURL(resolve(import.meta.dirname, '../../../stylelint.config.mjs'))
+    const config = (await import(configUrl.href)).default as {
+      overrides: { files: string[]; rules: Record<string, unknown> }[]
+    }
+    const pages = config.overrides.find((item) =>
+      item.files.includes('apps/admin/src/**/*.module.scss'),
+    )
+    const masters = config.overrides.find((item) =>
+      item.files.includes('apps/admin/src/ui/**/*.module.scss'),
+    )
+    expect(masters?.rules['selector-disallowed-list']).toBeNull()
+    if (!pages) throw new Error('нет правила selector-disallowed-list для модулей админки')
+    const [patterns, options] = pages.rules['selector-disallowed-list'] as [
+      string[],
+      { splitList: boolean },
+    ]
+    expect(options.splitList).toBe(true)
+    const source = patterns[0] ?? ''
+    const pattern = new RegExp(source.slice(1, -1), 'u')
+    for (const selector of [
+      '.cardRow > button',
+      '.heroActions > a',
+      '.word button',
+      '.heading input',
+      '> :is(a, button)',
+      '.accountAction:is(a)',
+      'a:where(:not(:first-child))',
+      '.focusDemo input + span',
+      'textarea',
+      '.form select:focus-visible',
+    ])
+      expect(pattern.test(selector), selector).toBe(true)
+    for (const selector of [
+      '.button',
+      '.actions',
+      '.input',
+      '.selectBox',
+      '.textarea',
+      '[type="button"]',
+      '.card > .cardAction',
+      '.anchor',
+      'article > header',
+    ])
+      expect(pattern.test(selector), selector).toBe(false)
+  })
+
   it('размер озвучки и «Удалить» в списках слов задаёт мастер, а не страница', () => {
     // Были .word button (28 px и круг) и .wordActions > button (40 px)
     expect(hasRule(learnApp('lesson.module.scss'), '.word button')).toBe(false)
     expect(learnApp('VocabPage.module.scss')).not.toMatch(/\.wordActions > (span > )?button/u)
+  })
+
+  it('перенос подписи, поле поиска и код из письма — пропсы мастеров, а не правила страниц', () => {
+    expect(learnApp('CatalogPage.module.scss')).not.toMatch(/\binput\s*\{/u)
+    expect(learnApp('learn.module.scss')).not.toMatch(/\.codeField\b|\.authHint a\b/u)
+    expect(learnApp('lesson.module.scss')).not.toMatch(/\.summaryAction\b/u)
+    expect(learnApp('HomePage.module.scss')).not.toMatch(/white-space: normal/u)
+    expect(learnApp('PurchasePanel.module.scss')).not.toMatch(/:is\(a, button\)/u)
+    expect(css('Button.module.scss')).toMatch(/\.brand\s*\{[^}]*--button-secondary-border/u)
+    expect(rule(css('Field.module.scss'), '.inputLarge')['min-block-size']).toBeDefined()
   })
 
   it('прежние классы-размеры удалены', () => {
