@@ -16,6 +16,7 @@ import { ExternalLink } from '../ui/ExternalLink'
 import { Checkbox, Select, TextInput } from '../ui/Field'
 import { InlineAlert } from '../ui/InlineAlert'
 import { PageHeader } from '../ui/PageHeader'
+import { Pagination } from '../ui/Pagination'
 import { FormActions, formClassName, Screen, splitLayoutClassName } from '../ui/Screen'
 import { SkeletonLines } from '../ui/Skeleton'
 import { StatusPill } from '../ui/StatusPill'
@@ -108,9 +109,6 @@ export function SalesScreen({ paymentId }: { paymentId?: string }) {
     placeholderData: keepPreviousData,
   })
   const total = sales.data?.total ?? 0
-  // Пока грузится следующая страница, листать дальше нельзя: кнопки aria-disabled
-  const firstPage = deferred.offset === 0 || sales.isPlaceholderData
-  const lastPage = deferred.offset + learnSalesPageSize >= total || sales.isPlaceholderData
   const { summary } = sales.data ?? {}
   useSitePageTitle('Продажи')
   return (
@@ -226,40 +224,15 @@ export function SalesScreen({ paymentId }: { paymentId?: string }) {
                 }
               />
             )}
-            {(total > learnSalesPageSize || deferred.offset > 0) && (
-              <div className={`${styles.row} ${styles.pagination}`}>
-                {/* aria-disabled, а не disabled: на первой и последней странице нажатая кнопка
-                    остаётся в фокусе, иначе он упал бы на body */}
-                <Button
-                  size="small"
-                  aria-disabled={firstPage || undefined}
-                  onClick={() => {
-                    if (firstPage) return
-                    setFilters({
-                      ...filters,
-                      offset: Math.max(0, deferred.offset - learnSalesPageSize),
-                    })
-                  }}
-                >
-                  Назад
-                </Button>
-                <span>
-                  {Math.min(deferred.offset + 1, total)}–
-                  {Math.min(deferred.offset + learnSalesPageSize, total)} из {total}
-                </span>
-                <Button
-                  size="small"
-                  aria-disabled={lastPage || undefined}
-                  onClick={() => {
-                    if (!lastPage) {
-                      setFilters({ ...filters, offset: deferred.offset + learnSalesPageSize })
-                    }
-                  }}
-                >
-                  Дальше
-                </Button>
-              </div>
-            )}
+            <Pagination
+              label="Страницы платежей"
+              offset={deferred.offset}
+              pageSize={learnSalesPageSize}
+              total={total}
+              // Пока грузится следующая страница, листать дальше нельзя
+              busy={sales.isPlaceholderData}
+              onChange={(offset) => setFilters({ ...filters, offset })}
+            />
           </Card>
           {paymentId && (
             <SelectedPayment

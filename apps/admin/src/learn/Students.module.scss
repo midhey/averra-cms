@@ -20,7 +20,6 @@
 }
 
 .listHeader,
-.pagination,
 .cardHeader,
 .grant,
 .grantMeta,
@@ -44,11 +43,6 @@
     margin-inline-end: auto;
     font-size: var(--font-size-title);
   }
-}
-
-.pagination {
-  justify-content: end;
-  font-size: var(--font-size-caption);
 }
 
 .studentLink {
