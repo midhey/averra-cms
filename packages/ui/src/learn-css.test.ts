@@ -1,7 +1,13 @@
 import { describe, expect, it } from 'vitest'
 import { leadPageCss } from '../../../apps/api/src/modules/leads/page-css'
+import { paymentPageCss } from '../../../apps/api/src/modules/learn/payment-page-css'
 import { referenceKitCss } from '../../../apps/api/src/modules/learn/reference-kit-css'
-import { compileServerCss, leadPageStyle, learnServerCss } from '../tools/learn-css'
+import {
+  compileServerCss,
+  leadPageStyle,
+  learnServerCss,
+  paymentPageStyle,
+} from '../tools/learn-css'
 
 describe('CSS серверного справочника', () => {
   const css = learnServerCss()
@@ -56,5 +62,26 @@ describe('CSS страницы ответа на форму', () => {
   it('берёт цвета только из темы сайта', () => {
     expect(css).toContain('var(--color-text)')
     expect(css).not.toMatch(/#[\da-f]{3,8}\b/iu)
+  })
+})
+
+describe('CSS страницы оплаты', () => {
+  const css = compileServerCss(paymentPageStyle)
+
+  it('собран из payment-page.scss (иначе — pnpm --filter @averra/ui build:learn-css)', () => {
+    expect(paymentPageCss).toBe(css)
+  })
+
+  it('оболочка общая со страницей заявки, цвета только из темы сайта', () => {
+    const lead = compileServerCss(leadPageStyle)
+    const shell = 'a:focus-visible{outline:2px solid var(--color-focus);outline-offset:3px}'
+    expect(css).toContain(shell)
+    expect(lead).toContain(shell)
+    expect(css).not.toMatch(/#[\da-f]{3,8}\b/iu)
+  })
+
+  it('кнопка главного действия не ниже 44 px, логотип — картинкой', () => {
+    expect(css).toMatch(/\.primary\{[^}]*min-block-size:2\.75rem/u)
+    expect(css).toMatch(/\.brand img\[data-image-only\]\{[^}]*block-size:2\.22rem/u)
   })
 })

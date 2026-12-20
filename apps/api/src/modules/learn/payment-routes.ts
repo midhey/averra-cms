@@ -15,6 +15,7 @@ import { createRateLimiter } from '../../rate-limit'
 import { validate } from '../../validate'
 import { sitesRepo } from '../sites/repo'
 import { publishedTheme } from '../theme/read'
+import { learnSiteBrand } from './cabinet-theme'
 import { paymentLinks, paymentPage, paymentPageState } from './payment-page'
 import type { LearnPaymentsService } from './payments'
 import { productsRepo, salesOfferUrl, salesSettings } from './products-repo'
@@ -136,7 +137,9 @@ export function learnPaymentRoutes(
       const site = await sites.installationSite()
       if (!site) return c.json(salesNotFound(), 404)
       const id = c.req.valid('param').paymentId
-      const data = { siteName: site.name, theme: publishedTheme(site), home: appUrl }
+      // Логотип школы в шапке — как в кабинете, а не одно имя текстом
+      const { brand } = await learnSiteBrand(db, site)
+      const data = { siteName: site.name, theme: publishedTheme(site), home: appUrl, brand }
       const student = await learnAuth.student(c.req.raw, site.id)
       if (!student && c.req.query('back') === undefined) {
         // ЮKassa возвращает ученика со своего домена, а cookie кабинета — SameSite=Strict:

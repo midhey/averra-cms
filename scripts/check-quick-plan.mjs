@@ -11,11 +11,12 @@ const LINT_CONFIG = /^(biome\.jsonc?|\.stylelintrc[^/]*|stylelint\.config\.[cm]?
 const STYLE = /\.s?css$/
 // Исходники CSS серверных страниц (packages/ui/tools/learn-css.ts собирает их в модули API):
 // справочник — learn-server.scss, раскладка _learn-reference.scss, learn.scss и всё, что они
-// подключают; страница ответа на форму — leads/page.scss.
+// подключают; страницы ответа на форму и оплаты — leads/page.scss, learn/payment-page.scss и их
+// общая оболочка shared/_message-page.scss.
 // components/_index.scss пробрасывает все компоненты: компиляция читает каждый файл папки
 const LEARN_CSS = [
   /^packages\/ui\/src\/(learn(-server)?|_learn-reference)\.scss$/,
-  /^apps\/api\/src\/modules\/leads\/page\.scss$/,
+  /^apps\/api\/src\/modules\/(leads\/page|learn\/payment-page|shared\/_message-page)\.scss$/,
   /^packages\/ui\/src\/components\//,
   /^packages\/ui\/src\/themes\/_learn\.scss$/,
   /^packages\/ui\/src\/foundation\/(_index\.scss|config\/|tokens\/|tools\/)/,

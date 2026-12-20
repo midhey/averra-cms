@@ -372,9 +372,12 @@ sidebar:
   CSS блоков проверяет stylelint с теми же правилами цвета, что у админки. Запись медиазапросов
   диапазоном (`width >= …`) stylelint в блоках не требует: на сайт клиента заходят и со старых
   iPhone, а в Safari до 16.4 такой запрос не срабатывает.
-- Серверные страницы API на теме сайта (ответ на форму без JavaScript) — тоже `.scss`:
-  `apps/api/src/modules/leads/page.scss` собирается в `page-css.ts` той же командой
-  `pnpm --filter @averra/ui build:learn-css`.
+- Серверные страницы API на теме сайта (ответ на форму без JavaScript, страница оплаты `/pay/<id>`) —
+  тоже `.scss`: `apps/api/src/modules/leads/page.scss` и `apps/api/src/modules/learn/payment-page.scss`
+  собираются в `page-css.ts` и `payment-page-css.ts` той же командой
+  `pnpm --filter @averra/ui build:learn-css`. Оболочка у них общая —
+  `apps/api/src/modules/shared/_message-page.scss` (шрифт, ссылки, фокус, карточка, кнопка главного
+  действия не ниже 44 px). Шапка страницы оплаты — логотип школы, как в кабинете.
 - Шкалы отступов и размеров текста (`--space-*`, `--text-*`, `--container`) общие для всех сайтов:
   тема их не меняет, так сохраняется ритм.
 
