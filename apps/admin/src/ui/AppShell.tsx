@@ -108,13 +108,27 @@ export function AppShell({ brand = <ShellBrand />, sidebar, children }: AppShell
   )
 }
 
-/** Знак «A» и название */
+/**
+ * Знак Averra — тот же рисунок, что в favicon.svg (тест сверяет путь). Цвета у знака свои, а не из
+ * темы: в виде «В цветах сайта» админка красится в акцент клиента, а фирменный знак остаётся
+ * фирменным. Рядом название текстом, поэтому знак скрыт от диктора
+ */
+export const brandMarkPath = 'M13.6 7h4.8l6.6 18h-4.3l-1.3-3.9h-6.8L11.3 25H7zm-.1 10.6h5l-2.5-7.4z'
+
+/** Знак и название */
 export function ShellBrand({ name = 'Averra' }: { name?: string }) {
   return (
     <span className={styles.brand}>
-      <span className={styles.brandMark} aria-hidden="true">
-        {name.slice(0, 1)}
-      </span>
+      <svg
+        className={styles.brandMark}
+        viewBox="0 0 32 32"
+        aria-hidden="true"
+        focusable="false"
+        data-brand-mark=""
+      >
+        <rect width="32" height="32" rx="7" fill="#1c1c1c" />
+        <path fill="#fff" d={brandMarkPath} />
+      </svg>
       <span className={styles.brandName}>{name}</span>
     </span>
   )

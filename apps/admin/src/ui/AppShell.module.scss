@@ -87,15 +87,9 @@
 }
 
 .brandMark {
-  display: grid;
-  place-items: center;
+  flex-shrink: 0;
   width: ui.rem(28);
   height: ui.rem(28);
-  font-size: var(--font-size-lead);
-  font-weight: var(--font-weight-bold);
-  color: var(--color-primary-text);
-  background: var(--color-primary);
-  border-radius: var(--radius-item);
 }
 
 .brandName {
