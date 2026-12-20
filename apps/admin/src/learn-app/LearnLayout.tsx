@@ -178,19 +178,20 @@ export function LearnLayout() {
           {!importPrompt && importNote}
         </p>
         {importPrompt && (
-          <section className={styles.notice} aria-labelledby="learn-import-prompt">
-            <h2 id="learn-import-prompt">Перенести прогресс из браузера?</h2>
-            <p>
-              В аккаунте уже есть прогресс. Можно объединить его с учебными данными из этого
-              браузера.
-            </p>
-            <div className={styles.row}>
-              <Button variant="primary" onClick={() => answerImport(true)}>
-                Объединить прогресс
-              </Button>
-              <Button onClick={() => answerImport(false)}>Оставить в браузере</Button>
-            </div>
-          </section>
+          <InlineAlert
+            tone="info"
+            title="Перенести прогресс из браузера?"
+            action={
+              <div className={styles.row}>
+                <Button variant="primary" onClick={() => answerImport(true)}>
+                  Объединить прогресс
+                </Button>
+                <Button onClick={() => answerImport(false)}>Оставить в браузере</Button>
+              </div>
+            }
+          >
+            В аккаунте уже есть прогресс. Можно объединить его с учебными данными из этого браузера.
+          </InlineAlert>
         )}
         <LearnProfile.Provider value={{ profile, loading: profileLoading, unavailable }}>
           {fullWidth ? (

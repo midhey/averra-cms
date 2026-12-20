@@ -86,11 +86,11 @@ export function PurchasePanel({
         </p>
       </section>
       {checkout.error && (
-        <p role="alert">
+        <InlineAlert tone="danger">
           {checkout.error instanceof LearnRequestError
             ? checkout.error.message
             : 'Не удалось начать оплату. Попробуй ещё раз.'}
-        </p>
+        </InlineAlert>
       )}
       <div className={pay.checkout}>
         {studentId ? (

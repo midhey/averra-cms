@@ -215,7 +215,11 @@ function CourseOverview({ course }: { course: CourseOutline }) {
               free={selected.lessons.some(({ access }) => access === 'free')}
             />
             {selected.units.length === 0 ? (
-              <p>Уроки в этом модуле пока не опубликованы.</p>
+              <EmptyState
+                icon="book"
+                title="Уроки в этом модуле пока не опубликованы"
+                headingLevel={3}
+              />
             ) : (
               // biome-ignore lint/a11y/noRedundantRoles: Safari без маркеров теряет семантику списка
               <ul role="list" className={styles.unitList}>

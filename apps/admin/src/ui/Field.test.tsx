@@ -54,6 +54,16 @@ describe('поля', () => {
     ])
   })
 
+  it('ошибка флажка: в описании поля, а с announceError — ещё и role="alert"', () => {
+    const { rerender } = render(<Checkbox label="Согласие" error="Нужно согласие" />)
+    const box = screen.getByRole('checkbox', { name: 'Согласие' })
+    expect(box.getAttribute('aria-invalid')).toBe('true')
+    expect(descriptionOf(box)).toEqual(['Нужно согласие'])
+    expect(screen.queryByRole('alert')).toBeNull()
+    rerender(<Checkbox label="Согласие" error="Нужно согласие" announceError />)
+    expect(screen.getByRole('alert').textContent).toBe('Нужно согласие')
+  })
+
   it('без ошибки нет aria-invalid и пустого aria-describedby', () => {
     render(<TextInput label="Имя" />)
     const input = screen.getByLabelText('Имя')
