@@ -33,6 +33,17 @@ import { createTestApiForTest, sendQueue, type TestApi, testOrigins } from '../.
 import { INVITES_PER_ADDRESS, INVITES_PER_INVITER } from '../invitations/routes'
 import { sitesRepo } from '../sites/repo'
 import { importLearnCourses } from './import'
+
+/** Ответ /me/state в проверках: снимок ученика, поля — как их читают тесты */
+type StudentStateBody = {
+  snapshot: {
+    state: {
+      courses: Record<string, { lessons: Record<string, unknown> }>
+      vocab: Record<string, unknown>
+    }
+  }
+}
+
 import {
   learnAttemptLimits,
   learnProgressRepo,
@@ -636,7 +647,7 @@ describe('Вход и данные ученика', () => {
     expect(await partial.json()).toEqual({ ok: true, skipped: 1 })
     const response = await request('/me/state', 'GET', undefined, second.cookie)
     const tag = response.headers.get('etag')
-    const state = await response.json()
+    const state = (await response.json()) as StudentStateBody
     // Кабинет перепроверяет состояние меткой: без изменений — 304 без тела
     const revalidate = (session: string) =>
       api.app.request(`${root}/me/state`, {
@@ -657,7 +668,7 @@ describe('Вход и данные ученика', () => {
         },
       },
     })
-    expect(state.snapshot.state.courses.english.lessons.second).toBeUndefined()
+    expect(state.snapshot.state.courses.english?.lessons.second).toBeUndefined()
     const exported = await (await request('/me/export', 'GET', undefined, cookie)).json()
     expect(exported).toMatchObject({
       attempts: [{ answer: 'Ответ', course: 'english', lesson: 'first' }],
@@ -959,7 +970,9 @@ describe('Вход и данные ученика', () => {
     const response = await request('/me/sync', 'POST', { studentId: id, batch }, cookie)
     expect(response.status).toBe(200)
     expect(await response.json()).toEqual({ ok: true, skipped: 1 })
-    const state = await (await request('/me/state', 'GET', undefined, cookie)).json()
+    const state = (await (
+      await request('/me/state', 'GET', undefined, cookie)
+    ).json()) as StudentStateBody
     expect(state).toMatchObject({
       profile: { name: 'Анна' },
       snapshot: { state: { vocab: { k: { word: 'ab' } } } },

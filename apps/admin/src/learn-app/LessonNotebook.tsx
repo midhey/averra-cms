@@ -84,7 +84,8 @@ export const lessonNotebook = {
       const { multiline: _multiline, ...rest } = props
       return <TextArea {...rest} />
     }
-    const { multiline: _multiline, ...rest } = props
+    // size у нативного input — ширина в символах, у мастера TextInput — свой размер: не передаём
+    const { multiline: _multiline, size: _size, ...rest } = props
     return <TextInput {...rest} />
   },
   Select: (props) => <Select {...props} />,
