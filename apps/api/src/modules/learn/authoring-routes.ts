@@ -23,8 +23,11 @@ import { createMiddleware } from 'hono/factory'
 import { can } from '../../auth/access'
 import { type AuthEnv, requireSite } from '../../auth/middleware'
 import type { Db } from '../../db/client'
+import { errorForLog } from '../../log-error'
+import type { SitePublisher } from '../../publish/queue'
 import { draftVersionQuery, optionalJsonBody, validate } from '../../validate'
 import { type LearnWriteResult, learnAuthoringRepo } from './authoring-repo'
+import { courseOnPublishedPage } from './landing'
 
 function reply<S extends 200 | 201>(c: Context<AuthEnv>, result: LearnWriteResult, status: S) {
   if ('status' in result) return c.json(result.body, result.status)
@@ -36,8 +39,38 @@ function publisher(c: Context<AuthEnv>) {
   return actor.kind === 'user' ? actor.user.id : undefined
 }
 
-export function learnAuthoringRoutes(db: Db) {
+export type LearnLandingRebuild = {
+  /** Сборка сайта на сервере. Нет (PUBLISH_DIR не задан) — публикация курса только меняет базу */
+  publisher?: SitePublisher | undefined
+  log?: ((message: string) => void) | undefined
+}
+
+export function learnAuthoringRoutes(
+  db: Db,
+  { publisher: site, log = () => {} }: LearnLandingRebuild = {},
+) {
   const learn = learnAuthoringRepo(db)
+  // Блоки «Программа курса» и «Тест уровня» запекают опубликованное оглавление курса в статику
+  // сайта. После удачной публикации или удаления юнита и урока сайт пересобирается сам, если курс
+  // стоит на опубликованной странице, — с задержкой (requestSoon): уроки публикуют один за другим,
+  // а сборка нужна одна. Сбой постановки в очередь не отменяет публикацию: она уже в базе,
+  // а «Собрать заново» поставит сборку ещё раз
+  const landing = createMiddleware<AuthEnv>(async (c, next) => {
+    await next()
+    if (!site || c.res.status !== 200) return
+    const params: Partial<Record<string, string>> = c.req.param()
+    const { siteId, slug } = params
+    if (!siteId || !slug) return
+    try {
+      if (!(await courseOnPublishedPage(db, siteId, slug))) return
+      if (site.requestSoon) site.requestSoon(siteId)
+      else await site.request(siteId)
+    } catch (error) {
+      log(
+        `Сайт ${siteId}: не удалось поставить сборку лендинга курса — ${String(errorForLog(error))}`,
+      )
+    }
+  })
   const manage = requireSite(db, 'learn.manage')
   const edit = requireSite(db, 'learn.edit')
   const editPlacement = createMiddleware<AuthEnv>((c, next) =>
@@ -161,11 +194,11 @@ export function learnAuthoringRoutes(db: Db) {
           return reply(c, await learn.savePlacement(siteId, slug, questions, version), 200)
         },
       )
-      .post('/:slug/publish', course, publish, async (c) => {
+      .post('/:slug/publish', course, publish, landing, async (c) => {
         const { siteId, slug } = c.req.valid('param')
         return reply(c, await learn.publish(siteId, slug, { type: 'course' }, publisher(c)), 200)
       })
-      .post('/:slug/units/:id/publish', item, publish, async (c) => {
+      .post('/:slug/units/:id/publish', item, publish, landing, async (c) => {
         const { siteId, slug, id } = c.req.valid('param')
         return reply(c, await learn.publish(siteId, slug, { type: 'unit', id }, publisher(c)), 200)
       })
@@ -173,6 +206,7 @@ export function learnAuthoringRoutes(db: Db) {
         '/:slug/publish-units',
         course,
         publish,
+        landing,
         validate('json', LearnSelectedUnits),
         async (c) => {
           const { siteId, slug } = c.req.valid('param')
@@ -188,6 +222,7 @@ export function learnAuthoringRoutes(db: Db) {
         '/:slug/lessons/:id/publish',
         item,
         requireSite(db, 'learn.lesson.publish'),
+        landing,
         optionalJsonBody,
         validate('json', LearnLessonPublish),
         async (c) => {
@@ -240,11 +275,11 @@ export function learnAuthoringRoutes(db: Db) {
           return reply(c, await learn.restoreLesson(siteId, slug, id, revisionId, revision), 200)
         },
       )
-      .delete('/:slug/units/:id', item, remove, async (c) => {
+      .delete('/:slug/units/:id', item, remove, landing, async (c) => {
         const { siteId, slug, id } = c.req.valid('param')
         return reply(c, await learn.archiveUnit(siteId, slug, id), 200)
       })
-      .delete('/:slug/lessons/:id', item, remove, async (c) => {
+      .delete('/:slug/lessons/:id', item, remove, landing, async (c) => {
         const { siteId, slug, id } = c.req.valid('param')
         return reply(c, await learn.archiveLesson(siteId, slug, id), 200)
       })

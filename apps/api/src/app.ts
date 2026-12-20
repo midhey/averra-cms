@@ -365,7 +365,10 @@ export function createApp(deps: AppDeps) {
           accountsEnabled: Boolean(learn.learnAuth),
         }),
       )
-      .route('/sites/:siteId/learn', learnAdminRoutes(db, learnAppUrl))
+      .route(
+        '/sites/:siteId/learn',
+        learnAdminRoutes(db, learnAppUrl, { publisher: deps.publisher, log }),
+      )
       .route('/sites/:siteId/learn/audio', learnAudioSiteRoutes(db, audio, log))
       .route(
         '/learn/audio',
