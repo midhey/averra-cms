@@ -12,13 +12,18 @@ type ConflictActionsProps = {
   busy: boolean
   loadingFresh: boolean
   onLoadFresh: () => void
-  onOverwrite: () => void
-  onSaveAsNew: () => void
+  /** Без него кнопки «Сохранить мои правки поверх» нет (статья справочника) */
+  onOverwrite?: (() => void) | undefined
+  /** Без него кнопки «Сохранить как новую страницу» нет: экраны, где копии не бывает (Learn) */
+  onSaveAsNew?: (() => void) | undefined
+  /** Идёт «Сохранить мои правки поверх»: нажатая кнопка показывает загрузку */
+  overwriting?: boolean
 }
 
 /**
- * Выходы из конфликта версий в редакторе страниц: загрузить свежую версию, сохранить свои правки
- * поверх или как новую страницу. Для удалённой страницы — только новая страница: загружать нечего
+ * Выходы из конфликта версий: загрузить свежую версию, сохранить свои правки поверх или как новую
+ * страницу. Для удалённой страницы — только новая страница: загружать нечего. Экраны без копии
+ * (статья справочника, банк теста) не передают onSaveAsNew
  */
 export function ConflictActions({
   stale,
@@ -27,6 +32,7 @@ export function ConflictActions({
   onLoadFresh,
   onOverwrite,
   onSaveAsNew,
+  overwriting = false,
 }: ConflictActionsProps) {
   // Пока идёт действие — aria-disabled, а не disabled: нажатая кнопка остаётся в фокусе
   const unavailable = busy || undefined
@@ -59,14 +65,23 @@ export function ConflictActions({
           >
             Загрузить свежую версию
           </Button>
-          <Button size="small" aria-disabled={unavailable} onClick={unless(onOverwrite)}>
-            Сохранить мои правки поверх
-          </Button>
+          {onOverwrite && (
+            <Button
+              size="small"
+              loading={overwriting}
+              aria-disabled={unavailable}
+              onClick={unless(onOverwrite)}
+            >
+              Сохранить мои правки поверх
+            </Button>
+          )}
         </>
       )}
-      <Button size="small" aria-disabled={unavailable} onClick={unless(onSaveAsNew)}>
-        Сохранить как новую страницу
-      </Button>
+      {onSaveAsNew && (
+        <Button size="small" aria-disabled={unavailable} onClick={unless(onSaveAsNew)}>
+          Сохранить как новую страницу
+        </Button>
+      )}
     </div>
   )
 }

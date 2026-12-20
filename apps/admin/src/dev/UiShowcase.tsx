@@ -1255,6 +1255,18 @@ export function UiShowcase() {
               onSaveAsNew={() => {}}
             />
           </InlineAlert>
+          {/* Конфликт версий в Learn: банк теста — свежая версия или поверх, без копии */}
+          <InlineAlert tone="danger" title="Черновик теста уровня изменили в другом месте">
+            Загрузите свежую версию — правки на этом экране пропадут — или сохраните свои правки
+            поверх: тогда пропадут чужие.
+            <ConflictActions
+              stale="changed"
+              busy={false}
+              loadingFresh={false}
+              onLoadFresh={() => {}}
+              onOverwrite={() => {}}
+            />
+          </InlineAlert>
           <InlineAlert tone="danger" title="Не получилось">
             Страницу удалили, пока она была открыта: сохранить её нельзя. Сохраните правки как новую
             страницу — иначе они пропадут

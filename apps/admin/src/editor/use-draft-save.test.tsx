@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { DRAFT_CHANGED_CODE } from '@averra/schema'
+import { DRAFT_CHANGED_CODE, draftVersion } from '@averra/schema'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, cleanup, renderHook } from '@testing-library/react'
 import type { ReactNode } from 'react'
@@ -12,6 +12,7 @@ import {
   draftPhase,
   isDraftChanged,
   useDraftActions,
+  useLostSaveRetry,
 } from './use-draft-save'
 
 afterEach(cleanup)
@@ -318,5 +319,49 @@ describe('ответ на своё сохранение потерялся (LOG-
       await result.current.save()
     })
     expect(fresh).not.toHaveBeenCalled()
+  })
+})
+
+describe('useLostSaveRetry', () => {
+  const changed = () => new ApiRequestError(409, 'Черновик изменили', [], DRAFT_CHANGED_CODE)
+
+  it('после потерянного ответа 409 повторяется один раз с версией отправленного', async () => {
+    const { result } = renderHook(() => useLostSaveRetry())
+    const sent = { questions: ['первый'] }
+    const lost = vi.fn(async () => {
+      throw new NetworkError()
+    })
+    await expect(result.current(sent, lost)).rejects.toBeInstanceOf(NetworkError)
+    const versions: (string | undefined)[] = []
+    const request = vi.fn(async (version?: string) => {
+      versions.push(version)
+      if (version === undefined) throw changed()
+      return 'сохранено'
+    })
+    expect(await result.current({ questions: ['второй'] }, request)).toBe('сохранено')
+    expect(versions).toEqual([undefined, draftVersion(sent)])
+  })
+
+  it('без потерянного ответа 409 — честный конфликт, повтора нет', async () => {
+    const { result } = renderHook(() => useLostSaveRetry())
+    const request = vi.fn(async () => {
+      throw changed()
+    })
+    await expect(result.current({ title: 'x' }, request)).rejects.toMatchObject({ status: 409 })
+    expect(request).toHaveBeenCalledTimes(1)
+  })
+
+  it('повтор с версией потерянного тоже 409 — чужая правка: ошибка, третьего запроса нет', async () => {
+    const { result } = renderHook(() => useLostSaveRetry())
+    await expect(
+      result.current({ title: 'потерян' }, async () => {
+        throw new NetworkError()
+      }),
+    ).rejects.toBeInstanceOf(NetworkError)
+    const request = vi.fn(async () => {
+      throw changed()
+    })
+    await expect(result.current({ title: 'x' }, request)).rejects.toMatchObject({ status: 409 })
+    expect(request).toHaveBeenCalledTimes(2)
   })
 })

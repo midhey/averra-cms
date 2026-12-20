@@ -1,6 +1,9 @@
 import { LearnCreateReferenceArticle, LearnReferenceContent } from '@averra/schema'
 import { type ReactNode, useRef, useState } from 'react'
+import { ConflictActions } from '../editor/ConflictActions'
 import { stableJson } from '../editor/draft-state'
+import { isDraftChanged, useLostSaveRetry } from '../editor/use-draft-save'
+import { messageOf } from '../errors'
 import { Button, buttonClassName } from '../ui/Button'
 import { Select, TextInput } from '../ui/Field'
 import { focusAfterRemoval } from '../ui/focus-after-removal'
@@ -8,9 +11,15 @@ import { Icon } from '../ui/Icon'
 import { InlineAlert } from '../ui/InlineAlert'
 import { LongTextField } from '../ui/LongTextField'
 import { StatusPill } from '../ui/StatusPill'
-import { LearnStatus, LearnWriteError, useLearnUnsaved } from './authoring-ui'
+import { LearnStatus, LearnWriteError, learnConflictNote, useLearnUnsaved } from './authoring-ui'
 import lessonStyles from './LessonEditor.module.scss'
-import { type ReferenceArticleRow, referenceApi, useLearnWrite } from './learn-api'
+import {
+  learnWrite,
+  type ReferenceArticleRow,
+  referenceApi,
+  useLearnRefresh,
+  useLearnWrite,
+} from './learn-api'
 import {
   blankReferenceContent,
   ReferenceArticleFields,
@@ -63,9 +72,17 @@ export function ReferenceEditor({
   const edit = (next: ReferenceDraft) => {
     if (edits === undefined) setEditVersion(version)
     setEdits(next)
+    setFreshNotice(undefined)
   }
   const [showErrors, setShowErrors] = useState(false)
   const write = useLearnWrite(siteId)
+  const refresh = useLearnRefresh(siteId)
+  const retry = useLostSaveRetry()
+  // «Загрузить свежую версию» после 409: идёт загрузка и чем она кончилась
+  const [loadingFresh, setLoadingFresh] = useState(false)
+  const [freshNotice, setFreshNotice] = useState<{ error: boolean; text: string }>()
+  const titleInput = useRef<HTMLInputElement>(null)
+  const conflict = isDraftChanged(write.error)
   // Какую кнопку нажали: она показывает загрузку и не выключается, остальные — aria-disabled
   const [pressed, setPressed] = useState<'save' | 'publish' | 'unpublish'>()
   const publishButton = useRef<HTMLButtonElement>(null)
@@ -93,14 +110,20 @@ export function ReferenceEditor({
     }
     const param = { siteId, slug }
     setPressed('save')
+    const { content: sent } = parsed.data
     write.mutate(
       () =>
         articleKey
-          ? referenceApi[':key'].$put({
-              param: { ...param, key: articleKey },
-              query: { version: editVersion ?? version },
-              json: { content: parsed.data.content },
-            })
+          ? // Ответ на прошлое сохранение мог потеряться: тогда повтор с версией отправленного
+            retry(sent, (base) =>
+              learnWrite(
+                referenceApi[':key'].$put({
+                  param: { ...param, key: articleKey },
+                  query: { version: base ?? editVersion ?? version },
+                  json: { content: sent },
+                }),
+              ),
+            ).then(() => undefined)
           : referenceApi.$post({ param, json: parsed.data }),
       {
         onSuccess: () => {
@@ -136,6 +159,28 @@ export function ReferenceEditor({
   }
   const publishBlocked = write.isPending || dirty || Boolean(row?.published && !row.changed)
 
+  /**
+   * Статью сохранили в другом месте: свежий черновик с сервера вместо правок экрана. Кнопка живёт,
+   * пока идёт загрузка; потом плашка конфликта уходит, и фокус — на название статьи
+   */
+  async function loadFresh() {
+    if (loadingFresh) return
+    setLoadingFresh(true)
+    try {
+      await refresh()
+      setEdits(undefined)
+      setEditVersion(undefined)
+      setShowErrors(false)
+      write.reset()
+      setFreshNotice({ error: false, text: 'Загружена свежая версия черновика.' })
+      focusAfterRemoval([titleInput.current])
+    } catch (error) {
+      setFreshNotice({ error: true, text: `Не удалось загрузить: ${messageOf(error)}` })
+    } finally {
+      setLoadingFresh(false)
+    }
+  }
+
   return (
     <form
       className={styles.editor}
@@ -151,6 +196,7 @@ export function ReferenceEditor({
           {articleKey === null ? 'Новая статья' : 'Редактор статьи'}
         </h1>
         <TextInput
+          ref={titleInput}
           label="Название статьи"
           placeholder="Название статьи"
           hideLabel
@@ -207,7 +253,26 @@ export function ReferenceEditor({
               Проверьте поля статьи.
             </InlineAlert>
           )}
-          <LearnWriteError error={write.error} />
+          {/* Статью сохранили в другом месте: выход — свежая версия (правки скопировать заранее) */}
+          <LearnWriteError
+            error={write.error}
+            note={conflict ? learnConflictNote(false) : undefined}
+            actions={
+              conflict && (
+                <ConflictActions
+                  stale="changed"
+                  busy={write.isPending}
+                  loadingFresh={loadingFresh}
+                  onLoadFresh={loadFresh}
+                />
+              )
+            }
+          />
+          {freshNotice && (
+            <InlineAlert tone={freshNotice.error ? 'danger' : 'success'} live>
+              {freshNotice.text}
+            </InlineAlert>
+          )}
         </div>
         {/* Поля выключаются на время запроса, но не во время «Снять с публикации»: fieldset
             выключил бы и нажатую кнопку, и фокус упал бы на body */}

@@ -1,6 +1,6 @@
 import type { MailTemplateText } from '@averra/schema'
 import { useRef, useState } from 'react'
-import { isDraftChanged } from '../editor/use-draft-save'
+import { isDraftChanged, useLostSaveRetry } from '../editor/use-draft-save'
 import { type ApiIssue, ApiRequestError, messageOf } from '../errors'
 import { formatDateTime } from '../pages-format'
 import type { changeMailTemplate, EditableMailTemplate } from '../queries'
@@ -53,6 +53,7 @@ export function MailTemplateEditor({
   const body = useRef<HTMLTextAreaElement>(null)
   const subject = useRef<HTMLInputElement>(null)
   const confirm = useConfirm()
+  const retry = useLostSaveRetry()
   useReportUnsaved(JSON.stringify(text) !== JSON.stringify(baseline))
 
   async function run(action: Action) {
@@ -72,7 +73,11 @@ export function MailTemplateEditor({
     setStale(false)
     setIssues([])
     try {
-      const result = await onAction(action, text, version.current)
+      // Ответ на прошлое сохранение черновика мог потеряться: повтор с версией отправленного текста
+      const result =
+        action === 'draft'
+          ? await retry(text, (lost) => onAction(action, text, lost ?? version.current))
+          : await onAction(action, text, version.current)
       if (result && 'version' in result) version.current = result.version
       if (action === 'preview' && result && 'html' in result) setPreview(result)
       else {

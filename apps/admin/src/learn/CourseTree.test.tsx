@@ -32,10 +32,12 @@ function unit(key: string, title: string, lesson: string, changed = false, modul
     access: 'free',
     draftAccess: null,
     draftPosition: null,
+    version: `${key}-v1`,
     lessons: [
       {
         id: key,
         title: lesson,
+        draftRevision: 3,
         exerciseCount: 2,
         effectiveDraftAccess: 'free',
         draftAccess: null,
@@ -79,7 +81,14 @@ async function outline() {
       draft = LearnCourseDraft.parse(JSON.parse(String(init.body))).content
       return Response.json({ ok: true })
     }
-    return Response.json({ slug: 'english', draft, published: content, units })
+    return Response.json({
+      slug: 'english',
+      draft,
+      published: content,
+      draftVersion: 'course-v1',
+      placementVersion: 'bank-v1',
+      units,
+    })
   })
   vi.stubGlobal('fetch', fetch)
   const { queryClient } = await renderWithRouter(<CourseScreen slug="english" />)
@@ -101,6 +110,10 @@ it('сохраняет категорию в настройках курса и 
   expect(JSON.parse(String(save?.[1]?.body))).toEqual({
     content: { ...content, category: 'Для работы' },
   })
+  // Сохранение сверяет версию настроек, которую видел человек
+  expect(new URL(String(save?.[0]), window.location.origin).searchParams.get('version')).toBe(
+    'course-v1',
+  )
   await waitFor(() =>
     expect(queryClient.getQueryData(courseQuery(siteId, 'english').queryKey)?.draft.category).toBe(
       'Для работы',
@@ -229,13 +242,26 @@ it('меняет доступ выбранных юнитов одним зап�
   ).toEqual([{ ids: ['first', 'second'], access: 'locked' }])
   fireEvent.click(within(actions).getByRole('button', { name: 'Опубликовать правки' }))
   const confirm = await screen.findByRole('alertdialog')
+  // Окно называет, что изменено в выбранных юнитах
+  expect(within(confirm).getByText('Урок «Мои родственники»')).toBeTruthy()
   expect(fetch.mock.calls.some(([url]) => String(url).endsWith('/publish-units'))).toBe(false)
   fireEvent.click(within(confirm).getByRole('button', { name: 'Опубликовать правки' }))
+  // Вместе с выбором уходит то, что видел человек: версии из оглавления
   await waitFor(() =>
     expect(
       fetch.mock.calls
         .filter(([url]) => String(url).endsWith('/publish-units'))
         .map(([, init]) => JSON.parse(String(init?.body))),
-    ).toEqual([{ ids: ['first', 'second'] }]),
+    ).toEqual([
+      {
+        ids: ['first', 'second'],
+        seen: {
+          course: 'course-v1',
+          placement: 'bank-v1',
+          units: { first: 'first-v1', second: 'second-v1', third: 'third-v1' },
+          lessons: { first: 3, second: 3, third: 3 },
+        },
+      },
+    ]),
   )
 })

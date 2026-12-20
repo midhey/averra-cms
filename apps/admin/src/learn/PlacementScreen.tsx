@@ -1,13 +1,16 @@
 import {
+  draftVersion,
   LearnLevel,
   LearnPlacementDraft,
   LearnPlacementSkill,
   learnPlacementSkillLabels,
 } from '@averra/schema'
-import { useSuspenseQuery } from '@tanstack/react-query'
+import { useQueryClient, useSuspenseQuery } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
 import { useRef, useState } from 'react'
+import { ConflictActions } from '../editor/ConflictActions'
 import { stableJson } from '../editor/draft-state'
+import { isDraftChanged, useLostSaveRetry } from '../editor/use-draft-save'
 import { ApiRequestError } from '../errors'
 import { countRu } from '../format/plural'
 import { canManageCourses } from '../permissions'
@@ -23,8 +26,15 @@ import { StatusPill } from '../ui/StatusPill'
 import { NARROW_SCREEN, useMediaQuery } from '../ui/use-media-query'
 import { useSiteId, useSitePageTitle } from '../use-site'
 import styles from './Authoring.module.scss'
-import { LearnStatus, LearnWriteError, useLearnUnsaved } from './authoring-ui'
-import { courseApi, courseQuery, placementQuery, useLearnWrite } from './learn-api'
+import { LearnStatus, LearnWriteError, learnConflictNote, useLearnUnsaved } from './authoring-ui'
+import {
+  courseApi,
+  courseQuery,
+  learnWrite,
+  placementQuery,
+  useLearnRefresh,
+  useLearnWrite,
+} from './learn-api'
 import { errorsUnder } from './lesson-catalog'
 import { PlacementBankSummary } from './PlacementBankSummary'
 import { PlacementQuestionEditor } from './PlacementQuestionEditor'
@@ -55,8 +65,8 @@ export function PlacementScreen({ slug }: { slug: string }) {
   const { data: bank } = useSuspenseQuery(placementQuery(siteId, slug))
   const [edits, setEdits] = useState<Question[]>()
   // Версия банка, от которого пошли правки (draft-version.ts): сохранение не затрёт банк, который
-  // за это время сохранил агент или коллега (409). Банка ещё нет — версии нет: сохранение создаст
-  // его
+  // за это время сохранил агент или коллега (409). Банка ещё нет — версия «пусто»: банк, который
+  // появится за это время, тоже даст 409
   const [editVersion, setEditVersion] = useState<string>()
   const edit = (next: Question[]) => {
     if (edits === undefined) setEditVersion(bank?.version)
@@ -69,6 +79,13 @@ export function PlacementScreen({ slug }: { slug: string }) {
   const editorHeading = useRef<HTMLHeadingElement>(null)
   const listHeading = useRef<HTMLHeadingElement>(null)
   const write = useLearnWrite(siteId)
+  const refresh = useLearnRefresh(siteId)
+  const queryClient = useQueryClient()
+  const retry = useLostSaveRetry()
+  const saveButton = useRef<HTMLButtonElement>(null)
+  // Выход из конфликта версий: какая кнопка идёт сейчас
+  const [resolving, setResolving] = useState<'fresh' | 'overwrite'>()
+  const conflict = isDraftChanged(write.error)
   const original = bank?.draft ?? []
   const questions = edits ?? original
   const visible = questions.flatMap((question, index) =>
@@ -153,7 +170,8 @@ export function PlacementScreen({ slug }: { slug: string }) {
     write.reset()
   }
 
-  function save() {
+  /** base — версия, поверх которой сохранить: «Сохранить мои правки поверх» берёт свежую */
+  function save(base?: string) {
     if (!parsed.success) {
       setShowErrors(true)
       const firstIndex = parsed.error.issues[0]?.path[1]
@@ -161,9 +179,20 @@ export function PlacementScreen({ slug }: { slug: string }) {
       if (invalid) openQuestion(invalid.id)
       return
     }
-    const query = { version: editVersion ?? bank?.version }
+    const seen = base ?? editVersion ?? bank?.version ?? draftVersion(null)
+    const json = parsed.data
     write.mutate(
-      () => courseApi.placement.$put({ param: { siteId, slug }, query, json: parsed.data }),
+      // Ответ на прошлое сохранение мог потеряться: тогда повтор с версией отправленного банка
+      () =>
+        retry(json.questions, (lost) =>
+          learnWrite(
+            courseApi.placement.$put({
+              param: { siteId, slug },
+              query: { version: lost ?? seen },
+              json,
+            }),
+          ),
+        ).then(() => undefined),
       {
         onSuccess: () => {
           setEdits(undefined)
@@ -172,6 +201,43 @@ export function PlacementScreen({ slug }: { slug: string }) {
         },
       },
     )
+  }
+
+  /** Банк сохранили в другом месте: свежий банк с сервера вместо правок экрана */
+  async function loadFresh() {
+    if (resolving) return
+    setResolving('fresh')
+    try {
+      await refresh()
+      setEdits(undefined)
+      setEditVersion(undefined)
+      setShowErrors(false)
+      write.reset()
+      // Плашка конфликта ушла вместе с кнопкой: фокус — на список вопросов
+      focusAfterRemoval([listHeading.current])
+    } finally {
+      setResolving(undefined)
+    }
+  }
+
+  /**
+   * Свои правки поверх банка, сохранённого в другом месте: берём его свежую версию и сохраняем с
+   * ней. Если банк успеют поменять ещё раз — снова 409
+   */
+  async function overwrite() {
+    if (resolving) return
+    setResolving('overwrite')
+    try {
+      const fresh = await queryClient.fetchQuery({ ...placementQuery(siteId, slug), staleTime: 0 })
+      const version = fresh?.version ?? draftVersion(null)
+      setEditVersion(version)
+      // Плашка конфликта уйдёт, как только начнётся запрос: фокус — на «Сохранить черновик», он
+      // показывает загрузку и итог
+      saveButton.current?.focus()
+      save(version)
+    } finally {
+      setResolving(undefined)
+    }
   }
 
   const manage = canManageCourses(site.access)
@@ -219,7 +285,23 @@ export function PlacementScreen({ slug }: { slug: string }) {
               Исправьте поля вопросов.
             </InlineAlert>
           )}
-          <LearnWriteError error={write.error} />
+          {/* Банк из десятков вопросов руками не перенести: выход — свежая версия или поверх */}
+          <LearnWriteError
+            error={write.error}
+            note={conflict ? learnConflictNote(true) : undefined}
+            actions={
+              conflict && (
+                <ConflictActions
+                  stale="changed"
+                  busy={write.isPending || resolving !== undefined}
+                  loadingFresh={resolving === 'fresh'}
+                  onLoadFresh={loadFresh}
+                  onOverwrite={overwrite}
+                  overwriting={resolving === 'overwrite'}
+                />
+              )
+            }
+          />
           {write.isSuccess && (
             <InlineAlert tone="success" live>
               Черновик банка сохранён.
@@ -351,6 +433,7 @@ export function PlacementScreen({ slug }: { slug: string }) {
             {/* После сохранения правок нет: aria-disabled, а не disabled — нажатая кнопка остаётся
                 в фокусе, диктор читает итог */}
             <Button
+              ref={saveButton}
               variant="primary"
               aria-disabled={dirty ? undefined : true}
               loading={write.isPending}
