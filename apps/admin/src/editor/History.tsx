@@ -3,6 +3,7 @@ import { useEffect, useId, useRef } from 'react'
 import { formatDateTime } from '../pages-format'
 import { revisionsQuery } from '../queries'
 import { Button } from '../ui/Button'
+import { Note } from '../ui/Note'
 import { QueryState } from '../ui/QueryState'
 import { StatusPill } from '../ui/StatusPill'
 import styles from './History.module.scss'
@@ -87,10 +88,10 @@ export function History(props: HistoryProps) {
 
       {selected && (
         <div className={styles.footer}>
-          <p className={styles.hint}>
+          <Note>
             Черновик заменится версией {selected.version}. Сайт не изменится, пока черновик не
             опубликуют.
-          </p>
+          </Note>
           <div className={styles.actions}>
             {/* aria-disabled, а не disabled: нажатая кнопка остаётся в фокусе, пока идёт возврат */}
             <Button

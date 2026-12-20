@@ -8,6 +8,7 @@ import { Checkbox } from '../ui/Checkbox'
 import { Dialog } from '../ui/Dialog'
 import { TextInput } from '../ui/Field'
 import { focusAfterRemoval } from '../ui/focus-after-removal'
+import { Note } from '../ui/Note'
 import styles from './ImageField.module.scss'
 import { MediaCard } from './MediaCard'
 import { MediaLibrary } from './MediaLibrary'
@@ -70,11 +71,7 @@ export function ImageField({ siteId, ...props }: FieldProps & { siteId: string }
       {/* Без пометки «необязательно»: обязательна ли картинка, решает не сама схема поля,
           а соседние поля (у первого экрана — вариант «С картинкой»). Правило — в описании поля */}
       <legend className={styles.legend}>{label}</legend>
-      {schema.description && (
-        <p id={hintId} className={styles.hint}>
-          {schema.description}
-        </p>
-      )}
+      {schema.description && <Note id={hintId}>{schema.description}</Note>}
 
       <MediaCard
         invalid={error !== undefined}

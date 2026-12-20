@@ -39,12 +39,6 @@
   gap: var(--space-3);
 }
 
-.note {
-  margin: 0;
-  font-size: var(--font-size-caption);
-  color: var(--color-text-muted);
-}
-
 // Предпросмотр держится в поле зрения, пока листают настройки
 .preview {
   position: sticky;

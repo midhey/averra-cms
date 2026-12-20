@@ -14,10 +14,9 @@
   gap: var(--space-4);
 }
 
+// Пояснение (мастер Note) — с отступом от поля над ним: у карточки нет общего gap
 .note {
-  margin: var(--space-3) 0 0;
-  font-size: var(--font-size-caption);
-  color: var(--color-text-muted);
+  margin-block-start: var(--space-3);
 }
 
 // Ошибка вида подвала (публикация без политики): текстом, а не только цветом

@@ -11,6 +11,7 @@ import type { JsonSchema } from '../forms/json-schema'
 import { SchemaForm, type Widgets } from '../forms/SchemaForm'
 import { Select } from '../ui/Field'
 import { InlineAlert } from '../ui/InlineAlert'
+import { Note } from '../ui/Note'
 import { Section } from '../ui/Screen'
 import styles from './CustomPlaceFields.module.scss'
 
@@ -98,10 +99,10 @@ export function CustomPlaceFields({
   }
   if (definitions.length === 0 && value === null) {
     return canDefine && !lookReadOnly ? (
-      <p className={styles.note}>
+      <Note className={styles.note}>
         Свой вид {word.subject} — свой блок с местом «{place === 'header' ? 'Шапка' : 'Подвал'}{' '}
         сайта»: его делают в разделе <Link to="/blocks">«Свои блоки»</Link>.
-      </p>
+      </Note>
     ) : null
   }
   return (
@@ -128,12 +129,12 @@ export function CustomPlaceFields({
         {value && !definition && <option value={value.key}>{value.key} — нет на сайте</option>}
       </Select>
       {value && definition && (
-        <p className={styles.note}>
+        <Note className={styles.note}>
           {definition.description}. Свой вид получает меню, кнопку и логотип шапки данными: их
           правят на вкладках «Меню» и «Шапка».
           {place === 'footer' &&
             ' Ссылки на политику, согласие и «Настройки cookie», которых нет в шаблоне, Averra допишет строкой ниже.'}
-        </p>
+        </Note>
       )}
       {value && !definition && (
         <InlineAlert tone="warning">
