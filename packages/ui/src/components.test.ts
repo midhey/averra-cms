@@ -19,6 +19,18 @@ function hasRule(source: string, selector: string) {
   return found
 }
 
+/** Объявления правила вне медиазапросов: значение для телефона не перекрывает основное */
+function topRule(source: string, selector: string) {
+  const found: Record<string, string> = {}
+  postcss.parse(source).walkRules((node) => {
+    if (node.selector !== selector || node.parent?.type !== 'root') return
+    node.walkDecls((decl) => {
+      found[decl.prop] = decl.value
+    })
+  })
+  return found
+}
+
 /** Объявления правила с данным селектором: { свойство: значение } */
 function rule(source: string, selector: string) {
   const found: Record<string, string> = {}
@@ -54,8 +66,8 @@ describe('мастер-компоненты: стили', () => {
 
   it('компактная кнопка — 28 px, на сенсорном экране полная цель; круг — проп формы', () => {
     const source = css('Button.module.scss')
-    expect(rule(source, '.compact')['min-height']).toBe('1.75rem')
-    expect(rule(source, '.iconOnly.compact')['min-width']).toBe('1.75rem')
+    expect(topRule(source, '.compact')['min-height']).toBe('1.75rem')
+    expect(topRule(source, '.iconOnly.compact')['min-width']).toBe('1.75rem')
     expect(source).toMatch(
       /@media \(pointer: coarse\)\s*\{\s*\.compact\s*\{\s*min-height: var\(--size-control\)/u,
     )
@@ -76,7 +88,7 @@ describe('мастер-компоненты: стили', () => {
         `var(--level-${level}-text, var(--color-primary-text))`,
       )
     }
-    const large = rule(source, '.large')
+    const large = topRule(source, '.large')
     expect(large['font-weight']).toBe('var(--font-weight-action)')
     expect(large['font-size']).toBe('0.875rem')
     // Перекрывает поля вида label при равном весе селектора — значит, ниже по файлу
@@ -86,7 +98,7 @@ describe('мастер-компоненты: стили', () => {
 
   it('карточка: просторные поля — пропс padding="roomy", на телефоне 16 px', () => {
     const source = css('Card.module.scss')
-    expect(rule(source, '.roomy').padding).toBe('1.125rem 1.25rem')
+    expect(topRule(source, '.roomy').padding).toBe('1.125rem 1.25rem')
     expect(source).toMatch(/width < 40rem\)\s*\{\s*\.roomy\s*\{\s*padding: 1rem/u)
   })
 
@@ -356,7 +368,7 @@ describe('вариант ответа, поле и полоса прогресс
 
   it('карточка теста уровня: радио скрыто, но в контрастном режиме видно; выбор не только цветом', () => {
     const source = compressed(resolve(adminUi, 'ChoiceOption.module.scss'))
-    expect(rule(source, '.option[data-appearance=card]>input').opacity).toBe('0')
+    expect(topRule(source, '.option[data-appearance=card]>input').opacity).toBe('0')
     expect(source).toMatch(
       /@media ?\(forced-colors: ?active\) ?\{\.option\[data-appearance=card\]>input\{[^}]*opacity:1/u,
     )
@@ -417,6 +429,9 @@ describe('кабинет не меняет размер мастер-кнопк�
   const masterTag =
     /(?:>\s*(?:a|button|:is\((?:a|button)(?:,\s*(?:a|button))*\))|\sbutton)(?:::?[\w-]+(?:\([^)]*\))?)*$/u
 
+  // Правила общих миксинов кита, а не страницы: ссылка карточки-папки — часть мастера folder-card
+  const fromKitMixins = new Set(['.folders > li > a'])
+
   it('ни один модуль кабинета не меняет размер мастер-кнопки или ссылки по тегу', () => {
     const files = readdirSync(resolve(adminUi, '../learn-app')).filter((name) =>
       name.endsWith('.module.scss'),
@@ -426,7 +441,7 @@ describe('кабинет не меняет размер мастер-кнопк�
     for (const file of files) {
       postcss.parse(learnApp(file)).walkRules((node) => {
         for (const selector of node.selectors) {
-          if (!masterTag.test(selector.trim())) continue
+          if (!masterTag.test(selector.trim()) || fromKitMixins.has(selector.trim())) continue
           node.each((child) => {
             if (child.type === 'decl' && sizing.includes(child.prop))
               found.push(`${file}: ${selector} { ${child.prop} }`)
@@ -562,7 +577,12 @@ describe('кабинет: заливка акцентом, горчица и с�
   })
 
   it('вид главной plain подменяет стикеры вместе с их чернилами', () => {
-    const plain = rule(learnApp('HomePage.module.scss'), '.home[data-home-style="plain"]')
+    const source = learnApp('HomePage.module.scss')
+    // Sass убирает кавычки в значении атрибута, если они не нужны
+    const plain = {
+      ...rule(source, '.home[data-home-style=plain]'),
+      ...rule(source, '.home[data-home-style="plain"]'),
+    }
     const stickers = Object.keys(plain).filter((name) => /^--sticker-\d$/u.test(name))
     expect(stickers.length).toBeGreaterThan(0)
     // Чернила на корне посчитаны от прежнего стикера: без подмены — тёмное на тёмном
@@ -578,7 +598,9 @@ describe('кабинет: заливка акцентом, горчица и с�
       'ProgressPage.module.scss',
       'VocabPage.module.scss',
     ]) {
-      expect(learnApp(file), file).not.toMatch(/box-shadow:[^;]*var\(--color-text\)/u)
+      expect(learnApp(file), file).not.toMatch(
+        /box-shadow:[^;]*(?<!--paper-shadow-ink, )var\(--color-text\)/u,
+      )
     }
   })
 })

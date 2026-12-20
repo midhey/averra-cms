@@ -250,7 +250,9 @@ export function NavTabs({
     <nav aria-label={label} className={cx(styles.navTabs, className)}>
       <ul className={styles.navList}>
         {items.map((item) => (
-          <li key={item.label}>{item.link({ className: cx(styles.navTab), children: item.label })}</li>
+          <li key={item.label}>
+            {item.link({ className: cx(styles.navTab), children: item.label })}
+          </li>
         ))}
       </ul>
     </nav>

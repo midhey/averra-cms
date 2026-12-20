@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { act, cleanup, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -172,7 +173,7 @@ describe('инициалы', () => {
 
 describe('знак Averra', () => {
   it('рисунок — из favicon.svg, а не буква шрифтом; название текстом рядом', () => {
-    const favicon = readFileSync(new URL('../../public/favicon.svg', import.meta.url), 'utf8')
+    const favicon = readFileSync(resolve(import.meta.dirname, '../../public/favicon.svg'), 'utf8')
     expect(favicon).toContain(`d="${brandMarkPath}"`)
     const { container } = render(<ShellBrand />)
     const mark = container.querySelector('[data-brand-mark]')

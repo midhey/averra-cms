@@ -90,7 +90,14 @@ const article = (title: string) => ({
   intro: 'Диафрагма регулирует поток света.',
   sections: [{ heading: 'Отверстие', text: 'Сравним значения.' }],
   mistakes: [{ wrong: 'f/8 шире f/2', right: 'f/2 шире f/8', note: 'Чем меньше число, тем шире.' }],
-  quiz: [{ prompt: 'Где отверстие шире?', options: ['f/2', 'f/8'], answer: 0 }],
+  quiz: [
+    {
+      prompt: 'Где отверстие шире?',
+      options: ['f/2', 'f/8'],
+      answer: 0,
+      explanation: 'Число f/2 меньше.',
+    },
+  ],
   related: [],
 })
 

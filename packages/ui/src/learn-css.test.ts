@@ -20,7 +20,7 @@ describe('CSS серверного справочника', () => {
   it('несёт шкалу кита, роли темы сайта и мастер-компоненты', () => {
     expect(css).toMatch(/--space-8: ?4\.5rem/u)
     expect(css).toContain('[data-learn-theme]{')
-    expect(css).toMatch(/--color-text-muted: ?var\(--color-muted\)/u)
+    expect(css).toMatch(/--color-text-muted: ?var\(--learn-muted-ink, ?var\(--color-muted\)\)/u)
     expect(css).toMatch(/\.crumbs ol\{/u)
     expect(css).toMatch(/\.disclosure>summary\{/u)
     expect(css).toMatch(/scrollbar-color: ?var\(--color-scrollbar-thumb\)/u)

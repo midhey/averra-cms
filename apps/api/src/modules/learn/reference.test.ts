@@ -306,7 +306,8 @@ it('отдаёт HTML, метаданные, связанные темы и ка
   expect(markup).toContain('<div class="article-sample" aria-hidden="true">')
   // Шапка и подвал — разметка миксинов learn-header и learn-footer, общих с кабинетом
   expect(markup).toContain('<header class="site-header">')
-  expect(markup).not.toContain('data-sticky')
+  // Шапка не липкая (sticky: false): атрибута нет у тега, хотя правило [data-sticky] есть в CSS
+  expect(markup).not.toMatch(/<header class="site-header"[^>]*data-sticky/)
   expect(markup).toContain('<div class="container top" data-part="bar">')
   expect(markup).toContain('data-size="medium">')
   expect(markup).toContain('<span data-part="name">Фотошкола</span>')

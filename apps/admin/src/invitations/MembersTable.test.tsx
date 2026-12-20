@@ -149,6 +149,7 @@ it('«Отключить» на время запроса занята, но н�
     self: false,
     role: 'editor',
     activeTokens: 0,
+    leadRecipients: [],
   }
   let release: () => void = () => {}
   vi.stubGlobal('fetch', async (input: string | URL, init?: RequestInit) => {

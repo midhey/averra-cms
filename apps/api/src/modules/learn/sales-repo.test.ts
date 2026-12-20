@@ -14,7 +14,8 @@ describe('Границы месяца в «Продажах»', () => {
       since: new Date('2026-05-31T21:00:00Z'),
       until: new Date('2026-06-30T21:00:00Z'),
     })
-    expect(paid < (june.until ?? paid)).toBe(true)
+    // Оплата 1 июля по Москве в июнь не попадает: конец июня — 30.06 21:00 UTC
+    expect(paid >= (june.until ?? paid)).toBe(true)
   })
 
   it('в первые часы 1-го числа по Москве «Этот месяц» — уже новый', () => {

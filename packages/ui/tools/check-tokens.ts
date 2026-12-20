@@ -381,7 +381,11 @@ export function findViolationsInSource(source: string, file: string): TokenViola
     )
   })
   root.walkAtRules((rule) => {
-    violations.push(...collect(rule.params, rule, file))
+    // Имя миксина или функции — не значение: «@mixin field» не системный цвет Field
+    const params = /^(mixin|function)$/.test(rule.name)
+      ? rule.params.replace(/^[\w-]+/, '')
+      : rule.params
+    violations.push(...collect(params, rule, file))
   })
   return violations
 }

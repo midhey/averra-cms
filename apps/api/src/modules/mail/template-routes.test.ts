@@ -66,9 +66,16 @@ describe('шаблоны писем: права и уровни', () => {
   })
 
   it('токен с ролью editor пишет и отменяет черновик, смотрит только пример; публикует человек', async () => {
-    expect((await request(`${base}/lead-received/draft`, 'PUT', tokenHeaders, custom)).status).toBe(
-      200,
-    )
+    // Токен пишет черновик только с версией из чтения (иначе 428)
+    const rows = (await (await request(base, 'GET', tokenHeaders)).json()) as {
+      id: string
+      version: string
+    }[]
+    const version = rows.find((item) => item.id === 'lead-received')?.version ?? ''
+    expect(
+      (await request(`${base}/lead-received/draft?version=${version}`, 'PUT', tokenHeaders, custom))
+        .status,
+    ).toBe(200)
     const res = await request(base, 'GET', tokenHeaders)
     expect(await res.json()).toEqual(
       expect.arrayContaining([
@@ -98,15 +105,15 @@ describe('шаблоны писем: права и уровни', () => {
   })
 
   it('токен не видит имён людей: кто правил и публиковал — «Участник сайта»', async () => {
-    expect((await request(`${base}/lead-new/publish`, 'POST', owner.headers, custom)).status).toBe(
-      200,
-    )
-    expect((await request(`${base}/lead-new/draft`, 'PUT', client.headers, custom)).status).toBe(
-      200,
-    )
+    expect(
+      (await request(`${base}/lead-received/publish`, 'POST', owner.headers, custom)).status,
+    ).toBe(200)
+    expect(
+      (await request(`${base}/lead-received/draft`, 'PUT', client.headers, custom)).status,
+    ).toBe(200)
     const row = async (headers: Record<string, string>) =>
       ((await (await request(base, 'GET', headers)).json()) as Record<string, unknown>[]).find(
-        (item) => item.id === 'lead-new',
+        (item) => item.id === 'lead-received',
       )
     expect(await row(tokenHeaders)).toMatchObject({
       draftUpdatedBy: 'Участник сайта',
@@ -117,7 +124,7 @@ describe('шаблоны писем: права и уровни', () => {
       draftUpdatedBy: client.user.name,
       publishedBy: owner.user.name,
     })
-    expect((await request(`${base}/lead-new`, 'DELETE', owner.headers)).status).toBe(200)
+    expect((await request(`${base}/lead-received`, 'DELETE', owner.headers)).status).toBe(200)
   })
 
   it('служебные — только владельцу; неверный уровень — 404; чужой сайт токену не виден', async () => {
