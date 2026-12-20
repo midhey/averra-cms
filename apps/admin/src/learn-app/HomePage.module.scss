@@ -661,14 +661,10 @@
 
   .welcomeCopy { gap: 0; }
 
+  // Размер кнопок на телефоне — проп size мастера (HomePage.tsx), здесь только место
   .heroActions {
     gap: ui.rem(10);
     margin-block-start: ui.rem(16);
-
-    > a {
-      padding: ui.rem(14);
-      font-size: var(--font-size-body);
-    }
   }
 
   .badges {
@@ -686,11 +682,7 @@
   .home .sectionTitle { font-size: ui.rem(32); }
 
   // «Все курсы →» — на одной линии с заголовком «Курсы», а не с пометкой над ним
-  .coursesHead {
-    align-items: last baseline;
-
-    > a { font-size: ui.rem(14); }
-  }
+  .coursesHead { align-items: last baseline; }
 
   .courseGrid {
     gap: ui.rem(22);

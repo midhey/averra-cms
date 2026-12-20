@@ -1,3 +1,4 @@
+import { readdirSync } from 'node:fs'
 import { resolve } from 'node:path'
 import postcss from 'postcss'
 import { compile } from 'sass'
@@ -292,6 +293,32 @@ describe('кабинет не меняет размер мастер-кнопк�
     }
   })
 
+  // Мастер-кнопка и мастер-ссылка в разметке страницы — `> a`, `> button`, `> :is(a, button)` или
+  // `button` где угодно внутри класса. Обходим все модули кабинета, а не ручной список: так
+  // ловятся и новые правила (раньше `.heroActions > a` и `.coursesHead > a` прошли мимо списка)
+  const masterTag =
+    /(?:>\s*(?:a|button|:is\((?:a|button)(?:,\s*(?:a|button))*\))|\sbutton)(?:::?[\w-]+(?:\([^)]*\))?)*$/u
+
+  it('ни один модуль кабинета не меняет размер мастер-кнопки или ссылки по тегу', () => {
+    const files = readdirSync(resolve(adminUi, '../learn-app')).filter((name) =>
+      name.endsWith('.module.scss'),
+    )
+    expect(files.length).toBeGreaterThan(5)
+    const found: string[] = []
+    for (const file of files) {
+      postcss.parse(learnApp(file)).walkRules((node) => {
+        for (const selector of node.selectors) {
+          if (!masterTag.test(selector.trim())) continue
+          node.each((child) => {
+            if (child.type === 'decl' && sizing.includes(child.prop))
+              found.push(`${file}: ${selector} { ${child.prop} }`)
+          })
+        }
+      })
+    }
+    expect(found).toEqual([])
+  })
+
   it('размер озвучки и «Удалить» в списках слов задаёт мастер, а не страница', () => {
     // Были .word button (28 px и круг) и .wordActions > button (40 px)
     expect(hasRule(learnApp('lesson.module.scss'), '.word button')).toBe(false)
@@ -304,6 +331,7 @@ describe('кабинет не меняет размер мастер-кнопк�
     // Ссылка-действие — TextLink/TextLinkButton с size, своей копии вида у страниц нет
     expect(learnApp('learn.module.scss')).not.toMatch(/\.textAction\b/u)
     expect(hasRule(learnApp('lesson.module.scss'), '.doneHead > button')).toBe(false)
+    expect(learnApp('HomePage.module.scss')).not.toMatch(/\.(heroActions|coursesHead) > a/u)
   })
 })
 
