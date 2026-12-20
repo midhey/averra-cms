@@ -125,6 +125,25 @@ describe('мастер-компоненты: стили', () => {
     expect(rule(source, '.root button[aria-pressed=true]').background).toBeDefined()
   })
 
+  it('пилюля выбора одна: FilterChips и SegmentedControl chips — общий миксин вида', () => {
+    const filter = css('FilterChips.module.scss')
+    const segmented = css('SegmentedControl.module.scss')
+    const look = ['min-block-size', 'padding-inline', 'border', 'border-radius', 'font-size']
+    const pick = (source: string, selector: string) => {
+      const declared = rule(source, selector)
+      return Object.fromEntries(look.map((prop) => [prop, declared[prop]]))
+    }
+    const button = pick(filter, '.root button')
+    expect(button['min-block-size']).toBe('2.5rem')
+    expect(pick(segmented, '.chips .option')).toEqual(button)
+    expect(rule(segmented, '.chips .option:hover:not(:has(.input:disabled))').background).toBe(
+      rule(filter, '.root button:hover').background,
+    )
+    expect(rule(segmented, '.chips .option:has(.input:checked)').background).toBe(
+      rule(filter, '.root button[aria-pressed=true]').background,
+    )
+  })
+
   it('папка приподнимается под курсором, но без движения при prefers-reduced-motion', () => {
     const source = css('FolderCard.module.scss')
     expect(source).toMatch(/@media \(hover: hover\)\s*\{\s*\.root:hover\s*\{[^}]*translateY/u)

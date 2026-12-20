@@ -158,6 +158,7 @@ export function CabinetKitShowcase({ Section }: { Section: (props: SectionProps)
   const [themeId, setThemeId] = useState<ThemeId>('notebook')
   const [filter, setFilter] = useState<'all' | 'due' | 'new' | 'learned'>('all')
   const [moduleTab, setModuleTab] = useState<'a1' | 'a2' | 'b1'>('a1')
+  const [accessKind, setAccessKind] = useState<'all' | 'paid' | 'free'>('all')
   return (
     <div className={styles.cabinet} data-demo-cabinet="" data-learn-theme="">
       <style>{learnThemeCss(themes[themeId].theme, '[data-demo-cabinet]')}</style>
@@ -395,6 +396,21 @@ export function CabinetKitShowcase({ Section }: { Section: (props: SectionProps)
         <p className={styles.note}>
           На телефоне (уже 640 px) — одна строка, лента листается пальцем, полосы прокрутки не
           видно.
+        </p>
+        <SegmentedControl
+          legend="Вид доступа"
+          appearance="chips"
+          value={accessKind}
+          onChange={setAccessKind}
+          options={[
+            { value: 'all', label: 'Все' },
+            { value: 'paid', label: 'Купленные' },
+            { value: 'free', label: 'Выданные бесплатно' },
+          ]}
+        />
+        <p className={styles.note}>
+          SegmentedControl appearance="chips" (радиокнопки) и FilterChips (aria-pressed) — одна
+          пилюля: общий миксин chip-pill, различается только семантика.
         </p>
       </Section>
 
