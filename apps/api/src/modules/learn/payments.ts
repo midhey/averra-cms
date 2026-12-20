@@ -1,11 +1,11 @@
-import { learnCurrency, Uuid } from '@averra/schema'
+import { type LearnCheckoutInput, learnCurrency, learnTerm, Uuid } from '@averra/schema'
 import { and, desc, eq, isNotNull, isNull, lte, or, type SQL } from 'drizzle-orm'
 import type { Db } from '../../db/client'
 import { learnPayments } from '../../db/schema'
 import type { PaymentProvider } from '../../payments/provider'
 import { PaymentProviderError } from '../../payments/provider'
 import { createRateLimiter } from '../../rate-limit'
-import { type Payment, paymentAccess } from './payment-access'
+import { lifetimePaidAccess, type Payment, paymentAccess } from './payment-access'
 import {
   lockPayment,
   lockStudent,
@@ -34,6 +34,7 @@ const saleIs = (siteId: string, id: string) =>
 export const abandonedPaymentReason = 'Провайдер не ответил на попытку оплаты, ученик начал новую'
 export const changedTermsReason = 'Условия товара изменились до оплаты, ученик начал новую попытку'
 
+type CheckoutTerms = Pick<LearnCheckoutInput, 'priceKopecks' | 'durationDays'>
 type Product = NonNullable<Awaited<ReturnType<typeof sellableProduct>>>
 // Ожидающий платёж повторяем, только если ученик платит ровно то, что сейчас видит в кабинете.
 const sameTerms = (payment: Payment, product: Product) =>
@@ -228,14 +229,30 @@ export function learnPaymentsService(db: Db, provider: PaymentProvider, effects:
   }
 
   function openPayment(
-    input: { siteId: string; studentId: string; productId: string; appUrl: string },
+    input: {
+      siteId: string
+      studentId: string
+      productId: string
+      appUrl: string
+      seen?: CheckoutTerms
+    },
     skip?: string,
   ) {
-    const { siteId, studentId, productId, appUrl } = input
+    const { siteId, studentId, productId, appUrl, seen } = input
     return db.transaction(async (tx) => {
-      if (!(await lockStudent(tx, siteId, studentId))) return undefined
+      if (!(await lockStudent(tx, siteId, studentId))) return { kind: 'missing' } as const
       const product = await sellableProduct(tx, siteId, productId)
-      if (!product) return undefined
+      if (!product) return { kind: 'missing' } as const
+      // Ученик платит за то, что видел: товар правили, пока была открыта вкладка, — не продаём
+      // по новым условиям молча. Смену цены ЮKassa покажет, а срок ученик узнал бы только после
+      if (
+        (seen?.priceKopecks !== undefined && seen.priceKopecks !== product.priceKopecks) ||
+        (seen?.durationDays !== undefined && seen.durationDays !== product.durationDays)
+      )
+        return { kind: 'terms_changed' } as const
+      // Продление срочного доступа разрешено, бессрочное поверх бессрочного — нет
+      if (product.durationDays === null && (await lifetimePaidAccess(tx, studentId, product)))
+        return { kind: 'access_exists' } as const
       const [pending] = await tx
         .select()
         .from(learnPayments)
@@ -257,7 +274,7 @@ export function learnPaymentsService(db: Db, provider: PaymentProvider, effects:
         terms &&
         (pending.providerPaymentId || isFresh(pending.createdAt))
       )
-        return pending
+        return { kind: 'ready', payment: pending } as const
       if (pending && !pending.providerPaymentId) {
         // Без ID провайдера ученик не получал страницу оплаты, поэтому заплатить по этой
         // попытке нельзя. После суток ключ идемпотентности уже не защищает от второго платежа.
@@ -297,7 +314,8 @@ export function learnPaymentsService(db: Db, provider: PaymentProvider, effects:
           returnUrl: new URL(`/pay/${id}`, appUrl).href,
         })
         .returning()
-      return row
+      if (!row) throw new Error('Попытка оплаты не записана')
+      return { kind: 'ready', payment: row } as const
     })
   }
 
@@ -415,32 +433,35 @@ export function learnPaymentsService(db: Db, provider: PaymentProvider, effects:
       site: { id: string; settings: unknown }
       studentId: string
       productId: string
+      seen?: CheckoutTerms
       siteUrl?: string
       appUrl: string
     }) {
-      const { site, studentId, productId, siteUrl, appUrl } = input
+      const { site, studentId, productId, seen, siteUrl, appUrl } = input
       const siteId = site.id
       if (!salesOfferUrl(site, siteUrl, await salesSettings(db, siteId)))
         return { kind: 'no_offer' } as const
-      const open = { siteId, studentId, productId, appUrl }
-      let payment = await openPayment(open)
-      if (payment?.providerPaymentId) {
+      const open = { siteId, studentId, productId, appUrl, seen }
+      let opened = await openPayment(open)
+      if (opened.kind === 'ready' && opened.payment.providerPaymentId) {
         const reused = await reusablePayment({
-          ...payment,
-          providerPaymentId: payment.providerPaymentId,
+          ...opened.payment,
+          providerPaymentId: opened.payment.providerPaymentId,
         })
         if (reused) return { kind: 'ready', payment: reused } as const
-        payment = await openPayment(open, payment.id)
+        opened = await openPayment(open, opened.payment.id)
         // Параллельный запрос уже открыл новую попытку у провайдера: отдаём её.
-        if (payment?.providerPaymentId)
-          return { kind: 'ready', payment: await pollPayment(payment) } as const
+        if (opened.kind === 'ready' && opened.payment.providerPaymentId)
+          return { kind: 'ready', payment: await pollPayment(opened.payment) } as const
       }
-      if (!payment) return { kind: 'missing' } as const
+      if (opened.kind !== 'ready') return opened
+      const payment = opened.payment
       try {
         const remote = await provider.createPayment({
           paymentId: payment.id,
           amount: paymentAmount(payment),
-          description: payment.title,
+          // Срок — в описании: ЮKassa показывает его до подтверждения оплаты
+          description: `${payment.title} · ${learnTerm(payment.durationDays)}`,
           returnUrl: payment.returnUrl,
         })
         const updated = await apply(payment, { remote })

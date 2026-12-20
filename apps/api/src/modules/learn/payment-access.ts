@@ -1,4 +1,4 @@
-import { and, asc, eq, isNotNull, isNull, sql } from 'drizzle-orm'
+import { and, asc, eq, isNotNull, isNull, or, sql } from 'drizzle-orm'
 import {
   learnAccess,
   learnCourses,
@@ -80,6 +80,48 @@ export async function paymentTargetOpen(
       ),
     )
   return Boolean(unit)
+}
+
+/**
+ * Есть ли у ученика купленный бессрочный доступ к цели товара или шире: весь курс, тот же модуль,
+ * тот же юнит. Бессрочное поверх бессрочного ничего не даёт, а деньги спишутся
+ */
+export async function lifetimePaidAccess(
+  db: DbOrTx,
+  studentId: string,
+  target: Pick<Payment, 'courseId' | 'moduleId' | 'unitId'>,
+) {
+  const { courseId, moduleId, unitId } = target
+  const [paid] = await db
+    .select({ id: learnAccess.id })
+    .from(learnAccess)
+    .where(
+      and(
+        eq(learnAccess.studentId, studentId),
+        eq(learnAccess.courseId, courseId),
+        eq(learnAccess.source, 'payment'),
+        isNull(learnAccess.lessonId),
+        isNull(learnAccess.expiresAt),
+        unitId
+          ? or(isNull(learnAccess.unitId), eq(learnAccess.unitId, unitId))
+          : isNull(learnAccess.unitId),
+      ),
+    )
+    .limit(1)
+  if (paid || !moduleId) return Boolean(paid)
+  const [module] = await db
+    .select({ id: learnPaidModuleAccess.id })
+    .from(learnPaidModuleAccess)
+    .where(
+      and(
+        eq(learnPaidModuleAccess.studentId, studentId),
+        eq(learnPaidModuleAccess.courseId, courseId),
+        eq(learnPaidModuleAccess.moduleId, moduleId),
+        isNull(learnPaidModuleAccess.expiresAt),
+      ),
+    )
+    .limit(1)
+  return Boolean(module)
 }
 
 /**

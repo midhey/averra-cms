@@ -1,5 +1,5 @@
 import { countRu, formatLearnPrice, learnTerm } from '@averra/schema'
-import { useMutation } from '@tanstack/react-query'
+import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useId, useState } from 'react'
 import { Button, buttonClassName } from '../ui/Button'
 import { Disclosure } from '../ui/Disclosure'
@@ -45,10 +45,16 @@ export function PurchasePanel({
   const [selected, setSelected] = useState<string>()
   const product = items.find(({ id }) => id === selected) ?? items[0]
   const id = useId()
+  const queryClient = useQueryClient()
   const checkout = useMutation({
     mutationFn: learnAccount.checkout,
     onSuccess: ({ confirmationUrl, returnUrl }) =>
       window.location.assign(confirmationUrl ?? returnUrl),
+    // 409: условия товара сменились или доступ уже есть — показываем актуальное, а не старую карточку
+    onError: (error) => {
+      if (error instanceof LearnRequestError && error.status === 409)
+        void queryClient.invalidateQueries({ queryKey: ['learn'] })
+    },
   })
   if (!product || !products.offerUrl) return null
   const next = `/courses/${course.slug}/lessons/${lessonId}`
@@ -97,7 +103,7 @@ export function PurchasePanel({
           <Button
             variant="primary"
             loading={checkout.isPending}
-            onClick={() => checkout.mutate(product.id)}
+            onClick={() => checkout.mutate(product)}
           >
             {checkout.isPending ? 'Открываем оплату…' : `Оплатить ${price}`}
           </Button>

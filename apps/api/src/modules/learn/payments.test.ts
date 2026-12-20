@@ -145,7 +145,7 @@ describe('Продажа доступа к материалам', () => {
   }
 
   const checkout = (productId: string, headers: RequestHeaders) =>
-    request(api.app, `${root}/payments`, 'POST', { productId, priceKopecks: 1 }, headers)
+    request(api.app, `${root}/payments`, 'POST', { productId }, headers)
 
   async function saved(id: string) {
     const [row] = await api.db.select().from(learnPayments).where(eq(learnPayments.id, id))
@@ -540,6 +540,47 @@ describe('Продажа доступа к материалам', () => {
     expect(
       (await request(api.app, `${root}${lesson}`, 'GET', undefined, student.headers)).status,
     ).toBe(200)
+  })
+
+  it('сверяет цену и срок, которые видел ученик, и пишет срок в описание платежа', async () => {
+    await offer()
+    const student = await login()
+    const productId = await product()
+    const pay = (terms: object) =>
+      request(api.app, `${root}/payments`, 'POST', { productId, ...terms }, student.headers)
+    // Вкладка открыта до правки товара: срок был 12 месяцев, теперь 30 дней
+    const stale = await pay({ priceKopecks: 149050, durationDays: 365 })
+    expect(stale.status).toBe(409)
+    expect(await stale.json()).toMatchObject({ error: { code: 'payment_terms_changed' } })
+    expect((await pay({ priceKopecks: 99000, durationDays: 30 })).status).toBe(409)
+    expect(await api.db.select().from(learnPayments)).toHaveLength(0)
+
+    const creates = vi.spyOn(fake.provider, 'createPayment')
+    expect((await pay({ priceKopecks: 149050, durationDays: 30 })).status).toBe(200)
+    expect(creates.mock.calls[0]?.[0].description).toBe('Доступ к практикуму · 1 месяц')
+  })
+
+  it('не продаёт бессрочный доступ поверх купленного бессрочного, а продление срочного — да', async () => {
+    await offer()
+    const student = await login()
+    const lifetime = await product({}, null)
+    const first = await createPayment(lifetime, student.headers)
+    await settle(first.remote)
+    const again = await checkout(lifetime, student.headers)
+    expect(again.status).toBe(409)
+    expect(await again.json()).toMatchObject({ error: { code: 'access_exists' } })
+    // Бессрочный юнит при бессрочном курсе тоже ничего не даёт
+    const unitLifetime = await product({ unitId }, null)
+    expect((await checkout(unitLifetime, student.headers)).status).toBe(409)
+    expect(await api.db.select().from(learnPayments)).toHaveLength(1)
+
+    // Срочный товар по-прежнему можно купить: это продление, так задумано
+    const term = await product({ moduleId: 'advanced' }, 30)
+    expect((await checkout(term, student.headers)).status).toBe(200)
+
+    // Другой ученик без доступа покупает бессрочный как обычно
+    const other = await login('other@example.test')
+    expect((await checkout(lifetime, other.headers)).status).toBe(200)
   })
 
   it('не повторяет ожидающий платёж после смены цены, магазина или его отмены', async () => {
