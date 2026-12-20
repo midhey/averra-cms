@@ -4,6 +4,7 @@ import { cleanup, fireEvent, screen, within } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
 import { renderWithRouter } from '../test/render-with-router'
 import { LearnOverviewScreen } from './OverviewScreen'
+import { ProductsScreen } from './ProductsScreen'
 import { SalesScreen } from './SalesScreen'
 
 const siteId = '275e2d57-beea-401f-ba32-10192c3fd5bc'
@@ -152,4 +153,33 @@ it('«Проверить оплату» сверяет ожидающий пла
   expect(await screen.findByText('Провайдер ещё ждёт оплаты.')).toBeTruthy()
   expect(posts).toEqual([`/api/sites/${siteId}/learn/sales/payments/${paymentId}/check`])
   expect(screen.queryByRole('button', { name: /Вернуть деньги/ })).toBeNull()
+})
+
+it('видимый товар снятого материала помечен «Не продаётся», а не «Показывается»', async () => {
+  const product = {
+    id: '00000000-0000-4000-8000-000000000005',
+    courseId: '00000000-0000-4000-8000-000000000006',
+    moduleId: 'advanced',
+    unitId: null,
+    title: 'Модуль целиком',
+    priceKopecks: 99000,
+    durationDays: 30,
+    visible: true,
+    position: 0,
+    archivedAt: null,
+    course: 'Практикум',
+    module: null,
+    unit: null,
+    onSale: false,
+  }
+  vi.stubGlobal('fetch', async (input: string | URL) => {
+    const url = new URL(input, window.location.origin)
+    if (url.pathname.endsWith('/settings'))
+      return Response.json({ enabled: true, provider: 'ЮKassa', environmentKeys: [], test: true })
+    return Response.json({ items: [product], catalog: [] })
+  })
+  await renderWithRouter(<ProductsScreen />)
+  expect(await screen.findByText('Не продаётся: материал снят')).toBeTruthy()
+  expect(screen.getByText('Практикум · Модуль недоступен')).toBeTruthy()
+  expect(screen.queryByText('Показывается')).toBeNull()
 })

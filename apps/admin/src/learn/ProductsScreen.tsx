@@ -61,9 +61,15 @@ export function ProductsScreen() {
     {
       key: 'visible',
       header: 'В кабинете',
-      cell: ({ visible, archivedAt }) => (
-        <StatusPill tone={visible && !archivedAt ? 'success' : 'neutral'}>
-          {archivedAt ? 'В архиве' : visible ? 'Показывается' : 'Скрыт'}
+      cell: ({ visible, archivedAt, onSale }) => (
+        <StatusPill tone={archivedAt || !visible ? 'neutral' : onSale ? 'success' : 'warning'}>
+          {archivedAt
+            ? 'В архиве'
+            : !visible
+              ? 'Скрыт'
+              : onSale
+                ? 'Показывается'
+                : 'Не продаётся: материал снят'}
         </StatusPill>
       ),
     },
@@ -156,7 +162,11 @@ export function ProductsScreen() {
 }
 
 const targetLabel = ({ course, module, unit, moduleId, unitId }: ProductRow) =>
-  [course ?? 'Курс недоступен', module ?? moduleId, unit ?? (unitId && 'Юнит недоступен')]
+  [
+    course ?? 'Курс недоступен',
+    module ?? (moduleId && 'Модуль недоступен'),
+    unit ?? (unitId && 'Юнит недоступен'),
+  ]
     .filter(Boolean)
     .join(' · ')
 

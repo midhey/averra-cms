@@ -195,18 +195,34 @@ export function CourseScreen({ slug }: { slug: string }) {
 
   async function archive(type: 'unit' | 'lesson', id: string, title: string) {
     const name = type === 'unit' ? 'юнит' : 'урок'
+    // Купленный доступ к юниту пропадёт вместе с ним: владелец видит числа до подтверждения.
+    // Если запрос не удался, сервер сам откажет (409) и объяснит почему
+    const sales =
+      type === 'unit'
+        ? await unitApi.sales
+            .$get({ param: { ...param, id } })
+            .then((response) => (response.ok ? response.json() : undefined))
+            .catch(() => undefined)
+        : undefined
+    const paid = Boolean(sales && (sales.paidGrants > 0 || sales.products > 0))
     if (
       !(await confirm({
         title: `Удалить ${name} «${title}»?`,
         description:
-          type === 'unit'
-            ? 'Юнит и его уроки исчезнут из оглавления. Прогресс и ответы учеников сохранятся.'
-            : 'Урок исчезнет из оглавления. Прогресс и ответы учеников сохранятся.',
-        confirmLabel: `Удалить ${name}`,
+          sales && paid
+            ? `Действующих платных доступов к юниту: ${sales.paidGrants}, товаров: ${sales.products}. Покупатели потеряют этот материал до конца оплаченного срока, деньги сами не вернутся. Товары перестанут продаваться. Прогресс и ответы учеников сохранятся.`
+            : type === 'unit'
+              ? 'Юнит и его уроки исчезнут из оглавления. Прогресс и ответы учеников сохранятся.'
+              : 'Урок исчезнет из оглавления. Прогресс и ответы учеников сохранятся.',
+        confirmLabel: paid ? 'Удалить, несмотря на оплаты' : `Удалить ${name}`,
       }))
     )
       return
-    write.mutate(() => (type === 'unit' ? unitApi : lessonApi).$delete({ param: { ...param, id } }))
+    write.mutate(() =>
+      type === 'unit'
+        ? unitApi.$delete({ param: { ...param, id }, query: paid ? { paid: 'confirm' } : {} })
+        : lessonApi.$delete({ param: { ...param, id } }),
+    )
   }
 
   function reorder(ids: string[], unit?: string) {

@@ -690,13 +690,53 @@ describe('Продажа доступа к материалам', () => {
     expect((await saved(otherShop.id)).status).toBe('canceled')
   })
 
+  it('перед удалением юнита называет число платных доступов и товаров, товар — «Не продаётся»', async () => {
+    await offer()
+    const student = await login()
+    const productId = await product()
+    const created = await createPayment(productId, student.headers)
+    await settle(created.remote)
+    const unitPath = `${admin}/courses/practice/units/unit`
+    const sales = async () =>
+      (await request(api.app, `${unitPath}/sales`, 'GET', undefined, owner.headers)).json()
+    expect(await sales()).toEqual({ paidGrants: 1, products: 1 })
+    // Истёкший доступ покупатель уже не теряет
+    const [grant] = await api.db.select().from(learnAccess)
+    if (!grant) throw new Error('Доступ не выдан')
+    await api.db
+      .update(learnAccess)
+      .set({ expiresAt: new Date(Date.now() - dayMs) })
+      .where(eq(learnAccess.id, grant.id))
+    expect(await sales()).toEqual({ paidGrants: 0, products: 1 })
+    await api.db
+      .update(learnAccess)
+      .set({ expiresAt: grant.expiresAt })
+      .where(eq(learnAccess.id, grant.id))
+
+    const refused = await request(api.app, unitPath, 'DELETE', undefined, owner.headers)
+    expect(refused.status).toBe(409)
+    const { error } = (await refused.json()) as { error: { message: string } }
+    expect(error.message).toContain('1 действующий платный доступ')
+    expect(error.message).toContain('1 товар')
+    expect(
+      (await request(api.app, `${root}${lesson}`, 'GET', undefined, student.headers)).status,
+    ).toBe(200)
+
+    const confirmed = `${unitPath}?paid=confirm`
+    expect((await request(api.app, confirmed, 'DELETE', undefined, owner.headers)).status).toBe(200)
+    expect(await (await seller('/products')).json()).toMatchObject({
+      items: [{ id: productId, visible: true, archivedAt: null, onSale: false }],
+    })
+    expect((await checkout(productId, student.headers)).status).toBe(404)
+  })
+
   it('возвращает оплату, если юнит удалили, пока ученик платил', async () => {
     await offer()
     const student = await login()
     const created = await createPayment(await product(), student.headers)
     const removed = await request(
       api.app,
-      `/api/sites/${api.demoSiteId}/learn/courses/practice/units/unit`,
+      `/api/sites/${api.demoSiteId}/learn/courses/practice/units/unit?paid=confirm`,
       'DELETE',
       undefined,
       owner.headers,
@@ -736,7 +776,7 @@ describe('Продажа доступа к материалам', () => {
     const created = await createPayment(await product(), student.headers)
     const removed = await request(
       api.app,
-      `/api/sites/${api.demoSiteId}/learn/courses/practice/units/unit`,
+      `/api/sites/${api.demoSiteId}/learn/courses/practice/units/unit?paid=confirm`,
       'DELETE',
       undefined,
       owner.headers,
@@ -811,7 +851,7 @@ describe('Продажа доступа к материалам', () => {
     const created = await createPayment(productId, student.headers)
     const removed = await request(
       api.app,
-      `/api/sites/${api.demoSiteId}/learn/courses/practice/units/unit`,
+      `/api/sites/${api.demoSiteId}/learn/courses/practice/units/unit?paid=confirm`,
       'DELETE',
       undefined,
       owner.headers,
@@ -859,7 +899,7 @@ describe('Продажа доступа к материалам', () => {
       const created = await createPayment(await product(), student.headers)
       const removed = await request(
         api.app,
-        `/api/sites/${api.demoSiteId}/learn/courses/practice/units/unit`,
+        `/api/sites/${api.demoSiteId}/learn/courses/practice/units/unit?paid=confirm`,
         'DELETE',
         undefined,
         owner.headers,

@@ -17,11 +17,12 @@ import {
   LearnSiteParams,
   LearnUnitAccessDraft,
   LearnUnitDraft,
+  LearnUnitRemoveQuery,
 } from '@averra/schema'
 import { type Context, Hono } from 'hono'
 import { createMiddleware } from 'hono/factory'
 import { can } from '../../auth/access'
-import { type AuthEnv, requireSite } from '../../auth/middleware'
+import { type AuthEnv, notFound, requireSite } from '../../auth/middleware'
 import type { Db } from '../../db/client'
 import { draftVersionQuery, optionalJsonBody, validate } from '../../validate'
 import { type LearnWriteResult, learnAuthoringRepo } from './authoring-repo'
@@ -240,10 +241,24 @@ export function learnAuthoringRoutes(db: Db) {
           return reply(c, await learn.restoreLesson(siteId, slug, id, revisionId, revision), 200)
         },
       )
-      .delete('/:slug/units/:id', item, remove, async (c) => {
+      // Перед подтверждением удаления: сколько действующих платных доступов и товаров заденет
+      .get('/:slug/units/:id/sales', item, remove, async (c) => {
         const { siteId, slug, id } = c.req.valid('param')
-        return reply(c, await learn.archiveUnit(siteId, slug, id), 200)
+        const sales = await learn.unitSales(siteId, slug, id)
+        return sales ? c.json(sales, 200) : c.json(notFound('Юнит не найден'), 404)
       })
+      // ?paid=confirm — владелец видел число платных доступов и товаров. Без него такой юнит — 409
+      .delete(
+        '/:slug/units/:id',
+        item,
+        remove,
+        validate('query', LearnUnitRemoveQuery),
+        async (c) => {
+          const { siteId, slug, id } = c.req.valid('param')
+          const confirmed = c.req.valid('query').paid === 'confirm'
+          return reply(c, await learn.archiveUnit(siteId, slug, id, confirmed), 200)
+        },
+      )
       .delete('/:slug/lessons/:id', item, remove, async (c) => {
         const { siteId, slug, id } = c.req.valid('param')
         return reply(c, await learn.archiveLesson(siteId, slug, id), 200)
