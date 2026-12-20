@@ -53,6 +53,14 @@
   font-weight: var(--font-weight-action);
 }
 
+// Вторичная с рамкой цвета темы: рамку меняет переменная, поэтому наведение, тень и подъём —
+// как у вторичной, а не копия её правил
+.brand {
+  --button-secondary-border: var(--color-primary);
+
+  @include components.button-secondary;
+}
+
 .danger {
   color: var(--color-danger-text);
   background: transparent;
@@ -121,6 +129,19 @@
 
 .block {
   @include components.button-block;
+}
+
+// Перенос подписи — пропс wrap: раньше страницы ставили white-space кнопке по тегу
+.wrap {
+  max-inline-size: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: center;
+}
+
+.alignStart {
+  justify-content: start;
+  text-align: start;
 }
 
 .small {

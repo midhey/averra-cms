@@ -24,6 +24,24 @@ describe('Button', () => {
     )
   })
 
+  it('brand, wrap и align — пропсы мастера: странице не нужно перебивать кнопку по тегу', () => {
+    expect(buttonClassName({ variant: 'brand' })).not.toBe(
+      buttonClassName({ variant: 'secondary' }),
+    )
+    expect(buttonClassName({ wrap: true })).not.toBe(buttonClassName())
+    expect(buttonClassName({ align: 'start' })).not.toBe(buttonClassName())
+    expect(buttonClassName({ align: 'center' })).toBe(buttonClassName())
+    render(
+      <Button wrap align="start">
+        Длинный пункт меню
+      </Button>,
+    )
+    const button = screen.getByRole('button', { name: 'Длинный пункт меню' })
+    expect(button.className).toBe(buttonClassName({ wrap: true, align: 'start' }))
+    // wrap — пропс вида, в DOM атрибутом не уходит
+    expect(button.hasAttribute('wrap')).toBe(false)
+  })
+
   it('по умолчанию type="button": случайно форму не отправит', () => {
     render(<Button>Сохранить</Button>)
     expect(screen.getByRole('button', { name: 'Сохранить' })).toHaveProperty('type', 'button')

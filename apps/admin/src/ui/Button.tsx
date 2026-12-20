@@ -9,7 +9,8 @@ import { Icon, type IconName } from './Icon'
  * (подвал, тёмная карточка «С чего начать»), outline — прозрачная с рамкой цвета текста подложки:
  * вторичная рядом с inverse на тёмной карточке («Тест уровня» в программе курса), highlight —
  * яркая заливка темы на тёмной карточке («Следующий урок», «Начать с уровня…»; цвет —
- * --button-highlight), danger — удаление
+ * --button-highlight), brand — вторичная с рамкой цвета темы («К оглавлению курса» в итоге урока),
+ * danger — удаление
  */
 export type ButtonVariant =
   | 'primary'
@@ -18,6 +19,7 @@ export type ButtonVariant =
   | 'inverse'
   | 'outline'
   | 'highlight'
+  | 'brand'
   | 'danger'
 /**
  * Высота: compact — 28 px, на сенсорном экране 44 (озвучка в строке списка слов: строка остаётся
@@ -34,15 +36,30 @@ type Look = {
   size?: ButtonSize | undefined
   /** Во всю ширину колонки, подпись по центру и переносится: кнопка формы входа, CTA на телефоне */
   block?: boolean | undefined
+  /**
+   * Длинная подпись переносится, кнопка не шире колонки: CTA в узкой карточке курса, пункт меню,
+   * слово в упражнении. Без него подпись в одну строку
+   */
+  wrap?: boolean | undefined
+  /** Подпись у начальной стороны, а не по центру: пункты выпадающего меню действий */
+  align?: 'center' | 'start' | undefined
 }
 
 /** Вид кнопки для ссылки (Link роутера, mailto): «Новая страница», «Ответить письмом» */
-export function buttonClassName({ variant = 'secondary', size = 'medium', block }: Look = {}) {
+export function buttonClassName({
+  variant = 'secondary',
+  size = 'medium',
+  block,
+  wrap,
+  align = 'center',
+}: Look = {}) {
   return cx(
     styles.button,
     styles[variant],
     size !== 'medium' && styles[size],
     block && styles.block,
+    wrap && styles.wrap,
+    align === 'start' && styles.alignStart,
   )
 }
 
@@ -62,6 +79,8 @@ export function Button({
   variant,
   size,
   block,
+  wrap,
+  align,
   loading = false,
   icon,
   type = 'button',
@@ -79,7 +98,7 @@ export function Button({
       type={type}
       disabled={disabled}
       title={title ?? (unavailable && !loading ? 'Действие недоступно' : undefined)}
-      className={cx(buttonClassName({ variant, size, block }), className)}
+      className={cx(buttonClassName({ variant, size, block, wrap, align }), className)}
       aria-busy={loading || undefined}
       aria-disabled={loading || unavailable || undefined}
       onClick={(event) => {

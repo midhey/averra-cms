@@ -195,6 +195,21 @@ export function CabinetKitShowcase({ Section }: { Section: (props: SectionProps)
             Получить код
           </Button>
         </div>
+        <p className={styles.note}>
+          «К оглавлению курса» — вид brand: вторичная с рамкой цвета темы. wrap — длинная подпись
+          переносится, кнопка не шире колонки (кнопка в узкой карточке курса).
+        </p>
+        <div className={styles.row}>
+          <Button variant="brand">К оглавлению курса</Button>
+          <Button variant="brand" data-demo-state="hover">
+            Наведение
+          </Button>
+        </div>
+        <div className={styles.narrow}>
+          <Button variant="primary" wrap>
+            Продолжить урок «Present Perfect и разница с Past Simple»
+          </Button>
+        </div>
         <div className={styles.row}>
           <TextLinkButton variant="action">Изменить почту</TextLinkButton>
           <TextLinkButton variant="action" disabled>
