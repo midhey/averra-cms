@@ -9,14 +9,23 @@ import {
   legalPages,
 } from '@averra/schema'
 import { getIP } from 'better-auth/api'
+import { and, eq, isNull, sql } from 'drizzle-orm'
 import { type Context, Hono } from 'hono'
 import { bodyLimit } from 'hono/body-limit'
 import { etag } from 'hono/etag'
 import { createMiddleware } from 'hono/factory'
 import { forbidden, notFound, unauthorized } from '../../auth/middleware'
 import type { Db } from '../../db/client'
-import { checkDailyMail, dailyMailLimits } from '../../mail/daily-limits'
+import { learnInvitations, learnStudents, users } from '../../db/schema'
+import {
+  checkDailyMail,
+  dailyMailLimits,
+  dailyMailUsage,
+  LOGIN_CODES_WARN_SHARE,
+} from '../../mail/daily-limits'
 import { mailboxKey } from '../../mail/mailbox-key'
+import { enqueueMail } from '../../mail/outbox'
+import { toMailLine } from '../../mail/templates/line'
 import { createRateLimiter, type RateLimiter } from '../../rate-limit'
 import { validate, validationError } from '../../validate'
 import type { MailDeps } from '../mail/routes'
@@ -95,6 +104,65 @@ function rateLimited(c: Context, limiter: RateLimiter, key: string) {
 /** Журнал о пределе — не чаще раза в час: при атаке каждая строка о каждом отказе забила бы его */
 const LIMIT_LOG_EVERY_MS = 60 * 60_000
 
+/** Предупреждение владельцам о кодах входа — не чаще раза в сутки */
+const WARN_EVERY_MS = 24 * 60 * 60_000
+
+/**
+ * Адрес уже учится на сайте или приглашён: ему код положен и из запаса суточного предела, когда
+ * новых адресов набралось слишком много (dailyMailLimits.loginCodesNewAddresses)
+ */
+async function knownLearner(db: Db, siteId: string, email: string) {
+  const address = email.toLowerCase()
+  const [student] = await db
+    .select({ id: learnStudents.id })
+    .from(learnStudents)
+    .where(and(eq(learnStudents.siteId, siteId), sql`lower(${learnStudents.email}) = ${address}`))
+    .limit(1)
+  if (student) return true
+  const [invited] = await db
+    .select({ id: learnInvitations.id })
+    .from(learnInvitations)
+    .where(
+      and(eq(learnInvitations.siteId, siteId), sql`lower(${learnInvitations.email}) = ${address}`),
+    )
+    .limit(1)
+  return invited !== undefined
+}
+
+/**
+ * Письмо владельцам: коды входа подходят к суточному потолку. Общим шаблоном «Уведомление»
+ * прямо в очередь писем, а не через подписки модуля уведомлений: это защита ящика клиента,
+ * владелец должен узнать о ней, даже если служебных получателей не завёл
+ */
+async function warnOwnersAboutCodes(db: Db, siteName: string, used: number) {
+  const owners = await db
+    .select({ email: users.email })
+    .from(users)
+    .where(and(eq(users.role, 'owner'), isNull(users.disabledAt)))
+  const { max } = dailyMailLimits.loginCodes
+  const reserve = max - dailyMailLimits.loginCodesNewAddresses.max
+  await db.transaction(async (tx) => {
+    for (const owner of owners) {
+      await enqueueMail(tx, {
+        template: 'notification',
+        to: owner.email,
+        data: {
+          title: toMailLine(
+            `${siteName}: коды входа в кабинет подходят к суточному пределу`,
+            200,
+            'Коды входа подходят к суточному пределу',
+          ),
+          lines: [
+            `За сутки отправлено ${used} кодов входа из ${max}. Если столько учеников не входило, похоже, что форму входа используют для рассылки на чужие адреса.`,
+            `Новым адресам коды перестанут уходить на ${max - reserve}-м письме, последние ${reserve} — запас для тех, кто уже учится или приглашён. Счёт — за последние 24 часа.`,
+          ],
+          fields: [],
+        },
+      })
+    }
+  })
+}
+
 export function learnStudentRoutes({
   db,
   learnAuth,
@@ -108,6 +176,8 @@ export function learnStudentRoutes({
   const send = otpLimits(learnRequestCodeLimits)
   const sendPerSite = createRateLimiter(learnRequestCodeSiteLimit)
   let limitLoggedAt = Number.NEGATIVE_INFINITY
+  // В памяти: после перезапуска API предупреждение может прийти ещё раз, если счёт всё ещё высок
+  let warnedAt = Number.NEGATIVE_INFINITY
   const verify = otpLimits(learnVerifyCodeLimits)
   const register = otpLimits(learnVerifyCodeLimits)
   const sync = createRateLimiter({ max: 240, windowMs: 60_000 })
@@ -133,6 +203,29 @@ export function learnStudentRoutes({
     c.header('Cache-Control', 'private, no-store')
     return next()
   })
+  /**
+   * Коды входа дошли до LOGIN_CODES_WARN_SHARE суточного предела — письмо владельцам, раз в
+   * сутки. Сбой письма не мешает коду: он уже в очереди
+   */
+  async function warnIfNearLimit(siteName: string, now: Date) {
+    if (now.getTime() - warnedAt < WARN_EVERY_MS) return
+    try {
+      const { count } = await dailyMailUsage(db, dailyMailLimits.loginCodes, { now })
+      if (count < Math.ceil(dailyMailLimits.loginCodes.max * LOGIN_CODES_WARN_SHARE)) return
+      warnedAt = now.getTime()
+      await warnOwnersAboutCodes(db, toMailLine(siteName, 80, 'Кабинет ученика'), count)
+      mail.wake()
+      log(
+        `[${now.toISOString()}] Кабинет учеников: за сутки ${count} кодов входа из ` +
+          `${dailyMailLimits.loginCodes.max}, владельцам ушло предупреждение`,
+      )
+    } catch (error) {
+      log(
+        `Кабинет учеников: предупреждение о кодах входа не поставлено: ${error instanceof Error ? error.message : String(error)}`,
+      )
+    }
+  }
+
   function setStudentCookie(c: Context, cookie?: string) {
     if (!cookie) return
     c.header('Set-Cookie', cookie)
@@ -180,13 +273,19 @@ export function learnStudentRoutes({
               'На этот адрес за сутки ушло слишком много кодов. Попробуйте позже',
             )
           }
-          const daily = await checkDailyMail(db, dailyMailLimits.loginCodes, { now })
+          // Знакомым адресам — весь предел, новым — без запаса: рассылка на чужие адреса не
+          // запирает кабинет тем, кто уже учится
+          const limit = (await knownLearner(db, site.id, email))
+            ? dailyMailLimits.loginCodes
+            : dailyMailLimits.loginCodesNewAddresses
+          const daily = await checkDailyMail(db, limit, { now })
           if (!daily.allowed) {
             if (now.getTime() - limitLoggedAt >= LIMIT_LOG_EVERY_MS) {
               limitLoggedAt = now.getTime()
               log(
                 `[${now.toISOString()}] Кабинет учеников: исчерпан суточный предел кодов входа ` +
-                  `(${dailyMailLimits.loginCodes.max} писем), новые коды не отправляются. ` +
+                  `(${limit.max} писем${limit === dailyMailLimits.loginCodes ? '' : ' на новые адреса'}), ` +
+                  'новые коды не отправляются. ' +
                   'Похоже на рассылку на чужие адреса: проверьте запросы /api/learn/app/auth/request',
               )
             }
@@ -198,6 +297,7 @@ export function learnStudentRoutes({
           }
           await learnAuth.requestCode(site, email)
           mail.wake()
+          await warnIfNearLimit(site.name, now)
           return c.json({ ok: true }, 200)
         },
       )
