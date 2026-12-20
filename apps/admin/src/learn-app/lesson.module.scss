@@ -303,7 +303,7 @@
   border-radius: 50%;
   background: var(--level-4);
   color: var(--level-4-text);
-  box-shadow: 0 ui.rem(6) ui.rem(14) color-mix(in srgb, var(--color-text) 16%, transparent);
+  box-shadow: 0 ui.rem(6) ui.rem(14) color-mix(in srgb, var(--paper-shadow-ink) 16%, transparent);
   rotate: -6deg;
 
   img { border-radius: 50%; }
@@ -321,15 +321,16 @@
   }
 }
 
-// «Следующий урок» — главное действие: тёмная карточка, кнопка цвета уровня B1
+// «Следующий урок» — главное действие: тёмная карточка, кнопка цвета уровня B1. Заливка — общим
+// миксином: он же меняет кольцо фокуса, иначе кольцо цвета акцента на акценте не видно
 section.outro {
+  @include ui.primary-fill;
+
   align-items: center;
   gap: var(--space-3) ui.rem(32);
   padding: ui.rem(28) ui.rem(32);
   border-radius: var(--radius-card);
-  background: var(--color-primary);
-  color: var(--color-primary-text);
-  box-shadow: 0 ui.rem(16) ui.rem(30) color-mix(in srgb, var(--color-text) 20%, transparent);
+  box-shadow: 0 ui.rem(16) ui.rem(30) color-mix(in srgb, var(--paper-shadow-ink) 20%, transparent);
 
   @include ui.breakpoint(small) { grid-template-columns: minmax(0, 1fr) auto; }
 
@@ -343,7 +344,7 @@ section.outro {
 }
 
 .outroLabel {
-  color: color-mix(in srgb, var(--level-3) 70%, var(--sticker-1));
+  color: var(--color-primary-accent);
   font-size: ui.rem(12);
   font-weight: 800;
   letter-spacing: 0.1em;

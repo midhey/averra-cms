@@ -26,11 +26,9 @@
 }
 
 .inverse {
-  --color-focus-ring: var(--color-primary-text);
+  @include ui.primary-fill;
 
   border-color: var(--color-primary);
-  color: var(--color-primary-text);
-  background: var(--color-primary);
 }
 
 .interactive {

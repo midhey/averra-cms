@@ -615,14 +615,12 @@
 }
 
 .resume {
-  --color-focus-ring: var(--learn-inverse-focus);
+  @include ui.primary-fill;
 
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   overflow: hidden;
   border-radius: var(--radius-card);
-  color: var(--color-primary-text);
-  background: var(--color-primary);
 
   .meter { color: inherit; }
 
@@ -814,13 +812,11 @@
   &:focus-visible { outline-offset: -0.1875rem; }
 
   &[aria-selected="true"] {
-    // Кольцо фокуса — внутри заливки акцентом: цвета фокуса там не видно (1:1 в любой теме), а
-    // --learn-inverse-focus тема выбирает с контрастом к акценту
-    --color-focus-ring: var(--learn-inverse-focus);
+    // Кольцо фокуса — внутри заливки акцентом: цвета фокуса там не видно (1:1 в любой теме),
+    // поэтому заливка — общим миксином, он меняет и кольцо
+    @include ui.primary-fill;
 
     border-color: var(--color-primary);
-    color: var(--color-primary-text);
-    background: var(--color-primary);
     text-decoration: underline;
     text-underline-offset: 0.16em;
   }

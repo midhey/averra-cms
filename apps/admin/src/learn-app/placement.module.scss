@@ -159,7 +159,7 @@
 
 .startCard {
   rotate: -0.6deg;
-  box-shadow: 0 ui.rem(16) ui.rem(34) color-mix(in srgb, var(--color-text) 14%, transparent);
+  box-shadow: 0 ui.rem(16) ui.rem(34) color-mix(in srgb, var(--paper-shadow-ink) 14%, transparent);
 }
 
 .introAside {
@@ -410,7 +410,7 @@
       [data-part="option-key"] {
         border-color: var(--color-primary);
         background: var(--color-primary);
-        color: color-mix(in srgb, var(--level-3) 70%, var(--sticker-1));
+        color: var(--color-primary-accent);
       }
     }
 
@@ -561,17 +561,18 @@
   transform-origin: left;
 }
 
+// Заливка — общим миксином: кнопка и ссылка внутри получают видимое кольцо фокуса
 section.recommendation {
+  @include ui.primary-fill;
+
   display: grid;
   gap: ui.rem(14);
   padding: ui.rem(24);
   border-radius: var(--radius-card);
-  background: var(--color-primary);
-  color: var(--color-primary-text);
-  box-shadow: 0 ui.rem(16) ui.rem(34) color-mix(in srgb, var(--color-text) 18%, transparent);
+  box-shadow: 0 ui.rem(16) ui.rem(34) color-mix(in srgb, var(--paper-shadow-ink) 18%, transparent);
 
   h2 {
-    color: color-mix(in srgb, var(--level-3) 70%, var(--sticker-1));
+    color: var(--color-primary-accent);
     font-family: var(--font-sans);
     font-size: ui.rem(12);
     font-weight: 800;
