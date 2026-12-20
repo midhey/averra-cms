@@ -8,8 +8,11 @@ import { type LearnBlock, learnReferenceArticlePath } from '@averra/schema'
 import type { ContextType } from 'react'
 import { Button, type ButtonSize, type IconButtonShape, iconButtonClassName } from '../ui/Button'
 import { Card } from '../ui/Card'
+import { ChoiceOption } from '../ui/ChoiceOption'
 import { cx } from '../ui/cx'
 import { Disclosure } from '../ui/Disclosure'
+import { Select, TextArea, TextInput } from '../ui/Field'
+import { ProgressBar } from '../ui/ProgressBar'
 import { Stamp } from '../ui/Stamp'
 import { Sticker } from '../ui/Sticker'
 import { TextLink, textLinkClassName } from '../ui/TextLink'
@@ -69,6 +72,23 @@ export const lessonNotebook = {
       {children}
     </Disclosure>
   ),
+  // Вариант ответа, поля и полоса прогресса плеера — те же мастера, что у остального кабинета:
+  // вид урока и теста уровня не расходится с «Проверьте себя» справочника (общие миксины)
+  Choice: ({ appearance, result, children }) => (
+    <ChoiceOption appearance={appearance} result={result}>
+      {children}
+    </ChoiceOption>
+  ),
+  Field: (props) => {
+    if (props.multiline) {
+      const { multiline: _multiline, ...rest } = props
+      return <TextArea {...rest} />
+    }
+    const { multiline: _multiline, ...rest } = props
+    return <TextInput {...rest} />
+  },
+  Select: (props) => <Select {...props} />,
+  Progress: (props) => <ProgressBar {...props} />,
 } satisfies NonNullable<ContextType<typeof LearnPlayerUi>>
 
 // «Слова урока»: озвучка — компактный круг (28 px, на сенсорном экране 44), строка остаётся строкой

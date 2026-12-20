@@ -244,7 +244,11 @@ sidebar:
   `data-learn-theme` на свой блок.
 - **Блоки сайта внутри кабинета** (плеер урока, упражнения, `ListenButton` из `@averra/blocks`)
   получают мастер-компоненты кабинета через контекст `LearnPlayerUi` (набор `lessonNotebook` из
-  `apps/admin/src/learn-app/LessonNotebook.tsx`) и живут на шкале кита. Без контекста — на сайте и в
+  `apps/admin/src/learn-app/LessonNotebook.tsx`) и живут на шкале кита. Слоты: `Button`, `Hint`,
+  `Material`, `Row`, `Toc`, `Choice` (вариант ответа — `ChoiceOption`), `Field` (поле ответа —
+  `TextInput`/`TextArea`), `Select`, `Progress` (`ProgressBar`). Тест уровня берёт варианты через
+  тот же слот (`appearance="card"`), а не переоформляет их снаружи. Правила полей и кнопок сайта в
+  `player.module.css` мастер-элементы (`data-learn-control`) не трогают. Без контекста — на сайте и в
   предпросмотре урока — плеер рисует свои кнопки на шкале сайта: предпросмотр ставит
   `data-site-scale` на свой блок, на нём `learnThemeCss` объявляет `themeScales`.
 - **Справочник** получает тот же CSS строкой: `packages/ui/src/learn-server.scss` собирается в
@@ -283,7 +287,9 @@ sidebar:
 | `IconButton`, `iconButtonClassName` | `label` (обязателен), `icon`, `variant`: `quiet`, `secondary`, `primary` («Слушать» в тесте уровня); `size` (как у `Button`, `compact` — озвучка в «Словах урока»), `shape`: `square`, `round` (круг), `badge`. Радиус и ширину кнопки страница не задаёт | — |
 | `TextLink`, `textLinkClassName` | `variant`: `plain` (цвет текста, тонкая линия), `action` (жирная, линия `--color-link-line`); `size`: без него — кегль текста вокруг, `body`, `caption` («Справочник курса», «Все курсы →» на телефоне). Ссылка на страницу — `TextLink`, своих классов ссылки-действия у страниц нет | `class="text-link"` |
 | `TextLinkButton` | действие без перехода в виде ссылки («Изменить почту», «Пройти урок ещё раз»): `variant` и `size` как у `TextLink`, `danger` | — |
-| `ProgressBar` | `value`, `max`, `tone`: `primary`, `action`, `level`, `inverse`; `size`: `medium`, `thin`; подпись — `aria-label` | `progress` |
+| `ProgressBar` | `value`, `max`, `tone`: `primary`, `action`, `level`, `inverse`; `size`: `medium`, `thin`; подпись — `aria-label`. Миксин `progress` — и у полосы чтения справочника | `progress` |
+| `ChoiceOption` | вариант ответа (радио-карточка): `appearance`: `pill` (урок), `card` (тест уровня: 58 px, буква в кружке, радио скрыто, в контрастном режиме видно); `result`: `correct`, `incorrect` (пунктир и зачёркнутый текст). Миксин `choice-option` — и у «Проверьте себя» справочника | `label[data-appearance][data-result] > input[type=radio] + span[data-part=option-key]? + span[data-part=option-text] + span[data-part=option-result]?` (справочник: `.question-options label`) |
+| `Field` (`TextInput`, `TextArea`, `Select`) | вид поля — миксин `field`: тот же у поиска и выбора курса справочника и у полей ответа плеера в кабинете | `input`, `textarea`, `select`, `span[data-part=trigger]` (справочник: `.catalog-controls`) |
 | `Breadcrumbs` | `items: { label, link? }[]` (ссылка — render-функция с `title` и `children`), `label`, `current` | `nav.crumbs > ol > li > a/span[aria-current]` |
 | `Disclosure` | `summary`, `variant`: `quiet`, `card`, `add` (карточка пунктиром, «+ своё слово»), `action` (подчёркнутая ссылка, «Изменить цель»), `divider` (раздел под чертой, «Мои данные…»), `toc`; `open`, `onToggle`. В админке и кабинете сырой `<details>` не пишут | `details.disclosure[data-variant] > summary + div` |
 | `FilterChips` | `label`, `options: { value, label, count? }[]`, `value`, `onChange`. Вид пилюли — общий миксин `chip-pill` с `SegmentedControl appearance="chips"`: компоненты два (кнопки с `aria-pressed` и радиокнопки), пилюля одна | — |

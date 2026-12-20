@@ -1,0 +1,39 @@
+@use "../foundation" as ui;
+
+// Полоса прогресса — нативный <progress> (диктор сам читает долю): мастер ProgressBar, полоса
+// плеера урока в кабинете (LearnPlayerUi.Progress) и полоса чтения справочника. Заполнение и
+// дорожка — переменные --progress-fill и --progress-track: тон меняет только их. В режиме высокой
+// контрастности полоса остаётся системной — своя раскраска там пропала бы
+@mixin progress($height: ui.rem(8)) {
+  --progress-fill: var(--color-primary);
+  --progress-track: color-mix(in srgb, var(--color-border) 72%, var(--color-surface));
+
+  display: block;
+  flex: 1;
+  width: 100%;
+  min-width: 0;
+  height: $height;
+  accent-color: var(--progress-fill);
+
+  @media (forced-colors: none) {
+    overflow: hidden;
+    appearance: none;
+    background: var(--progress-track);
+    border: 0;
+    border-radius: var(--radius-pill);
+
+    &::-webkit-progress-bar {
+      background: var(--progress-track);
+    }
+
+    &::-webkit-progress-value {
+      background: var(--progress-fill);
+      border-radius: var(--radius-pill);
+    }
+
+    &::-moz-progress-bar {
+      background: var(--progress-fill);
+      border-radius: var(--radius-pill);
+    }
+  }
+}

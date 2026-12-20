@@ -7,6 +7,7 @@ import { Button, buttonClassName, IconButton } from '../ui/Button'
 import { Card } from '../ui/Card'
 import { CardStack } from '../ui/CardStack'
 import { Checkbox } from '../ui/Checkbox'
+import { ChoiceOption } from '../ui/ChoiceOption'
 import { Disclosure } from '../ui/Disclosure'
 import { EmptyState } from '../ui/EmptyState'
 import { FilterChips } from '../ui/FilterChips'
@@ -349,6 +350,33 @@ export function CabinetKitShowcase({ Section }: { Section: (props: SectionProps)
           <ProgressBar tone="level" value={7} max={20} aria-label="Пройдено карточек" />
           <ProgressBar tone="action" value={12} max={20} aria-label="Есть записи" />
         </div>
+        {/* Вариант ответа плеера: таблетка урока, карточка теста уровня, неверный после проверки */}
+        <fieldset className={styles.row}>
+          <legend>Вариант ответа (ChoiceOption)</legend>
+          <ChoiceOption>
+            <input type="radio" name="kit-choice" defaultChecked />{' '}
+            <span data-part="option-text">went</span>
+          </ChoiceOption>
+          <ChoiceOption result="incorrect">
+            <input type="radio" name="kit-choice-checked" defaultChecked />{' '}
+            <span data-part="option-text">goed</span>
+            <span data-part="option-result">× Неверный ответ</span>
+          </ChoiceOption>
+          <ChoiceOption appearance="card">
+            <input type="radio" name="kit-choice-card" defaultChecked />
+            <span data-part="option-key" aria-hidden="true">
+              A
+            </span>
+            <span data-part="option-text">I have been here since Monday.</span>
+          </ChoiceOption>
+          <ChoiceOption appearance="card">
+            <input type="radio" name="kit-choice-card" />
+            <span data-part="option-key" aria-hidden="true">
+              B
+            </span>
+            <span data-part="option-text">I am here since Monday.</span>
+          </ChoiceOption>
+        </fieldset>
         <InlineAlert tone="info" live>
           Сейчас прогресс хранится только в этой вкладке.
         </InlineAlert>

@@ -342,6 +342,40 @@ describe('шапка и подвал кабинета и справочника 
   })
 })
 
+describe('вариант ответа, поле и полоса прогресса — миксины кабинета и справочника', () => {
+  const compressed = (file: string) =>
+    compile(file, { importers: [averraUiImporter], style: 'compressed' }).css
+  const reference = compressed(learnServerStyle.source)
+
+  it('вариант ответа: тот же вид у ChoiceOption и «Проверьте себя» справочника', () => {
+    const option = rule(compressed(resolve(adminUi, 'ChoiceOption.module.scss')), '.option')
+    expect(option.border).toBe('.0625rem solid var(--color-control-border)')
+    expect(rule(reference, '.question-options label')).toEqual(option)
+  })
+
+  it('карточка теста уровня: радио скрыто, но в контрастном режиме видно; выбор не только цветом', () => {
+    const source = compressed(resolve(adminUi, 'ChoiceOption.module.scss'))
+    expect(rule(source, '.option[data-appearance=card]>input').opacity).toBe('0')
+    expect(source).toMatch(
+      /@media ?\(forced-colors: ?active\) ?\{\.option\[data-appearance=card\]>input\{[^}]*opacity:1/u,
+    )
+    expect(rule(source, '.option:has(:checked)')['font-weight']).toBe('var(--font-weight-bold)')
+    expect(rule(source, '.option[data-result=incorrect]')['border-style']).toBe('dashed')
+  })
+
+  it('поле: Field и поиск справочника на одном миксине, полоса — тоже', () => {
+    const input = rule(compressed(resolve(adminUi, 'Field.module.scss')), '.input')
+    const search = rule(reference, '.catalog-controls :is(input,select,[data-part=trigger])')
+    expect(search.border).toBe(input.border)
+    expect(search['border-radius']).toBe(input['border-radius'])
+    const bar = rule(compressed(resolve(adminUi, 'ProgressBar.module.scss')), '.bar')
+    expect(bar.height).toBe('.5rem')
+    const meter = rule(reference, '.reading-meter progress')
+    expect(meter['--progress-fill']).toBe('var(--hand-ink)')
+    expect(meter['accent-color']).toBe(bar['accent-color'])
+  })
+})
+
 describe('кабинет не меняет размер мастер-кнопки снаружи', () => {
   // Высоту, поля, кегль и вес даёт Button (size, токен --button-font-weight). Странице остаются
   // место в сетке и цвет рамки

@@ -215,26 +215,16 @@ mark {
   max-inline-size: 20rem;
 }
 
+// Вид поля — миксин field (learn-server.scss), общий с Field кабинета. Здесь — только бумажный фон
 .catalog-controls :is(input, select, [data-part="trigger"]) {
   display: block;
-  inline-size: 100%;
-  min-inline-size: 0;
-  min-block-size: var(--size-control);
-  padding: var(--space-2) var(--space-3);
-  border: 1px solid var(--color-control-border);
-  border-radius: var(--radius-control);
-  color: var(--color-text);
   background: var(--paper);
-  font: inherit;
+  font-family: inherit;
 }
 
 .catalog-controls :is(select, [data-part="trigger"]) {
   font-weight: var(--font-weight-semibold);
   text-overflow: ellipsis;
-}
-
-.catalog-controls input::placeholder {
-  color: var(--color-text-placeholder);
 }
 
 .catalog-box {
@@ -854,32 +844,6 @@ mark {
   font-variant-numeric: tabular-nums;
 }
 
-.reading-meter progress {
-  appearance: none;
-  flex: 1;
-  inline-size: 100%;
-  min-inline-size: 0;
-  block-size: 0.3rem;
-  overflow: hidden;
-  border: 0;
-  border-radius: var(--radius-pill);
-  color: var(--hand-ink);
-  background: var(--color-border);
-  accent-color: var(--hand-ink);
-}
-
-.reading-meter progress::-webkit-progress-bar {
-  background: var(--color-border);
-}
-
-.reading-meter progress::-webkit-progress-value {
-  background: var(--hand-ink);
-}
-
-.reading-meter progress::-moz-progress-bar {
-  background: var(--hand-ink);
-}
-
 .related {
   margin-block-start: var(--space-3);
 }
@@ -1088,32 +1052,7 @@ mark {
   gap: var(--space-2);
 }
 
-.question-options label {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-2);
-  min-inline-size: 0;
-  max-inline-size: 100%;
-  min-block-size: var(--size-control);
-  padding: var(--space-2) var(--space-3);
-  border: 1px solid var(--color-control-border);
-  border-radius: var(--radius-control);
-  background: var(--color-background);
-  cursor: pointer;
-}
-
-.question-options input {
-  flex: none;
-  margin: 0;
-  accent-color: var(--color-primary);
-}
-
-.question-options label:has(input:checked) {
-  border-color: var(--color-primary);
-  background: var(--color-surface-accent);
-  box-shadow: inset 0 0 0 1px var(--color-primary);
-}
-
+// Вариант ответа — миксин choice-option (learn-server.scss), общий с плеером урока в кабинете
 .quiz details {
   margin-block-start: var(--space-3);
   padding-block-start: var(--space-2);

@@ -65,6 +65,23 @@
   @include components.learn-footer;
 }
 
+// Поле поиска и выбор курса, вариант ответа «Проверьте себя», полоса чтения — те же миксины,
+// что у Field, вариантов ответа плеера и ProgressBar кабинета
+.catalog-controls :is(input, select, [data-part="trigger"]) {
+  @include components.field;
+}
+
+.question-options label {
+  @include components.choice-option;
+}
+
+.reading-meter progress {
+  @include components.progress(0.3rem);
+
+  --progress-fill: var(--hand-ink);
+  --progress-track: var(--color-border);
+}
+
 .reference-burger {
   @include components.burger-menu;
 }

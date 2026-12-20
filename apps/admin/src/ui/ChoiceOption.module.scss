@@ -1,0 +1,7 @@
+@use "@averra/ui/components";
+
+// Вид — миксин choice-option, общий с «Проверьте себя» серверного справочника. Вариант (таблетка
+// урока, карточка теста уровня) — пропс appearance, а не правило страницы
+.option {
+  @include components.choice-option;
+}

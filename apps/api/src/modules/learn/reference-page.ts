@@ -199,7 +199,7 @@ function quiz(questions: LearnReferenceContent['quiz']) {
         <fieldset>
           <legend><span>${index + 1}.</span> ${prompt}</legend>
           <div class="question-options">
-            ${options.map((option) => html`<label><input type="radio" name="question-${index}" /> <span>${option}</span></label>`)}
+            ${options.map((option) => html`<label><input type="radio" name="question-${index}" /> <span data-part="option-text">${option}</span></label>`)}
           </div>
           <details class="disclosure" data-variant="quiet">
             <summary>Проверить ответ</summary>
