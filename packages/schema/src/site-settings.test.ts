@@ -12,6 +12,7 @@ import {
   Redirects,
   readSiteSettings,
   redirectLocation,
+  redirectsTo,
   redirectTableIssues,
   SITE_ROOT_FILES,
   SiteSettingsPatch,
@@ -388,6 +389,25 @@ describe('редиректы', () => {
         { from: '/b', to: 'https://example.ru/a' },
       ]).success,
     ).toBe(true)
+  })
+
+  it('находит редиректы, которые ведут на путь страницы: путём и ссылкой на свой сайт', () => {
+    const redirects = Redirects.parse([
+      { from: '/akciya', to: '/sale/?utm_source=mail' },
+      { from: '/old', to: 'https://example.ru/sale#top' },
+      { from: '/other', to: 'https://other.ru/sale' },
+      { from: '/similar', to: '/sale-2024' },
+      { from: '/cyr', to: '/скидки' },
+    ])
+    const sameSite = (href: string) =>
+      href.startsWith('https://example.ru/') ? href.slice('https://example.ru'.length) : undefined
+    expect(redirectsTo(redirects, '/sale', sameSite).map(({ from }) => from)).toEqual([
+      '/akciya',
+      '/old',
+    ])
+    // Без адреса сайта ссылка https считается внешней
+    expect(redirectsTo(redirects, '/sale').map(({ from }) => from)).toEqual(['/akciya'])
+    expect(redirectsTo(redirects, '/%D1%81%D0%BA%D0%B8%D0%B4%D0%BA%D0%B8')).toHaveLength(1)
   })
 
   it('находит редирект по пути запроса в любом написании', () => {

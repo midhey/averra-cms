@@ -479,6 +479,7 @@ export {
   RedirectTo,
   readSiteSettings,
   redirectLocation,
+  redirectsTo,
   redirectTableIssues,
   type SameSitePath,
   SeoDescription,

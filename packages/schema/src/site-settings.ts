@@ -358,6 +358,19 @@ export const Redirects = z
     }
   })
 
+/**
+ * Редиректы, которые ведут на этот путь сайта (`/sale`): путём или ссылкой https на свой сайт, с
+ * `?…` и `#…` или без. Страницу по такому адресу удалять нельзя — редирект повёл бы на 404
+ */
+export function redirectsTo(
+  redirects: readonly Redirect[],
+  path: string,
+  sameSitePath?: SameSitePath,
+): Redirect[] {
+  const target = normalizeRedirectPath(path)
+  return redirects.filter(({ to }) => targetPath(to, sameSitePath) === target)
+}
+
 /** Куда перенаправить путь запроса, или undefined. Таблица уже проверена схемой */
 export function findRedirect(redirects: readonly Redirect[], requestPath: string) {
   const path = normalizeRedirectPath(requestPath)
