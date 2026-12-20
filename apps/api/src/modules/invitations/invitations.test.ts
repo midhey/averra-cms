@@ -1,6 +1,6 @@
 import { eq, type SQL, sql } from 'drizzle-orm'
 import { afterAll, describe, expect, it, vi } from 'vitest'
-import { mailOutbox, userInvitations, users } from '../../db/schema'
+import { mailOutbox, siteMembers, userInvitations, users } from '../../db/schema'
 import { dailyMailLimits } from '../../mail/daily-limits'
 import type { MemoryMail } from '../../mail/memory-mailer'
 import { processOutbox } from '../../mail/worker'
@@ -701,5 +701,77 @@ describe('очистка', () => {
     expect(await invitationsRepo(api.db).cleanup(before)).toBe(3)
     const left = ((await (await list(siteId)).json()) as { id: string }[]).map((row) => row.id)
     expect(left.sort()).toEqual([ids.open, ids.acceptedFresh, ids.expiredFresh].sort())
+  })
+})
+
+describe('права пригласившего', () => {
+  const membersUrl = (path: string) => `/api/sites/${api.demoSiteId}/members${path}`
+
+  /** Пригласить от имени этого человека и достать токен из письма */
+  async function invitedBy(headers: Headers, role: 'editor' | 'client', email = freshEmail()) {
+    const res = await invite(api.demoSiteId, { email, role }, headers)
+    expect(res.status, await res.clone().text()).toBe(201)
+    const { id } = (await res.json()) as { id: string }
+    return { id, email, token: tokenOf((await inbox(email)).at(-1)) }
+  }
+
+  it('отключили администратора — его ждущие приглашения отозваны: ссылка отвечает 410', async () => {
+    const admin = await api.loginAs('client')
+    const pending = await invitedBy(admin.headers, 'editor')
+    const off = await app.request(membersUrl(`/${admin.user.id}/disable`), {
+      method: 'POST',
+      headers: owner.headers,
+    })
+    expect(off.status).toBe(200)
+
+    expect(await errorCode(await lookup(pending.token))).toBe('invitation_revoked')
+    const res = await register(pending.token)
+    expect(res.status).toBe(410)
+    expect(await errorCode(res)).toBe('invitation_revoked')
+    const [row] = await api.db
+      .select({ revokedAt: userInvitations.revokedAt })
+      .from(userInvitations)
+      .where(eq(userInvitations.id, pending.id))
+    expect(row?.revokedAt).not.toBeNull()
+  })
+
+  it('владельца понизили до администратора: приглашения администраторов гаснут, редакторов — нет', async () => {
+    const second = await api.loginAs('owner')
+    const forClient = await invitedBy(second.headers, 'client')
+    const forEditor = await invitedBy(second.headers, 'editor')
+    const res = await app.request(membersUrl(`/${second.user.id}`), {
+      method: 'PATCH',
+      headers: json(owner.headers),
+      body: JSON.stringify({ role: 'client' }),
+    })
+    expect(res.status).toBe(200)
+
+    expect(await errorCode(await lookup(forClient.token))).toBe('invitation_revoked')
+    expect((await lookup(forEditor.token)).status).toBe(200)
+    expect((await register(forEditor.token)).status).toBe(201)
+  })
+
+  it('роль автора сменили в обход раздела «Участники» — приём проверяет его права сам', async () => {
+    const admin = await api.loginAs('client')
+    const pending = await invitedBy(admin.headers, 'editor')
+    // Как команда на сервере: роль поменяли прямо в базе, приглашение никто не отзывал
+    await api.db
+      .update(siteMembers)
+      .set({ role: 'editor' })
+      .where(eq(siteMembers.userId, admin.user.id))
+    expect(await errorCode(await lookup(pending.token))).toBe('invitation_revoked')
+    const res = await register(pending.token)
+    expect(res.status).toBe(410)
+    expect(await errorCode(res)).toBe('invitation_revoked')
+
+    // Существующий пользователь тоже не примет: проверка и в acceptInvitation
+    const again = await api.loginAs('client')
+    // Уже есть вход, но на другом сайте: на демо-сайт его можно пригласить
+    const existing = await api.loginAs('editor', await newSite())
+    const other = (await invitedBy(again.headers, 'editor', existing.user.email)).token
+    await api.db.update(users).set({ disabledAt: new Date() }).where(eq(users.id, again.user.id))
+    const accepted = await accept(other, existing.headers)
+    expect(accepted.status).toBe(410)
+    expect(await errorCode(accepted)).toBe('invitation_revoked')
   })
 })

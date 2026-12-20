@@ -43,6 +43,8 @@ describe('сайт установки в базе', () => {
         .from(sites)
         .where(eq(sites.id, first.site.id))
       expect(readSiteSettings(created?.settings).hideFromSearch).toBe(true)
+      // Подтверждение посетителю — письмо на адрес, который вводит аноним: владелец включает сам
+      expect(first.site.leadConfirmation).toBe(false)
     } finally {
       await close()
     }

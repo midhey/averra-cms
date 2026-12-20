@@ -10,6 +10,7 @@ import type {
   ReadinessContext,
 } from './channel'
 import { type EventData, type EventId, notificationEvents, parseEventData } from './events'
+import { deadRecipients } from './outbox'
 import { channelConfigs } from './settings'
 
 // Ядро модуля уведомлений: событие → получатели → каналы. Знает каналы только через интерфейс
@@ -86,16 +87,25 @@ export async function notifyTargets<E extends EventId>(
   return queued
 }
 
-/** Почта всех владельцев админки: им уходят заявки, когда других получателей нет */
+/**
+ * Почта всех владельцев админки: им уходят заявки, когда других получателей нет. Отключённых
+ * не берём, даже если роль owner у них осталась: отключение снимает и роль, но правило держится
+ * и здесь — заявки с персональными данными не должны уходить человеку без доступа
+ */
 export async function ownerTargets(tx: DbOrTx): Promise<ChannelTarget[]> {
-  const rows = await tx.select({ email: users.email }).from(users).where(eq(users.role, 'owner'))
+  const rows = await tx
+    .select({ email: users.email })
+    .from(users)
+    .where(and(eq(users.role, 'owner'), isNull(users.disabledAt)))
   return rows.map((row) => ({ channel: 'email', address: row.email }))
 }
 
 /**
  * Событие — подписанным получателям своей аудитории (заявки — получателям сайта, служебные —
  * получателям установки) по каналам, готовым его везти. Заявка без единого готового получателя
- * уходит владельцам письмом, как до модуля уведомлений: молча она не теряется
+ * уходит владельцам письмом, как до модуля уведомлений: молча она не теряется. Так же, если все
+ * готовые получатели — чаты, которые перестали принимать сообщения (deadRecipients): им заявка
+ * всё равно ставится — вернули бота в чат, и он оживёт, — а владельцам уходит запасное письмо
  */
 export async function notify<E extends EventId>(
   tx: DbOrTx,
@@ -127,10 +137,17 @@ export async function notify<E extends EventId>(
       recipientId: row.id,
     }))
   const reachable = targets.filter((target) => carries(deps, configs, target.channel, input.event))
-  const fallback = definition.audience === 'leads' && reachable.length === 0
+  let fallback = false
+  if (definition.audience === 'leads') {
+    const dead = await deadRecipients(
+      tx,
+      reachable.flatMap((target) => (target.recipientId ? [target.recipientId] : [])),
+    )
+    fallback = reachable.every((target) => target.recipientId && dead.has(target.recipientId))
+  }
   const queued = await notifyTargets(tx, deps, {
     ...input,
-    targets: fallback ? await ownerTargets(tx) : reachable,
+    targets: fallback ? [...reachable, ...(await ownerTargets(tx))] : reachable,
   })
   return { queued, fallback }
 }

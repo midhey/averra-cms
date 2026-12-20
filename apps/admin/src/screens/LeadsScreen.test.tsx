@@ -72,6 +72,34 @@ it('показывает одну заглушку пустого списка, 
   expect(screen.queryByRole('heading', { name: 'Заявок пока нет' })).toBeNull()
 })
 
+it('чат Telegram перестал принимать сообщения — предупреждение над заявками', async () => {
+  const base = `/api/sites/${siteId}`
+  const warning =
+    'Telegram «Менеджеры» не принимает сообщения: бота удалили из чата или заблокировали — привяжите чат заново в разделе «Уведомления». Пока заявки уходят владельцам админки письмом'
+  const responses: Record<string, unknown> = {
+    [base]: { name: 'Тестовый сайт', newLeads: 0 },
+    [`${base}/leads`]: {
+      items: [],
+      notifications: {
+        enabled: true,
+        recipients: 'custom',
+        reason: null,
+        targets: ['Telegram «Менеджеры»'],
+        warning,
+      },
+    },
+    [`${base}/leads/settings`]: { retentionDays: 180 },
+    [`${base}/leads/summary`]: { total: 0, sources: [], pages: [], forms: [] },
+    [`${base}/pages`]: [],
+  }
+  vi.stubGlobal('fetch', async (input: string | URL) =>
+    Response.json(responses[new URL(input, window.location.origin).pathname]),
+  )
+  await renderWithRouter(<LeadsScreen />)
+  expect(await screen.findByText('Часть уведомлений о заявках не доходит')).toBeTruthy()
+  expect(screen.getByText(`${warning}. Заявки сохраняются здесь.`)).toBeTruthy()
+})
+
 it('пустая вкладка: панель — остановка Tab, фокус не уходит со страницы', async () => {
   // Обработанных заявок нет: в панели нечего фокусировать, и по WAI-ARIA остановка — сама панель
   routeSearch.status = 'processed'

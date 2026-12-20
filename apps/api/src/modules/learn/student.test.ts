@@ -417,6 +417,58 @@ describe('Вход и данные ученика', () => {
     expect(logged.filter((line) => line.includes('суточный предел кодов входа'))).toHaveLength(1)
   })
 
+  it('коды входа: запас суточного предела — ученикам и приглашённым, владельцам письмо на 80 %', async () => {
+    await api.close()
+    const logged: string[] = []
+    api = await createTestApiForTest({ learnEnabled: true, mail, log: (line) => logged.push(line) })
+    const owner = await api.loginAs('owner')
+    const warnings = async () =>
+      (
+        await api.db
+          .select({ recipient: mailOutbox.recipient })
+          .from(mailOutbox)
+          .where(eq(mailOutbox.template, 'notification'))
+      ).map((row) => row.recipient)
+
+    // Новые адреса выбрали свою часть предела: чужому адресу кода нет
+    await fillOutbox('learn-login', dailyMailLimits.loginCodesNewAddresses.max)
+    const stranger = await request('/auth/request', 'POST', { email: 'stranger@example.test' })
+    expect(stranger.status).toBe(429)
+    expect(logged.some((line) => line.includes('на новые адреса'))).toBe(true)
+
+    // Приглашённый и ученик сайта получают код из запаса
+    await api.db
+      .insert(learnInvitations)
+      .values({ siteId: api.demoSiteId, email: 'invited@example.test', name: 'Приглашённый' })
+    expect((await request('/auth/request', 'POST', { email: 'invited@example.test' })).status).toBe(
+      200,
+    )
+    expect(await warnings()).toEqual([])
+
+    // Дошли до 80 % предела — владельцам одно письмо, а не на каждый следующий код
+    const warnAt = dailyMailLimits.loginCodes.max * 0.8
+    await fillOutbox('learn-login', warnAt - dailyMailLimits.loginCodesNewAddresses.max - 1)
+    expect((await request('/auth/request', 'POST', { email: 'invited@example.test' })).status).toBe(
+      200,
+    )
+    expect(await warnings()).toEqual([owner.user.email])
+    expect(logged.some((line) => line.includes('владельцам ушло предупреждение'))).toBe(true)
+    await request('/auth/request', 'POST', { email: 'invited@example.test' })
+    expect(await warnings()).toEqual([owner.user.email])
+
+    // Весь предел выбран — отказ и ученикам (другой приглашённый: у первого кончился лимит
+    // запросов на адрес в памяти)
+    await api.db
+      .insert(learnInvitations)
+      .values({ siteId: api.demoSiteId, email: 'second@example.test', name: 'Второй' })
+    await fillOutbox('learn-login', dailyMailLimits.loginCodes.max)
+    const full = await request('/auth/request', 'POST', { email: 'second@example.test' })
+    expect(full.status).toBe(429)
+    expect(await full.json()).toMatchObject({
+      error: { message: expect.stringContaining('временно недоступен') },
+    })
+  })
+
   it('приглашения учеников: лимит на адрес и общий с участниками суточный предел', async () => {
     const owner = await api.loginAs('owner')
     const invite = (address: string) =>

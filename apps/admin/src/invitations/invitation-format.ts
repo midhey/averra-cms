@@ -86,3 +86,23 @@ export function disableDescription(activeTokens: number, canRevoke: boolean) {
   const reminder = tokensReminder(activeTokens, canRevoke)
   return reminder ? `${base} ${reminder}` : base
 }
+
+/** Получатель уведомлений, который ведёт к участнику: его чат или его почта */
+export type MemberRecipient = { id: string; channel: string; title: string; service: boolean }
+
+/**
+ * Что сказать в окнах «Отключить» и «Роль» о получателях, которые ведут к человеку: отключение и
+ * понижение их не трогают (чат может быть рабочей группой отдела), а заявки с персональными
+ * данными посетителей продолжат уходить туда. Нет таких — предупреждать не о чем
+ */
+export function recipientsWarning(recipients: readonly MemberRecipient[]) {
+  if (recipients.length === 0) return undefined
+  const titles = recipients
+    .map((recipient) => (recipient.service ? `${recipient.title} (служебные)` : recipient.title))
+    .join(', ')
+  const single = recipients.length === 1
+  const lead = single
+    ? 'К нему ведёт получатель уведомлений'
+    : 'К нему ведут получатели уведомлений'
+  return `${lead}: ${titles}. Заявки посетителей будут приходить туда, пока получателей не убрать.`
+}

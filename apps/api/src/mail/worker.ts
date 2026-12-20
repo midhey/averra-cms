@@ -286,7 +286,9 @@ const MAX_SERVER_PAUSE_MS = 30 * 60 * 1000
  * Обработчик очереди в процессе API: раз в intervalMs забирает письма и отправляет их, раз
  * в cleanupEveryMs чистит старые и гасит письма с истёкшими ссылками. Сломался сервер (вход,
  * TLS, соединение) или он не принял адрес отправителя — выжидает с растущей паузой
- * до MAX_SERVER_PAUSE_MS. wake() будит его сразу.
+ * до MAX_SERVER_PAUSE_MS. wake() будит его сразу, но паузу после сбоя сервера держит: письма
+ * от посетителей (заявки, коды входа) иначе логинились бы на сломанный сервер на каждом запросе.
+ * Паузу снимает только wake(true) — «Повторить» и смена настроек почты.
  * stop() больше не берёт писем, ждёт отправку, которая уже идёт, и только потом отпускает —
  * index.ts зовёт его до закрытия базы. Без mailer только чистит: письма с персональными
  * данными не лежат дольше срока, даже когда почта выключена
@@ -306,6 +308,10 @@ export function startMailWorker({
   let lastCleanup = Number.NEGATIVE_INFINITY
   // Сколько проходов подряд сломался сервер: от этого растёт пауза
   let serverFailures = 0
+  // До какого времени (мс) выжидаем после сбоя сервера. Обычный wake() это время не сокращает
+  let pausedUntil = 0
+  // Пока шёл круг, его разбудили с force: пауза, которую круг поставит, не в счёт
+  let againForced = false
   // С каким провайдером был прошлый круг: сменили настройки — пауза после сбоя сервера не в счёт
   let lastMailer: Mailer | undefined
   const currentMailer: MailerSource = typeof mailer === 'function' ? mailer : async () => mailer
@@ -330,6 +336,7 @@ export function startMailWorker({
       if (current !== lastMailer) {
         lastMailer = current
         serverFailures = 0
+        pausedUntil = 0
       }
       if (!current) return intervalMs
       // Полная пачка — в очереди, скорее всего, есть ещё: берём сразу следующую
@@ -349,9 +356,11 @@ export function startMailWorker({
           log(
             `Почтовый сервер не отвечает как надо, остальные письма ждут: следующая попытка через ${Math.round(pause / 1000)} с`,
           )
+          pausedUntil = now().getTime() + pause
           return pause
         }
         if (result.sent > 0) serverFailures = 0
+        pausedUntil = 0
         if (result.aborted || result.mailOff || result.claimed < batchSize) break
       }
     } catch (error) {
@@ -361,6 +370,7 @@ export function startMailWorker({
     return intervalMs
   }
 
+  /** Круг сейчас, без оглядки на паузу: её уже проверил wake или таймер её же и дождался */
   function run() {
     if (stopped) return
     if (timer !== undefined) clearTimeout(timer)
@@ -372,17 +382,39 @@ export function startMailWorker({
     running = tick().then((pause) => {
       running = undefined
       if (stopped) return
-      const delay = again ? 0 : pause
+      if (againForced) pausedUntil = 0
+      // Разбудили во время круга — следующий сразу, но не во время паузы после сбоя сервера:
+      // иначе каждая заявка, пришедшая посреди неудачного прохода, давала бы ещё один вход
+      const delay = again && now().getTime() >= pausedUntil ? 0 : pause
       again = false
+      againForced = false
       timer = setTimeout(run, delay)
     })
+  }
+
+  /**
+   * Разбудить. Во время паузы после сбоя сервера без force ничего не делает: круг уже назначен
+   * на конец паузы. force — «Повторить» и смена настроек: пауза снимается
+   */
+  function wake(force = false) {
+    if (stopped) return
+    if (force) {
+      pausedUntil = 0
+      if (running) againForced = true
+    } else if (now().getTime() < pausedUntil) {
+      return
+    }
+    run()
   }
 
   run()
 
   return {
-    /** Посмотреть в очередь сейчас, не дожидаясь следующего круга (и паузы после сбоя сервера) */
-    wake: run,
+    /**
+     * Посмотреть в очередь сейчас, не дожидаясь следующего круга. Пауза после сбоя сервера
+     * держится, пока не придёт wake(true)
+     */
+    wake,
     /** Идёт ли круг прямо сейчас: stop() будет его ждать */
     busy: () => running !== undefined,
     async stop() {

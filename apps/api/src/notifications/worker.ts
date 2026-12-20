@@ -1,9 +1,12 @@
 import type { NotificationChannelKind } from '@averra/schema'
+import { and, eq, inArray, ne, sql } from 'drizzle-orm'
 import type { SecretBox } from '../crypto/secret-box'
 import type { Db } from '../db/client'
+import { mailOutbox, notificationOutbox } from '../db/schema'
 import { retryDelayMs } from '../mail/outbox'
 import { type ChannelRegistry, ChannelSendError, type ReadinessContext } from './channel'
 import { isEventId, NotificationDataError, renderNotification } from './events'
+import { type NotifyDeps, notifyTargets, ownerTargets } from './notify'
 import { type ClaimedNotification, notificationOutboxRepo } from './outbox'
 import { channelConfigs } from './settings'
 
@@ -32,6 +35,8 @@ export type NotificationProcessResult = {
   retry: number
   failed: number
   skipped: number
+  /** Сколько заявок, не дошедших до чата, ушло владельцам запасным письмом */
+  fallback: number
   /** Каналы, которые сломались в этом проходе (сеть, токен): им пора выждать */
   down: Set<NotificationChannelKind>
   /** Каналы, которые в этом проходе что-то отправили: они снова работают */
@@ -40,6 +45,52 @@ export type NotificationProcessResult = {
 
 const errorText = (error: unknown) =>
   error instanceof Error ? error.message : `Неизвестная ошибка: ${String(error)}`
+
+/**
+ * Заявка не дошла до чата окончательно (бота выгнали, заблокировали) — запасное письмо
+ * владельцам, если о заявке больше никто не узнает: других ждущих или ушедших сообщений
+ * о ней нет и письма о ней в очереди почты нет. Так первая же заявка после смерти
+ * единственного чата не теряется молча; следующие notify сразу отправит и владельцам.
+ * Письмо заберёт обработчик почты на ближайшем круге (раз в несколько секунд).
+ * true — письмо поставлено
+ */
+async function fallbackToOwners(db: Db, item: ClaimedNotification, deps: NotifyDeps, now: Date) {
+  const { leadId, siteId } = item
+  if (item.event !== 'lead.new' || !leadId) return false
+  return db.transaction(async (tx) => {
+    // Два обработчика с неудачами по одной заявке не поставят два запасных письма
+    await tx.execute(
+      sql`select pg_advisory_xact_lock(hashtextextended(${`lead-fallback:${leadId}`}, 0))`,
+    )
+    const [other] = await tx
+      .select({ id: notificationOutbox.id })
+      .from(notificationOutbox)
+      .where(
+        and(
+          eq(notificationOutbox.leadId, leadId),
+          ne(notificationOutbox.id, item.id),
+          inArray(notificationOutbox.status, ['pending', 'sending', 'sent']),
+        ),
+      )
+      .limit(1)
+    if (other) return false
+    const [mail] = await tx
+      .select({ id: mailOutbox.id })
+      .from(mailOutbox)
+      .where(and(eq(mailOutbox.leadId, leadId), eq(mailOutbox.template, 'lead-new')))
+      .limit(1)
+    if (mail) return false
+    const queued = await notifyTargets(tx, deps, {
+      event: 'lead.new',
+      data: item.data as never,
+      targets: await ownerTargets(tx),
+      siteId: siteId ?? undefined,
+      leadId,
+      now,
+    })
+    return queued > 0
+  })
+}
 
 /** Один проход: забрать сообщения готовых каналов и отправить по одному */
 export async function processNotifications({
@@ -61,6 +112,7 @@ export async function processNotifications({
     retry: 0,
     failed: 0,
     skipped: 0,
+    fallback: 0,
     down: new Set(),
     delivered: new Set(),
   }
@@ -134,6 +186,21 @@ export async function processNotifications({
       log(
         `Уведомление ${item.id} (${kind}) не отправлено, попытка ${item.attempts}: ${errorText(error)}`,
       )
+      if (outcome === 'failed') {
+        try {
+          if (
+            await fallbackToOwners(db, item, { channels, secretBox, readiness: context }, now())
+          ) {
+            result.fallback += 1
+            log(`Заявка из уведомления ${item.id} не дошла до ${kind}: владельцам ушло письмо`)
+          }
+        } catch (fallbackError) {
+          // Заявку могли удалить, пока шла отправка: письма нет, но обработчик не падает
+          log(
+            `Запасное письмо по уведомлению ${item.id} не поставлено: ${errorText(fallbackError)}`,
+          )
+        }
+      }
       continue
     }
     result.sent += 1

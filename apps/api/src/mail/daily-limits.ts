@@ -27,6 +27,12 @@ export const dailyMailLimits = {
    */
   loginCodes: { templates: ['learn-login'], max: 200 },
   /**
+   * Коды входа на адреса, которых нет среди учеников и приглашённых сайта, — тот же счёт, что
+   * у loginCodes, но потолок ниже: последние 50 кодов суток — запас для тех, кто уже учится.
+   * Рассылка на чужие адреса упирается сюда и не запирает кабинет настоящим ученикам
+   */
+  loginCodesNewAddresses: { templates: ['learn-login'], max: 150 },
+  /**
    * Коды входа на один ящик: 10 кодов по 5 попыток — не больше 50 угадываний кода в сутки,
    * а не ~1 440, как давали лимиты в памяти, которые обнуляет перезапуск
    */
@@ -36,7 +42,20 @@ export const dailyMailLimits = {
    * влезают, а увёденная сессия администратора не разошлёт тысячи писем
    */
   invitations: { templates: ['invitation', 'learn-invitation'], max: 150 },
+  /**
+   * Подтверждения посетителям «заявка получена» с одного сайта: их ставит аноним с формы, на
+   * любые адреса. Сотня в сутки — с запасом для сайта-визитки и оставляет ящик клиента письмам
+   * о заявках и кодам входа. Исчерпан — заявка сохраняется и владельцы о ней узнают, просто без
+   * письма посетителю
+   */
+  leadConfirmations: { templates: ['lead-received'], max: 100 },
 } as const satisfies Record<string, DailyMailLimit>
+
+/**
+ * При какой доле суточного предела кодов входа владельцам уходит предупреждение: до потолка ещё
+ * есть время разобраться, рассылка это или наплыв учеников
+ */
+export const LOGIN_CODES_WARN_SHARE = 0.8
 
 export type DailyMailCheck = { allowed: true } | { allowed: false; retryAfterMs: number }
 
@@ -50,8 +69,26 @@ export type DailyMailCheck = { allowed: true } | { allowed: false; retryAfterMs:
 export async function checkDailyMail(
   db: DbOrTx,
   limit: DailyMailLimit,
-  { now = new Date(), recipient, siteId }: { now?: Date; recipient?: string; siteId?: string } = {},
+  options: DailyMailOptions = {},
 ): Promise<DailyMailCheck> {
+  const { now = new Date() } = options
+  const { count, oldest } = await dailyMailUsage(db, limit, options)
+  if (count < limit.max) return { allowed: true }
+  const start = oldest ? oldest.getTime() : now.getTime()
+  return { allowed: false, retryAfterMs: Math.max(start + DAY_MS - now.getTime(), 1000) }
+}
+
+type DailyMailOptions = { now?: Date; recipient?: string; siteId?: string }
+
+/**
+ * Сколько писем под пределом limit ушло за последние сутки и когда самое старое из них: для
+ * отказа (checkDailyMail) и для предупреждения владельцам, пока до потолка ещё далеко
+ */
+export async function dailyMailUsage(
+  db: DbOrTx,
+  limit: DailyMailLimit,
+  { now = new Date(), recipient, siteId }: DailyMailOptions = {},
+): Promise<{ count: number; oldest: Date | undefined }> {
   const since = new Date(now.getTime() - DAY_MS)
   const [row] = await db
     .select({ count: count(), oldest: min(mailOutbox.createdAt) })
@@ -67,7 +104,8 @@ export async function checkDailyMail(
           : []),
       ),
     )
-  if (Number(row?.count ?? 0) < limit.max) return { allowed: true }
-  const oldest = row?.oldest ? new Date(row.oldest).getTime() : now.getTime()
-  return { allowed: false, retryAfterMs: Math.max(oldest + DAY_MS - now.getTime(), 1000) }
+  return {
+    count: Number(row?.count ?? 0),
+    oldest: row?.oldest ? new Date(row.oldest) : undefined,
+  }
 }

@@ -1,10 +1,17 @@
-import { and, eq } from 'drizzle-orm'
+import { and, eq, inArray } from 'drizzle-orm'
 import { afterAll, describe, expect, it } from 'vitest'
-import { mailOutbox, users } from '../../db/schema'
+import {
+  learnAudioPairings,
+  mailOutbox,
+  notificationLinkCodes,
+  notificationRecipients,
+  userInvitations,
+  users,
+} from '../../db/schema'
 import { memoryMailer } from '../../mail/memory-mailer'
 import { siteWithForm, submitLead } from '../../notifications/testing/scenario'
 import { createTestApi, TEST_PASSWORD, testOrigins } from '../../testing'
-import { LastOwnerError, membersRepo } from './repo'
+import { LastOwnerError, MemberRefusal, membersRepo } from './repo'
 
 // Участники сайта настоящими запросами: список, смена роли, отключение (сессии гаснут, вход
 // не пускает), возврат доступа, последний владелец, передача владения и кто кого может трогать
@@ -28,6 +35,7 @@ const list = async (headers: Headers) => {
     email: string
     disabledRole: string | null
     activeTokens: number
+    leadRecipients: { id: string; channel: string; title: string; service: boolean }[]
   }[]
 }
 const setRole = (headers: Headers, userId: string, role: string) =>
@@ -277,7 +285,7 @@ describe('последний владелец', () => {
       await expect(repo.setRole(solo.demoSiteId, second.user.id, 'client')).rejects.toThrow(
         LastOwnerError,
       )
-      await expect(repo.disable(second.user.id, 'owner')).rejects.toThrow(LastOwnerError)
+      await expect(repo.disable(solo.demoSiteId, second.user.id)).rejects.toThrow(LastOwnerError)
       const [row] = await solo.db
         .select({ role: users.role, disabledAt: users.disabledAt })
         .from(users)
@@ -352,5 +360,197 @@ describe('передача владения', () => {
     const admin = await api.loginAs('client')
     const editor = await api.loginAs('editor')
     expect((await transfer(admin.headers, editor.user.id)).status).toBe(403)
+  })
+})
+
+describe('понижение владельца и письма о заявках', () => {
+  it('владелец стал редактором — заявки из очереди писем ему не уйдут, второму остаются', async () => {
+    const solo = await createTestApi({ mail: memoryMailer() })
+    try {
+      const first = await solo.loginAs('owner')
+      const second = await solo.loginAs('owner')
+      const siteId = await siteWithForm(solo, first.headers, 'Сайт без получателей')
+      expect((await submitLead(solo, siteId)).status).toBe(200)
+      const pendingTo = async () =>
+        (
+          await solo.db
+            .select({ recipient: mailOutbox.recipient })
+            .from(mailOutbox)
+            .where(and(eq(mailOutbox.siteId, siteId), eq(mailOutbox.template, 'lead-new')))
+        ).map((row) => row.recipient)
+      expect(await pendingTo()).toEqual(
+        expect.arrayContaining([first.user.email, second.user.email]),
+      )
+
+      const res = await solo.app.request(`/api/sites/${solo.demoSiteId}/members/${first.user.id}`, {
+        method: 'PATCH',
+        headers: json(second.headers),
+        body: JSON.stringify({ role: 'editor' }),
+      })
+      expect(res.status).toBe(200)
+      const left = await pendingTo()
+      expect(left).not.toContain(first.user.email)
+      expect(left).toContain(second.user.email)
+    } finally {
+      await solo.close()
+    }
+  })
+})
+
+describe('то, что участник выдал, не переживает его роль', () => {
+  it('понижение до редактора гасит его приглашения, код озвучки и код привязки чата', async () => {
+    const admin = await api.loginAs('client')
+    const siteId = await api.createSite('Сайт с кодами')
+    const future = new Date(Date.now() + 60 * 60 * 1000)
+    const [invitation] = await api.db
+      .insert(userInvitations)
+      .values({
+        siteId: demoSiteId,
+        email: `tail-${admin.user.id}@example.test`,
+        role: 'editor',
+        tokenHash: `hash-${admin.user.id}`,
+        invitedBy: admin.user.id,
+        expiresAt: future,
+      })
+      .returning({ id: userInvitations.id })
+    await api.db
+      .insert(learnAudioPairings)
+      .values({
+        siteId,
+        codeHash: `audio-${admin.user.id}`,
+        expiresAt: future,
+        createdBy: admin.user.id,
+      })
+    await api.db.insert(notificationLinkCodes).values({
+      codeHash: `link-${admin.user.id}`,
+      channel: 'telegram',
+      siteId: demoSiteId,
+      createdBy: admin.user.id,
+      expiresAt: future,
+    })
+
+    expect((await setRole(owner.headers, admin.user.id, 'editor')).status).toBe(200)
+
+    const [row] = await api.db
+      .select({ revokedAt: userInvitations.revokedAt })
+      .from(userInvitations)
+      .where(eq(userInvitations.id, invitation?.id ?? ''))
+    expect(row?.revokedAt).not.toBeNull()
+    expect(
+      await api.db
+        .select()
+        .from(learnAudioPairings)
+        .where(eq(learnAudioPairings.createdBy, admin.user.id)),
+    ).toEqual([])
+    expect(
+      await api.db
+        .select()
+        .from(notificationLinkCodes)
+        .where(eq(notificationLinkCodes.createdBy, admin.user.id)),
+    ).toEqual([])
+  })
+})
+
+describe('проверки под блокировкой', () => {
+  it('роль отключённому не поставить и в обход маршрута: он остаётся без роли и без доступа', async () => {
+    const editor = await api.loginAs('editor')
+    expect((await disable(owner.headers, editor.user.id)).status).toBe(200)
+    const repo = membersRepo(api.db)
+    // Так выглядел бы запрос, прочитавший цель до отключения: запись видит отключение и отказывает
+    await expect(repo.setRole(demoSiteId, editor.user.id, 'owner')).rejects.toThrow(MemberRefusal)
+    const [row] = await api.db
+      .select({ role: users.role, disabledAt: users.disabledAt })
+      .from(users)
+      .where(eq(users.id, editor.user.id))
+    expect(row?.role).toBe('member')
+    expect(row?.disabledAt).not.toBeNull()
+  })
+
+  it('проверка маршрута видит роль цели из транзакции, а не из прежнего чтения', async () => {
+    const admin = await api.loginAs('client')
+    const repo = membersRepo(api.db)
+    const seen: (string | null)[] = []
+    await repo.setRole(demoSiteId, admin.user.id, 'editor', (target) => {
+      seen.push(target.role)
+    })
+    await expect(
+      repo.restore(demoSiteId, admin.user.id, 'editor', (target) => {
+        seen.push(target.role)
+      }),
+    ).rejects.toThrow(MemberRefusal)
+    expect(seen).toEqual(['client', 'editor'])
+  })
+})
+
+describe('получатели заявок участника', () => {
+  it('список показывает его чат и почту, кнопка убирает их, чужие получатели остаются', async () => {
+    const admin = await api.loginAs('client')
+    const rows = await api.db
+      .insert(notificationRecipients)
+      .values([
+        // Чат, который он привязал
+        {
+          siteId: demoSiteId,
+          channel: 'telegram',
+          address: `-100${Date.now()}`,
+          label: 'Отдел продаж',
+          events: ['lead.new'],
+          createdBy: admin.user.id,
+        },
+        // Его почта, хоть список и набрал владелец
+        {
+          siteId: demoSiteId,
+          channel: 'email',
+          address: admin.user.email.toLowerCase(),
+          events: ['lead.new'],
+          createdBy: owner.user.id,
+        },
+        // Чужая почта, которую набрал он: ящик не его — остаётся
+        {
+          siteId: demoSiteId,
+          channel: 'email',
+          address: `sales-${admin.user.id}@example.test`,
+          events: ['lead.new'],
+          createdBy: admin.user.id,
+        },
+      ])
+      .returning({ id: notificationRecipients.id })
+    const [chat, mail, foreign] = rows.map((row) => row.id)
+
+    const shown = (await list(owner.headers)).find((row) => row.id === admin.user.id)
+    expect(shown?.leadRecipients.map((item) => item.id).sort()).toEqual([chat, mail].sort())
+    expect(shown?.leadRecipients.find((item) => item.id === chat)).toMatchObject({
+      channel: 'telegram',
+      service: false,
+      title: expect.stringContaining('Отдел продаж'),
+    })
+
+    expect((await disable(owner.headers, admin.user.id)).status).toBe(200)
+    const res = await app.request(url(`/${admin.user.id}/recipients`), {
+      method: 'DELETE',
+      headers: owner.headers,
+    })
+    expect(res.status, await res.clone().text()).toBe(200)
+    expect(await res.json()).toMatchObject({ removed: 2, member: { leadRecipients: [] } })
+    const left = await api.db
+      .select({ id: notificationRecipients.id })
+      .from(notificationRecipients)
+      .where(
+        inArray(
+          notificationRecipients.id,
+          rows.map((row) => row.id),
+        ),
+      )
+    expect(left.map((row) => row.id)).toEqual([foreign])
+  })
+
+  it('администратор сайта не убирает получателей владельца, редактор — вовсе', async () => {
+    const admin = await api.loginAs('client')
+    const editor = await api.loginAs('editor')
+    const remove = (headers: Headers, userId: string) =>
+      app.request(url(`/${userId}/recipients`), { method: 'DELETE', headers })
+    expect((await remove(admin.headers, owner.user.id)).status).toBe(403)
+    expect((await remove(editor.headers, admin.user.id)).status).toBe(403)
+    expect((await remove(admin.headers, editor.user.id)).status).toBe(200)
   })
 })

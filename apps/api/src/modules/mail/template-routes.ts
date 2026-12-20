@@ -2,6 +2,7 @@ import { draftVersion, MailTemplateText, Uuid } from '@averra/schema'
 import { and, eq } from 'drizzle-orm'
 import { Hono } from 'hono'
 import { z } from 'zod'
+import { authorNameFor } from '../../auth/author-view'
 import { type AuthEnv, notFound, requireOwner, requireSite } from '../../auth/middleware'
 import type { Db } from '../../db/client'
 import { apiTokens, mailTemplateTexts, sites } from '../../db/schema'
@@ -21,6 +22,12 @@ const SiteParams = z.object({ siteId: Uuid() })
 
 const MAIL_CHANGED =
   'Черновик письма изменили в другом месте (другая вкладка, коллега или токен MCP), пока он был открыт'
+
+/**
+ * Так начинается «кто правил черновик», если правил токен: «токен «Название»». Токену API такую
+ * запись отдаём как есть, а имя человека заменяем (auth/author-view.ts)
+ */
+const TOKEN_AUTHOR_PREFIX = 'токен «'
 
 /** Версия черновика письма (draft-version.ts). Черновика нет — тоже версия: «пусто» */
 const mailDraftVersion = (draft: unknown) => draftVersion(draft ?? null)
@@ -66,10 +73,14 @@ export function mailTemplateRoutes(db: Db, scope: 'site' | 'installation', learn
                 draft: row?.draft ?? null,
                 version: mailDraftVersion(row?.draft),
                 draftUpdatedAt: row?.draftUpdatedAt ?? null,
-                draftUpdatedBy: row?.draftUpdatedBy ?? null,
+                draftUpdatedBy: authorNameFor(
+                  c.var.actor,
+                  row?.draftUpdatedBy ?? null,
+                  TOKEN_AUTHOR_PREFIX,
+                ),
                 published: row?.published ?? null,
                 publishedAt: row?.publishedAt ?? null,
-                publishedBy: row?.publishedBy ?? null,
+                publishedBy: authorNameFor(c.var.actor, row?.publishedBy ?? null),
               }
             }),
           200,
@@ -103,7 +114,7 @@ export function mailTemplateRoutes(db: Db, scope: 'site' | 'installation', learn
             .select({ name: apiTokens.name })
             .from(apiTokens)
             .where(eq(apiTokens.id, actor.tokenId))
-          by = `токен «${token?.name ?? 'ИИ'}»`
+          by = `${TOKEN_AUTHOR_PREFIX}${token?.name ?? 'ИИ'}»`
         }
         const saved = await save(
           db,

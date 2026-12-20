@@ -16,6 +16,7 @@ import {
 import { type Context, Hono } from 'hono'
 import { bodyLimit } from 'hono/body-limit'
 import { z } from 'zod'
+import { authorFor } from '../../auth/author-view'
 import { type AuthEnv, notFound, requireSite } from '../../auth/middleware'
 import type { Db } from '../../db/client'
 import type { StoredVariant } from '../../db/schema'
@@ -274,7 +275,14 @@ export function mediaRoutes({ db, storage, images, maxBytes, log }: MediaDeps) {
           seesBlockDrafts(c.var.actor, c.var.siteRole),
         )
         return c.json(
-          { items: items.map((item) => ({ ...item, usage: usage.get(item.id) ?? [] })), maxBytes },
+          {
+            items: items.map((item) => ({
+              ...item,
+              author: authorFor(c.var.actor, item.author),
+              usage: usage.get(item.id) ?? [],
+            })),
+            maxBytes,
+          },
           200,
         )
       })
