@@ -626,6 +626,48 @@ describe('Продажа доступа к материалам', () => {
     expect(templates).not.toContain('learn-access-paid')
   })
 
+  it('доводит автовозврат при следующем опросе платежа, если провайдер не ответил', async () => {
+    await offer()
+    const student = await login()
+    const created = await createPayment(await product(), student.headers)
+    const removed = await request(
+      api.app,
+      `/api/sites/${api.demoSiteId}/learn/courses/practice/units/unit`,
+      'DELETE',
+      undefined,
+      owner.headers,
+    )
+    expect(removed.status).toBe(200)
+    // Уведомления не настроены: оплату находит только опрос со страницы /pay
+    const refunds = vi
+      .spyOn(fake.provider, 'createRefund')
+      .mockRejectedValueOnce(new PaymentProviderError('unavailable'))
+    fake.setPayment(created.remote, { status: 'succeeded', method: 'bank_card' })
+    const poll = () =>
+      request(api.app, `${root}/payments/${created.id}`, 'GET', undefined, student.headers)
+    expect((await poll()).status).toBe(200)
+    expect(await saved(created.id)).toMatchObject({
+      status: 'succeeded',
+      accessId: null,
+      refundStatus: 'pending',
+      providerRefundId: null,
+    })
+    expect(refunds).toHaveBeenCalledTimes(1)
+    // Сразу же повтор не идёт к провайдеру: не чаще раза в несколько секунд
+    expect((await poll()).status).toBe(200)
+    expect(refunds).toHaveBeenCalledTimes(1)
+
+    await api.db
+      .update(learnPayments)
+      .set({ lastCheckedAt: new Date(Date.now() - 60_000) })
+      .where(eq(learnPayments.id, created.id))
+    const reserved = await saved(created.id)
+    expect((await poll()).status).toBe(200)
+    expect(refunds).toHaveBeenCalledTimes(2)
+    expect(refunds.mock.calls[1]?.[0].refundId).toBe(reserved.refundId)
+    expect((await saved(created.id)).status).toBe('refunded')
+  })
+
   it('возвращает оплату удалённого во время платежа ученика и пишет владельцу', async () => {
     await offer()
     const student = await login()

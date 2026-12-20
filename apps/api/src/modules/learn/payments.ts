@@ -1,5 +1,5 @@
 import { learnCurrency, Uuid } from '@averra/schema'
-import { and, desc, eq, isNotNull, isNull, lte, or } from 'drizzle-orm'
+import { and, desc, eq, isNotNull, isNull, lte, or, type SQL } from 'drizzle-orm'
 import type { Db } from '../../db/client'
 import { learnPayments } from '../../db/schema'
 import type { PaymentProvider } from '../../payments/provider'
@@ -132,13 +132,8 @@ export function learnPaymentsService(db: Db, provider: PaymentProvider, effects:
     }
   }
 
-  async function pollPayment(payment: Payment) {
-    if (
-      payment.status !== 'pending' ||
-      !payment.providerPaymentId ||
-      payment.provider !== provider.id
-    )
-      return payment
+  /** Не чаще раза в pollDelayMs: соседние запросы ученика и админки не дёргают провайдера */
+  async function claimCheck(payment: Payment, condition: SQL | undefined) {
     const now = new Date()
     const [claimed] = await db
       .update(learnPayments)
@@ -146,7 +141,7 @@ export function learnPaymentsService(db: Db, provider: PaymentProvider, effects:
       .where(
         and(
           saleIs(payment.siteId, payment.id),
-          eq(learnPayments.status, 'pending'),
+          condition,
           or(
             isNull(learnPayments.lastCheckedAt),
             lte(learnPayments.lastCheckedAt, new Date(now.getTime() - pollDelayMs)),
@@ -154,12 +149,37 @@ export function learnPaymentsService(db: Db, provider: PaymentProvider, effects:
         ),
       )
       .returning({ id: learnPayments.id })
-    if (!claimed) return payment
+    return Boolean(claimed)
+  }
+
+  async function pollPayment(payment: Payment) {
+    if (!payment.providerPaymentId || payment.provider !== provider.id) return payment
+    if (payment.status === 'succeeded') return retryClosedSale(payment)
+    if (payment.status !== 'pending') return payment
+    if (!(await claimCheck(payment, eq(learnPayments.status, 'pending')))) return payment
     const remote = await provider.getPayment(payment.providerPaymentId).catch(providerFailure)
     if (!remote) return payment
     const current = (await apply(payment, { remote })) ?? payment
-    // Возврат повторит следующее уведомление или проверка, ученик пока увидит оплату.
+    // Сбой возврата повторит следующее уведомление или следующий опрос (retryClosedSale), ученик
+    // пока увидит, что возврат оформляется.
     return (await refundClosedSale(current).catch(providerFailure)) ?? current
+  }
+
+  // Автовозврат зарезервирован, но провайдер не ответил. Без HTTP-уведомлений его больше никто не
+  // повторит: доводим при каждом опросе платежа (страница /pay, карточка в кабинете), не чаще
+  // раза в pollDelayMs.
+  async function retryClosedSale(payment: Payment) {
+    if (payment.accessId || payment.refundStatus !== 'pending') return payment
+    const due = await claimCheck(
+      payment,
+      and(
+        eq(learnPayments.status, 'succeeded'),
+        eq(learnPayments.refundStatus, 'pending'),
+        isNull(learnPayments.accessId),
+      ),
+    )
+    if (!due) return payment
+    return (await refundClosedSale(payment).catch(providerFailure)) ?? payment
   }
 
   function providerFailure(error: unknown): undefined {
