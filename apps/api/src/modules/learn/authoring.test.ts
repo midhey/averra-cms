@@ -1,4 +1,9 @@
-import { LearnCabinetCatalog, LearnCourse, type LearnLessonContent } from '@averra/schema'
+import {
+  draftVersion,
+  LearnCabinetCatalog,
+  LearnCourse,
+  type LearnLessonContent,
+} from '@averra/schema'
 import { eq } from 'drizzle-orm'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { learnAttempts, learnLessons, learnProgress, learnStudents } from '../../db/schema'
@@ -117,7 +122,13 @@ describe('авторинг курсов', () => {
     expect(missing.status).toBe(404)
     expect(await missing.json()).toMatchObject({ error: { message: 'У курса нет теста уровня' } })
     expect((await request(path, 'PUT', payload, editor)).status).toBe(403)
-    expect((await request(path, 'PUT', payload, bearer)).status).toBe(200)
+    // Токен без версии банк не пишет; нового банка ещё нет — версия «пусто»
+    expect((await request(path, 'PUT', payload, bearer)).status).toBe(428)
+    const empty = draftVersion(null)
+    expect((await request(`${path}?version=${empty}`, 'PUT', payload, bearer)).status).toBe(200)
+    // Банк появился: та же версия «пусто» уже не подходит, ничего не затёрто
+    const late = await request(`${path}?version=${empty}`, 'PUT', { questions: [] }, bearer)
+    expect(late.status).toBe(409)
     for (const who of [editor, bearer]) {
       const response = await request(path, 'GET', undefined, who)
       expect(response.status).toBe(200)
@@ -442,8 +453,22 @@ describe('авторинг курсов', () => {
       ).status,
     ).toBe(201)
     expect((await request(lessonPath, 'GET', undefined, bearer)).status).toBe(200)
+    // Токен пишет урок только с ревизией из чтения
     expect(
       (await request(lessonPath, 'PUT', { content: lesson('Правка токена') }, bearer)).status,
+    ).toBe(428)
+    const { draftRevision } = (await (
+      await request(lessonPath, 'GET', undefined, bearer)
+    ).json()) as { draftRevision: number }
+    expect(
+      (
+        await request(
+          lessonPath,
+          'PUT',
+          { content: lesson('Правка токена'), revision: draftRevision },
+          bearer,
+        )
+      ).status,
     ).toBe(200)
     expect(
       (await request(`/${slug}/units`, 'POST', { id: 'from-token', content: unit }, bearer)).status,

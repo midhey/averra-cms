@@ -9,7 +9,7 @@ import { media } from '../../db/schema'
 import { draftChanged } from '../../errors'
 import { errorForLog } from '../../log-error'
 import type { SitePublisher } from '../../publish/queue'
-import { draftVersionQuery, validate, validationError } from '../../validate'
+import { draftVersionQuery, tokenDraftVersion, validate, validationError } from '../../validate'
 import { siteRevisionsRoutes } from '../site-revisions/routes'
 import { themeRepo } from './repo'
 
@@ -115,6 +115,7 @@ export function themeRoutes({ db, publisher, log }: ThemeDeps) {
         site('theme.draft'),
         draftVersionQuery,
         validate('json', ThemeInput),
+        tokenDraftVersion,
         async (c) => {
           const { version } = c.req.valid('query')
           return saveDraft(c, c.req.valid('param').siteId, c.req.valid('json'), version)

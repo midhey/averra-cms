@@ -49,6 +49,16 @@ const save = (body: unknown, headers: Headers = owner.headers) =>
 const publish = (headers: Headers = owner.headers) =>
   app.request(`${url}/publish`, { method: 'POST', headers })
 
+/** Сохранение токеном: API требует от токена версию черновика — её берут из чтения, как MCP */
+async function tokenSave(body: unknown, headers: Headers) {
+  const { version } = (await (await read(headers)).json()) as { version: string }
+  return app.request(`${url}?version=${version}`, {
+    method: 'PUT',
+    headers: json(headers),
+    body: JSON.stringify(body),
+  })
+}
+
 async function ok(res: Response) {
   expect(res.status, await res.clone().text()).toBe(200)
   return (await res.json()) as View
@@ -376,7 +386,9 @@ describe('версия черновика', () => {
     // Агент с правом на черновики сохранил своё меню после того, как человек открыл экран
     const { token } = await api.createToken(demoSiteId, 'агент меню', { designDraft: true })
     const agent = { authorization: `Bearer ${token}` }
-    await ok(await save({ menu: [{ label: 'Агент', page: 'index', block: 'contact' }] }, agent))
+    await ok(
+      await tokenSave({ menu: [{ label: 'Агент', page: 'index', block: 'contact' }] }, agent),
+    )
     const publishAt = (version: string) =>
       app.request(`${url}/publish?version=${version}`, { method: 'POST', headers: owner.headers })
     const refused = await publishAt(seen.version)
@@ -587,7 +599,7 @@ describe('черновики оформления по праву токена',
     const headers = { authorization: `Bearer ${granted.token}` }
     const before = await ok(await read())
     const content = { ...defaultHeader, layout: 'minimal', sticky: !defaultHeader.sticky, menu }
-    const saved = await ok(await save(content, headers))
+    const saved = await ok(await tokenSave(content, headers))
     expect(saved.draft).toMatchObject(content)
     expect(saved.published).toEqual(before.published)
     expect(saved.unpublished).toBe(true)
@@ -609,7 +621,7 @@ describe('черновики оформления по праву токена',
     const granted = await api.createToken(demoSiteId, 'вид', { designDraft: true })
     const headers = { authorization: `Bearer ${granted.token}` }
     const published = (await ok(await read())).published ?? defaultHeader
-    await ok(await save({ ...published, sticky: !published.sticky }, headers))
+    await ok(await tokenSave({ ...published, sticky: !published.sticky }, headers))
     const admin = await api.loginAs('client', demoSiteId)
     const denied = await publish(admin.headers)
     expect(denied.status).toBe(403)

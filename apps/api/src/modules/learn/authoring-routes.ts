@@ -23,7 +23,8 @@ import { createMiddleware } from 'hono/factory'
 import { can } from '../../auth/access'
 import { type AuthEnv, requireSite } from '../../auth/middleware'
 import type { Db } from '../../db/client'
-import { draftVersionQuery, optionalJsonBody, validate } from '../../validate'
+import { draftVersionRequired } from '../../errors'
+import { draftVersionQuery, optionalJsonBody, tokenDraftVersion, validate } from '../../validate'
 import { type LearnWriteResult, learnAuthoringRepo } from './authoring-repo'
 
 function reply<S extends 200 | 201>(c: Context<AuthEnv>, result: LearnWriteResult, status: S) {
@@ -102,10 +103,14 @@ export function learnAuthoringRoutes(db: Db) {
         },
       )
       // revision — ревизия черновика, которую видел редактор: черновик, изменённый в другом месте,
-      // не затирается (409). Без неё (MCP) — запись как раньше
+      // не затирается (409). Без неё — запись без сверки (скрипты), но не токеном API: MCP
+      // присылает ревизию всегда, а токен без неё затёр бы правку человека
       .put('/:slug/lessons/:id', item, edit, validate('json', LearnLessonSave), async (c) => {
         const { siteId, slug, id } = c.req.valid('param')
         const { content, revision } = c.req.valid('json')
+        if (c.var.actor.kind === 'token' && revision === undefined) {
+          return c.json(draftVersionRequired('revision'), 428)
+        }
         return reply(c, await learn.saveLesson(siteId, slug, id, content, revision), 200)
       })
       .put(
@@ -154,6 +159,7 @@ export function learnAuthoringRoutes(db: Db) {
         editPlacement,
         draftVersionQuery,
         validate('json', LearnPlacementDraft),
+        tokenDraftVersion,
         async (c) => {
           const { siteId, slug } = c.req.valid('param')
           const { questions } = c.req.valid('json')

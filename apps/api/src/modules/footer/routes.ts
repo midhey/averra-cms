@@ -19,7 +19,7 @@ import { pages } from '../../db/schema'
 import { conflict, draftChanged, lookLocked } from '../../errors'
 import { errorForLog } from '../../log-error'
 import type { SitePublisher } from '../../publish/queue'
-import { draftVersionQuery, validate } from '../../validate'
+import { draftVersionQuery, tokenDraftVersion, validate } from '../../validate'
 import { placeMediaIssues } from '../custom-blocks/place-media'
 import { placeDefinitions } from '../custom-blocks/repo'
 import { readStoredSettings } from '../settings/read'
@@ -141,6 +141,7 @@ export function footerRoutes({ db, publisher, log }: FooterDeps) {
         site('header.draft'),
         draftVersionQuery,
         validate('json', Footer),
+        tokenDraftVersion,
         async (c) => {
           const { version } = c.req.valid('query')
           return saveDraft(c, c.req.valid('param').siteId, c.req.valid('json'), version)

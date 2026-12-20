@@ -9,7 +9,7 @@ import { Hono } from 'hono'
 import { type AuthEnv, notFound, requireSite } from '../../auth/middleware'
 import type { Db } from '../../db/client'
 import { conflict, draftChanged } from '../../errors'
-import { draftVersionQuery, validate } from '../../validate'
+import { draftVersionQuery, tokenDraftVersion, validate } from '../../validate'
 import { sitesRepo } from '../sites/repo'
 import { learnReferenceRepo } from './reference-repo'
 
@@ -72,6 +72,7 @@ export function learnReferenceAdminRoutes(db: Db, appUrl?: string) {
         edit,
         draftVersionQuery,
         validate('json', LearnReferenceDraft),
+        tokenDraftVersion,
         async (c) => {
           const { siteId, slug, key } = c.req.valid('param')
           const { content } = c.req.valid('json')

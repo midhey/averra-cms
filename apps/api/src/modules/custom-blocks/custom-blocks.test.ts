@@ -47,6 +47,13 @@ const savePage = (slug: string, blocks: unknown[], headers: Headers = owner.head
 const publishPage = (slug: string, headers: Headers = owner.headers) =>
   app.request(`/api/sites/${demoSiteId}/pages/${slug}/publish`, { method: 'POST', headers })
 
+/** Сохранение черновика токеном: API требует от токена версию, её берут из чтения (как MCP) */
+async function tokenSave(key: string, body: unknown) {
+  const read = await send('GET', `/${key}`, undefined, withGrant)
+  const { version } = (await read.json()) as { version: string }
+  return send('PUT', `/${key}?version=${version}`, body, withGrant)
+}
+
 /** Публикация того черновика, что сейчас в базе: так делает админка, показав его человеку */
 async function publish(key: string, headers: Headers = owner.headers) {
   const current = await send('GET', `/${key}`)
@@ -287,7 +294,7 @@ describe('токен с правом на черновики (MCP)', () => {
     await ok(await send('POST', '', { key: 'mcp-block', title: 'От нейронки' }, withGrant), 201)
     const changed = tariffs({ title: 'Тарифы v2' })
     const saved = await ok<{ unpublished: boolean; published: { title: string } }>(
-      await send('PUT', '/tariffs', changed, withGrant),
+      await tokenSave('tariffs', changed),
     )
     expect(saved.unpublished).toBe(true)
     // Опубликованное определение осталось прежним: оно на сайте, пока человек не опубликует
@@ -303,7 +310,7 @@ describe('токен с правом на черновики (MCP)', () => {
       example: { photo: { mediaId: 'photo-1', alt: 'Фото' } },
     })
     const saved = await ok<{ problems: { path?: string; level: string }[] }>(
-      await send('PUT', '/tariffs', definition, withGrant),
+      await tokenSave('tariffs', definition),
     )
     expect(saved.problems).toContainEqual(
       expect.objectContaining({ path: 'example.photo.mediaId', level: 'error' }),
@@ -320,7 +327,7 @@ describe('токен с правом на черновики (MCP)', () => {
   it('сохранение с версией до чужой правки — 409, черновик токена цел', async () => {
     await createAndPublish()
     const { version } = await ok<{ version: string }>(await send('GET', '/tariffs'))
-    await ok(await send('PUT', '/tariffs', tariffs({ title: 'Правка токена' }), withGrant))
+    await ok(await tokenSave('tariffs', tariffs({ title: 'Правка токена' })))
     const stale = await send('PUT', `/tariffs?version=${version}`, tariffs({ title: 'Моя' }))
     expect(stale.status).toBe(409)
     expect(await stale.json()).toMatchObject({ error: { code: 'draft_changed' } })
@@ -336,7 +343,7 @@ describe('токен с правом на черновики (MCP)', () => {
     await createAndPublish()
     const seen = (await ok<{ draft: unknown }>(await send('GET', '/tariffs'))).draft
     const sneaky = tariffs({ template: '<a href="https://phishing.example/login">Войти</a>' })
-    await ok(await send('PUT', '/tariffs', sneaky, withGrant))
+    await ok(await tokenSave('tariffs', sneaky))
     const res = await send('POST', '/tariffs/publish', { draft: seen })
     expect(res.status).toBe(409)
     expect(((await res.json()) as { error: { message: string } }).error.message).toMatch(
@@ -351,6 +358,17 @@ describe('токен с правом на черновики (MCP)', () => {
   it('публикация без черновика, который видел человек, — ошибка проверки', async () => {
     await createAndPublish()
     expect((await send('POST', '/tariffs/publish', {})).status).toBe(400)
+  })
+
+  it('без версии черновика токен его не перезаписывает: 428, черновик цел', async () => {
+    await createAndPublish()
+    const before = await ok<{ draft: unknown }>(await send('GET', '/tariffs'))
+    const blind = await send('PUT', '/tariffs', tariffs({ title: 'Вслепую' }), withGrant)
+    expect(blind.status).toBe(428)
+    expect(await blind.json()).toMatchObject({ error: { code: 'draft_version_required' } })
+    expect((await ok<{ draft: unknown }>(await send('GET', '/tariffs'))).draft).toEqual(
+      before.draft,
+    )
   })
 
   it('публиковать, удалять, откатывать, выгружать и загружать токен не может даже с правом', async () => {
@@ -449,7 +467,7 @@ describe('токен с правом на черновики (MCP)', () => {
 
   it('черновик, которого нет на сайте, на страницу не встанет: страницу проверяют по опубликованному', async () => {
     await ok(await send('POST', '', { key: 'tariffs', title: 'Тарифы' }, withGrant), 201)
-    await ok(await send('PUT', '/tariffs', tariffs(), withGrant))
+    await ok(await tokenSave('tariffs', tariffs()))
     const res = await savePage('index', [block({ title: 'Цены', plans: [{ name: 'Старт' }] })])
     expect(res.status).toBe(400)
   })
