@@ -46,7 +46,8 @@ export function StatusPill({
       className={cx(
         styles.status,
         styles[appearance],
-        styles[tone],
+        // Классы CSS-модуля — camelCase: tone="level-2" → .level2
+        styles[tone.replace('level-', 'level')],
         size === 'large' && styles.large,
         className,
       )}

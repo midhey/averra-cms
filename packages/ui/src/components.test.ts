@@ -66,7 +66,7 @@ describe('мастер-компоненты: стили', () => {
   it('плашка: цвет уровня и крупный размер — пропсы мастера', () => {
     const source = css('StatusPill.module.scss')
     for (const level of [1, 2, 3, 4, 5, 6]) {
-      const tone = rule(source, `.level-${level}`)
+      const tone = rule(source, `.level${level}`)
       expect(tone['--status-surface'], `level-${level}`).toBe(
         `var(--level-${level}, var(--color-primary))`,
       )

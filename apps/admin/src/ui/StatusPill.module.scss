@@ -122,9 +122,9 @@
   clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%);
 }
 
-// Цвет уровня темы (1…6): заливка уровня и текст на ней. Без тетради — как accent
+// Цвет уровня темы (1…6, tone="level-N"): заливка уровня и текст на ней. Без тетради — как accent
 @for $level from 1 through 6 {
-  .level-#{$level} {
+  .level#{$level} {
     --status-surface: var(--level-#{$level}, var(--color-primary));
     --status-text: var(--level-#{$level}-text, var(--color-primary-text));
     --status-indicator: var(--level-#{$level}-text, var(--color-primary-text));
