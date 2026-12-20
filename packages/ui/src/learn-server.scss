@@ -28,6 +28,24 @@
   &[data-variant="secondary"] {
     @include components.button-secondary;
   }
+
+  // Размеры, ширина и недоступность — те же миксины, что у Button кабинета: странице справочника
+  // не нужно уменьшать кнопку снаружи
+  &[data-size="small"] {
+    @include components.button-size(small);
+  }
+
+  &[data-size="large"] {
+    @include components.button-size(large);
+  }
+
+  &[data-block] {
+    @include components.button-block;
+  }
+
+  &:is(:disabled, [aria-disabled="true"]) {
+    @include components.button-disabled;
+  }
 }
 
 .reference-burger {

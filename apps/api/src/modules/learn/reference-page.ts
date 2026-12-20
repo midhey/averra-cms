@@ -102,7 +102,7 @@ function paneHeader(
 ) {
   return html`<div class="pane-header">
     <p class="side-heading">${title}</p>
-    <button class="ref-button pane-toggle" data-variant="secondary" type="button" hidden
+    <button class="ref-button pane-toggle" data-variant="secondary" data-size="small" type="button" hidden
       aria-controls="reference-${pane}" aria-expanded="true" aria-label="Свернуть «${title}»"
       data-pane-toggle="${pane}" data-pane-title="${title}">
       ${referenceIcon('chevron', 14)}

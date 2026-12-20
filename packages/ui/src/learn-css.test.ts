@@ -20,6 +20,19 @@ describe('CSS серверного справочника', () => {
     expect(css).toMatch(/scrollbar-color: ?var\(--color-scrollbar-thumb\)/u)
   })
 
+  it('кнопка справочника — мастер кабинета: вес из темы, размеры и недоступность миксинами', () => {
+    // Раньше вес был зашит в button-base, и «Войти» справочника весила 600 против 800 в кабинете
+    expect(css).toMatch(
+      /\.ref-button\{[^}]*font-weight:var\(--button-font-weight, ?var\(--font-weight-semibold\)\)/u,
+    )
+    expect(css).toMatch(
+      /\.ref-button\[data-size=small\]\{[^}]*min-height:var\(--size-control-small\)/u,
+    )
+    expect(css).toMatch(/\.ref-button:is\(:disabled, ?\[aria-disabled=true\]\)\{[^}]*cursor:not-allowed/u)
+    // Свёртка панели — размер small мастера, а не уменьшение кнопки снаружи
+    expect(css).not.toMatch(/\.pane-toggle\{[^}]*padding-inline/u)
+  })
+
   it('раскладка страниц справочника идёт после мастер-компонентов и уточняет их', () => {
     // Порядок — как у прежней строки reference-styles.ts: селект курса и карточка темы
     // справочника перебивают вид мастер-компонентов при равном весе

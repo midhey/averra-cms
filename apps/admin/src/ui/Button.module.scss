@@ -2,11 +2,8 @@
 @use "@averra/ui/components" as components;
 
 .button {
+  // Вес подписи (--button-font-weight) — внутри миксина, общий со справочником
   @include components.button-base;
-
-  // Вес подписи задаёт тема: кабинет — 800 по макетам (--button-font-weight), без темы — как
-  // у остального интерфейса. Так страницам не нужно перебивать вес мастер-кнопки снаружи
-  font-weight: var(--button-font-weight, var(--font-weight-semibold));
 }
 
 // Идёт действие: кнопка не бледнеет, как выключенная, а показывает спиннер
@@ -102,12 +99,8 @@
   @include ui.focus-ring;
 }
 
-// Плоская заливка и курсор показывают недоступность, а у выполняемого действия виден спиннер.
 .button:is(:disabled, [aria-disabled="true"]):not([aria-busy="true"]) {
-  color: var(--color-disabled-text);
-  cursor: not-allowed;
-  background: var(--color-disabled-surface);
-  border-color: var(--color-disabled-border);
+  @include components.button-disabled;
 }
 
 // Выключенное действие без рамки должно оставаться тише соседних кнопок.
@@ -117,44 +110,26 @@
   border-color: transparent;
 }
 
+// Размеры — миксины, общие со справочником (data-size)
 .large {
-  min-height: var(--size-control-large);
-  padding-inline: ui.rem(24);
-  font-size: var(--font-size-lead);
+  @include components.button-size(large);
 }
 
 .xl {
-  min-height: ui.rem(54);
-  padding-inline: ui.rem(24);
-  font-size: ui.rem(17);
-  font-weight: var(--font-weight-action);
+  @include components.button-size(xl);
 }
 
-// Во всю ширину: длинная подпись переносится по центру, а не уходит за край карточки
 .block {
-  width: 100%;
-  white-space: normal;
-  text-align: center;
+  @include components.button-block;
 }
 
 .small {
-  min-height: var(--size-control-small);
-  padding-inline: ui.rem(12);
-  font-size: var(--font-size-caption);
-  font-weight: var(--font-weight-medium);
+  @include components.button-size(small);
 }
 
-// Компактная — строка списка (озвучка слова): 28 px, чтобы строка оставалась строкой. На
-// сенсорном экране — полная цель 44 px: двенадцать кнопок подряд с шагом 30 px палец путает.
-// Правило мастера, а не страницы: размер выбирают пропсом size="compact"
+// Компактная — пропс size="compact": правило мастера, а не страницы
 .compact {
-  min-height: ui.rem(28);
-  padding-inline: ui.rem(10);
-  font-size: var(--font-size-caption);
-
-  @media (pointer: coarse) {
-    min-height: var(--size-control);
-  }
+  @include components.button-size(compact);
 }
 
 // Квадратная кнопка-иконка: ширина равна высоте
