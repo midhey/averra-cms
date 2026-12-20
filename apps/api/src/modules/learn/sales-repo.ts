@@ -24,13 +24,56 @@ const withoutReceipt = and(
 const sitePayment = (siteId: string, paymentId: string) =>
   and(eq(learnPayments.siteId, siteId), eq(learnPayments.id, paymentId))
 
-function periodBounds(period: LearnSalesQuery['period'], now: Date) {
-  const year = now.getUTCFullYear()
-  const month = now.getUTCMonth()
-  const current = new Date(Date.UTC(year, month, 1))
+/** Пояс отчётов о продажах: в нём работают «Мой налог» и кабинет ЮKassa */
+export const salesTimeZone = 'Europe/Moscow'
+
+/** Смещение пояса от UTC в момент `at`, мс. Через Intl, чтобы не зашивать +3 */
+function zoneOffset(at: number, timeZone: string) {
+  const parts = Object.fromEntries(
+    new Intl.DateTimeFormat('en-US', {
+      timeZone,
+      hourCycle: 'h23',
+      year: 'numeric',
+      month: 'numeric',
+      day: 'numeric',
+      hour: 'numeric',
+      minute: 'numeric',
+      second: 'numeric',
+    })
+      .formatToParts(at)
+      .map(({ type, value }) => [type, Number(value)]),
+  )
+  const local = Date.UTC(
+    parts.year ?? 0,
+    (parts.month ?? 1) - 1,
+    parts.day ?? 1,
+    parts.hour ?? 0,
+    parts.minute ?? 0,
+    parts.second ?? 0,
+  )
+  return local - (at - (at % 1000))
+}
+
+/** Начало месяца `month` (может выходить за 0–11) года `year` в поясе продаж */
+function monthStart(year: number, month: number) {
+  const guess = Date.UTC(year, month, 1)
+  return new Date(guess - zoneOffset(guess, salesTimeZone))
+}
+
+// Границы месяцев — по Москве, а не по UTC: иначе оплата 1-го числа ночью уходила бы в прошлый
+// месяц и суммы не сходились бы с «Мой налог»
+export function periodBounds(period: LearnSalesQuery['period'], now: Date) {
+  const [year = 0, month = 1] = new Intl.DateTimeFormat('sv-SE', {
+    timeZone: salesTimeZone,
+    year: 'numeric',
+    month: '2-digit',
+  })
+    .format(now)
+    .split('-')
+    .map(Number)
+  const current = monthStart(year, month - 1)
   if (period === 'month') return { since: current, until: undefined }
-  if (period === 'previous')
-    return { since: new Date(Date.UTC(year, month - 1, 1)), until: current }
+  if (period === 'previous') return { since: monthStart(year, month - 2), until: current }
   return { since: undefined, until: undefined }
 }
 

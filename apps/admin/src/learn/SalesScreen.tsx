@@ -33,10 +33,11 @@ import {
   salesSettingsQuery,
 } from './sales-api'
 
+// Время — по Москве, как границы месяцев на сервере, «Мой налог» и кабинет ЮKassa
 const date = new Intl.DateTimeFormat('ru-RU', {
   dateStyle: 'medium',
   timeStyle: 'short',
-  timeZone: 'UTC',
+  timeZone: 'Europe/Moscow',
 })
 const paymentDate = (iso: string) => date.format(new Date(iso))
 const paymentMethods: Record<string, string> = {
@@ -49,7 +50,7 @@ const paymentMethods: Record<string, string> = {
 const columns: Column<PaymentRow>[] = [
   {
     key: 'date',
-    header: 'Дата',
+    header: 'Дата, МСК',
     cell: ({ createdAt }) => <time dateTime={createdAt}>{paymentDate(createdAt)}</time>,
   },
   {
