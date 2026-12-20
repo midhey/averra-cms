@@ -97,6 +97,29 @@ describe('шаблоны писем: права и уровни', () => {
     ).toBe(400)
   })
 
+  it('токен не видит имён людей: кто правил и публиковал — «Участник сайта»', async () => {
+    expect((await request(`${base}/lead-new/publish`, 'POST', owner.headers, custom)).status).toBe(
+      200,
+    )
+    expect((await request(`${base}/lead-new/draft`, 'PUT', client.headers, custom)).status).toBe(
+      200,
+    )
+    const row = async (headers: Record<string, string>) =>
+      ((await (await request(base, 'GET', headers)).json()) as Record<string, unknown>[]).find(
+        (item) => item.id === 'lead-new',
+      )
+    expect(await row(tokenHeaders)).toMatchObject({
+      draftUpdatedBy: 'Участник сайта',
+      publishedBy: 'Участник сайта',
+    })
+    // Человеку — имена коллег, как раньше
+    expect(await row(owner.headers)).toMatchObject({
+      draftUpdatedBy: client.user.name,
+      publishedBy: owner.user.name,
+    })
+    expect((await request(`${base}/lead-new`, 'DELETE', owner.headers)).status).toBe(200)
+  })
+
   it('служебные — только владельцу; неверный уровень — 404; чужой сайт токену не виден', async () => {
     const res = await request('/api/mail/templates', 'GET')
     expect((await res.json()) as unknown[]).toHaveLength(6)

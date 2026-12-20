@@ -216,6 +216,23 @@ describe('публикация пишет историю', () => {
     expect((await page.revisions())[0]?.author).toEqual({ kind: 'token', name: 'mcp' })
   })
 
+  it('токен не видит имён людей: автор-человек для него — «Участник сайта»', async () => {
+    const siteId = await newSite()
+    await publishVersion(pageOf(asOwner, siteId, 'index'), 'От человека')
+    const { token } = await api.createToken(siteId)
+    const page = pageOf(client({ authorization: `Bearer ${token}` }), siteId, 'index')
+    const [latest] = await page.revisions()
+    expect(latest?.author).toEqual({ kind: 'user', name: 'Участник сайта' })
+    if (!latest) throw new Error('Нет версий')
+    const one = await page.revision(latest.id)
+    expect(JSON.stringify(await one.json())).not.toContain(owner.user.name)
+    // Человеку в админке — имя коллеги, как раньше
+    expect((await pageOf(asOwner, siteId, 'index').revisions())[0]?.author).toEqual({
+      kind: 'user',
+      name: owner.user.name,
+    })
+  })
+
   it('сбой записи версии откатывает и публикацию', async () => {
     const siteId = await newSite()
     const page = pageOf(asOwner, siteId, 'index')

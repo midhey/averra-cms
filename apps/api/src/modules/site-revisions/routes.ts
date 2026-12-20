@@ -2,6 +2,7 @@ import { Uuid } from '@averra/schema'
 import { type Context, Hono } from 'hono'
 import { z } from 'zod'
 import type { Permission } from '../../auth/access'
+import { authorFor } from '../../auth/author-view'
 import { type AuthEnv, notFound, requireSite } from '../../auth/middleware'
 import type { Db } from '../../db/client'
 import { conflict } from '../../errors'
@@ -32,9 +33,13 @@ export function siteRevisionsRoutes<T>({
   const edit: Permission =
     entity === 'script' ? 'blocks.define' : entity === 'theme' ? 'theme.edit' : 'header.edit'
   return new Hono<AuthEnv>()
-    .get('/', validate('param', SiteParams), requireSite(db, read), async (c) =>
-      c.json(await repo.list(c.req.valid('param').siteId), 200),
-    )
+    .get('/', validate('param', SiteParams), requireSite(db, read), async (c) => {
+      const rows = await repo.list(c.req.valid('param').siteId)
+      return c.json(
+        rows.map((row) => ({ ...row, author: authorFor(c.var.actor, row.author) })),
+        200,
+      )
+    })
     .post(
       '/:revisionId/restore',
       validate('param', RevisionParams),
