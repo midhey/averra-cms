@@ -1,4 +1,5 @@
 import type { ComponentPropsWithRef } from 'react'
+import { blockWhenUnavailable, isAriaDisabled, Spinner } from './Button'
 import { cx } from './cx'
 import styles from './TextLink.module.scss'
 
@@ -24,30 +25,50 @@ type TextLinkButtonProps = ComponentPropsWithRef<'button'> & {
   variant?: TextLinkVariant | undefined
   /** Необратимое действие («Удалить аккаунт…»): текст цвета ошибки */
   danger?: boolean | undefined
+  /**
+   * Идёт действие этой ссылки-кнопки («Отправить код ещё раз»): как у Button — остаётся в фокусе,
+   * нажатие не срабатывает, `aria-busy`, перед подписью спиннер
+   */
+  loading?: boolean | undefined
 }
 
 /**
  * Действие на странице, которое выглядит ссылкой («Изменить почту», «Отправить код ещё раз»).
  * Настоящая кнопка: переход не происходит, Enter и пробел работают. Высота не меньше 44 px —
- * цель для пальца. По умолчанию `type="button"`, чтобы не отправлять форму
+ * цель для пальца. По умолчанию `type="button"`, чтобы не отправлять форму.
+ *
+ * Недоступна — `aria-disabled` (остаётся в фокусе) или `disabled`: обе выглядят недоступными, и
+ * нажатие при `aria-disabled` гасит сам компонент, как мастер Button
  */
 export function TextLinkButton({
   variant,
   danger,
+  loading = false,
   type = 'button',
+  disabled,
   className,
+  onClick,
+  children,
   ...rest
 }: TextLinkButtonProps) {
+  const unavailable = disabled || isAriaDisabled(rest['aria-disabled'])
   return (
     <button
       {...rest}
       type={type}
+      disabled={disabled}
+      aria-busy={loading || rest['aria-busy'] || undefined}
+      aria-disabled={loading || unavailable || undefined}
       className={cx(
         textLinkClassName({ variant }),
         styles.button,
         danger && styles.danger,
         className,
       )}
-    />
+      onClick={blockWhenUnavailable(loading || unavailable, onClick)}
+    >
+      {loading && <Spinner className={styles.spinner} />}
+      {children}
+    </button>
   )
 }

@@ -85,6 +85,44 @@ describe('Button', () => {
     await user.click(disabled)
     expect(onClick).toHaveBeenCalledTimes(1)
   })
+
+  it('aria-disabled снаружи гасит нажатие сам: фокус остаётся, обработчик не вызывается', async () => {
+    const onClick = vi.fn()
+    const user = userEvent.setup()
+    render(
+      <Button aria-disabled onClick={onClick}>
+        Отозвать
+      </Button>,
+    )
+    const button = screen.getByRole('button', { name: 'Отозвать' })
+    expect(button.hasAttribute('disabled')).toBe(false)
+    await user.tab()
+    expect(document.activeElement).toBe(button)
+    await user.click(button)
+    await user.keyboard('{Enter}')
+    await user.keyboard(' ')
+    expect(onClick).not.toHaveBeenCalled()
+    expect(document.activeElement).toBe(button)
+  })
+
+  it('недоступная кнопка отправки не отправляет форму — ни кликом, ни Enter из поля', async () => {
+    const onSubmit = vi.fn((event: SubmitEvent) => event.preventDefault())
+    const user = userEvent.setup()
+    render(
+      <form onSubmit={(event) => onSubmit(event.nativeEvent as SubmitEvent)}>
+        <label>
+          Название
+          <input name="title" />
+        </label>
+        <Button type="submit" aria-disabled="true">
+          Сохранить
+        </Button>
+      </form>,
+    )
+    await user.click(screen.getByRole('button', { name: 'Сохранить' }))
+    await user.type(screen.getByRole('textbox', { name: 'Название' }), 'А{Enter}')
+    expect(onSubmit).not.toHaveBeenCalled()
+  })
 })
 
 describe('IconButton', () => {
@@ -100,6 +138,43 @@ describe('IconButton', () => {
     const button = screen.getByRole('button', { name: 'Слушать' })
     expect(button.className).toBe(iconButtonClassName({ variant: 'primary', size: 'large' }))
     expect(button.className).toContain(buttonClassName({ variant: 'primary', size: 'large' }))
+  })
+
+  it('при загрузке — спиннер вместо иконки, остаётся в фокусе, нажатие не срабатывает', async () => {
+    const onClick = vi.fn()
+    const user = userEvent.setup()
+    render(<IconButton label="Выйти" icon="logout" loading onClick={onClick} />)
+    const button = screen.getByRole('button', { name: 'Выйти' })
+    expect(button.getAttribute('aria-busy')).toBe('true')
+    expect(button.getAttribute('aria-disabled')).toBe('true')
+    expect(button.hasAttribute('disabled')).toBe(false)
+    expect(button.querySelector('svg')).toBeNull()
+    await user.tab()
+    await user.keyboard('{Enter}')
+    expect(onClick).not.toHaveBeenCalled()
+    expect(document.activeElement).toBe(button)
+  })
+
+  it('aria-disabled снаружи гасит нажатие и подсказывает, что действие недоступно', async () => {
+    const onClick = vi.fn()
+    const user = userEvent.setup()
+    render(<IconButton label="Удалить пункт" icon="trash" aria-disabled onClick={onClick} />)
+    const button = screen.getByRole('button', { name: 'Удалить пункт' })
+    expect(button.getAttribute('aria-disabled')).toBe('true')
+    expect(button.getAttribute('title')).toBe('Удалить пункт · действие недоступно')
+    await user.click(button)
+    expect(onClick).not.toHaveBeenCalled()
+  })
+
+  it('доступная кнопка-иконка нажимается', async () => {
+    const onClick = vi.fn()
+    const user = userEvent.setup()
+    render(<IconButton label="Закрыть" icon="close" onClick={onClick} />)
+    await user.click(screen.getByRole('button', { name: 'Закрыть' }))
+    expect(onClick).toHaveBeenCalledTimes(1)
+    expect(screen.getByRole('button', { name: 'Закрыть' }).hasAttribute('aria-disabled')).toBe(
+      false,
+    )
   })
 
   it('без подписи не компилируется', () => {
