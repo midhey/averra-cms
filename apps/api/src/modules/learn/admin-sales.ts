@@ -183,6 +183,31 @@ export function learnAdminSalesRoutes(
             : c.json(notFound('Подтверждённая оплата не найдена'), 404)
         },
       )
+      // Сверка ожидающего платежа у провайдера, если уведомление не дошло
+      .post('/payments/:paymentId/check', validate('param', LearnAdminPaymentParams), async (c) => {
+        if (!service) return c.json(salesNotFound(), 404)
+        const { siteId, paymentId } = c.req.valid('param')
+        try {
+          const result = await service.checkPayment(siteId, paymentId)
+          if (result.kind === 'missing') return c.json(notFound('Платёж не найден'), 404)
+          if (result.kind === 'not_found')
+            return c.json(
+              {
+                error: {
+                  code: 'payment_not_found',
+                  message:
+                    'Провайдер не нашёл этот платёж. Возможно, он создан в другом магазине: проверьте его в кабинете провайдера',
+                },
+              },
+              409,
+            )
+          const { status, refundStatus } = result.payment
+          return c.json({ status, refundStatus }, 200)
+        } catch (error) {
+          if (error instanceof PaymentProviderError) return c.json(providerUnavailable(), 503)
+          throw error
+        }
+      })
       .post('/payments/:paymentId/refund', validate('param', LearnAdminPaymentParams), (c) =>
         refundReply(c, c.req.valid('param'), 'request'),
       )

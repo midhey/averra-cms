@@ -459,6 +459,31 @@ export function learnPaymentsService(db: Db, provider: PaymentProvider, effects:
     },
 
     /**
+     * Ручная сверка ожидающего платежа из «Продаж»: уведомление могло не дойти, а ученик —
+     * не вернуться на /pay. Ошибку провайдера не гасим: владелец должен увидеть, что сверка не
+     * удалась. `not_found` — провайдер не знает платёж, обычно после смены магазина
+     */
+    async checkPayment(siteId: string, id: string) {
+      const [row] = await db.select().from(learnPayments).where(saleIs(siteId, id))
+      if (!row) return { kind: 'missing' } as const
+      if (row.status !== 'pending' || !row.providerPaymentId || row.provider !== provider.id)
+        return { kind: 'ready', payment: row } as const
+      if (!(await claimCheck(row, eq(learnPayments.status, 'pending'))))
+        return { kind: 'ready', payment: row } as const
+      try {
+        const remote = await provider.getPayment(row.providerPaymentId)
+        if (!matchesRemote(row, remote)) return { kind: 'not_found' } as const
+        const current = (await apply(row, { remote })) ?? row
+        const payment = (await refundClosedSale(current).catch(providerFailure)) ?? current
+        return { kind: 'ready', payment } as const
+      } catch (error) {
+        if (error instanceof PaymentProviderError && error.kind === 'not_found')
+          return { kind: 'not_found' } as const
+        throw error
+      }
+    },
+
+    /**
      * Уведомление провайдера: сверить операцию у него и применить. 'retry' — проверить сейчас
      * нельзя (лимит), провайдер должен прислать уведомление повторно
      */

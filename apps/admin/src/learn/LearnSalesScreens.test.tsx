@@ -115,3 +115,41 @@ it('«Проверить возврат» только уточняет нача
   expect(posts).toEqual([`/api/sites/${siteId}/learn/sales/payments/${paymentId}/refund/check`])
   expect(screen.queryByRole('dialog')).toBeNull()
 })
+
+it('«Проверить оплату» сверяет ожидающий платёж у провайдера', async () => {
+  const paymentId = '00000000-0000-4000-8000-000000000004'
+  const detail = {
+    id: paymentId,
+    title: 'Доступ к практикуму',
+    priceKopecks: 75000,
+    status: 'pending',
+    refundStatus: null,
+    test: false,
+    provider: 'yookassa',
+    providerPaymentId: 'remote-4',
+    createdAt: '2026-12-01T07:04:00.000Z',
+    student: null,
+    access: null,
+  }
+  const posts: string[] = []
+  vi.stubGlobal('fetch', async (input: string | URL | Request, init?: RequestInit) => {
+    const request = input instanceof Request ? input : new Request(new URL(input, 'http://x'), init)
+    const url = new URL(request.url)
+    if (request.method === 'POST') {
+      posts.push(url.pathname)
+      return Response.json({ status: 'pending', refundStatus: null })
+    }
+    if (url.pathname.endsWith('/settings')) return Response.json({ enabled: true })
+    if (url.pathname.endsWith(`/payments/${paymentId}`)) return Response.json(detail)
+    return Response.json({
+      items: [],
+      total: 0,
+      summary: { received: 0, paid: 0, refunds: 0, withoutReceipt: 0 },
+    })
+  })
+  await renderWithRouter(<SalesScreen paymentId={paymentId} />)
+  fireEvent.click(await screen.findByRole('button', { name: 'Проверить оплату' }))
+  expect(await screen.findByText('Провайдер ещё ждёт оплаты.')).toBeTruthy()
+  expect(posts).toEqual([`/api/sites/${siteId}/learn/sales/payments/${paymentId}/check`])
+  expect(screen.queryByRole('button', { name: /Вернуть деньги/ })).toBeNull()
+})

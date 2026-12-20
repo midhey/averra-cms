@@ -814,6 +814,45 @@ describe('Продажа доступа к материалам', () => {
     ).toBe(200)
   })
 
+  it('сверяет ожидающий платёж по кнопке в «Продажах», если уведомление не дошло', async () => {
+    await offer()
+    const student = await login()
+    const productId = await product()
+    const created = await createPayment(productId, student.headers)
+    // Ученик оплатил в приложении банка и не вернулся на /pay, уведомление не настроено
+    fake.setPayment(created.remote, { status: 'succeeded', method: 'sbp' })
+    const editor = await api.loginAs('editor')
+    const check = `/payments/${created.id}/check`
+    expect((await seller(check, 'POST', undefined, editor.headers)).status).toBe(403)
+    expect((await saved(created.id)).status).toBe('pending')
+    const response = await seller(check, 'POST', undefined, client.headers)
+    expect(await response.json()).toEqual({ status: 'succeeded', refundStatus: null })
+    expect(await saved(created.id)).toMatchObject({ status: 'succeeded', method: 'sbp' })
+    expect(
+      (await request(api.app, `${root}${lesson}`, 'GET', undefined, student.headers)).status,
+    ).toBe(200)
+    // Повторная сверка подтверждённого платежа ничего не меняет и не пишет второе письмо
+    expect(await (await seller(check, 'POST')).json()).toEqual({
+      status: 'succeeded',
+      refundStatus: null,
+    })
+    const sales = (await api.db.select().from(mailOutbox)).filter(
+      ({ template }) => template === 'learn-access-paid',
+    )
+    expect(sales).toHaveLength(1)
+
+    // Платёж другого магазина: провайдер его не знает — понятный отказ, статус прежний
+    const other = await createPayment(await product({}, 90), student.headers)
+    vi.spyOn(fake.provider, 'getPayment').mockRejectedValueOnce(
+      new PaymentProviderError('not_found'),
+    )
+    const foreign = await seller(`/payments/${other.id}/check`, 'POST')
+    expect(foreign.status).toBe(409)
+    expect(await foreign.json()).toMatchObject({ error: { code: 'payment_not_found' } })
+    expect((await saved(other.id)).status).toBe('pending')
+    expect((await seller(`/payments/${crypto.randomUUID()}/check`, 'POST')).status).toBe(404)
+  })
+
   it('разрешает продажи только владельцу и администратору сайта, включая защиту от токенов', async () => {
     const editor = await api.loginAs('editor')
     const other = await api.loginAs('client', await api.createSite())

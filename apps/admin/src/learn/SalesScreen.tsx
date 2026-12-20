@@ -328,6 +328,7 @@ function PaymentCard({
   const [url, setUrl] = useState(data.receiptUrl ?? '')
   const receipt = useLearnWrite(siteId)
   const refund = useLearnWrite(siteId)
+  const check = useLearnWrite(siteId)
   const confirm = useConfirm()
   const param = { siteId, paymentId: data.id }
   const amount = formatLearnPrice(data.priceKopecks)
@@ -411,6 +412,26 @@ function PaymentCard({
             </>
           )}
         </p>
+      )}
+      {data.status === 'pending' && data.providerPaymentId && (
+        <>
+          <LearnWriteError error={check.error} />
+          {check.isSuccess ? (
+            <p role="status">Провайдер ещё ждёт оплаты.</p>
+          ) : (
+            <p className={styles.muted}>
+              Если ученик оплатил, а статус не сменился, сверьте платёж с провайдером.
+            </p>
+          )}
+          <div className={styles.row}>
+            <Button
+              loading={check.isPending}
+              onClick={() => check.mutate(() => paymentApi.check.$post({ param }))}
+            >
+              Проверить оплату
+            </Button>
+          </div>
+        </>
       )}
       {data.status === 'succeeded' && (
         <>
