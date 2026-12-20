@@ -339,6 +339,11 @@ describe('авторинг Learn через MCP', () => {
       published: null,
       version: first.version,
     })
+    // Банк уже есть: null больше не «создание», сохранение отклонено без записи
+    await expect(
+      tools.savePlacementDraft({ courseSlug, placement: { questions: [question] }, version: null }),
+    ).rejects.toThrow(/прочитай get_placement и передай version/)
+    expect((await tools.getPlacement({ courseSlug })).version).toBe(first.version)
     // Версия не та, что у черновика в базе, — 409 с подсказкой перечитать банк
     await expect(
       tools.savePlacementDraft({ courseSlug, placement: { questions: [question] }, version: 'x' }),
