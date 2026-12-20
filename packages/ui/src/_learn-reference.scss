@@ -4,6 +4,11 @@
 // Слои макетов (RefIndex3, RefArticle2, RefIndex3Mobile) идут после базовой раскладки и
 // перебивают её порядком, поэтому no-descending-specificity здесь выключен
 // stylelint-disable no-descending-specificity
+// Ширины экрана — шкалой кита (ui.breakpoint/breakpoint-down: small, tablet, medium, wide), а не
+// своими числами: раньше здесь было пять порогов вне шкалы, и раскладка справочника переключалась
+// не там, где кабинет и сайт
+
+@use "foundation" as ui;
 
 * {
   box-sizing: border-box;
@@ -105,7 +110,7 @@ svg {
   inset-inline: calc(-1 * var(--gutter));
 }
 
-@media (width < 64rem) {
+@include ui.breakpoint-down(medium) {
   .site-header .top {
     display: none;
   }
@@ -290,7 +295,7 @@ mark {
   text-transform: uppercase;
 }
 
-@media (width < 48rem) {
+@include ui.breakpoint-down(tablet) {
   .index-hero {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -321,7 +326,7 @@ mark {
   }
 }
 
-@media (width < 34rem) {
+@include ui.breakpoint-down(small) {
   .index-hero .intro > h1 {
     font-size: clamp(1.9rem, 8.2vw, 2.5rem);
   }
@@ -532,7 +537,7 @@ mark {
   font-size: var(--font-size-caption);
 }
 
-@media (width >= 64rem) {
+@include ui.breakpoint(medium) {
   .course-layout {
     grid-template-columns: minmax(10rem, 13.5rem) minmax(0, 1fr);
   }
@@ -646,7 +651,7 @@ mark {
   row-gap: var(--space-3);
 }
 
-@media (width < 40rem) {
+@include ui.breakpoint-down(small) {
   .article-hero {
     gap: var(--space-3) var(--space-2);
   }
@@ -669,7 +674,7 @@ mark {
   }
 }
 
-@media (width >= 56.25rem) {
+@include ui.breakpoint(medium) {
   .article-hero {
     grid-template-areas: "crumbs crumbs" "meta sticker" "intro sample" "lesson sample";
     grid-template-columns: minmax(0, 1fr) minmax(0, 22rem);
@@ -1090,7 +1095,7 @@ mark {
   }
 }
 
-@media (width >= 56.25rem) {
+@include ui.breakpoint(medium) {
   .article-layout {
     --outline-width: clamp(12rem, 18vw, 15.5rem);
 
@@ -1178,7 +1183,7 @@ mark {
   }
 }
 
-@media (width >= 75rem) {
+@include ui.breakpoint(wide) {
   .article-layout {
     --topics-width: clamp(12rem, 17vw, 15.5rem);
 
@@ -1200,7 +1205,7 @@ mark {
 }
 
 // Картотека по макету RefIndex3: во всю ширину с полями 40 px, слева оглавление 220 px
-@media (width >= 64rem) {
+@include ui.breakpoint(medium) {
   .container {
     inline-size: calc(100% - 5rem);
   }
@@ -1459,7 +1464,7 @@ mark {
   text-transform: none;
 }
 
-@media (width >= 64rem) {
+@include ui.breakpoint(medium) {
   .section-heading {
     font-size: 2rem;
   }
@@ -1471,7 +1476,7 @@ mark {
 }
 
 // Телефон (макет RefIndex3Mobile): уровни — пилюли с рамкой, карточки ниже
-@media (width < 64rem) {
+@include ui.breakpoint-down(medium) {
   .level-nav a {
     padding: 0.375rem 0.75rem;
     border: 1px solid var(--color-control-border);

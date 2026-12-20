@@ -18,7 +18,7 @@ sidebar:
 
 | Вход | Что | CSS |
 |---|---|---|
-| `@use "@averra/ui" as ui;` | Sass API: `ui.rem()`, `ui.em()`, `ui.fluid()`, `ui.focus-ring`, `ui.reduced-motion`, `ui.breakpoint(small \| medium)`, `ui.breakpoint-down(…)`, `ui.sticky-aside(…)` | нет |
+| `@use "@averra/ui" as ui;` | Sass API: `ui.rem()`, `ui.em()`, `ui.fluid()`, `ui.focus-ring`, `ui.reduced-motion`, `ui.breakpoint(small \| tablet \| medium \| wide)`, `ui.breakpoint-down(…)`, `ui.sticky-aside(…)` | нет |
 | `@averra/ui/preset` | токены, сброс, базовые правила, утилиты (`.visually-hidden`, `.skip-link`, `.container`) | да |
 | `@averra/ui/themes/averra` | тема Averra: тёплый светлый фон, синий акцент, Golos Text и JetBrains Mono | да |
 
@@ -88,7 +88,10 @@ sidebar:
 - Только `.module.scss` рядом с компонентом, первой строкой `@use "@averra/ui" as ui;`. Ни одного
   `.css` в админке.
 - Размеры — `ui.rem()`; медиазапросы — `ui.breakpoint()` (от ширины) и `ui.breakpoint-down()`
-  (уже неё), без сырых `@media` по ширине; кольцо фокуса — `ui.focus-ring`; анимации — с
+  (уже неё), без сырых `@media` по ширине. Шкала одна на админку, кит, справочник и блоки сайта:
+  `small` 40rem, `tablet` 48rem, `medium` 64rem, `wide` 75rem (`foundation/config`); блоки сайта —
+  чистый CSS без Sass, их `@media` пишут те же числа. Сырую ширину stylelint ловит в админке и в
+  `packages/ui/src` (кроме `foundation` и тем, где шкала объявлена); кольцо фокуса — `ui.focus-ring`; анимации — с
   `ui.reduced-motion`. Сырой `px` stylelint пропускает только у толщины линий: `border*`,
   `box-shadow`, `outline*`, `text-decoration-thickness`.
 - Боковая панель рядом с длинным содержимым (карточка ученика или заявки, справка курса, состав и

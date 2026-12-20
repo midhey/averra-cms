@@ -1,5 +1,10 @@
 $root-font-size: 16 !default;
 $content-width: 72rem !default;
 $gutter: 1.25rem !default;
+// Шкала ширин экрана — одна на кит, блоки сайта и справочник: small — телефон кончается,
+// tablet — планшет стоя (блоки сайта: кнопка шапки своей строкой), medium — ноутбук, wide —
+// широкий экран для третьей колонки (справочник: оглавление, статья и темы рядом)
 $breakpoint-small: 40rem !default;
+$breakpoint-tablet: 48rem !default;
 $breakpoint-medium: 64rem !default;
+$breakpoint-wide: 75rem !default;

@@ -48,41 +48,33 @@
   }
 }
 
-@mixin breakpoint($name) {
+// Ширина ступени шкалы по имени; число — как есть (для разовых случаев внутри компонента)
+@function -breakpoint-width($name) {
   @if $name == small {
-    @media (min-width: config.$breakpoint-small) {
-      @content;
-    }
+    @return config.$breakpoint-small;
+  } @else if $name == tablet {
+    @return config.$breakpoint-tablet;
   } @else if $name == medium {
-    @media (min-width: config.$breakpoint-medium) {
-      @content;
-    }
+    @return config.$breakpoint-medium;
+  } @else if $name == wide {
+    @return config.$breakpoint-wide;
   } @else if meta.type-of($name) == number {
-    @media (min-width: $name) {
-      @content;
-    }
-  } @else {
-    @error "Unknown breakpoint `#{$name}`.";
+    @return $name;
+  }
+  @error "Unknown breakpoint `#{$name}`.";
+}
+
+@mixin breakpoint($name) {
+  @media (min-width: -breakpoint-width($name)) {
+    @content;
   }
 }
 
 // «Уже, чем»: та же граница, что у breakpoint(), но для правил только узкого экрана.
 // Без перекрытия с breakpoint(): ширина ровно на границе — уже «широкая»
 @mixin breakpoint-down($name) {
-  @if $name == small {
-    @media (width < config.$breakpoint-small) {
-      @content;
-    }
-  } @else if $name == medium {
-    @media (width < config.$breakpoint-medium) {
-      @content;
-    }
-  } @else if meta.type-of($name) == number {
-    @media (width < $name) {
-      @content;
-    }
-  } @else {
-    @error "Unknown breakpoint `#{$name}`.";
+  @media (width < -breakpoint-width($name)) {
+    @content;
   }
 }
 

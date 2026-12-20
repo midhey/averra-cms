@@ -101,5 +101,19 @@ export default {
         ],
       },
     },
+    {
+      // Кит: мастер-компоненты и справочник — ширина экрана только шкалой кита. Шкалу объявляют
+      // foundation (миксины breakpoint) и темы, поэтому они в список не входят
+      files: ['packages/ui/src/*.scss', 'packages/ui/src/components/**/*.scss'],
+      rules: {
+        'media-feature-name-disallowed-list': [
+          ['/^(min-|max-)?width$/'],
+          {
+            message:
+              'Ширина экрана — ui.breakpoint() или ui.breakpoint-down() (small, tablet, medium, wide)',
+          },
+        ],
+      },
+    },
   ],
 }

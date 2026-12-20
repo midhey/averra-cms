@@ -370,8 +370,9 @@
   }
 }
 
-/* Совсем узкий экран: у «Меню» рядом с кнопкой — только значок, слово слышит диктор */
-@media (max-width: 29.99rem) {
+/* Телефон (уже small шкалы кита, 40rem): у «Меню» рядом с кнопкой — только значок, слово слышит
+   диктор */
+@media (max-width: 39.99rem) {
   .header[data-mobile-button="row"] .summaryText {
     position: absolute;
     width: 1px;
