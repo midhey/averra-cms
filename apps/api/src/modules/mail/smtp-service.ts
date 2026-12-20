@@ -1,4 +1,4 @@
-import { eq } from 'drizzle-orm'
+import { and, eq, isNull } from 'drizzle-orm'
 import type { SessionUser } from '../../auth/access'
 import type { Db } from '../../db/client'
 import { users } from '../../db/schema'
@@ -248,9 +248,12 @@ type ChangeDeps = {
   wake: () => void
 }
 
-/** Все владельцы: им уходит письмо «Настройки почты изменены» */
+/** Все владельцы с доступом: им уходит письмо «Настройки почты изменены» */
 const ownersOf = (db: Db) =>
-  db.select({ email: users.email }).from(users).where(eq(users.role, 'owner'))
+  db
+    .select({ email: users.email })
+    .from(users)
+    .where(and(eq(users.role, 'owner'), isNull(users.disabledAt)))
 
 /**
  * Кто поменял — для лога. Имя одной строкой: имя, заведённое до схемы UserName, могло быть

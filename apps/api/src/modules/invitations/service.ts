@@ -4,6 +4,7 @@ import type { Db } from '../../db/client'
 import { siteMembers, sites, users } from '../../db/schema'
 import { enqueueMail } from '../../mail/outbox'
 import { toMailLine } from '../../mail/templates/line'
+import { inviterMayGrant } from '../members/tails'
 import { addMemberIfAbsent, insertUser, upsertMember } from '../users/repo'
 import { INVITATION_TTL_DAYS, invitationProblem, invitationsRepo } from './repo'
 
@@ -84,6 +85,9 @@ export async function lookupInvitation(db: Db, token: string, now = new Date()) 
   if (!invitation) return { ok: false as const, problem: 'not_found' as const }
   const problem = invitationProblem(invitation, now)
   if (problem) return { ok: false as const, problem }
+  if (!(await inviterMayGrant(db, invitation))) {
+    return { ok: false as const, problem: 'revoked' as const }
+  }
   const [user] = await db
     .select({ id: users.id })
     .from(users)
@@ -109,6 +113,12 @@ class InvitationGone extends Error {}
 
 /** Пользователь с этим адресом появился между проверкой и записью: откатывает транзакцию */
 class UserExists extends Error {}
+
+/**
+ * Автор приглашения больше не вправе выдать эту роль (отключён или понижен): откатывает
+ * транзакцию, а ссылка отвечает как отозванная. Права приглашения не переживают права автора
+ */
+class InviterLost extends Error {}
 
 type Register = {
   token: string
@@ -148,6 +158,7 @@ export async function registerByInvitation(
         passwordHash,
       })
       if (!created) throw new UserExists()
+      if (!(await inviterMayGrant(tx, invitation))) throw new InviterLost()
       const accepted = await repo.accept(tx, { id: invitation.id, userId: created.id, now })
       if (!accepted) throw new InvitationGone()
       await upsertMember(tx, invitation.siteId, created.id, invitation.role)
@@ -156,6 +167,7 @@ export async function registerByInvitation(
     return { ok: true as const, siteId: invitation.siteId, email: user.email }
   } catch (error) {
     if (error instanceof UserExists) return { ok: false as const, problem: 'user_exists' as const }
+    if (error instanceof InviterLost) return { ok: false as const, problem: 'revoked' as const }
     if (error instanceof InvitationGone) {
       return { ok: false as const, problem: await repo.problemOf(invitation.id, now) }
     }
@@ -189,6 +201,7 @@ export async function acceptInvitation(db: Db, { token, user, now = new Date() }
 
   try {
     await db.transaction(async (tx) => {
+      if (!(await inviterMayGrant(tx, invitation))) throw new InviterLost()
       const accepted = await repo.accept(tx, { id: invitation.id, userId: user.id, now })
       if (!accepted) throw new InvitationGone()
       if (user.role === 'member') {
@@ -197,6 +210,7 @@ export async function acceptInvitation(db: Db, { token, user, now = new Date() }
     })
     return { ok: true as const, siteId: invitation.siteId }
   } catch (error) {
+    if (error instanceof InviterLost) return { ok: false as const, problem: 'revoked' as const }
     if (error instanceof InvitationGone) {
       return { ok: false as const, problem: await repo.problemOf(invitation.id, now) }
     }

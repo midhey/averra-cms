@@ -86,9 +86,16 @@ export async function notifyTargets<E extends EventId>(
   return queued
 }
 
-/** Почта всех владельцев админки: им уходят заявки, когда других получателей нет */
+/**
+ * Почта всех владельцев админки: им уходят заявки, когда других получателей нет. Отключённых
+ * не берём, даже если роль owner у них осталась: отключение снимает и роль, но правило держится
+ * и здесь — заявки с персональными данными не должны уходить человеку без доступа
+ */
 export async function ownerTargets(tx: DbOrTx): Promise<ChannelTarget[]> {
-  const rows = await tx.select({ email: users.email }).from(users).where(eq(users.role, 'owner'))
+  const rows = await tx
+    .select({ email: users.email })
+    .from(users)
+    .where(and(eq(users.role, 'owner'), isNull(users.disabledAt)))
   return rows.map((row) => ({ channel: 'email', address: row.email }))
 }
 

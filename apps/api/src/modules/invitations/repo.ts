@@ -115,6 +115,7 @@ export function invitationsRepo(db: Db) {
           role: userInvitations.role,
           tokenHash: userInvitations.tokenHash,
           inviterName: users.name,
+          invitedBy: userInvitations.invitedBy,
           expiresAt: userInvitations.expiresAt,
           acceptedAt: userInvitations.acceptedAt,
           revokedAt: userInvitations.revokedAt,
