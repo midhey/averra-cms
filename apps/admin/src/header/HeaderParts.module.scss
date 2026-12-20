@@ -113,12 +113,6 @@
   font-variant-numeric: tabular-nums;
 }
 
-.empty {
-  margin: 0;
-  font-size: var(--font-size-caption);
-  color: var(--color-text-muted);
-}
-
 .list {
   display: flex;
   flex-direction: column;
@@ -153,10 +147,9 @@
   @include ui.breakpoint-down(small) {
     grid-template-columns: auto minmax(0, 1fr);
 
+    // Кнопки пункта (ItemActions, на телефоне — строкой) — под полями
     .actions {
-      flex-direction: row;
       grid-column: 2;
-      justify-content: flex-end;
     }
   }
 }
@@ -166,18 +159,4 @@
   grid-template-columns: repeat(auto-fit, minmax(ui.rem(160), 1fr));
   gap: var(--space-2);
   min-width: 0;
-}
-
-.actions {
-  display: flex;
-  flex-direction: column;
-  gap: ui.rem(2);
-}
-
-.menu .add {
-  justify-content: center;
-  width: 100%;
-  color: var(--color-text);
-  background: transparent;
-  border-color: var(--color-control-border);
 }

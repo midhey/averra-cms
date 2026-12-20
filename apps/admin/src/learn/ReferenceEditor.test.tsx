@@ -3,7 +3,7 @@ import { useQuery } from '@tanstack/react-query'
 import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
 import { renderWithRouter } from '../test/render-with-router'
-import { learnKey, type ReferenceArticleRow } from './learn-api'
+import { learnKey, type ReferenceArticleRow, referenceArticleQuery } from './learn-api'
 import { ReferenceEditor } from './ReferenceEditor'
 
 const siteId = '275e2d57-beea-401f-ba32-10192c3fd5bc'
@@ -81,4 +81,118 @@ it('«Снять с публикации» не выключается во вр
   await waitFor(() =>
     expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Опубликовать' })),
   )
+})
+
+const article = (title: string) => ({
+  title,
+  description: 'Как диафрагма влияет на снимок.',
+  level: 'Начальный',
+  intro: 'Диафрагма регулирует поток света.',
+  sections: [{ heading: 'Отверстие', text: 'Сравним значения.' }],
+  mistakes: [{ wrong: 'f/8 шире f/2', right: 'f/2 шире f/8', note: 'Чем меньше число, тем шире.' }],
+  quiz: [{ prompt: 'Где отверстие шире?', options: ['f/2', 'f/8'], answer: 0 }],
+  related: [],
+})
+
+/** Статья из «сервера» через кеш: «Загрузить свежую версию» перечитывает её */
+function ArticleHarness() {
+  const { data } = useQuery(referenceArticleQuery(siteId, 'english', 'to-be'))
+  if (!data) return null
+  return (
+    <ReferenceEditor
+      siteId={siteId}
+      slug="english"
+      articleKey="to-be"
+      draft={data.draft}
+      version={data.version}
+      articles={[row()]}
+      canPublish={false}
+      path="Справочник"
+      onCreated={() => {}}
+    />
+  )
+}
+
+it('после 409 «Загрузить свежую версию» заменяет правки черновиком с сервера', async () => {
+  // Черновик на сервере: агент сохранит свою правку, пока статья открыта
+  let server = { draft: article('Диафрагма'), version: 'v1' }
+  const versions: (string | null)[] = []
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (input: string | URL, init?: RequestInit) => {
+      const url = new URL(input, window.location.origin)
+      if (init?.method === 'PUT') {
+        versions.push(url.searchParams.get('version'))
+        return Response.json(
+          {
+            error: {
+              code: 'draft_changed',
+              message: 'Черновик статьи изменили в другом месте',
+              issues: [],
+            },
+          },
+          { status: 409 },
+        )
+      }
+      return Response.json({ key: 'to-be', published: null, ...server })
+    }),
+  )
+  await renderWithRouter(<ArticleHarness />)
+  const title = (await screen.findByRole('textbox', {
+    name: 'Название статьи',
+  })) as HTMLInputElement
+  fireEvent.change(title, { target: { value: 'Моя правка' } })
+  server = { draft: article('Правка агента'), version: 'v2' }
+  fireEvent.click(screen.getByRole('button', { name: 'Сохранить черновик' }))
+
+  const fresh = await screen.findByRole('button', { name: 'Загрузить свежую версию' })
+  expect(versions).toEqual(['v1'])
+  // У статьи выход один: «поверх» нет, нужное копируют заранее
+  expect(screen.queryByRole('button', { name: 'Сохранить мои правки поверх' })).toBeNull()
+  fireEvent.click(fresh)
+  await waitFor(() => expect(title.value).toBe('Правка агента'))
+  await waitFor(() =>
+    expect(screen.queryByRole('button', { name: 'Загрузить свежую версию' })).toBeNull(),
+  )
+  expect(screen.getByText('Загружена свежая версия черновика.')).toBeTruthy()
+})
+
+it('во время сохранения поле названия не выключается и не теряет фокус, правки не принимаются', async () => {
+  let release: () => void = () => {}
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (_input: string | URL, init?: RequestInit) => {
+      if (init?.method === 'PUT') {
+        await new Promise<void>((resolve) => {
+          release = resolve
+        })
+        return Response.json({ ok: true })
+      }
+      return Response.json({
+        key: 'to-be',
+        published: null,
+        draft: article('Диафрагма'),
+        version: 'v1',
+      })
+    }),
+  )
+  await renderWithRouter(<ArticleHarness />)
+  const title = (await screen.findByRole('textbox', {
+    name: 'Название статьи',
+  })) as HTMLInputElement
+  title.focus()
+  fireEvent.change(title, { target: { value: 'Моя правка' } })
+  const form = title.closest('form')
+  if (!form) throw new Error('нет формы')
+  // Enter из поля: форма отправляется, фокус остаётся в поле
+  fireEvent.submit(form)
+
+  await waitFor(() => expect(title.getAttribute('aria-busy')).toBe('true'))
+  expect(title.disabled).toBe(false)
+  expect(document.activeElement).toBe(title)
+  fireEvent.change(title, { target: { value: 'Набрано во время записи' } })
+  expect(title.value).toBe('Моя правка')
+
+  release()
+  await waitFor(() => expect(title.hasAttribute('aria-busy')).toBe(false))
 })

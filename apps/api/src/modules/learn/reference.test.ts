@@ -442,13 +442,13 @@ it('разделяет права на черновик и публикацию,
       publicUrl: `${testOrigins.learn}/grammar/photo-aperture/`,
     },
   ])
-  expect(
-    (
-      await request(api, path, 'PUT', bearer, {
-        content: { ...body, title: 'Изменённый черновик' },
-      })
-    ).status,
-  ).toBe(200)
+  const edit = { content: { ...body, title: 'Изменённый черновик' } }
+  // Токен пишет черновик только с версией из чтения
+  expect((await request(api, path, 'PUT', bearer, edit)).status).toBe(428)
+  const { version } = (await (await request(api, path, 'GET', bearer)).json()) as {
+    version: string
+  }
+  expect((await request(api, `${path}?version=${version}`, 'PUT', bearer, edit)).status).toBe(200)
   const [edited] = z
     .array(z.object({ updatedAt: z.iso.datetime() }).loose())
     .parse(await (await request(api, root, 'GET', editor)).json())

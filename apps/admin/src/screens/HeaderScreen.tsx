@@ -94,6 +94,7 @@ import { useConfirm } from '../ui/Confirm'
 import { Dialog } from '../ui/Dialog'
 import { TextArea, TextInput } from '../ui/Field'
 import { InlineAlert } from '../ui/InlineAlert'
+import { Note } from '../ui/Note'
 import { PageHeader } from '../ui/PageHeader'
 import { formClassName, Screen, Section } from '../ui/Screen'
 import { SegmentedControl } from '../ui/SegmentedControl'
@@ -564,7 +565,7 @@ function HeaderEditor(props: EditorProps) {
                     value={form.layout}
                     onChange={(layout) => change({ ...form, layout })}
                   />
-                  <p className={styles.note}>{headerLayoutHints[form.layout]}.</p>
+                  <Note>{headerLayoutHints[form.layout]}.</Note>
                   {lookReadOnly && !readOnly && (
                     <InlineAlert tone="info">
                       Раскладку, поведение и вид шапки и подвала меняет владелец установки: это
@@ -735,10 +736,10 @@ function HeaderEditor(props: EditorProps) {
                 )}
                 {!headerUsesImage(form.brand) && form.logo !== null && (
                   // Скрытая картинка мешала бы удалить её из медиатеки.
-                  <p className={styles.note}>
+                  <Note>
                     Картинка логотипа уберётся из шапки при сохранении. Вернуть — выбрать «Картинку»
                     до сохранения.
-                  </p>
+                  </Note>
                 )}
                 {form.brand === 'text' && (
                   <TextInput
@@ -859,11 +860,11 @@ function HeaderEditor(props: EditorProps) {
                       value={form.look.mobileButton}
                       onChange={(mobileButton) => setLook({ mobileButton })}
                     />
-                    <p className={styles.note}>
+                    <Note>
                       {form.look.mobileButton === 'row'
                         ? 'Кнопка видна рядом с «Меню», не раскрывая его. Короткий «Текст на телефоне» держит строку на узком экране.'
                         : 'Кнопка — внизу раскрытого меню. Без меню она всегда в строке.'}
-                    </p>
+                    </Note>
                     <SegmentedControl
                       legend="Меню на телефоне"
                       wrap
@@ -1108,14 +1109,14 @@ function HeaderPreview(props: PreviewProps) {
   return (
     <section aria-label={title} className={styles.preview}>
       <div className={styles.previewBar}>
-        <p className={styles.note}>
+        <Note>
           {pending || !draft
             ? null
             : empty
               ? `Главная пока пустая — ${subject} показан${focus === 'footer' ? '' : 'а'} с примером лендинга. `
               : 'Предпросмотр на главной — с настоящей темой сайта. '}
           На сайт {subject} попадёт после публикации.
-        </p>
+        </Note>
         <DeviceSwitch value={device} onChange={setDevice} />
       </div>
       {!pending && chrome && chrome.scripts.length > 0 && (

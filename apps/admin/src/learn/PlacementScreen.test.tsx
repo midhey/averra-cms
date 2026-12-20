@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { LearnPlacementBank } from '@averra/schema'
+import { draftVersion, LearnPlacementBank } from '@averra/schema'
 import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
 import { renderWithRouter } from '../test/render-with-router'
@@ -142,4 +142,91 @@ it('после удаления вопроса фокус — на соседн�
     expect(document.activeElement).toBe(list.getByRole('heading', { name: 'Вопросы' })),
   )
   expect(list.getByText('Вопросов пока нет.')).toBeTruthy()
+})
+
+it('после 409 банк сохраняется поверх свежей версии, а для нового банка уходит версия «пусто»', async () => {
+  let version = 'v1'
+  let draft = questions
+  const sent: (string | null)[] = []
+  const fetch = vi.fn(async (input: string | URL, init?: RequestInit) => {
+    const url = new URL(input, window.location.origin)
+    switch (url.pathname) {
+      case base:
+        return Response.json({ access: 'owner' })
+      case path:
+        return Response.json({ draft: { title: 'Фотография' } })
+      case `${path}/placement`:
+        if (init?.method === 'PUT') {
+          sent.push(url.searchParams.get('version'))
+          if (url.searchParams.get('version') !== version) {
+            const error = {
+              code: 'draft_changed',
+              message: 'Черновик теста уровня изменили в другом месте',
+              issues: [],
+            }
+            return Response.json({ error }, { status: 409 })
+          }
+          draft = JSON.parse(String(init.body)).questions
+          version = 'v3'
+          return Response.json({ ok: true, version })
+        }
+        return Response.json({ draft, published: questions, version })
+      default:
+        throw new Error('Неизвестный маршрут')
+    }
+  })
+  vi.stubGlobal('fetch', fetch)
+  await renderWithRouter(<PlacementScreen slug="photography" />)
+  const prompt = await screen.findByRole<HTMLTextAreaElement>('textbox', { name: 'Текст вопроса' })
+  fireEvent.change(prompt, { target: { value: 'Мой вопрос' } })
+  // Пока банк открыт, его сохранил агент: версия на сервере другая
+  version = 'v2'
+  fireEvent.click(screen.getByRole('button', { name: 'Сохранить черновик' }))
+  const overwrite = await screen.findByRole('button', { name: 'Сохранить мои правки поверх' })
+  expect(screen.getByRole('button', { name: 'Загрузить свежую версию' })).toBeTruthy()
+  expect(sent).toEqual(['v1'])
+
+  fireEvent.click(overwrite)
+  await waitFor(() => expect(sent).toEqual(['v1', 'v2']))
+  await waitFor(() => expect(draft[0]?.prompt).toBe('Мой вопрос'))
+  await waitFor(() =>
+    expect(screen.queryByRole('button', { name: 'Сохранить мои правки поверх' })).toBeNull(),
+  )
+})
+
+it('новый банк сохраняется с версией «пусто»: банк, созданный за это время, не затрётся', async () => {
+  const sent: (string | null)[] = []
+  const fetch = vi.fn(async (input: string | URL, init?: RequestInit) => {
+    const url = new URL(input, window.location.origin)
+    switch (url.pathname) {
+      case base:
+        return Response.json({ access: 'owner' })
+      case path:
+        return Response.json({ draft: { title: 'Фотография' } })
+      case `${path}/placement`:
+        if (init?.method === 'PUT') {
+          sent.push(url.searchParams.get('version'))
+          return Response.json({ ok: true, version: 'v1' })
+        }
+        return Response.json(
+          { error: { code: 'not_found', message: 'У курса нет теста уровня' } },
+          { status: 404 },
+        )
+      default:
+        throw new Error('Неизвестный маршрут')
+    }
+  })
+  vi.stubGlobal('fetch', fetch)
+  await renderWithRouter(<PlacementScreen slug="photography" />)
+  fireEvent.click(await screen.findByRole('button', { name: 'Вопрос' }))
+  fireEvent.change(screen.getByRole('textbox', { name: 'Текст вопроса' }), {
+    target: { value: 'I ___ ready.' },
+  })
+  for (const [index, value] of ['am', 'is', 'are'].entries()) {
+    fireEvent.change(screen.getByRole('textbox', { name: `Вариант ${index + 1}` }), {
+      target: { value },
+    })
+  }
+  fireEvent.click(screen.getByRole('button', { name: 'Сохранить черновик' }))
+  await waitFor(() => expect(sent).toEqual([draftVersion(null)]))
 })

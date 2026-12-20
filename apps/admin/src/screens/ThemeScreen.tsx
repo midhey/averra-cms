@@ -68,6 +68,7 @@ import {
 import { CodeEditor } from '../ui/CodeEditor'
 import { Select, TextInput } from '../ui/Field'
 import { InlineAlert } from '../ui/InlineAlert'
+import { Note } from '../ui/Note'
 import { PageHeader } from '../ui/PageHeader'
 import { formClassName, Screen, Section } from '../ui/Screen'
 import { SegmentedControl } from '../ui/SegmentedControl'
@@ -355,11 +356,11 @@ function ThemeEditor({
               errors.showServerErrors({})
             }}
           />
-          <p className={styles.note}>
+          <Note>
             {preset
               ? `Сейчас — «${preset.title}». Любую можно подправить ниже.`
               : 'Своя тема: цвета или шрифты отличаются от готовых.'}
-          </p>
+          </Note>
         </Section>
 
         <Section
@@ -449,11 +450,11 @@ function ThemeEditor({
               </Select>
             ))}
           </div>
-          <p className={styles.note}>
+          <Note>
             Шрифты лежат на сервере сайта, с кириллицей. Google Fonts сайт не трогает, а посетитель
             скачивает только выбранные начертания. Акцентный шрифт не выбран — подписи в своих
             блоках набираются шрифтом заголовков.
-          </p>
+          </Note>
         </Section>
 
         <Section title="Скругления" card>
@@ -658,14 +659,14 @@ function ThemePreview({ siteId, theme }: { siteId: string; theme: Theme }) {
         </Select>
         <DeviceSwitch value={device} onChange={setDevice} />
       </div>
-      <p className={styles.note}>
+      <Note>
         {pending || !draft
           ? null
           : empty
             ? 'На странице пока нет блоков — тема показана на примере лендинга. '
             : 'Страница в теме с несохранёнными и неопубликованными правками. Редактор страницы показывает тему, которая сейчас на сайте. '}
         Правки видны сразу, на сайт попадут после публикации.
-      </p>
+      </Note>
       <div className={styles.frame}>
         {pending ? (
           <PreviewSkeleton device={device} />

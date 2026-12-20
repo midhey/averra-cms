@@ -1,4 +1,4 @@
-import { DRAFT_CHANGED_CODE, stableJson } from '@averra/schema'
+import { DRAFT_CHANGED_CODE, draftVersion, stableJson } from '@averra/schema'
 import { useMutation } from '@tanstack/react-query'
 import { useRef, useState } from 'react'
 import { ApiRequestError, messageOf, NetworkError } from '../errors'
@@ -36,6 +36,39 @@ export const draftChangedNotice = (error: ApiRequestError): DraftFailure => ({
     text: `${error.message}. Загрузите свежую версию — правки на этом экране пропадут, нужное скопируйте заранее`,
   },
 })
+
+/**
+ * Повтор после потерянного ответа — для экранов без useDraftActions, где версия черновика —
+ * отпечаток содержимого (draftVersion): письма, статьи справочника, банк теста, юнит. Свой запрос
+ * мог дойти, а ответ потеряться (обрыв связи): тогда в базе ровно отправленное, а следующее
+ * сохранение со старой версией получит 409, хотя чужих правок нет. Версию потерянного запроса
+ * можно посчитать без чтения — и один раз повторить с ней. Если в базе другое (чужая правка),
+ * повтор честно получит тот же 409
+ *
+ * request(version) — запрос; version — версия для повтора, без неё — та, что на экране
+ */
+export function useLostSaveRetry() {
+  const lost = useRef<string | undefined>(undefined)
+  return async function send<T>(
+    sent: unknown,
+    request: (version?: string) => Promise<T>,
+  ): Promise<T> {
+    try {
+      const result = await request()
+      lost.current = undefined
+      return result
+    } catch (error) {
+      if (error instanceof NetworkError) {
+        lost.current = draftVersion(sent)
+        throw error
+      }
+      const previous = lost.current
+      lost.current = undefined
+      if (!isDraftChanged(error) || previous === undefined) throw error
+      return request(previous)
+    }
+  }
+}
 
 /** Итог «Загрузить свежую версию»: черновик с сервера заменил правки экрана */
 export const freshLoadedNotice: DraftNotice = {

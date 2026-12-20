@@ -1,16 +1,25 @@
 import { LearnCreateReferenceArticle, LearnReferenceContent } from '@averra/schema'
 import { type ReactNode, useRef, useState } from 'react'
+import { ConflictActions } from '../editor/ConflictActions'
 import { stableJson } from '../editor/draft-state'
-import { Button, buttonClassName } from '../ui/Button'
+import { isDraftChanged, useLostSaveRetry } from '../editor/use-draft-save'
+import { messageOf } from '../errors'
+import { Button } from '../ui/Button'
+import { ExternalLink } from '../ui/ExternalLink'
 import { Select, TextInput } from '../ui/Field'
 import { focusAfterRemoval } from '../ui/focus-after-removal'
-import { Icon } from '../ui/Icon'
 import { InlineAlert } from '../ui/InlineAlert'
 import { LongTextField } from '../ui/LongTextField'
 import { StatusPill } from '../ui/StatusPill'
-import { LearnStatus, LearnWriteError, useLearnUnsaved } from './authoring-ui'
+import { LearnStatus, LearnWriteError, learnConflictNote, useLearnUnsaved } from './authoring-ui'
 import lessonStyles from './LessonEditor.module.scss'
-import { type ReferenceArticleRow, referenceApi, useLearnWrite } from './learn-api'
+import {
+  learnWrite,
+  type ReferenceArticleRow,
+  referenceApi,
+  useLearnRefresh,
+  useLearnWrite,
+} from './learn-api'
 import {
   blankReferenceContent,
   ReferenceArticleFields,
@@ -21,15 +30,10 @@ import styles from './ReferenceScreen.module.scss'
 
 export function PublicArticleLink({ row }: { row: ReferenceArticleRow }) {
   return row.publicUrl ? (
-    <a
-      href={row.publicUrl}
-      target="_blank"
-      rel="noreferrer"
-      className={buttonClassName({ size: 'small' })}
-      aria-label={`Открыть статью «${row.title}»`}
-    >
-      Открыть статью <Icon name="external" />
-    </a>
+    // Название статьи — скрытой частью подписи, а не aria-label: тот заменил бы и слова о вкладке
+    <ExternalLink href={row.publicUrl} button={{ size: 'small' }}>
+      Открыть статью<span className="visually-hidden"> «{row.title}»</span>
+    </ExternalLink>
   ) : null
 }
 
@@ -60,12 +64,23 @@ export function ReferenceEditor({
   // Версия черновика, от которого пошли правки. Черновик в кеше могут обновить (фокус окна), а
   // правки — нет: сохранение сверяет ту версию, которую видел человек, и чужое не затрёт (409)
   const [editVersion, setEditVersion] = useState<string>()
+  // Пока идёт запись, правки не принимаются: поля не выключаем (поле с фокусом выключилось бы, и
+  // фокус упал бы на body), а гасим изменение здесь — иначе ответ сохранения стёр бы набранное
   const edit = (next: ReferenceDraft) => {
+    if (write.isPending) return
     if (edits === undefined) setEditVersion(version)
     setEdits(next)
+    setFreshNotice(undefined)
   }
   const [showErrors, setShowErrors] = useState(false)
   const write = useLearnWrite(siteId)
+  const refresh = useLearnRefresh(siteId)
+  const retry = useLostSaveRetry()
+  // «Загрузить свежую версию» после 409: идёт загрузка и чем она кончилась
+  const [loadingFresh, setLoadingFresh] = useState(false)
+  const [freshNotice, setFreshNotice] = useState<{ error: boolean; text: string }>()
+  const titleInput = useRef<HTMLInputElement>(null)
+  const conflict = isDraftChanged(write.error)
   // Какую кнопку нажали: она показывает загрузку и не выключается, остальные — aria-disabled
   const [pressed, setPressed] = useState<'save' | 'publish' | 'unpublish'>()
   const publishButton = useRef<HTMLButtonElement>(null)
@@ -93,14 +108,20 @@ export function ReferenceEditor({
     }
     const param = { siteId, slug }
     setPressed('save')
+    const { content: sent } = parsed.data
     write.mutate(
       () =>
         articleKey
-          ? referenceApi[':key'].$put({
-              param: { ...param, key: articleKey },
-              query: { version: editVersion ?? version },
-              json: { content: parsed.data.content },
-            })
+          ? // Ответ на прошлое сохранение мог потеряться: тогда повтор с версией отправленного
+            retry(sent, (base) =>
+              learnWrite(
+                referenceApi[':key'].$put({
+                  param: { ...param, key: articleKey },
+                  query: { version: base ?? editVersion ?? version },
+                  json: { content: sent },
+                }),
+              ),
+            ).then(() => undefined)
           : referenceApi.$post({ param, json: parsed.data }),
       {
         onSuccess: () => {
@@ -136,6 +157,28 @@ export function ReferenceEditor({
   }
   const publishBlocked = write.isPending || dirty || Boolean(row?.published && !row.changed)
 
+  /**
+   * Статью сохранили в другом месте: свежий черновик с сервера вместо правок экрана. Кнопка живёт,
+   * пока идёт загрузка; потом плашка конфликта уходит, и фокус — на название статьи
+   */
+  async function loadFresh() {
+    if (loadingFresh) return
+    setLoadingFresh(true)
+    try {
+      await refresh()
+      setEdits(undefined)
+      setEditVersion(undefined)
+      setShowErrors(false)
+      write.reset()
+      setFreshNotice({ error: false, text: 'Загружена свежая версия черновика.' })
+      focusAfterRemoval([titleInput.current])
+    } catch (error) {
+      setFreshNotice({ error: true, text: `Не удалось загрузить: ${messageOf(error)}` })
+    } finally {
+      setLoadingFresh(false)
+    }
+  }
+
   return (
     <form
       className={styles.editor}
@@ -151,6 +194,7 @@ export function ReferenceEditor({
           {articleKey === null ? 'Новая статья' : 'Редактор статьи'}
         </h1>
         <TextInput
+          ref={titleInput}
           label="Название статьи"
           placeholder="Название статьи"
           hideLabel
@@ -158,12 +202,12 @@ export function ReferenceEditor({
           value={content.title}
           maxChars={LearnReferenceContent.shape.title.maxLength ?? undefined}
           error={errors.title}
-          disabled={write.isPending}
+          aria-busy={write.isPending || undefined}
           onChange={(event) => edit({ ...content, title: event.target.value })}
         />
         <LearnStatus published={row?.published ?? false} changed={row?.changed ?? false} />
       </header>
-      <fieldset className={styles.content} disabled={write.isPending}>
+      <fieldset className={styles.content} aria-busy={write.isPending || undefined}>
         <legend className="visually-hidden">Содержание статьи</legend>
         <ReferenceArticleFields value={content} errors={errors} onChange={edit} />
       </fieldset>
@@ -207,15 +251,30 @@ export function ReferenceEditor({
               Проверьте поля статьи.
             </InlineAlert>
           )}
-          <LearnWriteError error={write.error} />
+          {/* Статью сохранили в другом месте: выход — свежая версия (правки скопировать заранее) */}
+          <LearnWriteError
+            error={write.error}
+            note={conflict ? learnConflictNote(false) : undefined}
+            actions={
+              conflict && (
+                <ConflictActions
+                  stale="changed"
+                  busy={write.isPending}
+                  loadingFresh={loadingFresh}
+                  onLoadFresh={loadFresh}
+                />
+              )
+            }
+          />
+          {freshNotice && (
+            <InlineAlert tone={freshNotice.error ? 'danger' : 'success'} live>
+              {freshNotice.text}
+            </InlineAlert>
+          )}
         </div>
-        {/* Поля выключаются на время запроса, но не во время «Снять с публикации»: fieldset
-            выключил бы и нажатую кнопку, и фокус упал бы на body */}
-        <fieldset
-          className={styles.metadata}
-          disabled={write.isPending && pressed !== 'unpublish'}
-          aria-busy={pressed === 'unpublish' || undefined}
-        >
+        {/* На время запроса — aria-busy, а не disabled: fieldset выключил бы и поле с фокусом,
+            и нажатую «Снять с публикации», и фокус упал бы на body. Правки гасит edit */}
+        <fieldset className={styles.metadata} aria-busy={write.isPending || undefined}>
           <legend className="visually-hidden">Настройки статьи</legend>
           {row && (row.publicUrl || (canPublish && row.published)) && (
             <div className={styles.publicActions}>
@@ -224,6 +283,7 @@ export function ReferenceEditor({
                   variant="quiet"
                   size="small"
                   loading={pressed === 'unpublish'}
+                  aria-disabled={write.isPending || undefined}
                   onClick={() => setPublished(false)}
                 >
                   Снять с публикации
@@ -239,7 +299,9 @@ export function ReferenceEditor({
             error={errors.key}
             hint="Ключ входит в адрес статьи и связывает её с уроком."
             mono
-            onChange={(event) => setKey(event.target.value)}
+            onChange={(event) => {
+              if (!write.isPending) setKey(event.target.value)
+            }}
           />
           <TextInput
             label="Уровень"

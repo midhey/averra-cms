@@ -1162,6 +1162,35 @@ describe('версия черновика: MCP не затирает правк�
     expect((await own.getTheme({})).draft).toMatchObject({ radius: 'large' })
   })
 
+  it('null вместо версии на актуальной установке отклоняется без записи', async () => {
+    const siteId = await api.createSite('null в MCP')
+    const own = cmsTools(
+      clientWith(
+        (await api.createToken(siteId, 'null', { designDraft: true, blocksDraft: true })).token,
+      ),
+    )
+    const theme = await own.getTheme({})
+    const script = await own.getSiteScript()
+    await expect(
+      own.saveThemeDraft({ theme: { ...theme.draft, radius: 'none' }, version: null }),
+    ).rejects.toThrow(/прочитай get_theme и передай version/)
+    const header = await own.getHeader({})
+    await expect(own.saveHeaderDraft({ header: header.draft, version: null })).rejects.toThrow(
+      /прочитай get_header/,
+    )
+    const footer = await own.getFooter({})
+    await expect(
+      own.saveFooterDraft({ footer: { ...footer.draft, text: 'Вслепую' }, version: null }),
+    ).rejects.toThrow(/прочитай get_footer/)
+    await expect(
+      own.saveSiteScriptDraft({ script: { script: 'x()', origins: [] }, version: null }),
+    ).rejects.toThrow(/прочитай get_site_script/)
+    // Ничего не записано: черновики те же, что были до попыток
+    expect((await own.getTheme({})).version).toBe(theme.version)
+    expect((await own.getFooter({})).version).toBe(footer.version)
+    expect((await own.getSiteScript()).version).toBe(script.version)
+  })
+
   it('страница: новая — с null, правка — с updatedAt, публикуется своё', async () => {
     const siteId = await api.createSite('Версии страниц MCP')
     const own = cmsTools(

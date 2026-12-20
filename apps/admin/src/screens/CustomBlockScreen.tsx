@@ -24,6 +24,7 @@ import type { InferResponseType } from 'hono/client'
 import { useDeferredValue, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { z } from 'zod'
 import { api } from '../api'
+import { CustomBlockHistory } from '../custom-blocks/CustomBlockHistory'
 import { blockStatus, publishNotice } from '../custom-blocks/custom-block-format'
 import { FieldsBuilder } from '../custom-blocks/FieldsBuilder'
 import {
@@ -56,14 +57,7 @@ import { type FieldProps, SchemaForm, type Widgets } from '../forms/SchemaForm'
 import { sampleChrome } from '../header/site-chrome'
 import { ImageField } from '../media/ImageField'
 import { mediaMapOf } from '../media/media-format'
-import { formatDateTime } from '../pages-format'
-import {
-  customBlockQuery,
-  customBlockRevisionsQuery,
-  mediaQuery,
-  queryKeys,
-  siteQuery,
-} from '../queries'
+import { customBlockQuery, mediaQuery, queryKeys, siteQuery } from '../queries'
 import { UnsavedChangesGuard, useReportUnsaved } from '../seo/unsaved'
 import { Button, iconButtonClassName } from '../ui/Button'
 import { CodeEditor } from '../ui/CodeEditor'
@@ -72,6 +66,7 @@ import { Disclosure } from '../ui/Disclosure'
 import { Select, TextInput } from '../ui/Field'
 import { Icon } from '../ui/Icon'
 import { InlineAlert } from '../ui/InlineAlert'
+import { Note } from '../ui/Note'
 import { PageHeader } from '../ui/PageHeader'
 import { monoClassName, Screen } from '../ui/Screen'
 import { StatusPill } from '../ui/StatusPill'
@@ -378,9 +373,7 @@ function CustomBlockEditor({
         }
       />
       {view.usage.length > 0 && (
-        <p className={styles.usage}>
-          Стоит на страницах: {view.usage.map((page) => `«${page.title}»`).join(', ')}
-        </p>
+        <Note>Стоит на страницах: {view.usage.map((page) => `«${page.title}»`).join(', ')}</Note>
       )}
       <div className={styles.layout}>
         <div className={styles.settings}>
@@ -402,12 +395,12 @@ function CustomBlockEditor({
             {part === 'basics' && <Basics form={form} errors={structureErrors} onChange={change} />}
             {part === 'fields' && (
               <div className={styles.panel}>
-                <p className={styles.note}>
+                <Note>
                   {placement === 'block'
                     ? 'Поля видит редактор страницы.'
                     : 'Поля — тексты своего вида в «Шапка и подвал»; меню, кнопка, логотип и «Организация» приходят данными site.'}{' '}
                   Ключ поля — имя переменной в шаблоне.
-                </p>
+                </Note>
                 <FieldsBuilder
                   fields={(form.fields ?? []) as CustomFieldInput[]}
                   onChange={(fields) => change({ fields })}
@@ -470,11 +463,11 @@ function CustomBlockEditor({
                   problems={byPart('script')}
                   onJump={(line) => selectCodeLine(scriptRef.current, line)}
                 />
-                <p className={styles.note}>
+                <Note>
                   Скрипт подключается файлом только на страницах с этим блоком. Проверить его можно
                   в предпросмотре: «Выполнять скрипт» — страница в изолированной рамке, без доступа
                   к админке.
-                </p>
+                </Note>
               </div>
             )}
             {part === 'example' && (
@@ -484,11 +477,12 @@ function CustomBlockEditor({
               <CodeProblems id={problemsId} problems={byPart(part)} />
             )}
             {part === 'history' && (
-              <HistoryPanel
+              <CustomBlockHistory
                 siteId={siteId}
                 blockKey={view.key}
                 unsaved={unsaved}
                 version={() => version.current}
+                onLoadFresh={reload}
                 onRestored={(next) => {
                   accept(next)
                   actions.notify({
@@ -644,10 +638,10 @@ function ExamplePanel({
   )
   return (
     <div className={styles.panel}>
-      <p className={styles.note}>
+      <Note>
         С этими данными блок встаёт на страницу из каталога, их же видят предпросмотр и нейронка в
         MCP. Цифр и фактов не выдумывайте: заглушки — в квадратных скобках.
-      </p>
+      </Note>
       <SchemaForm
         schema={schema}
         value={(form.example ?? {}) as Record<string, unknown>}
@@ -695,11 +689,11 @@ function Cheatsheet({
             </li>
           ))}
       </ul>
-      <p className={styles.note}>
+      <Note>
         Свои фильтры: {CUSTOM_FILTERS.join(', ')}. image — адаптивная картинка с alt из поля, link —
         безопасная ссылка, paragraphs и newline_to_br — абзацы и переносы строк, accent — слова в
         *звёздочках* в {'<em>'}. Подробнее — в документации, «Свои блоки».
-      </p>
+      </Note>
     </Disclosure>
   )
 }
@@ -714,75 +708,6 @@ const PLACE_LINES = [
   '{{ site.legal.policy_href }} {{ site.legal.consent_href }}',
   '{% if page.short %} — служебная страница: меню и кнопки нет',
 ]
-
-/** История публикаций: вернуть версию в черновик */
-function HistoryPanel({
-  siteId,
-  blockKey,
-  unsaved,
-  version,
-  onRestored,
-}: {
-  siteId: string
-  blockKey: string
-  unsaved: boolean
-  /** Версия черновика на экране: черновик, сохранённый в другом месте, возврат не затрёт */
-  version: () => string
-  onRestored: (view: View) => void
-}) {
-  const { data, error, isPending } = useQuery(customBlockRevisionsQuery(siteId, blockKey))
-  const confirm = useConfirm()
-  const restore = useMutation({
-    mutationFn: async (revisionId: string) => {
-      const res = await api.sites[':siteId']['custom-blocks'][':key'].revisions[
-        ':revisionId'
-      ].restore.$post({
-        param: { siteId, key: blockKey, revisionId },
-        query: { version: version() },
-      })
-      if (res.status !== 200) throw await apiRequestError(res)
-      return res.json()
-    },
-  })
-  if (isPending) return <p role="status">Загружаем историю…</p>
-  if (error) return <InlineAlert tone="danger">{messageOf(error)}</InlineAlert>
-  if (data.length === 0) {
-    return <p className={styles.note}>Блок ещё не публиковали: истории нет.</p>
-  }
-  return (
-    <div className={styles.panel}>
-      {restore.error && <InlineAlert tone="danger">{messageOf(restore.error)}</InlineAlert>}
-      <ol className={styles.revisions}>
-        {data.map((revision, index) => (
-          <li key={revision.id} className={styles.revision}>
-            <span>
-              Версия {revision.version} · {formatDateTime(revision.publishedAt)}
-              {revision.author && ` · ${revision.author}`}
-              {index === 0 && ' · на сайте'}
-            </span>
-            <Button
-              size="small"
-              loading={restore.isPending && restore.variables === revision.id}
-              onClick={async () => {
-                const yes =
-                  !unsaved ||
-                  (await confirm({
-                    title: 'Вернуть версию?',
-                    description: 'Несохранённые правки пропадут.',
-                    confirmLabel: 'Вернуть версию',
-                    cancelLabel: 'Оставить правки',
-                  }))
-                if (yes) void restore.mutateAsync(revision.id).then(onRestored)
-              }}
-            >
-              Вернуть в черновик
-            </Button>
-          </li>
-        ))}
-      </ol>
-    </div>
-  )
-}
 
 /** Живой предпросмотр: блок с примером данных на настоящем рендере, в теме сайта */
 function BlockPreview({
@@ -831,11 +756,11 @@ function BlockPreview({
   return (
     <section aria-label="Предпросмотр блока" className={styles.preview}>
       <div className={styles.previewBar}>
-        <p className={styles.note}>
+        <Note>
           {place
             ? 'Образец сайта: меню, кнопка, «Организация» и документы — в теме сайта, правки видны сразу'
             : 'Пример данных в теме сайта — правки видны сразу'}
-        </p>
+        </Note>
         <DeviceSwitch value={device} onChange={setDevice} />
       </div>
       <Switch

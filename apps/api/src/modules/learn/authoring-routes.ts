@@ -4,6 +4,7 @@ import {
   LearnAdminLessonParams,
   LearnAdminRevisionParams,
   LearnCourseDraft,
+  LearnCourseRestoreQuery,
   LearnCreateCourse,
   LearnCreateLesson,
   LearnCreateUnit,
@@ -13,7 +14,8 @@ import {
   LearnLessonRestore,
   LearnLessonSave,
   LearnPlacementDraft,
-  LearnSelectedUnits,
+  LearnPublishDraft,
+  LearnPublishUnits,
   LearnSiteParams,
   LearnUnitAccessDraft,
   LearnUnitDraft,
@@ -23,7 +25,8 @@ import { createMiddleware } from 'hono/factory'
 import { can } from '../../auth/access'
 import { type AuthEnv, requireSite } from '../../auth/middleware'
 import type { Db } from '../../db/client'
-import { draftVersionQuery, optionalJsonBody, validate } from '../../validate'
+import { draftVersionRequired } from '../../errors'
+import { draftVersionQuery, optionalJsonBody, tokenDraftVersion, validate } from '../../validate'
 import { type LearnWriteResult, learnAuthoringRepo } from './authoring-repo'
 
 function reply<S extends 200 | 201>(c: Context<AuthEnv>, result: LearnWriteResult, status: S) {
@@ -61,10 +64,20 @@ export function learnAuthoringRoutes(db: Db) {
           return reply(c, await learn.createCourse(siteId, slug, content), 201)
         },
       )
-      .put('/:slug', course, manage, validate('json', LearnCourseDraft), async (c) => {
-        const { siteId, slug } = c.req.valid('param')
-        return reply(c, await learn.saveCourse(siteId, slug, c.req.valid('json').content), 200)
-      })
+      // ?version= — версия настроек курса из оглавления (draftVersion): другая — 409
+      .put(
+        '/:slug',
+        course,
+        manage,
+        draftVersionQuery,
+        validate('json', LearnCourseDraft),
+        async (c) => {
+          const { siteId, slug } = c.req.valid('param')
+          const { content } = c.req.valid('json')
+          const { version } = c.req.valid('query')
+          return reply(c, await learn.saveCourse(siteId, slug, content, version), 200)
+        },
+      )
       .post(
         '/:slug/units',
         course,
@@ -102,10 +115,14 @@ export function learnAuthoringRoutes(db: Db) {
         },
       )
       // revision — ревизия черновика, которую видел редактор: черновик, изменённый в другом месте,
-      // не затирается (409). Без неё (MCP) — запись как раньше
+      // не затирается (409). Без неё — запись без сверки (скрипты), но не токеном API: MCP
+      // присылает ревизию всегда, а токен без неё затёр бы правку человека
       .put('/:slug/lessons/:id', item, edit, validate('json', LearnLessonSave), async (c) => {
         const { siteId, slug, id } = c.req.valid('param')
         const { content, revision } = c.req.valid('json')
+        if (c.var.actor.kind === 'token' && revision === undefined) {
+          return c.json(draftVersionRequired('revision'), 428)
+        }
         return reply(c, await learn.saveLesson(siteId, slug, id, content, revision), 200)
       })
       .put(
@@ -154,6 +171,7 @@ export function learnAuthoringRoutes(db: Db) {
         editPlacement,
         draftVersionQuery,
         validate('json', LearnPlacementDraft),
+        tokenDraftVersion,
         async (c) => {
           const { siteId, slug } = c.req.valid('param')
           const { questions } = c.req.valid('json')
@@ -161,25 +179,51 @@ export function learnAuthoringRoutes(db: Db) {
           return reply(c, await learn.savePlacement(siteId, slug, questions, version), 200)
         },
       )
-      .post('/:slug/publish', course, publish, async (c) => {
-        const { siteId, slug } = c.req.valid('param')
-        return reply(c, await learn.publish(siteId, slug, { type: 'course' }, publisher(c)), 200)
-      })
-      .post('/:slug/units/:id/publish', item, publish, async (c) => {
-        const { siteId, slug, id } = c.req.valid('param')
-        return reply(c, await learn.publish(siteId, slug, { type: 'unit', id }, publisher(c)), 200)
-      })
+      // Тело { seen } — что видел человек (LearnPublishSeen): изменившееся после — 409 со списком.
+      // Без тела публикуется всё, что в черновиках, как раньше
+      .post(
+        '/:slug/publish',
+        course,
+        publish,
+        optionalJsonBody,
+        validate('json', LearnPublishDraft),
+        async (c) => {
+          const { siteId, slug } = c.req.valid('param')
+          const { seen } = c.req.valid('json')
+          return reply(
+            c,
+            await learn.publish(siteId, slug, { type: 'course', seen }, publisher(c)),
+            200,
+          )
+        },
+      )
+      .post(
+        '/:slug/units/:id/publish',
+        item,
+        publish,
+        optionalJsonBody,
+        validate('json', LearnPublishDraft),
+        async (c) => {
+          const { siteId, slug, id } = c.req.valid('param')
+          const { seen } = c.req.valid('json')
+          return reply(
+            c,
+            await learn.publish(siteId, slug, { type: 'unit', id, seen }, publisher(c)),
+            200,
+          )
+        },
+      )
       .post(
         '/:slug/publish-units',
         course,
         publish,
-        validate('json', LearnSelectedUnits),
+        validate('json', LearnPublishUnits),
         async (c) => {
           const { siteId, slug } = c.req.valid('param')
-          const { ids } = c.req.valid('json')
+          const { ids, seen } = c.req.valid('json')
           return reply(
             c,
-            await learn.publish(siteId, slug, { type: 'units', ids }, publisher(c)),
+            await learn.publish(siteId, slug, { type: 'units', ids, seen }, publisher(c)),
             200,
           )
         },
@@ -212,18 +256,23 @@ export function learnAuthoringRoutes(db: Db) {
         '/:slug/revisions/:revisionId/restore',
         validate('param', LearnAdminRevisionParams),
         manage,
+        // ?version= — версия настроек курса на экране, ?bankVersion= — версия банка теста на экране
+        validate('query', LearnCourseRestoreQuery),
         async (c) => {
           const { siteId, slug, revisionId } = c.req.valid('param')
-          return reply(c, await learn.restoreCourse(siteId, slug, revisionId), 200)
+          const versions = c.req.valid('query')
+          return reply(c, await learn.restoreCourse(siteId, slug, revisionId, versions), 200)
         },
       )
       .post(
         '/:slug/units/:id/revisions/:revisionId/restore',
         validate('param', LearnAdminItemRevisionParams),
         manage,
+        draftVersionQuery,
         async (c) => {
           const { siteId, slug, id, revisionId } = c.req.valid('param')
-          return reply(c, await learn.restoreUnit(siteId, slug, id, revisionId), 200)
+          const { version } = c.req.valid('query')
+          return reply(c, await learn.restoreUnit(siteId, slug, id, revisionId, version), 200)
         },
       )
       .post(

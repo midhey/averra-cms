@@ -1,8 +1,9 @@
 import type { LearnAccess } from '@averra/schema'
 import { useSuspenseQuery } from '@tanstack/react-query'
 import { Link, useNavigate } from '@tanstack/react-router'
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { stableJson } from '../editor/draft-state'
+import { isDraftChanged } from '../editor/use-draft-save'
 import {
   canCreateUnits,
   canDeleteLearnContent,
@@ -14,8 +15,10 @@ import { siteQuery } from '../queries'
 import { Breadcrumbs } from '../ui/Breadcrumbs'
 import { Button, buttonClassName } from '../ui/Button'
 import { useConfirm } from '../ui/Confirm'
+import { CopyButton } from '../ui/CopyButton'
 import { type Column, DataTable } from '../ui/DataTable'
 import { EmptyState } from '../ui/EmptyState'
+import { ExternalLink } from '../ui/ExternalLink'
 import { Icon } from '../ui/Icon'
 import { InlineAlert } from '../ui/InlineAlert'
 import { PageHeader } from '../ui/PageHeader'
@@ -32,7 +35,13 @@ import {
   UnitSettingsDialog,
 } from './ContentDialogs'
 import { CourseTree } from './CourseTree'
-import { lessonChanged, unitChanged } from './course-outline'
+import {
+  changedTitles,
+  LISTED_CHANGES,
+  lessonChanged,
+  publishSeen,
+  unitChanged,
+} from './course-outline'
 import { LearnActions } from './LearnActions'
 import { LearnHistoryDialog } from './LearnHistoryDialog'
 import {
@@ -46,6 +55,7 @@ import {
   lessonApi,
   type UnitRow,
   unitApi,
+  useLearnRefresh,
   useLearnWrite,
 } from './learn-api'
 
@@ -142,9 +152,12 @@ export function CourseScreen({ slug }: { slug: string }) {
   const [focusedUnit, setFocusedUnit] = useState<string>()
   const [pendingOrder, setPendingOrder] = useState<PendingOrder>()
   const write = useLearnWrite(siteId)
+  const refresh = useLearnRefresh(siteId)
   const confirm = useConfirm()
   const navigate = useNavigate()
   const param = { siteId, slug }
+  // Публикацию отклонили: черновики изменили после того, как оглавление загрузилось
+  const publishConflict = isDraftChanged(write.error)
   const close = () => setDialog(undefined)
   const studentUrl = site.learnAppUrl ? new URL(`courses/${slug}`, site.learnAppUrl) : undefined
   const selected = course.units.filter(({ key }) => picked.has(key))
@@ -167,6 +180,10 @@ export function CourseScreen({ slug }: { slug: string }) {
   async function publish(units?: UnitRow[]) {
     const one = units?.length === 1 ? units[0] : undefined
     const confirmLabel = one ? 'Опубликовать юнит' : 'Опубликовать правки'
+    // Что именно уйдёт в кабинет: изменённые юниты и уроки по оглавлению на экране
+    const changed = changedTitles(units ?? course.units)
+    const listed = changed.slice(0, LISTED_CHANGES)
+    const rest = changed.length - listed.length
     if (
       !(await confirm({
         title: one
@@ -174,18 +191,47 @@ export function CourseScreen({ slug }: { slug: string }) {
           : units
             ? `Опубликовать выбранные юниты (${units.length})?`
             : 'Опубликовать правки курса?',
-        description: units
-          ? 'В кабинет попадут правки выбранных юнитов и их уроков, включая доступ и порядок уроков.'
-          : 'В кабинет попадут черновики курса, его юнитов, уроков и теста уровня.',
+        description: (
+          <>
+            <p>
+              {units
+                ? 'В кабинет попадут правки выбранных юнитов и их уроков, включая доступ и порядок уроков.'
+                : 'В кабинет попадут черновики курса, его юнитов, уроков и теста уровня.'}
+            </p>
+            {listed.length > 0 && (
+              <>
+                <p>Изменены:</p>
+                <ul>
+                  {listed.map((title) => (
+                    <li key={title}>{title}</li>
+                  ))}
+                  {rest > 0 && <li>и ещё {rest}</li>}
+                </ul>
+              </>
+            )}
+          </>
+        ),
         confirmLabel,
         tone: 'primary',
       }))
     )
       return
-    write.mutate(() =>
-      units
-        ? courseApi['publish-units'].$post({ param, json: { ids: units.map(({ key }) => key) } })
-        : courseApi.publish.$post({ param }),
+    // Публикуется то, что человек видел: изменённое после загрузки оглавления API отклонит
+    const seen = publishSeen(course)
+    write.mutate(
+      () =>
+        units
+          ? courseApi['publish-units'].$post({
+              param,
+              json: { ids: units.map(({ key }) => key), seen },
+            })
+          : courseApi.publish.$post({ param, json: { seen } }),
+      {
+        // Оглавление устарело: показываем свежее, человек проверит правки и опубликует снова
+        onError: (error) => {
+          if (isDraftChanged(error)) void refresh()
+        },
+      },
     )
   }
 
@@ -262,14 +308,9 @@ export function CourseScreen({ slug }: { slug: string }) {
         actions={
           <>
             {studentUrl && (
-              <a
-                href={studentUrl.href}
-                target="_blank"
-                rel="noreferrer"
-                className={buttonClassName()}
-              >
-                Открыть как ученик <Icon name="external" />
-              </a>
+              <ExternalLink href={studentUrl.href} button={{}}>
+                Открыть как ученик
+              </ExternalLink>
             )}
             {manage && (
               <Button icon="settings" onClick={() => setDialog({ type: 'settings' })}>
@@ -319,7 +360,14 @@ export function CourseScreen({ slug }: { slug: string }) {
           </>
         }
       />
-      <LearnWriteError error={write.error} />
+      <LearnWriteError
+        error={write.error}
+        note={
+          publishConflict
+            ? 'Ничего не опубликовано. Оглавление обновлено — проверьте эти правки и опубликуйте снова.'
+            : undefined
+        }
+      />
       {write.isSuccess && (
         <InlineAlert tone="success" live>
           Изменения сохранены.
@@ -480,7 +528,7 @@ function CourseSidebar({
   unit?: UnitRow | undefined
   studentsLink: boolean
 }) {
-  const [copy, setCopy] = useState<{ text: string; copied: boolean }>()
+  const promptRef = useRef<HTMLPreElement>(null)
   const module = course.draft.modules.find(({ id }) => id === unit?.draft.moduleId)
   const level = module?.level ? ` Уровень ${module.level}.` : ' Возьми уровень соседних уроков.'
   const prompt = unit
@@ -496,25 +544,19 @@ function CourseSidebar({
         </p>
         {prompt ? (
           <>
-            <pre className={styles.prompt}>{prompt}</pre>
-            <Button
+            <pre ref={promptRef} className={styles.prompt}>
+              {prompt}
+            </pre>
+            {/* key: у другого юнита свой запрос — строка «скопирован» от прежнего не остаётся */}
+            <CopyButton
+              key={prompt}
               size="small"
-              onClick={async () => {
-                try {
-                  await navigator.clipboard.writeText(prompt)
-                  setCopy({ text: prompt, copied: true })
-                } catch {
-                  setCopy({ text: prompt, copied: false })
-                }
-              }}
+              text={prompt}
+              copied="Запрос скопирован"
+              source={promptRef}
             >
               Скопировать запрос
-            </Button>
-            {copy?.text === prompt && (
-              <span role="status">
-                {copy.copied ? 'Запрос скопирован.' : 'Выделите и скопируйте текст запроса.'}
-              </span>
-            )}
+            </CopyButton>
           </>
         ) : (
           <p>Добавьте юнит, чтобы подготовить запрос.</p>

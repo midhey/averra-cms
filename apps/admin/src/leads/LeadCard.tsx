@@ -206,7 +206,7 @@ export function LeadCard({ site, lead, pageTitle, status, onDeleted }: LeadCardP
             variant="primary"
             icon="check"
             loading={setStatus.isPending}
-            disabled={remove.isPending}
+            aria-disabled={remove.isPending || undefined}
             onClick={() => setStatus.mutate('processed')}
           >
             Отметить обработанной
@@ -214,7 +214,7 @@ export function LeadCard({ site, lead, pageTitle, status, onDeleted }: LeadCardP
         ) : (
           <Button
             loading={setStatus.isPending}
-            disabled={remove.isPending}
+            aria-disabled={remove.isPending || undefined}
             onClick={() => setStatus.mutate('new')}
           >
             Вернуть в новые
@@ -230,7 +230,9 @@ export function LeadCard({ site, lead, pageTitle, status, onDeleted }: LeadCardP
           variant="danger"
           icon="trash"
           className={styles.remove}
-          disabled={busy}
+          // Пока идёт запрос — в фокусе, а не disabled: иначе фокус упал бы на body
+          loading={remove.isPending}
+          aria-disabled={busy || undefined}
           onClick={confirmRemove}
         >
           Удалить

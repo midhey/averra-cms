@@ -6,6 +6,7 @@ import { Button } from '../ui/Button'
 import { cardClassName } from '../ui/Card'
 import { Disclosure } from '../ui/Disclosure'
 import { InlineAlert } from '../ui/InlineAlert'
+import { QueryState } from '../ui/QueryState'
 import { Section } from '../ui/Screen'
 import { MailTemplateEditor } from './MailTemplateEditor'
 
@@ -16,15 +17,17 @@ export function MailTemplatesSection({ siteId }: { siteId?: string }) {
       title={siteId ? 'Письма' : 'Шаблоны писем'}
       description="Тема, строка в списке писем и текст с подстановками. Предпросмотр — на примерных данных."
     >
-      {query.isError ? (
-        <InlineAlert tone="danger">
-          {messageOf(query.error)} <Button onClick={() => void query.refetch()}>Повторить</Button>
-        </InlineAlert>
-      ) : (
-        query.data?.map((template) => (
-          <TemplateCard key={template.id} template={template} siteId={siteId} />
-        ))
-      )}
+      <QueryState
+        query={query}
+        loading="Загружаем шаблоны писем"
+        errorTitle="Не удалось загрузить шаблоны писем"
+      >
+        {(templates) =>
+          templates.map((template) => (
+            <TemplateCard key={template.id} template={template} siteId={siteId} />
+          ))
+        }
+      </QueryState>
     </Section>
   )
 }
@@ -61,8 +64,12 @@ function TemplateCard({
         }}
       >
         {error ? (
-          <InlineAlert tone="danger">
-            {error} <Button onClick={() => void load()}>Повторить</Button>
+          <InlineAlert
+            tone="danger"
+            title="Не удалось загрузить текст письма"
+            action={<Button onClick={() => void load()}>Повторить</Button>}
+          >
+            {error}
           </InlineAlert>
         ) : fresh ? (
           <MailTemplateEditor

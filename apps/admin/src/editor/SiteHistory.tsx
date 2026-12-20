@@ -8,6 +8,7 @@ import { Button } from '../ui/Button'
 import { useConfirm } from '../ui/Confirm'
 import { focusAfterRemoval } from '../ui/focus-after-removal'
 import { InlineAlert } from '../ui/InlineAlert'
+import { Note } from '../ui/Note'
 import { StatusPill } from '../ui/StatusPill'
 import styles from './History.module.scss'
 import { authorLabel, restoredMessage, restoreQuestion } from './history-format'
@@ -120,9 +121,9 @@ export function SiteHistory({
           )}
           {selected && canRestore && (
             <div className={styles.actions}>
-              <p className={styles.hint}>
+              <Note>
                 Черновик заменится версией {selected.version}. Сайт изменится после публикации.
-              </p>
+              </Note>
               {/* Пока идёт запрос — aria-disabled и загрузка: нажатая кнопка остаётся в фокусе */}
               <Button
                 ref={restoreButton}

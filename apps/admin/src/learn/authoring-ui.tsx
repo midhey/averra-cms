@@ -1,5 +1,6 @@
 import type { LearnAccess, LearnExerciseSet } from '@averra/schema'
 import { useBlocker } from '@tanstack/react-router'
+import type { ReactNode } from 'react'
 import { ApiRequestError, messageOf } from '../errors'
 import { useConfirm } from '../ui/Confirm'
 import { Icon } from '../ui/Icon'
@@ -37,11 +38,24 @@ export function LearnAccessLabel({ access }: { access: LearnAccess }) {
   )
 }
 
-export function LearnWriteError({ error }: { error: unknown }) {
+/**
+ * Ошибка записи в Learn. note — что сделать, абзацем под заголовком; actions — кнопки выхода под
+ * текстом (конфликт версий: ConflictActions, как в редакторе страниц)
+ */
+export function LearnWriteError({
+  error,
+  note,
+  actions,
+}: {
+  error: unknown
+  note?: string | undefined
+  actions?: ReactNode
+}) {
   if (!error) return null
   const issues = error instanceof ApiRequestError ? error.issues : []
   return (
     <InlineAlert tone="danger" title={messageOf(error)} live>
+      {note && <p>{note}</p>}
       {issues.length > 0 && (
         <ul>
           {issues.map(({ path, message }, index) => (
@@ -49,9 +63,16 @@ export function LearnWriteError({ error }: { error: unknown }) {
           ))}
         </ul>
       )}
+      {actions}
     </InlineAlert>
   )
 }
+
+/** Подсказка под ошибкой «черновик изменили в другом месте» на экранах Learn */
+export const learnConflictNote = (overwrite: boolean) =>
+  overwrite
+    ? 'Загрузите свежую версию — правки на этом экране пропадут — или сохраните свои правки поверх: тогда пропадут чужие.'
+    : 'Загрузите свежую версию — правки на этом экране пропадут, нужное скопируйте заранее.'
 
 export const issueAt = (error: unknown, key: string) =>
   error instanceof ApiRequestError

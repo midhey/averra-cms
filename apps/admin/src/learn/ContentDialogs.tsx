@@ -4,7 +4,10 @@ import {
   LearnExerciseSet,
   LearnLessonAccess,
 } from '@averra/schema'
+import { useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
+import { ConflictActions } from '../editor/ConflictActions'
+import { isDraftChanged, useLostSaveRetry } from '../editor/use-draft-save'
 import { MediaPickField } from '../media/MediaPickField'
 import { Button } from '../ui/Button'
 import { Dialog } from '../ui/Dialog'
@@ -12,12 +15,14 @@ import { Checkbox, Select, TextInput } from '../ui/Field'
 import { LongTextField } from '../ui/LongTextField'
 import { FormActions, formClassName } from '../ui/Screen'
 import styles from './Authoring.module.scss'
-import { exerciseSetTitles, issueAt, LearnWriteError } from './authoring-ui'
+import { exerciseSetTitles, issueAt, LearnWriteError, learnConflictNote } from './authoring-ui'
 import {
   type CourseDetail,
   courseApi,
+  courseQuery,
   coursesApi,
   type LessonRow,
+  learnWrite,
   lessonApi,
   type UnitRow,
   unitApi,
@@ -25,6 +30,25 @@ import {
 } from './learn-api'
 
 type Close = { onClose: () => void }
+
+/**
+ * «Загрузить свежую версию» в окнах настроек курса и юнита: оглавление с сервера заново, а форма
+ * берёт из него черновик и версию. Пока идёт загрузка, кнопка остаётся на месте
+ */
+function useFreshCourse(siteId: string, slug: string | undefined) {
+  const queryClient = useQueryClient()
+  const [loading, setLoading] = useState(false)
+  async function load(apply: (course: CourseDetail) => void) {
+    if (loading || !slug) return
+    setLoading(true)
+    try {
+      apply(await queryClient.fetchQuery({ ...courseQuery(siteId, slug), staleTime: 0 }))
+    } finally {
+      setLoading(false)
+    }
+  }
+  return { loading, load }
+}
 
 export function CourseSettingsDialog({
   siteId,
@@ -40,7 +64,13 @@ export function CourseSettingsDialog({
   const [content, setContent] = useState<LearnCourseContent>(
     course?.draft ?? { title: '', description: '', exerciseSets: ['basic'], modules: [] },
   )
+  // Версия настроек на момент открытия окна: настройки, которые за это время сохранили в другом
+  // месте, сохранение не затрёт (409) — окно предложит загрузить свежую версию
+  const [version, setVersion] = useState(course?.draftVersion)
   const write = useLearnWrite(siteId)
+  const retry = useLostSaveRetry()
+  const fresh = useFreshCourse(siteId, course?.slug)
+  const conflict = isDraftChanged(write.error)
   const category = LearnCourseContent.shape.category.meta()
   return (
     <Dialog open onClose={onClose} title={course ? 'Настройки курса' : 'Создать курс'}>
@@ -59,7 +89,16 @@ export function CourseSettingsDialog({
           write.mutate(
             () =>
               course
-                ? courseApi.$put({ param: { siteId, slug: course.slug }, json: { content: draft } })
+                ? // Ответ на прошлое сохранение мог потеряться: повтор с версией отправленного
+                  retry(draft, (lost) =>
+                    learnWrite(
+                      courseApi.$put({
+                        param: { siteId, slug: course.slug },
+                        query: { version: lost ?? version },
+                        json: { content: draft },
+                      }),
+                    ),
+                  ).then(() => undefined)
                 : coursesApi.$post({ param: { siteId }, json: { slug: key, content: draft } }),
             {
               onSuccess: () => {
@@ -158,7 +197,26 @@ export function CourseSettingsDialog({
             />
           ))}
         </fieldset>
-        <LearnWriteError error={write.error} />
+        <LearnWriteError
+          error={write.error}
+          note={conflict ? learnConflictNote(false) : undefined}
+          actions={
+            conflict && (
+              <ConflictActions
+                stale="changed"
+                busy={write.isPending}
+                loadingFresh={fresh.loading}
+                onLoadFresh={() =>
+                  fresh.load((next) => {
+                    setContent(next.draft)
+                    setVersion(next.draftVersion)
+                    write.reset()
+                  })
+                }
+              />
+            )
+          }
+        />
         <FormActions>
           <Button type="submit" variant="primary" loading={write.isPending}>
             {course ? 'Сохранить черновик' : 'Создать курс'}
@@ -186,8 +244,11 @@ export function UnitSettingsDialog({
   const [access, setAccess] = useState(unit?.draftAccess ?? unit?.access ?? 'locked')
   // Версия черновика юнита на момент открытия окна: оглавление может обновиться, а форма — нет.
   // Юнит, который за это время сохранили в другом месте, сохранение не затрёт (409)
-  const [version] = useState(unit?.version)
+  const [version, setVersion] = useState(unit?.version)
   const write = useLearnWrite(siteId)
+  const retry = useLostSaveRetry()
+  const fresh = useFreshCourse(siteId, course.slug)
+  const conflict = isDraftChanged(write.error)
   const param = { siteId, slug: course.slug }
   const modules = course.draft.modules
   return (
@@ -201,11 +262,16 @@ export function UnitSettingsDialog({
           write.mutate(
             () =>
               unit
-                ? unitApi.$put({
-                    param: { ...param, id: unit.key },
-                    query: { version },
-                    json: { content: draft, access },
-                  })
+                ? // Версия юнита — отпечаток содержания и доступа: повтор после потерянного ответа
+                  retry([draft, access], (lost) =>
+                    learnWrite(
+                      unitApi.$put({
+                        param: { ...param, id: unit.key },
+                        query: { version: lost ?? version },
+                        json: { content: draft, access },
+                      }),
+                    ),
+                  ).then(() => undefined)
                 : courseApi.units.$post({ param, json: { id: key.trim(), content: draft } }),
             { onSuccess: onClose },
           )
@@ -261,7 +327,31 @@ export function UnitSettingsDialog({
             <option value="free">Открыт</option>
           </Select>
         )}
-        <LearnWriteError error={write.error} />
+        <LearnWriteError
+          error={write.error}
+          note={conflict ? learnConflictNote(false) : undefined}
+          actions={
+            conflict &&
+            unit && (
+              <ConflictActions
+                stale="changed"
+                busy={write.isPending}
+                loadingFresh={fresh.loading}
+                onLoadFresh={() =>
+                  fresh.load((next) => {
+                    const row = next.units.find(({ key: item }) => item === unit.key)
+                    if (row) {
+                      setContent(row.draft)
+                      setAccess(row.draftAccess ?? row.access)
+                      setVersion(row.version)
+                    }
+                    write.reset()
+                  })
+                }
+              />
+            )
+          }
+        />
         <FormActions>
           <Button type="submit" variant="primary" loading={write.isPending}>
             {unit ? 'Сохранить черновик' : 'Создать юнит'}

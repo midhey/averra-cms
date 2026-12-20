@@ -85,7 +85,7 @@ function ChannelToggle({ channel }: { channel: Channel }) {
       <Switch
         name={`${channel.kind}-enabled`}
         checked={toggle.isPending ? toggle.variables : channel.enabled}
-        disabled={toggle.isPending}
+        busy={toggle.isPending}
         onChange={(event) => toggle.mutate(event.target.checked)}
         label={channelToggleLabels[channel.kind] ?? `Отправлять уведомления: ${channel.title}`}
       />
@@ -204,7 +204,7 @@ function TelegramChannel({ channel, lock }: { channel: Channel; lock: string | n
   const configured = details?.token !== null && details?.token !== undefined
   // Итог сохранения живёт здесь: форма после него собирается заново (key) и своё бы забыла
   const [saved, setSaved] = useState<string>()
-  const savedRef = useRef<HTMLParagraphElement>(null)
+  const savedRef = useRef<HTMLDivElement>(null)
   useEffect(() => {
     if (saved) savedRef.current?.focus()
   }, [saved])
@@ -250,9 +250,9 @@ function TelegramChannel({ channel, lock }: { channel: Channel; lock: string | n
         />
       )}
       {saved && (
-        <p ref={savedRef} tabIndex={-1} role="status" className={styles.notice}>
+        <InlineAlert ref={savedRef} tone="success" live focusable>
           {saved}
-        </p>
+        </InlineAlert>
       )}
     </section>
   )

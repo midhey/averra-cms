@@ -237,7 +237,7 @@ describe('SchemaForm', () => {
     ).toBeTruthy()
 
     await user.click(
-      within(cards()[1] as HTMLElement).getByRole('button', { name: 'Поднять пункт' }),
+      within(cards()[1] as HTMLElement).getByRole('button', { name: /^Поднять пункт/ }),
     )
     expect(formValue().items.map((item: { title: string }) => item.title)).toEqual([
       'Гарантия',
@@ -249,7 +249,7 @@ describe('SchemaForm', () => {
     expect(formValue().items[2]).toEqual({ title: '' })
 
     await user.click(
-      within(cards()[0] as HTMLElement).getByRole('button', { name: 'Удалить пункт' }),
+      within(cards()[0] as HTMLElement).getByRole('button', { name: /^Удалить пункт/ }),
     )
     expect(formValue().items.map((item: { title: string }) => item.title)).toEqual(['Смета', ''])
   })
@@ -269,9 +269,9 @@ describe('SchemaForm', () => {
     expect(document.getElementById(describedBy)?.textContent).toBe('Добавьте хотя бы три пункта')
     const cards = () => within(items).getAllByRole('listitem')
     await user.click(
-      within(cards()[0] as HTMLElement).getByRole('button', { name: 'Удалить пункт' }),
+      within(cards()[0] as HTMLElement).getByRole('button', { name: /^Удалить пункт/ }),
     )
-    const left = within(cards()[0] as HTMLElement).getByRole('button', { name: 'Удалить пункт' })
+    const left = within(cards()[0] as HTMLElement).getByRole('button', { name: /^Удалить пункт/ })
     await waitFor(() => expect(document.activeElement).toBe(left))
     // Последний обязательный пункт не удалить, но кнопка остаётся в фокусе
     expect(left.getAttribute('aria-disabled')).toBe('true')
@@ -288,7 +288,7 @@ describe('SchemaForm', () => {
       />,
     )
     const features = screen.getByRole('group', { name: 'Что входит' })
-    await user.click(within(features).getByRole('button', { name: 'Удалить пункт' }))
+    await user.click(within(features).getByRole('button', { name: /^Удалить пункт/ }))
     const add = within(features).getByRole('button', { name: 'Добавить пункт' })
     await waitFor(() => expect(document.activeElement).toBe(add))
   })

@@ -117,3 +117,63 @@
 .panel {
   min-width: 0;
 }
+
+// Вкладки-ссылки (NavTabs): вид вкладки TabList, текущая — по aria-current="page"
+.navTabs {
+  min-width: 0;
+  border-bottom: ui.rem(1) solid var(--color-border);
+}
+
+.navList {
+  display: flex;
+  flex-wrap: wrap;
+  gap: ui.rem(2);
+  padding: 0;
+  margin: 0;
+  list-style: none;
+
+  > li {
+    max-width: 100%;
+  }
+}
+
+.navTab {
+  display: flex;
+  align-items: center;
+  min-height: var(--size-control);
+  padding-inline: ui.rem(12);
+  margin-block-end: ui.rem(-1);
+  font-size: var(--font-size-body);
+  color: var(--color-text-muted);
+  text-decoration: none;
+  overflow-wrap: anywhere;
+  border-bottom: ui.rem(2) solid transparent;
+  transition:
+    color var(--duration-fast) ease,
+    border-color var(--duration-fast) ease;
+
+  @media (forced-colors: active) {
+    border-bottom-color: Canvas;
+  }
+
+  &:hover {
+    color: var(--color-text);
+  }
+
+  &:focus-visible {
+    @include ui.focus-ring;
+
+    outline-offset: ui.rem(-3);
+  }
+
+  // Текущий подраздел — не только цветом: жирный шрифт и черта снизу
+  &[aria-current="page"] {
+    font-weight: var(--font-weight-semibold);
+    color: var(--color-text);
+    border-bottom-color: var(--color-text);
+
+    @media (forced-colors: active) {
+      border-bottom-color: Highlight;
+    }
+  }
+}

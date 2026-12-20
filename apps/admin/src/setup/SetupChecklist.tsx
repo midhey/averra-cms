@@ -1,5 +1,7 @@
 import { Link } from '@tanstack/react-router'
 import { Icon } from '../ui/Icon'
+import { Note } from '../ui/Note'
+import { ProgressBar } from '../ui/ProgressBar'
 import { mutedClassName, Section } from '../ui/Screen'
 import styles from './SetupChecklist.module.scss'
 
@@ -38,9 +40,14 @@ export function SetupChecklist({ items, installationOwner }: Props) {
           Готово {done} из {items.length}
         </span>
         {/* Полоса — для глаза, число уже сказано текстом выше */}
-        <span className={styles.bar} aria-hidden="true">
-          <span className={styles.fill} style={{ width: `${(done / items.length) * 100}%` }} />
-        </span>
+        <ProgressBar
+          tone="success"
+          size="thin"
+          value={done}
+          max={items.length}
+          className={styles.bar}
+          aria-hidden="true"
+        />
       </div>
       <ul className={styles.list}>
         {ordered.map((item) => (
@@ -64,7 +71,11 @@ export function SetupChecklist({ items, installationOwner }: Props) {
                   </Link>
                 )}
               </span>
-              {!item.done && <span className={styles.hint}>{item.hint}</span>}
+              {!item.done && (
+                <Note inline size="small">
+                  {item.hint}
+                </Note>
+              )}
             </span>
           </li>
         ))}

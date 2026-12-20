@@ -119,10 +119,13 @@ sidebar:
 `FilterChips`, детали «тетради» кабинета (`PaperSheet`, `Tape`, `Sticker`, `Stamp`, `HandNote`,
 `FolderCard`, `CardStack`, `LevelTag`, `LevelRoad`, `SegmentedProgress`, `BurgerMenu`, `LogoText` —
 ниже, в «Кабинет ученика»), `Field` (`TextInput`, `TextArea`, `Select`), `LongTextField`,
-`Checkbox`, `Switch`, `SegmentedControl`, `Tabs`, `StatusPill`, `Card`, `DataTable`, `EmptyState`,
-`InlineAlert`, `ProgressBar`, `Dialog`, `AppShell`, `PageHeader`, `Screen`, `Section`,
-`SortableList`. Оболочка
-экранов — `src/shell`.
+`Checkbox`, `Switch`, `SegmentedControl`, `Tabs` (и `NavTabs` — вкладки-ссылки подразделов),
+`Steps` (`layout`: `list`, `inline` — путь в строку), `Avatar` (`size`: `small`, `large`),
+`StatusPill`, `Card`, `DataTable`, `EmptyState`, `InlineAlert`, `QueryState`, `ProgressBar`,
+`Dialog`, `AppShell` (знак Averra — SVG из `public/favicon.svg`), `PageHeader`, `Screen`,
+`Section`, `SortableList`, составные части списков и экранов (`ItemActions`, `AddItemButton`,
+`CopyButton`, `Pagination`, `ExternalLink`, `Note` — таблица ниже). Оболочка экранов —
+`src/shell`.
 
 - Настоящие `button`/`a`/`input` с `label`; кнопка по умолчанию `type="button"`; кнопка-иконка —
   только `IconButton` с обязательной подписью; иконки — только `Icon`.
@@ -269,11 +272,20 @@ sidebar:
 
 | Компонент | Пропсы | Разметка (контракт миксина, общий с серверным HTML) |
 |---|---|---|
-| `Button`, `buttonClassName` | `variant`: `primary`, `secondary` (обводка), `quiet`, `inverse` (светлая на тёмной подложке), `outline` (прозрачная рядом с `inverse`), `highlight`, `danger`; `size`: `small` (36 px), `medium` (44 px), `large` (52 px), `xl` (54 px, 17 px, первый экран кабинета); `block` (во всю ширину), `loading`, `icon`. Высоту, поля, кегль и вес страница снаружи не меняет — только место в сетке | — |
-| `IconButton`, `iconButtonClassName` | `label` (обязателен), `icon`, `variant`: `quiet`, `secondary`, `primary` («Слушать» в тесте уровня); `size`, `badge` | — |
+| `Button`, `buttonClassName` | `variant`: `primary`, `secondary` (обводка), `quiet`, `inverse` (светлая на тёмной подложке), `outline` (прозрачная рядом с `inverse`), `highlight`, `danger`; `size`: `small` (36 px), `medium` (44 px), `large` (52 px), `xl` (54 px, 17 px, первый экран кабинета); `block` (во всю ширину), `loading`, `icon`. Нажатие при `loading` и `aria-disabled` гасит сам (и отправку формы). Высоту, поля, кегль и вес страница снаружи не меняет — только место в сетке | — |
+| `IconButton`, `iconButtonClassName` | `label` (обязателен), `icon`, `variant`: `quiet`, `secondary`, `primary` («Слушать» в тесте уровня); `size`, `badge`, `loading` (спиннер вместо иконки); нажатие при `aria-disabled` гасит сам | — |
 | `TextLink`, `textLinkClassName` | `variant`: `plain` (цвет текста, тонкая линия), `action` (жирная, линия `--color-link-line`) | `class="text-link"` |
-| `TextLinkButton` | кнопка в виде ссылки («Изменить почту»): `variant` как у `TextLink`, `danger` | — |
-| `ProgressBar` | `value`, `max`, `tone`: `primary`, `action`, `level`, `inverse`; `size`: `medium`, `thin`; подпись — `aria-label` | `progress` |
+| `TextLinkButton` | кнопка в виде ссылки («Изменить почту»): `variant` как у `TextLink`, `danger`, `loading`; при `aria-disabled` выглядит недоступной (без линии) и нажатие не срабатывает | — |
+| `InlineAlert` | `tone`: `info`, `success`, `warning`, `danger` (`role="alert"`); `title`, `action`; `live` — появилось после действия или выбора (`role="status"`); `static` — постоянная ошибка без `role="alert"`; `focusable` и `ref` — фокус на итог («Пароль изменён») | — |
+| `QueryState` | `query` (результат `useQuery`), `loading` (подпись скелетона), `skeleton`, `errorTitle`, `isEmpty`, `empty`, `children(data)`: загрузка — скелетон с `role="status"`, ошибка — `InlineAlert` с «Повторить», пусто — `empty` | — |
+| `Switch` | `label`, `hint`, `error`, `variant`; `busy` — идёт запрос после переключения: в фокусе, второе нажатие не срабатывает | — |
+| `ProgressBar` | `value`, `max`, `tone`: `primary`, `action`, `level`, `inverse`, `success` («Что заполнить»); `size`: `medium`, `thin`; подпись — `aria-label` (или `aria-hidden`, когда число сказано текстом) | `progress` |
+| `ItemActions` | действия пункта списка: `noun` («поле», «пункт», «блок») и `name` — в подписях кнопок; `index`, `count`, `onMove`; `onRemove` (вернул `false` — передумали); `removeUnavailable` (причина, корзина `aria-disabled`); `scope`, `focus` (`item`, `neighbour`, `fallback`) — куда фокус после удаления; `layout`: `row`, `column` (на телефоне строкой); `leading` (ручка). Стрелок у единственного пункта нет | — |
+| `AddItemButton` | «Добавить …» под списком: `children`, `onAdd`, `limit` (почему больше нельзя: кнопка `aria-disabled`, пояснение под ней связано `aria-describedby`), `size`, `block`, `ref` | — |
+| `CopyButton`, `useCopy` | `text`, `copied` (итог), `source` (поле, `pre`, `code`: при отказе браузера текст выделяется) и пропсы `Button`; строка состояния `role="status"` есть всегда. `useCopy` — то же без кнопки (окно токена) | — |
+| `Pagination` | `offset`, `pageSize`, `total`, `busy` (грузится страница — листать нельзя), `onChange(offset)`, `label`; одна страница — навигации нет | `nav > button + span + button` |
+| `ExternalLink` | ссылка в новую вкладку: `rel="noopener noreferrer"`, значок «наружу», скрытое «(откроется в новой вкладке)»; `variant`: `plain`, `action`, `inherit`; `button` (`variant`, `size` — вид кнопки); `icon`; `note` — своя скрытая подпись. Свой `<a target="_blank">` не пишем | — |
+| `Note`, `noteClassName` | пояснение-подпись: приглушённый текст без отступов; `size`: `caption`, `small`; `inline` — `span`. Свой `.note`/`.hint` в модуле не заводим, отступ — от раскладки | — |
 | `Breadcrumbs` | `items: { label, link? }[]` (ссылка — render-функция с `title` и `children`), `label`, `current` | `nav.crumbs > ol > li > a/span[aria-current]` |
 | `Disclosure` | `summary`, `variant`: `quiet`, `card`, `add` (карточка пунктиром, «+ своё слово»), `action` (подчёркнутая ссылка, «Изменить цель»), `divider` (раздел под чертой, «Мои данные…»), `toc`; `open`, `onToggle`. В админке и кабинете сырой `<details>` не пишут | `details.disclosure[data-variant] > summary + div` |
 | `FilterChips` | `label`, `options: { value, label, count? }[]`, `value`, `onChange` | — |

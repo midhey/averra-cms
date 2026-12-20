@@ -25,13 +25,6 @@
   padding-top: var(--space-4);
 }
 
-.note,
-.usage {
-  margin: 0;
-  font-size: var(--font-size-caption);
-  color: var(--color-text-muted);
-}
-
 // Шпаргалка — мастер-Disclosure; мельче основного текста, чтобы не спорить с редактором
 .cheatsheet { font-size: var(--font-size-small); }
 
@@ -43,25 +36,6 @@
   padding: 0;
   overflow-wrap: anywhere;
   list-style: none;
-}
-
-.revisions {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.revision {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-3);
-  align-items: center;
-  justify-content: space-between;
-  padding: var(--space-2) 0;
-  border-bottom: ui.rem(1) solid var(--color-border);
 }
 
 // Кнопки и итог прилипают к низу колонки, как на экране темы

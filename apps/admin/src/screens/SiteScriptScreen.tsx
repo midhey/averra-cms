@@ -48,6 +48,7 @@ import { UnsavedChangesGuard, useReportUnsaved } from '../seo/unsaved'
 import { CodeEditor } from '../ui/CodeEditor'
 import { InlineAlert } from '../ui/InlineAlert'
 import { LongTextField } from '../ui/LongTextField'
+import { Note } from '../ui/Note'
 import { PageHeader } from '../ui/PageHeader'
 import { Screen } from '../ui/Screen'
 import { StatusPill } from '../ui/StatusPill'
@@ -240,11 +241,11 @@ function SiteScriptEditor({ siteId, state }: { siteId: string; state: State }) {
       />
       <div className={styles.layout}>
         <div className={styles.settings}>
-          <p className={styles.note}>
+          <Note>
             Свой JS на каждой странице сайта — улучшение поверх рабочего HTML: без него контент,
             ссылки и формы обязаны работать. На сайте скрипт — отдельным файлом, после загрузки
             страницы. Скрипты отдельных блоков — на вкладке «Скрипт» своего блока.
-          </p>
+          </Note>
           <CodeEditor
             label="Скрипт"
             hint="Тело функции: можно await, нельзя import. Ошибка в скрипте не ломает страницу и другие скрипты"
@@ -333,7 +334,7 @@ function ScriptPreview({ siteId, script }: { siteId: string; script: string }) {
   return (
     <section aria-label="Предпросмотр главной" className={styles.preview}>
       <div className={styles.previewBar}>
-        <p className={styles.note}>Главная страница (черновик)</p>
+        <Note>Главная страница (черновик)</Note>
         <DeviceSwitch value={device} onChange={setDevice} />
       </div>
       <Switch

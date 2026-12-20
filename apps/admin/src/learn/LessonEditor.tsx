@@ -8,7 +8,7 @@ import {
   learnExerciseSetIssues,
   type Theme,
 } from '@averra/schema'
-import { useSuspenseQuery } from '@tanstack/react-query'
+import { useQueryClient, useSuspenseQuery } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
 import { type ReactNode, useEffect, useId, useRef, useState } from 'react'
 import { AddBlockDialog } from '../editor/AddBlockDialog'
@@ -97,6 +97,11 @@ type EditorProps = {
   /** Опубликовать черновик ревизии revision — того, что видел человек */
   publish: (revision: number) => Promise<void>
   refresh: () => Promise<void>
+  /**
+   * Свежий черновик с сервера: свой запрос мог дойти, а ответ потеряться. Тогда 409 после него — не
+   * чужая правка: черновик равен отправленному, и сохранение повторяется с его ревизией
+   */
+  fresh?: () => Promise<{ content: LearnLessonContent; revision: number }>
   /** revision — ревизия черновика, поверх которого возвращают версию из истории */
   history?: (
     onRestored: (revision?: number) => void,
@@ -106,7 +111,7 @@ type EditorProps = {
 }
 
 export function LessonEditor(props: EditorProps) {
-  const { initial, lessonId, sets, theme, unpublished, canPublish } = props
+  const { initial, lessonId, sets, theme, unpublished, canPublish, fresh: freshLesson } = props
   const [edits, setEdits] = useState<Draft>()
   const [selected, setSelected] = useState<string>()
   const emptyNote = useRef<HTMLParagraphElement>(null)
@@ -173,6 +178,17 @@ export function LessonEditor(props: EditorProps) {
       setSaved(new Date())
     },
     onPublished: props.refresh,
+    fresh: freshLesson
+      ? async () => {
+          const next = await freshLesson()
+          return {
+            body: next.content,
+            adoptVersion: () => {
+              revision.current = next.revision
+            },
+          }
+        }
+      : undefined,
     publishedNotice: () => ({ tone: 'success', text: props.publishMessage ?? 'Урок опубликован.' }),
     onFailure: (error) => {
       const changed = error instanceof ApiRequestError && error.code === DRAFT_CHANGED_CODE
@@ -597,6 +613,7 @@ export function LessonEditorScreen({ slug, id }: { slug: string; id: string }) {
   const { data: lesson } = useSuspenseQuery(lessonQuery(siteId, slug, id))
   const [history, setHistory] = useState(false)
   const refresh = useLearnRefresh(siteId)
+  const queryClient = useQueryClient()
   const accessWrite = useLearnWrite(siteId)
   const param = { siteId, slug, id }
   const unit = course.units.find(({ key }) => key === lesson.unitKey)
@@ -676,6 +693,13 @@ export function LessonEditorScreen({ slug, id }: { slug: string; id: string }) {
         }}
         publish={(revision) => learnWrite(lessonApi.publish.$post({ param, json: { revision } }))}
         refresh={refresh}
+        fresh={async () => {
+          const next = await queryClient.fetchQuery({
+            ...lessonQuery(siteId, slug, id),
+            staleTime: 0,
+          })
+          return { content: next.draft, revision: next.draftRevision }
+        }}
         history={(onRestored, disabled, draftRevision) => (
           <>
             <Button icon="history" disabled={disabled} onClick={() => setHistory(true)}>

@@ -13,6 +13,7 @@ import { Link } from '@tanstack/react-router'
 import { useState } from 'react'
 import { MediaPickField } from '../media/MediaPickField'
 import { buttonClassName } from '../ui/Button'
+import { ExternalLink } from '../ui/ExternalLink'
 import { Select, TextInput } from '../ui/Field'
 import { InlineAlert } from '../ui/InlineAlert'
 import { LongTextField } from '../ui/LongTextField'
@@ -181,15 +182,9 @@ export function IndexingSection({ siteId, view }: SectionProps) {
       />
       {view.url && (
         <p>
-          Сейчас на сайте:{' '}
-          <a href={`${view.url}/robots.txt`} target="_blank" rel="noreferrer">
-            robots.txt
-          </a>{' '}
-          и{' '}
-          <a href={`${view.url}/sitemap.xml`} target="_blank" rel="noreferrer">
-            sitemap.xml
-          </a>
-          . Скрыть одну страницу можно в её редакторе: кнопка «SEO».
+          Сейчас на сайте: <ExternalLink href={`${view.url}/robots.txt`}>robots.txt</ExternalLink> и{' '}
+          <ExternalLink href={`${view.url}/sitemap.xml`}>sitemap.xml</ExternalLink>. Скрыть одну
+          страницу можно в её редакторе: кнопка «SEO».
         </p>
       )}
     </SettingsCard>

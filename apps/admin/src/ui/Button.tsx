@@ -68,7 +68,7 @@ export function Button({
   children,
   ...rest
 }: ButtonProps) {
-  const unavailable = disabled || rest['aria-disabled'] === true || rest['aria-disabled'] === 'true'
+  const unavailable = disabled || isAriaDisabled(rest['aria-disabled'])
   return (
     <button
       {...rest}
@@ -76,15 +76,9 @@ export function Button({
       disabled={disabled}
       title={title ?? (unavailable && !loading ? 'Действие недоступно' : undefined)}
       className={cx(buttonClassName({ variant, size, block }), className)}
-      aria-busy={loading || undefined}
+      aria-busy={loading || rest['aria-busy'] || undefined}
       aria-disabled={loading || unavailable || undefined}
-      onClick={(event) => {
-        if (loading) {
-          event.preventDefault()
-          return
-        }
-        onClick?.(event)
-      }}
+      onClick={blockWhenUnavailable(loading || unavailable, onClick)}
     >
       {loading ? <Spinner /> : icon && <Icon name={icon} />}
       {children}
@@ -92,9 +86,32 @@ export function Button({
   )
 }
 
+export function isAriaDisabled(value: ComponentPropsWithRef<'button'>['aria-disabled']) {
+  return value === true || value === 'true'
+}
+
+/**
+ * Недоступная кнопка остаётся в фокусе (`aria-disabled`, а не `disabled`), поэтому браузер сам
+ * нажатие не гасит: гасит мастер. preventDefault снимает и отправку формы — в том числе по Enter
+ * из поля, когда кнопка отправки формы недоступна. Так экрану не нужна своя проверка
+ * `if (!pending)` в каждом обработчике
+ */
+export function blockWhenUnavailable(
+  blocked: boolean,
+  onClick: ComponentPropsWithRef<'button'>['onClick'],
+): ComponentPropsWithRef<'button'>['onClick'] {
+  return (event) => {
+    if (blocked) {
+      event.preventDefault()
+      return
+    }
+    onClick?.(event)
+  }
+}
+
 /** Крутилка «идёт действие». Без движения при prefers-reduced-motion */
-export function Spinner() {
-  return <span className={styles.spinner} aria-hidden="true" />
+export function Spinner({ className }: { className?: string | undefined } = {}) {
+  return <span className={cx(styles.spinner, className)} aria-hidden="true" />
 }
 
 /**
@@ -125,6 +142,11 @@ type IconButtonProps = Omit<ComponentPropsWithRef<'button'>, 'children' | 'aria-
    * для диктора скрыт
    */
   badge?: ReactNode
+  /**
+   * Идёт действие этой кнопки («Выйти»): как у Button — остаётся в фокусе, нажатие не срабатывает,
+   * `aria-busy`, вместо иконки — спиннер
+   */
+  loading?: boolean
 }
 
 /** Кнопка-иконка без видимой подписи: «Закрыть», «Меню», «Назад к сайту» */
@@ -138,23 +160,28 @@ export function IconButton({
   title,
   className,
   badge,
+  loading = false,
+  onClick,
   ...rest
 }: IconButtonProps) {
+  const unavailable = disabled || isAriaDisabled(rest['aria-disabled'])
   return (
     <button
+      {...rest}
       type={type}
       disabled={disabled}
-      aria-disabled={disabled || undefined}
       aria-label={label}
-      title={title ?? (disabled ? `${label} · действие недоступно` : label)}
+      title={title ?? (unavailable && !loading ? `${label} · действие недоступно` : label)}
       className={cx(
         iconButtonClassName({ variant, size }),
         badge ? styles.withBadge : undefined,
         className,
       )}
-      {...rest}
+      aria-busy={loading || rest['aria-busy'] || undefined}
+      aria-disabled={loading || unavailable || undefined}
+      onClick={blockWhenUnavailable(loading || unavailable, onClick)}
     >
-      <Icon name={icon} />
+      {loading ? <Spinner /> : <Icon name={icon} />}
       {badge && <span className={styles.badge}>{badge}</span>}
     </button>
   )

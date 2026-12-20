@@ -81,7 +81,28 @@ const STATES = [
   ['hover', 'наведение'],
   ['focus', 'фокус'],
   ['disabled', 'выключена'],
+  ['unavailable', 'недоступна'],
+  ['busy', 'занята'],
 ] as const
+
+// Кнопки тёмной карточки: те же состояния, на тёмной подложке
+const DARK_VARIANTS = [
+  ['inverse', 'Светлая'],
+  ['outline', 'Контурная'],
+  ['highlight', 'Яркая'],
+] as const
+
+type DemoState = (typeof STATES)[number][0]
+
+/** Пропсы кнопки витрины для состояния: наведение и фокус — принудительно, без мыши */
+function demoProps(state: DemoState) {
+  return {
+    disabled: state === 'disabled',
+    'aria-disabled': state === 'unavailable' || undefined,
+    loading: state === 'busy',
+    'data-demo-state': state === 'hover' || state === 'focus' ? state : undefined,
+  }
+}
 
 const VARIANTS = [
   ['primary', 'Главная'],
@@ -192,7 +213,14 @@ export function CabinetKitShowcase({ Section }: { Section: (props: SectionProps)
         <div className={styles.row}>
           <TextLinkButton variant="action">Изменить почту</TextLinkButton>
           <TextLinkButton variant="action" disabled>
+            Выключена (disabled)
+          </TextLinkButton>
+          {/* Так её держат на минуту паузы: в фокусе, но выглядит недоступной */}
+          <TextLinkButton variant="action" aria-disabled>
             Отправить код ещё раз
+          </TextLinkButton>
+          <TextLinkButton variant="action" loading>
+            Меняем почту
           </TextLinkButton>
           <TextLinkButton variant="action" danger>
             Удалить аккаунт…
@@ -221,6 +249,8 @@ export function CabinetKitShowcase({ Section }: { Section: (props: SectionProps)
           <Button loading>Сохраняю…</Button>
           <IconButton label="Закрыть подсказку" icon="close" variant="secondary" />
           <IconButton label="Настройки урока" icon="settings" />
+          <IconButton label="Выйти: недоступна" icon="logout" aria-disabled />
+          <IconButton label="Выйти: занята" icon="logout" loading />
         </div>
         <table className={styles.states}>
           <caption className="visually-hidden">Состояния кнопок кабинета</caption>
@@ -240,11 +270,7 @@ export function CabinetKitShowcase({ Section }: { Section: (props: SectionProps)
                 <th scope="row">{name}</th>
                 {STATES.map(([state, label]) => (
                   <td key={state}>
-                    <Button
-                      variant={variant}
-                      disabled={state === 'disabled'}
-                      data-demo-state={state === 'hover' || state === 'focus' ? state : undefined}
-                    >
+                    <Button variant={variant} {...demoProps(state)}>
                       {name}: {label}
                     </Button>
                   </td>
@@ -259,23 +285,10 @@ export function CabinetKitShowcase({ Section }: { Section: (props: SectionProps)
             <Button variant="inverse" size="large">
               Начать с A2
             </Button>
-            <Button variant="inverse">Обычная</Button>
-            <Button variant="inverse" data-demo-state="hover">
-              Наведение
-            </Button>
-            <Button variant="inverse" disabled>
-              Выключена
-            </Button>
           </div>
           <p>Вторичная рядом с ней («Тест уровня» в программе курса) — вид outline.</p>
           <div className={styles.row}>
             <Button variant="outline">Тест уровня</Button>
-            <Button variant="outline" data-demo-state="hover">
-              Наведение
-            </Button>
-            <Button variant="outline" data-demo-state="focus">
-              Фокус
-            </Button>
           </div>
           <ProgressBar tone="inverse" size="thin" value={3} max={8} aria-label="Пройдено уроков" />
           <p>«Следующий урок», «Начать с уровня…»: яркая заливка темы — вид highlight.</p>
@@ -283,13 +296,34 @@ export function CabinetKitShowcase({ Section }: { Section: (props: SectionProps)
             <Button variant="highlight" size="large">
               Следующий урок
             </Button>
-            <Button variant="highlight" data-demo-state="hover">
-              Наведение
-            </Button>
-            <Button variant="highlight" data-demo-state="focus">
-              Фокус
-            </Button>
           </div>
+          <table className={styles.states}>
+            <caption className="visually-hidden">Состояния кнопок тёмной карточки</caption>
+            <thead>
+              <tr>
+                <td />
+                {STATES.map(([state, label]) => (
+                  <th key={state} scope="col">
+                    {label}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {DARK_VARIANTS.map(([variant, name]) => (
+                <tr key={variant}>
+                  <th scope="row">{name}</th>
+                  {STATES.map(([state, label]) => (
+                    <td key={state}>
+                      <Button variant={variant} {...demoProps(state)}>
+                        {name}: {label}
+                      </Button>
+                    </td>
+                  ))}
+                </tr>
+              ))}
+            </tbody>
+          </table>
         </div>
       </Section>
 

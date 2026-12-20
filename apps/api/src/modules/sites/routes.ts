@@ -19,7 +19,7 @@ import { z } from 'zod'
 import { can } from '../../auth/access'
 import { type AuthEnv, notFound, requireSite } from '../../auth/middleware'
 import type { Db } from '../../db/client'
-import { conflict, draftChanged } from '../../errors'
+import { conflict, draftChanged, draftVersionRequired } from '../../errors'
 import { errorForLog } from '../../log-error'
 import type { SitePublisher } from '../../publish/queue'
 import { optionalJsonBody, validate, validationError } from '../../validate'
@@ -236,6 +236,11 @@ export function sitesRoutes({
               conflict('Не все картинки на странице подходят: причина — у каждого поля', missing),
               409,
             )
+          }
+          // Токен API (MCP) правит страницу только со сверкой: новую он создаёт через POST, а запись
+          // без версии затёрла бы правку человека
+          if (c.var.actor.kind === 'token' && updatedAt === undefined) {
+            return c.json(draftVersionRequired('updatedAt'), 428)
           }
           // Редактор прислал версию черновика: правим только её и никогда не создаём страницу
           // заново — её могли удалить, пока она была открыта

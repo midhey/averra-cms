@@ -127,6 +127,11 @@
   cursor: not-allowed;
 }
 
+// Идёт запрос после переключения: вид прежний (положение уже видно), курсор — «занято»
+.row:has(.input[aria-busy="true"]) {
+  cursor: progress;
+}
+
 .input:disabled + .track {
   background: var(--color-disabled-surface);
   border-color: var(--color-disabled-border);

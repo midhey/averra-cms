@@ -1,0 +1,20 @@
+@use "@averra/ui" as ui;
+
+.actions {
+  display: flex;
+  flex-shrink: 0;
+  flex-wrap: wrap;
+  gap: ui.rem(2);
+  align-items: center;
+  justify-content: flex-end;
+}
+
+// Столбиком сбоку пункта; на телефоне места сбоку нет — строкой
+.column {
+  flex-direction: column;
+  flex-wrap: nowrap;
+
+  @include ui.breakpoint-down(small) {
+    flex-direction: row;
+  }
+}

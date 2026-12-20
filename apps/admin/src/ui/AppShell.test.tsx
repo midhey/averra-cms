@@ -1,8 +1,17 @@
 // @vitest-environment happy-dom
+import { readFileSync } from 'node:fs'
 import { act, cleanup, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { AppShell, NavLinkContent, NavList, navLinkClassName, SidebarUser } from './AppShell'
+import {
+  AppShell,
+  brandMarkPath,
+  NavLinkContent,
+  NavList,
+  navLinkClassName,
+  ShellBrand,
+  SidebarUser,
+} from './AppShell'
 import { initialsOf } from './Avatar'
 
 /**
@@ -158,5 +167,18 @@ describe('инициалы', () => {
     expect(initialsOf('Владелец (разработка)')).toBe('ВР')
     expect(initialsOf('мария')).toBe('М')
     expect(initialsOf('  42 «Анна»  ')).toBe('А')
+  })
+})
+
+describe('знак Averra', () => {
+  it('рисунок — из favicon.svg, а не буква шрифтом; название текстом рядом', () => {
+    const favicon = readFileSync(new URL('../../public/favicon.svg', import.meta.url), 'utf8')
+    expect(favicon).toContain(`d="${brandMarkPath}"`)
+    const { container } = render(<ShellBrand />)
+    const mark = container.querySelector('[data-brand-mark]')
+    expect(mark?.tagName.toLowerCase()).toBe('svg')
+    expect(mark?.getAttribute('aria-hidden')).toBe('true')
+    expect(mark?.querySelector('path')?.getAttribute('d')).toBe(brandMarkPath)
+    expect(container.textContent).toBe('Averra')
   })
 })

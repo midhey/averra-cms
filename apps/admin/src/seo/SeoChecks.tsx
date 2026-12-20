@@ -2,6 +2,7 @@ import type { SeoCheck, SeoCheckLevel } from '@averra/schema'
 import { useId } from 'react'
 import { cx } from '../ui/cx'
 import { Icon, type IconName } from '../ui/Icon'
+import { Note } from '../ui/Note'
 import { seoLevelLabels, sortedChecks } from './page-seo-format'
 import styles from './SeoChecks.module.scss'
 
@@ -49,7 +50,7 @@ export function SeoChecks({ checks }: { checks: readonly SeoCheck[] }) {
           </li>
         ))}
       </ul>
-      <p className={styles.note}>Советы не мешают сохранить и опубликовать страницу.</p>
+      <Note size="small">Советы не мешают сохранить и опубликовать страницу.</Note>
     </section>
   )
 }

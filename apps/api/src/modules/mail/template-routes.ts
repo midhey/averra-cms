@@ -15,7 +15,7 @@ import {
 } from '../../mail/template-text'
 import { MailDataError, MailTemplateId, mailTemplates, previewMail } from '../../mail/templates'
 import { toMailLine } from '../../mail/templates/line'
-import { draftVersionQuery, validate, validationError } from '../../validate'
+import { draftVersionQuery, tokenDraftVersion, validate, validationError } from '../../validate'
 
 const Params = z.object({ template: z.string() })
 const SiteParams = z.object({ siteId: Uuid() })
@@ -101,31 +101,37 @@ export function mailTemplateRoutes(db: Db, scope: 'site' | 'installation', learn
         return next()
       })
       // ?version= — версия черновика, от которой шли правки: другая — 409, черновик не меняется
-      .put('/:template/draft', draftVersionQuery, validate('json', MailTemplateText), async (c) => {
-        const template = c.req.param('template') as MailTemplateId
-        const input = c.req.valid('json')
-        const error = textError(template, input)
-        if (error) return c.json(error, 400)
-        const actor = c.var.actor
-        let by: string
-        if (actor.kind === 'user') by = actor.user.name
-        else {
-          const [token] = await db
-            .select({ name: apiTokens.name })
-            .from(apiTokens)
-            .where(eq(apiTokens.id, actor.tokenId))
-          by = `${TOKEN_AUTHOR_PREFIX}${token?.name ?? 'ИИ'}»`
-        }
-        const saved = await save(
-          db,
-          siteIdOf(c.req.param('siteId')),
-          template,
-          { draft: input, draftUpdatedAt: new Date(), draftUpdatedBy: by },
-          c.req.valid('query').version,
-        )
-        if (!saved) return c.json(draftChanged(MAIL_CHANGED), 409)
-        return c.json({ ok: true, version: mailDraftVersion(input) }, 200)
-      })
+      .put(
+        '/:template/draft',
+        draftVersionQuery,
+        validate('json', MailTemplateText),
+        tokenDraftVersion,
+        async (c) => {
+          const template = c.req.param('template') as MailTemplateId
+          const input = c.req.valid('json')
+          const error = textError(template, input)
+          if (error) return c.json(error, 400)
+          const actor = c.var.actor
+          let by: string
+          if (actor.kind === 'user') by = actor.user.name
+          else {
+            const [token] = await db
+              .select({ name: apiTokens.name })
+              .from(apiTokens)
+              .where(eq(apiTokens.id, actor.tokenId))
+            by = `${TOKEN_AUTHOR_PREFIX}${token?.name ?? 'ИИ'}»`
+          }
+          const saved = await save(
+            db,
+            siteIdOf(c.req.param('siteId')),
+            template,
+            { draft: input, draftUpdatedAt: new Date(), draftUpdatedBy: by },
+            c.req.valid('query').version,
+          )
+          if (!saved) return c.json(draftChanged(MAIL_CHANGED), 409)
+          return c.json({ ok: true, version: mailDraftVersion(input) }, 200)
+        },
+      )
       .delete('/:template/draft', async (c) => {
         await db
           .update(mailTemplateTexts)

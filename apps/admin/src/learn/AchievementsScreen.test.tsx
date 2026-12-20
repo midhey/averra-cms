@@ -228,6 +228,23 @@ it('загружает имя преподавателя и сохраняет �
   expect(save.getAttribute('aria-disabled')).toBe('true')
 })
 
+it('Enter из поля сохраняет, а фокус переходит на «Сохранить», а не падает на body', async () => {
+  const writes = mockSettings({
+    achievementIcons: { perfect: 'heart' },
+    home: { style: 'plain' },
+    tutor: { name: 'Валерия' },
+  })
+  const user = userEvent.setup()
+  await renderWithRouter(<AchievementsScreen />)
+  const section = within(await screen.findByRole('region', { name: 'Преподаватель' }))
+  const note = section.getByRole<HTMLInputElement>('textbox', { name: 'Подпись' })
+  const save = screen.getByRole<HTMLButtonElement>('button', { name: 'Сохранить' })
+  await user.type(note, 'онлайн{Enter}')
+  await screen.findByText('Настройки сохранены')
+  expect(writes).toEqual([{ tutor: { name: 'Валерия', note: 'онлайн' } }])
+  expect(document.activeElement).toBe(save)
+})
+
 it('сохраняет пример задания и сбрасывает его, когда фраза пуста', async () => {
   const home = { title: 'Английский' }
   const writes = mockSettings({ achievementIcons: {}, home })

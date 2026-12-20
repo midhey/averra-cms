@@ -36,8 +36,8 @@ function pageOf(sites: Sites, siteId: string, slug: string) {
   const revisions = page.revisions
   return {
     param,
-    save: (title: string, content: PageContentInput = contentWith(title)) =>
-      page.$put({ param, json: { title, content } }),
+    save: (title: string, content: PageContentInput = contentWith(title), updatedAt?: string) =>
+      page.$put({ param, json: { title, content, updatedAt } }),
     publish: () => page.publish.$post({ param, json: {} }),
     get: async () => {
       const res = await page.$get({ param })
@@ -212,7 +212,10 @@ describe('публикация пишет историю', () => {
     const siteId = await newSite()
     const { token } = await api.createToken(siteId, 'mcp')
     const page = pageOf(client({ authorization: `Bearer ${token}` }), siteId, 'index')
-    await publishVersion(page, 'Из MCP')
+    // Токен сохраняет страницу только с версией черновика (updatedAt из чтения)
+    const { updatedAt } = await page.get()
+    expect((await page.save('Из MCP', undefined, updatedAt)).status).toBe(200)
+    expect((await page.publish()).status).toBe(200)
     expect((await page.revisions())[0]?.author).toEqual({ kind: 'token', name: 'mcp' })
   })
 

@@ -117,22 +117,13 @@
   white-space: nowrap;
 }
 
-// Стрелки и удаление выбранного блока — отдельной строкой под подсказкой, справа
+// Стрелки и удаление выбранного блока (ItemActions) — отдельной строкой под подсказкой, справа
 .actions {
-  display: flex;
   grid-column: 2;
-  gap: ui.rem(2);
-  justify-content: flex-end;
   padding-block-end: ui.rem(6);
 }
 
-// «Добавить блок» со сплошной рамкой: пунктир в админке значит «выключено». Через .panel — чтобы перебить вид кнопки
-// из другого модуля независимо от порядка стилей
-.panel .add {
-  justify-content: center;
-  width: 100%;
+// «Добавить блок» — мастер-кнопка во всю ширину (block); здесь только отступ от списка
+.add {
   margin-block-start: var(--space-2);
-  color: var(--color-text);
-  background: transparent;
-  border-color: var(--color-control-border);
 }

@@ -1,4 +1,4 @@
-import { Icon } from '../ui/Icon'
+import { ExternalLink } from '../ui/ExternalLink'
 import styles from './Shell.module.scss'
 
 type SiteHeaderProps = {
@@ -19,11 +19,14 @@ export function SiteHeader({ name, url }: SiteHeaderProps) {
     <div className={styles.site}>
       <span className={styles.siteName}>{name}</span>
       {url && (
-        <a className={styles.siteDomain} href={url} target="_blank" rel="noopener noreferrer">
+        <ExternalLink
+          href={url}
+          variant="inherit"
+          className={styles.siteDomain}
+          note="(сайт, откроется в новой вкладке)"
+        >
           <span className={styles.siteDomainText}>{siteDomain(url)}</span>
-          <Icon name="external" size={14} />
-          <span className="visually-hidden"> (сайт, откроется в новой вкладке)</span>
-        </a>
+        </ExternalLink>
       )}
     </div>
   )

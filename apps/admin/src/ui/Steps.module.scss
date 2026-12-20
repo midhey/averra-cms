@@ -126,6 +126,62 @@
   }
 }
 
+// Цепочка в строку (путь правки): мелкий текст, кружки 20 px, стрелка между шагами. Пройденный
+// отличается галочкой, текущий — жирным и заливкой номера, а не только цветом
+.inline {
+  flex-flow: row wrap;
+  gap: var(--space-1) var(--space-3);
+  align-items: center;
+
+  .step {
+    gap: var(--space-2);
+    align-items: center;
+    font-size: var(--font-size-small);
+
+    & + .step::before {
+      margin-inline-end: var(--space-1);
+      color: var(--color-text-placeholder);
+      content: "→";
+    }
+  }
+
+  .marker {
+    width: ui.rem(20);
+    height: ui.rem(20);
+    border-color: var(--color-border-strong);
+
+    svg {
+      width: ui.rem(12);
+      height: ui.rem(12);
+    }
+
+    @media (forced-colors: active) {
+      border-color: CanvasText;
+    }
+  }
+
+  .text {
+    padding-top: 0;
+  }
+
+  // Рамку кружка выше задали всем шагам цепочки: пройденному возвращаем свою
+  .done .marker {
+    border-color: var(--color-success-indicator);
+  }
+
+  .here {
+    font-weight: var(--font-weight-semibold);
+    color: var(--color-text);
+  }
+
+  // Текущий и ещё не пройденный — номер на заливке акцента
+  .current .marker {
+    color: var(--color-action-text);
+    background: var(--color-action);
+    border-color: var(--color-action);
+  }
+}
+
 @keyframes spin {
   to {
     transform: rotate(1turn);

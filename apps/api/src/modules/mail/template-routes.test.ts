@@ -174,7 +174,15 @@ describe('шаблоны писем: версия черновика', () => {
     }
     const opened = (await read()).version
     const agent = { ...custom, subject: 'Тема от агента — {siteName}' }
-    const saved = await request(`${base}/lead-received/draft`, 'PUT', tokenHeaders, agent)
+    // Без версии токен черновик не пишет; с версией из чтения — пишет
+    const blind = await request(`${base}/lead-received/draft`, 'PUT', tokenHeaders, agent)
+    expect(blind.status).toBe(428)
+    const saved = await request(
+      `${base}/lead-received/draft?version=${opened}`,
+      'PUT',
+      tokenHeaders,
+      agent,
+    )
     expect(saved.status).toBe(200)
     expect(((await saved.json()) as { version: string }).version).toBe((await read()).version)
 

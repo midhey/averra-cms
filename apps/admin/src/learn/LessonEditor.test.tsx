@@ -3,7 +3,7 @@ import { DRAFT_CHANGED_CODE, LearnLessonContent } from '@averra/schema'
 import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { useState } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { ApiRequestError } from '../errors'
+import { ApiRequestError, NetworkError } from '../errors'
 import { renderWithRouter } from '../test/render-with-router'
 import { NARROW_SCREEN } from '../ui/use-media-query'
 import { LessonEditor } from './LessonEditor'
@@ -214,5 +214,47 @@ describe('редактор урока', () => {
       'true',
     )
     expect(screen.getByRole('region', { name: 'Предпросмотр урока' })).toBeTruthy()
+  })
+  it('ответ на сохранение потерялся: 409 после него — не конфликт, сохранение повторяется', async () => {
+    // Сервер: первое сохранение дошло (ревизия 8), но ответ потерялся
+    let server = { content: empty as LearnLessonContent, revision: 7 }
+    const revisions: number[] = []
+    let lost = true
+    const save = async (content: LearnLessonContent, revision: number) => {
+      revisions.push(revision)
+      if (revision !== server.revision) {
+        throw new ApiRequestError(409, 'Черновик урока изменили', [], DRAFT_CHANGED_CODE)
+      }
+      server = { content, revision: revision + 1 }
+      if (lost) {
+        lost = false
+        throw new NetworkError()
+      }
+      return server.revision
+    }
+    await renderWithRouter(
+      <LessonEditor
+        lessonId="demo"
+        initial={empty}
+        unpublished
+        sets={['basic']}
+        canPublish
+        revision={7}
+        save={save}
+        publish={noRequest}
+        refresh={noRequest}
+        fresh={async () => server}
+      />,
+    )
+    const title = screen.getByRole('textbox', { name: 'Название урока' })
+    fireEvent.change(title, { target: { value: 'Первая правка' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Сохранить черновик' }))
+    await screen.findByText(/API не отвечает/)
+    fireEvent.change(title, { target: { value: 'Первая правка' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Сохранить черновик' }))
+    // 409 со старой ревизией, свежий черновик равен потерянному — повтор с ревизией 8
+    await waitFor(() => expect(revisions).toEqual([7, 7, 8]))
+    expect(server.content.title).toBe('Первая правка')
+    expect(screen.queryByRole('button', { name: 'Загрузить свежую версию' })).toBeNull()
   })
 })

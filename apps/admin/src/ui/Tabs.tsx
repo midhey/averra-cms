@@ -207,3 +207,41 @@ export function Tabs<T extends string>({
     </div>
   )
 }
+
+/** Что получает ссылка вкладки: класс вида и подпись */
+export type NavTabLinkProps = { className: string; children: string }
+
+export type NavTabItem = {
+  label: string
+  /**
+   * Ссылка вкладки — Link роутера: текущую он сам отмечает aria-current="page", по нему вкладка
+   * и выглядит выбранной
+   */
+  link: (props: NavTabLinkProps) => ReactNode
+}
+
+/**
+ * Вкладки-ссылки: подразделы, у каждого свой адрес («SEO и аналитика»). Это навигация, а не
+ * role="tab": назад в браузере работает как у страниц. Вид — как у вкладок TabList (приглушённая
+ * подпись, черта под текущей, контрастная тема), только при нехватке места вкладки переносятся
+ */
+export function NavTabs({
+  label,
+  items,
+  className,
+}: {
+  /** Подпись навигации для диктора: «Разделы SEO» */
+  label: string
+  items: readonly NavTabItem[]
+  className?: string | undefined
+}) {
+  return (
+    <nav aria-label={label} className={cx(styles.navTabs, className)}>
+      <ul className={styles.navList}>
+        {items.map((item) => (
+          <li key={item.label}>{item.link({ className: styles.navTab, children: item.label })}</li>
+        ))}
+      </ul>
+    </nav>
+  )
+}

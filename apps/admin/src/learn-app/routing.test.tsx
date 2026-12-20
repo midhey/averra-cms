@@ -237,7 +237,7 @@ it('показывает прогресс и доступы, переключа�
   expect(await screen.findByRole('heading', { name: 'Диалог' })).toBeTruthy()
   const testNotice = 'Тестовый режим оплаты: деньги не спишутся'
   expect(screen.getByText(testNotice)).toBeTruthy()
-  expect(screen.getByRole('link', { name: 'условия оферты' }).getAttribute('href')).toBe(offerUrl)
+  expect(screen.getByRole('link', { name: /^условия оферты/ }).getAttribute('href')).toBe(offerUrl)
   expect(screen.queryByRole('radio')).toBeNull()
   const priceCard = within(screen.getByRole('region', { name: 'Разговоры на месяц' }))
   const scope = priceCard.getByRole('list', { name: 'Что входит' })

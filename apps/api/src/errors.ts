@@ -26,8 +26,21 @@ export const conflict = (message: string, issues: Issue[] = []) => ({
  * 409 — черновик поменяли или удалили после того, как редактор его открыл. Код DRAFT_CHANGED_CODE:
  * админка предложит загрузить свежую версию, а не покажет обычный конфликт
  */
-export const draftChanged = (message: string) => ({
-  error: { code: DRAFT_CHANGED_CODE, message, issues: [] },
+export const draftChanged = (message: string, issues: Issue[] = []) => ({
+  error: { code: DRAFT_CHANGED_CODE, message, issues },
+})
+
+/**
+ * 428 — токен API (MCP) сохраняет черновик без версии. Людям и скриптам без токена версия по-прежнему
+ * необязательна, а токен без неё затёр бы черновик, который человек правил после чтения агентом.
+ * field — где ждут версию: ?version=, revision или updatedAt
+ */
+export const draftVersionRequired = (field: string) => ({
+  error: {
+    code: 'draft_version_required',
+    message: `Токену API нужно передать версию черновика (${field}): прочитайте черновик и пришлите версию из ответа`,
+    issues: [{ path: field, message: 'Передайте версию черновика из последнего чтения' }],
+  },
 })
 
 /**

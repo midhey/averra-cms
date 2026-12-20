@@ -20,7 +20,6 @@
 }
 
 .listHeader,
-.pagination,
 .cardHeader,
 .grant,
 .grantMeta,
@@ -44,11 +43,6 @@
     margin-inline-end: auto;
     font-size: var(--font-size-title);
   }
-}
-
-.pagination {
-  justify-content: end;
-  font-size: var(--font-size-caption);
 }
 
 .studentLink {
@@ -115,19 +109,6 @@
       border-inline-start: ui.rem(1) solid var(--color-border-subtle);
     }
   }
-}
-
-.avatar {
-  display: grid;
-  flex: none;
-  place-items: center;
-  width: var(--size-control);
-  aspect-ratio: 1;
-  font-size: var(--font-size-title);
-  font-weight: var(--font-weight-bold);
-  color: var(--color-info-text);
-  background: var(--color-info-surface);
-  border-radius: var(--radius-pill);
 }
 
 .identity {
