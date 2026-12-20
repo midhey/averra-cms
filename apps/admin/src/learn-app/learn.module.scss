@@ -755,18 +755,6 @@
   font-size: var(--font-size-caption);
 }
 
-.textAction {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-1);
-  color: var(--color-action);
-  font-family: var(--font-body);
-  font-size: var(--font-size-caption);
-  font-weight: 650;
-}
-
-.textAction { min-block-size: 2.75rem; }
-
 .moduleTabs [role="tablist"] {
   --tabs-backdrop: var(--color-surface-accent);
   --color-control-border: var(--color-text-muted);

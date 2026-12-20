@@ -140,6 +140,14 @@ describe('мастер-компоненты: стили', () => {
     expect(rule(source, '.action')['text-decoration-color']).toBe('var(--color-link-line)')
   })
 
+  it('кегль ссылки — пропс size, и font: inherit кнопки-ссылки его не сбрасывает', () => {
+    const source = css('TextLink.module.scss')
+    expect(rule(source, '.caption')['font-size']).toBe('var(--font-size-caption)')
+    expect(rule(source, '.body')['font-size']).toBe('var(--font-size-body)')
+    // Тот же вес селектора, поэтому выигрывает правило ниже по файлу
+    expect(source.indexOf('.caption {')).toBeGreaterThan(source.indexOf('.button {'))
+  })
+
   it('вес «действия» — одна роль во всех мастерах, числа 800 в них нет', () => {
     const action = 'var(--font-weight-action)'
     const link = css('TextLink.module.scss')
@@ -274,6 +282,9 @@ describe('кабинет не меняет размер мастер-кнопк�
   it('прежние классы-размеры удалены', () => {
     expect(learnApp('CatalogPage.module.scss')).not.toMatch(/\.myAction\b/u)
     expect(learnApp('placement.module.scss')).not.toMatch(/\.(startAction|recommendationAction)\b/u)
+    // Ссылка-действие — TextLink/TextLinkButton с size, своей копии вида у страниц нет
+    expect(learnApp('learn.module.scss')).not.toMatch(/\.textAction\b/u)
+    expect(hasRule(learnApp('lesson.module.scss'), '.doneHead > button')).toBe(false)
   })
 })
 

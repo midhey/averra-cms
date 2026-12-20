@@ -271,8 +271,8 @@ sidebar:
 |---|---|---|
 | `Button`, `buttonClassName` | `variant`: `primary`, `secondary` (обводка), `quiet`, `inverse` (светлая на тёмной подложке), `outline` (прозрачная рядом с `inverse`), `highlight`, `danger`; `size`: `small` (36 px), `medium` (44 px), `large` (52 px), `xl` (54 px, 17 px, первый экран кабинета); `block` (во всю ширину), `loading`, `icon`. Высоту, поля, кегль и вес страница снаружи не меняет — только место в сетке | — |
 | `IconButton`, `iconButtonClassName` | `label` (обязателен), `icon`, `variant`: `quiet`, `secondary`, `primary` («Слушать» в тесте уровня); `size`, `badge` | — |
-| `TextLink`, `textLinkClassName` | `variant`: `plain` (цвет текста, тонкая линия), `action` (жирная, линия `--color-link-line`) | `class="text-link"` |
-| `TextLinkButton` | кнопка в виде ссылки («Изменить почту»): `variant` как у `TextLink`, `danger` | — |
+| `TextLink`, `textLinkClassName` | `variant`: `plain` (цвет текста, тонкая линия), `action` (жирная, линия `--color-link-line`); `size`: без него — кегль текста вокруг, `body`, `caption` («Справочник курса», «Все курсы →» на телефоне). Ссылка на страницу — `TextLink`, своих классов ссылки-действия у страниц нет | `class="text-link"` |
+| `TextLinkButton` | действие без перехода в виде ссылки («Изменить почту», «Пройти урок ещё раз»): `variant` и `size` как у `TextLink`, `danger` | — |
 | `ProgressBar` | `value`, `max`, `tone`: `primary`, `action`, `level`, `inverse`; `size`: `medium`, `thin`; подпись — `aria-label` | `progress` |
 | `Breadcrumbs` | `items: { label, link? }[]` (ссылка — render-функция с `title` и `children`), `label`, `current` | `nav.crumbs > ol > li > a/span[aria-current]` |
 | `Disclosure` | `summary`, `variant`: `quiet`, `card`, `add` (карточка пунктиром, «+ своё слово»), `action` (подчёркнутая ссылка, «Изменить цель»), `divider` (раздел под чертой, «Мои данные…»), `toc`; `open`, `onToggle`. В админке и кабинете сырой `<details>` не пишут | `details.disclosure[data-variant] > summary + div` |

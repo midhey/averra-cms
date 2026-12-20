@@ -35,3 +35,13 @@
   text-decoration-line: none;
   cursor: not-allowed;
 }
+
+// Кегль — пропсом size, ссылка без размера наследует кегль текста вокруг. Правила после .button:
+// её font: inherit иначе сбросил бы размер у кнопки-ссылки
+.body {
+  font-size: var(--font-size-body);
+}
+
+.caption {
+  font-size: var(--font-size-caption);
+}

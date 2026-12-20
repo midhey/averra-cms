@@ -14,6 +14,7 @@ import { buttonClassName } from '../ui/Button'
 import { EmptyState } from '../ui/EmptyState'
 import { Icon } from '../ui/Icon'
 import { Tabs } from '../ui/Tabs'
+import { TextLink, textLinkClassName } from '../ui/TextLink'
 import { type CourseOutline, type CourseProducts, LearnVersionError, learnQueries } from './api'
 import { LearnSkeleton } from './LearnSkeleton'
 import { LessonFrame } from './LessonFrame'
@@ -172,9 +173,9 @@ function CourseOverview({ course }: { course: CourseOutline }) {
       />
       {course.hasReference && (
         <div className={styles.row}>
-          <a className={styles.textAction} href={learnReferenceCoursePath(course.slug)}>
+          <TextLink variant="action" size="caption" href={learnReferenceCoursePath(course.slug)}>
             Справочник курса
-          </a>
+          </TextLink>
         </div>
       )}
       {units.length === 0 && (
@@ -407,7 +408,7 @@ function UnitCard({
       {locked && offers > 0 && firstLocked ? (
         <div className={styles.unitEnd}>
           <LearnLink
-            className={styles.textAction}
+            className={textLinkClassName({ variant: 'action', size: 'caption' })}
             to="/courses/$slug/lessons/$id"
             params={{ slug, id: firstLocked.id }}
           >
@@ -419,9 +420,9 @@ function UnitCard({
         <div className={styles.unitEnd}>
           <p>Откроется, когда преподаватель даст доступ</p>
           {tutor && (
-            <a className={styles.textAction} href={tutor}>
+            <TextLink variant="action" size="caption" href={tutor}>
               Попросить доступ у преподавателя <Icon name="external" size={15} />
-            </a>
+            </TextLink>
           )}
         </div>
       ) : (

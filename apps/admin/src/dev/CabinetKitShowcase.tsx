@@ -306,7 +306,17 @@ export function CabinetKitShowcase({ Section }: { Section: (props: SectionProps)
           <TextLink href="#kit-links" variant="action">
             Открыть справочник →
           </TextLink>
+          <TextLink href="#kit-links" variant="action" size="caption">
+            Справочник курса
+          </TextLink>
+          <TextLinkButton variant="action" size="caption">
+            Пройти урок ещё раз
+          </TextLinkButton>
         </div>
+        <p className={styles.note}>
+          Кегль — пропс size: без него как текст вокруг, body, caption. Страница кегль ссылки не
+          меняет.
+        </p>
         <div className={styles.inverse}>
           <p>
             На тёмной карточке ссылка берёт цвет карточки: <a href="#kit-links">подробнее</a>.

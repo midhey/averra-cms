@@ -6,8 +6,8 @@ import { Disclosure } from '../ui/Disclosure'
 import { Icon } from '../ui/Icon'
 import { InlineAlert } from '../ui/InlineAlert'
 import { SegmentedControl } from '../ui/SegmentedControl'
+import { TextLink } from '../ui/TextLink'
 import { type CourseOutline, type CourseProducts, LearnRequestError, learnAccount } from './api'
-import styles from './learn.module.scss'
 import { LearnLink } from './navigation'
 import pay from './PurchasePanel.module.scss'
 import { isLevel } from './progress'
@@ -132,9 +132,9 @@ export function PurchasePanel({
         </p>
       </div>
       {tutor && (
-        <a className={styles.textAction} href={tutor}>
+        <TextLink variant="action" size="caption" href={tutor}>
           Записаться на занятие <Icon name="external" size={15} />
-        </a>
+        </TextLink>
       )}
     </div>
   )

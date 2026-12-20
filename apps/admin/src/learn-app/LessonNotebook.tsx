@@ -101,7 +101,7 @@ export function LessonHelp({
             В справочнике
           </h2>
           <p>Правило целиком: формы, исключения и примеры.</p>
-          <TextLink variant="action" href={learnReferenceArticlePath(referenceSlug)}>
+          <TextLink variant="action" size="caption" href={learnReferenceArticlePath(referenceSlug)}>
             Открыть карточку <span aria-hidden="true">↗</span>
           </TextLink>
         </Card>

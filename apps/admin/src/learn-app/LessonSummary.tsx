@@ -14,7 +14,7 @@ import { FolderCard } from '../ui/FolderCard'
 import { HandNote } from '../ui/HandNote'
 import { Icon } from '../ui/Icon'
 import { Stamp } from '../ui/Stamp'
-import { textLinkClassName } from '../ui/TextLink'
+import { TextLinkButton } from '../ui/TextLink'
 import { LessonFrame } from './LessonFrame'
 import styles from './lesson.module.scss'
 import { LearnLink } from './navigation'
@@ -77,9 +77,9 @@ export function LessonSummary({
           </h1>
           <p className={styles.doneSubtitle}>{[title, level].filter(Boolean).join(' · ')}</p>
         </div>
-        <button type="button" className={textLinkClassName()} onClick={repeat}>
+        <TextLinkButton variant="action" onClick={repeat}>
           Пройти урок ещё раз
-        </button>
+        </TextLinkButton>
       </div>
       <div className={styles.summary}>
         <Card padding="none" className={`${styles.summaryCard} ${styles.resultCard}`}>

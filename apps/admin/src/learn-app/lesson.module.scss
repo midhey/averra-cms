@@ -137,8 +137,6 @@
     color: var(--color-text-muted);
     font-size: ui.rem(14);
   }
-
-  > a { font-size: ui.rem(14); }
 }
 
 .rule { gap: var(--space-3); }
@@ -177,16 +175,6 @@
   h1 {
     font-size: clamp(2.25rem, 4vw, #{ui.rem(58)});
     line-height: 1.05;
-  }
-
-  > button {
-    padding: 0;
-    border: 0;
-    background: none;
-    font-family: inherit;
-    font-size: ui.rem(15);
-    font-weight: 800;
-    cursor: pointer;
   }
 }
 
