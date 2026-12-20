@@ -229,6 +229,63 @@ describe('окно сайта', () => {
     expect(dialog.querySelector('[data-sent]')).toBeNull()
   })
 
+  it('отправили, закрыли, открыли снова — у следующей отправки новый ключ, после ошибки — прежний', async () => {
+    const { dialog, link } = mount()
+    const fetch = vi.fn(async () => new Response(JSON.stringify({ status: 'accepted' })))
+    startBehaviors(document, { fetch: fetch as unknown as typeof globalThis.fetch })
+    const form = dialog.querySelector('form') as HTMLFormElement
+    // Ключ ставит скрипт атрибуции (attribution-dom.ts) в фазе capture, если поля ещё нет —
+    // здесь его роль играет тест
+    const keyOf = () =>
+      form.querySelector<HTMLInputElement>('input[type="hidden"][name="_submission"]')
+    const putKey = (value: string) => {
+      if (keyOf()) return
+      const input = document.createElement('input')
+      input.type = 'hidden'
+      input.name = '_submission'
+      input.value = value
+      form.appendChild(input)
+    }
+    const send = () => {
+      ;(form.elements.namedItem('name') as HTMLInputElement).value = 'Лера'
+      ;(form.elements.namedItem('contact') as HTMLInputElement).value = '@lera'
+      form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
+    }
+
+    // Ошибка, закрыли окно: ключ остаётся — повтор той же заявки и дальше повтор
+    fetch.mockImplementationOnce(
+      async () =>
+        new Response(JSON.stringify({ error: { code: 'server', message: 'Сбой' } }), {
+          status: 500,
+        }),
+    )
+    click(link)
+    putKey('11111111-1111-4111-8111-111111111111')
+    send()
+    const error = dialog.querySelector('[data-form-error]') as HTMLElement
+    await vi.waitFor(() => expect(error.hidden).toBe(false))
+    click(dialog.querySelector('[data-site-window-close]') as Element)
+    expect(keyOf()?.value).toBe('11111111-1111-4111-8111-111111111111')
+
+    // Успех и закрытие — ключ снят, следующая заявка уйдёт с новым
+    click(link)
+    send()
+    await vi.waitFor(() => expect(dialog.querySelector('[data-sent]')).not.toBeNull())
+    expect(String((fetch.mock.calls[1] as unknown as [string, RequestInit])[1].body)).toContain(
+      '_submission=11111111-1111-4111-8111-111111111111',
+    )
+    click(dialog.querySelector('[data-site-window-close]') as Element)
+    expect(keyOf()).toBeNull()
+
+    click(link)
+    putKey('22222222-2222-4222-8222-222222222222')
+    send()
+    await vi.waitFor(() => expect(fetch).toHaveBeenCalledTimes(3))
+    const body = String((fetch.mock.calls[2] as unknown as [string, RequestInit])[1].body)
+    expect(body).toContain('_submission=22222222-2222-4222-8222-222222222222')
+    expect(body).not.toContain('11111111')
+  })
+
   it('ключи полей action, submit, closest, elements и id не ломают отправку из окна', async () => {
     // В DOM поле с name="action" перекрывает form.action, name="submit" — form.submit() и т. д.
     const names = ['action', 'method', 'submit', 'reset', 'closest', 'elements', 'id']
