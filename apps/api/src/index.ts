@@ -232,7 +232,11 @@ const interruptedSites = publishQueue ? await publishQueue.markInterrupted() : [
 // в 5 минут шлёт служебные уведомления на переходах (бэкап, диск, сборка, почта)
 const telegram = botApi({ baseUrl: config.telegramApiUrl })
 const channels = createChannels({ telegram })
-const mailDeps = { runtime: mail, settings: mailSettings, wake: () => mailWorker.wake() }
+const mailDeps = {
+  runtime: mail,
+  settings: mailSettings,
+  wake: (force?: boolean) => mailWorker.wake(force),
+}
 const notificationWorker = startNotificationWorker({
   db,
   channels,

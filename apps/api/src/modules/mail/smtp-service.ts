@@ -245,7 +245,8 @@ type ChangeDeps = {
   db: Db
   runtime: MailRuntime
   log: (message: string) => void
-  wake: () => void
+  /** force: true — снять паузу обработчика после сбоя сервера (MailDeps.wake) */
+  wake: (force?: boolean) => void
 }
 
 /** Все владельцы с доступом: им уходит письмо «Настройки почты изменены» */
@@ -348,7 +349,7 @@ export async function saveSmtp(
   )
   // Обработчик — сразу: письма владельцам, выход из паузы после сбоя сервера на прежних
   // настройках (например, отказа адресу отправителя) и новая попытка перечитать настройки
-  wake()
+  wake(true)
   return { ok: true, fields, notified: owners.length }
 }
 
@@ -392,6 +393,6 @@ export async function removeSmtp({ db, runtime, log, wake }: ChangeDeps, user: S
     `[${now.toISOString()}] Настройки почты (SMTP) удалены из админки: ${whoIs(user)}. ` +
       `Теперь: ${providerLine(after)}`,
   )
-  wake()
+  wake(true)
   return { ok: true as const, notified: owners.length }
 }

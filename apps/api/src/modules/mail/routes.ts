@@ -37,8 +37,11 @@ import { mailTemplateRoutes } from './template-routes'
 export type MailDeps = {
   runtime: MailRuntime
   settings: OutboxSettings
-  /** Посмотреть в очередь сейчас. Без обработчика — ничего не делает */
-  wake: () => void
+  /**
+   * Посмотреть в очередь сейчас. Без обработчика — ничего не делает. force: true — снять паузу
+   * после сбоя почтового сервера: только «Повторить» и смена настроек, а не письма посетителей
+   */
+  wake: (force?: boolean) => void
 }
 
 /** Проверок подключения: не больше 10 за 15 минут на владельца — сервер не сканер портов */
@@ -216,7 +219,8 @@ export function mailRoutes({
             409,
           )
         }
-        mail.wake()
+        // «Повторить» — явная просьба владельца: пауза после сбоя сервера не в счёт
+        mail.wake(true)
         return c.json({ status: 'pending' as const }, 200)
       })
 
