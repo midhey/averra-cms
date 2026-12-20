@@ -84,6 +84,14 @@
   // Урок: варианты в строку «таблетками»
   &[data-appearance="pill"] {
     border-radius: var(--radius-pill);
+
+    // На телефоне варианты встают столбиком: строка 52 px и крупный кегль — цель для пальца, как
+    // было у плеера до общего миксина
+    @include ui.breakpoint-down(small) {
+      min-block-size: ui.rem(52);
+      border-radius: var(--radius-control);
+      font-size: ui.rem(18);
+    }
   }
 
   // Тест уровня: карточка 58 px, буква в кружке, выбранный — тёмная рамка и жёлтое кольцо (макет).
