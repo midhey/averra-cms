@@ -270,8 +270,8 @@ export function CabinetKitShowcase({ Section }: { Section: (props: SectionProps)
           <Button loading>Сохраняю…</Button>
           <IconButton label="Закрыть подсказку" icon="close" variant="secondary" />
           <IconButton label="Настройки урока" icon="settings" />
-          <IconButton label="Выйти: недоступна" icon="logout" aria-disabled />
-          <IconButton label="Выйти: занята" icon="logout" loading />
+          <IconButton label="Выход из кабинета: недоступна" icon="logout" aria-disabled />
+          <IconButton label="Выход из кабинета: занята" icon="logout" loading />
         </div>
         <div className={styles.row}>
           <IconButton

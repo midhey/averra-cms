@@ -810,9 +810,14 @@ export function cmsTools(client: Api | undefined) {
     }: z.input<typeof SaveLessonDraftInput>) => {
       const param = { siteId: await siteOf(siteId), slug, id: lessonId }
       const read = () => unwrap(() => lesson.$get({ param }))
+      // Вызов из кода без ревизии: API требует её от токена (иначе 428) — берём ревизию черновика
+      const current =
+        revision === undefined
+          ? z.object({ draftRevision: LearnDraftRevision }).parse(await read()).draftRevision
+          : revision
       const { response, checked } = await withVersionFallback(
         'revision',
-        () => lesson.$put({ param, json: { content, revision } }),
+        () => lesson.$put({ param, json: { content, revision: current } }),
         () => lesson.$put({ param, json: { content } }),
       )
       const saved = await unwrap(async () => response, {
@@ -1018,7 +1023,20 @@ export function cmsTools(client: Api | undefined) {
     saveDraft: async ({ siteId, slug, title, content, updatedAt }: SaveDraftInput) => {
       const param = { siteId: await siteOf(siteId), slug }
       let version = updatedAt ?? undefined
-      if (updatedAt === null) {
+      let create = updatedAt === null
+      // Вызов из кода без версии: API требует её от токена (иначе 428) — берём версию текущего
+      // черновика, а страницы нет — создаём, как с null
+      if (updatedAt === undefined) {
+        const current = await page.$get({ param }).catch((cause: unknown) => {
+          throw requestFailed(cause)
+        })
+        if (current.status === 404) create = true
+        else {
+          const fresh = await unwrap(async () => current)
+          version = z.object({ updatedAt: PageDraftVersion }).parse(fresh).updatedAt
+        }
+      }
+      if (create) {
         const created = await sites[':siteId'].pages
           .$post({ param: { siteId: param.siteId }, json: { slug, title, template: 'empty' } })
           .catch((cause: unknown) => {

@@ -413,14 +413,12 @@ describe('то, что участник выдал, не переживает е
         expiresAt: future,
       })
       .returning({ id: userInvitations.id })
-    await api.db
-      .insert(learnAudioPairings)
-      .values({
-        siteId,
-        codeHash: `audio-${admin.user.id}`,
-        expiresAt: future,
-        createdBy: admin.user.id,
-      })
+    await api.db.insert(learnAudioPairings).values({
+      siteId,
+      codeHash: `audio-${admin.user.id}`,
+      expiresAt: future,
+      createdBy: admin.user.id,
+    })
     await api.db.insert(notificationLinkCodes).values({
       codeHash: `link-${admin.user.id}`,
       channel: 'telegram',

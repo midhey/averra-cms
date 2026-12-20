@@ -166,6 +166,7 @@ export function anonymousBatches(
   fromFile = false,
 ) {
   const base = initialLearnState()
+  // Метка переноса: сервер сверит доступ к закрытым урокам на сейчас (LearnSyncBatch.imported)
   return learnBatches(
     fromFile ? { ...base, xp: server.state.xp, activity: server.state.activity } : base,
     {
@@ -176,7 +177,7 @@ export function anonymousBatches(
     now,
     [],
     true,
-  )
+  ).map((batch) => ({ ...batch, imported: true as const }))
 }
 
 /**
@@ -193,7 +194,11 @@ export function splitBatch(batch: LearnSyncBatch): LearnSyncBatch[] | undefined 
     activity: activity as Parts['activity'],
     achievements,
   }
-  const batches = packBatches(parts, stats, learnBatchBytes - batchReserveBytes)
+  const packed = packBatches(parts, stats, learnBatchBytes - batchReserveBytes)
+  // Части пакета переноса остаются переносом
+  const batches = batch.imported
+    ? packed.map((part) => ({ ...part, imported: true as const }))
+    : packed
   return batches.length < 2 && batchRecords(batches) === batchRecords([batch]) ? undefined : batches
 }
 

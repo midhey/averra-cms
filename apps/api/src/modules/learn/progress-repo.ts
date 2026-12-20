@@ -387,15 +387,19 @@ async function writeProgress(
   batch: LearnSyncBatch,
   ids: Map<string, LessonTarget>,
   grants: Grant[],
+  at: Date,
 ) {
   const progress = new Map<
     string,
     { studentId: string; lessonId: string; score: number; completedAt: string }
   >()
   let skipped = 0
+  // Перенос (LearnSyncBatch.imported): даты старые, доступ сверяем на сейчас, а не на день урока
+  const now = at.getTime()
   for (const { course, lesson, score, completedAt } of batch.lessons ?? []) {
     const target = ids.get(lessonKey(course, lesson))
-    if (!target || !granted(target, grants, ...lessonWindow(completedAt))) {
+    const window = batch.imported ? ([now, now] as const) : lessonWindow(completedAt)
+    if (!target || !granted(target, grants, ...window)) {
       skipped += 1
       continue
     }
@@ -640,7 +644,7 @@ export function learnProgressRepo(
           id,
           [...ids.values()].filter(({ free }) => !free),
         )
-        skipped += await writeProgress(tx, id, changes, ids, grants)
+        skipped += await writeProgress(tx, id, changes, ids, grants, now)
         if (changes.vocab?.length) skipped += await writeVocab(tx, id, changes.vocab, vocabLimits)
         if (changes.stats || changes.courses?.length) {
           const keys = changes.courses?.map(({ course }) => course) ?? []

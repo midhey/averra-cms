@@ -16,6 +16,7 @@
 
   /* Текст */
   --color-text-strong: var(--color-text);
+
   // Приглушённый, читаемый и на приглушённой и «вдавленной» поверхности (learnThemeCss, 4,5:1)
   --color-text-muted: var(--learn-muted-ink, var(--color-muted));
   --color-text-placeholder: var(--color-muted);

@@ -45,7 +45,7 @@ export function Switch({
           className={styles.input}
           aria-describedby={describedBy || undefined}
           aria-invalid={error ? true : rest['aria-invalid']}
-          aria-busy={busy || undefined}
+          aria-busy={busy || rest['aria-busy'] || undefined}
           aria-disabled={busy || rest['aria-disabled'] || undefined}
           onClick={(event) => {
             // preventDefault у флажка возвращает его положение. onChange React шлёт из того же

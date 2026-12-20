@@ -173,7 +173,7 @@ test('регистрация по отдельному адресу, смена 
   const theme = await page.request.get('/api/learn/app/theme')
   expect(theme.ok()).toBe(true)
   const { account } = await theme.json()
-  await expect(page.getByRole('link', { name: 'политике', exact: true })).toHaveAttribute(
+  await expect(page.getByRole('link', { name: /^политике/ })).toHaveAttribute(
     'href',
     account.policyUrl,
   )

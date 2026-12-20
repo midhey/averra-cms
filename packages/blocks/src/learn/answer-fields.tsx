@@ -287,12 +287,13 @@ export function MatchFields({ exercise, language, checked, submit }: ExerciseFie
       <p className={styles.prompt}>{exercise.prompt}</p>
       <ul className={styles.rows}>
         {exercise.pairs.map(([left], row) => (
-          <li key={left}>
+          // Неверная пара отмечается на строке, а не на select: в кабинете виден не нативный select
+          // (он прозрачный под кнопкой SelectMenu), а кнопка — её и зачёркивает стиль
+          <li key={left} data-wrong-pair={ui && checked && answer[row] !== row ? '' : undefined}>
             <PlayerSelect
               className={styles.match}
               label={<span lang={language}>{left}</span>}
               value={answer[row]}
-              data-user-answer={ui && checked && answer[row] !== row ? '' : undefined}
               data-learn-control={ui ? '' : undefined}
               onChange={(event) => {
                 const value = Number(event.target.value)

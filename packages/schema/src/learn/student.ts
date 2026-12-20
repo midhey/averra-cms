@@ -151,6 +151,12 @@ export const learnBatchBytes = 512 * 1024
 
 export const LearnSyncBatch = z.strictObject({
   id: Uuid(),
+  /**
+   * Перенос готового прогресса (гостевой режим, файл EnglishBook или резервная копия): даты
+   * уроков в нём старые, поэтому доступ к закрытому уроку проверяется на сейчас, а не на день
+   * прохождения — иначе купивший курс и переехавший терял бы всё пройденное до покупки
+   */
+  imported: z.literal(true).optional(),
   lessons: z.array(LessonRef.extend(LearnLessonProgress.shape)).max(learnBatchSize).optional(),
   courses: z
     .array(LearnCourseDetails.extend({ course: LearnKey }))

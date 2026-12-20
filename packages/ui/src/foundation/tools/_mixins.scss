@@ -61,6 +61,7 @@
   } @else if meta.type-of($name) == number {
     @return $name;
   }
+
   @error "Unknown breakpoint `#{$name}`.";
 }
 

@@ -180,6 +180,7 @@
   min-height: 2.75rem;
   padding: calc(var(--space-2) - 2px) var(--space-4);
   border: 2px solid var(--color-accent);
+
   /* Форма — как у кнопок сайта (настройка шапки «Форма кнопки») */
   border-radius: var(--button-radius, var(--radius));
   color: inherit;

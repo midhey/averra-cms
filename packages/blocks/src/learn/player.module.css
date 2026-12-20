@@ -855,6 +855,7 @@ button.practiceNext {
   }
 
   &[data-result="incorrect"] [data-user-answer],
+  &[data-result="incorrect"] li[data-wrong-pair] :is(select, [data-part="trigger"]),
   .option[data-result="incorrect"] .optionText {
     text-decoration: line-through;
   }

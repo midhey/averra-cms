@@ -1027,6 +1027,37 @@ describe('Вход и данные ученика', () => {
     expect(exported?.attempts).toHaveLength(1)
   })
 
+  it('перенос прогресса засчитывает закрытый урок, если доступ есть сейчас', async () => {
+    await importLearnCourses(api.db, api.demoSiteId, [course])
+    const { id } = await login()
+    const repo = learnProgressRepo(api.db, 180)
+    const now = new Date('2026-03-10T12:00:00.000Z')
+    const [locked] = await api.db
+      .select({ id: learnLessons.id, courseId: learnLessons.courseId })
+      .from(learnLessons)
+      .where(eq(learnLessons.key, 'second'))
+    if (!locked) throw new Error('Нет урока second')
+    // Курс купили сегодня, а урок пройден в EnglishBook ещё в январе
+    await api.db.insert(learnAccess).values({
+      studentId: id,
+      courseId: locked.courseId,
+      grantedAt: new Date('2026-03-10T09:00:00.000Z'),
+    })
+    const lesson = { course: 'english', lesson: 'second', score: 1, completedAt: '2026-01-15' }
+    const batch = (imported: boolean) =>
+      LearnSyncBatch.parse({
+        id: crypto.randomUUID(),
+        lessons: [lesson],
+        ...(imported ? { imported: true } : {}),
+      })
+    // Обычный пакет с той же датой — выдачи на день урока не было
+    expect(await repo.sync(api.demoSiteId, id, batch(false), now)).toEqual({ skipped: 1 })
+    // Перенос — доступ сверяется на сейчас
+    expect(await repo.sync(api.demoSiteId, id, batch(true), now)).toEqual({ skipped: 0 })
+    const exported = await repo.export(api.demoSiteId, id, now)
+    expect(exported?.state.courses.english?.lessons.second?.completedAt).toBe('2026-01-15')
+  })
+
   it('ограничивает чтение снимка и выгрузку по ученику', async () => {
     const { cookie } = await login()
     for (let index = 0; index < learnStateLimit.max; index++)

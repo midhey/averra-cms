@@ -51,7 +51,10 @@ section {
 
 h1 {
   margin: 0;
-  font: var(--font-heading-weight) var(--text-2xl)/1.14 var(--font-heading);
+  font-family: var(--font-heading);
+  font-size: var(--text-2xl);
+  font-weight: var(--font-heading-weight);
+  line-height: 1.14;
 }
 
 p {

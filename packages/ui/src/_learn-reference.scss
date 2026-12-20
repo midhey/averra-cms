@@ -111,6 +111,12 @@ svg {
 }
 
 @include ui.breakpoint-down(medium) {
+  // На узком экране видна строка бургера: поля у неё space-2, а не 14 px строки шапки. Липкие
+  // панели ниже (разделы уровней) отсчитываются от её настоящей высоты
+  html {
+    --header-height: calc(var(--size-control) + 2 * var(--space-2) + 1px);
+  }
+
   .site-header .top {
     display: none;
   }

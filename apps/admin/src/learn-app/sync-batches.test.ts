@@ -91,4 +91,7 @@ it('гостевой прогресс прибавляет опыт к акка�
   // Опыт файла меньше, чем в аккаунте, — не прибавляется; по дням — только превышение
   expect(snapshot?.stats?.xp ?? 0).toBe(0)
   expect(snapshot?.stats?.activity).toEqual([['2026-12-11', 10]])
+  // Перенос помечен: сервер сверит доступ к закрытым урокам на сейчас, а не на день урока
+  expect(added?.imported).toBe(true)
+  expect(snapshot?.imported).toBe(true)
 })
