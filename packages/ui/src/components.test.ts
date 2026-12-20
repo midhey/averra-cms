@@ -361,6 +361,8 @@ describe('кабинет не меняет размер мастер-кнопк�
     expect(rule(learnApp('CatalogPage.module.scss'), '.tutor').padding).toBeUndefined()
     expect(rule(learnApp('lesson.module.scss'), '.words').padding).toBeUndefined()
     expect(learnApp('ProgressPage.module.scss')).not.toMatch(/background: var\(--sticker-1\)/u)
+    // Вкладки-карточки модулей — Tabs appearance="cards", без селекторов по [role] поверх мастера
+    expect(learnApp('learn.module.scss')).not.toMatch(/moduleTabs|\[role=("?)tab/u)
     // Бейджи кабинета — StatusPill: ни своих .chip/.freeChip, ни перекраски по номеру пункта
     expect(learnApp('learn.module.scss')).not.toMatch(/\.(chip|freeChip)\b/u)
     expect(learnApp('HomePage.module.scss')).not.toMatch(/\.badges[^{]*(nth-child|> span)/u)
@@ -373,6 +375,7 @@ describe('кабинет: заливка акцентом, горчица и с�
   // Кольцо фокуса зависит от подложки: на заливке акцентом цвет фокуса (= акцент) не виден
   it.each([
     ['Card.module.scss', '.inverse'],
+    ['Tabs.module.scss', '.cards > .tab[aria-selected=true]'],
     ['../learn-app/lesson.module.scss', 'section.outro'],
     ['../learn-app/placement.module.scss', 'section.recommendation'],
     ['../learn-app/learn.module.scss', '.resume'],

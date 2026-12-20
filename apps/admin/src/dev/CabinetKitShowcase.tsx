@@ -26,6 +26,7 @@ import { Stamp } from '../ui/Stamp'
 import { StatusPill } from '../ui/StatusPill'
 import { Sticker } from '../ui/Sticker'
 import { Switch } from '../ui/Switch'
+import { Tabs } from '../ui/Tabs'
 import { Tape, type TapePosition } from '../ui/Tape'
 import { TextLink, TextLinkButton } from '../ui/TextLink'
 import styles from './CabinetKitShowcase.module.scss'
@@ -36,6 +37,7 @@ export const cabinetKitSections = [
   { id: 'kit-links', label: 'Кабинет: ссылки', icon: 'pages' },
   { id: 'kit-states', label: 'Кабинет: прогресс и сообщения', icon: 'status' },
   { id: 'kit-chips', label: 'Кабинет: фильтры', icon: 'check' },
+  { id: 'kit-tabs', label: 'Кабинет: вкладки-карточки', icon: 'pages' },
   { id: 'kit-crumbs', label: 'Кабинет: крошки', icon: 'chevron-right' },
   { id: 'kit-disclosure', label: 'Кабинет: раскрывашки', icon: 'menu' },
   { id: 'kit-notebook', label: 'Кабинет: тетрадь', icon: 'palette' },
@@ -155,6 +157,7 @@ type SectionProps = { id: string; title: string; children: ReactNode }
 export function CabinetKitShowcase({ Section }: { Section: (props: SectionProps) => ReactNode }) {
   const [themeId, setThemeId] = useState<ThemeId>('notebook')
   const [filter, setFilter] = useState<'all' | 'due' | 'new' | 'learned'>('all')
+  const [moduleTab, setModuleTab] = useState<'a1' | 'a2' | 'b1'>('a1')
   return (
     <div className={styles.cabinet} data-demo-cabinet="" data-learn-theme="">
       <style>{learnThemeCss(themes[themeId].theme, '[data-demo-cabinet]')}</style>
@@ -393,6 +396,26 @@ export function CabinetKitShowcase({ Section }: { Section: (props: SectionProps)
           На телефоне (уже 640 px) — одна строка, лента листается пальцем, полосы прокрутки не
           видно.
         </p>
+      </Section>
+
+      <Section id="kit-tabs" title="Кабинет: вкладки-карточки">
+        <Tabs
+          label="Уровни"
+          appearance="cards"
+          items={[
+            { id: 'a1', label: 'A1', detail: '3 из 12' },
+            { id: 'a2', label: 'A2', detail: '0 из 10' },
+            { id: 'b1', label: 'B1 Intermediate', detail: '0 из 14' },
+          ]}
+          value={moduleTab}
+          onChange={setModuleTab}
+          panelFocusable={false}
+        >
+          <p className={styles.note}>
+            Tabs appearance="cards": покой, наведение — рамка цвета темы, выбранная — заливка и
+            подчёркивание, кольцо фокуса — внутри заливки (стрелками по вкладкам).
+          </p>
+        </Tabs>
       </Section>
 
       <Section id="kit-crumbs" title="Кабинет: крошки">

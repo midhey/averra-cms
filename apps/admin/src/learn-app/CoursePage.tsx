@@ -201,7 +201,7 @@ function CourseOverview({ course }: { course: CourseOutline }) {
           }))}
           value={selected.module.id}
           onChange={setSelection}
-          className={styles.moduleTabs}
+          appearance="cards"
           // В панели свои ссылки на уроки: лишняя остановка Tab на самой панели не нужна
           panelFocusable={false}
         >

@@ -137,6 +137,29 @@ describe('Tabs', () => {
     expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Сохранить' }))
   })
 
+  it('вид-карточки — проп мастера: полоса получает свой класс, вкладка — две строки', () => {
+    const items = [
+      { id: 'a1', label: 'A1', detail: '3 из 12' },
+      { id: 'a2', label: 'A2', detail: '0 из 10' },
+    ]
+    const { rerender } = render(
+      <Tabs label="Уровни" items={items} value="a1" onChange={() => {}}>
+        Панель
+      </Tabs>,
+    )
+    const line = screen.getByRole('tablist', { name: 'Уровни' }).className
+    rerender(
+      <Tabs label="Уровни" items={items} value="a1" onChange={() => {}} appearance="cards">
+        Панель
+      </Tabs>,
+    )
+    const list = screen.getByRole('tablist', { name: 'Уровни' })
+    expect(list.className).not.toBe(line)
+    expect(list.className.startsWith(line)).toBe(true)
+    const [tab] = within(list).getAllByRole('tab')
+    expect(Array.from(tab?.children ?? [], (part) => part.textContent)).toEqual(['A1', '3 из 12'])
+  })
+
   it('стрелки по кругу, Home и End — переходят и выбирают', async () => {
     const user = userEvent.setup()
     render(<Filter />)
