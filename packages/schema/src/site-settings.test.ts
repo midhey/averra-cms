@@ -12,6 +12,7 @@ import {
   Redirects,
   readSiteSettings,
   redirectLocation,
+  redirectsTo,
   redirectTableIssues,
   SITE_ROOT_FILES,
   SiteSettingsPatch,
@@ -388,6 +389,61 @@ describe('редиректы', () => {
         { from: '/b', to: 'https://example.ru/a' },
       ]).success,
     ).toBe(true)
+  })
+
+  it('находит редиректы, которые ведут на путь страницы: путём и ссылкой на свой сайт', () => {
+    const redirects = Redirects.parse([
+      { from: '/akciya', to: '/sale/?utm_source=mail' },
+      { from: '/old', to: 'https://example.ru/sale#top' },
+      { from: '/other', to: 'https://other.ru/sale' },
+      { from: '/similar', to: '/sale-2024' },
+      { from: '/cyr', to: '/скидки' },
+    ])
+    const sameSite = (href: string) =>
+      href.startsWith('https://example.ru/') ? href.slice('https://example.ru'.length) : undefined
+    expect(redirectsTo(redirects, '/sale', sameSite).map(({ from }) => from)).toEqual([
+      '/akciya',
+      '/old',
+    ])
+    // Без адреса сайта ссылка https считается внешней
+    expect(redirectsTo(redirects, '/sale').map(({ from }) => from)).toEqual(['/akciya'])
+    expect(redirectsTo(redirects, '/%D1%81%D0%BA%D0%B8%D0%B4%D0%BA%D0%B8')).toHaveLength(1)
+  })
+
+  it('регистр латиницы не важен, точное совпадение главнее; кириллица — как записана', () => {
+    const redirects = Redirects.parse([
+      { from: '/Old-Page', to: '/new' },
+      { from: '/promo', to: '/lower' },
+      { from: '/PROMO', to: '/upper' },
+      { from: '/Цены', to: '/prices' },
+    ])
+    expect(findRedirect(redirects, '/old-page')).toBe('/new')
+    expect(findRedirect(redirects, '/OLD-PAGE/')).toBe('/new')
+    expect(findRedirect(redirects, '/PROMO')).toBe('/upper')
+    expect(findRedirect(redirects, '/promo')).toBe('/lower')
+    // Ни одного точного — первая строка таблицы без учёта регистра
+    expect(findRedirect(redirects, '/Promo')).toBe('/lower')
+    expect(findRedirect(redirects, '/Цены')).toBe('/prices')
+    expect(findRedirect(redirects, '/цены')).toBeUndefined()
+  })
+
+  it('совпадение без учёта регистра не уводит в петлю', () => {
+    // /sale без регистра совпал бы с /Sale и вёл бы сам на себя
+    expect(findRedirect(Redirects.parse([{ from: '/Sale', to: '/sale' }]), '/sale')).toBeUndefined()
+    expect(findRedirect(Redirects.parse([{ from: '/Sale', to: '/sale' }]), '/Sale')).toBe('/sale')
+    const chain = Redirects.parse([
+      { from: '/a', to: '/B' },
+      { from: '/b', to: '/a' },
+    ])
+    // Точное /a → /B работает: дальше браузер придёт на /B, и там петля бы замкнулась — её нет
+    expect(findRedirect(chain, '/a')).toBe('/B')
+    expect(findRedirect(chain, '/B')).toBeUndefined()
+    // Цепочка без петли — как обычно
+    const ok = Redirects.parse([
+      { from: '/old', to: '/middle' },
+      { from: '/middle', to: '/new' },
+    ])
+    expect(findRedirect(ok, '/OLD')).toBe('/middle')
   })
 
   it('находит редирект по пути запроса в любом написании', () => {

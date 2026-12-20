@@ -103,6 +103,8 @@ const SavedDraft = z.object({
       })
       .optional()
       .catch(undefined),
+    // Страница-окно по умолчанию скрыта от поисковиков: совет SEO должен это знать
+    window: z.unknown().optional(),
   }),
 })
 
@@ -377,7 +379,7 @@ const rules = [
   'gallery — 1–24 фото { image, caption }, image необязателен (без него — пустая плашка до замены). reviews — 1–12 отзывов { quote, name, caption, photo }: только настоящие отзывы из брифа, иначе заглушки. clients — 2–24 клиента { name, logo }, name — название компании, оно же alt логотипа. team — 1–24 человека { name, role, photo }. contacts — телефон (phone), почта (email), адрес (address), часы (hours) строками, хотя бы одно из phone, email, address; карта — mapService (yandex или 2gis) и необязательные coordinates «широта, долгота», ссылку «Открыть на карте» блок строит сам, чужую карту не встраивает. markup: true добавляет разметку организации из настроек «SEO → Организация» — ставь, только если человек об этом просил.',
   `SEO страницы — необязательное поле seo рядом с blocks: { title, description, shareTitle, shareDescription, image, imageAlt, canonical, noindex }, все поля необязательны. Без title заголовок во вкладке и в поиске собирается по шаблону сайта из заголовка страницы; title пишется целиком, шаблон к нему не добавляется — лучше ${SEO_TITLE_RANGE.min}–${SEO_TITLE_RANGE.max} символов. description — 1–2 предложения о том, что на странице, ${SEO_DESCRIPTION_RANGE.min}–${SEO_DESCRIPTION_RANGE.max} символов (без него берётся описание сайта).`,
   'seo.shareTitle и seo.shareDescription — заголовок и описание для превью ссылки в мессенджерах и соцсетях (og:title, og:description), если они должны отличаться от поисковых: короче и живее; пусто — title и description. seo.imageAlt — что на картинке для соцсетей (og:image:alt), коротко, для незрячих.',
-  'seo.image — { mediaId } картинки для соцсетей из медиатеки, лучше 1200 × 630; без неё — картинка сайта, а если нет и её — карточка из заголовка страницы. seo.canonical — путь на этом сайте (/ceny/) или https://…, только если страница копирует другую; иначе не задавай. noindex: true скрывает страницу от поисковиков — только для служебных страниц («Спасибо», политика).',
+  'seo.image — { mediaId } картинки для соцсетей из медиатеки, лучше 1200 × 630; без неё — картинка сайта, а если нет и её — карточка из заголовка страницы. seo.canonical — путь на этом сайте (/ceny/) или https://…, только если страница копирует другую; иначе не задавай. noindex: true скрывает страницу от поисковиков — только для служебных страниц («Спасибо», политика). Страница-окно (content.window) скрыта от поисковиков и без noindex; noindex: false открывает её поиску.',
   `Адрес новой страницы — короткий, 2–4 слова, не длиннее ${SLUG_RECOMMENDED_MAX} символов. У картинок в блоках alt описывает, что на картинке, а не имя файла.`,
   'get_page и save_draft возвращают seoChecks — советы по SEO черновика (warning — стоит поправить, problem — важно). Публиковать они не мешают, но поправь их, если можешь.',
   'Страница с адресом 404 — служебная: её показывают на адресах, где страницы нет. Делай её из блоков, как обычную, с кнопкой на главную.',
@@ -730,7 +732,7 @@ export function cmsTools(client: Api | undefined) {
         ? await ownH1Of(siteId)
         : undefined
       const checks = pageSeoChecks(
-        { slug, title, blocks: draft.blocks, seo: draft.seo },
+        { slug, title, blocks: draft.blocks, seo: draft.seo, window: draft.window },
         siteSeo,
         ownH1 ? { ownH1 } : {},
       )

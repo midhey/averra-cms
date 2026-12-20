@@ -584,13 +584,55 @@ describe('свой блок на странице', () => {
     expect((await issuesOf(res))[0]?.path).toBe('content.blocks.1.props.must')
   })
 
-  it('снимок рендерера несёт только опубликованные определения', async () => {
+  it('снимок рендерера несёт только опубликованные определения блоков, стоящих на сайте', async () => {
+    const snapshotKeys = async () => {
+      const snapshot = await ok<{ customBlocks: Record<string, { template: string }> }>(
+        await app.request(`/api/sites/${demoSiteId}/snapshot`),
+      )
+      return Object.keys(snapshot.customBlocks).sort()
+    }
     await createAndPublish()
+    await createAndPublish({ key: 'card', title: 'Карточка' })
     await ok(await send('POST', '', { key: 'draft-only', title: 'Черновик' }), 201)
-    const snapshot = await ok<{ customBlocks: Record<string, { template: string }> }>(
-      await app.request(`/api/sites/${demoSiteId}/snapshot`),
+    // Опубликованы, но ни на одной опубликованной странице: снимок открыт без входа — их нет
+    await ok(await publishPage('index'))
+    expect(await snapshotKeys()).toEqual([])
+
+    // Только в скрытом блоке — тоже нет
+    const props = { title: 'Цены', plans: [{ name: 'Старт' }] }
+    await ok(await savePage('index', [{ ...block(props), hidden: true }]))
+    await ok(await publishPage('index'))
+    expect(await snapshotKeys()).toEqual([])
+
+    // Видимый блок опубликованной страницы — есть; черновик определения не попадает никогда
+    await ok(await savePage('index', [block(props)]))
+    await ok(await publishPage('index'))
+    expect(await snapshotKeys()).toEqual(['tariffs'])
+
+    // Страница-окно — тоже страница сайта: её свои блоки в снимке
+    await ok(
+      await app.request(`/api/sites/${demoSiteId}/pages/popup`, {
+        method: 'PUT',
+        headers: json(owner.headers),
+        body: JSON.stringify({
+          title: 'Окно',
+          content: {
+            window: {},
+            blocks: [{ ...block(props), id: 'card-1', type: 'custom:card' }],
+          },
+        }),
+      }),
     )
-    expect(Object.keys(snapshot.customBlocks)).toEqual(['tariffs'])
+    await ok(await publishPage('popup'))
+    expect(await snapshotKeys()).toEqual(['card', 'tariffs'])
+    expect(
+      (
+        await app.request(`/api/sites/${demoSiteId}/pages/popup`, {
+          method: 'DELETE',
+          headers: owner.headers,
+        })
+      ).status,
+    ).toBe(204)
   })
 
   it('блок на странице не удалить', async () => {

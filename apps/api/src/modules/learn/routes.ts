@@ -29,7 +29,7 @@ import { sitesRepo } from '../sites/repo'
 import type { LearnAudioRepo } from './audio-repo'
 import { learnAudioFileResponse } from './audio-routes'
 import { learnAuthoringRepo } from './authoring-repo'
-import { learnAuthoringRoutes } from './authoring-routes'
+import { type LearnLandingRebuild, learnAuthoringRoutes } from './authoring-routes'
 import { learnSiteBrand, publicLearnTheme } from './cabinet-theme'
 import { courseUsesCover } from './course-cover'
 import { learnLanding } from './landing'
@@ -216,7 +216,7 @@ export function learnAppRoutes(
   )
 }
 
-export function learnAdminRoutes(db: Db, appUrl?: string) {
+export function learnAdminRoutes(db: Db, appUrl?: string, rebuild: LearnLandingRebuild = {}) {
   const learn = learnRepo(db)
   const sites = sitesRepo(db)
   const history = requireSite(db, 'learn.history')
@@ -353,5 +353,5 @@ export function learnAdminRoutes(db: Db, appUrl?: string) {
       },
     )
     .route('/courses', learnReferenceAdminRoutes(db, appUrl))
-    .route('/courses', learnAuthoringRoutes(db))
+    .route('/courses', learnAuthoringRoutes(db, rebuild))
 }

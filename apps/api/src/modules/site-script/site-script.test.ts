@@ -196,6 +196,14 @@ describe('скрипт своего блока', () => {
       await blocks('/tabs', 'PUT', block('console.log(1)')),
     )
     await ok(await blocks('/tabs/publish', 'POST', { draft: first.draft }))
+    // В снимок идут определения только тех своих блоков, что стоят на опубликованной странице
+    await ok(
+      await request('PUT', '/pages/index', {
+        title: 'Главная',
+        content: { blocks: [{ id: 'tabs-1', type: 'custom:tabs', props: { title: 'Вкладки' } }] },
+      }),
+    )
+    await ok(await request('POST', '/pages/index/publish'))
     expect((await snapshot()).customBlocks.tabs?.script).toBe('console.log(1)')
     const [revision] = await db.select().from(customBlockRevisions)
     expect(revision?.definition).toMatchObject({ script: 'console.log(1)' })
@@ -205,6 +213,9 @@ describe('скрипт своего блока', () => {
     )
     expect(edited.unpublished).toBe(true)
     expect((await snapshot()).customBlocks.tabs?.script).toBe('console.log(1)')
+    // Главная — снова без блока: определения стираются перед каждым тестом
+    await ok(await request('PUT', '/pages/index', { title: 'Главная', content: { blocks: [] } }))
+    await ok(await request('POST', '/pages/index/publish'))
   })
 
   it('ошибка разбора скрипта не даёт опубликовать блок', async () => {

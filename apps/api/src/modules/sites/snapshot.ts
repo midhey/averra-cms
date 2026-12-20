@@ -22,6 +22,7 @@ import { effectiveSiteUrl } from '../settings/repo'
 import { publishedSiteScript } from '../site-script/repo'
 import { publishedTheme } from '../theme/read'
 import { sitesRepo } from './repo'
+import { usedCustomBlockKeys } from './used-custom-blocks'
 
 /**
  * Всё, что нужно рендереру для сборки сайта: тема, настройки SEO, адрес сайта и опубликованные
@@ -31,8 +32,9 @@ import { sitesRepo } from './repo'
  * главной, поэтому до публикации главной в снимке её нет. Шапка — опубликованная (null — её не
  * публиковали, на сайте шапки нет); телефон и адрес в неё рендерер берёт из той же организации.
  * Подвал — опубликованный (null — на сайте прежняя полоса с документами); реквизиты, контакты и
- * соцсети в него — тоже из организации. Свои блоки — опубликованные определения (шаблон, CSS и
- * скрипт и так на сайте в собранном виде). Скрипт сайта — опубликованный: код и домены для CSP
+ * соцсети в него — тоже из организации. Свои блоки — опубликованные определения только тех блоков,
+ * что стоят на сайте: в видимых блоках страниц и окон, своим видом шапки или подвала (их шаблон, CSS
+ * и скрипт и так на сайте в собранном виде). Скрипт сайта — опубликованный: код и домены для CSP
  * (их видно в заголовке ответа сайта).
  * siteUrl — адрес установки (SITE_URL),
  * если своего в настройках нет. undefined — сайта нет
@@ -72,9 +74,13 @@ export async function siteSnapshot(
   // рендереру нужны их варианты, а остальная медиатека снаружи не видна
   const header = publishedHeader(found)
   const footer = publishedFooter(found)
-  // Свои блоки — опубликованные определения: их шаблон и CSS рендерер собирает в страницы. Картинки
-  // из их CSS (url(media:…)) — в справочник, как картинки блоков
-  const customBlocks = await customBlocksRepo(db).published(siteId)
+  // Свои блоки — опубликованные определения тех, что стоят на сайте: их шаблон и CSS рендерер
+  // собирает в страницы, а неиспользуемые наружу не отдаются. Картинки из их CSS (url(media:…)) —
+  // в справочник, как картинки блоков
+  const used = usedCustomBlockKeys({ pages, header, footer })
+  const customBlocks = (await customBlocksRepo(db).published(siteId)).filter((block) =>
+    used.has(block.key),
+  )
   const theme = publishedTheme(found)
   const mediaIds = [
     // Фон-картинка страницы из темы

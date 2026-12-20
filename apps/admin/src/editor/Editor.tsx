@@ -245,11 +245,17 @@ export function Editor({ site, page, customBlocks = NO_CUSTOM_BLOCKS }: EditorPr
   const seoChecks = useMemo(
     () =>
       pageSeoChecks(
-        { slug: page.slug, title: title.trim(), blocks, seo: normalizedSeo(seo) },
+        {
+          slug: page.slug,
+          title: title.trim(),
+          blocks,
+          seo: normalizedSeo(seo),
+          window: chrome.window,
+        },
         site.seo,
         { ownH1 },
       ),
-    [page.slug, title, blocks, seo, site.seo, ownH1],
+    [page.slug, title, blocks, seo, site.seo, ownH1, chrome.window],
   )
   const advice = seoAdvice(seoChecks)
   // Предпросмотр — в опубликованной теме: на сайт страница выйдет в ней. Черновик темы виден на

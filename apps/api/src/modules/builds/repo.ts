@@ -17,6 +17,7 @@ const buildColumns = {
   release: siteBuilds.release,
   error: siteBuilds.error,
   peakRssBytes: siteBuilds.peakRssBytes,
+  warnings: siteBuilds.warnings,
   requestedAt: siteBuilds.requestedAt,
   startedAt: siteBuilds.startedAt,
   finishedAt: siteBuilds.finishedAt,
@@ -59,13 +60,19 @@ export function buildsRepo(db: Db) {
       return row?.id
     },
 
-    async succeed(id: string, result: { release: string; peakRssBytes?: number }, now: Date) {
+    async succeed(
+      id: string,
+      result: { release: string; peakRssBytes?: number; warnings?: string[] },
+      now: Date,
+    ) {
       await db
         .update(siteBuilds)
         .set({
           status: 'succeeded',
           release: result.release,
           peakRssBytes: result.peakRssBytes ?? null,
+          // Пустой список не храним: null — «всё выведено», так и у сборок до этой колонки
+          warnings: result.warnings?.length ? result.warnings : null,
           finishedAt: now,
         })
         .where(eq(siteBuilds.id, id))

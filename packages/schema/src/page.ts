@@ -191,6 +191,20 @@ export const NOT_FOUND_PAGE_SLUG = '404'
  */
 export const RESERVED_PAGE_SLUGS = ['api', '500'] as const
 
+/**
+ * Скрыта ли страница от поисковиков своим флажком: noindex у страницы или страница-окно без явного
+ * «индексировать» (noindex: false). Окно с формой заявки в выдаче — мусор, а поставить флажок
+ * легко забыть, поэтому окно вне индекса и карты сайта по умолчанию; редкое исключение — снятый
+ * флажок, он хранится как noindex: false. Скрытый сайт, 404 и служебные адреса — в isIndexable
+ * рендерера
+ */
+export const pageNoindex = (content: {
+  seo?: { noindex?: boolean | undefined } | undefined
+  window?: unknown
+}) =>
+  content.seo?.noindex === true ||
+  (content.window !== undefined && content.window !== null && content.seo?.noindex !== false)
+
 /** Страница со служебным адресом из старой базы: её нет в карте сайта, у неё noindex */
 export const isServicePageSlug = (slug: string) =>
   (RESERVED_PAGE_SLUGS as readonly string[]).includes(slug)

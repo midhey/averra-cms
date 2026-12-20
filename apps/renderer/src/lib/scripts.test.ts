@@ -47,6 +47,8 @@ describe('скрипты страницы', () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
     expect(siteScriptFileOf({ script: 'const = 1' })).toBeUndefined()
     expect(warn).toHaveBeenCalledWith(expect.stringContaining('Скрипт сайта не выведен'))
+    // С общим началом: по нему API вынимает строку из вывода сборщика в журнал сборки
+    expect(String(warn.mock.calls[0]?.[0])).toMatch(/^\[averra\] не выведено: /)
     warn.mockRestore()
   })
 

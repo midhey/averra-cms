@@ -1,4 +1,10 @@
-import { type LearnLanding, type LearnMenuLinks, learnReferencePath } from '@averra/schema'
+import {
+  type LearnLanding,
+  type LearnMenuLinks,
+  landingCourseSlugs,
+  learnReferencePath,
+  visibleBlocks,
+} from '@averra/schema'
 import type { Db } from '../../db/client'
 import { sitesRepo } from '../sites/repo'
 import { learnRepo } from './repo'
@@ -32,4 +38,16 @@ export async function learnLanding(
   if (slugs?.length === 0) return null
   const url = await learnAppForSite(db, siteId, appUrl)
   return url ? { appUrl: url, courses: await learnRepo(db).publishedOutlines(siteId, slugs) } : null
+}
+
+/**
+ * Стоит ли курс в видимом блоке лендинга («Программа курса», «Тест уровня») опубликованной
+ * страницы. Такие блоки запекают оглавление курса в статику, поэтому публикация курса пересобирает
+ * сайт — но только когда курс на сайте виден: иначе сборка была бы впустую
+ */
+export async function courseOnPublishedPage(db: Db, siteId: string, slug: string) {
+  const pages = await sitesRepo(db).publishedPages(siteId)
+  return landingCourseSlugs(pages.flatMap((page) => visibleBlocks(page.content.blocks))).includes(
+    slug,
+  )
 }

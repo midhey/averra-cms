@@ -57,6 +57,39 @@ it('упавшая сборка — причина и память, а на са
   expect(section.textContent).toContain('сборка заняла 360\u00a0МБ памяти')
 })
 
+it('удачная сборка с невыведенным блоком — список причин, а не молчание', async () => {
+  vi.stubGlobal('fetch', async (input: string | URL) =>
+    new URL(input, window.location.origin).pathname === `/api/sites/${siteId}/build`
+      ? Response.json({
+          enabled: true,
+          live: { ...liveBuild, warnings: ['Страница index, свой блок #b1 не выведен: нет поля'] },
+          latest: {
+            ...liveBuild,
+            warnings: ['Страница index, свой блок #b1 не выведен: нет поля'],
+          },
+        })
+      : Response.json({}, { status: 404 }),
+  )
+  await renderWithRouter(<BuildSection siteId={siteId} canBuild />, '/settings')
+  const section = screen.getByRole('region', { name: 'Сайт на сервере' })
+  expect(await within(section).findByText('Не вышло на сайт: 1')).toBeTruthy()
+  expect(within(section).getByRole('listitem').textContent).toBe(
+    'Страница index, свой блок #b1 не выведен: нет поля',
+  )
+})
+
+it('удачная сборка без предупреждений — без плашки', async () => {
+  vi.stubGlobal('fetch', async (input: string | URL) =>
+    new URL(input, window.location.origin).pathname === `/api/sites/${siteId}/build`
+      ? Response.json({ enabled: true, live: liveBuild, latest: { ...liveBuild, warnings: [] } })
+      : Response.json({}, { status: 404 }),
+  )
+  await renderWithRouter(<BuildSection siteId={siteId} canBuild />, '/settings')
+  const section = screen.getByRole('region', { name: 'Сайт на сервере' })
+  expect(await within(section).findByText(/версия, собранная/)).toBeTruthy()
+  expect(within(section).queryByText(/Не вышло на сайт/)).toBeNull()
+})
+
 it('первая сборка сайта упала — не обещает «прежнюю версию», которой нет', async () => {
   const { section, alert } = await renderBuild({
     enabled: true,

@@ -5,8 +5,11 @@ import { buildsRepo } from '../modules/builds/repo'
 // Очередь сборок сайтов на сервере. Без Node API: её тип видят маршруты, а сама
 // сборка (процесс Astro, папки релизов) приходит снаружи функцией build из index.ts
 
-/** Итог удачной сборки: какая папка релиза стала текущей и сколько памяти заняла сборка */
-export type BuildResult = { release: string; peakRssBytes?: number }
+/**
+ * Итог удачной сборки: какая папка релиза стала текущей, сколько памяти заняла сборка и что
+ * рендерер не вывел (свой блок, шапка, подвал, скрипт) — сборка удачна, а этого на сайте нет
+ */
+export type BuildResult = { release: string; peakRssBytes?: number; warnings?: string[] }
 
 /**
  * Собирает опубликованный сайт и делает новую версию текущей. Ошибка — сайт не тронут.
@@ -28,7 +31,18 @@ export class BuildFailure extends Error {
 /** Что видят маршруты: попросить пересобрать сайт. Ответа не ждут — сборка идёт в очереди */
 export type SitePublisher = {
   request(siteId: string): Promise<void>
+  /**
+   * Пересобрать чуть позже (SOON_DELAY_MS): для правок, которые идут пачкой (публикация уроков
+   * курса одного за другим), — одна сборка на пачку. Нет — маршрут просит request сразу
+   */
+  requestSoon?(siteId: string): void
 }
+
+/**
+ * Через сколько, мс, собрать сайт после requestSoon: в пределах 30–60 с, за которые владелец
+ * успевает опубликовать несколько уроков, — одна сборка вместо нескольких на слабом VPS
+ */
+export const SOON_DELAY_MS = 45_000
 
 export type PublishQueueDeps = {
   db: Db
@@ -40,6 +54,8 @@ export type PublishQueueDeps = {
    * процесса API (импорт шаблона). Не задано — не смотреть (тесты)
    */
   pollMs?: number
+  /** Задержка requestSoon, мс. По умолчанию SOON_DELAY_MS */
+  soonMs?: number
 }
 
 /**
@@ -57,6 +73,7 @@ export function createPublishQueue({
   log,
   now = () => new Date(),
   pollMs,
+  soonMs = SOON_DELAY_MS,
 }: PublishQueueDeps) {
   const repo = buildsRepo(db)
   // Сайты, которые ждут сборки, по порядку и без повторов
@@ -72,6 +89,9 @@ export function createPublishQueue({
   const aborter = new AbortController()
   let poller: ReturnType<typeof setInterval> | undefined
   let polling = false
+  // Отложенные сборки (requestSoon): сайт → таймер. Живут в памяти, поэтому stop() не теряет их, а
+  // заводит ждущими в журнале — их соберёт следующий старт
+  const soon = new Map<string, ReturnType<typeof setTimeout>>()
 
   function kick() {
     if (loop || stopped || waiting.length === 0) return
@@ -118,6 +138,11 @@ export function createPublishQueue({
             ? `, пик памяти ${Math.round(result.peakRssBytes / 2 ** 20)} МБ`
             : ''),
       )
+      // Не выведенное — и в журнал API: по нему разбирают сборку на сервере без админки
+      const warnings = result.warnings ?? []
+      if (warnings.length > 0) {
+        log(`Сайт ${siteId}: не выведено при сборке — ${warnings.length}:\n${warnings.join('\n')}`)
+      }
     } catch (error) {
       if (stopped) {
         log(`Сборка сайта ${siteId} прервана остановкой API: соберётся заново при старте`)
@@ -141,6 +166,26 @@ export function createPublishQueue({
     // recover при следующем старте, иначе сайт остался бы на старой версии до новой публикации
     await repo.request(siteId, now())
     if (!stopped) enqueue(siteId)
+  }
+
+  /**
+   * Собрать сайт через soonMs. Сайт уже ждёт отложенной сборки — второй таймер не заводится: та
+   * сборка прочитает опубликованное в своём начале и возьмёт и эту правку. Правка после того, как
+   * таймер сработал, заведёт новый — с ним и следующую сборку
+   */
+  function requestSoon(siteId: string) {
+    if (stopped || soon.has(siteId)) return
+    soon.set(
+      siteId,
+      setTimeout(() => {
+        soon.delete(siteId)
+        request(siteId).catch((error: unknown) =>
+          log(
+            `Сайт ${siteId}: не удалось поставить сборку в очередь — ${String(errorForLog(error))}`,
+          ),
+        )
+      }, soonMs),
+    )
   }
 
   /**
@@ -185,6 +230,7 @@ export function createPublishQueue({
 
   return {
     request,
+    requestSoon,
 
     /** Дождаться, пока очередь опустеет (тесты; остановка API — через stop) */
     async idle() {
@@ -199,6 +245,19 @@ export function createPublishQueue({
       stopped = true
       clearInterval(poller)
       aborter.abort()
+      // Отложенные сборки — в журнал ждущими: таймер умрёт с процессом, а правка уже на сайте
+      // не попала бы до следующей публикации
+      for (const [siteId, timer] of soon) {
+        clearTimeout(timer)
+        try {
+          await repo.request(siteId, now())
+        } catch (error) {
+          log(
+            `Сайт ${siteId}: не удалось записать отложенную сборку — ${String(errorForLog(error))}`,
+          )
+        }
+      }
+      soon.clear()
       while (loop) await loop
     },
 
