@@ -164,8 +164,10 @@ export function LearnLayout() {
         {/* Области статуса стоят на странице всегда, пустыми: часть дикторов не читает живую
             область, которая появилась в документе сразу вместе с текстом. Внутри — обычная
             плашка без своей роли */}
-        <div role="status">{volatile && <InlineAlert tone="info">{volatileNote}</InlineAlert>}</div>
-        <div role="status">
+        <div role="status" className={styles.liveSlot}>
+          {volatile && <InlineAlert tone="info">{volatileNote}</InlineAlert>}
+        </div>
+        <div role="status" className={styles.liveSlot}>
           {studentId && pending > 0 && (
             <InlineAlert tone={unavailable ? 'warning' : 'info'}>
               {serverError
@@ -176,7 +178,7 @@ export function LearnLayout() {
             </InlineAlert>
           )}
         </div>
-        <div role="status">
+        <div role="status" className={styles.liveSlot}>
           {studentId && unsaved > 0 && (
             <InlineAlert
               tone="warning"
