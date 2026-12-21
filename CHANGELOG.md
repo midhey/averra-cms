@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.19.0](https://github.com/midhey/averra-cms/compare/v0.18.0...v0.19.0) (2026-12-21)
+
+
+### Features
+
+* **learn:** course program page in the cabinet notebook style ([4ccd2b7](https://github.com/midhey/averra-cms/commit/4ccd2b79f481a86c684556d90804aa5566d83103))
+* **learn:** course program page in the cabinet notebook style ([755a3a8](https://github.com/midhey/averra-cms/commit/755a3a8f6e59cf25bbc6b7788ab6719005b8a8d4))
+
+
+### Bug Fixes
+
+* **learn:** stop empty status regions from pushing cabinet pages down ([ae4ae40](https://github.com/midhey/averra-cms/commit/ae4ae40db569d387f8551f7631783a7202108813))
+* **learn:** stop empty status regions from pushing cabinet pages down ([1e50cde](https://github.com/midhey/averra-cms/commit/1e50cde1b97bd9844654e24a07b78e78d579053f))
+
 ## [0.18.0](https://github.com/midhey/averra-cms/compare/v0.17.0...v0.18.0) (2026-12-20)
 
 
