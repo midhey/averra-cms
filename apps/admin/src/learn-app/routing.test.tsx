@@ -204,7 +204,7 @@ it('показывает прогресс и доступы, переключа�
       .getAttribute('aria-current'),
   ).toBe('location')
   expect(await screen.findByRole('link', { name: /^Знакомство.*Пройден.*100%/ })).toBeTruthy()
-  expect(screen.getByRole('link', { name: /^Практика.*Следующий/ })).toBeTruthy()
+  expect(screen.getByRole('link', { name: /^Практика.*дальше/ })).toBeTruthy()
   expect(screen.getByRole('link', { name: /^Повторение.*Не начат/ })).toBeTruthy()
   const closed = within(screen.getByRole('article', { name: 'Разговоры' }))
   expect(closed.getByText('Диалог')).toBeTruthy()

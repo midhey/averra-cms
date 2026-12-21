@@ -94,7 +94,12 @@ export function LearnLayout() {
     select: ({ search }) => search.review === true,
   })
   const inReview = inVocab && review
-  const fullWidth = inHome || inVocab || match({ to: '/courses' }) || match({ to: '/progress' })
+  const fullWidth =
+    inHome ||
+    inVocab ||
+    match({ to: '/courses' }) ||
+    match({ to: '/courses/$slug' }) ||
+    match({ to: '/progress' })
   const course = match({ to: '/courses/$slug', fuzzy: true })
   const inLesson = Boolean(match({ to: '/courses/$slug/lessons/$id' }))
   const inAuth = Boolean(match({ to: '/login' }) || match({ to: '/register' }))

@@ -20,7 +20,8 @@ async function scssFiles() {
 }
 
 describe('стили на Sass', () => {
-  it('каждый .scss пакета и админки компилируется', async () => {
+  // Компилирует все стили пакета и админки подряд: на раннере CI это дольше 5 с по умолчанию
+  it('каждый .scss пакета и админки компилируется', { timeout: 30_000 }, async () => {
     const failures: string[] = []
     for (const file of await scssFiles()) {
       try {

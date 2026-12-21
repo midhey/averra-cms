@@ -138,10 +138,11 @@ for (const program of programs) {
         await expect(
           tabs.getByRole('tab', { name: program.firstTab, selected: true }),
         ).toBeVisible()
-        const sizes = await tabs
+        // Закладки в один ряд: выбранная чуть выше остальных (приподнята), но не на новой строке
+        const bottoms = await tabs
           .getByRole('tab')
-          .evaluateAll((elements) => elements.map((tab) => tab.getBoundingClientRect().top))
-        expect(new Set(sizes).size).toBe(1)
+          .evaluateAll((elements) => elements.map((tab) => tab.getBoundingClientRect().bottom))
+        expect(Math.max(...bottoms) - Math.min(...bottoms)).toBeLessThan(4)
         expect(await tabs.evaluate((el) => el.scrollWidth)).toBeLessThanOrEqual(
           (await tabs.evaluate((el) => el.clientWidth)) + 1,
         )
@@ -206,9 +207,7 @@ for (const program of programs) {
         await capture(page, info, `${program.slug}-my-courses`, width)
 
         await page.goto(courseUrl)
-        await page
-          .getByRole('link', { name: new RegExp(`^${program.openLesson}.*Следующий`) })
-          .click()
+        await page.getByRole('link', { name: new RegExp(`^${program.openLesson}.*дальше`) }).click()
         const toc = page.getByRole('navigation', { name: 'Части урока' })
         const summary = page.locator('summary').filter({ hasText: 'В уроке ·' })
         await expect(page.getByText(`шаг 1 из ${program.parts}`, { exact: true })).toBeVisible()

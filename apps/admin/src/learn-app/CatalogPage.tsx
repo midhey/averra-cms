@@ -20,6 +20,7 @@ import { LearnRequestError, learnQueries } from './api'
 import { CabinetHeading } from './CabinetHeading'
 import styles from './CatalogPage.module.scss'
 import { CourseCover } from './CourseCover'
+import { CourseTag, type CourseTone } from './CourseTag'
 import cabinet from './cabinet.module.scss'
 import { type CabinetCourse, courseSegments, useCabinetCourses } from './cabinet-courses'
 import { dayKey, displayDate } from './dates'
@@ -43,7 +44,6 @@ import { LoadFailure, usePageTitle } from './View'
 const PAGE_SIZE = 12
 const ALL = ''
 const courseForms = ['курс', 'курса', 'курсов'] as const
-type CourseTone = 'new' | 'started' | 'done' | 'free' | 'paid'
 const courseStates = {
   started: { label: 'Идёт', tone: 'info' },
   completed: { label: 'Пройден', tone: 'success' },
@@ -511,9 +511,9 @@ function CourseCard({
       />
       <div className={styles.courseBody}>
         {outline && (
-          <span className={styles.status} data-tone={status.tone}>
+          <CourseTag tone={status.tone} className={styles.status}>
             {status.label}
-          </span>
+          </CourseTag>
         )}
         <h3 id={titleId}>{course.title}</h3>
         {course.description && <p className={styles.description}>{course.description}</p>}

@@ -3,6 +3,7 @@ import { cx } from '../ui/cx'
 import { Skeleton, SkeletonBar } from '../ui/Skeleton'
 import { CabinetHeading } from './CabinetHeading'
 import catalog from './CatalogPage.module.scss'
+import course from './CourseHeading.module.scss'
 import cabinet from './cabinet.module.scss'
 import styles from './learn.module.scss'
 import placement from './placement.module.scss'
@@ -65,35 +66,33 @@ const pendingLabels = {
 export function LearnSkeleton({ view }: { view: LearnPendingView }) {
   if (view === 'course')
     return (
-      <Skeleton className={styles.stack} label={pendingLabels.course}>
-        <div className={styles.crumb}>
+      <Skeleton label={pendingLabels.course}>
+        <CabinetHeading
+          className={course.heading}
+          aside={
+            <div className={course.sheet} aria-hidden="true">
+              <SkeletonBar shape="control" />
+              <SkeletonBar shape="control" />
+              <SkeletonBar shape="control" />
+            </div>
+          }
+        >
+          <SkeletonBar width="short" />
+          <SkeletonBar shape="heading" width="medium" />
+          <SkeletonBar width="medium" />
           <SkeletonBar shape="control" width="short" />
-        </div>
-        <div className={styles.resume} aria-hidden="true">
-          <div className={styles.resumeMain}>
-            <SkeletonBar width="short" />
-            <SkeletonBar shape="heading" width="medium" />
-            <SkeletonBar width="medium" />
+        </CabinetHeading>
+        <div className={cx(cabinet.sections, styles.stack)} aria-hidden="true">
+          <div className={styles.levelCard}>
             <SkeletonBar shape="control" width="short" />
+            <div className={styles.levelInfo}>
+              <SkeletonBar shape="heading" width="medium" />
+              <SkeletonBar width="medium" />
+              <SkeletonBar width="medium" />
+            </div>
           </div>
-          <div className={styles.resumeLessons}>
-            <SkeletonBar shape="control" />
-            <SkeletonBar shape="control" />
-          </div>
+          <PendingUnits />
         </div>
-        <div className={styles.row}>
-          <SkeletonBar shape="control" width="short" />
-          <SkeletonBar shape="control" width="short" />
-        </div>
-        <div className={styles.levelCard}>
-          <SkeletonBar shape="control" width="short" />
-          <div className={styles.levelInfo}>
-            <SkeletonBar shape="heading" width="medium" />
-            <SkeletonBar width="medium" />
-            <SkeletonBar width="medium" />
-          </div>
-        </div>
-        <PendingUnits />
       </Skeleton>
     )
   if (view === 'lesson')

@@ -1,3 +1,4 @@
+import { LearnLevel, learnReferenceCoursePath, pluralRu } from '@averra/schema'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Outlet, useLocation, useMatchRoute } from '@tanstack/react-router'
 import {
@@ -9,14 +10,20 @@ import {
   useRef,
   useState,
 } from 'react'
-import { Breadcrumbs } from '../ui/Breadcrumbs'
 import { buttonClassName } from '../ui/Button'
+import { Card } from '../ui/Card'
 import { EmptyState } from '../ui/EmptyState'
+import { HandNote } from '../ui/HandNote'
 import { Icon } from '../ui/Icon'
-import { StatusPill } from '../ui/StatusPill'
+import { levelAt } from '../ui/notebook'
+import { Sticker } from '../ui/Sticker'
 import { Tabs } from '../ui/Tabs'
+import { Tape } from '../ui/Tape'
 import { TextLink, textLinkClassName } from '../ui/TextLink'
 import { type CourseOutline, type CourseProducts, LearnVersionError, learnQueries } from './api'
+import { CourseHeading } from './CourseHeading'
+import { CourseTag } from './CourseTag'
+import cabinet from './cabinet.module.scss'
 import { LearnSkeleton } from './LearnSkeleton'
 import { LessonFrame } from './LessonFrame'
 import styles from './learn.module.scss'
@@ -31,7 +38,6 @@ import {
   lessonsProgress,
   passScore,
 } from './progress'
-import { ResumeCard } from './ResumeCard'
 import type { LearnRouter } from './router'
 import type { CourseProgress } from './state-schema'
 import { useStudent } from './student-store'
@@ -72,6 +78,10 @@ export function CourseOutlet({ slug }: { slug: string }) {
       <LessonFrame slug={slug} title="Урок">
         {failure}
       </LessonFrame>
+    ) : match({ to: '/courses/$slug' }) ? (
+      // Программа курса — полноширинная страница кабинета: без контейнера ошибка тянулась бы
+      // во всю ширину окна
+      <div className={cabinet.sections}>{failure}</div>
     ) : (
       failure
     )
@@ -141,6 +151,8 @@ function CourseOverview({ course }: { course: CourseOutline }) {
     tabs.find(({ lessons }) => lessons.some(lessonIsOpen)) ??
     tabs[0]
   const selectedId = selected?.module.id
+  // Закладка «вы здесь» — уровень следующего урока, если ученик уже начинал курс
+  const here = lastStudiedAt ? next?.unit.moduleId : undefined
   useLayoutEffect(() => {
     // Роутер может обработать якорь до загрузки программы, когда вкладки ещё нет в DOM.
     if (hash && selectedId === hash) modulePanel.current?.scrollIntoView({ block: 'start' })
@@ -159,109 +171,108 @@ function CourseOverview({ course }: { course: CourseOutline }) {
 
   return (
     <>
-      <Breadcrumbs
-        items={[
-          { label: 'Курсы', link: (props) => <LearnLink to="/courses" {...props} /> },
-          { label: course.title },
-        ]}
-      />
-      <ResumeCard
+      <CourseHeading
         course={course}
         next={next}
         progress={progress}
         started={Boolean(lastStudiedAt)}
-        overview
+        reference={course.hasReference ? learnReferenceCoursePath(course.slug) : undefined}
       />
-      {course.hasReference && (
-        <div className={styles.row}>
-          <TextLink variant="action" size="caption" href={learnReferenceCoursePath(course.slug)}>
-            Справочник курса
-          </TextLink>
-        </div>
-      )}
-      {units.length === 0 && (
-        <div role="status">
-          <EmptyState icon="book" title="Уроки пока не опубликованы" />
-        </div>
-      )}
-      {productsError instanceof LearnVersionError && <CabinetUpdate />}
-      {selected && (
-        <Tabs
-          label={
-            course.modules.every(isLevel)
-              ? 'Уровни'
-              : course.modules.some(isLevel)
-                ? 'Уровни и модули'
-                : 'Модули'
-          }
-          items={tabs.map(({ module, progress }) => ({
-            id: module.id,
-            label: isLevel(module) ? (module.level ?? module.title) : module.title,
-            detail: `${progress.done} из ${progress.total}`,
-          }))}
-          value={selected.module.id}
-          onChange={setSelection}
-          appearance="cards"
-          // В панели свои ссылки на уроки: лишняя остановка Tab на самой панели не нужна
-          panelFocusable={false}
-        >
-          <div className={styles.stack} id={selected.module.id} ref={modulePanel}>
-            <ModuleHeading
-              module={selected.module}
-              slug={course.slug}
-              certificate={Boolean(progress.certificates[selected.module.id])}
-              recommended={selected.module.id === recommended?.id}
-              progress={selected.progress}
-              free={selected.lessons.some(({ access }) => access === 'free')}
-            />
-            {selected.units.length === 0 ? (
-              <EmptyState
-                icon="book"
-                title="Уроки в этом модуле пока не опубликованы"
-                headingLevel={3}
+      <div className={cabinet.sections}>
+        {units.length === 0 && (
+          <div role="status">
+            <EmptyState icon="book" title="Уроки пока не опубликованы" />
+          </div>
+        )}
+        {productsError instanceof LearnVersionError && <CabinetUpdate />}
+        {selected && (
+          <Tabs
+            label={
+              course.modules.every(isLevel)
+                ? 'Уровни'
+                : course.modules.some(isLevel)
+                  ? 'Уровни и модули'
+                  : 'Модули'
+            }
+            items={tabs.map(({ module, progress }, index) => ({
+              id: module.id,
+              label: isLevel(module) ? (module.level ?? module.title) : module.title,
+              detail: `${progress.done} из ${progress.total}`,
+              level: levelAt(isLevel(module) ? LearnLevel.options.indexOf(module.level) : index),
+              note: here === module.id ? 'вы здесь' : undefined,
+            }))}
+            value={selected.module.id}
+            onChange={setSelection}
+            appearance="folder"
+            // В панели свои ссылки на уроки: лишняя остановка Tab на самой панели не нужна
+            panelFocusable={false}
+          >
+            <div className={styles.stack} id={selected.module.id} ref={modulePanel}>
+              <ModuleHeading
+                module={selected.module}
+                slug={course.slug}
+                certificate={Boolean(progress.certificates[selected.module.id])}
+                recommended={selected.module.id === recommended?.id}
+                progress={selected.progress}
+                free={selected.lessons.filter(({ access }) => access === 'free').length}
+                position={tabs.indexOf(selected) + 1}
+                count={tabs.length}
               />
-            ) : (
-              // biome-ignore lint/a11y/noRedundantRoles: Safari без маркеров теряет семантику списка
-              <ul role="list" className={styles.unitList}>
-                {selected.units.map(({ unit, number }) => (
-                  <li key={unit.id}>
-                    <UnitCard unit={unit} number={number} {...unitProps} />
-                  </li>
-                ))}
-              </ul>
-            )}
-          </div>
-        </Tabs>
-      )}
-      {ungrouped.length > 0 && (
-        <section className={styles.stack} aria-labelledby="learn-units">
-          <h2 id="learn-units" className={styles.sectionTitle}>
-            {selected ? 'Другие юниты' : 'Юниты'}
-          </h2>
-          {/* biome-ignore lint/a11y/noRedundantRoles: Safari без маркеров теряет семантику списка */}
-          <ul role="list" className={styles.unitList}>
-            {ungrouped.map(({ unit, number }) => (
-              <li key={unit.id}>
-                <UnitCard unit={unit} number={number} {...unitProps} />
-              </li>
-            ))}
-          </ul>
-        </section>
-      )}
-      {tutor && lessons.some((lesson) => !lessonIsOpen(lesson)) && (
-        <section className={styles.tutorCallout}>
-          <div>
-            <h2>Остальное открывает преподаватель</h2>
-            <p>Запишись на занятие, чтобы обсудить доступ к урокам.</p>
-          </div>
-          <a href={tutor} className={buttonClassName({ variant: 'primary' })}>
-            Записаться на занятие <Icon name="external" />
-          </a>
-        </section>
-      )}
+              {selected.units.length === 0 ? (
+                <EmptyState
+                  icon="book"
+                  title="Уроки в этом модуле пока не опубликованы"
+                  headingLevel={3}
+                />
+              ) : (
+                // biome-ignore lint/a11y/noRedundantRoles: Safari без маркеров теряет семантику списка
+                <ul role="list" className={styles.unitGrid}>
+                  {selected.units.map(({ unit, number }) => (
+                    <li key={unit.id}>
+                      <UnitCard unit={unit} number={number} {...unitProps} />
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          </Tabs>
+        )}
+        {ungrouped.length > 0 && (
+          <section className={styles.stack} aria-labelledby="learn-units">
+            <h2 id="learn-units" className={styles.sectionTitle}>
+              {selected ? 'Другие юниты' : 'Юниты'}
+            </h2>
+            {/* biome-ignore lint/a11y/noRedundantRoles: Safari без маркеров теряет семантику списка */}
+            <ul role="list" className={styles.unitGrid}>
+              {ungrouped.map(({ unit, number }) => (
+                <li key={unit.id}>
+                  <UnitCard unit={unit} number={number} {...unitProps} />
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
+        {tutor && lessons.some((lesson) => !lessonIsOpen(lesson)) && (
+          // Наклейка — та же, что «Не уверены в уровне?» в каталоге: жёлтая, со скотчем
+          <Sticker tone={1} font="body" tilt="left" className={styles.tutorCallout}>
+            <Tape position="top-left" />
+            <section aria-labelledby="learn-tutor-callout">
+              <h2 id="learn-tutor-callout">Остальное открывает преподаватель</h2>
+              <HandNote size="small" tone="text">
+                запишитесь на занятие, обсудим доступ
+              </HandNote>
+            </section>
+            <a href={tutor} className={styles.tutorLink}>
+              Записаться <Icon name="external" size={16} />
+            </a>
+          </Sticker>
+        )}
+      </div>
     </>
   )
 }
+
+const freeForms = ['урок бесплатно', 'урока бесплатно', 'уроков бесплатно'] as const
 
 function ModuleHeading({
   module,
@@ -270,48 +281,57 @@ function ModuleHeading({
   recommended,
   progress,
   free,
+  position,
+  count,
 }: {
   module: Module
   slug: string
   certificate: boolean
   recommended: boolean
   progress: { done: number; total: number }
-  free: boolean
+  free: number
+  position: number
+  count: number
 }) {
   const level = module.levelLabel ?? module.level
   return (
     <div className={styles.levelCard}>
       <div className={styles.levelInfo}>
-        <div className={styles.levelHeading}>
-          <h2>
-            {level && !module.title.includes(level) && `${level} — `}
-            {module.title}
-          </h2>
-          <span className={`${styles.shortLabel} ${styles.muted}`}>
-            {progress.done} из {progress.total}
-          </span>
-        </div>
+        <HandNote>
+          {isLevel(module) ? 'уровень' : 'модуль'} {position} из {count}
+        </HandNote>
+        <h2>
+          {level && !module.title.includes(level) && `${level} — `}
+          {module.title}
+        </h2>
         {module.description && <p>{module.description}</p>}
         {recommended && <p>Рекомендованный уровень по результатам теста</p>}
       </div>
-      {certificate && isLevel(module) ? (
-        <LearnLink
-          className={buttonClassName()}
-          to="/courses/$slug/certificate/$moduleId"
-          params={{ slug, moduleId: module.id }}
-        >
-          Сертификат {module.level}
-        </LearnLink>
-      ) : (
-        free && (
-          <StatusPill appearance="tag" tone="success">
-            Есть бесплатные уроки
-          </StatusPill>
-        )
-      )}
+      <div className={styles.levelAside}>
+        {certificate && isLevel(module) ? (
+          <LearnLink
+            className={buttonClassName()}
+            to="/courses/$slug/certificate/$moduleId"
+            params={{ slug, moduleId: module.id }}
+          >
+            Сертификат {module.level}
+          </LearnLink>
+        ) : (
+          free > 0 && (
+            <CourseTag tone="free">
+              {free} {pluralRu(free, freeForms)}
+            </CourseTag>
+          )
+        )}
+        <span className={styles.muted}>
+          Пройдено {progress.done} из {progress.total}
+        </span>
+      </div>
     </div>
   )
 }
+
+const lessonForms = ['урок', 'урока', 'уроков'] as const
 
 function UnitCard({
   unit,
@@ -333,25 +353,37 @@ function UnitCard({
   const titleId = useId()
   const locked =
     unit.lessons.length === 0 ? unit.access === 'locked' : !unit.lessons.some(lessonIsOpen)
-  const free = unit.lessons.some(({ access }) => access === 'free')
+  const free = unit.lessons.filter(({ access }) => access === 'free').length
   const offers = offersForUnit(products, unit).length
   const firstLocked = unit.lessons.find((lesson) => !lessonIsOpen(lesson))
+  const passedAll =
+    unit.lessons.length > 0 &&
+    unit.lessons.every(({ id }) => (lessonAttempt(progress.lessons, id)?.score ?? 0) >= passScore)
+  const tag = passedAll
+    ? { tone: 'done', label: 'Пройден ✓' }
+    : locked
+      ? { tone: offers > 0 ? 'paid' : 'new', label: offers > 0 ? 'Платный' : 'Закрыт' }
+      : free > 0
+        ? { tone: 'free', label: free === unit.lessons.length ? 'Бесплатно' : `${free} бесплатно` }
+        : undefined
   return (
-    <article className={styles.unit} aria-labelledby={titleId} data-locked={locked || undefined}>
+    <Card
+      as="article"
+      className={styles.unit}
+      aria-labelledby={titleId}
+      data-locked={locked || undefined}
+    >
       <div className={styles.cardHeading}>
-        <div>
-          <p className={styles.eyebrow}>
-            Юнит {number}
-            {free && ' · есть бесплатные уроки'}
-          </p>
-          <h3 id={titleId}>{unit.title}</h3>
-        </div>
-        {locked && (
-          <StatusPill appearance="chip" tone="neutral">
-            <LockIcon /> {offers > 0 ? 'Платный' : 'Закрыт'}
-          </StatusPill>
+        <p className={styles.eyebrow}>
+          Юнит {number}
+          {unit.lessons.length > 0 &&
+            ` · ${unit.lessons.length} ${pluralRu(unit.lessons.length, lessonForms)}`}
+        </p>
+        {tag && (
+          <CourseTag tone={tag.tone as 'done' | 'paid' | 'new' | 'free'}>{tag.label}</CourseTag>
         )}
       </div>
+      <h3 id={titleId}>{unit.title}</h3>
       {unit.description && <p className={styles.muted}>{unit.description}</p>}
       {/* biome-ignore lint/a11y/noRedundantRoles: Safari без маркеров теряет семантику списка */}
       <ol role="list" className={styles.lessonList}>
@@ -377,13 +409,16 @@ function UnitCard({
                 >
                   <span className={styles.lessonStatusMark} aria-hidden="true">
                     {status === 'done' && <Icon name="check" size={15} />}
-                    {status === 'next' && <Icon name="arrow-right" size={15} />}
                     {status === 'retry' && <Icon name="history" size={15} />}
                   </span>
                   <span className={styles.lessonTitle}>{entry.title}</span>
                   <span className={styles.lessonStatus}>
                     {status === 'done' && `Пройден · ${Math.round((attempt?.score ?? 0) * 100)}%`}
-                    {status === 'next' && (attempt ? 'Следующий · Повтори' : 'Следующий')}
+                    {status === 'next' && (
+                      <HandNote as="span" size="small">
+                        {attempt ? 'дальше · повторите' : 'дальше'}
+                      </HandNote>
+                    )}
                     {status === 'retry' && 'Повтори'}
                     {status === 'new' && 'Не начат'}
                   </span>
@@ -399,7 +434,9 @@ function UnitCard({
                     <LockIcon />
                   </span>
                   <span className={styles.lessonTitle}>{entry.title}</span>
-                  <span className={styles.lessonStatus}>Платный · закрыт</span>
+                  <span className={styles.lessonStatus}>
+                    Платный<span className="visually-hidden"> · закрыт</span>
+                  </span>
                 </LearnLink>
               ) : (
                 <span className={styles.lessonLink} data-lesson-state="locked">
@@ -442,8 +479,6 @@ function UnitCard({
           />
         </div>
       )}
-    </article>
+    </Card>
   )
 }
-
-import { learnReferenceCoursePath } from '@averra/schema'

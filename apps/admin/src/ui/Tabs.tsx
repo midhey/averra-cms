@@ -1,12 +1,15 @@
 import { type KeyboardEvent, type ReactNode, useEffect, useId, useRef, useState } from 'react'
 import { cx } from './cx'
+import type { LevelIndex } from './notebook'
 import styles from './Tabs.module.scss'
 
 /**
  * Вид вкладок: line — подписи с чертой под выбранной (экраны админки), cards — карточки в две
- * строки, название и `detail` («3 из 12»), выбранная залита главным цветом (модули курса в кабинете)
+ * строки, название и `detail` («3 из 12»), выбранная залита главным цветом; folder — закладки
+ * картотеки над листом: полоска цвета уровня сверху, выбранная сливается с панелью (уровни курса
+ * в кабинете)
  */
-export type TabsAppearance = 'line' | 'cards'
+export type TabsAppearance = 'line' | 'cards' | 'folder'
 
 export type TabItem<T extends string> = {
   id: T
@@ -15,6 +18,10 @@ export type TabItem<T extends string> = {
   title?: string | undefined
   /** Число в подписи вкладки: «Новые · 3» */
   count?: number | undefined
+  /** Цвет уровня у закладки (appearance="folder"): полоска сверху */
+  level?: LevelIndex | undefined
+  /** Рукописная пометка у закладки (appearance="folder"): «вы здесь» */
+  note?: string | undefined
 }
 
 type TabListProps<T extends string> = {
@@ -105,7 +112,12 @@ export function TabList<T extends string>({
       ref={list}
       role="tablist"
       aria-label={label}
-      className={cx(styles.list, wrap && styles.wrap, appearance === 'cards' && styles.cards)}
+      className={cx(
+        styles.list,
+        wrap && styles.wrap,
+        appearance === 'cards' && styles.cards,
+        appearance === 'folder' && styles.folder,
+      )}
       onKeyDown={onKeyDown}
       data-more-start={(!wrap && moreStart) || undefined}
       data-more-end={(!wrap && moreEnd) || undefined}
@@ -127,6 +139,7 @@ export function TabList<T extends string>({
             title={item.title}
             tabIndex={selected ? 0 : -1}
             className={styles.tab}
+            data-level={item.level}
             onClick={() => onChange(item.id)}
           >
             {item.detail === undefined ? (
@@ -135,6 +148,7 @@ export function TabList<T extends string>({
               <>
                 <span>{item.label}</span>
                 <span>{item.detail}</span>
+                {item.note && <span className={styles.note}>{item.note}</span>}
               </>
             )}
             {item.count !== undefined && <span className={styles.count}> · {item.count}</span>}
@@ -196,7 +210,7 @@ export function Tabs<T extends string>({
   )
 
   return (
-    <div className={cx(styles.tabs, className)}>
+    <div className={cx(styles.tabs, appearance === 'folder' && styles.folderTabs, className)}>
       {actions ? (
         <div className={styles.toolbar}>
           {list}
