@@ -537,3 +537,92 @@ it('повторяет слово по клавишам после ответа 
   expect(await screen.findByRole('heading', { name: 'Мой словарь' })).toBeTruthy()
   expect(screen.getByRole('navigation', { name: 'Кабинет ученика' })).toBeTruthy()
 })
+
+const twoUnits = LearnCourseOutline.parse({
+  slug: 'steps',
+  title: 'Курс по шагам',
+  description: 'Два юнита по два урока.',
+  hasPlacement: false,
+  hasVocabulary: false,
+  modules: [{ id: 'one', title: 'Основы', description: '' }],
+  units: [
+    {
+      id: 'first',
+      title: 'Первый юнит',
+      description: '',
+      moduleId: 'one',
+      access: 'free',
+      lessons: [
+        { id: 'l1', title: 'Урок один', access: 'free' },
+        { id: 'l2', title: 'Урок два', access: 'free' },
+      ],
+    },
+    {
+      id: 'second',
+      title: 'Второй юнит',
+      description: '',
+      moduleId: 'one',
+      access: 'free',
+      lessons: [
+        { id: 'l3', title: 'Урок три', access: 'free' },
+        { id: 'l4', title: 'Урок четыре', access: 'free' },
+      ],
+    },
+  ],
+})
+
+it('на программе курса номер следующего урока сквозной по курсу, а не внутри юнита', {
+  timeout: cabinetTestTimeout,
+}, async () => {
+  const saved = initialLearnState()
+  saved.courses[twoUnits.slug] = {
+    lessons: {
+      l1: { score: 1, completedAt: '2026-12-01' },
+      l2: { score: 1, completedAt: '2026-12-02' },
+    },
+    certificates: {},
+    placement: null,
+  }
+  const user = await openCabinet(twoUnits, undefined, undefined, { state: saved })
+  const [open] = await screen.findAllByRole('link', { name: `Продолжить: ${twoUnits.title}` })
+  if (!open) throw new Error('Нет ссылки на курс')
+  await user.click(open)
+  // Следующий — первый урок второго юнита: в юните он первый, в курсе — третий
+  expect(await screen.findByRole('link', { name: /^Продолжить урок 3/ })).toBeTruthy()
+  expect(screen.getByText('урок 3 из 4')).toBeTruthy()
+  const nearby = within(screen.getByRole('list', { name: 'Соседние уроки' }))
+  expect(nearby.getByText('Урок три').closest('li')?.getAttribute('aria-current')).toBe('step')
+})
+
+it('юнит, пройденный до отзыва доступа, помечен закрытым, а не пройденным', {
+  timeout: cabinetTestTimeout,
+}, async () => {
+  const revoked: LearnCourseOutline = {
+    ...twoUnits,
+    units: twoUnits.units.map((unit) =>
+      unit.id === 'second'
+        ? {
+            ...unit,
+            access: 'locked',
+            lessons: unit.lessons.map((lesson) => ({ ...lesson, access: 'locked' })),
+          }
+        : unit,
+    ),
+  }
+  const saved = initialLearnState()
+  saved.courses[revoked.slug] = {
+    lessons: {
+      l3: { score: 1, completedAt: '2026-12-01' },
+      l4: { score: 1, completedAt: '2026-12-02' },
+    },
+    certificates: {},
+    placement: null,
+  }
+  const user = await openCabinet(revoked, undefined, undefined, { state: saved })
+  const [open] = await screen.findAllByRole('link', { name: `Продолжить: ${revoked.title}` })
+  if (!open) throw new Error('Нет ссылки на курс')
+  await user.click(open)
+  const second = within(await screen.findByRole('article', { name: 'Второй юнит' }))
+  expect(second.getByText('Закрыт')).toBeTruthy()
+  expect(second.queryByText('Пройден ✓')).toBeNull()
+})

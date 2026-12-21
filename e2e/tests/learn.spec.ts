@@ -257,3 +257,29 @@ test('на телефоне работают бургер, тёмная пали
   // На телефоне меню кабинета снова доступно через бургер
   await expect(menu).toBeVisible()
 })
+
+// Области статуса стоят в каркасе кабинета всегда (их читают дикторы), но пустые не должны
+// занимать места: в 0.17–0.18 каждая добавляла отступ main, и над страницами была пустая полоса
+test('пустые области статуса не сдвигают страницы кабинета вниз', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  for (const path of ['/learn.html/courses', '/learn.html/courses/e2e-english']) {
+    await page.goto(path)
+    await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
+    const layout = await page.locator('main#learn-content').evaluate((main) => {
+      const statuses = main.querySelectorAll(':scope > [role="status"]').length
+      const view = main.ownerDocument.defaultView
+      let gap = -1
+      for (let index = 0; index < main.children.length; index++) {
+        const child = main.children.item(index)
+        if (!child || view?.getComputedStyle(child).position === 'absolute') continue
+        const box = child.getBoundingClientRect()
+        if (box.height === 0) continue
+        gap = box.top - main.getBoundingClientRect().top
+        break
+      }
+      return { statuses, gap }
+    })
+    expect(layout.statuses, path).toBeGreaterThanOrEqual(3)
+    expect(layout.gap, path).toBeLessThanOrEqual(1)
+  }
+})

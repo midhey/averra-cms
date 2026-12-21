@@ -359,10 +359,12 @@ function UnitCard({
   const passedAll =
     unit.lessons.length > 0 &&
     unit.lessons.every(({ id }) => (lessonAttempt(progress.lessons, id)?.score ?? 0) >= passScore)
-  const tag = passedAll
-    ? { tone: 'done', label: 'Пройден ✓' }
-    : locked
-      ? { tone: offers > 0 ? 'paid' : 'new', label: offers > 0 ? 'Платный' : 'Закрыт' }
+  // Закрытый доступ важнее прежнего прохождения: после отзыва уроки снова заперты, и метка
+  // «Пройден» спорила бы со строками уроков
+  const tag = locked
+    ? { tone: offers > 0 ? 'paid' : 'new', label: offers > 0 ? 'Платный' : 'Закрыт' }
+    : passedAll
+      ? { tone: 'done', label: 'Пройден ✓' }
       : free > 0
         ? { tone: 'free', label: free === unit.lessons.length ? 'Бесплатно' : `${free} бесплатно` }
         : undefined
@@ -415,7 +417,9 @@ function UnitCard({
                   <span className={styles.lessonStatus}>
                     {status === 'done' && `Пройден · ${Math.round((attempt?.score ?? 0) * 100)}%`}
                     {status === 'next' && (
-                      <HandNote as="span" size="small">
+                      // Цвет окружения: строка залита стикером, а чернила пометок темы на нём
+                      // контраст не гарантируют
+                      <HandNote as="span" size="small" tone="text">
                         {attempt ? 'дальше · повторите' : 'дальше'}
                       </HandNote>
                     )}

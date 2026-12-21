@@ -18,7 +18,7 @@ import type { CabinetCourse } from './cabinet-courses'
 import heading from './HomeHeading.module.scss'
 import styles from './HomePage.module.scss'
 import { LearnLink } from './navigation'
-import { isLevel, lessonsProgress } from './progress'
+import { isLevel, lessonsProgress, unitsByModule } from './progress'
 import { Meter } from './View'
 
 export const lessonForms = ['урок', 'урока', 'уроков'] as const
@@ -221,7 +221,7 @@ export function HomeLevelRoad({ view, notebook }: { view: CabinetCourse[]; noteb
     current?.id ??
     levels.find(({ level }) => level === progress.placement?.level)?.id ??
     levels[0]?.id
-  const unitsByLevel = Map.groupBy(outline.units, ({ moduleId }) => moduleId)
+  const unitsByLevel = unitsByModule(outline.units)
   const items = levels.map(({ id, level, title }): LevelRoadItem => {
     const units = unitsByLevel.get(id) ?? []
     const { done, total } = lessonsProgress(

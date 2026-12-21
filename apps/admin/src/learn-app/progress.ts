@@ -58,8 +58,22 @@ export function lessonsProgress(lessons: LessonEntry[], progress: CourseProgress
   }
 }
 
+/**
+ * Юниты по модулям. Без Map.groupBy: его нет в Safari до 17.4, а программа курса и главная
+ * кабинета открываются и на старых айфонах
+ */
+export function unitsByModule(units: CourseOutline['units']) {
+  const byModule = new Map<string | undefined, CourseOutline['units']>()
+  for (const unit of units) {
+    const group = byModule.get(unit.moduleId)
+    if (group) group.push(unit)
+    else byModule.set(unit.moduleId, [unit])
+  }
+  return byModule
+}
+
 export function moduleResults(course: CourseOutline, progress: CourseProgress) {
-  const byModule = Map.groupBy(course.units, ({ moduleId }) => moduleId)
+  const byModule = unitsByModule(course.units)
   const modules: { module?: CourseModule; title: string; units: CourseOutline['units'] }[] =
     course.modules.map((module) => ({
       module,

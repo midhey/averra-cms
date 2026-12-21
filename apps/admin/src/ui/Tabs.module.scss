@@ -212,6 +212,11 @@
   padding-block-start: ui.rem(8);
   overflow-y: hidden;
 
+  // Ползунок лёг бы на стык закладок с листом; что полоса листается, показывает тень у края
+  scrollbar-width: none;
+
+  &::-webkit-scrollbar { display: none; }
+
   @include ui.breakpoint-down(small) { gap: ui.rem(4); }
 
   border-bottom: 0;
@@ -219,7 +224,10 @@
 
   > .tab {
     display: grid;
-    flex: 1 0 ui.rem(96);
+
+    // Ширина по подписи: длинное название модуля не наезжает на соседнюю закладку, а листается
+    flex: 1 0 auto;
+    min-inline-size: ui.rem(96);
     grid-template-columns: minmax(0, 1fr) auto;
     gap: ui.rem(2) var(--space-2);
     align-items: baseline;
@@ -273,9 +281,9 @@
       }
     }
 
-    // Телефон: все уровни видны сразу (до шести закладок в 390 px) — закладки делят ширину
+    // Телефон: закладки по подписи без нижней границы ширины — шесть уровней влезают в 390 px,
+    // длинные названия модулей листаются, а не наезжают друг на друга
     @include ui.breakpoint-down(small) {
-      flex: 1 1 0;
       min-inline-size: 0;
       padding: ui.rem(8) ui.rem(4) ui.rem(8) ui.rem(6);
 
