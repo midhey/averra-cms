@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.19.2](https://github.com/midhey/averra-cms/compare/v0.19.1...v0.19.2) (2026-12-21)
+
+
+### Bug Fixes
+
+* **status:** stop counting expired-link mail once mail works again ([b9edb1f](https://github.com/midhey/averra-cms/commit/b9edb1fd2bb679e46b70726204ebe147c0862106))
+
 ## [0.19.1](https://github.com/midhey/averra-cms/compare/v0.19.0...v0.19.1) (2026-12-21)
 
 
