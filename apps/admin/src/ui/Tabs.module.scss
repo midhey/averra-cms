@@ -1,4 +1,5 @@
 @use "@averra/ui" as ui;
+@use "@averra/ui/components";
 
 .tabs {
   display: flex;
@@ -185,6 +186,122 @@
 
 .panel {
   min-width: 0;
+}
+
+// Закладки картотеки (appearance="folder", макет CourseV3): уровни курса над листом. Закладка —
+// бумага потемнее с полоской цвета уровня сверху; выбранная светлее, приподнята, подчёркнута и
+// сливается с листом панели (выбор виден не только цветом). Узкий экран — полоса листается
+.folderTabs {
+  gap: 0;
+
+  > .panel {
+    padding: clamp(var(--space-4), 2.2vw, #{ui.rem(32)});
+    background: var(--color-surface);
+    border: ui.rem(1) solid var(--color-border-subtle);
+    border-block-start: 0;
+    border-radius: 0 0 var(--radius-card) var(--radius-card);
+  }
+}
+
+.folder {
+  // Черта под закладками — внутренней тенью полосы (фон занят тенями прокрутки): выбранная
+  // закладка закрывает её своей бумагой, остальные стоят на 1 px выше. Отрицательный отступ здесь
+  // дал бы вертикальную прокрутку
+  gap: ui.rem(8);
+  align-items: end;
+  padding-block-start: ui.rem(8);
+  overflow-y: hidden;
+
+  @include ui.breakpoint-down(small) { gap: ui.rem(4); }
+
+  border-bottom: 0;
+  box-shadow: inset 0 ui.rem(-1) 0 var(--color-border-subtle);
+
+  > .tab {
+    display: grid;
+    flex: 1 0 ui.rem(96);
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: ui.rem(2) var(--space-2);
+    align-items: baseline;
+    padding: ui.rem(12) ui.rem(16);
+    font: inherit;
+    line-height: 1.3;
+    color: var(--color-text-muted);
+    text-align: start;
+    background: var(--color-surface-accent);
+    border: ui.rem(1) solid var(--color-border-subtle);
+    border-block-start: ui.rem(4) solid var(--tab-level, var(--color-primary));
+    border-block-end: 0;
+    border-radius: var(--radius-control) var(--radius-control) 0 0;
+    margin-block-end: ui.rem(1);
+
+    @for $i from 1 through 6 {
+      &[data-level="#{$i}"] { --tab-level: var(--level-#{$i}); }
+    }
+
+    > span:first-child {
+      grid-column: 1;
+      font-family: var(--font-title, inherit);
+      font-size: clamp(1.3rem, 1.1rem + 0.6vw, 1.6rem);
+      font-weight: var(--font-title-weight, var(--font-weight-semibold));
+      color: var(--color-text);
+    }
+
+    > span:nth-child(2) {
+      grid-column: 1 / -1;
+      grid-row: 2;
+      font-size: var(--font-size-caption);
+      font-weight: var(--font-weight-bold);
+      font-variant-numeric: tabular-nums;
+    }
+
+    &:hover { background: var(--color-surface); }
+
+    &[aria-selected="true"] {
+      position: relative;
+      z-index: 1;
+      margin-block-end: 0;
+      padding-block: ui.rem(16) ui.rem(14);
+      color: var(--color-text);
+      background: var(--color-surface);
+      box-shadow: 0 ui.rem(-6) ui.rem(14) color-mix(in srgb, var(--color-text) 6%, transparent);
+
+      > span:first-child {
+        text-decoration: underline;
+        text-decoration-thickness: ui.rem(2);
+        text-underline-offset: 0.18em;
+      }
+    }
+
+    // Телефон: все уровни видны сразу (до шести закладок в 390 px) — закладки делят ширину
+    @include ui.breakpoint-down(small) {
+      flex: 1 1 0;
+      min-inline-size: 0;
+      padding: ui.rem(8) ui.rem(4) ui.rem(8) ui.rem(6);
+
+      > span:first-child { font-size: ui.rem(19); }
+
+      > span:nth-child(2) {
+        font-size: ui.rem(11);
+        white-space: nowrap;
+      }
+
+      &[aria-selected="true"] { padding-block: ui.rem(12) ui.rem(9); }
+    }
+  }
+}
+
+// Рукописная пометка у закладки — общий почерк пометок тетради
+.note {
+  @include components.hand-note;
+
+  grid-column: 2;
+  grid-row: 1;
+  font-size: ui.rem(19);
+  line-height: 1;
+  white-space: nowrap;
+
+  @include ui.breakpoint-down(small) { display: none; }
 }
 
 // Вкладки-ссылки (NavTabs): вид вкладки TabList, текущая — по aria-current="page"

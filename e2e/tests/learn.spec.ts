@@ -42,10 +42,10 @@ test('@smoke ученик без входа проходит урок, сохр�
   await expect(page.getByText('Averra Learn', { exact: true })).toHaveCount(0)
   await checkColors(page.locator('body'), theme.colors.background)
   await page.getByRole('link', { name: courseLink }).click()
-  const start = page.getByRole('region', { name: courseTitle })
-  await checkColors(start, theme.colors.accent)
-  await checkColors(start.getByRole('link', { name: 'Начать курс' }), theme.colors.onAccent)
-  const currentLesson = page.getByRole('link', { name: /^Знакомство.*Следующий/ })
+  // Шапка программы — полоса тетради; главное действие — кнопка цвета акцента темы
+  await expect(page.getByRole('heading', { name: courseTitle, level: 1 })).toBeVisible()
+  await checkColors(page.getByRole('link', { name: 'Начать курс' }), theme.colors.accent)
+  const currentLesson = page.getByRole('link', { name: /^Знакомство.*дальше/ })
   await expect(currentLesson).toHaveAttribute('aria-current', 'step')
   await currentLesson.click()
   await expect(page.getByRole('heading', { name: 'Знакомство' })).toBeVisible()
@@ -107,7 +107,7 @@ test('@smoke ученик без входа проходит урок, сохр�
   await page.getByRole('link', { name: 'К оглавлению курса' }).click()
   await page.reload()
   await expect(page.getByRole('link', { name: /Знакомство.*Пройден.*100%/ })).toBeVisible()
-  await expect(page.getByRole('link', { name: /Приветствие.*Следующий/ })).toBeVisible()
+  await expect(page.getByRole('link', { name: /Приветствие.*дальше/ })).toBeVisible()
   await expect(page.getByRole('link', { name: 'Продолжить урок 2' })).toBeVisible()
 
   const closed = page.getByRole('article', { name: 'Разговорная практика' })
@@ -209,11 +209,10 @@ test('на телефоне работают бургер, тёмная пали
   await expect(menu).toBeFocused()
   // Карточка начала курса — на странице курса: «Курсы» теперь каталог, а главная гостя — витрина
   await page.goto('/learn.html/courses/e2e-english')
-  const start = page.getByRole('region', { name: courseTitle })
-  // Цвета темы приходят после загрузки и меняются плавно: ждём конца перехода
-  await expect(() => checkColors(start, night.colors.accent)).toPass()
+  const start = page.getByRole('main')
   const startLesson = start.getByRole('link', { name: 'Начать курс' })
-  await expect(() => checkColors(startLesson, night.colors.onAccent)).toPass()
+  // Цвета темы приходят после загрузки и меняются плавно: ждём конца перехода
+  await expect(() => checkColors(startLesson, night.colors.accent)).toPass()
   const list = start.getByRole('list', { name: 'Соседние уроки' })
   expect((await list.boundingBox())?.y).toBeGreaterThan((await startLesson.boundingBox())?.y ?? 0)
   expect(await page.locator('html').evaluate((html) => html.scrollWidth)).toBeLessThanOrEqual(375)

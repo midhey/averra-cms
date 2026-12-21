@@ -421,19 +421,12 @@
   span { flex: none; }
 }
 
-.tutorCallout, .levelCard {
+.levelCard {
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-4) var(--space-6);
-  align-items: center;
-}
-
-.unit,
-.tutorCallout {
-  padding: clamp(1rem, 2.1vw, 1.65rem);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-card);
-  background: var(--color-surface);
+  align-items: end;
+  justify-content: space-between;
 }
 
 .eyebrow {
@@ -540,59 +533,68 @@
   list-style: none;
 }
 
+// Карточка юнита (макет CourseV3): бумага с тенью стопки, поля 22 / 24 px
 .unit {
-  display: flex;
-  flex-direction: column;
   gap: var(--space-3);
+  padding: ui.rem(22) ui.rem(24) ui.rem(20);
+  box-shadow: var(--paper-shadow);
+
+  h3 { font-size: clamp(1.25rem, 1.15rem + 0.35vw, 1.5rem); }
+
+  > p { font-size: ui.rem(15); }
+
+  @include ui.breakpoint-down(small) { padding: ui.rem(18) ui.rem(16) ui.rem(16); }
+}
+
+.unitGrid {
+  display: grid;
+  gap: var(--space-5);
+  padding: 0;
+  list-style: none;
+
+  @include ui.breakpoint(medium) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+
+  > li { display: flex; }
+
+  > li > * { flex: 1; }
 }
 
 .cardHeading {
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-2);
-  align-items: start;
+  align-items: center;
   justify-content: space-between;
-
-  > div { flex: 1 1 12rem; }
-
-  p:not(.eyebrow) {
-    margin-block-start: var(--space-1);
-    color: var(--color-text-muted);
-  }
 }
 
 .lessonStatus, .shortLabel {
   white-space: nowrap;
 }
 
-.levelCard {
-  padding-block-end: var(--space-4);
-  border-block-end: 1px solid var(--color-border);
-}
-
-.levelHeading {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: var(--space-1) var(--space-3);
-}
-
 .levelInfo {
   display: grid;
-  flex: 1 1 14rem;
+  flex: 1 1 22rem;
+  max-inline-size: 48rem;
   min-inline-size: 0;
   gap: var(--space-1);
 
-  p { color: var(--color-text-muted); }
+  h2 { font-size: clamp(1.75rem, 1.4rem + 1.2vw, 2.5rem); }
+
+  p:not(:first-child) { color: var(--color-text-muted); }
 }
 
-.unit {
-  &[data-locked] {
-    border-style: dashed;
-    background: var(--color-background);
-  }
+.levelAside {
+  display: flex;
+  flex-direction: column;
+  align-items: end;
+  gap: var(--space-2);
+  font-size: var(--font-size-caption);
+  font-weight: var(--font-weight-bold);
 
-  &:has([data-lesson-state="next"]) { border-color: var(--color-primary); }
+  @include ui.breakpoint-down(small) {
+    flex-flow: row wrap;
+    align-items: center;
+  }
 }
 
 .lessonList {
@@ -602,7 +604,7 @@
   padding: 0;
   list-style: none;
 
-  li + li { border-block-start: 1px solid var(--color-border); }
+  li + li { border-block-start: 1px solid var(--color-border-subtle); }
 }
 
 .lessonLink {
@@ -623,9 +625,10 @@
     .lessonTitle { text-decoration: underline; }
   }
 
+  // Следующий урок — жёлтая пометка маркером и рукописное «дальше» (не только цвет)
   &[data-lesson-state="next"] {
-    border-color: var(--color-primary);
-    background: var(--color-surface-accent);
+    background: var(--sticker-1);
+    color: var(--sticker-1-ink);
     font-weight: 700;
   }
 
@@ -643,9 +646,9 @@
   color: var(--learn-note-ink);
 
   [data-lesson-state="done"] & {
-    border-color: var(--color-primary);
-    color: var(--color-primary-text);
-    background: var(--color-primary);
+    border-color: transparent;
+    color: var(--color-success-text);
+    background: var(--color-success-surface);
   }
 
   [data-lesson-state="next"] & {
@@ -679,10 +682,29 @@
   font-size: var(--font-size-caption);
 }
 
+// Наклейка «Остальное открывает преподаватель» — Sticker со скотчем, как «Не уверены в уровне?»
 .tutorCallout {
-  justify-content: space-between;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) ui.rem(28);
+  align-items: center;
+  align-self: start;
+  padding: ui.rem(18) ui.rem(26);
 
-  p { color: var(--color-text-muted); }
+  h2 {
+    font-family: var(--font-body);
+    font-size: ui.rem(18);
+    font-weight: var(--font-weight-bold);
+  }
+}
+
+.tutorLink {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  color: inherit;
+  font-weight: 800;
+  white-space: nowrap;
 }
 
 .lesson {

@@ -509,6 +509,24 @@ export function CabinetKitShowcase({ Section }: { Section: (props: SectionProps)
             подчёркивание, кольцо фокуса — внутри заливки (стрелками по вкладкам).
           </p>
         </Tabs>
+        <Tabs
+          label="Уровни курса"
+          appearance="folder"
+          items={[
+            { id: 'a1', label: 'A1', detail: '4 из 44', level: 1, note: 'вы здесь' },
+            { id: 'a2', label: 'A2', detail: '0 из 44', level: 2 },
+            { id: 'b1', label: 'B1', detail: '0 из 44', level: 3 },
+          ]}
+          value={moduleTab}
+          onChange={setModuleTab}
+          panelFocusable={false}
+        >
+          <p className={styles.note}>
+            Tabs appearance="folder" (программа курса): закладки картотеки с полоской цвета уровня,
+            выбранная светлее, приподнята, подчёркнута и сливается с листом; пометка «вы здесь» — у
+            уровня, где ученик сейчас.
+          </p>
+        </Tabs>
       </Section>
 
       <Section id="kit-crumbs" title="Кабинет: крошки">

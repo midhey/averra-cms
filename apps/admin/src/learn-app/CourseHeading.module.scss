@@ -1,0 +1,103 @@
+@use "@averra/ui" as ui;
+
+// Шапка программы курса: слева текст и действия, справа лист «вы здесь» по центру высоты
+.heading {
+  align-items: center;
+
+  @include ui.breakpoint(medium) {
+    grid-template-columns: minmax(0, 1fr) minmax(20rem, 28rem);
+    gap: var(--space-5) ui.rem(56);
+  }
+}
+
+.crumbs { margin-block-end: var(--space-4); }
+
+.lead {
+  max-inline-size: 58ch;
+  margin-block-start: var(--space-3);
+  color: var(--color-text-muted);
+  font-size: ui.rem(18);
+
+  @include ui.breakpoint-down(small) { font-size: var(--font-size-body); }
+}
+
+.meter {
+  display: grid;
+  max-inline-size: 35rem;
+  gap: var(--space-2);
+  margin-block-start: var(--space-5);
+
+  p {
+    color: var(--color-text-muted);
+    font-size: var(--font-size-caption);
+    font-weight: var(--font-weight-bold);
+  }
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+  margin-block-start: var(--space-5);
+}
+
+.sheet { min-inline-size: 0; }
+
+.sheetCount {
+  font-weight: var(--font-weight-regular);
+  letter-spacing: 0;
+  text-transform: none;
+  font-variant-numeric: tabular-nums;
+}
+
+.lessons {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+
+  li {
+    display: flex;
+    min-block-size: ui.rem(44);
+    align-items: center;
+    gap: var(--space-3);
+    padding-block: var(--space-2);
+  }
+
+  li + li { border-block-start: 1px solid var(--color-border-subtle); }
+
+  li[aria-current] { font-weight: var(--font-weight-bold); }
+}
+
+.mark {
+  display: grid;
+  flex: none;
+  inline-size: ui.rem(20);
+  block-size: ui.rem(20);
+  place-items: center;
+  border: 1px solid var(--color-border);
+  border-radius: 50%;
+
+  &[data-done] {
+    border-color: transparent;
+    color: var(--color-success-text);
+    background: var(--color-success-surface);
+  }
+
+  [aria-current] > & { border: 2px solid var(--color-text); }
+}
+
+.lessonTitle {
+  flex: 1;
+  min-inline-size: 0;
+}
+
+.now { flex: none; }
+
+.status {
+  flex: none;
+  color: var(--color-text-muted);
+  font-size: var(--font-size-caption);
+}
+
+.reference { margin-inline-start: var(--space-3); }
