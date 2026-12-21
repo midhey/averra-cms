@@ -568,6 +568,31 @@ test.describe('витрина компонентов', () => {
     })
   }
 
+  // Закладки картотеки на телефоне: длинное название модуля не сжимается под соседнюю закладку
+  // (полоса листается), шесть коротких уровней помещаются без прокрутки
+  test('закладки folder на телефоне: подписи целиком внутри своих закладок', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 })
+    await page.goto('/dev/ui')
+    for (const name of ['Уровни курса', 'Модули курса']) {
+      const tabs = page.getByRole('tablist', { name, exact: true })
+      await tabs.scrollIntoViewIfNeeded()
+      const spill = await tabs.getByRole('tab').evaluateAll((elements) =>
+        elements.flatMap((tab) => {
+          const box = tab.getBoundingClientRect()
+          const out: string[] = []
+          for (let index = 0; index < tab.children.length; index++) {
+            const part = tab.children.item(index)
+            const r = part?.getBoundingClientRect()
+            if (r && (r.left < box.left - 1 || r.right > box.right + 1))
+              out.push(part?.textContent ?? '')
+          }
+          return out
+        }),
+      )
+      expect(spill, name).toEqual([])
+    }
+  })
+
   test('на телефоне: без горизонтальной прокрутки, меню кнопкой и Esc', async ({ page }) => {
     await page.setViewportSize({ width: 375, height: 812 })
     await page.goto('/dev/ui')

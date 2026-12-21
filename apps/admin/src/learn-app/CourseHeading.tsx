@@ -51,7 +51,9 @@ export function CourseHeading({
   const { done, total } = lessonsProgress(lessons, progress)
   const segments = courseSegments(moduleResults(course, progress))
   const nextLevel = course.modules.find(({ id }) => id === next?.unit.moduleId)?.level
-  const action = started && next ? `Продолжить урок ${next.lessonNumber}` : 'Начать курс'
+  // Номер урока — сквозной по курсу, как в списке листа: lessonNumber считается внутри юнита
+  const position = current + 1
+  const action = started && next ? `Продолжить урок ${position}` : 'Начать курс'
 
   return (
     <CabinetHeading
@@ -65,7 +67,7 @@ export function CourseHeading({
             title={started ? 'Вы здесь' : 'С чего начать'}
             titleAside={
               <span className={styles.sheetCount}>
-                урок {next.lessonNumber} из {lessons.length}
+                урок {position} из {lessons.length}
               </span>
             }
           >

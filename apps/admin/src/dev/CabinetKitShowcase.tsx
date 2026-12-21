@@ -527,6 +527,23 @@ export function CabinetKitShowcase({ Section }: { Section: (props: SectionProps)
             уровня, где ученик сейчас.
           </p>
         </Tabs>
+        <Tabs
+          label="Модули курса"
+          appearance="folder"
+          items={[
+            { id: 'a1', label: 'IT-словарь и основы', detail: '0 из 12', level: 1 },
+            { id: 'a2', label: 'Код, ревью и документация', detail: '0 из 12', level: 2 },
+            { id: 'b1', label: 'Карьера и собеседования', detail: '0 из 12', level: 3 },
+          ]}
+          value={moduleTab}
+          onChange={setModuleTab}
+          panelFocusable={false}
+        >
+          <p className={styles.note}>
+            Длинные названия модулей: закладка по ширине подписи, на телефоне полоса листается, а не
+            сжимает подписи друг на друга.
+          </p>
+        </Tabs>
       </Section>
 
       <Section id="kit-crumbs" title="Кабинет: крошки">
