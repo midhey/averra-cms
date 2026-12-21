@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.19.1](https://github.com/midhey/averra-cms/compare/v0.19.0...v0.19.1) (2026-12-21)
+
+
+### Bug Fixes
+
+* **learn:** course page regressions found in the 0.19.0 audit ([9221dba](https://github.com/midhey/averra-cms/commit/9221dba94133b8d196fafc1b68a2b708f2ccc743))
+* **learn:** course page regressions found in the 0.19.0 audit ([18488d3](https://github.com/midhey/averra-cms/commit/18488d3802ba29d80affea47f8a8e6362e612ef4))
+
 ## [0.19.0](https://github.com/midhey/averra-cms/compare/v0.18.0...v0.19.0) (2026-12-21)
 
 
