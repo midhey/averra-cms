@@ -2,7 +2,7 @@ import type { MailTemplateText } from '@averra/schema'
 import type { SecretBox } from '../crypto/secret-box'
 import type { Db } from '../db/client'
 import { type Mailer, MailSendError, type MailStep } from './mailer'
-import { type ClaimedMail, outboxRepo, retryDelayMs } from './outbox'
+import { type ClaimedMail, LINK_EXPIRED_ERROR, outboxRepo, retryDelayMs } from './outbox'
 import { unsealMailData } from './sealed-data'
 import { siteMailStyleOf } from './template-store'
 import { type EditableTemplate, validateTemplateText } from './template-text'
@@ -61,8 +61,7 @@ const isServerFailure = (error: unknown) =>
   error.step !== undefined &&
   SERVER_STEPS.has(error.step)
 
-export const LINK_EXPIRED_ERROR =
-  'Ссылка в письме истекла, пока письмо ждало отправки: письмо не отправлено'
+export { LINK_EXPIRED_ERROR }
 
 export type ProcessResult = {
   claimed: number

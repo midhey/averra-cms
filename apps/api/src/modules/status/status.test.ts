@@ -6,6 +6,7 @@ import type { BackupRun, InstallationStatus } from '@averra/schema'
 import { afterAll, describe, expect, it } from 'vitest'
 import { DEV_AUTH_SECRET } from '../../config'
 import { mailOutbox, siteBuilds } from '../../db/schema'
+import { LINK_EXPIRED_ERROR } from '../../mail/outbox'
 import { hostStatus, STATE_FILES } from '../../status/host'
 import { createTestApi, TEST_PASSWORD } from '../../testing'
 
@@ -293,5 +294,50 @@ describe('GET /api/status: содержимое', () => {
     } finally {
       await dev.close()
     }
+  })
+})
+
+describe('GET /api/status: письма с истёкшей ссылкой', () => {
+  it('не требуют внимания, если после них почта снова отправляла; без отправок — требуют', async () => {
+    const now = new Date()
+    const hoursAgo = (hours: number) => new Date(now.getTime() - hours * 3_600_000)
+    await api.db.delete(mailOutbox)
+    await api.db.insert(mailOutbox).values([
+      // Код входа ждал, пока почта не работала, и истёк; после него письма снова ушли
+      {
+        template: 'mail-test',
+        recipient: 'old@example.test',
+        status: 'failed',
+        attempts: 2,
+        lastError: LINK_EXPIRED_ERROR,
+        lastAttemptAt: hoursAgo(30),
+      },
+      {
+        template: 'mail-test',
+        recipient: 'ok@example.test',
+        status: 'sent',
+        sentAt: hoursAgo(20),
+      },
+      // Настоящий отказ того же времени по-прежнему считается
+      {
+        template: 'mail-test',
+        recipient: 'bounce@example.test',
+        status: 'failed',
+        lastError: 'отказ',
+        lastAttemptAt: hoursAgo(30),
+      },
+    ])
+    const { headers } = await api.loginAs('owner')
+    expect((await status(headers)).body.mail.failedRecent).toBe(1)
+
+    // Истёк уже после последней отправки: почта, похоже, так и не работает — считаем
+    await api.db.insert(mailOutbox).values({
+      template: 'mail-test',
+      recipient: 'new@example.test',
+      status: 'failed',
+      lastError: LINK_EXPIRED_ERROR,
+      lastAttemptAt: hoursAgo(2),
+    })
+    expect((await status(headers)).body.mail.failedRecent).toBe(2)
   })
 })

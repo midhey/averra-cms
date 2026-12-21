@@ -6,6 +6,11 @@ import { mailOutbox } from '../db/schema'
 import { mailboxKey } from './mailbox-key'
 import { sealMailData } from './sealed-data'
 import { publishedMailText } from './template-store'
+
+/** Почему письмо с одноразовой ссылкой не отправлено. По этому тексту его узнаёт и состояние установки */
+export const LINK_EXPIRED_ERROR =
+  'Ссылка в письме истекла, пока письмо ждало отправки: письмо не отправлено'
+
 import {
   MailDataError,
   type MailTemplateData,
@@ -253,7 +258,7 @@ export function outboxRepo(db: Db) {
           claimId: null,
           lockedUntil: null,
           data: null,
-          lastError: 'Ссылка в письме истекла, пока письмо ждало отправки: письмо не отправлено',
+          lastError: LINK_EXPIRED_ERROR,
         })
         .where(
           and(
