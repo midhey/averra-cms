@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.20.0](https://github.com/midhey/averra-cms/compare/v0.19.2...v0.20.0) (2026-12-22)
+
+
+### Features
+
+* sign in to the site account area with a passkey ([f98520f](https://github.com/midhey/averra-cms/commit/f98520fe82771912bce2511ae5701cd660b3a052))
+* visitor account area on the site with email code sign-in ([9d9c76b](https://github.com/midhey/averra-cms/commit/9d9c76bf6a92a32a5ff6d80725778f0dcc728cd0))
+
 ## [0.19.2](https://github.com/midhey/averra-cms/compare/v0.19.1...v0.19.2) (2026-12-21)
 
 
