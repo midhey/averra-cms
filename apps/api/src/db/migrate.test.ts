@@ -736,3 +736,61 @@ describe('миграция 0043_sessions_forget_ip', () => {
     expect(learn.rows).toEqual([{ token: 'learn-token', ip_address: null, user_agent: 'Safari' }])
   })
 })
+
+describe('миграция 0050_site_users', () => {
+  it('переносит учеников и сессии в аккаунты сайта, прогресс остаётся у ученика', async () => {
+    client = new PGlite()
+    const before = readdirSync(new URL('../../drizzle', import.meta.url))
+      .filter((name) => name.endsWith('.sql') && name < '0050')
+      .map((name) => name.replace(/\.sql$/, ''))
+      .sort()
+    for (const name of before) await applyMigration(client, name)
+    const siteId = '00000000-0000-4000-8000-000000000050'
+    const studentId = '00000000-0000-4000-8000-000000000250'
+    await client.exec(`
+      INSERT INTO sites (id, name, theme) VALUES ('${siteId}', 'Сайт', '{}');
+      INSERT INTO learn_students
+          (id, site_id, email, name, email_verified, consent_at, consent_text, consent_policy_url)
+        VALUES ('${studentId}', '${siteId}', 'student@example.ru', 'Анна', true, now(), 'Согласие', '/privacy');
+      INSERT INTO learn_stats (student_id, stats, courses) VALUES ('${studentId}', '{}', '{}');
+      INSERT INTO learn_sessions (user_id, token, expires_at, user_agent)
+        VALUES ('${studentId}', 'learn-token', now() + interval '1 day', 'Safari');
+      INSERT INTO learn_verifications (identifier, value, expires_at)
+        VALUES ('code', 'value', now() + interval '1 day');
+    `)
+
+    await applyMigration(client, '0050_site_users')
+
+    const rows = async (query: string) => (await client?.query(query))?.rows
+    expect(await rows('SELECT id, site_id, email, name, email_verified FROM site_users')).toEqual([
+      {
+        id: studentId,
+        site_id: siteId,
+        email: 'student@example.ru',
+        name: 'Анна',
+        email_verified: true,
+      },
+    ])
+    expect(await rows('SELECT id, user_id FROM learn_students')).toEqual([
+      { id: studentId, user_id: studentId },
+    ])
+    expect(await rows('SELECT user_id, token, user_agent FROM site_sessions')).toEqual([
+      { user_id: studentId, token: 'learn-token', user_agent: 'Safari' },
+    ])
+    expect(await rows('SELECT identifier FROM site_verifications')).toEqual([
+      { identifier: 'code' },
+    ])
+    expect(await rows('SELECT id FROM learn_sessions')).toEqual([])
+    expect(await rows('SELECT student_id FROM learn_stats')).toEqual([{ student_id: studentId }])
+
+    // Прежняя версия после отката образа пишет ученика по-старому
+    await client.exec(`INSERT INTO learn_students
+        (site_id, email, name, consent_at, consent_text, consent_policy_url)
+      VALUES ('${siteId}', 'old@example.ru', '', now(), 'Согласие', '/privacy')`)
+
+    // Удаление человека забирает ученика и сессии
+    await client.exec(`DELETE FROM site_users WHERE id = '${studentId}'`)
+    expect(await rows('SELECT id FROM site_sessions')).toEqual([])
+    expect(await rows('SELECT student_id FROM learn_stats')).toEqual([])
+  })
+})

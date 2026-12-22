@@ -636,8 +636,11 @@ export const learnUnitRevisions = pgTable(
   ],
 )
 
-export const learnStudents = pgTable(
-  'learn_students',
+// Люди сайта: посетители, у которых есть аккаунт. Основная таблица общего механизма входа
+// (modules/accounts): почта, имя и сессии — только здесь. Аддоны держат своё в своих таблицах и
+// ссылаются сюда (learn_students.user_id). Сотрудники админки — отдельно, в users
+export const siteUsers = pgTable(
+  'site_users',
   {
     id: uuid().primaryKey().defaultRandom(),
     siteId: uuid()
@@ -647,16 +650,100 @@ export const learnStudents = pgTable(
     name: text().notNull(),
     emailVerified: boolean().notNull().default(false),
     image: text(),
+    createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [index('site_users_site_id_idx').on(table.siteId)],
+)
+
+export const siteSessions = pgTable(
+  'site_sessions',
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    userId: uuid()
+      .notNull()
+      .references(() => siteUsers.id, { onDelete: 'cascade' }),
+    token: text().notNull().unique(),
+    expiresAt: timestamp({ withTimezone: true }).notNull(),
+    createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+    ipAddress: text(),
+    userAgent: text(),
+  },
+  (table) => [
+    index('site_sessions_user_id_idx').on(table.userId),
+    index('site_sessions_expires_at_idx').on(table.expiresAt),
+  ],
+)
+
+// Better Auth проверяет все свои модели при запуске. При входе по коду эта таблица пуста.
+export const siteAccounts = pgTable(
+  'site_accounts',
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    userId: uuid()
+      .notNull()
+      .references(() => siteUsers.id, { onDelete: 'cascade' }),
+    accountId: text().notNull(),
+    providerId: text().notNull(),
+    accessToken: text(),
+    refreshToken: text(),
+    idToken: text(),
+    accessTokenExpiresAt: timestamp({ withTimezone: true }),
+    refreshTokenExpiresAt: timestamp({ withTimezone: true }),
+    scope: text(),
+    password: text(),
+    createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [index('site_accounts_user_id_idx').on(table.userId)],
+)
+
+// Коды входа и подтверждения почты: идентификатор и значение — без самого адреса и кода
+export const siteVerifications = pgTable(
+  'site_verifications',
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    identifier: text().notNull().unique(),
+    value: text().notNull(),
+    expiresAt: timestamp({ withTimezone: true }).notNull(),
+    createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [index('site_verifications_expires_at_idx').on(table.expiresAt)],
+)
+
+// Ученик — запись Learn о человеке сайта: согласие, последний визит, к ней привязаны прогресс,
+// доступы и оплаты. Почта и имя — в site_users
+export const learnStudents = pgTable(
+  'learn_students',
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    siteId: uuid()
+      .notNull()
+      .references(() => sites.id, { onDelete: 'cascade' }),
+    // Пусто только у записей прежней версии API, если на неё откатывались: новая пишет всегда
+    userId: uuid()
+      .unique('learn_students_user_id_unique')
+      .references(() => siteUsers.id, { onDelete: 'cascade' }),
     consentAt: timestamp({ withTimezone: true }).notNull(),
     consentText: text().notNull(),
     consentPolicyUrl: text().notNull(),
     lastSeenAt: timestamp({ withTimezone: true }),
     createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+    // Прежнее место почты и имени (до site_users). Код их не читает и не пишет; колонки удалим
+    // вторым шагом, когда откат на версию без site_users станет не нужен
+    legacyEmail: text('email').unique(),
+    legacyName: text('name'),
+    legacyEmailVerified: boolean('email_verified').notNull().default(false),
+    legacyImage: text('image'),
   },
   (table) => [index('learn_students_site_id_idx').on(table.siteId)],
 )
 
+// learn_sessions, learn_accounts и learn_verifications — прежний вход Learn. Миграция перенесла их в
+// site_*, код таблиц не касается; удалим вместе с колонками legacy* у learn_students
 export const learnSessions = pgTable(
   'learn_sessions',
   {
@@ -677,7 +764,6 @@ export const learnSessions = pgTable(
   ],
 )
 
-// Better Auth проверяет все свои модели при запуске. При входе по коду эта таблица пуста.
 export const learnAccounts = pgTable(
   'learn_accounts',
   {

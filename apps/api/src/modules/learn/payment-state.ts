@@ -7,6 +7,7 @@ import {
   learnStudents,
   siteMembers,
   sites,
+  siteUsers,
   users,
 } from '../../db/schema'
 import { type DbOrTx, enqueueMail, type Tx } from '../../mail/outbox'
@@ -21,10 +22,11 @@ const paymentIs = (key: Pick<Payment, 'siteId' | 'id'>) =>
 
 export async function lockStudent(tx: Tx, siteId: string, studentId: string) {
   const [student] = await tx
-    .select({ id: learnStudents.id, email: learnStudents.email })
+    .select({ id: learnStudents.id, email: siteUsers.email })
     .from(learnStudents)
+    .innerJoin(siteUsers, eq(siteUsers.id, learnStudents.userId))
     .where(and(eq(learnStudents.siteId, siteId), eq(learnStudents.id, studentId)))
-    .for('update')
+    .for('update', { of: learnStudents })
   return student
 }
 
@@ -153,8 +155,9 @@ async function queuePaymentMail(
   const { siteId, studentId } = payment
   const [student] = studentId
     ? await tx
-        .select({ email: learnStudents.email })
+        .select({ email: siteUsers.email })
         .from(learnStudents)
+        .innerJoin(siteUsers, eq(siteUsers.id, learnStudents.userId))
         .where(and(eq(learnStudents.id, studentId), eq(learnStudents.siteId, siteId)))
     : []
   const sale = payment.status === 'succeeded'

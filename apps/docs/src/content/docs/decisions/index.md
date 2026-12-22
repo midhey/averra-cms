@@ -19,7 +19,7 @@ sidebar:
 - [Одна установка — один сайт](/averra-cms/decisions/single-site/)
 - [Секции, а не свободный холст](/averra-cms/decisions/sections/)
 - [Статический сайт, собранный на сервере](/averra-cms/decisions/static-output/)
-- [Посетители сайта — потом](/averra-cms/decisions/visitors-later/)
+- [Один вход для людей сайта](/averra-cms/decisions/site-accounts/)
 - [Ссылка на черновики для заказчика](/averra-cms/decisions/preview-link/)
 - [Роли, участники и профиль](/averra-cms/decisions/roles/)
 - [Заявки видит администратор сайта, а не редактор и не

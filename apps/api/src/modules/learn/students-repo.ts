@@ -30,6 +30,7 @@ import {
   learnModuleAccess,
   learnPayments,
   learnStudents,
+  siteUsers,
   users,
 } from '../../db/schema'
 import { learnRepo } from './repo'
@@ -42,15 +43,17 @@ import { studentOverview } from './student-overview'
 
 const studentIs = (siteId: string, id: string) =>
   and(eq(learnStudents.siteId, siteId), eq(learnStudents.id, id))
+// Почта и имя ученика — в аккаунте сайта
+const accountOf = eq(siteUsers.id, learnStudents.userId)
 const profile = {
   id: learnStudents.id,
-  email: learnStudents.email,
-  name: learnStudents.name,
+  email: siteUsers.email,
+  name: siteUsers.name,
   createdAt: learnStudents.createdAt,
   lastSeenAt: lastVisit.as('last_seen_at'),
 }
 
-function matches(q: string | undefined, fields: typeof learnStudents | typeof learnInvitations) {
+function matches(q: string | undefined, fields: typeof siteUsers | typeof learnInvitations) {
   const escaped = q?.replace(/[\\%_]/g, '\\$&')
   return escaped
     ? or(ilike(fields.email, `%${escaped}%`), ilike(fields.name, `%${escaped}%`))
@@ -125,10 +128,11 @@ export function learnStudentsRepo(db: Db, retentionDays = 180) {
           invitationGrant: sql<LearnGrantAccess | null>`null::jsonb`.as('invitation_grant'),
         })
         .from(learnStudents)
+        .innerJoin(siteUsers, accountOf)
         .where(
           and(
             eq(learnStudents.siteId, siteId),
-            matches(q, learnStudents),
+            matches(q, siteUsers),
             filter === 'access' ? hasAccess : filter === 'invited' ? sql`false` : undefined,
             contact
               ? contactPredicate(db, contact, { siteId, course, period, now, salesEnabled })
@@ -155,10 +159,11 @@ export function learnStudentsRepo(db: Db, retentionDays = 180) {
               db
                 .select({ id: learnStudents.id })
                 .from(learnStudents)
+                .innerJoin(siteUsers, accountOf)
                 .where(
                   and(
                     eq(learnStudents.siteId, learnInvitations.siteId),
-                    eq(learnStudents.email, learnInvitations.email),
+                    eq(siteUsers.email, learnInvitations.email),
                   ),
                 ),
             ),
@@ -228,8 +233,9 @@ export function learnStudentsRepo(db: Db, retentionDays = 180) {
       after?: string,
     ) {
       return db
-        .select({ id: learnStudents.id, name: learnStudents.name, email: learnStudents.email })
+        .select({ id: learnStudents.id, name: siteUsers.name, email: siteUsers.email })
         .from(learnStudents)
+        .innerJoin(siteUsers, accountOf)
         .where(
           and(
             eq(learnStudents.siteId, siteId),
@@ -242,7 +248,11 @@ export function learnStudentsRepo(db: Db, retentionDays = 180) {
     },
 
     async detail(siteId: string, id: string, now = new Date()) {
-      const [student] = await db.select(profile).from(learnStudents).where(studentIs(siteId, id))
+      const [student] = await db
+        .select(profile)
+        .from(learnStudents)
+        .innerJoin(siteUsers, accountOf)
+        .where(studentIs(siteId, id))
       const grants = allGrants(db, siteId)
       if (student) {
         const [details, rows, purchases] = await Promise.all([

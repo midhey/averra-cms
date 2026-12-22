@@ -16,16 +16,16 @@ import {
   learnPaidModuleAccess,
   learnPayments,
   learnProgress,
-  learnSessions,
   learnStats,
   learnStudents,
   learnSyncBatches,
   learnUnits,
-  learnVerifications,
   learnVocab,
+  siteUsers,
 } from '../../db/schema'
 import type { Tx } from '../../mail/outbox'
 import { sha256 } from '../../secrets'
+import { cleanupAccounts } from '../accounts/repo'
 import { effectiveLessonAccess } from './repo'
 import { moduleGrantTables, publishedUnitModule } from './student-access'
 
@@ -34,7 +34,34 @@ const clockToleranceMs = 5 * 60_000
 const lessonKey = (course: string, lesson: string) => `${course}/${lesson}`
 const timestamp = (date?: Date | null) => date?.toISOString() ?? null
 
-type Student = { id: string; siteId: string; name: string }
+type Student = { id: string; siteId: string; userId: string; name: string }
+/** Ученик вместе с почтой и именем: они — в аккаунте сайта */
+const studentRow = {
+  id: learnStudents.id,
+  siteId: learnStudents.siteId,
+  userId: siteUsers.id,
+  email: siteUsers.email,
+  name: siteUsers.name,
+  consentAt: learnStudents.consentAt,
+  consentText: learnStudents.consentText,
+  consentPolicyUrl: learnStudents.consentPolicyUrl,
+  lastSeenAt: learnStudents.lastSeenAt,
+  createdAt: learnStudents.createdAt,
+}
+
+async function lockedStudent(tx: Tx, siteId: string, id: string, strength: 'share' | 'update') {
+  const studentIs = and(eq(learnStudents.siteId, siteId), eq(learnStudents.id, id))
+  await tx.select({ id: learnStudents.id }).from(learnStudents).where(studentIs).for(strength)
+  // Вторым запросом: дождавшись блокировки, один запрос взял бы имя из site_users по снимку до
+  // неё — и параллельная синхронизация вернула бы прежнее имя
+  const [student] = await tx
+    .select(studentRow)
+    .from(learnStudents)
+    .innerJoin(siteUsers, eq(siteUsers.id, learnStudents.userId))
+    .where(studentIs)
+  return student
+}
+
 type WordChange = NonNullable<LearnSyncBatch['vocab']>[number]
 
 const vocabCardChars = 4_000
@@ -226,9 +253,9 @@ async function writeStats(tx: Tx, student: Student, batch: LearnSyncBatch) {
     .onConflictDoUpdate({ target: learnStats.studentId, set: row })
   if (name !== student.name)
     await tx
-      .update(learnStudents)
+      .update(siteUsers)
       .set({ name, updatedAt: new Date() })
-      .where(eq(learnStudents.id, student.id))
+      .where(eq(siteUsers.id, student.userId))
 }
 
 async function readState(tx: Tx, student: Student): Promise<LearnSyncSnapshot> {
@@ -595,16 +622,10 @@ export function learnProgressRepo(
   vocabLimits: LearnVocabLimits = learnVocabLimits,
   attemptLimits: LearnAttemptLimits = learnAttemptLimits,
 ) {
-  const studentIs = (siteId: string, id: string) =>
-    and(eq(learnStudents.siteId, siteId), eq(learnStudents.id, id))
   return {
     state(siteId: string, id: string) {
       return db.transaction(async (tx) => {
-        const [student] = await tx
-          .select()
-          .from(learnStudents)
-          .where(studentIs(siteId, id))
-          .for('share')
+        const student = await lockedStudent(tx, siteId, id, 'share')
         if (!student) return undefined
         const { email, name } = student
         return { profile: { id, email, name }, snapshot: await readState(tx, student) }
@@ -619,11 +640,7 @@ export function learnProgressRepo(
     sync(siteId: string, id: string, batch: LearnSyncBatch, now = new Date()) {
       return db.transaction(async (tx): Promise<{ skipped: number } | undefined> => {
         // Сериализуем применение пакетов одного ученика, в том числе при входе с двух устройств.
-        const [student] = await tx
-          .select()
-          .from(learnStudents)
-          .where(studentIs(siteId, id))
-          .for('update')
+        const student = await lockedStudent(tx, siteId, id, 'update')
         if (!student) return undefined
         const [receipt] = await tx
           .insert(learnSyncBatches)
@@ -696,11 +713,7 @@ export function learnProgressRepo(
 
     export(siteId: string, id: string, now = new Date()) {
       return db.transaction(async (tx) => {
-        const [student] = await tx
-          .select()
-          .from(learnStudents)
-          .where(studentIs(siteId, id))
-          .for('share')
+        const student = await lockedStudent(tx, siteId, id, 'share')
         if (!student) return undefined
         const attempts = await tx
           .select({
@@ -813,14 +826,7 @@ export function learnProgressRepo(
           .delete(learnAttempts)
           .where(lt(learnAttempts.answeredAt, attemptCutoff(now, retentionDays)))
           .returning({ id: learnAttempts.id })
-        const codes = await tx
-          .delete(learnVerifications)
-          .where(lt(learnVerifications.expiresAt, now))
-          .returning({ id: learnVerifications.id })
-        const sessions = await tx
-          .delete(learnSessions)
-          .where(lt(learnSessions.expiresAt, now))
-          .returning({ id: learnSessions.id })
+        const accounts = await cleanupAccounts(tx, now)
         const receipts = await tx
           .delete(learnSyncBatches)
           .where(lt(learnSyncBatches.createdAt, attemptCutoff(now, learnSyncReceipts.days)))
@@ -839,9 +845,7 @@ export function learnProgressRepo(
             and ranked.place > ${learnSyncReceipts.perStudent}
           returning receipt.id
         `)
-        return (
-          attempts.length + codes.length + sessions.length + receipts.length + extra.rows.length
-        )
+        return attempts.length + accounts + receipts.length + extra.rows.length
       })
     },
   }

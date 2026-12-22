@@ -30,9 +30,10 @@ import { diskStorage } from './media/disk-storage'
 import type { ImageProcessor } from './media/processor'
 import { sharpIcons } from './media/sharp-favicon'
 import { sharpProcessor } from './media/sharp-processor'
+import { deriveAccountSecret } from './modules/accounts/auth'
 import type { PublishedSite } from './modules/export/routes'
 import type { LeadLimits } from './modules/leads/public-routes'
-import { createLearnAuth, deriveLearnSecret } from './modules/learn/student-auth'
+import { createLearnAuth } from './modules/learn/student-auth'
 import type { ReleaseNotFoundPage } from './modules/site/routes'
 import { sitesRepo } from './modules/sites/repo'
 import type { HostStatus } from './modules/status/service'
@@ -252,7 +253,7 @@ export async function createTestApi({
           origin: testOrigins.learn,
           loginUrl: `${testOrigins.learn}/login`,
           secure: true,
-          secret: await deriveLearnSecret(DEV_AUTH_SECRET),
+          secret: await deriveAccountSecret(DEV_AUTH_SECRET),
           secretBox,
         })
       : undefined,

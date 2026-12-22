@@ -15,13 +15,13 @@ import {
   learnPayments,
   learnProducts,
   learnProgress,
-  learnStudents,
 } from '../../db/schema'
 import { fakePaymentProvider } from '../../payments/testing/fake-provider'
 import { createTestApiForTest, type TestApi } from '../../testing'
 import { importLearnCourses } from './import'
 import { daysFrom, isoDay } from './overview-period'
 import { learnOverview } from './overview-repo'
+import { insertStudents } from './student-fixtures'
 
 const now = new Date('2026-11-30T12:00:00Z')
 const at = (days: number) => daysFrom(now, days)
@@ -90,7 +90,7 @@ async function seed(api: TestApi) {
     consentText: 'Согласие',
     consentPolicyUrl: 'https://example.test/privacy',
   }))
-  await db.insert(learnStudents).values(students)
+  await insertStudents(db, students)
   const student = (index: number) => students[index]?.id ?? ''
   const courses = await db.select().from(learnCourses)
   const [english, itEnglish] = [course.slug, otherCourse.slug].map(

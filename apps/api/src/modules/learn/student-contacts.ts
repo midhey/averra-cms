@@ -11,9 +11,9 @@ import {
   learnLessons,
   learnPayments,
   learnProgress,
-  learnSessions,
   learnStudents,
   learnUnits,
+  siteSessions,
 } from '../../db/schema'
 import type { DbOrTx } from '../../mail/outbox'
 import { daysFrom, overviewPeriod } from './overview-period'
@@ -30,8 +30,8 @@ type ContactScope = {
 }
 
 export const lastVisit = sql`coalesce(${learnStudents.lastSeenAt}, (
-  select max(${learnSessions.createdAt}) from ${learnSessions}
-  where ${learnSessions.userId} = ${learnStudents.id}
+  select max(${siteSessions.createdAt}) from ${siteSessions}
+  where ${siteSessions.userId} = ${learnStudents.userId}
 ), ${learnStudents.createdAt})`.mapWith((value: string | Date): Date | null =>
   value instanceof Date ? value : new Date(value),
 )

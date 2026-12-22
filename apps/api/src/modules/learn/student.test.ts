@@ -9,7 +9,7 @@ import {
   learnRegistrationConsent,
   Uuid,
 } from '@averra/schema'
-import { eq, sql } from 'drizzle-orm'
+import { eq, getTableColumns, sql } from 'drizzle-orm'
 import { beforeEach, describe, expect, it } from 'vitest'
 import {
   learnAccess,
@@ -17,14 +17,15 @@ import {
   learnInvitations,
   learnLessons,
   learnModuleAccess,
-  learnSessions,
   learnStats,
   learnStudents,
   learnSyncBatches,
-  learnVerifications,
   learnVocab,
   mailOutbox,
+  siteSessions,
   sites,
+  siteUsers,
+  siteVerifications,
 } from '../../db/schema'
 import { dailyMailLimits } from '../../mail/daily-limits'
 import { mailboxKey } from '../../mail/mailbox-key'
@@ -185,8 +186,8 @@ describe('Вход и данные ученика', () => {
       expect(registration.policyUrl).toBe('https://example.test/privacy')
       expect(registration.name).toBeUndefined()
       expect(await api.db.select().from(learnStudents)).toHaveLength(0)
-      expect(await api.db.select().from(learnSessions)).toHaveLength(0)
-      const [proof] = await api.db.select().from(learnVerifications)
+      expect(await api.db.select().from(siteSessions)).toHaveLength(0)
+      const [proof] = await api.db.select().from(siteVerifications)
       expect(proof?.identifier).toMatch(/^learn-register#/u)
       expect(proof?.value).toMatch(/^learn-confirmation#[\w-]{43}$/u)
       expect(proof?.value).not.toContain(input.confirmation)
@@ -220,20 +221,28 @@ describe('Вход и данные ученика', () => {
       expect(await api.db.select().from(learnStudents)).toMatchObject([
         {
           id: profile.id,
-          emailVerified: true,
           consentPolicyUrl: registration.policyUrl,
           consentText: learnRegistrationConsent.join(''),
         },
       ])
+      expect(await api.db.select().from(siteUsers)).toMatchObject([
+        { siteId: api.demoSiteId, email, emailVerified: true, name: profile.name },
+      ])
       // IP ученика в сессию не пишется: без хука Better Auth положил бы туда IP или пустую строку
-      expect(await api.db.select().from(learnSessions)).toMatchObject([{ ipAddress: null }])
-      expect(await api.db.select().from(learnVerifications)).toHaveLength(0)
+      expect(await api.db.select().from(siteSessions)).toMatchObject([{ ipAddress: null }])
+      expect(await api.db.select().from(siteVerifications)).toHaveLength(0)
     },
   )
 
   it('после кода входит в существующий аккаунт из обоих сценариев', async () => {
     const { id } = await login()
-    const [before] = await api.db.select().from(learnStudents).where(eq(learnStudents.id, id))
+    const row = () =>
+      api.db
+        .select({ ...getTableColumns(learnStudents), name: siteUsers.name })
+        .from(learnStudents)
+        .innerJoin(siteUsers, eq(siteUsers.id, learnStudents.userId))
+        .where(eq(learnStudents.id, id))
+    const [before] = await row()
     for (const intent of ['login', 'register'] as const) {
       const code = await codeFor(email)
       const wrong = code === '000000' ? '000001' : '000000'
@@ -246,13 +255,41 @@ describe('Вход и данные ученика', () => {
       expect(await response.json()).toEqual({ id, email, name: before?.name })
       expect(response.headers.getSetCookie()).toHaveLength(1)
     }
-    const [after] = await api.db.select().from(learnStudents).where(eq(learnStudents.id, id))
+    const [after] = await row()
     expect(after).toMatchObject({
       name: before?.name,
       consentAt: before?.consentAt,
       consentText: before?.consentText,
       consentPolicyUrl: before?.consentPolicyUrl,
     })
+  })
+
+  it('аккаунт сайта без Learn: свой код подходит, но учеником делает только согласие', async () => {
+    const [account] = await api.db
+      .insert(siteUsers)
+      .values({ siteId: api.demoSiteId, email, name: 'Анна', emailVerified: true })
+      .returning()
+    // Сразу после кода — не вход, а запрос согласия Learn: сессии и записи ученика ещё нет
+    const { input } = await confirmEmail(email, 'login')
+    expect(await api.db.select().from(siteSessions)).toHaveLength(0)
+    expect(await api.db.select().from(learnStudents)).toHaveLength(0)
+
+    const response = await request('/auth/register', 'POST', input)
+    expect(response.status).toBe(200)
+    const profile = LearnStudentProfile.parse(await response.json())
+    expect(profile).toMatchObject({ email, name: 'Анна' })
+    // Человек тот же, второй аккаунт не появился, запись ученика ссылается на него
+    expect(await api.db.select().from(siteUsers)).toHaveLength(1)
+    expect(await api.db.select().from(learnStudents)).toMatchObject([
+      { id: profile.id, userId: account?.id, consentText: learnRegistrationConsent.join('') },
+    ])
+  })
+
+  it('сессия аккаунта без записи ученика для Learn — гость', async () => {
+    const { id, cookie } = await login()
+    await api.db.delete(learnStudents).where(eq(learnStudents.id, id))
+    expect(await api.db.select().from(siteSessions)).toHaveLength(1)
+    expect((await request('/me/state', 'GET', undefined, cookie)).status).toBe(401)
   })
 
   it('привязывает подтверждение к сайту, адресу, сценарию и политике', async () => {
@@ -288,7 +325,7 @@ describe('Вход и данные ученика', () => {
 
   it('отклоняет истёкшее и заменённое подтверждения и принимает новый код', async () => {
     const expired = await confirmEmail(email)
-    await api.db.update(learnVerifications).set({ expiresAt: new Date('2000-01-01') })
+    await api.db.update(siteVerifications).set({ expiresAt: new Date('2000-01-01') })
     const result = await request('/auth/register', 'POST', expired.input)
     expect(result.status).toBe(400)
     expect(await result.json()).toMatchObject({ error: { issues: [{ path: 'confirmation' }] } })
@@ -350,7 +387,7 @@ describe('Вход и данные ученика', () => {
       (await request('/auth/request', 'POST', { email }, undefined, testOrigins.admin)).status,
     ).toBe(403)
     const code = await codeFor(email)
-    await api.db.update(learnVerifications).set({ expiresAt: new Date('2000-01-01') })
+    await api.db.update(siteVerifications).set({ expiresAt: new Date('2000-01-01') })
     expect((await request('/auth/verify', 'POST', { email, code, consent: true })).status).toBe(400)
     for (let i = 1; i < learnRequestCodeLimits.email; i++) {
       expect((await request('/auth/request', 'POST', { email })).status).toBe(200)
@@ -574,6 +611,7 @@ describe('Вход и данные ученика', () => {
     expect(removed.headers.getSetCookie()[0]).toContain('Max-Age=0')
     expect((await request('/me/state', 'GET', undefined, cookie)).status).toBe(401)
     expect(await api.db.select().from(learnStudents).where(eq(learnStudents.id, id))).toEqual([])
+    expect(await api.db.select().from(siteUsers).where(eq(siteUsers.email, email))).toEqual([])
     expect(await api.db.select().from(mailOutbox).where(eq(mailOutbox.recipient, email))).toEqual(
       [],
     )

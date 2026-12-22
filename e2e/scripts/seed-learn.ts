@@ -7,11 +7,11 @@ import {
   learnCourses,
   learnLessons,
   learnProgress,
-  learnStudents,
 } from '../../apps/api/src/db/schema'
 import { seedDemo } from '../../apps/api/src/db/seed'
 import { importLearnCourses } from '../../apps/api/src/modules/learn/import'
 import { daysFrom, isoDay } from '../../apps/api/src/modules/learn/overview-period'
+import { insertStudents } from '../../apps/api/src/modules/learn/student-fixtures'
 
 // Сид и сервер работают с одной базой e2e по очереди, чтобы PGlite не открывал её дважды.
 const { db, close } = createDb(fileURLToPath(new URL('../.data/pglite', import.meta.url)))
@@ -352,18 +352,16 @@ try {
       createdAt: daysFrom(now, -21),
     },
   ]
-  const rows = await db
-    .insert(learnStudents)
-    .values(
-      students.map((student) => ({
-        ...student,
-        siteId: demoSiteId,
-        consentAt: student.createdAt,
-        consentText: 'Согласие для теста',
-        consentPolicyUrl: 'https://example.test/privacy',
-      })),
-    )
-    .returning({ id: learnStudents.id, createdAt: learnStudents.createdAt })
+  const rows = await insertStudents(
+    db,
+    students.map((student) => ({
+      ...student,
+      siteId: demoSiteId,
+      consentAt: student.createdAt,
+      consentText: 'Согласие для теста',
+      consentPolicyUrl: 'https://example.test/privacy',
+    })),
+  )
   await db.insert(learnProgress).values(
     rows.map(({ id, createdAt }) => ({
       studentId: id,

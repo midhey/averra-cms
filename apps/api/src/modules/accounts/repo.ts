@@ -1,0 +1,89 @@
+import { and, eq, gt, lt, sql } from 'drizzle-orm'
+import { hashVerificationIdentifier } from '../../auth/password-reset'
+import { siteSessions, siteUsers, siteVerifications } from '../../db/schema'
+import type { Tx } from '../../mail/outbox'
+
+/** Вход, регистрация, приглашение и удаление по одному адресу идут по очереди и видят друг друга */
+export function lockAccountEmail(tx: Tx, email: string) {
+  return tx.execute(
+    sql`select pg_advisory_xact_lock(hashtextextended(${`site-account:${email}`}, 0))`,
+  )
+}
+
+export async function findAccount(tx: Tx, email: string) {
+  const [account] = await tx
+    .select({ id: siteUsers.id, siteId: siteUsers.siteId })
+    .from(siteUsers)
+    .where(eq(siteUsers.email, email))
+  return account
+}
+
+// Формат идентификатора sign-in в плагине emailOTP (toOTPIdentifier).
+const codeIdentifier = (email: string) => hashVerificationIdentifier(`sign-in-otp-${email}`)
+
+/** Погасить код входа: им воспользовались или запрошен новый */
+export async function dropCode(tx: Tx, email: string) {
+  await tx
+    .delete(siteVerifications)
+    .where(eq(siteVerifications.identifier, await codeIdentifier(email)))
+}
+
+/**
+ * Подтверждение почты: код уже проверен и погашен, а человеку ещё нужно, например, дать согласие.
+ * purpose разделяет подтверждения разных мест, value — отпечаток условий, на которых оно выдано
+ */
+type Confirmation = { purpose: string; siteId: string; email: string }
+const confirmationIdentifier = ({ purpose, siteId, email }: Confirmation) =>
+  hashVerificationIdentifier(`${purpose}:${siteId}:${email}`)
+
+export async function saveConfirmation(
+  tx: Tx,
+  confirmation: Confirmation,
+  value: string,
+  expiresAt: Date,
+) {
+  const row = { identifier: await confirmationIdentifier(confirmation), value, expiresAt }
+  await tx
+    .insert(siteVerifications)
+    .values(row)
+    .onConflictDoUpdate({ target: siteVerifications.identifier, set: row })
+}
+
+/** Погасить подтверждение. true — оно было, не истекло и выдано на тех же условиях */
+export async function takeConfirmation(tx: Tx, confirmation: Confirmation, value: string) {
+  const [taken] = await tx
+    .delete(siteVerifications)
+    .where(
+      and(
+        eq(siteVerifications.identifier, await confirmationIdentifier(confirmation)),
+        eq(siteVerifications.value, value),
+        gt(siteVerifications.expiresAt, new Date()),
+      ),
+    )
+    .returning({ id: siteVerifications.id })
+  return Boolean(taken)
+}
+
+export async function dropConfirmation(tx: Tx, confirmation: Confirmation) {
+  await tx
+    .delete(siteVerifications)
+    .where(eq(siteVerifications.identifier, await confirmationIdentifier(confirmation)))
+}
+
+/** Удалить человека: сессии и записи аддонов о нём уходят по внешним ключам */
+export async function deleteAccount(tx: Tx, id: string) {
+  await tx.delete(siteUsers).where(eq(siteUsers.id, id))
+}
+
+/** Истёкшие коды, подтверждения и сессии */
+export async function cleanupAccounts(tx: Tx, now: Date) {
+  const codes = await tx
+    .delete(siteVerifications)
+    .where(lt(siteVerifications.expiresAt, now))
+    .returning({ id: siteVerifications.id })
+  const sessions = await tx
+    .delete(siteSessions)
+    .where(lt(siteSessions.expiresAt, now))
+    .returning({ id: siteSessions.id })
+  return codes.length + sessions.length
+}
