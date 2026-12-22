@@ -718,6 +718,28 @@ export const siteVerifications = pgTable(
   (table) => [index('site_verifications_expires_at_idx').on(table.expiresAt)],
 )
 
+// Ключи входа (passkey): открытая половина ключа с устройства человека. Отпечаток и закрытый ключ
+// устройство не отдаёт. Имена полей — плагина passkey из Better Auth
+export const sitePasskeys = pgTable(
+  'site_passkeys',
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    userId: uuid()
+      .notNull()
+      .references(() => siteUsers.id, { onDelete: 'cascade' }),
+    name: text(),
+    credentialID: text('credential_id').notNull().unique(),
+    publicKey: text().notNull(),
+    counter: bigint({ mode: 'number' }).notNull(),
+    deviceType: text().notNull(),
+    backedUp: boolean().notNull(),
+    transports: text(),
+    aaguid: text(),
+    createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [index('site_passkeys_user_id_idx').on(table.userId)],
+)
+
 // Ученик — запись Learn о человеке сайта: согласие, последний визит, к ней привязаны прогресс,
 // доступы и оплаты. Почта и имя — в site_users
 export const learnStudents = pgTable(

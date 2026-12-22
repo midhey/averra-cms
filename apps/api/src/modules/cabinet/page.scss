@@ -183,6 +183,73 @@ main > .account-home {
     cursor: pointer;
   }
 
+  // Кнопки ключа скрыты, пока их не покажет скрипт: display у .button иначе сильнее hidden
+  [hidden] {
+    display: none;
+  }
+
+  .passkey {
+    display: grid;
+    gap: 1.125rem;
+    justify-items: start;
+  }
+
+  .button svg {
+    flex: none;
+    margin-inline-end: 0.625rem;
+  }
+
+  .or {
+    display: flex;
+    gap: 0.875rem;
+    align-items: center;
+    inline-size: 100%;
+    color: var(--color-muted);
+    font-size: 0.875rem;
+  }
+
+  .or::before,
+  .or::after {
+    flex: 1;
+    border-block-start: 1px solid var(--color-border);
+    content: "";
+  }
+
+  .badge {
+    display: grid;
+    place-items: center;
+    inline-size: 4rem;
+    block-size: 4rem;
+    border: 1px solid var(--color-border);
+    border-radius: 50%;
+    color: var(--color-accent);
+    background: var(--color-surface);
+  }
+
+  .passkeys {
+    display: grid;
+    gap: 0.75rem;
+    padding-block-end: 1rem;
+    border-block-end: 1px solid var(--color-border);
+    list-style: none;
+  }
+
+  .passkeys li {
+    display: flex;
+    gap: 0.875rem;
+    align-items: center;
+  }
+
+  .passkeys svg {
+    flex: none;
+  }
+
+  .passkeys span {
+    display: grid;
+    flex: 1;
+    min-inline-size: 0;
+  }
+
   .links {
     display: flex;
     flex-wrap: wrap;
@@ -349,6 +416,14 @@ main > .account-home {
 
     .links form {
       justify-items: start;
+    }
+
+    .passkey {
+      justify-items: stretch;
+    }
+
+    .later {
+      justify-items: center;
     }
   }
 

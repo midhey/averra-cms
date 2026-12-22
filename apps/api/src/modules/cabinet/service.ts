@@ -7,7 +7,7 @@ import { enqueueMail, type Tx } from '../../mail/outbox'
 import { accountCodeMinutes } from '../../mail/templates/account-login'
 import { toMailLine } from '../../mail/templates/line'
 import { toHex } from '../../secrets'
-import { createAccountAuth } from '../accounts/auth'
+import { createAccountAuth, type PasskeyResponse } from '../accounts/auth'
 import {
   type AccountAddon,
   deleteAccount,
@@ -15,7 +15,10 @@ import {
   dropConfirmation,
   failQueuedCodes,
   findAccount,
+  listPasskeys,
   lockAccountEmail,
+  passkeyOwner,
+  removePasskey,
   saveConfirmation,
   takeConfirmation,
 } from '../accounts/repo'
@@ -26,6 +29,8 @@ import {
 const registrationMinutes = 15
 /** Последних заявок в кабинете: листать их человеку незачем, а страница не растёт без предела */
 const REQUESTS_SHOWN = 50
+/** Ключей у одного человека: устройств больше не бывает, а таблица не растёт без предела */
+export const PASSKEYS_MAX = 10
 
 export const cabinetConsent = [
   'Даю согласие на обработку персональных данных по ',
@@ -190,6 +195,18 @@ export function createCabinet(db: Db, { origin, secret, secretBox, addons = [] }
 
     async rename(id: string, name: string) {
       await db.update(siteUsers).set({ name, updatedAt: new Date() }).where(eq(siteUsers.id, id))
+    },
+
+    passkeys: (id: string) => listPasskeys(db, id),
+    passkeyAddOptions: accounts.passkeyAddOptions,
+    passkeyAdd: accounts.passkeyAdd,
+    passkeyRemove: (userId: string, id: string) => removePasskey(db, userId, id),
+    passkeyLoginOptions: accounts.passkeyLoginOptions,
+    /** Cookie новой сессии. undefined — ключ удалён, чужой или устройство ответило не то */
+    async passkeyLogin(siteId: string, request: Request, response: PasskeyResponse) {
+      const owner = await passkeyOwner(db, response.id)
+      if (owner?.siteId !== siteId || !owner.consentAt) return undefined
+      return accounts.passkeyLogin(request, response)
     },
 
     signOut: accounts.signOut,
