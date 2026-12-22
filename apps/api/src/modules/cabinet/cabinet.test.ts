@@ -1,12 +1,22 @@
 import { CHECKED_VALUE, CONSENT_FIELD, PageContent } from '@averra/schema'
 import { eq } from 'drizzle-orm'
 import { beforeEach, describe, expect, it } from 'vitest'
-import { leads, learnStudents, pages, siteSessions, sites, siteUsers } from '../../db/schema'
+import {
+  leads,
+  learnStudents,
+  pages,
+  sitePasskeys,
+  siteSessions,
+  sites,
+  siteUsers,
+} from '../../db/schema'
 import { memoryMailer } from '../../mail/memory-mailer'
 import { createTestApiForTest, sendQueue, type TestApi, testOrigins } from '../../testing'
 import { requestCodeLimits } from '../accounts/limits'
 import { insertStudents } from '../learn/student-fixtures'
 import { ACCOUNT_SLOT } from './pages'
+import { PASSKEYS_MAX } from './service'
+import { testDevice } from './test-device'
 
 const email = 'anna@example.test'
 const form = {
@@ -348,5 +358,143 @@ describe('Кабинет сайта в админке', () => {
     expect(await refused.text()).toContain('Адрес /account занят')
     await api.db.delete(pages).where(eq(pages.slug, 'account'))
     expect((await enable()).status).toBe(200)
+  })
+})
+
+describe('Вход по ключу устройства', () => {
+  const origin = testOrigins.site
+  const send = (credential: unknown) => ({ credential: JSON.stringify(credential) })
+  const joined = (...cookies: string[]) => cookies.filter(Boolean).join('; ')
+  async function ask(path: 'add-options' | 'login-options', cookie = '') {
+    const response = await post(`/passkey/${path}`, {}, cookie)
+    expect(response.status).toBe(200)
+    const { challenge } = (await response.json()) as { challenge: string }
+    return { options: { origin, challenge }, cookie: joined(cookie, cookieOf(response)) }
+  }
+  async function add(cookie: string, device = testDevice()) {
+    const { options, cookie: cookies } = await ask('add-options', cookie)
+    const response = await post('/passkey/add', send(device.create(options)), cookies)
+    expect(response.status).toBe(200)
+    return device
+  }
+
+  it('ключ добавляется, входит без кода и удаляется вместе с правом входа', async () => {
+    const session = await register()
+    const device = await add(session)
+    const profile = await (await get('/profile', session)).text()
+    expect(profile).toContain('Отпечаток или лицо · добавлен')
+
+    const { options, cookie } = await ask('login-options')
+    const challengeCookie = (await post('/passkey/login-options')).headers.get('set-cookie')
+    expect(challengeCookie).toMatch(/^__Host-averra_account_passkey=/)
+    expect(challengeCookie).toMatch(/; Secure/)
+    expect(challengeCookie).toMatch(/; HttpOnly/)
+    const entered = await post('/passkey/login', send(device.login(options)), cookie)
+    expect(entered.status).toBe(200)
+    expect(entered.headers.getSetCookie()).toHaveLength(1)
+    expect(await (await get('', cookieOf(entered))).text()).toContain('Анна, здравствуйте!')
+
+    const [key] = await api.db.select().from(sitePasskeys)
+    await post('/passkey/remove', { id: key?.id ?? '' }, session)
+    expect(await api.db.select().from(sitePasskeys)).toHaveLength(0)
+    const again = await ask('login-options')
+    const refused = await post('/passkey/login', send(device.login(again.options)), again.cookie)
+    expect(refused.status).toBe(401)
+    expect(refused.headers.getSetCookie()).toEqual([])
+  })
+
+  it('повтор, чужая страница, чужая подпись и вход без подтверждения человека не проходят', async () => {
+    const device = await add(await register())
+    const login = async (make: (options: { origin: string; challenge: string }) => unknown) => {
+      const { options, cookie } = await ask('login-options')
+      return (await post('/passkey/login', send(make(options)), cookie)).status
+    }
+    expect(
+      await login((options) => device.login({ ...options, origin: 'https://evil.test' })),
+    ).toBe(401)
+    expect(await login((options) => device.login(options, { verified: false }))).toBe(401)
+    expect(
+      await login((options) => ({
+        ...testDevice().login(options),
+        id: device.id,
+        rawId: device.id,
+      })),
+    ).toBe(401)
+    expect(await login(() => 'мусор')).toBe(401)
+
+    const { options, cookie } = await ask('login-options')
+    const body = send(device.login(options))
+    // Без cookie вопроса ответ не принять: он привязан к браузеру, который спрашивал
+    expect((await post('/passkey/login', body)).status).toBe(401)
+    expect((await post('/passkey/login', body, cookie)).status).toBe(200)
+    expect((await post('/passkey/login', body, cookie)).status).toBe(401)
+    const foreign = await post('/passkey/login-options', {}, '', 'https://evil.test')
+    expect(foreign.status).toBe(403)
+  })
+
+  it('чужой ключ не удалить, без входа и сверх предела не добавить', async () => {
+    const anna = await register()
+    await add(anna)
+    const boris = await register('boris@example.test')
+    const [key] = await api.db.select().from(sitePasskeys)
+    await post('/passkey/remove', { id: key?.id ?? '' }, boris)
+    expect(await api.db.select().from(sitePasskeys)).toHaveLength(1)
+
+    expect((await post('/passkey/add-options')).status).toBe(401)
+    await api.db.insert(sitePasskeys).values(
+      Array.from({ length: PASSKEYS_MAX - 1 }, (_, index) => ({
+        userId: key?.userId ?? '',
+        credentialID: `key-${index}`,
+        publicKey: 'key',
+        counter: 0,
+        deviceType: 'singleDevice',
+        backedUp: false,
+      })),
+    )
+    expect((await post('/passkey/add-options', {}, anna)).status).toBe(403)
+  })
+
+  it('вошедший давно сначала входит заново', async () => {
+    const session = await register()
+    await api.db.update(siteSessions).set({ createdAt: new Date(Date.now() - 2 * 86_400_000) })
+    const response = await post('/passkey/add-options', {}, session)
+    expect(response.status).toBe(403)
+    expect(await response.text()).toContain('Вы вошли давно')
+  })
+
+  it('предложение — после входа, если устройство умеет, ключа нет и не отказались', async () => {
+    const enter = async (passkey: string, cookie = '') => {
+      const code = await codeFor()
+      return (await post('/enter', { email, code, passkey }, cookie)).headers.get('location')
+    }
+    const first = await post('/register', { ...(await confirm()), passkey: '1' })
+    expect(first.headers.get('location')).toBe('/account/passkey')
+    const session = cookieOf(first)
+    expect(await (await get('/passkey', session)).text()).toContain('Входить без кода?')
+    // Без JavaScript флага нет — и предложения тоже
+    expect(await enter('')).toBe('/account')
+    const later = await post('/passkey/later', {}, session)
+    expect(later.headers.get('location')).toBe('/account')
+    expect(await enter('1', cookieOf(later))).toBe('/account')
+  })
+
+  it('удаление аккаунта удаляет и ключи', async () => {
+    const session = await register()
+    await add(session)
+    await post('/delete', {}, session)
+    expect(await api.db.select().from(sitePasskeys)).toHaveLength(0)
+  })
+
+  it('CSP разрешает только скрипт ключа, кнопки скрыты до него', async () => {
+    const page = await get()
+    const csp = page.headers.get('content-security-policy')
+    expect(csp).toContain(`script-src ${origin}/account/passkey.js;`)
+    expect(csp).toContain(`connect-src ${origin}/account/passkey/;`)
+    expect(await page.text()).toMatch(/data-passkey="login" data-next="\/account" hidden/)
+    const script = await get('/passkey.js')
+    expect(script.headers.get('content-type')).toContain('text/javascript')
+    // Строка собрана из шаблона: проверяем, что это разбираемый JavaScript
+    const code = await script.text()
+    expect(() => new Function(code)).not.toThrow()
   })
 })

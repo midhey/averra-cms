@@ -406,7 +406,7 @@ describe('лог Better Auth', () => {
         ['SECRET-SESSION-TOKEN'],
         Object.assign(new Error('connection terminated'), { code: '57P01' }),
       )
-      // Better Auth 1.7.7 сам передаёт ошибку первым аргументом: catch в GET /list-sessions
+      // Better Auth 1.7 сам передаёт ошибку первым аргументом: catch в GET /list-sessions
       // делает ctx.context.logger.error(e). Тип говорит «строка», на деле — объект
       expect(() => logger.error(failure as unknown as string)).not.toThrow()
 

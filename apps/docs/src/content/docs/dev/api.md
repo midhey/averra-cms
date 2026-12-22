@@ -322,6 +322,9 @@ no-store`, `Referrer-Policy: no-referrer`, публичный снимок та�
 | `GET /api/sites/:siteId/cabinet` | готовы ли почта и политика (`mailReady`, `policyReady`), адрес кабинета, `total`, `fresh` (за неделю) и последние 100 человек. Право `leads.read`, токену — 403 |
 | `GET /api/account`, `/profile`, `/delete` | HTML-страницы кабинета; без входа — форма входа или 303 на неё. **Открыты** |
 | `POST /api/account/code`, `/enter`, `/register` | код на почту, проверка кода, регистрация с согласием. **Открыты**, лимиты — как у входа Learn |
+| `GET /api/account/passkey`, `/passkey.js` | предложение включить вход по ключу устройства и единственный скрипт кабинета. **Открыты** |
+| `POST /api/account/passkey/login-options`, `/passkey/login` | вопрос устройству и вход по его ответу; JSON для скрипта. **Открыты** |
+| `POST /api/account/passkey/add-options`, `/passkey/add`, `/passkey/remove`, `/passkey/later` | добавить ключ (вход не старше суток, до 10 ключей), удалить, «Не сейчас» |
 | `POST /api/account/name`, `/logout`, `/logout-all`, `/delete` | имя, выход, выход везде, удаление аккаунта |
 
 Посетитель видит эти адреса как `/account…` на домене сайта: их переписывает Caddy, а в разработке —

@@ -20,18 +20,20 @@ import { readStoredSettings } from '../settings/read'
 import { sitesRepo } from '../sites/repo'
 import { publishedTheme } from '../theme/read'
 import {
-  CABINET_HEADERS,
+  cabinetHeaders,
   cabinetPage,
   codeBody,
   contactLinks,
   deleteBody,
   loginBody,
   messageBody,
+  passkeyOfferBody,
   profileBody,
   registerBody,
   requestsBody,
 } from './pages'
-import type { Cabinet } from './service'
+import { passkeyScript } from './passkey-script'
+import { type Cabinet, PASSKEYS_MAX } from './service'
 
 /** Адрес кабинета на сайте. Caddy домена сайта передаёт его сюда как /api/account */
 const HOME = '/account'
@@ -45,8 +47,38 @@ const PersonName = z
   .string()
   .transform((value) => value.replace(/\s+/g, ' ').trim())
   .pipe(z.string().min(1).max(80))
+const PasskeyId = z.uuid()
+/** Ответ устройства: подпись и состав проверяет Better Auth, здесь — только форма */
+const Credential = z
+  .string()
+  .transform((value, ctx) => {
+    try {
+      return JSON.parse(value) as unknown
+    } catch {
+      ctx.addIssue({ code: 'custom', message: 'Не JSON' })
+      return z.NEVER
+    }
+  })
+  .pipe(z.looseObject({ id: z.string().min(1).max(1400), response: z.looseObject({}) }))
+/** «Не сейчас» помнит само устройство: на другом предложим снова */
+const LATER_COOKIE = 'averra_account_no_passkey'
 const LIMIT_LOG_EVERY_MS = 60 * 60_000
+const TOO_MANY = 'Слишком много попыток. Подождите несколько минут'
 const NAME_ERROR = 'Напишите имя: до 80 символов'
+
+/** Название ключа в профиле: по нему человек узнает своё устройство */
+function deviceName(userAgent = '') {
+  const known = [
+    [/iPhone/, 'iPhone'],
+    [/iPad/, 'iPad'],
+    [/Android/, 'Android'],
+    [/Windows/, 'Компьютер с Windows'],
+    [/Macintosh/, 'Mac'],
+    [/CrOS/, 'Chromebook'],
+    [/Linux/, 'Компьютер с Linux'],
+  ] as const
+  return known.find(([pattern]) => pattern.test(userAgent))?.[1] ?? 'Устройство'
+}
 
 type CabinetDeps = {
   db: Db
@@ -61,7 +93,7 @@ type CabinetDeps = {
 type Site = NonNullable<Awaited<ReturnType<ReturnType<typeof sitesRepo>['installationSite']>>>
 
 /**
- * Личный кабинет сайта: страницы для браузера, без JavaScript. Открыт без входа в админку
+ * Личный кабинет сайта: страницы для браузера, JavaScript нужен только ключу входа. Открыт без входа в админку
  * (auth/middleware.ts): вход свой. Каждая запись проверяет Origin — чужая страница не отправит
  * форму за человека, хотя cookie и так SameSite=Strict
  */
@@ -75,6 +107,10 @@ export function cabinetRoutes({ db, cabinet, siteUrl, mail, log, frame }: Cabine
   const sendPerSite = createRateLimiter(requestCodeSiteLimit)
   const verify = limiters(verifyCodeLimits)
   const register = limiters(verifyCodeLimits)
+  const passkeyByIp = createRateLimiter({
+    max: verifyCodeLimits.ip,
+    windowMs: verifyCodeLimits.windowMs,
+  })
   let limitLoggedAt = Number.NEGATIVE_INFINITY
 
   async function enabledSite() {
@@ -95,7 +131,7 @@ export function cabinetRoutes({ db, cabinet, siteUrl, mail, log, frame }: Cabine
       title,
       body,
     })
-    return c.html(content, status, CABINET_HEADERS)
+    return c.html(content, status, cabinetHeaders(c.get('cabinet').origin))
   }
   const message = (
     c: Context,
@@ -145,6 +181,20 @@ export function cabinetRoutes({ db, cabinet, siteUrl, mail, log, frame }: Cabine
       }),
       503,
     )
+  const answer = (c: Context, data: object, cookie?: string) => {
+    if (cookie) c.header('Set-Cookie', cookie)
+    c.header('Cache-Control', 'private, no-store')
+    return c.json(data, 200)
+  }
+  const refuse = (c: Context, status: 400 | 401 | 403 | 429, text: string) =>
+    c.json({ error: { code: 'passkey', message: text } }, status)
+  /** После входа по коду: предложить ключ, если устройство умеет, ключа нет и не отказывались */
+  async function afterLogin(c: Context, cookie: string, userId: string, able: boolean) {
+    const later = (c.req.header('cookie') ?? '').includes(`${LATER_COOKIE}=1`)
+    const cabinet: Cabinet = c.get('cabinet')
+    const offer = able && !later && (await cabinet.passkeys(userId)).length === 0
+    return home(c, cookie, offer ? `${HOME}/passkey` : HOME)
+  }
   /** Первая форма заявки на опубликованных страницах: туда ведёт «Новая заявка» */
   async function formHref(siteId: string) {
     for (const { slug, content } of await sites.publishedPages(siteId)) {
@@ -279,7 +329,8 @@ export function cabinetRoutes({ db, cabinet, siteUrl, mail, log, frame }: Cabine
       const result = await c.var.cabinet.verifyCode(site, policyUrl, { email, code }, c.req.raw)
       if (result.status === 'invalid')
         return wrong('Код не подошёл или устарел. Проверьте его или запросите новый')
-      if (result.status === 'ok') return home(c, result.cookie)
+      if (result.status === 'ok')
+        return afterLogin(c, result.cookie, result.id, form.passkey === '1')
       const { confirmation, name } = result
       return page(c, site, 'Последний шаг', registerBody({ email, confirmation, name, policyUrl }))
     })
@@ -313,14 +364,19 @@ export function cabinetRoutes({ db, cabinet, siteUrl, mail, log, frame }: Cabine
           'Время вышло',
           'Подтвердите почту ещё раз: запросите новый код',
         )
-      return home(c, result.cookie)
+      return afterLogin(c, result.cookie, result.id, form.passkey === '1')
     })
     .get('/profile', async (c) => {
       const { site } = c.var
       const person = await c.var.cabinet.person(c.req.raw, site.id)
       if (!person) return home(c)
       const saved = c.req.query('saved') === '1'
-      return page(c, site, 'Профиль', profileBody({ ...person, saved }))
+      return page(
+        c,
+        site,
+        'Профиль',
+        profileBody({ ...person, passkeys: await c.var.cabinet.passkeys(person.id), saved }),
+      )
     })
     .post('/name', async (c) => {
       const { site, form } = c.var
@@ -328,11 +384,74 @@ export function cabinetRoutes({ db, cabinet, siteUrl, mail, log, frame }: Cabine
       if (!person) return home(c)
       const name = PersonName.safeParse(form.name ?? '').data
       if (!name) {
-        const body = profileBody({ email: person.email, name: form.name ?? '', error: NAME_ERROR })
+        const body = profileBody({
+          email: person.email,
+          name: form.name ?? '',
+          passkeys: await c.var.cabinet.passkeys(person.id),
+          error: NAME_ERROR,
+        })
         return page(c, site, 'Профиль', body, 400)
       }
       await c.var.cabinet.rename(person.id, name)
       return home(c, undefined, `${HOME}/profile?saved=1`)
+    })
+    .get('/passkey.js', (c) =>
+      c.body(passkeyScript, 200, {
+        'Content-Type': 'text/javascript; charset=utf-8',
+        'X-Content-Type-Options': 'nosniff',
+        'Cache-Control': 'no-cache',
+      }),
+    )
+    .get('/passkey', async (c) => {
+      const person = await c.var.cabinet.person(c.req.raw, c.var.site.id)
+      return person ? page(c, c.var.site, 'Вход без кода', passkeyOfferBody()) : home(c)
+    })
+    .post('/passkey/later', (c) => {
+      const secure = c.var.cabinet.origin.startsWith('https:') ? '; Secure' : ''
+      const cookie = `${LATER_COOKIE}=1; Path=${HOME}; Max-Age=31536000; HttpOnly; SameSite=Lax${secure}`
+      return home(c, cookie)
+    })
+    .post('/passkey/login-options', async (c) => {
+      if (!passkeyByIp.take(ip(c)).allowed) return refuse(c, 429, TOO_MANY)
+      const { options, cookie } = await c.var.cabinet.passkeyLoginOptions()
+      return answer(c, options, cookie)
+    })
+    .post('/passkey/login', async (c) => {
+      if (!passkeyByIp.take(ip(c)).allowed) return refuse(c, 429, TOO_MANY)
+      const credential = Credential.safeParse(c.var.form.credential ?? '').data
+      const cookie =
+        credential && (await c.var.cabinet.passkeyLogin(c.var.site.id, c.req.raw, credential))
+      if (!cookie) return refuse(c, 401, 'Этот ключ не подошёл. Войдите по коду из письма')
+      return answer(c, { ok: true }, cookie)
+    })
+    .post('/passkey/add-options', async (c) => {
+      const { site, cabinet } = c.var
+      const person = await cabinet.person(c.req.raw, site.id)
+      if (!person) return refuse(c, 401, 'Вход закончился. Войдите в кабинет ещё раз')
+      if (!passkeyByIp.take(ip(c)).allowed) return refuse(c, 429, TOO_MANY)
+      if ((await cabinet.passkeys(person.id)).length >= PASSKEYS_MAX)
+        return refuse(c, 403, 'Устройств уже много. Удалите ненужное и попробуйте снова')
+      const result = await cabinet.passkeyAddOptions(c.req.raw, site.name)
+      if (!result)
+        return refuse(c, 403, 'Вы вошли давно. Выйдите, войдите по коду и добавьте устройство')
+      return answer(c, result.options, result.cookie)
+    })
+    .post('/passkey/add', async (c) => {
+      const { site, cabinet, form } = c.var
+      const person = await cabinet.person(c.req.raw, site.id)
+      if (!person) return refuse(c, 401, 'Вход закончился. Войдите в кабинет ещё раз')
+      const credential = Credential.safeParse(form.credential ?? '').data
+      const name = deviceName(c.req.header('user-agent'))
+      if (!credential || !(await cabinet.passkeyAdd(c.req.raw, credential, name)))
+        return refuse(c, 400, 'Не получилось включить. Попробуйте ещё раз')
+      return answer(c, { ok: true })
+    })
+    .post('/passkey/remove', async (c) => {
+      const person = await c.var.cabinet.person(c.req.raw, c.var.site.id)
+      if (!person) return home(c)
+      const id = PasskeyId.safeParse(c.var.form.id ?? '').data
+      if (id) await c.var.cabinet.passkeyRemove(person.id, id)
+      return home(c, undefined, `${HOME}/profile`)
     })
     .post('/logout', async (c) => home(c, await c.var.cabinet.signOut(c.req.raw)))
     .post('/logout-all', async (c) => {

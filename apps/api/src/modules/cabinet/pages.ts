@@ -11,9 +11,11 @@ import type { HtmlEscapedString } from 'hono/utils/html'
 import type { StoredLeadField } from '../../db/schema'
 import { displayValue } from '../leads/service'
 import { cabinetPageCss } from './page-css'
+import { PASSKEY_REQUESTS_PATH, PASSKEY_SCRIPT_PATH } from './passkey-script'
 import { cabinetConsent } from './service'
 
-// Страницы личного кабинета: обычный HTML и формы, без JavaScript. Рамку — шапку, подвал и тему
+// Страницы личного кабинета: обычный HTML и формы. JavaScript нужен только ключу входа
+// (passkey-script.ts), без него кабинет работает целиком. Рамку — шапку, подвал и тему
 // клиента — собирает рендерер вместе с сайтом (/_averra/account), сюда подставляется содержимое.
 // Всё, что ввёл человек, подставляет html`…` с экранированием
 
@@ -24,17 +26,16 @@ export const ACCOUNT_SLOT = '<div data-averra-account=""></div>'
 const TITLE = /<title>[^<]*<\/title>/
 
 /**
- * Скриптов на страницах кабинета нет вовсе — ни своих, ни счётчиков: сюда попадают персональные
- * данные. Формы уходят только на свой сайт
+ * Счётчиков и скриптов сайта на страницах кабинета нет: сюда попадают персональные данные. Разрешён
+ * один свой скрипт — ключ входа, по точному адресу. Формы уходят только на свой сайт
  */
-export const CABINET_HEADERS = {
-  'Content-Security-Policy':
-    "default-src 'none'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'",
+export const cabinetHeaders = (origin: string) => ({
+  'Content-Security-Policy': `default-src 'none'; script-src ${origin}${PASSKEY_SCRIPT_PATH}; connect-src ${origin}${PASSKEY_REQUESTS_PATH}; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'`,
   'X-Content-Type-Options': 'nosniff',
   'X-Frame-Options': 'DENY',
   'Referrer-Policy': 'same-origin',
   'Cache-Control': 'private, no-store',
-} as const
+})
 
 /** Полная страница: рамка сайта, а если она ещё не собрана — простая в той же теме */
 export async function cabinetPage({
@@ -73,6 +74,29 @@ ${raw(heading)}
   )
 }
 
+const fingerprint = raw(
+  '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" aria-hidden="true"><path d="M5 8a8.5 8.5 0 0 1 14 0M4 13a8 8 0 0 1 16 0c0 2 0 3-.4 5M8 19.5c.8-2 1-4 1-6.5a3 3 0 0 1 6 0c0 3-.3 5.5-1.2 8M12 13c0 3-.4 5.5-1.5 8"/></svg>',
+)
+const script = html`<script src="${PASSKEY_SCRIPT_PATH}" defer></script>`
+/** Скрипт ставит 1, если у устройства есть отпечаток, лицо или PIN: тогда предложим ключ */
+const passkeyFlag = html`<input type="hidden" name="passkey" value="">`
+/** Кнопка ключа. Скрыта, пока её не покажет скрипт: без JavaScript она бесполезна */
+const passkeyAction = ({
+  action,
+  next,
+  before = '',
+  button,
+}: {
+  action: 'login' | 'add'
+  /** Куда перейти, когда получилось */
+  next: string
+  before?: Html | ''
+  button: Html
+}) => html`<div class="passkey" data-passkey="${action}" data-next="${next}" hidden>${before}
+${button}
+<p class="error" role="alert" hidden></p>
+</div>`
+
 const errorId = (name: string) => `${name}-error`
 function field({
   name,
@@ -108,13 +132,20 @@ export const loginBody = ({
 ${field({ name: 'email', label: 'Почта', value: email, error, attributes: html`type="email" autocomplete="email" maxlength="254"` })}
 <button class="button">Получить код</button>
 </form>
-</div>`
+${passkeyAction({
+  action: 'login',
+  next: '/account',
+  before: html`<p class="or">или</p>`,
+  button: html`<button type="button" class="button" data-look="outline">${fingerprint}Войти по отпечатку или лицу</button>`,
+})}
+</div>${script}`
 
 export const codeBody = ({ email, error }: { email: string; error?: string | undefined }) =>
   html`<div class="narrow">
 <h1>Введите код</h1>
 <p>Отправили на <b>${email}</b>. Код действует 10 минут.</p>
 <form method="post" action="/account/enter">
+${passkeyFlag}
 <input type="hidden" name="email" value="${email}">
 ${field({ name: 'code', label: 'Код из письма', error, attributes: html`class="code" inputmode="numeric" autocomplete="one-time-code" maxlength="12" autofocus` })}
 <button class="button">Войти</button>
@@ -123,7 +154,7 @@ ${field({ name: 'code', label: 'Код из письма', error, attributes: ht
 <a href="/account">Другая почта</a>
 <form method="post" action="/account/code"><input type="hidden" name="email" value="${email}"><button class="link">Прислать ещё раз</button></form>
 </div>
-</div>`
+</div>${script}`
 
 export const registerBody = ({
   email,
@@ -143,6 +174,7 @@ export const registerBody = ({
 <h1>Последний шаг</h1>
 <p class="muted">Почта подтверждена. Осталось познакомиться.</p>
 <form method="post" action="/account/register">
+${passkeyFlag}
 <input type="hidden" name="email" value="${email}">
 <input type="hidden" name="confirmation" value="${confirmation}">
 ${field({ name: 'name', label: 'Имя', value: name, error: errors.name, attributes: html`autocomplete="name" maxlength="80"` })}
@@ -152,8 +184,21 @@ ${errors.consent ? html`<p class="error" id="${errorId('consent')}">${errors.con
 </div>
 <button class="button">Создать кабинет</button>
 </form>
-</div>`
+</div>${script}`
 }
+
+/** Предложение после входа по коду. Скрипт уже работал на прошлом шаге, иначе сюда не ведём */
+export const passkeyOfferBody = () => html`<div class="narrow">
+<span class="badge">${fingerprint}</span>
+<h1>Входить без кода?</h1>
+<p class="muted">В следующий раз хватит отпечатка или лица — ждать письмо не придётся. Отпечаток остаётся на вашем устройстве, нам он не передаётся.</p>
+${passkeyAction({
+  action: 'add',
+  next: '/account',
+  button: html`<button type="button" class="button">Включить</button>`,
+})}
+<form class="later" method="post" action="/account/passkey/later"><button class="link">Не сейчас</button></form>
+</div>${script}`
 
 export const messageBody = ({
   title,
@@ -193,6 +238,12 @@ const dateTime = new Intl.DateTimeFormat('ru-RU', {
   year: 'numeric',
   hour: '2-digit',
   minute: '2-digit',
+  timeZone: 'Europe/Moscow',
+})
+const day = new Intl.DateTimeFormat('ru-RU', {
+  day: 'numeric',
+  month: 'long',
+  year: 'numeric',
   timeZone: 'Europe/Moscow',
 })
 const requestCard = (request: CabinetRequest, open: boolean) => {
@@ -242,11 +293,13 @@ ${
 export const profileBody = ({
   name,
   email,
+  passkeys,
   saved = false,
   error,
 }: {
   name: string
   email: string
+  passkeys: { id: string; name: string | null; createdAt: Date }[]
   saved?: boolean
   error?: string | undefined
 }) => html`<h1>Профиль</h1>
@@ -261,13 +314,27 @@ ${field({ name: 'name', label: 'Имя', value: name, error, attributes: html`au
 </form></section>
 <div class="cards-column">
 <section class="card pad"><h2>Вход</h2>
-<p class="muted">Пароля нет: каждый раз присылаем новый код. Входили на чужом компьютере — завершите вход везде.</p>
+${
+  passkeys.length > 0
+    ? html`<ul class="passkeys">${passkeys.map((key) => {
+        const label = key.name || 'Устройство'
+        return html`<li>${fingerprint}<span><b>${label}</b><small class="muted">Отпечаток или лицо · добавлен ${day.format(key.createdAt)}</small></span>
+<form method="post" action="/account/passkey/remove"><input type="hidden" name="id" value="${key.id}"><button class="link" aria-label="Удалить ключ «${label}»">Удалить</button></form></li>`
+      })}</ul>`
+    : ''
+}
+${passkeyAction({
+  action: 'add',
+  next: '/account/profile',
+  button: html`<button type="button" class="button" data-look="outline">Добавить это устройство</button>`,
+})}
+<p class="muted">Код на почту работает всегда, даже если телефон потерян. Входили на чужом компьютере — завершите вход везде.</p>
 <form method="post" action="/account/logout-all"><button class="button" data-look="outline">Выйти на всех устройствах</button></form></section>
 <section class="card pad"><h2>Удаление аккаунта</h2>
 <p class="muted">Удалим имя, почту и доступ в кабинет.</p>
 <p><a class="button" data-look="danger" href="/account/delete">Удалить аккаунт</a></p></section>
 </div>
-</div>`
+</div>${script}`
 
 export const deleteBody = ({ losses }: { losses: string[] }) => html`<div class="narrow">
 <h1>Удалить аккаунт?</h1>

@@ -1,3 +1,4 @@
+import { passkey } from '@better-auth/passkey'
 import { betterAuth } from 'better-auth'
 import { drizzleAdapter } from 'better-auth/adapters/drizzle'
 import { APIError, createAuthEndpoint } from 'better-auth/api'
@@ -6,7 +7,13 @@ import { emailOTP } from 'better-auth/plugins/email-otp'
 import { z } from 'zod'
 import { hashVerificationIdentifier } from '../../auth/password-reset'
 import type { Db } from '../../db/client'
-import { siteAccounts, siteSessions, siteUsers, siteVerifications } from '../../db/schema'
+import {
+  siteAccounts,
+  sitePasskeys,
+  siteSessions,
+  siteUsers,
+  siteVerifications,
+} from '../../db/schema'
 import type { DbOrTx, Tx } from '../../mail/outbox'
 import { toHex } from '../../secrets'
 import { dropCode } from './repo'
@@ -17,6 +24,7 @@ import { dropCode } from './repo'
 // письма, согласия и свои записи о человеке — дело вызывающего, в той же транзакции
 
 const secondsPerDay = 86_400
+const CHALLENGE_COOKIE = 'passkey-challenge'
 const wrongCode = new Set(['INVALID_OTP', 'OTP_EXPIRED', 'TOO_MANY_ATTEMPTS'])
 
 const SignIn = z.object({ siteId: z.string(), email: z.string(), name: z.string() })
@@ -64,6 +72,9 @@ export async function deriveAccountSecret(authSecret: string) {
   return toHex(new Uint8Array(bits))
 }
 
+/** Ответ устройства, как его отдаёт браузер. Состав проверяет плагин */
+export type PasskeyResponse = { id: string } & Record<string, unknown>
+
 export type AccountAuthOptions = {
   /** Адрес, с которого человек входит */
   origin: string
@@ -79,7 +90,13 @@ export function createAccountAuth(
   { origin, cookieName: baseName, secure, secret, codeMinutes }: AccountAuthOptions,
 ) {
   const cookieName = secure ? `__Host-${baseName}` : baseName
-  function authFor(connection: DbOrTx) {
+  // Одноразовый вопрос устройству живёт в своей cookie, пока человек прикладывает палец
+  const challengeName = `${cookieName}_passkey`
+  // Path=/ и в разработке: страницу после оплаты /pay/<id> браузер иначе открывает без входа,
+  // а на сервере путь и так «/» (этого требует имя __Host-)
+  const attributes = { secure, sameSite: 'strict', path: '/' } as const
+  /** rpName — название сайта: его показывает устройство, когда создаёт ключ */
+  function authFor(connection: DbOrTx, rpName = 'Личный кабинет') {
     return betterAuth({
       baseURL: origin,
       // Наружу обработчик Better Auth не подключён: маршруты входа у каждого свои
@@ -93,6 +110,7 @@ export function createAccountAuth(
           site_sessions: siteSessions,
           site_verifications: siteVerifications,
           site_accounts: siteAccounts,
+          site_passkeys: sitePasskeys,
         },
         transaction: true,
       }),
@@ -120,16 +138,8 @@ export function createAccountAuth(
         // Имя __Host- задаём целиком: оно требует Secure, Path=/ и запрещает Domain.
         useSecureCookies: false,
         cookies: {
-          session_token: {
-            name: cookieName,
-            attributes: {
-              secure,
-              sameSite: 'strict',
-              // Path=/ и в разработке: страницу после оплаты /pay/<id> браузер иначе открывает
-              // без входа, а на сервере путь и так «/» (этого требует имя __Host-)
-              path: '/',
-            },
-          },
+          session_token: { name: cookieName, attributes },
+          [CHALLENGE_COOKIE]: { name: challengeName, attributes },
         },
         cookiePrefix: baseName,
         database: { generateId: 'uuid' },
@@ -147,24 +157,51 @@ export function createAccountAuth(
             throw new Error('Для кода входа используется очередь писем')
           },
         }),
+        passkey({
+          rpID: new URL(origin).hostname,
+          rpName,
+          origin,
+          // Ключ сам знает, чей он: почту при входе не спрашиваем. Без отпечатка, лица или PIN
+          // устройства вход не принимаем — иначе хватило бы чужого разблокированного телефона
+          authenticatorSelection: { residentKey: 'required', userVerification: 'required' },
+          advanced: { webAuthnChallengeCookie: CHALLENGE_COOKIE },
+          schema: { passkey: { modelName: 'site_passkeys' } },
+        }),
       ],
     })
   }
 
   const auth = authFor(db)
-  function accountHeaders(request: Request) {
+  function accountHeaders(request: Request, names = [cookieName]) {
     const headers = new Headers()
     const cookie = request.headers
       .get('cookie')
       ?.split(';')
       .map((part) => part.trim())
-      .filter((part) => part.startsWith(`${cookieName}=`))
-    if (cookie?.length === 1 && cookie[0]) headers.set('cookie', cookie[0])
+      .filter((part) => names.some((name) => part.startsWith(`${name}=`)))
+    // Две cookie с одним именем подложил кто-то другой: какая настоящая, неизвестно
+    const unique = new Set(cookie?.map((part) => part.slice(0, part.indexOf('='))))
+    if (cookie?.length && unique.size === cookie.length) headers.set('cookie', cookie.join('; '))
     return headers
   }
+  type Api = typeof auth.api
+  type LoginResponse = NonNullable<
+    Parameters<Api['verifyPasskeyAuthentication']>[0]
+  >['body']['response']
+  const passkeyHeaders = (request: Request) => accountHeaders(request, [cookieName, challengeName])
 
-  const sessionCookie = (headers: Headers) =>
-    headers.getSetCookie().find((value) => value.startsWith(`${cookieName}=`))
+  const cookieFrom = (headers: Headers, name: string) =>
+    headers.getSetCookie().find((value) => value.startsWith(`${name}=`))
+  const sessionCookie = (headers: Headers) => cookieFrom(headers, cookieName)
+  /** Отказ плагина — ответ человеку, сбой базы или кода — ошибка */
+  async function attempt<T>(action: () => Promise<T>) {
+    try {
+      return { ok: true, value: await action() } as const
+    } catch (error) {
+      if (!(error instanceof APIError) || error.statusCode >= 500) throw error
+      return { ok: false, reason: String(error.body?.code) } as const
+    }
+  }
 
   return {
     /** Новый код входа. Прежний код этого адреса больше не действует */
@@ -222,6 +259,50 @@ export function createAccountAuth(
       if (!session || session.user.siteId !== siteId) return undefined
       const { id, email, name } = session.user
       return { id, email, name }
+    },
+
+    /** Вопрос устройству перед входом по ключу. Почта не нужна: ключ устройство выберет само */
+    async passkeyLoginOptions() {
+      const { response, headers } = await auth.api.generatePasskeyAuthenticationOptions({
+        headers: new Headers(),
+        returnHeaders: true,
+      })
+      return { options: response, cookie: cookieFrom(headers, challengeName) }
+    },
+
+    /** Войти по ключу. Чей это ключ и можно ли ему сюда — вызывающий проверил до этого */
+    async passkeyLogin(request: Request, response: PasskeyResponse) {
+      const result = await attempt(() =>
+        auth.api.verifyPasskeyAuthentication({
+          body: { response: response as unknown as LoginResponse },
+          headers: passkeyHeaders(request),
+          returnHeaders: true,
+        }),
+      )
+      return result.ok ? sessionCookie(result.value.headers) : undefined
+    },
+
+    /** Вопрос устройству перед новым ключом. Нужен недавний вход: не старше суток */
+    async passkeyAddOptions(request: Request, siteName: string) {
+      const result = await attempt(() =>
+        authFor(db, siteName).api.generatePasskeyRegistrationOptions({
+          headers: accountHeaders(request),
+          returnHeaders: true,
+        }),
+      )
+      if (!result.ok) return undefined
+      const { response, headers } = result.value
+      return { options: response, cookie: cookieFrom(headers, challengeName) }
+    },
+
+    async passkeyAdd(request: Request, response: PasskeyResponse, name: string) {
+      const result = await attempt(() =>
+        auth.api.verifyPasskeyRegistration({
+          body: { response, name },
+          headers: passkeyHeaders(request),
+        }),
+      )
+      return result.ok
     },
 
     async signOut(request: Request) {

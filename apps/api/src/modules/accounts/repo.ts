@@ -1,6 +1,12 @@
-import { and, eq, gt, lt, sql } from 'drizzle-orm'
+import { and, desc, eq, gt, lt, sql } from 'drizzle-orm'
 import { hashVerificationIdentifier } from '../../auth/password-reset'
-import { mailOutbox, siteSessions, siteUsers, siteVerifications } from '../../db/schema'
+import {
+  mailOutbox,
+  sitePasskeys,
+  siteSessions,
+  siteUsers,
+  siteVerifications,
+} from '../../db/schema'
 import type { DbOrTx, Tx } from '../../mail/outbox'
 import type { MailTemplateId } from '../../mail/templates'
 
@@ -104,7 +110,31 @@ export async function dropConfirmation(tx: Tx, confirmation: Confirmation) {
     .where(eq(siteVerifications.identifier, await confirmationIdentifier(confirmation)))
 }
 
-/** Удалить человека: сессии и записи аддонов о нём уходят по внешним ключам */
+/** Ключи входа человека, новые сверху */
+export function listPasskeys(db: DbOrTx, userId: string) {
+  return db
+    .select({ id: sitePasskeys.id, name: sitePasskeys.name, createdAt: sitePasskeys.createdAt })
+    .from(sitePasskeys)
+    .where(eq(sitePasskeys.userId, userId))
+    .orderBy(desc(sitePasskeys.createdAt), sitePasskeys.id)
+}
+
+/** Удалить свой ключ. Чужой id ничего не удалит */
+export async function removePasskey(db: DbOrTx, userId: string, id: string) {
+  await db.delete(sitePasskeys).where(and(eq(sitePasskeys.id, id), eq(sitePasskeys.userId, userId)))
+}
+
+/** Чей ключ с таким номером устройства */
+export async function passkeyOwner(db: DbOrTx, credentialID: string) {
+  const [owner] = await db
+    .select({ siteId: siteUsers.siteId, consentAt: siteUsers.consentAt })
+    .from(sitePasskeys)
+    .innerJoin(siteUsers, eq(siteUsers.id, sitePasskeys.userId))
+    .where(eq(sitePasskeys.credentialID, credentialID))
+  return owner
+}
+
+/** Удалить человека: сессии, ключи и записи аддонов о нём уходят по внешним ключам */
 export async function deleteAccount(tx: Tx, id: string) {
   await tx.delete(siteUsers).where(eq(siteUsers.id, id))
 }

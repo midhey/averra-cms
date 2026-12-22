@@ -365,6 +365,13 @@
       "when": 1797921162477,
       "tag": "0051_site_cabinet",
       "breakpoints": true
+    },
+    {
+      "idx": 52,
+      "version": "7",
+      "when": 1797931582772,
+      "tag": "0052_site_passkeys",
+      "breakpoints": true
     }
   ]
 }
