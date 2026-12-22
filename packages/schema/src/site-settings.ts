@@ -442,6 +442,16 @@ const Analytics = z.strictObject({
 })
 
 /**
+ * Личный кабинет посетителей: включён ли и есть ли пункт «Кабинет» в шапке. Выключенный кабинет не
+ * удаляет аккаунты людей: закрываются только его страницы
+ */
+export const CabinetSettings = z.strictObject({
+  enabled: z.boolean().default(false),
+  headerLink: z.boolean().default(true),
+})
+export type CabinetSettings = z.infer<typeof CabinetSettings>
+
+/**
  * Поля настроек без названия (оно в sites.name). Группы (verification, analytics, organization)
  * заменяются целиком: недостающее внутри группы — значение по умолчанию
  */
@@ -462,6 +472,7 @@ const settingsFields = {
   learnReferenceSeo: LearnReferenceSeo,
   redirects: Redirects,
   cookies: CookieSettings,
+  cabinet: CabinetSettings,
 }
 
 /** Настройки в базе: каждого поля может не быть — тогда значение по умолчанию */
@@ -484,6 +495,7 @@ const StoredSiteSettings = z.strictObject({
   learnReferenceSeo: settingsFields.learnReferenceSeo.prefault({}),
   redirects: settingsFields.redirects.default([]),
   cookies: settingsFields.cookies.prefault({}),
+  cabinet: settingsFields.cabinet.prefault({}),
 })
 export type StoredSiteSettings = z.infer<typeof StoredSiteSettings>
 

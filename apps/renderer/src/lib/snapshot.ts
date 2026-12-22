@@ -2,6 +2,7 @@ import { CMS_API_URL, CMS_LINKS, CMS_SITE_ID } from 'astro:env/server'
 import type { AppType } from '@averra/api'
 import type { CustomBlockMap } from '@averra/blocks'
 import {
+  ACCOUNT_SLUG,
   defaultNotFoundContent,
   learnLandingBlockAvailable,
   type MediaMap,
@@ -158,6 +159,21 @@ export function notFoundPage(pages: readonly SnapshotPage[]): SnapshotPage {
     }
   )
 }
+
+/** Путь рамки личного кабинета в сборке: _averra/account/index.html (publish/installation-link.ts) */
+export const ACCOUNT_FRAME_PATH = '_averra/account'
+
+/** Место содержимого кабинета. Тот же текст ищет API (modules/cabinet/pages.ts) */
+export const ACCOUNT_SLOT = '<div data-averra-account=""></div>'
+
+/** Страница-рамка кабинета: без блоков и вне поиска. Адрес — /account: по нему шапка знает, где мы */
+export const accountPage = (): SnapshotPage => ({
+  slug: ACCOUNT_SLUG,
+  title: 'Личный кабинет',
+  content: { blocks: [], seo: { noindex: true } },
+  hiddenBlockIds: [],
+  publishedAt: null,
+})
 
 export { ICON_FILES }
 

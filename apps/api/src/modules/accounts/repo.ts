@@ -1,7 +1,8 @@
 import { and, eq, gt, lt, sql } from 'drizzle-orm'
 import { hashVerificationIdentifier } from '../../auth/password-reset'
-import { siteSessions, siteUsers, siteVerifications } from '../../db/schema'
-import type { Tx } from '../../mail/outbox'
+import { mailOutbox, siteSessions, siteUsers, siteVerifications } from '../../db/schema'
+import type { DbOrTx, Tx } from '../../mail/outbox'
+import type { MailTemplateId } from '../../mail/templates'
 
 /** Вход, регистрация, приглашение и удаление по одному адресу идут по очереди и видят друг друга */
 export function lockAccountEmail(tx: Tx, email: string) {
@@ -12,7 +13,12 @@ export function lockAccountEmail(tx: Tx, email: string) {
 
 export async function findAccount(tx: Tx, email: string) {
   const [account] = await tx
-    .select({ id: siteUsers.id, siteId: siteUsers.siteId })
+    .select({
+      id: siteUsers.id,
+      siteId: siteUsers.siteId,
+      name: siteUsers.name,
+      consentAt: siteUsers.consentAt,
+    })
     .from(siteUsers)
     .where(eq(siteUsers.email, email))
   return account
@@ -26,6 +32,34 @@ export async function dropCode(tx: Tx, email: string) {
   await tx
     .delete(siteVerifications)
     .where(eq(siteVerifications.identifier, await codeIdentifier(email)))
+}
+
+/**
+ * Погасить неотправленные письма с прежним кодом. Не удаляем: по строкам очереди считаются суточные
+ * пределы кодов (mail/daily-limits.ts), и удаление обнуляло бы счёт — каждый новый код давал бы ещё
+ * пять попыток угадать
+ */
+export async function failQueuedCodes(
+  tx: Tx,
+  { siteId, email, template }: { siteId: string; email: string; template: MailTemplateId },
+) {
+  await tx
+    .update(mailOutbox)
+    .set({
+      status: 'failed',
+      data: null,
+      claimId: null,
+      lockedUntil: null,
+      lastError: 'Запрошен новый код: это письмо не отправлено',
+    })
+    .where(
+      and(
+        eq(mailOutbox.siteId, siteId),
+        eq(mailOutbox.recipient, email),
+        eq(mailOutbox.template, template),
+        eq(mailOutbox.status, 'pending'),
+      ),
+    )
 }
 
 /**
@@ -86,4 +120,15 @@ export async function cleanupAccounts(tx: Tx, now: Date) {
     .where(lt(siteSessions.expiresAt, now))
     .returning({ id: siteSessions.id })
   return codes.length + sessions.length
+}
+
+/**
+ * Аддон со своими данными о человеке. Кабинет о самих аддонах не знает: при удалении аккаунта он
+ * предупреждает, что ещё удалится, и даёт каждому убрать своё в той же транзакции
+ */
+export type AccountAddon = {
+  /** Что потеряет человек, продолжением «Вместе с аккаунтом удалится…» */
+  loses: string
+  has: (tx: DbOrTx, userId: string) => Promise<boolean>
+  erase: (tx: Tx, userId: string) => Promise<unknown>
 }

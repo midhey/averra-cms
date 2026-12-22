@@ -374,6 +374,7 @@ export {
   TelegramProxy,
 } from './notifications'
 export {
+  ACCOUNT_SLUG,
   defaultNotFoundContent,
   ExistingPageSlug,
   isServicePageSlug,
@@ -464,6 +465,7 @@ export {
 } from './site-script'
 export {
   applyTitleTemplate,
+  CabinetSettings,
   findRedirect,
   Ga4Id,
   MetrikaId,

@@ -47,6 +47,11 @@
 	handle /api/site/fallback* {
 		respond 404
 	}
+	# Личный кабинет посетителей живёт на домене сайта, рядом с сессией админки ему не место
+	@cabinet path /api/account /api/account/*
+	handle @cabinet {
+		respond 404
+	}
 
 	handle /api/* {
 		# Caddy передаёт API настоящий Host и ставит X-Forwarded-For адресом клиента: присланный
@@ -137,9 +142,26 @@
 
 	# Формы сайта шлют заявки на свой же домен (/api/forms/… от корня сайта): тот же источник,
 	# никакого CORS, а API видит Origin и Referer сайта и возвращает посетителя на его страницу.
-	# Больше ничего из API на домене сайта не открыто
+	# Кроме форм и личного кабинета (ниже) из API на домене сайта ничего не открыто
 	handle /api/forms/* {
 		reverse_proxy api:4000
+	}
+
+	# Личный кабинет: /account отдаёт API, вставляя содержимое в рамку, собранную вместе с сайтом.
+	# Рамки в текущей версии нет — кабинет выключен, и адрес обычный: страница сайта или 404
+	@cabinet {
+		path /account /account/*
+		file {
+			root /srv/sites/main/current
+			try_files /_averra/account/index.html
+		}
+	}
+	handle @cabinet {
+		uri strip_suffix /
+		rewrite * /api{uri}
+		reverse_proxy api:4000 {
+			header_up -Authorization
+		}
 	}
 
 	handle {

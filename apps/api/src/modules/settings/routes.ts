@@ -1,4 +1,5 @@
 import {
+  ACCOUNT_SLUG,
   LegalDocument,
   legalPageContent,
   legalPages,
@@ -201,6 +202,17 @@ export function settingsRoutes(deps: SettingsDeps) {
     ]
   }
 
+  /** Страница /account из времён до кабинета: на сайте открылась бы она, а не кабинет */
+  async function cabinetAddressTaken(siteId: string, patch: SiteSettingsPatch): Promise<Issue[]> {
+    if (!patch.cabinet?.enabled || !(await pages.findPage(siteId, ACCOUNT_SLUG))) return []
+    return [
+      {
+        path: 'cabinet.enabled',
+        message: `Адрес /${ACCOUNT_SLUG} занят страницей сайта: удалите её или смените ей адрес`,
+      },
+    ]
+  }
+
   return (
     new Hono<AuthEnv>()
       .get('/', validate('param', SiteParams), site('site.settings'), async (c) => {
@@ -223,6 +235,7 @@ export function settingsRoutes(deps: SettingsDeps) {
             ...(await shadowedRedirects(siteId, patch)),
             ...(await sameSiteLoops(siteId, patch)),
             ...(await missingPolicyPage(siteId, patch)),
+            ...(await cabinetAddressTaken(siteId, patch)),
           ]
           if (issues.length > 0) {
             return c.json(conflict('Настройки спорят с тем, что уже есть на сайте', issues), 409)

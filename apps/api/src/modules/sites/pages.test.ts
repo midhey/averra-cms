@@ -473,7 +473,7 @@ describe('удаление страницы', () => {
       const site = await newSite()
       await insertPage(site.id, 'privacy')
       const stored = { id: site.id, settings: {} }
-      // policyPage пуст — кабинет берёт /privacy (learnPolicyUrl)
+      // policyPage пуст — кабинет берёт /privacy (policyUrlOf)
       expect(await legalPageUses(db, stored, 'privacy', { learnEnabled: true })).toEqual([
         expect.stringContaining('кабинета учеников'),
       ])

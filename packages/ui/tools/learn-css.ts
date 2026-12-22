@@ -40,10 +40,18 @@ export const paymentPageStyle: ServerStyle = {
   exportName: 'paymentPageCss',
 }
 
+/** Содержимое личного кабинета сайта: стоит внутри страницы сайта, все правила — под .account */
+export const cabinetPageStyle: ServerStyle = {
+  source: resolve(apiModules, 'cabinet/page.scss'),
+  module: resolve(apiModules, 'cabinet/page-css.ts'),
+  exportName: 'cabinetPageCss',
+}
+
 export const serverStyles: readonly ServerStyle[] = [
   learnServerStyle,
   leadPageStyle,
   paymentPageStyle,
+  cabinetPageStyle,
 ]
 
 export function compileServerCss(style: ServerStyle) {

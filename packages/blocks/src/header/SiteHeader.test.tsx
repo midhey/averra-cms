@@ -46,6 +46,7 @@ type Options = {
   shortHeader?: boolean
   phone?: string
   learnMenu?: Parameters<typeof siteHeaderView>[0]['learnMenu']
+  account?: boolean
 }
 
 function viewOf(header: HeaderInput | null, options: Options = {}) {
@@ -62,6 +63,7 @@ function viewOf(header: HeaderInput | null, options: Options = {}) {
     },
     pages,
     learnMenu: options.learnMenu,
+    account: options.account,
     contacts: { ...contacts, phone: options.phone ?? contacts.phone },
   })
 }
@@ -113,6 +115,38 @@ describe('шапка на странице', () => {
       ['Цены', '/#pricing'],
       ['Работы', '/raboty/'],
     ])
+  })
+
+  it('«Кабинет» — только когда он включён; у короткой шапки его нет', () => {
+    expect(viewOf({ menu })?.account).toBeNull()
+    expect(viewOf({ menu }, { account: true, shortHeader: true })?.account).toBeNull()
+    const markup = renderToStaticMarkup(
+      <SiteHeader
+        view={
+          siteHeaderView({
+            header: Header.parse({ menu }),
+            siteName: 'Ремонт',
+            page: { slug: 'account', content: { blocks: [] } },
+            pages,
+            account: true,
+            contacts,
+          }) as NonNullable<ReturnType<typeof siteHeaderView>>
+        }
+        media={media}
+      />,
+    )
+    // Слово есть и на телефоне, где виден один значок: его читает диктор
+    expect(markup).toMatch(
+      /<a [^>]*href="\/account" aria-current="page">.*?<span[^>]*>Кабинет<\/span>/s,
+    )
+  })
+
+  it('своему шаблону шапки «Кабинет» приходит последним пунктом меню', () => {
+    const custom = { key: 'le-header', props: {} }
+    const labels = (account: boolean) =>
+      viewOf({ menu, custom }, { account })?.custom?.data.site.menu.map(({ label }) => label)
+    expect(labels(false)).toEqual(['Цены', 'Работы'])
+    expect(labels(true)).toEqual(['Цены', 'Работы', 'Кабинет'])
   })
 
   it('не опубликована или скрыта страницей — шапки нет', () => {

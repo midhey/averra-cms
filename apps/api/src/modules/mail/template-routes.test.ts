@@ -40,6 +40,7 @@ describe('шаблоны писем: права и уровни', () => {
       expect(((await res.json()) as { id: string }[]).map((row) => row.id)).toEqual([
         'lead-new',
         'lead-received',
+        'account-login',
       ])
       expect((await request(`${base}/lead-received/publish`, 'POST', headers, custom)).status).toBe(
         200,

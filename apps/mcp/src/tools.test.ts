@@ -941,7 +941,7 @@ describe('письма сайта через MCP', () => {
         }),
       )
       .parse(await tools.listMailTemplates())
-    expect(rows.map((row) => row.id)).toEqual(['lead-new', 'lead-received'])
+    expect(rows.map((row) => row.id)).toEqual(['lead-new', 'lead-received', 'account-login'])
     const input = {
       template: 'lead-received' as const,
       subject: 'Спасибо, {siteName}',

@@ -13,6 +13,9 @@ import type { ImageProcessor } from './media/processor'
 import type { MediaStorage } from './media/storage'
 import { authRoutes } from './modules/auth/routes'
 import { buildsRoutes } from './modules/builds/routes'
+import { cabinetAdminRoutes } from './modules/cabinet/admin-routes'
+import { cabinetRoutes } from './modules/cabinet/routes'
+import type { Cabinet } from './modules/cabinet/service'
 import { customBlocksRoutes } from './modules/custom-blocks/routes'
 import { exportRoutes, type PublishedSite } from './modules/export/routes'
 import { footerRoutes } from './modules/footer/routes'
@@ -97,6 +100,10 @@ export type AppDeps = {
   learnEnabled?: boolean
   learnAppUrl?: string
   learnAuth?: LearnAuth
+  /** Личный кабинет сайта. Нет адреса сайта (SITE_URL) — нет и кабинета */
+  cabinet?: Cabinet | undefined
+  /** Рамка кабинета из текущей версии сайта: шапка, подвал и тема клиента */
+  accountFrame?: (() => Promise<string | undefined>) | undefined
   paymentProvider?: PaymentProvider
   learnAttemptRetentionDays?: number
   /**
@@ -280,6 +287,7 @@ export function createApp(deps: AppDeps) {
     // Токены API для MCP: выпуск, права, отзыв — только владельцу (modules/tokens)
     .route('/tokens', tokensRoutes({ db }))
     .route('/sites/:siteId/leads', leadsRoutes({ db, mail, notifications }))
+    .route('/sites/:siteId/cabinet', cabinetAdminRoutes({ db, siteUrl: deps.siteUrl, mail }))
     // Уведомления: каналы и служебные события — владельцу, получатели заявок — владельцу и
     // администратору сайта
     .route('/notifications', notificationsRoutes({ db, mail, notifications, passwords, log }))
@@ -323,6 +331,18 @@ export function createApp(deps: AppDeps) {
         adminUrl,
         log,
         ...(deps.leadLimits ? { limits: deps.leadLimits } : {}),
+        accountOf: async (request, siteId) => (await deps.cabinet?.person(request, siteId))?.id,
+      }),
+    )
+    .route(
+      '/account',
+      cabinetRoutes({
+        db,
+        cabinet: deps.cabinet,
+        siteUrl: deps.siteUrl,
+        mail,
+        log,
+        frame: deps.accountFrame,
       }),
     )
 

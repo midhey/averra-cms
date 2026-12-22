@@ -53,7 +53,8 @@ function send({ method, path }: Route, headers: Record<string, string> = {}) {
 /**
  * Что открыто без входа по замыслу (белый список auth/middleware.ts в шаблонах Hono): эндпоинты
  * Better Auth, здоровье, опубликованное (снимок, иконки, карточки соцсетей, адреса без файла,
- * картинки, предпросмотр по ссылке), «Забыли пароль?», приём приглашения и заявок с форм; в
+ * картинки, предпросмотр по ссылке), «Забыли пароль?», приём приглашения и заявок с форм,
+ * личный кабинет сайта (сессию посетителя он проверяет сам); в
  * Learn — открытые страницы кабинета и справочника, коннектор озвучки, уведомление об оплате и
  * маршруты кабинета, которые сами проверяют сессию ученика. Им можно и не быть открытыми: здесь
  * проверяется только, что всё остальное закрыто
@@ -71,6 +72,8 @@ const openByDesign = [
   /^GET \/api\/password-reset$/,
   /^POST \/api\/invitations\/(lookup|register)$/,
   /^POST \/api\/forms\//,
+  /^GET \/api\/account(\/(profile|delete))?$/,
+  /^POST \/api\/account\/(code|enter|register|name|logout|logout-all|delete)$/,
   /^POST \/api\/learn\/audio\/pair$/,
   /^GET \/api\/learn\/audio\/connector\.mjs$/,
   /^GET \/api\/learn\/app\/audio\//,
@@ -91,6 +94,7 @@ const ownerOnly = ['/api/mail', '/api/notifications', '/api/status', '/api/token
 const tokenNever = [
   ...ownerOnly,
   '/api/sites/:siteId/leads',
+  '/api/sites/:siteId/cabinet',
   '/api/sites/:siteId/notifications',
   '/api/sites/:siteId/export',
   '/api/sites/:siteId/learn/students',

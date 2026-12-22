@@ -66,6 +66,15 @@ export default defineConfig({
   // Пути к файлам шрифтов из пакетов @fontsource (virtual:averra/font-files): маршрут /_fonts/
   // читает с диска только файлы темы сайта, остальные в сборку не попадают
   vite: {
+    // В dev личный кабинет — на адресе сайта, как на сервере (Caddy): /account → API
+    server: {
+      proxy: {
+        '^/account(?:/|$)': {
+          target: process.env.CMS_API_URL ?? 'http://localhost:4000',
+          rewrite: (path) => `/api${path.replace(/\/(?=\?|$)/, '')}`,
+        },
+      },
+    },
     plugins: [fontFilesPlugin({ as: 'path' })],
     build: {
       // Скрипты сайта (шапка, cookie, видео) — только файлами /_astro/…: маленький Astro встроил бы

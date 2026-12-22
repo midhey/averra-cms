@@ -15,15 +15,17 @@ import {
   mailOutbox,
   siteUsers,
 } from '../../db/schema'
-import { enqueueMail, type Tx } from '../../mail/outbox'
+import { type DbOrTx, enqueueMail, type Tx } from '../../mail/outbox'
 import { learnOtpMinutes } from '../../mail/templates/learn-login'
 import { toMailLine } from '../../mail/templates/line'
 import { toHex } from '../../secrets'
 import { createAccountAuth } from '../accounts/auth'
 import {
+  type AccountAddon,
   deleteAccount,
   dropCode,
   dropConfirmation,
+  failQueuedCodes,
   findAccount,
   lockAccountEmail,
   saveConfirmation,
@@ -124,26 +126,7 @@ export function createLearnAuth(
       await db.transaction(async (tx) => {
         await lockAccountEmail(tx, email)
         await dropConfirmation(tx, registration(site.id, email))
-        // Прежний неотправленный код больше не нужен, но письмо не удаляем, а гасим: по строкам
-        // очереди считаются суточные пределы кодов (mail/daily-limits.ts), и удаление обнуляло бы
-        // счёт — каждый новый код давал бы ещё пять попыток угадать
-        await tx
-          .update(mailOutbox)
-          .set({
-            status: 'failed',
-            data: null,
-            claimId: null,
-            lockedUntil: null,
-            lastError: 'Запрошен новый код: это письмо не отправлено',
-          })
-          .where(
-            and(
-              eq(mailOutbox.siteId, site.id),
-              eq(mailOutbox.recipient, email),
-              eq(mailOutbox.template, 'learn-login'),
-              eq(mailOutbox.status, 'pending'),
-            ),
-          )
+        await failQueuedCodes(tx, { siteId: site.id, email, template: 'learn-login' })
         const code = await accounts.issueCode(tx, email)
         await enqueueMail(tx, {
           template: 'learn-login',
@@ -251,54 +234,86 @@ export function createLearnAuth(
 
 export type LearnAuth = ReturnType<typeof createLearnAuth>
 
-export async function deleteLearnStudent(db: Db, siteId: string, studentId: string) {
+/**
+ * Удалить ученика: его прогресс, доступы, приглашение и письма Learn. Аккаунт удаляем вместе с ним,
+ * только если человек не пользуется кабинетом сайта (там он давал своё согласие)
+ */
+export function deleteLearnStudent(db: Db, siteId: string, studentId: string) {
   return db.transaction(async (tx) => {
     const [student] = await tx
-      .select({ email: siteUsers.email, userId: siteUsers.id })
+      .select({ email: siteUsers.email, userId: siteUsers.id, consentAt: siteUsers.consentAt })
       .from(learnStudents)
       .innerJoin(siteUsers, eq(siteUsers.id, learnStudents.userId))
       .where(and(eq(learnStudents.id, studentId), eq(learnStudents.siteId, siteId)))
     if (!student) return false
     await lockAccountEmail(tx, student.email)
-    const [account] = await tx
-      .select({ id: learnStudents.id })
-      .from(learnStudents)
-      .where(and(eq(learnStudents.id, studentId), eq(learnStudents.siteId, siteId)))
-      .for('update')
-    if (!account) return false
-    // Ссылка на чек может раскрывать данные ученика даже после отвязки платежа от аккаунта.
-    await tx
-      .update(learnPayments)
-      .set({ receiptUrl: null })
-      .where(
-        and(
-          eq(learnPayments.studentId, studentId),
-          eq(learnPayments.siteId, siteId),
-          isNotNull(learnPayments.receiptUrl),
-        ),
-      )
-    // Запись ученика уходит вместе с аккаунтом по внешнему ключу. Пока вход есть только в Learn,
-    // аккаунт без него человеку не нужен: удаляем все его данные, как он и просил
-    await deleteAccount(tx, student.userId)
-    await tx
-      .delete(learnInvitations)
-      .where(and(eq(learnInvitations.siteId, siteId), eq(learnInvitations.email, student.email)))
-    await dropCode(tx, student.email)
-    await dropConfirmation(tx, registration(siteId, student.email))
-    await tx
-      .delete(mailOutbox)
-      .where(
-        and(
-          eq(mailOutbox.siteId, siteId),
-          eq(mailOutbox.recipient, student.email),
-          inArray(mailOutbox.template, [
-            'learn-login',
-            'learn-invitation',
-            'learn-access-paid',
-            'learn-refund',
-          ]),
-        ),
-      )
+    if (!(await eraseStudent(tx, { siteId, studentId, email: student.email }))) return false
+    if (!student.consentAt) {
+      await deleteAccount(tx, student.userId)
+      await dropCode(tx, student.email)
+    }
     return true
   })
+}
+
+async function eraseStudent(
+  tx: Tx,
+  { siteId, studentId, email }: { siteId: string; studentId: string; email: string },
+) {
+  const [account] = await tx
+    .select({ id: learnStudents.id })
+    .from(learnStudents)
+    .where(and(eq(learnStudents.id, studentId), eq(learnStudents.siteId, siteId)))
+    .for('update')
+  if (!account) return false
+  // Ссылка на чек может раскрывать данные ученика даже после отвязки платежа от аккаунта.
+  await tx
+    .update(learnPayments)
+    .set({ receiptUrl: null })
+    .where(
+      and(
+        eq(learnPayments.studentId, studentId),
+        eq(learnPayments.siteId, siteId),
+        isNotNull(learnPayments.receiptUrl),
+      ),
+    )
+  await tx.delete(learnStudents).where(eq(learnStudents.id, studentId))
+  await tx
+    .delete(learnInvitations)
+    .where(and(eq(learnInvitations.siteId, siteId), eq(learnInvitations.email, email)))
+  await dropConfirmation(tx, registration(siteId, email))
+  await tx
+    .delete(mailOutbox)
+    .where(
+      and(
+        eq(mailOutbox.siteId, siteId),
+        eq(mailOutbox.recipient, email),
+        inArray(mailOutbox.template, [
+          'learn-login',
+          'learn-invitation',
+          'learn-access-paid',
+          'learn-refund',
+        ]),
+      ),
+    )
+  return true
+}
+
+const studentOf = async (tx: DbOrTx, userId: string) => {
+  const [student] = await tx
+    .select({ studentId: learnStudents.id, siteId: learnStudents.siteId, email: siteUsers.email })
+    .from(learnStudents)
+    .innerJoin(siteUsers, eq(siteUsers.id, learnStudents.userId))
+    .where(eq(learnStudents.userId, userId))
+  return student
+}
+
+/** Learn для кабинета сайта: удаляя аккаунт, человек удаляет и свою учёбу */
+export const learnAccountAddon: AccountAddon = {
+  loses: 'обучение: прогресс в курсах, словарь и доступы, в том числе купленные',
+  has: async (tx, userId) => Boolean(await studentOf(tx, userId)),
+  erase: async (tx, userId) => {
+    const student = await studentOf(tx, userId)
+    if (student) await eraseStudent(tx, student)
+  },
 }

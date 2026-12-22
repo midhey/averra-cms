@@ -149,6 +149,8 @@ type FormsDeps = {
   adminUrl: string
   log: (message: string) => void
   limits?: LeadLimits
+  /** Кто отправляет, если он вошёл в кабинет сайта */
+  accountOf?: ((request: Request, siteId: string) => Promise<string | undefined>) | undefined
 }
 
 /**
@@ -166,6 +168,7 @@ export function formsRoutes({
   adminUrl,
   log,
   limits = LEAD_LIMITS,
+  accountOf,
 }: FormsDeps) {
   // Свои на каждый экземпляр API: глобального состояния нет. IP живёт только здесь, в памяти
   const byIp = createRateLimiter(limits.perIp)
@@ -388,6 +391,7 @@ export function formsRoutes({
           }),
           notifications: notifyDepsOf(mail, notifications),
           adminUrl,
+          accountId: await accountOf?.(c.req.raw, siteId),
         })
         if (accepted.confirmationLimited) {
           const now = Date.now()

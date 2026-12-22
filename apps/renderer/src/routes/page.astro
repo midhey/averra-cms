@@ -1,5 +1,6 @@
 ---
 import {
+  CONTENT_ID,
   consentPageHref,
   cookieNoticeView,
   customBlocksCss,
@@ -47,7 +48,15 @@ import {
   organizationJsonLd,
   websiteJsonLd,
 } from '../lib/seo'
-import { apiOrigin, formActionFor, loadSnapshot, notFoundPage } from '../lib/snapshot'
+import {
+  ACCOUNT_FRAME_PATH,
+  ACCOUNT_SLOT,
+  accountPage,
+  apiOrigin,
+  formActionFor,
+  loadSnapshot,
+  notFoundPage,
+} from '../lib/snapshot'
 
 // Маршрут подключается в astro.config.mjs: при сборке он статический, в dev — по запросу.
 // Поэтому в dev Astro пишет в лог «getStaticPaths() ignored in dynamic page…» и советует
@@ -55,8 +64,9 @@ import { apiOrigin, formActionFor, loadSnapshot, notFoundPage } from '../lib/sna
 // Главная страница сайта хранится со slug «index» и открывается по корню. Страница 404 есть
 // всегда — своя или стандартная: Astro пишет её в 404.html, её отдаёт сервер на чужих адресах
 export async function getStaticPaths() {
-  const { pages } = await loadSnapshot()
+  const { site, pages } = await loadSnapshot()
   const slugs = new Set([...pages.map((page) => page.slug), NOT_FOUND_PAGE_SLUG])
+  if (site.settings.cabinet.enabled) slugs.add(ACCOUNT_FRAME_PATH)
   return [...slugs].map((slug) => ({
     params: { slug: slug === MAIN_PAGE_SLUG ? undefined : slug },
   }))
@@ -70,12 +80,17 @@ const devNotFound = Astro.routePattern === '/404'
 if (devNotFound) Astro.response.status = 404
 const slug = devNotFound ? NOT_FOUND_PAGE_SLUG : (Astro.params.slug ?? MAIN_PAGE_SLUG)
 // /index — не страница: главная только по корню, а в сборке папки /index/ нет
+// Рамка личного кабинета: шапка, подвал и тема без содержимого. Его подставляет API на /account
+// (modules/cabinet). Скриптов и счётчиков в ней нет: на странице будут персональные данные
+const accountFrame = slug === ACCOUNT_FRAME_PATH && site.settings.cabinet.enabled
 const found =
   Astro.params.slug === MAIN_PAGE_SLUG
     ? undefined
-    : slug === NOT_FOUND_PAGE_SLUG
-      ? notFoundPage(pages)
-      : pages.find((candidate) => candidate.slug === slug)
+    : accountFrame
+      ? accountPage()
+      : slug === NOT_FOUND_PAGE_SLUG
+        ? notFoundPage(pages)
+        : pages.find((candidate) => candidate.slug === slug)
 let page = found
 if (!page) {
   // При сборке сюда не попасть: собираются только опубликованные страницы и 404. В dev адрес
@@ -120,6 +135,7 @@ const headerView = siteHeaderView({
     blockIds: candidate.content.blocks.map((block) => block.id),
     hiddenBlockIds: candidate.hiddenBlockIds,
   })),
+  account: site.settings.cabinet.enabled && site.settings.cabinet.headerLink,
   contacts: headerContacts(site.settings.organization),
   organization: footerContacts(site.settings.organization),
   legal: { ...cookies.footer, consentHref },
@@ -253,14 +269,22 @@ if (import.meta.env.DEV) {
         />
       )
     }
-    <Page
-      content={page.content}
-      learn={learn}
-      media={media}
-      formAction={formActionFor(site.id, page.slug, { publishedAt: page.publishedAt })}
-      customBlocks={customBlocks}
-      onCustomBlockError={customBlockError}
-    />
+    {
+      accountFrame ? (
+        <main id={CONTENT_ID}>
+          <Fragment set:html={ACCOUNT_SLOT} />
+        </main>
+      ) : (
+        <Page
+          content={page.content}
+          learn={learn}
+          media={media}
+          formAction={formActionFor(site.id, page.slug, { publishedAt: page.publishedAt })}
+          customBlocks={customBlocks}
+          onCustomBlockError={customBlockError}
+        />
+      )
+    }
     {
       footer ? (
         <FooterSlot
@@ -275,7 +299,7 @@ if (import.meta.env.DEV) {
       )
     }
     {
-      windows.length > 0 && (
+      !accountFrame && windows.length > 0 && (
         <SiteWindows
           windows={windows}
           learn={learn}
@@ -286,11 +310,11 @@ if (import.meta.env.DEV) {
         />
       )
     }
-    {hasLeadForms && <LeadAttribution />}
-    {cookies.notice && <CookieConsent notice={cookies.notice} />}
+    {!accountFrame && hasLeadForms && <LeadAttribution />}
+    {!accountFrame && cookies.notice && <CookieConsent notice={cookies.notice} />}
     {hasVideo && <VideoPlayer />}
-    {headerScriptNeeded(header) && <SiteHeaderScript />}
-    {needed.behaviors && <SiteBehaviors />}
-    {ownScripts.map((file) => <script is:inline type="module" src={file.src} />)}
+    {!accountFrame && headerScriptNeeded(header) && <SiteHeaderScript />}
+    {!accountFrame && needed.behaviors && <SiteBehaviors />}
+    {!accountFrame && ownScripts.map((file) => <script is:inline type="module" src={file.src} />)}
   </body>
 </html>

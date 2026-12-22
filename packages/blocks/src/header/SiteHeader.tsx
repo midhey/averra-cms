@@ -4,6 +4,7 @@ import { Brand } from './Brand'
 import { NewTabNote, tabProps } from './new-tab'
 import styles from './SiteHeader.module.css'
 import {
+  ACCOUNT_LABEL,
   CONTENT_ID,
   headerButtonShape,
   headerMenuRow,
@@ -112,6 +113,16 @@ export function SiteHeader({ view, media, preview }: SiteHeaderProps) {
                 >
                   <PhoneIcon />
                   <span className={styles.phoneText}>{phone.text}</span>
+                </a>
+              )}
+              {view.account && (
+                <a
+                  className={styles.account}
+                  href={view.account.href}
+                  aria-current={view.account.current ? 'page' : undefined}
+                >
+                  <AccountIcon />
+                  <span className={styles.phoneText}>{ACCOUNT_LABEL}</span>
                 </a>
               )}
               {button && (
@@ -234,6 +245,25 @@ function PhoneIcon() {
         strokeWidth="1.6"
         strokeLinejoin="round"
       />
+    </svg>
+  )
+}
+
+function AccountIcon() {
+  return (
+    <svg
+      className={styles.icon}
+      width="20"
+      height="20"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      aria-hidden="true"
+    >
+      <circle cx="12" cy="8" r="4" />
+      <path d="M4 21c1.5-4.5 4.5-6 8-6s6.5 1.5 8 6" />
     </svg>
   )
 }

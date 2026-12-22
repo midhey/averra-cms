@@ -60,6 +60,10 @@ async function currentFile(publishDir: string, file: string) {
   }
 }
 
+/** Рамка личного кабинета текущей версии сайта (_averra/account). Кабинета в сборке нет — undefined */
+export const installationAccountFrame = (publishDir: string) => () =>
+  currentFile(publishDir, '_averra/account/index.html')
+
 /**
  * Страница 404 текущей версии сайта установки: PUBLISH_DIR/main/current/404.html (Astro пишет её
  * в корень релиза) и CSP той же версии. Её отдаёт API на адреса домена сайта, где нет файла

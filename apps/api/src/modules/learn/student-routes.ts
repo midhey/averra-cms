@@ -6,7 +6,6 @@ import {
   LearnSyncRequest,
   LearnVerifyRequest,
   learnBatchBytes,
-  legalPages,
 } from '@averra/schema'
 import { getIP } from 'better-auth/api'
 import { and, eq, isNull, sql } from 'drizzle-orm'
@@ -17,42 +16,24 @@ import { createMiddleware } from 'hono/factory'
 import { forbidden, notFound, unauthorized } from '../../auth/middleware'
 import type { Db } from '../../db/client'
 import { learnInvitations, learnStudents, siteUsers, users } from '../../db/schema'
-import {
-  checkDailyMail,
-  dailyMailLimits,
-  dailyMailUsage,
-  LOGIN_CODES_WARN_SHARE,
-} from '../../mail/daily-limits'
+import { dailyMailLimits, dailyMailUsage, LOGIN_CODES_WARN_SHARE } from '../../mail/daily-limits'
 import { mailboxKey } from '../../mail/mailbox-key'
 import { enqueueMail } from '../../mail/outbox'
 import { toMailLine } from '../../mail/templates/line'
 import { createRateLimiter, type RateLimiter } from '../../rate-limit'
 import { validate, validationError } from '../../validate'
+import {
+  loginCodeAllowance,
+  requestCodeLimits,
+  requestCodeSiteLimit,
+  verifyCodeLimits,
+} from '../accounts/limits'
 import type { MailDeps } from '../mail/routes'
-import { readStoredSettings } from '../settings/read'
-import { effectiveSiteUrl } from '../settings/repo'
+import { policyUrlOf } from '../settings/policy-url'
 import { sitesRepo } from '../sites/repo'
 import { learnProgressRepo } from './progress-repo'
 import { deleteLearnStudent, type LearnAuth } from './student-auth'
 import { cabinetAccess } from './student-grants'
-
-/**
- * Адрес политики, с которой ученик соглашается на обработку данных. Только опубликованная
- * страница: согласие со ссылкой на черновик или 404 по 152-ФЗ не согласие. null — политики
- * на сайте нет, регистрация отвечает policy_missing, а кабинет не показывает ссылку
- */
-export async function learnPolicyUrl(
-  db: Db,
-  site: { id: string; settings: unknown },
-  siteUrl: string | undefined,
-) {
-  const settings = readStoredSettings(site.settings)
-  const url = effectiveSiteUrl(settings, siteUrl)
-  if (!url) return null
-  const slug = settings.cookies.policyPage || legalPages.privacy.slug
-  const page = await sitesRepo(db).findPage(site.id, slug)
-  return page?.published ? new URL(`/${slug}`, url).href : null
-}
 
 export type LearnStudentDeps = {
   db: Db
@@ -66,13 +47,6 @@ export type LearnStudentDeps = {
 
 type StudentEnv = { Variables: { student: LearnStudentProfile; siteId: string } }
 
-export const learnRequestCodeLimits = { ip: 10, email: 3, windowMs: 15 * 60_000 } as const
-export const learnVerifyCodeLimits = { ip: 30, email: 15, windowMs: 10 * 60_000 } as const
-/**
- * Коды входа на весь сайт за час — как общий лимит приёма заявок. Тратят его только запросы,
- * прошедшие лимиты IP и ящика: с разных IP аноним не разошлёт больше. Сутки — dailyMailLimits
- */
-export const learnRequestCodeSiteLimit = { max: 100, windowMs: 60 * 60_000 } as const
 /**
  * Чтение своих данных — по ученику. Кабинет сверяет снимок при открытии, входе, возврате во
  * вкладку и раз в 5 минут, так что 60 в минуту с запасом. Без лимита поток параллельных запросов
@@ -185,13 +159,13 @@ export function learnStudentRoutes({
 }: LearnStudentDeps) {
   const sites = sitesRepo(db)
   const progress = learnProgressRepo(db, attemptRetentionDays)
-  const send = otpLimits(learnRequestCodeLimits)
-  const sendPerSite = createRateLimiter(learnRequestCodeSiteLimit)
+  const send = otpLimits(requestCodeLimits)
+  const sendPerSite = createRateLimiter(requestCodeSiteLimit)
   let limitLoggedAt = Number.NEGATIVE_INFINITY
   // В памяти: после перезапуска API предупреждение может прийти ещё раз, если счёт всё ещё высок
   let warnedAt = Number.NEGATIVE_INFINITY
-  const verify = otpLimits(learnVerifyCodeLimits)
-  const register = otpLimits(learnVerifyCodeLimits)
+  const verify = otpLimits(verifyCodeLimits)
+  const register = otpLimits(verifyCodeLimits)
   const sync = createRateLimiter({ max: 240, windowMs: 60_000 })
   const stateReads = createRateLimiter(learnStateLimit)
   const exports = createRateLimiter(learnExportLimit)
@@ -273,28 +247,22 @@ export function learnStudentRoutes({
               503,
             )
           }
-          // Суточные пределы — по очереди писем, они переживают перезапуск API: на ящик (перебор
-          // кода) и на весь сайт (почта клиента не уходит в лимит провайдера и спам)
           const now = new Date()
-          const mailbox = await checkDailyMail(db, dailyMailLimits.loginCodesPerMailbox, {
-            now,
-            recipient: email,
+          const allowance = await loginCodeAllowance(db, {
             siteId: site.id,
+            email,
+            known: await knownLearner(db, site.id, email),
+            now,
           })
-          if (!mailbox.allowed) {
-            return tooMany(
-              c,
-              mailbox.retryAfterMs,
-              'На этот адрес за сутки ушло слишком много кодов. Попробуйте позже',
-            )
-          }
-          // Знакомым адресам — весь предел, новым — без запаса: рассылка на чужие адреса не
-          // запирает кабинет тем, кто уже учится
-          const limit = (await knownLearner(db, site.id, email))
-            ? dailyMailLimits.loginCodes
-            : dailyMailLimits.loginCodesNewAddresses
-          const daily = await checkDailyMail(db, limit, { now })
-          if (!daily.allowed) {
+          if (!allowance.allowed) {
+            if (allowance.reason === 'mailbox') {
+              return tooMany(
+                c,
+                allowance.retryAfterMs,
+                'На этот адрес за сутки ушло слишком много кодов. Попробуйте позже',
+              )
+            }
+            const { limit } = allowance
             if (now.getTime() - limitLoggedAt >= LIMIT_LOG_EVERY_MS) {
               limitLoggedAt = now.getTime()
               log(
@@ -306,7 +274,7 @@ export function learnStudentRoutes({
             }
             return tooMany(
               c,
-              daily.retryAfterMs,
+              allowance.retryAfterMs,
               'Вход по почте на сегодня временно недоступен. Попробуйте позже',
             )
           }
@@ -329,7 +297,7 @@ export function learnStudentRoutes({
           if (limited) return limited
           const site = await sites.installationSite()
           if (!site) return c.json(notFound('Сайт не найден'), 404)
-          const policy = await learnPolicyUrl(db, site, siteUrl)
+          const policy = await policyUrlOf(db, site, siteUrl)
           const result = await learnAuth.verifyCode(site, policy, input, c.req.raw)
           if (result.status === 'invalid')
             return c.json(
@@ -371,7 +339,7 @@ export function learnStudentRoutes({
           if (limited) return limited
           const site = await sites.installationSite()
           if (!site) return c.json(notFound('Сайт не найден'), 404)
-          const policy = await learnPolicyUrl(db, site, siteUrl)
+          const policy = await policyUrlOf(db, site, siteUrl)
           if (!policy) return c.json(policyMissing(), 503)
           const result = await learnAuth.register(site, policy, input, c.req.raw)
           if (result.status === 'invalid')
