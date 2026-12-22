@@ -12,12 +12,12 @@ import {
 import type { Db } from '../../db/client'
 import type { sites } from '../../db/schema'
 import { publishedHeader } from '../header/read'
+import { policyUrlOf } from '../settings/policy-url'
 import { readStoredSettings } from '../settings/read'
 import { effectiveSiteUrl } from '../settings/repo'
 import { sitesRepo } from '../sites/repo'
 import { publishedTheme } from '../theme/read'
 import { readLearnCabinetSettings } from './settings'
-import { learnPolicyUrl } from './student-routes'
 
 type Site = typeof sites.$inferSelect
 
@@ -95,7 +95,7 @@ export async function publicLearnTheme(
     contacts: mainPublished
       ? { phone, email, address, socials: socialLinks([...new Set(socials)]) }
       : null,
-    account: accountsEnabled ? { policyUrl: await learnPolicyUrl(db, site, siteUrl) } : null,
+    account: accountsEnabled ? { policyUrl: await policyUrlOf(db, site, siteUrl) } : null,
     ...(salesEnabled && { salesEnabled: true as const }),
     ...(readLearnAudioSettings(site.settings).enabled && { voiceEnabled: true as const }),
   } satisfies LearnCabinetTheme

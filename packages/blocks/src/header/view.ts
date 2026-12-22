@@ -1,4 +1,5 @@
 import {
+  ACCOUNT_SLUG,
   type CustomPlace,
   emptyFooterContacts,
   type FooterContacts,
@@ -66,6 +67,8 @@ export type SiteHeaderView = {
   menu: SiteHeaderLink[]
   button: Omit<SiteHeaderLink, 'current'> | null
   phone: { text: string; href: string } | null
+  /** Личный кабинет: пункт «Кабинет», если он включён */
+  account: { href: string; current: boolean } | null
   /**
    * Адрес из «Организации»: в верхней строке двухэтажной шапки и в меню телефона под номером
    * (концепт телефона) — у двухэтажной всегда, у остальных — когда в шапке телефон. Пусто — без
@@ -98,6 +101,9 @@ export type PlaceLegal = {
   cookieSettings: boolean
 }
 
+/** Название кабинета в шапке. Одно для гостя и вошедшего: страницы сайта одинаковы для всех */
+export const ACCOUNT_LABEL = 'Кабинет'
+
 const noLegal: PlaceLegal = { policyHref: null, consentHref: null, cookieSettings: false }
 
 type ViewInput = {
@@ -117,6 +123,8 @@ type ViewInput = {
   pages: readonly LinkablePage[]
   /** Адреса кабинета с этой установки; без них пункты обучения скрыты. */
   learnMenu?: LearnMenuLinks | null | undefined
+  /** Показывать «Кабинет» (настройки личного кабинета) */
+  account?: boolean | undefined
   /** Телефон и адрес из «SEO → Организация» */
   contacts: HeaderContacts
   /**
@@ -216,7 +224,14 @@ function customHeaderView(
     menu:
       view.short || !input.header
         ? []
-        : siteHeaderLinks(input.header.menu, input.pages, input.page.slug, input.learnMenu),
+        : [
+            ...siteHeaderLinks(input.header.menu, input.pages, input.page.slug, input.learnMenu),
+            // Своему шаблону — последним пунктом меню: он выводит меню циклом, и кабинет появится
+            // без правки шаблона
+            ...(view.account
+              ? [{ label: ACCOUNT_LABEL, mobileLabel: '', newTab: false, ...view.account }]
+              : []),
+          ],
     button: view.button,
     brand: view.brand,
     contacts: input.organization ?? emptyFooterContacts,
@@ -233,6 +248,7 @@ function standardHeaderView({
   pages,
   learnMenu,
   contacts,
+  account,
 }: ViewInput): SiteHeaderView | null {
   if (!header || page.content.hideHeader) return null
   const brand = siteBrandView(header, siteName)
@@ -252,6 +268,7 @@ function standardHeaderView({
       menu: [],
       button: null,
       phone: null,
+      account: null,
       address: '',
       custom: null,
     }
@@ -282,6 +299,7 @@ function standardHeaderView({
         }
       : null,
     phone: phone ? { text: phone, href: telHref(phone) } : null,
+    account: account ? { href: `/${ACCOUNT_SLUG}`, current: page.slug === ACCOUNT_SLUG } : null,
     address: header.layout === 'double' || header.phone ? contacts.address : '',
     custom: null,
   }
@@ -343,6 +361,7 @@ export function headerMenuRow(view: SiteHeaderView) {
   const total =
     labels.reduce((sum, length) => sum + length, 0) +
     (view.button?.label.length ?? 0) +
+    (view.account ? ACCOUNT_LABEL.length + 3 : 0) +
     (view.brand.text === null
       ? 0
       : Math.max(...view.brand.text.split('\n').map((line) => line.length)) +

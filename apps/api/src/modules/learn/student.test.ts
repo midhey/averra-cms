@@ -45,6 +45,7 @@ type StudentStateBody = {
   }
 }
 
+import { requestCodeLimits, verifyCodeLimits } from '../accounts/limits'
 import {
   learnAttemptLimits,
   learnProgressRepo,
@@ -52,12 +53,7 @@ import {
   learnSyncReceipts,
   learnVocabLimits,
 } from './progress-repo'
-import {
-  learnExportLimit,
-  learnRequestCodeLimits,
-  learnStateLimit,
-  learnVerifyCodeLimits,
-} from './student-routes'
+import { learnExportLimit, learnStateLimit } from './student-routes'
 
 const root = '/api/learn/app'
 const course = LearnCourse.parse({
@@ -344,12 +340,12 @@ describe('Вход и данные ученика', () => {
         confirmation: '0'.repeat(64),
         consent: true,
       })
-    for (let i = 0; i < learnVerifyCodeLimits.email; i++)
+    for (let i = 0; i < verifyCodeLimits.email; i++)
       expect((await complete(`student+${i}@example.test`)).status).toBe(400)
     const mailbox = await complete(email)
     expect(mailbox.status).toBe(429)
     expect(Number(mailbox.headers.get('Retry-After'))).toBeGreaterThan(0)
-    for (let i = learnVerifyCodeLimits.email + 1; i < learnVerifyCodeLimits.ip; i++)
+    for (let i = verifyCodeLimits.email + 1; i < verifyCodeLimits.ip; i++)
       expect((await complete(`other-${i}@example.test`)).status).toBe(400)
     expect((await complete(other)).status).toBe(429)
   })
@@ -389,7 +385,7 @@ describe('Вход и данные ученика', () => {
     const code = await codeFor(email)
     await api.db.update(siteVerifications).set({ expiresAt: new Date('2000-01-01') })
     expect((await request('/auth/verify', 'POST', { email, code, consent: true })).status).toBe(400)
-    for (let i = 1; i < learnRequestCodeLimits.email; i++) {
+    for (let i = 1; i < requestCodeLimits.email; i++) {
       expect((await request('/auth/request', 'POST', { email })).status).toBe(200)
     }
     const limited = await request('/auth/request', 'POST', { email })
@@ -401,13 +397,13 @@ describe('Вход и данные ученика', () => {
     expect(
       (await request('/auth/verify', 'POST', { email: other, code: valid, consent: true })).status,
     ).toBe(400)
-    for (let i = 6; i < learnVerifyCodeLimits.email; i++) {
+    for (let i = 6; i < verifyCodeLimits.email; i++) {
       expect((await request('/auth/verify', 'POST', { email: other, code: wrong })).status).toBe(
         400,
       )
     }
     expect((await request('/auth/verify', 'POST', { email: other, code: wrong })).status).toBe(429)
-    for (let i = learnRequestCodeLimits.email + 2; i < learnRequestCodeLimits.ip; i++) {
+    for (let i = requestCodeLimits.email + 2; i < requestCodeLimits.ip; i++) {
       expect(
         (await request('/auth/request', 'POST', { email: `new-${i}@example.test` })).status,
       ).toBe(200)
@@ -415,7 +411,7 @@ describe('Вход и данные ученика', () => {
     expect((await request('/auth/request', 'POST', { email: 'send-ip@example.test' })).status).toBe(
       429,
     )
-    for (let i = learnVerifyCodeLimits.email + 2; i < learnVerifyCodeLimits.ip; i++) {
+    for (let i = verifyCodeLimits.email + 2; i < verifyCodeLimits.ip; i++) {
       expect(
         (await request('/auth/verify', 'POST', { email: `new-${i}@example.test`, code: wrong }))
           .status,

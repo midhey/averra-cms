@@ -253,11 +253,13 @@
 
 /* Трубка и «Меню» не сжимаются: ужимаются логотип и подпись кнопки */
 .phone,
+.account,
 .menu {
   flex: none;
 }
 
-.phone {
+.phone,
+.account {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -267,6 +269,17 @@
   font-weight: 600;
   text-decoration: none;
   white-space: nowrap;
+}
+
+/* «Кабинет»: значок всегда, слово на телефоне слышит диктор */
+.account {
+  gap: var(--space-2);
+}
+
+.account:hover,
+.account[aria-current] {
+  text-decoration: underline;
+  text-underline-offset: 0.35em;
 }
 
 /* В двухэтажной шапке номер — в верхней строке, и на телефоне тоже: в строке логотипа он

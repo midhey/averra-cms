@@ -315,6 +315,19 @@ no-store`, `Referrer-Policy: no-referrer`, публичный снимок та�
 | `GET /api/sites/:siteId/leads/settings` | срок хранения, подтверждение посетителю |
 | `PUT /api/sites/:siteId/leads/settings` | сохранить: срок 7–1825 дней, подтверждение |
 
+## Личный кабинет сайта
+
+| Запрос | Что делает |
+|---|---|
+| `GET /api/sites/:siteId/cabinet` | готовы ли почта и политика (`mailReady`, `policyReady`), адрес кабинета, `total`, `fresh` (за неделю) и последние 100 человек. Право `leads.read`, токену — 403 |
+| `GET /api/account`, `/profile`, `/delete` | HTML-страницы кабинета; без входа — форма входа или 303 на неё. **Открыты** |
+| `POST /api/account/code`, `/enter`, `/register` | код на почту, проверка кода, регистрация с согласием. **Открыты**, лимиты — как у входа Learn |
+| `POST /api/account/name`, `/logout`, `/logout-all`, `/delete` | имя, выход, выход везде, удаление аккаунта |
+
+Посетитель видит эти адреса как `/account…` на домене сайта: их переписывает Caddy, а в разработке —
+прокси рендерера. Запись принимается только с `Origin` сайта. Кабинет выключен
+(`settings.cabinet.enabled`) — 404. Устройство — [Доступ и секреты](/averra-cms/dev/security/#личный-кабинет-сайта).
+
 ## Уведомления
 
 Получатели заявок — владелец и администратор сайта (`leads.settings`, токену — 403):
@@ -509,7 +522,7 @@ HTML и файлы для роботов ревалидируются по `ETag
 `GET /api/sites/:siteId/snapshot`, `GET /api/site/snapshot`, `GET /api/site/fallback/*`,
 `GET /api/sites/:siteId/icons/:file`, `GET /api/media/:mediaId/:file`, `GET /api/password-reset`,
 `POST /api/invitations/lookup`, `POST /api/invitations/register`,
-`POST /api/forms/:siteId/:slug/:blockId`. Список живёт в `src/auth/middleware.ts`: открыть новый
+`POST /api/forms/:siteId/:slug/:blockId`, `/api/account…` (вход у кабинета свой). Список живёт в `src/auth/middleware.ts`: открыть новый
 маршрут — значит осознанно вписать его туда ([Доступ и секреты](/averra-cms/dev/security/)).
 
 

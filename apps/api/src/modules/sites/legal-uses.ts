@@ -45,17 +45,22 @@ export async function legalPageUses(
   { learnEnabled = false }: { learnEnabled?: boolean } = {},
 ) {
   const uses: string[] = []
-  const { policyPage } = readStoredSettings(site.settings).cookies
+  const { cookies, cabinet } = readStoredSettings(site.settings)
+  const { policyPage } = cookies
   if (policyPage === slug) {
     uses.push(
       'политика конфиденциальности в «Cookie и согласие» ' +
         '(на неё ведут cookie-плашка, подвал и форма «Перезвоните мне»)',
     )
   }
-  // Кабинет учеников без своей политики в настройках берёт /privacy (learnPolicyUrl): с ней
+  // Кабинет учеников без своей политики в настройках берёт /privacy (policyUrlOf): с ней
   // соглашаются при регистрации, и её адрес хранится в согласиях учеников
   if (learnEnabled && policyPage === '' && slug === legalPages.privacy.slug) {
     uses.push('политика конфиденциальности кабинета учеников (с ней соглашаются при регистрации)')
+  }
+  // Кабинет сайта — так же: без политики регистрация в нём закрыта
+  if (cabinet.enabled && policyPage === '' && slug === legalPages.privacy.slug) {
+    uses.push('политика конфиденциальности личного кабинета (с ней соглашаются при регистрации)')
   }
   const rows = await db
     .select({ slug: pages.slug, draft: pages.draft, published: pages.published })

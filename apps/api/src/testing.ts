@@ -31,9 +31,10 @@ import type { ImageProcessor } from './media/processor'
 import { sharpIcons } from './media/sharp-favicon'
 import { sharpProcessor } from './media/sharp-processor'
 import { deriveAccountSecret } from './modules/accounts/auth'
+import { createCabinet } from './modules/cabinet/service'
 import type { PublishedSite } from './modules/export/routes'
 import type { LeadLimits } from './modules/leads/public-routes'
-import { createLearnAuth } from './modules/learn/student-auth'
+import { createLearnAuth, learnAccountAddon } from './modules/learn/student-auth'
 import type { ReleaseNotFoundPage } from './modules/site/routes'
 import { sitesRepo } from './modules/sites/repo'
 import type { HostStatus } from './modules/status/service'
@@ -55,6 +56,7 @@ export const testOrigins = {
   api: 'http://localhost:4000',
   admin: 'http://localhost:5173',
   learn: 'https://learn.example.test',
+  site: 'https://example.test',
 } as const
 
 /** Пароль всех тестовых пользователей. Только для тестов */
@@ -110,6 +112,7 @@ export async function createTestApi({
   learnAppUrl = `${testOrigins.learn}/`,
   // Страница 404 текущей версии сайта на сервере (fallback домена сайта)
   notFoundPage,
+  accountFrame,
   // Карточки для соцсетей: тест очереди даёт свою отрисовку, остальные — настоящую на sharp
   ogCards = sharpOgCards(),
   // Bot API Telegram: адрес фейкового сервера (notifications/testing/fake-telegram.ts) или свой
@@ -126,6 +129,7 @@ export async function createTestApi({
   paymentProvider?: import('./payments/provider').PaymentProvider
   learnAppUrl?: string
   notFoundPage?: () => Promise<ReleaseNotFoundPage | undefined>
+  accountFrame?: () => Promise<string | undefined>
   published?: PublishedSite
   version?: string
   host?: HostStatus
@@ -258,6 +262,13 @@ export async function createTestApi({
         })
       : undefined,
     notFoundPage,
+    accountFrame,
+    cabinet: createCabinet(db, {
+      origin: testOrigins.site,
+      secret: await deriveAccountSecret(DEV_AUTH_SECRET),
+      secretBox,
+      addons: [learnAccountAddon],
+    }),
     resetResponseMs,
     leadLimits,
     publisher,

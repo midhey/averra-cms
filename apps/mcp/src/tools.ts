@@ -1434,7 +1434,7 @@ export function cmsTools(client: Api | undefined) {
 }
 
 const MailTemplateInput = MailTemplateText.extend({
-  template: z.enum(['lead-new', 'lead-received']),
+  template: z.enum(['lead-new', 'lead-received', 'account-login']),
 })
 const SaveMailTemplateInput = MailTemplateInput.extend({ version: optionalVersion })
 const SaveMailTemplateTool = MailTemplateInput.extend({

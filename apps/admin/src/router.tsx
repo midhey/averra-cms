@@ -39,6 +39,7 @@ import {
 } from './permissions'
 import {
   buildQuery,
+  cabinetQuery,
   customBlockQuery,
   customBlocksQuery,
   footerQuery,
@@ -157,6 +158,7 @@ const SeoRedirectsScreen = lazyRouteComponent(
   () => import('./screens/SeoScreen'),
   'SeoRedirectsScreen',
 )
+const CabinetScreen = lazyRouteComponent(() => import('./screens/CabinetScreen'), 'CabinetScreen')
 const SiteScriptScreen = lazyRouteComponent(
   () => import('./screens/SiteScriptScreen'),
   'SiteScriptScreen',
@@ -456,6 +458,21 @@ const leadsRoute = createRoute({
     ])
   },
   component: LeadsScreen,
+})
+
+// Личный кабинет сайта: переключатели — настройки сайта, люди — персональные данные. Владельцу и
+// администратору сайта, остальным API ответит 403
+const cabinetRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: '/cabinet',
+  loader: async ({ context: { queryClient } }) => {
+    const siteId = await siteIdOf(queryClient)
+    await Promise.all([
+      queryClient.ensureQueryData(siteSettingsQuery(siteId)),
+      queryClient.ensureQueryData(cabinetQuery(siteId)),
+    ])
+  },
+  component: CabinetScreen,
 })
 
 const leadsIndexRoute = createRoute({
@@ -873,6 +890,7 @@ const routeTree = rootRoute.addChildren([
     customBlockRoute,
     mediaRoute,
     leadsRoute.addChildren([leadsIndexRoute, leadRoute]),
+    cabinetRoute,
     learnOverviewRoute,
     coursesRoute,
     learnAchievementsRoute,

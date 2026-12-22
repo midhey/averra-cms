@@ -9,6 +9,7 @@ import {
   mailParts,
 } from '../layout'
 import { type EditableTemplate, renderTemplateText } from '../template-text'
+import { accountLoginTemplate } from './account-login'
 import { invitationTemplate } from './invitation'
 import { leadNewTemplate } from './lead-new'
 import { leadReceivedTemplate } from './lead-received'
@@ -36,6 +37,7 @@ export const mailTemplates = {
   'lead-received': leadReceivedTemplate,
   'lead-recipients-changed': leadRecipientsChangedTemplate,
   notification: notificationTemplate,
+  'account-login': accountLoginTemplate,
   'learn-login': learnLoginTemplate,
   'learn-invitation': learnInvitationTemplate,
   'learn-access-paid': learnAccessPaidTemplate,

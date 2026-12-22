@@ -47,6 +47,8 @@ const publicRoutes = [
   /^\/api\/site\/fallback(\/[\s\S]*)?$/,
   /^\/api\/media\/[^/]+\/[^/]+$/,
   /^\/api\/password-reset$/,
+  // Личный кабинет посетителя сайта: вход у него свой (modules/cabinet)
+  /^\/api\/account(?:\/(?:profile|delete)?)?$/,
 ]
 
 // Изменяющие запросы без входа: принять приглашение новым пользователем (у него ещё нет
@@ -56,6 +58,7 @@ const publicRoutes = [
 const publicPostRoutes = [
   /^\/api\/invitations\/(lookup|register)$/,
   /^\/api\/forms\/[^/]+\/[^/]+\/[^/]+$/,
+  /^\/api\/account\/(?:code|enter|register|name|logout|logout-all|delete)$/,
 ]
 
 /** JSON-ответы без входа: ограничиваем чтение снимков и служебных статусов по IP. */

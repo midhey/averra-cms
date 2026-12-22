@@ -26,6 +26,7 @@ describe('разделы сайта в панели', () => {
       'pages',
       'media',
       'leads',
+      'cabinet',
       'theme',
       'header',
       'seo',
@@ -37,6 +38,7 @@ describe('разделы сайта в панели', () => {
       'pages',
       'media',
       'leads',
+      'cabinet',
       'header',
       'seo',
       'notifications',
@@ -67,7 +69,7 @@ describe('группы разделов', () => {
 
   it('владельцу — контент, оформление и настройки по порядку', () => {
     expect(titles({ access: 'owner', newLeads: 1 })).toEqual([
-      ['Контент', ['overview', 'pages', 'media', 'leads']],
+      ['Контент', ['overview', 'pages', 'media', 'leads', 'cabinet']],
       ['Оформление', ['theme', 'header']],
       ['Настройки', ['seo', 'notifications', 'settings']],
     ])

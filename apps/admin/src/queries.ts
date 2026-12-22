@@ -27,6 +27,7 @@ export const queryKeys = {
   lead: (siteId: string, leadId: string) => ['sites', siteId, 'leads', 'item', leadId] as const,
   leadSettings: (siteId: string) => ['sites', siteId, 'leads', 'settings'] as const,
   siteSettings: (siteId: string) => ['sites', siteId, 'settings'] as const,
+  cabinet: (siteId: string) => ['sites', siteId, 'cabinet'] as const,
   theme: (siteId: string) => ['sites', siteId, 'theme'] as const,
   siteRevisions: (siteId: string, entity: SiteRevisionEntity) =>
     ['sites', siteId, entity, 'revisions'] as const,
@@ -384,6 +385,17 @@ export const siteSettingsQuery = (siteId: string) =>
     queryKey: queryKeys.siteSettings(siteId),
     queryFn: async () => {
       const res = await api.sites[':siteId'].settings.$get({ param: { siteId } })
+      if (res.status !== 200) throw await apiRequestError(res)
+      return res.json()
+    },
+  })
+
+/** Личный кабинет сайта: готов ли вход и кто зарегистрирован. Владельцу и администратору сайта */
+export const cabinetQuery = (siteId: string) =>
+  queryOptions({
+    queryKey: queryKeys.cabinet(siteId),
+    queryFn: async () => {
+      const res = await api.sites[':siteId'].cabinet.$get({ param: { siteId } })
       if (res.status !== 200) throw await apiRequestError(res)
       return res.json()
     },

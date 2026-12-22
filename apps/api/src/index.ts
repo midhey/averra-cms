@@ -23,10 +23,11 @@ import { diskStorage } from './media/disk-storage'
 import { sharpIcons } from './media/sharp-favicon'
 import { sharpProcessor } from './media/sharp-processor'
 import { deriveAccountSecret } from './modules/accounts/auth'
+import { createCabinet } from './modules/cabinet/service'
 import { invitationsRepo } from './modules/invitations/repo'
 import { leadsRepo } from './modules/leads/repo'
 import { learnProgressRepo } from './modules/learn/progress-repo'
-import { createLearnAuth } from './modules/learn/student-auth'
+import { createLearnAuth, learnAccountAddon } from './modules/learn/student-auth'
 import { sitesRepo } from './modules/sites/repo'
 import { collectStatus } from './modules/status/service'
 import { createChannels } from './notifications/channels'
@@ -47,7 +48,7 @@ import { startNotificationWorker } from './notifications/worker'
 import { sharpOgCards } from './og/sharp-og'
 import type { PaymentProvider } from './payments/provider'
 import { yookassaProvider } from './payments/yookassa'
-import { installationNotFoundPage } from './publish/installation-link'
+import { installationAccountFrame, installationNotFoundPage } from './publish/installation-link'
 import { publishedSite } from './publish/published-site'
 import { createPublishQueue } from './publish/queue'
 import { defaultRendererDir, rendererProcess } from './publish/renderer'
@@ -115,13 +116,33 @@ const mailSettings = {
   maxAttempts: config.mail.maxAttempts,
   retentionDays: config.mail.retentionDays,
 }
+const accountSecret = await deriveAccountSecret(config.AUTH_SECRET)
+// Рамку кабинета собирает рендерер вместе с сайтом. В разработке сборки нет — берём её у
+// dev-сервера сайта; он не запущен — кабинет откроется в простой рамке
+const { PUBLISH_DIR, SITE_URL } = config
+const accountFrame = PUBLISH_DIR
+  ? installationAccountFrame(PUBLISH_DIR)
+  : config.loopbackOnly && SITE_URL
+    ? async () => {
+        const response = await fetch(new URL('/_averra/account/', SITE_URL)).catch(() => undefined)
+        return response?.ok ? response.text() : undefined
+      }
+    : undefined
+const cabinet = config.SITE_URL
+  ? createCabinet(db, {
+      origin: new URL(config.SITE_URL).origin,
+      secret: accountSecret,
+      secretBox: mail.secretBox,
+      addons: [learnAccountAddon],
+    })
+  : undefined
 const learnAuth =
   config.LEARN_ENABLED && config.learnLoginUrl
     ? createLearnAuth(db, {
         origin: new URL(config.learnLoginUrl).origin,
         loginUrl: config.learnLoginUrl,
         secure: config.learnLoginUrl.startsWith('https:'),
-        secret: await deriveAccountSecret(config.AUTH_SECRET),
+        secret: accountSecret,
         secretBox: mail.secretBox,
       })
     : undefined
@@ -347,6 +368,8 @@ export function serveApi(paymentProvider?: PaymentProvider) {
       : undefined,
     learnAppUrl: config.learnLoginUrl && new URL('./', config.learnLoginUrl).href,
     learnAuth,
+    cabinet,
+    accountFrame,
     paymentProvider:
       paymentProvider ?? (config.learnPayment && yookassaProvider(config.learnPayment)),
     learnAttemptRetentionDays: config.LEARN_ATTEMPT_RETENTION_DAYS,

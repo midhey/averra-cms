@@ -1057,6 +1057,18 @@ describe('дополнительные домены-редиректы (--redire
       expect(ready).toBeLessThan(admin.indexOf('handle /api/* {'))
     })
 
+    it('личный кабинет — только на домене сайта и только когда он есть в сборке', () => {
+      const site = text.slice(text.indexOf('{$SITE_DOMAIN} {'), text.indexOf('handle_errors 404'))
+      const cabinet = site.slice(site.indexOf('@cabinet {'))
+      expect(cabinet).toContain('path /account /account/*')
+      expect(cabinet).toContain('try_files /_averra/account/index.html')
+      expect(cabinet).toContain('rewrite * /api{uri}')
+      const admin = text.slice(text.indexOf('{$ADMIN_DOMAIN} {'), text.indexOf('{$SITE_DOMAIN} {'))
+      expect(admin).toMatch(
+        /@cabinet path \/api\/account \/api\/account\/\*\s+handle @cabinet \{\s+respond 404/,
+      )
+    })
+
     it('скобки Caddyfile сбалансированы, блоков сайта четыре', () => {
       let depth = 0
       // Подстановки {$ИМЯ}, {uri}, {file.…} — не блоки
@@ -1598,7 +1610,7 @@ describe('Caddyfile: кеш', () => {
     // Своего текста 404 у Caddy больше нет: страницу 404 отдаёт API из релиза
     expect(errors).not.toContain('respond')
     // Наружу из API на домене сайта открыт только приём форм: fallback — через ошибку 404
-    expect(handles(site).map((branch) => branch.matcher)).toEqual(['/api/forms/*', ''])
+    expect(handles(site).map((branch) => branch.matcher)).toEqual(['/api/forms/*', '@cabinet', ''])
   })
 
   it('сайт: свои скрипты /_scripts/<имя>.<хеш>.js — immutable', () => {

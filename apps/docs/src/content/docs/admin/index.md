@@ -103,6 +103,7 @@ sidebar:
 - [Медиатека](/averra-cms/admin/media/)
 - [Публикация и история](/averra-cms/admin/publishing/)
 - [Заявки](/averra-cms/admin/leads/)
+- [Личный кабинет](/averra-cms/admin/cabinet/)
 - [Уведомления](/averra-cms/admin/notifications/)
 - [Участники, роли и профиль](/averra-cms/admin/members/)
 - [SEO](/averra-cms/admin/seo/)

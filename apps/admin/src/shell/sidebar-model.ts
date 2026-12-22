@@ -24,6 +24,7 @@ export type SiteSectionId =
   | 'header'
   | 'media'
   | 'leads'
+  | 'cabinet'
   | 'learn-overview'
   | 'courses'
   | 'learn-achievements'
@@ -65,6 +66,7 @@ export function siteSections(site: SiteNavigation): SiteSection[] {
   ]
   if (canSeeLeads(site.access) && site.newLeads !== null) {
     sections.push({ id: 'leads', label: 'Заявки', icon: 'leads', badge: site.newLeads })
+    sections.push({ id: 'cabinet', label: 'Личный кабинет', icon: 'user' })
   }
   if (site.learnEnabled && canManageStudents(site.access)) {
     sections.push({ id: 'learn-overview', label: 'Статистика', icon: 'overview' })
@@ -105,6 +107,7 @@ const groupOf: Record<SiteSectionId, string> = {
   pages: 'Контент',
   media: 'Контент',
   leads: 'Контент',
+  cabinet: 'Контент',
   'learn-overview': 'Обучение',
   courses: 'Обучение',
   'learn-achievements': 'Обучение',

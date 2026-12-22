@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest'
+import { cabinetPageCss } from '../../../apps/api/src/modules/cabinet/page-css'
 import { leadPageCss } from '../../../apps/api/src/modules/leads/page-css'
 import { paymentPageCss } from '../../../apps/api/src/modules/learn/payment-page-css'
 import { referenceKitCss } from '../../../apps/api/src/modules/learn/reference-kit-css'
 import {
+  cabinetPageStyle,
   compileServerCss,
   leadPageStyle,
   learnServerCss,
@@ -61,6 +63,18 @@ describe('CSS страницы ответа на форму', () => {
 
   it('берёт цвета только из темы сайта', () => {
     expect(css).toContain('var(--color-text)')
+    expect(css).not.toMatch(/#[\da-f]{3,8}\b/iu)
+  })
+})
+
+describe('CSS личного кабинета', () => {
+  const css = compileServerCss(cabinetPageStyle)
+
+  it('собран из cabinet/page.scss (иначе — pnpm --filter @averra/ui build:learn-css)', () => {
+    expect(cabinetPageCss).toBe(css)
+  })
+
+  it('берёт цвета только из темы сайта', () => {
     expect(css).not.toMatch(/#[\da-f]{3,8}\b/iu)
   })
 })

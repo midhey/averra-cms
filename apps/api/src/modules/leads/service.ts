@@ -249,6 +249,8 @@ type AcceptInput = {
   adminUrl: string
   /** Ключ отправки от скрипта сайта (SUBMISSION_KEY_FIELD): повтор с ним не сохраняется */
   submissionKey?: string
+  /** Человек вошёл в кабинет сайта: заявка появится у него там */
+  accountId?: string | undefined
   now?: Date
 }
 
@@ -299,6 +301,7 @@ export async function acceptLead(db: Db, input: AcceptInput) {
       consentPolicyUrl: props.policyUrl,
       pageVersion: page.version,
       ...(submissionKey ? { submissionKey } : {}),
+      ...(input.accountId ? { accountId: input.accountId } : {}),
       now,
     })
     const siteName = toMailLine(site.name, 80, 'сайт')

@@ -187,9 +187,11 @@ export const NOT_FOUND_PAGE_SLUG = '404'
  * Адреса, которые заняты не страницами. /api/ — приём форм на домене сайта, он закрыт в
  * robots.txt, и страница там попала бы в карту сайта вопреки ему. 500 Astro собирает в 500.html,
  * а не в 500/index.html: на сервере по /500/ такой страницы нет. Уже созданные страницы с этими
- * адресами (ExistingPageSlug их пускает) не индексируются — см. isServicePageSlug
+ * адресами (ExistingPageSlug их пускает) не индексируются — см. isServicePageSlug.
+ * account — личный кабинет: его отдаёт API, страница сайта по этому адресу не открылась бы
  */
-export const RESERVED_PAGE_SLUGS = ['api', '500'] as const
+export const ACCOUNT_SLUG = 'account'
+export const RESERVED_PAGE_SLUGS = ['api', '500', ACCOUNT_SLUG] as const
 
 /**
  * Скрыта ли страница от поисковиков своим флажком: noindex у страницы или страница-окно без явного

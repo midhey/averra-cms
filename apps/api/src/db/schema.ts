@@ -650,6 +650,11 @@ export const siteUsers = pgTable(
     name: text().notNull(),
     emailVerified: boolean().notNull().default(false),
     image: text(),
+    // Согласие при регистрации в кабинете сайта. Пусто — человек пришёл из аддона (Learn) и
+    // кабинетом не пользуется: у аддона своё согласие в своей таблице
+    consentAt: timestamp({ withTimezone: true }),
+    consentText: text(),
+    consentPolicyUrl: text(),
     createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
   },
@@ -1142,8 +1147,11 @@ export const leads = pgTable(
     // содержимым (двойной клик, повтор после обрыва связи) — та же заявка, вторая не сохраняется
     // (modules/leads/service.ts). Без скрипта ключа нет — NULL
     submissionKey: text(),
+    // Кто отправил, если был в кабинете: заявка видна ему там. Аккаунт удалили — заявка остаётся
+    accountId: uuid().references(() => siteUsers.id, { onDelete: 'set null' }),
   },
   (table) => [
+    index('leads_account_id_idx').on(table.accountId),
     index('leads_site_created_idx').on(table.siteId, table.createdAt),
     index('leads_created_at_idx').on(table.createdAt),
     index('leads_submission_key_idx').on(table.submissionKey),

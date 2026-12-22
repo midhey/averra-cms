@@ -20,23 +20,26 @@ export type DailyMailLimit = {
   perMailbox?: true
 }
 
+const loginCodeTemplates = ['learn-login', 'account-login'] as const
+
 export const dailyMailLimits = {
   /**
-   * Коды входа ученика на все адреса: их запрашивает аноним. 200 в сутки хватает школе, где
+   * Коды входа в кабинет сайта и кабинет ученика на все адреса: их запрашивает аноним, и предел у
+   * них общий — ящик клиента один. 200 в сутки хватает школе, где
    * ученик входит раз в неделю (сессия — 7 дней), и оставляет запас ящика заявкам
    */
-  loginCodes: { templates: ['learn-login'], max: 200 },
+  loginCodes: { templates: loginCodeTemplates, max: 200 },
   /**
    * Коды входа на адреса, которых нет среди учеников и приглашённых сайта, — тот же счёт, что
    * у loginCodes, но потолок ниже: последние 50 кодов суток — запас для тех, кто уже учится.
    * Рассылка на чужие адреса упирается сюда и не запирает кабинет настоящим ученикам
    */
-  loginCodesNewAddresses: { templates: ['learn-login'], max: 150 },
+  loginCodesNewAddresses: { templates: loginCodeTemplates, max: 150 },
   /**
    * Коды входа на один ящик: 10 кодов по 5 попыток — не больше 50 угадываний кода в сутки,
    * а не ~1 440, как давали лимиты в памяти, которые обнуляет перезапуск
    */
-  loginCodesPerMailbox: { templates: ['learn-login'], max: 10, perMailbox: true },
+  loginCodesPerMailbox: { templates: loginCodeTemplates, max: 10, perMailbox: true },
   /**
    * Приглашения участников сайта и учеников — один общий предел: класс или группа за день
    * влезают, а увёденная сессия администратора не разошлёт тысячи писем

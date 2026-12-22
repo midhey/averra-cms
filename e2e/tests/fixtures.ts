@@ -68,6 +68,7 @@ let mainDraftAfterReset: unknown
 /** Настройки SEO — как у нового сайта установки: скрыт от поисковиков, остальное пусто */
 const demoSettings: SiteSettingsPatchInput = {
   name: DEMO_SITE_NAME,
+  cabinet: { enabled: false, headerLink: true },
   titleTemplate: '',
   description: '',
   language: 'ru',
