@@ -118,12 +118,15 @@ export function createAuth({
     databaseHooks: {
       session: {
         create: {
-          before: async (session) => {
-            const [user] = await db
-              .select({ disabledAt: users.disabledAt })
-              .from(users)
-              .where(eq(users.id, session.userId))
-            if (user?.disabledAt) {
+          // Читаем через internalAdapter: смена пароля создаёт сессию внутри транзакции, и он
+          // работает в ней же. Запрос мимо неё ждал бы второго соединения, а у PGlite оно одно —
+          // смена пароля зависала бы. ctx пуст только у вызова не из эндпоинта: там транзакции нет
+          before: async (session, ctx) => {
+            const user = ctx
+              ? await ctx.context.internalAdapter.findUserById(session.userId)
+              : (await db.select().from(users).where(eq(users.id, session.userId)))[0]
+            // Своих полей (additionalFields) в типе internalAdapter нет, но читает он их
+            if (user && 'disabledAt' in user && user.disabledAt) {
               throw APIError.from('FORBIDDEN', {
                 message: ACCOUNT_DISABLED_MESSAGE,
                 code: 'ACCOUNT_DISABLED',
@@ -139,6 +142,8 @@ export function createAuth({
         // input: false — роль не поменять через эндпоинты Better Auth (даже если какой-то из них
         // когда-нибудь откроют: update-user сейчас закрыт целиком, CLOSED_AUTH_PATHS)
         role: { type: ['owner', 'member'], required: false, defaultValue: 'member', input: false },
+        // Нужно только проверке перед новой сессией: наружу и в сессию не отдаётся
+        disabledAt: { type: 'date', required: false, input: false, returned: false },
       },
     },
     // По умолчанию Better Auth включает лимит только в проде. Нам он нужен везде:
@@ -179,7 +184,7 @@ export function createAuth({
       : {
           level: 'warn',
           // Строка — как у логгера Better Auth по умолчанию, только без цветов. message по типам —
-          // строка, но Better Auth 1.7.7 передаёт первым аргументом и саму ошибку (catch
+          // строка, но Better Auth 1.7 передаёт первым аргументом и саму ошибку (catch
           // в GET /list-sessions: logger.error(e)): логгер, который на ней падает, прятал бы сбой
           log: (level, message: unknown, ...args) => {
             const print = level === 'error' ? console.error : console.warn

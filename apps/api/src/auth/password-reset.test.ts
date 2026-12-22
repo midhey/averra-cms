@@ -32,7 +32,7 @@ describe('хеш идентификатора verifications', () => {
   })
 
   it('и у идентификаторов Better Auth без двоеточия: в базе # на месте разделителя, приставки нет', async () => {
-    // delete-account-<токен> (Better Auth 1.7.7, update-user.mjs) — без двоеточия. Защита держится
+    // delete-account-<токен> (Better Auth 1.7, update-user.mjs) — без двоеточия. Защита держится
     // не на двоеточии, а на том, что сохранённая строка не начинается с приставки Better Auth
     for (const [prefix, token] of [
       ['delete-account-', 'SecretToken123'],

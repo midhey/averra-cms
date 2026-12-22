@@ -243,3 +243,12 @@ describe('смена пароля', () => {
     expect((await signIn(user.email, TEST_PASSWORD)).status).toBe(200)
   })
 })
+
+it('когда участника отключили, ответ о сессии не показывает', async () => {
+  const { headers } = await api.loginAs('client')
+  const response = await api.app.request('/api/auth/get-session', { headers })
+  expect(response.status).toBe(200)
+  const { user } = (await response.json()) as { user: Record<string, unknown> }
+  expect(user).toHaveProperty('role', 'member')
+  expect(user).not.toHaveProperty('disabledAt')
+})
