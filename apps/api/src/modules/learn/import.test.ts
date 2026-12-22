@@ -16,7 +16,6 @@ import {
   learnPlacement,
   learnReferenceArticles,
   learnRevisions,
-  learnStudents,
   learnUnits,
   sites,
 } from '../../db/schema'
@@ -28,6 +27,7 @@ import {
 } from './english-book'
 import { importLearnCourses, importLearnReference } from './import'
 import { importSlugs, learnImportFormats } from './import-formats'
+import { insertStudents } from './student-fixtures'
 
 const englishBook = fileURLToPath(new URL('../../../../../../englishbook/', import.meta.url))
 const placementQuestion = {
@@ -166,17 +166,16 @@ describe('импорт EnglishBook', () => {
       await importLearnCourses(db, siteId, await loadEnglishBook(root))
       const [course] = await db.select().from(learnCourses).where(eq(learnCourses.slug, 'english'))
       const [lesson] = await db.select().from(learnLessons).where(eq(learnLessons.key, 'a1-u1-l1'))
-      const [student] = await db
-        .insert(learnStudents)
-        .values({
+      const [student] = await insertStudents(db, [
+        {
           siteId,
           email: 'student@example.org',
           name: 'Ученик',
           consentAt: new Date(),
           consentText: 'Согласие ученика',
           consentPolicyUrl: '/privacy',
-        })
-        .returning()
+        },
+      ])
       if (!course || !lesson || !student) throw new Error('Не подготовлены данные для теста')
       await db
         .update(learnLessons)

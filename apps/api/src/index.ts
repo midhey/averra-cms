@@ -22,10 +22,11 @@ import { startMailWorker } from './mail/worker'
 import { diskStorage } from './media/disk-storage'
 import { sharpIcons } from './media/sharp-favicon'
 import { sharpProcessor } from './media/sharp-processor'
+import { deriveAccountSecret } from './modules/accounts/auth'
 import { invitationsRepo } from './modules/invitations/repo'
 import { leadsRepo } from './modules/leads/repo'
 import { learnProgressRepo } from './modules/learn/progress-repo'
-import { createLearnAuth, deriveLearnSecret } from './modules/learn/student-auth'
+import { createLearnAuth } from './modules/learn/student-auth'
 import { sitesRepo } from './modules/sites/repo'
 import { collectStatus } from './modules/status/service'
 import { createChannels } from './notifications/channels'
@@ -120,7 +121,7 @@ const learnAuth =
         origin: new URL(config.learnLoginUrl).origin,
         loginUrl: config.learnLoginUrl,
         secure: config.learnLoginUrl.startsWith('https:'),
-        secret: await deriveLearnSecret(config.AUTH_SECRET),
+        secret: await deriveAccountSecret(config.AUTH_SECRET),
         secretBox: mail.secretBox,
       })
     : undefined

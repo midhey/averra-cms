@@ -1,16 +1,10 @@
 import type { LearnGrantAccess, LearnInviteStudent } from '@averra/schema'
-import { and, eq, sql } from 'drizzle-orm'
+import { and, eq } from 'drizzle-orm'
 import type { Db } from '../../db/client'
-import { learnInvitations, learnStudents, mailOutbox } from '../../db/schema'
+import { learnInvitations, learnStudents, mailOutbox, siteUsers } from '../../db/schema'
 import type { Tx } from '../../mail/outbox'
+import { lockAccountEmail } from '../accounts/repo'
 import { grantTarget, writeGrant } from './student-access'
-
-export function lockLearnEmail(tx: Tx, email: string) {
-  // Выдача приглашения, вход и удаление должны видеть операции друг друга по одному адресу.
-  return tx.execute(
-    sql`select pg_advisory_xact_lock(hashtextextended(${`learn-student:${email}`}, 0))`,
-  )
-}
 
 const byEmail = (siteId: string, email: string) =>
   and(eq(learnInvitations.siteId, siteId), eq(learnInvitations.email, email))
@@ -31,14 +25,15 @@ export async function queueStudentInvitation(
   now = new Date(),
 ) {
   return db.transaction(async (tx) => {
-    await lockLearnEmail(tx, input.email)
+    await lockAccountEmail(tx, input.email)
     const target = input.grant && (await grantTarget(tx, siteId, input.grant))
     if (input.grant && !target) return false
     const [student] = await tx
       .select({ id: learnStudents.id })
       .from(learnStudents)
-      .where(and(eq(learnStudents.siteId, siteId), eq(learnStudents.email, input.email)))
-      .for('update')
+      .innerJoin(siteUsers, eq(siteUsers.id, learnStudents.userId))
+      .where(and(eq(learnStudents.siteId, siteId), eq(siteUsers.email, input.email)))
+      .for('update', { of: learnStudents })
     if (student) {
       if (target && input.grant)
         await writeGrant(tx, student.id, target, input.grant.expiresAt, actorId, now)
@@ -93,7 +88,7 @@ async function withInvitation<T>(
       .from(learnInvitations)
       .where(byId(siteId, id))
     if (!initial) return undefined
-    await lockLearnEmail(tx, initial.email)
+    await lockAccountEmail(tx, initial.email)
     const [invitation] = await tx.select().from(learnInvitations).where(byId(siteId, id))
     return invitation ? update(tx, invitation) : undefined
   })

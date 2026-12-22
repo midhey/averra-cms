@@ -16,7 +16,7 @@ import { etag } from 'hono/etag'
 import { createMiddleware } from 'hono/factory'
 import { forbidden, notFound, unauthorized } from '../../auth/middleware'
 import type { Db } from '../../db/client'
-import { learnInvitations, learnStudents, users } from '../../db/schema'
+import { learnInvitations, learnStudents, siteUsers, users } from '../../db/schema'
 import {
   checkDailyMail,
   dailyMailLimits,
@@ -127,7 +127,8 @@ async function knownLearner(db: Db, siteId: string, email: string) {
   const [student] = await db
     .select({ id: learnStudents.id })
     .from(learnStudents)
-    .where(and(eq(learnStudents.siteId, siteId), sql`lower(${learnStudents.email}) = ${address}`))
+    .innerJoin(siteUsers, eq(siteUsers.id, learnStudents.userId))
+    .where(and(eq(learnStudents.siteId, siteId), sql`lower(${siteUsers.email}) = ${address}`))
     .limit(1)
   if (student) return true
   const [invited] = await db

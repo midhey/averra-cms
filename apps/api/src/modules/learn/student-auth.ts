@@ -1,99 +1,61 @@
 import {
-  LearnRegistration,
-  type LearnStudentProfile,
+  type LearnRegistration,
   type LearnVerifyRequest,
   learnConsentText,
   learnRegistrationConsent,
 } from '@averra/schema'
-import { betterAuth } from 'better-auth'
-import { drizzleAdapter } from 'better-auth/adapters/drizzle'
-import { APIError, createAuthEndpoint } from 'better-auth/api'
-import { setSessionCookie } from 'better-auth/cookies'
-import { emailOTP } from 'better-auth/plugins/email-otp'
-import { and, eq, gt, inArray, isNotNull, isNull, lt, or } from 'drizzle-orm'
+import { and, eq, inArray, isNotNull, isNull, lt, or } from 'drizzle-orm'
 import { hashVerificationIdentifier } from '../../auth/password-reset'
 import type { SecretBox } from '../../crypto/secret-box'
 import type { Db } from '../../db/client'
 import {
-  learnAccounts,
   learnInvitations,
   learnPayments,
-  learnSessions,
   learnStudents,
-  learnVerifications,
   mailOutbox,
+  siteUsers,
 } from '../../db/schema'
-import { type DbOrTx, enqueueMail, type Tx } from '../../mail/outbox'
+import { enqueueMail, type Tx } from '../../mail/outbox'
 import { learnOtpMinutes } from '../../mail/templates/learn-login'
 import { toMailLine } from '../../mail/templates/line'
 import { toHex } from '../../secrets'
-import { acceptInvitation, findInvitation, lockLearnEmail } from './student-invitations'
+import { createAccountAuth } from '../accounts/auth'
+import {
+  deleteAccount,
+  dropCode,
+  dropConfirmation,
+  findAccount,
+  lockAccountEmail,
+  saveConfirmation,
+  takeConfirmation,
+} from '../accounts/repo'
+import { acceptInvitation, findInvitation } from './student-invitations'
 
-const localCookie = 'averra_learn_session'
-const secureCookie = `__Host-${localCookie}`
-const secondsPerDay = 86_400
+// Вход в кабинет ученика. Код, сессия и cookie — общий механизм (modules/accounts), здесь только
+// своё: письмо Learn, согласие ученика, приглашения и запись learn_students
+
 const registrationMinutes = 5
-const otpErrors = new Set(['INVALID_OTP', 'OTP_EXPIRED', 'TOO_MANY_ATTEMPTS'])
-const consentRequired = (error: unknown) =>
-  error instanceof APIError && error.body?.code === 'LEARN_CONSENT_REQUIRED'
-
-class StudentFromAnotherSite extends Error {}
-
-// Этот метод получает данные только из транзакции, которая погасила подтверждение почты.
-const registrationPlugin = {
-  id: 'learn-registration',
-  endpoints: {
-    enrollStudent: createAuthEndpoint.serverOnly(
-      { method: 'POST', body: LearnRegistration.pick({ email: true, name: true }) },
-      async (ctx) => {
-        const { email, name = '' } = ctx.body
-        const user = await ctx.context.internalAdapter.createUser(
-          { email, name, emailVerified: true },
-          { method: 'email-otp' },
-        )
-        const session = await ctx.context.internalAdapter.createSession(user.id)
-        await setSessionCookie(ctx, { session, user })
-        return { user }
-      },
-    ),
-  },
-}
-
-export async function deriveLearnSecret(authSecret: string) {
-  const encoder = new TextEncoder()
-  const key = await crypto.subtle.importKey('raw', encoder.encode(authSecret), 'HKDF', false, [
-    'deriveBits',
-  ])
-  const bits = await crypto.subtle.deriveBits(
-    {
-      name: 'HKDF',
-      hash: 'SHA-256',
-      salt: encoder.encode('averra-learn-auth/v1'),
-      info: encoder.encode('student-sessions-and-otp'),
-    },
-    key,
-    256,
-  )
-  return toHex(new Uint8Array(bits))
-}
 
 type Site = { id: string; name: string }
-type Enrollment = { siteId: string; consentAt: Date; consentText: string; consentPolicyUrl: string }
-const enrollmentFor = (
-  siteId: string,
-  policyUrl: string,
-  consentText = learnConsentText,
-): Enrollment => ({
-  siteId,
+type Consent = { consentAt: Date; consentText: string; consentPolicyUrl: string }
+const consentTo = (policyUrl: string, consentText = learnConsentText): Consent => ({
   consentAt: new Date(),
   consentText,
   consentPolicyUrl: policyUrl,
 })
+const registration = (siteId: string, email: string) => ({
+  purpose: 'learn-register',
+  siteId,
+  email,
+})
 
-// Формат идентификатора sign-in в плагине emailOTP (toOTPIdentifier).
-const otpIdentifier = (email: string) => hashVerificationIdentifier(`sign-in-otp-${email}`)
-const registrationIdentifier = (siteId: string, email: string) =>
-  hashVerificationIdentifier(`learn-register:${siteId}:${email}`)
+async function findStudent(tx: Tx, userId: string) {
+  const [student] = await tx
+    .select({ id: learnStudents.id })
+    .from(learnStudents)
+    .where(eq(learnStudents.userId, userId))
+  return student
+}
 
 export type LearnAuthOptions = {
   origin: string
@@ -108,109 +70,13 @@ export function createLearnAuth(
   db: Db,
   { origin, loginUrl, secure, secret, secretBox }: LearnAuthOptions,
 ) {
-  const cookieName = secure ? secureCookie : localCookie
-  function authFor(connection: DbOrTx, registration?: Enrollment) {
-    return betterAuth({
-      baseURL: origin,
-      basePath: '/api/learn/app/auth',
-      trustedOrigins: [origin],
-      secret,
-      database: drizzleAdapter(connection, {
-        provider: 'pg',
-        schema: {
-          learn_students: learnStudents,
-          learn_sessions: learnSessions,
-          learn_verifications: learnVerifications,
-          learn_accounts: learnAccounts,
-        },
-        transaction: true,
-      }),
-      user: {
-        modelName: 'learn_students',
-        additionalFields: {
-          siteId: { type: 'string', input: false, required: false },
-          consentAt: { type: 'date', input: false, returned: false, required: false },
-          consentText: { type: 'string', input: false, returned: false, required: false },
-          consentPolicyUrl: { type: 'string', input: false, returned: false, required: false },
-        },
-      },
-      session: {
-        modelName: 'learn_sessions',
-        expiresIn: 7 * secondsPerDay,
-        disableSessionRefresh: true,
-      },
-      account: { modelName: 'learn_accounts' },
-      verification: {
-        modelName: 'learn_verifications',
-        storeIdentifier: { hash: hashVerificationIdentifier },
-      },
-      databaseHooks: {
-        user: {
-          create: {
-            before: async (user) => {
-              if (!registration)
-                throw APIError.from('BAD_REQUEST', {
-                  code: 'LEARN_CONSENT_REQUIRED',
-                  message: 'Для регистрации нужно согласие на обработку персональных данных',
-                })
-              return { data: { ...user, ...registration } }
-            },
-          },
-        },
-        // IP ученика в learn_sessions не пишем (152-ФЗ): Better Auth кладёт его туда сам
-        session: {
-          create: { before: async (session) => ({ data: { ...session, ipAddress: null } }) },
-        },
-      },
-      advanced: {
-        // Имя __Host- задаём целиком: оно требует Secure, Path=/ и запрещает Domain.
-        useSecureCookies: false,
-        cookies: {
-          session_token: {
-            name: cookieName,
-            attributes: {
-              secure,
-              sameSite: 'strict',
-              // Path=/ и в разработке: страницу после оплаты /pay/<id> браузер иначе открывает
-              // без входа ученика, а на сервере путь и так «/» (этого требует имя __Host-)
-              path: '/',
-            },
-          },
-        },
-        cookiePrefix: 'averra-learn',
-        database: { generateId: 'uuid' },
-      },
-      telemetry: { enabled: false },
-      logger: { disabled: true },
-      plugins: [
-        registrationPlugin,
-        emailOTP({
-          expiresIn: learnOtpMinutes * 60,
-          allowedAttempts: 5,
-          storeOTP: 'encrypted',
-          // По HTTP плагин закрыт: письмо ставит requestCode вместе с записью кода.
-          sendVerificationOTP: async () => {
-            throw new Error('Для кода входа используется очередь писем')
-          },
-        }),
-      ],
-    })
-  }
-
-  const auth = authFor(db)
-  function studentHeaders(request: Request) {
-    const headers = new Headers()
-    const cookie = request.headers
-      .get('cookie')
-      ?.split(';')
-      .map((part) => part.trim())
-      .filter((part) => part.startsWith(`${cookieName}=`))
-    if (cookie?.length === 1 && cookie[0]) headers.set('cookie', cookie[0])
-    return headers
-  }
-
-  const sessionCookie = (headers: Headers) =>
-    headers.getSetCookie().find((value) => value.startsWith(`${cookieName}=`))
+  const accounts = createAccountAuth(db, {
+    origin,
+    cookieName: 'averra_learn_session',
+    secure,
+    secret,
+    codeMinutes: learnOtpMinutes,
+  })
 
   const confirmationDigest = (
     confirmation: string,
@@ -221,40 +87,43 @@ export function createLearnAuth(
       `learn-confirmation:${JSON.stringify([secret, intent, policyUrl, confirmation])}`,
     )
 
-  async function finishSignIn(
+  /** Сессия, запись ученика (у нового — с согласием) и доступы из приглашения */
+  async function enter(
     tx: Tx,
     siteId: string,
-    profile: LearnStudentProfile,
-    headers: Headers,
+    person: { email: string; name?: string | undefined; consent?: Consent | undefined },
+    request: Request,
     invitation: Awaited<ReturnType<typeof findInvitation>>,
   ) {
-    const [student] = await tx
-      .select({ siteId: learnStudents.siteId })
-      .from(learnStudents)
-      .where(eq(learnStudents.id, profile.id))
-    if (student?.siteId !== siteId) throw new StudentFromAnotherSite()
-    const cookie = sessionCookie(headers)
-    if (!cookie) throw new Error('Не удалось создать сессию ученика')
+    const { user, cookie } = await accounts.signIn(
+      tx,
+      { siteId, email: person.email, name: person.name || invitation?.name },
+      request,
+    )
     const now = new Date()
-    await tx.update(learnStudents).set({ lastSeenAt: now }).where(eq(learnStudents.id, profile.id))
-    if (invitation) await acceptInvitation(tx, invitation, profile.id, now)
-    const { id, email, name } = profile
-    return { status: 'ok', profile: { id, email, name }, cookie } as const
+    const [student] = person.consent
+      ? await tx
+          .insert(learnStudents)
+          .values({ siteId, userId: user.id, ...person.consent, lastSeenAt: now })
+          .returning({ id: learnStudents.id })
+      : await tx
+          .update(learnStudents)
+          .set({ lastSeenAt: now })
+          .where(eq(learnStudents.userId, user.id))
+          .returning({ id: learnStudents.id })
+    if (!student) throw new Error('Нет записи ученика')
+    if (invitation) await acceptInvitation(tx, invitation, student.id, now)
+    const profile = { id: student.id, email: user.email, name: user.name }
+    return { status: 'ok', profile, cookie } as const
   }
 
   return {
     origin,
     loginUrl,
     async requestCode(site: Site, email: string) {
-      const identifiers = await Promise.all([
-        otpIdentifier(email),
-        registrationIdentifier(site.id, email),
-      ])
       await db.transaction(async (tx) => {
-        await lockLearnEmail(tx, email)
-        await tx
-          .delete(learnVerifications)
-          .where(inArray(learnVerifications.identifier, identifiers))
+        await lockAccountEmail(tx, email)
+        await dropConfirmation(tx, registration(site.id, email))
         // Прежний неотправленный код больше не нужен, но письмо не удаляем, а гасим: по строкам
         // очереди считаются суточные пределы кодов (mail/daily-limits.ts), и удаление обнуляло бы
         // счёт — каждый новый код давал бы ещё пять попыток угадать
@@ -275,9 +144,7 @@ export function createLearnAuth(
               eq(mailOutbox.status, 'pending'),
             ),
           )
-        const code = await authFor(tx).api.createVerificationOTP({
-          body: { email, type: 'sign-in' },
-        })
+        const code = await accounts.issueCode(tx, email)
         await enqueueMail(tx, {
           template: 'learn-login',
           to: email,
@@ -297,125 +164,88 @@ export function createLearnAuth(
       const { email, code } = input
       const intent = 'intent' in input ? input.intent : undefined
       const name = 'name' in input ? input.name : undefined
-      const enrollment =
-        'consent' in input && input.consent && policyUrl
-          ? enrollmentFor(site.id, policyUrl)
-          : undefined
-      try {
-        return await db.transaction(async (tx) => {
-          await lockLearnEmail(tx, email)
-          const invitation = await findInvitation(tx, site.id, email)
-          try {
-            const { response, headers } = await authFor(tx, enrollment).api.signInEmailOTP({
-              body: { email, otp: code, name: name || invitation?.name },
-              headers: studentHeaders(request),
-              returnHeaders: true,
-            })
-            return await finishSignIn(tx, site.id, response.user, headers, invitation)
-          } catch (error) {
-            // Ошибочная проверка уменьшает число оставшихся попыток, даже если HTTP-ответ 400.
-            if (error instanceof APIError && otpErrors.has(String(error.body?.code)))
-              return { status: 'invalid' } as const
-            if (!intent || !policyUrl || !consentRequired(error)) throw error
+      return db.transaction(async (tx) => {
+        await lockAccountEmail(tx, email)
+        // Ошибочная проверка уменьшает число оставшихся попыток, даже если HTTP-ответ 400.
+        if (!(await accounts.checkCode(tx, email, code))) return { status: 'invalid' } as const
+        const account = await findAccount(tx, email)
+        if (account && account.siteId !== site.id) return { status: 'invalid' } as const
+        const invitation = await findInvitation(tx, site.id, email)
+        if (account && (await findStudent(tx, account.id))) {
+          await dropCode(tx, email)
+          return enter(tx, site.id, { email }, request, invitation)
+        }
+        // Ученика ещё нет — даже если аккаунт на сайте есть: у Learn своё согласие
+        if ('consent' in input && input.consent && policyUrl) {
+          await dropCode(tx, email)
+          const consent = consentTo(policyUrl)
+          return enter(tx, site.id, { email, name, consent }, request, invitation)
+        }
+        // Код остаётся действующим для повторной отправки из старого кабинета.
+        if (!intent || !policyUrl) return { status: 'consent' } as const
 
-            // Хук создания ученика срабатывает после проверки OTP. Меняем код на подтверждение,
-            // чтобы из одного письма нельзя было получить несколько подтверждений.
-            await tx
-              .delete(learnVerifications)
-              .where(eq(learnVerifications.identifier, await otpIdentifier(email)))
-            const confirmation = toHex(crypto.getRandomValues(new Uint8Array(32)))
-            const verification = {
-              identifier: await registrationIdentifier(site.id, email),
-              value: await confirmationDigest(confirmation, intent, policyUrl),
-              expiresAt: new Date(Date.now() + registrationMinutes * 60_000),
-            }
-            await tx
-              .insert(learnVerifications)
-              .values(verification)
-              .onConflictDoUpdate({ target: learnVerifications.identifier, set: verification })
-            return {
-              status: 'registration_required',
-              confirmation,
-              policyUrl,
-              name: invitation?.name || undefined,
-            } as const
-          }
-        })
-      } catch (error) {
-        // Откат оставляет правильный код для повторной отправки из старого кабинета.
-        if (consentRequired(error)) return { status: 'consent' } as const
-        if (error instanceof StudentFromAnotherSite) return { status: 'invalid' } as const
-        throw error
-      }
+        // Меняем код на подтверждение, чтобы из одного письма нельзя было получить несколько.
+        await dropCode(tx, email)
+        const confirmation = toHex(crypto.getRandomValues(new Uint8Array(32)))
+        await saveConfirmation(
+          tx,
+          registration(site.id, email),
+          await confirmationDigest(confirmation, intent, policyUrl),
+          new Date(Date.now() + registrationMinutes * 60_000),
+        )
+        return {
+          status: 'registration_required',
+          confirmation,
+          policyUrl,
+          name: invitation?.name || undefined,
+        } as const
+      })
     },
 
     async register(site: Site, policyUrl: string, input: LearnRegistration, request: Request) {
       const { email, intent, confirmation, name } = input
-      const identifier = await registrationIdentifier(site.id, email)
       const digest = await confirmationDigest(confirmation, intent, policyUrl)
       return db.transaction(async (tx) => {
-        await lockLearnEmail(tx, email)
-        const [verified] = await tx
-          .delete(learnVerifications)
-          .where(
-            and(
-              eq(learnVerifications.identifier, identifier),
-              eq(learnVerifications.value, digest),
-              gt(learnVerifications.expiresAt, new Date()),
-            ),
-          )
-          .returning({ id: learnVerifications.id })
-        if (!verified) return { status: 'invalid' } as const
-        const [existing] = await tx
-          .select({ id: learnStudents.id })
-          .from(learnStudents)
-          .where(eq(learnStudents.email, email))
-        if (existing) return { status: 'invalid' } as const
+        await lockAccountEmail(tx, email)
+        if (!(await takeConfirmation(tx, registration(site.id, email), digest)))
+          return { status: 'invalid' } as const
+        const account = await findAccount(tx, email)
+        if (account && (account.siteId !== site.id || (await findStudent(tx, account.id))))
+          return { status: 'invalid' } as const
         const invitation = await findInvitation(tx, site.id, email)
-        const enrollment = enrollmentFor(site.id, policyUrl, learnRegistrationConsent.join(''))
-        const { response, headers } = await authFor(tx, enrollment).api.enrollStudent({
-          body: { email, name: name ?? invitation?.name },
-          headers: studentHeaders(request),
-          returnHeaders: true,
-        })
-        return finishSignIn(tx, site.id, response.user, headers, invitation)
+        const consent = consentTo(policyUrl, learnRegistrationConsent.join(''))
+        return enter(tx, site.id, { email, name, consent }, request, invitation)
       })
     },
 
     /** Есть ли в запросе cookie кабинета (одна, по точному имени). Действует ли — решает student */
-    hasSession(request: Request) {
-      return studentHeaders(request).has('cookie')
-    },
+    hasSession: accounts.hasSession,
     async student(request: Request, siteId: string) {
-      const headers = studentHeaders(request)
-      if (!headers.has('cookie')) return undefined
-      const session = await auth.api.getSession({ headers })
-      if (!session || session.user.siteId !== siteId) return undefined
-      const { id, email, name } = session.user
+      const user = await accounts.session(request, siteId)
+      if (!user) return undefined
+      // Аккаунт сайта без записи ученика для Learn — гость: согласия Learn он не давал
+      const [student] = await db
+        .select({ id: learnStudents.id })
+        .from(learnStudents)
+        .where(eq(learnStudents.userId, user.id))
+      if (!student) return undefined
       const now = new Date()
       await db
         .update(learnStudents)
         .set({ lastSeenAt: now })
         .where(
           and(
-            eq(learnStudents.id, id),
-            eq(learnStudents.siteId, siteId),
+            eq(learnStudents.id, student.id),
             or(
               isNull(learnStudents.lastSeenAt),
               lt(learnStudents.lastSeenAt, new Date(now.getTime() - 15 * 60_000)),
             ),
           ),
         )
-      return { id, email, name }
+      return { id: student.id, email: user.email, name: user.name }
     },
 
-    async signOut(request: Request) {
-      const { headers } = await auth.api.signOut({
-        headers: studentHeaders(request),
-        returnHeaders: true,
-      })
-      return sessionCookie(headers)
-    },
+    signOut: accounts.signOut,
   }
 }
 
@@ -424,11 +254,12 @@ export type LearnAuth = ReturnType<typeof createLearnAuth>
 export async function deleteLearnStudent(db: Db, siteId: string, studentId: string) {
   return db.transaction(async (tx) => {
     const [student] = await tx
-      .select({ email: learnStudents.email })
+      .select({ email: siteUsers.email, userId: siteUsers.id })
       .from(learnStudents)
+      .innerJoin(siteUsers, eq(siteUsers.id, learnStudents.userId))
       .where(and(eq(learnStudents.id, studentId), eq(learnStudents.siteId, siteId)))
     if (!student) return false
-    await lockLearnEmail(tx, student.email)
+    await lockAccountEmail(tx, student.email)
     const [account] = await tx
       .select({ id: learnStudents.id })
       .from(learnStudents)
@@ -446,22 +277,14 @@ export async function deleteLearnStudent(db: Db, siteId: string, studentId: stri
           isNotNull(learnPayments.receiptUrl),
         ),
       )
-    const [removed] = await tx
-      .delete(learnStudents)
-      .where(eq(learnStudents.id, studentId))
-      .returning({ id: learnStudents.id })
-    if (!removed) return false
+    // Запись ученика уходит вместе с аккаунтом по внешнему ключу. Пока вход есть только в Learn,
+    // аккаунт без него человеку не нужен: удаляем все его данные, как он и просил
+    await deleteAccount(tx, student.userId)
     await tx
       .delete(learnInvitations)
       .where(and(eq(learnInvitations.siteId, siteId), eq(learnInvitations.email, student.email)))
-    await tx
-      .delete(learnVerifications)
-      .where(
-        inArray(learnVerifications.identifier, [
-          await otpIdentifier(student.email),
-          await registrationIdentifier(siteId, student.email),
-        ]),
-      )
+    await dropCode(tx, student.email)
+    await dropConfirmation(tx, registration(siteId, student.email))
     await tx
       .delete(mailOutbox)
       .where(

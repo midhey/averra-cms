@@ -6,10 +6,11 @@ import {
 } from '@averra/schema'
 import { eq } from 'drizzle-orm'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { learnAttempts, learnLessons, learnProgress, learnStudents } from '../../db/schema'
+import { learnAttempts, learnLessons, learnProgress } from '../../db/schema'
 import { createTestApi, type TestApi } from '../../testing'
 import { importLearnCourses } from './import'
 import { learnProgressRepo } from './progress-repo'
+import { insertStudents } from './student-fixtures'
 
 const lesson = (title: string): LearnLessonContent => ({
   title,
@@ -383,17 +384,16 @@ describe('авторинг курсов', () => {
     })
 
     const now = new Date()
-    const [student] = await api.db
-      .insert(learnStudents)
-      .values({
+    const [student] = await insertStudents(api.db, [
+      {
         siteId: api.demoSiteId,
         email: 'history@example.test',
         name: 'Ученик',
         consentAt: now,
         consentText: 'Согласие',
         consentPolicyUrl: 'https://example.test/privacy',
-      })
-      .returning()
+      },
+    ])
     const [stored] = await api.db.select().from(learnLessons).where(eq(learnLessons.key, 'one'))
     if (!student || !stored) throw new Error('Нет данных для проверки прогресса')
     await api.db

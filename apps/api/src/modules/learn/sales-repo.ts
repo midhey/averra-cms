@@ -7,6 +7,7 @@ import {
   learnPayments,
   learnStudents,
   learnUnits,
+  siteUsers,
   users,
 } from '../../db/schema'
 import { paymentAccess } from './payment-access'
@@ -95,6 +96,13 @@ export function periodBounds(period: LearnSalesQuery['period'], now: Date) {
 }
 
 export function salesRepo(db: Db) {
+  // Ученик с почтой и именем из аккаунта сайта. Подзапросом: у платежа удалённого ученика вся
+  // группа student — null, а при двух соединениях Drizzle отдал бы объект из пустых полей
+  const learner = db
+    .select({ id: learnStudents.id, name: siteUsers.name, email: siteUsers.email })
+    .from(learnStudents)
+    .innerJoin(siteUsers, eq(siteUsers.id, learnStudents.userId))
+    .as('learner')
   return {
     async list(siteId: string, query: LearnSalesQuery, now = new Date()) {
       const { since, until } = periodBounds(query.period, now)
@@ -122,8 +130,8 @@ export function salesRepo(db: Db) {
         query.withoutReceipt === 'true' ? withoutReceipt : undefined,
         search
           ? or(
-              ilike(learnStudents.name, search),
-              ilike(learnStudents.email, search),
+              ilike(learner.name, search),
+              ilike(learner.email, search),
               ilike(learnPayments.title, search),
               ilike(learnPayments.providerPaymentId, search),
             )
@@ -159,13 +167,13 @@ export function salesRepo(db: Db) {
         .select({
           ...paymentSummary,
           student: {
-            id: learnStudents.id,
-            name: learnStudents.name,
-            email: learnStudents.email,
+            id: learner.id,
+            name: learner.name,
+            email: learner.email,
           },
         })
         .from(learnPayments)
-        .leftJoin(learnStudents, eq(learnStudents.id, learnPayments.studentId))
+        .leftJoin(learner, eq(learner.id, learnPayments.studentId))
       const items = await joined
         .where(filter)
         .orderBy(desc(learnPayments.createdAt), desc(learnPayments.id))
@@ -174,7 +182,7 @@ export function salesRepo(db: Db) {
       const [total] = await db
         .select({ count: count() })
         .from(learnPayments)
-        .leftJoin(learnStudents, eq(learnStudents.id, learnPayments.studentId))
+        .leftJoin(learner, eq(learner.id, learnPayments.studentId))
         .where(filter)
       return {
         items,
@@ -200,10 +208,10 @@ export function salesRepo(db: Db) {
           course: publishedCourseTitle,
           module: moduleTitle(learnPayments.moduleId),
           unit: publishedUnitTitle,
-          student: { id: learnStudents.id, name: learnStudents.name, email: learnStudents.email },
+          student: { id: learner.id, name: learner.name, email: learner.email },
         })
         .from(learnPayments)
-        .leftJoin(learnStudents, eq(learnStudents.id, learnPayments.studentId))
+        .leftJoin(learner, eq(learner.id, learnPayments.studentId))
         .leftJoin(learnCourses, eq(learnCourses.id, learnPayments.courseId))
         .leftJoin(learnUnits, eq(learnUnits.id, learnPayments.unitId))
         .leftJoin(users, eq(users.id, learnPayments.receiptMarkedBy))
