@@ -1129,8 +1129,10 @@ function identifiersOf(expression: string) {
   // Без повторов: иначе выражение с одной переменной в нескольких местах множит обход
   return [
     ...new Set(
-      [...code.matchAll(/(?<![.\w-])[A-Za-z_][\w-]*/g)]
-        .map((match) => match[0])
+      // Символ перед словом — группой, а не (?<!…): его не разбирает Safari до 16.4, а файл
+      // попадает и в кабинет ученика
+      [...code.matchAll(/(?:^|[^.\w-])([A-Za-z_][\w-]*)/g)]
+        .map((match) => match[1] ?? '')
         .filter((word) => !LIQUID_WORDS.has(word)),
     ),
   ]

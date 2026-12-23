@@ -11,12 +11,15 @@ export function HomeMark({ notebook, children }: { notebook: boolean; children: 
 function MarkedTitle({ title, notebook }: { title: string; notebook: boolean }) {
   const parts: ReactNode[] = []
   let offset = 0
-  for (const match of title.matchAll(/(?<!\*)\*([^*\n]+)\*(?!\*)/gu)) {
-    const [marked, text] = match
+  // Без (?<!…): Safari до 16.4 не разбирает его, и вместо кабинета пустой экран. Поэтому символ
+  // перед звёздочкой — отдельной группой, а звёздочка после — без захвата
+  for (const match of title.matchAll(/(^|[^*])\*([^*\n]+)\*(?!\*)/gu)) {
+    const [marked, before = '', text] = match
     if (!text?.trim()) continue
+    const start = match.index + before.length
     parts.push(
-      title.slice(offset, match.index),
-      <HomeMark notebook={notebook} key={match.index}>
+      title.slice(offset, start),
+      <HomeMark notebook={notebook} key={start}>
         {text}
       </HomeMark>,
     )

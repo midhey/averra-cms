@@ -1,5 +1,5 @@
 import { fileURLToPath } from 'node:url'
-import { fontFilesPlugin } from '@averra/tokens/vite'
+import { BROWSER_TARGET, fontFilesPlugin } from '@averra/tokens/vite'
 import react from '@vitejs/plugin-react'
 import { defineConfig } from 'vite'
 import { learnBuild } from './learn-build.ts'
@@ -45,6 +45,7 @@ export default defineConfig({
     },
   ],
   build: {
+    target: BROWSER_TARGET,
     rolldownOptions: {
       input: {
         admin: fileURLToPath(new URL('./index.html', import.meta.url)),

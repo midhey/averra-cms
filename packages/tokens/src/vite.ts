@@ -3,6 +3,7 @@ import { createRequire } from 'node:module'
 // не ищет файл без расширения
 import { allFontFiles } from './fonts.ts'
 
+export { BROWSER_TARGET } from './browsers.ts'
 export { allFontFiles, fontFaceCss } from './fonts.ts'
 
 // Файлы шрифтов темы для сборщиков на Vite: виртуальный модуль virtual:averra/font-files —

@@ -53,7 +53,8 @@ export function PlacementResultView({
       ? [{ skill, level, answers: answers?.filter(({ question }) => question.skill === skill) }]
       : []
   })
-  const [lowest, second] = parts.toSorted((a, b) => levelIndex(a.level) - levelIndex(b.level))
+  // Копия и sort, а не toSorted: его нет в Safari до 16
+  const [lowest, second] = [...parts].sort((a, b) => levelIndex(a.level) - levelIndex(b.level))
   const weakest = lowest && second && lowest.level !== second.level ? lowest.skill : undefined
   const courseLevels = placementCourseLevels(course.modules)
   // Оценка по ответам может выйти за набор уровней, для которых есть модули курса.

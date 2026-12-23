@@ -20,7 +20,8 @@ export const largestVariant = (file: MediaFile, format: ImageFormat) =>
 export const srcSetOf = (file: MediaFile, format: ImageFormat) =>
   file.variants
     .filter((variant) => variant.format === format)
-    .toSorted((a, b) => a.width - b.width)
+    // filter уже дал новый массив, менять его на месте можно; toSorted нет в Safari до 16
+    .sort((a, b) => a.width - b.width)
     .map((variant) => `${variant.url} ${variant.width}w`)
     .join(', ')
 

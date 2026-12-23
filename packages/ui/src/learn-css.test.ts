@@ -9,6 +9,8 @@ import {
   leadPageStyle,
   learnServerCss,
   paymentPageStyle,
+  serverStyles,
+  withoutRangeQueries,
 } from '../tools/learn-css'
 
 describe('CSS серверного справочника', () => {
@@ -97,5 +99,29 @@ describe('CSS страницы оплаты', () => {
   it('кнопка главного действия не ниже 44 px, логотип — картинкой', () => {
     expect(css).toMatch(/\.primary\{[^}]*min-block-size:2\.75rem/u)
     expect(css).toMatch(/\.brand img\[data-image-only\]\{[^}]*block-size:2\.22rem/u)
+  })
+})
+
+describe('медиазапросы серверных страниц для Safari до 16.4', () => {
+  it('ширина — через min-width, остальное не меняется', () => {
+    expect(withoutRangeQueries('@media(width < 40rem){a{b:c}}')).toBe(
+      '@media not all and (min-width: 40rem){a{b:c}}',
+    )
+    expect(withoutRangeQueries('@media (width >= 56rem){a>b{c:d}}')).toBe(
+      '@media(min-width: 56rem){a>b{c:d}}',
+    )
+    const other = '@media(hover: hover){a{b:c}}@container (width >= 34rem){a{b:c}}'
+    expect(withoutRangeQueries(other)).toBe(other)
+  })
+
+  it('сложный запрос с шириной — ошибка, а не молча сломанная страница', () => {
+    expect(() => withoutRangeQueries('@media(hover: hover) and (width < 40rem){a{b:c}}')).toThrow(
+      'Safari до 16.4',
+    )
+  })
+
+  it('во всех собранных страницах новой записи нет', () => {
+    for (const style of serverStyles)
+      expect(compileServerCss(style)).not.toMatch(/@media[^{]*[<>]/u)
   })
 })

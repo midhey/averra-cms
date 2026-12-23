@@ -5,6 +5,15 @@ type ActivePlayback = { promise: Promise<Playback>; cancel(): void }
 
 let currentPlayback: ActivePlayback | undefined
 
+/** Promise.withResolvers своими руками: в Safari он только с 17.4, без него молчит вся озвучка */
+function deferred<T>() {
+  let resolve!: (value: T) => void
+  const promise = new Promise<T>((done) => {
+    resolve = done
+  })
+  return { promise, resolve }
+}
+
 export function playLearnAudio(
   text: string,
   language: string,
@@ -16,7 +25,7 @@ export function playLearnAudio(
   if (!started) return undefined
 
   let active = started
-  const { promise, resolve } = Promise.withResolvers<Playback>()
+  const { promise, resolve } = deferred<Playback>()
   function finish(result: Playback) {
     if (currentPlayback !== playback) return
     currentPlayback = undefined
@@ -46,7 +55,7 @@ export function playLearnAudio(
 }
 
 function playRecording(audio: HTMLAudioElement, rate: number): ActivePlayback {
-  const { promise, resolve } = Promise.withResolvers<Playback>()
+  const { promise, resolve } = deferred<Playback>()
   function finish(result: Playback) {
     audio.removeEventListener('ended', ended)
     audio.removeEventListener('error', error)
@@ -81,7 +90,7 @@ function playSpeech(text: string, language: string, rate: number): ActivePlaybac
     return undefined
   }
   const synth = window.speechSynthesis
-  const { promise, resolve } = Promise.withResolvers<Playback>()
+  const { promise, resolve } = deferred<Playback>()
   const cancel = () => {
     resolve('stopped')
     synth.cancel()
@@ -142,7 +151,7 @@ export function recordSpeech(language: string, timeoutMs = 9_000) {
   recognition.lang = language
   recognition.interimResults = false
   recognition.maxAlternatives = 5
-  const { promise, resolve } = Promise.withResolvers<RecognitionOutcome>()
+  const { promise, resolve } = deferred<RecognitionOutcome>()
   const finish = (outcome: RecognitionOutcome) => {
     clearTimeout(timer)
     recognition.onresult = null
