@@ -208,6 +208,33 @@ it('watch помнит неудачные фразы между проверка
   )
 })
 
+it('после перезапуска установки watch снова сообщает об отложенной фразе и не записывает её', async () => {
+  await connect()
+  const stop = new AbortController()
+  engine.generate.mockRejectedValueOnce(new Error('Модель не справилась'))
+  const failure = `${audioUrl}/${items[0].key}/failure`
+  const failures = () => fetchUrl.mock.calls.filter(([url]) => url === failure)
+  // Как настоящий API: отказ убирает фразу из очереди, а перезапуск стирает список отказов
+  let known = false
+  fetchUrl.mockImplementation(async (url) => {
+    if (url !== failure) return queue(known ? [] : [items[0]])
+    known = true
+    return new Response(null, { status: 204 })
+  })
+  wait
+    .mockImplementationOnce(async () => {
+      expect(failures()).toHaveLength(1)
+      known = false
+    })
+    .mockImplementationOnce(async () => stop.abort())
+  expect(await cli(['watch'], { signal: stop.signal })).toBe(130)
+  expect(known).toBe(true)
+  expect(failures().map(([, { body }]) => body)).toEqual(
+    Array(2).fill(JSON.stringify({ reason: 'failed' })),
+  )
+  expect(engine.generate).toHaveBeenCalledOnce()
+})
+
 it('установка убрала неудачную фразу из очереди — run всё равно сообщает о ней кодом 1', async () => {
   await connect()
   engine.generate.mockRejectedValueOnce(new Error('Модель не справилась'))

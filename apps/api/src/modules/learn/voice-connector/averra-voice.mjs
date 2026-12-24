@@ -594,16 +594,35 @@ export async function kokoroEngine({
   }
 }
 
-/** rejected — ключ фразы и время, до которого её не пробовать. watch хранит его между проверками */
+/**
+ * rejected — ключ фразы, причина отказа и время, до которого её не пробовать. watch хранит его
+ * между проверками
+ */
 async function runQueue(api, getEngine, signal, log, { wait = 0, rejected = new Map() } = {}) {
   let rendered = 0
   let remaining
   let started
   let finished = false
   let failures = 0
+  // О каких отказах установка уже знает: за одну проверку очереди о фразе сообщаем один раз
+  const reported = new Set()
   function reject(key, long) {
     failures++
-    rejected.set(key, long ? Number.POSITIVE_INFINITY : Date.now() + RETRY_FAILED_MS)
+    rejected.set(key, {
+      reason: long ? 'long' : 'failed',
+      until: long ? Number.POSITIVE_INFINITY : Date.now() + RETRY_FAILED_MS,
+    })
+    reported.add(key)
+  }
+  async function report(key) {
+    try {
+      await api.failed(key, rejected.get(key).reason)
+      return true
+    } catch {
+      // Прежний API об отказах не знает, а сеть могла моргнуть: остальным фразам это не мешает
+      signal.throwIfAborted()
+      return false
+    }
   }
   const rate = () =>
     started === undefined
@@ -611,7 +630,7 @@ async function runQueue(api, getEngine, signal, log, { wait = 0, rejected = new 
       : Math.round((rendered * 60_000) / Math.max(1, performance.now() - started))
   try {
     for (;;) {
-      for (const [key, until] of rejected) if (until <= Date.now()) rejected.delete(key)
+      for (const [key, { until }] of rejected) if (until <= Date.now()) rejected.delete(key)
       const { queued, items } = await api.queue(
         Math.min(100, BATCH + rejected.size),
         rendered || failures ? 0 : wait,
@@ -622,7 +641,17 @@ async function runQueue(api, getEngine, signal, log, { wait = 0, rejected = new 
         finished = true
         return
       }
+      // Установка снова выдала отложенную фразу: после перезапуска она не помнит отказов. Без
+      // повторного сообщения фраза числилась бы за этим компьютером, и причины никто бы не увидел
+      let forgotten = false
+      for (const { key } of items) {
+        if (!rejected.has(key) || reported.has(key)) continue
+        reported.add(key)
+        if (!(await report(key))) break
+        forgotten = true
+      }
       const batch = items.filter(({ key }) => !rejected.has(key))
+      if (!batch.length && forgotten) continue
       if (!batch.length)
         throw new VoiceError('В очереди остались фразы, для которых не удалось загрузить запись.')
       const engine = await getEngine()
@@ -642,10 +671,7 @@ async function runQueue(api, getEngine, signal, log, { wait = 0, rejected = new 
               : `Kokoro не смог озвучить фразу ${item.key}.`,
           )
           reject(item.key, long)
-          await api.failed(item.key, long ? 'long' : 'failed').catch(() => {
-            // Прежний API об отказах не знает, а сеть могла моргнуть: остальным фразам это не мешает
-            signal.throwIfAborted()
-          })
+          await report(item.key)
           continue
         }
         signal.throwIfAborted()
