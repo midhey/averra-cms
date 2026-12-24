@@ -931,6 +931,11 @@ ensure_space() {
   return 0
 }
 
+# Архив медиатеки в stdout. API в это время работает и может писать в неё: тогда tar дописывает
+# архив и кончается кодом 1 («файл изменился во время чтения») — это не сбой. Код разбирается внутри
+# контейнера: снаружи такой же 1 означает, что не запустился сам docker compose run
+MEDIA_ARCHIVE_SCRIPT='tar --exclude="media/.averra-*" -C /data -czf - media; code=$?; [ "$code" -ne 1 ] || code=0; exit "$code"'
+
 # Делает бэкап; имя — в BACKUP_NAME. Код 1 — бэкап не удался (состояние записано).
 # defer=1 — без внешней копии, ротации и состояния: их делает finish_backup позже (обновление
 # выгружает копию, когда сервис снова работает, а не держит его остановленным)
@@ -985,7 +990,7 @@ do_backup() {
   # (обновление останавливает его перед бэкапом, а ещё API может просто лежать). Служебные папки
   # восстановления (media/.averra-*) — не медиатека: в архиве они удвоили бы его
   if [[ -z "$error" ]] &&
-    ! compose run --rm --no-deps -T --entrypoint tar api '--exclude=media/.averra-*' -C /data -czf - media \
+    ! compose run --rm --no-deps -T --entrypoint sh api -c "$MEDIA_ARCHIVE_SCRIPT" \
       </dev/null >"$tmp/media.tar.gz" 2>/dev/null; then
     error='архив медиатеки не записался'
   fi
