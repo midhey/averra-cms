@@ -230,6 +230,75 @@ describe('обновление', () => {
       })
     })
 
+    // Обрыв посреди отката, до восстановления базы: у новой версии уже прошли миграции
+    function killedInRollback() {
+      const srv = server()
+      const killed = srv.run(['update', '--version', '0.7.0', '--yes'], {
+        unhealthy: ['0.7.0'],
+        migratesOn: '0.7.0',
+        killOn: "datname = 'averra_rolled_back_",
+      })
+      expect(killed.status, killed.output).toBe(3)
+      expect(srv.migrations()).toBe('16')
+      return srv
+    }
+
+    it('после перезагрузки база отвечает не сразу — откат ждёт её и доходит до конца', () => {
+      const srv = killedInRollback()
+      const resume = srv.run(['update-resume'], { unhealthy: ['0.7.0'], dbDownCalls: 5 })
+      expect(resume.status, resume.output).toBe(0)
+      expect(srv.migrations()).toBe('15')
+      expect(srv.running()).toBe('0.6.0')
+      expect(srv.state('update-last.json')).toMatchObject({
+        result: 'rolled-back',
+        dbRestored: true,
+      })
+      expect(existsSync(join(srv.dir, '.update-run'))).toBe(false)
+    })
+
+    it('база так и не ответила — откат не объявлен неудачным, повтор доводит его', () => {
+      const srv = killedInRollback()
+      const mark = join(srv.dir, '.update-run')
+      const resume = srv.run(['update-resume'], { dbDownCalls: 10_000, dbTimeout: 1 })
+      expect(resume.status, resume.output).toBe(3)
+      expect(readFileSync(join(srv.dir, 'update.log'), 'utf8')).toContain('база не ответила за 1 с')
+      expect(existsSync(mark)).toBe(true)
+      expect(srv.migrations()).toBe('16')
+      expect(srv.state('update-last.json')).toMatchObject({
+        result: 'in-progress',
+        step: 'rollback',
+        finishedAt: null,
+        error: 'база не ответила: откат не закончен',
+      })
+
+      const again = srv.run(['update', '--version', '0.7.0', '--yes'])
+      expect(again.status, again.output).toBe(1)
+      expect(srv.migrations()).toBe('15')
+      expect(srv.running()).toBe('0.6.0')
+      expect(srv.state('update-last.json')).toMatchObject({
+        result: 'rolled-back',
+        dbRestored: true,
+      })
+      expect(existsSync(mark)).toBe(false)
+    })
+
+    it('база пропала посреди восстановления — отметка остаётся, повтор восстанавливает заново', () => {
+      const srv = server()
+      const run = srv.run(['update', '--version', '0.7.0', '--yes'], {
+        unhealthy: ['0.7.0'],
+        migratesOn: '0.7.0',
+        dbDownFrom: 'pg_restore -U averra -d averra_restore',
+        dbDownCalls: 10_000,
+        dbTimeout: 1,
+      })
+      expect(run.status, run.output).toBe(3)
+      expect(srv.migrations()).toBe('16')
+      const again = srv.run(['update-resume'])
+      expect(again.status, again.output).toBe(0)
+      expect(srv.migrations()).toBe('15')
+      expect(srv.running()).toBe('0.6.0')
+    })
+
     it('процесс убит посреди отката после обоих переименований — повтор не восстанавливает второй раз и помнит отложенную базу', () => {
       const srv = server()
       expect(

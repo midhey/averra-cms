@@ -43,6 +43,9 @@ UPDATE_EXIT="$AVERRA_DIR/.update-exit"
 RCLONE_IMAGE='rclone/rclone:1.75.2'
 # Сколько ждать /api/health/ready после запуска API, секунд
 READY_TIMEOUT="${AVERRA_READY_TIMEOUT:-180}"
+# Сколько откат ждёт ответа базы, секунд: после перезагрузки Postgres доигрывает журнал, а у внешней
+# базы связь пропадает на минуты. Без ответа откат всё равно не продолжить
+DB_TIMEOUT="${AVERRA_DB_TIMEOUT:-900}"
 # Заявки из админки: API (в контейнере — /data/requests) кладёт сюда файл-заявку на обновление.
 # Это единственная папка, куда API пишет на хосте: владелец — пользователь node образа API (uid
 # 1000), права 700. Хост забирает заявку себе и решает сам (cmd_update_request)
@@ -117,6 +120,7 @@ averra-update-resume при старте сервера — закончит о�
 BACKUP_S3_PREFIX, BACKUP_S3_ACCESS_KEY_ID, BACKUP_S3_SECRET_ACCESS_KEY. Копия шифруется паролем
 BACKUP_PASSPHRASE. Сколько ждать готовности API при update и restore — переменная окружения
 AVERRA_READY_TIMEOUT (секунды, по умолчанию 180): sudo AVERRA_READY_TIMEOUT=300 averra.sh update …
+Сколько откат обновления ждёт ответа базы — AVERRA_DB_TIMEOUT (по умолчанию 900).
 EOF
 }
 
@@ -220,6 +224,30 @@ count_migrations() { psql_value "$1" 'select count(*) from drizzle.__drizzle_mig
 db_exists() { psql_value postgres "select count(*) from pg_database where datname = '$1'"; }
 count_tables() {
   psql_value "$1" "select count(*) from information_schema.tables where table_schema = 'public'"
+}
+
+# База отвечает прямо сейчас (одна попытка)
+db_answers() { [[ "$(db_exists averra 2>/dev/null || true)" =~ ^[0-9]+$ ]]; }
+
+# wait_db_number <команда и аргументы> — число, которое она прочитала из базы. Молчащая база — не
+# ответ: команда повторяется, пока не выйдет DB_TIMEOUT. Тогда код 1 и пусто
+wait_db_number() {
+  local value until=$((SECONDS + DB_TIMEOUT)) started=0
+  while :; do
+    value="$("$@" 2>/dev/null || true)"
+    if [[ "$value" =~ ^[0-9]+$ ]]; then
+      printf '%s' "$value"
+      return 0
+    fi
+    ((SECONDS < until)) || return 1
+    if [[ $started -eq 0 ]]; then
+      started=1
+      printf 'База не отвечает, жду до %s с\n' "$DB_TIMEOUT" >&2
+      # Контейнер своей базы мог и не запуститься после перезагрузки
+      db_external || compose up -d postgres >/dev/null 2>&1 || true
+    fi
+    sleep 2
+  done
 }
 
 # ── Внешняя база (install.sh --external-db) ─────────────────────────────────────────────────
@@ -1971,11 +1999,20 @@ complete_update() {
   fi
 }
 
+# База не ответила: восстанавливать её или нет — неизвестно. Это не итог отката: отметка .update-run
+# остаётся, и повтор update (или служба averra-update-resume при старте сервера) доводит его. API до
+# решения о базе не запускается: принятое им ушло бы при повторе в отложенную базу
+postpone_rollback() {
+  update_state in-progress false 'база не ответила: откат не закончен'
+  printf 'Ошибка: база не ответила за %s с — откат не закончен, админка и приём заявок пока не работают. Когда база заработает, повторите: %s/averra.sh update --version %s (сначала доведёт откат)\n' "$DB_TIMEOUT" "$AVERRA_DIR" "$(run_get TO)" >&2
+  exit 3
+}
+
 # Откат на прежние .env и compose.yaml; база — из бэкапа, если миграции новой версии прошли.
 # Рабочая база при этом не удаляется: новая версия могла успеть принять заявки. Выходит из
-# процесса: 1 — откат удался, 2 — нет (нужен человек)
+# процесса: 1 — откат удался, 2 — нет (нужен человек), 3 — не закончен: база не ответила
 rollback_update() {
-  local from to backup before after kept kept_dump='' db_restored=false code=0
+  local from to backup before after kept kept_exists=0 kept_dump='' db_restored=false code=0
   from="$(run_get FROM)"
   to="$(run_get TO)"
   backup="$(run_get BACKUP)"
@@ -1999,14 +2036,20 @@ rollback_update() {
     cp -p "$AVERRA_DIR/compose.yaml.prev" "$AVERRA_DIR/compose.yaml"
   if db_external; then
     rollback_external_db
+  elif [[ -n "$kept" ]]; then
+    kept_exists="$(wait_db_number db_exists "$kept")" || postpone_rollback
+  fi
   # Откат повторяемый: прошлый мог оборваться посреди восстановления базы. Отложенная база есть —
   # значит, первое переименование (averra → kept) прошло
-  elif [[ -n "$kept" && "$(db_exists "$kept" 2>/dev/null || true)" == 1 ]]; then
-    if [[ "$(db_exists averra 2>/dev/null || true)" == 0 ]]; then
+  if [[ "$kept_exists" == 1 ]]; then
+    local working_exists
+    working_exists="$(wait_db_number db_exists averra)" || postpone_rollback
+    if [[ "$working_exists" == 0 ]]; then
       # Оборвался между переименованиями: рабочая база — под именем kept. Сначала вернуть её, потом
       # восстановление заново
       say "Прошлый откат оборвался между переименованиями баз: возвращаю рабочую базу $kept на место"
       if ! psql_value postgres "ALTER DATABASE $kept RENAME TO averra" >/dev/null; then
+        db_answers || postpone_rollback
         update_finish rollback-failed "$db_restored" 'база не восстановилась из бэкапа, рабочая база не на своём месте' "$kept"
         printf "Ошибка: откат не удался — базы averra нет, рабочая лежит под именем %s. Верните её: docker compose --project-directory %s exec postgres psql -U averra -d postgres -c 'ALTER DATABASE %s RENAME TO averra'. Пока базы averra нет, срок хранения бэкапов её не удалит. Бэкап: %s\n" "$kept" "$AVERRA_DIR" "$kept" "$BACKUP_DIR/$backup" >&2
         exit 2
@@ -2017,15 +2060,19 @@ rollback_update() {
       run_set RESTORED 1
     fi
   fi
-  after="$(count_migrations averra 2>/dev/null || true)"
+  if ! db_external && [[ "$db_restored" != true ]]; then
+    after="$(wait_db_number count_migrations averra)" || postpone_rollback
+  fi
   if ! db_external && [[ "$db_restored" != true ]] && [[ ! "$before" =~ ^[0-9]+$ || "$after" != "$before" ]]; then
     if [[ -z "$kept" ]]; then
       kept="${ROLLED_BACK_PREFIX}$(date -u +%Y%m%d_%H%M%S)"
       run_set KEPT "$kept"
     fi
-    say "Миграции новой версии успели примениться ($before → ${after:-?}): восстанавливаю базу из $backup"
+    say "Миграции новой версии успели примениться ($before → $after): восстанавливаю базу из $backup"
     restore_database "$BACKUP_DIR/$backup" "$kept" || code=$?
     if [[ $code -ne 0 ]]; then
+      # Повтор сам разберёт, на чём оборвалось: на загрузке или между переименованиями
+      db_answers || postpone_rollback
       rm -rf "$AVERRA_DIR/.next"
       if [[ $code -eq 2 ]]; then
         update_finish rollback-failed "$db_restored" 'база не восстановилась из бэкапа, рабочая база не на своём месте' "$kept"
@@ -2047,6 +2094,7 @@ rollback_update() {
     printf 'Ошибка: обновление до %s не прошло проверку — работает прежняя версия %s. Лог новой версии: docker compose logs api caddy\n' "$to" "$from" >&2
     exit 1
   fi
+  db_answers || postpone_rollback
   update_finish rollback-failed "$db_restored" 'прежняя версия тоже не прошла проверку готовности' "$kept" "$kept_dump"
   printf 'Ошибка: откат не удался — прежняя версия %s не отвечает. Бэкап перед обновлением: %s. Лог: docker compose --project-directory %s logs api\n' "$from" "$backup" "$AVERRA_DIR" >&2
   exit 2
@@ -2059,22 +2107,24 @@ rollback_update() {
 rollback_external_db() {
   kept_dump="$(run_get KEPT_DUMP)"
   [[ "$(run_get RESTORED)" != 1 ]] || db_restored=true
-  after="$(count_migrations averra 2>/dev/null || true)"
-  if [[ "$db_restored" != true && -n "$kept_dump" && -s "$BACKUP_DIR/$kept_dump" &&
+  [[ "$db_restored" != true ]] || return 0
+  after="$(wait_db_number count_migrations averra)" || postpone_rollback
+  if [[ -n "$kept_dump" && -s "$BACKUP_DIR/$kept_dump" &&
     "$before" =~ ^[0-9]+$ && "$after" == "$before" ]]; then
     # Страховочный дамп снят при миграциях новой версии, а сейчас их снова прежнее число: загрузка
     # бэкапа прошла, обрыв был после неё
     db_restored=true
     run_set RESTORED 1
+    return 0
   fi
-  [[ "$db_restored" != true ]] || return 0
   [[ ! "$before" =~ ^[0-9]+$ || "$after" != "$before" ]] || return 0
   if [[ -z "$kept_dump" ]]; then
     kept_dump="$(basename -- "$(safety_dump_path rolled-back)")"
     run_set KEPT_DUMP "$kept_dump"
   fi
-  say "Миграции новой версии успели примениться ($before → ${after:-?}): восстанавливаю базу из $backup в ту же базу одной транзакцией"
+  say "Миграции новой версии успели примениться ($before → $after): восстанавливаю базу из $backup в ту же базу одной транзакцией"
   if [[ ! -s "$BACKUP_DIR/$kept_dump" ]] && ! save_safety_dump "$BACKUP_DIR/$kept_dump"; then
+    db_answers || postpone_rollback
     rm -rf "$AVERRA_DIR/.next"
     update_finish rollback-failed false 'не снялся страховочный дамп базы: она не восстановлена из бэкапа'
     printf 'Ошибка: откат не удался — не снялся страховочный дамп текущей базы (база не ответила?), поэтому база не восстанавливалась из бэкапа и осталась на миграциях новой версии. Бэкап: %s. Когда база ответит: averra.sh restore %s\n' "$BACKUP_DIR/$backup" "$backup" >&2
@@ -2082,6 +2132,7 @@ rollback_external_db() {
   fi
   say "Данные, которые новая версия успела принять после бэкапа $backup (заявки, правки), — в страховочном дампе $BACKUP_DIR/$kept_dump. Он удалится вместе со старыми бэкапами (BACKUP_KEEP дней). Оборвётся откат — база останется прежней (одна транзакция), повтор averra.sh update доведёт откат; вернуть базу из дампа руками: averra.sh restore-dump $BACKUP_DIR/$kept_dump --yes"
   if ! load_dump "$BACKUP_DIR/$backup/db.dump"; then
+    db_answers || postpone_rollback
     rm -rf "$AVERRA_DIR/.next"
     update_finish rollback-failed false 'база не восстановилась из бэкапа перед обновлением (транзакция откатилась)' '' "$kept_dump"
     printf 'Ошибка: откат не удался — база не восстановилась из бэкапа: транзакция откатилась, база на миграциях новой версии. Бэкап: %s. Восстановите руками: averra.sh restore %s\n' "$BACKUP_DIR/$backup" "$backup" >&2
@@ -2378,7 +2429,7 @@ start_worker() {
   if [[ "$(detach_mode)" == systemd-run ]]; then
     # Окружение службы systemd — своё: HOME нужен docker (вход в реестр образов), PATH — командам
     systemd-run --quiet --collect --unit="averra-update-$(stamp)" \
-      --setenv="AVERRA_READY_TIMEOUT=$READY_TIMEOUT" \
+      --setenv="AVERRA_READY_TIMEOUT=$READY_TIMEOUT" --setenv="AVERRA_DB_TIMEOUT=$DB_TIMEOUT" \
       --setenv="HOME=${HOME:-/root}" --setenv="PATH=$PATH" \
       --property=StandardInput=null \
       --property="StandardOutput=append:$UPDATE_LOG" \

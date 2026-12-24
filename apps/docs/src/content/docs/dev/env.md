@@ -151,5 +151,6 @@ sidebar:
 | `AVERRA_OWNER_PASSWORD` | `install.sh` | пароль владельца без вопроса |
 | `AVERRA_DATABASE_URL` | `install.sh --external-db` | адрес внешней базы без вопроса: `postgres://пользователь:пароль@хост:5432/база`, пароль percent-encoded |
 | `AVERRA_READY_TIMEOUT` | `averra.sh update`, `restore` | сколько ждать готовности API, по умолчанию 180 секунд |
+| `AVERRA_DB_TIMEOUT` | `averra.sh update` | сколько откат ждёт ответа базы, по умолчанию 900 секунд |
 | `AVERRA_SYSTEMD_DIR` | `averra.sh install-units` | куда писать юниты systemd, по умолчанию `/etc/systemd/system` (свою папку задают тесты) |
 | `AVERRA_SERVERS` | `pnpm fleet` | путь к списку серверов вместо `~/.config/averra/servers.txt` |
