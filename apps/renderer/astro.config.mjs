@@ -1,5 +1,5 @@
 import react from '@astrojs/react'
-import { fontFilesPlugin } from '@averra/tokens/vite'
+import { BROWSER_TARGET, fontFilesPlugin } from '@averra/tokens/vite'
 import { defineConfig, envField } from 'astro/config'
 import { ICON_FILES } from './src/lib/icon-files.ts'
 
@@ -77,6 +77,7 @@ export default defineConfig({
     },
     plugins: [fontFilesPlugin({ as: 'path' })],
     build: {
+      target: BROWSER_TARGET,
       // Скрипты сайта (шапка, cookie, видео) — только файлами /_astro/…: маленький Astro встроил бы
       // в страницу, а CSP сайта inline-скрипты запрещает. Остальное — по умолчанию Vite
       assetsInlineLimit: (file) => (file.endsWith('.js') ? false : undefined),

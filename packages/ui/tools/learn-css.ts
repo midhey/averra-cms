@@ -54,13 +54,30 @@ export const serverStyles: readonly ServerStyle[] = [
   cabinetPageStyle,
 ]
 
+/**
+ * Медиазапросы (width < 40rem) — в запись, которую понимает Safari до 16.4. У CSS из Vite это
+ * делает цель сборки (BROWSER_TARGET), а здесь только Sass. Отрицание, а не max-width: граница
+ * остаётся точной и на дробной ширине. Сложный запрос с шириной не переписываем, а отклоняем
+ */
+export function withoutRangeQueries(css: string) {
+  return css.replace(/@media([^{]*)\{/g, (rule, query: string) => {
+    if (!/[<>]/.test(query)) return rule
+    const width = /^\s*\(width\s*(<|>=)\s*([\d.]+(?:rem|em|px))\)\s*$/.exec(query)
+    if (!width) throw new Error(`Медиазапрос не для Safari до 16.4: @media${query}`)
+    return width[1] === '<'
+      ? `@media not all and (min-width: ${width[2]}){`
+      : `@media(min-width: ${width[2]}){`
+  })
+}
+
 export function compileServerCss(style: ServerStyle) {
-  return compile(style.source, {
+  const { css } = compile(style.source, {
     importers: [averraUiImporter],
     style: 'compressed',
     // Строка уходит в <style> страницы: ни @charset, ни BOM там не нужны
     charset: false,
-  }).css
+  })
+  return withoutRangeQueries(css)
 }
 
 /** CSS серверного справочника из src/learn-server.scss — те же токены и миксины, что у кабинета */
