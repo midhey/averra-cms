@@ -14,12 +14,12 @@ export const LearnAudioVoice = z.enum([
 export type LearnAudioVoice = z.infer<typeof LearnAudioVoice>
 
 export const learnAudioVoices = {
-  af_heart: 'Heart · американский, женский',
-  af_bella: 'Bella · американский, женский',
-  am_michael: 'Michael · американский, мужской',
-  bf_emma: 'Emma · британский, женский',
-  bm_george: 'George · британский, мужской',
-} satisfies Record<LearnAudioVoice, string>
+  af_heart: { name: 'Heart', about: 'женский, американский' },
+  af_bella: { name: 'Bella', about: 'женский, американский' },
+  am_michael: { name: 'Michael', about: 'мужской, американский' },
+  bf_emma: { name: 'Emma', about: 'женский, британский' },
+  bm_george: { name: 'George', about: 'мужской, британский' },
+} satisfies Record<LearnAudioVoice, { name: string; about: string }>
 
 export const learnAudioLimits = {
   bytes: 2 * 1024 * 1024,
@@ -30,6 +30,8 @@ export const learnAudioLimits = {
   speedMin: 0.5,
   speedMax: 2,
   speedStep: 0.05,
+  /** Сколько API держит запрос пустой очереди: коннектор узнаёт о новой фразе почти сразу */
+  queueWaitSeconds: 20,
 } as const
 
 export const LearnAudioSettings = z.strictObject({
@@ -49,6 +51,24 @@ export function readLearnAudioSettings(settings: Record<string, unknown>): Learn
   return LearnAudioSettings.safeParse(settings.learnAudio).data ?? defaultSettings
 }
 
+/** Кто готовит записи: сервер установки, подключённый компьютер или оба */
+export const LearnAudioEngine = z.enum(['server', 'computer', 'both'])
+export type LearnAudioEngine = z.infer<typeof LearnAudioEngine>
+
+/**
+ * Лежит в настройках сайта отдельным ключом, а не внутри learnAudio: прежняя версия API после
+ * отката не узнала бы лишнее поле и сочла бы озвучку выключенной
+ */
+export function readLearnAudioEngine(settings: Record<string, unknown>): LearnAudioEngine {
+  return LearnAudioEngine.safeParse(settings.learnAudioEngine).data ?? 'computer'
+}
+
+/** Без engine (вкладка админки прежней версии) место генерации не меняется */
+export const LearnAudioSettingsInput = LearnAudioSettings.extend({
+  engine: LearnAudioEngine.optional(),
+})
+export type LearnAudioSettingsInput = z.infer<typeof LearnAudioSettingsInput>
+
 export const LearnAudioKey = z.string().regex(/^[0-9a-f]{64}$/, 'Неверный ключ записи')
 export const LearnAudioKeyParams = z.object({ key: LearnAudioKey })
 export const LearnAudioSiteKeyParams = LearnAudioKeyParams.extend({ siteId: Uuid() })
@@ -60,6 +80,12 @@ export const LearnAudioQueueQuery = z.object({
     .transform(Number)
     .pipe(z.int().min(1).max(learnAudioLimits.queueLimit))
     .default(learnAudioLimits.defaultQueueLimit),
+  wait: z
+    .string()
+    .regex(/^[0-9]{1,2}$/, 'Укажите секунды ожидания')
+    .transform(Number)
+    .pipe(z.int().max(learnAudioLimits.queueWaitSeconds))
+    .default(0),
 })
 
 export const LearnAudioPair = z.strictObject({

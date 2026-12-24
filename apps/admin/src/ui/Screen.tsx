@@ -36,6 +36,8 @@ type SectionProps = {
   actions?: ReactNode
   /** Обернуть содержимое в карточку (форма, сведения). Таблица и сетка карточек — без неё */
   card?: boolean
+  /** Карточка целиком, с заголовком внутри: небольшие карточки состояния рядом с формой */
+  panel?: boolean
   /** Заголовок, на который переводят фокус после удаления строки (tabIndex={-1}) */
   headingRef?: Ref<HTMLHeadingElement>
   /** Якорь раздела: ссылка «Подробнее» с другого экрана */
@@ -52,13 +54,18 @@ export function Section({
   description,
   actions,
   card,
+  panel,
   headingRef,
   id,
   children,
 }: SectionProps) {
   const headingId = useId()
   return (
-    <section id={id} aria-labelledby={headingId} className={styles.section}>
+    <section
+      id={id}
+      aria-labelledby={headingId}
+      className={panel ? cardClassName() : styles.section}
+    >
       <div className={styles.sectionHead}>
         <div className={styles.sectionText}>
           <h2

@@ -1,3 +1,5 @@
+import { learnAudioLimits } from '@averra/schema'
+
 type AudioInfo = { mimeType: 'audio/ogg' | 'audio/mpeg'; durationMs: number }
 
 function signature(bytes: Uint8Array, at: number, text: string) {
@@ -171,4 +173,14 @@ export function inspectLearnAudio(bytes: Uint8Array): AudioInfo | undefined {
   const duration = ogg ? oggOpusDuration(bytes) : mp3Duration(bytes)
   if (!duration) return undefined
   return { mimeType: ogg ? 'audio/ogg' : 'audio/mpeg', durationMs: Math.ceil(duration) }
+}
+
+/** Обрывок или тишина вместо фразы видны по длительности: она должна подходить числу букв */
+export function learnAudioDurationFits(text: string, durationMs: number) {
+  const characters = Array.from(text.replace(/\s/gu, '')).length
+  return (
+    durationMs <= learnAudioLimits.durationMs &&
+    durationMs >= Math.max(100, characters * 15) &&
+    durationMs <= 2_000 + characters * 300
+  )
 }

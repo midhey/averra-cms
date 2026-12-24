@@ -19,7 +19,7 @@ sidebar:
 2. Влили этот pull request — release-please ставит тег `vX.Y.Z`, делает релиз на GitHub и в том же
    запуске вызывает `release.yml`.
 3. `release.yml` гоняет `pnpm check` на коде тега и собирает образы
-   `ghcr.io/midhey/averra-api:X.Y.Z` и `ghcr.io/midhey/averra-web:X.Y.Z` под amd64 и arm64.
+   `ghcr.io/midhey/averra-api:X.Y.Z`, `averra-web:X.Y.Z` и `averra-voice:X.Y.Z` под amd64 и arm64.
 4. Установки обновляются на неё — [Обновления](/averra-cms/install/updates/).
 
 Версия без «v» попадает в образ API (`AVERRA_VERSION`). Её видно владельцу в «Состоянии
@@ -68,7 +68,7 @@ sidebar:
 - Settings → Pages → Source — GitHub Actions — для сайта документации.
 - **После первого релиза — сделать образы публичными.** Видимость пакета GHCR от репозитория не
   наследуется: первый пуш создаёт закрытый пакет. Профиль → Packages → `averra-api` → Package
-  settings → Danger Zone → Change visibility → Public; то же для `averra-web`. Дальше серверы
+  settings → Danger Zone → Change visibility → Public; то же для `averra-web` и `averra-voice`. Дальше серверы
   скачивают образы без входа и без токена, а новые версии попадают в тот же публичный пакет.
   **Обратно закрытым публичный пакет не сделать** — GitHub это не позволяет.
 
@@ -95,6 +95,7 @@ workflow с её тегом (`v0.1.0`). Тег проверяется шабло
 docker build -f deploy/Dockerfile --target api --build-arg AVERRA_VERSION=0.1.0 \
   -t ghcr.io/midhey/averra-api:0.1.0 .
 docker build -f deploy/Dockerfile --target web -t ghcr.io/midhey/averra-web:0.1.0 .
+docker build -f deploy/Dockerfile --target voice -t ghcr.io/midhey/averra-voice:0.1.0 .
 ```
 
 Почему образы из GHCR, а не сборка на месте, — [Образы в GHCR](/averra-cms/decisions/ghcr-images/).
@@ -104,6 +105,7 @@ docker build -f deploy/Dockerfile --target web -t ghcr.io/midhey/averra-web:0.1.
 | Workflow | Когда | Что |
 |---|---|---|
 | `ci.yml` | push в master, pull request | `pnpm check` на Linux |
+| `voice-image.yml` | pull request с изменениями образа озвучки, вручную | сборка образа и пробная фраза в пределах памяти сервера |
 | `docs.yml` | push в master с изменениями документации, вручную | сборка и выкладка этого сайта на GitHub Pages |
 | `release-please.yml` | push в master | pull request релиза, тег и вызов `release.yml` |
 | `release.yml` | вызов из `release-please.yml`, вручную | проверки и образы |

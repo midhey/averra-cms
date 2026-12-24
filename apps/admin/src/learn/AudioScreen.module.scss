@@ -1,18 +1,23 @@
 @use "@averra/ui" as ui;
 
-.settings {
-  display: grid;
-  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
-  gap: var(--space-3);
-
-  @include ui.breakpoint-down(small) {
-    grid-template-columns: minmax(0, 1fr);
-  }
+// Вровень с заголовком экрана, а не по его нижнему краю
+.enable {
+  display: flex;
+  align-items: center;
+  min-block-size: var(--size-control);
 }
 
-.list {
+// Просторнее соседних карточек: полоса и сетка курсов под ней
+.readiness {
   display: grid;
-  gap: var(--space-3);
+  gap: ui.rem(20);
+  padding-block-start: var(--space-2);
+}
+
+.courses {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, #{ui.rem(300)}), 1fr));
+  gap: var(--space-4) var(--space-6);
   padding: 0;
   margin: 0;
   list-style: none;
@@ -21,12 +26,14 @@
 .coverage {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
-  gap: var(--space-1) var(--space-3);
+  gap: ui.rem(6) var(--space-3);
   align-items: baseline;
+  font-weight: var(--font-weight-medium);
   overflow-wrap: anywhere;
 }
 
 .count {
+  font-weight: var(--font-weight-regular);
   color: var(--color-text-muted);
   font-variant-numeric: tabular-nums;
 }
@@ -34,13 +41,121 @@
 // Полоса — мастер-ProgressBar, здесь только место в сетке
 .meter { grid-column: 1 / -1; }
 
+// Настройки и состояние рядом, пока обеим колонкам хватает места
+.columns {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-4);
+  align-items: flex-start;
+}
+
+.settings {
+  display: flex;
+  flex: 3 1 min(100%, #{ui.rem(520)});
+  flex-direction: column;
+  gap: var(--space-5);
+  min-inline-size: 0;
+  padding: var(--space-card);
+  background: var(--color-surface);
+  border: ui.rem(1) solid var(--color-border);
+  border-radius: var(--radius-card);
+}
+
+.side {
+  display: flex;
+  flex: 2 1 min(100%, #{ui.rem(340)});
+  flex-direction: column;
+  gap: var(--space-4);
+  min-inline-size: 0;
+}
+
+.speed { max-inline-size: ui.rem(200); }
+
+.voices {
+  min-inline-size: 0;
+  padding: 0;
+  margin: 0;
+  border: 0;
+
+  > legend {
+    padding: 0 0 var(--space-2);
+    font-size: var(--font-size-title);
+    font-weight: var(--font-weight-semibold);
+    line-height: var(--line-height-tight);
+  }
+}
+
+.voice {
+  display: flex;
+  gap: var(--space-3);
+  align-items: center;
+  padding-block: var(--space-1);
+  border-block-end: ui.rem(1) solid var(--color-border);
+}
+
+.voiceChoice {
+  display: flex;
+  flex: 1;
+  gap: ui.rem(10);
+  align-items: center;
+  min-inline-size: 0;
+  min-block-size: var(--size-control);
+  cursor: pointer;
+}
+
+.voiceInput {
+  flex-shrink: 0;
+  inline-size: ui.rem(18);
+  block-size: ui.rem(18);
+  margin: 0;
+  accent-color: var(--color-action);
+
+  &:focus-visible {
+    @include ui.focus-ring;
+  }
+}
+
+.voice:has(.voiceInput:checked) .voiceName {
+  font-weight: var(--font-weight-semibold);
+}
+
+.voiceText {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 ui.rem(10);
+}
+
+.voiceAbout { color: var(--color-text-muted); }
+
+.command {
+  display: block;
+  padding: ui.rem(10) ui.rem(12);
+  overflow-x: auto;
+  font-family: var(--font-mono);
+  font-size: var(--font-size-caption);
+  background: var(--color-surface-muted);
+  border-radius: var(--radius-control);
+}
+
+.computers {
+  padding: 0;
+  margin: 0;
+  list-style: none;
+  border-block-start: ui.rem(1) solid var(--color-border);
+}
+
 .computer {
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-2);
-  justify-content: space-between;
   align-items: center;
+  justify-content: space-between;
   padding-block: var(--space-2);
-  border-block-start: ui.rem(1) solid var(--color-border);
   overflow-wrap: anywhere;
+  border-block-end: ui.rem(1) solid var(--color-border);
+}
+
+.computerText {
+  display: grid;
+  gap: ui.rem(2);
 }

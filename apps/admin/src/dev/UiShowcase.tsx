@@ -40,10 +40,12 @@ import { roleHints, roleLabels } from '../invitations/invitation-format'
 import { LeadSummaryView } from '../leads/LeadSummary'
 import { AccessTerm } from '../learn/AccessTerm'
 import { AudioCoverage } from '../learn/AudioCoverage'
-import { AudioPairingCommands } from '../learn/AudioScreen'
+import { AudioPairingCommands, AudioServerCard } from '../learn/AudioScreen'
+import type { AudioServer } from '../learn/audio-status'
 import { LearnAccessLabel, LearnStatus, LessonStatus } from '../learn/authoring-ui'
 import { type CabinetHomeDraft, CabinetHomeFields } from '../learn/CabinetHomeFields'
 import { UnitAccessSwitch } from '../learn/CourseTree'
+import { LessonAudioCard } from '../learn/LessonAudioCard'
 import { LessonEditor } from '../learn/LessonEditor'
 import { LessonPreview } from '../learn/LessonPreview'
 import { PaymentStatus } from '../learn/PaymentStatus'
@@ -264,12 +266,33 @@ const mediaUsageExample: readonly MediaUse[] = [
   { kind: 'block', key: '', title: 'неопубликованный блок' },
 ]
 
+const serverFacts = { cpus: 2, memoryGb: 4, freeDiskGb: 18, problems: [], installed: true }
+const audioServers: AudioServer[] = [
+  {
+    ...serverFacts,
+    state: 'ready',
+    trialMs: 2100,
+    checkedAt: '2026-12-24T09:40:00Z',
+  },
+  { ...serverFacts, state: 'unfit', memoryGb: 2, problems: ['memory'], installed: false },
+  { ...serverFacts, state: 'missing', installed: false },
+  { ...serverFacts, state: 'checking' },
+  { ...serverFacts, state: 'down', downSince: '2026-12-24T09:40:00Z' },
+]
+const lessonPhrases = { enabled: true, voice: 'af_heart', total: 32, active: true } as const
+const lessonAudio = [
+  { ...lessonPhrases, ready: 24, queued: 0, unpublished: 8 },
+  { ...lessonPhrases, ready: 27, queued: 5, unpublished: 0 },
+  { ...lessonPhrases, ready: 32, queued: 0, unpublished: 0 },
+]
+
 export function UiShowcase() {
   usePageTitle('Витрина компонентов')
   const [device, setDevice] = useState<'phone' | 'tablet' | 'desktop'>('desktop')
   const [variant, setVariant] = useState<'center' | 'left' | 'split' | 'cover'>('split')
   const [radius, setRadius] = useState<ThemeRadius>('medium')
   const [tab, setTab] = useState<'new' | 'done' | 'all'>('new')
+  const [audioPlace, setAudioPlace] = useState('computer')
   const [cookieMode, setCookieMode] = useState<'consent' | 'notice'>('consent')
   const [cookieLook, setCookieLook] = useState<'bar' | 'card' | 'modal'>('card')
   const [title, setTitle] = useState('Ремонт квартир под ключ — с фиксированной сметой')
@@ -875,6 +898,22 @@ export function UiShowcase() {
             value={catalogSection}
             onChange={setCatalogSection}
           />
+          <SegmentedControl
+            legend="Карточки с радиокнопкой, один вариант недоступен"
+            appearance="radios"
+            options={[
+              {
+                value: 'server',
+                label: 'Сервер',
+                description: 'Сервер не подходит',
+                disabled: true,
+              },
+              { value: 'computer', label: 'Компьютер', description: 'Работает, пока он включён.' },
+              { value: 'both', label: 'Оба', description: 'Самый быстрый вариант.' },
+            ]}
+            value={audioPlace}
+            onChange={setAudioPlace}
+          />
           <div className={styles.narrow}>
             <SegmentedControl
               legend="Режим cookie-уведомления"
@@ -1105,6 +1144,14 @@ export function UiShowcase() {
               <AudioPairingCommands origin="https://admin.example.test" code="ABCD-2345" />
             </div>
           </Card>
+          <div className={styles.stack}>
+            {audioServers.map((server) => (
+              <AudioServerCard key={server.state} server={server} queued={12} />
+            ))}
+            {lessonAudio.map((audio) => (
+              <LessonAudioCard key={`${audio.ready}-${audio.unpublished}`} audio={audio} />
+            ))}
+          </div>
         </Section>
 
         <Section id="charts" title="Графики">

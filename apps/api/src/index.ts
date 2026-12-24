@@ -26,6 +26,8 @@ import { deriveAccountSecret } from './modules/accounts/auth'
 import { createCabinet } from './modules/cabinet/service'
 import { invitationsRepo } from './modules/invitations/repo'
 import { leadsRepo } from './modules/leads/repo'
+import { learnAudioRepo } from './modules/learn/audio-repo'
+import { startLearnVoice } from './modules/learn/audio-server'
 import { learnProgressRepo } from './modules/learn/progress-repo'
 import { createLearnAuth, learnAccountAddon } from './modules/learn/student-auth'
 import { sitesRepo } from './modules/sites/repo'
@@ -54,6 +56,7 @@ import { createPublishQueue } from './publish/queue'
 import { defaultRendererDir, rendererProcess } from './publish/renderer'
 import { releaseOutdated, staticSiteBuilder } from './publish/site-builder'
 import { diskTargets, hostStatus } from './status/host'
+import { voiceHost } from './voice/client'
 
 setupZodMessages()
 // --dev включает учебный режим (см. isLocalDev в config.ts). Его ставят только скрипт dev
@@ -344,6 +347,16 @@ const serviceWatch = startServiceWatch({
   log: console.log,
 })
 
+// Голос на сервере: контейнер voice записывает фразы, пока в админке выбран «Сервер» или «Оба»
+const learnAudio = config.LEARN_ENABLED ? learnAudioRepo(db, storage) : undefined
+const learnVoice =
+  learnAudio &&
+  startLearnVoice({
+    audio: learnAudio,
+    host: voiceHost({ url: config.VOICE_URL, diskPath: config.MEDIA_DIR }),
+    log: console.log,
+  })
+
 export function serveApi(paymentProvider?: PaymentProvider) {
   const app = createApp({
     db,
@@ -366,6 +379,8 @@ export function serveApi(paymentProvider?: PaymentProvider) {
           'utf8',
         )
       : undefined,
+    learnAudio,
+    learnVoice,
     learnAppUrl: config.learnLoginUrl && new URL('./', config.learnLoginUrl).href,
     learnAuth,
     cabinet,
@@ -438,6 +453,7 @@ export function serveApi(paymentProvider?: PaymentProvider) {
     }
     // Идущая сборка сайта прерывается и соберётся заново при следующем старте (publish/queue.ts)
     await publishQueue?.stop()
+    await learnVoice?.stop()
     await serviceWatch.stop()
     await binder.stop()
     await notificationWorker.stop()

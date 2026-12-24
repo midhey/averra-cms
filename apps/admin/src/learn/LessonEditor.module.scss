@@ -348,3 +348,8 @@
     outline-color: var(--color-focus);
   }
 }
+
+// Карточка — не поле формы: отбита от полей. Озвучка выключена — места не занимает
+.audio:not(:empty) {
+  margin-block-start: var(--space-3);
+}

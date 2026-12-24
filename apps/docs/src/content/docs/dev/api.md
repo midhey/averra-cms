@@ -411,12 +411,14 @@ no-store`, `Referrer-Policy: no-referrer`, публичный снимок та�
 
 | Метод и путь | Вход и ответ |
 |---|---|
-| `GET /` | `settings`, число уникальных фраз в очереди `queued` и `courses` с `slug`, `title`, `ready`, `total`. У вошедшего администратора при наличии записи есть `sampleKey` и признак прежних настроек `samplePrevious`, если образец загружен с другим голосом или скоростью. MCP получает сводку без ссылки на запись |
-| `PUT /settings` | Объект `{ enabled, voice, speed }`. Скорость от 0,5 до 2 с шагом 0,05 |
+| `GET /` | `settings`, число уникальных фраз в очереди `queued` и `courses` с `slug`, `title`, `ready`, `total`. У вошедшего администратора при наличии записи есть `sampleKey` и признак прежних настроек `samplePrevious`, если образец загружен с другим голосом или скоростью. MCP получает сводку без ссылки на запись. Для экрана — `engine`, `total`, `ready`, `workers` (кто записывает сейчас), `secondsLeft` и `server`: состояние озвучки на сервере (`missing`, `checking`, `ready`, `unfit`, `down`) со сведениями о нём |
+| `GET /lessons/:lessonId` | Озвучка черновика урока: `total`, `ready`, `queued`, `unpublished`, `active`; выключена — `{ enabled: false }`. Нужен `learn.edit` |
+| `POST /server/check` | Проверить сервер ещё раз, ответ 202 с его состоянием |
+| `PUT /settings` | Объект `{ enabled, voice, speed, engine? }`. Скорость от 0,5 до 2 с шагом 0,05. `engine` — `server`, `computer` или `both`; сервер, который не готов, — 400 |
 | `POST /pairing` | Новый одноразовый `{ code, expiresAt }`, ответ 201 |
 | `GET /computers`, `DELETE /computers/:tokenId` | Список действующих токенов компьютеров и отзыв доступа (204) |
 | `GET /sample/:key` | Пример озвучки в админке |
-| `GET /queue?limit=25` | Токен компьютера получает `{ items: [{ key, text, language, voice, speed }], queued }`. `limit` от 1 до 100. `queued` — общее число фраз без записи, включая фразы за пределами пачки |
+| `GET /queue?limit=25&wait=20` | Токен компьютера получает `{ items: [{ key, text, language, voice, speed }], queued }`. `limit` от 1 до 100. `queued` — общее число фраз без записи, включая фразы за пределами пачки. Выданные фразы на 5 минут закрепляются за компьютером, другой исполнитель их не получит. `wait` — сколько секунд (до 20) держать запрос, пока очередь пуста |
 | `PUT /:key` | Токен компьютера отправляет бинарное тело Ogg Opus или MP3. Приём подтверждается 204 |
 
 `GET /api/learn/audio/connector.mjs` на домене админки открыто отдаёт файл `averra-voice.mjs`

@@ -9,7 +9,7 @@ sidebar:
 
 ## Решение
 
-Образы `averra-api` и `averra-web` собирает GitHub Actions для каждой версии после `pnpm check`,
+Образы `averra-api`, `averra-web` и необязательный `averra-voice` собирает GitHub Actions для каждой версии после `pnpm check`,
 под amd64 и arm64, и кладёт в GHCR. На VPS установщик и `averra.sh` скачивают их по
 `AVERRA_VERSION`.
 

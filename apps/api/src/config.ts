@@ -322,6 +322,8 @@ const envSchema = (options: ConfigOptions) =>
       // переменную в compose)
       SITE_URL: z.preprocess(emptyToUndefined, Origin.optional()),
       LEARN_ENABLED: z.preprocess(emptyToUndefined, z.stringbool().default(false)),
+      // Контейнер озвучки (compose.yaml, профиль voice). Включает averra.sh voice on
+      VOICE_URL: z.preprocess(emptyToUndefined, z.url({ protocol: /^http$/ }).optional()),
       YOOKASSA_SHOP_ID: z.preprocess(
         emptyToUndefined,
         z.string().regex(/^\d+$/, 'Укажите числовой ID магазина').optional(),

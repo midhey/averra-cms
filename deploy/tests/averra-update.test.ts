@@ -36,6 +36,7 @@ describe('обновление', () => {
       // Образы прошлых версий: здесь их нет — и удалять нечего
       'docker images --format {{.Tag}} ghcr.io/midhey/averra-api',
       'docker images --format {{.Tag}} ghcr.io/midhey/averra-web',
+      'docker images --format {{.Tag}} ghcr.io/midhey/averra-voice',
     ])
     expect(srv.env()).toMatch(/^AVERRA_VERSION=0\.7\.0$/m)
     expect(srv.env()).toMatch(/^AVERRA_PREVIOUS_VERSION=0\.6\.0$/m)
@@ -79,6 +80,8 @@ describe('обновление', () => {
         'ghcr.io/midhey/averra-api:0.4.1',
         'ghcr.io/midhey/averra-web:0.5.0',
         'ghcr.io/midhey/averra-web:0.4.1',
+        'ghcr.io/midhey/averra-voice:0.5.0',
+        'ghcr.io/midhey/averra-voice:0.4.1',
         '',
       ].join('\n'),
     )
