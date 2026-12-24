@@ -11,6 +11,7 @@ import { errorForLog } from './log-error'
 import type { IconRenderer } from './media/favicon'
 import type { ImageProcessor } from './media/processor'
 import type { MediaStorage } from './media/storage'
+import { createUnsentCodes } from './modules/accounts/limits'
 import { authRoutes } from './modules/auth/routes'
 import { buildsRoutes } from './modules/builds/routes'
 import { cabinetAdminRoutes } from './modules/cabinet/admin-routes'
@@ -174,6 +175,7 @@ export function createApp(deps: AppDeps) {
       windowMs: RESET_PASSWORD_REQUESTS_PER_IP.window * 1000,
     }),
   }
+  const unsentCodes = createUnsentCodes()
   // Один счётчик неудач на все пути, которыми вошедший проверяет свой пароль по HTTP:
   // повторный пароль для настроек почты и смена пароля. Двух счётчиков хватило бы на вдвое
   // больший перебор
@@ -347,6 +349,7 @@ export function createApp(deps: AppDeps) {
         siteUrl: deps.siteUrl,
         mail,
         log,
+        unsentCodes,
         frame: deps.accountFrame,
       }),
     )
@@ -368,6 +371,7 @@ export function createApp(deps: AppDeps) {
     learnAuth: deps.learnAuth,
     siteUrl: deps.siteUrl,
     attemptRetentionDays: deps.learnAttemptRetentionDays ?? learnAttemptRetentionDays.default,
+    unsentCodes,
     log,
   }
   const sales =

@@ -6,7 +6,7 @@ import type { ContentfulStatusCode } from 'hono/utils/http-status'
 import { z } from 'zod'
 import type { Db } from '../../db/client'
 import { mailboxKey } from '../../mail/mailbox-key'
-import { createRateLimiter } from '../../rate-limit'
+import { createRateLimiter, type RateLimiter } from '../../rate-limit'
 import { createLoginCodeGate, requestCodeLimits, verifyCodeLimits } from '../accounts/limits'
 import { pagePath } from '../leads/service'
 import type { MailDeps } from '../mail/routes'
@@ -80,6 +80,8 @@ type CabinetDeps = {
   siteUrl: string | undefined
   mail: MailDeps
   log: (message: string) => void
+  /** Запросы кода, по которым письмо не ушло: общий счёт с Learn (createUnsentCodes) */
+  unsentCodes: RateLimiter
   /** Рамка кабинета из текущей версии сайта. undefined — ещё не собрана */
   frame?: (() => Promise<string | undefined>) | undefined
 }
@@ -91,7 +93,15 @@ type Site = NonNullable<Awaited<ReturnType<ReturnType<typeof sitesRepo>['install
  * (auth/middleware.ts): вход свой. Каждая запись проверяет Origin — чужая страница не отправит
  * форму за человека, хотя cookie и так SameSite=Strict
  */
-export function cabinetRoutes({ db, cabinet, siteUrl, mail, log, frame }: CabinetDeps) {
+export function cabinetRoutes({
+  db,
+  cabinet,
+  siteUrl,
+  mail,
+  log,
+  unsentCodes,
+  frame,
+}: CabinetDeps) {
   const sites = sitesRepo(db)
   const limiters = (limits: { ip: number; email: number; windowMs: number }) => ({
     ip: createRateLimiter({ max: limits.ip, windowMs: limits.windowMs }),
@@ -102,6 +112,7 @@ export function cabinetRoutes({ db, cabinet, siteUrl, mail, log, frame }: Cabine
     windowMs: requestCodeLimits.windowMs,
   })
   const requestCode = createLoginCodeGate(db, {
+    unsentCodes,
     onDayLimit: (limit, now) =>
       log(
         `[${now.toISOString()}] Личный кабинет: исчерпан суточный предел кодов входа ` +
@@ -292,7 +303,7 @@ export function cabinetRoutes({ db, cabinet, siteUrl, mail, log, frame }: Cabine
       if (!answer.accepted) {
         const text = {
           attempts: undefined,
-          mailbox: 'На этот адрес за сутки ушло слишком много кодов. Попробуйте завтра',
+          mailbox: 'На этот адрес за сутки запросили слишком много кодов. Попробуйте завтра',
           day: 'Вход по почте на сегодня недоступен. Попробуйте завтра',
         }[answer.reason]
         return tooMany(c, site, answer.retryAfterMs, text)

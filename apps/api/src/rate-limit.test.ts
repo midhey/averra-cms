@@ -29,6 +29,18 @@ describe('createRateLimiter', () => {
     expect(limiter.take('a').allowed).toBe(false)
   })
 
+  it('usage — сколько запросов ключа в окне и когда первый из них', () => {
+    let time = 0
+    const limiter = createRateLimiter({ max: 3, windowMs: 60_000, now: () => time })
+    expect(limiter.usage('a')).toEqual({ count: 0, oldest: undefined })
+    limiter.take('a')
+    time = 1000
+    limiter.take('a')
+    expect(limiter.usage('a')).toEqual({ count: 2, oldest: new Date(0) })
+    time = 60_000
+    expect(limiter.usage('a')).toEqual({ count: 1, oldest: new Date(1000) })
+  })
+
   it('check не занимает место, а потолок ниже max кончается раньше', () => {
     let time = 0
     const limiter = createRateLimiter({ max: 3, windowMs: 60_000, now: () => time })

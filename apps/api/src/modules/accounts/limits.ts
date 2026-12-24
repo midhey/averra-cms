@@ -1,7 +1,12 @@
-import { checkDailyMail, type DailyMailLimit, dailyMailLimits } from '../../mail/daily-limits'
+import {
+  checkDailyMail,
+  DAY_MS,
+  type DailyMailLimit,
+  dailyMailLimits,
+} from '../../mail/daily-limits'
 import { mailboxKey } from '../../mail/mailbox-key'
 import type { DbOrTx } from '../../mail/outbox'
-import { createRateLimiter } from '../../rate-limit'
+import { createRateLimiter, type RateLimiter } from '../../rate-limit'
 
 /** Одни лимиты запроса и проверки кода для всех мест входа. В памяти, на процесс API */
 export const requestCodeLimits = { ip: 10, email: 3, windowMs: 15 * 60_000 } as const
@@ -14,6 +19,14 @@ export const requestCodeSiteLimit = { max: 100, newAddresses: 70, windowMs: 60 *
 
 /** Журнал о суточном пределе — не чаще раза в час: строка о каждом отказе забила бы его */
 const LIMIT_LOG_EVERY_MS = 60 * 60_000
+
+/**
+ * Принятые за сутки запросы, по которым код не ушёл. Письма в mail_outbox от них нет, а место в
+ * пределе на ящик они занимают, как и письма. Счётчик один на кабинет сайта и Learn: письма обоих
+ * тоже в одном счёте. В памяти, на процесс API
+ */
+export const createUnsentCodes = () =>
+  createRateLimiter({ max: dailyMailLimits.loginCodesPerMailbox.max, windowMs: DAY_MS })
 
 type CodeRequest = {
   siteId: string
@@ -41,13 +54,18 @@ type CodeAnswer =
  *
  * Ответ не зависит от того, знаком ли адрес. Когда новые адреса выбрали свою часть, принимается
  * любой запрос, а код уходит только знакомому адресу: отказ новым выдал бы, у кого есть аккаунт.
+ * В пределе на ящик такой запрос считается, даже если код не ушёл, поэтому и отказ по нему приходит
+ * всем адресам на одном и том же запросе.
  *
  * Запросы проверяются по одному: между счётом и записью письма не вклинится соседний, и пачка
  * одновременных запросов не перешагнёт предел. Очередь — на процесс и место входа, как и счётчики
  */
 export function createLoginCodeGate(
   db: DbOrTx,
-  { onDayLimit }: { onDayLimit: (limit: DailyMailLimit, now: Date) => void },
+  {
+    unsentCodes,
+    onDayLimit,
+  }: { unsentCodes: RateLimiter; onDayLimit: (limit: DailyMailLimit, now: Date) => void },
 ) {
   const byMailbox = createRateLimiter({
     max: requestCodeLimits.email,
@@ -77,17 +95,17 @@ export function createLoginCodeGate(
     const busy =
       !newToday.allowed || !byHour.check(siteId, requestCodeSiteLimit.newAddresses).allowed
 
+    const unsentKey = `${siteId}:${mailboxKey(email)}`
     const mailbox = await checkDailyMail(db, loginCodesPerMailbox, {
       now,
       recipient: email,
       siteId,
+      unsent: unsentCodes.usage(unsentKey),
     })
-    // Пока новым коды не уходят, их счёт на ящик не растёт: отказ здесь выдал бы знакомый адрес
     if (!mailbox.allowed)
-      return busy
-        ? { accepted: true, busy }
-        : { accepted: false, reason: 'mailbox', retryAfterMs: mailbox.retryAfterMs }
+      return { accepted: false, reason: 'mailbox', retryAfterMs: mailbox.retryAfterMs }
     if (busy && !(await known())) {
+      unsentCodes.take(unsentKey)
       if (!newToday.allowed) reportDayLimit(loginCodesNewAddresses, now)
       return { accepted: true, busy }
     }

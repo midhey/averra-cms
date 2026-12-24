@@ -73,6 +73,18 @@ describe('суточный предел писем', () => {
     })
   })
 
+  it('запросы без письма занимают место наравне с письмами', async () => {
+    await code('a@example.ru', at(HOUR))
+    const now = at(2 * HOUR)
+    expect(await checkDailyMail(db, limit, { now })).toEqual({ allowed: true })
+    // Место освободит то, что старше, — здесь запрос, а не письмо
+    const unsent = { count: 1, oldest: T0 }
+    expect(await checkDailyMail(db, limit, { now, unsent })).toEqual({
+      allowed: false,
+      retryAfterMs: 22 * HOUR,
+    })
+  })
+
   it('погашенные письма (status failed) тоже в счёте: новый код не обнуляет предел', async () => {
     const { id } = await code('a@example.ru', T0)
     await code('a@example.ru', T0)

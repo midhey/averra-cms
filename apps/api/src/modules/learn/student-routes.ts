@@ -36,6 +36,8 @@ export type LearnStudentDeps = {
   attemptRetentionDays: number
   siteUrl?: string
   mail: MailDeps
+  /** Запросы кода, по которым письмо не ушло: общий счёт с кабинетом сайта (createUnsentCodes) */
+  unsentCodes: RateLimiter
   /** Журнал API: туда — исчерпанный суточный предел писем, чтобы студия заметила */
   log?: (message: string) => void
 }
@@ -147,6 +149,7 @@ export function learnStudentRoutes({
   siteUrl,
   attemptRetentionDays,
   mail,
+  unsentCodes,
   log = () => {},
 }: LearnStudentDeps) {
   const sites = sitesRepo(db)
@@ -156,6 +159,7 @@ export function learnStudentRoutes({
     windowMs: requestCodeLimits.windowMs,
   })
   const requestCode = createLoginCodeGate(db, {
+    unsentCodes,
     onDayLimit: (limit, now) =>
       log(
         `[${now.toISOString()}] Кабинет учеников: исчерпан суточный предел кодов входа ` +
@@ -256,7 +260,7 @@ export function learnStudentRoutes({
           if (!answer.accepted) {
             const message = {
               attempts: undefined,
-              mailbox: 'На этот адрес за сутки ушло слишком много кодов. Попробуйте позже',
+              mailbox: 'На этот адрес за сутки запросили слишком много кодов. Попробуйте позже',
               day: 'Вход по почте на сегодня временно недоступен. Попробуйте позже',
             }[answer.reason]
             return tooMany(c, answer.retryAfterMs, message)

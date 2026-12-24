@@ -92,6 +92,16 @@ export function createRateLimiter({
       if (times.length === 0) hits.delete(key)
     },
 
+    /** Сколько запросов ключа в окне и когда первый из них: чтобы сложить с другим счётом */
+    usage(key: string): { count: number; oldest: Date | undefined } {
+      const at = now()
+      const recent = (hits.get(key) ?? []).filter((time) => at - time < windowMs)
+      return {
+        count: recent.length,
+        oldest: recent[0] === undefined ? undefined : new Date(recent[0]),
+      }
+    },
+
     /** Сколько ключей сейчас в памяти: для тестов */
     size: () => hits.size,
   }

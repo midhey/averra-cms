@@ -1,12 +1,12 @@
 import { eq } from 'drizzle-orm'
-import { beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { mailOutbox, sites } from '../../db/schema'
 import { dailyMailLimits } from '../../mail/daily-limits'
 import { mailboxKey } from '../../mail/mailbox-key'
 import { memoryMailer } from '../../mail/memory-mailer'
 import { createTestApiForTest, type TestApi, testOrigins } from '../../testing'
 import { insertStudents } from '../learn/student-fixtures'
-import { requestCodeSiteLimit } from './limits'
+import { requestCodeLimits, requestCodeSiteLimit } from './limits'
 
 // Пределы кодов входа общие для кабинета сайта и Learn: одни и те же проверки — в обоих местах
 
@@ -48,9 +48,9 @@ describe.each(places)('пределы кодов входа: $name', ({ template
   let api: TestApi
   let ipCount = 0
   /** Каждый запрос — со своего IP: здесь проверяются пределы сайта, а не адреса клиента */
-  const ask = (email: string) => {
+  const ask = (email: string, send: (typeof places)[number]['request'] = request) => {
     ipCount += 1
-    return request(api, email, `203.0.${Math.floor(ipCount / 250)}.${(ipCount % 250) + 1}`)
+    return send(api, email, `203.0.${Math.floor(ipCount / 250)}.${(ipCount % 250) + 1}`)
   }
   const askNew = async (count: number, prefix = 'new') => {
     for (let i = 0; i < count; i++) await ask(`${prefix}-${i}@example.test`)
@@ -72,8 +72,8 @@ describe.each(places)('пределы кодов входа: $name', ({ template
       })),
     )
   /** Ответ без самого адреса: в остальном он не должен зависеть от того, знаком ли адрес */
-  const answer = async (email: string) => {
-    const response = await ask(email)
+  const answer = async (email: string, send = request) => {
+    const response = await ask(email, send)
     return {
       status: response.status,
       retryAfter: response.headers.get('retry-after'),
@@ -100,6 +100,10 @@ describe.each(places)('пределы кодов входа: $name', ({ template
     ])
   })
 
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
   it('новые адреса занимают только часть часа, знакомому адресу место остаётся', async () => {
     await askNew(requestCodeSiteLimit.max)
     expect(await codesFor()).toBe(requestCodeSiteLimit.newAddresses)
@@ -123,11 +127,44 @@ describe.each(places)('пределы кодов входа: $name', ({ template
     expect(await answer(known)).toEqual(stranger)
     // О том, что код может не прийти, предупреждаем всех, иначе новый человек ждал бы его зря
     expect(stranger.body).not.toBe(usual.body)
+  })
 
-    // Предел на ящик в это время тоже не отличает знакомый адрес: у нового он не растёт
-    await fillOutbox(dailyMailLimits.loginCodesPerMailbox.max, () => known)
-    expect(await answer(known)).toEqual(stranger)
-    expect(await codesFor(known)).toBe(1)
+  it('предел на ящик исчерпан, пока новым коды не уходили, — ответы одинаковы и потом', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    const start = Date.now()
+    const minutes = (count: number) => vi.setSystemTime(start + count * 60_000)
+    const stranger = 'stranger@example.test'
+    await askNew(requestCodeSiteLimit.newAddresses)
+
+    const statuses: number[] = []
+    for (const time of [0, 15, 30, 45]) {
+      minutes(time)
+      for (let i = 0; i < requestCodeLimits.email; i++) {
+        const familiar = await answer(known)
+        expect(await answer(stranger)).toEqual(familiar)
+        statuses.push(familiar.status)
+      }
+    }
+    const { max } = dailyMailLimits.loginCodesPerMailbox
+    expect(statuses).toEqual([...Array(max).fill(200), ...Array(statuses.length - max).fill(429)])
+    expect(await codesFor(stranger)).toBe(0)
+
+    // Час прошёл, новым адресам коды снова уходят. Суточный счёт на ящик у мест входа общий
+    minutes(61)
+    expect((await ask('usual@example.test')).status).toBe(200)
+    expect(await codesFor('usual@example.test')).toBe(1)
+    for (const place of places) {
+      const familiar = await answer(known, place.request)
+      expect(familiar).toMatchObject({ status: 429, retryAfter: String(23 * 3600 - 60) })
+      expect(await answer(stranger, place.request)).toEqual(familiar)
+    }
+
+    // Сутки с первых запросов: место освободилось обоим
+    minutes(24 * 60 + 1)
+    const familiar = await answer(known)
+    expect(familiar.status).toBe(200)
+    expect(await answer(stranger)).toEqual(familiar)
+    expect(await codesFor(stranger)).toBe(1)
   })
 
   it('весь предел выбран — отказ всем одинаков', async () => {
