@@ -1,5 +1,6 @@
 import {
   LearnAudioComputerParams,
+  LearnAudioFailure,
   LearnAudioPair,
   LearnAudioQueueQuery,
   LearnAudioSettingsInput,
@@ -18,7 +19,7 @@ import { conflict } from '../../errors'
 import { createRateLimiter } from '../../rate-limit'
 import { validate, validationError } from '../../validate'
 import { tokensRepo } from '../tokens/repo'
-import { inspectLearnAudio, learnAudioDurationFits } from './audio-format'
+import { inspectLearnAudio, learnAudioDurationFits, learnAudioFailureReason } from './audio-format'
 import { learnAudioPairing } from './audio-pairing'
 import { type LearnAudioRepo, usesServer } from './audio-repo'
 import type { LearnVoice } from './audio-server'
@@ -164,16 +165,22 @@ export function learnAudioSiteRoutes(
       const actor = c.var.actor
       if (actor.kind !== 'token') return c.json(forbidden('Нужен токен компьютера'), 403)
       const bytes = await uploadBytes(c.req.raw)
-      if (!bytes) return c.json(tooLarge('Запись должна занимать не больше 2 МиБ'), 413)
       const pending = await audio.pending(siteId, key)
+      if (!bytes) {
+        if (pending) audio.fail(siteId, actor.tokenId, key, 'long')
+        return c.json(tooLarge('Запись должна занимать не больше 2 МиБ'), 413)
+      }
       if (!pending) return c.json(conflict('Фразы уже нет в очереди'), 409)
       const info = inspectLearnAudio(bytes)
+      const fits = info && learnAudioDurationFits(pending.text, info.durationMs)
+      // Коннектор прежней версии об отказе не сообщает: причину видно по самой записи
+      if (!fits) audio.fail(siteId, actor.tokenId, key, learnAudioFailureReason(info))
       if (!info)
         return c.json(
           { error: { code: 'audio_format', message: 'Нужен файл Ogg Opus или MP3' } },
           415,
         )
-      if (!learnAudioDurationFits(pending.text, info.durationMs))
+      if (!fits)
         return c.json(
           validationError([
             { path: 'audio', message: 'Длительность записи не подходит для этой фразы' },
@@ -187,6 +194,21 @@ export function learnAudioSiteRoutes(
       )
       return c.body(null, 204)
     })
+    .post(
+      '/:key/failure',
+      validate('param', LearnAudioSiteKeyParams),
+      computer,
+      validate('json', LearnAudioFailure),
+      async (c) => {
+        const { siteId, key } = c.req.valid('param')
+        const { actor } = c.var
+        if (actor.kind !== 'token') return c.json(forbidden('Нужен токен компьютера'), 403)
+        if (!(await audio.pending(siteId, key)))
+          return c.json(conflict('Фразы уже нет в очереди'), 409)
+        audio.fail(siteId, actor.tokenId, key, c.req.valid('json').reason)
+        return c.body(null, 204)
+      },
+    )
 }
 
 export function learnAudioPublicRoutes(db: Db, auth: Auth, script?: string, version = 'dev') {

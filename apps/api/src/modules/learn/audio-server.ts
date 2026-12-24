@@ -1,6 +1,11 @@
-import type { LearnAudioSettings } from '@averra/schema'
-import { inspectLearnAudio, learnAudioDurationFits } from './audio-format'
-import type { LearnAudioRepo } from './audio-repo'
+import type { LearnAudioFailureReason, LearnAudioSettings } from '@averra/schema'
+import {
+  type AudioInfo,
+  inspectLearnAudio,
+  learnAudioDurationFits,
+  learnAudioFailureReason,
+} from './audio-format'
+import type { LearnAudioRepo, QueueItem } from './audio-repo'
 
 /** Контейнер voice (deploy/voice) и сервер, на котором он работает */
 export type VoiceHost = {
@@ -14,7 +19,11 @@ export type VoiceHost = {
 }
 
 /** Контейнер ответил, но именно эту фразу записать не смог: остальные пробуем дальше */
-export class PhraseRejected extends Error {}
+export class PhraseRejected extends Error {
+  constructor(readonly reason: LearnAudioFailureReason = 'failed') {
+    super('Контейнер озвучки отклонил фразу')
+  }
+}
 
 export type VoiceProblem = 'memory' | 'disk' | 'slow'
 
@@ -27,7 +36,9 @@ const SLOW_TRIAL_MS = 20_000
 const SPEAK_TIMEOUT_MS = 5 * 60_000
 const POLL_MS = 60_000
 const RETRY_MS = 30_000
-const REJECTED_MS = 60 * 60_000
+// Во время пробы сервер мог собирать сайт: вывод «медленно» не окончательный
+const SLOW_RETRY_MS = 30 * 60_000
+const HELLO = { text: 'Hello.', voice: 'af_heart', speed: 1 } as const
 const TRIAL = { text: 'Where did you go last weekend?', voice: 'af_heart', speed: 1 } as const
 
 /**
@@ -40,15 +51,21 @@ export function startLearnVoice({
   log,
   pollMs = POLL_MS,
   retryMs = RETRY_MS,
+  slowRetryMs = SLOW_RETRY_MS,
 }: {
   audio: LearnAudioRepo
   host: VoiceHost
   log: (message: string) => void
   pollMs?: number
   retryMs?: number
+  slowRetryMs?: number
 }) {
   const stopped = new AbortController()
-  const rejected = new Map<string, number>()
+  // Фразы, на которых сервис уже падал: со второго раза ждать его с той же фразой незачем
+  const crashed = new Set<string>()
+  // Контейнер пишет по одной фразе. Без этой очереди проба простояла бы за чужой записью, и её
+  // ожидание попало бы в замер
+  let turn: Promise<unknown> = Promise.resolve()
   let checking: Promise<void> | undefined
   let trial: { ms: number; at: Date } | undefined
   let downSince: Date | undefined
@@ -59,6 +76,14 @@ export function startLearnVoice({
   const speak = (phrase: Parameters<VoiceHost['speak']>[0]) =>
     host.speak(phrase, AbortSignal.any([stopped.signal, AbortSignal.timeout(SPEAK_TIMEOUT_MS)]))
 
+  function inTurn<T>(job: () => Promise<T>) {
+    const result = turn.then(job)
+    turn = result.catch(() => {})
+    return result
+  }
+
+  const slow = () => trial !== undefined && trial.ms > SLOW_TRIAL_MS
+
   async function inspect() {
     const { cpus, memoryBytes, freeDiskBytes } = await host.facts()
     const problems: VoiceProblem[] = []
@@ -66,7 +91,7 @@ export function startLearnVoice({
     // После установки место уже занято образом: проверять его поздно
     if (!host.installed && freeDiskBytes !== undefined && freeDiskBytes < MIN_FREE_DISK)
       problems.push('disk')
-    if (host.installed && trial && trial.ms > SLOW_TRIAL_MS) problems.push('slow')
+    if (host.installed && slow()) problems.push('slow')
     return {
       cpus,
       memoryGb: Math.round(memoryBytes / GIB),
@@ -101,7 +126,7 @@ export function startLearnVoice({
     if ((await inspect()).problems.some((problem) => problem !== 'slow')) return
     try {
       // Первая фраза загружает модель, замер — по второй
-      await speak({ ...TRIAL, text: 'Hello.' })
+      await speak(HELLO)
       const started = performance.now()
       const bytes = await speak(TRIAL)
       if (!inspectLearnAudio(bytes)) throw new Error('Пробная запись не читается')
@@ -117,7 +142,7 @@ export function startLearnVoice({
 
   function check() {
     if (!host.installed || stopped.signal.aborted) return
-    checking ??= runCheck()
+    checking ??= inTurn(runCheck)
       .catch(() => log('Проверка озвучки на сервере не завершилась'))
       .finally(() => {
         checking = undefined
@@ -126,31 +151,58 @@ export function startLearnVoice({
       })
   }
 
-  async function record(siteId: string) {
-    for (const [key, until] of rejected) if (until <= Date.now()) rejected.delete(key)
-    const [item] = (await audio.queue(siteId, 'server', 1, rejected)).items
-    if (!item) return false
+  /** Запись или причина, почему её не получить. Сбой самого сервиса — исключение */
+  async function voicePhrase(
+    siteId: string,
+    item: QueueItem,
+  ): Promise<{ bytes: Uint8Array; info: AudioInfo } | { reason: LearnAudioFailureReason }> {
     try {
       const bytes = await speak(item)
+      crashed.delete(item.key)
       const info = inspectLearnAudio(bytes)
-      if (!info || !learnAudioDurationFits(item.text, info.durationMs))
-        throw new PhraseRejected('Запись не подходит фразе')
-      await audio.save(siteId, 'server', item, bytes, info)
+      return info && learnAudioDurationFits(item.text, info.durationMs)
+        ? { bytes, info }
+        : { reason: learnAudioFailureReason(info) }
     } catch (error) {
-      if (!(error instanceof PhraseRejected)) throw error
-      rejected.set(item.key, Date.now() + REJECTED_MS)
-      log(`Сервер не смог озвучить фразу ${item.key}`)
+      if (stopped.signal.aborted) throw error
+      if (error instanceof PhraseRejected) return { reason: error.reason }
+      // На фразе могла кончиться память или срок. Проба прошла — сервис жив, и виновата фраза
+      const repeated = crashed.has(item.key)
+      crashed.add(item.key)
+      try {
+        await speak(HELLO)
+      } catch (down) {
+        // Сервис лежит: фраза подождёт вместе с ним. Но если он падает на ней второй раз, то без
+        // неё очередь пойдёт дальше
+        if (repeated && !stopped.signal.aborted) postpone(siteId, item.key, 'failed')
+        throw down
+      }
+      return { reason: 'failed' }
     }
+  }
+
+  function postpone(siteId: string, key: string, reason: LearnAudioFailureReason) {
+    crashed.delete(key)
+    audio.fail(siteId, 'server', key, reason)
+    log(`Сервер не смог озвучить фразу ${key}`)
+  }
+
+  async function record(siteId: string) {
+    // Проверка могла вклиниться между фразами и закончиться отказом
+    if (stopped.signal.aborted || !trial || downSince || (await inspect()).problems.length)
+      return false
+    const [item] = (await audio.queue(siteId, 'server', 1)).items
+    if (!item) return false
+    const result = await voicePhrase(siteId, item)
+    if ('reason' in result) postpone(siteId, item.key, result.reason)
+    else await audio.save(siteId, 'server', item, result.bytes, result.info)
     return true
   }
 
   async function pass() {
-    // Проверка и очередь по одной: контейнер всё равно записывает фразы последовательно
-    await checking
-    if (stopped.signal.aborted || !trial || downSince || (await inspect()).problems.length) return
     for (const siteId of await audio.serverSites()) {
       try {
-        while (!stopped.signal.aborted && (await record(siteId))) again = false
+        while (await inTurn(() => record(siteId))) again = false
       } finally {
         audio.release(siteId, 'server')
       }
@@ -160,7 +212,11 @@ export function startLearnVoice({
   function schedule(ms: number) {
     clearTimeout(timer)
     if (stopped.signal.aborted) return
-    timer = setTimeout(() => (downSince ? check() : wake()), ms)
+    timer = setTimeout(() => {
+      const recheck = slow() && trial && Date.now() - trial.at.getTime() >= slowRetryMs
+      if (downSince || recheck) check()
+      else wake()
+    }, ms)
     timer.unref?.()
   }
 

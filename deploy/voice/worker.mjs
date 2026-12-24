@@ -1,6 +1,6 @@
 // Дочерний процесс server.mjs: держит модель и записывает фразы. Движок — тот же, что у
 // коннектора на компьютере, поэтому голос на сервере и на ПК одинаковый
-import { kokoroEngine, VOICES } from './averra-voice.mjs'
+import { kokoroEngine, PhraseTooLong, VOICES } from './averra-voice.mjs'
 
 const engine = kokoroEngine({
   runtime: process.env.VOICE_RUNTIME,
@@ -22,7 +22,7 @@ process.on('message', async (phrase) => {
   try {
     if (!VOICES.has(phrase.voice)) throw new Error()
     process.send({ audio: await ready.generate(phrase, 'ogg') })
-  } catch {
-    process.send({ rejected: true })
+  } catch (error) {
+    process.send({ rejected: true, long: error instanceof PhraseTooLong })
   }
 })

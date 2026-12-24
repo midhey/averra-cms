@@ -1,5 +1,6 @@
 import {
   type LearnAudioEngine,
+  type LearnAudioFailureReason,
   type LearnAudioMap,
   type LearnAudioPhrase,
   type LearnAudioSettings,
@@ -37,17 +38,24 @@ type Catalog = {
 
 /** Кто записывает: сервер установки или компьютер (id его токена) */
 export type LearnAudioWorker = 'server' | (string & {})
+type PhraseFailures = Map<LearnAudioWorker, { reason: LearnAudioFailureReason; until: number }>
 export const usesServer = (engine: LearnAudioEngine) => engine !== 'computer'
 
 // Пачка компьютера — 25 фраз, на слабом процессоре это минуты. Каждая загрузка продлевает бронь
 const CLAIM_MS = 5 * 60_000
 // По записям за это время видно, кто работает сейчас и с какой скоростью
 const RECENT_MS = 2 * 60_000
+// Сбой мог быть случайным (не хватило памяти): через час фраза пробуется снова
+const RETRY_FAILED_MS = 60 * 60_000
+const FAILED_SHOWN = 5
+const FAILED_TEXT = 160
 
 export function learnAudioRepo(db: Db, storage: MediaStorage) {
   // Процесс API один, поэтому брони живут в памяти. После перезапуска фразу могут записать двое,
   // но сохранится одна запись: ключ уникален
   const claims = new Map<string, Map<string, { by: LearnAudioWorker; until: number }>>()
+  // Кто какую фразу не смог записать. Отложена она только для него: другой исполнитель может смочь
+  const failures = new Map<string, Map<string, PhraseFailures>>()
   const recent = new Map<string, { by: LearnAudioWorker; at: number }[]>()
   const waiters = new Set<() => void>()
   const catalogs = new Map<string, { version: string; value: Promise<Catalog> }>()
@@ -186,6 +194,36 @@ export function learnAudioRepo(db: Db, storage: MediaStorage) {
     return site
   }
 
+  /** Фразы без записи, на которых споткнулся хотя бы один из выбранных исполнителей, — для владельца */
+  function failedPhrases(
+    siteId: string,
+    engine: LearnAudioEngine,
+    phrases: Catalog['phrases'],
+    ready: Set<string>,
+  ) {
+    const site = failures.get(siteId)
+    const failed: { key: string; text: string; reason: LearnAudioFailureReason }[] = []
+    for (const [key, workers] of site ?? []) {
+      const phrase = phrases.get(key)
+      // Записал другой, поменяли текст или голос
+      if (!phrase || ready.has(key)) {
+        site?.delete(key)
+        continue
+      }
+      const reasons = [...workers].flatMap(([by, { reason }]) =>
+        (by === 'server' ? usesServer(engine) : engine !== 'server') ? [reason] : [],
+      )
+      if (!reasons.length) continue
+      const { text } = phrase
+      failed.push({
+        key,
+        text: text.length > FAILED_TEXT ? `${text.slice(0, FAILED_TEXT).trimEnd()}…` : text,
+        reason: reasons.includes('long') ? 'long' : 'failed',
+      })
+    }
+    return failed
+  }
+
   function recentOf(siteId: string) {
     const fresh = (recent.get(siteId) ?? []).filter(({ at }) => at > Date.now() - RECENT_MS)
     recent.set(siteId, fresh)
@@ -284,7 +322,7 @@ export function learnAudioRepo(db: Db, storage: MediaStorage) {
       }
     },
 
-    async status(siteId: string, includeSample: boolean) {
+    async status(siteId: string, forAdmin: boolean) {
       const found = await settingsFor(siteId)
       if (!found) return undefined
       const { settings, engine } = found
@@ -305,7 +343,7 @@ export function learnAudioRepo(db: Db, storage: MediaStorage) {
         ready: [...keys].filter((key) => ready.has(key)).length,
       }))
       let previousSample: { key: string; voice: string; speed: number } | undefined
-      if (includeSample && !sampleKey) {
+      if (forAdmin && !sampleKey) {
         const [recording] = await db
           .select({ key: learnAudio.key, voice: learnAudio.voice, speed: learnAudio.speed })
           .from(learnAudio)
@@ -314,6 +352,7 @@ export function learnAudioRepo(db: Db, storage: MediaStorage) {
           .limit(1)
         previousSample = recording
       }
+      const failed = settings.enabled ? failedPhrases(siteId, engine, phrases, ready) : []
       const saves = recentOf(siteId)
       const first = saves[0]
       const workers = new Set([
@@ -326,16 +365,19 @@ export function learnAudioRepo(db: Db, storage: MediaStorage) {
         queued: settings.enabled ? missing : 0,
         total: phrases.size,
         ready: phrases.size - missing,
+        failed: { total: failed.length, phrases: forAdmin ? failed.slice(0, FAILED_SHOWN) : [] },
         // id компьютеров экран сопоставит со своим списком: токену API их имена не нужны
         workers: missing && settings.enabled ? [...workers] : [],
         // Скорость по двум-трём записям скачет: пока их мало, срок не обещаем
         ...(first &&
-          missing > 0 &&
+          missing > failed.length &&
           saves.length >= 3 && {
-            secondsLeft: Math.ceil(((Date.now() - first.at) / saves.length / 1000) * missing),
+            secondsLeft: Math.ceil(
+              ((Date.now() - first.at) / saves.length / 1000) * (missing - failed.length),
+            ),
           }),
         courses: coverage,
-        ...(includeSample && sampleKey && { sampleKey }),
+        ...(forAdmin && sampleKey && { sampleKey }),
         ...(previousSample && {
           sampleKey: previousSample.key,
           samplePrevious:
@@ -346,14 +388,9 @@ export function learnAudioRepo(db: Db, storage: MediaStorage) {
 
     /**
      * Фразы для одного исполнителя. Выданная пачка бронируется за ним, чужие брони не видны ни в
-     * списке, ни в счётчике. skip — фразы, которые сервер не смог записать
+     * списке, ни в счётчике, как и фразы, которые он недавно не смог записать
      */
-    async queue(
-      siteId: string,
-      by: LearnAudioWorker,
-      limit: number,
-      skip?: { has: (key: string) => boolean },
-    ) {
+    async queue(siteId: string, by: LearnAudioWorker, limit: number) {
       const found = await settingsFor(siteId)
       const allowed =
         by === 'server' ? found && usesServer(found.engine) : found?.engine !== 'server'
@@ -365,10 +402,12 @@ export function learnAudioRepo(db: Db, storage: MediaStorage) {
       ])
       const items: QueueItem[] = []
       const taken = claimsOf(siteId)
+      const failed = failures.get(siteId)
       let queued = 0
       for (const item of phrases.values()) {
         const claim = taken.get(item.key)
-        if (ready.has(item.key) || (claim && claim.by !== by) || skip?.has(item.key)) continue
+        const retryAt = failed?.get(item.key)?.get(by)?.until ?? 0
+        if (ready.has(item.key) || (claim && claim.by !== by) || retryAt > Date.now()) continue
         queued++
         if (items.length < limit) items.push(item)
       }
@@ -376,6 +415,20 @@ export function learnAudioRepo(db: Db, storage: MediaStorage) {
       if (by === 'server' || limit > 1)
         for (const { key } of items) taken.set(key, { by, until: Date.now() + CLAIM_MS })
       return { items, queued }
+    },
+
+    /** Исполнитель не смог записать фразу: остальные идут дальше, а её он получит позже */
+    fail(siteId: string, by: LearnAudioWorker, key: string, reason: LearnAudioFailureReason) {
+      const site = failures.get(siteId) ?? new Map<string, PhraseFailures>()
+      const workers: PhraseFailures = site.get(key) ?? new Map()
+      // Длинная запись короче не станет: до правки текста (это уже другой ключ) повторять незачем
+      workers.set(by, {
+        reason,
+        until: reason === 'long' ? Number.POSITIVE_INFINITY : Date.now() + RETRY_FAILED_MS,
+      })
+      failures.set(siteId, site.set(key, workers))
+      const taken = claimsOf(siteId)
+      if (taken.get(key)?.by === by) taken.delete(key)
     },
 
     /** Снять брони исполнителя: он остановился, и фразы может взять другой */

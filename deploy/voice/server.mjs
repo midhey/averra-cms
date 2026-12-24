@@ -90,9 +90,10 @@ export function createVoiceServer({
     } catch {
       return reply(400, 'Нужны text, voice и speed')
     }
-    const { audio, rejected } = await speak(phrase, () => response.destroyed)
+    const { audio, rejected, long } = await speak(phrase, () => response.destroyed)
     if (response.destroyed) return
     if (audio) return reply(200, audio, 'audio/ogg')
+    if (long) return reply(413, 'Запись вышла слишком длинной')
     if (rejected) return reply(422, 'Фразу не удалось записать')
     reply(503, 'Модель озвучки не запустилась')
   })

@@ -1,6 +1,6 @@
 import { LearnCourse } from '@averra/schema'
 import { eq } from 'drizzle-orm'
-import { afterAll, afterEach, beforeAll, expect, it, vi } from 'vitest'
+import { afterAll, afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest'
 import { learnAudio, learnLessons } from '../../db/schema'
 import { createTestApi, type TestApi } from '../../testing'
 import { learnAudioRepo } from './audio-repo'
@@ -31,7 +31,6 @@ const running: { stop: () => Promise<void> }[] = []
 
 beforeAll(async () => {
   api = await createTestApi({ learnEnabled: true })
-  audio = learnAudioRepo(api.db, api.storage)
   await importLearnCourses(api.db, api.demoSiteId, [
     LearnCourse.parse({
       slug: 'english',
@@ -50,15 +49,20 @@ beforeAll(async () => {
   lessonId = lesson.id
 })
 afterAll(async () => api?.close())
+// Брони и неудачные фразы живут в памяти: каждому тесту — своя, как после перезапуска API
+beforeEach(() => {
+  audio = learnAudioRepo(api.db, api.storage)
+})
 afterEach(async () => {
   await Promise.all(running.splice(0).map((voice) => voice.stop()))
-  audio.release(api.demoSiteId, 'server')
-  audio.release(api.demoSiteId, 'pc')
   await api.db.delete(learnAudio)
 })
 
 const facts = { cpus: 2, memoryBytes: 3.8 * GIB, freeDiskBytes: 18.4 * GIB }
-function start(over: Partial<VoiceHost> = {}) {
+function start(
+  over: Partial<VoiceHost> = {},
+  timing: { pollMs?: number; slowRetryMs?: number } = {},
+) {
   const speak = vi.fn<VoiceHost['speak']>(async () => mp3())
   const logs: string[] = []
   const voice = startLearnVoice({
@@ -67,6 +71,7 @@ function start(over: Partial<VoiceHost> = {}) {
     log: (line) => logs.push(line),
     pollMs: 60_000,
     retryMs: 20,
+    ...timing,
   })
   running.push(voice)
   return { voice, speak, logs }
@@ -135,9 +140,114 @@ it('отклонённая фраза не держит остальные, сб
   await save('both')
   expect((await audio.queue(api.demoSiteId, 'pc', 25)).queued).toBeGreaterThan(0)
   audio.release(api.demoSiteId, 'pc')
+  // Сервис не ответил и на пробу: виноват он, а не фраза, и она остаётся в очереди
+  await vi.waitFor(() => expect(speak.mock.lastCall?.[0].text).toBe('Hello.'))
   broken = false
   await vi.waitFor(async () => expect(await ready()).toBe(2))
   expect((await voice.state()).state).toBe('ready')
+})
+
+it('фраза, на которой падает модель, откладывается, остальные записываются', async () => {
+  await save('computer')
+  const { voice, speak, logs } = start()
+  await vi.waitFor(async () => expect((await voice.state()).state).toBe('ready'))
+  speak.mockImplementation(async ({ text }) => {
+    if (text === texts[0]) throw new Error('Контейнер озвучки ответил 503')
+    return mp3()
+  })
+  await save('server')
+  voice.wake()
+  await vi.waitFor(async () => expect(await ready()).toBe(2))
+  expect((await voice.state()).state).toBe('ready')
+  expect(speak.mock.calls.filter(([{ text }]) => text === texts[0])).toHaveLength(1)
+  // Владелец видит, какая фраза не записалась, а токен MCP — только сводку
+  expect(await audio.status(api.demoSiteId, true)).toMatchObject({
+    queued: 1,
+    failed: { total: 1, phrases: [{ text: texts[0], reason: 'failed' }] },
+  })
+  expect((await audio.status(api.demoSiteId, false))?.failed).toEqual({ total: 1, phrases: [] })
+  expect(logs.join('\n')).not.toContain(texts[0])
+
+  // Отложена она только для сервера: компьютер её получит, а после записи она уходит из списка
+  await save('both')
+  const { items } = await audio.queue(api.demoSiteId, 'pc', 25)
+  expect(items.map(({ text }) => text)).toEqual([texts[0]])
+  await save('computer')
+  expect((await audio.status(api.demoSiteId, true))?.failed.total).toBe(0)
+})
+
+it('фраза роняет весь контейнер — со второго раза очередь идёт дальше без неё', async () => {
+  await save('computer')
+  const { voice, speak } = start()
+  await vi.waitFor(async () => expect((await voice.state()).state).toBe('ready'))
+  let restarting = 0
+  speak.mockImplementation(async ({ text }) => {
+    if (text === texts[0]) restarting = 2
+    if (restarting-- > 0) throw new Error('connect ECONNREFUSED')
+    return mp3()
+  })
+  await save('server')
+  voice.wake()
+  await vi.waitFor(async () => expect(await ready()).toBe(2))
+  expect(speak.mock.calls.filter(([{ text }]) => text === texts[0])).toHaveLength(2)
+})
+
+it('повторная проверка ждёт конца текущей записи и не мерит её время', async () => {
+  await save('computer')
+  const { voice, speak } = start()
+  await vi.waitFor(async () => expect((await voice.state()).state).toBe('ready'))
+  let finish = () => {}
+  const long = new Promise<void>((resolve) => {
+    finish = resolve
+  })
+  speak.mockClear()
+  speak.mockImplementation(async ({ text }) => {
+    if (text === texts[0]) await long
+    return mp3()
+  })
+  await save('server')
+  voice.wake()
+  await vi.waitFor(() => expect(speak).toHaveBeenCalledTimes(1))
+  voice.check()
+  await new Promise((resolve) => setTimeout(resolve, 50))
+  expect(speak).toHaveBeenCalledTimes(1)
+  finish()
+  await vi.waitFor(async () => expect(await ready()).toBe(3))
+  expect(speak.mock.calls.map(([{ text }]) => text)).toEqual([
+    texts[0],
+    'Hello.',
+    'Where did you go last weekend?',
+    texts[1],
+    texts[2],
+  ])
+})
+
+it('вывод «медленный процессор» перепроверяется сам', async () => {
+  await save('server')
+  let shift = 0
+  let busy = true
+  const now = performance.now.bind(performance)
+  const clock = vi.spyOn(performance, 'now').mockImplementation(() => now() + shift)
+  try {
+    const { voice } = start(
+      {
+        speak: async ({ text }) => {
+          if (busy && text.startsWith('Where did')) shift += 25_000
+          return mp3()
+        },
+      },
+      { pollMs: 20, slowRetryMs: 200 },
+    )
+    await vi.waitFor(async () =>
+      expect(await voice.state()).toMatchObject({ state: 'unfit', problems: ['slow'] }),
+    )
+    expect(await ready()).toBe(0)
+    busy = false
+    await vi.waitFor(async () => expect(await ready()).toBe(3), 5000)
+    expect((await voice.state()).state).toBe('ready')
+  } finally {
+    clock.mockRestore()
+  }
 })
 
 it('сервер и компьютер не получают одну фразу, а место генерации решает, кому работать', async () => {
