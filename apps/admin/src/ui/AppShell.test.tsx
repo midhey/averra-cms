@@ -7,6 +7,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   AppShell,
   brandMarkPath,
+  NavGroup,
+  NavGroups,
   NavLinkContent,
   NavList,
   navLinkClassName,
@@ -14,6 +16,7 @@ import {
   SidebarUser,
 } from './AppShell'
 import { initialsOf } from './Avatar'
+import { navGroupsStorageKey } from './nav-groups'
 
 /**
  * Ширина окна для matchMedia: тесты начинают с телефона, где есть кнопка меню, и могут
@@ -159,6 +162,84 @@ describe('AppShell', () => {
     await user.keyboard('{Enter}')
     expect(document.activeElement?.id).toBe('content')
     expect(document.activeElement?.contains(screen.getByRole('main'))).toBe(true)
+  })
+})
+
+function Groups({ current }: { current?: string }) {
+  return (
+    <NavGroups label="Разделы сайта">
+      <NavGroup
+        title="Контент"
+        current={current === 'leads' || current === 'pages' ? current : undefined}
+        badge={{ value: 3, label: 'новых: 3' }}
+      >
+        <li>
+          <a href="#leads">Заявки</a>
+        </li>
+      </NavGroup>
+      <NavGroup title="Установка" attention>
+        <li>
+          <a href="#mail">Почта</a>
+        </li>
+      </NavGroup>
+    </NavGroups>
+  )
+}
+
+describe('сворачиваемые группы', () => {
+  beforeEach(() => localStorage.clear())
+  const toggle = (name: RegExp) => screen.getByRole('button', { name })
+
+  it('сначала всё раскрыто; группы сворачиваются независимо, выбор переживает перезагрузку', async () => {
+    const user = userEvent.setup()
+    const first = render(<Groups />)
+    expect(toggle(/^Контент$/).getAttribute('aria-expanded')).toBe('true')
+    await user.click(toggle(/^Контент/))
+    expect(screen.queryByRole('link', { name: 'Заявки' })).toBeNull()
+    expect(screen.getByRole('link', { name: 'Почта' })).toBeTruthy()
+    first.unmount()
+    render(<Groups current="leads" />)
+    expect(toggle(/^Контент/).getAttribute('aria-expanded')).toBe('false')
+    await user.click(toggle(/^Контент/))
+    expect(screen.getByRole('list', { name: 'Контент' })).toBeTruthy()
+  })
+
+  it('свёрнутая группа говорит о новых заявках, о внимании и о текущем разделе', async () => {
+    const user = userEvent.setup()
+    render(<Groups current="leads" />)
+    expect(toggle(/^Контент/).getAttribute('aria-current')).toBeNull()
+    await user.click(toggle(/^Контент/))
+    await user.click(toggle(/^Установка/))
+    expect(toggle(/^Контент\s*,\s*новых: 3$/u).getAttribute('aria-current')).toBe('true')
+    expect(toggle(/^Установка\s*,\s*требует внимания$/u).getAttribute('aria-current')).toBeNull()
+  })
+
+  it('переход в другой раздел раскрывает его группу', async () => {
+    const user = userEvent.setup()
+    const view = render(<Groups />)
+    await user.click(toggle(/^Контент/))
+    view.rerender(<Groups current="leads" />)
+    expect(toggle(/^Контент/).getAttribute('aria-expanded')).toBe('true')
+    await user.click(toggle(/^Контент/))
+    view.rerender(<Groups current="leads" />)
+    expect(toggle(/^Контент/).getAttribute('aria-expanded')).toBe('false')
+    view.rerender(<Groups current="pages" />)
+    expect(toggle(/^Контент/).getAttribute('aria-expanded')).toBe('true')
+  })
+
+  it('испорченное или закрытое хранилище не мешает сворачивать', async () => {
+    localStorage.setItem(navGroupsStorageKey, '{не json')
+    const user = userEvent.setup()
+    render(<Groups />)
+    const blocked = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new Error('blocked')
+    })
+    await user.click(toggle(/^Контент/))
+    expect(toggle(/^Контент/).getAttribute('aria-expanded')).toBe('false')
+    blocked.mockRestore()
+    // Следующая запись снова идёт в хранилище — модуль не помнит временный выбор между тестами
+    await user.click(toggle(/^Контент/))
+    expect(localStorage.getItem(navGroupsStorageKey)).toBe('[]')
   })
 })
 

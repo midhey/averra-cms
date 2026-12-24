@@ -139,6 +139,22 @@ export function siteSectionGroups(
   return groups
 }
 
+/**
+ * Какой из разделов открыт по этому адресу — так же, как роутер отмечает ссылку: exact — только
+ * сам адрес, иначе и всё внутри него («/courses/1» — «Курсы»)
+ */
+export function sectionAt<Id extends string>(
+  pathname: string,
+  sections: readonly { id: Id }[],
+  links: Record<NoInfer<Id>, { to: string; exact: boolean }>,
+): Id | undefined {
+  const path = pathname.replace(/\/+$/, '') || '/'
+  return sections.find(({ id }) => {
+    const { to, exact } = links[id]
+    return path === to || (!exact && path.startsWith(`${to}/`))
+  })?.id
+}
+
 export type DevSectionId = 'blocks' | 'script' | 'tokens'
 
 /**

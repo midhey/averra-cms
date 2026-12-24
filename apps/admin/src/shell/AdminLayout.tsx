@@ -9,6 +9,7 @@ import {
   NavGroups,
   NavLinkContent,
   NavList,
+  NavStack,
   navLinkClassName,
   SidebarSection,
   SidebarUser,
@@ -22,6 +23,7 @@ import {
   devSections,
   roleName,
   type SiteSectionId,
+  sectionAt,
   seesInstallation,
   siteSectionGroups,
 } from './sidebar-model'
@@ -60,10 +62,15 @@ const siteLinks = {
 } as const satisfies Record<SiteSectionId, { to: string; exact: boolean }>
 
 const devLinks = {
-  blocks: '/blocks',
-  script: '/script',
-  tokens: '/tokens',
-} as const satisfies Record<DevSectionId, string>
+  blocks: { to: '/blocks', exact: false },
+  script: { to: '/script', exact: false },
+  tokens: { to: '/tokens', exact: false },
+} as const satisfies Record<DevSectionId, { to: string; exact: boolean }>
+
+const installationLinks = {
+  mail: { to: '/mail', exact: false },
+  status: { to: '/status', exact: false },
+} as const
 
 /**
  * Одна установка — один сайт: сверху его название и домен, под ними разделы сайта, ниже —
@@ -98,6 +105,7 @@ function AdminSidebar() {
     retryOnMount: false,
   })
   useRoleRefreshOnNavigation(installation?.id)
+  const pathname = useRouterState({ select: (state) => state.location.pathname })
   if (!me) return null
   const current = installation && site.data
   const dev = devSections(current || undefined, me.role)
@@ -105,50 +113,53 @@ function AdminSidebar() {
   return (
     <>
       {installation && <SiteHeader name={installation.name} url={installation.url} />}
-      {current && (
-        <NavGroups label="Разделы сайта">
-          {siteSectionGroups(current).map((group) => (
-            <NavGroup key={group.title} title={group.title}>
-              {group.sections.map((section) => (
+      <NavStack>
+        {current && (
+          <NavGroups label="Разделы сайта">
+            {siteSectionGroups(current).map((group) => (
+              <NavGroup
+                key={group.title}
+                title={group.title}
+                current={sectionAt(pathname, group.sections, siteLinks)}
+                badge={leadsBadge(group.sections.find(({ id }) => id === 'leads')?.badge)}
+              >
+                {group.sections.map((section) => (
+                  <li key={section.id}>
+                    <Link
+                      to={siteLinks[section.id].to}
+                      activeOptions={{ exact: siteLinks[section.id].exact }}
+                      className={navLinkClassName}
+                    >
+                      <NavLinkContent
+                        icon={section.icon}
+                        label={section.label}
+                        badge={leadsBadge(section.badge)}
+                      />
+                    </Link>
+                  </li>
+                ))}
+              </NavGroup>
+            ))}
+          </NavGroups>
+        )}
+
+        {dev.length > 0 && (
+          <NavGroups label="Разработка">
+            <NavGroup title="Разработка" current={sectionAt(pathname, dev, devLinks)}>
+              {dev.map((section) => (
                 <li key={section.id}>
-                  <Link
-                    to={siteLinks[section.id].to}
-                    activeOptions={{ exact: siteLinks[section.id].exact }}
-                    className={navLinkClassName}
-                  >
-                    <NavLinkContent
-                      icon={section.icon}
-                      label={section.label}
-                      badge={
-                        section.badge === undefined
-                          ? undefined
-                          : { value: section.badge, label: `новых: ${section.badge}` }
-                      }
-                    />
+                  <Link to={devLinks[section.id].to} className={navLinkClassName}>
+                    <NavLinkContent icon={section.icon} label={section.label} />
                   </Link>
                 </li>
               ))}
             </NavGroup>
-          ))}
-        </NavGroups>
-      )}
+          </NavGroups>
+        )}
+      </NavStack>
 
-      {dev.length > 0 && (
-        <SidebarSection title="Разработка">
-          <NavList label="Разработка">
-            {dev.map((section) => (
-              <li key={section.id}>
-                <Link to={devLinks[section.id]} className={navLinkClassName}>
-                  <NavLinkContent icon={section.icon} label={section.label} />
-                </Link>
-              </li>
-            ))}
-          </NavList>
-        </SidebarSection>
-      )}
-
-      <SidebarSection title={seesInstallation(me.role) ? 'Установка' : undefined} bottom>
-        {seesInstallation(me.role) && <InstallationLinks />}
+      <SidebarSection bottom>
+        {seesInstallation(me.role) && <InstallationLinks pathname={pathname} />}
         <NavList label="Вы">
           <li>
             <Link to="/profile" className={navLinkClassName}>
@@ -165,41 +176,50 @@ function AdminSidebar() {
   )
 }
 
+const leadsBadge = (value: number | undefined) =>
+  value === undefined ? undefined : { value, label: `новых: ${value}` }
+
 /**
  * Почта и состояние установки: только у владельца, данные почты и состояния — загрузчик макета
  * (allSettled). Доступ для ИИ — в «Разработке»
  */
-function InstallationLinks() {
+function InstallationLinks({ pathname }: { pathname: string }) {
   const mail = useQuery({ ...mailQuery(), retryOnMount: false })
   const status = useQuery({ ...statusQuery(), retryOnMount: false })
   const mailState = mail.data?.status.enabled
   return (
-    <NavList label="Установка">
-      <li>
-        <Link to="/mail" className={navLinkClassName}>
-          <NavLinkContent
-            icon="mail"
-            label="Почта"
-            aside={
-              mailState === undefined ? undefined : (
-                <StatusPill tone={mailState ? 'success' : 'danger'} appearance="dot">
-                  {mailState ? 'работает' : 'выключена'}
-                </StatusPill>
-              )
-            }
-          />
-        </Link>
-      </li>
-      <li>
-        <Link to="/status" className={navLinkClassName}>
-          <NavLinkContent
-            icon="status"
-            label="Состояние"
-            aside={status.data ? <VersionAside status={status.data} /> : undefined}
-          />
-        </Link>
-      </li>
-    </NavList>
+    <NavGroups label="Установка">
+      <NavGroup
+        title="Установка"
+        current={sectionAt(pathname, [{ id: 'mail' }, { id: 'status' }], installationLinks)}
+        attention={mailState === false || (status.data?.problems.length ?? 0) > 0}
+      >
+        <li>
+          <Link to="/mail" className={navLinkClassName}>
+            <NavLinkContent
+              icon="mail"
+              label="Почта"
+              aside={
+                mailState === undefined ? undefined : (
+                  <StatusPill tone={mailState ? 'success' : 'danger'} appearance="dot">
+                    {mailState ? 'работает' : 'выключена'}
+                  </StatusPill>
+                )
+              }
+            />
+          </Link>
+        </li>
+        <li>
+          <Link to="/status" className={navLinkClassName}>
+            <NavLinkContent
+              icon="status"
+              label="Состояние"
+              aside={status.data ? <VersionAside status={status.data} /> : undefined}
+            />
+          </Link>
+        </li>
+      </NavGroup>
+    </NavGroups>
   )
 }
 

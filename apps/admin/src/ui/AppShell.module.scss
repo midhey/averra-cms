@@ -110,19 +110,10 @@
   border-top: ui.rem(1) solid var(--color-border);
 }
 
-.sectionTitle {
-  padding: 0 ui.rem(12) ui.rem(6);
-  font-size: var(--font-size-small);
-  font-weight: var(--font-weight-semibold);
-  color: var(--color-text-muted);
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
-}
-
 .navGroups {
   display: flex;
   flex-direction: column;
-  gap: var(--space-4);
+  gap: var(--space-1);
 }
 
 .navList {
@@ -130,6 +121,11 @@
   flex-direction: column;
   gap: ui.rem(2);
   list-style: none;
+}
+
+// Пункты чуть правее заголовка группы: видно, что к чему относится
+.groupList {
+  padding-inline-start: var(--space-2);
 }
 
 .navLink {
@@ -153,9 +149,9 @@
     background: var(--color-control-hover);
   }
 
-  // Текущий раздел: заливка, жирный шрифт и полоска слева в цвете акцента (3:1 к фону) —
+  // Текущий раздел (или свёрнутая группа, в которой он): заливка, жирный шрифт и полоска слева в цвете акцента (3:1 к фону) —
   // заливка одна отличалась от соседей на 1,15:1
-  &[aria-current="page"] {
+  &:is([aria-current="page"], [aria-current="true"]) {
     position: relative;
     font-weight: var(--font-weight-semibold);
     background: var(--color-control-hover);
@@ -179,6 +175,25 @@
       color: var(--color-text);
     }
   }
+}
+
+// Заголовок группы — кнопка с видом пункта: от пунктов его отличают жирность и стрелка
+.groupToggle {
+  width: 100%;
+  font-weight: var(--font-weight-semibold);
+  text-align: start;
+  cursor: pointer;
+  background: transparent;
+  border: 0;
+}
+
+.groupToggle .groupChevron {
+  color: var(--color-text-muted);
+  transition: transform var(--duration-fast) ease;
+}
+
+.groupToggle[aria-expanded="true"] .groupChevron {
+  transform: rotate(180deg);
 }
 
 .navLabel {

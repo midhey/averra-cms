@@ -71,7 +71,6 @@ import {
   NavGroup,
   NavGroups,
   NavLinkContent,
-  NavList,
   navLinkClassName,
   SidebarSection,
   SidebarUser,
@@ -316,21 +315,38 @@ export function UiShowcase() {
     { key: 'r3', from: '/uslugi', to: '/' },
   ])
 
+  const [section, setSection] = useState<string | undefined>(sections[0]?.id)
+
   const sidebar = (
     <>
       {/* Заголовок панели — тот же, что в оболочке админки: сайт у установки один */}
       <SiteHeader name="Ремонт у Ивана" url="https://remont-ivana.ru" />
-      {/* Группы под подписями — как разделы сайта в оболочке админки */}
+      {/* Сворачиваемые группы — как в оболочке админки: у свёрнутой видны счётчик, отметка
+          «внимание» и то, что текущий раздел внутри неё */}
       <NavGroups label="Разделы витрины">
         {showcaseGroups.map((group) => (
-          <NavGroup key={group.title} title={group.title}>
-            {sections.slice(group.from, group.to).map((section) => (
-              <li key={section.id}>
-                <a className={navLinkClassName} href={`#${section.id}`}>
+          <NavGroup
+            key={group.title}
+            title={group.title}
+            current={sections.slice(group.from, group.to).find(({ id }) => id === section)?.id}
+            badge={
+              sections.slice(group.from, group.to).some(({ id }) => id === 'tabs')
+                ? { value: 3, label: 'новых: 3' }
+                : undefined
+            }
+          >
+            {sections.slice(group.from, group.to).map(({ id, icon, label }) => (
+              <li key={id}>
+                <a
+                  className={navLinkClassName}
+                  href={`#${id}`}
+                  aria-current={id === section ? 'page' : undefined}
+                  onClick={() => setSection(id)}
+                >
                   <NavLinkContent
-                    icon={section.icon}
-                    label={section.label}
-                    badge={section.id === 'tabs' ? { value: 3, label: 'новых: 3' } : undefined}
+                    icon={icon}
+                    label={label}
+                    badge={id === 'tabs' ? { value: 3, label: 'новых: 3' } : undefined}
                   />
                 </a>
               </li>
@@ -338,29 +354,31 @@ export function UiShowcase() {
           </NavGroup>
         ))}
       </NavGroups>
-      <SidebarSection title="Установка" bottom>
-        <NavList label="Установка">
-          <li>
-            <a className={navLinkClassName} href="#statuses">
-              <NavLinkContent
-                label="Почта"
-                aside={
-                  <StatusPill tone="success" appearance="dot">
-                    работает
-                  </StatusPill>
-                }
-              />
-            </a>
-          </li>
-          <li>
-            <a className={navLinkClassName} href="#statuses">
-              <NavLinkContent
-                label="Состояние"
-                aside={<span className={styles.mono}>v0.9.0</span>}
-              />
-            </a>
-          </li>
-        </NavList>
+      <SidebarSection bottom>
+        <NavGroups label="Установка">
+          <NavGroup title="Установка" attention>
+            <li>
+              <a className={navLinkClassName} href="#statuses">
+                <NavLinkContent
+                  label="Почта"
+                  aside={
+                    <StatusPill tone="success" appearance="dot">
+                      работает
+                    </StatusPill>
+                  }
+                />
+              </a>
+            </li>
+            <li>
+              <a className={navLinkClassName} href="#statuses">
+                <NavLinkContent
+                  label="Состояние"
+                  aside={<span className={styles.mono}>v0.9.0</span>}
+                />
+              </a>
+            </li>
+          </NavGroup>
+        </NavGroups>
         <SidebarUser name="Алексей Семёнов" roleName="Владелец" />
       </SidebarSection>
     </>
