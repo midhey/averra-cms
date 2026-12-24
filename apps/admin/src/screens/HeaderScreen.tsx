@@ -73,7 +73,12 @@ import {
   overlayHint,
   withTarget,
 } from '../header/header-format'
-import { adoptHeaderLook, isLookConflict, LOOK_CHANGED_NOTICE } from '../header/look-conflict'
+import {
+  adoptHeaderLook,
+  isLookConflict,
+  LOOK_CHANGED_NOTICE,
+  onlyHeaderLookChanged,
+} from '../header/look-conflict'
 import { siteChrome } from '../header/site-chrome'
 import { ImageField } from '../media/ImageField'
 import { MediaPickField } from '../media/MediaPickField'
@@ -237,16 +242,16 @@ function HeaderEditor(props: EditorProps) {
     },
   })
   // Черновик сменился на сервере (сохранили в другой вкладке): форма без правок берёт новый,
-  // правки человека не трогаем — как на экране «Тема». Вместе с черновиком форма берёт и его
-  // версию: её сверяют сохранение и публикация
-  const version = useRef(props.version)
+  // правки человека не трогаем — как на экране «Тема». seen — черновик, на котором стоят правки
+  // формы, и его версия: её сверяют сохранение и публикация
+  const seen = useRef({ version: props.version, draft })
   const [base, setBase] = useState(draft)
   if (!sameHeader(base, draft)) {
     setBase(draft)
     const current = Header.safeParse(form)
     if (current.success && sameHeader(current.data, base)) {
       setForm(draft)
-      version.current = props.version
+      seen.current = { version: props.version, draft }
     }
   }
   const parsed = Header.safeParse(form)
@@ -341,7 +346,7 @@ function HeaderEditor(props: EditorProps) {
     async saveRequest(body) {
       const res = await api.sites[':siteId'].header.$put({
         param: { siteId },
-        query: { version: version.current },
+        query: { version: seen.current.version },
         json: body,
       })
       if (res.status !== 200) throw await apiRequestError(res)
@@ -353,7 +358,7 @@ function HeaderEditor(props: EditorProps) {
     async publishRequest() {
       const res = await api.sites[':siteId'].header.publish.$post({
         param: { siteId },
-        query: { version: version.current },
+        query: { version: seen.current.version },
       })
       if (res.status !== 200) throw await apiRequestError(res)
       return res.json()
@@ -363,12 +368,12 @@ function HeaderEditor(props: EditorProps) {
       return {
         body: next.draft,
         adoptVersion: () => {
-          version.current = next.version
+          seen.current = { version: next.version, draft: next.draft }
         },
       }
     },
     onSaved(saved) {
-      version.current = saved.version
+      seen.current = { version: saved.version, draft: saved.draft }
       queryClient.setQueryData(queryKeys.header(siteId), (current) =>
         current ? { ...current, ...saved } : current,
       )
@@ -376,7 +381,7 @@ function HeaderEditor(props: EditorProps) {
       errors.reset()
     },
     async onPublished(published) {
-      version.current = published.version
+      seen.current = { version: published.version, draft: published.draft }
       await queryClient.invalidateQueries({ queryKey: queryKeys.siteRevisions(siteId, 'header') })
       queryClient.setQueryData(queryKeys.header(siteId), (current) =>
         current ? { ...current, ...published } : current,
@@ -392,15 +397,21 @@ function HeaderEditor(props: EditorProps) {
       tone: 'success',
       text: 'Шапка опубликована. Сайт пересобирается — через минуту она будет на всех страницах',
     }),
-    async onFailure(error) {
+    async onFailure(error, action) {
       if (isDraftChanged(error)) return draftChangedNotice(error)
       // Владелец поменял вид, пока экран был открыт: берём новый вид, тексты остаются. Черновик с
-      // новым видом человек видит на экране — правки дальше идут от его версии
-      if (isLookConflict(error)) {
+      // новым видом человек видит на экране — правки дальше идут от его версии. У публикации тот же
+      // код значит другое (новый вид публикует владелец) — там показываем причину из ответа
+      if (action === 'save' && isLookConflict(error)) {
         try {
           const fresh = await queryClient.fetchQuery({ ...headerQuery(siteId), staleTime: 0 })
+          if (!onlyHeaderLookChanged(seen.current.draft, fresh.draft)) {
+            return draftChangedNotice({
+              message: 'Черновик шапки изменили в другом месте, пока он был открыт',
+            })
+          }
           setForm((current) => adoptHeaderLook(current, fresh.draft))
-          version.current = fresh.version
+          seen.current = { version: fresh.version, draft: fresh.draft }
           return { conflict: true, notice: { tone: 'danger', text: LOOK_CHANGED_NOTICE } }
         } catch (reload) {
           return {
@@ -421,7 +432,7 @@ function HeaderEditor(props: EditorProps) {
     try {
       const next = await queryClient.fetchQuery({ ...headerQuery(siteId), staleTime: 0 })
       setForm(next.draft)
-      version.current = next.version
+      seen.current = { version: next.version, draft: next.draft }
       errors.reset()
       actions.clear()
       return true
@@ -1012,7 +1023,7 @@ function HeaderEditor(props: EditorProps) {
           canRestore={!readOnly}
           unsaved={tab === 'footer' ? footer.unsaved : unsaved}
           busy={pending || footer.pending}
-          version={tab === 'footer' ? footer.version : () => version.current}
+          version={tab === 'footer' ? footer.version : () => seen.current.version}
           onRestored={async () => {
             await (tab === 'footer' ? footer.reload() : reload())
           }}

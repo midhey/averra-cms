@@ -29,11 +29,11 @@ export const isDraftChanged = (
   error instanceof ApiRequestError && error.code === DRAFT_CHANGED_CODE
 
 /** Итог под кнопками при таком отказе: что случилось и что сделать */
-export const draftChangedNotice = (error: ApiRequestError): DraftFailure => ({
+export const draftChangedNotice = ({ message }: { message: string }): DraftFailure => ({
   conflict: true,
   notice: {
     tone: 'danger',
-    text: `${error.message}. Загрузите свежую версию — правки на этом экране пропадут, нужное скопируйте заранее`,
+    text: `${message}. Загрузите свежую версию — правки на этом экране пропадут, нужное скопируйте заранее`,
   },
 })
 
