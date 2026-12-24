@@ -4,6 +4,8 @@ import { Avatar } from './Avatar'
 import { IconButton } from './Button'
 import { cx } from './cx'
 import { Icon, type IconName } from './Icon'
+import { setNavGroupOpen, useNavGroupOpen } from './nav-groups'
+import { StatusPill } from './StatusPill'
 
 /**
  * С этой ширины панель стоит сбоку, а верхней полосы с кнопкой меню нет:
@@ -135,20 +137,13 @@ export function ShellBrand({ name = 'Averra' }: { name?: string }) {
 }
 
 type SidebarSectionProps = {
-  /** Мелкая подпись над группой: «Установка» */
-  title?: string
   /** Прижать к низу панели (установка и кто вошёл) */
   bottom?: boolean
   children: ReactNode
 }
 
-export function SidebarSection({ title, bottom, children }: SidebarSectionProps) {
-  return (
-    <div className={cx(styles.section, bottom && styles.sectionBottom)}>
-      {title && <p className={styles.sectionTitle}>{title}</p>}
-      {children}
-    </div>
-  )
+export function SidebarSection({ bottom, children }: SidebarSectionProps) {
+  return <div className={cx(styles.section, bottom && styles.sectionBottom)}>{children}</div>
 }
 
 /** Список ссылок панели под своим ориентиром nav. Пункты — <li> со ссылкой navLinkClassName */
@@ -160,9 +155,14 @@ export function NavList({ label, children }: { label: string; children: ReactNod
   )
 }
 
+/** Несколько NavGroups подряд: для диктора навигации разные, на вид — один ряд групп */
+export function NavStack({ children }: { children: ReactNode }) {
+  return <div className={styles.navGroups}>{children}</div>
+}
+
 /**
- * Один ориентир nav с несколькими группами ссылок под мелкими подписями: разделы сайта делятся на
- * «Контент», «Оформление», «Настройки», а диктору это по-прежнему одна навигация
+ * Один ориентир nav с группами ссылок: разделы сайта делятся на «Контент», «Оформление»,
+ * «Настройки», а диктору это по-прежнему одна навигация
  */
 export function NavGroups({ label, children }: { label: string; children: ReactNode }) {
   return (
@@ -172,15 +172,60 @@ export function NavGroups({ label, children }: { label: string; children: ReactN
   )
 }
 
-/** Группа внутри NavGroups: подпись связана со списком, пункты — <li> со ссылкой navLinkClassName */
-export function NavGroup({ title, children }: { title: string; children: ReactNode }) {
-  const titleId = useId()
+type NavGroupProps = {
+  /** Заголовок; по нему же браузер помнит, свёрнута ли группа */
+  title: string
+  /** Текущий раздел, если он в этой группе: свёрнутая группа тогда отмечена сама */
+  current?: string | undefined
+  /** Что важно видеть и в свёрнутой группе: счётчик новых заявок */
+  badge?: NavBadge | undefined
+  /** В свёрнутой группе что-то требует внимания */
+  attention?: boolean
+  children: ReactNode
+}
+
+/**
+ * Сворачиваемая группа внутри NavGroups: заголовок — кнопка, список связан с ним подписью, пункты —
+ * <li> со ссылкой navLinkClassName. Группы независимы: открыли одну — остальные как были.
+ * Перешли в другой раздел группы — она раскрывается; свернуть её на текущем разделе можно
+ */
+export function NavGroup({ title, current, badge, attention = false, children }: NavGroupProps) {
+  const id = useId()
+  const open = useNavGroupOpen(title)
+  const lastCurrent = useRef(current)
+  useEffect(() => {
+    // Первая отрисовка — не переход: свёрнутое до перезагрузки остаётся свёрнутым
+    if (lastCurrent.current === current) return
+    lastCurrent.current = current
+    if (current !== undefined) setNavGroupOpen(title, true)
+  }, [current, title])
   return (
     <div className={styles.section}>
-      <p id={titleId} className={styles.sectionTitle}>
-        {title}
-      </p>
-      <ul aria-labelledby={titleId} className={styles.navList}>
+      <button
+        type="button"
+        className={cx(styles.navLink, styles.groupToggle)}
+        aria-expanded={open}
+        aria-controls={`${id}-list`}
+        aria-current={!open && current !== undefined ? 'true' : undefined}
+        onClick={() => setNavGroupOpen(title, !open)}
+      >
+        <span id={`${id}-title`} className={styles.navLabel}>
+          {title}
+        </span>
+        {!open && <NavCount badge={badge} />}
+        {!open && attention && (
+          <StatusPill tone="warning" appearance="dot">
+            <span className="visually-hidden">, требует внимания</span>
+          </StatusPill>
+        )}
+        <Icon name="chevron-down" className={styles.groupChevron} />
+      </button>
+      <ul
+        id={`${id}-list`}
+        aria-labelledby={`${id}-title`}
+        className={cx(styles.navList, styles.groupList)}
+        hidden={!open}
+      >
         {children}
       </ul>
     </div>
@@ -190,11 +235,23 @@ export function NavGroup({ title, children }: { title: string; children: ReactNo
 /** Вид пункта панели для ссылки роутера; выбранный — по aria-current="page" */
 export const navLinkClassName = styles.navLink
 
+type NavBadge = { value: number; label: string }
+
+function NavCount({ badge }: { badge: NavBadge | undefined }) {
+  if (!badge || badge.value <= 0) return null
+  return (
+    <span className={styles.badge}>
+      <span aria-hidden="true">{badge.value}</span>
+      <span className="visually-hidden">, {badge.label}</span>
+    </span>
+  )
+}
+
 type NavLinkContentProps = {
   icon?: IconName
   label: string
   /** Счётчик справа: число видно всем, а диктор слышит его с подписью («новых: 3») */
-  badge?: { value: number; label: string } | undefined
+  badge?: NavBadge | undefined
   /** Что-то справа вместо счётчика: состояние почты, версия */
   aside?: ReactNode
 }
@@ -204,12 +261,7 @@ export function NavLinkContent({ icon, label, badge, aside }: NavLinkContentProp
     <>
       {icon && <Icon name={icon} />}
       <span className={styles.navLabel}>{label}</span>
-      {badge && badge.value > 0 && (
-        <span className={styles.badge}>
-          <span aria-hidden="true">{badge.value}</span>
-          <span className="visually-hidden">, {badge.label}</span>
-        </span>
-      )}
+      <NavCount badge={badge} />
       {aside && <span className={styles.navAside}>{aside}</span>}
     </>
   )

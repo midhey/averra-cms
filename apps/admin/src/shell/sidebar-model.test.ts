@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import {
   devSections,
   roleName,
+  sectionAt,
   seesInstallation,
   siteSectionGroups,
   siteSections,
@@ -130,5 +131,21 @@ describe('установка и роль', () => {
     expect(roleName('member', 'editor')).toBe('Редактор')
     expect(roleName('member', 'client')).toBe('Администратор сайта')
     expect(roleName('member')).toBe('Участник')
+  })
+})
+
+describe('sectionAt', () => {
+  const links = {
+    overview: { to: '/', exact: true },
+    courses: { to: '/courses', exact: false },
+  }
+  const sections = [{ id: 'overview' }, { id: 'courses' }] as const
+
+  it('вложенный адрес — раздел, похожее начало и чужой адрес — нет', () => {
+    expect(sectionAt('/', sections, links)).toBe('overview')
+    expect(sectionAt('/courses/', sections, links)).toBe('courses')
+    expect(sectionAt('/courses/1/lessons', sections, links)).toBe('courses')
+    expect(sectionAt('/courses-old', sections, links)).toBeUndefined()
+    expect(sectionAt('/profile', sections, links)).toBeUndefined()
   })
 })
