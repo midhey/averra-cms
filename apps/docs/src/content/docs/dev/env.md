@@ -126,7 +126,9 @@ sidebar:
 | Переменная | Что задаёт |
 |---|---|
 | `AVERRA_VERSION`, `AVERRA_PREVIOUS_VERSION` | версия образов и прежняя (после обновления) |
-| `AVERRA_API_IMAGE`, `AVERRA_WEB_IMAGE` | образы без тега, по умолчанию `ghcr.io/midhey/averra-api` и `averra-web` |
+| `AVERRA_API_IMAGE`, `AVERRA_WEB_IMAGE`, `AVERRA_VOICE_IMAGE` | образы без тега, по умолчанию `ghcr.io/midhey/averra-api`, `averra-web` и `averra-voice` |
+| `VOICE_URL` | адрес контейнера [озвучки](/averra-cms/learn/voice/#озвучка-на-сервере) для API. Пишет `averra.sh voice on`; пусто — озвучки на сервере нет |
+| `COMPOSE_PROFILES` | дополнительные сервисы Compose. `averra.sh voice on` добавляет `voice`, `off` убирает |
 | `SITE_DOMAIN`, `ADMIN_DOMAIN`, `ACME_EMAIL` | домены и почта для Let's Encrypt |
 | `REDIRECT_DOMAINS` | дополнительные домены через пробел (`install.sh --redirect-domain`): Caddy ведёт их на сайт редиректом 301. Пусто — нет |
 | `OWNER_EMAIL` | владелец, которого создал установщик |

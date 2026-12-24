@@ -56,14 +56,16 @@ const MODEL_FILES = {
     'be1cb066d6ef6b074b3f15e6a6dd21ac88ff3cdaedf325f0aaed686c70f75d20',
   ],
 }
-const VOICES = new Set(['af_heart', 'af_bella', 'am_michael', 'bf_emma', 'bm_george'])
+export const VOICES = new Set(['af_heart', 'af_bella', 'am_michael', 'bf_emma', 'bm_george'])
 const UUID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/
 const WINDOWS = process.platform === 'win32'
 const BATCH = 25
+// Столько API держит запрос пустой очереди (learnAudioLimits.queueWaitSeconds)
+const QUEUE_WAIT = 20
 const HELP = `Коннектор озвучки Averra
   node averra-voice.mjs connect <адрес админки> --code XXXX-XXXX [--name "Домашний ПК"]
   node averra-voice.mjs run [--device auto|gpu|cpu]
-  node averra-voice.mjs watch [--every 30m] [--device auto|gpu|cpu]
+  node averra-voice.mjs watch [--device auto|gpu|cpu] [--every 30m]
   node averra-voice.mjs status
   node averra-voice.mjs disconnect
   node averra-voice.mjs sample --text "Hello!" [--device auto|gpu|cpu]`
@@ -289,8 +291,9 @@ function audioApi({ origin, siteId, token }, request) {
   const base = `/api/sites/${siteId}/learn/audio`
   const headers = { Authorization: `Bearer ${token}` }
   return {
-    async queue(limit) {
-      const { data } = await request(origin, `${base}/queue?limit=${limit}`, {
+    async queue(limit, wait = 0) {
+      const query = `limit=${limit}${wait ? `&wait=${wait}` : ''}`
+      const { data } = await request(origin, `${base}/queue?${query}`, {
         action: 'Чтение очереди',
         headers,
         statuses: [200],
@@ -433,15 +436,33 @@ async function openKokoro({ cacheDir, device, log, signal }) {
       'Режим GPU требует Windows и DirectML. Для этой системы укажите --device cpu.',
     )
   const runtime = await installRuntime(cacheDir, log, signal)
+  const models = join(cacheDir, 'models', MODEL_REVISION)
+  for (const file of Object.keys(MODEL_FILES)) await modelFile(models, file, log, signal)
+  return kokoroEngine({ runtime, models, device, log, signal })
+}
+
+/** Скачать модель при сборке образа озвучки (deploy/Dockerfile): те же файлы и суммы, что на ПК */
+export async function downloadModel(directory) {
+  const { signal } = new AbortController()
+  for (const file of Object.keys(MODEL_FILES)) await modelFile(directory, file, console.log, signal)
+}
+
+/** Движок на готовых папках пакетов и модели. Его же запускает контейнер озвучки (deploy/voice) */
+export async function kokoroEngine({
+  runtime,
+  models,
+  device = 'cpu',
+  threads,
+  log = console.log,
+  signal = new AbortController().signal,
+}) {
   const require = createRequire(join(runtime, 'package.json'))
   const { KokoroTTS } = require('kokoro-js')
   const { PreTrainedTokenizer, RawAudio } = require('@huggingface/transformers')
   const { InferenceSession, listSupportedBackends } = require('onnxruntime-node')
   const { default: opus } = await import(pathToFileURL(require.resolve('@audio/encode-opus')).href)
-  const cache = join(cacheDir, 'models', MODEL_REVISION)
-  const model = await modelFile(cache, 'onnx/model.onnx', log, signal)
-  const readTokenizer = async (file) =>
-    JSON.parse(await readFile(await modelFile(cache, file, log, signal), 'utf8'))
+  const model = join(models, 'onnx/model.onnx')
+  const readTokenizer = async (file) => JSON.parse(await readFile(join(models, file), 'utf8'))
   const tokenizer = new PreTrainedTokenizer(
     await readTokenizer('tokenizer.json'),
     await readTokenizer('tokenizer_config.json'),
@@ -469,6 +490,7 @@ async function openKokoro({ cacheDir, device, log, signal }) {
     try {
       session = await InferenceSession.create(model, {
         executionProviders: ['cpu'],
+        ...(threads && { intraOpNumThreads: threads }),
         logSeverityLevel: 3,
       })
     } catch {
@@ -560,7 +582,7 @@ async function openKokoro({ cacheDir, device, log, signal }) {
   }
 }
 
-async function runQueue(api, getEngine, signal, log) {
+async function runQueue(api, getEngine, signal, log, wait = 0) {
   let rendered = 0
   let remaining
   let started
@@ -572,7 +594,10 @@ async function runQueue(api, getEngine, signal, log) {
       : Math.round((rendered * 60_000) / Math.max(1, performance.now() - started))
   try {
     for (;;) {
-      const { queued, items } = await api.queue(Math.min(100, BATCH + rejected.size))
+      const { queued, items } = await api.queue(
+        Math.min(100, BATCH + rejected.size),
+        rendered ? 0 : wait,
+      )
       remaining = queued
       if (!queued) {
         finished = true
@@ -609,11 +634,13 @@ async function runQueue(api, getEngine, signal, log) {
         log(`Озвучено ${rendered}, в очереди ≈ ${remaining}. Скорость ${rate()} фраз/мин.`)
     }
   } finally {
+    // watch спрашивает пустую очередь каждые 20 секунд: писать об этом незачем
+    const quiet = wait && started === undefined
     const count =
       remaining === undefined
         ? 'неизвестно'
         : `${remaining}${finished ? '' : ' (по последней очереди)'}`
-    log(`Озвучено ${rendered}, осталось ${count}. Скорость ${rate()} фраз/мин.`)
+    if (!quiet) log(`Озвучено ${rendered}, осталось ${count}. Скорость ${rate()} фраз/мин.`)
   }
 }
 
@@ -717,14 +744,17 @@ export async function runVoiceCli(
       } else if (command === 'run') {
         await runQueue(api, getEngine, signal, log)
       } else {
-        const interval = everyMs(values.every ?? '30m')
+        const interval = values.every && everyMs(values.every)
+        if (!interval) log('Жду новые фразы. Остановить — Ctrl+C.')
         if (WINDOWS)
           log(
             'Команда регистрации в Планировщике Windows приведена в справке Averra «Озвучка уроков».',
           )
         for (;;) {
+          const asked = performance.now()
+          let failed = false
           try {
-            await runQueue(api, getEngine, signal, log)
+            await runQueue(api, getEngine, signal, log, interval ? 0 : QUEUE_WAIT)
           } catch (error) {
             if (
               signal.aborted ||
@@ -732,9 +762,13 @@ export async function runVoiceCli(
               (error instanceof HttpError && [401, 403, 404].includes(error.status))
             )
               throw error
+            failed = true
             log(messageFor(error))
           }
-          await wait(interval, undefined, { signal })
+          // Без --every паузу держит сам API. Ответил сразу (прежняя версия) или ошибкой — ждём здесь
+          if (interval) await wait(interval, undefined, { signal })
+          else if (failed || performance.now() - asked < 1000)
+            await wait(30_000, undefined, { signal })
         }
       }
     }

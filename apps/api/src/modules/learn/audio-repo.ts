@@ -1,7 +1,9 @@
 import {
+  type LearnAudioEngine,
   type LearnAudioMap,
   type LearnAudioPhrase,
   type LearnAudioSettings,
+  type LearnAudioSettingsInput,
   type LearnLessonContent,
   type LearnPlacementBank,
   learnAudioKeyInput,
@@ -9,6 +11,7 @@ import {
   learnAudioUrl,
   learnLessonAudioPhrases,
   learnPlacementAudioPhrases,
+  readLearnAudioEngine,
   readLearnAudioSettings,
 } from '@averra/schema'
 import { and, asc, desc, eq, inArray, isNotNull, sql } from 'drizzle-orm'
@@ -25,13 +28,28 @@ import { learnAudioFileKey, type MediaStorage } from '../../media/storage'
 import { sha256 } from '../../secrets'
 import type { inspectLearnAudio } from './audio-format'
 
-type QueueItem = LearnAudioPhrase & Pick<LearnAudioSettings, 'voice' | 'speed'> & { key: string }
+export type QueueItem = LearnAudioPhrase &
+  Pick<LearnAudioSettings, 'voice' | 'speed'> & { key: string }
 type Catalog = {
   phrases: Map<string, QueueItem>
   courses: { slug: string; title: string; keys: Set<string> }[]
 }
 
+/** Кто записывает: сервер установки или компьютер (id его токена) */
+export type LearnAudioWorker = 'server' | (string & {})
+export const usesServer = (engine: LearnAudioEngine) => engine !== 'computer'
+
+// Пачка компьютера — 25 фраз, на слабом процессоре это минуты. Каждая загрузка продлевает бронь
+const CLAIM_MS = 5 * 60_000
+// По записям за это время видно, кто работает сейчас и с какой скоростью
+const RECENT_MS = 2 * 60_000
+
 export function learnAudioRepo(db: Db, storage: MediaStorage) {
+  // Процесс API один, поэтому брони живут в памяти. После перезапуска фразу могут записать двое,
+  // но сохранится одна запись: ключ уникален
+  const claims = new Map<string, Map<string, { by: LearnAudioWorker; until: number }>>()
+  const recent = new Map<string, { by: LearnAudioWorker; at: number }[]>()
+  const waiters = new Set<() => void>()
   const catalogs = new Map<string, { version: string; value: Promise<Catalog> }>()
   const publishedCourse = (siteId: string) =>
     and(eq(learnCourses.siteId, siteId), isNotNull(learnCourses.published))
@@ -153,7 +171,25 @@ export function learnAudioRepo(db: Db, storage: MediaStorage) {
       .select({ settings: sites.settings })
       .from(sites)
       .where(eq(sites.id, siteId))
-    return site && readLearnAudioSettings(site.settings)
+    return (
+      site && {
+        settings: readLearnAudioSettings(site.settings),
+        engine: readLearnAudioEngine(site.settings),
+      }
+    )
+  }
+
+  function claimsOf(siteId: string) {
+    const site = claims.get(siteId) ?? new Map<string, { by: LearnAudioWorker; until: number }>()
+    claims.set(siteId, site)
+    for (const [key, { until }] of site) if (until <= Date.now()) site.delete(key)
+    return site
+  }
+
+  function recentOf(siteId: string) {
+    const fresh = (recent.get(siteId) ?? []).filter(({ at }) => at > Date.now() - RECENT_MS)
+    recent.set(siteId, fresh)
+    return fresh
   }
 
   async function readyKeys(siteId: string, { voice, speed }: LearnAudioSettings) {
@@ -179,20 +215,79 @@ export function learnAudioRepo(db: Db, storage: MediaStorage) {
   }
 
   return {
-    async saveSettings(siteId: string, settings: LearnAudioSettings) {
+    /** Есть новая работа: разбудить ждущие запросы очереди */
+    wake() {
+      for (const resolve of waiters) resolve()
+    },
+
+    async engine(siteId: string) {
+      return (await settingsFor(siteId))?.engine
+    },
+
+    async saveSettings(siteId: string, { engine, ...settings }: LearnAudioSettingsInput) {
+      const patch = JSON.stringify({
+        learnAudio: settings,
+        ...(engine && { learnAudioEngine: engine }),
+      })
       const [updated] = await db
         .update(sites)
-        .set({
-          settings: sql`jsonb_set(${sites.settings}, '{learnAudio}', ${JSON.stringify(settings)}::jsonb)`,
-        })
+        .set({ settings: sql`${sites.settings} || ${patch}::jsonb` })
         .where(eq(sites.id, siteId))
-        .returning({ id: sites.id })
-      return updated && settings
+        .returning({ settings: sites.settings })
+      return updated && { ...settings, engine: readLearnAudioEngine(updated.settings) }
+    },
+
+    /** Сайты, фразы которых записывает сервер */
+    async serverSites() {
+      const rows = await db.select({ id: sites.id, settings: sites.settings }).from(sites)
+      return rows
+        .filter(
+          ({ settings }) =>
+            readLearnAudioSettings(settings).enabled && usesServer(readLearnAudioEngine(settings)),
+        )
+        .map(({ id }) => id)
+    },
+
+    /** Озвучка черновика урока: что записано, что в очереди и что ждёт публикации */
+    async lesson(siteId: string, lessonId: string) {
+      const [found, [row]] = await Promise.all([
+        settingsFor(siteId),
+        db
+          .select({ draft: learnLessons.draft })
+          .from(learnLessons)
+          .innerJoin(learnUnits, eq(learnUnits.id, learnLessons.unitId))
+          .innerJoin(learnCourses, eq(learnCourses.id, learnUnits.courseId))
+          .where(and(eq(learnLessons.id, lessonId), eq(learnCourses.siteId, siteId))),
+      ])
+      if (!found || !row) return undefined
+      const { settings } = found
+      if (!settings.enabled) return { enabled: false as const }
+      const [{ phrases }, ready, keys] = await Promise.all([
+        catalog(siteId, settings),
+        readyKeys(siteId, settings),
+        Promise.all(
+          learnLessonAudioPhrases(row.draft).map((phrase) =>
+            sha256(learnAudioKeyInput(phrase, settings)),
+          ),
+        ),
+      ])
+      const missing = keys.filter((key) => !ready.has(key))
+      const queued = missing.filter((key) => phrases.has(key)).length
+      return {
+        enabled: true as const,
+        voice: settings.voice,
+        total: keys.length,
+        ready: keys.length - missing.length,
+        queued,
+        unpublished: missing.length - queued,
+        active: recentOf(siteId).length > 0 || claimsOf(siteId).size > 0,
+      }
     },
 
     async status(siteId: string, includeSample: boolean) {
-      const settings = await settingsFor(siteId)
-      if (!settings) return undefined
+      const found = await settingsFor(siteId)
+      if (!found) return undefined
+      const { settings, engine } = found
       const [{ phrases, courses }, ready] = await Promise.all([
         catalog(siteId, settings),
         readyKeys(siteId, settings),
@@ -219,9 +314,26 @@ export function learnAudioRepo(db: Db, storage: MediaStorage) {
           .limit(1)
         previousSample = recording
       }
+      const saves = recentOf(siteId)
+      const first = saves[0]
+      const workers = new Set([
+        ...saves.map(({ by }) => by),
+        ...[...claimsOf(siteId).values()].map(({ by }) => by),
+      ])
       return {
         settings,
+        engine,
         queued: settings.enabled ? missing : 0,
+        total: phrases.size,
+        ready: phrases.size - missing,
+        // id компьютеров экран сопоставит со своим списком: токену API их имена не нужны
+        workers: missing && settings.enabled ? [...workers] : [],
+        // Скорость по двум-трём записям скачет: пока их мало, срок не обещаем
+        ...(first &&
+          missing > 0 &&
+          saves.length >= 3 && {
+            secondsLeft: Math.ceil(((Date.now() - first.at) / saves.length / 1000) * missing),
+          }),
         courses: coverage,
         ...(includeSample && sampleKey && { sampleKey }),
         ...(previousSample && {
@@ -232,25 +344,64 @@ export function learnAudioRepo(db: Db, storage: MediaStorage) {
       }
     },
 
-    async queue(siteId: string, limit: number) {
-      const settings = await settingsFor(siteId)
-      if (!settings?.enabled) return { items: [], queued: 0 }
+    /**
+     * Фразы для одного исполнителя. Выданная пачка бронируется за ним, чужие брони не видны ни в
+     * списке, ни в счётчике. skip — фразы, которые сервер не смог записать
+     */
+    async queue(
+      siteId: string,
+      by: LearnAudioWorker,
+      limit: number,
+      skip?: { has: (key: string) => boolean },
+    ) {
+      const found = await settingsFor(siteId)
+      const allowed =
+        by === 'server' ? found && usesServer(found.engine) : found?.engine !== 'server'
+      if (!found?.settings.enabled || !allowed) return { items: [], queued: 0 }
+      const { settings } = found
       const [{ phrases }, ready] = await Promise.all([
         catalog(siteId, settings),
         readyKeys(siteId, settings),
       ])
       const items: QueueItem[] = []
+      const taken = claimsOf(siteId)
       let queued = 0
       for (const item of phrases.values()) {
-        if (ready.has(item.key)) continue
+        const claim = taken.get(item.key)
+        if (ready.has(item.key) || (claim && claim.by !== by) || skip?.has(item.key)) continue
         queued++
         if (items.length < limit) items.push(item)
       }
+      // Одну фразу коннектор просит только ради счётчика (status): бронь на неё лишняя
+      if (by === 'server' || limit > 1)
+        for (const { key } of items) taken.set(key, { by, until: Date.now() + CLAIM_MS })
       return { items, queued }
     },
 
+    /** Снять брони исполнителя: он остановился, и фразы может взять другой */
+    release(siteId: string, by: LearnAudioWorker) {
+      const taken = claimsOf(siteId)
+      for (const [key, claim] of taken) if (claim.by === by) taken.delete(key)
+    },
+
+    /** Дождаться новой работы или конца срока */
+    async waitForWork(ms: number, signal?: AbortSignal) {
+      if (signal?.aborted) return
+      await new Promise<void>((resolve) => {
+        const done = () => {
+          clearTimeout(timer)
+          waiters.delete(done)
+          signal?.removeEventListener('abort', done)
+          resolve()
+        }
+        const timer = setTimeout(done, ms)
+        waiters.add(done)
+        signal?.addEventListener('abort', done)
+      })
+    },
+
     async pending(siteId: string, key: string) {
-      const settings = await settingsFor(siteId)
+      const settings = (await settingsFor(siteId))?.settings
       if (!settings?.enabled) return undefined
       const item = (await catalog(siteId, settings)).phrases.get(key)
       return item && !(await findFile(siteId, key)) ? item : undefined
@@ -258,14 +409,14 @@ export function learnAudioRepo(db: Db, storage: MediaStorage) {
 
     async save(
       siteId: string,
-      tokenId: string,
+      by: LearnAudioWorker,
       item: QueueItem,
       data: Uint8Array,
       info: NonNullable<ReturnType<typeof inspectLearnAudio>>,
     ) {
       const file = learnAudioFileKey(siteId, item.key, info.mimeType)
       const phraseHash = await sha256(learnAudioPhraseId(item))
-      return db.transaction(async (tx) => {
+      const stored = await db.transaction(async (tx) => {
         const [site] = await tx
           .select({ settings: sites.settings })
           .from(sites)
@@ -285,7 +436,7 @@ export function learnAudioRepo(db: Db, storage: MediaStorage) {
             phraseHash,
             ...info,
             bytes: data.byteLength,
-            uploadedByToken: tokenId,
+            uploadedByToken: by === 'server' ? null : by,
           })
           .onConflictDoNothing()
           .returning({ key: learnAudio.key })
@@ -293,6 +444,11 @@ export function learnAudioRepo(db: Db, storage: MediaStorage) {
         await storage.put(file, data)
         return true
       })
+      const taken = claimsOf(siteId)
+      taken.delete(item.key)
+      for (const claim of taken.values()) if (claim.by === by) claim.until = Date.now() + CLAIM_MS
+      if (stored) recentOf(siteId).push({ by, at: Date.now() })
+      return stored
     },
 
     async available(

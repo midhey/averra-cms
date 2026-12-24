@@ -41,6 +41,8 @@ services:
       SITE_NAME: ${SITE_NAME:-}
       LEARN_ENABLED: ${LEARN_ENABLED:-false}
       LEARN_DOMAIN: ${LEARN_DOMAIN:-}
+      # Адрес контейнера voice ниже: его пишет averra.sh voice on. Пусто — озвучки на сервере нет
+      VOICE_URL: ${VOICE_URL:-}
       YOOKASSA_SHOP_ID: ${YOOKASSA_SHOP_ID:-}
       YOOKASSA_SECRET_KEY: ${YOOKASSA_SECRET_KEY:-}
       LEARN_ATTEMPT_RETENTION_DAYS: ${LEARN_ATTEMPT_RETENTION_DAYS:-}
@@ -79,7 +81,7 @@ services:
     # API нужны только тома: код, и рендерер тоже, в образе только для чтения
     security_opt: ['no-new-privileges:true']
     cap_drop: [ALL]
-    networks: [internal]
+    networks: [internal, voice]
 
   caddy:
     image: ${AVERRA_WEB_IMAGE:-ghcr.io/midhey/averra-web}:${AVERRA_VERSION}
@@ -113,6 +115,26 @@ services:
       - sites:/srv/sites:ro
     networks: [internal]
 
+  # Голос уроков на этом сервере (Обучение → Озвучка). Профиль voice включает averra.sh voice on: он
+  # пишет в .env COMPOSE_PROFILES и VOICE_URL. Без профиля образ не скачивается и контейнера нет
+  voice:
+    image: ${AVERRA_VOICE_IMAGE:-ghcr.io/midhey/averra-voice}:${AVERRA_VERSION}
+    profiles: [voice]
+    restart: unless-stopped
+    logging: *logging
+    # Модель занимает около 1 ГБ и один поток процессора. Предел — чтобы озвучка не отняла память у
+    # базы и API, малый вес — чтобы при нехватке процессора первым отвечал сайт
+    mem_limit: 1800m
+    memswap_limit: 1800m
+    cpus: 1
+    cpu_shares: 128
+    init: true
+    read_only: true
+    tmpfs: [/tmp]
+    security_opt: ['no-new-privileges:true']
+    cap_drop: [ALL]
+    networks: [voice]
+
 volumes:
   sites:
   media:
@@ -121,3 +143,6 @@ volumes:
 
 networks:
   internal:
+  # Только API и озвучка: контейнеру voice не нужны ни база, ни интернет
+  voice:
+    internal: true

@@ -280,6 +280,7 @@ SSH», заморозка файловой системы для снимка. �
 | Домены, почта, редиректы, кабинет ученика, адрес внешней базы | `sudo bash install.sh --dir /opt/averra --env-only <флаги> --yes`, затем `sudo docker compose --project-directory /opt/averra up -d` |
 | Закрыть вход по SSH паролем | `sudo /opt/averra/averra.sh harden-ssh` |
 | Выключить qemu-guest-agent | `sudo /opt/averra/averra.sh disable-qemu-agent` |
+| Включить [голос уроков на сервере](/averra-cms/learn/voice/#озвучка-на-сервере) | `sudo /opt/averra/averra.sh voice on` |
 | Первая установка оборвалась после создания владельца (шаблон, Caddy, службы) | `sudo docker compose --project-directory /opt/averra up -d` и `sudo /opt/averra/averra.sh install-units` |
 
 `--env-only` на работающей установке пишет только `.env`: секреты и ваши строки сохраняются,

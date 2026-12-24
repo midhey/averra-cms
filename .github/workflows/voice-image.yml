@@ -1,0 +1,50 @@
+# Образ озвучки (deploy/Dockerfile, target voice): сборка с моделью и пробная фраза в тех же
+# пределах памяти, что в compose.yaml. Отдельно от ci: образ качает около 1 ГБ, и нужен он, только
+# когда меняются его файлы
+name: voice-image
+
+on:
+  pull_request:
+    paths:
+      - deploy/Dockerfile
+      - deploy/voice/**
+      - apps/api/src/modules/learn/voice-connector/averra-voice.mjs
+      - .github/workflows/voice-image.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  speak:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: docker build -f deploy/Dockerfile --target voice -t averra-voice:test .
+      - name: Пробная фраза без интернета и лишних прав
+        run: |
+          docker network create --internal voice-test
+          docker run -d --name voice --network voice-test --init --read-only --tmpfs /tmp \
+            --memory 1800m --memory-swap 1800m --cpus 1 --cap-drop ALL \
+            --security-opt no-new-privileges:true averra-voice:test
+          docker image inspect averra-voice:test --format 'Размер образа, байт: {{.Size}}'
+          cat > speak.mjs <<'JS'
+          const speak = async (text) => {
+            const started = performance.now()
+            const response = await fetch('http://127.0.0.1:4100/speak', {
+              method: 'POST',
+              body: JSON.stringify({ text, voice: 'af_heart', speed: 1 }),
+            })
+            const audio = Buffer.from(await response.arrayBuffer())
+            console.log(text, response.status, audio.length, Math.round(performance.now() - started), 'мс')
+            if (response.status !== 200 || audio.toString('latin1', 0, 4) !== 'OggS') process.exit(1)
+          }
+          await speak('Hello.')
+          await speak('Where did you go last weekend?')
+          JS
+          sleep 3
+          docker exec -i voice node --input-type=module < speak.mjs || { docker logs voice; exit 1; }
+          docker stats --no-stream voice
+          docker logs voice

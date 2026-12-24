@@ -10,6 +10,8 @@ export type SegmentedOption<T extends string> = {
   thumbnail?: ReactNode
   /** Пояснение под подписью (вид «список»): чем вариант отличается от соседних */
   description?: ReactNode
+  /** Вариант виден, но выбрать его нельзя: причина — в description */
+  disabled?: boolean
 }
 
 type SegmentedControlProps<T extends string> = {
@@ -22,9 +24,10 @@ type SegmentedControlProps<T extends string> = {
   /**
    * segments — плотная дорожка (ширина предпросмотра), cards — карточки с миниатюрами,
    * list — карточки в столбик с пояснением (режим cookie-уведомления), chips — пилюли
-   * с переносом строк, icons — сетка значков с подписями для диктора
+   * с переносом строк, icons — сетка значков с подписями для диктора, radios — карточки в ряд
+   * с видимой радиокнопкой и пояснением, заголовок группы — как у раздела (где готовить голос)
    */
-  appearance?: 'segments' | 'cards' | 'list' | 'chips' | 'icons'
+  appearance?: 'segments' | 'cards' | 'list' | 'chips' | 'icons' | 'radios'
   disabled?: boolean
   /**
    * Выбор сохраняется: группа остаётся доступной и в фокусе (disabled его бы сбросил), но новый
@@ -101,6 +104,7 @@ export function SegmentedControl<T extends string>({
               name={name}
               value={option.value}
               checked={option.value === value}
+              disabled={option.disabled}
               onChange={() => {
                 if (!busy) onChange(option.value)
               }}

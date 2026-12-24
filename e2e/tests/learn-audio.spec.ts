@@ -24,7 +24,19 @@ test('владелец подключает компьютер, а кабине�
       .click()
     await expect(page.getByRole('heading', { name: 'Озвучка', level: 1 })).toBeVisible()
     await expect(page.getByRole('progressbar', { name: 'Английский для начинающих' })).toBeVisible()
-    await page.getByLabel('Включить озвучку уроков').check()
+    // Включение сохраняется сразу, без кнопки. Галочку ведёт запрос: она меняется на следующем такте,
+    // а check() сверяет её мгновенно
+    await page.getByLabel('Озвучивать уроки').click()
+    await expect(page.getByLabel('Озвучивать уроки')).toBeChecked()
+    await expect(page.getByRole('heading', { name: /^Готово 0 из \d+ фраз$/ })).toBeVisible()
+    // Озвучка на сервер e2e не поставлена: выбрать его нельзя
+    await expect(page.getByRole('radio', { name: /^Сервер/ })).toBeDisabled()
+    await expect(page.getByRole('radio', { name: /^Компьютер/ })).toBeChecked()
+    // Образец голоса лежит в самой админке и играет ещё до первой записи
+    await page.getByRole('button', { name: 'Прослушать: Emma' }).click()
+    await expect(page.getByRole('button', { name: 'Остановить: Emma' })).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Прослушать: Emma' })).toBeVisible()
+    await page.getByRole('radio', { name: /^Emma/ }).check()
     await page.getByRole('button', { name: 'Сохранить', exact: true }).click()
     await expect(page.getByText('Настройки сохранены')).toBeVisible()
 
@@ -68,10 +80,10 @@ test('владелец подключает компьютер, а кабине�
     expect(upload.status()).toBe(204)
 
     await page.reload()
-    await expect(page.getByRole('button', { name: 'Прослушать пример' })).toBeVisible()
-    await page.getByRole('button', { name: 'Отозвать доступ «Озвучка: E2E»' }).click()
+    await expect(page.getByRole('heading', { name: /^Готово 1 из \d+ фраз$/ })).toBeVisible()
+    await page.getByRole('button', { name: 'Отозвать доступ «E2E»' }).click()
     await confirmDialog(page).getByRole('button', { name: 'Отозвать', exact: true }).click()
-    await expect(page.getByText('Озвучка: E2E', { exact: true })).toHaveCount(0)
+    await expect(page.getByRole('button', { name: 'Отозвать доступ «E2E»' })).toHaveCount(0)
     expect((await request.get(`${base}/queue`, { headers })).status()).toBe(401)
 
     await page.goto('/learn.html/courses/e2e-english/lessons/open')

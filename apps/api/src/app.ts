@@ -26,8 +26,9 @@ import { leadsRoutes } from './modules/leads/routes'
 import { learnAdminOverviewRoutes } from './modules/learn/admin-overview'
 import { learnAdminSalesRoutes } from './modules/learn/admin-sales'
 import { learnAdminStudentRoutes } from './modules/learn/admin-students'
-import { learnAudioRepo } from './modules/learn/audio-repo'
+import { type LearnAudioRepo, learnAudioRepo } from './modules/learn/audio-repo'
 import { learnAudioPublicRoutes, learnAudioSiteRoutes } from './modules/learn/audio-routes'
+import type { LearnVoice } from './modules/learn/audio-server'
 import { learnPaymentRoutes } from './modules/learn/payment-routes'
 import { learnPaymentsService } from './modules/learn/payments'
 import { learnReferenceRoutes } from './modules/learn/reference-routes'
@@ -133,6 +134,10 @@ export type AppDeps = {
   version?: string
   /** Исходник коннектора озвучки, который скачивает владелец */
   learnVoiceConnector?: string
+  /** Очередь озвучки с бронями: одна на процесс, её делят маршруты и генерация на сервере */
+  learnAudio?: LearnAudioRepo
+  /** Генерация голоса на сервере (контейнер voice) */
+  learnVoice?: LearnVoice
   /**
    * Сведения с сервера для состояния установки: итоги бэкапов, обновлений и проверки новой версии
    * из папки состояния (deploy/averra.sh), место на диске и папка заявок на обновление. Нет — ни
@@ -371,9 +376,16 @@ export function createApp(deps: AppDeps) {
       : undefined
   const hasLearnSales = async (siteId: string) =>
     Boolean(sales) && (await sitesRepo(db).installationSite())?.id === siteId
-  const audio = learnAudioRepo(db, deps.storage)
+  const audio = deps.learnAudio ?? learnAudioRepo(db, deps.storage)
   const withLearn = () =>
     app
+      // Публикация урока, импорт или новые настройки: фразы записываются сразу, без опроса
+      .use('/sites/:siteId/learn/*', async (c, next) => {
+        await next()
+        if (c.req.method === 'GET' || !c.res.ok) return
+        audio.wake()
+        deps.learnVoice?.wake()
+      })
       .route(
         '/learn/app',
         learnAppRoutes(db, deps.storage, audio, learn.learnAuth, learn.siteUrl, Boolean(sales)),
@@ -393,7 +405,7 @@ export function createApp(deps: AppDeps) {
         '/sites/:siteId/learn',
         learnAdminRoutes(db, learnAppUrl, { publisher: deps.publisher, log }),
       )
-      .route('/sites/:siteId/learn/audio', learnAudioSiteRoutes(db, audio, log))
+      .route('/sites/:siteId/learn/audio', learnAudioSiteRoutes(db, audio, log, deps.learnVoice))
       .route(
         '/learn/audio',
         learnAudioPublicRoutes(db, auth, deps.learnVoiceConnector, deps.version),

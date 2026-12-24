@@ -2,10 +2,11 @@ import {
   LearnAudioComputerParams,
   LearnAudioPair,
   LearnAudioQueueQuery,
-  LearnAudioSettings,
+  LearnAudioSettingsInput,
   LearnAudioSiteKeyParams,
   LearnSiteParams,
   learnAudioLimits,
+  Uuid,
 } from '@averra/schema'
 import { getIP } from 'better-auth/api'
 import { type Context, Hono } from 'hono'
@@ -17,9 +18,12 @@ import { conflict } from '../../errors'
 import { createRateLimiter } from '../../rate-limit'
 import { validate, validationError } from '../../validate'
 import { tokensRepo } from '../tokens/repo'
-import { inspectLearnAudio } from './audio-format'
+import { inspectLearnAudio, learnAudioDurationFits } from './audio-format'
 import { learnAudioPairing } from './audio-pairing'
-import type { LearnAudioRepo } from './audio-repo'
+import { type LearnAudioRepo, usesServer } from './audio-repo'
+import type { LearnVoice } from './audio-server'
+
+const LessonParams = LearnSiteParams.extend({ lessonId: Uuid() })
 
 const tooLarge = (message: string) => ({ error: { code: 'too_large', message } })
 
@@ -57,6 +61,7 @@ export function learnAudioSiteRoutes(
   db: Db,
   audio: LearnAudioRepo,
   log: (message: string) => void,
+  voice?: LearnVoice,
 ) {
   const pairing = learnAudioPairing(db)
   const tokens = tokensRepo(db)
@@ -68,15 +73,45 @@ export function learnAudioSiteRoutes(
       const { siteId } = c.req.valid('param')
       c.header('Cache-Control', 'private, no-store')
       const data = await audio.status(siteId, c.var.actor.kind === 'user')
-      return data ? c.json(data, 200) : c.json(notFound('Сайт не найден'), 404)
+      if (!data) return c.json(notFound('Сайт не найден'), 404)
+      return c.json({ ...data, server: voice ? await voice.state() : null }, 200)
+    })
+    .get(
+      '/lessons/:lessonId',
+      validate('param', LessonParams),
+      requireSite(db, 'learn.edit'),
+      async (c) => {
+        const { siteId, lessonId } = c.req.valid('param')
+        c.header('Cache-Control', 'private, no-store')
+        const lesson = await audio.lesson(siteId, lessonId)
+        return lesson ? c.json(lesson, 200) : c.json(notFound('Урок не найден'), 404)
+      },
+    )
+    .post('/server/check', validate('param', LearnSiteParams), manage, async (c) => {
+      if (!voice) return c.json(conflict('Озвучка на сервере недоступна'), 409)
+      voice.check()
+      return c.json(await voice.state(), 202)
     })
     .put(
       '/settings',
       validate('param', LearnSiteParams),
       manage,
-      validate('json', LearnAudioSettings),
+      validate('json', LearnAudioSettingsInput),
       async (c) => {
-        const saved = await audio.saveSettings(c.req.valid('param').siteId, c.req.valid('json'))
+        const { siteId } = c.req.valid('param')
+        const input = c.req.valid('json')
+        // Прежний выбор не проверяем: при сбое сервера голос и скорость всё равно можно поменять
+        if (
+          input.engine &&
+          usesServer(input.engine) &&
+          input.engine !== (await audio.engine(siteId)) &&
+          !(voice && ['ready', 'down'].includes((await voice.state()).state))
+        )
+          return c.json(
+            validationError([{ path: 'engine', message: 'Сервер пока не может готовить голос' }]),
+            400,
+          )
+        const saved = await audio.saveSettings(siteId, input)
         return saved ? c.json(saved, 200) : c.json(notFound('Сайт не найден'), 404)
       },
     )
@@ -111,10 +146,17 @@ export function learnAudioSiteRoutes(
       validate('query', LearnAudioQueueQuery),
       async (c) => {
         c.header('Cache-Control', 'no-store')
-        return c.json(
-          await audio.queue(c.req.valid('param').siteId, c.req.valid('query').limit),
-          200,
-        )
+        const { siteId } = c.req.valid('param')
+        const { limit, wait } = c.req.valid('query')
+        const { actor } = c.var
+        if (actor.kind !== 'token') return c.json(forbidden('Нужен токен компьютера'), 403)
+        const until = Date.now() + wait * 1000
+        for (;;) {
+          const result = await audio.queue(siteId, actor.tokenId, limit)
+          const left = until - Date.now()
+          if (result.queued || left <= 0 || c.req.raw.signal.aborted) return c.json(result, 200)
+          await audio.waitForWork(left, c.req.raw.signal)
+        }
       },
     )
     .put('/:key', validate('param', LearnAudioSiteKeyParams), computer, async (c) => {
@@ -131,12 +173,7 @@ export function learnAudioSiteRoutes(
           { error: { code: 'audio_format', message: 'Нужен файл Ogg Opus или MP3' } },
           415,
         )
-      const characters = Array.from(pending.text.replace(/\s/gu, '')).length
-      if (
-        info.durationMs > learnAudioLimits.durationMs ||
-        info.durationMs < Math.max(100, characters * 15) ||
-        info.durationMs > 2_000 + characters * 300
-      )
+      if (!learnAudioDurationFits(pending.text, info.durationMs))
         return c.json(
           validationError([
             { path: 'audio', message: 'Длительность записи не подходит для этой фразы' },

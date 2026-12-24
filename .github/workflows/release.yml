@@ -1,10 +1,10 @@
-# Выпуск версии: тег vX.Y.Z → проверки → образы api и web в GHCR с этой версией.
+# Выпуск версии: тег vX.Y.Z → проверки → образы api, web и voice в GHCR с этой версией.
 # Тег ставит release-please и сразу вызывает этот workflow (release-please.yml, workflow_call):
 # пуш тега от GITHUB_TOKEN workflow не запускает, поэтому на теги он и не подписан. Вручную —
 # пересобрать образы уже выпущенной версии (Actions → release → Run workflow).
 # На VPS клиента образы скачивает install.sh (docker compose pull) по AVERRA_VERSION из .env.
 # Видимость пакета GHCR от репозитория не наследуется: первый пуш создаёт закрытый пакет. После
-# первого релиза владелец один раз делает averra-api и averra-web публичными (Package settings →
+# первого релиза владелец один раз делает averra-api, averra-web и averra-voice публичными (Package settings →
 # Change visibility → Public) — дальше серверы скачивают образы без входа и без токена. Обратно
 # закрытым публичный пакет не сделать.
 #
@@ -54,8 +54,10 @@ jobs:
       contents: read
       packages: write
     strategy:
+      # Сбой одного образа не отменяет сборку остальных
+      fail-fast: false
       matrix:
-        target: [api, web]
+        target: [api, web, voice]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

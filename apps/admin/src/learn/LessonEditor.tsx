@@ -37,6 +37,7 @@ import { LearnAccessLabel, LearnWriteError, useLearnUnsaved } from './authoring-
 import { unitNumber } from './course-outline'
 import { LearnActions } from './LearnActions'
 import { LearnHistoryDialog } from './LearnHistoryDialog'
+import { LessonAudioPanel } from './LessonAudioCard'
 import { LessonBlockFields } from './LessonBlockFields'
 import styles from './LessonEditor.module.scss'
 import { LessonOutline, lessonBlockTitle } from './LessonOutline'
@@ -90,6 +91,8 @@ type EditorProps = {
   path?: ReactNode
   access?: (disabled: boolean) => ReactNode
   accessPending?: boolean
+  /** Озвучка урока: под полями вкладки «Урок» */
+  audio?: ReactNode
   /** Ревизия черновика на сервере (draftRevision) */
   revision: number
   /** Сохранить черновик поверх ревизии revision. Ответ — новая ревизия */
@@ -577,12 +580,15 @@ export function LessonEditor(props: EditorProps) {
                     </div>
                   </>
                 ) : tab === 'lesson' ? (
-                  <SchemaForm
-                    schema={lessonFields}
-                    value={fields}
-                    errors={metadataErrors}
-                    onChange={(value) => change({ fields: value, blocks })}
-                  />
+                  <>
+                    <SchemaForm
+                      schema={lessonFields}
+                      value={fields}
+                      errors={metadataErrors}
+                      onChange={(value) => change({ fields: value, blocks })}
+                    />
+                    <div className={styles.audio}>{props.audio}</div>
+                  </>
                 ) : (
                   <p ref={emptyNote} tabIndex={-1} className={styles.muted}>
                     {blocks.length === 0
@@ -685,6 +691,7 @@ export function LessonEditorScreen({ slug, id }: { slug: string; id: string }) {
             <LearnAccessLabel access={lesson.effectiveAccess} />
           )
         }
+        audio={<LessonAudioPanel siteId={siteId} lessonId={lesson.id} />}
         revision={lesson.draftRevision}
         save={async (content, revision) => {
           const response = await lessonApi.$put({ param, json: { content, revision } })

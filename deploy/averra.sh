@@ -14,6 +14,7 @@
 #   sudo /opt/averra/averra.sh update --version X   обновить: бэкап → образ → миграции → проверка
 #                                                   (не прошла — откат)
 #   sudo /opt/averra/averra.sh status [--json]      состояние установки (так его берёт pnpm fleet)
+#   sudo /opt/averra/averra.sh voice on|off         голос уроков на этом сервере
 #   sudo /opt/averra/averra.sh check-update         проверить, есть ли новая версия
 #   sudo /opt/averra/averra.sh harden-ssh           закрыть вход по SSH паролем (нужен ключ)
 #   sudo /opt/averra/averra.sh disable-qemu-agent   выключить канал панели хостера внутрь VPS
@@ -82,6 +83,9 @@ usage() {
   averra.sh status [--json]                    состояние установки
   averra.sh check-update                       есть ли новая версия: спросить источник релизов
                                                (UPDATE_SOURCE в .env) и записать итог для админки
+  averra.sh voice on|off                       голос уроков (Kokoro) на этом сервере: on проверяет
+                                               память и место, скачивает образ (около 1 ГБ) и
+                                               включает контейнер, off убирает контейнер и образ
   averra.sh install-units                      поставить или обновить службы systemd и папки
                                                (бэкап по расписанию, заявки из админки)
   averra.sh harden-ssh [--check]               вход по SSH только по ключу: пароль выключен,
@@ -1910,13 +1914,15 @@ next_ensure_dirs() {
 # ~0,8 ГБ, а диск у VPS маленький: без чистки он заполнялся бы с каждым обновлением. Удалённое
 # при нужде скачается снова, поэтому сбой чистки обновление не портит
 prune_images() {
-  local current previous api web repo tag old=()
+  local current previous api web voice repo tag old=()
   current="$(env_get AVERRA_VERSION)"
   previous="$(env_get AVERRA_PREVIOUS_VERSION)"
   api="$(env_get AVERRA_API_IMAGE)"
   web="$(env_get AVERRA_WEB_IMAGE)"
+  voice="$(env_get AVERRA_VOICE_IMAGE)"
   [[ -n "$current" ]] || return 0
-  for repo in "${api:-ghcr.io/midhey/averra-api}" "${web:-ghcr.io/midhey/averra-web}"; do
+  for repo in "${api:-ghcr.io/midhey/averra-api}" "${web:-ghcr.io/midhey/averra-web}" \
+    "${voice:-ghcr.io/midhey/averra-voice}"; do
     while read -r tag; do
       [[ -n "$tag" && "$tag" != '<none>' && "$tag" != "$current" && "$tag" != "$previous" ]] &&
         old+=("$repo:$tag")
@@ -3235,6 +3241,78 @@ cmd_status() {
   return 1
 }
 
+# ── Голос уроков на сервере ────────────────────────────────────────────────────────────────
+# Пороги — те же, что в админке (apps/api/src/modules/learn/audio-server.ts): VPS «на 4 ГБ» видит
+# около 3,8 ГиБ, образ занимает около 1 ГБ, и столько же нужно на его следующую версию
+VOICE_MIN_MEMORY_KB=$((3584 * 1024))
+VOICE_MIN_FREE_KB=$((3 * 1024 * 1024))
+
+# Прочие профили Compose из .env остаются как были
+voice_profiles() {
+  local profile rest=()
+  while read -r profile; do
+    [[ -z "$profile" || "$profile" == voice ]] || rest+=("$profile")
+  done < <(tr ',' '\n' <<<"$(env_get COMPOSE_PROFILES)")
+  [[ "$1" == off ]] || rest+=(voice)
+  local IFS=,
+  printf '%s' "${rest[*]-}"
+}
+
+voice_env() {
+  env_set COMPOSE_PROFILES "$(voice_profiles "$1")"
+  if [[ "$1" == on ]]; then env_set VOICE_URL 'http://voice:4100'; else env_set VOICE_URL ''; fi
+}
+
+cmd_voice() {
+  [[ $# -eq 1 && "$1" =~ ^(on|off)$ ]] || fail 'нужно: averra.sh voice on или averra.sh voice off'
+  take_lock
+  [[ ! -f "$UPDATE_RUN" ]] || fail 'обновление не закончено: сначала доведите его (averra.sh status)'
+  if [[ "$1" == off ]]; then
+    step 'Выключаю озвучку на сервере'
+    compose --profile voice rm -sf voice || fail 'контейнер озвучки не удалился (причина выше)'
+    voice_env off
+    compose up -d || fail 'сервисы не запустились (причина выше): повторите docker compose up -d'
+    local image tags=()
+    image="$(env_get AVERRA_VOICE_IMAGE)"
+    [[ -n "$image" ]] || image='ghcr.io/midhey/averra-voice'
+    mapfile -t tags < <(docker images --format '{{.Tag}}' "$image" 2>/dev/null | grep -v '<none>' || true)
+    [[ ${#tags[@]} -eq 0 ]] || docker rmi "${tags[@]/#/$image:}" >/dev/null 2>&1 ||
+      say 'Образ озвучки удалился не весь: docker image prune -a'
+    say 'Озвучка на сервере выключена. Готовые записи остались в уроках.'
+    say 'Новые фразы запишет компьютер, если в админке выбрать «Компьютер» (Обучение → Озвучка).'
+    return 0
+  fi
+
+  [[ "$(env_get LEARN_ENABLED)" == true ]] ||
+    fail 'модуль обучения выключен (LEARN_ENABLED в .env): озвучивать нечего'
+  local memory free
+  memory="$(awk '$1 == "MemTotal:" { print $2; exit }' "${AVERRA_MEMINFO_FILE:-/proc/meminfo}" 2>/dev/null || true)"
+  if [[ "$memory" =~ ^[0-9]+$ ]] && ((memory < VOICE_MIN_MEMORY_KB)); then
+    fail "на сервере $((memory / 1024)) МБ памяти, а для озвучки нужно 4 ГБ: сайт мог бы зависать. Подключите компьютер в админке (Обучение → Озвучка). Ничего не менялось"
+  fi
+  if [[ -z "$(env_get VOICE_URL)" ]]; then
+    free="$(free_kb "$AVERRA_DIR")"
+    if [[ "$free" =~ ^[0-9]+$ ]] && ((free < VOICE_MIN_FREE_KB)); then
+      fail "на диске свободно $((free / 1024)) МБ, а для озвучки нужно около 3 ГБ. Ничего не менялось"
+    fi
+  fi
+  step 'Скачиваю образ озвучки (около 1 ГБ)'
+  compose --profile voice pull voice || fail 'образ озвучки не скачался, ничего не менялось'
+  step 'Включаю озвучку: админка перезапустится, сайт работает'
+  local profiles url
+  profiles="$(env_get COMPOSE_PROFILES)"
+  url="$(env_get VOICE_URL)"
+  voice_env on
+  if ! compose up -d || ! wait_ready; then
+    env_set COMPOSE_PROFILES "$profiles"
+    env_set VOICE_URL "$url"
+    [[ -n "$url" ]] || compose --profile voice rm -sf voice >/dev/null 2>&1 || true
+    compose up -d || true
+    fail 'с озвучкой сервисы не запустились, вернул как было. Лог: docker compose logs api voice'
+  fi
+  say 'Озвучка на сервере включена. В админке откройте «Обучение → Озвучка» и выберите «Сервер».'
+}
+
 # ── Команды ────────────────────────────────────────────────────────────────────────────────
 
 [[ $# -ge 1 ]] || { usage; exit 1; }
@@ -3252,6 +3330,7 @@ case "$command" in
   update-worker) cmd_update_worker "$@" ;;
   update-resume) cmd_update_resume "$@" ;;
   status) cmd_status "$@" ;;
+  voice) cmd_voice "$@" ;;
   check-update) cmd_check_update "$@" ;;
   # Служебные: заявка из админки (служба averra-update-request) и службы systemd (install.sh,
   # прежний averra.sh после обновления)

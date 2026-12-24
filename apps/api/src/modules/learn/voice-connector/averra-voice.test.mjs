@@ -196,6 +196,29 @@ it('в watch проверяет очередь через заданный ин�
   expect(openEngine).not.toHaveBeenCalled()
 })
 
+it('watch без интервала держит запрос очереди, а быстрый пустой ответ и сбой пережидает', async () => {
+  await connect()
+  const stop = new AbortController()
+  fetchUrl
+    .mockResolvedValueOnce(queue([items[0]]))
+    .mockResolvedValueOnce(new Response(null, { status: 204 }))
+    .mockResolvedValueOnce(queue([]))
+    // Пустой ответ сразу — прежний API без ожидания
+    .mockResolvedValueOnce(queue([]))
+  wait.mockResolvedValueOnce(undefined).mockImplementationOnce(async () => stop.abort())
+  expect(await cli(['watch'], { signal: stop.signal })).toBe(130)
+  expect(wait.mock.calls.map(([ms]) => ms)).toEqual([30_000, 30_000])
+  expect(
+    fetchUrl.mock.calls.map(([url]) => String(url)).filter((url) => url.includes('/queue')),
+  ).toEqual([
+    `${audioUrl}/queue?limit=25&wait=20`,
+    `${audioUrl}/queue?limit=25`,
+    `${audioUrl}/queue?limit=25&wait=20`,
+  ])
+  // Тишина в ожидании: одна итоговая строка за всё время работы
+  expect(log.mock.calls.flat().filter((line) => String(line).includes('Озвучено'))).toHaveLength(1)
+})
+
 it('сохраняет пробный WAV без подключения к установке', async () => {
   expect(await cli(['sample', '--text', 'Hello!'])).toBe(0)
   const files = await readdir(configDir)

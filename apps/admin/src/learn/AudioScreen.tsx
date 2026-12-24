@@ -1,20 +1,23 @@
 import {
-  LearnAudioSettings,
-  LearnAudioVoice,
+  type LearnAudioEngine,
+  type LearnAudioSettings,
+  LearnAudioSettingsInput,
   learnAudioLimits,
-  learnAudioVoices,
 } from '@averra/schema'
 import { useMutation, useQueryClient, useSuspenseQuery } from '@tanstack/react-query'
-import { useRef, useState } from 'react'
+import { type ReactNode, useRef, useState } from 'react'
 import { formatDateTime } from '../pages-format'
 import { Button } from '../ui/Button'
+import { Checkbox } from '../ui/Checkbox'
 import { useConfirm } from '../ui/Confirm'
 import { CopyButton } from '../ui/CopyButton'
 import { Dialog } from '../ui/Dialog'
-import { Checkbox, Select, TextInput } from '../ui/Field'
-import { InlineAlert } from '../ui/InlineAlert'
+import { TextInput } from '../ui/Field'
 import { PageHeader } from '../ui/PageHeader'
+import { ProgressBar } from '../ui/ProgressBar'
 import { FormActions, formClassName, mutedClassName, Screen, Section } from '../ui/Screen'
+import { SegmentedControl } from '../ui/SegmentedControl'
+import { StatusPill } from '../ui/StatusPill'
 import { useSiteId, useSitePageTitle } from '../use-site'
 import { AudioCoverage } from './AudioCoverage'
 import styles from './AudioScreen.module.scss'
@@ -23,13 +26,41 @@ import {
   type AudioPairing,
   audioComputersQuery,
   audioConnectorPath,
-  audioSampleUrl,
+  checkAudioServer,
   issueAudioPairing,
   learnAudioQuery,
   revokeAudioComputer,
   saveAudioSettings,
 } from './audio-api'
+import {
+  type AudioServer,
+  audioReadiness,
+  audioServerView,
+  computerName,
+  isOnline,
+} from './audio-status'
 import { LearnWriteError, useLearnUnsaved } from './authoring-ui'
+import { VoicePicker } from './VoicePicker'
+
+const places = [
+  {
+    value: 'server',
+    label: 'Сервер',
+    description: 'Сразу после публикации урока. Ваш компьютер не нужен.',
+  },
+  {
+    value: 'computer',
+    label: 'Компьютер',
+    description: 'Сервер не нагружается. Работает, пока компьютер включён.',
+  },
+  {
+    value: 'both',
+    label: 'Оба',
+    description: 'Самый быстрый вариант. Одну фразу дважды не записывают.',
+  },
+] satisfies { value: LearnAudioEngine; label: string; description: string }[]
+
+type Draft = Pick<LearnAudioSettings, 'voice'> & { engine: LearnAudioEngine; speed: string }
 
 export function AudioScreen() {
   useSitePageTitle('Озвучка')
@@ -37,77 +68,123 @@ export function AudioScreen() {
   const queryClient = useQueryClient()
   const query = learnAudioQuery(siteId)
   const { data } = useSuspenseQuery(query)
-  const [draft, setDraft] = useState<Omit<LearnAudioSettings, 'speed'> & { speed: string }>()
-  const values = draft ?? { ...data.settings, speed: String(data.settings.speed) }
-  const parsed = LearnAudioSettings.safeParse({ ...values, speed: Number(values.speed) })
-  const changed =
-    data.settings.enabled !== values.enabled ||
-    data.settings.voice !== values.voice ||
-    String(data.settings.speed) !== values.speed
+  const { data: computers } = useSuspenseQuery(audioComputersQuery(siteId))
+  const { enabled } = data.settings
+  const [draft, setDraft] = useState<Draft>()
+  const saved: Draft = {
+    engine: data.engine,
+    voice: data.settings.voice,
+    speed: String(data.settings.speed),
+  }
+  const values = draft ?? saved
+  const parsed = LearnAudioSettingsInput.safeParse({
+    ...values,
+    enabled,
+    speed: Number(values.speed),
+  })
+  const rerecord = saved.voice !== values.voice || saved.speed !== values.speed
+  const changed = rerecord || saved.engine !== values.engine
   useLearnUnsaved(changed)
+  const write = (settings: LearnAudioSettingsInput) => saveAudioSettings(siteId, settings)
+  const reload = () => queryClient.invalidateQueries({ queryKey: query.queryKey, exact: true })
   const save = useMutation({
-    mutationFn: (settings: LearnAudioSettings) => saveAudioSettings(siteId, settings),
+    mutationFn: write,
     onSuccess: async () => {
-      await queryClient.invalidateQueries({ queryKey: query.queryKey, exact: true })
+      await reload()
       setDraft(undefined)
     },
   })
+  // Включение — отдельное действие в шапке: правки голоса ниже оно не сохраняет и не сбрасывает
+  const toggle = useMutation({ mutationFn: write, onSuccess: reload })
+  const pending = save.isPending || toggle.isPending
+  const serverFits = data.server?.state === 'ready' || data.server?.state === 'down'
+  // Курс без фраз для озвучки (фотография) показал бы «0 из 0»
+  const courses = data.courses.filter(({ total }) => total > 0)
+  const readiness = audioReadiness(data, computers)
 
   return (
-    <Screen layout="column">
-      <PageHeader title="Озвучка" />
-      <Section title="Покрытие курсов" card>
-        <p className={mutedClassName}>
-          {data.settings.enabled ? `Фраз в очереди: ${data.queued}` : 'Озвучка выключена'}
-        </p>
-        {data.courses.length ? (
-          <ul className={styles.list}>
-            {data.courses.map(({ slug, ...course }) => (
-              <li key={slug}>
-                <AudioCoverage {...course} />
-              </li>
-            ))}
-          </ul>
-        ) : (
-          <p className={mutedClassName}>Опубликованных курсов пока нет.</p>
-        )}
-        {data.sampleKey && (
-          <AudioSample key={data.sampleKey} url={audioSampleUrl(siteId, data.sampleKey)} />
-        )}
-        {data.samplePrevious && (
-          <p className={mutedClassName}>Пример записан с прежними настройками.</p>
-        )}
+    <Screen layout="wide">
+      <PageHeader
+        title="Озвучка"
+        actions={
+          <div className={styles.enable}>
+            <Checkbox
+              label={<strong>Озвучивать уроки</strong>}
+              checked={toggle.isPending ? toggle.variables.enabled : enabled}
+              aria-busy={toggle.isPending || undefined}
+              onChange={(event) => {
+                if (!pending)
+                  toggle.mutate({ ...data.settings, enabled: event.currentTarget.checked })
+              }}
+            />
+          </div>
+        }
+      />
+      <LearnWriteError error={toggle.error} />
+      <Section
+        title={readiness.title}
+        actions={<span className={mutedClassName}>{readiness.note}</span>}
+        panel
+      >
+        <div className={styles.readiness}>
+          <ProgressBar
+            tone="action"
+            aria-label="Готовность озвучки"
+            max={Math.max(1, data.total)}
+            value={data.ready}
+          />
+          <p className={mutedClassName}>
+            Опубликуйте урок, и новые или изменённые фразы озвучатся сами. Готовая запись сразу
+            звучит в уроке, а пока её нет, фразу читает голос браузера.
+          </p>
+          {courses.length ? (
+            <ul className={styles.courses}>
+              {courses.map(({ slug, ...course }) => (
+                <li key={slug}>
+                  <AudioCoverage {...course} />
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className={mutedClassName}>В опубликованных курсах пока нечего озвучивать.</p>
+          )}
+        </div>
       </Section>
-      <Section title="Голос" card>
+      <div className={styles.columns}>
         <form
-          className={formClassName}
+          className={styles.settings}
           noValidate
           onSubmit={(event) => {
             event.preventDefault()
-            if (parsed.success && changed && !save.isPending) save.mutate(parsed.data)
+            if (parsed.success && changed && !pending) save.mutate(parsed.data)
           }}
         >
-          <Checkbox
-            label="Включить озвучку уроков"
-            checked={values.enabled}
-            disabled={save.isPending}
-            onChange={(event) => setDraft({ ...values, enabled: event.currentTarget.checked })}
+          <SegmentedControl
+            legend="Где готовить голос"
+            appearance="radios"
+            busy={save.isPending}
+            value={values.engine}
+            onChange={(engine) => setDraft({ ...values, engine })}
+            options={places.map((place) =>
+              // Выбранное место остаётся доступным: иначе выбор пропал бы с экрана
+              place.value === 'computer' || serverFits || saved.engine === place.value
+                ? place
+                : {
+                    ...place,
+                    disabled: true,
+                    description:
+                      data.server?.state === 'unfit'
+                        ? 'Сервер не подходит'
+                        : placeWait(data.server),
+                  },
+            )}
           />
-          <div className={styles.settings}>
-            <Select
-              label="Голос Kokoro"
-              value={values.voice}
-              disabled={save.isPending}
-              onChange={(event) =>
-                setDraft({ ...values, voice: LearnAudioVoice.parse(event.currentTarget.value) })
-              }
-            >
-              {LearnAudioVoice.options.map((voice) => (
-                <option key={voice} value={voice}>
-                  {learnAudioVoices[voice]}
-                </option>
-              ))}
-            </Select>
+          <VoicePicker
+            value={values.voice}
+            busy={save.isPending}
+            onChange={(voice) => setDraft({ ...values, voice })}
+          />
+          <div className={styles.speed}>
             <TextInput
               label="Скорость"
               type="number"
@@ -122,71 +199,138 @@ export function AudioScreen() {
             />
           </div>
           <FormActions>
-            {/* aria-disabled: после сохранения правок нет, а нажатая кнопка остаётся в фокусе.
-                Повтор останавливает проверка в onSubmit */}
+            {/* aria-disabled: после сохранения правок нет, а нажатая кнопка остаётся в фокусе */}
             <Button
               variant="primary"
               type="submit"
-              aria-disabled={!changed || !parsed.success ? true : undefined}
+              aria-disabled={!changed || !parsed.success || toggle.isPending || undefined}
               loading={save.isPending}
             >
               Сохранить
             </Button>
-            <span role="status">{save.isSuccess && !changed && 'Настройки сохранены'}</span>
+            <span role="status" className={mutedClassName}>
+              {rerecord && enabled && data.ready > 0
+                ? 'Все фразы запишутся заново. До тех пор в уроках звучит прежний голос.'
+                : save.isSuccess && !changed && 'Настройки сохранены'}
+            </span>
           </FormActions>
           <LearnWriteError error={save.error} />
         </form>
-      </Section>
-      <AudioComputers siteId={siteId} />
+        <div className={styles.side}>
+          {data.server && (
+            <AudioServerPanel siteId={siteId} server={data.server} queued={data.queued} />
+          )}
+          <AudioComputers
+            siteId={siteId}
+            computers={computers}
+            workers={data.workers}
+            optional={serverFits}
+          />
+        </div>
+      </div>
     </Screen>
   )
 }
 
-function AudioSample({ url }: { url: string }) {
-  const audio = useRef<HTMLAudioElement>(null)
-  const [playing, setPlaying] = useState(false)
-  const [problem, setProblem] = useState(false)
+const placeWait = (server: AudioServer | null) =>
+  server?.state === 'checking' ? 'Сервер ещё проверяется' : 'Сначала установите озвучку на сервер'
+
+function AudioServerPanel({
+  siteId,
+  server,
+  queued,
+}: {
+  siteId: string
+  server: AudioServer
+  queued: number
+}) {
+  const queryClient = useQueryClient()
+  const check = useMutation({
+    mutationFn: () => checkAudioServer(siteId),
+    onSuccess: () =>
+      queryClient.invalidateQueries({ queryKey: learnAudioQuery(siteId).queryKey, exact: true }),
+  })
   return (
-    <>
-      <Button
-        onClick={() => {
-          const player = audio.current
-          if (!player) return
-          if (playing) player.pause()
-          else {
-            setProblem(false)
-            void player.play().catch(() => setProblem(true))
-          }
-        }}
-      >
-        {playing ? 'Остановить пример' : 'Прослушать пример'}
-      </Button>
-      {/* biome-ignore lint/a11y/useMediaCaption: короткая звуковая проба для выбора голоса */}
-      <audio
-        ref={audio}
-        src={url}
-        preload="none"
-        hidden
-        onPlay={() => setPlaying(true)}
-        onPause={() => setPlaying(false)}
-        onEnded={() => setPlaying(false)}
-      />
-      {problem && <InlineAlert tone="danger">Не удалось воспроизвести пример.</InlineAlert>}
-    </>
+    <AudioServerCard
+      server={server}
+      queued={queued}
+      action={
+        // Пока идёт проверка, нажатая кнопка остаётся на месте: иначе пропал бы фокус
+        (server.state === 'checking' ? check.isSuccess : server.state !== 'missing') && (
+          <Button
+            size="small"
+            loading={check.isPending || server.state === 'checking'}
+            onClick={() => check.mutate()}
+          >
+            Проверить ещё раз
+          </Button>
+        )
+      }
+      error={<LearnWriteError error={check.error} />}
+    />
   )
 }
 
-function AudioComputers({ siteId }: { siteId: string }) {
+export function AudioServerCard({
+  server,
+  queued,
+  action,
+  error,
+}: {
+  server: AudioServer
+  queued: number
+  action?: ReactNode
+  error?: ReactNode
+}) {
+  const view = audioServerView(server, queued)
+  const command = useRef<HTMLElement>(null)
+  return (
+    <Section title="Сервер" actions={<StatusPill tone={view.tone}>{view.status}</StatusPill>} panel>
+      <p>{view.text}</p>
+      <p className={mutedClassName}>{view.hint}</p>
+      {view.command && (
+        <>
+          <code ref={command} className={styles.command}>
+            {view.command}
+          </code>
+          <FormActions>
+            <CopyButton
+              size="small"
+              text={view.command}
+              copied="Команда скопирована"
+              source={command}
+            >
+              Скопировать команду
+            </CopyButton>
+          </FormActions>
+        </>
+      )}
+      {action && <FormActions>{action}</FormActions>}
+      {error}
+    </Section>
+  )
+}
+
+function AudioComputers({
+  siteId,
+  computers,
+  workers,
+  optional,
+}: {
+  siteId: string
+  computers: AudioComputer[]
+  /** Кто записывает прямо сейчас: id компьютеров */
+  workers: readonly string[]
+  optional: boolean
+}) {
   const queryClient = useQueryClient()
-  const query = audioComputersQuery(siteId)
-  const { data: computers } = useSuspenseQuery(query)
   const confirm = useConfirm()
   const connect = useRef<HTMLButtonElement>(null)
   const pairing = useMutation({ mutationFn: () => issueAudioPairing(siteId) })
   const revoke = useMutation({
     mutationFn: (computer: AudioComputer) => revokeAudioComputer(siteId, computer.id),
     onSuccess: async () => {
-      await queryClient.invalidateQueries({ queryKey: query.queryKey })
+      await queryClient.invalidateQueries({ queryKey: audioComputersQuery(siteId).queryKey })
       connect.current?.focus()
     },
   })
@@ -194,7 +338,7 @@ function AudioComputers({ siteId }: { siteId: string }) {
   async function disconnect(computer: AudioComputer) {
     if (
       await confirm({
-        title: `Отозвать доступ «${computer.name}»?`,
+        title: `Отозвать доступ «${computerName(computer.name)}»?`,
         description: 'Для повторного подключения потребуется новый код.',
         confirmLabel: 'Отозвать',
       })
@@ -203,34 +347,36 @@ function AudioComputers({ siteId }: { siteId: string }) {
   }
 
   return (
-    <Section title="Компьютеры" card>
-      <Button
-        ref={connect}
-        variant="primary"
-        onClick={() => pairing.mutate()}
-        loading={pairing.isPending}
-      >
-        Подключить компьютер
-      </Button>
-      <LearnWriteError error={pairing.error ?? revoke.error} />
-      {computers.length ? (
-        <ul className={styles.list}>
+    <Section title="Компьютеры" panel>
+      {(optional || computers.length === 0) && (
+        <p className={mutedClassName}>
+          {optional
+            ? 'Необязательно. Компьютер ускорит озвучку больших курсов.'
+            : 'Подключите компьютер с Windows, macOS или Linux: он запишет голос вместо сервера.'}
+        </p>
+      )}
+      {computers.length > 0 && (
+        <ul className={styles.computers}>
           {computers.map((computer) => (
             <li className={styles.computer} key={computer.id}>
-              <div>
-                <strong>{computer.name}</strong>
-                <div className={mutedClassName}>
-                  {computer.lastUsedAt
-                    ? `Последнее обращение · ${formatDateTime(computer.lastUsedAt)}`
-                    : 'Запросов пока не было'}
-                </div>
-              </div>
+              <span className={styles.computerText}>
+                <strong>{computerName(computer.name)}</strong>
+                <span className={mutedClassName}>
+                  {workers.includes(computer.id)
+                    ? 'Записывает фразы'
+                    : isOnline(computer)
+                      ? 'На связи, ждёт новых фраз'
+                      : computer.lastUsedAt
+                        ? `Был на связи ${formatDateTime(computer.lastUsedAt)}`
+                        : 'Ещё не выходил на связь'}
+                </span>
+              </span>
               <Button
                 variant="danger"
                 size="small"
                 loading={revoke.isPending && revoke.variables?.id === computer.id}
                 aria-disabled={revoke.isPending || undefined}
-                aria-label={`Отозвать доступ «${computer.name}»`}
+                aria-label={`Отозвать доступ «${computerName(computer.name)}»`}
                 onClick={() => void disconnect(computer)}
               >
                 Отозвать
@@ -238,9 +384,13 @@ function AudioComputers({ siteId }: { siteId: string }) {
             </li>
           ))}
         </ul>
-      ) : (
-        <p className={mutedClassName}>Подключённых компьютеров пока нет.</p>
       )}
+      <FormActions>
+        <Button ref={connect} onClick={() => pairing.mutate()} loading={pairing.isPending}>
+          Подключить компьютер
+        </Button>
+      </FormActions>
+      <LearnWriteError error={pairing.error ?? revoke.error} />
       {pairing.data && <PairingDialog pairing={pairing.data} onClose={() => pairing.reset()} />}
     </Section>
   )

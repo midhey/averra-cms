@@ -368,12 +368,73 @@ $sketch-media-radius: ui.rem(3);
   }
 }
 
-:is(.segments, .cards, .icons, .list, .chips) .option:has(.input:disabled) {
+// Карточки в ряд с видимой радиокнопкой: вариантов два-три, у каждого пояснение в пару строк
+.radios .legend {
+  padding-block-end: var(--space-3);
+  font-size: var(--font-size-title);
+  line-height: var(--line-height-tight);
+}
+
+.radios .options {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, #{ui.rem(170)}), 1fr));
+  gap: var(--space-2);
+}
+
+.radios .option {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: var(--space-1) ui.rem(10);
+  align-content: start;
+  align-items: start;
+  padding: ui.rem(14);
+  background: var(--color-surface);
+  border: ui.rem(2) solid var(--color-control-border);
+  border-radius: var(--radius-control);
+
+  &:hover:not(:has(.input:disabled)) {
+    border-color: var(--color-control-border-hover);
+  }
+
+  &:has(.input:checked) {
+    background: var(--color-surface-accent);
+    border-color: var(--color-action);
+
+    @media (forced-colors: active) {
+      border-color: Highlight;
+    }
+  }
+}
+
+.radios .input {
+  position: static;
+  inline-size: ui.rem(18);
+  block-size: ui.rem(18);
+  margin-block-start: ui.rem(1);
+  accent-color: var(--color-action);
+  opacity: 1;
+}
+
+.radios .label {
+  font-weight: var(--font-weight-semibold);
+  white-space: normal;
+}
+
+.radios .description {
+  grid-column: 2;
+}
+
+:is(.segments, .cards, .icons, .list, .chips, .radios) .option:has(.input:disabled) {
   color: var(--color-disabled-text);
   background: var(--color-disabled-surface);
   border-color: var(--color-disabled-border);
   box-shadow: none;
   cursor: not-allowed;
+}
+
+// Недоступный вариант среди доступных: пунктир отличает его и без цвета
+.radios .option:has(.input:disabled) {
+  border-style: dashed;
 }
 
 // Карточки на всю ширину: пустые колонки схлопываются, три варианта делят строку поровну

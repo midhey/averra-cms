@@ -8,6 +8,7 @@
 #       собирает сайт при публикации. Только prod-зависимости, API — собранный JS (не через tsx),
 #       пользователь node.
 # web — Caddy со статикой админки и Caddyfile: SSL, домен сайта и поддомен админки. Не от root.
+# voice — голос уроков на сервере: модель Kokoro и её пакеты внутри образа. Ставится по желанию.
 #
 # Секретов в образах нет: .env, базы и медиатеки в контекст не попадают (.dockerignore),
 # а секреты приходят переменными окружения из .env папки установки на сервере (install.sh).
@@ -138,3 +139,37 @@ RUN addgroup -S -g 1000 caddy \
   && adduser -S -D -H -u 1000 -G caddy -h /data caddy \
   && chown -R caddy:caddy /data /config
 USER caddy
+
+# ── Озвучка: пакеты и модель Kokoro ─────────────────────────────────────────────────────────
+# Слои с пакетами и моделью не зависят от версии Averra: при обновлении сервер их заново не качает
+FROM ${NODE_IMAGE} AS voice-runtime
+WORKDIR /runtime
+COPY deploy/voice/package.json deploy/voice/package-lock.json ./
+# Скрипты установки выключены, как у коннектора: процессорная сборка ONNX Runtime уже в пакете, а
+# скрипт докачал бы CUDA. Библиотеки других систем и сборки для браузера не нужны
+RUN npm ci --ignore-scripts --no-audit --no-fund \
+  && arch="$(node -p process.arch)" \
+  && cd node_modules/onnxruntime-node/bin/napi-v3 \
+  && rm -rf darwin win32 \
+  && find linux -mindepth 1 -maxdepth 1 ! -name "$arch" -exec rm -rf {} + \
+  && find /runtime/node_modules/onnxruntime-web -name '*.wasm' -delete
+
+FROM --platform=$BUILDPLATFORM ${NODE_IMAGE} AS voice-model
+WORKDIR /build
+COPY apps/api/src/modules/learn/voice-connector/averra-voice.mjs ./
+# Файлы закреплены ревизией и SHA-256 в коннекторе: не совпало — сборка падает
+RUN node -e "import('/build/averra-voice.mjs').then((voice) => voice.downloadModel('/model'))" \
+  && chmod -R a+rX /model
+
+FROM ${NODE_IMAGE} AS voice
+ENV NODE_ENV=production PORT=4100 VOICE_RUNTIME=/runtime VOICE_MODELS=/model
+COPY --from=voice-model /model /model
+COPY --from=voice-runtime /runtime /runtime
+WORKDIR /app
+COPY deploy/voice/server.mjs deploy/voice/worker.mjs ./
+COPY apps/api/src/modules/learn/voice-connector/averra-voice.mjs ./
+USER node
+EXPOSE 4100
+HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
+  CMD ["node", "-e", "fetch('http://127.0.0.1:4100/health').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
+CMD ["node", "server.mjs"]
