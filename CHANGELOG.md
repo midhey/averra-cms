@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.21.0](https://github.com/midhey/averra-cms/compare/v0.20.0...v0.21.0) (2026-12-24)
+
+
+### Features
+
+* **admin:** collapsible groups in the sidebar menu ([af3de69](https://github.com/midhey/averra-cms/commit/af3de691af6eed2d176c6bc5dc7eaf6a1f183093))
+
+
+### Bug Fixes
+
+* open sites and the student cabinet on iPhones with iOS 15.4 and later ([0c89d45](https://github.com/midhey/averra-cms/commit/0c89d45c3615dd87cb97bf8b6b3600f7b514d67d))
+
 ## [0.20.0](https://github.com/midhey/averra-cms/compare/v0.19.2...v0.20.0) (2026-12-22)
 
 
