@@ -2003,16 +2003,30 @@ complete_update() {
 # остаётся, и повтор update (или служба averra-update-resume при старте сервера) доводит его. API до
 # решения о базе не запускается: принятое им ушло бы при повторе в отложенную базу
 postpone_rollback() {
-  update_state in-progress false 'база не ответила: откат не закончен'
-  printf 'Ошибка: база не ответила за %s с — откат не закончен, админка и приём заявок пока не работают. Когда база заработает, повторите: %s/averra.sh update --version %s (сначала доведёт откат)\n' "$DB_TIMEOUT" "$AVERRA_DIR" "$(run_get TO)" >&2
+  # postpone_rollback [started] — started: прежний API уже запущен и заработает, как ответит база
+  local now='админка и приём заявок пока не работают'
+  [[ "${1:-}" != started ]] ||
+    now="прежняя версия $(run_get FROM) запущена и ждёт базу, до её ответа админка и приём заявок не работают"
+  update_state in-progress "${db_restored:-false}" 'база не ответила: откат не закончен'
+  printf 'Ошибка: база не ответила за %s с — откат не закончен, %s. Когда база заработает, повторите: %s/averra.sh update --version %s (сначала доведёт откат)\n' "$DB_TIMEOUT" "$now" "$AVERRA_DIR" "$(run_get TO)" >&2
   exit 3
+}
+
+# Шаг восстановления не прошёл, но виновата могла быть связь с базой, пропавшая на минуту: дождаться
+# базы и повторить. Код 1 — база отвечает, а попытки кончились: дело не в связи
+ROLLBACK_ATTEMPTS=3
+rollback_retry() {
+  local attempt="$1"
+  wait_db_number db_exists averra >/dev/null || postpone_rollback
+  ((attempt < ROLLBACK_ATTEMPTS)) || return 1
+  say "База отвечает — повторяю восстановление (попытка $((attempt + 1)) из $ROLLBACK_ATTEMPTS)"
 }
 
 # Откат на прежние .env и compose.yaml; база — из бэкапа, если миграции новой версии прошли.
 # Рабочая база при этом не удаляется: новая версия могла успеть принять заявки. Выходит из
 # процесса: 1 — откат удался, 2 — нет (нужен человек), 3 — не закончен: база не ответила
 rollback_update() {
-  local from to backup before after kept kept_exists=0 kept_dump='' db_restored=false code=0
+  local from to backup before after kept kept_dump='' db_restored=false
   from="$(run_get FROM)"
   to="$(run_get TO)"
   backup="$(run_get BACKUP)"
@@ -2034,70 +2048,74 @@ rollback_update() {
   # вернул бы конфигурацию позапрошлой версии
   [[ "$(run_get PREV_SAVED)" != 1 || ! -f "$AVERRA_DIR/compose.yaml.prev" ]] ||
     cp -p "$AVERRA_DIR/compose.yaml.prev" "$AVERRA_DIR/compose.yaml"
-  if db_external; then
-    rollback_external_db
-  elif [[ -n "$kept" ]]; then
-    kept_exists="$(wait_db_number db_exists "$kept")" || postpone_rollback
+  if db_external; then rollback_external_db; else rollback_own_db; fi
+  [[ "$db_restored" == true ]] || { kept=''; kept_dump=''; }
+  rm -rf "$AVERRA_DIR/.next"
+  # Готовность не наступает и из-за молчащей базы: дождаться её и проверить ещё раз
+  if previous_works || { wait_db_number db_exists averra >/dev/null || postpone_rollback started; previous_works; }; then
+    update_finish rolled-back "$db_restored" "версия $to не прошла проверку готовности" "$kept" "$kept_dump"
+    printf 'Ошибка: обновление до %s не прошло проверку — работает прежняя версия %s. Лог новой версии: docker compose logs api caddy\n' "$to" "$from" >&2
+    exit 1
   fi
-  # Откат повторяемый: прошлый мог оборваться посреди восстановления базы. Отложенная база есть —
-  # значит, первое переименование (averra → kept) прошло
-  if [[ "$kept_exists" == 1 ]]; then
-    local working_exists
-    working_exists="$(wait_db_number db_exists averra)" || postpone_rollback
-    if [[ "$working_exists" == 0 ]]; then
+  db_answers || postpone_rollback started
+  update_finish rollback-failed "$db_restored" 'прежняя версия тоже не прошла проверку готовности' "$kept" "$kept_dump"
+  printf 'Ошибка: откат не удался — прежняя версия %s не отвечает. Бэкап перед обновлением: %s. Лог: docker compose --project-directory %s logs api\n' "$from" "$backup" "$AVERRA_DIR" >&2
+  exit 2
+}
+
+previous_works() { compose up -d && wait_ready && services_running; }
+
+# Откат своей базы (часть rollback_update, её переменные). Повторяемо: прошлый откат или прошлая
+# попытка могли оборваться посреди восстановления, поэтому каждая начинает с того, какие базы есть
+rollback_own_db() {
+  local attempt code kept_exists working_exists
+  for ((attempt = 1; ; attempt++)); do
+    kept_exists=0
+    if [[ -n "$kept" ]]; then
+      kept_exists="$(wait_db_number db_exists "$kept")" || postpone_rollback
+    fi
+    # Отложенная база есть — значит, первое переименование (averra → kept) прошло
+    if [[ "$kept_exists" == 1 ]]; then
+      working_exists="$(wait_db_number db_exists averra)" || postpone_rollback
+      if [[ "$working_exists" != 0 ]]; then
+        # Прошли оба переименования: база уже из бэкапа, прежняя — в kept
+        break
+      fi
       # Оборвался между переименованиями: рабочая база — под именем kept. Сначала вернуть её, потом
       # восстановление заново
       say "Прошлый откат оборвался между переименованиями баз: возвращаю рабочую базу $kept на место"
       if ! psql_value postgres "ALTER DATABASE $kept RENAME TO averra" >/dev/null; then
-        db_answers || postpone_rollback
+        if rollback_retry "$attempt"; then continue; fi
         update_finish rollback-failed "$db_restored" 'база не восстановилась из бэкапа, рабочая база не на своём месте' "$kept"
         printf "Ошибка: откат не удался — базы averra нет, рабочая лежит под именем %s. Верните её: docker compose --project-directory %s exec postgres psql -U averra -d postgres -c 'ALTER DATABASE %s RENAME TO averra'. Пока базы averra нет, срок хранения бэкапов её не удалит. Бэкап: %s\n" "$kept" "$AVERRA_DIR" "$kept" "$BACKUP_DIR/$backup" >&2
         exit 2
       fi
-    else
-      # Оборвался после обоих переименований: база уже из бэкапа, прежняя — в kept
-      db_restored=true
-      run_set RESTORED 1
     fi
-  fi
-  if ! db_external && [[ "$db_restored" != true ]]; then
+    [[ "$db_restored" != true ]] || return 0
     after="$(wait_db_number count_migrations averra)" || postpone_rollback
-  fi
-  if ! db_external && [[ "$db_restored" != true ]] && [[ ! "$before" =~ ^[0-9]+$ || "$after" != "$before" ]]; then
+    [[ ! "$before" =~ ^[0-9]+$ || "$after" != "$before" ]] || return 0
     if [[ -z "$kept" ]]; then
       kept="${ROLLED_BACK_PREFIX}$(date -u +%Y%m%d_%H%M%S)"
       run_set KEPT "$kept"
     fi
     say "Миграции новой версии успели примениться ($before → $after): восстанавливаю базу из $backup"
+    code=0
     restore_database "$BACKUP_DIR/$backup" "$kept" || code=$?
-    if [[ $code -ne 0 ]]; then
-      # Повтор сам разберёт, на чём оборвалось: на загрузке или между переименованиями
-      db_answers || postpone_rollback
-      rm -rf "$AVERRA_DIR/.next"
-      if [[ $code -eq 2 ]]; then
-        update_finish rollback-failed "$db_restored" 'база не восстановилась из бэкапа, рабочая база не на своём месте' "$kept"
-        printf 'Ошибка: откат не удался — рабочая база под именем %s, верните её (команда выше); пока базы averra нет, срок хранения бэкапов её не удалит. Бэкап: %s\n' "$kept" "$BACKUP_DIR/$backup" >&2
-      else
-        update_finish rollback-failed "$db_restored" 'база не восстановилась из бэкапа перед обновлением'
-        printf 'Ошибка: откат не удался — база не восстановилась. Бэкап: %s. Восстановите руками: averra.sh restore %s\n' "$BACKUP_DIR/$backup" "$backup" >&2
-      fi
-      exit 2
+    [[ $code -ne 0 ]] || break
+    if rollback_retry "$attempt"; then continue; fi
+    rm -rf "$AVERRA_DIR/.next"
+    if [[ $code -eq 2 ]]; then
+      update_finish rollback-failed "$db_restored" 'база не восстановилась из бэкапа, рабочая база не на своём месте' "$kept"
+      printf 'Ошибка: откат не удался — рабочая база под именем %s, верните её (команда выше); пока базы averra нет, срок хранения бэкапов её не удалит. Бэкап: %s\n' "$kept" "$BACKUP_DIR/$backup" >&2
+    else
+      update_finish rollback-failed "$db_restored" 'база не восстановилась из бэкапа перед обновлением'
+      printf 'Ошибка: откат не удался — база не восстановилась. Бэкап: %s. Восстановите руками: averra.sh restore %s\n' "$BACKUP_DIR/$backup" "$backup" >&2
     fi
-    db_restored=true
-    run_set RESTORED 1
-    say "Данные, которые новая версия успела принять после бэкапа $backup (заявки, правки), — в базе $kept. Она удалится вместе со старыми бэкапами (BACKUP_KEEP дней); посмотреть: docker compose --project-directory $AVERRA_DIR exec postgres psql -U averra -d $kept"
-  fi
-  [[ "$db_restored" == true ]] || { kept=''; kept_dump=''; }
-  rm -rf "$AVERRA_DIR/.next"
-  if compose up -d && wait_ready && services_running; then
-    update_finish rolled-back "$db_restored" "версия $to не прошла проверку готовности" "$kept" "$kept_dump"
-    printf 'Ошибка: обновление до %s не прошло проверку — работает прежняя версия %s. Лог новой версии: docker compose logs api caddy\n' "$to" "$from" >&2
-    exit 1
-  fi
-  db_answers || postpone_rollback
-  update_finish rollback-failed "$db_restored" 'прежняя версия тоже не прошла проверку готовности' "$kept" "$kept_dump"
-  printf 'Ошибка: откат не удался — прежняя версия %s не отвечает. Бэкап перед обновлением: %s. Лог: docker compose --project-directory %s logs api\n' "$from" "$backup" "$AVERRA_DIR" >&2
-  exit 2
+    exit 2
+  done
+  db_restored=true
+  run_set RESTORED 1
+  say "Данные, которые новая версия успела принять после бэкапа $backup (заявки, правки), — в базе $kept. Она удалится вместе со старыми бэкапами (BACKUP_KEEP дней); посмотреть: docker compose --project-directory $AVERRA_DIR exec postgres psql -U averra -d $kept"
 }
 
 # Откат внешней базы (часть rollback_update, её переменные): миграции новой версии прошли — база
@@ -2105,6 +2123,7 @@ rollback_update() {
 # страховочный дамп (данные, принятые новой версией после бэкапа). Повторяемо: оборвался прошлый
 # откат — транзакция откатилась (база на новой схеме) или уже прошла (миграций снова before)
 rollback_external_db() {
+  local attempt=1
   kept_dump="$(run_get KEPT_DUMP)"
   [[ "$(run_get RESTORED)" != 1 ]] || db_restored=true
   [[ "$db_restored" != true ]] || return 0
@@ -2123,21 +2142,28 @@ rollback_external_db() {
     run_set KEPT_DUMP "$kept_dump"
   fi
   say "Миграции новой версии успели примениться ($before → $after): восстанавливаю базу из $backup в ту же базу одной транзакцией"
-  if [[ ! -s "$BACKUP_DIR/$kept_dump" ]] && ! save_safety_dump "$BACKUP_DIR/$kept_dump"; then
-    db_answers || postpone_rollback
+  until [[ -s "$BACKUP_DIR/$kept_dump" ]] || save_safety_dump "$BACKUP_DIR/$kept_dump"; do
+    if rollback_retry "$attempt"; then
+      attempt=$((attempt + 1))
+      continue
+    fi
     rm -rf "$AVERRA_DIR/.next"
     update_finish rollback-failed false 'не снялся страховочный дамп базы: она не восстановлена из бэкапа'
     printf 'Ошибка: откат не удался — не снялся страховочный дамп текущей базы (база не ответила?), поэтому база не восстанавливалась из бэкапа и осталась на миграциях новой версии. Бэкап: %s. Когда база ответит: averra.sh restore %s\n' "$BACKUP_DIR/$backup" "$backup" >&2
     exit 2
-  fi
+  done
   say "Данные, которые новая версия успела принять после бэкапа $backup (заявки, правки), — в страховочном дампе $BACKUP_DIR/$kept_dump. Он удалится вместе со старыми бэкапами (BACKUP_KEEP дней). Оборвётся откат — база останется прежней (одна транзакция), повтор averra.sh update доведёт откат; вернуть базу из дампа руками: averra.sh restore-dump $BACKUP_DIR/$kept_dump --yes"
-  if ! load_dump "$BACKUP_DIR/$backup/db.dump"; then
-    db_answers || postpone_rollback
+  # Повтор безопасен и после загрузки, ответ на которую потерялся: она заменяет базу целиком
+  until load_dump "$BACKUP_DIR/$backup/db.dump"; do
+    if rollback_retry "$attempt"; then
+      attempt=$((attempt + 1))
+      continue
+    fi
     rm -rf "$AVERRA_DIR/.next"
     update_finish rollback-failed false 'база не восстановилась из бэкапа перед обновлением (транзакция откатилась)' '' "$kept_dump"
     printf 'Ошибка: откат не удался — база не восстановилась из бэкапа: транзакция откатилась, база на миграциях новой версии. Бэкап: %s. Восстановите руками: averra.sh restore %s\n' "$BACKUP_DIR/$backup" "$backup" >&2
     exit 2
-  fi
+  done
   db_restored=true
   run_set RESTORED 1
 }

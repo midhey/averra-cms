@@ -282,6 +282,50 @@ describe('обновление', () => {
       expect(existsSync(mark)).toBe(false)
     })
 
+    it.each([
+      ['загрузке', 'pg_restore -U averra -d averra_restore', 1],
+      ['загрузке', 'pg_restore -U averra -d averra_restore', 6],
+      ['первом переименовании', 'ALTER DATABASE averra RENAME', 2],
+      ['втором переименовании', 'ALTER DATABASE averra_restore RENAME', 2],
+    ])(
+      'база пропала ненадолго на %s (%s, отказов %i) — откат восстанавливает её заново',
+      (_on, dbDownFrom, dbDownCalls) => {
+        const srv = server()
+        const run = srv.run(['update', '--version', '0.7.0', '--yes'], {
+          unhealthy: ['0.7.0'],
+          migratesOn: '0.7.0',
+          dbDownFrom,
+          dbDownCalls,
+        })
+        expect(run.status, run.output).toBe(1)
+        expect(srv.migrations()).toBe('15')
+        expect(srv.running()).toBe('0.6.0')
+        const last = srv.state('update-last.json') as { keptDatabase: string }
+        expect(last).toMatchObject({ result: 'rolled-back', dbRestored: true })
+        // Принятое новой версией не потерялось ни на одной попытке
+        expect(srv.migrations(last.keptDatabase)).toBe('16')
+        expect(existsSync(join(srv.dir, '.update-run'))).toBe(false)
+      },
+    )
+
+    it('прежняя версия не готова из-за молчащей базы — сообщение говорит, что она запущена', () => {
+      const srv = server()
+      const run = srv.run(['update', '--version', '0.7.0', '--yes'], {
+        unhealthy: ['0.7.0', '0.6.0'],
+        // Миграций нет: после их подсчёта к базе обращается только проверка готовности
+        dbDownFrom: ' up -d$',
+        dbDownCalls: 10_000,
+        dbTimeout: 1,
+      })
+      expect(run.status, run.output).toBe(3)
+      expect(run.output).toContain('прежняя версия 0.6.0 запущена и ждёт базу')
+      expect(srv.running()).toBe('0.6.0')
+      expect(srv.state('update-last.json')).toMatchObject({ result: 'in-progress' })
+      const again = srv.run(['update-resume'])
+      expect(again.status, again.output).toBe(0)
+      expect(srv.state('update-last.json')).toMatchObject({ result: 'rolled-back' })
+    })
+
     it('база пропала посреди восстановления — отметка остаётся, повтор восстанавливает заново', () => {
       const srv = server()
       const run = srv.run(['update', '--version', '0.7.0', '--yes'], {

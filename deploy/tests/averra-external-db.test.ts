@@ -561,6 +561,34 @@ describe('внешняя база (install.sh --external-db)', () => {
   })
 
   it.each([
+    ['страховочном дампе', ' pg_dump -Fc$', 1],
+    ['страховочном дампе', ' pg_dump -Fc$', 6],
+    ['загрузке бэкапа', '--single-transaction', 1],
+    ['загрузке бэкапа', '--single-transaction', 6],
+  ])(
+    'связь пропала ненадолго на %s (%s, отказов %i) — откат повторяет шаг',
+    (_on, dbDownFrom, dbDownCalls) => {
+      const srv = server({ external: true })
+      expect(
+        srv.run(['update', '--version', '0.7.0', '--yes'], {
+          migratesOn: '0.7.0',
+          killOn: 'exec -T api node -e',
+        }).status,
+      ).toBe(3)
+      const run = srv.run(['update-resume'], { unhealthy: ['0.7.0'], dbDownFrom, dbDownCalls })
+      expect(run.status, run.output).toBe(0)
+      expect(srv.migrations('ext')).toBe('15')
+      expect(srv.running()).toBe('0.6.0')
+      expect(keptDumps(srv).map((file) => dumpFile(srv, file))).toEqual(['DUMP 16'])
+      expect(srv.state('update-last.json')).toMatchObject({
+        result: 'rolled-back',
+        dbRestored: true,
+      })
+      expect(existsSync(join(srv.dir, '.update-run'))).toBe(false)
+    },
+  )
+
+  it.each([
     ['сразу', ' up -d$'],
     ['на страховочном дампе', ' pg_dump -Fc$'],
     ['на загрузке бэкапа', '--single-transaction'],
