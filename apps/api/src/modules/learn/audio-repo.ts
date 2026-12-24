@@ -15,9 +15,10 @@ import {
   readLearnAudioEngine,
   readLearnAudioSettings,
 } from '@averra/schema'
-import { and, asc, desc, eq, inArray, isNotNull, sql } from 'drizzle-orm'
+import { and, asc, desc, eq, inArray, isNotNull, isNull, sql } from 'drizzle-orm'
 import type { Db } from '../../db/client'
 import {
+  apiTokens,
   learnAudio,
   learnCourses,
   learnLessons,
@@ -195,21 +196,29 @@ export function learnAudioRepo(db: Db, storage: MediaStorage) {
   }
 
   /** Фразы без записи, на которых споткнулся хотя бы один из выбранных исполнителей, — для владельца */
-  function failedPhrases(
+  async function failedPhrases(
     siteId: string,
     engine: LearnAudioEngine,
     phrases: Catalog['phrases'],
     ready: Set<string>,
   ) {
     const site = failures.get(siteId)
+    if (!site?.size) return []
+    // Отключённый компьютер свои фразы уже не повторит: его отказы больше ничего не значат
+    const computers = await db
+      .select({ id: apiTokens.id })
+      .from(apiTokens)
+      .where(and(eq(apiTokens.siteId, siteId), isNull(apiTokens.revokedAt)))
+    const active = new Set<LearnAudioWorker>(['server', ...computers.map(({ id }) => id)])
     const failed: { key: string; text: string; reason: LearnAudioFailureReason }[] = []
-    for (const [key, workers] of site ?? []) {
+    for (const [key, workers] of site) {
       const phrase = phrases.get(key)
       // Записал другой, поменяли текст или голос
       if (!phrase || ready.has(key)) {
-        site?.delete(key)
+        site.delete(key)
         continue
       }
+      for (const by of workers.keys()) if (!active.has(by)) workers.delete(by)
       const reasons = [...workers].flatMap(([by, { reason }]) =>
         (by === 'server' ? usesServer(engine) : engine !== 'server') ? [reason] : [],
       )
@@ -352,7 +361,7 @@ export function learnAudioRepo(db: Db, storage: MediaStorage) {
           .limit(1)
         previousSample = recording
       }
-      const failed = settings.enabled ? failedPhrases(siteId, engine, phrases, ready) : []
+      const failed = settings.enabled ? await failedPhrases(siteId, engine, phrases, ready) : []
       const saves = recentOf(siteId)
       const first = saves[0]
       const workers = new Set([

@@ -337,3 +337,32 @@ it('озвучивает только опубликованные фразы, �
     .where(eq(sites.id, api.demoSiteId))
   expect(site?.settings).toMatchObject({ hideFromSearch: true })
 })
+
+it('отказы отключённого компьютера не держат фразу в списке незаписанных', async () => {
+  const paired = await exchange((await issue()).code)
+  const { token } = (await paired.json()) as { token: string }
+  const headers = { authorization: `Bearer ${token}` }
+  expect((await putJson(`${path}/settings`, admin, { ...profile, speed: 1.1 })).status).toBe(200)
+  const queue = (await (await api.app.request(`${path}/queue`, { headers })).json()) as {
+    items: { key: string }[]
+  }
+  const [item] = queue.items
+  if (!item) throw new Error('Очередь теста пуста')
+  const reported = await api.app.request(`${path}/${item.key}/failure`, {
+    method: 'POST',
+    headers: { ...headers, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ reason: 'failed' }),
+  })
+  expect(reported.status).toBe(204)
+  const failed = async () =>
+    ((await (await api.app.request(path, { headers: owner })).json()) as { failed: unknown }).failed
+  expect(await failed()).toMatchObject({ total: 1 })
+  const computers = (await (
+    await api.app.request(`${path}/computers`, { headers: admin })
+  ).json()) as {
+    id: string
+  }[]
+  for (const { id } of computers)
+    await api.app.request(`${path}/computers/${id}`, { method: 'DELETE', headers: admin })
+  expect(await failed()).toEqual({ total: 0, phrases: [] })
+})
