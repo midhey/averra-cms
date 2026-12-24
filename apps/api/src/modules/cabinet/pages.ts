@@ -140,10 +140,20 @@ ${passkeyAction({
 })}
 </div>${script}`
 
-export const codeBody = ({ email, error }: { email: string; error?: string | undefined }) =>
+export const codeBody = ({
+  email,
+  error,
+  busy = false,
+}: {
+  email: string
+  error?: string | undefined
+  /** Коды сейчас уходят не всем: предупредить, чтобы письма не ждали зря */
+  busy?: boolean
+}) =>
   html`<div class="narrow">
 <h1>Введите код</h1>
 <p>Отправили на <b>${email}</b>. Код действует 10 минут.</p>
+${busy ? html`<p class="muted">Сейчас слишком много запросов, и письмо может не прийти. Тогда попробуйте позже.</p>` : ''}
 <form method="post" action="/account/enter">
 ${passkeyFlag}
 <input type="hidden" name="email" value="${email}">

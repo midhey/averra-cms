@@ -22,12 +22,7 @@ import { enqueueMail } from '../../mail/outbox'
 import { toMailLine } from '../../mail/templates/line'
 import { createRateLimiter, type RateLimiter } from '../../rate-limit'
 import { validate, validationError } from '../../validate'
-import {
-  loginCodeAllowance,
-  requestCodeLimits,
-  requestCodeSiteLimit,
-  verifyCodeLimits,
-} from '../accounts/limits'
+import { createLoginCodeGate, requestCodeLimits, verifyCodeLimits } from '../accounts/limits'
 import type { MailDeps } from '../mail/routes'
 import { policyUrlOf } from '../settings/policy-url'
 import { sitesRepo } from '../sites/repo'
@@ -85,9 +80,6 @@ function rateLimited(c: Context, limiter: RateLimiter, key: string) {
   const result = limiter.take(key)
   return result.allowed ? undefined : tooMany(c, result.retryAfterMs)
 }
-
-/** Журнал о пределе — не чаще раза в час: при атаке каждая строка о каждом отказе забила бы его */
-const LIMIT_LOG_EVERY_MS = 60 * 60_000
 
 /** Предупреждение владельцам о кодах входа — не чаще раза в сутки */
 const WARN_EVERY_MS = 24 * 60 * 60_000
@@ -159,9 +151,19 @@ export function learnStudentRoutes({
 }: LearnStudentDeps) {
   const sites = sitesRepo(db)
   const progress = learnProgressRepo(db, attemptRetentionDays)
-  const send = otpLimits(requestCodeLimits)
-  const sendPerSite = createRateLimiter(requestCodeSiteLimit)
-  let limitLoggedAt = Number.NEGATIVE_INFINITY
+  const sendByIp = createRateLimiter({
+    max: requestCodeLimits.ip,
+    windowMs: requestCodeLimits.windowMs,
+  })
+  const requestCode = createLoginCodeGate(db, {
+    onDayLimit: (limit, now) =>
+      log(
+        `[${now.toISOString()}] Кабинет учеников: исчерпан суточный предел кодов входа ` +
+          `(${limit.max} писем${limit === dailyMailLimits.loginCodes ? '' : ' на новые адреса'}), ` +
+          'новые коды не отправляются. ' +
+          'Похоже на рассылку на чужие адреса: проверьте запросы /api/learn/app/auth/request',
+      ),
+  })
   // В памяти: после перезапуска API предупреждение может прийти ещё раз, если счёт всё ещё высок
   let warnedAt = Number.NEGATIVE_INFINITY
   const verify = otpLimits(verifyCodeLimits)
@@ -229,18 +231,14 @@ export function learnStudentRoutes({
       .post(
         '/auth/request',
         origin,
-        ipLimit(send.ip),
+        ipLimit(sendByIp),
         limitBody(8192),
         validate('json', LearnEmailRequest),
         async (c) => {
           if (!learnAuth) return c.json(notFound('Вход в кабинет недоступен'), 404)
           const { email } = c.req.valid('json')
-          const limited = rateLimited(c, send.email, mailboxKey(email))
-          if (limited) return limited
           const site = await sites.installationSite()
           if (!site) return c.json(notFound('Сайт не найден'), 404)
-          const perSite = rateLimited(c, sendPerSite, site.id)
-          if (perSite) return perSite
           if (!mail.runtime.status().enabled) {
             return c.json(
               { error: { code: 'mail_disabled', message: 'Вход по почте временно недоступен' } },
@@ -248,40 +246,24 @@ export function learnStudentRoutes({
             )
           }
           const now = new Date()
-          const allowance = await loginCodeAllowance(db, {
+          const answer = await requestCode({
             siteId: site.id,
             email,
-            known: await knownLearner(db, site.id, email),
             now,
+            known: () => knownLearner(db, site.id, email),
+            send: () => learnAuth.requestCode(site, email),
           })
-          if (!allowance.allowed) {
-            if (allowance.reason === 'mailbox') {
-              return tooMany(
-                c,
-                allowance.retryAfterMs,
-                'На этот адрес за сутки ушло слишком много кодов. Попробуйте позже',
-              )
-            }
-            const { limit } = allowance
-            if (now.getTime() - limitLoggedAt >= LIMIT_LOG_EVERY_MS) {
-              limitLoggedAt = now.getTime()
-              log(
-                `[${now.toISOString()}] Кабинет учеников: исчерпан суточный предел кодов входа ` +
-                  `(${limit.max} писем${limit === dailyMailLimits.loginCodes ? '' : ' на новые адреса'}), ` +
-                  'новые коды не отправляются. ' +
-                  'Похоже на рассылку на чужие адреса: проверьте запросы /api/learn/app/auth/request',
-              )
-            }
-            return tooMany(
-              c,
-              allowance.retryAfterMs,
-              'Вход по почте на сегодня временно недоступен. Попробуйте позже',
-            )
+          if (!answer.accepted) {
+            const message = {
+              attempts: undefined,
+              mailbox: 'На этот адрес за сутки ушло слишком много кодов. Попробуйте позже',
+              day: 'Вход по почте на сегодня временно недоступен. Попробуйте позже',
+            }[answer.reason]
+            return tooMany(c, answer.retryAfterMs, message)
           }
-          await learnAuth.requestCode(site, email)
           mail.wake()
           await warnIfNearLimit(site.name, now)
-          return c.json({ ok: true }, 200)
+          return c.json({ ok: true, busy: answer.busy }, 200)
         },
       )
       .post(

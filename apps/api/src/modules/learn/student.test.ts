@@ -481,10 +481,13 @@ describe('Вход и данные ученика', () => {
           .where(eq(mailOutbox.template, 'notification'))
       ).map((row) => row.recipient)
 
-    // Новые адреса выбрали свою часть предела: чужому адресу кода нет
+    // Новые адреса выбрали свою часть предела: чужому адресу кода нет, хотя ответ это не выдаёт
+    const codesTo = async (address: string) =>
+      (await api.db.select().from(mailOutbox).where(eq(mailOutbox.recipient, address))).length
     await fillOutbox('learn-login', dailyMailLimits.loginCodesNewAddresses.max)
     const stranger = await request('/auth/request', 'POST', { email: 'stranger@example.test' })
-    expect(stranger.status).toBe(429)
+    expect(stranger.status).toBe(200)
+    expect(await codesTo('stranger@example.test')).toBe(0)
     expect(logged.some((line) => line.includes('на новые адреса'))).toBe(true)
 
     // Приглашённый и ученик сайта получают код из запаса
@@ -494,6 +497,7 @@ describe('Вход и данные ученика', () => {
     expect((await request('/auth/request', 'POST', { email: 'invited@example.test' })).status).toBe(
       200,
     )
+    expect(await codesTo('invited@example.test')).toBe(1)
     expect(await warnings()).toEqual([])
 
     // Дошли до 80 % предела — владельцам одно письмо, а не на каждый следующий код

@@ -37,7 +37,25 @@ export function createRateLimiter({
     }
   }
 
+  /**
+   * Есть ли место под ещё один запрос, без учёта. ceiling — потолок ниже общего max: место до него
+   * может кончиться раньше, чем у остальных
+   */
+  function check(
+    key: string,
+    ceiling = max,
+  ): { allowed: true } | { allowed: false; retryAfterMs: number } {
+    const at = now()
+    const recent = (hits.get(key) ?? []).filter((time) => at - time < windowMs)
+    if (recent.length < ceiling) return { allowed: true }
+    // Место появится, когда запросов в окне станет меньше потолка
+    const oldest = recent[recent.length - ceiling] ?? at
+    return { allowed: false, retryAfterMs: Math.max(oldest + windowMs - at, 0) }
+  }
+
   return {
+    check,
+
     /**
      * Учесть запрос. allowed: false — лимит исчерпан, запрос не учитывается,
      * а retryAfterMs говорит, когда освободится место
@@ -46,11 +64,11 @@ export function createRateLimiter({
       const at = now()
       prune(at)
       const recent = (hits.get(key) ?? []).filter((time) => at - time < windowMs)
-      if (recent.length >= max) {
+      const free = check(key)
+      if (!free.allowed) {
         // set существующего ключа не двигает его в Map: отказ не продлевает жизнь ключа
         hits.set(key, recent)
-        const oldest = recent[0] ?? at
-        return { allowed: false, retryAfterMs: Math.max(oldest + windowMs - at, 0) }
+        return free
       }
       recent.push(at)
       // В конец Map: теперь это самый свежий ключ
