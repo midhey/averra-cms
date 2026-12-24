@@ -186,6 +186,39 @@ it('оставляет отклонённую запись в очереди и 
   expect(log).toHaveBeenCalledWith(expect.stringContaining('Озвучено 1, осталось 1'))
 })
 
+it('watch помнит неудачные фразы между проверками и сообщает о них установке', async () => {
+  await connect()
+  const stop = new AbortController()
+  engine.generate.mockImplementation(async ({ key }) => {
+    if (key === items[0].key) throw new Error('Модель не справилась')
+    return ogg
+  })
+  fetchUrl
+    .mockResolvedValueOnce(queue(items))
+    // Прежний API об отказах не знает и выдаёт ту же фразу снова и снова
+    .mockResolvedValueOnce(new Response(null, { status: 403 }))
+    .mockResolvedValueOnce(new Response(null, { status: 204 }))
+    .mockImplementation(async () => queue([items[0]]))
+  wait.mockResolvedValueOnce(undefined).mockImplementationOnce(async () => stop.abort())
+  expect(await cli(['watch'], { signal: stop.signal })).toBe(130)
+  expect(engine.generate.mock.calls.map(([{ key }]) => key)).toEqual(items.map(({ key }) => key))
+  expect(fetchUrl).toHaveBeenCalledWith(
+    `${audioUrl}/${items[0].key}/failure`,
+    expect.objectContaining({ method: 'POST', body: JSON.stringify({ reason: 'failed' }) }),
+  )
+})
+
+it('установка убрала неудачную фразу из очереди — run всё равно сообщает о ней кодом 1', async () => {
+  await connect()
+  engine.generate.mockRejectedValueOnce(new Error('Модель не справилась'))
+  fetchUrl
+    .mockResolvedValueOnce(queue([items[0]]))
+    .mockResolvedValueOnce(new Response(null, { status: 204 }))
+    .mockResolvedValueOnce(queue([]))
+  expect(await cli(['run'])).toBe(1)
+  expect(log).toHaveBeenCalledWith(expect.stringContaining('Озвучено 0, осталось 1'))
+})
+
 it('в watch проверяет очередь через заданный интервал и не запускает движок для пустой очереди', async () => {
   await connect()
   const stop = new AbortController()

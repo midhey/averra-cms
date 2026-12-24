@@ -60,6 +60,8 @@ export const VOICES = new Set(['af_heart', 'af_bella', 'am_michael', 'bf_emma', 
 const UUID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/
 const WINDOWS = process.platform === 'win32'
 const BATCH = 25
+// Столько же неудачную фразу не выдаёт API: сбой мог быть случайным. Длинную — до правки текста
+const RETRY_FAILED_MS = 60 * 60_000
 // Столько API держит запрос пустой очереди (learnAudioLimits.queueWaitSeconds)
 const QUEUE_WAIT = 20
 const HELP = `Коннектор озвучки Averra
@@ -313,6 +315,15 @@ function audioApi({ origin, siteId, token }, request) {
       })
       return status
     },
+    async failed(key, reason) {
+      await request(origin, `${base}/${key}/failure`, {
+        action: 'Сообщение о неудачной фразе',
+        method: 'POST',
+        headers: { ...headers, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ reason }),
+        statuses: [204, 409],
+      })
+    },
   }
 }
 
@@ -427,7 +438,7 @@ async function modelFile(cache, file, log, signal) {
   }
 }
 
-class PhraseTooLong extends Error {}
+export class PhraseTooLong extends Error {}
 class InferenceFailed extends Error {}
 
 async function openKokoro({ cacheDir, device, log, signal }) {
@@ -564,7 +575,8 @@ export async function kokoroEngine({
         raw = await synthesize(item)
       }
       signal.throwIfAborted()
-      if (!raw.audio.length || raw.audio.length / raw.sampling_rate > 120) throw new PhraseTooLong()
+      if (!raw.audio.length) throw new InferenceFailed()
+      if (raw.audio.length / raw.sampling_rate > 120) throw new PhraseTooLong()
       if (format === 'wav') return raw.toWav()
       const encoder = await opus({
         sampleRate: raw.sampling_rate,
@@ -582,24 +594,31 @@ export async function kokoroEngine({
   }
 }
 
-async function runQueue(api, getEngine, signal, log, wait = 0) {
+/** rejected — ключ фразы и время, до которого её не пробовать. watch хранит его между проверками */
+async function runQueue(api, getEngine, signal, log, { wait = 0, rejected = new Map() } = {}) {
   let rendered = 0
   let remaining
   let started
   let finished = false
-  const rejected = new Set()
+  let failures = 0
+  function reject(key, long) {
+    failures++
+    rejected.set(key, long ? Number.POSITIVE_INFINITY : Date.now() + RETRY_FAILED_MS)
+  }
   const rate = () =>
     started === undefined
       ? 0
       : Math.round((rendered * 60_000) / Math.max(1, performance.now() - started))
   try {
     for (;;) {
+      for (const [key, until] of rejected) if (until <= Date.now()) rejected.delete(key)
       const { queued, items } = await api.queue(
         Math.min(100, BATCH + rejected.size),
-        rendered ? 0 : wait,
+        rendered || failures ? 0 : wait,
       )
-      remaining = queued
-      if (!queued) {
+      // Неудачные фразы API в очередь не отдаёт, но они остались без записи
+      if (queued || !failures) remaining = queued
+      if (!queued && !failures) {
         finished = true
         return
       }
@@ -616,8 +635,17 @@ async function runQueue(api, getEngine, signal, log, wait = 0) {
         } catch (error) {
           signal.throwIfAborted()
           if (error instanceof VoiceError) throw error
-          rejected.add(item.key)
-          log(`Kokoro не смог озвучить фразу ${item.key}.`)
+          const long = error instanceof PhraseTooLong
+          log(
+            long
+              ? `Запись фразы ${item.key} длиннее 2 минут: разделите её текст в уроке.`
+              : `Kokoro не смог озвучить фразу ${item.key}.`,
+          )
+          reject(item.key, long)
+          await api.failed(item.key, long ? 'long' : 'failed').catch(() => {
+            // Прежний API об отказах не знает, а сеть могла моргнуть: остальным фразам это не мешает
+            signal.throwIfAborted()
+          })
           continue
         }
         signal.throwIfAborted()
@@ -626,7 +654,8 @@ async function runQueue(api, getEngine, signal, log, wait = 0) {
           remaining--
         } catch (error) {
           if (!(error instanceof HttpError) || ![400, 413, 415].includes(error.status)) throw error
-          rejected.add(item.key)
+          // Причину API уже записал сам
+          reject(item.key, error.status === 413)
           log(`Сервер отклонил запись для фразы ${item.key} (HTTP ${error.status}).`)
         }
       }
@@ -745,6 +774,7 @@ export async function runVoiceCli(
         await runQueue(api, getEngine, signal, log)
       } else {
         const interval = values.every && everyMs(values.every)
+        const rejected = new Map()
         if (!interval) log('Жду новые фразы. Остановить — Ctrl+C.')
         if (WINDOWS)
           log(
@@ -754,7 +784,10 @@ export async function runVoiceCli(
           const asked = performance.now()
           let failed = false
           try {
-            await runQueue(api, getEngine, signal, log, interval ? 0 : QUEUE_WAIT)
+            await runQueue(api, getEngine, signal, log, {
+              wait: interval ? 0 : QUEUE_WAIT,
+              rejected,
+            })
           } catch (error) {
             if (
               signal.aborted ||
