@@ -243,6 +243,32 @@ describe('права', () => {
     expect((await revoke(api.demoSiteId, ownerId)).status).toBe(204)
   })
 
+  it('администратор сайта не заменяет приглашение с ролью, которую сам не выдаёт', async () => {
+    const siteId = api.demoSiteId
+    const email = freshEmail()
+    const { id, token } = await invited(siteId, email, 'client')
+    const letters = (await inbox(email)).length
+    const refused = await invite(siteId, { email, role: 'editor' }, client.headers)
+    expect(refused.status).toBe(403)
+    expect(await refused.json()).toEqual({
+      error: {
+        code: 'forbidden',
+        message:
+          'На этот адрес уже отправлено приглашение с ролью «Администратор сайта». Заменить его может владелец',
+      },
+    })
+    // Прежняя ссылка работает, нового письма нет
+    expect((await lookup(token)).status).toBe(200)
+    expect(await inbox(email)).toHaveLength(letters)
+
+    // Истёкшее уже никого не пускает: мешать новому оно не должно
+    await api.db
+      .update(userInvitations)
+      .set({ createdAt: new Date('2026-01-01'), expiresAt: new Date('2026-01-08') })
+      .where(eq(userInvitations.id, id))
+    expect((await invite(siteId, { email, role: 'editor' }, client.headers)).status).toBe(201)
+  })
+
   it('токен API — 403, чужой сайт — 404', async () => {
     const { token } = await api.createToken(api.demoSiteId)
     const bearer = { authorization: `Bearer ${token}` }
@@ -373,6 +399,19 @@ describe('приглашение', () => {
       [second.id, 'pending'],
       [first.id, 'revoked'],
     ])
+  })
+
+  it('приглашения одного адреса идут по очереди: транзакция держит блокировку адреса', async () => {
+    // У PGlite одно соединение, саму гонку здесь не устроить: проверяем, что блокировка взята
+    const siteId = await newSite()
+    const locks = await api.db.transaction(async (tx) => {
+      await invitationsRepo(api.db).lockOpen(tx, siteId, freshEmail(), new Date())
+      const { rows } = await tx.execute(
+        sql`select 1 from pg_locks where locktype = 'advisory' and granted`,
+      )
+      return rows.length
+    })
+    expect(locks).toBe(1)
   })
 
   it('почта выключена — 503, приглашение не создаётся', async () => {

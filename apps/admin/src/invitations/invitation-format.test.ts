@@ -56,20 +56,27 @@ describe('повторное приглашение', () => {
     expect(pendingInvitationFor(invitations, 'old@example.ru')).toBeUndefined()
     expect(pendingInvitationFor(invitations, 'done@example.ru')).toBeUndefined()
     expect(pendingInvitationFor(invitations, '  ')).toBeUndefined()
-    expect(replaceWarning(undefined, 'client')).toBeUndefined()
+    expect(replaceWarning(undefined, 'client', ['client', 'editor'])).toBeUndefined()
   })
 
   it('другая роль — предупреждение называет обе, и что ссылка умрёт', () => {
-    const warning = replaceWarning(invitations[0], 'client')
+    const warning = replaceWarning(invitations[0], 'client', ['client', 'editor'])
     expect(warning).toContain('с ролью «Редактор»')
     expect(warning).toContain('роль станет «Администратор сайта»')
     expect(warning).toContain('ссылка из прежнего письма перестанет работать')
   })
 
   it('та же роль — просто «уже отправлено», без смены роли', () => {
-    const warning = replaceWarning(invitations[0], 'editor')
+    const warning = replaceWarning(invitations[0], 'editor', ['client', 'editor'])
     expect(warning).toContain('уже отправлено')
     expect(warning).not.toContain('роль станет')
+  })
+
+  it('роль, которую сам не выдаёшь, — замену не обещает, а отсылает к владельцу', () => {
+    const existing = { email: 'lera@example.ru', role: 'client', status: 'pending' } as const
+    const warning = replaceWarning(existing, 'editor', ['editor'])
+    expect(warning).toContain('Заменить его может владелец')
+    expect(warning).not.toContain('заменит его')
   })
 })
 

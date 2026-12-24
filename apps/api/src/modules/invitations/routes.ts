@@ -153,12 +153,22 @@ export function siteInvitationsRoutes({ db, mail, adminUrl }: InvitationDeps) {
       email,
       role,
       inviter,
+      // Как «Отозвать» и «Повторить»: чужое приглашение с ролью выше своей прав не трогаем
+      mayReplace: (current) => canAssign(c.var.siteRole, current),
       adminUrl,
       now,
       secretBox: mail.runtime.secretBox,
     })
     if (!result.ok) {
       if (result.problem === 'site_not_found') return c.json(notFound('Сайт не найден'), 404)
+      if (result.problem === 'held') {
+        return c.json(
+          forbidden(
+            `На этот адрес уже отправлено приглашение с ролью «${roleLabels[result.role]}». Заменить его может владелец`,
+          ),
+          403,
+        )
+      }
       const message =
         result.problem === 'owner'
           ? 'Это владелец админки: ему и так открыты все сайты'

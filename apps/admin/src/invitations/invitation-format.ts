@@ -50,10 +50,17 @@ export function pendingInvitationFor<T extends PendingCandidate>(
 /**
  * Что сказать до отправки, если адрес уже приглашён: новое приглашение молча заменяет прежнее —
  * отзывает его ссылку и ставит выбранную сейчас роль. Нет ждущего приглашения — предупреждать
- * не о чем
+ * не о чем. Роль, которую сам не выдаёшь (assignable), заменить не выйдет: API откажет
  */
-export function replaceWarning(existing: PendingCandidate | undefined, role: InvitationRole) {
+export function replaceWarning(
+  existing: PendingCandidate | undefined,
+  role: InvitationRole,
+  assignable: readonly InvitationRole[],
+) {
   if (!existing) return undefined
+  if (!assignable.includes(existing.role)) {
+    return `На ${existing.email} уже отправлено приглашение с ролью «${roleLabels[existing.role]}». Заменить его может владелец.`
+  }
   if (existing.role === role) {
     return `На ${existing.email} приглашение уже отправлено. Новое заменит его: ссылка из прежнего письма перестанет работать.`
   }
