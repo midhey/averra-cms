@@ -892,7 +892,7 @@ json_num() {
 # dbBytes — сжатый дамп (развёрнутая база в несколько раз больше), mediaBytes — архив медиатеки.
 # Итога нет — пусто: оценить нечем
 need_space_kb() {
-  local state db media extra
+  local state db media extra voice=0
   state="$(cat "$STATE_DIR/backup-last-ok.json" 2>/dev/null || true)"
   db="$(json_num "$state" dbBytes)"
   media="$(json_num "$state" mediaBytes)"
@@ -900,8 +900,12 @@ need_space_kb() {
   case "$1" in
     # Дамп и архив + проверочная копия базы (×4 от дампа) + запас 512 МБ
     backup) extra=524288; printf '%s' $(((db * 5 + media) / 1024 + extra)) ;;
-    # То же + образы новой версии (~1 ГБ)
-    update) extra=1572864; printf '%s' $(((db * 5 + media) / 1024 + extra)) ;;
+    # То же + образы новой версии (~1 ГБ) и ещё ~1 ГБ, если на сервере стоит озвучка
+    update)
+      ! voice_enabled || voice=1048576
+      extra=$((1572864 + voice))
+      printf '%s' $(((db * 5 + media) / 1024 + extra))
+      ;;
     # База бэкапа рядом с прежней, распакованная медиатека рядом с прежней, запас 1 ГБ
     restore) extra=1048576; printf '%s' $(((db * 8 + media * 2) / 1024 + extra)) ;;
   esac
@@ -2627,7 +2631,7 @@ check_update() (
   printf '%s\n' "$epoch" >"$STATE_DIR/.check-update-at"
   # Диапазоны в шаблонах — по байтам, а не по правилам языка системы
   local LC_ALL=C
-  local current source api_image web_image tmp out error='' version
+  local current source images=() api_image web_image voice_image tmp out error='' version
   current="$(env_get AVERRA_VERSION)"
   if [[ ! "$current" =~ $VERSION_RE ]]; then
     say "в $ENV_FILE нет AVERRA_VERSION: это папка установки?"
@@ -2648,6 +2652,12 @@ check_update() (
   [[ -n "$api_image" ]] || api_image='ghcr.io/midhey/averra-api'
   web_image="$(env_get AVERRA_WEB_IMAGE)"
   [[ -n "$web_image" ]] || web_image='ghcr.io/midhey/averra-web'
+  images=("$api_image" "$web_image")
+  # С озвучкой обновление скачивает и её образ, а собирается он отдельно от остальных
+  if voice_enabled; then
+    voice_image="$(env_get AVERRA_VOICE_IMAGE)"
+    images+=("${voice_image:-ghcr.io/midhey/averra-voice}")
+  fi
   tmp="$(mktemp -d)"
   local code=0
   if command -v curl >/dev/null 2>&1; then
@@ -2684,7 +2694,7 @@ check_update() (
       # покажет причину, а следующая проверка найдёт версию, когда образы соберутся
       version="${BASH_REMATCH[1]}"
       if version_gt "$version" "$current" &&
-        ! release_images_published "$version" "$api_image" "$web_image"; then
+        ! release_images_published "$version" "${images[@]}"; then
         error="образы версии $version в реестре не найдены или реестр не ответил: релиз только что вышел, его сборка не прошла или нет связи с реестром"
       fi
     fi
@@ -3251,6 +3261,8 @@ cmd_status() {
 # около 3,8 ГиБ, образ занимает около 1 ГБ, и столько же нужно на его следующую версию
 VOICE_MIN_MEMORY_KB=$((3584 * 1024))
 VOICE_MIN_FREE_KB=$((3 * 1024 * 1024))
+
+voice_enabled() { [[ ",$(env_get COMPOSE_PROFILES)," == *,voice,* ]]; }
 
 # Прочие профили Compose из .env остаются как были
 voice_profiles() {

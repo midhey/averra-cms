@@ -23,7 +23,7 @@ describe('обновление', () => {
       // Прежний API остановлен до дампа: всё, что он принял, есть в бэкапе
       'docker compose stop api',
       'docker compose exec -T postgres pg_dump -U averra -d averra -Fc',
-      'docker compose run --rm --no-deps -T --entrypoint tar api --exclude=media/.averra-* -C /data -czf - media',
+      expect.stringMatching(/^docker compose run --rm --no-deps -T --entrypoint sh api -c tar /),
       'docker compose up -d api',
       'compose.yaml=# compose ghcr.io/midhey/averra-api:0.7.0',
       expect.stringMatching(/^docker compose exec -T api node -e fetch/),
@@ -107,6 +107,22 @@ describe('обновление', () => {
       result: 'failed',
       error: expect.stringContaining('мало места на диске'),
     })
+  })
+
+  it('с озвучкой на сервере место считается и под её образ', () => {
+    for (const [env, status] of [
+      [[], 0],
+      [['COMPOSE_PROFILES=monitoring,voice'], 1],
+    ] as const) {
+      const srv = server({ env: [...env] })
+      mkdirSync(join(srv.dir, 'state'), { recursive: true })
+      writeFileSync(
+        join(srv.dir, 'state', 'backup-last-ok.json'),
+        JSON.stringify({ name: '20261201-030000-scheduled', dbBytes: 1024, mediaBytes: 1024 }),
+      )
+      const run = srv.run(['update', '--version', '0.7.0', '--yes'], { freeKb: 2 * 1024 * 1024 })
+      expect(run.status, run.output).toBe(status)
+    }
   })
 
   it('неудачное обновление образы не трогает: откату нужна прежняя версия', () => {

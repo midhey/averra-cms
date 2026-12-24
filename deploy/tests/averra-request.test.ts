@@ -93,6 +93,16 @@ describe('проверка новой версии', () => {
     expect(latest.calls().join('\n')).not.toContain('manifest')
   })
 
+  it('озвучка на сервере включена — версия находится только вместе с её образом', () => {
+    const noVoice = { noManifest: 'averra-voice:0.7.0' }
+    const on = server({ env: ['COMPOSE_PROFILES=monitoring,voice'] })
+    expect(on.run(['check-update'], noVoice).status).toBe(1)
+    expect(on.state('release-check.json').error).toContain('образы версии 0.7.0')
+    const off = server({ env: ['COMPOSE_PROFILES=monitoring'] })
+    expect(off.run(['check-update'], noVoice).status).toBe(0)
+    expect(off.calls().join('\n')).not.toContain('averra-voice')
+  })
+
   it('последняя версия уже стоит — «новых версий нет»', () => {
     const srv = server({ env: ['AVERRA_VERSION=0.7.0'] })
     const run = srv.run(['check-update'])
