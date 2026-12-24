@@ -50,6 +50,7 @@ function fakeApi(over: Record<string, unknown> = {}) {
           total: 4,
           ready: 1,
           workers: [],
+          failed: { total: 0, phrases: [] },
           courses: [{ slug: 'english', title: 'Английский', ready: 1, total: 4 }],
           server: state.server,
           ...over,
@@ -114,6 +115,28 @@ it('показывает готовность, сохраняет место, г
   // Правок больше нет: кнопка недоступна, но не disabled — фокус остался на ней
   expect(save.getAttribute('aria-disabled')).toBe('true')
   expect(document.activeElement).toBe(save)
+})
+
+it('показывает, какие фразы не записались и почему', async () => {
+  fakeApi({
+    failed: {
+      total: 3,
+      phrases: [
+        { key: 'a', text: 'Good morning. How are you?', reason: 'long' },
+        { key: 'b', text: 'Nice to meet you.', reason: 'failed' },
+      ],
+    },
+  })
+  await renderWithRouter(<AudioScreen />, '/learn/audio')
+  expect(await screen.findByText('Не записались 3 фразы')).toBeTruthy()
+  const items = within(screen.getByRole('list', { name: 'Фразы без записи' }))
+    .getAllByRole('listitem')
+    .map((item) => item.textContent)
+  expect(items).toEqual([
+    expect.stringMatching(/^Good morning.*длиннее 2 минут.*Разделите/),
+    expect.stringMatching(/^Nice to meet you.*через час/),
+  ])
+  expect(screen.getByText('И ещё 1 фраза.')).toBeTruthy()
 })
 
 it('слабый сервер выбрать нельзя, а проверку можно повторить', async () => {

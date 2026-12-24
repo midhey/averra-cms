@@ -23,6 +23,24 @@
   list-style: none;
 }
 
+.failures {
+  display: grid;
+  gap: var(--space-2);
+  padding: 0;
+  margin: 0;
+  list-style: none;
+
+  &:not(:last-child) {
+    margin-block-end: var(--space-2);
+  }
+}
+
+// Начало фразы строкой выше причины: иначе длинный диалог сливается с ней
+.failedText {
+  display: block;
+  overflow-wrap: anywhere;
+}
+
 .coverage {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;

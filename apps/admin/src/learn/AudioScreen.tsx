@@ -20,6 +20,7 @@ import { SegmentedControl } from '../ui/SegmentedControl'
 import { StatusPill } from '../ui/StatusPill'
 import { useSiteId, useSitePageTitle } from '../use-site'
 import { AudioCoverage } from './AudioCoverage'
+import { AudioFailures } from './AudioFailures'
 import styles from './AudioScreen.module.scss'
 import {
   type AudioComputer,
@@ -137,6 +138,7 @@ export function AudioScreen() {
             Опубликуйте урок, и новые или изменённые фразы озвучатся сами. Готовая запись сразу
             звучит в уроке, а пока её нет, фразу читает голос браузера.
           </p>
+          <AudioFailures {...data.failed} />
           {courses.length ? (
             <ul className={styles.courses}>
               {courses.map(({ slug, ...course }) => (
