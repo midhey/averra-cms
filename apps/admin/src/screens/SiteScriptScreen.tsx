@@ -33,7 +33,7 @@ import {
   PreviewSkeleton,
 } from '../editor/Preview'
 import { SandboxPreview } from '../editor/SandboxPreview'
-import { SiteHistory } from '../editor/SiteHistory'
+import { SiteHistory, useRestoringRevision } from '../editor/SiteHistory'
 import {
   draftChangedNotice,
   freshLoadedNotice,
@@ -46,6 +46,7 @@ import { mediaMapOf } from '../media/media-format'
 import { mediaQuery, pageQuery, queryKeys, siteQuery, siteScriptQuery } from '../queries'
 import { UnsavedChangesGuard, useReportUnsaved } from '../seo/unsaved'
 import { CodeEditor } from '../ui/CodeEditor'
+import { FormLock } from '../ui/FormLock'
 import { InlineAlert } from '../ui/InlineAlert'
 import { LongTextField } from '../ui/LongTextField'
 import { Note } from '../ui/Note'
@@ -217,6 +218,9 @@ function SiteScriptEditor({ siteId, state }: { siteId: string; state: State }) {
     }
   }
 
+  // Возврат версии и загрузка свежего черновика заменяют форму целиком: поля на это время закрыты
+  const locked = useRestoringRevision(siteId, 'script') || reloading
+
   const showProblems = () => {
     const line = problems.find((item) => item.level === 'error' && item.line !== undefined)?.line
     if (line !== undefined) selectCodeLine(codeRef.current, line, false)
@@ -246,34 +250,36 @@ function SiteScriptEditor({ siteId, state }: { siteId: string; state: State }) {
             ссылки и формы обязаны работать. На сайте скрипт — отдельным файлом, после загрузки
             страницы. Скрипты отдельных блоков — на вкладке «Скрипт» своего блока.
           </Note>
-          <CodeEditor
-            label="Скрипт"
-            hint="Тело функции: можно await, нельзя import. Ошибка в скрипте не ломает страницу и другие скрипты"
-            language="js"
-            value={form.script}
-            onChange={(script) => {
-              setForm((current) => ({ ...current, script }))
-              actions.clear()
-            }}
-            marks={codeMarks(problems)}
-            textareaRef={codeRef}
-          />
-          <CodeProblems
-            id={problemsId}
-            problems={problems}
-            onJump={(line) => selectCodeLine(codeRef.current, line)}
-          />
-          <LongTextField
-            label="Домены внешних скриптов"
-            hint="Один на строку, например https://widget.example.ru. С них скрипту можно грузить код, стили, картинки, фреймы и делать запросы — их разрешит CSP сайта. Метрику и GA4 добавлять не нужно"
-            mono
-            value={form.origins}
-            error={originsError}
-            onChange={(origins) => {
-              setForm((current) => ({ ...current, origins }))
-              actions.clear()
-            }}
-          />
+          <FormLock locked={locked}>
+            <CodeEditor
+              label="Скрипт"
+              hint="Тело функции: можно await, нельзя import. Ошибка в скрипте не ломает страницу и другие скрипты"
+              language="js"
+              value={form.script}
+              onChange={(script) => {
+                setForm((current) => ({ ...current, script }))
+                actions.clear()
+              }}
+              marks={codeMarks(problems)}
+              textareaRef={codeRef}
+            />
+            <CodeProblems
+              id={problemsId}
+              problems={problems}
+              onJump={(line) => selectCodeLine(codeRef.current, line)}
+            />
+            <LongTextField
+              label="Домены внешних скриптов"
+              hint="Один на строку, например https://widget.example.ru. С них скрипту можно грузить код, стили, картинки, фреймы и делать запросы — их разрешит CSP сайта. Метрику и GA4 добавлять не нужно"
+              mono
+              value={form.origins}
+              error={originsError}
+              onChange={(origins) => {
+                setForm((current) => ({ ...current, origins }))
+                actions.clear()
+              }}
+            />
+          </FormLock>
           <div className={styles.actions}>
             <DraftActionBar
               draft={actions}

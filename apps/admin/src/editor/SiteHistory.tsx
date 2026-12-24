@@ -1,4 +1,4 @@
-import { useMutation, useQuery } from '@tanstack/react-query'
+import { useIsMutating, useMutation, useQuery } from '@tanstack/react-query'
 import { useId, useRef, useState } from 'react'
 import { api } from '../api'
 import { apiRequestError, messageOf } from '../errors'
@@ -34,6 +34,15 @@ type Props = {
   onLoadFresh?: () => Promise<boolean>
 }
 
+const restoreKey = (siteId: string, entity: SiteRevisionEntity) => ['restore', siteId, entity]
+
+/**
+ * Идёт возврат версии из истории: он заменит форму экрана целиком, и на это время она не должна
+ * принимать правки (FormLock)
+ */
+export const useRestoringRevision = (siteId: string, entity: SiteRevisionEntity) =>
+  useIsMutating({ mutationKey: restoreKey(siteId, entity) }) > 0
+
 /** История общих настроек: тот же возврат в черновик, что у страниц, без предпросмотра версии */
 export function SiteHistory({
   siteId,
@@ -55,6 +64,7 @@ export function SiteHistory({
   const history = useQuery({ ...siteRevisionsQuery(siteId, entity), enabled: open })
   const selected = history.data?.find((revision) => revision.id === selectedId)
   const restore = useMutation({
+    mutationKey: restoreKey(siteId, entity),
     mutationFn: async () => {
       if (!selected) return
       const res = await api.sites[':siteId'][entity].revisions[':revisionId'].restore.$post({

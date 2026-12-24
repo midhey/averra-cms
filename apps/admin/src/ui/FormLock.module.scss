@@ -1,0 +1,6 @@
+@use "@averra/ui" as ui;
+
+// Обёртка только ради inert: раскладку полей задаёт экран
+.lock {
+  display: contents;
+}

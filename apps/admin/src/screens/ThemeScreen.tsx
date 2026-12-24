@@ -32,7 +32,7 @@ import {
   Preview,
   PreviewSkeleton,
 } from '../editor/Preview'
-import { SiteHistory } from '../editor/SiteHistory'
+import { SiteHistory, useRestoringRevision } from '../editor/SiteHistory'
 import {
   draftChangedNotice,
   freshLoadedNotice,
@@ -67,6 +67,7 @@ import {
 } from '../theme/theme-format'
 import { CodeEditor } from '../ui/CodeEditor'
 import { Select, TextInput } from '../ui/Field'
+import { FormLock } from '../ui/FormLock'
 import { InlineAlert } from '../ui/InlineAlert'
 import { Note } from '../ui/Note'
 import { PageHeader } from '../ui/PageHeader'
@@ -309,6 +310,9 @@ function ThemeEditor({
     }
   }
 
+  // Возврат версии и загрузка свежего черновика заменяют форму целиком: поля на это время закрыты
+  const locked = useRestoringRevision(siteId, 'theme') || reloading
+
   const preset = theme ? presetOf(theme) : undefined
   // CSS окон проверяется на лету тем же движком, что на сервере: ошибки и предупреждения со строкой
   const windowCssProblems = useMemo(
@@ -337,259 +341,261 @@ function ThemeEditor({
             Тему меняет владелец установки (студия): смена темы пересобирает весь сайт.
           </InlineAlert>
         )}
-        <Section title="Готовые темы" card>
-          <SegmentedControl<ThemePresetId | typeof CUSTOM>
-            legend="Готовые темы"
-            hideLegend
-            appearance="cards"
-            name="preset"
-            disabled={readOnly}
-            options={themePresets.map((item) => ({
-              value: item.id,
-              label: item.title,
-              thumbnail: <ThemeSwatch theme={item.theme} />,
-            }))}
-            value={preset?.id ?? CUSTOM}
-            onChange={(id) => {
-              const picked = themePresets.find((item) => item.id === id)
-              if (picked) change(formOf(picked.theme))
-              errors.showServerErrors({})
-            }}
-          />
-          <Note>
-            {preset
-              ? `Сейчас — «${preset.title}». Любую можно подправить ниже.`
-              : 'Своя тема: цвета или шрифты отличаются от готовых.'}
-          </Note>
-        </Section>
-
-        <Section
-          title="Цвета"
-          description="Контраст пересчитывается сразу: текст — от 4,5, акцент как ссылка — от 3"
-          card
-        >
-          <div className={styles.colors}>
-            {themeColorRoles.map((role) => {
-              return (
-                <ColorRow
-                  key={role}
-                  colorRole={role}
-                  title={themeColorTitles[role]}
-                  value={form.colors[role]}
-                  swatch={previewTheme.colors[role]}
-                  check={rowCheck(role, checks)}
-                  error={fieldError(errors.errors, `colors.${role}`)}
-                  disabled={readOnly}
-                  onChange={(value) => setColor(role, value)}
-                />
-              )
-            })}
-          </div>
-          {blocking.length > 0 && (
-            <InlineAlert tone="danger" title="Так сохранить нельзя">
-              {blocking.map((check) => `${check.label}: ${contrastText(check)}`).join('; ')}. Текст
-              или рамка фокуса будут плохо видны — поправьте цвета.
-            </InlineAlert>
-          )}
-          {warnings.length > 0 && (
-            <InlineAlert tone="warning" title="Стоит поправить">
-              {warnings.map((check) => `${check.label}: ${contrastText(check)}`).join('; ')}.
-              Сохранить можно, но эти цвета будут хуже заметны.
-            </InlineAlert>
-          )}
-        </Section>
-
-        <ThemePaletteFields
-          value={form.palette}
-          swatches={previewTheme.palette}
-          errors={errors.errors}
-          disabled={readOnly}
-          onChange={(palette, field) => change({ ...form, palette }, field)}
-        />
-
-        <Section title="Шрифты" card>
-          <div className={styles.fonts}>
-            {(['heading', 'body', 'accent', 'mono'] as const).map((role) => (
-              <Select
-                key={role}
-                label={fontRoleTitles[role]}
-                hint={
-                  role === 'accent'
-                    ? 'Подписи и пометки в своих блоках'
-                    : role === 'mono'
-                      ? 'Номера и надзаголовки в своих блоках (var(--font-mono))'
-                      : undefined
-                }
-                name={`fonts.${role}`}
-                value={form.fonts[role] ?? ''}
-                disabled={readOnly}
-                onChange={(event) => {
-                  const font = fontGroups
-                    .flatMap((group) => group.fonts)
-                    .find((item) => item === event.target.value)
-                  if (font) {
-                    change({ ...form, fonts: { ...form.fonts, [role]: font } })
-                  } else if (role === 'accent' || role === 'mono') {
-                    // «Как у заголовков» и «Шрифт устройства»: шрифт роли не задан
-                    const { [role]: _unset, ...fonts } = form.fonts
-                    change({ ...form, fonts })
-                  }
-                }}
-              >
-                {role === 'accent' && <option value="">Как у заголовков</option>}
-                {role === 'mono' && <option value="">Моноширинный шрифт устройства</option>}
-                {fontGroups.map((group) => (
-                  <optgroup key={group.label} label={group.label}>
-                    {group.fonts.map((font) => (
-                      <option key={font} value={font}>
-                        {fontTitle(font)}
-                      </option>
-                    ))}
-                  </optgroup>
-                ))}
-              </Select>
-            ))}
-          </div>
-          <Note>
-            Шрифты лежат на сервере сайта, с кириллицей. Google Fonts сайт не трогает, а посетитель
-            скачивает только выбранные начертания. Акцентный шрифт не выбран — подписи в своих
-            блоках набираются шрифтом заголовков.
-          </Note>
-        </Section>
-
-        <Section title="Скругления" card>
-          <SegmentedControl
-            legend="Скругления"
-            hideLegend
-            wrap
-            name="radius"
-            disabled={readOnly}
-            options={ThemeRadius.options.map((radius) => ({
-              value: radius,
-              label: themeRadiusTitles[radius],
-            }))}
-            value={form.radius}
-            onChange={(radius) => change({ ...form, radius })}
-          />
-        </Section>
-
-        <Section
-          title="Страница и браузер"
-          description="Фон под всеми блоками, кольцо фокуса с клавиатуры и цвет строки браузера на телефоне"
-          card
-        >
-          <MediaPickField
-            siteId={siteId}
-            label="Фон-картинка страницы"
-            name="background.mediaId"
-            value={form.background?.mediaId ?? null}
-            disabled={readOnly}
-            error={fieldError(errors.errors, 'background.mediaId')}
-            onChange={(mediaId) => {
-              const { background: _old, ...rest } = form
-              change(
-                mediaId
-                  ? { ...rest, background: { mediaId, size: form.background?.size ?? 'tile' } }
-                  : rest,
-                'background.mediaId',
-              )
-            }}
-            hint="Узор (зерно бумаги, лёгкая текстура) или картинка на всю страницу. Под ней — цвет «Фон»: текст проверен на нём, поэтому картинка — светлая и спокойная. Форматы PNG, JPEG, WebP; SVG для фона не подходит"
-          />
-          {form.background && (
-            <SegmentedControl
-              legend="Как лежит картинка"
-              name="background.size"
+        <FormLock locked={locked}>
+          <Section title="Готовые темы" card>
+            <SegmentedControl<ThemePresetId | typeof CUSTOM>
+              legend="Готовые темы"
+              hideLegend
+              appearance="cards"
+              name="preset"
               disabled={readOnly}
-              options={ThemeBackgroundSize.options.map((size) => ({
-                value: size,
-                label: themeBackgroundSizeTitles[size],
+              options={themePresets.map((item) => ({
+                value: item.id,
+                label: item.title,
+                thumbnail: <ThemeSwatch theme={item.theme} />,
               }))}
-              value={form.background.size}
-              onChange={(size) =>
-                form.background && change({ ...form, background: { ...form.background, size } })
-              }
+              value={preset?.id ?? CUSTOM}
+              onChange={(id) => {
+                const picked = themePresets.find((item) => item.id === id)
+                if (picked) change(formOf(picked.theme))
+                errors.showServerErrors({})
+              }}
             />
-          )}
-          <TextInput
-            label="Кольцо фокуса"
-            name="focus"
-            mono
-            spellCheck={false}
-            maxLength={7}
-            placeholder={form.colors.accent}
-            value={form.focus ?? ''}
-            disabled={readOnly}
-            error={fieldError(errors.errors, 'focus')}
-            onChange={(event) => {
-              const value = normalizeHex(event.target.value)
-              const { focus: _old, ...rest } = form
-              change(value.trim() === '' ? rest : { ...rest, focus: value }, 'focus')
-            }}
-            hint={focusHint(theme)}
-          />
-          <Select
-            label="Цвет строки браузера"
-            name="browserColor"
-            value={form.browserColor ?? ''}
-            disabled={readOnly}
-            hint="Полоса браузера на телефоне (Android): обычно фон или фирменный цвет"
-            onChange={(event) => {
-              const value = event.target.value
-              const { browserColor: _old, ...rest } = form
-              const role = (
-                Object.keys(browserColorTitles) as (keyof typeof browserColorTitles)[]
-              ).find((item) => item === value)
-              change(role ? { ...rest, browserColor: role } : rest)
-            }}
-          >
-            <option value="">Как фон</option>
-            {(Object.keys(browserColorTitles) as (keyof typeof browserColorTitles)[])
-              .filter((role) => role !== 'background')
-              .map((role) => (
-                <option key={role} value={role}>
-                  {browserColorTitles[role]}
-                </option>
-              ))}
-          </Select>
-        </Section>
+            <Note>
+              {preset
+                ? `Сейчас — «${preset.title}». Любую можно подправить ниже.`
+                : 'Своя тема: цвета или шрифты отличаются от готовых.'}
+            </Note>
+          </Section>
 
-        <Section
-          title="Окна сайта"
-          description="Страницы, которые открываются окном поверх других (SEO страницы → «Окно»)"
-          card
-        >
-          <CodeEditor
-            label="Свой CSS окон"
-            hint="Необязательно. :scope — само окно, «> section» — блоки окна. Цвета и шрифты — переменными темы: var(--color-surface), var(--font-heading). Проверяется так же, как CSS своих блоков"
-            language="css"
-            rows={8}
-            textareaRef={windowCssRef}
-            value={form.windowCss ?? ''}
-            readOnly={readOnly}
-            error={fieldError(errors.errors, 'windowCss')}
-            onChange={(windowCss) => change({ ...form, windowCss }, 'windowCss')}
+          <Section
+            title="Цвета"
+            description="Контраст пересчитывается сразу: текст — от 4,5, акцент как ссылка — от 3"
+            card
+          >
+            <div className={styles.colors}>
+              {themeColorRoles.map((role) => {
+                return (
+                  <ColorRow
+                    key={role}
+                    colorRole={role}
+                    title={themeColorTitles[role]}
+                    value={form.colors[role]}
+                    swatch={previewTheme.colors[role]}
+                    check={rowCheck(role, checks)}
+                    error={fieldError(errors.errors, `colors.${role}`)}
+                    disabled={readOnly}
+                    onChange={(value) => setColor(role, value)}
+                  />
+                )
+              })}
+            </div>
+            {blocking.length > 0 && (
+              <InlineAlert tone="danger" title="Так сохранить нельзя">
+                {blocking.map((check) => `${check.label}: ${contrastText(check)}`).join('; ')}.
+                Текст или рамка фокуса будут плохо видны — поправьте цвета.
+              </InlineAlert>
+            )}
+            {warnings.length > 0 && (
+              <InlineAlert tone="warning" title="Стоит поправить">
+                {warnings.map((check) => `${check.label}: ${contrastText(check)}`).join('; ')}.
+                Сохранить можно, но эти цвета будут хуже заметны.
+              </InlineAlert>
+            )}
+          </Section>
+
+          <ThemePaletteFields
+            value={form.palette}
+            swatches={previewTheme.palette}
+            errors={errors.errors}
+            disabled={readOnly}
+            onChange={(palette, field) => change({ ...form, palette }, field)}
           />
-          {windowCssProblems.length > 0 && (
-            <InlineAlert
-              tone={
-                windowCssProblems.some((problem) => problem.level === 'error')
-                  ? 'danger'
-                  : 'warning'
-              }
-              title="В CSS окон"
+
+          <Section title="Шрифты" card>
+            <div className={styles.fonts}>
+              {(['heading', 'body', 'accent', 'mono'] as const).map((role) => (
+                <Select
+                  key={role}
+                  label={fontRoleTitles[role]}
+                  hint={
+                    role === 'accent'
+                      ? 'Подписи и пометки в своих блоках'
+                      : role === 'mono'
+                        ? 'Номера и надзаголовки в своих блоках (var(--font-mono))'
+                        : undefined
+                  }
+                  name={`fonts.${role}`}
+                  value={form.fonts[role] ?? ''}
+                  disabled={readOnly}
+                  onChange={(event) => {
+                    const font = fontGroups
+                      .flatMap((group) => group.fonts)
+                      .find((item) => item === event.target.value)
+                    if (font) {
+                      change({ ...form, fonts: { ...form.fonts, [role]: font } })
+                    } else if (role === 'accent' || role === 'mono') {
+                      // «Как у заголовков» и «Шрифт устройства»: шрифт роли не задан
+                      const { [role]: _unset, ...fonts } = form.fonts
+                      change({ ...form, fonts })
+                    }
+                  }}
+                >
+                  {role === 'accent' && <option value="">Как у заголовков</option>}
+                  {role === 'mono' && <option value="">Моноширинный шрифт устройства</option>}
+                  {fontGroups.map((group) => (
+                    <optgroup key={group.label} label={group.label}>
+                      {group.fonts.map((font) => (
+                        <option key={font} value={font}>
+                          {fontTitle(font)}
+                        </option>
+                      ))}
+                    </optgroup>
+                  ))}
+                </Select>
+              ))}
+            </div>
+            <Note>
+              Шрифты лежат на сервере сайта, с кириллицей. Google Fonts сайт не трогает, а
+              посетитель скачивает только выбранные начертания. Акцентный шрифт не выбран — подписи
+              в своих блоках набираются шрифтом заголовков.
+            </Note>
+          </Section>
+
+          <Section title="Скругления" card>
+            <SegmentedControl
+              legend="Скругления"
+              hideLegend
+              wrap
+              name="radius"
+              disabled={readOnly}
+              options={ThemeRadius.options.map((radius) => ({
+                value: radius,
+                label: themeRadiusTitles[radius],
+              }))}
+              value={form.radius}
+              onChange={(radius) => change({ ...form, radius })}
+            />
+          </Section>
+
+          <Section
+            title="Страница и браузер"
+            description="Фон под всеми блоками, кольцо фокуса с клавиатуры и цвет строки браузера на телефоне"
+            card
+          >
+            <MediaPickField
+              siteId={siteId}
+              label="Фон-картинка страницы"
+              name="background.mediaId"
+              value={form.background?.mediaId ?? null}
+              disabled={readOnly}
+              error={fieldError(errors.errors, 'background.mediaId')}
+              onChange={(mediaId) => {
+                const { background: _old, ...rest } = form
+                change(
+                  mediaId
+                    ? { ...rest, background: { mediaId, size: form.background?.size ?? 'tile' } }
+                    : rest,
+                  'background.mediaId',
+                )
+              }}
+              hint="Узор (зерно бумаги, лёгкая текстура) или картинка на всю страницу. Под ней — цвет «Фон»: текст проверен на нём, поэтому картинка — светлая и спокойная. Форматы PNG, JPEG, WebP; SVG для фона не подходит"
+            />
+            {form.background && (
+              <SegmentedControl
+                legend="Как лежит картинка"
+                name="background.size"
+                disabled={readOnly}
+                options={ThemeBackgroundSize.options.map((size) => ({
+                  value: size,
+                  label: themeBackgroundSizeTitles[size],
+                }))}
+                value={form.background.size}
+                onChange={(size) =>
+                  form.background && change({ ...form, background: { ...form.background, size } })
+                }
+              />
+            )}
+            <TextInput
+              label="Кольцо фокуса"
+              name="focus"
+              mono
+              spellCheck={false}
+              maxLength={7}
+              placeholder={form.colors.accent}
+              value={form.focus ?? ''}
+              disabled={readOnly}
+              error={fieldError(errors.errors, 'focus')}
+              onChange={(event) => {
+                const value = normalizeHex(event.target.value)
+                const { focus: _old, ...rest } = form
+                change(value.trim() === '' ? rest : { ...rest, focus: value }, 'focus')
+              }}
+              hint={focusHint(theme)}
+            />
+            <Select
+              label="Цвет строки браузера"
+              name="browserColor"
+              value={form.browserColor ?? ''}
+              disabled={readOnly}
+              hint="Полоса браузера на телефоне (Android): обычно фон или фирменный цвет"
+              onChange={(event) => {
+                const value = event.target.value
+                const { browserColor: _old, ...rest } = form
+                const role = (
+                  Object.keys(browserColorTitles) as (keyof typeof browserColorTitles)[]
+                ).find((item) => item === value)
+                change(role ? { ...rest, browserColor: role } : rest)
+              }}
             >
-              <ul className={styles.problems}>
-                {windowCssProblems.map((problem, index) => (
-                  <li key={index}>
-                    {problem.line ? `Строка ${problem.line}: ` : ''}
-                    {problem.message}
-                  </li>
+              <option value="">Как фон</option>
+              {(Object.keys(browserColorTitles) as (keyof typeof browserColorTitles)[])
+                .filter((role) => role !== 'background')
+                .map((role) => (
+                  <option key={role} value={role}>
+                    {browserColorTitles[role]}
+                  </option>
                 ))}
-              </ul>
-            </InlineAlert>
-          )}
-        </Section>
+            </Select>
+          </Section>
+
+          <Section
+            title="Окна сайта"
+            description="Страницы, которые открываются окном поверх других (SEO страницы → «Окно»)"
+            card
+          >
+            <CodeEditor
+              label="Свой CSS окон"
+              hint="Необязательно. :scope — само окно, «> section» — блоки окна. Цвета и шрифты — переменными темы: var(--color-surface), var(--font-heading). Проверяется так же, как CSS своих блоков"
+              language="css"
+              rows={8}
+              textareaRef={windowCssRef}
+              value={form.windowCss ?? ''}
+              readOnly={readOnly}
+              error={fieldError(errors.errors, 'windowCss')}
+              onChange={(windowCss) => change({ ...form, windowCss }, 'windowCss')}
+            />
+            {windowCssProblems.length > 0 && (
+              <InlineAlert
+                tone={
+                  windowCssProblems.some((problem) => problem.level === 'error')
+                    ? 'danger'
+                    : 'warning'
+                }
+                title="В CSS окон"
+              >
+                <ul className={styles.problems}>
+                  {windowCssProblems.map((problem, index) => (
+                    <li key={index}>
+                      {problem.line ? `Строка ${problem.line}: ` : ''}
+                      {problem.message}
+                    </li>
+                  ))}
+                </ul>
+              </InlineAlert>
+            )}
+          </Section>
+        </FormLock>
 
         {/* Кнопки и итог — прилипают к низу колонки: после правки цвета в середине формы не нужно
             листать до конца, а сообщение об отказе видно сразу у кнопок */}

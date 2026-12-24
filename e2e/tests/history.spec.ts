@@ -123,7 +123,21 @@ test('с несохранёнными правками возврат спраш
   await expect(ed.pageTitle).toHaveValue('Несохранённое название')
   await expect(ed.status).toHaveText('Есть несохранённые правки')
 
+  // Пока версия возвращается, поля правок не принимают: она заменила бы набранное
+  let release = () => {}
+  const held = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  await page.route('**/restore', async (route) => {
+    await held
+    await route.continue()
+  })
   await history.restoreButton.click()
+  await expect(ed.status).toHaveText('Возвращаю версию…')
+  await ed.pageTitle.focus()
+  await page.keyboard.type('!')
+  await expect(ed.pageTitle).toHaveValue('Несохранённое название')
+  release()
   await expect(ed.status).toHaveText(restored)
   expect(dialogs).toHaveLength(2)
   await expect(ed.pageTitle).toHaveValue(version(1).pageTitle)

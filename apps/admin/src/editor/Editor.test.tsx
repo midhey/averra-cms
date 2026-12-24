@@ -259,6 +259,51 @@ describe('полоса редактора', () => {
     await vi.waitFor(() => expect(document.activeElement).toBe(title))
   })
 
+  it('пока возвращается версия, правки не принимаются, а кнопка истории доступна', async () => {
+    const user = userEvent.setup()
+    let finish = () => {}
+    const restored = new Promise<void>((resolve) => {
+      finish = resolve
+    })
+    const revision = {
+      id: 'r0000000-0000-4000-8000-000000000001',
+      version: 1,
+      title: 'Первая версия',
+      publishedAt: '2026-10-01T10:00:00.000Z',
+      author: null,
+    }
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string, init?: RequestInit) => {
+        const path = String(url)
+        if (init?.method === 'POST' && path.endsWith('/restore')) {
+          await restored
+          return Response.json({ ...published, title: 'Первая версия' })
+        }
+        if (path.endsWith('/revisions')) return Response.json([revision])
+        if (path.endsWith(`/revisions/${revision.id}`)) {
+          return Response.json({ ...revision, content: demoPage })
+        }
+        return Response.json({ items: [], maxBytes: 1024 })
+      }),
+    )
+    await renderWithRouter(<Editor site={site} page={published} />)
+    const title = screen.getByLabelText('Заголовок страницы') as HTMLInputElement
+    await user.click(screen.getAllByRole('button', { name: 'История' })[0] as HTMLElement)
+    await user.click(await screen.findByRole('button', { name: /Версия 1/ }))
+    const restore = screen.getByRole('button', { name: 'Вернуть в черновик' })
+    await user.click(restore)
+    expect(title.closest('[inert]')).toBeTruthy()
+    expect(blockList().closest('[inert]')).toBeTruthy()
+    expect(restore.closest('[inert]')).toBeNull()
+    // Панель истории закрыли, не дождавшись: на её месте поля — они тоже закрыты
+    await user.click(screen.getAllByRole('button', { name: 'История' })[0] as HTMLElement)
+    expect(screen.getByRole('textbox', { name: 'Заголовок' }).closest('[inert]')).toBeTruthy()
+    finish()
+    await vi.waitFor(() => expect(title.value).toBe('Первая версия'))
+    expect(document.querySelector('[inert]')).toBeNull()
+  })
+
   it('подписывает тему: показана опубликованная, а правки темы — в разделе «Тема»', async () => {
     let unpublished = false
     let themeRequests = 0
@@ -912,6 +957,40 @@ describe('конфликт версий: правки человека не пр
       updatedAt: '2026-10-15T00:00:00Z',
     })
   })
+
+  it('пока правки уходят в новую страницу, форма новых не принимает; сбой — снова открыта', async () => {
+    const user = userEvent.setup()
+    let fail = () => {}
+    const failed = new Promise<void>((resolve) => {
+      fail = resolve
+    })
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string, init?: RequestInit) => {
+        if (init?.method === 'PUT') return draftChanged('Черновик страницы изменили')
+        if (init?.method === 'POST') {
+          await failed
+          return Response.json(
+            { error: { code: 'internal', message: 'Сервер не ответил', issues: [] } },
+            { status: 500 },
+          )
+        }
+        if (String(url).endsWith('/pages/index')) return Response.json(published)
+        return Response.json({ items: [], maxBytes: 1024 })
+      }),
+    )
+    await renderWithRouter(<Editor site={site} page={published} />)
+    const title = screen.getByLabelText('Заголовок страницы')
+    await user.type(title, '!')
+    await user.click(screen.getByRole('button', { name: 'Сохранить' }))
+    await user.click(await screen.findByRole('button', { name: 'Сохранить как новую страницу' }))
+    expect(title.closest('[inert]')).toBeTruthy()
+    expect(blockList().closest('[inert]')).toBeTruthy()
+    fail()
+    expect(await screen.findByText(/Не удалось сохранить как новую страницу/)).toBeTruthy()
+    await vi.waitFor(() => expect(title.closest('[inert]')).toBeNull())
+  })
+
   it('копия создана, а запись правок упала: повтор пишет в ту же копию, второй копии нет', async () => {
     const user = userEvent.setup()
     const requests: { method: string; url: string; body?: Record<string, unknown> }[] = []

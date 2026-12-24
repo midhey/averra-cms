@@ -3,6 +3,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useRef, useState } from 'react'
 import { api } from '../api'
 import { keepEditedDuringSave } from '../editor/draft-state'
+import { useRestoringRevision } from '../editor/SiteHistory'
 import {
   draftChangedNotice,
   freshLoadedNotice,
@@ -186,6 +187,7 @@ export function useFooterEditor({
 
   // Черновик с сервера вместо формы: после возврата из истории и по «Загрузить свежую версию»
   const [reloading, setReloading] = useState(false)
+  const restoring = useRestoringRevision(siteId, 'footer')
   async function reload() {
     setReloading(true)
     try {
@@ -209,6 +211,8 @@ export function useFooterEditor({
     pending: actions.pending || takeDown.isPending || reloading,
     takingDown: takeDown.isPending,
     reloading,
+    /** Форму вот-вот заменит версия из истории или свежий черновик: поля закрыты */
+    locked: restoring || reloading,
     form,
     errors: errors.errors,
     shown: shown.current,

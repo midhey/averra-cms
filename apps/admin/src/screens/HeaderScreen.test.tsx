@@ -292,4 +292,47 @@ describe.each(parts)('владелец меняет вид, администра
     expect(await screen.findByText(/Опубликовать его может владелец установки/)).toBeTruthy()
     expect(screen.queryByText(/^Вид изменил владелец/)).toBeNull()
   })
+
+  it('пока возвращается версия из истории, поля правок не принимают', {
+    timeout: cabinetTestTimeout,
+  }, async () => {
+    const user = userEvent.setup()
+    let finish = () => {}
+    const restored = new Promise<void>((resolve) => {
+      finish = resolve
+    })
+    const revision = {
+      id: 'c0000000-0000-4000-8000-000000000001',
+      version: 1,
+      current: false,
+      publishedAt: '2026-11-15T12:00:00Z',
+      author: null,
+    }
+    const { responses, site, queryClient } = await renderHeader(
+      'owner',
+      { draft, published: draft },
+      async (method, path) => {
+        if (path === `/${item.part}/revisions`) return Response.json([revision])
+        if (method !== 'POST' || !path.endsWith('/restore')) return undefined
+        await restored
+        return Response.json({})
+      },
+    )
+    const path = `${site}/${item.part}`
+    await act(async () => {
+      responses[path] = { ...(responses[path] as object), draft: item.draft }
+      await queryClient.invalidateQueries()
+    })
+    await user.click(screen.getByRole('tab', { name: item.tab }))
+    await waitFor(() => expect(field().value).toBe('Школа'))
+    await user.click(button('История'))
+    await user.click(await screen.findByRole('button', { name: /Версия 1/ }))
+    expect(field().closest('[inert]')).toBeNull()
+    await user.click(button('Вернуть в черновик'))
+    await waitFor(() => expect(field().closest('[inert]')).toBeTruthy())
+    // Кнопка, на которой фокус, остаётся доступной
+    expect(button('Вернуть в черновик').closest('[inert]')).toBeNull()
+    finish()
+    await waitFor(() => expect(field().closest('[inert]')).toBeNull())
+  })
 })
