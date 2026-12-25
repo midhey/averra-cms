@@ -1,5 +1,5 @@
 import { type LearnCheckoutInput, learnCurrency, learnTerm, Uuid } from '@averra/schema'
-import { and, desc, eq, isNotNull, isNull, lte, or, type SQL } from 'drizzle-orm'
+import { and, desc, eq, isNotNull, isNull, lte, or, type SQL, sql } from 'drizzle-orm'
 import type { Db } from '../../db/client'
 import { learnPaymentRefunds, learnPayments } from '../../db/schema'
 import type { PaymentProvider } from '../../payments/provider'
@@ -22,6 +22,14 @@ const pollDelayMs = 5000
 // Повторяем POST только внутри срока, когда провайдер гарантирует идемпотентность.
 const retryWindowMs = 23 * 60 * 60_000
 const isFresh = (date: Date) => Date.now() - date.getTime() < retryWindowMs
+/** Столько незавершённых возвратов за один круг фоновой проверки: остальные — на следующем */
+const refundsPerRound = 50
+/** Оплата без доступа, возврат которой начат и ещё не подтверждён провайдером */
+const unfinishedRefund = and(
+  eq(learnPayments.status, 'succeeded'),
+  eq(learnPayments.refundStatus, 'pending'),
+  isNull(learnPayments.accessId),
+)
 // Уведомления открыты без входа. Строка журнала о неизвестной операции — не чаще раза в 10 минут
 // (с числом пропущенных), запросы к провайдеру по возвратам, которых мы не создавали (возврат из
 // личного кабинета ЮKassa), — общим лимитом, а их отказы помнятся: иначе аноним с разных IP
@@ -189,21 +197,37 @@ export function learnPaymentsService(db: Db, provider: PaymentProvider, effects:
     return (await refundClosedSale(current).catch(providerFailure)) ?? current
   }
 
-  // Автовозврат зарезервирован, но провайдер не ответил. Без HTTP-уведомлений его больше никто не
-  // повторит: доводим при каждом опросе платежа (страница /pay, карточка в кабинете), не чаще
-  // раза в pollDelayMs.
+  // Автовозврат зарезервирован, но провайдер не ответил или ещё не завершил его. Доводим при каждом
+  // опросе платежа (страница /pay, карточка в кабинете) и в фоновой проверке (checkRefunds), не
+  // чаще раза в pollDelayMs.
   async function retryClosedSale(payment: Payment) {
     if (payment.accessId || payment.refundStatus !== 'pending') return payment
-    const due = await claimCheck(
-      payment,
-      and(
-        eq(learnPayments.status, 'succeeded'),
-        eq(learnPayments.refundStatus, 'pending'),
-        isNull(learnPayments.accessId),
-      ),
-    )
-    if (!due) return payment
+    if (!(await claimCheck(payment, unfinishedRefund))) return payment
     return (await refundClosedSale(payment).catch(providerFailure)) ?? payment
+  }
+
+  /** Возврат за сутки не завершён: дальше его судьбу выясняет владелец. Одно письмо на возврат */
+  async function reportStuckRefund({ siteId, id }: Payment) {
+    const now = new Date()
+    const reported = await db.transaction(async (tx) => {
+      const [stuck] = await tx
+        .update(learnPayments)
+        .set({ refundNoticeAt: now })
+        .where(
+          and(
+            saleIs(siteId, id),
+            unfinishedRefund,
+            isNull(learnPayments.refundNoticeAt),
+            lte(learnPayments.refundRequestedAt, new Date(now.getTime() - retryWindowMs)),
+          ),
+        )
+        .returning()
+      if (stuck) await queueNoAccessMail(tx, effects, stuck, now, 'stuck')
+      return Boolean(stuck)
+    })
+    if (!reported) return
+    effects.log('Продажи курсов: возврат не завершён за сутки, владельцу ушло письмо')
+    effects.wake()
   }
 
   function providerFailure(error: unknown): undefined {
@@ -222,7 +246,9 @@ export function learnPaymentsService(db: Db, provider: PaymentProvider, effects:
   async function refundClosedSale(payment: Payment) {
     if (payment.status !== 'succeeded' || payment.accessId || payment.refundStatus !== 'pending')
       return payment
-    const result = await refund(payment.siteId, payment.id, 'request', true)
+    // 'check', а не 'request': возврат уже зарезервирован. Если его тем временем отклонили, новый
+    // начинает только владелец
+    const result = await refund(payment.siteId, payment.id, 'check', true)
     return result.kind === 'ready' ? result.payment : payment
   }
 
@@ -383,6 +409,7 @@ export function learnPaymentsService(db: Db, provider: PaymentProvider, effects:
           refundId: crypto.randomUUID(),
           refundRequestedAt: new Date(),
           refundStatus: 'pending',
+          refundNoticeAt: null,
           providerRefundId: null,
         })
         .where(saleIs(siteId, id))
@@ -581,6 +608,23 @@ export function learnPaymentsService(db: Db, provider: PaymentProvider, effects:
     },
 
     refund,
+
+    /**
+     * Круг фоновой проверки: возвраты оплат без доступа доводим до конца, даже если уведомление
+     * провайдера не пришло, а ученик закрыл страницу оплаты
+     */
+    async checkRefunds() {
+      const unfinished = await db
+        .select()
+        .from(learnPayments)
+        .where(and(eq(learnPayments.provider, provider.id), unfinishedRefund))
+        .orderBy(sql`${learnPayments.lastCheckedAt} asc nulls first`)
+        .limit(refundsPerRound)
+      for (const payment of unfinished) {
+        await retryClosedSale(payment)
+        await reportStuckRefund(payment)
+      }
+    },
   }
 }
 

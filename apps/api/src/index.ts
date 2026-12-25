@@ -28,7 +28,9 @@ import { invitationsRepo } from './modules/invitations/repo'
 import { leadsRepo } from './modules/leads/repo'
 import { learnAudioRepo } from './modules/learn/audio-repo'
 import { startLearnVoice } from './modules/learn/audio-server'
+import { learnPaymentsService } from './modules/learn/payments'
 import { learnProgressRepo } from './modules/learn/progress-repo'
+import { startRefundWatch } from './modules/learn/refund-watch'
 import { createLearnAuth, learnAccountAddon } from './modules/learn/student-auth'
 import { sitesRepo } from './modules/sites/repo'
 import { collectStatus } from './modules/status/service'
@@ -357,7 +359,10 @@ const learnVoice =
     log: console.log,
   })
 
-export function serveApi(paymentProvider?: PaymentProvider) {
+export function serveApi(
+  paymentProvider: PaymentProvider | undefined = config.learnPayment &&
+    yookassaProvider(config.learnPayment),
+) {
   const app = createApp({
     db,
     auth,
@@ -385,8 +390,7 @@ export function serveApi(paymentProvider?: PaymentProvider) {
     learnAuth,
     cabinet,
     accountFrame,
-    paymentProvider:
-      paymentProvider ?? (config.learnPayment && yookassaProvider(config.learnPayment)),
+    paymentProvider,
     learnAttemptRetentionDays: config.LEARN_ATTEMPT_RETENTION_DAYS,
     publisher: publishQueue,
     published: config.PUBLISH_DIR ? publishedSite(config.PUBLISH_DIR) : undefined,
@@ -395,6 +399,18 @@ export function serveApi(paymentProvider?: PaymentProvider) {
     // Состояние установки: итоги бэкапов и обновлений от deploy/averra.sh и место на дисках
     host,
   })
+
+  // Возвраты, которые кабинет начал сам: провайдер мог не ответить или завершить их позже
+  const refundWatch =
+    config.LEARN_ENABLED && paymentProvider
+      ? startRefundWatch({
+          check: learnPaymentsService(db, paymentProvider, {
+            wake: () => mailWorker.wake(),
+            adminUrl: config.ADMIN_URL,
+            log: console.log,
+          }).checkRefunds,
+        })
+      : undefined
 
   const server = serve(
     {
@@ -454,6 +470,7 @@ export function serveApi(paymentProvider?: PaymentProvider) {
     // Идущая сборка сайта прерывается и соберётся заново при следующем старте (publish/queue.ts)
     await publishQueue?.stop()
     await learnVoice?.stop()
+    await refundWatch?.stop()
     await serviceWatch.stop()
     await binder.stop()
     await notificationWorker.stop()

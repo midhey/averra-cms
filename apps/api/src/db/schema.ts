@@ -1064,6 +1064,8 @@ export const learnPayments = pgTable(
     providerRefundId: text(),
     refundRequestedAt: timestamp({ withTimezone: true }),
     refundStatus: text().$type<'pending' | 'canceled'>(),
+    // Когда владельцу ушло письмо, что возврат не завершён за сутки: письмо одно на возврат
+    refundNoticeAt: timestamp({ withTimezone: true }),
     accessId: uuid(),
     accessExpiresBefore: timestamp({ withTimezone: true }),
     receiptRegisteredAt: timestamp({ withTimezone: true }),

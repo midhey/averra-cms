@@ -1,0 +1,1 @@
+ALTER TABLE "learn_payments" ADD COLUMN "refund_notice_at" timestamp with time zone;
