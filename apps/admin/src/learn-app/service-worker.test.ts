@@ -265,3 +265,27 @@ it('открывает регистрацию из офлайн-оболочки
     expect(request(`${origin}/api/learn/app/auth/${path}`, { method: 'POST' })).toBeUndefined()
   expect(fetch).toHaveBeenCalledOnce()
 })
+
+it('скачивает материал целиком, если офлайн-копии с такой меткой нет', async () => {
+  const { request, fetch, cache } = startWorker()
+  // Сервер с меткой: на совпавший If-None-Match отвечает без тела
+  let version = '"1"'
+  fetch.mockImplementation(async (sent) =>
+    sent.headers.get('If-None-Match') === version
+      ? new Response(null, { status: 304 })
+      : Response.json({ title: `Урок ${version}` }, { headers: { ETag: version } }),
+  )
+  const open = (tag: string) =>
+    request(lessonUrl, { credentials: 'omit', headers: { 'If-None-Match': tag } })
+
+  // Вкладка уже скачала урок до того, как service worker начал её обслуживать
+  expect((await open(version))?.status).toBe(200)
+  expect(await cache.get(lessonUrl)?.clone().json()).toEqual({ title: 'Урок "1"' })
+  // Копия есть — метку проверяет сервер, тело второй раз не скачивается
+  expect((await open(version))?.status).toBe(304)
+
+  // Копия осталась от прежней версии урока, а вкладка держит новую
+  version = '"2"'
+  expect((await open(version))?.status).toBe(200)
+  expect(await cache.get(lessonUrl)?.clone().json()).toEqual({ title: 'Урок "2"' })
+})
