@@ -1033,9 +1033,7 @@ function HeaderEditor(props: EditorProps) {
           unsaved={tab === 'footer' ? footer.unsaved : unsaved}
           busy={pending || footer.pending}
           version={tab === 'footer' ? footer.version : () => seen.current.version}
-          onRestored={async () => {
-            await (tab === 'footer' ? footer.reload() : reload())
-          }}
+          onRestored={tab === 'footer' ? footer.reload : reload}
           onLoadFresh={tab === 'footer' ? footer.reload : reload}
         />
       </form>

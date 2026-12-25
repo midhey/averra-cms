@@ -619,9 +619,7 @@ function ThemeEditor({
           unsaved={unsaved}
           busy={actions.pending || reloading}
           version={() => version.current}
-          onRestored={async () => {
-            await reload()
-          }}
+          onRestored={reload}
           onLoadFresh={reload}
         />
       </form>

@@ -301,9 +301,7 @@ function SiteScriptEditor({ siteId, state }: { siteId: string; state: State }) {
             unsaved={unsaved}
             busy={actions.pending || reloading}
             version={() => version.current}
-            onRestored={async () => {
-              await reload()
-            }}
+            onRestored={reload}
             onLoadFresh={reload}
           />
         </div>

@@ -39,7 +39,7 @@ beforeEach(() => {
   vi.resetAllMocks()
   mocks.load.mockResolvedValue(revisions)
   mocks.post.mockResolvedValue(new Response('{}', { status: 200 }))
-  mocks.restored.mockResolvedValue(undefined)
+  mocks.restored.mockResolvedValue(true)
   mocks.fresh.mockResolvedValue(true)
 })
 afterEach(cleanup)
@@ -88,6 +88,24 @@ it('загружает историю по кнопке, показывает а
   })
   expect(mocks.restored).toHaveBeenCalledOnce()
   expect(screen.getByText(/На сайт она попадёт после публикации/)).toBeTruthy()
+})
+
+it('версия вернулась, а экран не обновился — не «готово», а выход «Загрузить свежую версию»', async () => {
+  mocks.restored.mockResolvedValue(false)
+  setup()
+  await selectFirst()
+  fireEvent.click(screen.getByRole('button', { name: 'Вернуть в черновик' }))
+  await screen.findByText(/Версия 1 возвращена в черновик, но экран показывает прежние данные/)
+  expect(screen.queryByText(/На сайт она попадёт после публикации/)).toBeNull()
+
+  // Снова не загрузилось — кнопка остаётся
+  mocks.fresh.mockResolvedValueOnce(false)
+  fireEvent.click(screen.getByRole('button', { name: 'Загрузить свежую версию' }))
+  await waitFor(() => expect(mocks.fresh).toHaveBeenCalledOnce())
+  fireEvent.click(await screen.findByRole('button', { name: 'Загрузить свежую версию' }))
+  await screen.findByText(/Версия 1 возвращена в черновик\. На сайт она попадёт/)
+  expect(screen.queryByRole('button', { name: 'Загрузить свежую версию' })).toBeNull()
+  expect(mocks.post).toHaveBeenCalledOnce()
 })
 
 it('роль только для чтения видит версии без возврата', async () => {

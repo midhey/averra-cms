@@ -11,7 +11,12 @@ import { InlineAlert } from '../ui/InlineAlert'
 import { Note } from '../ui/Note'
 import { StatusPill } from '../ui/StatusPill'
 import styles from './History.module.scss'
-import { authorLabel, restoredMessage, restoreQuestion } from './history-format'
+import {
+  authorLabel,
+  type RevisionSummary,
+  restoredMessage,
+  restoreQuestion,
+} from './history-format'
 import { RevisionList } from './RevisionList'
 import { draftChangedNotice, freshLoadedNotice, isDraftChanged } from './use-draft-save'
 
@@ -26,7 +31,8 @@ type Props = {
    * сохранённый за это время в другом месте. Функция — версия берётся в момент нажатия
    */
   version?: () => string | undefined
-  onRestored: () => Promise<void>
+  /** Показать возвращённый черновик на экране. false — он вернулся, но экран не обновился */
+  onRestored: () => Promise<boolean>
   /**
    * «Загрузить свежую версию» после отказа 409 «черновик изменили»: тот же выход, что у конфликта
    * при сохранении. true — черновик с сервера встал в форму. Без него — только текст ошибки
@@ -58,6 +64,8 @@ export function SiteHistory({
   const [open, setOpen] = useState(false)
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [notice, setNotice] = useState<string>()
+  // Версия, которая уже в черновике, а экран её не показывает: перечитать не удалось
+  const [notShown, setNotShown] = useState<RevisionSummary>()
   const [loadingFresh, setLoadingFresh] = useState(false)
   const restoreButton = useRef<HTMLButtonElement>(null)
   const confirm = useConfirm()
@@ -72,8 +80,8 @@ export function SiteHistory({
         query: { version: version?.() },
       })
       if (!res.ok) throw await apiRequestError(res)
-      await onRestored()
-      setNotice(restoredMessage(selected, true))
+      if (await onRestored()) setNotice(restoredMessage(selected, true))
+      else setNotShown(selected)
     },
   })
   // Черновик сохранили в другом месте, пока экран был открыт: возврат затёр бы чужие правки
@@ -86,7 +94,8 @@ export function SiteHistory({
     try {
       if (await onLoadFresh()) {
         restore.reset()
-        setNotice(freshLoadedNotice.text)
+        setNotice(notShown ? restoredMessage(notShown, true) : freshLoadedNotice.text)
+        setNotShown(undefined)
         // Кнопка ушла вместе с конфликтом: фокус — на «Вернуть в черновик», чтобы вернуть снова
         focusAfterRemoval([restoreButton.current])
       }
@@ -94,6 +103,12 @@ export function SiteHistory({
       setLoadingFresh(false)
     }
   }
+
+  const freshButton = onLoadFresh && (
+    <Button size="small" loading={loadingFresh} onClick={() => void loadFresh()}>
+      Загрузить свежую версию
+    </Button>
+  )
 
   return (
     <div>
@@ -125,6 +140,7 @@ export function SiteHistory({
               onSelect={(revisionId) => {
                 setSelectedId(revisionId)
                 setNotice(undefined)
+                setNotShown(undefined)
                 restore.reset()
               }}
             />
@@ -151,6 +167,7 @@ export function SiteHistory({
                   )
                     return
                   setNotice(undefined)
+                  setNotShown(undefined)
                   restore.mutate()
                 }}
               >
@@ -158,17 +175,14 @@ export function SiteHistory({
               </Button>
             </div>
           )}
+          {notShown && (
+            <InlineAlert tone="warning" live action={freshButton}>
+              Версия {notShown.version} возвращена в черновик, но экран показывает прежние данные:
+              загрузить её не удалось
+            </InlineAlert>
+          )}
           {conflict ? (
-            <InlineAlert
-              tone="danger"
-              action={
-                onLoadFresh && (
-                  <Button size="small" loading={loadingFresh} onClick={() => void loadFresh()}>
-                    Загрузить свежую версию
-                  </Button>
-                )
-              }
-            >
+            <InlineAlert tone="danger" action={freshButton}>
               {draftChangedNotice(conflict).notice.text}
             </InlineAlert>
           ) : (
