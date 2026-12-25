@@ -21,7 +21,8 @@ test('покупка, отмена и возврат доступа к курс�
 }, testInfo) => {
   test.slow()
   await admin.setViewportSize({ width, height: 900 })
-  const email = 'purchase@e2e.test'
+  // При повторе база прежняя: с тем же адресом шага «Новый ученик» уже не будет
+  const email = `purchase-${testInfo.retry}@e2e.test`
   const title = 'Разговорная практика · e2e'
   const site = await admin.request.get('/api/site')
   expect(site.ok()).toBe(true)

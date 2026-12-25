@@ -161,7 +161,8 @@ test('регистрация по отдельному адресу, смена 
   await expect(address).toBeFocused()
   await expect(address).toHaveValue('learn-mistyped@e2e.test')
 
-  const email = 'learn-register@e2e.test'
+  // При повторе база прежняя: с тем же адресом шага «Новый ученик» уже не будет
+  const email = `learn-register-${testInfo.retry}@e2e.test`
   await requestLearnCode(page, email)
   await expect(code).toHaveValue('')
   await expect(page.getByText(email, { exact: true })).toBeVisible()
