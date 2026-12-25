@@ -30,6 +30,12 @@ export const LOOK_LOCKED_CODE = 'look_locked'
  */
 export const DRAFT_CHANGED_CODE = 'draft_changed'
 
+/**
+ * Код 409: публикация забрала бы у покупателей оплаченные уроки. По нему админка спрашивает ещё
+ * раз и повторяет запрос с подтверждением. Общий для API и админки
+ */
+export const PAID_ACCESS_CODE = 'paid_access'
+
 /** Ошибка API человеческим языком: что не так и в каком поле */
 export function describeApiError(status: number, body: unknown) {
   const parsed = ApiError.safeParse(body)

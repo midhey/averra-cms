@@ -4,6 +4,7 @@ export {
   describeApiError,
   LOOK_LOCKED_CODE,
   NO_SITE_ACCESS_CODE,
+  PAID_ACCESS_CODE,
 } from './api-error'
 export {
   ForgotPassword,

@@ -53,8 +53,15 @@ export const LearnPublishSeen = z.object({
   placement: DraftVersion.optional(),
 })
 export type LearnPublishSeen = z.infer<typeof LearnPublishSeen>
-/** Тело публикации курса и юнита: можно не присылать (скрипты) — тогда без сверки, как раньше */
-export const LearnPublishDraft = z.object({ seen: LearnPublishSeen.optional() })
+/**
+ * Тело публикации курса и юнита: seen можно не присылать (скрипты) — тогда без сверки, как раньше.
+ * Юнит уходит из модуля с действующими платными доступами: без `paid: 'confirm'` — 409 paid_access
+ * с числом, чтобы владелец решил осознанно
+ */
+export const LearnPublishDraft = z.object({
+  seen: LearnPublishSeen.optional(),
+  paid: z.literal('confirm').optional(),
+})
 /**
  * Возврат версии курса из истории: version — версия настроек курса на экране (draftVersion из
  * оглавления), bankVersion — версия банка теста на экране. Банк из снимка возвращается только при

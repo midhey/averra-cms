@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { type LearnCourseContent, LearnCourseDraft } from '@averra/schema'
+import { type LearnCourseContent, LearnCourseDraft, PAID_ACCESS_CODE } from '@averra/schema'
 import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
 import { renderWithRouter } from '../test/render-with-router'
@@ -264,4 +264,55 @@ it('меняет доступ выбранных юнитов одним зап�
       },
     ]),
   )
+})
+
+it('переспрашивает, если публикация заберёт уроки у покупателей модуля', async () => {
+  const { fetch } = await outline()
+  const message = 'Юниты уходят из купленных модулей: «Семья» — из модуля «A1»'
+  const refuse = () =>
+    fetch.mockImplementationOnce(async () =>
+      Response.json({ error: { code: PAID_ACCESS_CODE, message } }, { status: 409 }),
+    )
+  const bodies = () =>
+    fetch.mock.calls
+      .filter(([url]) => String(url).endsWith('/publish-units'))
+      .map(([, init]) => JSON.parse(String(init?.body)))
+  const publish = async () => {
+    refuse()
+    fireEvent.click(
+      within(screen.getByRole('region', { name: 'Действия с выбранными' })).getByRole('button', {
+        name: 'Опубликовать правки',
+      }),
+    )
+    fireEvent.click(await screen.findByRole('button', { name: 'Опубликовать юнит' }))
+    return screen.findByRole('alertdialog', { name: 'Забрать уроки у покупателей?' })
+  }
+  fireEvent.click(screen.getByRole('checkbox', { name: 'Выбрать юнит «Семья»' }))
+
+  // Отказ оставляет всё как было и объясняет, почему не опубликовано
+  const first = await publish()
+  expect(within(first).getByText(message)).toBeTruthy()
+  fireEvent.click(within(first).getByRole('button', { name: 'Отмена' }))
+  await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull())
+  expect(screen.getByText(message)).toBeTruthy()
+  expect(bodies()).toHaveLength(1)
+
+  const second = await publish()
+  fireEvent.click(within(second).getByRole('button', { name: 'Опубликовать, несмотря на оплаты' }))
+  expect(await screen.findByText('Изменения сохранены.')).toBeTruthy()
+  const [, asked, confirmed] = bodies()
+  expect(asked).not.toHaveProperty('paid')
+  expect(confirmed).toEqual({ ...asked, paid: 'confirm' })
+})
+
+it('перед удалением юнита называет покупателей его модуля', async () => {
+  const { fetch } = await outline()
+  fetch.mockImplementationOnce(async () =>
+    Response.json({ paidGrants: 0, moduleGrants: 2, products: 0 }),
+  )
+  fireEvent.click(screen.getByRole('button', { name: 'Действия с юнитом «Правило»' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Удалить юнит' }))
+  const confirm = await screen.findByRole('alertdialog')
+  expect(within(confirm).getByText(/к его модулю: 2/)).toBeTruthy()
+  expect(within(confirm).getByRole('button', { name: 'Удалить, несмотря на оплаты' })).toBeTruthy()
 })
