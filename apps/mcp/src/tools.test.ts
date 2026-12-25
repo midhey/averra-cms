@@ -1273,7 +1273,9 @@ describe('установка клиента, а не pnpm dev', () => {
       'save_draft',
       SaveDraftInput.parse({ slug, title: 'Ответ', content: { blocks: [] } }),
     )
-    expect(saved).toContain('Если токену разрешено публиковать')
+    expect((JSON.parse(saved) as { next: string }).next).toMatch(
+      /^Изменения ещё не на сайте\. Если токену разрешено публиковать/,
+    )
     const published = await call('publish_page', { slug })
     expect(published).toContain('Опубликовано')
     expect(published).not.toMatch(/localhost|pnpm/)

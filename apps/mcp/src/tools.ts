@@ -1743,7 +1743,7 @@ export function registerTools(server: McpServer, api: Api | undefined) {
         updatedAt,
         note,
         seoChecks,
-        next: 'Чтобы изменения попали на сайт. Если токену разрешено публиковать — вызови publish_page с этим updatedAt, иначе скажи человеку, что черновик готов: его публикуют в админке',
+        next: 'Изменения ещё не на сайте. Если токену разрешено публиковать — вызови publish_page с этим updatedAt, иначе скажи человеку, что черновик готов: его публикуют в админке',
       })
     },
   )
