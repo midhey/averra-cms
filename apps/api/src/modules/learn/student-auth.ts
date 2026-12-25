@@ -59,6 +59,25 @@ async function findStudent(tx: Tx, userId: string) {
   return student
 }
 
+/**
+ * Учёба, записанная версией до общих аккаунтов: на неё возвращались руками, а потом обновились
+ * снова. Аккаунта у записи нет, почта — в прежней колонке. Звать только после подтверждения почты
+ */
+async function findUnlinkedStudent(tx: Tx, siteId: string, email: string) {
+  const [student] = await tx
+    .select({ id: learnStudents.id, name: learnStudents.legacyName })
+    .from(learnStudents)
+    .where(
+      and(
+        eq(learnStudents.siteId, siteId),
+        eq(learnStudents.legacyEmail, email),
+        isNull(learnStudents.userId),
+      ),
+    )
+    .for('update')
+  return student
+}
+
 export type LearnAuthOptions = {
   origin: string
   loginUrl: string
@@ -93,15 +112,29 @@ export function createLearnAuth(
   async function enter(
     tx: Tx,
     siteId: string,
-    person: { email: string; name?: string | undefined; consent?: Consent | undefined },
+    person: {
+      email: string
+      name?: string | undefined
+      consent?: Consent | undefined
+      unlinked?: Awaited<ReturnType<typeof findUnlinkedStudent>>
+    },
     request: Request,
     invitation: Awaited<ReturnType<typeof findInvitation>>,
   ) {
     const { user, cookie } = await accounts.signIn(
       tx,
-      { siteId, email: person.email, name: person.name || invitation?.name },
+      {
+        siteId,
+        email: person.email,
+        name: person.name || person.unlinked?.name || invitation?.name,
+      },
       request,
     )
+    if (person.unlinked)
+      await tx
+        .update(learnStudents)
+        .set({ userId: user.id })
+        .where(eq(learnStudents.id, person.unlinked.id))
     const now = new Date()
     const [student] = person.consent
       ? await tx
@@ -157,6 +190,11 @@ export function createLearnAuth(
         if (account && (await findStudent(tx, account.id))) {
           await dropCode(tx, email)
           return enter(tx, site.id, { email }, request, invitation)
+        }
+        const unlinked = await findUnlinkedStudent(tx, site.id, email)
+        if (unlinked) {
+          await dropCode(tx, email)
+          return enter(tx, site.id, { email, unlinked }, request, invitation)
         }
         // Ученика ещё нет — даже если аккаунт на сайте есть: у Learn своё согласие
         if ('consent' in input && input.consent && policyUrl) {

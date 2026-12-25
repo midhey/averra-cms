@@ -182,7 +182,8 @@ for (const program of programs) {
         const login = page.getByRole('link', { name: 'Войти, чтобы оплатить' })
         const lockedUrl = page.url()
         await login.click()
-        const email = `${program.slug}-${width}@e2e.test`
+        // При повторе база прежняя: с тем же адресом шага «Новый ученик» уже не будет
+        const email = `${program.slug}-${width}-${info.retry}@e2e.test`
         await requestLearnCode(page, email)
         await enterLearnCode(page, email)
         await completeLearnRegistration(page)

@@ -16,16 +16,17 @@ import { can, forbiddenMessages, LOOK_PUBLISH_LOCKED } from '../../auth/access'
 import { type AuthEnv, notFound, requireSite } from '../../auth/middleware'
 import type { Db } from '../../db/client'
 import { pages } from '../../db/schema'
-import { conflict, draftChanged, lookLocked } from '../../errors'
+import { conflict, draftChanged, type Issue, lookLocked } from '../../errors'
 import { errorForLog } from '../../log-error'
 import type { SitePublisher } from '../../publish/queue'
 import { draftVersionQuery, tokenDraftVersion, validate } from '../../validate'
 import { placeMediaIssues } from '../custom-blocks/place-media'
 import { placeDefinitions } from '../custom-blocks/repo'
-import { readStoredSettings } from '../settings/read'
+import { policyOf } from '../shared/policy-page'
+import { readStoredSettings } from '../shared/stored-settings'
 import { siteRevisionsRoutes } from '../site-revisions/routes'
 import { sitesRepo } from '../sites/repo'
-import { footerRepo, policyOf } from './repo'
+import { footerRepo } from './repo'
 
 const SiteParams = z.object({ siteId: Uuid() })
 
@@ -77,16 +78,18 @@ export function footerRoutes({ db, publisher, log }: FooterDeps) {
       }
     }
     // Свой вид: определение подвала есть (опубликованное или черновик) и поля ему подходят
-    const issues = [
+    const check = async () => [
       ...customPlaceIssues(footer.custom, 'footer', await placeDefinitions(db, siteId, 'any')),
       ...(await placeMediaIssues(db, siteId, footer.custom)),
     ]
-    if (issues.length > 0) {
-      return c.json(conflict('Подвал не сохранить: причина — у каждого поля', issues), 409)
-    }
+    const refuse = (issues: Issue[]) =>
+      c.json(conflict('Подвал не сохранить: причина — у каждого поля', issues), 409)
+    const issues = await check()
+    if (issues.length > 0) return refuse(issues)
     // Вид сверяется ещё раз внутри сохранения, под блокировкой строки сайта
     const state = await repo.saveDraft(siteId, footer, lookLockedForMe, version)
     if (state === 'changed') return c.json(draftChanged(FOOTER_CHANGED), 409)
+    if (state === 'media') return refuse(await check())
     if (state === 'look') return c.json(lookLocked(forbiddenMessages['header.look']), 403)
     if (!state) return c.json(notFound('Сайт не найден'), 404)
     return c.json(state, 200)

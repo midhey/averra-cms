@@ -1,4 +1,4 @@
-import { customBlocksCss, Page, themeBackgroundCss } from '@averra/blocks'
+import { customBlockSheets, Page, themeBackgroundCss } from '@averra/blocks'
 import baseCss from '@averra/blocks/base.css?inline'
 import {
   canonicalPath,
@@ -110,14 +110,20 @@ async function showPreview() {
     referrer.content = 'no-referrer'
     doc.head.append(referrer)
     for (const style of previewStyleNodes(document)) doc.head.append(style.cloneNode(true))
-    const css = doc.createElement('style')
-    css.textContent =
+    const siteCss =
       baseCss +
       previewFontCss(site.theme) +
       themeToCss(site.theme) +
-      themeBackgroundCss(site.theme, media) +
-      customBlocksCss(Object.keys(customBlocks), customBlocks, media)
-    doc.head.append(css)
+      themeBackgroundCss(site.theme, media)
+    // Каждому своему блоку — свой <style>, как на сайте
+    for (const css of [
+      siteCss,
+      ...customBlockSheets(Object.keys(customBlocks), customBlocks, media),
+    ]) {
+      const style = doc.createElement('style')
+      style.textContent = css
+      doc.head.append(style)
+    }
     doc.body.innerHTML = body.body.innerHTML
     doc.body.id = 'page-top'
     absolutePreviewResources(doc, window.location.origin)

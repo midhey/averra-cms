@@ -26,7 +26,8 @@ import { studentStore, useStudent } from './student-store'
 import { usePageTitle } from './View'
 
 type Step =
-  | { kind: 'email' | 'code'; email: string }
+  // crowded — коды сейчас уходят не всем: предупреждаем, чтобы письма не ждали зря
+  | { kind: 'email' | 'code'; email: string; crowded?: boolean }
   | { kind: 'profile'; email: string; registration: LearnRegistrationRequired }
 type Issue = { field: string; message: string }
 
@@ -102,13 +103,13 @@ export function AuthPage({
     setBusy(true)
     setIssue(undefined)
     try {
-      await learnAccount.requestCode(email)
+      const { busy: crowded } = await learnAccount.requestCode(email)
       postpone(email, resendDelay)
       if (step.kind === 'code' && input.current) {
         input.current.value = ''
         input.current.focus()
       }
-      setStep({ kind: 'code', email })
+      setStep({ kind: 'code', email, crowded })
     } catch (error) {
       if (error instanceof LearnRequestError && error.retryAfter) postpone(email, error.retryAfter)
       showError(field, accountProblem(error))
@@ -316,7 +317,11 @@ export function AuthPage({
           </Button>
           {step.kind === 'code' && (
             <div className={styles.authHint}>
-              <p>Письма нет? Проверьте «Спам».</p>
+              <p>
+                {step.crowded
+                  ? 'Сейчас слишком много запросов, и письмо может не прийти. Тогда попробуйте позже.'
+                  : 'Письма нет? Проверьте «Спам».'}
+              </p>
               <TextLinkButton
                 variant="action"
                 aria-disabled={busy || resendIn > 0 || undefined}

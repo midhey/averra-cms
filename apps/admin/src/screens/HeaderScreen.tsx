@@ -50,7 +50,7 @@ import {
   PreviewSkeleton,
 } from '../editor/Preview'
 import { SandboxPreview } from '../editor/SandboxPreview'
-import { SiteHistory } from '../editor/SiteHistory'
+import { SiteHistory, useRestoringRevision } from '../editor/SiteHistory'
 import {
   draftChangedNotice,
   freshLoadedNotice,
@@ -73,8 +73,14 @@ import {
   overlayHint,
   withTarget,
 } from '../header/header-format'
-import { adoptHeaderLook, isLookConflict, LOOK_CHANGED_NOTICE } from '../header/look-conflict'
+import {
+  adoptHeaderLook,
+  isLookConflict,
+  LOOK_CHANGED_NOTICE,
+  onlyHeaderLookChanged,
+} from '../header/look-conflict'
 import { siteChrome } from '../header/site-chrome'
+import { useLearnPreview } from '../learn/use-learn-preview'
 import { ImageField } from '../media/ImageField'
 import { MediaPickField } from '../media/MediaPickField'
 import { mediaMapOf } from '../media/media-format'
@@ -93,6 +99,7 @@ import { Button } from '../ui/Button'
 import { useConfirm } from '../ui/Confirm'
 import { Dialog } from '../ui/Dialog'
 import { TextArea, TextInput } from '../ui/Field'
+import { FormLock } from '../ui/FormLock'
 import { InlineAlert } from '../ui/InlineAlert'
 import { Note } from '../ui/Note'
 import { PageHeader } from '../ui/PageHeader'
@@ -237,16 +244,16 @@ function HeaderEditor(props: EditorProps) {
     },
   })
   // Черновик сменился на сервере (сохранили в другой вкладке): форма без правок берёт новый,
-  // правки человека не трогаем — как на экране «Тема». Вместе с черновиком форма берёт и его
-  // версию: её сверяют сохранение и публикация
-  const version = useRef(props.version)
+  // правки человека не трогаем — как на экране «Тема». seen — черновик, на котором стоят правки
+  // формы, и его версия: её сверяют сохранение и публикация
+  const seen = useRef({ version: props.version, draft })
   const [base, setBase] = useState(draft)
   if (!sameHeader(base, draft)) {
     setBase(draft)
     const current = Header.safeParse(form)
     if (current.success && sameHeader(current.data, base)) {
       setForm(draft)
-      version.current = props.version
+      seen.current = { version: props.version, draft }
     }
   }
   const parsed = Header.safeParse(form)
@@ -341,7 +348,7 @@ function HeaderEditor(props: EditorProps) {
     async saveRequest(body) {
       const res = await api.sites[':siteId'].header.$put({
         param: { siteId },
-        query: { version: version.current },
+        query: { version: seen.current.version },
         json: body,
       })
       if (res.status !== 200) throw await apiRequestError(res)
@@ -353,7 +360,7 @@ function HeaderEditor(props: EditorProps) {
     async publishRequest() {
       const res = await api.sites[':siteId'].header.publish.$post({
         param: { siteId },
-        query: { version: version.current },
+        query: { version: seen.current.version },
       })
       if (res.status !== 200) throw await apiRequestError(res)
       return res.json()
@@ -363,12 +370,12 @@ function HeaderEditor(props: EditorProps) {
       return {
         body: next.draft,
         adoptVersion: () => {
-          version.current = next.version
+          seen.current = { version: next.version, draft: next.draft }
         },
       }
     },
     onSaved(saved) {
-      version.current = saved.version
+      seen.current = { version: saved.version, draft: saved.draft }
       queryClient.setQueryData(queryKeys.header(siteId), (current) =>
         current ? { ...current, ...saved } : current,
       )
@@ -376,7 +383,7 @@ function HeaderEditor(props: EditorProps) {
       errors.reset()
     },
     async onPublished(published) {
-      version.current = published.version
+      seen.current = { version: published.version, draft: published.draft }
       await queryClient.invalidateQueries({ queryKey: queryKeys.siteRevisions(siteId, 'header') })
       queryClient.setQueryData(queryKeys.header(siteId), (current) =>
         current ? { ...current, ...published } : current,
@@ -392,15 +399,21 @@ function HeaderEditor(props: EditorProps) {
       tone: 'success',
       text: 'Шапка опубликована. Сайт пересобирается — через минуту она будет на всех страницах',
     }),
-    async onFailure(error) {
+    async onFailure(error, action) {
       if (isDraftChanged(error)) return draftChangedNotice(error)
       // Владелец поменял вид, пока экран был открыт: берём новый вид, тексты остаются. Черновик с
-      // новым видом человек видит на экране — правки дальше идут от его версии
-      if (isLookConflict(error)) {
+      // новым видом человек видит на экране — правки дальше идут от его версии. У публикации тот же
+      // код значит другое (новый вид публикует владелец) — там показываем причину из ответа
+      if (action === 'save' && isLookConflict(error)) {
         try {
           const fresh = await queryClient.fetchQuery({ ...headerQuery(siteId), staleTime: 0 })
+          if (!onlyHeaderLookChanged(seen.current.draft, fresh.draft)) {
+            return draftChangedNotice({
+              message: 'Черновик шапки изменили в другом месте, пока он был открыт',
+            })
+          }
           setForm((current) => adoptHeaderLook(current, fresh.draft))
-          version.current = fresh.version
+          seen.current = { version: fresh.version, draft: fresh.draft }
           return { conflict: true, notice: { tone: 'danger', text: LOOK_CHANGED_NOTICE } }
         } catch (reload) {
           return {
@@ -421,7 +434,7 @@ function HeaderEditor(props: EditorProps) {
     try {
       const next = await queryClient.fetchQuery({ ...headerQuery(siteId), staleTime: 0 })
       setForm(next.draft)
-      version.current = next.version
+      seen.current = { version: next.version, draft: next.draft }
       errors.reset()
       actions.clear()
       return true
@@ -433,6 +446,8 @@ function HeaderEditor(props: EditorProps) {
     }
   }
   const pending = actions.pending || takeDown.isPending || reloading
+  // Возврат версии и загрузка свежего черновика заменяют форму целиком: поля на это время закрыты
+  const locked = useRestoringRevision(siteId, 'header') || reloading
 
   async function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -535,422 +550,428 @@ function HeaderEditor(props: EditorProps) {
             )
           }
         >
-          {tab === 'header' && (
-            <div className={styles.panel}>
-              <CustomPlaceFields
-                place="header"
-                value={form.custom}
-                definitions={places.header}
-                errors={errors.errors}
-                widgets={widgets}
-                readOnly={readOnly}
-                lookReadOnly={lookReadOnly}
-                canDefine={props.canDefine}
-                onChange={(next) => change({ ...form, custom: next }, 'custom.key')}
-              />
-              {!form.custom && (
-                <Section title="Раскладка" card>
-                  <SegmentedControl
-                    legend="Раскладка"
-                    hideLegend
-                    appearance="cards"
-                    columns={2}
-                    name="layout"
-                    disabled={lookReadOnly}
-                    options={HeaderLayout.options.map((layout) => ({
-                      value: layout,
-                      label: headerLayoutTitles[layout],
-                      thumbnail: <HeaderLayoutSketch layout={layout} />,
-                    }))}
-                    value={form.layout}
-                    onChange={(layout) => change({ ...form, layout })}
+          <FormLock locked={tab === 'footer' ? footer.locked : locked}>
+            {tab === 'header' && (
+              <div className={styles.panel}>
+                <CustomPlaceFields
+                  place="header"
+                  value={form.custom}
+                  definitions={places.header}
+                  errors={errors.errors}
+                  widgets={widgets}
+                  readOnly={readOnly}
+                  lookReadOnly={lookReadOnly}
+                  canDefine={props.canDefine}
+                  onChange={(next) => change({ ...form, custom: next }, 'custom.key')}
+                />
+                {!form.custom && (
+                  <Section title="Раскладка" card>
+                    <SegmentedControl
+                      legend="Раскладка"
+                      hideLegend
+                      appearance="cards"
+                      columns={2}
+                      name="layout"
+                      disabled={lookReadOnly}
+                      options={HeaderLayout.options.map((layout) => ({
+                        value: layout,
+                        label: headerLayoutTitles[layout],
+                        thumbnail: <HeaderLayoutSketch layout={layout} />,
+                      }))}
+                      value={form.layout}
+                      onChange={(layout) => change({ ...form, layout })}
+                    />
+                    <Note>{headerLayoutHints[form.layout]}.</Note>
+                    {lookReadOnly && !readOnly && (
+                      <InlineAlert tone="info">
+                        Раскладку, поведение и вид шапки и подвала меняет владелец установки: это
+                        фирменный стиль сайта. Тексты, ссылки, кнопку, логотип и меню вы меняете
+                        сами.
+                      </InlineAlert>
+                    )}
+                  </Section>
+                )}
+
+                <Section title="Поведение" card>
+                  <div className={styles.toggles}>
+                    <Switch
+                      label="Липкая шапка"
+                      hint="Остаётся сверху, пока листают страницу"
+                      checked={form.sticky}
+                      disabled={lookReadOnly}
+                      onChange={(event) =>
+                        change({
+                          ...form,
+                          sticky: event.target.checked,
+                          // Собраться может только шапка, которая остаётся сверху
+                          condense: event.target.checked && form.condense,
+                        })
+                      }
+                    />
+                    <Switch
+                      label="Собирается при прокрутке"
+                      name="condense"
+                      hint={
+                        form.sticky
+                          ? 'Наверху — полная, ниже — компактная строка с телефоном. Без JavaScript шапка просто остаётся полной'
+                          : 'Только у липкой шапки: включите «Липкая шапка»'
+                      }
+                      error={errorOf('condense')}
+                      checked={form.condense}
+                      disabled={lookReadOnly || !form.sticky}
+                      onChange={(event) =>
+                        change({ ...form, condense: event.target.checked }, 'condense')
+                      }
+                    />
+                    {!form.custom && (
+                      <Switch
+                        label="Прозрачная на первом экране"
+                        hint={overlayHint(pages)}
+                        checked={form.overlay}
+                        disabled={lookReadOnly}
+                        onChange={(event) => change({ ...form, overlay: event.target.checked })}
+                      />
+                    )}
+                    {!form.custom && (
+                      <Switch
+                        label="Телефон в шапке"
+                        hint={
+                          contacts === null
+                            ? 'Телефон из «SEO → Организация» появится в шапке, когда главная страница будет опубликована'
+                            : contacts.phone
+                              ? `${contacts.phone} — из «SEO → Организация», ссылкой для звонка`
+                              : 'В «SEO → Организация» телефона нет — в шапке его не будет, пока его не впишут там'
+                        }
+                        checked={form.phone}
+                        disabled={readOnly}
+                        onChange={(event) => change({ ...form, phone: event.target.checked })}
+                      />
+                    )}
+                  </div>
+                </Section>
+
+                <Section title="Кнопка" card>
+                  <Switch
+                    label="Кнопка в шапке"
+                    hint="Например «Рассчитать» — ведёт к форме заявки"
+                    checked={form.button !== null}
+                    disabled={readOnly}
+                    onChange={(event) =>
+                      change(
+                        { ...form, button: event.target.checked ? newHeaderButton(pages) : null },
+                        'button.label',
+                      )
+                    }
                   />
-                  <Note>{headerLayoutHints[form.layout]}.</Note>
-                  {lookReadOnly && !readOnly && (
+                  {form.button && (
+                    <div className={styles.buttonFields}>
+                      <TextInput
+                        label="Текст кнопки"
+                        name="button.label"
+                        value={form.button.label}
+                        maxChars={HEADER_LABEL_MAX}
+                        error={errorOf('button.label')}
+                        disabled={readOnly}
+                        onChange={(event) => {
+                          if (form.button) {
+                            change(
+                              { ...form, button: { ...form.button, label: event.target.value } },
+                              'button.label',
+                            )
+                          }
+                        }}
+                      />
+                      <TextInput
+                        label="Текст на телефоне"
+                        name="button.mobileLabel"
+                        value={form.button.mobileLabel}
+                        maxChars={HEADER_LABEL_MAX}
+                        placeholder={form.button.label}
+                        hint="Короче основного: на узком экране места меньше. Пусто — как основной"
+                        error={errorOf('button.mobileLabel')}
+                        disabled={readOnly}
+                        onChange={(event) => {
+                          if (form.button) {
+                            change(
+                              {
+                                ...form,
+                                button: { ...form.button, mobileLabel: event.target.value },
+                              },
+                              'button.mobileLabel',
+                            )
+                          }
+                        }}
+                      />
+                      <LinkTarget
+                        label="Куда ведёт"
+                        path="button"
+                        link={form.button}
+                        pages={pages}
+                        errors={errors.errors}
+                        hint={warningAt('button')}
+                        disabled={readOnly}
+                        onChange={(link) => {
+                          if (form.button) {
+                            errors.clearServerError('button.url')
+                            change(
+                              { ...form, button: withTarget(form.button, link) },
+                              'button.page',
+                            )
+                          }
+                        }}
+                      />
+                    </div>
+                  )}
+                </Section>
+
+                <Section title="Логотип" card>
+                  <SegmentedControl
+                    legend="Логотип в шапке"
+                    name="brand"
+                    wrap
+                    disabled={readOnly}
+                    options={HeaderBrand.options.map((brand) => ({
+                      value: brand,
+                      label: headerBrandTitles[brand],
+                    }))}
+                    value={form.brand}
+                    onChange={(brand) => change({ ...form, brand })}
+                  />
+                  {headerUsesImage(form.brand) && (
+                    <MediaPickField
+                      siteId={siteId}
+                      label="Картинка логотипа"
+                      name="logo"
+                      allowSvg
+                      hint={
+                        form.brand === 'image'
+                          ? `Картинка или SVG из медиатеки. Без неё в шапке — название сайта «${props.siteName}»`
+                          : 'Картинка или SVG из медиатеки, подпись — справа от неё'
+                      }
+                      value={form.logo}
+                      error={errorOf('logo')}
+                      disabled={readOnly}
+                      onChange={(logo) => change({ ...form, logo }, 'logo')}
+                    />
+                  )}
+                  {!headerUsesImage(form.brand) && form.logo !== null && (
+                    // Скрытая картинка мешала бы удалить её из медиатеки.
+                    <Note>
+                      Картинка логотипа уберётся из шапки при сохранении. Вернуть — выбрать
+                      «Картинку» до сохранения.
+                    </Note>
+                  )}
+                  {form.brand === 'text' && (
+                    <TextInput
+                      label="Знак"
+                      name="logoMark"
+                      value={form.logoMark}
+                      maxChars={LOGO_MARK_MAX}
+                      hint="Одна-четыре буквы акцентным шрифтом темы перед подписью, например «Ve». Пусто — без знака"
+                      error={errorOf('logoMark')}
+                      disabled={readOnly}
+                      onChange={(event) =>
+                        change({ ...form, logoMark: event.target.value }, 'logoMark')
+                      }
+                    />
+                  )}
+                  {form.brand !== 'image' && (
+                    <TextArea
+                      label={form.brand === 'textFlourish' ? 'Текст логотипа' : 'Подпись'}
+                      name="logoText"
+                      rows={2}
+                      value={form.logoText}
+                      maxChars={LOGO_TEXT_MAX}
+                      placeholder={props.siteName}
+                      hint={
+                        form.brand === 'textFlourish'
+                          ? `Пусто — название сайта «${props.siteName}»`
+                          : `До двух строк, перенос — Enter. Пусто — название сайта «${props.siteName}»`
+                      }
+                      error={errorOf('logoText')}
+                      disabled={readOnly}
+                      onChange={(event) =>
+                        change({ ...form, logoText: event.target.value }, 'logoText')
+                      }
+                    />
+                  )}
+                  {form.brand === 'textFlourish' && (
+                    <TextInput
+                      label="Выделяемая часть"
+                      name="logoHighlight"
+                      value={form.logoHighlight}
+                      maxChars={LOGO_TEXT_MAX}
+                      hint="Введите фрагмент названия с учётом регистра. Он будет выделен цветом и курсивом."
+                      error={errorOf('logoHighlight')}
+                      disabled={readOnly}
+                      onChange={(event) =>
+                        change({ ...form, logoHighlight: event.target.value }, 'logoHighlight')
+                      }
+                    />
+                  )}
+                </Section>
+
+                {!form.custom && (
+                  <Section
+                    title="Вид"
+                    description="Только роли темы: контраст уже проверен темой"
+                    card
+                  >
+                    <div className={styles.toggles}>
+                      <Switch
+                        label="Линия под шапкой"
+                        hint="Без линии шапка сливается с фоном страницы"
+                        checked={form.look.divider}
+                        disabled={lookReadOnly}
+                        onChange={(event) => setLook({ divider: event.target.checked })}
+                      />
+                      <SegmentedControl
+                        legend="Форма кнопки"
+                        wrap
+                        disabled={lookReadOnly}
+                        options={HeaderButtonShape.options.map((value) => ({
+                          value,
+                          label: headerButtonShapeTitles[value],
+                        }))}
+                        value={form.look.buttonShape}
+                        onChange={(buttonShape) => setLook({ buttonShape })}
+                      />
+                      <SegmentedControl
+                        legend="Кнопка при наведении"
+                        wrap
+                        disabled={lookReadOnly}
+                        options={HeaderButtonHover.options.map((value) => ({
+                          value,
+                          label: headerButtonHoverTitles[value],
+                        }))}
+                        value={form.look.buttonHover}
+                        onChange={(buttonHover) => setLook({ buttonHover })}
+                      />
+                      <SegmentedControl
+                        legend="Пункты меню при наведении"
+                        wrap
+                        disabled={lookReadOnly}
+                        options={HeaderLinkHover.options.map((value) => ({
+                          value,
+                          label: headerLinkHoverTitles[value],
+                        }))}
+                        value={form.look.linkHover}
+                        onChange={(linkHover) => setLook({ linkHover })}
+                      />
+                    </div>
+                  </Section>
+                )}
+
+                {!form.custom && (
+                  <Section
+                    title="На телефоне"
+                    description="Меню на телефоне открывается и без JavaScript"
+                    card
+                  >
+                    <div className={styles.toggles}>
+                      <SegmentedControl
+                        legend="Кнопка на телефоне"
+                        wrap
+                        disabled={lookReadOnly}
+                        options={HeaderMobileButton.options.map((value) => ({
+                          value,
+                          label: headerMobileButtonTitles[value],
+                        }))}
+                        value={form.look.mobileButton}
+                        onChange={(mobileButton) => setLook({ mobileButton })}
+                      />
+                      <Note>
+                        {form.look.mobileButton === 'row'
+                          ? 'Кнопка видна рядом с «Меню», не раскрывая его. Короткий «Текст на телефоне» держит строку на узком экране.'
+                          : 'Кнопка — внизу раскрытого меню. Без меню она всегда в строке.'}
+                      </Note>
+                      <SegmentedControl
+                        legend="Меню на телефоне"
+                        wrap
+                        disabled={lookReadOnly}
+                        options={HeaderMobileMenu.options.map((value) => ({
+                          value,
+                          label: headerMobileMenuTitles[value],
+                        }))}
+                        value={form.look.mobileMenu}
+                        onChange={(mobileMenu) => setLook({ mobileMenu })}
+                      />
+                      <SegmentedControl
+                        legend="Пункты меню на телефоне"
+                        wrap
+                        disabled={lookReadOnly}
+                        options={HeaderMobileAlign.options.map((value) => ({
+                          value,
+                          label: headerMobileAlignTitles[value],
+                        }))}
+                        value={form.look.mobileAlign}
+                        onChange={(mobileAlign) => setLook({ mobileAlign })}
+                      />
+                    </div>
+                  </Section>
+                )}
+
+                <InlineAlert tone="info">
+                  {hidden ? `${hidden}. ` : ''}Скрыть шапку на отдельной странице (например, промо)
+                  или сделать её короткой — логотип и «← На главную» для «Спасибо», документов и
+                  своей 404 — в редакторе страницы: «SEO» → «Шапка сайта».
+                </InlineAlert>
+              </div>
+            )}
+
+            {tab === 'menu' && (
+              <div className={styles.panel}>
+                <Section
+                  title="Меню"
+                  description="Пункты — страницы сайта или блоки на них. Порядок — перетаскиванием за ручку или стрелками"
+                  card
+                >
+                  {form.layout === 'minimal' && (
                     <InlineAlert tone="info">
-                      Раскладку, поведение и вид шапки и подвала меняет владелец установки: это
-                      фирменный стиль сайта. Тексты, ссылки, кнопку, логотип и меню вы меняете сами.
+                      В раскладке «Минимум» меню не показывается: в ней только логотип и кнопка.
                     </InlineAlert>
                   )}
+                  <MenuEditor
+                    items={form.menu}
+                    pages={pages}
+                    learnAvailable={props.learnMenu !== null}
+                    errors={Object.fromEntries(
+                      Object.entries(errors.errors).filter(([path]) => path.startsWith('menu.')),
+                    )}
+                    warnings={menuWarnings}
+                    disabled={readOnly}
+                    onChange={(menu) => {
+                      change({ ...form, menu: [...menu] })
+                      // Номера пунктов сдвинулись: прежние ошибки сервера встали бы не к тем
+                      errors.showServerErrors({})
+                    }}
+                  />
                 </Section>
-              )}
+              </div>
+            )}
 
-              <Section title="Поведение" card>
-                <div className={styles.toggles}>
-                  <Switch
-                    label="Липкая шапка"
-                    hint="Остаётся сверху, пока листают страницу"
-                    checked={form.sticky}
-                    disabled={lookReadOnly}
-                    onChange={(event) =>
-                      change({
-                        ...form,
-                        sticky: event.target.checked,
-                        // Собраться может только шапка, которая остаётся сверху
-                        condense: event.target.checked && form.condense,
-                      })
-                    }
-                  />
-                  <Switch
-                    label="Собирается при прокрутке"
-                    name="condense"
-                    hint={
-                      form.sticky
-                        ? 'Наверху — полная, ниже — компактная строка с телефоном. Без JavaScript шапка просто остаётся полной'
-                        : 'Только у липкой шапки: включите «Липкая шапка»'
-                    }
-                    error={errorOf('condense')}
-                    checked={form.condense}
-                    disabled={lookReadOnly || !form.sticky}
-                    onChange={(event) =>
-                      change({ ...form, condense: event.target.checked }, 'condense')
-                    }
-                  />
-                  {!form.custom && (
-                    <Switch
-                      label="Прозрачная на первом экране"
-                      hint={overlayHint(pages)}
-                      checked={form.overlay}
-                      disabled={lookReadOnly}
-                      onChange={(event) => change({ ...form, overlay: event.target.checked })}
-                    />
-                  )}
-                  {!form.custom && (
-                    <Switch
-                      label="Телефон в шапке"
-                      hint={
-                        contacts === null
-                          ? 'Телефон из «SEO → Организация» появится в шапке, когда главная страница будет опубликована'
-                          : contacts.phone
-                            ? `${contacts.phone} — из «SEO → Организация», ссылкой для звонка`
-                            : 'В «SEO → Организация» телефона нет — в шапке его не будет, пока его не впишут там'
-                      }
-                      checked={form.phone}
-                      disabled={readOnly}
-                      onChange={(event) => change({ ...form, phone: event.target.checked })}
-                    />
-                  )}
-                </div>
-              </Section>
-
-              <Section title="Кнопка" card>
-                <Switch
-                  label="Кнопка в шапке"
-                  hint="Например «Рассчитать» — ведёт к форме заявки"
-                  checked={form.button !== null}
-                  disabled={readOnly}
-                  onChange={(event) =>
-                    change(
-                      { ...form, button: event.target.checked ? newHeaderButton(pages) : null },
-                      'button.label',
-                    )
-                  }
-                />
-                {form.button && (
-                  <div className={styles.buttonFields}>
-                    <TextInput
-                      label="Текст кнопки"
-                      name="button.label"
-                      value={form.button.label}
-                      maxChars={HEADER_LABEL_MAX}
-                      error={errorOf('button.label')}
-                      disabled={readOnly}
-                      onChange={(event) => {
-                        if (form.button) {
-                          change(
-                            { ...form, button: { ...form.button, label: event.target.value } },
-                            'button.label',
-                          )
-                        }
-                      }}
-                    />
-                    <TextInput
-                      label="Текст на телефоне"
-                      name="button.mobileLabel"
-                      value={form.button.mobileLabel}
-                      maxChars={HEADER_LABEL_MAX}
-                      placeholder={form.button.label}
-                      hint="Короче основного: на узком экране места меньше. Пусто — как основной"
-                      error={errorOf('button.mobileLabel')}
-                      disabled={readOnly}
-                      onChange={(event) => {
-                        if (form.button) {
-                          change(
-                            {
-                              ...form,
-                              button: { ...form.button, mobileLabel: event.target.value },
-                            },
-                            'button.mobileLabel',
-                          )
-                        }
-                      }}
-                    />
-                    <LinkTarget
-                      label="Куда ведёт"
-                      path="button"
-                      link={form.button}
-                      pages={pages}
-                      errors={errors.errors}
-                      hint={warningAt('button')}
-                      disabled={readOnly}
-                      onChange={(link) => {
-                        if (form.button) {
-                          errors.clearServerError('button.url')
-                          change({ ...form, button: withTarget(form.button, link) }, 'button.page')
-                        }
-                      }}
-                    />
-                  </div>
+            {tab === 'footer' && (
+              <FooterFields
+                editor={footer}
+                contacts={props.footer.contacts}
+                policy={props.footer.policy}
+                consent={props.footer.consent}
+                menuOnSite={props.publishedMenu?.length ?? null}
+                menuEdited={menuKey(shown.current.menu) !== menuKey(props.publishedMenu ?? [])}
+                hiddenOn={footerHiddenOnText(
+                  pages
+                    .filter((page) => page.published)
+                    .map((page) => ({ title: page.title, hidden: page.hideFooter })),
                 )}
-              </Section>
-
-              <Section title="Логотип" card>
-                <SegmentedControl
-                  legend="Логотип в шапке"
-                  name="brand"
-                  wrap
-                  disabled={readOnly}
-                  options={HeaderBrand.options.map((brand) => ({
-                    value: brand,
-                    label: headerBrandTitles[brand],
-                  }))}
-                  value={form.brand}
-                  onChange={(brand) => change({ ...form, brand })}
-                />
-                {headerUsesImage(form.brand) && (
-                  <MediaPickField
-                    siteId={siteId}
-                    label="Картинка логотипа"
-                    name="logo"
-                    allowSvg
-                    hint={
-                      form.brand === 'image'
-                        ? `Картинка или SVG из медиатеки. Без неё в шапке — название сайта «${props.siteName}»`
-                        : 'Картинка или SVG из медиатеки, подпись — справа от неё'
-                    }
-                    value={form.logo}
-                    error={errorOf('logo')}
-                    disabled={readOnly}
-                    onChange={(logo) => change({ ...form, logo }, 'logo')}
-                  />
-                )}
-                {!headerUsesImage(form.brand) && form.logo !== null && (
-                  // Скрытая картинка мешала бы удалить её из медиатеки.
-                  <Note>
-                    Картинка логотипа уберётся из шапки при сохранении. Вернуть — выбрать «Картинку»
-                    до сохранения.
-                  </Note>
-                )}
-                {form.brand === 'text' && (
-                  <TextInput
-                    label="Знак"
-                    name="logoMark"
-                    value={form.logoMark}
-                    maxChars={LOGO_MARK_MAX}
-                    hint="Одна-четыре буквы акцентным шрифтом темы перед подписью, например «Ve». Пусто — без знака"
-                    error={errorOf('logoMark')}
-                    disabled={readOnly}
-                    onChange={(event) =>
-                      change({ ...form, logoMark: event.target.value }, 'logoMark')
-                    }
-                  />
-                )}
-                {form.brand !== 'image' && (
-                  <TextArea
-                    label={form.brand === 'textFlourish' ? 'Текст логотипа' : 'Подпись'}
-                    name="logoText"
-                    rows={2}
-                    value={form.logoText}
-                    maxChars={LOGO_TEXT_MAX}
-                    placeholder={props.siteName}
-                    hint={
-                      form.brand === 'textFlourish'
-                        ? `Пусто — название сайта «${props.siteName}»`
-                        : `До двух строк, перенос — Enter. Пусто — название сайта «${props.siteName}»`
-                    }
-                    error={errorOf('logoText')}
-                    disabled={readOnly}
-                    onChange={(event) =>
-                      change({ ...form, logoText: event.target.value }, 'logoText')
-                    }
-                  />
-                )}
-                {form.brand === 'textFlourish' && (
-                  <TextInput
-                    label="Выделяемая часть"
-                    name="logoHighlight"
-                    value={form.logoHighlight}
-                    maxChars={LOGO_TEXT_MAX}
-                    hint="Введите фрагмент названия с учётом регистра. Он будет выделен цветом и курсивом."
-                    error={errorOf('logoHighlight')}
-                    disabled={readOnly}
-                    onChange={(event) =>
-                      change({ ...form, logoHighlight: event.target.value }, 'logoHighlight')
-                    }
-                  />
-                )}
-              </Section>
-
-              {!form.custom && (
-                <Section
-                  title="Вид"
-                  description="Только роли темы: контраст уже проверен темой"
-                  card
-                >
-                  <div className={styles.toggles}>
-                    <Switch
-                      label="Линия под шапкой"
-                      hint="Без линии шапка сливается с фоном страницы"
-                      checked={form.look.divider}
-                      disabled={lookReadOnly}
-                      onChange={(event) => setLook({ divider: event.target.checked })}
-                    />
-                    <SegmentedControl
-                      legend="Форма кнопки"
-                      wrap
-                      disabled={lookReadOnly}
-                      options={HeaderButtonShape.options.map((value) => ({
-                        value,
-                        label: headerButtonShapeTitles[value],
-                      }))}
-                      value={form.look.buttonShape}
-                      onChange={(buttonShape) => setLook({ buttonShape })}
-                    />
-                    <SegmentedControl
-                      legend="Кнопка при наведении"
-                      wrap
-                      disabled={lookReadOnly}
-                      options={HeaderButtonHover.options.map((value) => ({
-                        value,
-                        label: headerButtonHoverTitles[value],
-                      }))}
-                      value={form.look.buttonHover}
-                      onChange={(buttonHover) => setLook({ buttonHover })}
-                    />
-                    <SegmentedControl
-                      legend="Пункты меню при наведении"
-                      wrap
-                      disabled={lookReadOnly}
-                      options={HeaderLinkHover.options.map((value) => ({
-                        value,
-                        label: headerLinkHoverTitles[value],
-                      }))}
-                      value={form.look.linkHover}
-                      onChange={(linkHover) => setLook({ linkHover })}
-                    />
-                  </div>
-                </Section>
-              )}
-
-              {!form.custom && (
-                <Section
-                  title="На телефоне"
-                  description="Меню на телефоне открывается и без JavaScript"
-                  card
-                >
-                  <div className={styles.toggles}>
-                    <SegmentedControl
-                      legend="Кнопка на телефоне"
-                      wrap
-                      disabled={lookReadOnly}
-                      options={HeaderMobileButton.options.map((value) => ({
-                        value,
-                        label: headerMobileButtonTitles[value],
-                      }))}
-                      value={form.look.mobileButton}
-                      onChange={(mobileButton) => setLook({ mobileButton })}
-                    />
-                    <Note>
-                      {form.look.mobileButton === 'row'
-                        ? 'Кнопка видна рядом с «Меню», не раскрывая его. Короткий «Текст на телефоне» держит строку на узком экране.'
-                        : 'Кнопка — внизу раскрытого меню. Без меню она всегда в строке.'}
-                    </Note>
-                    <SegmentedControl
-                      legend="Меню на телефоне"
-                      wrap
-                      disabled={lookReadOnly}
-                      options={HeaderMobileMenu.options.map((value) => ({
-                        value,
-                        label: headerMobileMenuTitles[value],
-                      }))}
-                      value={form.look.mobileMenu}
-                      onChange={(mobileMenu) => setLook({ mobileMenu })}
-                    />
-                    <SegmentedControl
-                      legend="Пункты меню на телефоне"
-                      wrap
-                      disabled={lookReadOnly}
-                      options={HeaderMobileAlign.options.map((value) => ({
-                        value,
-                        label: headerMobileAlignTitles[value],
-                      }))}
-                      value={form.look.mobileAlign}
-                      onChange={(mobileAlign) => setLook({ mobileAlign })}
-                    />
-                  </div>
-                </Section>
-              )}
-
-              <InlineAlert tone="info">
-                {hidden ? `${hidden}. ` : ''}Скрыть шапку на отдельной странице (например, промо)
-                или сделать её короткой — логотип и «← На главную» для «Спасибо», документов и своей
-                404 — в редакторе страницы: «SEO» → «Шапка сайта».
-              </InlineAlert>
-            </div>
-          )}
-
-          {tab === 'menu' && (
-            <div className={styles.panel}>
-              <Section
-                title="Меню"
-                description="Пункты — страницы сайта или блоки на них. Порядок — перетаскиванием за ручку или стрелками"
-                card
-              >
-                {form.layout === 'minimal' && (
-                  <InlineAlert tone="info">
-                    В раскладке «Минимум» меню не показывается: в ней только логотип и кнопка.
-                  </InlineAlert>
-                )}
-                <MenuEditor
-                  items={form.menu}
-                  pages={pages}
-                  learnAvailable={props.learnMenu !== null}
-                  errors={Object.fromEntries(
-                    Object.entries(errors.errors).filter(([path]) => path.startsWith('menu.')),
-                  )}
-                  warnings={menuWarnings}
-                  disabled={readOnly}
-                  onChange={(menu) => {
-                    change({ ...form, menu: [...menu] })
-                    // Номера пунктов сдвинулись: прежние ошибки сервера встали бы не к тем
-                    errors.showServerErrors({})
-                  }}
-                />
-              </Section>
-            </div>
-          )}
-
-          {tab === 'footer' && (
-            <FooterFields
-              editor={footer}
-              contacts={props.footer.contacts}
-              policy={props.footer.policy}
-              consent={props.footer.consent}
-              menuOnSite={props.publishedMenu?.length ?? null}
-              menuEdited={menuKey(shown.current.menu) !== menuKey(props.publishedMenu ?? [])}
-              hiddenOn={footerHiddenOnText(
-                pages
-                  .filter((page) => page.published)
-                  .map((page) => ({ title: page.title, hidden: page.hideFooter })),
-              )}
-              seoLinks={props.seoLinks}
-              readOnly={readOnly}
-              lookReadOnly={lookReadOnly}
-              placeDefinitions={places.footer}
-              widgets={widgets}
-              canDefine={props.canDefine}
-            />
-          )}
+                seoLinks={props.seoLinks}
+                readOnly={readOnly}
+                lookReadOnly={lookReadOnly}
+                placeDefinitions={places.footer}
+                widgets={widgets}
+                canDefine={props.canDefine}
+              />
+            )}
+          </FormLock>
         </Tabs>
 
         {/* Кнопки и итог прилипают к низу колонки, как на экране «Тема» */}
@@ -1012,10 +1033,8 @@ function HeaderEditor(props: EditorProps) {
           canRestore={!readOnly}
           unsaved={tab === 'footer' ? footer.unsaved : unsaved}
           busy={pending || footer.pending}
-          version={tab === 'footer' ? footer.version : () => version.current}
-          onRestored={async () => {
-            await (tab === 'footer' ? footer.reload() : reload())
-          }}
+          version={tab === 'footer' ? footer.version : () => seen.current.version}
+          onRestored={tab === 'footer' ? footer.reload : reload}
           onLoadFresh={tab === 'footer' ? footer.reload : reload}
         />
       </form>
@@ -1061,6 +1080,7 @@ type PreviewProps = {
  */
 function HeaderPreview(props: PreviewProps) {
   const { siteId, siteName, theme, header, pages, focus } = props
+  const { data: site } = useSuspenseQuery(siteQuery(siteId))
   const [device, setDevice] = useState<Device>(initialDevice)
   const [runScripts, setRunScripts] = useState(false)
   const main = useQuery(pageQuery(siteId, MAIN_PAGE_SLUG))
@@ -1085,6 +1105,7 @@ function HeaderPreview(props: PreviewProps) {
       },
     [draft, empty],
   )
+  const { learn } = useLearnPreview(site, content?.blocks)
   const chrome =
     content &&
     siteChrome({
@@ -1136,6 +1157,7 @@ function HeaderPreview(props: PreviewProps) {
           <SandboxPreview
             title={`${title} со скриптами`}
             content={content}
+            learn={learn}
             theme={theme}
             media={media}
             device={device}
@@ -1149,6 +1171,7 @@ function HeaderPreview(props: PreviewProps) {
           <Preview
             title={title}
             content={content}
+            learn={learn}
             theme={theme}
             media={media}
             device={device}

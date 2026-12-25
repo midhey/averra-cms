@@ -7,7 +7,8 @@ import type { Db } from '../../db/client'
 import { errorForLog } from '../../log-error'
 import { type NotificationDeps, notifyDepsOf } from '../../notifications/deps'
 import { leadNotificationSummary } from '../../notifications/recipients'
-import { validate } from '../../validate'
+import { settingsChanged } from '../../settings-version'
+import { draftVersionQuery, validate } from '../../validate'
 import type { MailDeps } from '../mail/routes'
 import { leadCsvRow, leadsCsvHeader } from './csv'
 import { type ExportCursor, leadsRepo, RECENT_LEADS_DEFAULT, RECENT_LEADS_MAX } from './repo'
@@ -120,9 +121,12 @@ export function leadsRoutes({
         validate('param', SiteParams),
         site('leads.settings'),
         validate('json', LeadSettings),
+        draftVersionQuery,
         async (c) => {
           const { siteId } = c.req.valid('param')
-          const saved = await repo.saveSettings(siteId, c.req.valid('json'))
+          const { version } = c.req.valid('query')
+          const saved = await repo.saveSettings(siteId, c.req.valid('json'), version)
+          if (saved === 'changed') return c.json(settingsChanged(), 409)
           if (!saved) return c.json(notFound('Сайт не найден'), 404)
           return c.json(saved, 200)
         },

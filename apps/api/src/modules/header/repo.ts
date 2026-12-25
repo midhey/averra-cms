@@ -5,6 +5,7 @@ import {
   type Header,
   type HeaderTargetBlock,
   type HeaderTargetPage,
+  headerMediaIds,
   MAIN_PAGE_SLUG,
   overlayFits,
   plainAccent,
@@ -19,8 +20,9 @@ import type { Issue } from '../../errors'
 import type { Tx } from '../../mail/outbox'
 import { placeMediaIssues } from '../custom-blocks/place-media'
 import { placeDefinitions } from '../custom-blocks/repo'
+import { mediaGone } from '../shared/media-library'
+import { draftHeader, publishedHeader } from '../shared/stored-header'
 import { recordSiteRevision } from '../site-revisions/repo'
-import { draftHeader, publishedHeader } from './read'
 
 const columns = { headerPublished: sites.headerPublished, headerDraft: sites.headerDraft }
 
@@ -125,7 +127,7 @@ async function logoIssuesOf(db: Db | Tx, siteId: string, header: Header): Promis
   return found ? [] : [{ path: 'logo', message: 'Картинки нет в медиатеке сайта: выберите другую' }]
 }
 
-export function headerRepo(db: Db) {
+export function headerRepo(db: Db | Tx) {
   return {
     async read(siteId: string): Promise<HeaderState | undefined> {
       const [row] = await db.select(columns).from(sites).where(eq(sites.id, siteId))
@@ -146,14 +148,15 @@ export function headerRepo(db: Db) {
      * нельзя (администратор сайта): тогда вид сверяется с текущим черновиком в той же транзакции
      * под блокировкой строки, а не отдельным чтением, — владелец не успеет поменять его между
      * ними; изменённый вид — 'look', ничего не записано. version — версия черновика, от которой шли
-     * правки: другая — 'changed', ничего не записано
+     * правки: другая — 'changed', ничего не записано. 'media' — картинку успели удалить из
+     * медиатеки после проверки маршрута
      */
     saveDraft(
       siteId: string,
       header: Header,
       lookLocked = false,
       version?: string,
-    ): Promise<HeaderState | 'look' | 'changed' | undefined> {
+    ): Promise<HeaderState | 'look' | 'changed' | 'media' | undefined> {
       return db.transaction(async (tx) => {
         const [current] = await tx
           .select(columns)
@@ -164,6 +167,7 @@ export function headerRepo(db: Db) {
         const state = stateOf(current)
         if (version !== undefined && state.version !== version) return 'changed'
         if (lookLocked && !sameHeaderLook(state.draft, header)) return 'look'
+        if (await mediaGone(tx, siteId, headerMediaIds(header))) return 'media'
         const [row] = await tx
           .update(sites)
           .set({ headerDraft: header })

@@ -6,19 +6,14 @@ import type { ContentfulStatusCode } from 'hono/utils/http-status'
 import { z } from 'zod'
 import type { Db } from '../../db/client'
 import { mailboxKey } from '../../mail/mailbox-key'
-import { createRateLimiter } from '../../rate-limit'
-import {
-  loginCodeAllowance,
-  requestCodeLimits,
-  requestCodeSiteLimit,
-  verifyCodeLimits,
-} from '../accounts/limits'
+import { createRateLimiter, type RateLimiter } from '../../rate-limit'
+import { createLoginCodeGate, requestCodeLimits, verifyCodeLimits } from '../accounts/limits'
 import { pagePath } from '../leads/service'
 import type { MailDeps } from '../mail/routes'
 import { policyUrlOf } from '../settings/policy-url'
-import { readStoredSettings } from '../settings/read'
+import { readStoredSettings } from '../shared/stored-settings'
+import { publishedTheme } from '../shared/stored-theme'
 import { sitesRepo } from '../sites/repo'
-import { publishedTheme } from '../theme/read'
 import {
   cabinetHeaders,
   cabinetPage,
@@ -62,7 +57,6 @@ const Credential = z
   .pipe(z.looseObject({ id: z.string().min(1).max(1400), response: z.looseObject({}) }))
 /** «Не сейчас» помнит само устройство: на другом предложим снова */
 const LATER_COOKIE = 'averra_account_no_passkey'
-const LIMIT_LOG_EVERY_MS = 60 * 60_000
 const TOO_MANY = 'Слишком много попыток. Подождите несколько минут'
 const NAME_ERROR = 'Напишите имя: до 80 символов'
 
@@ -86,6 +80,8 @@ type CabinetDeps = {
   siteUrl: string | undefined
   mail: MailDeps
   log: (message: string) => void
+  /** Запросы кода, по которым письмо не ушло: общий счёт с Learn (createUnsentCodes) */
+  unsentCodes: RateLimiter
   /** Рамка кабинета из текущей версии сайта. undefined — ещё не собрана */
   frame?: (() => Promise<string | undefined>) | undefined
 }
@@ -97,21 +93,38 @@ type Site = NonNullable<Awaited<ReturnType<ReturnType<typeof sitesRepo>['install
  * (auth/middleware.ts): вход свой. Каждая запись проверяет Origin — чужая страница не отправит
  * форму за человека, хотя cookie и так SameSite=Strict
  */
-export function cabinetRoutes({ db, cabinet, siteUrl, mail, log, frame }: CabinetDeps) {
+export function cabinetRoutes({
+  db,
+  cabinet,
+  siteUrl,
+  mail,
+  log,
+  unsentCodes,
+  frame,
+}: CabinetDeps) {
   const sites = sitesRepo(db)
   const limiters = (limits: { ip: number; email: number; windowMs: number }) => ({
     ip: createRateLimiter({ max: limits.ip, windowMs: limits.windowMs }),
     email: createRateLimiter({ max: limits.email, windowMs: limits.windowMs }),
   })
-  const send = limiters(requestCodeLimits)
-  const sendPerSite = createRateLimiter(requestCodeSiteLimit)
+  const sendByIp = createRateLimiter({
+    max: requestCodeLimits.ip,
+    windowMs: requestCodeLimits.windowMs,
+  })
+  const requestCode = createLoginCodeGate(db, {
+    unsentCodes,
+    onDayLimit: (limit, now) =>
+      log(
+        `[${now.toISOString()}] Личный кабинет: исчерпан суточный предел кодов входа ` +
+          `(${limit.max} писем). Похоже на рассылку на чужие адреса`,
+      ),
+  })
   const verify = limiters(verifyCodeLimits)
   const register = limiters(verifyCodeLimits)
   const passkeyByIp = createRateLimiter({
     max: verifyCodeLimits.ip,
     windowMs: verifyCodeLimits.windowMs,
   })
-  let limitLoggedAt = Number.NEGATIVE_INFINITY
 
   async function enabledSite() {
     const site = cabinet && (await sites.installationSite())
@@ -270,7 +283,7 @@ export function cabinetRoutes({ db, cabinet, siteUrl, mail, log, frame }: Cabine
       const { site, form } = c.var
       const reason = await closedReason(site)
       if (reason) return closed(c, site, reason)
-      const byIp = send.ip.take(ip(c))
+      const byIp = sendByIp.take(ip(c))
       if (!byIp.allowed) return tooMany(c, site, byIp.retryAfterMs)
       const email = Email.safeParse(form.email ?? '').data
       if (!email) {
@@ -280,38 +293,23 @@ export function cabinetRoutes({ db, cabinet, siteUrl, mail, log, frame }: Cabine
         })
         return page(c, site, 'Вход в кабинет', body, 400)
       }
-      const byEmail = send.email.take(mailboxKey(email))
-      if (!byEmail.allowed) return tooMany(c, site, byEmail.retryAfterMs)
-      const bySite = sendPerSite.take(site.id)
-      if (!bySite.allowed) return tooMany(c, site, bySite.retryAfterMs)
-      const now = new Date()
-      const allowance = await loginCodeAllowance(db, {
+      const answer = await requestCode({
         siteId: site.id,
         email,
-        known: await c.var.cabinet.known(site.id, email),
-        now,
+        now: new Date(),
+        known: () => c.var.cabinet.known(site.id, email),
+        send: () => c.var.cabinet.requestCode(site, email),
       })
-      if (!allowance.allowed) {
-        // Не чаще раза в час: при рассылке строка на каждый отказ забила бы журнал
-        if (allowance.reason === 'site' && now.getTime() - limitLoggedAt >= LIMIT_LOG_EVERY_MS) {
-          limitLoggedAt = now.getTime()
-          log(
-            `[${now.toISOString()}] Личный кабинет: исчерпан суточный предел кодов входа ` +
-              `(${allowance.limit.max} писем). Похоже на рассылку на чужие адреса`,
-          )
-        }
-        return tooMany(
-          c,
-          site,
-          allowance.retryAfterMs,
-          allowance.reason === 'mailbox'
-            ? 'На этот адрес за сутки ушло слишком много кодов. Попробуйте завтра'
-            : 'Вход по почте на сегодня недоступен. Попробуйте завтра',
-        )
+      if (!answer.accepted) {
+        const text = {
+          attempts: undefined,
+          mailbox: 'На этот адрес за сутки запросили слишком много кодов. Попробуйте завтра',
+          day: 'Вход по почте на сегодня недоступен. Попробуйте завтра',
+        }[answer.reason]
+        return tooMany(c, site, answer.retryAfterMs, text)
       }
-      await c.var.cabinet.requestCode(site, email)
       mail.wake()
-      return page(c, site, 'Введите код', codeBody({ email }))
+      return page(c, site, 'Введите код', codeBody({ email, busy: answer.busy }))
     })
     .post('/enter', async (c) => {
       const { site, form } = c.var

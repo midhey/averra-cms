@@ -91,7 +91,10 @@ export function buildsRepo(db: Db) {
         .where(eq(siteBuilds.id, id))
     },
 
-    /** Удаляет из журнала сайта законченные сборки старше последних keep */
+    /**
+     * Удаляет из журнала сайта законченные сборки старше последних keep. Последняя удачная
+     * остаётся: это версия на сайте, и без неё админка решила бы, что сайт ещё не собран
+     */
     async prune(siteId: string, keep = BUILDS_KEPT) {
       const recent = db
         .select({ id: siteBuilds.id })
@@ -99,6 +102,12 @@ export function buildsRepo(db: Db) {
         .where(eq(siteBuilds.siteId, siteId))
         .orderBy(desc(siteBuilds.requestedAt), desc(siteBuilds.id))
         .limit(keep)
+      const live = db
+        .select({ id: siteBuilds.id })
+        .from(siteBuilds)
+        .where(and(eq(siteBuilds.siteId, siteId), eq(siteBuilds.status, 'succeeded')))
+        .orderBy(desc(siteBuilds.finishedAt))
+        .limit(1)
       await db
         .delete(siteBuilds)
         .where(
@@ -106,6 +115,7 @@ export function buildsRepo(db: Db) {
             eq(siteBuilds.siteId, siteId),
             inArray(siteBuilds.status, ['succeeded', 'failed']),
             notInArray(siteBuilds.id, recent),
+            notInArray(siteBuilds.id, live),
           ),
         )
     },

@@ -11,7 +11,7 @@ import { MailSendError } from './mailer'
 import { memoryMailer } from './memory-mailer'
 import { enqueueMail, outboxRepo, retryDelayMs, SENDING_LEASE_MS } from './outbox'
 import { smtpFailure } from './smtp-mailer'
-import { MailDataError } from './templates'
+import { MailDataError, mailTemplates } from './templates'
 import { LINK_EXPIRED_ERROR, processOutbox } from './worker'
 
 let db: Db
@@ -503,6 +503,90 @@ describe('сбои сервера и базы', () => {
     await enqueueMail(db, testMail('b@example.ru'), after(-1))
     const result = await processOutbox({ db, mailer, ...settings, now: () => T0 })
     expect(result).toMatchObject({ claimed: 2, sent: 1, retry: 1, serverDown: false })
+  })
+
+  it('сервер мог принять письмо, но не подтвердил — повтор только один', async () => {
+    let sends = 0
+    let unconfirmed = false
+    const mailer = memoryMailer({
+      beforeSend: () => {
+        sends += 1
+        throw new MailSendError('Сбой отправки', false, 'send', false, unconfirmed)
+      },
+    })
+    const many = { ...settings, maxAttempts: 8 }
+    const mail = await enqueueMail(db, testMail('a@example.ru'), T0)
+    // Обычный сбой повторов не ограничивает: копии у получателя после него нет
+    await processOutbox({ db, mailer, ...many, now: () => T0 })
+    unconfirmed = true
+    for (let day = 1; day <= 6; day++) {
+      await processOutbox({ db, mailer, ...many, now: () => after(day * 24 * 60 * MINUTE) })
+    }
+    expect(sends).toBe(3)
+    expect(await rowOf(mail.id)).toMatchObject({ status: 'failed', attempts: 3 })
+
+    // «Повторить» — решение человека: счёт начинается заново
+    await outboxRepo(db).retry(mail.id, after(7 * 24 * 60 * MINUTE))
+    for (let day = 7; day <= 10; day++) {
+      await processOutbox({ db, mailer, ...many, now: () => after(day * 24 * 60 * MINUTE) })
+    }
+    expect(sends).toBe(5)
+  })
+
+  it('сервер пять минут не подтверждал приём, потом ответил — письмо уходит без человека', async () => {
+    let time = T0
+    const attempts: number[] = []
+    const mailer = memoryMailer({
+      beforeSend: () => {
+        const minute = (time.getTime() - T0.getTime()) / MINUTE
+        attempts.push(minute)
+        if (minute < 5) throw new MailSendError('Ответа о приёме нет', false, 'send', false, true)
+      },
+    })
+    const plain = await enqueueMail(db, testMail('a@example.ru'), T0)
+    const reset = await enqueueMail(
+      db,
+      {
+        template: 'password-reset',
+        data: {
+          name: 'Анна',
+          url: 'https://admin.example.ru/reset-password#token=T',
+          expiresInMinutes: 60,
+        },
+        to: 'b@example.ru',
+      },
+      T0,
+    )
+    for (let minute = 0; minute <= 30; minute++) {
+      time = after(minute * MINUTE)
+      await processOutbox({ db, mailer, ...settings, now: () => time })
+    }
+    expect(attempts).toEqual([0, 0, 12, 12])
+    expect(await rowOf(plain.id)).toMatchObject({ status: 'sent', attempts: 2 })
+    expect(await rowOf(reset.id)).toMatchObject({ status: 'sent', attempts: 2 })
+  })
+
+  it('приём кода входа не подтверждён — повтор через минуту, пока код ещё действует', async () => {
+    let sends = 0
+    const mailer = memoryMailer({
+      beforeSend: () => {
+        sends += 1
+        if (sends === 1) throw new MailSendError('Ответа о приёме нет', false, 'send', false, true)
+      },
+    })
+    const { id } = await enqueueMail(
+      db,
+      {
+        template: 'account-login',
+        data: mailTemplates['account-login'].example,
+        to: 'a@example.ru',
+      },
+      T0,
+    )
+    await processOutbox({ db, mailer, ...settings, now: () => T0 })
+    expect(await rowOf(id)).toMatchObject({ status: 'pending', nextAttemptAt: after(MINUTE) })
+    await processOutbox({ db, mailer, ...settings, now: () => after(MINUTE) })
+    expect(await rowOf(id)).toMatchObject({ status: 'sent' })
   })
 
   it('письмо ушло, а записать «отправлено» не вышло — это не неудачная попытка, письмо не уходит снова', async () => {

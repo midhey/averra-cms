@@ -3,6 +3,7 @@ import { and, count, desc, eq, gt, sql } from 'drizzle-orm'
 import type { Db } from '../../db/client'
 import { leads, type StoredLeadField, sites } from '../../db/schema'
 import type { DbOrTx } from '../../mail/outbox'
+import { settingsDiffer } from '../../settings-version'
 
 /** Сколько заявок отдаёт список в админке за раз: новые сверху */
 const LEADS_LIST_LIMIT = 500
@@ -284,19 +285,28 @@ export function leadsRepo(db: Db) {
       return row
     },
 
-    async saveSettings(siteId: string, settings: LeadSettings, tx: DbOrTx = db) {
-      const [row] = await tx
-        .update(sites)
-        .set({
-          leadRetentionDays: settings.retentionDays,
-          leadConfirmation: settings.confirmToVisitor,
-        })
-        .where(eq(sites.id, siteId))
-        .returning({
-          retentionDays: sites.leadRetentionDays,
-          confirmToVisitor: sites.leadConfirmation,
-        })
-      return row
+    /** version — версия настроек, от которой шла правка: другая — ничего не записано */
+    saveSettings(siteId: string, settings: LeadSettings, version?: string) {
+      return db.transaction(async (tx) => {
+        const [saved] = await tx
+          .select({
+            retentionDays: sites.leadRetentionDays,
+            confirmToVisitor: sites.leadConfirmation,
+          })
+          .from(sites)
+          .where(eq(sites.id, siteId))
+          .for('update')
+        if (!saved) return undefined
+        if (settingsDiffer(version, saved, settings)) return 'changed'
+        await tx
+          .update(sites)
+          .set({
+            leadRetentionDays: settings.retentionDays,
+            leadConfirmation: settings.confirmToVisitor,
+          })
+          .where(eq(sites.id, siteId))
+        return settings
+      })
     },
   }
 }

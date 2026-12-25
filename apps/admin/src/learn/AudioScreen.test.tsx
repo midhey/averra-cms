@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 
-import { LearnAudioSettings } from '@averra/schema'
+import { DRAFT_CHANGED_CODE, LearnAudioSettings, settingsVersion } from '@averra/schema'
 import { cleanup, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, expect, it, vi } from 'vitest'
@@ -50,13 +50,23 @@ function fakeApi(over: Record<string, unknown> = {}) {
           total: 4,
           ready: 1,
           workers: [],
+          failed: { total: 0, phrases: [] },
           courses: [{ slug: 'english', title: 'Английский', ready: 1, total: 4 }],
           server: state.server,
           ...over,
         })
       case `${base}/settings`: {
         expect(init.method).toBe('PUT')
-        const { engine, ...settings } = JSON.parse(String(init.body))
+        const body = JSON.parse(String(init.body))
+        const { engine, ...settings } = body
+        const saved = { ...state.settings, engine: state.engine }
+        const { searchParams } = new URL(input, window.location.origin)
+        if (searchParams.get('version') !== settingsVersion(saved, Object.keys(body))) {
+          return Response.json(
+            { error: { code: DRAFT_CHANGED_CODE, message: 'Настройки изменили', issues: [] } },
+            { status: 409 },
+          )
+        }
         state.settings = LearnAudioSettings.parse(settings)
         state.engine = engine ?? state.engine
         return Response.json({ ...settings, engine: state.engine })
@@ -114,6 +124,49 @@ it('показывает готовность, сохраняет место, г
   // Правок больше нет: кнопка недоступна, но не disabled — фокус остался на ней
   expect(save.getAttribute('aria-disabled')).toBe('true')
   expect(document.activeElement).toBe(save)
+})
+
+it('голос сменили в другом месте: правки не затирают его без спроса', async () => {
+  const state = fakeApi()
+  await renderWithRouter(<AudioScreen />, '/learn/audio')
+  const user = userEvent.setup()
+  await user.click(await screen.findByRole('radio', { name: /^Emma/ }))
+  state.settings = { ...state.settings, speed: 0.9 }
+  await user.click(screen.getByRole('button', { name: 'Сохранить' }))
+  await screen.findByText('Настройки изменили')
+  expect(state.settings).toMatchObject({ voice: 'af_heart', speed: 0.9 })
+  await user.click(screen.getByRole('button', { name: 'Загрузить свежую версию' }))
+  await waitFor(() => expect(screen.getByLabelText<HTMLInputElement>('Скорость').value).toBe('0.9'))
+
+  // Включение — одно нажатие: экран показывает свежее и просит нажать ещё раз
+  state.settings = { ...state.settings, speed: 1.1 }
+  await user.click(screen.getByRole('checkbox', { name: 'Озвучивать уроки' }))
+  await screen.findByText(/нажмите ещё раз/)
+  expect(state.settings).toMatchObject({ speed: 1.1, enabled: true })
+  await user.click(screen.getByRole('checkbox', { name: 'Озвучивать уроки' }))
+  await waitFor(() => expect(state.settings).toMatchObject({ speed: 1.1, enabled: false }))
+})
+
+it('показывает, какие фразы не записались и почему', async () => {
+  fakeApi({
+    failed: {
+      total: 3,
+      phrases: [
+        { key: 'a', text: 'Good morning. How are you?', reason: 'long' },
+        { key: 'b', text: 'Nice to meet you.', reason: 'failed' },
+      ],
+    },
+  })
+  await renderWithRouter(<AudioScreen />, '/learn/audio')
+  expect(await screen.findByText('Не записались 3 фразы')).toBeTruthy()
+  const items = within(screen.getByRole('list', { name: 'Фразы без записи' }))
+    .getAllByRole('listitem')
+    .map((item) => item.textContent)
+  expect(items).toEqual([
+    expect.stringMatching(/^Good morning.*длиннее 2 минут.*Разделите/),
+    expect.stringMatching(/^Nice to meet you.*через час/),
+  ])
+  expect(screen.getByText('И ещё 1 фраза.')).toBeTruthy()
 })
 
 it('слабый сервер выбрать нельзя, а проверку можно повторить', async () => {

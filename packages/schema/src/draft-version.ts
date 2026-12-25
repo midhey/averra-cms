@@ -45,6 +45,19 @@ export function draftVersion(draft: unknown): string {
   return `${cyrb53(text, 1)}${cyrb53(text, 2)}`
 }
 
+/**
+ * Версия группы настроек: отпечаток только тех полей, которые форма сохраняет. Настройки сайта
+ * правят по частям и с разных экранов, поэтому правка соседней группы версию не меняет. Считают её
+ * одинаково админка (из настроек, от которых шла правка) и API (из базы). Пустого поля и поля с
+ * null для версии нет: null в запросе — «убрать», а после этого поля нет и в ответе
+ */
+export const settingsVersion = (values: object, fields: readonly string[]) =>
+  draftVersion(
+    Object.fromEntries(
+      Object.entries(values).filter(([field, value]) => value !== null && fields.includes(field)),
+    ),
+  )
+
 /** Версия черновика из ответа API: её присылают обратно при сохранении, публикации и возврате */
 export const DraftVersion = z.string().min(1).max(64)
 export type DraftVersion = z.infer<typeof DraftVersion>

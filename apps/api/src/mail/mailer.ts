@@ -76,6 +76,11 @@ export class MailSendError extends Error {
      * прерывает проход и выжидает, не тратя попыток (worker.ts)
      */
     readonly rejectedSender = false,
+    /**
+     * Письмо передано серверу целиком, а ответа о приёме нет: оно могло дойти. Каждый повтор —
+     * возможная копия у получателя, поэтому очередь повторяет такое письмо один раз (outbox.ts)
+     */
+    readonly unconfirmed = false,
   ) {
     super(message)
   }

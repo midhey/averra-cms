@@ -126,11 +126,26 @@ async function refreshCourseCache(cache, path, { units = [], hasPlacement = fals
   }
 }
 
+/**
+ * Вкладка могла скачать материал до того, как worker начал её обслуживать, и повторяет запрос с
+ * меткой того ответа. На 304 без тела сохранять для офлайна нечего: если копии с этой меткой нет,
+ * просим полный ответ
+ */
+async function withoutStaleTag(cache, request) {
+  const tag = request.headers.get('If-None-Match')
+  if (!cache || !tag) return request
+  const saved = await cache.match(request).catch(() => undefined)
+  if (saved?.headers.get('ETag') === tag) return request
+  const headers = new Headers(request.headers)
+  headers.delete('If-None-Match')
+  return new Request(request, { headers })
+}
+
 async function publicData(request, path, contentType = 'application/json') {
   const cache = await caches.open(publicDataCache).catch(() => undefined)
   let response
   try {
-    response = await fetch(request)
+    response = await fetch(await withoutStaleTag(cache, request))
   } catch (error) {
     const saved = await cache?.match(request)
     if (saved) return saved

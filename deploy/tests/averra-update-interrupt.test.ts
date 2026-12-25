@@ -1,4 +1,4 @@
-import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { copyFileSync, existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { script, server } from './averra-server'
@@ -198,6 +198,31 @@ describe('обновление', () => {
       expect(srv.backups()).toEqual([expect.stringMatching(/-pre-update$/)])
     })
 
+    it('сервер перезагрузили во время выгрузки копии — доведение ставит службы новой версии и убирает старые образы', () => {
+      const srv = server({
+        env: [
+          'BACKUP_S3_BUCKET=studio-backups',
+          'BACKUP_S3_ACCESS_KEY_ID=YCAJE-ключ',
+          'BACKUP_S3_SECRET_ACCESS_KEY=YCP-секрет-хранилища',
+        ],
+      })
+      const imageTags = ['0.7.0', '0.6.0', '0.5.0']
+      const killed = srv.run(['update', '--version', '0.7.0', '--yes'], {
+        killOn: 'copy /backup',
+        imageTags,
+      })
+      expect(killed.status, killed.output).toBe(3)
+      expect(readFileSync(join(srv.dir, '.update-run'), 'utf8')).toMatch(/^PHASE=finishing$/m)
+      // При старте сервера доводит уже скрипт новой версии: в подделке на его месте — заглушка
+      copyFileSync(script, join(srv.dir, 'averra.sh'))
+      expect(existsSync(join(srv.systemd, 'averra-update-resume.service'))).toBe(false)
+      const resume = srv.run(['update-resume'], { imageTags })
+      expect(resume.status, resume.output).toBe(0)
+      expect(existsSync(join(srv.systemd, 'averra-update-resume.service'))).toBe(true)
+      expect(srv.log('rmi.log')).toContain('averra-api:0.5.0')
+      expect(existsSync(join(srv.dir, '.update-run'))).toBe(false)
+    })
+
     it('процесс убит посреди отката между переименованиями баз — повтор возвращает рабочую базу и откатывает', () => {
       const srv = server()
       const killed = srv.run(['update', '--version', '0.7.0', '--yes'], {
@@ -228,6 +253,119 @@ describe('обновление', () => {
         dbRestored: true,
         keptDatabase: kept,
       })
+    })
+
+    // Обрыв посреди отката, до восстановления базы: у новой версии уже прошли миграции
+    function killedInRollback() {
+      const srv = server()
+      const killed = srv.run(['update', '--version', '0.7.0', '--yes'], {
+        unhealthy: ['0.7.0'],
+        migratesOn: '0.7.0',
+        killOn: "datname = 'averra_rolled_back_",
+      })
+      expect(killed.status, killed.output).toBe(3)
+      expect(srv.migrations()).toBe('16')
+      return srv
+    }
+
+    it('после перезагрузки база отвечает не сразу — откат ждёт её и доходит до конца', () => {
+      const srv = killedInRollback()
+      const resume = srv.run(['update-resume'], { unhealthy: ['0.7.0'], dbDownCalls: 5 })
+      expect(resume.status, resume.output).toBe(0)
+      expect(srv.migrations()).toBe('15')
+      expect(srv.running()).toBe('0.6.0')
+      expect(srv.state('update-last.json')).toMatchObject({
+        result: 'rolled-back',
+        dbRestored: true,
+      })
+      expect(existsSync(join(srv.dir, '.update-run'))).toBe(false)
+    })
+
+    it('база так и не ответила — откат не объявлен неудачным, повтор доводит его', () => {
+      const srv = killedInRollback()
+      const mark = join(srv.dir, '.update-run')
+      const resume = srv.run(['update-resume'], { dbDownCalls: 10_000, dbTimeout: 1 })
+      expect(resume.status, resume.output).toBe(3)
+      expect(readFileSync(join(srv.dir, 'update.log'), 'utf8')).toContain('база не ответила за 1 с')
+      expect(existsSync(mark)).toBe(true)
+      expect(srv.migrations()).toBe('16')
+      expect(srv.state('update-last.json')).toMatchObject({
+        result: 'in-progress',
+        step: 'rollback',
+        finishedAt: null,
+        error: 'база не ответила: откат не закончен',
+      })
+
+      const again = srv.run(['update', '--version', '0.7.0', '--yes'])
+      expect(again.status, again.output).toBe(1)
+      expect(srv.migrations()).toBe('15')
+      expect(srv.running()).toBe('0.6.0')
+      expect(srv.state('update-last.json')).toMatchObject({
+        result: 'rolled-back',
+        dbRestored: true,
+      })
+      expect(existsSync(mark)).toBe(false)
+    })
+
+    it.each([
+      ['загрузке', 'pg_restore -U averra -d averra_restore', 1],
+      ['загрузке', 'pg_restore -U averra -d averra_restore', 6],
+      ['первом переименовании', 'ALTER DATABASE averra RENAME', 2],
+      ['втором переименовании', 'ALTER DATABASE averra_restore RENAME', 2],
+    ])(
+      'база пропала ненадолго на %s (%s, отказов %i) — откат восстанавливает её заново',
+      (_on, dbDownFrom, dbDownCalls) => {
+        const srv = server()
+        const run = srv.run(['update', '--version', '0.7.0', '--yes'], {
+          unhealthy: ['0.7.0'],
+          migratesOn: '0.7.0',
+          dbDownFrom,
+          dbDownCalls,
+        })
+        expect(run.status, run.output).toBe(1)
+        expect(srv.migrations()).toBe('15')
+        expect(srv.running()).toBe('0.6.0')
+        const last = srv.state('update-last.json') as { keptDatabase: string }
+        expect(last).toMatchObject({ result: 'rolled-back', dbRestored: true })
+        // Принятое новой версией не потерялось ни на одной попытке
+        expect(srv.migrations(last.keptDatabase)).toBe('16')
+        expect(existsSync(join(srv.dir, '.update-run'))).toBe(false)
+      },
+    )
+
+    it('прежняя версия не готова из-за молчащей базы — сообщение говорит, что она запущена', () => {
+      const srv = server()
+      const run = srv.run(['update', '--version', '0.7.0', '--yes'], {
+        unhealthy: ['0.7.0', '0.6.0'],
+        // Миграций нет: после их подсчёта к базе обращается только проверка готовности
+        dbDownFrom: ' up -d$',
+        dbDownCalls: 10_000,
+        dbTimeout: 1,
+      })
+      expect(run.status, run.output).toBe(3)
+      expect(run.output).toContain('прежняя версия 0.6.0 запущена и ждёт базу')
+      expect(srv.running()).toBe('0.6.0')
+      expect(srv.state('update-last.json')).toMatchObject({ result: 'in-progress' })
+      const again = srv.run(['update-resume'])
+      expect(again.status, again.output).toBe(0)
+      expect(srv.state('update-last.json')).toMatchObject({ result: 'rolled-back' })
+    })
+
+    it('база пропала посреди восстановления — отметка остаётся, повтор восстанавливает заново', () => {
+      const srv = server()
+      const run = srv.run(['update', '--version', '0.7.0', '--yes'], {
+        unhealthy: ['0.7.0'],
+        migratesOn: '0.7.0',
+        dbDownFrom: 'pg_restore -U averra -d averra_restore',
+        dbDownCalls: 10_000,
+        dbTimeout: 1,
+      })
+      expect(run.status, run.output).toBe(3)
+      expect(srv.migrations()).toBe('16')
+      const again = srv.run(['update-resume'])
+      expect(again.status, again.output).toBe(0)
+      expect(srv.migrations()).toBe('15')
+      expect(srv.running()).toBe('0.6.0')
     })
 
     it('процесс убит посреди отката после обоих переименований — повтор не восстанавливает второй раз и помнит отложенную базу', () => {

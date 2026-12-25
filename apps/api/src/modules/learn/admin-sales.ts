@@ -7,11 +7,13 @@ import {
   LearnSalesSettings,
   LearnSiteParams,
 } from '@averra/schema'
+import { eq } from 'drizzle-orm'
 import { type Context, Hono } from 'hono'
 import { type AuthEnv, forbidden, notFound, requireSite } from '../../auth/middleware'
-import { learnSalesSettings } from '../../db/schema'
+import { learnSalesSettings, sites as siteRows } from '../../db/schema'
 import { PaymentProviderError, type PaymentProviderInfo } from '../../payments/provider'
-import { validate, validationError } from '../../validate'
+import { settingsChanged, settingsDiffer } from '../../settings-version'
+import { draftVersionQuery, validate, validationError } from '../../validate'
 import { sitesRepo } from '../sites/repo'
 import { providerUnavailable, salesNotFound } from './payment-routes'
 import type { LearnPaymentsService } from './payments'
@@ -112,6 +114,7 @@ export function learnAdminSalesRoutes(
         '/settings',
         validate('param', LearnSiteParams),
         validate('json', LearnSalesSettings),
+        draftVersionQuery,
         async (c) => {
           const { siteId } = c.req.valid('param')
           const input = c.req.valid('json')
@@ -122,11 +125,22 @@ export function learnAdminSalesRoutes(
               ]),
               400,
             )
-          await db
-            .insert(learnSalesSettings)
-            .values({ siteId, ...input })
-            .onConflictDoUpdate({ target: learnSalesSettings.siteId, set: input })
-          return c.json(input, 200)
+          const { version } = c.req.valid('query')
+          const changed = await db.transaction(async (tx) => {
+            // Строки настроек может ещё не быть: два сохранения разводит строка сайта
+            await tx
+              .select({ id: siteRows.id })
+              .from(siteRows)
+              .where(eq(siteRows.id, siteId))
+              .for('update')
+            if (settingsDiffer(version, await salesSettings(tx, siteId), input)) return true
+            await tx
+              .insert(learnSalesSettings)
+              .values({ siteId, ...input })
+              .onConflictDoUpdate({ target: learnSalesSettings.siteId, set: input })
+            return false
+          })
+          return changed ? c.json(settingsChanged(), 409) : c.json(input, 200)
         },
       )
       .get('/products', validate('param', LearnSiteParams), async (c) => {

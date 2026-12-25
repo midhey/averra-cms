@@ -1,5 +1,5 @@
 import { MemberRole, NewPassword, UserEmail, UserName } from '@averra/schema'
-import { and, asc, count, eq } from 'drizzle-orm'
+import { and, asc, count, eq, lte } from 'drizzle-orm'
 import { z } from 'zod'
 import type { Auth } from '../../auth/auth'
 import { resetTokensOf } from '../../auth/password-reset'
@@ -73,6 +73,18 @@ export async function addMemberIfAbsent(
     .onConflictDoNothing({ target: [siteMembers.siteId, siteMembers.userId] })
     .returning({ role: siteMembers.role })
   return inserted.length > 0
+}
+
+/**
+ * Просроченные сессии админки: Better Auth удаляет такую, только если её cookie пришлют снова, а
+ * браузер cookie с тем же сроком уже выбросил. Возвращает, сколько удалено
+ */
+export async function cleanupSessions(db: Db, now: Date) {
+  const removed = await db
+    .delete(sessions)
+    .where(lte(sessions.expiresAt, now))
+    .returning({ id: sessions.id })
+  return removed.length
 }
 
 export function usersRepo(db: Db, auth: Auth) {

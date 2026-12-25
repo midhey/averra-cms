@@ -121,19 +121,22 @@ export function customBlockCss(definition: RenderableCustomBlock, media: MediaMa
   }
 }
 
-/** CSS своих блоков страницы — по одному разу на тип, в порядке первого появления */
-export function customBlocksCss(
+/**
+ * CSS своих блоков страницы: лист на каждый тип, в порядке первого появления. Каждый лист кладут в
+ * свой <style>: незакрытую скобку браузер дочитывает до конца листа, и в общем она забрала бы
+ * правила соседних блоков, шапки, подвала и окон
+ */
+export function customBlockSheets(
   keys: readonly string[],
   definitions: CustomBlockMap,
   media: MediaMap,
-) {
+): string[] {
   return keys
     .flatMap((key) => {
       const definition = definitions[key]
       return definition ? [customBlockCss(definition, media)] : []
     })
     .filter(Boolean)
-    .join('\n')
 }
 
 const ALLOWED_GLOBALS = new Set(['block'])

@@ -74,6 +74,9 @@ services:
       - ./requests:/data/requests
       # CA провайдера базы (install.sh --db-ca-file), только чтение. Пустая папка — корни Node
       - ./db-tls:/run/averra-db:ro
+    # API дожидается начатых запросов и писем до 35 секунд (apps/api/src/shutdown.ts). Docker по
+    # умолчанию убил бы его через 10
+    stop_grace_period: 45s
     # Node — PID 1 и запускает сборщик сайта, у которого свои потомки (esbuild): init (tini)
     # пожинает осиротевших после таймаута сборки, зомби не копятся
     init: true

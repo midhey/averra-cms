@@ -175,6 +175,72 @@ describe('Вход и данные ученика', () => {
     }
   }
 
+  it.each(['без аккаунта', 'с аккаунтом кабинета сайта'])(
+    'после кода находит учёбу, записанную прежней версией, %s',
+    async (state) => {
+      await importLearnCourses(api.db, api.demoSiteId, [course])
+      // Так записывала ученика версия до общих аккаунтов: почта в learn_students, связи нет
+      const consentAt = new Date('2026-05-01T10:00:00.000Z')
+      const previous = async (address: string) => {
+        const [row] = await api.db
+          .insert(learnStudents)
+          .values({
+            siteId: api.demoSiteId,
+            legacyEmail: address,
+            legacyName: 'Анна',
+            legacyEmailVerified: true,
+            consentAt,
+            consentText: 'Прежнее согласие',
+            consentPolicyUrl: 'https://example.test/privacy',
+          })
+          .returning({ id: learnStudents.id })
+        if (!row) throw new Error('Ученик не записан')
+        return row.id
+      }
+      const id = await previous(email)
+      const stranger = await previous(other)
+      const [third] = await api.db
+        .select({ id: learnLessons.id, courseId: learnLessons.courseId })
+        .from(learnLessons)
+        .where(eq(learnLessons.key, 'third'))
+      if (!third) throw new Error('Нет урока third')
+      await api.db.insert(learnAccess).values({
+        studentId: id,
+        courseId: third.courseId,
+        lessonId: null,
+        source: 'payment',
+      })
+      if (state === 'с аккаунтом кабинета сайта')
+        await api.db
+          .insert(siteUsers)
+          .values({ siteId: api.demoSiteId, email, name: 'Анна', emailVerified: true })
+
+      // Пока почта не подтверждена кодом, запись ничья
+      const code = await codeFor(email)
+      const wrong = code === '000000' ? '111111' : '000000'
+      expect((await verify({ email, code: wrong, intent: 'login' })).status).toBe(400)
+      const links = async () =>
+        Object.fromEntries(
+          (await api.db.select().from(learnStudents)).map((row) => [row.id, row.userId]),
+        )
+      expect(await links()).toEqual({ [id]: null, [stranger]: null })
+
+      const response = await verify({ email, code, intent: 'login' })
+      expect(response.status).toBe(200)
+      // Согласие он уже давал: вход сразу, без регистрации
+      expect(LearnStudentProfile.parse(await response.json())).toEqual({ id, email, name: 'Анна' })
+      const cookie = response.headers.getSetCookie()[0]?.split(';')[0]
+      expect(
+        (await request('/courses/english/lessons/third', 'GET', undefined, cookie)).status,
+      ).toBe(200)
+      const [user] = await api.db.select().from(siteUsers).where(eq(siteUsers.email, email))
+      expect(await links()).toEqual({ [id]: user?.id, [stranger]: null })
+      const [row] = await api.db.select().from(learnStudents).where(eq(learnStudents.id, id))
+      expect(row).toMatchObject({ consentAt, consentText: 'Прежнее согласие' })
+      expect((await login()).id).toBe(id)
+    },
+  )
+
   it.each(['login', 'register'] as const)(
     'регистрирует новый адрес после кода со сценарием %s',
     async (intent) => {
@@ -481,10 +547,13 @@ describe('Вход и данные ученика', () => {
           .where(eq(mailOutbox.template, 'notification'))
       ).map((row) => row.recipient)
 
-    // Новые адреса выбрали свою часть предела: чужому адресу кода нет
+    // Новые адреса выбрали свою часть предела: чужому адресу кода нет, хотя ответ это не выдаёт
+    const codesTo = async (address: string) =>
+      (await api.db.select().from(mailOutbox).where(eq(mailOutbox.recipient, address))).length
     await fillOutbox('learn-login', dailyMailLimits.loginCodesNewAddresses.max)
     const stranger = await request('/auth/request', 'POST', { email: 'stranger@example.test' })
-    expect(stranger.status).toBe(429)
+    expect(stranger.status).toBe(200)
+    expect(await codesTo('stranger@example.test')).toBe(0)
     expect(logged.some((line) => line.includes('на новые адреса'))).toBe(true)
 
     // Приглашённый и ученик сайта получают код из запаса
@@ -494,6 +563,7 @@ describe('Вход и данные ученика', () => {
     expect((await request('/auth/request', 'POST', { email: 'invited@example.test' })).status).toBe(
       200,
     )
+    expect(await codesTo('invited@example.test')).toBe(1)
     expect(await warnings()).toEqual([])
 
     // Дошли до 80 % предела — владельцам одно письмо, а не на каждый следующий код
@@ -1072,6 +1142,69 @@ describe('Вход и данные ученика', () => {
       completedAt: '2026-02-15',
     })
     expect(exported?.attempts).toHaveLength(1)
+  })
+
+  it.each([
+    ['модуль', { target: 'module', module: 'a1' }],
+    ['курс', { target: 'course' }],
+  ])('повторная выдача на %s сохраняет начало действующей', async (_name, target) => {
+    await importLearnCourses(api.db, api.demoSiteId, [course])
+    const { id, cookie } = await login()
+    const owner = await api.loginAs('owner')
+    const grant = async (months: number) => {
+      const expiresAt = new Date(Date.now() + months * 30 * 86_400_000).toISOString()
+      const response = await api.app.request(
+        `/api/sites/${api.demoSiteId}/learn/students/${id}/access`,
+        {
+          method: 'POST',
+          headers: { ...owner.headers, 'content-type': 'application/json' },
+          body: JSON.stringify({ course: 'english', ...target, expiresAt }),
+        },
+      )
+      expect(response.status, await response.clone().text()).toBe(200)
+      return expiresAt
+    }
+    const table = target.target === 'module' ? learnModuleAccess : learnAccess
+    const stored = async () => {
+      const [row] = await api.db
+        .select({ grantedAt: table.grantedAt, expiresAt: table.expiresAt })
+        .from(table)
+      if (!row) throw new Error('Нет выдачи')
+      return row
+    }
+    const daysAgo = (days: number) => new Date(Date.now() - days * 86_400_000)
+    await grant(1)
+    const started = daysAgo(20)
+    await api.db.update(table).set({ grantedAt: started })
+
+    // Ученик занимался без сети, преподаватель тем временем выдал доступ на новый срок
+    const answeredAt = daysAgo(2).toISOString()
+    const expiresAt = await grant(3)
+    expect(await stored()).toEqual({ grantedAt: started, expiresAt: new Date(expiresAt) })
+    const batch = {
+      id: crypto.randomUUID(),
+      lessons: [
+        { course: 'english', lesson: 'third', score: 1, completedAt: answeredAt.slice(0, 10) },
+      ],
+      attempts: [
+        {
+          id: crypto.randomUUID(),
+          course: 'english',
+          lesson: 'third',
+          exercise: 'choice',
+          answeredAt,
+          answer: 'am',
+          correct: true,
+        },
+      ],
+    }
+    const response = await request('/me/sync', 'POST', { studentId: id, batch }, cookie)
+    expect(await response.json()).toEqual({ ok: true, skipped: 0 })
+
+    // Прежняя выдача истекла: перерыв доступом не считается, срок начинается заново
+    await api.db.update(table).set({ expiresAt: daysAgo(1) })
+    await grant(1)
+    expect((await stored()).grantedAt.getTime()).toBeGreaterThan(daysAgo(1).getTime())
   })
 
   it('перенос прогресса засчитывает закрытый урок, если доступ есть сейчас', async () => {

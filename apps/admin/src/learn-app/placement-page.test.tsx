@@ -8,7 +8,7 @@ import {
 } from '@averra/schema'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { createMemoryHistory, RouterProvider } from '@tanstack/react-router'
-import { cleanup, render, screen, within } from '@testing-library/react'
+import { act, cleanup, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, expect, it, vi } from 'vitest'
 import { createLearnRouter } from './router'
@@ -66,11 +66,14 @@ async function openTest({
 } = {}) {
   const endpoint = `/api/learn/app/courses/${outline.slug}`
   const url = `/learn.html/courses/${outline.slug}/test`
+  const server = { failing: false }
   vi.stubGlobal('fetch', async (input: string | URL) => {
     const pathname = new URL(input, window.location.origin).pathname
     if (pathname === '/api/learn/app/theme')
       return Response.json({ name: 'Языковая школа', theme: defaultTheme })
     if (pathname === endpoint) return Response.json(outline)
+    if (pathname === `${endpoint}/placement` && server.failing)
+      return Response.json({}, { status: 502 })
     if (pathname === `${endpoint}/placement`) return Response.json({ questions: bank })
     return Response.json({}, { status: 404 })
   })
@@ -89,7 +92,7 @@ async function openTest({
       <RouterProvider router={router} />
     </QueryClientProvider>,
   )
-  return { user: userEvent.setup(), saved: () => localStorage.getItem(storageKey) }
+  return { user: userEvent.setup(), saved: () => localStorage.getItem(storageKey), query, server }
 }
 
 // Чип уровня части: на экране «B1», для диктора — «Уровень B1»
@@ -249,3 +252,24 @@ it('сбрасывает незавершённую попытку и сохра
   expect(await screen.findByRole('button', { name: 'Начать тест' })).toBeTruthy()
   expect(saved()).toBe(before)
 })
+
+it(
+  'сбой фонового запроса не убирает вопрос начатого теста',
+  async () => {
+    // По одному вопросу на часть: какой окажется на экране, не зависит от случая
+    const { user, query, server } = await openTest({ bank: [grammar, vocabulary] })
+    await user.click(await screen.findByRole('button', { name: 'Начать тест' }))
+    const question = grammar.prompt
+    await screen.findByText(question)
+    server.failing = true
+    await act(async () => {
+      await query.invalidateQueries({ queryKey: ['learn', 'placement'] })
+      // Подписчиков React Query будит отдельной задачей
+      await new Promise((resolve) => setTimeout(resolve, 0))
+    })
+    expect(query.getQueryState(['learn', 'placement', course.slug])?.status).toBe('error')
+    expect(screen.getByText(question)).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Прервать тест' })).toBeTruthy()
+  },
+  cabinetTestTimeout,
+)

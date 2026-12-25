@@ -7,7 +7,7 @@ import { cachedIcons, ICO_SIZES, ICON_FILES, icoFromPngs } from '../../media/fav
 import { channelSecretContext } from '../../notifications/channel'
 import type { SitePublisher } from '../../publish/queue'
 import { createTestApi } from '../../testing'
-import { sameSitePathOf } from './same-site'
+import { sameSitePathOf } from '../shared/site-url'
 
 // Раздел «SEO»: настройки сайта целиком (GET), по частям (PATCH), права, проверки, которым нужна
 // база, и всё, что из настроек выходит наружу: снимок для рендерера, иконки, редиректы и 404

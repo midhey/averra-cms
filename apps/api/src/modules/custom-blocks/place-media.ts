@@ -4,7 +4,7 @@ import type { Db } from '../../db/client'
 import { media } from '../../db/schema'
 import type { Issue } from '../../errors'
 import type { Tx } from '../../mail/outbox'
-import { searchableMediaIds } from '../media/repo'
+import { searchableMediaIds } from '../shared/media-library'
 
 /**
  * Картинки в полях своего вида шапки или подвала, которых нет в медиатеке сайта (удалённые,

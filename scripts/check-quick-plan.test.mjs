@@ -188,6 +188,7 @@ describe('planFor', () => {
       'apps/api/src/notifications/deps.ts',
       'apps/api/src/cli/common.ts',
       'apps/api/src/modules/index.ts',
+      'apps/api/src/modules/shared/media-library.ts',
       'apps/api/package.json',
     ]) {
       assert.equal(plan([file]).tests.get('@averra/api'), 'all', file)
@@ -195,7 +196,11 @@ describe('planFor', () => {
   })
 
   it('миграции — тесты src/db и typecheck зависимых', () => {
-    for (const file of ['apps/api/drizzle/0045_new.sql', 'apps/api/src/db/schema.ts']) {
+    for (const file of [
+      'apps/api/drizzle/0045_new.sql',
+      'apps/api/src/db/schema.ts',
+      'apps/api/src/db/schema/leads.ts',
+    ]) {
       const result = plan([file])
       assert.deepEqual(tests(result), { '@averra/api': ['src/db/'] }, file)
       assert.ok(result.typecheck.includes('@averra/e2e'), file)
@@ -205,7 +210,7 @@ describe('planFor', () => {
   it('админка: тесты раздела и его импортёров; api.ts, main.tsx, router.tsx — все', () => {
     const section = plan(['apps/admin/src/learn-app/Lesson.tsx'])
     assert.deepEqual(tests(section), {
-      '@averra/admin': ['src/learn-app/', 'src/learn/', 'src/screens/'],
+      '@averra/admin': ['src/learn-app/', 'src/learn/', 'src/editor/', 'src/screens/'],
     })
     assert.deepEqual(section.typecheck, ['@averra/admin'])
     assert.deepEqual(section.lookAt, ['apps/admin/src/learn-app/Lesson.tsx'])

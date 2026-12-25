@@ -28,7 +28,15 @@ function timeLeft(seconds: number | undefined) {
 export function audioReadiness(
   data: Pick<
     AudioStatus,
-    'settings' | 'engine' | 'total' | 'ready' | 'queued' | 'workers' | 'secondsLeft' | 'server'
+    | 'settings'
+    | 'engine'
+    | 'total'
+    | 'ready'
+    | 'queued'
+    | 'failed'
+    | 'workers'
+    | 'secondsLeft'
+    | 'server'
   >,
   computers: readonly AudioComputer[],
 ) {
@@ -48,6 +56,8 @@ export function audioReadiness(
       title,
       note: `${names.length > 1 ? 'Записывают' : 'Записывает'} ${names.join(' и ')}${timeLeft(data.secondsLeft)}`,
     }
+  // Ждать нечего: оставшиеся фразы не записались, их показывает список ниже
+  if (data.failed.total >= data.queued) return { title, note: 'Есть фразы, которые не записались' }
   const online = computers.some(isOnline)
   if (data.engine !== 'server' && online) return { title, note: 'Скоро начнётся запись' }
   if (data.engine === 'computer')
@@ -80,7 +90,9 @@ export function audioServerView(
         hint:
           problem === 'disk'
             ? 'Освободите место или подключите компьютер: голос будет готовить он.'
-            : 'Подключите компьютер: голос будет готовить он.',
+            : problem === 'slow'
+              ? 'Через полчаса проверим ещё раз. Не хочется ждать — подключите компьютер: голос будет готовить он.'
+              : 'Подключите компьютер: голос будет готовить он.',
       }
     }
     case 'missing':

@@ -169,7 +169,8 @@ export const tokenOpen: ReadonlySet<Permission> = new Set([
 export function isLearnAudioRequest(method: string, path: string) {
   return (
     (method === 'GET' && /^\/api\/sites\/[^/]+\/learn\/audio\/queue$/.test(path)) ||
-    (method === 'PUT' && /^\/api\/sites\/[^/]+\/learn\/audio\/[^/]+$/.test(path))
+    (method === 'PUT' && /^\/api\/sites\/[^/]+\/learn\/audio\/[^/]+$/.test(path)) ||
+    (method === 'POST' && /^\/api\/sites\/[^/]+\/learn\/audio\/[^/]+\/failure$/.test(path))
   )
 }
 

@@ -58,6 +58,10 @@ export async function imageFile(raw: UploadImageInput): Promise<File> {
   }
   let data: Uint8Array<ArrayBuffer>
   if (input.path !== undefined) {
+    // Только файлы этого компьютера: по сетевому пути Windows пошла бы на другую машину
+    if (/^[\\/]{2}/.test(input.path)) {
+      throw new Error('Сетевой путь не подходит: сохраните картинку на этот компьютер')
+    }
     try {
       const info = await stat(input.path)
       if (!info.isFile()) throw new Error('Путь должен указывать на обычный файл картинки')

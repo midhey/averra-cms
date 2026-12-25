@@ -175,7 +175,8 @@ export function UnsavedChangesGuard({ children, saveAll = false }: GuardProps) {
               </StatusPill>
             )}
           </FormActions>
-          {notice && (
+          {/* Конфликт решают в самой карточке: правок не осталось — и «не всё сохранено» уже неправда */}
+          {notice && (notice.kind === 'done' || cards.size > 0) && (
             <p
               role={notice.kind === 'error' ? 'alert' : 'status'}
               className={notice.kind === 'error' ? styles.error : styles.done}

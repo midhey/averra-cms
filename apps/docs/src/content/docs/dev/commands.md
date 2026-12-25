@@ -31,7 +31,7 @@ sidebar:
 | `pnpm docs:build` | сборка документации в `apps/docs/dist` с проверкой ссылок |
 | `pnpm --filter @averra/docs preview` | собранная документация (после `docs:build`) на `http://localhost:4330/averra-cms/` — с поиском, которого в `docs:dev` нет |
 | `pnpm --filter @averra/ui build:learn-css` | пересобрать CSS серверных страниц: справочника (`apps/api/src/modules/learn/reference-kit-css.ts`), ответа на форму (`apps/api/src/modules/leads/page-css.ts`) и оплаты (`apps/api/src/modules/learn/payment-page-css.ts`) после правки их `.scss`, токенов, темы кабинета или миксинов `@averra/ui`. [Стили](/averra-cms/dev/styles/) |
-| `pnpm db:generate` | миграция по изменениям в `apps/api/src/db/schema.ts` |
+| `pnpm db:generate` | миграция по изменениям в таблицах (`apps/api/src/db/schema/`) |
 | `pnpm learn:import --from <папка> [--format <формат>] [--course <роль>=<слаг>]` | импорт курсов из выгрузки другого приложения в сайт установки (формат по умолчанию — `englishbook`). На сервере — `node dist/server/learn-import.js --from <папка>`. [Импорт курсов](/averra-cms/learn/import/) |
 
 Свой пакет — `pnpm --filter <пакет> <скрипт>`, например `pnpm --filter @averra/api test`.

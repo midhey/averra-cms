@@ -29,44 +29,53 @@ export const isDraftChanged = (
   error instanceof ApiRequestError && error.code === DRAFT_CHANGED_CODE
 
 /** Итог под кнопками при таком отказе: что случилось и что сделать */
-export const draftChangedNotice = (error: ApiRequestError): DraftFailure => ({
+export const draftChangedNotice = ({ message }: { message: string }): DraftFailure => ({
   conflict: true,
   notice: {
     tone: 'danger',
-    text: `${error.message}. Загрузите свежую версию — правки на этом экране пропадут, нужное скопируйте заранее`,
+    text: `${message}. Загрузите свежую версию — правки на этом экране пропадут, нужное скопируйте заранее`,
   },
 })
+
+/**
+ * Дошёл ли запрос, неизвестно: связь оборвалась или прокси не дождался API (перезапуск). Черновик
+ * мог записаться, хотя экран видит ошибку
+ */
+const outcomeUnknown = (error: unknown) =>
+  error instanceof NetworkError ||
+  (error instanceof ApiRequestError && [502, 503, 504].includes(error.status))
 
 /**
  * Повтор после потерянного ответа — для экранов без useDraftActions, где версия черновика —
  * отпечаток содержимого (draftVersion): письма, статьи справочника, банк теста, юнит. Свой запрос
  * мог дойти, а ответ потеряться (обрыв связи): тогда в базе ровно отправленное, а следующее
- * сохранение со старой версией получит 409, хотя чужих правок нет. Версию потерянного запроса
- * можно посчитать без чтения — и один раз повторить с ней. Если в базе другое (чужая правка),
- * повтор честно получит тот же 409
+ * сохранение со старой версией получит 409, хотя чужих правок нет. Обрывов подряд бывает несколько,
+ * и дойти мог любой запрос, поэтому помним версии всех. Их можно посчитать без чтения — и повторить
+ * с каждой. Если в базе другое (чужая правка), повторы честно получат тот же 409
  *
  * request(version) — запрос; version — версия для повтора, без неё — та, что на экране
  */
 export function useLostSaveRetry() {
-  const lost = useRef<string | undefined>(undefined)
+  const lost = useRef(new Set<string>())
   return async function send<T>(
     sent: unknown,
     request: (version?: string) => Promise<T>,
   ): Promise<T> {
-    try {
-      const result = await request()
-      lost.current = undefined
-      return result
-    } catch (error) {
-      if (error instanceof NetworkError) {
-        lost.current = draftVersion(sent)
-        throw error
+    let failure: unknown
+    // Последние отправленные — первыми: чаще всего дошёл именно последний
+    for (const version of [undefined, ...[...lost.current].reverse()]) {
+      try {
+        const result = await request(version)
+        lost.current.clear()
+        return result
+      } catch (error) {
+        if (outcomeUnknown(error)) lost.current.add(draftVersion(sent))
+        if (!isDraftChanged(error)) throw error
+        failure = error
       }
-      const previous = lost.current
-      lost.current = undefined
-      if (!isDraftChanged(error) || previous === undefined) throw error
-      return request(previous)
     }
+    lost.current.clear()
+    throw failure
   }
 }
 
@@ -102,8 +111,8 @@ export type DraftOptions<Body, Saved, Published> = {
   /**
    * Свежий черновик с сервера. Свой запрос мог дойти, а ответ потеряться (обрыв связи): следующее
    * сохранение получит 409 «изменили в другом месте», хотя чужих правок нет. Тогда экран
-   * перечитывает черновик, и если он равен телу потерянного запроса, принимает его версию и
-   * молча повторяет сохранение. Без fresh — честный конфликт, как раньше
+   * перечитывает черновик, и если он равен телу одного из потерянных запросов, принимает его версию
+   * и молча повторяет сохранение. Без fresh — честный конфликт, как раньше
    */
   fresh?: () => Promise<FreshDraft<Body>>
   /**
@@ -173,8 +182,8 @@ export function useDraftActions<Body, Saved, Published>(
   const [failure, setFailure] = useState<'error' | 'conflict'>()
   // Запрос получает только тело: у TanStack второй аргумент — служебный контекст
   const saveMutation = useMutation({ mutationFn: (body: Body) => options.saveRequest(body) })
-  // Тело сохранения, на которое не пришёл ответ: запрос мог дойти до API (см. fresh)
-  const lost = useRef<{ body: Body } | undefined>(undefined)
+  // Тела сохранений, на которые не пришёл ответ: любой из запросов мог дойти до API (см. fresh)
+  const lost = useRef(new Set<string>())
   const publishMutation = useMutation({
     mutationFn: (seen: Body) => options.publishRequest(seen),
   })
@@ -201,28 +210,38 @@ export function useDraftActions<Body, Saved, Published>(
     setNotice(report.notice)
   }
 
+  /** Один запрос сохранения: ответ пришёл — прошлые обрывы уже не важны, не пришёл — тело помним */
+  async function request(body: Body): Promise<Saved> {
+    try {
+      const saved = await saveMutation.mutateAsync(body)
+      lost.current.clear()
+      return saved
+    } catch (error) {
+      if (outcomeUnknown(error)) lost.current.add(stableJson(body))
+      throw error
+    }
+  }
+
   /**
-   * Запрос сохранения. Ответа нет (обрыв) — тело запоминается. 409 «изменили» после такого обрыва —
-   * сверка со свежим черновиком: он равен потерянному телу — это был свой запрос, сохранение
-   * повторяется с его версией
+   * Сохранение. 409 «изменили» после обрывов — сверка со свежим черновиком: он равен одному из
+   * потерянных тел — это был свой запрос, сохранение повторяется с его версией. Связь оборвалась и
+   * на сверке — чей черновик, неизвестно: показываем сбой, а не конфликт, и помним тела дальше.
+   * API отказал в чтении (например, страницу удалили) — итогом остаётся первый отказ
    */
   async function send(body: Body): Promise<Saved> {
     try {
-      const saved = await saveMutation.mutateAsync(body)
-      lost.current = undefined
-      return saved
+      return await request(body)
     } catch (error) {
-      if (error instanceof NetworkError) {
-        lost.current = { body }
+      if (!isDraftChanged(error) || lost.current.size === 0 || !options.fresh) throw error
+      const fresh = await options.fresh().catch((reason: unknown) => {
+        throw outcomeUnknown(reason) ? reason : error
+      })
+      if (!lost.current.has(stableJson(fresh.body))) {
+        lost.current.clear()
         throw error
       }
-      const sent = lost.current
-      lost.current = undefined
-      if (!isDraftChanged(error) || !sent || !options.fresh) throw error
-      const fresh = await options.fresh().catch(() => undefined)
-      if (!fresh || stableJson(fresh.body) !== stableJson(sent.body)) throw error
       fresh.adoptVersion()
-      return saveMutation.mutateAsync(body)
+      return request(body)
     }
   }
 

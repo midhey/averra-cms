@@ -23,7 +23,7 @@ describe('обновление', () => {
       // Прежний API остановлен до дампа: всё, что он принял, есть в бэкапе
       'docker compose stop api',
       'docker compose exec -T postgres pg_dump -U averra -d averra -Fc',
-      'docker compose run --rm --no-deps -T --entrypoint tar api --exclude=media/.averra-* -C /data -czf - media',
+      expect.stringMatching(/^docker compose run --rm --no-deps -T --entrypoint sh api -c tar /),
       'docker compose up -d api',
       'compose.yaml=# compose ghcr.io/midhey/averra-api:0.7.0',
       expect.stringMatching(/^docker compose exec -T api node -e fetch/),
@@ -109,6 +109,22 @@ describe('обновление', () => {
     })
   })
 
+  it('с озвучкой на сервере место считается и под её образ', () => {
+    for (const [env, status] of [
+      [[], 0],
+      [['COMPOSE_PROFILES=monitoring,voice'], 1],
+    ] as const) {
+      const srv = server({ env: [...env] })
+      mkdirSync(join(srv.dir, 'state'), { recursive: true })
+      writeFileSync(
+        join(srv.dir, 'state', 'backup-last-ok.json'),
+        JSON.stringify({ name: '20261201-030000-scheduled', dbBytes: 1024, mediaBytes: 1024 }),
+      )
+      const run = srv.run(['update', '--version', '0.7.0', '--yes'], { freeKb: 2 * 1024 * 1024 })
+      expect(run.status, run.output).toBe(status)
+    }
+  })
+
   it('неудачное обновление образы не трогает: откату нужна прежняя версия', () => {
     const srv = server()
     const run = srv.run(['update', '--version', '0.7.0', '--yes'], {
@@ -156,6 +172,43 @@ describe('обновление', () => {
     const lastUp = calls.findLastIndex((line) => line.startsWith('docker compose up -d'))
     expect(upload).toBeGreaterThan(lastUp)
     expect(srv.state('backup-last.json')).toMatchObject({ kind: 'pre-update', remote: 'uploaded' })
+  })
+
+  describe('озвучка на сервере включена', () => {
+    const remove = 'docker compose --profile voice rm -sf voice'
+    const installed = () => {
+      const srv = server({ env: ['COMPOSE_PROFILES=voice'] })
+      // Строка образа, как в настоящем compose.yaml: по ней скрипт узнаёт, есть ли озвучка
+      writeFileSync(join(srv.dir, 'compose.yaml'), 'image: \x24{AVERRA_VOICE_IMAGE}\n')
+      return srv
+    }
+
+    it('версия без озвучки: контейнер voice убирается до запуска', () => {
+      const srv = installed()
+      const run = srv.run(['update', '--version', '0.7.0', '--yes'])
+      expect(run.status, run.output).toBe(0)
+      const calls = srv.calls()
+      expect(calls).toContain(remove)
+      expect(calls.indexOf(remove)).toBeLessThan(calls.indexOf('docker compose up -d api'))
+      // Настройка остаётся: следующая версия с озвучкой поднимет контейнер сама
+      expect(srv.env()).toMatch(/^COMPOSE_PROFILES=voice$/m)
+    })
+
+    it('откат с версии без озвучки поднимает контейнер voice снова', () => {
+      const srv = installed()
+      srv.run(['update', '--version', '0.7.0', '--yes'], { unhealthy: ['0.7.0'] })
+      const calls = srv.calls()
+      expect(calls).toContain(remove)
+      expect(calls.lastIndexOf('docker compose up -d')).toBeGreaterThan(calls.indexOf(remove))
+      expect(readFileSync(join(srv.dir, 'compose.yaml'), 'utf8')).toContain('AVERRA_VOICE_IMAGE')
+    })
+
+    it('в новой версии озвучка есть — контейнер voice не трогаем', () => {
+      const srv = installed()
+      const run = srv.run(['update', '--version', '0.7.0', '--yes'], { nextVoice: true })
+      expect(run.status, run.output).toBe(0)
+      expect(srv.calls()).not.toContain(remove)
+    })
   })
 
   it('по SSH: заявка из админки, которую никто не забрал, удаляется — решение студии главнее', () => {

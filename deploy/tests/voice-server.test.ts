@@ -14,6 +14,7 @@ process.on('message', ({ text }) => {
   if (text === 'crash') process.exit(1)
   if (text === 'hang') return
   if (text === 'reject') return process.send({ rejected: true })
+  if (text === 'long') return process.send({ rejected: true, long: true })
   count++
   setTimeout(() => process.send({ audio: Buffer.from(process.pid + ':' + count) }), 30)
 })
@@ -57,7 +58,9 @@ it('в простое закрывает модель, лишнее и слом�
   await new Promise((resolve) => setTimeout(resolve, 400))
   expect((await speak('b')).text.split(':')[0]).not.toBe(first.text.split(':')[0])
   expect((await speak('', '{}')).status).toBe(400)
+  // Текст не влез в запрос или запись вышла за предел: ответ один, фразу надо сократить
   expect((await speak('', 'x'.repeat(70_000))).status).toBe(413)
+  expect((await speak('long')).status).toBe(413)
 })
 
 it('зависшая фраза не держит очередь', async () => {

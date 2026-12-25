@@ -555,19 +555,38 @@ const isDraftChanged = (status: number, body: unknown) =>
  */
 type DraftCheck = { read: string; saved?: () => Promise<unknown> }
 
-const requestFailed = (cause: unknown) =>
-  new Error('API не отвечает. Запусти его: pnpm dev', { cause })
+/** API на этом компьютере — идёт разработка: только тогда уместны localhost и pnpm */
+const isLocalApi = (client: Api) =>
+  ['localhost', '127.0.0.1', '[::1]'].includes(client.api.sites.$url().hostname)
 
-async function unwrap(request: () => Promise<ClientResponse<unknown>>, draft?: DraftCheck) {
+const requestFailed = (local: boolean, cause: unknown) =>
+  new Error(
+    local
+      ? 'API не отвечает. Запусти его: pnpm dev'
+      : 'API не отвечает. Проверь адрес в CMS_API_URL и что сайт открывается',
+    { cause },
+  )
+
+async function unwrapResponse(
+  local: boolean,
+  request: () => Promise<ClientResponse<unknown>>,
+  draft?: DraftCheck,
+) {
   let res: ClientResponse<unknown>
   try {
     res = await request()
   } catch (cause) {
-    throw requestFailed(cause)
+    throw requestFailed(local, cause)
   }
-  const body: unknown = await res.json()
+  // Прокси перед выключенным API отвечает своей страницей или пустым телом — не JSON
+  const body: unknown = await res.json().catch(() => undefined)
   if (res.status === 401) {
     throw new Error(`API не принял токен: он отозван или неверный. ${createTokenHint}`)
+  }
+  if (body === undefined) {
+    throw new Error(
+      `API ответил ${res.status} без JSON: установка недоступна или перезапускается. Повтори позже`,
+    )
   }
   if (draft && isDraftChanged(res.status, body)) {
     const saved = await draft.saved?.().catch(() => undefined)
@@ -584,12 +603,13 @@ async function unwrap(request: () => Promise<ClientResponse<unknown>>, draft?: D
  * Версия в адресе (?version=) такого не требует: лишний параметр старые установки пропускают
  */
 async function withVersionFallback(
+  local: boolean,
   name: string,
   withVersion: () => Promise<ClientResponse<unknown>>,
   without: () => Promise<ClientResponse<unknown>>,
 ) {
   const first = await withVersion().catch((cause: unknown) => {
-    throw requestFailed(cause)
+    throw requestFailed(local, cause)
   })
   if (first.status !== 400) return { response: first, checked: true }
   const body: unknown = await first.clone().json()
@@ -598,7 +618,7 @@ async function withVersionFallback(
     return { response: first, checked: true }
   }
   const response = await without().catch((cause: unknown) => {
-    throw requestFailed(cause)
+    throw requestFailed(local, cause)
   })
   return { response, checked: false }
 }
@@ -687,6 +707,9 @@ export function cmsTools(client: Api | undefined) {
       saveSiteScriptDraft: fail,
     }
   }
+  const local = isLocalApi(client)
+  const unwrap = (request: () => Promise<ClientResponse<unknown>>, draft?: DraftCheck) =>
+    unwrapResponse(local, request, draft)
   const sites = client.api.sites
   const courses = sites[':siteId'].learn.courses
   const course = courses[':slug']
@@ -816,6 +839,7 @@ export function cmsTools(client: Api | undefined) {
           ? z.object({ draftRevision: LearnDraftRevision }).parse(await read()).draftRevision
           : revision
       const { response, checked } = await withVersionFallback(
+        local,
         'revision',
         () => lesson.$put({ param, json: { content, revision: current } }),
         () => lesson.$put({ param, json: { content } }),
@@ -895,7 +919,7 @@ export function cmsTools(client: Api | undefined) {
         version,
         async () => {
           const res = await course.placement.$get({ param }).catch((cause: unknown) => {
-            throw requestFailed(cause)
+            throw requestFailed(local, cause)
           })
           // Банка ещё нет — создание. Версия «пусто» в ?version=: банк, который появится между
           // чтением и записью, даст 409, а не будет затёрт
@@ -970,7 +994,7 @@ export function cmsTools(client: Api | undefined) {
           query: { q, state, limit: String(limit), offset: String(offset) },
         })
         .catch((cause: unknown) => {
-          throw new Error('API не отвечает. Запусти его: pnpm dev', { cause })
+          throw requestFailed(local, cause)
         })
       const items = z.array(PageListItem).parse(await unwrap(async () => response))
       const total = z.coerce
@@ -1028,7 +1052,7 @@ export function cmsTools(client: Api | undefined) {
       // черновика, а страницы нет — создаём, как с null
       if (updatedAt === undefined) {
         const current = await page.$get({ param }).catch((cause: unknown) => {
-          throw requestFailed(cause)
+          throw requestFailed(local, cause)
         })
         if (current.status === 404) create = true
         else {
@@ -1040,7 +1064,7 @@ export function cmsTools(client: Api | undefined) {
         const created = await sites[':siteId'].pages
           .$post({ param: { siteId: param.siteId }, json: { slug, title, template: 'empty' } })
           .catch((cause: unknown) => {
-            throw requestFailed(cause)
+            throw requestFailed(local, cause)
           })
         if (created.status === 409) {
           throw new Error(
@@ -1052,6 +1076,7 @@ export function cmsTools(client: Api | undefined) {
       }
       const read = () => unwrap(() => page.$get({ param }))
       const { response, checked } = await withVersionFallback(
+        local,
         'updatedAt',
         () => page.$put({ param, json: { title, content, updatedAt: version } }),
         () => page.$put({ param, json: { title, content } }),
@@ -1133,7 +1158,8 @@ export function cmsTools(client: Api | undefined) {
         // Версии черновиков шапки и подвала — их передают в save_header_draft и save_footer_draft
         version: view.version,
         footer: footer.published && describeFooter(footer.published),
-        footerDraft: describeFooter(footer.draft),
+        // Как и draft шапки: без подписей, чтобы вернуть его в save_footer_draft
+        footerDraft: footer.draft,
         unpublishedFooterDraft: footer.unpublished,
         footerVersion: footer.version,
       }
@@ -1263,7 +1289,7 @@ export function cmsTools(client: Api | undefined) {
       if (version === null) {
         // Новый блок: заготовка — отдельным запросом, занятый ключ не перезапишется вслепую
         const res = await create().catch((cause: unknown) => {
-          throw requestFailed(cause)
+          throw requestFailed(local, cause)
         })
         if (res.status === 409) {
           throw new Error(
@@ -1276,14 +1302,14 @@ export function cmsTools(client: Api | undefined) {
         // Вызов из кода без версии: поверх текущего черновика, а нет такого ключа — создаём блок и
         // сохраняем поверх заготовки. API без версии от токена черновик не пишет
         const current = await customBlocksApi[':key'].$get({ param }).catch((cause: unknown) => {
-          throw requestFailed(cause)
+          throw requestFailed(local, cause)
         })
         const source = current.status === 404 ? create : async () => current
         base = versionOf.parse(field('version')(await unwrap(source))) ?? undefined
         created = current.status === 404
       }
       const res = await put(base).catch((cause: unknown) => {
-        throw requestFailed(cause)
+        throw requestFailed(local, cause)
       })
       const read = () => unwrap(() => customBlocksApi[':key'].$get({ param }))
       const saved = CustomBlockDetail.parse(
@@ -1433,8 +1459,14 @@ export function cmsTools(client: Api | undefined) {
   }
 }
 
-const MailTemplateInput = MailTemplateText.extend({
-  template: z.enum(['lead-new', 'lead-received', 'account-login']),
+// Список писем зависит от установки (обучение, версия) — его отдаёт list_mail_templates, а
+// неизвестный id отклонит API. Здесь только форма: id уходит в адрес запроса
+export const MailTemplateInput = MailTemplateText.extend({
+  template: z
+    .string()
+    .max(60)
+    .regex(/^[a-z0-9-]+$/, 'id письма из list_mail_templates: латиница, цифры и дефисы')
+    .describe('id письма из list_mail_templates'),
 })
 const SaveMailTemplateInput = MailTemplateInput.extend({ version: optionalVersion })
 const SaveMailTemplateTool = MailTemplateInput.extend({
@@ -1711,7 +1743,7 @@ export function registerTools(server: McpServer, api: Api | undefined) {
         updatedAt,
         note,
         seoChecks,
-        next: 'Чтобы изменения попали на сайт, вызови publish_page с этим updatedAt',
+        next: 'Изменения ещё не на сайте. Если токену разрешено публиковать — вызови publish_page с этим updatedAt, иначе скажи человеку, что черновик готов: его публикуют в админке',
       })
     },
   )
@@ -1888,7 +1920,10 @@ export function registerTools(server: McpServer, api: Api | undefined) {
       await tools.publishPage(args)
       return asText({
         result: 'Опубликовано',
-        next: 'При запущенном pnpm dev правки видны на http://localhost:4321 после обновления страницы; статику пересобирает pnpm build',
+        next:
+          api && isLocalApi(api)
+            ? 'При запущенном pnpm dev правки видны на http://localhost:4321 после обновления страницы; статику пересобирает pnpm build'
+            : 'Сайт пересобирается: правки появятся на нём после обновления страницы',
       })
     },
   )

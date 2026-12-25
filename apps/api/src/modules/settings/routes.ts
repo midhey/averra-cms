@@ -23,13 +23,14 @@ import { ICON_FILES, type IconRenderer } from '../../media/favicon'
 import { type MediaStorage, mediaKey } from '../../media/storage'
 import type { NotifyDeps } from '../../notifications/notify'
 import type { SitePublisher } from '../../publish/queue'
-import { validate } from '../../validate'
-import { mediaRepo } from '../media/repo'
+import { settingsChanged } from '../../settings-version'
+import { draftVersionQuery, validate } from '../../validate'
+import { findMediaFiles, mediaTypesForSite } from '../shared/media-library'
+import { effectiveSiteUrl, sameSitePathOf } from '../shared/site-url'
+import { publishedTheme } from '../shared/stored-theme'
 import { sitesRepo } from '../sites/repo'
-import { publishedTheme } from '../theme/read'
 import { legalFacts } from './legal'
-import { effectiveSiteUrl, settingsRepo } from './repo'
-import { sameSitePathOf } from './same-site'
+import { settingsRepo } from './repo'
 
 const SiteParams = z.object({ siteId: Uuid() })
 const NewLegalPage = z.strictObject({
@@ -69,7 +70,6 @@ const needsRebuild = (patch: SiteSettingsPatch) =>
 export function settingsRoutes(deps: SettingsDeps) {
   const { db, siteUrl, publisher, log, storage, icons } = deps
   const repo = settingsRepo(db)
-  const media = mediaRepo(db)
   const pages = sitesRepo(db)
   const site = (permission: Parameters<typeof requireSite>[1]) => requireSite(db, permission)
 
@@ -94,7 +94,8 @@ export function settingsRoutes(deps: SettingsDeps) {
       { path: 'icon', id: patch.icon },
       { path: 'organization.logo', id: patch.organization?.logo },
     ].flatMap(({ path, id }) => (typeof id === 'string' ? [{ path, id }] : []))
-    const types = await media.mimeTypes(
+    const types = await mediaTypesForSite(
+      db,
       siteId,
       refs.map((ref) => ref.id),
     )
@@ -121,9 +122,9 @@ export function settingsRoutes(deps: SettingsDeps) {
   async function unusableIcon(siteId: string, patch: SiteSettingsPatch): Promise<Issue[]> {
     const id = patch.icon
     if (typeof id !== 'string') return []
-    const types = await media.mimeTypes(siteId, [id])
+    const types = await mediaTypesForSite(db, siteId, [id])
     if (types.get(id) !== SVG_MIME_TYPE) return []
-    const files = await media.findFiles(id)
+    const files = await findMediaFiles(db, id)
     const site = await pages.find(siteId)
     if (!files || !site) return []
     try {
@@ -226,6 +227,7 @@ export function settingsRoutes(deps: SettingsDeps) {
         validate('param', SiteParams),
         site('site.settings'),
         validate('json', SiteSettingsPatch),
+        draftVersionQuery,
         async (c) => {
           const { siteId } = c.req.valid('param')
           const patch = c.req.valid('json')
@@ -237,10 +239,12 @@ export function settingsRoutes(deps: SettingsDeps) {
             ...(await missingPolicyPage(siteId, patch)),
             ...(await cabinetAddressTaken(siteId, patch)),
           ]
-          if (issues.length > 0) {
-            return c.json(conflict('Настройки спорят с тем, что уже есть на сайте', issues), 409)
-          }
-          const saved = await repo.update(siteId, patch)
+          const refuse = (found: Issue[]) =>
+            c.json(conflict('Настройки спорят с тем, что уже есть на сайте', found), 409)
+          if (issues.length > 0) return refuse(issues)
+          const saved = await repo.update(siteId, patch, c.req.valid('query').version)
+          if (saved === 'changed') return c.json(settingsChanged(), 409)
+          if (saved === 'media') return refuse(await missingMedia(siteId, patch))
           if (!saved) return c.json(notFound('Сайт не найден'), 404)
           if (!needsRebuild(patch)) return c.json(response(saved), 200)
           // Как публикация: сбой постановки в очередь не отменяет сохранение, а «Собрать заново»
@@ -288,7 +292,8 @@ export function settingsRoutes(deps: SettingsDeps) {
             const { shortHeader: _template, ...rest } = content
             const kept = exists.draft?.shortHeader ? { ...rest, shortHeader: true } : rest
             const replaced = await pages.updateDraft(siteId, slug, title, kept)
-            if (replaced) return c.json(replaced, 200)
+            // В шаблоне документа картинок нет
+            if (replaced && replaced !== 'media') return c.json(replaced, 200)
           }
           const page = await pages.createPage(siteId, slug, title, content)
           if (!page) {

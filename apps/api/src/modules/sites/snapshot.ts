@@ -13,14 +13,14 @@ import {
 import type { Db } from '../../db/client'
 import { customBlocksRepo } from '../custom-blocks/repo'
 import { cssMediaIds } from '../custom-blocks/service'
-import { publishedFooter } from '../footer/read'
-import { publishedHeader } from '../header/read'
-import { learnLanding, learnMenuForSite } from '../learn/landing'
-import { mediaRepo } from '../media/repo'
-import { readStoredSettings } from '../settings/read'
-import { effectiveSiteUrl } from '../settings/repo'
+import type { LearnForSite } from '../shared/learn-for-site'
+import { mediaFilesForSite } from '../shared/media-library'
+import { effectiveSiteUrl } from '../shared/site-url'
+import { publishedFooter } from '../shared/stored-footer'
+import { publishedHeader } from '../shared/stored-header'
+import { readStoredSettings } from '../shared/stored-settings'
+import { publishedTheme } from '../shared/stored-theme'
 import { publishedSiteScript } from '../site-script/repo'
-import { publishedTheme } from '../theme/read'
 import { sitesRepo } from './repo'
 import { usedCustomBlockKeys } from './used-custom-blocks'
 
@@ -43,7 +43,7 @@ export async function siteSnapshot(
   db: Db,
   siteId: string,
   siteUrl: string | undefined,
-  learnAppUrl?: string,
+  learn: LearnForSite,
 ) {
   const repo = sitesRepo(db)
   const found = await repo.find(siteId)
@@ -100,17 +100,15 @@ export async function siteSnapshot(
       header,
       footer,
       learnMenu: header?.menu.some((item) => item.learn !== undefined)
-        ? await learnMenuForSite(db, siteId, learnAppUrl)
+        ? await learn.menu(siteId)
         : null,
       script: publishedSiteScript(found),
       url: effectiveSiteUrl(settings, siteUrl),
       settings,
     },
     pages,
-    learn: await learnLanding(
-      db,
+    learn: await learn.landing(
       siteId,
-      learnAppUrl,
       landingCourseSlugs(pages.flatMap((page) => page.content.blocks)),
     ),
     customBlocks: Object.fromEntries(
@@ -119,6 +117,6 @@ export async function siteSnapshot(
         { key, title, fields, template, css, script, placement },
       ]),
     ),
-    media: await mediaRepo(db).files(siteId, mediaIds),
+    media: await mediaFilesForSite(db, siteId, mediaIds),
   }
 }

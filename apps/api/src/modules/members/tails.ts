@@ -1,14 +1,15 @@
 import type { SiteRoleKey } from '@averra/schema'
 import { and, eq, gt, isNotNull, isNull, notInArray } from 'drizzle-orm'
 import { assignableRoles, can } from '../../auth/access'
-import {
-  learnAudioPairings,
-  notificationLinkCodes,
-  siteMembers,
-  userInvitations,
-  users,
-} from '../../db/schema'
+import { notificationLinkCodes, siteMembers, userInvitations, users } from '../../db/schema'
 import type { DbOrTx } from '../../mail/outbox'
+
+/**
+ * Отозвать права, которые человек выдал не через модули сайта, в той же транзакции: у Learn это код
+ * сопряжения озвучки. Функцию передаёт сборка (app.ts), сам модуль Learn здесь не импортируется.
+ * Параметр обязателен: забытая функция молча оставила бы человеку выданный им код
+ */
+export type RevokeAlso = (tx: DbOrTx, userId: string, role: SiteRoleKey | null) => Promise<void>
 
 // «Хвосты» прав участника: то, что он выдал, пока имел роль, и что продолжило бы действовать после
 // отключения или понижения, — ждущие приглашения, код сопряжения озвучки, код привязки чата
@@ -25,6 +26,7 @@ export async function revokeIssuedBy(
   userId: string,
   role: SiteRoleKey | null,
   now: Date,
+  revokeAlso: RevokeAlso,
 ) {
   // Приглашения: остаются только те, чью роль он и сейчас может выдать
   const allowed = (role === null ? [] : assignableRoles[role]).filter(
@@ -43,10 +45,7 @@ export async function revokeIssuedBy(
       ),
     )
 
-  // Код сопряжения озвучки выпускают по праву learn.manage: без него код гасится
-  if (role === null || !can(role, 'learn.manage')) {
-    await tx.delete(learnAudioPairings).where(eq(learnAudioPairings.createdBy, userId))
-  }
+  await revokeAlso(tx, userId, role)
 
   // Код привязки чата: служебные — только владелец, заявки сайта — leads.settings. Погашение
   // кода само проверяет права автора (telegram/binder.ts), здесь — чтобы код не лежал вовсе

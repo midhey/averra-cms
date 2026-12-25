@@ -42,7 +42,13 @@ export async function apiRequestError(res: ErrorResponse) {
 export class NetworkError extends Error {
   override name = 'NetworkError'
   constructor(options?: ErrorOptions) {
-    super('API не отвечает. Запущен ли pnpm dev?', options)
+    // Подсказка про pnpm dev — только разработчику: клиенту и ученику она ничего не скажет
+    super(
+      import.meta.env.DEV
+        ? 'API не отвечает. Запущен ли pnpm dev?'
+        : 'Сервер не отвечает. Проверьте интернет и попробуйте ещё раз',
+      options,
+    )
   }
 }
 

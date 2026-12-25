@@ -93,6 +93,9 @@ services:
       # Папка заявок (/opt/averra/requests, владелец — node, права 700): единственное, что API
       # пишет на хосте. Ни Docker, ни команд хоста у API нет — заявку разбирает и решает averra.sh
       - ./requests:/data/requests
+    # API дожидается начатых запросов и писем до 35 секунд (apps/api/src/shutdown.ts). Docker по
+    # умолчанию убил бы его через 10
+    stop_grace_period: 45s
     # Node — PID 1 и запускает сборщик сайта, у которого свои потомки (esbuild): init (tini)
     # пожинает осиротевших после таймаута сборки, зомби не копятся
     init: true

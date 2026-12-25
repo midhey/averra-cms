@@ -121,3 +121,33 @@ describe('CookieNotice', () => {
     expect(html).toContain('data-modal-open=""')
   })
 })
+
+// Vitest отдаёт CSS-модули без правил, поэтому файл читаем; пакет блоков собирается без типов Node
+const styles = () => {
+  const { process } = globalThis as unknown as {
+    process: {
+      getBuiltinModule: (id: string) => {
+        readFileSync: (path: string, encoding: 'utf8') => string
+        fileURLToPath: (url: string) => string
+      }
+    }
+  }
+  const file = process
+    .getBuiltinModule('node:url')
+    .fileURLToPath(import.meta.url)
+    .replace(/[^/\\]+$/, 'CookieNotice.module.css')
+  return process.getBuiltinModule('node:fs').readFileSync(file, 'utf8')
+}
+
+describe('фон под окном cookie', () => {
+  // Цветом текста тёмная тема дала бы светлую пелену; --color-backdrop темнее страницы в любой теме
+  it.each(['.root[data-modal-open]::before', '.root[data-settings-open] .notice::after'])(
+    '%s затемняет цветом подложки темы',
+    (selector) => {
+      const css = styles()
+      const rule = css.slice(css.indexOf(`${selector} {`), css.indexOf('}', css.indexOf(selector)))
+      expect(rule).toContain('background: var(--color-backdrop);')
+      expect(rule).not.toContain('opacity')
+    },
+  )
+})

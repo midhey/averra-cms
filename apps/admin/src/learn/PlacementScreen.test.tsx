@@ -230,3 +230,140 @@ it('новый банк сохраняется с версией «пусто»:
   fireEvent.click(screen.getByRole('button', { name: 'Сохранить черновик' }))
   await waitFor(() => expect(sent).toEqual([draftVersion(null)]))
 })
+
+it('правки банка остаются на экране, если свежую версию загрузить не удалось', async () => {
+  let failing = false
+  const fetch = vi.fn(async (input: string | URL, init?: RequestInit) => {
+    const url = new URL(input, window.location.origin)
+    if (url.pathname === base) return Response.json({ access: 'owner' })
+    if (url.pathname === path) return Response.json({ draft: { title: 'Фотография' } })
+    if (init?.method === 'PUT')
+      return Response.json(
+        { error: { code: 'draft_changed', message: 'Черновик теста изменили', issues: [] } },
+        { status: 409 },
+      )
+    if (failing)
+      return Response.json(
+        { error: { code: 'error', message: 'Сервер недоступен', issues: [] } },
+        { status: 502 },
+      )
+    return Response.json({ draft: questions, published: questions, version: 'v1' })
+  })
+  vi.stubGlobal('fetch', fetch)
+  await renderWithRouter(<PlacementScreen slug="photography" />)
+  const prompt = await screen.findByRole<HTMLTextAreaElement>('textbox', { name: 'Текст вопроса' })
+  fireEvent.change(prompt, { target: { value: 'Мой вопрос' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Сохранить черновик' }))
+  await screen.findByRole('button', { name: 'Загрузить свежую версию' })
+  failing = true
+  for (const name of ['Загрузить свежую версию', 'Сохранить мои правки поверх']) {
+    fireEvent.click(screen.getByRole('button', { name }))
+    expect(await screen.findByText('Не удалось загрузить: Сервер недоступен')).toBeTruthy()
+    expect(prompt.value).toBe('Мой вопрос')
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name }).getAttribute('aria-disabled')).toBeNull(),
+    )
+  }
+})
+
+it('пока загружается свежий банк, правки не принимаются, а после него — сразу', async () => {
+  let server = { draft: questions, version: 'v1' }
+  let slow: Promise<void> | undefined
+  const sent: (string | null)[] = []
+  const fetch = vi.fn(async (input: string | URL, init?: RequestInit) => {
+    const url = new URL(input, window.location.origin)
+    if (url.pathname === base) return Response.json({ access: 'owner' })
+    if (url.pathname === path) return Response.json({ draft: { title: 'Фотография' } })
+    if (init?.method === 'PUT') {
+      sent.push(url.searchParams.get('version'))
+      return Response.json(
+        { error: { code: 'draft_changed', message: 'Черновик теста изменили', issues: [] } },
+        { status: 409 },
+      )
+    }
+    await slow
+    return Response.json({ ...server, published: questions })
+  })
+  vi.stubGlobal('fetch', fetch)
+  await renderWithRouter(<PlacementScreen slug="photography" />)
+  const prompt = await screen.findByRole<HTMLTextAreaElement>('textbox', { name: 'Текст вопроса' })
+  fireEvent.change(prompt, { target: { value: 'Мой вопрос' } })
+  const save = screen.getByRole('button', { name: 'Сохранить черновик' })
+  fireEvent.click(save)
+  const fresh = await screen.findByRole('button', { name: 'Загрузить свежую версию' })
+  server = {
+    draft: questions.map((item, index) => (index ? item : { ...item, prompt: 'Вопрос коллеги' })),
+    version: 'v2',
+  }
+  const loading = Promise.withResolvers<void>()
+  slow = loading.promise
+  fireEvent.click(fresh)
+  await waitFor(() => expect(fresh.getAttribute('aria-busy')).toBe('true'))
+  fireEvent.change(prompt, { target: { value: 'Набрано во время загрузки' } })
+  expect(prompt.value).toBe('Мой вопрос')
+  fireEvent.click(screen.getByRole('button', { name: 'Удалить вопрос' }))
+  expect(screen.getByText('Найдено 3 из 3')).toBeTruthy()
+  fireEvent.click(save)
+  expect(sent).toEqual(['v1'])
+
+  // Банк уже на экране: обновление остальных данных в фоне правкам не мешает
+  slow = new Promise(() => {})
+  loading.resolve()
+  await waitFor(() => expect(prompt.value).toBe('Вопрос коллеги'))
+  fireEvent.change(prompt, { target: { value: 'Новая правка' } })
+  expect(prompt.value).toBe('Новая правка')
+})
+
+it.each([
+  ['банк уже был', questions],
+  ['первого банка ещё не было', null],
+])('сохранилось, а перечитать не вышло (%s): на экране сохранённое', async (_, initial) => {
+  let server: unknown = initial
+  let broken = false
+  const sent: { version: string | null; prompts: string[] }[] = []
+  vi.stubGlobal('fetch', async (input: string | URL, init?: RequestInit) => {
+    const url = new URL(input, window.location.origin)
+    if (init?.method === 'PUT') {
+      const next = JSON.parse(String(init.body)).questions as { prompt: string }[]
+      sent.push({
+        version: url.searchParams.get('version'),
+        prompts: next.map(({ prompt }) => prompt),
+      })
+      server = next
+      broken = true
+      return Response.json({ ok: true, version: draftVersion(next) })
+    }
+    if (broken) return Response.json({}, { status: 502 })
+    if (url.pathname === base) return Response.json({ access: 'owner' })
+    if (url.pathname === path) return Response.json({ draft: { title: 'Фотография' } })
+    if (server === null) return Response.json({}, { status: 404 })
+    return Response.json({ draft: server, published: questions, version: draftVersion(server) })
+  })
+  await renderWithRouter(<PlacementScreen slug="photography" />)
+  const list = within(await screen.findByRole('region', { name: 'Вопросы' }))
+  const prompt = () => screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Текст вопроса' })
+  const saveButton = () => screen.getByRole('button', { name: 'Сохранить черновик' })
+  const total = initial ? 3 : 1
+  if (!initial) {
+    fireEvent.click(screen.getByRole('button', { name: 'Вопрос' }))
+    for (const [index, value] of ['а', 'б', 'в'].entries()) {
+      fireEvent.change(screen.getByRole('textbox', { name: `Вариант ${index + 1}` }), {
+        target: { value },
+      })
+    }
+  }
+  fireEvent.change(prompt(), { target: { value: 'Первая правка' } })
+  fireEvent.click(saveButton())
+  await waitFor(() => expect(sent).toHaveLength(1))
+  await waitFor(() => expect(saveButton().getAttribute('aria-disabled')).toBe('true'))
+  expect(list.getByRole('status').textContent).toBe(`Найдено ${total} из ${total}`)
+  expect(prompt().value).toBe('Первая правка')
+
+  fireEvent.change(prompt(), { target: { value: 'Вторая правка' } })
+  fireEvent.click(saveButton())
+  await waitFor(() => expect(sent).toHaveLength(2))
+  expect(sent[0]?.version).toBe(draftVersion(initial))
+  expect(sent[1]?.version).not.toBe(sent[0]?.version)
+  expect(sent[1]?.prompts[0]).toBe('Вторая правка')
+  expect(sent[1]?.prompts).toHaveLength(total)
+})

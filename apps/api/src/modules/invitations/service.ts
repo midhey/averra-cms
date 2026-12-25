@@ -23,6 +23,8 @@ type NewInvitationInput = {
   role: 'editor' | 'client'
   /** Кто приглашает. Нет — команда без владельцев в базе */
   inviter?: { id: string; name: string } | undefined
+  /** Вправе ли приглашающий заменить ждущее приглашение с этой ролью. Нет — вправе любое */
+  mayReplace?: ((role: 'editor' | 'client') => boolean) | undefined
   adminUrl: string
   now?: Date
   /** Ключ MAIL_ENCRYPTION_KEY: ссылка лежит в очереди писем зашифрованной. Нет — открытой */
@@ -33,10 +35,10 @@ type NewInvitationInput = {
  * Приглашает участника: строка приглашения и письмо со ссылкой — одной транзакцией.
  * Владельца не приглашают (ему открыты все сайты), участника сайта — тоже: роль меняют в списке
  * участников. Отключённого — тоже: доступ ему возвращают там же. Прежнее открытое приглашение
- * адреса на сайт отзывается
+ * адреса на сайт отзывается, а если приглашающий не вправе его трогать — остаётся, нового нет
  */
 export async function createInvitation(db: Db, input: NewInvitationInput) {
-  const { siteId, email, role, inviter, adminUrl, now = new Date(), secretBox } = input
+  const { siteId, email, role, inviter, mayReplace, adminUrl, now = new Date(), secretBox } = input
   const [site] = await db.select({ name: sites.name }).from(sites).where(eq(sites.id, siteId))
   if (!site) return { ok: false as const, problem: 'site_not_found' as const }
 
@@ -55,7 +57,11 @@ export async function createInvitation(db: Db, input: NewInvitationInput) {
   }
 
   const repo = invitationsRepo(db)
-  const invitation = await db.transaction(async (tx) => {
+  return db.transaction(async (tx) => {
+    const open = await repo.lockOpen(tx, siteId, email, now)
+    if (open && mayReplace && !mayReplace(open.role)) {
+      return { ok: false as const, problem: 'held' as const, role: open.role }
+    }
     const created = await repo.create(tx, { siteId, email, role, invitedBy: inviter?.id, now })
     await enqueueMail(
       tx,
@@ -74,9 +80,11 @@ export async function createInvitation(db: Db, input: NewInvitationInput) {
       },
       now,
     )
-    return created
+    return {
+      ok: true as const,
+      invitation: { id: created.id, expiresAt: created.expiresAt },
+    }
   })
-  return { ok: true as const, invitation: { id: invitation.id, expiresAt: invitation.expiresAt } }
 }
 
 /** Что сказать экрану принятия: сайт, роль, кто пригласил и есть ли уже вход у этого адреса */

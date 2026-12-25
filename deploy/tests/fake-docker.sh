@@ -73,6 +73,18 @@ if [[ -n "${FAKE_KILL_SELF_AFTER_ON:-}" && "$args" =~ $FAKE_KILL_SELF_AFTER_ON &
   : > "$S/killed"
   trap kill_self EXIT
 fi
+# FAKE_DB_DOWN_CALLS: столько обращений к базе (своей или внешней) подряд кончаются отказом, начиная
+# с вызова под FAKE_DB_DOWN_FROM (без него — с первого)
+if [[ -n "${FAKE_DB_DOWN_CALLS:-}" ]]; then
+  [[ ! "$args" =~ ${FAKE_DB_DOWN_FROM:-.} ]] || : > "$S/db-down"
+  if [[ -e "$S/db-down" && ("$args" == *"exec -T postgres "* || "$args" == *" -e PGHOST "*) ]]; then
+    printf x >> "$S/db-down-calls"
+    if (($(wc -c < "$S/db-down-calls") <= FAKE_DB_DOWN_CALLS)); then
+      echo 'psql: error: FATAL:  the database system is starting up' >&2
+      exit 2
+    fi
+  fi
+fi
 opt() { # значение после флага: opt -d
   local flag="$1"; shift
   while [[ $# -gt 0 ]]; do [[ "$1" == "$flag" ]] && { printf '%s' "$2"; return; }; shift; done
@@ -177,18 +189,16 @@ case "$args" in
     fi
     [[ -s "$(db "$name")" ]] || exit 1
     if [[ "$query" == *drizzle* ]]; then cat "$(db "$name")"; else echo 12; fi ;;
-  *" run --rm --no-deps -T --entrypoint tar api "*)
+  *" run --rm --no-deps -T --entrypoint sh api -c tar "*)
     if [[ -n "${FAKE_BAD_MEDIA:-}" ]]; then echo 'не архив'; exit 0; fi
-    # Аргументы tar — после имени сервиса; /data — папка томов подделки, шаблоны --exclude как есть
-    set -f
-    targs=()
-    seen=''
-    for arg in "$@"; do
-      [[ -z "$seen" ]] || targs+=("${arg/#\/data/$S/data}")
-      [[ "$arg" != api ]] || seen=1
-    done
-    set +f
-    tar "${targs[@]}" ;;
+    # Архив пишется по-настоящему; FAKE_MEDIA_TAR_CODE — с каким кодом после этого кончился tar,
+    # FAKE_MEDIA_RUN_CODE — сам docker compose run
+    script="${*: -1}"
+    tar() { command tar "$@" && return "${FAKE_MEDIA_TAR_CODE:-0}"; }
+    export -f tar
+    export FAKE_MEDIA_TAR_CODE
+    bash -c "${script//\/data /$S/data }" || exit $?
+    exit "${FAKE_MEDIA_RUN_CODE:-0}" ;;
   *" ps --status running --services"*)
     echo postgres
     running="$(cat "$S/running" 2>/dev/null)"
@@ -201,6 +211,8 @@ case "$args" in
     running="$(cat "$S/running" 2>/dev/null)"
     [[ -n "$running" && "$running" != stopped && " ${FAKE_UNHEALTHY:-} " != *" $running "* ]] ;;
   *" stop api"*) echo stopped > "$S/running" ;;
+  # Только база: API и остальное не запускаются
+  *" up -d postgres") exit 0 ;;
   *" up -d"*)
     # FAKE_UP_FAILS_ONCE: первый запуск сервисов кончается ошибкой (Docker не создал контейнер,
     # занят порт), ничего не запустив; следующие — как обычно
@@ -232,7 +244,9 @@ case "$args" in
     image="$(awk '{for (i = 1; i <= NF; i++) if ($i ~ /averra-api:/) print $i}' <<<"$args")"
     case "$args" in
       *compose.external.yaml) echo "# compose external $image" ;;
-      *compose.yaml) echo "# compose $image" ;;
+      *compose.yaml)
+        echo "# compose $image"
+        [[ -z "${FAKE_NEXT_VOICE:-}" ]] || echo '    image: ${AVERRA_VOICE_IMAGE:-averra-voice}' ;;
       # averra.sh новой версии: запоминает, с какими командами его позвали (передача управления),
       # сколько раз к этой минуте поднимали сервисы и из какой папки его запустили
       *averra.sh)
@@ -244,8 +258,9 @@ NEXT
         ;;
     esac ;;
   "manifest inspect "*)
-    # Образ версии в реестре; FAKE_NO_MANIFEST — образов этой версии там ещё нет
-    [[ -z "${FAKE_NO_MANIFEST:-}" || "$args" != *":$FAKE_NO_MANIFEST" ]] || exit 1 ;;
+    # Образ версии в реестре; FAKE_NO_MANIFEST — образов этой версии (или
+    # одного образа, имя:версия) там ещё нет
+    [[ -z "${FAKE_NO_MANIFEST:-}" || "$args" != *[:/]"$FAKE_NO_MANIFEST" ]] || exit 1 ;;
   *"release-info.js"*)
     # Разбор ответа источника релизов в образе API: что пришло на stdin — в файл, ответ — из
     # FAKE_RELEASE_OUT (по умолчанию — релиз 0.7.0)

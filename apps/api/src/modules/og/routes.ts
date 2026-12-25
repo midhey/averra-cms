@@ -5,10 +5,10 @@ import { type AuthEnv, notFound, requireSite } from '../../auth/middleware'
 import type { Db } from '../../db/client'
 import { type OgCardRenderers, OgCardsBusy } from '../../og/card'
 import { validate } from '../../validate'
-import { readStoredSettings } from '../settings/read'
-import { effectiveSiteUrl } from '../settings/repo'
+import { effectiveSiteUrl } from '../shared/site-url'
+import { readStoredSettings } from '../shared/stored-settings'
+import { publishedTheme } from '../shared/stored-theme'
 import { sitesRepo } from '../sites/repo'
-import { publishedTheme } from '../theme/read'
 
 const SiteParams = z.object({ siteId: Uuid() })
 const CardParams = SiteParams.extend({ slug: ExistingPageSlug })

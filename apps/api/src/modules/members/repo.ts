@@ -7,7 +7,7 @@ import { dropPendingLeadMail } from '../../notifications/channels/email'
 import type { NotifyDeps } from '../../notifications/notify'
 import { dropPendingFor } from '../../notifications/outbox'
 import { changeLeadRecipientsIn, type RecipientsActor } from '../../notifications/recipients'
-import { revokeIssuedBy } from './tails'
+import { type RevokeAlso, revokeIssuedBy } from './tails'
 
 // Участники сайта: владельцы установки (users.role = owner) и участники сайта (site_members),
 // плюс отключённые (users.disabled_at). Правила, кто кого меняет, — в routes.ts и access.ts
@@ -168,7 +168,7 @@ const leadsTo = (
     ? recipient.address === person.email.toLowerCase()
     : recipient.createdBy === person.id
 
-export function membersRepo(db: Db) {
+export function membersRepo(db: Db, revokeAlso: RevokeAlso) {
   return {
     /**
      * Все, кто работает с сайтом: владельцы, участники сайта и отключённые. Отключённые — без
@@ -258,7 +258,7 @@ export function membersRepo(db: Db) {
         if (target.role === null) throw new MemberRefusal(409, DISABLED)
         if (target.role === role) return
         await applyRole(tx, siteId, userId, role)
-        await revokeIssuedBy(tx, userId, role, new Date())
+        await revokeIssuedBy(tx, userId, role, new Date(), revokeAlso)
         if (target.role === 'owner' && role === 'editor') {
           await dropPendingLeadMail(tx, { address: target.email })
         }
@@ -284,7 +284,7 @@ export function membersRepo(db: Db) {
           .where(eq(users.id, userId))
         await tx.delete(siteMembers).where(eq(siteMembers.userId, userId))
         await tx.delete(sessions).where(eq(sessions.userId, userId))
-        await revokeIssuedBy(tx, userId, null, now)
+        await revokeIssuedBy(tx, userId, null, now, revokeAlso)
         await dropPendingLeadMail(tx, { address: target.email })
         if ((await activeOwners(tx)) === 0) throw new LastOwnerError()
       }),
@@ -320,7 +320,7 @@ export function membersRepo(db: Db) {
         check(target)
         await applyRole(tx, siteId, toId, 'owner')
         await applyRole(tx, siteId, fromId, 'client')
-        await revokeIssuedBy(tx, fromId, 'client', new Date())
+        await revokeIssuedBy(tx, fromId, 'client', new Date(), revokeAlso)
         return target
       }),
 

@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { draftVersion } from './draft-version'
 import { hasHeaderBreak, MailAddress } from './mail'
 import { CurrentPassword } from './mail-settings'
 
@@ -94,6 +95,20 @@ export const ServiceEmailRecipients = z.strictObject({
     ),
 })
 export type ServiceEmailRecipients = z.infer<typeof ServiceEmailRecipients>
+
+/**
+ * Версия списка адресов почты: список сохраняется целиком. Порядок адресов и событий на неё не
+ * влияет, чаты в списке получателей пропускаются
+ */
+export const emailRecipientsVersion = (
+  recipients: readonly { channel?: string; address: string; events: readonly string[] }[],
+) =>
+  draftVersion(
+    recipients
+      .filter(({ channel = 'email' }) => channel === 'email')
+      .map(({ address, events }) => `${address} ${[...events].sort().join(' ')}`)
+      .sort(),
+  )
 
 /** Какие служебные события получает чат */
 export const ServiceRecipientEvents = z.strictObject({ events: serviceEvents })

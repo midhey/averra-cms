@@ -1,3 +1,5 @@
+import { headOf } from '../../text'
+
 // biome-ignore lint/suspicious/noControlCharactersInRegex: ищем именно управляющие символы
 const BREAKS = /[\u0000-\u001f\u007f\u0085\u2028\u2029]+/g
 
@@ -10,5 +12,5 @@ const BREAKS = /[\u0000-\u001f\u007f\u0085\u2028\u2029]+/g
 export function toMailLine(value: string, max: number, fallback: string) {
   const line = value.replace(BREAKS, ' ').replace(/\s+/g, ' ').trim()
   if (line.length === 0) return fallback
-  return line.length <= max ? line : `${line.slice(0, max - 1).trimEnd()}…`
+  return line.length <= max ? line : `${headOf(line, max - 1).trimEnd()}…`
 }

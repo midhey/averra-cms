@@ -73,6 +73,10 @@ export const LearnAudioKey = z.string().regex(/^[0-9a-f]{64}$/, 'Неверны�
 export const LearnAudioKeyParams = z.object({ key: LearnAudioKey })
 export const LearnAudioSiteKeyParams = LearnAudioKeyParams.extend({ siteId: Uuid() })
 export const LearnAudioComputerParams = z.object({ siteId: Uuid(), tokenId: Uuid() })
+/** Почему фраза не записалась: запись длиннее предела — поможет только правка текста — или сбой */
+export const LearnAudioFailureReason = z.enum(['long', 'failed'])
+export type LearnAudioFailureReason = z.infer<typeof LearnAudioFailureReason>
+export const LearnAudioFailure = z.strictObject({ reason: LearnAudioFailureReason })
 export const LearnAudioQueueQuery = z.object({
   limit: z
     .string()

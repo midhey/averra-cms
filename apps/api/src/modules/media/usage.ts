@@ -1,5 +1,4 @@
 import {
-  collectMediaRefs,
   footerMediaIds,
   headerMediaIds,
   MAIN_PAGE_SLUG,
@@ -9,7 +8,8 @@ import {
 import { eq } from 'drizzle-orm'
 import { type Actor, can, type SiteRole } from '../../auth/access'
 import type { Db } from '../../db/client'
-import { pages, sites } from '../../db/schema'
+import { pages } from '../../db/schema'
+import type { Tx } from '../../mail/outbox'
 import { customBlocksRepo } from '../custom-blocks/repo'
 import { footerRepo } from '../footer/repo'
 import { headerRepo } from '../header/repo'
@@ -22,8 +22,19 @@ export type MediaUse =
   | { kind: 'header' }
   | { kind: 'theme'; roles: string[] }
   | { kind: 'seo'; roles: string[] }
-  | { kind: 'achievement' }
+  | { kind: MediaPlace['kind'] }
   | { kind: 'block'; key: string; title: string }
+
+/**
+ * Место, о котором медиатека сама не знает: картинки держит Learn. Модуль Learn она не импортирует —
+ * функцию MediaPlaces ей передаёт сборка (app.ts). refusal — отказ удалить картинку отсюда
+ */
+export type MediaPlace = {
+  kind: 'achievement' | 'cabinet-logo' | 'course-cover'
+  ids: ReadonlySet<string>
+  refusal: { path: string; message: string }
+}
+export type MediaPlaces = (db: Db | Tx, siteId: string) => Promise<MediaPlace[]>
 
 /** Где в настройках SEO стоит картинка — словами для сообщения */
 export function settingsMediaRoles(settings: SiteSettings, mediaId: string) {
@@ -66,6 +77,7 @@ export async function mediaUsage(
   siteId: string,
   ids: readonly string[],
   seesBlockDrafts: boolean,
+  places: MediaPlaces,
 ) {
   const usage = new Map<string, MediaUse[]>(ids.map((id) => [id, []]))
   if (ids.length === 0) return usage
@@ -131,15 +143,8 @@ export async function mediaUsage(
     }
   }
 
-  const [found] = await db
-    .select({ settings: sites.settings })
-    .from(sites)
-    .where(eq(sites.id, siteId))
-  const achievementImages = new Set(
-    collectMediaRefs(found?.settings.achievements).map(({ mediaId }) => mediaId),
-  )
-  for (const id of ids) {
-    if (achievementImages.has(id)) add(id, { kind: 'achievement' })
+  for (const place of await places(db, siteId)) {
+    for (const id of ids) if (place.ids.has(id)) add(id, { kind: place.kind })
   }
 
   const blocks = await customBlocksRepo(db).definitionTexts(siteId)

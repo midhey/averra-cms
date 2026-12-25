@@ -1,9 +1,9 @@
 import { constantTimeEqual } from 'better-auth/crypto'
-import { and, desc, eq, gt, isNull, lt, or } from 'drizzle-orm'
+import { and, desc, eq, gt, isNull, lt, or, sql } from 'drizzle-orm'
 import type { Db } from '../../db/client'
 import { sites, userInvitations, users } from '../../db/schema'
 import type { InvitationProblem } from '../../errors'
-import type { DbOrTx } from '../../mail/outbox'
+import type { DbOrTx, Tx } from '../../mail/outbox'
 import { randomSecret, sha256 } from '../../secrets'
 
 // Токен приглашения: inv_<id строки в user_invitations>_<секрет: 32 случайных байта в hex>.
@@ -54,8 +54,27 @@ const isOpen = (now: Date) =>
 export function invitationsRepo(db: Db) {
   return {
     /**
+     * Ждущее приглашение адреса на сайт под блокировкой адреса до конца транзакции. Открытое
+     * приглашение у адреса одно (user_invitations_open_unique): без очереди два одновременных
+     * запроса не увидели бы строк друг друга, и второй упал бы на индексе
+     */
+    async lockOpen(tx: Tx, siteId: string, email: string, now: Date) {
+      await tx.execute(
+        sql`select pg_advisory_xact_lock(hashtextextended(${`invitation:${siteId}:${email}`}, 0))`,
+      )
+      const [open] = await tx
+        .select({ role: userInvitations.role })
+        .from(userInvitations)
+        .where(
+          and(eq(userInvitations.siteId, siteId), eq(userInvitations.email, email), isOpen(now)),
+        )
+      return open
+    },
+
+    /**
      * Новое приглашение тем объектом базы или транзакции, что и письмо с ним. Прежнее
      * открытое приглашение этого адреса на этот сайт отзывается: его ссылка больше не работает.
+     * Перед вызовом адрес блокирует lockOpen.
      * Возвращает строку и токен — токен нужен только для письма
      */
     async create(

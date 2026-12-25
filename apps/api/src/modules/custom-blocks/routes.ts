@@ -34,9 +34,9 @@ import { conflict, draftChanged } from '../../errors'
 import { errorForLog } from '../../log-error'
 import type { SitePublisher } from '../../publish/queue'
 import { draftVersionQuery, tokenDraftVersion, validate, validationError } from '../../validate'
-import { draftFooter, publishedFooter } from '../footer/read'
-import { draftHeader, publishedHeader } from '../header/read'
-import { mediaRepo } from '../media/repo'
+import { mediaFilesForSite } from '../shared/media-library'
+import { draftFooter, publishedFooter } from '../shared/stored-footer'
+import { draftHeader, publishedHeader } from '../shared/stored-header'
 import { customBlocksRepo, draftOf, publishedOf, readDefinition, viewOf } from './repo'
 import { cssMediaIds, definitionProblems, problemIssues, sameDefinition } from './service'
 
@@ -230,7 +230,7 @@ export function customBlocksRoutes({ db, publisher, log }: Deps) {
             ...cssMediaIds(definition.css),
             ...collectMediaRefs(props).map((ref) => ref.mediaId),
           ]
-          const media = await mediaRepo(db).files(siteId, ids)
+          const media = await mediaFilesForSite(db, siteId, ids)
           let html: string | null = null
           try {
             const context = { id: 'preview', media, priority: false }

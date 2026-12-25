@@ -1,7 +1,8 @@
-import { MailAddress, type ServiceEventId } from '@averra/schema'
+import { emailRecipientsVersion, MailAddress, type ServiceEventId } from '@averra/schema'
 import { useMutation, useQueryClient, useSuspenseQuery } from '@tanstack/react-query'
 import { type FormEvent, useCallback, useId, useRef, useState } from 'react'
 import { api } from '../api'
+import { isDraftChanged } from '../editor/use-draft-save'
 import { ApiRequestError, apiRequestError, messageOf } from '../errors'
 import { focusField } from '../forms/use-form-errors'
 import { notificationsQuery, queryKeys } from '../queries'
@@ -44,14 +45,29 @@ export function ServiceRecipientsSection() {
 
   const saveEmails = useMutation({
     mutationFn: async (list: { address: string; events: ServiceEventId[] }[]) => {
-      const res = await api.notifications.service.email.$put({ json: { recipients: list } })
+      // Список уходит целиком: версия того, что на экране, не даст затереть чужую правку
+      const res = await api.notifications.service.email.$put({
+        query: { version: emailRecipientsVersion(recipients) },
+        json: { recipients: list },
+      })
       if (res.status !== 200) throw await apiRequestError(res)
     },
     onSuccess: async () => {
       await refresh()
       setNotice({ kind: 'done', text: 'Адреса служебных уведомлений сохранены' })
     },
-    onError: (error) => setNotice({ kind: 'error', text: messageOf(error) }),
+    onError: async (error) => {
+      if (!isDraftChanged(error)) {
+        setNotice({ kind: 'error', text: messageOf(error) })
+        return
+      }
+      // Правка здесь — одно нажатие: показываем свежий список, повторить проще, чем выбирать
+      await refresh()
+      setNotice({
+        kind: 'error',
+        text: `${messageOf(error)}. Список обновлён — повторите действие`,
+      })
+    },
   })
 
   const monitoring = useMutation({

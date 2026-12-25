@@ -73,7 +73,9 @@ export function PlacementPage() {
   const bank = useQuery({ ...learnQueries.placement(course.slug), enabled: course.hasPlacement })
   if (!course.hasPlacement) return <NotFound />
   const incompatible = bank.error instanceof LearnVersionError
-  if (bank.error && (!incompatible || !bank.data))
+  // Вопросы уже загружены: неудачный фоновый запрос их не убирает, иначе пропали бы ответы
+  // начатого теста. Ошибку показываем, только когда показывать нечего
+  if (bank.error && !bank.data)
     return <LoadFailure error={bank.error} retry={() => void bank.refetch()} />
   if (!bank.data) return <LearnSkeleton view="placement" />
   return (

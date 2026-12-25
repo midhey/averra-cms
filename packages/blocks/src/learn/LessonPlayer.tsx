@@ -1,6 +1,7 @@
 import {
   type LearnAudioMap,
   type LearnBlock,
+  type LearnExercise,
   type LearnLessonContent,
   learnAudioFor,
   learnAudioLanguage,
@@ -107,6 +108,9 @@ function lessonParts(blocks: LearnBlock[]) {
   return parts
 }
 
+// Ответ относится к тому заданию, которое видел ученик: задание поправили — ответ уже не к нему
+const resultKey = (exercise: LearnExercise) => JSON.stringify(exercise)
+
 export function LessonPlayer(props: LessonPlayerProps) {
   return (
     <LearnAudioContext value={props.lesson.audio}>
@@ -131,6 +135,9 @@ function LessonInstance({
   const entryId = (id: string) => `${partId(id)}-start`
   const [practice, setPractice] = useState<{ part: string; exercise: string }>()
   const [focus, setFocus] = useState<{ id: string; fallback?: string }>()
+  // Проверенные ответы живут дольше самих упражнений: на другом шаге упражнение не выводится, а по
+  // возвращении показывает прежний ответ, а не чистую форму для пересдачи
+  const [results, setResults] = useState<Record<string, ExerciseResult>>({})
   const mobileToc = useRef<HTMLDetailsElement>(null)
   const anchorScroll = useRef<number>(undefined)
   // Ученик сам прокрутил страницу после перехода по оглавлению. Без этого сдвиг прокрутки от
@@ -445,7 +452,11 @@ function LessonInstance({
                     exercise={props}
                     language={language}
                     number={number}
-                    onChecked={onChecked}
+                    saved={results[resultKey(props)]}
+                    onChecked={(result) => {
+                      setResults((previous) => ({ ...previous, [resultKey(props)]: result }))
+                      onChecked?.(result)
+                    }}
                     current={current}
                     onContinue={
                       current && !framed ? () => continuePractice(part, index) : undefined

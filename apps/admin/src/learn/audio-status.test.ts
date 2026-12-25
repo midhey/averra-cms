@@ -14,6 +14,7 @@ const status = {
   total: 1248,
   ready: 1236,
   queued: 12,
+  failed: { total: 0, phrases: [] },
   workers: ['server', 'pc'],
   server,
 } as const
@@ -32,6 +33,10 @@ it('готовность называет, кто записывает и ско
     'Записывает «Домашний ПК», осталось около 5 минут',
   )
   expect(note({ queued: 0 })).toBe('Все фразы записаны')
+  // Ждать больше нечего: в очереди только фразы, которые не записались
+  const failed = { total: 2, phrases: [] }
+  expect(note({ workers: [], queued: 2, failed })).toBe('Есть фразы, которые не записались')
+  expect(note({ workers: ['server'], queued: 3, failed })).toBe('Записывает сервер')
   expect(note({ workers: [], engine: 'computer' }, [])).toBe('Подключите компьютер')
   expect(note({ workers: [], engine: 'server', server: { ...server, state: 'down' } })).toBe(
     'Сервер сейчас не записывает',

@@ -3,6 +3,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useRef, useState } from 'react'
 import { api } from '../api'
 import { keepEditedDuringSave } from '../editor/draft-state'
+import { useRestoringRevision } from '../editor/SiteHistory'
 import {
   draftChangedNotice,
   freshLoadedNotice,
@@ -12,7 +13,12 @@ import {
 import { ApiRequestError, apiRequestError, messageOf } from '../errors'
 import { issueFieldErrors, zodFieldErrors } from '../forms/field-errors'
 import { useFormErrors } from '../forms/use-form-errors'
-import { adoptFooterLook, isLookConflict, LOOK_CHANGED_NOTICE } from '../header/look-conflict'
+import {
+  adoptFooterLook,
+  isLookConflict,
+  LOOK_CHANGED_NOTICE,
+  onlyFooterLookChanged,
+} from '../header/look-conflict'
 import { footerQuery, queryKeys } from '../queries'
 import { useReportUnsaved } from '../seo/unsaved'
 import { useConfirm } from '../ui/Confirm'
@@ -43,8 +49,8 @@ export function useFooterEditor({
 }: Options) {
   const queryClient = useQueryClient()
   const [form, setForm] = useState<Footer>(draft)
-  // Версия черновика, на котором стоят правки формы, — как на экране «Тема»
-  const version = useRef(serverVersion)
+  // Черновик, на котором стоят правки формы, и его версия — как у шапки
+  const seen = useRef({ version: serverVersion, draft })
   // Черновик сменился на сервере (сохранили в другой вкладке): форма без правок берёт новый
   const [base, setBase] = useState(draft)
   if (!sameFooter(base, draft)) {
@@ -52,7 +58,7 @@ export function useFooterEditor({
     const current = Footer.safeParse(form)
     if (current.success && sameFooter(current.data, base)) {
       setForm(draft)
-      version.current = serverVersion
+      seen.current = { version: serverVersion, draft }
     }
   }
   const parsed = Footer.safeParse(form)
@@ -101,7 +107,7 @@ export function useFooterEditor({
     async saveRequest(body) {
       const res = await api.sites[':siteId'].footer.$put({
         param: { siteId },
-        query: { version: version.current },
+        query: { version: seen.current.version },
         json: body,
       })
       if (res.status !== 200) throw await apiRequestError(res)
@@ -111,7 +117,7 @@ export function useFooterEditor({
     async publishRequest() {
       const res = await api.sites[':siteId'].footer.publish.$post({
         param: { siteId },
-        query: { version: version.current },
+        query: { version: seen.current.version },
       })
       if (res.status !== 200) throw await apiRequestError(res)
       return res.json()
@@ -121,18 +127,18 @@ export function useFooterEditor({
       return {
         body: next.draft,
         adoptVersion: () => {
-          version.current = next.version
+          seen.current = { version: next.version, draft: next.draft }
         },
       }
     },
     onSaved(saved) {
-      version.current = saved.version
+      seen.current = { version: saved.version, draft: saved.draft }
       updateCache(saved)
       adopt(saved.draft)
       errors.reset()
     },
     async onPublished(published) {
-      version.current = published.version
+      seen.current = { version: published.version, draft: published.draft }
       await queryClient.invalidateQueries({ queryKey: queryKeys.siteRevisions(siteId, 'footer') })
       updateCache(published)
       adopt(published.draft)
@@ -146,15 +152,21 @@ export function useFooterEditor({
       tone: 'success',
       text: 'Подвал опубликован. Сайт пересобирается — через минуту он будет на всех страницах',
     }),
-    async onFailure(error) {
+    async onFailure(error, action) {
       if (isDraftChanged(error)) return draftChangedNotice(error)
       // Владелец поменял вид, пока экран был открыт: берём новый вид, тексты остаются. Черновик с
-      // новым видом человек видит на экране — правки дальше идут от его версии
-      if (isLookConflict(error)) {
+      // новым видом человек видит на экране — правки дальше идут от его версии. У публикации тот же
+      // код значит другое (новый вид публикует владелец) — там показываем причину из ответа
+      if (action === 'save' && isLookConflict(error)) {
         try {
           const fresh = await queryClient.fetchQuery({ ...footerQuery(siteId), staleTime: 0 })
+          if (!onlyFooterLookChanged(seen.current.draft, fresh.draft)) {
+            return draftChangedNotice({
+              message: 'Черновик подвала изменили в другом месте, пока он был открыт',
+            })
+          }
           setForm((current) => adoptFooterLook(current, fresh.draft))
-          version.current = fresh.version
+          seen.current = { version: fresh.version, draft: fresh.draft }
           return { conflict: true, notice: { tone: 'danger', text: LOOK_CHANGED_NOTICE } }
         } catch (reload) {
           return {
@@ -175,12 +187,13 @@ export function useFooterEditor({
 
   // Черновик с сервера вместо формы: после возврата из истории и по «Загрузить свежую версию»
   const [reloading, setReloading] = useState(false)
+  const restoring = useRestoringRevision(siteId, 'footer')
   async function reload() {
     setReloading(true)
     try {
       const next = await queryClient.fetchQuery({ ...footerQuery(siteId), staleTime: 0 })
       setForm(next.draft)
-      version.current = next.version
+      seen.current = { version: next.version, draft: next.draft }
       errors.reset()
       actions.clear()
       return true
@@ -198,11 +211,13 @@ export function useFooterEditor({
     pending: actions.pending || takeDown.isPending || reloading,
     takingDown: takeDown.isPending,
     reloading,
+    /** Форму вот-вот заменит версия из истории или свежий черновик: поля закрыты */
+    locked: restoring || reloading,
     form,
     errors: errors.errors,
     shown: shown.current,
     /** Версия черновика, на котором стоят правки, — для возврата из истории */
-    version: () => version.current,
+    version: () => seen.current.version,
     reload,
 
     async loadFresh() {

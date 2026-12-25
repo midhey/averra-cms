@@ -1,21 +1,11 @@
-import { collectMediaRefs, LearnCabinetLogo, type MediaMimeType } from '@averra/schema'
-import { and, desc, eq, inArray, or, sql } from 'drizzle-orm'
+import type { MediaMimeType } from '@averra/schema'
+import { and, desc, eq, or, sql } from 'drizzle-orm'
 import type { Actor } from '../../auth/access'
 import type { Db } from '../../db/client'
 import { apiTokens, media, pages, type StoredVariant, sites, users } from '../../db/schema'
-import { courseUsesCover } from '../learn/course-cover'
-
-/** Адрес файла варианта. Относительный: админка ходит через свой прокси, рендерер добавит хост */
-const mediaFileUrl = (mediaId: string, file: string) => `/api/media/${mediaId}/${file}`
-
-const withUrls = (mediaId: string, variants: StoredVariant[]) =>
-  variants.map(({ format, width, height, size, file }) => ({
-    format,
-    width,
-    height,
-    size,
-    url: mediaFileUrl(mediaId, file),
-  }))
+import type { conflict } from '../../errors'
+import type { Tx } from '../../mail/outbox'
+import { withUrls } from '../shared/media-library'
 
 /**
  * Кто загрузил: имя человека или название токена. Почту не отдаём — медиатеку видят все роли
@@ -38,31 +28,7 @@ export type NewMedia = {
 /** Где используется картинка: адрес и заголовок страницы, в черновике и/или на сайте */
 export type MediaUsage = { slug: string; title: string; draft: boolean; published: boolean }
 
-type Tx = Parameters<Parameters<Db['transaction']>[0]>[0]
-
-const UUID_LIKE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
-
-/**
- * Id, которые можно искать в медиатеке. Не uuid (выдуманный токеном через MCP в примере
- * своего блока) в базу не отдаём: Postgres ответил бы ошибкой и запрос упал бы с 500, а такой
- * картинки просто нет — и поле получит обычное «картинки нет в медиатеке»
- */
-export const searchableMediaIds = (ids: readonly string[]) => [
-  ...new Set(ids.filter((id) => UUID_LIKE.test(id))),
-]
-
-/** Чужие, отсутствующие и не похожие на id картинки не попадают в набор. */
-export async function mediaTypesForSite(db: Db | Tx, siteId: string, ids: readonly string[]) {
-  const searchable = searchableMediaIds(ids)
-  if (searchable.length === 0) return new Map<string, MediaMimeType>()
-  const rows = await db
-    .select({ id: media.id, mimeType: media.mimeType })
-    .from(media)
-    .where(and(eq(media.siteId, siteId), inArray(media.id, searchable)))
-  return new Map(rows.map((row) => [row.id, row.mimeType]))
-}
-
-export function mediaRepo(db: Db) {
+export function mediaRepo(db: Db | Tx) {
   const listColumns = {
     id: media.id,
     originalName: media.originalName,
@@ -123,24 +89,6 @@ export function mediaRepo(db: Db) {
 
     find,
 
-    /**
-     * Запись для отдачи файла и удаления: id, сайт, варианты и оригинал. Ключи файлов строим
-     * из id, которые вернула база, а не из запроса
-     */
-    async findFiles(mediaId: string) {
-      const [row] = await db
-        .select({
-          id: media.id,
-          siteId: media.siteId,
-          mimeType: media.mimeType,
-          variants: media.variants,
-          originalFile: media.originalFile,
-        })
-        .from(media)
-        .where(eq(media.id, mediaId))
-      return row
-    },
-
     async create(values: NewMedia, actor: Actor) {
       await db.insert(media).values({
         ...values,
@@ -150,37 +98,6 @@ export function mediaRepo(db: Db) {
       const created = await find(values.siteId, values.id)
       if (!created) throw new Error('База не вернула загруженную картинку')
       return created
-    },
-
-    /**
-     * Какие из этих id есть в медиатеке сайта и какого они типа: SVG ставится не везде. Чужие и
-     * несуществующие не попадут
-     */
-    mimeTypes: (siteId: string, ids: readonly string[]) => mediaTypesForSite(db, siteId, ids),
-
-    /** Справочник для блоков: id → размеры и варианты. Только картинки этого сайта */
-    async files(siteId: string, ids: readonly string[]) {
-      const searchable = searchableMediaIds(ids)
-      if (searchable.length === 0) return {}
-      const rows = await db
-        .select({
-          id: media.id,
-          width: media.width,
-          height: media.height,
-          variants: media.variants,
-        })
-        .from(media)
-        .where(and(eq(media.siteId, siteId), inArray(media.id, searchable)))
-      return Object.fromEntries(
-        rows.map(({ id, width, height, variants }) => [
-          id,
-          {
-            width,
-            height,
-            variants: withUrls(id, variants).map(({ size: _, ...variant }) => variant),
-          },
-        ]),
-      )
     },
 
     /** Страницы сайта, в черновике или опубликованной версии которых есть картинка */
@@ -194,18 +111,21 @@ export function mediaRepo(db: Db) {
         .orderBy(pages.slug)
     },
 
-    delete(siteId: string, mediaId: string) {
+    /**
+     * Удаляет запись, если картинка нигде не стоит. Проверка и удаление — в одной транзакции под
+     * блокировкой строки сайта: ссылка, которую в это время сохраняют, либо уже видна проверке,
+     * либо ждёт конца удаления и получит отказ (mediaGone). refusal — места, которые знает маршрут:
+     * его ответ возвращается как есть
+     */
+    delete(
+      siteId: string,
+      mediaId: string,
+      refusal: (tx: Tx) => Promise<ReturnType<typeof conflict> | undefined>,
+    ) {
       return db.transaction(async (tx) => {
-        const [site] = await tx
-          .select({ settings: sites.settings })
-          .from(sites)
-          .where(eq(sites.id, siteId))
-          .for('update')
-        if (collectMediaRefs(site?.settings.achievements).some((ref) => ref.mediaId === mediaId))
-          return 'achievement'
-        const logo = LearnCabinetLogo.safeParse(site?.settings.logo).data
-        if (logo?.light === mediaId || logo?.dark === mediaId) return 'cabinet-logo'
-        if (await courseUsesCover(tx, siteId, mediaId, 'draft-or-published')) return 'course-cover'
+        await tx.select({ id: sites.id }).from(sites).where(eq(sites.id, siteId)).for('update')
+        const refused = await refusal(tx)
+        if (refused) return refused
         const deleted = await tx
           .delete(media)
           .where(and(eq(media.siteId, siteId), eq(media.id, mediaId)))

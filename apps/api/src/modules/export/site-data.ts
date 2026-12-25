@@ -5,18 +5,18 @@ import { media, pageRevisions, pages, sites } from '../../db/schema'
 import { type MediaStorage, mediaKey } from '../../media/storage'
 import { notificationSettingsRepo } from '../../notifications/settings'
 import { customBlocksRepo } from '../custom-blocks/repo'
-import { draftFooter, publishedFooter } from '../footer/read'
-import { draftHeader, publishedHeader } from '../header/read'
 import { type ExportCursor, LEADS_EXPORT_BATCH, leadsRepo } from '../leads/repo'
 import { readLearnCabinetSettings } from '../learn/settings'
-import { readStoredSettings } from '../settings/read'
+import { draftFooter, publishedFooter } from '../shared/stored-footer'
+import { draftHeader, publishedHeader } from '../shared/stored-header'
+import { readStoredSettings } from '../shared/stored-settings'
+import { draftTheme, publishedTheme } from '../shared/stored-theme'
 import { publishedSiteScript } from '../site-script/repo'
-import { draftTheme, publishedTheme } from '../theme/read'
 import type { ZipEntry } from './zip'
 
-// Полный экспорт данных сайта (принцип 8 «клиент не заложник»): всё, что человек завёл в этой
-// установке, в открытом формате — JSON и оригиналы картинок. Без секретов установки (SMTP,
-// токены, пароли): это данные сайта, а не сервера
+// Экспорт данных сайта (принцип 8 «клиент не заложник») в открытом формате — JSON и оригиналы
+// картинок. Без секретов установки (SMTP, токены, пароли): это данные сайта, а не сервера. Чего
+// ещё в нём нет, перечислено в README.txt и на экране
 
 /** Формат файла site.json. Меняется — растёт номер, а README.txt в архиве описывает поля */
 const EXPORT_FORMAT_VERSION = 1
@@ -24,7 +24,7 @@ const EXPORT_FORMAT_VERSION = 1
 const README = `Выгрузка сайта из Averra CMS
 ============================
 
-site.json — все данные сайта (формат averra-site-export, версия ${EXPORT_FORMAT_VERSION}):
+site.json — данные сайта (формат averra-site-export, версия ${EXPORT_FORMAT_VERSION}):
   site      — название; тема оформления на сайте (theme): цвета по ролям (colors:
               background — фон, surface — поверхность, text — текст, muted — приглушённый
               текст, accent — акцент, onAccent — текст на акценте, border — линии и рамки;
@@ -83,6 +83,13 @@ media/<id>/image.svg — логотипы и иконки SVG: файл, уже 
 
 В заявках — персональные данные посетителей сайта. Храните выгрузку как сами заявки:
 не пересылайте в открытом виде и удалите, когда она больше не нужна (152-ФЗ).
+
+Чего в выгрузке нет:
+  - свои тексты писем (Уведомления → Письма);
+  - Averra Learn: курсы, уроки, справочник и тест уровня, записи озвучки, товары и продажи,
+    ученики с доступами и прогрессом;
+  - учётные записи админки и приглашения, токены, настройки почты и бота.
+Для переноса этой же установки на другой сервер нужна резервная копия: в ней база целиком.
 
 Готовый сайт статикой (HTML, CSS, картинки) выгружается отдельно: «Скачать сайт архивом».
 `

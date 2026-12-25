@@ -177,6 +177,24 @@ describe('canonical', () => {
   ])('«%s» указывает на другой адрес: %s', (canonical, elsewhere) => {
     expect(canonicalElsewhere({ slug: 'ceny', seo: { canonical } }, site.url)).toBe(elsewhere)
   })
+
+  it.each([
+    ['https://пример.рф', 'https://xn--e1afmkfd.xn--p1ai/ceny/', false],
+    ['https://xn--e1afmkfd.xn--p1ai', 'https://Пример.РФ/ceny/', false],
+    ['https://remont.example', 'https://remont.example:443/ceny/', false],
+    ['https://remont.example', 'https://remont.example:8443/ceny/', true],
+    ['https://пример.рф', 'https://xn--e1afmkfd.xn--p1ai/uslugi/', true],
+    ['https://remont.example', 'https://someone@remont.example/ceny/', true],
+  ])('сайт %s, canonical «%s» — другой адрес: %s', (siteUrl, canonical, elsewhere) => {
+    expect(canonicalElsewhere({ slug: 'ceny', seo: { canonical } }, siteUrl)).toBe(elsewhere)
+  })
+
+  it('свой домен в другой записи выводится так, как записан у сайта', () => {
+    const canonical = 'https://xn--e1afmkfd.xn--p1ai/ceny?utm=1'
+    expect(pageCanonicalUrl({ slug: 'uslugi', seo: { canonical } }, 'https://пример.рф')).toBe(
+      'https://пример.рф/ceny/?utm=1',
+    )
+  })
 })
 
 describe('h1', () => {

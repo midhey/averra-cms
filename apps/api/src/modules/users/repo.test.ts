@@ -2,10 +2,10 @@ import { eq } from 'drizzle-orm'
 import { afterAll, describe, expect, it } from 'vitest'
 import { createDb } from '../../db/client'
 import { migrateDb } from '../../db/migrate'
-import { accounts, users } from '../../db/schema'
+import { accounts, sessions, users } from '../../db/schema'
 import { seedDevOwner } from '../../db/seed'
 import { createTestApi } from '../../testing'
-import { usersRepo } from './repo'
+import { cleanupSessions, usersRepo } from './repo'
 
 const api = await createTestApi()
 const repo = usersRepo(api.db, api.auth)
@@ -18,6 +18,25 @@ const signIn = (email: string, password: string) =>
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ email, password }),
   })
+
+describe('сессии админки', () => {
+  it('очистка удаляет просроченные и оставляет действующие', async () => {
+    const user = await repo.create({
+      email: 'sessions@example.test',
+      name: 'Анна',
+      password: 'password-123',
+    })
+    if (!user) throw new Error('Пользователь не создался')
+    const now = new Date()
+    await api.db.insert(sessions).values([
+      { userId: user.id, token: 'old', expiresAt: new Date(now.getTime() - 1000) },
+      { userId: user.id, token: 'live', expiresAt: new Date(now.getTime() + 60_000) },
+    ])
+    expect(await cleanupSessions(api.db, now)).toBe(1)
+    const left = await api.db.select().from(sessions).where(eq(sessions.userId, user.id))
+    expect(left.map((row) => row.token)).toEqual(['live'])
+  })
+})
 
 describe('создание пользователя', () => {
   it('создаёт владельца, который входит своим паролем; пароль в базе только хешем', async () => {

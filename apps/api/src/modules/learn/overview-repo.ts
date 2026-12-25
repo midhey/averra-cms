@@ -4,7 +4,21 @@ import {
   learnOverviewMinFirstAttempts,
   learnPassScore,
 } from '@averra/schema'
-import { and, asc, eq, exists, gt, gte, isNotNull, lt, lte, type SQL, sql } from 'drizzle-orm'
+import {
+  and,
+  asc,
+  eq,
+  exists,
+  gt,
+  gte,
+  isNotNull,
+  lt,
+  lte,
+  notExists,
+  type SQL,
+  sql,
+} from 'drizzle-orm'
+import { alias } from 'drizzle-orm/pg-core'
 import type { Db } from '../../db/client'
 import {
   learnAttempts,
@@ -16,7 +30,7 @@ import {
   learnStudents,
   learnUnits,
 } from '../../db/schema'
-import type { Tx } from '../../mail/outbox'
+import type { DbOrTx, Tx } from '../../mail/outbox'
 import { daysFrom, overviewPeriod } from './overview-period'
 import { overviewRevenue } from './overview-sales'
 import { productCoversUnit, productOnSale } from './products-repo'
@@ -260,17 +274,21 @@ async function dropOff(db: Tx, courseId: string, scope: Scope) {
   } satisfies LearnOverview['dropOff']
 }
 
-async function difficultExercises(db: Tx, scope: Scope, retentionDays: number) {
+/**
+ * Первые ответы учеников на упражнения, данные в выбранном периоде. Первый — среди всего срока
+ * хранения: повтор к упражнению, начатому раньше периода, сюда не попадает. Более ранний ответ
+ * ищем по индексу для каждого ответа периода, а не сортируем весь журнал
+ */
+export function firstAttempts(db: DbOrTx, scope: Scope, retentionDays: number) {
   const { now, since } = scope.window
+  const kept = daysFrom(now, -retentionDays)
   const keys = [learnAttempts.studentId, learnAttempts.lessonId, learnAttempts.exercise]
-  // Сначала ищем первую сохранённую попытку, затем применяем период. Иначе в выборку
-  // попали бы повторные ответы к упражнениям, начатым до выбранного периода.
-  const first = db
+  const earlier = alias(learnAttempts, 'earlier')
+  return db
     .selectDistinctOn(keys, {
       lesson_id: learnAttempts.lessonId,
       exercise: learnAttempts.exercise,
       correct: learnAttempts.correct,
-      answered_at: learnAttempts.answeredAt,
     })
     .from(learnAttempts)
     .innerJoin(learnStudents, eq(learnStudents.id, learnAttempts.studentId))
@@ -282,18 +300,36 @@ async function difficultExercises(db: Tx, scope: Scope, retentionDays: number) {
         eq(learnStudents.siteId, scope.siteId),
         courseScope(scope),
         published,
-        gt(learnAttempts.answeredAt, daysFrom(now, -retentionDays)),
+        gt(learnAttempts.answeredAt, kept),
+        gte(learnAttempts.answeredAt, since),
         lt(learnAttempts.answeredAt, now),
+        notExists(
+          db
+            .select({ id: earlier.id })
+            .from(earlier)
+            .where(
+              and(
+                eq(earlier.studentId, learnAttempts.studentId),
+                eq(earlier.lessonId, learnAttempts.lessonId),
+                eq(earlier.exercise, learnAttempts.exercise),
+                gt(earlier.answeredAt, kept),
+                lt(earlier.answeredAt, since),
+              ),
+            ),
+        ),
       ),
     )
     .orderBy(...keys, learnAttempts.answeredAt, learnAttempts.id)
+}
+
+async function difficultExercises(db: Tx, scope: Scope, retentionDays: number) {
+  const first = firstAttempts(db, scope, retentionDays)
   const { rows } = await db.execute<LearnOverview['exercises'][number]>(sql`
     with first_attempts as (${first}),
     scores as (
       select lesson_id, exercise, count(*)::int as attempts,
              count(*) filter (where correct)::int as correct
       from first_attempts
-      where answered_at >= ${since.toISOString()}::timestamptz
       group by lesson_id, exercise
       having count(*) >= ${learnOverviewMinFirstAttempts}
     )

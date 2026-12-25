@@ -9,7 +9,7 @@ import type { MailTemplateId } from './templates'
 // остановить и уведомления о заявках, и коды настоящих учеников. Считаем по mail_outbox за
 // последние сутки, а не в памяти: счёт переживает перезапуск API (обновление, падение)
 
-const DAY_MS = 24 * 60 * 60 * 1000
+export const DAY_MS = 24 * 60 * 60 * 1000
 
 export type DailyMailLimit = {
   /** Какие письма считаются */
@@ -65,23 +65,26 @@ export type DailyMailCheck = { allowed: true } | { allowed: false; retryAfterMs:
 /**
  * Можно ли поставить ещё одно письмо под предел limit. Нельзя — через сколько освободится
  * место: когда из окна выйдет самое старое письмо. recipient — адрес для предела на ящик,
- * siteId — считать только письма этого сайта.
+ * siteId — считать только письма этого сайта, unsent — запросы без письма, которые занимают место
+ * наравне с письмами.
  * Проверка до постановки, без блокировки: два одновременных запроса могут перешагнуть предел
- * на единицы, это безвредно — объём держат ещё и лимиты на IP и ящик
+ * на единицы, это безвредно — объём держат ещё и лимиты на IP и ящик. Коды входа просит аноним,
+ * поэтому их запросы проверяются по одному (modules/accounts/limits.ts)
  */
 export async function checkDailyMail(
   db: DbOrTx,
   limit: DailyMailLimit,
-  options: DailyMailOptions = {},
+  { unsent, ...options }: DailyMailOptions & { unsent?: DailyMailUsage } = {},
 ): Promise<DailyMailCheck> {
   const { now = new Date() } = options
-  const { count, oldest } = await dailyMailUsage(db, limit, options)
-  if (count < limit.max) return { allowed: true }
-  const start = oldest ? oldest.getTime() : now.getTime()
+  const sent = await dailyMailUsage(db, limit, options)
+  if (sent.count + (unsent?.count ?? 0) < limit.max) return { allowed: true }
+  const start = Math.min(...[sent.oldest, unsent?.oldest].map((time) => (time ?? now).getTime()))
   return { allowed: false, retryAfterMs: Math.max(start + DAY_MS - now.getTime(), 1000) }
 }
 
 type DailyMailOptions = { now?: Date; recipient?: string; siteId?: string }
+type DailyMailUsage = { count: number; oldest: Date | undefined }
 
 /**
  * Сколько писем под пределом limit ушло за последние сутки и когда самое старое из них: для
@@ -91,7 +94,7 @@ export async function dailyMailUsage(
   db: DbOrTx,
   limit: DailyMailLimit,
   { now = new Date(), recipient, siteId }: DailyMailOptions = {},
-): Promise<{ count: number; oldest: Date | undefined }> {
+): Promise<DailyMailUsage> {
   const since = new Date(now.getTime() - DAY_MS)
   const [row] = await db
     .select({ count: count(), oldest: min(mailOutbox.createdAt) })

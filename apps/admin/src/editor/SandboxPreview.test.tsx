@@ -1,5 +1,12 @@
 // @vitest-environment happy-dom
-import { defaultTheme, demoPage, PageContent } from '@averra/schema'
+import {
+  CustomBlockDraft,
+  defaultTheme,
+  demoPage,
+  LearnCourseOutline,
+  PageContent,
+  starterCustomBlock,
+} from '@averra/schema'
 import { act, cleanup, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { SandboxPreview } from './SandboxPreview'
@@ -97,5 +104,61 @@ describe('SandboxPreview', () => {
     const again = ready()
     expect(again).toBeDefined()
     expect(again).not.toContain('x.js')
+  })
+
+  it('CSS каждого своего блока — в своём <style>, после темы и по порядку', () => {
+    const block = (key: string) =>
+      CustomBlockDraft.parse({ ...starterCustomBlock(key, key), css: `.${key} { gap: 0 }` })
+    const place = (key: string) => ({
+      id: key,
+      type: `custom:${key}`,
+      props: starterCustomBlock(key, key).example,
+    })
+    const { ready } = setup(
+      <SandboxPreview
+        {...base}
+        content={PageContent.parse({ blocks: [place('one'), place('two')] })}
+        customBlocks={{ one: block('one'), two: block('two'), head: block('head') }}
+        placeKeys={['head']}
+        scripts={[]}
+      />,
+    )
+    const styles = [...(ready() ?? '').matchAll(/<style>(.*?)<\/style>/gs)].map(([, css]) => css)
+    const at = (text: string) => styles.findIndex((css) => css?.includes(text))
+    const order = [at('--color-accent:'), at('"head"] .head'), at('"one"] .one'), at('"two"] .two')]
+    expect(order[0]).toBeGreaterThanOrEqual(0)
+    expect(order.slice(1)).toEqual([1, 2, 3].map((step) => (order[0] ?? 0) + step))
+  })
+
+  it('фон-картинка темы и блоки курсов — как на сайте', () => {
+    const mediaId = '3f1c2a4e-5b6d-4e7f-8a9b-0c1d2e3f4a5b'
+    const course = LearnCourseOutline.parse({
+      slug: 'english',
+      title: 'Английский',
+      description: '',
+      hasPlacement: true,
+      units: [],
+    })
+    const { ready } = setup(
+      <SandboxPreview
+        {...base}
+        content={PageContent.parse({
+          blocks: [{ id: 'c', type: 'course-programme', props: { courseSlug: 'english' } }],
+        })}
+        theme={{ ...defaultTheme, background: { mediaId, size: 'tile' } }}
+        media={{
+          [mediaId]: {
+            width: 64,
+            height: 64,
+            variants: [{ format: 'webp', width: 64, height: 64, url: '/api/media/fon.webp' }],
+          },
+        }}
+        learn={{ appUrl: 'https://learn.example.test/', courses: [course] }}
+        scripts={[]}
+      />,
+    )
+    const html = ready()
+    expect(html).toContain('/api/media/fon.webp')
+    expect(html).toContain('Программа курса')
   })
 })

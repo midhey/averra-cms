@@ -376,4 +376,47 @@ describe('SchemaForm', () => {
       'Выделить можно один тариф',
     )
   })
+
+  it('число: показывает значение, которое сменили снаружи, и не трогает недописанное', async () => {
+    const user = userEvent.setup()
+    const schema = z.toJSONSchema(
+      customBlockProps(
+        z.array(CustomFieldDef).parse([{ type: 'number', name: 'price', label: 'Цена' }]),
+      ),
+      { io: 'input' },
+    ) as JsonSchema
+    function Form() {
+      const [value, setValue] = useState<Record<string, unknown>>({ price: 5 })
+      return (
+        <>
+          <SchemaForm schema={schema} value={value} errors={{}} onChange={setValue} />
+          <button type="button" onClick={() => setValue({})}>
+            Версия без цены
+          </button>
+          <button type="button" onClick={() => setValue({ price: 7 })}>
+            Версия с ценой
+          </button>
+          <output>{JSON.stringify(value)}</output>
+        </>
+      )
+    }
+    render(<Form />)
+    const input = screen.getByLabelText<HTMLInputElement>('Цена', { exact: false })
+    expect(input.value).toBe('5')
+    await user.click(screen.getByRole('button', { name: 'Версия без цены' }))
+    expect(input.value).toBe('')
+    await user.click(screen.getByRole('button', { name: 'Версия с ценой' }))
+    expect(input.value).toBe('7')
+    // Пока человек пишет, текст поля — его: и «1,», и «-» остаются на месте
+    await user.clear(input)
+    await user.type(input, '1,')
+    expect(input.value).toBe('1,')
+    expect(formValue()).toEqual({ price: 1 })
+    await user.type(input, '5')
+    expect(formValue()).toEqual({ price: 1.5 })
+    await user.clear(input)
+    await user.type(input, '-')
+    expect(input.value).toBe('-')
+    expect(formValue()).toEqual({ price: '-' })
+  })
 })

@@ -3,7 +3,7 @@ import { Link } from '@tanstack/react-router'
 import { useState } from 'react'
 import { RelativeTime } from '../pages/PagesTable'
 import { cabinetQuery, siteSettingsQuery } from '../queries'
-import { SettingsCardActions } from '../seo/SettingsCard'
+import { SettingsCardActions, SettingsFormProblem } from '../seo/SettingsCard'
 import { UnsavedChangesGuard } from '../seo/unsaved'
 import { useSettingsForm } from '../seo/use-settings-form'
 import { buttonClassName } from '../ui/Button'
@@ -85,9 +85,7 @@ function CabinetBody() {
             checked={values.headerLink}
             onChange={(event) => set({ headerLink: event.target.checked })}
           />
-          {form.notice?.kind === 'error' && (
-            <InlineAlert tone="danger">{form.notice.text}</InlineAlert>
-          )}
+          <SettingsFormProblem form={form} />
           <SettingsCardActions
             saveLabel="Сохранить"
             pending={form.pending}

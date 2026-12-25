@@ -14,14 +14,14 @@ import { z } from 'zod'
 import { can, forbiddenMessages, LOOK_PUBLISH_LOCKED } from '../../auth/access'
 import { type AuthEnv, notFound, requireSite } from '../../auth/middleware'
 import type { Db } from '../../db/client'
-import { conflict, draftChanged, lookLocked } from '../../errors'
+import { conflict, draftChanged, type Issue, lookLocked } from '../../errors'
 import { errorForLog } from '../../log-error'
 import type { SitePublisher } from '../../publish/queue'
 import { draftVersionQuery, tokenDraftVersion, validate } from '../../validate'
 import { placeMediaIssues } from '../custom-blocks/place-media'
 import { placeDefinitions } from '../custom-blocks/repo'
-import { learnMenuForSite } from '../learn/landing'
-import { readStoredSettings } from '../settings/read'
+import type { LearnForSite } from '../shared/learn-for-site'
+import { readStoredSettings } from '../shared/stored-settings'
 import { siteRevisionsRoutes } from '../site-revisions/routes'
 import { sitesRepo } from '../sites/repo'
 import { headerRepo } from './repo'
@@ -33,7 +33,7 @@ const HEADER_CHANGED =
 
 type HeaderDeps = {
   db: Db
-  learnAppUrl?: string | undefined
+  learn: LearnForSite
   /** Сборка сайта на сервере после публикации шапки. Нет — публикация только меняет базу */
   publisher?: SitePublisher
   log: (message: string) => void
@@ -46,7 +46,7 @@ type HeaderDeps = {
  * владелец и администратор сайта. Токену с designDraft открыт черновик вместе с видом:
  * публикацию и возврат из истории решает человек, глядя на предпросмотр
  */
-export function headerRoutes({ db, learnAppUrl, publisher, log }: HeaderDeps) {
+export function headerRoutes({ db, learn, publisher, log }: HeaderDeps) {
   const repo = headerRepo(db)
   const site = (permission: Parameters<typeof requireSite>[1]) => requireSite(db, permission)
   // Как публикация страницы: сбой постановки в очередь не отменяет изменение, а «Собрать заново»
@@ -81,18 +81,20 @@ export function headerRoutes({ db, learnAppUrl, publisher, log }: HeaderDeps) {
       }
     }
     // Свой вид: определение шапки есть (опубликованное или черновик) и поля ему подходят
-    const issues = [
+    const check = async () => [
       ...(await repo.logoIssues(siteId, header)),
       ...headerLinkIssues(header, await repo.targets(siteId), 'draft'),
       ...customPlaceIssues(header.custom, 'header', await placeDefinitions(db, siteId, 'any')),
       ...(await placeMediaIssues(db, siteId, header.custom)),
     ]
-    if (issues.length > 0) {
-      return c.json(conflict('Шапку не сохранить: причина — у каждого поля', issues), 409)
-    }
+    const refuse = (issues: Issue[]) =>
+      c.json(conflict('Шапку не сохранить: причина — у каждого поля', issues), 409)
+    const issues = await check()
+    if (issues.length > 0) return refuse(issues)
     // Вид сверяется ещё раз внутри сохранения, под блокировкой строки сайта
     const state = await repo.saveDraft(siteId, header, lookLockedForMe, version)
     if (state === 'changed') return c.json(draftChanged(HEADER_CHANGED), 409)
+    if (state === 'media') return refuse(await check())
     if (state === 'look') return c.json(lookLocked(forbiddenMessages['header.look']), 403)
     if (!state) return c.json(notFound('Сайт не найден'), 404)
     return c.json(state, 200)
@@ -120,7 +122,7 @@ export function headerRoutes({ db, learnAppUrl, publisher, log }: HeaderDeps) {
           c.var.actor.kind === 'user' && onSite
             ? headerContacts(readStoredSettings(found.settings).organization)
             : null
-        const learnMenu = await learnMenuForSite(db, siteId, learnAppUrl)
+        const learnMenu = await learn.menu(siteId)
         return c.json({ ...state, targets, contacts, learnMenu }, 200)
       })
 

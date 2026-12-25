@@ -1,9 +1,10 @@
-import type { LearnAccess } from '@averra/schema'
+import { type LearnAccess, PAID_ACCESS_CODE } from '@averra/schema'
 import { useSuspenseQuery } from '@tanstack/react-query'
 import { Link, useNavigate } from '@tanstack/react-router'
 import { useRef, useState } from 'react'
 import { stableJson } from '../editor/draft-state'
 import { isDraftChanged } from '../editor/use-draft-save'
+import { ApiRequestError } from '../errors'
 import {
   canCreateUnits,
   canDeleteLearnContent,
@@ -218,21 +219,33 @@ export function CourseScreen({ slug }: { slug: string }) {
       return
     // Публикуется то, что человек видел: изменённое после загрузки оглавления API отклонит
     const seen = publishSeen(course)
-    write.mutate(
-      () =>
-        units
-          ? courseApi['publish-units'].$post({
-              param,
-              json: { ids: units.map(({ key }) => key), seen },
-            })
-          : courseApi.publish.$post({ param, json: { seen } }),
-      {
-        // Оглавление устарело: показываем свежее, человек проверит правки и опубликует снова
-        onError: (error) => {
-          if (isDraftChanged(error)) void refresh()
+    const send = (paid?: 'confirm') =>
+      write.mutate(
+        () =>
+          units
+            ? courseApi['publish-units'].$post({
+                param,
+                json: { ids: units.map(({ key }) => key), seen, paid },
+              })
+            : courseApi.publish.$post({ param, json: { seen, paid } }),
+        {
+          onError: async (error) => {
+            // Оглавление устарело: показываем свежее, человек проверит правки и опубликует снова
+            if (isDraftChanged(error)) void refresh()
+            // Юнит уходит из купленного модуля: числа знает сервер, решает владелец
+            if (!(error instanceof ApiRequestError) || error.code !== PAID_ACCESS_CODE) return
+            if (
+              await confirm({
+                title: 'Забрать уроки у покупателей?',
+                description: error.message,
+                confirmLabel: 'Опубликовать, несмотря на оплаты',
+              })
+            )
+              send('confirm')
+          },
         },
-      },
-    )
+      )
+    send()
   }
 
   function changeAccess(ids: string[], access: LearnAccess) {
@@ -241,7 +254,7 @@ export function CourseScreen({ slug }: { slug: string }) {
 
   async function archive(type: 'unit' | 'lesson', id: string, title: string) {
     const name = type === 'unit' ? 'юнит' : 'урок'
-    // Купленный доступ к юниту пропадёт вместе с ним: владелец видит числа до подтверждения.
+    // Купленный материал пропадёт вместе с юнитом: владелец видит числа до подтверждения.
     // Если запрос не удался, сервер сам откажет (409) и объяснит почему
     const sales =
       type === 'unit'
@@ -250,13 +263,15 @@ export function CourseScreen({ slug }: { slug: string }) {
             .then((response) => (response.ok ? response.json() : undefined))
             .catch(() => undefined)
         : undefined
-    const paid = Boolean(sales && (sales.paidGrants > 0 || sales.products > 0))
+    const paid = Boolean(
+      sales && (sales.paidGrants > 0 || sales.moduleGrants > 0 || sales.products > 0),
+    )
     if (
       !(await confirm({
         title: `Удалить ${name} «${title}»?`,
         description:
           sales && paid
-            ? `Действующих платных доступов к юниту: ${sales.paidGrants}, товаров: ${sales.products}. Покупатели потеряют этот материал до конца оплаченного срока, деньги сами не вернутся. Товары перестанут продаваться. Прогресс и ответы учеников сохранятся.`
+            ? `Действующих платных доступов к юниту: ${sales.paidGrants}, к его модулю: ${sales.moduleGrants}, товаров: ${sales.products}. Покупатели потеряют этот материал до конца оплаченного срока, деньги сами не вернутся. Товары перестанут продаваться. Прогресс и ответы учеников сохранятся.`
             : type === 'unit'
               ? 'Юнит и его уроки исчезнут из оглавления. Прогресс и ответы учеников сохранятся.'
               : 'Урок исчезнет из оглавления. Прогресс и ответы учеников сохранятся.',

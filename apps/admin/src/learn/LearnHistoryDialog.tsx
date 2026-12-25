@@ -17,6 +17,7 @@ import { LessonPreview } from './LessonPreview'
 import {
   type CourseDetail,
   courseQuery,
+  keepLessonDraft,
   type LearnTarget,
   learnHistoryQuery,
   learnRevisionQuery,
@@ -130,6 +131,8 @@ export function LearnHistoryDialog({
           typeof body.draftRevision === 'number'
         )
           restored = body.draftRevision
+        if (target.type === 'lesson' && snapshot?.type === 'lesson' && restored !== undefined)
+          keepLessonDraft(queryClient, { ...param, id: target.id }, snapshot.content, restored)
         if (typeof body === 'object' && body !== null && 'placement' in body)
           kept = LearnRestoredPlacement.safeParse(body.placement).data === 'kept'
         return { ok: true, status: response.status, json: async () => body }

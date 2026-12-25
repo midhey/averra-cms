@@ -13,7 +13,7 @@ import { notificationChannels, notificationRecipients, pages } from '../../db/sc
 import type { EventId } from '../../notifications/events'
 import { carries, type NotifyDeps } from '../../notifications/notify'
 import { channelConfigs } from '../../notifications/settings'
-import { draftFooter, publishedFooter } from '../footer/read'
+import { draftFooter, publishedFooter } from '../shared/stored-footer'
 
 // Факты сайта для шаблонов политики и согласия (legalPageContent): что на сайте включено на
 // самом деле. Шаблон называет только эти сервисы — политика не обещает того, чего нет, и не

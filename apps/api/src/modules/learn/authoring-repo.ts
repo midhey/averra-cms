@@ -5,6 +5,7 @@ import {
   type LearnLessonAccess,
   type LearnLessonContent,
   type LearnPlacementBank,
+  type LearnPublishDraft,
   type LearnPublishSeen,
   type LearnRestoredPlacement,
   LearnRevisionContent,
@@ -14,12 +15,14 @@ import {
   learnLessonAccess,
 } from '@averra/schema'
 import { and, count, eq, gt, inArray, isNull, or, sql } from 'drizzle-orm'
+import type { z } from 'zod'
 import { notFound } from '../../auth/middleware'
 import type { Db } from '../../db/client'
 import {
   learnAccess,
   learnCourses,
   learnLessons,
+  learnPaidModuleAccess,
   learnPlacement,
   learnProducts,
   learnRevisions,
@@ -27,7 +30,7 @@ import {
   learnUnits,
   sites,
 } from '../../db/schema'
-import { conflict, draftChanged, type Issue } from '../../errors'
+import { conflict, draftChanged, type Issue, paidAccessLost } from '../../errors'
 import { courseCoverIssue } from './course-cover'
 import {
   courseDraftVersion,
@@ -41,11 +44,13 @@ type Tx = Parameters<Parameters<Db['transaction']>[0]>[0]
 type Course = typeof learnCourses.$inferSelect
 type Unit = typeof learnUnits.$inferSelect
 type Lesson = typeof learnLessons.$inferSelect
-// seen — что видел человек перед публикацией (LearnPublishSeen): изменившееся после — 409
+// seen — что видел человек перед публикацией (LearnPublishSeen): изменившееся после — 409.
+// paid — владелец знает, что покупатели модулей потеряют юниты, которые из них уходят
+type Seen = Pick<z.infer<typeof LearnPublishDraft>, 'seen' | 'paid'>
 type Scope =
-  | { type: 'course'; seen?: LearnPublishSeen | undefined }
-  | { type: 'unit'; id: string; seen?: LearnPublishSeen | undefined }
-  | { type: 'units'; ids: string[]; seen?: LearnPublishSeen | undefined }
+  | ({ type: 'course' } & Seen)
+  | ({ type: 'unit'; id: string } & Seen)
+  | ({ type: 'units'; ids: string[] } & Seen)
   // access: false — публикует тот, кто не меняет доступ: открытие из черновика ждёт владельца,
   // закрытие применяется сразу.
   | { type: 'lesson'; id: string; revision?: number | undefined; access?: boolean }
@@ -105,6 +110,7 @@ export type LearnWriteResult =
   | DraftSaved
   | CourseRestored
   | ReturnType<typeof changedSinceSeen>
+  | NonNullable<Awaited<ReturnType<typeof paidUnitsLeaving>>>
   | typeof courseMissing
   | ReturnType<typeof rejected>
   | typeof lessonChanged
@@ -126,11 +132,72 @@ async function findUnit(tx: Tx, courseId: string, key: string) {
   return unit
 }
 
+/** Действующие платные доступы к модулям курса */
+async function moduleBuyers(tx: Tx, courseId: string, moduleIds: string[]) {
+  if (!moduleIds.length) return 0
+  const [grants] = await tx
+    .select({ count: count() })
+    .from(learnPaidModuleAccess)
+    .where(
+      and(
+        eq(learnPaidModuleAccess.courseId, courseId),
+        inArray(learnPaidModuleAccess.moduleId, moduleIds),
+        or(
+          isNull(learnPaidModuleAccess.expiresAt),
+          gt(learnPaidModuleAccess.expiresAt, new Date()),
+        ),
+      ),
+    )
+  return grants?.count ?? 0
+}
+
+const paidGrantForms = [
+  'действующий платный доступ',
+  'действующих платных доступа',
+  'действующих платных доступов',
+] as const
+
 /**
- * Что потеряют покупатели, если удалить юнит: действующие платные доступы именно к нему и товары,
- * которые его продают. Доступы к курсу и модулю юнит не обнуляет — в них остаются другие юниты
+ * 409, если юниты уходят из модулей с действующими платными доступами. Доступ к модулю открывает
+ * уроки по модулю опубликованного юнита, поэтому после переноса покупатель их теряет. Открытые
+ * всем уроки ни у кого не пропадают
  */
-async function unitSales(tx: Tx, courseId: string, unitId: string) {
+async function paidUnitsLeaving(tx: Tx, course: Course, units: Unit[], lessons: Lesson[]) {
+  const leaving = []
+  for (const unit of units) {
+    const from = unit.published?.moduleId
+    if (!from || from === unit.draft.moduleId) continue
+    const access = unit.draftAccess ?? unit.access
+    const closed = lessons.some(
+      (lesson) =>
+        lesson.unitId === unit.id &&
+        learnLessonAccess(access, draftLessonAccess(lesson)) === 'locked',
+    )
+    const buyers = closed ? await moduleBuyers(tx, course.id, [from]) : 0
+    if (buyers) leaving.push({ title: unit.draft.title, from })
+  }
+  if (!leaving.length) return undefined
+  const titles = new Map(course.published?.modules.map(({ id, title }) => [id, title]))
+  const named = leaving
+    .slice(0, LISTED_CHANGES)
+    .map(({ title, from }) => `«${title}» — из модуля «${titles.get(from) ?? from}»`)
+  const rest = leaving.length - named.length
+  const buyers = await moduleBuyers(tx, course.id, [...new Set(leaving.map(({ from }) => from))])
+  return {
+    status: 409,
+    body: paidAccessLost(
+      `Юниты уходят из купленных модулей: ${named.join(', ')}${rest > 0 ? ` и ещё ${rest}` : ''}. У прежних модулей ${countRu(buyers, paidGrantForms)}: покупатели потеряют эти уроки до конца оплаченного срока, деньги сами не вернутся`,
+    ),
+  } as const
+}
+
+/**
+ * Что потеряют покупатели, если удалить юнит: действующие платные доступы к нему и к его модулю,
+ * товары, которые его продают. Доступ ко всему курсу не считаем — в нём остаются другие юниты
+ */
+async function unitSales(tx: Tx, courseId: string, unit: Unit) {
+  const unitId = unit.id
+  const moduleId = unit.published?.moduleId
   const [grants] = await tx
     .select({ count: count() })
     .from(learnAccess)
@@ -152,7 +219,11 @@ async function unitSales(tx: Tx, courseId: string, unitId: string) {
         isNull(learnProducts.archivedAt),
       ),
     )
-  return { paidGrants: grants?.count ?? 0, products: products?.count ?? 0 }
+  return {
+    paidGrants: grants?.count ?? 0,
+    moduleGrants: await moduleBuyers(tx, courseId, moduleId ? [moduleId] : []),
+    products: products?.count ?? 0,
+  }
 }
 
 async function findLesson(tx: Tx, courseId: string, key: string) {
@@ -750,6 +821,10 @@ export function learnAuthoringRepo(db: Db) {
           )
           if (changes.length) return changedSinceSeen(changes)
         }
+        if (scope.paid !== 'confirm') {
+          const leaving = await paidUnitsLeaving(tx, course, units, lessons)
+          if (leaving) return leaving
+        }
 
         const byUnit = Map.groupBy(lessons, ({ unitId }) => unitId)
         let unitsChanged = false
@@ -923,7 +998,7 @@ export function learnAuthoringRepo(db: Db) {
           .from(learnCourses)
           .where(courseIs(siteId, slug))
         const unit = course && (await findUnit(tx, course.id, key))
-        return unit ? unitSales(tx, course.id, unit.id) : undefined
+        return unit ? unitSales(tx, course.id, unit) : undefined
       })
     },
 
@@ -935,10 +1010,10 @@ export function learnAuthoringRepo(db: Db) {
       return edit(siteId, slug, async (tx, course) => {
         const unit = await findUnit(tx, course.id, key)
         if (!unit) return unitMissing
-        const sales = await unitSales(tx, course.id, unit.id)
-        if ((sales.paidGrants || sales.products) && !paidConfirmed)
+        const sales = await unitSales(tx, course.id, unit)
+        if ((sales.paidGrants || sales.moduleGrants || sales.products) && !paidConfirmed)
           return rejected(
-            `У юнита ${countRu(sales.paidGrants, ['действующий платный доступ', 'действующих платных доступа', 'действующих платных доступов'])} и ${countRu(sales.products, ['товар', 'товара', 'товаров'])}. Подтвердите удаление: покупатели потеряют этот материал, товары перестанут продаваться`,
+            `У юнита ${countRu(sales.paidGrants, paidGrantForms)}, ${countRu(sales.moduleGrants, paidGrantForms)} к модулю и ${countRu(sales.products, ['товар', 'товара', 'товаров'])}. Подтвердите удаление: покупатели потеряют этот материал, товары перестанут продаваться`,
           )
         const archive = { published: null, archivedAt: new Date() }
         await tx

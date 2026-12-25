@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react'
+import { SettingsConflict } from '../editor/SettingsConflict'
 import { Button } from '../ui/Button'
 import { InlineAlert } from '../ui/InlineAlert'
 import { FormActions, formClassName, Section } from '../ui/Screen'
@@ -38,9 +39,7 @@ export function SettingsCard({
         noValidate
       >
         {children}
-        {form.notice?.kind === 'error' && (
-          <InlineAlert tone="danger">{form.notice.text}</InlineAlert>
-        )}
+        <SettingsFormProblem form={form} />
         {form.singleSave ? (
           // Кнопка одна на экран — в полосе внизу. У карточки остаётся пометка, что в ней правки
           form.unsaved && (
@@ -64,6 +63,16 @@ export function SettingsCard({
         )}
       </form>
     </Section>
+  )
+}
+
+/** Почему форма настроек не сохранилась: ошибка или конфликт с правкой из другого места */
+export function SettingsFormProblem({ form }: { form: SettingsForm }) {
+  return (
+    <>
+      {form.notice?.kind === 'error' && <InlineAlert tone="danger">{form.notice.text}</InlineAlert>}
+      <SettingsConflict {...form.conflict} />
+    </>
   )
 }
 

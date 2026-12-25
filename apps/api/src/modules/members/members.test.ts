@@ -11,6 +11,7 @@ import {
 import { memoryMailer } from '../../mail/memory-mailer'
 import { siteWithForm, submitLead } from '../../notifications/testing/scenario'
 import { createTestApi, TEST_PASSWORD, testOrigins } from '../../testing'
+import { revokeLearnPairings } from '../learn/audio-pairing'
 import { LastOwnerError, MemberRefusal, membersRepo } from './repo'
 
 // Участники сайта настоящими запросами: список, смена роли, отключение (сессии гаснут, вход
@@ -281,7 +282,7 @@ describe('последний владелец', () => {
         headers: second.headers,
       })
       expect(self.status).toBe(409)
-      const repo = membersRepo(solo.db)
+      const repo = membersRepo(solo.db, revokeLearnPairings)
       await expect(repo.setRole(solo.demoSiteId, second.user.id, 'client')).rejects.toThrow(
         LastOwnerError,
       )
@@ -453,7 +454,7 @@ describe('проверки под блокировкой', () => {
   it('роль отключённому не поставить и в обход маршрута: он остаётся без роли и без доступа', async () => {
     const editor = await api.loginAs('editor')
     expect((await disable(owner.headers, editor.user.id)).status).toBe(200)
-    const repo = membersRepo(api.db)
+    const repo = membersRepo(api.db, revokeLearnPairings)
     // Так выглядел бы запрос, прочитавший цель до отключения: запись видит отключение и отказывает
     await expect(repo.setRole(demoSiteId, editor.user.id, 'owner')).rejects.toThrow(MemberRefusal)
     const [row] = await api.db
@@ -466,7 +467,7 @@ describe('проверки под блокировкой', () => {
 
   it('проверка маршрута видит роль цели из транзакции, а не из прежнего чтения', async () => {
     const admin = await api.loginAs('client')
-    const repo = membersRepo(api.db)
+    const repo = membersRepo(api.db, revokeLearnPairings)
     const seen: (string | null)[] = []
     await repo.setRole(demoSiteId, admin.user.id, 'editor', (target) => {
       seen.push(target.role)

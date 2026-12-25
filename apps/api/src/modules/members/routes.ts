@@ -15,6 +15,7 @@ import {
   type MemberRow,
   membersRepo,
 } from './repo'
+import type { RevokeAlso } from './tails'
 
 const SiteParams = z.object({ siteId: Uuid() })
 const MemberParams = SiteParams.extend({ userId: Uuid() })
@@ -75,8 +76,16 @@ const canManage = (actor: SiteRole, target: Pick<LockedMember, 'role' | 'disable
  * себя, администратор сайта — только редакторов. Свою роль не меняет никто: владелец отдаёт её
  * передачей владения, иначе можно было бы по ошибке остаться без доступа
  */
-export function membersRoutes({ db, notify }: { db: Db; notify: () => NotifyDeps }) {
-  const repo = membersRepo(db)
+export function membersRoutes({
+  db,
+  notify,
+  revokeAlso,
+}: {
+  db: Db
+  notify: () => NotifyDeps
+  revokeAlso: RevokeAlso
+}) {
+  const repo = membersRepo(db, revokeAlso)
   const manage = requireSite(db, 'members.invite')
 
   /** Вошедший — человек (токен сюда не пускает members.invite: у токена роль «редактор») */

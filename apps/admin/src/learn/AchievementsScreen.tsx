@@ -10,6 +10,8 @@ import {
 import { useMutation, useQuery, useQueryClient, useSuspenseQuery } from '@tanstack/react-query'
 import { useRef, useState } from 'react'
 import { stableJson } from '../editor/draft-state'
+import { SettingsConflict } from '../editor/SettingsConflict'
+import { isDraftChanged } from '../editor/use-draft-save'
 import { ApiRequestError } from '../errors'
 import { MediaPickField } from '../media/MediaPickField'
 import { queryKeys, siteQuery } from '../queries'
@@ -33,7 +35,10 @@ export function AchievementsScreen() {
   const siteId = useSiteId()
   const queryClient = useQueryClient()
   const query = learnSettingsQuery(siteId)
-  const { data: saved } = useSuspenseQuery(query)
+  const { data: current } = useSuspenseQuery(query)
+  // Настройки на момент первой правки: перечитанные в фоне выдали бы чужую правку за увиденную
+  const [base, setBase] = useState<LearnCabinetSettings>()
+  const saved = base ?? current
   const { data: site } = useQuery(siteQuery(siteId))
   const { data: courses } = useQuery(coursesQuery(siteId))
   const featuredCourse = courses?.find(({ published }) => published)?.published ?? undefined
@@ -82,16 +87,31 @@ export function AchievementsScreen() {
     tutorChanged ||
     importChanged
   useLearnUnsaved(changed)
+  /** Правка поля: ошибка прошлого сохранения уже не про неё */
+  function edit() {
+    setBase((seen) => seen ?? current)
+    save.reset()
+  }
+  function dropEdits() {
+    setBase(undefined)
+    setDraft(undefined)
+    setHomeDraft(undefined)
+    setLogoDraft(undefined)
+    setTutorDraft(undefined)
+    setImportDraft(undefined)
+  }
   const save = useMutation({
-    mutationFn: (input: LearnCabinetSettingsUpdate) => saveLearnSettings(siteId, input),
-    onSuccess: async (settings, update) => {
+    mutationFn: ({
+      update,
+      from,
+    }: {
+      update: LearnCabinetSettingsUpdate
+      from: LearnCabinetSettings
+    }) => saveLearnSettings(siteId, update, from),
+    onSuccess: async (settings, { update }) => {
       await queryClient.cancelQueries({ queryKey: query.queryKey })
       queryClient.setQueryData(query.queryKey, settings)
-      setDraft(undefined)
-      setHomeDraft(undefined)
-      setLogoDraft(undefined)
-      setTutorDraft(undefined)
-      setImportDraft(undefined)
+      dropEdits()
       if (update.achievements || update.logo !== undefined)
         await queryClient.invalidateQueries({ queryKey: queryKeys.media(siteId) })
     },
@@ -112,6 +132,21 @@ export function AchievementsScreen() {
     issueAt(save.error, `tutor.${field}`) ??
     parsedTutor.error?.issues.find(({ path }) => path[0] === field)?.message
 
+  /** Отправить изменённые разделы. from — настройки, от которых идут правки */
+  const submit = (from = saved) =>
+    save.mutate({
+      from,
+      update: {
+        ...(iconsChanged && { achievementIcons: icons }),
+        ...(achievementsChanged && { achievements: parsedAchievements.data }),
+        ...(homeChanged && { home: parsedHome.data }),
+        ...(logoChanged && { logo: logo ?? null }),
+        ...(tutorChanged && { tutor: parsedTutor.data }),
+        // null снимает настройку: кабинет снова принимает только свою резервную копию
+        ...(importChanged && { progressImport }),
+      },
+    })
+
   return (
     <Screen layout="column">
       <PageHeader title="Настройки кабинета" />
@@ -123,15 +158,7 @@ export function AchievementsScreen() {
             // Enter из поля: на время записи поля выключаются, и фокус с поля упал бы на body.
             // Переводим его на «Сохранить» — она занята, но остаётся в фокусе и объявит итог
             if (event.currentTarget.contains(document.activeElement)) saveButton.current?.focus()
-            save.mutate({
-              ...(iconsChanged && { achievementIcons: icons }),
-              ...(achievementsChanged && { achievements: parsedAchievements.data }),
-              ...(homeChanged && { home: parsedHome.data }),
-              ...(logoChanged && { logo: logo ?? null }),
-              ...(tutorChanged && { tutor: parsedTutor.data }),
-              // null снимает настройку: кабинет снова принимает только свою резервную копию
-              ...(importChanged && { progressImport }),
-            })
+            submit()
           }
         }}
       >
@@ -149,7 +176,7 @@ export function AchievementsScreen() {
             errorAt={homeError}
             onChange={(value) => {
               setHomeDraft(value)
-              save.reset()
+              edit()
             }}
           />
         </Section>
@@ -169,7 +196,7 @@ export function AchievementsScreen() {
               error={issueAt(save.error, 'logo.light')}
               onChange={(light) => {
                 setLogoDraft(light ? { ...logo, light } : null)
-                save.reset()
+                edit()
               }}
             />
             <MediaPickField
@@ -184,7 +211,7 @@ export function AchievementsScreen() {
               onChange={(dark) => {
                 if (!logo) return
                 setLogoDraft({ light: logo.light, ...(dark && { dark }) })
-                save.reset()
+                edit()
               }}
             />
           </div>
@@ -199,7 +226,7 @@ export function AchievementsScreen() {
               error={tutorError('name')}
               onChange={(event) => {
                 setTutorDraft({ ...tutor, name: event.target.value })
-                save.reset()
+                edit()
               }}
             />
             <TextInput
@@ -210,7 +237,7 @@ export function AchievementsScreen() {
               error={tutorError('note')}
               onChange={(event) => {
                 setTutorDraft({ ...tutor, note: event.target.value })
-                save.reset()
+                edit()
               }}
             />
           </div>
@@ -230,7 +257,7 @@ export function AchievementsScreen() {
             errorAt={(path) => issueAt(save.error, path)}
             onChange={(value) => {
               setImportDraft(value)
-              save.reset()
+              edit()
             }}
           />
         </Section>
@@ -245,7 +272,7 @@ export function AchievementsScreen() {
           pending={save.isPending}
           onChange={(achievements, achievementIcons) => {
             setDraft({ achievements, achievementIcons })
-            save.reset()
+            edit()
           }}
         />
         <Card className={styles.actions} padding="compact">
@@ -268,7 +295,23 @@ export function AchievementsScreen() {
               Заполните название, описание и условие в открытых настройках достижения.
             </p>
           )}
-          <LearnWriteError error={save.error} />
+          {isDraftChanged(save.error) ? (
+            <SettingsConflict
+              error={save.error}
+              busy={save.isPending}
+              load={() => queryClient.fetchQuery({ ...query, staleTime: 0 })}
+              onFresh={() => {
+                dropEdits()
+                save.reset()
+              }}
+              onOverwrite={(fresh) => {
+                setBase(fresh)
+                submit(fresh)
+              }}
+            />
+          ) : (
+            <LearnWriteError error={save.error} />
+          )}
         </Card>
       </form>
     </Screen>

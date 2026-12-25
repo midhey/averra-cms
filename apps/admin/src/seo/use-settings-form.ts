@@ -1,9 +1,15 @@
-import { type SiteSettings, SiteSettingsPatch, type SiteSettingsPatchInput } from '@averra/schema'
+import {
+  type SiteSettings,
+  SiteSettingsPatch,
+  type SiteSettingsPatchInput,
+  settingsVersion,
+} from '@averra/schema'
 import { useMutation, useQueryClient, useSuspenseQuery } from '@tanstack/react-query'
 import type { InferResponseType } from 'hono/client'
-import { type FormEvent, type KeyboardEvent, useRef, useState } from 'react'
+import { type FormEvent, type KeyboardEvent, useEffect, useRef, useState } from 'react'
 import { api } from '../api'
 import { stableJson } from '../editor/draft-state'
+import { isDraftChanged } from '../editor/use-draft-save'
 import { ApiRequestError, apiRequestError, messageOf } from '../errors'
 import { type FieldErrors, issueFieldErrors, zodFieldErrors } from '../forms/field-errors'
 import { useFormErrors } from '../forms/use-form-errors'
@@ -46,7 +52,8 @@ type SettingsFormOptions = {
 
 /**
  * Форма одной карточки раздела «SEO»: проверка той же схемой, что у API (SiteSettingsPatch),
- * сохранение только своих полей (PATCH), ошибки у полей и итог. Сохранение пересобирает сайт —
+ * сохранение только своих полей (PATCH), ошибки у полей и итог. Свои поля с открытия карточки
+ * поменяли в другом месте — конфликт с выбором (SettingsConflict), а не запись поверх. Сохранение пересобирает сайт —
  * экран сборки и обзор узнают о новой сборке, панель — о новом названии
  */
 export function useSettingsForm({ siteId, patch, done, onSaved }: SettingsFormOptions) {
@@ -55,22 +62,31 @@ export function useSettingsForm({ siteId, patch, done, onSaved }: SettingsFormOp
   const [notice, setNotice] = useState<Notice>()
   const parsed = SiteSettingsPatch.safeParse(patch)
   const form = useFormErrors(zodFieldErrors(parsed.error))
-  // Сохранённое — из того же запроса, что у экрана: после сохранения его заменяет ответ API
-  const { data: view } = useSuspenseQuery(siteSettingsQuery(siteId))
-  const unsaved = hasUnsavedChanges(patch, view.settings)
+  const query = siteSettingsQuery(siteId)
+  const { data: view } = useSuspenseQuery(query)
+  // Настройки, от которых идёт правка: их версия уходит с сохранением
+  const [base, setBase] = useState(view.settings)
+  const unsaved = hasUnsavedChanges(patch, base)
   // Что отправили и что в карточке сейчас: правки, набранные за время запроса, ответ не затирает
   const sent = useRef('')
   const latest = useRef(patch)
   latest.current = patch
 
   const save = useMutation({
-    mutationFn: async (body: SiteSettingsPatch) => {
-      const res = await api.sites[':siteId'].settings.$patch({ param: { siteId }, json: body })
+    mutationFn: async ({ body, from }: { body: SiteSettingsPatch; from: SiteSettings }) => {
+      const res = await api.sites[':siteId'].settings.$patch({
+        param: { siteId },
+        query: { version: settingsVersion(from, Object.keys(body)) },
+        json: body,
+      })
       if (res.status !== 200) throw await apiRequestError(res)
       return res.json()
     },
     onSuccess: async (view) => {
-      queryClient.setQueryData(queryKeys.siteSettings(siteId), view)
+      // Чтение, начатое до сохранения, вернуло бы в кеш прежние настройки
+      await queryClient.cancelQueries({ queryKey: query.queryKey })
+      queryClient.setQueryData(query.queryKey, view)
+      setBase(view.settings)
       form.reset()
       if (stableJson(latest.current) === sent.current) onSaved(view.settings)
       setNotice({ kind: 'done', text: done })
@@ -87,16 +103,24 @@ export function useSettingsForm({ siteId, patch, done, onSaved }: SettingsFormOp
         setNotice({ kind: 'error', text: error.message })
         // Ошибки отрисуются со следующим кадром — фокус после них
         requestAnimationFrame(() => focusFirstError(formRef.current, errors))
-      } else {
+      } else if (!isDraftChanged(error)) {
         setNotice({ kind: 'error', text: `Не удалось сохранить: ${messageOf(error)}` })
       }
     },
   })
 
-  /** Отправить правки карточки, запомнив, какими они ушли */
-  function send(body: SiteSettingsPatch) {
+  // Нетронутая карточка показывает свежие настройки: они перечитываются в фоне, а открыться экран
+  // мог с прежними из кеша. С правками — остаётся как есть
+  useEffect(() => {
+    if (unsaved || save.isPending || base === view.settings) return
+    setBase(view.settings)
+    if (hasUnsavedChanges(latest.current, view.settings)) onSaved(view.settings)
+  }, [unsaved, save.isPending, base, view.settings, onSaved])
+
+  /** Отправить правки карточки, запомнив, какими они ушли. from — настройки, от которых они идут */
+  function send(body: SiteSettingsPatch, from = base) {
     sent.current = stableJson(patch)
-    return save.mutateAsync(body)
+    return save.mutateAsync({ body, from })
   }
 
   /** Показать ошибки полей. false — сохранять нечего из-за ошибки */
@@ -164,6 +188,30 @@ export function useSettingsForm({ siteId, patch, done, onSaved }: SettingsFormOp
     submit,
     onKeyDown,
     notice,
+    /** Поля карточки поменяли в другом месте: выходы из конфликта для SettingsConflict */
+    conflict: {
+      error: unsaved ? save.error : undefined,
+      busy: save.isPending,
+      load: () => queryClient.fetchQuery({ ...query, staleTime: 0 }),
+      onFresh: ({ settings }: SettingsView) => {
+        setBase(settings)
+        onSaved(settings)
+        form.reset()
+        save.reset()
+        setNotice({ kind: 'done', text: 'Загружены свежие настройки' })
+      },
+      onOverwrite: ({ settings }: SettingsView) => {
+        setBase(settings)
+        if (!validate()) {
+          focusError()
+          return
+        }
+        if (parsed.success)
+          send(parsed.data, settings).catch(() => {
+            // Причину показал onError
+          })
+      },
+    },
     pending: save.isPending,
     /** Есть правки, которых нет на сервере */
     unsaved,

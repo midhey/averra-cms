@@ -67,7 +67,7 @@ export function learnAuthoringRoutes(
     if (!siteId || !slug) return
     try {
       if (!(await courseOnPublishedPage(db, siteId, slug))) return
-      if (site.requestSoon) site.requestSoon(siteId)
+      if (site.requestSoon) await site.requestSoon(siteId)
       else await site.request(siteId)
     } catch (error) {
       log(
@@ -214,7 +214,8 @@ export function learnAuthoringRoutes(
         },
       )
       // Тело { seen } — что видел человек (LearnPublishSeen): изменившееся после — 409 со списком.
-      // Без тела публикуется всё, что в черновиках, как раньше
+      // Без тела публикуется всё, что в черновиках, как раньше. Юнит уходит из купленного модуля —
+      // 409 paid_access, пока в теле нет paid: 'confirm'
       .post(
         '/:slug/publish',
         course,
@@ -224,10 +225,10 @@ export function learnAuthoringRoutes(
         validate('json', LearnPublishDraft),
         async (c) => {
           const { siteId, slug } = c.req.valid('param')
-          const { seen } = c.req.valid('json')
+          const { seen, paid } = c.req.valid('json')
           return reply(
             c,
-            await learn.publish(siteId, slug, { type: 'course', seen }, publisher(c)),
+            await learn.publish(siteId, slug, { type: 'course', seen, paid }, publisher(c)),
             200,
           )
         },
@@ -241,10 +242,10 @@ export function learnAuthoringRoutes(
         validate('json', LearnPublishDraft),
         async (c) => {
           const { siteId, slug, id } = c.req.valid('param')
-          const { seen } = c.req.valid('json')
+          const { seen, paid } = c.req.valid('json')
           return reply(
             c,
-            await learn.publish(siteId, slug, { type: 'unit', id, seen }, publisher(c)),
+            await learn.publish(siteId, slug, { type: 'unit', id, seen, paid }, publisher(c)),
             200,
           )
         },
@@ -257,10 +258,10 @@ export function learnAuthoringRoutes(
         validate('json', LearnPublishUnits),
         async (c) => {
           const { siteId, slug } = c.req.valid('param')
-          const { ids, seen } = c.req.valid('json')
+          const { ids, seen, paid } = c.req.valid('json')
           return reply(
             c,
-            await learn.publish(siteId, slug, { type: 'units', ids, seen }, publisher(c)),
+            await learn.publish(siteId, slug, { type: 'units', ids, seen, paid }, publisher(c)),
             200,
           )
         },

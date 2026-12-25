@@ -15,7 +15,7 @@ import { compileCustomCss } from './css'
 import { checkTemplateHtml, maskLiquid, RAW_HTML_FILTERS, sanitizeHtml } from './html'
 import { liquid, liquidLint, renderTemplate } from './liquid'
 import { BEHAVIOR_ATTRIBUTES, CUSTOM_BLOCK_ROOT_ATTRIBUTE, isReservedDataAttribute } from './marker'
-import { customBlockProblems, customBlocksCss, renderCustomBlockHtml } from './render'
+import { customBlockProblems, customBlockSheets, renderCustomBlockHtml } from './render'
 
 const mediaId = '3f1c2a4e-5b6d-4e7f-8a9b-0c1d2e3f4a5b'
 const media: MediaMap = {
@@ -1616,7 +1616,7 @@ describe('CSS блока', () => {
   })
 
   it('«</style» и «<!--» в CSS не закрывают <style> страницы', () => {
-    const css = customBlocksCss(
+    const [css = ''] = customBlockSheets(
       ['tariffs'],
       {
         tariffs: define({
@@ -1627,6 +1627,54 @@ describe('CSS блока', () => {
     )
     expect(css).not.toMatch(/<\/style/i)
     expect(css).not.toContain('<!--')
+  })
+
+  it('каждому блоку — свой лист стилей: в порядке ключей, без пустых и неизвестных', () => {
+    const definitions = {
+      first: define({ key: 'first', css: '.a { gap: 1px }' }),
+      empty: define({ key: 'empty', css: '' }),
+      second: define({ key: 'second', css: '.a { gap: 2px }' }),
+    }
+    const sheets = customBlockSheets(['second', 'empty', 'unknown', 'first'], definitions, media)
+    expect(sheets).toEqual([
+      '[data-custom-block="second"] .a { gap: 2px }',
+      '[data-custom-block="first"] .a { gap: 1px }',
+    ])
+  })
+
+  it.each([
+    ['@media (max-width: 600px { .a { gap: 0 } }', /@media без \{ … \}.*скобк/],
+    ['@supports (display: grid { .a { gap: 0 } }', /@supports без \{ … \}/],
+    ['@media [x { .a { gap: 0 } }', /@media без \{ … \}/],
+    ['@container card (width > 1px; { .a { gap: 0 } }', /@container без \{ … \}/],
+    ['@media (min-width: 1px);', /@media без \{ … \}/],
+    ['@media (min-width: 1px)) { .a { gap: 0 } }', /@media.*лишняя «\)»/],
+    ['@media (min-width: 1px] { .a { gap: 0 } }', /@media/],
+    ['@media (min\\-width: 1px) { .a { gap: 0 } }', /обратная косая черта/i],
+    ['@keyframes ( { from { opacity: 0 } }', /@keyframes/],
+    ['@keyframes pop;', /@keyframes без \{ … \}/],
+    ['@keyframes a b { from { opacity: 0 } }', /Имя @keyframes/],
+  ])('@-правило с незакрытым или лишним в условии — ошибка со строкой: %s', (css, message) => {
+    const { css: built, problems } = compile(`.ok { gap: 1px }\n${css}`)
+    const failed = problems.filter((problem) => problem.level === 'error')
+    expect(failed.length).toBeGreaterThan(0)
+    expect(failed[0]?.line).toBe(2)
+    expect(failed[0]?.message).toMatch(message)
+    // Правило убрано целиком, остальной CSS блока на месте
+    expect(built.trim()).toBe(`${scope} .ok { gap: 1px }`)
+  })
+
+  it.each([
+    '@media screen and (width >= 40rem) and (hover: hover)',
+    '@media (min-width: 40rem) /* ( */',
+    '@supports selector(:has(a)) and (display: grid)',
+    '@container card (width > calc(10rem + 1px))',
+    '@container style(--tone: "a)")',
+    '@media (min-width: 1px) and (\n  max-width: 90rem\n)',
+  ])('обычное условие проходит: %s', (rule) => {
+    const { css, problems } = compile(`${rule} { .a { gap: 0 } }`)
+    expect(problems).toEqual([])
+    expect(css).toContain(`${scope} .a`)
   })
 
   it('каждый селектор — внутри блока, :scope — сам блок', () => {
@@ -1646,6 +1694,15 @@ describe('CSS блока', () => {
     expect(css).toContain(`@media (min-width: 40rem) { ${scope} .a { gap: 0 } }`)
     expect(css).toContain('@keyframes tariffs--pop { from { opacity: 0 } }')
     expect(css).toContain('animation: tariffs--pop 1s')
+  })
+
+  it.each(['--fade', '-fade', '_fade', 'появление'])('имя keyframes %s — допустимое', (name) => {
+    const { css, problems } = compile(
+      `@keyframes ${name} { from { opacity: 0 } }\n.a { animation: ${name} 1s }`,
+    )
+    expect(problems).toEqual([])
+    expect(css).toContain(`@keyframes tariffs--${name} { from { opacity: 0 } }`)
+    expect(css).toContain(`animation: tariffs--${name} 1s`)
   })
 
   it('@import, @font-face, html, body, вложенные правила — ошибки со строкой и вне сборки', () => {
@@ -1727,7 +1784,7 @@ describe('CSS блока', () => {
     document.body.innerHTML = renderToStaticMarkup(
       <Page content={content} customBlocks={{ tariffs: definition }} />,
     )
-    const built = customBlocksCss(['tariffs'], { tariffs: definition }, media)
+    const [built = ''] = customBlockSheets(['tariffs'], { tariffs: definition }, media)
     const rules = compile(definition.css).css.match(/^[^{]+(?=\{)/gm) ?? []
     expect(built).toContain(rules[0]?.trim() ?? '—')
     const [top, wrapper, deep] = rules.map((selector) => selector.trim())
@@ -1898,7 +1955,7 @@ describe('свой блок на странице', () => {
     expect(html).toMatch(
       /<section id="tariffs-1" class="[^"]*" data-tone="plain" data-density="normal" data-custom-block="tariffs"><div class="[^"]*"><div data-custom-block-root=""><h2 class="t">Тарифы<\/h2><\/div><\/div><\/section>/,
     )
-    expect(customBlocksCss(['tariffs'], { tariffs: definition }, media)).toContain(
+    expect(customBlockSheets(['tariffs'], { tariffs: definition }, media)[0]).toContain(
       '[data-custom-block="tariffs"] .t',
     )
   })

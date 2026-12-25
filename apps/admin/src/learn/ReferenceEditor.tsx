@@ -1,4 +1,5 @@
 import { LearnCreateReferenceArticle, LearnReferenceContent } from '@averra/schema'
+import { useQueryClient } from '@tanstack/react-query'
 import { type ReactNode, useRef, useState } from 'react'
 import { ConflictActions } from '../editor/ConflictActions'
 import { stableJson } from '../editor/draft-state'
@@ -14,9 +15,11 @@ import { StatusPill } from '../ui/StatusPill'
 import { LearnStatus, LearnWriteError, learnConflictNote, useLearnUnsaved } from './authoring-ui'
 import lessonStyles from './LessonEditor.module.scss'
 import {
+  keepReferenceDraft,
   learnWrite,
   type ReferenceArticleRow,
   referenceApi,
+  referenceArticleQuery,
   useLearnRefresh,
   useLearnWrite,
 } from './learn-api'
@@ -64,10 +67,11 @@ export function ReferenceEditor({
   // Версия черновика, от которого пошли правки. Черновик в кеше могут обновить (фокус окна), а
   // правки — нет: сохранение сверяет ту версию, которую видел человек, и чужое не затрёт (409)
   const [editVersion, setEditVersion] = useState<string>()
-  // Пока идёт запись, правки не принимаются: поля не выключаем (поле с фокусом выключилось бы, и
-  // фокус упал бы на body), а гасим изменение здесь — иначе ответ сохранения стёр бы набранное
+  // Пока идёт запись или загрузка свежей версии, правки не принимаются: поля не выключаем (поле с
+  // фокусом выключилось бы, и фокус упал бы на body), а гасим изменение здесь — иначе ответ стёр бы
+  // набранное
   const edit = (next: ReferenceDraft) => {
-    if (write.isPending) return
+    if (busy) return
     if (edits === undefined) setEditVersion(version)
     setEdits(next)
     setFreshNotice(undefined)
@@ -75,9 +79,11 @@ export function ReferenceEditor({
   const [showErrors, setShowErrors] = useState(false)
   const write = useLearnWrite(siteId)
   const refresh = useLearnRefresh(siteId)
+  const queryClient = useQueryClient()
   const retry = useLostSaveRetry()
   // «Загрузить свежую версию» после 409: идёт загрузка и чем она кончилась
   const [loadingFresh, setLoadingFresh] = useState(false)
+  const busy = write.isPending || loadingFresh
   const [freshNotice, setFreshNotice] = useState<{ error: boolean; text: string }>()
   const titleInput = useRef<HTMLInputElement>(null)
   const conflict = isDraftChanged(write.error)
@@ -101,7 +107,7 @@ export function ReferenceEditor({
   useLearnUnsaved(dirty)
 
   function save() {
-    if (write.isPending || !dirty) return
+    if (busy || !dirty) return
     if (!parsed.success) {
       setShowErrors(true)
       return
@@ -121,7 +127,10 @@ export function ReferenceEditor({
                   json: { content: sent },
                 }),
               ),
-            ).then(() => undefined)
+            ).then(() => {
+              keepReferenceDraft(queryClient, { ...param, key: articleKey }, sent)
+              return undefined
+            })
           : referenceApi.$post({ param, json: parsed.data }),
       {
         onSuccess: () => {
@@ -136,7 +145,7 @@ export function ReferenceEditor({
   }
 
   function setPublished(published: boolean) {
-    if (!articleKey || write.isPending) return
+    if (!articleKey || busy) return
     const endpoint = referenceApi[':key']
     const param = { siteId, slug, key: articleKey }
     setPressed(published ? 'publish' : 'unpublish')
@@ -155,23 +164,30 @@ export function ReferenceEditor({
       },
     )
   }
-  const publishBlocked = write.isPending || dirty || Boolean(row?.published && !row.changed)
+  const publishBlocked = busy || dirty || Boolean(row?.published && !row.changed)
 
   /**
    * Статью сохранили в другом месте: свежий черновик с сервера вместо правок экрана. Кнопка живёт,
    * пока идёт загрузка; потом плашка конфликта уходит, и фокус — на название статьи
    */
   async function loadFresh() {
-    if (loadingFresh) return
+    if (loadingFresh || !articleKey) return
     setLoadingFresh(true)
+    setFreshNotice(undefined)
     try {
-      await refresh()
+      // refresh об ошибке молчит, а fetchQuery бросает её: не загрузилось — правки остаются
+      await queryClient.fetchQuery({
+        ...referenceArticleQuery(siteId, slug, articleKey),
+        staleTime: 0,
+      })
       setEdits(undefined)
       setEditVersion(undefined)
       setShowErrors(false)
       write.reset()
       setFreshNotice({ error: false, text: 'Загружена свежая версия черновика.' })
       focusAfterRemoval([titleInput.current])
+      // Остальные данные — в фоне: фокус уже в поле, и правки снова принимаются
+      void refresh()
     } catch (error) {
       setFreshNotice({ error: true, text: `Не удалось загрузить: ${messageOf(error)}` })
     } finally {
@@ -202,12 +218,12 @@ export function ReferenceEditor({
           value={content.title}
           maxChars={LearnReferenceContent.shape.title.maxLength ?? undefined}
           error={errors.title}
-          aria-busy={write.isPending || undefined}
+          aria-busy={busy || undefined}
           onChange={(event) => edit({ ...content, title: event.target.value })}
         />
         <LearnStatus published={row?.published ?? false} changed={row?.changed ?? false} />
       </header>
-      <fieldset className={styles.content} aria-busy={write.isPending || undefined}>
+      <fieldset className={styles.content} aria-busy={busy || undefined}>
         <legend className="visually-hidden">Содержание статьи</legend>
         <ReferenceArticleFields value={content} errors={errors} onChange={edit} />
       </fieldset>
@@ -230,7 +246,7 @@ export function ReferenceEditor({
               variant="primary"
               block
               loading={pressed === 'save'}
-              aria-disabled={write.isPending || !dirty || undefined}
+              aria-disabled={busy || !dirty || undefined}
             >
               Сохранить черновик
             </Button>
@@ -276,7 +292,7 @@ export function ReferenceEditor({
         </div>
         {/* На время запроса — aria-busy, а не disabled: fieldset выключил бы и поле с фокусом,
             и нажатую «Снять с публикации», и фокус упал бы на body. Правки гасит edit */}
-        <fieldset className={styles.metadata} aria-busy={write.isPending || undefined}>
+        <fieldset className={styles.metadata} aria-busy={busy || undefined}>
           <legend className="visually-hidden">Настройки статьи</legend>
           {row && (row.publicUrl || (canPublish && row.published)) && (
             <div className={styles.publicActions}>
@@ -285,7 +301,7 @@ export function ReferenceEditor({
                   variant="quiet"
                   size="small"
                   loading={pressed === 'unpublish'}
-                  aria-disabled={write.isPending || undefined}
+                  aria-disabled={busy || undefined}
                   onClick={() => setPublished(false)}
                 >
                   Снять с публикации

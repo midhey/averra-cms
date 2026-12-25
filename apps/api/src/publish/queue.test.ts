@@ -182,6 +182,26 @@ describe('очередь сборок сайтов', () => {
     expect(await journal(api, siteId)).toHaveLength(BUILDS_KEPT)
   })
 
+  it('сколько бы сборок ни упало, удачная — та, что на сайте, — остаётся в журнале', async () => {
+    const { api, siteId } = await setup()
+    const repo = buildsRepo(api.db)
+    const at = (minute: number) => new Date(Date.UTC(2026, 9, 14, 12, minute))
+    const add = async (minute: number, release?: string) => {
+      await repo.request(siteId, at(minute))
+      const id = await repo.start(siteId, at(minute))
+      if (!id) throw new Error('Сборка не началась')
+      if (release) await repo.succeed(id, { release }, at(minute))
+      else await repo.fail(id, 'сломано', undefined, at(minute))
+    }
+    await add(0, 'прошлая')
+    await add(1, 'на-сайте')
+    for (let i = 0; i <= BUILDS_KEPT; i++) await add(i + 2)
+    await repo.prune(siteId)
+    expect((await repo.lastSucceeded(siteId))?.release).toBe('на-сайте')
+    // Двадцать последних и одна удачная сверх них
+    expect(await journal(api, siteId)).toHaveLength(BUILDS_KEPT + 1)
+  })
+
   it('после перезапуска API шедшая сборка помечается прерванной, и сайт собирается заново', async () => {
     const { api, siteId, secondSiteId } = await setup()
     // Прежний API: сборка сайта 1 шла, сайт 2 ждал — и API остановили
@@ -299,8 +319,8 @@ describe('очередь сборок сайтов', () => {
     const { api, siteId } = await setup()
     const control = controlledBuild()
     const queue = queueOf({ db: api.db, build: control.build, log: () => {}, soonMs: 50 })
-    queue.requestSoon(siteId)
-    queue.requestSoon(siteId)
+    await queue.requestSoon(siteId)
+    await queue.requestSoon(siteId)
     // До задержки сборки нет и в журнале её ещё нет
     expect(control.started).toEqual([])
     expect(await journal(api, siteId)).toEqual([])
@@ -320,8 +340,18 @@ describe('очередь сборок сайтов', () => {
       log: () => {},
       soonMs: 60_000,
     })
-    queue.requestSoon(siteId)
+    await queue.requestSoon(siteId)
     await queue.stop()
+    expect(control.started).toEqual([])
+    expect((await journal(api, siteId)).map((row) => row.status)).toEqual(['queued'])
+  })
+
+  it('урок опубликован, когда очередь уже остановлена, — сборка тоже ждёт в журнале', async () => {
+    const { api, siteId } = await setup()
+    const control = controlledBuild()
+    const queue = queueOf({ db: api.db, build: control.build, log: () => {}, soonMs: 60_000 })
+    await queue.stop()
+    await queue.requestSoon(siteId)
     expect(control.started).toEqual([])
     expect((await journal(api, siteId)).map((row) => row.status)).toEqual(['queued'])
   })

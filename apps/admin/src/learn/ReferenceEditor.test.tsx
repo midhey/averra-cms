@@ -1,9 +1,15 @@
 // @vitest-environment happy-dom
+import { draftVersion } from '@averra/schema'
 import { useQuery } from '@tanstack/react-query'
 import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
 import { renderWithRouter } from '../test/render-with-router'
-import { learnKey, type ReferenceArticleRow, referenceArticleQuery } from './learn-api'
+import {
+  learnKey,
+  type ReferenceArticleRow,
+  referenceArticleQuery,
+  referenceQuery,
+} from './learn-api'
 import { ReferenceEditor } from './ReferenceEditor'
 
 const siteId = '275e2d57-beea-401f-ba32-10192c3fd5bc'
@@ -164,6 +170,44 @@ it('после 409 «Загрузить свежую версию» заменя
   expect(screen.getByText('Загружена свежая версия черновика.')).toBeTruthy()
 })
 
+it('правки статьи остаются на экране, если свежую версию загрузить не удалось', async () => {
+  let failing = false
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (_input: string | URL, init?: RequestInit) => {
+      if (init?.method === 'PUT')
+        return Response.json(
+          { error: { code: 'draft_changed', message: 'Черновик статьи изменили', issues: [] } },
+          { status: 409 },
+        )
+      if (failing)
+        return Response.json(
+          { error: { code: 'error', message: 'Сервер недоступен', issues: [] } },
+          { status: 502 },
+        )
+      return Response.json({
+        key: 'to-be',
+        published: null,
+        draft: article('Диафрагма'),
+        version: 'v1',
+      })
+    }),
+  )
+  await renderWithRouter(<ArticleHarness />)
+  const title = (await screen.findByRole('textbox', {
+    name: 'Название статьи',
+  })) as HTMLInputElement
+  fireEvent.change(title, { target: { value: 'Моя правка' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Сохранить черновик' }))
+  const fresh = await screen.findByRole('button', { name: 'Загрузить свежую версию' })
+  failing = true
+  fireEvent.click(fresh)
+  expect(await screen.findByText('Не удалось загрузить: Сервер недоступен')).toBeTruthy()
+  expect(title.value).toBe('Моя правка')
+  // Конфликт не разрешён: кнопка остаётся, загрузку можно повторить
+  expect(screen.getByRole('button', { name: 'Загрузить свежую версию' })).toBeTruthy()
+})
+
 it('во время сохранения поле названия не выключается и не теряет фокус, правки не принимаются', async () => {
   let release: () => void = () => {}
   vi.stubGlobal(
@@ -202,4 +246,115 @@ it('во время сохранения поле названия не выкл
 
   release()
   await waitFor(() => expect(title.hasAttribute('aria-busy')).toBe(false))
+})
+
+it('пока загружается свежая версия, правки статьи не принимаются, а после неё — сразу', async () => {
+  let server = { draft: article('Диафрагма'), version: 'v1' }
+  let slow: Promise<void> | undefined
+  const versions: (string | null)[] = []
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (input: string | URL, init?: RequestInit) => {
+      if (init?.method === 'PUT') {
+        versions.push(new URL(input, window.location.origin).searchParams.get('version'))
+        return Response.json(
+          { error: { code: 'draft_changed', message: 'Черновик статьи изменили', issues: [] } },
+          { status: 409 },
+        )
+      }
+      await slow
+      return Response.json({ key: 'to-be', published: null, ...server })
+    }),
+  )
+  await renderWithRouter(<ArticleHarness />)
+  const title = await screen.findByRole<HTMLInputElement>('textbox', { name: 'Название статьи' })
+  fireEvent.change(title, { target: { value: 'Моя правка' } })
+  const save = screen.getByRole('button', { name: 'Сохранить черновик' })
+  fireEvent.click(save)
+  const fresh = await screen.findByRole('button', { name: 'Загрузить свежую версию' })
+  server = { draft: article('Правка агента'), version: 'v2' }
+  const loading = Promise.withResolvers<void>()
+  slow = loading.promise
+  fireEvent.click(fresh)
+  await waitFor(() => expect(title.getAttribute('aria-busy')).toBe('true'))
+  fireEvent.change(title, { target: { value: 'Набрано во время загрузки' } })
+  expect(title.value).toBe('Моя правка')
+  fireEvent.click(save)
+  expect(versions).toEqual(['v1'])
+
+  // Черновик уже на экране: обновление остальных данных в фоне правкам не мешает
+  slow = new Promise(() => {})
+  loading.resolve()
+  await waitFor(() => expect(title.value).toBe('Правка агента'))
+  await waitFor(() => expect(document.activeElement).toBe(title))
+  fireEvent.change(title, { target: { value: 'Новая правка' } })
+  expect(title.value).toBe('Новая правка')
+})
+
+it('сохранилось, а перечитать не вышло: на экране сохранённое, второе сохранение ничего не затирает', async () => {
+  let server = article('Диафрагма')
+  let broken = false
+  const sent: { version: string | null; content: { title: string; intro: string } }[] = []
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (input: string | URL, init?: RequestInit) => {
+      const url = new URL(input, window.location.origin)
+      if (init?.method === 'PUT') {
+        const { content } = JSON.parse(String(init.body))
+        sent.push({ version: url.searchParams.get('version'), content })
+        server = content
+        broken = true
+        return Response.json({ key: 'to-be', version: draftVersion(content) })
+      }
+      if (broken) return Response.json({}, { status: 502 })
+      if (url.pathname.endsWith('/reference')) {
+        return Response.json([{ ...row(), title: 'Диафрагма', published: true, changed: false }])
+      }
+      const first = article('Диафрагма')
+      return Response.json({
+        key: 'to-be',
+        draft: server,
+        published: first,
+        version: draftVersion(server),
+      })
+    }),
+  )
+  function Screen() {
+    const { data } = useQuery(referenceArticleQuery(siteId, 'english', 'to-be'))
+    const { data: articles } = useQuery(referenceQuery(siteId, 'english'))
+    if (!data || !articles) return null
+    return (
+      <ReferenceEditor
+        siteId={siteId}
+        slug="english"
+        articleKey="to-be"
+        draft={data.draft}
+        version={data.version}
+        articles={articles}
+        canPublish
+        path="Справочник"
+        onCreated={() => {}}
+      />
+    )
+  }
+  await renderWithRouter(<Screen />)
+  const field = (name: string) => screen.getByRole<HTMLInputElement>('textbox', { name })
+  const save = () => fireEvent.click(screen.getByRole('button', { name: 'Сохранить черновик' }))
+  await screen.findByRole('textbox', { name: 'Название статьи' })
+  fireEvent.change(field('Название статьи'), { target: { value: 'Выдержка' } })
+  save()
+  await screen.findByText('Нет несохранённых изменений')
+  expect(field('Название статьи').value).toBe('Выдержка')
+  // Опубликованная статья разошлась с черновиком: её можно опубликовать снова
+  expect(
+    screen.getByRole('button', { name: 'Опубликовать' }).getAttribute('aria-disabled'),
+  ).toBeNull()
+
+  fireEvent.change(field('Уровень'), { target: { value: 'Средний' } })
+  save()
+  await waitFor(() => expect(sent).toHaveLength(2))
+  expect(sent[1]).toMatchObject({
+    version: draftVersion(sent[0]?.content),
+    content: { title: 'Выдержка', level: 'Средний' },
+  })
 })

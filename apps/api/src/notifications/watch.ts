@@ -9,6 +9,7 @@ import { max, sql } from 'drizzle-orm'
 import type { Db } from '../db/client'
 import { mailOutbox, notificationWatch } from '../db/schema'
 import { toMailLine } from '../mail/templates/line'
+import { tailOf } from '../text'
 import { type NotifyDeps, notify } from './notify'
 
 // Служебные события для студии — по переходу состояния, а не на каждом круге. Источник — те же
@@ -103,7 +104,7 @@ export function serviceSignals(
         ...base,
         url: `${adminUrl}/settings#build`,
         siteName: toMailLine(build.siteName, 80, 'сайт'),
-        ...(build.error ? { error: build.error.slice(-500) } : {}),
+        ...(build.error ? { error: tailOf(build.error, 500) } : {}),
       },
     })
   }

@@ -52,10 +52,11 @@ apps/api/src/
   config.ts         # единственное место, где читается process.env
   auth/             # Better Auth, права (access.ts), middleware, повторный пароль
   modules/<имя>/    # routes.ts — HTTP и проверка входа, repo.ts — запросы, service.ts — логика
+  modules/shared/   # чтение, общее для нескольких модулей; сам модули не импортирует
   mail/             # Mailer, очередь (outbox), шаблоны, SMTP
   media/            # MediaStorage, ImageProcessor (sharp), очистка SVG (saxes)
   publish/          # очередь сборок, процесс Astro, папки релизов
-  db/               # схема Drizzle, клиент, замок PGlite, тесты миграций
+  db/               # таблицы Drizzle (schema/ — по областям), клиент, замок PGlite, тесты миграций
   cli/              # команды терминала
   testing.ts        # createTestApi() для тестов
 ```

@@ -37,7 +37,7 @@ describe('бэкап', () => {
       'docker compose exec -T postgres psql -d averra -tAc select count(*) from drizzle.__drizzle_migrations',
       "docker compose exec -T postgres psql -d averra -tAc select count(*) from information_schema.tables where table_schema = 'public'",
       // Медиатека — отдельным контейнером с томом: бэкап не зависит от того, запущен ли API
-      'docker compose run --rm --no-deps -T --entrypoint tar api --exclude=media/.averra-* -C /data -czf - media',
+      expect.stringMatching(/^docker compose run --rm --no-deps -T --entrypoint sh api -c tar /),
       'docker compose exec -T postgres dropdb --if-exists averra_verify',
       'docker compose exec -T postgres createdb averra_verify',
       'docker compose exec -T postgres pg_restore -d averra_verify --no-owner --exit-on-error',
@@ -73,6 +73,9 @@ describe('бэкап', () => {
       [{ dumpFails: true }, 'pg_dump не прошёл: база не ответила'],
       [{ restoreFailsInto: 'averra_verify' }, 'дамп не восстановился во временную базу'],
       [{ badMedia: true }, 'архив медиатеки не читается'],
+      [{ mediaTarCode: 2 }, 'архив медиатеки не записался'],
+      // Тот же код 1, но не от tar: архив мог и не начаться
+      [{ mediaRunCode: 1 }, 'архив медиатеки не записался'],
     ] as const) {
       const run = srv.run(['backup'], fakes)
       expect(run.status, error).toBe(1)
@@ -81,6 +84,14 @@ describe('бэкап', () => {
       // Только удачный бэкап, без временных папок с персональными данными
       expect(srv.backups()).toEqual([good.name])
     }
+  })
+
+  it('в медиатеку писали во время архивации (tar кончился кодом 1) — архив годен, бэкап удался', () => {
+    const srv = server()
+    const run = srv.run(['backup', '--kind', 'scheduled'], { mediaTarCode: 1 })
+    expect(run.status, run.output).toBe(0)
+    expect(srv.state('backup-last.json')).toMatchObject({ ok: true, verified: true, error: null })
+    expect(srv.backups()).toHaveLength(1)
   })
 
   it('ротация: остаются BACKUP_KEEP последних, временные папки удаляются, новый — всегда', () => {

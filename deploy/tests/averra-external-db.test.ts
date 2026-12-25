@@ -542,6 +542,81 @@ describe('внешняя база (install.sh --external-db)', () => {
     expectNoPassword(srv, run.output)
   })
 
+  it('связь с базой пропала во время обновления — откат ждёт её, а не сдаётся', () => {
+    const srv = server({ external: true })
+    const run = srv.run(['update', '--version', '0.7.0', '--yes'], {
+      unhealthy: ['0.7.0'],
+      dbDownFrom: ' up -d api$',
+      dbDownCalls: 5,
+    })
+    expect(run.status, run.output).toBe(1)
+    expect(srv.running()).toBe('0.6.0')
+    // Миграций новая версия не применила: восстанавливать нечего
+    expect(srv.migrations('ext')).toBe('15')
+    expect(keptDumps(srv)).toEqual([])
+    expect(srv.state('update-last.json')).toMatchObject({
+      result: 'rolled-back',
+      dbRestored: false,
+    })
+  })
+
+  it.each([
+    ['страховочном дампе', ' pg_dump -Fc$', 1],
+    ['страховочном дампе', ' pg_dump -Fc$', 6],
+    ['загрузке бэкапа', '--single-transaction', 1],
+    ['загрузке бэкапа', '--single-transaction', 6],
+  ])(
+    'связь пропала ненадолго на %s (%s, отказов %i) — откат повторяет шаг',
+    (_on, dbDownFrom, dbDownCalls) => {
+      const srv = server({ external: true })
+      expect(
+        srv.run(['update', '--version', '0.7.0', '--yes'], {
+          migratesOn: '0.7.0',
+          killOn: 'exec -T api node -e',
+        }).status,
+      ).toBe(3)
+      const run = srv.run(['update-resume'], { unhealthy: ['0.7.0'], dbDownFrom, dbDownCalls })
+      expect(run.status, run.output).toBe(0)
+      expect(srv.migrations('ext')).toBe('15')
+      expect(srv.running()).toBe('0.6.0')
+      expect(keptDumps(srv).map((file) => dumpFile(srv, file))).toEqual(['DUMP 16'])
+      expect(srv.state('update-last.json')).toMatchObject({
+        result: 'rolled-back',
+        dbRestored: true,
+      })
+      expect(existsSync(join(srv.dir, '.update-run'))).toBe(false)
+    },
+  )
+
+  it.each([
+    ['сразу', ' up -d$'],
+    ['на страховочном дампе', ' pg_dump -Fc$'],
+    ['на загрузке бэкапа', '--single-transaction'],
+  ])('база пропала надолго (%s) — откат не закончен, повтор доводит его', (_when, dbDownFrom) => {
+    const srv = server({ external: true })
+    // Обновление дошло до запуска новой версии: дальше откат, и база пропадает уже в нём
+    expect(
+      srv.run(['update', '--version', '0.7.0', '--yes'], {
+        migratesOn: '0.7.0',
+        killOn: 'exec -T api node -e',
+      }).status,
+    ).toBe(3)
+    const run = srv.run(['update-resume'], {
+      unhealthy: ['0.7.0'],
+      dbDownFrom,
+      dbDownCalls: 10_000,
+      dbTimeout: 1,
+    })
+    expect(run.status, run.output).toBe(3)
+    expect(existsSync(join(srv.dir, '.update-run'))).toBe(true)
+    expect(srv.state('update-last.json')).toMatchObject({ result: 'in-progress' })
+    const again = srv.run(['update', '--version', '0.7.0', '--yes'], { unhealthy: ['0.7.0'] })
+    expect(again.status, again.output).toBe(1)
+    expect(srv.migrations('ext')).toBe('15')
+    expect(keptDumps(srv).map((file) => dumpFile(srv, file))).toEqual(['DUMP 16'])
+    expect(srv.state('update-last.json')).toMatchObject({ result: 'rolled-back', dbRestored: true })
+  })
+
   it('откат убит посреди загрузки — повтор не снимает страховочный дамп заново и доводит откат', () => {
     const srv = server({ external: true })
     const first = srv.run(['update', '--version', '0.7.0', '--yes'], {

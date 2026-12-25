@@ -3,8 +3,10 @@ import {
   applyCustomBlocks,
   collectMediaRefs,
   customPlaceIssues,
+  exampleIssues,
   footerMediaIds,
   headerMediaIds,
+  isCustomBlockType,
   LEGAL_NOTE_BLOCK_ID,
   LearnMenuTarget,
   legacyTheme,
@@ -35,15 +37,15 @@ import type { ImageProcessor } from '../../media/processor'
 import { type MediaStorage, mediaKey } from '../../media/storage'
 import { readDefinition, storedParts } from '../custom-blocks/repo'
 import { cssMediaIds } from '../custom-blocks/service'
-import { draftFooter, publishedFooter } from '../footer/read'
-import { draftHeader, publishedHeader } from '../header/read'
 import { cabinetMediaIssues, cabinetMediaRefs, readLearnCabinetSettings } from '../learn/settings'
-import { contentMediaIssues } from '../media/refs'
 import { createMediaPreparer, displayName } from '../media/routes'
-import { readStoredSettings } from '../settings/read'
+import { contentMediaIssues } from '../shared/media-refs'
+import { draftFooter, publishedFooter } from '../shared/stored-footer'
+import { draftHeader, publishedHeader } from '../shared/stored-header'
+import { readStoredSettings } from '../shared/stored-settings'
+import { publishedTheme } from '../shared/stored-theme'
 import { recordSiteRevision } from '../site-revisions/repo'
 import { publishPage } from '../sites/repo'
-import { publishedTheme } from '../theme/read'
 import type { ZipEntry } from './zip'
 
 export class TemplateError extends Error {
@@ -69,13 +71,12 @@ function usedMedia(template: SiteTemplate) {
 const PLACEHOLDER_MAILTO = 'mailto:mail@example.invalid'
 const PLACEHOLDER_TEL = 'tel:+70000000000'
 
-/** Известные реквизиты убираются и из копий в документах, подвале и текстах писем. */
-function withoutOrganization<T>(
-  value: T,
-  organization: ReturnType<typeof readStoredSettings>['organization'],
-  siteUrl: string,
-): T {
-  const privateValues = [
+/**
+ * Реквизиты организации, которые ищем в текстах, длинные первыми: город внутри адреса не должен
+ * порвать адрес. Прочерк вместо региона и одиночный знак — не реквизит
+ */
+const privateValuesOf = (organization: ReturnType<typeof readStoredSettings>['organization']) =>
+  [
     organization.name,
     organization.phone,
     organization.email,
@@ -84,64 +85,226 @@ function withoutOrganization<T>(
     ...Object.values(organization.address),
     ...organization.socials,
   ]
-    .filter((text) => text.length > 0)
+    .filter((text) => (text.match(/[\p{L}\p{N}]/gu) ?? []).length > 1)
     .sort((a, b) => b.length - a.length)
-  const clean = (item: unknown, path: string): unknown => {
-    if (typeof item === 'string') {
-      // Заглушка того же вида, а не «#»: шапка и подвал принимают только настоящие tel: и mailto:,
-      // и с «#» шаблон не собрался бы
-      if (/^mailto:/i.test(item)) return PLACEHOLDER_MAILTO
-      if (/^tel:/i.test(item)) return PLACEHOLDER_TEL
-      if (organization.socials.includes(item)) return 'https://example.invalid'
-      let text = item
-      if (siteUrl) {
-        text = text.replaceAll(siteUrl, 'https://example.invalid')
-        text = text.replaceAll(new URL(siteUrl).hostname, 'example.invalid')
-      }
-      // Адрес должен остаться адресом: название организации может совпасть с частью домена.
-      if (/^https?:\/\//i.test(text)) return text
-      return privateValues.reduce(
-        (text, secret) => text.replaceAll(secret, '[Заполните своё]'),
-        text,
+
+/** Двухбуквенное название — только отдельным словом: «МК» есть и внутри «замка» */
+const privatePattern = (values: readonly string[]) =>
+  values.length > 0
+    ? new RegExp(
+        values
+          .map((value) => {
+            const text = value.replace(/[\\^$.*+?()[\]{}|/]/g, '\\$&')
+            return value.length < 3 ? `(?<![\\p{L}\\p{N}])${text}(?![\\p{L}\\p{N}])` : text
+          })
+          .join('|'),
+        'gu',
       )
+    : undefined
+
+/**
+ * Свои ссылки и ключи: должны совпадать с адресами страниц, id блоков и ключами курсов. Имена — из
+ * схем Averra, поэтому в данных своих блоков (isOwnData) они ничего не значат
+ */
+const REFERENCE_KEYS: ReadonlySet<string> = new Set([
+  'id',
+  'type',
+  'key',
+  'mediaId',
+  'slug',
+  'page',
+  'block',
+  'courseSlug',
+  'file',
+  'format',
+  'averraVersion',
+  'script',
+  'css',
+  'template',
+  'windowCss',
+  'origins',
+])
+/**
+ * Данные своего блока, шапки и подвала: имена полей придумал человек, и «page» или «format» там —
+ * обычный текст. Служебное в них — только картинка и ссылка с кнопки (href)
+ */
+const isOwnData = (path: Path, parent: object) =>
+  /^(site\.(header|footer)\.custom\.props|customBlocks\.\d+\.definition\.example)$/.test(
+    pathKey(path),
+  ) ||
+  (path.at(-1) === 'props' && 'type' in parent && isCustomBlockType(String(parent.type)))
+
+/**
+ * Ссылка внутри сайта — только в поле ссылки: «#Название» в тексте остаётся текстом. «//» и «/\» в
+ * начале браузер читает как адрес другого сайта
+ */
+const isInternalLink = (key: string | number | undefined, text: string, own: boolean) =>
+  (own ? /^href$/ : /^(href|url|policyUrl|from|to)$/).test(String(key)) &&
+  /^(#|\/(?![/\\]))\S*$/.test(text)
+
+type Path = readonly (string | number)[]
+const pathKey = (path: readonly PropertyKey[]) => path.map(String).join('.')
+
+/**
+ * Чем заменять реквизит в поле. full — понятная заглушка; empty — она не поместилась: поле, где
+ * был один реквизит, пустеет, внутри текста остаётся «…»; mark — «…» и там, где пусто нельзя;
+ * keep — значение из готового списка («left»), совпавшее с реквизитом
+ */
+type Substitute = 'full' | 'empty' | 'mark' | 'keep'
+const NEXT_SUBSTITUTE: Partial<Record<Substitute, Substitute>> = { full: 'empty', empty: 'mark' }
+
+/** Известные реквизиты убираются и из копий в документах, подвале и текстах писем. */
+function withoutOrganization(
+  value: unknown,
+  organization: ReturnType<typeof readStoredSettings>['organization'],
+  siteUrl: string,
+  substitutes: ReadonlyMap<string, Substitute>,
+) {
+  const secrets = privatePattern(privateValuesOf(organization))
+  const changed = new Set<string>()
+  const cleanText = (item: string, substitute: Substitute): string => {
+    if (substitute === 'keep') return item
+    // Заглушка того же вида, а не «#»: шапка и подвал принимают только настоящие tel: и mailto:,
+    // и с «#» шаблон не собрался бы
+    if (/^mailto:/i.test(item)) return PLACEHOLDER_MAILTO
+    if (/^tel:/i.test(item)) return PLACEHOLDER_TEL
+    if (organization.socials.includes(item)) return 'https://example.invalid'
+    let text = item
+    const full = substitute === 'full'
+    if (siteUrl) {
+      text = text.replaceAll(siteUrl, full ? 'https://example.invalid' : '…')
+      text = text.replaceAll(new URL(siteUrl).hostname, full ? 'example.invalid' : '…')
+    }
+    // Адрес должен остаться адресом: название организации может совпасть с частью домена.
+    if (/^https?:\/\//i.test(text)) return text
+    if (secrets) text = text.replace(secrets, full ? '[Заполните своё]' : '…')
+    return substitute === 'empty' && text === '…' ? '' : text
+  }
+  const clean = (item: unknown, path: Path, own = false): unknown => {
+    if (typeof item === 'string') {
+      if (isInternalLink(path.at(-1), item, own)) return item
+      const text = cleanText(item, substitutes.get(pathKey(path)) ?? 'full')
+      if (text !== item) changed.add(pathKey(path))
+      return text
     }
     if (Array.isArray(item)) {
       // Подстановка в пути robots.txt сломала бы директиву и не помогла бы на новом домене.
-      if (path === 'site.settings.robotsRules')
-        return item.filter((rule) => rule === clean(rule, ''))
-      return item.map((child) => clean(child, `${path}[]`))
+      if (pathKey(path) === 'site.settings.robotsRules')
+        return item.filter((rule) => rule === cleanText(rule, 'full'))
+      return item.map((child, index) => clean(child, [...path, index], own))
     }
     if (item && typeof item === 'object') {
+      const at = pathKey(path)
       return Object.fromEntries(
         Object.entries(item).map(([key, child]) => [
           key,
-          [
-            'id',
-            'type',
-            'key',
-            'mediaId',
-            'slug',
-            'file',
-            'format',
-            'averraVersion',
-            'script',
-            'css',
-            'template',
-            'windowCss',
-            'origins',
-          ].includes(key) ||
-          (path === 'site.header.menu[]' &&
+          (own ? key === 'mediaId' : REFERENCE_KEYS.has(key)) ||
+          (/^site\.header\.menu\.\d+$/.test(at) &&
             key === 'learn' &&
             LearnMenuTarget.safeParse(child).success) ||
-          path.startsWith('site.settings.localBusiness.openingHours.')
+          at.startsWith('site.settings.localBusiness.openingHours.')
             ? child
-            : clean(child, path ? `${path}.${key}` : key),
+            : clean(child, [...path, key], own || isOwnData([...path, key], item)),
         ]),
       )
     }
     return item
   }
-  return clean(value, '') as T
+  return { value: clean(value, []), changed }
+}
+
+type FieldIssue = { path: readonly PropertyKey[]; code?: string; message: string }
+
+/**
+ * Поля своих блоков, шапки, подвала и примеры в определениях: их пределы — в определениях, а не в
+ * схеме шаблона. Импорт сверяет их так же
+ */
+function customFieldIssues({ pages, customBlocks, site }: SiteTemplate): FieldIssue[] {
+  const definitions = customBlocks.flatMap((block) => (block.published ? [block.definition] : []))
+  return [
+    ...pages.flatMap((page, index) =>
+      applyCustomBlocks(page.content, definitions).issues.map(({ path, message }) => ({
+        path: ['pages', index, 'content', ...path],
+        message,
+      })),
+    ),
+    ...(['header', 'footer'] as const).flatMap((place) =>
+      customPlaceIssues(site[place]?.custom ?? null, place, definitions).map((issue) => ({
+        path: ['site', place, ...issue.path.split('.')],
+        message: issue.message,
+      })),
+    ),
+    ...customBlocks.flatMap(({ definition }, index) =>
+      exampleIssues(definition).map((issue) => ({
+        path: ['customBlocks', index, 'definition', ...issue.path.split('.')],
+        message: issue.message,
+      })),
+    ),
+  ]
+}
+
+type TemplateDraft = Record<string, unknown> & {
+  pages: { title: string }[]
+  customBlocks: { definition: { title: string } }[]
+  mailTemplates: { template: string }[]
+}
+
+/** Где поле, словами человека: «страница «О нас», поле blocks.0.props.title» */
+function placeOf(path: readonly PropertyKey[], draft: TemplateDraft) {
+  const [section, name] = path.map(String)
+  const index = Number(name)
+  const [place, rest] =
+    section === 'pages' && draft.pages[index]
+      ? [`страница «${draft.pages[index].title}»`, path.slice(3)]
+      : section === 'customBlocks' && draft.customBlocks[index]
+        ? [`свой блок «${draft.customBlocks[index].definition.title}»`, path.slice(3)]
+        : section === 'mailTemplates' && draft.mailTemplates[index]
+          ? [`письмо «${draft.mailTemplates[index].template}»`, path.slice(2)]
+          : section === 'site' && name === 'header'
+            ? ['шапка сайта', path.slice(2)]
+            : section === 'site' && name === 'footer'
+              ? ['подвал сайта', path.slice(2)]
+              : ['настройки сайта', path.slice(1)]
+  return rest.length > 0 ? `${place}, поле ${pathKey(rest)}` : place
+}
+
+/**
+ * Шаблон без реквизитов, поля которого примет и импорт. Где заглушка не подходит полю, пробуем
+ * короче; не подошло ничего — называем поле: молча реквизит в шаблон не попадает. Поле, негодное и
+ * без замен, называем здесь же: на новой установке исправить его уже негде
+ */
+function templateWithout(
+  draft: TemplateDraft,
+  organization: ReturnType<typeof readStoredSettings>['organization'],
+  siteUrl: string,
+): SiteTemplate {
+  const substitutes = new Map<string, Substitute>()
+  for (;;) {
+    const { value, changed } = withoutOrganization(draft, organization, siteUrl, substitutes)
+    const parsed = SiteTemplate.safeParse(value)
+    const issues: FieldIssue[] = parsed.success
+      ? customFieldIssues(parsed.data)
+      : parsed.error.issues
+    const ours = issues.filter(({ path }) => changed.has(pathKey(path)))
+    if (ours.length === 0) {
+      const [issue] = issues
+      if (parsed.success && !issue) return parsed.data
+      throw new TemplateError(
+        `Шаблон не собрать: ${placeOf(issue?.path ?? [], draft)} — ${issue?.message}. Исправьте и выгрузите ещё раз`,
+      )
+    }
+    for (const { path, code } of ours) {
+      const key = pathKey(path)
+      const next =
+        code === 'invalid_value' ? 'keep' : NEXT_SUBSTITUTE[substitutes.get(key) ?? 'full']
+      if (!next) {
+        throw new TemplateError(
+          `Реквизиты организации не убрать автоматически: ${placeOf(path, draft)}. Уберите их из этого поля и выгрузите шаблон ещё раз`,
+        )
+      }
+      substitutes.set(key, next)
+    }
+  }
 }
 
 export async function templateEntries({
@@ -166,63 +329,61 @@ export async function templateEntries({
     .select()
     .from(mailTemplateTexts)
     .where(eq(mailTemplateTexts.siteId, siteId))
-  const template = SiteTemplate.parse(
-    withoutOrganization(
-      {
-        format: 'averra-site-template',
-        formatVersion: TEMPLATE_FORMAT_VERSION,
-        averraVersion: version,
-        site: {
-          name: site.name,
-          theme: publishedTheme(site),
-          header: publishedHeader(site) ?? (site.headerDraft ? draftHeader(site) : null),
-          footer: publishedFooter(site) ?? (site.footerDraft ? draftFooter(site) : null),
-          script: readSiteScript(site.scriptPublished ?? site.scriptDraft),
-          settings: TemplateSettings.parse({
-            ...Object.fromEntries(
-              Object.keys(TemplateSettings.shape).map((key) => [
-                key,
-                settings[key as keyof typeof settings],
-              ]),
-            ),
-            ...templateCabinetSettings(site.settings),
-          }),
-        },
-        pages: pageRows.map((page) => {
-          const content = structuredClone(page.published ?? page.draft)
-          // Canonical принадлежит прежнему домену, на новой установке его вычисляет рендерер.
-          if (content.seo) delete content.seo.canonical
-          for (const block of content.blocks) {
-            if (block.type === 'contacts') {
-              for (const key of ['phone', 'email', 'coordinates', 'mapImage'] as const)
-                delete block.props[key]
-              block.props.address = '[Город, улица, дом, офис]'
-            }
-          }
-          return {
-            slug: page.slug,
-            title: page.publishedTitle ?? page.title,
-            content,
-            published: page.published !== null,
-          }
+  const template = templateWithout(
+    {
+      format: 'averra-site-template',
+      formatVersion: TEMPLATE_FORMAT_VERSION,
+      averraVersion: version,
+      site: {
+        name: site.name,
+        theme: publishedTheme(site),
+        header: publishedHeader(site) ?? (site.headerDraft ? draftHeader(site) : null),
+        footer: publishedFooter(site) ?? (site.footerDraft ? draftFooter(site) : null),
+        script: readSiteScript(site.scriptPublished ?? site.scriptDraft),
+        settings: TemplateSettings.parse({
+          ...Object.fromEntries(
+            Object.keys(TemplateSettings.shape).map((key) => [
+              key,
+              settings[key as keyof typeof settings],
+            ]),
+          ),
+          ...templateCabinetSettings(site.settings),
         }),
-        customBlocks: blockRows.map((block) => {
-          const definition = readDefinition(
-            block.published ?? block.draft,
-            block.published ? block.scriptPublished : block.scriptDraft,
-          )
-          if (!definition) throw new TemplateError(`Свой блок «${block.key}» не прошёл проверку`)
-          return { definition, published: block.published !== null }
-        }),
-        mailTemplates: mailRows.flatMap((row) => {
-          const text = row.published ?? row.draft
-          return text ? [{ template: row.template, text, published: row.published !== null }] : []
-        }),
-        media: [],
       },
-      settings.organization,
-      settings.url || siteUrl || '',
-    ),
+      pages: pageRows.map((page) => {
+        const content = structuredClone(page.published ?? page.draft)
+        // Canonical принадлежит прежнему домену, на новой установке его вычисляет рендерер.
+        if (content.seo) delete content.seo.canonical
+        for (const block of content.blocks) {
+          if (block.type === 'contacts') {
+            for (const key of ['phone', 'email', 'coordinates', 'mapImage'] as const)
+              delete block.props[key]
+            block.props.address = '[Город, улица, дом, офис]'
+          }
+        }
+        return {
+          slug: page.slug,
+          title: page.publishedTitle ?? page.title,
+          content,
+          published: page.published !== null,
+        }
+      }),
+      customBlocks: blockRows.map((block) => {
+        const definition = readDefinition(
+          block.published ?? block.draft,
+          block.published ? block.scriptPublished : block.scriptDraft,
+        )
+        if (!definition) throw new TemplateError(`Свой блок «${block.key}» не прошёл проверку`)
+        return { definition, published: block.published !== null }
+      }),
+      mailTemplates: mailRows.flatMap((row) => {
+        const text = row.published ?? row.draft
+        return text ? [{ template: row.template, text, published: row.published !== null }] : []
+      }),
+      media: [],
+    },
+    settings.organization,
+    settings.url || siteUrl || '',
   )
   // Код нельзя переписывать подстановками: это может сломать JS, CSS или Liquid. При известных
   // реквизитах в нём отказываем до начала ответа, чтобы они не попали в переносимый архив.
@@ -235,17 +396,11 @@ export async function templateEntries({
       definition.template,
     ]),
   ].join('\n')
-  const organization = settings.organization
-  const privateValues = [
-    organization.name,
-    organization.phone,
-    organization.email,
-    organization.inn,
-    organization.ogrn,
-    ...Object.values(organization.address),
-    ...organization.socials,
-  ]
-  if (privateValues.some((value) => value.length >= 3 && code.includes(value))) {
+  if (
+    privateValuesOf(settings.organization).some(
+      (value) => value.length >= 3 && code.includes(value),
+    )
+  ) {
     throw new TemplateError(
       'В коде сайта остались контакты или реквизиты организации. Уберите их из скрипта, CSS и шаблонов своих блоков перед выгрузкой',
     )
@@ -383,14 +538,12 @@ export async function importTemplate({
   db,
   storage,
   images,
-  maxBytes,
   siteId,
   bytes,
 }: {
   db: Db
   storage: MediaStorage
   images: ImageProcessor
-  maxBytes: number
   siteId: string
   bytes: Uint8Array
 }) {
@@ -444,12 +597,11 @@ export async function importTemplate({
     size: number
     id: string
   }[] = []
-  // До первой записи проверяем все оригиналы тем же обработчиком, что POST медиатеки.
+  // До первой записи проверяем все оригиналы тем же обработчиком, что POST медиатеки. Кроме предела
+  // загрузки: он про файл человека, а оригинал в медиатеке перекодирован и бывает тяжелее него
   for (const item of template.media) {
     const data = files.get(item.file)
     if (!data) throw new TemplateError('Не найден оригинал картинки в архиве')
-    if (data.length > maxBytes)
-      throw new TemplateError('Картинка в шаблоне превышает лимит медиатеки')
     const upload = await prepare(data)
     if (!upload.ok) throw new TemplateError(upload.failure.message)
     prepared.push({ item, upload, size: upload.size ?? data.length, id: crypto.randomUUID() })

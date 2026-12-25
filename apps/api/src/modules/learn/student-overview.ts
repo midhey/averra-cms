@@ -7,6 +7,7 @@ import {
   learnLessons,
   learnProgress,
   learnStats,
+  learnStudents,
   learnUnits,
 } from '../../db/schema'
 import {
@@ -26,6 +27,37 @@ const lessonUnit = eq(learnUnits.id, learnLessons.unitId)
 const lessonCourse = eq(learnCourses.id, learnLessons.courseId)
 const cutoffAt = (now: Date, days: number) => new Date(now.getTime() - days * 86_400_000)
 const place = { unit: publishedUnitTitle, module: moduleTitle(publishedUnitModule) }
+
+/**
+ * Последний ответ каждого ученика. По одной строке на ученика из индекса, а не сортировка всего
+ * журнала: у активного ученика в нём тысячи ответов
+ */
+export function lastAttempts(db: Db, siteId: string, ids: string[], after: Date) {
+  const last = db
+    .select({ lessonId: learnAttempts.lessonId, answeredAt: learnAttempts.answeredAt })
+    .from(learnAttempts)
+    .innerJoin(learnLessons, eq(learnLessons.id, learnAttempts.lessonId))
+    .innerJoin(learnUnits, lessonUnit)
+    .innerJoin(learnCourses, lessonCourse)
+    .where(
+      and(
+        lessonVisible(siteId),
+        eq(learnAttempts.studentId, learnStudents.id),
+        gt(learnAttempts.answeredAt, after),
+      ),
+    )
+    .orderBy(desc(learnAttempts.answeredAt), learnAttempts.id)
+    .limit(1)
+    .as('last_attempt')
+  return db
+    .select({ studentId: learnStudents.id, date: last.answeredAt, ...place })
+    .from(learnStudents)
+    .crossJoinLateral(last)
+    .innerJoin(learnLessons, eq(learnLessons.id, last.lessonId))
+    .innerJoin(learnUnits, lessonUnit)
+    .innerJoin(learnCourses, lessonCourse)
+    .where(inArray(learnStudents.id, ids))
+}
 
 export function studentOverview(db: Db, retentionDays: number) {
   return {
@@ -68,24 +100,7 @@ export function studentOverview(db: Db, retentionDays: number) {
           desc(learnLessons.position),
           learnLessons.id,
         )
-      const attempts = db
-        .selectDistinctOn([learnAttempts.studentId], {
-          studentId: learnAttempts.studentId,
-          date: learnAttempts.answeredAt,
-          ...place,
-        })
-        .from(learnAttempts)
-        .innerJoin(learnLessons, eq(learnLessons.id, learnAttempts.lessonId))
-        .innerJoin(learnUnits, lessonUnit)
-        .innerJoin(learnCourses, lessonCourse)
-        .where(
-          and(
-            lessonVisible(siteId),
-            inArray(learnAttempts.studentId, ids),
-            gt(learnAttempts.answeredAt, cutoffAt(now, retentionDays)),
-          ),
-        )
-        .orderBy(learnAttempts.studentId, desc(learnAttempts.answeredAt), learnAttempts.id)
+      const attempts = lastAttempts(db, siteId, ids, cutoffAt(now, retentionDays))
       const [[total], passed, completed, tried] = await Promise.all([
         totals,
         progress,

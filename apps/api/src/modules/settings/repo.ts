@@ -2,14 +2,10 @@ import type { SiteSettings, SiteSettingsPatch, StoredSiteSettings } from '@averr
 import { eq } from 'drizzle-orm'
 import type { Db } from '../../db/client'
 import { sites } from '../../db/schema'
-import { readStoredSettings } from './read'
-
-/**
- * Адрес опубликованного сайта: свой из настроек или адрес установки (SITE_URL). Без него нет
- * canonical, og:url, og:image и адресов в sitemap.xml
- */
-export const effectiveSiteUrl = (settings: { url: string }, installationUrl: string | undefined) =>
-  settings.url || installationUrl || null
+import type { Tx } from '../../mail/outbox'
+import { settingsDiffer } from '../../settings-version'
+import { mediaGone } from '../shared/media-library'
+import { readStoredSettings } from '../shared/stored-settings'
 
 /** Настройки сайта целиком: название из sites.name, остальное — из sites.settings */
 const view = (name: string, settings: StoredSiteSettings): SiteSettings => ({ name, ...settings })
@@ -30,7 +26,7 @@ function screenView(name: string, stored: unknown) {
   return { settings, skippedRedirects }
 }
 
-export function settingsRepo(db: Db) {
+export function settingsRepo(db: Db | Tx) {
   return {
     /** Настройки сайта или undefined, если сайта нет */
     async read(siteId: string) {
@@ -52,9 +48,10 @@ export function settingsRepo(db: Db) {
 
     /**
      * Меняет присланные поля, остальные остаются. Строка сайта блокируется до записи: два
-     * сохранения разных разделов одновременно не затрут друг друга
+     * сохранения разных разделов одновременно не затрут друг друга. version — версия присланных
+     * полей, от которой шла правка (settingsVersion): другая — 'changed', ничего не записано
      */
-    update(siteId: string, patch: SiteSettingsPatch) {
+    update(siteId: string, patch: SiteSettingsPatch, version?: string) {
       return db.transaction(async (tx) => {
         const [site] = await tx
           .select({ name: sites.name, settings: sites.settings })
@@ -62,6 +59,19 @@ export function settingsRepo(db: Db) {
           .where(eq(sites.id, siteId))
           .for('update')
         if (!site) return undefined
+        const current = screenView(site.name, site.settings).settings
+        if (settingsDiffer(version, current, patch)) return 'changed'
+        // Картинку успели удалить из медиатеки после проверки маршрута
+        const images = [patch.ogImage, patch.icon, patch.organization?.logo]
+        if (
+          await mediaGone(
+            tx,
+            siteId,
+            images.filter((id) => typeof id === 'string'),
+          )
+        ) {
+          return 'media'
+        }
         const { name = site.name, ...fields } = patch
         // Поверх того, что в базе, а не прочитанного: поле, которое эта версия не поняла (его
         // записала более новая, установку откатили), не затирается значением по умолчанию

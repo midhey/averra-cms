@@ -329,7 +329,8 @@ function InviteForm({
   const [formError, setFormError] = useState<string>()
   // Повторное приглашение заменяет прежнее вместе с ролью: говорим об этом до отправки
   const existing = pendingInvitationFor(invitations, email)
-  const warning = replaceWarning(existing, role)
+  const warning = replaceWarning(existing, role, roles)
+  const replaces = existing !== undefined && roles.includes(existing.role)
 
   const parsed = NewInvitation.safeParse({ email, role })
   const form = useFormErrors(zodFieldErrors(parsed.error))
@@ -424,7 +425,7 @@ function InviteForm({
         {formError && <InlineAlert tone="danger">{formError}</InlineAlert>}
         <div>
           <Button type="submit" variant="primary" disabled={disabled} loading={invite.isPending}>
-            {existing ? 'Заменить приглашение' : 'Пригласить'}
+            {replaces ? 'Заменить приглашение' : 'Пригласить'}
           </Button>
         </div>
       </form>

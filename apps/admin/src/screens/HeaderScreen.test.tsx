@@ -1,9 +1,16 @@
 // @vitest-environment happy-dom
-import { defaultFooter, defaultHeader, defaultTheme, type Header } from '@averra/schema'
-import { cleanup, screen } from '@testing-library/react'
+import {
+  defaultFooter,
+  defaultHeader,
+  defaultTheme,
+  type Header,
+  LOOK_LOCKED_CODE,
+} from '@averra/schema'
+import { act, cleanup, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { cabinetTestTimeout } from '../learn-app/test-timeout'
+import { queryKeys } from '../queries'
 import { descriptionOf } from '../test/description'
 import { renderWithRouter } from '../test/render-with-router'
 import { HeaderScreen } from './HeaderScreen'
@@ -18,8 +25,15 @@ afterEach(() => {
 
 type HeaderState = { draft: Header; published: Header | null }
 
+/** Ответ на запрос теста; undefined — обычное чтение */
+type Answer = (method: string, path: string, query: URLSearchParams) => unknown
+
 /** Экран «Шапка и подвал» на подменённом API: роль — из ответа о сайте, шапка — из аргумента */
-async function renderHeader(access: 'owner' | 'client', header: HeaderState) {
+async function renderHeader(
+  access: 'owner' | 'client',
+  header: HeaderState,
+  answer: Answer = () => undefined,
+) {
   const site = `/api/sites/${siteId}`
   const responses: Record<string, unknown> = {
     [site]: { name: 'Школа', theme: defaultTheme, access },
@@ -59,13 +73,21 @@ async function renderHeader(access: 'owner' | 'client', header: HeaderState) {
     [`${site}/media`]: { items: [] },
     [`${site}/custom-blocks`]: { blocks: [] },
   }
-  vi.stubGlobal('fetch', async (input: string | URL) => {
-    const body = responses[new URL(input, window.location.origin).pathname]
+  vi.stubGlobal('fetch', async (input: string | URL, init?: RequestInit) => {
+    const url = new URL(input, window.location.origin)
+    const own = await answer(
+      init?.method ?? 'GET',
+      url.pathname.slice(site.length),
+      url.searchParams,
+    )
+    if (own instanceof Response) return own
+    const body = responses[url.pathname]
     return body === undefined ? Response.json({}, { status: 404 }) : Response.json(body)
   })
-  await renderWithRouter(<HeaderScreen />, '/header')
+  const { queryClient } = await renderWithRouter(<HeaderScreen />, '/header')
   // Под нагрузкой (pnpm check) экран с предпросмотром грузится дольше секунды по умолчанию
   await screen.findByRole('tab', { name: 'Подвал' }, { timeout: 15_000 })
+  return { responses, site, queryClient }
 }
 
 // Выключено само поле, его aria-disabled или вся группа (fieldset disabled — так SegmentedControl)
@@ -147,5 +169,170 @@ describe('подсказка у «Разделов» — о меню шапки 
     await user.click(screen.getByRole('radio', { name: /^С колонками/ }))
     const sections = screen.getByRole('switch', { name: 'Разделы — пункты меню шапки' })
     expect(descriptionOf(sections)).toMatch(note)
+  })
+})
+
+const locked = (message: string) =>
+  Response.json({ error: { code: LOOK_LOCKED_CODE, message, issues: [] } }, { status: 403 })
+
+/** Что проверяем одинаково у шапки и подвала: поле, кнопки и черновик, который сохранил владелец */
+const parts = [
+  {
+    part: 'header',
+    tab: 'Шапка',
+    field: 'Подпись',
+    save: 'Сохранить',
+    publish: 'Опубликовать',
+    changed: /^Черновик шапки изменили в другом месте.*Загрузите свежую версию/,
+    draft: { ...defaultHeader, brand: 'text' as const, logoText: 'Школа' },
+    look: { sticky: !defaultHeader.sticky },
+    texts: { menu: [{ label: 'Цены', mobileLabel: '', page: 'index' }] },
+  },
+  {
+    part: 'footer',
+    tab: 'Подвал',
+    field: 'Свой текст',
+    save: 'Сохранить подвал',
+    publish: 'Опубликовать подвал',
+    changed: /^Черновик подвала изменили в другом месте.*Загрузите свежую версию/,
+    draft: { ...defaultFooter, text: 'Школа' },
+    look: { divider: !defaultFooter.divider },
+    texts: { copyright: !defaultFooter.copyright },
+  },
+] as const
+
+describe.each(parts)('владелец меняет вид, администратор сайта — тексты: $part', (item) => {
+  const draft = { ...defaultHeader, brand: 'text' as const, logoText: 'Школа' }
+  const field = () => screen.getByRole<HTMLTextAreaElement>('textbox', { name: item.field })
+  const button = (name: string) => screen.getByRole('button', { name })
+
+  /** Открытый экран с правкой текста; сохранение отвечает «вид сменил владелец» версии v2 */
+  async function edited(theirs: object) {
+    const user = userEvent.setup()
+    const versions: (string | null)[] = []
+    const ready = await renderHeader(
+      'client',
+      { draft, published: draft },
+      (method, path, query) => {
+        if (method !== 'PUT' || path !== `/${item.part}`) return undefined
+        versions.push(query.get('version'))
+        if (query.get('version') !== 'v2') return locked('Вид меняет владелец')
+        return Response.json({ ...item.draft, draft: item.draft, version: 'v3', unpublished: true })
+      },
+    )
+    const path = `${ready.site}/${item.part}`
+    const state = ready.responses[path] as object
+    await act(async () => {
+      ready.responses[path] = { ...state, draft: item.draft }
+      await ready.queryClient.invalidateQueries()
+    })
+    await user.click(screen.getByRole('tab', { name: item.tab }))
+    await waitFor(() => expect(field().value).toBe('Школа'))
+    await user.type(field(), '!')
+    ready.responses[path] = { ...state, draft: { ...item.draft, ...theirs }, version: 'v2' }
+    return { ...ready, user, versions }
+  }
+
+  it('сменился только вид — экран берёт его, тексты сохраняются со второго раза', {
+    timeout: cabinetTestTimeout,
+  }, async () => {
+    const { user, versions } = await edited(item.look)
+    await user.click(button(item.save))
+    expect(await screen.findByText(/^Вид изменил владелец/)).toBeTruthy()
+    expect(field().value).toBe('Школа!')
+    await user.click(button(item.save))
+    await waitFor(() => expect(versions).toHaveLength(2))
+    expect(versions[1]).toBe('v2')
+  })
+
+  it.each([
+    ['черновик перечитан после отказа', false],
+    ['черновик обновился на экране до сохранения', true],
+  ])(
+    'сменились и тексты — обычный конфликт, чужое не затирается: %s',
+    {
+      timeout: cabinetTestTimeout,
+    },
+    async (_, refetched) => {
+      const { user, versions, queryClient } = await edited({ ...item.look, ...item.texts })
+      if (refetched) {
+        await act(() => queryClient.invalidateQueries({ queryKey: queryKeys[item.part](siteId) }))
+      }
+      await user.click(button(item.save))
+      expect(await screen.findByText(item.changed)).toBeTruthy()
+      expect(button('Загрузить свежую версию')).toBeTruthy()
+      expect(field().value).toBe('Школа!')
+      // Повтор без решения человека не уходит с новой версией
+      await user.click(button(item.save))
+      await waitFor(() => expect(versions).toHaveLength(2))
+      expect(versions).not.toContain('v2')
+    },
+  )
+
+  it('публикацию отклонили — на экране причина из ответа API, форма прежняя', {
+    timeout: cabinetTestTimeout,
+  }, async () => {
+    const user = userEvent.setup()
+    const { responses, site, queryClient } = await renderHeader(
+      'client',
+      { draft, published: null },
+      (method, path) =>
+        method === 'POST' && path === `/${item.part}/publish`
+          ? locked('Опубликовать его может владелец установки')
+          : undefined,
+    )
+    const path = `${site}/${item.part}`
+    await act(async () => {
+      responses[path] = { ...(responses[path] as object), draft: item.draft, unpublished: true }
+      await queryClient.invalidateQueries()
+    })
+    await user.click(screen.getByRole('tab', { name: item.tab }))
+    await waitFor(() => expect(field().value).toBe('Школа'))
+    await user.click(button(item.publish))
+    expect(await screen.findByText(/Опубликовать его может владелец установки/)).toBeTruthy()
+    expect(screen.queryByText(/^Вид изменил владелец/)).toBeNull()
+  })
+
+  it('пока возвращается версия из истории, поля правок не принимают', {
+    timeout: cabinetTestTimeout,
+  }, async () => {
+    const user = userEvent.setup()
+    let finish = () => {}
+    const restored = new Promise<void>((resolve) => {
+      finish = resolve
+    })
+    const revision = {
+      id: 'c0000000-0000-4000-8000-000000000001',
+      version: 1,
+      current: false,
+      publishedAt: '2026-11-15T12:00:00Z',
+      author: null,
+    }
+    const { responses, site, queryClient } = await renderHeader(
+      'owner',
+      { draft, published: draft },
+      async (method, path) => {
+        if (path === `/${item.part}/revisions`) return Response.json([revision])
+        if (method !== 'POST' || !path.endsWith('/restore')) return undefined
+        await restored
+        return Response.json({})
+      },
+    )
+    const path = `${site}/${item.part}`
+    await act(async () => {
+      responses[path] = { ...(responses[path] as object), draft: item.draft }
+      await queryClient.invalidateQueries()
+    })
+    await user.click(screen.getByRole('tab', { name: item.tab }))
+    await waitFor(() => expect(field().value).toBe('Школа'))
+    await user.click(button('История'))
+    await user.click(await screen.findByRole('button', { name: /Версия 1/ }))
+    expect(field().closest('[inert]')).toBeNull()
+    await user.click(button('Вернуть в черновик'))
+    await waitFor(() => expect(field().closest('[inert]')).toBeTruthy())
+    // Кнопка, на которой фокус, остаётся доступной
+    expect(button('Вернуть в черновик').closest('[inert]')).toBeNull()
+    finish()
+    await waitFor(() => expect(field().closest('[inert]')).toBeNull())
   })
 })

@@ -20,20 +20,18 @@ import { z } from 'zod'
 import { can } from '../../auth/access'
 import { type AuthEnv, notFound, requireSite } from '../../auth/middleware'
 import type { Db } from '../../db/client'
-import { conflict, draftChanged, draftVersionRequired } from '../../errors'
+import { conflict, draftChanged, draftVersionRequired, type Issue } from '../../errors'
 import { errorForLog } from '../../log-error'
 import type { SitePublisher } from '../../publish/queue'
 import { optionalJsonBody, validate, validationError } from '../../validate'
 import { checkPageCustomBlocks, customBlocksConflict } from '../custom-blocks/service'
 import { headerRepo } from '../header/repo'
 import { leadsRepo } from '../leads/repo'
-import { learnStudentsRepo } from '../learn/students-repo'
-import { missingMediaIssues } from '../media/refs'
-import { mediaRepo } from '../media/repo'
-import { readStoredSettings } from '../settings/read'
-import { effectiveSiteUrl } from '../settings/repo'
-import { sameSitePathOf } from '../settings/same-site'
-import { publishedTheme } from '../theme/read'
+import type { LearnForSite } from '../shared/learn-for-site'
+import { missingMediaIssues } from '../shared/media-refs'
+import { effectiveSiteUrl, sameSitePathOf } from '../shared/site-url'
+import { readStoredSettings } from '../shared/stored-settings'
+import { publishedTheme } from '../shared/stored-theme'
 import { legalPageUses } from './legal-uses'
 import { sitesRepo } from './repo'
 import { setupChecklist } from './setup'
@@ -60,6 +58,7 @@ export function sitesRoutes({
   smtpReady,
   learnEnabled,
   learnAppUrl,
+  learn,
 }: {
   db: Db
   smtpReady: () => boolean
@@ -67,6 +66,7 @@ export function sitesRoutes({
   siteUrl: string | undefined
   learnEnabled?: boolean
   learnAppUrl?: string
+  learn: LearnForSite
   /** Сборка сайта на сервере после публикации. Нет — публикация только меняет базу */
   publisher?: SitePublisher
   log: (message: string) => void
@@ -82,7 +82,6 @@ export function sitesRoutes({
       log(`Сайт ${siteId}: не удалось поставить сборку в очередь — ${String(errorForLog(error))}`)
     }
   }
-  const media = mediaRepo(db)
   const leads = leadsRepo(db)
   const site = (permission: Parameters<typeof requireSite>[1]) => requireSite(db, permission)
 
@@ -150,13 +149,13 @@ export function sitesRoutes({
                   : {}),
               }
             : {}),
-          ...(seesStudents ? { studentCount: await learnStudentsRepo(db).count(siteId) } : {}),
+          ...(seesStudents ? { studentCount: await learn.studentCount(siteId) } : {}),
         })
       })
 
       // Снимок для рендерера (sites/snapshot.ts). Открыт без входа (auth/middleware.ts)
       .get('/:siteId/snapshot', validate('param', SiteParams), async (c) => {
-        const snapshot = await siteSnapshot(db, c.req.valid('param').siteId, siteUrl, learnAppUrl)
+        const snapshot = await siteSnapshot(db, c.req.valid('param').siteId, siteUrl, learn)
         if (!snapshot) return c.json(notFound('Сайт не найден'), 404)
         return c.json(snapshot)
       })
@@ -232,13 +231,15 @@ export function sitesRoutes({
           const content = custom.content
           // Картинка — ссылка в медиатеку этого сайта: на чужую или удалённую сослаться нельзя, SVG
           // в блоки не ставится
-          const missing = await missingMediaIssues(media, siteId, content)
-          if (missing.length > 0) {
-            return c.json(
-              conflict('Не все картинки на странице подходят: причина — у каждого поля', missing),
+          const refuseMedia = (issues: Issue[]) =>
+            c.json(
+              conflict('Не все картинки на странице подходят: причина — у каждого поля', issues),
               409,
             )
-          }
+          const missing = await missingMediaIssues(db, siteId, content)
+          if (missing.length > 0) return refuseMedia(missing)
+          // Картинку удалили между этой проверкой и записью: отвечаем так же, как если бы раньше
+          const mediaGone = async () => refuseMedia(await missingMediaIssues(db, siteId, content))
           // Токен API (MCP) правит страницу только со сверкой: новую он создаёт через POST, а запись
           // без версии затёрла бы правку человека
           if (c.var.actor.kind === 'token' && updatedAt === undefined) {
@@ -248,15 +249,18 @@ export function sitesRoutes({
           // заново — её могли удалить, пока она была открыта
           if (updatedAt !== undefined) {
             const page = await repo.updateDraft(siteId, slug, title, content, updatedAt)
+            if (page === 'media') return mediaGone()
             if (page) return c.json(page, 200)
             const current = await repo.findPage(siteId, slug)
             return c.json(draftChanged(current ? PAGE_CHANGED : PAGE_DELETED), 409)
           }
           const newSlug = PageSlug.safeParse(slug)
           if (can(c.var.siteRole, 'page.create') && newSlug.success) {
-            return c.json(await repo.saveDraft(siteId, slug, title, content), 200)
+            const page = await repo.saveDraft(siteId, slug, title, content)
+            return page === 'media' ? mediaGone() : c.json(page, 200)
           }
           const page = await repo.updateDraft(siteId, slug, title, content)
+          if (page === 'media') return mediaGone()
           if (page) return c.json(page, 200)
           // Старый адрес годится только для страницы, которая уже есть: новую с ним не создаём
           if (!newSlug.success && can(c.var.siteRole, 'page.create')) {

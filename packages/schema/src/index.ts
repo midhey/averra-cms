@@ -4,6 +4,7 @@ export {
   describeApiError,
   LOOK_LOCKED_CODE,
   NO_SITE_ACCESS_CODE,
+  PAID_ACCESS_CODE,
 } from './api-error'
 export {
   ForgotPassword,
@@ -158,7 +159,13 @@ export {
   visibleBlocks,
 } from './define-block'
 export { demoPage, demoPageTitle, demoSiteId } from './demo'
-export { DraftVersion, DraftVersionQuery, draftVersion, stableJson } from './draft-version'
+export {
+  DraftVersion,
+  DraftVersionQuery,
+  draftVersion,
+  settingsVersion,
+  stableJson,
+} from './draft-version'
 export {
   defaultFooter,
   emptyFooterContacts,
@@ -350,6 +357,7 @@ export {
 export { svgAllowedAt } from './media-svg'
 export {
   DeleteTelegramChannel,
+  emailRecipientsVersion,
   LeadEmailRecipients,
   NOTIFICATION_CHATS_MAX,
   NOTIFICATION_EMAILS_MAX,

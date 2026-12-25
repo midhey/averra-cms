@@ -1,4 +1,4 @@
-import type { LearnAudioSettingsInput } from '@averra/schema'
+import { type LearnAudioSettingsInput, settingsVersion } from '@averra/schema'
 import { queryOptions } from '@tanstack/react-query'
 import type { InferResponseType } from 'hono/client'
 import { api } from '../api'
@@ -63,8 +63,14 @@ export async function checkAudioServer(siteId: string) {
   return response.json()
 }
 
-export async function saveAudioSettings(siteId: string, json: LearnAudioSettingsInput) {
-  return learnWrite(audio.settings.$put({ param: { siteId }, json }))
+/** from — настройки, от которых шла правка: поменянные с тех пор не затрутся (409) */
+export async function saveAudioSettings(
+  siteId: string,
+  json: LearnAudioSettingsInput,
+  from: LearnAudioSettingsInput,
+) {
+  const query = { version: settingsVersion(from, Object.keys(json)) }
+  return learnWrite(audio.settings.$put({ param: { siteId }, query, json }))
 }
 
 export async function issueAudioPairing(siteId: string) {

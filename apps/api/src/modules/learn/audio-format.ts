@@ -1,6 +1,6 @@
-import { learnAudioLimits } from '@averra/schema'
+import { type LearnAudioFailureReason, learnAudioLimits } from '@averra/schema'
 
-type AudioInfo = { mimeType: 'audio/ogg' | 'audio/mpeg'; durationMs: number }
+export type AudioInfo = { mimeType: 'audio/ogg' | 'audio/mpeg'; durationMs: number }
 
 function signature(bytes: Uint8Array, at: number, text: string) {
   return Array.from(text).every((char, index) => bytes[at + index] === char.charCodeAt(0))
@@ -183,4 +183,9 @@ export function learnAudioDurationFits(text: string, durationMs: number) {
     durationMs >= Math.max(100, characters * 15) &&
     durationMs <= 2_000 + characters * 300
   )
+}
+
+/** Причина отказа для владельца: слишком длинную запись исправит только правка текста */
+export function learnAudioFailureReason(info: AudioInfo | undefined): LearnAudioFailureReason {
+  return info && info.durationMs > learnAudioLimits.durationMs ? 'long' : 'failed'
 }

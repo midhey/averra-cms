@@ -8,6 +8,7 @@ import { aesGcmSecretBox } from '../crypto/aes-gcm'
 import { createDb, type Db, dbTargetOf } from '../db/client'
 import { DbLockedError, lockDb } from '../db/lock'
 import { migrateDb } from '../db/migrate'
+import { errorForLog } from '../log-error'
 import { isLocalAdminUrl } from '../mail/link-warning'
 import { readStoredPassword, unreadablePasswordReason } from '../mail/runtime'
 import { mailSettingsRepo } from '../mail/settings'
@@ -110,7 +111,10 @@ export async function resolveSite(db: Db, siteId: string | undefined) {
   return { id: site.id, name: site.name }
 }
 
-/** Запускает команду: CliError — короткое сообщение и код 1, остальное — со стеком */
+/**
+ * Запускает команду: CliError — короткое сообщение и код 1, остальное — со стеком. Сбой базы — без
+ * параметров запроса: вывод терминала пересылают, а в них почта и хеши
+ */
 export async function run(main: () => Promise<void>) {
   // Ошибки аргументов — по-русски, как в API и админке
   setupZodMessages()
@@ -118,7 +122,7 @@ export async function run(main: () => Promise<void>) {
     await main()
   } catch (error) {
     if (error instanceof CliError) console.error(error.message)
-    else console.error(error)
+    else console.error(errorForLog(error))
     process.exitCode = 1
   }
 }

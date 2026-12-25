@@ -39,7 +39,7 @@ beforeEach(() => {
   vi.resetAllMocks()
   mocks.load.mockResolvedValue(revisions)
   mocks.post.mockResolvedValue(new Response('{}', { status: 200 }))
-  mocks.restored.mockResolvedValue(undefined)
+  mocks.restored.mockResolvedValue(true)
   mocks.fresh.mockResolvedValue(true)
 })
 afterEach(cleanup)
@@ -48,7 +48,7 @@ function setup(props: { canRestore?: boolean; unsaved?: boolean; busy?: boolean 
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   })
-  render(
+  const tree = (version = 'v-draft') => (
     <QueryClientProvider client={client}>
       <ConfirmProvider>
         <SiteHistory
@@ -59,13 +59,15 @@ function setup(props: { canRestore?: boolean; unsaved?: boolean; busy?: boolean 
           busy={false}
           onRestored={mocks.restored}
           onLoadFresh={mocks.fresh}
-          version={() => 'v-draft'}
+          version={() => version}
           {...props}
         />
       </ConfirmProvider>
-    </QueryClientProvider>,
+    </QueryClientProvider>
   )
-  return client
+  const { rerender } = render(tree())
+  /** Экран взял черновик другой версии помимо истории: кнопкой у «Сохранить» */
+  return { showVersion: (version: string) => rerender(tree(version)) }
 }
 async function selectFirst() {
   fireEvent.click(screen.getByRole('button', { name: 'История' }))
@@ -88,6 +90,39 @@ it('загружает историю по кнопке, показывает а
   })
   expect(mocks.restored).toHaveBeenCalledOnce()
   expect(screen.getByText(/На сайт она попадёт после публикации/)).toBeTruthy()
+})
+
+it('версия вернулась, а экран не обновился — не «готово», а выход «Загрузить свежую версию»', async () => {
+  mocks.restored.mockResolvedValue(false)
+  setup()
+  await selectFirst()
+  fireEvent.click(screen.getByRole('button', { name: 'Вернуть в черновик' }))
+  await screen.findByText(/Версия 1 возвращена в черновик, но экран показывает прежние данные/)
+  expect(screen.queryByText(/На сайт она попадёт после публикации/)).toBeNull()
+
+  // Снова не загрузилось — кнопка остаётся
+  mocks.fresh.mockResolvedValueOnce(false)
+  fireEvent.click(screen.getByRole('button', { name: 'Загрузить свежую версию' }))
+  await waitFor(() => expect(mocks.fresh).toHaveBeenCalledOnce())
+  fireEvent.click(await screen.findByRole('button', { name: 'Загрузить свежую версию' }))
+  await screen.findByText(/Версия 1 возвращена в черновик\. На сайт она попадёт/)
+  expect(screen.queryByRole('button', { name: 'Загрузить свежую версию' })).toBeNull()
+  expect(mocks.post).toHaveBeenCalledOnce()
+})
+
+it('экран загрузил черновик помимо истории — предупреждение уходит и не возвращается', async () => {
+  mocks.restored.mockResolvedValue(false)
+  const { showVersion } = setup()
+  await selectFirst()
+  fireEvent.click(screen.getByRole('button', { name: 'Вернуть в черновик' }))
+  await screen.findByText(/экран показывает прежние данные/)
+  showVersion('v-draft')
+  expect(screen.getByText(/экран показывает прежние данные/)).toBeTruthy()
+  for (const version of ['v-fresh', 'v-draft']) {
+    showVersion(version)
+    expect(screen.queryByText(/экран показывает прежние данные/)).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Загрузить свежую версию' })).toBeNull()
+  }
 })
 
 it('роль только для чтения видит версии без возврата', async () => {
@@ -145,6 +180,22 @@ it('черновик изменили в другом месте: тот же и
   await waitFor(() =>
     expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Вернуть в черновик' })),
   )
+})
+
+it('черновик изменили в другом месте, а свежий загрузили помимо истории — ошибка уходит', async () => {
+  mocks.post.mockResolvedValue(
+    new Response(
+      JSON.stringify({ error: { code: 'draft_changed', message: 'Черновик темы изменили' } }),
+      { status: 409 },
+    ),
+  )
+  const { showVersion } = setup()
+  await selectFirst()
+  fireEvent.click(screen.getByRole('button', { name: 'Вернуть в черновик' }))
+  await screen.findByText(/Черновик темы изменили/)
+  showVersion('v-fresh')
+  expect(screen.queryByText(/Черновик темы изменили/)).toBeNull()
+  expect(screen.queryByRole('button', { name: 'Загрузить свежую версию' })).toBeNull()
 })
 
 it('во время сохранения или публикации возврат недоступен, но кнопка остаётся в фокусе', async () => {

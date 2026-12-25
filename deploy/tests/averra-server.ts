@@ -37,8 +37,20 @@ export type Fakes = {
   migratesOn?: string
   /** Архив медиатеки битый */
   badMedia?: boolean
+  /** Код, с которым кончается tar медиатеки, хотя архив дописан */
+  mediaTarCode?: number
+  /** Код самого docker compose run после удачного архива медиатеки */
+  mediaRunCode?: number
+  /** Столько обращений к базе подряд кончаются отказом: она ещё поднимается или пропала связь */
+  dbDownCalls?: number
+  /** С какого вызова docker (регулярное выражение) база не отвечает; без него — с первого */
+  dbDownFrom?: string
+  /** Сколько секунд откат ждёт ответа базы (AVERRA_DB_TIMEOUT) */
+  dbTimeout?: number
   /** В образе нет compose.yaml и averra.sh */
   noDeployFiles?: boolean
+  /** В compose.yaml новой версии есть сервис озвучки */
+  nextVoice?: boolean
   /** rclone copy падает */
   rcloneFails?: boolean
   /** Что лежит во внешнем хранилище (rclone lsf) */
@@ -85,7 +97,7 @@ export type Fakes = {
   watchFailed?: boolean
   /** systemd-run не запустил процесс обновления */
   systemdRunFails?: boolean
-  /** Образов этой версии ещё нет в реестре (docker manifest inspect) */
+  /** Образов этой версии (или одного образа, имя:версия) ещё нет в реестре */
   noManifest?: string
   /** Внешняя база не отвечает (клиент PostgreSQL не соединяется) */
   extDown?: boolean
@@ -282,6 +294,7 @@ printf 'Filesystem 1024-blocks Used Available Capacity Mounted on\\nfake 9999999
       AVERRA_FAKE_BIN: pathEntry(bin),
       FAKE_STATE: posix(fake),
       AVERRA_READY_TIMEOUT: '6',
+      AVERRA_DB_TIMEOUT: String(fakes.dbTimeout ?? 60),
       AVERRA_SYSTEMD_DIR: posix(systemd),
     }
     if (fakes.curlFails) {
@@ -302,7 +315,12 @@ printf 'Filesystem 1024-blocks Used Available Capacity Mounted on\\nfake 9999999
     if (fakes.unhealthy) env.FAKE_UNHEALTHY = fakes.unhealthy.join(' ')
     if (fakes.migratesOn) env.FAKE_MIGRATES_ON = fakes.migratesOn
     if (fakes.badMedia) env.FAKE_BAD_MEDIA = '1'
+    if (fakes.mediaTarCode) env.FAKE_MEDIA_TAR_CODE = String(fakes.mediaTarCode)
+    if (fakes.mediaRunCode) env.FAKE_MEDIA_RUN_CODE = String(fakes.mediaRunCode)
+    if (fakes.dbDownCalls) env.FAKE_DB_DOWN_CALLS = String(fakes.dbDownCalls)
+    if (fakes.dbDownFrom) env.FAKE_DB_DOWN_FROM = fakes.dbDownFrom
     if (fakes.noDeployFiles) env.FAKE_NO_DEPLOY_FILES = '1'
+    if (fakes.nextVoice) env.FAKE_NEXT_VOICE = '1'
     if (fakes.rcloneFails) env.FAKE_RCLONE_FAILS = '1'
     if (fakes.remote) env.FAKE_REMOTE = fakes.remote.join(' ')
     if (fakes.lsfFails) env.FAKE_LSF_FAILS = '1'

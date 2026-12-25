@@ -303,6 +303,30 @@ it('озвучивает только опубликованные фразы, �
     learnAudioUrl(replacement.key),
   )
 
+  // Не подошедшая запись и отказ самого коннектора: фраза видна владельцу, а этому компьютеру час
+  // не выдаётся
+  const report = (key: string, reason: unknown, by: Record<string, string> = headers) =>
+    api.app.request(`${path}/${key}/failure`, {
+      method: 'POST',
+      headers: { ...by, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ reason }),
+    })
+  const failed = async () => ((await status()) as { failed: unknown }).failed
+  expect(await failed()).toEqual({ total: 0, phrases: [] })
+  const placementItem = (await queue()).find(({ text }) => text === placementText)
+  if (!placementItem) throw new Error('Фраза теста не попала в очередь')
+  expect((await upload(placementItem.key, mp3(5000))).status).toBe(400)
+  const phrase = { key: placementItem.key, text: placementText }
+  expect(await failed()).toEqual({ total: 1, phrases: [{ ...phrase, reason: 'long' }] })
+  expect((await queue()).map(({ text }) => text)).toEqual([lockedText])
+  expect((await report(placementItem.key, 'failed')).status).toBe(204)
+  expect(await failed()).toEqual({ total: 1, phrases: [{ ...phrase, reason: 'failed' }] })
+  expect((await report(placementItem.key, 'Любой текст')).status).toBe(400)
+  expect((await report('0'.repeat(64), 'failed')).status).toBe(409)
+  expect((await report(placementItem.key, 'failed', owner)).status).toBe(403)
+  expect((await upload(placementItem.key, bytes)).status).toBe(204)
+  expect(await failed()).toEqual({ total: 0, phrases: [] })
+
   const obsolete = (await queue()).find(({ text }) => text === lockedText)
   if (!obsolete) throw new Error('Фраза закрытого урока не попала в очередь')
   await api.db.update(learnLessons).set({ published: null }).where(eq(learnLessons.key, 'closed'))
@@ -312,4 +336,33 @@ it('озвучивает только опубликованные фразы, �
     .from(sites)
     .where(eq(sites.id, api.demoSiteId))
   expect(site?.settings).toMatchObject({ hideFromSearch: true })
+})
+
+it('отказы отключённого компьютера не держат фразу в списке незаписанных', async () => {
+  const paired = await exchange((await issue()).code)
+  const { token } = (await paired.json()) as { token: string }
+  const headers = { authorization: `Bearer ${token}` }
+  expect((await putJson(`${path}/settings`, admin, { ...profile, speed: 1.1 })).status).toBe(200)
+  const queue = (await (await api.app.request(`${path}/queue`, { headers })).json()) as {
+    items: { key: string }[]
+  }
+  const [item] = queue.items
+  if (!item) throw new Error('Очередь теста пуста')
+  const reported = await api.app.request(`${path}/${item.key}/failure`, {
+    method: 'POST',
+    headers: { ...headers, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ reason: 'failed' }),
+  })
+  expect(reported.status).toBe(204)
+  const failed = async () =>
+    ((await (await api.app.request(path, { headers: owner })).json()) as { failed: unknown }).failed
+  expect(await failed()).toMatchObject({ total: 1 })
+  const computers = (await (
+    await api.app.request(`${path}/computers`, { headers: admin })
+  ).json()) as {
+    id: string
+  }[]
+  for (const { id } of computers)
+    await api.app.request(`${path}/computers/${id}`, { method: 'DELETE', headers: admin })
+  expect(await failed()).toEqual({ total: 0, phrases: [] })
 })

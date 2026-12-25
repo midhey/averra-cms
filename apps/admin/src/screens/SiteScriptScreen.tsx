@@ -33,19 +33,21 @@ import {
   PreviewSkeleton,
 } from '../editor/Preview'
 import { SandboxPreview } from '../editor/SandboxPreview'
-import { SiteHistory } from '../editor/SiteHistory'
+import { SiteHistory, useRestoringRevision } from '../editor/SiteHistory'
 import {
   draftChangedNotice,
   freshLoadedNotice,
   isDraftChanged,
   useDraftActions,
 } from '../editor/use-draft-save'
-import { ApiRequestError, apiRequestError, messageOf } from '../errors'
+import { apiRequestError, messageOf } from '../errors'
 import { zodFieldErrors } from '../forms/field-errors'
+import { useLearnPreview } from '../learn/use-learn-preview'
 import { mediaMapOf } from '../media/media-format'
 import { mediaQuery, pageQuery, queryKeys, siteQuery, siteScriptQuery } from '../queries'
 import { UnsavedChangesGuard, useReportUnsaved } from '../seo/unsaved'
 import { CodeEditor } from '../ui/CodeEditor'
+import { FormLock } from '../ui/FormLock'
 import { InlineAlert } from '../ui/InlineAlert'
 import { LongTextField } from '../ui/LongTextField'
 import { Note } from '../ui/Note'
@@ -188,17 +190,8 @@ function SiteScriptEditor({ siteId, state }: { siteId: string; state: State }) {
     },
     publishedNotice: () => ({ tone: 'success', text: 'Опубликовано: сайт пересобирается' }),
     failText: { publish: 'Не опубликовано' },
-    async onFailure(error, action) {
-      // Скрипт поменяли в другом месте, пока он был открыт: показываем свежий и публиковать даём решить
-      if (action === 'publish' && error instanceof ApiRequestError && error.status === 409) {
-        const res = await scriptApi.$get({ param })
-        if (res.status === 200) accept(await res.json())
-        return { conflict: true, notice: { tone: 'warning', text: messageOf(error) } }
-      }
-      // При сохранении правки в форме — их свежий черновик не заменяет: человек решает сам
-      if (isDraftChanged(error)) return draftChangedNotice(error)
-      return undefined
-    },
+    // Скрипт поменяли в другом месте: свежий черновик правки в форме не заменяет, человек решает сам
+    onFailure: (error) => (isDraftChanged(error) ? draftChangedNotice(error) : undefined),
   })
 
   // Черновик с сервера вместо формы: после возврата из истории и по «Загрузить свежую версию»
@@ -216,6 +209,9 @@ function SiteScriptEditor({ siteId, state }: { siteId: string; state: State }) {
       setReloading(false)
     }
   }
+
+  // Возврат версии и загрузка свежего черновика заменяют форму целиком: поля на это время закрыты
+  const locked = useRestoringRevision(siteId, 'script') || reloading
 
   const showProblems = () => {
     const line = problems.find((item) => item.level === 'error' && item.line !== undefined)?.line
@@ -246,34 +242,36 @@ function SiteScriptEditor({ siteId, state }: { siteId: string; state: State }) {
             ссылки и формы обязаны работать. На сайте скрипт — отдельным файлом, после загрузки
             страницы. Скрипты отдельных блоков — на вкладке «Скрипт» своего блока.
           </Note>
-          <CodeEditor
-            label="Скрипт"
-            hint="Тело функции: можно await, нельзя import. Ошибка в скрипте не ломает страницу и другие скрипты"
-            language="js"
-            value={form.script}
-            onChange={(script) => {
-              setForm((current) => ({ ...current, script }))
-              actions.clear()
-            }}
-            marks={codeMarks(problems)}
-            textareaRef={codeRef}
-          />
-          <CodeProblems
-            id={problemsId}
-            problems={problems}
-            onJump={(line) => selectCodeLine(codeRef.current, line)}
-          />
-          <LongTextField
-            label="Домены внешних скриптов"
-            hint="Один на строку, например https://widget.example.ru. С них скрипту можно грузить код, стили, картинки, фреймы и делать запросы — их разрешит CSP сайта. Метрику и GA4 добавлять не нужно"
-            mono
-            value={form.origins}
-            error={originsError}
-            onChange={(origins) => {
-              setForm((current) => ({ ...current, origins }))
-              actions.clear()
-            }}
-          />
+          <FormLock locked={locked}>
+            <CodeEditor
+              label="Скрипт"
+              hint="Тело функции: можно await, нельзя import. Ошибка в скрипте не ломает страницу и другие скрипты"
+              language="js"
+              value={form.script}
+              onChange={(script) => {
+                setForm((current) => ({ ...current, script }))
+                actions.clear()
+              }}
+              marks={codeMarks(problems)}
+              textareaRef={codeRef}
+            />
+            <CodeProblems
+              id={problemsId}
+              problems={problems}
+              onJump={(line) => selectCodeLine(codeRef.current, line)}
+            />
+            <LongTextField
+              label="Домены внешних скриптов"
+              hint="Один на строку, например https://widget.example.ru. С них скрипту можно грузить код, стили, картинки, фреймы и делать запросы — их разрешит CSP сайта. Метрику и GA4 добавлять не нужно"
+              mono
+              value={form.origins}
+              error={originsError}
+              onChange={(origins) => {
+                setForm((current) => ({ ...current, origins }))
+                actions.clear()
+              }}
+            />
+          </FormLock>
           <div className={styles.actions}>
             <DraftActionBar
               draft={actions}
@@ -295,9 +293,7 @@ function SiteScriptEditor({ siteId, state }: { siteId: string; state: State }) {
             unsaved={unsaved}
             busy={actions.pending || reloading}
             version={() => version.current}
-            onRestored={async () => {
-              await reload()
-            }}
+            onRestored={reload}
             onLoadFresh={reload}
           />
         </div>
@@ -321,6 +317,7 @@ function ScriptPreview({ siteId, script }: { siteId: string; script: string }) {
   const customBlocks = useCustomBlockMap(siteId)
   const pending = main.isPending || library.isPending
   const content = main.data?.draft
+  const { learn } = useLearnPreview(site, content?.blocks)
   const scripts = useMemo(() => {
     const list = script.trim() === '' ? [] : [{ label: 'сайт', file: siteScriptFile(script) }]
     for (const key of customBlockKeysOf({ blocks: visibleBlocks(content?.blocks ?? []) })) {
@@ -353,6 +350,7 @@ function ScriptPreview({ siteId, script }: { siteId: string; script: string }) {
           <SandboxPreview
             title="Главная со скриптами"
             content={content}
+            learn={learn}
             theme={site.theme}
             media={media}
             device={device}
@@ -363,6 +361,7 @@ function ScriptPreview({ siteId, script }: { siteId: string; script: string }) {
           <Preview
             title="Предпросмотр главной"
             content={content}
+            learn={learn}
             theme={site.theme}
             media={media}
             device={device}

@@ -9,7 +9,13 @@ import {
 } from '@averra/schema'
 import { describe, expect, it } from 'vitest'
 import { ApiRequestError } from '../errors'
-import { adoptFooterLook, adoptHeaderLook, isLookConflict } from './look-conflict'
+import {
+  adoptFooterLook,
+  adoptHeaderLook,
+  isLookConflict,
+  onlyFooterLookChanged,
+  onlyHeaderLookChanged,
+} from './look-conflict'
 
 describe('вид сменил владелец', () => {
   it('403 с кодом вида — конфликт вида, другие отказы (в том числе другой 403) — нет', () => {
@@ -41,6 +47,26 @@ describe('вид сменил владелец', () => {
       const fresh = { ...defaultFooter, [key]: 'probe' } as unknown as typeof defaultFooter
       expect(adoptFooterLook(defaultFooter, fresh)[key]).toBe('probe')
     }
+  })
+
+  it('отличает смену одного вида от смены вида вместе с текстами', () => {
+    const look = { ...defaultHeader, layout: 'minimal' as const }
+    expect(onlyHeaderLookChanged(defaultHeader, look)).toBe(true)
+    expect(onlyHeaderLookChanged(defaultHeader, { ...look, logoText: 'Новое имя' })).toBe(false)
+    const footerLook = { ...defaultFooter, layout: 'big' as const }
+    expect(onlyFooterLookChanged(defaultFooter, footerLook)).toBe(true)
+    expect(onlyFooterLookChanged(defaultFooter, { ...footerLook, text: 'Новое' })).toBe(false)
+  })
+
+  it('поля своего вида: при том же виде это тексты, при другом — часть нового вида', () => {
+    const own = (key: string, tagline: string) => ({
+      ...defaultHeader,
+      custom: { key, props: { tagline } },
+    })
+    expect(onlyHeaderLookChanged(own('site-header', 'Было'), own('site-header', 'Стало'))).toBe(
+      false,
+    )
+    expect(onlyHeaderLookChanged(own('site-header', 'Было'), own('promo', 'Стало'))).toBe(true)
   })
 
   it('подвал: вид с сервера, тексты свои', () => {

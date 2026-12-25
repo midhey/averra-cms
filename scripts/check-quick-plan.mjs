@@ -154,7 +154,7 @@ export function planFor(changed, workspace, options = {}) {
       continue
     }
     typecheckWithDependents.add(pkg.name)
-    if (pkg.name === '@averra/api' && (rel.startsWith('drizzle/') || rel === 'src/db/schema.ts')) {
+    if (pkg.name === '@averra/api' && /^(drizzle\/|src\/db\/schema(\.ts$|\/))/.test(rel)) {
       addTests(pkg.name, ['src/db/'])
     } else {
       addTests(pkg.name, nearTests(pkg.name, rel))
@@ -248,11 +248,11 @@ export const adminSections = new Map([
   ['footer', ['footer', 'screens']],
   ['header', ['header', 'editor', 'screens']],
   ['invitations', ['invitations']],
-  ['leads', ['leads', 'screens']],
-  ['learn', ['learn', 'editor']],
-  ['learn-app', ['learn-app', 'learn', 'screens']],
+  ['leads', ['leads', 'editor', 'screens']],
+  ['learn', ['learn', 'editor', 'screens']],
+  ['learn-app', ['learn-app', 'learn', 'editor', 'screens']],
   ['mail', ['mail', 'screens']],
-  ['notifications', ['notifications', 'screens']],
+  ['notifications', ['notifications', 'editor', 'screens']],
   ['pages', ['pages', 'learn', 'publish', 'screens', 'status']],
   ['preview', ['preview']],
   ['publish', ['publish', 'screens']],
@@ -270,7 +270,8 @@ function nearTests(name, rel) {
   const parts = rel.split('/')
   const [top, dir, sub] = parts
   if (name === '@averra/api') {
-    if (top === 'src' && dir === 'modules' && sub && parts.length > 3) {
+    // modules/shared читают почти все модули, а своих тестов в нём нет
+    if (top === 'src' && dir === 'modules' && sub !== 'shared' && parts.length > 3) {
       return [`src/modules/${sub}/`]
     }
     // Остальное в src — общее: mail, auth, db, publish, notifications и файлы корня (app.ts,

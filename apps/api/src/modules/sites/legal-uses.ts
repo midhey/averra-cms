@@ -2,7 +2,7 @@ import { legalPages, type PageContent } from '@averra/schema'
 import { eq } from 'drizzle-orm'
 import type { Db } from '../../db/client'
 import { pages } from '../../db/schema'
-import { readStoredSettings } from '../settings/read'
+import { readStoredSettings } from '../shared/stored-settings'
 
 // Кто ссылается на страницу как на политику конфиденциальности или согласие на обработку
 // персональных данных. Такую опубликованную страницу удалять нельзя (DELETE /pages/:slug):

@@ -22,10 +22,11 @@ import { pageRevisions, pages, siteMembers, sites } from '../../db/schema'
 import type { Tx } from '../../mail/outbox'
 import { customBlocksRepo } from '../custom-blocks/repo'
 import { cssMediaIds } from '../custom-blocks/service'
-import { publishedFooter } from '../footer/read'
-import { publishedHeader } from '../header/read'
-import { readStoredSettings } from '../settings/read'
-import { publishedTheme } from '../theme/read'
+import { mediaGone } from '../shared/media-library'
+import { publishedFooter } from '../shared/stored-footer'
+import { publishedHeader } from '../shared/stored-header'
+import { readStoredSettings } from '../shared/stored-settings'
+import { publishedTheme } from '../shared/stored-theme'
 import { usedCustomBlockKeys } from './used-custom-blocks'
 
 /**
@@ -36,6 +37,9 @@ export function defaultSiteName(siteUrl: string | undefined) {
   // Название — до 80 символов (SiteName), а домен бывает длиннее
   return siteUrl ? new URL(siteUrl).hostname.slice(0, SITE_NAME_MAX) : 'Мой сайт'
 }
+
+/** Откатывает запись черновика, картинку которого удалили */
+class MediaGoneError extends Error {}
 
 export function sitesRepo(db: Db) {
   const unpublished = sql<boolean>`(${pages.published} is null
@@ -98,6 +102,33 @@ export function sitesRepo(db: Db) {
         .values({ siteId: site.id, slug: MAIN_PAGE_SLUG, title: name, draft: { blocks: [] } })
       return site
     })
+  }
+
+  /**
+   * Запись черновика и проверка его картинок в одной транзакции. Удаление картинки держит строку
+   * сайта (media/repo.ts): либо оно дождётся этой записи и увидит ссылку, либо запись дождётся его
+   * и откатится. Строка сайта — после страницы: в том же порядке их берут публикация, вставка
+   * страницы (внешний ключ) и загрузка шаблона сайта, иначе они ждали бы друг друга
+   */
+  async function writeWithMedia<T>(
+    siteId: string,
+    content: PageContent,
+    write: (tx: Tx) => Promise<T>,
+  ): Promise<T | 'media'> {
+    const ids = collectMediaRefs(content).map((ref) => ref.mediaId)
+    try {
+      return await db.transaction(async (tx) => {
+        const written = await write(tx)
+        if (ids.length > 0) {
+          await tx.select({ id: sites.id }).from(sites).where(eq(sites.id, siteId)).for('key share')
+          if (await mediaGone(tx, siteId, ids)) throw new MediaGoneError()
+        }
+        return written
+      })
+    } catch (error) {
+      if (error instanceof MediaGoneError) return 'media'
+      throw error
+    }
   }
 
   return {
@@ -254,38 +285,46 @@ export function sitesRepo(db: Db) {
       return page
     },
 
-    /** Создаёт страницу или заменяет её черновик. Опубликованная версия не меняется */
-    async saveDraft(siteId: string, slug: string, title: string, content: PageContent) {
-      const [page] = await db
-        .insert(pages)
-        .values({ siteId, slug, title, draft: content })
-        .onConflictDoUpdate({
-          target: [pages.siteId, pages.slug],
-          set: { title, draft: content, updatedAt: new Date() },
-        })
-        .returning()
-      if (!page) throw new Error('База не вернула сохранённую страницу')
-      return page
+    /**
+     * Создаёт страницу или заменяет её черновик. Опубликованная версия не меняется. 'media' —
+     * картинку черновика успели удалить из медиатеки, ничего не записано
+     */
+    saveDraft(siteId: string, slug: string, title: string, content: PageContent) {
+      return writeWithMedia(siteId, content, async (tx) => {
+        const [page] = await tx
+          .insert(pages)
+          .values({ siteId, slug, title, draft: content })
+          .onConflictDoUpdate({
+            target: [pages.siteId, pages.slug],
+            set: { title, draft: content, updatedAt: new Date() },
+          })
+          .returning()
+        if (!page) throw new Error('База не вернула сохранённую страницу')
+        return page
+      })
     },
 
     /**
      * Меняет черновик только существующей страницы. Нет такой — undefined. expected — версия
      * черновика (updatedAt), которую видел редактор: другая — тоже undefined, черновик не меняется.
-     * Сверка и запись — одним UPDATE, так что правка между ними не проскочит
+     * Сверка и запись — одним UPDATE, так что правка между ними не проскочит. 'media' — картинку
+     * черновика успели удалить из медиатеки, ничего не записано
      */
-    async updateDraft(
+    updateDraft(
       siteId: string,
       slug: string,
       title: string,
       content: PageContent,
       expected?: string,
     ) {
-      const [page] = await db
-        .update(pages)
-        .set({ title, draft: content, updatedAt: new Date() })
-        .where(and(pageIs(siteId, slug), expected ? draftVersionIs(expected) : undefined))
-        .returning()
-      return page
+      return writeWithMedia(siteId, content, async (tx) => {
+        const [page] = await tx
+          .update(pages)
+          .set({ title, draft: content, updatedAt: new Date() })
+          .where(and(pageIs(siteId, slug), expected ? draftVersionIs(expected) : undefined))
+          .returning()
+        return page
+      })
     },
 
     /**

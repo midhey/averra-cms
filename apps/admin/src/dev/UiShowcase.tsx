@@ -40,6 +40,7 @@ import { roleHints, roleLabels } from '../invitations/invitation-format'
 import { LeadSummaryView } from '../leads/LeadSummary'
 import { AccessTerm } from '../learn/AccessTerm'
 import { AudioCoverage } from '../learn/AudioCoverage'
+import { AudioFailures } from '../learn/AudioFailures'
 import { AudioPairingCommands, AudioServerCard } from '../learn/AudioScreen'
 import type { AudioServer } from '../learn/audio-status'
 import { LearnAccessLabel, LearnStatus, LessonStatus } from '../learn/authoring-ui'
@@ -263,6 +264,8 @@ const mediaUsageExample: readonly MediaUse[] = [
   { kind: 'page', slug: 'ceny', title: 'Цены', state: 'both' },
   { kind: 'header' },
   { kind: 'seo', roles: ['картинка для соцсетей'] },
+  { kind: 'cabinet-logo' },
+  { kind: 'course-cover' },
   { kind: 'block', key: '', title: 'неопубликованный блок' },
 ]
 
@@ -1141,6 +1144,17 @@ export function UiShowcase() {
               <AudioCoverage title="Есть записи" ready={12} total={20} />
               <AudioCoverage title="В очереди" ready={0} total={8} />
               <AudioCoverage title="Без фраз" ready={0} total={0} />
+              <AudioFailures
+                total={7}
+                phrases={[
+                  {
+                    key: 'long',
+                    text: 'Good morning! Where did you go last weekend? I went to the lake with my friends…',
+                    reason: 'long',
+                  },
+                  { key: 'failed', text: 'Nice to meet you.', reason: 'failed' },
+                ]}
+              />
               <AudioPairingCommands origin="https://admin.example.test" code="ABCD-2345" />
             </div>
           </Card>

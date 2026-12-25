@@ -1,3 +1,4 @@
+import { headOf } from '../../text'
 import type { NotificationMessage } from '../events'
 
 // Сообщение для Telegram с parse_mode HTML. Telegram разбирает в нём только свои теги, а всё
@@ -36,7 +37,7 @@ export function fitValues(values: readonly string[], budget: number) {
   })
   return values.map((value, index) => {
     const limit = limits[index] ?? 0
-    return value.length <= limit ? value : `${value.slice(0, Math.max(limit - 1, 0)).trimEnd()}…`
+    return value.length <= limit ? value : `${headOf(value, Math.max(limit - 1, 0)).trimEnd()}…`
   })
 }
 

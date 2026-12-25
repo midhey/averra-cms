@@ -2,8 +2,8 @@ import { LEGAL_NOTE_BLOCK_ID, legalPages } from '@averra/schema'
 import { eq } from 'drizzle-orm'
 import type { Db } from '../../db/client'
 import { notificationRecipients, pages } from '../../db/schema'
-import { readStoredSettings } from '../settings/read'
-import { effectiveSiteUrl } from '../settings/repo'
+import { effectiveSiteUrl } from '../shared/site-url'
+import { readStoredSettings } from '../shared/stored-settings'
 
 /**
  * Что заполнить перед запуском сайта клиента. Отдаём все пункты с done, а не только незаполненные:

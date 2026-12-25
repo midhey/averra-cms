@@ -22,9 +22,10 @@ import { type AuthEnv, forbidden, notFound, requireSite } from '../../auth/middl
 import type { Db } from '../../db/client'
 import { conflict } from '../../errors'
 import type { MediaStorage } from '../../media/storage'
-import { validate } from '../../validate'
-import { mediaRepo } from '../media/repo'
+import { settingsChanged } from '../../settings-version'
+import { draftVersionQuery, validate } from '../../validate'
 import { mediaVariantResponse } from '../media/routes'
+import { findMediaFiles } from '../shared/media-library'
 import { sitesRepo } from '../sites/repo'
 import type { LearnAudioRepo } from './audio-repo'
 import { learnAudioFileResponse } from './audio-routes'
@@ -49,7 +50,6 @@ export function learnAppRoutes(
 ) {
   const learn = learnRepo(db)
   const sites = sitesRepo(db)
-  const media = mediaRepo(db)
   const reference = learnReferenceRepo(db)
 
   async function publicTheme() {
@@ -100,7 +100,7 @@ export function learnAppRoutes(
         const { logo, cabinet } = await learnSiteBrand(db, site)
         if (mediaId !== logo && mediaId !== cabinet.logo?.light && mediaId !== cabinet.logo?.dark)
           return c.json(missing, 404)
-        const found = await media.findFiles(mediaId)
+        const found = await findMediaFiles(db, mediaId)
         const variant =
           found?.variants.find(({ format }) => format === 'svg' || format === 'webp') ??
           found?.variants[0]
@@ -124,7 +124,7 @@ export function learnAppRoutes(
           )
         )
           return c.json(missing, 404)
-        const found = await media.findFiles(mediaId)
+        const found = await findMediaFiles(db, mediaId)
         if (
           !found ||
           found.siteId !== site.id ||
@@ -145,9 +145,8 @@ export function learnAppRoutes(
         const { mediaId } = c.req.valid('param')
         const site = await sites.installationSite()
         const missing = notFound('Обложка курса не найдена')
-        if (!site || !(await courseUsesCover(db, site.id, mediaId, 'published')))
-          return c.json(missing, 404)
-        const found = await media.findFiles(mediaId)
+        if (!site || !(await courseUsesCover(db, site.id, mediaId))) return c.json(missing, 404)
+        const found = await findMediaFiles(db, mediaId)
         if (!found || found.siteId !== site.id) return c.json(missing, 404)
         const webp = found.variants
           .filter(({ format }) => format === 'webp')
@@ -242,13 +241,16 @@ export function learnAdminRoutes(db: Db, appUrl?: string, rebuild: LearnLandingR
       validate('param', LearnSiteParams),
       manage,
       validate('json', LearnCabinetSettingsUpdate),
+      draftVersionQuery,
       async (c) => {
         const saved = await saveLearnCabinetSettings(
           db,
           c.req.valid('param').siteId,
           c.req.valid('json'),
+          c.req.valid('query').version,
         )
         if (!saved) return c.json(notFound('Сайт не найден'), 404)
+        if (saved === 'changed') return c.json(settingsChanged(), 409)
         if (saved.issues)
           return c.json(conflict('Проверьте картинки в настройках кабинета', saved.issues), 409)
         return c.json(saved.settings, 200)

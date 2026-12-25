@@ -17,11 +17,16 @@ export function SpeakFields({
   language,
   checked,
   submit,
+  saved,
   skip,
 }: ExerciseFieldsProps<'speak'> & { skip: () => void }) {
   const recording = useRef<ReturnType<typeof recordSpeech>>(undefined)
   const [listening, setListening] = useState(false)
-  const [heard, setHeard] = useState<{ text: string; score: number }>()
+  const [heard, setHeard] = useState(() =>
+    typeof saved === 'string'
+      ? { text: saved, score: learnSpeechScore(exercise.phrase, saved) }
+      : undefined,
+  )
   const [error, setError] = useState('')
 
   function cancel() {

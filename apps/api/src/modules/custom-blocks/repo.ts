@@ -120,7 +120,7 @@ export const viewOf = (row: Row): CustomBlockView => {
 /** Страница, на которой стоит свой блок: в черновике и/или на сайте */
 export type CustomBlockUsage = { slug: string; title: string; draft: boolean; published: boolean }
 
-export function customBlocksRepo(db: Db) {
+export function customBlocksRepo(db: Db | Tx) {
   const blockIs = (siteId: string, key: string) =>
     and(eq(customBlocks.siteId, siteId), eq(customBlocks.key, key))
 

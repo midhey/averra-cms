@@ -39,6 +39,14 @@ export const formOf = (theme: Theme): ThemeForm => ({
   ...(theme.palette && { palette: theme.palette }),
 })
 
+/** Готовая тема поверх формы: меняет то, что задаёт сама, — свои настройки сайта остаются */
+export const withPreset = (form: ThemeForm, { colors, fonts, radius }: Theme): ThemeForm => ({
+  ...form,
+  colors: { ...colors },
+  fonts: { ...form.fonts, ...fonts },
+  radius,
+})
+
 /**
  * Необязательные части темы из формы: пустое — как будто их нет (так тема без них остаётся
  * равной сохранённой). Кольцо фокуса — только дописанным цветом: недописанное покажет схема

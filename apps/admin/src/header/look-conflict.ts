@@ -4,12 +4,15 @@ import {
   HEADER_LOOK_FIELDS,
   type Header,
   LOOK_LOCKED_CODE,
+  sameFooter,
+  sameHeader,
 } from '@averra/schema'
 import { ApiRequestError } from '../errors'
 
 // Администратор сайта вид шапки и подвала не меняет (header.look), но его форма держит копию вида,
 // снятую при открытии экрана. Владелец успел поменять вид — сервер отвечает 403, хотя администратор
-// трогал только тексты. Тогда экран берёт новый вид с сервера и оставляет его тексты
+// трогал только тексты. Тогда экран берёт новый вид с сервера и оставляет его тексты. Если вместе с
+// видом сменились и тексты, форма затёрла бы их при следующем сохранении — это обычный конфликт
 
 /** Сообщение под кнопками, когда вид сменился у владельца */
 export const LOOK_CHANGED_NOTICE =
@@ -39,3 +42,13 @@ export const adoptFooterLook = (form: Footer, fresh: Footer): Footer => ({
   ...pickFields(fresh, FOOTER_LOOK_FIELDS),
   custom: fresh.custom?.key === form.custom?.key ? form.custom : fresh.custom,
 })
+
+/**
+ * Черновик отличается от того, на котором стоят правки (seen), только видом: тексты в нём те же,
+ * и форма со своими текстами ничего чужого не затрёт
+ */
+export const onlyHeaderLookChanged = (seen: Header, fresh: Header) =>
+  sameHeader(adoptHeaderLook(seen, fresh), fresh)
+
+export const onlyFooterLookChanged = (seen: Footer, fresh: Footer) =>
+  sameFooter(adoptFooterLook(seen, fresh), fresh)

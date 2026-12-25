@@ -114,6 +114,11 @@ export const themePresets: readonly ThemePreset[] = [
   },
 ]
 
-/** Готовая тема, с которой тема совпадает целиком, — её карточка на экране выбрана */
-export const presetOf = (theme: Theme) =>
-  themePresets.find((preset) => sameTheme(preset.theme, theme))
+/**
+ * Готовая тема, с которой совпадают цвета, шрифты заголовков и текста и скругления, — её карточка на
+ * экране выбрана. Палитра, фон, CSS окон и прочее — свои настройки сайта: готовая тема их не задаёт
+ */
+export const presetOf = ({ colors, fonts: { heading, body }, radius }: Theme) =>
+  themePresets.find((preset) =>
+    sameTheme(preset.theme, { colors, fonts: { heading, body }, radius }),
+  )

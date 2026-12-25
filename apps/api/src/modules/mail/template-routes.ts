@@ -132,16 +132,15 @@ export function mailTemplateRoutes(db: Db, scope: 'site' | 'installation', learn
           return c.json({ ok: true, version: mailDraftVersion(input) }, 200)
         },
       )
-      .delete('/:template/draft', async (c) => {
-        await db
-          .update(mailTemplateTexts)
-          .set({ draft: null, draftUpdatedAt: null, draftUpdatedBy: null })
-          .where(
-            and(
-              templateScope(siteIdOf(c.req.param('siteId'))),
-              eq(mailTemplateTexts.template, c.req.param('template')),
-            ),
-          )
+      .delete('/:template/draft', draftVersionQuery, tokenDraftVersion, async (c) => {
+        const discarded = await save(
+          db,
+          siteIdOf(c.req.param('siteId')),
+          c.req.param('template') as MailTemplateId,
+          { draft: null, draftUpdatedAt: null, draftUpdatedBy: null },
+          c.req.valid('query').version,
+        )
+        if (!discarded) return c.json(draftChanged(MAIL_CHANGED), 409)
         return c.json({ ok: true, version: mailDraftVersion(null) }, 200)
       })
       // Публикуется присланный текст, а черновик очищается. ?version= — версия черновика, который

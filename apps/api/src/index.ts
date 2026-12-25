@@ -1,4 +1,5 @@
 import { mkdirSync, readFileSync } from 'node:fs'
+import type { Server } from 'node:http'
 import { join } from 'node:path'
 import { setupZodMessages } from '@averra/schema'
 import { serve } from '@hono/node-server'
@@ -28,10 +29,13 @@ import { invitationsRepo } from './modules/invitations/repo'
 import { leadsRepo } from './modules/leads/repo'
 import { learnAudioRepo } from './modules/learn/audio-repo'
 import { startLearnVoice } from './modules/learn/audio-server'
+import { learnPaymentsService } from './modules/learn/payments'
 import { learnProgressRepo } from './modules/learn/progress-repo'
+import { startRefundWatch } from './modules/learn/refund-watch'
 import { createLearnAuth, learnAccountAddon } from './modules/learn/student-auth'
 import { sitesRepo } from './modules/sites/repo'
 import { collectStatus } from './modules/status/service'
+import { cleanupSessions } from './modules/users/repo'
 import { createChannels } from './notifications/channels'
 import { type NotificationDeps, notifyDepsOf } from './notifications/deps'
 import { probePublicHttps, publicTargets } from './notifications/public-probe'
@@ -55,6 +59,7 @@ import { publishedSite } from './publish/published-site'
 import { createPublishQueue } from './publish/queue'
 import { defaultRendererDir, rendererProcess } from './publish/renderer'
 import { releaseOutdated, staticSiteBuilder } from './publish/site-builder'
+import { SHUTDOWN_DEADLINE_MS, shutdownApi } from './shutdown'
 import { diskTargets, hostStatus } from './status/host'
 import { voiceHost } from './voice/client'
 
@@ -149,6 +154,8 @@ const learnAuth =
         secretBox: mail.secretBox,
       })
     : undefined
+const storage = diskStorage(config.MEDIA_DIR)
+const learnAudio = config.LEARN_ENABLED ? learnAudioRepo(db, storage) : undefined
 // Закрытые приглашения (в них адрес человека) живут столько же, сколько письма, а заявки —
 // столько, сколько задано у их сайта (lead_retention_days)
 const mailWorker = startMailWorker({
@@ -160,6 +167,7 @@ const mailWorker = startMailWorker({
   log: console.log,
   cleanupAlso: [
     { what: 'приглашения', run: (before) => invitationsRepo(db).cleanup(before) },
+    { what: 'просроченные сессии админки', run: (_before, now) => cleanupSessions(db, now) },
     { what: 'заявки', run: (_before, now) => leadsRepo(db).cleanup(now) },
     // После выключения кабинета сроки хранения уже полученных данных продолжают действовать.
     {
@@ -167,6 +175,8 @@ const mailWorker = startMailWorker({
       run: (_before, now) =>
         learnProgressRepo(db, config.LEARN_ATTEMPT_RETENTION_DAYS).cleanup(now),
     },
+    // Последней: сбой одного шага не даёт идти следующим
+    { what: 'ненужные записи озвучки', run: async (_before, now) => learnAudio?.cleanup(now) ?? 0 },
   ],
 })
 const mailStatus = mail.status()
@@ -222,7 +232,6 @@ for (const line of siteLines) console.log(line)
 
 // Публикация на сервере: после «Опубликовать» API собирает сайт отдельным процессом
 // Astro в новую папку релиза в PUBLISH_DIR и подменяет ею текущую. Без PUBLISH_DIR — выключена
-const storage = diskStorage(config.MEDIA_DIR)
 const publishQueue = config.PUBLISH_DIR
   ? createPublishQueue({
       db,
@@ -348,7 +357,6 @@ const serviceWatch = startServiceWatch({
 })
 
 // Голос на сервере: контейнер voice записывает фразы, пока в админке выбран «Сервер» или «Оба»
-const learnAudio = config.LEARN_ENABLED ? learnAudioRepo(db, storage) : undefined
 const learnVoice =
   learnAudio &&
   startLearnVoice({
@@ -357,7 +365,10 @@ const learnVoice =
     log: console.log,
   })
 
-export function serveApi(paymentProvider?: PaymentProvider) {
+export function serveApi(
+  paymentProvider: PaymentProvider | undefined = config.learnPayment &&
+    yookassaProvider(config.learnPayment),
+) {
   const app = createApp({
     db,
     auth,
@@ -385,8 +396,7 @@ export function serveApi(paymentProvider?: PaymentProvider) {
     learnAuth,
     cabinet,
     accountFrame,
-    paymentProvider:
-      paymentProvider ?? (config.learnPayment && yookassaProvider(config.learnPayment)),
+    paymentProvider,
     learnAttemptRetentionDays: config.LEARN_ATTEMPT_RETENTION_DAYS,
     publisher: publishQueue,
     published: config.PUBLISH_DIR ? publishedSite(config.PUBLISH_DIR) : undefined,
@@ -395,6 +405,18 @@ export function serveApi(paymentProvider?: PaymentProvider) {
     // Состояние установки: итоги бэкапов и обновлений от deploy/averra.sh и место на дисках
     host,
   })
+
+  // Возвраты, которые кабинет начал сам: провайдер мог не ответить или завершить их позже
+  const refundWatch =
+    config.LEARN_ENABLED && paymentProvider
+      ? startRefundWatch({
+          check: learnPaymentsService(db, paymentProvider, {
+            wake: () => mailWorker.wake(),
+            adminUrl: config.ADMIN_URL,
+            log: console.log,
+          }).checkRefunds,
+        })
+      : undefined
 
   const server = serve(
     {
@@ -443,25 +465,31 @@ export function serveApi(paymentProvider?: PaymentProvider) {
       process.exit(1)
     }
     shuttingDown = true
-    // Сначала обработчик писем: он допишет письмо, которое уже отправляет, и не возьмёт новых.
-    // База закрывается последней — обработчику и запросам она нужна до конца
     if (mailWorker.busy()) {
       console.log(
-        'API дожидается обработчика писем: письмо, которое уже отправляется, допишется ' +
-          '(при зависшем SMTP — до пары минут). Ctrl+C ещё раз — выйти сразу',
+        `API дожидается письма, которое уже отправляется (не дольше ${SHUTDOWN_DEADLINE_MS / 1000} с). ` +
+          'Ctrl+C ещё раз — выйти сразу',
       )
     }
-    // Идущая сборка сайта прерывается и соберётся заново при следующем старте (publish/queue.ts)
-    await publishQueue?.stop()
-    await learnVoice?.stop()
-    await serviceWatch.stop()
-    await binder.stop()
-    await notificationWorker.stop()
-    await mailWorker.stop()
-    server.close()
-    await mail.close()
-    await close()
-    process.exit(0)
+    const clean = await shutdownApi({
+      server: server as Server,
+      workers: [
+        // Идущая сборка сайта прерывается и соберётся заново при следующем старте (publish/queue.ts)
+        ['сборка сайта', async () => publishQueue?.stop()],
+        ['озвучка', async () => learnVoice?.stop()],
+        ['возвраты', async () => refundWatch?.stop()],
+        ['наблюдение за состоянием', serviceWatch.stop],
+        ['привязка Telegram', binder.stop],
+        ['уведомления', notificationWorker.stop],
+        ['письма', mailWorker.stop],
+      ],
+      close: async () => {
+        await mail.close()
+        await close()
+      },
+      log: console.log,
+    })
+    process.exit(clean ? 0 : 1)
   }
 
   process.on('SIGINT', shutdown)

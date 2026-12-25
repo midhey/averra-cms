@@ -1,7 +1,6 @@
 import {
   type CustomBlockDraft,
   customH1Types,
-  isLearnLandingType,
   MAIN_PAGE_SLUG,
   NOT_FOUND_PAGE_SLUG,
   type PageContent,
@@ -20,7 +19,7 @@ import { api } from '../api'
 import { ApiRequestError, apiRequestError, messageOf } from '../errors'
 import type { FieldProps, Widgets } from '../forms/SchemaForm'
 import { useDraftChrome } from '../header/use-draft-chrome'
-import { learnLandingQuery } from '../learn/learn-api'
+import { useLearnPreview } from '../learn/use-learn-preview'
 import { ImageField } from '../media/ImageField'
 import { mediaMapOf } from '../media/media-format'
 import { pagePath } from '../pages-format'
@@ -160,6 +159,9 @@ export function Editor({ site, page, customBlocks = NO_CUSTOM_BLOCKS }: EditorPr
   const [rescuing, setRescuing] = useState(false)
   // Идёт возврат версии из истории: сохранять и публиковать в это время нельзя
   const [restoring, setRestoring] = useState(false)
+  // Версия из истории, свежий черновик или копия страницы вот-вот заменят правки экрана: набранное
+  // за это время пропало бы, поэтому поля закрыты
+  const [locked, setLocked] = useState(false)
   const [historyOpen, setHistoryOpen] = useState(false)
   // Панель «SEO» в колонке полей — вместо полей блока, как история
   const [seoOpen, setSeoOpen] = useState(false)
@@ -354,12 +356,11 @@ export function Editor({ site, page, customBlocks = NO_CUSTOM_BLOCKS }: EditorPr
     () => (shown.data && shownRevision ? revisionPreview(shown.data.content) : undefined),
     [shown.data, shownRevision],
   )
-  const wantsLearn =
-    blocks.some(({ type }) => isLearnLandingType(type)) ||
-    shownPreview?.content?.blocks.some(({ type }) => isLearnLandingType(type))
-  const loadLearn = Boolean(site.learnEnabled && wantsLearn)
-  const learn = useQuery({ ...learnLandingQuery(site.id), enabled: loadLearn })
-  const learnPreview = loadLearn ? learn.data : null
+  const {
+    learn,
+    pending: learnPending,
+    failed: learnFailed,
+  } = useLearnPreview(site, [...blocks, ...(shownPreview?.content?.blocks ?? [])])
   // Шапка и подвал — черновики с экрана «Шапка и подвал», с подписью, если они не на сайте (B12).
   // Страница — та, что в предпросмотре: скрытая или короткая шапка видна сразу
   const chromeContent = shownPreview?.content ?? {
@@ -503,6 +504,7 @@ export function Editor({ site, page, customBlocks = NO_CUSTOM_BLOCKS }: EditorPr
   }
 
   async function loadFresh() {
+    setLocked(true)
     try {
       adopt(await reload.mutateAsync())
       await refreshPages()
@@ -512,6 +514,8 @@ export function Editor({ site, page, customBlocks = NO_CUSTOM_BLOCKS }: EditorPr
       focusAfterRemoval([() => document.getElementById(`${ids}-title`)])
     } catch (error) {
       draft.notify({ tone: 'danger', text: `Не удалось загрузить: ${messageOf(error)}` })
+    } finally {
+      setLocked(false)
     }
   }
 
@@ -561,6 +565,7 @@ export function Editor({ site, page, customBlocks = NO_CUSTOM_BLOCKS }: EditorPr
       return
     }
     setRescuing(true)
+    setLocked(true)
     try {
       const pagesApi = api.sites[':siteId'].pages
       let created: { slug: string; updatedAt: string } | undefined
@@ -612,6 +617,7 @@ export function Editor({ site, page, customBlocks = NO_CUSTOM_BLOCKS }: EditorPr
       })
     } finally {
       setRescuing(false)
+      setLocked(false)
     }
   }
 
@@ -628,6 +634,7 @@ export function Editor({ site, page, customBlocks = NO_CUSTOM_BLOCKS }: EditorPr
       return
     }
     setRestoring(true)
+    setLocked(true)
     draft.clear()
     try {
       adopt(await restoreRevision.mutateAsync(revision.id))
@@ -638,6 +645,7 @@ export function Editor({ site, page, customBlocks = NO_CUSTOM_BLOCKS }: EditorPr
       else draft.notify({ tone: 'danger', text: messageOf(error) })
     } finally {
       setRestoring(false)
+      setLocked(false)
     }
   }
 
@@ -777,7 +785,7 @@ export function Editor({ site, page, customBlocks = NO_CUSTOM_BLOCKS }: EditorPr
               Редактор страницы «{title.trim() || pagePath(page.slug)}»
             </h1>
             <span className={styles.siteName}>{site.name}</span>
-            <div className={styles.titleRow}>
+            <div className={styles.titleRow} inert={locked}>
               <label className="visually-hidden" htmlFor={`${ids}-title`}>
                 Заголовок страницы
               </label>
@@ -896,7 +904,7 @@ export function Editor({ site, page, customBlocks = NO_CUSTOM_BLOCKS }: EditorPr
           </div>
         )}
 
-        <div className={styles.blocks} {...columnProps('blocks')}>
+        <div className={styles.blocks} inert={locked} {...columnProps('blocks')}>
           <BlockList
             blocks={blocks}
             selectedId={selectedId}
@@ -919,7 +927,7 @@ export function Editor({ site, page, customBlocks = NO_CUSTOM_BLOCKS }: EditorPr
           ) : (
             <Preview
               content={shownPreview?.content ?? previewContent}
-              learn={learnPreview}
+              learn={learn}
               theme={theme.data?.published ?? site.theme}
               media={media}
               device={device}
@@ -937,7 +945,13 @@ export function Editor({ site, page, customBlocks = NO_CUSTOM_BLOCKS }: EditorPr
           )}
         </section>
 
-        <div ref={fieldsRef} className={styles.fields} {...columnProps('fields')}>
+        {/* История остаётся доступной: на её кнопке фокус, а полей на этом месте сейчас нет */}
+        <div
+          ref={fieldsRef}
+          className={styles.fields}
+          inert={locked && !historyOpen}
+          {...columnProps('fields')}
+        >
           {historyOpen ? (
             <History
               id={historyId}
@@ -986,9 +1000,9 @@ export function Editor({ site, page, customBlocks = NO_CUSTOM_BLOCKS }: EditorPr
               }}
               widgets={widgets}
               entries={entries}
-              learn={learnPreview}
-              learnPending={loadLearn && learn.isPending}
-              learnFailed={learn.isError && !learn.data}
+              learn={learn}
+              learnPending={learnPending}
+              learnFailed={learnFailed}
             />
           )}
         </div>

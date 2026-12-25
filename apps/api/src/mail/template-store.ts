@@ -1,7 +1,7 @@
 import { MailTemplateText } from '@averra/schema'
 import { and, eq, isNull } from 'drizzle-orm'
 import { mailTemplateTexts, sites } from '../db/schema'
-import { publishedTheme } from '../modules/theme/read'
+import { publishedTheme } from '../modules/shared/stored-theme'
 import { siteMailStyle } from './layout'
 import type { DbOrTx } from './outbox'
 import { type MailTemplateId, mailTemplates } from './templates'

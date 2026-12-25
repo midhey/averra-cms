@@ -33,7 +33,6 @@ await run(async () => {
       db,
       storage,
       images: sharpProcessor(),
-      maxBytes: config.MEDIA_MAX_BYTES,
       siteId: site.id,
       bytes,
     })

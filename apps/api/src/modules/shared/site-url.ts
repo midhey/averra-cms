@@ -1,6 +1,13 @@
 import type { SameSitePath } from '@averra/schema'
 
 /**
+ * Адрес опубликованного сайта: свой из настроек или адрес установки (SITE_URL). Без него нет
+ * canonical, og:url, og:image и адресов в sitemap.xml
+ */
+export const effectiveSiteUrl = (settings: { url: string }, installationUrl: string | undefined) =>
+  settings.url || installationUrl || null
+
+/**
  * Узнаёт ссылку https на свой сайт для проверки петель редиректов (redirectTableIssues). Хост
  * сравнивает URL, а не текст: https://example.ru:443/b и https://xn--e1afmkfd.xn--p1ai/b — тот же
  * сайт, что https://example.ru и https://пример.рф (порт по умолчанию отбрасывается, домен — в

@@ -1,5 +1,6 @@
 import {
   LearnAudioComputerParams,
+  LearnAudioFailure,
   LearnAudioPair,
   LearnAudioQueueQuery,
   LearnAudioSettingsInput,
@@ -16,9 +17,10 @@ import { type AuthEnv, forbidden, notFound, requireSite } from '../../auth/middl
 import type { Db } from '../../db/client'
 import { conflict } from '../../errors'
 import { createRateLimiter } from '../../rate-limit'
-import { validate, validationError } from '../../validate'
+import { settingsChanged } from '../../settings-version'
+import { draftVersionQuery, validate, validationError } from '../../validate'
 import { tokensRepo } from '../tokens/repo'
-import { inspectLearnAudio, learnAudioDurationFits } from './audio-format'
+import { inspectLearnAudio, learnAudioDurationFits, learnAudioFailureReason } from './audio-format'
 import { learnAudioPairing } from './audio-pairing'
 import { type LearnAudioRepo, usesServer } from './audio-repo'
 import type { LearnVoice } from './audio-server'
@@ -97,6 +99,7 @@ export function learnAudioSiteRoutes(
       validate('param', LearnSiteParams),
       manage,
       validate('json', LearnAudioSettingsInput),
+      draftVersionQuery,
       async (c) => {
         const { siteId } = c.req.valid('param')
         const input = c.req.valid('json')
@@ -111,7 +114,8 @@ export function learnAudioSiteRoutes(
             validationError([{ path: 'engine', message: 'Сервер пока не может готовить голос' }]),
             400,
           )
-        const saved = await audio.saveSettings(siteId, input)
+        const saved = await audio.saveSettings(siteId, input, c.req.valid('query').version)
+        if (saved === 'changed') return c.json(settingsChanged(), 409)
         return saved ? c.json(saved, 200) : c.json(notFound('Сайт не найден'), 404)
       },
     )
@@ -154,8 +158,8 @@ export function learnAudioSiteRoutes(
         for (;;) {
           const result = await audio.queue(siteId, actor.tokenId, limit)
           const left = until - Date.now()
-          if (result.queued || left <= 0 || c.req.raw.signal.aborted) return c.json(result, 200)
-          await audio.waitForWork(left, c.req.raw.signal)
+          if (result.queued || left <= 0 || !(await audio.waitForWork(left, c.req.raw.signal)))
+            return c.json(result, 200)
         }
       },
     )
@@ -164,16 +168,22 @@ export function learnAudioSiteRoutes(
       const actor = c.var.actor
       if (actor.kind !== 'token') return c.json(forbidden('Нужен токен компьютера'), 403)
       const bytes = await uploadBytes(c.req.raw)
-      if (!bytes) return c.json(tooLarge('Запись должна занимать не больше 2 МиБ'), 413)
       const pending = await audio.pending(siteId, key)
+      if (!bytes) {
+        if (pending) audio.fail(siteId, actor.tokenId, key, 'long')
+        return c.json(tooLarge('Запись должна занимать не больше 2 МиБ'), 413)
+      }
       if (!pending) return c.json(conflict('Фразы уже нет в очереди'), 409)
       const info = inspectLearnAudio(bytes)
+      const fits = info && learnAudioDurationFits(pending.text, info.durationMs)
+      // Коннектор прежней версии об отказе не сообщает: причину видно по самой записи
+      if (!fits) audio.fail(siteId, actor.tokenId, key, learnAudioFailureReason(info))
       if (!info)
         return c.json(
           { error: { code: 'audio_format', message: 'Нужен файл Ogg Opus или MP3' } },
           415,
         )
-      if (!learnAudioDurationFits(pending.text, info.durationMs))
+      if (!fits)
         return c.json(
           validationError([
             { path: 'audio', message: 'Длительность записи не подходит для этой фразы' },
@@ -187,6 +197,21 @@ export function learnAudioSiteRoutes(
       )
       return c.body(null, 204)
     })
+    .post(
+      '/:key/failure',
+      validate('param', LearnAudioSiteKeyParams),
+      computer,
+      validate('json', LearnAudioFailure),
+      async (c) => {
+        const { siteId, key } = c.req.valid('param')
+        const { actor } = c.var
+        if (actor.kind !== 'token') return c.json(forbidden('Нужен токен компьютера'), 403)
+        if (!(await audio.pending(siteId, key)))
+          return c.json(conflict('Фразы уже нет в очереди'), 409)
+        audio.fail(siteId, actor.tokenId, key, c.req.valid('json').reason)
+        return c.body(null, 204)
+      },
+    )
 }
 
 export function learnAudioPublicRoutes(db: Db, auth: Auth, script?: string, version = 'dev') {

@@ -25,7 +25,8 @@ export function voiceHost({ url, diskPath }: { url?: string; diskPath: string })
         body: JSON.stringify({ text: phrase.text, voice: phrase.voice, speed: phrase.speed }),
         signal,
       })
-      if (response.status === 422) throw new PhraseRejected('Контейнер озвучки отклонил фразу')
+      if (response.status === 413) throw new PhraseRejected('long')
+      if (response.status === 422) throw new PhraseRejected('failed')
       if (!response.ok) throw new Error(`Контейнер озвучки ответил ${response.status}`)
       return new Uint8Array(await response.arrayBuffer())
     },

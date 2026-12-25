@@ -347,6 +347,45 @@ test('одна «Сохранить» на экран: пометка у каж�
   await expect(page.getByText(/Не сохранено/)).toHaveCount(0)
 })
 
+test('редиректы сменили в другом месте: таблица на экране их не затирает, пока человек не выбрал', async ({
+  page,
+  demoSite,
+}) => {
+  const settings = sites[':siteId'].settings
+  const param = { siteId: demoSite.id }
+  const stored = async () => {
+    const res = await settings.$get({ param })
+    return res.status === 200 ? (await res.json()).settings.redirects : undefined
+  }
+  const elsewhere = async (from: string) =>
+    expect(
+      (await settings.$patch({ param, json: { redirects: [{ from, to: '/' }] } })).status,
+    ).toBe(200)
+
+  await page.goto('/seo/redirects')
+  const { region, field } = card(page, 'Редиректы')
+  const conflict = region.getByRole('alert')
+  await region.getByRole('button', { name: 'Добавить редирект' }).click()
+  await field('Откуда').fill('/moya')
+  await field('Куда').fill('/')
+  await elsewhere('/chuzhaya')
+  await saveAll(page).click()
+  await expect(conflict).toContainText('Настройки изменили в другом месте')
+  expect(await stored()).toEqual([{ from: '/chuzhaya', to: '/' }])
+
+  await conflict.getByRole('button', { name: 'Загрузить свежую версию' }).click()
+  await expect(field('Откуда')).toHaveValue('/chuzhaya')
+  await expect(conflict).toBeHidden()
+  await expect(page.getByText('Не всё сохранено')).toBeHidden()
+
+  await field('Откуда').fill('/moya')
+  await elsewhere('/eshche')
+  await saveAll(page).click()
+  await conflict.getByRole('button', { name: 'Сохранить мои правки поверх' }).click()
+  await expect(region.getByRole('status')).toHaveText(/Редиректы сохранены/)
+  expect(await stored()).toEqual([{ from: '/moya', to: '/' }])
+})
+
 test('адрес сайта набирается по буквам: экран жив, ошибка схемы — у поля', async ({ page }) => {
   await page.goto('/seo')
   const general = card(page, 'Основное')

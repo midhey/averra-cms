@@ -24,7 +24,7 @@ import type { InferResponseType } from 'hono/client'
 import { useDeferredValue, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { z } from 'zod'
 import { api } from '../api'
-import { CustomBlockHistory } from '../custom-blocks/CustomBlockHistory'
+import { CustomBlockHistory, useRestoringBlock } from '../custom-blocks/CustomBlockHistory'
 import { blockStatus, publishNotice } from '../custom-blocks/custom-block-format'
 import { FieldsBuilder } from '../custom-blocks/FieldsBuilder'
 import {
@@ -64,6 +64,7 @@ import { CodeEditor } from '../ui/CodeEditor'
 import { useConfirm } from '../ui/Confirm'
 import { Disclosure } from '../ui/Disclosure'
 import { Select, TextInput } from '../ui/Field'
+import { FormLock } from '../ui/FormLock'
 import { Icon } from '../ui/Icon'
 import { InlineAlert } from '../ui/InlineAlert'
 import { Note } from '../ui/Note'
@@ -244,13 +245,10 @@ function CustomBlockEditor({
       text: 'Черновик сохранён. На сайт он попадёт после публикации',
     },
     publishedNotice: (seen, result) => publishNotice(seen.placement, result),
-    async onFailure(error, action) {
-      // При сохранении правки в форме — их свежий черновик не заменяет: человек решает сам
-      if (action !== 'publish') return isDraftChanged(error) ? draftChangedNotice(error) : undefined
-      if (error instanceof ApiRequestError && error.status === 409) {
-        await reload()
-        return { conflict: true, notice: { tone: 'warning', text: messageOf(error) } }
-      }
+    onFailure(error, action) {
+      // Блок поменяли в другом месте: свежий черновик правки в форме не заменяет, человек решает сам
+      if (isDraftChanged(error)) return draftChangedNotice(error)
+      if (action !== 'publish') return undefined
       const issues = error instanceof ApiRequestError ? error.issues : []
       const list = issues.map((issue) => `${issue.path}: ${issue.message}`).join('; ')
       return {
@@ -282,18 +280,29 @@ function CustomBlockEditor({
     queryClient.setQueryData(queryKeys.customBlock(siteId, view.key), next)
   }
 
-  // Черновик поменяли со стороны (токен MCP): показываем свежий, публиковать его человек решит сам
+  // Черновик с сервера вместо формы, по «Загрузить свежую версию». true — загружен; сбой — итог под
+  // кнопками
   async function reload() {
     setReloading(true)
     try {
       const res = await blockApi.$get({ param })
-      if (res.status === 200) accept(await res.json())
+      if (res.status !== 200) throw await apiRequestError(res)
+      accept(await res.json())
+      actions.clear()
       await refresh()
-      return res.status === 200
+      return true
+    } catch (error) {
+      actions.notify({ tone: 'danger', text: `Не удалось загрузить: ${messageOf(error)}` })
+      return false
     } finally {
       setReloading(false)
     }
   }
+
+  // Возврат версии и загрузка свежего черновика заменяют форму целиком: поля на это время закрыты.
+  // Вкладка «История» открыта: возврат запускает её кнопка, и фокус должен остаться на ней
+  const restoring = useRestoringBlock(siteId, view.key)
+  const locked = (restoring || reloading) && part !== 'history'
 
   async function onDelete() {
     const yes = await confirm({
@@ -392,106 +401,110 @@ function CustomBlockEditor({
               { id: 'history', label: 'История' },
             ]}
           >
-            {part === 'basics' && <Basics form={form} errors={structureErrors} onChange={change} />}
-            {part === 'fields' && (
-              <div className={styles.panel}>
-                <Note>
-                  {placement === 'block'
-                    ? 'Поля видит редактор страницы.'
-                    : 'Поля — тексты своего вида в «Шапка и подвал»; меню, кнопка, логотип и «Организация» приходят данными site.'}{' '}
-                  Ключ поля — имя переменной в шаблоне.
-                </Note>
-                <FieldsBuilder
-                  fields={(form.fields ?? []) as CustomFieldInput[]}
-                  onChange={(fields) => change({ fields })}
-                  errors={structureErrors}
-                  path="fields"
-                  place={placement !== 'block'}
+            <FormLock locked={locked}>
+              {part === 'basics' && (
+                <Basics form={form} errors={structureErrors} onChange={change} />
+              )}
+              {part === 'fields' && (
+                <div className={styles.panel}>
+                  <Note>
+                    {placement === 'block'
+                      ? 'Поля видит редактор страницы.'
+                      : 'Поля — тексты своего вида в «Шапка и подвал»; меню, кнопка, логотип и «Организация» приходят данными site.'}{' '}
+                    Ключ поля — имя переменной в шаблоне.
+                  </Note>
+                  <FieldsBuilder
+                    fields={(form.fields ?? []) as CustomFieldInput[]}
+                    onChange={(fields) => change({ fields })}
+                    errors={structureErrors}
+                    path="fields"
+                    place={placement !== 'block'}
+                  />
+                </div>
+              )}
+              {part === 'template' && (
+                <div className={styles.panel}>
+                  <CodeEditor
+                    label="Шаблон Liquid"
+                    hint="HTML блока: {{ поле }} выводит значение (оно экранировано), {% for %} и {% if %} — циклы и условия. Без script и обработчиков on…"
+                    language="liquid"
+                    value={form.template ?? ''}
+                    onChange={(template) => change({ template })}
+                    marks={codeMarks(byPart('template'))}
+                    textareaRef={templateRef}
+                  />
+                  <CodeProblems
+                    id={problemsId}
+                    problems={byPart('template')}
+                    onJump={(line) => selectCodeLine(templateRef.current, line)}
+                  />
+                  <Cheatsheet fields={draft?.fields ?? []} place={placement !== 'block'} />
+                </div>
+              )}
+              {part === 'css' && (
+                <div className={styles.panel}>
+                  <CodeEditor
+                    label="CSS блока"
+                    hint="Каждое правило — только внутри блока, :scope — сам блок. Цвета и шрифты — переменными темы: var(--color-text), var(--font-heading)"
+                    language="css"
+                    value={form.css ?? ''}
+                    onChange={(css) => change({ css })}
+                    marks={codeMarks(byPart('css'))}
+                    textareaRef={cssRef}
+                  />
+                  <CodeProblems
+                    id={problemsId}
+                    problems={byPart('css')}
+                    onJump={(line) => selectCodeLine(cssRef.current, line)}
+                  />
+                </div>
+              )}
+              {part === 'script' && (
+                <div className={styles.panel}>
+                  <CodeEditor
+                    label="Скрипт блока"
+                    hint="Необязательно. Улучшение поверх рабочего HTML: без скрипта блок обязан работать. blocks — корни этих блоков на странице; код выполняется один раз после загрузки страницы, без import"
+                    language="js"
+                    value={form.script ?? ''}
+                    onChange={(script) => change({ script })}
+                    marks={codeMarks(byPart('script'))}
+                    textareaRef={scriptRef}
+                  />
+                  <CodeProblems
+                    id={problemsId}
+                    problems={byPart('script')}
+                    onJump={(line) => selectCodeLine(scriptRef.current, line)}
+                  />
+                  <Note>
+                    Скрипт подключается файлом только на страницах с этим блоком. Проверить его
+                    можно в предпросмотре: «Выполнять скрипт» — страница в изолированной рамке, без
+                    доступа к админке.
+                  </Note>
+                </div>
+              )}
+              {part === 'example' && (
+                <ExamplePanel siteId={siteId} draft={draft} form={form} onChange={change} />
+              )}
+              {(part === 'fields' || part === 'example') && byPart(part).length > 0 && (
+                <CodeProblems id={problemsId} problems={byPart(part)} />
+              )}
+              {part === 'history' && (
+                <CustomBlockHistory
+                  siteId={siteId}
+                  blockKey={view.key}
+                  unsaved={unsaved}
+                  version={() => version.current}
+                  onLoadFresh={reload}
+                  onRestored={(next) => {
+                    accept(next)
+                    actions.notify({
+                      tone: 'success',
+                      text: 'Версия возвращена в черновик. На сайт она попадёт после публикации',
+                    })
+                  }}
                 />
-              </div>
-            )}
-            {part === 'template' && (
-              <div className={styles.panel}>
-                <CodeEditor
-                  label="Шаблон Liquid"
-                  hint="HTML блока: {{ поле }} выводит значение (оно экранировано), {% for %} и {% if %} — циклы и условия. Без script и обработчиков on…"
-                  language="liquid"
-                  value={form.template ?? ''}
-                  onChange={(template) => change({ template })}
-                  marks={codeMarks(byPart('template'))}
-                  textareaRef={templateRef}
-                />
-                <CodeProblems
-                  id={problemsId}
-                  problems={byPart('template')}
-                  onJump={(line) => selectCodeLine(templateRef.current, line)}
-                />
-                <Cheatsheet fields={draft?.fields ?? []} place={placement !== 'block'} />
-              </div>
-            )}
-            {part === 'css' && (
-              <div className={styles.panel}>
-                <CodeEditor
-                  label="CSS блока"
-                  hint="Каждое правило — только внутри блока, :scope — сам блок. Цвета и шрифты — переменными темы: var(--color-text), var(--font-heading)"
-                  language="css"
-                  value={form.css ?? ''}
-                  onChange={(css) => change({ css })}
-                  marks={codeMarks(byPart('css'))}
-                  textareaRef={cssRef}
-                />
-                <CodeProblems
-                  id={problemsId}
-                  problems={byPart('css')}
-                  onJump={(line) => selectCodeLine(cssRef.current, line)}
-                />
-              </div>
-            )}
-            {part === 'script' && (
-              <div className={styles.panel}>
-                <CodeEditor
-                  label="Скрипт блока"
-                  hint="Необязательно. Улучшение поверх рабочего HTML: без скрипта блок обязан работать. blocks — корни этих блоков на странице; код выполняется один раз после загрузки страницы, без import"
-                  language="js"
-                  value={form.script ?? ''}
-                  onChange={(script) => change({ script })}
-                  marks={codeMarks(byPart('script'))}
-                  textareaRef={scriptRef}
-                />
-                <CodeProblems
-                  id={problemsId}
-                  problems={byPart('script')}
-                  onJump={(line) => selectCodeLine(scriptRef.current, line)}
-                />
-                <Note>
-                  Скрипт подключается файлом только на страницах с этим блоком. Проверить его можно
-                  в предпросмотре: «Выполнять скрипт» — страница в изолированной рамке, без доступа
-                  к админке.
-                </Note>
-              </div>
-            )}
-            {part === 'example' && (
-              <ExamplePanel siteId={siteId} draft={draft} form={form} onChange={change} />
-            )}
-            {(part === 'fields' || part === 'example') && byPart(part).length > 0 && (
-              <CodeProblems id={problemsId} problems={byPart(part)} />
-            )}
-            {part === 'history' && (
-              <CustomBlockHistory
-                siteId={siteId}
-                blockKey={view.key}
-                unsaved={unsaved}
-                version={() => version.current}
-                onLoadFresh={reload}
-                onRestored={(next) => {
-                  accept(next)
-                  actions.notify({
-                    tone: 'success',
-                    text: 'Версия возвращена в черновик. На сайт она попадёт после публикации',
-                  })
-                }}
-              />
-            )}
+              )}
+            </FormLock>
           </Tabs>
 
           <div className={styles.actions}>
@@ -499,17 +512,7 @@ function CustomBlockEditor({
               draft={actions}
               loadingFresh={reloading}
               onLoadFresh={async () => {
-                try {
-                  if (await reload()) {
-                    actions.clear()
-                    actions.notify(freshLoadedNotice)
-                  }
-                } catch (error) {
-                  actions.notify({
-                    tone: 'danger',
-                    text: `Не удалось загрузить: ${messageOf(error)}`,
-                  })
-                }
+                if (await reload()) actions.notify(freshLoadedNotice)
               }}
               note={
                 errorCount > 0 && (

@@ -24,7 +24,11 @@ function invalid(path: string, message: string) {
 
 async function cabinet(
   path: '/login' | '/register' | '/profile',
-  { existing = false, expired = false }: { existing?: boolean; expired?: boolean } = {},
+  {
+    existing = false,
+    expired = false,
+    crowded = false,
+  }: { existing?: boolean; expired?: boolean; crowded?: boolean } = {},
 ) {
   const requests: { path: string; body: unknown }[] = []
   let session = path === '/profile'
@@ -38,7 +42,7 @@ async function cabinet(
         case `${root}/theme`:
           return Response.json({ name: 'Школа', theme: defaultTheme, account: { policyUrl } })
         case `${root}/auth/request`:
-          return Response.json({ ok: true })
+          return Response.json({ ok: true, busy: crowded })
         case `${root}/auth/verify`:
           if ((body as { code: string }).code !== code)
             return invalid('code', 'Код неверен или истёк')
@@ -162,6 +166,18 @@ it(
     expect(
       requests.filter((request) => request.path === `${root}/auth/request`).map(({ body }) => body),
     ).toEqual([{ email: 'wrong@example.test' }, { email: profile.email }, { email: profile.email }])
+  },
+  cabinetTestTimeout,
+)
+
+it(
+  'предупреждает, что письмо может не прийти, когда коды уходят не всем',
+  async () => {
+    const { user } = await cabinet('/login', { crowded: true })
+    await user.type(await emailInput(), profile.email)
+    await user.click(send())
+    await codeInput()
+    expect(screen.getByText(/письмо может не прийти/)).toBeTruthy()
   },
   cabinetTestTimeout,
 )

@@ -1,4 +1,9 @@
-import { DRAFT_CHANGED_CODE, LOOK_LOCKED_CODE, NO_SITE_ACCESS_CODE } from '@averra/schema'
+import {
+  DRAFT_CHANGED_CODE,
+  LOOK_LOCKED_CODE,
+  NO_SITE_ACCESS_CODE,
+  PAID_ACCESS_CODE,
+} from '@averra/schema'
 
 export type Issue = { path: string; message: string }
 
@@ -28,6 +33,11 @@ export const conflict = (message: string, issues: Issue[] = []) => ({
  */
 export const draftChanged = (message: string, issues: Issue[] = []) => ({
   error: { code: DRAFT_CHANGED_CODE, message, issues },
+})
+
+/** 409 — публикация забрала бы у покупателей оплаченное: нужно подтверждение владельца */
+export const paidAccessLost = (message: string) => ({
+  error: { code: PAID_ACCESS_CODE, message },
 })
 
 /**
