@@ -58,7 +58,7 @@ Typecheck изменённого пакета идёт всегда вместе
 | `apps/api/src/modules/<модуль>` | typecheck API и зависимых (админка, MCP, рендерер, e2e, пример); тесты `src/modules/<модуль>/` | e2e области и `@smoke` | всё |
 | остальное в `apps/api`: `src/*.ts` (`app.ts`, `testing.ts`, `config.ts`…), `src/auth`, `src/db`, `src/mail`, `src/publish`, `src/notifications` и другие папки, `package.json` | то же; все тесты API | e2e области и `@smoke` | всё |
 | миграции: `apps/api/drizzle`, `apps/api/src/db/schema.ts` | typecheck API и зависимых; тесты `src/db/` | — | всё |
-| `apps/admin/src/<раздел>/…` из таблицы `adminSections` | typecheck админки; тесты раздела и папок, чьи тесты его импортируют (`leads` — `src/leads/` и `src/screens/`) | глазами; e2e области и `@smoke` | всё |
+| `apps/admin/src/<раздел>/…` из таблицы `adminSections` | typecheck админки; тесты раздела и папок, чьи тесты его импортируют (`leads` — `src/leads/`, `src/editor/` и `src/screens/`) | глазами; e2e области и `@smoke` | всё |
 | общие папки админки (`ui`, `test`, `forms`, `format`, `editor`, `media`, `seo`, `styles`, `theme` и любая новая), `apps/admin/src/*.ts(x)` (`api.ts`, `main.tsx`, `router.tsx`) | typecheck админки; все её тесты | глазами; e2e области и `@smoke` | всё |
 | `apps/renderer`, `apps/mcp`, `examples/*` | typecheck (`astro check` у рендерера); все тесты пакета | рендерер — e2e и глазами | всё |
 | только тесты `*.test.ts(x)` | typecheck пакета; только эти файлы | — | всё |

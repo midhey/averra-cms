@@ -205,7 +205,7 @@ describe('planFor', () => {
   it('админка: тесты раздела и его импортёров; api.ts, main.tsx, router.tsx — все', () => {
     const section = plan(['apps/admin/src/learn-app/Lesson.tsx'])
     assert.deepEqual(tests(section), {
-      '@averra/admin': ['src/learn-app/', 'src/learn/', 'src/screens/'],
+      '@averra/admin': ['src/learn-app/', 'src/learn/', 'src/editor/', 'src/screens/'],
     })
     assert.deepEqual(section.typecheck, ['@averra/admin'])
     assert.deepEqual(section.lookAt, ['apps/admin/src/learn-app/Lesson.tsx'])
