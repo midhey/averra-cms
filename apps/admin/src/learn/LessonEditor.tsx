@@ -130,6 +130,8 @@ export function LessonEditor(props: EditorProps) {
   const [previewExpanded, setPreviewExpanded] = useState(false)
   const [runningAction, setRunningAction] = useState<'save' | 'publish'>()
   const busy = Boolean(runningAction || props.accessPending)
+  // Свежая версия заменит правки: набранное, пока она загружается, пропало бы молча
+  const locked = busy || loadingFresh
   const running = useRef(false)
   const focusFields = useRef(false)
   const tabs = useId()
@@ -213,7 +215,7 @@ export function LessonEditor(props: EditorProps) {
   }, [pane, tabs])
 
   async function run(kind: 'save' | 'publish', action: () => Promise<boolean>) {
-    if (running.current || props.accessPending) return false
+    if (running.current || props.accessPending || loadingFresh) return false
     running.current = true
     setRunningAction(kind)
     try {
@@ -271,7 +273,7 @@ export function LessonEditor(props: EditorProps) {
 
   function move(from: number, to: number) {
     const ordered = moveItem(blocks, from, to)
-    if (!busy && ordered !== blocks) change({ fields, blocks: ordered })
+    if (!locked && ordered !== blocks) change({ fields, blocks: ordered })
   }
 
   function duplicate(source: EditorBlock) {
@@ -412,7 +414,7 @@ export function LessonEditor(props: EditorProps) {
           value={typeof fields.title === 'string' ? fields.title : ''}
           error={metadataErrors.title}
           onChange={(event) => change({ fields: { ...fields, title: event.target.value }, blocks })}
-          disabled={busy}
+          disabled={locked}
           className={styles.title}
         />
         <output>
@@ -423,7 +425,7 @@ export function LessonEditor(props: EditorProps) {
           <DraftActionBar
             draft={{
               ...draft,
-              pending: busy,
+              pending: locked,
               save: () => run('save', draft.save),
               publish: () => run('publish', draft.publish),
             }}
@@ -461,7 +463,7 @@ export function LessonEditor(props: EditorProps) {
                 setSaved(new Date())
                 draft.notify({ tone: 'success', text: 'Версия возвращена в черновик.' })
               },
-              busy,
+              locked,
               () => revision.current,
             )}
           </DraftActionBar>
@@ -478,7 +480,7 @@ export function LessonEditor(props: EditorProps) {
         />
       )}
       <fieldset
-        disabled={busy}
+        disabled={locked}
         className={styles.workbench}
         data-preview-expanded={previewExpanded || undefined}
       >
@@ -488,7 +490,7 @@ export function LessonEditor(props: EditorProps) {
             blocks={blocks}
             selected={selected}
             problems={problems}
-            disabled={busy}
+            disabled={locked}
             onSelect={(id) => {
               select(id, true)
               setPreviewRequest({ id })

@@ -241,3 +241,46 @@ it('во время сохранения поле названия не выкл
   release()
   await waitFor(() => expect(title.hasAttribute('aria-busy')).toBe(false))
 })
+
+it('пока загружается свежая версия, правки статьи не принимаются, а после неё — сразу', async () => {
+  let server = { draft: article('Диафрагма'), version: 'v1' }
+  let slow: Promise<void> | undefined
+  const versions: (string | null)[] = []
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (input: string | URL, init?: RequestInit) => {
+      if (init?.method === 'PUT') {
+        versions.push(new URL(input, window.location.origin).searchParams.get('version'))
+        return Response.json(
+          { error: { code: 'draft_changed', message: 'Черновик статьи изменили', issues: [] } },
+          { status: 409 },
+        )
+      }
+      await slow
+      return Response.json({ key: 'to-be', published: null, ...server })
+    }),
+  )
+  await renderWithRouter(<ArticleHarness />)
+  const title = await screen.findByRole<HTMLInputElement>('textbox', { name: 'Название статьи' })
+  fireEvent.change(title, { target: { value: 'Моя правка' } })
+  const save = screen.getByRole('button', { name: 'Сохранить черновик' })
+  fireEvent.click(save)
+  const fresh = await screen.findByRole('button', { name: 'Загрузить свежую версию' })
+  server = { draft: article('Правка агента'), version: 'v2' }
+  const loading = Promise.withResolvers<void>()
+  slow = loading.promise
+  fireEvent.click(fresh)
+  await waitFor(() => expect(title.getAttribute('aria-busy')).toBe('true'))
+  fireEvent.change(title, { target: { value: 'Набрано во время загрузки' } })
+  expect(title.value).toBe('Моя правка')
+  fireEvent.click(save)
+  expect(versions).toEqual(['v1'])
+
+  // Черновик уже на экране: обновление остальных данных в фоне правкам не мешает
+  slow = new Promise(() => {})
+  loading.resolve()
+  await waitFor(() => expect(title.value).toBe('Правка агента'))
+  await waitFor(() => expect(document.activeElement).toBe(title))
+  fireEvent.change(title, { target: { value: 'Новая правка' } })
+  expect(title.value).toBe('Новая правка')
+})

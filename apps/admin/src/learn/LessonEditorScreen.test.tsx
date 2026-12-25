@@ -29,6 +29,8 @@ const problem = (status: number, code: string, message: string) =>
 async function openLesson() {
   const server = {
     failing: false,
+    /** Ответ на чтение урока ждёт этого обещания: медленная связь */
+    slow: undefined as Promise<void> | undefined,
     draft: content('Свет', 'Старое правило'),
     draftRevision: 7,
     sent: [] as { revision: number; content: ReturnType<typeof content> }[],
@@ -63,7 +65,8 @@ async function openLesson() {
       server.draftRevision += 1
       return Response.json({ ok: true, draftRevision: server.draftRevision })
     }
-    if (pathname === lessonPath && !server.failing)
+    if (pathname === lessonPath && !server.failing) {
+      await server.slow
       return Response.json({
         id: 'light',
         unitKey: 'unit',
@@ -74,6 +77,7 @@ async function openLesson() {
         draftAccess: null,
         effectiveAccess: 'free',
       })
+    }
     if (pathname === `${lessonPath}/revisions`)
       return Response.json([
         {
@@ -156,4 +160,30 @@ it('правки остаются на экране, если свежую ве�
   fireEvent.click(screen.getByRole('button', { name: 'Загрузить свежую версию' }))
   await waitFor(() => expect(title.value).toBe('Правка коллеги'))
   expect(await screen.findByText('Загружена свежая версия черновика.')).toBeTruthy()
+})
+
+it('пока загружается свежая версия, поля урока не принимают правок', async () => {
+  const { server, title } = await openLesson()
+  fireEvent.change(title, { target: { value: 'Моя правка' } })
+  server.draft = content('Правка коллеги', 'Старое правило')
+  server.draftRevision = 8
+  saveDraft()
+  const fresh = await screen.findByRole('button', { name: 'Загрузить свежую версию' })
+  const { promise, resolve } = Promise.withResolvers<void>()
+  server.slow = promise
+  fresh.focus()
+  fireEvent.click(fresh)
+  await waitFor(() => expect(title.disabled).toBe(true))
+  const fields = screen.getByRole<HTMLFieldSetElement>('group', { name: 'Редактор урока' })
+  expect(fields.disabled).toBe(true)
+  // Нажатая кнопка остаётся в фокусе, а старые правки поверх загрузки не сохранить
+  expect(document.activeElement).toBe(fresh)
+  saveDraft()
+  expect(server.sent).toHaveLength(1)
+
+  resolve()
+  await waitFor(() => expect(title.value).toBe('Правка коллеги'))
+  await waitFor(() => expect(document.activeElement).toBe(title))
+  expect(title.disabled).toBe(false)
+  expect(fields.disabled).toBe(false)
 })

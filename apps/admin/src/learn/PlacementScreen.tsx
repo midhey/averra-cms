@@ -68,10 +68,11 @@ export function PlacementScreen({ slug }: { slug: string }) {
   // за это время сохранил агент или коллега (409). Банка ещё нет — версия «пусто»: банк, который
   // появится за это время, тоже даст 409
   const [editVersion, setEditVersion] = useState<string>()
-  // Пока идёт запись, правки не принимаются. Редактор не выключаем (fieldset disabled выключил бы
-  // поле с фокусом, и фокус упал бы на body) — гасим здесь и в add/update/removeQuestion
+  // Пока идёт запись или выход из конфликта, правки не принимаются: ответ стёр бы набранное.
+  // Редактор не выключаем (fieldset disabled выключил бы поле с фокусом, и фокус упал бы на body) —
+  // гасим здесь и в add/update/removeQuestion
   const edit = (next: Question[]) => {
-    if (write.isPending) return
+    if (busy) return
     if (edits === undefined) setEditVersion(bank?.version)
     setEdits(next)
   }
@@ -88,6 +89,7 @@ export function PlacementScreen({ slug }: { slug: string }) {
   const saveButton = useRef<HTMLButtonElement>(null)
   // Выход из конфликта версий: какая кнопка идёт сейчас
   const [resolving, setResolving] = useState<'fresh' | 'overwrite'>()
+  const busy = write.isPending || resolving !== undefined
   const [resolveProblem, setResolveProblem] = useState<string>()
   const conflict = isDraftChanged(write.error)
   const original = bank?.draft ?? []
@@ -132,7 +134,7 @@ export function PlacementScreen({ slug }: { slug: string }) {
   }
 
   function add() {
-    if (write.isPending) return
+    if (busy) return
     const id = `question-${crypto.randomUUID()}`
     const next = { id, level: 'A1', skill: 'grammar', prompt: '', options: ['', '', ''], answer: 0 }
     edit([...questions, next])
@@ -143,7 +145,7 @@ export function PlacementScreen({ slug }: { slug: string }) {
   }
 
   function update(value: Record<string, unknown>) {
-    if (!question || write.isPending) return
+    if (!question || busy) return
     const next: Question = { ...value, id: question.id }
     if (value.skill !== 'listening') delete next.audio
     // Правка темы или текста не должна переключать редактор, если вопрос вышел из фильтра.
@@ -158,7 +160,7 @@ export function PlacementScreen({ slug }: { slug: string }) {
    * прочитает из строки «Найдено N из M»
    */
   function removeQuestion() {
-    if (!question || write.isPending) return
+    if (!question || busy) return
     const at = visible.findIndex((entry) => entry.question.id === question.id)
     const neighbour = visible[at + 1] ?? visible[at - 1]
     // id вопроса — любая строка из банка: ищем сравнением, а не селектором с подстановкой
@@ -231,7 +233,8 @@ export function PlacementScreen({ slug }: { slug: string }) {
       write.reset()
       // Плашка конфликта ушла вместе с кнопкой: фокус — на список вопросов
       focusAfterRemoval([listHeading.current])
-      await refresh()
+      // Остальные данные — в фоне: свежий банк уже на экране, и правки снова принимаются
+      void refresh()
     } finally {
       setResolving(undefined)
     }
@@ -286,7 +289,7 @@ export function PlacementScreen({ slug }: { slug: string }) {
         }
         actions={
           manage && (
-            <Button icon="plus" aria-disabled={write.isPending || undefined} onClick={add}>
+            <Button icon="plus" aria-disabled={busy || undefined} onClick={add}>
               Вопрос
             </Button>
           )
@@ -311,7 +314,7 @@ export function PlacementScreen({ slug }: { slug: string }) {
               conflict && (
                 <ConflictActions
                   stale="changed"
-                  busy={write.isPending || resolving !== undefined}
+                  busy={busy}
                   loadingFresh={resolving === 'fresh'}
                   onLoadFresh={loadFresh}
                   onOverwrite={overwrite}
@@ -330,7 +333,7 @@ export function PlacementScreen({ slug }: { slug: string }) {
               Черновик банка сохранён.
             </InlineAlert>
           )}
-          <fieldset aria-busy={write.isPending || undefined} className={styles.editor}>
+          <fieldset aria-busy={busy || undefined} className={styles.editor}>
             <legend className="visually-hidden">Редактор вопросов</legend>
             <section className={styles.inspector} aria-label="Вопросы">
               <div className={styles.questionHeading}>
@@ -458,10 +461,10 @@ export function PlacementScreen({ slug }: { slug: string }) {
             <Button
               ref={saveButton}
               variant="primary"
-              aria-disabled={dirty ? undefined : true}
+              aria-disabled={dirty && !resolving ? undefined : true}
               loading={write.isPending}
               onClick={() => {
-                if (dirty) save()
+                if (dirty && !resolving) save()
               }}
             >
               Сохранить черновик

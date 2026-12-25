@@ -265,3 +265,51 @@ it('правки банка остаются на экране, если све�
     )
   }
 })
+
+it('пока загружается свежий банк, правки не принимаются, а после него — сразу', async () => {
+  let server = { draft: questions, version: 'v1' }
+  let slow: Promise<void> | undefined
+  const sent: (string | null)[] = []
+  const fetch = vi.fn(async (input: string | URL, init?: RequestInit) => {
+    const url = new URL(input, window.location.origin)
+    if (url.pathname === base) return Response.json({ access: 'owner' })
+    if (url.pathname === path) return Response.json({ draft: { title: 'Фотография' } })
+    if (init?.method === 'PUT') {
+      sent.push(url.searchParams.get('version'))
+      return Response.json(
+        { error: { code: 'draft_changed', message: 'Черновик теста изменили', issues: [] } },
+        { status: 409 },
+      )
+    }
+    await slow
+    return Response.json({ ...server, published: questions })
+  })
+  vi.stubGlobal('fetch', fetch)
+  await renderWithRouter(<PlacementScreen slug="photography" />)
+  const prompt = await screen.findByRole<HTMLTextAreaElement>('textbox', { name: 'Текст вопроса' })
+  fireEvent.change(prompt, { target: { value: 'Мой вопрос' } })
+  const save = screen.getByRole('button', { name: 'Сохранить черновик' })
+  fireEvent.click(save)
+  const fresh = await screen.findByRole('button', { name: 'Загрузить свежую версию' })
+  server = {
+    draft: questions.map((item, index) => (index ? item : { ...item, prompt: 'Вопрос коллеги' })),
+    version: 'v2',
+  }
+  const loading = Promise.withResolvers<void>()
+  slow = loading.promise
+  fireEvent.click(fresh)
+  await waitFor(() => expect(fresh.getAttribute('aria-busy')).toBe('true'))
+  fireEvent.change(prompt, { target: { value: 'Набрано во время загрузки' } })
+  expect(prompt.value).toBe('Мой вопрос')
+  fireEvent.click(screen.getByRole('button', { name: 'Удалить вопрос' }))
+  expect(screen.getByText('Найдено 3 из 3')).toBeTruthy()
+  fireEvent.click(save)
+  expect(sent).toEqual(['v1'])
+
+  // Банк уже на экране: обновление остальных данных в фоне правкам не мешает
+  slow = new Promise(() => {})
+  loading.resolve()
+  await waitFor(() => expect(prompt.value).toBe('Вопрос коллеги'))
+  fireEvent.change(prompt, { target: { value: 'Новая правка' } })
+  expect(prompt.value).toBe('Новая правка')
+})
