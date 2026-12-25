@@ -257,7 +257,7 @@ describe('useDraftActions', () => {
   })
 })
 
-describe('ответ на своё сохранение потерялся (LOG-4)', () => {
+describe('ответ на своё сохранение потерялся', () => {
   const changed = () => new ApiRequestError(409, 'Черновик изменили', [], DRAFT_CHANGED_CODE)
 
   it('409 после обрыва, свежий равен потерянному — версия принята, повтор молча', async () => {
@@ -309,6 +309,116 @@ describe('ответ на своё сохранение потерялся (LOG-
     expect(adoptVersion).not.toHaveBeenCalled()
   })
 
+  /** Сервер черновика: сверяет версию и записывает. lose — запрос дошёл, ответ нет; drop — не дошёл */
+  function draftServer() {
+    const server = { title: 'Исходный', next: [] as ('lose' | 'drop' | 'gateway')[] }
+    let seen = server.title
+    let form = 'Исходный'
+    const opts = (): DraftOptions<Body, Saved, Saved> =>
+      options({
+        prepare: okPrepare({ title: form }),
+        saveRequest: async (body) => {
+          const fate = server.next.shift()
+          if (fate === 'drop') throw new NetworkError()
+          if (server.title !== seen) throw changed()
+          server.title = body.title
+          if (fate === 'lose') throw new NetworkError()
+          if (fate === 'gateway') throw new ApiRequestError(504, 'API ответил 504')
+          return { draft: body }
+        },
+        onSaved: ({ draft }) => {
+          seen = draft.title
+        },
+        fresh: async () => {
+          const { title } = server
+          return {
+            body: { title },
+            adoptVersion: () => {
+              seen = title
+            },
+          }
+        },
+        onFailure: (error) => (isDraftChanged(error) ? draftChangedNotice(error) : undefined),
+      })
+    const { result, rerender } = setup(opts())
+    const save = async (title: string) => {
+      form = title
+      rerender(opts())
+      await act(async () => {
+        await result.current.save()
+      })
+      return result.current.phase
+    }
+    return { server, save }
+  }
+
+  it.each(['lose', 'gateway'] as const)(
+    'несколько обрывов подряд (%s): дошедшее первым сохранение — не чужая правка',
+    async (fate) => {
+      const { server, save } = draftServer()
+      server.next = [fate, 'drop', 'drop']
+      expect(await save('AB')).toBe('error')
+      expect(await save('ABC')).toBe('error')
+      expect(await save('ABCD')).toBe('error')
+      expect(await save('ABCDE')).toBe('dirty')
+      expect(server.title).toBe('ABCDE')
+    },
+  )
+
+  it('ответ потерялся и у повтора — следующее сохранение тоже проходит', async () => {
+    const { server, save } = draftServer()
+    server.next = ['lose']
+    await save('AB')
+    // Первая попытка получает 409, повтор с новой версией доходит, но без ответа
+    let calls = 0
+    const next = server.next
+    server.next = Object.assign([], {
+      shift: () => (++calls === 2 ? 'lose' : next.shift()),
+    })
+    expect(await save('ABC')).toBe('error')
+    expect(server.title).toBe('ABC')
+    expect(await save('ABCD')).toBe('dirty')
+    expect(server.title).toBe('ABCD')
+  })
+
+  it('после обрывов черновик сменил другой человек — конфликт, его правка цела', async () => {
+    const { server, save } = draftServer()
+    server.next = ['lose', 'drop']
+    await save('AB')
+    await save('ABC')
+    server.title = 'Правка коллеги'
+    expect(await save('ABCD')).toBe('conflict')
+    expect(await save('ABCD')).toBe('conflict')
+    expect(server.title).toBe('Правка коллеги')
+  })
+
+  it('свежий черновик не загрузился — это сбой связи, а не конфликт, и повтор возможен', async () => {
+    const body = { title: 'Черновик' }
+    let known = false
+    const saveRequest = vi
+      .fn(async (sent: Body): Promise<Saved> => {
+        if (!known) throw changed()
+        return { draft: sent }
+      })
+      .mockRejectedValueOnce(new NetworkError())
+    const fresh = vi
+      .fn(async () => ({
+        body,
+        adoptVersion: () => {
+          known = true
+        },
+      }))
+      .mockRejectedValueOnce(new NetworkError())
+    const { result } = setup(options({ saveRequest, fresh }))
+    const save = () => act(async () => void (await result.current.save()))
+    await save()
+    await save()
+    expect(result.current.phase).toBe('error')
+    expect(result.current.notice?.text).toContain('API не отвечает')
+    await save()
+    expect(result.current.notice).toEqual({ tone: 'success', text: 'Сохранено' })
+  })
+
   it('409 без обрыва перед ним — свежий черновик не запрашивается', async () => {
     const saveRequest = vi.fn(async (_body: Body): Promise<Saved> => {
       throw changed()
@@ -340,6 +450,24 @@ describe('useLostSaveRetry', () => {
     })
     expect(await result.current({ questions: ['второй'] }, request)).toBe('сохранено')
     expect(versions).toEqual([undefined, draftVersion(sent)])
+  })
+
+  it('несколько обрывов подряд: подходит версия любого из отправленных', async () => {
+    const { result } = renderHook(() => useLostSaveRetry())
+    const first = { title: 'AB' }
+    for (const sent of [first, { title: 'ABC' }, { title: 'ABCD' }]) {
+      await expect(
+        result.current(sent, async () => {
+          throw new NetworkError()
+        }),
+      ).rejects.toBeInstanceOf(NetworkError)
+    }
+    // На сервере — самое первое: остальные два запроса не дошли
+    const request = vi.fn(async (version?: string) => {
+      if (version !== draftVersion(first)) throw changed()
+      return 'сохранено'
+    })
+    expect(await result.current({ title: 'ABCDE' }, request)).toBe('сохранено')
   })
 
   it('без потерянного ответа 409 — честный конфликт, повтора нет', async () => {
