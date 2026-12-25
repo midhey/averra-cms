@@ -244,7 +244,9 @@ case "$args" in
     image="$(awk '{for (i = 1; i <= NF; i++) if ($i ~ /averra-api:/) print $i}' <<<"$args")"
     case "$args" in
       *compose.external.yaml) echo "# compose external $image" ;;
-      *compose.yaml) echo "# compose $image" ;;
+      *compose.yaml)
+        echo "# compose $image"
+        [[ -z "${FAKE_NEXT_VOICE:-}" ]] || echo '    image: ${AVERRA_VOICE_IMAGE:-averra-voice}' ;;
       # averra.sh новой версии: запоминает, с какими командами его позвали (передача управления),
       # сколько раз к этой минуте поднимали сервисы и из какой папки его запустили
       *averra.sh)

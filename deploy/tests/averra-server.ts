@@ -49,6 +49,8 @@ export type Fakes = {
   dbTimeout?: number
   /** В образе нет compose.yaml и averra.sh */
   noDeployFiles?: boolean
+  /** В compose.yaml новой версии есть сервис озвучки */
+  nextVoice?: boolean
   /** rclone copy падает */
   rcloneFails?: boolean
   /** Что лежит во внешнем хранилище (rclone lsf) */
@@ -318,6 +320,7 @@ printf 'Filesystem 1024-blocks Used Available Capacity Mounted on\\nfake 9999999
     if (fakes.dbDownCalls) env.FAKE_DB_DOWN_CALLS = String(fakes.dbDownCalls)
     if (fakes.dbDownFrom) env.FAKE_DB_DOWN_FROM = fakes.dbDownFrom
     if (fakes.noDeployFiles) env.FAKE_NO_DEPLOY_FILES = '1'
+    if (fakes.nextVoice) env.FAKE_NEXT_VOICE = '1'
     if (fakes.rcloneFails) env.FAKE_RCLONE_FAILS = '1'
     if (fakes.remote) env.FAKE_REMOTE = fakes.remote.join(' ')
     if (fakes.lsfFails) env.FAKE_LSF_FAILS = '1'

@@ -186,6 +186,23 @@ describe('проверка новой версии', () => {
     expect(srv.run(['check-update']).status).toBe(0)
     expect(srv.state('release-check.json').adminUpdate).toBe(false)
   })
+
+  it('ADMIN_UPDATE=off сразу после проверки — кнопка пропадает, итог проверки прежний', () => {
+    const srv = server()
+    expect(srv.run(['check-update']).status).toBe(0)
+    const before = srv.state('release-check.json')
+    expect(before.adminUpdate).toBe(true)
+    writeFileSync(join(srv.dir, '.env'), `${srv.env()}ADMIN_UPDATE=off\n`)
+    const run = srv.run(['install-units'])
+    expect(run.status, run.output).toBe(0)
+    expect(srv.state('release-check.json')).toEqual({
+      ...before,
+      adminUpdate: false,
+      requestsWatched: false,
+      // Подделка systemctl отвечает за оба path-юнита разом
+      checksWatched: expect.any(Boolean),
+    })
+  })
 })
 
 describe('заявка из админки', () => {

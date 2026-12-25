@@ -146,12 +146,18 @@ kv_get() {
 kv_set() {
   # Одно значение: остальные строки как есть, файл с секретами не бывает доступен другим ни на миг
   local file="$1" key="$2" value="$3" tmp
-  tmp="$(umask 077 && mktemp "$file.XXXXXX")"
-  {
-    grep -vE "^${key}=" "$file" 2>/dev/null || true
-    printf '%s=%s\n' "$key" "$value"
-  } >"$tmp"
-  mv -f "$tmp" "$file"
+  tmp="$(umask 077 && mktemp "$file.XXXXXX")" || return 1
+  # Коды проверяются явно: в if и || set -e не действует, и при полном диске обрезанный файл встал
+  # бы на место целого. grep: 1 — других строк нет, 2 — не прочиталось или не записалось
+  if {
+    [[ ! -f "$file" ]] || grep -vE "^${key}=" "$file" || [[ $? -eq 1 ]]
+  } >"$tmp" && printf '%s=%s\n' "$key" "$value" >>"$tmp"; then
+    mv -f "$tmp" "$file"
+  else
+    rm -f "$tmp"
+    printf 'Ошибка: %s не записался (есть ли место на диске?), оставлен прежним\n' "$file" >&2
+    return 1
+  fi
 }
 
 env_get() { kv_get "$ENV_FILE" "$1"; }
@@ -431,7 +437,7 @@ db_client_env() {
 pg_client() {
   (
     if ! db_client_env; then
-      printf 'Адрес внешней базы (DATABASE_URL) или образ клиента (AVERRA_PG_IMAGE) в .env не годятся: поправьте их — sudo bash install.sh --dir $AVERRA_DIR --env-only --external-db\n' >&2
+      printf 'Адрес внешней базы (DATABASE_URL) или образ клиента (AVERRA_PG_IMAGE) в .env не годятся: поправьте их — sudo bash install.sh --dir %s --env-only --external-db\n' "$AVERRA_DIR" >&2
       exit 97
     fi
     docker run --rm -i --cap-drop ALL --security-opt no-new-privileges:true \
@@ -1931,7 +1937,22 @@ update_finish() {
   run_set PHASE finishing
   run_set RESULT "$1"
   update_state "$@"
+  finish_run "$1"
+}
+
+# Хвост обновления (update_finish и шаг finishing после обрыва). Отметка снимается последней:
+# перезагрузка во время выгрузки копии не должна оставить службы прежней версии
+finish_run() {
   if resume_backup; then finish_backup || true; fi
+  if [[ "$1" == updated ]]; then
+    prune_images
+    # Уже новый averra.sh (complete_update положил его на место) ставит свои службы systemd, папки и
+    # проверяет версию: так изменения в них доезжают без ручного шага. install-units — договор
+    # между версиями: у будущих averra.sh она должна остаться. Замок обновления она не берёт
+    step 'Новый averra.sh ставит свои службы systemd и проверяет версию'
+    "$BASH" "$AVERRA_DIR/averra.sh" install-units ||
+      say "Службы systemd новой версии не встали — обновление при этом прошло. Повторите: $AVERRA_DIR/averra.sh install-units"
+  fi
   rm -f "$UPDATE_RUN"
 }
 
@@ -1973,30 +1994,20 @@ prune_images() {
   fi
 }
 
-# Новая версия прошла проверку: новый averra.sh на место, и управление — ему.
-# Этот процесс дальше читает себя из прежнего файла (mv подменяет имя, открытый файл остаётся
-# прежним), а службы systemd, папки и проверку версии ставит уже новый скрипт своей командой
-# install-units: так изменения в них доезжают с обновлением без ручного шага. install-units —
-# договор между версиями: у будущих averra.sh она должна остаться
+# Новая версия прошла проверку: новый averra.sh на место. Этот процесс дальше читает себя из
+# прежнего файла (mv подменяет имя, открытый файл остаётся прежним), а службы ставит уже новый
+# (finish_run)
 complete_update() {
-  local next="$AVERRA_DIR/.next" handover=0
+  local next="$AVERRA_DIR/.next"
   if [[ -s "$next/averra.sh" ]]; then
     install -m 700 "$next/averra.sh" "$AVERRA_DIR/averra.sh.new"
     mv -f "$AVERRA_DIR/averra.sh.new" "$AVERRA_DIR/averra.sh"
-    handover=1
   else
     say 'averra.sh новой версии не нашёлся (.next): оставлен прежний'
   fi
   rm -rf "$next"
   say "Готово: версия $(run_get TO). Бэкап перед обновлением — $(run_get BACKUP)"
   update_finish updated false ''
-  prune_images
-  if [[ $handover -eq 1 ]]; then
-    step 'Новый averra.sh ставит свои службы systemd и проверяет версию'
-    # Замок обновления новый скрипт не берёт: у проверки версии свой отдельный замок
-    "$BASH" "$AVERRA_DIR/averra.sh" install-units ||
-      say "Службы systemd новой версии не встали — обновление при этом прошло. Повторите: $AVERRA_DIR/averra.sh install-units"
-  fi
 }
 
 # База не ответила: восстанавливать её или нет — неизвестно. Это не итог отката: отметка .update-run
@@ -2202,8 +2213,7 @@ recover_update() {
     rollback) rollback_update ;;
     finishing)
       result="$(run_get RESULT)"
-      if resume_backup; then finish_backup || true; fi
-      rm -f "$UPDATE_RUN"
+      finish_run "$result"
       case "$result" in
         rolled-back) fail "прошлое обновление до $to откатилось на $from: повторите, когда причина будет устранена" ;;
         rollback-failed)
@@ -2312,6 +2322,13 @@ update_run() {
   run_set PHASE switch
   update_step migrate
   step "Запускаю $target"
+  # Версия без озвучки про сервис voice не знает, и compose up оставил бы его контейнер работать:
+  # убрать, пока compose.yaml прежний. COMPOSE_PROFILES не меняется — откат и следующая версия с
+  # озвучкой поднимут его сами
+  if voice_enabled && ! grep -q AVERRA_VOICE_IMAGE "$next/compose.yaml"; then
+    compose --profile voice rm -sf voice ||
+      say 'Контейнер озвучки не удалился (причина выше): уберите его вручную, docker ps и docker rm -f'
+  fi
   install -m 644 "$next/compose.yaml" "$AVERRA_DIR/compose.yaml"
   env_set AVERRA_PREVIOUS_VERSION "$current"
   env_set AVERRA_VERSION "$target"
@@ -2668,15 +2685,34 @@ release_images_published() {
 # из админки. Найденный релиз — отдельно (release-latest.json) и при сбое сети не стирается
 release_check_state() {
   # release_check_state <ok> <причина>
+  local admin watched checks
+  read -r admin watched checks <<<"$(update_button_flags)"
+  write_state release-check.json "$(printf '{"checkedAt":%s,"current":%s,"ok":%s,"error":%s,"adminUpdate":%s,"requestsWatched":%s,"checksWatched":%s}' \
+    "$(json_str "$(date -u +%Y-%m-%dT%H:%M:%S.%3NZ)")" "$(json_or_null "$(env_get AVERRA_VERSION)")" "$1" \
+    "$(json_or_null "$2")" "$admin" "$watched" "$checks")"
+}
+
+# Что кнопкам админки доступно сейчас: adminUpdate, requestsWatched, checksWatched
+update_button_flags() {
   local admin=false watched=false checks=false
   ! admin_update_enabled || admin=true
   ! requests_watched || watched=true
   if command -v systemctl >/dev/null 2>&1 &&
     systemctl is-enabled --quiet averra-check-update.path 2>/dev/null &&
     systemctl is-active --quiet averra-check-update.path 2>/dev/null; then checks=true; fi
-  write_state release-check.json "$(printf '{"checkedAt":%s,"current":%s,"ok":%s,"error":%s,"adminUpdate":%s,"requestsWatched":%s,"checksWatched":%s}' \
-    "$(json_str "$(date -u +%Y-%m-%dT%H:%M:%S.%3NZ)")" "$(json_or_null "$(env_get AVERRA_VERSION)")" "$1" \
-    "$(json_or_null "$2")" "$admin" "$watched" "$checks")"
+  printf '%s %s %s' "$admin" "$watched" "$checks"
+}
+
+# Только эти три признака в прошлом итоге проверки: ADMIN_UPDATE и службы меняют и между
+# проверками, а админка не должна показывать кнопку, которую некому выполнить
+refresh_button_flags() {
+  local file="$STATE_DIR/release-check.json" admin watched checks
+  [[ -f "$file" ]] || return 0
+  read -r admin watched checks <<<"$(update_button_flags)"
+  write_state release-check.json "$(sed -E \
+    -e "s/\"adminUpdate\":(true|false)/\"adminUpdate\":$admin/" \
+    -e "s/\"requestsWatched\":(true|false)/\"requestsWatched\":$watched/" \
+    -e "s/\"checksWatched\":(true|false)/\"checksWatched\":$checks/" "$file")"
 }
 
 # Заявки есть кому забирать: path-юнит включён и работает. Без systemd, с ADMIN_UPDATE=off, с
@@ -2702,6 +2738,7 @@ check_update() (
   epoch="$(date -u +%s)"
   if [[ -f "$STATE_DIR/.check-update-at" ]]; then read -r last <"$STATE_DIR/.check-update-at" || last=0; fi
   if [[ "$last" =~ ^[0-9]{1,12}$ ]] && (( epoch >= last && epoch - last < 300 )); then
+    refresh_button_flags
     say 'Новые версии уже проверялись: повторная проверка не чаще раза в 5 минут'
     return 0
   fi

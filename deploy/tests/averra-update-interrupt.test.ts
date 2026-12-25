@@ -1,4 +1,4 @@
-import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { copyFileSync, existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { script, server } from './averra-server'
@@ -196,6 +196,31 @@ describe('обновление', () => {
       expect(srv.state('update-last.json')).toMatchObject({ result: 'updated' })
       // Брошенной временной папки бэкапа нет: её убрала ротация
       expect(srv.backups()).toEqual([expect.stringMatching(/-pre-update$/)])
+    })
+
+    it('сервер перезагрузили во время выгрузки копии — доведение ставит службы новой версии и убирает старые образы', () => {
+      const srv = server({
+        env: [
+          'BACKUP_S3_BUCKET=studio-backups',
+          'BACKUP_S3_ACCESS_KEY_ID=YCAJE-ключ',
+          'BACKUP_S3_SECRET_ACCESS_KEY=YCP-секрет-хранилища',
+        ],
+      })
+      const imageTags = ['0.7.0', '0.6.0', '0.5.0']
+      const killed = srv.run(['update', '--version', '0.7.0', '--yes'], {
+        killOn: 'copy /backup',
+        imageTags,
+      })
+      expect(killed.status, killed.output).toBe(3)
+      expect(readFileSync(join(srv.dir, '.update-run'), 'utf8')).toMatch(/^PHASE=finishing$/m)
+      // При старте сервера доводит уже скрипт новой версии: в подделке на его месте — заглушка
+      copyFileSync(script, join(srv.dir, 'averra.sh'))
+      expect(existsSync(join(srv.systemd, 'averra-update-resume.service'))).toBe(false)
+      const resume = srv.run(['update-resume'], { imageTags })
+      expect(resume.status, resume.output).toBe(0)
+      expect(existsSync(join(srv.systemd, 'averra-update-resume.service'))).toBe(true)
+      expect(srv.log('rmi.log')).toContain('averra-api:0.5.0')
+      expect(existsSync(join(srv.dir, '.update-run'))).toBe(false)
     })
 
     it('процесс убит посреди отката между переименованиями баз — повтор возвращает рабочую базу и откатывает', () => {
