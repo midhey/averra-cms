@@ -25,7 +25,8 @@ import { leadNotificationSummary } from '../../notifications/recipients'
 import { type AudienceSite, notificationSettingsRepo } from '../../notifications/settings'
 import { issueLinkCode } from '../../notifications/telegram/binder'
 import { createRateLimiter } from '../../rate-limit'
-import { validate, validationError } from '../../validate'
+import { settingsChanged } from '../../settings-version'
+import { draftVersionQuery, validate, validationError } from '../../validate'
 import type { MailDeps } from '../mail/routes'
 import {
   channelsView,
@@ -264,15 +265,22 @@ export function notificationsRoutes(input: Deps) {
         return c.json({ enabled }, 200)
       })
 
-      .put('/service/email', validate('json', ServiceEmailRecipients), async (c) => {
-        const user = userOf(c.var.actor)
-        if (!user) return c.json(forbidden(OWNER_ONLY), 403)
-        const rows = await replaceServiceEmails(db, deps(), {
-          recipients: c.req.valid('json').recipients,
-          user,
-        })
-        return c.json({ recipients: rows.map(recipientView) }, 200)
-      })
+      .put(
+        '/service/email',
+        validate('json', ServiceEmailRecipients),
+        draftVersionQuery,
+        async (c) => {
+          const user = userOf(c.var.actor)
+          if (!user) return c.json(forbidden(OWNER_ONLY), 403)
+          const rows = await replaceServiceEmails(db, deps(), {
+            recipients: c.req.valid('json').recipients,
+            user,
+            version: c.req.valid('query').version,
+          })
+          if (rows === 'changed') return c.json(settingsChanged(), 409)
+          return c.json({ recipients: rows.map(recipientView) }, 200)
+        },
+      )
 
       .patch(
         '/service/recipients/:id',
@@ -352,6 +360,7 @@ export function siteNotificationsRoutes(input: Deps) {
         validate('param', SiteParams),
         site('leads.settings'),
         validate('json', LeadEmailRecipients),
+        draftVersionQuery,
         async (c) => {
           const user = userOf(c.var.actor)
           if (!user) return c.json(forbidden('Получателей заявок меняет человек'), 403)
@@ -362,8 +371,10 @@ export function siteNotificationsRoutes(input: Deps) {
             siteId,
             addresses: c.req.valid('json').addresses,
             user,
+            version: c.req.valid('query').version,
           })
           if (!changed) return c.json(notFound('Сайт не найден'), 404)
+          if (changed.result === 'changed') return c.json(settingsChanged(), 409)
           mail.wake()
           notifications.wake()
           return c.json({ recipients: await actions.list(siteId), notified: changed.notified }, 200)

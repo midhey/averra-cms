@@ -17,7 +17,8 @@ import { type AuthEnv, forbidden, notFound, requireSite } from '../../auth/middl
 import type { Db } from '../../db/client'
 import { conflict } from '../../errors'
 import { createRateLimiter } from '../../rate-limit'
-import { validate, validationError } from '../../validate'
+import { settingsChanged } from '../../settings-version'
+import { draftVersionQuery, validate, validationError } from '../../validate'
 import { tokensRepo } from '../tokens/repo'
 import { inspectLearnAudio, learnAudioDurationFits, learnAudioFailureReason } from './audio-format'
 import { learnAudioPairing } from './audio-pairing'
@@ -98,6 +99,7 @@ export function learnAudioSiteRoutes(
       validate('param', LearnSiteParams),
       manage,
       validate('json', LearnAudioSettingsInput),
+      draftVersionQuery,
       async (c) => {
         const { siteId } = c.req.valid('param')
         const input = c.req.valid('json')
@@ -112,7 +114,8 @@ export function learnAudioSiteRoutes(
             validationError([{ path: 'engine', message: 'Сервер пока не может готовить голос' }]),
             400,
           )
-        const saved = await audio.saveSettings(siteId, input)
+        const saved = await audio.saveSettings(siteId, input, c.req.valid('query').version)
+        if (saved === 'changed') return c.json(settingsChanged(), 409)
         return saved ? c.json(saved, 200) : c.json(notFound('Сайт не найден'), 404)
       },
     )

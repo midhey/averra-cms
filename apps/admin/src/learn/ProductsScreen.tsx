@@ -1,6 +1,16 @@
-import { formatLearnPrice, type LearnProductInput, learnSaleTerms, learnTerm } from '@averra/schema'
-import { useQuery } from '@tanstack/react-query'
+import {
+  formatLearnPrice,
+  type LearnProductInput,
+  LearnSalesSettings,
+  learnSaleTerms,
+  learnTerm,
+  settingsVersion,
+} from '@averra/schema'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { type FormEvent, Fragment, useRef, useState } from 'react'
+import { SettingsConflict } from '../editor/SettingsConflict'
+import { isDraftChanged } from '../editor/use-draft-save'
+import { useSettingsDraft } from '../editor/use-settings-draft'
 import { Button } from '../ui/Button'
 import { Card } from '../ui/Card'
 import { useConfirm } from '../ui/Confirm'
@@ -103,7 +113,7 @@ export function ProductsScreen() {
         </span>
       }
     >
-      <ProviderSettings key={settingsData.offerPath ?? ''} siteId={siteId} data={settingsData} />
+      <ProviderSettings siteId={siteId} data={settingsData} />
     </Disclosure>
   )
   const catalog = (
@@ -173,10 +183,24 @@ const targetLabel = ({ course, module, unit, moduleId, unitId }: ProductRow) =>
 
 /** Настройки провайдера оплаты и путь к оферте. Экспорт — для теста */
 export function ProviderSettings({ siteId, data }: { siteId: string; data: SalesSettings }) {
-  const [path, setPath] = useState(data.offerPath ?? '')
+  const queryClient = useQueryClient()
+  const { base, draft, edit, reset } = useSettingsDraft(data, ({ offerPath }) => ({
+    path: offerPath ?? '',
+  }))
+  const { path } = draft
   const addressRef = useRef<HTMLElement>(null)
   const save = useLearnWrite(siteId)
-  const offerUnchanged = !data.enabled || path.trim() === (data.offerPath ?? '')
+  const offerUnchanged = !data.enabled || path.trim() === (base.offerPath ?? '')
+  const submit = (from = base) =>
+    save.mutate(
+      () =>
+        salesApi.settings.$put({
+          param: { siteId },
+          query: { version: settingsVersion(from, LearnSalesSettings.keyof().options) },
+          json: { offerPath: path.trim() || null },
+        }),
+      { onSuccess: reset },
+    )
   return (
     <div className={styles.panel}>
       {!data.enabled && (
@@ -219,16 +243,14 @@ export function ProviderSettings({ siteId, data }: { siteId: string; data: Sales
         onSubmit={(event) => {
           event.preventDefault()
           if (offerUnchanged || save.isPending) return
-          save.mutate(() =>
-            salesApi.settings.$put({ param: { siteId }, json: { offerPath: path.trim() || null } }),
-          )
+          submit()
         }}
       >
         <TextInput
           label="Путь к оферте"
           placeholder="/oferta/"
           value={path}
-          onChange={(event) => setPath(event.target.value)}
+          onChange={(event) => edit({ path: event.target.value })}
           hint="Кнопка оплаты появится после сохранения пути к странице оферты на сайте."
           disabled={!data.enabled || save.isPending}
           maxLength={2048}
@@ -244,8 +266,21 @@ export function ProviderSettings({ siteId, data }: { siteId: string; data: Sales
             Сохранить оферту
           </Button>
         </FormActions>
+        {isDraftChanged(save.error) ? (
+          <SettingsConflict
+            error={save.error}
+            busy={save.isPending}
+            load={() => queryClient.fetchQuery({ ...salesSettingsQuery(siteId), staleTime: 0 })}
+            onFresh={() => {
+              reset()
+              save.reset()
+            }}
+            onOverwrite={submit}
+          />
+        ) : (
+          <LearnWriteError error={save.error} />
+        )}
       </form>
-      <LearnWriteError error={save.error} />
       <p className={styles.muted}>
         Чеки самозанятого регистрируются вручную в «Мой налог» — отмечайте их в «Продажах».
       </p>

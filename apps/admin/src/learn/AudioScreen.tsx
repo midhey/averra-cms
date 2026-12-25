@@ -5,7 +5,10 @@ import {
   learnAudioLimits,
 } from '@averra/schema'
 import { useMutation, useQueryClient, useSuspenseQuery } from '@tanstack/react-query'
-import { type ReactNode, useRef, useState } from 'react'
+import { type ReactNode, useRef } from 'react'
+import { SettingsConflict } from '../editor/SettingsConflict'
+import { isDraftChanged } from '../editor/use-draft-save'
+import { useSettingsDraft } from '../editor/use-settings-draft'
 import { formatDateTime } from '../pages-format'
 import { Button } from '../ui/Button'
 import { Checkbox } from '../ui/Checkbox'
@@ -25,6 +28,7 @@ import styles from './AudioScreen.module.scss'
 import {
   type AudioComputer,
   type AudioPairing,
+  type AudioStatus,
   audioComputersQuery,
   audioConnectorPath,
   checkAudioServer,
@@ -62,6 +66,14 @@ const places = [
 ] satisfies { value: LearnAudioEngine; label: string; description: string }[]
 
 type Draft = Pick<LearnAudioSettings, 'voice'> & { engine: LearnAudioEngine; speed: string }
+/** Что записать и настройки, от которых шла правка */
+type AudioWrite = { settings: LearnAudioSettingsInput; from: LearnAudioSettingsInput }
+
+const draftOf = ({ engine, settings }: AudioStatus): Draft => ({
+  engine,
+  voice: settings.voice,
+  speed: String(settings.speed),
+})
 
 export function AudioScreen() {
   useSitePageTitle('Озвучка')
@@ -71,13 +83,12 @@ export function AudioScreen() {
   const { data } = useSuspenseQuery(query)
   const { data: computers } = useSuspenseQuery(audioComputersQuery(siteId))
   const { enabled } = data.settings
-  const [draft, setDraft] = useState<Draft>()
-  const saved: Draft = {
-    engine: data.engine,
-    voice: data.settings.voice,
-    speed: String(data.settings.speed),
-  }
-  const values = draft ?? saved
+  const {
+    base: saved,
+    draft: values,
+    edit,
+    reset,
+  } = useSettingsDraft(draftOf(data), (settings) => settings)
   const parsed = LearnAudioSettingsInput.safeParse({
     ...values,
     enabled,
@@ -86,17 +97,30 @@ export function AudioScreen() {
   const rerecord = saved.voice !== values.voice || saved.speed !== values.speed
   const changed = rerecord || saved.engine !== values.engine
   useLearnUnsaved(changed)
-  const write = (settings: LearnAudioSettingsInput) => saveAudioSettings(siteId, settings)
+  const write = ({ settings, from }: AudioWrite) => saveAudioSettings(siteId, settings, from)
   const reload = () => queryClient.invalidateQueries({ queryKey: query.queryKey, exact: true })
   const save = useMutation({
     mutationFn: write,
     onSuccess: async () => {
       await reload()
-      setDraft(undefined)
+      reset()
     },
   })
+  /** enabled меняют отдельно, в шапке: конфликтом с правкой голоса он быть не должен */
+  const submit = (base = saved, on = enabled) => {
+    if (parsed.success)
+      save.mutate({
+        settings: { ...parsed.data, enabled: on },
+        from: { ...base, speed: Number(base.speed), enabled: on },
+      })
+  }
   // Включение — отдельное действие в шапке: правки голоса ниже оно не сохраняет и не сбрасывает
-  const toggle = useMutation({ mutationFn: write, onSuccess: reload })
+  const toggle = useMutation({
+    mutationFn: write,
+    onSuccess: reload,
+    // Настройки поменяли в другом месте: показываем свежие, нажать ещё раз проще, чем выбирать
+    onError: (error) => (isDraftChanged(error) ? reload() : undefined),
+  })
   const pending = save.isPending || toggle.isPending
   const serverFits = data.server?.state === 'ready' || data.server?.state === 'down'
   // Курс без фраз для озвучки (фотография) показал бы «0 из 0»
@@ -111,17 +135,25 @@ export function AudioScreen() {
           <div className={styles.enable}>
             <Checkbox
               label={<strong>Озвучивать уроки</strong>}
-              checked={toggle.isPending ? toggle.variables.enabled : enabled}
+              checked={toggle.isPending ? toggle.variables.settings.enabled : enabled}
               aria-busy={toggle.isPending || undefined}
               onChange={(event) => {
                 if (!pending)
-                  toggle.mutate({ ...data.settings, enabled: event.currentTarget.checked })
+                  toggle.mutate({
+                    settings: { ...data.settings, enabled: event.currentTarget.checked },
+                    from: data.settings,
+                  })
               }}
             />
           </div>
         }
       />
-      <LearnWriteError error={toggle.error} />
+      <LearnWriteError
+        error={toggle.error}
+        note={
+          isDraftChanged(toggle.error) ? 'Показаны свежие настройки — нажмите ещё раз.' : undefined
+        }
+      />
       <Section
         title={readiness.title}
         actions={<span className={mutedClassName}>{readiness.note}</span>}
@@ -158,7 +190,7 @@ export function AudioScreen() {
           noValidate
           onSubmit={(event) => {
             event.preventDefault()
-            if (parsed.success && changed && !pending) save.mutate(parsed.data)
+            if (changed && !pending) submit()
           }}
         >
           <SegmentedControl
@@ -166,7 +198,7 @@ export function AudioScreen() {
             appearance="radios"
             busy={save.isPending}
             value={values.engine}
-            onChange={(engine) => setDraft({ ...values, engine })}
+            onChange={(engine) => edit({ engine })}
             options={places.map((place) =>
               // Выбранное место остаётся доступным: иначе выбор пропал бы с экрана
               place.value === 'computer' || serverFits || saved.engine === place.value
@@ -184,7 +216,7 @@ export function AudioScreen() {
           <VoicePicker
             value={values.voice}
             busy={save.isPending}
-            onChange={(voice) => setDraft({ ...values, voice })}
+            onChange={(voice) => edit({ voice })}
           />
           <div className={styles.speed}>
             <TextInput
@@ -197,7 +229,7 @@ export function AudioScreen() {
               value={values.speed}
               disabled={save.isPending}
               required
-              onChange={(event) => setDraft({ ...values, speed: event.currentTarget.value })}
+              onChange={(event) => edit({ speed: event.currentTarget.value })}
             />
           </div>
           <FormActions>
@@ -216,7 +248,20 @@ export function AudioScreen() {
                 : save.isSuccess && !changed && 'Настройки сохранены'}
             </span>
           </FormActions>
-          <LearnWriteError error={save.error} />
+          {isDraftChanged(save.error) ? (
+            <SettingsConflict
+              error={save.error}
+              busy={save.isPending}
+              load={() => queryClient.fetchQuery({ ...query, staleTime: 0 })}
+              onFresh={() => {
+                reset()
+                save.reset()
+              }}
+              onOverwrite={(fresh) => submit(draftOf(fresh), fresh.settings.enabled)}
+            />
+          ) : (
+            <LearnWriteError error={save.error} />
+          )}
         </form>
         <div className={styles.side}>
           {data.server && (

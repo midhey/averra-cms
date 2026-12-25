@@ -3,6 +3,7 @@ import { eq } from 'drizzle-orm'
 import type { Db } from '../../db/client'
 import { sites } from '../../db/schema'
 import type { Tx } from '../../mail/outbox'
+import { settingsDiffer } from '../../settings-version'
 import { mediaGone } from '../media/repo'
 import { readStoredSettings } from './read'
 
@@ -54,9 +55,10 @@ export function settingsRepo(db: Db | Tx) {
 
     /**
      * Меняет присланные поля, остальные остаются. Строка сайта блокируется до записи: два
-     * сохранения разных разделов одновременно не затрут друг друга
+     * сохранения разных разделов одновременно не затрут друг друга. version — версия присланных
+     * полей, от которой шла правка (settingsVersion): другая — 'changed', ничего не записано
      */
-    update(siteId: string, patch: SiteSettingsPatch) {
+    update(siteId: string, patch: SiteSettingsPatch, version?: string) {
       return db.transaction(async (tx) => {
         const [site] = await tx
           .select({ name: sites.name, settings: sites.settings })
@@ -64,6 +66,8 @@ export function settingsRepo(db: Db | Tx) {
           .where(eq(sites.id, siteId))
           .for('update')
         if (!site) return undefined
+        const current = screenView(site.name, site.settings).settings
+        if (settingsDiffer(version, current, patch)) return 'changed'
         // Картинку успели удалить из медиатеки после проверки маршрута
         const images = [patch.ogImage, patch.icon, patch.organization?.logo]
         if (

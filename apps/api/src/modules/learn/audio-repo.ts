@@ -28,6 +28,7 @@ import {
 } from '../../db/schema'
 import { learnAudioFileKey, type MediaStorage } from '../../media/storage'
 import { sha256 } from '../../secrets'
+import { settingsDiffer } from '../../settings-version'
 import type { inspectLearnAudio } from './audio-format'
 
 export type QueueItem = LearnAudioPhrase &
@@ -279,17 +280,31 @@ export function learnAudioRepo(db: Db, storage: MediaStorage) {
       return (await settingsFor(siteId))?.engine
     },
 
-    async saveSettings(siteId: string, { engine, ...settings }: LearnAudioSettingsInput) {
+    /** version — версия присланных полей, от которой шла правка: другая — ничего не записано */
+    saveSettings(siteId: string, input: LearnAudioSettingsInput, version?: string) {
+      const { engine, ...settings } = input
       const patch = JSON.stringify({
         learnAudio: settings,
         ...(engine && { learnAudioEngine: engine }),
       })
-      const [updated] = await db
-        .update(sites)
-        .set({ settings: sql`${sites.settings} || ${patch}::jsonb` })
-        .where(eq(sites.id, siteId))
-        .returning({ settings: sites.settings })
-      return updated && { ...settings, engine: readLearnAudioEngine(updated.settings) }
+      return db.transaction(async (tx) => {
+        const [site] = await tx
+          .select({ settings: sites.settings })
+          .from(sites)
+          .where(eq(sites.id, siteId))
+          .for('update')
+        if (!site) return undefined
+        const saved = {
+          ...readLearnAudioSettings(site.settings),
+          engine: readLearnAudioEngine(site.settings),
+        }
+        if (settingsDiffer(version, saved, input)) return 'changed'
+        await tx
+          .update(sites)
+          .set({ settings: sql`${sites.settings} || ${patch}::jsonb` })
+          .where(eq(sites.id, siteId))
+        return { ...settings, engine: engine ?? saved.engine }
+      })
     },
 
     /** Сайты, фразы которых записывает сервер */

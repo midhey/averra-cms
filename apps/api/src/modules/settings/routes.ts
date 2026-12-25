@@ -23,7 +23,8 @@ import { ICON_FILES, type IconRenderer } from '../../media/favicon'
 import { type MediaStorage, mediaKey } from '../../media/storage'
 import type { NotifyDeps } from '../../notifications/notify'
 import type { SitePublisher } from '../../publish/queue'
-import { validate } from '../../validate'
+import { settingsChanged } from '../../settings-version'
+import { draftVersionQuery, validate } from '../../validate'
 import { mediaRepo } from '../media/repo'
 import { sitesRepo } from '../sites/repo'
 import { publishedTheme } from '../theme/read'
@@ -226,6 +227,7 @@ export function settingsRoutes(deps: SettingsDeps) {
         validate('param', SiteParams),
         site('site.settings'),
         validate('json', SiteSettingsPatch),
+        draftVersionQuery,
         async (c) => {
           const { siteId } = c.req.valid('param')
           const patch = c.req.valid('json')
@@ -240,7 +242,8 @@ export function settingsRoutes(deps: SettingsDeps) {
           const refuse = (found: Issue[]) =>
             c.json(conflict('Настройки спорят с тем, что уже есть на сайте', found), 409)
           if (issues.length > 0) return refuse(issues)
-          const saved = await repo.update(siteId, patch)
+          const saved = await repo.update(siteId, patch, c.req.valid('query').version)
+          if (saved === 'changed') return c.json(settingsChanged(), 409)
           if (saved === 'media') return refuse(await missingMedia(siteId, patch))
           if (!saved) return c.json(notFound('Сайт не найден'), 404)
           if (!needsRebuild(patch)) return c.json(response(saved), 200)

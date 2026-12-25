@@ -32,7 +32,7 @@ import { footerQuery, pagesQuery, queryKeys, siteQuery, siteSettingsQuery } from
 import { CookieLookSketch } from '../seo/CookieLookSketch'
 import { legalPageOf, policyOptions, policyProblem, previewAnalytics } from '../seo/cookies-format'
 import { SeoNav } from '../seo/SeoNav'
-import { SettingsCardActions } from '../seo/SettingsCard'
+import { SettingsCardActions, SettingsFormProblem } from '../seo/SettingsCard'
 import { UnsavedChangesGuard } from '../seo/unsaved'
 import { useSettingsForm } from '../seo/use-settings-form'
 import { Button, buttonClassName } from '../ui/Button'
@@ -205,9 +205,7 @@ function CookiesBody() {
               }}
             />
           </Section>
-          {form.notice?.kind === 'error' && (
-            <InlineAlert tone="danger">{form.notice.text}</InlineAlert>
-          )}
+          <SettingsFormProblem form={form} />
           <SettingsCardActions
             saveLabel="Сохранить"
             pending={form.pending}

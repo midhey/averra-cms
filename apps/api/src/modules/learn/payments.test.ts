@@ -1,4 +1,11 @@
-import { LearnCourse, LearnPaymentParams, LearnProductParams, learnCurrency } from '@averra/schema'
+import {
+  LearnCourse,
+  LearnPaymentParams,
+  LearnProductParams,
+  LearnSalesSettings,
+  learnCurrency,
+  settingsVersion,
+} from '@averra/schema'
 import { eq } from 'drizzle-orm'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import {
@@ -440,6 +447,20 @@ describe('Продажа доступа к материалам', () => {
       expect(shopInfo).toHaveBeenCalledTimes(1)
     },
   )
+
+  it('путь к оферте, который сменили в другом месте, не затирается', async () => {
+    await offer()
+    const fields = LearnSalesSettings.keyof().options
+    const read = async () => (await (await seller('/settings')).json()) as object
+    const opened = settingsVersion(await read(), fields)
+    const save = (offerPath: string, version: string) =>
+      seller(`/settings?version=${version}`, 'PUT', { offerPath })
+    expect((await save('/oferta-2/', opened)).status).toBe(200)
+    expect((await save('/oferta-3/', opened)).status).toBe(409)
+    const settings = await read()
+    expect(settings).toMatchObject({ offerPath: '/oferta-2/' })
+    expect((await save('/oferta-3/', settingsVersion(settings, fields))).status).toBe(200)
+  })
 
   it('фильтрует тестовые возвраты в списке и сводке, сохраняет чеки при снятии товара с продажи', async () => {
     await offer()

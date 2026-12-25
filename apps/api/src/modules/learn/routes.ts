@@ -22,7 +22,8 @@ import { type AuthEnv, forbidden, notFound, requireSite } from '../../auth/middl
 import type { Db } from '../../db/client'
 import { conflict } from '../../errors'
 import type { MediaStorage } from '../../media/storage'
-import { validate } from '../../validate'
+import { settingsChanged } from '../../settings-version'
+import { draftVersionQuery, validate } from '../../validate'
 import { mediaRepo } from '../media/repo'
 import { mediaVariantResponse } from '../media/routes'
 import { sitesRepo } from '../sites/repo'
@@ -242,13 +243,16 @@ export function learnAdminRoutes(db: Db, appUrl?: string, rebuild: LearnLandingR
       validate('param', LearnSiteParams),
       manage,
       validate('json', LearnCabinetSettingsUpdate),
+      draftVersionQuery,
       async (c) => {
         const saved = await saveLearnCabinetSettings(
           db,
           c.req.valid('param').siteId,
           c.req.valid('json'),
+          c.req.valid('query').version,
         )
         if (!saved) return c.json(notFound('Сайт не найден'), 404)
+        if (saved === 'changed') return c.json(settingsChanged(), 409)
         if (saved.issues)
           return c.json(conflict('Проверьте картинки в настройках кабинета', saved.issues), 409)
         return c.json(saved.settings, 200)

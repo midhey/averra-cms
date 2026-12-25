@@ -1,7 +1,10 @@
-import { LeadEmailRecipients } from '@averra/schema'
+import { emailRecipientsVersion, LeadEmailRecipients } from '@averra/schema'
 import { useMutation, useQueryClient, useSuspenseQuery } from '@tanstack/react-query'
-import { type FormEvent, useCallback, useRef, useState } from 'react'
+import { useCallback, useRef, useState } from 'react'
 import { api } from '../api'
+import { SettingsConflict } from '../editor/SettingsConflict'
+import { isDraftChanged } from '../editor/use-draft-save'
+import { useSettingsDraft } from '../editor/use-settings-draft'
 import { ApiRequestError, apiRequestError, messageOf } from '../errors'
 import { issueFieldErrors, zodFieldErrors } from '../forms/field-errors'
 import { focusField, useFormErrors } from '../forms/use-form-errors'
@@ -14,9 +17,13 @@ import { InlineAlert } from '../ui/InlineAlert'
 import { FormActions, formClassName, mutedClassName, Section } from '../ui/Screen'
 import { ChatLink } from './ChatLink'
 import styles from './Notifications.module.scss'
+import type { RecipientView } from './notifications-format'
 import { RecipientList } from './RecipientList'
 
 type Notice = { kind: 'done' | 'error'; text: string }
+
+const emailsOf = (recipients: readonly RecipientView[]) =>
+  recipients.filter(({ channel }) => channel === 'email').map(({ address }) => address)
 
 /**
  * Кому приходят уведомления о новых заявках сайта: адреса почты и чаты Telegram. Меняют владелец и
@@ -34,17 +41,19 @@ export function LeadRecipientsSection({
   const { data } = useSuspenseQuery(siteNotificationsQuery(siteId))
   const queryClient = useQueryClient()
   const formRef = useRef<HTMLFormElement>(null)
-  const emails = data.recipients.filter((recipient) => recipient.channel === 'email')
   const chats = data.recipients.filter((recipient) => recipient.channel === 'telegram')
   const telegram = data.channels.find((channel) => channel.kind === 'telegram')
-  const [addresses, setAddresses] = useState(emails.map((row) => row.address).join(', '))
+  const { base, draft, edit, reset, settle } = useSettingsDraft(data.recipients, (recipients) => ({
+    addresses: emailsOf(recipients).join(', '),
+  }))
+  const { addresses } = draft
   const [notice, setNotice] = useState<Notice>()
 
   const list = parseRecipients(addresses)
   const parsed = LeadEmailRecipients.safeParse({ addresses: list })
   const form = useFormErrors(zodFieldErrors(parsed.error))
   // Адреса, которых нет на сервере: уход с ними спрашивает, «Сохранить адреса» без них выключена
-  const unsaved = list.join(',') !== emails.map((row) => row.address).join(',')
+  const unsaved = list.join(',') !== emailsOf(base).join(',')
   useReportUnsaved(unsaved)
 
   const refresh = useCallback(async () => {
@@ -53,21 +62,31 @@ export function LeadRecipientsSection({
   }, [queryClient, siteId])
 
   const saveEmails = useMutation({
-    mutationFn: async (body: LeadEmailRecipients) => {
+    mutationFn: async ({
+      body,
+      from,
+    }: {
+      body: LeadEmailRecipients
+      from: RecipientView[]
+      /** Поле, каким его отправили: набранное за время запроса остаётся */
+      sent: string
+    }) => {
       const res = await api.sites[':siteId'].notifications.email.$put({
         param: { siteId },
+        query: { version: emailRecipientsVersion(from) },
         json: body,
       })
       if (res.status !== 200) throw await apiRequestError(res)
       return res.json()
     },
-    onSuccess: async (result) => {
-      setAddresses(
-        result.recipients
-          .filter((recipient) => recipient.channel === 'email')
-          .map((recipient) => recipient.address)
-          .join(', '),
+    onSuccess: async (result, { sent }) => {
+      const query = siteNotificationsQuery(siteId)
+      await queryClient.cancelQueries({ queryKey: query.queryKey })
+      queryClient.setQueryData(
+        query.queryKey,
+        (view) => view && { ...view, recipients: result.recipients },
       )
+      settle(result.recipients, { addresses: sent })
       await refresh()
       setNotice({
         kind: 'done',
@@ -80,7 +99,7 @@ export function LeadRecipientsSection({
     onError: (error) => {
       if (error instanceof ApiRequestError && error.issues.length > 0) {
         form.showServerErrors(issueFieldErrors(error.issues))
-      } else {
+      } else if (!isDraftChanged(error)) {
         setNotice({ kind: 'error', text: `Не удалось сохранить: ${messageOf(error)}` })
       }
     },
@@ -120,16 +139,14 @@ export function LeadRecipientsSection({
     onError: (error) => setNotice({ kind: 'error', text: messageOf(error) }),
   })
 
-  function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
-    if (!unsaved) return
+  function submit(from = base) {
     form.attempt()
     setNotice(undefined)
     if (!parsed.success) {
       focusField(formRef.current, 'addresses')
       return
     }
-    saveEmails.mutate(parsed.data)
+    saveEmails.mutate({ body: parsed.data, from, sent: addresses })
   }
 
   const summary = data.summary
@@ -161,7 +178,10 @@ export function LeadRecipientsSection({
           ref={formRef}
           aria-label="Адреса почты для заявок"
           className={formClassName}
-          onSubmit={submit}
+          onSubmit={(event) => {
+            event.preventDefault()
+            if (unsaved) submit()
+          }}
           noValidate
         >
           <TextInput
@@ -169,11 +189,22 @@ export function LeadRecipientsSection({
             name="addresses"
             value={addresses}
             onChange={(event) => {
-              setAddresses(event.target.value)
+              edit({ addresses: event.target.value })
               form.clearServerError('addresses')
             }}
             error={recipientsError(form.errors, list)}
             hint="Через запятую, до 10 адресов. «Ответить» в письме напишет посетителю"
+          />
+          <SettingsConflict
+            error={unsaved ? saveEmails.error : undefined}
+            busy={saveEmails.isPending}
+            load={() => queryClient.fetchQuery({ ...siteNotificationsQuery(siteId), staleTime: 0 })}
+            onFresh={() => {
+              reset()
+              form.reset()
+              saveEmails.reset()
+            }}
+            onOverwrite={({ recipients }) => submit(recipients)}
           />
           <FormActions>
             <Button

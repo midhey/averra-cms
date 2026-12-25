@@ -1,7 +1,9 @@
-import type {
-  LearnCabinetSettingsUpdate,
-  LearnLessonContent,
-  LearnOverviewQuery,
+import {
+  type LearnCabinetSettings,
+  type LearnCabinetSettingsUpdate,
+  type LearnLessonContent,
+  type LearnOverviewQuery,
+  settingsVersion,
 } from '@averra/schema'
 import { type QueryClient, queryOptions, useMutation, useQueryClient } from '@tanstack/react-query'
 import type { InferResponseType } from 'hono/client'
@@ -36,8 +38,14 @@ export const learnSettingsQuery = (siteId: string) =>
     },
   })
 
-export async function saveLearnSettings(siteId: string, json: LearnCabinetSettingsUpdate) {
-  const response = await learnSettingsApi.$put({ param: { siteId }, json })
+/** from — настройки, от которых шла правка: группы, которые с тех пор поменяли, не затрутся (409) */
+export async function saveLearnSettings(
+  siteId: string,
+  json: LearnCabinetSettingsUpdate,
+  from: LearnCabinetSettings,
+) {
+  const query = { version: settingsVersion(from, Object.keys(json)) }
+  const response = await learnSettingsApi.$put({ param: { siteId }, query, json })
   if (response.status !== 200) throw await apiRequestError(response)
   return response.json()
 }

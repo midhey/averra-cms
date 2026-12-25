@@ -1,8 +1,11 @@
-import { LeadSettings } from '@averra/schema'
+import { LeadSettings, settingsVersion } from '@averra/schema'
 import { useMutation, useQueryClient, useSuspenseQuery } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
-import { type FormEvent, useRef, useState } from 'react'
+import { useRef, useState } from 'react'
 import { api } from '../api'
+import { SettingsConflict } from '../editor/SettingsConflict'
+import { isDraftChanged } from '../editor/use-draft-save'
+import { useSettingsDraft } from '../editor/use-settings-draft'
 import { ApiRequestError, apiRequestError, messageOf } from '../errors'
 import { firstInvalidField, issueFieldErrors, zodFieldErrors } from '../forms/field-errors'
 import { focusField, useFormErrors } from '../forms/use-form-errors'
@@ -26,8 +29,11 @@ export function LeadSettingsSection({ siteId, id }: { siteId: string; id?: strin
   const { data: saved } = useSuspenseQuery(leadSettingsQuery(siteId))
   const queryClient = useQueryClient()
   const formRef = useRef<HTMLFormElement>(null)
-  const [retentionDays, setRetentionDays] = useState(String(saved.retentionDays))
-  const [confirmToVisitor, setConfirmToVisitor] = useState(saved.confirmToVisitor)
+  const { base, draft, edit, reset, settle } = useSettingsDraft(saved, (settings) => ({
+    ...settings,
+    retentionDays: String(settings.retentionDays),
+  }))
+  const { retentionDays, confirmToVisitor } = draft
   const [notice, setNotice] = useState<Notice>()
 
   const parsed = LeadSettings.safeParse({
@@ -37,39 +43,50 @@ export function LeadSettingsSection({ siteId, id }: { siteId: string; id?: strin
   const form = useFormErrors(zodFieldErrors(parsed.error))
   // Правки, которых нет на сервере: уход с ними спрашивает, «Сохранить» без них выключена
   const unsaved =
-    retentionDays !== String(saved.retentionDays) || confirmToVisitor !== saved.confirmToVisitor
+    retentionDays !== String(base.retentionDays) || confirmToVisitor !== base.confirmToVisitor
   useReportUnsaved(unsaved)
 
   const save = useMutation({
-    mutationFn: async (body: LeadSettings) => {
-      const res = await api.sites[':siteId'].leads.settings.$put({ param: { siteId }, json: body })
+    mutationFn: async ({
+      body,
+      from,
+    }: {
+      body: LeadSettings
+      from: LeadSettings
+      sent: typeof draft
+    }) => {
+      const res = await api.sites[':siteId'].leads.settings.$put({
+        param: { siteId },
+        query: { version: settingsVersion(from, Object.keys(body)) },
+        json: body,
+      })
       if (res.status !== 200) throw await apiRequestError(res)
       return res.json()
     },
-    onSuccess: async (settings) => {
-      setRetentionDays(String(settings.retentionDays))
+    onSuccess: async (settings, { sent }) => {
+      await queryClient.cancelQueries({ queryKey: queryKeys.leadSettings(siteId) })
+      queryClient.setQueryData(queryKeys.leadSettings(siteId), settings)
+      settle(settings, sent)
       await queryClient.invalidateQueries({ queryKey: queryKeys.leads(siteId) })
       setNotice({ kind: 'done', text: 'Настройки заявок сохранены' })
     },
     onError: (error) => {
       if (error instanceof ApiRequestError && error.issues.length > 0) {
         form.showServerErrors(issueFieldErrors(error.issues))
-      } else {
+      } else if (!isDraftChanged(error)) {
         setNotice({ kind: 'error', text: `Не удалось сохранить: ${messageOf(error)}` })
       }
     },
   })
 
-  function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
-    if (!unsaved) return
+  function submit(from = base) {
     form.attempt()
     setNotice(undefined)
     if (!parsed.success) {
       focusField(formRef.current, firstInvalidField(fieldOrder, zodFieldErrors(parsed.error)))
       return
     }
-    save.mutate(parsed.data)
+    save.mutate({ body: parsed.data, from, sent: draft })
   }
 
   return (
@@ -87,7 +104,10 @@ export function LeadSettingsSection({ siteId, id }: { siteId: string; id?: strin
         ref={formRef}
         aria-label="Настройки заявок"
         className={formClassName}
-        onSubmit={submit}
+        onSubmit={(event) => {
+          event.preventDefault()
+          if (unsaved) submit()
+        }}
         noValidate
       >
         <TextInput
@@ -96,7 +116,7 @@ export function LeadSettingsSection({ siteId, id }: { siteId: string; id?: strin
           inputMode="numeric"
           value={retentionDays}
           onChange={(event) => {
-            setRetentionDays(event.target.value)
+            edit({ retentionDays: event.target.value })
             form.clearServerError('retentionDays')
           }}
           error={form.errors.retentionDays}
@@ -105,11 +125,22 @@ export function LeadSettingsSection({ siteId, id }: { siteId: string; id?: strin
         <Switch
           name="confirmToVisitor"
           checked={confirmToVisitor}
-          onChange={(event) => setConfirmToVisitor(event.target.checked)}
+          onChange={(event) => edit({ confirmToVisitor: event.target.checked })}
           label="Отправлять посетителю письмо «Заявка получена»"
           hint="Если он оставил почту. Текст постоянный, без того, что он ввёл; не чаще раза в сутки на адрес"
         />
         {notice?.kind === 'error' && <InlineAlert tone="danger">{notice.text}</InlineAlert>}
+        <SettingsConflict
+          error={unsaved ? save.error : undefined}
+          busy={save.isPending}
+          load={() => queryClient.fetchQuery({ ...leadSettingsQuery(siteId), staleTime: 0 })}
+          onFresh={() => {
+            reset()
+            form.reset()
+            save.reset()
+          }}
+          onOverwrite={submit}
+        />
         <FormActions>
           <Button
             type="submit"

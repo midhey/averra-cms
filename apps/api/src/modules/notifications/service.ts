@@ -1,11 +1,12 @@
 import {
+  emailRecipientsVersion,
   NOTIFICATION_EVENT_TITLES,
   type NotificationChannelKind,
   PROXY_UNPARSED,
   SERVICE_EVENT_HINTS,
   ServiceEventId,
 } from '@averra/schema'
-import { and, eq, isNull, notInArray } from 'drizzle-orm'
+import { and, eq, isNull, notInArray, sql } from 'drizzle-orm'
 import type { SessionUser } from '../../auth/access'
 import type { Db } from '../../db/client'
 import { notificationRecipients, sites } from '../../db/schema'
@@ -36,6 +37,7 @@ import {
 } from '../../notifications/settings'
 import { parseProxy, proxyForDisplay, TelegramApiError } from '../../notifications/telegram/api'
 import { linkUrls } from '../../notifications/telegram/binder'
+import { versionDiffers } from '../../settings-version'
 
 // Раздел «Уведомления»: что показать (без секретов), как менять получателей обеих аудиторий,
 // бота Telegram и проверить каналы. Каналы — через их интерфейс (describe, check, label): общий
@@ -148,16 +150,27 @@ export async function linkStatus(
 
 /**
  * Адреса почты получателей заявок сайта: заменить списком. Чаты не трогаем. Набор сменился —
- * уведомление владельцам и прежним получателям (changeLeadRecipients)
+ * уведомление владельцам и прежним получателям (changeLeadRecipients). version — версия списка, от
+ * которой шла правка (emailRecipientsVersion): другая — result 'changed', список прежний
  */
 export function replaceLeadEmails(
   db: Db,
   deps: NotifyDeps,
-  { siteId, addresses, user }: { siteId: string; addresses: string[]; user: SessionUser },
+  {
+    siteId,
+    addresses,
+    user,
+    version,
+  }: { siteId: string; addresses: string[]; user: SessionUser; version?: string | undefined },
 ) {
   const now = new Date()
   const repo = notificationSettingsRepo(db)
   return changeLeadRecipients(db, deps, { siteId, actor: user, now }, async (tx) => {
+    const saved = emailRecipientsVersion(await repo.recipients(siteId, tx))
+    const sent = emailRecipientsVersion(
+      addresses.map((address) => ({ address, events: ['lead.new'] })),
+    )
+    if (versionDiffers(version, saved, sent)) return 'changed'
     await removeEmailsExcept(tx, siteId, addresses)
     for (const address of addresses) {
       await repo.addRecipient(tx, {
@@ -169,6 +182,7 @@ export function replaceLeadEmails(
         now,
       })
     }
+    return 'saved'
   })
 }
 
@@ -193,15 +207,30 @@ async function removeEmailsExcept(tx: DbOrTx, siteId: AudienceSite, keep: string
   for (const { address } of removed) await dropPendingLeadMail(tx, { address, siteId })
 }
 
-/** Служебные адреса почты с событиями: заменить списком */
+/**
+ * Служебные адреса почты с событиями: заменить списком. version — версия списка, от которой шла
+ * правка: другая — 'changed', список прежний
+ */
 export async function replaceServiceEmails(
   db: Db,
   deps: NotifyDeps,
-  { recipients, user }: { recipients: { address: string; events: string[] }[]; user: SessionUser },
+  {
+    recipients,
+    user,
+    version,
+  }: {
+    recipients: { address: string; events: string[] }[]
+    user: SessionUser
+    version?: string | undefined
+  },
 ) {
   const now = new Date()
   const repo = notificationSettingsRepo(db)
-  await db.transaction(async (tx) => {
+  const changed = await db.transaction(async (tx) => {
+    // Списка может ещё не быть, блокировать нечего: замены по очереди разводит блокировка с именем
+    await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended('service-emails', 0))`)
+    const saved = emailRecipientsVersion(await repo.recipients(null, tx))
+    if (versionDiffers(version, saved, emailRecipientsVersion(recipients))) return true
     await removeEmailsExcept(
       tx,
       null,
@@ -226,8 +255,9 @@ export async function replaceServiceEmails(
         })
       }
     }
+    return false
   })
-  return repo.recipients(null)
+  return changed ? 'changed' : repo.recipients(null)
 }
 
 /** Отвязать получателя аудитории: ждущие ему сообщения удаляются вместе с ним */

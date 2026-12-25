@@ -13,6 +13,7 @@ import {
 import { eq } from 'drizzle-orm'
 import type { Db } from '../../db/client'
 import { sites } from '../../db/schema'
+import { settingsDiffer } from '../../settings-version'
 import { mediaTypesForSite } from '../media/repo'
 
 export function readLearnCabinetSettings(settings: Record<string, unknown>): LearnCabinetSettings {
@@ -57,10 +58,12 @@ export function cabinetMediaIssues(
   })
 }
 
+/** version — версия присланных полей, от которой шла правка: другая — ничего не записано */
 export async function saveLearnCabinetSettings(
   db: Db,
   siteId: string,
   input: LearnCabinetSettingsUpdate,
+  version?: string,
 ) {
   return db.transaction(async (tx) => {
     // Удаление картинки берёт ту же блокировку. Ссылка не появится после проверки на удаление.
@@ -70,6 +73,7 @@ export async function saveLearnCabinetSettings(
       .where(eq(sites.id, siteId))
       .for('update')
     if (!site) return undefined
+    if (settingsDiffer(version, readLearnCabinetSettings(site.settings), input)) return 'changed'
     const refs = cabinetMediaRefs(input)
     const types = await mediaTypesForSite(
       tx,
