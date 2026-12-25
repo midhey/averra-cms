@@ -1696,6 +1696,15 @@ describe('CSS блока', () => {
     expect(css).toContain('animation: tariffs--pop 1s')
   })
 
+  it.each(['--fade', '-fade', '_fade', 'появление'])('имя keyframes %s — допустимое', (name) => {
+    const { css, problems } = compile(
+      `@keyframes ${name} { from { opacity: 0 } }\n.a { animation: ${name} 1s }`,
+    )
+    expect(problems).toEqual([])
+    expect(css).toContain(`@keyframes tariffs--${name} { from { opacity: 0 } }`)
+    expect(css).toContain(`animation: tariffs--${name} 1s`)
+  })
+
   it('@import, @font-face, html, body, вложенные правила — ошибки со строкой и вне сборки', () => {
     const { css, problems } = compile(
       '@import url(https://evil.example/x.css);\n@font-face { font-family: x }\nbody { margin: 0 }\n.a { & .b { gap: 0 } }',

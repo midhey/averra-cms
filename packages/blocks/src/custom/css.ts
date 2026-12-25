@@ -250,8 +250,8 @@ function brokenStringLine(css: string): number | undefined {
   return undefined
 }
 
-/** Имя анимации: одно слово. Кавычки и скобки сломали бы имя с ключом блока */
-const KEYFRAMES_NAME = /^-?[\p{L}_][\p{L}\p{N}_-]*$/u
+/** Имя анимации: одно слово, можно с «--». Кавычки и скобки сломали бы имя с ключом блока */
+const KEYFRAMES_NAME = /^(?:--|-?[\p{L}_])[\p{L}\p{N}_-]*$/u
 
 const CLOSING: Readonly<Record<string, string>> = { '(': ')', '[': ']' }
 
