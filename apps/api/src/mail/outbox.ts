@@ -48,6 +48,12 @@ const MAX_RETRY_DELAY_MS = 6 * 60 * MINUTE
 export const retryDelayMs = (attempt: number) =>
   Math.min(MINUTE * 3 ** Math.max(attempt - 1, 0), MAX_RETRY_DELAY_MS)
 
+/**
+ * Сколько раз письмо может уйти на сервер без подтверждения приёма. Один повтор нужен: сервер мог
+ * и не принять. Больше нельзя: каждый такой раз — возможная копия у получателя
+ */
+const MAX_UNCONFIRMED_SENDS = 2
+
 export type NewMail<T extends MailTemplateId> = {
   template: T
   data: MailTemplateData<T>
@@ -126,6 +132,8 @@ export type ClaimedMail = {
   /** Сайт письма: по его теме письмо оформляется при отправке */
   siteId: string | null
   attempts: number
+  /** Сколько раз приём письма остался неподтверждённым */
+  unconfirmedSends: number
   /** Срок одноразовой ссылки в письме: позже письмо не отправляется */
   expiresAt: Date | null
 }
@@ -189,6 +197,7 @@ export function outboxRepo(db: Db) {
           recipient: mailOutbox.recipient,
           siteId: mailOutbox.siteId,
           attempts: mailOutbox.attempts,
+          unconfirmedSends: mailOutbox.unconfirmedSends,
           expiresAt: mailOutbox.expiresAt,
           nextAttemptAt: mailOutbox.nextAttemptAt,
           createdAt: mailOutbox.createdAt,
@@ -329,7 +338,8 @@ export function outboxRepo(db: Db) {
     /**
      * Попытка не удалась. Постоянный отказ или последняя попытка — письмо окончательно
      * не отправлено (данные с одноразовой ссылкой стираются), иначе ждёт следующей попытки
-     * с растущей паузой
+     * с растущей паузой. unconfirmed — сервер мог принять письмо: таких попыток не больше
+     * MAX_UNCONFIRMED_SENDS
      */
     async markFailedAttempt(
       mail: ClaimedMail,
@@ -337,14 +347,26 @@ export function outboxRepo(db: Db) {
         now,
         error,
         permanent,
+        unconfirmed = false,
         maxAttempts,
-      }: { now: Date; error: string; permanent: boolean; maxAttempts: number },
+      }: {
+        now: Date
+        error: string
+        permanent: boolean
+        unconfirmed?: boolean
+        maxAttempts: number
+      },
     ) {
-      const giveUp = permanent || mail.attempts >= maxAttempts
+      const unconfirmedSends = mail.unconfirmedSends + (unconfirmed ? 1 : 0)
+      const giveUp =
+        permanent ||
+        mail.attempts >= maxAttempts ||
+        (unconfirmed && unconfirmedSends >= MAX_UNCONFIRMED_SENDS)
       await db
         .update(mailOutbox)
         .set({
           status: giveUp ? 'failed' : 'pending',
+          unconfirmedSends,
           nextAttemptAt: new Date(now.getTime() + retryDelayMs(mail.attempts)),
           lastError: error.slice(0, 1000),
           claimId: null,
@@ -427,6 +449,7 @@ export function outboxRepo(db: Db) {
         .set({
           status: 'pending',
           attempts: 0,
+          unconfirmedSends: 0,
           nextAttemptAt: now,
           claimId: null,
           lockedUntil: null,

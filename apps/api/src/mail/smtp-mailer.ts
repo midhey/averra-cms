@@ -129,6 +129,12 @@ function stepOf(error: NodemailerFailure, settings: SmtpSettings): MailStep {
   return 'send'
 }
 
+/** Сломалось соединение или шифрование, а не отказ сервера в ответ на команду */
+const serverStepOf = (error: NodemailerFailure, settings: SmtpSettings) => {
+  const step = stepOf(error, settings)
+  return step === 'connection' || step === 'tls'
+}
+
 /** Что поправить — имена переменных окружения или полей на странице «Почта» */
 const hints: Record<
   SmtpOrigin,
@@ -161,6 +167,10 @@ export type FailureContext = {
    * сервер принял соединение и закрыл его или ответил не по протоколу SMTP
    */
   connected?: boolean
+  /** Сервер уже принял вход: обрыв случился на самом письме, а сервер в порядке */
+  loggedIn?: boolean
+  /** Письмо передано целиком, ждали только ответа о приёме */
+  bodySent?: boolean
 }
 
 function explain(
@@ -168,7 +178,7 @@ function explain(
   error: NodemailerFailure,
   settings: SmtpSettings,
   origin: SmtpOrigin,
-  { connected = false }: FailureContext = {},
+  { connected = false, loggedIn = false, bodySent = false }: FailureContext = {},
 ) {
   const where = `${settings.host}:${settings.port}`
   const hint = hints[origin]
@@ -217,6 +227,11 @@ function explain(
           `или быть его алиасом. ${hint.sender}`
         )
       }
+      if (loggedIn && serverStepOf(error, settings)) {
+        return bodySent && error.responseCode === undefined
+          ? 'Сервер получил письмо, но не подтвердил приём: оно могло дойти до получателя'
+          : 'Сервер разорвал соединение или перестал отвечать посреди этого письма'
+      }
       if (error.command === 'RCPT TO') return 'Сервер не принял адрес получателя'
       return error.code === 'EENVELOPE'
         ? 'Сервер не принял адрес отправителя или получателя'
@@ -236,7 +251,10 @@ export function smtpFailure(
 ) {
   if (error instanceof MailSendError) return error
   const failure = (error instanceof Error ? error : new Error(String(error))) as NodemailerFailure
-  const step = stepOf(failure, settings)
+  // Обрыв после входа — сбой этого письма: сервер доступен, и другие письма он может принять.
+  // Сам nodemailer такой обрыв не отличает от недоступного сервера
+  const broken = serverStepOf(failure, settings)
+  const step = context.loggedIn && broken ? 'send' : stepOf(failure, settings)
   const details = maskSecrets(failure.message, smtpSecrets(settings.user, settings.password))
   const rejectedSender = isSenderRejection(failure)
   // Окончательный отказ — только 5xx на адрес получателя или на само письмо (RCPT TO, DATA):
@@ -251,15 +269,18 @@ export function smtpFailure(
     permanent,
     step,
     rejectedSender,
+    // С кодом ответа сервер отказал явно, без него — неизвестно, принял ли
+    Boolean(context.bodySent) && broken && failure.responseCode === undefined,
   )
 }
 
 /** Отправка через SMTP с обязательным шифрованием. Одно соединение на письмо */
 export function smtpMailer(settings: SmtpSettings, options: SmtpOptions = {}): Mailer {
-  const transport = createTransport({
-    ...smtpConnectionOptions(settings, options),
-    auth: { user: settings.user, pass: settings.password },
-  })
+  const connect = () =>
+    createTransport({
+      ...smtpConnectionOptions(settings, options),
+      auth: { user: settings.user, pass: settings.password },
+    })
   return {
     info: {
       kind: 'smtp',
@@ -271,16 +292,32 @@ export function smtpMailer(settings: SmtpSettings, options: SmtpOptions = {}): M
     },
     async send(mail) {
       const message = messageOf(settings.from, mail)
+      // Соединение и так своё у каждого письма, поэтому и транспорт свой: по чтению тела видно,
+      // докуда дошла именно эта отправка. Поток тела nodemailer открывает сразу после входа,
+      // а дочитывает, когда сервер согласился его принять
+      const progress: FailureContext = {}
+      const transport = connect()
+      transport.use('stream', (item, done) => {
+        const open = item.message.createReadStream.bind(item.message)
+        item.message.createReadStream = (...args) => {
+          progress.loggedIn = true
+          return open(...args).once('end', () => {
+            progress.bodySent = true
+          })
+        }
+        done()
+      })
       try {
         const info = await transport.sendMail(message)
         return { messageId: info.messageId }
       } catch (error) {
-        throw smtpFailure(error, settings, options.origin)
+        throw smtpFailure(error, settings, options.origin, progress)
+      } finally {
+        transport.close()
       }
     },
-    async close() {
-      transport.close()
-    },
+    // Соединение закрывается вместе с письмом: держать между письмами нечего
+    async close() {},
   }
 }
 

@@ -213,6 +213,33 @@ describe('SMTP', () => {
     expect(smtp.received).toHaveLength(0)
   })
 
+  it('обрыв на получателе после входа — сбой письма, а не сервера: до тела дело не дошло', async () => {
+    const smtp = await server({ mode: 'tls', dropRecipient: 'bad@example.ru' })
+    const mailer = smtpMailer(settings(smtp.port, 'tls'), { ca: ca.cert, timeouts: fastTimeouts })
+    const error = await sendError(mailer.send({ ...mail, to: 'bad@example.ru' }))
+    expect(error).toMatchObject({ step: 'send', permanent: false, unconfirmed: false })
+    expect(error.message).toContain('разорвал соединение')
+    expect(error.message).not.toContain('файрвол')
+
+    // Остальным тот же сервер письма отдаёт
+    await mailer.send(mail)
+    await mailer.close()
+    expect(smtp.received.map((got) => got.to)).toEqual([['anna@example.ru']])
+  })
+
+  it('сервер получил письмо целиком и замолчал — письмо могло дойти: приём не подтверждён', async () => {
+    const smtp = await server({ mode: 'tls', silentAfterData: true })
+    const mailer = smtpMailer(settings(smtp.port, 'tls'), {
+      ca: ca.cert,
+      timeouts: { ...fastTimeouts, socket: 500 },
+    })
+    const error = await sendError(mailer.send(mail))
+    await mailer.close()
+    expect(smtp.received).toHaveLength(1)
+    expect(error).toMatchObject({ step: 'send', permanent: false, unconfirmed: true })
+    expect(error.message).toContain('могло дойти')
+  })
+
   it('перевод строки в теме не доходит до сервера: постоянная ошибка до соединения', async () => {
     const smtp = await server({ mode: 'tls' })
     const mailer = smtpMailer(settings(smtp.port, 'tls'), { ca: ca.cert, timeouts: fastTimeouts })

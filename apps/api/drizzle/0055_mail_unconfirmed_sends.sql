@@ -1,0 +1,1 @@
+ALTER TABLE "mail_outbox" ADD COLUMN "unconfirmed_sends" integer DEFAULT 0 NOT NULL;

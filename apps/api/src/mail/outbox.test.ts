@@ -505,6 +505,34 @@ describe('сбои сервера и базы', () => {
     expect(result).toMatchObject({ claimed: 2, sent: 1, retry: 1, serverDown: false })
   })
 
+  it('сервер мог принять письмо, но не подтвердил — повтор только один', async () => {
+    let sends = 0
+    let unconfirmed = false
+    const mailer = memoryMailer({
+      beforeSend: () => {
+        sends += 1
+        throw new MailSendError('Сбой отправки', false, 'send', false, unconfirmed)
+      },
+    })
+    const many = { ...settings, maxAttempts: 8 }
+    const mail = await enqueueMail(db, testMail('a@example.ru'), T0)
+    // Обычный сбой повторов не ограничивает: копии у получателя после него нет
+    await processOutbox({ db, mailer, ...many, now: () => T0 })
+    unconfirmed = true
+    for (let day = 1; day <= 6; day++) {
+      await processOutbox({ db, mailer, ...many, now: () => after(day * 24 * 60 * MINUTE) })
+    }
+    expect(sends).toBe(3)
+    expect(await rowOf(mail.id)).toMatchObject({ status: 'failed', attempts: 3 })
+
+    // «Повторить» — решение человека: счёт начинается заново
+    await outboxRepo(db).retry(mail.id, after(7 * 24 * 60 * MINUTE))
+    for (let day = 7; day <= 10; day++) {
+      await processOutbox({ db, mailer, ...many, now: () => after(day * 24 * 60 * MINUTE) })
+    }
+    expect(sends).toBe(5)
+  })
+
   it('письмо ушло, а записать «отправлено» не вышло — это не неудачная попытка, письмо не уходит снова', async () => {
     const mailer = memoryMailer()
     const first = await enqueueMail(db, testMail('a@example.ru'), T0)

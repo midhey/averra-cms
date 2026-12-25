@@ -187,6 +187,42 @@ describe('обработчик в процессе API', () => {
     await until(() => logins === 2)
   })
 
+  it('сервер перебоит, но письма уходят — пауза между проходами не растёт', async () => {
+    let time = Date.now()
+    const logs: string[] = []
+    const mailer = memoryMailer({
+      beforeSend: (mail) => {
+        if (mail.to === 'bad@example.ru') {
+          throw new MailSendError('Не удалось соединиться', false, 'connection')
+        }
+      },
+    })
+    worker = startMailWorker({
+      db,
+      mailer,
+      ...settings,
+      now: () => new Date(time),
+      intervalMs: 20,
+      log: (message) => logs.push(message),
+    })
+    const pauses = () => logs.filter((line) => line.includes('следующая попытка через'))
+    for (let pass = 1; pass <= 4; pass++) {
+      // Обычное письмо стоит раньше того, на котором рвётся соединение
+      await enqueueMail(db, testMail(`${pass}@example.ru`), new Date(time - 1000))
+      if (pass === 1) await enqueueMail(db, testMail('bad@example.ru'), new Date(time - 500))
+      else
+        await db
+          .update(mailOutbox)
+          .set({ nextAttemptAt: new Date(time - 500) })
+          .where(eq(mailOutbox.recipient, 'bad@example.ru'))
+      worker.wake(true)
+      await until(() => pauses().length === pass)
+      expect(mailer.sent).toHaveLength(pass)
+      time += 60 * 60 * 1000
+    }
+    expect(pauses().every((line) => line.includes('через 60 с'))).toBe(true)
+  })
+
   it('wake посреди неудачного прохода не даёт сразу ещё одного входа', async () => {
     let logins = 0
     let releaseSend = () => {}

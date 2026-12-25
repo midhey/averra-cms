@@ -1289,6 +1289,8 @@ export const mailOutbox = pgTable(
     status: text().$type<MailStatusValue>().notNull().default('pending'),
     // Сколько раз письмо брали в отправку
     attempts: integer().notNull().default(0),
+    // Сколько раз письмо ушло на сервер целиком, а приём не подтверждён: получатель мог его получить
+    unconfirmedSends: integer().notNull().default(0),
     nextAttemptAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
     // Аренда обработчика: пока она не истекла, письмо в статусе sending никто другой не берёт
     lockedUntil: timestamp({ withTimezone: true }),

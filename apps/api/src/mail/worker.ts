@@ -86,7 +86,8 @@ export type ProcessResult = {
  * письмом аренда продлевается: если его уже взял другой обработчик, письмо пропускается.
  * Сбой письма — следующая попытка с растущей паузой, после maxAttempts или при постоянном
  * отказе — failed. Сбой сервера — попытка не тратится ни у этого письма (оно откладывается
- * на минуту), ни у остальных писем пачки (они отпускаются). Отказ адресу отправителя
+ * на минуту), ни у остальных писем пачки (они отпускаются). Обрыв после входа — сбой письма
+ * (smtp-mailer.ts): остальные письма пачки идут дальше. Отказ адресу отправителя
  * (настройки) — отпускаются все, включая это письмо
  */
 export async function processOutbox({
@@ -230,6 +231,7 @@ export async function processOutbox({
         now: now(),
         error: errorText(error),
         permanent,
+        unconfirmed: error instanceof MailSendError && error.unconfirmed,
         maxAttempts,
       })
       result[outcome] += 1
@@ -346,6 +348,8 @@ export function startMailWorker({
           mailer: currentMailer,
           stopped: () => stopped,
         })
+        // Письма уходили — сервер жив: сбой в конце такого прохода начинает счёт пауз заново
+        if (result.sent > 0) serverFailures = 0
         if (result.serverDown) {
           serverFailures += 1
           const pause = Math.min(
@@ -358,7 +362,6 @@ export function startMailWorker({
           pausedUntil = now().getTime() + pause
           return pause
         }
-        if (result.sent > 0) serverFailures = 0
         pausedUntil = 0
         if (result.aborted || result.mailOff || result.claimed < batchSize) break
       }
