@@ -35,6 +35,7 @@ import { startRefundWatch } from './modules/learn/refund-watch'
 import { createLearnAuth, learnAccountAddon } from './modules/learn/student-auth'
 import { sitesRepo } from './modules/sites/repo'
 import { collectStatus } from './modules/status/service'
+import { cleanupSessions } from './modules/users/repo'
 import { createChannels } from './notifications/channels'
 import { type NotificationDeps, notifyDepsOf } from './notifications/deps'
 import { probePublicHttps, publicTargets } from './notifications/public-probe'
@@ -164,6 +165,7 @@ const mailWorker = startMailWorker({
   log: console.log,
   cleanupAlso: [
     { what: 'приглашения', run: (before) => invitationsRepo(db).cleanup(before) },
+    { what: 'просроченные сессии админки', run: (_before, now) => cleanupSessions(db, now) },
     { what: 'заявки', run: (_before, now) => leadsRepo(db).cleanup(now) },
     // После выключения кабинета сроки хранения уже полученных данных продолжают действовать.
     {
