@@ -175,15 +175,23 @@ function TextField(props: FieldProps & { multiline?: boolean }) {
   )
 }
 
+/** Значение поля «Число» по его тексту: пусто — нет значения, не число — строка как есть */
+function numberFromText(text: string) {
+  const trimmed = text.trim()
+  if (trimmed === '') return undefined
+  const number = Number(trimmed.replace(',', '.'))
+  return Number.isFinite(number) ? number : trimmed
+}
+
 /**
  * Число (поля своих блоков): обычное поле с цифровой клавиатурой. Текст поля — свой: пока человек
  * пишет «1,» или «-», значение не теряется. Не число — уходит строкой, и схема скажет, что не так
  */
 function NumberField({ schema, value, path, label, required, errors, onChange }: FieldProps) {
-  const [text, setText] = useState(() => (typeof value === 'number' ? String(value) : ''))
-  // Значение сменили не здесь (вернули версию, другой блок) — поле показывает его
-  const shown =
-    typeof value === 'number' && Number(text.replace(',', '.')) !== value ? String(value) : text
+  const [text, setText] = useState('')
+  // Текст значит не то, что в данных, — значение сменили не здесь (вернули версию, другой блок):
+  // поле показывает его, в том числе пустое
+  const shown = numberFromText(text) === value ? text : String(value ?? '')
   const integer = schema.type === 'integer'
   const range =
     schema.minimum !== undefined || schema.maximum !== undefined
@@ -200,9 +208,7 @@ function NumberField({ schema, value, path, label, required, errors, onChange }:
       onChange={(event) => {
         const next = event.target.value
         setText(next)
-        const trimmed = next.trim()
-        const number = Number(trimmed.replace(',', '.'))
-        onChange(path, trimmed === '' ? undefined : Number.isFinite(number) ? number : trimmed)
+        onChange(path, numberFromText(next))
       }}
     />
   )
