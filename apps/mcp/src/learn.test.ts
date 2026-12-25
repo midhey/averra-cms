@@ -8,7 +8,7 @@ import {
 } from '@averra/schema'
 import { hc } from 'hono/client'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { cmsTools, missingTokenMessage } from './tools'
+import { cmsTools, MailTemplateInput, missingTokenMessage } from './tools'
 
 describe('авторинг Learn через MCP', () => {
   let api: TestApi
@@ -26,6 +26,22 @@ describe('авторинг Learn через MCP', () => {
       }),
     )
   }
+
+  it('предпросмотр принимает каждое письмо из list_mail_templates', async () => {
+    const { token } = await api.createToken()
+    const tools = toolsFor(token)
+    const rows = (await tools.listMailTemplates()) as {
+      id: string
+      defaultText: { subject: string; preheader: string; body: string }
+    }[]
+    expect(rows.map((row) => row.id)).toContain('learn-refund')
+    for (const row of rows) {
+      const input = MailTemplateInput.parse({ template: row.id, ...row.defaultText })
+      await expect(tools.previewMailTemplate(input)).resolves.toMatchObject({
+        subject: expect.any(String),
+      })
+    }
+  })
 
   it('читает состояние озвучки токеном MCP', async () => {
     const { token } = await api.createToken()

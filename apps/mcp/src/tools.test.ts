@@ -3,7 +3,14 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { AppType } from '@averra/api'
 import { createTestApi, testOrigins } from '@averra/api/testing'
-import { defaultFooter, defaultHeader, defaultTheme, demoPage, PageContent } from '@averra/schema'
+import {
+  defaultFooter,
+  defaultHeader,
+  defaultTheme,
+  demoPage,
+  Footer,
+  PageContent,
+} from '@averra/schema'
 import { hc } from 'hono/client'
 import { afterAll, describe, expect, it, vi } from 'vitest'
 import { z } from 'zod'
@@ -14,6 +21,7 @@ import {
   cmsTools,
   ListPagesInput,
   missingTokenMessage,
+  registerTools,
   revealBlockTypes,
   SaveCustomBlockInput,
   SaveDraftInput,
@@ -183,6 +191,9 @@ describe('загрузка картинок через MCP', () => {
     const directory = join(folder, 'directory.png')
     await mkdir(directory)
     await expect(local.uploadImage({ path: directory })).rejects.toThrow('обычный файл')
+    for (const path of ['\\\\host\\share\\logo.png', '//host/share/logo.png', '\\/host/logo.png']) {
+      await expect(local.uploadImage({ path })).rejects.toThrow('Сетевой путь')
+    }
     await expect(local.uploadImage({ path: join(folder, 'missing.png') })).rejects.toThrow(
       'проверьте путь',
     )
@@ -622,6 +633,12 @@ describe('шапка сайта', () => {
     // Подвал — тоже: что на сайте (его ещё не публиковали) и черновик
     expect(result.footer).toBeNull()
     expect(result.footerDraft).toMatchObject({ layout: 'simple', consent: false, text: '' })
+    // Черновик подвала сохраняется как есть: в нём нет вычисленных подписей
+    const footer = Footer.parse(result.footerDraft)
+    const { token } = await api.createToken(api.demoSiteId, 'оформление', { designDraft: true })
+    await expect(
+      cmsTools(clientWith(token)).saveFooterDraft({ footer, version: result.footerVersion }),
+    ).resolves.toBeDefined()
   })
 
   it('get_header: черновик с внешней ссылкой подходит схеме сохранения без вычисленных полей', async () => {
@@ -1213,5 +1230,52 @@ describe('версия черновика: MCP не затирает правк�
     expect(
       await own.publishPage({ slug: 'versii', updatedAt: edited.updatedAt ?? undefined }),
     ).toMatchObject({ publishedTitle: 'Правка' })
+  })
+})
+
+describe('установка клиента, а не pnpm dev', () => {
+  const answering = (base: string, fetch: () => Promise<Response>) =>
+    cmsTools(hc<AppType>(base, { fetch, headers: { authorization: `Bearer ${token}` } }))
+
+  it.each([
+    ['HTML прокси', () => new Response('<h1>Bad Gateway</h1>', { status: 502 }), 502],
+    ['пустое тело', () => new Response('', { status: 503 }), 503],
+  ])('ответ без JSON (%s) называет код ответа', async (_name, answer, status) => {
+    const remote = answering('https://cms.test', async () => answer())
+    await expect(remote.listSites()).rejects.toThrow(`API ответил ${status}`)
+  })
+
+  it('API не отвечает: pnpm dev советуют только для адреса на этом компьютере', async () => {
+    const down = async () => {
+      throw new TypeError('fetch failed')
+    }
+    await expect(answering('https://cms.test', down).listSites()).rejects.toThrow('CMS_API_URL')
+    await expect(answering('https://cms.test', down).listSites()).rejects.not.toThrow('pnpm')
+    await expect(answering('http://localhost:4000', down).listPages({})).rejects.toThrow('pnpm dev')
+  })
+
+  it('ответы save_draft и publish_page не отсылают к localhost и не велят публиковать без права', async () => {
+    type Handler = (args: unknown) => Promise<{ content: { text: string }[] }>
+    const handlers = new Map<string, Handler>()
+    const server = {
+      registerTool: (name: string, _config: unknown, handler: Handler) =>
+        handlers.set(name, handler),
+    }
+    const publisher = await api.createToken(api.demoSiteId, 'публикатор', { publish: true })
+    registerTools(
+      server as unknown as Parameters<typeof registerTools>[0],
+      clientWith(publisher.token),
+    )
+    const call = async (name: string, args: unknown) =>
+      (await handlers.get(name)?.(args))?.content[0]?.text ?? ''
+    const slug = 'tekst-otveta-mcp'
+    const saved = await call(
+      'save_draft',
+      SaveDraftInput.parse({ slug, title: 'Ответ', content: { blocks: [] } }),
+    )
+    expect(saved).toContain('Если токену разрешено публиковать')
+    const published = await call('publish_page', { slug })
+    expect(published).toContain('Опубликовано')
+    expect(published).not.toMatch(/localhost|pnpm/)
   })
 })
