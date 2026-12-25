@@ -1,5 +1,6 @@
 import { randomBytes } from 'node:crypto'
 import { defaultTheme } from '@averra/tokens'
+import { DrizzleQueryError } from 'drizzle-orm'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { z } from 'zod'
 import { aesGcmSecretBox, KEY_BYTES } from '../crypto/aes-gcm'
@@ -46,6 +47,22 @@ describe('команды терминала', () => {
       check(z.object({ role: MemberRole }), { role: 'owner' }, '')
     })
     expect(text).toContain('Роль на сайте — editor или client')
+  })
+})
+
+describe('сбой базы в команде', () => {
+  it('в терминал не попадают данные запроса', async () => {
+    const text = await printed(async () => {
+      throw new DrizzleQueryError(
+        'insert into "users" ("email", "password") values ($1, $2)',
+        ['anna@example.ru', 'хеш-пароля'],
+        new Error('connection terminated'),
+      )
+    })
+    expect(text).toContain('insert into "users"')
+    expect(text).toContain('connection terminated')
+    expect(text).not.toContain('anna@example.ru')
+    expect(text).not.toContain('хеш-пароля')
   })
 })
 
