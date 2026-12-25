@@ -63,6 +63,14 @@ describe('ошибка из ответа API', () => {
     expect(messageOf(new NetworkError())).toMatch(/API не отвечает/)
     expect(messageOf(new ApiRequestError(404, 'Сайт не найден'))).toBe('Сайт не найден')
   })
+
+  it('в сборке для людей про pnpm dev не говорит', () => {
+    vi.stubEnv('DEV', false)
+    expect(messageOf(new NetworkError())).toBe(
+      'Сервер не отвечает. Проверьте интернет и попробуйте ещё раз',
+    )
+    vi.unstubAllEnvs()
+  })
 })
 
 describe('сетевой сбой и поломка в коде', () => {
