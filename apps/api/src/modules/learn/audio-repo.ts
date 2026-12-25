@@ -469,7 +469,6 @@ export function learnAudioRepo(db: Db, storage: MediaStorage) {
       for (const [key, claim] of taken) if (claim.by === by) taken.delete(key)
     },
 
-    /** Дождаться новой работы или конца срока */
     /** Подождать работу. false — ждать дальше незачем: компьютер отключился или API останавливают */
     async waitForWork(ms: number, signal?: AbortSignal) {
       if (stopping || signal?.aborted) return false

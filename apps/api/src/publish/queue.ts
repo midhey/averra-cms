@@ -84,8 +84,8 @@ export function createPublishQueue({
   let loop: Promise<void> | undefined
   let stopped = false
   // Остановка API прерывает идущую сборку: ждать её до PUBLISH_TIMEOUT_SECONDS при docker stop
-  // нельзя, общий срок остановки короче (shutdown.ts). Прерванная остаётся в журнале «идёт» и при следующем старте
-  // помечается прерванной и собирается заново (recover)
+  // нельзя, общий срок остановки короче (shutdown.ts). Прерванная остаётся в журнале «идёт» и при
+  // следующем старте помечается прерванной и собирается заново (recover)
   const aborter = new AbortController()
   let poller: ReturnType<typeof setInterval> | undefined
   let polling = false
@@ -162,7 +162,8 @@ export function createPublishQueue({
 
   async function request(siteId: string) {
     // После stop() API ещё дожидается начатых запросов (shutdown.ts). Публикация среди них всё
-    // равно записывает ждущую сборку: её подберёт recover при следующем старте, иначе сайт остался бы на старой версии до новой публикации
+    // равно записывает ждущую сборку: её подберёт recover при следующем старте, иначе сайт остался
+    // бы на старой версии до новой публикации
     await repo.request(siteId, now())
     if (!stopped) enqueue(siteId)
   }
