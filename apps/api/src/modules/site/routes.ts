@@ -5,6 +5,7 @@ import { type AuthEnv, notFound } from '../../auth/middleware'
 import type { Db } from '../../db/client'
 import { noSiteAccess } from '../../errors'
 import { messagePage, PAGE_HEADERS } from '../leads/pages'
+import type { LearnForSite } from '../shared/learn-for-site'
 import { readStoredSettings } from '../shared/stored-settings'
 import { sitesRepo } from '../sites/repo'
 import { siteSnapshot } from '../sites/snapshot'
@@ -31,7 +32,7 @@ const DEFAULT_SITE_CSP = siteCsp({ metrika: '', ga4: '', origins: [] })
 type SiteRoutesDeps = {
   db: Db
   siteUrl: string | undefined
-  learnAppUrl?: string
+  learn: LearnForSite
   /**
    * Страница 404 текущей версии сайта на сервере (PUBLISH_DIR/main/current/404.html). Нет
    * (разработка, сайт ещё не собран) — короткая страница «Страница не найдена» от API
@@ -39,7 +40,7 @@ type SiteRoutesDeps = {
   notFoundPage?: () => Promise<ReleaseNotFoundPage | undefined>
 }
 
-export function siteRoutes({ db, siteUrl, learnAppUrl, notFoundPage }: SiteRoutesDeps) {
+export function siteRoutes({ db, siteUrl, learn, notFoundPage }: SiteRoutesDeps) {
   const repo = sitesRepo(db)
 
   return (
@@ -69,7 +70,7 @@ export function siteRoutes({ db, siteUrl, learnAppUrl, notFoundPage }: SiteRoute
       // входа, как /api/sites/:siteId/snapshot (auth/middleware.ts)
       .get('/snapshot', async (c) => {
         const site = await repo.installationSite()
-        const snapshot = site ? await siteSnapshot(db, site.id, siteUrl, learnAppUrl) : undefined
+        const snapshot = site ? await siteSnapshot(db, site.id, siteUrl, learn) : undefined
         if (!snapshot) return c.json(notFound('В установке ещё нет сайта'), 404)
         return c.json(snapshot)
       })

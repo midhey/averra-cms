@@ -9,6 +9,7 @@ import { Hono } from 'hono'
 import { type AuthEnv, notFound, requireSite } from '../../auth/middleware'
 import type { Db } from '../../db/client'
 import { validate } from '../../validate'
+import type { LearnForSite } from '../shared/learn-for-site'
 import { previewLinksRepo } from './repo'
 import { draftSnapshot } from './snapshot'
 
@@ -49,11 +50,11 @@ export function previewLinksRoutes({ db, adminUrl }: { db: Db; adminUrl: string 
 export function publicPreviewRoutes({
   db,
   siteUrl,
-  learnAppUrl,
+  learn,
 }: {
   db: Db
   siteUrl?: string
-  learnAppUrl?: string
+  learn: LearnForSite
 }) {
   const links = previewLinksRepo(db)
   return new Hono().get('/:token/*', async (c) => {
@@ -65,13 +66,7 @@ export function publicPreviewRoutes({
     const path = c.req.path.split('/').slice(4).join('/').replace(/\/$/, '')
     if (path && !ExistingPageSlug.safeParse(path).success)
       return c.json(notFound('Страница не найдена в черновиках'), 404)
-    const snapshot = await draftSnapshot(
-      db,
-      link.siteId,
-      path || MAIN_PAGE_SLUG,
-      siteUrl,
-      learnAppUrl,
-    )
+    const snapshot = await draftSnapshot(db, link.siteId, path || MAIN_PAGE_SLUG, siteUrl, learn)
     if (!snapshot) return c.json(notFound('Страница не найдена в черновиках'), 404)
     return c.json({ ...snapshot, expiresAt: link.expiresAt })
   })

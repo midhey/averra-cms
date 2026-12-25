@@ -6,15 +6,17 @@ import {
   visibleBlocks,
 } from '@averra/schema'
 import type { Db } from '../../db/client'
+import type { LearnForSite } from '../shared/learn-for-site'
 import { sitesRepo } from '../sites/repo'
 import { learnRepo } from './repo'
+import { learnStudentsRepo } from './students-repo'
 
 async function learnAppForSite(db: Db, siteId: string, appUrl: string | undefined) {
   // Кабинет обслуживает только сайт установки, в том числе на старой базе с несколькими сайтами.
   return appUrl && (await sitesRepo(db).installationSite())?.id === siteId ? appUrl : undefined
 }
 
-export async function learnMenuForSite(
+async function learnMenuForSite(
   db: Db,
   siteId: string,
   appUrl: string | undefined,
@@ -39,6 +41,13 @@ export async function learnLanding(
   const url = await learnAppForSite(db, siteId, appUrl)
   return url ? { appUrl: url, courses: await learnRepo(db).publishedOutlines(siteId, slugs) } : null
 }
+
+/** Learn для сайта: сборка (app.ts) передаёт это модулям сайта, шапки и предпросмотра */
+export const learnForSite = (db: Db, appUrl: string | undefined): LearnForSite => ({
+  menu: (siteId) => learnMenuForSite(db, siteId, appUrl),
+  landing: (siteId, slugs) => learnLanding(db, siteId, appUrl, slugs),
+  studentCount: (siteId) => learnStudentsRepo(db).count(siteId),
+})
 
 /**
  * Стоит ли курс в видимом блоке лендинга («Программа курса», «Тест уровня») опубликованной

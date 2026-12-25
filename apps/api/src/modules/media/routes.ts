@@ -47,6 +47,7 @@ import { type MediaUsage, mediaRepo } from './repo'
 import {
   HIDDEN_BLOCK_KEY,
   HIDDEN_BLOCK_TITLE,
+  type MediaPlaces,
   mediaUsage,
   seesBlockDrafts,
   settingsMediaRoles,
@@ -59,6 +60,8 @@ export type MediaDeps = {
   /** Самый большой файл в байтах (MEDIA_MAX_BYTES) */
   maxBytes: number
   log: (message: string) => void
+  /** Где ещё стоят картинки, кроме мест самого сайта: их держит Learn */
+  places: MediaPlaces
 }
 
 // Uuid приводит id к строчным: из них строятся ключи файлов и ищутся ссылки в JSON страниц
@@ -225,7 +228,12 @@ export function createMediaPreparer(images: ImageProcessor) {
 }
 
 /** Где стоит картинка, которую удаляют: отказ с местом или undefined — нигде */
-async function mediaInUse(tx: Tx, siteId: string, mediaId: string, drafts: boolean) {
+async function mediaInUse(
+  tx: Tx,
+  siteId: string,
+  mediaId: string,
+  { drafts, places }: { drafts: boolean; places: MediaPlaces },
+) {
   // Картинку в черновике или на сайте удалять нельзя: страница осталась бы с дырой.
   // История версий не в счёт — версию с удалённой картинкой не дадут вернуть
   const usage = await mediaRepo(tx).usage(siteId, mediaId)
@@ -305,14 +313,16 @@ async function mediaInUse(tx: Tx, siteId: string, mediaId: string, drafts: boole
     }))
     return conflict(message, issues)
   }
-  return undefined
+
+  const place = (await places(tx, siteId)).find(({ ids }) => ids.has(mediaId))
+  return place && conflict(place.refusal.message, [place.refusal])
 }
 
 /**
  * Медиатека сайта: монтируется на /sites/:siteId/media. Права — как у страниц: смотреть —
  * чтение сайта, загружать и удалять — все роли сайта (media.upload, media.delete)
  */
-export function mediaRoutes({ db, storage, images, maxBytes, log }: MediaDeps) {
+export function mediaRoutes({ db, storage, images, maxBytes, log, places }: MediaDeps) {
   const repo = mediaRepo(db)
   const prepare = createMediaPreparer(images)
 
@@ -359,6 +369,7 @@ export function mediaRoutes({ db, storage, images, maxBytes, log }: MediaDeps) {
           siteId,
           items.map((item) => item.id),
           seesBlockDrafts(c.var.actor, c.var.siteRole),
+          places,
         )
         return c.json(
           {
@@ -435,22 +446,9 @@ export function mediaRoutes({ db, storage, images, maxBytes, log }: MediaDeps) {
 
           const drafts = seesBlockDrafts(c.var.actor, c.var.siteRole)
           const deleted = await repo.delete(siteId, mediaId, (tx) =>
-            mediaInUse(tx, siteId, mediaId, drafts),
+            mediaInUse(tx, siteId, mediaId, { drafts, places }),
           )
           if (typeof deleted === 'object') return c.json(deleted, 409)
-          if (deleted === 'achievement') {
-            const message = 'Картинка используется в достижениях. Уберите её в настройках кабинета'
-            return c.json(conflict(message, [{ path: 'achievements', message }]), 409)
-          }
-          if (deleted === 'cabinet-logo') {
-            const message = 'Картинка используется как логотип. Уберите её в настройках кабинета'
-            return c.json(conflict(message, [{ path: 'logo', message }]), 409)
-          }
-          if (deleted === 'course-cover') {
-            const message =
-              'Картинка используется как обложка курса. Уберите её в настройках курса и опубликуйте правки'
-            return c.json(conflict(message, [{ path: 'coverMediaId', message }]), 409)
-          }
           if (deleted === 'missing') {
             return c.json(notFound('Картинка не найдена'), 404)
           }

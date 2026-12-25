@@ -27,7 +27,7 @@ import { optionalJsonBody, validate, validationError } from '../../validate'
 import { checkPageCustomBlocks, customBlocksConflict } from '../custom-blocks/service'
 import { headerRepo } from '../header/repo'
 import { leadsRepo } from '../leads/repo'
-import { learnStudentsRepo } from '../learn/students-repo'
+import type { LearnForSite } from '../shared/learn-for-site'
 import { missingMediaIssues } from '../shared/media-refs'
 import { effectiveSiteUrl, sameSitePathOf } from '../shared/site-url'
 import { readStoredSettings } from '../shared/stored-settings'
@@ -58,6 +58,7 @@ export function sitesRoutes({
   smtpReady,
   learnEnabled,
   learnAppUrl,
+  learn,
 }: {
   db: Db
   smtpReady: () => boolean
@@ -65,6 +66,7 @@ export function sitesRoutes({
   siteUrl: string | undefined
   learnEnabled?: boolean
   learnAppUrl?: string
+  learn: LearnForSite
   /** Сборка сайта на сервере после публикации. Нет — публикация только меняет базу */
   publisher?: SitePublisher
   log: (message: string) => void
@@ -147,13 +149,13 @@ export function sitesRoutes({
                   : {}),
               }
             : {}),
-          ...(seesStudents ? { studentCount: await learnStudentsRepo(db).count(siteId) } : {}),
+          ...(seesStudents ? { studentCount: await learn.studentCount(siteId) } : {}),
         })
       })
 
       // Снимок для рендерера (sites/snapshot.ts). Открыт без входа (auth/middleware.ts)
       .get('/:siteId/snapshot', validate('param', SiteParams), async (c) => {
-        const snapshot = await siteSnapshot(db, c.req.valid('param').siteId, siteUrl, learnAppUrl)
+        const snapshot = await siteSnapshot(db, c.req.valid('param').siteId, siteUrl, learn)
         if (!snapshot) return c.json(notFound('Сайт не найден'), 404)
         return c.json(snapshot)
       })

@@ -1,11 +1,19 @@
-import { learnAudioLimits } from '@averra/schema'
+import { learnAudioLimits, type SiteRoleKey } from '@averra/schema'
 import { and, eq, gt } from 'drizzle-orm'
+import { can } from '../../auth/access'
 import type { Db } from '../../db/client'
 import { learnAudioPairings } from '../../db/schema'
+import type { DbOrTx } from '../../mail/outbox'
 import { sha256 } from '../../secrets'
 import { tokensRepo } from '../tokens/repo'
 
 const alphabet = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ'
+
+/** Код сопряжения озвучки выпускают по праву learn.manage: участник его лишился — код гасится */
+export async function revokeLearnPairings(tx: DbOrTx, userId: string, role: SiteRoleKey | null) {
+  if (role !== null && can(role, 'learn.manage')) return
+  await tx.delete(learnAudioPairings).where(eq(learnAudioPairings.createdBy, userId))
+}
 
 export function learnAudioPairing(db: Db) {
   return {

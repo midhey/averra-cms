@@ -27,9 +27,12 @@ import { leadsRoutes } from './modules/leads/routes'
 import { learnAdminOverviewRoutes } from './modules/learn/admin-overview'
 import { learnAdminSalesRoutes } from './modules/learn/admin-sales'
 import { learnAdminStudentRoutes } from './modules/learn/admin-students'
+import { revokeLearnPairings } from './modules/learn/audio-pairing'
 import { type LearnAudioRepo, learnAudioRepo } from './modules/learn/audio-repo'
 import { learnAudioPublicRoutes, learnAudioSiteRoutes } from './modules/learn/audio-routes'
 import type { LearnVoice } from './modules/learn/audio-server'
+import { learnForSite } from './modules/learn/landing'
+import { learnMediaPlaces } from './modules/learn/media-places'
 import { learnPaymentRoutes } from './modules/learn/payment-routes'
 import { learnPaymentsService } from './modules/learn/payments'
 import { learnReferenceRoutes } from './modules/learn/reference-routes'
@@ -161,6 +164,8 @@ export const withoutQueryString = (line: string) => line.replace(/\?\S*/, '')
 export function createApp(deps: AppDeps) {
   const { db, auth, trustedOrigins, log, mail, adminUrl, notifications } = deps
   const learnAppUrl = deps.learnEnabled ? deps.learnAppUrl : undefined
+  // Модули сайта не импортируют Learn: что им от него нужно, передаётся здесь
+  const learnSite = learnForSite(db, learnAppUrl)
   const paymentProvider = deps.paymentProvider ?? YOOKASSA
   // Свои на каждый экземпляр API: глобального состояния нет, тесты не делят счётчики.
   // По IP — то же правило, что у Better Auth, но проверяется раньше счётчика адресов
@@ -202,7 +207,7 @@ export function createApp(deps: AppDeps) {
       }),
     )
     .get('/health', (c) => c.json({ status: 'ok' } as const))
-    .route('/preview', publicPreviewRoutes({ db, siteUrl: deps.siteUrl, learnAppUrl }))
+    .route('/preview', publicPreviewRoutes({ db, siteUrl: deps.siteUrl, learn: learnSite }))
     .route('/sites/:siteId/preview-links', previewLinksRoutes({ db, adminUrl }))
     .get('/health/ready', async (c) => {
       try {
@@ -228,7 +233,7 @@ export function createApp(deps: AppDeps) {
     // Сайт установки без id в адресе: одна установка — один сайт (modules/site)
     .route(
       '/site',
-      siteRoutes({ db, siteUrl: deps.siteUrl, learnAppUrl, notFoundPage: deps.notFoundPage }),
+      siteRoutes({ db, siteUrl: deps.siteUrl, learn: learnSite, notFoundPage: deps.notFoundPage }),
     )
     .route(
       '/sites',
@@ -239,6 +244,7 @@ export function createApp(deps: AppDeps) {
         siteUrl: deps.siteUrl,
         learnEnabled: deps.learnEnabled,
         learnAppUrl,
+        learn: learnSite,
         smtpReady: () => {
           const state = mail.runtime.status()
           return state.enabled && state.provider.kind === 'smtp'
@@ -264,7 +270,7 @@ export function createApp(deps: AppDeps) {
     // Шапка сайта и меню: черновик и публикация (modules/header)
     .route(
       '/sites/:siteId/header',
-      headerRoutes({ db, learnAppUrl, publisher: deps.publisher, log }),
+      headerRoutes({ db, learn: learnSite, publisher: deps.publisher, log }),
     )
     // Подвал сайта: черновик и публикация (modules/footer)
     .route('/sites/:siteId/footer', footerRoutes({ db, publisher: deps.publisher, log }))
@@ -279,7 +285,10 @@ export function createApp(deps: AppDeps) {
     .route('/sites/:siteId', ogRoutes({ db, siteUrl: deps.siteUrl, cards: deps.ogCards }))
     .route('/sites/:siteId/build', buildsRoutes({ db, publisher: deps.publisher }))
     .route('/sites/:siteId/pages/:slug/revisions', revisionsRoutes({ db }))
-    .route('/sites/:siteId/media', mediaRoutes({ ...deps, maxBytes: deps.mediaMaxBytes }))
+    .route(
+      '/sites/:siteId/media',
+      mediaRoutes({ ...deps, maxBytes: deps.mediaMaxBytes, places: learnMediaPlaces }),
+    )
     .route('/media', mediaFilesRoutes(deps))
     .route('/sites/:siteId/invitations', siteInvitationsRoutes({ db, mail, adminUrl }))
     .route('/invitations', invitationsRoutes({ db, auth }))
@@ -287,7 +296,11 @@ export function createApp(deps: AppDeps) {
     // (modules/members)
     .route(
       '/sites/:siteId/members',
-      membersRoutes({ db, notify: () => notifyDepsOf(mail, notifications) }),
+      membersRoutes({
+        db,
+        notify: () => notifyDepsOf(mail, notifications),
+        revokeAlso: revokeLearnPairings,
+      }),
     )
     .route('/sites/:siteId/mail-templates', mailTemplateRoutes(db, 'site', deps.learnEnabled))
     .route('/mail', mailRoutes({ db, mail, passwords, log, adminUrl }))

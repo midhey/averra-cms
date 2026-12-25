@@ -11,7 +11,7 @@ import {
 import type { Db } from '../../db/client'
 import { customBlocksRepo, draftOf } from '../custom-blocks/repo'
 import { cssMediaIds } from '../custom-blocks/service'
-import { learnLanding, learnMenuForSite } from '../learn/landing'
+import type { LearnForSite } from '../shared/learn-for-site'
 import { mediaFilesForSite } from '../shared/media-library'
 import { effectiveSiteUrl } from '../shared/site-url'
 import { draftFooter } from '../shared/stored-footer'
@@ -25,8 +25,8 @@ export async function draftSnapshot(
   db: Db,
   siteId: string,
   slug: string,
-  siteUrl?: string,
-  learnAppUrl?: string,
+  siteUrl: string | undefined,
+  learnForSite: LearnForSite,
 ) {
   const repo = sitesRepo(db)
   const site = await repo.find(siteId)
@@ -61,10 +61,8 @@ export async function draftSnapshot(
     slug,
     blocks: visibleBlocks(blocks),
   }))
-  const learn = await learnLanding(
-    db,
+  const learn = await learnForSite.landing(
     siteId,
-    learnAppUrl,
     landingCourseSlugs(drafts.flatMap(({ blocks }) => blocks)),
   )
   const pages = drafts.map(({ slug, blocks }) => ({
@@ -82,7 +80,7 @@ export async function draftSnapshot(
       header,
       footer,
       learnMenu: header.menu.some((item) => item.learn !== undefined)
-        ? await learnMenuForSite(db, siteId, learnAppUrl)
+        ? await learnForSite.menu(siteId)
         : null,
       organization: settings.organization,
       language: settings.language,

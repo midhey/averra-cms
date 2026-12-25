@@ -1,13 +1,11 @@
-import { collectMediaRefs, type MediaMimeType } from '@averra/schema'
+import type { MediaMimeType } from '@averra/schema'
 import { and, desc, eq, or, sql } from 'drizzle-orm'
 import type { Actor } from '../../auth/access'
 import type { Db } from '../../db/client'
 import { apiTokens, media, pages, type StoredVariant, sites, users } from '../../db/schema'
 import type { conflict } from '../../errors'
 import type { Tx } from '../../mail/outbox'
-import { courseCoverIds } from '../learn/course-cover'
 import { withUrls } from '../shared/media-library'
-import { cabinetLogoIds } from './usage'
 
 /**
  * Кто загрузил: имя человека или название токена. Почту не отдаём — медиатеку видят все роли
@@ -122,20 +120,12 @@ export function mediaRepo(db: Db | Tx) {
     delete(
       siteId: string,
       mediaId: string,
-      refusal: (tx: Tx) => Promise<ReturnType<typeof conflict> | undefined> = async () => undefined,
+      refusal: (tx: Tx) => Promise<ReturnType<typeof conflict> | undefined>,
     ) {
       return db.transaction(async (tx) => {
-        const [site] = await tx
-          .select({ settings: sites.settings })
-          .from(sites)
-          .where(eq(sites.id, siteId))
-          .for('update')
+        await tx.select({ id: sites.id }).from(sites).where(eq(sites.id, siteId)).for('update')
         const refused = await refusal(tx)
         if (refused) return refused
-        if (collectMediaRefs(site?.settings.achievements).some((ref) => ref.mediaId === mediaId))
-          return 'achievement'
-        if (cabinetLogoIds(site?.settings.logo).includes(mediaId)) return 'cabinet-logo'
-        if ((await courseCoverIds(tx, siteId)).has(mediaId)) return 'course-cover'
         const deleted = await tx
           .delete(media)
           .where(and(eq(media.siteId, siteId), eq(media.id, mediaId)))
