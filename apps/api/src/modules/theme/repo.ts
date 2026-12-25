@@ -5,9 +5,9 @@ import type { Db } from '../../db/client'
 import { sites } from '../../db/schema'
 import type { Issue } from '../../errors'
 import type { Tx } from '../../mail/outbox'
-import { mediaGone } from '../media/repo'
+import { mediaGone } from '../shared/media-library'
+import { draftTheme, publishedTheme } from '../shared/stored-theme'
 import { recordSiteRevision } from '../site-revisions/repo'
-import { draftTheme, publishedTheme } from './read'
 
 const columns = {
   theme: sites.theme,

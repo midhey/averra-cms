@@ -24,8 +24,8 @@ import { conflict } from '../../errors'
 import type { MediaStorage } from '../../media/storage'
 import { settingsChanged } from '../../settings-version'
 import { draftVersionQuery, validate } from '../../validate'
-import { mediaRepo } from '../media/repo'
 import { mediaVariantResponse } from '../media/routes'
+import { findMediaFiles } from '../shared/media-library'
 import { sitesRepo } from '../sites/repo'
 import type { LearnAudioRepo } from './audio-repo'
 import { learnAudioFileResponse } from './audio-routes'
@@ -50,7 +50,6 @@ export function learnAppRoutes(
 ) {
   const learn = learnRepo(db)
   const sites = sitesRepo(db)
-  const media = mediaRepo(db)
   const reference = learnReferenceRepo(db)
 
   async function publicTheme() {
@@ -101,7 +100,7 @@ export function learnAppRoutes(
         const { logo, cabinet } = await learnSiteBrand(db, site)
         if (mediaId !== logo && mediaId !== cabinet.logo?.light && mediaId !== cabinet.logo?.dark)
           return c.json(missing, 404)
-        const found = await media.findFiles(mediaId)
+        const found = await findMediaFiles(db, mediaId)
         const variant =
           found?.variants.find(({ format }) => format === 'svg' || format === 'webp') ??
           found?.variants[0]
@@ -125,7 +124,7 @@ export function learnAppRoutes(
           )
         )
           return c.json(missing, 404)
-        const found = await media.findFiles(mediaId)
+        const found = await findMediaFiles(db, mediaId)
         if (
           !found ||
           found.siteId !== site.id ||
@@ -147,7 +146,7 @@ export function learnAppRoutes(
         const site = await sites.installationSite()
         const missing = notFound('Обложка курса не найдена')
         if (!site || !(await courseUsesCover(db, site.id, mediaId))) return c.json(missing, 404)
-        const found = await media.findFiles(mediaId)
+        const found = await findMediaFiles(db, mediaId)
         if (!found || found.siteId !== site.id) return c.json(missing, 404)
         const webp = found.variants
           .filter(({ format }) => format === 'webp')

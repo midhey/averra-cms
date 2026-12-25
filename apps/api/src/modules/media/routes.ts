@@ -41,6 +41,7 @@ import { customBlocksRepo } from '../custom-blocks/repo'
 import { footerRepo } from '../footer/repo'
 import { headerRepo } from '../header/repo'
 import { settingsRepo } from '../settings/repo'
+import { findMediaFiles } from '../shared/media-library'
 import { themeRepo } from '../theme/repo'
 import { type MediaUsage, mediaRepo } from './repo'
 import {
@@ -427,7 +428,7 @@ export function mediaRoutes({ db, storage, images, maxBytes, log }: MediaDeps) {
         requireSite(db, 'media.delete'),
         async (c) => {
           const { siteId, mediaId } = c.req.valid('param')
-          const files = await repo.findFiles(mediaId)
+          const files = await findMediaFiles(db, mediaId)
           if (!files || files.siteId !== siteId) {
             return c.json(notFound('Картинка не найдена'), 404)
           }
@@ -473,11 +474,9 @@ export function mediaRoutes({ db, storage, images, maxBytes, log }: MediaDeps) {
  * на эти адреса ссылается опубликованный сайт. Оригинал наружу не отдаётся
  */
 export function mediaFilesRoutes({ db, storage }: Pick<MediaDeps, 'db' | 'storage'>) {
-  const repo = mediaRepo(db)
-
   return new Hono<AuthEnv>().get('/:mediaId/:file', validate('param', FileParams), async (c) => {
     const { mediaId, file } = c.req.valid('param')
-    const found = await repo.findFiles(mediaId)
+    const found = await findMediaFiles(db, mediaId)
     const variant = found?.variants.find((candidate) => candidate.file === file)
     if (!found || !variant) return c.json(notFound('Файл не найден'), 404)
     return mediaVariantResponse(c, storage, found, variant)

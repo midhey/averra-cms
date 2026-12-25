@@ -13,14 +13,14 @@ import {
 import type { Db } from '../../db/client'
 import { customBlocksRepo } from '../custom-blocks/repo'
 import { cssMediaIds } from '../custom-blocks/service'
-import { publishedFooter } from '../footer/read'
-import { publishedHeader } from '../header/read'
 import { learnLanding, learnMenuForSite } from '../learn/landing'
-import { mediaRepo } from '../media/repo'
-import { readStoredSettings } from '../settings/read'
-import { effectiveSiteUrl } from '../settings/repo'
+import { mediaFilesForSite } from '../shared/media-library'
+import { effectiveSiteUrl } from '../shared/site-url'
+import { publishedFooter } from '../shared/stored-footer'
+import { publishedHeader } from '../shared/stored-header'
+import { readStoredSettings } from '../shared/stored-settings'
+import { publishedTheme } from '../shared/stored-theme'
 import { publishedSiteScript } from '../site-script/repo'
-import { publishedTheme } from '../theme/read'
 import { sitesRepo } from './repo'
 import { usedCustomBlockKeys } from './used-custom-blocks'
 
@@ -119,6 +119,6 @@ export async function siteSnapshot(
         { key, title, fields, template, css, script, placement },
       ]),
     ),
-    media: await mediaRepo(db).files(siteId, mediaIds),
+    media: await mediaFilesForSite(db, siteId, mediaIds),
   }
 }

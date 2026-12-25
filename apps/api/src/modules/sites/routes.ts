@@ -28,12 +28,10 @@ import { checkPageCustomBlocks, customBlocksConflict } from '../custom-blocks/se
 import { headerRepo } from '../header/repo'
 import { leadsRepo } from '../leads/repo'
 import { learnStudentsRepo } from '../learn/students-repo'
-import { missingMediaIssues } from '../media/refs'
-import { mediaRepo } from '../media/repo'
-import { readStoredSettings } from '../settings/read'
-import { effectiveSiteUrl } from '../settings/repo'
-import { sameSitePathOf } from '../settings/same-site'
-import { publishedTheme } from '../theme/read'
+import { missingMediaIssues } from '../shared/media-refs'
+import { effectiveSiteUrl, sameSitePathOf } from '../shared/site-url'
+import { readStoredSettings } from '../shared/stored-settings'
+import { publishedTheme } from '../shared/stored-theme'
 import { legalPageUses } from './legal-uses'
 import { sitesRepo } from './repo'
 import { setupChecklist } from './setup'
@@ -82,7 +80,6 @@ export function sitesRoutes({
       log(`Сайт ${siteId}: не удалось поставить сборку в очередь — ${String(errorForLog(error))}`)
     }
   }
-  const media = mediaRepo(db)
   const leads = leadsRepo(db)
   const site = (permission: Parameters<typeof requireSite>[1]) => requireSite(db, permission)
 
@@ -237,11 +234,10 @@ export function sitesRoutes({
               conflict('Не все картинки на странице подходят: причина — у каждого поля', issues),
               409,
             )
-          const missing = await missingMediaIssues(media, siteId, content)
+          const missing = await missingMediaIssues(db, siteId, content)
           if (missing.length > 0) return refuseMedia(missing)
           // Картинку удалили между этой проверкой и записью: отвечаем так же, как если бы раньше
-          const mediaGone = async () =>
-            refuseMedia(await missingMediaIssues(media, siteId, content))
+          const mediaGone = async () => refuseMedia(await missingMediaIssues(db, siteId, content))
           // Токен API (MCP) правит страницу только со сверкой: новую он создаёт через POST, а запись
           // без версии затёрла бы правку человека
           if (c.var.actor.kind === 'token' && updatedAt === undefined) {

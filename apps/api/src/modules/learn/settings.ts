@@ -14,7 +14,7 @@ import { eq } from 'drizzle-orm'
 import type { Db } from '../../db/client'
 import { sites } from '../../db/schema'
 import { settingsDiffer } from '../../settings-version'
-import { mediaTypesForSite } from '../media/repo'
+import { mediaTypesForSite } from '../shared/media-library'
 
 export function readLearnCabinetSettings(settings: Record<string, unknown>): LearnCabinetSettings {
   const home = LearnCabinetHome.safeParse(settings.home).data

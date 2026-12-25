@@ -11,12 +11,12 @@ import {
 } from '@averra/schema'
 import type { Db } from '../../db/client'
 import type { sites } from '../../db/schema'
-import { publishedHeader } from '../header/read'
 import { policyUrlOf } from '../settings/policy-url'
-import { readStoredSettings } from '../settings/read'
-import { effectiveSiteUrl } from '../settings/repo'
+import { effectiveSiteUrl } from '../shared/site-url'
+import { publishedHeader } from '../shared/stored-header'
+import { readStoredSettings } from '../shared/stored-settings'
+import { publishedTheme } from '../shared/stored-theme'
 import { sitesRepo } from '../sites/repo'
-import { publishedTheme } from '../theme/read'
 import { readLearnCabinetSettings } from './settings'
 
 type Site = typeof sites.$inferSelect

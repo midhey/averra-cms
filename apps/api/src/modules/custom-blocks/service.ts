@@ -9,7 +9,7 @@ import {
 } from '@averra/schema'
 import type { Db } from '../../db/client'
 import { conflict, type Issue } from '../../errors'
-import { mediaRepo } from '../media/repo'
+import { mediaTypesForSite } from '../shared/media-library'
 import { customBlocksRepo } from './repo'
 
 const MEDIA_IN_CSS = /media:([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/gi
@@ -74,7 +74,7 @@ export async function definitionProblems(
   draft: CustomBlockDraft,
 ): Promise<CustomBlockProblem[]> {
   const exampleRefs = collectMediaRefs(draft.example)
-  const types = await mediaRepo(db).mimeTypes(siteId, [
+  const types = await mediaTypesForSite(db, siteId, [
     ...cssMediaIds(draft.css),
     ...exampleRefs.map((ref) => ref.mediaId),
   ])

@@ -22,10 +22,11 @@ import type { SitePublisher } from '../../publish/queue'
 import { draftVersionQuery, tokenDraftVersion, validate } from '../../validate'
 import { placeMediaIssues } from '../custom-blocks/place-media'
 import { placeDefinitions } from '../custom-blocks/repo'
-import { readStoredSettings } from '../settings/read'
+import { policyOf } from '../shared/policy-page'
+import { readStoredSettings } from '../shared/stored-settings'
 import { siteRevisionsRoutes } from '../site-revisions/routes'
 import { sitesRepo } from '../sites/repo'
-import { footerRepo, policyOf } from './repo'
+import { footerRepo } from './repo'
 
 const SiteParams = z.object({ siteId: Uuid() })
 

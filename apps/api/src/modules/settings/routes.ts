@@ -25,12 +25,12 @@ import type { NotifyDeps } from '../../notifications/notify'
 import type { SitePublisher } from '../../publish/queue'
 import { settingsChanged } from '../../settings-version'
 import { draftVersionQuery, validate } from '../../validate'
-import { mediaRepo } from '../media/repo'
+import { findMediaFiles, mediaTypesForSite } from '../shared/media-library'
+import { effectiveSiteUrl, sameSitePathOf } from '../shared/site-url'
+import { publishedTheme } from '../shared/stored-theme'
 import { sitesRepo } from '../sites/repo'
-import { publishedTheme } from '../theme/read'
 import { legalFacts } from './legal'
-import { effectiveSiteUrl, settingsRepo } from './repo'
-import { sameSitePathOf } from './same-site'
+import { settingsRepo } from './repo'
 
 const SiteParams = z.object({ siteId: Uuid() })
 const NewLegalPage = z.strictObject({
@@ -70,7 +70,6 @@ const needsRebuild = (patch: SiteSettingsPatch) =>
 export function settingsRoutes(deps: SettingsDeps) {
   const { db, siteUrl, publisher, log, storage, icons } = deps
   const repo = settingsRepo(db)
-  const media = mediaRepo(db)
   const pages = sitesRepo(db)
   const site = (permission: Parameters<typeof requireSite>[1]) => requireSite(db, permission)
 
@@ -95,7 +94,8 @@ export function settingsRoutes(deps: SettingsDeps) {
       { path: 'icon', id: patch.icon },
       { path: 'organization.logo', id: patch.organization?.logo },
     ].flatMap(({ path, id }) => (typeof id === 'string' ? [{ path, id }] : []))
-    const types = await media.mimeTypes(
+    const types = await mediaTypesForSite(
+      db,
       siteId,
       refs.map((ref) => ref.id),
     )
@@ -122,9 +122,9 @@ export function settingsRoutes(deps: SettingsDeps) {
   async function unusableIcon(siteId: string, patch: SiteSettingsPatch): Promise<Issue[]> {
     const id = patch.icon
     if (typeof id !== 'string') return []
-    const types = await media.mimeTypes(siteId, [id])
+    const types = await mediaTypesForSite(db, siteId, [id])
     if (types.get(id) !== SVG_MIME_TYPE) return []
-    const files = await media.findFiles(id)
+    const files = await findMediaFiles(db, id)
     const site = await pages.find(siteId)
     if (!files || !site) return []
     try {

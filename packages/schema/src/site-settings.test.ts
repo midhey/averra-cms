@@ -321,7 +321,7 @@ describe('редиректы', () => {
     ])
     // Без адреса сайта такие ссылки внешние: схема их пропускает
     expect(redirectTableIssues(redirects)).toEqual([])
-    // Подставной разбор адреса: настоящий, на URL, — у API (modules/settings/same-site.ts)
+    // Подставной разбор адреса: настоящий, на URL, — у API (modules/shared/site-url.ts)
     const sameSitePath = (href: string) => {
       const match = /^https:\/\/example\.ru(?=[/?#]|$)(.*)$/i.exec(href)
       if (!match) return undefined

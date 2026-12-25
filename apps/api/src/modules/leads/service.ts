@@ -22,8 +22,8 @@ import { type DbOrTx, enqueueMail } from '../../mail/outbox'
 import { leadFormLine } from '../../mail/templates/lead-new'
 import { toMailLine } from '../../mail/templates/line'
 import { type NotifyDeps, notify } from '../../notifications/notify'
-import { publishedFooter } from '../footer/read'
-import { policyOf } from '../footer/repo'
+import { policyOf } from '../shared/policy-page'
+import { publishedFooter } from '../shared/stored-footer'
 import { leadsRepo } from './repo'
 
 // Приём заявки: поиск формы в опубликованной версии страницы и запись заявки вместе

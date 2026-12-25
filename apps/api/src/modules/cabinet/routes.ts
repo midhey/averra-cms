@@ -11,9 +11,9 @@ import { createLoginCodeGate, requestCodeLimits, verifyCodeLimits } from '../acc
 import { pagePath } from '../leads/service'
 import type { MailDeps } from '../mail/routes'
 import { policyUrlOf } from '../settings/policy-url'
-import { readStoredSettings } from '../settings/read'
+import { readStoredSettings } from '../shared/stored-settings'
+import { publishedTheme } from '../shared/stored-theme'
 import { sitesRepo } from '../sites/repo'
-import { publishedTheme } from '../theme/read'
 import {
   cabinetHeaders,
   cabinetPage,

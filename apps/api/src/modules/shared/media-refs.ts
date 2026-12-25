@@ -5,8 +5,9 @@ import {
   svgAllowedAt,
   svgInContentMessage,
 } from '@averra/schema'
+import type { Db } from '../../db/client'
 import type { Issue } from '../../errors'
-import type { mediaRepo } from './repo'
+import { mediaTypesForSite } from './media-library'
 
 /**
  * Ссылки на картинки, которых нет в медиатеке этого сайта (чужие, удалённые или выдуманные), и
@@ -16,12 +17,13 @@ import type { mediaRepo } from './repo'
  * блок поправить
  */
 export async function missingMediaIssues(
-  media: ReturnType<typeof mediaRepo>,
+  db: Db,
   siteId: string,
   content: PageContent,
 ): Promise<Issue[]> {
   const refs = collectMediaRefs(content)
-  const types = await media.mimeTypes(
+  const types = await mediaTypesForSite(
+    db,
     siteId,
     refs.map((ref) => ref.mediaId),
   )

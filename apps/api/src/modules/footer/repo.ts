@@ -7,18 +7,18 @@ import {
   sameFooter,
   sameFooterLook,
 } from '@averra/schema'
-import { and, eq, isNotNull } from 'drizzle-orm'
+import { eq } from 'drizzle-orm'
 import type { Actor } from '../../auth/access'
 import type { Db } from '../../db/client'
-import { pages, sites } from '../../db/schema'
+import { sites } from '../../db/schema'
 import type { Issue } from '../../errors'
 import type { Tx } from '../../mail/outbox'
 import { placeMediaIssues } from '../custom-blocks/place-media'
 import { placeDefinitions } from '../custom-blocks/repo'
-import { mediaGone } from '../media/repo'
-import { readStoredSettings } from '../settings/read'
+import { mediaGone } from '../shared/media-library'
+import { policyOf } from '../shared/policy-page'
+import { draftFooter, publishedFooter } from '../shared/stored-footer'
 import { recordSiteRevision } from '../site-revisions/repo'
-import { draftFooter, publishedFooter } from './read'
 
 const columns = { footerPublished: sites.footerPublished, footerDraft: sites.footerDraft }
 
@@ -42,25 +42,6 @@ const stateOf = (row: { footerPublished: unknown; footerDraft: unknown }): Foote
     unpublished: !published || !sameFooter(draft, published),
     version: draftVersion(draft),
   }
-}
-
-/**
- * Страница политики конфиденциальности из «Cookie и согласие» и опубликована ли она. Без неё
- * форме подвала нельзя на сайт: она собирает телефон
- */
-export async function policyOf(db: Db | Tx, siteId: string) {
-  const [site] = await db
-    .select({ settings: sites.settings })
-    .from(sites)
-    .where(eq(sites.id, siteId))
-  if (!site) return undefined
-  const slug = readStoredSettings(site.settings).cookies.policyPage
-  if (slug === '') return { slug, published: false }
-  const [page] = await db
-    .select({ id: pages.id })
-    .from(pages)
-    .where(and(eq(pages.siteId, siteId), eq(pages.slug, slug), isNotNull(pages.published)))
-  return { slug, published: page !== undefined }
 }
 
 export function footerRepo(db: Db | Tx) {

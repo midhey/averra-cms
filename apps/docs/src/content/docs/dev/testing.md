@@ -56,7 +56,7 @@ Typecheck изменённого пакета идёт всегда вместе
 | `packages/schema` | typecheck схемы и всех зависимых; тесты схемы и `deploy/tests/fleet.test.ts` | e2e области, если менялся контракт API | тесты зависимых, e2e |
 | `packages/tokens`, `packages/blocks`, `packages/ui` (TS) | typecheck пакета и зависимых; все тесты пакета | глазами | тесты зависимых, e2e |
 | `apps/api/src/modules/<модуль>` | typecheck API и зависимых (админка, MCP, рендерер, e2e, пример); тесты `src/modules/<модуль>/` | e2e области и `@smoke` | всё |
-| остальное в `apps/api`: `src/*.ts` (`app.ts`, `testing.ts`, `config.ts`…), `src/auth`, `src/db`, `src/mail`, `src/publish`, `src/notifications` и другие папки, `package.json` | то же; все тесты API | e2e области и `@smoke` | всё |
+| остальное в `apps/api`: `src/*.ts` (`app.ts`, `testing.ts`, `config.ts`…), `src/modules/shared`, `src/auth`, `src/db`, `src/mail`, `src/publish`, `src/notifications` и другие папки, `package.json` | то же; все тесты API | e2e области и `@smoke` | всё |
 | миграции: `apps/api/drizzle`, `apps/api/src/db/schema.ts`, `apps/api/src/db/schema/` | typecheck API и зависимых; тесты `src/db/` | — | всё |
 | `apps/admin/src/<раздел>/…` из таблицы `adminSections` | typecheck админки; тесты раздела и папок, чьи тесты его импортируют (`leads` — `src/leads/`, `src/editor/` и `src/screens/`) | глазами; e2e области и `@smoke` | всё |
 | общие папки админки (`ui`, `test`, `forms`, `format`, `editor`, `media`, `seo`, `styles`, `theme` и любая новая), `apps/admin/src/*.ts(x)` (`api.ts`, `main.tsx`, `router.tsx`) | typecheck админки; все её тесты | глазами; e2e области и `@smoke` | всё |
@@ -85,8 +85,8 @@ Typecheck изменённого пакета идёт всегда вместе
 CSS, `theme-roles.test.ts` рендерера — переменные темы во всех блоках, `site-theme.test.ts` админки —
 список имён в `_site-theme.scss`. Они идут и в режиме «только стили».
 
-Раздел API — только модуль `src/modules/<модуль>/`: остальные папки (`mail`, `auth`, `db`,
-`publish`, `notifications`…) нужны всем модулям, и правка в них запускает все тесты API. В админке
+Раздел API — только модуль `src/modules/<модуль>/`: остальные папки (`modules/shared`, `mail`, `auth`,
+`db`, `publish`, `notifications`…) нужны всем модулям, и правка в них запускает все тесты API. В админке
 разделы перечислены в `adminSections` (`scripts/check-quick-plan.mjs`) вместе с папками тестов,
 которые их импортируют; тест скриптов сверяет таблицу с настоящими импортами. Папка не из таблицы —
 общая, и её правка запускает все тесты админки. Typecheck кэшируется в `node_modules/.cache/tsc` каждого пакета (`incremental` в

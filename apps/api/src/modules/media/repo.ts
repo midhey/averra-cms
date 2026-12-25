@@ -1,24 +1,13 @@
 import { collectMediaRefs, type MediaMimeType } from '@averra/schema'
-import { and, desc, eq, inArray, or, sql } from 'drizzle-orm'
+import { and, desc, eq, or, sql } from 'drizzle-orm'
 import type { Actor } from '../../auth/access'
 import type { Db } from '../../db/client'
 import { apiTokens, media, pages, type StoredVariant, sites, users } from '../../db/schema'
 import type { conflict } from '../../errors'
 import type { Tx } from '../../mail/outbox'
 import { courseCoverIds } from '../learn/course-cover'
+import { withUrls } from '../shared/media-library'
 import { cabinetLogoIds } from './usage'
-
-/** Адрес файла варианта. Относительный: админка ходит через свой прокси, рендерер добавит хост */
-const mediaFileUrl = (mediaId: string, file: string) => `/api/media/${mediaId}/${file}`
-
-const withUrls = (mediaId: string, variants: StoredVariant[]) =>
-  variants.map(({ format, width, height, size, file }) => ({
-    format,
-    width,
-    height,
-    size,
-    url: mediaFileUrl(mediaId, file),
-  }))
 
 /**
  * Кто загрузил: имя человека или название токена. Почту не отдаём — медиатеку видят все роли
@@ -40,39 +29,6 @@ export type NewMedia = {
 
 /** Где используется картинка: адрес и заголовок страницы, в черновике и/или на сайте */
 export type MediaUsage = { slug: string; title: string; draft: boolean; published: boolean }
-
-const UUID_LIKE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
-
-/**
- * Id, которые можно искать в медиатеке. Не uuid (выдуманный токеном через MCP в примере
- * своего блока) в базу не отдаём: Postgres ответил бы ошибкой и запрос упал бы с 500, а такой
- * картинки просто нет — и поле получит обычное «картинки нет в медиатеке»
- */
-export const searchableMediaIds = (ids: readonly string[]) => [
-  ...new Set(ids.filter((id) => UUID_LIKE.test(id))),
-]
-
-/** Чужие, отсутствующие и не похожие на id картинки не попадают в набор. */
-export async function mediaTypesForSite(db: Db | Tx, siteId: string, ids: readonly string[]) {
-  const searchable = searchableMediaIds(ids)
-  if (searchable.length === 0) return new Map<string, MediaMimeType>()
-  const rows = await db
-    .select({ id: media.id, mimeType: media.mimeType })
-    .from(media)
-    .where(and(eq(media.siteId, siteId), inArray(media.id, searchable)))
-  return new Map(rows.map((row) => [row.id, row.mimeType]))
-}
-
-/**
- * Пропала ли какая-то из картинок из медиатеки сайта. Зовут в транзакции, которая ставит на них
- * ссылку, под блокировкой строки сайта: её же берёт удаление (delete ниже), поэтому после проверки
- * картинку уже не удалят, пока ссылка не записана
- */
-export async function mediaGone(tx: Tx, siteId: string, ids: readonly string[]) {
-  if (ids.length === 0) return false
-  const known = await mediaTypesForSite(tx, siteId, ids)
-  return ids.some((id) => !known.has(id))
-}
 
 export function mediaRepo(db: Db | Tx) {
   const listColumns = {
@@ -135,24 +91,6 @@ export function mediaRepo(db: Db | Tx) {
 
     find,
 
-    /**
-     * Запись для отдачи файла и удаления: id, сайт, варианты и оригинал. Ключи файлов строим
-     * из id, которые вернула база, а не из запроса
-     */
-    async findFiles(mediaId: string) {
-      const [row] = await db
-        .select({
-          id: media.id,
-          siteId: media.siteId,
-          mimeType: media.mimeType,
-          variants: media.variants,
-          originalFile: media.originalFile,
-        })
-        .from(media)
-        .where(eq(media.id, mediaId))
-      return row
-    },
-
     async create(values: NewMedia, actor: Actor) {
       await db.insert(media).values({
         ...values,
@@ -162,37 +100,6 @@ export function mediaRepo(db: Db | Tx) {
       const created = await find(values.siteId, values.id)
       if (!created) throw new Error('База не вернула загруженную картинку')
       return created
-    },
-
-    /**
-     * Какие из этих id есть в медиатеке сайта и какого они типа: SVG ставится не везде. Чужие и
-     * несуществующие не попадут
-     */
-    mimeTypes: (siteId: string, ids: readonly string[]) => mediaTypesForSite(db, siteId, ids),
-
-    /** Справочник для блоков: id → размеры и варианты. Только картинки этого сайта */
-    async files(siteId: string, ids: readonly string[]) {
-      const searchable = searchableMediaIds(ids)
-      if (searchable.length === 0) return {}
-      const rows = await db
-        .select({
-          id: media.id,
-          width: media.width,
-          height: media.height,
-          variants: media.variants,
-        })
-        .from(media)
-        .where(and(eq(media.siteId, siteId), inArray(media.id, searchable)))
-      return Object.fromEntries(
-        rows.map(({ id, width, height, variants }) => [
-          id,
-          {
-            width,
-            height,
-            variants: withUrls(id, variants).map(({ size: _, ...variant }) => variant),
-          },
-        ]),
-      )
     },
 
     /** Страницы сайта, в черновике или опубликованной версии которых есть картинка */

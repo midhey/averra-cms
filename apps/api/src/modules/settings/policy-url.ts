@@ -1,8 +1,8 @@
 import { legalPages } from '@averra/schema'
 import type { Db } from '../../db/client'
+import { effectiveSiteUrl } from '../shared/site-url'
+import { readStoredSettings } from '../shared/stored-settings'
 import { sitesRepo } from '../sites/repo'
-import { readStoredSettings } from './read'
-import { effectiveSiteUrl } from './repo'
 
 /**
  * Адрес политики, с которой человек соглашается на обработку данных: в кабинете сайта и в Learn.

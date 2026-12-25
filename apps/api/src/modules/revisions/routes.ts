@@ -7,8 +7,7 @@ import type { Db } from '../../db/client'
 import { conflict, draftChanged, type Issue } from '../../errors'
 import { optionalJsonBody, validate } from '../../validate'
 import { checkPageCustomBlocks } from '../custom-blocks/service'
-import { missingMediaIssues } from '../media/refs'
-import { mediaRepo } from '../media/repo'
+import { missingMediaIssues } from '../shared/media-refs'
 import { sitesRepo } from '../sites/repo'
 import { revisionsRepo } from './repo'
 
@@ -26,7 +25,6 @@ const RevisionParams = PageParams.extend({ revisionId: Uuid() })
 export function revisionsRoutes({ db }: { db: Db }) {
   const revisions = revisionsRepo(db)
   const sites = sitesRepo(db)
-  const media = mediaRepo(db)
 
   /** Версии нет: если нет и страницы, говорим об этом — так понятнее, что искать */
   const missing = async (siteId: string, slug: string) =>
@@ -94,7 +92,7 @@ export function revisionsRoutes({ db }: { db: Db }) {
           const message = `В версии ${revision.version} есть картинки, которых уже нет в медиатеке, вернуть её в черновик нельзя`
           return c.json(conflict(message, issues), 409)
         }
-        const lostMedia = await missingMediaIssues(media, siteId, content.data)
+        const lostMedia = await missingMediaIssues(db, siteId, content.data)
         if (lostMedia.length > 0) return refuseMedia(lostMedia)
 
         // Свой блок из версии могли удалить или опубликовать с другими полями
@@ -107,7 +105,7 @@ export function revisionsRoutes({ db }: { db: Db }) {
         const page = await sites.updateDraft(siteId, slug, title.data, custom.content, updatedAt)
         // Картинку удалили между проверкой и записью
         if (page === 'media') {
-          return refuseMedia(await missingMediaIssues(media, siteId, content.data))
+          return refuseMedia(await missingMediaIssues(db, siteId, content.data))
         }
         if (!page && updatedAt !== undefined && (await sites.findPage(siteId, slug))) {
           return c.json(draftChanged(PAGE_CHANGED), 409)

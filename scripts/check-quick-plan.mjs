@@ -270,7 +270,8 @@ function nearTests(name, rel) {
   const parts = rel.split('/')
   const [top, dir, sub] = parts
   if (name === '@averra/api') {
-    if (top === 'src' && dir === 'modules' && sub && parts.length > 3) {
+    // modules/shared читают почти все модули, а своих тестов в нём нет
+    if (top === 'src' && dir === 'modules' && sub !== 'shared' && parts.length > 3) {
       return [`src/modules/${sub}/`]
     }
     // Остальное в src — общее: mail, auth, db, publish, notifications и файлы корня (app.ts,

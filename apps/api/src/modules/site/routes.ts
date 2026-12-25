@@ -5,7 +5,7 @@ import { type AuthEnv, notFound } from '../../auth/middleware'
 import type { Db } from '../../db/client'
 import { noSiteAccess } from '../../errors'
 import { messagePage, PAGE_HEADERS } from '../leads/pages'
-import { readStoredSettings } from '../settings/read'
+import { readStoredSettings } from '../shared/stored-settings'
 import { sitesRepo } from '../sites/repo'
 import { siteSnapshot } from '../sites/snapshot'
 

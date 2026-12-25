@@ -6,10 +6,10 @@ import type { Db } from '../../db/client'
 import { ICON_FILES, type IconRenderer, iconMimeType } from '../../media/favicon'
 import { type MediaStorage, mediaKey } from '../../media/storage'
 import { validate } from '../../validate'
-import { mediaRepo } from '../media/repo'
+import { findMediaFiles } from '../shared/media-library'
+import { readStoredSettings } from '../shared/stored-settings'
+import { publishedTheme } from '../shared/stored-theme'
 import { sitesRepo } from '../sites/repo'
-import { publishedTheme } from '../theme/read'
-import { readStoredSettings } from './read'
 
 const IconParams = z.object({ siteId: Uuid(), file: z.enum(ICON_FILES) })
 
@@ -29,13 +29,12 @@ export function iconsRoutes({
   icons: IconRenderer
 }) {
   const sites = sitesRepo(db)
-  const media = mediaRepo(db)
 
   return new Hono<AuthEnv>().get('/:file', validate('param', IconParams), async (c) => {
     const { siteId, file } = c.req.valid('param')
     const site = await sites.find(siteId)
     const mediaId = site && readStoredSettings(site.settings).icon
-    const files = mediaId ? await media.findFiles(mediaId) : undefined
+    const files = mediaId ? await findMediaFiles(db, mediaId) : undefined
     if (!site || !files || files.siteId !== site.id) {
       return c.json(notFound('У сайта нет иконки'), 404)
     }

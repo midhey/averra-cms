@@ -4,8 +4,8 @@ import { alias } from 'drizzle-orm/pg-core'
 import type { Db } from '../../db/client'
 import { learnCourses, learnProducts, learnSalesSettings, learnUnits } from '../../db/schema'
 import type { DbOrTx } from '../../mail/outbox'
-import { readStoredSettings } from '../settings/read'
-import { effectiveSiteUrl } from '../settings/repo'
+import { effectiveSiteUrl } from '../shared/site-url'
+import { readStoredSettings } from '../shared/stored-settings'
 import { moduleTitle, publishedCourseTitle, publishedUnitTitle } from './student-access'
 
 export async function salesSettings(db: DbOrTx, siteId: string) {

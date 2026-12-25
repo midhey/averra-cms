@@ -20,9 +20,9 @@ import type { Issue } from '../../errors'
 import type { Tx } from '../../mail/outbox'
 import { placeMediaIssues } from '../custom-blocks/place-media'
 import { placeDefinitions } from '../custom-blocks/repo'
-import { mediaGone } from '../media/repo'
+import { mediaGone } from '../shared/media-library'
+import { draftHeader, publishedHeader } from '../shared/stored-header'
 import { recordSiteRevision } from '../site-revisions/repo'
-import { draftHeader, publishedHeader } from './read'
 
 const columns = { headerPublished: sites.headerPublished, headerDraft: sites.headerDraft }
 

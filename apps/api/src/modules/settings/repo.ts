@@ -4,15 +4,8 @@ import type { Db } from '../../db/client'
 import { sites } from '../../db/schema'
 import type { Tx } from '../../mail/outbox'
 import { settingsDiffer } from '../../settings-version'
-import { mediaGone } from '../media/repo'
-import { readStoredSettings } from './read'
-
-/**
- * Адрес опубликованного сайта: свой из настроек или адрес установки (SITE_URL). Без него нет
- * canonical, og:url, og:image и адресов в sitemap.xml
- */
-export const effectiveSiteUrl = (settings: { url: string }, installationUrl: string | undefined) =>
-  settings.url || installationUrl || null
+import { mediaGone } from '../shared/media-library'
+import { readStoredSettings } from '../shared/stored-settings'
 
 /** Настройки сайта целиком: название из sites.name, остальное — из sites.settings */
 const view = (name: string, settings: StoredSiteSettings): SiteSettings => ({ name, ...settings })

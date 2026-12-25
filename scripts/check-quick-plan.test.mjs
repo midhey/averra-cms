@@ -188,6 +188,7 @@ describe('planFor', () => {
       'apps/api/src/notifications/deps.ts',
       'apps/api/src/cli/common.ts',
       'apps/api/src/modules/index.ts',
+      'apps/api/src/modules/shared/media-library.ts',
       'apps/api/package.json',
     ]) {
       assert.equal(plan([file]).tests.get('@averra/api'), 'all', file)

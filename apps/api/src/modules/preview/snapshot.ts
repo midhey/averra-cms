@@ -11,14 +11,14 @@ import {
 import type { Db } from '../../db/client'
 import { customBlocksRepo, draftOf } from '../custom-blocks/repo'
 import { cssMediaIds } from '../custom-blocks/service'
-import { draftFooter } from '../footer/read'
-import { draftHeader } from '../header/read'
 import { learnLanding, learnMenuForSite } from '../learn/landing'
-import { mediaRepo } from '../media/repo'
-import { readStoredSettings } from '../settings/read'
-import { effectiveSiteUrl } from '../settings/repo'
+import { mediaFilesForSite } from '../shared/media-library'
+import { effectiveSiteUrl } from '../shared/site-url'
+import { draftFooter } from '../shared/stored-footer'
+import { draftHeader } from '../shared/stored-header'
+import { readStoredSettings } from '../shared/stored-settings'
+import { draftTheme } from '../shared/stored-theme'
 import { sitesRepo } from '../sites/repo'
-import { draftTheme } from '../theme/read'
 
 /** Только содержимое сайта: без полных строк sites, пользователей, заявок и настроек интеграций. */
 export async function draftSnapshot(
@@ -93,6 +93,6 @@ export async function draftSnapshot(
     pages,
     learn,
     customBlocks: Object.fromEntries(definitions.map((definition) => [definition.key, definition])),
-    media: await mediaRepo(db).files(siteId, mediaIds),
+    media: await mediaFilesForSite(db, siteId, mediaIds),
   }
 }
