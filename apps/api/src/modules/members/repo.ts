@@ -168,7 +168,7 @@ const leadsTo = (
     ? recipient.address === person.email.toLowerCase()
     : recipient.createdBy === person.id
 
-export function membersRepo(db: Db, revokeAlso?: RevokeAlso) {
+export function membersRepo(db: Db, revokeAlso: RevokeAlso) {
   return {
     /**
      * Все, кто работает с сайтом: владельцы, участники сайта и отключённые. Отключённые — без

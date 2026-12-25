@@ -6,7 +6,8 @@ import type { DbOrTx } from '../../mail/outbox'
 
 /**
  * Отозвать права, которые человек выдал не через модули сайта, в той же транзакции: у Learn это код
- * сопряжения озвучки. Функцию передаёт сборка (app.ts), сам модуль Learn здесь не импортируется
+ * сопряжения озвучки. Функцию передаёт сборка (app.ts), сам модуль Learn здесь не импортируется.
+ * Параметр обязателен: забытая функция молча оставила бы человеку выданный им код
  */
 export type RevokeAlso = (tx: DbOrTx, userId: string, role: SiteRoleKey | null) => Promise<void>
 
@@ -25,7 +26,7 @@ export async function revokeIssuedBy(
   userId: string,
   role: SiteRoleKey | null,
   now: Date,
-  revokeAlso?: RevokeAlso,
+  revokeAlso: RevokeAlso,
 ) {
   // Приглашения: остаются только те, чью роль он и сейчас может выдать
   const allowed = (role === null ? [] : assignableRoles[role]).filter(
@@ -44,7 +45,7 @@ export async function revokeIssuedBy(
       ),
     )
 
-  await revokeAlso?.(tx, userId, role)
+  await revokeAlso(tx, userId, role)
 
   // Код привязки чата: служебные — только владелец, заявки сайта — leads.settings. Погашение
   // кода само проверяет права автора (telegram/binder.ts), здесь — чтобы код не лежал вовсе
