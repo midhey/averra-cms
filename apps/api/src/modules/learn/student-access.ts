@@ -86,6 +86,16 @@ export async function grantTarget(db: DbOrTx, siteId: string, grant: LearnGrantA
   )
 }
 
+/**
+ * Повторная выдача, пока прежняя действует, — новый срок того же доступа. Начало не сдвигаем: по нему
+ * сверяется прогресс, который ученик набрал без сети и ещё не отправил. После перерыва — заново
+ */
+const keepStart = (table: typeof learnAccess | typeof learnModuleAccess) => sql`case
+    when ${table.expiresAt} is null or ${table.expiresAt} > excluded.granted_at
+      then least(${table.grantedAt}, excluded.granted_at)
+    else excluded.granted_at
+  end`
+
 export async function writeGrant(
   tx: Tx,
   studentId: string,
@@ -110,7 +120,7 @@ export async function writeGrant(
           learnModuleAccess.courseId,
           learnModuleAccess.moduleId,
         ],
-        set: assignment,
+        set: { ...assignment, grantedAt: keepStart(learnModuleAccess) },
       })
       .returning({ id: learnModuleAccess.id })
     return row
@@ -126,7 +136,7 @@ export async function writeGrant(
         learnAccess.lessonId,
         learnAccess.source,
       ],
-      set: assignment,
+      set: { ...assignment, grantedAt: keepStart(learnAccess) },
     })
     .returning({ id: learnAccess.id })
   return row

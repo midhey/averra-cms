@@ -1078,6 +1078,69 @@ describe('Вход и данные ученика', () => {
     expect(exported?.attempts).toHaveLength(1)
   })
 
+  it.each([
+    ['модуль', { target: 'module', module: 'a1' }],
+    ['курс', { target: 'course' }],
+  ])('повторная выдача на %s сохраняет начало действующей', async (_name, target) => {
+    await importLearnCourses(api.db, api.demoSiteId, [course])
+    const { id, cookie } = await login()
+    const owner = await api.loginAs('owner')
+    const grant = async (months: number) => {
+      const expiresAt = new Date(Date.now() + months * 30 * 86_400_000).toISOString()
+      const response = await api.app.request(
+        `/api/sites/${api.demoSiteId}/learn/students/${id}/access`,
+        {
+          method: 'POST',
+          headers: { ...owner.headers, 'content-type': 'application/json' },
+          body: JSON.stringify({ course: 'english', ...target, expiresAt }),
+        },
+      )
+      expect(response.status, await response.clone().text()).toBe(200)
+      return expiresAt
+    }
+    const table = target.target === 'module' ? learnModuleAccess : learnAccess
+    const stored = async () => {
+      const [row] = await api.db
+        .select({ grantedAt: table.grantedAt, expiresAt: table.expiresAt })
+        .from(table)
+      if (!row) throw new Error('Нет выдачи')
+      return row
+    }
+    const daysAgo = (days: number) => new Date(Date.now() - days * 86_400_000)
+    await grant(1)
+    const started = daysAgo(20)
+    await api.db.update(table).set({ grantedAt: started })
+
+    // Ученик занимался без сети, преподаватель тем временем выдал доступ на новый срок
+    const answeredAt = daysAgo(2).toISOString()
+    const expiresAt = await grant(3)
+    expect(await stored()).toEqual({ grantedAt: started, expiresAt: new Date(expiresAt) })
+    const batch = {
+      id: crypto.randomUUID(),
+      lessons: [
+        { course: 'english', lesson: 'third', score: 1, completedAt: answeredAt.slice(0, 10) },
+      ],
+      attempts: [
+        {
+          id: crypto.randomUUID(),
+          course: 'english',
+          lesson: 'third',
+          exercise: 'choice',
+          answeredAt,
+          answer: 'am',
+          correct: true,
+        },
+      ],
+    }
+    const response = await request('/me/sync', 'POST', { studentId: id, batch }, cookie)
+    expect(await response.json()).toEqual({ ok: true, skipped: 0 })
+
+    // Прежняя выдача истекла: перерыв доступом не считается, срок начинается заново
+    await api.db.update(table).set({ expiresAt: daysAgo(1) })
+    await grant(1)
+    expect((await stored()).grantedAt.getTime()).toBeGreaterThan(daysAgo(1).getTime())
+  })
+
   it('перенос прогресса засчитывает закрытый урок, если доступ есть сейчас', async () => {
     await importLearnCourses(api.db, api.demoSiteId, [course])
     const { id } = await login()
