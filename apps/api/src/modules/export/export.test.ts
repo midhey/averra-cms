@@ -216,6 +216,8 @@ describe('все данные сайта', () => {
     const files = await unzip(res)
     expect([...(files[`media/${mediaId}/original.jpg`] ?? [])]).toEqual([...original])
     expect(decode(files['README.txt'])).toContain('персональные данные')
+    // Чего в выгрузке нет, названо прямо: по ней не переносят курсы и учеников
+    expect(decode(files['README.txt'])).toMatch(/Чего в выгрузке нет[\s\S]*курсы[\s\S]*ученики/)
     expect(decode(files['README.txt'])).toContain('media/<id>/image.svg')
     const site = JSON.parse(decode(files['site.json']))
     expect(site).toMatchObject({
