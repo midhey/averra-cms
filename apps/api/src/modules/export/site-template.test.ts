@@ -1,4 +1,3 @@
-import { randomBytes } from 'node:crypto'
 import {
   CustomBlockDraft,
   type CustomBlockDraftInput,
@@ -721,15 +720,16 @@ describe('шаблоны сайта', () => {
 
   it('оригинал тяжелее предела загрузки переносится: в медиатеку он уже попал', async () => {
     const source = await api.createSite()
-    // Шум не сжимается: PNG получается тяжелее предела загрузки 10 МБ
-    const noise = await sharp(randomBytes(2000 * 2000 * 3), {
-      raw: { width: 2000, height: 2000, channels: 3 },
+    // PNG без сжатия тяжелее предела загрузки 10 МБ, но одноцветный: варианты из него готовятся
+    // быстро. Из шума AVIF кодируется так долго, что в CI тест не укладывался в минуту
+    const heavy = await sharp({
+      create: { width: 2000, height: 2000, channels: 3, background: '#336699' },
     })
-      .png()
+      .png({ compressionLevel: 0 })
       .toBuffer()
-    expect(noise.length).toBeGreaterThan(10 * 1024 * 1024)
+    expect(heavy.length).toBeGreaterThan(10 * 1024 * 1024)
     const image = await upload(source)
-    await api.storage.put(mediaKey(source, image.id, 'original.png'), new Uint8Array(noise))
+    await api.storage.put(mediaKey(source, image.id, 'original.png'), new Uint8Array(heavy))
     await api.db
       .update(sites)
       .set({ settings: { ...newSiteSettings(), ogImage: image.id } })
@@ -738,7 +738,7 @@ describe('шаблоны сайта', () => {
     expect(await restore(target, await archive(source))).toEqual({ pages: 1, media: 1 })
     const [picture] = await api.db.select().from(media).where(eq(media.siteId, target))
     expect(picture).toMatchObject({ width: 2000, height: 2000 })
-  }, 60_000)
+  })
 
   it('отказывает живому сайту и не меняет его; пустая опубликованная тоже защищена', async () => {
     const bytes = await archive(api.demoSiteId)
