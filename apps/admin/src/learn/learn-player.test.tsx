@@ -1,6 +1,11 @@
 // @vitest-environment happy-dom
 
-import { ExercisePlayer, type ExerciseResult, LessonPlayer } from '@averra/blocks/learn-player'
+import {
+  ExercisePlayer,
+  type ExerciseResult,
+  LearnPlayerUi,
+  LessonPlayer,
+} from '@averra/blocks/learn-player'
 import {
   LearnExercise,
   LearnLessonContent,
@@ -11,6 +16,7 @@ import { cleanup, render, screen, waitFor, within } from '@testing-library/react
 import userEvent from '@testing-library/user-event'
 import { useState } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { lessonNotebook } from '../learn-app/LessonNotebook'
 
 type Keyboard = ReturnType<typeof userEvent.setup>
 
@@ -467,4 +473,153 @@ it('из результата тренировки переходит к сле�
   await user.click(within(second).getByRole('button', { name: 'Дальше' }))
   expect(document.activeElement).toBe(screen.getByRole('region', { name: 'Что запомнить' }))
   expect(screen.queryByRole('button', { name: 'Закрыть упражнения' })).toBeNull()
+})
+
+describe('возврат на шаг урока в тетради кабинета', () => {
+  const theory = { id: 'rule', type: 'theory', props: { text: 'Прочитайте правило.' } }
+  function StepLesson({
+    exercise,
+    onChecked,
+  }: {
+    exercise: Record<string, unknown>
+    onChecked: (result: ExerciseResult) => void
+  }) {
+    const [answered, setAnswered] = useState<string[]>([])
+    const lesson = LearnLessonContent.parse({
+      title: 'Шаги',
+      blocks: [{ id: 'task', type: 'exercise', props: { id: 'task', ...exercise } }, theory],
+    })
+    return (
+      <LearnPlayerUi value={lessonNotebook}>
+        <LessonPlayer
+          lesson={{ id: 'steps', ...lesson }}
+          onChecked={(result) => {
+            setAnswered((current) => [...current, result.exerciseId])
+            onChecked(result)
+          }}
+          study={{
+            context: 'Шаги',
+            answered,
+            frame: (player, { previous, next }) => (
+              <>
+                {player}
+                {previous && (
+                  <button type="button" onClick={previous}>
+                    Шаг назад
+                  </button>
+                )}
+                {next && (
+                  <button type="button" onClick={next}>
+                    Шаг вперёд
+                  </button>
+                )}
+              </>
+            ),
+          }}
+        />
+      </LearnPlayerUi>
+    )
+  }
+
+  it.each([
+    {
+      exercise: { type: 'choice', prompt: 'Выберите', options: ['да', 'нет'], answer: 0 },
+      answer: (user: Keyboard) => user.click(screen.getByRole('radio', { name: 'нет' })),
+      shown: () =>
+        (screen.getByRole('radio', { name: 'нет', checked: true }) as HTMLInputElement).value,
+    },
+    {
+      exercise: { type: 'gap', prompt: 'I ___ early.', answers: ['am'] },
+      answer: (user: Keyboard) => user.type(screen.getByRole('textbox'), 'is'),
+      shown: () => (screen.getByRole('textbox') as HTMLInputElement).value,
+    },
+    {
+      exercise: {
+        type: 'order',
+        prompt: 'Соберите',
+        answer: 'the cat and the dog',
+        distractors: ['at home', 'at'],
+      },
+      answer: async (user: Keyboard) => {
+        for (const name of ['at home', 'dog', 'the', 'at'])
+          await user.click(screen.getAllByRole('button', { name })[0] as HTMLElement)
+      },
+      shown: () => {
+        const pressed = screen.getAllByRole('button', { pressed: true })
+        return [
+          screen.getByLabelText('Собранное предложение').textContent,
+          ...pressed.map(({ textContent }) => textContent).sort(),
+        ]
+      },
+    },
+    {
+      exercise: {
+        type: 'match',
+        prompt: 'Сопоставьте',
+        pairs: [
+          ['sun', 'солнце'],
+          ['moon', 'луна'],
+          ['star', 'звезда'],
+        ],
+      },
+      answer: async (user: Keyboard) => {
+        for (const [index, select] of [...document.querySelectorAll('select')].entries())
+          await user.selectOptions(select, String((index + 1) % 3))
+      },
+      shown: () => [...document.querySelectorAll('select')].map(({ value }) => value),
+    },
+    {
+      exercise: {
+        type: 'reading',
+        passage:
+          'Tess visited her uncle after school. He was waiting for her in the garden with soup.',
+        questions: [
+          { prompt: 'Who?', options: ['Tess', 'Greg'], answer: 0 },
+          { prompt: 'When?', options: ['Before', 'After'], answer: 1 },
+        ],
+      },
+      answer: async (user: Keyboard) => {
+        await user.click(screen.getByRole('radio', { name: 'Greg' }))
+        await user.click(screen.getByRole('radio', { name: 'After' }))
+      },
+      shown: () =>
+        screen
+          .getAllByRole('radio', { checked: true })
+          .map((radio) => (radio as HTMLInputElement).value),
+    },
+  ])('оставляет проверенный ответ: $exercise.type', async ({ exercise, answer, shown }) => {
+    const onChecked = vi.fn<(result: ExerciseResult) => void>()
+    render(<StepLesson exercise={exercise} onChecked={onChecked} />)
+    const user = userEvent.setup()
+    await answer(user)
+    await user.click(screen.getByRole('button', { name: 'Проверить' }))
+    const before = shown()
+    const feedback = document.querySelector('[data-result="incorrect"] [role="status"]')
+    expect(feedback?.textContent).toContain('правильно:')
+
+    await user.click(screen.getByRole('button', { name: 'Шаг вперёд' }))
+    expect(screen.getByText('Прочитайте правило.')).toBeTruthy()
+    await user.click(screen.getByRole('button', { name: 'Шаг назад' }))
+    expect(screen.queryByRole('button', { name: 'Проверить' })).toBeNull()
+    expect(shown()).toEqual(before)
+    const kept = document.querySelector('[data-result="incorrect"] [role="status"]')
+    expect(kept?.textContent).toBe(feedback?.textContent)
+    // Результат уже объявлен: при возврате фокус — на шаге, а не на отзыве
+    expect(document.activeElement).not.toBe(kept)
+    expect(onChecked).toHaveBeenCalledOnce()
+  })
+
+  it('не предлагает снова пропущенное произношение', async () => {
+    const onChecked = vi.fn<(result: ExerciseResult) => void>()
+    render(
+      <StepLesson exercise={{ type: 'speak', phrase: 'See you later.' }} onChecked={onChecked} />,
+    )
+    const user = userEvent.setup()
+    await user.click(screen.getByRole('button', { name: 'Пропустить проверку' }))
+    await user.click(screen.getByRole('button', { name: 'Шаг вперёд' }))
+    await user.click(screen.getByRole('button', { name: 'Шаг назад' }))
+    expect(screen.getByText('Проверка пропущена.')).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Произнести' })).toBeNull()
+    expect(onChecked).toHaveBeenCalledOnce()
+  })
 })

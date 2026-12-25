@@ -19,6 +19,8 @@ export type ExerciseFieldsProps<T extends LearnExercise['type']> = {
   language: string
   checked: boolean
   submit: (answer: ExerciseAnswer) => void
+  /** Проверенный раньше ответ: поля показывают его, а не пустую форму */
+  saved?: ExerciseAnswer | undefined
 }
 
 function AnswerForm({
@@ -139,9 +141,10 @@ export function ChoiceFields({
   language,
   checked,
   submit,
+  saved,
   result,
 }: ExerciseFieldsProps<'choice' | 'listen'> & { result?: 'correct' | 'incorrect' | 'skipped' }) {
-  const [answer, setAnswer] = useState(-1)
+  const [answer, setAnswer] = useState(typeof saved === 'number' ? saved : -1)
   return (
     <>
       {exercise.type === 'listen' && (
@@ -166,10 +169,11 @@ export function TextFields({
   language,
   checked,
   submit,
+  saved,
 }: ExerciseFieldsProps<'gap' | 'dictation'>) {
   const id = useId()
   const ui = useContext(LearnPlayerUi)
-  const [answer, setAnswer] = useState('')
+  const [answer, setAnswer] = useState(typeof saved === 'string' ? saved : '')
   const input = {
     lang: language,
     autoComplete: 'off',
@@ -219,13 +223,41 @@ export function TextFields({
   )
 }
 
-export function OrderFields({ exercise, language, checked, submit }: ExerciseFieldsProps<'order'>) {
+/** Номера слов собранной фразы. В ней слова через пробел, а лишнее слово само бывает с пробелом */
+function sentenceTokens(sentence: string, words: string[]) {
+  const used: number[] = []
+  let rest = `${sentence} `
+  while (rest.trim()) {
+    let next = -1
+    for (const [index, word] of words.entries())
+      if (
+        !used.includes(index) &&
+        rest.startsWith(`${word} `) &&
+        word.length > (words[next]?.length ?? 0)
+      )
+        next = index
+    if (next < 0) break
+    used.push(next)
+    rest = rest.slice((words[next]?.length ?? 0) + 1)
+  }
+  return used
+}
+
+export function OrderFields({
+  exercise,
+  language,
+  checked,
+  submit,
+  saved,
+}: ExerciseFieldsProps<'order'>) {
   const words = [...exercise.answer.split(/\s+/), ...(exercise.distractors ?? [])]
   const tokens = shuffled(
     words.map((word, index) => ({ word, index })),
     exercise.id,
   )
-  const [answer, setAnswer] = useState<number[]>([])
+  const [answer, setAnswer] = useState(() =>
+    typeof saved === 'string' ? sentenceTokens(saved, words) : [],
+  )
   const sentence = answer.map((index) => words[index]).join(' ')
 
   function toggle(index: number) {
@@ -269,9 +301,17 @@ export function OrderFields({ exercise, language, checked, submit }: ExerciseFie
   )
 }
 
-export function MatchFields({ exercise, language, checked, submit }: ExerciseFieldsProps<'match'>) {
+export function MatchFields({
+  exercise,
+  language,
+  checked,
+  submit,
+  saved,
+}: ExerciseFieldsProps<'match'>) {
   const ui = useContext(LearnPlayerUi)
-  const [answer, setAnswer] = useState(() => exercise.pairs.map(() => -1))
+  const [answer, setAnswer] = useState(() =>
+    exercise.pairs.map((_, row) => (Array.isArray(saved) ? (saved[row] ?? -1) : -1)),
+  )
   const right = shuffled(
     exercise.pairs.map(([, text], index) => ({ text, index })),
     exercise.id,
@@ -325,9 +365,12 @@ export function ReadingFields({
   language,
   checked,
   submit,
+  saved,
 }: ExerciseFieldsProps<'reading'>) {
   const ui = useContext(LearnPlayerUi)
-  const [answer, setAnswer] = useState(() => exercise.questions.map(() => -1))
+  const [answer, setAnswer] = useState(() =>
+    exercise.questions.map((_, row) => (Array.isArray(saved) ? (saved[row] ?? -1) : -1)),
+  )
   return (
     <AnswerForm
       answer={answer}

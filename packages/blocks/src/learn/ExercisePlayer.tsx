@@ -33,6 +33,8 @@ export type ExercisePlayerProps = {
   exercise: LearnExercise
   language?: string
   onChecked?: (result: ExerciseResult) => void
+  /** Уже проверенный ответ: упражнение открывается вместе с ним и второй раз не проверяется */
+  saved?: ExerciseResult | undefined
   id?: string
   number?: number
   current?: boolean
@@ -48,6 +50,7 @@ function ExerciseInstance({
   exercise,
   language = 'en-US',
   onChecked,
+  saved,
   id,
   number,
   onContinue,
@@ -58,13 +61,16 @@ function ExerciseInstance({
   const notebook = Boolean(useContext(LearnPlayerUi))
   const answerId = `${titleId}-answer`
   const feedback = useRef<HTMLDivElement>(null)
-  const reported = useRef(false)
-  const [result, setResult] = useState<ExerciseResult>()
+  const reported = useRef(saved !== undefined)
+  const announced = useRef(saved)
+  const [result, setResult] = useState(saved)
   const [showAnswer, setShowAnswer] = useState(false)
   const checked = result !== undefined
 
   useEffect(() => {
-    if (result) feedback.current?.focus()
+    // Сохранённый результат ученик уже видел: фокус ставит тот, кто открыл шаг
+    if (result && result !== announced.current) feedback.current?.focus()
+    announced.current = result
   }, [result])
 
   function report(submission: ExerciseResult) {
@@ -82,7 +88,12 @@ function ExerciseInstance({
     })
   }
 
-  const fields = { language, checked, submit }
+  const fields = {
+    language,
+    checked,
+    submit,
+    saved: saved && 'answer' in saved ? saved.answer : undefined,
+  }
   const Heading = number === undefined ? 'h2' : 'h3'
   return (
     <ExerciseCard
