@@ -76,8 +76,9 @@ function importsOf(from: string, text = readFileSync(join(src, from), 'utf8')): 
   return found
 }
 
+// Импорт index.ts приходит без хвоста: путь может кончаться на имени модуля
 const isLearn = (path: string) =>
-  path.startsWith('modules/learn/') || path.startsWith('db/schema/learn-')
+  /^modules\/learn(\/|$)/.test(path) || path.startsWith('db/schema/learn-')
 
 /** Таблицы Learn: всё, что объявляют файлы db/schema/learn-* */
 const learnTables = new Set(
@@ -104,7 +105,7 @@ function learnLinks(imports: Import[]) {
   return [...new Set(links)].sort()
 }
 
-const moduleOf = (path: string) => /^modules\/([^/]+)\//.exec(path)?.[1]
+const moduleOf = (path: string) => /^modules\/([^/]+)(?:\/|$)/.exec(path)?.[1]
 
 /** Связи между модулями, лежащие на круге: из второго модуля можно вернуться в первый */
 function cyclicLinks(imports: Import[]) {
@@ -170,5 +171,18 @@ describe('сама проверка', () => {
       ...importsOf('modules/c/x.ts', `import { a } from '../a/x'`),
     ])
     expect(links).toEqual(['a → b', 'b → c', 'c → a'])
+  })
+
+  it('видит модуль, подключённый целиком через его index.ts', () => {
+    const learn = importsOf(
+      core,
+      `import { a } from '../learn'; import { b } from '../learn/index'`,
+    )
+    expect(learnLinks(learn)).toEqual([`${core} → modules/learn`])
+    const links = cyclicLinks([
+      ...importsOf('modules/a/index.ts', `export { b } from '../b'`),
+      ...importsOf('modules/b/index.ts', `import { a } from '../a/index'`),
+    ])
+    expect(links).toEqual(['a → b', 'b → a'])
   })
 })
