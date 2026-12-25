@@ -54,6 +54,22 @@ export const retryDelayMs = (attempt: number) =>
  */
 const MAX_UNCONFIRMED_SENDS = 2
 
+/**
+ * Пауза перед этим единственным повтором: сервер, который завис на приёме, за минуту обычно не
+ * оживает. Меньше 15 минут, после которых состояние установки считает почту сломанной
+ */
+const UNCONFIRMED_RETRY_MS = 12 * MINUTE
+
+/**
+ * Пауза после неподтверждённого приёма. Код входа за долгую паузу истёк бы раньше, чем дошёл:
+ * письмо, у которого после неё осталось бы меньше её самой, повторяется с обычной паузой
+ */
+const unconfirmedDelayMs = (mail: Pick<ClaimedMail, 'attempts' | 'expiresAt'>, now: Date) => {
+  const usual = retryDelayMs(mail.attempts)
+  const lifetime = mail.expiresAt === null ? Infinity : mail.expiresAt.getTime() - now.getTime()
+  return lifetime < 2 * UNCONFIRMED_RETRY_MS ? usual : Math.max(usual, UNCONFIRMED_RETRY_MS)
+}
+
 export type NewMail<T extends MailTemplateId> = {
   template: T
   data: MailTemplateData<T>
@@ -339,7 +355,7 @@ export function outboxRepo(db: Db) {
      * Попытка не удалась. Постоянный отказ или последняя попытка — письмо окончательно
      * не отправлено (данные с одноразовой ссылкой стираются), иначе ждёт следующей попытки
      * с растущей паузой. unconfirmed — сервер мог принять письмо: таких попыток не больше
-     * MAX_UNCONFIRMED_SENDS
+     * MAX_UNCONFIRMED_SENDS, и пауза между ними длиннее (unconfirmedDelayMs)
      */
     async markFailedAttempt(
       mail: ClaimedMail,
@@ -362,12 +378,13 @@ export function outboxRepo(db: Db) {
         permanent ||
         mail.attempts >= maxAttempts ||
         (unconfirmed && unconfirmedSends >= MAX_UNCONFIRMED_SENDS)
+      const delay = unconfirmed ? unconfirmedDelayMs(mail, now) : retryDelayMs(mail.attempts)
       await db
         .update(mailOutbox)
         .set({
           status: giveUp ? 'failed' : 'pending',
           unconfirmedSends,
-          nextAttemptAt: new Date(now.getTime() + retryDelayMs(mail.attempts)),
+          nextAttemptAt: new Date(now.getTime() + delay),
           lastError: error.slice(0, 1000),
           claimId: null,
           lockedUntil: null,
