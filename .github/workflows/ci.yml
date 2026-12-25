@@ -3,7 +3,8 @@
 # установщика), идут регулярно, а локально хватает pnpm check:quick и e2e затронутой области.
 # На pull request сначала смотрим, что поменялось (job changes): без кода (.gitignore, prompts/,
 # *.md вне документации) — ничего не запускаем; только документация — одна её сборка с проверкой
-# ссылок; иначе — всё. Push в master проверяется всегда целиком: перед релизом нужен зелёный ci на
+# ссылок (кроме install/server.md: по ней проверяет себя тест deploy, поэтому идёт pnpm check);
+# иначе — всё. Push в master проверяется всегда целиком: перед релизом нужен зелёный ci на
 # последнем коммите master
 name: ci
 
@@ -21,6 +22,7 @@ jobs:
     outputs:
       code: ${{ steps.diff.outputs.code }}
       docs: ${{ steps.diff.outputs.docs }}
+      server_page: ${{ steps.diff.outputs.server_page }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -44,10 +46,14 @@ jobs:
           if printf '%s\n' "$files" | grep -qE '^apps/docs/'; then docs=true; else docs=false; fi
           echo "code=$code" >> "$GITHUB_OUTPUT"
           echo "docs=$docs" >> "$GITHUB_OUTPUT"
+          # Команду копирования с этой страницы сверяет deploy/tests/install.test.ts
+          if printf '%s\n' "$files" | grep -qx 'apps/docs/src/content/docs/install/server.md'; then
+            echo server_page=true >> "$GITHUB_OUTPUT"
+          fi
 
   check:
     needs: changes
-    if: needs.changes.outputs.code == 'true'
+    if: needs.changes.outputs.code == 'true' || needs.changes.outputs.server_page == 'true'
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -63,7 +69,9 @@ jobs:
   # Только документация: та же сборка с проверкой ссылок, что в pnpm check, без тестов
   docs:
     needs: changes
-    if: needs.changes.outputs.code != 'true' && needs.changes.outputs.docs == 'true'
+    if: >-
+      needs.changes.outputs.code != 'true' && needs.changes.outputs.docs == 'true' &&
+      needs.changes.outputs.server_page != 'true'
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

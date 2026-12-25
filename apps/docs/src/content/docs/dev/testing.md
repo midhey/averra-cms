@@ -22,7 +22,9 @@ sidebar:
 (`.github/workflows/ci.yml`, Linux) на каждый push в master и pull request, а `pnpm check` — ещё и
 перед выпуском образов. На pull request сначала смотрится, что поменялось: правка без кода
 (`.gitignore`, `prompts/`, `*.md` вне документации) не запускает ничего, правка только в
-`apps/docs` — одну сборку документации с проверкой ссылок, остальное — всё. Push в master
+`apps/docs` — одну сборку документации с проверкой ссылок, остальное — всё. Исключение —
+`install/server.md`: по ней проверяет себя тест `deploy/tests/install.test.ts`, поэтому идёт
+`pnpm check`. Push в master
 проверяется всегда целиком. На pull request release-please CI не запускается: его открывает
 `GITHUB_TOKEN`, а такие события не запускают workflow. Поэтому перед релизом — зелёный `ci` на
 последнем коммите master. Полный `pnpm check` и `pnpm e2e` локально можно запустить, когда нужно, но
