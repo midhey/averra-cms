@@ -195,7 +195,11 @@ describe('planFor', () => {
   })
 
   it('миграции — тесты src/db и typecheck зависимых', () => {
-    for (const file of ['apps/api/drizzle/0045_new.sql', 'apps/api/src/db/schema.ts']) {
+    for (const file of [
+      'apps/api/drizzle/0045_new.sql',
+      'apps/api/src/db/schema.ts',
+      'apps/api/src/db/schema/leads.ts',
+    ]) {
       const result = plan([file])
       assert.deepEqual(tests(result), { '@averra/api': ['src/db/'] }, file)
       assert.ok(result.typecheck.includes('@averra/e2e'), file)

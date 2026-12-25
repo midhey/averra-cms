@@ -82,8 +82,10 @@ sidebar:
   `openDb()` из `src/cli/common.ts`. С PostgreSQL замка нет.
 - **Внутри `db.transaction` все запросы — через `tx`.** PGlite не выполняет запрос мимо открытой
   транзакции — он ждёт её конца, и выходит взаимная блокировка.
-- Схема меняется только миграциями: правим `apps/api/src/db/schema.ts`, `pnpm db:generate`,
-  коммитим SQL из `apps/api/drizzle` вместе с кодом. Таблицы Better Auth (`users`, `sessions`,
+- Схема меняется только миграциями: правим файл области в `apps/api/src/db/schema/`,
+  `pnpm db:generate`, коммитим SQL из `apps/api/drizzle` вместе с кодом. Код берёт таблицы из
+  общего входа `db/schema.ts`; новый файл области добавляют в него. Таблицы Learn — только в файлах
+  `learn-*`. Таблицы Better Auth (`users`, `sessions`,
   `accounts`, `verifications`) — тоже в нашей схеме и наших миграциях.
 - В коде поля в camelCase, в базе колонки в snake_case. `site_id` — в каждой таблице с контентом.
 - Опубликованную версию страницы меняет только `sitesRepo.publish`, и в той же транзакции пишет

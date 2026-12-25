@@ -154,7 +154,7 @@ export function planFor(changed, workspace, options = {}) {
       continue
     }
     typecheckWithDependents.add(pkg.name)
-    if (pkg.name === '@averra/api' && (rel.startsWith('drizzle/') || rel === 'src/db/schema.ts')) {
+    if (pkg.name === '@averra/api' && /^(drizzle\/|src\/db\/schema(\.ts$|\/))/.test(rel)) {
       addTests(pkg.name, ['src/db/'])
     } else {
       addTests(pkg.name, nearTests(pkg.name, rel))
