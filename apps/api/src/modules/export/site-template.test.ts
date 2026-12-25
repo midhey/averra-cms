@@ -1,4 +1,5 @@
 import {
+  CustomBlockDraft,
   defaultFooter,
   defaultTheme,
   demoPage,
@@ -235,6 +236,172 @@ describe('шаблоны сайта', () => {
     await expect(archive(siteId)).rejects.toThrow('В коде сайта остались контакты')
   })
 
+  /** Сайт с такой организацией, шапкой и главной: что из них попадёт в шаблон и встанет ли он */
+  async function exported(
+    organization: Parameters<typeof Organization.parse>[0],
+    header: Parameters<typeof Header.parse>[0],
+    content: Parameters<typeof PageContent.parse>[0],
+  ) {
+    const source = await api.createSite()
+    await api.db
+      .update(sites)
+      .set({
+        headerPublished: Header.parse(header),
+        settings: { ...newSiteSettings(), organization: Organization.parse(organization) },
+      })
+      .where(eq(sites.id, source))
+    await api.db
+      .update(pages)
+      .set({ draft: PageContent.parse(content) })
+      .where(eq(pages.siteId, source))
+    const bytes = await archive(source)
+    await restore(await api.createSite(), bytes)
+    const { template } = readTemplateArchive(bytes)
+    const main = template.pages[0]?.content
+    if (!main) throw new Error('В шаблоне нет главной')
+    return { template, main, text: JSON.stringify(template) }
+  }
+
+  it('реквизит в коротком поле: заглушка не помещается — поле очищено, на месте слова — «…»', async () => {
+    const description = `Ремонт в городе Новочебоксарск. ${'я'.repeat(268)}`
+    const { template, main, text } = await exported(
+      { name: 'ВМК', address: { city: 'Новочебоксарск' } },
+      { logoMark: 'ВМК', logoText: 'ВМК', menu: [{ label: 'О компании ВМК', page: 'index' }] },
+      {
+        blocks: [{ id: 'hero', type: 'hero', props: { variant: 'left', title: 'Студия ВМК' } }],
+        seo: { description },
+      },
+    )
+    expect(description.length).toBeLessThanOrEqual(300)
+    expect(template.site.header?.logoMark).toBe('')
+    expect(main.seo?.description).toBe(description.replace('Новочебоксарск', '…'))
+    // Где заглушка помещается, она остаётся: видно, что заполнить
+    expect(template.site.header?.logoText).toBe('[Заполните своё]')
+    expect(template.site.header?.menu[0]?.label).toBe('О компании [Заполните своё]')
+    expect(main.blocks[0]?.props).toMatchObject({ title: 'Студия [Заполните своё]' })
+    expect(text).not.toContain('ВМК')
+    expect(text).not.toContain('Новочебоксарск')
+  })
+
+  it('прочерк и части чужих слов — не реквизиты: тексты остаются как были', async () => {
+    const title = 'Комкать — нельзя: по-новому и без МКАД'
+    const { main } = await exported(
+      { name: 'МК', address: { region: '-', city: '—', street: '1' } },
+      {},
+      {
+        blocks: [
+          {
+            id: 'hero',
+            type: 'hero',
+            props: { variant: 'left', title, subtitle: 'МК с 1 дня — рядом' },
+          },
+        ],
+      },
+    )
+    expect(main.blocks[0]?.props).toMatchObject({
+      title,
+      subtitle: '[Заполните своё] с 1 дня — рядом',
+    })
+  })
+
+  it('ссылки на страницы и блоки сайта не меняются: они совпадают с адресами в шаблоне', async () => {
+    const { template, main } = await exported(
+      { name: 'holst' },
+      { menu: [{ label: 'Курсы holst', page: 'index', block: 'holst-hero' }] },
+      {
+        blocks: [
+          {
+            id: 'holst-hero',
+            type: 'hero',
+            props: {
+              variant: 'left',
+              title: '#holst',
+              button: { label: 'К курсам', href: '/holst-kursy#holst' },
+            },
+          },
+          { id: 'courses', type: 'course-programme', props: { courseSlug: 'holst-english' } },
+        ],
+      },
+    )
+    expect(template.site.header?.menu[0]).toMatchObject({
+      label: 'Курсы [Заполните своё]',
+      page: 'index',
+      block: 'holst-hero',
+    })
+    expect(main.blocks[0]?.props).toMatchObject({
+      title: '#[Заполните своё]',
+      button: { href: '/holst-kursy#holst' },
+    })
+    expect(main.blocks[1]?.props).toEqual({ courseSlug: 'holst-english' })
+  })
+
+  it('обязательное поле своего блока короче заглушки: не пустеет, шаблон встаёт на новый сайт', async () => {
+    const source = await api.createSite()
+    const definition = CustomBlockDraft.parse({
+      ...starterCustomBlock('badge', 'Значок'),
+      fields: [{ type: 'text', name: 'mark', label: 'Знак', required: true, maxLength: 5 }],
+      template: '<p>{{ mark }}</p>',
+      example: { mark: 'АБВ' },
+    })
+    await api.db.insert(customBlocks).values({
+      siteId: source,
+      key: definition.key,
+      draft: definition,
+      published: definition,
+      publishedAt: new Date(),
+    })
+    await api.db
+      .update(sites)
+      .set({
+        settings: {
+          ...newSiteSettings(),
+          organization: Organization.parse({ name: 'ВМК', inn: '1234567890' }),
+        },
+      })
+      .where(eq(sites.id, source))
+    await api.db
+      .update(pages)
+      .set({
+        draft: PageContent.parse({
+          blocks: [{ id: 'badge', type: 'custom:badge', props: { mark: 'ВМК' } }],
+        }),
+      })
+      .where(eq(pages.siteId, source))
+    const bytes = await archive(source)
+    const { template } = readTemplateArchive(bytes)
+    expect(template.pages[0]?.content.blocks[0]?.props).toEqual({ mark: '…' })
+    expect(await restore(await api.createSite(), bytes)).toEqual({ pages: 1, media: 0 })
+  })
+
+  it('реквизит в поле со своим форматом: отказ называет место, а не «внутренняя ошибка»', async () => {
+    const source = await api.createSite()
+    const definition = CustomBlockDraft.parse({
+      ...starterCustomBlock('badge', 'Значок'),
+      fields: [{ type: 'text', name: 'romashka', label: 'Знак' }],
+      template: '<p>текст</p>',
+      example: {},
+    })
+    await api.db
+      .insert(customBlocks)
+      .values({ siteId: source, key: definition.key, draft: definition })
+    await api.db
+      .update(sites)
+      .set({
+        settings: {
+          ...newSiteSettings(),
+          organization: Organization.parse({ name: 'romashka' }),
+        },
+      })
+      .where(eq(sites.id, source))
+    const res = await api.app.request(`/api/sites/${source}/export/template`, {
+      headers: (await api.loginAs('owner')).headers,
+    })
+    expect(res.status).toBe(409)
+    const { error } = (await res.json()) as { error: { message: string } }
+    expect(error.message).toContain('свой блок «Значок»')
+    expect(error.message).toContain('fields.0.name')
+  })
+
   it('пустой сайт восстанавливает страницы, тему, шапку, свои блоки, письма и только используемую медиатеку', async () => {
     const source = await api.createSite('Исходный')
     const image = await upload(source)
@@ -338,9 +505,10 @@ describe('шаблоны сайта', () => {
     ).toHaveLength(1)
     // Повторная выгрузка сохраняет весь переносимый смысл, меняются лишь id медиатеки.
     const again = readTemplateArchive(await archive(target)).template
-    expect(again.pages.map((page) => [page.slug, page.title, page.published])).toEqual(
-      template.pages.map((page) => [page.slug, page.title, page.published]),
-    )
+    // Порядок страниц в архиве база не обещает
+    const summary = ({ pages }: typeof template) =>
+      pages.map((page) => [page.slug, page.title, page.published]).sort()
+    expect(summary(again)).toEqual(summary(template))
   })
 
   it('круговой экспорт демо-сайта → импорт → экспорт', async () => {
