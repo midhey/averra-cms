@@ -1,0 +1,2 @@
+CREATE INDEX "learn_attempts_student_last_idx" ON "learn_attempts" USING btree ("student_id","answered_at" DESC NULLS FIRST,"id");--> statement-breakpoint
+CREATE INDEX "learn_attempts_first_idx" ON "learn_attempts" USING btree ("student_id","lesson_id","exercise","answered_at");

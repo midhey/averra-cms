@@ -865,6 +865,20 @@ export const learnAttempts = pgTable(
     primaryKey({ columns: [table.studentId, table.id] }),
     index('learn_attempts_lesson_id_idx').on(table.lessonId),
     index('learn_attempts_answered_at_idx').on(table.answeredAt),
+    // «Где сейчас ученик» в списке учеников: последний ответ без чтения журнала. NULLS FIRST — как у
+    // «order by … desc»: с другим порядком пустых Postgres индекс для сортировки не возьмёт
+    index('learn_attempts_student_last_idx').on(
+      table.studentId,
+      table.answeredAt.desc().nullsFirst(),
+      table.id,
+    ),
+    // «Трудные упражнения» в «Обзоре»: был ли у ученика ответ на это упражнение раньше
+    index('learn_attempts_first_idx').on(
+      table.studentId,
+      table.lessonId,
+      table.exercise,
+      table.answeredAt,
+    ),
   ],
 )
 
