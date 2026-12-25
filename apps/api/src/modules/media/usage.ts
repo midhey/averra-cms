@@ -2,6 +2,7 @@ import {
   collectMediaRefs,
   footerMediaIds,
   headerMediaIds,
+  LearnCabinetLogo,
   MAIN_PAGE_SLUG,
   type SiteSettings,
   themeMediaRoles,
@@ -13,6 +14,7 @@ import { pages, sites } from '../../db/schema'
 import { customBlocksRepo } from '../custom-blocks/repo'
 import { footerRepo } from '../footer/repo'
 import { headerRepo } from '../header/repo'
+import { courseCoverIds } from '../learn/course-cover'
 import { settingsRepo } from '../settings/repo'
 import { themeRepo } from '../theme/repo'
 
@@ -23,6 +25,8 @@ export type MediaUse =
   | { kind: 'theme'; roles: string[] }
   | { kind: 'seo'; roles: string[] }
   | { kind: 'achievement' }
+  | { kind: 'cabinet-logo' }
+  | { kind: 'course-cover' }
   | { kind: 'block'; key: string; title: string }
 
 /** Где в настройках SEO стоит картинка — словами для сообщения */
@@ -32,6 +36,12 @@ export function settingsMediaRoles(settings: SiteSettings, mediaId: string) {
     settings.ogImage === mediaId && 'картинка для соцсетей',
     settings.organization.logo === mediaId && 'логотип организации',
   ].filter((role): role is string => role !== false)
+}
+
+/** Картинки логотипа кабинета: для светлой темы и, если задана, для тёмной */
+export function cabinetLogoIds(logo: unknown) {
+  const parsed = LearnCabinetLogo.safeParse(logo).data
+  return [parsed?.light, parsed?.dark].filter((id) => id !== undefined)
 }
 
 /** Все mediaId в JSON блоков страницы — где угодно в полях, в нижнем регистре */
@@ -140,6 +150,13 @@ export async function mediaUsage(
   )
   for (const id of ids) {
     if (achievementImages.has(id)) add(id, { kind: 'achievement' })
+  }
+
+  const logo = new Set(cabinetLogoIds(found?.settings.logo))
+  const covers = await courseCoverIds(db, siteId)
+  for (const id of ids) {
+    if (logo.has(id)) add(id, { kind: 'cabinet-logo' })
+    if (covers.has(id)) add(id, { kind: 'course-cover' })
   }
 
   const blocks = await customBlocksRepo(db).definitionTexts(siteId)

@@ -1,5 +1,7 @@
 import { LearnCabinetCatalog, LearnCourseContent, learnCourseCoverPath } from '@averra/schema'
+import { eq, sql } from 'drizzle-orm'
 import { expect, it } from 'vitest'
+import { sites } from '../../db/schema'
 import { createTestApiForTest } from '../../testing'
 import { importLearnCourses } from './import'
 
@@ -47,6 +49,11 @@ it('проверяет права и медиатеку, выдаёт тольк
   const publish = () => app.request(`${route}/publish`, { method: 'POST', headers })
   const remove = () =>
     app.request(`/api/sites/${demoSiteId}/media/${mediaId}`, { method: 'DELETE', headers })
+  const usage = async () => {
+    const response = await app.request(`/api/sites/${demoSiteId}/media`, { headers })
+    const { items } = (await response.json()) as { items: { id: string; usage: unknown[] }[] }
+    return items.find(({ id }) => id === mediaId)?.usage
+  }
   const catalog = async () =>
     LearnCabinetCatalog.parse(await (await app.request('/api/learn/app/courses')).json())
   const image = () => app.request(learnCourseCoverPath(mediaId))
@@ -62,6 +69,8 @@ it('проверяет права и медиатеку, выдаёт тольк
   expect((await write('PUT', foreignId)).status).toBe(409)
   expect(await catalog()).toEqual([])
   expect((await image()).status).toBe(404)
+  // Медиатека называет место заранее, а не только отказом удалить
+  expect(await usage()).toEqual([{ kind: 'course-cover' }])
   expect((await remove()).status).toBe(409)
 
   expect((await publish()).status).toBe(200)
@@ -93,5 +102,18 @@ it('проверяет права и медиатеку, выдаёт тольк
   expect((await remove()).status).toBe(409)
   expect((await publish()).status).toBe(200)
   expect((await image()).status).toBe(404)
+  expect(await usage()).toEqual([])
+
+  const logo = JSON.stringify({ logo: { light: mediaId } })
+  await db
+    .update(sites)
+    .set({ settings: sql`${sites.settings} || ${logo}::jsonb` })
+    .where(eq(sites.id, demoSiteId))
+  expect(await usage()).toEqual([{ kind: 'cabinet-logo' }])
+  expect((await remove()).status).toBe(409)
+  await db
+    .update(sites)
+    .set({ settings: sql`${sites.settings} - 'logo'` })
+    .where(eq(sites.id, demoSiteId))
   expect((await remove()).status).toBe(204)
 })

@@ -1,11 +1,12 @@
-import { collectMediaRefs, LearnCabinetLogo, type MediaMimeType } from '@averra/schema'
+import { collectMediaRefs, type MediaMimeType } from '@averra/schema'
 import { and, desc, eq, inArray, or, sql } from 'drizzle-orm'
 import type { Actor } from '../../auth/access'
 import type { Db } from '../../db/client'
 import { apiTokens, media, pages, type StoredVariant, sites, users } from '../../db/schema'
 import type { conflict } from '../../errors'
 import type { Tx } from '../../mail/outbox'
-import { courseUsesCover } from '../learn/course-cover'
+import { courseCoverIds } from '../learn/course-cover'
+import { cabinetLogoIds } from './usage'
 
 /** Адрес файла варианта. Относительный: админка ходит через свой прокси, рендерер добавит хост */
 const mediaFileUrl = (mediaId: string, file: string) => `/api/media/${mediaId}/${file}`
@@ -226,9 +227,8 @@ export function mediaRepo(db: Db | Tx) {
         if (refused) return refused
         if (collectMediaRefs(site?.settings.achievements).some((ref) => ref.mediaId === mediaId))
           return 'achievement'
-        const logo = LearnCabinetLogo.safeParse(site?.settings.logo).data
-        if (logo?.light === mediaId || logo?.dark === mediaId) return 'cabinet-logo'
-        if (await courseUsesCover(tx, siteId, mediaId, 'draft-or-published')) return 'course-cover'
+        if (cabinetLogoIds(site?.settings.logo).includes(mediaId)) return 'cabinet-logo'
+        if ((await courseCoverIds(tx, siteId)).has(mediaId)) return 'course-cover'
         const deleted = await tx
           .delete(media)
           .where(and(eq(media.siteId, siteId), eq(media.id, mediaId)))

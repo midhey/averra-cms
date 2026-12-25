@@ -264,6 +264,8 @@ const mediaUsageExample: readonly MediaUse[] = [
   { kind: 'page', slug: 'ceny', title: 'Цены', state: 'both' },
   { kind: 'header' },
   { kind: 'seo', roles: ['картинка для соцсетей'] },
+  { kind: 'cabinet-logo' },
+  { kind: 'course-cover' },
   { kind: 'block', key: '', title: 'неопубликованный блок' },
 ]
 

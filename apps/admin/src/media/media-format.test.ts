@@ -152,6 +152,14 @@ describe('где стоит картинка', () => {
     )
   })
 
+  it('логотип кабинета и обложка курса названы и не дают удалить', () => {
+    expect(mediaUseText({ kind: 'cabinet-logo' })).toBe('Логотип кабинета')
+    expect(mediaUseText({ kind: 'course-cover' })).toBe('Обложка курса')
+    expect(deleteBlockedText([{ kind: 'cabinet-logo' }, { kind: 'course-cover' }])).toBe(
+      'Удалить нельзя: сначала уберите картинку из настроек кабинета и из обложки курса (и опубликуйте курс)',
+    )
+  })
+
   it('удалять можно только то, что нигде не стоит', () => {
     expect(deleteBlockedText([])).toBeUndefined()
     expect(deleteBlockedText([{ kind: 'header' }])).toBe(

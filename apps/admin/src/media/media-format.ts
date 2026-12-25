@@ -125,6 +125,10 @@ export function mediaUseText(use: MediaUse) {
       return `SEO: ${use.roles.join(', ')}`
     case 'achievement':
       return 'Достижения в кабинете'
+    case 'cabinet-logo':
+      return 'Логотип кабинета'
+    case 'course-cover':
+      return 'Обложка курса'
     case 'block':
       return use.key === '' ? 'Свой неопубликованный блок' : `Свой блок «${use.title}»`
   }
@@ -148,6 +152,10 @@ export function deleteBlockedText(usage: readonly MediaUse[]) {
   if (usage.some((use) => use.kind === 'theme')) places.push('из «Темы»')
   if (usage.some((use) => use.kind === 'seo')) places.push('из настроек SEO')
   if (usage.some((use) => use.kind === 'achievement')) places.push('из достижений кабинета')
+  if (usage.some((use) => use.kind === 'cabinet-logo')) places.push('из настроек кабинета')
+  if (usage.some((use) => use.kind === 'course-cover')) {
+    places.push('из обложки курса (и опубликуйте курс)')
+  }
   if (usage.some((use) => use.kind === 'block')) places.push('из своего блока')
   const list =
     places.length > 1 ? `${places.slice(0, -1).join(', ')} и ${places.at(-1)}` : places[0]

@@ -146,8 +146,7 @@ export function learnAppRoutes(
         const { mediaId } = c.req.valid('param')
         const site = await sites.installationSite()
         const missing = notFound('Обложка курса не найдена')
-        if (!site || !(await courseUsesCover(db, site.id, mediaId, 'published')))
-          return c.json(missing, 404)
+        if (!site || !(await courseUsesCover(db, site.id, mediaId))) return c.json(missing, 404)
         const found = await media.findFiles(mediaId)
         if (!found || found.siteId !== site.id) return c.json(missing, 404)
         const webp = found.variants
