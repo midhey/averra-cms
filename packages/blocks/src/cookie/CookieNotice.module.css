@@ -1,14 +1,13 @@
 /* Cookie-уведомление: только переменные темы сайта — цвета, шрифт и скругление. Тень и фон
-   под окном — от цвета текста темы, без своих цветов */
+   под окном — --color-backdrop темы: от цвета текста тёмная тема получала бы светлую пелену */
 
 /* Фон под открытым окном: и при showModal, и в старых браузерах, где окно открывает атрибут open */
 .root[data-modal-open]::before {
   position: fixed;
   z-index: 1000;
   inset: 0;
-  background: var(--color-text);
+  background: var(--color-backdrop);
   content: "";
-  opacity: 0.45;
 }
 
 /* Окно настроек открыто поверх уведомления: уведомление приглушено, как и страница за фоном.
@@ -17,9 +16,8 @@
 .root[data-settings-open] .notice::after {
   position: absolute;
   inset: 0;
-  background: var(--color-text);
+  background: var(--color-backdrop);
   content: "";
-  opacity: 0.45;
 }
 
 .notice,
