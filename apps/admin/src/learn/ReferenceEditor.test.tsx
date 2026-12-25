@@ -164,6 +164,44 @@ it('после 409 «Загрузить свежую версию» заменя
   expect(screen.getByText('Загружена свежая версия черновика.')).toBeTruthy()
 })
 
+it('правки статьи остаются на экране, если свежую версию загрузить не удалось', async () => {
+  let failing = false
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (_input: string | URL, init?: RequestInit) => {
+      if (init?.method === 'PUT')
+        return Response.json(
+          { error: { code: 'draft_changed', message: 'Черновик статьи изменили', issues: [] } },
+          { status: 409 },
+        )
+      if (failing)
+        return Response.json(
+          { error: { code: 'error', message: 'Сервер недоступен', issues: [] } },
+          { status: 502 },
+        )
+      return Response.json({
+        key: 'to-be',
+        published: null,
+        draft: article('Диафрагма'),
+        version: 'v1',
+      })
+    }),
+  )
+  await renderWithRouter(<ArticleHarness />)
+  const title = (await screen.findByRole('textbox', {
+    name: 'Название статьи',
+  })) as HTMLInputElement
+  fireEvent.change(title, { target: { value: 'Моя правка' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Сохранить черновик' }))
+  const fresh = await screen.findByRole('button', { name: 'Загрузить свежую версию' })
+  failing = true
+  fireEvent.click(fresh)
+  expect(await screen.findByText('Не удалось загрузить: Сервер недоступен')).toBeTruthy()
+  expect(title.value).toBe('Моя правка')
+  // Конфликт не разрешён: кнопка остаётся, загрузку можно повторить
+  expect(screen.getByRole('button', { name: 'Загрузить свежую версию' })).toBeTruthy()
+})
+
 it('во время сохранения поле названия не выключается и не теряет фокус, правки не принимаются', async () => {
   let release: () => void = () => {}
   vi.stubGlobal(

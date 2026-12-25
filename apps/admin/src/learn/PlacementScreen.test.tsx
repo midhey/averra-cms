@@ -230,3 +230,38 @@ it('новый банк сохраняется с версией «пусто»:
   fireEvent.click(screen.getByRole('button', { name: 'Сохранить черновик' }))
   await waitFor(() => expect(sent).toEqual([draftVersion(null)]))
 })
+
+it('правки банка остаются на экране, если свежую версию загрузить не удалось', async () => {
+  let failing = false
+  const fetch = vi.fn(async (input: string | URL, init?: RequestInit) => {
+    const url = new URL(input, window.location.origin)
+    if (url.pathname === base) return Response.json({ access: 'owner' })
+    if (url.pathname === path) return Response.json({ draft: { title: 'Фотография' } })
+    if (init?.method === 'PUT')
+      return Response.json(
+        { error: { code: 'draft_changed', message: 'Черновик теста изменили', issues: [] } },
+        { status: 409 },
+      )
+    if (failing)
+      return Response.json(
+        { error: { code: 'error', message: 'Сервер недоступен', issues: [] } },
+        { status: 502 },
+      )
+    return Response.json({ draft: questions, published: questions, version: 'v1' })
+  })
+  vi.stubGlobal('fetch', fetch)
+  await renderWithRouter(<PlacementScreen slug="photography" />)
+  const prompt = await screen.findByRole<HTMLTextAreaElement>('textbox', { name: 'Текст вопроса' })
+  fireEvent.change(prompt, { target: { value: 'Мой вопрос' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Сохранить черновик' }))
+  await screen.findByRole('button', { name: 'Загрузить свежую версию' })
+  failing = true
+  for (const name of ['Загрузить свежую версию', 'Сохранить мои правки поверх']) {
+    fireEvent.click(screen.getByRole('button', { name }))
+    expect(await screen.findByText('Не удалось загрузить: Сервер недоступен')).toBeTruthy()
+    expect(prompt.value).toBe('Мой вопрос')
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name }).getAttribute('aria-disabled')).toBeNull(),
+    )
+  }
+})

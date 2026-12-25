@@ -1,5 +1,9 @@
-import type { LearnCabinetSettingsUpdate, LearnOverviewQuery } from '@averra/schema'
-import { queryOptions, useMutation, useQueryClient } from '@tanstack/react-query'
+import type {
+  LearnCabinetSettingsUpdate,
+  LearnLessonContent,
+  LearnOverviewQuery,
+} from '@averra/schema'
+import { type QueryClient, queryOptions, useMutation, useQueryClient } from '@tanstack/react-query'
 import type { InferResponseType } from 'hono/client'
 import { api } from '../api'
 import { apiRequestError } from '../errors'
@@ -90,6 +94,23 @@ export const lessonQuery = (siteId: string, slug: string, id: string) =>
       return response.json()
     },
   })
+
+/**
+ * Черновик, который сервер только что записал, — сразу в кеш. Перечитать урок может не удаться, и
+ * тогда экран показывал бы прежний текст с новой ревизией: следующее сохранение молча затёрло бы им
+ * записанное
+ */
+export function keepLessonDraft(
+  queryClient: QueryClient,
+  { siteId, slug, id }: CourseRef & { id: string },
+  draft: LearnLessonContent,
+  draftRevision: number,
+) {
+  queryClient.setQueryData(
+    lessonQuery(siteId, slug, id).queryKey,
+    (lesson) => lesson && { ...lesson, draft, draftRevision },
+  )
+}
 
 export const referenceQuery = (siteId: string, slug: string) =>
   queryOptions({

@@ -44,6 +44,7 @@ import { LessonOutline, lessonBlockTitle } from './LessonOutline'
 import { LessonPreview, type PreviewRequest } from './LessonPreview'
 import {
   courseQuery,
+  keepLessonDraft,
   learnWrite,
   lessonApi,
   lessonQuery,
@@ -228,10 +229,12 @@ export function LessonEditor(props: EditorProps) {
   async function loadFresh() {
     if (loadingFresh) return
     setLoadingFresh(true)
-    setEdits(undefined)
-    setServerIssues([])
-    draft.clear()
     try {
+      // Сначала загрузка, потом сброс правок: не загрузилось — человеку остаётся его текст
+      await freshLesson?.()
+      setEdits(undefined)
+      setServerIssues([])
+      draft.clear()
       await props.refresh()
       setStale(false)
       draft.notify({ tone: 'success', text: 'Загружена свежая версия черновика.' })
@@ -697,7 +700,9 @@ export function LessonEditorScreen({ slug, id }: { slug: string; id: string }) {
           const response = await lessonApi.$put({ param, json: { content, revision } })
           if (response.status !== 200) throw await apiRequestError(response)
           const saved = await response.json()
-          return 'draftRevision' in saved ? saved.draftRevision : revision + 1
+          const next = 'draftRevision' in saved ? saved.draftRevision : revision + 1
+          keepLessonDraft(queryClient, param, content, next)
+          return next
         }}
         publish={(revision) => learnWrite(lessonApi.publish.$post({ param, json: { revision } }))}
         refresh={refresh}

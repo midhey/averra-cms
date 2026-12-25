@@ -1,4 +1,5 @@
 import { LearnCreateReferenceArticle, LearnReferenceContent } from '@averra/schema'
+import { useQueryClient } from '@tanstack/react-query'
 import { type ReactNode, useRef, useState } from 'react'
 import { ConflictActions } from '../editor/ConflictActions'
 import { stableJson } from '../editor/draft-state'
@@ -17,6 +18,7 @@ import {
   learnWrite,
   type ReferenceArticleRow,
   referenceApi,
+  referenceArticleQuery,
   useLearnRefresh,
   useLearnWrite,
 } from './learn-api'
@@ -75,6 +77,7 @@ export function ReferenceEditor({
   const [showErrors, setShowErrors] = useState(false)
   const write = useLearnWrite(siteId)
   const refresh = useLearnRefresh(siteId)
+  const queryClient = useQueryClient()
   const retry = useLostSaveRetry()
   // «Загрузить свежую версию» после 409: идёт загрузка и чем она кончилась
   const [loadingFresh, setLoadingFresh] = useState(false)
@@ -162,16 +165,22 @@ export function ReferenceEditor({
    * пока идёт загрузка; потом плашка конфликта уходит, и фокус — на название статьи
    */
   async function loadFresh() {
-    if (loadingFresh) return
+    if (loadingFresh || !articleKey) return
     setLoadingFresh(true)
+    setFreshNotice(undefined)
     try {
-      await refresh()
+      // refresh об ошибке молчит, а fetchQuery бросает её: не загрузилось — правки остаются
+      await queryClient.fetchQuery({
+        ...referenceArticleQuery(siteId, slug, articleKey),
+        staleTime: 0,
+      })
       setEdits(undefined)
       setEditVersion(undefined)
       setShowErrors(false)
       write.reset()
       setFreshNotice({ error: false, text: 'Загружена свежая версия черновика.' })
       focusAfterRemoval([titleInput.current])
+      await refresh()
     } catch (error) {
       setFreshNotice({ error: true, text: `Не удалось загрузить: ${messageOf(error)}` })
     } finally {

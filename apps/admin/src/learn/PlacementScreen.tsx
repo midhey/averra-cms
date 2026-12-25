@@ -11,7 +11,7 @@ import { useRef, useState } from 'react'
 import { ConflictActions } from '../editor/ConflictActions'
 import { stableJson } from '../editor/draft-state'
 import { isDraftChanged, useLostSaveRetry } from '../editor/use-draft-save'
-import { ApiRequestError } from '../errors'
+import { ApiRequestError, messageOf } from '../errors'
 import { countRu } from '../format/plural'
 import { canManageCourses } from '../permissions'
 import { siteQuery } from '../queries'
@@ -88,6 +88,7 @@ export function PlacementScreen({ slug }: { slug: string }) {
   const saveButton = useRef<HTMLButtonElement>(null)
   // Выход из конфликта версий: какая кнопка идёт сейчас
   const [resolving, setResolving] = useState<'fresh' | 'overwrite'>()
+  const [resolveProblem, setResolveProblem] = useState<string>()
   const conflict = isDraftChanged(write.error)
   const original = bank?.draft ?? []
   const questions = edits ?? original
@@ -207,18 +208,30 @@ export function PlacementScreen({ slug }: { slug: string }) {
     )
   }
 
+  /** Банк с сервера для выхода из конфликта. Не загрузился — ошибка на экране, правки на месте */
+  async function fetchFresh() {
+    setResolveProblem(undefined)
+    try {
+      const query = { ...placementQuery(siteId, slug), staleTime: 0 }
+      return { bank: await queryClient.fetchQuery(query) }
+    } catch (error) {
+      setResolveProblem(`Не удалось загрузить: ${messageOf(error)}`)
+    }
+  }
+
   /** Банк сохранили в другом месте: свежий банк с сервера вместо правок экрана */
   async function loadFresh() {
     if (resolving) return
     setResolving('fresh')
     try {
-      await refresh()
+      if (!(await fetchFresh())) return
       setEdits(undefined)
       setEditVersion(undefined)
       setShowErrors(false)
       write.reset()
       // Плашка конфликта ушла вместе с кнопкой: фокус — на список вопросов
       focusAfterRemoval([listHeading.current])
+      await refresh()
     } finally {
       setResolving(undefined)
     }
@@ -232,8 +245,9 @@ export function PlacementScreen({ slug }: { slug: string }) {
     if (resolving) return
     setResolving('overwrite')
     try {
-      const fresh = await queryClient.fetchQuery({ ...placementQuery(siteId, slug), staleTime: 0 })
-      const version = fresh?.version ?? draftVersion(null)
+      const fresh = await fetchFresh()
+      if (!fresh) return
+      const version = fresh.bank?.version ?? draftVersion(null)
       setEditVersion(version)
       // Плашка конфликта уйдёт, как только начнётся запрос: фокус — на «Сохранить черновик», он
       // показывает загрузку и итог
@@ -306,6 +320,11 @@ export function PlacementScreen({ slug }: { slug: string }) {
               )
             }
           />
+          {conflict && resolveProblem && (
+            <InlineAlert tone="danger" live>
+              {resolveProblem}
+            </InlineAlert>
+          )}
           {write.isSuccess && (
             <InlineAlert tone="success" live>
               Черновик банка сохранён.
