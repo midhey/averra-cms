@@ -280,6 +280,20 @@ it('ждущий запрос очереди отвечает сразу пос�
   expect(performance.now() - started).toBeLessThan(5000)
 })
 
+it('остановка API отпускает ждущих и больше не даёт ждать', async () => {
+  const started = performance.now()
+  const waiting = audio.waitForWork(20_000)
+  const voice = startLearnVoice({
+    audio,
+    host: { installed: false } as VoiceHost,
+    log: () => {},
+  })
+  await voice.stop()
+  expect(await waiting).toBe(false)
+  expect(await audio.waitForWork(20_000)).toBe(false)
+  expect(performance.now() - started).toBeLessThan(5000)
+})
+
 it('карточка урока отличает записанное, очередь и ждущее публикации', async () => {
   await save('server')
   const lesson = () => audio.lesson(api.demoSiteId, lessonId)

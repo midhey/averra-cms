@@ -155,8 +155,8 @@ export function learnAudioSiteRoutes(
         for (;;) {
           const result = await audio.queue(siteId, actor.tokenId, limit)
           const left = until - Date.now()
-          if (result.queued || left <= 0 || c.req.raw.signal.aborted) return c.json(result, 200)
-          await audio.waitForWork(left, c.req.raw.signal)
+          if (result.queued || left <= 0 || !(await audio.waitForWork(left, c.req.raw.signal)))
+            return c.json(result, 200)
         }
       },
     )

@@ -251,7 +251,7 @@ export function startLearnVoice({
     async stop() {
       stopped.abort()
       clearTimeout(timer)
-      audio.wake()
+      audio.stopWaiting()
       await Promise.allSettled([checking, working])
     },
   }

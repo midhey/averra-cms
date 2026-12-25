@@ -1,4 +1,5 @@
 import { mkdirSync, readFileSync } from 'node:fs'
+import type { Server } from 'node:http'
 import { join } from 'node:path'
 import { setupZodMessages } from '@averra/schema'
 import { serve } from '@hono/node-server'
@@ -57,6 +58,7 @@ import { publishedSite } from './publish/published-site'
 import { createPublishQueue } from './publish/queue'
 import { defaultRendererDir, rendererProcess } from './publish/renderer'
 import { releaseOutdated, staticSiteBuilder } from './publish/site-builder'
+import { SHUTDOWN_DEADLINE_MS, shutdownApi } from './shutdown'
 import { diskTargets, hostStatus } from './status/host'
 import { voiceHost } from './voice/client'
 
@@ -459,26 +461,31 @@ export function serveApi(
       process.exit(1)
     }
     shuttingDown = true
-    // Сначала обработчик писем: он допишет письмо, которое уже отправляет, и не возьмёт новых.
-    // База закрывается последней — обработчику и запросам она нужна до конца
     if (mailWorker.busy()) {
       console.log(
-        'API дожидается обработчика писем: письмо, которое уже отправляется, допишется ' +
-          '(при зависшем SMTP — до пары минут). Ctrl+C ещё раз — выйти сразу',
+        `API дожидается письма, которое уже отправляется (не дольше ${SHUTDOWN_DEADLINE_MS / 1000} с). ` +
+          'Ctrl+C ещё раз — выйти сразу',
       )
     }
-    // Идущая сборка сайта прерывается и соберётся заново при следующем старте (publish/queue.ts)
-    await publishQueue?.stop()
-    await learnVoice?.stop()
-    await refundWatch?.stop()
-    await serviceWatch.stop()
-    await binder.stop()
-    await notificationWorker.stop()
-    await mailWorker.stop()
-    server.close()
-    await mail.close()
-    await close()
-    process.exit(0)
+    const clean = await shutdownApi({
+      server: server as Server,
+      workers: [
+        // Идущая сборка сайта прерывается и соберётся заново при следующем старте (publish/queue.ts)
+        ['сборка сайта', async () => publishQueue?.stop()],
+        ['озвучка', async () => learnVoice?.stop()],
+        ['возвраты', async () => refundWatch?.stop()],
+        ['наблюдение за состоянием', serviceWatch.stop],
+        ['привязка Telegram', binder.stop],
+        ['уведомления', notificationWorker.stop],
+        ['письма', mailWorker.stop],
+      ],
+      close: async () => {
+        await mail.close()
+        await close()
+      },
+      log: console.log,
+    })
+    process.exit(clean ? 0 : 1)
   }
 
   process.on('SIGINT', shutdown)

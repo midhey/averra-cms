@@ -59,6 +59,8 @@ export function learnAudioRepo(db: Db, storage: MediaStorage) {
   const failures = new Map<string, Map<string, PhraseFailures>>()
   const recent = new Map<string, { by: LearnAudioWorker; at: number }[]>()
   const waiters = new Set<() => void>()
+  // API останавливается: ждать работы больше незачем
+  let stopping = false
   const catalogs = new Map<string, { version: string; value: Promise<Catalog> }>()
   const publishedCourse = (siteId: string) =>
     and(eq(learnCourses.siteId, siteId), isNotNull(learnCourses.published))
@@ -267,6 +269,12 @@ export function learnAudioRepo(db: Db, storage: MediaStorage) {
       for (const resolve of waiters) resolve()
     },
 
+    /** Остановка API: ждущие компьютеры получают ответ сразу, иначе они держали бы её до 20 секунд */
+    stopWaiting() {
+      stopping = true
+      for (const resolve of waiters) resolve()
+    },
+
     async engine(siteId: string) {
       return (await settingsFor(siteId))?.engine
     },
@@ -447,8 +455,9 @@ export function learnAudioRepo(db: Db, storage: MediaStorage) {
     },
 
     /** Дождаться новой работы или конца срока */
+    /** Подождать работу. false — ждать дальше незачем: компьютер отключился или API останавливают */
     async waitForWork(ms: number, signal?: AbortSignal) {
-      if (signal?.aborted) return
+      if (stopping || signal?.aborted) return false
       await new Promise<void>((resolve) => {
         const done = () => {
           clearTimeout(timer)
@@ -460,6 +469,7 @@ export function learnAudioRepo(db: Db, storage: MediaStorage) {
         waiters.add(done)
         signal?.addEventListener('abort', done)
       })
+      return !stopping && !signal?.aborted
     },
 
     async pending(siteId: string, key: string) {

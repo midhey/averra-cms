@@ -67,7 +67,7 @@ export function learnAuthoringRoutes(
     if (!siteId || !slug) return
     try {
       if (!(await courseOnPublishedPage(db, siteId, slug))) return
-      if (site.requestSoon) site.requestSoon(siteId)
+      if (site.requestSoon) await site.requestSoon(siteId)
       else await site.request(siteId)
     } catch (error) {
       log(

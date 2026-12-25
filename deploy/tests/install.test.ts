@@ -1397,6 +1397,23 @@ describe('контейнеры не от root и без лишних прав', 
     expect(instructions).not.toMatch(/scp -r deploy/)
   })
 
+  it('Docker ждёт остановку API дольше, чем API сам ждёт запросы, письма и базу', () => {
+    const shutdown = readFileSync(
+      fileURLToPath(new URL('../../apps/api/src/shutdown.ts', import.meta.url)),
+      'utf8',
+    )
+    const ms = (name: string) =>
+      Number(new RegExp(`${name} = ([\\d_]+)`).exec(shutdown)?.[1]?.replaceAll('_', ''))
+    const own = ms('SHUTDOWN_DEADLINE_MS') + ms('SHUTDOWN_CLOSE_MS')
+    expect(own).toBeGreaterThan(0)
+    for (const file of [composeFile, externalComposeFile]) {
+      const api = /\n {2}api:\n([\s\S]*?)\n {2}caddy:/.exec(readFileSync(file, 'utf8'))?.[1] ?? ''
+      const grace = Number(/^ {4}stop_grace_period: (\d+)s$/m.exec(api)?.[1])
+      // Запас — на сам выход процесса
+      expect(grace * 1000).toBeGreaterThanOrEqual(own + 5000)
+    }
+  })
+
   it('TRUST_PROXY включает compose рядом с Caddy, а не образ: docker run без прокси ему не верит', () => {
     expect(dockerfile).not.toContain('TRUST_PROXY')
     expect(service('api')).toContain("TRUST_PROXY: 'true'")

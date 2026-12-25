@@ -299,8 +299,8 @@ describe('очередь сборок сайтов', () => {
     const { api, siteId } = await setup()
     const control = controlledBuild()
     const queue = queueOf({ db: api.db, build: control.build, log: () => {}, soonMs: 50 })
-    queue.requestSoon(siteId)
-    queue.requestSoon(siteId)
+    await queue.requestSoon(siteId)
+    await queue.requestSoon(siteId)
     // До задержки сборки нет и в журнале её ещё нет
     expect(control.started).toEqual([])
     expect(await journal(api, siteId)).toEqual([])
@@ -320,8 +320,18 @@ describe('очередь сборок сайтов', () => {
       log: () => {},
       soonMs: 60_000,
     })
-    queue.requestSoon(siteId)
+    await queue.requestSoon(siteId)
     await queue.stop()
+    expect(control.started).toEqual([])
+    expect((await journal(api, siteId)).map((row) => row.status)).toEqual(['queued'])
+  })
+
+  it('урок опубликован, когда очередь уже остановлена, — сборка тоже ждёт в журнале', async () => {
+    const { api, siteId } = await setup()
+    const control = controlledBuild()
+    const queue = queueOf({ db: api.db, build: control.build, log: () => {}, soonMs: 60_000 })
+    await queue.stop()
+    await queue.requestSoon(siteId)
     expect(control.started).toEqual([])
     expect((await journal(api, siteId)).map((row) => row.status)).toEqual(['queued'])
   })
