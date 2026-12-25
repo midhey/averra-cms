@@ -175,6 +175,72 @@ describe('Вход и данные ученика', () => {
     }
   }
 
+  it.each(['без аккаунта', 'с аккаунтом кабинета сайта'])(
+    'после кода находит учёбу, записанную прежней версией, %s',
+    async (state) => {
+      await importLearnCourses(api.db, api.demoSiteId, [course])
+      // Так записывала ученика версия до общих аккаунтов: почта в learn_students, связи нет
+      const consentAt = new Date('2026-05-01T10:00:00.000Z')
+      const previous = async (address: string) => {
+        const [row] = await api.db
+          .insert(learnStudents)
+          .values({
+            siteId: api.demoSiteId,
+            legacyEmail: address,
+            legacyName: 'Анна',
+            legacyEmailVerified: true,
+            consentAt,
+            consentText: 'Прежнее согласие',
+            consentPolicyUrl: 'https://example.test/privacy',
+          })
+          .returning({ id: learnStudents.id })
+        if (!row) throw new Error('Ученик не записан')
+        return row.id
+      }
+      const id = await previous(email)
+      const stranger = await previous(other)
+      const [third] = await api.db
+        .select({ id: learnLessons.id, courseId: learnLessons.courseId })
+        .from(learnLessons)
+        .where(eq(learnLessons.key, 'third'))
+      if (!third) throw new Error('Нет урока third')
+      await api.db.insert(learnAccess).values({
+        studentId: id,
+        courseId: third.courseId,
+        lessonId: null,
+        source: 'payment',
+      })
+      if (state === 'с аккаунтом кабинета сайта')
+        await api.db
+          .insert(siteUsers)
+          .values({ siteId: api.demoSiteId, email, name: 'Анна', emailVerified: true })
+
+      // Пока почта не подтверждена кодом, запись ничья
+      const code = await codeFor(email)
+      const wrong = code === '000000' ? '111111' : '000000'
+      expect((await verify({ email, code: wrong, intent: 'login' })).status).toBe(400)
+      const links = async () =>
+        Object.fromEntries(
+          (await api.db.select().from(learnStudents)).map((row) => [row.id, row.userId]),
+        )
+      expect(await links()).toEqual({ [id]: null, [stranger]: null })
+
+      const response = await verify({ email, code, intent: 'login' })
+      expect(response.status).toBe(200)
+      // Согласие он уже давал: вход сразу, без регистрации
+      expect(LearnStudentProfile.parse(await response.json())).toEqual({ id, email, name: 'Анна' })
+      const cookie = response.headers.getSetCookie()[0]?.split(';')[0]
+      expect(
+        (await request('/courses/english/lessons/third', 'GET', undefined, cookie)).status,
+      ).toBe(200)
+      const [user] = await api.db.select().from(siteUsers).where(eq(siteUsers.email, email))
+      expect(await links()).toEqual({ [id]: user?.id, [stranger]: null })
+      const [row] = await api.db.select().from(learnStudents).where(eq(learnStudents.id, id))
+      expect(row).toMatchObject({ consentAt, consentText: 'Прежнее согласие' })
+      expect((await login()).id).toBe(id)
+    },
+  )
+
   it.each(['login', 'register'] as const)(
     'регистрирует новый адрес после кода со сценарием %s',
     async (intent) => {

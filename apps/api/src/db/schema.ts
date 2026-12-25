@@ -759,7 +759,8 @@ export const learnStudents = pgTable(
     lastSeenAt: timestamp({ withTimezone: true }),
     createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
-    // Прежнее место почты и имени (до site_users). Код их не читает и не пишет; колонки удалим
+    // Прежнее место почты и имени (до site_users). Код в них не пишет, а читает только у записей без
+    // user_id: по почте находит ученика прежней версии при входе (student-auth.ts). Колонки удалим
     // вторым шагом, когда откат на версию без site_users станет не нужен
     legacyEmail: text('email').unique(),
     legacyName: text('name'),
