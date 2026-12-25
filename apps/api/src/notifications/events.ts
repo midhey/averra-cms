@@ -12,6 +12,7 @@ import { leadNewTemplate } from '../mail/templates/lead-new'
 import { leadRecipientsChangedTemplate } from '../mail/templates/lead-recipients-changed'
 import { toMailLine } from '../mail/templates/line'
 import { NOTIFICATION_LIMITS } from '../mail/templates/notification'
+import { headOf } from '../text'
 
 // События модуля уведомлений: что случилось, кому (аудитория) и как это сказать. Сообщение
 // нейтральное — заголовок, абзацы, поля и ссылка, — каждый канал рисует его сам (почта — письмом,
@@ -359,7 +360,7 @@ type AnyDefinition = {
 }
 
 const clip = (text: string, max: number) =>
-  text.length <= max ? text : `${text.slice(0, max - 1).trimEnd()}…`
+  text.length <= max ? text : `${headOf(text, max - 1).trimEnd()}…`
 
 /**
  * Сообщение в пределах общего «Уведомления» (NOTIFICATION_LIMITS). Заголовок склеен из данных:
