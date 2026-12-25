@@ -231,7 +231,9 @@ test('публикуется черновик, который человек в�
   if (after.status !== 200) throw new Error(`Блок не прочитан: ${after.status}`)
   expect((await after.json()).published, 'непрочитанная правка не ушла на сайт').toBeNull()
 
-  // Экран показывает свежий черновик: человек его читает и публикует осознанно
+  // Свежий черновик человек загружает сам, читает и публикует осознанно
+  await page.getByRole('button', { name: 'Загрузить свежую версию' }).click()
+  await expect(page.getByText('Загружена свежая версия черновика')).toBeVisible()
   await page.getByRole('tab', { name: /^Шаблон/ }).click()
   await expect(page.getByRole('textbox', { name: 'Шаблон Liquid' })).toHaveValue(/Правка нейронки/)
   await page.getByRole('button', { name: 'Опубликовать' }).click()

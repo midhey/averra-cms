@@ -1,4 +1,4 @@
-import { useMutation, useQuery } from '@tanstack/react-query'
+import { useIsMutating, useMutation, useQuery } from '@tanstack/react-query'
 import type { InferResponseType } from 'hono/client'
 import { useRef, useState } from 'react'
 import { api } from '../api'
@@ -36,6 +36,12 @@ type CustomBlockHistoryProps = {
   onLoadFresh: () => Promise<boolean>
 }
 
+const restoreKey = (siteId: string, blockKey: string) => ['restore-block', siteId, blockKey]
+
+/** Идёт возврат версии блока: он заменит форму целиком, поля закрыты (FormLock) */
+export const useRestoringBlock = (siteId: string, blockKey: string) =>
+  useIsMutating({ mutationKey: restoreKey(siteId, blockKey) }) > 0
+
 /**
  * История публикаций своего блока — та же, что у страницы, темы и урока: версии карточками
  * (RevisionList), выбранную можно вернуть в черновик. Раньше у блока был свой плоский список с
@@ -57,6 +63,7 @@ export function CustomBlockHistory({
   const confirm = useConfirm()
   const selected = query.data?.find((revision) => revision.id === selectedId)
   const restore = useMutation({
+    mutationKey: restoreKey(siteId, blockKey),
     mutationFn: async (revisionId: string) => {
       const res = await api.sites[':siteId']['custom-blocks'][':key'].revisions[
         ':revisionId'

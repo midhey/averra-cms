@@ -40,7 +40,7 @@ import {
   isDraftChanged,
   useDraftActions,
 } from '../editor/use-draft-save'
-import { ApiRequestError, apiRequestError, messageOf } from '../errors'
+import { apiRequestError, messageOf } from '../errors'
 import { zodFieldErrors } from '../forms/field-errors'
 import { mediaMapOf } from '../media/media-format'
 import { mediaQuery, pageQuery, queryKeys, siteQuery, siteScriptQuery } from '../queries'
@@ -189,17 +189,8 @@ function SiteScriptEditor({ siteId, state }: { siteId: string; state: State }) {
     },
     publishedNotice: () => ({ tone: 'success', text: 'Опубликовано: сайт пересобирается' }),
     failText: { publish: 'Не опубликовано' },
-    async onFailure(error, action) {
-      // Скрипт поменяли в другом месте, пока он был открыт: показываем свежий и публиковать даём решить
-      if (action === 'publish' && error instanceof ApiRequestError && error.status === 409) {
-        const res = await scriptApi.$get({ param })
-        if (res.status === 200) accept(await res.json())
-        return { conflict: true, notice: { tone: 'warning', text: messageOf(error) } }
-      }
-      // При сохранении правки в форме — их свежий черновик не заменяет: человек решает сам
-      if (isDraftChanged(error)) return draftChangedNotice(error)
-      return undefined
-    },
+    // Скрипт поменяли в другом месте: свежий черновик правки в форме не заменяет, человек решает сам
+    onFailure: (error) => (isDraftChanged(error) ? draftChangedNotice(error) : undefined),
   })
 
   // Черновик с сервера вместо формы: после возврата из истории и по «Загрузить свежую версию»
