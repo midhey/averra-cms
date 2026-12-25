@@ -42,6 +42,7 @@ import {
 } from '../editor/use-draft-save'
 import { apiRequestError, messageOf } from '../errors'
 import { zodFieldErrors } from '../forms/field-errors'
+import { useLearnPreview } from '../learn/use-learn-preview'
 import { mediaMapOf } from '../media/media-format'
 import { mediaQuery, pageQuery, queryKeys, siteQuery, siteScriptQuery } from '../queries'
 import { UnsavedChangesGuard, useReportUnsaved } from '../seo/unsaved'
@@ -316,6 +317,7 @@ function ScriptPreview({ siteId, script }: { siteId: string; script: string }) {
   const customBlocks = useCustomBlockMap(siteId)
   const pending = main.isPending || library.isPending
   const content = main.data?.draft
+  const { learn } = useLearnPreview(site, content?.blocks)
   const scripts = useMemo(() => {
     const list = script.trim() === '' ? [] : [{ label: 'сайт', file: siteScriptFile(script) }]
     for (const key of customBlockKeysOf({ blocks: visibleBlocks(content?.blocks ?? []) })) {
@@ -348,6 +350,7 @@ function ScriptPreview({ siteId, script }: { siteId: string; script: string }) {
           <SandboxPreview
             title="Главная со скриптами"
             content={content}
+            learn={learn}
             theme={site.theme}
             media={media}
             device={device}
@@ -358,6 +361,7 @@ function ScriptPreview({ siteId, script }: { siteId: string; script: string }) {
           <Preview
             title="Предпросмотр главной"
             content={content}
+            learn={learn}
             theme={site.theme}
             media={media}
             device={device}

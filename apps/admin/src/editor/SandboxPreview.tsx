@@ -1,7 +1,8 @@
-import { type CustomBlockMap, customBlockSheets, Page } from '@averra/blocks'
+import { type CustomBlockMap, customBlockSheets, Page, themeBackgroundCss } from '@averra/blocks'
 import baseCss from '@averra/blocks/base.css?inline'
 import {
   customBlockKeysOf,
+  type LearnLanding,
   type MediaMap,
   type PageContent,
   type Theme,
@@ -31,6 +32,8 @@ const SANDBOX_URL = '/sandbox.html'
 
 type SandboxPreviewProps = {
   content: PageContent
+  /** Курсы для блоков обучения. Без них таких блоков на странице нет, как и на сайте */
+  learn?: LearnLanding | null | undefined
   theme: Theme
   media: MediaMap
   device: Device
@@ -67,7 +70,7 @@ const styleTag = (css: string) => `<style>${css.replaceAll('</style', '<\\/style
  * подсветки нет — это обычный предпросмотр (Preview), без скриптов
  */
 export function SandboxPreview(props: SandboxPreviewProps) {
-  const { content, theme, media, device, customBlocks, scripts, before, extra } = props
+  const { content, learn, theme, media, device, customBlocks, scripts, before, extra } = props
   const placeKeys = props.placeKeys?.join(' ') ?? ''
   const stageRef = useRef<HTMLDivElement>(null)
   const [scale, setScale] = useState(1)
@@ -119,7 +122,7 @@ export function SandboxPreview(props: SandboxPreviewProps) {
       body = renderToStaticMarkup(
         <>
           {before}
-          <Page content={content} media={media} customBlocks={customBlocks} preview />
+          <Page content={content} media={media} customBlocks={customBlocks} learn={learn} preview />
           {extra}
         </>,
       )
@@ -132,7 +135,7 @@ export function SandboxPreview(props: SandboxPreviewProps) {
         head: [
           copied,
           styleTag(baseCss),
-          styleTag(previewFontCss(theme) + themeToCss(theme)),
+          styleTag(previewFontCss(theme) + themeToCss(theme) + themeBackgroundCss(theme, media)),
           // Каждому своему блоку — свой <style>, как на сайте
           ...customSheets.map(styleTag),
         ].join(''),
@@ -146,7 +149,7 @@ export function SandboxPreview(props: SandboxPreviewProps) {
     const withScripts = build(scripts)
     const withoutScripts = build([])
     return { withScripts, withoutScripts }
-  }, [content, theme, media, customBlocks, scripts, before, extra, placeKeys])
+  }, [content, learn, theme, media, customBlocks, scripts, before, extra, placeKeys])
   const shown = hijacked ? docs.withoutScripts : docs.withScripts
   const shownToken = useRef(shown.token)
   shownToken.current = shown.token

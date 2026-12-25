@@ -80,6 +80,7 @@ import {
   onlyHeaderLookChanged,
 } from '../header/look-conflict'
 import { siteChrome } from '../header/site-chrome'
+import { useLearnPreview } from '../learn/use-learn-preview'
 import { ImageField } from '../media/ImageField'
 import { MediaPickField } from '../media/MediaPickField'
 import { mediaMapOf } from '../media/media-format'
@@ -1079,6 +1080,7 @@ type PreviewProps = {
  */
 function HeaderPreview(props: PreviewProps) {
   const { siteId, siteName, theme, header, pages, focus } = props
+  const { data: site } = useSuspenseQuery(siteQuery(siteId))
   const [device, setDevice] = useState<Device>(initialDevice)
   const [runScripts, setRunScripts] = useState(false)
   const main = useQuery(pageQuery(siteId, MAIN_PAGE_SLUG))
@@ -1103,6 +1105,7 @@ function HeaderPreview(props: PreviewProps) {
       },
     [draft, empty],
   )
+  const { learn } = useLearnPreview(site, content?.blocks)
   const chrome =
     content &&
     siteChrome({
@@ -1154,6 +1157,7 @@ function HeaderPreview(props: PreviewProps) {
           <SandboxPreview
             title={`${title} со скриптами`}
             content={content}
+            learn={learn}
             theme={theme}
             media={media}
             device={device}
@@ -1167,6 +1171,7 @@ function HeaderPreview(props: PreviewProps) {
           <Preview
             title={title}
             content={content}
+            learn={learn}
             theme={theme}
             media={media}
             device={device}

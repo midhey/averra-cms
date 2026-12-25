@@ -42,6 +42,7 @@ import {
 import { ApiRequestError, apiRequestError, messageOf } from '../errors'
 import { issueFieldErrors, zodFieldErrors } from '../forms/field-errors'
 import { useFormErrors } from '../forms/use-form-errors'
+import { useLearnPreview } from '../learn/use-learn-preview'
 import { MediaPickField } from '../media/MediaPickField'
 import { mediaMapOf } from '../media/media-format'
 import { canEditTheme } from '../permissions'
@@ -635,6 +636,7 @@ function ThemeEditor({
  */
 function ThemePreview({ siteId, theme }: { siteId: string; theme: Theme }) {
   const { data: pages } = useSuspenseQuery(pagesQuery(siteId))
+  const { data: site } = useSuspenseQuery(siteQuery(siteId))
   const [slug, setSlug] = useState(MAIN_PAGE_SLUG)
   // На телефоне предпросмотр начинается с телефона: «десктоп» в масштабе там не прочитать
   const [device, setDevice] = useState<Device>(initialDevice)
@@ -647,6 +649,7 @@ function ThemePreview({ siteId, theme }: { siteId: string; theme: Theme }) {
   const draft = page.data?.draft
   const empty = draft !== undefined && draft.blocks.length === 0
   const content = useMemo(() => (empty ? PageContent.parse(demoPage) : draft), [draft, empty])
+  const { learn } = useLearnPreview(site, content?.blocks)
   return (
     <section aria-label="Предпросмотр темы" className={styles.preview}>
       <div className={styles.previewBar}>
@@ -681,6 +684,7 @@ function ThemePreview({ siteId, theme }: { siteId: string; theme: Theme }) {
           <Preview
             title="Предпросмотр темы"
             content={content}
+            learn={learn}
             theme={theme}
             media={media}
             device={device}
