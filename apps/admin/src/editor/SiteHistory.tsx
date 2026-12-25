@@ -66,6 +66,12 @@ export function SiteHistory({
   const [notice, setNotice] = useState<string>()
   // Версия, которая уже в черновике, а экран её не показывает: перечитать не удалось
   const [notShown, setNotShown] = useState<RevisionSummary>()
+  // Версия черновика на экране, когда просили возврат. Сменилась — свежий черновик загрузили и без
+  // истории (кнопкой у «Сохранить»), и просьба загрузить его здесь устарела
+  const [askedVersion, setAskedVersion] = useState<string>()
+  const outdated = version?.() !== askedVersion
+  // Версия — отпечаток содержимого и может повториться: забываем её, чтобы просьба не вернулась
+  if (outdated && askedVersion !== undefined) setAskedVersion(undefined)
   const [loadingFresh, setLoadingFresh] = useState(false)
   const restoreButton = useRef<HTMLButtonElement>(null)
   const confirm = useConfirm()
@@ -75,9 +81,11 @@ export function SiteHistory({
     mutationKey: restoreKey(siteId, entity),
     mutationFn: async () => {
       if (!selected) return
+      const draft = version?.()
+      setAskedVersion(draft)
       const res = await api.sites[':siteId'][entity].revisions[':revisionId'].restore.$post({
         param: { siteId, revisionId: selected.id },
-        query: { version: version?.() },
+        query: { version: draft },
       })
       if (!res.ok) throw await apiRequestError(res)
       if (await onRestored()) setNotice(restoredMessage(selected, true))
@@ -175,22 +183,21 @@ export function SiteHistory({
               </Button>
             </div>
           )}
-          {notShown && (
+          {notShown && !outdated && (
             <InlineAlert tone="warning" live action={freshButton}>
               Версия {notShown.version} возвращена в черновик, но экран показывает прежние данные:
               загрузить её не удалось
             </InlineAlert>
           )}
-          {conflict ? (
+          {conflict && !outdated && (
             <InlineAlert tone="danger" action={freshButton}>
               {draftChangedNotice(conflict).notice.text}
             </InlineAlert>
-          ) : (
-            restore.error && (
-              <InlineAlert tone="danger">
-                Не удалось вернуть версию: {messageOf(restore.error)}
-              </InlineAlert>
-            )
+          )}
+          {restore.error && !conflict && (
+            <InlineAlert tone="danger">
+              Не удалось вернуть версию: {messageOf(restore.error)}
+            </InlineAlert>
           )}
           {notice && (
             <InlineAlert tone="success" live>
