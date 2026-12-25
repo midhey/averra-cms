@@ -94,7 +94,13 @@ describe('шаблоны писем: права и уровни', () => {
       (await request(`${base}/lead-received/publish`, 'POST', tokenHeaders, custom)).status,
     ).toBe(403)
     expect((await request(`${base}/lead-received`, 'DELETE', tokenHeaders)).status).toBe(403)
-    expect((await request(`${base}/lead-received/draft`, 'DELETE', tokenHeaders)).status).toBe(200)
+    const saved = (await (await request(base, 'GET', tokenHeaders)).json()) as {
+      id: string
+      version: string
+    }[]
+    const current = saved.find((item) => item.id === 'lead-received')?.version ?? ''
+    const discard = `${base}/lead-received/draft?version=${current}`
+    expect((await request(discard, 'DELETE', tokenHeaders)).status).toBe(200)
     expect(
       (
         await request(`${base}/lead-received/preview`, 'POST', tokenHeaders, {
@@ -206,6 +212,40 @@ describe('шаблоны писем: версия черновика', () => {
     const published = `${base}/lead-received/publish?version=${current}`
     expect((await request(published, 'POST', owner.headers, custom)).status).toBe(200)
     await request(`${base}/lead-received`, 'DELETE')
+  })
+
+  it('токен отменяет черновик только той версии, которую читал; людям версия не нужна', async () => {
+    const draftAt = `${base}/lead-received/draft`
+    const read = async () => {
+      const rows = (await (await request(base, 'GET')).json()) as {
+        id: string
+        version: string
+        draft: { subject: string } | null
+      }[]
+      const row = rows.find((item) => item.id === 'lead-received')
+      if (!row) throw new Error('Нет шаблона lead-received')
+      return row
+    }
+    const opened = (await read()).version
+    expect((await request(draftAt, 'PUT', owner.headers, custom)).status).toBe(200)
+
+    const blind = await request(draftAt, 'DELETE', tokenHeaders)
+    expect(blind.status).toBe(428)
+    expect(await blind.json()).toMatchObject({ error: { code: 'draft_version_required' } })
+    const stale = await request(`${draftAt}?version=${opened}`, 'DELETE', tokenHeaders)
+    expect(stale.status).toBe(409)
+    expect(await stale.json()).toMatchObject({ error: { code: 'draft_changed' } })
+    expect((await read()).draft?.subject).toBe(custom.subject)
+
+    const current = (await read()).version
+    expect((await request(`${draftAt}?version=${current}`, 'DELETE', tokenHeaders)).status).toBe(
+      200,
+    )
+    expect((await read()).draft).toBeNull()
+
+    expect((await request(draftAt, 'PUT', owner.headers, custom)).status).toBe(200)
+    expect((await request(draftAt, 'DELETE', owner.headers)).status).toBe(200)
+    expect((await read()).draft).toBeNull()
   })
 })
 

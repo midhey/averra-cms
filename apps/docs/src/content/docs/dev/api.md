@@ -57,7 +57,7 @@ no-store`, `Referrer-Policy: no-referrer`, публичный снимок та�
 | 409 `conflict` | запрос верный, но спорит с базой (адрес занят, картинка используется) |
 | 409 `draft_changed` | черновик или настройки поменяли (другая вкладка, коллега, токен MCP) или страницу удалили после того, как его открыли — см. «Версия черновика» и «Версия настроек» ниже; админка предлагает загрузить свежую версию |
 | 409 `paid_access` | публикация курса забрала бы у покупателей оплаченные уроки; повторите с `paid: "confirm"`, если так и задумано |
-| 428 `draft_version_required` | токен API (MCP) сохраняет черновик без версии — см. «Версия черновика» ниже |
+| 428 `draft_version_required` | токен API (MCP) сохраняет или отменяет черновик без версии — см. «Версия черновика» ниже |
 | 410 | ссылка из письма была, но больше не действует (приглашение принято, отозвано, истекло) |
 | 413, 415 | файл или тело слишком большие; тип файла не тот |
 | 429 `rate_limited` | лимит попыток |
@@ -559,9 +559,9 @@ HTML и файлы для роботов ревалидируются по `ETag
 
 | Маршрут | Что |
 |---|---|
-| `GET /api/sites/:siteId/mail-templates` | Два шаблона сайта: описание, vars и blocks с подписями, defaultText, draft и published с авторами и временем (токену API вместо имени человека — «Участник сайта»), `version` — версия черновика |
+| `GET /api/sites/:siteId/mail-templates` | Шаблоны сайта (с обучением их больше): описание, vars и blocks с подписями, defaultText, draft и published с авторами и временем (токену API вместо имени человека — «Участник сайта»), `version` — версия черновика |
 | `PUT /api/sites/:siteId/mail-templates/:template/draft` | Сохранить черновик (`MailTemplateText`). `?version=` — версия из списка: другая — 409 `draft_changed`. Ответ — `{ ok, version }` |
-| `DELETE /api/sites/:siteId/mail-templates/:template/draft` | Отменить черновик |
+| `DELETE /api/sites/:siteId/mail-templates/:template/draft` | Отменить черновик. `?version=` — как при сохранении: другая — 409 `draft_changed`, токену API без неё — 428 |
 | `POST /api/sites/:siteId/mail-templates/:template/publish` | Опубликовать переданный текст и стереть черновик, только человек. С `?version=` черновик, который за это время сохранил токен, не стирается — 409 `draft_changed` |
 | `DELETE /api/sites/:siteId/mail-templates/:template` | Вернуть стандартный текст, только человек |
 | `POST /api/sites/:siteId/mail-templates/:template/preview` | `{ subject, html, text }` только на example, с названием сайта |
