@@ -240,6 +240,26 @@ describe('получатели уведомлений', () => {
     expect(api.writes).toEqual([{ addresses: ['c@example.ru', 'b@example.ru'] }])
   })
 
+  it('адреса заявок: нетронутое поле подхватывает список, перечитанный в фоне', async () => {
+    const lead = (address: string) => email(address, ['lead.new'])
+    const summary = { enabled: true, targets: [], warning: null, reason: null }
+    const api = fakeApi({
+      path: `/api/sites/${siteId}/notifications/email`,
+      saved: { channels, summary, recipients: [lead('a@example.ru')] },
+      versionOf: () => '',
+      apply: (saved) => saved,
+    })
+    const { queryClient } = await render(<LeadRecipientsSection siteId={siteId} />)
+    expect((await field('Адреса почты')).value).toBe('a@example.ru')
+    api.saved = { ...api.saved, recipients: [lead('b@example.ru')] }
+    await queryClient.refetchQueries({ queryKey: queryKeys.siteNotifications(siteId) })
+    // Старый список в поле выглядел бы своей правкой: «Сохранить адреса» вернула бы его поверх
+    await waitFor(async () => expect((await field('Адреса почты')).value).toBe('b@example.ru'))
+    const save = screen.getByRole<HTMLButtonElement>('button', { name: 'Сохранить адреса' })
+    expect(save.disabled || save.getAttribute('aria-disabled') === 'true').toBe(true)
+    expect(api.writes).toEqual([])
+  })
+
   it('служебные адреса: чужой адрес остаётся, список на экране обновляется', async () => {
     const events = [{ id: 'disk.low', title: 'Мало места', hint: '' }]
     const api = fakeApi({
