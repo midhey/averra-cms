@@ -6,6 +6,7 @@ import {
   PageContent,
   type Theme,
   ThemeInput,
+  themePresets,
 } from '@averra/schema'
 import { cleanup, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
@@ -285,4 +286,58 @@ it('акцентный шрифт: выбор уходит в fonts.accent, «К
   await user.click(save)
   await vi.waitFor(() => expect(writes).toHaveLength(2))
   expect(writes[1]?.fonts).not.toHaveProperty('accent')
+})
+
+it('готовая тема меняет цвета, шрифты заголовков и текста и скругления, остальное не трогает', {
+  timeout: cabinetTestTimeout,
+}, async () => {
+  const own: Theme = ThemeInput.parse({
+    ...defaultTheme,
+    fonts: { ...defaultTheme.fonts, accent: 'lora', mono: 'golos-text' },
+    palette: { ...defaultThemePalette, stickers: defaultThemePalette.stickers.toReversed() },
+    focus: '#1f2e25',
+    browserColor: 'accent',
+    windowCss: '.title { color: var(--color-accent) }',
+  })
+  let draft = own
+  const site = `/api/sites/${siteId}`
+  vi.stubGlobal('fetch', async (input: string | URL, init?: RequestInit) => {
+    switch (new URL(input, window.location.origin).pathname) {
+      case site:
+        return Response.json({ name: 'Школа', theme: own, access: 'owner' })
+      case `${site}/theme`:
+        if (init?.method === 'PUT') draft = ThemeInput.parse(JSON.parse(String(init.body)))
+        return Response.json({ draft, published: own, unpublished: draft !== own })
+      case `${site}/pages`:
+        return Response.json([{ slug: 'index', title: 'Главная' }])
+      case `${site}/pages/index`:
+        return Response.json({ draft: { blocks: [] } })
+      case `${site}/media`:
+        return Response.json({ items: [] })
+      case `${site}/custom-blocks`:
+        return Response.json({ blocks: [] })
+      default:
+        return Response.json({}, { status: 404 })
+    }
+  })
+  const user = userEvent.setup()
+  await renderWithRouter(<ThemeScreen />)
+  const warm = await screen.findByRole<HTMLInputElement>(
+    'radio',
+    { name: 'Тёплая' },
+    { timeout: 15_000 },
+  )
+  await user.click(warm)
+  // Карточка выбрана, хотя у темы есть ещё и свои настройки
+  expect(warm.checked).toBe(true)
+  expect(screen.getByText(/Сейчас — «Тёплая»/)).toBeTruthy()
+  await user.click(screen.getByRole('button', { name: 'Сохранить' }))
+  await screen.findByText('Тема сохранена. На сайте она появится после публикации')
+  const preset = themePresets.find((item) => item.id === 'warm')?.theme
+  expect(draft).toEqual({
+    ...own,
+    colors: preset?.colors,
+    fonts: { ...own.fonts, ...preset?.fonts },
+    radius: preset?.radius,
+  })
 })

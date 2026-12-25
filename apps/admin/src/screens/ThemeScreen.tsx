@@ -64,6 +64,7 @@ import {
   themeInputOf,
   themeOf,
   themeStatus,
+  withPreset,
 } from '../theme/theme-format'
 import { CodeEditor } from '../ui/CodeEditor'
 import { Select, TextInput } from '../ui/Field'
@@ -357,14 +358,14 @@ function ThemeEditor({
               value={preset?.id ?? CUSTOM}
               onChange={(id) => {
                 const picked = themePresets.find((item) => item.id === id)
-                if (picked) change(formOf(picked.theme))
+                if (picked) change(withPreset(form, picked.theme))
                 errors.showServerErrors({})
               }}
             />
             <Note>
               {preset
                 ? `Сейчас — «${preset.title}». Любую можно подправить ниже.`
-                : 'Своя тема: цвета или шрифты отличаются от готовых.'}
+                : 'Своя тема: цвета, шрифты или скругления отличаются от готовых.'}
             </Note>
           </Section>
 
