@@ -1,5 +1,6 @@
 import {
   applyLearnBatch,
+  draftVersion,
   initialLearnState,
   type LearnAttempt,
   LearnSyncBatch,
@@ -42,7 +43,18 @@ export function createAccountStore(storage: () => LocalStorage, anonymous: Anony
   const sessionKey = (id: string) => `${accountPrefix}${id}:`
   const remoteKey = (id: string) => `${sessionKey(id)}state`
   const queuePrefix = (id: string) => `${sessionKey(id)}queue:`
-  const migrationKey = (id: string) => `${queuePrefix(id)}anonymous`
+  const migrationPrefix = (id: string) => `${queuePrefix(id)}anonymous`
+  /**
+   * Ответ на вопрос о переносе привязан к содержимому гостевого прогресса: об этом же прогрессе не
+   * спрашиваем снова, а о набранном позже (сессия истекла, ученик занимался гостем) — спрашиваем.
+   * Отпечаток считаем один раз на состояние: чтение снимка идёт на каждое изменение
+   */
+  let guestVersion: { state: StudentState; value: string } | undefined
+  const migrationKey = (id: string) => {
+    const { state } = anonymous.getSnapshot()
+    if (guestVersion?.state !== state) guestVersion = { state, value: draftVersion(state) }
+    return `${migrationPrefix(id)}:${guestVersion.value}`
+  }
   // Вне префикса очереди: эти ключи не отправляются и не считаются в pending
   const unsavedKey = (id: string) => `${sessionKey(id)}unsaved`
   const rejectedKey = (id: string) => `${sessionKey(id)}rejected`
@@ -148,12 +160,25 @@ export function createAccountStore(storage: () => LocalStorage, anonymous: Anony
       importPrompt: Boolean(
         id &&
           remote &&
-          get(migrationKey(id)) === null &&
           (hasProgress(guest.state) || guest.state.name) &&
-          hasProgress(remote.state),
+          hasProgress(remote.state) &&
+          get(migrationKey(id)) === null,
       ),
       volatile: id ? volatile.size > 0 : guest.volatile,
     }
+  }
+
+  function clearGuest() {
+    anonymous.update(initialLearnState)
+    put(guestImportedKey, null)
+  }
+
+  // Вкладку закрыли, когда пакеты переноса уже записаны, а гостевой прогресс ещё не очищен.
+  // Доводим до конца: иначе следующий перенос прибавил бы тот же опыт второй раз
+  const opened = local()
+  if (opened.id) {
+    const moved = migrationKey(opened.id)
+    if (opened.pending.some(({ key }) => key === moved)) clearGuest()
   }
 
   let snapshot = load()
@@ -171,17 +196,19 @@ export function createAccountStore(storage: () => LocalStorage, anonymous: Anony
 
   function migrate(confirmed: boolean) {
     const { id, remote } = local()
-    if (!id || !remote || get(migrationKey(id)) !== null) return
+    if (!id || !remote) return
     const guest = anonymous.getSnapshot().state
     if (!hasProgress(guest) && !guest.name) return
+    const answered = migrationKey(id)
+    if (get(answered) !== null) return
     const fromFile = get(guestImportedKey) !== null
     const batches = confirmed ? anonymousBatches(guest, remote, now(), fromFile) : []
-    const saved = put(migrationKey(id), JSON.stringify(batches))
+    const saved = put(answered, JSON.stringify(batches))
     // Отметка и пакеты сохраняются одной записью до очистки гостевого прогресса.
-    if (confirmed && saved) {
-      anonymous.update(initialLearnState)
-      put(guestImportedKey, null)
-    }
+    if (confirmed && saved) clearGuest()
+    // Ответы о прежнем содержимом больше не нужны. Пакеты, которые ещё не ушли, остаются
+    for (const key of keys(migrationPrefix(id)))
+      if (key !== answered && !read(key, QueueEntry)?.length) put(key, null)
     refresh()
   }
 
@@ -190,7 +217,10 @@ export function createAccountStore(storage: () => LocalStorage, anonymous: Anony
       put(unsavedKey(id), JSON.stringify((read(unsavedKey(id), Unsaved) ?? 0) + records))
   }
 
-  /** Убирает пакет из очереди; отметку переноса гостевого прогресса оставляет пустым списком */
+  /**
+   * Убирает пакет из очереди. Отметку о переносе того прогресса, который ещё лежит у гостя (его не
+   * удалось очистить), оставляет пустым списком
+   */
   function dequeue(id: string, key: string, batch: LearnSyncBatch) {
     const entry = read(key, QueueEntry) ?? []
     if (!entry.some((item) => item.id === batch.id)) return false

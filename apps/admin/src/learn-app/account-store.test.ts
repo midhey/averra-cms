@@ -105,6 +105,89 @@ it('по отказу оставляет гостевой прогресс на 
   })
 })
 
+/** Гость прошёл ещё один урок: +10 опыта */
+const nextLesson = (state: typeof guest) => ({
+  ...state,
+  xp: state.xp + 10,
+  courses: {
+    ...state.courses,
+    german: {
+      lessons: { next: { score: 1, completedAt } },
+      certificates: {},
+      placement: null,
+    },
+  },
+})
+
+it.each(['отправлен', 'ещё в очереди'])(
+  'после истёкшей сессии предлагает перенести новый гостевой прогресс, прежний %s',
+  (state) => {
+    const { local, account } = fixture()
+    account.open(id)
+    account.receive(id, emptySnapshot('Анна'))
+    const first = account.next(id)
+    if (!first) throw new Error('Пакет переноса потерян')
+    if (state === 'отправлен') account.acknowledge(id, first.key, first.batch)
+
+    account.close(id)
+    expect(local.getSnapshot().state).toEqual(initialLearnState())
+    account.update((current) => nextLesson(current as typeof guest))
+    account.open(id)
+    account.receive(id, {
+      ...emptySnapshot('Анна'),
+      state: { ...guest, name: 'Анна' },
+    })
+    expect(account.getSnapshot()).toMatchObject({ importPrompt: true, state: { name: 'Анна' } })
+    account.migrate(true)
+    const batches = []
+    for (let entry = account.next(id); entry; entry = account.next(id)) {
+      batches.push(entry.batch)
+      account.acknowledge(id, entry.key, entry.batch)
+    }
+    // Прежний пакет не потерян и не отправлен дважды
+    expect(batches.filter((batch) => batch.id === first.batch.id)).toHaveLength(
+      state === 'отправлен' ? 0 : 1,
+    )
+    expect(batches.flatMap(({ lessons = [] }) => lessons).map(({ lesson }) => lesson)).toContain(
+      'next',
+    )
+    expect(account.getSnapshot()).toMatchObject({ importPrompt: false, pending: 0 })
+    expect(local.getSnapshot().state).toEqual(initialLearnState())
+  },
+)
+
+it('после отказа не переспрашивает о том же прогрессе, а о новом — спрашивает', () => {
+  const { local, account, storage } = fixture()
+  const current = { ...emptySnapshot(), state: { ...guest, xp: 8 } }
+  account.open(id)
+  account.receive(id, current)
+  account.migrate(false)
+  account.close(id)
+  // Тот же прогресс после перезагрузки и нового входа
+  const restarted = createAccountStore(storage, createStudentStore(storage))
+  restarted.open(id)
+  restarted.receive(id, current)
+  expect(restarted.getSnapshot().importPrompt).toBe(false)
+  restarted.close(id)
+  local.update((state) => nextLesson(state as typeof guest))
+  const again = createAccountStore(storage, createStudentStore(storage))
+  again.open(id)
+  again.receive(id, current)
+  expect(again.getSnapshot().importPrompt).toBe(true)
+})
+
+it('заканчивает перенос, который прервался до очистки гостевого прогресса', () => {
+  const { local, account, storage } = fixture()
+  account.open(id)
+  account.receive(id, emptySnapshot('Анна'))
+  // Вкладку закрыли между записью пакетов и очисткой: гостевой прогресс остался в браузере
+  local.update(() => guest)
+  const guestStore = createStudentStore(storage)
+  const restarted = createAccountStore(storage, guestStore)
+  expect(guestStore.getSnapshot().state).toEqual(initialLearnState())
+  expect(restarted.getSnapshot()).toMatchObject({ importPrompt: false, pending: 1 })
+})
+
 it('заменяет отклонённый пакет частями на его месте в очереди', () => {
   const { account } = fixture()
   account.open(id)
