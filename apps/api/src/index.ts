@@ -154,6 +154,8 @@ const learnAuth =
         secretBox: mail.secretBox,
       })
     : undefined
+const storage = diskStorage(config.MEDIA_DIR)
+const learnAudio = config.LEARN_ENABLED ? learnAudioRepo(db, storage) : undefined
 // Закрытые приглашения (в них адрес человека) живут столько же, сколько письма, а заявки —
 // столько, сколько задано у их сайта (lead_retention_days)
 const mailWorker = startMailWorker({
@@ -173,6 +175,8 @@ const mailWorker = startMailWorker({
       run: (_before, now) =>
         learnProgressRepo(db, config.LEARN_ATTEMPT_RETENTION_DAYS).cleanup(now),
     },
+    // Последней: сбой одного шага не даёт идти следующим
+    { what: 'ненужные записи озвучки', run: async (_before, now) => learnAudio?.cleanup(now) ?? 0 },
   ],
 })
 const mailStatus = mail.status()
@@ -228,7 +232,6 @@ for (const line of siteLines) console.log(line)
 
 // Публикация на сервере: после «Опубликовать» API собирает сайт отдельным процессом
 // Astro в новую папку релиза в PUBLISH_DIR и подменяет ею текущую. Без PUBLISH_DIR — выключена
-const storage = diskStorage(config.MEDIA_DIR)
 const publishQueue = config.PUBLISH_DIR
   ? createPublishQueue({
       db,
@@ -354,7 +357,6 @@ const serviceWatch = startServiceWatch({
 })
 
 // Голос на сервере: контейнер voice записывает фразы, пока в админке выбран «Сервер» или «Оба»
-const learnAudio = config.LEARN_ENABLED ? learnAudioRepo(db, storage) : undefined
 const learnVoice =
   learnAudio &&
   startLearnVoice({

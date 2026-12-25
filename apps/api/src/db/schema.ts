@@ -595,6 +595,8 @@ export const learnAudio = pgTable(
     bytes: integer().notNull(),
     uploadedByToken: uuid().references(() => apiTokens.id, { onDelete: 'set null' }),
     createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+    // С какого дня запись не нужна ни черновикам, ни урокам, ни истории; чистка удаляет через срок
+    unusedSince: timestamp({ withTimezone: true }),
   },
   (table) => [
     primaryKey({ columns: [table.siteId, table.key] }),

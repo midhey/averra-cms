@@ -1,0 +1,1 @@
+ALTER TABLE "learn_audio" ADD COLUMN "unused_since" timestamp with time zone;

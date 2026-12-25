@@ -15,7 +15,7 @@ import {
   readLearnAudioEngine,
   readLearnAudioSettings,
 } from '@averra/schema'
-import { and, asc, desc, eq, inArray, isNotNull, isNull, sql } from 'drizzle-orm'
+import { and, asc, desc, eq, gt, inArray, isNotNull, isNull, sql } from 'drizzle-orm'
 import type { Db } from '../../db/client'
 import {
   apiTokens,
@@ -23,6 +23,7 @@ import {
   learnCourses,
   learnLessons,
   learnPlacement,
+  learnRevisions,
   learnUnits,
   sites,
 } from '../../db/schema'
@@ -51,6 +52,26 @@ const RECENT_MS = 2 * 60_000
 const RETRY_FAILED_MS = 60 * 60_000
 const FAILED_SHOWN = 5
 const FAILED_TEXT = 160
+const DAY_MS = 24 * 60 * 60_000
+// Ненужная запись ещё лежит этот срок: текст или голос могут вернуть, а у ученика открыт урок
+const UNUSED_KEEP_MS = 30 * DAY_MS
+// Сколько версий уроков читается за раз и сколько записей меняется за один проход
+const REVISIONS_PAGE = 200
+const CLEANUP_BATCH = 5000
+
+type Recording = { key: string; phraseHash: string; voice: string; speed: number }
+
+/**
+ * Какую запись фразы слышит ученик: нынешним голосом, а без неё — самую свежую из прежних.
+ * rows — от новых к старым
+ */
+function servedKeys(rows: Recording[], { voice, speed }: LearnAudioSettings) {
+  const served = new Map<string, string>()
+  for (const row of rows)
+    if (!served.has(row.phraseHash) || (row.voice === voice && row.speed === speed))
+      served.set(row.phraseHash, row.key)
+  return served
+}
 
 export function learnAudioRepo(db: Db, storage: MediaStorage) {
   // Процесс API один, поэтому брони живут в памяти. После перезапуска фразу могут записать двое,
@@ -264,7 +285,134 @@ export function learnAudioRepo(db: Db, storage: MediaStorage) {
     return file
   }
 
+  /**
+   * Все фразы, которые могут понадобиться: черновики и опубликованные уроки и тесты уровня, а
+   * также версии из истории — их можно вернуть
+   */
+  async function neededPhrases(siteId: string) {
+    const phrases: LearnAudioPhrase[] = []
+    const addLesson = (content: LearnLessonContent | null) => {
+      if (content) phrases.push(...learnLessonAudioPhrases(content))
+    }
+    const addBank = (bank: LearnPlacementBank | null | undefined) => {
+      if (bank) phrases.push(...learnPlacementAudioPhrases(bank))
+    }
+    const ofSite = eq(learnCourses.siteId, siteId)
+    const lessonRows = await db
+      .select({ draft: learnLessons.draft, published: learnLessons.published })
+      .from(learnLessons)
+      .innerJoin(learnCourses, eq(learnCourses.id, learnLessons.courseId))
+      .where(ofSite)
+    for (const { draft, published } of lessonRows) {
+      addLesson(draft)
+      addLesson(published)
+    }
+    const banks = await db
+      .select({ draft: learnPlacement.draft, published: learnPlacement.published })
+      .from(learnPlacement)
+      .innerJoin(learnCourses, eq(learnCourses.id, learnPlacement.courseId))
+      .where(ofSite)
+    for (const { draft, published } of banks) {
+      addBank(draft)
+      addBank(published)
+    }
+    // Версий с полными текстами уроков накапливается много: по частям, чтобы не держать все разом
+    for (let after: string | undefined; ; ) {
+      const page = await db
+        .select({ id: learnRevisions.id, content: learnRevisions.content })
+        .from(learnRevisions)
+        .innerJoin(learnCourses, eq(learnCourses.id, learnRevisions.courseId))
+        .where(and(ofSite, after ? gt(learnRevisions.id, after) : undefined))
+        .orderBy(asc(learnRevisions.id))
+        .limit(REVISIONS_PAGE)
+      for (const { content } of page) {
+        if (content.type === 'lesson') addLesson(content.content)
+        else addBank(content.placement)
+      }
+      after = page.at(-1)?.id
+      if (page.length < REVISIONS_PAGE) break
+    }
+    const ids = new Set(phrases.map(learnAudioPhraseId))
+    return new Set(await Promise.all([...ids].map((id) => sha256(id))))
+  }
+
+  /** Отмечает ненужные записи сайта и удаляет те, что не нужны дольше UNUSED_KEEP_MS */
+  async function cleanupSite(siteId: string, now: Date) {
+    const settings = (await settingsFor(siteId))?.settings
+    if (!settings) return 0
+    const rows = await db
+      .select({
+        key: learnAudio.key,
+        phraseHash: learnAudio.phraseHash,
+        voice: learnAudio.voice,
+        speed: learnAudio.speed,
+        unusedSince: learnAudio.unusedSince,
+      })
+      .from(learnAudio)
+      .where(eq(learnAudio.siteId, siteId))
+      .orderBy(desc(learnAudio.createdAt), asc(learnAudio.key))
+    const needed = await neededPhrases(siteId)
+    const keep = new Set(
+      servedKeys(
+        rows.filter(({ phraseHash }) => needed.has(phraseHash)),
+        settings,
+      ).values(),
+    )
+    const keysWhere = (match: (row: (typeof rows)[number]) => boolean) =>
+      rows
+        .filter(match)
+        .slice(0, CLEANUP_BATCH)
+        .map(({ key }) => key)
+    const these = (keys: string[]) =>
+      and(eq(learnAudio.siteId, siteId), inArray(learnAudio.key, keys))
+
+    const back = keysWhere((row) => keep.has(row.key) && row.unusedSince !== null)
+    if (back.length) await db.update(learnAudio).set({ unusedSince: null }).where(these(back))
+    const fresh = keysWhere((row) => !keep.has(row.key) && row.unusedSince === null)
+    if (fresh.length) await db.update(learnAudio).set({ unusedSince: now }).where(these(fresh))
+
+    const before = now.getTime() - UNUSED_KEEP_MS
+    const expired = keysWhere(
+      (row) =>
+        !keep.has(row.key) && row.unusedSince !== null && row.unusedSince.getTime() <= before,
+    )
+    if (!expired.length) return 0
+    return db.transaction(async (tx) => {
+      // Замок сайта держит save() и смену голоса: тот же ключ не запишется, пока удаляется файл
+      const [site] = await tx
+        .select({ settings: sites.settings })
+        .from(sites)
+        .where(eq(sites.id, siteId))
+        .for('update')
+      const current = site && readLearnAudioSettings(site.settings)
+      // Голос успели сменить: что нужно, решит следующий проход
+      if (current?.voice !== settings.voice || current.speed !== settings.speed) return 0
+      const removed = await tx
+        .delete(learnAudio)
+        .where(these(expired))
+        .returning({ file: learnAudio.file })
+      // До фиксации: не удалился файл — строки остаются, и следующий проход повторит
+      await storage.remove(removed.map(({ file }) => file))
+      return removed.length
+    })
+  }
+
+  let cleanedAt = Number.NEGATIVE_INFINITY
+
   return {
+    /**
+     * Раз в сутки удаляет записи, которые давно ничему не нужны: после смены голоса или текста
+     * они копились бы на диске и в бэкапах. Возвращает число удалённых
+     */
+    async cleanup(now: Date) {
+      if (now.getTime() - cleanedAt < DAY_MS) return 0
+      cleanedAt = now.getTime()
+      let removed = 0
+      const recorded = await db.selectDistinct({ siteId: learnAudio.siteId }).from(learnAudio)
+      for (const { siteId } of recorded) removed += await cleanupSite(siteId, now)
+      return removed
+    },
+
     /** Есть новая работа: разбудить ждущие запросы очереди */
     wake() {
       for (const resolve of waiters) resolve()
@@ -561,10 +709,9 @@ export function learnAudioRepo(db: Db, storage: MediaStorage) {
         )
         .orderBy(desc(learnAudio.createdAt), asc(learnAudio.key))
       const keys: LearnAudioMap['keys'] = {}
-      for (const row of rows) {
-        const id = byHash.get(row.phraseHash)
-        if (id && (!keys[id] || (row.voice === settings.voice && row.speed === settings.speed)))
-          keys[id] = row.key
+      for (const [hash, key] of servedKeys(rows, settings)) {
+        const id = byHash.get(hash)
+        if (id) keys[id] = key
       }
       const ready = Object.values(keys)
       if (ready.length)
