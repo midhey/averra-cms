@@ -509,14 +509,12 @@ export async function importTemplate({
   db,
   storage,
   images,
-  maxBytes,
   siteId,
   bytes,
 }: {
   db: Db
   storage: MediaStorage
   images: ImageProcessor
-  maxBytes: number
   siteId: string
   bytes: Uint8Array
 }) {
@@ -570,12 +568,11 @@ export async function importTemplate({
     size: number
     id: string
   }[] = []
-  // До первой записи проверяем все оригиналы тем же обработчиком, что POST медиатеки.
+  // До первой записи проверяем все оригиналы тем же обработчиком, что POST медиатеки. Кроме предела
+  // загрузки: он про файл человека, а оригинал в медиатеке перекодирован и бывает тяжелее него
   for (const item of template.media) {
     const data = files.get(item.file)
     if (!data) throw new TemplateError('Не найден оригинал картинки в архиве')
-    if (data.length > maxBytes)
-      throw new TemplateError('Картинка в шаблоне превышает лимит медиатеки')
     const upload = await prepare(data)
     if (!upload.ok) throw new TemplateError(upload.failure.message)
     prepared.push({ item, upload, size: upload.size ?? data.length, id: crypto.randomUUID() })
