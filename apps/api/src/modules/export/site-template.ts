@@ -3,8 +3,10 @@ import {
   applyCustomBlocks,
   collectMediaRefs,
   customPlaceIssues,
+  exampleIssues,
   footerMediaIds,
   headerMediaIds,
+  isCustomBlockType,
   LEGAL_NOTE_BLOCK_ID,
   LearnMenuTarget,
   legacyTheme,
@@ -100,7 +102,10 @@ const privatePattern = (values: readonly string[]) =>
       )
     : undefined
 
-/** Свои ссылки и ключи: должны совпадать с адресами страниц, id блоков и ключами курсов */
+/**
+ * Свои ссылки и ключи: должны совпадать с адресами страниц, id блоков и ключами курсов. Имена — из
+ * схем Averra, поэтому в данных своих блоков (isOwnData) они ничего не значат
+ */
 const REFERENCE_KEYS: ReadonlySet<string> = new Set([
   'id',
   'type',
@@ -119,9 +124,23 @@ const REFERENCE_KEYS: ReadonlySet<string> = new Set([
   'windowCss',
   'origins',
 ])
-/** Ссылка внутри сайта — только в поле ссылки: «#Название» в тексте остаётся текстом */
-const isInternalLink = (key: string | number | undefined, text: string) =>
-  /^(href|url|policyUrl|from|to)$/.test(String(key)) && /^[/#]\S*$/.test(text)
+/**
+ * Данные своего блока, шапки и подвала: имена полей придумал человек, и «page» или «format» там —
+ * обычный текст. Служебное в них — только картинка и ссылка с кнопки (href)
+ */
+const isOwnData = (path: Path, parent: object) =>
+  /^(site\.(header|footer)\.custom\.props|customBlocks\.\d+\.definition\.example)$/.test(
+    pathKey(path),
+  ) ||
+  (path.at(-1) === 'props' && 'type' in parent && isCustomBlockType(String(parent.type)))
+
+/**
+ * Ссылка внутри сайта — только в поле ссылки: «#Название» в тексте остаётся текстом. «//» и «/\» в
+ * начале браузер читает как адрес другого сайта
+ */
+const isInternalLink = (key: string | number | undefined, text: string, own: boolean) =>
+  (own ? /^href$/ : /^(href|url|policyUrl|from|to)$/).test(String(key)) &&
+  /^(#|\/(?![/\\]))\S*$/.test(text)
 
 type Path = readonly (string | number)[]
 const pathKey = (path: readonly PropertyKey[]) => path.map(String).join('.')
@@ -161,9 +180,9 @@ function withoutOrganization(
     if (secrets) text = text.replace(secrets, full ? '[Заполните своё]' : '…')
     return substitute === 'empty' && text === '…' ? '' : text
   }
-  const clean = (item: unknown, path: Path): unknown => {
+  const clean = (item: unknown, path: Path, own = false): unknown => {
     if (typeof item === 'string') {
-      if (isInternalLink(path.at(-1), item)) return item
+      if (isInternalLink(path.at(-1), item, own)) return item
       const text = cleanText(item, substitutes.get(pathKey(path)) ?? 'full')
       if (text !== item) changed.add(pathKey(path))
       return text
@@ -172,20 +191,20 @@ function withoutOrganization(
       // Подстановка в пути robots.txt сломала бы директиву и не помогла бы на новом домене.
       if (pathKey(path) === 'site.settings.robotsRules')
         return item.filter((rule) => rule === cleanText(rule, 'full'))
-      return item.map((child, index) => clean(child, [...path, index]))
+      return item.map((child, index) => clean(child, [...path, index], own))
     }
     if (item && typeof item === 'object') {
       const at = pathKey(path)
       return Object.fromEntries(
         Object.entries(item).map(([key, child]) => [
           key,
-          REFERENCE_KEYS.has(key) ||
+          (own ? key === 'mediaId' : REFERENCE_KEYS.has(key)) ||
           (/^site\.header\.menu\.\d+$/.test(at) &&
             key === 'learn' &&
             LearnMenuTarget.safeParse(child).success) ||
           at.startsWith('site.settings.localBusiness.openingHours.')
             ? child
-            : clean(child, [...path, key]),
+            : clean(child, [...path, key], own || isOwnData([...path, key], item)),
         ]),
       )
     }
@@ -196,7 +215,10 @@ function withoutOrganization(
 
 type FieldIssue = { path: readonly PropertyKey[]; code?: string; message: string }
 
-/** Поля своих блоков, шапки и подвала: их пределы — в определениях, а не в схеме шаблона */
+/**
+ * Поля своих блоков, шапки, подвала и примеры в определениях: их пределы — в определениях, а не в
+ * схеме шаблона. Импорт сверяет их так же
+ */
 function customFieldIssues({ pages, customBlocks, site }: SiteTemplate): FieldIssue[] {
   const definitions = customBlocks.flatMap((block) => (block.published ? [block.definition] : []))
   return [
@@ -209,6 +231,12 @@ function customFieldIssues({ pages, customBlocks, site }: SiteTemplate): FieldIs
     ...(['header', 'footer'] as const).flatMap((place) =>
       customPlaceIssues(site[place]?.custom ?? null, place, definitions).map((issue) => ({
         path: ['site', place, ...issue.path.split('.')],
+        message: issue.message,
+      })),
+    ),
+    ...customBlocks.flatMap(({ definition }, index) =>
+      exampleIssues(definition).map((issue) => ({
+        path: ['customBlocks', index, 'definition', ...issue.path.split('.')],
         message: issue.message,
       })),
     ),
@@ -241,8 +269,9 @@ function placeOf(path: readonly PropertyKey[], draft: TemplateDraft) {
 }
 
 /**
- * Шаблон без реквизитов, который пройдёт проверку и при импорте. Где заглушка не подходит полю,
- * пробуем короче; не подошло ничего — называем поле: молча реквизит в шаблон не попадает
+ * Шаблон без реквизитов, поля которого примет и импорт. Где заглушка не подходит полю, пробуем
+ * короче; не подошло ничего — называем поле: молча реквизит в шаблон не попадает. Поле, негодное и
+ * без замен, называем здесь же: на новой установке исправить его уже негде
  */
 function templateWithout(
   draft: TemplateDraft,
@@ -258,8 +287,8 @@ function templateWithout(
       : parsed.error.issues
     const ours = issues.filter(({ path }) => changed.has(pathKey(path)))
     if (ours.length === 0) {
-      if (parsed.success) return parsed.data
-      const [issue] = parsed.error.issues
+      const [issue] = issues
+      if (parsed.success && !issue) return parsed.data
       throw new TemplateError(
         `Шаблон не собрать: ${placeOf(issue?.path ?? [], draft)} — ${issue?.message}. Исправьте и выгрузите ещё раз`,
       )

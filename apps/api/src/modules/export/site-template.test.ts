@@ -1,6 +1,7 @@
 import { randomBytes } from 'node:crypto'
 import {
   CustomBlockDraft,
+  type CustomBlockDraftInput,
   defaultFooter,
   defaultTheme,
   demoPage,
@@ -335,38 +336,143 @@ describe('шаблоны сайта', () => {
     expect(main.blocks[1]?.props).toEqual({ courseSlug: 'holst-english' })
   })
 
-  it('обязательное поле своего блока короче заглушки: не пустеет, шаблон встаёт на новый сайт', async () => {
-    const source = await api.createSite()
+  /** Сайт организации с опубликованным своим блоком: он стоит на главной с такими данными */
+  async function siteWithBlock(
+    organization: Parameters<typeof Organization.parse>[0],
+    { example, ...block }: Pick<CustomBlockDraftInput, 'fields' | 'template' | 'example'>,
+    props: Record<string, unknown> = example ?? {},
+    { url = '', published = true } = {},
+  ) {
+    const siteId = await api.createSite()
     const definition = CustomBlockDraft.parse({
       ...starterCustomBlock('badge', 'Значок'),
-      fields: [{ type: 'text', name: 'mark', label: 'Знак', required: true, maxLength: 5 }],
-      template: '<p>{{ mark }}</p>',
-      example: { mark: 'АБВ' },
+      ...block,
+      example,
     })
     await api.db.insert(customBlocks).values({
-      siteId: source,
+      siteId,
       key: definition.key,
       draft: definition,
-      published: definition,
-      publishedAt: new Date(),
+      ...(published && { published: definition, publishedAt: new Date() }),
     })
     await api.db
       .update(sites)
       .set({
-        settings: {
-          ...newSiteSettings(),
-          organization: Organization.parse({ name: 'ВМК', inn: '1234567890' }),
-        },
+        settings: { ...newSiteSettings(), url, organization: Organization.parse(organization) },
+      })
+      .where(eq(sites.id, siteId))
+    const content = PageContent.parse({ blocks: [{ id: 'badge', type: 'custom:badge', props }] })
+    await api.db.update(pages).set({ draft: content }).where(eq(pages.siteId, siteId))
+    return siteId
+  }
+
+  it('поля своих блоков, шапки и подвала — обычный текст, как бы их ни назвали', async () => {
+    // page в шапке и подвале — страница сайта: поля с таким именем там не бывает
+    const placeNames = ['format', 'file', 'key', 'type', 'slug', 'template', 'script', 'url']
+    const names = ['page', ...placeNames]
+    const own = (keys: string[]) => ({
+      fields: keys.map((name) => ({ type: 'text' as const, name, label: name })),
+      template: keys.map((name) => `<p>{{ ${name} }}</p>`).join(''),
+    })
+    const filled = (keys: string[], text: string) =>
+      Object.fromEntries(keys.map((name) => [name, text]))
+    const details = 'ООО Ромашка, +79991234567'
+    const source = await siteWithBlock(
+      { name: 'ООО Ромашка', phone: '+79991234567' },
+      { ...own(names), example: filled(names, details) },
+    )
+    for (const place of ['header', 'footer'] as const) {
+      const definition = CustomBlockDraft.parse({
+        ...starterCustomBlock(`own-${place}`, 'Своё место', place),
+        ...own(placeNames),
+        example: {},
+      })
+      await api.db.insert(customBlocks).values({
+        siteId: source,
+        key: definition.key,
+        draft: definition,
+        published: definition,
+        publishedAt: new Date(),
+      })
+    }
+    const props = filled(placeNames, details)
+    await api.db
+      .update(sites)
+      .set({
+        headerPublished: Header.parse({ custom: { key: 'own-header', props } }),
+        footerPublished: { ...defaultFooter, custom: { key: 'own-footer', props } },
       })
       .where(eq(sites.id, source))
-    await api.db
-      .update(pages)
-      .set({
-        draft: PageContent.parse({
-          blocks: [{ id: 'badge', type: 'custom:badge', props: { mark: 'ВМК' } }],
-        }),
-      })
-      .where(eq(pages.siteId, source))
+    const bytes = await archive(source)
+    const { site, pages: exportedPages, customBlocks: blocks } = readTemplateArchive(bytes).template
+    const text = '[Заполните своё], [Заполните своё]'
+    const cleaned = filled(names, text)
+    expect(exportedPages[0]?.content.blocks[0]?.props).toEqual(cleaned)
+    expect(blocks.find(({ definition }) => definition.key === 'badge')?.definition.example).toEqual(
+      cleaned,
+    )
+    const placeCleaned = filled(placeNames, text)
+    expect(site.header?.custom).toEqual({ key: 'own-header', props: placeCleaned })
+    expect(site.footer?.custom).toEqual({ key: 'own-footer', props: placeCleaned })
+    await restore(await api.createSite(), bytes)
+  })
+
+  it('реквизит в примере своего блока: короткое поле очищено, шаблон встаёт на новый сайт', async () => {
+    const source = await siteWithBlock(
+      { name: 'ВМК' },
+      {
+        fields: [
+          { type: 'text', name: 'mark', label: 'Знак', maxLength: 5 },
+          { type: 'text', name: 'code', label: 'Код', required: true, maxLength: 5 },
+        ],
+        template: '<p>{{ mark }}{{ code }}</p>',
+        example: { mark: 'ВМК', code: 'ВМК' },
+      },
+    )
+    const bytes = await archive(source)
+    const { template } = readTemplateArchive(bytes)
+    expect(template.customBlocks[0]?.definition.example).toEqual({ mark: '', code: '…' })
+    expect(await restore(await api.createSite(), bytes)).toEqual({ pages: 1, media: 0 })
+  })
+
+  it('ссылка на свой домен без https: — не внутренняя: домен заменён', async () => {
+    const fields = [
+      { type: 'link' as const, name: 'more', label: 'Ссылка' },
+      { type: 'link' as const, name: 'inner', label: 'Своя страница' },
+    ]
+    const inner = { label: 'О нас', href: '/about#team' }
+    const source = await siteWithBlock(
+      {},
+      { fields, template: '<p>текст</p>', example: {} },
+      { more: { label: 'Сайт', href: '//client-shop.ru/a' }, inner },
+      { url: 'https://client-shop.ru' },
+    )
+    const { template } = readTemplateArchive(await archive(source))
+    expect(template.pages[0]?.content.blocks[0]?.props).toEqual({
+      more: { label: 'Сайт', href: '//example.invalid/a' },
+      inner,
+    })
+  })
+
+  it('поле, которое не примет импорт, называет уже выгрузка', async () => {
+    const fields = [{ type: 'text' as const, name: 'mark', label: 'Знак', maxLength: 5 }]
+    const block = { fields, template: '<p>{{ mark }}</p>' }
+    const unpublished = await siteWithBlock({}, { ...block, example: {} }, {}, { published: false })
+    await expect(archive(unpublished)).rejects.toThrow(/поле blocks\.0\.type — .*нет на сайте/)
+    const example = await siteWithBlock({}, { ...block, example: { mark: 'Длинный' } }, {})
+    await expect(archive(example)).rejects.toThrow('свой блок «Значок», поле example.mark')
+  })
+
+  it('обязательное поле своего блока короче заглушки: не пустеет, шаблон встаёт на новый сайт', async () => {
+    const source = await siteWithBlock(
+      { name: 'ВМК', inn: '1234567890' },
+      {
+        fields: [{ type: 'text', name: 'mark', label: 'Знак', required: true, maxLength: 5 }],
+        template: '<p>{{ mark }}</p>',
+        example: { mark: 'АБВ' },
+      },
+      { mark: 'ВМК' },
+    )
     const bytes = await archive(source)
     const { template } = readTemplateArchive(bytes)
     expect(template.pages[0]?.content.blocks[0]?.props).toEqual({ mark: '…' })
