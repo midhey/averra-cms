@@ -30,6 +30,7 @@ import { LearnStatus, LearnWriteError, learnConflictNote, useLearnUnsaved } from
 import {
   courseApi,
   courseQuery,
+  keepPlacementDraft,
   learnWrite,
   placementQuery,
   useLearnRefresh,
@@ -199,7 +200,10 @@ export function PlacementScreen({ slug }: { slug: string }) {
               json,
             }),
           ),
-        ).then(() => undefined),
+        ).then(() => {
+          keepPlacementDraft(queryClient, { siteId, slug }, json.questions)
+          return undefined
+        }),
       {
         onSuccess: () => {
           setEdits(undefined)

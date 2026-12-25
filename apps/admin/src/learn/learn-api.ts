@@ -1,8 +1,11 @@
 import {
+  draftVersion,
   type LearnCabinetSettings,
   type LearnCabinetSettingsUpdate,
   type LearnLessonContent,
   type LearnOverviewQuery,
+  type LearnPlacementBank,
+  type LearnReferenceContent,
   settingsVersion,
 } from '@averra/schema'
 import { type QueryClient, queryOptions, useMutation, useQueryClient } from '@tanstack/react-query'
@@ -140,6 +143,28 @@ export const referenceArticleQuery = (siteId: string, slug: string, key: string)
     },
   })
 
+/**
+ * Записанный черновик статьи — сразу в кеш, как у урока (keepLessonDraft), и в строку списка: по
+ * ней видно, что статью можно опубликовать
+ */
+export function keepReferenceDraft(
+  queryClient: QueryClient,
+  { siteId, slug, key }: CourseRef & { key: string },
+  draft: LearnReferenceContent,
+) {
+  const version = draftVersion(draft)
+  const article = queryClient.setQueryData(
+    referenceArticleQuery(siteId, slug, key).queryKey,
+    (article) => article && { ...article, draft, version },
+  )
+  const changed = version !== draftVersion(article?.published ?? null)
+  queryClient.setQueryData(referenceQuery(siteId, slug).queryKey, (rows) =>
+    rows?.map((row) =>
+      row.key === key ? { ...row, title: draft.title, level: draft.level, changed } : row,
+    ),
+  )
+}
+
 export const placementQuery = (siteId: string, slug: string) =>
   queryOptions({
     queryKey: [...learnKey(siteId), 'placement', slug],
@@ -150,6 +175,23 @@ export const placementQuery = (siteId: string, slug: string) =>
       return response.json()
     },
   })
+
+/**
+ * Записанный банк теста — сразу в кеш, как у урока (keepLessonDraft). Первый банк курса тоже: на
+ * экране его ещё нет
+ */
+export function keepPlacementDraft(
+  queryClient: QueryClient,
+  { siteId, slug }: CourseRef,
+  draft: LearnPlacementBank,
+) {
+  queryClient.setQueryData(placementQuery(siteId, slug).queryKey, (bank) => ({
+    published: null,
+    ...bank,
+    draft,
+    version: draftVersion(draft),
+  }))
+}
 
 export const learnHistoryQuery = (param: CourseRef, target: LearnTarget) =>
   queryOptions({

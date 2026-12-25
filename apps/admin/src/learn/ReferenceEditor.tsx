@@ -15,6 +15,7 @@ import { StatusPill } from '../ui/StatusPill'
 import { LearnStatus, LearnWriteError, learnConflictNote, useLearnUnsaved } from './authoring-ui'
 import lessonStyles from './LessonEditor.module.scss'
 import {
+  keepReferenceDraft,
   learnWrite,
   type ReferenceArticleRow,
   referenceApi,
@@ -126,7 +127,10 @@ export function ReferenceEditor({
                   json: { content: sent },
                 }),
               ),
-            ).then(() => undefined)
+            ).then(() => {
+              keepReferenceDraft(queryClient, { ...param, key: articleKey }, sent)
+              return undefined
+            })
           : referenceApi.$post({ param, json: parsed.data }),
       {
         onSuccess: () => {
