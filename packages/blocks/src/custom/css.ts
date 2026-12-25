@@ -250,6 +250,39 @@ function brokenStringLine(css: string): number | undefined {
   return undefined
 }
 
+/** Имя анимации: одно слово. Кавычки и скобки сломали бы имя с ключом блока */
+const KEYFRAMES_NAME = /^-?[\p{L}_][\p{L}\p{N}_-]*$/u
+
+const CLOSING: Readonly<Record<string, string>> = { '(': ')', '[': ']' }
+
+/**
+ * Что не так с @-правилом, или undefined. Незакрытую скобку условия postcss дочитывает до конца
+ * CSS: тела у правила нет, а всё за ним — его условие, не проверенное и без области блока
+ */
+function atRuleProblem({ name, params, nodes }: AtRule): string | undefined {
+  if (!nodes) return `@${name} без { … }: проверьте, закрыты ли скобки в условии`
+  if (name.toLowerCase().endsWith('keyframes')) {
+    return KEYFRAMES_NAME.test(params.trim())
+      ? undefined
+      : 'Имя @keyframes — одно слово из букв, цифр, «-» и «_»'
+  }
+  const open: string[] = []
+  let quote: string | undefined
+  for (const char of params) {
+    if (char === '\\') return `Обратная косая черта в условии @${name} запрещена`
+    if (quote) {
+      if (char === quote) quote = undefined
+    } else if (char === '"' || char === "'") quote = char
+    else if (CLOSING[char]) open.push(CLOSING[char])
+    else if ((char === ')' || char === ']') && open.pop() !== char) {
+      return `В условии @${name} лишняя «${char}»`
+    } else if (char === '{' || char === '}' || char === ';') {
+      return `В условии @${name} не может быть «${char}»`
+    }
+  }
+  return open.length > 0 || quote ? `В условии @${name} не закрыта скобка или кавычка` : undefined
+}
+
 const HEX_COLOR = /^#(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$/i
 
 type CompileOptions = {
@@ -324,6 +357,12 @@ export function compileCustomCss(
     }
     if (!ALLOWED_AT_RULES.has(name)) {
       add('error', line, AT_RULE_MESSAGES[name] ?? `@${rule.name} в блоке недоступен`)
+      rule.remove()
+      return
+    }
+    const problem = atRuleProblem(rule)
+    if (problem) {
+      add('error', line, problem)
       rule.remove()
       return
     }

@@ -1,4 +1,4 @@
-import { type CustomBlockMap, customBlocksCss, Page, themeBackgroundCss } from '@averra/blocks'
+import { type CustomBlockMap, customBlockSheets, Page, themeBackgroundCss } from '@averra/blocks'
 import baseCss from '@averra/blocks/base.css?inline'
 import {
   customBlockKeysOf,
@@ -205,15 +205,15 @@ export function Preview(props: PreviewProps) {
   const width = fluid ? Math.max(FLUID_DESKTOP_WIDTH, available ?? 0) : DEVICE_WIDTHS[device]
   const scale = actual || available === null ? 1 : Math.min(1, available / width)
   const selectionStyle = useMemo(() => frameDocument?.createElement('style'), [frameDocument])
-  // CSS своих блоков страницы — отдельным тегом после темы, как в <head> сайта: меняется вместе с
-  // содержимым, а не с темой
-  const customStyle = useMemo(() => frameDocument?.createElement('style'), [frameDocument])
+  // CSS своих блоков страницы — после темы, каждому свой <style>, как в <head> сайта: меняется
+  // вместе с содержимым, а не с темой
+  const customStyles = useRef<HTMLStyleElement[]>([])
   const customBlocks = props.customBlocks
   const placeKeys = props.placeKeys?.join(' ') ?? ''
-  const customCss = useMemo(
+  const customSheets = useMemo(
     () =>
       customBlocks
-        ? customBlocksCss(
+        ? customBlockSheets(
             [
               ...new Set([
                 ...placeKeys.split(' ').filter(Boolean),
@@ -223,12 +223,9 @@ export function Preview(props: PreviewProps) {
             customBlocks,
             media,
           )
-        : '',
+        : [],
     [content, customBlocks, media, placeKeys],
   )
-  useEffect(() => {
-    if (customStyle) customStyle.textContent = customCss
-  }, [customStyle, customCss])
   const blockIds = useMemo(() => new Set(content.blocks.map((block) => block.id)), [content])
 
   // Рамка уменьшается целиком, если колонка уже выбранной рамки (и «Компьютера» в 1024 px)
@@ -258,7 +255,7 @@ export function Preview(props: PreviewProps) {
   // шрифты и тема сайта и подсветка выбранного блока. Vite подменяет стили при правках, поэтому
   // следим за <head> админки и копируем заново
   useLayoutEffect(() => {
-    if (!frameDocument || !selectionStyle || !customStyle) return
+    if (!frameDocument || !selectionStyle) return
     // Шрифты темы — перед её переменными, фон-картинка страницы — после, как в <head> сайта
     const themeCss = previewFontCss(theme) + themeToCss(theme) + themeBackgroundCss(theme, media)
     const sync = () => {
@@ -267,7 +264,7 @@ export function Preview(props: PreviewProps) {
         ...copied,
         styleElement(frameDocument, baseCss),
         styleElement(frameDocument, themeCss),
-        customStyle,
+        ...customStyles.current,
         selectionStyle,
       )
     }
@@ -275,7 +272,21 @@ export function Preview(props: PreviewProps) {
     const observer = new MutationObserver(sync)
     observer.observe(document.head, { childList: true, subtree: true, characterData: true })
     return () => observer.disconnect()
-  }, [frameDocument, theme, media, selectionStyle, customStyle])
+  }, [frameDocument, theme, media, selectionStyle])
+
+  // Правка CSS одного блока меняет один тег: остальные стили браузер не разбирает заново
+  useLayoutEffect(() => {
+    if (!frameDocument || !selectionStyle) return
+    const current = customStyles.current
+    const next = customSheets.map((css, index) => {
+      const style = current[index] ?? frameDocument.createElement('style')
+      if (style.textContent !== css) style.textContent = css
+      return style
+    })
+    for (const style of current.slice(next.length)) style.remove()
+    selectionStyle.before(...next.slice(current.length))
+    customStyles.current = next
+  }, [frameDocument, selectionStyle, customSheets])
 
   const interactive = onSelectBlock !== undefined
   useEffect(() => {

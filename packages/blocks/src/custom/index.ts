@@ -31,7 +31,7 @@ export {
   type CustomBlockMap,
   customBlockCss,
   customBlockProblems,
-  customBlocksCss,
+  customBlockSheets,
   mediaUrlIn,
   type RenderableCustomBlock,
   renderCustomBlockHtml,

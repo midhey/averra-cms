@@ -1,6 +1,8 @@
 import { randomUUID } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
+import { demoPage, demoPageTitle, MAIN_PAGE_SLUG } from '@averra/schema'
+import type { FrameLocator, Locator, Page } from '@playwright/test'
 import sharp from 'sharp'
 import { urls } from '../urls'
 import { editor, expect, sites, test } from './fixtures'
@@ -307,4 +309,68 @@ test('закрытое окно popover не открывается CSS блок
   await site.getByRole('button', { name: 'Открыть' }).click()
   expect(await display(), 'открытое окно показывается').toBe('block')
   await context.close()
+})
+
+test('CSS каждого своего блока — в своём <style>: незакрытая скобка в одном не гасит соседний', async ({
+  page,
+  demoSite,
+}) => {
+  const siteId = demoSite.id
+  const blocks = sites[':siteId']['custom-blocks']
+  const publishBlock = async (key: string, css: string) => {
+    const param = { siteId, key }
+    expect((await blocks.$post({ param: { siteId }, json: { key, title: key } })).status).toBe(201)
+    const draft = {
+      key,
+      title: key,
+      description: 'Блок со своими стилями',
+      category: 'about' as const,
+      fields: [{ type: 'text' as const, name: 'title', label: 'Заголовок', required: true }],
+      template: '<p class="t">{{ title }}</p>',
+      css,
+      script: '',
+      example: { title: key },
+    }
+    const saved = await blocks[':key'].$put({ param, json: draft })
+    if (!saved.ok) throw new Error(`Блок не сохранён: ${saved.status}`)
+    const published = await blocks[':key'].publish.$post({ param, json: { draft } })
+    expect(published.status).toBe(200)
+  }
+  await publishBlock('first-css', '.t { letter-spacing: 3px }')
+  await publishBlock('second-css', '.t { letter-spacing: 7px }')
+  const param = { siteId, slug: MAIN_PAGE_SLUG }
+  const place = (key: string) => ({
+    id: key,
+    type: `custom:${key}` as const,
+    props: { title: key },
+  })
+  const content = { blocks: [...demoPage.blocks, place('first-css'), place('second-css')] }
+  const main = sites[':siteId'].pages[':slug']
+  expect((await main.$put({ param, json: { title: demoPageTitle, content } })).status).toBe(200)
+  expect((await main.publish.$post({ json: {}, param })).status).toBe(200)
+
+  /**
+   * Дописываем в стили первого блока незакрытое условие: второй блок обязан остаться с видом.
+   * Возвращает, сколько тегов <style> несут стили первого и сколько — сразу обоих
+   */
+  const breakFirst = (head: Locator) =>
+    head.evaluate((node) => {
+      const styles = [...node.querySelectorAll('style')]
+      const own = styles.filter((style) => style.textContent?.includes('"first-css"] .t'))
+      const both = own.filter((style) => style.textContent?.includes('"second-css"] .t'))
+      for (const style of own) style.append(' @media (max-width: 600px { .t { gap: 0 } }')
+      return [own.length, both.length]
+    })
+  const check = async (root: Page | FrameLocator, where: string) => {
+    const text = root.locator('[data-custom-block="second-css"] .t')
+    await expect(text, where).toHaveCSS('letter-spacing', '7px')
+    expect(await breakFirst(root.locator('head')), where).toEqual([1, 0])
+    await expect(text, where).toHaveCSS('letter-spacing', '7px')
+  }
+  await page.goto(urls.renderer)
+  await check(page, 'сайт')
+  await page.goto('/script')
+  await check(page.frameLocator('iframe[title="Предпросмотр главной"]'), 'предпросмотр')
+  await page.getByRole('switch', { name: 'Выполнять скрипты' }).check()
+  await check(page.frameLocator('iframe[title="Главная со скриптами"]'), 'рамка со скриптами')
 })

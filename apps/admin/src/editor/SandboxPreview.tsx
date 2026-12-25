@@ -1,4 +1,4 @@
-import { type CustomBlockMap, customBlocksCss, Page } from '@averra/blocks'
+import { type CustomBlockMap, customBlockSheets, Page } from '@averra/blocks'
 import baseCss from '@averra/blocks/base.css?inline'
 import {
   customBlockKeysOf,
@@ -113,7 +113,7 @@ export function SandboxPreview(props: SandboxPreviewProps) {
         ...customBlockKeysOf({ blocks: visibleBlocks(content.blocks) }),
       ]),
     ]
-    const customCss = customBlocks ? customBlocksCss(keys, customBlocks, media) : ''
+    const customSheets = customBlocks ? customBlockSheets(keys, customBlocks, media) : []
     let body: string
     try {
       body = renderToStaticMarkup(
@@ -133,7 +133,8 @@ export function SandboxPreview(props: SandboxPreviewProps) {
           copied,
           styleTag(baseCss),
           styleTag(previewFontCss(theme) + themeToCss(theme)),
-          styleTag(customCss),
+          // Каждому своему блоку — свой <style>, как на сайте
+          ...customSheets.map(styleTag),
         ].join(''),
         body,
         scripts: run,

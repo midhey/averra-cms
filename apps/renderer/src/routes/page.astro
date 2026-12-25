@@ -3,7 +3,7 @@ import {
   CONTENT_ID,
   consentPageHref,
   cookieNoticeView,
-  customBlocksCss,
+  customBlockSheets,
   FooterSlot,
   HeaderSlot,
   headerButtonShape,
@@ -211,10 +211,12 @@ const windows = needed.windows.flatMap((candidate) => {
   return view ? [view] : []
 })
 const ownKeys = [...new Set([...pageKeys, ...needed.windowKeys])]
-// CSS своих блоков страницы — один раз на тип, после темы: роли темы в нём уже определены
-const customCss =
-  customBlocksCss(ownKeys, customBlocks, media) +
-  (windows.length > 0 ? windowCssForPage(site.theme.windowCss, media) : '')
+// CSS своих блоков страницы и окон — после темы: роли темы в нём уже определены. Каждому — свой
+// <style>: ошибка в CSS одного блока не дотягивается до остальных
+const customSheets = [
+  ...customBlockSheets(ownKeys, customBlocks, media),
+  windows.length > 0 ? windowCssForPage(site.theme.windowCss, media) : '',
+].filter(Boolean)
 // Свой блок, чьи данные не подходят под опубликованное определение, на сайт не попадает: сборка
 // идёт дальше, а причина — в журнале сборки
 const customBlockError = (blockId: string, message: string) =>
@@ -254,7 +256,7 @@ if (import.meta.env.DEV) {
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <Fragment set:html={head.join('\n')} />
     <style is:inline set:html={themeCss}></style>
-    {customCss && <style is:inline set:html={customCss} />}
+    {customSheets.map((css) => <style is:inline set:html={css} />)}
     <Fragment set:html={jsonLd.join('\n')} />
   </head>
   <body>
