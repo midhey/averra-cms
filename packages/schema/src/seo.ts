@@ -132,13 +132,30 @@ export function pageCanonicalUrl(
   return `${siteUrl.replace(/\/+$/, '')}${path}`
 }
 
-/** Путь ссылки https на этот сайт (/… с ?… и #…), или undefined — ссылка на другой сайт */
+// У схемы нет типов среды (DOM, Node), а сам URL есть и в браузере, и в Node
+const { URL } = globalThis as unknown as {
+  URL: new (href: string) => { protocol: string; host: string; username: string }
+}
+
+/**
+ * Путь ссылки https на этот сайт (/… с ?… и #…), или undefined — ссылка на другой сайт. Хост
+ * сравнивает URL, а не текст: пример.рф и его punycode, домен с :443 и без — один сайт
+ */
 function sameSiteRest(href: string, siteUrl: string | null) {
   if (!siteUrl) return undefined
-  const origin = siteUrl.toLowerCase().replace(/\/$/, '')
-  const lower = href.toLowerCase()
-  if (lower !== origin && !lower.startsWith(`${origin}/`)) return undefined
-  return href.slice(origin.length) || '/'
+  // Путь берём из записи как есть (URL его перекодировал бы), хост — через URL
+  const rest = /^https:\/\/[^/?#\\]+(.*)$/is.exec(href)?.[1]
+  if (rest === undefined || (rest && !/^[/?#]/.test(rest))) return undefined
+  try {
+    const site = new URL(siteUrl)
+    const target = new URL(href)
+    if (target.protocol !== site.protocol || target.host !== site.host || target.username) {
+      return undefined
+    }
+  } catch {
+    return undefined
+  }
+  return rest.startsWith('/') ? rest : `/${rest}`
 }
 
 /**
