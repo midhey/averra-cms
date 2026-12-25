@@ -255,7 +255,10 @@ test('прогресс ученика виден на втором устрой�
 
     const admin = await owner.newPage()
     await admin.goto('/students')
-    await admin.getByRole('link', { name: new RegExp(email) }).click()
+    const studentLink = admin.getByRole('link', { name: new RegExp(email) })
+    await studentLink.click()
+    // До нажатия открыта карточка первого ученика списка: её прогресс бывает таким же
+    await expect(studentLink).toHaveAttribute('aria-current', 'page')
     await expect(
       admin.getByRole('region', { name: 'Прогресс по курсам', exact: true }).locator('dd'),
     ).toHaveText(/^1\s+из\s/)
