@@ -611,9 +611,10 @@ export function learnPaymentsService(db: Db, provider: PaymentProvider, effects:
 
     /**
      * Круг фоновой проверки: возвраты оплат без доступа доводим до конца, даже если уведомление
-     * провайдера не пришло, а ученик закрыл страницу оплаты
+     * провайдера не пришло, а ученик закрыл страницу оплаты. Остановка (signal) — между платежами:
+     * иначе при молчащем провайдере API ждал бы весь круг. Остальные возьмёт следующий круг
      */
-    async checkRefunds() {
+    async checkRefunds(signal?: AbortSignal) {
       const unfinished = await db
         .select()
         .from(learnPayments)
@@ -621,6 +622,7 @@ export function learnPaymentsService(db: Db, provider: PaymentProvider, effects:
         .orderBy(sql`${learnPayments.lastCheckedAt} asc nulls first`)
         .limit(refundsPerRound)
       for (const payment of unfinished) {
+        if (signal?.aborted) return
         await retryClosedSale(payment)
         await reportStuckRefund(payment)
       }

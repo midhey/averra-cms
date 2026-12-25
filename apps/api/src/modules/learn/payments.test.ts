@@ -1016,12 +1016,12 @@ describe('Продажа доступа к материалам', () => {
   )
 
   describe('фоновая проверка возвратов', () => {
-    const refundWatch = () =>
+    const refundWatch = (signal?: AbortSignal) =>
       learnPaymentsService(api.db, fake.provider, {
         wake: () => {},
         adminUrl: testOrigins.admin,
         log: (line) => logs.push(line),
-      }).checkRefunds()
+      }).checkRefunds(signal)
 
     const sellerLetters = async () =>
       (await api.db.select().from(mailOutbox)).filter(
@@ -1124,6 +1124,38 @@ describe('Продажа доступа к материалам', () => {
         expect(letters[0]?.data).toMatchObject({ term: noAccessReasons.stuck })
       },
     )
+
+    it('при остановке заканчивает начатый возврат, остальные ждут следующего круга', async () => {
+      const { id, remote, student } = await closedSale()
+      const refunds = vi
+        .spyOn(fake.provider, 'createRefund')
+        .mockRejectedValueOnce(new PaymentProviderError('unavailable'))
+      fake.setPayment(remote, { status: 'succeeded', method: 'bank_card' })
+      const poll = `${root}/payments/${id}`
+      expect((await request(api.app, poll, 'GET', undefined, student.headers)).status).toBe(200)
+      await later(id)
+      // Вторая такая же оплата с незавершённым возвратом
+      const second = { id: crypto.randomUUID(), refundId: crypto.randomUUID() }
+      await api.db.insert(learnPayments).values({
+        ...(await saved(id)),
+        ...second,
+        providerPaymentId: `${remote}-2`,
+      })
+
+      const stopping = new AbortController()
+      refunds.mockClear()
+      refunds.mockImplementation(async () => {
+        stopping.abort()
+        throw new PaymentProviderError('unavailable')
+      })
+      await refundWatch(stopping.signal)
+      expect(refunds).toHaveBeenCalledTimes(1)
+      const checked = refunds.mock.calls[0]?.[0].refundId
+
+      await refundWatch()
+      expect(refunds).toHaveBeenCalledTimes(2)
+      expect(refunds.mock.calls[1]?.[0].refundId).not.toBe(checked)
+    })
 
     it('не трогает продажи с доступом и продажи без начатого возврата', async () => {
       await offer()

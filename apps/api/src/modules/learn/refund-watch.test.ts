@@ -8,7 +8,7 @@ it('проверяет возвраты по кругу, переживает с
   const logError = vi.fn()
   let finish = () => {}
   const check = vi
-    .fn<() => Promise<void>>()
+    .fn<(signal: AbortSignal) => Promise<void>>()
     .mockRejectedValueOnce(new Error('База недоступна'))
     .mockImplementationOnce(
       () =>
@@ -25,12 +25,16 @@ it('проверяет возвраты по кругу, переживает с
   await vi.advanceTimersByTimeAsync(500)
   expect(check).toHaveBeenCalledTimes(2)
 
+  const signal = check.mock.lastCall?.[0]
+  expect(signal?.aborted).toBe(false)
   let stopped = false
   const stopping = watch.stop().then(() => {
     stopped = true
   })
   await vi.advanceTimersByTimeAsync(0)
   expect(stopped).toBe(false)
+  // Круг узнаёт об остановке сразу и сам решает, где закончить
+  expect(signal?.aborted).toBe(true)
   finish()
   await stopping
   await vi.advanceTimersByTimeAsync(1000)

@@ -1,7 +1,8 @@
 import { errorForLog } from '../../log-error'
 
 type RefundWatchOptions = {
-  check: () => Promise<void>
+  /** signal — API останавливают: круг заканчивает начатое и не берёт следующее */
+  check: (signal: AbortSignal) => Promise<void>
   intervalMs?: number
   firstDelayMs?: number
   logError?: (message: string, error: unknown) => void
@@ -14,19 +15,19 @@ export function startRefundWatch({
   firstDelayMs = 60_000,
   logError = console.error,
 }: RefundWatchOptions) {
-  let stopped = false
+  const stopping = new AbortController()
   let timer: ReturnType<typeof setTimeout> | undefined
   let running: Promise<void> | undefined
 
   function schedule(delay: number) {
     timer = setTimeout(() => {
-      running = check()
+      running = check(stopping.signal)
         .catch((error: unknown) =>
           logError('Продажи курсов: проверка возвратов не удалась', errorForLog(error)),
         )
         .finally(() => {
           running = undefined
-          if (!stopped) schedule(intervalMs)
+          if (!stopping.signal.aborted) schedule(intervalMs)
         })
     }, delay)
   }
@@ -34,7 +35,7 @@ export function startRefundWatch({
   schedule(firstDelayMs)
   return {
     async stop() {
-      stopped = true
+      stopping.abort()
       clearTimeout(timer)
       await running
     },
