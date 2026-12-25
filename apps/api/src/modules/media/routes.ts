@@ -21,6 +21,7 @@ import { type AuthEnv, notFound, requireSite } from '../../auth/middleware'
 import type { Db } from '../../db/client'
 import type { StoredVariant } from '../../db/schema'
 import { conflict } from '../../errors'
+import type { Tx } from '../../mail/outbox'
 import {
   type ImageProcessor,
   MAX_PIXELS,
@@ -222,6 +223,90 @@ export function createMediaPreparer(images: ImageProcessor) {
   return (data: Uint8Array) => (looksLikeSvg(data) ? prepareSvg(data) : prepareImage(data))
 }
 
+/** Где стоит картинка, которую удаляют: отказ с местом или undefined — нигде */
+async function mediaInUse(tx: Tx, siteId: string, mediaId: string, drafts: boolean) {
+  // Картинку в черновике или на сайте удалять нельзя: страница осталась бы с дырой.
+  // История версий не в счёт — версию с удалённой картинкой не дадут вернуть
+  const usage = await mediaRepo(tx).usage(siteId, mediaId)
+  if (usage.length > 0) {
+    const list = usage
+      .map((page) => `«${page.title}» (${pagePath(page.slug)}) — ${usageWhere(page)}`)
+      .join('; ')
+    const issues = usage.map((page) => ({
+      path: `pages.${page.slug}`,
+      message: usageWhere(page),
+    }))
+    const message = `Картинка используется на страницах: ${list}. Уберите её оттуда и опубликуйте страницы, тогда её можно будет удалить`
+    return conflict(message, issues)
+  }
+
+  // Логотип шапки — на каждой странице сайта (или в её черновике). Картинка в полях своего
+  // вида шапки или подвала — там же
+  const header = await headerRepo(tx).read(siteId)
+  const inHeader = [header?.draft, header?.published].some((item) => item?.logo === mediaId)
+  const footer = await footerRepo(tx).read(siteId)
+  const inPlace = [
+    ...headerMediaIds(header?.draft),
+    ...headerMediaIds(header?.published),
+    ...footerMediaIds(footer?.draft),
+    ...footerMediaIds(footer?.published),
+  ].includes(mediaId)
+  if (inPlace && !inHeader) {
+    const message =
+      'Картинка — в полях своего вида шапки или подвала. Замените её в разделе «Шапка и подвал», тогда её можно будет удалить'
+    return conflict(message, [{ path: 'header', message: 'шапка или подвал' }])
+  }
+  if (inHeader) {
+    const message =
+      'Картинка — логотип шапки сайта. Замените его в разделе «Шапка и подвал», тогда её можно будет удалить'
+    return conflict(message, [{ path: 'header', message: 'логотип шапки' }])
+  }
+
+  // Картинка темы (черновик или сайт): фон страницы или CSS окон — на каждой странице
+  const theme = await themeRepo(tx).read(siteId)
+  const themeRoles = themeMediaRoles([theme?.draft, theme?.published], mediaId)
+  if (themeRoles.length > 0) {
+    const where = themeRoles.join(' и ')
+    const message = `Картинка в теме сайта: ${where}. Замените или уберите её в разделе «Тема», тогда её можно будет удалить`
+    return conflict(message, [{ path: 'theme', message: where }])
+  }
+
+  // Картинка в настройках SEO (иконка, картинка для соцсетей, логотип) — тоже на сайте
+  const settings = await settingsRepo(tx).read(siteId)
+  const roles = settings ? settingsMediaRoles(settings, mediaId) : []
+  if (roles.length > 0) {
+    const message = `Картинка стоит в разделе «SEO»: ${roles.join(', ')}. Замените её там, тогда её можно будет удалить`
+    return conflict(
+      message,
+      roles.map((role) => ({ path: 'settings', message: role })),
+    )
+  }
+
+  // Картинка в CSS или примере своего блока: на сайте пропал бы фон, в каталоге — пример
+  const using = await customBlocksRepo(tx).usingMedia(siteId, mediaId)
+  const blocks = using.flatMap((block) =>
+    drafts
+      ? [{ key: block.key, title: block.title }]
+      : block.publishedTitle !== null && block.inPublished
+        ? [{ key: block.key, title: block.publishedTitle }]
+        : [],
+  )
+  // Только в черновике: удалить нельзя, но имя блока без права на черновики не называем
+  const hiddenOnly =
+    !drafts && using.some((block) => block.publishedTitle === null || !block.inPublished)
+  if (hiddenOnly) blocks.push({ key: HIDDEN_BLOCK_KEY, title: HIDDEN_BLOCK_TITLE })
+  if (blocks.length > 0) {
+    const list = blocks.map((block) => `«${block.title}»`).join(', ')
+    const message = `Картинка в своих блоках: ${list} (CSS или пример). Уберите её оттуда, тогда её можно будет удалить`
+    const issues = blocks.map((block) => ({
+      path: block.key === HIDDEN_BLOCK_KEY ? 'customBlocks' : `customBlocks.${block.key}`,
+      message: block.title,
+    }))
+    return conflict(message, issues)
+  }
+  return undefined
+}
+
 /**
  * Медиатека сайта: монтируется на /sites/:siteId/media. Права — как у страниц: смотреть —
  * чтение сайта, загружать и удалять — все роли сайта (media.upload, media.delete)
@@ -347,91 +432,11 @@ export function mediaRoutes({ db, storage, images, maxBytes, log }: MediaDeps) {
             return c.json(notFound('Картинка не найдена'), 404)
           }
 
-          // Картинку в черновике или на сайте удалять нельзя: страница осталась бы с дырой.
-          // История версий не в счёт — версию с удалённой картинкой не дадут вернуть
-          const usage = await repo.usage(siteId, mediaId)
-          if (usage.length > 0) {
-            const list = usage
-              .map((page) => `«${page.title}» (${pagePath(page.slug)}) — ${usageWhere(page)}`)
-              .join('; ')
-            const issues = usage.map((page) => ({
-              path: `pages.${page.slug}`,
-              message: usageWhere(page),
-            }))
-            const message = `Картинка используется на страницах: ${list}. Уберите её оттуда и опубликуйте страницы, тогда её можно будет удалить`
-            return c.json(conflict(message, issues), 409)
-          }
-
-          // Логотип шапки — на каждой странице сайта (или в её черновике). Картинка в полях своего
-          // вида шапки или подвала — там же
-          const header = await headerRepo(db).read(siteId)
-          const inHeader = [header?.draft, header?.published].some((item) => item?.logo === mediaId)
-          const footer = await footerRepo(db).read(siteId)
-          const inPlace = [
-            ...headerMediaIds(header?.draft),
-            ...headerMediaIds(header?.published),
-            ...footerMediaIds(footer?.draft),
-            ...footerMediaIds(footer?.published),
-          ].includes(mediaId)
-          if (inPlace && !inHeader) {
-            const message =
-              'Картинка — в полях своего вида шапки или подвала. Замените её в разделе «Шапка и подвал», тогда её можно будет удалить'
-            return c.json(conflict(message, [{ path: 'header', message: 'шапка или подвал' }]), 409)
-          }
-          if (inHeader) {
-            const message =
-              'Картинка — логотип шапки сайта. Замените его в разделе «Шапка и подвал», тогда её можно будет удалить'
-            return c.json(conflict(message, [{ path: 'header', message: 'логотип шапки' }]), 409)
-          }
-
-          // Картинка темы (черновик или сайт): фон страницы или CSS окон — на каждой странице
-          const theme = await themeRepo(db).read(siteId)
-          const themeRoles = themeMediaRoles([theme?.draft, theme?.published], mediaId)
-          if (themeRoles.length > 0) {
-            const where = themeRoles.join(' и ')
-            const message = `Картинка в теме сайта: ${where}. Замените или уберите её в разделе «Тема», тогда её можно будет удалить`
-            return c.json(conflict(message, [{ path: 'theme', message: where }]), 409)
-          }
-
-          // Картинка в настройках SEO (иконка, картинка для соцсетей, логотип) — тоже на сайте
-          const settings = await settingsRepo(db).read(siteId)
-          const roles = settings ? settingsMediaRoles(settings, mediaId) : []
-          if (roles.length > 0) {
-            const message = `Картинка стоит в разделе «SEO»: ${roles.join(', ')}. Замените её там, тогда её можно будет удалить`
-            return c.json(
-              conflict(
-                message,
-                roles.map((role) => ({ path: 'settings', message: role })),
-              ),
-              409,
-            )
-          }
-
-          // Картинка в CSS или примере своего блока: на сайте пропал бы фон, в каталоге — пример
           const drafts = seesBlockDrafts(c.var.actor, c.var.siteRole)
-          const using = await customBlocksRepo(db).usingMedia(siteId, mediaId)
-          const blocks = using.flatMap((block) =>
-            drafts
-              ? [{ key: block.key, title: block.title }]
-              : block.publishedTitle !== null && block.inPublished
-                ? [{ key: block.key, title: block.publishedTitle }]
-                : [],
+          const deleted = await repo.delete(siteId, mediaId, (tx) =>
+            mediaInUse(tx, siteId, mediaId, drafts),
           )
-          // Только в черновике: удалить нельзя, но имя блока без права на черновики не называем
-          const hiddenOnly =
-            !drafts && using.some((block) => block.publishedTitle === null || !block.inPublished)
-          if (hiddenOnly) blocks.push({ key: HIDDEN_BLOCK_KEY, title: HIDDEN_BLOCK_TITLE })
-          if (blocks.length > 0) {
-            const list = blocks.map((block) => `«${block.title}»`).join(', ')
-            const message = `Картинка в своих блоках: ${list} (CSS или пример). Уберите её оттуда, тогда её можно будет удалить`
-            const issues = blocks.map((block) => ({
-              path: block.key === HIDDEN_BLOCK_KEY ? 'customBlocks' : `customBlocks.${block.key}`,
-              message: block.title,
-            }))
-            return c.json(conflict(message, issues), 409)
-          }
-
-          const deleted = await repo.delete(siteId, mediaId)
+          if (typeof deleted === 'object') return c.json(deleted, 409)
           if (deleted === 'achievement') {
             const message = 'Картинка используется в достижениях. Уберите её в настройках кабинета'
             return c.json(conflict(message, [{ path: 'achievements', message }]), 409)

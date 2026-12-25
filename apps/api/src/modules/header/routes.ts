@@ -14,7 +14,7 @@ import { z } from 'zod'
 import { can, forbiddenMessages, LOOK_PUBLISH_LOCKED } from '../../auth/access'
 import { type AuthEnv, notFound, requireSite } from '../../auth/middleware'
 import type { Db } from '../../db/client'
-import { conflict, draftChanged, lookLocked } from '../../errors'
+import { conflict, draftChanged, type Issue, lookLocked } from '../../errors'
 import { errorForLog } from '../../log-error'
 import type { SitePublisher } from '../../publish/queue'
 import { draftVersionQuery, tokenDraftVersion, validate } from '../../validate'
@@ -81,18 +81,20 @@ export function headerRoutes({ db, learnAppUrl, publisher, log }: HeaderDeps) {
       }
     }
     // Свой вид: определение шапки есть (опубликованное или черновик) и поля ему подходят
-    const issues = [
+    const check = async () => [
       ...(await repo.logoIssues(siteId, header)),
       ...headerLinkIssues(header, await repo.targets(siteId), 'draft'),
       ...customPlaceIssues(header.custom, 'header', await placeDefinitions(db, siteId, 'any')),
       ...(await placeMediaIssues(db, siteId, header.custom)),
     ]
-    if (issues.length > 0) {
-      return c.json(conflict('Шапку не сохранить: причина — у каждого поля', issues), 409)
-    }
+    const refuse = (issues: Issue[]) =>
+      c.json(conflict('Шапку не сохранить: причина — у каждого поля', issues), 409)
+    const issues = await check()
+    if (issues.length > 0) return refuse(issues)
     // Вид сверяется ещё раз внутри сохранения, под блокировкой строки сайта
     const state = await repo.saveDraft(siteId, header, lookLockedForMe, version)
     if (state === 'changed') return c.json(draftChanged(HEADER_CHANGED), 409)
+    if (state === 'media') return refuse(await check())
     if (state === 'look') return c.json(lookLocked(forbiddenMessages['header.look']), 403)
     if (!state) return c.json(notFound('Сайт не найден'), 404)
     return c.json(state, 200)

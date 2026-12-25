@@ -1,9 +1,11 @@
-import { draftVersion, legacyTheme, sameTheme, type Theme } from '@averra/schema'
+import { draftVersion, legacyTheme, sameTheme, type Theme, themeMediaIds } from '@averra/schema'
 import { eq } from 'drizzle-orm'
 import type { Actor } from '../../auth/access'
 import type { Db } from '../../db/client'
 import { sites } from '../../db/schema'
 import type { Issue } from '../../errors'
+import type { Tx } from '../../mail/outbox'
+import { mediaGone } from '../media/repo'
 import { recordSiteRevision } from '../site-revisions/repo'
 import { draftTheme, publishedTheme } from './read'
 
@@ -32,7 +34,7 @@ const viewOf = (row: Row) => {
   } satisfies ThemeView
 }
 
-export function themeRepo(db: Db) {
+export function themeRepo(db: Db | Tx) {
   return {
     async read(siteId: string): Promise<ThemeView | undefined> {
       const [row] = await db.select(columns).from(sites).where(eq(sites.id, siteId))
@@ -48,7 +50,7 @@ export function themeRepo(db: Db) {
       siteId: string,
       theme: Theme,
       version?: string,
-    ): Promise<ThemeView | 'changed' | undefined> {
+    ): Promise<ThemeView | 'changed' | 'media' | undefined> {
       return db.transaction(async (tx) => {
         const [current] = await tx
           .select(columns)
@@ -57,6 +59,8 @@ export function themeRepo(db: Db) {
           .for('update')
         if (!current) return undefined
         if (version !== undefined && viewOf(current).version !== version) return 'changed'
+        // Картинку успели удалить из медиатеки после проверки маршрута
+        if (await mediaGone(tx, siteId, themeMediaIds(theme))) return 'media'
         const [row] = await tx
           .update(sites)
           .set({ themeDraft: theme })

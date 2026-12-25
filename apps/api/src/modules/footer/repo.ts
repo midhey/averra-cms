@@ -2,6 +2,7 @@ import {
   customPlaceIssues,
   draftVersion,
   type Footer,
+  footerMediaIds,
   footerPublishIssues,
   sameFooter,
   sameFooterLook,
@@ -14,6 +15,7 @@ import type { Issue } from '../../errors'
 import type { Tx } from '../../mail/outbox'
 import { placeMediaIssues } from '../custom-blocks/place-media'
 import { placeDefinitions } from '../custom-blocks/repo'
+import { mediaGone } from '../media/repo'
 import { readStoredSettings } from '../settings/read'
 import { recordSiteRevision } from '../site-revisions/repo'
 import { draftFooter, publishedFooter } from './read'
@@ -61,7 +63,7 @@ export async function policyOf(db: Db | Tx, siteId: string) {
   return { slug, published: page !== undefined }
 }
 
-export function footerRepo(db: Db) {
+export function footerRepo(db: Db | Tx) {
   return {
     async read(siteId: string): Promise<FooterState | undefined> {
       const [row] = await db.select(columns).from(sites).where(eq(sites.id, siteId))
@@ -79,7 +81,7 @@ export function footerRepo(db: Db) {
       footer: Footer,
       lookLocked = false,
       version?: string,
-    ): Promise<FooterState | 'look' | 'changed' | undefined> {
+    ): Promise<FooterState | 'look' | 'changed' | 'media' | undefined> {
       return db.transaction(async (tx) => {
         const [current] = await tx
           .select(columns)
@@ -90,6 +92,8 @@ export function footerRepo(db: Db) {
         const state = stateOf(current)
         if (version !== undefined && state.version !== version) return 'changed'
         if (lookLocked && !sameFooterLook(state.draft, footer)) return 'look'
+        // Картинку успели удалить из медиатеки после проверки маршрута
+        if (await mediaGone(tx, siteId, footerMediaIds(footer))) return 'media'
         const [row] = await tx
           .update(sites)
           .set({ footerDraft: footer })

@@ -237,10 +237,11 @@ export function settingsRoutes(deps: SettingsDeps) {
             ...(await missingPolicyPage(siteId, patch)),
             ...(await cabinetAddressTaken(siteId, patch)),
           ]
-          if (issues.length > 0) {
-            return c.json(conflict('Настройки спорят с тем, что уже есть на сайте', issues), 409)
-          }
+          const refuse = (found: Issue[]) =>
+            c.json(conflict('Настройки спорят с тем, что уже есть на сайте', found), 409)
+          if (issues.length > 0) return refuse(issues)
           const saved = await repo.update(siteId, patch)
+          if (saved === 'media') return refuse(await missingMedia(siteId, patch))
           if (!saved) return c.json(notFound('Сайт не найден'), 404)
           if (!needsRebuild(patch)) return c.json(response(saved), 200)
           // Как публикация: сбой постановки в очередь не отменяет сохранение, а «Собрать заново»
@@ -288,7 +289,8 @@ export function settingsRoutes(deps: SettingsDeps) {
             const { shortHeader: _template, ...rest } = content
             const kept = exists.draft?.shortHeader ? { ...rest, shortHeader: true } : rest
             const replaced = await pages.updateDraft(siteId, slug, title, kept)
-            if (replaced) return c.json(replaced, 200)
+            // В шаблоне документа картинок нет
+            if (replaced && replaced !== 'media') return c.json(replaced, 200)
           }
           const page = await pages.createPage(siteId, slug, title, content)
           if (!page) {

@@ -2,6 +2,8 @@ import type { SiteSettings, SiteSettingsPatch, StoredSiteSettings } from '@averr
 import { eq } from 'drizzle-orm'
 import type { Db } from '../../db/client'
 import { sites } from '../../db/schema'
+import type { Tx } from '../../mail/outbox'
+import { mediaGone } from '../media/repo'
 import { readStoredSettings } from './read'
 
 /**
@@ -30,7 +32,7 @@ function screenView(name: string, stored: unknown) {
   return { settings, skippedRedirects }
 }
 
-export function settingsRepo(db: Db) {
+export function settingsRepo(db: Db | Tx) {
   return {
     /** Настройки сайта или undefined, если сайта нет */
     async read(siteId: string) {
@@ -62,6 +64,17 @@ export function settingsRepo(db: Db) {
           .where(eq(sites.id, siteId))
           .for('update')
         if (!site) return undefined
+        // Картинку успели удалить из медиатеки после проверки маршрута
+        const images = [patch.ogImage, patch.icon, patch.organization?.logo]
+        if (
+          await mediaGone(
+            tx,
+            siteId,
+            images.filter((id) => typeof id === 'string'),
+          )
+        ) {
+          return 'media'
+        }
         const { name = site.name, ...fields } = patch
         // Поверх того, что в базе, а не прочитанного: поле, которое эта версия не поняла (его
         // записала более новая, установку откатили), не затирается значением по умолчанию

@@ -91,6 +91,9 @@ export function themeRoutes({ db, publisher, log }: ThemeDeps) {
     if (issues.length > 0) return c.json(validationError(issues), 400)
     const view = await repo.saveDraft(siteId, theme, version)
     if (view === 'changed') return c.json(draftChanged(THEME_CHANGED), 409)
+    if (view === 'media') {
+      return c.json(validationError(await themeIssues(db, siteId, theme)), 400)
+    }
     if (!view) return c.json(notFound('Сайт не найден'), 404)
     return c.json(view, 200)
   }

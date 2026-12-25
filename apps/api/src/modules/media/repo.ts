@@ -3,6 +3,8 @@ import { and, desc, eq, inArray, or, sql } from 'drizzle-orm'
 import type { Actor } from '../../auth/access'
 import type { Db } from '../../db/client'
 import { apiTokens, media, pages, type StoredVariant, sites, users } from '../../db/schema'
+import type { conflict } from '../../errors'
+import type { Tx } from '../../mail/outbox'
 import { courseUsesCover } from '../learn/course-cover'
 
 /** Адрес файла варианта. Относительный: админка ходит через свой прокси, рендерер добавит хост */
@@ -38,8 +40,6 @@ export type NewMedia = {
 /** Где используется картинка: адрес и заголовок страницы, в черновике и/или на сайте */
 export type MediaUsage = { slug: string; title: string; draft: boolean; published: boolean }
 
-type Tx = Parameters<Parameters<Db['transaction']>[0]>[0]
-
 const UUID_LIKE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
 /**
@@ -62,7 +62,18 @@ export async function mediaTypesForSite(db: Db | Tx, siteId: string, ids: readon
   return new Map(rows.map((row) => [row.id, row.mimeType]))
 }
 
-export function mediaRepo(db: Db) {
+/**
+ * Пропала ли какая-то из картинок из медиатеки сайта. Зовут в транзакции, которая ставит на них
+ * ссылку, под блокировкой строки сайта: её же берёт удаление (delete ниже), поэтому после проверки
+ * картинку уже не удалят, пока ссылка не записана
+ */
+export async function mediaGone(tx: Tx, siteId: string, ids: readonly string[]) {
+  if (ids.length === 0) return false
+  const known = await mediaTypesForSite(tx, siteId, ids)
+  return ids.some((id) => !known.has(id))
+}
+
+export function mediaRepo(db: Db | Tx) {
   const listColumns = {
     id: media.id,
     originalName: media.originalName,
@@ -194,13 +205,25 @@ export function mediaRepo(db: Db) {
         .orderBy(pages.slug)
     },
 
-    delete(siteId: string, mediaId: string) {
+    /**
+     * Удаляет запись, если картинка нигде не стоит. Проверка и удаление — в одной транзакции под
+     * блокировкой строки сайта: ссылка, которую в это время сохраняют, либо уже видна проверке,
+     * либо ждёт конца удаления и получит отказ (mediaGone). refusal — места, которые знает маршрут:
+     * его ответ возвращается как есть
+     */
+    delete(
+      siteId: string,
+      mediaId: string,
+      refusal: (tx: Tx) => Promise<ReturnType<typeof conflict> | undefined> = async () => undefined,
+    ) {
       return db.transaction(async (tx) => {
         const [site] = await tx
           .select({ settings: sites.settings })
           .from(sites)
           .where(eq(sites.id, siteId))
           .for('update')
+        const refused = await refusal(tx)
+        if (refused) return refused
         if (collectMediaRefs(site?.settings.achievements).some((ref) => ref.mediaId === mediaId))
           return 'achievement'
         const logo = LearnCabinetLogo.safeParse(site?.settings.logo).data

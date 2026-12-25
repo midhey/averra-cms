@@ -20,7 +20,7 @@ import { z } from 'zod'
 import { can } from '../../auth/access'
 import { type AuthEnv, notFound, requireSite } from '../../auth/middleware'
 import type { Db } from '../../db/client'
-import { conflict, draftChanged, draftVersionRequired } from '../../errors'
+import { conflict, draftChanged, draftVersionRequired, type Issue } from '../../errors'
 import { errorForLog } from '../../log-error'
 import type { SitePublisher } from '../../publish/queue'
 import { optionalJsonBody, validate, validationError } from '../../validate'
@@ -232,13 +232,16 @@ export function sitesRoutes({
           const content = custom.content
           // Картинка — ссылка в медиатеку этого сайта: на чужую или удалённую сослаться нельзя, SVG
           // в блоки не ставится
-          const missing = await missingMediaIssues(media, siteId, content)
-          if (missing.length > 0) {
-            return c.json(
-              conflict('Не все картинки на странице подходят: причина — у каждого поля', missing),
+          const refuseMedia = (issues: Issue[]) =>
+            c.json(
+              conflict('Не все картинки на странице подходят: причина — у каждого поля', issues),
               409,
             )
-          }
+          const missing = await missingMediaIssues(media, siteId, content)
+          if (missing.length > 0) return refuseMedia(missing)
+          // Картинку удалили между этой проверкой и записью: отвечаем так же, как если бы раньше
+          const mediaGone = async () =>
+            refuseMedia(await missingMediaIssues(media, siteId, content))
           // Токен API (MCP) правит страницу только со сверкой: новую он создаёт через POST, а запись
           // без версии затёрла бы правку человека
           if (c.var.actor.kind === 'token' && updatedAt === undefined) {
@@ -248,15 +251,18 @@ export function sitesRoutes({
           // заново — её могли удалить, пока она была открыта
           if (updatedAt !== undefined) {
             const page = await repo.updateDraft(siteId, slug, title, content, updatedAt)
+            if (page === 'media') return mediaGone()
             if (page) return c.json(page, 200)
             const current = await repo.findPage(siteId, slug)
             return c.json(draftChanged(current ? PAGE_CHANGED : PAGE_DELETED), 409)
           }
           const newSlug = PageSlug.safeParse(slug)
           if (can(c.var.siteRole, 'page.create') && newSlug.success) {
-            return c.json(await repo.saveDraft(siteId, slug, title, content), 200)
+            const page = await repo.saveDraft(siteId, slug, title, content)
+            return page === 'media' ? mediaGone() : c.json(page, 200)
           }
           const page = await repo.updateDraft(siteId, slug, title, content)
+          if (page === 'media') return mediaGone()
           if (page) return c.json(page, 200)
           // Старый адрес годится только для страницы, которая уже есть: новую с ним не создаём
           if (!newSlug.success && can(c.var.siteRole, 'page.create')) {
