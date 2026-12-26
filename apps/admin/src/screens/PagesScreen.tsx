@@ -1,25 +1,41 @@
-import { MAIN_PAGE_SLUG, NewPage, type PageTemplate } from '@averra/schema'
+import {
+  isStandalonePageSlug,
+  joinPageSlug,
+  MAIN_PAGE_SLUG,
+  NewPage,
+  type PageMove,
+  PageSegment,
+  type PageTemplate,
+  pageSlugParam,
+  planPageRemoval,
+} from '@averra/schema'
 import { useMutation, useQueryClient, useSuspenseQuery } from '@tanstack/react-query'
 import { Link, useLocation, useNavigate } from '@tanstack/react-router'
-import { type FormEvent, useEffect, useId, useRef, useState } from 'react'
+import { type FormEvent, type RefObject, useEffect, useId, useRef, useState } from 'react'
 import { api } from '../api'
 import { ApiRequestError, apiRequestError, messageOf } from '../errors'
 import { firstInvalidField, issueFieldErrors, zodFieldErrors } from '../forms/field-errors'
 import { focusField, useFormErrors } from '../forms/use-form-errors'
+import { PageAddressDialog } from '../pages/PageAddressDialog'
+import { PageRemoveDialog } from '../pages/PageRemoveDialog'
 import { type PageRow, PagesTable } from '../pages/PagesTable'
-import { filterPages, pagePath, pagesSummary } from '../pages-format'
-import { canManagePages } from '../permissions'
+import { refreshAfterMove } from '../pages/page-moves'
+import { canHoldPages, movedSlug, sectionOptions, usePageTree } from '../pages/page-tree'
+import { pagePath, pagesCount } from '../pages-format'
+import { canManagePages, canMovePages } from '../permissions'
 import { pagesQuery, queryKeys, siteQuery } from '../queries'
-import { Button, buttonClassName } from '../ui/Button'
+import { Button, buttonClassName, IconButton } from '../ui/Button'
 import { cardClassName } from '../ui/Card'
-import { useConfirm } from '../ui/Confirm'
+import { cx } from '../ui/cx'
 import { EmptyState } from '../ui/EmptyState'
-import { TextInput } from '../ui/Field'
+import { Select, TextInput } from '../ui/Field'
+import { focusAfterRemoval } from '../ui/focus-after-removal'
 import { Icon } from '../ui/Icon'
 import { InlineAlert } from '../ui/InlineAlert'
 import { PageHeader } from '../ui/PageHeader'
-import { formClassName, mutedClassName, Screen, Section } from '../ui/Screen'
+import { mutedClassName, Screen, Section } from '../ui/Screen'
 import { SegmentedControl } from '../ui/SegmentedControl'
+import { PHONE_SCREEN, useMediaQuery } from '../ui/use-media-query'
 import { usePageTitle } from '../ui/use-page-title'
 import { useSiteId } from '../use-site'
 import styles from './PagesScreen.module.scss'
@@ -38,25 +54,38 @@ function SitePages({ siteId }: { siteId: string }) {
   const { data: pages } = useSuspenseQuery(pagesQuery(siteId))
   const queryClient = useQueryClient()
   const headingRef = useRef<HTMLHeadingElement>(null)
+  const newPageRef = useRef<HTMLFormElement>(null)
+  const phone = useMediaQuery(PHONE_SCREEN)
+  const tree = usePageTree()
+  // Раздел новой страницы. Живёт здесь, а не в форме: его ставит «+» в строке таблицы
+  const [section, setSection] = useState<string | null>(null)
+  // Открытое окно строки: адрес или удаление
+  const [dialog, setDialog] = useState<{ kind: 'address' | 'remove'; page: PageRow }>()
+  // Новый адрес только что перенесённой страницы: к её строке вернётся фокус
+  const [movedTo, setMovedTo] = useState<string>()
   const [notice, setNotice] = useState<Notice>()
   const [search, setSearch] = useState('')
   usePageTitle('Страницы', site.name)
   // Создавать и удалять страницы сейчас могут все роли (auth/access.ts); проверка остаётся на
   // случай, если таблицу сузят: решает API, экран только не предлагает лишнего
   const managePages = canManagePages(site.access)
+  const movePages = canMovePages(site.access)
   const query = search.trim()
 
-  const confirm = useConfirm()
   const remove = useMutation({
     mutationFn: async ({ slug }: { slug: string; title: string }) => {
-      const res = await api.sites[':siteId'].pages[':slug'].$delete({ param: { siteId, slug } })
+      const res = await api.sites[':siteId'].pages[':slug'].$delete({
+        param: { siteId, slug: pageSlugParam(slug) },
+      })
       if (res.status !== 204) throw await apiRequestError(res)
     },
     onSuccess: async (_, { slug, title }) => {
+      const lifted = planPageRemoval(pages, slug)
+      if (lifted.ok) followMoves(lifted.moves)
       queryClient.removeQueries({ queryKey: queryKeys.page(siteId, slug) })
-      await queryClient.invalidateQueries({ queryKey: queryKeys.pages(siteId), exact: true })
-      // Опубликованная страница ушла с сайта — сайт на сервере пересобирается
-      await queryClient.invalidateQueries({ queryKey: queryKeys.build(siteId) })
+      // Вложенные страницы поднялись на уровень выше, и ссылки на них сменились в шапке, подвале и
+      // настройках; опубликованная ушла с сайта, и он пересобирается: сбрасываем всё про сайт
+      await queryClient.invalidateQueries({ queryKey: queryKeys.site(siteId) })
       setNotice({ kind: 'done', text: `Страница «${title}» удалена` })
       // Кнопка «Удалить» пропала вместе со строкой: фокус ушёл бы в никуда, и человеку
       // с клавиатуры пришлось бы идти с начала страницы. Ставим его на заголовок списка
@@ -66,42 +95,88 @@ function SitePages({ siteId }: { siteId: string }) {
       setNotice({ kind: 'error', text: `Не удалось удалить «${title}»: ${messageOf(error)}` }),
   })
 
-  async function confirmRemove(page: { slug: string; title: string }) {
-    const yes = await confirm({
-      title: `Удалить страницу «${page.title}» (${pagePath(page.slug)})?`,
-      description: 'Вернуть её не получится.',
-      confirmLabel: 'Удалить страницу',
-      cancelLabel: 'Оставить',
-    })
-    if (!yes) return
-    setNotice(undefined)
-    remove.mutate(page)
+  function addInside(page: PageRow) {
+    setSection(page.slug)
+    const form = newPageRef.current
+    focusField(form, 'title')
+    // Фокус прокрутил бы только до поля, а раздел и адрес остались бы под краем экрана
+    form?.scrollIntoView?.({ block: 'nearest' })
   }
 
-  const deleteAction = (page: PageRow) =>
-    page.slug === MAIN_PAGE_SLUG ? (
-      <span className={mutedClassName}>Главная</span>
-    ) : (
-      <Button
-        variant="danger"
-        size="small"
-        icon="trash"
-        aria-label={`Удалить страницу «${page.title}»`}
-        loading={remove.isPending && remove.variables?.slug === page.slug}
-        aria-disabled={remove.isPending || undefined}
-        onClick={() => confirmRemove(page)}
-      >
-        Удалить
-      </Button>
+  /** Свёрнутые разделы и раздел новой страницы идут за сменившимися адресами */
+  function followMoves(moves: readonly PageMove[]) {
+    tree.follow(moves)
+    setSection((current) => (current === null ? null : movedSlug(current, moves)))
+  }
+
+  async function moved(page: PageRow, moves: readonly PageMove[]) {
+    const slug = movedSlug(page.slug, moves)
+    await refreshAfterMove(queryClient, siteId, moves)
+    followMoves(moves)
+    setDialog(undefined)
+    setNotice({
+      kind: 'done',
+      text: `Адрес страницы «${page.title}» теперь ${pagePath(slug)}${
+        moves.length > 1 ? ', адреса вложенных сменились вместе с ним' : ''
+      }`,
+    })
+    setMovedTo(slug)
+  }
+
+  // Строка со старым адресом уходит вместе с кнопкой, открывшей окно: фокус — на ту же кнопку
+  // строки с новым, а если её скрыл поиск — на заголовок списка. Ждём, пока новый список нарисован
+  useEffect(() => {
+    if (movedTo === undefined || !pages.some(({ slug }) => slug === movedTo)) return
+    setMovedTo(undefined)
+    focusAfterRemoval([
+      () => document.querySelector<HTMLElement>(`[data-page-address="${movedTo}"]`),
+      () => headingRef.current,
+    ])
+  }, [movedTo, pages])
+
+  const iconSize = phone ? 'medium' : 'small'
+  const rowActions = (page: PageRow) => {
+    if (page.slug === MAIN_PAGE_SLUG) return <span className={mutedClassName}>Главная</span>
+    return (
+      <span className={styles.rowActions}>
+        {canHoldPages(page.slug) && (
+          <IconButton
+            label={`Добавить страницу внутрь «${page.title}»`}
+            icon="plus"
+            size={iconSize}
+            onClick={() => addInside(page)}
+          />
+        )}
+        {movePages && !isStandalonePageSlug(page.slug) && (
+          <IconButton
+            label={`Раздел и адрес «${page.title}»`}
+            icon="edit"
+            size={iconSize}
+            data-page-address={page.slug}
+            onClick={() => setDialog({ kind: 'address', page })}
+          />
+        )}
+        <IconButton
+          label={`Удалить «${page.title}»`}
+          icon="trash"
+          variant="danger"
+          size={iconSize}
+          loading={remove.isPending && remove.variables?.slug === page.slug}
+          aria-disabled={remove.isPending || undefined}
+          onClick={() => setDialog({ kind: 'remove', page })}
+        />
+      </span>
     )
+  }
 
   return (
     <Screen layout="wide">
-      <PageHeader eyebrow={site.name} title="Страницы" meta={pagesSummary(pages)} />
+      <PageHeader eyebrow={site.name} title="Страницы" meta={pagesCount(pages)} />
 
       <Section
         title="Все страницы"
         headingRef={headingRef}
+        wideActions
         actions={
           <TextInput
             label="Найти страницу"
@@ -116,9 +191,11 @@ function SitePages({ siteId }: { siteId: string }) {
         }
       >
         <PagesTable
-          pages={filterPages(pages, search)}
+          pages={pages}
+          search={search}
+          tree={tree}
           // Клиенту действия недоступны: пустая колонка только сбивала бы с толку
-          actions={managePages ? deleteAction : undefined}
+          actions={managePages ? rowActions : undefined}
           empty={
             query ? (
               <EmptyState
@@ -160,12 +237,40 @@ function SitePages({ siteId }: { siteId: string }) {
       </Section>
 
       {managePages ? (
-        <NewPageForm siteId={siteId} />
+        <NewPageForm
+          siteId={siteId}
+          pages={pages}
+          section={section}
+          onSectionChange={setSection}
+          formRef={newPageRef}
+        />
       ) : (
         <InlineAlert tone="info">
           Вы можете править черновики страниц. Создавать страницы вашей роли нельзя: попросите об
           этом владельца установки.
         </InlineAlert>
+      )}
+
+      {dialog?.kind === 'address' && (
+        <PageAddressDialog
+          siteId={siteId}
+          page={dialog.page}
+          pages={pages}
+          onClose={() => setDialog(undefined)}
+          onMoved={(moves) => moved(dialog.page, moves)}
+        />
+      )}
+      {dialog?.kind === 'remove' && (
+        <PageRemoveDialog
+          page={dialog.page}
+          pages={pages}
+          onClose={() => setDialog(undefined)}
+          onRemove={() => {
+            setDialog(undefined)
+            setNotice(undefined)
+            remove.mutate(dialog.page)
+          }}
+        />
       )}
     </Screen>
   )
@@ -178,24 +283,41 @@ const templates: readonly { value: PageTemplate; label: string }[] = [
 
 const fieldOrder = ['title', 'slug']
 
-function NewPageForm({ siteId }: { siteId: string }) {
+type NewPageFormProps = {
+  siteId: string
+  pages: readonly PageRow[]
+  section: string | null
+  onSectionChange: (section: string | null) => void
+  formRef: RefObject<HTMLFormElement | null>
+}
+
+function NewPageForm({ siteId, pages, section, onSectionChange, formRef }: NewPageFormProps) {
   const queryClient = useQueryClient()
   const navigate = useNavigate()
   const { hash } = useLocation()
-  const formRef = useRef<HTMLFormElement>(null)
   const headingId = useId()
   const [title, setTitle] = useState('')
-  const [slug, setSlug] = useState('')
+  const [segment, setSegment] = useState('')
   const [template, setTemplate] = useState<PageTemplate>('hero')
   const [formError, setFormError] = useState<string>()
 
   // «Новая страница» с обзора ведёт сюда с #new-page: сразу в первое поле формы
   useEffect(() => {
     if (hash === NEW_PAGE_ANCHOR) focusField(formRef.current, 'title')
-  }, [hash])
+  }, [hash, formRef])
 
-  const parsed = NewPage.safeParse({ title, slug, template })
-  const form = useFormErrors(zodFieldErrors(parsed.error))
+  const sections = sectionOptions(pages)
+  // Выбранный раздел могли удалить, пока форма открыта: тогда страница — без раздела
+  const parent = sections.some(({ value }) => value === section) ? section : null
+  const parsed = NewPage.safeParse({ title, slug: joinPageSlug(parent, segment), template })
+  // Своя часть проверяется отдельно: иначе «vakansii/plitka» прошло бы как вложенный адрес, а
+  // ошибка пустого поля говорила бы обо всём адресе с разделом
+  const segmentError = PageSegment.safeParse(segment).error?.issues[0]?.message
+  const schemaErrors = {
+    ...zodFieldErrors(parsed.error),
+    ...(segmentError !== undefined && { slug: segmentError }),
+  }
+  const form = useFormErrors(schemaErrors)
 
   const create = useMutation({
     mutationFn: async (body: NewPage) => {
@@ -222,49 +344,71 @@ function NewPageForm({ siteId }: { siteId: string }) {
     event.preventDefault()
     form.attempt()
     setFormError(undefined)
-    if (!parsed.success) {
-      focusField(formRef.current, firstInvalidField(fieldOrder, zodFieldErrors(parsed.error)))
+    if (!parsed.success || segmentError !== undefined) {
+      focusField(formRef.current, firstInvalidField(fieldOrder, schemaErrors))
       return
     }
     create.mutate(parsed.data)
   }
 
   return (
-    <section id={NEW_PAGE_ANCHOR} aria-labelledby={headingId} className={cardClassName()}>
+    <section
+      id={NEW_PAGE_ANCHOR}
+      aria-labelledby={headingId}
+      className={cx(cardClassName(), styles.newPage)}
+    >
       <h2 id={headingId} className={styles.formTitle}>
         Новая страница
       </h2>
       <form
         ref={formRef}
         aria-labelledby={headingId}
-        className={formClassName}
+        className={styles.form}
         onSubmit={submit}
         noValidate
       >
-        <TextInput
-          label="Заголовок"
-          name="title"
-          value={title}
-          onChange={(event) => {
-            setTitle(event.target.value)
-            form.clearServerError('title')
-          }}
-          error={form.errors.title}
-          hint="Его видно во вкладке браузера и в поиске"
-        />
-        <TextInput
-          label="Адрес"
-          name="slug"
-          prefix="/"
-          mono
-          value={slug}
-          onChange={(event) => {
-            setSlug(event.target.value)
-            form.clearServerError('slug')
-          }}
-          error={form.errors.slug}
-          hint="Латиница в нижнем регистре, цифры и дефис: o-nas, uslugi, price-2026"
-        />
+        <div className={styles.fields}>
+          <TextInput
+            label="Заголовок"
+            name="title"
+            value={title}
+            onChange={(event) => {
+              setTitle(event.target.value)
+              form.clearServerError('title')
+            }}
+            error={form.errors.title}
+            hint="Его видно во вкладке браузера и в поиске"
+          />
+          <Select
+            label="Раздел"
+            name="section"
+            value={parent ?? ''}
+            onChange={(event) => {
+              onSectionChange(event.target.value === '' ? null : event.target.value)
+              form.clearServerError('slug')
+            }}
+            hint="Внутри какой страницы. Можно оставить без раздела"
+          >
+            {sections.map(({ value, label }) => (
+              <option key={value} value={value}>
+                {label}
+              </option>
+            ))}
+          </Select>
+          <TextInput
+            label="Адрес"
+            name="slug"
+            prefix={parent === null ? '/' : `${pagePath(parent)}/`}
+            mono
+            value={segment}
+            onChange={(event) => {
+              setSegment(event.target.value)
+              form.clearServerError('slug')
+            }}
+            error={form.errors.slug}
+            hint="Латиница, цифры и дефис"
+          />
+        </div>
         <SegmentedControl
           legend="Содержимое"
           name="template"

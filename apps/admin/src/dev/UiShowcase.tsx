@@ -108,6 +108,7 @@ import { TabList, Tabs } from '../ui/Tabs'
 import { usePageTitle } from '../ui/use-page-title'
 import { CabinetKitShowcase, cabinetKitSections } from './CabinetKitShowcase'
 import { MastersShowcase } from './MastersShowcase'
+import { PageTreeShowcase } from './PageTreeShowcase'
 import styles from './UiShowcase.module.scss'
 
 const showcasePalette = adminSiteVariables(
@@ -527,6 +528,7 @@ export function UiShowcase() {
             <IconButton label="Закрыть" icon="close" size="small" />
             <IconButton label="Слушать" icon="play" variant="primary" size="large" />
             <IconButton label="Открыть сайт" icon="external" variant="secondary" size="small" />
+            <IconButton label="Удалить строку" icon="trash" variant="danger" size="small" />
             <IconButton label="Выключена" icon="trash" disabled />
             {/* Число на кнопке: советы SEO страницы. Словами — в подписи для диктора */}
             <IconButton
@@ -1311,6 +1313,7 @@ export function UiShowcase() {
               rowKey={(page) => page.slug}
             />
           </div>
+          <PageTreeShowcase />
           <LeadSummaryExample />
           <DataTable
             caption="Заявки"

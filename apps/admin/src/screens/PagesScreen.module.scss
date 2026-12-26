@@ -5,6 +5,34 @@
   max-width: 100%;
 }
 
+// На телефоне кнопки по 44 px: зазор меньше, чтобы они стояли в строке с состоянием
+.rowActions {
+  display: inline-flex;
+  gap: ui.rem(4);
+
+  @include ui.breakpoint-down(small) {
+    gap: ui.rem(2);
+  }
+}
+
+.newPage {
+  @include ui.breakpoint(small) {
+    --space-card: #{ui.rem(24)};
+  }
+}
+
+.form {
+  display: flex;
+  flex-direction: column;
+  gap: ui.rem(20);
+}
+
+.fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, #{ui.rem(300)}), 1fr));
+  gap: var(--space-4);
+}
+
 .formTitle {
   font-size: var(--font-size-title);
   font-weight: var(--font-weight-semibold);

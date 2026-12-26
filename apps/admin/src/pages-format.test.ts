@@ -5,6 +5,7 @@ import {
   pageNote,
   pagePath,
   pageState,
+  pagesCount,
   pagesSummary,
   pagesWithChanges,
 } from './pages-format'
@@ -21,7 +22,7 @@ describe('состояние страницы в списке', () => {
 
   it('опубликована, черновик совпадает', () => {
     expect(pageState({ publishedAt: at, hasUnpublishedChanges: false })).toEqual({
-      label: 'Опубликована',
+      label: 'На сайте',
       tone: 'success',
     })
   })
@@ -58,6 +59,25 @@ describe('«Опубликовать правки» и сводка', () => {
     expect(pagesSummary(published(5))).toBe('5 опубликовано')
     expect(pagesSummary(published(3))).toBe('3 опубликованы')
     expect(pagesSummary(published(11))).toBe('11 опубликовано')
+  })
+
+  it('сводка экрана «Страницы»: сколько всего и сколько на сайте', () => {
+    expect(pagesCount(pages)).toBe('3 страницы, 2 на сайте')
+    expect(pagesCount([])).toBe('Страниц нет')
+  })
+
+  it('вместе с найденной страницей остаются её разделы', () => {
+    const list = [
+      { slug: 'o-studii', title: 'О студии' },
+      { slug: 'o-studii/vakansii', title: 'Вакансии' },
+      { slug: 'o-studii/vakansii/plitka', title: 'Мастер по плитке' },
+      { slug: 'o-studii/komanda', title: 'Команда' },
+    ]
+    expect(filterPages(list, 'мастер').map((page) => page.slug)).toEqual([
+      'o-studii',
+      'o-studii/vakansii',
+      'o-studii/vakansii/plitka',
+    ])
   })
 
   it('поиск — по заголовку и адресу, без регистра и «ё»', () => {

@@ -16,6 +16,7 @@ export const siteRights = {
   'preview.share': ownerAndAdmin,
   'page.publish': everyone,
   'page.manage': everyone,
+  'page.move': everyone,
   'media.delete': everyone,
   'members.invite': ownerAndAdmin,
   'leads.read': ownerAndAdmin,
@@ -46,6 +47,8 @@ export const canSharePreview = allowed('preview.share')
 /** Создавать, публиковать и удалять страницы — все, кто работает с сайтом */
 export const canPublish = allowed('page.publish')
 export const canManagePages = allowed('page.manage')
+/** Менять раздел и адрес страницы: сайт меняется сразу, поэтому право отдельное от правки */
+export const canMovePages = allowed('page.move')
 /** Картинки загружают и удаляют все, кто работает с сайтом */
 export const canDeleteMedia = allowed('media.delete')
 

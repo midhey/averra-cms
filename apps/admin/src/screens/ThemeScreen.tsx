@@ -45,6 +45,7 @@ import { useFormErrors } from '../forms/use-form-errors'
 import { useLearnPreview } from '../learn/use-learn-preview'
 import { MediaPickField } from '../media/MediaPickField'
 import { mediaMapOf } from '../media/media-format'
+import { pageOptions } from '../pages/page-tree'
 import { canEditTheme } from '../permissions'
 import { mediaQuery, pageQuery, pagesQuery, queryKeys, siteQuery, themeQuery } from '../queries'
 import { fieldError } from '../seo/seo-format'
@@ -659,9 +660,9 @@ function ThemePreview({ siteId, theme }: { siteId: string; theme: Theme }) {
           onChange={(event) => setSlug(event.target.value)}
           className={styles.pageSelect}
         >
-          {pages.map((item) => (
-            <option key={item.slug} value={item.slug}>
-              {item.title}
+          {pageOptions(pages).map(({ value, label }) => (
+            <option key={value} value={value}>
+              {label}
             </option>
           ))}
         </Select>

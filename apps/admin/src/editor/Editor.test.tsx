@@ -913,6 +913,59 @@ describe('конфликт версий: правки человека не пр
     expect(screen.queryByRole('button', { name: 'Сохранить мои правки поверх' })).toBeNull()
   })
 
+  it('страницу удалили вместе с разделом: копия встаёт на верхний уровень', async () => {
+    const user = userEvent.setup()
+    const slugs: string[] = []
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string, init?: RequestInit) => {
+        const { pathname } = new URL(String(url), window.location.origin)
+        const method = init?.method ?? 'GET'
+        if (method === 'POST' && pathname.endsWith('/pages')) {
+          const { slug } = JSON.parse(String(init?.body))
+          slugs.push(slug)
+          return Response.json({ ...published, slug }, { status: 201 })
+        }
+        if (method === 'PUT' && pathname.endsWith('/pages/o-studii%2Fvakansii')) {
+          return draftChanged('Страницу удалили, пока она была открыта')
+        }
+        if (method === 'PUT') return Response.json({ ...published, slug: 'vakansii-kopiya' })
+        if (pathname.includes('/pages/')) {
+          return Response.json({ error: { code: 'not_found', message: 'Нет' } }, { status: 404 })
+        }
+        return Response.json({ items: [], maxBytes: 1024 })
+      }),
+    )
+    const { router } = await renderWithRouter(
+      <Editor site={site} page={{ ...published, slug: 'o-studii/vakansii' }} />,
+    )
+    await user.type(screen.getByLabelText('Заголовок страницы'), '!')
+    await user.click(screen.getByRole('button', { name: 'Сохранить' }))
+    await user.click(await screen.findByRole('button', { name: 'Сохранить как новую страницу' }))
+    await vi.waitFor(() => expect(router.state.location.pathname).toBe('/pages/vakansii-kopiya'))
+    expect(slugs).toEqual(['vakansii-kopiya'])
+  })
+
+  it('«Раздел и адрес» — в панели SEO: не у главной и не при несохранённых правках', async () => {
+    const user = userEvent.setup()
+    await renderWithRouter(<Editor site={site} page={published} addressChanged />)
+    expect(screen.queryByRole('button', { name: 'Раздел и адрес' })).toBeNull()
+    cleanup()
+
+    await renderWithRouter(
+      <Editor site={site} page={{ ...published, slug: 'o-studii/vakansii' }} addressChanged />,
+    )
+    // Редактор открыт сразу после смены адреса: панель на месте, фокус — на той же кнопке
+    const button = screen.getByRole('button', { name: 'Раздел и адрес' })
+    expect(document.activeElement).toBe(button)
+    expect(button.getAttribute('aria-disabled')).toBeNull()
+    await user.type(screen.getByLabelText('Заголовок страницы'), '!')
+    expect(button.getAttribute('aria-disabled')).toBe('true')
+    expect(screen.getByText(/Сначала сохраните правки/)).toBeTruthy()
+    await user.click(button)
+    expect(screen.queryByRole('dialog')).toBeNull()
+  })
+
   it('страницу удалили: только «Сохранить как новую страницу», правки уходят в копию', async () => {
     const user = userEvent.setup()
     const requests: { method: string; url: string; body?: Record<string, unknown> }[] = []

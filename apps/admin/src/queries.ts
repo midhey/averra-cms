@@ -1,4 +1,4 @@
-import type { LeadStatus, MailTemplateText } from '@averra/schema'
+import { type LeadStatus, type MailTemplateText, pageSlugParam } from '@averra/schema'
 import { type QueryClient, queryOptions } from '@tanstack/react-query'
 import { api } from './api'
 import { apiRequestError } from './errors'
@@ -211,7 +211,9 @@ export const pageQuery = (siteId: string, slug: string) =>
   queryOptions({
     queryKey: queryKeys.page(siteId, slug),
     queryFn: async () => {
-      const res = await api.sites[':siteId'].pages[':slug'].$get({ param: { siteId, slug } })
+      const res = await api.sites[':siteId'].pages[':slug'].$get({
+        param: { siteId, slug: pageSlugParam(slug) },
+      })
       if (res.status !== 200) throw await apiRequestError(res)
       return res.json()
     },
@@ -223,7 +225,7 @@ export const revisionsQuery = (siteId: string, slug: string) =>
     queryKey: queryKeys.revisions(siteId, slug),
     queryFn: async () => {
       const res = await api.sites[':siteId'].pages[':slug'].revisions.$get({
-        param: { siteId, slug },
+        param: { siteId, slug: pageSlugParam(slug) },
       })
       if (res.status !== 200) throw await apiRequestError(res)
       return res.json()
@@ -236,7 +238,7 @@ export const revisionQuery = (siteId: string, slug: string, revisionId: string) 
     queryKey: queryKeys.revision(siteId, slug, revisionId),
     queryFn: async () => {
       const res = await api.sites[':siteId'].pages[':slug'].revisions[':revisionId'].$get({
-        param: { siteId, slug, revisionId },
+        param: { siteId, slug: pageSlugParam(slug), revisionId },
       })
       if (res.status !== 200) throw await apiRequestError(res)
       return res.json()
