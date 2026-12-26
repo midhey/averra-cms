@@ -44,6 +44,7 @@ import { movePage, previewMove, previewRemoval, removePage } from './move'
 import { sitesRepo } from './repo'
 import { setupChecklist } from './setup'
 import { siteSnapshot } from './snapshot'
+import { templateRefusal } from './template-access'
 
 const SiteParams = z.object({ siteId: Uuid() })
 
@@ -245,6 +246,8 @@ export function sitesRoutes({
         async (c) => {
           const { siteId, slug } = c.req.valid('param')
           const { title, updatedAt } = c.req.valid('json')
+          const refused = templateRefusal(c, slug)
+          if (refused) return refused
           // Главная и 404 окном не бывают: админка у них раздела «Окно» не показывает, и снять
           // флажок там было бы нечем
           if (
@@ -414,6 +417,8 @@ export function sitesRoutes({
         validate('json', PagePublish),
         async (c) => {
           const { siteId, slug } = c.req.valid('param')
+          const refused = templateRefusal(c, slug)
+          if (refused) return refused
           // Версия черновика, который видел человек: без неё (MCP) публикуется текущий черновик
           const { updatedAt } = c.req.valid('json')
           // Черновик проверили при сохранении, но определение своего блока с тех пор могли

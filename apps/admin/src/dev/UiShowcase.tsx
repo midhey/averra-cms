@@ -1443,7 +1443,7 @@ export function UiShowcase() {
           {/* Медиатека: где стоит картинка; «Удалить» выключена, причина — рядом */}
           <Card>
             <MediaUsage
-              links={{ header: true, seo: true, block: false }}
+              links={{ header: true, seo: true, block: false, template: false }}
               usage={mediaUsageExample}
             />
             <div className={styles.row}>
@@ -1452,7 +1452,11 @@ export function UiShowcase() {
               </Button>
               <span className={styles.mono}>{deleteBlockedText(mediaUsageExample)}</span>
             </div>
-            <MediaUsage links={{ header: true, seo: true, block: false }} usage={[]} canDelete />
+            <MediaUsage
+              links={{ header: true, seo: true, block: false, template: false }}
+              usage={[]}
+              canDelete
+            />
           </Card>
         </Section>
 

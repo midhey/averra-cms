@@ -9,6 +9,7 @@ import { optionalJsonBody, validate } from '../../validate'
 import { checkPageCustomBlocks } from '../custom-blocks/service'
 import { missingMediaIssues } from '../shared/media-refs'
 import { sitesRepo } from '../sites/repo'
+import { templateRefusal } from '../sites/template-access'
 import { revisionsRepo } from './repo'
 
 const PageParams = z.object({ siteId: Uuid(), slug: ExistingPageSlug })
@@ -20,7 +21,8 @@ const RevisionParams = PageParams.extend({ revisionId: Uuid() })
 /**
  * История публикаций страницы. Монтируется на /sites/:siteId/pages/:slug/revisions.
  * Права — те же, что у страницы: смотреть — чтение сайта, возвращать — правка черновика
- * (возврат меняет только черновик, на сайт его выкладывает публикация)
+ * (возврат меняет только черновик, на сайт его выкладывает публикация). Шаблон страницы записи
+ * возвращает тот, кто его правит (templateRefusal)
  */
 export function revisionsRoutes({ db }: { db: Db }) {
   const revisions = revisionsRepo(db)
@@ -67,6 +69,8 @@ export function revisionsRoutes({ db }: { db: Db }) {
       async (c) => {
         const { siteId, slug, revisionId } = c.req.valid('param')
         const { updatedAt } = c.req.valid('json')
+        const refused = templateRefusal(c, slug)
+        if (refused) return refused
         const revision = await revisions.find(siteId, slug, revisionId)
         if (!revision) return c.json(await missing(siteId, slug), 404)
 

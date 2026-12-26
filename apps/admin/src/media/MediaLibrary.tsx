@@ -3,6 +3,7 @@ import {
   imageMimeTypes,
   type MediaMimeType,
   mediaMimeTypes,
+  recordTemplateKey,
   SVG_MIME_TYPE,
 } from '@averra/schema'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
@@ -10,7 +11,7 @@ import { Link } from '@tanstack/react-router'
 import { type ChangeEvent, useId, useRef, useState } from 'react'
 import { api } from '../api'
 import { apiRequestError, messageOf } from '../errors'
-import { canDefineBlocks, canEditHeader, canEditSeo } from '../permissions'
+import { canDefineBlocks, canDefineRecordTypes, canEditHeader, canEditSeo } from '../permissions'
 import { mediaQuery, queryKeys, siteQuery } from '../queries'
 import { Button, buttonClassName, Spinner } from '../ui/Button'
 import { useConfirm } from '../ui/Confirm'
@@ -325,6 +326,7 @@ export function MediaLibrary({
                     header: site ? canEditHeader(site.access) : false,
                     seo: site ? canEditSeo(site.access) : false,
                     block: site ? canDefineBlocks(site.access) : false,
+                    template: site ? canDefineRecordTypes(site.access) : false,
                   }}
                 />
               )}
@@ -373,7 +375,7 @@ export function MediaLibrary({
   )
 }
 
-export type UseLinks = { header: boolean; seo: boolean; block: boolean }
+export type UseLinks = { header: boolean; seo: boolean; block: boolean; template: boolean }
 
 /** Где стоит картинка: список мест со ссылками туда, куда роль может зайти. Нигде — так и сказано */
 export function MediaUsage({
@@ -405,6 +407,8 @@ const useKey = (use: MediaUse) =>
 function UseLink({ use, links }: { use: MediaUse; links: UseLinks }) {
   const text = mediaUseText(use)
   if (use.kind === 'page') {
+    // Шаблон страницы записи открывает только тот, кто настраивает типы
+    if (recordTemplateKey(use.slug) !== undefined && !links.template) return <>{text}</>
     return (
       <Link to="/pages/$slug" params={{ slug: use.slug }}>
         {text}

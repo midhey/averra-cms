@@ -7,6 +7,7 @@ import {
   LearnStudentListQuery,
   MAIN_PAGE_SLUG,
   RecordTypeKey,
+  recordTemplateKey,
   Uuid,
 } from '@averra/schema'
 import type { QueryClient } from '@tanstack/react-query'
@@ -406,8 +407,6 @@ const headerRoute = createRoute({
   component: HeaderScreen,
 })
 
-// Свои блоки — владельцу: участнику API отдаст только опубликованные определения, а экран
-// скажет, что создаёт их владелец. Медиатека — для картинок примера и предпросмотра
 /** Записи: список типа. Ключ в адресе — по той же схеме, что в API */
 function checkRecordType(key: string) {
   if (!RecordTypeKey.safeParse(key).success) throw notFound({ data: 'Такого типа записей нет' })
@@ -497,6 +496,8 @@ const recordTypeRoute = createRoute({
   component: RecordTypeScreen,
 })
 
+// Свои блоки — владельцу: участнику API отдаст только опубликованные определения, а экран
+// скажет, что создаёт их владелец. Медиатека — для картинок примера и предпросмотра
 const customBlocksRoute = createRoute({
   getParentRoute: () => appRoute,
   path: '/blocks',
@@ -964,6 +965,13 @@ const editorRoute = createRoute({
   // и устаревший черновик (например, после правки через MCP) при сохранении затёр бы новый
   loader: async ({ context: { queryClient }, params: { slug } }) => {
     const siteId = await siteIdOf(queryClient)
+    // Шаблон страницы записи правит тот же, кто настраивает тип: остальным API откажет в сохранении
+    if (recordTemplateKey(slug) !== undefined) {
+      const { access } = await queryClient.ensureQueryData(siteQuery(siteId))
+      if (!canDefineRecordTypes(access)) {
+        throw new ApiRequestError(403, 'Шаблон страницы записи правит владелец', [], 'forbidden')
+      }
+    }
     // Типы записей нужны блокам записей; их сбой обычной странице не помеха: prefetch его не бросает
     void queryClient.prefetchQuery(recordTypesQuery(siteId))
     // Свои блоки — свежие, как страница: определение могли опубликовать заново
