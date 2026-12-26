@@ -10,7 +10,11 @@ export type BlockSchemaNode = {
   type?: string
   properties?: Record<string, BlockSchemaNode>
   items?: BlockSchemaNode
+  anyOf?: BlockSchemaNode[]
+  oneOf?: BlockSchemaNode[]
   'x-allow-svg'?: boolean
+  /** Поле — ссылка (Href в common.ts): её правит перенос страницы (site-links.ts) */
+  'x-link'?: boolean
 }
 
 /**

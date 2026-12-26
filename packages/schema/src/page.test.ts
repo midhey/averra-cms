@@ -34,7 +34,7 @@ describe('PageSlug', () => {
     ['ведущий дефис', '-o-nas'],
     ['хвостовой дефис', 'o-nas-'],
     ['двойной дефис', 'o--nas'],
-    ['слеш', 'o/nas'],
+    ['двойная косая черта', 'o//nas'],
     ['длиннее 64', 'a'.repeat(65)],
   ])('отклоняет адрес: %s', (_, slug) => {
     expect(PageSlug.safeParse(slug).success).toBe(false)

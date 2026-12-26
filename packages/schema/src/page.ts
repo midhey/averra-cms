@@ -207,26 +207,71 @@ export const pageNoindex = (content: {
   content.seo?.noindex === true ||
   (content.window !== undefined && content.window !== null && content.seo?.noindex !== false)
 
-/** Страница со служебным адресом из старой базы: её нет в карте сайта, у неё noindex */
+/**
+ * Страница со служебным адресом из старой базы: её нет в карте сайта, у неё noindex. Занят первый
+ * сегмент: /api/что-угодно до страницы тоже не дошло бы
+ */
 export const isServicePageSlug = (slug: string) =>
-  (RESERVED_PAGE_SLUGS as readonly string[]).includes(slug)
+  (RESERVED_PAGE_SLUGS as readonly string[]).includes(slug.split('/', 1)[0] ?? slug)
+
+/** Сколько разделов и страниц может быть в адресе: /o-studii/vakansii/plitka/uchenik/ — предел */
+export const PAGE_DEPTH_MAX = 4
+/** Длина одной части адреса между косыми чертами */
+export const PAGE_SEGMENT_MAX = 64
+/** Длина всего адреса без крайних косых черт */
+export const PAGE_PATH_MAX = 200
+
+const SEGMENT_RULE = 'Только латиница в нижнем регистре, цифры и дефис между ними, например o-nas'
+
+/** Страницы с этими адресами стоят отдельно: они не разделы, не переносятся и не вкладываются */
+export const isStandalonePageSlug = (slug: string) =>
+  slug === MAIN_PAGE_SLUG || slug === NOT_FOUND_PAGE_SLUG
 
 /**
- * Адрес страницы — часть URL сайта: латиница в нижнем регистре и цифры, дефис только между
- * ними. Без пробелов, кириллицы и висящих дефисов: такой адрес не надо кодировать в ссылке
+ * Одна часть адреса — та, что человек набирает в поле «Адрес». Латиница в нижнем регистре и цифры,
+ * дефис только между ними: такой адрес не надо кодировать в ссылке
  */
-export const PageSlug = z
+export const PageSegment = z
   .string()
   // Пустой или длинный адрес — одна понятная ошибка, а не ещё и «не та латиница»
   .min(1, { abort: true })
-  .max(64, { abort: true })
-  .regex(
-    /^[a-z0-9]+(-[a-z0-9]+)*$/,
-    'Только латиница в нижнем регистре, цифры и дефис между ними, например o-nas',
-  )
-  .refine((slug) => !isServicePageSlug(slug), {
-    error: (issue) =>
-      `Адрес /${String(issue.input)}/ занят служебной частью сайта: выберите другой`,
+  .max(PAGE_SEGMENT_MAX, { abort: true })
+  .regex(/^[a-z0-9]+(-[a-z0-9]+)*$/, SEGMENT_RULE)
+
+/** Что не так с адресом, составленным из верных частей, или undefined */
+function pagePathIssue(slug: string) {
+  const segments = slug.split('/')
+  if (segments.length > PAGE_DEPTH_MAX) {
+    return `Слишком глубоко: в адресе /${slug}/ больше ${PAGE_DEPTH_MAX} частей`
+  }
+  const long = segments.find((segment) => segment.length > PAGE_SEGMENT_MAX)
+  if (long) return `Часть адреса «${long}» длиннее ${PAGE_SEGMENT_MAX} символов`
+  if (isServicePageSlug(slug)) {
+    return `Адрес /${slug}/ занят служебной частью сайта: выберите другой`
+  }
+  const standalone = segments.length > 1 && segments.find(isStandalonePageSlug)
+  if (standalone) {
+    return `Адрес «${standalone}» занят служебной страницей сайта: внутри раздела его не бывает`
+  }
+  return undefined
+}
+
+/**
+ * Адрес страницы — полный путь на сайте без крайних косых черт: o-studii/vakansii/plitka. Раздел
+ * страницы — страница, чей адрес равен пути без последней части; отдельного поля «родитель» нет.
+ * Что раздел существует, проверяет API: схема видит один адрес
+ */
+export const PageSlug = z
+  .string()
+  .min(1, { abort: true })
+  .max(PAGE_PATH_MAX, { abort: true })
+  .regex(/^[a-z0-9]+(-[a-z0-9]+)*(\/[a-z0-9]+(-[a-z0-9]+)*)*$/, {
+    error: SEGMENT_RULE,
+    abort: true,
+  })
+  .superRefine((slug, ctx) => {
+    const message = pagePathIssue(slug)
+    if (message) ctx.addIssue({ code: 'custom', message })
   })
 
 /**
@@ -237,7 +282,11 @@ export const PageSlug = z
  */
 export const ExistingPageSlug = z
   .string()
-  .regex(/^[a-z0-9-]{1,64}$/, 'Только латиница в нижнем регистре, цифры и дефис')
+  .max(PAGE_PATH_MAX)
+  .regex(
+    /^[a-z0-9-]{1,64}(\/[a-z0-9-]{1,64}){0,3}$/,
+    'Только латиница в нижнем регистре, цифры и дефис',
+  )
 
 /** С чего начинается новая страница: пустая или с первым экраном из каталога блоков */
 export const PageTemplate = z.enum(['empty', 'hero'])

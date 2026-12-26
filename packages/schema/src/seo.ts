@@ -141,7 +141,7 @@ const { URL } = globalThis as unknown as {
  * Путь ссылки https на этот сайт (/… с ?… и #…), или undefined — ссылка на другой сайт. Хост
  * сравнивает URL, а не текст: пример.рф и его punycode, домен с :443 и без — один сайт
  */
-function sameSiteRest(href: string, siteUrl: string | null) {
+export function sameSiteRest(href: string, siteUrl: string | null) {
   if (!siteUrl) return undefined
   // Путь берём из записи как есть (URL его перекодировал бы), хост — через URL
   const rest = /^https:\/\/[^/?#\\]+(.*)$/is.exec(href)?.[1]

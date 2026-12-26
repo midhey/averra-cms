@@ -1,0 +1,222 @@
+import { z } from 'zod'
+import { legalPages } from './legal'
+import {
+  ExistingPageSlug,
+  isStandalonePageSlug,
+  PageDraftVersion,
+  PageSegment,
+  PageSlug,
+} from './page'
+
+// Разделы сайта: дерево страниц живёт в самих адресах. Раздел страницы — страница, чей адрес равен
+// пути без последней части. Всё здесь — чистые функции: их зовут API (под блокировкой), админка
+// (показать, какие адреса сменятся) и рендерер (хлебные крошки)
+
+/** Адрес раздела страницы; null — страница верхнего уровня. o-studii/plitka → o-studii */
+export function parentPageSlug(slug: string): string | null {
+  const at = slug.lastIndexOf('/')
+  return at === -1 ? null : slug.slice(0, at)
+}
+
+/** Последняя часть адреса — своя часть страницы. o-studii/plitka → plitka */
+export const pageSegment = (slug: string) => slug.slice(slug.lastIndexOf('/') + 1)
+
+/** Полный адрес из раздела и своей части */
+export const joinPageSlug = (parent: string | null, segment: string) =>
+  parent === null ? segment : `${parent}/${segment}`
+
+/** Все разделы над страницей, сверху вниз: a/b/c → a, a/b. У страницы верхнего уровня — пусто */
+export function pageAncestors(slug: string): string[] {
+  const segments = slug.split('/')
+  return segments.slice(1).map((_, index) => segments.slice(0, index + 1).join('/'))
+}
+
+/** Лежит ли страница внутри раздела, на любой глубине. Сам раздел — нет */
+export const isInsidePage = (slug: string, section: string) => slug.startsWith(`${section}/`)
+
+/**
+ * Адрес страницы как параметр маршрута API (`:slug`) и админки: косая черта внутри — %2F. Клиент
+ * Hono подставляет параметр в адрес как есть, поэтому кодирует тот, кто зовёт
+ */
+export const pageSlugParam = (slug: string) => encodeURIComponent(slug)
+
+/** Раздела нет: слова одни в API, админке и MCP */
+export const missingSectionMessage = (slug: string) => {
+  const parent = parentPageSlug(slug)
+  return `Раздела /${parent}/ нет: сначала создайте страницу с этим адресом, потом — вложенную /${slug}/`
+}
+
+/** Какого раздела не хватает адресу среди страниц сайта, или undefined */
+export function missingSection(slug: string, slugs: Iterable<string>): string | undefined {
+  const parent = parentPageSlug(slug)
+  if (parent === null) return undefined
+  const known = slugs instanceof Set ? (slugs as Set<string>) : new Set(slugs)
+  return known.has(parent) && !isStandalonePageSlug(parent) ? undefined : parent
+}
+
+/** Куда перенести страницу: раздел (null — верхний уровень) и своя часть адреса */
+export const PageMoveTarget = z.strictObject({
+  parent: ExistingPageSlug.nullable(),
+  segment: PageSegment,
+})
+export type PageMoveTarget = z.infer<typeof PageMoveTarget>
+
+/** Тело POST /pages/:slug/move. updatedAt — версия черновика, которую видел человек */
+export const PageMoveInput = PageMoveTarget.extend({ updatedAt: PageDraftVersion.optional() })
+export type PageMoveInput = z.infer<typeof PageMoveInput>
+
+/** Смена одного адреса */
+export type PageMove = { from: string; to: string }
+/** То же с названием страницы — строка «было → станет» в диалоге */
+export type PlannedPageMove = PageMove & { title: string }
+
+/**
+ * Почему перенести нельзя. missing — такой страницы нет; taken — новый адрес занят другой
+ * страницей (address — какой); остальное — неверная цель. field — у какого поля диалога показать
+ */
+export type PageMoveProblem = {
+  reason: 'missing' | 'taken' | 'invalid'
+  message: string
+  field?: 'parent' | 'segment'
+  address?: string
+}
+export type PageMovePlan =
+  | { ok: true; moves: PlannedPageMove[] }
+  | ({ ok: false } & PageMoveProblem)
+
+type TreePage = { slug: string; title: string }
+
+const refuse = (problem: PageMoveProblem): PageMovePlan => ({ ok: false, ...problem })
+
+/** Страница и вложенные в неё, раздел раньше вложенных */
+const withNested = (pages: readonly TreePage[], slug: string) =>
+  pages
+    .filter((page) => page.slug === slug || isInsidePage(page.slug, slug))
+    .sort(
+      (a, b) => a.slug.split('/').length - b.slug.split('/').length || (a.slug < b.slug ? -1 : 1),
+    )
+
+/** Новые адреса верны и свободны. staying — страницы, которые остаются на своих адресах */
+function checkedPlan(moves: PlannedPageMove[], staying: readonly TreePage[]): PageMovePlan {
+  const taken = new Map(staying.map((page) => [page.slug, page]))
+  for (const { from, to, title } of moves) {
+    const parsed = PageSlug.safeParse(to)
+    if (!parsed.success) {
+      const why = parsed.error.issues[0]?.message ?? 'неверный адрес'
+      return refuse({
+        reason: 'invalid',
+        field: 'segment',
+        address: to,
+        message: `Страница «${title}» (/${from}/) получила бы адрес /${to}/. ${why}`,
+      })
+    }
+    const other = taken.get(to)
+    if (other) {
+      return refuse({
+        reason: 'taken',
+        field: 'segment',
+        address: to,
+        message: `Адрес /${to}/ занят страницей «${other.title}»${
+          moves.length > 1 ? `: на него перешла бы страница «${title}»` : ''
+        }. Поменяйте один из адресов`,
+      })
+    }
+  }
+  return { ok: true, moves }
+}
+
+/**
+ * Перенос страницы со всеми вложенными: какие адреса на какие сменятся. Пустой список — страница
+ * уже там. pages — все страницы сайта
+ */
+export function planPageMove(
+  pages: readonly TreePage[],
+  slug: string,
+  { parent, segment }: PageMoveTarget,
+): PageMovePlan {
+  const moving = withNested(pages, slug)
+  if (moving[0]?.slug !== slug) return refuse({ reason: 'missing', message: 'Страница не найдена' })
+  if (isStandalonePageSlug(slug)) {
+    return refuse({
+      reason: 'invalid',
+      message: 'Адрес главной и страницы 404 не меняется: на нём держится сайт',
+    })
+  }
+  if (parent !== null) {
+    if (parent === slug || isInsidePage(parent, slug)) {
+      return refuse({
+        reason: 'invalid',
+        field: 'parent',
+        message: 'Перенести страницу внутрь неё самой нельзя: выберите другой раздел',
+      })
+    }
+    if (isStandalonePageSlug(parent)) {
+      return refuse({
+        reason: 'invalid',
+        field: 'parent',
+        message: 'Главная и страница 404 не бывают разделами: выберите другую страницу',
+      })
+    }
+    if (!pages.some((page) => page.slug === parent)) {
+      return refuse({
+        reason: 'invalid',
+        field: 'parent',
+        message: `Раздела /${parent}/ нет: возможно, его удалили или перенесли`,
+      })
+    }
+  }
+  const target = joinPageSlug(parent, segment)
+  if (target === slug) return { ok: true, moves: [] }
+  if (isStandalonePageSlug(target)) {
+    return refuse({
+      reason: 'invalid',
+      field: 'segment',
+      message: `Адрес /${target}/ занят служебной страницей сайта: выберите другой`,
+    })
+  }
+  const own = new Set(moving.map((page) => page.slug))
+  return checkedPlan(
+    moving.map((page) => ({
+      from: page.slug,
+      to: `${target}${page.slug.slice(slug.length)}`,
+      title: page.title,
+    })),
+    pages.filter((page) => !own.has(page.slug)),
+  )
+}
+
+/**
+ * Удаление раздела: вложенные страницы остаются и поднимаются на уровень выше. Список — их адреса,
+ * раздел раньше вложенных: в этом порядке адреса и меняют, тогда новый всегда уже свободен
+ */
+export function planPageRemoval(pages: readonly TreePage[], slug: string): PageMovePlan {
+  const [removed, ...nested] = withNested(pages, slug)
+  if (removed?.slug !== slug) {
+    return refuse({ reason: 'missing', message: 'Страница не найдена' })
+  }
+  const parent = parentPageSlug(slug)
+  const own = new Set([slug, ...nested.map((page) => page.slug)])
+  return checkedPlan(
+    nested.map((page) => ({
+      from: page.slug,
+      to: joinPageSlug(parent, page.slug.slice(slug.length + 1)),
+      title: page.title,
+    })),
+    pages.filter((page) => !own.has(page.slug)),
+  )
+}
+
+/**
+ * Почему адрес страницы-документа менять нельзя, или undefined. Политику без выбора в «Cookie и
+ * согласие» и согласие сайт находит по постоянным адресам: после переноса ссылки подвала, плашки и
+ * кабинета пропали бы. Политика, выбранная в настройках, переносится — настройка идёт за ней
+ */
+export function pageMoveLock(slug: string, policyPage: string): string | undefined {
+  if (slug === legalPages.privacy.slug && policyPage === '') {
+    return `Сайт находит политику по адресу /${slug}/. Сначала выберите эту страницу в «SEO → Cookie и согласие», тогда её можно будет перенести`
+  }
+  if (slug === legalPages.consent.slug) {
+    return `Адрес /${slug}/ менять нельзя: по нему подвал сайта находит согласие на обработку персональных данных`
+  }
+  return undefined
+}

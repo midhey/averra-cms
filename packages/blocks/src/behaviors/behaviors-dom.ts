@@ -55,12 +55,13 @@ const toggle = (element: Element, name: string, on: boolean) => {
 }
 
 /**
- * Страница сайта по адресу ссылки: «/» — главная, «/zapis», «/zapis/» — zapis. Копия
+ * Страница сайта по адресу ссылки: «/» — главная, «/uslugi/zapis/» — uslugi/zapis. Копия
  * pageSlugOfHref из @averra/schema (скрипт без зависимостей), совпадение сверяет тест
  */
 export function windowSlugOfPath(pathname: string): string | undefined {
   if (pathname === '/') return 'index'
-  return /^\/([a-z0-9-]{1,64})\/?$/.exec(pathname)?.[1]
+  const slug = /^\/([a-z0-9-]{1,64}(?:\/[a-z0-9-]{1,64}){0,3})\/?$/.exec(pathname)?.[1]
+  return slug !== undefined && slug.length <= 200 ? slug : undefined
 }
 
 /** Элемент целиком в видимой области окна (по рамкам): ниже или выше — нет */
