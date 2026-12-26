@@ -1,0 +1,365 @@
+// @vitest-environment happy-dom
+import { recordValueIssues, setupZodMessages } from '@averra/schema'
+import { cleanup, screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { RecordRow, RecordTypeView, RecordView } from '../records/record-format'
+import { recordRow, recordView, servicesType } from '../records/record-samples'
+import { renderWithRouter } from '../test/render-with-router'
+import { RecordScreen } from './RecordScreen'
+import { RecordsScreen } from './RecordsScreen'
+import { RecordTypeScreen } from './RecordTypeScreen'
+import { RecordTypesScreen } from './RecordTypesScreen'
+
+// Экраны записей с подставным API: отказы, права и фокус. Обычный путь — в e2e (admin-records)
+
+setupZodMessages()
+
+const siteId = '00000000-0000-4000-8000-000000000001'
+
+let access: 'owner' | 'client' | 'editor'
+let type: RecordTypeView
+let rows: RecordRow[]
+let record: RecordView
+/** Записи портфолио для связи; broken — их список не отдаётся */
+let works: RecordRow[]
+let broken: boolean
+let requests: { method: string; path: string; body: unknown }[]
+/** Отказ на следующий запрос с изменением */
+let refusal: { status: number; error: unknown } | undefined
+
+const error = (code: string, message: string, issues: unknown[] = []) => ({ code, message, issues })
+
+beforeEach(() => {
+  access = 'owner'
+  refusal = undefined
+  requests = []
+  works = []
+  broken = false
+  type = servicesType()
+  rows = [recordRow('remont', 'Ремонт квартир'), recordRow('dizayn', 'Дизайн-проект')]
+  record = recordView()
+  vi.stubGlobal('matchMedia', () => ({
+    matches: false,
+    addEventListener: () => {},
+    removeEventListener: () => {},
+  }))
+  vi.stubGlobal('fetch', async (input: string | URL, init?: RequestInit) => {
+    const { pathname } = new URL(input, window.location.origin)
+    const method = init?.method ?? 'GET'
+    const root = `/api/sites/${siteId}`
+    if (method !== 'GET') {
+      const body = init?.body ? JSON.parse(String(init.body)) : undefined
+      requests.push({ method, path: pathname.replace(root, ''), body })
+      if (refusal) return Response.json({ error: refusal.error }, { status: refusal.status })
+      if (method === 'DELETE') {
+        rows = rows.filter(({ id }) => !pathname.endsWith(id))
+        return new Response(null, { status: 204 })
+      }
+      if (pathname.endsWith('/publish')) {
+        record = { ...record, hasUnpublishedChanges: false, updatedAt: '2026-12-26T00:00:01.000Z' }
+      } else if (pathname.includes('/records/')) {
+        record = { ...record, ...body, hasUnpublishedChanges: true }
+      }
+      if (pathname.includes('/record-types/')) {
+        type = { ...type, ...body, section: type.section, fields: body.fields }
+        return Response.json({ type, moves: [] })
+      }
+      return Response.json(record)
+    }
+    const answers: Record<string, unknown> = {
+      '/api/site': { id: siteId, name: 'Студия', url: null, otherSites: 0 },
+      [root]: { id: siteId, name: 'Студия', access, newLeads: null, seo: { url: null } },
+      [`${root}/record-types`]: [type],
+      [`${root}/record-types/uslugi`]: type,
+      [`${root}/record-types/uslugi/records`]: { records: rows, related: {} },
+      [`${root}/record-types/portfolio/records`]: { records: works, related: {} },
+      [`${root}/records/remont`]: record,
+      [`${root}/pages`]: [],
+      [`${root}/media`]: { items: [], uploading: [] },
+    }
+    if (broken && pathname.endsWith('/portfolio/records')) {
+      return Response.json({ error: error('internal', 'База недоступна') }, { status: 500 })
+    }
+    return pathname in answers
+      ? Response.json(answers[pathname])
+      : Response.json({ error: error('not_found', 'Не найдено') }, { status: 404 })
+  })
+})
+
+afterEach(() => {
+  cleanup()
+  vi.unstubAllGlobals()
+})
+
+const button = (name: string | RegExp) => screen.getByRole('button', { name })
+const field = (name: string) => screen.getByLabelText(name) as HTMLInputElement
+
+describe('список записей', () => {
+  async function open() {
+    const view = await renderWithRouter(<RecordsScreen />, '/records/uslugi', '/records/$type')
+    await screen.findByRole('table', { name: 'Услуги' })
+    return { user: userEvent.setup(), ...view }
+  }
+
+  it('редактору — записи и их порядок, а настройки типа — только владельцу', async () => {
+    access = 'editor'
+    await open()
+    expect(screen.getAllByRole('button', { name: /^Переместить/ })).toHaveLength(2)
+    expect(button('Добавить услугу')).toBeTruthy()
+    expect(screen.queryByRole('link', { name: 'Настроить тип' })).toBeNull()
+    cleanup()
+    access = 'owner'
+    await open()
+    expect(screen.getByRole('link', { name: 'Настроить тип' })).toBeTruthy()
+  })
+
+  it('поиск без находок объясняет себя и сбрасывается', async () => {
+    const { user } = await open()
+    expect(screen.getByText('В таком же порядке услуги стоят на сайте.')).toBeTruthy()
+    await user.type(screen.getByRole('searchbox', { name: 'Найти услугу' }), 'бассейн')
+    expect(screen.getByText('Нет записей, в которых есть «бассейн».')).toBeTruthy()
+    expect(screen.getByText('Чтобы менять порядок, сбросьте поиск.')).toBeTruthy()
+    await user.click(button('Сбросить поиск'))
+    expect(screen.getAllByRole('rowheader')).toHaveLength(2)
+  })
+
+  it('удаление последней: фокус уходит на «Добавить услугу»', async () => {
+    rows = rows.slice(0, 1)
+    const { user } = await open()
+    await user.click(button('Удалить «Ремонт квартир»'))
+    await user.click(await screen.findByRole('button', { name: 'Удалить' }))
+    await screen.findByText('Записей пока нет')
+    expect(requests).toEqual([{ method: 'DELETE', path: '/records/remont', body: undefined }])
+    await waitFor(() => expect(document.activeElement?.textContent).toBe('Добавить услугу'))
+  })
+
+  it('отказ удалить оставляет запись и говорит почему', async () => {
+    const { user } = await open()
+    refusal = { status: 500, error: error('internal', 'База недоступна') }
+    await user.click(button('Удалить «Дизайн-проект»'))
+    await user.click(await screen.findByRole('button', { name: 'Удалить' }))
+    expect(await screen.findByText(/Не удалось удалить «Дизайн-проект»/)).toBeTruthy()
+    expect(screen.getAllByRole('rowheader')).toHaveLength(2)
+  })
+})
+
+describe('запись', () => {
+  async function open() {
+    const view = await renderWithRouter(
+      <RecordScreen />,
+      '/records/uslugi/remont',
+      '/records/$type/$id',
+    )
+    await screen.findByRole('heading', { level: 1, name: 'Ремонт квартир' })
+    return { user: userEvent.setup(), ...view }
+  }
+
+  it('публикация сначала сохраняет правку той же версией', async () => {
+    const { user } = await open()
+    await user.clear(field('Цена'))
+    await user.type(field('Цена'), 'от 10 000')
+    await user.click(button('Опубликовать'))
+    await screen.findByText(/^Опубликовано/)
+    expect(requests.map(({ method, path }) => `${method} ${path}`)).toEqual([
+      'PUT /records/remont',
+      'POST /records/remont/publish',
+    ])
+    expect(requests[0]?.body).toMatchObject({
+      title: 'Ремонт квартир',
+      content: { values: { price: 'от 10 000' } },
+      updatedAt: recordView().updatedAt,
+    })
+  })
+
+  it('публикации мешает пустое обязательное: ошибка у поля, фокус на нём', async () => {
+    type = servicesType({
+      fields: servicesType().fields.map((item) =>
+        item.name === 'price' ? { ...item, required: true } : item,
+      ),
+    })
+    record = recordView({ content: { values: {} }, hasUnpublishedChanges: true })
+    const { user } = await open()
+    const issues = recordValueIssues(type.fields, {}, 'publish').issues.map((issue) => ({
+      ...issue,
+      path: Array.isArray(issue.path) ? issue.path.join('.') : issue.path,
+    }))
+    expect(issues.length).toBeGreaterThan(0)
+    refusal = {
+      status: 422,
+      error: error('invalid', 'Заполните обязательные поля', issues),
+    }
+    await user.click(button('Опубликовать'))
+    await screen.findByText(/^Не опубликовано/)
+    const price = field('Цена · обязательно')
+    await waitFor(() => expect(document.activeElement).toBe(price))
+    expect(price.getAttribute('aria-invalid')).toBe('true')
+  })
+
+  it('правка одного поля оставляет отметки у остальных пустых', async () => {
+    type = servicesType({
+      fields: servicesType().fields.map((item) =>
+        item.name === 'price' || item.name === 'short' ? { ...item, required: true } : item,
+      ),
+    })
+    record = recordView({ content: { values: {} }, hasUnpublishedChanges: true })
+    const { user } = await open()
+    const issues = ['price', 'short'].map((name) => ({
+      path: `content.values.${name}`,
+      message: 'Заполните поле',
+    }))
+    refusal = { status: 409, error: error('conflict', 'Запись не опубликовать', issues) }
+    await user.click(button('Опубликовать'))
+    const price = field('Цена · обязательно')
+    const short = field('Коротко · обязательно')
+    await waitFor(() => expect(document.activeElement).toBe(price))
+    await user.type(price, '9')
+    expect(price.getAttribute('aria-invalid')).not.toBe('true')
+    expect(short.getAttribute('aria-invalid')).toBe('true')
+  })
+
+  it('список связи не загрузился: сказано у поля, «Повторить» возвращает названия', async () => {
+    record = recordView({ content: { values: { works: ['flat'] } } })
+    broken = true
+    const { user } = await open()
+    expect(await screen.findByText('Название не загрузилось')).toBeTruthy()
+    expect(screen.queryByText('Загружаю…')).toBeNull()
+    broken = false
+    works = [recordRow('flat', 'Квартира, 64 м²')]
+    await user.click(button('Повторить'))
+    expect(await screen.findByText('Квартира, 64 м²')).toBeTruthy()
+    expect(screen.queryByText('Не удалось загрузить список записей')).toBeNull()
+    await waitFor(() => expect(document.activeElement?.textContent).toContain('Выбрать'))
+  })
+
+  it('без названия черновик не уходит', async () => {
+    const { user } = await open()
+    await user.clear(field('Название'))
+    await user.click(button('Сохранить черновик'))
+    await screen.findByText('Не сохранить: поправьте отмеченные поля')
+    await waitFor(() => expect(document.activeElement).toBe(field('Название')))
+    expect(requests).toEqual([])
+  })
+
+  it('кто-то сохранил раньше: правка остаётся, предлагается свежая версия', async () => {
+    const { user } = await open()
+    await user.type(field('Цена'), '!')
+    refusal = { status: 409, error: error('draft_changed', 'Черновик изменил другой человек') }
+    await user.click(button('Сохранить черновик'))
+    const load = await screen.findByRole('button', { name: /свежую версию/ })
+    expect(field('Цена').value).toBe('9 000 ₽!')
+    refusal = undefined
+    record = recordView({ content: { values: { price: '8 000 ₽' } } })
+    await user.click(load)
+    await waitFor(() => expect(field('Цена').value).toBe('8 000 ₽'))
+  })
+
+  it('страница записи не откроется: владельцу — ссылка на шаблон, редактору — кому это делать', async () => {
+    record = recordView({ pageGaps: ['template'] })
+    await open()
+    expect(screen.getByRole('link', { name: 'шаблон страницы записи' })).toBeTruthy()
+    cleanup()
+    access = 'editor'
+    await open()
+    expect(screen.queryByRole('link', { name: 'шаблон страницы записи' })).toBeNull()
+    expect(screen.getByText('шаблон страницы записи: это делает владелец')).toBeTruthy()
+  })
+
+  it('своё SEO открывается с фокусом в поле и сбрасывается обратно', async () => {
+    const { user } = await open()
+    await user.click(button('Задать своё'))
+    await waitFor(() => expect(document.activeElement).toBe(field('Заголовок')))
+    await user.type(field('Заголовок'), 'Ремонт')
+    await user.click(button('Брать из записи'))
+    await waitFor(() => expect(document.activeElement).toBe(button('Задать своё')))
+    expect(screen.queryByText('Не сохранено')).toBeNull()
+  })
+
+  it('пункт пути на список не зовётся текущей страницей', async () => {
+    await open()
+    const crumbs = within(screen.getByRole('navigation', { name: 'Хлебные крошки' }))
+    expect(crumbs.getByRole('link', { name: 'Услуги' }).getAttribute('aria-current')).toBeNull()
+  })
+})
+
+describe('тип записей', () => {
+  async function open() {
+    const view = await renderWithRouter(
+      <RecordTypeScreen />,
+      '/record-types/uslugi',
+      '/record-types/$key',
+    )
+    await screen.findByRole('table', { name: 'Поля' })
+    return { user: userEvent.setup(), ...view }
+  }
+
+  it('«Название» есть всегда: его не двигают и не удаляют', async () => {
+    await open()
+    const row = screen.getByRole('rowheader', { name: 'Название' }).closest('tr') as HTMLElement
+    expect(within(row).queryAllByRole('button')).toHaveLength(0)
+    expect(screen.getAllByRole('button', { name: /^Переместить поле/ })).toHaveLength(6)
+  })
+
+  it('второе выделенное поле не принимается уже в окне', async () => {
+    const { user } = await open()
+    await user.click(button('Добавить поле'))
+    const dialog = within(screen.getByRole('dialog'))
+    await user.type(dialog.getByLabelText('Подпись'), 'Срок')
+    await user.click(dialog.getByRole('switch', { name: 'В карточке' }))
+    await user.click(dialog.getByRole('switch', { name: 'Выделить в карточке' }))
+    await user.click(dialog.getByRole('button', { name: 'Добавить' }))
+    expect(screen.getByRole('dialog')).toBeTruthy()
+    await user.click(dialog.getByRole('switch', { name: 'Выделить в карточке' }))
+    await user.click(dialog.getByRole('button', { name: 'Добавить' }))
+    expect(screen.getAllByRole('rowheader').at(-1)?.textContent).toBe('Срок')
+  })
+
+  it('поле без значений удаляется молча, сохранённое — после вопроса; фокус на соседнем', async () => {
+    const { user } = await open()
+    await user.click(button('Удалить поле «Цена»'))
+    await user.click(await screen.findByRole('button', { name: 'Оставить' }))
+    expect(screen.getByRole('rowheader', { name: 'Цена' })).toBeTruthy()
+    await user.click(button('Удалить поле «Цена»'))
+    await user.click(await screen.findByRole('button', { name: 'Удалить поле' }))
+    await waitFor(() => expect(document.activeElement).toBe(button('Удалить поле «Коротко»')))
+    await user.click(button('Сохранить'))
+    await screen.findByText(/^Сохранено/)
+    const [saved] = requests
+    expect(saved).toMatchObject({ method: 'PUT', path: '/record-types/uslugi' })
+    expect(JSON.stringify(saved?.body)).not.toContain('"price"')
+  })
+})
+
+describe('новый тип', () => {
+  it('свой тип: ключ идёт за названием, занятый готовый набор не выбрать', async () => {
+    const user = userEvent.setup()
+    await renderWithRouter(<RecordTypesScreen />, '/record-types', '/record-types')
+    await user.click(await screen.findByRole('button', { name: 'Новый тип' }))
+    const dialog = within(await screen.findByRole('dialog', { name: 'Новый тип записей' }))
+    const preset = (name: RegExp) => dialog.getByRole('radio', { name }) as HTMLInputElement
+    expect(preset(/^Услуги/).disabled).toBe(true)
+    expect(preset(/^Портфолио/).checked).toBe(true)
+    await user.click(preset(/^Свой тип/))
+    await user.click(dialog.getByRole('button', { name: 'Создать' }))
+    expect(document.activeElement).toBe(dialog.getByLabelText('Название раздела'))
+    await user.type(dialog.getByLabelText('Название раздела'), 'Команда')
+    await user.type(dialog.getByLabelText('Добавить…'), 'сотрудника')
+    expect((dialog.getByLabelText('Ключ') as HTMLInputElement).value).toBe('komanda')
+    expect(dialog.getByText('Подпись кнопки: «Добавить сотрудника»')).toBeTruthy()
+    expect(dialog.getByText('«Команда» по адресу /komanda со списком записей')).toBeTruthy()
+
+    refusal = {
+      status: 409,
+      error: error('conflict', 'Ключ занят', [{ path: 'key', message: 'Такой ключ уже есть' }]),
+    }
+    await user.click(dialog.getByRole('button', { name: 'Создать' }))
+    await waitFor(() => expect(document.activeElement).toBe(dialog.getByLabelText('Ключ')))
+    expect(requests[0]?.body).toEqual({
+      preset: 'custom',
+      key: 'komanda',
+      title: 'Команда',
+      accusative: 'сотрудника',
+      createSection: true,
+    })
+  })
+})

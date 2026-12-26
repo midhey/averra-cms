@@ -431,7 +431,7 @@ describe('шаблоны сайта', () => {
     const bytes = await archive(source)
     const { template } = readTemplateArchive(bytes)
     expect(template.customBlocks[0]?.definition.example).toEqual({ mark: '', code: '…' })
-    expect(await restore(await api.createSite(), bytes)).toEqual({ pages: 1, media: 0 })
+    expect(await restore(await api.createSite(), bytes)).toEqual({ pages: 1, records: 0, media: 0 })
   })
 
   it('ссылка на свой домен без https: — не внутренняя: домен заменён', async () => {
@@ -475,7 +475,7 @@ describe('шаблоны сайта', () => {
     const bytes = await archive(source)
     const { template } = readTemplateArchive(bytes)
     expect(template.pages[0]?.content.blocks[0]?.props).toEqual({ mark: '…' })
-    expect(await restore(await api.createSite(), bytes)).toEqual({ pages: 1, media: 0 })
+    expect(await restore(await api.createSite(), bytes)).toEqual({ pages: 1, records: 0, media: 0 })
   })
 
   it('реквизит в поле со своим форматом: отказ называет место, а не «внутренняя ошибка»', async () => {
@@ -578,7 +578,7 @@ describe('шаблоны сайта', () => {
     expect(template.media).toHaveLength(1)
     expect(template.pages.find((page) => page.slug === 'index')?.title).toBe('Главная')
     const target = await api.createSite()
-    expect(await restore(target, original)).toEqual({ pages: 2, media: 1 })
+    expect(await restore(target, original)).toEqual({ pages: 2, records: 0, media: 1 })
     const site = await sitesRepo(api.db).find(target)
     expect(site?.themePublished).toEqual(theme)
     expect(site?.headerPublished).toEqual(header)
@@ -669,7 +669,7 @@ describe('шаблоны сайта', () => {
     expect(files.get(`media/${logo.id}/original.png`)).toBeTruthy()
 
     const target = await api.createSite()
-    expect(await restore(target, bytes)).toEqual({ pages: 1, media: 2 })
+    expect(await restore(target, bytes)).toEqual({ pages: 1, records: 0, media: 2 })
     const restoredSite = await sitesRepo(api.db).find(target)
     const storedLogo = LearnCabinetLogo.parse(restoredSite?.settings.logo)
     const restoredImages = await api.db.select().from(media).where(eq(media.siteId, target))
@@ -750,7 +750,7 @@ describe('шаблоны сайта', () => {
       .set({ settings: { ...newSiteSettings(), ogImage: image.id } })
       .where(eq(sites.id, source))
     const target = await api.createSite()
-    expect(await restore(target, await archive(source))).toEqual({ pages: 1, media: 1 })
+    expect(await restore(target, await archive(source))).toEqual({ pages: 1, records: 0, media: 1 })
     const [picture] = await api.db.select().from(media).where(eq(media.siteId, target))
     expect(picture).toMatchObject({ width: 2000, height: 2000 })
   })

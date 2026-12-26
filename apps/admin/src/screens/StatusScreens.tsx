@@ -96,6 +96,7 @@ const sections: { prefix: string; title: string; who?: string }[] = [
     title: 'Скрипт сайта',
     who: 'Скрипт сайта пишет и публикует владелец установки: это код на каждой странице',
   },
+  { prefix: '/record-types', title: 'Типы записей' },
   { prefix: '/theme', title: 'Тема' },
   { prefix: '/header', title: 'Шапка и подвал' },
   { prefix: '/leads', title: 'Заявки' },

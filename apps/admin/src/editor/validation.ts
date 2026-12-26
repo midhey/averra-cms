@@ -1,4 +1,10 @@
-import { applyCustomBlocks, type CustomBlockFieldsSource, PageContent } from '@averra/schema'
+import {
+  applyCustomBlocks,
+  type CustomBlockFieldsSource,
+  PageContent,
+  type RecordBlockPlace,
+  recordPlaceIssues,
+} from '@averra/schema'
 import type { EditorBlock } from './draft'
 
 export type Validation = {
@@ -14,19 +20,20 @@ type Issue = { path: readonly PropertyKey[]; message: string }
 
 /**
  * Та же проверка, что у страницы в API, — только здесь, сразу при вводе: схема страницы, а поля
- * своих блоков — по их опубликованным определениям (applyCustomBlocks)
+ * своих блоков — по их опубликованным определениям (applyCustomBlocks), а блоки с полями записи —
+ * только в шаблоне (recordPlaceIssues)
  */
 export function validateBlocks(
   blocks: readonly EditorBlock[],
   customBlocks: readonly CustomBlockFieldsSource[] = [],
+  place: RecordBlockPlace = 'page',
 ): Validation {
   const result = PageContent.safeParse({ blocks })
   if (result.success) {
     const custom = applyCustomBlocks(result.data, customBlocks)
-    if (custom.issues.length === 0) {
-      return { content: custom.content, blockErrors: {}, pageErrors: [] }
-    }
-    return errorsOf(blocks, custom.issues)
+    const issues = [...custom.issues, ...recordPlaceIssues(custom.content.blocks, place)]
+    if (issues.length === 0) return { content: custom.content, blockErrors: {}, pageErrors: [] }
+    return errorsOf(blocks, issues)
   }
   return errorsOf(blocks, result.error.issues)
 }

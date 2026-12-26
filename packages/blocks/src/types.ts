@@ -1,4 +1,4 @@
-import type { BlockInstance, BlockType, MediaMap } from '@averra/schema'
+import type { BlockInstance, BlockType, MediaMap, RecordIndex, SiteRecord } from '@averra/schema'
 
 /** Поля блока после проверки схемой: значения по умолчанию уже подставлены */
 export type BlockData<T extends BlockType> = Extract<BlockInstance, { type: T }>['props']
@@ -20,4 +20,12 @@ export type BlockComponentProps<T extends BlockType> = {
    * форма не отправляется
    */
   formAction?: ((blockId: string) => string) | undefined
+}
+
+/** Блок записей: данные блока — ключи и id, сами записи приходят указателем */
+export type RecordBlockProps<T extends BlockType> = BlockComponentProps<T> & {
+  /** Записи сайта (recordIndex). Нет — показывать нечего */
+  records?: RecordIndex | undefined
+  /** Запись, чья страница открыта; на обычной странице её нет */
+  record?: SiteRecord | undefined
 }

@@ -40,7 +40,7 @@
 .section {
   display: flex;
   flex-direction: column;
-  gap: var(--space-3);
+  gap: var(--section-gap, var(--space-3));
   min-width: 0;
 }
 

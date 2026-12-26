@@ -66,8 +66,8 @@ import {
 // Главная страница сайта хранится со slug «index» и открывается по корню. Страница 404 есть
 // всегда — своя или стандартная: Astro пишет её в 404.html, её отдаёт сервер на чужих адресах
 export async function getStaticPaths() {
-  const { site, pages } = await loadSnapshot()
-  const slugs = new Set([...pages.map((page) => page.slug), NOT_FOUND_PAGE_SLUG])
+  const { site, bySlug } = await loadSnapshot()
+  const slugs = new Set([...bySlug.keys(), NOT_FOUND_PAGE_SLUG])
   if (site.settings.cabinet.enabled) slugs.add(ACCOUNT_FRAME_PATH)
   return [...slugs].map((slug) => ({
     params: { slug: slug === MAIN_PAGE_SLUG ? undefined : slug },
@@ -76,7 +76,10 @@ export async function getStaticPaths() {
 
 // Содержимое грузим здесь, а не в getStaticPaths: в dev-режиме этот код выполняется
 // на каждый запрос, и опубликованные правки видны после обновления страницы
-const { site, pages, pageMoves, media, customBlocks, hasLeadForms, learn } = await loadSnapshot()
+// Страница записи (услуги, работы) — обычная страница: блоки из шаблона типа, а page.record говорит
+// блокам, чьи данные вывести
+const { site, pages, bySlug, links, records, pageMoves, media, customBlocks, hasLeadForms, learn } =
+  await loadSnapshot()
 // /404 в dev — отдельный маршрут (astro.config.mjs): иначе Astro показал бы там свою заглушку
 const devNotFound = Astro.routePattern === '/404'
 if (devNotFound) Astro.response.status = 404
@@ -92,7 +95,7 @@ const found =
       ? accountPage()
       : slug === NOT_FOUND_PAGE_SLUG
         ? notFoundPage(pages)
-        : pages.find((candidate) => candidate.slug === slug)
+        : bySlug.get(slug)
 let page = found
 if (!page) {
   // При сборке сюда не попасть: собираются только опубликованные страницы и 404. В dev адрес
@@ -135,11 +138,7 @@ const headerView = siteHeaderView({
   learnMenu: site.learnMenu,
   siteName: site.name,
   page,
-  pages: pages.map((candidate) => ({
-    slug: candidate.slug,
-    blockIds: candidate.content.blocks.map((block) => block.id),
-    hiddenBlockIds: candidate.hiddenBlockIds,
-  })),
+  pages: links,
   account: site.settings.cabinet.enabled && site.settings.cabinet.headerLink,
   contacts: headerContacts(site.settings.organization),
   organization: footerContacts(site.settings.organization),
@@ -156,16 +155,15 @@ const footerView = siteFooterView({
   page,
   header: site.header,
   learnMenu: site.learnMenu,
-  pages: pages.map((candidate) => ({
-    slug: candidate.slug,
-    blockIds: candidate.content.blocks.map((block) => block.id),
-    hiddenBlockIds: candidate.hiddenBlockIds,
-  })),
+  pages: links,
   contacts: footerContacts(site.settings.organization),
   legal: cookies.footer,
   consentHref,
   // Стандартной 404 нет в базе — API заявку с неё не примет, поэтому формы на ней нет (null)
-  formAction: pages.includes(page) ? formActionFor(site.id, page.slug)(FOOTER_FORM_ID) : null,
+  formAction:
+    bySlug.get(page.slug) === page
+      ? formActionFor(site.id, page.slug, { record: page.record?.id })(FOOTER_FORM_ID)
+      : null,
   year: new Date().getFullYear(),
 })
 const pageIds = page.content.blocks.map((block) => block.id)
@@ -208,12 +206,9 @@ const needed = windowsAndBehaviors({
   ),
 })
 // Версия страницы-окна, которую увидит посетитель: с ней форма окна шлёт заявку (formActionFor)
-const publishedAtOf = new Map(
-  pages.map((candidate) => [candidate.slug, candidate.publishedAt] as const),
-)
 const windows = needed.windows.flatMap((candidate) => {
   const view = siteWindowView(candidate, (slug) =>
-    formActionFor(site.id, slug, { publishedAt: publishedAtOf.get(slug) }),
+    formActionFor(site.id, slug, { publishedAt: bySlug.get(slug)?.publishedAt }),
   )
   return view ? [view] : []
 })
@@ -288,10 +283,15 @@ if (import.meta.env.DEV) {
           content={page.content}
           learn={learn}
           media={media}
-          formAction={formActionFor(site.id, page.slug, { publishedAt: page.publishedAt })}
+          formAction={formActionFor(site.id, page.slug, {
+            publishedAt: page.publishedAt,
+            record: page.record?.id,
+          })}
           customBlocks={customBlocks}
           onCustomBlockError={customBlockError}
           crumbs={crumbs}
+          records={records}
+          record={page.record}
         />
       )
     }
@@ -315,6 +315,7 @@ if (import.meta.env.DEV) {
           learn={learn}
           media={media}
           customBlocks={customBlocks}
+          records={records}
           metrika={site.settings.analytics.metrika}
           onCustomBlockError={customBlockError}
         />

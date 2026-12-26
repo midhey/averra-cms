@@ -1,0 +1,95 @@
+import { PageContent, type SiteRecord, type SiteRecords } from '@averra/schema'
+import { describe, expect, it } from 'vitest'
+import { sitemapXml } from './seo'
+import { sitePages } from './site-pages'
+
+const stored = (slug: string, blocks: unknown[] = []) => ({
+  slug,
+  title: slug,
+  content: PageContent.parse({ blocks }),
+  publishedAt: '2026-12-01T00:00:00.000Z',
+})
+const record = (id: string, slug: string | null = `uslugi/${id}`, day = '05'): SiteRecord => ({
+  id,
+  type: 'uslugi',
+  title: id,
+  slug,
+  values: {},
+  publishedAt: `2026-12-${day}T00:00:00.000Z`,
+})
+const data = (records: SiteRecord[]): SiteRecords => ({
+  types: [
+    {
+      key: 'uslugi',
+      title: 'Услуги',
+      section: { slug: 'uslugi', title: 'Услуги' },
+      fields: [],
+      template: {
+        content: PageContent.parse({
+          blocks: [
+            { id: 'record', type: 'record-hero', props: {} },
+            { id: 'course', type: 'text', props: { body: 'Программа' } },
+          ],
+          seo: { noindex: true },
+        }),
+        publishedAt: '2026-12-03T00:00:00.000Z',
+        hiddenBlockIds: ['old'],
+      },
+    },
+  ],
+  records,
+})
+const noCourse = (block: { type: string }) => block.type !== 'text'
+
+describe('страницы сайта', () => {
+  it('страница записи — рядом с обычными: свой адрес, блоки шаблона, скрытые — отдельно', () => {
+    const site = sitePages([stored('index'), stored('uslugi')], data([record('remont')]), noCourse)
+    expect(site.pages.map((page) => page.slug)).toEqual(['index', 'uslugi'])
+    expect([...site.bySlug.keys()]).toEqual(['index', 'uslugi', 'uslugi/remont'])
+    expect(site.bySlug.get('uslugi/remont')).toMatchObject({
+      title: 'remont',
+      record: { id: 'remont' },
+      hiddenBlockIds: ['old', 'course'],
+    })
+    expect(site.links.at(-1)).toEqual({
+      slug: 'uslugi/remont',
+      blockIds: ['record'],
+      hiddenBlockIds: ['old', 'course'],
+    })
+    // Адреса шаблона среди страниц нет: он не открывается
+    expect(site.bySlug.has('-uslugi')).toBe(false)
+  })
+
+  it('занятый адрес остаётся за обычной страницей, запись без адреса страницы не даёт', () => {
+    const site = sitePages(
+      [stored('uslugi/remont')],
+      data([record('remont'), record('zamer', null)]),
+      noCourse,
+    )
+    expect(site.allPages.map((page) => page.slug)).toEqual(['uslugi/remont'])
+    expect(site.bySlug.get('uslugi/remont')?.record).toBeUndefined()
+  })
+
+  it('для вопросов ко всему сайту хватает одной записи каждого типа', () => {
+    const records = Array.from({ length: 50 }, (_, index) => record(`r${index}`))
+    const site = sitePages([stored('index')], data(records), noCourse)
+    expect(site.allPages).toHaveLength(51)
+    expect(site.samples.map((page) => page.slug)).toEqual(['index', 'uslugi/r0'])
+  })
+
+  it('снимок без записей — только обычные страницы', () => {
+    expect(sitePages([stored('index')], undefined, noCourse).allPages).toHaveLength(1)
+  })
+
+  it('карта сайта: дата страницы записи — запись или шаблон, что позже', () => {
+    const { allPages } = sitePages(
+      [],
+      data([record('new'), record('old', 'uslugi/old', '01')]),
+      noCourse,
+    )
+    const site = { url: 'https://remont.example', settings: { hideFromSearch: false } }
+    const xml = sitemapXml(site as Parameters<typeof sitemapXml>[0], allPages)
+    expect(xml).toContain('/uslugi/new/</loc><lastmod>2026-12-05</lastmod>')
+    expect(xml).toContain('/uslugi/old/</loc><lastmod>2026-12-03</lastmod>')
+  })
+})

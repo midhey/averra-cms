@@ -35,6 +35,7 @@ let requests: { method: string; path: string; body: unknown }[]
 /** Ответ на проверку переноса: по умолчанию API согласен */
 let refusal: { status: number; error: unknown } | undefined
 let phone = false
+let recordTypes: unknown[] = []
 
 const apply = (moves: readonly { from: string; to: string }[]) => {
   pages = pages.map((item) => ({
@@ -45,6 +46,7 @@ const apply = (moves: readonly { from: string; to: string }[]) => {
 
 beforeEach(() => {
   phone = false
+  recordTypes = []
   refusal = undefined
   requests = []
   pages = [
@@ -71,6 +73,7 @@ beforeEach(() => {
     if (url.pathname === root) {
       return Response.json({ id: siteId, name: 'Студия', access: 'owner', newLeads: null })
     }
+    if (url.pathname === `${root}/record-types`) return Response.json(recordTypes)
     if (url.pathname === `${root}/pages`) {
       if (method === 'GET') return Response.json(pages)
       return Response.json({ slug: body.slug }, { status: 201 })
@@ -151,6 +154,18 @@ it('место под стрелку — только когда на сайте
   pages = pages.filter(({ slug }) => slug !== 'vakansii/plitka')
   await open()
   expect(cells()).toBe(1)
+})
+
+it('у раздела записей — ссылка на его записи', async () => {
+  recordTypes = [
+    { key: 'team', title: 'Команда', records: 5, section: { slug: 'vakansii', title: 'Вакансии' } },
+    { key: 'faq', title: 'Вопросы', records: 2, section: null },
+  ]
+  await open()
+  const link = await screen.findByRole('link', { name: '5 записей' })
+  expect(link.getAttribute('href')).toBe('/records/team')
+  expect(link.closest('tr')?.textContent).toContain('Вакансии')
+  expect(screen.queryByText('2 записи')).toBeNull()
 })
 
 it('на телефоне разделы раскрыты и кнопок сворачивания нет', async () => {

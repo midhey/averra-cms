@@ -13,6 +13,7 @@ describe('каталог блоков', () => {
       'stats',
       'steps',
       'pricing',
+      'record-list',
       'course-programme',
       'gallery',
       'reviews',
@@ -25,6 +26,8 @@ describe('каталог блоков', () => {
       'contacts',
       'video',
       'text',
+      'record-hero',
+      'record-fields',
     ])
     expect(types(catalog.filter((entry) => entry.isNew))).toEqual([
       'text-image',
@@ -58,6 +61,7 @@ describe('filterCatalog', () => {
     expect(types(filterCatalog(catalog, 'sales', ''))).toEqual([
       'steps',
       'pricing',
+      'record-list',
       'course-programme',
       'cta',
       'level-test',

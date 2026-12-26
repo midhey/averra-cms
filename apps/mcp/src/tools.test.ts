@@ -27,6 +27,7 @@ import {
   SaveDraftInput,
   SaveFooterDraftInput,
   SaveHeaderDraftInput,
+  SaveRecordDraftInput,
   SaveThemeDraftInput,
 } from './tools'
 
@@ -266,6 +267,7 @@ describe('каталог блоков', () => {
       'stats',
       'steps',
       'pricing',
+      'record-list',
       'course-programme',
       'gallery',
       'reviews',
@@ -536,6 +538,76 @@ describe('инструменты', () => {
       content: { blocks: [{ id: 'c', type: 'cta', props: { title: 'Жми', button } }] },
     })
     await expect(save).rejects.toThrow('content.blocks.0.props.button.href')
+  })
+})
+
+describe('записи через MCP', () => {
+  const setup = async () => {
+    const siteId = await api.createSite('Записи MCP')
+    const owner = await api.loginAs('owner', siteId)
+    const created = await api.app.request(`/api/sites/${siteId}/record-types`, {
+      method: 'POST',
+      headers: { ...owner.headers, 'content-type': 'application/json' },
+      body: JSON.stringify({ preset: 'services' }),
+    })
+    expect(created.status).toBe(201)
+    const own = cmsTools(clientWith((await api.createToken(siteId, 'записи')).token))
+    const save = (input: Record<string, unknown>) =>
+      own.saveRecordDraft(SaveRecordDraftInput.parse(input))
+    return { own, save }
+  }
+
+  it('типы приходят со схемой значений и правилами', async () => {
+    const { own } = await setup()
+    const { types, rules } = await own.listRecordTypes({})
+    expect(types).toMatchObject([{ key: 'uslugi', title: 'Услуги', pagesLive: false, records: 0 }])
+    expect(types[0]?.values).toMatchObject({
+      properties: { price: { title: 'Цена', maxLength: 60 } },
+    })
+    expect(rules.join(' ')).toContain('list_records')
+  })
+
+  it('создаёт запись, читает и правит её с версией; чужую правку не затирает', async () => {
+    const { own, save } = await setup()
+    const created = await save({
+      type: 'uslugi',
+      slug: 'remont',
+      title: 'Ремонт',
+      content: { values: { price: '[цена]' } },
+    })
+    expect(created).toMatchObject({ created: true, address: 'uslugi/remont' })
+    const { items } = await own.listRecords({ type: 'uslugi' })
+    expect(items).toMatchObject([
+      { id: created.id, title: 'Ремонт', state: 'draft', values: { price: '[цена]' } },
+    ])
+    const { id, updatedAt } = created
+    const next = { id, title: 'Ремонт квартир', content: { values: { price: '100 ₽' } } }
+    const saved = await save({ ...next, updatedAt })
+    expect(saved).toMatchObject({ created: false, pageGaps: ['record', 'section', 'template'] })
+    expect(await own.getRecord({ id })).toMatchObject({ title: 'Ремонт квартир', published: null })
+    await expect(save({ ...next, title: 'Другое', updatedAt })).rejects.toThrow('get_record')
+    await expect(save(next)).rejects.toThrow('updatedAt')
+    await expect(save({ ...next, updatedAt, slug: 'x' })).rejects.toThrow('только для новой')
+  })
+
+  it('занятый адрес, незнакомый тип и поле — понятные отказы', async () => {
+    const { save } = await setup()
+    const record = { type: 'uslugi', slug: 'a', title: 'А', content: { values: {} } }
+    await save(record)
+    await expect(save(record)).rejects.toThrow('/uslugi/a/')
+    await expect(save({ ...record, type: 'net' })).rejects.toThrow('Такого типа записей нет')
+    await expect(save({ ...record, slug: 'b', content: { values: { net: 1 } } })).rejects.toThrow(
+      'content.values.net',
+    )
+    await expect(save({ title: 'А', content: { values: {} } })).rejects.toThrow('type и slug')
+  })
+
+  it('схема входа переводится в JSON Schema; блоки шаблона в каталог не попадают', () => {
+    expect(z.toJSONSchema(SaveRecordDraftInput, { io: 'input' })).toMatchObject({ type: 'object' })
+    const types = blockCatalog().blocks.map((block) => block.type)
+    expect(types).toContain('record-list')
+    expect(types).not.toContain('record-hero')
+    expect(types).not.toContain('record-fields')
   })
 })
 

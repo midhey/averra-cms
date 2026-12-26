@@ -1,0 +1,20 @@
+@use "@averra/ui" as ui;
+
+.name {
+  display: flex;
+  gap: var(--space-3);
+  align-items: center;
+  min-width: 0;
+}
+
+.thumb {
+  display: grid;
+  flex-shrink: 0;
+  place-items: center;
+  width: ui.rem(56);
+  height: ui.rem(42);
+  color: var(--color-text-muted);
+  object-fit: cover;
+  background: var(--color-surface-muted);
+  border-radius: var(--radius-inner);
+}

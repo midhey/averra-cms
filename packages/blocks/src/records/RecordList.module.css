@@ -1,0 +1,290 @@
+/* Размеры — по макетам WorksPage, ServicePage, ServicePhone и Block; цвета — тема сайта */
+.list {
+  --list-gap: 1.75rem;
+
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--list-gap);
+}
+
+.list[data-level="1"] {
+  --list-gap: 2rem;
+}
+
+.list[data-place="heading"] {
+  --list-gap: 1.5rem;
+}
+
+.header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+/* 24 px на телефоне (390), 32 — на компьютере (1280) */
+.title {
+  font-size: clamp(1.5rem, 1.281rem + 0.9vw, 2rem);
+  line-height: 1.2;
+  letter-spacing: -0.01em;
+}
+
+/* Главный заголовок страницы раздела — как у начала страницы записи: 34 и 52 px */
+.list[data-level="1"] .title,
+h1.title {
+  font-size: clamp(2.125rem, 1.632rem + 2.02vw, 3.25rem);
+  line-height: 1.1;
+  letter-spacing: -0.02em;
+}
+
+/* ── Фильтр ──────────────────────────────────────────────────────────────────────────────────
+   Без :has() отбирать нечем (filter-css.ts): кнопок, которые ничего не делают, не показываем */
+.filter {
+  display: none;
+}
+
+@supports selector(:has(*)) {
+  .filter {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.625rem;
+    min-width: 0;
+    margin: 0;
+    padding: 0;
+    border: 0;
+  }
+}
+
+.legend {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.option {
+  position: relative;
+  display: flex;
+  min-width: 0;
+  max-width: 100%;
+  cursor: pointer;
+}
+
+/* Радиокнопка — под своей таблеткой, а не за экраном: экранный диктор и увеличение экрана находят её
+   там же, где видят таблетку */
+.radio {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: inherit;
+}
+
+/* Скругление — половина высоты одной строки: длинное название в две строки остаётся таблеткой */
+.pill {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  min-height: 2.75rem;
+  padding: 0.375rem 1.125rem;
+  border: 1px solid var(--color-muted);
+  border-radius: 1.375rem;
+  font-weight: 600;
+  line-height: 1.3;
+}
+
+.option:hover .pill {
+  background: var(--color-surface);
+}
+
+.radio:checked + .pill {
+  border-color: var(--color-accent);
+  background: var(--color-accent);
+  color: var(--color-on-accent);
+}
+
+.radio:focus-visible + .pill {
+  outline: 3px solid var(--color-focus);
+  outline-offset: 3px;
+}
+
+/* Контрастная тема Windows заливку сбрасывает: выбранное — системным выделением */
+@media (forced-colors: active) {
+  .radio:checked + .pill {
+    border-color: Highlight;
+    background: Highlight;
+    color: HighlightText;
+    forced-color-adjust: none;
+  }
+}
+
+/* ── Карточки ────────────────────────────────────────────────────────────────────────────── */
+.grid,
+.rows {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* Ширины карточки и точки, где колонок прибавляется, — в SIZES компонента */
+.grid {
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 18.75rem), 1fr));
+  gap: 1.75rem 1.5rem;
+}
+
+.list[data-place="heading"] .grid {
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 26.25rem), 1fr));
+}
+
+/* relative — под ссылку на всю карточку */
+.item {
+  position: relative;
+  min-width: 0;
+  line-height: 1.45;
+}
+
+.grid .item {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+  gap: 0.75rem;
+}
+
+.photo,
+.placeholder {
+  display: block;
+  min-width: 0;
+}
+
+.photo img,
+.placeholder {
+  aspect-ratio: 4 / 3;
+  border-radius: calc(var(--radius) * 1.5);
+  object-fit: cover;
+}
+
+.placeholder {
+  background: var(--color-surface);
+}
+
+/* Без aspect-ratio (iOS до 15) у пустой плашки нет высоты */
+@supports not (aspect-ratio: 1) {
+  .placeholder {
+    height: 12rem;
+  }
+
+  .rows .placeholder {
+    height: 4.5rem;
+  }
+}
+
+.body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+  gap: 0.75rem;
+  min-width: 0;
+}
+
+.head {
+  display: grid;
+  gap: 0.25rem;
+}
+
+.name {
+  font-family: inherit;
+  font-size: var(--text-lg);
+  font-weight: 600;
+  line-height: 1.3;
+  text-wrap: wrap;
+}
+
+/* Ссылка — название, а нажать можно всю карточку: диктор читает короткое имя, а не всё подряд */
+.link {
+  color: inherit;
+  text-decoration: none;
+}
+
+.link::after {
+  position: absolute;
+  inset: 0;
+  border-radius: calc(var(--radius) * 1.5);
+  content: "";
+}
+
+.item:hover .link {
+  text-decoration: underline;
+}
+
+.link:focus-visible {
+  outline: none;
+}
+
+.link:focus-visible::after {
+  outline: 3px solid var(--color-focus);
+  outline-offset: 3px;
+}
+
+.muted {
+  color: var(--color-muted);
+}
+
+.highlight {
+  font-weight: 600;
+}
+
+/* ── Строки ──────────────────────────────────────────────────────────────────────────────── */
+.rows .item {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: start;
+  gap: 1rem;
+  padding-block: 1.25rem;
+  border-top: 1px solid var(--color-border);
+}
+
+.rows[data-photos] .item {
+  grid-template-columns: 6rem minmax(0, 1fr);
+}
+
+@media (min-width: 40rem) {
+  .rows .item {
+    align-items: center;
+    gap: 1.5rem;
+  }
+
+  .rows[data-photos] .item {
+    grid-template-columns: 11rem minmax(0, 1fr);
+  }
+
+  /* Цена — справа, вровень с названием. Краткий текст под названием */
+  .rows .body {
+    grid-template-columns: minmax(0, 1fr) auto;
+    column-gap: 2rem;
+  }
+
+  .rows .body > * {
+    grid-column: 1;
+  }
+
+  .rows .highlight {
+    grid-row: 1;
+    grid-column: 2;
+    max-width: 16rem;
+    text-align: right;
+  }
+}
+
+/* Кнопка под списком — второстепенная: мастер Button с рамкой, как у полей формы */
+.more {
+  --button-outline: var(--color-muted);
+  --button-outline-width: 1px;
+}

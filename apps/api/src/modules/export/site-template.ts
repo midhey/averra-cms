@@ -7,6 +7,7 @@ import {
   footerMediaIds,
   headerMediaIds,
   isCustomBlockType,
+  knownRecordValues,
   LEGAL_NOTE_BLOCK_ID,
   LearnMenuTarget,
   legacyTheme,
@@ -14,6 +15,10 @@ import {
   MAIN_PAGE_SLUG,
   PageContent,
   readSiteScript,
+  recordPlaceIssues,
+  recordTemplateDraft,
+  recordTemplateSlug,
+  recordValueIssues,
   SiteTemplate,
   TEMPLATE_FORMAT_VERSION,
   TEMPLATE_JSON_MAX_BYTES,
@@ -21,7 +26,7 @@ import {
   TemplateSettings,
   themeMediaIds,
 } from '@averra/schema'
-import { eq, sql } from 'drizzle-orm'
+import { and, asc, eq, isNotNull, sql } from 'drizzle-orm'
 import { Unzip, UnzipInflate } from 'fflate'
 import type { Db } from '../../db/client'
 import {
@@ -30,8 +35,11 @@ import {
   mailTemplateTexts,
   media,
   pages,
+  records,
+  recordTypes as recordTypesTable,
   sites,
 } from '../../db/schema'
+import type { Tx } from '../../mail/outbox'
 import { type EditableTemplate, validateTemplateText } from '../../mail/template-text'
 import { MailTemplateId, mailTemplates } from '../../mail/templates'
 import type { ImageProcessor } from '../../media/processor'
@@ -41,8 +49,10 @@ import { cssMediaIds } from '../custom-blocks/service'
 import { cabinetMediaIssues, cabinetMediaRefs, readLearnCabinetSettings } from '../learn/settings'
 import { createMediaPreparer, displayName } from '../media/routes'
 import { contentMediaIssues } from '../shared/media-refs'
+import { ordinaryPage } from '../shared/pages'
 import { draftFooter, publishedFooter } from '../shared/stored-footer'
 import { draftHeader, publishedHeader } from '../shared/stored-header'
+import { recordTypesOf } from '../shared/stored-records'
 import { readStoredSettings } from '../shared/stored-settings'
 import { publishedTheme } from '../shared/stored-theme'
 import { recordSiteRevision } from '../site-revisions/repo'
@@ -57,6 +67,11 @@ export class TemplateError extends Error {
 function usedMedia(template: SiteTemplate) {
   return new Set([
     ...template.pages.flatMap((page) => collectMediaRefs(page.content).map((ref) => ref.mediaId)),
+    ...(template.recordTypes ?? []).flatMap((type) =>
+      [type.template.content, ...type.records.map((record) => record.content)].flatMap((content) =>
+        collectMediaRefs(content).map((ref) => ref.mediaId),
+      ),
+    ),
     ...themeMediaIds(template.site.theme),
     ...headerMediaIds(template.site.header),
     ...footerMediaIds(template.site.footer),
@@ -125,12 +140,18 @@ const REFERENCE_KEYS: ReadonlySet<string> = new Set([
   'windowCss',
   'origins',
 ])
+/** Настройки типа записей, по которым его находят: адрес раздела, ключи полей и связанного типа */
+const isTypeReference = (at: string, key: string) =>
+  (/^recordTypes\.\d+$/.test(at) && key === 'section') ||
+  (/^recordTypes\.\d+\.fields\./.test(at) && (key === 'name' || key === 'recordType'))
+/** Id целиком: связи записей лежат списком id, без имени поля рядом */
+const UUID_ONLY = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/
 /**
- * Данные своего блока, шапки и подвала: имена полей придумал человек, и «page» или «format» там —
+ * Данные записи, своего блока, шапки и подвала: имена полей придумал человек, и «page» или «format» там —
  * обычный текст. Служебное в них — только картинка и ссылка с кнопки (href)
  */
 const isOwnData = (path: Path, parent: object) =>
-  /^(site\.(header|footer)\.custom\.props|customBlocks\.\d+\.definition\.example)$/.test(
+  /^(site\.(header|footer)\.custom\.props|customBlocks\.\d+\.definition\.example|recordTypes\.\d+\.records\.\d+\.content\.values)$/.test(
     pathKey(path),
   ) ||
   (path.at(-1) === 'props' && 'type' in parent && isCustomBlockType(String(parent.type)))
@@ -183,7 +204,7 @@ function withoutOrganization(
   }
   const clean = (item: unknown, path: Path, own = false): unknown => {
     if (typeof item === 'string') {
-      if (isInternalLink(path.at(-1), item, own)) return item
+      if (UUID_ONLY.test(item) || isInternalLink(path.at(-1), item, own)) return item
       const text = cleanText(item, substitutes.get(pathKey(path)) ?? 'full')
       if (text !== item) changed.add(pathKey(path))
       return text
@@ -199,7 +220,7 @@ function withoutOrganization(
       return Object.fromEntries(
         Object.entries(item).map(([key, child]) => [
           key,
-          (own ? key === 'mediaId' : REFERENCE_KEYS.has(key)) ||
+          (own ? key === 'mediaId' : REFERENCE_KEYS.has(key) || isTypeReference(at, key)) ||
           (/^site\.header\.menu\.\d+$/.test(at) &&
             key === 'learn' &&
             LearnMenuTarget.safeParse(child).success) ||
@@ -217,10 +238,15 @@ function withoutOrganization(
 type FieldIssue = { path: readonly PropertyKey[]; code?: string; message: string }
 
 /**
- * Поля своих блоков, шапки, подвала и примеры в определениях: их пределы — в определениях, а не в
- * схеме шаблона. Импорт сверяет их так же
+ * Поля своих блоков, шапки, подвала, записей и примеры в определениях: их пределы — в определениях, а
+ * не в схеме шаблона. Импорт сверяет их так же
  */
-function customFieldIssues({ pages, customBlocks, site }: SiteTemplate): FieldIssue[] {
+function customFieldIssues({
+  pages,
+  customBlocks,
+  site,
+  recordTypes = [],
+}: SiteTemplate): FieldIssue[] {
   const definitions = customBlocks.flatMap((block) => (block.published ? [block.definition] : []))
   return [
     ...pages.flatMap((page, index) =>
@@ -229,6 +255,19 @@ function customFieldIssues({ pages, customBlocks, site }: SiteTemplate): FieldIs
         message,
       })),
     ),
+    ...recordTypes.flatMap(({ fields, template, records }, index) => [
+      ...applyCustomBlocks(template.content, definitions).issues.map(({ path, message }) => ({
+        path: ['recordTypes', index, 'template', 'content', ...path],
+        message,
+      })),
+      // Мягкая проверка черновика: обязательное поле в шаблоне сайта может быть и пустым
+      ...records.flatMap(({ content }, record) =>
+        recordValueIssues(fields, content.values, 'draft').issues.map(({ path, message }) => ({
+          path: ['recordTypes', index, 'records', record, ...path],
+          message,
+        })),
+      ),
+    ]),
     ...(['header', 'footer'] as const).flatMap((place) =>
       customPlaceIssues(site[place]?.custom ?? null, place, definitions).map((issue) => ({
         path: ['site', place, ...issue.path.split('.')],
@@ -248,12 +287,22 @@ type TemplateDraft = Record<string, unknown> & {
   pages: { title: string }[]
   customBlocks: { definition: { title: string } }[]
   mailTemplates: { template: string }[]
+  recordTypes?: { title: string; records: { title: string }[] }[]
 }
 
 /** Где поле, словами человека: «страница «О нас», поле blocks.0.props.title» */
 function placeOf(path: readonly PropertyKey[], draft: TemplateDraft) {
-  const [section, name] = path.map(String)
+  const [section, name, part, item] = path.map(String)
   const index = Number(name)
+  const type = section === 'recordTypes' ? draft.recordTypes?.[index] : undefined
+  const record = part === 'records' ? type?.records[Number(item)] : undefined
+  if (type) {
+    const where = record
+      ? `запись «${record.title}» (${type.title})`
+      : `${part === 'template' ? 'шаблон страницы' : 'тип записей'} «${type.title}»`
+    const rest = path.slice(record ? 4 : part === 'template' ? 3 : 2)
+    return rest.length > 0 ? `${where}, поле ${pathKey(rest)}` : where
+  }
   const [place, rest] =
     section === 'pages' && draft.pages[index]
       ? [`страница «${draft.pages[index].title}»`, path.slice(3)]
@@ -308,6 +357,90 @@ function templateWithout(
   }
 }
 
+/** Содержимое без того, что принадлежит прежнему сайту: canonical и контакты */
+function portableContent(stored: PageContent) {
+  const content = structuredClone(stored)
+  // Canonical принадлежит прежнему домену, на новой установке его вычисляет рендерер.
+  if (content.seo) delete content.seo.canonical
+  for (const block of content.blocks) {
+    if (block.type === 'contacts') {
+      for (const key of ['phone', 'email', 'coordinates', 'mapImage'] as const)
+        delete block.props[key]
+      block.props.address = '[Город, улица, дом, офис]'
+    }
+  }
+  return content
+}
+
+/**
+ * Типы записей для шаблона сайта. Значения — только полей, которые у типа есть и под чьи правила они
+ * подходят: остального нет и на сайте. Связи на удалённые записи не переносим
+ */
+async function portableRecordTypes(db: Db, siteId: string) {
+  const types = await recordTypesOf(db, siteId)
+  const rows = await db
+    .select()
+    .from(records)
+    .where(eq(records.siteId, siteId))
+    .orderBy(asc(records.position), asc(records.createdAt), asc(records.id))
+  const known = new Set(rows.map((row) => row.id))
+  const templates = new Map(
+    (
+      await db
+        .select()
+        .from(pages)
+        .where(and(eq(pages.siteId, siteId), isNotNull(pages.recordTypeId)))
+    ).map((page) => [page.id, page]),
+  )
+  return types.flatMap((type) => {
+    const template = templates.get(type.template.id)
+    if (!template) return []
+    const valuesOf = (stored: Record<string, unknown>) => {
+      const values = knownRecordValues(type.fields, stored)
+      return Object.fromEntries(
+        type.fields.flatMap((field) => {
+          let value = values[field.name]
+          if (field.type === 'relation' && Array.isArray(value)) {
+            value = value.filter((id) => known.has(id))
+          }
+          const fits =
+            value !== undefined &&
+            recordValueIssues([field], { [field.name]: value }, 'draft').issues.length === 0
+          return fits ? [[field.name, value]] : []
+        }),
+      )
+    }
+    return [
+      {
+        key: type.key,
+        title: type.title,
+        accusative: type.accusative,
+        section: type.section?.slug ?? null,
+        ownPages: type.ownPages,
+        fields: type.fields,
+        template: {
+          title: template.publishedTitle ?? template.title,
+          content: portableContent(template.published ?? template.draft),
+          published: template.published !== null,
+        },
+        records: rows
+          .filter((row) => row.typeId === type.id)
+          .map((row) => {
+            const { values, seo } = structuredClone(row.published ?? row.draft)
+            if (seo) delete seo.canonical
+            return {
+              id: row.id,
+              slug: row.slug,
+              title: row.publishedTitle ?? row.title,
+              content: { values: valuesOf(values), ...(seo && { seo }) },
+              published: row.published !== null,
+            }
+          }),
+      },
+    ]
+  })
+}
+
 export async function templateEntries({
   db,
   storage,
@@ -324,7 +457,11 @@ export async function templateEntries({
   const [site] = await db.select().from(sites).where(eq(sites.id, siteId))
   if (!site) throw new TemplateError('Сайт не найден')
   const settings = readStoredSettings(site.settings)
-  const pageRows = await db.select().from(pages).where(eq(pages.siteId, siteId))
+  const pageRows = await db
+    .select()
+    .from(pages)
+    .where(and(eq(pages.siteId, siteId), ordinaryPage))
+  const recordTypes = await portableRecordTypes(db, siteId)
   const blockRows = await db.select().from(customBlocks).where(eq(customBlocks.siteId, siteId))
   const mailRows = await db
     .select()
@@ -351,24 +488,13 @@ export async function templateEntries({
           ...templateCabinetSettings(site.settings),
         }),
       },
-      pages: pageRows.map((page) => {
-        const content = structuredClone(page.published ?? page.draft)
-        // Canonical принадлежит прежнему домену, на новой установке его вычисляет рендерер.
-        if (content.seo) delete content.seo.canonical
-        for (const block of content.blocks) {
-          if (block.type === 'contacts') {
-            for (const key of ['phone', 'email', 'coordinates', 'mapImage'] as const)
-              delete block.props[key]
-            block.props.address = '[Город, улица, дом, офис]'
-          }
-        }
-        return {
-          slug: page.slug,
-          title: page.publishedTitle ?? page.title,
-          content,
-          published: page.published !== null,
-        }
-      }),
+      pages: pageRows.map((page) => ({
+        slug: page.slug,
+        title: page.publishedTitle ?? page.title,
+        content: portableContent(page.published ?? page.draft),
+        published: page.published !== null,
+      })),
+      ...(recordTypes.length > 0 && { recordTypes }),
       customBlocks: blockRows.map((block) => {
         const definition = readDefinition(
           block.published ?? block.draft,
@@ -533,6 +659,14 @@ async function assertEmpty(db: Pick<Db, 'select'>, siteId: string) {
     throw new TemplateError(
       'На сайте уже есть свои блоки. Импорт разрешён только в новую установку',
     )
+  const types = await db
+    .select({ id: recordTypesTable.id })
+    .from(recordTypesTable)
+    .where(eq(recordTypesTable.siteId, siteId))
+  if (types.length)
+    throw new TemplateError(
+      'На сайте уже есть типы записей. Импорт разрешён только в новую установку',
+    )
 }
 
 export async function importTemplate({
@@ -570,7 +704,23 @@ export async function importTemplate({
     const applied = applyCustomBlocks(page.content, definitions)
     if (applied.issues.length)
       throw new TemplateError(`Свои блоки страницы «${page.slug}» не прошли проверку`)
+    const [misplaced] = recordPlaceIssues(page.content.blocks, 'page')
+    if (misplaced) throw new TemplateError(`Страница «${page.slug}»: ${misplaced.message}`)
     page.content = PageContent.parse(applied.content)
+  }
+  for (const type of template.recordTypes ?? []) {
+    const applied = applyCustomBlocks(type.template.content, definitions)
+    if (applied.issues.length)
+      throw new TemplateError(`Свои блоки в шаблоне «${type.title}» не прошли проверку`)
+    type.template.content = PageContent.parse(applied.content)
+    for (const record of type.records) {
+      const { values, issues } = recordValueIssues(type.fields, record.content.values, 'draft')
+      if (issues.length)
+        throw new TemplateError(
+          `Запись «${record.title}» (${type.title}): ${issues.map((issue) => issue.message).join('; ')}`,
+        )
+      record.content = { ...record.content, values }
+    }
   }
   for (const { definition } of template.customBlocks) {
     if (
@@ -618,6 +768,15 @@ export async function importTemplate({
         `Картинки страницы «${page.slug}»: ${issues.map((issue) => issue.message).join('; ')}`,
       )
   }
+  for (const type of template.recordTypes ?? []) {
+    const issues = [type.template.content, ...type.records.map((record) => record.content)].flatMap(
+      (content) => contentMediaIssues(types, content),
+    )
+    if (issues.length)
+      throw new TemplateError(
+        `Картинки в записях «${type.title}»: ${issues.map((issue) => issue.message).join('; ')}`,
+      )
+  }
   for (const { definition } of template.customBlocks) {
     for (const ref of collectMediaRefs(definition.example)) {
       if (types.get(ref.mediaId) === 'image/svg+xml')
@@ -630,7 +789,13 @@ export async function importTemplate({
   ) {
     throw new TemplateError('Картинка для соцсетей должна быть растровой')
   }
-  const replacements = new Map(prepared.map(({ item, id }) => [item.id, id]))
+  // Id картинок и записей на новой установке свои: заменяем их везде сразу, и связи не рвутся
+  const replacements = new Map([
+    ...prepared.map(({ item, id }) => [item.id, id] as const),
+    ...(template.recordTypes ?? []).flatMap((type) =>
+      type.records.map(({ id }) => [id, crypto.randomUUID()] as const),
+    ),
+  ])
   const { achievements, ...settings } = template.site.settings
   const remapped = SiteTemplate.parse(
     JSON.parse(
@@ -781,12 +946,77 @@ export async function importTemplate({
         })
         if (page.published) await publishPage(tx, siteId, page.slug)
       }
+      await insertRecordTypes(tx, siteId, remapped.recordTypes ?? [], now)
     })
   } catch (error) {
     await storage.remove(keys).catch(() => {})
     throw error
   }
-  return { pages: template.pages.length, media: prepared.length }
+  return {
+    pages: template.pages.length,
+    records: (template.recordTypes ?? []).reduce((sum, type) => sum + type.records.length, 0),
+    media: prepared.length,
+  }
+}
+
+/** Типы записей после страниц: раздел типа — одна из них. Порядок — как в файле */
+async function insertRecordTypes(
+  tx: Tx,
+  siteId: string,
+  types: NonNullable<SiteTemplate['recordTypes']>,
+  now: Date,
+) {
+  const sections = new Map(
+    (
+      await tx
+        .select({ id: pages.id, slug: pages.slug })
+        .from(pages)
+        .where(eq(pages.siteId, siteId))
+    ).map(({ id, slug }) => [slug, id]),
+  )
+  for (const [position, type] of types.entries()) {
+    const { key, title, accusative, ownPages, fields, template } = type
+    const [saved] = await tx
+      .insert(recordTypesTable)
+      .values({
+        siteId,
+        key,
+        title,
+        accusative,
+        ownPages,
+        fields,
+        position,
+        sectionPageId: type.section === null ? null : (sections.get(type.section) ?? null),
+      })
+      .returning({ id: recordTypesTable.id })
+    if (!saved) throw new TemplateError(`Тип записей «${title}» не сохранился`)
+    const slug = recordTemplateSlug(key)
+    await tx.insert(pages).values({
+      siteId,
+      slug,
+      title: template.title,
+      draft: recordTemplateDraft(template.content),
+      recordTypeId: saved.id,
+    })
+    if (template.published) await publishPage(tx, siteId, slug)
+    if (type.records.length === 0) continue
+    await tx.insert(records).values(
+      type.records.map((record, index) => ({
+        id: record.id,
+        siteId,
+        typeId: saved.id,
+        slug: record.slug,
+        title: record.title,
+        draft: record.content,
+        position: index,
+        ...(record.published && {
+          published: record.content,
+          publishedTitle: record.title,
+          publishedAt: now,
+        }),
+      })),
+    )
+  }
 }
 
 function templateCabinetSettings(stored: Record<string, unknown>) {

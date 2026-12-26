@@ -19,6 +19,7 @@ import { publishedPageMoves } from '../shared/page-moves'
 import { effectiveSiteUrl } from '../shared/site-url'
 import { publishedFooter } from '../shared/stored-footer'
 import { publishedHeader } from '../shared/stored-header'
+import { publishedRecords, recordContents } from '../shared/stored-records'
 import { readStoredSettings } from '../shared/stored-settings'
 import { publishedTheme } from '../shared/stored-theme'
 import { publishedSiteScript } from '../site-script/repo'
@@ -36,7 +37,9 @@ import { usedCustomBlockKeys } from './used-custom-blocks'
  * соцсети в него — тоже из организации. Свои блоки — опубликованные определения только тех блоков,
  * что стоят на сайте: в видимых блоках страниц и окон, своим видом шапки или подвала (их шаблон, CSS
  * и скрипт и так на сайте в собранном виде). Скрипт сайта — опубликованный: код и домены для CSP
- * (их видно в заголовке ответа сайта).
+ * (их видно в заголовке ответа сайта). Записи — опубликованные и только нужных сайту типов
+ * (shared/stored-records.ts): значения удалённых полей и записи нигде не показанных типов сюда не
+ * попадают.
  * siteUrl — адрес установки (SITE_URL),
  * если своего в настройках нет. undefined — сайта нет
  */
@@ -78,7 +81,18 @@ export async function siteSnapshot(
   // Свои блоки — опубликованные определения тех, что стоят на сайте: их шаблон и CSS рендерер
   // собирает в страницы, а неиспользуемые наружу не отдаются. Картинки из их CSS (url(media:…)) —
   // в справочник, как картинки блоков
-  const used = usedCustomBlockKeys({ pages, header, footer })
+  const records = await publishedRecords(
+    db,
+    siteId,
+    pages.map((page) => page.content.blocks),
+  )
+  const recordsOnSite = recordContents(records)
+  const contents = [...pages.map((page) => page.content), ...recordsOnSite.templates]
+  const used = usedCustomBlockKeys({
+    pages: contents.map((content) => ({ content })),
+    header,
+    footer,
+  })
   const customBlocks = (await customBlocksRepo(db).published(siteId)).filter((block) =>
     used.has(block.key),
   )
@@ -87,7 +101,8 @@ export async function siteSnapshot(
     // Фон-картинка страницы из темы
     ...themeMediaIds(theme),
     ...customBlocks.flatMap((block) => cssMediaIds(block.css)),
-    ...pages.flatMap((page) => collectMediaRefs(page.content).map((ref) => ref.mediaId)),
+    ...contents.flatMap((content) => collectMediaRefs(content).map((ref) => ref.mediaId)),
+    ...recordsOnSite.mediaIds,
     ...settingsMediaIds(settings),
     ...headerMediaIds(header),
     // Картинки в полях своего вида подвала (у шапки — в headerMediaIds)
@@ -108,12 +123,14 @@ export async function siteSnapshot(
       settings,
     },
     pages,
-    // Прежние адреса перенесённых страниц: на сервере их знает API (site/routes.ts), а dev-рендереру
+    // Типы и записи: страницы записей и списки рендерер строит из них (record-view.ts)
+    records,
+    // Прежние адреса перенесённых страниц и записей: на сервере их знает API (site/routes.ts), а dev-рендереру
     // взять их больше неоткуда
     pageMoves: await publishedPageMoves(db, siteId),
     learn: await learn.landing(
       siteId,
-      landingCourseSlugs(pages.flatMap((page) => page.content.blocks)),
+      landingCourseSlugs(contents.flatMap((content) => content.blocks)),
     ),
     customBlocks: Object.fromEntries(
       customBlocks.map(({ key, title, fields, template, css, script, placement }) => [

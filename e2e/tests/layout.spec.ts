@@ -118,13 +118,13 @@ test('на телефоне панель — меню: кнопка, Esc зак�
   await expect(panel.sections).toBeHidden()
   await expect(menu).toBeFocused()
 
-  // С клавиатуры: Enter на разделе — меню закрыто, фокус на содержимом, а не на body
+  // С клавиатуры: Enter на разделе — меню закрыто, фокус на заголовке нового экрана, а не на body
   await menu.click()
   await panel.section('Страницы').focus()
   await page.keyboard.press('Enter')
   await expect(page).toHaveURL('/pages')
   await expect(panel.sections).toBeHidden()
-  await expect(page.locator('#content')).toBeFocused()
+  await expect(page.getByRole('heading', { level: 1, name: 'Страницы' })).toBeFocused()
   await page.keyboard.press('Tab')
   await expect(page.getByRole('main').locator(':focus')).toHaveCount(1)
 })

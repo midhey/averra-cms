@@ -3,16 +3,17 @@ import { useId, useRef, useState } from 'react'
 import { type Path, pathKey } from '../forms/path'
 import type { FieldProps } from '../forms/SchemaForm'
 import { mediaQuery } from '../queries'
-import { Button } from '../ui/Button'
+import { Button, IconButton } from '../ui/Button'
 import { Checkbox } from '../ui/Checkbox'
 import { Dialog } from '../ui/Dialog'
 import { TextInput } from '../ui/Field'
 import { focusAfterRemoval } from '../ui/focus-after-removal'
 import { Note } from '../ui/Note'
+import { PHONE_SCREEN, useMediaQuery } from '../ui/use-media-query'
 import styles from './ImageField.module.scss'
 import { MediaCard } from './MediaCard'
 import { MediaLibrary } from './MediaLibrary'
-import { type MediaItem, mediaFormats, thumbnailUrl } from './media-format'
+import { type MediaItem, mediaFormats, previewUrl, thumbnailUrl } from './media-format'
 
 type ImageValue = { mediaId?: unknown; alt?: unknown; decorative?: unknown }
 
@@ -29,7 +30,15 @@ const asImage = (value: unknown): ImageValue | undefined =>
  * Медиатека открывается окном (Dialog): фокус остаётся в нём, Esc закрывает, а загрузить
  * новую картинку можно прямо оттуда
  */
-export function ImageField({ siteId, ...props }: FieldProps & { siteId: string }) {
+export function ImageField({
+  siteId,
+  preview = 'card',
+  ...props
+}: FieldProps & {
+  siteId: string
+  /** tile — крупное превью 4:3 с кнопками под ним: главное фото записи */
+  preview?: 'card' | 'tile' | undefined
+}) {
   const { schema, value, path, label, errors, onChange } = props
   const image = asImage(value)
   const mediaId = typeof image?.mediaId === 'string' ? image.mediaId : undefined
@@ -61,6 +70,14 @@ export function ImageField({ siteId, ...props }: FieldProps & { siteId: string }
 
   const describedBy = [schema.description && hintId, error && errorId].filter(Boolean).join(' ')
 
+  const tile = preview === 'tile'
+  const phone = useMediaQuery(PHONE_SCREEN)
+  function remove() {
+    onChange(path, undefined)
+    // «Убрать» исчезает вместе с картинкой: фокус — на «Выбрать картинку»
+    focusAfterRemoval([pickButton.current])
+  }
+
   return (
     <fieldset
       className={styles.field}
@@ -74,8 +91,15 @@ export function ImageField({ siteId, ...props }: FieldProps & { siteId: string }
       {schema.description && <Note id={hintId}>{schema.description}</Note>}
 
       <MediaCard
+        layout={preview}
         invalid={error !== undefined}
-        thumbnail={mediaId && chosen ? thumbnailUrl(chosen.variants) : undefined}
+        thumbnail={
+          mediaId && chosen
+            ? tile
+              ? previewUrl(chosen.variants)
+              : thumbnailUrl(chosen.variants)
+            : undefined
+        }
         name={mediaId && chosen ? chosen.originalName : undefined}
         meta={
           mediaId && chosen ? (
@@ -92,9 +116,21 @@ export function ImageField({ siteId, ...props }: FieldProps & { siteId: string }
           )
         }
         action={
-          <Button ref={pickButton} size="small" onClick={() => setPicking(true)}>
-            {mediaId ? 'Заменить' : 'Выбрать картинку'}
-          </Button>
+          <>
+            <Button ref={pickButton} size="small" onClick={() => setPicking(true)}>
+              {mediaId ? 'Заменить' : 'Выбрать картинку'}
+            </Button>
+            {/* Под крупным превью места на вторую подпись нет: корзина, как у пунктов списка */}
+            {tile && image && (
+              <IconButton
+                size={phone ? 'medium' : 'small'}
+                variant="danger"
+                icon="trash"
+                label="Убрать картинку"
+                onClick={remove}
+              />
+            )}
+          </>
         }
       />
 
@@ -128,23 +164,22 @@ export function ImageField({ siteId, ...props }: FieldProps & { siteId: string }
               error={at('alt')}
               value={alt}
               maxChars={altSchema.maxLength}
+              shortCounter={tile}
               // Пустой alt храним пустой строкой: схема ответит «опишите картинку», а не «нет поля»
               onChange={(event) => onChange([...path, 'alt'], event.target.value)}
             />
           )}
-          <Button
-            variant="quiet"
-            size="small"
-            icon="trash"
-            className={styles.remove}
-            onClick={() => {
-              onChange(path, undefined)
-              // «Убрать» исчезает вместе с картинкой: фокус — на «Выбрать картинку»
-              focusAfterRemoval([pickButton.current])
-            }}
-          >
-            Убрать картинку
-          </Button>
+          {!tile && (
+            <Button
+              variant="quiet"
+              size="small"
+              icon="trash"
+              className={styles.remove}
+              onClick={remove}
+            >
+              Убрать картинку
+            </Button>
+          )}
         </>
       )}
 

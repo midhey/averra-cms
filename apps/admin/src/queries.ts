@@ -51,6 +51,13 @@ export const queryKeys = {
   mailPreview: (template: string) => ['mail', 'templates', template] as const,
   status: ['status'] as const,
   tokens: ['tokens'] as const,
+  recordTypes: (siteId: string) => ['sites', siteId, 'record-types'] as const,
+  recordType: (siteId: string, key: string) => ['sites', siteId, 'record-types', key] as const,
+  records: (siteId: string) => ['sites', siteId, 'records'] as const,
+  recordList: (siteId: string, key: string) => ['sites', siteId, 'records', 'list', key] as const,
+  recordPreview: (siteId: string, keys: readonly string[]) =>
+    ['sites', siteId, 'records', 'preview', keys.join(',')] as const,
+  record: (siteId: string, id: string) => ['sites', siteId, 'records', 'item', id] as const,
   previewLinks: (siteId: string) => ['sites', siteId, 'preview-links'] as const,
 }
 
@@ -244,6 +251,70 @@ export const revisionQuery = (siteId: string, slug: string, revisionId: string) 
       return res.json()
     },
     staleTime: Number.POSITIVE_INFINITY,
+  })
+
+/** Типы записей в порядке меню: из них — пункты панели, раздел и поля каждого типа */
+export const recordTypesQuery = (siteId: string) =>
+  queryOptions({
+    queryKey: queryKeys.recordTypes(siteId),
+    queryFn: async () => {
+      const res = await api.sites[':siteId']['record-types'].$get({ param: { siteId } })
+      if (res.status !== 200) throw await apiRequestError(res)
+      return res.json()
+    },
+  })
+
+/** Тип записей для экрана настроек: поля, раздел, шаблон */
+export const recordTypeQuery = (siteId: string, key: string) =>
+  queryOptions({
+    queryKey: queryKeys.recordType(siteId, key),
+    queryFn: async () => {
+      const res = await api.sites[':siteId']['record-types'][':key'].$get({
+        param: { siteId, key },
+      })
+      if (res.status !== 200) throw await apiRequestError(res)
+      return res.json()
+    },
+  })
+
+/** Записи типа по порядку на сайте: значения полей карточки и названия связанных записей */
+export const recordsQuery = (siteId: string, key: string) =>
+  queryOptions({
+    queryKey: queryKeys.recordList(siteId, key),
+    queryFn: async () => {
+      const res = await api.sites[':siteId']['record-types'][':key'].records.$get({
+        param: { siteId, key },
+      })
+      if (res.status !== 200) throw await apiRequestError(res)
+      return res.json()
+    },
+  })
+
+/** Запись с черновиком и тем, что на сайте */
+export const recordQuery = (siteId: string, id: string) =>
+  queryOptions({
+    queryKey: queryKeys.record(siteId, id),
+    queryFn: async () => {
+      const res = await api.sites[':siteId'].records[':id'].$get({
+        param: { siteId, id },
+      })
+      if (res.status !== 200) throw await apiRequestError(res)
+      return res.json()
+    },
+  })
+
+/** Записи-черновики этих типов и связанных с ними — для предпросмотра страниц и шаблонов */
+export const recordPreviewQuery = (siteId: string, keys: readonly string[]) =>
+  queryOptions({
+    queryKey: queryKeys.recordPreview(siteId, keys),
+    queryFn: async () => {
+      const res = await api.sites[':siteId']['record-types'].preview.$get({
+        param: { siteId },
+        query: { types: keys.join(',') },
+      })
+      if (res.status !== 200) throw await apiRequestError(res)
+      return res.json()
+    },
   })
 
 /** Медиатека сайта, новые сверху. Её же берёт предпросмотр редактора, чтобы показать картинки */

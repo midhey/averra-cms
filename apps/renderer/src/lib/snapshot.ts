@@ -8,15 +8,15 @@ import {
   type MediaMap,
   NOT_FOUND_PAGE_SLUG,
   NOT_FOUND_PAGE_TITLE,
-  type PageContent,
   pageSlugParam,
-  visibleBlocks,
+  type SiteRecords,
 } from '@averra/schema'
 import { hc } from 'hono/client'
 import { formActionPath } from './form-action'
 import { ICON_FILES } from './icon-files'
 import { leadAttributionNeeded } from './lead-attribution'
 import { oncePerBuild } from './once-per-build'
+import { type SitePage, sitePages } from './site-pages'
 
 const api = hc<AppType>(CMS_API_URL).api
 
@@ -43,23 +43,10 @@ async function fetchSnapshot() {
   }
   if (res.status !== 200) throw new Error(`API ответил ${res.status} на снимок сайта`)
   const snapshot = await res.json()
-  const pages = snapshot.pages.map((page) => {
-    const content = page.content as PageContent
-    const isAvailable = (block: PageContent['blocks'][number]) =>
-      learnLandingBlockAvailable(block, snapshot.learn)
-    return {
-      ...page,
-      // Скрытые блоки API в снимок не отдаёт, только их id (siteSnapshot); недоступные блоки
-      // программы курса убираем здесь
-      hiddenBlockIds: [
-        ...(page.hiddenBlockIds ?? []),
-        ...content.blocks
-          .filter((block) => block.hidden === true || !isAvailable(block))
-          .map((block) => block.id),
-      ],
-      content: { ...content, blocks: visibleBlocks(content.blocks).filter(isAvailable) },
-    }
-  })
+  // Страницы записей — такие же страницы сайта: их блоки даёт опубликованный шаблон типа
+  const site = sitePages(snapshot.pages, snapshot.records as SiteRecords | undefined, (block) =>
+    learnLandingBlockAvailable(block, snapshot.learn),
+  )
   const customBlocks = snapshot.customBlocks as CustomBlockMap
   const media = withSiteUrls(snapshot.media)
   return {
@@ -68,11 +55,16 @@ async function fetchSnapshot() {
     // в них JSON и не узнаёт поля своих блоков (объект неизвестной формы)
     // Скрытые блоки не участвуют ни в HTML, ни в меню, разметке поисковиков и скриптах.
     // В API опубликованное содержимое остаётся целиком — для истории и возврата блока.
-    pages,
+    ...site,
     customBlocks,
     media,
     // fetchSnapshot вызывается один раз на сборку: решение общее для всех страниц и 404.
-    hasLeadForms: leadAttributionNeeded({ site: snapshot.site, pages, media, customBlocks }),
+    hasLeadForms: leadAttributionNeeded({
+      site: snapshot.site,
+      pages: site.samples,
+      media,
+      customBlocks,
+    }),
   }
 }
 
@@ -112,7 +104,7 @@ function withSiteUrls(media: MediaMap): MediaMap {
  * и форма уходит на свой же источник.
  * publishedAt — когда опубликована версия страницы, которую видит посетитель (?v=): по ней API
  * записывает в заявку согласие из этой версии, а не из той, что опубликовали, пока вкладка была
- * открыта
+ * открыта. record — id записи, чья это страница (?r=): шаблон у записей типа общий
  */
 export const formActionFor =
   (
@@ -120,11 +112,16 @@ export const formActionFor =
     slug: string,
     {
       publishedAt,
+      record,
       links = CMS_LINKS,
-    }: { publishedAt?: string | null | undefined; links?: 'api' | 'relative' } = {},
+    }: {
+      publishedAt?: string | null | undefined
+      record?: string | undefined
+      links?: 'api' | 'relative'
+    } = {},
   ) =>
   (blockId: string) => {
-    const path = formActionPath(siteId, slug, blockId, publishedAt)
+    const path = formActionPath(siteId, slug, blockId, publishedAt, record)
     return links === 'relative' ? path : new URL(path, CMS_API_URL).href
   }
 
@@ -143,13 +140,11 @@ async function request<T>(call: () => Promise<T>): Promise<T> {
   }
 }
 
-type SnapshotPage = Awaited<ReturnType<typeof loadSnapshot>>['pages'][number]
-
 /**
  * Страница 404 сайта: своя (обычная страница с адресом 404) или стандартная — первый экран
  * «Страница не найдена» в теме сайта. Сборка пишет её в 404.html
  */
-export function notFoundPage(pages: readonly SnapshotPage[]): SnapshotPage {
+export function notFoundPage(pages: readonly SitePage[]): SitePage {
   return (
     pages.find((page) => page.slug === NOT_FOUND_PAGE_SLUG) ?? {
       slug: NOT_FOUND_PAGE_SLUG,
@@ -168,7 +163,7 @@ export const ACCOUNT_FRAME_PATH = '_averra/account'
 export const ACCOUNT_SLOT = '<div data-averra-account=""></div>'
 
 /** Страница-рамка кабинета: без блоков и вне поиска. Адрес — /account: по нему шапка знает, где мы */
-export const accountPage = (): SnapshotPage => ({
+export const accountPage = (): SitePage => ({
   slug: ACCOUNT_SLUG,
   title: 'Личный кабинет',
   content: { blocks: [], seo: { noindex: true } },

@@ -94,6 +94,7 @@ import {
   queryKeys,
   siteQuery,
 } from '../queries'
+import { useRecordPreview } from '../records/use-record-preview'
 import { UnsavedChangesGuard, useReportUnsaved } from '../seo/unsaved'
 import { Button } from '../ui/Button'
 import { useConfirm } from '../ui/Confirm'
@@ -958,11 +959,7 @@ function HeaderEditor(props: EditorProps) {
                 consent={props.footer.consent}
                 menuOnSite={props.publishedMenu?.length ?? null}
                 menuEdited={menuKey(shown.current.menu) !== menuKey(props.publishedMenu ?? [])}
-                hiddenOn={footerHiddenOnText(
-                  pages
-                    .filter((page) => page.published)
-                    .map((page) => ({ title: page.title, hidden: page.hideFooter })),
-                )}
+                hiddenOn={footerHiddenOnText(pages)}
                 seoLinks={props.seoLinks}
                 readOnly={readOnly}
                 lookReadOnly={lookReadOnly}
@@ -1106,6 +1103,7 @@ function HeaderPreview(props: PreviewProps) {
     [draft, empty],
   )
   const { learn } = useLearnPreview(site, content?.blocks)
+  const { records } = useRecordPreview({ siteId, blocks: content?.blocks })
   const chrome =
     content &&
     siteChrome({
@@ -1158,6 +1156,7 @@ function HeaderPreview(props: PreviewProps) {
             title={`${title} со скриптами`}
             content={content}
             learn={learn}
+            records={records}
             theme={theme}
             media={media}
             device={device}
@@ -1172,6 +1171,7 @@ function HeaderPreview(props: PreviewProps) {
             title={title}
             content={content}
             learn={learn}
+            records={records}
             theme={theme}
             media={media}
             device={device}

@@ -90,6 +90,16 @@ describe('объявления перетаскивания', () => {
     expect(items.onDragStart({ active: active('k1') })).toBe('Пункт «№ 1» поднят. Позиция 1 из 1.')
   })
 
+  it('окончания идут за родом: запись «поднята», поле «поднято»', () => {
+    const entries = [{ id: 'a', label: 'А' }]
+    const say = (noun: 'запись' | 'поле' | 'тип') =>
+      dragAnnouncements(entries, noun).onDragStart({ active: active('a') })
+    expect(say('запись')).toBe('Запись «А» поднята. Позиция 1 из 1.')
+    expect(say('поле')).toBe('Поле «А» поднято. Позиция 1 из 1.')
+    expect(say('тип')).toBe('Тип «А» поднят. Позиция 1 из 1.')
+    expect(dragInstructions('запись')).toContain('двигайте её стрелками')
+  })
+
   it('подсказка объясняет клавиши по-русски', () => {
     const text = dragInstructions('блок')
     expect(text).toContain('переставить блок')

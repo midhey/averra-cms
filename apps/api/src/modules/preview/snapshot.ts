@@ -5,6 +5,7 @@ import {
   headerMediaIds,
   landingCourseSlugs,
   learnLandingBlockAvailable,
+  recordTemplateKey,
   themeMediaIds,
   visibleBlocks,
 } from '@averra/schema'
@@ -16,9 +17,35 @@ import { mediaFilesForSite } from '../shared/media-library'
 import { effectiveSiteUrl } from '../shared/site-url'
 import { draftFooter } from '../shared/stored-footer'
 import { draftHeader } from '../shared/stored-header'
+import { draftRecords, recordAt, recordContents, recordKeysOf } from '../shared/stored-records'
 import { readStoredSettings } from '../shared/stored-settings'
 import { draftTheme } from '../shared/stored-theme'
 import { sitesRepo } from '../sites/repo'
+
+/**
+ * Что открывают в предпросмотре: обычную страницу, запись по её адресу или шаблон записи по адресу
+ * -<ключ типа>. У последних двух содержимое одно — черновик шаблона. record — какую запись показать
+ * в шаблоне; не выбрана или удалена — первую в списке
+ */
+async function previewTarget(db: Db, siteId: string, slug: string, record: string | undefined) {
+  const repo = sitesRepo(db)
+  const page = await repo.findPage(siteId, slug)
+  if (page) {
+    return { page, typeKey: recordTemplateKey(slug), slug, title: page.title, record }
+  }
+  const found = await recordAt(db, siteId, slug)
+  const template = found?.ownPages ? await repo.findPage(siteId, found.templateSlug) : undefined
+  return (
+    found &&
+    template && {
+      page: template,
+      typeKey: found.typeKey,
+      slug,
+      title: found.title,
+      record: found.id,
+    }
+  )
+}
 
 /** Только содержимое сайта: без полных строк sites, пользователей, заявок и настроек интеграций. */
 export async function draftSnapshot(
@@ -27,12 +54,20 @@ export async function draftSnapshot(
   slug: string,
   siteUrl: string | undefined,
   learnForSite: LearnForSite,
+  record?: string,
 ) {
   const repo = sitesRepo(db)
   const site = await repo.find(siteId)
-  const found = await repo.findPage(siteId, slug)
+  const found = await previewTarget(db, siteId, slug, record)
   if (!site || !found) return undefined
-  const content = { ...found.draft, blocks: visibleBlocks(found.draft.blocks) }
+  const { draft } = found.page
+  const content = { ...draft, blocks: visibleBlocks(draft.blocks) }
+  const records = await draftRecords(db, siteId, [
+    ...recordKeysOf(content.blocks),
+    ...(found.typeKey === undefined ? [] : [found.typeKey]),
+  ])
+  const ofType = records.records.filter(({ type }) => type === found.typeKey)
+  const current = ofType.find(({ id }) => id === found.record) ?? ofType[0]
   const header = draftHeader(site)
   const footer = draftFooter(site)
   const theme = draftTheme(site)
@@ -51,6 +86,7 @@ export async function draftSnapshot(
   })
   const mediaIds = [
     ...collectMediaRefs(content).map((ref) => ref.mediaId),
+    ...recordContents(records).mediaIds,
     ...headerMediaIds(header),
     ...footerMediaIds(footer),
     ...themeMediaIds(theme),
@@ -62,6 +98,13 @@ export async function draftSnapshot(
     title,
     blocks: visibleBlocks(blocks),
   }))
+  // Пункт меню и кнопка могут вести на запись: без её адреса предпросмотр счёл бы ссылку битой
+  const known = new Set(drafts.map((page) => page.slug))
+  const targets = [...header.menu, ...(header.button ? [header.button] : [])]
+  for (const address of new Set(targets.flatMap(({ page }) => page ?? []))) {
+    const target = known.has(address) ? undefined : await recordAt(db, siteId, address)
+    if (target?.ownPages) drafts.push({ slug: address, title: target.title, blocks: [] })
+  }
   const learn = await learnForSite.landing(
     siteId,
     landingCourseSlugs(drafts.flatMap(({ blocks }) => blocks)),
@@ -92,6 +135,10 @@ export async function draftSnapshot(
       homeLabel: settings.searchMarkup.homeLabel,
     },
     page: { slug: found.slug, title: found.title, content },
+    // Типы и записи-черновики, которые нужны этой странице, и запись, чьи поля выводит шаблон. null —
+    // страница обычная или записей у типа ещё нет
+    records,
+    record: current?.id ?? null,
     pages,
     learn,
     customBlocks: Object.fromEntries(definitions.map((definition) => [definition.key, definition])),

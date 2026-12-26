@@ -1,6 +1,7 @@
 /* Кнопка сайта. Блок подменяет вид переменными на своём классе, а не перебивкой свойств: класс
    блока и мастер одной силы, и победитель зависел бы от порядка CSS в сборке.
    --button-bg, --button-text, --button-hover — цвета (подвал на своём фоне);
+   --button-outline, --button-outline-width — рамка у outline (второстепенная кнопка под списком);
    --button-font-size — кегль (cookie-уведомление мельче);
    --button-radius — форма: её задаёт настройка шапки «Форма кнопки» сразу для всех кнопок сайта
    (атрибут data-button-shape у html, base.css) */
@@ -37,14 +38,17 @@
 /* Рамка — тем же акцентом, настоящей границей (тень пропала бы в контрастной теме Windows).
    Её ширину вычитаем из отступов: по размеру кнопки рядом не различаются */
 .button[data-appearance="outline"] {
-  padding: calc(var(--space-3) - 2px) calc(var(--space-6) - 2px);
-  border: 2px solid var(--button-bg, var(--color-accent));
+  padding: calc(var(--space-3) - var(--button-outline-width, 2px))
+    calc(var(--space-6) - var(--button-outline-width, 2px));
+  border: var(--button-outline-width, 2px) solid
+    var(--button-outline, var(--button-bg, var(--color-accent)));
   background: transparent;
   color: var(--color-text);
 }
 
 .button[data-appearance="outline"][data-size="compact"] {
-  padding: calc(var(--space-2) - 2px) calc(var(--space-4) - 2px);
+  padding: calc(var(--space-2) - var(--button-outline-width, 2px))
+    calc(var(--space-4) - var(--button-outline-width, 2px));
 }
 
 .button[data-appearance="outline"]:hover {

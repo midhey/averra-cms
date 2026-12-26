@@ -42,6 +42,8 @@ export type SeoPage = {
   content: PageContent
   /** Когда опубликована: lastmod в sitemap.xml */
   publishedAt?: string | null
+  /** У страницы записи: запись или шаблон, что позже, — lastmod вместо publishedAt */
+  modifiedAt?: string | null
 }
 
 /** Текст и значения атрибутов в HTML */
@@ -450,8 +452,9 @@ export function sitemapXml(site: SeoSite, pages: readonly SeoPage[]) {
         .toSorted((a, b) => (a.slug === MAIN_PAGE_SLUG ? -1 : b.slug === MAIN_PAGE_SLUG ? 1 : 0))
         .map((page) => {
           const loc = `<loc>${escapeHtml(absolute(site, canonicalPath(page.slug)) ?? '')}</loc>`
-          const lastmod = page.publishedAt
-            ? `<lastmod>${new Date(page.publishedAt).toISOString().slice(0, 10)}</lastmod>`
+          const changed = page.modifiedAt ?? page.publishedAt
+          const lastmod = changed
+            ? `<lastmod>${new Date(changed).toISOString().slice(0, 10)}</lastmod>`
             : ''
           return `  <url>${loc}${lastmod}</url>`
         })

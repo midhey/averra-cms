@@ -41,6 +41,9 @@ export {
   hero,
   levelTest,
   pricing,
+  recordFields,
+  recordHero,
+  recordList,
   reviews,
   stats,
   steps,
@@ -50,6 +53,8 @@ export {
   video,
 } from './blocks'
 export { isLearnLandingType } from './blocks/learn'
+export { RECORD_PICK_MAX } from './blocks/record-list'
+export { isRecordTemplateBlock } from './blocks/record-page'
 export { TEXT_BODY_MAX } from './blocks/text'
 export { Button, Href, Reveal, revealField, revealTitles } from './common'
 export {
@@ -429,6 +434,8 @@ export {
   PageState,
 } from './page-list'
 export {
+  type AddressEntry,
+  addressOwner,
   isInsidePage,
   joinPageSlug,
   missingSection,
@@ -449,6 +456,9 @@ export {
   parentPageSlug,
   planPageMove,
   planPageRemoval,
+  planRecordMoves,
+  type RecordPlacement,
+  recordSectionIssue,
   showsPageCrumbs,
 } from './page-tree'
 export { countRu, pluralRu } from './plural'
@@ -462,6 +472,10 @@ export {
   SITE_BUILD_STATUS_LABELS,
   SiteBuildStatus,
 } from './publish'
+export * from './record-blocks'
+export * from './record-presets'
+export * from './record-view'
+export * from './records'
 export * from './search-markup'
 export {
   canonicalElsewhere,

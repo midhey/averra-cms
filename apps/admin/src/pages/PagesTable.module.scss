@@ -1,0 +1,33 @@
+@use "@averra/ui" as ui;
+
+// Адрес раздела и под ним «5 записей». На телефоне — одной строкой через точку
+.section {
+  display: grid;
+  gap: ui.rem(2);
+  justify-items: start;
+
+  @include ui.breakpoint-down(small) {
+    display: inline;
+  }
+}
+
+.dot {
+  display: none;
+  font-family: var(--font-sans);
+
+  @include ui.breakpoint-down(small) {
+    display: inline;
+  }
+}
+
+.records {
+  font-family: var(--font-sans);
+  font-size: var(--font-size-caption);
+  color: var(--color-text);
+  text-decoration-color: var(--color-action);
+  text-underline-offset: ui.rem(3);
+
+  @include ui.breakpoint-down(small) {
+    color: inherit;
+  }
+}

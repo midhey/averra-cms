@@ -1,14 +1,16 @@
 import { readSiteScript } from '@averra/schema'
 import { and, asc, eq } from 'drizzle-orm'
 import type { Db } from '../../db/client'
-import { media, pageRevisions, pages, sites } from '../../db/schema'
+import { media, pageRevisions, pages, records, sites } from '../../db/schema'
 import { type MediaStorage, mediaKey } from '../../media/storage'
 import { notificationSettingsRepo } from '../../notifications/settings'
 import { customBlocksRepo } from '../custom-blocks/repo'
 import { type ExportCursor, LEADS_EXPORT_BATCH, leadsRepo } from '../leads/repo'
 import { readLearnCabinetSettings } from '../learn/settings'
+import { ordinaryPage } from '../shared/pages'
 import { draftFooter, publishedFooter } from '../shared/stored-footer'
 import { draftHeader, publishedHeader } from '../shared/stored-header'
+import { recordTypesOf } from '../shared/stored-records'
 import { readStoredSettings } from '../shared/stored-settings'
 import { draftTheme, publishedTheme } from '../shared/stored-theme'
 import { publishedSiteScript } from '../site-script/repo'
@@ -69,11 +71,16 @@ site.json — данные сайта (формат averra-site-export, верс
   pages     — страницы: адрес (slug), черновик (draft) и опубликованная версия (published)
               с заголовками; блоки страницы — JSON по схемам блоков Averra;
               revisions — история публикаций страницы;
+  recordTypes — типы записей (услуги, портфолио и свои): ключ, название, адрес страницы раздела
+              (section), поля (fields), шаблон страницы записи (template — как страница, с историей)
+              и сами записи (records): черновик (draft) и опубликованное (published) — значения
+              полей (values) и SEO. Адрес записи — раздел и её slug; связи — id других записей;
   media     — картинки: исходное имя, тип, размеры и путь к оригиналу в этом архиве (file);
   leads     — заявки с форм: источник (source: block — блок «Форма» на странице, footer —
               форма подвала), attribution (пять UTM-меток, адрес страницы без запроса и
               фрагмента, домен Referer), поля с подписями, согласие на обработку персональных данных
-              (текст, политика, версия страницы, время), состояние;
+              (текст, политика, версия страницы, время), состояние; recordId — запись, с чьей
+              страницы пришла заявка;
   missingFiles — картинки, файла которых не оказалось в хранилище при выгрузке.
 
 media/<id>/original.* — оригиналы картинок в полном размере, без метаданных (EXIF удалён
@@ -237,13 +244,7 @@ async function* siteJson(
   // Шапка без закрывающей «}»: дальше идут массивы
   yield text.encode(`${head.slice(0, -2)},\n  "pages": [`)
 
-  // Страниц у лендинга — десятки: список берём целиком, историю — по одной странице
-  const pageRows = await db
-    .select()
-    .from(pages)
-    .where(eq(pages.siteId, siteId))
-    .orderBy(asc(pages.slug))
-  for (const [index, page] of pageRows.entries()) {
+  const withHistory = async (page: typeof pages.$inferSelect) => {
     const revisions = await db
       .select({
         version: pageRevisions.version,
@@ -254,7 +255,7 @@ async function* siteJson(
       .from(pageRevisions)
       .where(and(eq(pageRevisions.siteId, siteId), eq(pageRevisions.pageId, page.id)))
       .orderBy(asc(pageRevisions.version))
-    const view = {
+    return {
       slug: page.slug,
       title: page.title,
       draft: page.draft,
@@ -269,11 +270,54 @@ async function* siteJson(
         publishedAt: revision.publishedAt.toISOString(),
       })),
     }
-    yield text.encode(`${index === 0 ? '' : ','}\n    ${pretty(view, 2)}`)
+  }
+
+  // Страниц у лендинга — десятки: список берём целиком, историю — по одной странице. Шаблоны страниц
+  // записей — ниже, вместе со своими типами
+  const pageRows = await db
+    .select()
+    .from(pages)
+    .where(and(eq(pages.siteId, siteId), ordinaryPage))
+    .orderBy(asc(pages.slug))
+  for (const [index, page] of pageRows.entries()) {
+    yield text.encode(`${index === 0 ? '' : ','}\n    ${pretty(await withHistory(page), 2)}`)
   }
 
   const pagesEnd = pageRows.length > 0 ? '\n  ' : ''
-  yield text.encode(`${pagesEnd}],\n  "media": ${pretty(tail.media, 1)},\n  "leads": [`)
+  yield text.encode(`${pagesEnd}],\n  "recordTypes": [`)
+  // По одному типу: записей у него до 500
+  const types = await recordTypesOf(db, siteId)
+  for (const [index, type] of types.entries()) {
+    const [template] = await db.select().from(pages).where(eq(pages.id, type.template.id))
+    const rows = await db
+      .select()
+      .from(records)
+      .where(eq(records.typeId, type.id))
+      .orderBy(asc(records.position), asc(records.createdAt), asc(records.id))
+    const view = {
+      key: type.key,
+      title: type.title,
+      accusative: type.accusative,
+      section: type.section?.slug ?? null,
+      ownPages: type.ownPages,
+      fields: type.fields,
+      template: template ? await withHistory(template) : null,
+      records: rows.map((record) => ({
+        id: record.id,
+        slug: record.slug,
+        title: record.title,
+        draft: record.draft,
+        publishedTitle: record.publishedTitle,
+        published: record.published,
+        publishedAt: iso(record.publishedAt),
+        updatedAt: record.updatedAt.toISOString(),
+      })),
+    }
+    yield text.encode(`${index === 0 ? '' : ','}\n    ${pretty(view, 2)}`)
+  }
+
+  const typesEnd = types.length > 0 ? '\n  ' : ''
+  yield text.encode(`${typesEnd}],\n  "media": ${pretty(tail.media, 1)},\n  "leads": [`)
   // Заявки — порциями с курсором, новые сверху (как CSV): их может быть много за срок хранения
   const repo = leadsRepo(db)
   let after: ExportCursor | undefined
@@ -287,6 +331,7 @@ async function* siteJson(
         const view = {
           id: lead.id,
           pageSlug: lead.pageSlug,
+          recordId: lead.recordId,
           blockId: lead.blockId,
           source: lead.source,
           formTitle: lead.formTitle,

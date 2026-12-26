@@ -20,6 +20,10 @@ MCP, блоки и `deploy`.
 | `page.ts` | страница (`PageContent`, до 50 блоков, `seo` страницы), заголовок, адрес, шаблоны, страница 404, входы API страниц |
 | `page-tree.ts` | разделы: `parentPageSlug`, `pageAncestors`, `joinPageSlug`, `pageSlugParam`; план переноса и удаления (`planPageMove`, `planPageRemoval`), вход `PageMoveInput`, запрет переноса `pageMoveLock` |
 | `site-links.ts` | `siteLinkMover` — новые адреса во всех ссылках сайта: чистая функция, обход по схемам |
+| `records.ts` | типы и записи: поля (`RecordFields` — поля своих блоков, связь `relation` и пометки `inCard`, `highlight`), входы API, пределы `RECORD_LIMITS`; проверка значений (`recordValueIssues`), слияние с удалёнными полями (`mergeRecordValues`), значения для сайта (`siteRecordValues`) |
+| `record-presets.ts` | «Услуги», «Портфолио» и «Свой тип»: поля, черновики шаблона и раздела |
+| `record-view.ts` | записи для показа: `SiteRecords`, карточка, список, начало страницы, поля, SEO и страницы записей (`recordPages`) |
+| `record-blocks.ts` | где стоят блоки записей (`recordPlaceIssues`) и есть ли тип у списка (`recordListIssues`) |
 | `page-list.ts` | фильтры списка страниц (`PageListFilters`, `PageState`), query API (`PageListQuery`), предел и размер порции |
 | `site-settings.ts` | настройки SEO сайта (`SiteSettings`, `SiteSettingsPatch`, чтение из базы `readSiteSettings`), редиректы с проверкой петель (`Redirects`, `redirectTableIssues`, `findRedirect`, `redirectLocation`), счётчики и коды |
 | `site.ts`, `theme.ts` | название и новый сайт; тема (`Theme`, `ThemeInput` с контрастом, `readTheme` для темы из базы, проекция `legacyTheme`, пары `contrastPairs`) |
@@ -60,6 +64,25 @@ MCP, блоки и `deploy`.
 - **Данные из базы, которые снова идут в работу** (версия из истории, письмо из очереди,
   опубликованная форма), проверяются нынешней схемой: снимок в базе старый, а схема в коде
   меняется.
+
+## Записи в снимке
+
+Снимок сайта открыт без входа, поэтому в `records` — только то, что и так видно на сайте:
+
+- `types` — типы, чьи записи показывает список на опубликованной странице или у которых есть свои
+  страницы: `{ key, title, section: { slug, title } | null, fields, template }`. `template` —
+  `{ content, publishedAt, hiddenBlockIds }` опубликованного шаблона, `null` — страниц у записей нет;
+- `records` — опубликованные записи этих типов в порядке списка:
+  `{ id, type, title, slug, values, seo?, publishedAt }`. `slug` — полный адрес, `null` — своей страницы нет;
+  в `values` — только поля, которые у типа есть и под чьи правила значение подходит.
+
+На запись может вести связь из другого типа, которого самого на сайте нет. О таком типе снимок знает только
+названия записей: `fields` пустые, `values` тоже.
+
+Предпросмотр отдаёт тот же вид из черновиков, с `template: null`. Выборки по нему — в `record-view.ts`:
+сначала `recordIndex(records)` — справочник по id, типу и связям, один на сборку, — потом
+`recordListView`, `recordHeroView`, `recordFieldViews` и `recordPages`. Индекс строится один раз, поэтому
+500 записей не превращают сборку в квадрат.
 
 ## Ошибки
 

@@ -22,7 +22,7 @@ export function LeadScreen() {
   const { data: site } = useSuspenseQuery(siteQuery(siteId))
   const { data: lead } = useSuspenseQuery(leadQuery(siteId, leadId))
   const { data: pages } = useSuspenseQuery(pagesQuery(siteId))
-  const pageTitle = pages.find((page) => page.slug === lead.pageSlug)?.title
+  const pageTitle = lead.recordTitle ?? pages.find((page) => page.slug === lead.pageSlug)?.title
   usePageTitle('Заявка', site.name)
   // key: другая заявка — другая карточка, сообщения прежней не переезжают на неё
   return (

@@ -1,0 +1,17 @@
+@use "@averra/ui" as ui;
+
+.chip {
+  display: inline-flex;
+  gap: var(--space-1);
+  align-items: center;
+  max-width: 100%;
+  padding: ui.rem(4) ui.rem(4) ui.rem(4) ui.rem(12);
+  font-weight: var(--font-weight-medium);
+  border: ui.rem(1) solid var(--color-border);
+  border-radius: var(--radius-control);
+}
+
+.text {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}

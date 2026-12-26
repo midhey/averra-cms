@@ -1,4 +1,5 @@
-import type { FooterContacts, FooterLayout } from '@averra/schema'
+import type { FooterContacts, FooterLayout, HeaderTargetPage } from '@averra/schema'
+import { pageNames } from '../header/header-format'
 import type { StatusTone } from '../ui/StatusPill'
 
 /** Плашка состояния у кнопок подвала: до первой публикации внизу сайта прежняя полоса */
@@ -77,10 +78,10 @@ export function policyNote(policy: { slug: string; published: boolean }, layout:
 }
 
 /** Страницы, где подвал скрыт (поле страницы «Скрыть подвал сайта») */
-export function footerHiddenOnText(pages: readonly { title: string; hidden: boolean }[]) {
-  const hidden = pages.filter((page) => page.hidden)
+export function footerHiddenOnText(pages: readonly HeaderTargetPage[]) {
+  const hidden = pages.filter((page) => page.published && page.hideFooter)
   if (hidden.length === 0) return undefined
-  return `Подвал скрыт на страницах: ${hidden.map((page) => `«${page.title}»`).join(', ')}`
+  return `Подвал скрыт на страницах: ${pageNames(hidden)}`
 }
 
 /**

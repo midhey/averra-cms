@@ -7,6 +7,7 @@ import {
   PageContent,
   parentPageSlug,
   presetOf,
+  recordTemplateKey,
   sameTheme,
   type Theme,
   ThemeBackgroundSize,
@@ -55,9 +56,11 @@ import {
   pageQuery,
   pagesQuery,
   queryKeys,
+  recordTypesQuery,
   siteQuery,
   themeQuery,
 } from '../queries'
+import { useRecordPreview } from '../records/use-record-preview'
 import { fieldError } from '../seo/seo-format'
 import { UnsavedChangesGuard, useReportUnsaved } from '../seo/unsaved'
 import { ThemePaletteFields } from '../theme/ThemePaletteFields'
@@ -654,8 +657,10 @@ function ThemePreview({ siteId, theme }: { siteId: string; theme: Theme }) {
   const page = useQuery(pageQuery(siteId, slug))
   const library = useQuery(mediaQuery(siteId))
   // Заголовки разделов, какими они вышли на сайт, — для крошек вложенной страницы
-  const header = useQuery({ ...headerQuery(siteId), enabled: parentPageSlug(slug) !== null })
-  const pending = page.isPending || library.isPending || header.isLoading
+  const header = useQuery({
+    ...headerQuery(siteId),
+    enabled: parentPageSlug(slug) !== null || recordTemplateKey(slug) !== undefined,
+  })
   const media = useMemo(() => mediaMapOf(library.data?.items ?? []), [library.data])
   // Свои блоки страницы — в новой теме тоже: их CSS построен на ролях темы
   const customBlocks = useCustomBlockMap(siteId)
@@ -663,11 +668,25 @@ function ThemePreview({ siteId, theme }: { siteId: string; theme: Theme }) {
   const empty = draft !== undefined && draft.blocks.length === 0
   const content = useMemo(() => (empty ? PageContent.parse(demoPage) : draft), [draft, empty])
   const { learn } = useLearnPreview(site, content?.blocks)
+  // Страница записи есть у типа, а не у каждой записи: шаблон показан на первой из них
+  const { data: recordTypes = [] } = useQuery(recordTypesQuery(siteId))
+  const recordPreview = useRecordPreview({
+    siteId,
+    blocks: content?.blocks,
+    templateKey: recordTemplateKey(slug),
+    sampleImageId: library.data?.items[0]?.id,
+  })
+  const { record } = recordPreview
+  const pending = page.isPending || library.isPending || header.isLoading || recordPreview.pending
   // У примера лендинга крошек нет: это не страница сайта
   const crumbs =
     page.data && !empty
       ? previewCrumbs(
-          { slug, title: page.data.title, content: page.data.draft },
+          {
+            slug: record?.slug ?? slug,
+            title: record?.title ?? page.data.title,
+            content: page.data.draft,
+          },
           header.data?.targets,
           site.seo?.homeLabel,
         )
@@ -686,6 +705,13 @@ function ThemePreview({ siteId, theme }: { siteId: string; theme: Theme }) {
               {label}
             </option>
           ))}
+          {recordTypes
+            .filter(({ section, ownPages }) => section && ownPages)
+            .map(({ template, title }) => (
+              <option key={template.slug} value={template.slug}>
+                {`Страница записи: ${title}`}
+              </option>
+            ))}
         </Select>
         <DeviceSwitch value={device} onChange={setDevice} />
       </div>
@@ -708,6 +734,8 @@ function ThemePreview({ siteId, theme }: { siteId: string; theme: Theme }) {
             content={content}
             crumbs={crumbs}
             learn={learn}
+            records={recordPreview.records}
+            record={record}
             theme={theme}
             media={media}
             device={device}

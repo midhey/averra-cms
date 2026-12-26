@@ -33,6 +33,7 @@ import { learnPaymentsService } from './modules/learn/payments'
 import { learnProgressRepo } from './modules/learn/progress-repo'
 import { startRefundWatch } from './modules/learn/refund-watch'
 import { createLearnAuth, learnAccountAddon } from './modules/learn/student-auth'
+import { restoreRecordTemplates } from './modules/records/types-repo'
 import { sitesRepo } from './modules/sites/repo'
 import { collectStatus } from './modules/status/service'
 import { cleanupSessions } from './modules/users/repo'
@@ -99,6 +100,7 @@ console.log(
     : `База: PGlite в ${target.dataDir}`,
 )
 await migrateDb(db)
+await restoreRecordTemplates(db)
 
 // Куда подключается SMTP из админки вместо 465 и 587: DEV_SMTP_CONNECT_PORT, только в учебном
 // режиме (config.ts) — тестовый SMTP e2e слушает свободный порт

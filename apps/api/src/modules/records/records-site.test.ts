@@ -1,0 +1,371 @@
+import { defaultHeader, recordIndex, recordPages } from '@averra/schema'
+import { and, eq } from 'drizzle-orm'
+import sharp from 'sharp'
+import { afterAll, beforeEach, describe, expect, it } from 'vitest'
+import { leads, media, pages, records } from '../../db/schema'
+import { recordsApi, type TestRecord } from './testing'
+
+// Записи там, где их видят: снимок сайта, предпросмотр, заявки, медиатека, шапка, карточки соцсетей
+
+const api = await recordsApi()
+afterAll(api.close)
+beforeEach(api.reset)
+const { app, base, send, ok, refusal, type, add, saveType, savePage, publishPage, pageUrl } = api
+
+const list = (props: Record<string, unknown>, id = 'list') => ({ id, type: 'record-list', props })
+const form = {
+  id: 'lead',
+  type: 'form',
+  props: {
+    title: 'Заявка',
+    fields: [{ name: 'phone', type: 'phone', label: 'Телефон', required: true }],
+    policyUrl: '/privacy',
+  },
+}
+const hero = { id: 'record', type: 'record-hero', props: {} }
+
+async function upload() {
+  const body = new FormData()
+  const file = await sharp({ create: { width: 40, height: 30, channels: 3, background: '#a33' } })
+    .png()
+    .toBuffer()
+  body.append('file', new Blob([new Uint8Array(file)], { type: 'image/png' }), 'foto.png')
+  const res = await app.request(`${base}/media`, {
+    method: 'POST',
+    headers: api.owner.headers,
+    body,
+  })
+  return (await ok<{ id: string }>(res, 201)).id
+}
+
+describe('снимок сайта', () => {
+  it('открыт без входа: ни черновиков, ни типов, которых на сайте нет', async () => {
+    await api.services()
+    await type({ preset: 'portfolio' })
+    await add('uslugi', 'remont', { title: 'Ремонт' })
+    await add('uslugi', 'tayna', { title: 'Секретная услуга', publish: false })
+    await add('portfolio', 'dom', { title: 'Секретный дом' })
+    const { records: site, pages: list } = await api.snapshot()
+    expect(site.types.map(({ key }) => key)).toEqual(['uslugi'])
+    expect(site.types[0]).toMatchObject({ section: { slug: 'uslugi', title: 'Услуги' } })
+    expect(site.types[0]?.template?.content.blocks[0]?.type).toBe('record-hero')
+    expect(site.records).toMatchObject([{ slug: 'uslugi/remont', title: 'Ремонт' }])
+    expect(JSON.stringify(site)).not.toContain('Секретн')
+    // Шаблон — не страница
+    expect(list.map(({ slug }) => slug)).not.toContain('-uslugi')
+    expect(recordPages(recordIndex(site)).map(({ slug }) => slug)).toEqual(['uslugi/remont'])
+  })
+
+  it('страница записи есть, только когда опубликованы запись, раздел и шаблон', async () => {
+    await type({ preset: 'services' })
+    const { id } = await add('uslugi', 'remont')
+    const gaps = async () => (await api.read(id)).pageGaps
+    expect(await gaps()).toEqual(['section', 'template'])
+    await savePage('o-nas', { blocks: [list({ recordType: 'uslugi' })] })
+    const slugs = async () => (await api.snapshot()).records.records.map(({ slug }) => slug)
+    // Карточка в списке уже есть, но без ссылки
+    expect(await slugs()).toEqual([null])
+    await publishPage('uslugi')
+    expect(await gaps()).toEqual(['template'])
+    expect(await slugs()).toEqual([null])
+    await publishPage('-uslugi')
+    expect(await gaps()).toEqual([])
+    expect(await slugs()).toEqual(['uslugi/remont'])
+    await ok(await saveType('uslugi', { ownPages: false }))
+    expect(await gaps()).toBeNull()
+    expect(await slugs()).toEqual([null])
+  })
+
+  it('о записи по связи снимок знает только название, если её типа на сайте нет', async () => {
+    await type({ preset: 'services' })
+    await type({ preset: 'portfolio' })
+    const service = await add('uslugi', 'remont', { title: 'Ремонт', values: { price: '100 ₽' } })
+    const hidden = await add('uslugi', 'net', { title: 'Черновая', publish: false })
+    await add('portfolio', 'dom', { values: { service: [service.id, hidden.id] } })
+    await savePage('raboty', { blocks: [list({ recordType: 'portfolio' })] })
+    const { records: site } = await api.snapshot()
+    const linked = site.records.filter((record) => record.type === 'uslugi')
+    expect(linked).toMatchObject([{ id: service.id, title: 'Ремонт', values: {}, slug: null }])
+    expect(site.types.find(({ key }) => key === 'uslugi')?.fields).toEqual([])
+    expect(JSON.stringify(site)).not.toMatch(/100 ₽|Черновая/)
+  })
+
+  it('прежние адреса записей — рядом с адресами страниц', async () => {
+    await api.services()
+    const { id } = await add('uslugi', 'remont')
+    await ok(await send('POST', `${base}/records/${id}/move`, { slug: 'novyy' }))
+    expect((await api.snapshot()).pageMoves).toEqual([
+      { from: 'uslugi/remont', to: 'uslugi/novyy' },
+    ])
+  })
+})
+
+describe('блоки записей в редакторе страниц', () => {
+  it('поля записи на обычную страницу не поставить, а в шаблон — можно', async () => {
+    await type({ preset: 'services' })
+    const put = (slug: string, blocks: unknown[]) =>
+      send('PUT', pageUrl(slug), { title: 'Т', content: { blocks } })
+    const res = await refusal(await put('o-nas', [hero]))
+    expect(res.status).toBe(400)
+    expect(res.issues?.[0]?.path).toBe('content.blocks.0.type')
+    await ok(await put('-uslugi', [hero, form]))
+    // Список по связи берёт поле записи: на обычной странице записи нет
+    expect((await put('o-nas', [list({ source: 'relation', relation: 'works' })])).status).toBe(400)
+  })
+
+  it('шаблон закрыт от поиска, даже если это поле сняли', async () => {
+    await type({ preset: 'services' })
+    const page = await ok<{ draft: { seo?: unknown } }>(
+      await send('PUT', pageUrl('-uslugi'), { title: 'Т', content: { blocks: [hero], seo: {} } }),
+    )
+    expect(page.draft.seo).toMatchObject({ noindex: true })
+  })
+
+  it('список без типа или с удалённым типом публикацию не проходит', async () => {
+    const draft = (props: Record<string, unknown>) =>
+      send('PUT', pageUrl('o-nas'), { title: 'Т', content: { blocks: [list(props)] } })
+    await ok(await draft({ recordType: 'net-takogo' }))
+    const res = await refusal(await send('POST', `${pageUrl('o-nas')}/publish`))
+    expect(res.status).toBe(409)
+    expect(res.issues?.[0]?.path).toContain('blocks.0')
+  })
+})
+
+describe('предпросмотр', () => {
+  async function preview() {
+    const { token } = await ok<{ token: string }>(
+      await send('POST', `${base}/preview-links`, { name: 'Заказчик' }),
+      201,
+    )
+    return (path: string) => app.request(`/api/preview/${token}/${path}`)
+  }
+  type Preview = {
+    page: { slug: string; title: string }
+    record: string | null
+    records: { records: { id: string; title: string }[] }
+    pages: { slug: string }[]
+  }
+
+  it('запись открывается по своему адресу, шаблон — на выбранной записи; видны черновики', async () => {
+    await type({ preset: 'services' })
+    const first = await add('uslugi', 'a', { title: 'Первая', publish: false })
+    const second = await add('uslugi', 'b', { title: 'Вторая', publish: false })
+    const open = await preview()
+    const page = await ok<Preview>(await open('uslugi/b'))
+    expect(page).toMatchObject({ page: { slug: 'uslugi/b', title: 'Вторая' }, record: second.id })
+    expect(page.records.records.map(({ title }) => title)).toEqual(['Первая', 'Вторая'])
+    expect((await ok<Preview>(await open('-uslugi'))).record).toBe(first.id)
+    expect((await ok<Preview>(await open(`-uslugi?record=${second.id}`))).record).toBe(second.id)
+    expect((await open('uslugi/net')).status).toBe(404)
+    // Страница без списков записей не получает
+    expect((await ok<Preview>(await open(''))).records.records).toEqual([])
+  })
+
+  it('пункт меню на запись в предпросмотре — не битая ссылка', async () => {
+    await type({ preset: 'services' })
+    await add('uslugi', 'a', { publish: false })
+    const menu = [{ label: 'А', page: 'uslugi/a' }]
+    await ok(await send('PUT', `${base}/header`, { ...defaultHeader, menu }))
+    const open = await preview()
+    const { pages: known } = await ok<Preview>(await open(''))
+    expect(known.map(({ slug }) => slug)).toContain('uslugi/a')
+    expect(known.map(({ slug }) => slug)).not.toContain('-uslugi')
+  })
+
+  it('редактор получает записи-черновики нужных типов', async () => {
+    await type({ preset: 'services' })
+    await add('uslugi', 'a', { title: 'Черновая', publish: false })
+    const url = `${base}/record-types/preview`
+    const body = await ok<{ types: unknown[]; records: unknown[] }>(
+      await send('GET', `${url}?types=uslugi`),
+    )
+    expect(body.types).toMatchObject([{ key: 'uslugi', template: null }])
+    expect(body.records).toMatchObject([{ title: 'Черновая', slug: 'uslugi/a' }])
+    expect((await app.request(`${url}?types=uslugi`)).status).toBe(401)
+  })
+})
+
+describe('заявки со страниц записей', () => {
+  const submit = (slug: string, query: Record<string, string> = {}) =>
+    app.request(
+      `/api/forms/${api.demoSiteId}/${encodeURIComponent(slug)}/lead?${new URLSearchParams(query)}`,
+      {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/x-www-form-urlencoded',
+          accept: 'text/html',
+          origin: 'https://example.ru',
+        },
+        body: new URLSearchParams({ phone: '+7 900 123-45-67', consent: 'yes' }),
+      },
+    )
+  async function withForm() {
+    await savePage('privacy', { title: 'Политика' })
+    await api.services()
+    await ok(
+      await send('PUT', pageUrl('-uslugi'), { title: 'Ш', content: { blocks: [hero, form] } }),
+    )
+    await publishPage('-uslugi')
+    await api.db.delete(leads)
+  }
+  type Lead = { pageSlug: string; recordId: string | null; recordTitle: string | null }
+  const last = async () => {
+    const { items } = await ok<{ items: Lead[] }>(await send('GET', `${base}/leads`))
+    return items[0]
+  }
+
+  it('форма — из шаблона, в заявке — запись и её нынешний адрес', async () => {
+    await withForm()
+    const { id } = await add('uslugi', 'remont', { title: 'Ремонт' })
+    const res = await submit('uslugi/remont')
+    expect(res.status).toBe(303)
+    expect(res.headers.get('location')).toContain('/uslugi/remont')
+    expect(await last()).toMatchObject({ pageSlug: 'uslugi/remont', recordTitle: 'Ремонт' })
+    const [stored] = await api.db.select().from(leads)
+    expect(stored).toMatchObject({ recordId: id, pageId: null, pageVersion: 2 })
+
+    // Вкладка со старым адресом: заявка не теряется
+    await ok(await send('POST', `${base}/records/${id}/move`, { slug: 'novyy' }))
+    expect((await submit('uslugi/remont')).status).toBe(303)
+    expect(await last()).toMatchObject({ pageSlug: 'uslugi/novyy', recordTitle: 'Ремонт' })
+  })
+
+  it('записи не видно — форма не принимает; по адресу шаблона — тоже', async () => {
+    await withForm()
+    const { id } = await add('uslugi', 'remont')
+    expect((await submit('-uslugi')).status).toBe(404)
+    await ok(await send('POST', `${base}/records/${id}/unpublish`))
+    expect((await submit('uslugi/remont')).status).toBe(404)
+  })
+
+  it('адрес записи заняла другая — заявка из старой вкладки остаётся у той, что открывали', async () => {
+    await withForm()
+    const a = await add('uslugi', 'remont', { title: 'Прежняя' })
+    await ok(await send('POST', `${base}/records/${a.id}/move`, { slug: 'drugoy' }))
+    await add('uslugi', 'remont', { title: 'Новая' })
+    const [template] = await api.db.select().from(pages).where(eq(pages.slug, '-uslugi'))
+    const v = template?.publishedAt?.toISOString() ?? ''
+    await submit('uslugi/remont', { v, r: a.id })
+    expect(await last()).toMatchObject({ pageSlug: 'uslugi/drugoy', recordTitle: 'Прежняя' })
+    await submit('uslugi/remont', { v })
+    expect(await last()).toMatchObject({ pageSlug: 'uslugi/remont', recordTitle: 'Новая' })
+  })
+
+  it('согласие — из версии шаблона, которую видел посетитель', async () => {
+    await withForm()
+    await add('uslugi', 'remont')
+    const [template] = await api.db.select().from(pages).where(eq(pages.slug, '-uslugi'))
+    const v = template?.publishedAt?.toISOString() ?? ''
+    await publishPage('-uslugi')
+    await submit('uslugi/remont', { v })
+    expect((await api.db.select().from(leads))[0]?.pageVersion).toBe(2)
+  })
+})
+
+describe('медиатека', () => {
+  it('картинка в записи: видно где, удалить нельзя ни из черновика, ни с сайта', async () => {
+    const mediaId = await upload()
+    await api.services()
+    const photo = { mediaId, alt: 'Фото' }
+    const record = await add('uslugi', 'remont', { title: 'Ремонт', values: { photo } })
+    await ok(
+      await send('PUT', `${base}/records/${record.id}`, {
+        title: 'Ремонт',
+        content: { values: {} },
+      }),
+    )
+    const usageOf = async () =>
+      (
+        await ok<{ items: { id: string; usage: unknown[] }[] }>(await send('GET', `${base}/media`))
+      ).items.find((item) => item.id === mediaId)?.usage
+    expect(await usageOf()).toEqual([
+      {
+        kind: 'record',
+        id: record.id,
+        title: 'Ремонт',
+        type: 'uslugi',
+        typeTitle: 'Услуги',
+        state: 'published',
+      },
+    ])
+    const { status, message } = await refusal(await send('DELETE', `${base}/media/${mediaId}`))
+    expect(status).toBe(409)
+    expect(message).toContain('Ремонт')
+    // В снимке описание картинки есть, пока запись на сайте
+    expect((await api.snapshot()).media).toHaveProperty(mediaId)
+    await ok(await send('POST', `${base}/records/${record.id}/publish`))
+    expect(await usageOf()).toEqual([])
+    await ok(await send('DELETE', `${base}/media/${mediaId}`), 204)
+    expect(await api.db.select().from(media).where(eq(media.id, mediaId))).toEqual([])
+  })
+})
+
+describe('шапка, редиректы и карточки', () => {
+  it('записи — цели меню вместе с типом', async () => {
+    await api.services()
+    await add('uslugi', 'remont', { title: 'Ремонт' })
+    const { targets } = await ok<{ targets: Record<string, unknown>[] }>(
+      await send('GET', `${base}/header`),
+    )
+    expect(targets.find(({ slug }) => slug === 'uslugi/remont')).toMatchObject({
+      title: 'Ремонт',
+      published: true,
+      record: { type: 'uslugi', title: 'Услуги' },
+    })
+    expect(targets.some(({ slug }) => slug === '-uslugi')).toBe(false)
+  })
+
+  it('редирект с адреса опубликованной записи не сохранить', async () => {
+    await api.services()
+    await add('uslugi', 'remont')
+    const res = await refusal(
+      await send('PATCH', `${base}/settings`, { redirects: [{ from: '/uslugi/remont', to: '/' }] }),
+    )
+    expect(res.status).toBeGreaterThanOrEqual(400)
+    expect(JSON.stringify(res)).toContain('redirects')
+  })
+
+  it('карточка для соцсетей — у записи, а не у шаблона', async () => {
+    await api.services()
+    await add('uslugi', 'remont', { title: 'Ремонт' })
+    const card = (slug: string) => app.request(`${base}/og/${encodeURIComponent(slug)}`)
+    expect((await card('uslugi/remont')).status).toBe(200)
+    expect((await card('-uslugi')).status).toBe(404)
+  })
+})
+
+it('500 записей: снимок и список собираются без запросов на каждую', async () => {
+  await api.services()
+  const { id } = await add('uslugi', 'obrazec', { title: 'Образец' })
+  const [sample] = await api.db
+    .select()
+    .from(records)
+    .where(and(eq(records.id, id)))
+  if (!sample) throw new Error('Нет записи')
+  const { id: _id, ...row } = sample
+  await api.db.insert(records).values(
+    Array.from({ length: 499 }, (_, index) => ({
+      ...row,
+      slug: `z-${index}`,
+      position: index + 1,
+    })),
+  )
+  const { records: site } = await api.snapshot()
+  expect(site.records).toHaveLength(500)
+  expect(recordPages(recordIndex(site))).toHaveLength(500)
+  const full = await send('POST', `${base}/record-types/uslugi/records`, {
+    slug: 'n',
+    title: 'Ещё',
+  })
+  expect(await refusal(full)).toMatchObject({ status: 409 })
+  // Перенос раздела меняет все адреса одной транзакцией
+  await savePage('studiya')
+  await ok(
+    await send('POST', `${pageUrl('uslugi')}/move`, { parent: 'studiya', segment: 'uslugi' }),
+  )
+  expect(await api.locationOf('/uslugi/z-498/')).toBe('/studiya/uslugi/z-498/')
+  const moved = await ok<{ records: TestRecord[] }>(
+    await send('GET', `${base}/record-types/uslugi/records`),
+  )
+  expect(moved.records.at(-1)?.address).toBe('studiya/uslugi/z-498')
+})

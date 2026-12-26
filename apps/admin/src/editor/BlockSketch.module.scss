@@ -49,6 +49,47 @@ $box-radius: ui.rem(5);
   border-radius: $box-radius;
 }
 
+// Карточка: фото и строка названия. Текст: строка заголовка и абзац
+.card,
+.lines {
+  display: flex;
+  flex-direction: column;
+  flex-shrink: 0;
+  gap: ui.rem(5);
+
+  &::before,
+  &::after {
+    content: "";
+    background: var(--color-border);
+    border-radius: $bar-radius;
+
+    @media (forced-colors: active) {
+      background: GrayText;
+    }
+  }
+}
+
+.card::before {
+  flex: 1;
+  border-radius: $box-radius;
+}
+
+.card::after,
+.lines::before {
+  flex: none;
+  width: 70%;
+  height: ui.rem(8);
+  background: var(--color-border-strong);
+
+  @media (forced-colors: active) {
+    background: CanvasText;
+  }
+}
+
+.lines::after {
+  flex: 1;
+}
+
 .light {
   background: var(--color-border);
 

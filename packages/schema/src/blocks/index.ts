@@ -9,6 +9,8 @@ import { gallery } from './gallery'
 import { hero } from './hero'
 import { courseProgramme, levelTest } from './learn'
 import { pricing } from './pricing'
+import { recordList } from './record-list'
+import { recordFields, recordHero } from './record-page'
 import { reviews } from './reviews'
 import { stats } from './stats'
 import { steps } from './steps'
@@ -27,6 +29,7 @@ export const blocks = [
   stats,
   steps,
   pricing,
+  recordList,
   courseProgramme,
   gallery,
   reviews,
@@ -39,6 +42,8 @@ export const blocks = [
   contacts,
   video,
   text,
+  recordHero,
+  recordFields,
 ] as const
 
 export const BlockInstance = z.discriminatedUnion('type', [
@@ -48,6 +53,7 @@ export const BlockInstance = z.discriminatedUnion('type', [
   stats.instance,
   steps.instance,
   pricing.instance,
+  recordList.instance,
   courseProgramme.instance,
   gallery.instance,
   reviews.instance,
@@ -60,6 +66,8 @@ export const BlockInstance = z.discriminatedUnion('type', [
   contacts.instance,
   video.instance,
   text.instance,
+  recordHero.instance,
+  recordFields.instance,
 ])
 
 export type BlockType = (typeof blocks)[number]['type']
@@ -77,6 +85,9 @@ export {
   hero,
   levelTest,
   pricing,
+  recordFields,
+  recordHero,
+  recordList,
   reviews,
   stats,
   steps,

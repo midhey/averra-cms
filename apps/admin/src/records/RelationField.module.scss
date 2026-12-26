@@ -1,0 +1,41 @@
+@use "@averra/ui" as ui;
+
+.field {
+  display: grid;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.label {
+  font-size: var(--font-size-caption);
+  font-weight: var(--font-weight-semibold);
+}
+
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  padding: 0;
+  margin: 0;
+  list-style: none;
+}
+
+.pick {
+  justify-self: start;
+}
+
+.error {
+  margin: 0;
+  font-size: var(--font-size-small);
+  color: var(--color-danger-text);
+}
+
+.options {
+  display: grid;
+  gap: var(--space-3);
+  max-height: min(#{ui.rem(360)}, 45dvh);
+  padding: ui.rem(4);
+  margin: ui.rem(-4);
+  overflow-y: auto;
+  list-style: none;
+}

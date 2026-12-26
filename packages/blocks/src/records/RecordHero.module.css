@@ -1,0 +1,46 @@
+/* Размеры — по макетам ServicePage (1280) и ServicePhone (390). Колонки — две, когда каждой хватает
+   27,5rem, иначе фото встаёт под текст */
+.hero {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 27.5rem), 1fr));
+  align-items: center;
+  gap: 1.5rem 3rem;
+}
+
+.text {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  justify-items: start;
+  gap: 1.25rem;
+  min-width: 0;
+  line-height: 1.45;
+}
+
+/* 34 px на телефоне (390), 52 — на компьютере (1280) */
+.title {
+  font-size: clamp(2.125rem, 1.632rem + 2.02vw, 3.25rem);
+  line-height: 1.1;
+  letter-spacing: -0.02em;
+}
+
+/* 17 и 20 px */
+.short {
+  max-width: 34em;
+  font-size: clamp(1.0625rem, 0.98rem + 0.34vw, 1.25rem);
+}
+
+.highlight {
+  font-size: 1.5rem;
+  font-weight: 600;
+}
+
+.photo {
+  display: block;
+  min-width: 0;
+}
+
+.photo img {
+  aspect-ratio: 4 / 3;
+  border-radius: calc(var(--radius) * 1.5);
+  object-fit: cover;
+}

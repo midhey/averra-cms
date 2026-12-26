@@ -12,6 +12,30 @@
   padding-block: var(--space-6);
 }
 
+/* Страница записи (record-hero, record-fields, record-list на ней): 64 px между своими блоками, 40 на
+   телефоне — одно содержимое, а не разные секции. Низ страницы — 72 и 48 */
+.section[data-density="stacked"] {
+  padding-bottom: 2.5rem;
+}
+
+.section[data-density="stacked"] + .section[data-density="stacked"] {
+  padding-top: 0;
+}
+
+.section[data-density="stacked"]:last-child {
+  padding-bottom: var(--space-12);
+}
+
+@media (min-width: 40rem) {
+  .section[data-density="stacked"] {
+    padding-bottom: var(--space-16);
+  }
+
+  .section[data-density="stacked"]:last-child {
+    padding-bottom: 4.5rem;
+  }
+}
+
 .section[data-tone="muted"] {
   background: var(--color-surface);
 }

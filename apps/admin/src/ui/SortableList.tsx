@@ -16,6 +16,7 @@ import {
 } from '@dnd-kit/sortable'
 import { CSS } from '@dnd-kit/utilities'
 import { type CSSProperties, type ReactNode, useMemo } from 'react'
+import { cx } from './cx'
 import { Icon } from './Icon'
 import styles from './SortableList.module.scss'
 import {
@@ -102,12 +103,19 @@ export function useSortableItem(id: string) {
 type DragHandleProps = {
   handle: ReturnType<typeof useSortableItem>['handle']
   label: string
+  /** medium — квадрат 36 px, как кнопки-иконки рядом (строка таблицы), на телефоне — 44 px */
+  size?: 'small' | 'medium' | undefined
 }
 
 /** Ручка перетаскивания. Подсказку о клавишах dnd-kit связывает с ней через aria-describedby */
-export function DragHandle({ handle, label }: DragHandleProps) {
+export function DragHandle({ handle, label, size = 'small' }: DragHandleProps) {
   return (
-    <button type="button" className={styles.dragHandle} aria-label={label} {...handle}>
+    <button
+      type="button"
+      className={cx(styles.dragHandle, size === 'medium' && styles.medium)}
+      aria-label={label}
+      {...handle}
+    >
       <Icon name="drag" />
     </button>
   )

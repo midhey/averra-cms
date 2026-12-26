@@ -72,16 +72,17 @@ const TRANSLIT: Record<string, string> = {
 
 /**
  * Ключ из названия: латиница, цифры и дефис между ними («Тарифы с наклейкой» → tarify-s-nakleykoy).
- * Начинается с буквы, не длиннее 40. Человек может поправить его до создания
+ * Начинается с буквы, не длиннее 40. Человек может поправить его до создания. fallback — когда
+ * латиницы не вышло
  */
-export function suggestKey(title: string) {
+export function suggestKey(title: string, fallback = 'block') {
   const latin = [...title.toLowerCase()].map((char) => TRANSLIT[char] ?? char).join('')
   const key = latin
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^[^a-z]+/, '')
     .slice(0, 40)
     .replace(/-+$/, '')
-  return key.length >= 2 ? key : 'block'
+  return key.length >= 2 ? key : fallback
 }
 
 /** Свободный ключ: tariffs → tariffs-2, tariffs-3… */

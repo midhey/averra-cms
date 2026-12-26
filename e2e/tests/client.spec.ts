@@ -77,6 +77,21 @@ test('редактору — страницы и медиатека: ни зая
   await expect(page.getByText('Редактор', { exact: true })).toBeVisible()
 })
 
+test('типы записей — владельцу: по прямому адресу остальным «Нет доступа», а не форма', async ({
+  page,
+}) => {
+  for (const access of ['client', 'editor'] as const) {
+    await page.unrouteAll()
+    await actAs(page, access)
+    await page.goto('/record-types')
+    await expect(
+      page.getByRole('heading', { level: 1, name: 'Нет доступа к разделу «Типы записей»' }),
+      access,
+    ).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Новый тип' })).toHaveCount(0)
+  }
+})
+
 test('«Только просмотр» помечен, выключенные поля читаемы: тема у администратора, шапка у редактора', async ({
   page,
 }) => {

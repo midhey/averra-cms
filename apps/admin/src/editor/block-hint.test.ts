@@ -48,6 +48,10 @@ describe('blockHint', () => {
     expect(blockHint(block({}, 'contacts'))).toBe('#contacts-1')
   })
 
+  it('поля записи в шаблоне — сколько полей', () => {
+    expect(blockHint(block({ items: [{}, {}] }, 'record-fields'))).toBe('2 поля')
+  })
+
   it('пусто — якорь, чтобы одинаковые блоки различались', () => {
     expect(blockHint(block({ items: [] }))).toBe('#features-1')
   })

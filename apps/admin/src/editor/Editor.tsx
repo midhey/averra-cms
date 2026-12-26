@@ -1,6 +1,7 @@
 import {
   type CustomBlockDraft,
   customH1Types,
+  isRecordTemplateBlock,
   isStandalonePageSlug,
   MAIN_PAGE_SLUG,
   NOT_FOUND_PAGE_SLUG,
@@ -13,6 +14,8 @@ import {
   pageSeoChecks,
   pageSlugParam,
   parentPageSlug,
+  recordTemplateKey,
+  recordTypeWords,
   type SiteSeo,
   seoAdvice,
   type Theme,
@@ -31,8 +34,10 @@ import { PageAddressButton } from '../pages/PageAddressButton'
 import { refreshAfterMove } from '../pages/page-moves'
 import { movedSlug } from '../pages/page-tree'
 import { pagePath } from '../pages-format'
-import { canMovePages, canPublish, type SiteAccess } from '../permissions'
-import { mediaQuery, queryKeys, revisionQuery, themeQuery } from '../queries'
+import { canDefineRecordTypes, canMovePages, canPublish, type SiteAccess } from '../permissions'
+import { mediaQuery, queryKeys, recordTypesQuery, revisionQuery, themeQuery } from '../queries'
+import { isRecordBlock, newRecordBlockProps } from '../records/record-preview'
+import { useRecordPreview } from '../records/use-record-preview'
 import {
   adviceText,
   checkPageSeo,
@@ -43,6 +48,7 @@ import {
 import { Button, IconButton, iconButtonClassName } from '../ui/Button'
 import { useConfirm } from '../ui/Confirm'
 import { CountBadge } from '../ui/CountBadge'
+import { Select } from '../ui/Field'
 import { focusAfterRemoval } from '../ui/focus-after-removal'
 import { Icon } from '../ui/Icon'
 import { InlineAlert } from '../ui/InlineAlert'
@@ -141,6 +147,9 @@ type EditorProps = {
 
 const NO_CUSTOM_BLOCKS: readonly CustomBlockDraft[] = []
 
+/** Советы SEO шаблону не нужны: в поиске страницы записей, а их заголовок и описание — в записи */
+const NO_SEO_CHECKS: ReturnType<typeof pageSeoChecks> = []
+
 export function Editor({
   site,
   page,
@@ -191,7 +200,22 @@ export function Editor({
   const historyId = `${ids}-history`
   const seoPanelId = `${ids}-seo`
   const titleErrorId = `${ids}-title-error`
-  usePageTitle(title.trim() || pagePath(page.slug), site.name)
+
+  // Шаблон страницы записи правят здесь же: адреса, заголовка и SEO у него нет — они у каждой записи
+  // свои, а предпросмотр показывает его на записи
+  const templateKey = recordTemplateKey(page.slug)
+  const isTemplate = templateKey !== undefined
+  const recordTypes = useQuery({
+    ...recordTypesQuery(site.id),
+    enabled: isTemplate || blocks.some(({ type }) => isRecordBlock(type)),
+  })
+  const templateType = isTemplate
+    ? recordTypes.data?.find(({ key }) => key === templateKey)
+    : undefined
+  const pageName = isTemplate
+    ? `Шаблон записи: ${templateType?.title ?? page.title}`
+    : title.trim() || pagePath(page.slug)
+  usePageTitle(pageName, site.name)
 
   // Узкий экран: колонки — вкладки. Роли вкладок нужны только там, где вкладки есть
   const narrow = useMediaQuery(NARROW_SCREEN)
@@ -223,13 +247,21 @@ export function Editor({
 
   // Каталог — встроенные блоки и свои блоки сайта; определения своих — для Page в предпросмотре
   const entries = useMemo(() => [...catalog, ...customCatalog(customBlocks)], [customBlocks])
+  // Блоки с полями записи стоят только в шаблоне страницы записи: на обычную их не поставить
+  const addable = useMemo(
+    () => (isTemplate ? entries : entries.filter((entry) => !isRecordTemplateBlock(entry.type))),
+    [entries, isTemplate],
+  )
   const definitions = useMemo(
     () => Object.fromEntries(customBlocks.map((definition) => [definition.key, definition])),
     [customBlocks],
   )
   const titleOf = useCallback((type: string) => entryTitle(type, entries), [entries])
 
-  const validation = useMemo(() => validateBlocks(blocks, customBlocks), [blocks, customBlocks])
+  const validation = useMemo(
+    () => validateBlocks(blocks, customBlocks, isTemplate ? 'template' : 'page'),
+    [blocks, customBlocks, isTemplate],
+  )
   const invalidIds = useMemo(() => new Set(Object.keys(validation.blockErrors)), [validation])
 
   // Пока в форме ошибка, предпросмотр показывает последнюю правильную версию страницы
@@ -261,18 +293,20 @@ export function Editor({
   const ownH1 = useMemo(() => customH1Types(customBlocks), [customBlocks])
   const seoChecks = useMemo(
     () =>
-      pageSeoChecks(
-        {
-          slug: page.slug,
-          title: title.trim(),
-          blocks,
-          seo: normalizedSeo(seo),
-          window: chrome.window,
-        },
-        site.seo,
-        { ownH1 },
-      ),
-    [page.slug, title, blocks, seo, site.seo, ownH1, chrome.window],
+      isTemplate
+        ? NO_SEO_CHECKS
+        : pageSeoChecks(
+            {
+              slug: page.slug,
+              title: title.trim(),
+              blocks,
+              seo: normalizedSeo(seo),
+              window: chrome.window,
+            },
+            site.seo,
+            { ownH1 },
+          ),
+    [isTemplate, page.slug, title, blocks, seo, site.seo, ownH1, chrome.window],
   )
   const advice = seoAdvice(seoChecks)
   // Предпросмотр — в опубликованной теме: на сайт страница выйдет в ней. Черновик темы виден на
@@ -376,6 +410,18 @@ export function Editor({
     pending: learnPending,
     failed: learnFailed,
   } = useLearnPreview(site, [...blocks, ...(shownPreview?.content?.blocks ?? [])])
+  const recordPreview = useRecordPreview({
+    siteId: site.id,
+    blocks: [...blocks, ...(shownPreview?.content?.blocks ?? [])],
+    templateKey,
+    sampleImageId: isTemplate ? library.data?.items[0]?.id : undefined,
+  })
+  const { record: shownRecord } = recordPreview
+  // Ждём записи только при открытии страницы. Список, добавленный сейчас, дорисуется сам: заглушка
+  // вместо всего предпросмотра сбила бы прокрутку
+  const [opensWithRecords] = useState(
+    () => isTemplate || page.draft.blocks.some(({ type }) => isRecordBlock(type)),
+  )
   // Шапка и подвал — черновики с экрана «Шапка и подвал», с подписью, если они не на сайте (B12).
   // Страница — та, что в предпросмотре: скрытая или короткая шапка видна сразу
   const chromeContent = shownPreview?.content ?? {
@@ -384,21 +430,29 @@ export function Editor({
     shortHeader: chrome.header === 'short',
     hideFooter: chrome.hideFooter,
     // Окну крошки не положены: настройку «Окно» берём с экрана, а не из последнего сохранения
-    window: chrome.window ?? undefined,
+    window: isTemplate ? undefined : (chrome.window ?? undefined),
   }
   const siteFrame = useDraftChrome({
     siteId: site.id,
     siteName: site.name,
-    slug: page.slug,
+    // Крошки и текущий пункт меню у шаблона — той записи, на которой он показан
+    slug: shownRecord?.slug ?? page.slug,
     content: chromeContent,
     media,
     customBlocks: definitions,
-    title: title.trim() || pagePath(page.slug),
+    title: shownRecord?.title ?? (title.trim() || pagePath(page.slug)),
     homeLabel: site.seo.homeLabel,
   })
+  const recordNote = recordPreview.error
+    ? `Записи не загрузились: ${messageOf(recordPreview.error)}.`
+    : recordPreview.sample && recordPreview.options.length === 0
+      ? 'Записей пока нет — шаблон показан на примере.'
+      : undefined
   const previewNotes =
-    themeNote || siteFrame.note ? (
+    recordNote || themeNote || siteFrame.note ? (
       <>
+        {recordNote}
+        {recordNote && (themeNote || siteFrame.note) ? ' ' : null}
         {themeNote}
         {themeNote && siteFrame.note ? ' ' : null}
         {siteFrame.note}
@@ -455,6 +509,13 @@ export function Editor({
       await Promise.all([
         refreshPages(),
         queryClient.invalidateQueries({ queryKey: queryKeys.build(site.id) }),
+        // С шаблоном на сайте открываются и страницы записей: об этом говорят экраны типа и записи
+        ...(isTemplate
+          ? [
+              queryClient.invalidateQueries({ queryKey: queryKeys.recordTypes(site.id) }),
+              queryClient.invalidateQueries({ queryKey: queryKeys.records(site.id) }),
+            ]
+          : []),
       ])
     },
     // savedNotice нет: итог сохранения — сама строка состояния («Сохранено · правки не
@@ -495,9 +556,13 @@ export function Editor({
         text:
           exists && restoring
             ? `${error.message}. Загрузите свежую версию и верните версию из истории ещё раз`
-            : exists
-              ? `${error.message}. Загрузите свежую версию — правки на этом экране пропадут. Или сохраните свои правки поверх либо как новую страницу`
-              : `${error.message}. Сохраните правки как новую страницу — иначе они пропадут`,
+            : isTemplate
+              ? exists
+                ? `${error.message}. Загрузите свежую версию — правки на этом экране пропадут. Или сохраните свои правки поверх`
+                : 'Тип записей удалили вместе с его шаблоном: сохранить правки некуда'
+              : exists
+                ? `${error.message}. Загрузите свежую версию — правки на этом экране пропадут. Или сохраните свои правки поверх либо как новую страницу`
+                : `${error.message}. Сохраните правки как новую страницу — иначе они пропадут`,
       },
     }
   }
@@ -560,7 +625,9 @@ export function Editor({
         setStale('deleted')
         draft.notify({
           tone: 'danger',
-          text: 'Страницу удалили. Сохраните правки как новую страницу — иначе они пропадут',
+          text: isTemplate
+            ? 'Тип записей удалили вместе с его шаблоном: сохранить правки некуда'
+            : 'Страницу удалили. Сохраните правки как новую страницу — иначе они пропадут',
         })
         return
       }
@@ -729,6 +796,10 @@ export function Editor({
 
   const addBlock = (type: string) => {
     const block = createBlock(type, blocks, entries)
+    const types = queryClient.getQueryData(recordTypesQuery(site.id).queryKey)
+    const start =
+      types && newRecordBlockProps(type, { types, slug: page.slug, templateKey, blocks })
+    if (start) block.props = start
     editBlocks(insertBlock(blocks, block, selectedId ?? undefined))
     setAdding(false)
     selectBlock(block.id, true)
@@ -754,9 +825,12 @@ export function Editor({
           : state
   const step: PublishStep = dirty ? 'edit' : draft.unpublished ? 'draft' : 'live'
   // Ссылка на страницу на сайте — когда у сайта есть адрес и страница уже публиковалась
+  // У шаблона своей страницы нет: ссылка — на показанную запись, если её страница открывается
+  const recordSlug = templateType?.pagesLive && shownRecord?.publishedAt ? shownRecord.slug : null
+  const liveSlug = isTemplate ? recordSlug : page.slug
   const liveUrl =
-    site.seo.url && server.publishedAt !== null
-      ? `${site.seo.url.replace(/\/+$/, '')}${pagePath(page.slug)}`
+    site.seo.url && server.publishedAt !== null && liveSlug !== null
+      ? `${site.seo.url.replace(/\/+$/, '')}${pagePath(liveSlug)}`
       : null
 
   const showingRevision = shownRevision !== null
@@ -764,6 +838,21 @@ export function Editor({
   const deviceSwitch = <DeviceSwitch value={device} onChange={setDevice} desktopLabel="Компьютер" />
   const previewToolbar = (
     <>
+      {recordPreview.options.length > 0 && isTemplate && (
+        <Select
+          label="Запись в предпросмотре"
+          hideLabel
+          value={shownRecord?.id}
+          onChange={(event) => recordPreview.select(event.target.value)}
+          className={styles.recordSelect}
+        >
+          {recordPreview.options.map(({ value, label }) => (
+            <option key={value} value={value}>
+              {label}
+            </option>
+          ))}
+        </Select>
+      )}
       {narrow && deviceSwitch}
       {device === 'desktop' && <DesktopZoomSwitch value={desktopZoom} onChange={setDesktopZoom} />}
       <Button
@@ -812,39 +901,62 @@ export function Editor({
         {/* Именованная область: ориентир для диктора и место, где e2e ищет статус редактора.
             Живые области role="status" есть ещё у каждого списка с перетаскиванием */}
         <section className={styles.page} aria-label="Страница">
-          <Link
-            to="/"
-            className={iconButtonClassName({ variant: 'secondary' })}
-            aria-label="Назад к сайту"
-            title="Назад к сайту"
-          >
-            <Icon name="chevron-left" />
-          </Link>
+          {templateKey === undefined ? (
+            <Link
+              to="/"
+              className={iconButtonClassName({ variant: 'secondary' })}
+              aria-label="Назад к сайту"
+              title="Назад к сайту"
+            >
+              <Icon name="chevron-left" />
+            </Link>
+          ) : (
+            <Link
+              // Шаблон открывают из настройки типа; кому она закрыта — к записям этого типа
+              {...(canDefineRecordTypes(site.access)
+                ? { to: '/record-types/$key', params: { key: templateKey } }
+                : { to: '/records/$type', params: { type: templateKey } })}
+              className={iconButtonClassName({ variant: 'secondary' })}
+              aria-label="Назад к типу записей"
+              title="Назад к типу записей"
+            >
+              <Icon name="chevron-left" />
+            </Link>
+          )}
           <div className={styles.titles}>
-            <h1 className="visually-hidden">
-              Редактор страницы «{title.trim() || pagePath(page.slug)}»
-            </h1>
-            <span className={styles.siteName}>{site.name}</span>
-            <div className={styles.titleRow} inert={locked}>
-              <label className="visually-hidden" htmlFor={`${ids}-title`}>
-                Заголовок страницы
-              </label>
-              {/* Поле выглядит как текст, как в концепте. Что его можно править, подсказывают
+            {!isTemplate && <h1 className="visually-hidden">Редактор страницы «{pageName}»</h1>}
+            <span className={styles.siteName}>
+              {site.name}
+              {isTemplate &&
+                ` · один шаблон на все ${templateType ? recordTypeWords(templateType).many : 'записи'}`}
+            </span>
+            {isTemplate ? (
+              // Имя шаблона даёт тип: на сайте его нет, и править здесь нечего
+              <h1 id={`${ids}-title`} tabIndex={-1} className={styles.titleText}>
+                {pageName}
+              </h1>
+            ) : (
+              <div className={styles.titleRow} inert={locked}>
+                <label className="visually-hidden" htmlFor={`${ids}-title`}>
+                  Заголовок страницы
+                </label>
+                {/* Поле выглядит как текст, как в концепте. Что его можно править, подсказывают
                   карандаш рядом и подсказка при наведении */}
-              <span className={styles.titleField}>
-                <input
-                  id={`${ids}-title`}
-                  className={styles.titleInput}
-                  value={title}
-                  autoComplete="off"
-                  title="Заголовок страницы — нажмите, чтобы изменить"
-                  onChange={(event) => setTitle(event.target.value)}
-                  aria-invalid={titleValid ? undefined : true}
-                  aria-describedby={titleValid ? undefined : titleErrorId}
-                />
-                <Icon name="edit" size={14} className={styles.titleEdit} />
-              </span>
-            </div>
+                <span className={styles.titleField}>
+                  <input
+                    id={`${ids}-title`}
+                    className={styles.titleInput}
+                    value={title}
+                    autoComplete="off"
+                    title="Заголовок страницы — нажмите, чтобы изменить"
+                    onChange={(event) => setTitle(event.target.value)}
+                    aria-invalid={titleValid ? undefined : true}
+                    aria-describedby={titleValid ? undefined : titleErrorId}
+                  />
+                  <Icon name="edit" size={14} className={styles.titleEdit} />
+                </span>
+              </div>
+            )}
           </div>
         </section>
 
@@ -856,12 +968,12 @@ export function Editor({
               там и так в две строки. Число советов — значком, а словами — в подписи для диктора */}
           {!narrow && (
             <Button
-              icon="search"
+              icon={isTemplate ? 'header' : 'search'}
               aria-expanded={seoOpen}
               aria-controls={seoOpen ? seoPanelId : undefined}
               onClick={toggleSeo}
             >
-              SEO
+              {isTemplate ? 'Шапка и подвал' : 'SEO'}
               {adviceBadge}
               {adviceWords}
             </Button>
@@ -917,7 +1029,8 @@ export function Editor({
                   loadingFresh={reload.isPending}
                   onLoadFresh={() => void loadFresh()}
                   onOverwrite={() => void overwrite()}
-                  onSaveAsNew={() => void saveAsNew()}
+                  // Из шаблона обычная страница не выйдет: блоки с полями записи на ней не стоят
+                  onSaveAsNew={isTemplate ? undefined : () => void saveAsNew()}
                 />
               )}
             </InlineAlert>
@@ -934,7 +1047,11 @@ export function Editor({
                 { id: 'blocks', label: 'Блоки' },
                 { id: 'preview', label: 'Предпросмотр' },
                 { id: 'fields', label: historyOpen ? 'История' : 'Поля' },
-                { id: 'seo', label: 'SEO', count: advice.length > 0 ? advice.length : undefined },
+                {
+                  id: 'seo',
+                  label: isTemplate ? 'Шапка' : 'SEO',
+                  count: advice.length > 0 ? advice.length : undefined,
+                },
               ]}
               value={shownTab}
               onChange={chooseTab}
@@ -962,12 +1079,15 @@ export function Editor({
           {theme.isPending ||
           library.isPending ||
           siteFrame.pending ||
+          (opensWithRecords && recordPreview.pending) ||
           (shownRevision && shown.isPending) ? (
             <PreviewSkeleton device={device} toolbar={previewToolbar} fluidDesktop />
           ) : (
             <Preview
               content={shownPreview?.content ?? previewContent}
               learn={learn}
+              records={recordPreview.records}
+              record={shownRecord}
               theme={theme.data?.published ?? site.theme}
               media={media}
               device={device}
@@ -1010,6 +1130,7 @@ export function Editor({
               siteName={site.name}
               siteSeo={site.seo}
               slug={page.slug}
+              template={isTemplate}
               addressAction={
                 canMovePages(site.access) &&
                 !isStandalonePageSlug(page.slug) && (
@@ -1062,6 +1183,12 @@ export function Editor({
               learn={learn}
               learnPending={learnPending}
               learnFailed={learnFailed}
+              recordSource={{
+                siteId: site.id,
+                types: recordTypes.data,
+                failed: recordTypes.isError && !recordTypes.data,
+                templateKey,
+              }}
             />
           )}
         </div>
@@ -1088,7 +1215,7 @@ export function Editor({
         onClose={() => setAdding(false)}
         onPick={addBlock}
         after={selected ? blockName(selected) : null}
-        entries={entries}
+        entries={addable}
       />
     </div>
   )

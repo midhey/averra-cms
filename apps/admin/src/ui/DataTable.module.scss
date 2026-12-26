@@ -84,10 +84,29 @@
   --cell-padding-inline: #{ui.rem(12)};
 }
 
-// Дерево страниц: строки ниже обычных — в них кнопки-иконки, а строк много
-.tree {
+// Дерево страниц и списки, которые переставляют: строки ниже обычных — в них кнопки-иконки, а
+// строк много
+.rows {
   --cell-padding-block: #{ui.rem(12)};
   --cell-padding-inline: #{ui.rem(16)};
+}
+
+// Неподвижная строка без ручки — той же высоты, что соседние
+.ordered .handle {
+  @include ui.breakpoint(small) {
+    height: calc(var(--size-control-small) + #{ui.rem(24)});
+  }
+}
+
+// Строка, которую тащат, — поверх соседних и со своей заливкой: под ней видны были бы чужие слова
+.ordered tr[data-dragging] {
+  position: relative;
+  z-index: 1;
+  background: var(--color-surface);
+  box-shadow: var(--shadow-overlay);
+}
+
+.tree {
   --tree-toggle: #{ui.rem(28)};
   --tree-depth: 0; // уровень строки ставит DataTable
 
@@ -291,6 +310,26 @@
       &::before {
         display: none;
       }
+    }
+  }
+
+  // Ручка и название — в одной строке карточки
+  .ordered {
+    tr {
+      column-gap: var(--space-2);
+    }
+
+    .rowHeader {
+      flex: 1 1 calc(100% - var(--size-control) - var(--space-2));
+    }
+
+    // Неподвижная строка и поиск: пустое место слева на телефоне ни к чему
+    .handle:empty {
+      display: none;
+    }
+
+    .handle:empty + .rowHeader {
+      flex-basis: 100%;
     }
   }
 

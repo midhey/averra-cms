@@ -56,13 +56,25 @@ export function customH1Types(definitions: Iterable<{ key: string; template: str
 /**
  * Какой блок получает главный заголовок страницы (h1): первый из «Первого экрана» и своих блоков
  * с h1 в шаблоне (`ownH1` — их типы, customH1Types). Остальные «Первые экраны» и встроенные блоки —
- * h2: h1 у встроенных не больше одного. Это правило рисует Page (@averra/blocks). Свой блок с h1
- * движок не переписывает — h1 он выводит как написан, и совет «несколько h1» говорит об этом
+ * h2: h1 у встроенных не больше одного. Нет ни одного — h1 даёт «Список записей» с заголовком, если
+ * с него начинается страница: так устроена страница раздела («Портфолио»). Это правило рисует Page
+ * (@averra/blocks). Свой блок с h1 движок не переписывает — h1 он выводит как написан, и совет
+ * «несколько h1» говорит об этом
  */
 export const mainHeadingBlock = <B extends SeoBlock>(
   blocks: readonly B[],
   ownH1?: ReadonlySet<string>,
-) => visibleBlocks(blocks).find((block) => block.type === 'hero' || ownH1?.has(block.type) === true)
+) => {
+  const visible = visibleBlocks(blocks)
+  const [first] = visible
+  return (
+    visible.find(
+      // record-hero — «Первый экран» страницы записи: h1 — её название
+      (block) =>
+        block.type === 'hero' || block.type === 'record-hero' || ownH1?.has(block.type) === true,
+    ) ?? (first?.type === 'record-list' && textProp(first.props, 'title') ? first : undefined)
+  )
+}
 
 /**
  * Что сайт сообщает странице для SEO: GET /api/sites/:siteId отдаёт это всем, кто правит страницы
@@ -360,7 +372,7 @@ function headingCheck(blocks: readonly SeoBlock[], ownH1?: ReadonlySet<string>):
       level: 'problem',
       title: 'На странице нет главного заголовка (h1)',
       advice:
-        'Его даёт блок «Первый экран» или свой блок, в шаблоне которого есть <h1>. Поставьте его в начало: по h1 поисковик и экранный диктор понимают, о чём страница.',
+        'Его даёт блок «Первый экран», «Список записей» с заголовком в начале страницы или свой блок, в шаблоне которого есть <h1>. По h1 поисковик и экранный диктор понимают, о чём страница.',
     }
   }
   // Свои блоки с h1 после главного: встроенные получают h2, а свой выводит h1 как написан

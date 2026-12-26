@@ -69,6 +69,19 @@ export type TargetGroup = {
   options: { value: string; label: string }[]
 }
 
+const ofRecordType = (type: string) => (page: HeaderTargetPage) => page.record?.type === type
+
+/**
+ * Страницы в подсказке — по названиям, а записи — одним словом на весь тип: шапку, подвал и начало
+ * страницы им даёт общий шаблон, и перечень из сотни работ ничего бы не добавил
+ */
+export const pageNames = (pages: readonly HeaderTargetPage[]) =>
+  [
+    ...new Set(
+      pages.map(({ record, title }) => (record ? `все записи «${record.title}»` : `«${title}»`)),
+    ),
+  ].join(', ')
+
 /** Подпись группы: у вложенной страницы — вместе с разделами, «О студии › Вакансии» */
 const groupTitle = (page: HeaderTargetPage, pages: readonly HeaderTargetPage[]) =>
   parentPageSlug(page.slug) === null ? pageLinkTitle(page) : pageTreeTitle(page, pages)
@@ -79,27 +92,46 @@ const groupTitle = (page: HeaderTargetPage, pages: readonly HeaderTargetPage[]) 
  * прежней опубликованной версии (демо-главная до импорта) только путали бы выбор. Неопубликованная
  * страница — с пометкой: на сайт её пункт попадёт только после публикации. Цель, которой нет в
  * черновике (удалили страницу или блок), остаётся в списке отдельной группой — иначе выбор молча
- * показал бы другую. В конце — внешняя ссылка и для пунктов меню ещё цели обучения.
+ * показал бы другую. Записи со своей страницей — одной группой на тип, сразу за страницей раздела:
+ * блоков у них для выбора нет. В конце — внешняя ссылка и для пунктов меню ещё цели обучения.
  */
 export function targetGroups(
   pages: readonly HeaderTargetPage[],
   current?: HeaderLink,
   learnAvailable?: boolean,
 ) {
-  const groups: TargetGroup[] = pageTreeRows(pages).map(({ page }) => ({
-    label: page.published
-      ? groupTitle(page, pages)
-      : `${groupTitle(page, pages)} — не опубликована`,
-    options: [
-      { value: page.slug, label: `${pageTreeTitle(page, pages)} — вся страница` },
-      ...page.blocks
-        .filter((block) => block.draft)
-        .map((block) => ({
-          value: `${page.slug}#${block.id}`,
-          label: `${block.label ?? 'Блок'} · #${block.id}`,
-        })),
-    ],
-  }))
+  const rows = pageTreeRows(pages).map(({ page }) => page)
+  const groups: TargetGroup[] = rows.flatMap((page): TargetGroup[] => {
+    if (page.record) {
+      const same = rows.filter(ofRecordType(page.record.type))
+      if (same[0] !== page) return []
+      return [
+        {
+          label: `${page.record.title}: записи`,
+          options: same.map(({ slug, title, published }) => ({
+            value: slug,
+            label: published ? title : `${title} — не опубликована`,
+          })),
+        },
+      ]
+    }
+    return [
+      {
+        label: page.published
+          ? groupTitle(page, pages)
+          : `${groupTitle(page, pages)} — не опубликована`,
+        options: [
+          { value: page.slug, label: `${pageTreeTitle(page, pages)} — вся страница` },
+          ...page.blocks
+            .filter((block) => block.draft)
+            .map((block) => ({
+              value: `${page.slug}#${block.id}`,
+              label: `${block.label ?? 'Блок'} · #${block.id}`,
+            })),
+        ],
+      },
+    ]
+  })
   if (current && current.url === undefined && current.learn === undefined) {
     const value = targetValue(current)
     const known = groups.some((group) => group.options.some((option) => option.value === value))
@@ -173,15 +205,14 @@ export function overlayHint(pages: readonly HeaderTargetPage[]) {
   if (fits.length === 0) {
     return 'Ложится на фото «Первого экрана» в варианте «На фото». Ни одна опубликованная страница с него не начинается — пока шапка везде обычная'
   }
-  const names = fits.map((page) => `«${page.title}»`).join(', ')
-  return `Ложится на фото «Первого экрана» в варианте «На фото»: ${names}. На остальных страницах шапка обычная`
+  return `Ложится на фото «Первого экрана» в варианте «На фото»: ${pageNames(fits)}. На остальных страницах шапка обычная`
 }
 
 /** Страницы, где шапка скрыта (поле страницы «Скрыть шапку сайта») */
 export function hiddenOnText(pages: readonly HeaderTargetPage[]) {
   const hidden = pages.filter((page) => page.published && page.hideHeader)
   if (hidden.length === 0) return undefined
-  return `Шапка скрыта на страницах: ${hidden.map((page) => `«${page.title}»`).join(', ')}`
+  return `Шапка скрыта на страницах: ${pageNames(hidden)}`
 }
 
 /** Подпись пункта для диктора и объявлений перетаскивания */

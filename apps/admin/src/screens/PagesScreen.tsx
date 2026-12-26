@@ -9,7 +9,7 @@ import {
   pageSlugParam,
   planPageRemoval,
 } from '@averra/schema'
-import { useMutation, useQueryClient, useSuspenseQuery } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient, useSuspenseQuery } from '@tanstack/react-query'
 import { Link, useLocation, useNavigate } from '@tanstack/react-router'
 import { type FormEvent, type RefObject, useEffect, useId, useRef, useState } from 'react'
 import { api } from '../api'
@@ -23,7 +23,7 @@ import { refreshAfterMove } from '../pages/page-moves'
 import { canHoldPages, movedSlug, sectionOptions, usePageTree } from '../pages/page-tree'
 import { pagePath, pagesCount } from '../pages-format'
 import { canManagePages, canMovePages } from '../permissions'
-import { pagesQuery, queryKeys, siteQuery } from '../queries'
+import { pagesQuery, queryKeys, recordTypesQuery, siteQuery } from '../queries'
 import { Button, buttonClassName, IconButton } from '../ui/Button'
 import { cardClassName } from '../ui/Card'
 import { cx } from '../ui/cx'
@@ -52,6 +52,8 @@ export function PagesScreen() {
 function SitePages({ siteId }: { siteId: string }) {
   const { data: site } = useSuspenseQuery(siteQuery(siteId))
   const { data: pages } = useSuspenseQuery(pagesQuery(siteId))
+  // Второстепенное: без типов у разделов нет «5 записей», а список страниц на месте
+  const { data: recordTypes } = useQuery(recordTypesQuery(siteId))
   const queryClient = useQueryClient()
   const headingRef = useRef<HTMLHeadingElement>(null)
   const newPageRef = useRef<HTMLFormElement>(null)
@@ -194,6 +196,7 @@ function SitePages({ siteId }: { siteId: string }) {
           pages={pages}
           search={search}
           tree={tree}
+          recordTypes={recordTypes}
           // Клиенту действия недоступны: пустая колонка только сбивала бы с толку
           actions={managePages ? rowActions : undefined}
           empty={
@@ -264,6 +267,7 @@ function SitePages({ siteId }: { siteId: string }) {
         <PageRemoveDialog
           page={dialog.page}
           pages={pages}
+          recordType={recordTypes?.find(({ section }) => section?.slug === dialog.page.slug)}
           onClose={() => setDialog(undefined)}
           onRemove={() => {
             setDialog(undefined)

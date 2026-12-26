@@ -23,3 +23,15 @@
     cursor: grabbing;
   }
 }
+
+.medium {
+  width: var(--size-control-small);
+  height: var(--size-control-small);
+  color: var(--color-text);
+  border-radius: var(--radius-control);
+
+  @include ui.breakpoint-down(small) {
+    width: var(--size-control);
+    height: var(--size-control);
+  }
+}
