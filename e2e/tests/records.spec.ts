@@ -94,6 +94,10 @@ test('@smoke собранный сайт: страницы записей и ф�
     const page = await context.newPage()
     await page.goto(`${server.url}/portfolio/`)
     await expect(page.getByRole('heading', { level: 1 })).toHaveText('Портфолио')
+    // Раздел записей — верхний уровень, но крошки у него есть, как у записей внутри
+    await expect(
+      page.getByRole('navigation', { name: 'Хлебные крошки' }).getByRole('listitem'),
+    ).toHaveText(['Главная', 'Портфолио'])
     const filter = page.getByRole('group', { name: 'Услуга' })
     const cards = page.getByRole('list').last().getByRole('listitem')
     const option = (name: string) => filter.getByRole('radio', { name })

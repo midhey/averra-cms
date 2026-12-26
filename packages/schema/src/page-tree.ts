@@ -1,5 +1,4 @@
 import { z } from 'zod'
-import { visibleBlocks } from './define-block'
 import { legalPages } from './legal'
 import {
   ExistingPageSlug,
@@ -92,7 +91,7 @@ export function pageTrail(
 
 type CrumbContent = {
   window?: unknown
-  blocks?: readonly { type?: unknown; hidden?: boolean | undefined }[] | undefined
+  blocks?: readonly { type?: unknown; hidden?: unknown }[] | undefined
 }
 
 /**
@@ -103,7 +102,8 @@ type CrumbContent = {
 export const showsPageCrumbs = ({ slug, content }: { slug: string; content: CrumbContent }) =>
   content.window === undefined &&
   !isStandalonePageSlug(slug) &&
-  (parentPageSlug(slug) !== null || visibleBlocks(content.blocks ?? [])[0]?.type === 'record-list')
+  (parentPageSlug(slug) !== null ||
+    content.blocks?.find((block) => block.hidden !== true)?.type === 'record-list')
 
 /** Видимые крошки страницы; пусто — крошек нет */
 export const pageCrumbs = (
