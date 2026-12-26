@@ -9,6 +9,7 @@ import {
   NOT_FOUND_PAGE_SLUG,
   NOT_FOUND_PAGE_TITLE,
   type PageContent,
+  pageSlugParam,
   visibleBlocks,
 } from '@averra/schema'
 import { hc } from 'hono/client'
@@ -183,7 +184,7 @@ export { ICON_FILES }
  */
 export async function ogCardFile(siteId: string, slug: string) {
   const res = await request(() =>
-    api.sites[':siteId'].og[':slug'].$get({ param: { siteId, slug } }),
+    api.sites[':siteId'].og[':slug'].$get({ param: { siteId, slug: pageSlugParam(slug) } }),
   )
   if (res.status !== 200) throw new Error(`API ответил ${res.status} на карточку страницы ${slug}`)
   return new Response(await res.arrayBuffer(), { headers: { 'content-type': 'image/png' } })

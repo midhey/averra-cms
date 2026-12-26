@@ -40,6 +40,7 @@ import SiteBehaviors from '../components/SiteBehaviors.astro'
 import SiteHeaderScript from '../components/SiteHeaderScript.astro'
 import VideoPlayer from '../components/VideoPlayer.astro'
 import { siteFontCss, siteFontFiles } from '../lib/fonts'
+import { movedPagePath } from '../lib/page-moves'
 import { pageScriptFiles, siteCspOf } from '../lib/scripts'
 import {
   breadcrumbJsonLd,
@@ -74,7 +75,7 @@ export async function getStaticPaths() {
 
 // Содержимое грузим здесь, а не в getStaticPaths: в dev-режиме этот код выполняется
 // на каждый запрос, и опубликованные правки видны после обновления страницы
-const { site, pages, media, customBlocks, hasLeadForms, learn } = await loadSnapshot()
+const { site, pages, pageMoves, media, customBlocks, hasLeadForms, learn } = await loadSnapshot()
 // /404 в dev — отдельный маршрут (astro.config.mjs): иначе Astro показал бы там свою заглушку
 const devNotFound = Astro.routePattern === '/404'
 if (devNotFound) Astro.response.status = 404
@@ -94,8 +95,11 @@ const found =
 let page = found
 if (!page) {
   // При сборке сюда не попасть: собираются только опубликованные страницы и 404. В dev адрес
-  // может быть любым — как на сервере, сначала редирект из таблицы «SEO», потом страница 404
-  const to = findRedirect(site.settings.redirects, Astro.url.pathname)
+  // может быть любым — как на сервере, сначала редирект из таблицы «SEO», потом с прежнего адреса
+  // перенесённой страницы, потом страница 404
+  const to =
+    findRedirect(site.settings.redirects, Astro.url.pathname) ??
+    movedPagePath(pageMoves ?? [], Astro.url.pathname)
   if (to) return Astro.redirect(redirectLocation(to, Astro.url.search), 301)
   Astro.response.status = 404
   page = notFoundPage(pages)
