@@ -2,10 +2,8 @@ import {
   type ComponentType,
   createContext,
   type ReactNode,
-  type RefObject,
   useContext,
   useId,
-  useMemo,
   useRef,
   useState,
 } from 'react'
@@ -14,7 +12,6 @@ import { IconButton } from '../ui/Button'
 import { cx } from '../ui/cx'
 import { Select, TextInput } from '../ui/Field'
 import { focusAfterRemoval, neighbourTargets } from '../ui/focus-after-removal'
-import { ItemActions } from '../ui/ItemActions'
 import { LongTextField } from '../ui/LongTextField'
 import { Note } from '../ui/Note'
 import { LayoutThumbnail, SegmentedControl } from '../ui/SegmentedControl'
@@ -22,6 +19,7 @@ import { DragHandle, SortableList, useSortableItem } from '../ui/SortableList'
 import { Switch } from '../ui/Switch'
 import { moveItem } from '../ui/sortable'
 import { PHONE_SCREEN, useMediaQuery } from '../ui/use-media-query'
+import { CardList } from './CardList'
 import { useItemKeys } from './item-keys'
 import {
   COUNTER_MAX_LENGTH,
@@ -557,136 +555,44 @@ function LineItem({
 function CardListField({ schema, value, path, label, errors, onChange, widgets }: FieldProps) {
   const items: unknown[] = Array.isArray(value) ? value : []
   const itemSchema = schema.items ?? {}
-  const error = errors[pathKey(path)]
-  const canAdd = schema.maxItems === undefined || items.length < schema.maxItems
-  const canRemove = items.length > (schema.minItems ?? 0)
-  const itemKeys = useItemKeys(items.length)
-  const { keys } = itemKeys
-  const entries = useMemo(
-    () => keys.map((key, index) => ({ id: key, label: itemLabel(items[index], index) })),
-    [keys, items],
-  )
-
-  const move = (from: number, to: number) => {
-    itemKeys.move(from, to)
-    onChange(path, moveItem(items, from, to))
-  }
-  const errorId = useId()
-  const addButton = useRef<HTMLButtonElement>(null)
-  const remove = (index: number) => {
-    itemKeys.remove(index)
-    onChange(path, items.toSpliced(index, 1))
-  }
-
+  const full = schema.maxItems !== undefined && items.length >= schema.maxItems
   return (
-    <fieldset className={styles.group} aria-describedby={error ? errorId : undefined}>
-      <legend className={styles.legend}>{label}</legend>
-      <SortableList entries={entries} noun="пункт" onMove={move}>
-        <ol className={styles.items}>
-          {items.map((item, index) => (
-            <ListItem
-              key={keys[index]}
-              id={keys[index] ?? String(index)}
-              name={entries[index]?.label ?? `№ ${index + 1}`}
-              index={index}
-              count={items.length}
-              canRemove={canRemove}
-              addButton={addButton}
-              onMove={move}
-              onRemove={remove}
-            >
-              {itemSchema.type === 'object' ? (
-                <Fields
-                  schema={itemSchema}
-                  value={item}
-                  path={[...path, index]}
-                  errors={errors}
-                  onChange={onChange}
-                  widgets={widgets}
-                />
-              ) : (
-                // Пункт-строка — одно поле: подпись из схемы пункта, пустым его не оставить
-                <SchemaField
-                  schema={itemSchema}
-                  value={item}
-                  path={[...path, index]}
-                  label={itemSchema.title ?? 'Текст'}
-                  required
-                  errors={errors}
-                  onChange={onChange}
-                  widgets={widgets}
-                />
-              )}
-            </ListItem>
-          ))}
-        </ol>
-      </SortableList>
-      {error && (
-        <p id={errorId} className={styles.error}>
-          {error}
-        </p>
-      )}
-      <AddItemButton
-        ref={addButton}
-        size="small"
-        className={styles.add}
-        limit={canAdd ? undefined : `Пунктов уже ${items.length} — больше не поместится.`}
-        onAdd={() => onChange(path, [...items, emptyValue(itemSchema)])}
-      >
-        Добавить пункт
-      </AddItemButton>
-    </fieldset>
-  )
-}
-
-type ListItemProps = {
-  id: string
-  /** Имя пункта для подписей ручки и кнопок: заголовок или номер */
-  name: string
-  index: number
-  count: number
-  canRemove: boolean
-  /** «Добавить пункт»: фокус после удаления, когда соседей не осталось */
-  addButton: RefObject<HTMLButtonElement | null>
-  onMove: (from: number, to: number) => void
-  onRemove: (index: number) => void
-  children: ReactNode
-}
-
-/** Пункт списка — карточка: шапка с ручкой, номером и именем, стрелками и удалением, ниже поля */
-function ListItem(props: ListItemProps) {
-  const { id, name, index, count, canRemove, addButton, onMove, onRemove, children } = props
-  const sortable = useSortableItem(id)
-  return (
-    <li
-      ref={sortable.ref}
-      style={sortable.style}
-      className={styles.item}
-      data-dragging={sortable.dragging}
+    <CardList
+      label={label}
+      items={items}
+      nameOf={itemLabel}
+      error={errors[pathKey(path)]}
+      fixed={items.length <= (schema.minItems ?? 0)}
+      newItem={() => emptyValue(itemSchema)}
+      addLabel="Добавить пункт"
+      limit={full ? `Пунктов уже ${items.length} — больше не поместится.` : undefined}
+      onChange={(next) => onChange(path, next)}
     >
-      <div className={styles.itemBar}>
-        <DragHandle handle={sortable.handle} label={`Перетащить пункт «${name}»`} />
-        <span className={styles.itemName}>
-          <span className={styles.itemNumber}>№ {index + 1}</span>
-          {name !== `№ ${index + 1}` && <span className={styles.itemTitle}>{name}</span>}
-        </span>
-        <ItemActions
-          noun="пункт"
-          name={name}
-          index={index}
-          count={count}
-          onMove={onMove}
-          scope="schema-item"
-          focus={{ fallback: () => addButton.current }}
-          removeUnavailable={canRemove ? undefined : 'меньше пунктов быть не может'}
-          onRemove={() => {
-            onRemove(index)
-            return true
-          }}
-        />
-      </div>
-      <div className={styles.itemFields}>{children}</div>
-    </li>
+      {(item, index) =>
+        itemSchema.type === 'object' ? (
+          <Fields
+            schema={itemSchema}
+            value={item}
+            path={[...path, index]}
+            errors={errors}
+            onChange={onChange}
+            widgets={widgets}
+          />
+        ) : (
+          // Пункт-строка — одно поле: подпись из схемы пункта, пустым его не оставить
+          <SchemaField
+            schema={itemSchema}
+            value={item}
+            path={[...path, index]}
+            label={itemSchema.title ?? 'Текст'}
+            required
+            errors={errors}
+            onChange={onChange}
+            widgets={widgets}
+          />
+        )
+      }
+    </CardList>
   )
 }
 
