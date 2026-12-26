@@ -1,0 +1,9 @@
+@use "@averra/ui" as ui;
+
+// Шаг между полями — как у общей формы блока (SchemaForm)
+.form {
+  display: flex;
+  flex-direction: column;
+  gap: ui.rem(20);
+  min-width: 0;
+}

@@ -376,6 +376,7 @@ const themeRoute = createRoute({
         queryClient.ensureQueryData(pageQuery(siteId, MAIN_PAGE_SLUG)),
         queryClient.ensureQueryData(mediaQuery(siteId)),
         queryClient.ensureQueryData(customBlocksQuery(siteId)),
+        queryClient.ensureQueryData(recordTypesQuery(siteId)),
       ]),
     ])
   },
@@ -963,6 +964,8 @@ const editorRoute = createRoute({
   // и устаревший черновик (например, после правки через MCP) при сохранении затёр бы новый
   loader: async ({ context: { queryClient }, params: { slug } }) => {
     const siteId = await siteIdOf(queryClient)
+    // Типы записей нужны блокам записей; их сбой обычной странице не помеха: prefetch его не бросает
+    void queryClient.prefetchQuery(recordTypesQuery(siteId))
     // Свои блоки — свежие, как страница: определение могли опубликовать заново
     const [site, page, custom] = await Promise.all([
       queryClient.ensureQueryData(siteQuery(siteId)),

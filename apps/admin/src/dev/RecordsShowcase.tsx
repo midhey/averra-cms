@@ -1,9 +1,19 @@
+import {
+  type BlockType,
+  PORTFOLIO_TYPE_KEY,
+  type RecordPresetId,
+  recordPresetFields,
+  SERVICES_TYPE_KEY,
+} from '@averra/schema'
 import { useState } from 'react'
+import { BlockSketch } from '../editor/BlockSketch'
+import { catalogEntry } from '../editor/catalog'
 import { DraftActionBar } from '../editor/DraftActionBar'
 import type { DraftControls } from '../editor/use-draft-save'
 import type { JsonSchema } from '../forms/json-schema'
 import { SchemaForm } from '../forms/SchemaForm'
 import { MediaCard } from '../media/MediaCard'
+import { type BlockRecordType, RecordBlockFields } from '../records/RecordBlockFields'
 import { Button, IconButton } from '../ui/Button'
 import { Card } from '../ui/Card'
 import { ChoiceOption } from '../ui/ChoiceOption'
@@ -15,6 +25,44 @@ import { moveItem } from '../ui/sortable'
 import styles from './UiShowcase.module.scss'
 
 const services = ['Приёмка', 'Ремонт квартир под ключ', 'Дизайн-проект с авторским надзором']
+
+const bothTypes = new Set([SERVICES_TYPE_KEY, PORTFOLIO_TYPE_KEY])
+const recordType = (preset: RecordPresetId, key: string, title: string, accusative: string) => ({
+  key,
+  title,
+  accusative,
+  section: { slug: key, title, published: true },
+  fields: recordPresetFields(preset, bothTypes),
+})
+const recordTypes: BlockRecordType[] = [
+  recordType('services', SERVICES_TYPE_KEY, 'Услуги', 'услугу'),
+  recordType('portfolio', PORTFOLIO_TYPE_KEY, 'Портфолио', 'работу'),
+]
+
+/** Блоки записей в инспекторе: на обычной странице, в шаблоне и с полем, которого у типа уже нет */
+const recordBlocks: { type: BlockType; template: boolean; props: Record<string, unknown> }[] = [
+  {
+    type: 'record-list',
+    template: false,
+    props: {
+      title: 'Чем мы можем помочь',
+      recordType: SERVICES_TYPE_KEY,
+      limit: 3,
+      button: 'Все услуги',
+    },
+  },
+  {
+    type: 'record-list',
+    template: true,
+    props: { title: 'Примеры таких работ', source: 'relation', relation: 'works' },
+  },
+  {
+    type: 'record-fields',
+    template: true,
+    props: { items: [{ field: 'included', title: 'Что вы получите' }, { field: 'srok' }] },
+  },
+  { type: 'record-hero', template: true, props: {} },
+]
 
 const idle: DraftControls = {
   phase: 'dirty',
@@ -56,7 +104,8 @@ const schema: JsonSchema = {
 
 /**
  * Из чего собраны экраны записей: таблица, строки которой переставляют (`order`), выбор с пояснением,
- * фишки связи, форма записи (`look="record"`), крупное превью и три раскладки кнопок черновика
+ * фишки связи, форма записи (`look="record"`), крупное превью и три раскладки кнопок черновика. Ниже —
+ * поля блоков записей из редактора и их наброски в каталоге
  */
 export function RecordsShowcase() {
   const [rows, setRows] = useState<readonly string[]>(services)
@@ -67,6 +116,7 @@ export function RecordsShowcase() {
     short: 'Берём на себя всё: от демонтажа до расстановки мебели.',
     included: [{ text: 'Замер и смета за два дня' }, { text: 'Закупка материалов' }],
   })
+  const [blocks, setBlocks] = useState(recordBlocks)
   return (
     <>
       <DataTable
@@ -162,6 +212,32 @@ export function RecordsShowcase() {
       <Card>
         <SchemaForm look="record" schema={schema} value={value} errors={{}} onChange={setValue} />
       </Card>
+      <div className={styles.grid}>
+        {blocks.map(({ type, template, props }, index) => (
+          // Блоки здесь не переставляют и не удаляют: место в списке и есть ключ
+          <Card key={index}>
+            <BlockSketch sketch={type} />
+            <RecordBlockFields
+              type={type}
+              props={props}
+              errors={{}}
+              onChange={(next) =>
+                setBlocks(
+                  blocks.map((block, at) => (at === index ? { ...block, props: next } : block)),
+                )
+              }
+              source={{
+                siteId: '',
+                types: recordTypes,
+                failed: false,
+                templateKey: template ? SERVICES_TYPE_KEY : undefined,
+              }}
+              schema={catalogEntry(type).schema}
+              widgets={{}}
+            />
+          </Card>
+        ))}
+      </div>
     </>
   )
 }

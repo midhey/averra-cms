@@ -29,6 +29,7 @@ import { snippetAddress } from '../seo/seo-format'
 import { TextInput } from '../ui/Field'
 import { InlineAlert } from '../ui/InlineAlert'
 import { LongTextField } from '../ui/LongTextField'
+import { Note } from '../ui/Note'
 import { SegmentedControl } from '../ui/SegmentedControl'
 import { Switch } from '../ui/Switch'
 import { useDebouncedValue } from '../ui/use-debounced-value'
@@ -42,6 +43,8 @@ type SeoPanelProps = {
   /** SEO сайта: шаблон заголовка, описание и картинка по умолчанию, адрес */
   siteSeo: SiteSeo
   slug: string
+  /** Шаблон страницы записи: остаются только шапка и подвал, остальное — у самих записей */
+  template?: boolean | undefined
   /** Под адресом: кнопка «Раздел и адрес». Нет — адрес страницы не меняется или нет права */
   addressAction?: ReactNode
   /** Заголовок страницы из полосы редактора — как он есть сейчас */
@@ -113,6 +116,7 @@ export function SeoPanel({
   siteName,
   siteSeo,
   slug,
+  template = false,
   addressAction,
   pageTitle,
   seo,
@@ -170,6 +174,54 @@ export function SeoPanel({
         : notFound
           ? 'у страницы 404 карточки из заголовка нет'
           : 'без адреса сайта картинки нет'
+
+  const headerSection = (
+    <section className={panel.group} aria-labelledby={`${ids}-header`}>
+      <h3 id={`${ids}-header`} className={panel.heading}>
+        Шапка сайта
+      </h3>
+      <SegmentedControl
+        legend={template ? 'Шапка на страницах записей' : 'Шапка на этой странице'}
+        appearance="list"
+        options={slug === MAIN_PAGE_SLUG && headerMode !== 'short' ? withoutShort : headerModes}
+        value={headerMode}
+        onChange={onHeaderModeChange}
+      />
+      <p className={panel.note}>
+        Сама шапка — в разделе «Шапка и подвал».
+        {slug === MAIN_PAGE_SLUG && ' На главной короткой шапки нет: она для служебных страниц.'}
+      </p>
+    </section>
+  )
+  const footerSection = (
+    <section className={panel.group} aria-labelledby={`${ids}-footer`}>
+      <h3 id={`${ids}-footer`} className={panel.heading}>
+        Подвал сайта
+      </h3>
+      <Switch
+        checked={hideFooter}
+        onChange={(event) => onHideFooterChange(event.target.checked)}
+        label={template ? 'Скрыть подвал на страницах записей' : 'Скрыть подвал на этой странице'}
+        hint="Внизу останутся только ссылки на политику и настройки cookie. Сам подвал — в разделе «Шапка и подвал»"
+      />
+    </section>
+  )
+
+  if (template) {
+    return (
+      <aside id={id} className={styles.panel} aria-label="Шапка и подвал на страницах записей">
+        <div className={styles.header}>
+          <span className={styles.kicker}>Шаблон записи</span>
+          <h2 className={styles.heading}>Шапка и подвал</h2>
+        </div>
+        <Note>
+          Адрес, заголовок и описание для поиска у каждой записи свои — их задают в самой записи.
+        </Note>
+        {headerSection}
+        {footerSection}
+      </aside>
+    )
+  }
 
   return (
     <aside id={id} className={styles.panel} aria-label="SEO страницы">
@@ -328,22 +380,7 @@ export function SeoPanel({
         </section>
       )}
 
-      <section className={panel.group} aria-labelledby={`${ids}-header`}>
-        <h3 id={`${ids}-header`} className={panel.heading}>
-          Шапка сайта
-        </h3>
-        <SegmentedControl
-          legend="Шапка на этой странице"
-          appearance="list"
-          options={slug === MAIN_PAGE_SLUG && headerMode !== 'short' ? withoutShort : headerModes}
-          value={headerMode}
-          onChange={onHeaderModeChange}
-        />
-        <p className={panel.note}>
-          Сама шапка — в разделе «Шапка и подвал».
-          {slug === MAIN_PAGE_SLUG && ' На главной короткой шапки нет: она для служебных страниц.'}
-        </p>
-      </section>
+      {headerSection}
 
       {!notFound && slug !== MAIN_PAGE_SLUG && (
         <section className={panel.group} aria-labelledby={`${ids}-window`}>
@@ -395,17 +432,7 @@ export function SeoPanel({
         </section>
       )}
 
-      <section className={panel.group} aria-labelledby={`${ids}-footer`}>
-        <h3 id={`${ids}-footer`} className={panel.heading}>
-          Подвал сайта
-        </h3>
-        <Switch
-          checked={hideFooter}
-          onChange={(event) => onHideFooterChange(event.target.checked)}
-          label="Скрыть подвал на этой странице"
-          hint="Внизу останутся только ссылки на политику и настройки cookie. Сам подвал — в разделе «Шапка и подвал»"
-        />
-      </section>
+      {footerSection}
     </aside>
   )
 }

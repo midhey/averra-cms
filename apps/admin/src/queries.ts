@@ -55,6 +55,8 @@ export const queryKeys = {
   recordType: (siteId: string, key: string) => ['sites', siteId, 'record-types', key] as const,
   records: (siteId: string) => ['sites', siteId, 'records'] as const,
   recordList: (siteId: string, key: string) => ['sites', siteId, 'records', 'list', key] as const,
+  recordPreview: (siteId: string, keys: readonly string[]) =>
+    ['sites', siteId, 'records', 'preview', keys.join(',')] as const,
   record: (siteId: string, id: string) => ['sites', siteId, 'records', 'item', id] as const,
   previewLinks: (siteId: string) => ['sites', siteId, 'preview-links'] as const,
 }
@@ -295,6 +297,20 @@ export const recordQuery = (siteId: string, id: string) =>
     queryFn: async () => {
       const res = await api.sites[':siteId'].records[':id'].$get({
         param: { siteId, id },
+      })
+      if (res.status !== 200) throw await apiRequestError(res)
+      return res.json()
+    },
+  })
+
+/** Записи-черновики этих типов и связанных с ними — для предпросмотра страниц и шаблонов */
+export const recordPreviewQuery = (siteId: string, keys: readonly string[]) =>
+  queryOptions({
+    queryKey: queryKeys.recordPreview(siteId, keys),
+    queryFn: async () => {
+      const res = await api.sites[':siteId']['record-types'].preview.$get({
+        param: { siteId },
+        query: { types: keys.join(',') },
       })
       if (res.status !== 200) throw await apiRequestError(res)
       return res.json()

@@ -2,9 +2,12 @@ import type { BlockType } from '@averra/schema'
 import { cx } from '../ui/cx'
 import styles from './BlockSketch.module.scss'
 
-/** Деталь наброска: полоса (строка текста) или плашка (картинка, карточка, кнопка) */
+/**
+ * Деталь наброска: полоса (строка текста), плашка (картинка, карточка, кнопка), card — карточка с фото
+ * и подписью, lines — заголовок и текст под ним
+ */
 type Part = {
-  kind: 'bar' | 'box'
+  kind: 'bar' | 'box' | 'card' | 'lines'
   /** Ширина: доля наброска («45%») или размер в rem */
   width: string
   /** Высота в пикселях макета — переводится в rem */
@@ -26,6 +29,18 @@ const box = (width: string, height: number, tone: Part['tone'] = 'light'): Part 
   width,
   height,
   tone,
+})
+const card = (width: string, height: number): Part => ({
+  kind: 'card',
+  width,
+  height,
+  tone: 'light',
+})
+const lines = (width: string, height: number): Part => ({
+  kind: 'lines',
+  width,
+  height,
+  tone: 'light',
 })
 const repeat = (count: number, part: Part) => Array.from({ length: count }, () => part)
 
@@ -49,9 +64,9 @@ const sketches = {
     ],
   },
   pricing: { direction: 'row', parts: [box('26%', 64), box('28%', 72, 'dark'), box('26%', 64)] },
-  'record-list': { direction: 'row', parts: repeat(3, box('28%', 52)) },
-  'record-hero': { direction: 'row', parts: [bar('45%', 30, 'dark'), box('35%', 60)] },
-  'record-fields': { direction: 'row', parts: repeat(2, bar('42%', 40)) },
+  'record-list': { direction: 'row', parts: repeat(3, card('28%', 58)) },
+  'record-hero': { direction: 'row', parts: [lines('42%', 44), box('40%', 60)] },
+  'record-fields': { direction: 'row', parts: repeat(2, lines('42%', 50)) },
   'course-programme': {
     direction: 'column',
     parts: [bar('66%', 12, 'dark'), ...repeat(3, bar('90%', 8)), bar('40%', 16, 'accent')],
@@ -107,7 +122,11 @@ export function BlockSketch({
         <span
           // Набросок статичен, детали не переставляются: ключ по месту
           key={index}
-          className={cx(styles[part.kind], styles[part.tone])}
+          className={cx(
+            styles[part.kind],
+            // Карточка и текст рисуют свои части сами, общего фона у них нет
+            (part.kind === 'bar' || part.kind === 'box') && styles[part.tone],
+          )}
           // Размеры — данные наброска, а не оформление: у каждой детали свои
           style={{ width: part.width, height: `${part.height / 16}rem` }}
         />
