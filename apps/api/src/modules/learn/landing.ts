@@ -5,7 +5,10 @@ import {
   learnReferencePath,
   visibleBlocks,
 } from '@averra/schema'
+import { and, eq, isNotNull, or, sql } from 'drizzle-orm'
 import type { Db } from '../../db/client'
+import { learnCourses, learnSalesSettings } from '../../db/schema'
+import type { Tx } from '../../mail/outbox'
 import type { LearnForSite } from '../shared/learn-for-site'
 import { sitesRepo } from '../sites/repo'
 import { learnRepo } from './repo'
@@ -42,11 +45,62 @@ export async function learnLanding(
   return url ? { appUrl: url, courses: await learnRepo(db).publishedOutlines(siteId, slugs) } : null
 }
 
+/** Ссылка в JSON курса: меняется только она, остальные поля и версия черновика — как были */
+const movedCourse = <T extends { tutorFormPath?: string | undefined } | null>(
+  content: T,
+  href: (link: string) => string,
+): T | undefined => {
+  if (typeof content?.tutorFormPath !== 'string') return undefined
+  const tutorFormPath = href(content.tutorFormPath)
+  return tutorFormPath === content.tutorFormPath ? undefined : { ...content, tutorFormPath }
+}
+
+async function moveLearnLinks(tx: Tx, siteId: string, href: (link: string) => string) {
+  const [sales] = await tx
+    .select({ offerPath: learnSalesSettings.offerPath })
+    .from(learnSalesSettings)
+    .where(eq(learnSalesSettings.siteId, siteId))
+  const offerPath = sales?.offerPath && href(sales.offerPath)
+  if (offerPath && offerPath !== sales.offerPath) {
+    await tx
+      .update(learnSalesSettings)
+      .set({ offerPath })
+      .where(eq(learnSalesSettings.siteId, siteId))
+  }
+  const courses = await tx
+    .select({
+      id: learnCourses.id,
+      draft: learnCourses.draft,
+      published: learnCourses.published,
+    })
+    .from(learnCourses)
+    .where(
+      and(
+        eq(learnCourses.siteId, siteId),
+        or(
+          isNotNull(sql`${learnCourses.draft}->'tutorFormPath'`),
+          isNotNull(sql`${learnCourses.published}->'tutorFormPath'`),
+        ),
+      ),
+    )
+    .for('update')
+  for (const course of courses) {
+    const draft = movedCourse(course.draft, href)
+    const published = movedCourse(course.published, href)
+    if (!draft && !published) continue
+    await tx
+      .update(learnCourses)
+      .set({ ...(draft && { draft }), ...(published && { published }) })
+      .where(eq(learnCourses.id, course.id))
+  }
+}
+
 /** Learn для сайта: сборка (app.ts) передаёт это модулям сайта, шапки и предпросмотра */
 export const learnForSite = (db: Db, appUrl: string | undefined): LearnForSite => ({
   menu: (siteId) => learnMenuForSite(db, siteId, appUrl),
   landing: (siteId, slugs) => learnLanding(db, siteId, appUrl, slugs),
   studentCount: (siteId) => learnStudentsRepo(db).count(siteId),
+  moveLinks: moveLearnLinks,
 })
 
 /**

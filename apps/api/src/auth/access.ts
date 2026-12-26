@@ -58,6 +58,9 @@ const permissions = {
   'page.create': ['owner', 'editor', 'client'],
   'page.publish': ['owner', 'editor', 'client'],
   'page.delete': ['owner', 'editor', 'client'],
+  // Перенос страницы в другой раздел: адрес меняется на сайте сразу, без «Опубликовать», поэтому
+  // право то же, что у публикации
+  'page.move': ['owner', 'editor', 'client'],
   'media.upload': ['owner', 'editor', 'client'],
   'media.delete': ['owner', 'editor', 'client'],
   // Участники: владелец — всех, администратор сайта — только редакторов (кого именно, решает
@@ -235,6 +238,10 @@ export const tokenGrants: Partial<
     grant: 'publish',
     message: `Публиковать этому токену не разрешено: он сохраняет только черновики, а публикует человек в админке. ${GRANT_HINT}: право «Публикация страниц», в команде --publish on`,
   },
+  'page.move': {
+    grant: 'publish',
+    message: `Переносить страницы этому токену не разрешено: адрес на сайте меняется сразу. ${GRANT_HINT}: право «Публикация страниц», в команде --publish on`,
+  },
   // Удалённую страницу и картинку не вернуть: удаление — отдельное право
   'page.delete': {
     grant: 'delete',
@@ -269,6 +276,7 @@ export const forbiddenMessages: Record<Permission, string> = {
   'page.create': 'Создавать страницы этого сайта нельзя',
   'page.publish': 'Публиковать на этом сайте нельзя',
   'page.delete': 'Удалять страницы этого сайта нельзя',
+  'page.move': 'Переносить страницы этого сайта нельзя',
   'media.upload': 'Загружать картинки на этот сайт нельзя',
   'media.delete': 'Удалять картинки этого сайта нельзя',
   'members.invite': 'Участников приглашают владелец и администратор сайта',

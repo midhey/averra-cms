@@ -8,6 +8,7 @@ import {
   type PageBlock,
   type PageContent,
   type PageListQuery,
+  parentPageSlug,
   SITE_NAME_MAX,
   type StoredSiteSettings,
   settingsMediaIds,
@@ -27,6 +28,7 @@ import { publishedFooter } from '../shared/stored-footer'
 import { publishedHeader } from '../shared/stored-header'
 import { readStoredSettings } from '../shared/stored-settings'
 import { publishedTheme } from '../shared/stored-theme'
+import { lockPageTree } from './move'
 import { usedCustomBlockKeys } from './used-custom-blocks'
 
 /**
@@ -36,6 +38,17 @@ import { usedCustomBlockKeys } from './used-custom-blocks'
 export function defaultSiteName(siteUrl: string | undefined) {
   // Название — до 80 символов (SiteName), а домен бывает длиннее
   return siteUrl ? new URL(siteUrl).hostname.slice(0, SITE_NAME_MAX) : 'Мой сайт'
+}
+
+/** Есть ли раздел у нового вложенного адреса. Звать под lockPageTree: иначе раздел могут удалить */
+async function sectionExists(tx: Tx, siteId: string, slug: string) {
+  const parent = parentPageSlug(slug)
+  if (parent === null) return true
+  const [section] = await tx
+    .select({ id: pages.id })
+    .from(pages)
+    .where(and(eq(pages.siteId, siteId), eq(pages.slug, parent)))
+  return section !== undefined
 }
 
 /** Откатывает запись черновика, картинку которого удалили */
@@ -272,25 +285,37 @@ export function sitesRepo(db: Db) {
     },
 
     /**
-     * Новая страница — только черновик. Если адрес занят, возвращает undefined.
-     * Занятость проверяет уникальный индекс, а не отдельный запрос перед вставкой:
+     * Новая страница — только черновик. Если адрес занят, возвращает undefined; у вложенного адреса
+     * нет раздела — 'section'. Занятость проверяет уникальный индекс, а не отдельный запрос перед вставкой:
      * две одновременные попытки не дадут 500, вторая просто получит «занято»
      */
-    async createPage(siteId: string, slug: string, title: string, content: PageContent) {
-      const [page] = await db
-        .insert(pages)
-        .values({ siteId, slug, title, draft: content })
-        .onConflictDoNothing({ target: [pages.siteId, pages.slug] })
-        .returning()
-      return page
+    createPage(siteId: string, slug: string, title: string, content: PageContent) {
+      return db.transaction(async (tx) => {
+        await lockPageTree(tx, siteId)
+        if (!(await sectionExists(tx, siteId, slug))) return 'section' as const
+        const [page] = await tx
+          .insert(pages)
+          .values({ siteId, slug, title, draft: content })
+          .onConflictDoNothing({ target: [pages.siteId, pages.slug] })
+          .returning()
+        return page
+      })
     },
 
     /**
      * Создаёт страницу или заменяет её черновик. Опубликованная версия не меняется. 'media' —
-     * картинку черновика успели удалить из медиатеки, ничего не записано
+     * картинку черновика успели удалить из медиатеки, 'section' — у нового вложенного адреса нет
+     * раздела; в обоих случаях ничего не записано
      */
     saveDraft(siteId: string, slug: string, title: string, content: PageContent) {
       return writeWithMedia(siteId, content, async (tx) => {
+        await lockPageTree(tx, siteId)
+        if (!(await sectionExists(tx, siteId, slug))) {
+          // Раздела нет, но страница есть: такое оставляет откат на версию без разделов, которая
+          // удалила раздел. Править страницу это не мешает
+          const [known] = await tx.select({ id: pages.id }).from(pages).where(pageIs(siteId, slug))
+          if (!known) return 'section' as const
+        }
         const [page] = await tx
           .insert(pages)
           .values({ siteId, slug, title, draft: content })
@@ -333,18 +358,6 @@ export function sitesRepo(db: Db) {
      */
     publish(siteId: string, slug: string, actor: Actor, expected?: string) {
       return db.transaction((tx) => publishPage(tx, siteId, slug, actor, expected))
-    },
-
-    /**
-     * Удаляет страницу. undefined — такой страницы не было; wasPublished — была ли она на сайте
-     * (тогда сайт на сервере надо пересобрать без неё)
-     */
-    async deletePage(siteId: string, slug: string) {
-      const [deleted] = await db
-        .delete(pages)
-        .where(pageIs(siteId, slug))
-        .returning({ wasPublished: sql<boolean>`${pages.published} is not null` })
-      return deleted
     },
 
     /** Сайты, у которых есть опубликованные страницы: их сайт на сервере должен быть собран */

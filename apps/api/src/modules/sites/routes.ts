@@ -2,20 +2,24 @@ import {
   ExistingPageSlug,
   headerPageUses,
   MAIN_PAGE_SLUG,
+  missingSectionMessage,
   NewPage,
   NOT_FOUND_PAGE_SLUG,
   PAGE_LIST_DEFAULT,
   PageContent,
   PageDraftSave,
   PageListQuery,
+  PageMoveInput,
+  type PageMoveProblem,
   PagePublish,
+  PageSegment,
   PageSlug,
   pageTemplateContent,
   redirectsTo,
   type SiteSeo,
   Uuid,
 } from '@averra/schema'
-import { Hono } from 'hono'
+import { type Context, Hono } from 'hono'
 import { z } from 'zod'
 import { can } from '../../auth/access'
 import { type AuthEnv, notFound, requireSite } from '../../auth/middleware'
@@ -33,6 +37,7 @@ import { effectiveSiteUrl, sameSitePathOf } from '../shared/site-url'
 import { readStoredSettings } from '../shared/stored-settings'
 import { publishedTheme } from '../shared/stored-theme'
 import { legalPageUses } from './legal-uses'
+import { movePage, previewMove, previewRemoval, removePage } from './move'
 import { sitesRepo } from './repo'
 import { setupChecklist } from './setup'
 import { siteSnapshot } from './snapshot'
@@ -46,7 +51,23 @@ const PageParams = SiteParams.extend({ slug: ExistingPageSlug })
 /** Ответы 409 на сохранение и публикацию с версией черновика, которую видел редактор */
 const PAGE_CHANGED =
   'Черновик страницы изменили в другом месте (другая вкладка, коллега или токен MCP), пока он был открыт'
-const PAGE_DELETED = 'Страницу удалили, пока она была открыта: сохранить её нельзя'
+const PAGE_GONE =
+  'Страницу удалили или перенесли на другой адрес, пока она была открыта: сохранить её по этому адресу нельзя'
+
+/** Раздел в запросе предпросмотра переноса: нет параметра — верхний уровень */
+const MoveQuery = z.strictObject({ parent: ExistingPageSlug.optional(), segment: PageSegment })
+
+/** 409: у вложенного адреса нет раздела */
+const noSection = (slug: string) => {
+  const message = missingSectionMessage(slug)
+  return conflict(message, [{ path: 'slug', message }])
+}
+
+/** Перенос или подъём вложенных невозможен: страницы нет — 404, остальное спорит с сайтом — 409 */
+const moveRefusal = (c: Context, { reason, message, field }: PageMoveProblem) =>
+  reason === 'missing'
+    ? c.json(notFound(message), 404)
+    : c.json(conflict(message, field ? [{ path: field, message }] : []), 409)
 
 // Вход проверил authenticate в app.ts. Здесь каждый маршрут сайта объявляет действие
 // через requireSite: он же отвечает 404 на чужой или несуществующий сайт
@@ -187,6 +208,7 @@ export function sitesRoutes({
           const { siteId } = c.req.valid('param')
           const { slug, title, template } = c.req.valid('json')
           const page = await repo.createPage(siteId, slug, title, pageTemplateContent(template))
+          if (page === 'section') return c.json(noSection(slug), 409)
           if (!page) {
             const issues = [{ path: 'slug', message: 'Такой адрес уже есть' }]
             return c.json(conflict(`Страница с адресом «${slug}» уже есть`, issues), 409)
@@ -252,11 +274,12 @@ export function sitesRoutes({
             if (page === 'media') return mediaGone()
             if (page) return c.json(page, 200)
             const current = await repo.findPage(siteId, slug)
-            return c.json(draftChanged(current ? PAGE_CHANGED : PAGE_DELETED), 409)
+            return c.json(draftChanged(current ? PAGE_CHANGED : PAGE_GONE), 409)
           }
           const newSlug = PageSlug.safeParse(slug)
           if (can(c.var.siteRole, 'page.create') && newSlug.success) {
             const page = await repo.saveDraft(siteId, slug, title, content)
+            if (page === 'section') return c.json(noSection(slug), 409)
             return page === 'media' ? mediaGone() : c.json(page, 200)
           }
           const page = await repo.updateDraft(siteId, slug, title, content)
@@ -271,6 +294,51 @@ export function sitesRoutes({
         },
       )
 
+      // Какие адреса сменит перенос и куда поднимутся вложенные при удалении — для диалогов
+      // админки. Только чтение: расчёт тот же, что в самом переносе (page-tree.ts в @averra/schema)
+      .get(
+        '/:siteId/pages/:slug/move',
+        validate('param', PageParams),
+        site('site.read'),
+        validate('query', MoveQuery),
+        async (c) => {
+          const { siteId, slug } = c.req.valid('param')
+          const { parent = null, segment } = c.req.valid('query')
+          const result = await previewMove(db, siteId, slug, { parent, segment })
+          if (result.kind === 'problem') return moveRefusal(c, result.problem)
+          return c.json({ moves: result.moves }, 200)
+        },
+      )
+      .get(
+        '/:siteId/pages/:slug/removal',
+        validate('param', PageParams),
+        site('site.read'),
+        async (c) => {
+          const { siteId, slug } = c.req.valid('param')
+          const result = await previewRemoval(db, siteId, slug)
+          if (result.kind === 'problem') return moveRefusal(c, result.problem)
+          return c.json({ moves: result.moves }, 200)
+        },
+      )
+
+      // Перенос страницы со всеми вложенными. Сайт меняется сразу, без «Опубликовать»: поэтому
+      // право — как у публикации, и токен с черновиками перенести не может
+      .post(
+        '/:siteId/pages/:slug/move',
+        validate('param', PageParams),
+        site('page.move'),
+        validate('json', PageMoveInput),
+        async (c) => {
+          const { siteId, slug } = c.req.valid('param')
+          const result = await movePage(db, siteId, slug, c.req.valid('json'), { siteUrl, learn })
+          if (result.kind === 'problem') return moveRefusal(c, result.problem)
+          if (result.kind === 'changed') return c.json(draftChanged(PAGE_CHANGED), 409)
+          if (result.rebuild) await rebuild(siteId)
+          return c.json({ page: result.page, moves: result.moves }, 200)
+        },
+      )
+
+      // Вложенные страницы остаются и поднимаются на уровень выше — тем же переносом
       .delete(
         '/:siteId/pages/:slug',
         validate('param', PageParams),
@@ -338,10 +406,10 @@ export function sitesRoutes({
               )
             }
           }
-          const deleted = await repo.deletePage(siteId, slug)
-          if (!deleted) return c.json(notFound('Страница не найдена'), 404)
-          // Страница была на сайте — сайт на сервере собирается заново, уже без неё
-          if (deleted.wasPublished) await rebuild(siteId)
+          const removed = await removePage(db, siteId, slug, { siteUrl, learn })
+          if (removed.kind === 'problem') return moveRefusal(c, removed.problem)
+          // На сайте что-то поменялось — он собирается заново, уже без страницы
+          if (removed.rebuild) await rebuild(siteId)
           return c.body(null, 204)
         },
       )

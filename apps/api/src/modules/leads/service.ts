@@ -22,6 +22,7 @@ import { type DbOrTx, enqueueMail } from '../../mail/outbox'
 import { leadFormLine } from '../../mail/templates/lead-new'
 import { toMailLine } from '../../mail/templates/line'
 import { type NotifyDeps, notify } from '../../notifications/notify'
+import { movedPageSlug } from '../shared/page-moves'
 import { policyOf } from '../shared/policy-page'
 import { publishedFooter } from '../shared/stored-footer'
 import { leadsRepo } from './repo'
@@ -100,6 +101,22 @@ export async function findPublishedForm(
   blockId: string,
   log?: (message: string) => void,
   seenAt?: string,
+): Promise<PublishedForm | undefined> {
+  const found = await formAt(db, siteId, slug, blockId, log, seenAt)
+  if (found) return found
+  // Страницу перенесли, а посетитель открыл её раньше или сайт ещё не пересобран: форма шлёт
+  // прежний адрес. Заявка не теряется — она ложится к странице по нынешнему
+  const moved = await movedPageSlug(db, siteId, slug)
+  return moved === undefined ? undefined : formAt(db, siteId, moved, blockId, log, seenAt)
+}
+
+async function formAt(
+  db: Db,
+  siteId: string,
+  slug: string,
+  blockId: string,
+  log: ((message: string) => void) | undefined,
+  seenAt: string | undefined,
 ): Promise<PublishedForm | undefined> {
   if (blockId === FOOTER_FORM_ID) return findFooterForm(db, siteId, slug)
   const [row] = await db

@@ -10,6 +10,7 @@ import {
   LEGAL_NOTE_BLOCK_ID,
   LearnMenuTarget,
   legacyTheme,
+  legalPages,
   MAIN_PAGE_SLUG,
   PageContent,
   readSiteScript,
@@ -751,10 +752,17 @@ export async function importTemplate({
           })
       }
       await tx.delete(pages).where(eq(pages.siteId, siteId))
+      // Политика может лежать и в разделе: тогда её адрес — в настройке
+      const { policyPage } = remapped.site.settings.cookies
+      const documents = new Set<string>([
+        legalPages.privacy.slug,
+        legalPages.consent.slug,
+        ...(policyPage === MAIN_PAGE_SLUG ? [] : [policyPage]),
+      ])
       for (const page of remapped.pages) {
         // Документы требуют проверки клиента даже тогда, когда шаблон уже был проверен студией.
         if (
-          ['privacy', 'consent'].includes(page.slug) &&
+          documents.has(page.slug) &&
           !page.content.blocks.some((block) => block.id === LEGAL_NOTE_BLOCK_ID)
         ) {
           page.content.blocks.unshift({

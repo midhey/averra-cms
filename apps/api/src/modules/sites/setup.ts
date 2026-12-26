@@ -44,7 +44,11 @@ export async function setupChecklist(
       hint: 'Политика и согласие с данными клиента, без заметки шаблона и заглушек, опубликованы.',
       to: '/pages' as const,
       hash: undefined,
-      done: Object.values(legalPages).every(({ slug }) => {
+      done: [
+        // Политику могли перенести в раздел: тогда её адрес — в настройке
+        settings.cookies.policyPage || legalPages.privacy.slug,
+        legalPages.consent.slug,
+      ].every((slug) => {
         const document = documents.find((page) => page.slug === slug)
         return (
           document?.published &&

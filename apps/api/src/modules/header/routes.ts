@@ -7,6 +7,7 @@ import {
   headerWithVisibleLogo,
   MAIN_PAGE_SLUG,
   sameHeaderLook,
+  siteLinkMover,
   Uuid,
 } from '@averra/schema'
 import { type Context, Hono } from 'hono'
@@ -21,6 +22,7 @@ import { draftVersionQuery, tokenDraftVersion, validate } from '../../validate'
 import { placeMediaIssues } from '../custom-blocks/place-media'
 import { placeDefinitions } from '../custom-blocks/repo'
 import type { LearnForSite } from '../shared/learn-for-site'
+import { publishedPageMoves } from '../shared/page-moves'
 import { readStoredSettings } from '../shared/stored-settings'
 import { siteRevisionsRoutes } from '../site-revisions/routes'
 import { sitesRepo } from '../sites/repo'
@@ -104,7 +106,19 @@ export function headerRoutes({ db, learn, publisher, log }: HeaderDeps) {
     new Hono<AuthEnv>()
       .route(
         '/revisions',
-        siteRevisionsRoutes({ db, entity: 'header', schema: Header, restore: saveDraft }),
+        siteRevisionsRoutes({
+          db,
+          entity: 'header',
+          schema: Header,
+          // Пункты прежней версии ведут на страницы по тем адресам, что были тогда. Перенесённую
+          // страницу находим по прежнему адресу, иначе вернуть такую шапку было бы нельзя
+          restore: async (c, siteId, header, version) => {
+            const known = new Set((await sitesRepo(db).listPages(siteId)).map((page) => page.slug))
+            const moves = await publishedPageMoves(db, siteId)
+            const mover = siteLinkMover({ moves: moves.filter(({ from }) => !known.has(from)) })
+            return saveDraft(c, siteId, mover.header(header), version)
+          },
+        }),
       )
       // Черновик, шапка на сайте и цели меню — страницы с блоками. Телефон и адрес организации —
       // для предпросмотра, только людям: телефон ИП — персональные данные, токену их не отдаём.
