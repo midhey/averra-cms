@@ -16,18 +16,21 @@ export const recordPresets = {
     key: SERVICES_TYPE_KEY,
     title: 'Услуги',
     accusative: 'услугу',
+    all: 'Все услуги',
     description: 'Фото, цена, коротко, что входит, описание',
   },
   portfolio: {
     key: PORTFOLIO_TYPE_KEY,
     title: 'Портфолио',
     accusative: 'работу',
+    all: 'Все работы',
     description: 'Фотографии, год, услуга, рассказ о работе',
   },
   custom: {
     key: undefined,
     title: 'Свой тип',
     accusative: undefined,
+    all: undefined,
     description: 'Только название. Остальные поля добавите сами',
   },
 } as const satisfies Record<
@@ -36,9 +39,20 @@ export const recordPresets = {
     key: string | undefined
     title: string
     accusative: string | undefined
+    /** Первая кнопка фильтра над списком: «Все работы» */
+    all: string | undefined
     description: string
   }
 >
+
+/**
+ * Подпись «показать все» в фильтре. У готовых типов — своими словами, пока их не переименовали. У
+ * остальных просто «Все»: название раздела («Команда») в такую фразу не ставится
+ */
+export function recordFilterAllLabel({ key, title }: { key: string; title: string }): string {
+  const preset = Object.values(recordPresets).find((item) => item.key === key)
+  return (preset?.title === title && preset.all) || 'Все'
+}
 
 /**
  * Поля предустановки. Связь ставится, только если второй тип на сайте уже есть: поле, которое ни с
@@ -145,15 +159,18 @@ export function recordTemplateContent({ fields }: PresetType): PageContent {
   })
 }
 
-/** Черновик страницы раздела: заголовок и список записей. Фильтр — если есть по чему отбирать */
+/**
+ * Черновик страницы раздела: один список записей во всю страницу. Его заголовок — главный (h1,
+ * mainHeadingBlock). Фильтр — если есть по чему отбирать
+ */
 export function recordSectionContent({ key, title, fields }: PresetType): PageContent {
   return PageContent.parse({
     blocks: [
-      { id: 'hero', type: 'hero', props: { variant: 'left', title } },
       {
         id: 'records',
         type: 'record-list',
         props: {
+          title,
           recordType: key,
           filter: fields.some(
             (field) => field.inCard && (field.type === 'relation' || field.type === 'select'),

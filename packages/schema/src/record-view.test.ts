@@ -1,7 +1,12 @@
 import { describe, expect, it } from 'vitest'
 import { recordFields, recordList } from './blocks'
 import { PageContent } from './page'
-import { PORTFOLIO_TYPE_KEY, recordPresetFields, SERVICES_TYPE_KEY } from './record-presets'
+import {
+  PORTFOLIO_TYPE_KEY,
+  recordFilterAllLabel,
+  recordPresetFields,
+  SERVICES_TYPE_KEY,
+} from './record-presets'
 import {
   formatRecordNumber,
   optionalCardFields,
@@ -126,6 +131,7 @@ describe('список записей', () => {
   it('фильтр — по связи, только встретившиеся варианты, в порядке записей', () => {
     expect(list({ recordType: 'portfolio', filter: true })?.filter).toEqual({
       label: 'Услуга',
+      all: 'Все работы',
       options: [
         { value: 'remont', label: 'Ремонт квартир под ключ' },
         { value: 'dizayn', label: 'Дизайн-проект' },
@@ -134,6 +140,12 @@ describe('список записей', () => {
     // Одна услуга на весь список ничего не отбирает
     expect(list({ recordType: 'portfolio', filter: true, limit: 2 })?.filter).toBeNull()
     expect(list({ recordType: 'uslugi', filter: true })?.filter).toBeNull()
+  })
+
+  it('«показать все» — словами готового типа, пока его не переименовали', () => {
+    expect(recordFilterAllLabel({ key: 'uslugi', title: 'Услуги' })).toBe('Все услуги')
+    expect(recordFilterAllLabel({ key: 'portfolio', title: 'Проекты' })).toBe('Все')
+    expect(recordFilterAllLabel({ key: 'team', title: 'Команда' })).toBe('Все')
   })
 
   it('кнопка ведёт в раздел; без подписи её нет', () => {

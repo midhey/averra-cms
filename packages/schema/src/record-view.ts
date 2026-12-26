@@ -6,6 +6,7 @@ import type { CustomField } from './custom-blocks'
 import type { Image } from './media'
 import type { PageContent, PageSeo } from './page'
 import { SEO_DESCRIPTION_MAX } from './page'
+import { recordFilterAllLabel } from './record-presets'
 import { isEmptyRecordValue, isPhotoField, type RecordField } from './records'
 import { canonicalPath } from './seo'
 
@@ -219,7 +220,7 @@ export type RecordListView = {
   view: 'cards' | 'rows'
   cards: RecordCard[]
   /** Фильтр: только встретившиеся варианты. null — выключен или отбирать не по чему */
-  filter: { label: string; options: { value: string; label: string }[] } | null
+  filter: { label: string; all: string; options: { value: string; label: string }[] } | null
   /** Ссылка на раздел: под списком, а у списка «из поля записи» — справа от заголовка */
   more: { label: string; href: string; place: 'below' | 'heading' } | null
 }
@@ -286,7 +287,9 @@ function listFilter(type: SiteRecordType, cards: readonly RecordCard[], index: R
         ? field.options.filter((option) => used.has(option.value))
         : []
   // Один вариант ничего не отбирает
-  return options.length < 2 ? null : { label: field.label, options }
+  return options.length < 2
+    ? null
+    : { label: field.label, all: recordFilterAllLabel(type), options }
 }
 
 // ── Страница записи ─────────────────────────────────────────────────────────────────────────
@@ -426,11 +429,13 @@ export type SiteRecordPage = {
 export function recordPage(record: SiteRecord, index: RecordIndex): SiteRecordPage | undefined {
   const template = index.types.get(record.type)?.template
   if (!template || record.slug === null) return undefined
+  // Окном страница записи не бывает: у окна нет ни крошек, ни места в поиске
+  const { window: _window, ...content } = template.content
   const dates = [record.publishedAt, template.publishedAt].filter((date) => date !== null)
   return {
     slug: record.slug,
     title: record.title,
-    content: { ...template.content, seo: recordSeo(record, index) },
+    content: { ...content, seo: recordSeo(record, index) },
     hiddenBlockIds: template.hiddenBlockIds,
     publishedAt: template.publishedAt,
     modifiedAt: dates.toSorted().at(-1) ?? null,

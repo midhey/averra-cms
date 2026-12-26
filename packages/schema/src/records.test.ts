@@ -21,6 +21,7 @@ import {
   recordValuesSchema,
   siteRecordValues,
 } from './records'
+import { mainHeadingBlock } from './seo'
 
 const id = '3f1c2a4e-5b6d-4e7f-8a9b-0c1d2e3f4a5b'
 const image = { mediaId: id, alt: 'Кухня' }
@@ -201,6 +202,9 @@ describe('предустановки', () => {
       const section = recordSectionContent(type)
       expect(recordPlaceIssues(section.blocks, 'page')).toEqual([])
       expect(recordListIssues(section.blocks, new Set([key]))).toEqual([])
+      // Страница раздела — один список: его заголовок и есть h1
+      expect(section.blocks.map((block) => block.type)).toEqual(['record-list'])
+      expect(mainHeadingBlock(section.blocks)?.props).toMatchObject({ title, recordType: key })
     }
   })
 
