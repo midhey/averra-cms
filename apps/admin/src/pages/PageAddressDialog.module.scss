@@ -1,0 +1,16 @@
+@use "@averra/ui" as ui;
+
+.form {
+  display: flex;
+  flex-direction: column;
+  gap: ui.rem(20);
+}
+
+.changes {
+  display: grid;
+  gap: ui.rem(6);
+}
+
+.changesTitle {
+  font-weight: var(--font-weight-semibold);
+}

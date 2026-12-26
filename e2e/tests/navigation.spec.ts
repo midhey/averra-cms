@@ -34,7 +34,7 @@ test('после входа — сразу обзор сайта: выбират
   await expect(panel.siteLink).toHaveAttribute('target', '_blank')
   await expect(screen.pages.getByRole('row')).toHaveCount(2) // заголовки и главная
   await expect(screen.row(demo.pageTitle)).toContainText('/')
-  await expect(screen.row(demo.pageTitle)).toContainText('Опубликована')
+  await expect(screen.row(demo.pageTitle)).toContainText('На сайте')
 
   await page.reload()
   await expect(screen.heading).toHaveText(demoSite.name)
@@ -84,9 +84,9 @@ test('новая страница с первым экраном → правк�
 
   await ed.backToSite.click()
   await expect(screen.row('/uslugi')).toContainText('Услуги')
-  await expect(screen.row('/uslugi')).toContainText('Опубликована')
+  await expect(screen.row('/uslugi')).toContainText('На сайте')
   // Когда опубликована — в подсказке плашки и скрытым текстом (колонки «Опубликована» нет)
-  const state = screen.row('/uslugi').getByRole('cell').filter({ hasText: 'Опубликована' })
+  const state = screen.row('/uslugi').getByRole('cell').filter({ hasText: 'На сайте' })
   await expect(state.locator('[title^="Опубликована "]')).toBeVisible()
   await expect(state.locator('time')).toHaveAttribute('datetime', /^2\d{3}-/)
   await expect(state).toContainText(/, опубликована \d/)
@@ -199,14 +199,13 @@ test('страница удаляется только после подтвер
   const screen = siteScreen(page)
   await expect(screen.row(demo.pageTitle).getByRole('button')).toHaveCount(0)
   const remove = screen.row('Старая акция').getByRole('button', {
-    name: 'Удалить страницу «Старая акция»',
+    name: 'Удалить «Старая акция»',
   })
 
   const dialogs = answerDialogs(page, [false, true])
   await remove.click()
   await expect.poll(() => dialogs.length).toBe(1)
   expect(dialogs[0]).toContain('Старая акция')
-  expect(dialogs[0]).toContain('/staraya-akciya')
   await expect(screen.row('Старая акция')).toBeVisible()
 
   await remove.click()
@@ -249,7 +248,7 @@ test('уход из редактора с несохранёнными прав�
   await backToSite.click()
   await expect(page).toHaveURL('/')
   expect(dialogs).toHaveLength(2)
-  await expect(siteScreen(page).row(demo.pageTitle)).toContainText('Опубликована')
+  await expect(siteScreen(page).row(demo.pageTitle)).toContainText('На сайте')
   await expect(siteScreen(page).row(demo.pageTitle)).not.toContainText('Есть правки')
 
   // Кнопка «Назад» браузера тоже спрашивает
@@ -327,7 +326,7 @@ test('длинный заголовок и адрес без пробелов н
     'document.documentElement.scrollWidth - document.documentElement.clientWidth',
   )
   expect(Number(overflow)).toBeLessThanOrEqual(0)
-  const remove = screen.row(slug).getByRole('button', { name: /^Удалить страницу/ })
+  const remove = screen.row(slug).getByRole('button', { name: /^Удалить «/ })
   const box = await remove.boundingBox()
   if (!box) throw new Error('Кнопки «Удалить» не видно')
   expect(box.x + box.width).toBeLessThanOrEqual(1280)

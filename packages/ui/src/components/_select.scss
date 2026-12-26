@@ -21,8 +21,9 @@
   }
 
   > [data-part="trigger"] {
-    display: flex;
-    align-items: center;
+    // Не flex: у него text-overflow не работает, и длинная подпись заезжала под стрелку
+    display: block;
+    align-content: center;
     min-inline-size: 0;
     overflow: hidden;
     text-overflow: ellipsis;

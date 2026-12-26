@@ -10,6 +10,7 @@ import {
   type Footer,
   type Header,
   MAIN_PAGE_SLUG,
+  pageSlugParam,
   type SiteSettingsPatchInput,
   sameFooter,
   sameHeader,
@@ -120,7 +121,11 @@ async function resetDemoSite() {
   const page = sites[':siteId'].pages[':slug']
   const list = await sites[':siteId'].pages.$get({ param: { siteId: site.id } })
   if (list.status !== 200) throw new Error(`Список страниц демо-сайта: ${list.status}`)
-  let rest = (await list.json()).map(({ slug }) => slug).filter((slug) => slug !== MAIN_PAGE_SLUG)
+  // Сначала вложенные: удаление раздела поднимает их на уровень выше, и адрес из списка пропал бы
+  let rest = (await list.json())
+    .map(({ slug }) => slug)
+    .filter((slug) => slug !== MAIN_PAGE_SLUG)
+    .toSorted((a, b) => b.split('/').length - a.split('/').length)
   if (rest.length > 0) {
     // Опубликованную политику или согласие API не удаляет, пока на них ссылается форма или
     // кабинет учеников (sites/legal-uses.ts): такие страницы — вторым проходом, когда страницы с
@@ -136,7 +141,9 @@ async function resetDemoSite() {
     for (let pass = 0; pass < 2 && rest.length > 0; pass += 1) {
       const kept: string[] = []
       for (const slug of rest) {
-        const deleted = await page.$delete({ param: { siteId: site.id, slug } })
+        const deleted = await page.$delete({
+          param: { siteId: site.id, slug: pageSlugParam(slug) },
+        })
         if (deleted.status === 409 && pass === 0) kept.push(slug)
         else expect(deleted.status, `удаление страницы ${slug} демо-сайта`).toBe(204)
       }
@@ -391,6 +398,7 @@ export function siteScreen(page: Page) {
     newPageForm,
     newPage: {
       title: newPageForm.getByLabel('Заголовок'),
+      section: newPageForm.getByLabel('Раздел'),
       slug: newPageForm.getByLabel('Адрес'),
       template: (label: 'С первым экраном' | 'Пустая') =>
         newPageForm.getByRole('radio', { name: label }),
@@ -425,8 +433,8 @@ export const confirmDialog = (page: Page) => page.getByRole('alertdialog')
 
 /**
  * Скрипт в странице для answerDialogs: следит за окном подтверждения, отдаёт его текст
- * (вопрос и описание) в __averraConfirm и нажимает кнопку по ответу. Внизу окна две кнопки:
- * безопасная, потом действие. Строкой: у e2e нет типов DOM, а скрипт работает в браузере
+ * (вопрос и описание) в __averraConfirm и нажимает кнопку по ответу. Внизу окна две кнопки,
+ * безопасная — та, что в фокусе: порядок у подтверждений и окна удаления страницы разный. Строкой: у e2e нет типов DOM, а скрипт работает в браузере
  */
 const WATCH_CONFIRMS = `(() => {
   if (window.__averraConfirmWatch) return
@@ -444,8 +452,10 @@ const WATCH_CONFIRMS = `(() => {
       const described = dialog.getAttribute('aria-describedby')
       const details = described ? (document.getElementById(described)?.textContent ?? '') : ''
       window.__averraConfirm(\`\${title} \${details}\`.trim()).then((yes) => {
-        const buttons = [...dialog.querySelectorAll('button')]
-        buttons.at(yes ? -1 : -2)?.click()
+        const buttons = [...dialog.querySelectorAll('button')].slice(-2)
+        const safe = buttons.find((button) => button === document.activeElement) ?? buttons[0]
+        const action = buttons.find((button) => button !== safe)
+        ;(yes ? action : safe)?.click()
       })
     }
   }

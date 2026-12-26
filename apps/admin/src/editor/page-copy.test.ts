@@ -11,6 +11,16 @@ describe('адреса для «Сохранить как новую стран�
     ])
   })
 
+  it('копия вложенной страницы остаётся в своём разделе', () => {
+    expect(copySlugs('o-studii/vakansii')[0]).toBe('o-studii/vakansii-kopiya')
+    const deep = copySlugs(`${'a'.repeat(64)}/${'b'.repeat(64)}/${'c'.repeat(64)}`)
+    expect(deep.length).toBeGreaterThan(0)
+    for (const slug of deep) {
+      expect(PageSlug.safeParse(slug).success, slug).toBe(true)
+      expect(slug.startsWith(`${'a'.repeat(64)}/${'b'.repeat(64)}/`)).toBe(true)
+    }
+  })
+
   it('длинный и старый адрес укорачивается и чистится: каждый проходит схему', () => {
     const long = copySlugs('a'.repeat(64))
     expect(long.length).toBeGreaterThan(0)

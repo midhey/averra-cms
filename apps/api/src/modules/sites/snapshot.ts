@@ -15,6 +15,7 @@ import { customBlocksRepo } from '../custom-blocks/repo'
 import { cssMediaIds } from '../custom-blocks/service'
 import type { LearnForSite } from '../shared/learn-for-site'
 import { mediaFilesForSite } from '../shared/media-library'
+import { publishedPageMoves } from '../shared/page-moves'
 import { effectiveSiteUrl } from '../shared/site-url'
 import { publishedFooter } from '../shared/stored-footer'
 import { publishedHeader } from '../shared/stored-header'
@@ -107,6 +108,9 @@ export async function siteSnapshot(
       settings,
     },
     pages,
+    // Прежние адреса перенесённых страниц: на сервере их знает API (site/routes.ts), а dev-рендереру
+    // взять их больше неоткуда
+    pageMoves: await publishedPageMoves(db, siteId),
     learn: await learn.landing(
       siteId,
       landingCourseSlugs(pages.flatMap((page) => page.content.blocks)),

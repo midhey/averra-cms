@@ -616,6 +616,21 @@ describe('шаблоны сайта', () => {
     expect(summary(again)).toEqual(summary(template))
   })
 
+  it('страницы разделов переносятся в любом порядке; без раздела архив не принимается', async () => {
+    const source = await api.createSite('Разделы')
+    const target = await api.createSite('Новый')
+    // Вложенная страница записана раньше своего раздела — порядок в архиве ничего не значит
+    await api.publishPage('o-studii/vakansii', source)
+    await api.publishPage('o-studii', source)
+    await restore(target, await archive(source))
+    const rows = await api.db.select().from(pages).where(eq(pages.siteId, target))
+    expect(rows.map(({ slug }) => slug).sort()).toEqual(['index', 'o-studii', 'o-studii/vakansii'])
+
+    const orphan = await api.createSite('Без раздела')
+    await api.publishPage('net/vakansii', orphan)
+    await expect(archive(orphan)).rejects.toThrow('Раздела /net/ нет')
+  })
+
   it('круговой экспорт демо-сайта → импорт → экспорт', async () => {
     const before = readTemplateArchive(await archive(api.demoSiteId)).template
     const target = await api.createSite()

@@ -91,7 +91,7 @@ describe('поля', () => {
   it('приставка видна, но не входит в имя поля', () => {
     render(<TextInput label="Адрес" prefix="/" />)
     expect(screen.getByRole('textbox', { name: 'Адрес' })).toBeTruthy()
-    expect(screen.getByText('/').getAttribute('aria-hidden')).toBe('true')
+    expect(screen.getByText('/').closest('[aria-hidden="true"]')).toBeTruthy()
   })
 
   it('счётчик символов считает ввод и не обрезает длинный текст', async () => {

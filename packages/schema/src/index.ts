@@ -386,11 +386,15 @@ export {
   defaultNotFoundContent,
   ExistingPageSlug,
   isServicePageSlug,
+  isStandalonePageSlug,
   MAIN_PAGE_SLUG,
   NewPage,
   NOT_FOUND_PAGE_SLUG,
   NOT_FOUND_PAGE_TITLE,
+  PAGE_DEPTH_MAX,
   PAGE_MAX_BLOCKS,
+  PAGE_PATH_MAX,
+  PAGE_SEGMENT_MAX,
   PageCanonical,
   PageContent,
   type PageContentInput,
@@ -398,6 +402,7 @@ export {
   PageDraftVersion,
   PagePublish,
   PageRestore,
+  PageSegment,
   PageSeo,
   PageSlug,
   PageTemplate,
@@ -423,6 +428,29 @@ export {
   PageListQuery,
   PageState,
 } from './page-list'
+export {
+  isInsidePage,
+  joinPageSlug,
+  missingSection,
+  missingSectionMessage,
+  type PageCrumb,
+  type PageMove,
+  PageMoveInput,
+  type PageMovePlan,
+  type PageMoveProblem,
+  PageMoveTarget,
+  type PlannedPageMove,
+  pageAncestors,
+  pageCrumbs,
+  pageMoveLock,
+  pageSegment,
+  pageSlugParam,
+  pageTrail,
+  parentPageSlug,
+  planPageMove,
+  planPageRemoval,
+  showsPageCrumbs,
+} from './page-tree'
 export { countRu, pluralRu } from './plural'
 export { NewPreviewLink, PreviewLinkParams, PreviewSiteParams, PreviewToken } from './preview'
 export {
@@ -462,6 +490,7 @@ export {
   templateHasH1,
 } from './seo'
 export { SITE_NAME_MAX, SiteName } from './site'
+export { type SiteLinkMover, type SiteLinkMoverOptions, siteLinkMover } from './site-links'
 export {
   EMPTY_SITE_SCRIPT,
   readSiteScript,

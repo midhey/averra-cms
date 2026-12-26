@@ -102,6 +102,7 @@ describe('таблица разрешений', () => {
     ['page.create', [true, true, true]],
     ['page.publish', [true, true, true]],
     ['page.delete', [true, true, true]],
+    ['page.move', [true, true, true]],
     ['media.upload', [true, true, true]],
     ['media.delete', [true, true, true]],
     ['members.invite', [true, true, false]],

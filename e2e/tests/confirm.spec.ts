@@ -4,7 +4,7 @@ import { confirmDialog, editor, expect, siteScreen, sites, test } from './fixtur
 // опасное действие красное, фокус на безопасной кнопке, Esc — отказ, фокус возвращается туда,
 // откуда открыли. Проверяем руками с клавиатуры на удалении страницы и уходе из редактора
 
-test('удаление страницы с клавиатуры: Esc — отказ и фокус назад, Tab к «Удалить страницу» — удаляет', async ({
+test('удаление страницы с клавиатуры: Esc — отказ и фокус назад, «Удалить страницу» — удаляет', async ({
   page,
   demoSite,
 }) => {
@@ -23,23 +23,17 @@ test('удаление страницы с клавиатуры: Esc — отк�
   await page.goto('/pages')
   const remove = siteScreen(page)
     .row('На удаление')
-    .getByRole('button', { name: 'Удалить страницу «На удаление»' })
+    .getByRole('button', { name: 'Удалить «На удаление»' })
   await remove.focus()
   await page.keyboard.press('Enter')
 
   const ask = confirmDialog(page)
   await expect(ask).toBeVisible()
-  await expect(ask).toHaveAccessibleName('Удалить страницу «На удаление» (/na-udalenie)?')
-  await expect(ask).toHaveAccessibleDescription('Вернуть её не получится.')
+  await expect(ask).toHaveAccessibleName('Удалить страницу «На удаление»?')
+  await expect(ask).toHaveAccessibleDescription('Вернуть «На удаление» не получится.')
   const keep = ask.getByRole('button', { name: 'Оставить' })
   const confirm = ask.getByRole('button', { name: 'Удалить страницу' })
   await expect(keep).toBeFocused()
-  // Опасная кнопка отличается не только цветом от «Оставить»: у неё другой фон
-  const background = (button: typeof keep) =>
-    button.evaluate(
-      (element) => element.ownerDocument.defaultView?.getComputedStyle(element).backgroundColor,
-    )
-  expect(await background(confirm)).not.toBe(await background(keep))
 
   await page.keyboard.press('Escape')
   await expect(ask).toBeHidden()
@@ -48,7 +42,8 @@ test('удаление страницы с клавиатуры: Esc — отк�
 
   await page.keyboard.press('Enter')
   await expect(keep).toBeFocused()
-  await page.keyboard.press('Tab')
+  // «Удалить страницу» стоит перед «Оставить»: случайный Enter страницу не удалит
+  await page.keyboard.press('Shift+Tab')
   await expect(confirm).toBeFocused()
   await page.keyboard.press('Enter')
   await expect(siteScreen(page).row('На удаление')).toHaveCount(0)

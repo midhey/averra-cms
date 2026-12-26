@@ -286,3 +286,49 @@ describe('блок «Текст»', () => {
     expect(html).toContain('ООО «&lt;script&gt;alert(1)&lt;/script&gt;»')
   })
 })
+
+describe('хлебные крошки', () => {
+  const crumbs = [
+    { label: 'Главная', href: '/', current: false },
+    { label: 'Услуги', href: '/uslugi/', current: false },
+    { label: 'Ремонт', href: '/uslugi/remont/', current: true },
+  ]
+  const text = (column?: string) => ({
+    id: 'text',
+    type: 'text',
+    props: { body: 'Абзац', ...(column && { column }) },
+  })
+  const nav = (blocks: unknown[], props: { crumbs?: typeof crumbs; nested?: boolean } = {}) => {
+    const root = document.createElement('div')
+    root.innerHTML = renderToStaticMarkup(
+      <Page content={PageContent.parse({ blocks })} {...props} />,
+    )
+    return root.querySelector('nav[aria-label="Хлебные крошки"]')
+  }
+
+  it('стоят первыми в main: ссылки на разделы и текущая без ссылки', () => {
+    const found = nav([splitHero('hero', 'Фото')], { crumbs })
+    expect(found?.parentElement?.id).toBe('content')
+    expect(found?.parentElement?.firstElementChild).toBe(found)
+    expect([...(found?.querySelectorAll('a') ?? [])].map((a) => a.getAttribute('href'))).toEqual([
+      '/',
+      '/uslugi/',
+    ])
+    expect(found?.querySelector('[aria-current="page"]')?.textContent).toBe('Ремонт')
+    expect(found?.querySelectorAll('li')).toHaveLength(3)
+    expect(found?.querySelectorAll('svg[aria-hidden="true"]')).toHaveLength(2)
+  })
+
+  it('без пути и в окне сайта их нет', () => {
+    expect(nav([splitHero('hero', 'Фото')])).toBeNull()
+    expect(nav([splitHero('hero', 'Фото')], { crumbs, nested: true })).toBeNull()
+  })
+
+  it('над колонкой текста по центру стоят по центру вместе с ней', () => {
+    const column = (blocks: unknown[]) => nav(blocks, { crumbs })?.getAttribute('data-column')
+    expect(column([text()])).toBe('center')
+    expect(column([text('center'), splitHero('hero', 'Фото')])).toBe('center')
+    expect(column([text('start')])).toBeNull()
+    expect(column([text(), splitHero('hero', 'Фото')])).toBeNull()
+  })
+})

@@ -16,6 +16,8 @@ type InlineAlertProps = {
   tone: AlertTone
   title?: ReactNode
   children?: ReactNode
+  /** false — без значка и плотнее: пояснение внутри окна, где значок спорил бы с полями формы */
+  icon?: boolean
   /** Кнопка рядом: «Повторить», «Открыть настройки» */
   action?: ReactNode
   /**
@@ -59,6 +61,7 @@ export function InlineAlert({
   tone,
   title,
   children,
+  icon = true,
   action,
   live,
   static: isStatic,
@@ -69,11 +72,11 @@ export function InlineAlert({
   return (
     <div
       ref={ref}
-      className={cx(styles.alert, styles[tone], className)}
+      className={cx(styles.alert, styles[tone], !icon && styles.plain, className)}
       role={alertRole({ tone, live, static: isStatic })}
       tabIndex={focusable ? -1 : undefined}
     >
-      <Icon name={toneIcons[tone]} className={styles.icon} />
+      {icon && <Icon name={toneIcons[tone]} className={styles.icon} />}
       <div className={styles.body}>
         {title && <p className={styles.title}>{title}</p>}
         {children && <div>{children}</div>}

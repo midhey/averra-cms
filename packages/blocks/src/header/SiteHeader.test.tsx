@@ -350,6 +350,9 @@ describe('шапка на странице', () => {
     expect(viewOf({ overlay: true }, { blocks: [plainHero] })?.overlay).toBe(false)
     // Картинка сбоку: шапка легла бы на фон темы — прозрачной в ней нет смысла
     expect(viewOf({ overlay: true }, { blocks: [splitHero] })?.overlay).toBe(false)
+    // У вложенной страницы первыми идут хлебные крошки: шапка легла бы на них
+    const nested = { slug: 'uslugi/remont', blocks: [photoHero] }
+    expect(viewOf({ overlay: true }, nested)?.overlay).toBe(false)
     const body = render({ overlay: true }, { blocks: [photoHero] })
     expect(body.querySelector('header')?.hasAttribute('data-overlay')).toBe(true)
   })

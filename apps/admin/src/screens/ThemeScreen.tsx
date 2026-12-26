@@ -5,6 +5,7 @@ import {
   focusContrast,
   MAIN_PAGE_SLUG,
   PageContent,
+  parentPageSlug,
   presetOf,
   sameTheme,
   type Theme,
@@ -42,11 +43,21 @@ import {
 import { ApiRequestError, apiRequestError, messageOf } from '../errors'
 import { issueFieldErrors, zodFieldErrors } from '../forms/field-errors'
 import { useFormErrors } from '../forms/use-form-errors'
+import { previewCrumbs } from '../header/use-draft-chrome'
 import { useLearnPreview } from '../learn/use-learn-preview'
 import { MediaPickField } from '../media/MediaPickField'
 import { mediaMapOf } from '../media/media-format'
+import { pageOptions } from '../pages/page-tree'
 import { canEditTheme } from '../permissions'
-import { mediaQuery, pageQuery, pagesQuery, queryKeys, siteQuery, themeQuery } from '../queries'
+import {
+  headerQuery,
+  mediaQuery,
+  pageQuery,
+  pagesQuery,
+  queryKeys,
+  siteQuery,
+  themeQuery,
+} from '../queries'
 import { fieldError } from '../seo/seo-format'
 import { UnsavedChangesGuard, useReportUnsaved } from '../seo/unsaved'
 import { ThemePaletteFields } from '../theme/ThemePaletteFields'
@@ -642,7 +653,9 @@ function ThemePreview({ siteId, theme }: { siteId: string; theme: Theme }) {
   const [device, setDevice] = useState<Device>(initialDevice)
   const page = useQuery(pageQuery(siteId, slug))
   const library = useQuery(mediaQuery(siteId))
-  const pending = page.isPending || library.isPending
+  // Заголовки разделов, какими они вышли на сайт, — для крошек вложенной страницы
+  const header = useQuery({ ...headerQuery(siteId), enabled: parentPageSlug(slug) !== null })
+  const pending = page.isPending || library.isPending || header.isLoading
   const media = useMemo(() => mediaMapOf(library.data?.items ?? []), [library.data])
   // Свои блоки страницы — в новой теме тоже: их CSS построен на ролях темы
   const customBlocks = useCustomBlockMap(siteId)
@@ -650,6 +663,15 @@ function ThemePreview({ siteId, theme }: { siteId: string; theme: Theme }) {
   const empty = draft !== undefined && draft.blocks.length === 0
   const content = useMemo(() => (empty ? PageContent.parse(demoPage) : draft), [draft, empty])
   const { learn } = useLearnPreview(site, content?.blocks)
+  // У примера лендинга крошек нет: это не страница сайта
+  const crumbs =
+    page.data && !empty
+      ? previewCrumbs(
+          { slug, title: page.data.title, content: page.data.draft },
+          header.data?.targets,
+          site.seo?.homeLabel,
+        )
+      : []
   return (
     <section aria-label="Предпросмотр темы" className={styles.preview}>
       <div className={styles.previewBar}>
@@ -659,9 +681,9 @@ function ThemePreview({ siteId, theme }: { siteId: string; theme: Theme }) {
           onChange={(event) => setSlug(event.target.value)}
           className={styles.pageSelect}
         >
-          {pages.map((item) => (
-            <option key={item.slug} value={item.slug}>
-              {item.title}
+          {pageOptions(pages).map(({ value, label }) => (
+            <option key={value} value={value}>
+              {label}
             </option>
           ))}
         </Select>
@@ -684,6 +706,7 @@ function ThemePreview({ siteId, theme }: { siteId: string; theme: Theme }) {
           <Preview
             title="Предпросмотр темы"
             content={content}
+            crumbs={crumbs}
             learn={learn}
             theme={theme}
             media={media}

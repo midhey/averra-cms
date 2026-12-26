@@ -4,8 +4,11 @@ import {
   defaultFooter,
   defaultHeader,
   emptyFooterContacts,
+  type HeaderTargetPage,
   type MediaMap,
   type PageContent,
+  type PageCrumb,
+  pageCrumbs,
   sameFooter,
   sameHeader,
   siteLinkHref,
@@ -29,19 +32,25 @@ export function useDraftChrome(input: {
   content: PageContent
   media: MediaMap
   customBlocks: CustomBlockMap
+  /** Заголовок и подпись главной для хлебных крошек */
+  title: string
+  homeLabel?: string | undefined
 }): {
   before: ReactNode
   extra: ReactNode
   placeKeys: string[]
   note: ReactNode
   pending: boolean
+  /** Крошки страницы, какими они выйдут на сайте */
+  crumbs: PageCrumb[]
 } {
   const { data: header, isPending: headerPending } = useQuery(headerQuery(input.siteId))
   const { data: footer, isPending: footerPending } = useQuery(footerQuery(input.siteId))
   const pending = headerPending || footerPending
+  const crumbs = previewCrumbs(input, header?.targets, input.homeLabel)
   // Ответ без черновиков (сбой, старый API) — предпросмотр без шапки и подвала, как раньше
   if (!header?.draft || !footer?.draft || !footer.policy || !footer.consent) {
-    return { before: null, extra: null, placeKeys: [], note: undefined, pending }
+    return { before: null, extra: null, placeKeys: [], note: undefined, pending, crumbs }
   }
   const headerShown =
     header.published !== null || !sameHeader(header.draft, defaultHeader) ? header.draft : null
@@ -88,5 +97,21 @@ export function useDraftChrome(input: {
         публикации там.
       </>
     ) : undefined
-  return { before: chrome.before, extra, placeKeys: chrome.placeKeys, note, pending }
+  return { before: chrome.before, extra, placeKeys: chrome.placeKeys, note, pending, crumbs }
 }
+
+/** Крошки страницы в предпросмотре, какими они выйдут на сайте: редактор и экран «Тема» */
+export const previewCrumbs = (
+  page: { slug: string; title: string; content: PageContent },
+  targets: readonly HeaderTargetPage[] = [],
+  homeLabel?: string,
+) => pageCrumbs(page, publishedSections(targets), homeLabel)
+
+/**
+ * Разделы для крошек — как на сайте: только опубликованные и с тем заголовком, что там сейчас.
+ * Правка заголовка раздела появится в крошках после его публикации
+ */
+const publishedSections = (targets: readonly HeaderTargetPage[]) =>
+  targets.flatMap((page) =>
+    page.published ? [{ slug: page.slug, title: page.publishedTitle ?? page.title }] : [],
+  )

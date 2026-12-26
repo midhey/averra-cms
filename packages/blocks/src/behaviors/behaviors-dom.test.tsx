@@ -546,7 +546,21 @@ describe('окно сайта', () => {
   })
 
   it('адрес ссылки → страница так же, как в схеме', () => {
-    for (const path of ['/', '/zapis', '/zapis/', '/a-b-1/', '/a/b/', '/Zapis/', '']) {
+    const long = `/${'a'.repeat(64)}/${'b'.repeat(64)}/${'c'.repeat(64)}/${'d'.repeat(64)}/`
+    for (const path of [
+      '/',
+      '/zapis',
+      '/zapis/',
+      '/a-b-1/',
+      '/a/b/',
+      '/a/b/c/d',
+      '/a/b/c/d/e/',
+      '/a//b/',
+      '/a//',
+      long,
+      '/Zapis/',
+      '',
+    ]) {
       expect(windowSlugOfPath(path), path).toBe(pageSlugOfHref(path))
     }
   })

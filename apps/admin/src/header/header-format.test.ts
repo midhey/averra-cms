@@ -105,6 +105,22 @@ describe('цель пункта меню', () => {
     ])
   })
 
+  it('вложенная страница — под своим разделом и подписана вместе с ним', () => {
+    const nested = [
+      page({ slug: 'o-studii', title: 'О студии' }),
+      page({ slug: 'o-studii-2', title: 'Другая' }),
+      page({ slug: 'o-studii/vakansii', title: 'Вакансии', published: false }),
+    ]
+    expect(targetGroups(nested).slice(0, 3)).toEqual([
+      expect.objectContaining({ label: 'О студии' }),
+      {
+        label: 'О студии › Вакансии — не опубликована',
+        options: [{ value: 'o-studii/vakansii', label: 'О студии › Вакансии — вся страница' }],
+      },
+      expect.objectContaining({ label: 'Другая' }),
+    ])
+  })
+
   it('в «Куда ведёт» только блоки черновика, прежние опубликованные не мешают', () => {
     const mixed = [
       page({

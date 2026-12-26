@@ -13,6 +13,7 @@ import {
   canManageChannels,
   canManageMember,
   canManagePages,
+  canMovePages,
   canPublish,
   canSeeLeads,
   canSharePreview,
@@ -54,6 +55,7 @@ describe('что показывать роли (как access.ts)', () => {
   it.each([
     ['публикация и страницы', canPublish, [true, true, true]],
     ['создание и удаление страниц', canManagePages, [true, true, true]],
+    ['перенос страниц', canMovePages, [true, true, true]],
     ['удаление картинок', canDeleteMedia, [true, true, true]],
     ['участники', canInvite, [true, true, false]],
     ['заявки', canSeeLeads, [true, true, false]],

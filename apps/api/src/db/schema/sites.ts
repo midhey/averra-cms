@@ -7,6 +7,7 @@ import {
   integer,
   jsonb,
   pgTable,
+  primaryKey,
   text,
   timestamp,
   uniqueIndex,
@@ -93,6 +94,29 @@ export const sites = pgTable(
       'sites_script_draft_object',
       sql`${table.scriptDraft} IS NULL OR jsonb_typeof(${table.scriptDraft}) = 'object'`,
     ),
+  ],
+)
+
+/**
+ * Прежние адреса страниц: посетитель и поисковик со старым адресом попадают на нынешний (301).
+ * Строка ведёт на страницу, а не на адрес, — цепочек нет. Пишется, если страница была на сайте.
+ * Удалили страницу — уходят и её прежние адреса
+ */
+export const pageMoves = pgTable(
+  'page_moves',
+  {
+    siteId: uuid()
+      .notNull()
+      .references(() => sites.id, { onDelete: 'cascade' }),
+    from: text().notNull(),
+    pageId: uuid()
+      .notNull()
+      .references(() => pages.id, { onDelete: 'cascade' }),
+    movedAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.siteId, table.from] }),
+    index('page_moves_page_id_idx').on(table.pageId),
   ],
 )
 

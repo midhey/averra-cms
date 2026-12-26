@@ -16,6 +16,7 @@ import {
   opensWindow,
   overlayFits,
   resolveSiteLink,
+  showsPageCrumbs,
   telHref,
   visibleBlocks,
 } from '@averra/schema'
@@ -117,6 +118,8 @@ type ViewInput = {
       blocks: readonly { type: string; props: unknown; hidden?: boolean | undefined }[]
       hideHeader?: boolean | undefined
       shortHeader?: boolean | undefined
+      /** Настройка «Окно»: по ней видно, будут ли на странице хлебные крошки */
+      window?: unknown
     }
   }
   /** Опубликованные страницы с блоками: куда ссылки шапки ведут на собранном сайте */
@@ -282,7 +285,9 @@ function standardHeaderView({
     layout: header.layout,
     sticky: header.sticky,
     condense: header.sticky && header.condense,
-    overlay: header.overlay && overlayFits(visibleBlocks(page.content.blocks)),
+    // На странице с крошками первым идут они, а не фото: прозрачная шапка легла бы на них
+    overlay:
+      header.overlay && !showsPageCrumbs(page) && overlayFits(visibleBlocks(page.content.blocks)),
     siteName,
     logo: header.logo,
     brand,

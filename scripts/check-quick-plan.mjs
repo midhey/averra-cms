@@ -132,6 +132,8 @@ export function planFor(changed, workspace, options = {}) {
       continue
     }
     beyondStyles = true
+    // Новый импорт между папками админки ломает таблицу adminSections, а сверяет её тест scripts/
+    if (pkg?.name === '@averra/admin' && rel.startsWith('src/')) plan.scriptsTests = true
     if (!pkg || TEXT.test(file)) {
       // README, AGENTS.md, .gitignore и прочее вне пакетов: только линтер
       plan.lintOnly.push(file)
@@ -253,7 +255,7 @@ export const adminSections = new Map([
   ['learn-app', ['learn-app', 'learn', 'editor', 'screens']],
   ['mail', ['mail', 'screens']],
   ['notifications', ['notifications', 'editor', 'screens']],
-  ['pages', ['pages', 'learn', 'publish', 'screens', 'status']],
+  ['pages', ['pages', 'editor', 'header', 'learn', 'publish', 'screens', 'status']],
   ['preview', ['preview']],
   ['publish', ['publish', 'screens']],
   ['screens', ['screens']],

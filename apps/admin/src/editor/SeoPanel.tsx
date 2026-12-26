@@ -17,7 +17,7 @@ import {
   windowSurfaceTitles,
   windowWidthTitles,
 } from '@averra/schema'
-import { useId, useState } from 'react'
+import { type ReactNode, useId, useState } from 'react'
 import { MediaPickField } from '../media/MediaPickField'
 import { type MediaItem, thumbnailUrl } from '../media/media-format'
 import { pagePath } from '../pages-format'
@@ -42,6 +42,8 @@ type SeoPanelProps = {
   /** SEO сайта: шаблон заголовка, описание и картинка по умолчанию, адрес */
   siteSeo: SiteSeo
   slug: string
+  /** Под адресом: кнопка «Раздел и адрес». Нет — адрес страницы не меняется или нет права */
+  addressAction?: ReactNode
   /** Заголовок страницы из полосы редактора — как он есть сейчас */
   pageTitle: string
   seo: PageSeo
@@ -111,6 +113,7 @@ export function SeoPanel({
   siteName,
   siteSeo,
   slug,
+  addressAction,
   pageTitle,
   seo,
   errors,
@@ -176,6 +179,7 @@ export function SeoPanel({
         <p className={styles.anchor}>
           Адрес: <code>{pagePath(slug)}</code>
         </p>
+        {addressAction}
       </div>
       {notFound && (
         <InlineAlert tone="info" title="Служебная страница 404">

@@ -296,6 +296,8 @@ export function settingsRoutes(deps: SettingsDeps) {
             if (replaced && replaced !== 'media') return c.json(replaced, 200)
           }
           const page = await pages.createPage(siteId, slug, title, content)
+          // Адреса документов — верхнего уровня, раздел им не нужен
+          if (page === 'section') throw new Error('У страницы документа не бывает раздела')
           if (!page) {
             const issues = [{ path: 'document', message: `Страница /${slug} уже есть` }]
             return c.json(

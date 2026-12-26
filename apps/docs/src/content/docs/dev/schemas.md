@@ -18,6 +18,8 @@ MCP, блоки и `deploy`.
 |---|---|
 | `blocks/*`, `define-block.ts` | блоки, их каталог и союз `BlockInstance` |
 | `page.ts` | страница (`PageContent`, до 50 блоков, `seo` страницы), заголовок, адрес, шаблоны, страница 404, входы API страниц |
+| `page-tree.ts` | разделы: `parentPageSlug`, `pageAncestors`, `joinPageSlug`, `pageSlugParam`; план переноса и удаления (`planPageMove`, `planPageRemoval`), вход `PageMoveInput`, запрет переноса `pageMoveLock` |
+| `site-links.ts` | `siteLinkMover` — новые адреса во всех ссылках сайта: чистая функция, обход по схемам |
 | `page-list.ts` | фильтры списка страниц (`PageListFilters`, `PageState`), query API (`PageListQuery`), предел и размер порции |
 | `site-settings.ts` | настройки SEO сайта (`SiteSettings`, `SiteSettingsPatch`, чтение из базы `readSiteSettings`), редиректы с проверкой петель (`Redirects`, `redirectTableIssues`, `findRedirect`, `redirectLocation`), счётчики и коды |
 | `site.ts`, `theme.ts` | название и новый сайт; тема (`Theme`, `ThemeInput` с контрастом, `readTheme` для темы из базы, проекция `legacyTheme`, пары `contrastPairs`) |
@@ -43,7 +45,10 @@ MCP, блоки и `deploy`.
 - **Id во входе — только `Uuid()`**, а не голый `z.uuid()`: он приводит id к строчным. Postgres
   сравнивает uuid без регистра, а код — строки, и один id в двух написаниях их разводит.
 - **Адрес страницы:** новую создают только по строгой `PageSlug`, существующую ищут по мягкой
-  `ExistingPageSlug` — в базе бывают адреса, созданные до строгой схемы.
+  `ExistingPageSlug` — в базе бывают адреса, созданные до строгой схемы. Адрес — полный путь: до
+  четырёх частей по 64 символа, всего до 200.
+- **Поле-ссылка — только `Href`.** Он несёт пометку `x-link` в JSON Schema, и по ней перенос страницы
+  находит ссылки. Ссылка в поле другого типа после переноса останется прежней.
 - **Списки форматов и типов** (`ImageFormat`, `imageMimeTypes`) берутся отсюда, а обратные
   справочники выводятся из них — не пишите рядом свою копию.
 - **Флажок из HTML-формы** — только значение отмеченного флажка (`CHECKED_VALUE`); не прислан или

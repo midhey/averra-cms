@@ -1,0 +1,39 @@
+@use "@averra/ui" as ui;
+
+.moves {
+  // Четыре пары; дальше — прокрутка, чтобы кнопки окна не уезжали вниз
+  max-height: ui.rem(264);
+  overflow-y: auto;
+
+  &:focus-visible {
+    @include ui.focus-ring;
+  }
+}
+
+.move {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: ui.rem(2) ui.rem(12);
+  padding-block: ui.rem(10);
+  border-bottom: ui.rem(1) solid var(--color-border-subtle);
+}
+
+.term {
+  color: var(--color-text-muted);
+}
+
+.from,
+.to {
+  font-family: var(--font-mono);
+  font-size: var(--font-size-caption);
+  line-height: ui.rem(20);
+  overflow-wrap: anywhere;
+}
+
+.from {
+  color: var(--color-text-muted);
+}
+
+.to {
+  font-weight: var(--font-weight-semibold);
+}

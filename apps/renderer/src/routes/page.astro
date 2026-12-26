@@ -30,6 +30,7 @@ import {
   headerContacts,
   MAIN_PAGE_SLUG,
   NOT_FOUND_PAGE_SLUG,
+  pageCrumbs,
   redirectLocation,
   renderWarning,
 } from '@averra/schema'
@@ -40,6 +41,7 @@ import SiteBehaviors from '../components/SiteBehaviors.astro'
 import SiteHeaderScript from '../components/SiteHeaderScript.astro'
 import VideoPlayer from '../components/VideoPlayer.astro'
 import { siteFontCss, siteFontFiles } from '../lib/fonts'
+import { movedPagePath } from '../lib/page-moves'
 import { pageScriptFiles, siteCspOf } from '../lib/scripts'
 import {
   breadcrumbJsonLd,
@@ -74,7 +76,7 @@ export async function getStaticPaths() {
 
 // Содержимое грузим здесь, а не в getStaticPaths: в dev-режиме этот код выполняется
 // на каждый запрос, и опубликованные правки видны после обновления страницы
-const { site, pages, media, customBlocks, hasLeadForms, learn } = await loadSnapshot()
+const { site, pages, pageMoves, media, customBlocks, hasLeadForms, learn } = await loadSnapshot()
 // /404 в dev — отдельный маршрут (astro.config.mjs): иначе Astro показал бы там свою заглушку
 const devNotFound = Astro.routePattern === '/404'
 if (devNotFound) Astro.response.status = 404
@@ -94,8 +96,11 @@ const found =
 let page = found
 if (!page) {
   // При сборке сюда не попасть: собираются только опубликованные страницы и 404. В dev адрес
-  // может быть любым — как на сервере, сначала редирект из таблицы «SEO», потом страница 404
-  const to = findRedirect(site.settings.redirects, Astro.url.pathname)
+  // может быть любым — как на сервере, сначала редирект из таблицы «SEO», потом с прежнего адреса
+  // перенесённой страницы, потом страница 404
+  const to =
+    findRedirect(site.settings.redirects, Astro.url.pathname) ??
+    movedPagePath(pageMoves ?? [], Astro.url.pathname)
   if (to) return Astro.redirect(redirectLocation(to, Astro.url.search), 301)
   Astro.response.status = 404
   page = notFoundPage(pages)
@@ -106,7 +111,7 @@ const head = headTags({ site: seoSite, page, media })
 // Счётчики аналитики вставляет модуль cookie-уведомления, inline-скриптов на сайте нет
 const jsonLd = [
   websiteJsonLd(seoSite, page),
-  breadcrumbJsonLd(seoSite, page),
+  breadcrumbJsonLd(seoSite, page, pages),
   organizationJsonLd(seoSite, page, media),
   faqJsonLd(seoSite, page),
 ].filter((tag): tag is string => tag !== undefined)
@@ -164,6 +169,8 @@ const footerView = siteFooterView({
   year: new Date().getFullYear(),
 })
 const pageIds = page.content.blocks.map((block) => block.id)
+// Крошки вложенной страницы: разделы — только опубликованные (других в снимке нет)
+const crumbs = pageCrumbs(page, pages, site.settings.searchMarkup.homeLabel)
 // Свой вид шапки или подвала не вывелся — на сайте стандартный, причина — в журнале сборки: API
 // вынимает такие строки из вывода сборщика по общему началу (renderWarning)
 const placeError = (message: string) =>
@@ -284,6 +291,7 @@ if (import.meta.env.DEV) {
           formAction={formActionFor(site.id, page.slug, { publishedAt: page.publishedAt })}
           customBlocks={customBlocks}
           onCustomBlockError={customBlockError}
+          crumbs={crumbs}
         />
       )
     }

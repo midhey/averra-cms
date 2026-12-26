@@ -6,8 +6,10 @@ import {
   MAIN_PAGE_SLUG,
   type MenuItem,
   pageLinkTitle,
+  parentPageSlug,
   siteLinkHref,
 } from '@averra/schema'
+import { pageTreeRows, pageTreeTitle } from '../pages/page-tree'
 import type { StatusTone } from '../ui/StatusPill'
 
 /**
@@ -67,6 +69,10 @@ export type TargetGroup = {
   options: { value: string; label: string }[]
 }
 
+/** Подпись группы: у вложенной страницы — вместе с разделами, «О студии › Вакансии» */
+const groupTitle = (page: HeaderTargetPage, pages: readonly HeaderTargetPage[]) =>
+  parentPageSlug(page.slug) === null ? pageLinkTitle(page) : pageTreeTitle(page, pages)
+
 /**
  * Варианты «куда ведёт», по страницам: сама страница и её блоки (по заголовку блока и якорю).
  * Блоки — только текущей версии, черновика: меню собирается из него и им же публикуется, а блоки
@@ -80,10 +86,12 @@ export function targetGroups(
   current?: HeaderLink,
   learnAvailable?: boolean,
 ) {
-  const groups: TargetGroup[] = pages.map((page) => ({
-    label: page.published ? pageLinkTitle(page) : `${pageLinkTitle(page)} — не опубликована`,
+  const groups: TargetGroup[] = pageTreeRows(pages).map(({ page }) => ({
+    label: page.published
+      ? groupTitle(page, pages)
+      : `${groupTitle(page, pages)} — не опубликована`,
     options: [
-      { value: page.slug, label: `${page.title} — вся страница` },
+      { value: page.slug, label: `${pageTreeTitle(page, pages)} — вся страница` },
       ...page.blocks
         .filter((block) => block.draft)
         .map((block) => ({

@@ -34,6 +34,8 @@ type SectionProps = {
   description?: ReactNode
   /** Справа от заголовка: «Все заявки», «Обновить», поиск */
   actions?: ReactNode
+  /** На телефоне действия занимают всю строку: поиск над списком — во всю ширину */
+  wideActions?: boolean
   /** Обернуть содержимое в карточку (форма, сведения). Таблица и сетка карточек — без неё */
   card?: boolean
   /** Карточка целиком, с заголовком внутри: небольшие карточки состояния рядом с формой */
@@ -53,6 +55,7 @@ export function Section({
   title,
   description,
   actions,
+  wideActions,
   card,
   panel,
   headingRef,
@@ -78,7 +81,11 @@ export function Section({
           </h2>
           {description && <div className={styles.sectionDescription}>{description}</div>}
         </div>
-        {actions && <div className={styles.sectionActions}>{actions}</div>}
+        {actions && (
+          <div className={cx(styles.sectionActions, wideActions && styles.wideActions)}>
+            {actions}
+          </div>
+        )}
       </div>
       {card ? <div className={cx(cardClassName(), styles.cardBody)}>{children}</div> : children}
     </section>

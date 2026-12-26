@@ -1,4 +1,5 @@
 import { type CSSProperties, type Key, type ReactNode, useEffect, useRef, useState } from 'react'
+import { IconButton } from './Button'
 import { cx } from './cx'
 import styles from './DataTable.module.scss'
 
@@ -34,6 +35,27 @@ export type Column<Row> = {
    * колонки без подписи (действия) значение стоит без неё
    */
   label?: string
+  /**
+   * Место значения в карточке на телефоне. По умолчанию — «подпись: значение». line — своей строкой
+   * без подписи (адрес страницы), plain — без подписи в общей строке (плашка состояния), hidden —
+   * на телефоне не показывается (дата, без которой строка читается быстрее)
+   */
+  card?: 'line' | 'plain' | 'hidden'
+}
+
+/** Дерево в первой колонке: отступ по уровню строки и кнопка «свернуть» у строк с вложенными */
+export type TableTree<Row> = {
+  /** Уровень строки, с нуля. Отступ — 28 px на уровень, у карточки на телефоне — 20 px */
+  depth: (row: Row) => number
+  /**
+   * Кнопка сворачивания перед названием. Строки прячет экран: таблица получает уже видимые. Без
+   * кнопки место под неё остаётся, и названия одного уровня стоят друг под другом
+   */
+  toggle?:
+    | ((row: Row) => { expanded: boolean; label: string; onToggle: () => void } | undefined)
+    | undefined
+  /** Сворачивать нечего ни в одной строке: места под кнопку нет, названия — под заголовком колонки */
+  flat?: boolean
 }
 
 /**
@@ -102,6 +124,8 @@ type DataTableProps<Row> = {
   layout?: 'auto' | 'fixed'
   /** Плотная: меньше поля у ячеек — для таблиц с 5–6 колонками (приглашения) */
   compact?: boolean
+  /** Строки — дерево: разделы и вложенные страницы. Поля ячеек у такой таблицы свои, 12 и 16 px */
+  tree?: TableTree<Row> | undefined
 }
 
 /**
@@ -122,6 +146,7 @@ export function DataTable<Row>({
   minWidth = '40rem',
   layout = 'auto',
   compact = false,
+  tree,
 }: DataTableProps<Row>) {
   const [scrollerRef, more] = useMoreAtEnd(!(rows.length === 0 && empty))
   if (rows.length === 0 && empty) return <div className={cx(styles.frame, className)}>{empty}</div>
@@ -140,7 +165,12 @@ export function DataTable<Row>({
     >
       <table
         {...tableRoles.table}
-        className={cx(styles.table, layout === 'fixed' && styles.fixed, compact && styles.compact)}
+        className={cx(
+          styles.table,
+          layout === 'fixed' && styles.fixed,
+          compact && styles.compact,
+          tree && styles.tree,
+        )}
         style={{ '--table-min-width': minWidth } as CSSProperties}
       >
         <caption className={showCaption ? styles.caption : 'visually-hidden'}>{caption}</caption>
@@ -171,6 +201,7 @@ export function DataTable<Row>({
             <tr
               key={rowKey(row)}
               data-current={rowKey(row) === currentRowKey || undefined}
+              style={tree && ({ '--tree-depth': tree.depth(row) } as CSSProperties)}
               {...tableRoles.row}
             >
               {columns.map((column, index) => {
@@ -189,14 +220,21 @@ export function DataTable<Row>({
                     {...tableRoles.rowheader}
                     className={cx(styles.rowHeader, className)}
                   >
-                    {column.cell(row)}
+                    {tree ? (
+                      <TreeCell toggle={tree.toggle?.(row)} flat={tree.flat}>
+                        {column.cell(row)}
+                      </TreeCell>
+                    ) : (
+                      column.cell(row)
+                    )}
                   </th>
                 ) : (
                   <td
                     key={column.key}
                     {...tableRoles.cell}
                     className={className}
-                    data-label={labelOf(column)}
+                    data-label={column.card ? undefined : labelOf(column)}
+                    data-card={column.card}
                   >
                     {column.cell(row)}
                   </td>
@@ -207,5 +245,35 @@ export function DataTable<Row>({
         </tbody>
       </table>
     </div>
+  )
+}
+
+/** Первая ячейка дерева: отступ уровня, кнопка сворачивания (или её место) и название */
+function TreeCell({
+  toggle,
+  flat = false,
+  children,
+}: {
+  toggle: { expanded: boolean; label: string; onToggle: () => void } | undefined
+  flat?: boolean | undefined
+  children: ReactNode
+}) {
+  return (
+    <span className={styles.treeCell}>
+      {!flat && (
+        <span className={styles.treeToggle}>
+          {toggle && (
+            <IconButton
+              label={toggle.label}
+              icon={toggle.expanded ? 'chevron-down' : 'chevron-right'}
+              size="compact"
+              aria-expanded={toggle.expanded}
+              onClick={toggle.onToggle}
+            />
+          )}
+        </span>
+      )}
+      <span className={styles.treeText}>{children}</span>
+    </span>
   )
 }

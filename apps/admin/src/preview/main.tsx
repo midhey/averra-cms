@@ -6,6 +6,7 @@ import {
   headerContacts,
   legalPages,
   PreviewToken,
+  pageCrumbs,
 } from '@averra/schema'
 import { themeToCss } from '@averra/tokens'
 import { createRoot } from 'react-dom/client'
@@ -77,6 +78,7 @@ async function showPreview() {
             media={media}
             customBlocks={customBlocks}
             learn={learn}
+            crumbs={pageCrumbs(page, snapshot.pages, site.homeLabel)}
             preview
           />
           {chrome.extra}

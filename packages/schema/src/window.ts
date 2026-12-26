@@ -1,4 +1,4 @@
-import { MAIN_PAGE_SLUG } from './page'
+import { ExistingPageSlug, MAIN_PAGE_SLUG } from './page'
 
 // Окна и поведения сайта: какие окна нужны странице и нужен ли ей скрипт поведений. Чистые
 // функции: их зовёт сборка (рендерер) и предпросмотр. Решение — «Решения → Окна и поведения»
@@ -10,15 +10,15 @@ export const WINDOW_LINK_ATTRIBUTE = 'data-av-window'
 export const BEHAVIOR_ATTRIBUTE_PREFIX = 'data-av-'
 
 /**
- * Страница сайта по адресу ссылки: «/», «/zapis», «/zapis/», «/zapis/?utm=…#форма». Внешние и
- * вложенные адреса, якоря на этой же странице и всё, что не похоже на адрес страницы, — undefined:
- * окном открывается только своя страница
+ * Страница сайта по адресу ссылки: «/», «/zapis», «/uslugi/zapis/», «/zapis/?utm=…#форма». Внешние
+ * адреса, якоря на этой же странице и всё, что не похоже на адрес страницы, — undefined: окном
+ * открывается только своя страница
  */
 export function pageSlugOfHref(href: string): string | undefined {
   const path = href.trim().split(/[?#]/, 1)[0] ?? ''
   if (path === '/') return MAIN_PAGE_SLUG
-  const match = /^\/([a-z0-9-]{1,64})\/?$/.exec(path)
-  return match?.[1]
+  const slug = /^\/(.+?)\/?$/.exec(path)?.[1]
+  return slug !== undefined && ExistingPageSlug.safeParse(slug).success ? slug : undefined
 }
 
 /** Ссылка-кнопка, которая просит открыть окно (поле window у Button) */

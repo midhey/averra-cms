@@ -77,6 +77,17 @@
   align-items: center;
 }
 
+.wideActions {
+  @include ui.breakpoint-down(small) {
+    flex: 1 1 100%;
+
+    > * {
+      flex: 1 1 100%;
+      width: auto;
+    }
+  }
+}
+
 .cardBody {
   gap: var(--space-5);
 }

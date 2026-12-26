@@ -6,6 +6,7 @@ import { Uuid } from './id'
 import { LearnCabinetSettings } from './learn/cabinet-settings'
 import { MailTemplateText } from './mail-templates'
 import { ExistingPageSlug, MAIN_PAGE_SLUG, PageContent, PageTitle } from './page'
+import { missingSection, missingSectionMessage } from './page-tree'
 import { LearnReferenceSeo, LocalBusinessDetails, RobotsRules, SearchMarkup } from './search-markup'
 import { SiteName } from './site'
 import { SiteScript } from './site-script'
@@ -95,6 +96,16 @@ export const SiteTemplate = z
     if (!value.pages.some((page) => page.slug === MAIN_PAGE_SLUG)) {
       ctx.addIssue({ code: 'custom', path: ['pages'], message: 'В шаблоне нет главной страницы' })
     }
+    // Проверка по всему набору: порядок страниц в архиве ничего не значит
+    const slugs = new Set(value.pages.map((page) => page.slug))
+    value.pages.forEach(({ slug }, index) => {
+      if (missingSection(slug, slugs) === undefined) return
+      ctx.addIssue({
+        code: 'custom',
+        path: ['pages', index, 'slug'],
+        message: missingSectionMessage(slug),
+      })
+    })
     for (const [field, keys] of [
       ['pages', value.pages.map((page) => page.slug)],
       ['customBlocks', value.customBlocks.map((block) => block.definition.key)],

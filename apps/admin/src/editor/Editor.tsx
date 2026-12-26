@@ -1,13 +1,18 @@
 import {
   type CustomBlockDraft,
   customH1Types,
+  isStandalonePageSlug,
   MAIN_PAGE_SLUG,
   NOT_FOUND_PAGE_SLUG,
   type PageContent,
+  type PageMove,
   type PageSeo,
   PageTitle,
   type PageWindow,
+  pageSegment,
   pageSeoChecks,
+  pageSlugParam,
+  parentPageSlug,
   type SiteSeo,
   seoAdvice,
   type Theme,
@@ -22,8 +27,11 @@ import { useDraftChrome } from '../header/use-draft-chrome'
 import { useLearnPreview } from '../learn/use-learn-preview'
 import { ImageField } from '../media/ImageField'
 import { mediaMapOf } from '../media/media-format'
+import { PageAddressButton } from '../pages/PageAddressButton'
+import { refreshAfterMove } from '../pages/page-moves'
+import { movedSlug } from '../pages/page-tree'
 import { pagePath } from '../pages-format'
-import { canPublish, type SiteAccess } from '../permissions'
+import { canMovePages, canPublish, type SiteAccess } from '../permissions'
 import { mediaQuery, queryKeys, revisionQuery, themeQuery } from '../queries'
 import {
   adviceText,
@@ -127,11 +135,18 @@ type EditorProps = {
   page: EditorPage
   /** Опубликованные свои блоки сайта: каталог, проверка полей и предпросмотр */
   customBlocks?: readonly CustomBlockDraft[]
+  /** Адрес только что сменили в этом же редакторе: открыта панель «SEO», фокус на «Раздел и адрес» */
+  addressChanged?: boolean
 }
 
 const NO_CUSTOM_BLOCKS: readonly CustomBlockDraft[] = []
 
-export function Editor({ site, page, customBlocks = NO_CUSTOM_BLOCKS }: EditorProps) {
+export function Editor({
+  site,
+  page,
+  customBlocks = NO_CUSTOM_BLOCKS,
+  addressChanged = false,
+}: EditorProps) {
   const [title, setTitle] = useState(page.title)
   const [blocks, setBlocks] = useState<readonly EditorBlock[]>(page.draft.blocks)
   // SEO страницы (панель «SEO»): заголовок, описание, картинка, canonical, noindex — в черновике
@@ -164,7 +179,7 @@ export function Editor({ site, page, customBlocks = NO_CUSTOM_BLOCKS }: EditorPr
   const [locked, setLocked] = useState(false)
   const [historyOpen, setHistoryOpen] = useState(false)
   // Панель «SEO» в колонке полей — вместо полей блока, как история
-  const [seoOpen, setSeoOpen] = useState(false)
+  const [seoOpen, setSeoOpen] = useState(addressChanged)
   const [adding, setAdding] = useState(false)
   const [device, setDevice] = useState<Device>(initialDevice)
   // «Компьютер» по умолчанию целиком в колонке; 100 % — когда нужно прочитать мелкий текст
@@ -180,7 +195,7 @@ export function Editor({ site, page, customBlocks = NO_CUSTOM_BLOCKS }: EditorPr
 
   // Узкий экран: колонки — вкладки. Роли вкладок нужны только там, где вкладки есть
   const narrow = useMediaQuery(NARROW_SCREEN)
-  const [tab, setTab] = useState<Column>('blocks')
+  const [tab, setTab] = useState<Column>(addressChanged ? 'fields' : 'blocks')
   const tabId = (column: Column) => `${ids}-tab-${column}`
   const panelId = (column: Column) => `${ids}-panel-${column}`
   // Выбор блока на узком экране открывает «Поля», а кнопка выбора прячется вместе со списком:
@@ -318,7 +333,7 @@ export function Editor({ site, page, customBlocks = NO_CUSTOM_BLOCKS }: EditorPr
   })
 
   const pageApi = api.sites[':siteId'].pages[':slug']
-  const param = { siteId: site.id, slug: page.slug }
+  const param = { siteId: site.id, slug: pageSlugParam(page.slug) }
   const queryClient = useQueryClient()
   // Список страниц показывает, есть ли неопубликованные правки, и когда опубликовано:
   // после сохранения и публикации он устарел. Сброс по префиксу задевает и эту страницу
@@ -368,6 +383,8 @@ export function Editor({ site, page, customBlocks = NO_CUSTOM_BLOCKS }: EditorPr
     hideHeader: chrome.header === 'hidden',
     shortHeader: chrome.header === 'short',
     hideFooter: chrome.hideFooter,
+    // Окну крошки не положены: настройку «Окно» берём с экрана, а не из последнего сохранения
+    window: chrome.window ?? undefined,
   }
   const siteFrame = useDraftChrome({
     siteId: site.id,
@@ -376,6 +393,8 @@ export function Editor({ site, page, customBlocks = NO_CUSTOM_BLOCKS }: EditorPr
     content: chromeContent,
     media,
     customBlocks: definitions,
+    title: title.trim() || pagePath(page.slug),
+    homeLabel: site.seo.homeLabel,
   })
   const previewNotes =
     themeNote || siteFrame.note ? (
@@ -572,7 +591,7 @@ export function Editor({ site, page, customBlocks = NO_CUSTOM_BLOCKS }: EditorPr
       // Прошлая попытка создала копию, но правки в неё не записались (обрыв, ошибка сервера) или
       // ответ на запись потерялся: пишем в ту же копию с её свежей версией. Копию удалили — заново
       if (createdCopy.current) {
-        const param = { siteId: site.id, slug: createdCopy.current.slug }
+        const param = { siteId: site.id, slug: pageSlugParam(createdCopy.current.slug) }
         const res = await pagesApi[':slug'].$get({ param })
         if (res.status === 200) {
           const copy = await res.json()
@@ -580,7 +599,15 @@ export function Editor({ site, page, customBlocks = NO_CUSTOM_BLOCKS }: EditorPr
         } else if (res.status === 404) createdCopy.current = undefined
         else throw await apiRequestError(res)
       }
-      for (const slug of created ? [] : copySlugs(page.slug)) {
+      // Копия встаёт рядом с исходной. Раздел могли удалить вместе с ней — тогда на верхний уровень
+      const section = parentPageSlug(page.slug)
+      const inside =
+        created !== undefined ||
+        section === null ||
+        (await pagesApi[':slug'].$get({ param: { siteId: site.id, slug: pageSlugParam(section) } }))
+          .status === 200
+      const copyOf = inside ? page.slug : pageSegment(page.slug)
+      for (const slug of created ? [] : copySlugs(copyOf)) {
         const res = await pagesApi.$post({
           param: { siteId: site.id },
           json: { slug, title, template: 'empty' },
@@ -602,7 +629,7 @@ export function Editor({ site, page, customBlocks = NO_CUSTOM_BLOCKS }: EditorPr
         await refreshPages()
       }
       const saved = await pagesApi[':slug'].$put({
-        param: { siteId: site.id, slug: created.slug },
+        param: { siteId: site.id, slug: pageSlugParam(created.slug) },
         json: { title, content, updatedAt: created.updatedAt },
       })
       if (saved.status !== 200) throw await apiRequestError(saved)
@@ -619,6 +646,19 @@ export function Editor({ site, page, customBlocks = NO_CUSTOM_BLOCKS }: EditorPr
       setRescuing(false)
       setLocked(false)
     }
+  }
+
+  /** Адрес сменился: у редактора новый адрес, и он открывается заново на той же панели */
+  async function addressMoved(moves: readonly PageMove[]) {
+    const slug = movedSlug(page.slug, moves)
+    await navigate({
+      to: '/pages/$slug',
+      params: { slug },
+      state: { addressChanged: slug },
+      replace: true,
+      ignoreBlocker: true,
+    })
+    await refreshAfterMove(queryClient, site.id, moves)
   }
 
   async function restore(revision: HistoryRevision) {
@@ -938,6 +978,7 @@ export function Editor({ site, page, customBlocks = NO_CUSTOM_BLOCKS }: EditorPr
               onSelectBlock={showingRevision ? undefined : previewSelect}
               toolbar={previewToolbar}
               customBlocks={definitions}
+              crumbs={siteFrame.crumbs}
               before={siteFrame.before}
               extra={siteFrame.extra}
               placeKeys={siteFrame.placeKeys}
@@ -969,6 +1010,24 @@ export function Editor({ site, page, customBlocks = NO_CUSTOM_BLOCKS }: EditorPr
               siteName={site.name}
               siteSeo={site.seo}
               slug={page.slug}
+              addressAction={
+                canMovePages(site.access) &&
+                !isStandalonePageSlug(page.slug) && (
+                  <PageAddressButton
+                    siteId={site.id}
+                    page={{ slug: page.slug, title: server.title }}
+                    // Перенос меняет и ссылки в этой странице, и адрес редактора: правки экрана
+                    // пропали бы вместе с ним
+                    blocked={
+                      dirty || busy
+                        ? 'Сначала сохраните правки: редактор откроется заново'
+                        : undefined
+                    }
+                    focusOnMount={addressChanged}
+                    onMoved={addressMoved}
+                  />
+                )
+              }
               pageTitle={title}
               seo={seo}
               errors={seoResult.errors}

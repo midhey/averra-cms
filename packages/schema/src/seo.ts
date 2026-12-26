@@ -78,6 +78,8 @@ export type SiteSeo = {
   url: string | null
   /** Сайт скрыт от поисковиков целиком (раздел «SEO») */
   hideFromSearch: boolean
+  /** Подпись главной в хлебных крошках («SEO → Разметка для поиска»); пусто — «Главная» */
+  homeLabel?: string | undefined
   /**
    * Организация из «SEO → Организация» — сверить с «Контактами», которые просят разметку. Только
    * людям: телефон ИП — персональные данные, токену API их не отдаём. Нет — проверки нет
@@ -141,7 +143,7 @@ const { URL } = globalThis as unknown as {
  * Путь ссылки https на этот сайт (/… с ?… и #…), или undefined — ссылка на другой сайт. Хост
  * сравнивает URL, а не текст: пример.рф и его punycode, домен с :443 и без — один сайт
  */
-function sameSiteRest(href: string, siteUrl: string | null) {
+export function sameSiteRest(href: string, siteUrl: string | null) {
   if (!siteUrl) return undefined
   // Путь берём из записи как есть (URL его перекодировал бы), хост — через URL
   const rest = /^https:\/\/[^/?#\\]+(.*)$/is.exec(href)?.[1]

@@ -11,6 +11,10 @@
   border-radius: var(--radius-control);
 }
 
+.plain {
+  padding: ui.rem(12) ui.rem(14);
+}
+
 .icon {
   flex-shrink: 0;
   margin-block-start: ui.rem(1);

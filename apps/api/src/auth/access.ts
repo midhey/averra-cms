@@ -58,6 +58,9 @@ const permissions = {
   'page.create': ['owner', 'editor', 'client'],
   'page.publish': ['owner', 'editor', 'client'],
   'page.delete': ['owner', 'editor', 'client'],
+  // Перенос страницы в другой раздел: адрес меняется на сайте сразу, без «Опубликовать», поэтому
+  // право то же, что у публикации
+  'page.move': ['owner', 'editor', 'client'],
   'media.upload': ['owner', 'editor', 'client'],
   'media.delete': ['owner', 'editor', 'client'],
   // Участники: владелец — всех, администратор сайта — только редакторов (кого именно, решает
@@ -235,6 +238,10 @@ export const tokenGrants: Partial<
     grant: 'publish',
     message: `Публиковать этому токену не разрешено: он сохраняет только черновики, а публикует человек в админке. ${GRANT_HINT}: право «Публикация страниц», в команде --publish on`,
   },
+  'page.move': {
+    grant: 'publish',
+    message: `Переносить страницы этому токену не разрешено: адрес на сайте меняется сразу. ${GRANT_HINT}: право «Публикация страниц», в команде --publish on`,
+  },
   // Удалённую страницу и картинку не вернуть: удаление — отдельное право
   'page.delete': {
     grant: 'delete',
@@ -269,6 +276,7 @@ export const forbiddenMessages: Record<Permission, string> = {
   'page.create': 'Создавать страницы этого сайта нельзя',
   'page.publish': 'Публиковать на этом сайте нельзя',
   'page.delete': 'Удалять страницы этого сайта нельзя',
+  'page.move': 'Переносить страницы этого сайта нельзя',
   'media.upload': 'Загружать картинки на этот сайт нельзя',
   'media.delete': 'Удалять картинки этого сайта нельзя',
   'members.invite': 'Участников приглашают владелец и администратор сайта',
@@ -289,6 +297,31 @@ export const forbiddenMessages: Record<Permission, string> = {
   'blocks.draft': 'Черновики своих блоков и скрипта сайта меняет владелец установки',
   'installation.update': 'Обновить установку может только владелец',
   'tokens.manage': 'Токены API выпускает и отзывает только владелец',
+}
+
+/**
+ * Почему действие на сайте не разрешено, или undefined. Порядок для токена: ключ озвучки →
+ * персональные данные → запреты токену → его отдельные права → таблица ролей. Спрашивают requireSite
+ * и маршрут, где одно действие тянет за собой другое (удаление раздела переносит вложенные)
+ */
+export function refusalOf(actor: Actor, role: SiteRole, permission: Permission) {
+  if (actor.kind === 'token') {
+    if (actor.learnAudio) {
+      return permission === 'learn.audio' ? undefined : LEARN_AUDIO_TOKEN_MESSAGE
+    }
+    if (personalData.has(permission)) {
+      return permission === 'learn.students' || permission === 'learn.sales'
+        ? forbiddenMessages[permission]
+        : TOKEN_PERSONAL_DATA_MESSAGE
+    }
+    const denied = tokenDenied[permission]
+    if (denied) return denied
+    // Право выдано токену отдельно от роли: есть — пускаем, нет — подсказка, как его включить
+    const grant = tokenGrants[permission]
+    if (grant) return actor.rights[grant.grant] ? undefined : grant.message
+    if (tokenOpen.has(permission)) return undefined
+  }
+  return can(role, permission) ? undefined : forbiddenMessages[permission]
 }
 
 /** Роль на сайте или undefined, если сайта нет или он чужой — снаружи это неразличимо */

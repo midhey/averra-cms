@@ -9,6 +9,12 @@
   .hero {
     padding-block: var(--space-8);
   }
+
+  /* Под хлебными крошками свой отступ сверху лишний: расстояние до них задаёт секция. Фото на
+     весь блок (data-backdrop) — не трогаем: текст на нём остаётся по центру снимка */
+  [data-crumbs] + section:not([data-backdrop]) .hero {
+    padding-top: 0;
+  }
 }
 
 .hero[data-variant="centered"] {

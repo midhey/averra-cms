@@ -1,4 +1,5 @@
 import type { LearnLanding, LearnMenuLinks } from '@averra/schema'
+import type { Tx } from '../../mail/outbox'
 
 /**
  * Что Learn даёт сайту: ссылки кабинета для меню, оглавления курсов для блоков страниц и число
@@ -10,4 +11,9 @@ export type LearnForSite = {
   /** Без slugs — все опубликованные курсы */
   landing: (siteId: string, slugs?: string[]) => Promise<LearnLanding | null>
   studentCount: (siteId: string) => Promise<number>
+  /**
+   * Страницы сайта перенесли: ссылки обучения на них (оферта, форма репетитора в курсах) — на новые
+   * адреса. Зовётся в транзакции переноса; href меняет одну ссылку (siteLinkMover)
+   */
+  moveLinks: (tx: Tx, siteId: string, href: (link: string) => string) => Promise<void>
 }

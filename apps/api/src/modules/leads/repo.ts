@@ -1,7 +1,7 @@
 import type { LeadAttribution, LeadSettings, LeadSource, LeadStatus } from '@averra/schema'
 import { and, count, desc, eq, gt, sql } from 'drizzle-orm'
 import type { Db } from '../../db/client'
-import { leads, type StoredLeadField, sites } from '../../db/schema'
+import { leads, pages, type StoredLeadField, sites } from '../../db/schema'
 import type { DbOrTx } from '../../mail/outbox'
 import { settingsDiffer } from '../../settings-version'
 
@@ -44,9 +44,15 @@ export type NewLead = {
   now: Date
 }
 
+/**
+ * Адрес страницы заявки: нынешний, если страница ещё есть (её могли перенести), иначе — тот, что был
+ * при отправке. Так название страницы, ссылка и отчёт по формам не расходятся после переноса
+ */
+const currentSlug = sql<string>`coalesce((select ${pages.slug} from ${pages} where ${pages.id} = ${leads.pageId}), ${leads.pageSlug})`
+
 const leadColumns = {
   id: leads.id,
-  pageSlug: leads.pageSlug,
+  pageSlug: currentSlug,
   blockId: leads.blockId,
   source: leads.source,
   formTitle: leads.formTitle,
@@ -90,7 +96,7 @@ export function leadsRepo(db: Db) {
         ),
         forms: await db
           .select({
-            pageSlug: leads.pageSlug,
+            pageSlug: currentSlug,
             blockId: leads.blockId,
             source: leads.source,
             label: leads.formTitle,
@@ -98,8 +104,8 @@ export function leadsRepo(db: Db) {
           })
           .from(leads)
           .where(filter)
-          .groupBy(leads.pageSlug, leads.blockId, leads.source, leads.formTitle)
-          .orderBy(desc(count()), leads.pageSlug, leads.blockId, leads.source, leads.formTitle),
+          .groupBy(currentSlug, leads.blockId, leads.source, leads.formTitle)
+          .orderBy(desc(count()), currentSlug, leads.blockId, leads.source, leads.formTitle),
       }
     },
 
@@ -164,7 +170,7 @@ export function leadsRepo(db: Db) {
       return db
         .select({
           id: leads.id,
-          pageSlug: leads.pageSlug,
+          pageSlug: currentSlug,
           source: leads.source,
           formTitle: leads.formTitle,
           data: leads.data,

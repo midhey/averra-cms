@@ -12,12 +12,11 @@ import {
   LEARN_AUDIO_TOKEN_MESSAGE,
   type Permission,
   personalData,
+  refusalOf,
   type SiteRole,
   siteRoleOf,
   TOKEN_PERSONAL_DATA_MESSAGE,
   tokenDenied,
-  tokenGrants,
-  tokenOpen,
 } from './access'
 import type { Auth } from './auth'
 
@@ -230,28 +229,8 @@ export function requireSite(db: Db, permission: Permission) {
     const siteId = c.req.param('siteId')?.toLowerCase()
     const role = siteId === undefined ? undefined : await siteRoleOf(db, c.var.actor, siteId)
     if (!role) return c.json(notFound('Сайт не найден'), 404)
-    if (c.var.actor.kind === 'token' && c.var.actor.learnAudio) {
-      if (permission !== 'learn.audio') return c.json(forbidden(LEARN_AUDIO_TOKEN_MESSAGE), 403)
-      c.set('siteRole', role)
-      return next()
-    }
-    if (c.var.actor.kind === 'token' && personalData.has(permission)) {
-      const message =
-        permission === 'learn.students' || permission === 'learn.sales'
-          ? forbiddenMessages[permission]
-          : TOKEN_PERSONAL_DATA_MESSAGE
-      return c.json(forbidden(message), 403)
-    }
-    const deniedToToken = tokenDenied[permission]
-    if (c.var.actor.kind === 'token' && deniedToToken) return c.json(forbidden(deniedToToken), 403)
-    const { actor } = c.var
-    const grant = tokenGrants[permission]
-    if (actor.kind === 'token' && grant) {
-      // Право выдано токену отдельно от роли: есть — пускаем, нет — подсказка, как его включить
-      if (!actor.rights[grant.grant]) return c.json(forbidden(grant.message), 403)
-    } else if (!(actor.kind === 'token' && tokenOpen.has(permission)) && !can(role, permission)) {
-      return c.json(forbidden(forbiddenMessages[permission]), 403)
-    }
+    const refusal = refusalOf(c.var.actor, role, permission)
+    if (refusal !== undefined) return c.json(forbidden(refusal), 403)
     c.set('siteRole', role)
     return next()
   })

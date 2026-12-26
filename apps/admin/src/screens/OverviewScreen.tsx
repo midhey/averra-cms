@@ -1,3 +1,4 @@
+import { pageSlugParam } from '@averra/schema'
 import { useMutation, useQuery, useQueryClient, useSuspenseQuery } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
 import { useState } from 'react'
@@ -7,8 +8,9 @@ import { pluralRu } from '../format/plural'
 import { type LeadField, leadName, leadPreview, leadSource } from '../leads/lead-format'
 import { type PageRow, PagesTable, RelativeTime } from '../pages/PagesTable'
 import { PublishOutcome } from '../pages/PublishOutcome'
+import { usePageTree } from '../pages/page-tree'
 import { publishPages, publishQuestion } from '../pages/publish-all'
-import { filterPages, pagesSummary, pagesWithChanges } from '../pages-format'
+import { pagesSummary, pagesWithChanges } from '../pages-format'
 import { canEditSeo, canManagePages, canPublish, canSeeLeads } from '../permissions'
 import { buildSummary, failedBuildOutcome } from '../publish/build-format'
 import { useBuild } from '../publish/use-build'
@@ -51,6 +53,7 @@ function Overview({ siteId }: { siteId: string }) {
   const { otherSites } = useCurrentSite()
   const queryClient = useQueryClient()
   const [search, setSearch] = useState('')
+  const tree = usePageTree()
   usePageTitle('Обзор', site.name)
 
   const changed = pagesWithChanges(pages)
@@ -68,7 +71,7 @@ function Overview({ siteId }: { siteId: string }) {
     mutationFn: (targets: readonly PageRow[]) =>
       publishPages(targets, (slug) =>
         api.sites[':siteId'].pages[':slug'].publish.$post({
-          param: { siteId, slug },
+          param: { siteId, slug: pageSlugParam(slug) },
           json: { updatedAt: targets.find((page) => page.slug === slug)?.updatedAt },
         }),
       ),
@@ -95,7 +98,6 @@ function Overview({ siteId }: { siteId: string }) {
   // SMTP — настройка всей установки: ссылку на «Почту» видит только её владелец, а не роль на сайте
   const { data: me } = useQuery(meQuery())
   const installationOwner = me?.role === 'owner'
-  const shown = filterPages(pages, search)
 
   return (
     <Screen layout="wide">
@@ -184,6 +186,7 @@ function Overview({ siteId }: { siteId: string }) {
 
       <Section
         title="Страницы"
+        wideActions
         actions={
           <TextInput
             label="Найти страницу"
@@ -198,7 +201,9 @@ function Overview({ siteId }: { siteId: string }) {
         }
       >
         <PagesTable
-          pages={shown}
+          pages={pages}
+          search={search}
+          tree={tree}
           empty={
             query ? (
               <EmptyState

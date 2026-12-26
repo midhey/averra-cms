@@ -128,7 +128,15 @@ describe('planFor', () => {
     assert.equal(result.styleOnly, false)
     assert.equal(result.styleGuards, true)
     assert.deepEqual(tests(result), {
-      '@averra/admin': ['src/pages/', 'src/learn/', 'src/publish/', 'src/screens/', 'src/status/'],
+      '@averra/admin': [
+        'src/pages/',
+        'src/editor/',
+        'src/header/',
+        'src/learn/',
+        'src/publish/',
+        'src/screens/',
+        'src/status/',
+      ],
     })
   })
 
@@ -354,6 +362,13 @@ describe('planFor', () => {
     assert.equal(plan(['scripts/check-quick.mjs']).scriptsTests, true)
     assert.equal(plan(['package.json']).scriptsTests, true)
     assert.equal(plan(['apps/api/package.json']).scriptsTests, false)
+  })
+
+  it('код и тесты админки — тоже: новый импорт между папками меняет таблицу разделов', () => {
+    assert.equal(plan(['apps/admin/src/header/header-format.ts']).scriptsTests, true)
+    assert.equal(plan(['apps/admin/src/editor/Editor.test.tsx']).scriptsTests, true)
+    assert.equal(plan(['apps/admin/src/pages/Pages.module.scss']).scriptsTests, false)
+    assert.equal(plan(['apps/api/src/app.ts']).scriptsTests, false)
   })
 
   it('пакет без скрипта typecheck в список не попадает', () => {

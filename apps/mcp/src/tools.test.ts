@@ -391,6 +391,27 @@ describe('инструменты', () => {
     expect(page.published?.blocks).toHaveLength(3)
   })
 
+  it('вложенная страница: адрес вместе с разделом, без раздела — понятный отказ', async () => {
+    const ref = { slug: 'uslugi/remont' }
+    const input = SaveDraftInput.parse({ ...ref, title: 'Ремонт', content: demoPage })
+    await expect(tools.saveDraft({ ...input, updatedAt: null })).rejects.toThrow(
+      'Раздела /uslugi/ нет',
+    )
+    await tools.saveDraft(
+      SaveDraftInput.parse({ slug: 'uslugi', title: 'Услуги', content: demoPage }),
+    )
+    const { updatedAt } = await tools.saveDraft({ ...input, updatedAt: null })
+    await tools.saveDraft({ ...input, title: 'Ремонт квартир', updatedAt })
+    await tools.publishPage(ref)
+    expect(await tools.getPage(ref)).toMatchObject({
+      slug: 'uslugi/remont',
+      publishedTitle: 'Ремонт квартир',
+    })
+    await expect(tools.saveDraft({ ...input, updatedAt: null })).rejects.toThrow(
+      'Страница /uslugi/remont/ уже есть',
+    )
+  })
+
   it('задают и читают SEO страницы той же схемой и возвращают советы по нему', async () => {
     const ref = { slug: 'seo-mcp' }
     const seo = {

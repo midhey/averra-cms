@@ -1,9 +1,11 @@
 import { Link } from '@tanstack/react-router'
 import type { ReactNode } from 'react'
 import { relativeTime } from '../format/time'
-import { formatDateTime, pageNote, pagePath, pageState } from '../pages-format'
+import { filterPages, formatDateTime, pageNote, pagePath, pageState } from '../pages-format'
 import { type Column, DataTable } from '../ui/DataTable'
 import { StatusPill } from '../ui/StatusPill'
+import { PHONE_SCREEN, useMediaQuery } from '../ui/use-media-query'
+import { type PageTreeRow, type PageTreeState, pageTreeRows } from './page-tree'
 
 export type PageRow = {
   slug: string
@@ -14,9 +16,13 @@ export type PageRow = {
 }
 
 type PagesTableProps = {
+  /** Все страницы сайта: поиск и порядок дерева — дело таблицы */
   pages: readonly PageRow[]
-  /** Колонка действий («Удалить»): только тем, кто управляет страницами */
-  actions?: (page: PageRow) => ReactNode
+  /** Что ищут. Пока идёт поиск, разделы раскрыты: найденное не прячется в свёрнутом */
+  search: string
+  tree: PageTreeState
+  /** Колонка действий: только тем, кто управляет страницами */
+  actions?: ((page: PageRow) => ReactNode) | undefined
   /** Что показать, когда поиск ничего не нашёл */
   empty?: ReactNode
 }
@@ -31,17 +37,24 @@ export function RelativeTime({ iso }: { iso: string }) {
   )
 }
 
+type Row = PageTreeRow<PageRow>
+
 /**
- * Таблица страниц сайта, как в концепте: страница (ссылка в редактор), адрес, состояние
- * и когда менялась. Подпись «Страницы» — по ней таблицу находит диктор (и e2e)
+ * Страницы сайта деревом: страница (ссылка в редактор), адрес, состояние и когда менялась. Раздел
+ * сворачивается; на телефоне строка — карточка со сдвигом, разделы там всегда раскрыты. Подпись
+ * «Страницы» — по ней таблицу находит диктор (и e2e)
  */
-export function PagesTable({ pages, actions, empty }: PagesTableProps) {
-  const columns: Column<PageRow>[] = [
+export function PagesTable({ pages, search, tree, actions, empty }: PagesTableProps) {
+  const phone = useMediaQuery(PHONE_SCREEN)
+  const collapsible = !phone && search.trim() === ''
+  const rows = pageTreeRows(filterPages(pages, search), collapsible ? tree.collapsed : undefined)
+  const columns: Column<Row>[] = [
     {
       key: 'title',
       header: 'Страница',
       wrap: 'anywhere',
-      cell: (page) => (
+      width: '37%',
+      cell: ({ page }) => (
         <Link to="/pages/$slug" params={{ slug: page.slug }}>
           {page.title}
         </Link>
@@ -53,7 +66,10 @@ export function PagesTable({ pages, actions, empty }: PagesTableProps) {
       mono: true,
       muted: true,
       wrap: 'anywhere',
-      cell: (page) => {
+      width: '25%',
+      minWidth: '5.5rem',
+      card: 'line',
+      cell: ({ page }) => {
         const note = pageNote(page.slug)
         return note ? `${pagePath(page.slug)} · ${note}` : pagePath(page.slug)
       },
@@ -62,7 +78,8 @@ export function PagesTable({ pages, actions, empty }: PagesTableProps) {
       key: 'state',
       header: 'Состояние',
       wrap: 'nowrap',
-      cell: (page) => {
+      card: 'plain',
+      cell: ({ page }) => {
         const state = pageState(page)
         if (page.publishedAt === null)
           return <StatusPill tone={state.tone}>{state.label}</StatusPill>
@@ -84,7 +101,8 @@ export function PagesTable({ pages, actions, empty }: PagesTableProps) {
       header: 'Изменена',
       muted: true,
       wrap: 'nowrap',
-      cell: (page) => <RelativeTime iso={page.updatedAt} />,
+      card: 'hidden',
+      cell: ({ page }) => <RelativeTime iso={page.updatedAt} />,
     },
   ]
   if (actions) {
@@ -94,16 +112,32 @@ export function PagesTable({ pages, actions, empty }: PagesTableProps) {
       align: 'end',
       wrap: 'nowrap',
       pinned: true,
-      cell: actions,
+      cell: ({ page }) => actions(page),
     })
   }
   return (
     <DataTable
       caption="Страницы"
       columns={columns}
-      rows={pages}
-      rowKey={(page) => page.slug}
+      rows={rows}
+      rowKey={({ page }) => page.slug}
       empty={empty}
+      tree={{
+        depth: ({ depth }) => depth,
+        // Считаем по всем страницам, а не по найденным: при поиске названия не прыгают вбок
+        flat: !pageTreeRows(pages).some(({ hasNested }) => hasNested),
+        toggle: collapsible
+          ? ({ page, hasNested }) => {
+              if (!hasNested) return undefined
+              const expanded = !tree.collapsed.has(page.slug)
+              return {
+                expanded,
+                label: `${expanded ? 'Свернуть' : 'Развернуть'} раздел «${page.title}»`,
+                onToggle: () => tree.toggle(page.slug),
+              }
+            }
+          : undefined,
+      }}
     />
   )
 }

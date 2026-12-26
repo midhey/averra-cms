@@ -128,6 +128,49 @@ describe('JSON-LD хлебных крошек', () => {
     ).toEqual(['Ремонт и Ко', 'Цены'])
   })
 
+  it('у вложенной страницы — с опубликованными разделами по порядку', () => {
+    const sections = [
+      { slug: 'uslugi', title: 'Услуги' },
+      { slug: 'uslugi/remont', title: 'Ремонт' },
+      { slug: 'drugoe', title: 'Другое' },
+    ]
+    const nested = page('uslugi/remont/vannaya', { title: 'Ванная' })
+    const items = (list: typeof sections) =>
+      jsonLd(breadcrumbJsonLd(site(), nested, list)).itemListElement
+    expect(items(sections)).toEqual([
+      { '@type': 'ListItem', position: 1, name: 'Главная', item: 'https://remont.example/' },
+      { '@type': 'ListItem', position: 2, name: 'Услуги', item: 'https://remont.example/uslugi/' },
+      {
+        '@type': 'ListItem',
+        position: 3,
+        name: 'Ремонт',
+        item: 'https://remont.example/uslugi/remont/',
+      },
+      {
+        '@type': 'ListItem',
+        position: 4,
+        name: 'Ванная',
+        item: 'https://remont.example/uslugi/remont/vannaya/',
+      },
+    ])
+    // Раздел не опубликован — его в пути нет, остальные на месте
+    expect(items(sections.slice(1)).map((item: { name: string }) => item.name)).toEqual([
+      'Главная',
+      'Ремонт',
+      'Ванная',
+    ])
+  })
+
+  it('вложенный адрес — в canonical, карточке для соцсетей и карте сайта', () => {
+    const nested = page('uslugi/remont')
+    const html = head(site(), nested)
+    expect(html).toContain('<link rel="canonical" href="https://remont.example/uslugi/remont/">')
+    expect(html).toContain('content="https://remont.example/og/uslugi/remont.png?v=')
+    expect(sitemapXml(site(), [nested])).toContain(
+      '<loc>https://remont.example/uslugi/remont/</loc>',
+    )
+  })
+
   it('не выводит разметку на главной, вне индекса, без домена и по настройке', () => {
     for (const slug of ['index', '404', 'api', '500'])
       expect(breadcrumbJsonLd(site(), page(slug))).toBeUndefined()

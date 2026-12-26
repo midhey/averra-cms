@@ -22,6 +22,7 @@ import { type DbOrTx, enqueueMail } from '../../mail/outbox'
 import { leadFormLine } from '../../mail/templates/lead-new'
 import { toMailLine } from '../../mail/templates/line'
 import { type NotifyDeps, notify } from '../../notifications/notify'
+import { movedPageSlug } from '../shared/page-moves'
 import { policyOf } from '../shared/policy-page'
 import { publishedFooter } from '../shared/stored-footer'
 import { leadsRepo } from './repo'
@@ -60,16 +61,54 @@ async function publishedVersion(db: Db, pageId: string) {
   return revision?.version ?? null
 }
 
+/** Время публикации из адреса формы (?v=, его ставит сборка сайта). Не время — undefined */
+function seenDate(seenAt: string | undefined) {
+  const at = seenAt ? new Date(seenAt) : undefined
+  return at && !Number.isNaN(at.getTime()) ? at : undefined
+}
+
+/**
+ * Нынешний адрес страницы, которую видел посетитель, если по адресу формы теперь другая. Прежний
+ * адрес перенесённой страницы могла занять её копия, а у копии те же id блоков: по адресу и блоку их
+ * не различить, а версия с этим временем публикации есть только у той, что была открыта.
+ * undefined — по адресу всё та же страница или версию не узнать
+ */
+async function seenPageSlug(
+  db: Db,
+  siteId: string,
+  slug: string,
+  blockId: string,
+  seenAt: string | undefined,
+) {
+  const at = seenDate(seenAt)
+  if (!at) return undefined
+  const block = JSON.stringify({ blocks: [{ id: blockId, type: 'form' }] })
+  const seen = await db
+    .selectDistinct({ slug: pages.slug })
+    .from(pageRevisions)
+    .innerJoin(pages, eq(pages.id, pageRevisions.pageId))
+    .where(
+      and(
+        eq(pageRevisions.siteId, siteId),
+        eq(pageRevisions.publishedAt, at),
+        sql`${pageRevisions.content} @> ${block}::jsonb`,
+      ),
+    )
+  // Две страницы опубликовали в одну миллисекунду — не гадаем
+  const [only, another] = seen
+  return only && !another && only.slug !== slug ? only.slug : undefined
+}
+
 /**
  * Согласие из той версии страницы, которую видел посетитель: seenAt — время её публикации из
- * адреса формы (?v=, его ставит сборка сайта). Вкладку могли открыть до новой публикации, и
+ * адреса формы (?v=). Вкладку могли открыть до новой публикации, и
  * в заявку должен лечь текст согласия и ссылка на политику, под которыми человек поставил
  * флажок. undefined — такой версии нет (адрес подделан, страницу пересоздали) или в ней нет
  * этой формы: тогда остаётся согласие нынешней версии, как раньше
  */
 async function seenConsent(db: Db, pageId: string, blockId: string, seenAt: string | undefined) {
-  const at = seenAt ? new Date(seenAt) : undefined
-  if (!at || Number.isNaN(at.getTime())) return undefined
+  const at = seenDate(seenAt)
+  if (!at) return undefined
   const [revision] = await db
     .select({ version: pageRevisions.version, content: pageRevisions.content })
     .from(pageRevisions)
@@ -100,6 +139,24 @@ export async function findPublishedForm(
   blockId: string,
   log?: (message: string) => void,
   seenAt?: string,
+): Promise<PublishedForm | undefined> {
+  const seen = await seenPageSlug(db, siteId, slug, blockId, seenAt)
+  if (seen !== undefined) return formAt(db, siteId, seen, blockId, log, seenAt)
+  const found = await formAt(db, siteId, slug, blockId, log, seenAt)
+  if (found) return found
+  // Страницу перенесли, а посетитель открыл её раньше или сайт ещё не пересобран: форма шлёт
+  // прежний адрес. Заявка не теряется — она ложится к странице по нынешнему
+  const moved = await movedPageSlug(db, siteId, slug)
+  return moved === undefined ? undefined : formAt(db, siteId, moved, blockId, log, seenAt)
+}
+
+async function formAt(
+  db: Db,
+  siteId: string,
+  slug: string,
+  blockId: string,
+  log: ((message: string) => void) | undefined,
+  seenAt: string | undefined,
 ): Promise<PublishedForm | undefined> {
   if (blockId === FOOTER_FORM_ID) return findFooterForm(db, siteId, slug)
   const [row] = await db

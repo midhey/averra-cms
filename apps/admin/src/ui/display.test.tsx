@@ -88,6 +88,73 @@ describe('DataTable', () => {
     expect(cells[2]?.className).toContain('pinned')
   })
 
+  it('место в карточке задаёт колонка: своей строкой, без подписи или никак', () => {
+    render(
+      <DataTable
+        caption="Страницы"
+        columns={[
+          { key: 'title', header: 'Страница', cell: (page: Page) => page.title },
+          { key: 'slug', header: 'Адрес', card: 'line', cell: (page: Page) => page.slug },
+          { key: 'state', header: 'Состояние', card: 'plain', cell: () => 'На сайте' },
+          { key: 'date', header: 'Изменена', card: 'hidden', cell: () => 'вчера' },
+        ]}
+        rows={[{ title: 'Цены', slug: '/ceny' }]}
+        rowKey={(page) => page.slug}
+      />,
+    )
+    const cells = screen.getAllByRole('cell')
+    expect(cells.map((cell) => cell.getAttribute('data-card'))).toEqual(['line', 'plain', 'hidden'])
+    expect(cells.every((cell) => cell.getAttribute('data-label') === null)).toBe(true)
+  })
+
+  it('дерево: уровень строки и кнопка сворачивания с состоянием', async () => {
+    const user = userEvent.setup()
+    const onToggle = vi.fn()
+    render(
+      <DataTable
+        caption="Страницы"
+        columns={columns}
+        rows={[
+          { title: 'О студии', slug: 'o' },
+          { title: 'Вакансии', slug: 'o/v' },
+        ]}
+        rowKey={(page) => page.slug}
+        tree={{
+          depth: (page) => page.slug.split('/').length - 1,
+          toggle: (page) =>
+            page.slug === 'o'
+              ? { expanded: true, label: 'Свернуть раздел «О студии»', onToggle }
+              : undefined,
+        }}
+      />,
+    )
+    const rows = screen.getAllByRole('row').slice(1)
+    expect(rows.map((row) => row.style.getPropertyValue('--tree-depth'))).toEqual(['0', '1'])
+    const toggle = screen.getByRole('button', { name: 'Свернуть раздел «О студии»' })
+    expect(toggle.getAttribute('aria-expanded')).toBe('true')
+    await user.click(toggle)
+    expect(onToggle).toHaveBeenCalledOnce()
+    // У строки без вложенных кнопки нет
+    expect(screen.getAllByRole('button')).toHaveLength(1)
+  })
+
+  it('дерево без вложенных: места под кнопку сворачивания нет', () => {
+    const table = (flat: boolean) => (
+      <DataTable
+        caption="Страницы"
+        columns={columns}
+        rows={[{ title: 'О студии', slug: 'o' }]}
+        rowKey={(page) => page.slug}
+        tree={{ depth: () => 0, flat }}
+      />
+    )
+    const { rerender } = render(table(false))
+    // Место под кнопку и название
+    expect(screen.getByRole('rowheader').firstElementChild?.children).toHaveLength(2)
+    rerender(table(true))
+    expect(screen.getByRole('rowheader').firstElementChild?.children).toHaveLength(1)
+  })
+
   it('пустая — вместо таблицы пустое состояние', () => {
     render(
       <DataTable
@@ -115,6 +182,15 @@ describe('InlineAlert', () => {
     )
     expect(screen.getByRole('alert').textContent).toContain('Не вышло сохранить')
     expect(screen.getAllByRole('alert')).toHaveLength(1)
+  })
+
+  it('icon={false} — пояснение без значка', () => {
+    const { container } = render(
+      <InlineAlert tone="info" icon={false}>
+        Ссылки обновятся сами
+      </InlineAlert>,
+    )
+    expect(container.querySelector('svg')).toBeNull()
   })
 
   it('live — role="status", постоянная ошибка static — без role="alert"', () => {
