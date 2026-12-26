@@ -1,5 +1,88 @@
 # Changelog
 
+## [0.22.0](https://github.com/midhey/averra-cms/compare/v0.21.0...v0.22.0) (2026-12-26)
+
+
+### Features
+
+* **admin:** page sections, moving pages and safe section removal ([d14fd31](https://github.com/midhey/averra-cms/commit/d14fd31b6e722ac61c98f470c53c9aea875325c3))
+* **api:** site sections, moving pages and redirects from old addresses ([7a9ab43](https://github.com/midhey/averra-cms/commit/7a9ab436683afcb5096d67a5d09f41b20ba49200))
+* **blocks:** show breadcrumbs on pages inside sections ([9a232c7](https://github.com/midhey/averra-cms/commit/9a232c7beee05b729fd879731aced841e2117c91))
+* **learn:** record lesson audio on the server and redesign the voice screen ([9397bce](https://github.com/midhey/averra-cms/commit/9397bce0f2d40c5eda56c45ae5f8077dd1dd2394))
+* **mcp:** work with pages inside sections ([b435b1d](https://github.com/midhey/averra-cms/commit/b435b1db370840ec3a42fbb0d82f08d0d70ff547))
+* **renderer:** build pages inside sections and follow moved pages in dev ([fdb49a3](https://github.com/midhey/averra-cms/commit/fdb49a3777616579d462365e6b4c380626463a14))
+* **schema:** nested page addresses and links that follow a moved page ([16a2d21](https://github.com/midhey/averra-cms/commit/16a2d216b62c4e6133b256639fe7abd12c5f5e5b))
+
+
+### Bug Fixes
+
+* **admin:** keep the other person's header and footer texts on a look change ([6d985cb](https://github.com/midhey/averra-cms/commit/6d985cba34e31f1a9b5b1841717bdb90e2653134))
+* **admin:** lock the form while its content is about to be replaced ([13af567](https://github.com/midhey/averra-cms/commit/13af567611952e4532595fced917931846585b33))
+* **admin:** mention pnpm dev on connection loss only in development ([3a95aef](https://github.com/midhey/averra-cms/commit/3a95aef1b6d6a96262fda64252527eca9240eb05))
+* **admin:** polish the page tree, the address button and the theme preview ([1b5f1aa](https://github.com/midhey/averra-cms/commit/1b5f1aa7a2efbe40393ea38fa9d3d2ee7836e6f5))
+* **admin:** show the theme background and course blocks in every page preview ([df3b3e9](https://github.com/midhey/averra-cms/commit/df3b3e9feeea5e2fcd2ae973097d39b45307d19d))
+* **api:** check former addresses and the move right when a page is removed ([d02f11c](https://github.com/midhey/averra-cms/commit/d02f11cb0da21b93f8f16573feebdffefb1714c8))
+* **api:** do not split emoji when cutting long text ([dbbf99d](https://github.com/midhey/averra-cms/commit/dbbf99db7f272203ba9dd3f64434d8865453944b))
+* **api:** finish started requests before closing the database on shutdown ([23baf15](https://github.com/midhey/averra-cms/commit/23baf15ce030c4c79da638fa39ba437415df332a))
+* **api:** keep a lead with the page the visitor saw after its address was reused ([1cc23e2](https://github.com/midhey/averra-cms/commit/1cc23e2bfd4ef95543a464ab6ca97030d4bbe24b))
+* **auth:** count accepted code requests per mailbox even when no letter is sent ([9f82af2](https://github.com/midhey/averra-cms/commit/9f82af29f21a3e2f2ef1d207b30baca322d27df6))
+* **auth:** delete expired admin sessions with the hourly cleanup ([283bb65](https://github.com/midhey/averra-cms/commit/283bb655457321e4124aed8ecdfab1435b00cb1a))
+* **auth:** keep sign-in codes available when new addresses use up the limit ([40214d2](https://github.com/midhey/averra-cms/commit/40214d2a92aa244e6ef46cd7303b212e9a4c53ea))
+* **blocks:** darken the page under the cookie window on dark themes ([214dbda](https://github.com/midhey/averra-cms/commit/214dbda5649814aefaa4a09e85a638dcf1725b74))
+* **blocks:** keep a CSS mistake inside its own block ([cd0fbaf](https://github.com/midhey/averra-cms/commit/cd0fbaf9c77f0005fe2f29d558ea15935fcbeacd))
+* **blocks:** keep animations whose name starts with two dashes ([659f64c](https://github.com/midhey/averra-cms/commit/659f64ce73e0fbc1ae749fba2e5aa40c3922d3f6))
+* **blocks:** keep edits when a block or script changed before publishing ([aa7ed3f](https://github.com/midhey/averra-cms/commit/aa7ed3f2379fef21b0f2691010fc487ed368692b))
+* **cli:** print database errors of server commands without query values ([38c39ae](https://github.com/midhey/averra-cms/commit/38c39aea16456058af90747baa6255272829d45f))
+* **deploy:** account for the voice image when updating ([6b013ee](https://github.com/midhey/averra-cms/commit/6b013ee2af3e141f11990db76ee30cd8d872a7b3))
+* **deploy:** keep a backup valid when media is written during archiving ([0b29a8d](https://github.com/midhey/averra-cms/commit/0b29a8dc2bc6a5f3ad68f5051589f7eeff8e2365))
+* **deploy:** leave the server consistent after an interrupted or failed step ([35f0044](https://github.com/midhey/averra-cms/commit/35f0044768d563cd586c84df88c0fa0fb014dc98))
+* **deploy:** retry the rollback when the database drops out midway ([feae5bf](https://github.com/midhey/averra-cms/commit/feae5bf868a0165607096d6e455ab9fb9aca794b))
+* **deploy:** wait for the database before rolling an update back ([b8aa46a](https://github.com/midhey/averra-cms/commit/b8aa46ac704bc89a1e5c1ead8d91acfd8ba0a2b3))
+* **editor:** recognise your own save after several lost responses ([e4695c9](https://github.com/midhey/averra-cms/commit/e4695c94565e6cc16b4f894be8161e0a0b8b5d05))
+* **export:** say what the site data export leaves out ([baf96e3](https://github.com/midhey/averra-cms/commit/baf96e39cc97e77c3b1d05b411ee392d3849a385))
+* **forms:** clear a number field when its value is removed from outside ([1542e59](https://github.com/midhey/averra-cms/commit/1542e59d72ac6164fd713a102696b23dcd65346c))
+* **history:** drop the reload request once the screen has a fresh draft ([4724002](https://github.com/midhey/averra-cms/commit/47240027d6538b9f989c92e0f1741d3360350751))
+* **history:** say when a restored version is not on the screen yet ([0ca6fac](https://github.com/midhey/averra-cms/commit/0ca6facd283051db81af0ae9670c9920535232e0))
+* **invitations:** keep an owner's pending invitation and queue concurrent ones ([41dd8fa](https://github.com/midhey/averra-cms/commit/41dd8faac72de50e58ef3257762c63df2bd830e9))
+* **learn:** delete voice recordings that nothing has needed for a month ([5ef0a18](https://github.com/midhey/averra-cms/commit/5ef0a1854da29c128855edc642e4d574aa591091))
+* **learn:** find studies recorded by an older version on sign-in ([c855de7](https://github.com/midhey/averra-cms/commit/c855de7406300de28d103c49954ffa492e9fca9e))
+* **learn:** finish automatic refunds in the background ([4f5ec3c](https://github.com/midhey/averra-cms/commit/4f5ec3c74f2b56c90b96d4722c72dd9e98bf4bbd))
+* **learn:** forget recording failures of disconnected computers ([ea71f57](https://github.com/midhey/averra-cms/commit/ea71f577c1efba2b3a76dd30180fe6a8918a454a))
+* **learn:** keep a running placement test when a background request fails ([4b3e38f](https://github.com/midhey/averra-cms/commit/4b3e38fcbc0eaf0d1a639eda416d0675b1c2647d))
+* **learn:** keep checked answers when returning to a lesson step ([69801df](https://github.com/midhey/averra-cms/commit/69801df11a74d22e6579a96cea8eacb7a5b10df4))
+* **learn:** keep recording on the server when one phrase fails ([0c6a1f1](https://github.com/midhey/averra-cms/commit/0c6a1f1077dbfac3848a753ade1a20c2fc734ad5))
+* **learn:** keep the saved text and unsaved edits when a reload fails ([beeb942](https://github.com/midhey/averra-cms/commit/beeb94231911f8b776e73dc460a26f204976a459))
+* **learn:** keep the start date when access is granted again ([03ef3c3](https://github.com/midhey/averra-cms/commit/03ef3c35bb96d7e75808e5892f52990f93d4fae5))
+* **learn:** offer to move guest progress made after a session ends ([90e438a](https://github.com/midhey/averra-cms/commit/90e438ab81f0f18b1aa04c61d2b2f6ebcb8740f8))
+* **learn:** pause editing while a fresh draft is loading ([29b0db4](https://github.com/midhey/averra-cms/commit/29b0db4766b87c55a49cc1db92c3471610598ffc))
+* **learn:** report failed phrases again after the server restarts ([52f8365](https://github.com/midhey/averra-cms/commit/52f836546aeee62d88462aa839912d8de923dc0e))
+* **learn:** save the first visited materials for offline use ([cba7178](https://github.com/midhey/averra-cms/commit/cba7178218c36fdd6dedd1a233965124dd4af780))
+* **learn:** show the saved article and test bank when reloading them fails ([0dd2dbc](https://github.com/midhey/averra-cms/commit/0dd2dbc4c89b2ede6948564b62671bcaf42b4ab1))
+* **learn:** show which phrases were not recorded and why ([cd0d758](https://github.com/midhey/averra-cms/commit/cd0d7584b4019a8cf1602c4dc88b3dbaa69ce59b))
+* **learn:** stop the refund check between payments on shutdown ([1f522e6](https://github.com/midhey/averra-cms/commit/1f522e6f22423c9466f29cd26d5b4f9230437fab))
+* **learn:** stop the voice connector from re-recording failed phrases ([dba09e1](https://github.com/midhey/averra-cms/commit/dba09e1b3fff603d1fda4d6e924a12e5d7504424))
+* **learn:** warn before a unit leaves a module that students paid for ([f5eeecb](https://github.com/midhey/averra-cms/commit/f5eeecb47025aebfeca87b49497892e38452d901))
+* **mail:** give a server that did not confirm a letter time to recover ([1726a1a](https://github.com/midhey/averra-cms/commit/1726a1a552ce5a5f6f5e941091abf17e476aac58))
+* **mail:** keep other letters moving when the server drops one of them ([82f002d](https://github.com/midhey/averra-cms/commit/82f002de5231703ba00f936dd6d372b2d406e4e4))
+* **mail:** require the draft version when a token discards a mail draft ([6649181](https://github.com/midhey/averra-cms/commit/6649181d5b746d3fc569d8222a4ed3e7a4a4e3d9))
+* **mcp:** answer correctly on a client installation ([9b200da](https://github.com/midhey/averra-cms/commit/9b200daa336f4d7443ee7fbd9bd10d4878882ffb))
+* **mcp:** finish the sentence in the save_draft next step ([4ce66af](https://github.com/midhey/averra-cms/commit/4ce66af9b0b467ec8f1849b2527f7e4117ddf25f))
+* **media:** keep an image that is being placed while someone deletes it ([2fe6d86](https://github.com/midhey/averra-cms/commit/2fe6d869e58e1ae7998826d146a0e20759196d83))
+* **media:** name the cabinet logo and course covers as places a picture is used ([eb3fe15](https://github.com/midhey/averra-cms/commit/eb3fe15785dcfbd4e8c4d1aab4a1efd63102e84f))
+* **publish:** keep the last successful build in the build log ([c39aef1](https://github.com/midhey/averra-cms/commit/c39aef1b8ee1632f242a9257b6ed895130462337))
+* **schema:** name the nested page when its address is taken on section removal ([318f31e](https://github.com/midhey/averra-cms/commit/318f31ec48911912f2c5b574da49343f7f1e0b1b))
+* **seo:** keep a page in the sitemap when its canonical spells the domain differently ([1b638f9](https://github.com/midhey/averra-cms/commit/1b638f918fb27797450e219ec5ed6f5343ed7a0a))
+* **settings:** keep settings that someone else saved while the form was open ([bbc6f99](https://github.com/midhey/averra-cms/commit/bbc6f994a4cc02d0b208636c1c352520717098b2))
+* **template:** export a site whose organisation details sit in short fields ([04ea61d](https://github.com/midhey/averra-cms/commit/04ea61d323600a4c8c12d3829b7aa9f2dd6cf3d9))
+* **template:** import pictures stored larger than the upload limit ([7240884](https://github.com/midhey/averra-cms/commit/724088446738ceb3ad691330ab63001ecc0698e1))
+* **template:** treat fields of own blocks as plain text on export ([ae13fbd](https://github.com/midhey/averra-cms/commit/ae13fbdc49394a155496ddbef1415ac93c5c78bc))
+* **theme:** keep own theme settings when a ready-made theme is picked ([2ee36b4](https://github.com/midhey/averra-cms/commit/2ee36b4c98c0cf010c7eb2e037be33821b03ce7b))
+
+
+### Performance Improvements
+
+* **learn:** read only the needed answers for the student list and overview ([8242334](https://github.com/midhey/averra-cms/commit/824233491978cc56791c2ca2b4d71bebad675e1b))
+
 ## [0.21.0](https://github.com/midhey/averra-cms/compare/v0.20.0...v0.21.0) (2026-12-24)
 
 
