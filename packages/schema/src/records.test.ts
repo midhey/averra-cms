@@ -4,6 +4,7 @@ import { PageContent } from './page'
 import { recordListIssues, recordPlaceIssues } from './record-blocks'
 import {
   PORTFOLIO_TYPE_KEY,
+  recordPresetDescription,
   recordPresetFields,
   recordSectionContent,
   recordTemplateContent,
@@ -187,6 +188,9 @@ describe('предустановки', () => {
       )
     }
     expect(recordPresetFields('custom', none)).toEqual([])
+    // И подпись выбора поле, которого не будет, не обещает
+    expect(recordPresetDescription('portfolio', none)).not.toContain('услуга')
+    expect(recordPresetDescription('portfolio', new Set([SERVICES_TYPE_KEY]))).toContain('услуга')
   })
 
   it('слова для админки есть у готовых типов, пока их слово не поменяли', () => {

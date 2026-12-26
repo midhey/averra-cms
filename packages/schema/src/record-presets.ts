@@ -80,6 +80,15 @@ export function recordTypeWords({ key, accusative }: { key: string; accusative: 
 }
 
 /**
+ * Что будет в новом типе — подпись под выбором. Поле «Услуга» у портфолио появляется, только если
+ * услуги уже есть (recordPresetFields): без них обещать его нельзя
+ */
+export const recordPresetDescription = (preset: RecordPresetId, existing: ReadonlySet<string>) =>
+  preset === 'portfolio' && !existing.has(SERVICES_TYPE_KEY)
+    ? 'Фотографии, год, рассказ о работе'
+    : recordPresets[preset].description
+
+/**
  * Поля предустановки. Связь ставится, только если второй тип на сайте уже есть: поле, которое ни с
  * чем не связано, в форме записи было бы пустым выбором
  */

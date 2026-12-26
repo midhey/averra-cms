@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { visibleBlocks } from './define-block'
 import { legalPages } from './legal'
 import {
   ExistingPageSlug,
@@ -89,16 +90,24 @@ export function pageTrail(
   ]
 }
 
+type CrumbContent = {
+  window?: unknown
+  blocks?: readonly { type?: unknown; hidden?: boolean | undefined }[] | undefined
+}
+
 /**
- * Есть ли на странице видимые крошки: только у вложенной. Страницы верхнего уровня не меняются, а
- * окну крошки ни к чему — ни в самом окне, ни по его адресу
+ * Есть ли на странице видимые крошки: у вложенной и у той, что начинается со списка записей, — это
+ * раздел «Услуги» или «Портфолио», и крошки у него те же, что у записей внутри. Остальные страницы
+ * верхнего уровня не меняются, а окну крошки ни к чему — ни в самом окне, ни по его адресу
  */
-export const showsPageCrumbs = (page: { slug: string; content: { window?: unknown } }) =>
-  parentPageSlug(page.slug) !== null && page.content.window === undefined
+export const showsPageCrumbs = ({ slug, content }: { slug: string; content: CrumbContent }) =>
+  content.window === undefined &&
+  !isStandalonePageSlug(slug) &&
+  (parentPageSlug(slug) !== null || visibleBlocks(content.blocks ?? [])[0]?.type === 'record-list')
 
 /** Видимые крошки страницы; пусто — крошек нет */
 export const pageCrumbs = (
-  page: CrumbPage & { content: { window?: unknown } },
+  page: CrumbPage & { content: CrumbContent },
   sections: readonly CrumbPage[],
   homeLabel = '',
 ) => (showsPageCrumbs(page) ? pageTrail(page, sections, homeLabel) : [])

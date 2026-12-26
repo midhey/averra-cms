@@ -3,6 +3,7 @@ import {
   type NewRecordTypeInput,
   PORTFOLIO_TYPE_KEY,
   type RecordPresetId,
+  recordPresetDescription,
   recordPresets,
   SERVICES_TYPE_KEY,
 } from '@averra/schema'
@@ -148,7 +149,9 @@ export function NewRecordTypeDialog({
               <span data-part="option-text">
                 {recordPresets[id].title}
                 <span data-part="option-hint">
-                  {taken(id) ? 'Такой тип на сайте уже есть' : recordPresets[id].description}
+                  {taken(id)
+                    ? 'Такой тип на сайте уже есть'
+                    : recordPresetDescription(id, existing)}
                 </span>
               </span>
             </ChoiceOption>

@@ -224,4 +224,17 @@ describe('хлебные крошки', () => {
     expect(pageCrumbs({ ...nested, content: { window: { title: '' } } }, sections)).toEqual([])
     expect(labels(pageTrail(top, sections))).toEqual(['Главная', 'О студии'])
   })
+
+  it('страница верхнего уровня, которая начинается со списка записей, — раздел: крошки видны', () => {
+    const list = { type: 'record-list' }
+    const works = (slug: string, blocks: { type: string; hidden?: boolean }[]) => ({
+      ...page(slug, 'Портфолио'),
+      content: { blocks },
+    })
+    expect(labels(pageCrumbs(works('portfolio', [list]), []))).toEqual(['Главная', 'Портфолио'])
+    expect(showsPageCrumbs(works('portfolio', [{ type: 'hero', hidden: true }, list]))).toBe(true)
+    expect(showsPageCrumbs(works('portfolio', [{ type: 'hero' }, list]))).toBe(false)
+    expect(showsPageCrumbs(works('portfolio', [{ ...list, hidden: true }]))).toBe(false)
+    expect(showsPageCrumbs(works('index', [list]))).toBe(false)
+  })
 })
