@@ -1,9 +1,10 @@
 import { existsSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
+import { form } from '@averra/schema'
 import { publishDir, urls } from '../urls'
 import { expect, sites, test } from './fixtures'
-import { addRecord, addServicesAndPortfolio } from './records-site'
+import { addRecord, addServicesAndPortfolio, savePage } from './records-site'
 import { serveRelease } from './release-server'
 
 // Записи на сайте: страница услуги из шаблона, прежний адрес, список портфолио с фильтром. Сайт
@@ -120,4 +121,55 @@ test('@smoke собранный сайт: страницы записей и ф�
     await context.close()
     server.close()
   }
+})
+
+test('заявка с собранной страницы записи: «Спасибо» там же, в карточке — адрес записи', async ({
+  page,
+  browser,
+  demoSite,
+}) => {
+  test.setTimeout(180_000)
+  const siteId = demoSite.id
+  await addServicesAndPortfolio(siteId)
+  await savePage(siteId, '-uslugi', 'Услуги', [
+    { id: 'record', type: 'record-hero', props: {} },
+    { id: 'zayavka', type: 'form', props: form.example },
+  ])
+  const remont = await addRecord(siteId, 'uslugi', 'remont', 'Ремонт квартир под ключ')
+  await addRecord(siteId, 'uslugi', 'dizayn', 'Дизайн-проект')
+  const release = join(publishDir, siteId, 'current')
+  const built = join(release, 'uslugi', 'remont', 'index.html')
+  // Форма у страниц записей общая: чья это страница, API узнаёт по id записи в адресе формы
+  await expect
+    .poll(async () => (existsSync(built) ? readFile(built, 'utf8') : ''), { timeout: 120_000 })
+    .toContain(`r=${remont}`)
+  const server = await serveRelease(release)
+  const context = await browser.newContext({
+    javaScriptEnabled: false,
+    storageState: { cookies: [], origins: [] },
+    locale: 'ru-RU',
+    extraHTTPHeaders: { 'x-forwarded-for': `10.22.0.${Date.now() % 250}` },
+  })
+  const name = `Заявка с услуги ${Date.now()}`
+  try {
+    const site = await context.newPage()
+    await site.goto(`${server.url}/uslugi/remont/`)
+    const lead = site.getByRole('form', { name: form.example.title })
+    await lead.getByLabel('Имя').fill(name)
+    await lead.getByLabel('Телефон').fill('+7 900 111-22-33')
+    await lead.getByLabel('Я согласен на обработку персональных данных').check()
+    await lead.getByRole('button', { name: 'Отправить заявку' }).click()
+    await expect(site.getByText('Спасибо! Заявка отправлена')).toBeVisible()
+    expect(new URL(site.url()).pathname).toBe('/uslugi/remont/')
+  } finally {
+    await context.close()
+    server.close()
+  }
+  await page.goto('/leads')
+  await page
+    .getByRole('list', { name: 'Список заявок' })
+    .getByRole('link')
+    .filter({ hasText: name })
+    .click()
+  await expect(page.getByRole('article', { name })).toContainText('/uslugi/remont')
 })

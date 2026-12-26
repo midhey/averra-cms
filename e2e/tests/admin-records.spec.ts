@@ -1,6 +1,7 @@
 import type { Page } from '@playwright/test'
 import { urls } from '../urls'
 import { confirmDialog, expect, firstArrow, sites, test } from './fixtures'
+import { newMember } from './people'
 import { addRecord, addServicesAndPortfolio, savePage } from './records-site'
 
 // Записи в админке: тип из готового набора, запись от окна «Добавить» до страницы на сайте, порядок
@@ -243,9 +244,30 @@ test('телефон: список и запись помещаются, дей�
   await dialog.getByRole('checkbox', { name: 'Загородный дом, 180 м²' }).check()
   await dialog.getByRole('button', { name: 'Готово' }).click()
   await expect(page.getByRole('button', { name: 'Выбрать работы' })).toBeFocused()
+  const chip = page.getByRole('button', { name: 'Убрать «Загородный дом, 180 м²»' })
+  const target = await chip.boundingBox()
+  expect(target?.width).toBeGreaterThanOrEqual(44)
+  expect(target?.height).toBeGreaterThanOrEqual(44)
+  await noOverflow(page)
   await page.getByRole('button', { name: 'В черновик' }).click()
   await expect(page.getByText('Есть правки')).toBeVisible()
   const record = await sites[':siteId'].records[':id'].$get({ param: { siteId, id } })
   if (record.status !== 200) throw new Error(`Запись: ${record.status}`)
   expect((await record.json()).content.values.works).toEqual([work])
+})
+
+test('редактор ведёт записи, а шаблон их страниц ему закрыт', async ({ browser, demoSite }) => {
+  await addServicesAndPortfolio(demoSite.id)
+  const id = await addRecord(demoSite.id, 'uslugi', 'remont', 'Ремонт')
+  const { context } = await newMember(browser, demoSite, 'editor')
+  try {
+    const page = await context.newPage()
+    await page.goto(`/records/uslugi/${id}`)
+    await expect(page.getByRole('button', { name: 'Сохранить черновик' })).toBeVisible()
+    await page.goto('/pages/-uslugi')
+    await expect(page.getByText('Шаблон страницы записи правит владелец')).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Опубликовать' })).toHaveCount(0)
+  } finally {
+    await context.close()
+  }
 })
