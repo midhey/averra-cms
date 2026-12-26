@@ -22,6 +22,7 @@ import {
 import { type RecordFieldInput, RecordFields } from './records'
 
 const mediaId = '3f1c2a4e-5b6d-4e7f-8a9b-0c1d2e3f4a5b'
+const otherId = '00000000-0000-4000-8000-000000000002'
 const photo = { mediaId, alt: 'Кухня после ремонта' }
 const record = (
   type: string,
@@ -126,6 +127,29 @@ describe('список записей', () => {
     })
     const props = { recordType: 'uslugi', pick: 'manual', records: [mediaId, uuid] }
     expect(ids(recordListView(recordList.props.parse(props), picked))).toEqual([uuid])
+  })
+
+  it('на странице записи её самой в списке нет, и предел считается без неё', () => {
+    const ids = (props: Record<string, unknown>) =>
+      list({ recordType: 'uslugi', ...props }, of('dizayn'))?.cards.map((card) => card.id)
+    expect(ids({ limit: 2 })).toEqual(['remont', 'ofisy'])
+    const manual = {
+      ...data,
+      records: data.records.map((item) => ({
+        ...item,
+        id: item.id === 'dizayn' ? mediaId : item.id === 'ofisy' ? otherId : item.id,
+      })),
+    }
+    const picked = recordIndex(manual)
+    const props = recordList.props.parse({
+      recordType: 'uslugi',
+      pick: 'manual',
+      records: [mediaId, otherId],
+      limit: 1,
+    })
+    expect(recordListView(props, picked, picked.byId.get(mediaId))?.cards).toMatchObject([
+      { id: otherId },
+    ])
   })
 
   it('фильтр — по связи, только встретившиеся варианты, в порядке записей', () => {

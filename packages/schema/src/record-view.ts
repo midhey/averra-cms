@@ -248,11 +248,13 @@ export function recordListView(
         : undefined
   const type = typeKey === undefined ? undefined : index.types.get(typeKey)
   if (!type) return null
-  const found = relation
-    ? relatedRecords(current?.values[relation.name], type.key, index)
-    : props.pick === 'manual'
-      ? relatedRecords(props.records, type.key, index)
-      : (index.byType.get(type.key) ?? []).filter((record) => record.id !== current?.id)
+  const found = (
+    relation
+      ? relatedRecords(current?.values[relation.name], type.key, index)
+      : props.pick === 'manual'
+        ? relatedRecords(props.records, type.key, index)
+        : (index.byType.get(type.key) ?? [])
+  ).filter((record) => record.id !== current?.id)
   const records = props.limit === undefined ? found : found.slice(0, props.limit)
   if (records.length === 0) return null
   const cards = records.map((record) => recordCard(record, index, props.hiddenFields))
