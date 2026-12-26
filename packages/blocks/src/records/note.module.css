@@ -1,0 +1,9 @@
+/* Как «Картинка удалена» в Picture.module.css: пунктир говорит, что это место, а не содержимое */
+.note {
+  padding: var(--space-6);
+  border: 1px dashed var(--color-border);
+  border-radius: var(--radius);
+  background: var(--color-surface);
+  color: var(--color-text);
+  text-align: center;
+}
