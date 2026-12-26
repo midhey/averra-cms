@@ -99,11 +99,16 @@ describe('значения записи', () => {
 
   it('черновик сохраняется наполовину пустым, публикация требует обязательного', () => {
     expect(recordValueIssues(fields, {}, 'draft').issues).toEqual([])
-    expect(recordValueIssues(fields, {}, 'publish').issues.map((i) => i.path.join('.'))).toEqual([
-      'content.values.price',
-    ])
+    const empty = [{ path: ['content', 'values', 'price'], message: 'Заполните «Цена»' }]
+    expect(recordValueIssues(fields, {}, 'publish').issues).toEqual(empty)
+    expect(recordValueIssues(fields, { price: ' ' }, 'publish').issues).toEqual(empty)
     expect(recordValueIssues(fields, { price: 'а'.repeat(11) }, 'draft').issues).toHaveLength(1)
-    expect(recordValueIssues(fields, { extra: 1 }, 'draft').issues).toHaveLength(1)
+    expect(recordValueIssues(fields, { extra: 1 }, 'draft').issues).toEqual([
+      {
+        path: ['content', 'values', 'extra'],
+        message: 'Поля с ключом «extra» у типа записей нет',
+      },
+    ])
   })
 
   it('выбор без ответа остаётся без ответа, а не первым вариантом', () => {

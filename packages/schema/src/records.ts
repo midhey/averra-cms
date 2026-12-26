@@ -235,6 +235,15 @@ export function recordTemplateKey(slug: string): string | undefined {
   return slug.startsWith('-') && key.success ? key.data : undefined
 }
 
+/**
+ * Черновик шаблона перед записью в базу: noindex стоит всегда. Своего адреса у шаблона нет, а прежняя
+ * версия Averra после отката увидела бы в нём обычную страницу — в поиск она попасть не должна
+ */
+export const recordTemplateDraft = <T extends { seo?: PageSeo | undefined }>(content: T): T => ({
+  ...content,
+  seo: { ...content.seo, noindex: true },
+})
+
 // ── Значения ────────────────────────────────────────────────────────────────────────────────
 
 type Values = Record<string, unknown>
@@ -439,15 +448,46 @@ function siteValue(field: RecordField | CustomField, value: unknown): unknown {
   return parsed.success ? parsed.data : undefined
 }
 
-/** Ошибки значений записи с путём от записи: content.values.price */
+/** Поле и значение по пути ошибки. Внутри картинки и ссылки полей типа уже нет */
+function fieldAt(
+  fields: readonly (RecordField | CustomField)[],
+  values: Values,
+  path: readonly (string | number)[],
+) {
+  let inner = fields
+  let found: RecordField | CustomField | undefined
+  let value: unknown = values
+  for (const part of path) {
+    value = isObject(value) || Array.isArray(value) ? (value as Values)[part] : undefined
+    if (typeof part === 'number') continue
+    found = inner.find((field) => field.name === part)
+    if (!found) return undefined
+    inner = 'fields' in found ? found.fields : []
+  }
+  return found && { label: found.label, value }
+}
+
+/**
+ * Ошибки значений записи с путём от записи: content.values.price. Пустое обязательное поле и ключ,
+ * которого у типа нет, названы словами: эти ошибки читает человек, а не форма
+ */
 export function recordValueIssues(fields: readonly RecordField[], values: Values, stage: Stage) {
   const result = recordValuesSchema(fields, stage).safeParse(values)
   return {
     values: result.success ? result.data : values,
-    issues: (result.error?.issues ?? []).map((issue) => ({
-      path: ['content', 'values', ...issue.path.map((part) => part as string | number)],
-      message: issue.message,
-    })),
+    issues: (result.error?.issues ?? []).flatMap((issue) => {
+      const at = issue.path.map((part) => part as string | number)
+      const path = ['content', 'values', ...at]
+      if (issue.code === 'unrecognized_keys') {
+        return issue.keys.map((key) => ({
+          path: [...path, key],
+          message: `Поля с ключом «${key}» у типа записей нет`,
+        }))
+      }
+      const field = fieldAt(fields, values, at)
+      const empty = field && isEmptyRecordValue(field.value)
+      return [{ path, message: empty ? `Заполните «${field.label}»` : issue.message }]
+    }),
   }
 }
 
