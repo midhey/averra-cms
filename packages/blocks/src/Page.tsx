@@ -7,8 +7,10 @@ import {
   mainHeadingBlock,
   type PageBlock,
   type PageContent,
+  type PageCrumb,
   visibleBlocks,
 } from '@averra/schema'
+import { Breadcrumbs } from './breadcrumbs/Breadcrumbs'
 import { Clients } from './clients/Clients'
 import { Contacts } from './contacts/Contacts'
 import { Cta } from './cta/Cta'
@@ -46,6 +48,8 @@ type PageProps = {
   onCustomBlockError?: (blockId: string, message: string) => void
   /** Предпросмотр в админке: вместо невыведенного своего блока — причина на его месте */
   preview?: boolean
+  /** Хлебные крошки над первым блоком (pageCrumbs). Пусто — крошек нет; в окне их не бывает */
+  crumbs?: readonly PageCrumb[] | undefined
   /**
    * Содержимое окна сайта (SiteWindows): без обёртки — секции прямо в содержимом окна (на них
    * «> section» в CSS окон), без main с id «К содержимому», и h1 нет — он у страницы под окном
@@ -61,6 +65,7 @@ export function Page({
   customBlocks = {},
   onCustomBlockError,
   preview = false,
+  crumbs = [],
   nested = false,
 }: PageProps) {
   const visible = visibleBlocks(content.blocks).filter((block) =>
@@ -92,11 +97,17 @@ export function Page({
   ))
   // Страница только из блоков «Текст» — документ: колонка текста встаёт по центру (Text.module.css)
   const textPage = visible.length > 0 && visible.every((block) => block.type === 'text')
+  // Крошки — вровень с первым блоком: у колонки текста по центру они тоже по центру
+  const first = visible[0]
+  const centered =
+    first?.type === 'text' &&
+    (first.props.column === 'center' || ((first.props.column ?? 'auto') === 'auto' && textPage))
   // id — цель «К содержимому» в шапке сайта (SiteHeader)
   return nested ? (
     blocks
   ) : (
     <main id={CONTENT_ID} data-text-page={textPage || undefined}>
+      {crumbs.length > 0 && <Breadcrumbs crumbs={crumbs} centered={centered} />}
       {blocks}
     </main>
   )

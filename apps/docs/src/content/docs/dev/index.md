@@ -73,7 +73,10 @@ pnpm dev
 [разметка местного бизнеса](https://developers.google.com/search/docs/appearance/structured-data/local-business).
 
 `BreadcrumbList` описывает путь от главной до опубликованной страницы с собственным каноническим
-адресом. На главной, вне индекса, на 404 и при выключенной настройке его нет. JSON кодируется
+адресом, у вложенной — с опубликованными разделами между ними. На главной, вне индекса, на 404 и при
+выключенной настройке его нет. Видимые крошки вложенной страницы (`packages/blocks/src/breadcrumbs`)
+и эту разметку строит одна функция `pageTrail` из `@averra/schema`; какой странице строка видна,
+решает `showsPageCrumbs` — по ней же шапка на такой странице не прозрачная. JSON кодируется
 перед вставкой в `<script type="application/ld+json">`. Настройки хранятся в `sites.settings` и
 проверяются схемами `@averra/schema`. Рендерер и предпросмотр админки строят `robots.txt` одной
 функцией `siteRobotsTxt`. [Формат хлебных крошек](https://developers.google.com/search/docs/appearance/structured-data/breadcrumb).

@@ -31,3 +31,26 @@
 .section[data-backdrop] > .inner {
   position: relative;
 }
+
+/* Под хлебными крошками (Breadcrumbs.tsx) первый блок не отступает на всю высоту секции: крошки
+   стоят над своим содержимым. Блоку с заливкой или фото отступ нужен снаружи, иначе они начинались
+   бы прямо под крошками. Свой блок — как написал автор: его CSS не перебиваем */
+[data-crumbs] + .section:not([data-tone="muted"], [data-backdrop], [data-custom-block]) {
+  padding-top: 1.125rem;
+}
+
+[data-crumbs] + .section[data-tone="muted"],
+[data-crumbs] + .section[data-backdrop] {
+  margin-top: 1.125rem;
+}
+
+@media (min-width: 40rem) {
+  [data-crumbs] + .section:not([data-tone="muted"], [data-backdrop], [data-custom-block]) {
+    padding-top: var(--space-6);
+  }
+
+  [data-crumbs] + .section[data-tone="muted"],
+  [data-crumbs] + .section[data-backdrop] {
+    margin-top: var(--space-6);
+  }
+}

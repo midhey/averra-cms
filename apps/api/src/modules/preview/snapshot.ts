@@ -57,16 +57,19 @@ export async function draftSnapshot(
     ...definitions.flatMap((definition) => cssMediaIds(definition.css)),
   ]
   // Для меню нужны лишь адреса и видимые id блоков, а не содержимое остальных страниц.
-  const drafts = (await repo.draftBlockOutlines(siteId)).map(({ slug, blocks }) => ({
+  const drafts = (await repo.draftBlockOutlines(siteId)).map(({ slug, title, blocks }) => ({
     slug,
+    title,
     blocks: visibleBlocks(blocks),
   }))
   const learn = await learnForSite.landing(
     siteId,
     landingCourseSlugs(drafts.flatMap(({ blocks }) => blocks)),
   )
-  const pages = drafts.map(({ slug, blocks }) => ({
+  // Заголовки — для хлебных крошек вложенной страницы
+  const pages = drafts.map(({ slug, title, blocks }) => ({
     slug,
+    title,
     content: {
       blocks: blocks
         .filter((block) => learnLandingBlockAvailable(block, learn))
@@ -86,6 +89,7 @@ export async function draftSnapshot(
       language: settings.language,
       policyPage: settings.cookies.policyPage,
       url: effectiveSiteUrl(settings, siteUrl),
+      homeLabel: settings.searchMarkup.homeLabel,
     },
     page: { slug: found.slug, title: found.title, content },
     pages,

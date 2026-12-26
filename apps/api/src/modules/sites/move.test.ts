@@ -1,4 +1,4 @@
-import { CustomBlockDraft, defaultHeader } from '@averra/schema'
+import { CustomBlockDraft, defaultHeader, type HeaderTargetPage } from '@averra/schema'
 import { and, eq, ne } from 'drizzle-orm'
 import { afterAll, beforeEach, describe, expect, it } from 'vitest'
 import {
@@ -621,5 +621,63 @@ describe('заявки', () => {
     // В списке и отчёте обе — у нынешнего адреса страницы
     const list = await ok<{ items: { pageSlug: string }[] }>(await send('GET', `${base}/leads`))
     expect(list.items.map((lead) => lead.pageSlug)).toEqual(['zapis', 'zapis'])
+  })
+})
+
+describe('крошки предпросмотра: что отдаёт API админке', () => {
+  const photo = {
+    id: 'hero',
+    type: 'hero',
+    props: { variant: 'cover', title: 'Ремонт', image: undefined as unknown },
+  }
+
+  it('цели шапки — с заголовком на сайте, а у вложенной шапка не прозрачная', async () => {
+    await add('uslugi', { title: 'Услуги' })
+    await add('uslugi/remont', { title: 'Ремонт' })
+    await add('uslugi/dizain', { title: 'Дизайн', publish: false })
+    await ok(await send('PUT', pageUrl('uslugi'), { title: 'Все услуги', content: { blocks: [] } }))
+
+    const { targets } = await ok<{ targets: HeaderTargetPage[] }>(
+      await send('GET', `${base}/header`),
+    )
+    const target = (slug: string) => targets.find((page) => page.slug === slug)
+    expect(target('uslugi')).toMatchObject({ title: 'Все услуги', publishedTitle: 'Услуги' })
+    expect(target('uslugi/dizain')).toMatchObject({ publishedTitle: null, published: false })
+
+    const [row] = await db
+      .select({ published: pages.published })
+      .from(pages)
+      .where(and(eq(pages.siteId, demoSiteId), eq(pages.slug, 'index')))
+    const blocks = [
+      { ...photo, props: { ...photo.props, image: { mediaId: demoSiteId, alt: '' } } },
+    ]
+    for (const slug of ['uslugi', 'uslugi/remont']) {
+      await db
+        .update(pages)
+        .set({ published: { ...row?.published, blocks } as never })
+        .where(and(eq(pages.siteId, demoSiteId), eq(pages.slug, slug)))
+    }
+    const after = await ok<{ targets: HeaderTargetPage[] }>(await send('GET', `${base}/header`))
+    const overlay = (slug: string) => after.targets.find((page) => page.slug === slug)?.overlay
+    expect([overlay('uslugi'), overlay('uslugi/remont')]).toEqual([true, false])
+  })
+
+  it('черновик по ссылке — с заголовками страниц и подписью главной, редактору — тоже', async () => {
+    await add('uslugi', { title: 'Услуги', publish: false })
+    await add('uslugi/remont', { title: 'Ремонт', publish: false })
+    await ok(await send('PATCH', `${base}/settings`, { searchMarkup: { homeLabel: 'Начало' } }))
+    const { token } = await ok<{ token: string }>(
+      await send('POST', `${base}/preview-links`, { name: 'Крошки', days: 1 }),
+      201,
+    )
+    const snapshot = await ok<{
+      site: { homeLabel: string }
+      pages: { slug: string; title: string }[]
+    }>(await app.request(`/api/preview/${token}/uslugi/remont`))
+    expect(snapshot.site.homeLabel).toBe('Начало')
+    expect(snapshot.pages.find((page) => page.slug === 'uslugi')?.title).toBe('Услуги')
+
+    const site = await ok<{ seo: { homeLabel: string } }>(await send('GET', base))
+    expect(site.seo.homeLabel).toBe('Начало')
   })
 })

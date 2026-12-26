@@ -146,6 +146,8 @@ describe('что сайт отдаёт редактору страницы', () 
       ogImage: null,
       url: 'https://example.ru',
       hideFromSearch: true,
+      // Подпись первой крошки: предпросмотр редактора показывает крошки вложенной страницы
+      homeLabel: '',
     }
     // Людям — и организация: по ней проверки сверяют «Контакты» с разметкой
     for (const headers of [owner.headers, client.headers]) {

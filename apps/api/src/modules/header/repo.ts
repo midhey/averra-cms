@@ -11,6 +11,7 @@ import {
   plainAccent,
   sameHeader,
   sameHeaderLook,
+  showsPageCrumbs,
 } from '@averra/schema'
 import { and, asc, eq, sql } from 'drizzle-orm'
 import type { Actor } from '../../auth/access'
@@ -51,7 +52,12 @@ const stateOf = (row: { headerPublished: unknown; headerDraft: unknown }): Heade
 const typeTitles = new Map<string, string>(blockCatalog.map((block) => [block.type, block.title]))
 
 type StoredBlock = { id?: unknown; type?: unknown; props?: unknown; hidden?: unknown }
-type StoredContent = { blocks?: StoredBlock[]; hideHeader?: unknown; hideFooter?: unknown } | null
+type StoredContent = {
+  blocks?: StoredBlock[]
+  hideHeader?: unknown
+  hideFooter?: unknown
+  window?: unknown
+} | null
 
 /** Заголовок блока, если он есть: «Наши цены» понятнее, чем #pricing-1 */
 function blockLabel(block: StoredBlock) {
@@ -91,6 +97,7 @@ async function targetsOf(db: Db | Tx, siteId: string): Promise<HeaderTargetPage[
     .select({
       slug: pages.slug,
       title: pages.title,
+      publishedTitle: pages.publishedTitle,
       draft: pages.draft,
       published: pages.published,
     })
@@ -102,17 +109,21 @@ async function targetsOf(db: Db | Tx, siteId: string): Promise<HeaderTargetPage[
     return {
       slug: row.slug,
       title: row.title,
+      publishedTitle: row.publishedTitle,
       published: published !== null,
       hideHeader: published?.hideHeader === true,
       hideFooter: published?.hideFooter === true,
-      overlay: overlayFits(
-        (published?.blocks ?? [])
-          .filter((block) => block.hidden !== true)
-          .map((block) => ({
-            type: String(block.type),
-            props: block.props,
-          })),
-      ),
+      // На странице с хлебными крошками шапка прозрачной не бывает (siteHeaderView)
+      overlay:
+        !showsPageCrumbs({ slug: row.slug, content: published ?? {} }) &&
+        overlayFits(
+          (published?.blocks ?? [])
+            .filter((block) => block.hidden !== true)
+            .map((block) => ({
+              type: String(block.type),
+              props: block.props,
+            })),
+        ),
       blocks: targetBlocks(row.draft as StoredContent, published),
     }
   })

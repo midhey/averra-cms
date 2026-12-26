@@ -135,6 +135,7 @@ export function sitesRoutes({
           ogImage: settings.ogImage,
           url: effectiveSiteUrl(settings, siteUrl),
           hideFromSearch: settings.hideFromSearch,
+          homeLabel: settings.searchMarkup.homeLabel,
           // Сверка «Контактов» с организацией — людям, всем ролям: редактор правит «Контакты» и
           // должен видеть, с чем их сверяют. Это шире прав на «SEO» (`site.settings` — владельцу),
           // но данные предназначены для публикации. Телефон и почта ИП — персональные данные:

@@ -1,6 +1,5 @@
 import {
   BusinessDay,
-  breadcrumbHomeLabel,
   canonicalElsewhere,
   canonicalPath,
   isPlaceholderText,
@@ -16,6 +15,7 @@ import {
   pageCanonicalUrl,
   pageDocumentTitle,
   pageNoindex,
+  pageTrail,
   type StoredSiteSettings,
   siteLanguages,
   siteRobotsTxt,
@@ -265,8 +265,16 @@ export function websiteJsonLd(site: SeoSite, page: SeoPage) {
   })
 }
 
-/** У копии с canonical на другой адрес в выдаче будет путь канонической страницы. */
-export function breadcrumbJsonLd(site: SeoSite, page: SeoPage) {
+/**
+ * Путь от главной до страницы для выдачи (BreadcrumbList). sections — опубликованные страницы: из
+ * них берутся названия разделов над вложенной страницей, неопубликованный раздел в пути пропущен.
+ * У копии с canonical на другой адрес в выдаче будет путь канонической страницы
+ */
+export function breadcrumbJsonLd(
+  site: SeoSite,
+  page: SeoPage,
+  sections: readonly Pick<SeoPage, 'slug' | 'title'>[] = [],
+) {
   const { searchMarkup } = site.settings
   if (
     !site.url ||
@@ -277,10 +285,10 @@ export function breadcrumbJsonLd(site: SeoSite, page: SeoPage) {
   )
     return undefined
 
-  const items = [
-    { name: searchMarkup.homeLabel || breadcrumbHomeLabel, item: absolute(site, '/') },
-    { name: page.title, item: absolute(site, canonicalPath(page.slug)) },
-  ]
+  const items = pageTrail(page, sections, searchMarkup.homeLabel).map(({ label, href }) => ({
+    name: label,
+    item: absolute(site, href),
+  }))
   return jsonLdTag({
     '@context': 'https://schema.org',
     '@type': 'BreadcrumbList',

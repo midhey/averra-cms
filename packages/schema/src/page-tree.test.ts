@@ -5,12 +5,15 @@ import {
   joinPageSlug,
   missingSection,
   pageAncestors,
+  pageCrumbs,
   pageMoveLock,
   pageSegment,
   pageSlugParam,
+  pageTrail,
   parentPageSlug,
   planPageMove,
   planPageRemoval,
+  showsPageCrumbs,
 } from './page-tree'
 
 const page = (slug: string, title = slug) => ({ slug, title })
@@ -178,4 +181,41 @@ it('страницы документов: согласие стоит на ме
   expect(pageMoveLock('privacy', 'privacy')).toBeUndefined()
   expect(pageMoveLock('consent', 'privacy')).toContain('согласие')
   expect(pageMoveLock('o-studii', '')).toBeUndefined()
+})
+
+describe('хлебные крошки', () => {
+  const sections = [page('o-studii', 'О студии'), page('o-studii/vakansii', 'Вакансии')]
+  const nested = { ...page('o-studii/vakansii/plitka', 'Плиточник'), content: {} }
+  const labels = (trail: readonly { label: string }[]) => trail.map(({ label }) => label)
+
+  it('главная, разделы сверху вниз и сама страница', () => {
+    expect(pageCrumbs(nested, sections)).toEqual([
+      { label: 'Главная', href: '/', current: false },
+      { label: 'О студии', href: '/o-studii/', current: false },
+      { label: 'Вакансии', href: '/o-studii/vakansii/', current: false },
+      { label: 'Плиточник', href: '/o-studii/vakansii/plitka/', current: true },
+    ])
+    expect(labels(pageCrumbs(nested, sections, ' Начало '))[0]).toBe('Начало')
+  })
+
+  it('неопубликованный раздел пропущен, пустой заголовок заменён частью адреса', () => {
+    expect(labels(pageCrumbs(nested, sections.slice(1)))).toEqual([
+      'Главная',
+      'Вакансии',
+      'Плиточник',
+    ])
+    expect(labels(pageCrumbs(nested, [page('o-studii', ' ')]))).toEqual([
+      'Главная',
+      'o-studii',
+      'Плиточник',
+    ])
+  })
+
+  it('у страницы верхнего уровня и у окна видимых крошек нет, путь для поиска есть', () => {
+    const top = { ...page('o-studii', 'О студии'), content: {} }
+    expect(showsPageCrumbs(top)).toBe(false)
+    expect(pageCrumbs(top, sections)).toEqual([])
+    expect(pageCrumbs({ ...nested, content: { window: { title: '' } } }, sections)).toEqual([])
+    expect(labels(pageTrail(top, sections))).toEqual(['Главная', 'О студии'])
+  })
 })

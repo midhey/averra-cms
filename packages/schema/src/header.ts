@@ -562,6 +562,8 @@ export type HeaderTargetBlock = {
 export type HeaderTargetPage = {
   slug: string
   title: string
+  /** Заголовок на сайте: им подписаны крошки разделов в предпросмотре. null — не опубликована */
+  publishedTitle?: string | null | undefined
   /** Страница опубликована: только на неё ссылка шапки работает на сайте */
   published: boolean
   /** Шапка скрыта на опубликованной странице (hideHeader) */

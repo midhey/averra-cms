@@ -5,6 +5,7 @@ import {
   type LearnLanding,
   type MediaMap,
   type PageContent,
+  type PageCrumb,
   type Theme,
   visibleBlocks,
 } from '@averra/schema'
@@ -165,6 +166,8 @@ type PreviewProps = {
   extra?: ReactNode
   /** Подпись iframe для диктора */
   title?: string
+  /** Хлебные крошки над страницей — как на сайте (pageCrumbs) */
+  crumbs?: readonly PageCrumb[] | undefined
   /**
    * Прокрутить к низу страницы: на вкладке «Подвал» смотрят подвал, а не первый экран. Значение —
    * ключ того, что внизу (например, данные подвала): прокручиваем при открытии и при его смене,
@@ -380,6 +383,7 @@ export function Preview(props: PreviewProps) {
               media={media}
               customBlocks={customBlocks}
               learn={props.learn}
+              crumbs={props.crumbs}
               preview
             />
             {extra}

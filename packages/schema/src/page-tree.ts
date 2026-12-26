@@ -7,6 +7,8 @@ import {
   PageSegment,
   PageSlug,
 } from './page'
+import { breadcrumbHomeLabel } from './search-markup'
+import { canonicalPath } from './seo'
 
 // Разделы сайта: дерево страниц живёт в самих адресах. Раздел страницы — страница, чей адрес равен
 // пути без последней части. Всё здесь — чистые функции: их зовут API (под блокировкой), админка
@@ -53,6 +55,53 @@ export function missingSection(slug: string, slugs: Iterable<string>): string | 
   const known = slugs instanceof Set ? (slugs as Set<string>) : new Set(slugs)
   return known.has(parent) && !isStandalonePageSlug(parent) ? undefined : parent
 }
+
+/** Звено пути до страницы: главная, раздел или сама страница */
+export type PageCrumb = { label: string; href: string; current: boolean }
+
+type CrumbPage = { slug: string; title: string }
+
+/**
+ * Путь до страницы сверху вниз: главная, разделы, сама страница. Разделы берутся из sections —
+ * на сайте это опубликованные страницы, поэтому неопубликованный раздел в пути пропускается.
+ * homeLabel — подпись главной из «SEO → Разметка для поиска», пусто — «Главная». По этому пути
+ * рендерер пишет BreadcrumbList и видимые крошки, а админка — крошки предпросмотра
+ */
+export function pageTrail(
+  page: CrumbPage,
+  sections: readonly CrumbPage[],
+  homeLabel = '',
+): PageCrumb[] {
+  const titles = new Map(sections.map(({ slug, title }) => [slug, title]))
+  const crumb = (slug: string, title: string, current = false): PageCrumb => ({
+    // Пустой заголовок бывает только у старых записей: ссылка без текста не годится
+    label: title.trim() || pageSegment(slug),
+    href: canonicalPath(slug),
+    current,
+  })
+  return [
+    { label: homeLabel.trim() || breadcrumbHomeLabel, href: '/', current: false },
+    ...pageAncestors(page.slug).flatMap((slug) => {
+      const title = titles.get(slug)
+      return title === undefined ? [] : [crumb(slug, title)]
+    }),
+    crumb(page.slug, page.title, true),
+  ]
+}
+
+/**
+ * Есть ли на странице видимые крошки: только у вложенной. Страницы верхнего уровня не меняются, а
+ * окну крошки ни к чему — ни в самом окне, ни по его адресу
+ */
+export const showsPageCrumbs = (page: { slug: string; content: { window?: unknown } }) =>
+  parentPageSlug(page.slug) !== null && page.content.window === undefined
+
+/** Видимые крошки страницы; пусто — крошек нет */
+export const pageCrumbs = (
+  page: CrumbPage & { content: { window?: unknown } },
+  sections: readonly CrumbPage[],
+  homeLabel = '',
+) => (showsPageCrumbs(page) ? pageTrail(page, sections, homeLabel) : [])
 
 /** Куда перенести страницу: раздел (null — верхний уровень) и своя часть адреса */
 export const PageMoveTarget = z.strictObject({

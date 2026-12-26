@@ -368,6 +368,8 @@ export function Editor({ site, page, customBlocks = NO_CUSTOM_BLOCKS }: EditorPr
     hideHeader: chrome.header === 'hidden',
     shortHeader: chrome.header === 'short',
     hideFooter: chrome.hideFooter,
+    // Окну крошки не положены: настройку «Окно» берём с экрана, а не из последнего сохранения
+    window: chrome.window ?? undefined,
   }
   const siteFrame = useDraftChrome({
     siteId: site.id,
@@ -376,6 +378,8 @@ export function Editor({ site, page, customBlocks = NO_CUSTOM_BLOCKS }: EditorPr
     content: chromeContent,
     media,
     customBlocks: definitions,
+    title: title.trim() || pagePath(page.slug),
+    homeLabel: site.seo.homeLabel,
   })
   const previewNotes =
     themeNote || siteFrame.note ? (
@@ -938,6 +942,7 @@ export function Editor({ site, page, customBlocks = NO_CUSTOM_BLOCKS }: EditorPr
               onSelectBlock={showingRevision ? undefined : previewSelect}
               toolbar={previewToolbar}
               customBlocks={definitions}
+              crumbs={siteFrame.crumbs}
               before={siteFrame.before}
               extra={siteFrame.extra}
               placeKeys={siteFrame.placeKeys}

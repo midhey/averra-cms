@@ -433,6 +433,7 @@ export {
   joinPageSlug,
   missingSection,
   missingSectionMessage,
+  type PageCrumb,
   type PageMove,
   PageMoveInput,
   type PageMovePlan,
@@ -440,12 +441,15 @@ export {
   PageMoveTarget,
   type PlannedPageMove,
   pageAncestors,
+  pageCrumbs,
   pageMoveLock,
   pageSegment,
   pageSlugParam,
+  pageTrail,
   parentPageSlug,
   planPageMove,
   planPageRemoval,
+  showsPageCrumbs,
 } from './page-tree'
 export { countRu, pluralRu } from './plural'
 export { NewPreviewLink, PreviewLinkParams, PreviewSiteParams, PreviewToken } from './preview'
