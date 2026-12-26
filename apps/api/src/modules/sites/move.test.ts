@@ -537,7 +537,105 @@ describe('удаление раздела', () => {
   })
 })
 
+describe('ссылки на прежний адрес держат страницу-документ', () => {
+  const zapis = (policyUrl: string) => ({
+    title: 'Запись',
+    content: {
+      blocks: [
+        {
+          id: 'lead',
+          type: 'form',
+          props: {
+            title: 'Заявка',
+            fields: [{ name: 'phone', type: 'phone', label: 'Телефон', required: true }],
+            policyUrl,
+          },
+        },
+      ],
+    },
+  })
+
+  /** /politika → /docs/politika, а на /zapis вернули версию формы с прежней ссылкой */
+  async function movedPolicy() {
+    await add('politika', { title: 'Политика' })
+    await add('docs')
+    await ok(await send('PUT', pageUrl('zapis'), zapis('/politika')))
+    await ok(await send('POST', `${pageUrl('zapis')}/publish`))
+    await ok(await move('politika', { parent: 'docs', segment: 'politika' }))
+    expect((await rowOf('zapis')).published?.blocks).toMatchObject([
+      { props: { policyUrl: '/docs/politika' } },
+    ])
+    const [version] = await ok<{ id: string }[]>(await send('GET', `${pageUrl('zapis')}/revisions`))
+    const { updatedAt } = await rowOf('zapis')
+    await ok(
+      await send('POST', `${pageUrl('zapis')}/revisions/${version?.id}/restore`, {
+        updatedAt: updatedAt.toISOString(),
+      }),
+    )
+    await ok(await send('POST', `${pageUrl('zapis')}/publish`))
+    expect((await rowOf('zapis')).published?.blocks).toMatchObject([
+      { props: { policyUrl: '/politika' } },
+    ])
+  }
+
+  it('форма: вернули старую версию со ссылкой на прежний адрес — политику не удалить', async () => {
+    await movedPolicy()
+    expect(await locationOf('/politika/')).toBe('/docs/politika/')
+    const res = await send('DELETE', pageUrl('docs/politika'))
+    expect(res.status).toBe(409)
+    expect(await messageOf(res)).toContain('политика формы «Заявка» на странице /zapis')
+    expect(await slugs()).toContain('docs/politika')
+    expect(await locationOf('/politika/')).toBe('/docs/politika/')
+  })
+
+  it('на прежнем адресе опубликована другая страница — ссылка уже её', async () => {
+    await movedPolicy()
+    // Черновик на прежнем адресе ссылку не забирает: на сайте его нет
+    await add('politika', { title: 'Новая политика', publish: false })
+    expect((await send('DELETE', pageUrl('docs/politika'))).status).toBe(409)
+    await ok(await send('POST', `${pageUrl('politika')}/publish`))
+    expect((await send('DELETE', pageUrl('docs/politika'))).status).toBe(204)
+    expect((await send('DELETE', pageUrl('politika'))).status).toBe(409)
+  })
+
+  it('редирект из «SEO» на прежний адрес — тоже', async () => {
+    await add('akcia')
+    await ok(await move('akcia', { parent: null, segment: 'skidki' }))
+    await ok(
+      await send('PATCH', `${base}/settings`, { redirects: [{ from: '/sale', to: '/akcia/' }] }),
+    )
+    const res = await send('DELETE', pageUrl('skidki'))
+    expect(res.status).toBe(409)
+    expect(await messageOf(res)).toContain('/sale → /akcia/')
+  })
+})
+
 describe('права', () => {
+  it('удаление раздела с вложенными — ещё и перенос: токену без публикации нельзя', async () => {
+    await add('sek', { publish: false })
+    await add('sek/live')
+    await add('odna')
+    requested.length = 0
+    const { token } = await api.createToken(demoSiteId, 'удаление', {
+      publish: false,
+      delete: true,
+    })
+    const headers = { authorization: `Bearer ${token}` }
+    const res = await send('DELETE', pageUrl('sek'), undefined, headers)
+    expect(res.status).toBe(403)
+    const message = await messageOf(res)
+    expect(message).toContain('Внутри есть страницы')
+    expect(message).toContain('--publish on')
+    expect(await slugs()).toEqual(['odna', 'sek', 'sek/live'])
+    expect(requested).toEqual([])
+    // Страницу без вложенных — можно, а с правом публикации — и раздел
+    expect((await send('DELETE', pageUrl('odna'), undefined, headers)).status).toBe(204)
+    const full = await api.createToken(demoSiteId, 'всё', { publish: true, delete: true })
+    const allowed = { authorization: `Bearer ${full.token}` }
+    expect((await send('DELETE', pageUrl('sek'), undefined, allowed)).status).toBe(204)
+    expect(await slugs()).toEqual(['live'])
+  })
+
   it('токен переносит только с правом публикации; редактор и администратор сайта — да', async () => {
     await add('a')
     const drafts = await api.createToken(demoSiteId, 'черновики', { publish: false, delete: false })
@@ -621,6 +719,66 @@ describe('заявки', () => {
     // В списке и отчёте обе — у нынешнего адреса страницы
     const list = await ok<{ items: { pageSlug: string }[] }>(await send('GET', `${base}/leads`))
     expect(list.items.map((lead) => lead.pageSlug)).toEqual(['zapis', 'zapis'])
+  })
+})
+
+describe('заявка со старой вкладки, когда прежний адрес занят', () => {
+  const formOf = (consentText: string) => ({
+    id: 'lead',
+    type: 'form',
+    props: {
+      title: 'Заявка',
+      fields: [{ name: 'phone', type: 'phone', label: 'Телефон', required: true }],
+      consentText,
+      policyUrl: '/privacy',
+    },
+  })
+  const submit = (seenAt: Date | null) =>
+    app.request(
+      `/api/forms/${demoSiteId}/zapis/lead?v=${encodeURIComponent(seenAt?.toISOString() ?? '')}`,
+      {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/x-www-form-urlencoded',
+          accept: 'text/html',
+          origin: 'https://example.ru',
+        },
+        body: new URLSearchParams({ phone: '+7 900 123-45-67', consent: 'yes' }).toString(),
+      },
+    )
+  const saved = () => db.select().from(leads).where(eq(leads.siteId, demoSiteId))
+  beforeEach(async () => void (await db.delete(leads).where(eq(leads.siteId, demoSiteId))))
+
+  it('уходит той странице, которую видел человек, с её согласием', async () => {
+    await add('zapis', { title: 'Запись', blocks: [formOf('Согласие первой')] })
+    const first = await rowOf('zapis')
+    await add('arhiv')
+    await ok(await move('zapis', { parent: 'arhiv', segment: 'zapis' }))
+    // Копия с теми же id блоков встала на освободившийся адрес
+    await add('zapis-kopiya', { title: 'Копия', blocks: [formOf('Согласие копии')] })
+    await ok(await move('zapis-kopiya', { parent: null, segment: 'zapis' }))
+    const copy = await rowOf('zapis')
+
+    expect((await submit(first.publishedAt)).status).toBe(303)
+    expect(await saved()).toMatchObject([
+      { pageId: first.id, pageSlug: 'arhiv/zapis', consentText: 'Согласие первой' },
+    ])
+    await db.delete(leads).where(eq(leads.siteId, demoSiteId))
+    // Копия — своей странице; неизвестная версия — тоже той, что сейчас по адресу
+    for (const seenAt of [copy.publishedAt, new Date(0)]) {
+      expect((await submit(seenAt)).status).toBe(303)
+    }
+    expect((await saved()).map((lead) => lead.pageId)).toEqual([copy.id, copy.id])
+  })
+
+  it('на прежнем адресе страница без формы — заявка не теряется', async () => {
+    await add('zapis', { title: 'Запись', blocks: [formOf('Согласие')] })
+    const first = await rowOf('zapis')
+    await ok(await move('zapis', { parent: null, segment: 'zapis-2' }))
+    await add('drugaya')
+    await ok(await move('drugaya', { parent: null, segment: 'zapis' }))
+    expect((await submit(first.publishedAt)).status).toBe(303)
+    expect((await saved()).map((lead) => lead.pageId)).toEqual([first.id])
   })
 })
 

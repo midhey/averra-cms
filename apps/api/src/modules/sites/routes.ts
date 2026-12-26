@@ -21,8 +21,8 @@ import {
 } from '@averra/schema'
 import { type Context, Hono } from 'hono'
 import { z } from 'zod'
-import { can } from '../../auth/access'
-import { type AuthEnv, notFound, requireSite } from '../../auth/middleware'
+import { can, refusalOf } from '../../auth/access'
+import { type AuthEnv, forbidden, notFound, requireSite } from '../../auth/middleware'
 import type { Db } from '../../db/client'
 import { conflict, draftChanged, draftVersionRequired, type Issue } from '../../errors'
 import { errorForLog } from '../../log-error'
@@ -33,6 +33,7 @@ import { headerRepo } from '../header/repo'
 import { leadsRepo } from '../leads/repo'
 import type { LearnForSite } from '../shared/learn-for-site'
 import { missingMediaIssues } from '../shared/media-refs'
+import { pageAddresses } from '../shared/page-moves'
 import { effectiveSiteUrl, sameSitePathOf } from '../shared/site-url'
 import { readStoredSettings } from '../shared/stored-settings'
 import { publishedTheme } from '../shared/stored-theme'
@@ -376,10 +377,11 @@ export function sitesRoutes({
           if (site && page?.published) {
             const settings = readStoredSettings(site.settings)
             const url = effectiveSiteUrl(settings, siteUrl)
-            const targets = redirectsTo(
-              settings.redirects,
-              `/${slug}`,
-              url ? sameSitePathOf(url) : undefined,
+            const sameSite = url ? sameSitePathOf(url) : undefined
+            // Ссылки на прежний адрес ведут сюда же, а после удаления страницы — на 404
+            const addresses = await pageAddresses(db, siteId, page)
+            const targets = addresses.flatMap((address) =>
+              redirectsTo(settings.redirects, `/${address}`, sameSite),
             )
             if (targets.length > 0) {
               const list = targets.map(({ from, to }) => `${from} → ${to}`)
@@ -395,7 +397,7 @@ export function sitesRoutes({
             // Опубликованная политика или согласие, на которые ссылаются формы, cookie-плашка или
             // подвал: после удаления ссылки повели бы на 404, а формы продолжали бы собирать
             // согласие с документом, которого нет (152-ФЗ)
-            const legal = await legalPageUses(db, site, slug, { learnEnabled })
+            const legal = await legalPageUses(db, site, { slug, addresses }, { learnEnabled })
             if (legal.length > 0) {
               const message = `Страница на сайте служит документом для сбора персональных данных: ${legal.join('; ')}. Пока на неё ссылаются, удалить её нельзя — иначе ссылки поведут на несуществующую страницу. Поменяйте ссылки там, тогда страницу можно будет удалить`
               return c.json(
@@ -407,7 +409,18 @@ export function sitesRoutes({
               )
             }
           }
-          const removed = await removePage(db, siteId, slug, { siteUrl, learn })
+          // Подъём вложенных — тот же перенос: адреса на сайте меняются сразу, поэтому и право нужно
+          // то же. Иначе токен без публикации менял бы адреса страниц удалением раздела
+          const moveRefused = refusalOf(c.var.actor, c.var.siteRole, 'page.move')
+          const removed = await removePage(db, siteId, slug, {
+            siteUrl,
+            learn,
+            canMove: moveRefused === undefined,
+          })
+          if (removed.kind === 'move-refused') {
+            const why = 'Внутри есть страницы: они поднялись бы на уровень выше и сменили адрес'
+            return c.json(forbidden(`${why}. ${moveRefused}`), 403)
+          }
           if (removed.kind === 'problem') return moveRefusal(c, removed.problem)
           // На сайте что-то поменялось — он собирается заново, уже без страницы
           if (removed.rebuild) await rebuild(siteId)

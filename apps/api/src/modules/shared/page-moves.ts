@@ -1,5 +1,6 @@
 import { ExistingPageSlug, normalizeRedirectPath, type PageMove } from '@averra/schema'
-import { and, eq, isNotNull } from 'drizzle-orm'
+import { and, eq, isNotNull, notExists } from 'drizzle-orm'
+import { alias } from 'drizzle-orm/pg-core'
 import type { Db } from '../../db/client'
 import { pageMoves, pages } from '../../db/schema'
 import type { Tx } from '../../mail/outbox'
@@ -24,6 +25,42 @@ export async function movedPageSlug(db: Db | Tx, siteId: string, from: string) {
 export async function movedPageByPath(db: Db, siteId: string, path: string) {
   const slug = ExistingPageSlug.safeParse(normalizeRedirectPath(path).slice(1))
   return slug.success ? movedPageSlug(db, siteId, slug.data) : undefined
+}
+
+/**
+ * Все адреса, по которым посетитель попадает на страницу: нынешний и прежние. Ссылка на прежний
+ * остаётся на сайте после возврата версии из истории или сохранения из вкладки, открытой до
+ * переноса: пока страница есть, такая ссылка рабочая. Прежний адрес, где теперь опубликована другая
+ * страница, — уже её
+ */
+export async function pageAddresses(
+  db: Db | Tx,
+  siteId: string,
+  page: { id: string; slug: string },
+) {
+  const other = alias(pages, 'other')
+  const former = await db
+    .select({ from: pageMoves.from })
+    .from(pageMoves)
+    .where(
+      and(
+        eq(pageMoves.siteId, siteId),
+        eq(pageMoves.pageId, page.id),
+        notExists(
+          db
+            .select({ id: other.id })
+            .from(other)
+            .where(
+              and(
+                eq(other.siteId, siteId),
+                eq(other.slug, pageMoves.from),
+                isNotNull(other.published),
+              ),
+            ),
+        ),
+      ),
+    )
+  return [page.slug, ...former.map(({ from }) => from)]
 }
 
 /** Прежний адрес → нынешний у опубликованных страниц: их отвечает и dev-рендерер, без API */

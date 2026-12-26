@@ -9,17 +9,17 @@ import { readStoredSettings } from '../shared/stored-settings'
 // ссылки форм, cookie-плашки и подвала повели бы на 404, а формы продолжали бы собирать
 // согласие со ссылкой на документ, которого нет (152-ФЗ)
 
-/** Ссылка формы ведёт на страницу сайта slug: /slug, /slug/, /slug#… или /slug?… */
-function pointsTo(href: unknown, slug: string) {
+/** Ссылка формы ведёт на один из адресов страницы: /slug, /slug/, /slug#… или /slug?… */
+function pointsTo(href: unknown, addresses: readonly string[]) {
   if (typeof href !== 'string' || !href.startsWith('/') || href.startsWith('//')) return false
   const path = href.replace(/[?#].*$/, '').replace(/\/+$/, '')
-  return path === `/${slug}`
+  return addresses.some((slug) => path === `/${slug}`)
 }
 
 /** Страница из базы: данные старых версий могли не пройти нынешнюю схему, читаем осторожно */
 type StoredContent = PageContent | null
 
-function formUses(content: StoredContent, slug: string) {
+function formUses(content: StoredContent, addresses: readonly string[]) {
   const raw: unknown = content?.blocks
   const blocks: readonly unknown[] = Array.isArray(raw) ? raw : []
   const uses: { title: string; what: 'policy' | 'consent' }[] = []
@@ -28,20 +28,21 @@ function formUses(content: StoredContent, slug: string) {
     const { type, props } = block as { type?: unknown; props?: Record<string, unknown> }
     if (type !== 'form' || typeof props !== 'object' || props === null) continue
     const title = typeof props.title === 'string' && props.title !== '' ? props.title : 'Форма'
-    if (pointsTo(props.policyUrl, slug)) uses.push({ title, what: 'policy' })
-    if (pointsTo(props.consentUrl, slug)) uses.push({ title, what: 'consent' })
+    if (pointsTo(props.policyUrl, addresses)) uses.push({ title, what: 'policy' })
+    if (pointsTo(props.consentUrl, addresses)) uses.push({ title, what: 'consent' })
   }
   return uses
 }
 
 /**
  * Где страница slug служит политикой или согласием — подписи для людей, без повторов. Пусто —
- * ссылок нет. Формы считаются и в черновиках: черновик опубликуют, и ссылка выйдет на сайт
+ * ссылок нет. Формы считаются и в черновиках: черновик опубликуют, и ссылка выйдет на сайт.
+ * addresses — нынешний адрес и прежние (pageAddresses): форма может ссылаться и на прежний
  */
 export async function legalPageUses(
   db: Db,
   site: { id: string; settings: unknown },
-  slug: string,
+  { slug, addresses }: { slug: string; addresses: readonly string[] },
   { learnEnabled = false }: { learnEnabled?: boolean } = {},
 ) {
   const uses: string[] = []
@@ -68,7 +69,7 @@ export async function legalPageUses(
     .where(eq(pages.siteId, site.id))
   for (const row of rows) {
     if (row.slug === slug) continue
-    const found = [...formUses(row.published, slug), ...formUses(row.draft, slug)]
+    const found = [...formUses(row.published, addresses), ...formUses(row.draft, addresses)]
     for (const { title, what } of found) {
       const role = what === 'policy' ? 'политика' : 'согласие'
       uses.push(`${role} формы «${title}» на странице /${row.slug}`)

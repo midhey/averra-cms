@@ -236,14 +236,22 @@ export function movePage(
 
 /**
  * Удаляет страницу; вложенные в неё поднимаются на уровень выше. rebuild — страница или хоть одна
- * поднятая была на сайте
+ * поднятая была на сайте. canMove — можно ли тому, кто удаляет, переносить страницы: нет — раздел с
+ * вложенными не удаляется (move-refused). Решается здесь, под блокировкой: вложенную страницу могли
+ * создать между проверкой в маршруте и удалением
  */
-export function removePage(db: Db, siteId: string, slug: string, deps: MoveDeps) {
+export function removePage(
+  db: Db,
+  siteId: string,
+  slug: string,
+  { canMove, ...deps }: MoveDeps & { canMove: boolean },
+) {
   return db.transaction(async (tx) => {
     await lockPageTree(tx, siteId)
     const rows = await lockedPages(tx, siteId)
     const plan = planPageRemoval(rows, slug)
     if (!plan.ok) return problemOf(plan)
+    if (plan.moves.length > 0 && !canMove) return { kind: 'move-refused' as const }
     const removed = rows.find((page) => page.slug === slug)
     if (!removed) throw new Error('План удаления разошёлся со страницами сайта')
     // Сначала сама страница: на её адрес может подняться вложенная

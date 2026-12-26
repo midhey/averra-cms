@@ -473,14 +473,15 @@ describe('удаление страницы', () => {
       const site = await newSite()
       await insertPage(site.id, 'privacy')
       const stored = { id: site.id, settings: {} }
+      const privacy = { slug: 'privacy', addresses: ['privacy'] }
       // policyPage пуст — кабинет берёт /privacy (policyUrlOf)
-      expect(await legalPageUses(db, stored, 'privacy', { learnEnabled: true })).toEqual([
+      expect(await legalPageUses(db, stored, privacy, { learnEnabled: true })).toEqual([
         expect.stringContaining('кабинета учеников'),
       ])
       // Без Learn и со своей политикой в настройках /privacy кабинету не нужна
-      expect(await legalPageUses(db, stored, 'privacy')).toEqual([])
+      expect(await legalPageUses(db, stored, privacy)).toEqual([])
       const own = { id: site.id, settings: { cookies: { policyPage: 'politika' } } }
-      expect(await legalPageUses(db, own, 'privacy', { learnEnabled: true })).toEqual([])
+      expect(await legalPageUses(db, own, privacy, { learnEnabled: true })).toEqual([])
     })
 
     it('черновик политики и страницу с похожим адресом удаляет: на сайте их нет или ссылка не на них', async () => {

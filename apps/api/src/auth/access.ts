@@ -299,6 +299,31 @@ export const forbiddenMessages: Record<Permission, string> = {
   'tokens.manage': 'Токены API выпускает и отзывает только владелец',
 }
 
+/**
+ * Почему действие на сайте не разрешено, или undefined. Порядок для токена: ключ озвучки →
+ * персональные данные → запреты токену → его отдельные права → таблица ролей. Спрашивают requireSite
+ * и маршрут, где одно действие тянет за собой другое (удаление раздела переносит вложенные)
+ */
+export function refusalOf(actor: Actor, role: SiteRole, permission: Permission) {
+  if (actor.kind === 'token') {
+    if (actor.learnAudio) {
+      return permission === 'learn.audio' ? undefined : LEARN_AUDIO_TOKEN_MESSAGE
+    }
+    if (personalData.has(permission)) {
+      return permission === 'learn.students' || permission === 'learn.sales'
+        ? forbiddenMessages[permission]
+        : TOKEN_PERSONAL_DATA_MESSAGE
+    }
+    const denied = tokenDenied[permission]
+    if (denied) return denied
+    // Право выдано токену отдельно от роли: есть — пускаем, нет — подсказка, как его включить
+    const grant = tokenGrants[permission]
+    if (grant) return actor.rights[grant.grant] ? undefined : grant.message
+    if (tokenOpen.has(permission)) return undefined
+  }
+  return can(role, permission) ? undefined : forbiddenMessages[permission]
+}
+
 /** Роль на сайте или undefined, если сайта нет или он чужой — снаружи это неразличимо */
 export async function siteRoleOf(
   db: Db,
