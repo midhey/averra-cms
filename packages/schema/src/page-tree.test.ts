@@ -172,6 +172,12 @@ describe('план удаления раздела', () => {
     const plan = planPageRemoval([...site, page('vakansii', 'Старые вакансии')], 'o-studii')
     expect(plan).toMatchObject({ ok: false, reason: 'taken', address: 'vakansii' })
     expect(plan.ok ? '' : plan.message).toContain('Старые вакансии')
+    // Человек удаляет раздел, а адрес нужен вложенной: отказ называет её, даже если она одна
+    const single = [page('detali', 'Наверху'), page('gruppa'), page('gruppa/detali', 'Внутри')]
+    const refused = planPageRemoval(single, 'gruppa')
+    expect(refused.ok ? '' : refused.message).toBe(
+      'Адрес /detali/ занят страницей «Наверху»: на него перешла бы страница «Внутри». Поменяйте один из адресов',
+    )
     expect(pairs(planPageRemoval([page('a'), page('a/account')], 'a'))).toBe('invalid')
   })
 })

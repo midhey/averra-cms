@@ -145,8 +145,16 @@ const withNested = (pages: readonly TreePage[], slug: string) =>
       (a, b) => a.slug.split('/').length - b.slug.split('/').length || (a.slug < b.slug ? -1 : 1),
     )
 
-/** Новые адреса верны и свободны. staying — страницы, которые остаются на своих адресах */
-function checkedPlan(moves: PlannedPageMove[], staying: readonly TreePage[]): PageMovePlan {
+/**
+ * Новые адреса верны и свободны. staying — страницы, которые остаются на своих адресах, asked —
+ * страница, о которой спросил человек. Если на занятый адрес перешла бы не она, а вложенная, отказ
+ * называет и её: иначе непонятно, при чём тут этот адрес
+ */
+function checkedPlan(
+  moves: PlannedPageMove[],
+  staying: readonly TreePage[],
+  asked: string,
+): PageMovePlan {
   const taken = new Map(staying.map((page) => [page.slug, page]))
   for (const { from, to, title } of moves) {
     const parsed = PageSlug.safeParse(to)
@@ -166,7 +174,7 @@ function checkedPlan(moves: PlannedPageMove[], staying: readonly TreePage[]): Pa
         field: 'segment',
         address: to,
         message: `Адрес /${to}/ занят страницей «${other.title}»${
-          moves.length > 1 ? `: на него перешла бы страница «${title}»` : ''
+          from !== asked ? `: на него перешла бы страница «${title}»` : ''
         }. Поменяйте один из адресов`,
       })
     }
@@ -231,6 +239,7 @@ export function planPageMove(
       title: page.title,
     })),
     pages.filter((page) => !own.has(page.slug)),
+    slug,
   )
 }
 
@@ -252,6 +261,7 @@ export function planPageRemoval(pages: readonly TreePage[], slug: string): PageM
       title: page.title,
     })),
     pages.filter((page) => !own.has(page.slug)),
+    slug,
   )
 }
 
