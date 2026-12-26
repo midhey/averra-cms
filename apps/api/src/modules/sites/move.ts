@@ -17,7 +17,12 @@ import { placeDefinitions } from '../custom-blocks/repo'
 import type { LearnForSite } from '../shared/learn-for-site'
 import { ordinaryPage } from '../shared/pages'
 import { effectiveSiteUrl } from '../shared/site-url'
-import { type RecordAddress, readRecordFields, recordAddresses } from '../shared/stored-records'
+import {
+  formerRecordAddresses,
+  type RecordAddress,
+  readRecordFields,
+  recordAddresses,
+} from '../shared/stored-records'
 import { readStoredSettings } from '../shared/stored-settings'
 
 // Перенос страниц между разделами и подъём вложенных при удалении раздела. Записи живут внутри
@@ -102,11 +107,56 @@ const recordsWithLinks = (tx: Tx, siteId: string) => {
 }
 
 /**
+ * Запоминает нынешние адреса записей, страницы которых уходят с сайта: запись сняли, у типа выключили
+ * свои страницы или убрали раздел. Без этого следующая смена адреса не знала бы, что по нему
+ * открывалась запись, и после возвращения на сайт он отвечал бы 404. Пока запись не на сайте, строка
+ * ни на что не влияет (movedRecordSlug). Адрес, по которому запись ещё не открывалась, нужен только
+ * ссылкам: чужой прежний адрес он не занимает
+ */
+export async function rememberRecordAddresses(
+  tx: Tx,
+  siteId: string,
+  addresses: readonly RecordAddress[],
+) {
+  const movedAt = new Date()
+  const rowsOf = (list: readonly RecordAddress[]) =>
+    list.map(({ slug, record }) => ({ siteId, from: slug, recordId: record, movedAt }))
+  const open = addresses.filter(({ live }) => live)
+  if (open.length > 0) {
+    await tx
+      .insert(recordMoves)
+      .values(rowsOf(open))
+      .onConflictDoUpdate({
+        target: [recordMoves.siteId, recordMoves.from],
+        set: { recordId: sql`excluded.record_id`, movedAt },
+      })
+  }
+  const closed = addresses.filter(({ live }) => !live)
+  if (closed.length === 0) return
+  const pagesFrom = await tx
+    .select({ from: pageMoves.from })
+    .from(pageMoves)
+    .where(
+      and(
+        eq(pageMoves.siteId, siteId),
+        inArray(
+          pageMoves.from,
+          closed.map(({ slug }) => slug),
+        ),
+      ),
+    )
+  const taken = new Set(pagesFrom.map(({ from }) => from))
+  const free = closed.filter(({ slug }) => !taken.has(slug))
+  if (free.length > 0) await tx.insert(recordMoves).values(rowsOf(free)).onConflictDoNothing()
+}
+
+/**
  * Меняет адреса и всё, что на них ссылается. Версии черновиков (updatedAt) не трогает: человек, у
  * которого страница открыта, сохранит её без спора. История публикаций остаётся как была. true —
  * на сайте что-то поменялось, его надо собрать заново. rows — страницы под блокировкой, addresses —
  * записи с адресами до переноса. Адрес записи складывается из раздела и своей части: их вызывающий
- * уже поменял сам, а страницы меняет эта функция
+ * уже поменял сам, а страницы меняет эта функция. Записи может не быть среди addresses: у типа не было
+ * раздела, и её прежний адрес взят из record_moves
  */
 export async function applyMoves(
   tx: Tx,
@@ -141,12 +191,16 @@ export async function applyMoves(
   // каждую строку сразу)
   const bySlug = new Map(rows.map((row) => [row.slug, row]))
   const byRecord = new Map(addresses.map((address) => [address.record, address]))
+  // Адреса, по которым запись открывалась раньше, а сейчас она не на сайте (rememberRecordAddresses)
+  const remembered = new Set(
+    (await formerRecordAddresses(tx, siteId)).map(({ record, from }) => `${record} ${from}`),
+  )
   for (const { from, to, record } of moves) {
     if (record !== undefined) {
-      const address = byRecord.get(record)
-      if (!address) throw new Error('План переноса разошёлся с записями сайта')
-      if (address.live) onSite = true
-      if (!address.published) continue
+      const live = byRecord.get(record)?.live === true
+      if (live) onSite = true
+      // По этому адресу запись не открывалась: редиректа с него не нужно, а чужой не трогаем
+      if (!live && !remembered.has(`${record} ${from}`)) continue
       await tx
         .insert(recordMoves)
         .values({ siteId, from, recordId: record })
@@ -174,8 +228,14 @@ export async function applyMoves(
       .delete(recordMoves)
       .where(and(eq(recordMoves.siteId, siteId), eq(recordMoves.from, from)))
   }
-  // По этим адресам теперь сами страницы и записи
-  const targets = moves.map(({ to }) => to)
+  // По этим адресам теперь сами страницы и записи. Запись, чья страница не открывается, адрес не
+  // закрывает: редирект с него, если он был, работает дальше
+  const live = moves.some(({ record }) => record !== undefined)
+    ? new Set((await recordAddresses(tx, siteId)).flatMap((item) => (item.live ? [item.slug] : [])))
+    : new Set<string>()
+  const targets = moves.flatMap(({ to, record }) =>
+    record === undefined || live.has(to) ? [to] : [],
+  )
   await tx
     .delete(pageMoves)
     .where(and(eq(pageMoves.siteId, siteId), inArray(pageMoves.from, targets)))

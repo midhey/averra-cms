@@ -144,12 +144,15 @@ export function settingsRoutes(deps: SettingsDeps) {
 
   /**
    * Редирект с адреса, где есть страница или запись, не сработает: Caddy отдаёт файл страницы и до
-   * API не доходит. Поэтому такой редирект не сохраняем, а говорим, что мешает
+   * API не доходит. Поэтому такой редирект не сохраняем, а говорим, что мешает. Записи без своих
+   * страниц не мешают: файла по их адресу не бывает
    */
   async function shadowedRedirects(siteId: string, patch: SiteSettingsPatch): Promise<Issue[]> {
     if (!patch.redirects?.length) return []
     const occupied = [
-      ...(await recordAddresses(db, siteId)).map((entry) => ({ ...entry, isRecord: true })),
+      ...(await recordAddresses(db, siteId))
+        .filter((entry) => entry.ownPages)
+        .map((entry) => ({ ...entry, isRecord: true })),
       ...(await pages.listPages(siteId)).map((entry) => ({ ...entry, isRecord: false })),
     ]
     const byPath = new Map(

@@ -12,13 +12,14 @@ import {
   type RecordContent,
   type RecordField,
   RecordFieldDef,
+  recordRelations,
   type SiteRecord,
   type SiteRecords,
   type SiteRecordType,
   siteRecordValues,
   visibleBlocks,
 } from '@averra/schema'
-import { and, asc, eq, inArray, isNotNull, or, type SQL, sql } from 'drizzle-orm'
+import { and, asc, desc, eq, inArray, isNotNull, or, type SQL, sql } from 'drizzle-orm'
 import { alias } from 'drizzle-orm/pg-core'
 import type { Db } from '../../db/client'
 import { pages, recordMoves, records, recordTypes } from '../../db/schema'
@@ -149,8 +150,8 @@ export async function recordById(db: Db | Tx, siteId: string, id: string) {
 export type RecordAddress = AddressEntry & {
   record: string
   typeId: string
-  /** Запись опубликована: её прежний адрес после переезда надо помнить */
-  published: boolean
+  /** У записей типа есть свои страницы. Нет — адрес занят, но по нему ничего не откроется */
+  ownPages: boolean
   /** Своя страница записи сейчас на сайте */
   live: boolean
 }
@@ -162,7 +163,7 @@ export async function recordAddresses(db: Db | Tx, siteId: string): Promise<Reco
       typeId: records.typeId,
       title: records.title,
       slug: fullAddress,
-      published: isNotNull(records.published).mapWith(Boolean),
+      ownPages: recordTypes.ownPages,
       live: sql<boolean>`(${livePage})`.mapWith(Boolean),
     })
     .from(records)
@@ -194,6 +195,14 @@ export async function recordTargets(db: Db | Tx, siteId: string) {
     .orderBy(asc(recordTypes.position), asc(recordTypes.id), asc(records.position), asc(records.id))
   return rows
 }
+
+/** Прежние адреса записей сайта, последний — первым */
+export const formerRecordAddresses = (db: Db | Tx, siteId: string) =>
+  db
+    .select({ record: recordMoves.recordId, from: recordMoves.from })
+    .from(recordMoves)
+    .where(eq(recordMoves.siteId, siteId))
+    .orderBy(desc(recordMoves.movedAt), asc(recordMoves.from))
 
 /**
  * Нынешний адрес записи, которая раньше была по этому адресу, или undefined. Только той, чья
@@ -266,6 +275,7 @@ export async function liveRecordAddresses(db: Db | Tx, siteId: string, ids: read
     ...all.flatMap((address) => (address.live ? [address.slug] : [])),
   ])
   return live.map(({ record, slug, title }) => ({
+    record,
     slug,
     title,
     addresses: [
@@ -418,6 +428,20 @@ export async function publishedRecords(
     named.map((type) => ({ ...type, fields: [] })),
     'published',
   )
+  // Связь на запись, которой на сайте нет, выдала бы её id: снимок открыт без входа
+  const known = new Set([...site, ...names].map(({ id }) => id))
+  const relations = new Map(
+    full.map((type) => [type.key, type.fields.filter((field) => field.type === 'relation')]),
+  )
+  const published = site.map((record) => {
+    const values = { ...record.values }
+    for (const { field, ids } of recordRelations(relations.get(record.type) ?? [], values)) {
+      const open = ids.filter((id) => known.has(id))
+      if (open.length > 0) values[field.name] = open
+      else delete values[field.name]
+    }
+    return { ...record, values }
+  })
   return {
     types: types.flatMap((type): SiteRecordType[] => {
       const isFull = shown.has(type.key)
@@ -442,7 +466,7 @@ export async function publishedRecords(
       ]
     }),
     // SEO записи, у которой нет страницы, на сайт не выходит
-    records: [...site, ...names.map((row) => ({ ...nameOnly(row), seo: undefined }))],
+    records: [...published, ...names.map((row) => ({ ...nameOnly(row), seo: undefined }))],
   }
 }
 

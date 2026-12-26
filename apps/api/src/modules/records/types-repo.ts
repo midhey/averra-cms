@@ -1,4 +1,5 @@
 import {
+  type AddressEntry,
   changedFieldKinds,
   type NewRecordType,
   PageSlug,
@@ -20,6 +21,7 @@ import type { Issue } from '../../errors'
 import type { Tx } from '../../mail/outbox'
 import { ordinaryPage } from '../shared/pages'
 import {
+  formerRecordAddresses,
   pagesLive,
   type RecordAddress,
   readRecordFields,
@@ -37,6 +39,7 @@ import {
   occupiedAddresses,
   outline,
   problemOf,
+  rememberRecordAddresses,
 } from '../sites/move'
 
 // Типы записей: настройки действуют сразу, без черновика. Всё, что меняет адреса, — под общей
@@ -120,13 +123,28 @@ async function sectionFor(db: Db | Tx, siteId: string, slug: string | null, type
   return { page }
 }
 
-/** Адреса записей типа, если его разделом станет страница section */
-function placements(
-  addresses: readonly RecordAddress[],
+/**
+ * Адреса записей типа, если его разделом станет страница section. Раздела сейчас нет — прежним
+ * считается последний адрес записи: ссылки сайта ведут на него. Занят уже другой страницей или
+ * записью — ссылки теперь её
+ */
+async function placements(
+  db: Db | Tx,
+  siteId: string,
+  {
+    addresses,
+    occupied,
+  }: { addresses: readonly RecordAddress[]; occupied: readonly AddressEntry[] },
   own: readonly { id: string; slug: string; title: string }[],
   section: string,
 ) {
   const current = new Map(addresses.map((address) => [address.record, address.slug]))
+  if (own.some(({ id }) => !current.has(id))) {
+    const taken = new Set(occupied.map(({ slug }) => slug))
+    for (const { record, from } of await formerRecordAddresses(db, siteId)) {
+      if (!current.has(record) && !taken.has(from)) current.set(record, from)
+    }
+  }
   return own.map(({ id, slug, title }) => ({
     id,
     title,
@@ -306,8 +324,10 @@ export function recordTypesRepo(db: Db) {
       const occupied = await outline(db, siteId)
       const plan = planRecordMoves(
         occupied,
-        placements(
-          await recordAddresses(db, siteId),
+        await placements(
+          db,
+          siteId,
+          { addresses: await recordAddresses(db, siteId), occupied },
           await recordsOfType(db, type.id),
           found.page.slug,
         ),
@@ -317,16 +337,25 @@ export function recordTypesRepo(db: Db) {
         : problemOf(plan)
     },
 
-    /** id записей типа, чьи страницы уйдут с сайта с такими настройками */
+    /**
+     * id записей типа, чьи страницы уйдут с сайта с такими настройками (live), и тех, у кого не
+     * станет и адреса: свои страницы выключили или убрали раздел (gone)
+     */
     async leavingRecords(siteId: string, type: StoredRecordType, next: RecordTypeSave) {
-      if (!pagesLive(type)) return []
-      if (next.ownPages) {
-        if (next.section === type.section?.slug) return []
+      const none = { live: [], gone: [] }
+      if (!type.ownPages || !type.section) return none
+      const noPages = !next.ownPages || next.section === null
+      if (!noPages) {
+        if (next.section === type.section.slug) return none
         const found = await sectionFor(db, siteId, next.section, type.id)
         // Новый раздел опубликован: страницы переезжают, а ссылки на них — вместе с ними
-        if ('kind' in found || found.page?.published) return []
+        if ('kind' in found || found.page?.published) return none
       }
-      return (await recordsOfType(db, type.id)).flatMap((row) => (row.published ? [row.id] : []))
+      const own = await recordsOfType(db, type.id)
+      return {
+        live: pagesLive(type) ? own.flatMap((row) => (row.published ? [row.id] : [])) : [],
+        gone: noPages ? own.map((row) => row.id) : [],
+      }
     },
 
     /**
@@ -367,10 +396,23 @@ export function recordTypesRepo(db: Db) {
 
         let occupied: OccupiedAddress[] = []
         let moves: ReturnType<typeof moveViews> = []
-        const addresses = moving ? await recordAddresses(tx, siteId) : []
+        const addresses = await recordAddresses(tx, siteId)
+        const ownAddresses = addresses.filter(({ typeId }) => typeId === type.id)
+        // Без раздела адресов у записей нет вовсе: помним все, чтобы новый раздел поправил и ссылки
+        if (!found.page) await rememberRecordAddresses(tx, siteId, ownAddresses)
+        else if (!input.ownPages) {
+          await rememberRecordAddresses(
+            tx,
+            siteId,
+            ownAddresses.filter(({ live }) => live),
+          )
+        }
         if (moving && found.page) {
           occupied = occupiedAddresses(rows, addresses)
-          const plan = planRecordMoves(occupied, placements(addresses, own, found.page.slug))
+          const plan = planRecordMoves(
+            occupied,
+            await placements(tx, siteId, { addresses, occupied }, own, found.page.slug),
+          )
           if (!plan.ok) return problemOf(plan)
           moves = moveViews(plan.moves, occupied)
         }

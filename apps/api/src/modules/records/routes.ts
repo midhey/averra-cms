@@ -22,7 +22,7 @@ import { errorForLog } from '../../log-error'
 import type { SitePublisher } from '../../publish/queue'
 import { optionalJsonBody, validate, validationError } from '../../validate'
 import type { LearnForSite } from '../shared/learn-for-site'
-import { draftRecords, liveRecordAddresses } from '../shared/stored-records'
+import { draftRecords, liveRecordAddresses, recordAddresses } from '../shared/stored-records'
 import { headerUses, liveUses } from '../sites/link-uses'
 import { sitesRepo } from '../sites/repo'
 import { recordsRepo } from './records-repo'
@@ -91,14 +91,26 @@ function common({ db, siteUrl, learnEnabled, publisher, log }: Deps) {
     },
     /**
      * Что мешает убрать страницы этих записей с сайта: пункты шапки, редиректы, ссылки форм — те же
-     * проверки, что при удалении страницы. Записи без страницы на сайте никому не мешают
+     * проверки, что при удалении страницы. gone — записи, у которых адреса не станет вовсе: пункт
+     * шапки остался бы битым, даже если запись ещё не опубликована. Редиректам и формам мешают только
+     * открытые страницы
      */
     async leaving(
       siteId: string,
       ids: readonly string[],
       action: 'удалить её' | 'снять её с сайта',
+      gone: readonly string[] = [],
     ) {
-      const removed = await liveRecordAddresses(db, siteId, ids)
+      const live = await liveRecordAddresses(db, siteId, ids)
+      const closed = new Set(gone)
+      for (const { record } of live) closed.delete(record)
+      const removed = [
+        ...live,
+        ...(closed.size === 0 ? [] : await recordAddresses(db, siteId)).flatMap(
+          ({ record, slug, title }) =>
+            closed.has(record) ? [{ slug, title, addresses: [slug] }] : [],
+        ),
+      ]
       const [first] = removed
       const site = first && (await pages.find(siteId))
       if (!site) return undefined
@@ -113,7 +125,7 @@ function common({ db, siteUrl, learnEnabled, publisher, log }: Deps) {
       }
       return (
         (await headerUses(db, siteId, removed, words)) ??
-        (await liveUses(db, site, removed, words, { siteUrl, learnEnabled }))
+        (await liveUses(db, site, live, words, { siteUrl, learnEnabled }))
       )
     },
   }
@@ -198,11 +210,8 @@ export function recordTypesRoutes(deps: Deps) {
           const input = c.req.valid('json')
           const current = await types.stored(siteId, key)
           if (!current) return c.json(notFound(NO_TYPE), 404)
-          const uses = await leaving(
-            siteId,
-            await types.leavingRecords(siteId, current, input),
-            'снять её с сайта',
-          )
+          const { live, gone } = await types.leavingRecords(siteId, current, input)
+          const uses = await leaving(siteId, live, 'снять её с сайта', gone)
           if (uses) return c.json(uses, 409)
           const result = await types.save(siteId, key, input, { siteUrl, learn })
           if (result.kind === 'missing') return c.json(notFound(NO_TYPE), 404)
@@ -386,7 +395,7 @@ export function recordsRoutes(deps: Deps) {
 
       .delete('/:id', validate('param', RecordParams), site('page.delete'), async (c) => {
         const { siteId, id } = c.req.valid('param')
-        const uses = await leaving(siteId, [id], 'удалить её')
+        const uses = await leaving(siteId, [id], 'удалить её', [id])
         if (uses) return c.json(uses, 409)
         const removed = await records.remove(siteId, id)
         if (!removed) return c.json(notFound(NO_RECORD), 404)

@@ -26,6 +26,7 @@ import {
   occupiedAddresses,
   outline,
   problemOf,
+  rememberRecordAddresses,
 } from '../sites/move'
 
 // Записи: черновик, публикация, адрес и порядок. Проверка черновика мягкая (обязательное можно
@@ -446,12 +447,20 @@ export function recordsRepo(db: Db) {
       })
     },
 
-    /** Снять с сайта: черновик остаётся. wasPublished — на сайте что-то поменялось */
+    /**
+     * Снять с сайта: черновик остаётся. wasPublished — на сайте что-то поменялось. Адрес запоминаем:
+     * запись могут перенести и опубликовать снова, и со старого посетители должны попасть на неё
+     */
     unpublish(siteId: string, id: string, expected?: string) {
       return db.transaction(async (tx) => {
+        await lockPageTree(tx, siteId)
         const found = await lockedRecord(tx, siteId, id)
         if (!found) return { kind: 'missing' as const }
         if (stale(found.row, expected)) return { kind: 'changed' as const }
+        const open = (await recordAddresses(tx, siteId)).filter(
+          ({ record, live }) => record === id && live,
+        )
+        await rememberRecordAddresses(tx, siteId, open)
         await tx
           .update(records)
           .set({ published: null, publishedTitle: null, publishedAt: null })

@@ -84,7 +84,8 @@ export const records = pgTable(
 
 /**
  * Прежние полные адреса записей, как page_moves у страниц. Строка ведёт на саму запись: сменится
- * адрес раздела — ответ всё равно нынешний адрес
+ * адрес раздела — ответ всё равно нынешний адрес. Бывает здесь и нынешний адрес записи, ушедшей с
+ * сайта (rememberRecordAddresses в sites/move.ts)
  */
 export const recordMoves = pgTable(
   'record_moves',
