@@ -3,7 +3,7 @@ import { and, eq } from 'drizzle-orm'
 import { afterAll, beforeEach, describe, expect, it } from 'vitest'
 import { pages, recordMoves, records } from '../../db/schema'
 import { recordsApi, type TestRecord } from './testing'
-import type { RecordTypeView } from './types-repo'
+import { type RecordTypeView, restoreRecordTemplates } from './types-repo'
 
 // Типы записей и записи: создание из предустановки, поля и значения, публикация, адреса, права
 
@@ -472,6 +472,16 @@ describe('удаление типа и права', () => {
     await ok(await send('DELETE', `${base}/record-types/uslugi`), 204)
     const left = await api.db.select({ slug: pages.slug }).from(pages)
     expect(left.map(({ slug }) => slug).sort()).toEqual(['index', 'uslugi'])
+  })
+
+  it('шаблон удалили в прежней версии — при запуске он возвращается, записи на месте', async () => {
+    await api.services()
+    const { id } = await add('uslugi', 'remont')
+    await api.db.delete(pages).where(eq(pages.slug, '-uslugi'))
+    expect(await restoreRecordTemplates(api.db)).toBe(1)
+    expect(await restoreRecordTemplates(api.db)).toBe(0)
+    expect((await readType('uslugi')).template).toEqual({ slug: '-uslugi', published: false })
+    expect((await read(id)).pageGaps).toEqual(['template'])
   })
 
   it('редактор ведёт записи, но не меняет типы; токен — только черновики', async () => {

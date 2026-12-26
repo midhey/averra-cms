@@ -13,7 +13,7 @@ import {
   recordTemplateContent,
   recordTemplateSlug,
 } from '@averra/schema'
-import { and, asc, count, eq, isNotNull, sql } from 'drizzle-orm'
+import { and, asc, count, eq, isNotNull, isNull, sql } from 'drizzle-orm'
 import type { Db } from '../../db/client'
 import { pages, records, recordTypes } from '../../db/schema'
 import type { Issue } from '../../errors'
@@ -22,6 +22,7 @@ import { ordinaryPage } from '../shared/pages'
 import {
   pagesLive,
   type RecordAddress,
+  readRecordFields,
   recordAddresses,
   recordTypesOf,
   type StoredRecordType,
@@ -146,6 +147,37 @@ const recordsOfType = (db: Db | Tx, typeId: string) =>
     .where(eq(records.typeId, typeId))
     .orderBy(asc(records.id))
 
+/**
+ * Шаблоны типам, у которых их нет. Прежняя версия Averra о типах не знает: для неё шаблон — обычная
+ * страница, и после возврата на неё его могли удалить. Без шаблона тип не показать и не открыть
+ */
+export async function restoreRecordTemplates(db: Db) {
+  const orphans = await db
+    .select({ type: recordTypes })
+    .from(recordTypes)
+    .leftJoin(pages, eq(pages.recordTypeId, recordTypes.id))
+    .where(isNull(pages.id))
+  for (const { type } of orphans) {
+    await db
+      .insert(pages)
+      .values(templatePage(type.siteId, { ...type, fields: readRecordFields(type.fields) }))
+      .onConflictDoNothing()
+  }
+  return orphans.length
+}
+
+/** Черновик шаблона страницы записи — строка в таблице страниц */
+const templatePage = (
+  siteId: string,
+  { id, key, title, fields }: { id: string; key: string; title: string; fields: RecordField[] },
+) => ({
+  siteId,
+  slug: recordTemplateSlug(key),
+  title: `Шаблон страницы: ${title}`,
+  draft: recordTemplateContent({ key, title, fields }),
+  recordTypeId: id,
+})
+
 export function recordTypesRepo(db: Db) {
   const typeOf = async (executor: Db | Tx, siteId: string, key: string) =>
     (await recordTypesOf(executor, siteId)).find((type) => type.key === key)
@@ -253,13 +285,7 @@ export function recordTypesRepo(db: Db) {
           })
           .returning({ id: recordTypes.id })
         if (!type) throw new Error('База не вернула тип записей')
-        await tx.insert(pages).values({
-          siteId,
-          slug: recordTemplateSlug(key),
-          title: `Шаблон страницы: ${title}`,
-          draft: recordTemplateContent({ key, title, fields }),
-          recordTypeId: type.id,
-        })
+        await tx.insert(pages).values(templatePage(siteId, { id: type.id, key, title, fields }))
         return {
           kind: 'created' as const,
           key,
