@@ -11,6 +11,9 @@
 }
 
 .input {
+  // Сколько строк видно сразу, решает поле: LongTextField ставит своё число на том же элементе
+  --rows: 3;
+
   min-block-size: calc(var(--rows) * 1lh + #{ui.rem(22)});
   max-block-size: min(ui.rem(320), 50dvh);
   overflow: auto;
