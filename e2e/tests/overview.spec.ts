@@ -32,7 +32,7 @@ test('обзор: что опубликовано, карточки и табл�
   )
 
   await expect(screen.row('/ceny')).toContainText('Черновик')
-  await expect(screen.row(demo.pageTitle)).toContainText('Опубликована')
+  await expect(screen.row(demo.pageTitle)).toContainText('На сайте')
   await expect(screen.row('/ceny').locator('time')).toHaveAttribute('datetime', /^2\d{3}-/)
 
   const search = page.getByRole('searchbox', { name: 'Найти страницу' })
@@ -81,7 +81,7 @@ test('«Опубликовать правки» публикует изменё�
   await expect(page.getByRole('status').filter({ hasText: 'Правки опубликованы' })).toHaveText(
     'Правки опубликованы: 1 страница. Сайт обновится после сборки.',
   )
-  await expect(screen.row(demo.pageTitle)).toContainText('Опубликована')
+  await expect(screen.row(demo.pageTitle)).toContainText('На сайте')
   await expect(screen.row('/chernovik')).toContainText('Черновик')
   await expect(page.getByRole('button', { name: 'Опубликовать правки' })).toHaveCount(0)
 

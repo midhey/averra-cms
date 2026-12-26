@@ -1,6 +1,6 @@
 import { pageSlugParam } from '@averra/schema'
 import { urls } from '../urls'
-import { expect, sites, test } from './fixtures'
+import { confirmDialog, editor, expect, siteScreen, sites, test } from './fixtures'
 
 /** Первый экран с картинкой не нужен: проверяются адреса и крошки */
 const content = (title: string) => ({
@@ -72,4 +72,97 @@ test('@smoke раздел и вложенная страница: крошки, 
   await page.goto(`${urls.renderer}/dizain/`)
   await expect(page.getByRole('heading', { name: 'Дизайн' })).toBeVisible()
   await expect(crumbs).toHaveCount(0)
+})
+
+test('страницы деревом: создать внутри раздела, перенести из списка и из редактора, удалить раздел', async ({
+  page,
+  request,
+}) => {
+  const screen = siteScreen(page)
+  const ed = editor(page)
+  const action = (row: string, name: string) => screen.row(row).getByRole('button', { name })
+
+  await test.step('раздел и страница внутри него создаются из формы', async () => {
+    await page.goto('/pages')
+    await screen.newPage.title.fill('Вакансии')
+    await screen.newPage.slug.fill('vakansii')
+    await screen.newPage.submit.click()
+    await expect(page).toHaveURL('/pages/vakansii')
+    await ed.publishButton.click()
+    await expect(ed.status).toHaveText(/^Опубликовано/)
+
+    await page.goto('/pages')
+    await action('Вакансии', 'Добавить страницу внутрь «Вакансии»').click()
+    await expect(screen.newPage.title).toBeFocused()
+    await expect(screen.newPage.section).toHaveValue('vakansii')
+    await screen.newPage.title.fill('Мастер по плитке')
+    await screen.newPage.slug.fill('plitka')
+    await screen.newPage.submit.click()
+    // Адрес редактора переживает перезагрузку: косая черта в нём закодирована
+    await expect(page).toHaveURL('/pages/vakansii%2Fplitka')
+    await page.reload()
+    await expect(ed.pageTitle).toHaveValue('Мастер по плитке')
+    await ed.publishButton.click()
+    await expect(ed.status).toHaveText(/^Опубликовано/)
+  })
+
+  await test.step('раздел сворачивается с клавиатуры, поиск находит страницу вместе с ним', async () => {
+    await page.goto('/pages')
+    await action('Вакансии', 'Свернуть раздел «Вакансии»').press('Enter')
+    await expect(screen.row('Мастер по плитке')).toHaveCount(0)
+    await expect(action('Вакансии', 'Развернуть раздел «Вакансии»')).toBeFocused()
+    const search = page.getByRole('searchbox', { name: 'Найти страницу' })
+    await search.fill('плитк')
+    await expect(screen.pages.getByRole('rowheader')).toHaveText(['Вакансии', 'Мастер по плитке'])
+    await search.clear()
+    await action('Вакансии', 'Развернуть раздел «Вакансии»').press('Enter')
+    await expect(screen.row('Мастер по плитке')).toBeVisible()
+  })
+
+  const old = async (path: string) => {
+    const res = await request.get(`${urls.renderer}${path}`, { maxRedirects: 0 })
+    return [res.status(), res.headers().location]
+  }
+
+  await test.step('перенос из списка: новые адреса видны заранее, старые ведут на них', async () => {
+    await action('Вакансии', 'Раздел и адрес «Вакансии»').click()
+    const dialog = page.getByRole('dialog', { name: 'Раздел и адрес: «Вакансии»' })
+    await expect(dialog.getByLabel('Раздел', { exact: true })).toBeFocused()
+    await dialog.getByLabel('Адрес', { exact: true }).fill('rabota')
+    await expect(dialog.getByRole('list', { name: 'Сменятся два адреса' })).toContainText(
+      '/rabota/plitka',
+    )
+    await dialog.getByRole('button', { name: 'Сменить адрес' }).click()
+    await expect(dialog).toBeHidden()
+    await expect(action('/rabota', 'Раздел и адрес «Вакансии»')).toBeFocused()
+    expect(await old('/vakansii/plitka/')).toEqual([301, '/rabota/plitka/'])
+  })
+
+  await test.step('перенос из редактора: редактор остаётся открытым по новому адресу', async () => {
+    await page.goto('/pages/rabota%2Fplitka')
+    await page.getByRole('button', { name: /^SEO/ }).click()
+    const button = page.getByRole('button', { name: 'Раздел и адрес' })
+    await button.click()
+    const dialog = page.getByRole('dialog', { name: 'Раздел и адрес: «Мастер по плитке»' })
+    await dialog.getByLabel('Адрес', { exact: true }).fill('master-po-plitke')
+    await dialog.getByRole('button', { name: 'Сменить адрес' }).click()
+    await expect(page).toHaveURL('/pages/rabota%2Fmaster-po-plitke')
+    await expect(button).toBeFocused()
+    await expect(page.getByText('/rabota/master-po-plitke', { exact: true })).toBeVisible()
+    await expect(ed.pageTitle).toHaveValue('Мастер по плитке')
+  })
+
+  await test.step('удаление раздела: вложенная остаётся и поднимается выше', async () => {
+    await page.goto('/pages')
+    await action('/rabota', 'Удалить «Вакансии»').click()
+    const ask = confirmDialog(page)
+    await expect(ask).toHaveAccessibleDescription(
+      /Внутри неё есть страница «Мастер по плитке»\. Она останется и станет страницей без раздела, адрес станет \/master-po-plitke\./,
+    )
+    await ask.getByRole('button', { name: 'Удалить страницу' }).click()
+    await expect(screen.row('Вакансии')).toHaveCount(0)
+    await expect(screen.row('/master-po-plitke')).toBeVisible()
+    await expect(page.getByRole('heading', { level: 2, name: 'Все страницы' })).toBeFocused()
+    expect(await old('/rabota/master-po-plitke/')).toEqual([301, '/master-po-plitke/'])
+  })
 })

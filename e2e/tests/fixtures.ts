@@ -398,6 +398,7 @@ export function siteScreen(page: Page) {
     newPageForm,
     newPage: {
       title: newPageForm.getByLabel('Заголовок'),
+      section: newPageForm.getByLabel('Раздел'),
       slug: newPageForm.getByLabel('Адрес'),
       template: (label: 'С первым экраном' | 'Пустая') =>
         newPageForm.getByRole('radio', { name: label }),
@@ -432,8 +433,8 @@ export const confirmDialog = (page: Page) => page.getByRole('alertdialog')
 
 /**
  * Скрипт в странице для answerDialogs: следит за окном подтверждения, отдаёт его текст
- * (вопрос и описание) в __averraConfirm и нажимает кнопку по ответу. Внизу окна две кнопки:
- * безопасная, потом действие. Строкой: у e2e нет типов DOM, а скрипт работает в браузере
+ * (вопрос и описание) в __averraConfirm и нажимает кнопку по ответу. Внизу окна две кнопки,
+ * безопасная — та, что в фокусе: порядок у подтверждений и окна удаления страницы разный. Строкой: у e2e нет типов DOM, а скрипт работает в браузере
  */
 const WATCH_CONFIRMS = `(() => {
   if (window.__averraConfirmWatch) return
@@ -451,8 +452,10 @@ const WATCH_CONFIRMS = `(() => {
       const described = dialog.getAttribute('aria-describedby')
       const details = described ? (document.getElementById(described)?.textContent ?? '') : ''
       window.__averraConfirm(\`\${title} \${details}\`.trim()).then((yes) => {
-        const buttons = [...dialog.querySelectorAll('button')]
-        buttons.at(yes ? -1 : -2)?.click()
+        const buttons = [...dialog.querySelectorAll('button')].slice(-2)
+        const safe = buttons.find((button) => button === document.activeElement) ?? buttons[0]
+        const action = buttons.find((button) => button !== safe)
+        ;(yes ? action : safe)?.click()
       })
     }
   }
