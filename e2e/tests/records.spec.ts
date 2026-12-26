@@ -127,7 +127,7 @@ test('@smoke собранный сайт: страницы записей и ф�
   }
 })
 
-test('заявка с собранной страницы записи: «Спасибо» там же, в карточке — адрес записи', async ({
+test('заявка с собранной страницы записи: «Спасибо» там же, в карточке — название и адрес записи', async ({
   page,
   browser,
   demoSite,
@@ -170,10 +170,13 @@ test('заявка с собранной страницы записи: «Спа
     server.close()
   }
   await page.goto('/leads')
-  await page
+  const row = page
     .getByRole('list', { name: 'Список заявок' })
     .getByRole('link')
     .filter({ hasText: name })
-    .click()
-  await expect(page.getByRole('article', { name })).toContainText('/uslugi/remont')
+  await expect(row).toContainText('Ремонт квартир под ключ · форма')
+  await row.click()
+  await expect(page.getByRole('article', { name })).toContainText(
+    'страница «Ремонт квартир под ключ» /uslugi/remont',
+  )
 })
