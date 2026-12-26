@@ -6,6 +6,7 @@ import type { Db } from '../../db/client'
 import { type OgCardRenderers, OgCardsBusy } from '../../og/card'
 import { validate } from '../../validate'
 import { effectiveSiteUrl } from '../shared/site-url'
+import { recordAt } from '../shared/stored-records'
 import { readStoredSettings } from '../shared/stored-settings'
 import { publishedTheme } from '../shared/stored-theme'
 import { sitesRepo } from '../sites/repo'
@@ -33,7 +34,7 @@ const pngHeaders = (data: Uint8Array, cacheControl: string) => ({
  * без картинки сайта.
  *
  * /og/:slug — открыт без входа (auth/middleware.ts), как снимок и иконки: его берёт сборка сайта и
- * кладёт в релиз файлом /og/<адрес>.png. Только опубликованная страница и по опубликованному
+ * кладёт в релиз файлом /og/<адрес>.png. Только опубликованная страница или запись и по опубликованному
  * заголовку — черновики наружу не видны. /og-card?title=… — для админки: карточка заголовка,
  * который ещё правят, тем, кто видит сайт
  */
@@ -64,8 +65,15 @@ export function ogRoutes({
     .get('/og/:slug', validate('param', CardParams), async (c) => {
       const { siteId, slug } = c.req.valid('param')
       const page = await repo.findPage(siteId, slug)
-      const card =
-        page && page.publishedTitle !== null ? await cardOf(siteId, page.publishedTitle) : undefined
+      // У шаблона записи своей страницы нет, а у записи с ней карточка — с названием записи
+      const record = page ? undefined : await recordAt(db, siteId, slug)
+      const title =
+        page?.recordTypeId === null
+          ? page.publishedTitle
+          : record?.live
+            ? record.publishedTitle
+            : null
+      const card = title === null ? undefined : await cardOf(siteId, title)
       if (!card) return c.json(notFound('Страница не опубликована'), 404)
       // Без долгого кеша: заголовок могут поправить, а адрес у карточки тот же
       const data = await cards.published(card)

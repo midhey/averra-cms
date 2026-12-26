@@ -110,13 +110,15 @@ export const deleteQuestion = (media: LabelledMedia, timeZone?: string) =>
 /** Место, где стоит картинка, так, как его отдаёт API (медиатека) */
 export type MediaUse = MediaItem['usage'][number]
 
+const useStates = { draft: 'черновик', published: 'на сайте', both: 'черновик и сайт' }
+
 /** Где стоит картинка — словами для карточки медиатеки */
 export function mediaUseText(use: MediaUse) {
   switch (use.kind) {
-    case 'page': {
-      const state = { draft: 'черновик', published: 'на сайте', both: 'черновик и сайт' }[use.state]
-      return `Страница «${use.title}» — ${state}`
-    }
+    case 'page':
+      return `Страница «${use.title}» — ${useStates[use.state]}`
+    case 'record':
+      return `${use.typeTitle}: «${use.title}» — ${useStates[use.state]}`
     case 'header':
       return 'Шапка и подвал'
     case 'theme':
@@ -147,6 +149,11 @@ export function deleteBlockedText(usage: readonly MediaUse[]) {
     // Опубликовать нужно, только если картинка уже на сайте: из черновика она уходит сразу
     const onSite = pages.some((use) => use.state !== 'draft')
     places.push(onSite ? 'со страниц (и опубликуйте их)' : 'со страниц')
+  }
+  const records = usage.filter((use) => use.kind === 'record')
+  if (records.length > 0) {
+    const onSite = records.some((use) => use.state !== 'draft')
+    places.push(onSite ? 'из записей (и опубликуйте их)' : 'из записей')
   }
   if (usage.some((use) => use.kind === 'header')) places.push('из «Шапки и подвала»')
   if (usage.some((use) => use.kind === 'theme')) places.push('из «Темы»')

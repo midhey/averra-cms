@@ -4,9 +4,11 @@ import { alias } from 'drizzle-orm/pg-core'
 import type { Db } from '../../db/client'
 import { pageMoves, pages } from '../../db/schema'
 import type { Tx } from '../../mail/outbox'
+import { movedRecordSlug, publishedRecordMoves, recordAt } from './stored-records'
 
-// Прежние адреса перенесённых страниц (таблица page_moves). Строка ведёт на саму страницу, а не на
-// адрес, поэтому цепочек не бывает: сколько бы раз страницу ни переносили, ответ — нынешний адрес
+// Прежние адреса перенесённых страниц (таблица page_moves) и записей (record_moves). Строка ведёт на саму страницу, а не на
+// адрес, поэтому цепочек не бывает: сколько бы раз страницу ни переносили, ответ — нынешний адрес.
+// Один прежний адрес не бывает сразу у страницы и у записи: он у того, кто был по нему последним
 
 /**
  * Нынешний адрес страницы, которая раньше была по этому адресу, или undefined. Только
@@ -21,17 +23,20 @@ export async function movedPageSlug(db: Db | Tx, siteId: string, from: string) {
   return row && row.slug !== from ? row.slug : undefined
 }
 
-/** То же по пути запроса на домене сайта: /o-studii/plitka/ → адрес страницы */
-export async function movedPageByPath(db: Db, siteId: string, path: string) {
+/** Нынешний адрес страницы или записи по пути запроса на домене сайта: /o-studii/plitka/ */
+export async function movedByPath(db: Db, siteId: string, path: string) {
   const slug = ExistingPageSlug.safeParse(normalizeRedirectPath(path).slice(1))
-  return slug.success ? movedPageSlug(db, siteId, slug.data) : undefined
+  if (!slug.success) return undefined
+  return (
+    (await movedPageSlug(db, siteId, slug.data)) ?? (await movedRecordSlug(db, siteId, slug.data))
+  )
 }
 
 /**
  * Все адреса, по которым посетитель попадает на страницу: нынешний и прежние. Ссылка на прежний
  * остаётся на сайте после возврата версии из истории или сохранения из вкладки, открытой до
  * переноса: пока страница есть, такая ссылка рабочая. Прежний адрес, где теперь опубликована другая
- * страница, — уже её
+ * страница или запись, — уже её
  */
 export async function pageAddresses(
   db: Db | Tx,
@@ -60,15 +65,23 @@ export async function pageAddresses(
         ),
       ),
     )
-  return [page.slug, ...former.map(({ from }) => from)]
+  const own: string[] = []
+  for (const { from } of former) {
+    if (!(await recordAt(db, siteId, from))?.live) own.push(from)
+  }
+  return [page.slug, ...own]
 }
 
-/** Прежний адрес → нынешний у опубликованных страниц: их отвечает и dev-рендерер, без API */
-export function publishedPageMoves(db: Db, siteId: string): Promise<PageMove[]> {
-  return db
+/**
+ * Прежний адрес → нынешний у страниц и записей, которые сейчас на сайте: их отвечает и
+ * dev-рендерер, без API
+ */
+export async function publishedPageMoves(db: Db, siteId: string): Promise<PageMove[]> {
+  const moves = await db
     .select({ from: pageMoves.from, to: pages.slug })
     .from(pageMoves)
     .innerJoin(pages, eq(pages.id, pageMoves.pageId))
     .where(and(eq(pageMoves.siteId, siteId), isNotNull(pages.published)))
     .orderBy(pageMoves.from)
+  return [...moves, ...(await publishedRecordMoves(db, siteId))]
 }

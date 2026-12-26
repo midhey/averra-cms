@@ -1,6 +1,5 @@
 import {
   ExistingPageSlug,
-  headerPageUses,
   MAIN_PAGE_SLUG,
   missingSectionMessage,
   NewPage,
@@ -15,7 +14,10 @@ import {
   PageSegment,
   PageSlug,
   pageTemplateContent,
-  redirectsTo,
+  recordListIssues,
+  recordPlaceIssues,
+  recordTemplateDraft,
+  recordTemplateKey,
   type SiteSeo,
   Uuid,
 } from '@averra/schema'
@@ -29,15 +31,15 @@ import { errorForLog } from '../../log-error'
 import type { SitePublisher } from '../../publish/queue'
 import { optionalJsonBody, validate, validationError } from '../../validate'
 import { checkPageCustomBlocks, customBlocksConflict } from '../custom-blocks/service'
-import { headerRepo } from '../header/repo'
 import { leadsRepo } from '../leads/repo'
 import type { LearnForSite } from '../shared/learn-for-site'
 import { missingMediaIssues } from '../shared/media-refs'
 import { pageAddresses } from '../shared/page-moves'
-import { effectiveSiteUrl, sameSitePathOf } from '../shared/site-url'
+import { effectiveSiteUrl } from '../shared/site-url'
+import { recordTypesOf } from '../shared/stored-records'
 import { readStoredSettings } from '../shared/stored-settings'
 import { publishedTheme } from '../shared/stored-theme'
-import { legalPageUses } from './legal-uses'
+import { headerUses, liveUses } from './link-uses'
 import { movePage, previewMove, previewRemoval, removePage } from './move'
 import { sitesRepo } from './repo'
 import { setupChecklist } from './setup'
@@ -61,6 +63,12 @@ const MoveQuery = z.strictObject({ parent: ExistingPageSlug.optional(), segment:
 /** 409: у вложенного адреса нет раздела */
 const noSection = (slug: string) => {
   const message = missingSectionMessage(slug)
+  return conflict(message, [{ path: 'slug', message }])
+}
+
+/** 409: по этому адресу уже открывается запись */
+const recordThere = (slug: string) => {
+  const message = `Адрес /${slug}/ занят записью: выберите другой или поменяйте адрес записи`
   return conflict(message, [{ path: 'slug', message }])
 }
 
@@ -211,6 +219,7 @@ export function sitesRoutes({
           const { slug, title, template } = c.req.valid('json')
           const page = await repo.createPage(siteId, slug, title, pageTemplateContent(template))
           if (page === 'section') return c.json(noSection(slug), 409)
+          if (page === 'record') return c.json(recordThere(slug), 409)
           if (!page) {
             const issues = [{ path: 'slug', message: 'Такой адрес уже есть' }]
             return c.json(conflict(`Страница с адресом «${slug}» уже есть`, issues), 409)
@@ -252,7 +261,15 @@ export function sitesRoutes({
           // Дальше идёт страница после их схем: умолчания полей подставлены, как у встроенных
           const custom = await checkPageCustomBlocks(db, siteId, c.req.valid('json').content)
           if (custom.issues.length > 0) return c.json(validationError(custom.issues), 400)
-          const content = custom.content
+          // Поля записи на обычной странице взять неоткуда, а шаблон своего адреса на сайте не имеет и
+          // в поиск не попадает: страницы записей собираются из него
+          const template = recordTemplateKey(slug) !== undefined
+          const misplaced = recordPlaceIssues(
+            custom.content.blocks,
+            template ? 'template' : 'page',
+          ).map(({ path, message }) => ({ path: ['content', ...path].join('.'), message }))
+          if (misplaced.length > 0) return c.json(validationError(misplaced), 400)
+          const content = template ? recordTemplateDraft(custom.content) : custom.content
           // Картинка — ссылка в медиатеку этого сайта: на чужую или удалённую сослаться нельзя, SVG
           // в блоки не ставится
           const refuseMedia = (issues: Issue[]) =>
@@ -282,6 +299,7 @@ export function sitesRoutes({
           if (can(c.var.siteRole, 'page.create') && newSlug.success) {
             const page = await repo.saveDraft(siteId, slug, title, content)
             if (page === 'section') return c.json(noSection(slug), 409)
+            if (page === 'record') return c.json(recordThere(slug), 409)
             return page === 'media' ? mediaGone() : c.json(page, 200)
           }
           const page = await repo.updateDraft(siteId, slug, title, content)
@@ -352,62 +370,22 @@ export function sitesRoutes({
           }
           // Страница в шапке (на сайте или в черновике) — как логотип в медиатеке: иначе пункт
           // меню молча пропал бы с сайта при следующей сборке
-          const header = await headerRepo(db).read(siteId)
-          const uses = [
-            ...new Set(
-              [header?.published, header?.draft].flatMap((item) =>
-                item ? headerPageUses(item, slug) : [],
-              ),
-            ),
-          ]
-          if (uses.length > 0) {
-            const message = `Страница в шапке сайта: ${uses.join(', ')}. Уберите её оттуда в разделе «Шапка и подвал» и опубликуйте шапку, тогда страницу можно будет удалить`
-            return c.json(
-              conflict(
-                message,
-                uses.map((use) => ({ path: 'header', message: use })),
-              ),
-              409,
-            )
+          const words = {
+            subject: 'Страница',
+            allowed: 'страницу можно будет удалить',
+            action: 'удалить её',
           }
+          const inHeader = await headerUses(db, siteId, [{ slug, addresses: [slug] }], words)
+          if (inHeader) return c.json(inHeader, 409)
           const [site, page] = await Promise.all([repo.find(siteId), repo.findPage(siteId, slug)])
-          // Редирект на опубликованную страницу: после удаления он вёл бы на 404. Таблицу
-          // редиректов редактор не видит, поэтому список — в ответе. Черновик удалить можно:
-          // редирект на него и так ведёт в никуда
+          // Черновик удалить можно: редирект на него и так ведёт в никуда
           if (site && page?.published) {
-            const settings = readStoredSettings(site.settings)
-            const url = effectiveSiteUrl(settings, siteUrl)
-            const sameSite = url ? sameSitePathOf(url) : undefined
-            // Ссылки на прежний адрес ведут сюда же, а после удаления страницы — на 404
             const addresses = await pageAddresses(db, siteId, page)
-            const targets = addresses.flatMap((address) =>
-              redirectsTo(settings.redirects, `/${address}`, sameSite),
-            )
-            if (targets.length > 0) {
-              const list = targets.map(({ from, to }) => `${from} → ${to}`)
-              const message = `На страницу ведут редиректы: ${list.join(', ')}. Уберите их или поменяйте адрес «куда» в разделе «SEO → Редиректы» (это может владелец или администратор сайта), тогда страницу можно будет удалить`
-              return c.json(
-                conflict(
-                  message,
-                  list.map((item) => ({ path: 'redirects', message: item })),
-                ),
-                409,
-              )
-            }
-            // Опубликованная политика или согласие, на которые ссылаются формы, cookie-плашка или
-            // подвал: после удаления ссылки повели бы на 404, а формы продолжали бы собирать
-            // согласие с документом, которого нет (152-ФЗ)
-            const legal = await legalPageUses(db, site, { slug, addresses }, { learnEnabled })
-            if (legal.length > 0) {
-              const message = `Страница на сайте служит документом для сбора персональных данных: ${legal.join('; ')}. Пока на неё ссылаются, удалить её нельзя — иначе ссылки поведут на несуществующую страницу. Поменяйте ссылки там, тогда страницу можно будет удалить`
-              return c.json(
-                conflict(
-                  message,
-                  legal.map((use) => ({ path: 'legal', message: use })),
-                ),
-                409,
-              )
-            }
+            const used = await liveUses(db, site, [{ slug, addresses }], words, {
+              siteUrl,
+              learnEnabled,
+            })
+            if (used) return c.json(used, 409)
           }
           // Подъём вложенных — тот же перенос: адреса на сайте меняются сразу, поэтому и право нужно
           // то же. Иначе токен без публикации менял бы адреса страниц удалением раздела
@@ -449,6 +427,16 @@ export function sitesRoutes({
           if (draft.success) {
             const custom = await checkPageCustomBlocks(db, siteId, draft.data)
             if (custom.issues.length > 0) return c.json(customBlocksConflict(custom.issues), 409)
+            const types = await recordTypesOf(db, siteId)
+            const lists = recordListIssues(draft.data.blocks, new Set(types.map(({ key }) => key)))
+            const [first] = lists
+            if (first) {
+              const issues = lists.map(({ path, message }) => ({
+                path: ['content', ...path].join('.'),
+                message,
+              }))
+              return c.json(conflict(`Страницу не опубликовать. ${first.message}`, issues), 409)
+            }
           }
           // Версия сверяется ещё раз в самой публикации: черновик могли сохранить между запросами
           const page = await repo.publish(siteId, slug, c.var.actor, updatedAt)

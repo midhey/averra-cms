@@ -36,6 +36,7 @@ export const siteRights = {
   'header.look': ownerOnly,
   'theme.edit': ownerOnly,
   'blocks.define': ownerOnly,
+  'records.define': ownerOnly,
   'channels.manage': ownerOnly,
 } as const satisfies Record<string, readonly SiteAccess[]>
 
@@ -49,6 +50,8 @@ export const canPublish = allowed('page.publish')
 export const canManagePages = allowed('page.manage')
 /** Менять раздел и адрес страницы: сайт меняется сразу, поэтому право отдельное от правки */
 export const canMovePages = allowed('page.move')
+/** Типы записей: поля, раздел, шаблон страницы. Сами записи — по правам на страницы */
+export const canDefineRecordTypes = allowed('records.define')
 /** Картинки загружают и удаляют все, кто работает с сайтом */
 export const canDeleteMedia = allowed('media.delete')
 

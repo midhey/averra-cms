@@ -22,7 +22,9 @@ import type { Tx } from '../../mail/outbox'
 import { placeMediaIssues } from '../custom-blocks/place-media'
 import { placeDefinitions } from '../custom-blocks/repo'
 import { mediaGone } from '../shared/media-library'
+import { ordinaryPage } from '../shared/pages'
 import { draftHeader, publishedHeader } from '../shared/stored-header'
+import { recordTargets } from '../shared/stored-records'
 import { recordSiteRevision } from '../site-revisions/repo'
 
 const columns = { headerPublished: sites.headerPublished, headerDraft: sites.headerDraft }
@@ -91,7 +93,7 @@ function targetBlocks(draft: StoredContent, published: StoredContent): HeaderTar
   })
 }
 
-/** Страницы сайта с блоками черновика и сайта — в транзакции или без */
+/** Страницы сайта с блоками черновика и сайта, потом записи со своей страницей — в транзакции или без */
 async function targetsOf(db: Db | Tx, siteId: string): Promise<HeaderTargetPage[]> {
   const rows = await db
     .select({
@@ -102,9 +104,9 @@ async function targetsOf(db: Db | Tx, siteId: string): Promise<HeaderTargetPage[
       published: pages.published,
     })
     .from(pages)
-    .where(eq(pages.siteId, siteId))
+    .where(and(eq(pages.siteId, siteId), ordinaryPage))
     .orderBy(sql`${pages.slug} <> ${MAIN_PAGE_SLUG}`, asc(pages.slug))
-  return rows.map((row) => {
+  const ownPages = rows.map((row): HeaderTargetPage => {
     const published = row.published as StoredContent
     return {
       slug: row.slug,
@@ -127,6 +129,15 @@ async function targetsOf(db: Db | Tx, siteId: string): Promise<HeaderTargetPage[
       blocks: targetBlocks(row.draft as StoredContent, published),
     }
   })
+  return [
+    ...ownPages,
+    // Прозрачной шапки на странице записи не бывает: на ней всегда хлебные крошки раздела
+    ...(await recordTargets(db, siteId)).map((record) => ({
+      ...record,
+      overlay: false,
+      blocks: [],
+    })),
+  ]
 }
 
 async function logoIssuesOf(db: Db | Tx, siteId: string, header: Header): Promise<Issue[]> {

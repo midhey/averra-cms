@@ -1,12 +1,14 @@
 import {
   collectMediaRefs,
   type PageContent,
+  type RecordContent,
   SVG_MIME_TYPE,
   svgAllowedAt,
   svgInContentMessage,
 } from '@averra/schema'
 import type { Db } from '../../db/client'
 import type { Issue } from '../../errors'
+import type { Tx } from '../../mail/outbox'
 import { mediaTypesForSite } from './media-library'
 
 /**
@@ -14,12 +16,12 @@ import { mediaTypesForSite } from './media-library'
  * SVG там, где его не разрешает схема поля: SVG — для логотипов (поле Logo, x-allow-svg), а фото
  * блоков и SEO-картинка страницы — растр с вариантами. Путь — до поля в теле запроса
  * (content.blocks.0.props.image.mediaId): админка покажет ошибку у поля, а MCP поймёт, какой
- * блок поправить
+ * блок поправить. У записи — то же самое в полях: content.values.photo.mediaId
  */
 export async function missingMediaIssues(
-  db: Db,
+  db: Db | Tx,
   siteId: string,
-  content: PageContent,
+  content: PageContent | RecordContent,
 ): Promise<Issue[]> {
   const refs = collectMediaRefs(content)
   const types = await mediaTypesForSite(
@@ -33,7 +35,7 @@ export async function missingMediaIssues(
 /** Та же проверка для архива: картинки ещё не записаны в базу, но их тип уже проверен. */
 export function contentMediaIssues(
   types: ReadonlyMap<string, string | undefined>,
-  content: PageContent,
+  content: PageContent | RecordContent,
 ): Issue[] {
   const refs = collectMediaRefs(content)
   return refs.flatMap((ref) => {
@@ -41,7 +43,7 @@ export function contentMediaIssues(
     const message =
       type === undefined
         ? 'Картинки нет в медиатеке сайта: выберите другую'
-        : type === SVG_MIME_TYPE && !svgAllowedAt(content, ref.path)
+        : type === SVG_MIME_TYPE && !('blocks' in content && svgAllowedAt(content, ref.path))
           ? svgInContentMessage
           : undefined
     return message ? [{ path: ['content', ...ref.path].join('.'), message }] : []

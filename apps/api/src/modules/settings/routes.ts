@@ -27,6 +27,7 @@ import { settingsChanged } from '../../settings-version'
 import { draftVersionQuery, validate } from '../../validate'
 import { findMediaFiles, mediaTypesForSite } from '../shared/media-library'
 import { effectiveSiteUrl, sameSitePathOf } from '../shared/site-url'
+import { recordAddresses } from '../shared/stored-records'
 import { publishedTheme } from '../shared/stored-theme'
 import { sitesRepo } from '../sites/repo'
 import { legalFacts } from './legal'
@@ -142,15 +143,19 @@ export function settingsRoutes(deps: SettingsDeps) {
   }
 
   /**
-   * Редирект с адреса, где есть страница, не сработает: Caddy отдаёт файл страницы и до API не
-   * доходит. Поэтому такой редирект не сохраняем, а говорим, что мешает
+   * Редирект с адреса, где есть страница или запись, не сработает: Caddy отдаёт файл страницы и до
+   * API не доходит. Поэтому такой редирект не сохраняем, а говорим, что мешает
    */
   async function shadowedRedirects(siteId: string, patch: SiteSettingsPatch): Promise<Issue[]> {
     if (!patch.redirects?.length) return []
+    const occupied = [
+      ...(await recordAddresses(db, siteId)).map((entry) => ({ ...entry, isRecord: true })),
+      ...(await pages.listPages(siteId)).map((entry) => ({ ...entry, isRecord: false })),
+    ]
     const byPath = new Map(
-      (await pages.listPages(siteId)).map((page) => [
-        normalizeRedirectPath(pagePath(page.slug)),
-        page,
+      occupied.map(({ slug, title, isRecord }) => [
+        normalizeRedirectPath(pagePath(slug)),
+        { title, isRecord },
       ]),
     )
     return patch.redirects.flatMap(({ from }, index) => {
@@ -159,7 +164,7 @@ export function settingsRoutes(deps: SettingsDeps) {
         ? [
             {
               path: `redirects.${index}.from`,
-              message: `По этому адресу есть страница «${page.title}»: она главнее редиректа. Удалите страницу или выберите другой адрес`,
+              message: `По этому адресу есть ${page.isRecord ? 'запись' : 'страница'} «${page.title}»: она главнее редиректа. Удалите ${page.isRecord ? 'запись' : 'страницу'} или выберите другой адрес`,
             },
           ]
         : []
@@ -194,7 +199,9 @@ export function settingsRoutes(deps: SettingsDeps) {
   async function missingPolicyPage(siteId: string, patch: SiteSettingsPatch): Promise<Issue[]> {
     const slug = patch.cookies?.policyPage
     if (!slug) return []
-    if (await pages.findPage(siteId, slug)) return []
+    // Шаблон страницы записи лежит среди страниц, но своего адреса на сайте у него нет
+    const page = await pages.findPage(siteId, slug)
+    if (page && page.recordTypeId === null) return []
     return [
       {
         path: 'cookies.policyPage',
@@ -297,7 +304,8 @@ export function settingsRoutes(deps: SettingsDeps) {
           }
           const page = await pages.createPage(siteId, slug, title, content)
           // Адреса документов — верхнего уровня, раздел им не нужен
-          if (page === 'section') throw new Error('У страницы документа не бывает раздела')
+          if (page === 'section' || page === 'record')
+            throw new Error('У страницы документа не бывает раздела')
           if (!page) {
             const issues = [{ path: 'document', message: `Страница /${slug} уже есть` }]
             return c.json(

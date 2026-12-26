@@ -117,6 +117,7 @@ describe('таблица разрешений', () => {
     ['header.draft', [true, true, false]],
     ['header.look', [true, false, false]],
     ['blocks.define', [true, false, false]],
+    ['records.define', [true, false, false]],
     ['blocks.draft', [true, false, false]],
     ['installation.update', [true, false, false]],
     ['tokens.manage', [true, false, false]],
@@ -366,6 +367,7 @@ describe('токен API', () => {
       'header.look',
       'installation.update',
       'blocks.define',
+      'records.define',
       'tokens.manage',
       'site.settings',
     ] as const) {

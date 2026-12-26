@@ -23,6 +23,7 @@ import { placeMediaIssues } from '../custom-blocks/place-media'
 import { placeDefinitions } from '../custom-blocks/repo'
 import type { LearnForSite } from '../shared/learn-for-site'
 import { publishedPageMoves } from '../shared/page-moves'
+import { recordAddresses } from '../shared/stored-records'
 import { readStoredSettings } from '../shared/stored-settings'
 import { siteRevisionsRoutes } from '../site-revisions/routes'
 import { sitesRepo } from '../sites/repo'
@@ -113,7 +114,10 @@ export function headerRoutes({ db, learn, publisher, log }: HeaderDeps) {
           // Пункты прежней версии ведут на страницы по тем адресам, что были тогда. Перенесённую
           // страницу находим по прежнему адресу, иначе вернуть такую шапку было бы нельзя
           restore: async (c, siteId, header, version) => {
-            const known = new Set((await sitesRepo(db).listPages(siteId)).map((page) => page.slug))
+            const known = new Set([
+              ...(await sitesRepo(db).listPages(siteId)).map((page) => page.slug),
+              ...(await recordAddresses(db, siteId)).map((address) => address.slug),
+            ])
             const moves = await publishedPageMoves(db, siteId)
             const mover = siteLinkMover({ moves: moves.filter(({ from }) => !known.has(from)) })
             return saveDraft(c, siteId, mover.header(header), version)
