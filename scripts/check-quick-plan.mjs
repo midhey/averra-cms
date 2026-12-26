@@ -243,19 +243,36 @@ export function dependentsOf(names, workspace) {
  * check-quick-plan.test.mjs: новый импорт раздела из другой папки уронит его, а не пропустит тесты
  */
 export const adminSections = new Map([
-  ['custom-blocks', ['custom-blocks', 'screens']],
+  [
+    'custom-blocks',
+    ['custom-blocks', 'editor', 'learn', 'publish', 'record-types', 'records', 'screens', 'status'],
+  ],
   // Единственный тест dev/ — production-build.test.ts: витрины не должны попасть в боевую сборку
   ['dev', ['dev']],
   ['export', ['export']],
   ['footer', ['footer', 'screens']],
-  ['header', ['header', 'editor', 'screens']],
+  ['header', ['header', 'editor', 'footer', 'screens']],
   ['invitations', ['invitations']],
   ['leads', ['leads', 'editor', 'screens']],
   ['learn', ['learn', 'editor', 'screens']],
   ['learn-app', ['learn-app', 'learn', 'editor', 'screens']],
   ['mail', ['mail', 'screens']],
   ['notifications', ['notifications', 'editor', 'screens']],
-  ['pages', ['pages', 'editor', 'header', 'learn', 'publish', 'screens', 'status']],
+  [
+    'pages',
+    [
+      'pages',
+      'editor',
+      'footer',
+      'header',
+      'learn',
+      'publish',
+      'record-types',
+      'records',
+      'screens',
+      'status',
+    ],
+  ],
   ['preview', ['preview']],
   ['publish', ['publish', 'screens']],
   ['screens', ['screens']],

@@ -131,9 +131,12 @@ describe('planFor', () => {
       '@averra/admin': [
         'src/pages/',
         'src/editor/',
+        'src/footer/',
         'src/header/',
         'src/learn/',
         'src/publish/',
+        'src/record-types/',
+        'src/records/',
         'src/screens/',
         'src/status/',
       ],
