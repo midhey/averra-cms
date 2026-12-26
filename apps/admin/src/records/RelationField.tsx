@@ -35,12 +35,24 @@ export function RelationField({
   onChange,
 }: RelationFieldProps) {
   const typeKey = schema['x-record-type'] ?? ''
-  const { data: list, error: loadError } = useQuery(recordsQuery(siteId, typeKey))
+  const {
+    data: list,
+    error: loadError,
+    isFetching,
+    refetch,
+  } = useQuery(recordsQuery(siteId, typeKey))
+  // Прежний список лучше ошибки: названия выбранных в нём есть
+  const failed = loadError !== null && list === undefined
   const { data: types } = useQuery(recordTypesQuery(siteId))
   const type = types?.find(({ key }) => key === typeKey)
   const words = recordTypeWords(type ?? { key: typeKey, accusative: '' })
   const [picking, setPicking] = useState(false)
   const pickButton = useRef<HTMLButtonElement>(null)
+  // «Повторить» исчезнет вместе с ошибкой: фокус — на «Выбрать»
+  async function retry() {
+    const { data } = await refetch()
+    if (data) focusAfterRemoval([pickButton.current])
+  }
   const labelId = useId()
   const hintId = useId()
   const errorId = useId()
@@ -68,7 +80,9 @@ export function RelationField({
       {ids.length > 0 && (
         <ul className={styles.chips}>
           {ids.map((id) => {
-            const title = titles.get(id) ?? (list ? 'Запись удалена' : 'Загружаю…')
+            const title =
+              titles.get(id) ??
+              (list ? 'Запись удалена' : failed ? 'Название не загрузилось' : 'Загружаю…')
             return (
               <RemovableChip
                 key={id}
@@ -88,6 +102,18 @@ export function RelationField({
           })}
         </ul>
       )}
+      {failed && (
+        <InlineAlert
+          tone="danger"
+          action={
+            <Button size="small" loading={isFetching} onClick={() => void retry()}>
+              Повторить
+            </Button>
+          }
+        >
+          Не удалось загрузить список записей
+        </InlineAlert>
+      )}
       <Button
         ref={pickButton}
         size="small"
@@ -106,7 +132,7 @@ export function RelationField({
         <RelationDialog
           title={`Выбрать ${words.many}`}
           records={list?.records.filter(({ id }) => id !== recordId)}
-          failed={loadError !== null}
+          failed={failed}
           selected={ids}
           max={schema.maxItems ?? RECORD_LIMITS.relation}
           onDone={(next) => {

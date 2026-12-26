@@ -114,6 +114,29 @@ export function recordErrors(
   return { ...(title !== undefined && { title }), values, seo }
 }
 
+/** Ошибки без тех, что стоят у поля и внутри него: человек их уже правит. Остальные остаются */
+const withoutFields = (errors: FieldErrors, names: ReadonlySet<string>): FieldErrors =>
+  Object.fromEntries(
+    Object.entries(errors).filter(([key]) => !names.has(key.split('.', 1)[0] ?? key)),
+  )
+
+const changedKeys = (before: object, after: object) => {
+  const old = new Map(Object.entries(before))
+  const next = new Map(Object.entries(after))
+  return new Set([...old.keys(), ...next.keys()].filter((key) => old.get(key) !== next.get(key)))
+}
+
+/** Ошибки после правки формы: пропадают только у изменённых полей */
+export const errorsAfterEdit = (
+  { title, values, seo }: RecordErrors,
+  before: RecordForm,
+  after: RecordForm,
+): RecordErrors => ({
+  ...(title !== undefined && before.title === after.title && { title }),
+  values: withoutFields(values, changedKeys(before.values, after.values)),
+  seo: withoutFields(seo, changedKeys(before.seo, after.seo)),
+})
+
 /** Мешает ли что-то сохранить черновик: пределы длины и вид значений, а не пустые поля */
 export const draftIssues = (fields: readonly RecordField[], form: RecordForm) =>
   recordValueIssues(fields, form.values, 'draft').issues

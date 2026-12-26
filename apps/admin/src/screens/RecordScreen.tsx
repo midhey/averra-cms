@@ -21,6 +21,7 @@ import { RecordSeo } from '../records/RecordSeo'
 import { RelationField } from '../records/RelationField'
 import {
   draftIssues,
+  errorsAfterEdit,
   liveText,
   pickSchemaFields,
   type RecordErrors,
@@ -134,7 +135,7 @@ function RecordEditor({ siteId, siteUrl, access, type, record }: RecordEditorPro
 
   const change = (next: Partial<RecordForm>) => {
     setForm((current) => ({ ...current, ...next }))
-    setFound(noErrors)
+    setFound((errors) => errorsAfterEdit(errors, form, { ...form, ...next }))
     draft.clear()
   }
 
@@ -160,7 +161,6 @@ function RecordEditor({ siteId, siteUrl, access, type, record }: RecordEditorPro
   // Фокус — на первую ошибку, но только когда ошибки уже на местах: после ответа API React рисует их
   // не сразу, и следующий кадр мог прийти раньше
   const focusErrors = useRef(false)
-  // biome-ignore lint/correctness/useExhaustiveDependencies: ждём именно новых ошибок
   useEffect(() => {
     if (!focusErrors.current) return
     focusErrors.current = false

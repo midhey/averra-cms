@@ -21,6 +21,9 @@ let access: 'owner' | 'client' | 'editor'
 let type: RecordTypeView
 let rows: RecordRow[]
 let record: RecordView
+/** Записи портфолио для связи; broken — их список не отдаётся */
+let works: RecordRow[]
+let broken: boolean
 let requests: { method: string; path: string; body: unknown }[]
 /** Отказ на следующий запрос с изменением */
 let refusal: { status: number; error: unknown } | undefined
@@ -31,6 +34,8 @@ beforeEach(() => {
   access = 'owner'
   refusal = undefined
   requests = []
+  works = []
+  broken = false
   type = servicesType()
   rows = [recordRow('remont', 'Ремонт квартир'), recordRow('dizayn', 'Дизайн-проект')]
   record = recordView()
@@ -68,10 +73,13 @@ beforeEach(() => {
       [`${root}/record-types`]: [type],
       [`${root}/record-types/uslugi`]: type,
       [`${root}/record-types/uslugi/records`]: { records: rows, related: {} },
-      [`${root}/record-types/portfolio/records`]: { records: [], related: {} },
+      [`${root}/record-types/portfolio/records`]: { records: works, related: {} },
       [`${root}/records/remont`]: record,
       [`${root}/pages`]: [],
       [`${root}/media`]: { items: [], uploading: [] },
+    }
+    if (broken && pathname.endsWith('/portfolio/records')) {
+      return Response.json({ error: error('internal', 'База недоступна') }, { status: 500 })
     }
     return pathname in answers
       ? Response.json(answers[pathname])
@@ -186,6 +194,42 @@ describe('запись', () => {
     const price = field('Цена · обязательно')
     await waitFor(() => expect(document.activeElement).toBe(price))
     expect(price.getAttribute('aria-invalid')).toBe('true')
+  })
+
+  it('правка одного поля оставляет отметки у остальных пустых', async () => {
+    type = servicesType({
+      fields: servicesType().fields.map((item) =>
+        item.name === 'price' || item.name === 'short' ? { ...item, required: true } : item,
+      ),
+    })
+    record = recordView({ content: { values: {} }, hasUnpublishedChanges: true })
+    const { user } = await open()
+    const issues = ['price', 'short'].map((name) => ({
+      path: `content.values.${name}`,
+      message: 'Заполните поле',
+    }))
+    refusal = { status: 409, error: error('conflict', 'Запись не опубликовать', issues) }
+    await user.click(button('Опубликовать'))
+    const price = field('Цена · обязательно')
+    const short = field('Коротко · обязательно')
+    await waitFor(() => expect(document.activeElement).toBe(price))
+    await user.type(price, '9')
+    expect(price.getAttribute('aria-invalid')).not.toBe('true')
+    expect(short.getAttribute('aria-invalid')).toBe('true')
+  })
+
+  it('список связи не загрузился: сказано у поля, «Повторить» возвращает названия', async () => {
+    record = recordView({ content: { values: { works: ['flat'] } } })
+    broken = true
+    const { user } = await open()
+    expect(await screen.findByText('Название не загрузилось')).toBeTruthy()
+    expect(screen.queryByText('Загружаю…')).toBeNull()
+    broken = false
+    works = [recordRow('flat', 'Квартира, 64 м²')]
+    await user.click(button('Повторить'))
+    expect(await screen.findByText('Квартира, 64 м²')).toBeTruthy()
+    expect(screen.queryByText('Не удалось загрузить список записей')).toBeNull()
+    await waitFor(() => expect(document.activeElement?.textContent).toContain('Выбрать'))
   })
 
   it('без названия черновик не уходит', async () => {

@@ -1,6 +1,7 @@
 import { RecordFields, recordPresetFields, SERVICES_TYPE_KEY } from '@averra/schema'
 import { describe, expect, it } from 'vitest'
 import {
+  errorsAfterEdit,
   liveText,
   pickSchemaFields,
   publishedDay,
@@ -39,6 +40,27 @@ describe('форма записи', () => {
     })
     expect(sameRecordForm(form, cleared)).toBe(true)
     expect(sameRecordForm(form, { ...form, seo: { title: 'Своё' } })).toBe(false)
+  })
+
+  it('правка поля снимает ошибку только с него и с того, что внутри', () => {
+    const form = recordFormOf(recordView())
+    const errors = {
+      title: 'Введите название',
+      values: { price: 'Заполните', short: 'Заполните', 'included.0.text': 'Заполните' },
+      seo: { title: 'Длинно', canonical: 'Не адрес' },
+    }
+    const edited = { ...form, values: { ...form.values, price: '1' } }
+    expect(errorsAfterEdit(errors, form, edited)).toEqual({
+      ...errors,
+      values: { short: 'Заполните', 'included.0.text': 'Заполните' },
+    })
+    const list = { ...form, values: { ...form.values, included: [{ text: 'Замер' }] } }
+    expect(errorsAfterEdit(errors, form, list).values).toEqual({
+      price: 'Заполните',
+      short: 'Заполните',
+    })
+    const rest = errorsAfterEdit(errors, form, { ...form, title: 'Р', seo: { title: 'Своё' } })
+    expect(rest).toEqual({ values: errors.values, seo: { canonical: 'Не адрес' } })
   })
 
   it('часть схемы несёт только свои поля, связь узнаётся по типу записей', () => {

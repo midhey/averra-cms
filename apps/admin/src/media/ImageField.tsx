@@ -9,6 +9,7 @@ import { Dialog } from '../ui/Dialog'
 import { TextInput } from '../ui/Field'
 import { focusAfterRemoval } from '../ui/focus-after-removal'
 import { Note } from '../ui/Note'
+import { PHONE_SCREEN, useMediaQuery } from '../ui/use-media-query'
 import styles from './ImageField.module.scss'
 import { MediaCard } from './MediaCard'
 import { MediaLibrary } from './MediaLibrary'
@@ -70,6 +71,7 @@ export function ImageField({
   const describedBy = [schema.description && hintId, error && errorId].filter(Boolean).join(' ')
 
   const tile = preview === 'tile'
+  const phone = useMediaQuery(PHONE_SCREEN)
   function remove() {
     onChange(path, undefined)
     // «Убрать» исчезает вместе с картинкой: фокус — на «Выбрать картинку»
@@ -121,7 +123,7 @@ export function ImageField({
             {/* Под крупным превью места на вторую подпись нет: корзина, как у пунктов списка */}
             {tile && image && (
               <IconButton
-                size="small"
+                size={phone ? 'medium' : 'small'}
                 variant="danger"
                 icon="trash"
                 label="Убрать картинку"

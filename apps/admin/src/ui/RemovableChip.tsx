@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react'
 import { IconButton } from './Button'
 import styles from './RemovableChip.module.scss'
+import { PHONE_SCREEN, useMediaQuery } from './use-media-query'
 
 type RemovableChipProps = {
   children: ReactNode
@@ -12,6 +13,7 @@ type RemovableChipProps = {
 
 /** Выбранный вариант с крестиком: записи связи и другие короткие наборы. Ставят в `ul` */
 export function RemovableChip({ children, removeLabel, onRemove }: RemovableChipProps) {
+  const phone = useMediaQuery(PHONE_SCREEN)
   return (
     <li className={styles.chip}>
       <span className={styles.text}>{children}</span>
@@ -19,7 +21,7 @@ export function RemovableChip({ children, removeLabel, onRemove }: RemovableChip
         label={removeLabel}
         icon="close"
         variant="quiet"
-        size="small"
+        size={phone ? 'medium' : 'small'}
         data-chip-remove=""
         onClick={(event) => onRemove(event.currentTarget)}
       />
