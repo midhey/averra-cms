@@ -384,7 +384,10 @@ export async function dragWithMouse(page: Page, handle: Locator, target: Locator
  * Первая стрелка после подъёма с клавиатуры. dnd-kit начинает слушать стрелки и измеряет
  * места пунктов через тик-другой после подъёма: стрелка, нажатая раньше, теряется. Человек
  * так быстро не нажмёт, а тест нажимает, поэтому жмём, пока диктор не объявит новую позицию.
- * Дальше стрелки работают сразу, их жмём как обычно
+ * Дальше стрелки работают сразу, их жмём как обычно.
+ *
+ * Ручка за краем экрана при фокусе плавно прокручивает страницу. Пока она едет, пункт съезжает с
+ * нового места, и пробел сразу после стрелки поставил бы его на прежнее: ждём, пока прокрутка встанет
  */
 export async function firstArrow(
   page: Page,
@@ -392,6 +395,10 @@ export async function firstArrow(
   announcement: Locator,
   expected: string,
 ) {
+  await page.waitForFunction(`new Promise((done) => {
+    const start = scrollY
+    setTimeout(() => done(scrollY === start), 100)
+  })`)
   await expect(async () => {
     await page.keyboard.press(key)
     await expect(announcement).toHaveText(expected, { timeout: 1000 })
