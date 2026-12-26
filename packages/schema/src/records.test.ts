@@ -7,6 +7,7 @@ import {
   recordPresetFields,
   recordSectionContent,
   recordTemplateContent,
+  recordTypeWords,
   SERVICES_TYPE_KEY,
 } from './record-presets'
 import {
@@ -186,6 +187,16 @@ describe('предустановки', () => {
       )
     }
     expect(recordPresetFields('custom', none)).toEqual([])
+  })
+
+  it('слова для админки есть у готовых типов, пока их слово не поменяли', () => {
+    expect(recordTypeWords({ key: 'uslugi', accusative: 'услугу' })).toEqual({
+      one: 'Услуга',
+      many: 'услуги',
+    })
+    const common = { one: 'Название', many: 'записи' }
+    expect(recordTypeWords({ key: 'uslugi', accusative: 'программу' })).toEqual(common)
+    expect(recordTypeWords({ key: 'team', accusative: 'сотрудника' })).toEqual(common)
   })
 
   it('шаблон и страница раздела проходят проверку страницы и блоков записей', () => {

@@ -17,6 +17,8 @@ export const recordPresets = {
     title: 'Услуги',
     accusative: 'услугу',
     all: 'Все услуги',
+    one: 'Услуга',
+    many: 'услуги',
     description: 'Фото, цена, коротко, что входит, описание',
   },
   portfolio: {
@@ -24,6 +26,8 @@ export const recordPresets = {
     title: 'Портфолио',
     accusative: 'работу',
     all: 'Все работы',
+    one: 'Работа',
+    many: 'работы',
     description: 'Фотографии, год, услуга, рассказ о работе',
   },
   custom: {
@@ -31,6 +35,8 @@ export const recordPresets = {
     title: 'Свой тип',
     accusative: undefined,
     all: undefined,
+    one: undefined,
+    many: undefined,
     description: 'Только название. Остальные поля добавите сами',
   },
 } as const satisfies Record<
@@ -41,6 +47,10 @@ export const recordPresets = {
     accusative: string | undefined
     /** Первая кнопка фильтра над списком: «Все работы» */
     all: string | undefined
+    /** Столбец списка в админке: «Услуга» */
+    one: string | undefined
+    /** Фразы админки: «Выбрать работы», «Один шаблон на все услуги» */
+    many: string | undefined
     description: string
   }
 >
@@ -52,6 +62,21 @@ export const recordPresets = {
 export function recordFilterAllLabel({ key, title }: { key: string; title: string }): string {
   const preset = Object.values(recordPresets).find((item) => item.key === key)
   return (preset?.title === title && preset.all) || 'Все'
+}
+
+/**
+ * Слова типа для админки. У типа хранится только «Добавить…», а «Услуга» и «услуги» есть лишь у
+ * готовых типов — пока их слово не поменяли. Остальным — общие «Название» и «записи»: угадывать
+ * падежи по чужому слову нельзя
+ */
+export function recordTypeWords({ key, accusative }: { key: string; accusative: string }): {
+  one: string
+  many: string
+} {
+  const preset = Object.values(recordPresets).find((item) => item.key === key)
+  return preset?.one && preset.accusative === accusative
+    ? { one: preset.one, many: preset.many }
+    : { one: 'Название', many: 'записи' }
 }
 
 /**
