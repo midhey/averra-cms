@@ -94,6 +94,45 @@
     }
   }
 
+  // Выбор с пояснением («С чего начать»): рамка 2 px, радио по первой строке, подпись под названием
+  &[data-appearance="described"] {
+    gap: ui.rem(10);
+    align-items: flex-start;
+    padding: ui.rem(14);
+    border-width: ui.rem(2);
+
+    > input {
+      inline-size: ui.rem(18);
+      block-size: ui.rem(18);
+      margin-block-start: ui.rem(1);
+      accent-color: var(--color-action);
+    }
+
+    [data-part="option-text"] {
+      display: grid;
+      gap: var(--space-1);
+      font-weight: var(--font-weight-semibold);
+    }
+
+    [data-part="option-hint"] {
+      color: var(--color-text-muted);
+      font-size: var(--font-size-small);
+      font-weight: var(--font-weight-regular);
+    }
+
+    &:has(:checked) {
+      border-color: var(--color-action);
+      box-shadow: none;
+    }
+
+    // Недоступный (такой тип уже есть): причина — в подписи, цвет её только подчёркивает
+    &:has(:disabled) {
+      border-color: var(--color-border);
+      color: var(--color-text-muted);
+      background: var(--color-surface-muted);
+    }
+  }
+
   // Тест уровня: карточка 58 px, буква в кружке, выбранный — тёмная рамка и жёлтое кольцо (макет).
   // Радио скрыто, но остаётся в порядке фокуса и для диктора; в режиме высокой контрастности
   // кольцо и заливку стирает система — тогда виден сам кружок радио

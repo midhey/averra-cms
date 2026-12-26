@@ -4,9 +4,17 @@ import { focusAfterRemoval } from '../ui/focus-after-removal'
 import { InlineAlert } from '../ui/InlineAlert'
 import { FormActions } from '../ui/Screen'
 import { StatusPill, type StatusTone } from '../ui/StatusPill'
+import styles from './DraftActionBar.module.scss'
 import type { DraftControls } from './use-draft-save'
 
+/**
+ * Как стоят кнопки. row — строкой, «Сохранить» первой. stack — столбиком во всю карточку, главная
+ * сверху (карточка состояния записи). bar — две равные кнопки в нижней полосе телефона
+ */
+type DraftActionLayout = 'row' | 'stack' | 'bar'
+
 type DraftActionBarProps = {
+  layout?: DraftActionLayout
   draft: DraftControls
   /**
    * Плашка состояния рядом с кнопками: текст свой у каждого экрана (см. *Status в *-format.ts).
@@ -39,6 +47,7 @@ type DraftActionBarProps = {
  * к низу колонки) экран держит сам
  */
 export function DraftActionBar({
+  layout = 'row',
   draft,
   status,
   saveLabel = 'Сохранить',
@@ -69,6 +78,18 @@ export function DraftActionBar({
         Загрузить свежую версию
       </Button>
     ) : undefined
+  const publishButton = showPublish && (
+    <Button
+      variant="primary"
+      loading={publishing}
+      aria-disabled={pending || (!unsaved && !unpublished) ? true : undefined}
+      onClick={() => {
+        if (!pending && (unsaved || unpublished)) void draft.publish()
+      }}
+    >
+      {publishLabel}
+    </Button>
+  )
   return (
     <>
       {notice && (
@@ -77,7 +98,9 @@ export function DraftActionBar({
         </InlineAlert>
       )}
       {note}
-      <FormActions>
+      <Actions layout={layout}>
+        {/* Порядок в разметке — как на экране: Tab идёт сверху вниз */}
+        {layout === 'stack' && publishButton}
         <Button
           ref={saveButton}
           type={submitSave ? 'submit' : 'button'}
@@ -93,25 +116,19 @@ export function DraftActionBar({
         >
           {saveLabel}
         </Button>
-        {showPublish && (
-          <Button
-            variant="primary"
-            loading={publishing}
-            aria-disabled={pending || (!unsaved && !unpublished) ? true : undefined}
-            onClick={() => {
-              if (!pending && (unsaved || unpublished)) void draft.publish()
-            }}
-          >
-            {publishLabel}
-          </Button>
-        )}
+        {layout !== 'stack' && publishButton}
         {status && (
           <StatusPill tone={status.tone} appearance="dot">
             {status.text}
           </StatusPill>
         )}
         {children}
-      </FormActions>
+      </Actions>
     </>
   )
+}
+
+function Actions({ layout, children }: { layout: DraftActionLayout; children: ReactNode }) {
+  if (layout === 'row') return <FormActions>{children}</FormActions>
+  return <div className={styles[layout]}>{children}</div>
 }

@@ -13,6 +13,7 @@ import { Button } from '../ui/Button'
 import { useConfirm } from '../ui/Confirm'
 import { FormActions } from '../ui/Screen'
 import { StatusPill } from '../ui/StatusPill'
+import { useFocusAboveBar } from '../ui/use-focus-above-bar'
 import styles from './unsaved.module.scss'
 
 // Единое правило несохранённого для всех экранов с формами: форма сообщает экрану, есть ли у неё
@@ -110,29 +111,7 @@ export function UnsavedChangesGuard({ children, saveAll = false }: GuardProps) {
     })()
   }, [])
 
-  // Липкая полоса не должна закрывать поле, на которое ушёл фокус с клавиатуры (WCAG 2.4.11).
-  // scroll-padding тут не помогает: браузер не прокручивает, если поле целиком в окне, пусть и под
-  // полосой, — поэтому при фокусе подкручиваем страницу сами
-  useEffect(() => {
-    if (!saveAll) return
-    const onFocusIn = (event: FocusEvent) => {
-      const element = bar.current
-      const target = event.target
-      if (!element || !(target instanceof HTMLElement) || element.contains(target)) return
-      // Закрыто — только если прямоугольники пересекаются: ссылки панели слева полосы не касаются,
-      // а в конце страницы полоса стоит на своём месте и кнопки под ней видны
-      const box = target.getBoundingClientRect()
-      const cover = element.getBoundingClientRect()
-      const overlaps =
-        box.bottom > cover.top &&
-        box.top < cover.bottom &&
-        box.right > cover.left &&
-        box.left < cover.right
-      if (overlaps) window.scrollBy({ top: box.bottom - cover.top + 8, behavior: 'instant' })
-    }
-    document.addEventListener('focusin', onFocusIn)
-    return () => document.removeEventListener('focusin', onFocusIn)
-  }, [saveAll])
+  useFocusAboveBar(bar, saveAll)
 
   const confirm = useConfirm()
   useBlocker({

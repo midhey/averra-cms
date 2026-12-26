@@ -2,8 +2,11 @@ import type { ComponentPropsWithRef } from 'react'
 import styles from './ChoiceOption.module.scss'
 import { cx } from './cx'
 
-/** pill — таблетка в строку (вопрос урока), card — карточка 58 px с буквой (тест уровня) */
-export type ChoiceAppearance = 'pill' | 'card'
+/**
+ * pill — таблетка в строку (вопрос урока), card — карточка 58 px с буквой (тест уровня), described —
+ * строка с пояснением под названием: внутри текста — `span[data-part=option-hint]`
+ */
+export type ChoiceAppearance = 'pill' | 'card' | 'described'
 
 export type ChoiceOptionProps = ComponentPropsWithRef<'label'> & {
   appearance?: ChoiceAppearance | undefined

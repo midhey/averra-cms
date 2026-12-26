@@ -11,7 +11,7 @@
 }
 
 .input {
-  min-block-size: calc(3lh + #{ui.rem(22)});
+  min-block-size: calc(var(--rows) * 1lh + #{ui.rem(22)});
   max-block-size: min(ui.rem(320), 50dvh);
   overflow: auto;
   resize: none;
@@ -19,7 +19,6 @@
 }
 
 .inlineOnly {
-  min-block-size: calc(2lh + #{ui.rem(22)});
   max-block-size: none;
   scrollbar-gutter: auto;
 }

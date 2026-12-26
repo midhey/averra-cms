@@ -58,6 +58,17 @@ export function thumbnailUrl(variants: readonly Variant[]) {
   return smallest?.url
 }
 
+/** Крупное превью в форме: самый маленький WebP, которого хватает на колонку с запасом под ретину */
+export function previewUrl(variants: readonly Variant[], width = 640) {
+  const webp = variants.filter((variant) => variant.format === 'webp')
+  const enough = (webp.length > 0 ? webp : variants)
+    .toSorted((a, b) => a.width - b.width)
+    .find((variant) => variant.width >= width)
+  return (
+    enough?.url ?? (webp.length > 0 ? webp : variants).toSorted((a, b) => b.width - a.width)[0]?.url
+  )
+}
+
 /** Справочник для блоков в предпросмотре: те же поля, что отдаёт снимок сайта рендереру */
 export function mediaMapOf(
   items: readonly Pick<MediaItem, 'id' | 'width' | 'height' | 'variants'>[],

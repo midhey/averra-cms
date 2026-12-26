@@ -18,6 +18,8 @@ type MediaCardProps = {
   square?: boolean
   /** Превью целиком, без обрезки (SVG-логотип) */
   whole?: boolean
+  /** card — строкой, tile — крупное превью 4:3, имя и действие под ним */
+  layout?: 'card' | 'tile' | undefined
 }
 
 /** Карточка картинки в поле выбора из медиатеки: превью, имя и размеры, действие */
@@ -29,9 +31,13 @@ export function MediaCard({
   invalid,
   square,
   whole,
+  layout = 'card',
 }: MediaCardProps) {
   return (
-    <div className={styles.card} data-invalid={invalid ? true : undefined}>
+    <div
+      className={layout === 'tile' ? styles.tile : styles.card}
+      data-invalid={invalid ? true : undefined}
+    >
       {thumbnail ? (
         <img
           className={cx(styles.thumb, square && styles.square, whole && styles.whole)}
@@ -43,7 +49,8 @@ export function MediaCard({
           <Icon name="media" />
         </span>
       )}
-      <span className={styles.about}>
+      {/* У крупного превью имени файла нет: картинку и так видно, а место под ней — для кнопок */}
+      <span className={cx(styles.about, layout === 'tile' && name && 'visually-hidden')}>
         {name && <span className={styles.name}>{name}</span>}
         <span className={styles.meta}>{meta}</span>
       </span>

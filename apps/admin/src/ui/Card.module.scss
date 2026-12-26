@@ -3,7 +3,7 @@
 .card {
   display: flex;
   flex-direction: column;
-  gap: var(--space-3);
+  gap: var(--card-gap, var(--space-3)); // экран с другим ритмом задаёт --card-gap
   min-width: 0;
   color: var(--color-text);
   text-decoration: none;

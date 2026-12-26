@@ -1,5 +1,6 @@
 import {
   type ComponentPropsWithoutRef,
+  type CSSProperties,
   type ReactNode,
   type RefObject,
   useLayoutEffect,
@@ -21,6 +22,8 @@ type Props = Pick<
   hint?: ReactNode
   error?: string | undefined
   maxChars?: number | undefined
+  /** «54 из 200» без слова «символов» — как у TextInput */
+  shortCounter?: boolean | undefined
   mono?: boolean
   value: string
   onChange: (value: string) => void
@@ -28,6 +31,8 @@ type Props = Pick<
   format?: 'text-body' | undefined
   /** На широком рабочем экране поле растёт целиком и отдельное окно не требуется */
   expandable?: boolean
+  /** Наименьшая высота в строках. По умолчанию — 3, без окна — 2 */
+  rows?: number | undefined
   textareaRef?: RefObject<HTMLTextAreaElement | null>
 }
 
@@ -77,9 +82,11 @@ export function LongTextField({
   value,
   onChange,
   maxChars,
+  shortCounter,
   mono,
   format,
   expandable = true,
+  rows = expandable ? 3 : 2,
   textareaRef,
   name,
   'aria-describedby': describedBy,
@@ -128,7 +135,11 @@ export function LongTextField({
       label={label}
       hint={hint}
       error={error}
-      counter={maxChars === undefined ? undefined : { length: value.length, max: maxChars }}
+      counter={
+        maxChars === undefined
+          ? undefined
+          : { length: value.length, max: maxChars, short: shortCounter }
+      }
       className={inDialog ? styles.expanded : undefined}
       aria-describedby={describedBy}
     >
@@ -183,7 +194,8 @@ export function LongTextField({
               styles.input,
               !expandable && styles.inlineOnly,
             )}
-            rows={expandable ? 3 : 2}
+            rows={rows}
+            style={{ '--rows': rows } as CSSProperties}
             value={value}
             onChange={(event) => onChange(event.currentTarget.value)}
           />
