@@ -40,6 +40,7 @@ import {
   learnExerciseCatalog,
   learnExerciseTypes,
   MailTemplateText,
+  missingSectionMessage,
   opensNewTab,
   PAGE_LIST_DEFAULT,
   PAGE_LIST_MAX,
@@ -49,6 +50,7 @@ import {
   PageSlug,
   PageTitle,
   pageSeoChecks,
+  pageSlugParam,
   readFooter,
   readHeader,
   readTheme,
@@ -330,7 +332,7 @@ const PageRef = z.object({
     .optional()
     .describe('Id сайта. Не нужен: по умолчанию — сайт, на который выпущен токен'),
   slug: PageSlug.default('index').describe(
-    'Адрес страницы: латиница в нижнем регистре, цифры, дефис между ними. Главная — index',
+    'Адрес страницы на сайте без крайних косых черт: латиница в нижнем регистре, цифры, дефис между ними. Главная — index. Вложенная страница — вместе с разделом: o-studii/vakansii. Раздел — тоже страница и должен уже быть, частей в адресе — до четырёх',
   ),
 })
 type PageRef = z.output<typeof PageRef>
@@ -1035,7 +1037,7 @@ export function cmsTools(client: Api | undefined) {
       }
     },
     getPage: async ({ siteId, slug }: PageRef) => {
-      const param = { siteId: await siteOf(siteId), slug }
+      const param = { siteId: await siteOf(siteId), slug: pageSlugParam(slug) }
       const found = await unwrap(() => page.$get({ param }))
       return { ...(found as object), seoChecks: await seoChecksOf(param.siteId, slug, found) }
     },
@@ -1045,7 +1047,7 @@ export function cmsTools(client: Api | undefined) {
      * не превращается в тихую перезапись (и удалённая страница не воскресает)
      */
     saveDraft: async ({ siteId, slug, title, content, updatedAt }: SaveDraftInput) => {
-      const param = { siteId: await siteOf(siteId), slug }
+      const param = { siteId: await siteOf(siteId), slug: pageSlugParam(slug) }
       let version = updatedAt ?? undefined
       let create = updatedAt === null
       // Вызов из кода без версии: API требует её от токена (иначе 428) — берём версию текущего
@@ -1067,6 +1069,11 @@ export function cmsTools(client: Api | undefined) {
             throw requestFailed(local, cause)
           })
         if (created.status === 409) {
+          // Адрес занят — или у вложенного адреса нет раздела: это API говорит теми же словами
+          const { error } = z
+            .object({ error: z.object({ message: z.string() }) })
+            .parse(await created.json())
+          if (error.message === missingSectionMessage(slug)) throw new Error(error.message)
           throw new Error(
             `Страница /${slug}/ уже есть. Прочитай её через get_page, перенеси свои правки на её черновик и сохрани с её updatedAt`,
           )
@@ -1451,7 +1458,7 @@ export function cmsTools(client: Api | undefined) {
     },
     /** Публикация того черновика, который агент сохранил или прочитал сам (updatedAt) */
     publishPage: async ({ siteId, slug, updatedAt }: PublishPageInput) => {
-      const param = { siteId: await siteOf(siteId), slug }
+      const param = { siteId: await siteOf(siteId), slug: pageSlugParam(slug) }
       return unwrap(() => page.publish.$post({ param, json: { updatedAt } }), {
         read: 'get_page',
       })
