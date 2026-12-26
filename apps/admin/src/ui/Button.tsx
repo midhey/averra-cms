@@ -139,9 +139,9 @@ export function Spinner({ className }: { className?: string | undefined } = {}) 
 
 /**
  * Вид кнопки-иконки: quiet — без рамки в покое, secondary — с рамкой, primary — заливка главного
- * действия («Слушать» в тесте уровня)
+ * действия («Слушать» в тесте уровня), danger — удаление в строке списка: красная иконка без рамки
  */
-export type IconButtonVariant = 'secondary' | 'quiet' | 'primary'
+export type IconButtonVariant = 'secondary' | 'quiet' | 'primary' | 'danger'
 
 /** Вид кнопки-иконки для ссылки (Link роутера): «Назад к сайту». Подпись — aria-label у ссылки */
 export function iconButtonClassName({

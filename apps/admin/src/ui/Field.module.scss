@@ -113,7 +113,11 @@
 
 .prefix {
   display: flex;
+  flex-shrink: 0;
   align-items: center;
+
+  // Полю остаётся не меньше половины: начало адреса вложенной страницы бывает длинным
+  max-width: 50%;
   padding-inline: ui.rem(10);
   font-family: var(--font-mono);
   font-size: var(--font-size-caption);
@@ -122,6 +126,14 @@
   border: ui.rem(1) solid var(--color-border-strong);
   border-right: 0;
   border-radius: var(--radius-control) 0 0 var(--radius-control);
+}
+
+.prefixText {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  direction: rtl;
 }
 
 // Иконка поверх поля слева: поле под ней с отступом, щелчок по иконке попадает в поле
@@ -169,6 +181,7 @@
   padding-inline-end: ui.rem(36);
   cursor: pointer;
   appearance: none;
+  text-overflow: ellipsis;
 }
 
 // Свой список на компьютере: подпись выбранного выглядит как поле, ошибка и выключенное — от select

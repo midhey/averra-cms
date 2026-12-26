@@ -45,7 +45,7 @@
 
   th,
   td {
-    padding: ui.rem(16) var(--cell-padding-inline, #{ui.rem(20)});
+    padding: var(--cell-padding-block, #{ui.rem(16)}) var(--cell-padding-inline, #{ui.rem(20)});
     text-align: start;
     vertical-align: middle;
     border-bottom: ui.rem(1) solid var(--color-border-subtle);
@@ -82,6 +82,41 @@
 // Плотная таблица: поля у ячеек уже, чтобы 5–6 колонок помещались в рамку без прокрутки
 .compact {
   --cell-padding-inline: #{ui.rem(12)};
+}
+
+// Дерево страниц: строки ниже обычных — в них кнопки-иконки, а строк много
+.tree {
+  --cell-padding-block: #{ui.rem(12)};
+  --cell-padding-inline: #{ui.rem(16)};
+  --tree-toggle: #{ui.rem(28)};
+  --tree-depth: 0; // уровень строки ставит DataTable
+
+  // Пальцу — полная цель (IconButton compact), и место под кнопку растёт вместе с ней
+  @media (pointer: coarse) {
+    --tree-toggle: var(--size-control);
+  }
+}
+
+.treeCell {
+  display: flex;
+  gap: ui.rem(6);
+  align-items: center;
+  padding-inline-start: calc(var(--tree-depth) * #{ui.rem(28)});
+}
+
+.treeToggle {
+  display: flex;
+  flex-shrink: 0;
+  width: var(--tree-toggle);
+  color: var(--color-text-muted);
+
+  > button {
+    color: inherit;
+  }
+}
+
+.treeText {
+  min-width: 0;
 }
 
 .caption {
@@ -228,8 +263,16 @@
     }
 
     // Колонка без подписи — действия: в конец, вправо
-    td:not([data-label]) {
+    td:not([data-label], [data-card]) {
       margin-inline-start: auto;
+    }
+
+    td[data-card="line"] {
+      flex: 1 1 100%;
+    }
+
+    td[data-card="hidden"] {
+      display: none;
     }
 
     // Карточка: все ячейки переносятся по любым символам, в том числе nowrap-колонки (почта):
@@ -246,6 +289,22 @@
       &::before {
         display: none;
       }
+    }
+  }
+
+  // Дерево на телефоне: сдвигается вся карточка, а сворачивания нет — разделы раскрыты
+  .tree {
+    tr {
+      row-gap: ui.rem(6);
+      padding-inline-start: calc(#{ui.rem(16)} + var(--tree-depth) * #{ui.rem(20)});
+    }
+
+    .treeCell {
+      padding-inline-start: 0;
+    }
+
+    .treeToggle {
+      display: none;
     }
   }
 }

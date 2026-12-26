@@ -219,7 +219,11 @@ export function TextInput({
           {icon && <Icon name={icon} size={16} className={styles.icon} />}
           {prefix && (
             <span className={styles.prefix} aria-hidden="true">
-              {prefix}
+              {/* Длинное начало обрезается слева: ближний к полю конец важнее. bdi держит порядок
+                  знаков — иначе косые черты ушли бы на другой край */}
+              <span className={styles.prefixText}>
+                <bdi>{prefix}</bdi>
+              </span>
             </span>
           )}
           <input
