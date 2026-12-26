@@ -1,6 +1,7 @@
 import {
   type CustomBlockDraft,
   customH1Types,
+  isRecordTemplateBlock,
   isStandalonePageSlug,
   MAIN_PAGE_SLUG,
   NOT_FOUND_PAGE_SLUG,
@@ -13,6 +14,7 @@ import {
   pageSeoChecks,
   pageSlugParam,
   parentPageSlug,
+  recordTemplateKey,
   type SiteSeo,
   seoAdvice,
   type Theme,
@@ -223,6 +225,14 @@ export function Editor({
 
   // Каталог — встроенные блоки и свои блоки сайта; определения своих — для Page в предпросмотре
   const entries = useMemo(() => [...catalog, ...customCatalog(customBlocks)], [customBlocks])
+  // Блоки с полями записи стоят только в шаблоне страницы записи: на обычную их не поставить
+  const addable = useMemo(
+    () =>
+      recordTemplateKey(page.slug) === undefined
+        ? entries.filter((entry) => !isRecordTemplateBlock(entry.type))
+        : entries,
+    [entries, page.slug],
+  )
   const definitions = useMemo(
     () => Object.fromEntries(customBlocks.map((definition) => [definition.key, definition])),
     [customBlocks],
@@ -1088,7 +1098,7 @@ export function Editor({
         onClose={() => setAdding(false)}
         onPick={addBlock}
         after={selected ? blockName(selected) : null}
-        entries={entries}
+        entries={addable}
       />
     </div>
   )

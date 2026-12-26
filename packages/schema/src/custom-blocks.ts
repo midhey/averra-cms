@@ -3,7 +3,10 @@ import { BlockInstance, type BlockType, blocks } from './blocks'
 import { Button } from './common'
 import { placeStarter } from './custom-place-starter'
 import { BLOCK_CATEGORIES, type BlockCategory, BlockHidden, BlockId } from './define-block'
+import { CustomFieldName, KEY_PATTERN } from './field-keys'
 import { Image } from './media'
+
+export { CustomFieldName }
 
 /**
  * Свои блоки: определение (поля, шаблон Liquid, CSS) хранится в базе установки, а не в коде.
@@ -38,8 +41,6 @@ export const CUSTOM_BLOCK_LIMITS = {
   text: 2000,
   textarea: 5000,
 } as const
-
-const KEY_PATTERN = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/
 
 /**
  * Место своего блока: блок страницы, вид шапки или вид подвала сайта. Место задают при создании и
@@ -95,30 +96,6 @@ export const isCustomBlock = <Block extends { type: string }>(
 ): block is Extract<Block, { type: CustomBlockType }> => isCustomBlockType(block.type)
 /** Ключ определения по типу блока на странице */
 export const customBlockKeyOf = (type: CustomBlockType) => type.slice(CUSTOM_BLOCK_PREFIX.length)
-
-// Имена, которые в шаблоне Liquid значат другое: поле с таким ключом было бы недоступно
-const RESERVED_FIELD_NAMES: ReadonlySet<string> = new Set([
-  'block',
-  'forloop',
-  'tablerowloop',
-  'empty',
-  'blank',
-  'nil',
-  'null',
-  'true',
-  'false',
-  'and',
-  'or',
-  'contains',
-])
-
-/** Ключ поля: имя переменной в шаблоне ({{ title }}) и ключ в данных блока на странице */
-export const CustomFieldName = z
-  .string()
-  .min(1, { abort: true })
-  .max(40, { abort: true })
-  .regex(/^[a-z][a-z0-9_]*$/, 'Ключ поля: латиница в нижнем регистре, цифры и _, с буквы')
-  .refine((name) => !RESERVED_FIELD_NAMES.has(name), 'Это слово занято в шаблоне: выберите другое')
 
 /** Типы полей и их подписи для людей — как в ACF */
 export const CUSTOM_FIELD_TYPES = {
@@ -196,7 +173,8 @@ export type CustomFieldInput = FieldBaseInput &
     | { type: 'group'; fields: CustomFieldInput[] }
   )
 
-const base = {
+/** Общие настройки любого поля */
+export const customFieldBase = {
   name: CustomFieldName,
   label: z.string().trim().min(1).max(80),
   hint: z.string().trim().max(200).optional(),
@@ -205,34 +183,34 @@ const base = {
 
 const length = (max: number) => z.int().min(0).max(max)
 
-const TextFieldDef = z.strictObject({
+export const TextFieldDef = z.strictObject({
   type: z.literal('text'),
-  ...base,
+  ...customFieldBase,
   minLength: length(CUSTOM_BLOCK_LIMITS.text).optional(),
   maxLength: length(CUSTOM_BLOCK_LIMITS.text).min(1).default(120),
   default: z.string().max(CUSTOM_BLOCK_LIMITS.text).optional(),
 })
 
-const TextareaFieldDef = z.strictObject({
+export const TextareaFieldDef = z.strictObject({
   type: z.literal('textarea'),
-  ...base,
+  ...customFieldBase,
   minLength: length(CUSTOM_BLOCK_LIMITS.textarea).optional(),
   maxLength: length(CUSTOM_BLOCK_LIMITS.textarea).min(1).default(1000),
   default: z.string().max(CUSTOM_BLOCK_LIMITS.textarea).optional(),
 })
 
-const NumberFieldDef = z.strictObject({
+export const NumberFieldDef = z.strictObject({
   type: z.literal('number'),
-  ...base,
+  ...customFieldBase,
   min: z.number().optional(),
   max: z.number().optional(),
   integer: z.boolean().default(false),
   default: z.number().optional(),
 })
 
-const BooleanFieldDef = z.strictObject({
+export const BooleanFieldDef = z.strictObject({
   type: z.literal('boolean'),
-  ...base,
+  ...customFieldBase,
   default: z.boolean().default(false),
 })
 
@@ -245,19 +223,19 @@ const SelectOption = z.strictObject({
   label: z.string().trim().min(1).max(60),
 })
 
-const SelectFieldDef = z.strictObject({
+export const SelectFieldDef = z.strictObject({
   type: z.literal('select'),
-  ...base,
+  ...customFieldBase,
   options: z.array(SelectOption).min(2).max(CUSTOM_BLOCK_LIMITS.options),
   default: z.string().optional(),
 })
 
-const LinkFieldDef = z.strictObject({ type: z.literal('link'), ...base })
-const ImageFieldDef = z.strictObject({ type: z.literal('image'), ...base })
+export const LinkFieldDef = z.strictObject({ type: z.literal('link'), ...customFieldBase })
+export const ImageFieldDef = z.strictObject({ type: z.literal('image'), ...customFieldBase })
 
-const RepeaterFieldDef = z.strictObject({
+export const RepeaterFieldDef = z.strictObject({
   type: z.literal('repeater'),
-  ...base,
+  ...customFieldBase,
   min: z.int().min(0).max(CUSTOM_BLOCK_LIMITS.repeaterItems).default(0),
   max: z.int().min(1).max(CUSTOM_BLOCK_LIMITS.repeaterItems).default(10),
   get fields(): z.ZodArray<z.ZodType<CustomField, CustomFieldInput>> {
@@ -265,9 +243,9 @@ const RepeaterFieldDef = z.strictObject({
   },
 })
 
-const GroupFieldDef = z.strictObject({
+export const GroupFieldDef = z.strictObject({
   type: z.literal('group'),
-  ...base,
+  ...customFieldBase,
   get fields(): z.ZodArray<z.ZodType<CustomField, CustomFieldInput>> {
     return z.array(CustomFieldDef).min(1).max(CUSTOM_BLOCK_LIMITS.fieldsPerLevel)
   },
@@ -332,36 +310,9 @@ export const CustomBlockDraft = z
         message: `Пример данных слишком большой: не больше ${CUSTOM_BLOCK_LIMITS.example} знаков`,
       })
     }
-    let total = 0
-    const walk = (fields: readonly CustomField[], path: (string | number)[], depth: number) => {
-      const names = new Set<string>()
-      fields.forEach((field, index) => {
-        total += 1
-        const at = [...path, index]
-        if (names.has(field.name)) {
-          ctx.addIssue({
-            code: 'custom',
-            path: [...at, 'name'],
-            message: `Ключ «${field.name}» уже есть на этом уровне`,
-          })
-        }
-        names.add(field.name)
-        for (const issue of fieldIssues(field)) {
-          ctx.addIssue({ code: 'custom', path: [...at, issue.key], message: issue.message })
-        }
-        if (field.type !== 'repeater' && field.type !== 'group') return
-        if (depth >= CUSTOM_BLOCK_LIMITS.depth) {
-          ctx.addIssue({
-            code: 'custom',
-            path: [...at, 'type'],
-            message: `Слишком глубоко: не больше ${CUSTOM_BLOCK_LIMITS.depth} уровней полей`,
-          })
-          return
-        }
-        walk(field.fields, [...at, 'fields'], depth + 1)
-      })
+    for (const issue of fieldTreeIssues(draft.fields, ['fields'], 'блоке')) {
+      ctx.addIssue({ code: 'custom', ...issue })
     }
-    walk(draft.fields, ['fields'], 1)
     if (draft.placement !== 'block') {
       draft.fields.forEach((field, index) => {
         if ((PLACE_VARIABLES as readonly string[]).includes(field.name)) {
@@ -373,16 +324,58 @@ export const CustomBlockDraft = z
         }
       })
     }
-    if (total > CUSTOM_BLOCK_LIMITS.fields) {
-      ctx.addIssue({
-        code: 'custom',
-        path: ['fields'],
-        message: `Полей не больше ${CUSTOM_BLOCK_LIMITS.fields} во всём блоке, сейчас ${total}`,
-      })
-    }
   })
 export type CustomBlockDraft = z.infer<typeof CustomBlockDraft>
 export type CustomBlockDraftInput = z.input<typeof CustomBlockDraft>
+
+/**
+ * Что не так с набором полей со всеми уровнями: повторы ключей, пределы, настройки полей. Одна
+ * проверка на свои блоки и типы записей; where — чьи это поля («блоке», «типе»). Полей, которых
+ * свой блок не знает (связь записей), проверка не касается: у них свои правила
+ */
+export function fieldTreeIssues(
+  fields: readonly (CustomField | { type: 'relation'; name: string })[],
+  path: (string | number)[],
+  where: string,
+) {
+  const issues: { path: (string | number)[]; message: string }[] = []
+  let total = 0
+  const walk = (level: typeof fields, base: (string | number)[], depth: number) => {
+    const names = new Set<string>()
+    level.forEach((field, index) => {
+      total += 1
+      const at = [...base, index]
+      if (names.has(field.name)) {
+        issues.push({
+          path: [...at, 'name'],
+          message: `Ключ «${field.name}» уже есть на этом уровне`,
+        })
+      }
+      names.add(field.name)
+      if (field.type === 'relation') return
+      for (const issue of fieldIssues(field)) {
+        issues.push({ path: [...at, issue.key], message: issue.message })
+      }
+      if (field.type !== 'repeater' && field.type !== 'group') return
+      if (depth >= CUSTOM_BLOCK_LIMITS.depth) {
+        issues.push({
+          path: [...at, 'type'],
+          message: `Слишком глубоко: не больше ${CUSTOM_BLOCK_LIMITS.depth} уровней полей`,
+        })
+        return
+      }
+      walk(field.fields, [...at, 'fields'], depth + 1)
+    })
+  }
+  walk(fields, path, 1)
+  if (total > CUSTOM_BLOCK_LIMITS.fields) {
+    issues.push({
+      path,
+      message: `Полей не больше ${CUSTOM_BLOCK_LIMITS.fields} во всём ${where}, сейчас ${total}`,
+    })
+  }
+  return issues
+}
 
 /** Что не так с настройками одного поля (кроме вложенных): ключ настройки → текст */
 function fieldIssues(field: CustomField): { key: string; message: string }[] {
@@ -440,13 +433,14 @@ export function customBlockProps(fields: readonly CustomField[]): z.ZodObject {
   const cached = schemas.get(fields)
   if (cached) return cached
   const schema = z.strictObject(
-    Object.fromEntries(fields.map((field) => [field.name, fieldSchema(field)])),
+    Object.fromEntries(fields.map((field) => [field.name, customFieldSchema(field)])),
   )
   schemas.set(fields, schema)
   return schema
 }
 
-function fieldSchema(field: CustomField): z.ZodType {
+/** Схема значения одного поля: её же берут значения записей (records.ts) */
+export function customFieldSchema(field: CustomField): z.ZodType {
   const meta = { title: field.label, ...(field.hint ? { description: field.hint } : {}) }
   switch (field.type) {
     case 'text':

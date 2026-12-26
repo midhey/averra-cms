@@ -49,6 +49,9 @@ const sketches = {
     ],
   },
   pricing: { direction: 'row', parts: [box('26%', 64), box('28%', 72, 'dark'), box('26%', 64)] },
+  'record-list': { direction: 'row', parts: repeat(3, box('28%', 52)) },
+  'record-hero': { direction: 'row', parts: [bar('45%', 30, 'dark'), box('35%', 60)] },
+  'record-fields': { direction: 'row', parts: repeat(2, bar('42%', 40)) },
   'course-programme': {
     direction: 'column',
     parts: [bar('66%', 12, 'dark'), ...repeat(3, bar('90%', 8)), bar('40%', 16, 'accent')],

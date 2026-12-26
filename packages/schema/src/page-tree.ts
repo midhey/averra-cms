@@ -116,8 +116,11 @@ export type PageMoveInput = z.infer<typeof PageMoveInput>
 
 /** Смена одного адреса */
 export type PageMove = { from: string; to: string }
-/** То же с названием страницы — строка «было → станет» в диалоге */
-export type PlannedPageMove = PageMove & { title: string }
+/**
+ * То же с названием — строка «было → станет» в диалоге. record — id записи, если адрес меняет она,
+ * а не страница
+ */
+export type PlannedPageMove = PageMove & { title: string; record?: string }
 
 /**
  * Почему перенести нельзя. missing — такой страницы нет; taken — новый адрес занят другой
@@ -133,12 +136,27 @@ export type PageMovePlan =
   | { ok: true; moves: PlannedPageMove[] }
   | ({ ok: false } & PageMoveProblem)
 
-type TreePage = { slug: string; title: string }
+/**
+ * Занятый адрес сайта. Записи живут в одном пространстве адресов со страницами: их полный путь —
+ * адрес страницы раздела и своя часть, поэтому переезжают они вместе с разделом. record — id записи
+ */
+export type AddressEntry = { slug: string; title: string; record?: string | undefined }
+
+const isPage = (entry: AddressEntry) => entry.record === undefined
+const planned = (entry: AddressEntry, from: string, to: string): PlannedPageMove => ({
+  from,
+  to,
+  title: entry.title,
+  ...(entry.record !== undefined && { record: entry.record }),
+})
+/** «страницей «О нас»» или «записью «Ремонт»»: кем занят адрес */
+export const addressOwner = (entry: AddressEntry) =>
+  `${isPage(entry) ? 'страницей' : 'записью'} «${entry.title}»`
 
 const refuse = (problem: PageMoveProblem): PageMovePlan => ({ ok: false, ...problem })
 
 /** Страница и вложенные в неё, раздел раньше вложенных */
-const withNested = (pages: readonly TreePage[], slug: string) =>
+const withNested = (pages: readonly AddressEntry[], slug: string) =>
   pages
     .filter((page) => page.slug === slug || isInsidePage(page.slug, slug))
     .sort(
@@ -152,11 +170,12 @@ const withNested = (pages: readonly TreePage[], slug: string) =>
  */
 function checkedPlan(
   moves: PlannedPageMove[],
-  staying: readonly TreePage[],
+  staying: readonly AddressEntry[],
   asked: string,
 ): PageMovePlan {
   const taken = new Map(staying.map((page) => [page.slug, page]))
-  for (const { from, to, title } of moves) {
+  for (const { from, to, title, record } of moves) {
+    const subject = record === undefined ? 'Страница' : 'Запись'
     const parsed = PageSlug.safeParse(to)
     if (!parsed.success) {
       const why = parsed.error.issues[0]?.message ?? 'неверный адрес'
@@ -164,7 +183,7 @@ function checkedPlan(
         reason: 'invalid',
         field: 'segment',
         address: to,
-        message: `Страница «${title}» (/${from}/) получила бы адрес /${to}/. ${why}`,
+        message: `${subject} «${title}» (/${from}/) получила бы адрес /${to}/. ${why}`,
       })
     }
     const other = taken.get(to)
@@ -173,8 +192,8 @@ function checkedPlan(
         reason: 'taken',
         field: 'segment',
         address: to,
-        message: `Адрес /${to}/ занят страницей «${other.title}»${
-          from !== asked ? `: на него перешла бы страница «${title}»` : ''
+        message: `Адрес /${to}/ занят ${addressOwner(other)}${
+          from !== asked ? `: на него перешла бы ${subject.toLowerCase()} «${title}»` : ''
         }. Поменяйте один из адресов`,
       })
     }
@@ -184,15 +203,16 @@ function checkedPlan(
 
 /**
  * Перенос страницы со всеми вложенными: какие адреса на какие сменятся. Пустой список — страница
- * уже там. pages — все страницы сайта
+ * уже там. pages — все страницы сайта и записи с адресами
  */
 export function planPageMove(
-  pages: readonly TreePage[],
+  pages: readonly AddressEntry[],
   slug: string,
   { parent, segment }: PageMoveTarget,
 ): PageMovePlan {
   const moving = withNested(pages, slug)
-  if (moving[0]?.slug !== slug) return refuse({ reason: 'missing', message: 'Страница не найдена' })
+  if (moving[0]?.slug !== slug || !isPage(moving[0]))
+    return refuse({ reason: 'missing', message: 'Страница не найдена' })
   if (isStandalonePageSlug(slug)) {
     return refuse({
       reason: 'invalid',
@@ -214,7 +234,7 @@ export function planPageMove(
         message: 'Главная и страница 404 не бывают разделами: выберите другую страницу',
       })
     }
-    if (!pages.some((page) => page.slug === parent)) {
+    if (!pages.some((page) => page.slug === parent && isPage(page))) {
       return refuse({
         reason: 'invalid',
         field: 'parent',
@@ -233,11 +253,7 @@ export function planPageMove(
   }
   const own = new Set(moving.map((page) => page.slug))
   return checkedPlan(
-    moving.map((page) => ({
-      from: page.slug,
-      to: `${target}${page.slug.slice(slug.length)}`,
-      title: page.title,
-    })),
+    moving.map((page) => planned(page, page.slug, `${target}${page.slug.slice(slug.length)}`)),
     pages.filter((page) => !own.has(page.slug)),
     slug,
   )
@@ -247,22 +263,62 @@ export function planPageMove(
  * Удаление раздела: вложенные страницы остаются и поднимаются на уровень выше. Список — их адреса,
  * раздел раньше вложенных: в этом порядке адреса и меняют, тогда новый всегда уже свободен
  */
-export function planPageRemoval(pages: readonly TreePage[], slug: string): PageMovePlan {
+export function planPageRemoval(pages: readonly AddressEntry[], slug: string): PageMovePlan {
   const [removed, ...nested] = withNested(pages, slug)
-  if (removed?.slug !== slug) {
+  if (removed?.slug !== slug || !isPage(removed)) {
     return refuse({ reason: 'missing', message: 'Страница не найдена' })
   }
   const parent = parentPageSlug(slug)
   const own = new Set([slug, ...nested.map((page) => page.slug)])
   return checkedPlan(
-    nested.map((page) => ({
-      from: page.slug,
-      to: joinPageSlug(parent, page.slug.slice(slug.length + 1)),
-      title: page.title,
-    })),
+    nested.map((page) =>
+      planned(page, page.slug, joinPageSlug(parent, page.slug.slice(slug.length + 1))),
+    ),
     pages.filter((page) => !own.has(page.slug)),
     slug,
   )
+}
+
+/** Запись, которой нужен новый адрес. from — прежний полный адрес; null — раздела у типа не было */
+export type RecordPlacement = { id: string; title: string; from: string | null; to: string }
+
+/**
+ * Новые адреса записей: сменилась своя часть у одной или раздел у всего типа. entries — все страницы
+ * и записи с адресами. Записи, у которых адреса не было, в moves не попадают: ссылок на них нет
+ */
+export function planRecordMoves(
+  entries: readonly AddressEntry[],
+  records: readonly RecordPlacement[],
+): PageMovePlan {
+  const own = new Set(records.map((record) => record.id))
+  const plan = checkedPlan(
+    records.map(({ id, title, from, to }) =>
+      planned({ slug: to, title, record: id }, from ?? to, to),
+    ),
+    entries.filter((entry) => entry.record === undefined || !own.has(entry.record)),
+    records.length === 1 ? (records[0]?.from ?? records[0]?.to ?? '') : '',
+  )
+  if (!plan.ok) return plan
+  const placed = new Set(records.filter((record) => record.from !== null).map(({ id }) => id))
+  return {
+    ok: true,
+    moves: plan.moves.filter(
+      ({ from, to, record }) => from !== to && record !== undefined && placed.has(record),
+    ),
+  }
+}
+
+/**
+ * Почему страница не может быть разделом записей, или undefined. Адреса записей лежат внутри
+ * раздела: у главной и 404 вложенных не бывает, а на последнем уровне для них уже нет места
+ */
+export function recordSectionIssue(slug: string): string | undefined {
+  if (isStandalonePageSlug(slug)) {
+    return 'Главная и страница 404 не бывают разделами: выберите другую страницу'
+  }
+  return PageSlug.safeParse(joinPageSlug(slug, 'a')).success
+    ? undefined
+    : `Страница /${slug}/ разделом записей быть не может: внутри неё адреса уже не поместятся`
 }
 
 /**

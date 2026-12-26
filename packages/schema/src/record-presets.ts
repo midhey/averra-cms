@@ -1,0 +1,165 @@
+import { PageContent } from './page'
+import { type RecordField, RecordFields, type RecordTypeSave } from './records'
+
+// Предустановки типов записей: с чего начинается «Новый тип записей». Дальше это обычный тип —
+// поля, раздел и шаблон меняют как угодно
+
+export type RecordPresetId = 'services' | 'portfolio' | 'custom'
+
+/** Ключи предустановок: по ним же они находят друг друга для связи */
+export const SERVICES_TYPE_KEY = 'uslugi'
+export const PORTFOLIO_TYPE_KEY = 'portfolio'
+
+/** Карточки выбора в «Новый тип записей». Ключ — и адрес страницы раздела */
+export const recordPresets = {
+  services: {
+    key: SERVICES_TYPE_KEY,
+    title: 'Услуги',
+    accusative: 'услугу',
+    description: 'Фото, цена, коротко, что входит, описание',
+  },
+  portfolio: {
+    key: PORTFOLIO_TYPE_KEY,
+    title: 'Портфолио',
+    accusative: 'работу',
+    description: 'Фотографии, год, услуга, рассказ о работе',
+  },
+  custom: {
+    key: undefined,
+    title: 'Свой тип',
+    accusative: undefined,
+    description: 'Только название. Остальные поля добавите сами',
+  },
+} as const satisfies Record<
+  RecordPresetId,
+  {
+    key: string | undefined
+    title: string
+    accusative: string | undefined
+    description: string
+  }
+>
+
+/**
+ * Поля предустановки. Связь ставится, только если второй тип на сайте уже есть: поле, которое ни с
+ * чем не связано, в форме записи было бы пустым выбором
+ */
+export function recordPresetFields(
+  preset: RecordPresetId,
+  existing: ReadonlySet<string>,
+): RecordField[] {
+  if (preset === 'services') {
+    return RecordFields.parse([
+      { type: 'image', name: 'photo', label: 'Фото', inCard: true },
+      {
+        type: 'text',
+        name: 'price',
+        label: 'Цена',
+        maxLength: 60,
+        inCard: true,
+        highlight: true,
+      },
+      {
+        type: 'textarea',
+        name: 'short',
+        label: 'Коротко',
+        hint: 'Стоит в карточке услуги',
+        maxLength: 200,
+        inCard: true,
+      },
+      {
+        type: 'repeater',
+        name: 'included',
+        label: 'Что входит',
+        max: 30,
+        fields: [{ type: 'text', name: 'text', label: 'Пункт', required: true, maxLength: 200 }],
+      },
+      { type: 'textarea', name: 'description', label: 'Описание', maxLength: 5000 },
+      ...(existing.has(PORTFOLIO_TYPE_KEY)
+        ? [
+            {
+              type: 'relation' as const,
+              name: 'works',
+              label: 'Работы из портфолио',
+              recordType: PORTFOLIO_TYPE_KEY,
+            },
+          ]
+        : []),
+    ])
+  }
+  if (preset === 'portfolio') {
+    return RecordFields.parse([
+      {
+        type: 'repeater',
+        name: 'photos',
+        label: 'Фотографии',
+        max: 30,
+        inCard: true,
+        fields: [{ type: 'image', name: 'image', label: 'Фото', required: true }],
+      },
+      ...(existing.has(SERVICES_TYPE_KEY)
+        ? [
+            {
+              type: 'relation' as const,
+              name: 'service',
+              label: 'Услуга',
+              recordType: SERVICES_TYPE_KEY,
+              max: 5,
+              inCard: true,
+            },
+          ]
+        : []),
+      { type: 'text', name: 'year', label: 'Год', maxLength: 20, inCard: true },
+      { type: 'textarea', name: 'story', label: 'Рассказ о работе', maxLength: 5000 },
+    ])
+  }
+  return []
+}
+
+type PresetType = Pick<RecordTypeSave, 'title' | 'fields'> & { key: string }
+
+/**
+ * Черновик шаблона страницы записи: название с фото и все поля, которых нет в начале страницы.
+ * Связи — списком карточек. noindex — у самого шаблона: страницы записей его не наследуют
+ */
+export function recordTemplateContent({ fields }: PresetType): PageContent {
+  const shownInHero = (field: RecordField) =>
+    field.highlight ||
+    (field.inCard && (field.type === 'image' || field.type === 'textarea')) ||
+    false
+  const relations = fields.filter((field) => field.type === 'relation' && !field.inCard)
+  const items = fields
+    .filter((field) => !shownInHero(field) && !relations.includes(field))
+    .map((field) => ({ field: field.name }))
+  return PageContent.parse({
+    blocks: [
+      { id: 'record', type: 'record-hero', props: {} },
+      ...(items.length > 0 ? [{ id: 'fields', type: 'record-fields', props: { items } }] : []),
+      ...relations.map((field) => ({
+        id: `list-${field.name}`,
+        type: 'record-list' as const,
+        props: { title: field.label, source: 'relation' as const, relation: field.name },
+      })),
+    ],
+    seo: { noindex: true },
+  })
+}
+
+/** Черновик страницы раздела: заголовок и список записей. Фильтр — если есть по чему отбирать */
+export function recordSectionContent({ key, title, fields }: PresetType): PageContent {
+  return PageContent.parse({
+    blocks: [
+      { id: 'hero', type: 'hero', props: { variant: 'left', title } },
+      {
+        id: 'records',
+        type: 'record-list',
+        props: {
+          recordType: key,
+          filter: fields.some(
+            (field) => field.inCard && (field.type === 'relation' || field.type === 'select'),
+          ),
+        },
+      },
+    ],
+  })
+}

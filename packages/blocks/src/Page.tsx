@@ -200,6 +200,11 @@ function Block({
       return <Form id={block.id} data={block.props} {...blockProps} />
     case 'contacts':
       return <Contacts id={block.id} data={block.props} {...blockProps} />
+    // Записи: вид этих блоков появится вместе с их компонентами. Пустое место — а не ошибка сборки
+    case 'record-list':
+    case 'record-hero':
+    case 'record-fields':
+      return null
     default: {
       // Появится в схеме блок без компонента — здесь будет ошибка компиляции
       const missing: never = block

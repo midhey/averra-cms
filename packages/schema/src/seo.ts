@@ -62,7 +62,12 @@ export function customH1Types(definitions: Iterable<{ key: string; template: str
 export const mainHeadingBlock = <B extends SeoBlock>(
   blocks: readonly B[],
   ownH1?: ReadonlySet<string>,
-) => visibleBlocks(blocks).find((block) => block.type === 'hero' || ownH1?.has(block.type) === true)
+) =>
+  visibleBlocks(blocks).find(
+    // record-hero — «Первый экран» страницы записи: h1 — её название
+    (block) =>
+      block.type === 'hero' || block.type === 'record-hero' || ownH1?.has(block.type) === true,
+  )
 
 /**
  * Что сайт сообщает странице для SEO: GET /api/sites/:siteId отдаёт это всем, кто правит страницы
