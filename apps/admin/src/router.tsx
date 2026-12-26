@@ -6,6 +6,7 @@ import {
   LearnOverviewQuery,
   LearnStudentListQuery,
   MAIN_PAGE_SLUG,
+  RecordTypeKey,
   Uuid,
 } from '@averra/schema'
 import type { QueryClient } from '@tanstack/react-query'
@@ -18,6 +19,7 @@ import {
   redirect,
 } from '@tanstack/react-router'
 import { publishedDefinitions } from './custom-blocks/custom-block-format'
+import { ApiRequestError } from './errors'
 import { lazyRouteComponent } from './lazy-route'
 import { audioComputersQuery, learnAudioQuery } from './learn/audio-api'
 import {
@@ -31,6 +33,7 @@ import {
 import { studentQuery, studentsQuery } from './learn/students-api'
 import { legacySiteTarget } from './legacy-paths'
 import {
+  canDefineRecordTypes,
   canInvite,
   canManageChannels,
   canSeeLeads,
@@ -62,6 +65,10 @@ import {
   passwordResetQuery,
   previewLinksQuery,
   recentLeadsQuery,
+  recordQuery,
+  recordsQuery,
+  recordTypeQuery,
+  recordTypesQuery,
   sessionsQuery,
   siteIdOf,
   siteNotificationsQuery,
@@ -134,6 +141,16 @@ const MediaScreen = lazyRouteComponent(() => import('./screens/MediaScreen'), 'M
 const NotificationsScreen = lazyRouteComponent(
   () => import('./screens/NotificationsScreen'),
   'NotificationsScreen',
+)
+const RecordScreen = lazyRouteComponent(() => import('./screens/RecordScreen'), 'RecordScreen')
+const RecordsScreen = lazyRouteComponent(() => import('./screens/RecordsScreen'), 'RecordsScreen')
+const RecordTypeScreen = lazyRouteComponent(
+  () => import('./screens/RecordTypeScreen'),
+  'RecordTypeScreen',
+)
+const RecordTypesScreen = lazyRouteComponent(
+  () => import('./screens/RecordTypesScreen'),
+  'RecordTypesScreen',
 )
 const PagesScreen = lazyRouteComponent(() => import('./screens/PagesScreen'), 'PagesScreen')
 const ProfileScreen = lazyRouteComponent(() => import('./screens/ProfileScreen'), 'ProfileScreen')
@@ -272,8 +289,9 @@ function checkSlug(slug: string) {
 
 /**
  * Оболочка закрытых экранов: боковая панель и экран (AdminLayout). Её загрузчик берёт то, что
- * панель показывает сразу: кто вошёл, сайт установки (название, домен) и роль на нём (разделы,
- * счётчик заявок). Их сбой (участник без доступа к сайту) не прячет оболочку (allSettled): экран
+ * панель показывает сразу: кто вошёл, сайт установки (название, домен), роль на нём (разделы,
+ * счётчик заявок) и типы записей (пункты меню). Их сбой (участник без доступа к сайту) не прячет
+ * оболочку (allSettled): экран
  * покажет ошибку своим загрузчиком, а «Выйти» в панели останется. Почта и состояние установки —
  * только владельцу и второстепенные. Редактор в оболочку не входит: у него своя раскладка
  */
@@ -284,7 +302,12 @@ const appRoute = createRoute({
     const me = await queryClient.ensureQueryData(meQuery())
     await Promise.all([
       Promise.allSettled([
-        siteIdOf(queryClient).then((siteId) => queryClient.ensureQueryData(siteQuery(siteId))),
+        siteIdOf(queryClient).then((siteId) =>
+          Promise.all([
+            queryClient.ensureQueryData(siteQuery(siteId)),
+            queryClient.ensureQueryData(recordTypesQuery(siteId)),
+          ]),
+        ),
       ]),
       me?.role === 'owner' &&
         Promise.allSettled([
@@ -312,7 +335,10 @@ const overviewRoute = createRoute({
     const [site] = await Promise.all([
       queryClient.ensureQueryData(siteQuery(siteId)),
       queryClient.ensureQueryData(pagesQuery(siteId)),
-      Promise.allSettled([queryClient.ensureQueryData(buildQuery(siteId))]),
+      Promise.allSettled([
+        queryClient.ensureQueryData(buildQuery(siteId)),
+        queryClient.ensureQueryData(recordTypesQuery(siteId)),
+      ]),
     ])
     if (canSeeLeads(site.access) && site.newLeads !== null) {
       await Promise.allSettled([queryClient.ensureQueryData(recentLeadsQuery(siteId))])
@@ -326,7 +352,10 @@ const pagesRoute = createRoute({
   path: '/pages',
   loader: async ({ context: { queryClient } }) => {
     const { siteId } = await loadSite(queryClient)
-    await queryClient.ensureQueryData(pagesQuery(siteId))
+    await Promise.all([
+      queryClient.ensureQueryData(pagesQuery(siteId)),
+      queryClient.ensureQueryData(recordTypesQuery(siteId)),
+    ])
   },
   component: PagesScreen,
 })
@@ -378,6 +407,95 @@ const headerRoute = createRoute({
 
 // Свои блоки — владельцу: участнику API отдаст только опубликованные определения, а экран
 // скажет, что создаёт их владелец. Медиатека — для картинок примера и предпросмотра
+/** Записи: список типа. Ключ в адресе — по той же схеме, что в API */
+function checkRecordType(key: string) {
+  if (!RecordTypeKey.safeParse(key).success) throw notFound({ data: 'Такого типа записей нет' })
+}
+
+/** «Не найдено» от API — экран «не найдено» со своими словами, а не сообщение об ошибке */
+const orNotFound = (text: string) => (error: unknown) => {
+  if (error instanceof ApiRequestError && error.status === 404) throw notFound({ data: text })
+  throw error
+}
+
+const recordsRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: '/records/$type',
+  beforeLoad: ({ params }) => checkRecordType(params.type),
+  loader: async ({ context: { queryClient }, params: { type } }) => {
+    const { siteId } = await loadSite(queryClient)
+    await Promise.all([
+      queryClient.ensureQueryData(recordTypeQuery(siteId, type)),
+      queryClient.ensureQueryData(recordsQuery(siteId, type)),
+    ]).catch(orNotFound('Такого типа записей нет'))
+  },
+  component: RecordsScreen,
+})
+
+// Запись и тип — всегда свежие: экран берёт их в форму один раз, и сохранение поверх устаревшей
+// версии кончилось бы конфликтом
+const recordRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: '/records/$type/$id',
+  beforeLoad: ({ params }) => {
+    checkRecordType(params.type)
+    if (!Uuid().safeParse(params.id).success) throw notFound({ data: 'Запись не найдена' })
+  },
+  loader: async ({ context: { queryClient }, params: { type, id } }) => {
+    const { siteId } = await loadSite(queryClient)
+    const [, record] = await Promise.all([
+      queryClient.fetchQuery(recordTypeQuery(siteId, type)),
+      queryClient.fetchQuery(recordQuery(siteId, id)),
+      Promise.allSettled([queryClient.ensureQueryData(mediaQuery(siteId))]),
+    ]).catch(orNotFound('Запись не найдена'))
+    // Запись другого типа: поля не её
+    if (record.type !== type) throw notFound({ data: 'Запись не найдена' })
+  },
+  gcTime: 0,
+  component: RecordScreen,
+})
+
+/**
+ * Типы читают все роли (по ним стоят пункты меню), а меняет владелец. API откажет только при
+ * сохранении, поэтому экраны типов закрываем здесь: иначе редактор заполнил бы форму впустую
+ */
+async function loadSiteForRecordTypes(queryClient: QueryClient) {
+  const { siteId, site } = await loadSite(queryClient)
+  if (!canDefineRecordTypes(site.access)) {
+    throw new ApiRequestError(403, 'Типы записей настраивает владелец', [], 'forbidden')
+  }
+  return siteId
+}
+
+const recordTypesRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: '/record-types',
+  loader: async ({ context: { queryClient } }) => {
+    const siteId = await loadSiteForRecordTypes(queryClient)
+    await Promise.all([
+      queryClient.ensureQueryData(recordTypesQuery(siteId)),
+      queryClient.ensureQueryData(pagesQuery(siteId)),
+    ])
+  },
+  component: RecordTypesScreen,
+})
+
+const recordTypeRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: '/record-types/$key',
+  beforeLoad: ({ params }) => checkRecordType(params.key),
+  loader: async ({ context: { queryClient }, params: { key } }) => {
+    const siteId = await loadSiteForRecordTypes(queryClient)
+    await Promise.all([
+      queryClient.fetchQuery(recordTypeQuery(siteId, key)),
+      queryClient.ensureQueryData(recordTypesQuery(siteId)),
+      queryClient.ensureQueryData(pagesQuery(siteId)),
+    ]).catch(orNotFound('Такого типа записей нет'))
+  },
+  gcTime: 0,
+  component: RecordTypeScreen,
+})
+
 const customBlocksRoute = createRoute({
   getParentRoute: () => appRoute,
   path: '/blocks',
@@ -883,6 +1001,10 @@ const routeTree = rootRoute.addChildren([
   appRoute.addChildren([
     overviewRoute,
     pagesRoute,
+    recordsRoute,
+    recordRoute,
+    recordTypesRoute,
+    recordTypeRoute,
     themeRoute,
     headerRoute,
     customBlocksRoute,

@@ -19,6 +19,7 @@ import {
   pagesQuery,
   queryKeys,
   recentLeadsQuery,
+  recordTypesQuery,
   siteQuery,
   statusQuery,
 } from '../queries'
@@ -50,6 +51,7 @@ export function OverviewScreen() {
 function Overview({ siteId }: { siteId: string }) {
   const { data: site } = useSuspenseQuery(siteQuery(siteId))
   const { data: pages } = useSuspenseQuery(pagesQuery(siteId))
+  const { data: recordTypes } = useQuery(recordTypesQuery(siteId))
   const { otherSites } = useCurrentSite()
   const queryClient = useQueryClient()
   const [search, setSearch] = useState('')
@@ -204,6 +206,7 @@ function Overview({ siteId }: { siteId: string }) {
           pages={pages}
           search={search}
           tree={tree}
+          recordTypes={recordTypes}
           empty={
             query ? (
               <EmptyState

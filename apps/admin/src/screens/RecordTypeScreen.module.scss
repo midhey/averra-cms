@@ -1,0 +1,71 @@
+@use "@averra/ui" as ui;
+
+.body {
+  --space-card: #{ui.rem(24)};
+  --card-gap: #{ui.rem(20)};
+  --section-gap: #{ui.rem(16)};
+
+  display: flex;
+  flex-direction: column;
+  gap: ui.rem(28);
+  min-width: 0;
+
+  @include ui.breakpoint-down(small) {
+    --space-card: #{ui.rem(16)};
+  }
+}
+
+.cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, #{ui.rem(420)}), 1fr));
+  gap: var(--space-4);
+  align-items: start;
+}
+
+.pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-4);
+
+  @include ui.breakpoint-down(small) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.no {
+  color: var(--color-text-muted);
+}
+
+.rowActions {
+  display: inline-flex;
+  gap: var(--space-1);
+}
+
+.movesNote {
+  margin: var(--space-2) 0 0;
+}
+
+.template {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-4);
+  align-items: center;
+  justify-content: space-between;
+}
+
+.templateText {
+  display: grid;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.templateTitle {
+  margin: 0;
+  font-size: var(--font-size-title);
+  font-weight: var(--font-weight-semibold);
+}
+
+.templateNote {
+  margin: 0;
+  color: var(--color-text-muted);
+}

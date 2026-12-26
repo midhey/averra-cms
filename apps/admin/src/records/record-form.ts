@@ -1,0 +1,163 @@
+import {
+  isPhotoField,
+  type PageSeo,
+  photoField,
+  type RecordField,
+  recordValueIssues,
+  recordValuesSchema,
+  shortTextField,
+  stableJson,
+} from '@averra/schema'
+import { z } from 'zod'
+import type { FieldErrors } from '../forms/field-errors'
+import type { JsonSchema } from '../forms/json-schema'
+import { pageState } from '../pages-format'
+import type { StatusTone } from '../ui/StatusPill'
+import type { RecordView } from './record-format'
+
+/** Что правят на экране записи. Адрес — отдельно: он меняется сразу, без публикации */
+export type RecordForm = {
+  title: string
+  values: Record<string, unknown>
+  seo: PageSeo
+}
+
+export const recordFormOf = ({
+  title,
+  content,
+}: Pick<RecordView, 'title' | 'content'>): RecordForm => ({
+  title,
+  values: content.values,
+  seo: (content.seo ?? {}) as PageSeo,
+})
+
+/** Тело сохранения: пустое SEO не уходит — на сайте его берут из записи */
+export function recordBody({ title, values, seo }: RecordForm) {
+  const own = Object.fromEntries(
+    Object.entries(seo).filter(([, value]) => value !== undefined && value !== ''),
+  ) as PageSeo
+  return { title, content: { values, ...(Object.keys(own).length > 0 && { seo: own }) } }
+}
+
+export const sameRecordForm = (a: RecordForm, b: RecordForm) =>
+  stableJson(recordBody(a)) === stableJson(recordBody(b))
+
+export type RecordFormParts = {
+  /** Главное фото — крупно, слева от названия */
+  photo: RecordField | undefined
+  /** Рядом с названием: короткие поля карточки */
+  head: RecordField[]
+  /** Под ними, во всю ширину */
+  rest: RecordField[]
+}
+
+/**
+ * Где стоят поля. Поля карточки — вверху, рядом с фото: это то, что посетитель видит в списке. Без
+ * одиночного фото верх формы — просто столбик, поэтому туда уходит только то, что и так первое
+ */
+export function recordFormParts(fields: readonly RecordField[]): RecordFormParts {
+  const photo = fields.find((field) => field.type === 'image' && field.inCard)
+  if (!photo) return { photo: undefined, head: [], rest: [...fields] }
+  const head = fields.filter(
+    (field) => field.inCard && !isPhotoField(field) && field.type !== 'relation',
+  )
+  return {
+    photo,
+    head,
+    rest: fields.filter((field) => field !== photo && !head.includes(field)),
+  }
+}
+
+/**
+ * Поля записи для формы. Показываем по строгой схеме — из неё пометки «обязательно», а черновик
+ * проверяем мягкой: недописанное сохраняется
+ */
+export function recordFormSchema(fields: readonly RecordField[]): JsonSchema {
+  return z.toJSONSchema(recordValuesSchema(fields, 'publish'), { io: 'input' }) as JsonSchema
+}
+
+/** Часть схемы: только эти поля, по их порядку */
+export function pickSchemaFields(schema: JsonSchema, fields: readonly RecordField[]): JsonSchema {
+  const names = fields.map((field) => field.name)
+  const properties = Object.fromEntries(
+    names.flatMap((name) => {
+      const property = schema.properties?.[name]
+      return property ? [[name, property] as const] : []
+    }),
+  )
+  return {
+    ...schema,
+    properties,
+    required: schema.required?.filter((name) => names.includes(name)),
+  }
+}
+
+const VALUES = 'content.values.'
+const SEO = 'content.seo.'
+
+/** Ошибки по местам формы: значения полей, SEO и название */
+export type RecordErrors = { title?: string; values: FieldErrors; seo: FieldErrors }
+
+/** Замечания API — по полям экрана. Пути полей — от записи: content.values.price */
+export function recordErrors(
+  issues: readonly { path: string | readonly (string | number)[]; message: string }[],
+): RecordErrors {
+  const values: Record<string, string> = {}
+  const seo: Record<string, string> = {}
+  let title: string | undefined
+  for (const { path, message } of issues) {
+    const key = typeof path === 'string' ? path : path.join('.')
+    if (key === 'title') title ??= message
+    else if (key.startsWith(VALUES)) values[key.slice(VALUES.length)] ??= message
+    else if (key.startsWith(SEO)) seo[key.slice(SEO.length)] ??= message
+  }
+  return { ...(title !== undefined && { title }), values, seo }
+}
+
+/** Мешает ли что-то сохранить черновик: пределы длины и вид значений, а не пустые поля */
+export const draftIssues = (fields: readonly RecordField[], form: RecordForm) =>
+  recordValueIssues(fields, form.values, 'draft').issues
+
+/** Плашка записи: что идёт сейчас, потом — несохранённое, потом состояние на сайте */
+export function recordStatus(
+  draft: { saving: boolean; publishing: boolean; unsaved: boolean },
+  record: Pick<RecordView, 'publishedAt' | 'hasUnpublishedChanges'>,
+): { label: string; tone: StatusTone } {
+  if (draft.saving) return { label: 'Сохраняю…', tone: 'info' }
+  if (draft.publishing) return { label: 'Публикую…', tone: 'info' }
+  if (draft.unsaved) return { label: 'Не сохранено', tone: 'warning' }
+  return pageState(record)
+}
+
+/** «23 декабря», у прошлых лет — с годом */
+export function publishedDay(iso: string, now = new Date(), timeZone?: string) {
+  const date = new Date(iso)
+  const year = (value: Date) => value.toLocaleDateString('ru', { year: 'numeric', timeZone })
+  return date.toLocaleDateString('ru', {
+    day: 'numeric',
+    month: 'long',
+    ...(year(date) !== year(now) && { year: 'numeric' }),
+    timeZone,
+  })
+}
+
+/** Что сейчас видят посетители */
+export function liveText(
+  record: Pick<RecordView, 'publishedAt' | 'hasUnpublishedChanges'>,
+  unsaved: boolean,
+) {
+  if (record.publishedAt === null) return 'На сайте записи пока нет.'
+  const day = publishedDay(record.publishedAt)
+  return unsaved || record.hasUnpublishedChanges
+    ? `На сайте прежняя версия от ${day}.`
+    : `На сайте с ${day}.`
+}
+
+/** Откуда поиск и соцсети берут данные, пока своих нет */
+export function seoSourceText(fields: readonly RecordField[]) {
+  const text = shortTextField(fields)
+  const photo = photoField(fields)
+  if (text && photo) return 'Берётся из названия, краткого текста и фото.'
+  if (text) return 'Берётся из названия и краткого текста.'
+  return photo ? 'Берётся из названия и фото.' : 'Берётся из названия.'
+}

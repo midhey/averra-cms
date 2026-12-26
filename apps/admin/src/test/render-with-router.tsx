@@ -4,6 +4,7 @@ import {
   createRootRoute,
   createRoute,
   createRouter,
+  Outlet,
   RouterProvider,
 } from '@tanstack/react-router'
 import { render } from '@testing-library/react'
@@ -12,14 +13,22 @@ import { ConfirmProvider } from '../ui/Confirm'
 
 /**
  * Компонент со ссылками роутера и запросами — в роутере в памяти: корень рисует компонент на
- * любом адресе, чтобы Link строил настоящие href и ставил aria-current. Для тестов (happy-dom)
+ * любом адресе, чтобы Link строил настоящие href и ставил aria-current. Для тестов (happy-dom).
+ * route — адрес маршрута админки ('/records/$type'), если экран берёт параметры из него
  */
-export async function renderWithRouter(ui: ReactNode, path = '/') {
+export async function renderWithRouter(ui: ReactNode, path = '/', route?: string) {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-  const rootRoute = createRootRoute({ component: () => <>{ui}</> })
+  const rootRoute = createRootRoute({ component: () => (route ? <Outlet /> : ui) })
   const anyRoute = createRoute({ getParentRoute: () => rootRoute, path: '$' })
+  // Как в админке: экраны лежат под маршрутом без адреса _app, отсюда их id — '/_app/records/$type'
+  const appRoute = createRoute({ getParentRoute: () => rootRoute, id: '_app' })
+  const screenRoute = createRoute({
+    getParentRoute: () => appRoute,
+    path: route ?? '/_screen',
+    component: () => ui,
+  })
   const router = createRouter({
-    routeTree: rootRoute.addChildren([anyRoute]),
+    routeTree: rootRoute.addChildren([anyRoute, appRoute.addChildren([screenRoute])]),
     history: createMemoryHistory({ initialEntries: [path] }),
   })
   await router.load()

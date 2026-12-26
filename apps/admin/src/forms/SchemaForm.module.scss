@@ -77,6 +77,36 @@
   }
 }
 
+.lines {
+  gap: var(--space-2);
+}
+
+// Пункт из одной строки: ручка, поле, корзина — без рамки
+.line {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: var(--space-2);
+  align-items: start;
+
+  &[data-dragging="true"] {
+    position: relative;
+    z-index: 1;
+    background: var(--color-surface);
+  }
+}
+
+// Ручка и корзина ниже поля (36 px против 44): стоят по его середине, а ошибка под полем их не
+// сдвигает
+.lineButton {
+  display: flex;
+  margin-block-start: calc((var(--size-control) - var(--size-control-small)) / 2);
+
+  // На телефоне кнопки 44 px заходят в промежутки: полю остаётся столько же места, сколько с 36
+  @include ui.breakpoint-down(small) {
+    margin: 0 ui.rem(-4);
+  }
+}
+
 .itemBar {
   display: flex;
   gap: var(--space-1);

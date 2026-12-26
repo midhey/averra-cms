@@ -4,9 +4,15 @@ import {
   CUSTOM_FIELD_TYPES,
   type CustomFieldInput,
   type CustomFieldType,
+  canBeHighlighted,
+  canBeInCard,
+  RECORD_FIELD_TYPES,
+  RECORD_LIMITS,
+  type RecordFieldInput,
 } from '@averra/schema'
 import { createContext, type RefObject, useContext, useRef, useState } from 'react'
 import type { FieldErrors } from '../forms/field-errors'
+import { changeRecordFieldKind, recordFieldKinds } from '../record-types/record-fields'
 import { AddItemButton } from '../ui/AddItemButton'
 import { IconButton } from '../ui/Button'
 import { useConfirm } from '../ui/Confirm'
@@ -19,7 +25,9 @@ import { changeFieldType, fieldTypesAt, newField, numberOf } from './custom-bloc
 import styles from './FieldsBuilder.module.scss'
 
 type Field = CustomFieldInput
-/** Поле как запись: настройки зависят от вида, а меняются одинаково */
+/** Поле своего блока или типа записей: у записей есть ещё связь и признаки карточки */
+type AnyField = CustomFieldInput | RecordFieldInput
+/** Поле объектом: настройки зависят от вида, а меняются одинаково */
 type FieldRecord = Record<string, unknown>
 
 type BuilderProps = {
@@ -44,10 +52,10 @@ type BuilderProps = {
 /** Где человек видит подсказку поля: у блока страницы — в редакторе, у шапки — в своём разделе */
 const HintWhere = createContext('Под полем в редакторе страницы')
 
-/** Полей во всём блоке, с вложенными: предел общий, а не только на уровень */
-const countFields = (fields: readonly Field[]): number =>
+/** Полей всего, с вложенными: предел общий, а не только на уровень */
+export const countFields = (fields: readonly AnyField[]): number =>
   fields.reduce(
-    (sum, field) => sum + 1 + ('fields' in field ? countFields(field.fields as Field[]) : 0),
+    (sum, field) => sum + 1 + ('fields' in field ? countFields(field.fields as AnyField[]) : 0),
     0,
   )
 
@@ -187,17 +195,7 @@ function FieldCard({
   onRemove,
 }: CardProps) {
   const confirm = useConfirm()
-  const hintWhere = useContext(HintWhere)
-  const record = field as FieldRecord
-  const error = (key: string) => errors[`${path}.${key}`]
-  const set = (key: string, value: unknown) => {
-    const next: FieldRecord = { ...record }
-    if (value === undefined) delete next[key]
-    else next[key] = value
-    onChange(next as Field)
-  }
   const name = field.label.trim() || field.name
-  const container = CONTAINER_FIELD_TYPES.has(field.type)
 
   // Заголовки карточек по уровню: поля блока — h3 (под «Поля» экрана), вложенные — глубже
   const Heading = depth === 1 ? 'h3' : depth === 2 ? 'h4' : 'h5'
@@ -230,81 +228,226 @@ function FieldCard({
           />
         )}
       </div>
-      <fieldset className={styles.fieldset} disabled={disabled}>
-        <legend className="visually-hidden">Настройки поля «{name}»</legend>
-        <div className={styles.grid}>
-          <Select
-            label="Вид"
-            value={field.type}
-            error={error('type')}
-            onChange={(event) => {
-              const type = fieldTypesAt(depth).find((item) => item === event.target.value)
-              if (type) onChange(changeFieldType(field, type))
-            }}
-          >
-            {fieldTypesAt(depth).map((type) => (
-              <option key={type} value={type}>
-                {CUSTOM_FIELD_TYPES[type]}
-              </option>
-            ))}
-          </Select>
-          <TextInput
-            label="Подпись"
-            value={field.label}
-            maxChars={80}
-            error={error('label')}
-            onChange={(event) => set('label', event.target.value)}
-          />
-          <TextInput
-            label="Ключ"
-            hint={`В шаблоне: {{ ${field.name || 'ключ'} }}`}
-            mono
-            value={field.name}
-            error={error('name')}
-            onChange={(event) => set('name', event.target.value)}
-          />
-          <TextInput
-            label="Подсказка"
-            hint={hintWhere}
-            value={field.hint ?? ''}
-            error={error('hint')}
-            onChange={(event) => set('hint', event.target.value || undefined)}
-          />
-        </div>
-        {field.type !== 'boolean' && field.type !== 'select' && (
-          <Switch
-            label="Обязательное"
-            checked={field.required === true}
-            onChange={(event) => set('required', event.target.checked)}
-          />
-        )}
-        <TypeSettings field={field} record={record} set={set} error={error} />
-        {container && 'fields' in field && (
-          <div className={styles.nested}>
-            <p className={styles.nestedTitle}>
-              {field.type === 'repeater' ? 'Поля пункта' : 'Поля группы'}
-            </p>
-            <FieldsBuilder
-              fields={field.fields}
-              onChange={(fields) => set('fields', fields)}
-              errors={errors}
-              path={`${path}.fields`}
-              depth={depth + 1}
-              total={total}
-              disabled={disabled}
-            />
-          </div>
-        )}
-      </fieldset>
+      <FieldSettings
+        field={field}
+        path={path}
+        depth={depth}
+        total={total}
+        errors={errors}
+        disabled={disabled}
+        // Без record связь и признаки карточки не появятся: поле остаётся полем своего блока
+        onChange={(next) => onChange(next as Field)}
+      />
     </li>
   )
 }
 
+/** Что ещё умеет поле типа записей: связь, карточка, запрет менять вид */
+export type RecordFieldOptions = {
+  /** Типы сайта, с записями которых бывает связь */
+  types: readonly { key: string; title: string }[]
+  /** В записях уже есть значения этого поля: другой вид, ключ и тип связи им не подойдут */
+  kindLocked: boolean
+}
+
+type FieldSettingsProps = {
+  field: AnyField
+  path: string
+  depth: number
+  total: number
+  errors: FieldErrors
+  disabled?: boolean | undefined
+  onChange: (field: AnyField) => void
+  /** Поле типа записей, верхний уровень. У вложенных полей этих настроек нет */
+  record?: RecordFieldOptions | undefined
+}
+
+/** Настройки одного поля: в карточке конструктора блока и в окне поля типа записей */
+export function FieldSettings({
+  field,
+  path,
+  depth,
+  total,
+  errors,
+  disabled,
+  onChange,
+  record: options,
+}: FieldSettingsProps) {
+  const hintWhere = useContext(HintWhere)
+  const record = field as FieldRecord
+  const error = (key: string) => errors[`${path}.${key}`]
+  const set = (key: string, value: unknown) => {
+    const next: FieldRecord = { ...record }
+    if (value === undefined) delete next[key]
+    else next[key] = value
+    onChange(next as AnyField)
+  }
+  const name = field.label.trim() || field.name
+  const container = field.type !== 'relation' && CONTAINER_FIELD_TYPES.has(field.type)
+  const kinds = options ? recordFieldKinds(options.types) : fieldTypesAt(depth)
+  // У своего блока без выбора берётся первый вариант, а у записи поле честно остаётся пустым
+  const asksRequired = options
+    ? field.type !== 'boolean'
+    : !['boolean', 'select'].includes(field.type)
+
+  return (
+    <fieldset className={styles.fieldset} disabled={disabled}>
+      <legend className="visually-hidden">Настройки поля «{name}»</legend>
+      <div className={styles.grid}>
+        <Select
+          label="Вид"
+          value={field.type}
+          error={error('type')}
+          disabled={options?.kindLocked}
+          hint={options?.kindLocked ? 'В записях уже есть значения: вид не меняется' : undefined}
+          onChange={(event) => {
+            const type = kinds.find((item) => item === event.target.value)
+            if (!type) return
+            if (options) onChange(changeRecordFieldKind(field, type, options.types))
+            else if (type !== 'relation') onChange(changeFieldType(field as Field, type))
+          }}
+        >
+          {kinds.map((type) => (
+            <option key={type} value={type}>
+              {RECORD_FIELD_TYPES[type]}
+            </option>
+          ))}
+        </Select>
+        <TextInput
+          label="Подпись"
+          value={field.label}
+          maxChars={80}
+          error={error('label')}
+          onChange={(event) => set('label', event.target.value)}
+        />
+        <TextInput
+          label="Ключ"
+          hint={
+            options
+              ? options.kindLocked
+                ? 'По ключу записи находят свои значения: он не меняется'
+                : 'Латиница, цифры и _. По ключу поле находят записи и шаблон страницы'
+              : `В шаблоне: {{ ${field.name || 'ключ'} }}`
+          }
+          mono
+          value={field.name}
+          error={error('name')}
+          disabled={options?.kindLocked}
+          onChange={(event) => set('name', event.target.value)}
+        />
+        <TextInput
+          label="Подсказка"
+          hint={options ? 'Под полем в форме записи' : hintWhere}
+          value={field.hint ?? ''}
+          error={error('hint')}
+          onChange={(event) => set('hint', event.target.value || undefined)}
+        />
+      </div>
+      {asksRequired && (
+        <Switch
+          label="Обязательное"
+          checked={field.required === true}
+          onChange={(event) => set('required', event.target.checked)}
+        />
+      )}
+      {options && <CardSettings field={field} set={set} error={error} />}
+      {options && field.type === 'relation' ? (
+        <RelationSettings field={field} record={record} set={set} error={error} options={options} />
+      ) : (
+        <TypeSettings
+          field={field}
+          record={record}
+          set={set}
+          error={error}
+          emptyChoice={options ? 'Не выбран' : 'Первый вариант'}
+        />
+      )}
+      {container && 'fields' in field && (
+        <div className={styles.nested}>
+          <p className={styles.nestedTitle}>
+            {field.type === 'repeater' ? 'Поля пункта' : 'Поля группы'}
+          </p>
+          <FieldsBuilder
+            fields={field.fields as Field[]}
+            onChange={(fields) => set('fields', fields)}
+            errors={errors}
+            path={`${path}.fields`}
+            depth={depth + 1}
+            total={total}
+            disabled={disabled}
+          />
+        </div>
+      )}
+    </fieldset>
+  )
+}
+
+/** «В карточке» и «Выделить»: чего поле не умеет, того и не предлагаем */
+function CardSettings({ field, set, error }: Pick<SettingsProps, 'field' | 'set' | 'error'>) {
+  const { inCard = false, highlight = false } = field as RecordFieldInput
+  // Ошибку показываем и у поля, которое в карточку не встаёт: признак мог остаться от прежнего вида
+  if (!canBeInCard(field as Parameters<typeof canBeInCard>[0]) && !inCard) return null
+  return (
+    <>
+      <Switch
+        label="В карточке"
+        hint="В блоке «Список записей» и столбцом в списке записей"
+        checked={inCard}
+        error={error('inCard')}
+        onChange={(event) => set('inCard', event.target.checked)}
+      />
+      {inCard && (canBeHighlighted(field) || highlight) && (
+        <Switch
+          label="Выделить в карточке"
+          hint="Жирной строкой — например, цена"
+          checked={highlight}
+          error={error('highlight')}
+          onChange={(event) => set('highlight', event.target.checked)}
+        />
+      )}
+    </>
+  )
+}
+
+function RelationSettings({
+  record,
+  set,
+  error,
+  options,
+}: SettingsProps & { options: RecordFieldOptions }) {
+  return (
+    <div className={styles.grid}>
+      <Select
+        label="С какими записями"
+        value={String(record.recordType ?? '')}
+        error={error('recordType')}
+        disabled={options.kindLocked}
+        onChange={(event) => set('recordType', event.target.value)}
+      >
+        {options.types.map(({ key, title }) => (
+          <option key={key} value={key}>
+            {title}
+          </option>
+        ))}
+      </Select>
+      <NumberSetting
+        label="Записей не больше"
+        hint={`До ${RECORD_LIMITS.relation}`}
+        value={record.max}
+        error={error('max')}
+        onChange={(next) => set('max', next)}
+      />
+    </div>
+  )
+}
+
 type SettingsProps = {
-  field: Field
+  field: AnyField
   record: FieldRecord
   set: (key: string, value: unknown) => void
   error: (key: string) => string | undefined
+  /** Что значит «по умолчанию ничего» у выбора из вариантов */
+  emptyChoice?: string | undefined
 }
 
 /**
@@ -350,7 +493,7 @@ function NumberSetting({
 }
 
 /** Настройки, которые зависят от вида поля: длина, пределы, варианты, умолчание */
-function TypeSettings({ field, record, set, error }: SettingsProps) {
+function TypeSettings({ field, record, set, error, emptyChoice }: SettingsProps) {
   const numberInput = (key: string, label: string, hint?: string) => (
     <NumberSetting
       label={label}
@@ -398,7 +541,7 @@ function TypeSettings({ field, record, set, error }: SettingsProps) {
         />
       )
     case 'select':
-      return <SelectOptions record={record} set={set} error={error} />
+      return <SelectOptions record={record} set={set} error={error} emptyChoice={emptyChoice} />
     case 'repeater':
       return (
         <div className={styles.grid}>
@@ -414,7 +557,12 @@ function TypeSettings({ field, record, set, error }: SettingsProps) {
 type Option = { value: string; label: string }
 
 /** Варианты выбора: значение (для шаблона) и подпись (для людей), умолчание — из них */
-function SelectOptions({ record, set, error }: Omit<SettingsProps, 'field'>) {
+function SelectOptions({
+  record,
+  set,
+  error,
+  emptyChoice = 'Первый вариант',
+}: Omit<SettingsProps, 'field'>) {
   const options = Array.isArray(record.options) ? (record.options as Option[]) : []
   const change = (index: number, key: keyof Option, value: string) =>
     set('options', options.with(index, { ...(options[index] as Option), [key]: value }))
@@ -478,7 +626,7 @@ function SelectOptions({ record, set, error }: Omit<SettingsProps, 'field'>) {
         error={error('default')}
         onChange={(event) => set('default', event.target.value || undefined)}
       >
-        <option value="">Первый вариант</option>
+        <option value="">{emptyChoice}</option>
         {options.map((option, index) => (
           <option key={index} value={option.value}>
             {option.label || option.value}

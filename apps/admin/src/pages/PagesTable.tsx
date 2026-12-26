@@ -2,9 +2,13 @@ import { Link } from '@tanstack/react-router'
 import type { ReactNode } from 'react'
 import { relativeTime } from '../format/time'
 import { filterPages, formatDateTime, pageNote, pagePath, pageState } from '../pages-format'
+import { recordsCount } from '../records/record-format'
+import { cx } from '../ui/cx'
 import { type Column, DataTable } from '../ui/DataTable'
 import { StatusPill } from '../ui/StatusPill'
+import { textLinkClassName } from '../ui/TextLink'
 import { PHONE_SCREEN, useMediaQuery } from '../ui/use-media-query'
+import styles from './PagesTable.module.scss'
 import { type PageTreeRow, type PageTreeState, pageTreeRows } from './page-tree'
 
 export type PageRow = {
@@ -15,12 +19,17 @@ export type PageRow = {
   hasUnpublishedChanges: boolean
 }
 
+/** Чей раздел страница и сколько в нём записей */
+type PageRecords = { key: string; section: { slug: string } | null; records: number }
+
 type PagesTableProps = {
   /** Все страницы сайта: поиск и порядок дерева — дело таблицы */
   pages: readonly PageRow[]
   /** Что ищут. Пока идёт поиск, разделы раскрыты: найденное не прячется в свёрнутом */
   search: string
   tree: PageTreeState
+  /** Типы записей сайта: у страницы-раздела под адресом стоит «5 записей» */
+  recordTypes?: readonly PageRecords[] | undefined
   /** Колонка действий: только тем, кто управляет страницами */
   actions?: ((page: PageRow) => ReactNode) | undefined
   /** Что показать, когда поиск ничего не нашёл */
@@ -44,7 +53,7 @@ type Row = PageTreeRow<PageRow>
  * сворачивается; на телефоне строка — карточка со сдвигом, разделы там всегда раскрыты. Подпись
  * «Страницы» — по ней таблицу находит диктор (и e2e)
  */
-export function PagesTable({ pages, search, tree, actions, empty }: PagesTableProps) {
+export function PagesTable({ pages, search, tree, recordTypes, actions, empty }: PagesTableProps) {
   const phone = useMediaQuery(PHONE_SCREEN)
   const collapsible = !phone && search.trim() === ''
   const rows = pageTreeRows(filterPages(pages, search), collapsible ? tree.collapsed : undefined)
@@ -71,7 +80,25 @@ export function PagesTable({ pages, search, tree, actions, empty }: PagesTablePr
       card: 'line',
       cell: ({ page }) => {
         const note = pageNote(page.slug)
-        return note ? `${pagePath(page.slug)} · ${note}` : pagePath(page.slug)
+        const address = note ? `${pagePath(page.slug)} · ${note}` : pagePath(page.slug)
+        const type = recordTypes?.find(({ section }) => section?.slug === page.slug)
+        if (!type) return address
+        return (
+          <span className={styles.section}>
+            <span>{address}</span>
+            <span aria-hidden="true" className={styles.dot}>
+              {' '}
+              ·{' '}
+            </span>
+            <Link
+              to="/records/$type"
+              params={{ type: type.key }}
+              className={cx(textLinkClassName(), styles.records)}
+            >
+              {recordsCount(type.records)}
+            </Link>
+          </span>
+        )
       },
     },
     {

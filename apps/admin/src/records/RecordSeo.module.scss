@@ -1,0 +1,11 @@
+@use "@averra/ui" as ui;
+
+.fields {
+  display: grid;
+  gap: var(--space-4);
+  min-width: 0;
+}
+
+.action {
+  place-self: start start;
+}
