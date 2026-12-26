@@ -650,10 +650,11 @@ export function Editor({
 
   /** Адрес сменился: у редактора новый адрес, и он открывается заново на той же панели */
   async function addressMoved(moves: readonly PageMove[]) {
+    const slug = movedSlug(page.slug, moves)
     await navigate({
       to: '/pages/$slug',
-      params: { slug: movedSlug(page.slug, moves) },
-      state: { addressChanged: true },
+      params: { slug },
+      state: { addressChanged: slug },
       replace: true,
       ignoreBlocker: true,
     })

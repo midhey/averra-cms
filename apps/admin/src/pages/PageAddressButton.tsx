@@ -46,7 +46,11 @@ export function PageAddressButton({
           loading={open && pages.isPending}
           aria-disabled={blocked !== undefined || undefined}
           title={blocked}
-          onClick={() => setOpen(true)}
+          onClick={() => {
+            // Список не загрузился: окно уже «открыто», и само по себе нажатие ничего бы не дало
+            if (pages.isError) void pages.refetch()
+            setOpen(true)
+          }}
         >
           Раздел и адрес
         </Button>

@@ -966,6 +966,36 @@ describe('конфликт версий: правки человека не пр
     expect(screen.queryByRole('dialog')).toBeNull()
   })
 
+  it('«Раздел и адрес»: список страниц не загрузился — повторное нажатие загружает его снова', async () => {
+    const user = userEvent.setup()
+    let down = true
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string) => {
+        if (new URL(url, window.location.origin).pathname.endsWith('/pages')) {
+          return down
+            ? Response.json({ error: { code: 'internal', message: 'Сбой' } }, { status: 500 })
+            : Response.json([
+                { ...published, slug: 'o-studii', title: 'О студии' },
+                { ...published, slug: 'o-studii/vakansii', title: 'Вакансии' },
+              ])
+        }
+        return Response.json({ items: [], maxBytes: 1024 })
+      }),
+    )
+    await renderWithRouter(
+      <Editor site={site} page={{ ...published, slug: 'o-studii/vakansii' }} addressChanged />,
+    )
+    const button = screen.getByRole('button', { name: 'Раздел и адрес' })
+    await user.click(button)
+    await screen.findByText(/Не удалось загрузить страницы/)
+    expect(screen.queryByRole('dialog')).toBeNull()
+    down = false
+    await user.click(button)
+    expect(await screen.findByRole('dialog', { name: /Раздел и адрес/ })).toBeTruthy()
+    expect(screen.queryByText(/Не удалось загрузить страницы/)).toBeNull()
+  })
+
   it('страницу удалили: только «Сохранить как новую страницу», правки уходят в копию', async () => {
     const user = userEvent.setup()
     const requests: { method: string; url: string; body?: Record<string, unknown> }[] = []

@@ -67,6 +67,7 @@ export function PagesTable({ pages, search, tree, actions, empty }: PagesTablePr
       muted: true,
       wrap: 'anywhere',
       width: '25%',
+      minWidth: '5.5rem',
       card: 'line',
       cell: ({ page }) => {
         const note = pageNote(page.slug)
@@ -121,9 +122,10 @@ export function PagesTable({ pages, search, tree, actions, empty }: PagesTablePr
       rows={rows}
       rowKey={({ page }) => page.slug}
       empty={empty}
-      minWidth={actions ? '53.75rem' : '40rem'}
       tree={{
         depth: ({ depth }) => depth,
+        // Считаем по всем страницам, а не по найденным: при поиске названия не прыгают вбок
+        flat: !pageTreeRows(pages).some(({ hasNested }) => hasNested),
         toggle: collapsible
           ? ({ page, hasNested }) => {
               if (!hasNested) return undefined

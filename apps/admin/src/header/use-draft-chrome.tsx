@@ -47,11 +47,7 @@ export function useDraftChrome(input: {
   const { data: header, isPending: headerPending } = useQuery(headerQuery(input.siteId))
   const { data: footer, isPending: footerPending } = useQuery(footerQuery(input.siteId))
   const pending = headerPending || footerPending
-  const crumbs = pageCrumbs(
-    { slug: input.slug, title: input.title, content: input.content },
-    publishedSections(header?.targets ?? []),
-    input.homeLabel,
-  )
+  const crumbs = previewCrumbs(input, header?.targets, input.homeLabel)
   // Ответ без черновиков (сбой, старый API) — предпросмотр без шапки и подвала, как раньше
   if (!header?.draft || !footer?.draft || !footer.policy || !footer.consent) {
     return { before: null, extra: null, placeKeys: [], note: undefined, pending, crumbs }
@@ -103,6 +99,13 @@ export function useDraftChrome(input: {
     ) : undefined
   return { before: chrome.before, extra, placeKeys: chrome.placeKeys, note, pending, crumbs }
 }
+
+/** Крошки страницы в предпросмотре, какими они выйдут на сайте: редактор и экран «Тема» */
+export const previewCrumbs = (
+  page: { slug: string; title: string; content: PageContent },
+  targets: readonly HeaderTargetPage[] = [],
+  homeLabel?: string,
+) => pageCrumbs(page, publishedSections(targets), homeLabel)
 
 /**
  * Разделы для крошек — как на сайте: только опубликованные и с тем заголовком, что там сейчас.

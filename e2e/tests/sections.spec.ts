@@ -106,6 +106,19 @@ test('страницы деревом: создать внутри раздел�
     await expect(ed.status).toHaveText(/^Опубликовано/)
   })
 
+  await test.step('на 1024 px плашка состояния не уходит под кнопки строки', async () => {
+    const size = page.viewportSize()
+    await page.setViewportSize({ width: 1024, height: 900 })
+    await page.goto('/pages')
+    await expect(screen.row('Мастер по плитке')).toBeVisible()
+    const row = screen.row('Мастер по плитке')
+    const state = await row.getByText('На сайте').boundingBox()
+    const actions = await row.getByRole('cell').last().boundingBox()
+    if (!state || !actions) throw new Error('В строке нет состояния или действий')
+    expect(state.x + state.width).toBeLessThanOrEqual(actions.x)
+    if (size) await page.setViewportSize(size)
+  })
+
   await test.step('раздел сворачивается с клавиатуры, поиск находит страницу вместе с ним', async () => {
     await page.goto('/pages')
     await action('Вакансии', 'Свернуть раздел «Вакансии»').press('Enter')
@@ -150,6 +163,30 @@ test('страницы деревом: создать внутри раздел�
     await expect(button).toBeFocused()
     await expect(page.getByText('/rabota/master-po-plitke', { exact: true })).toBeVisible()
     await expect(ed.pageTitle).toHaveValue('Мастер по плитке')
+    // Панель «SEO» с фокусом — только сразу после смены адреса, а не при каждой загрузке
+    await expect
+      .poll(() => page.evaluate<boolean>("'addressChanged' in (history.state ?? {})"))
+      .toBe(false)
+    await expect(button).toBeFocused()
+    await page.reload()
+    await expect(ed.pageTitle).toHaveValue('Мастер по плитке')
+    await expect(button).toHaveCount(0)
+  })
+
+  await test.step('предпросмотр темы показывает крошки вложенной страницы, как сайт', async () => {
+    await page.goto('/theme')
+    const preview = page.getByRole('region', { name: 'Предпросмотр темы' })
+    const crumbs = page
+      .frameLocator('iframe[title="Предпросмотр темы"]')
+      .getByRole('navigation', { name: 'Хлебные крошки' })
+    await preview.getByLabel('Страница').selectOption('rabota/master-po-plitke')
+    await expect(crumbs.getByRole('listitem')).toHaveText([
+      'Главная',
+      'Вакансии',
+      'Мастер по плитке',
+    ])
+    await preview.getByLabel('Страница').selectOption('rabota')
+    await expect(crumbs).toHaveCount(0)
   })
 
   await test.step('удаление раздела: вложенная остаётся и поднимается выше', async () => {

@@ -54,6 +54,8 @@ export type TableTree<Row> = {
   toggle?:
     | ((row: Row) => { expanded: boolean; label: string; onToggle: () => void } | undefined)
     | undefined
+  /** Сворачивать нечего ни в одной строке: места под кнопку нет, названия — под заголовком колонки */
+  flat?: boolean
 }
 
 /**
@@ -219,7 +221,9 @@ export function DataTable<Row>({
                     className={cx(styles.rowHeader, className)}
                   >
                     {tree ? (
-                      <TreeCell toggle={tree.toggle?.(row)}>{column.cell(row)}</TreeCell>
+                      <TreeCell toggle={tree.toggle?.(row)} flat={tree.flat}>
+                        {column.cell(row)}
+                      </TreeCell>
                     ) : (
                       column.cell(row)
                     )}
@@ -247,24 +251,28 @@ export function DataTable<Row>({
 /** Первая ячейка дерева: отступ уровня, кнопка сворачивания (или её место) и название */
 function TreeCell({
   toggle,
+  flat = false,
   children,
 }: {
   toggle: { expanded: boolean; label: string; onToggle: () => void } | undefined
+  flat?: boolean | undefined
   children: ReactNode
 }) {
   return (
     <span className={styles.treeCell}>
-      <span className={styles.treeToggle}>
-        {toggle && (
-          <IconButton
-            label={toggle.label}
-            icon={toggle.expanded ? 'chevron-down' : 'chevron-right'}
-            size="compact"
-            aria-expanded={toggle.expanded}
-            onClick={toggle.onToggle}
-          />
-        )}
-      </span>
+      {!flat && (
+        <span className={styles.treeToggle}>
+          {toggle && (
+            <IconButton
+              label={toggle.label}
+              icon={toggle.expanded ? 'chevron-down' : 'chevron-right'}
+              size="compact"
+              aria-expanded={toggle.expanded}
+              onClick={toggle.onToggle}
+            />
+          )}
+        </span>
+      )}
       <span className={styles.treeText}>{children}</span>
     </span>
   )

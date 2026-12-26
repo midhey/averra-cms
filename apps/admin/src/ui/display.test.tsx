@@ -138,6 +138,23 @@ describe('DataTable', () => {
     expect(screen.getAllByRole('button')).toHaveLength(1)
   })
 
+  it('дерево без вложенных: места под кнопку сворачивания нет', () => {
+    const table = (flat: boolean) => (
+      <DataTable
+        caption="Страницы"
+        columns={columns}
+        rows={[{ title: 'О студии', slug: 'o' }]}
+        rowKey={(page) => page.slug}
+        tree={{ depth: () => 0, flat }}
+      />
+    )
+    const { rerender } = render(table(false))
+    // Место под кнопку и название
+    expect(screen.getByRole('rowheader').firstElementChild?.children).toHaveLength(2)
+    rerender(table(true))
+    expect(screen.getByRole('rowheader').firstElementChild?.children).toHaveLength(1)
+  })
+
   it('пустая — вместо таблицы пустое состояние', () => {
     render(
       <DataTable

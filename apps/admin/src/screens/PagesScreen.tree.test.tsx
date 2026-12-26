@@ -136,6 +136,23 @@ it('раздел сворачивается и разворачивается, �
   expect(titles()).not.toContain('Мастер по плитке')
 })
 
+it('место под стрелку — только когда на сайте есть раздел, и поиск его не меняет', async () => {
+  const cells = () => {
+    const [cell] = screen.getAllByRole('rowheader')
+    return cell?.firstElementChild?.children.length
+  }
+  const { user } = await open()
+  expect(cells()).toBe(2)
+  await user.type(screen.getByLabelText('Найти страницу'), 'Контакты')
+  expect(titles()).toEqual(['Контакты'])
+  expect(cells()).toBe(2)
+  cleanup()
+
+  pages = pages.filter(({ slug }) => slug !== 'vakansii/plitka')
+  await open()
+  expect(cells()).toBe(1)
+})
+
 it('на телефоне разделы раскрыты и кнопок сворачивания нет', async () => {
   phone = true
   await open()

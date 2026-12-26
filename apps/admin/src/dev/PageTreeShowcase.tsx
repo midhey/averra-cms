@@ -15,6 +15,9 @@ const pages = [
   { slug: 'kontakty', title: 'Контакты' },
 ]
 
+/** Страницы только верхнего уровня: места под кнопку сворачивания нет (`flat`) */
+const flatPages = pages.filter((page) => !page.slug.includes('/'))
+
 /**
  * Дерево в таблице (`tree`, `card` у колонок), красная иконка в строке, окно `size="form"`,
  * длинное начало адреса в поле и пояснение без значка — всё, из чего собран экран «Страницы»
@@ -77,6 +80,28 @@ export function PageTreeShowcase() {
             }
           },
         }}
+      />
+      <DataTable
+        caption="Страницы без разделов"
+        showCaption
+        columns={[
+          {
+            key: 'title',
+            header: 'Страница',
+            cell: (page) => <a href="#cards">{page.title}</a>,
+          },
+          {
+            key: 'slug',
+            header: 'Адрес',
+            mono: true,
+            muted: true,
+            card: 'line',
+            cell: (page) => pagePath(page.slug),
+          },
+        ]}
+        rows={flatPages}
+        rowKey={(page) => page.slug}
+        tree={{ depth: () => 0, flat: true }}
       />
       <TextInput
         label="Путь внутри раздела"
