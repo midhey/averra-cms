@@ -119,6 +119,34 @@ describe('значения записи', () => {
     expect(parsed).toEqual({ price: '1', items: [], works: [] })
   })
 
+  it('и внутри группы и повторителя: поле, добавленное позже, ничего не говорит само', () => {
+    const years = {
+      type: 'select',
+      name: 'years',
+      label: 'Гарантия',
+      options: [
+        { value: '5', label: '5 лет' },
+        { value: '1', label: '1 год' },
+      ],
+    }
+    const nested = (field: object) => [{ ...text, required: false }, field]
+    const own = (field: object) =>
+      RecordFields.parse([
+        { type: 'group', name: 'specs', label: 'Характеристики', fields: nested(field) },
+        { type: 'repeater', name: 'rows', label: 'Пункты', fields: nested(field) },
+      ])
+    const stored = { specs: { [text.name]: '1' }, rows: [{ [text.name]: '2' }] }
+    for (const stage of ['draft', 'publish'] as const) {
+      expect(recordValuesSchema(own(years), stage).parse(stored)).toEqual(stored)
+    }
+    expect(siteRecordValues(own(years), stored)).toEqual(stored)
+    // Умолчание, заданное в поле явно, работает как на верхнем уровне
+    expect(siteRecordValues(own({ ...years, default: '1' }), stored)).toEqual({
+      specs: { [text.name]: '1', years: '1' },
+      rows: [{ [text.name]: '2', years: '1' }],
+    })
+  })
+
   it('значение удалённого поля хранится, но наружу не выходит, и возвращается вместе с полем', () => {
     const stored = { price: '1', old: 'было', works: [id] }
     expect(knownRecordValues(fields, stored)).toEqual({ price: '1', works: [id] })

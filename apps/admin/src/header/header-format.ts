@@ -5,9 +5,12 @@ import {
   LearnMenuTarget,
   MAIN_PAGE_SLUG,
   type MenuItem,
+  opensNewTab,
+  opensWindow,
   pageLinkTitle,
   parentPageSlug,
   siteLinkHref,
+  stableJson,
 } from '@averra/schema'
 import { pageTreeRows, pageTreeTitle } from '../pages/page-tree'
 import type { StatusTone } from '../ui/StatusPill'
@@ -218,3 +221,20 @@ export function hiddenOnText(pages: readonly HeaderTargetPage[]) {
 /** Подпись пункта для диктора и объявлений перетаскивания */
 export const menuItemName = (item: MenuItem, index: number) =>
   item.label.trim() === '' ? `Пункт ${index + 1}` : item.label.trim()
+
+/**
+ * Одинаковы ли меню для посетителя: подписи, цели и то, как они открываются. Ключи берём все, а не
+ * списком: новая настройка пункта попадёт в сравнение сама
+ */
+export const sameMenu = (one: readonly MenuItem[], other: readonly MenuItem[]) => {
+  const key = (menu: readonly MenuItem[]) =>
+    stableJson(
+      menu.map((item) => ({
+        ...item,
+        block: item.block || undefined,
+        newTab: opensNewTab(item),
+        window: opensWindow(item),
+      })),
+    )
+  return key(one) === key(other)
+}

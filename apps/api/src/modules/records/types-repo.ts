@@ -1,6 +1,7 @@
 import {
   type AddressEntry,
   changedFieldKinds,
+  knownRecordValues,
   type NewRecordType,
   PageSlug,
   planRecordMoves,
@@ -13,6 +14,7 @@ import {
   recordSectionIssue,
   recordTemplateContent,
   recordTemplateSlug,
+  stableJson,
 } from '@averra/schema'
 import { and, asc, count, eq, isNotNull, isNull, sql } from 'drizzle-orm'
 import type { Db } from '../../db/client'
@@ -165,6 +167,35 @@ const recordsOfType = (db: Db | Tx, typeId: string) =>
     .from(records)
     .where(eq(records.typeId, typeId))
     .orderBy(asc(records.id))
+
+/**
+ * Новая версия — черновикам, где с новыми полями типа показалось значение, которого раньше не было
+ * видно: поле удалили и вернули с тем же ключом. Кто открыл запись без него, прислал бы её без
+ * значения, и оно стёрлось бы; с новой версией он получит «изменили в другом месте»
+ */
+async function renewRevealed(
+  tx: Tx,
+  typeId: string,
+  before: readonly RecordField[],
+  after: readonly RecordField[],
+) {
+  if (stableJson(before) === stableJson(after)) return
+  const drafts = await tx
+    .select({ id: records.id, draft: records.draft, updatedAt: records.updatedAt })
+    .from(records)
+    .where(eq(records.typeId, typeId))
+    .orderBy(asc(records.id))
+    .for('update')
+  for (const { id, draft, updatedAt } of drafts) {
+    const seen = knownRecordValues(after, knownRecordValues(before, draft.values))
+    if (stableJson(knownRecordValues(after, draft.values)) === stableJson(seen)) continue
+    await tx
+      .update(records)
+      // Правка и настройки могли попасть в одну миллисекунду, а версия должна стать другой
+      .set({ updatedAt: new Date(Math.max(Date.now(), updatedAt.getTime() + 1)) })
+      .where(eq(records.id, id))
+  }
+}
 
 /**
  * Шаблоны типам, у которых их нет. Прежняя версия Averra о типах не знает: для неё шаблон — обычная
@@ -407,15 +438,6 @@ export function recordTypesRepo(db: Db) {
         let moves: ReturnType<typeof moveViews> = []
         const addresses = await recordAddresses(tx, siteId)
         const ownAddresses = addresses.filter(({ typeId }) => typeId === type.id)
-        // Без раздела адресов у записей нет вовсе: помним все, чтобы новый раздел поправил и ссылки
-        if (!found.page) await rememberRecordAddresses(tx, siteId, ownAddresses)
-        else if (!input.ownPages) {
-          await rememberRecordAddresses(
-            tx,
-            siteId,
-            ownAddresses.filter(({ live }) => live),
-          )
-        }
         if (moving && found.page) {
           occupied = occupiedAddresses(rows, addresses)
           const plan = planRecordMoves(
@@ -425,6 +447,17 @@ export function recordTypesRepo(db: Db) {
           if (!plan.ok) return problemOf(plan)
           moves = moveViews(plan.moves, occupied)
         }
+        // Отказов дальше нет: возврат отказа транзакцию не откатывает, и записанное до него осталось бы
+        // Без раздела адресов у записей нет вовсе: помним все, чтобы новый раздел поправил и ссылки
+        if (!found.page) await rememberRecordAddresses(tx, siteId, ownAddresses)
+        else if (!input.ownPages) {
+          await rememberRecordAddresses(
+            tx,
+            siteId,
+            ownAddresses.filter(({ live }) => live),
+          )
+        }
+        await renewRevealed(tx, type.id, type.fields, input.fields)
         await tx
           .update(recordTypes)
           .set({

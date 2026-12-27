@@ -1,5 +1,6 @@
 import { defaultHeader } from '@averra/schema'
 import { afterAll, beforeEach, describe, expect, it } from 'vitest'
+import { recordMoves } from '../../db/schema'
 import { recordsApi } from './testing'
 
 // Прежние адреса записей, которые уходили с сайта и возвращались, и всё, что держится за адрес:
@@ -112,6 +113,16 @@ describe('запись уходила с сайта', () => {
     await ok(await saveType('uslugi', { ownPages: true }))
     expect(await api.locationOf('/uslugi/remont/')).toBe('/uslugi/novyy/')
   })
+})
+
+it('настройки типа не прошли — прежние адреса как были', async () => {
+  await api.services()
+  await add('uslugi', 'remont')
+  await savePage('catalog')
+  await savePage('catalog/remont')
+  const res = await saveType('uslugi', { section: 'catalog', ownPages: false })
+  expect(res.status).toBe(409)
+  expect(await api.db.select().from(recordMoves)).toEqual([])
 })
 
 describe('чужой прежний адрес', () => {

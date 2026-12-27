@@ -71,6 +71,7 @@ import {
   hiddenOnText,
   newHeaderButton,
   overlayHint,
+  sameMenu,
   withTarget,
 } from '../header/header-format'
 import {
@@ -210,10 +211,6 @@ type EditorProps = {
     contacts: FooterContacts | null
   }
 }
-
-/** Меню по смыслу, без порядка ключей: пункты из формы и с сервера сравниваются честно */
-const menuKey = (menu: Header['menu']) =>
-  JSON.stringify(menu.map((item) => [item.label, item.page, item.block ?? '', item.learn]))
 
 function HeaderEditor(props: EditorProps) {
   const { siteId, draft, onSite, unpublished, pages, contacts, readOnly } = props
@@ -970,7 +967,7 @@ function HeaderEditor(props: EditorProps) {
                 policy={props.footer.policy}
                 consent={props.footer.consent}
                 menuOnSite={props.publishedMenu?.length ?? null}
-                menuEdited={menuKey(shown.current.menu) !== menuKey(props.publishedMenu ?? [])}
+                menuEdited={!sameMenu(shown.current.menu, props.publishedMenu ?? [])}
                 hiddenOn={footerHiddenOnText(pages)}
                 seoLinks={props.seoLinks}
                 readOnly={readOnly}
