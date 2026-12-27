@@ -95,6 +95,8 @@ export type EditorSite = {
 export type EditorPage = {
   slug: string
   title: string
+  /** Тип записей, если это шаблон их страницы; null — страница обычная, даже с адресом вида -uslugi */
+  recordTypeId?: string | null
   draft: PageContent
   publishedTitle: string | null
   published: unknown
@@ -203,7 +205,7 @@ export function Editor({
 
   // Шаблон страницы записи правят здесь же: адреса, заголовка и SEO у него нет — они у каждой записи
   // свои, а предпросмотр показывает его на записи
-  const templateKey = recordTemplateKey(page.slug)
+  const templateKey = page.recordTypeId === null ? undefined : recordTemplateKey(page.slug)
   const isTemplate = templateKey !== undefined
   const recordTypes = useQuery({
     ...recordTypesQuery(site.id),

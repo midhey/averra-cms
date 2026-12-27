@@ -68,17 +68,17 @@ function Records({ siteId, typeKey }: { siteId: string; typeKey: string }) {
     ])
 
   const reorder = useMutation({
-    mutationFn: async (next: readonly RecordRow[]) => {
+    mutationFn: async ({ next, before }: Record<'next' | 'before', readonly RecordRow[]>) => {
       const res = await api.sites[':siteId']['record-types'][':key'].records.order.$put({
         param: { siteId, key: typeKey },
-        json: { ids: next.map((record) => record.id) },
+        json: { ids: next.map(({ id }) => id), before: before.map(({ id }) => id) },
       })
       if (res.status !== 204) throw await apiRequestError(res)
     },
     // Строка встаёт на место сразу: ждать ответа с ней в воздухе незачем. Очередь одна: второй
     // перенос уйдёт после первого и с уже новым порядком
     scope: { id: `records-order-${siteId}-${typeKey}` },
-    onMutate: async (next) => {
+    onMutate: async ({ next }) => {
       setNotice(undefined)
       await queryClient.cancelQueries({ queryKey: listKey })
       const before = queryClient.getQueryData<RecordListView>(listKey)
@@ -131,7 +131,8 @@ function Records({ siteId, typeKey }: { siteId: string; typeKey: string }) {
     focusAfterRemoval([...targets, () => addButton.current])
   }
 
-  const move = (from: number, to: number) => reorder.mutate(moveItem(records, from, to))
+  const move = (from: number, to: number) =>
+    reorder.mutate({ next: moveItem(records, from, to), before: records })
   const shown = filterRecords(records, search, type, related)
   const addLabel = `Добавить ${type.accusative}`
 

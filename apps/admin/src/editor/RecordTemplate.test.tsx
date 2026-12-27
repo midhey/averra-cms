@@ -162,6 +162,14 @@ describe('обычная страница', () => {
     expect(asked.filter((url) => url.includes('record-types'))).toEqual([])
   })
 
+  it('старая страница с адресом вида -uslugi — страница, а не шаблон', async () => {
+    const old = { ...page([hero]), slug: '-uslugi', recordTypeId: null }
+    await renderWithRouter(<Editor site={site} page={old} />)
+    expect(screen.getByRole('heading', { name: /^Редактор страницы/ })).toBeTruthy()
+    expect(screen.queryByLabelText('Запись в предпросмотре')).toBeNull()
+    expect(screen.queryByRole('link', { name: 'Назад к типу записей' })).toBeNull()
+  })
+
   it('со списком записей берёт черновики его типа', async () => {
     const list = { id: 'list', type: 'record-list', props: { recordType: 'uslugi' } }
     await renderWithRouter(<Editor site={site} page={page([hero, list])} />)

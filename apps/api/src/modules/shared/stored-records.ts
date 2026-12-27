@@ -320,6 +320,19 @@ const relationTypes = (fields: readonly RecordField[], names?: readonly string[]
       : [],
   )
 
+/**
+ * Блоки для сайта: в списке, собранном вручную, остаются только записи, которые на сайте есть. Id
+ * черновика — не его содержимое, но снимок открыт без входа, и лишнего в нём быть не должно
+ */
+export function withOpenRecords(blocks: Blocks, site: Pick<SiteRecords, 'records'>): PageBlock[] {
+  const open = new Set(site.records.map(({ id }) => id))
+  return blocks.map((block) => {
+    const { records: picked } = block.props as { records?: unknown }
+    if (block.type !== 'record-list' || !Array.isArray(picked)) return block
+    return { ...block, props: { ...block.props, records: picked.filter((id) => open.has(id)) } }
+  })
+}
+
 /** Содержимое шаблона для сайта: скрытые блоки наружу не выходят, остаются только их id */
 const shownContent = (content: PageContent) => ({
   hiddenBlockIds: content.blocks.filter((block) => block.hidden === true).map(({ id }) => id),
@@ -442,6 +455,8 @@ export async function publishedRecords(
     }
     return { ...record, values }
   })
+  // SEO записи, у которой нет страницы, на сайт не выходит
+  const open = [...published, ...names.map((row) => ({ ...nameOnly(row), seo: undefined }))]
   return {
     types: types.flatMap((type): SiteRecordType[] => {
       const isFull = shown.has(type.key)
@@ -458,15 +473,17 @@ export async function publishedRecords(
           fields: isFull ? type.fields : [],
           template: stored
             ? {
-                ...shownContent(stored.content),
+                ...shownContent({
+                  ...stored.content,
+                  blocks: withOpenRecords(stored.content.blocks, { records: open }),
+                }),
                 publishedAt: stored.publishedAt?.toISOString() ?? null,
               }
             : null,
         },
       ]
     }),
-    // SEO записи, у которой нет страницы, на сайт не выходит
-    records: [...published, ...names.map((row) => ({ ...nameOnly(row), seo: undefined }))],
+    records: open,
   }
 }
 
@@ -504,6 +521,21 @@ export async function draftRecords(
     })),
     records: rows.map(viewer(full, 'draft')),
   }
+}
+
+/**
+ * Порядок списка для строк, прочитанных под блокировкой: блокируют их по id, чтобы две перестановки
+ * не ждали друг друга
+ */
+export function byPosition(
+  a: { id: string; position: number; createdAt: Date },
+  b: { id: string; position: number; createdAt: Date },
+) {
+  return (
+    a.position - b.position ||
+    a.createdAt.getTime() - b.createdAt.getTime() ||
+    (a.id < b.id ? -1 : 1)
+  )
 }
 
 const keyOf = (type: { key: string }) => type.key

@@ -59,6 +59,18 @@ export const countFields = (fields: readonly AnyField[]): number =>
     0,
   )
 
+/** Где лежат поля внутри поля записи: в группе или в пунктах повторителя. undefined — свой блок */
+const RecordNesting = createContext<'group' | 'items' | undefined>(undefined)
+
+// У пункта нет id: значение возвращается к тому, который узнали по остальным полям (mergeRecordValues)
+const REMOVAL_NOTES = {
+  block: 'Его значения в блоках на страницах пропадут после публикации.',
+  group:
+    'После сохранения типа оно пропадёт из записей и с сайта. Заполненное не сотрётся: если вернуть поле с тем же ключом и видом, значения появятся снова.',
+  items:
+    'После сохранения типа оно пропадёт из записей и с сайта. Если вернуть поле с тем же ключом и видом, значения появятся снова, но не у пунктов, которые за это время изменили.',
+}
+
 let lastKey = 0
 
 /**
@@ -195,6 +207,7 @@ function FieldCard({
   onRemove,
 }: CardProps) {
   const confirm = useConfirm()
+  const nesting = useContext(RecordNesting)
   const name = field.label.trim() || field.name
 
   // Заголовки карточек по уровню: поля блока — h3 (под «Поля» экрана), вложенные — глубже
@@ -218,7 +231,7 @@ function FieldCard({
             onRemove={async () => {
               const yes = await confirm({
                 title: `Удалить поле «${name}»?`,
-                description: 'Его значения в блоках на страницах пропадут после публикации.',
+                description: REMOVAL_NOTES[nesting ?? 'block'],
                 confirmLabel: 'Удалить поле',
                 cancelLabel: 'Оставить',
               })
@@ -274,6 +287,7 @@ export function FieldSettings({
   record: options,
 }: FieldSettingsProps) {
   const hintWhere = useContext(HintWhere)
+  const outer = useContext(RecordNesting)
   const record = field as FieldRecord
   const error = (key: string) => errors[`${path}.${key}`]
   const set = (key: string, value: unknown) => {
@@ -367,15 +381,25 @@ export function FieldSettings({
           <p className={styles.nestedTitle}>
             {field.type === 'repeater' ? 'Поля пункта' : 'Поля группы'}
           </p>
-          <FieldsBuilder
-            fields={field.fields as Field[]}
-            onChange={(fields) => set('fields', fields)}
-            errors={errors}
-            path={`${path}.fields`}
-            depth={depth + 1}
-            total={total}
-            disabled={disabled}
-          />
+          <RecordNesting.Provider
+            value={
+              options === undefined && outer === undefined
+                ? undefined
+                : field.type === 'repeater' || outer === 'items'
+                  ? 'items'
+                  : 'group'
+            }
+          >
+            <FieldsBuilder
+              fields={field.fields as Field[]}
+              onChange={(fields) => set('fields', fields)}
+              errors={errors}
+              path={`${path}.fields`}
+              depth={depth + 1}
+              total={total}
+              disabled={disabled}
+            />
+          </RecordNesting.Provider>
         </div>
       )}
     </fieldset>

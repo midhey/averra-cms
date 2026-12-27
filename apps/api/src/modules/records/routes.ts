@@ -174,7 +174,8 @@ export function recordTypesRoutes(deps: Deps) {
         validate('json', RecordTypeOrder),
         async (c) => {
           const { siteId } = c.req.valid('param')
-          if (!(await types.order(siteId, c.req.valid('json').keys))) {
+          const { keys, before } = c.req.valid('json')
+          if (!(await types.order(siteId, keys, before))) {
             return c.json(conflict('Список типов изменился. Обновите его и повторите'), 409)
           }
           return c.json(await types.list(siteId), 200)
@@ -279,7 +280,8 @@ export function recordTypesRoutes(deps: Deps) {
         validate('json', RecordOrder),
         async (c) => {
           const { siteId, key } = c.req.valid('param')
-          const result = await records.order(siteId, key, c.req.valid('json').ids)
+          const { ids, before } = c.req.valid('json')
+          const result = await records.order(siteId, key, ids, before)
           if (result.kind === 'missing') return c.json(notFound(NO_TYPE), 404)
           if (result.kind === 'changed') return c.json(conflict(ORDER_CHANGED), 409)
           if (result.rebuild) await rebuild(siteId)

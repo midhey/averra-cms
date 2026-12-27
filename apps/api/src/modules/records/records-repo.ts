@@ -16,7 +16,12 @@ import { records, recordTypes, sites } from '../../db/schema'
 import type { Issue } from '../../errors'
 import type { Tx } from '../../mail/outbox'
 import { missingMediaIssues } from '../shared/media-refs'
-import { recordAddresses, recordTypesOf, type StoredRecordType } from '../shared/stored-records'
+import {
+  byPosition,
+  recordAddresses,
+  recordTypesOf,
+  type StoredRecordType,
+} from '../shared/stored-records'
 import {
   applyMoves,
   lockedPages,
@@ -525,8 +530,8 @@ export function recordsRepo(db: Db) {
       })
     },
 
-    /** Порядок записей. false — список записей уже другой. published — порядок виден на сайте */
-    order(siteId: string, key: string, ids: readonly string[]) {
+    /** Порядок записей. changed — список или порядок, который видел человек (before), уже другой */
+    order(siteId: string, key: string, ids: readonly string[], before?: readonly string[]) {
       return db.transaction(async (tx) => {
         const [type] = await tx
           .select({ id: recordTypes.id })
@@ -538,12 +543,16 @@ export function recordsRepo(db: Db) {
           .select({
             id: records.id,
             position: records.position,
+            createdAt: records.createdAt,
             published: records.publishedAt,
           })
           .from(records)
           .where(eq(records.typeId, type.id))
           .orderBy(asc(records.id))
           .for('no key update')
+        if (before && rows.toSorted(byPosition).some((row, index) => row.id !== before[index])) {
+          return { kind: 'changed' as const }
+        }
         const position = new Map(ids.map((id, index) => [id, index]))
         if (rows.length !== ids.length || rows.some((row) => !position.has(row.id))) {
           return { kind: 'changed' as const }

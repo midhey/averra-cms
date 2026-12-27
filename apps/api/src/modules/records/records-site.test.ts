@@ -90,6 +90,28 @@ describe('снимок сайта', () => {
     expect(JSON.stringify(site)).not.toMatch(/100 ₽|Черновая/)
   })
 
+  it('id черновиков из списка, собранного вручную, наружу не выходят — ни со страницы, ни из шаблона', async () => {
+    await api.services()
+    const open = await add('uslugi', 'remont')
+    const draft = await add('uslugi', 'tayna', { publish: false })
+    const props = { recordType: 'uslugi', pick: 'manual', records: [draft.id, open.id] }
+    await savePage('raboty', { blocks: [list(props)] })
+    await ok(
+      await send('PUT', pageUrl('-uslugi'), {
+        title: 'Ш',
+        content: { blocks: [hero, list(props)] },
+      }),
+    )
+    await publishPage('-uslugi')
+    const snapshot = await api.snapshot()
+    expect(JSON.stringify(snapshot)).not.toContain(draft.id)
+    const page = snapshot.pages.find(({ slug }) => slug === 'raboty')
+    expect(page?.content.blocks[0]?.props).toMatchObject({ records: [open.id] })
+    expect(snapshot.records.types[0]?.template?.content.blocks[1]?.props).toMatchObject({
+      records: [open.id],
+    })
+  })
+
   it('прежние адреса записей — рядом с адресами страниц', async () => {
     await api.services()
     const { id } = await add('uslugi', 'remont')
@@ -128,6 +150,48 @@ describe('блоки записей в редакторе страниц', () =>
     const res = await refusal(await send('POST', `${pageUrl('o-nas')}/publish`))
     expect(res.status).toBe(409)
     expect(res.issues?.[0]?.path).toContain('blocks.0')
+  })
+})
+
+describe('старая страница с адресом -uslugi', () => {
+  // Новую такую не создать, но до строгих адресов API их принимал
+  const legacy = async () => {
+    await savePage('privacy', { title: 'Политика' })
+    await savePage('staraya', { title: 'Старая', blocks: [form] })
+    await api.db.update(pages).set({ slug: '-uslugi' }).where(eq(pages.slug, 'staraya'))
+    await api.db.delete(leads)
+  }
+
+  it('остаётся обычной: редактор её правит, форма принимает заявки', async () => {
+    await legacy()
+    const editor = await api.loginAs('editor')
+    const body = { title: 'Старая', content: { blocks: [form] } }
+    expect((await send('PUT', pageUrl('-uslugi'), body, editor.headers)).status).toBe(200)
+    // Поля записи ей по-прежнему не поставить
+    const misplaced = { title: 'Старая', content: { blocks: [hero] } }
+    expect((await send('PUT', pageUrl('-uslugi'), misplaced)).status).toBe(400)
+    const res = await app.request(
+      `/api/forms/${api.demoSiteId}/${encodeURIComponent('-uslugi')}/lead`,
+      {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/x-www-form-urlencoded',
+          accept: 'text/html',
+          origin: 'https://example.ru',
+        },
+        body: new URLSearchParams({ phone: '+7 900 123-45-67', consent: 'yes' }),
+      },
+    )
+    expect(res.status).toBe(303)
+  })
+
+  it('тип с таким ключом не создаётся и говорит, какая страница мешает', async () => {
+    await legacy()
+    const res = await refusal(
+      await send('POST', `${base}/record-types`, { preset: 'services', createSection: true }),
+    )
+    expect(res.status).toBe(409)
+    expect(res.message).toContain('Старая')
   })
 })
 
@@ -249,6 +313,23 @@ describe('заявки со страниц записей', () => {
     expect(await last()).toMatchObject({ pageSlug: 'uslugi/drugoy', recordTitle: 'Прежняя' })
     await submit('uslugi/remont', { v })
     expect(await last()).toMatchObject({ pageSlug: 'uslugi/remont', recordTitle: 'Новая' })
+  })
+
+  it('открытую запись удалили или сняли, адрес заняла другая — заявка ей не достаётся', async () => {
+    await withForm()
+    const [template] = await api.db.select().from(pages).where(eq(pages.slug, '-uslugi'))
+    const v = template?.publishedAt?.toISOString() ?? ''
+    const removed = await add('uslugi', 'remont', { title: 'Удалённая' })
+    await ok(await send('DELETE', `${base}/records/${removed.id}`), 204)
+    const hidden = await add('uslugi', 'remont', { title: 'Снятая' })
+    await ok(await send('POST', `${base}/records/${hidden.id}/move`, { slug: 'drugoy' }))
+    await ok(await send('POST', `${base}/records/${hidden.id}/unpublish`))
+    await add('uslugi', 'remont', { title: 'Новая' })
+    for (const { id } of [removed, hidden]) {
+      expect((await submit('uslugi/remont', { v, r: id })).status).toBe(404)
+      expect((await submit('uslugi/remont', { r: id })).status).toBe(404)
+    }
+    expect(await api.db.select().from(leads)).toEqual([])
   })
 
   it('согласие — из версии шаблона, которую видел посетитель', async () => {

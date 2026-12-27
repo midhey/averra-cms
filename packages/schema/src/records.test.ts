@@ -140,6 +140,56 @@ describe('значения записи', () => {
     )
   })
 
+  describe('повторитель: значения удалённого поля пункта', () => {
+    const name = { type: 'text' as const, name: 'name', label: 'Тариф' }
+    const cost = { type: 'number' as const, name: 'cost', label: 'Цена' }
+    const plans = (...inner: (typeof name | typeof cost)[]) =>
+      RecordFields.parse([{ type: 'repeater', name: 'plans', label: 'Тарифы', fields: inner }])
+    const stored = {
+      plans: [
+        { name: 'Базовый', cost: 900 },
+        { name: 'Полный', cost: 1500 },
+        { name: 'Особый', cost: 3000 },
+      ],
+    }
+    const save = (...names: string[]) =>
+      mergeRecordValues(plans(name), stored, { plans: names.map((value) => ({ name: value })) })
+
+    it('пункты не меняли — значения возвращаются вместе с полем', () => {
+      const saved = save('Базовый', 'Полный', 'Особый')
+      expect(knownRecordValues(plans(name), saved)).toEqual({
+        plans: [{ name: 'Базовый' }, { name: 'Полный' }, { name: 'Особый' }],
+      })
+      expect(knownRecordValues(plans(name, cost), saved)).toEqual(stored)
+    })
+
+    it('переставили, удалили, добавили — у каждого пункта своё', () => {
+      expect(save('Особый', 'Базовый', 'Полный').plans).toEqual([
+        { name: 'Особый', cost: 3000 },
+        { name: 'Базовый', cost: 900 },
+        { name: 'Полный', cost: 1500 },
+      ])
+      expect(save('Особый').plans).toEqual([{ name: 'Особый', cost: 3000 }])
+      expect(save('Новый', 'Базовый', 'Полный', 'Особый').plans).toEqual([
+        { name: 'Новый' },
+        ...stored.plans,
+      ])
+    })
+
+    it('правили один пункт — он узнан; несколько сразу — чужого значения не получат', () => {
+      expect(save('Базовый плюс', 'Полный', 'Особый').plans).toEqual([
+        { name: 'Базовый плюс', cost: 900 },
+        { name: 'Полный', cost: 1500 },
+        { name: 'Особый', cost: 3000 },
+      ])
+      expect(save('А', 'Б', 'Особый').plans).toEqual([
+        { name: 'А' },
+        { name: 'Б' },
+        { name: 'Особый', cost: 3000 },
+      ])
+    })
+  })
+
   it('на сайте негодное поле пропускается, остальное остаётся', () => {
     const stored = {
       price: 'слишком длинная цена',

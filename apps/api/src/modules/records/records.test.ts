@@ -309,6 +309,22 @@ describe('черновик и публикация', () => {
     ])
     expect((await send('PUT', url, { ids: [b.id] })).status).toBe(409)
   })
+
+  it('вторая вкладка со старым порядком чужую перестановку не затирает', async () => {
+    await api.services()
+    const [a, b, c] = [await add('uslugi', 'a'), await add('uslugi', 'b'), await add('uslugi', 'c')]
+    const url = `${base}/record-types/uslugi/records/order`
+    const before = [a.id, b.id, c.id]
+    await ok(await send('PUT', url, { ids: [c.id, a.id, b.id], before }), 204)
+    expect((await send('PUT', url, { ids: [b.id, a.id, c.id], before })).status).toBe(409)
+    expect((await api.snapshot()).records.records.map(({ id }) => id)).toEqual([c.id, a.id, b.id])
+
+    await custom()
+    const types = `${base}/record-types/order`
+    const seen = ['uslugi', 'komanda']
+    await ok(await send('PUT', types, { keys: ['komanda', 'uslugi'], before: seen }))
+    expect((await send('PUT', types, { keys: seen, before: seen })).status).toBe(409)
+  })
 })
 
 describe('адреса', () => {

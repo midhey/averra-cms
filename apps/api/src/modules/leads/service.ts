@@ -24,6 +24,7 @@ import { leadFormLine } from '../../mail/templates/lead-new'
 import { toMailLine } from '../../mail/templates/line'
 import { type NotifyDeps, notify } from '../../notifications/notify'
 import { movedPageSlug } from '../shared/page-moves'
+import { ordinaryPage } from '../shared/pages'
 import { policyOf } from '../shared/policy-page'
 import { publishedFooter } from '../shared/stored-footer'
 import { movedRecordSlug, recordAt, recordById } from '../shared/stored-records'
@@ -86,21 +87,24 @@ type FormPlace = {
 const pagePlace = (slug: string): FormPlace => ({ slug, source: slug, recordId: null })
 
 /**
- * Запись, чья страница сейчас на сайте: по этому адресу или по прежнему. seenRecord — какую запись
- * видел посетитель (?r= в адресе формы): шаблон у записей типа общий, и по версии шаблона две записи,
- * поменявшиеся адресами, не различить
+ * Опубликованная страница с формой. Шаблон подходит только записи: по своему адресу он на сайте не
+ * открывается, и заявок с него не бывает
  */
+const formSource = (siteId: string, { source, recordId }: FormPlace) =>
+  and(
+    eq(pages.siteId, siteId),
+    eq(pages.slug, source),
+    isNotNull(pages.published),
+    recordId === null ? ordinaryPage : undefined,
+  )
+
+/** Запись, чья страница сейчас на сайте: по этому адресу или по прежнему */
 async function recordPlace(
   db: Db,
   siteId: string,
   address: string,
-  { template, seenRecord }: { template?: string; seenRecord?: string | undefined } = {},
+  template?: string,
 ): Promise<FormPlace | undefined> {
-  const id = Uuid().safeParse(seenRecord).data
-  const seen = id === undefined ? undefined : await recordById(db, siteId, id)
-  if (seen?.live && (template === undefined || seen.templateSlug === template)) {
-    return { slug: seen.slug, source: seen.templateSlug, recordId: seen.id }
-  }
   for (const slug of [address, await movedRecordSlug(db, siteId, address)]) {
     const record = slug === undefined ? undefined : await recordAt(db, siteId, slug)
     if (slug === undefined || !record?.live) continue
@@ -177,7 +181,10 @@ async function seenConsent(db: Db, pageId: string, blockId: string, seenAt: stri
  * видит посетитель. Данные из базы снова идут в работу, поэтому блок проверяется нынешней схемой.
  * Поля проверяются по нынешней версии, а согласие — по той, что видел посетитель (seenAt,
  * seenConsent). undefined — страница не опубликована, блока нет, это не форма, он скрыт на сайте
- * или не проходит схему
+ * или не проходит схему.
+ * seenRecord — какую запись видел посетитель (?r= в адресе формы). Заявка идёт только к ней: адрес
+ * удалённой или снятой записи могла занять другая, и человек, писавший про одну услугу, оказался бы
+ * в заявках другой
  */
 export async function findPublishedForm(
   db: Db,
@@ -189,33 +196,39 @@ export async function findPublishedForm(
   seenRecord?: string,
 ): Promise<PublishedForm | undefined> {
   const at = (place: FormPlace) => formAt(db, siteId, place, blockId, log, seenAt)
+  const recordId = Uuid().safeParse(seenRecord).data
+  if (recordId !== undefined) {
+    const record = await recordById(db, siteId, recordId)
+    if (!record?.live) return undefined
+    return at({ slug: record.slug, source: record.templateSlug, recordId })
+  }
   const seen = await seenPageSlug(db, siteId, slug, blockId, seenAt)
   if (seen && !seen.template) return at(pagePlace(seen.slug))
   if (seen) {
     // Видели страницу записи, а по её адресу теперь может быть и обычная страница
-    const record = await recordPlace(db, siteId, slug, { template: seen.slug, seenRecord })
+    const record = await recordPlace(db, siteId, slug, seen.slug)
     if (record) return at(record)
   }
-  // Адрес шаблона (-<ключ типа>) на сайте не открывается, и заявок с него не бывает
-  const found = slug.startsWith('-') ? undefined : await at(pagePlace(slug))
+  const found = await at(pagePlace(slug))
   if (found) return found
   // Страницу перенесли, а посетитель открыл её раньше или сайт ещё не пересобран: форма шлёт
   // прежний адрес. Заявка не теряется — она ложится к странице по нынешнему
   const moved = await movedPageSlug(db, siteId, slug)
   if (moved !== undefined) return at(pagePlace(moved))
-  const record = await recordPlace(db, siteId, slug, { seenRecord })
+  const record = await recordPlace(db, siteId, slug)
   return record && at(record)
 }
 
 async function formAt(
   db: Db,
   siteId: string,
-  { slug, source, recordId }: FormPlace,
+  place: FormPlace,
   blockId: string,
   log: ((message: string) => void) | undefined,
   seenAt: string | undefined,
 ): Promise<PublishedForm | undefined> {
-  if (blockId === FOOTER_FORM_ID) return findFooterForm(db, siteId, { slug, source, recordId })
+  if (blockId === FOOTER_FORM_ID) return findFooterForm(db, siteId, place)
+  const { slug, recordId } = place
   const [row] = await db
     .select({
       siteName: sites.name,
@@ -225,7 +238,7 @@ async function formAt(
     })
     .from(pages)
     .innerJoin(sites, eq(sites.id, pages.siteId))
-    .where(and(eq(pages.siteId, siteId), eq(pages.slug, source), isNotNull(pages.published)))
+    .where(formSource(siteId, place))
   // Скрытый блок публикация оставляет в pages.published (его видно в истории), но на сайте его
   // нет — и заявок он не принимает, как удалённый: форму часто прячут, чтобы остановить спам
   const block =
@@ -273,8 +286,9 @@ async function formAt(
 async function findFooterForm(
   db: Db,
   siteId: string,
-  { slug, source, recordId }: FormPlace,
+  place: FormPlace,
 ): Promise<PublishedForm | undefined> {
+  const { slug, recordId } = place
   const [row] = await db
     .select({
       siteName: sites.name,
@@ -285,7 +299,7 @@ async function findFooterForm(
     })
     .from(pages)
     .innerJoin(sites, eq(sites.id, pages.siteId))
-    .where(and(eq(pages.siteId, siteId), eq(pages.slug, source), isNotNull(pages.published)))
+    .where(formSource(siteId, place))
   const footer = row && publishedFooter(row)
   if (!row || footer?.layout !== 'big' || row.published?.hideFooter === true) return undefined
   const policy = await policyOf(db, siteId)

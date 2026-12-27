@@ -17,6 +17,7 @@ import {
   TextareaFieldDef,
   TextFieldDef,
 } from './custom-blocks'
+import { stableJson } from './draft-version'
 import { RecordTypeKey } from './field-keys'
 import { Uuid } from './id'
 import { ExistingPageSlug, PageDraftVersion, PageSegment, PageSeo, PageTitle } from './page'
@@ -207,9 +208,13 @@ export const RecordTypeSave = z.strictObject({
 export type RecordTypeSave = z.infer<typeof RecordTypeSave>
 export type RecordTypeSaveInput = z.input<typeof RecordTypeSave>
 
-/** Порядок типов в меню: ключи всех типов сайта */
+/**
+ * Порядок типов в меню: ключи всех типов сайта. before — порядок, который видел человек: другой с тех
+ * пор — отказ, а не чужая перестановка, затёртая старой вкладкой
+ */
 export const RecordTypeOrder = z.strictObject({
   keys: z.array(RecordTypeKey).max(RECORD_LIMITS.types),
+  before: z.array(RecordTypeKey).max(RECORD_LIMITS.types).optional(),
 })
 
 /** Создание типа из предустановки. createSection — «Создать и страницу раздела» */
@@ -388,8 +393,8 @@ export function knownRecordValues(
 
 /**
  * Значения для записи в базу: присланные — целиком, а от прежних остаются только значения полей,
- * которых у типа сейчас нет. Вернут поле с тем же ключом — вернётся и значение. Внутри повторителя
- * так не выйдет: пункты переставляют, и чьё это значение — уже не узнать
+ * которых у типа сейчас нет. Вернут поле с тем же ключом — вернётся и значение. В повторителе — у
+ * пунктов, которые удалось узнать (mergeItems)
  */
 export function mergeRecordValues(
   fields: readonly (RecordField | CustomField)[],
@@ -406,11 +411,46 @@ export function mergeRecordValues(
         name,
         field?.type === 'group' && isObject(value)
           ? mergeRecordValues(field.fields, stored[name], value)
-          : value,
+          : field?.type === 'repeater' && Array.isArray(value)
+            ? mergeItems(field.fields, stored[name], value)
+            : value,
       ]
     }),
   )
   return { ...kept, ...merged }
+}
+
+/**
+ * Пункты повторителя вместе со значениями удалённых полей. Своего id у пункта нет, поэтому прежний
+ * узнаётся по содержимому, где бы он теперь ни стоял. Правили один пункт — остальные узнаны, и он
+ * тоже. Правили несколько сразу — чьё значение, не узнать, и у них оно пропадает: цена у чужого
+ * тарифа хуже пустой
+ */
+function mergeItems(
+  fields: readonly CustomField[],
+  stored: unknown,
+  next: readonly unknown[],
+): unknown[] {
+  const rest = Array.isArray(stored) ? stored.filter(isObject) : []
+  const content = (item: unknown) =>
+    stableJson(
+      Object.fromEntries(
+        Object.entries(knownRecordValues(fields, item)).filter(
+          ([, value]) => !isEmptyRecordValue(value),
+        ),
+      ),
+    )
+  const left = rest.map((item) => ({ item, content: content(item) }))
+  const found = next.map((item) => {
+    const same = content(item)
+    const at = left.findIndex((candidate) => candidate.content === same)
+    return at === -1 ? undefined : left.splice(at, 1)[0]?.item
+  })
+  const changed = found.filter((item) => item === undefined).length
+  const only = changed === 1 && left.length === 1 ? left[0]?.item : undefined
+  return next.map((item, index) =>
+    isObject(item) ? mergeRecordValues(fields, found[index] ?? only, item) : item,
+  )
 }
 
 /**
@@ -563,5 +603,8 @@ export const RecordMoveInput = z.strictObject({
   updatedAt: PageDraftVersion.optional(),
 })
 
-/** Порядок записей: id всех записей типа */
-export const RecordOrder = z.strictObject({ ids: z.array(Uuid()).max(RECORD_LIMITS.records) })
+/** Порядок записей: id всех записей типа. before — как у RecordTypeOrder */
+export const RecordOrder = z.strictObject({
+  ids: z.array(Uuid()).max(RECORD_LIMITS.records),
+  before: z.array(Uuid()).max(RECORD_LIMITS.records).optional(),
+})

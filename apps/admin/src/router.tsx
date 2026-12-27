@@ -7,7 +7,6 @@ import {
   LearnStudentListQuery,
   MAIN_PAGE_SLUG,
   RecordTypeKey,
-  recordTemplateKey,
   Uuid,
 } from '@averra/schema'
 import type { QueryClient } from '@tanstack/react-query'
@@ -965,13 +964,6 @@ const editorRoute = createRoute({
   // и устаревший черновик (например, после правки через MCP) при сохранении затёр бы новый
   loader: async ({ context: { queryClient }, params: { slug } }) => {
     const siteId = await siteIdOf(queryClient)
-    // Шаблон страницы записи правит тот же, кто настраивает тип: остальным API откажет в сохранении
-    if (recordTemplateKey(slug) !== undefined) {
-      const { access } = await queryClient.ensureQueryData(siteQuery(siteId))
-      if (!canDefineRecordTypes(access)) {
-        throw new ApiRequestError(403, 'Шаблон страницы записи правит владелец', [], 'forbidden')
-      }
-    }
     // Типы записей нужны блокам записей; их сбой обычной странице не помеха: prefetch его не бросает
     void queryClient.prefetchQuery(recordTypesQuery(siteId))
     // Свои блоки — свежие, как страница: определение могли опубликовать заново
@@ -980,6 +972,10 @@ const editorRoute = createRoute({
       queryClient.fetchQuery(pageQuery(siteId, slug)),
       queryClient.fetchQuery(customBlocksQuery(siteId)),
     ])
+    // Шаблон страницы записи правит тот же, кто настраивает тип: остальным API откажет в сохранении
+    if (page.recordTypeId && !canDefineRecordTypes(site.access)) {
+      throw new ApiRequestError(403, 'Шаблон страницы записи правит владелец', [], 'forbidden')
+    }
     return { site, page, customBlocks: publishedDefinitions(custom.blocks) }
   },
   // Без этого роутер при повторном заходе сначала показал бы прошлые данные, а свежие

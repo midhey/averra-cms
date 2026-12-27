@@ -21,6 +21,7 @@ import type { Issue } from '../../errors'
 import type { Tx } from '../../mail/outbox'
 import { ordinaryPage } from '../shared/pages'
 import {
+  byPosition,
   formerRecordAddresses,
   pagesLive,
   type RecordAddress,
@@ -256,6 +257,14 @@ export function recordTypesRepo(db: Db) {
           return refused(`Типов записей на сайте может быть до ${RECORD_LIMITS.types}`)
         }
         const fields = recordPresetFields(input.preset, new Set(existing.map((type) => type.key)))
+        const [legacy] = await tx
+          .select({ title: pages.title })
+          .from(pages)
+          .where(and(eq(pages.siteId, siteId), eq(pages.slug, recordTemplateSlug(key))))
+        if (legacy) {
+          const message = `Адрес «${recordTemplateSlug(key)}» нужен шаблону типа, а его занимает страница «${legacy.title}». Перенесите её на другой адрес`
+          return refused(message, [{ path: 'key', message }])
+        }
         // Раздел проверяем до первой вставки: отказ не должен оставить половину
         let section: { id: string; created: boolean } | null = null
         if (input.createSection) {
@@ -443,14 +452,22 @@ export function recordTypesRepo(db: Db) {
     },
 
     /** Порядок типов в меню. false — список типов уже другой */
-    order(siteId: string, keys: readonly string[]) {
+    order(siteId: string, keys: readonly string[], before?: readonly string[]) {
       return db.transaction(async (tx) => {
         const rows = await tx
-          .select({ id: recordTypes.id, key: recordTypes.key })
+          .select({
+            id: recordTypes.id,
+            key: recordTypes.key,
+            position: recordTypes.position,
+            createdAt: recordTypes.createdAt,
+          })
           .from(recordTypes)
           .where(eq(recordTypes.siteId, siteId))
           .orderBy(asc(recordTypes.id))
           .for('no key update')
+        if (before && rows.toSorted(byPosition).some((row, index) => row.key !== before[index])) {
+          return false
+        }
         const position = new Map(keys.map((key, index) => [key, index]))
         if (rows.length !== keys.length || rows.some((row) => !position.has(row.key))) return false
         for (const row of rows) {

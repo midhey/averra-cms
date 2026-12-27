@@ -673,7 +673,7 @@ function ThemePreview({ siteId, theme }: { siteId: string; theme: Theme }) {
   const recordPreview = useRecordPreview({
     siteId,
     blocks: content?.blocks,
-    templateKey: recordTemplateKey(slug),
+    templateKey: page.data?.recordTypeId ? recordTemplateKey(slug) : undefined,
     sampleImageId: library.data?.items[0]?.id,
   })
   const { record } = recordPreview

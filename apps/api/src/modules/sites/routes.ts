@@ -17,7 +17,6 @@ import {
   recordListIssues,
   recordPlaceIssues,
   recordTemplateDraft,
-  recordTemplateKey,
   type SiteSeo,
   Uuid,
 } from '@averra/schema'
@@ -44,7 +43,7 @@ import { movePage, previewMove, previewRemoval, removePage } from './move'
 import { sitesRepo } from './repo'
 import { setupChecklist } from './setup'
 import { siteSnapshot } from './snapshot'
-import { templateRefusal } from './template-access'
+import { isRecordTemplate, templateRefusal } from './template-access'
 
 const SiteParams = z.object({ siteId: Uuid() })
 
@@ -246,7 +245,7 @@ export function sitesRoutes({
         async (c) => {
           const { siteId, slug } = c.req.valid('param')
           const { title, updatedAt } = c.req.valid('json')
-          const refused = templateRefusal(c, slug)
+          const refused = await templateRefusal(c, db, siteId, slug)
           if (refused) return refused
           // Главная и 404 окном не бывают: админка у них раздела «Окно» не показывает, и снять
           // флажок там было бы нечем
@@ -266,7 +265,7 @@ export function sitesRoutes({
           if (custom.issues.length > 0) return c.json(validationError(custom.issues), 400)
           // Поля записи на обычной странице взять неоткуда, а шаблон своего адреса на сайте не имеет и
           // в поиск не попадает: страницы записей собираются из него
-          const template = recordTemplateKey(slug) !== undefined
+          const template = await isRecordTemplate(db, siteId, slug)
           const misplaced = recordPlaceIssues(
             custom.content.blocks,
             template ? 'template' : 'page',
@@ -417,7 +416,7 @@ export function sitesRoutes({
         validate('json', PagePublish),
         async (c) => {
           const { siteId, slug } = c.req.valid('param')
-          const refused = templateRefusal(c, slug)
+          const refused = await templateRefusal(c, db, siteId, slug)
           if (refused) return refused
           // Версия черновика, который видел человек: без неё (MCP) публикуется текущий черновик
           const { updatedAt } = c.req.valid('json')

@@ -69,7 +69,7 @@ export function revisionsRoutes({ db }: { db: Db }) {
       async (c) => {
         const { siteId, slug, revisionId } = c.req.valid('param')
         const { updatedAt } = c.req.valid('json')
-        const refused = templateRefusal(c, slug)
+        const refused = await templateRefusal(c, db, siteId, slug)
         if (refused) return refused
         const revision = await revisions.find(siteId, slug, revisionId)
         if (!revision) return c.json(await missing(siteId, slug), 404)

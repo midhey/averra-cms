@@ -157,7 +157,11 @@ export async function recordsApi() {
         import('@averra/schema').SiteRecords extends infer Records
           ? {
               records: Records
-              pages: { slug: string; title: string }[]
+              pages: {
+                slug: string
+                title: string
+                content: { blocks: { type: string; props: Record<string, unknown> }[] }
+              }[]
               pageMoves: { from: string; to: string }[]
               media: Record<string, unknown>
             }

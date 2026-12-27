@@ -31,7 +31,13 @@ async function previewTarget(db: Db, siteId: string, slug: string, record: strin
   const repo = sitesRepo(db)
   const page = await repo.findPage(siteId, slug)
   if (page) {
-    return { page, typeKey: recordTemplateKey(slug), slug, title: page.title, record }
+    return {
+      page,
+      typeKey: page.recordTypeId === null ? undefined : recordTemplateKey(slug),
+      slug,
+      title: page.title,
+      record,
+    }
   }
   const found = await recordAt(db, siteId, slug)
   const template = found?.ownPages ? await repo.findPage(siteId, found.templateSlug) : undefined

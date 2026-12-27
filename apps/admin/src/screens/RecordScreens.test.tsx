@@ -330,6 +330,22 @@ describe('тип записей', () => {
   })
 })
 
+describe('поле пункта повторителя', () => {
+  it('перед удалением сказано, у каких пунктов значение не вернётся', async () => {
+    const view = await renderWithRouter(
+      <RecordTypeScreen />,
+      '/record-types/uslugi',
+      '/record-types/$key',
+    )
+    const user = userEvent.setup()
+    await user.click(await view.findByRole('button', { name: 'Изменить «Что входит»' }))
+    const dialog = within(screen.getByRole('dialog'))
+    await user.click(dialog.getByRole('button', { name: /^Удалить.*Пункт/ }))
+    expect(await screen.findByText(/но не у пунктов, которые за это время изменили/)).toBeTruthy()
+    expect(screen.queryByText(/в блоках на страницах/)).toBeNull()
+  })
+})
+
 describe('новый тип', () => {
   it('свой тип: ключ идёт за названием, занятый готовый набор не выбрать', async () => {
     const user = userEvent.setup()

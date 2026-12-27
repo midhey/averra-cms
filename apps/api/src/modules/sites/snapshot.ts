@@ -19,7 +19,7 @@ import { publishedPageMoves } from '../shared/page-moves'
 import { effectiveSiteUrl } from '../shared/site-url'
 import { publishedFooter } from '../shared/stored-footer'
 import { publishedHeader } from '../shared/stored-header'
-import { publishedRecords, recordContents } from '../shared/stored-records'
+import { publishedRecords, recordContents, withOpenRecords } from '../shared/stored-records'
 import { readStoredSettings } from '../shared/stored-settings'
 import { publishedTheme } from '../shared/stored-theme'
 import { publishedSiteScript } from '../site-script/repo'
@@ -122,7 +122,10 @@ export async function siteSnapshot(
       url: effectiveSiteUrl(settings, siteUrl),
       settings,
     },
-    pages,
+    pages: pages.map((page) => ({
+      ...page,
+      content: { ...page.content, blocks: withOpenRecords(page.content.blocks, records) },
+    })),
     // Типы и записи: страницы записей и списки рендерер строит из них (record-view.ts)
     records,
     // Прежние адреса перенесённых страниц и записей: на сервере их знает API (site/routes.ts), а dev-рендереру

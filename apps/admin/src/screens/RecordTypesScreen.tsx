@@ -38,16 +38,16 @@ export function RecordTypesScreen() {
   const full = types.length >= RECORD_LIMITS.types
 
   const reorder = useMutation({
-    mutationFn: async (next: readonly RecordTypeView[]) => {
+    mutationFn: async ({ next, before }: Record<'next' | 'before', readonly RecordTypeView[]>) => {
       const res = await api.sites[':siteId']['record-types'].order.$put({
         param: { siteId },
-        json: { keys: next.map((type) => type.key) },
+        json: { keys: next.map(({ key }) => key), before: before.map(({ key }) => key) },
       })
       if (res.status !== 200) throw await apiRequestError(res)
     },
     // Как у записей: строка на месте сразу, а запросы идут по одному
     scope: { id: `record-types-order-${siteId}` },
-    onMutate: async (next) => {
+    onMutate: async ({ next }) => {
       setNotice(undefined)
       await queryClient.cancelQueries({ queryKey: listKey, exact: true })
       const before = queryClient.getQueryData<RecordTypeView[]>(listKey)
@@ -188,7 +188,7 @@ export function RecordTypesScreen() {
         order={{
           noun: 'тип',
           name: (type) => type.title,
-          onMove: (from, to) => reorder.mutate(moveItem(types, from, to)),
+          onMove: (from, to) => reorder.mutate({ next: moveItem(types, from, to), before: types }),
         }}
         empty={
           <EmptyState
