@@ -244,6 +244,119 @@ describe('указатель поиска', () => {
     expect(JSON.stringify(entryOf(['price']))).not.toContain('180 000')
   })
 
+  describe('карточка в списке открывает поля только своей записи', () => {
+    const fields = RecordFields.parse([
+      { type: 'textarea', name: 'short', label: 'Кратко', inCard: true },
+      { type: 'text', name: 'price', label: 'Цена', inCard: true, highlight: true },
+      { type: 'relation', name: 'similar', label: 'Похожие', recordType: 'uslugi', max: 5 },
+    ])
+    const type = (blocks: unknown[] = []) => ({
+      ...services,
+      fields,
+      template: { ...services.template, content: PageContent.parse({ blocks }) },
+    })
+    const A = '22222222-2222-4222-8222-222222222222'
+    const B = '33333333-3333-4333-8333-333333333333'
+    const C = '44444444-4444-4444-8444-444444444444'
+    const items = (similar: string[] = []) => [
+      { ...record('uslugi', A, 'Первая', { price: 'цена-А', similar }), slug: 'uslugi/a' },
+      { ...record('uslugi', B, 'Вторая', { price: 'цена-Б' }), slug: 'uslugi/b' },
+      { ...record('uslugi', C, 'Третья', { price: 'цена-В' }), slug: 'uslugi/c' },
+    ]
+    /** Чьи цены попали в указатель */
+    const prices = (
+      list: object | null,
+      template: unknown[] = [],
+      data: SiteRecord[] = items(),
+    ) => {
+      const index = build({
+        data: { types: [type(template)], records: data },
+        pages: list
+          ? [
+              page('uslugi', 'Услуги', {
+                blocks: [
+                  { id: 'list', type: 'record-list', props: { recordType: 'uslugi', ...list } },
+                ],
+              }),
+            ]
+          : [],
+      })
+      return [
+        ...new Set(
+          JSON.stringify(index)
+            .toLowerCase()
+            .match(/цена-[абв]/g),
+        ),
+      ].toSorted()
+    }
+
+    it('весь список, выбранные вручную, первые несколько', () => {
+      expect(prices({})).toEqual(['цена-а', 'цена-б', 'цена-в'])
+      expect(prices({ pick: 'manual', records: [B] })).toEqual(['цена-б'])
+      expect(prices({ limit: 1 })).toEqual(['цена-а'])
+      expect(prices({ pick: 'manual', records: [C, A], limit: 1 })).toEqual(['цена-в'])
+      expect(prices({ hiddenFields: ['price'] })).toEqual([])
+    })
+
+    it('список на странице записи: по связи — только связанные, «другие» — без неё самой', () => {
+      const bySimilar = { source: 'relation', relation: 'similar' }
+      const list = (props: object) => [{ id: 'more', type: 'record-list', props }]
+      expect(prices(null, list(bySimilar), items([C]))).toEqual(['цена-в'])
+      expect(prices(null, list({ ...bySimilar, limit: 1 }), items([C, B]))).toEqual(['цена-в'])
+      // На странице первой записи видна вторая, на остальных — первая; третья — нигде
+      expect(prices(null, list({ recordType: 'uslugi', limit: 1 }))).toEqual(['цена-а', 'цена-б'])
+    })
+
+    it('из связи — названия показанных карточек, а не всё поле', () => {
+      const { entries } = build({
+        data: {
+          types: [
+            type([
+              {
+                id: 'more',
+                type: 'record-list',
+                props: {
+                  source: 'relation',
+                  relation: 'similar',
+                  limit: 1,
+                  title: 'Смотрите также',
+                },
+              },
+            ]),
+          ],
+          records: items([C, B]),
+        },
+      })
+      const lines = entries.find(({ href }) => href === '/uslugi/a/')?.lines
+      expect(lines).toEqual(['Похожие: Третья.', 'Смотрите также'])
+    })
+
+    it('краткий текст и фото, которых нет ни на сайте, ни в описании страницы, поиск не берёт', () => {
+      const [first] = items()
+      const values = { short: 'Заметка для себя', photo: { mediaId: PHOTO, alt: 'Ванная' } }
+      const own = { description: 'Своё описание', image: { mediaId: A } }
+      const entryOf = (seo?: object) =>
+        build({
+          data: {
+            types: [
+              {
+                ...type(),
+                fields: [
+                  ...fields,
+                  ...RecordFields.parse([{ type: 'image', name: 'photo', label: 'Фото' }]),
+                ],
+              },
+            ],
+            records: [{ ...(first as SiteRecord), values, ...(seo && { seo }) }],
+          },
+        }).entries[0]
+      // Без своего SEO они и так стоят в описании страницы
+      expect(entryOf()).toMatchObject({ summary: 'Заметка для себя.', photo: { width: 480 } })
+      expect(entryOf(own)).toMatchObject({ summary: 'Своё описание.' })
+      expect(entryOf(own)).not.toHaveProperty('photo')
+    })
+  })
+
   it('длинный краткий текст: в описании — начало, а целиком — строкой', () => {
     const short = `${'Плитка и сантехника под ключ, '.repeat(12)}в конце гидроизоляция`
     const { entries } = build({
@@ -256,13 +369,15 @@ describe('указатель поиска', () => {
   it('список записей со своими страницами в текст раздела не входит, без страниц — входит', () => {
     const list = page('uslugi', 'Услуги', {
       blocks: [
-        { id: 'list', type: 'record-list', props: { recordType: 'uslugi' } },
+        { id: 'list', type: 'record-list', props: { recordType: 'uslugi', title: 'Чем поможем' } },
         text('a', 'Работаем по договору'),
       ],
     })
     const linesOf = (data: SiteRecords) =>
       build({ data, pages: [list] }).entries.find(({ href }) => href === '/uslugi/')?.lines
     expect(linesOf(records)).not.toContain('Ремонт ванной комнаты')
+    // Заголовок самого списка остаётся: он бывает и главным на странице
+    expect(linesOf(records)).toContain('Чем поможем')
     const without = {
       types: [{ ...services, template: null }],
       records: records.records.map((item) => ({ ...item, slug: null })),

@@ -226,14 +226,20 @@ export type RecordListView = {
 }
 
 /**
- * Что показать в блоке «Список записей». current — запись, чья страница открыта: из неё берётся
- * поле-связь, и сама себя в списке она не показывает. null — показывать нечего, блока нет
+ * Какие записи покажет блок «Список записей» — одним правилом для страницы и для поиска: он не
+ * должен знать о карточках больше, чем посетитель. current — запись, чья страница открыта: из неё
+ * берётся поле-связь, и сама себя в списке она не показывает
  */
-export function recordListView(
+export function listedRecords(
   props: RecordListProps,
   index: RecordIndex,
   current?: SiteRecord,
-): RecordListView | null {
+): {
+  type: SiteRecordType
+  records: SiteRecord[]
+  /** Поле-связь, из которого взяты записи */
+  relation: RecordField | undefined
+} | null {
   const relation =
     props.source === 'relation' && current
       ? index.types
@@ -255,8 +261,22 @@ export function recordListView(
         ? relatedRecords(props.records, type.key, index)
         : (index.byType.get(type.key) ?? [])
   ).filter((record) => record.id !== current?.id)
-  const records = props.limit === undefined ? found : found.slice(0, props.limit)
-  if (records.length === 0) return null
+  return {
+    type,
+    records: props.limit === undefined ? found : found.slice(0, props.limit),
+    relation,
+  }
+}
+
+/** Что показать в блоке «Список записей» (listedRecords). null — показывать нечего, блока нет */
+export function recordListView(
+  props: RecordListProps,
+  index: RecordIndex,
+  current?: SiteRecord,
+): RecordListView | null {
+  const listed = listedRecords(props, index, current)
+  if (!listed || listed.records.length === 0) return null
+  const { type, records } = listed
   const cards = records.map((record) => recordCard(record, index, props.hiddenFields))
   const label = props.button?.trim()
   return {

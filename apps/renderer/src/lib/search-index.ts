@@ -6,10 +6,17 @@ import {
   type Header,
   highlightField,
   type LearnLanding,
+  listedRecords,
   type MediaMap,
   opensWindow,
+  optionalCardFields,
   type PageBlock,
+  photoField,
+  type RecordCard,
+  type RecordField,
+  type RecordFieldsProps,
   type RecordIndex,
+  type RecordListProps,
   recordCard,
   recordFieldViews,
   resolveSiteLink,
@@ -18,7 +25,7 @@ import {
   type SearchEntry,
   type SearchIndex,
   type SiteRecord,
-  visibleBlocks,
+  shortTextField,
 } from '@averra/schema'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
@@ -33,7 +40,7 @@ const PHOTO_WIDTH = 300
 
 type SearchIndexInput = {
   site: SeoSite & { header: Header | null }
-  pages: Pick<SitePages, 'allPages' | 'samples' | 'links' | 'records'>
+  pages: Pick<SitePages, 'allPages' | 'links' | 'records'>
   media: MediaMap
   customBlocks: CustomBlockMap
   learn: LearnLanding | null
@@ -97,15 +104,15 @@ function recordEntry(
   input: SearchIndexInput,
   page: SitePage,
   record: SiteRecord,
+  /** Поля, которые видны на сайте, — по id записи (shownFields) */
   shown: ReadonlyMap<string, ReadonlySet<string>>,
 ): SearchEntry {
   const { records } = input.pages
-  const shownHere = shown.get(record.type)
-  // Цену, скрытую на всём сайте, поиск не раскрывает: карточка — без полей, которых не видно
-  const hidden = (records.types.get(record.type)?.fields ?? [])
-    .map(({ name }) => name)
-    .filter((name) => !shownHere?.has(name))
-  const card = recordCard(record, records, hidden)
+  const typeFields = records.types.get(record.type)?.fields ?? []
+  const shownHere = shown.get(record.id)
+  // Цену, которой на сайте не видно, поиск не раскрывает: карточка — без таких полей
+  const hidden = typeFields.map(({ name }) => name).filter((name) => !shownHere?.has(name))
+  const card = visibleCard(recordCard(record, records, hidden), page, typeFields, hidden)
   const text = pageText(input, page)
   const fields = fieldTexts(record, records, shownHere)
   // Первого абзаца, как у страниц, здесь не берём: у записи это бывает голое значение поля («2026»)
@@ -135,6 +142,26 @@ function recordEntry(
   }
 }
 
+/**
+ * Краткий текст и фото recordCard отдаёт всегда. Если на сайте их не видно, остаётся то, что и так
+ * стоит в SEO страницы: своё описание и картинка или взятые из этих же полей (recordSeo)
+ */
+function visibleCard(
+  card: RecordCard,
+  { content: { seo } }: SitePage,
+  fields: readonly RecordField[],
+  hidden: readonly string[],
+): Pick<RecordCard, 'text' | 'highlight' | 'photo'> {
+  const isHidden = (field: RecordField | undefined) => field && hidden.includes(field.name)
+  const { photo } = card
+  return {
+    highlight: card.highlight,
+    text: isHidden(shortTextField(fields)) ? (seo?.description?.trim() ?? '') : card.text,
+    photo:
+      isHidden(photoField(fields)) && seo?.image?.mediaId !== photo?.mediaId ? undefined : photo,
+  }
+}
+
 /** Не поместился ли текст в описание целиком */
 const isCut = (text: string) => descriptionOf(text) !== text.replace(/\s+/g, ' ').trim()
 
@@ -145,8 +172,23 @@ const sentence = (text: string) =>
 /** Видимый текст страницы — из готового HTML её блоков */
 function pageText({ pages, media, customBlocks, learn }: SearchIndexInput, page: SitePage) {
   // Раздел «Услуги» иначе находился бы на любой запрос о своих услугах — рядом с ними самими
-  const blocks = page.content.blocks.filter((block) => !listsOwnPages(block, page, pages.records))
-  return visibleText(
+  const blocks: PageBlock[] = []
+  const lists: string[] = []
+  for (const block of page.content.blocks) {
+    const list = listOn(block, page, pages.records)
+    if (!list?.type.template || list.records.length === 0) {
+      blocks.push(block)
+      continue
+    }
+    // Без карточек, но с тем, что говорит о самой странице: связь и заголовок списка, бывает и H1
+    const { title } = block.props as RecordListProps
+    if (list.relation) {
+      const names = list.records.map((record) => record.title).join(', ')
+      lists.push(sentence(`${list.relation.label}: ${names}`))
+    }
+    if (title) lists.push(title)
+  }
+  const text = visibleText(
     renderToStaticMarkup(
       // Почему свой блок не вывелся, сборка уже написала, когда собирала саму страницу
       createElement(Page, {
@@ -159,65 +201,62 @@ function pageText({ pages, media, customBlocks, learn }: SearchIndexInput, page:
       }),
     ),
   )
+  return { ...text, lines: [...text.lines, ...lists] }
 }
 
-/** Тип записей, которые выводит блок «Список записей» на этой странице */
-function listedType(block: PageBlock, page: SitePage, index: RecordIndex) {
-  if (block.type !== 'record-list') return undefined
-  const { source, recordType, relation } = block.props as {
-    source: string
-    recordType?: string
-    relation?: string
-  }
-  if (source === 'type') return index.types.get(recordType ?? '')
-  const field = index.types
-    .get(page.record?.type ?? '')
-    ?.fields.find((candidate) => candidate.name === relation)
-  return field?.type === 'relation' ? index.types.get(field.recordType) : undefined
-}
-
-const listsOwnPages = (block: PageBlock, page: SitePage, index: RecordIndex) =>
-  Boolean(listedType(block, page, index)?.template)
+/** Что показывает блок «Список записей» на этой странице; у остальных блоков — ничего */
+const listOn = (block: PageBlock, page: SitePage, index: RecordIndex) =>
+  block.type === 'record-list'
+    ? listedRecords(block.props as RecordListProps, index, page.record)
+    : null
 
 /**
- * Какие поля типа сайт и так показывает: на странице записи или в карточках. Остальные в указатель
- * не идут — он открыт всем, а поле могли завести для себя
+ * Какие поля каждой записи сайт и так показывает: на её странице или в карточках. Остальные в
+ * указатель не идут — он открыт всем, а поле могли завести для себя. Считается по записям, а не по
+ * типу: список бывает из выбранных вручную или из первых трёх, и цены остальных на сайте нет.
+ * Поле-связь списка «из поля записи» сюда не входит: видны только его карточки (pageText)
  */
-function shownFields({ samples, records }: Pick<SitePages, 'samples' | 'records'>) {
+function shownFields({ allPages, records }: Pick<SitePages, 'allPages' | 'records'>) {
   const shown = new Map<string, Set<string>>()
-  const add = (type: string, names: readonly string[]) =>
-    shown.set(type, new Set([...(shown.get(type) ?? []), ...names]))
-  for (const page of samples) {
-    for (const block of visibleBlocks(page.content.blocks)) {
+  const add = (id: string, names: readonly string[]) => {
+    const known = shown.get(id) ?? new Set()
+    for (const name of names) known.add(name)
+    shown.set(id, known)
+  }
+  for (const page of allPages) {
+    for (const block of page.content.blocks) {
       if (block.type === 'record-hero' && page.record) {
-        const highlight = highlightField(records.types.get(page.record.type)?.fields ?? [])
-        if (highlight) add(page.record.type, [highlight.name])
+        const fields = records.types.get(page.record.type)?.fields ?? []
+        add(page.record.id, [...alwaysInCard(fields), ...namesOf([highlightField(fields)])])
       }
       if (block.type === 'record-fields' && page.record) {
-        const { items } = block.props as { items: { field: string }[] }
+        const { items } = block.props as RecordFieldsProps
         add(
-          page.record.type,
+          page.record.id,
           items.map(({ field }) => field),
         )
       }
-      if (block.type !== 'record-list') continue
-      const { relation, hiddenFields } = block.props as {
-        relation?: string
-        hiddenFields: readonly string[]
-      }
-      if (page.record && relation) add(page.record.type, [relation])
-      const type = listedType(block, page, records)
-      if (!type) continue
-      add(
-        type.key,
-        type.fields
-          .filter((field) => field.inCard && !hiddenFields.includes(field.name))
-          .map((field) => field.name),
-      )
+      const list = listOn(block, page, records)
+      if (!list) continue
+      const { hiddenFields } = block.props as RecordListProps
+      const names = [
+        ...alwaysInCard(list.type.fields),
+        ...namesOf(optionalCardFields(list.type.fields)).filter(
+          (name) => !hiddenFields.includes(name),
+        ),
+      ]
+      for (const record of list.records) add(record.id, names)
     }
   }
   return shown
 }
+
+const namesOf = (fields: readonly (RecordField | undefined)[]) =>
+  fields.flatMap((field) => (field ? [field.name] : []))
+
+/** Краткий текст и фото карточки: скрыть их в списке нельзя */
+const alwaysInCard = (fields: readonly RecordField[]) =>
+  namesOf([shortTextField(fields), photoField(fields)])
 
 /**
  * Поля записи строками «Подпись: значение.»: в HTML подпись стоит отдельно от значения, и строка
