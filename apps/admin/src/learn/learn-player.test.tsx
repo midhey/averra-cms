@@ -497,10 +497,11 @@ describe('теория, которая начинается с заголовк�
   })
 
   it.each([
-    [task, 'твоя очередь', 'выполните задание и сверьтесь с образцом'],
-    ['## Формы\n\nI am.', 'формы', 'прочитайте правило и примеры'],
+    [task, 'Твоя очередь', 'выполните задание и сверьтесь с образцом'],
+    ['## Present Simple\n\nI am.', 'Present Simple', 'прочитайте правило и примеры'],
+    ['I am.', 'правило', 'прочитайте правило и примеры'],
   ])('в тетради подписывает шаг и подсказывает действие: %s', (text, kind, hint) => {
-    for (const topic of [undefined, 'Глагол to be']) {
+    for (const topic of kind === 'правило' ? ['Глагол to be'] : [undefined, 'Глагол to be']) {
       const { unmount } = render(
         <LearnPlayerUi value={lessonNotebook}>
           <LessonPlayer
@@ -518,7 +519,7 @@ describe('теория, которая начинается с заголовк�
           />
         </LearnPlayerUi>,
       )
-      expect(screen.getByText(kind, { exact: true })).toBeTruthy()
+      expect(screen.getByText(kind, { selector: 'p' })).toBeTruthy()
       expect(screen.getByRole('status').textContent).toBe(hint)
       unmount()
     }
