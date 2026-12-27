@@ -117,7 +117,13 @@ if (!page) {
   Astro.response.status = 404
   page = notFoundPage(pages)
 }
-const seoSite = { name: site.name, url: site.url, theme: site.theme, settings: site.settings }
+const seoSite = {
+  name: site.name,
+  url: site.url,
+  theme: site.theme,
+  settings: site.settings,
+  header: site.header,
+}
 const head = headTags({ site: seoSite, page, media })
 // Разметка для поисковиков — данные (application/ld+json), а не скрипт: CSP её не касается.
 // Счётчики аналитики вставляет модуль cookie-уведомления, inline-скриптов на сайте нет

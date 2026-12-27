@@ -53,12 +53,14 @@ const media: MediaMap = {
 function site(
   settings: Record<string, unknown> = {},
   url: string | null = 'https://remont.example',
+  search = false,
 ) {
   return {
     name: 'Ремонт & Ко',
     url,
     theme: defaultTheme,
     settings: readSiteSettings(settings),
+    header: { search },
   } satisfies SeoSite
 }
 
@@ -634,6 +636,21 @@ describe('robots.txt и sitemap.xml', () => {
         '',
       ].join('\n'),
     )
+  })
+
+  it('старая страница /search в индексе, пока поиск выключен, а страницы внутри неё — всегда', () => {
+    const indexed = (search: boolean) => {
+      const s = site({}, undefined, search)
+      const xml = sitemapXml(s, [page('search'), page('search/arhiv')])
+      return ['search', 'search/arhiv'].filter((slug) => {
+        const tags = head(s, page(slug))
+        const open = tags.includes('rel="canonical"') && !tags.includes('noindex')
+        expect(xml.includes(`/${slug}/</loc>`), slug).toBe(open)
+        return open
+      })
+    }
+    expect(indexed(false)).toEqual(['search', 'search/arhiv'])
+    expect(indexed(true)).toEqual(['search/arhiv'])
   })
 
   it('без адреса сайта sitemap пустой: относительных адресов в нём не бывает', () => {

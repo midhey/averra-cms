@@ -188,7 +188,8 @@ export const NOT_FOUND_PAGE_SLUG = '404'
  * Адреса, которые заняты не страницами. /api/ — приём форм на домене сайта, он закрыт в
  * robots.txt, и страница там попала бы в карту сайта вопреки ему. 500 Astro собирает в 500.html,
  * а не в 500/index.html: на сервере по /500/ такой страницы нет. Уже созданные страницы с этими
- * адресами (ExistingPageSlug их пускает) не индексируются — см. isServicePageSlug.
+ * адресами (ExistingPageSlug их пускает) не индексируются — см. isServicePageSlug; search — только
+ * пока поиск включён (isIndexable рендерера).
  * account — личный кабинет, search — поиск по сайту: их отдаёт API, страница сайта по такому адресу
  * не открылась бы
  */
@@ -210,8 +211,8 @@ export const pageNoindex = (content: {
   (content.window !== undefined && content.window !== null && content.seo?.noindex !== false)
 
 /**
- * Страница со служебным адресом из старой базы: её нет в карте сайта, у неё noindex. Занят первый
- * сегмент: /api/что-угодно до страницы тоже не дошло бы
+ * Адрес занят служебной частью сайта: новой странице его не дать. Занят первый сегмент:
+ * /api/что-угодно до страницы тоже не дошло бы
  */
 export const isServicePageSlug = (slug: string) =>
   (RESERVED_PAGE_SLUGS as readonly string[]).includes(slug.split('/', 1)[0] ?? slug)

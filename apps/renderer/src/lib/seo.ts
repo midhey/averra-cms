@@ -2,6 +2,7 @@ import {
   BusinessDay,
   canonicalElsewhere,
   canonicalPath,
+  type Header,
   isPlaceholderText,
   isServicePageSlug,
   MAIN_PAGE_SLUG,
@@ -16,6 +17,7 @@ import {
   pageDocumentTitle,
   pageNoindex,
   pageTrail,
+  SEARCH_SLUG,
   type StoredSiteSettings,
   siteLanguages,
   siteRobotsTxt,
@@ -34,6 +36,8 @@ export type SeoSite = {
   url: string | null
   theme: Theme
   settings: Omit<StoredSiteSettings, 'learnReferenceSeo'>
+  /** Опубликованная шапка: в ней включают поиск, и он занимает адрес /search */
+  header: Pick<Header, 'search'> | null
 }
 
 export type SeoPage = {
@@ -73,18 +77,31 @@ export const documentTitle = (site: SeoSite, page: SeoPage) =>
  * базы (/api/ закрыт в robots.txt, /500/ на сервере не открывается — RESERVED_PAGE_SLUGS)
  */
 export const isIndexable = (site: SeoSite, page: SeoPage) =>
-  !site.settings.hideFromSearch && isOpenPage(page)
+  !site.settings.hideFromSearch && isOpenPage(site, page)
 
-const isOpenPage = (page: SeoPage) =>
-  !pageNoindex(page.content) && page.slug !== NOT_FOUND_PAGE_SLUG && !isServicePageSlug(page.slug)
+const isOpenPage = (site: Pick<SeoSite, 'header'>, page: SeoPage) =>
+  !pageNoindex(page.content) &&
+  page.slug !== NOT_FOUND_PAGE_SLUG &&
+  !isTakenByService(site, page.slug)
+
+/**
+ * Открывает ли сервер по этому адресу служебную часть вместо страницы. Поиск занимает только сам
+ * /search и только включённый: иначе старые страницы /search и /search/… открываются как раньше, и
+ * обновление не должно убирать их из поисковиков
+ */
+const isTakenByService = (site: Pick<SeoSite, 'header'>, slug: string) =>
+  slug.split('/', 1)[0] === SEARCH_SLUG
+    ? slug === SEARCH_SLUG && site.header?.search === true
+    : isServicePageSlug(slug)
 
 /**
  * Страница из тех, что перечисляют посетителям: карта сайта и поиск по сайту. Только канонические
  * адреса: страница, чей canonical указывает на другой, — не в списке. Общий запрет «Скрыть сайт от
  * поисковиков» сюда не входит: поиск по сайту работает и на сайте, который ещё готовят
  */
-export const isListedPage = (site: Pick<SeoSite, 'url'>, page: SeoPage) =>
-  isOpenPage(page) && !canonicalElsewhere({ slug: page.slug, seo: page.content.seo }, site.url)
+export const isListedPage = (site: Pick<SeoSite, 'url' | 'header'>, page: SeoPage) =>
+  isOpenPage(site, page) &&
+  !canonicalElsewhere({ slug: page.slug, seo: page.content.seo }, site.url)
 
 /** Описание страницы: своё или сайта по умолчанию */
 export const pageDescription = (site: SeoSite, page: SeoPage) =>
