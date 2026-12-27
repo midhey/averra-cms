@@ -340,8 +340,9 @@ describe('<head> страницы', () => {
     expect(html).toContain('<meta property="og:image:height" content="630">')
     // Заголовок поменяли — адрес другой
     expect(head(s, page('ceny', { title: 'Прайс' }))).not.toContain(version)
-    // Карточки нет у 404, при картинке сайта и без адреса сайта
+    // Карточки нет у 404 и рамок кабинета и поиска, при картинке сайта и без адреса сайта
     expect(needsOgCard(s, page('404', { content: defaultNotFoundContent() }))).toBe(false)
+    expect(needsOgCard(s, page('search', { frame: true }))).toBe(false)
     expect(needsOgCard(site({ ogImage: ogId }), page('ceny'))).toBe(false)
     expect(needsOgCard(site({}, null), page('ceny'))).toBe(false)
   })

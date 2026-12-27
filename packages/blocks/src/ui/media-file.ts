@@ -16,6 +16,12 @@ export const largestVariant = (file: MediaFile, format: ImageFormat) =>
       undefined,
     )
 
+/** Самый узкий вариант не уже width; картинка сама уже — самый широкий из тех, что есть */
+export const variantFor = (file: MediaFile, format: ImageFormat, width: number) =>
+  file.variants
+    .filter((variant) => variant.format === format && variant.width >= width)
+    .sort((a, b) => a.width - b.width)[0] ?? largestVariant(file, format)
+
 /** Набор ширин одного формата для srcset: «адрес 640w, адрес 1280w» */
 export const srcSetOf = (file: MediaFile, format: ImageFormat) =>
   file.variants

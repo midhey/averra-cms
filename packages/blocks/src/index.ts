@@ -33,8 +33,10 @@ export {
   HeaderSlot,
   settlePlace,
 } from './place/CustomPlace'
+export { visibleText } from './search/visible-text'
 export type { BlockComponentProps, BlockData } from './types'
 export { LogoText } from './ui/LogoText'
+export { fallbackFormat, variantFor } from './ui/media-file'
 export { themeBackgroundCss } from './ui/theme-background'
 export { compileWindowCss, WINDOW_CSS_SCOPE, windowCssForPage } from './window/css'
 export { windowsAndBehaviors } from './window/needed'

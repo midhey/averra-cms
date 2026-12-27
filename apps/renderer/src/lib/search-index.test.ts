@@ -1,0 +1,290 @@
+import {
+  defaultTheme,
+  Header,
+  type MediaMap,
+  PageContent,
+  type PageContentInput,
+  RecordFields,
+  readSiteSettings,
+  SEARCH_TEXT_MAX,
+  SearchIndex,
+  type SiteRecord,
+  type SiteRecords,
+} from '@averra/schema'
+import { describe, expect, it } from 'vitest'
+import { searchIndex } from './search-index'
+import { sitePages } from './site-pages'
+
+const PHOTO = '11111111-1111-4111-8111-111111111111'
+const media: MediaMap = {
+  [PHOTO]: {
+    width: 1200,
+    height: 900,
+    variants: (['jpeg', 'webp'] as const).flatMap((format) =>
+      [960, 480].map((width) => ({
+        format,
+        width,
+        height: width * 0.75,
+        url: `/media/${PHOTO}/${width}.${format === 'jpeg' ? 'jpg' : format}`,
+      })),
+    ),
+  },
+}
+
+const text = (id: string, body: string, hidden = false) => ({
+  id,
+  type: 'text',
+  props: { body },
+  ...(hidden && { hidden }),
+})
+const page = (slug: string, title: string, content: unknown) => ({
+  slug,
+  title,
+  content: PageContent.parse(content as PageContentInput),
+  publishedAt: null,
+})
+const record = (type: string, id: string, title: string, values: object = {}): SiteRecord => ({
+  id,
+  type,
+  title,
+  slug: `${type}/${id}`,
+  values: { ...values },
+  publishedAt: null,
+})
+
+const services = {
+  key: 'uslugi',
+  title: 'Услуги',
+  section: { slug: 'uslugi', title: 'Услуги' },
+  fields: RecordFields.parse([
+    { type: 'textarea', name: 'short', label: 'Кратко', inCard: true },
+    { type: 'text', name: 'price', label: 'Цена', inCard: true, highlight: true },
+    { type: 'text', name: 'term', label: 'Срок' },
+    { type: 'text', name: 'margin', label: 'Наценка' },
+    { type: 'image', name: 'photo', label: 'Фото', inCard: true },
+  ]),
+  template: {
+    content: PageContent.parse({
+      blocks: [
+        { id: 'record', type: 'record-hero', props: {} },
+        { id: 'fields', type: 'record-fields', props: { items: [{ field: 'term' }] } },
+      ],
+      seo: { noindex: true },
+    }),
+    publishedAt: null,
+    hiddenBlockIds: [],
+  },
+}
+const works = {
+  ...services,
+  key: 'portfolio',
+  title: 'Портфолио',
+  section: { slug: 'portfolio', title: 'Портфолио' },
+  fields: RecordFields.parse([
+    { type: 'relation', name: 'service', label: 'Услуга', recordType: 'uslugi' },
+  ]),
+  template: {
+    ...services.template,
+    content: PageContent.parse({
+      blocks: [{ id: 'fields', type: 'record-fields', props: { items: [{ field: 'service' }] } }],
+      seo: { noindex: true },
+    }),
+  },
+}
+const records: SiteRecords = {
+  types: [services, works],
+  records: [
+    record('uslugi', 'vannaya', 'Ремонт ванной комнаты', {
+      short: 'Плитка и сантехника за три недели',
+      price: 'от 180 000 ₽',
+      term: 'три недели',
+      margin: 'секрет',
+      photo: { mediaId: PHOTO, alt: 'Ванная' },
+    }),
+    record('portfolio', 'sanuzel', 'Санузел в новостройке', { service: ['vannaya'] }),
+    { ...record('uslugi', 'zamer', 'Замер'), slug: null },
+  ],
+}
+
+type Options = {
+  pages?: ReturnType<typeof page>[]
+  data?: SiteRecords
+  header?: Parameters<typeof Header.parse>[0]
+  settings?: object
+}
+const build = ({ pages = [], data, header = {}, settings = {} }: Options) =>
+  searchIndex({
+    site: {
+      name: 'Студия',
+      url: 'https://remont.example',
+      theme: defaultTheme,
+      settings: readSiteSettings(settings),
+      header: Header.parse({ search: true, ...(header as object) }),
+    },
+    pages: sitePages(pages, data, () => true),
+    media,
+    customBlocks: {},
+    learn: null,
+  })
+
+describe('указатель поиска', () => {
+  it('страница: описание — из SEO или первый абзац, текст — по строкам, скрытых блоков нет', () => {
+    const { entries } = build({
+      pages: [
+        page('o-studii', 'О студии', {
+          blocks: [
+            text('a', '## Кто мы\n\nУ каждой бригады своя работа.\n\n- плитка\n- электрика'),
+            text('b', 'Черновик акции', true),
+          ],
+        }),
+        page('ceny', 'Цены', { blocks: [], seo: { description: 'Прайс на ремонт' } }),
+      ],
+    })
+    expect(entries).toEqual([
+      {
+        title: 'О студии',
+        href: '/o-studii/',
+        place: 'Страница',
+        in: 'pages',
+        summary: 'У каждой бригады своя работа.',
+        lines: ['Кто мы', 'плитка', 'электрика'],
+      },
+      {
+        title: 'Цены',
+        href: '/ceny/',
+        place: 'Страница',
+        in: 'pages',
+        summary: 'Прайс на ремонт',
+        lines: [],
+      },
+    ])
+  })
+
+  it('как в карте сайта: без noindex, 404, окон и чужих canonical; скрытый сайт поиску не мешает', () => {
+    const { entries } = build({
+      settings: { hideFromSearch: true },
+      pages: [
+        page('index', 'Главная', { blocks: [] }),
+        page('404', 'Нет страницы', { blocks: [] }),
+        page('spasibo', 'Спасибо', { blocks: [], seo: { noindex: true } }),
+        page('zayavka', 'Заявка', { blocks: [], window: {} }),
+        page('okno', 'Окно в списке', { blocks: [], window: {}, seo: { noindex: false } }),
+        page('kopiya', 'Копия', { blocks: [], seo: { canonical: '/ceny/' } }),
+        page('search', 'Старая страница поиска', { blocks: [] }),
+      ],
+    })
+    expect(entries.map(({ href }) => href)).toEqual(['/', '/okno/'])
+  })
+
+  it('записи — раньше страниц: карточка, фото, поля строками; без своей страницы — нет', () => {
+    const { entries } = build({
+      data: records,
+      pages: [page('index', 'Главная', { blocks: [] })],
+    })
+    expect(entries.map(({ href }) => href)).toEqual([
+      '/uslugi/vannaya/',
+      '/portfolio/sanuzel/',
+      '/',
+    ])
+    expect(entries[0]).toMatchObject({
+      place: 'Услуги',
+      in: 'uslugi',
+      summary: 'Плитка и сантехника за три недели. От 180 000 ₽.',
+      photo: {
+        url: `/media/${PHOTO}/480.jpg`,
+        webp: `/media/${PHOTO}/480.webp`,
+        width: 480,
+        height: 360,
+      },
+    })
+    // Подпись и значение — одной строкой, а не ещё и порознь из HTML
+    expect(entries[0]?.lines).toEqual(['Срок: три недели.'])
+    expect(entries[1]).toMatchObject({ summary: '', lines: ['Услуга: Ремонт ванной комнаты.'] })
+    expect(entries[1]).not.toHaveProperty('photo')
+  })
+
+  it('типы — в порядке меню сайта, а записи внутри типа — в своём порядке', () => {
+    const data = { ...records, records: records.records.toReversed() }
+    const order = (menu: string[]) =>
+      build({
+        data,
+        pages: menu.map((slug) => page(slug, slug, { blocks: [] })),
+        header: { menu: menu.map((slug) => ({ label: slug, mobileLabel: '', page: slug })) },
+      })
+        .entries.filter((entry) => entry.in !== 'pages')
+        .map((entry) => entry.in)
+    expect(order([])).toEqual(['uslugi', 'portfolio'])
+    expect(order(['portfolio'])).toEqual(['portfolio', 'uslugi'])
+    expect(order(['portfolio', 'uslugi'])).toEqual(['portfolio', 'uslugi'])
+  })
+
+  it('поле, которого на сайте не видно, в указатель не попадает', () => {
+    expect(JSON.stringify(build({ data: records }))).not.toMatch(/секрет|Наценка/)
+  })
+
+  it('список записей со своими страницами в текст раздела не входит, без страниц — входит', () => {
+    const list = page('uslugi', 'Услуги', {
+      blocks: [
+        { id: 'list', type: 'record-list', props: { recordType: 'uslugi' } },
+        text('a', 'Работаем по договору'),
+      ],
+    })
+    const linesOf = (data: SiteRecords) =>
+      build({ data, pages: [list] }).entries.find(({ href }) => href === '/uslugi/')?.lines
+    expect(linesOf(records)).not.toContain('Ремонт ванной комнаты')
+    const without = {
+      types: [{ ...services, template: null }],
+      records: records.records.map((item) => ({ ...item, slug: null })),
+    }
+    expect(linesOf(without)).toContain('Ремонт ванной комнаты')
+  })
+
+  it('разделы — пункты меню на страницы сайта: без внешних, окон и пропавших страниц', () => {
+    const item = (label: string, target: object) => ({ label, mobileLabel: '', ...target })
+    const { sections, homeLabel, siteName } = build({
+      pages: [page('uslugi', 'Услуги', { blocks: [text('ceny', 'Цены')] })],
+      header: {
+        menu: [
+          item('Услуги', { page: 'uslugi' }),
+          item('Цены', { page: 'uslugi', block: 'ceny' }),
+          item('Telegram', { url: 'https://t.me/x' }),
+          item('Заявка', { page: 'uslugi', window: true }),
+          item('Нет', { page: 'net' }),
+        ],
+      },
+      settings: { searchMarkup: { homeLabel: 'Начало' } },
+    })
+    expect(sections).toEqual([
+      { label: 'Услуги', href: '/uslugi/' },
+      { label: 'Цены', href: '/uslugi/#ceny' },
+    ])
+    expect({ homeLabel, siteName }).toEqual({ homeLabel: 'Начало', siteName: 'Студия' })
+  })
+
+  it('тип с ключом pages не смешивается со страницами, результат проходит схему', () => {
+    const type = { ...services, key: 'pages' }
+    const index = build({
+      data: { types: [type], records: [record('pages', 'one', 'Одна')] },
+      pages: [page('index', 'Главная', { blocks: [] })],
+    })
+    expect(index.entries.map((entry) => entry.in)).toEqual(['-pages', 'pages'])
+    expect(SearchIndex.parse(JSON.parse(JSON.stringify(index)))).toEqual(index)
+  })
+
+  it('текст страницы не длиннее предела', () => {
+    const body = Array.from({ length: 500 }, (_, index) => `Строка ${index} про плитку и ремонт`)
+    const { entries } = build({
+      pages: [
+        page('dlinnaya', 'Длинная', {
+          blocks: [
+            text('a', body.join('\n\n')),
+            text('b', body.map((line) => `${line}!`).join('\n\n')),
+          ],
+        }),
+      ],
+    })
+    const size = entries[0]?.lines.join('').length ?? 0
+    expect(size).toBeGreaterThan(SEARCH_TEXT_MAX - 100)
+    expect(size).toBeLessThanOrEqual(SEARCH_TEXT_MAX)
+  })
+})

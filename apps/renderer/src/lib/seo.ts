@@ -44,6 +44,8 @@ export type SeoPage = {
   publishedAt?: string | null
   /** У страницы записи: запись или шаблон, что позже, — lastmod вместо publishedAt */
   modifiedAt?: string | null
+  /** Рамка под содержимое API (кабинет, поиск), а не страница сайта */
+  frame?: boolean
 }
 
 /** Текст и значения атрибутов в HTML */
@@ -70,14 +72,19 @@ export const documentTitle = (site: SeoSite, page: SeoPage) =>
  * показывают на чужих адресах, в поиске ей не место) и не страница со служебным адресом из старой
  * базы (/api/ закрыт в robots.txt, /500/ на сервере не открывается — RESERVED_PAGE_SLUGS)
  */
-export function isIndexable(site: SeoSite, page: SeoPage) {
-  return (
-    !site.settings.hideFromSearch &&
-    !pageNoindex(page.content) &&
-    page.slug !== NOT_FOUND_PAGE_SLUG &&
-    !isServicePageSlug(page.slug)
-  )
-}
+export const isIndexable = (site: SeoSite, page: SeoPage) =>
+  !site.settings.hideFromSearch && isOpenPage(page)
+
+const isOpenPage = (page: SeoPage) =>
+  !pageNoindex(page.content) && page.slug !== NOT_FOUND_PAGE_SLUG && !isServicePageSlug(page.slug)
+
+/**
+ * Страница из тех, что перечисляют посетителям: карта сайта и поиск по сайту. Только канонические
+ * адреса: страница, чей canonical указывает на другой, — не в списке. Общий запрет «Скрыть сайт от
+ * поисковиков» сюда не входит: поиск по сайту работает и на сайте, который ещё готовят
+ */
+export const isListedPage = (site: Pick<SeoSite, 'url'>, page: SeoPage) =>
+  isOpenPage(page) && !canonicalElsewhere({ slug: page.slug, seo: page.content.seo }, site.url)
 
 /** Описание страницы: своё или сайта по умолчанию */
 export const pageDescription = (site: SeoSite, page: SeoPage) =>
@@ -111,13 +118,15 @@ export const ogCardPath = (slug: string) => `/og/${slug}.png`
 
 /**
  * Нужна ли странице карточка из заголовка: своей картинки нет, картинки сайта нет, есть адрес
- * сайта (og:image — только абсолютный адрес), и это не страница 404. Сборка кладёт такие
+ * сайта (og:image — только абсолютный адрес), и это не страница 404 и не рамка кабинета
+ * или поиска. Сборка кладёт такие
  * карточки в /og/, а <head> ссылается на них
  */
 export function needsOgCard(site: SeoSite, page: SeoPage) {
   return (
     site.url !== null &&
     page.slug !== NOT_FOUND_PAGE_SLUG &&
+    !page.frame &&
     !page.content.seo?.image &&
     !site.settings.ogImage
   )
@@ -441,24 +450,20 @@ export function robotsTxt(site: SeoSite) {
  * публикации. Скрытый сайт или сайт без адреса — пустой список (абсолютных адресов без домена нет)
  */
 export function sitemapXml(site: SeoSite, pages: readonly SeoPage[]) {
-  const entries = site.url
-    ? pages
-        // Только канонические адреса: страница, чей canonical указывает на другой, — не в карте
-        .filter(
-          (page) =>
-            isIndexable(site, page) &&
-            !canonicalElsewhere({ slug: page.slug, seo: page.content.seo }, site.url),
-        )
-        .toSorted((a, b) => (a.slug === MAIN_PAGE_SLUG ? -1 : b.slug === MAIN_PAGE_SLUG ? 1 : 0))
-        .map((page) => {
-          const loc = `<loc>${escapeHtml(absolute(site, canonicalPath(page.slug)) ?? '')}</loc>`
-          const changed = page.modifiedAt ?? page.publishedAt
-          const lastmod = changed
-            ? `<lastmod>${new Date(changed).toISOString().slice(0, 10)}</lastmod>`
-            : ''
-          return `  <url>${loc}${lastmod}</url>`
-        })
-    : []
+  const entries =
+    site.url && !site.settings.hideFromSearch
+      ? pages
+          .filter((page) => isListedPage(site, page))
+          .toSorted((a, b) => (a.slug === MAIN_PAGE_SLUG ? -1 : b.slug === MAIN_PAGE_SLUG ? 1 : 0))
+          .map((page) => {
+            const loc = `<loc>${escapeHtml(absolute(site, canonicalPath(page.slug)) ?? '')}</loc>`
+            const changed = page.modifiedAt ?? page.publishedAt
+            const lastmod = changed
+              ? `<lastmod>${new Date(changed).toISOString().slice(0, 10)}</lastmod>`
+              : ''
+            return `  <url>${loc}${lastmod}</url>`
+          })
+      : []
   return [
     '<?xml version="1.0" encoding="UTF-8"?>',
     '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">',
