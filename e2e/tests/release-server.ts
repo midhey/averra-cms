@@ -86,7 +86,8 @@ export async function serveRelease(root: string) {
       // Caddy срезает перевод строки в конце файла — здесь так же
       const csp = existsSync(cspFile) ? (await readFile(cspFile, 'utf8')).trim() : ''
       res.writeHead(status, {
-        'content-type': types[extname(file ?? '.html')] ?? 'application/octet-stream',
+        // Без файла отдаётся 404.html: extname('.html') пуст, и браузер скачал бы страницу
+        'content-type': types[extname(file ?? '404.html')] ?? 'application/octet-stream',
         ...(csp && { 'content-security-policy': csp }),
       })
       res.end(body)
