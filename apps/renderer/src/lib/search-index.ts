@@ -13,7 +13,6 @@ import {
   recordFieldViews,
   resolveSiteLink,
   SEARCH_PAGES_KEY,
-  SEARCH_SLUG,
   SEARCH_TEXT_MAX,
   type SearchEntry,
   type SearchIndex,
@@ -42,10 +41,8 @@ type SearchIndexInput = {
 export function searchIndex(input: SearchIndexInput): SearchIndex {
   const { site, pages } = input
   const shown = shownFields(pages)
-  const listed = pages.allPages.filter(
-    // Обычную страницу /search из старой базы закрывает страница поиска
-    (page) => page.slug !== SEARCH_SLUG && isListedPage(site, page),
-  )
+  // Обычной страницы /search здесь нет: её адрес служебный (RESERVED_PAGE_SLUGS)
+  const listed = pages.allPages.filter((page) => isListedPage(site, page))
   return {
     siteName: site.name,
     homeLabel: site.settings.searchMarkup.homeLabel.trim() || breadcrumbHomeLabel,

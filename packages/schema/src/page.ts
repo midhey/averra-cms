@@ -2,6 +2,7 @@ import { z } from 'zod'
 import { hero } from './blocks'
 import { PageBlock } from './custom-blocks'
 import { MediaId } from './media'
+import { SEARCH_SLUG } from './search'
 import { HTTPS_URL, isInternalPath } from './url'
 
 /** Сколько блоков может быть на странице: редактор пишет «3 из 50» и не даёт добавить больше */
@@ -188,10 +189,11 @@ export const NOT_FOUND_PAGE_SLUG = '404'
  * robots.txt, и страница там попала бы в карту сайта вопреки ему. 500 Astro собирает в 500.html,
  * а не в 500/index.html: на сервере по /500/ такой страницы нет. Уже созданные страницы с этими
  * адресами (ExistingPageSlug их пускает) не индексируются — см. isServicePageSlug.
- * account — личный кабинет: его отдаёт API, страница сайта по этому адресу не открылась бы
+ * account — личный кабинет, search — поиск по сайту: их отдаёт API, страница сайта по такому адресу
+ * не открылась бы
  */
 export const ACCOUNT_SLUG = 'account'
-export const RESERVED_PAGE_SLUGS = ['api', '500', ACCOUNT_SLUG] as const
+export const RESERVED_PAGE_SLUGS = ['api', '500', ACCOUNT_SLUG, SEARCH_SLUG] as const
 
 /**
  * Скрыта ли страница от поисковиков своим флажком: noindex у страницы или страница-окно без явного
