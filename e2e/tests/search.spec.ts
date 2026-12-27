@@ -187,6 +187,9 @@ test('лупа во всех раскладках шапки: от телефо�
     const link = row.getByRole('link', { name: button.mobileLabel })
     await expectOneRow(page, { кнопка: link, меню: row.locator('summary') }, where)
     expect((await link.boundingBox())?.height, `кнопка в одну строку: ${where}`).toBeLessThan(50)
+    const menuBox = await row.locator('summary').boundingBox()
+    const right = width - (menuBox?.x ?? 0) - (menuBox?.width ?? 0)
+    expect(right, `поле справа от «Меню»: ${where}`).toBeGreaterThanOrEqual(15.5)
     await shot(row, testInfo.outputPath(`${where}.png`))
   }
 

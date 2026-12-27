@@ -421,14 +421,9 @@
   }
 }
 
-/* С лупой и кнопкой в строке всё вместе не помещается и шире телефона: с длинным названием до 48rem
-   кнопка сжималась бы в столбик по букве. Номер в этом виде и так лежит кнопкой в раскрытом меню,
-   «Меню» — значком, а место уступает название */
-@media (max-width: 47.99rem) {
-  .header[data-search][data-mobile-button="row"] .phone {
-    display: none;
-  }
-
+/* С лупой кнопка в строке не сжимается: с широким системным шрифтом (DejaVu Sans в Linux) короткая
+   подпись рвалась бы по буквам и на планшете. Место уступает название, длинная подпись переносится */
+@media (max-width: 63.99rem) {
   .header[data-search][data-mobile-button="row"] .actions {
     flex: none;
   }
@@ -436,6 +431,15 @@
   .header[data-search][data-mobile-button="row"] .button {
     flex: none;
     max-width: 12rem;
+  }
+}
+
+/* С лупой и кнопкой в строке всё вместе не помещается и шире телефона: с длинным названием до 48rem
+   кнопка сжималась бы в столбик по букве. Номер в этом виде и так лежит кнопкой в раскрытом меню,
+   «Меню» — значком, а место уступает название */
+@media (max-width: 47.99rem) {
+  .header[data-search][data-mobile-button="row"] .phone {
+    display: none;
   }
 
   .header[data-search][data-mobile-button="row"] .summaryText {
