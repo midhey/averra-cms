@@ -476,6 +476,7 @@ export * from './record-blocks'
 export * from './record-presets'
 export * from './record-view'
 export * from './records'
+export * from './search'
 export * from './search-markup'
 export {
   canonicalElsewhere,

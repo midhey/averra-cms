@@ -1,7 +1,8 @@
 import { randomBytes } from 'node:crypto'
-import { mkdir, readFile, readlink, rename, symlink, unlink } from 'node:fs/promises'
+import { mkdir, readFile, readlink, realpath, rename, symlink, unlink } from 'node:fs/promises'
 import { basename, join } from 'node:path'
-import { SITE_CSP_FILE } from '@averra/schema'
+import { SEARCH_FRAME_PATH, SEARCH_INDEX_FILE, SITE_CSP_FILE } from '@averra/schema'
+import type { SearchSource } from '../modules/search/routes'
 import type { ReleaseNotFoundPage } from '../modules/site/routes'
 
 /**
@@ -50,19 +51,45 @@ export async function linkInstallationSite(publishDir: string, siteId: string) {
   return true
 }
 
-/** Файл текущей версии сайта установки, или undefined, если его нет */
-async function currentFile(publishDir: string, file: string) {
+/** Результат чтения, или undefined, если файла или папки нет */
+async function existing(read: Promise<string>) {
   try {
-    return await readFile(join(publishDir, INSTALLATION_LINK, 'current', file), 'utf8')
+    return await read
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') return undefined
     throw error
   }
 }
 
+const currentDir = (publishDir: string) => join(publishDir, INSTALLATION_LINK, 'current')
+const textFile = (dir: string, file: string) => existing(readFile(join(dir, file), 'utf8'))
+
+/** Файл текущей версии сайта установки, или undefined, если его нет */
+const currentFile = (publishDir: string, file: string) => textFile(currentDir(publishDir), file)
+
 /** Рамка личного кабинета текущей версии сайта (_averra/account). Кабинета в сборке нет — undefined */
 export const installationAccountFrame = (publishDir: string) => () =>
   currentFile(publishDir, '_averra/account/index.html')
+
+/**
+ * Файлы поиска текущей версии сайта. Все — из одной папки релиза, а не через ссылку current: её
+ * могут подменить между чтениями, и рамка оказалась бы от новой версии, а указатель — от прежней
+ */
+export const installationSearch =
+  (publishDir: string): SearchSource =>
+  async () => {
+    const release = await existing(realpath(currentDir(publishDir)))
+    if (release === undefined) return undefined
+    return {
+      version: release,
+      read: async () => {
+        const frame = await textFile(release, join(SEARCH_FRAME_PATH, 'index.html'))
+        if (frame === undefined) return undefined
+        const csp = (await textFile(release, SITE_CSP_FILE))?.trim()
+        return { frame, csp: csp || undefined, index: await textFile(release, SEARCH_INDEX_FILE) }
+      },
+    }
+  }
 
 /**
  * Страница 404 текущей версии сайта установки: PUBLISH_DIR/main/current/404.html (Astro пишет её

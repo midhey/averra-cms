@@ -1,4 +1,4 @@
-import { canonicalPath, findRedirect, redirectLocation, siteCsp } from '@averra/schema'
+import { canonicalPath, findRedirect, redirectLocation } from '@averra/schema'
 import { Hono } from 'hono'
 import { siteRoleOf } from '../../auth/access'
 import { type AuthEnv, notFound } from '../../auth/middleware'
@@ -7,6 +7,7 @@ import { noSiteAccess } from '../../errors'
 import { messagePage, PAGE_HEADERS } from '../leads/pages'
 import type { LearnForSite } from '../shared/learn-for-site'
 import { movedByPath } from '../shared/page-moves'
+import { siteHtmlHeaders } from '../shared/site-frame'
 import { readStoredSettings } from '../shared/stored-settings'
 import { sitesRepo } from '../sites/repo'
 import { siteSnapshot } from '../sites/snapshot'
@@ -23,12 +24,6 @@ export type ReleaseNotFoundPage = {
   /** Нет файла (сайт собран до появления CSP) — undefined */
   csp: string | undefined
 }
-
-/**
- * CSP на случай, когда у релиза нет своей строки: та же политика сайта без интеграций. Скрипты —
- * только файлами со своего источника, без inline
- */
-const DEFAULT_SITE_CSP = siteCsp({ metrika: '', ga4: '', origins: [] })
 
 type SiteRoutesDeps = {
   db: Db
@@ -99,14 +94,9 @@ export function siteRoutes({ db, siteUrl, learn, notFoundPage }: SiteRoutesDeps)
         }
         const page = await notFoundPage?.()
         if (page !== undefined) {
-          // HTML сайта не должен рисоваться без CSP ни на каком домене: на домене админки (если
-          // запрос туда всё же дошёл) он оказался бы рядом с cookie сессии. Строка — та же, что
-          // Caddy домена сайта ставит из csp.txt, поэтому там два одинаковых заголовка ничего не
-          // меняют. X-Frame-Options при frame-ancestors браузеры игнорируют, он — для старых
           return c.html(page.html, 404, {
             'cache-control': 'no-cache',
-            'content-security-policy': page.csp ?? DEFAULT_SITE_CSP,
-            'x-frame-options': 'SAMEORIGIN',
+            ...siteHtmlHeaders(page.csp),
           })
         }
         return c.html(

@@ -1,7 +1,12 @@
 import { mkdirSync, readFileSync } from 'node:fs'
 import type { Server } from 'node:http'
 import { join } from 'node:path'
-import { setupZodMessages } from '@averra/schema'
+import {
+  SEARCH_FRAME_PATH,
+  SEARCH_INDEX_FILE,
+  SITE_CSP_FILE,
+  setupZodMessages,
+} from '@averra/schema'
 import { serve } from '@hono/node-server'
 import { createApp } from './app'
 import { createAuth } from './auth/auth'
@@ -34,6 +39,7 @@ import { learnProgressRepo } from './modules/learn/progress-repo'
 import { startRefundWatch } from './modules/learn/refund-watch'
 import { createLearnAuth, learnAccountAddon } from './modules/learn/student-auth'
 import { restoreRecordTemplates } from './modules/records/types-repo'
+import type { SearchSource } from './modules/search/routes'
 import { sitesRepo } from './modules/sites/repo'
 import { collectStatus } from './modules/status/service'
 import { cleanupSessions } from './modules/users/repo'
@@ -55,7 +61,11 @@ import { startNotificationWorker } from './notifications/worker'
 import { sharpOgCards } from './og/sharp-og'
 import type { PaymentProvider } from './payments/provider'
 import { yookassaProvider } from './payments/yookassa'
-import { installationAccountFrame, installationNotFoundPage } from './publish/installation-link'
+import {
+  installationAccountFrame,
+  installationNotFoundPage,
+  installationSearch,
+} from './publish/installation-link'
 import { publishedSite } from './publish/published-site'
 import { createPublishQueue } from './publish/queue'
 import { defaultRendererDir, rendererProcess } from './publish/renderer'
@@ -127,16 +137,33 @@ const mailSettings = {
   retentionDays: config.mail.retentionDays,
 }
 const accountSecret = await deriveAccountSecret(config.AUTH_SECRET)
-// Рамку кабинета собирает рендерер вместе с сайтом. В разработке сборки нет — берём её у
-// dev-сервера сайта; он не запущен — кабинет откроется в простой рамке
+// Рамки кабинета и поиска собирает рендерер вместе с сайтом. В разработке сборки нет — берём их у
+// dev-сервера сайта; он не запущен — кабинет откроется в простой рамке, а поиска не будет
 const { PUBLISH_DIR, SITE_URL } = config
+const devSiteFile = async (path: string) => {
+  const response = await fetch(new URL(path, SITE_URL)).catch(() => undefined)
+  return response?.ok ? response.text() : undefined
+}
 const accountFrame = PUBLISH_DIR
   ? installationAccountFrame(PUBLISH_DIR)
   : config.loopbackOnly && SITE_URL
-    ? async () => {
-        const response = await fetch(new URL('/_averra/account/', SITE_URL)).catch(() => undefined)
-        return response?.ok ? response.text() : undefined
-      }
+    ? () => devSiteFile('/_averra/account/')
+    : undefined
+const searchSource: SearchSource | undefined = PUBLISH_DIR
+  ? installationSearch(PUBLISH_DIR)
+  : config.loopbackOnly && SITE_URL
+    ? async () => ({
+        version: undefined,
+        read: async () => {
+          const frame = await devSiteFile(`/${SEARCH_FRAME_PATH}/`)
+          if (frame === undefined) return undefined
+          const [csp, index] = await Promise.all([
+            devSiteFile(`/${SITE_CSP_FILE}`),
+            devSiteFile(`/${SEARCH_INDEX_FILE}`),
+          ])
+          return { frame, csp, index }
+        },
+      })
     : undefined
 const cabinet = config.SITE_URL
   ? createCabinet(db, {
@@ -398,6 +425,7 @@ export function serveApi(
     learnAuth,
     cabinet,
     accountFrame,
+    searchSource,
     paymentProvider,
     learnAttemptRetentionDays: config.LEARN_ATTEMPT_RETENTION_DAYS,
     publisher: publishQueue,

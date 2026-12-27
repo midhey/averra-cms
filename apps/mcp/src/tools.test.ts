@@ -706,6 +706,19 @@ describe('шапка сайта', () => {
     expect(res.status).toBe(403)
   })
 
+  it('поиск по сайту виден в get_header и правится черновиком', async () => {
+    const { token } = await api.createToken(api.demoSiteId, 'поиск', { designDraft: true })
+    const own = cmsTools(clientWith(token))
+    const { draft, version } = await own.getHeader({})
+    expect(draft.search).toBe(false)
+    await own.saveHeaderDraft(
+      SaveHeaderDraftInput.parse({ header: { ...draft, search: true }, version }),
+    )
+    const next = await own.getHeader({})
+    expect(next.draft.search).toBe(true)
+    await own.saveHeaderDraft(SaveHeaderDraftInput.parse({ header: draft, version: next.version }))
+  })
+
   it('get_header: пункты меню — с адресами на сайте', async () => {
     const owner = await api.loginAs('owner')
     const menu = [{ label: 'Связаться', page: 'index', block: 'contact' }]

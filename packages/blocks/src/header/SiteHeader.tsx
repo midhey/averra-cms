@@ -10,6 +10,7 @@ import {
   headerMenuRow,
   headerRowButton,
   headerWatchesScroll,
+  SEARCH_LINK_LABEL,
   type SiteHeaderLink,
   type SiteHeaderView,
 } from './view'
@@ -62,6 +63,7 @@ export function SiteHeader({ view, media, preview }: SiteHeaderProps) {
         data-button-shape={headerButtonShape(view)}
         data-button-hover={look.buttonHover === 'shade' ? undefined : look.buttonHover}
         data-link-hover={look.linkHover === 'underline' ? undefined : look.linkHover}
+        data-search={view.search ? '' : undefined}
         data-mobile-button={
           hasPanel && button !== null && look.mobileButton === 'row' ? 'row' : undefined
         }
@@ -123,6 +125,16 @@ export function SiteHeader({ view, media, preview }: SiteHeaderProps) {
                 >
                   <AccountIcon />
                   <span className={styles.phoneText}>{ACCOUNT_LABEL}</span>
+                </a>
+              )}
+              {view.search && (
+                <a
+                  className={styles.search}
+                  href={view.search.href}
+                  aria-label={SEARCH_LINK_LABEL}
+                  aria-current={view.search.current ? 'page' : undefined}
+                >
+                  <SearchIcon />
                 </a>
               )}
               {button && (
@@ -264,6 +276,25 @@ function AccountIcon() {
     >
       <circle cx="12" cy="8" r="4" />
       <path d="M4 21c1.5-4.5 4.5-6 8-6s6.5 1.5 8 6" />
+    </svg>
+  )
+}
+
+function SearchIcon() {
+  return (
+    <svg
+      className={styles.icon}
+      width="20"
+      height="20"
+      viewBox="0 0 18 18"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.6"
+      strokeLinecap="round"
+      aria-hidden="true"
+    >
+      <circle cx="8" cy="8" r="4.75" />
+      <path d="M11.6 11.6 15 15" />
     </svg>
   )
 }

@@ -53,12 +53,14 @@ const media: MediaMap = {
 function site(
   settings: Record<string, unknown> = {},
   url: string | null = 'https://remont.example',
+  search = false,
 ) {
   return {
     name: 'Ремонт & Ко',
     url,
     theme: defaultTheme,
     settings: readSiteSettings(settings),
+    header: { search },
   } satisfies SeoSite
 }
 
@@ -340,8 +342,9 @@ describe('<head> страницы', () => {
     expect(html).toContain('<meta property="og:image:height" content="630">')
     // Заголовок поменяли — адрес другой
     expect(head(s, page('ceny', { title: 'Прайс' }))).not.toContain(version)
-    // Карточки нет у 404, при картинке сайта и без адреса сайта
+    // Карточки нет у 404 и рамок кабинета и поиска, при картинке сайта и без адреса сайта
     expect(needsOgCard(s, page('404', { content: defaultNotFoundContent() }))).toBe(false)
+    expect(needsOgCard(s, page('search', { frame: true }))).toBe(false)
     expect(needsOgCard(site({ ogImage: ogId }), page('ceny'))).toBe(false)
     expect(needsOgCard(site({}, null), page('ceny'))).toBe(false)
   })
@@ -633,6 +636,21 @@ describe('robots.txt и sitemap.xml', () => {
         '',
       ].join('\n'),
     )
+  })
+
+  it('старая страница /search в индексе, пока поиск выключен, а страницы внутри неё — всегда', () => {
+    const indexed = (search: boolean) => {
+      const s = site({}, undefined, search)
+      const xml = sitemapXml(s, [page('search'), page('search/arhiv')])
+      return ['search', 'search/arhiv'].filter((slug) => {
+        const tags = head(s, page(slug))
+        const open = tags.includes('rel="canonical"') && !tags.includes('noindex')
+        expect(xml.includes(`/${slug}/</loc>`), slug).toBe(open)
+        return open
+      })
+    }
+    expect(indexed(false)).toEqual(['search', 'search/arhiv'])
+    expect(indexed(true)).toEqual(['search/arhiv'])
   })
 
   it('без адреса сайта sitemap пустой: относительных адресов в нём не бывает', () => {

@@ -33,6 +33,8 @@ import {
   pageCrumbs,
   redirectLocation,
   renderWarning,
+  SEARCH_FRAME_PATH,
+  SEARCH_SLOT,
 } from '@averra/schema'
 import { themeToCss } from '@averra/tokens'
 import CookieConsent from '../components/CookieConsent.astro'
@@ -58,6 +60,7 @@ import {
   formActionFor,
   loadSnapshot,
   notFoundPage,
+  searchPage,
 } from '../lib/snapshot'
 
 // Маршрут подключается в astro.config.mjs: при сборке он статический, в dev — по запросу.
@@ -69,6 +72,7 @@ export async function getStaticPaths() {
   const { site, bySlug } = await loadSnapshot()
   const slugs = new Set([...bySlug.keys(), NOT_FOUND_PAGE_SLUG])
   if (site.settings.cabinet.enabled) slugs.add(ACCOUNT_FRAME_PATH)
+  if (site.header?.search) slugs.add(SEARCH_FRAME_PATH)
   return [...slugs].map((slug) => ({
     params: { slug: slug === MAIN_PAGE_SLUG ? undefined : slug },
   }))
@@ -88,14 +92,19 @@ const slug = devNotFound ? NOT_FOUND_PAGE_SLUG : (Astro.params.slug ?? MAIN_PAGE
 // Рамка личного кабинета: шапка, подвал и тема без содержимого. Его подставляет API на /account
 // (modules/cabinet). Скриптов и счётчиков в ней нет: на странице будут персональные данные
 const accountFrame = slug === ACCOUNT_FRAME_PATH && site.settings.cabinet.enabled
+// Рамка поиска — такая же, но это обычная страница: со скриптами, cookie-уведомлением и счётчиками
+const searchFrame = slug === SEARCH_FRAME_PATH && site.header?.search === true
+const frameSlot = accountFrame ? ACCOUNT_SLOT : searchFrame ? SEARCH_SLOT : undefined
 const found =
   Astro.params.slug === MAIN_PAGE_SLUG
     ? undefined
     : accountFrame
       ? accountPage()
-      : slug === NOT_FOUND_PAGE_SLUG
-        ? notFoundPage(pages)
-        : bySlug.get(slug)
+      : searchFrame
+        ? searchPage()
+        : slug === NOT_FOUND_PAGE_SLUG
+          ? notFoundPage(pages)
+          : bySlug.get(slug)
 let page = found
 if (!page) {
   // При сборке сюда не попасть: собираются только опубликованные страницы и 404. В dev адрес
@@ -108,7 +117,13 @@ if (!page) {
   Astro.response.status = 404
   page = notFoundPage(pages)
 }
-const seoSite = { name: site.name, url: site.url, theme: site.theme, settings: site.settings }
+const seoSite = {
+  name: site.name,
+  url: site.url,
+  theme: site.theme,
+  settings: site.settings,
+  header: site.header,
+}
 const head = headTags({ site: seoSite, page, media })
 // Разметка для поисковиков — данные (application/ld+json), а не скрипт: CSP её не касается.
 // Счётчики аналитики вставляет модуль cookie-уведомления, inline-скриптов на сайте нет
@@ -274,9 +289,9 @@ if (import.meta.env.DEV) {
       )
     }
     {
-      accountFrame ? (
+      frameSlot ? (
         <main id={CONTENT_ID}>
-          <Fragment set:html={ACCOUNT_SLOT} />
+          <Fragment set:html={frameSlot} />
         </main>
       ) : (
         <Page

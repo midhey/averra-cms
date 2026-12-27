@@ -86,6 +86,7 @@ export function headerRoutes({ db, learn, publisher, log }: HeaderDeps) {
     // Свой вид: определение шапки есть (опубликованное или черновик) и поля ему подходят
     const check = async () => [
       ...(await repo.logoIssues(siteId, header)),
+      ...(await repo.searchIssues(siteId, header)),
       ...headerLinkIssues(header, await repo.targets(siteId), 'draft'),
       ...customPlaceIssues(header.custom, 'header', await placeDefinitions(db, siteId, 'any')),
       ...(await placeMediaIssues(db, siteId, header.custom)),

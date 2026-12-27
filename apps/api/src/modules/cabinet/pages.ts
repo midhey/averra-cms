@@ -10,6 +10,7 @@ import { html, raw } from 'hono/html'
 import type { HtmlEscapedString } from 'hono/utils/html'
 import type { StoredLeadField } from '../../db/schema'
 import { displayValue } from '../leads/service'
+import { fillFrame } from '../shared/site-frame'
 import { cabinetPageCss } from './page-css'
 import { PASSKEY_REQUESTS_PATH, PASSKEY_SCRIPT_PATH } from './passkey-script'
 import { cabinetConsent } from './service'
@@ -23,7 +24,6 @@ type Html = HtmlEscapedString | Promise<HtmlEscapedString>
 
 /** Место содержимого в рамке. Тот же текст пишет рендерер (routes/page.astro) */
 export const ACCOUNT_SLOT = '<div data-averra-account=""></div>'
-const TITLE = /<title>[^<]*<\/title>/
 
 /**
  * Счётчиков и скриптов сайта на страницах кабинета нет: сюда попадают персональные данные. Разрешён
@@ -56,8 +56,7 @@ export async function cabinetPage({
   )
   const heading = String(await html`<title>${title} — ${siteName}</title>`)
   if (frame?.includes(ACCOUNT_SLOT)) {
-    // Функцией: в строке замены «$&» из имени или заявки что-нибудь подставил бы сам JavaScript
-    return frame.replace(ACCOUNT_SLOT, () => content).replace(TITLE, () => heading)
+    return fillFrame(frame, { slot: ACCOUNT_SLOT, content, title: heading })
   }
   return String(
     await html`<!doctype html>

@@ -20,6 +20,8 @@ export type SitePage = {
   /** Когда менялась страница записи: запись или её шаблон, что позже — для sitemap.xml */
   modifiedAt?: string | null
   record?: SiteRecord
+  /** Рамка под содержимое API (кабинет, поиск): в списках страниц её нет */
+  frame?: boolean
 }
 
 type StoredPage = Omit<SitePage, 'content' | 'hiddenBlockIds'> & {

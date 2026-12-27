@@ -138,6 +138,38 @@ it('«Сохранить» шапки и «Сохранить подвал» в�
   ).toBe('true')
 })
 
+it('«Поиск по сайту» сохраняется черновиком, занятый адрес — ошибкой у переключателя', {
+  timeout: cabinetTestTimeout,
+}, async () => {
+  const user = userEvent.setup()
+  const message = 'Адрес /search занят страницей «Поиск»: удалите её или смените ей адрес'
+  const saved: unknown[] = []
+  let body: unknown
+  await renderHeader('owner', { draft: defaultHeader, published: null }, (method) => {
+    if (method !== 'PUT') return undefined
+    saved.push(body)
+    return Response.json(
+      { error: { code: 'conflict', message, issues: [{ path: 'search', message }] } },
+      { status: 409 },
+    )
+  })
+  const send = globalThis.fetch
+  vi.stubGlobal('fetch', (input: string | URL, init?: RequestInit) => {
+    if (init?.method === 'PUT') body = JSON.parse(String(init.body))
+    return send(input, init)
+  })
+
+  const search = screen.getByRole('switch', { name: 'Поиск по сайту' })
+  expect(descriptionOf(search)).toBe(
+    'Лупа в шапке и страница /search. Ищет по страницам и записям, кроме закрытых от поисковиков',
+  )
+  await user.click(search)
+  await user.click(screen.getByRole('button', { name: 'Сохранить' }))
+
+  await waitFor(() => expect(descriptionOf(search)).toContain(message))
+  expect(saved).toEqual([expect.objectContaining({ search: true })])
+})
+
 describe('подсказка у «Разделов» — о меню шапки на сайте, а не о черновике', () => {
   const menu: Header['menu'] = [
     { label: 'Почему мы', mobileLabel: '', page: 'index', block: 'benefits' },

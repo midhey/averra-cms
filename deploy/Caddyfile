@@ -52,6 +52,11 @@
 	handle @cabinet {
 		respond 404
 	}
+	# Поиск — тоже страница сайта
+	@search path /api/search /api/search/*
+	handle @search {
+		respond 404
+	}
 
 	handle /api/* {
 		# Caddy передаёт API настоящий Host и ставит X-Forwarded-For адресом клиента: присланный
@@ -142,7 +147,7 @@
 
 	# Формы сайта шлют заявки на свой же домен (/api/forms/… от корня сайта): тот же источник,
 	# никакого CORS, а API видит Origin и Referer сайта и возвращает посетителя на его страницу.
-	# Кроме форм и личного кабинета (ниже) из API на домене сайта ничего не открыто
+	# Кроме форм, личного кабинета и поиска (ниже) из API на домене сайта ничего не открыто
 	handle /api/forms/* {
 		reverse_proxy api:4000
 	}
@@ -161,6 +166,25 @@
 		rewrite * /api{uri}
 		reverse_proxy api:4000 {
 			header_up -Authorization
+		}
+	}
+
+	# Поиск по сайту: так же, рамка — _averra/search. Нет её в текущей версии — поиск выключен. Кто
+	# ищет, API знать незачем: cookie посетителя до него не доходят
+	@search {
+		method GET HEAD
+		path /search /search/
+		file {
+			root /srv/sites/main/current
+			try_files /_averra/search/index.html
+		}
+	}
+	handle @search {
+		uri strip_suffix /
+		rewrite * /api{uri}
+		reverse_proxy api:4000 {
+			header_up -Authorization
+			header_up -Cookie
 		}
 	}
 

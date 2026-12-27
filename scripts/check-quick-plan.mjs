@@ -11,17 +11,18 @@ const LINT_CONFIG = /^(biome\.jsonc?|\.stylelintrc[^/]*|stylelint\.config\.[cm]?
 const STYLE = /\.s?css$/
 // Исходники CSS серверных страниц (packages/ui/tools/learn-css.ts собирает их в модули API):
 // справочник — learn-server.scss, раскладка _learn-reference.scss, learn.scss и всё, что они
-// подключают; страницы ответа на форму и оплаты — leads/page.scss, learn/payment-page.scss и их
-// общая оболочка shared/_message-page.scss.
+// подключают; страницы ответа на форму, кабинета и оплаты — leads/page.scss, cabinet/page.scss,
+// learn/payment-page.scss и их общая оболочка shared/_message-page.scss; страница поиска —
+// search/page.scss и CSS мастеров блоков, которые она берёт как есть.
 // components/_index.scss пробрасывает все компоненты: компиляция читает каждый файл папки
 const LEARN_CSS = [
   /^packages\/ui\/src\/(learn(-server)?|_learn-reference)\.scss$/,
-  /^apps\/api\/src\/modules\/(leads\/page|learn\/payment-page|shared\/_message-page)\.scss$/,
+  /^apps\/api\/src\/modules\/((cabinet|leads|search)\/page|learn\/payment-page|shared\/_message-page)\.scss$/,
   /^packages\/ui\/src\/components\//,
   /^packages\/ui\/src\/themes\/_learn\.scss$/,
   /^packages\/ui\/src\/foundation\/(_index\.scss|config\/|tokens\/|tools\/)/,
   /^packages\/ui\/src\/foundation\/(base\/_global|utilities\/_accessibility)\.scss$/,
-  /^packages\/blocks\/src\/ui\/LogoText\.module\.css$/,
+  /^packages\/blocks\/src\/(ui\/(Button|LogoText|TextLink)|breadcrumbs\/Breadcrumbs)\.module\.css$/,
 ]
 const UNIT_TEST = /\.test\.tsx?$/
 // Текст рядом с кодом пакета ни типы, ни тесты не меняет

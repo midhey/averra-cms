@@ -41,18 +41,21 @@ const sitePages = {
       })
       // CSP сайта файлом релиза: её ставит заголовком Caddy домена сайта (deploy/Caddyfile)
       injectRoute({ pattern: '/_averra/csp.txt', entrypoint: './src/routes/csp.ts', prerender })
+      const searchIndex = './src/routes/search-index.ts'
       const manifest = './src/routes/manifest.ts'
       const favicon = './src/routes/favicon.ts'
       const icons = './src/routes/icons.ts'
       if (prerender) {
         // Сборке нужен параметр: getStaticPaths без иконки не отдаёт ни одного адреса, и файлов
-        // иконок в релизе нет вовсе
+        // иконок в релизе нет вовсе. Так же и указатель поиска, когда поиск выключен
+        injectRoute({ pattern: '/_averra/[name].json', entrypoint: searchIndex, prerender })
         injectRoute({ pattern: '/[name].webmanifest', entrypoint: manifest, prerender })
         injectRoute({ pattern: '/[name].ico', entrypoint: favicon, prerender })
         injectRoute({ pattern: '/[icon].png', entrypoint: icons, prerender })
       } else {
         // В dev — только точные адреса: маршрут /[icon].png забрал бы любой /x.png, и такой адрес
         // не дошёл бы до редиректов и страницы 404 сайта, как доходит на сервере
+        injectRoute({ pattern: '/_averra/search.json', entrypoint: searchIndex })
         injectRoute({ pattern: '/manifest.webmanifest', entrypoint: manifest })
         injectRoute({ pattern: '/favicon.ico', entrypoint: favicon })
         for (const icon of ICON_FILES) injectRoute({ pattern: `/${icon}.png`, entrypoint: icons })
@@ -61,19 +64,24 @@ const sitePages = {
   },
 }
 
+/** Страница, которую на адресе сайта отдаёт API */
+const toApi = {
+  target: process.env.CMS_API_URL ?? 'http://localhost:4000',
+  rewrite: (path) => `/api${path.replace(/\/(?=\?|$)/, '')}`,
+}
+
 export default defineConfig({
   // React нужен только на этапе сборки: блоки превращаются в HTML, JS в браузер не уходит
   integrations: [react(), sitePages],
   // Пути к файлам шрифтов из пакетов @fontsource (virtual:averra/font-files): маршрут /_fonts/
   // читает с диска только файлы темы сайта, остальные в сборку не попадают
   vite: {
-    // В dev личный кабинет — на адресе сайта, как на сервере (Caddy): /account → API
+    // В dev личный кабинет и поиск — на адресе сайта, как на сервере (Caddy): /account и /search → API
     server: {
       proxy: {
-        '^/account(?:/|$)': {
-          target: process.env.CMS_API_URL ?? 'http://localhost:4000',
-          rewrite: (path) => `/api${path.replace(/\/(?=\?|$)/, '')}`,
-        },
+        '^/account(?:/|$)': toApi,
+        // Vite сверяет адрес вместе с запросом: /search?q=…
+        '^/search/?(?:\\?|$)': toApi,
       },
     },
     plugins: [fontFilesPlugin({ as: 'path' })],

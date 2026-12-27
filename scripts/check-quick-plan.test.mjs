@@ -92,6 +92,8 @@ describe('planFor', () => {
       'packages/ui/src/learn-server.scss',
       'packages/ui/src/_learn-reference.scss',
       'apps/api/src/modules/leads/page.scss',
+      'apps/api/src/modules/cabinet/page.scss',
+      'apps/api/src/modules/search/page.scss',
       'apps/api/src/modules/learn/payment-page.scss',
       'apps/api/src/modules/shared/_message-page.scss',
       'packages/ui/src/foundation/_index.scss',
@@ -104,6 +106,9 @@ describe('planFor', () => {
       'packages/ui/src/components/_index.scss',
       'packages/ui/src/components/_paper.scss',
       'packages/blocks/src/ui/LogoText.module.css',
+      'packages/blocks/src/ui/Button.module.css',
+      'packages/blocks/src/ui/TextLink.module.css',
+      'packages/blocks/src/breadcrumbs/Breadcrumbs.module.css',
     ]) {
       const result = plan([file])
       assert.equal(result.learnCss, true, file)

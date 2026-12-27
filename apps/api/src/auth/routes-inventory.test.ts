@@ -72,6 +72,7 @@ const openByDesign = [
   /^GET \/api\/password-reset$/,
   /^POST \/api\/invitations\/(lookup|register)$/,
   /^POST \/api\/forms\//,
+  /^GET \/api\/search$/,
   /^GET \/api\/account(\/(profile|delete|passkey|passkey\.js))?$/,
   /^POST \/api\/account\/(code|enter|register|name|logout|logout-all|delete)$/,
   /^POST \/api\/account\/passkey\/(login-options|login|add-options|add|remove|later)$/,

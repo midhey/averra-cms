@@ -47,11 +47,19 @@ export const cabinetPageStyle: ServerStyle = {
   exportName: 'cabinetPageCss',
 }
 
+/** Содержимое страницы поиска: стоит внутри страницы сайта, все правила — под .site-search */
+export const searchPageStyle: ServerStyle = {
+  source: resolve(apiModules, 'search/page.scss'),
+  module: resolve(apiModules, 'search/page-css.ts'),
+  exportName: 'searchPageCss',
+}
+
 export const serverStyles: readonly ServerStyle[] = [
   learnServerStyle,
   leadPageStyle,
   paymentPageStyle,
   cabinetPageStyle,
+  searchPageStyle,
 ]
 
 /**

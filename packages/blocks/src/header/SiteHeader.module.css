@@ -251,15 +251,17 @@
   flex: none;
 }
 
-/* Трубка и «Меню» не сжимаются: ужимаются логотип и подпись кнопки */
+/* Трубка, лупа и «Меню» не сжимаются: ужимаются логотип и подпись кнопки */
 .phone,
 .account,
+.search,
 .menu {
   flex: none;
 }
 
 .phone,
-.account {
+.account,
+.search {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -280,6 +282,24 @@
 .account[aria-current] {
   text-decoration: underline;
   text-underline-offset: 0.35em;
+}
+
+/* Лупа — квадрат 44×44 без подписи, поэтому наведение — подложкой, а не чертой. На самой странице
+   поиска она выглядит как везде (макет): где человек, говорят заголовок и крошки */
+.search {
+  width: 2.75rem;
+  height: 2.75rem;
+  border-radius: var(--radius);
+}
+
+.search:hover {
+  background: var(--color-background-hover, var(--color-surface));
+}
+
+/* На фото «Первого экрана» подложки темы не видно — рамкой цветом текста шапки */
+.header[data-overlay]:not([data-stuck]) .search:hover {
+  background: none;
+  box-shadow: inset 0 0 0 1px currentcolor;
 }
 
 /* В двухэтажной шапке номер — в верхней строке, и на телефоне тоже: в строке логотипа он
@@ -398,6 +418,97 @@
 
   .header[data-mobile-button="row"] .summary {
     padding-inline: var(--space-2);
+  }
+}
+
+/* С лупой кнопка в строке не сжимается: с широким системным шрифтом (DejaVu Sans в Linux) короткая
+   подпись рвалась бы по буквам и на планшете. Место уступает название, длинная подпись переносится */
+@media (max-width: 63.99rem) {
+  .header[data-search][data-mobile-button="row"] .actions {
+    flex: none;
+  }
+
+  .header[data-search][data-mobile-button="row"] .button {
+    flex: none;
+    max-width: 12rem;
+  }
+}
+
+/* С лупой и кнопкой в строке всё вместе не помещается и шире телефона: с длинным названием до 48rem
+   кнопка сжималась бы в столбик по букве. Номер в этом виде и так лежит кнопкой в раскрытом меню,
+   «Меню» — значком, а место уступает название */
+@media (max-width: 47.99rem) {
+  .header[data-search][data-mobile-button="row"] .phone {
+    display: none;
+  }
+
+  .header[data-search][data-mobile-button="row"] .summaryText {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .header[data-search][data-mobile-button="row"] .summary {
+    justify-content: center;
+    min-width: 2.75rem;
+    padding-inline: var(--space-2);
+  }
+}
+
+/* С лупой на телефоне в строке до четырёх значков: «Меню» — тоже значком, как в концепте, слово
+   слышит диктор, промежутки меньше — логотипу остаётся место и на 360 px */
+@media (max-width: 39.99rem) {
+  .header[data-search] .actions {
+    gap: var(--space-1);
+  }
+
+  .header[data-search] .row {
+    gap: var(--space-2);
+  }
+
+  .header[data-search] .summaryText {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .header[data-search] .summary {
+    justify-content: center;
+    min-width: 2.75rem;
+    padding-inline: var(--space-2);
+  }
+
+  /* Ещё и кнопка в строке: промежутков почти нет, подпись переносится раньше */
+  .header[data-search][data-mobile-button="row"] .row {
+    gap: var(--space-1);
+  }
+
+  .header[data-search][data-mobile-button="row"] .actions {
+    gap: 0;
+  }
+
+  .header[data-search][data-mobile-button="row"] .button {
+    max-width: 6.5rem;
+    margin-right: var(--space-1);
+    padding-inline: var(--space-2);
+  }
+
+  .header[data-search][data-mobile-button="row"] [data-part="name"] {
+    font-size: var(--text-base);
+  }
+}
+
+/* На 360 px с длинной подписью кнопки названию остаётся чуть больше 80 px: мельче, чтобы слово не
+   разрывалось посередине */
+@media (max-width: 23.99rem) {
+  .header[data-search][data-mobile-button="row"] [data-part="name"] {
+    font-size: var(--text-sm);
   }
 }
 
@@ -680,7 +791,7 @@
   .header[data-layout="center"] .row {
     display: grid;
     grid-template-areas:
-      ". brand button"
+      ". brand actions"
       "nav nav nav";
     grid-template-columns: minmax(min(18.5rem, 30%), 1fr) auto minmax(min(18.5rem, 30%), 1fr);
     row-gap: var(--space-3);
@@ -709,18 +820,16 @@
     border-top-color: color-mix(in srgb, currentcolor 45%, transparent);
   }
 
+  /* Справа — «Кабинет», лупа и кнопка одной группой */
   .header[data-layout="center"] .actions {
-    display: contents;
+    grid-area: actions;
+    justify-content: flex-end;
+    min-width: 0;
   }
 
   /* Полная шапка по центру — без телефона (концепт): логотип, меню и кнопка */
   .header[data-layout="center"] .phone {
     display: none;
-  }
-
-  .header[data-layout="center"] .button {
-    grid-area: button;
-    justify-self: end;
   }
 
   /* Собранная шапка «по центру» раскладывается как «Классика»: логотип, меню, телефон и кнопка
@@ -732,10 +841,6 @@
 
   .header[data-layout="center"][data-condensed] .brand {
     justify-content: flex-start;
-  }
-
-  .header[data-layout="center"][data-condensed] .actions {
-    display: flex;
   }
 
   .header[data-layout="center"][data-condensed] .phone {

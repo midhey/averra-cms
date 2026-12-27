@@ -1069,6 +1069,25 @@ describe('дополнительные домены-редиректы (--redire
       )
     })
 
+    it('поиск — только на домене сайта, только чтение и только когда он есть в сборке', () => {
+      const site = text.slice(text.indexOf('{$SITE_DOMAIN} {'), text.indexOf('handle_errors 404'))
+      const start = site.indexOf('@search {')
+      expect(start).toBeGreaterThan(-1)
+      const search = site.slice(start, site.indexOf('\n\thandle {', start))
+      expect(search).toContain('method GET HEAD')
+      // Без /search/*: страница сайта глубже остаётся статикой
+      expect(search).toMatch(/path \/search \/search\/\n/)
+      expect(search).toContain('try_files /_averra/search/index.html')
+      expect(search).toContain('rewrite * /api{uri}')
+      expect(search).toContain('header_up -Cookie')
+      const admin = text.slice(text.indexOf('{$ADMIN_DOMAIN} {'), text.indexOf('{$SITE_DOMAIN} {'))
+      expect(admin).toMatch(
+        /@search path \/api\/search \/api\/search\/\*\s+handle @search \{\s+respond 404/,
+      )
+      // Caddy выбирает первый подходящий handle: запрет — раньше общего /api/*
+      expect(admin.indexOf('handle @search {')).toBeLessThan(admin.indexOf('handle /api/* {'))
+    })
+
     it('скобки Caddyfile сбалансированы, блоков сайта четыре', () => {
       let depth = 0
       // Подстановки {$ИМЯ}, {uri}, {file.…} — не блоки
@@ -1626,8 +1645,13 @@ describe('Caddyfile: кеш', () => {
     expect(errors).toContain('import security')
     // Своего текста 404 у Caddy больше нет: страницу 404 отдаёт API из релиза
     expect(errors).not.toContain('respond')
-    // Наружу из API на домене сайта открыт только приём форм: fallback — через ошибку 404
-    expect(handles(site).map((branch) => branch.matcher)).toEqual(['/api/forms/*', '@cabinet', ''])
+    // Наружу из API на домене сайта открыты только формы, кабинет и поиск: fallback — через ошибку 404
+    expect(handles(site).map((branch) => branch.matcher)).toEqual([
+      '/api/forms/*',
+      '@cabinet',
+      '@search',
+      '',
+    ])
   })
 
   it('сайт: свои скрипты /_scripts/<имя>.<хеш>.js — immutable', () => {

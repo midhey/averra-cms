@@ -16,6 +16,7 @@ import {
   opensWindow,
   overlayFits,
   resolveSiteLink,
+  SEARCH_SLUG,
   showsPageCrumbs,
   telHref,
   visibleBlocks,
@@ -70,6 +71,8 @@ export type SiteHeaderView = {
   phone: { text: string; href: string } | null
   /** Личный кабинет: пункт «Кабинет», если он включён */
   account: { href: string; current: boolean } | null
+  /** Поиск по сайту: лупа со ссылкой на /search, если он включён в шапке */
+  search: { href: string; current: boolean } | null
   /**
    * Адрес из «Организации»: в верхней строке двухэтажной шапки и в меню телефона под номером
    * (концепт телефона) — у двухэтажной всегда, у остальных — когда в шапке телефон. Пусто — без
@@ -104,6 +107,12 @@ export type PlaceLegal = {
 
 /** Название кабинета в шапке. Одно для гостя и вошедшего: страницы сайта одинаковы для всех */
 export const ACCOUNT_LABEL = 'Кабинет'
+
+/** Имя лупы для диктора: у самой ссылки видимого текста нет */
+export const SEARCH_LINK_LABEL = 'Поиск по сайту'
+
+/** Пункт меню своей шапки: шаблон выводит меню словами, и «по сайту» там лишнее */
+export const SEARCH_LABEL = 'Поиск'
 
 const noLegal: PlaceLegal = { policyHref: null, consentHref: null, cookieSettings: false }
 
@@ -234,6 +243,10 @@ function customHeaderView(
             ...(view.account
               ? [{ label: ACCOUNT_LABEL, mobileLabel: '', newTab: false, ...view.account }]
               : []),
+            // Поиск — так же, за «Кабинетом»
+            ...(view.search
+              ? [{ label: SEARCH_LABEL, mobileLabel: '', newTab: false, ...view.search }]
+              : []),
           ],
     button: view.button,
     brand: view.brand,
@@ -272,6 +285,7 @@ function standardHeaderView({
       button: null,
       phone: null,
       account: null,
+      search: null,
       address: '',
       custom: null,
     }
@@ -305,6 +319,7 @@ function standardHeaderView({
       : null,
     phone: phone ? { text: phone, href: telHref(phone) } : null,
     account: account ? { href: `/${ACCOUNT_SLUG}`, current: page.slug === ACCOUNT_SLUG } : null,
+    search: header.search ? { href: `/${SEARCH_SLUG}`, current: page.slug === SEARCH_SLUG } : null,
     address: header.layout === 'double' || header.phone ? contacts.address : '',
     custom: null,
   }
@@ -367,6 +382,8 @@ export function headerMenuRow(view: SiteHeaderView) {
     labels.reduce((sum, length) => sum + length, 0) +
     (view.button?.label.length ?? 0) +
     (view.account ? ACCOUNT_LABEL.length + 3 : 0) +
+    // Лупа (44 px и промежуток) занимает в строке примерно столько же, сколько 6 знаков меню
+    (view.search ? 6 : 0) +
     (view.brand.text === null
       ? 0
       : Math.max(...view.brand.text.split('\n').map((line) => line.length)) +

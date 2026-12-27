@@ -9,6 +9,7 @@ import {
   NOT_FOUND_PAGE_SLUG,
   NOT_FOUND_PAGE_TITLE,
   pageSlugParam,
+  SEARCH_SLUG,
   type SiteRecords,
 } from '@averra/schema'
 import { hc } from 'hono/client'
@@ -169,6 +170,17 @@ export const accountPage = (): SitePage => ({
   content: { blocks: [], seo: { noindex: true } },
   hiddenBlockIds: [],
   publishedAt: null,
+  frame: true,
+})
+
+/** Страница-рамка поиска: содержимое подставляет API на /search (modules/search) */
+export const searchPage = (): SitePage => ({
+  slug: SEARCH_SLUG,
+  title: 'Поиск',
+  content: { blocks: [], seo: { noindex: true } },
+  hiddenBlockIds: [],
+  publishedAt: null,
+  frame: true,
 })
 
 export { ICON_FILES }

@@ -488,7 +488,7 @@ nested` (без `main`, без обёртки и без h1: секции — п�
   | Переменная | Что в ней |
   |---|---|
   | `site.name`, `site.home` | название сайта и `/` |
-  | `site.menu` | пункты `{ label, mobile_label, href, current, new_tab }` — только на опубликованное |
+  | `site.menu` | пункты `{ label, mobile_label, href, current, new_tab }` — только на опубликованное. Включённые личный кабинет и поиск по сайту — последними пунктами («Кабинет», «Поиск») |
   | `site.button` | `{ label, mobile_label, href, new_tab }` или nil |
   | `site.logo` | `{ image, mark, text }`: `image` — для фильтра `image`, знак и подпись — строками |
   | `site.organization` | `name`, `phone`, `phone_href`, `email`, `email_href`, `address`, `inn`, `ogrn`, `requisites[]`, `socials[]` |
