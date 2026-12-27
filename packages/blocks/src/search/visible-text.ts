@@ -76,6 +76,9 @@ function isSkipped(tag: string, attributes: ReadonlyMap<string, string>) {
     // Место для ответа формы («Спасибо, заявка отправлена»): до отправки его не видно
     role === 'status' ||
     role === 'alert' ||
+    // Карточки записей со своими страницами (records/RecordList.tsx). Раздел «Услуги» иначе
+    // находился бы на любой запрос о своих услугах — рядом с ними самими
+    attributes.has('data-own-pages') ||
     // Кнопка-ссылка — мастер Button (ui/Button.tsx)
     (tag === 'a' && attributes.has('data-appearance'))
   )

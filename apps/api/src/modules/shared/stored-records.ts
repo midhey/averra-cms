@@ -12,10 +12,15 @@ import {
   type RecordContent,
   type RecordField,
   RecordFieldDef,
+  recordIndex,
+  recordPages,
   recordRelations,
   type SiteRecord,
   type SiteRecords,
   type SiteRecordType,
+  shownRecord,
+  shownRecordFields,
+  shownTypeFields,
   siteRecordValues,
   visibleBlocks,
 } from '@averra/schema'
@@ -413,11 +418,11 @@ export async function publishedRecords(
     full.map((type) => type.id),
   )
   const view = viewer(full, 'published')
-  const site = rows.map(view)
+  const { site, fieldsOf } = shownOnSite(full, templates, rows.map(view), blocks)
 
   // Связь с типом, которого самого на сайте нет: карточке нужны только названия
   const linked = full.flatMap((type) =>
-    type.fields.flatMap((field) =>
+    fieldsOf(type).flatMap((field) =>
       field.type === 'relation' && !shown.has(field.recordType)
         ? [{ key: field.recordType, type: type.key, name: field.name }]
         : [],
@@ -470,7 +475,7 @@ export async function publishedRecords(
             type.section?.publishedTitle != null
               ? { slug: type.section.slug, title: type.section.publishedTitle }
               : null,
-          fields: isFull ? type.fields : [],
+          fields: isFull ? fieldsOf(type) : [],
           template: stored
             ? {
                 ...shownContent({
@@ -484,6 +489,49 @@ export async function publishedRecords(
       ]
     }),
     records: open,
+  }
+}
+
+/**
+ * Записи и поля типов без того, чего посетитель не видит: снимок открыт без входа, а поле могли
+ * завести для себя — себестоимость, заметку. Правило — общее с поиском (record-visibility.ts)
+ */
+function shownOnSite(
+  types: readonly StoredRecordType[],
+  templates: ReadonlyMap<string, { content: PageContent }>,
+  site: SiteRecord[],
+  blocks: readonly Blocks[],
+) {
+  const siteTypes = types.map((type): SiteRecordType => {
+    const stored = templates.get(type.template.id)
+    return {
+      key: type.key,
+      title: type.title,
+      section: null,
+      fields: type.fields,
+      template: stored ? { ...shownContent(stored.content), publishedAt: null } : null,
+    }
+  })
+  const index = recordIndex({ types: siteTypes, records: site })
+  const shown = shownRecordFields(
+    [
+      ...blocks.map((page) => ({ blocks: visibleBlocks(page) })),
+      ...recordPages(index).map(({ content, record }) => ({ blocks: content.blocks, record })),
+    ],
+    index,
+  )
+  const fields = new Map(
+    types.map(({ key, fields }) => [
+      key,
+      shownTypeFields(
+        fields,
+        site.flatMap(({ id, type }) => (type === key ? (shown.get(id) ?? []) : [])),
+      ),
+    ]),
+  )
+  return {
+    site: site.map((record) => shownRecord(record, index, shown.get(record.id))),
+    fieldsOf: ({ key }: StoredRecordType) => fields.get(key) ?? [],
   }
 }
 

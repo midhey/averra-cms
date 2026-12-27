@@ -179,7 +179,7 @@ test('лупа во всех раскладках шапки: от телефо�
     search: true,
     look: { mobileButton: 'row' },
   })
-  for (const width of [640, 720, 768]) {
+  for (const width of [640, 720, 767, 768, 769, 1023]) {
     const where = `long-name-in-row-${width}`
     await page.setViewportSize({ width, height: 800 })
     await page.goto(`${urls.renderer}/`)

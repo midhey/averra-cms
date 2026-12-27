@@ -226,14 +226,20 @@ export type RecordListView = {
 }
 
 /**
- * Что показать в блоке «Список записей». current — запись, чья страница открыта: из неё берётся
- * поле-связь, и сама себя в списке она не показывает. null — показывать нечего, блока нет
+ * Какие записи покажет блок «Список записей» — одним правилом для страницы и для поиска: он не
+ * должен знать о карточках больше, чем посетитель. current — запись, чья страница открыта: из неё
+ * берётся поле-связь, и сама себя в списке она не показывает
  */
-export function recordListView(
+export function listedRecords(
   props: RecordListProps,
   index: RecordIndex,
   current?: SiteRecord,
-): RecordListView | null {
+): {
+  type: SiteRecordType
+  records: SiteRecord[]
+  /** Поле-связь, из которого взяты записи */
+  relation: RecordField | undefined
+} | null {
   const relation =
     props.source === 'relation' && current
       ? index.types
@@ -248,15 +254,40 @@ export function recordListView(
         : undefined
   const type = typeKey === undefined ? undefined : index.types.get(typeKey)
   if (!type) return null
-  const found = (
-    relation
-      ? relatedRecords(current?.values[relation.name], type.key, index)
-      : props.pick === 'manual'
-        ? relatedRecords(props.records, type.key, index)
-        : (index.byType.get(type.key) ?? [])
-  ).filter((record) => record.id !== current?.id)
-  const records = props.limit === undefined ? found : found.slice(0, props.limit)
-  if (records.length === 0) return null
+  const found = relation
+    ? relatedRecords(current?.values[relation.name], type.key, index)
+    : props.pick === 'manual'
+      ? relatedRecords(props.records, type.key, index)
+      : (index.byType.get(type.key) ?? [])
+  return {
+    type,
+    records: firstExcept(found, current?.id, props.limit),
+    relation,
+  }
+}
+
+/**
+ * Первые limit записей без той, чья страница открыта. Дальше нужного не идём: «Другие услуги» стоят на
+ * каждой из 500 страниц, и полный обход на каждой был бы квадратом
+ */
+function firstExcept(found: readonly SiteRecord[], id: string | undefined, limit = found.length) {
+  const kept: SiteRecord[] = []
+  for (const record of found) {
+    if (kept.length >= limit) break
+    if (record.id !== id) kept.push(record)
+  }
+  return kept
+}
+
+/** Что показать в блоке «Список записей» (listedRecords). null — показывать нечего, блока нет */
+export function recordListView(
+  props: RecordListProps,
+  index: RecordIndex,
+  current?: SiteRecord,
+): RecordListView | null {
+  const listed = listedRecords(props, index, current)
+  if (!listed || listed.records.length === 0) return null
+  const { type, records } = listed
   const cards = records.map((record) => recordCard(record, index, props.hiddenFields))
   const label = props.button?.trim()
   return {
