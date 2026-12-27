@@ -76,6 +76,20 @@ function afterVowelConsonant(word: string, from: number) {
   return word.length
 }
 
+/**
+ * Основа без беглой гласной. Snowball её не знает, и формы одного слова расходятся: потолок и потолк,
+ * окон и окн, строек и стройк. Гласная перед последней согласной убирается у всех слов подряд —
+ * сравниваются такие ключи только между собой. Без других гласных (кот, лес) основа не меняется:
+ * от короткого слова осталось бы слишком мало
+ */
+export function withoutFleetingVowel(stem: string): string {
+  const bare = stem.replace(/ь(?=[^аеиоуыэюя]$)/, '')
+  const [, before = '', vowel, last] = /^(.+)([ое])([^аеиоуыэюяйь])$/.exec(bare) ?? []
+  if (!VOWEL.test(before)) return bare
+  if (!VOWEL.test(before.slice(-1))) return before + last
+  return vowel === 'е' ? `${before}й${last}` : bare
+}
+
 export function russianStem(word: string): string {
   const vowel = word.search(VOWEL)
   if (vowel === -1) return word

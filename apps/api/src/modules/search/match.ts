@@ -1,13 +1,15 @@
 import type { SearchEntry, SearchIndex } from '@averra/schema'
-import { russianStem } from './stemmer'
+import { russianStem, withoutFleetingVowel } from './stemmer'
 
 // Поиск по указателю в памяти: чистые функции без базы и HTML. Указатель готовится один раз на
 // версию сайта (prepareIndex), дальше каждый запрос проходит по словарю, а не по всем текстам
 
 export const QUERY_MAX = 100
 const QUERY_WORDS_MAX = 8
-/** Короче основа подошла бы к половине словаря */
-const STEM_PREFIX_MIN = 3
+/** Начало слова, которое набрали сами: короче подошло бы к половине словаря */
+const TEXT_PREFIX_MIN = 3
+/** У основы порог выше: от «ванная» остаётся «ван», а «вандал» искать не просили */
+const STEM_PREFIX_MIN = 4
 /** Строка длиннее не показывается целиком: вырезается окно вокруг совпадения */
 const SNIPPET_MAX = 180
 
@@ -18,7 +20,15 @@ const OPTIONAL: ReadonlySet<string> = new Set(
   ),
 )
 
-type Word = { text: string; stem: string | undefined }
+type Word = {
+  text: string
+  stem: string | undefined
+  /**
+   * Основа без беглой гласной: «потолок» и «потолки», «окна» и «окон». И само слово без неё: у
+   * «спален» Snowball срезает «ен», как у глагола, и со «спальней» основа не сошлась бы
+   */
+  keys: string[]
+}
 
 const wordPattern = () => /[\p{L}\p{N}][\p{L}\p{N}\p{M}]*/gu
 const normalize = (word: string) => word.normalize('NFC').toLowerCase().replaceAll('ё', 'е')
@@ -26,7 +36,9 @@ const normalize = (word: string) => word.normalize('NFC').toLowerCase().replaceA
 /** Русское слово сравнивается по основе; латиница, числа и смесь («3d») — по началу слова */
 const wordOf = (raw: string): Word => {
   const text = normalize(raw)
-  return { text, stem: /^[а-я]+$/.test(text) ? russianStem(text) : undefined }
+  const stem = /^[а-я]+$/.test(text) ? russianStem(text) : undefined
+  const keys = stem ? [stem, text].map(withoutFleetingVowel) : []
+  return { text, stem, keys }
 }
 
 const wordsIn = (text: string) => text.match(wordPattern()) ?? []
@@ -35,7 +47,8 @@ const wordsIn = (text: string) => text.match(wordPattern()) ?? []
 function matches(query: Word, word: Word) {
   if (query.stem === undefined) return word.text.startsWith(query.text)
   return (
-    query.stem === word.stem ||
+    query.keys.some((key) => word.keys.includes(key)) ||
+    (query.text.length >= TEXT_PREFIX_MIN && word.text.startsWith(query.text)) ||
     (query.stem.length >= STEM_PREFIX_MIN && word.text.startsWith(query.stem))
   )
 }
