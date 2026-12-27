@@ -59,10 +59,20 @@ type MaterialBlock = Exclude<LearnBlock, ExerciseBlock>
 type ExercisePart = { id: string; title: string; exercises: ExerciseBlock[] }
 type Part = ExercisePart | { id: string; title: string; block: MaterialBlock }
 
+/**
+ * Теория, которая начинается с заголовка, называется им, а не «Правило»: так в уроке появляется шаг
+ * «Твоя очередь». Заголовок уходит в название шага, поэтому в тексте его уже нет
+ */
+function theoryHeading(text: string): { title: string; text: string } | undefined {
+  const [, heading, rest] = /^\s*## +(.+)\n([\s\S]*\S)/u.exec(text) ?? []
+  const title = heading?.replaceAll('*', '').trim()
+  return title && rest ? { title, text: rest } : undefined
+}
+
 function materialTitle(block: MaterialBlock): string {
   switch (block.type) {
     case 'theory':
-      return 'Правило'
+      return theoryHeading(block.props.text)?.title ?? 'Правило'
     case 'examples':
       return 'Примеры'
     case 'vocabulary':
@@ -82,7 +92,9 @@ function materialTitle(block: MaterialBlock): string {
 function materialHint(block: MaterialBlock): string | undefined {
   switch (block.type) {
     case 'theory':
-      return 'прочитайте правило и примеры'
+      return /^(твоя|ваша) очередь/iu.test(materialTitle(block))
+        ? 'выполните задание и сверьтесь с образцом'
+        : 'прочитайте правило и примеры'
     case 'examples':
     case 'phrases':
       return 'прочитайте и послушайте примеры'
@@ -134,7 +146,7 @@ function LessonInstance({
   const exerciseId = (id: string) => `${prefix}-exercise-${id}`
   const entryId = (id: string) => `${partId(id)}-start`
   const [practice, setPractice] = useState<{ part: string; exercise: string }>()
-  const [focus, setFocus] = useState<{ id: string; fallback?: string }>()
+  const [focus, setFocus] = useState<{ id: string; fallback?: string; top?: boolean }>()
   // Проверенные ответы живут дольше самих упражнений: на другом шаге упражнение не выводится, а по
   // возвращении показывает прежний ответ, а не чистую форму для пересдачи
   const [results, setResults] = useState<Record<string, ExerciseResult>>({})
@@ -171,6 +183,13 @@ function LessonInstance({
     parts.findIndex(({ id }) => id === (practicing?.id ?? position.id)),
   )
   const current = parts[currentIndex]
+  // В тетради заголовок части скрыт, поэтому собственное название шага видно только пометкой
+  const headed = Boolean(
+    current &&
+      'block' in current &&
+      current.block.type === 'theory' &&
+      theoryHeading(current.block.props.text),
+  )
   const showToc = Boolean(study && current)
   const selectPart = useCallback((id: string) => {
     setPosition((previous) => {
@@ -243,7 +262,8 @@ function LessonInstance({
     if (!available) return
     if (framed) {
       available.focus({ preventScroll: true })
-      available.scrollIntoView?.({ block: 'start' })
+      // Шаг тетради показываем с самого верха: прокрутка к части прятала пометку шага под полосу
+      if (!focus.top) available.scrollIntoView?.({ block: 'start' })
       anchorScroll.current = window.scrollY
       userScrolled.current = false
     } else available.focus()
@@ -253,7 +273,7 @@ function LessonInstance({
     if (mobileToc.current?.open) mobileToc.current.open = false
     setPractice(undefined)
     selectPart(part.id)
-    setFocus({ id: partId(part.id) })
+    setFocus({ id: partId(part.id), top: paged })
     // Новый шаг начинается сверху экрана
     if (paged && document.scrollingElement) document.scrollingElement.scrollTop = 0
   }
@@ -366,7 +386,7 @@ function LessonInstance({
         </header>
       )}
       <article className={`${styles.lesson} ${styles.stack}`}>
-        {(!hasTitleInFrame || topic) && (
+        {(!hasTitleInFrame || topic || headed) && (
           <header className={styles.lessonIntro}>
             {framed && ui && current && (
               <p className={styles.stepKind}>{current.title.toLocaleLowerCase('ru')}</p>
@@ -516,7 +536,8 @@ function LessonMaterial({ block, language }: { block: MaterialBlock; language: s
   const ui = useContext(LearnPlayerUi)
   switch (block.type) {
     case 'theory': {
-      const rule = <RichText text={block.props.text} formCards />
+      const { text } = theoryHeading(block.props.text) ?? block.props
+      const rule = <RichText text={text} formCards />
       return ui ? <ui.Material kind="theory">{rule}</ui.Material> : rule
     }
     case 'examples':
