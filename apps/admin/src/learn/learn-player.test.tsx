@@ -525,6 +525,21 @@ describe('теория, которая начинается с заголовк�
     }
   })
 
+  it.each([
+    ['## Твоя очередь\r\n\r\nТекст', 'Твоя очередь'],
+    ['##\tФормы  \r\nТекст', 'Формы'],
+    ['## A*\n\nТекст', 'A*'],
+    ['## 2 * 3 * 4\n\nТекст', '2 * 3 * 4'],
+    ['## **Present** *Simple*\n\nТекст', 'Present Simple'],
+  ])('разбирает заголовок так же, как текст урока: %j', (text, title) => {
+    render(<LessonPlayer lesson={lesson(text)} />)
+    expect(screen.getAllByRole('heading').map(({ textContent }) => textContent)).toEqual([
+      'Знакомство',
+      title,
+    ])
+    expect(screen.getByText('Текст')).toBeTruthy()
+  })
+
   it('без текста после заголовка остаётся правилом', () => {
     render(<LessonPlayer lesson={lesson('## Твоя очередь')} />)
     expect(screen.getByRole('heading', { name: 'Правило' })).toBeTruthy()

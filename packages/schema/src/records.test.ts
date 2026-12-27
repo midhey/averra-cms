@@ -176,9 +176,9 @@ describe('значения записи', () => {
       ])
     })
 
-    it('правили один пункт — он узнан; несколько сразу — чужого значения не получат', () => {
-      expect(save('Базовый плюс', 'Полный', 'Особый').plans).toEqual([
-        { name: 'Базовый плюс', cost: 900 },
+    it('пункт заменили другим — чужого значения он не получит, сколько бы их ни было', () => {
+      expect(save('Новый', 'Полный', 'Особый').plans).toEqual([
+        { name: 'Новый' },
         { name: 'Полный', cost: 1500 },
         { name: 'Особый', cost: 3000 },
       ])
@@ -187,6 +187,19 @@ describe('значения записи', () => {
         { name: 'Б' },
         { name: 'Особый', cost: 3000 },
       ])
+    })
+
+    it('одинаковые пункты: все на месте — каждому своё, часть убрали — никому', () => {
+      const twins = {
+        plans: [
+          { name: 'Базовый', cost: 900 },
+          { name: 'Базовый', cost: 1200 },
+        ],
+      }
+      const merge = (...names: string[]) =>
+        mergeRecordValues(plans(name), twins, { plans: names.map((value) => ({ name: value })) })
+      expect(merge('Базовый', 'Базовый').plans).toEqual(twins.plans)
+      expect(merge('Базовый').plans).toEqual([{ name: 'Базовый' }])
     })
   })
 
