@@ -64,8 +64,10 @@ type Part = ExercisePart | { id: string; title: string; block: MaterialBlock }
  * «Твоя очередь». Заголовок уходит в название шага, поэтому в тексте его уже нет
  */
 function theoryHeading(text: string): { title: string; text: string } | undefined {
-  const [, heading, rest] = /^\s*## +(.+)\n([\s\S]*\S)/u.exec(text) ?? []
-  const title = heading?.replaceAll('*', '').trim()
+  // Переносы — и Windows (\r\n), как в parseTextBody. Разметка выделения — та же, что в RichText:
+  // звёздочка без пары — часть заголовка
+  const [, heading, rest] = /^\s*##[^\S\r\n]+(\S.*?)\s*?\r?\n([\s\S]*\S)/u.exec(text) ?? []
+  const title = heading?.replace(/\*\*([^*]+)\*\*|\*([^*\s][^*]*)\*/g, '$1$2').trim()
   return title && rest ? { title, text: rest } : undefined
 }
 
