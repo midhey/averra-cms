@@ -1,13 +1,15 @@
-import type { PageBlock } from './custom-blocks'
+import type { CustomField, PageBlock } from './custom-blocks'
 import {
   filterField,
   highlightField,
   listedRecords,
+  listFilter,
   optionalCardFields,
   photoField,
   type RecordFieldsProps,
   type RecordIndex,
   type RecordListProps,
+  recordCard,
   recordSeo,
   type SiteRecord,
   shortTextField,
@@ -26,7 +28,7 @@ export type ShownRecordFields = {
   card: ReadonlySet<string>
   /** В блоке «Поля записи»: с подписью и целиком */
   page: ReadonlySet<string>
-  /** Само не показано, но по нему отбирает фильтр списка */
+  /** Само не показано, но по нему отбирает фильтр, который на странице есть */
   filter: ReadonlySet<string>
   /** Связь, из которой взят список на странице записи: какие именно записи в нём видны */
   listed: ReadonlyMap<string, ReadonlySet<string>>
@@ -92,7 +94,11 @@ export function shownRecordFields(
         listed.set(list.relation.name, ids)
       }
       const names = cardFields(list.type.fields, props.hiddenFields)
-      const filter = props.filter ? namesOf([filterField(list.type.fields)]) : []
+      const cards = () => list.records.map((item) => recordCard(item, index))
+      const filter =
+        props.filter && listFilter(list.type, cards(), index)
+          ? namesOf([filterField(list.type.fields)])
+          : []
       for (const item of list.records) {
         const known = of(item.id)
         addAll(known.card, names)
@@ -113,18 +119,23 @@ export function shownRecord(
   shown: ShownRecordFields | undefined,
 ): SiteRecord {
   const type = index.types.get(record.type)
+  const hasPage = type?.template != null && record.slug !== null
   const cover = photoField(type?.fields ?? [])?.name
   const fields = new Map(type?.fields.map((field) => [field.name, field]))
   const visible = (name: string, value: unknown) => {
     if (shown?.page.has(name)) return value
     if (shown?.card.has(name)) return cardValue(value, fields.get(name), name === cover)
     if (shown?.filter.has(name)) return value
+    // Фото без своего места на странице всё же стоит в её карточке для соцсетей (recordSeo)
+    if (name === cover && hasPage && !record.seo?.image) {
+      return cardValue(value, fields.get(name), true)
+    }
     const listed = shown?.listed.get(name)
     return listed && Array.isArray(value) ? value.filter((id) => listed.has(id)) : undefined
   }
   return {
     ...record,
-    ...(type?.template && record.slug !== null && { seo: recordSeo(record, index) }),
+    ...(hasPage && { seo: recordSeo(record, index) }),
     values: Object.fromEntries(
       Object.entries(record.values).flatMap(([name, value]) => {
         const kept = visible(name, value)
@@ -142,7 +153,8 @@ function cardValue(value: unknown, field: RecordField | undefined, isCover: bool
 
 /**
  * Поля типа без тех, что нигде не показаны: их названия — тоже внутреннее. Поля «в карточке» и фото
- * остаются всегда: по ним выбираются роли (record-view.ts), и без одного роль досталась бы другому
+ * остаются всегда: по ним выбираются роли (record-view.ts), и без одного роль досталась бы другому, —
+ * но у непоказанных без подписи и вариантов. Подсказки и умолчания пишут для редактора
  */
 export function shownTypeFields(
   fields: readonly RecordField[],
@@ -152,5 +164,19 @@ export function shownTypeFields(
   for (const { card, page, filter, listed } of shown) {
     for (const name of [...card, ...page, ...filter, ...listed.keys()]) used.add(name)
   }
-  return fields.filter((field) => field.inCard || isPhotoField(field) || used.has(field.name))
+  return fields.flatMap((field) => {
+    if (used.has(field.name)) return [withoutNotes(field)]
+    if (!field.inCard && !isPhotoField(field)) return []
+    const role = { ...withoutNotes(field), label: '' }
+    return [role.type === 'select' ? { ...role, options: [] } : role]
+  })
+}
+
+/** Определение поля без того, что видит только редактор, — на всех уровнях */
+function withoutNotes<Field extends RecordField | CustomField>(field: Field): Field {
+  const { hint: _hint, ...shown } = field
+  // У флажка умолчание есть всегда, и это лишь «да» или «нет»
+  if ('default' in shown && field.type !== 'boolean') delete shown.default
+  if ('fields' in field) return { ...shown, fields: field.fields.map(withoutNotes) } as Field
+  return shown as Field
 }

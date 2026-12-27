@@ -301,10 +301,11 @@ function valueSchema(field: RecordField | CustomField, stage: Stage): z.ZodType 
       ),
     }
     const choice = z.enum(values)
-    if (stage === 'publish' && field.default !== undefined) {
-      return choice.default(field.default).meta(meta)
+    if (field.default === undefined || stage === 'draft') {
+      // Форма не отмечает за человека первый вариант, даже когда ответ обязателен
+      return (required ? choice : choice.optional()).meta({ ...meta, 'x-unanswered': true })
     }
-    return (required ? choice : choice.optional()).meta(meta)
+    return choice.default(field.default).meta(meta)
   }
   // Вложенные поля — по тем же правилам записи, а не своего блока: иначе выбор без ответа внутри
   // группы сам становился бы первым вариантом
@@ -314,7 +315,14 @@ function valueSchema(field: RecordField | CustomField, stage: Stage): z.ZodType 
   }
   if (field.type === 'repeater') {
     const min = stage === 'draft' ? 0 : Math.max(field.min, required ? 1 : 0)
-    const list = z.array(valuesObject(field.fields, stage)).min(min).max(field.max)
+    const list = z
+      .array(valuesObject(field.fields, stage))
+      .min(min)
+      .max(field.max)
+      // Пустые пункты сайт пропускает, и без них список мог бы молча пропасть целиком (siteValue)
+      .refine((items) => items.filter((item) => !isEmptyRecordValue(item)).length >= min, {
+        error: `Заполненных пунктов нужно не меньше ${min}: пустые на сайт не попадают`,
+      })
     return (min === 0 ? list.default([]) : list).meta(fieldMeta(field))
   }
   return customFieldSchema(stage === 'draft' ? relaxed(field) : field)

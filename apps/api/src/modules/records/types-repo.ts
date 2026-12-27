@@ -16,7 +16,7 @@ import {
   recordTemplateSlug,
   stableJson,
 } from '@averra/schema'
-import { and, asc, count, eq, isNotNull, isNull, sql } from 'drizzle-orm'
+import { and, asc, count, eq, inArray, isNotNull, isNull, sql } from 'drizzle-orm'
 import type { Db } from '../../db/client'
 import { pages, records, recordTypes } from '../../db/schema'
 import type { Issue } from '../../errors'
@@ -183,20 +183,28 @@ async function renewRevealed(
 ) {
   if (stableJson(before) === stableJson(after)) return
   const drafts = await tx
-    .select({ id: records.id, draft: records.draft, updatedAt: records.updatedAt })
+    .select({ id: records.id, draft: records.draft })
     .from(records)
     .where(eq(records.typeId, typeId))
     .orderBy(asc(records.id))
     .for('update')
-  for (const { id, draft, updatedAt } of drafts) {
+  const revealed = drafts.filter(({ draft }) => {
     const seen = knownRecordValues(after, knownRecordValues(before, draft.values))
-    if (stableJson(knownRecordValues(after, draft.values)) === stableJson(seen)) continue
-    await tx
-      .update(records)
-      // Правка и настройки могли попасть в одну миллисекунду, а версия должна стать другой
-      .set({ updatedAt: new Date(Math.max(Date.now(), updatedAt.getTime() + 1)) })
-      .where(eq(records.id, id))
-  }
+    return stableJson(knownRecordValues(after, draft.values)) !== stableJson(seen)
+  })
+  if (revealed.length === 0) return
+  await tx
+    .update(records)
+    // Правка и настройки могли попасть в одну миллисекунду, а версия должна стать другой
+    .set({
+      updatedAt: sql`greatest(${new Date().toISOString()}::timestamptz, ${records.updatedAt} + interval '1 millisecond')`,
+    })
+    .where(
+      inArray(
+        records.id,
+        revealed.map(({ id }) => id),
+      ),
+    )
 }
 
 /**

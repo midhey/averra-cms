@@ -150,8 +150,8 @@ function recordEntry(
           sentence([title, value].filter(Boolean).join(': ')),
         ),
         meta,
-        // На странице записи этого текста может и не быть, только в карточке
-        ...(isCut(card.text) ? [oneLine(card.text)] : []),
+        // На странице записи этих текстов может и не быть, только в карточке
+        ...[card.text, card.highlight].filter(isCut).map(oneLine),
         ...text.lines,
       ].filter(Boolean),
       // Подпись и значение по отдельности уже есть в строке поля, краткий текст и цена — в описании.

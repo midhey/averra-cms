@@ -156,6 +156,98 @@ describe('снимок сайта', () => {
     expect(JSON.stringify(site)).not.toContain('tayna')
   })
 
+  it('связь скрыта в карточке, а фильтра на странице нет: кто заказчик, снимок не говорит', async () => {
+    await type({ preset: 'services' })
+    await type({ preset: 'portfolio' })
+    const [one, two] = [
+      await add('uslugi', 'odin', { title: 'Заказчик один' }),
+      await add('uslugi', 'dva', { title: 'Заказчик два' }),
+    ]
+    await add('portfolio', 'dom', { values: { service: [one.id] } })
+    await add('portfolio', 'dacha', { values: { service: [two.id] } })
+    const works = (props: object) =>
+      savePage('raboty', {
+        blocks: [
+          list({ recordType: 'portfolio', filter: true, hiddenFields: ['service'], ...props }),
+        ],
+      })
+    await works({ limit: 1 })
+    const { records: site } = await api.snapshot()
+    expect(site.records).toHaveLength(1)
+    expect(JSON.stringify(site)).not.toContain('Заказчик')
+    // Вариантов два — фильтр есть, и названия в нём видны
+    await works({})
+    const { records: both } = await api.snapshot()
+    expect(JSON.stringify(both)).toContain('Заказчик один')
+    expect(JSON.stringify(both)).toContain('Заказчик два')
+  })
+
+  it('записи не из «первых трёх» и шаблон без единой страницы наружу не выходят', async () => {
+    await api.services()
+    await savePage('-uslugi', {
+      blocks: [hero, { id: 't', type: 'text', props: { body: 'Тайный шаблон' } }],
+    })
+    expect(JSON.stringify((await api.snapshot()).records)).not.toContain('Тайный шаблон')
+    await saveType('uslugi', { ownPages: false })
+    await add('uslugi', 'a', { title: 'Первая' })
+    await add('uslugi', 'b', { title: 'Вторая' })
+    await savePage('uslugi', { blocks: [list({ recordType: 'uslugi', limit: 1 })] })
+    const { records: site } = await api.snapshot()
+    expect(site.records).toHaveLength(1)
+    expect(site.types).toHaveLength(1)
+  })
+
+  it('подсказки, умолчания и подписи непоказанных полей — только для редактора', async () => {
+    await type({ preset: 'services' })
+    await saveType('uslugi', {
+      fields: [
+        { type: 'text', name: 'price', label: 'Тайная цена', hint: 'тайна', inCard: true },
+        { type: 'text', name: 'term', label: 'Срок', hint: 'тайна', default: 'тайна' },
+        {
+          type: 'group',
+          name: 'specs',
+          label: 'Детали',
+          fields: [{ type: 'text', name: 'size', label: 'Размер', hint: 'тайна' }],
+        },
+      ],
+    })
+    await savePage('-uslugi', {
+      blocks: [
+        {
+          id: 'f',
+          type: 'record-fields',
+          props: { items: [{ field: 'term' }, { field: 'specs' }] },
+        },
+      ],
+    })
+    await publishPage('uslugi')
+    await add('uslugi', 'a', { values: { term: 'Неделя', specs: { size: '2 м' } } })
+    await savePage('uslugi', { blocks: [] })
+    const { records: site } = await api.snapshot()
+    expect(JSON.stringify(site)).not.toMatch(/тайна|Тайная/)
+    expect(site.types[0]?.fields).toMatchObject([
+      { name: 'price', label: '' },
+      { name: 'term', label: 'Срок' },
+      { name: 'specs', fields: [{ label: 'Размер' }] },
+    ])
+  })
+
+  it('фото без места на странице остаётся: оно стоит в её карточке для соцсетей и в поиске', async () => {
+    await type({ preset: 'services' })
+    await savePage('-uslugi', {
+      blocks: [{ id: 't', type: 'text', props: { body: 'Т' } }],
+    })
+    await publishPage('uslugi')
+    const { fields } = await api.readType('uslugi')
+    const photo = fields.find((field) => field.type === 'image')?.name ?? ''
+    const mediaId = await upload()
+    await add('uslugi', 'a', { values: { [photo]: { mediaId, alt: 'Кухня' } } })
+    await savePage('uslugi', { blocks: [] })
+    const [record] = (await api.snapshot()).records.records
+    expect(record?.values).toEqual({ [photo]: { mediaId, alt: 'Кухня' } })
+    expect(record?.seo?.image).toEqual({ mediaId })
+  })
+
   it('id черновиков из списка, собранного вручную, наружу не выходят — ни со страницы, ни из шаблона', async () => {
     await api.services()
     const open = await add('uslugi', 'remont')

@@ -72,13 +72,22 @@ const toApi = {
 
 /**
  * Поиск выключен — по /search открывается обычная страница сайта, если она есть. На сервере это
- * решает Caddy по файлу рамки, а здесь — ответ API: рамки нет — 404
+ * решает Caddy по файлу рамки, а здесь — ответ API: рамки нет — 404. Ответ отдаём этот же: второй
+ * запрос через прокси тратил бы лимит поиска вдвое быстрее
  */
 const searchToApi = {
   ...toApi,
-  bypass: async (request) => {
-    const answer = await fetch(new URL('/api/search', toApi.target)).catch(() => undefined)
-    return answer?.status === 404 ? request.url : undefined
+  bypass: async (request, response) => {
+    const url = new URL(toApi.rewrite(request.url), toApi.target)
+    const answer = await fetch(url).catch(() => undefined)
+    // API не запущен: об этом скажет сам прокси
+    if (!answer) return undefined
+    if (answer.status !== 404) {
+      const type = answer.headers.get('content-type') ?? 'text/html'
+      response.writeHead(answer.status, { 'content-type': type, 'cache-control': 'no-store' })
+      response.end(await answer.text())
+    }
+    return request.url
   },
 }
 

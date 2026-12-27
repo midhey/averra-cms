@@ -120,7 +120,6 @@ export async function publishedRecords(
 ): Promise<SiteRecords> {
   const types = await recordTypesOf(db, siteId)
   if (types.length === 0) return { types: [], records: [] }
-  const byKey = new Map(types.map((type) => [type.key, type]))
   const live = types.filter(pagesLive)
   const templates = new Map(
     live.length === 0
@@ -151,54 +150,36 @@ export async function publishedRecords(
     full.map((type) => type.id),
   )
   const view = viewer(full, 'published')
-  const { site, fieldsOf } = shownOnSite(full, templates, rows.map(view), blocks)
-
-  // Связь с типом, которого самого на сайте нет: карточке нужны только названия
-  const linked = full.flatMap((type) =>
-    fieldsOf(type).flatMap((field) =>
-      field.type === 'relation' && !shown.has(field.recordType)
-        ? [{ key: field.recordType, type: type.key, name: field.name }]
+  const all = rows.map(view)
+  // Связь с типом, которого самого на сайте нет: странице нужны только названия
+  const linked = new Set(relationTypes(full.flatMap(({ fields }) => fields)))
+  const named = types
+    .filter(({ key }) => linked.has(key) && !shown.has(key))
+    .map((type) => ({ ...type, fields: [] }))
+  const ids = full.flatMap(({ key, fields }) =>
+    all.flatMap((record) =>
+      record.type === key
+        ? recordRelations(fields, record.values).flatMap((relation) => relation.ids)
         : [],
     ),
   )
-  const named = [...new Set(linked.map(({ key }) => key))].flatMap((key) => byKey.get(key) ?? [])
-  const ids = new Set(
-    linked.flatMap(({ type, name }) =>
-      site.flatMap((record) =>
-        record.type === type ? ((record.values[name] ?? []) as string[]) : [],
-      ),
-    ),
+  const names = (
+    await recordsOf(
+      db,
+      'published',
+      named.map((type) => type.id),
+      [...new Set(ids)],
+    )
   )
-  const names = await recordsOf(
-    db,
-    'published',
-    named.map((type) => type.id),
-    [...ids],
-  )
-  const nameOnly = viewer(
-    named.map((type) => ({ ...type, fields: [] })),
-    'published',
-  )
-  // Связь на запись, которой на сайте нет, выдала бы её id: снимок открыт без входа
-  const known = new Set([...site, ...names].map(({ id }) => id))
-  const relations = new Map(
-    full.map((type) => [type.key, type.fields.filter((field) => field.type === 'relation')]),
-  )
-  const published = site.map((record) => {
-    const values = { ...record.values }
-    for (const { field, ids } of recordRelations(relations.get(record.type) ?? [], values)) {
-      const open = ids.filter((id) => known.has(id))
-      if (open.length > 0) values[field.name] = open
-      else delete values[field.name]
-    }
-    return { ...record, values }
-  })
-  // SEO записи, у которой нет страницы, на сайт не выходит
-  const open = [...published, ...names.map((row) => ({ ...nameOnly(row), seo: undefined }))]
+    .map(viewer(named, 'published'))
+    // SEO записи, у которой нет страницы, на сайт не выходит
+    .map((record) => ({ ...record, seo: undefined }))
+  const { open, fieldsOf } = shownOnSite([...full, ...named], templates, [...all, ...names], blocks)
+  const openTypes = new Set(open.map(({ type }) => type))
   return {
     types: types.flatMap((type): SiteRecordType[] => {
-      const isFull = shown.has(type.key)
-      if (!isFull && !named.includes(type)) return []
+      // Ни одной записи не видно — и о самом типе, и о тексте его шаблона сайту знать незачем
+      if (!openTypes.has(type.key)) return []
       const stored = templates.get(type.template.id)
       return [
         {
@@ -208,7 +189,7 @@ export async function publishedRecords(
             type.section?.publishedTitle != null
               ? { slug: type.section.slug, title: type.section.publishedTitle }
               : null,
-          fields: isFull ? fieldsOf(type) : [],
+          fields: fieldsOf(type),
           template: stored
             ? {
                 ...shownContent({
@@ -262,10 +243,31 @@ function shownOnSite(
       ),
     ]),
   )
-  return {
-    site: site.map((record) => shownRecord(record, index, shown.get(record.id))),
-    fieldsOf: ({ key }: StoredRecordType) => fields.get(key) ?? [],
+  // На сайте запись видна своей страницей, карточкой или названием в показанной связи. Остальные —
+  // например, не попавшие в «первые три» — наружу не выходят вовсе
+  const relations = new Map(
+    types.map(({ key, fields }) => [key, fields.filter((field) => field.type === 'relation')]),
+  )
+  const cleaned = site.map((record) => shownRecord(record, index, shown.get(record.id)))
+  const visible = new Set([...shown.keys(), ...recordPages(index).map(({ record }) => record.id)])
+  for (const { type, values } of cleaned) {
+    for (const { ids } of recordRelations(relations.get(type) ?? [], values)) {
+      for (const id of ids) visible.add(id)
+    }
   }
+  const open = cleaned
+    .filter(({ id }) => visible.has(id))
+    .map((record) => {
+      // Связь на запись, которой на сайте нет, выдала бы её id
+      const values = { ...record.values }
+      for (const { field, ids } of recordRelations(relations.get(record.type) ?? [], values)) {
+        const known = ids.filter((id) => index.byId.has(id))
+        if (known.length > 0) values[field.name] = known
+        else delete values[field.name]
+      }
+      return { ...record, values }
+    })
+  return { open, fieldsOf: ({ key }: StoredRecordType) => fields.get(key) ?? [] }
 }
 
 /**

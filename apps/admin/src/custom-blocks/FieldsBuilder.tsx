@@ -299,8 +299,10 @@ export function FieldSettings({
   const name = field.label.trim() || field.name
   const container = field.type !== 'relation' && CONTAINER_FIELD_TYPES.has(field.type)
   const kinds = options ? recordFieldKinds(options.types) : fieldTypesAt(depth)
-  // У своего блока без выбора берётся первый вариант, а у записи поле честно остаётся пустым
-  const asksRequired = options
+  // У своего блока без выбора берётся первый вариант, а у записи поле честно остаётся пустым — и
+  // внутри группы или повторителя
+  const inRecord = options !== undefined || outer !== undefined
+  const asksRequired = inRecord
     ? field.type !== 'boolean'
     : !['boolean', 'select'].includes(field.type)
 
@@ -373,7 +375,7 @@ export function FieldSettings({
           record={record}
           set={set}
           error={error}
-          emptyChoice={options ? 'Не выбран' : 'Первый вариант'}
+          emptyChoice={inRecord ? 'Не выбран' : 'Первый вариант'}
         />
       )}
       {container && 'fields' in field && (

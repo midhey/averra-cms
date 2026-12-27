@@ -119,6 +119,25 @@ describe('значения записи', () => {
     expect(parsed).toEqual({ price: '1', items: [], works: [] })
   })
 
+  it('пустые пункты в минимум не идут: такой список пропал бы с сайта целиком', () => {
+    const rows = RecordFields.parse([
+      {
+        type: 'repeater',
+        name: 'rows',
+        label: 'Пункты',
+        min: 2,
+        fields: [{ ...text, required: false }],
+      },
+    ])
+    const values = { rows: [{ [text.name]: 'Работа' }, {}] }
+    expect(recordValueIssues(rows, values, 'draft').issues).toEqual([])
+    expect(recordValueIssues(rows, values, 'publish').issues).toMatchObject([
+      { path: ['content', 'values', 'rows'], message: expect.stringContaining('не меньше 2') },
+    ])
+    values.rows[1] = { [text.name]: 'Ещё' }
+    expect(recordValueIssues(rows, values, 'publish').issues).toEqual([])
+  })
+
   it('и внутри группы и повторителя: поле, добавленное позже, ничего не говорит само', () => {
     const years = {
       type: 'select',

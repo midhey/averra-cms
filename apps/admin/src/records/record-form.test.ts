@@ -1,5 +1,6 @@
 import { RecordFields, recordPresetFields, SERVICES_TYPE_KEY } from '@averra/schema'
 import { describe, expect, it } from 'vitest'
+import { emptyValue } from '../forms/json-schema'
 import {
   errorsAfterEdit,
   liveText,
@@ -125,4 +126,19 @@ describe('состояние записи', () => {
     expect(seoSourceText(portfolio)).toBe('Берётся из названия и фото.')
     expect(seoSourceText([])).toBe('Берётся из названия.')
   })
+})
+
+it('обязательный выбор внутри группы ждёт ответа: форма не ставит первый вариант сама', () => {
+  const options = [
+    { value: 'pro', label: 'Про' },
+    { value: 'free', label: 'Бесплатно' },
+  ]
+  const plan = { type: 'select', name: 'plan', label: 'Тариф', required: true, options }
+  const fields = RecordFields.parse([{ type: 'group', name: 'g', label: 'Г', fields: [plan] }])
+  const group = recordFormSchema(fields).properties?.g
+  expect(emptyValue(group ?? {})).toEqual({})
+  const withDefault = RecordFields.parse([
+    { type: 'group', name: 'g', label: 'Г', fields: [{ ...plan, default: 'free' }] },
+  ])
+  expect(recordFormSchema(withDefault).properties?.g?.properties?.plan?.default).toBe('free')
 })

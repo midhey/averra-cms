@@ -405,6 +405,19 @@ describe('указатель поиска', () => {
     expect(entries[0]?.lines).toEqual(['Сертификат', short, 'Общий текст'])
   })
 
+  it('конец длинной цены из карточки находится: описание её обрезает', () => {
+    const price = `${'по согласованию, '.repeat(22)}с сертификатом`
+    const { entries } = build({
+      data: { types: [services], records: [record('uslugi', 'odna', 'Ванная', { price })] },
+      pages: [
+        page('uslugi', 'Услуги', {
+          blocks: [{ id: 'list', type: 'record-list', props: { recordType: 'uslugi' } }],
+        }),
+      ],
+    })
+    expect(JSON.stringify(entries[0])).toContain('с сертификатом')
+  })
+
   it('заголовок списка — как на странице: первым, без пустых списков и не обрезан', () => {
     const long = (id: string) => text(id, `${id} ${'слово '.repeat(1900)}`)
     const list = (id: string, title: string, props: object = {}) => ({
