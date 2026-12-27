@@ -475,6 +475,62 @@ it('из результата тренировки переходит к сле�
   expect(screen.queryByRole('button', { name: 'Закрыть упражнения' })).toBeNull()
 })
 
+describe('теория, которая начинается с заголовка', () => {
+  const lesson = (text: string, topic?: string) => ({
+    id: 'own',
+    ...LearnLessonContent.parse({
+      title: 'Знакомство',
+      ...(topic && { topic }),
+      blocks: [{ id: 'own', type: 'theory', props: { text } }],
+    }),
+  })
+  const task = '## Твоя очередь\n\nРасскажи о себе.\n\n## Образец\n\nHello!'
+
+  it('называет шаг своим заголовком и не повторяет его в тексте', () => {
+    render(<LessonPlayer lesson={lesson(task)} />)
+    expect(screen.getAllByRole('heading').map(({ textContent }) => textContent)).toEqual([
+      'Знакомство',
+      'Твоя очередь',
+      'Образец',
+    ])
+    expect(screen.getByText('Расскажи о себе.')).toBeTruthy()
+  })
+
+  it.each([
+    [task, 'твоя очередь', 'выполните задание и сверьтесь с образцом'],
+    ['## Формы\n\nI am.', 'формы', 'прочитайте правило и примеры'],
+  ])('в тетради подписывает шаг и подсказывает действие: %s', (text, kind, hint) => {
+    for (const topic of [undefined, 'Глагол to be']) {
+      const { unmount } = render(
+        <LearnPlayerUi value={lessonNotebook}>
+          <LessonPlayer
+            lesson={lesson(text, topic)}
+            study={{
+              context: 'Урок',
+              answered: [],
+              frame: (player, navigation) => (
+                <>
+                  {player}
+                  <output>{navigation.hint}</output>
+                </>
+              ),
+            }}
+          />
+        </LearnPlayerUi>,
+      )
+      expect(screen.getByText(kind, { exact: true })).toBeTruthy()
+      expect(screen.getByRole('status').textContent).toBe(hint)
+      unmount()
+    }
+  })
+
+  it('без текста после заголовка остаётся правилом', () => {
+    render(<LessonPlayer lesson={lesson('## Твоя очередь')} />)
+    expect(screen.getByRole('heading', { name: 'Правило' })).toBeTruthy()
+    expect(screen.getByRole('heading', { name: 'Твоя очередь' })).toBeTruthy()
+  })
+})
+
 describe('возврат на шаг урока в тетради кабинета', () => {
   const theory = { id: 'rule', type: 'theory', props: { text: 'Прочитайте правило.' } }
   function StepLesson({
@@ -520,6 +576,24 @@ describe('возврат на шаг урока в тетради кабинет
       </LearnPlayerUi>
     )
   }
+
+  it('новый шаг начинается сверху: фокус на части не прокручивает к ней страницу', async () => {
+    const scroll = vi.spyOn(Element.prototype, 'scrollIntoView').mockImplementation(() => {})
+    try {
+      const user = userEvent.setup()
+      render(
+        <StepLesson
+          exercise={{ type: 'choice', prompt: 'Выберите', options: ['да', 'нет'], answer: 0 }}
+          onChecked={vi.fn()}
+        />,
+      )
+      await user.click(screen.getByRole('button', { name: 'Шаг вперёд' }))
+      expect(document.activeElement).toBe(screen.getByRole('region', { name: 'Правило' }))
+      expect(scroll).not.toHaveBeenCalled()
+    } finally {
+      scroll.mockRestore()
+    }
+  })
 
   it.each([
     {
