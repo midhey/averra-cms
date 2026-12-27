@@ -171,9 +171,10 @@ describe('указатель поиска', () => {
         page('okno', 'Окно в списке', { blocks: [], window: {}, seo: { noindex: false } }),
         page('kopiya', 'Копия', { blocks: [], seo: { canonical: '/ceny/' } }),
         page('search', 'Старая страница поиска', { blocks: [] }),
+        page('search/arhiv', 'Страница внутри неё', { blocks: [] }),
       ],
     })
-    expect(entries.map(({ href }) => href)).toEqual(['/', '/okno/'])
+    expect(entries.map(({ href }) => href)).toEqual(['/', '/okno/', '/search/arhiv/'])
   })
 
   it('записи — раньше страниц: карточка, фото, поля строками; без своей страницы — нет', () => {
@@ -198,7 +199,7 @@ describe('указатель поиска', () => {
       },
     })
     // Подпись и значение — одной строкой, а не ещё и порознь из HTML
-    expect(entries[0]?.lines).toEqual(['Срок: три недели.'])
+    expect(entries[0]?.lines).toEqual(['Цена: от 180 000 ₽.', 'Срок: три недели.'])
     expect(entries[1]).toMatchObject({ summary: '', lines: ['Услуга: Ремонт ванной комнаты.'] })
     expect(entries[1]).not.toHaveProperty('photo')
   })
@@ -220,6 +221,36 @@ describe('указатель поиска', () => {
 
   it('поле, которого на сайте не видно, в указатель не попадает', () => {
     expect(JSON.stringify(build({ data: records }))).not.toMatch(/секрет|Наценка/)
+  })
+
+  it('цена, скрытая и в списке, и на странице записи, не попадает и в описание', () => {
+    const template = {
+      ...services.template,
+      content: { ...services.template.content, blocks: services.template.content.blocks.slice(1) },
+    }
+    const entryOf = (hiddenFields: string[]) =>
+      build({
+        data: { ...records, types: [{ ...services, template }] },
+        pages: [
+          page('uslugi', 'Услуги', {
+            blocks: [
+              { id: 'list', type: 'record-list', props: { recordType: 'uslugi', hiddenFields } },
+            ],
+          }),
+        ],
+      }).entries[0]
+    expect(entryOf([])?.summary).toBe('Плитка и сантехника за три недели. От 180 000 ₽.')
+    expect(entryOf(['price'])?.summary).toBe('Плитка и сантехника за три недели.')
+    expect(JSON.stringify(entryOf(['price']))).not.toContain('180 000')
+  })
+
+  it('длинный краткий текст: в описании — начало, а целиком — строкой', () => {
+    const short = `${'Плитка и сантехника под ключ, '.repeat(12)}в конце гидроизоляция`
+    const { entries } = build({
+      data: { types: [services], records: [record('uslugi', 'dlinnaya', 'Ванная', { short })] },
+    })
+    expect(entries[0]?.summary).not.toContain('гидроизоляция')
+    expect(entries[0]?.lines).toEqual([short])
   })
 
   it('список записей со своими страницами в текст раздела не входит, без страниц — входит', () => {

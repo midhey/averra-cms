@@ -4,6 +4,7 @@ import {
   canonicalPath,
   descriptionOf,
   type Header,
+  highlightField,
   type LearnLanding,
   type MediaMap,
   opensWindow,
@@ -41,7 +42,7 @@ type SearchIndexInput = {
 export function searchIndex(input: SearchIndexInput): SearchIndex {
   const { site, pages } = input
   const shown = shownFields(pages)
-  // Обычной страницы /search здесь нет: её адрес служебный (RESERVED_PAGE_SLUGS)
+  // Обычной страницы /search здесь нет: по её адресу открывается сам поиск (isListedPage)
   const listed = pages.allPages.filter((page) => isListedPage(site, page))
   return {
     siteName: site.name,
@@ -99,9 +100,14 @@ function recordEntry(
   shown: ReadonlyMap<string, ReadonlySet<string>>,
 ): SearchEntry {
   const { records } = input.pages
-  const card = recordCard(record, records)
+  const shownHere = shown.get(record.type)
+  // Цену, скрытую на всём сайте, поиск не раскрывает: карточка — без полей, которых не видно
+  const hidden = (records.types.get(record.type)?.fields ?? [])
+    .map(({ name }) => name)
+    .filter((name) => !shownHere?.has(name))
+  const card = recordCard(record, records, hidden)
   const text = pageText(input, page)
-  const fields = fieldTexts(record, records, shown.get(record.type))
+  const fields = fieldTexts(record, records, shownHere)
   // Первого абзаца, как у страниц, здесь не берём: у записи это бывает голое значение поля («2026»)
   const summary =
     [card.text, card.highlight].map(descriptionOf).filter(Boolean).map(sentence).join(' ') ||
@@ -117,17 +123,20 @@ function recordEntry(
     ...(photo && { photo }),
     lines: settledLines(
       [...fields.map(({ title, text: value }) => sentence(`${title}: ${value}`)), ...text.lines],
-      // Подпись и значение по отдельности уже есть в строке поля, краткий текст и цена — в описании
+      // Подпись и значение по отдельности уже есть в строке поля, краткий текст и цена — в описании.
+      // Обрезанный там текст остаётся строкой: иначе слова из его конца не нашлись бы
       [
         page.title,
         summary,
-        card.text,
-        card.highlight,
+        ...[card.text, card.highlight].filter((value) => !isCut(value)),
         ...fields.flatMap(({ title, text: value }) => [title, value]),
       ],
     ),
   }
 }
+
+/** Не поместился ли текст в описание целиком */
+const isCut = (text: string) => descriptionOf(text) !== text.replace(/\s+/g, ' ').trim()
 
 /** «от 180 000 ₽» → «От 180 000 ₽.»: краткий текст и цена стоят в выдаче одной строкой */
 const sentence = (text: string) =>
@@ -180,6 +189,10 @@ function shownFields({ samples, records }: Pick<SitePages, 'samples' | 'records'
     shown.set(type, new Set([...(shown.get(type) ?? []), ...names]))
   for (const page of samples) {
     for (const block of visibleBlocks(page.content.blocks)) {
+      if (block.type === 'record-hero' && page.record) {
+        const highlight = highlightField(records.types.get(page.record.type)?.fields ?? [])
+        if (highlight) add(page.record.type, [highlight.name])
+      }
       if (block.type === 'record-fields' && page.record) {
         const { items } = block.props as { items: { field: string }[] }
         add(
