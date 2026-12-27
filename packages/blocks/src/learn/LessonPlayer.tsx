@@ -389,7 +389,10 @@ function LessonInstance({
         {(!hasTitleInFrame || topic || headed) && (
           <header className={styles.lessonIntro}>
             {framed && ui && current && (
-              <p className={styles.stepKind}>{current.title.toLocaleLowerCase('ru')}</p>
+              // Свой заголовок — как написал автор: в нём бывают Present Simple и имена
+              <p className={styles.stepKind}>
+                {headed ? current.title : current.title.toLocaleLowerCase('ru')}
+              </p>
             )}
             {topic && <p className={styles.topic}>{topic}</p>}
             {!hasTitleInFrame && <Title>{lesson.title}</Title>}
