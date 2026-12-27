@@ -4,13 +4,11 @@ import {
   canonicalPath,
   descriptionOf,
   type Header,
-  highlightField,
   type LearnLanding,
   listedRecords,
+  MAIN_PAGE_SLUG,
   type MediaMap,
   opensWindow,
-  optionalCardFields,
-  type PageBlock,
   photoField,
   type RecordCard,
   type RecordField,
@@ -24,12 +22,14 @@ import {
   SEARCH_TEXT_MAX,
   type SearchEntry,
   type SearchIndex,
+  type ShownRecordFields,
   type SiteRecord,
   shortTextField,
+  shownRecordFields,
 } from '@averra/schema'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
-import { isListedPage, type SeoSite } from './seo'
+import { documentTitle, isListedPage, type SeoSite } from './seo'
 import type { SitePage, SitePages } from './site-pages'
 
 // Указатель поиска по сайту (_averra/search.json): по нему ищет API. Собирается из того же
@@ -48,7 +48,10 @@ type SearchIndexInput = {
 
 export function searchIndex(input: SearchIndexInput): SearchIndex {
   const { site, pages } = input
-  const shown = shownFields(pages)
+  const shown = shownRecordFields(
+    pages.allPages.map(({ content, record }) => ({ blocks: content.blocks, record })),
+    pages.records,
+  )
   // Обычной страницы /search здесь нет: по её адресу открывается сам поиск (isListedPage)
   const listed = pages.allPages.filter((page) => isListedPage(site, page))
   return {
@@ -91,7 +94,8 @@ function pageEntry(input: SearchIndexInput, page: SitePage): SearchEntry {
   const text = pageText(input, page)
   const summary = page.content.seo?.description?.trim() || descriptionOf(text.paragraph)
   return {
-    title: page.title,
+    // У главной нет крошек, и её название посетитель видит только в заголовке вкладки
+    title: page.slug === MAIN_PAGE_SLUG ? documentTitle(input.site, page) : page.title,
     href: canonicalPath(page.slug),
     place: 'Страница',
     in: SEARCH_PAGES_KEY,
@@ -104,17 +108,29 @@ function recordEntry(
   input: SearchIndexInput,
   page: SitePage,
   record: SiteRecord,
-  /** Поля, которые видны на сайте, — по id записи (shownFields) */
-  shown: ReadonlyMap<string, ReadonlySet<string>>,
+  shown: ReadonlyMap<string, ShownRecordFields>,
 ): SearchEntry {
   const { records } = input.pages
-  const typeFields = records.types.get(record.type)?.fields ?? []
+  const fields = records.types.get(record.type)?.fields ?? []
   const shownHere = shown.get(record.id)
+  const inCard = (name: string) => shownHere?.card.has(name) === true
+  const onPage = (name: string) => shownHere?.page.has(name) === true
+  const without = (isShown: (name: string) => boolean) =>
+    recordCard(
+      record,
+      records,
+      fields.map(({ name }) => name).filter((name) => !isShown(name)),
+    )
   // Цену, которой на сайте не видно, поиск не раскрывает: карточка — без таких полей
-  const hidden = typeFields.map(({ name }) => name).filter((name) => !shownHere?.has(name))
-  const card = visibleCard(recordCard(record, records, hidden), page, typeFields, hidden)
+  const card = visibleCard(
+    without((name) => inCard(name) || onPage(name)),
+    { site: input.site, page, fields },
+    (name) => inCard(name) || onPage(name),
+  )
+  // Остальное из карточки: поля, которые есть и на странице, придут оттуда с подписью
+  const { meta } = without((name) => inCard(name) && !onPage(name))
   const text = pageText(input, page)
-  const fields = fieldTexts(record, records, shownHere)
+  const labelled = labelledTexts(page, record, records)
   // Первого абзаца, как у страниц, здесь не берём: у записи это бывает голое значение поля («2026»)
   const summary =
     [card.text, card.highlight].map(descriptionOf).filter(Boolean).map(sentence).join(' ') ||
@@ -129,14 +145,22 @@ function recordEntry(
     summary,
     ...(photo && { photo }),
     lines: settledLines(
-      [...fields.map(({ title, text: value }) => sentence(`${title}: ${value}`)), ...text.lines],
+      [
+        ...labelled.map(({ title, text: value }) =>
+          sentence([title, value].filter(Boolean).join(': ')),
+        ),
+        meta,
+        // На странице записи этого текста может и не быть, только в карточке
+        ...(isCut(card.text) ? [oneLine(card.text)] : []),
+        ...text.lines,
+      ].filter(Boolean),
       // Подпись и значение по отдельности уже есть в строке поля, краткий текст и цена — в описании.
       // Обрезанный там текст остаётся строкой: иначе слова из его конца не нашлись бы
       [
         page.title,
         summary,
         ...[card.text, card.highlight].filter((value) => !isCut(value)),
-        ...fields.flatMap(({ title, text: value }) => [title, value]),
+        ...labelled.flatMap(({ title, text: value }) => [title, value]),
       ],
     ),
   }
@@ -148,134 +172,68 @@ function recordEntry(
  */
 function visibleCard(
   card: RecordCard,
-  { content: { seo } }: SitePage,
-  fields: readonly RecordField[],
-  hidden: readonly string[],
+  { site, page, fields }: { site: SeoSite; page: SitePage; fields: readonly RecordField[] },
+  isShown: (name: string) => boolean,
 ): Pick<RecordCard, 'text' | 'highlight' | 'photo'> {
-  const isHidden = (field: RecordField | undefined) => field && hidden.includes(field.name)
+  const { seo } = page.content
+  const isHidden = (field: RecordField | undefined) => field && !isShown(field.name)
   const { photo } = card
+  // Без адреса сайта картинки для соцсетей на странице нет (socialImageOf)
+  const inSeo = site.url !== null && seo?.image?.mediaId === photo?.mediaId
   return {
     highlight: card.highlight,
     text: isHidden(shortTextField(fields)) ? (seo?.description?.trim() ?? '') : card.text,
-    photo:
-      isHidden(photoField(fields)) && seo?.image?.mediaId !== photo?.mediaId ? undefined : photo,
+    photo: isHidden(photoField(fields)) && !inSeo ? undefined : photo,
   }
 }
 
 /** Не поместился ли текст в описание целиком */
-const isCut = (text: string) => descriptionOf(text) !== text.replace(/\s+/g, ' ').trim()
+const isCut = (text: string) => descriptionOf(text) !== oneLine(text)
+
+const oneLine = (text: string) => text.replace(/\s+/g, ' ').trim()
 
 /** «от 180 000 ₽» → «От 180 000 ₽.»: краткий текст и цена стоят в выдаче одной строкой */
 const sentence = (text: string) =>
   `${text.charAt(0).toUpperCase()}${text.slice(1)}${/[.!?…]$/.test(text) ? '' : '.'}`
 
 /** Видимый текст страницы — из готового HTML её блоков */
-function pageText({ pages, media, customBlocks, learn }: SearchIndexInput, page: SitePage) {
-  // Раздел «Услуги» иначе находился бы на любой запрос о своих услугах — рядом с ними самими
-  const blocks: PageBlock[] = []
-  const lists: string[] = []
-  for (const block of page.content.blocks) {
-    const list = listOn(block, page, pages.records)
-    if (!list?.type.template || list.records.length === 0) {
-      blocks.push(block)
-      continue
-    }
-    // Без карточек, но с тем, что говорит о самой странице: связь и заголовок списка, бывает и H1
-    const { title } = block.props as RecordListProps
-    if (list.relation) {
-      const names = list.records.map((record) => record.title).join(', ')
-      lists.push(sentence(`${list.relation.label}: ${names}`))
-    }
-    if (title) lists.push(title)
-  }
-  const text = visibleText(
+const pageText = (
+  { pages, media, customBlocks, learn }: SearchIndexInput,
+  { content, record }: SitePage,
+) =>
+  visibleText(
     renderToStaticMarkup(
       // Почему свой блок не вывелся, сборка уже написала, когда собирала саму страницу
-      createElement(Page, {
-        content: { ...page.content, blocks },
-        media,
-        customBlocks,
-        learn,
-        records: pages.records,
-        record: page.record,
-      }),
+      createElement(Page, { content, media, customBlocks, learn, records: pages.records, record }),
     ),
   )
-  return { ...text, lines: [...text.lines, ...lists] }
-}
-
-/** Что показывает блок «Список записей» на этой странице; у остальных блоков — ничего */
-const listOn = (block: PageBlock, page: SitePage, index: RecordIndex) =>
-  block.type === 'record-list'
-    ? listedRecords(block.props as RecordListProps, index, page.record)
-    : null
 
 /**
- * Какие поля каждой записи сайт и так показывает: на её странице или в карточках. Остальные в
- * указатель не идут — он открыт всем, а поле могли завести для себя. Считается по записям, а не по
- * типу: список бывает из выбранных вручную или из первых трёх, и цены остальных на сайте нет.
- * Поле-связь списка «из поля записи» сюда не входит: видны только его карточки (pageText)
+ * Поля и связи страницы записи строками «Подпись: значение.»: в HTML подпись стоит отдельно от
+ * значения, и строка выдачи «Ремонт ванной комнаты» не сказала бы, что это услуга. Подписи — те, что
+ * видит посетитель: название поля в типе бывает и для себя. Длинный текст, списки и группы берутся
+ * из HTML страницы
  */
-function shownFields({ allPages, records }: Pick<SitePages, 'allPages' | 'records'>) {
-  const shown = new Map<string, Set<string>>()
-  const add = (id: string, names: readonly string[]) => {
-    const known = shown.get(id) ?? new Set()
-    for (const name of names) known.add(name)
-    shown.set(id, known)
-  }
-  for (const page of allPages) {
-    for (const block of page.content.blocks) {
-      if (block.type === 'record-hero' && page.record) {
-        const fields = records.types.get(page.record.type)?.fields ?? []
-        add(page.record.id, [...alwaysInCard(fields), ...namesOf([highlightField(fields)])])
-      }
-      if (block.type === 'record-fields' && page.record) {
-        const { items } = block.props as RecordFieldsProps
-        add(
-          page.record.id,
-          items.map(({ field }) => field),
-        )
-      }
-      const list = listOn(block, page, records)
-      if (!list) continue
-      const { hiddenFields } = block.props as RecordListProps
-      const names = [
-        ...alwaysInCard(list.type.fields),
-        ...namesOf(optionalCardFields(list.type.fields)).filter(
-          (name) => !hiddenFields.includes(name),
-        ),
-      ]
-      for (const record of list.records) add(record.id, names)
+function labelledTexts(page: SitePage, record: SiteRecord, index: RecordIndex) {
+  return page.content.blocks.flatMap((block): { title: string; text: string }[] => {
+    if (block.type === 'record-fields') {
+      return recordFieldViews(block.props as RecordFieldsProps, record, index).flatMap(
+        ({ title, value }) => {
+          if (value.kind === 'text') return [{ title, text: value.text }]
+          return value.kind === 'records' ? [{ title, text: titlesOf(value.items) }] : []
+        },
+      )
     }
-  }
-  return shown
-}
-
-const namesOf = (fields: readonly (RecordField | undefined)[]) =>
-  fields.flatMap((field) => (field ? [field.name] : []))
-
-/** Краткий текст и фото карточки: скрыть их в списке нельзя */
-const alwaysInCard = (fields: readonly RecordField[]) =>
-  namesOf([shortTextField(fields), photoField(fields)])
-
-/**
- * Поля записи строками «Подпись: значение.»: в HTML подпись стоит отдельно от значения, и строка
- * выдачи «Ремонт ванной комнаты» не сказала бы, что это услуга. Длинный текст, списки и группы
- * берутся из HTML страницы
- */
-function fieldTexts(record: SiteRecord, index: RecordIndex, shown?: ReadonlySet<string>) {
-  const fields = index.types.get(record.type)?.fields.filter(({ name }) => shown?.has(name)) ?? []
-  const items = fields.map(({ name }) => ({ field: name }))
-  return recordFieldViews({ items }, record, index).flatMap(({ title, value }) => {
-    const text =
-      value.kind === 'text'
-        ? value.text
-        : value.kind === 'records'
-          ? value.items.map((item) => item.title).join(', ')
-          : ''
-    return text ? [{ title, text }] : []
+    if (block.type !== 'record-list') return []
+    const props = block.props as RecordListProps
+    const list = listedRecords(props, index, record)
+    // Сами карточки в текст страницы не входят, а то, что работа сделана по этой услуге, — о ней
+    if (!list?.relation || list.records.length === 0) return []
+    return [{ title: props.title?.trim() ?? '', text: titlesOf(list.records) }]
   })
 }
+
+const titlesOf = (items: readonly { title: string }[]) => items.map(({ title }) => title).join(', ')
 
 /** Без повторов и того, что уже есть в заголовке и описании; не длиннее предела */
 function settledLines(lines: readonly string[], known: readonly string[]) {

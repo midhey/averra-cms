@@ -90,6 +90,72 @@ describe('снимок сайта', () => {
     expect(JSON.stringify(site)).not.toMatch(/100 ₽|Черновая/)
   })
 
+  it('поля, которых посетитель не видит, наружу не выходят: ни значение, ни название', async () => {
+    const field = (name: string, label: string, props: object = {}) => ({
+      type: 'text',
+      name,
+      label,
+      ...props,
+    })
+    await type({ preset: 'services' })
+    await saveType('uslugi', {
+      fields: [
+        field('price', 'Цена', { inCard: true, highlight: true }),
+        field('term', 'Срок'),
+        field('cost', 'Себестоимость'),
+      ],
+    })
+    await savePage('-uslugi', {
+      blocks: [{ id: 'f', type: 'record-fields', props: { items: [{ field: 'term' }] } }],
+    })
+    await publishPage('uslugi')
+    const values = (n: number) => ({ price: `цена-${n}`, term: `срок-${n}`, cost: `тайна-${n}` })
+    const first = await add('uslugi', 'a', { values: values(1) })
+    await add('uslugi', 'b', { values: values(2) })
+    // Раздел выводит все записи с ценой; оставляем список из одной
+    await savePage('uslugi', {
+      blocks: [list({ recordType: 'uslugi', pick: 'manual', records: [first.id] })],
+    })
+    const { records: site } = await api.snapshot()
+    expect(site.records.map((record) => record.values)).toEqual([
+      { price: 'цена-1', term: 'срок-1' },
+      { term: 'срок-2' },
+    ])
+    expect(site.types[0]?.fields.map(({ name }) => name)).toEqual(['price', 'term'])
+    expect(JSON.stringify(site)).not.toMatch(/тайна|Себестоимость|цена-2/)
+  })
+
+  it('от значения наружу выходит только видимая часть', async () => {
+    await type({ preset: 'services' })
+    await saveType('uslugi', {
+      fields: [
+        { type: 'textarea', name: 'short', label: 'Кратко', inCard: true },
+        { type: 'link', name: 'doc', label: 'Документ', inCard: true },
+        { type: 'relation', name: 'similar', label: 'Похожие', recordType: 'uslugi', max: 5 },
+      ],
+    })
+    await savePage('-uslugi', {
+      blocks: [list({ source: 'relation', relation: 'similar', limit: 1 })],
+    })
+    await publishPage('uslugi')
+    const short = `${'слово '.repeat(100)}конец-тайна`
+    const doc = { label: 'Сертификат', href: 'https://example.com/tayna' }
+    const b = await add('uslugi', 'b', { values: { doc } })
+    const c = await add('uslugi', 'c')
+    await add('uslugi', 'a', { values: { short, similar: [b.id, c.id] } })
+    await savePage('uslugi', { blocks: [] })
+    const { records: site } = await api.snapshot()
+    const a = site.records.find(({ slug }) => slug === 'uslugi/a')
+    // Краткого текста на странице нет, но её описание — из него
+    expect(a?.values).toEqual({ similar: [b.id] })
+    expect(a?.seo?.description).toMatch(/^слово слово .*…$/)
+    expect(site.records.find(({ id }) => id === b.id)?.values).toEqual({
+      doc: { label: 'Сертификат' },
+    })
+    expect(JSON.stringify(site)).not.toContain('тайна')
+    expect(JSON.stringify(site)).not.toContain('tayna')
+  })
+
   it('id черновиков из списка, собранного вручную, наружу не выходят — ни со страницы, ни из шаблона', async () => {
     await api.services()
     const open = await add('uslugi', 'remont')

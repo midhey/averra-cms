@@ -475,6 +475,7 @@ export {
 export * from './record-blocks'
 export * from './record-presets'
 export * from './record-view'
+export * from './record-visibility'
 export * from './records'
 export * from './search'
 export * from './search-markup'

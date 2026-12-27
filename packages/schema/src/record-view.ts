@@ -254,18 +254,29 @@ export function listedRecords(
         : undefined
   const type = typeKey === undefined ? undefined : index.types.get(typeKey)
   if (!type) return null
-  const found = (
-    relation
-      ? relatedRecords(current?.values[relation.name], type.key, index)
-      : props.pick === 'manual'
-        ? relatedRecords(props.records, type.key, index)
-        : (index.byType.get(type.key) ?? [])
-  ).filter((record) => record.id !== current?.id)
+  const found = relation
+    ? relatedRecords(current?.values[relation.name], type.key, index)
+    : props.pick === 'manual'
+      ? relatedRecords(props.records, type.key, index)
+      : (index.byType.get(type.key) ?? [])
   return {
     type,
-    records: props.limit === undefined ? found : found.slice(0, props.limit),
+    records: firstExcept(found, current?.id, props.limit),
     relation,
   }
+}
+
+/**
+ * Первые limit записей без той, чья страница открыта. Дальше нужного не идём: «Другие услуги» стоят на
+ * каждой из 500 страниц, и полный обход на каждой был бы квадратом
+ */
+function firstExcept(found: readonly SiteRecord[], id: string | undefined, limit = found.length) {
+  const kept: SiteRecord[] = []
+  for (const record of found) {
+    if (kept.length >= limit) break
+    if (record.id !== id) kept.push(record)
+  }
+  return kept
 }
 
 /** Что показать в блоке «Список записей» (listedRecords). null — показывать нечего, блока нет */

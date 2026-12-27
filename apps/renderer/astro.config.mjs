@@ -70,6 +70,18 @@ const toApi = {
   rewrite: (path) => `/api${path.replace(/\/(?=\?|$)/, '')}`,
 }
 
+/**
+ * Поиск выключен — по /search открывается обычная страница сайта, если она есть. На сервере это
+ * решает Caddy по файлу рамки, а здесь — ответ API: рамки нет — 404
+ */
+const searchToApi = {
+  ...toApi,
+  bypass: async (request) => {
+    const answer = await fetch(new URL('/api/search', toApi.target)).catch(() => undefined)
+    return answer?.status === 404 ? request.url : undefined
+  },
+}
+
 export default defineConfig({
   // React нужен только на этапе сборки: блоки превращаются в HTML, JS в браузер не уходит
   integrations: [react(), sitePages],
@@ -81,7 +93,7 @@ export default defineConfig({
       proxy: {
         '^/account(?:/|$)': toApi,
         // Vite сверяет адрес вместе с запросом: /search?q=…
-        '^/search/?(?:\\?|$)': toApi,
+        '^/search/?(?:\\?|$)': searchToApi,
       },
     },
     plugins: [fontFilesPlugin({ as: 'path' })],

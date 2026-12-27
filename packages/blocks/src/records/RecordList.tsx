@@ -75,6 +75,8 @@ export function RecordList({
           role="list"
           className={view.view === 'rows' ? styles.rows : styles.grid}
           data-photos={withPhotos ? '' : undefined}
+          // Поиск по сайту эти карточки не читает: записи находятся сами (search/visible-text.ts)
+          data-own-pages={cards.some((card) => card.href) ? '' : undefined}
         >
           {cards.map((card) => (
             <li

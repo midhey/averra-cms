@@ -111,12 +111,13 @@ type Options = {
   data?: SiteRecords
   header?: Parameters<typeof Header.parse>[0]
   settings?: object
+  url?: null
 }
-const build = ({ pages = [], data, header = {}, settings = {} }: Options) =>
+const build = ({ pages = [], data, header = {}, settings = {}, url }: Options) =>
   searchIndex({
     site: {
       name: 'Студия',
-      url: 'https://remont.example',
+      url: url === null ? null : 'https://remont.example',
       theme: defaultTheme,
       settings: readSiteSettings(settings),
       header: Header.parse({ search: true, ...(header as object) }),
@@ -199,7 +200,7 @@ describe('указатель поиска', () => {
       },
     })
     // Подпись и значение — одной строкой, а не ещё и порознь из HTML
-    expect(entries[0]?.lines).toEqual(['Цена: от 180 000 ₽.', 'Срок: три недели.'])
+    expect(entries[0]?.lines).toEqual(['Срок: три недели.'])
     expect(entries[1]).toMatchObject({ summary: '', lines: ['Услуга: Ремонт ванной комнаты.'] })
     expect(entries[1]).not.toHaveProperty('photo')
   })
@@ -328,15 +329,16 @@ describe('указатель поиска', () => {
         },
       })
       const lines = entries.find(({ href }) => href === '/uslugi/a/')?.lines
-      expect(lines).toEqual(['Похожие: Третья.', 'Смотрите также'])
+      expect(lines).toEqual(['Смотрите также: Третья.'])
     })
 
     it('краткий текст и фото, которых нет ни на сайте, ни в описании страницы, поиск не берёт', () => {
       const [first] = items()
       const values = { short: 'Заметка для себя', photo: { mediaId: PHOTO, alt: 'Ванная' } }
       const own = { description: 'Своё описание', image: { mediaId: A } }
-      const entryOf = (seo?: object) =>
+      const entryOf = (seo?: object, url?: null) =>
         build({
+          ...(url === null && { url }),
           data: {
             types: [
               {
@@ -354,7 +356,88 @@ describe('указатель поиска', () => {
       expect(entryOf()).toMatchObject({ summary: 'Заметка для себя.', photo: { width: 480 } })
       expect(entryOf(own)).toMatchObject({ summary: 'Своё описание.' })
       expect(entryOf(own)).not.toHaveProperty('photo')
+      // Без адреса сайта картинки для соцсетей на странице нет
+      expect(entryOf(undefined, null)).not.toHaveProperty('photo')
     })
+  })
+
+  it('подписи — те, что на сайте: название поля в типе бывает внутренним', () => {
+    const blocks = [
+      { id: 'f', type: 'record-fields', props: { items: [{ field: 'margin', title: 'Скидка' }] } },
+    ]
+    const { entries } = build({
+      data: {
+        ...records,
+        types: [
+          {
+            ...services,
+            template: { ...services.template, content: PageContent.parse({ blocks }) },
+          },
+        ],
+      },
+    })
+    expect(entries[0]?.lines).toContain('Скидка: секрет.')
+    expect(JSON.stringify(entries)).not.toContain('Наценка')
+  })
+
+  it('видно только в карточке списка — всё равно находится: и конец длинного текста, и ссылка', () => {
+    const short = `${'Плитка и сантехника под ключ, '.repeat(12)}в конце гидроизоляция`
+    const type = {
+      ...services,
+      fields: RecordFields.parse([
+        { type: 'textarea', name: 'short', label: 'Кратко', inCard: true },
+        { type: 'link', name: 'doc', label: 'Для менеджера', inCard: true },
+      ]),
+      template: {
+        ...services.template,
+        content: PageContent.parse({ blocks: [text('a', 'Общий текст')] }),
+      },
+    }
+    const doc = { label: 'Сертификат', href: 'https://example.com/doc' }
+    const { entries } = build({
+      data: { types: [type], records: [record('uslugi', 'odna', 'Ванная', { short, doc })] },
+      pages: [
+        page('uslugi', 'Услуги', {
+          blocks: [{ id: 'list', type: 'record-list', props: { recordType: 'uslugi' } }],
+        }),
+      ],
+    })
+    expect(entries[0]?.lines).toEqual(['Сертификат', short, 'Общий текст'])
+  })
+
+  it('заголовок списка — как на странице: первым, без пустых списков и не обрезан', () => {
+    const long = (id: string) => text(id, `${id} ${'слово '.repeat(1900)}`)
+    const list = (id: string, title: string, props: object = {}) => ({
+      id,
+      type: 'record-list',
+      props: { recordType: 'uslugi', title, ...props },
+    })
+    const { entries } = build({
+      data: records,
+      pages: [
+        page('uslugi', 'Услуги', {
+          blocks: [
+            list('a', 'Монтаж'),
+            list('b', 'Архивные проекты', { pick: 'manual' }),
+            long('c'),
+            long('d'),
+          ],
+        }),
+      ],
+    })
+    const lines = entries.find(({ href }) => href === '/uslugi/')?.lines
+    expect(lines?.[0]).toBe('Монтаж')
+    expect(lines).not.toContain('Архивные проекты')
+  })
+
+  it('главная называется так, как её видит посетитель, — заголовком вкладки', () => {
+    const { entries } = build({
+      pages: [
+        page('index', 'Вариант франчайзи', { blocks: [], seo: { title: 'Столярная мастерская' } }),
+        page('ceny', 'Цены', { blocks: [], seo: { title: 'Цены на мебель в Перми' } }),
+      ],
+    })
+    expect(entries.map(({ title }) => title)).toEqual(['Столярная мастерская', 'Цены'])
   })
 
   it('длинный краткий текст: в описании — начало, а целиком — строкой', () => {
