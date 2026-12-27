@@ -421,6 +421,39 @@
   }
 }
 
+/* С лупой и кнопкой в строке всё вместе не помещается и шире телефона: с длинным названием до 48rem
+   кнопка сжималась бы в столбик по букве. Номер в этом виде и так лежит кнопкой в раскрытом меню,
+   «Меню» — значком, а место уступает название */
+@media (max-width: 47.99rem) {
+  .header[data-search][data-mobile-button="row"] .phone {
+    display: none;
+  }
+
+  .header[data-search][data-mobile-button="row"] .actions {
+    flex: none;
+  }
+
+  .header[data-search][data-mobile-button="row"] .button {
+    flex: none;
+    max-width: 12rem;
+  }
+
+  .header[data-search][data-mobile-button="row"] .summaryText {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .header[data-search][data-mobile-button="row"] .summary {
+    justify-content: center;
+    min-width: 2.75rem;
+    padding-inline: var(--space-2);
+  }
+}
+
 /* С лупой на телефоне в строке до четырёх значков: «Меню» — тоже значком, как в концепте, слово
    слышит диктор, промежутки меньше — логотипу остаётся место и на 360 px */
 @media (max-width: 39.99rem) {
@@ -447,23 +480,16 @@
     padding-inline: var(--space-2);
   }
 
-  /* Ещё и кнопка в строке: всё вместе не помещается. Номер в этом виде и так лежит кнопкой в
-     раскрытом меню, а кнопка не сжимается в столбик по букве — уступает название */
-  .header[data-search][data-mobile-button="row"] .phone {
-    display: none;
-  }
-
+  /* Ещё и кнопка в строке: промежутков почти нет, подпись переносится раньше */
   .header[data-search][data-mobile-button="row"] .row {
     gap: var(--space-1);
   }
 
   .header[data-search][data-mobile-button="row"] .actions {
-    flex: none;
     gap: 0;
   }
 
   .header[data-search][data-mobile-button="row"] .button {
-    flex: none;
     max-width: 6.5rem;
     margin-right: var(--space-1);
     padding-inline: var(--space-2);

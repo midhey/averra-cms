@@ -108,7 +108,7 @@ async function expectOneRow(page: Page, parts: Record<string, Locator>, where: s
   expect(await noHorizontalScroll(page), `без горизонтальной прокрутки: ${where}`).toBe(true)
 }
 
-test('лупа во всех раскладках шапки: на 1440, 390 и 360 px строка не переносится', async ({
+test('лупа во всех раскладках шапки: от телефона до 1440 px строка не переносится', async ({
   page,
   demoSite,
 }, testInfo) => {
@@ -164,6 +164,30 @@ test('лупа во всех раскладках шапки: на 1440, 390 и 
       await expectOneRow(page, parts, where)
       await shot(row, testInfo.outputPath(`${where}.png`))
     }
+  }
+
+  // Между телефоном и 48rem с длинным названием кнопка в строке не сжимается в столбик по букве
+  const named = await sites[':siteId'].settings.$patch({
+    param: { siteId },
+    json: { name: 'Студия ремонта и дизайна Ивановой' },
+  })
+  expect(named.status).toBe(200)
+  await publishHeader(siteId, {
+    menu,
+    button,
+    phone: true,
+    search: true,
+    look: { mobileButton: 'row' },
+  })
+  for (const width of [640, 720, 768]) {
+    const where = `long-name-in-row-${width}`
+    await page.setViewportSize({ width, height: 800 })
+    await page.goto(`${urls.renderer}/`)
+    const row = siteHeader(page)
+    const link = row.getByRole('link', { name: button.mobileLabel })
+    await expectOneRow(page, { кнопка: link, меню: row.locator('summary') }, where)
+    expect((await link.boundingBox())?.height, `кнопка в одну строку: ${where}`).toBeLessThan(50)
+    await shot(row, testInfo.outputPath(`${where}.png`))
   }
 
   // Липкая, собранная и прозрачная: на фото первого экрана и после прокрутки лупа на месте
