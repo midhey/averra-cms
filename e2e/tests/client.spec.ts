@@ -81,7 +81,7 @@ test('типы записей — владельцу: по прямому адр
   page,
 }) => {
   for (const access of ['client', 'editor'] as const) {
-    await page.unrouteAll()
+    await page.unrouteAll({ behavior: 'ignoreErrors' })
     await actAs(page, access)
     await page.goto('/record-types')
     await expect(
@@ -99,7 +99,7 @@ test('«Только просмотр» помечен, выключенные �
     ['client', '/theme'],
     ['editor', '/header'],
   ] as const) {
-    await page.unrouteAll()
+    await page.unrouteAll({ behavior: 'ignoreErrors' })
     await actAs(page, access)
     await page.goto(path)
     await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
