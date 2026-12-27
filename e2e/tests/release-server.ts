@@ -3,7 +3,7 @@ import { readFile, stat } from 'node:fs/promises'
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { extname, join, normalize } from 'node:path'
-import { SITE_CSP_FILE } from '@averra/schema'
+import { SEARCH_FRAME_PATH, SEARCH_SLUG, SITE_CSP_FILE } from '@averra/schema'
 import { urls } from '../urls'
 
 // Собранный сайт из папки релиза (PUBLISH_DIR) — как его отдал бы Caddy: тесты сайта смотрят
@@ -54,6 +54,13 @@ async function sendForm(req: IncomingMessage, res: ServerResponse) {
   res.end(Buffer.from(await answer.arrayBuffer()))
 }
 
+/** Поиск — в API, если в релизе есть его рамка: так же решает Caddy */
+async function sendSearch(search: string, res: ServerResponse) {
+  const answer = await fetch(`${urls.api}/api/search${search}`)
+  res.writeHead(answer.status, Object.fromEntries(answer.headers))
+  res.end(Buffer.from(await answer.arrayBuffer()))
+}
+
 /** Статический сервер папки релиза: /адрес → адрес/index.html, нет файла — 404.html */
 export async function serveRelease(root: string) {
   const fileFor = async (path: string) => {
@@ -67,8 +74,11 @@ export async function serveRelease(root: string) {
   }
   const server: Server = createServer((req, res) => {
     void (async () => {
-      const path = new URL(req.url ?? '/', 'http://localhost').pathname
+      const { pathname: path, search } = new URL(req.url ?? '/', 'http://localhost')
       if (req.method === 'POST' && path.startsWith('/api/forms/')) return sendForm(req, res)
+      if (path === `/${SEARCH_SLUG}` && existsSync(join(root, SEARCH_FRAME_PATH, 'index.html'))) {
+        return sendSearch(search, res)
+      }
       const file = await fileFor(path)
       const status = file ? 200 : 404
       const body = await readFile(file ?? join(root, '404.html'))
