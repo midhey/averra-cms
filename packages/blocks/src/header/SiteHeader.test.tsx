@@ -149,6 +149,38 @@ describe('шапка на странице', () => {
     expect(labels(true)).toEqual(['Цены', 'Работы', 'Кабинет'])
   })
 
+  it.each(['classic', 'center', 'double', 'minimal'] as const)(
+    'раскладка %s: лупа — ссылка на /search перед кнопкой, только с включённым поиском',
+    (layout) => {
+      const header = { layout, menu, button: { label: 'Замер', page: 'index' } }
+      expect(render(header).querySelector('a[href="/search"]')).toBeNull()
+      const body = render(
+        { ...header, search: true, sticky: true, condense: true, overlay: true },
+        { account: true, blocks: [photoHero] },
+      )
+      const search = body.querySelector('a[aria-label="Поиск по сайту"]')
+      expect(search?.getAttribute('href')).toBe('/search')
+      expect(search?.getAttribute('aria-current')).toBeNull()
+      // Порядок в строке: «Кабинет», лупа, кнопка
+      expect(search?.previousElementSibling?.getAttribute('href')).toBe('/account')
+      expect(search?.nextElementSibling?.textContent).toBe('Замер')
+      expect(body.querySelector('header')?.hasAttribute('data-search')).toBe(true)
+    },
+  )
+
+  it('на странице поиска лупа — текущая; у короткой шапки лупы нет', () => {
+    const current = render({ search: true }, { slug: 'search' })
+    expect(current.querySelector('a[href="/search"]')?.getAttribute('aria-current')).toBe('page')
+    expect(viewOf({ search: true }, { shortHeader: true })?.search).toBeNull()
+  })
+
+  it('своему шаблону шапки поиск приходит пунктом меню за «Кабинетом»', () => {
+    const custom = { key: 'le-header', props: {} }
+    const items = viewOf({ menu, custom, search: true }, { account: true })?.custom?.data.site.menu
+    expect(items?.map(({ label }) => label)).toEqual(['Цены', 'Работы', 'Кабинет', 'Поиск'])
+    expect(items?.at(-1)).toMatchObject({ href: '/search', current: false, new_tab: false })
+  })
+
   it('не опубликована или скрыта страницей — шапки нет', () => {
     expect(viewOf(null)).toBeNull()
     expect(viewOf({ menu }, { hideHeader: true })).toBeNull()
