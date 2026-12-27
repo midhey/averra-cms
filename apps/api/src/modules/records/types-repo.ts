@@ -23,12 +23,14 @@ import type { Issue } from '../../errors'
 import type { Tx } from '../../mail/outbox'
 import { ordinaryPage } from '../shared/pages'
 import {
-  byPosition,
   formerRecordAddresses,
-  pagesLive,
   type RecordAddress,
-  readRecordFields,
   recordAddresses,
+} from '../shared/record-addresses'
+import {
+  byPosition,
+  pagesLive,
+  readRecordFields,
   recordTypesOf,
   type StoredRecordType,
 } from '../shared/stored-records'

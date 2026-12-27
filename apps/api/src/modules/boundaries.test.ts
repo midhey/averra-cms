@@ -20,13 +20,6 @@ const LEARN_EXCEPTIONS: Record<string, string> = {
     'клиент контейнера озвучки: он нужен только Learn и реализует его интерфейс VoiceHost',
 }
 
-/**
- * Связи модулей, из которых складываются нынешние круги. Список только сокращается: разорвали круг —
- * уберите строку. Новый круг не дописывают сюда, а разрывают: общую функцию — в modules/shared, или
- * её передаёт сборка (app.ts)
- */
-const KNOWN_CYCLES = ['header → sites', 'leads → sites', 'sites → header', 'sites → leads']
-
 type Import = {
   from: string
   /** Файл от src без расширения */
@@ -124,6 +117,13 @@ function cyclicLinks(imports: Import[]) {
     .sort()
 }
 
+/** Связи общего места с модулями: общее ни от кого не зависит */
+const sharedLinks = (imports: Import[]) =>
+  imports.flatMap(({ from, to }) => {
+    const target = moduleOf(to)
+    return moduleOf(from) === 'shared' && target && target !== 'shared' ? [`${from} → ${to}`] : []
+  })
+
 describe('границы модулей', () => {
   const imports = files.flatMap((file) => importsOf(file))
 
@@ -131,8 +131,14 @@ describe('границы модулей', () => {
     expect(learnLinks(imports)).toEqual(Object.keys(LEARN_EXCEPTIONS).sort())
   })
 
-  it('новых кругов между модулями нет, а разорванные вычеркнуты из списка', () => {
-    expect(cyclicLinks(imports)).toEqual([...KNOWN_CYCLES].sort())
+  // Круг не разрешают, а разрывают: общую функцию — в modules/shared, или её передаёт сборка (app.ts)
+  it('кругов между модулями нет', () => {
+    expect(cyclicLinks(imports)).toEqual([])
+  })
+
+  // Иначе общее место само стало бы частью круга, стоит модулям начать друг друга звать через него
+  it('modules/shared не импортирует другие модули', () => {
+    expect(sharedLinks(imports)).toEqual([])
   })
 })
 
@@ -171,6 +177,14 @@ describe('сама проверка', () => {
       ...importsOf('modules/c/x.ts', `import { a } from '../a/x'`),
     ])
     expect(links).toEqual(['a → b', 'b → c', 'c → a'])
+  })
+
+  it('находит модуль, который импортирует общее место', () => {
+    const file = 'modules/shared/x.ts'
+    const links = sharedLinks(
+      importsOf(file, `import '../pages/x'; import './y'; import '../../db'`),
+    )
+    expect(links).toEqual([`${file} → modules/pages/x`])
   })
 
   it('видит модуль, подключённый целиком через его index.ts', () => {

@@ -16,12 +16,8 @@ import { records, recordTypes, sites } from '../../db/schema'
 import type { Issue } from '../../errors'
 import type { Tx } from '../../mail/outbox'
 import { missingMediaIssues } from '../shared/media-refs'
-import {
-  byPosition,
-  recordAddresses,
-  recordTypesOf,
-  type StoredRecordType,
-} from '../shared/stored-records'
+import { recordAddresses } from '../shared/record-addresses'
+import { byPosition, recordTypesOf, type StoredRecordType } from '../shared/stored-records'
 import {
   applyMoves,
   lockedPages,

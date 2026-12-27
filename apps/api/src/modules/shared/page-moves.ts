@@ -4,7 +4,7 @@ import { alias } from 'drizzle-orm/pg-core'
 import type { Db } from '../../db/client'
 import { pageMoves, pages } from '../../db/schema'
 import type { Tx } from '../../mail/outbox'
-import { movedRecordSlug, publishedRecordMoves, recordAt } from './stored-records'
+import { movedRecordSlug, publishedRecordMoves, recordAt } from './record-addresses'
 
 // Прежние адреса перенесённых страниц (таблица page_moves) и записей (record_moves). Строка ведёт
 // на саму страницу, а не на адрес, поэтому цепочек не бывает: сколько бы раз страницу ни переносили,

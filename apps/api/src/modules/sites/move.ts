@@ -16,13 +16,13 @@ import type { Tx } from '../../mail/outbox'
 import { placeDefinitions } from '../custom-blocks/repo'
 import type { LearnForSite } from '../shared/learn-for-site'
 import { ordinaryPage } from '../shared/pages'
-import { effectiveSiteUrl } from '../shared/site-url'
 import {
   formerRecordAddresses,
   type RecordAddress,
-  readRecordFields,
   recordAddresses,
-} from '../shared/stored-records'
+} from '../shared/record-addresses'
+import { effectiveSiteUrl } from '../shared/site-url'
+import { readRecordFields } from '../shared/stored-records'
 import { readStoredSettings } from '../shared/stored-settings'
 
 // Перенос страниц между разделами и подъём вложенных при удалении раздела. Записи живут внутри
