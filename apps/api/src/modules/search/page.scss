@@ -1,0 +1,273 @@
+// Содержимое страницы поиска (page.ts). Собирается в строку TS (page-css.ts) командой
+// `pnpm --filter @averra/ui build:learn-css`. Стоит внутри страницы сайта, поэтому все правила —
+// под .site-search, а цвета, шрифты и скругления — только переменные темы сайта. Кнопка, крошки и
+// ссылка — CSS мастеров блоков как есть: поправили мастер — поправился и поиск
+@use "sass:meta";
+
+.site-search {
+  @include meta.load-css("../../../../../packages/blocks/src/ui/Button.module.css");
+
+  .trail {
+    @include meta.load-css("../../../../../packages/blocks/src/breadcrumbs/Breadcrumbs.module.css");
+  }
+
+  .nothing {
+    @include meta.load-css("../../../../../packages/blocks/src/ui/TextLink.module.css");
+  }
+
+  // Края — как у блоков сайта (Section.module.css) и у крошек над содержимым
+  .body {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 1.375rem;
+    max-inline-size: calc(var(--container) + 2 * var(--space-4));
+    margin-inline: auto;
+    padding: 1.375rem var(--space-4) 3rem;
+  }
+
+  // Главный заголовок — как у раздела записей (RecordList.module.css): 34 и 52 px
+  h1 {
+    font-size: clamp(2.125rem, 1.632rem + 2.02vw, 3.25rem);
+    line-height: 1.1;
+    letter-spacing: -0.02em;
+  }
+
+  form {
+    display: flex;
+    gap: 0.5rem;
+    max-inline-size: 53.75rem;
+  }
+
+  form .button {
+    flex: none;
+
+    // Ровно 48 px, как поле рядом: с межстрочным сайта (1.6) кнопка выше на полтора
+    line-height: 1.5;
+  }
+
+  label {
+    position: relative;
+    flex: 1;
+    min-inline-size: 0;
+  }
+
+  label svg {
+    position: absolute;
+    inset-block-start: calc(50% - 0.625rem);
+    inset-inline-start: 1rem;
+    color: var(--color-muted);
+    pointer-events: none;
+  }
+
+  input {
+    inline-size: 100%;
+    block-size: 3rem;
+    margin: 0;
+    padding: 0 1rem 0 2.875rem;
+    border: 1px solid var(--color-muted);
+    border-radius: var(--radius);
+    color: inherit;
+    background: transparent;
+    font: inherit;
+    font-size: 1.0625rem;
+
+    // Safari рисует поле поиска по-своему: со своей высотой и скруглением
+    appearance: none;
+  }
+
+  .chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.625rem;
+  }
+
+  // Та же таблетка, что у фильтра списка записей (RecordList.module.css): там это радиокнопка,
+  // здесь — ссылка, поэтому выбранная отмечена aria-current
+  .pill {
+    display: flex;
+    gap: 0.5rem;
+    align-items: center;
+    min-inline-size: 0;
+    min-block-size: 2.75rem;
+    padding: 0.375rem 1.125rem;
+    border: 1px solid var(--color-muted);
+    border-radius: 1.375rem;
+    color: var(--color-text);
+    font-weight: 600;
+    line-height: 1.3;
+    text-decoration: none;
+  }
+
+  .pill:hover {
+    background: var(--color-surface);
+  }
+
+  .pill[aria-current] {
+    border-color: var(--color-accent);
+    color: var(--color-on-accent);
+    background: var(--color-accent);
+  }
+
+  .pill span {
+    font-weight: 400;
+  }
+
+  .results,
+  .nothing {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.75rem;
+    max-inline-size: 53.75rem;
+  }
+
+  .results h2 {
+    color: var(--color-muted);
+    font-family: inherit;
+    font-size: 1rem;
+    font-weight: 400;
+    line-height: 1.5;
+  }
+
+  ul {
+    margin: 0;
+    padding: 0;
+    border-block-end: 1px solid var(--color-border);
+    list-style: none;
+  }
+
+  li[id] {
+    border-block-start: 1px solid var(--color-border);
+  }
+
+  // Ссылка — вся строка: так её проще нажать пальцем
+  li[id] > a {
+    display: flex;
+    gap: 0.875rem;
+    align-items: flex-start;
+    justify-content: space-between;
+    padding-block: 1.125rem;
+    color: var(--color-text);
+    text-decoration: none;
+  }
+
+  li[id] > a:hover .name {
+    text-decoration: underline;
+  }
+
+  .what {
+    display: grid;
+    gap: 0.375rem;
+    min-inline-size: 0;
+    line-height: 1.5;
+  }
+
+  .place {
+    color: var(--color-muted);
+    font-size: var(--text-sm);
+  }
+
+  .name {
+    font-size: 1.125rem;
+    font-weight: 600;
+    line-height: 1.3;
+  }
+
+  .text {
+    max-inline-size: 42em;
+    color: var(--color-muted);
+  }
+
+  picture {
+    flex: none;
+    inline-size: 5.5rem;
+  }
+
+  img {
+    display: block;
+    inline-size: 100%;
+    block-size: auto;
+    aspect-ratio: 4 / 3;
+    border-radius: calc(var(--radius) * 1.5);
+    object-fit: cover;
+  }
+
+  // Цвет надписи — как у слов рядом, выделяет фон. Смесь с фоном темы читается и на тёмной; где
+  // смешать нечем (Safari до 16.2) — подчёркивание, чтобы слово всё же было видно
+  mark {
+    border-radius: 0.1875rem;
+    color: inherit;
+    background: transparent;
+    text-decoration: underline;
+  }
+
+  @supports (color: color-mix(in srgb, currentcolor, transparent)) {
+    mark {
+      background: color-mix(in srgb, var(--color-accent) 20%, var(--color-background));
+      text-decoration: none;
+    }
+  }
+
+  // Второстепенная кнопка под списком — как у списка записей
+  .more {
+    --button-outline: var(--color-muted);
+    --button-outline-width: 1px;
+
+    margin-block-start: 0.5rem;
+  }
+
+  .nothing {
+    gap: 0.875rem;
+  }
+
+  .nothing h2 {
+    font-size: 1.5rem;
+    line-height: 1.2;
+    letter-spacing: -0.01em;
+  }
+
+  .nothing p {
+    max-inline-size: 36em;
+    font-size: 1.0625rem;
+  }
+
+  .nothing nav {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.75rem 1.5rem;
+    font-size: 1.0625rem;
+  }
+
+  @media (width >= 40rem) {
+    .body {
+      gap: 2rem;
+      padding-block: 2rem 4.5rem;
+    }
+
+    form {
+      gap: 0.75rem;
+    }
+
+    li[id] > a {
+      gap: 1.5rem;
+      padding-block: 1.5rem;
+    }
+
+    .name {
+      font-size: 1.25rem;
+    }
+
+    picture {
+      inline-size: 9.25rem;
+    }
+  }
+
+  // Контрастная тема Windows заливку сбрасывает: выбранное — системным выделением
+  @media (forced-colors: active) {
+    .pill[aria-current] {
+      border-color: Highlight;
+      color: HighlightText;
+      background: Highlight;
+      forced-color-adjust: none;
+    }
+  }
+}

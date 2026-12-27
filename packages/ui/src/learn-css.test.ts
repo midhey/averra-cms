@@ -3,12 +3,14 @@ import { cabinetPageCss } from '../../../apps/api/src/modules/cabinet/page-css'
 import { leadPageCss } from '../../../apps/api/src/modules/leads/page-css'
 import { paymentPageCss } from '../../../apps/api/src/modules/learn/payment-page-css'
 import { referenceKitCss } from '../../../apps/api/src/modules/learn/reference-kit-css'
+import { searchPageCss } from '../../../apps/api/src/modules/search/page-css'
 import {
   cabinetPageStyle,
   compileServerCss,
   leadPageStyle,
   learnServerCss,
   paymentPageStyle,
+  searchPageStyle,
   serverStyles,
   withoutRangeQueries,
 } from '../tools/learn-css'
@@ -74,6 +76,25 @@ describe('CSS личного кабинета', () => {
 
   it('собран из cabinet/page.scss (иначе — pnpm --filter @averra/ui build:learn-css)', () => {
     expect(cabinetPageCss).toBe(css)
+  })
+
+  it('берёт цвета только из темы сайта', () => {
+    expect(css).not.toMatch(/#[\da-f]{3,8}\b/iu)
+  })
+})
+
+describe('CSS страницы поиска', () => {
+  const css = compileServerCss(searchPageStyle)
+
+  it('собран из search/page.scss и мастеров блоков (иначе — pnpm --filter @averra/ui build:learn-css)', () => {
+    expect(searchPageCss).toBe(css)
+  })
+
+  it('мастера — внутри своей области: шапку и подвал сайта не задевают', () => {
+    expect(css).toContain('.site-search .button{')
+    expect(css).toContain('.site-search .trail .crumbs{')
+    expect(css).toContain('.site-search .nothing .link{')
+    expect(css).not.toMatch(/[}{,]\s*(?:\.(?:button|crumbs|link)|a|body|\*)[\s{:,]/u)
   })
 
   it('берёт цвета только из темы сайта', () => {

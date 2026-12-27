@@ -49,6 +49,7 @@ import { previewLinksRoutes, publicPreviewRoutes } from './modules/preview/route
 import { profileRoutes } from './modules/profile/routes'
 import { recordsRoutes, recordTypesRoutes } from './modules/records/routes'
 import { revisionsRoutes } from './modules/revisions/routes'
+import { type SearchSource, searchRoutes } from './modules/search/routes'
 import { iconsRoutes } from './modules/settings/icons'
 import { settingsRoutes } from './modules/settings/routes'
 import { FALLBACK_PREFIX, type ReleaseNotFoundPage, siteRoutes } from './modules/site/routes'
@@ -110,6 +111,8 @@ export type AppDeps = {
   cabinet?: Cabinet | undefined
   /** Рамка кабинета из текущей версии сайта: шапка, подвал и тема клиента */
   accountFrame?: (() => Promise<string | undefined>) | undefined
+  /** Рамка и указатель поиска из текущей версии сайта */
+  searchSource?: SearchSource | undefined
   paymentProvider?: PaymentProvider
   learnAttemptRetentionDays?: number
   /**
@@ -378,6 +381,7 @@ export function createApp(deps: AppDeps) {
         frame: deps.accountFrame,
       }),
     )
+    .route('/search', searchRoutes({ source: deps.searchSource, log }))
 
   app.notFound((c) => c.json({ error: { code: 'not_found', message: 'Не найдено' } }, 404))
 

@@ -46,6 +46,8 @@ const publicRoutes = [
   /^\/api\/site\/fallback(\/[\s\S]*)?$/,
   /^\/api\/media\/[^/]+\/[^/]+$/,
   /^\/api\/password-reset$/,
+  // Поиск по сайту: в указателе только видимое посетителю (modules/search)
+  /^\/api\/search$/,
   // Личный кабинет посетителя сайта: вход у него свой (modules/cabinet)
   /^\/api\/account(?:\/(?:profile|delete|passkey|passkey\.js)?)?$/,
 ]

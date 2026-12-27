@@ -1,5 +1,6 @@
 import { link, mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { dirname, extname, join } from 'node:path'
+import { SEARCH_INDEX_FILE } from '@averra/schema'
 import { type MediaStorage, mediaKey } from '../media/storage'
 
 // Что кладётся в папку релиза кроме того, что собрал Astro, и что из неё убирается
@@ -60,7 +61,9 @@ export async function copyReferencedMedia({
   mediaIds: ReadonlySet<string>
   previousDir?: string
 }) {
-  const pages = (await filesOf(outDir)).filter(isPage)
+  // Фото в выдаче поиска берёт из указателя API: ни на одной странице такого адреса может не быть
+  const searchIndex = join(outDir, SEARCH_INDEX_FILE)
+  const pages = (await filesOf(outDir)).filter((path) => isPage(path) || path === searchIndex)
   const html = (await Promise.all(pages.map((page) => readFile(page, 'utf8')))).join('\n')
   const refs = referencedMedia(html).filter((ref) => mediaIds.has(ref.mediaId))
   for (const { mediaId, file } of refs) {

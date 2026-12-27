@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
@@ -6,6 +6,7 @@ import {
   INSTALLATION_LINK,
   installationLinkTarget,
   installationNotFoundPage,
+  installationSearch,
   linkInstallationSite,
 } from './installation-link'
 
@@ -44,6 +45,36 @@ describe('ссылка main на сайт установки', () => {
     expect(await installationLinkTarget(dir)).toBe(second)
     await writeFile(join(dir, second, 'marker.txt'), 'второй')
     expect(await readFile(join(dir, INSTALLATION_LINK, 'marker.txt'), 'utf8')).toBe('второй')
+  })
+})
+
+describe('поиск текущей версии сайта', () => {
+  it('рамка, CSP и указатель — из одного релиза; без рамки или сборки — ничего', async () => {
+    const dir = await publishDir()
+    const source = installationSearch(dir)
+    expect(await source()).toBeUndefined()
+    await linkInstallationSite(dir, first)
+    expect(await source()).toBeUndefined()
+
+    const release = async (name: string) => {
+      const path = join(dir, first, 'releases', name)
+      await mkdir(join(path, '_averra', 'search'), { recursive: true })
+      await rm(join(dir, first, 'current'), { recursive: true, force: true })
+      await symlink(path, join(dir, first, 'current'), 'junction')
+      return path
+    }
+    const old = await release('old')
+    const withoutFrame = await source()
+    expect(await withoutFrame?.read()).toBeUndefined()
+    await writeFile(join(old, '_averra', 'search', 'index.html'), 'рамка')
+    await writeFile(join(old, '_averra', 'search.json'), '{}')
+    await writeFile(join(old, '_averra', 'csp.txt'), "default-src 'self'\n")
+    const before = await source()
+
+    // Опубликовали новую версию между запросом версии и чтением файлов
+    await release('new')
+    expect(await before?.read()).toEqual({ frame: 'рамка', csp: "default-src 'self'", index: '{}' })
+    expect((await source())?.version).not.toBe(before?.version)
   })
 })
 

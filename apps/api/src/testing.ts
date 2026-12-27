@@ -113,6 +113,7 @@ export async function createTestApi({
   // Страница 404 текущей версии сайта на сервере (fallback домена сайта)
   notFoundPage,
   accountFrame,
+  searchSource,
   // Карточки для соцсетей: тест очереди даёт свою отрисовку, остальные — настоящую на sharp
   ogCards = sharpOgCards(),
   // Bot API Telegram: адрес фейкового сервера (notifications/testing/fake-telegram.ts) или свой
@@ -130,6 +131,7 @@ export async function createTestApi({
   learnAppUrl?: string
   notFoundPage?: () => Promise<ReleaseNotFoundPage | undefined>
   accountFrame?: () => Promise<string | undefined>
+  searchSource?: import('./modules/search/routes').SearchSource
   published?: PublishedSite
   version?: string
   host?: HostStatus
@@ -263,6 +265,7 @@ export async function createTestApi({
       : undefined,
     notFoundPage,
     accountFrame,
+    searchSource,
     cabinet: createCabinet(db, {
       origin: testOrigins.site,
       secret: await deriveAccountSecret(DEV_AUTH_SECRET),

@@ -99,6 +99,19 @@ describe('файлы релиза', () => {
     expect((await stat(file)).nlink).toBe(2)
   })
 
+  it('кладёт фото, которое есть только в указателе поиска', async () => {
+    const storage = await storageWithImage()
+    const outDir = await tempDir('search')
+    await mkdir(join(outDir, '_averra'))
+    await writeFile(join(outDir, 'index.html'), '<p>Без картинок</p>')
+    await writeFile(
+      join(outDir, '_averra', 'search.json'),
+      JSON.stringify({ entries: [{ photo: { url: `/media/${mediaId}/960.jpg` } }] }),
+    )
+    await copyReferencedMedia({ outDir, siteId, storage, mediaIds: published })
+    expect(await readdir(join(outDir, 'media', mediaId))).toEqual(['960.jpg'])
+  })
+
   it('нет файла в медиатеке — ошибка, а не сайт без картинки', async () => {
     const outDir = await tempDir('out')
     await writeFile(join(outDir, 'index.html'), pageHtml('x'))
