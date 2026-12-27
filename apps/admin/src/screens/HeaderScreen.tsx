@@ -648,6 +648,18 @@ function HeaderEditor(props: EditorProps) {
                         onChange={(event) => change({ ...form, phone: event.target.checked })}
                       />
                     )}
+                    {/* И у своего вида: лупу он получает пунктом меню, а страница /search своя */}
+                    <Switch
+                      label="Поиск по сайту"
+                      name="search"
+                      hint="Лупа в шапке и страница /search. Ищет по страницам и записям, кроме закрытых от поисковиков"
+                      error={errorOf('search')}
+                      checked={form.search}
+                      disabled={readOnly}
+                      onChange={(event) =>
+                        change({ ...form, search: event.target.checked }, 'search')
+                      }
+                    />
                   </div>
                 </Section>
 
