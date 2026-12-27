@@ -9,6 +9,7 @@ import {
   MAIN_PAGE_SLUG,
   overlayFits,
   plainAccent,
+  SEARCH_SLUG,
   sameHeader,
   sameHeaderLook,
   showsPageCrumbs,
@@ -149,6 +150,25 @@ async function logoIssuesOf(db: Db | Tx, siteId: string, header: Header): Promis
   return found ? [] : [{ path: 'logo', message: 'Картинки нет в медиатеке сайта: выберите другую' }]
 }
 
+/**
+ * Страница /search из времён до поиска: с включённым поиском по этому адресу открывался бы он, а не
+ * она. Записи проверять не нужно: их адреса всегда внутри раздела (раздел/запись)
+ */
+async function searchIssuesOf(db: Db | Tx, siteId: string, header: Header): Promise<Issue[]> {
+  if (!header.search) return []
+  const [page] = await db
+    .select({ title: pages.title })
+    .from(pages)
+    .where(and(eq(pages.siteId, siteId), eq(pages.slug, SEARCH_SLUG), ordinaryPage))
+  if (!page) return []
+  return [
+    {
+      path: 'search',
+      message: `Адрес /${SEARCH_SLUG} занят страницей «${page.title}»: удалите её или смените ей адрес`,
+    },
+  ]
+}
+
 export function headerRepo(db: Db | Tx) {
   return {
     async read(siteId: string): Promise<HeaderState | undefined> {
@@ -164,6 +184,9 @@ export function headerRepo(db: Db | Tx) {
 
     /** Логотип — картинка медиатеки этого сайта (SVG можно): чужую или удалённую не поставить */
     logoIssues: (siteId: string, header: Header) => logoIssuesOf(db, siteId, header),
+
+    /** Поиск не включить, пока адрес /search занят страницей */
+    searchIssues: (siteId: string, header: Header) => searchIssuesOf(db, siteId, header),
 
     /**
      * Черновик шапки. Сайт на сервере не меняется. undefined — сайта нет. lookLocked — вид менять
@@ -222,6 +245,7 @@ export function headerRepo(db: Db | Tx) {
         // Свой вид — только опубликованное определение шапки, и его поля должны подойти
         const problem = [
           ...(await logoIssuesOf(tx, siteId, draft)),
+          ...(await searchIssuesOf(tx, siteId, draft)),
           ...check(draft, await targetsOf(tx, siteId)),
           ...customPlaceIssues(
             draft.custom,

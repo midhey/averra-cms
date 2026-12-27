@@ -467,6 +467,50 @@ describe('логотип', () => {
   })
 })
 
+describe('поиск по сайту', () => {
+  const addSearchPage = () =>
+    db.insert(pages).values({
+      siteId: demoSiteId,
+      slug: 'search',
+      title: 'Старый поиск',
+      draft: { blocks: [] },
+    })
+  const taken = [
+    {
+      path: 'search',
+      message: 'Адрес /search занят страницей «Старый поиск»: удалите её или смените ей адрес',
+    },
+  ]
+  afterAll(async () => {
+    await db.delete(pages).where(eq(pages.slug, 'search'))
+  })
+
+  it('включается черновиком и выходит в снимок с публикацией', async () => {
+    await db.delete(pages).where(eq(pages.slug, 'search'))
+    await ok(await save({ search: true }))
+    await ok(await publish())
+    expect((await snapshotHeader())?.search).toBe(true)
+  })
+
+  it('адрес /search занят страницей — не сохранить и не опубликовать', async () => {
+    await db.delete(pages).where(eq(pages.slug, 'search'))
+    await ok(await save({ search: true }))
+    await addSearchPage()
+
+    const published = await publish()
+    expect(published.status).toBe(409)
+    expect((await problemOf(published)).issues).toEqual(taken)
+
+    const saved = await save({ search: true })
+    expect(saved.status).toBe(409)
+    expect((await problemOf(saved)).issues).toEqual(taken)
+
+    // С выключенным поиском старая страница шапке не мешает
+    await ok(await save({ search: false }))
+    await ok(await publish())
+  })
+})
+
 describe('права', () => {
   it('меняют владелец и администратор сайта; редактор — только читает', async () => {
     const admin = await api.loginAs('client')
