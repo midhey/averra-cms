@@ -422,9 +422,9 @@ export function mergeRecordValues(
 
 /**
  * Пункты повторителя вместе со значениями удалённых полей. Своего id у пункта нет, поэтому прежний
- * узнаётся по содержимому, где бы он теперь ни стоял. Правили один пункт — остальные узнаны, и он
- * тоже. Правили несколько сразу — чьё значение, не узнать, и у них оно пропадает: цена у чужого
- * тарифа хуже пустой
+ * узнаётся по содержимому, где бы он теперь ни стоял. Изменённый не узнаётся, даже если он один:
+ * тариф могли переименовать, а могли убрать и завести на его месте другой. Одинаковые пункты, часть
+ * которых убрали, тоже не различить. Тогда значение пропадает: цена у чужого тарифа хуже пустой
  */
 function mergeItems(
   fields: readonly CustomField[],
@@ -440,17 +440,16 @@ function mergeItems(
         ),
       ),
     )
-  const left = rest.map((item) => ({ item, content: content(item) }))
-  const found = next.map((item) => {
+  const before = Map.groupBy(rest, content)
+  const after = Map.groupBy(next, content)
+  return next.map((item) => {
+    if (!isObject(item)) return item
     const same = content(item)
-    const at = left.findIndex((candidate) => candidate.content === same)
-    return at === -1 ? undefined : left.splice(at, 1)[0]?.item
+    const twins = after.get(same) ?? []
+    const candidates = before.get(same) ?? []
+    const known = candidates.length === twins.length ? candidates[twins.indexOf(item)] : undefined
+    return mergeRecordValues(fields, known, item)
   })
-  const changed = found.filter((item) => item === undefined).length
-  const only = changed === 1 && left.length === 1 ? left[0]?.item : undefined
-  return next.map((item, index) =>
-    isObject(item) ? mergeRecordValues(fields, found[index] ?? only, item) : item,
-  )
 }
 
 /**
