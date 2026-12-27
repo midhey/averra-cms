@@ -280,6 +280,8 @@ const headerFields = {
   condense: z.boolean().default(false).meta({ title: 'Собирается при прокрутке' }),
   overlay: z.boolean().default(false).meta({ title: 'Прозрачная на первом экране' }),
   phone: z.boolean().default(false).meta({ title: 'Телефон из «SEO → Организация»' }),
+  /** Лупа в шапке и страница /search. Рамку и указатель поиска сборка кладёт только с ним */
+  search: z.boolean().default(false).meta({ title: 'Поиск по сайту' }),
   button: HeaderButton.nullable().default(null).meta({ title: 'Кнопка в шапке' }),
   logo: MediaId.nullable().default(null).meta({ title: 'Логотип' }),
   brand: HeaderBrand.default('image').meta({ title: 'Логотип в шапке' }),
@@ -411,6 +413,7 @@ export function readHeader(stored: unknown, onInvalid?: (field: string) => void)
     condense: read('condense'),
     overlay: read('overlay'),
     phone: read('phone'),
+    search: read('search'),
     button: read('button', knownLinkKeys(source.button)),
     logo: read('logo'),
     brand: read('brand'),

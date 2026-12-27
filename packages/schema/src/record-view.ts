@@ -390,8 +390,8 @@ function fieldValue(
   }
 }
 
-/** Краткий текст для описания: одной строкой и не длиннее, чем принимает SEO */
-function descriptionOf(text: string) {
+/** Краткий текст для описания и для выдачи поиска: одной строкой и не длиннее, чем принимает SEO */
+export function descriptionOf(text: string) {
   const line = text.replace(/\s+/g, ' ').trim()
   if (line.length <= SEO_DESCRIPTION_MAX) return line
   const cut = line.slice(0, SEO_DESCRIPTION_MAX - 1)

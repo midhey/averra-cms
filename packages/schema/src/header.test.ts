@@ -41,6 +41,7 @@ describe('Header', () => {
       condense: false,
       overlay: false,
       phone: false,
+      search: false,
       button: null,
       logo: null,
       brand: 'image',
@@ -77,6 +78,15 @@ describe('Header', () => {
       logo: null,
     })
     expect(Header.safeParse({ ...input, logoHighlight: 'а'.repeat(81) }).success).toBe(false)
+  })
+
+  it('поиск: у старой шапки выключен, непонятное значение — тоже', () => {
+    const { search: _search, ...stored } = { ...defaultHeader, phone: true }
+    expect(readHeader(stored)).toEqual({ ...defaultHeader, phone: true })
+    expect(readHeader({ ...stored, search: true }).search).toBe(true)
+    const invalid: string[] = []
+    expect(readHeader({ search: 'да' }, (field) => invalid.push(field)).search).toBe(false)
+    expect(invalid).toEqual(['search'])
   })
 
   it('четыре раскладки, у каждой подпись для людей', () => {
