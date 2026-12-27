@@ -2,7 +2,15 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, Outlet, useRouterState } from '@tanstack/react-router'
 import { useEffect, useRef } from 'react'
 import { messageOf } from '../errors'
-import { currentSiteQuery, mailQuery, meQuery, queryKeys, siteQuery, statusQuery } from '../queries'
+import {
+  currentSiteQuery,
+  mailQuery,
+  meQuery,
+  queryKeys,
+  recordTypesQuery,
+  siteQuery,
+  statusQuery,
+} from '../queries'
 import {
   AppShell,
   NavGroup,
@@ -22,8 +30,10 @@ import {
   type DevSectionId,
   devSections,
   roleName,
-  type SiteSectionId,
+  type SiteSection,
+  type StaticSectionId,
   sectionAt,
+  sectionLinks,
   seesInstallation,
   siteSectionGroups,
 } from './sidebar-model'
@@ -59,9 +69,10 @@ const siteLinks = {
   notifications: { to: '/notifications', exact: false },
   seo: { to: '/seo', exact: false },
   settings: { to: '/settings', exact: false },
-} as const satisfies Record<SiteSectionId, { to: string; exact: boolean }>
+} as const satisfies Record<StaticSectionId, { to: string; exact: boolean }>
 
 const devLinks = {
+  'record-types': { to: '/record-types', exact: false },
   blocks: { to: '/blocks', exact: false },
   script: { to: '/script', exact: false },
   tokens: { to: '/tokens', exact: false },
@@ -104,6 +115,12 @@ function AdminSidebar() {
     enabled: installation !== undefined,
     retryOnMount: false,
   })
+  // Не загрузились — панель без пунктов типов: остальные разделы от этого не зависят
+  const recordTypes = useQuery({
+    ...recordTypesQuery(installation?.id ?? ''),
+    enabled: installation !== undefined,
+    retryOnMount: false,
+  })
   useRoleRefreshOnNavigation(installation?.id)
   const pathname = useRouterState({ select: (state) => state.location.pathname })
   if (!me) return null
@@ -116,26 +133,23 @@ function AdminSidebar() {
       <NavStack>
         {current && (
           <NavGroups label="Разделы сайта">
-            {siteSectionGroups(current).map((group) => (
+            {siteSectionGroups({
+              ...current,
+              ...(recordTypes.data && { recordTypes: recordTypes.data }),
+            }).map((group) => (
               <NavGroup
                 key={group.title}
                 title={group.title}
-                current={sectionAt(pathname, group.sections, siteLinks)}
+                current={sectionAt(
+                  pathname,
+                  group.sections,
+                  sectionLinks(siteLinks, group.sections),
+                )}
                 badge={leadsBadge(group.sections.find(({ id }) => id === 'leads')?.badge)}
               >
                 {group.sections.map((section) => (
                   <li key={section.id}>
-                    <Link
-                      to={siteLinks[section.id].to}
-                      activeOptions={{ exact: siteLinks[section.id].exact }}
-                      className={navLinkClassName}
-                    >
-                      <NavLinkContent
-                        icon={section.icon}
-                        label={section.label}
-                        badge={leadsBadge(section.badge)}
-                      />
-                    </Link>
+                    <SectionLink section={section} />
                   </li>
                 ))}
               </NavGroup>
@@ -173,6 +187,26 @@ function AdminSidebar() {
         />
       </SidebarSection>
     </>
+  )
+}
+
+/** Пункт раздела. У типа записей адрес — с ключом типа, остальные стоят на своих местах */
+function SectionLink({ section }: { section: SiteSection }) {
+  const content = (
+    <NavLinkContent icon={section.icon} label={section.label} badge={leadsBadge(section.badge)} />
+  )
+  if (section.recordType !== undefined) {
+    return (
+      <Link to="/records/$type" params={{ type: section.recordType }} className={navLinkClassName}>
+        {content}
+      </Link>
+    )
+  }
+  const { to, exact } = siteLinks[section.id as StaticSectionId]
+  return (
+    <Link to={to} activeOptions={{ exact }} className={navLinkClassName}>
+      {content}
+    </Link>
   )
 }
 

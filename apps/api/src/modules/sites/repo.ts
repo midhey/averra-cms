@@ -24,8 +24,10 @@ import type { Tx } from '../../mail/outbox'
 import { customBlocksRepo } from '../custom-blocks/repo'
 import { cssMediaIds } from '../custom-blocks/service'
 import { mediaGone } from '../shared/media-library'
+import { ordinaryPage } from '../shared/pages'
 import { publishedFooter } from '../shared/stored-footer'
 import { publishedHeader } from '../shared/stored-header'
+import { publishedRecords, recordAt, recordContents } from '../shared/stored-records'
 import { readStoredSettings } from '../shared/stored-settings'
 import { publishedTheme } from '../shared/stored-theme'
 import { lockPageTree } from './move'
@@ -47,7 +49,7 @@ async function sectionExists(tx: Tx, siteId: string, slug: string) {
   const [section] = await tx
     .select({ id: pages.id })
     .from(pages)
-    .where(and(eq(pages.siteId, siteId), eq(pages.slug, parent)))
+    .where(and(eq(pages.siteId, siteId), eq(pages.slug, parent), ordinaryPage))
   return section !== undefined
 }
 
@@ -63,6 +65,7 @@ export function sitesRepo(db: Db) {
     const q = filters.q?.replace(/[\\%_]/g, '\\$&')
     return and(
       eq(pages.siteId, siteId),
+      ordinaryPage,
       q ? or(ilike(pages.title, `%${q}%`), ilike(pages.slug, `%${q}%`)) : undefined,
       filters.state === 'draft' ? isNull(pages.published) : undefined,
       filters.state === 'published' ? isNotNull(pages.published) : undefined,
@@ -241,7 +244,7 @@ export function sitesRepo(db: Db) {
           )`,
         })
         .from(pages)
-        .where(eq(pages.siteId, siteId))
+        .where(and(eq(pages.siteId, siteId), ordinaryPage))
         .orderBy(sql`${pages.slug} <> ${MAIN_PAGE_SLUG}`, asc(pages.slug))
     },
 
@@ -253,6 +256,7 @@ export function sitesRepo(db: Db) {
       return row?.total ?? 0
     },
 
+    /** Страница или шаблон страницы записи: шаблон открывают в редакторе по адресу -<ключ типа> */
     async findPage(siteId: string, slug: string) {
       const [page] = await db.select().from(pages).where(pageIs(siteId, slug))
       return page
@@ -276,7 +280,7 @@ export function sitesRepo(db: Db) {
           )`,
         })
         .from(pages)
-        .where(pageIs(siteId, slug))
+        .where(and(pageIs(siteId, slug), ordinaryPage))
       if (!page?.published) return undefined
       const blocks = page.blocks ?? []
       return {
@@ -288,13 +292,14 @@ export function sitesRepo(db: Db) {
 
     /**
      * Новая страница — только черновик. Если адрес занят, возвращает undefined; у вложенного адреса
-     * нет раздела — 'section'. Занятость проверяет уникальный индекс, а не отдельный запрос перед вставкой:
+     * нет раздела — 'section', по адресу есть запись — 'record'. Занятость страницей проверяет уникальный индекс, а не отдельный запрос перед вставкой:
      * две одновременные попытки не дадут 500, вторая просто получит «занято»
      */
     createPage(siteId: string, slug: string, title: string, content: PageContent) {
       return db.transaction(async (tx) => {
         await lockPageTree(tx, siteId)
         if (!(await sectionExists(tx, siteId, slug))) return 'section' as const
+        if (await recordAt(tx, siteId, slug)) return 'record' as const
         const [page] = await tx
           .insert(pages)
           .values({ siteId, slug, title, draft: content })
@@ -307,7 +312,7 @@ export function sitesRepo(db: Db) {
     /**
      * Создаёт страницу или заменяет её черновик. Опубликованная версия не меняется. 'media' —
      * картинку черновика успели удалить из медиатеки, 'section' — у нового вложенного адреса нет
-     * раздела; в обоих случаях ничего не записано
+     * раздела, 'record' — по нему уже есть запись; во всех случаях ничего не записано
      */
     saveDraft(siteId: string, slug: string, title: string, content: PageContent) {
       return writeWithMedia(siteId, content, async (tx) => {
@@ -318,6 +323,7 @@ export function sitesRepo(db: Db) {
           const [known] = await tx.select({ id: pages.id }).from(pages).where(pageIs(siteId, slug))
           if (!known) return 'section' as const
         }
+        if (await recordAt(tx, siteId, slug)) return 'record' as const
         const [page] = await tx
           .insert(pages)
           .values({ siteId, slug, title, draft: content })
@@ -367,10 +373,11 @@ export function sitesRepo(db: Db) {
       const rows = await db
         .selectDistinct({ siteId: pages.siteId })
         .from(pages)
-        .where(isNotNull(pages.published))
+        .where(and(isNotNull(pages.published), ordinaryPage))
       return rows.map((row) => row.siteId)
     },
 
+    /** Страницы сайта без шаблонов записей: своего адреса у шаблона нет */
     async publishedPages(siteId: string) {
       const rows = await db
         .select({
@@ -380,7 +387,7 @@ export function sitesRepo(db: Db) {
           publishedAt: pages.publishedAt,
         })
         .from(pages)
-        .where(and(eq(pages.siteId, siteId), isNotNull(pages.published)))
+        .where(and(eq(pages.siteId, siteId), isNotNull(pages.published), ordinaryPage))
         .orderBy(asc(pages.slug))
       // published и published_title заполнены вместе — это держит CHECK в базе
       // (pages_published_with_title), так что фильтр только сужает типы и страниц не теряет.
@@ -393,7 +400,7 @@ export function sitesRepo(db: Db) {
 
     /**
      * Картинки опубликованного сайта — id из полей-картинок блоков опубликованных страниц
-     * (collectMediaRefs), картинки настроек (OG, логотип, иконка), логотип шапки, картинки из CSS
+     * (collectMediaRefs) и записей с их шаблонами, картинки настроек (OG, логотип, иконка), логотип шапки, картинки из CSS
      * своих блоков и картинки опубликованной темы (фон, CSS окон), как в снимке для рендерера.
      * По ним сборка решает, какие файлы картинок класть в релиз
      */
@@ -401,7 +408,7 @@ export function sitesRepo(db: Db) {
       const rows = await db
         .select({ content: pages.published })
         .from(pages)
-        .where(and(eq(pages.siteId, siteId), isNotNull(pages.published)))
+        .where(and(eq(pages.siteId, siteId), isNotNull(pages.published), ordinaryPage))
       const [site] = await db
         .select({
           settings: sites.settings,
@@ -415,8 +422,17 @@ export function sitesRepo(db: Db) {
       const header = site ? publishedHeader(site) : null
       const footer = site ? publishedFooter(site) : null
       // Свои блоки — те же, что в снимке: стоящие на сайте (sites/used-custom-blocks.ts)
+      const contents = rows.flatMap(({ content }) => (content ? [content] : []))
+      const records = recordContents(
+        await publishedRecords(
+          db,
+          siteId,
+          contents.map(({ blocks }) => blocks),
+        ),
+      )
+      contents.push(...records.templates)
       const used = usedCustomBlockKeys({
-        pages: rows.flatMap(({ content }) => (content ? [{ content }] : [])),
+        pages: contents.map((content) => ({ content })),
         header,
         footer,
       })
@@ -424,13 +440,12 @@ export function sitesRepo(db: Db) {
         // Фон страницы и картинки CSS окон: без них в релизе стили темы ссылаются на 404
         ...(site ? themeMediaIds(publishedTheme(site)) : []),
         // Скрытые блоки не уходят ни в снимок, ни в релиз: их картинкам на сайте делать нечего
-        ...rows.flatMap(({ content }) =>
-          content
-            ? collectMediaRefs({ ...content, blocks: visibleBlocks(content.blocks) }).map(
-                (ref) => ref.mediaId,
-              )
-            : [],
+        ...contents.flatMap((content) =>
+          collectMediaRefs({ ...content, blocks: visibleBlocks(content.blocks) }).map(
+            (ref) => ref.mediaId,
+          ),
         ),
+        ...records.mediaIds,
         ...(site ? settingsMediaIds(readStoredSettings(site.settings)) : []),
         ...(site ? headerMediaIds(header) : []),
         ...(site ? footerMediaIds(footer) : []),

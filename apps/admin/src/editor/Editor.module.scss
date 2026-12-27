@@ -84,6 +84,26 @@
   max-width: 100%;
 }
 
+// Имя шаблона записи: править его негде, поэтому это просто текст на месте поля
+.titleText {
+  overflow: hidden;
+  font-size: var(--font-size-lead);
+  font-weight: var(--font-weight-semibold);
+  line-height: var(--size-control-small);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+// Запись, на которой показан шаблон: длинное название не должно вытеснить масштаб и «Развернуть»
+.recordSelect {
+  flex: 0 1 ui.rem(300);
+  min-width: 0;
+
+  @include ui.breakpoint-down(medium) {
+    flex-basis: 100%;
+  }
+}
+
 // Карандаш — видимая подсказка, что заголовок можно править: рамка у поля только при наведении
 .titleEdit {
   flex-shrink: 0;

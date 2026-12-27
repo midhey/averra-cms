@@ -1,29 +1,35 @@
 import {
   type ComponentType,
+  createContext,
   type ReactNode,
-  type RefObject,
+  useContext,
   useId,
-  useMemo,
   useRef,
   useState,
 } from 'react'
 import { AddItemButton } from '../ui/AddItemButton'
+import { IconButton } from '../ui/Button'
+import { cx } from '../ui/cx'
 import { Select, TextInput } from '../ui/Field'
-import { ItemActions } from '../ui/ItemActions'
+import { focusAfterRemoval, neighbourTargets } from '../ui/focus-after-removal'
 import { LongTextField } from '../ui/LongTextField'
 import { Note } from '../ui/Note'
 import { LayoutThumbnail, SegmentedControl } from '../ui/SegmentedControl'
 import { DragHandle, SortableList, useSortableItem } from '../ui/SortableList'
 import { Switch } from '../ui/Switch'
 import { moveItem } from '../ui/sortable'
+import { PHONE_SCREEN, useMediaQuery } from '../ui/use-media-query'
+import { CardList } from './CardList'
 import { useItemKeys } from './item-keys'
 import {
+  COUNTER_MAX_LENGTH,
   emptyValue,
   enumAppearance,
   enumLabel,
   fieldKind,
   isMonospace,
   type JsonSchema,
+  singleLineItem,
 } from './json-schema'
 import { getIn, type Path, pathKey, setIn } from './path'
 import styles from './SchemaForm.module.scss'
@@ -46,7 +52,21 @@ export type FieldProps = {
  * Виджеты для полей с пометкой x-widget. Форма общая и не знает ни про медиатеку, ни про сайт:
  * виджет приходит в неё явно от того, кто знает (редактор)
  */
-export type Widgets = { image?: ComponentType<FieldProps> }
+export type Widgets = {
+  image?: ComponentType<FieldProps>
+  /** Связь с записями: выбор по названиям */
+  relation?: ComponentType<FieldProps>
+}
+
+/**
+ * Вид формы. block — узкая колонка инспектора: у необязательных полей пометка, пункты списка —
+ * карточками, длинный текст разворачивается в окно. record — форма на весь экран (запись): там
+ * почти всё необязательно, поэтому помечены, наоборот, обязательные; список из одной строки стоит
+ * строками, а текст помещается целиком
+ */
+export type FormLook = 'block' | 'record'
+
+const Look = createContext<FormLook>('block')
 
 type SchemaFormProps = {
   schema: JsonSchema
@@ -55,26 +75,33 @@ type SchemaFormProps = {
   errors: Errors
   onChange: (value: Record<string, unknown>) => void
   widgets?: Widgets
+  look?: FormLook | undefined
 }
 
-/** Предел для полей со счётчиком в одну строку: у адресов и ссылок он отвлекает от ввода */
-const COUNTER_MAX_LENGTH = 300
-
 /** Форма по JSON Schema: поля, подписи и ограничения берутся из той же схемы, что проверяет API */
-export function SchemaForm({ schema, value, errors, onChange, widgets = {} }: SchemaFormProps) {
+export function SchemaForm({
+  schema,
+  value,
+  errors,
+  onChange,
+  widgets = {},
+  look = 'block',
+}: SchemaFormProps) {
   const change = (path: Path, next: unknown) =>
     onChange(setIn(value, path, next) as Record<string, unknown>)
   return (
-    <div className={styles.form}>
-      <Fields
-        schema={schema}
-        value={value}
-        path={[]}
-        errors={errors}
-        onChange={change}
-        widgets={widgets}
-      />
-    </div>
+    <Look value={look}>
+      <div className={styles.form}>
+        <Fields
+          schema={schema}
+          value={value}
+          path={[]}
+          errors={errors}
+          onChange={change}
+          widgets={widgets}
+        />
+      </div>
+    </Look>
   )
 }
 
@@ -119,6 +146,11 @@ function SchemaField(props: FieldProps) {
       if (Image) return <Image {...props} />
       return <Unsupported label={props.label} />
     }
+    case 'relation': {
+      const Relation = props.widgets.relation
+      if (Relation) return <Relation {...props} />
+      return <Unsupported label={props.label} />
+    }
     default:
       return <Unsupported label={props.label} />
   }
@@ -128,8 +160,16 @@ function Unsupported({ label }: { label: string }) {
   return <Note>Поле «{label}» пока не редактируется в админке</Note>
 }
 
-/** Подпись поля: у необязательного — пометка, чтобы не гадать, можно ли оставить пустым */
-function FieldLabel({ label, required }: { label: string; required: boolean }) {
+/** Подпись поля с пометкой, чтобы не гадать, можно ли оставить его пустым (какой — см. FormLook) */
+export function FieldLabel({ label, required }: { label: string; required: boolean }) {
+  if (useContext(Look) === 'record') {
+    return (
+      <>
+        {label}
+        {required && <span className={styles.optional}> · обязательно</span>}
+      </>
+    )
+  }
   return (
     <>
       {label}
@@ -143,6 +183,7 @@ function TextField(props: FieldProps & { multiline?: boolean }) {
   const text = typeof value === 'string' ? value : ''
   // Пустое необязательное поле убираем совсем, а не храним пустую строку
   const update = (next: string) => onChange(path, next === '' && !required ? undefined : next)
+  const roomy = useContext(Look) === 'record'
   const mono = isMonospace(schema)
   const input = schema['x-input']
   const common = {
@@ -154,14 +195,24 @@ function TextField(props: FieldProps & { multiline?: boolean }) {
     placeholder: typeof schema.default === 'string' ? schema.default : undefined,
     // Почте и телефону счётчик ни к чему: длина у них не та забота, что у заголовка
     maxChars:
-      !mono && !input && (multiline || (schema.maxLength ?? 0) <= COUNTER_MAX_LENGTH)
+      !mono &&
+      !input &&
+      // У записи счётчик — только там, где на предел смотрят, пока пишут: у краткого текста
+      (roomy
+        ? multiline && (schema.maxLength ?? 0) <= COUNTER_MAX_LENGTH
+        : multiline || (schema.maxLength ?? 0) <= COUNTER_MAX_LENGTH)
         ? schema.maxLength
         : undefined,
+    shortCounter: roomy,
     mono,
   }
   return multiline ? (
     <LongTextField
       {...common}
+      {...(roomy && {
+        expandable: false,
+        rows: (schema.maxLength ?? 0) <= COUNTER_MAX_LENGTH ? 3 : 5,
+      })}
       format={schema['x-text-body'] ? 'text-body' : undefined}
       onChange={update}
     />
@@ -355,73 +406,90 @@ function TupleField({ schema, value, path, label, errors, onChange, widgets }: F
   )
 }
 
-function ListField({ schema, value, path, label, errors, onChange, widgets }: FieldProps) {
+function ListField(props: FieldProps) {
+  const line = singleLineItem(props.schema.items ?? {})
+  return useContext(Look) === 'record' && line !== undefined ? (
+    <LineListField {...props} line={line} />
+  ) : (
+    <CardListField {...props} />
+  )
+}
+
+/** Список из одной строки в пункте: ручка, поле, удаление — без шапки и подписи у каждого */
+function LineListField({
+  schema,
+  value,
+  path,
+  label,
+  required,
+  errors,
+  onChange,
+  line,
+}: FieldProps & { line: string | null }) {
   const items: unknown[] = Array.isArray(value) ? value : []
   const itemSchema = schema.items ?? {}
-  const error = errors[pathKey(path)]
   const canAdd = schema.maxItems === undefined || items.length < schema.maxItems
-  const canRemove = items.length > (schema.minItems ?? 0)
   const itemKeys = useItemKeys(items.length)
   const { keys } = itemKeys
-  const entries = useMemo(
-    () => keys.map((key, index) => ({ id: key, label: itemLabel(items[index], index) })),
-    [keys, items],
-  )
-
-  const move = (from: number, to: number) => {
-    itemKeys.move(from, to)
-    onChange(path, moveItem(items, from, to))
-  }
-  const errorId = useId()
+  const list = useRef<HTMLOListElement>(null)
   const addButton = useRef<HTMLButtonElement>(null)
-  const remove = (index: number) => {
-    itemKeys.remove(index)
-    onChange(path, items.toSpliced(index, 1))
+  const errorId = useId()
+  const error = errors[pathKey(path)]
+  const textOf = (item: unknown) => {
+    const text = line === null ? item : getIn(item, [line])
+    return typeof text === 'string' ? text : ''
   }
+  const entries = items.map((item, index) => ({
+    id: keys[index] ?? String(index),
+    label: textOf(item).trim() || `№ ${index + 1}`,
+  }))
 
   return (
-    <fieldset className={styles.group} aria-describedby={error ? errorId : undefined}>
-      <legend className={styles.legend}>{label}</legend>
-      <SortableList entries={entries} noun="пункт" onMove={move}>
-        <ol className={styles.items}>
-          {items.map((item, index) => (
-            <ListItem
-              key={keys[index]}
-              id={keys[index] ?? String(index)}
-              name={entries[index]?.label ?? `№ ${index + 1}`}
-              index={index}
-              count={items.length}
-              canRemove={canRemove}
-              addButton={addButton}
-              onMove={move}
-              onRemove={remove}
-            >
-              {itemSchema.type === 'object' ? (
-                <Fields
-                  schema={itemSchema}
-                  value={item}
-                  path={[...path, index]}
-                  errors={errors}
-                  onChange={onChange}
-                  widgets={widgets}
-                />
-              ) : (
-                // Пункт-строка — одно поле: подпись из схемы пункта, пустым его не оставить
-                <SchemaField
-                  schema={itemSchema}
-                  value={item}
-                  path={[...path, index]}
-                  label={itemSchema.title ?? 'Текст'}
-                  required
-                  errors={errors}
-                  onChange={onChange}
-                  widgets={widgets}
-                />
-              )}
-            </ListItem>
-          ))}
-        </ol>
-      </SortableList>
+    <fieldset
+      className={cx(styles.group, styles.lines)}
+      aria-describedby={error ? errorId : undefined}
+    >
+      <legend className={styles.legend}>
+        <FieldLabel label={label} required={required} />
+      </legend>
+      {schema.description && <Note>{schema.description}</Note>}
+      {items.length > 0 && (
+        <SortableList
+          entries={entries}
+          noun="пункт"
+          onMove={(from, to) => {
+            itemKeys.move(from, to)
+            onChange(path, moveItem(items, from, to))
+          }}
+        >
+          <ol ref={list} className={styles.items}>
+            {entries.map((entry, index) => {
+              const at = line === null ? [...path, index] : [...path, index, line]
+              return (
+                <LineItem
+                  key={entry.id}
+                  id={entry.id}
+                  name={entry.label}
+                  onRemove={(item) => {
+                    const targets = neighbourTargets(item, '[data-remove-line]')
+                    itemKeys.remove(index)
+                    onChange(path, items.toSpliced(index, 1))
+                    focusAfterRemoval([...targets, () => addButton.current])
+                  }}
+                >
+                  <TextInput
+                    label={`${label}, пункт ${index + 1}`}
+                    hideLabel
+                    value={textOf(items[index])}
+                    error={errors[pathKey(at)]}
+                    onChange={(event) => onChange(at, event.target.value)}
+                  />
+                </LineItem>
+              )
+            })}
+          </ol>
+        </SortableList>
+      )}
       {error && (
         <p id={errorId} className={styles.error}>
           {error}
@@ -432,7 +500,13 @@ function ListField({ schema, value, path, label, errors, onChange, widgets }: Fi
         size="small"
         className={styles.add}
         limit={canAdd ? undefined : `Пунктов уже ${items.length} — больше не поместится.`}
-        onAdd={() => onChange(path, [...items, emptyValue(itemSchema)])}
+        onAdd={() => {
+          onChange(path, [...items, emptyValue(itemSchema)])
+          // Пункт — одна строка: сразу пишем в неё
+          requestAnimationFrame(() =>
+            list.current?.querySelector<HTMLElement>('li:last-child input')?.focus(),
+          )
+        }}
       >
         Добавить пункт
       </AddItemButton>
@@ -440,54 +514,85 @@ function ListField({ schema, value, path, label, errors, onChange, widgets }: Fi
   )
 }
 
-type ListItemProps = {
+function LineItem({
+  id,
+  name,
+  onRemove,
+  children,
+}: {
   id: string
-  /** Имя пункта для подписей ручки и кнопок: заголовок или номер */
   name: string
-  index: number
-  count: number
-  canRemove: boolean
-  /** «Добавить пункт»: фокус после удаления, когда соседей не осталось */
-  addButton: RefObject<HTMLButtonElement | null>
-  onMove: (from: number, to: number) => void
-  onRemove: (index: number) => void
+  onRemove: (item: Element | null) => void
   children: ReactNode
-}
-
-/** Пункт списка — карточка: шапка с ручкой, номером и именем, стрелками и удалением, ниже поля */
-function ListItem(props: ListItemProps) {
-  const { id, name, index, count, canRemove, addButton, onMove, onRemove, children } = props
+}) {
   const sortable = useSortableItem(id)
+  const phone = useMediaQuery(PHONE_SCREEN)
   return (
     <li
       ref={sortable.ref}
       style={sortable.style}
-      className={styles.item}
+      className={styles.line}
       data-dragging={sortable.dragging}
     >
-      <div className={styles.itemBar}>
-        <DragHandle handle={sortable.handle} label={`Перетащить пункт «${name}»`} />
-        <span className={styles.itemName}>
-          <span className={styles.itemNumber}>№ {index + 1}</span>
-          {name !== `№ ${index + 1}` && <span className={styles.itemTitle}>{name}</span>}
-        </span>
-        <ItemActions
-          noun="пункт"
-          name={name}
-          index={index}
-          count={count}
-          onMove={onMove}
-          scope="schema-item"
-          focus={{ fallback: () => addButton.current }}
-          removeUnavailable={canRemove ? undefined : 'меньше пунктов быть не может'}
-          onRemove={() => {
-            onRemove(index)
-            return true
-          }}
+      <span className={styles.lineButton}>
+        <DragHandle size="medium" handle={sortable.handle} label={`Переместить пункт «${name}»`} />
+      </span>
+      {children}
+      <span className={styles.lineButton}>
+        <IconButton
+          label={`Убрать пункт «${name}»`}
+          icon="trash"
+          variant="danger"
+          size={phone ? 'medium' : 'small'}
+          data-remove-line=""
+          onClick={(event) => onRemove(event.currentTarget.closest('li'))}
         />
-      </div>
-      <div className={styles.itemFields}>{children}</div>
+      </span>
     </li>
+  )
+}
+
+function CardListField({ schema, value, path, label, errors, onChange, widgets }: FieldProps) {
+  const items: unknown[] = Array.isArray(value) ? value : []
+  const itemSchema = schema.items ?? {}
+  const full = schema.maxItems !== undefined && items.length >= schema.maxItems
+  return (
+    <CardList
+      label={label}
+      items={items}
+      nameOf={itemLabel}
+      error={errors[pathKey(path)]}
+      fixed={items.length <= (schema.minItems ?? 0)}
+      newItem={() => emptyValue(itemSchema)}
+      addLabel="Добавить пункт"
+      limit={full ? `Пунктов уже ${items.length} — больше не поместится.` : undefined}
+      onChange={(next) => onChange(path, next)}
+    >
+      {(item, index) =>
+        itemSchema.type === 'object' ? (
+          <Fields
+            schema={itemSchema}
+            value={item}
+            path={[...path, index]}
+            errors={errors}
+            onChange={onChange}
+            widgets={widgets}
+          />
+        ) : (
+          // Пункт-строка — одно поле: подпись из схемы пункта, пустым его не оставить
+          <SchemaField
+            schema={itemSchema}
+            value={item}
+            path={[...path, index]}
+            label={itemSchema.title ?? 'Текст'}
+            required
+            errors={errors}
+            onChange={onChange}
+            widgets={widgets}
+          />
+        )
+      }
+    </CardList>
   )
 }
 

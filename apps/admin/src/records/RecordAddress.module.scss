@@ -1,0 +1,17 @@
+@use "@averra/ui" as ui;
+
+.form {
+  display: grid;
+  gap: ui.rem(14);
+  min-width: 0;
+}
+
+.note {
+  margin: 0;
+  font-size: var(--font-size-caption);
+  color: var(--color-text-muted);
+}
+
+.apply {
+  justify-self: start;
+}

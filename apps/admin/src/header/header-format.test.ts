@@ -105,6 +105,34 @@ describe('цель пункта меню', () => {
     ])
   })
 
+  it('записи — одной группой на тип сразу за разделом; скрытая у шаблона шапка названа одним словом', () => {
+    const record = { type: 'uslugi', title: 'Услуги' }
+    const site = [
+      page({ slug: 'uslugi', title: 'Услуги' }),
+      page({ slug: 'uslugi/dizayn', title: 'Дизайн-проект', record, hideHeader: true }),
+      page({
+        slug: 'uslugi/remont',
+        title: 'Ремонт квартир',
+        record,
+        published: false,
+        hideHeader: true,
+      }),
+      page({ slug: 'uslugi/vanna', title: 'Ванная', record, hideHeader: true }),
+    ]
+    expect(targetGroups(site).slice(0, 2)).toEqual([
+      { label: 'Услуги', options: [{ value: 'uslugi', label: 'Услуги — вся страница' }] },
+      {
+        label: 'Услуги: записи',
+        options: [
+          { value: 'uslugi/dizayn', label: 'Дизайн-проект' },
+          { value: 'uslugi/remont', label: 'Ремонт квартир — не опубликована' },
+          { value: 'uslugi/vanna', label: 'Ванная' },
+        ],
+      },
+    ])
+    expect(hiddenOnText(site)).toBe('Шапка скрыта на страницах: все записи «Услуги»')
+  })
+
   it('вложенная страница — под своим разделом и подписана вместе с ним', () => {
     const nested = [
       page({ slug: 'o-studii', title: 'О студии' }),

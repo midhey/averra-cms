@@ -1,6 +1,7 @@
 import type { LegacyTheme, PageContent } from '@averra/schema'
 import { sql } from 'drizzle-orm'
 import {
+  type AnyPgColumn,
   boolean,
   check,
   index,
@@ -13,6 +14,7 @@ import {
   uniqueIndex,
   uuid,
 } from 'drizzle-orm/pg-core'
+import { recordTypes } from './records'
 
 // Сайт, его страницы и ссылки предпросмотра
 
@@ -152,9 +154,13 @@ export const pages = pgTable(
     publishedTitle: text(),
     publishedAt: timestamp({ withTimezone: true }),
     updatedAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+    // Строка — шаблон страницы записи этого типа, а не страница сайта: адрес -<ключ типа>. Выборки
+    // страниц шаблоны исключают (ordinaryPage в shared/pages.ts)
+    recordTypeId: uuid().references((): AnyPgColumn => recordTypes.id, { onDelete: 'cascade' }),
   },
   (table) => [
     uniqueIndex('pages_site_slug_unique').on(table.siteId, table.slug),
+    uniqueIndex('pages_record_type_unique').on(table.recordTypeId),
     // Опубликованная версия — это содержимое и заголовок вместе: без заголовка снимок
     // сайта не может отдать страницу, поэтому половинчатую публикацию не пускает база
     check(

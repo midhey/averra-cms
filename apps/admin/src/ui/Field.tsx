@@ -25,7 +25,7 @@ type FieldOwnProps = {
 
 type FieldProps = FieldOwnProps & {
   /** Счётчик символов «49 из 120 символов» */
-  counter?: { length: number; max: number } | undefined
+  counter?: { length: number; max: number; short?: boolean | undefined } | undefined
   className?: string
   floating?: boolean
   announceError?: boolean
@@ -98,7 +98,14 @@ export function Field({
           )}
           {counter && (
             <p id={counterId} className={cx(styles.counter, over && styles.counterOver)}>
-              {counterText(counter.length, counter.max)}
+              {counter.short ? (
+                <>
+                  {counter.length} из {counter.max}
+                  <span className="visually-hidden"> {charactersAfter(counter.max)}</span>
+                </>
+              ) : (
+                counterText(counter.length, counter.max)
+              )}
             </p>
           )}
         </div>
@@ -155,11 +162,13 @@ export function FloatingInput({
 type CounterProps = {
   /** Предел для счётчика символов; без него счётчика нет */
   maxChars?: number
+  /** «54 из 200» без слова «символов» (его услышит диктор): узкое место рядом с подсказкой */
+  shortCounter?: boolean | undefined
 }
 
-function counterOf(value: unknown, maxChars: number | undefined) {
+function counterOf(value: unknown, maxChars: number | undefined, short: boolean | undefined) {
   if (maxChars === undefined) return undefined
-  return { length: typeof value === 'string' ? value.length : 0, max: maxChars }
+  return { length: typeof value === 'string' ? value.length : 0, max: maxChars, short }
 }
 
 type TextInputProps = Omit<ComponentPropsWithRef<'input'>, 'id' | 'prefix' | 'size'> &
@@ -186,6 +195,7 @@ export function TextInput({
   error,
   hideLabel,
   maxChars,
+  shortCounter,
   mono,
   prefix,
   icon,
@@ -205,7 +215,7 @@ export function TextInput({
       error={error}
       hideLabel={hideLabel}
       aria-describedby={ownDescribedBy}
-      counter={counterOf(rest.value, maxChars)}
+      counter={counterOf(rest.value, maxChars, shortCounter)}
       className={className}
     >
       {(control) => (
@@ -268,6 +278,7 @@ export function TextArea({
   error,
   hideLabel,
   maxChars,
+  shortCounter,
   mono,
   className,
   rows = 3,
@@ -281,7 +292,7 @@ export function TextArea({
       error={error}
       hideLabel={hideLabel}
       aria-describedby={ownDescribedBy}
-      counter={counterOf(rest.value, maxChars)}
+      counter={counterOf(rest.value, maxChars, shortCounter)}
       className={className}
     >
       {(control) => (

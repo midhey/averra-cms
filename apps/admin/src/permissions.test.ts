@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import {
   assignableRoles,
   canDefineBlocks,
+  canDefineRecordTypes,
   canDeleteMedia,
   canEditHeader,
   canEditHeaderLook,
@@ -67,6 +68,7 @@ describe('что показывать роли (как access.ts)', () => {
     ['выгрузка', canExportData, [true, true, false]],
     ['тема', canEditTheme, [true, false, false]],
     ['свои блоки', canDefineBlocks, [true, false, false]],
+    ['типы записей', canDefineRecordTypes, [true, false, false]],
     ['каналы уведомлений', canManageChannels, [true, false, false]],
   ] as const)('%s: владелец, администратор сайта, редактор → %j', (_, can, expected) => {
     expect(roles.map((role) => can(role))).toEqual(expected)

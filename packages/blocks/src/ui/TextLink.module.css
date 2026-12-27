@@ -1,0 +1,13 @@
+/* Ссылка сайта с акцентом: надпись цветом текста, подчёркивание — акцентом. Сама надпись акцентом
+   читалась бы не в каждой теме: акцент на фоне проверяется порогом 3, а мелкому тексту нужно 4,5 */
+.link {
+  color: var(--color-text);
+  font-weight: 600;
+  text-decoration: underline;
+  text-decoration-color: var(--color-accent);
+  text-underline-offset: 0.25rem;
+}
+
+.link:hover {
+  text-decoration-color: currentcolor;
+}

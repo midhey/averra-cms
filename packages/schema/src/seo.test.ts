@@ -204,6 +204,19 @@ describe('h1', () => {
     expect(mainHeadingBlock([cta])).toBeUndefined()
   })
 
+  it('страница раздела: h1 — заголовок «Списка записей», если с него она начинается', () => {
+    const list = (title?: string) => ({ id: 'list', type: 'record-list', props: { title } })
+    expect(mainHeadingBlock([list('Портфолио'), cta])?.id).toBe('list')
+    expect(check('h1', page({ blocks: [list('Портфолио')] }))).toMatchObject({
+      level: 'good',
+      title: 'Главный заголовок (h1) один: «Портфолио»',
+    })
+    // Без заголовка, не первым и рядом с «Первым экраном» — обычный список
+    expect(mainHeadingBlock([list()])).toBeUndefined()
+    expect(mainHeadingBlock([cta, list('Портфолио')])).toBeUndefined()
+    expect(mainHeadingBlock([list('Портфолио'), hero()])?.id).toBe('hero')
+  })
+
   it('нет «Первого экрана» — важно, он не первый — стоит поправить, первый — хорошо', () => {
     expect(check('h1', page({ blocks: [cta] }))?.level).toBe('problem')
     expect(check('h1', page({ blocks: [cta, hero()] }))?.level).toBe('warning')

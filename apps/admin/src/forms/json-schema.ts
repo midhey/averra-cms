@@ -23,6 +23,8 @@ export type JsonSchema = {
   'x-widget'?: string
   /** Картинке можно быть SVG (логотип в «Клиентах»): пометку ставит схема Logo */
   'x-allow-svg'?: boolean
+  /** Связь с записями: ключ типа, записи которого выбирают (records.ts) */
+  'x-record-type'?: string
   /**
    * Строка особого вида — почта или телефон (EmailAddress, PhoneNumber): однострочное поле с
    * нужным type и клавиатурой на телефоне
@@ -50,12 +52,15 @@ export type FieldKind =
   | 'list'
   | 'tuple'
   | 'image'
+  | 'relation'
   | 'unsupported'
 
 /** Каким полем формы показывать значение. Длинный текст — многострочным полем */
 export function fieldKind(schema: JsonSchema): FieldKind {
   // Картинка по устройству — объект { mediaId, alt }, но человеку нужен выбор из медиатеки
   if (schema['x-widget'] === 'image') return 'image'
+  // Связь — список id, а выбирают записи по названиям
+  if (schema['x-widget'] === 'relation') return 'relation'
   if (schema.enum) return 'select'
   switch (schema.type) {
     case 'string':
@@ -105,6 +110,25 @@ export function emptyValue(schema: JsonSchema): unknown {
       return undefined
   }
 }
+
+/**
+ * Единственное короткое текстовое поле пункта: такой список («Что входит») ставится строками, а не
+ * карточками. Ключ поля, null — пункты сами строки, undefined — пункт сложнее одной строки
+ */
+export function singleLineItem(item: JsonSchema): string | null | undefined {
+  const oneLine = (schema: JsonSchema | undefined) =>
+    schema?.type === 'string' &&
+    !schema.enum &&
+    !schema['x-multiline'] &&
+    !schema['x-text-body'] &&
+    (schema.maxLength ?? 0) <= COUNTER_MAX_LENGTH
+  if (oneLine(item)) return null
+  const [only, ...others] = Object.entries(item.properties ?? {})
+  return only && others.length === 0 && oneLine(only[1]) ? only[0] : undefined
+}
+
+/** Предел для полей со счётчиком в одну строку: у адресов и ссылок он отвлекает от ввода */
+export const COUNTER_MAX_LENGTH = 300
 
 /** Подпись варианта выбора для людей: из x-enum-titles, иначе само значение */
 export const enumLabel = (schema: JsonSchema, option: string | number) =>

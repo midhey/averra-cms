@@ -1,6 +1,7 @@
 import type { FormFieldType, LeadAttribution, LeadSource, LeadStatus } from '@averra/schema'
 import { sql } from 'drizzle-orm'
 import { check, index, integer, jsonb, pgTable, text, timestamp, uuid } from 'drizzle-orm/pg-core'
+import { records } from './records'
 import { siteUsers } from './site-accounts'
 import { pages, sites } from './sites'
 
@@ -29,6 +30,9 @@ export const leads = pgTable(
       .references(() => sites.id, { onDelete: 'cascade' }),
     // Страницу удалили — заявка остаётся, адрес страницы и id блока — в своих колонках
     pageId: uuid().references(() => pages.id, { onDelete: 'set null' }),
+    // Заявка со страницы записи: сама запись. Тогда page_id пуст — шаблон у всех записей один, и
+    // адрес страницы читают от записи
+    recordId: uuid().references(() => records.id, { onDelete: 'set null' }),
     pageSlug: text().notNull(),
     blockId: text().notNull(),
     // Откуда заявка: блок «Форма» на странице (block) или форма подвала (footer, blockId — ~footer)
@@ -57,6 +61,7 @@ export const leads = pgTable(
   },
   (table) => [
     index('leads_account_id_idx').on(table.accountId),
+    index('leads_record_id_idx').on(table.recordId),
     index('leads_site_created_idx').on(table.siteId, table.createdAt),
     index('leads_created_at_idx').on(table.createdAt),
     index('leads_submission_key_idx').on(table.submissionKey),

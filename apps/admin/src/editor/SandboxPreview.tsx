@@ -5,6 +5,7 @@ import {
   type LearnLanding,
   type MediaMap,
   type PageContent,
+  type RecordIndex,
   type Theme,
   visibleBlocks,
 } from '@averra/schema'
@@ -34,6 +35,8 @@ type SandboxPreviewProps = {
   content: PageContent
   /** Курсы для блоков обучения. Без них таких блоков на странице нет, как и на сайте */
   learn?: LearnLanding | null | undefined
+  /** Записи для списков записей */
+  records?: RecordIndex | undefined
   theme: Theme
   media: MediaMap
   device: Device
@@ -70,7 +73,8 @@ const styleTag = (css: string) => `<style>${css.replaceAll('</style', '<\\/style
  * подсветки нет — это обычный предпросмотр (Preview), без скриптов
  */
 export function SandboxPreview(props: SandboxPreviewProps) {
-  const { content, learn, theme, media, device, customBlocks, scripts, before, extra } = props
+  const { content, learn, records, theme, media, device, customBlocks, scripts, before, extra } =
+    props
   const placeKeys = props.placeKeys?.join(' ') ?? ''
   const stageRef = useRef<HTMLDivElement>(null)
   const [scale, setScale] = useState(1)
@@ -122,7 +126,14 @@ export function SandboxPreview(props: SandboxPreviewProps) {
       body = renderToStaticMarkup(
         <>
           {before}
-          <Page content={content} media={media} customBlocks={customBlocks} learn={learn} preview />
+          <Page
+            content={content}
+            media={media}
+            customBlocks={customBlocks}
+            learn={learn}
+            records={records}
+            preview
+          />
           {extra}
         </>,
       )
@@ -149,7 +160,7 @@ export function SandboxPreview(props: SandboxPreviewProps) {
     const withScripts = build(scripts)
     const withoutScripts = build([])
     return { withScripts, withoutScripts }
-  }, [content, learn, theme, media, customBlocks, scripts, before, extra, placeKeys])
+  }, [content, learn, records, theme, media, customBlocks, scripts, before, extra, placeKeys])
   const shown = hijacked ? docs.withoutScripts : docs.withScripts
   const shownToken = useRef(shown.token)
   shownToken.current = shown.token

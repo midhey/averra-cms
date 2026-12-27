@@ -45,7 +45,7 @@ type Lead = {
 type LeadCardProps = {
   site: { id: string; name: string }
   lead: Lead
-  /** Заголовок страницы с формой, если она ещё есть */
+  /** Заголовок страницы с формой или название записи, если они ещё есть */
   pageTitle?: string | undefined
   /** Вкладка списка: после удаления возвращаемся на неё */
   status: LeadStatus | undefined

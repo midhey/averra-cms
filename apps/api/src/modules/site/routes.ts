@@ -6,7 +6,7 @@ import type { Db } from '../../db/client'
 import { noSiteAccess } from '../../errors'
 import { messagePage, PAGE_HEADERS } from '../leads/pages'
 import type { LearnForSite } from '../shared/learn-for-site'
-import { movedPageByPath } from '../shared/page-moves'
+import { movedByPath } from '../shared/page-moves'
 import { readStoredSettings } from '../shared/stored-settings'
 import { sitesRepo } from '../sites/repo'
 import { siteSnapshot } from '../sites/snapshot'
@@ -78,7 +78,7 @@ export function siteRoutes({ db, siteUrl, learn, notFoundPage }: SiteRoutesDeps)
 
       // Адрес на домене сайта, где нет файла: Caddy отдаёт его сюда (handle_errors 404 в
       // deploy/Caddyfile). Редирект из таблицы раздела «SEO» или с прежнего адреса перенесённой
-      // страницы — 301, иначе — 404 со страницей 404 текущей версии сайта. Страница главнее редиректа: про существующие файлы Caddy не
+      // страницы или записи — 301, иначе — 404 со страницей 404 текущей версии сайта. Страница главнее редиректа: про существующие файлы Caddy не
       // спрашивает. Открыт без входа (auth/middleware.ts): это посетитель сайта
       .get('/fallback/*', async (c) => {
         const path = c.req.path.slice(FALLBACK_PREFIX.length) || '/'
@@ -92,7 +92,7 @@ export function siteRoutes({ db, siteUrl, learn, notFoundPage }: SiteRoutesDeps)
         }
         // Страницу перенесли: адрес прежний, а она уже на другом. Таблица из «SEO» главнее — её
         // владелец заполнил сам
-        const moved = site && (await movedPageByPath(db, site.id, path))
+        const moved = site && (await movedByPath(db, site.id, path))
         if (moved) {
           c.header('cache-control', 'no-cache')
           return c.redirect(redirectLocation(canonicalPath(moved), new URL(c.req.url).search), 301)

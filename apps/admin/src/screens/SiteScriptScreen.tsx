@@ -45,6 +45,7 @@ import { zodFieldErrors } from '../forms/field-errors'
 import { useLearnPreview } from '../learn/use-learn-preview'
 import { mediaMapOf } from '../media/media-format'
 import { mediaQuery, pageQuery, queryKeys, siteQuery, siteScriptQuery } from '../queries'
+import { useRecordPreview } from '../records/use-record-preview'
 import { UnsavedChangesGuard, useReportUnsaved } from '../seo/unsaved'
 import { CodeEditor } from '../ui/CodeEditor'
 import { FormLock } from '../ui/FormLock'
@@ -318,6 +319,7 @@ function ScriptPreview({ siteId, script }: { siteId: string; script: string }) {
   const pending = main.isPending || library.isPending
   const content = main.data?.draft
   const { learn } = useLearnPreview(site, content?.blocks)
+  const { records } = useRecordPreview({ siteId: site.id, blocks: content?.blocks })
   const scripts = useMemo(() => {
     const list = script.trim() === '' ? [] : [{ label: 'сайт', file: siteScriptFile(script) }]
     for (const key of customBlockKeysOf({ blocks: visibleBlocks(content?.blocks ?? []) })) {
@@ -351,6 +353,7 @@ function ScriptPreview({ siteId, script }: { siteId: string; script: string }) {
             title="Главная со скриптами"
             content={content}
             learn={learn}
+            records={records}
             theme={site.theme}
             media={media}
             device={device}
@@ -362,6 +365,7 @@ function ScriptPreview({ siteId, script }: { siteId: string; script: string }) {
             title="Предпросмотр главной"
             content={content}
             learn={learn}
+            records={records}
             theme={site.theme}
             media={media}
             device={device}

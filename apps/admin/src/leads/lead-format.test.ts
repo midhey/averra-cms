@@ -121,12 +121,24 @@ describe('карточка и список заявок', () => {
   })
 
   it('откуда заявка: форма подвала помечена', () => {
-    const block = { pageSlug: 'index', formTitle: 'Замер', source: 'block' as const }
+    const block = {
+      pageSlug: 'index',
+      recordTitle: null,
+      formTitle: 'Замер',
+      source: 'block' as const,
+    }
     expect(leadSource(block)).toBe('/ · форма «Замер»')
     expect(leadSource(block, 'Главная')).toBe('Главная · форма «Замер»')
     expect(
-      leadSource({ pageSlug: 'o-nas', formTitle: 'Остались вопросы?', source: 'footer' }, 'О нас'),
+      leadSource(
+        { pageSlug: 'o-nas', recordTitle: null, formTitle: 'Остались вопросы?', source: 'footer' },
+        'О нас',
+      ),
     ).toBe('О нас · подвал, форма «Остались вопросы?»')
+    // Записи нет среди страниц: без названия осталась бы голая ссылка
+    expect(leadSource({ ...block, pageSlug: 'uslugi/remont', recordTitle: 'Ремонт' })).toBe(
+      'Ремонт · форма «Замер»',
+    )
   })
 
   it('куда уходят уведомления и сколько хранятся заявки', () => {

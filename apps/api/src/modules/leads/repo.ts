@@ -1,7 +1,7 @@
 import type { LeadAttribution, LeadSettings, LeadSource, LeadStatus } from '@averra/schema'
 import { and, count, desc, eq, gt, sql } from 'drizzle-orm'
 import type { Db } from '../../db/client'
-import { leads, pages, type StoredLeadField, sites } from '../../db/schema'
+import { leads, pages, records, recordTypes, type StoredLeadField, sites } from '../../db/schema'
 import type { DbOrTx } from '../../mail/outbox'
 import { settingsDiffer } from '../../settings-version'
 
@@ -28,7 +28,9 @@ export type ExportCursor = { at: string; id: string }
 
 export type NewLead = {
   siteId: string
-  pageId: string
+  /** Страница с формой. null — форма на странице записи: тогда заполнен recordId */
+  pageId: string | null
+  recordId: string | null
   pageSlug: string
   blockId: string
   /** Блок «Форма» на странице или форма подвала */
@@ -45,14 +47,22 @@ export type NewLead = {
 }
 
 /**
- * Адрес страницы заявки: нынешний, если страница ещё есть (её могли перенести), иначе — тот, что был
- * при отправке. Так название страницы, ссылка и отчёт по формам не расходятся после переноса
+ * Адрес страницы или записи заявки: нынешний, если она ещё есть (её могли перенести), иначе — тот,
+ * что был при отправке. Так название страницы, ссылка и отчёт по формам не расходятся после переноса
  */
-const currentSlug = sql<string>`coalesce((select ${pages.slug} from ${pages} where ${pages.id} = ${leads.pageId}), ${leads.pageSlug})`
+const recordSlug = sql`(select ${pages.slug} || '/' || ${records.slug} from ${records} join ${recordTypes} on ${recordTypes.id} = ${records.typeId} join ${pages} on ${pages.id} = ${recordTypes.sectionPageId} where ${records.id} = ${leads.recordId})`
+const currentSlug = sql<string>`coalesce((select ${pages.slug} from ${pages} where ${pages.id} = ${leads.pageId}), ${recordSlug}, ${leads.pageSlug})`
+
+/** Название записи, с чьей страницы пришла заявка. null — форма на обычной странице или запись удалили */
+const recordTitle = sql<
+  string | null
+>`(select ${records.title} from ${records} where ${records.id} = ${leads.recordId})`
 
 const leadColumns = {
   id: leads.id,
   pageSlug: currentSlug,
+  recordId: leads.recordId,
+  recordTitle,
   blockId: leads.blockId,
   source: leads.source,
   formTitle: leads.formTitle,
@@ -171,6 +181,7 @@ export function leadsRepo(db: Db) {
         .select({
           id: leads.id,
           pageSlug: currentSlug,
+          recordTitle,
           source: leads.source,
           formTitle: leads.formTitle,
           data: leads.data,

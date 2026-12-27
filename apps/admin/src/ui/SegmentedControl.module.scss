@@ -442,6 +442,15 @@ $sketch-media-radius: ui.rem(3);
   grid-template-columns: repeat(auto-fit, minmax(ui.rem(128), 1fr));
 }
 
+// Дорожка на всю ширину: варианты делят её поровну, как поля формы над ней и под ней
+.segments.fill .options {
+  width: 100%;
+}
+
+.segments.fill .option {
+  flex: 1 1 0;
+}
+
 // Карточки ровно в две колонки: четыре варианта — сеткой 2×2
 .cards.columns2 .options {
   grid-template-columns: repeat(2, minmax(0, 1fr));

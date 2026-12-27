@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { z } from 'zod'
 import { blocks } from './blocks'
 import { type BlockSchemaNode, blockPropsSchema } from './media-svg'
+import { RecordFields } from './records'
 import { siteLinkMover } from './site-links'
 
 const moves = [
@@ -221,5 +222,53 @@ describe('шапка, подвал и настройки', () => {
     expect(mover.settings({ redirects: rows })).toEqual({
       redirects: [{ from: '/price', to: '/uslugi/ceny/' }],
     })
+  })
+})
+
+describe('содержимое записи', () => {
+  const mover = siteLinkMover({
+    moves: [
+      { from: 'ceny', to: 'uslugi/ceny' },
+      { from: 'uslugi/remont', to: 'uslugi/remont-kvartir' },
+    ],
+  })
+  const fields = RecordFields.parse([
+    { type: 'text', name: 'note', label: 'Заметка' },
+    { type: 'link', name: 'more', label: 'Ссылка' },
+    {
+      type: 'repeater',
+      name: 'list',
+      label: 'Список',
+      fields: [{ type: 'link', name: 'link', label: 'Ссылка' }],
+    },
+  ])
+
+  it('ссылки полей, canonical и кнопки удалённых полей; текст и чужое — как были', () => {
+    const content = {
+      values: {
+        note: '/ceny/',
+        more: { label: 'Цены', href: '/ceny/' },
+        list: [{ link: { label: 'Ремонт', href: '/uslugi/remont/#foto' } }],
+        old: { label: 'Цены', href: '/ceny' },
+        gone: '/ceny/',
+      },
+      seo: { canonical: '/ceny/', title: '/ceny/' },
+    }
+    expect(mover.record(content, fields)).toEqual({
+      values: {
+        note: '/ceny/',
+        more: { label: 'Цены', href: '/uslugi/ceny/' },
+        list: [{ link: { label: 'Ремонт', href: '/uslugi/remont-kvartir/#foto' } }],
+        old: { label: 'Цены', href: '/uslugi/ceny' },
+        gone: '/ceny/',
+      },
+      seo: { canonical: '/uslugi/ceny/', title: '/ceny/' },
+    })
+  })
+
+  it('нечего менять — тот же объект', () => {
+    const content = { values: { note: '/ceny/' } }
+    expect(mover.record(content, fields)).toBe(content)
+    expect(mover.record(null, fields)).toBeNull()
   })
 })

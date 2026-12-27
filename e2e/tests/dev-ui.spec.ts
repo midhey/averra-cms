@@ -202,8 +202,10 @@ test.describe('витрина компонентов', () => {
     await expect(publish).toHaveCSS('outline-style', 'solid')
 
     // Поля: Tab переходит от подписанного поля к следующему, кольцо фокуса видно
-    const title = page.getByRole('textbox', { name: 'Заголовок' })
-    const slug = page.getByRole('textbox', { name: 'Адрес' })
+    // «Заголовок» есть и в полях блоков записей: берём раздел полей
+    const fields = page.locator('#fields')
+    const title = fields.getByRole('textbox', { name: 'Заголовок' })
+    const slug = fields.getByRole('textbox', { name: 'Адрес' })
     await title.focus()
     await page.keyboard.press('Tab')
     await expect(slug).toBeFocused()

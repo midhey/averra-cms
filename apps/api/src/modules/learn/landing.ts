@@ -10,6 +10,7 @@ import type { Db } from '../../db/client'
 import { learnCourses, learnSalesSettings } from '../../db/schema'
 import type { Tx } from '../../mail/outbox'
 import type { LearnForSite } from '../shared/learn-for-site'
+import { publishedRecords, recordContents } from '../shared/stored-records'
 import { sitesRepo } from '../sites/repo'
 import { learnRepo } from './repo'
 import { learnStudentsRepo } from './students-repo'
@@ -105,12 +106,16 @@ export const learnForSite = (db: Db, appUrl: string | undefined): LearnForSite =
 
 /**
  * Стоит ли курс в видимом блоке лендинга («Программа курса», «Тест уровня») опубликованной
- * страницы. Такие блоки запекают оглавление курса в статику, поэтому публикация курса пересобирает
+ * страницы или шаблона записи, чьи страницы на сайте. Такие блоки запекают оглавление курса в статику, поэтому публикация курса пересобирает
  * сайт — но только когда курс на сайте виден: иначе сборка была бы впустую
  */
 export async function courseOnPublishedPage(db: Db, siteId: string, slug: string) {
-  const pages = await sitesRepo(db).publishedPages(siteId)
-  return landingCourseSlugs(pages.flatMap((page) => visibleBlocks(page.content.blocks))).includes(
-    slug,
+  const pages = (await sitesRepo(db).publishedPages(siteId)).map((page) =>
+    visibleBlocks(page.content.blocks),
   )
+  const { templates } = recordContents(await publishedRecords(db, siteId, pages))
+  return landingCourseSlugs([
+    ...pages.flat(),
+    ...templates.flatMap((content) => content.blocks),
+  ]).includes(slug)
 }

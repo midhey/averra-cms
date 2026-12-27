@@ -58,6 +58,17 @@ export function thumbnailUrl(variants: readonly Variant[]) {
   return smallest?.url
 }
 
+/** Крупное превью в форме: самый маленький WebP, которого хватает на колонку с запасом под ретину */
+export function previewUrl(variants: readonly Variant[], width = 640) {
+  const webp = variants.filter((variant) => variant.format === 'webp')
+  const enough = (webp.length > 0 ? webp : variants)
+    .toSorted((a, b) => a.width - b.width)
+    .find((variant) => variant.width >= width)
+  return (
+    enough?.url ?? (webp.length > 0 ? webp : variants).toSorted((a, b) => b.width - a.width)[0]?.url
+  )
+}
+
 /** Справочник для блоков в предпросмотре: те же поля, что отдаёт снимок сайта рендереру */
 export function mediaMapOf(
   items: readonly Pick<MediaItem, 'id' | 'width' | 'height' | 'variants'>[],
@@ -110,13 +121,15 @@ export const deleteQuestion = (media: LabelledMedia, timeZone?: string) =>
 /** Место, где стоит картинка, так, как его отдаёт API (медиатека) */
 export type MediaUse = MediaItem['usage'][number]
 
+const useStates = { draft: 'черновик', published: 'на сайте', both: 'черновик и сайт' }
+
 /** Где стоит картинка — словами для карточки медиатеки */
 export function mediaUseText(use: MediaUse) {
   switch (use.kind) {
-    case 'page': {
-      const state = { draft: 'черновик', published: 'на сайте', both: 'черновик и сайт' }[use.state]
-      return `Страница «${use.title}» — ${state}`
-    }
+    case 'page':
+      return `Страница «${use.title}» — ${useStates[use.state]}`
+    case 'record':
+      return `${use.typeTitle}: «${use.title}» — ${useStates[use.state]}`
     case 'header':
       return 'Шапка и подвал'
     case 'theme':
@@ -147,6 +160,11 @@ export function deleteBlockedText(usage: readonly MediaUse[]) {
     // Опубликовать нужно, только если картинка уже на сайте: из черновика она уходит сразу
     const onSite = pages.some((use) => use.state !== 'draft')
     places.push(onSite ? 'со страниц (и опубликуйте их)' : 'со страниц')
+  }
+  const records = usage.filter((use) => use.kind === 'record')
+  if (records.length > 0) {
+    const onSite = records.some((use) => use.state !== 'draft')
+    places.push(onSite ? 'из записей (и опубликуйте их)' : 'из записей')
   }
   if (usage.some((use) => use.kind === 'header')) places.push('из «Шапки и подвала»')
   if (usage.some((use) => use.kind === 'theme')) places.push('из «Темы»')

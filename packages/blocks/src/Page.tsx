@@ -8,6 +8,8 @@ import {
   type PageBlock,
   type PageContent,
   type PageCrumb,
+  type RecordIndex,
+  type SiteRecord,
   visibleBlocks,
 } from '@averra/schema'
 import { Breadcrumbs } from './breadcrumbs/Breadcrumbs'
@@ -24,6 +26,9 @@ import { CONTENT_ID } from './header/view'
 import { Hero } from './hero/Hero'
 import { CourseProgramme, LevelTest } from './learn-landing/LearnLanding'
 import { Pricing } from './pricing/Pricing'
+import { RecordFields } from './records/RecordFields'
+import { RecordHero } from './records/RecordHero'
+import { RecordList } from './records/RecordList'
 import { Reviews } from './reviews/Reviews'
 import { Stats } from './stats/Stats'
 import { Steps } from './steps/Steps'
@@ -51,6 +56,13 @@ type PageProps = {
   /** Хлебные крошки над первым блоком (pageCrumbs). Пусто — крошек нет; в окне их не бывает */
   crumbs?: readonly PageCrumb[] | undefined
   /**
+   * Записи сайта для блоков записей: recordIndex(снимок.records), один на сборку. Без него списки
+   * записей не выводятся
+   */
+  records?: RecordIndex | undefined
+  /** Запись, чья это страница: content — шаблон её типа. Нет — страница обычная */
+  record?: SiteRecord | undefined
+  /**
    * Содержимое окна сайта (SiteWindows): без обёртки — секции прямо в содержимом окна (на них
    * «> section» в CSS окон), без main с id «К содержимому», и h1 нет — он у страницы под окном
    */
@@ -66,6 +78,8 @@ export function Page({
   onCustomBlockError,
   preview = false,
   crumbs = [],
+  records,
+  record,
   nested = false,
 }: PageProps) {
   const visible = visibleBlocks(content.blocks).filter((block) =>
@@ -78,6 +92,7 @@ export function Page({
     ? undefined
     : mainHeadingBlock(visible, customH1Types(Object.values(customBlocks)))?.id
   const pageIds = visible.map((block) => block.id)
+  const recordHeroShown = visible.some((block) => block.type === 'record-hero')
   const blocks = visible.map((block, index) => (
     <Block
       key={block.id}
@@ -90,6 +105,9 @@ export function Page({
       onCustomBlockError={onCustomBlockError}
       preview={preview}
       pageIds={pageIds}
+      records={records}
+      record={record}
+      recordHeroShown={recordHeroShown}
       // Первый блок виден сразу при открытии: его картинку не откладываем (в окне — откладываем:
       // окно открывают не сразу)
       priority={index === 0 && !nested}
@@ -124,6 +142,9 @@ type BlockProps = {
   onCustomBlockError?: ((blockId: string, message: string) => void) | undefined
   preview: boolean
   pageIds: readonly string[]
+  records: RecordIndex | undefined
+  record: SiteRecord | undefined
+  recordHeroShown: boolean
 }
 
 function Block({
@@ -133,9 +154,13 @@ function Block({
   onCustomBlockError,
   preview,
   pageIds,
+  records,
+  record,
+  recordHeroShown,
   ...common
 }: BlockProps) {
   const blockProps = { ...common, preview }
+  const recordProps = { ...blockProps, records, record }
   if (isCustomBlock(block)) {
     return (
       <CustomBlock
@@ -200,6 +225,19 @@ function Block({
       return <Form id={block.id} data={block.props} {...blockProps} />
     case 'contacts':
       return <Contacts id={block.id} data={block.props} {...blockProps} />
+    case 'record-list':
+      return <RecordList id={block.id} data={block.props} {...recordProps} />
+    case 'record-hero':
+      return <RecordHero id={block.id} data={block.props} {...recordProps} />
+    case 'record-fields':
+      return (
+        <RecordFields
+          id={block.id}
+          data={block.props}
+          {...recordProps}
+          heroShown={recordHeroShown}
+        />
+      )
     default: {
       // Появится в схеме блок без компонента — здесь будет ошибка компиляции
       const missing: never = block

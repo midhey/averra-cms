@@ -1,6 +1,7 @@
 import { roleLabels } from '@averra/schema'
 import {
   canDefineBlocks,
+  canDefineRecordTypes,
   canEditHeader,
   canEditLessons,
   canEditSeo,
@@ -17,7 +18,7 @@ import type { IconName } from '../ui/Icon'
 // Что боковая панель показывает роли. Решает всё равно API (apps/api/src/auth/access.ts):
 // скрытый пункт — удобство, а не защита
 
-export type SiteSectionId =
+export type StaticSectionId =
   | 'overview'
   | 'pages'
   | 'theme'
@@ -36,16 +37,24 @@ export type SiteSectionId =
   | 'seo'
   | 'settings'
 
+/** Пункт типа записей: «Услуги», «Портфолио» — сколько типов, столько и пунктов */
+export type RecordSectionId = `records:${string}`
+export type SiteSectionId = StaticSectionId | RecordSectionId
+
+const recordSectionId = (key: string): RecordSectionId => `records:${key}`
+
 export type SiteSection = {
   id: SiteSectionId
   label: string
   icon: IconName
   /** Счётчик новых заявок */
   badge?: number
+  /** Ключ типа записей: из него — адрес списка */
+  recordType?: string
 }
 
 /**
- * Разделы сайта для работы с ним: сначала содержимое (страницы, медиатека, заявки), потом вид и
+ * Разделы сайта для работы с ним: сначала содержимое (страницы, записи, медиатека, заявки), потом вид и
  * настройки. «Заявки» — только тем, кому API отдаёт их число: владелец и администратор сайта (у
  * редактора и токена newLeads — null), «Уведомления», «Шапка и подвал» и «SEO и аналитика» — им же,
  * «Тема» — только владельцу. Редактору — страницы, медиатека и настройки сайта. Инструменты
@@ -56,12 +65,22 @@ type SiteNavigation = {
   newLeads: number | null
   learnEnabled?: boolean
   studentCount?: number
+  /** Типы записей в порядке меню. Ещё не загрузились — пунктов нет */
+  recordTypes?: readonly { key: string; title: string }[]
 }
 
 export function siteSections(site: SiteNavigation): SiteSection[] {
   const sections: SiteSection[] = [
     { id: 'overview', label: 'Обзор', icon: 'overview' },
     { id: 'pages', label: 'Страницы', icon: 'pages' },
+    ...(site.recordTypes ?? []).map(
+      ({ key, title }): SiteSection => ({
+        id: recordSectionId(key),
+        label: title,
+        icon: 'records',
+        recordType: key,
+      }),
+    ),
     { id: 'media', label: 'Медиатека', icon: 'media' },
   ]
   if (canSeeLeads(site.access) && site.newLeads !== null) {
@@ -102,7 +121,7 @@ export function siteSections(site: SiteNavigation): SiteSection[] {
   return sections
 }
 
-const groupOf: Record<SiteSectionId, string> = {
+const groupOf: Record<StaticSectionId, string> = {
   overview: 'Контент',
   pages: 'Контент',
   media: 'Контент',
@@ -122,6 +141,25 @@ const groupOf: Record<SiteSectionId, string> = {
   settings: 'Настройки',
 }
 
+/** Адреса пунктов вместе с типами записей — для sectionAt */
+export function sectionLinks<Links extends Record<StaticSectionId, SectionLink>>(
+  links: Links,
+  sections: readonly SiteSection[],
+): Record<SiteSectionId, SectionLink> {
+  return {
+    ...links,
+    ...Object.fromEntries(
+      sections.flatMap(({ id, recordType }) =>
+        recordType === undefined ? [] : [[id, { to: `/records/${recordType}`, exact: false }]],
+      ),
+    ),
+  }
+}
+
+export type SectionLink = { to: string; exact: boolean }
+
+const isRecordSection = (id: SiteSectionId): id is RecordSectionId => id.startsWith('records:')
+
 /**
  * Разделы сайта группами под подписями — в порядке siteSections. Группа без доступных роли пунктов
  * не показывается: у редактора «Оформления» нет вовсе
@@ -131,7 +169,7 @@ export function siteSectionGroups(
 ): { title: string; sections: SiteSection[] }[] {
   const groups: { title: string; sections: SiteSection[] }[] = []
   for (const section of siteSections(site)) {
-    const title = groupOf[section.id]
+    const title = isRecordSection(section.id) ? 'Контент' : groupOf[section.id]
     const last = groups.at(-1)
     if (last?.title === title) last.sections.push(section)
     else groups.push({ title, sections: [section] })
@@ -155,11 +193,11 @@ export function sectionAt<Id extends string>(
   })?.id
 }
 
-export type DevSectionId = 'blocks' | 'script' | 'tokens'
+export type DevSectionId = 'record-types' | 'blocks' | 'script' | 'tokens'
 
 /**
  * «Разработка» — то, чем пользуется разработчик сайта (студия, интегратор), а не тот, кто ведёт
- * сайт: свои блоки и скрипт сайта (владелец сайта) и доступ для ИИ (владелец установки: токены
+ * сайт: типы записей, свои блоки и скрипт сайта (владелец сайта) и доступ для ИИ (владелец установки: токены
  * MCP выпускаются на всю установку). Пусто — группы в панели нет
  */
 export function devSections(
@@ -167,6 +205,9 @@ export function devSections(
   role: 'owner' | 'member',
 ): { id: DevSectionId; label: string; icon: IconName }[] {
   const sections: { id: DevSectionId; label: string; icon: IconName }[] = []
+  if (site && canDefineRecordTypes(site.access)) {
+    sections.push({ id: 'record-types', label: 'Типы записей', icon: 'records' })
+  }
   if (site && canDefineBlocks(site.access)) {
     sections.push({ id: 'blocks', label: 'Свои блоки', icon: 'blocks' })
     sections.push({ id: 'script', label: 'Скрипт сайта', icon: 'script' })

@@ -1,0 +1,7 @@
+@use "@averra/ui" as ui;
+
+.form {
+  display: flex;
+  flex-direction: column;
+  gap: ui.rem(20);
+}

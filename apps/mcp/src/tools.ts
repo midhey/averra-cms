@@ -20,6 +20,7 @@ import {
   headerLinkHref,
   isCustomBlockType,
   isPageBlockDefinition,
+  isRecordTemplateBlock,
   LearnAccess,
   LearnAudioStatus,
   LearnCourseContent,
@@ -47,13 +48,18 @@ import {
   PageContent,
   PageDraftVersion,
   PageListFilters,
+  PageSegment,
   PageSlug,
   PageTitle,
   pageSeoChecks,
   pageSlugParam,
+  RecordContent,
+  RecordFieldDef,
+  RecordTypeKey,
   readFooter,
   readHeader,
   readTheme,
+  recordValuesSchema,
   SEO_DESCRIPTION_RANGE,
   SEO_TITLE_RANGE,
   SiteScript,
@@ -297,6 +303,63 @@ function lessonBlockCatalog() {
   }
 }
 
+const RecordTypeRef = SiteRef.extend({
+  type: RecordTypeKey.describe('Ключ типа записей из list_record_types, например uslugi'),
+})
+const RecordRef = SiteRef.extend({ id: Uuid().describe('Id записи из list_records') })
+
+/**
+ * Запись целиком: правка существующей — id и updatedAt, новая — type и slug. Значения проверяет API
+ * по полям типа: здесь их ещё не знают
+ */
+export const SaveRecordDraftInput = SiteRef.extend({
+  id: Uuid().optional().describe('Id записи, которую правишь. Для новой не передавай'),
+  type: RecordTypeKey.optional().describe('Только для новой записи: ключ типа'),
+  slug: PageSegment.optional().describe(
+    'Только для новой записи: её часть адреса, латиница, цифры и дефис. Полный адрес — раздел типа и она',
+  ),
+  title: PageTitle.describe('Название записи: заголовок её страницы и карточки'),
+  content: RecordContent.describe(
+    'values — значения по ключам полей типа (схема — values в list_record_types), seo — как у страницы',
+  ),
+  updatedAt: PageDraftVersion.optional().describe(
+    'Версия черновика: updatedAt из get_record или из ответа прошлого save_record_draft. Обязательна при правке',
+  ),
+})
+type SaveRecordDraftInput = z.output<typeof SaveRecordDraftInput>
+
+/** Тип из ответа API — то, что нужно, чтобы заполнить запись. Незнакомый вид поля пропускается */
+const RecordTypeRow = z.object({
+  key: z.string(),
+  title: z.string(),
+  section: z.object({ slug: z.string(), title: z.string(), published: z.boolean() }).nullable(),
+  ownPages: z.boolean(),
+  pagesLive: z.boolean(),
+  records: z.number(),
+  publishedRecords: z.number(),
+  fields: z.array(z.unknown()).transform((fields) =>
+    fields.flatMap((field) => {
+      const parsed = RecordFieldDef.safeParse(field)
+      return parsed.success ? [parsed.data] : []
+    }),
+  ),
+})
+const RecordRow = z.object({
+  id: z.string(),
+  slug: z.string(),
+  address: z.string().nullable(),
+  title: z.string(),
+  values: z.record(z.string(), z.unknown()),
+  live: z.boolean(),
+  updatedAt: z.string(),
+  publishedAt: z.string().nullable(),
+  hasUnpublishedChanges: z.boolean(),
+})
+
+/** Состояние одним словом: draft — на сайте нет, unpublished — есть неопубликованные изменения */
+const stateOf = (item: { publishedAt: string | null; hasUnpublishedChanges: boolean }) =>
+  item.publishedAt === null ? 'draft' : item.hasUnpublishedChanges ? 'unpublished' : 'published'
+
 export const SaveThemeDraftInput = SiteRef.extend({ theme: ThemeInput, version: optionalVersion })
 export const SaveHeaderDraftInput = SiteRef.extend({ header: Header, version: optionalVersion })
 export const SaveFooterDraftInput = SiteRef.extend({ footer: Footer, version: optionalVersion })
@@ -387,10 +450,21 @@ const rules = [
   'Страница с адресом 404 — служебная: её показывают на адресах, где страницы нет. Делай её из блоков, как обычную, с кнопкой на главную.',
   'Окно: необязательное поле window рядом с blocks — { title, width: "narrow" | "medium" | "wide", surface: "background" | "surface", closeOnBackdrop } — делает страницу окном (например, страница /zapis/ с формой заявки): кнопка с window: true (button у hero, cta, pricing, text-image) открывает её поверх текущей страницы, без JavaScript и Ctrl-кликом — обычный переход на неё. title — заголовок окна (до 80 символов), closeOnBackdrop: false — не закрывать кликом мимо окна (длинная форма). Ставь window: true у кнопки, только если страница по ссылке — окно; на внешнюю ссылку окно не открыть. Главная (index) и страница 404 окном быть не могут: API не сохранит у них window.',
   `Анимации встроенных блоков — только если человек просил: reveal: "up" или "fade" у ${revealBlockTypes.join(', ')} — карточки появляются при прокрутке; smooth: true у faq — ответы раскрываются плавно. Без JavaScript и при «уменьшить движение» в системе всё видно сразу.`,
+  'Список записей (record-list) — карточки или строки услуг, работ и других записей: source "type" и recordType — ключ из list_record_types, pick "manual" и records — выбранные вручную id. source "relation" работает только в шаблоне страницы записи. Содержимое карточек правят в самих записях (save_record_draft).',
   'save_draft сохраняет черновик. На сайт он попадает только после publish_page.',
   'У любого блока страницы рядом с id, type и props есть необязательный hidden: true — скрыть на сайте, false или отсутствие — показать. Содержимое и порядок сохраняются; скрытый блок не выводится в предпросмотре и на сайте, не служит якорем меню. Изменение попадёт на сайт после publish_page и останется в истории.',
   'Свои блоки установки (custom: true, тип custom:<ключ>) ставятся на страницу так же: { id, type: "custom:tariffs", props } по их схеме props. Их сделал разработчик студии под этот сайт — бери их, если они подходят по смыслу. Новый блок можно предложить черновиком определения (list_custom_blocks, save_custom_block_draft, check_custom_block) — если владелец включил токену это право; публикует определение только человек в админке, и до этого блока на страницах нет.',
   'Шапка, меню и подвал — одни на весь сайт, их черновики доступны с правом «Черновики темы, шапки и подвала» (save_header_draft, save_footer_draft), публикует и откатывает человек в админке. Пункты меню ведут на страницу или блок по его id — не меняй id блоков, на которые ссылается меню, и не удаляй такие блоки без просьбы человека: пункт перестанет вести к разделу. Пункт или кнопка с url ведут на другой сайт, телефон или почту (href в get_header). hideHeader: true рядом с blocks скрывает шапку на этой странице, hideFooter: true — подвал (ссылки на документы остаются) — только для промо-страницы и если человек об этом просил. shortHeader: true — короткая шапка (логотип и «← На главную» вместо меню и кнопки) для служебной страницы: «Спасибо», документа, страницы 404 — ставь, если человек просил или делаешь такую страницу. Черновик подвала сохраняет save_footer_draft; публикует человек в админке. Сохраняя черновик, передавай hideHeader, shortHeader, hideFooter, seo и window, если они уже были: без них поле пропадёт (а страница-окно станет обычной страницей).',
+]
+
+/** Как заполнять записи: приходит вместе с типами */
+const recordRules = [
+  'Название записи — отдельно (title), среди полей его нет. Значения — по ключам полей (name), пустое необязательное поле не передавай.',
+  'Поле-связь (relation) — список id записей другого типа (recordType): их даёт list_records. Выдуманный id API не примет.',
+  'inCard — поле видно в карточке списка, highlight — выделено, required — без него запись не опубликовать (черновик сохранится).',
+  'Картинка — { mediaId, alt } из медиатеки, как в блоках. Список с фотографиями — массив { image: { mediaId, alt } } по схеме поля.',
+  'Не выдумывай факты: цены, сроки и работы бери из брифа, иначе оставь заглушку в квадратных скобках.',
+  'Список записей на странице — блок record-list: source "type", recordType — ключ типа. Страницу одной записи отдельно не создают: она строится из шаблона, который человек правит в админке.',
 ]
 
 /**
@@ -514,15 +588,18 @@ export function blockCatalog(custom: readonly CustomBlockDraft[] = []) {
   return {
     rules,
     blocks: [
-      ...blocks.map((block) => ({
-        type: block.type as string,
-        title: block.title,
-        description: block.description,
-        category: BLOCK_CATEGORIES[block.category],
-        custom: false,
-        props: z.toJSONSchema(block.props, { io: 'input' }),
-        example: block.example as unknown,
-      })),
+      // Блоки с полями записи стоят только в шаблоне её страницы, а его через MCP не правят
+      ...blocks
+        .filter((block) => !isRecordTemplateBlock(block.type))
+        .map((block) => ({
+          type: block.type as string,
+          title: block.title,
+          description: block.description,
+          category: BLOCK_CATEGORIES[block.category],
+          custom: false,
+          props: z.toJSONSchema(block.props, { io: 'input' }),
+          example: block.example as unknown,
+        })),
       ...custom.map((block) => ({
         type: customBlockType(block.key),
         title: block.title,
@@ -691,6 +768,10 @@ export function cmsTools(client: Api | undefined) {
       uploadImage: fail,
       getPage: fail,
       saveDraft: fail,
+      listRecordTypes: fail,
+      listRecords: fail,
+      getRecord: fail,
+      saveRecordDraft: fail,
       publishPage: fail,
       getTheme: fail,
       getHeader: fail,
@@ -720,6 +801,8 @@ export function cmsTools(client: Api | undefined) {
   const article = reference[':key']
   const customBlocksApi = sites[':siteId']['custom-blocks']
   const page = sites[':siteId'].pages[':slug']
+  const recordTypes = sites[':siteId']['record-types']
+  const record = sites[':siteId'].records[':id']
   // SEO сайта (шаблон заголовка, описание и картинка по умолчанию, адрес) — для советов по
   // странице: GET /api/sites/:siteId отдаёт их и токену. Установка старше 3.13 seo не отдаёт —
   // тогда undefined
@@ -1007,12 +1090,7 @@ export function cmsTools(client: Api | undefined) {
       return {
         items: items.map((item) => ({
           ...item,
-          state:
-            item.publishedAt === null
-              ? 'draft'
-              : item.hasUnpublishedChanges
-                ? 'unpublished'
-                : 'published',
+          state: stateOf(item),
         })),
         total,
         limit,
@@ -1101,6 +1179,76 @@ export function cmsTools(client: Api | undefined) {
         seoChecks: await seoChecksOf(param.siteId, slug, saved),
         ...(version !== undefined && !checked && { note: NO_VERSION_CHECK }),
       }
+    },
+    /** Типы записей со схемой значений: по ней нейронка собирает values, а API потом проверяет их */
+    listRecordTypes: async ({ siteId }: SiteRef) => {
+      const param = { siteId: await siteOf(siteId) }
+      const types = z.array(RecordTypeRow).parse(await unwrap(() => recordTypes.$get({ param })))
+      return {
+        types: types.map((type) => ({
+          ...type,
+          values: z.toJSONSchema(recordValuesSchema(type.fields, 'draft'), { io: 'input' }),
+        })),
+        rules: recordRules,
+      }
+    },
+    listRecords: async ({ siteId, type }: z.output<typeof RecordTypeRef>) => {
+      const param = { siteId: await siteOf(siteId), key: type }
+      const list = z
+        .object({ records: z.array(RecordRow), related: z.record(z.string(), z.string()) })
+        .parse(await unwrap(() => recordTypes[':key'].records.$get({ param })))
+      return {
+        items: list.records.map((item) => ({ ...item, state: stateOf(item) })),
+        related: list.related,
+      }
+    },
+    getRecord: async ({ siteId, id }: z.output<typeof RecordRef>) => {
+      const param = { siteId: await siteOf(siteId), id }
+      return unwrap(() => record.$get({ param }))
+    },
+    /**
+     * Черновик записи. Правка — с версией из чтения: API сверит её и не затрёт правку человека. Новая
+     * запись создаётся отдельным запросом: занятый адрес не превращается в тихую перезапись
+     */
+    saveRecordDraft: async (input: SaveRecordDraftInput) => {
+      const { id, type, slug, title, content, updatedAt } = input
+      const siteId = await siteOf(input.siteId)
+      const view = z.object({
+        id: z.string(),
+        address: z.string().nullable(),
+        updatedAt: z.string(),
+        pageGaps: z.array(z.string()).nullable(),
+      })
+      if (id === undefined) {
+        if (type === undefined || slug === undefined) {
+          throw new Error('Для новой записи нужны type и slug, для правки — id и updatedAt')
+        }
+        const param = { siteId, key: type }
+        const json = { slug, title, content }
+        const saved = await unwrap(() => recordTypes[':key'].records.$post({ param, json }))
+        return { created: true, ...view.parse(saved) }
+      }
+      if (type !== undefined || slug !== undefined) {
+        throw new Error(
+          'type и slug — только для новой записи: тип не меняется, а адрес меняет человек в админке',
+        )
+      }
+      if (updatedAt === undefined) {
+        throw new Error('Прочитай get_record и передай updatedAt из ответа. Ничего не записано')
+      }
+      const param = { siteId, id }
+      const saved = await unwrap(
+        () => record.$put({ param, json: { title, content, updatedAt } }),
+        {
+          read: 'get_record',
+          saved: sameDraft(
+            () => unwrap(() => record.$get({ param })),
+            (fresh) => ({ title: field('title')(fresh), content: field('content')(fresh) }),
+            { title, content },
+          ),
+        },
+      )
+      return { created: false, ...view.parse(saved) }
     },
     /**
      * Тема на сайте: цвета, шрифты (с названиями) и скругления — чтобы подбирать тексты и картинки
@@ -1751,6 +1899,61 @@ export function registerTools(server: McpServer, api: Api | undefined) {
         note,
         seoChecks,
         next: 'Изменения ещё не на сайте. Если токену разрешено публиковать — вызови publish_page с этим updatedAt, иначе скажи человеку, что черновик готов: его публикуют в админке',
+      })
+    },
+  )
+
+  server.registerTool(
+    'list_record_types',
+    {
+      title: 'Типы записей',
+      description:
+        'Типы записей сайта — услуги, портфолио и свои: поля, раздел, сколько записей и схема значений (values). pagesLive — страницы записей открываются на сайте. rules — как заполнять записи. Вызови перед list_records и save_record_draft. Типы и их поля меняет человек в админке.',
+      inputSchema: SiteRef,
+      annotations: { readOnlyHint: true },
+    },
+    async (args) => asText(await tools.listRecordTypes(args)),
+  )
+
+  server.registerTool(
+    'list_records',
+    {
+      title: 'Записи типа',
+      description:
+        'Записи одного типа в порядке сайта: id, название, адрес, значения полей карточки и состояние (draft — на сайте нет, unpublished — есть неопубликованные изменения, published). related — названия записей, на которые ведут связи. Значения остальных полей — в get_record.',
+      inputSchema: RecordTypeRef,
+      annotations: { readOnlyHint: true },
+    },
+    async (args) => asText(await tools.listRecords(args)),
+  )
+
+  server.registerTool(
+    'get_record',
+    {
+      title: 'Запись',
+      description:
+        'Черновик записи (title, content) и опубликованная версия (published). updatedAt — версия черновика: передай её в save_record_draft. pageGaps — чего не хватает, чтобы страница записи открылась на сайте: record — запись не опубликована, section — раздел, template — шаблон; null — своих страниц у типа нет.',
+      inputSchema: RecordRef,
+      annotations: { readOnlyHint: true },
+    },
+    async (args) => asText(await tools.getRecord(args)),
+  )
+
+  server.registerTool(
+    'save_record_draft',
+    {
+      title: 'Сохранить черновик записи',
+      description:
+        'Сохраняет черновик записи целиком: название, значения всех полей (content.values) и SEO (content.seo). Правка — id и updatedAt из get_record: черновик, который изменили после твоего чтения, API не затрёт и ответит ошибкой — тогда перечитай и перенеси правки. Новая запись — type и slug вместо id. Поле, которого нет в values, станет пустым. На сайте ничего не меняется: публикует, меняет адрес и порядок человек в админке.',
+      inputSchema: SaveRecordDraftInput,
+      annotations: { destructiveHint: false },
+    },
+    async (args) => {
+      const { created, ...saved } = await tools.saveRecordDraft(args)
+      return asText({
+        result: created ? 'Запись создана, черновик сохранён' : 'Черновик записи сохранён',
+        ...saved,
+        next: 'Изменения ещё не на сайте: скажи человеку, что запись готова, её публикуют в админке',
       })
     },
   )

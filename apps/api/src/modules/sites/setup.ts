@@ -1,7 +1,8 @@
 import { LEGAL_NOTE_BLOCK_ID, legalPages } from '@averra/schema'
-import { eq } from 'drizzle-orm'
+import { and, eq } from 'drizzle-orm'
 import type { Db } from '../../db/client'
 import { notificationRecipients, pages } from '../../db/schema'
+import { ordinaryPage } from '../shared/pages'
 import { effectiveSiteUrl } from '../shared/site-url'
 import { readStoredSettings } from '../shared/stored-settings'
 
@@ -18,7 +19,10 @@ export async function setupChecklist(
 ) {
   const settings = readStoredSettings(site.settings)
   const organization = settings.organization
-  const documents = await db.select().from(pages).where(eq(pages.siteId, site.id))
+  const documents = await db
+    .select()
+    .from(pages)
+    .where(and(eq(pages.siteId, site.id), ordinaryPage))
   const recipients = await db
     .select({ id: notificationRecipients.id, events: notificationRecipients.events })
     .from(notificationRecipients)

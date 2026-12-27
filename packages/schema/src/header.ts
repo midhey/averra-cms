@@ -574,6 +574,11 @@ export type HeaderTargetPage = {
   overlay: boolean
   /** Блоки черновика, потом — те, что остались только на сайте */
   blocks: HeaderTargetBlock[]
+  /**
+   * Это запись, а не страница: ключ и название её типа. Блоки у неё из общего шаблона, поэтому
+   * ссылка ведёт на всю страницу и blocks пустой
+   */
+  record?: { type: string; title: string } | undefined
 }
 
 /**

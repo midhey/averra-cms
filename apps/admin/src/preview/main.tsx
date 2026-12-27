@@ -7,6 +7,7 @@ import {
   legalPages,
   PreviewToken,
   pageCrumbs,
+  recordIndex,
 } from '@averra/schema'
 import { themeToCss } from '@averra/tokens'
 import { createRoot } from 'react-dom/client'
@@ -49,6 +50,7 @@ async function showPreview() {
     }
     const snapshot: Snapshot = await response.json()
     const { site, page, media, customBlocks, learn } = snapshot
+    const records = recordIndex(snapshot.records)
     document.title = `${page.title} — черновик сайта`
     const legalHref = (slug: string) =>
       snapshot.pages.some((page) => page.slug === slug) ? canonicalPath(slug) : null
@@ -78,6 +80,8 @@ async function showPreview() {
             media={media}
             customBlocks={customBlocks}
             learn={learn}
+            records={records}
+            record={records.byId.get(snapshot.record ?? '')}
             crumbs={pageCrumbs(page, snapshot.pages, site.homeLabel)}
             preview
           />

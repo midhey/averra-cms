@@ -8,6 +8,7 @@ import {
   MAX_SVG_BYTES,
   type MediaMimeType,
   mediaMimeTypes,
+  recordTemplateKey,
   SVG_MIME_TYPE,
   svgTooLargeMessage,
   themeMediaRoles,
@@ -42,6 +43,7 @@ import { footerRepo } from '../footer/repo'
 import { headerRepo } from '../header/repo'
 import { settingsRepo } from '../settings/repo'
 import { findMediaFiles } from '../shared/media-library'
+import { recordsWithMedia } from '../shared/stored-records'
 import { themeRepo } from '../theme/repo'
 import { type MediaUsage, mediaRepo } from './repo'
 import {
@@ -159,7 +161,11 @@ export function displayName(name: string) {
 
 const pagePath = (slug: string) => (slug === MAIN_PAGE_SLUG ? '/' : `/${slug}`)
 
-const usageWhere = ({ draft, published }: MediaUsage) =>
+/** Страница с адресом. У шаблона страницы записи (-<ключ типа>) адреса на сайте нет */
+const pageName = ({ slug, title }: MediaUsage) =>
+  recordTemplateKey(slug) === undefined ? `«${title}» (${pagePath(slug)})` : `«${title}»`
+
+const usageWhere = ({ draft, published }: Pick<MediaUsage, 'draft' | 'published'>) =>
   draft && published ? 'черновик и сайт' : draft ? 'черновик' : 'сайт'
 
 /** Одна обработка для медиатеки и импорта: тип определяется содержимым, SVG очищается. */
@@ -238,15 +244,34 @@ async function mediaInUse(
   // История версий не в счёт — версию с удалённой картинкой не дадут вернуть
   const usage = await mediaRepo(tx).usage(siteId, mediaId)
   if (usage.length > 0) {
-    const list = usage
-      .map((page) => `«${page.title}» (${pagePath(page.slug)}) — ${usageWhere(page)}`)
-      .join('; ')
+    const list = usage.map((page) => `${pageName(page)} — ${usageWhere(page)}`).join('; ')
     const issues = usage.map((page) => ({
       path: `pages.${page.slug}`,
       message: usageWhere(page),
     }))
     const message = `Картинка используется на страницах: ${list}. Уберите её оттуда и опубликуйте страницы, тогда её можно будет удалить`
     return conflict(message, issues)
+  }
+
+  const inRecords = (await recordsWithMedia(tx, siteId)).flatMap((record) => {
+    const draft = record.draft.has(mediaId.toLowerCase())
+    const published = record.published.has(mediaId.toLowerCase())
+    return draft || published
+      ? [
+          {
+            id: record.id,
+            name: `«${record.title}» (${record.typeTitle})`,
+            where: usageWhere({ draft, published }),
+          },
+        ]
+      : []
+  })
+  if (inRecords.length > 0) {
+    const list = inRecords.map(({ name, where }) => `${name} — ${where}`).join('; ')
+    return conflict(
+      `Картинка используется в записях: ${list}. Уберите её оттуда и опубликуйте записи, тогда её можно будет удалить`,
+      inRecords.map(({ id, where }) => ({ path: `records.${id}`, message: where })),
+    )
   }
 
   // Логотип шапки — на каждой странице сайта (или в её черновике). Картинка в полях своего

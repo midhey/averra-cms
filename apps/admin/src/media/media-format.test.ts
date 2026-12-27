@@ -139,6 +139,13 @@ describe('где стоит картинка', () => {
     expect(mediaUseText({ kind: 'page', slug: 'a', title: 'А', state: 'published' })).toBe(
       'Страница «А» — на сайте',
     )
+    const record = { id: 'r', title: 'Ремонт', type: 'uslugi', typeTitle: 'Услуги' }
+    expect(mediaUseText({ kind: 'record', ...record, state: 'both' })).toBe(
+      'Услуги: «Ремонт» — черновик и сайт',
+    )
+    expect(deleteBlockedText([{ kind: 'record', ...record, state: 'published' }])).toBe(
+      'Удалить нельзя: сначала уберите картинку из записей (и опубликуйте их)',
+    )
     expect(mediaUseText({ kind: 'header' })).toBe('Шапка и подвал')
     expect(mediaUseText({ kind: 'seo', roles: ['иконка сайта', 'картинка для соцсетей'] })).toBe(
       'SEO: иконка сайта, картинка для соцсетей',

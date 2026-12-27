@@ -2,10 +2,10 @@ import type { APIRoute } from 'astro'
 import { sitemapXml } from '../lib/seo'
 import { loadSnapshot } from '../lib/snapshot'
 
-// sitemap.xml: индексируемые опубликованные страницы (страница 404 и noindex — нет)
+// sitemap.xml: индексируемые опубликованные страницы, среди них страницы записей (страница 404 и noindex — нет)
 export const GET: APIRoute = async () => {
-  const { site, pages } = await loadSnapshot()
-  return new Response(sitemapXml(site, pages), {
+  const { site, allPages } = await loadSnapshot()
+  return new Response(sitemapXml(site, allPages), {
     headers: { 'content-type': 'application/xml; charset=utf-8' },
   })
 }

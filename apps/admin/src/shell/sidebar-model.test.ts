@@ -59,6 +59,31 @@ describe('разделы сайта в панели', () => {
     ])
   })
 
+  it('типы записей — под «Страницами», в своём порядке и с адресом списка', () => {
+    const recordTypes = [
+      { key: 'uslugi', title: 'Услуги' },
+      { key: 'portfolio', title: 'Портфолио' },
+    ]
+    for (const access of ['owner', 'client', 'editor'] as const) {
+      expect(ids({ access, newLeads: 0, recordTypes }).slice(0, 5)).toEqual([
+        'overview',
+        'pages',
+        'records:uslugi',
+        'records:portfolio',
+        'media',
+      ])
+    }
+    const site = { access: 'owner' as const, newLeads: 0, recordTypes }
+    expect(siteSections(site)[2]).toEqual({
+      id: 'records:uslugi',
+      label: 'Услуги',
+      icon: 'records',
+      recordType: 'uslugi',
+    })
+    const [content] = siteSectionGroups(site)
+    expect(content?.sections.map(({ label }) => label)).toContain('Портфолио')
+  })
+
   it('если API не отдал число заявок, пункта нет и у владельца', () => {
     expect(ids({ access: 'owner', newLeads: null })).not.toContain('leads')
   })
@@ -105,8 +130,13 @@ describe('«Разработка» в панели', () => {
   const devIds = (...args: Parameters<typeof devSections>) =>
     devSections(...args).map(({ id }) => id)
 
-  it('владельцу сайта и установки — свои блоки, скрипт сайта и доступ для ИИ', () => {
-    expect(devIds({ access: 'owner' }, 'owner')).toEqual(['blocks', 'script', 'tokens'])
+  it('владельцу сайта и установки — типы записей, свои блоки, скрипт сайта и доступ для ИИ', () => {
+    expect(devIds({ access: 'owner' }, 'owner')).toEqual([
+      'record-types',
+      'blocks',
+      'script',
+      'tokens',
+    ])
   })
 
   it('администратору сайта и редактору — ничего: группы нет', () => {

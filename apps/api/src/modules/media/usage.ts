@@ -14,11 +14,21 @@ import { customBlocksRepo } from '../custom-blocks/repo'
 import { footerRepo } from '../footer/repo'
 import { headerRepo } from '../header/repo'
 import { settingsRepo } from '../settings/repo'
+import { recordsWithMedia } from '../shared/stored-records'
 import { themeRepo } from '../theme/repo'
 
 /** Где используется картинка: для карточки медиатеки и для отказа удалить */
 export type MediaUse =
   | { kind: 'page'; slug: string; title: string; state: 'draft' | 'published' | 'both' }
+  | {
+      kind: 'record'
+      id: string
+      title: string
+      /** Ключ и название типа: «Услуги» */
+      type: string
+      typeTitle: string
+      state: 'draft' | 'published' | 'both'
+    }
   | { kind: 'header' }
   | { kind: 'theme'; roles: string[] }
   | { kind: 'seo'; roles: string[] }
@@ -67,7 +77,7 @@ export const HIDDEN_BLOCK_KEY = ''
 export const HIDDEN_BLOCK_TITLE = 'неопубликованный блок'
 
 /**
- * Где стоит каждая из картинок: страницы (черновик и сайт), логотип шапки, настройки SEO, свои
+ * Где стоит каждая из картинок: страницы и записи (черновик и сайт), логотип шапки, настройки SEO, свои
  * блоки (CSS или пример). Один проход по данным сайта на все картинки — медиатека показывает это
  * на каждой карточке, и запрос на картинку вышел бы десятками запросов. Страницы — по порядку
  * адреса, главная первой
@@ -112,6 +122,23 @@ export async function mediaUsage(
           state: draft && published ? 'both' : draft ? 'draft' : 'published',
         })
       }
+    }
+  }
+
+  // Записи: картинки полей и своего SEO
+  for (const record of await recordsWithMedia(db, siteId)) {
+    for (const id of ids) {
+      const draft = record.draft.has(id.toLowerCase())
+      const published = record.published.has(id.toLowerCase())
+      if (!draft && !published) continue
+      add(id, {
+        kind: 'record',
+        id: record.id,
+        title: record.title,
+        type: record.typeKey,
+        typeTitle: record.typeTitle,
+        state: draft && published ? 'both' : draft ? 'draft' : 'published',
+      })
     }
   }
 

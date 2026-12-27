@@ -10,6 +10,7 @@ import {
   leadFormLabel,
   MAIN_PAGE_SLUG,
   type MailAddress,
+  Uuid,
   visibleBlocks,
 } from '@averra/schema'
 import { and, desc, eq, gt, isNotNull, max, sql } from 'drizzle-orm'
@@ -23,8 +24,10 @@ import { leadFormLine } from '../../mail/templates/lead-new'
 import { toMailLine } from '../../mail/templates/line'
 import { type NotifyDeps, notify } from '../../notifications/notify'
 import { movedPageSlug } from '../shared/page-moves'
+import { ordinaryPage } from '../shared/pages'
 import { policyOf } from '../shared/policy-page'
 import { publishedFooter } from '../shared/stored-footer'
+import { movedRecordSlug, recordAt, recordById } from '../shared/stored-records'
 import { leadsRepo } from './repo'
 
 // Приём заявки: поиск формы в опубликованной версии страницы и запись заявки вместе
@@ -45,7 +48,13 @@ type FormProps = z.output<typeof form.props>
  */
 export type PublishedForm = {
   site: { id: string; name: string; confirmation: boolean }
+  /**
+   * Откуда форма: страница или, для страницы записи, её шаблон. slug — адрес, который видел
+   * посетитель (нынешний), version — номер версии страницы или шаблона, под которой он согласился
+   */
   page: { id: string; slug: string; version: number | null }
+  /** Форма стоит на странице записи: заявка ложится к записи, а не к шаблону */
+  recordId: string | null
   blockId: string
   /** Блок «Форма» на странице или форма «Перезвоните мне» в подвале */
   source: LeadSource
@@ -67,10 +76,49 @@ function seenDate(seenAt: string | undefined) {
   return at && !Number.isNaN(at.getTime()) ? at : undefined
 }
 
+/** Где искать форму: страница по её адресу или запись — тогда блоки берутся из её шаблона */
+type FormPlace = {
+  /** Адрес на сайте */
+  slug: string
+  /** Адрес строки в таблице страниц: у записи это её шаблон */
+  source: string
+  recordId: string | null
+}
+const pagePlace = (slug: string): FormPlace => ({ slug, source: slug, recordId: null })
+
+/**
+ * Опубликованная страница с формой. Шаблон подходит только записи: по своему адресу он на сайте не
+ * открывается, и заявок с него не бывает
+ */
+const formSource = (siteId: string, { source, recordId }: FormPlace) =>
+  and(
+    eq(pages.siteId, siteId),
+    eq(pages.slug, source),
+    isNotNull(pages.published),
+    recordId === null ? ordinaryPage : undefined,
+  )
+
+/** Запись, чья страница сейчас на сайте: по этому адресу или по прежнему */
+async function recordPlace(
+  db: Db,
+  siteId: string,
+  address: string,
+  template?: string,
+): Promise<FormPlace | undefined> {
+  for (const slug of [address, await movedRecordSlug(db, siteId, address)]) {
+    const record = slug === undefined ? undefined : await recordAt(db, siteId, slug)
+    if (slug === undefined || !record?.live) continue
+    if (template !== undefined && record.templateSlug !== template) continue
+    return { slug, source: record.templateSlug, recordId: record.id }
+  }
+  return undefined
+}
+
 /**
  * Нынешний адрес страницы, которую видел посетитель, если по адресу формы теперь другая. Прежний
  * адрес перенесённой страницы могла занять её копия, а у копии те же id блоков: по адресу и блоку их
- * не различить, а версия с этим временем публикации есть только у той, что была открыта.
+ * не различить, а версия с этим временем публикации есть только у той, что была открыта. Для
+ * страницы записи это адрес её шаблона: template — true.
  * undefined — по адресу всё та же страница или версию не узнать
  */
 async function seenPageSlug(
@@ -84,7 +132,10 @@ async function seenPageSlug(
   if (!at) return undefined
   const block = JSON.stringify({ blocks: [{ id: blockId, type: 'form' }] })
   const seen = await db
-    .selectDistinct({ slug: pages.slug })
+    .selectDistinct({
+      slug: pages.slug,
+      template: isNotNull(pages.recordTypeId).mapWith(Boolean),
+    })
     .from(pageRevisions)
     .innerJoin(pages, eq(pages.id, pageRevisions.pageId))
     .where(
@@ -96,7 +147,7 @@ async function seenPageSlug(
     )
   // Две страницы опубликовали в одну миллисекунду — не гадаем
   const [only, another] = seen
-  return only && !another && only.slug !== slug ? only.slug : undefined
+  return only && !another && only.slug !== slug ? only : undefined
 }
 
 /**
@@ -130,7 +181,10 @@ async function seenConsent(db: Db, pageId: string, blockId: string, seenAt: stri
  * видит посетитель. Данные из базы снова идут в работу, поэтому блок проверяется нынешней схемой.
  * Поля проверяются по нынешней версии, а согласие — по той, что видел посетитель (seenAt,
  * seenConsent). undefined — страница не опубликована, блока нет, это не форма, он скрыт на сайте
- * или не проходит схему
+ * или не проходит схему.
+ * seenRecord — какую запись видел посетитель (?r= в адресе формы). Заявка идёт только к ней: адрес
+ * удалённой или снятой записи могла занять другая, и человек, писавший про одну услугу, оказался бы
+ * в заявках другой
  */
 export async function findPublishedForm(
   db: Db,
@@ -139,26 +193,42 @@ export async function findPublishedForm(
   blockId: string,
   log?: (message: string) => void,
   seenAt?: string,
+  seenRecord?: string,
 ): Promise<PublishedForm | undefined> {
+  const at = (place: FormPlace) => formAt(db, siteId, place, blockId, log, seenAt)
+  const recordId = Uuid().safeParse(seenRecord).data
+  if (recordId !== undefined) {
+    const record = await recordById(db, siteId, recordId)
+    if (!record?.live) return undefined
+    return at({ slug: record.slug, source: record.templateSlug, recordId })
+  }
   const seen = await seenPageSlug(db, siteId, slug, blockId, seenAt)
-  if (seen !== undefined) return formAt(db, siteId, seen, blockId, log, seenAt)
-  const found = await formAt(db, siteId, slug, blockId, log, seenAt)
+  if (seen && !seen.template) return at(pagePlace(seen.slug))
+  if (seen) {
+    // Видели страницу записи, а по её адресу теперь может быть и обычная страница
+    const record = await recordPlace(db, siteId, slug, seen.slug)
+    if (record) return at(record)
+  }
+  const found = await at(pagePlace(slug))
   if (found) return found
   // Страницу перенесли, а посетитель открыл её раньше или сайт ещё не пересобран: форма шлёт
   // прежний адрес. Заявка не теряется — она ложится к странице по нынешнему
   const moved = await movedPageSlug(db, siteId, slug)
-  return moved === undefined ? undefined : formAt(db, siteId, moved, blockId, log, seenAt)
+  if (moved !== undefined) return at(pagePlace(moved))
+  const record = await recordPlace(db, siteId, slug)
+  return record && at(record)
 }
 
 async function formAt(
   db: Db,
   siteId: string,
-  slug: string,
+  place: FormPlace,
   blockId: string,
   log: ((message: string) => void) | undefined,
   seenAt: string | undefined,
 ): Promise<PublishedForm | undefined> {
-  if (blockId === FOOTER_FORM_ID) return findFooterForm(db, siteId, slug)
+  if (blockId === FOOTER_FORM_ID) return findFooterForm(db, siteId, place)
+  const { slug, recordId } = place
   const [row] = await db
     .select({
       siteName: sites.name,
@@ -168,7 +238,7 @@ async function formAt(
     })
     .from(pages)
     .innerJoin(sites, eq(sites.id, pages.siteId))
-    .where(and(eq(pages.siteId, siteId), eq(pages.slug, slug), isNotNull(pages.published)))
+    .where(formSource(siteId, place))
   // Скрытый блок публикация оставляет в pages.published (его видно в истории), но на сайте его
   // нет — и заявок он не принимает, как удалённый: форму часто прячут, чтобы остановить спам
   const block =
@@ -199,6 +269,7 @@ async function formAt(
       slug,
       version: seen ? seen.version : await publishedVersion(db, row.pageId),
     },
+    recordId,
     blockId,
     source: 'block',
     props: seen
@@ -215,8 +286,9 @@ async function formAt(
 async function findFooterForm(
   db: Db,
   siteId: string,
-  slug: string,
+  place: FormPlace,
 ): Promise<PublishedForm | undefined> {
+  const { slug, recordId } = place
   const [row] = await db
     .select({
       siteName: sites.name,
@@ -227,7 +299,7 @@ async function findFooterForm(
     })
     .from(pages)
     .innerJoin(sites, eq(sites.id, pages.siteId))
-    .where(and(eq(pages.siteId, siteId), eq(pages.slug, slug), isNotNull(pages.published)))
+    .where(formSource(siteId, place))
   const footer = row && publishedFooter(row)
   if (!row || footer?.layout !== 'big' || row.published?.hideFooter === true) return undefined
   const policy = await policyOf(db, siteId)
@@ -235,6 +307,7 @@ async function findFooterForm(
   return {
     site: { id: siteId, name: row.siteName, confirmation: row.confirmation },
     page: { id: row.pageId, slug, version: await publishedVersion(db, row.pageId) },
+    recordId,
     blockId: FOOTER_FORM_ID,
     source: 'footer',
     props: {
@@ -347,7 +420,9 @@ export async function acceptLead(db: Db, input: AcceptInput) {
     }
     const lead = await leadsRepo(db).insert(tx, {
       siteId: site.id,
-      pageId: page.id,
+      // Заявка со страницы записи — не заявка шаблона: он один на все записи
+      pageId: published.recordId === null ? page.id : null,
+      recordId: published.recordId,
       pageSlug: page.slug,
       blockId: published.blockId,
       ...(input.attribution ? { attribution: input.attribution } : {}),

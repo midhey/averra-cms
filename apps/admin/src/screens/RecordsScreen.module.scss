@@ -1,0 +1,25 @@
+@use "@averra/ui" as ui;
+
+.list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  min-width: 0;
+}
+
+.toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  align-items: center;
+  justify-content: space-between;
+}
+
+.search {
+  width: ui.rem(260);
+  max-width: 100%;
+
+  @include ui.breakpoint-down(small) {
+    width: 100%;
+  }
+}

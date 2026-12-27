@@ -318,7 +318,16 @@ export function formsRoutes({
       // ?v= — время публикации версии страницы, которую видел посетитель (formActionFor
       // рендерера): согласие в заявку — из неё
       const seenAt = c.req.query('v')
-      const published = await findPublishedForm(db, siteId, slug, blockId, log, seenAt)
+      const published = await findPublishedForm(
+        db,
+        siteId,
+        slug,
+        blockId,
+        log,
+        seenAt,
+        // Какую запись видел посетитель: её id ставит в адрес формы сборка сайта
+        c.req.query('r'),
+      )
       if (!published) return notFound(c)
 
       // Повторённый ключ — первое значение: так поле читает и браузерная форма. Объект без

@@ -2,6 +2,8 @@ import { type CSSProperties, type Key, type ReactNode, useEffect, useRef, useSta
 import { IconButton } from './Button'
 import { cx } from './cx'
 import styles from './DataTable.module.scss'
+import { DragHandle, SortableList, useSortableItem } from './SortableList'
+import type { SortableNoun } from './sortable'
 
 export type Column<Row> = {
   key: string
@@ -56,6 +58,22 @@ export type TableTree<Row> = {
     | undefined
   /** Сворачивать нечего ни в одной строке: места под кнопку нет, названия — под заголовком колонки */
   flat?: boolean
+}
+
+/** Строки переставляют: слева колонка с ручкой, порядок меняется мышью, пальцем и с клавиатуры */
+export type TableOrder<Row> = {
+  noun: SortableNoun
+  /** Имя строки: подпись ручки и объявления диктора */
+  name: (row: Row) => string
+  /** Подпись ручки. По умолчанию — «Переместить «имя»» */
+  handleLabel?: ((row: Row) => string) | undefined
+  onMove: (from: number, to: number) => void
+  /** Ширина колонки с ручкой */
+  width?: string | undefined
+  /** Строка, которую не двигают («Название» у типа записей). Такие стоят первыми */
+  fixed?: ((row: Row) => boolean) | undefined
+  /** Сейчас порядок не меняют (идёт поиск): ручек нет, а колонка на месте — таблица не прыгает */
+  paused?: boolean | undefined
 }
 
 /**
@@ -126,6 +144,8 @@ type DataTableProps<Row> = {
   compact?: boolean
   /** Строки — дерево: разделы и вложенные страницы. Поля ячеек у такой таблицы свои, 12 и 16 px */
   tree?: TableTree<Row> | undefined
+  /** Строки можно переставлять. Поля ячеек — как у дерева: в строке кнопки-иконки */
+  order?: TableOrder<Row> | undefined
 }
 
 /**
@@ -147,10 +167,13 @@ export function DataTable<Row>({
   layout = 'auto',
   compact = false,
   tree,
+  order,
 }: DataTableProps<Row>) {
   const [scrollerRef, more] = useMoreAtEnd(!(rows.length === 0 && empty))
   if (rows.length === 0 && empty) return <div className={cx(styles.frame, className)}>{empty}</div>
-  return (
+  const movable = order && !order.paused ? rows.filter((row) => !order.fixed?.(row)) : []
+  const RowShell = order ? OrderedRow<Row> : PlainRow<Row>
+  const table = (
     // Группа, а не region: таблица стоит в разделе экрана с тем же именем, и два ориентира
     // «Страницы» подряд диктору только мешали бы. Подпись нужна: область в порядке Tab
     // biome-ignore lint/a11y/useSemanticElements: fieldset — для полей формы, здесь область прокрутки таблицы
@@ -169,13 +192,16 @@ export function DataTable<Row>({
           styles.table,
           layout === 'fixed' && styles.fixed,
           compact && styles.compact,
+          (tree || order) && styles.rows,
           tree && styles.tree,
+          order && styles.ordered,
         )}
         style={{ '--table-min-width': minWidth } as CSSProperties}
       >
         <caption className={showCaption ? styles.caption : 'visually-hidden'}>{caption}</caption>
         {columns.some((column) => column.width) && (
           <colgroup>
+            {order && <col style={{ width: order.width ?? '5%' }} />}
             {columns.map((column) => (
               <col key={column.key} style={column.width ? { width: column.width } : undefined} />
             ))}
@@ -183,6 +209,11 @@ export function DataTable<Row>({
         )}
         <thead {...tableRoles.rowgroup}>
           <tr {...tableRoles.row}>
+            {order && (
+              <th scope="col" {...tableRoles.columnheader}>
+                <span className="visually-hidden">Порядок</span>
+              </th>
+            )}
             {columns.map((column) => (
               <th
                 key={column.key}
@@ -198,11 +229,13 @@ export function DataTable<Row>({
         </thead>
         <tbody {...tableRoles.rowgroup}>
           {rows.map((row) => (
-            <tr
+            <RowShell
               key={rowKey(row)}
-              data-current={rowKey(row) === currentRowKey || undefined}
+              id={String(rowKey(row))}
+              row={row}
+              order={order}
+              current={rowKey(row) === currentRowKey}
               style={tree && ({ '--tree-depth': tree.depth(row) } as CSSProperties)}
-              {...tableRoles.row}
             >
               {columns.map((column, index) => {
                 const className = cx(
@@ -240,11 +273,66 @@ export function DataTable<Row>({
                   </td>
                 )
               })}
-            </tr>
+            </RowShell>
           ))}
         </tbody>
       </table>
     </div>
+  )
+  if (!order) return table
+  // Неподвижные строки стоят первыми: место в списке подвижных сдвинуто на их число
+  const offset = rows.length - movable.length
+  return (
+    <SortableList
+      entries={movable.map((row) => ({ id: String(rowKey(row)), label: order.name(row) }))}
+      noun={order.noun}
+      onMove={(from, to) => order.onMove(from + offset, to + offset)}
+    >
+      {table}
+    </SortableList>
+  )
+}
+
+type RowShellProps<Row> = {
+  id: string
+  row: Row
+  order: TableOrder<Row> | undefined
+  current: boolean
+  style: CSSProperties | undefined
+  children: ReactNode
+}
+
+function PlainRow<Row>({ current, style, children }: RowShellProps<Row>) {
+  return (
+    <tr data-current={current || undefined} style={style} {...tableRoles.row}>
+      {children}
+    </tr>
+  )
+}
+
+/** Строка с ручкой. Неподвижной и на время поиска ручки нет, ячейка под неё остаётся */
+function OrderedRow<Row>({ id, row, order, current, style, children }: RowShellProps<Row>) {
+  const sortable = useSortableItem(id)
+  const still = !order || order.paused || order.fixed?.(row)
+  return (
+    <tr
+      ref={sortable.ref}
+      data-current={current || undefined}
+      data-dragging={sortable.dragging || undefined}
+      style={{ ...style, ...sortable.style }}
+      {...tableRoles.row}
+    >
+      <td {...tableRoles.cell} className={styles.handle} data-card="handle">
+        {!still && (
+          <DragHandle
+            size="medium"
+            handle={sortable.handle}
+            label={order.handleLabel?.(row) ?? `Переместить «${order.name(row)}»`}
+          />
+        )}
+      </td>
+      {children}
+    </tr>
   )
 }
 

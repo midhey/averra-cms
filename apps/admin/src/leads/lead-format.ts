@@ -113,13 +113,14 @@ export function replyMailto(email: string, siteName: string) {
 
 /**
  * Откуда заявка: «Главная · форма «Замер»», у формы подвала — «Главная · подвал, форма «…»».
- * Заголовок страницы — если экран его знает (страницу могли и удалить), иначе адрес
+ * Заявка со страницы записи подписана её названием. Заголовок страницы — если экран его знает
+ * (страницу могли и удалить), иначе адрес
  */
 export const leadSource = (
-  lead: { pageSlug: string; formTitle: string; source: LeadSource },
+  lead: { pageSlug: string; recordTitle: string | null; formTitle: string; source: LeadSource },
   pageTitle?: string,
 ) =>
-  `${pageTitle ?? pagePath(lead.pageSlug)} · ${lead.source === 'footer' ? 'подвал, ' : ''}форма «${lead.formTitle}»`
+  `${lead.recordTitle ?? pageTitle ?? pagePath(lead.pageSlug)} · ${lead.source === 'footer' ? 'подвал, ' : ''}форма «${lead.formTitle}»`
 
 /** Адреса уведомлений из поля формы: через запятую, точку с запятой, пробел или с новой строки */
 export const parseRecipients = (text: string) =>

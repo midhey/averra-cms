@@ -47,6 +47,7 @@ import { notificationsRoutes, siteNotificationsRoutes } from './modules/notifica
 import { ogRoutes } from './modules/og/routes'
 import { previewLinksRoutes, publicPreviewRoutes } from './modules/preview/routes'
 import { profileRoutes } from './modules/profile/routes'
+import { recordsRoutes, recordTypesRoutes } from './modules/records/routes'
 import { revisionsRoutes } from './modules/revisions/routes'
 import { iconsRoutes } from './modules/settings/icons'
 import { settingsRoutes } from './modules/settings/routes'
@@ -185,6 +186,14 @@ export function createApp(deps: AppDeps) {
   // повторный пароль для настроек почты и смена пароля. Двух счётчиков хватило бы на вдвое
   // больший перебор
   const passwords = createPasswordConfirmation(auth)
+  const recordDeps = {
+    db,
+    siteUrl: deps.siteUrl,
+    learnEnabled: deps.learnEnabled,
+    learn: learnSite,
+    publisher: deps.publisher,
+    log,
+  }
   const app = new Hono<AuthEnv>()
     // Адреса сайта без файла (fallback) — не построчно: туда идут /favicon.ico и сканеры
     // (/wp-login.php…) со всего интернета, и лог API утонул бы в них. Это не события API
@@ -285,6 +294,9 @@ export function createApp(deps: AppDeps) {
     .route('/sites/:siteId', ogRoutes({ db, siteUrl: deps.siteUrl, cards: deps.ogCards }))
     .route('/sites/:siteId/build', buildsRoutes({ db, publisher: deps.publisher }))
     .route('/sites/:siteId/pages/:slug/revisions', revisionsRoutes({ db }))
+    // Услуги, портфолио и свои типы: настройки типа и сами записи (modules/records)
+    .route('/sites/:siteId/record-types', recordTypesRoutes(recordDeps))
+    .route('/sites/:siteId/records', recordsRoutes(recordDeps))
     .route(
       '/sites/:siteId/media',
       mediaRoutes({ ...deps, maxBytes: deps.mediaMaxBytes, places: learnMediaPlaces }),

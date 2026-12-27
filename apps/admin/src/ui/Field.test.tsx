@@ -118,6 +118,13 @@ describe('поля', () => {
     expect(textarea.getAttribute('aria-invalid')).toBe('true')
   })
 
+  it('короткий счётчик показывает только числа, а диктор слышит, что считают', () => {
+    render(<TextInput label="Коротко" value="Текст" maxChars={200} shortCounter readOnly />)
+    const input = screen.getByRole('textbox', { name: 'Коротко' })
+    expect(descriptionOf(input)).toEqual(['5 из 200 символов'])
+    expect(screen.getByText('символов').className).toBe('visually-hidden')
+  })
+
   it('«из 21 символа», «из 120 символов»', () => {
     expect(counterText(3, 21)).toBe('3 из 21 символа')
     expect(counterText(3, 11)).toBe('3 из 11 символов')

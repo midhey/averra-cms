@@ -109,6 +109,7 @@ import { usePageTitle } from '../ui/use-page-title'
 import { CabinetKitShowcase, cabinetKitSections } from './CabinetKitShowcase'
 import { MastersShowcase } from './MastersShowcase'
 import { PageTreeShowcase } from './PageTreeShowcase'
+import { RecordsShowcase } from './RecordsShowcase'
 import styles from './UiShowcase.module.scss'
 
 const showcasePalette = adminSiteVariables(
@@ -196,6 +197,7 @@ const sections = [
   { id: 'tabs', label: 'Вкладки', icon: 'leads' },
   { id: 'sortable', label: 'Перестановка и аватар', icon: 'menu' },
   { id: 'masters', label: 'Составные мастера', icon: 'blocks' },
+  { id: 'records', label: 'Записи', icon: 'records' },
   { id: 'statuses', label: 'Состояния', icon: 'status' },
   { id: 'theme', label: 'Тема сайта', icon: 'palette' },
   { id: 'header', label: 'Шапка и меню', icon: 'header' },
@@ -1053,6 +1055,10 @@ export function UiShowcase() {
           <MastersShowcase />
         </Section>
 
+        <Section id="records" title="Записи">
+          <RecordsShowcase />
+        </Section>
+
         <Section id="statuses" title="Состояния">
           <div className={styles.row}>
             <StatusPill tone="neutral">Скрыт на сайте</StatusPill>
@@ -1437,7 +1443,7 @@ export function UiShowcase() {
           {/* Медиатека: где стоит картинка; «Удалить» выключена, причина — рядом */}
           <Card>
             <MediaUsage
-              links={{ header: true, seo: true, block: false }}
+              links={{ header: true, seo: true, block: false, template: false }}
               usage={mediaUsageExample}
             />
             <div className={styles.row}>
@@ -1446,7 +1452,11 @@ export function UiShowcase() {
               </Button>
               <span className={styles.mono}>{deleteBlockedText(mediaUsageExample)}</span>
             </div>
-            <MediaUsage links={{ header: true, seo: true, block: false }} usage={[]} canDelete />
+            <MediaUsage
+              links={{ header: true, seo: true, block: false, template: false }}
+              usage={[]}
+              canDelete
+            />
           </Card>
         </Section>
 

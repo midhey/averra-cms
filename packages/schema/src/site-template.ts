@@ -5,8 +5,23 @@ import { Header } from './header'
 import { Uuid } from './id'
 import { LearnCabinetSettings } from './learn/cabinet-settings'
 import { MailTemplateText } from './mail-templates'
-import { ExistingPageSlug, MAIN_PAGE_SLUG, PageContent, PageTitle } from './page'
-import { missingSection, missingSectionMessage } from './page-tree'
+import {
+  ExistingPageSlug,
+  isStandalonePageSlug,
+  MAIN_PAGE_SLUG,
+  PageContent,
+  PageSegment,
+  PageTitle,
+} from './page'
+import { joinPageSlug, missingSection, missingSectionMessage } from './page-tree'
+import {
+  RECORD_LIMITS,
+  RecordContent,
+  RecordFields,
+  RecordTypeAccusative,
+  RecordTypeKey,
+  RecordTypeTitle,
+} from './records'
 import { LearnReferenceSeo, LocalBusinessDetails, RobotsRules, SearchMarkup } from './search-markup'
 import { SiteName } from './site'
 import { SiteScript } from './site-script'
@@ -34,6 +49,31 @@ export const TemplateSettings = SiteSettings.pick({
   localBusiness: LocalBusinessDetails.optional(),
   robotsRules: RobotsRules.optional(),
   learnReferenceSeo: LearnReferenceSeo.optional(),
+})
+
+/**
+ * Тип записей в шаблоне сайта: настройки, шаблон страницы записи и записи. id записей — прежней
+ * установки: по ним связаны записи и блоки, при загрузке их заменяют новыми
+ */
+const TemplateRecordType = z.strictObject({
+  key: RecordTypeKey,
+  title: RecordTypeTitle,
+  accusative: RecordTypeAccusative,
+  section: ExistingPageSlug.nullable(),
+  ownPages: z.boolean(),
+  fields: RecordFields,
+  template: z.strictObject({ title: PageTitle, content: PageContent, published: z.boolean() }),
+  records: z
+    .array(
+      z.strictObject({
+        id: Uuid(),
+        slug: PageSegment,
+        title: PageTitle,
+        content: RecordContent,
+        published: z.boolean(),
+      }),
+    )
+    .max(RECORD_LIMITS.records),
 })
 
 export const SiteTemplate = z
@@ -91,6 +131,8 @@ export const SiteTemplate = z
         }),
       )
       .max(2000),
+    // Нет типов — нет и поля: такой файл примет и прежняя версия, а её файл без поля читает эта
+    recordTypes: z.array(TemplateRecordType).max(RECORD_LIMITS.types).optional(),
   })
   .superRefine((value, ctx) => {
     if (!value.pages.some((page) => page.slug === MAIN_PAGE_SLUG)) {
@@ -106,8 +148,30 @@ export const SiteTemplate = z
         message: missingSectionMessage(slug),
       })
     })
+    const recordTypes = value.recordTypes ?? []
+    recordTypes.forEach(({ section }, index) => {
+      if (section === null || (slugs.has(section) && !isStandalonePageSlug(section))) return
+      ctx.addIssue({
+        code: 'custom',
+        path: ['recordTypes', index, 'section'],
+        message: `Страницы раздела /${section}/ в шаблоне нет`,
+      })
+    })
+    // Записи и страницы — одно пространство адресов: занятый дважды адрес не собрать
+    const addresses = [
+      ...value.pages.map((page) => page.slug),
+      ...recordTypes.flatMap(({ section, records }) =>
+        section === null ? [] : records.map((record) => joinPageSlug(section, record.slug)),
+      ),
+    ]
     for (const [field, keys] of [
       ['pages', value.pages.map((page) => page.slug)],
+      ['recordTypes', recordTypes.map((type) => type.key)],
+      ['recordTypes', recordTypes.flatMap(({ records }) => records.map((record) => record.id))],
+      ...recordTypes.map(
+        ({ records }) => ['recordTypes', records.map((record) => record.slug)] as const,
+      ),
+      ['recordTypes', addresses],
       ['customBlocks', value.customBlocks.map((block) => block.definition.key)],
       ['mailTemplates', value.mailTemplates.map((mail) => mail.template)],
       ['media', value.media.map((item) => item.id)],

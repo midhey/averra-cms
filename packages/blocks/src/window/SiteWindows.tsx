@@ -1,4 +1,4 @@
-import type { LearnLanding, MediaMap } from '@averra/schema'
+import type { LearnLanding, MediaMap, RecordIndex } from '@averra/schema'
 import type { CustomBlockMap } from '../custom/render'
 import { Page } from '../Page'
 import styles from './SiteWindows.module.css'
@@ -9,6 +9,8 @@ type SiteWindowsProps = {
   learn?: LearnLanding | null | undefined
   media?: MediaMap
   customBlocks?: CustomBlockMap
+  /** Записи сайта: «Список записей» бывает и в окне */
+  records?: RecordIndex | undefined
   preview?: boolean
   /** Номер счётчика Метрики: цель «заявка» из окна. Пусто — без цели */
   metrika?: string
@@ -26,6 +28,7 @@ export function SiteWindows({
   learn,
   media = {},
   customBlocks = {},
+  records,
   preview = false,
   metrika = '',
   onCustomBlockError,
@@ -69,6 +72,7 @@ export function SiteWindows({
               media={media}
               formAction={window.formAction}
               customBlocks={customBlocks}
+              records={records}
               onCustomBlockError={onCustomBlockError}
               preview={preview}
               nested

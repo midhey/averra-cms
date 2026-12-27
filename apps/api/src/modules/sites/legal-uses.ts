@@ -64,7 +64,13 @@ export async function legalPageUses(
     uses.push('политика конфиденциальности личного кабинета (с ней соглашаются при регистрации)')
   }
   const rows = await db
-    .select({ slug: pages.slug, draft: pages.draft, published: pages.published })
+    .select({
+      slug: pages.slug,
+      title: pages.title,
+      recordTypeId: pages.recordTypeId,
+      draft: pages.draft,
+      published: pages.published,
+    })
     .from(pages)
     .where(eq(pages.siteId, site.id))
   for (const row of rows) {
@@ -72,7 +78,10 @@ export async function legalPageUses(
     const found = [...formUses(row.published, addresses), ...formUses(row.draft, addresses)]
     for (const { title, what } of found) {
       const role = what === 'policy' ? 'политика' : 'согласие'
-      uses.push(`${role} формы «${title}» на странице /${row.slug}`)
+      // У шаблона страницы записи своего адреса нет — называем его по имени
+      const where =
+        row.recordTypeId === null ? `на странице /${row.slug}` : `в шаблоне «${row.title}»`
+      uses.push(`${role} формы «${title}» ${where}`)
     }
   }
   return [...new Set(uses)]

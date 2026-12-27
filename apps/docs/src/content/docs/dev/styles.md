@@ -71,6 +71,10 @@ sidebar:
 экран: таблица получает уже видимые. Место значения в карточке на телефоне — `card` у колонки:
 `line` (своей строкой без подписи), `plain` (без подписи в общей строке), `hidden`.
 
+Строки, которые переставляют («Записи», поля типа), — проп `order`: столбец ручек слева, пробел и стрелки
+с клавиатуры, объявления диктору. `fixed(row)` — неподвижная строка без ручки. Пока порядок менять
+нельзя (идёт поиск), экран передаёт `paused`.
+
 `DataTable`: у колонки действий ставим `pinned` — она прижата к правой границе рамки и не уезжает
 при прокрутке вбок; у остальных колонок со строковым заголовком значение подписывается в карточке
 (`label` — если заголовок не строка). Уже 40rem строка — карточка, в ней текст переносится по
@@ -131,7 +135,7 @@ sidebar:
 `Steps` (`layout`: `list`, `inline` — путь в строку), `Avatar` (`size`: `small`, `large`),
 `StatusPill`, `Card`, `DataTable`, `EmptyState`, `InlineAlert`, `QueryState`, `ProgressBar`,
 `Dialog`, `AppShell` (знак Averra — SVG из `public/favicon.svg`), `PageHeader`, `Screen`,
-`Section`, `SortableList`, составные части списков и экранов (`ItemActions`, `AddItemButton`,
+`Section`, `SortableList`, `RemovableChip`, составные части списков и экранов (`ItemActions`, `AddItemButton`,
 `CopyButton`, `Pagination`, `ExternalLink`, `Note` — таблица ниже). Оболочка экранов —
 `src/shell`.
 

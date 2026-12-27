@@ -6,6 +6,8 @@ import {
   type MediaMap,
   type PageContent,
   type PageCrumb,
+  type RecordIndex,
+  type SiteRecord,
   type Theme,
   visibleBlocks,
 } from '@averra/schema'
@@ -142,6 +144,9 @@ export function PreviewSkeleton({
 type PreviewProps = {
   content: PageContent
   learn?: LearnLanding | null | undefined
+  /** Записи для блоков записей и запись, на которой показан шаблон (useRecordPreview) */
+  records?: RecordIndex | undefined
+  record?: SiteRecord | undefined
   theme: Theme
   /** Картинки сайта: блоки берут из справочника адреса вариантов, как на опубликованном сайте */
   media: MediaMap
@@ -376,13 +381,15 @@ export function Preview(props: PreviewProps) {
       </div>
       {frameDocument &&
         createPortal(
-          <PreviewBoundary content={content}>
+          <PreviewBoundary content={content} record={props.record}>
             {before}
             <Page
               content={content}
               media={media}
               customBlocks={customBlocks}
               learn={props.learn}
+              records={props.records}
+              record={props.record}
               crumbs={props.crumbs}
               preview
             />
@@ -400,22 +407,31 @@ function styleElement(owner: Document, css: string) {
   return style
 }
 
-type BoundaryProps = { content: PageContent; children: ReactNode }
-type BoundaryState = { failed: boolean; content: PageContent }
+type BoundarySource = { content: PageContent; record: SiteRecord | undefined }
+type BoundaryProps = BoundarySource & { children: ReactNode }
+type BoundaryState = BoundarySource & { failed: boolean }
 
 /**
  * Упавший блок ломает только предпросмотр, а не весь редактор с несохранёнными правками:
- * без этой границы ошибку поймал бы экран ошибки роутера. Новое содержимое — новая попытка
+ * без этой границы ошибку поймал бы экран ошибки роутера. Новое содержимое или другая
+ * запись — новая попытка
  */
 class PreviewBoundary extends Component<BoundaryProps, BoundaryState> {
-  override state: BoundaryState = { failed: false, content: this.props.content }
+  override state: BoundaryState = {
+    failed: false,
+    content: this.props.content,
+    record: this.props.record,
+  }
 
   static getDerivedStateFromError(): Partial<BoundaryState> {
     return { failed: true }
   }
 
   static getDerivedStateFromProps(props: BoundaryProps, state: BoundaryState) {
-    return props.content === state.content ? null : { failed: false, content: props.content }
+    const { content, record } = props
+    return content === state.content && record === state.record
+      ? null
+      : { failed: false, content, record }
   }
 
   override render() {

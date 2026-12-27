@@ -1,4 +1,4 @@
-import { emptyFooterContacts } from '@averra/schema'
+import { emptyFooterContacts, type HeaderTargetPage } from '@averra/schema'
 import { describe, expect, it } from 'vitest'
 import {
   consentNote,
@@ -83,13 +83,27 @@ describe('подписи вкладки «Подвал»', () => {
   })
 
   it('где подвал скрыт', () => {
-    expect(footerHiddenOnText([{ title: 'Главная', hidden: false }])).toBeUndefined()
+    const page = (title: string, over: Partial<HeaderTargetPage> = {}): HeaderTargetPage => ({
+      slug: title,
+      title,
+      published: true,
+      hideHeader: false,
+      hideFooter: true,
+      overlay: false,
+      blocks: [],
+      ...over,
+    })
+    expect(footerHiddenOnText([page('Главная', { hideFooter: false })])).toBeUndefined()
+    expect(footerHiddenOnText([page('Черновик', { published: false })])).toBeUndefined()
+    const record = { type: 'uslugi', title: 'Услуги' }
     expect(
       footerHiddenOnText([
-        { title: 'Промо', hidden: true },
-        { title: 'Акция', hidden: true },
+        page('Промо'),
+        page('Акция'),
+        page('Ремонт', { record }),
+        page('Дизайн', { record }),
       ]),
-    ).toBe('Подвал скрыт на страницах: «Промо», «Акция»')
+    ).toBe('Подвал скрыт на страницах: «Промо», «Акция», все записи «Услуги»')
   })
 })
 

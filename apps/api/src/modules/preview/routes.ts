@@ -4,6 +4,7 @@ import {
   NewPreviewLink,
   PreviewLinkParams,
   PreviewSiteParams,
+  Uuid,
 } from '@averra/schema'
 import { Hono } from 'hono'
 import { type AuthEnv, notFound, requireSite } from '../../auth/middleware'
@@ -66,7 +67,10 @@ export function publicPreviewRoutes({
     const path = c.req.path.split('/').slice(4).join('/').replace(/\/$/, '')
     if (path && !ExistingPageSlug.safeParse(path).success)
       return c.json(notFound('Страница не найдена в черновиках'), 404)
-    const snapshot = await draftSnapshot(db, link.siteId, path || MAIN_PAGE_SLUG, siteUrl, learn)
+    // Шаблон записи можно посмотреть на любой записи: ?record=<id>
+    const record = Uuid().safeParse(c.req.query('record')).data
+    const slug = path || MAIN_PAGE_SLUG
+    const snapshot = await draftSnapshot(db, link.siteId, slug, siteUrl, learn, record)
     if (!snapshot) return c.json(notFound('Страница не найдена в черновиках'), 404)
     return c.json({ ...snapshot, expiresAt: link.expiresAt })
   })

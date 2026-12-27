@@ -8,6 +8,7 @@ import {
 } from './custom-blocks'
 import { type BlockSchemaNode, blockPropsSchema } from './media-svg'
 import type { PageMove } from './page-tree'
+import { type RecordField, recordValuesSchema } from './records'
 import { sameSiteRest } from './seo'
 import { type Redirect, redirectTableIssues } from './site-settings'
 import { isInternalPath } from './url'
@@ -137,6 +138,15 @@ export function siteLinkMover({ moves, siteUrl = null, customBlocks = [] }: Site
     return schema ? mapLinks(props, schema, href) : mapButtons(props, href)
   }
 
+  const recordSchemas = new WeakMap<readonly RecordField[], BlockSchemaNode>()
+  const recordSchema = (fields: readonly RecordField[]) => {
+    const known =
+      recordSchemas.get(fields) ??
+      (z.toJSONSchema(recordValuesSchema(fields, 'draft'), { io: 'input' }) as BlockSchemaNode)
+    recordSchemas.set(fields, known)
+    return known
+  }
+
   const block = (item: unknown) => {
     if (!isObject(item) || typeof item.type !== 'string') return item
     const { type, props } = item
@@ -187,19 +197,42 @@ export function siteLinkMover({ moves, siteUrl = null, customBlocks = [] }: Site
     return next.filter((row) => !(isObject(row) && taken.has(String(row.from))))
   }
 
+  const canonical = (seo: unknown) =>
+    isObject(seo) && typeof seo.canonical === 'string'
+      ? patched(seo, { canonical: href(seo.canonical) })
+      : seo
+
   return {
     slug,
     href,
     /** Содержимое страницы: ссылки блоков и canonical */
     content<T>(content: T): T {
       if (!isObject(content)) return content
-      const { seo } = content
       return patched(content, {
         blocks: mapped(content.blocks, block),
-        seo:
-          isObject(seo) && typeof seo.canonical === 'string'
-            ? patched(seo, { canonical: href(seo.canonical) })
-            : seo,
+        seo: canonical(content.seo),
+      })
+    },
+    /**
+     * Содержимое записи: ссылки в полях типа и canonical. Значения удалённых полей тоже правим —
+     * поле могут вернуть, — но узнаём в них только кнопки целиком: определения поля уже нет
+     */
+    record<T>(content: T, fields: readonly RecordField[]): T {
+      if (!isObject(content)) return content
+      const { values } = content
+      if (!isObject(values)) return patched(content, { seo: canonical(content.seo) })
+      const schema = recordSchema(fields)
+      return patched(content, {
+        values: patched(
+          values,
+          Object.fromEntries(
+            Object.entries(values).map(([name, value]) => {
+              const node = schema.properties?.[name]
+              return [name, node ? mapLinks(value, node, href) : mapButtons(value, href)]
+            }),
+          ),
+        ),
+        seo: canonical(content.seo),
       })
     },
     /** Шапка: меню, кнопка, поля своей шапки */

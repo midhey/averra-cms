@@ -1,5 +1,7 @@
 import { isLearnLandingType, type LearnLanding } from '@averra/schema'
 import { SchemaForm, type Widgets } from '../forms/SchemaForm'
+import { RecordBlockFields, type RecordBlockSource } from '../records/RecordBlockFields'
+import { isRecordBlock } from '../records/record-preview'
 import { Button } from '../ui/Button'
 import { EmptyState } from '../ui/EmptyState'
 import { InlineAlert } from '../ui/InlineAlert'
@@ -20,6 +22,8 @@ type InspectorProps = {
   learn?: LearnLanding | null | undefined
   learnPending?: boolean | undefined
   learnFailed?: boolean | undefined
+  /** Типы записей сайта: из них выбирают в блоках записей */
+  recordSource?: RecordBlockSource | undefined
 }
 
 /** Поля выбранного блока. Форма строится по JSON Schema из каталога */
@@ -33,6 +37,7 @@ export function Inspector({
   learn,
   learnPending,
   learnFailed,
+  recordSource,
 }: InspectorProps) {
   if (!block) {
     return (
@@ -82,7 +87,18 @@ export function Inspector({
           }}
         />
       )}
-      {entry ? (
+      {entry && recordSource && isRecordBlock(block.type) ? (
+        <RecordBlockFields
+          key={block.id}
+          type={block.type}
+          props={block.props}
+          errors={errors}
+          onChange={onChange}
+          source={recordSource}
+          schema={entry.schema}
+          widgets={widgets}
+        />
+      ) : entry ? (
         <SchemaForm
           key={block.id}
           schema={learnBlock && courseSlug ? { ...entry.schema, properties: fields } : entry.schema}

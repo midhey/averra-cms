@@ -59,3 +59,16 @@
   flex-wrap: wrap;
   gap: ui.rem(10);
 }
+
+.withBreadcrumbs {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: ui.rem(14);
+
+  // Над названием записи — ещё и строка пути, а сами названия длинные: на телефоне они мельче
+  .title {
+    @include ui.breakpoint-down(small) {
+      font-size: ui.rem(26);
+    }
+  }
+}
