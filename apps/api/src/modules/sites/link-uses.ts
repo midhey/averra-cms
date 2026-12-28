@@ -1,8 +1,10 @@
 import { headerPageUses, redirectsTo } from '@averra/schema'
+import { eq } from 'drizzle-orm'
 import type { Db } from '../../db/client'
+import { sites } from '../../db/schema'
 import { conflict } from '../../errors'
-import { headerRepo } from '../header/repo'
 import { effectiveSiteUrl, sameSitePathOf } from '../shared/site-url'
+import { draftHeader, publishedHeader } from '../shared/stored-header'
 import { readStoredSettings } from '../shared/stored-settings'
 import { legalPageUses } from './legal-uses'
 
@@ -24,10 +26,14 @@ type Words = {
 
 /** Пункты и кнопка шапки (на сайте или в черновике): без страницы они молча пропали бы с сайта */
 export async function headerUses(db: Db, siteId: string, removed: readonly Removed[], w: Words) {
-  const header = await headerRepo(db).read(siteId)
+  const [site] = await db
+    .select({ headerPublished: sites.headerPublished, headerDraft: sites.headerDraft })
+    .from(sites)
+    .where(eq(sites.id, siteId))
+  const headers = site ? [publishedHeader(site), draftHeader(site)] : []
   const uses = [
     ...new Set(
-      [header?.published, header?.draft].flatMap((item) =>
+      headers.flatMap((item) =>
         item ? removed.flatMap(({ slug }) => headerPageUses(item, slug)) : [],
       ),
     ),

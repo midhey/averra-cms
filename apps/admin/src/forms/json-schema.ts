@@ -34,6 +34,8 @@ export type JsonSchema = {
   'x-multiline'?: boolean
   /** Строка с лёгкой разметкой из parseTextBody */
   'x-text-body'?: boolean
+  /** Выбор в записи без умолчания: пока человек не выбрал, ответа нет, даже если он обязателен */
+  'x-unanswered'?: boolean
   /** Подписи вариантов выбора для людей: значение → подпись (тип поля формы: phone → «Телефон») */
   'x-enum-titles'?: Readonly<Record<string, string>>
   /**
@@ -92,6 +94,7 @@ export function fieldKind(schema: JsonSchema): FieldKind {
 /** Пустое значение для нового элемента: значения по умолчанию и пустые обязательные поля */
 export function emptyValue(schema: JsonSchema): unknown {
   if (schema.default !== undefined) return structuredClone(schema.default)
+  if (schema['x-unanswered']) return undefined
   if (schema.enum) return schema.enum[0]
   switch (schema.type) {
     case 'string':
@@ -102,7 +105,8 @@ export function emptyValue(schema: JsonSchema): unknown {
       const value: Record<string, unknown> = {}
       for (const key of schema.required ?? []) {
         const child = schema.properties?.[key]
-        if (child) value[key] = emptyValue(child)
+        const empty = child && emptyValue(child)
+        if (empty !== undefined) value[key] = empty
       }
       return value
     }

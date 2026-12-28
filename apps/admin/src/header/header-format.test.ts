@@ -1,4 +1,4 @@
-import type { HeaderTargetPage } from '@averra/schema'
+import type { HeaderTargetPage, MenuItem } from '@averra/schema'
 import { describe, expect, it } from 'vitest'
 import {
   EXTERNAL_TARGET,
@@ -8,6 +8,7 @@ import {
   menuItemName,
   newHeaderButton,
   overlayHint,
+  sameMenu,
   targetGroups,
   targetValue,
   withTarget,
@@ -229,5 +230,27 @@ describe('подсказки экрана', () => {
   it('имя пункта: подпись или номер', () => {
     expect(menuItemName({ label: ' Цены ', mobileLabel: '', page: 'index' }, 0)).toBe('Цены')
     expect(menuItemName({ label: '', mobileLabel: '', page: 'index' }, 2)).toBe('Пункт 3')
+  })
+})
+
+describe('sameMenu', () => {
+  const item: MenuItem = { label: 'Блог', mobileLabel: '', url: 'https://a.example/' }
+
+  it('видит правку адреса, подписи для телефона и того, как открывается ссылка', () => {
+    expect(sameMenu([item], [{ ...item }])).toBe(true)
+    for (const change of [
+      { url: 'https://b.example/' },
+      { mobileLabel: 'Б' },
+      { newTab: false },
+      { label: 'Журнал' },
+    ]) {
+      expect(sameMenu([item], [{ ...item, ...change }])).toBe(false)
+    }
+    const page: MenuItem = { label: 'Заявка', mobileLabel: '', page: 'zayavka' }
+    expect(sameMenu([page], [{ ...page, window: true }])).toBe(false)
+  })
+
+  it('настройка, равная умолчанию, — не правка', () => {
+    expect(sameMenu([item], [{ ...item, newTab: true, window: false }])).toBe(true)
   })
 })

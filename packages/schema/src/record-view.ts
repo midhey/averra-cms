@@ -306,7 +306,8 @@ export function recordListView(
   }
 }
 
-function listFilter(type: SiteRecordType, cards: readonly RecordCard[], index: RecordIndex) {
+/** Варианты фильтра над этими карточками. null — отбирать не из чего, и фильтра на странице нет */
+export function listFilter(type: SiteRecordType, cards: readonly RecordCard[], index: RecordIndex) {
   const field = filterField(type.fields)
   if (!field) return null
   const used = new Set(cards.flatMap((card) => card.filters))

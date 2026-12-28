@@ -12,6 +12,7 @@ import {
   DraftVersion,
   describeApiError,
   draftVersion,
+  ExistingPageSlug,
   Footer,
   footerLayoutTitles,
   footerToneTitles,
@@ -41,7 +42,6 @@ import {
   learnExerciseCatalog,
   learnExerciseTypes,
   MailTemplateText,
-  missingSectionMessage,
   opensNewTab,
   PAGE_LIST_DEFAULT,
   PAGE_LIST_MAX,
@@ -49,7 +49,6 @@ import {
   PageDraftVersion,
   PageListFilters,
   PageSegment,
-  PageSlug,
   PageTitle,
   pageSeoChecks,
   pageSlugParam,
@@ -394,7 +393,9 @@ const PageRef = z.object({
   siteId: Uuid()
     .optional()
     .describe('Id сайта. Не нужен: по умолчанию — сайт, на который выпущен токен'),
-  slug: PageSlug.default('index').describe(
+  // Мягкая схема, как у API: страницы со старыми адресами тоже читают и правят. Адрес новой страницы по
+  // строгим правилам проверит API
+  slug: ExistingPageSlug.default('index').describe(
     'Адрес страницы на сайте без крайних косых черт: латиница в нижнем регистре, цифры, дефис между ними. Главная — index. Вложенная страница — вместе с разделом: o-studii/vakansii. Раздел — тоже страница и должен уже быть, частей в адресе — до четырёх',
   ),
 })
@@ -1147,11 +1148,14 @@ export function cmsTools(client: Api | undefined) {
             throw requestFailed(local, cause)
           })
         if (created.status === 409) {
-          // Адрес занят — или у вложенного адреса нет раздела: это API говорит теми же словами
           const { error } = z
             .object({ error: z.object({ message: z.string() }) })
             .parse(await created.json())
-          if (error.message === missingSectionMessage(slug)) throw new Error(error.message)
+          // Нет раздела или адрес занят записью: причину и что делать говорит API
+          const taken = await page.$get({ param }).catch((cause: unknown) => {
+            throw requestFailed(local, cause)
+          })
+          if (taken.status !== 200) throw new Error(error.message)
           throw new Error(
             `Страница /${slug}/ уже есть. Прочитай её через get_page, перенеси свои правки на её черновик и сохрани с её updatedAt`,
           )

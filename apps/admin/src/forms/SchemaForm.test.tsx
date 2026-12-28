@@ -420,3 +420,13 @@ describe('SchemaForm', () => {
     expect(formValue()).toEqual({ price: '-' })
   })
 })
+
+it('выбор без ответа в записи: первый вариант не отмечен, хотя ответ обязателен', () => {
+  const schema: JsonSchema = {
+    type: 'object',
+    required: ['plan'],
+    properties: { plan: { title: 'Тариф', enum: ['pro', 'free'], 'x-unanswered': true } },
+  }
+  render(<SchemaForm schema={schema} value={{}} errors={{}} onChange={() => {}} />)
+  expect(screen.getByRole<HTMLSelectElement>('combobox', { name: 'Тариф' }).value).toBe('')
+})

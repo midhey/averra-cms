@@ -267,10 +267,6 @@ function relaxed(field: CustomField): CustomField {
       return { ...field, required: false, minLength: undefined, default: undefined }
     case 'number':
       return { ...field, required: false, default: undefined }
-    case 'repeater':
-      return { ...field, required: false, min: 0, fields: field.fields.map(relaxed) }
-    case 'group':
-      return { ...field, required: false, fields: field.fields.map(relaxed) }
     default:
       return { ...field, required: false }
   }
@@ -278,12 +274,16 @@ function relaxed(field: CustomField): CustomField {
 
 type Stage = 'draft' | 'publish'
 
-const fieldMeta = (field: RecordField) => ({
+const fieldMeta = (field: RecordField | CustomField) => ({
   title: field.label,
   ...(field.hint ? { description: field.hint } : {}),
 })
 
-function valueSchema(field: RecordField, stage: Stage): z.ZodType {
+/** Поля одного уровня: самой записи, группы или пункта повторителя — правила у всех одни */
+const valuesObject = (fields: readonly (RecordField | CustomField)[], stage: Stage) =>
+  z.strictObject(Object.fromEntries(fields.map((field) => [field.name, valueSchema(field, stage)])))
+
+function valueSchema(field: RecordField | CustomField, stage: Stage): z.ZodType {
   const required = stage === 'publish' && field.required
   if (field.type === 'relation') {
     const list = z.array(Uuid('Нужен id записи')).max(field.max)
@@ -301,10 +301,29 @@ function valueSchema(field: RecordField, stage: Stage): z.ZodType {
       ),
     }
     const choice = z.enum(values)
-    if (stage === 'publish' && field.default !== undefined) {
-      return choice.default(field.default).meta(meta)
+    if (field.default === undefined || stage === 'draft') {
+      // Форма не отмечает за человека первый вариант, даже когда ответ обязателен
+      return (required ? choice : choice.optional()).meta({ ...meta, 'x-unanswered': true })
     }
-    return (required ? choice : choice.optional()).meta(meta)
+    return choice.default(field.default).meta(meta)
+  }
+  // Вложенные поля — по тем же правилам записи, а не своего блока: иначе выбор без ответа внутри
+  // группы сам становился бы первым вариантом
+  if (field.type === 'group') {
+    const group = valuesObject(field.fields, stage)
+    return (required ? group : group.optional()).meta(fieldMeta(field))
+  }
+  if (field.type === 'repeater') {
+    const min = stage === 'draft' ? 0 : Math.max(field.min, required ? 1 : 0)
+    const list = z
+      .array(valuesObject(field.fields, stage))
+      .min(min)
+      .max(field.max)
+      // Пустые пункты сайт пропускает, и без них список мог бы молча пропасть целиком (siteValue)
+      .refine((items) => items.filter((item) => !isEmptyRecordValue(item)).length >= min, {
+        error: `Заполненных пунктов нужно не меньше ${min}: пустые на сайт не попадают`,
+      })
+    return (min === 0 ? list.default([]) : list).meta(fieldMeta(field))
   }
   return customFieldSchema(stage === 'draft' ? relaxed(field) : field)
 }
@@ -321,9 +340,7 @@ const schemas: Record<Stage, WeakMap<readonly RecordField[], z.ZodObject>> = {
 export function recordValuesSchema(fields: readonly RecordField[], stage: Stage): z.ZodObject {
   const cached = schemas[stage].get(fields)
   if (cached) return cached
-  const schema = z.strictObject(
-    Object.fromEntries(fields.map((field) => [field.name, valueSchema(field, stage)])),
-  )
+  const schema = valuesObject(fields, stage)
   schemas[stage].set(fields, schema)
   return schema
 }
@@ -481,9 +498,7 @@ function siteValue(field: RecordField | CustomField, value: unknown): unknown {
       .filter((item) => !isEmptyRecordValue(item))
     return items.length < field.min || items.length > field.max ? undefined : items
   }
-  const schema =
-    'inCard' in field ? valueSchema(field, 'publish') : customFieldSchema(field as CustomField)
-  const parsed = schema.safeParse(value)
+  const parsed = valueSchema(field, 'publish').safeParse(value)
   return parsed.success ? parsed.data : undefined
 }
 

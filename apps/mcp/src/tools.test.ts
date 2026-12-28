@@ -414,6 +414,18 @@ describe('инструменты', () => {
     )
   })
 
+  it('страницу со старым адресом читают и правят; новую с таким адресом не создать', async () => {
+    const input = { title: 'Старая', content: PageContent.parse(demoPage) }
+    await expect(tools.saveDraft({ slug: 'staraya-', ...input, updatedAt: null })).rejects.toThrow()
+    const { updatedAt } = await tools.saveDraft({ slug: 'staraya', ...input, updatedAt: null })
+    // Так страницы называли до строгих адресов: через API такую уже не создать
+    await api.db.execute(`update pages set slug = 'staraya-' where slug = 'staraya'`)
+    const ref = { slug: 'staraya-' }
+    expect(await tools.getPage(ref)).toMatchObject(ref)
+    await tools.saveDraft({ ...ref, ...input, title: 'Обновили', updatedAt })
+    expect(await tools.getPage(ref)).toMatchObject({ title: 'Обновили' })
+  })
+
   it('задают и читают SEO страницы той же схемой и возвращают советы по нему', async () => {
     const ref = { slug: 'seo-mcp' }
     const seo = {
@@ -576,6 +588,15 @@ describe('записи через MCP', () => {
       content: { values: { price: '[цена]' } },
     })
     expect(created).toMatchObject({ created: true, address: 'uslugi/remont' })
+    // Страницы по этому адресу нет: совет «прочитай её» завёл бы в тупик
+    await expect(
+      own.saveDraft({
+        slug: 'uslugi/remont',
+        title: 'Ремонт',
+        content: PageContent.parse(demoPage),
+        updatedAt: null,
+      }),
+    ).rejects.toThrow('занят записью')
     const { items } = await own.listRecords({ type: 'uslugi' })
     expect(items).toMatchObject([
       { id: created.id, title: 'Ремонт', state: 'draft', values: { price: '[цена]' } },

@@ -24,12 +24,16 @@ import { dailyMailLimits } from '../../mail/daily-limits'
 import { type NotificationDeps, notifyDepsOf } from '../../notifications/deps'
 import { createRateLimiter } from '../../rate-limit'
 import type { MailDeps } from '../mail/routes'
-import { publishedTheme } from '../shared/stored-theme'
-import { sitesRepo } from '../sites/repo'
 import { leadAttribution } from './attribution'
 import { messagePage, PAGE_HEADERS } from './pages'
 import { leadsRepo, storedLeadBytes } from './repo'
-import { acceptLead, findPublishedForm, leadSnapshot, pagePath } from './service'
+import {
+  acceptLead,
+  findPublishedForm,
+  leadSnapshot,
+  pagePath,
+  publishedSiteTheme,
+} from './service'
 
 /**
  * Лимиты приёма заявок. По IP считается первым: ключ сайта выбирает клиент
@@ -240,18 +244,12 @@ export function formsRoutes({
     if (wantsJson(c)) return c.json({ status: 'accepted' as const }, 200)
     const back = returnUrl(c.req.header('origin'), c.req.header('referer'), slug)
     if (back) return c.redirect(`${back}?sent=${blockId}#${sentAnchor(blockId)}`, 303)
-    const theme = await siteTheme(siteId)
+    const theme = await publishedSiteTheme(db, siteId)
     return c.html(
       messagePage({ title: 'Заявка отправлена', message: successText, theme }),
       200,
       PAGE_HEADERS,
     )
-  }
-
-  /** Опубликованная тема сайта для страницы ответа: посетитель остаётся в оформлении сайта */
-  async function siteTheme(siteId: string) {
-    const site = await sitesRepo(db).find(siteId)
-    return site ? publishedTheme(site) : undefined
   }
 
   const notFound = (c: Context) =>
@@ -353,7 +351,7 @@ export function formsRoutes({
           return { path, message: `${labels.get(path) ?? path} — ${issue.message}` }
         })
         const back = returnUrl(c.req.header('origin'), c.req.header('referer'), slug)
-        const theme = wantsJson(c) ? undefined : await siteTheme(siteId)
+        const theme = wantsJson(c) ? undefined : await publishedSiteTheme(db, siteId)
         return failure(
           c,
           400,

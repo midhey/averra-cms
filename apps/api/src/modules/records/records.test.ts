@@ -148,6 +148,22 @@ describe('поля типа', () => {
     })
   })
 
+  it('поле вернули, пока запись открыта без него: сохранение не стирает значение', async () => {
+    await api.services()
+    const { id } = await add('uslugi', 'remont', { values: { price: '5 000 ₽' } })
+    const other = await add('uslugi', 'uborka', { values: { short: 'Быстро' } })
+    const { fields } = await readType('uslugi')
+    await ok(await saveType('uslugi', { fields: fields.filter(({ name }) => name !== 'price') }))
+    const open = await read(id)
+    await ok(await saveType('uslugi', { fields }))
+    const body = { title: 'Ремонт', content: { values: { short: 'Новое' } } }
+    const res = await refusal(await saveRecord(id, { ...body, updatedAt: open.updatedAt }))
+    expect(res.status).toBe(409)
+    expect((await read(id)).content.values).toMatchObject({ price: '5 000 ₽' })
+    // Запись, где в этом поле ничего нет, спора не получает
+    await ok(await saveRecord(other.id, { ...body, updatedAt: other.updatedAt }))
+  })
+
   it('открытый редактор присылает удалённое поле — молча пропускаем; незнакомое — ошибка', async () => {
     await api.services()
     const { id } = await add('uslugi', 'remont', { values: { price: '5 000 ₽' } })

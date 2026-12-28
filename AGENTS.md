@@ -50,7 +50,7 @@ master.
 - API: маршруты под `/api`, зависимости через `createApp(deps)`, `app.ts` и маршруты без Node API,
   `process.env` только в `apps/api/src/config.ts`, вход через `validate()`, ошибки — единый
   `ApiError` по-русски (`dev/api.md`).
-- Границы модулей: ядро не импортирует `modules/learn` и таблицы Learn, новых кругов между модулями
+- Границы модулей: ядро не импортирует `modules/learn` и таблицы Learn, кругов между модулями
   нет (`apps/api/src/modules/boundaries.test.ts`, правила — `dev/conventions.md`).
 - Доступ: всё закрыто по умолчанию (`apps/api/src/auth/middleware.ts`), права — действием через
   `requireSite` и таблицу `apps/api/src/auth/access.ts`; персональные данные токену API запрещены

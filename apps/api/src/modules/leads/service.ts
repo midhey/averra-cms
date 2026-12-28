@@ -26,8 +26,9 @@ import { type NotifyDeps, notify } from '../../notifications/notify'
 import { movedPageSlug } from '../shared/page-moves'
 import { ordinaryPage } from '../shared/pages'
 import { policyOf } from '../shared/policy-page'
+import { movedRecordSlug, recordAt, recordById } from '../shared/record-addresses'
 import { publishedFooter } from '../shared/stored-footer'
-import { movedRecordSlug, recordAt, recordById } from '../shared/stored-records'
+import { publishedTheme } from '../shared/stored-theme'
 import { leadsRepo } from './repo'
 
 // Приём заявки: поиск формы в опубликованной версии страницы и запись заявки вместе
@@ -39,6 +40,15 @@ const CONFIRMATION_PERIOD_MS = 24 * 60 * 60 * 1000
 
 /** Адрес страницы на сайте: главная открывается по корню */
 export const pagePath = (slug: string) => (slug === MAIN_PAGE_SLUG ? '/' : `/${slug}`)
+
+/** Опубликованная тема сайта для страницы ответа: посетитель остаётся в оформлении сайта */
+export async function publishedSiteTheme(db: Db, siteId: string) {
+  const [site] = await db
+    .select({ theme: sites.theme, themePublished: sites.themePublished })
+    .from(sites)
+    .where(eq(sites.id, siteId))
+  return site && publishedTheme(site)
+}
 
 type FormProps = z.output<typeof form.props>
 

@@ -16,10 +16,10 @@ import { cssMediaIds } from '../custom-blocks/service'
 import type { LearnForSite } from '../shared/learn-for-site'
 import { mediaFilesForSite } from '../shared/media-library'
 import { publishedPageMoves } from '../shared/page-moves'
+import { publishedRecords, recordContents, withOpenRecords } from '../shared/site-records'
 import { effectiveSiteUrl } from '../shared/site-url'
 import { publishedFooter } from '../shared/stored-footer'
 import { publishedHeader } from '../shared/stored-header'
-import { publishedRecords, recordContents, withOpenRecords } from '../shared/stored-records'
 import { readStoredSettings } from '../shared/stored-settings'
 import { publishedTheme } from '../shared/stored-theme'
 import { publishedSiteScript } from '../site-script/repo'
@@ -38,7 +38,7 @@ import { usedCustomBlockKeys } from './used-custom-blocks'
  * что стоят на сайте: в видимых блоках страниц и окон, своим видом шапки или подвала (их шаблон, CSS
  * и скрипт и так на сайте в собранном виде). Скрипт сайта — опубликованный: код и домены для CSP
  * (их видно в заголовке ответа сайта). Записи — опубликованные и только нужных сайту типов
- * (shared/stored-records.ts): значения удалённых полей и записи нигде не показанных типов сюда не
+ * (shared/site-records.ts): значения удалённых полей и записи нигде не показанных типов сюда не
  * попадают.
  * siteUrl — адрес установки (SITE_URL),
  * если своего в настройках нет. undefined — сайта нет

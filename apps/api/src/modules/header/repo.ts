@@ -24,8 +24,8 @@ import { placeMediaIssues } from '../custom-blocks/place-media'
 import { placeDefinitions } from '../custom-blocks/repo'
 import { mediaGone } from '../shared/media-library'
 import { ordinaryPage } from '../shared/pages'
+import { recordTargets } from '../shared/record-addresses'
 import { draftHeader, publishedHeader } from '../shared/stored-header'
-import { recordTargets } from '../shared/stored-records'
 import { recordSiteRevision } from '../site-revisions/repo'
 
 const columns = { headerPublished: sites.headerPublished, headerDraft: sites.headerDraft }
