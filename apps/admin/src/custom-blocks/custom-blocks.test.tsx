@@ -1,5 +1,10 @@
 // @vitest-environment happy-dom
-import { CustomBlockDraft, type CustomFieldInput, starterCustomBlock } from '@averra/schema'
+import {
+  CustomBlockDraft,
+  type CustomFieldInput,
+  RecordFields,
+  starterCustomBlock,
+} from '@averra/schema'
 import { cleanup, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useState } from 'react'
@@ -24,7 +29,7 @@ import {
   resolutionsOf,
   suggestKey,
 } from './custom-block-format'
-import { FieldsBuilder } from './FieldsBuilder'
+import { FieldSettings, FieldsBuilder } from './FieldsBuilder'
 
 afterEach(cleanup)
 
@@ -378,4 +383,31 @@ describe('форматы своих блоков', () => {
     const starter = starterCustomBlock('promo', 'Промо')
     expect(publishedDefinitions([{ published: starter }, { published: null }])).toHaveLength(1)
   })
+})
+
+it('поле внутри группы у типа записей: подсказки про запись, а не про шаблон своего блока', () => {
+  const [group] = RecordFields.parse([
+    {
+      type: 'group',
+      name: 'terms',
+      label: 'Условия',
+      fields: [{ type: 'text', name: 'pay', label: 'Оплата' }],
+    },
+  ])
+  if (!group) throw new Error('Нет поля')
+  render(
+    <ConfirmProvider>
+      <FieldSettings
+        field={group}
+        path="fields.0"
+        depth={0}
+        total={2}
+        errors={{}}
+        onChange={() => {}}
+        record={{ types: [], kindLocked: false }}
+      />
+    </ConfirmProvider>,
+  )
+  expect(screen.getAllByText('Под полем в форме записи')).toHaveLength(2)
+  expect(screen.queryByText(/В шаблоне/)).toBeNull()
 })
