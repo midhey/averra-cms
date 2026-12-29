@@ -234,6 +234,14 @@ describe('Личный кабинет сайта: заявки и профиль
     expect(await (await get('', other)).text()).toContain('От другого')
   })
 
+  it('заявка из удалённого аккаунта заявкой гостя не становится', async () => {
+    const other = await register('other@example.test')
+    await submit({ name: 'От другого', mail: email }, other)
+    await post('/delete', {}, other)
+    expect(await api.db.select().from(leads)).toMatchObject([{ accountId: null, guest: false }])
+    expect(await (await get('', await register())).text()).not.toContain('От другого')
+  })
+
   it('имя меняется и экранируется, пустое — ошибка', async () => {
     const cookie = await register()
     expect((await post('/name', { name: '' }, cookie)).status).toBe(400)

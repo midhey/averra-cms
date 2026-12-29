@@ -1,5 +1,6 @@
 import {
   ExistingPageSlug,
+  formAnchorIssues,
   MAIN_PAGE_SLUG,
   missingSectionMessage,
   NewPage,
@@ -423,10 +424,13 @@ export function sitesRoutes({
             const custom = await checkPageCustomBlocks(db, siteId, draft.data)
             if (custom.issues.length > 0) return c.json(customBlocksConflict(custom.issues), 409)
             const types = await recordTypesOf(db, siteId)
-            const lists = recordListIssues(draft.data.blocks, new Set(types.map(({ key }) => key)))
-            const [first] = lists
+            const problems = [
+              ...recordListIssues(draft.data.blocks, new Set(types.map(({ key }) => key))),
+              ...formAnchorIssues(draft.data.blocks),
+            ]
+            const [first] = problems
             if (first) {
-              const issues = lists.map(({ path, message }) => ({
+              const issues = problems.map(({ path, message }) => ({
                 path: ['content', ...path].join('.'),
                 message,
               }))

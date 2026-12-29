@@ -9,6 +9,7 @@ import {
   leadValuesSchema,
   SUBMISSION_KEY_FIELD,
   SubmissionKey,
+  sentAnchor,
   type Theme,
   Uuid,
 } from '@averra/schema'
@@ -88,9 +89,6 @@ const FormParams = z.object({
   slug: ExistingPageSlug,
   blockId: z.union([BlockId, z.literal(FOOTER_FORM_ID)]),
 })
-
-/** Якорь текста успеха в блоке формы — как sentAnchor из @averra/blocks (API их не импортирует) */
-const sentAnchor = (blockId: string) => `${blockId}-sent`
 
 /** Источник http(s) из заголовка Origin. «null» и всё прочее — нет */
 function httpOrigin(value: string | undefined) {
@@ -315,7 +313,7 @@ export function formsRoutes({
       }
 
       // ?v= — время публикации версии страницы, которую видел посетитель (formActionFor
-      // рендерера): согласие в заявку — из неё
+      // рендерера): поля и согласие — из неё
       const seenAt = c.req.query('v')
       const published = await findPublishedForm(
         db,

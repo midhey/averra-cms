@@ -1,6 +1,16 @@
 import type { FormFieldType, LeadAttribution, LeadSource, LeadStatus } from '@averra/schema'
 import { sql } from 'drizzle-orm'
-import { check, index, integer, jsonb, pgTable, text, timestamp, uuid } from 'drizzle-orm/pg-core'
+import {
+  boolean,
+  check,
+  index,
+  integer,
+  jsonb,
+  pgTable,
+  text,
+  timestamp,
+  uuid,
+} from 'drizzle-orm/pg-core'
 import { records } from './records'
 import { siteUsers } from './site-accounts'
 import { pages, sites } from './sites'
@@ -58,6 +68,9 @@ export const leads = pgTable(
     submissionKey: text(),
     // Кто отправил, если был в кабинете: заявка видна ему там. Аккаунт удалили — заявка остаётся
     accountId: uuid().references(() => siteUsers.id, { onDelete: 'set null' }),
+    // Отправил гость: такую заявку кабинет находит и по почте из формы. Пустой account_id об этом не
+    // говорит — он пустеет и с удалением аккаунта. false — и у заявок, принятых до этой колонки
+    guest: boolean().notNull().default(false),
   },
   (table) => [
     index('leads_account_id_idx').on(table.accountId),

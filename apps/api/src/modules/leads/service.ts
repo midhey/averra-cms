@@ -161,13 +161,13 @@ async function seenPageSlug(
 }
 
 /**
- * Согласие из той версии страницы, которую видел посетитель: seenAt — время её публикации из
- * адреса формы (?v=). Вкладку могли открыть до новой публикации, и
- * в заявку должен лечь текст согласия и ссылка на политику, под которыми человек поставил
- * флажок. undefined — такой версии нет (адрес подделан, страницу пересоздали) или в ней нет
- * этой формы: тогда остаётся согласие нынешней версии, как раньше
+ * Форма из той версии страницы, которую видел посетитель: seenAt — время её публикации из адреса
+ * формы (?v=). Вкладку могли открыть до новой публикации, и в заявку должны лечь поля, которые
+ * человек заполнил, а также текст согласия и ссылка на политику, под которыми он поставил флажок:
+ * по нынешним полям ответ в переименованное или убранное поле молча пропал бы. undefined — такой
+ * версии нет (адрес подделан, страницу пересоздали) или в ней нет этой формы: тогда — нынешняя
  */
-async function seenConsent(db: Db, pageId: string, blockId: string, seenAt: string | undefined) {
+async function seenForm(db: Db, pageId: string, blockId: string, seenAt: string | undefined) {
   const at = seenDate(seenAt)
   if (!at) return undefined
   const [revision] = await db
@@ -182,15 +182,14 @@ async function seenConsent(db: Db, pageId: string, blockId: string, seenAt: stri
   if (!revision || !block) return undefined
   const props = form.props.safeParse(block.props)
   if (!props.success) return undefined
-  const { consentText, policyUrl } = props.data
-  return { version: revision.version, consentText, policyUrl }
+  const { fields, consentText, policyUrl } = props.data
+  return { version: revision.version, props: { fields, consentText, policyUrl } }
 }
 
 /**
  * Блок «Форма» с этим id в ОПУБЛИКОВАННОЙ версии страницы — не в черновике: принимаем то, что
  * видит посетитель. Данные из базы снова идут в работу, поэтому блок проверяется нынешней схемой.
- * Поля проверяются по нынешней версии, а согласие — по той, что видел посетитель (seenAt,
- * seenConsent). undefined — страница не опубликована, блока нет, это не форма, он скрыт на сайте
+ * Поля и согласие — из версии, которую видел посетитель (seenAt, seenForm). undefined — страница не опубликована, блока нет, это не форма, он скрыт на сайте
  * или не проходит схему.
  * seenRecord — какую запись видел посетитель (?r= в адресе формы). Заявка идёт только к ней: адрес
  * удалённой или снятой записи могла занять другая, и человек, писавший про одну услугу, оказался бы
@@ -286,7 +285,7 @@ async function formAt(
     )
     return undefined
   }
-  const seen = await seenConsent(db, row.pageId, blockId, seenAt)
+  const seen = await seenForm(db, row.pageId, blockId, seenAt)
   return {
     site: {
       id: siteId,
@@ -301,9 +300,7 @@ async function formAt(
     recordId,
     blockId,
     source: 'block',
-    props: seen
-      ? { ...props.data, consentText: seen.consentText, policyUrl: seen.policyUrl }
-      : props.data,
+    props: { ...props.data, ...seen?.props },
   }
 }
 

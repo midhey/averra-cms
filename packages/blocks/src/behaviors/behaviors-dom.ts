@@ -389,6 +389,35 @@ function errorOf(body: unknown) {
 }
 
 /**
+ * Поля, пока заявка отправляется, не правятся: окно можно закрыть и открыть до ответа, и «Спасибо» за
+ * прежнюю заявку скрыло бы новый текст, который никуда не ушёл. Возвращает, как снять запрет
+ */
+function lockFields(form: HTMLFormElement, doc: Document) {
+  const focused = doc.activeElement
+  const fields = formControls(form).filter(
+    (element) => element.tagName !== 'BUTTON' && element.getAttribute('type') !== 'hidden',
+  ) as (HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement)[]
+  const locked = fields.flatMap((field) => {
+    // readonly оставляет фокус в поле, но на выбор и флажки не действует
+    const key = /^(?:SELECT|INPUT-(?:checkbox|radio))$/.test(
+      field.tagName === 'INPUT' ? `INPUT-${field.type}` : field.tagName,
+    )
+      ? 'disabled'
+      : 'readonly'
+    if (field.hasAttribute(key)) return []
+    field.setAttribute(key, '')
+    return [{ field, key }]
+  })
+  return () => {
+    for (const { field, key } of locked.splice(0)) field.removeAttribute(key)
+    // Выключенное поле теряет фокус: возвращаем, если человек никуда не ушёл
+    if (doc.activeElement === doc.body && focused && form.contains(focused)) {
+      ;(focused as HTMLElement).focus()
+    }
+  }
+}
+
+/**
  * Отправка формы из окна: тот же адрес приёма и то же тело, что у формы без JS, но ответ — JSON
  * (Accept: application/json), и итог показывается в окне. Проверки заявки — те же, на сервере
  */
@@ -434,18 +463,20 @@ async function send(
   // aria-disabled, а не disabled: выключенная кнопка потеряла бы фокус, и после ошибки человек
   // начинал бы с начала окна. Повторную отправку останавливает data-form-sending выше
   submit?.setAttribute('aria-disabled', 'true')
+  const body = new URLSearchParams()
+  for (const [key, value] of new FormData(form)) {
+    if (typeof value === 'string') body.append(key, value)
+  }
+  const unlock = lockFields(form, doc)
   try {
-    const body = new URLSearchParams()
-    for (const [key, value] of new FormData(form)) {
-      if (typeof value === 'string') body.append(key, value)
-    }
     let response: Response
     try {
       response = await doFetch(formAction(form), {
         method: 'POST',
         body,
         headers: { Accept: 'application/json' },
-        credentials: 'omit',
+        // Как обычная форма: по сессии API узнаёт, что заявку оставил вошедший в кабинет
+        credentials: 'same-origin',
       })
     } catch {
       showError(NETWORK_ERROR)
@@ -458,6 +489,8 @@ async function send(
       reachGoal(dialog, form, env, doc)
       return
     }
+    // Раньше отметок ошибок: в запертое поле фокус не встал бы
+    unlock()
     const { message, issues } = errorOf(json)
     // Поле с ошибкой — текст у поля, отметка и фокус: на телефоне окно прокрутится к полю, и
     // сообщение рядом с ним в экране. Общая ошибка (role=alert) — над кнопкой
@@ -480,6 +513,7 @@ async function send(
       errorBox?.scrollIntoView?.({ block: 'nearest' })
     }
   } finally {
+    unlock()
     form.removeAttribute('data-form-sending')
     form.removeAttribute('aria-busy')
     submit?.removeAttribute('aria-disabled')

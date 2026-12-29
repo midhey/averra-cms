@@ -218,6 +218,7 @@ export {
   FormFieldName,
   FormFieldType,
   fieldRules,
+  formAnchorIssues,
   formFieldInput,
   formFieldTypes,
   formFieldTypeTitles,
@@ -231,6 +232,7 @@ export {
   patternRegExp,
   SUBMISSION_KEY_FIELD,
   SubmissionKey,
+  sentAnchor,
   UpdateLead,
 } from './forms'
 export {

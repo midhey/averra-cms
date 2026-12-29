@@ -275,6 +275,42 @@ describe('приём заявки', () => {
     expect(await consentOf('2001-01-01T00:00:00.000Z')).toEqual(current)
   })
 
+  it('вкладка со старой формой: ответы ложатся под её подписями, новых полей не требуем', async () => {
+    const siteId = await siteWithForm()
+    const [seen] = await api.db.select().from(pages).where(eq(pages.siteId, siteId))
+    const seenAt = seen?.publishedAt?.toISOString() ?? ''
+    // Пока вкладка открыта, поле переименовали, а другое добавили обязательным
+    const [name, phone] = formProps.fields
+    const wish = { name: 'wish', type: 'textarea', label: 'Пожелания' }
+    const city = { name: 'city', type: 'text', label: 'Город', required: true }
+    await saveDraft(api, siteId, [formBlock({ ...formProps, fields: [name, phone, wish, city] })])
+    await publish(api, siteId)
+
+    const fields = validFields({ comment: 'Нужен ремонт', extra: 'чужое' })
+    expect((await submit(siteId, fields, { seenAt })).status).toBe(303)
+    const [lead] = await leadsOf(api, siteId)
+    expect(lead?.data).toHaveLength(formProps.fields.length)
+    expect(lead?.data).toContainEqual({
+      name: 'comment',
+      label: 'Комментарий',
+      type: 'textarea',
+      value: 'Нужен ремонт',
+    })
+    expect((await submit(siteId, fields)).status).toBe(400)
+  })
+
+  it('блок с id текста успеха рядом с формой не опубликовать', async () => {
+    const siteId = await siteWithForm()
+    const text = { id: 'lead-sent', type: 'text', props: { body: 'Текст' } }
+    await saveDraft(api, siteId, [text, formBlock()])
+    const res = await api.app.request(`/api/sites/${siteId}/pages/index/publish`, {
+      method: 'POST',
+      headers: owner.headers,
+    })
+    expect(res.status).toBe(409)
+    expect(await res.text()).toContain('«lead-sent»')
+  })
+
   it('принимает форму и возвращает на страницу с якорем успеха (303)', async () => {
     const siteId = await siteWithForm()
     const res = await submit(siteId, validFields({ comment: 'Нужен\r\nремонт', call_me: 'yes' }))

@@ -1,4 +1,4 @@
-import { and, desc, eq, isNotNull, isNull, or, sql } from 'drizzle-orm'
+import { and, desc, eq, isNotNull, or, sql } from 'drizzle-orm'
 import { hashVerificationIdentifier } from '../../auth/password-reset'
 import type { SecretBox } from '../../crypto/secret-box'
 import type { Db } from '../../db/client'
@@ -162,8 +162,8 @@ export function createCabinet(db: Db, { origin, secret, secretBox, addons = [] }
     },
 
     /**
-     * Заявки человека: отправленные после входа, а из остальных — те, где он сам указал эту почту.
-     * Почта подтверждена входом: чужая заявка попадёт сюда, только если её автор вписал этот адрес
+     * Заявки человека: отправленные после входа, а из заявок гостей — те, где указана эта почта (она
+     * подтверждена входом). Заявка из аккаунта, который потом удалили, заявкой гостя не становится
      */
     requests(siteId: string, person: { id: string; email: string }) {
       return db
@@ -182,7 +182,7 @@ export function createCabinet(db: Db, { origin, secret, secretBox, addons = [] }
             or(
               eq(leads.accountId, person.id),
               and(
-                isNull(leads.accountId),
+                eq(leads.guest, true),
                 sql`exists (select 1 from jsonb_array_elements(${leads.data}) as field
                   where field->>'type' = 'email' and lower(field->>'value') = ${person.email.toLowerCase()})`,
               ),

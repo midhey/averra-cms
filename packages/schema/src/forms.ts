@@ -48,6 +48,12 @@ export const HONEYPOT_FIELD = 'website'
 export const SubmissionKey = Uuid()
 /** Флажок согласия на обработку персональных данных */
 export const CONSENT_FIELD = 'consent'
+
+/**
+ * Id элемента с текстом успеха в блоке формы: на него API возвращает браузер после приёма заявки, и
+ * CSS по :target показывает этот текст вместо формы
+ */
+export const sentAnchor = (blockId: string) => `${blockId}-sent`
 /** Значение, которое шлёт отмеченный флажок формы */
 export const CHECKED_VALUE = 'yes'
 
@@ -422,3 +428,23 @@ export const LeadStatus = z.enum(['new', 'processed'])
 export type LeadStatus = z.infer<typeof LeadStatus>
 
 export const UpdateLead = z.strictObject({ status: LeadStatus })
+
+/**
+ * Блоки с тем же id, что у текста успеха одной из форм страницы: после отправки браузер показал бы
+ * такой блок, а форма осталась бы на месте, будто заявка не ушла. Проверяется при публикации
+ */
+export function formAnchorIssues(blocks: readonly { id: string; type: string }[]) {
+  const anchors = new Set(
+    blocks.flatMap(({ id, type }) => (type === 'form' ? [sentAnchor(id)] : [])),
+  )
+  return blocks.flatMap(({ id }, index) =>
+    anchors.has(id)
+      ? [
+          {
+            path: ['blocks', index, 'id'],
+            message: `Id «${id}» занят формой на этой странице: дайте блоку другой`,
+          },
+        ]
+      : [],
+  )
+}
