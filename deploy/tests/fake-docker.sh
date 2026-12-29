@@ -268,6 +268,15 @@ case "$args" in
     # Скрипт — последним аргументом, над папками томов подделки. FAKE_SH_FAILS_ON: скрипт с этой
     # подстрокой выполняется, но кончается сбоем (как упавший последний шаг)
     script="${*: -1}"
+    # FAKE_SH_REFUSES_ON: контейнер со скриптом с этой подстрокой не запускается (сбой Docker) — сам
+    # скрипт не выполняется; FAKE_SH_REFUSES_TIMES — столько раз, без неё — всегда
+    if [[ -n "${FAKE_SH_REFUSES_ON:-}" && "$script" == *"$FAKE_SH_REFUSES_ON"* ]]; then
+      printf x >> "$S/sh-refused"
+      if (($(wc -c < "$S/sh-refused") <= ${FAKE_SH_REFUSES_TIMES:-1000})); then
+        echo 'Error response from daemon: failed to create task for container' >&2
+        exit 125
+      fi
+    fi
     bash -c "${script//\/data\//$S/data/}" || exit $?
     [[ -z "${FAKE_SH_FAILS_ON:-}" || "$script" != *"$FAKE_SH_FAILS_ON"* ]] || exit 1 ;;
   *" run --rm --no-deps"*) cat > /dev/null ;;

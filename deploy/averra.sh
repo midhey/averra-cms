@@ -11,6 +11,7 @@
 #   sudo /opt/averra/averra.sh restore-dump <файл>  внешняя база: вернуть страховочный дамп
 #   sudo /opt/averra/averra.sh restore-dump --dismiss  внешняя база: оставить базу после
 #                                                   оборванного восстановления как есть
+#   sudo /opt/averra/averra.sh rebuild-sites        собрать опубликованные сайты заново
 #   sudo /opt/averra/averra.sh update --version X   обновить: бэкап → образ → миграции → проверка
 #                                                   (не прошла — откат)
 #   sudo /opt/averra/averra.sh status [--json]      состояние установки (так его берёт pnpm fleet)
@@ -81,6 +82,9 @@ usage() {
                                                прерванного восстановления или отката
   averra.sh restore-dump --dismiss             внешняя база: оборванное восстановление —
                                                оставить базу как есть и поднять API
+  averra.sh rebuild-sites                      удалить собранные сайты и собрать их заново из базы
+                                               (после восстановления, если сайты не очистились).
+                                               Админка перезапустится, сайт закрыт до конца сборки
   averra.sh update --version <версия> [--yes]  обновить: бэкап → новая версия → миграции →
                                                проверка → при сбое откат
   averra.sh status [--json]                    состояние установки
@@ -1664,10 +1668,58 @@ rotate_kept_media() {
 }
 
 # Собранные сайты — производные данные: API при старте соберёт опубликованные сайты без версии на
-# диске заново из той базы и медиатеки, на которых поднимется
+# диске заново из той базы и медиатеки, на которых поднимется. А сайт, у которого версия есть, он не
+# трогает: не очистилось — на домене останется сборка из других данных, хотя админка показывает уже
+# нынешние. Поэтому очистка проверяется и повторяется, а отметка .sites-stale рядом с .env лежит,
+# пока очистка не прошла: она переживает обрыв, её показывает averra.sh status и снимает
+# averra.sh rebuild-sites (или повтор отката)
+SITES_STALE="$AVERRA_DIR/.sites-stale"
+SITES_STALE_TEXT="Собранные сайты не очищены после восстановления: на домене может быть сайт из других данных. Собрать заново: $AVERRA_DIR/averra.sh rebuild-sites"
+# Сайты не очистились — для итога и сообщения; пусто — всё в порядке
+SITES_PROBLEM=''
+
+mark_sites_stale() { now_iso >"$SITES_STALE" 2>/dev/null || true; }
+
+# Код 1 — не очистились и с третьей попытки
 clear_sites() {
-  compose run --rm --no-deps -T --entrypoint sh api -c 'find /data/sites -mindepth 1 -maxdepth 1 -exec rm -rf {} +' </dev/null ||
-    true
+  local i
+  mark_sites_stale
+  for i in 1 2 3; do
+    if compose run --rm --no-deps -T --entrypoint sh api -c 'find /data/sites -mindepth 1 -maxdepth 1 -exec rm -rf {} +' </dev/null; then
+      rm -f "$SITES_STALE"
+      SITES_PROBLEM=''
+      return 0
+    fi
+    [[ $i -eq 3 ]] || sleep 5
+  done
+  SITES_PROBLEM='собранные сайты не очистились: averra.sh rebuild-sites'
+  return 1
+}
+
+# Хвост сообщения человеку, когда данные уже на месте, а сайты не очистились
+sites_note() {
+  [[ -z "$SITES_PROBLEM" ]] ||
+    printf ' Внимание: собранные сайты не очистились (причина выше), на домене может быть сайт из других данных. Соберите их заново: %s/averra.sh rebuild-sites.' "$AVERRA_DIR"
+}
+
+cmd_rebuild_sites() {
+  [[ $# -eq 0 ]] || fail "непонятный аргумент: $1"
+  take_lock
+  [[ ! -f "$UPDATE_RUN" ]] || fail 'обновление не закончено: сначала доведите его (averra.sh status). Сайты не тронуты'
+  refuse_unfinished_restore 'сайты не тронуты'
+  step 'Останавливаю API и удаляю собранные сайты'
+  if ! compose stop api; then
+    compose up -d api >/dev/null 2>&1 || true
+    fail 'API не остановился: сайты не тронуты'
+  fi
+  if ! clear_sites; then
+    up_after_rollback
+    fail 'собранные сайты не удалились (причина выше): устраните её и повторите'
+  fi
+  step 'Запускаю API: он соберёт опубликованные сайты'
+  compose up -d || fail 'сервисы не запустились (причина выше): повторите docker compose up -d'
+  wait_ready || fail "API не поднялся. Лог: docker compose --project-directory $AVERRA_DIR logs api"
+  say 'Готово: опубликованные сайты собираются заново — итог сборки на экране сайта в админке'
 }
 
 # Запуск сервисов на прежних базе и медиатеке после отката восстановления. Не поднялись — откат
@@ -1762,7 +1814,7 @@ RESTORE_ASIDE=''
 RESTORE_FAILED=''
 
 restore_own() {
-  local dir="$1" name="$2" code=0 ts
+  local dir="$1" name="$2" code=0 ts problem
   ts="$(stamp)"
   ts="${ts/-/_}"
   RESTORE_ASIDE="${BEFORE_RESTORE_PREFIX}$ts"
@@ -1815,30 +1867,36 @@ restore_own() {
       "медиатека не подменилась — прежние база и медиатека на месте. Восстановленная база — $RESTORE_FAILED, она удалится со старыми бэкапами (BACKUP_KEEP дней)"
   fi
   step 'Очищаю собранные сайты: API соберёт их заново из восстановленных базы и медиатеки'
-  clear_sites
   # Сайт на домене сайта — сайт установки из восстановленной базы: ссылку main на него ставит
   # API при старте, Caddy отдаёт main/current. Править .env не нужно, даже если id у сайта другой
   # Не запустились сервисы (compose up -d) — тот же откат, что и у неподнявшегося API: иначе
-  # set -e оборвал бы скрипт с остановленным API и прежней медиатекой в $MEDIA_BEFORE
-  if ! compose up -d || ! wait_ready; then
+  # set -e оборвал бы скрипт с остановленным API и прежней медиатекой в $MEDIA_BEFORE. Сайты не
+  # очистились — тоже: API поднялся бы, а на домене остался бы сайт из прежних данных
+  problem='API не поднялся на восстановленной базе'
+  if ! clear_sites; then
+    problem='собранные сайты не очистились, поэтому восстановление отменено'
+  elif compose up -d && wait_ready; then
+    problem=''
+  fi
+  if [[ -n "$problem" ]]; then
     trap - HUP INT TERM
     # undo_restore_database сначала останавливает API: медиатека и сайты возвращаются без него
     undo_restore_database "$RESTORE_ASIDE" "$RESTORE_FAILED" ||
-      restore_fail true 'API не поднялся на восстановленной базе, а прежнюю базу вернуть не вышло — нужен человек на сервере: averra.sh restore --rollback' \
-        "API не поднялся, и прежнюю базу вернуть не вышло: на сервере базы $RESTORE_FAILED (или averra) и $RESTORE_ASIDE. Прежние картинки — в томе медиатеки, папка $MEDIA_BEFORE. Повторите возврат: $AVERRA_DIR/averra.sh restore --rollback"
+      restore_fail true "$problem, а прежнюю базу вернуть не вышло — нужен человек на сервере: averra.sh restore --rollback" \
+        "$problem, и прежнюю базу вернуть не вышло: на сервере базы $RESTORE_FAILED (или averra) и $RESTORE_ASIDE. Прежние картинки — в томе медиатеки, папка $MEDIA_BEFORE. Повторите возврат: $AVERRA_DIR/averra.sh restore --rollback"
     # Имя прежней базы в итоге остаётся, пока не вернулась и медиатека: по нему restore --rollback
     # узнаёт, что восстановление не разобрано
     if ! unswap_media; then
       up_after_rollback
-      restore_fail false 'API не поднялся на восстановленной базе: база прежняя, а прежнюю медиатеку вернуть не вышло — нужен человек на сервере: averra.sh restore --rollback' \
-        "API не поднялся на восстановленной базе. Прежняя база на месте, а прежнюю медиатеку вернуть не вышло: она в томе медиатеки, папка $MEDIA_BEFORE. Устраните причину и повторите возврат: $AVERRA_DIR/averra.sh restore --rollback. Неподнявшаяся база — $RESTORE_FAILED"
+      restore_fail false "$problem: база прежняя, а прежнюю медиатеку вернуть не вышло — нужен человек на сервере: averra.sh restore --rollback" \
+        "$problem. Прежняя база на месте, а прежнюю медиатеку вернуть не вышло: она в томе медиатеки, папка $MEDIA_BEFORE. Устраните причину и повторите возврат: $AVERRA_DIR/averra.sh restore --rollback. База из бэкапа — $RESTORE_FAILED"
     fi
     RESTORE_KEPT_DB=''
     # Неподнявшийся API мог успеть собрать сайты из восстановленной базы: прежний соберёт свои
-    clear_sites
+    clear_sites || true
     up_after_rollback
-    restore_fail false 'API не поднялся на восстановленной базе — прежние база и медиатека на месте' \
-      "API не поднялся на восстановленной базе — прежние база и медиатека на месте. Неподнявшаяся база — $RESTORE_FAILED: в ней данные бэкапа, она удалится со старыми бэкапами (BACKUP_KEEP дней)"
+    restore_fail false "$problem — прежние база и медиатека на месте${SITES_PROBLEM:+; $SITES_PROBLEM}" \
+      "$problem — прежние база и медиатека на месте. База из бэкапа — $RESTORE_FAILED: она удалится со старыми бэкапами (BACKUP_KEEP дней).$(sites_note)"
   fi
   trap - HUP INT TERM
   # Итог — раньше, чем прежняя медиатека отойдёт в папку со временем: оборвётся между ними — база и
@@ -1866,6 +1924,9 @@ rollback_own_restore() {
     return 1
   fi
   if [[ "$has_aside" == 1 ]]; then
+    # Отметка — до первого изменения: оборвётся откат после возврата базы — повтор увидит прежнюю
+    # базу на месте и без отметки оставил бы сайты, собранные из бэкапа
+    mark_sites_stale
     # Обе базы — averra уже из бэкапа: она отходит под именем failed (удалит срок хранения)
     if [[ "$has_averra" == 1 ]] &&
       ! psql_value postgres "ALTER DATABASE averra RENAME TO $failed" >/dev/null; then
@@ -1886,6 +1947,7 @@ rollback_own_restore() {
   case "$media" in
     none) drop_media_stage ;;
     done | partial)
+      mark_sites_stale
       if ! unswap_media "$keep"; then
         say "Прежнюю медиатеку вернуть не вышло: что не вернулось — в томе медиатеки, папка $MEDIA_BEFORE. Удалённого нет: устраните причину (место на диске) и повторите"
         return 1
@@ -1898,8 +1960,9 @@ rollback_own_restore() {
       ;;
   esac
   # Сайты могли собраться из восстановленных базы и медиатеки: API соберёт их заново из прежних.
-  # Ничего не менялось (обрыв до замены базы) — пересобирать незачем
-  [[ $changed -eq 0 ]] || clear_sites
+  # Ничего не менялось ни сейчас, ни прошлым откатом (обрыв до замены базы) — пересобирать незачем.
+  # Не очистились — данные всё равно на месте: API поднимается, а о сайтах скажет итог
+  if [[ $changed -eq 1 || -e "$SITES_STALE" ]]; then clear_sites || true; fi
   compose up -d
 }
 
@@ -1922,8 +1985,8 @@ restore_signal() {
   say "Восстановление прервано (сигнал $signal): возвращаю прежние базу и медиатеку"
   if rollback_own_restore "$RESTORE_ASIDE" "$RESTORE_FAILED"; then
     RESTORE_KEPT_DB=''
-    restore_state failed false "прервано (сигнал $signal): прежние база и медиатека возвращены, API запущен"
-    say 'Прежние база и медиатека на месте, API запущен. Восстановление можно повторить'
+    restore_state failed false "прервано (сигнал $signal): прежние база и медиатека возвращены, API запущен${SITES_PROBLEM:+; $SITES_PROBLEM}"
+    say "Прежние база и медиатека на месте, API запущен. Восстановление можно повторить.$(sites_note)"
   else
     restore_state in-progress "$RESTORE_DB_RESTORED"
     say "Вернуть прежние базу и медиатеку не вышло (причина выше). Разберитесь и повторите: $AVERRA_DIR/averra.sh restore --rollback"
@@ -1969,7 +2032,9 @@ restore_own_rollback_cmd() {
     fail 'вернуть прежние базу и медиатеку не вышло (причина выше): разберитесь и повторите'
   fi
   RESTORE_KEPT_DB=''
-  restore_state failed false 'оборвалось; на сервере прежние база и медиатека возвращены (averra.sh restore --rollback)'
+  restore_state failed false "оборвалось; на сервере прежние база и медиатека возвращены (averra.sh restore --rollback)${SITES_PROBLEM:+; $SITES_PROBLEM}"
+  [[ -z "$SITES_PROBLEM" ]] ||
+    fail "прежние база и медиатека на месте, API запущен.$(sites_note)"
   say 'Готово: прежние база и медиатека на месте, API запущен. Восстановление можно повторить'
 }
 
@@ -2034,7 +2099,7 @@ restore_fail() {
 # API не поднялся — страховочный дамп возвращается той же транзакцией. Медиатека — как у своей
 # базы. Страховочный дамп удаляется только после успеха: до него он — путь назад
 restore_external() {
-  local dir="$1" name="$2" safety code=0
+  local dir="$1" name="$2" safety code=0 problem
   restore_begin backup "$name"
   step 'Проверяю дамп: восстанавливаю во временный контейнер PostgreSQL (рабочая база не тронута)'
   if ! verify_dump "$dir/db.dump" "$(manifest_number "$dir" migrations)" "$(manifest_number "$dir" tables)"; then
@@ -2088,22 +2153,27 @@ restore_external() {
       "медиатека не подменилась — прежние база и медиатека на месте. Страховочный дамп: $safety (удалится со старыми бэкапами)"
   fi
   step 'Очищаю собранные сайты: API соберёт их заново из восстановленных базы и медиатеки'
-  clear_sites
-  # Не запустились сервисы — тот же откат, что и у неподнявшегося API
-  if ! compose up -d || ! wait_ready; then
+  # Не запустились сервисы или не очистились сайты — откат, как у своей базы (restore_own)
+  problem='API не поднялся на восстановленной базе'
+  if ! clear_sites; then
+    problem='собранные сайты не очистились, поэтому восстановление отменено'
+  elif compose up -d && wait_ready; then
+    problem=''
+  fi
+  if [[ -n "$problem" ]]; then
     compose stop api || true
     load_dump "$safety" ||
-      restore_fail true 'API не поднялся на восстановленной базе, а прежнюю базу вернуть не вышло: она в страховочном дампе, API остановлен' \
-        "API не поднялся, и прежнюю базу вернуть не вышло: база — из бэкапа $name, прежняя — в страховочном дампе $safety (averra.sh restore-dump $safety). Прежние картинки — в томе медиатеки, папка $MEDIA_BEFORE"
+      restore_fail true "$problem, а прежнюю базу вернуть не вышло: она в страховочном дампе, API остановлен" \
+        "$problem, и прежнюю базу вернуть не вышло: база — из бэкапа $name, прежняя — в страховочном дампе $safety (averra.sh restore-dump $safety). Прежние картинки — в томе медиатеки, папка $MEDIA_BEFORE"
     if ! unswap_media; then
       up_after_rollback
-      restore_fail false 'API не поднялся на восстановленной базе: база прежняя, а прежнюю медиатеку вернуть не вышло — нужен человек на сервере: averra.sh restore-dump' \
-        "API не поднялся на восстановленной базе. Прежняя база на месте, а прежнюю медиатеку вернуть не вышло: она в томе медиатеки, папка $MEDIA_BEFORE. Устраните причину и повторите возврат: $AVERRA_DIR/averra.sh restore-dump $safety --yes (база вернётся к минуте восстановления)"
+      restore_fail false "$problem: база прежняя, а прежнюю медиатеку вернуть не вышло — нужен человек на сервере: averra.sh restore-dump" \
+        "$problem. Прежняя база на месте, а прежнюю медиатеку вернуть не вышло: она в томе медиатеки, папка $MEDIA_BEFORE. Устраните причину и повторите возврат: $AVERRA_DIR/averra.sh restore-dump $safety --yes (база вернётся к минуте восстановления)"
     fi
-    clear_sites
+    clear_sites || true
     up_after_rollback
-    restore_fail false 'API не поднялся на восстановленной базе — прежние база и медиатека на месте' \
-      "API не поднялся на восстановленной базе — прежние база и медиатека на месте. Страховочный дамп: $safety (удалится со старыми бэкапами)"
+    restore_fail false "$problem — прежние база и медиатека на месте${SITES_PROBLEM:+; $SITES_PROBLEM}" \
+      "$problem — прежние база и медиатека на месте. Страховочный дамп: $safety (удалится со старыми бэкапами).$(sites_note)"
   fi
   # Прежние данные не удаляются сразу: ошибку в выборе бэкапа можно исправить, пока не вышел срок
   # хранения бэкапов. Страховочный дамп остаётся в папке бэкапов, прежняя медиатека отходит в папку
@@ -2160,10 +2230,15 @@ restore_dismiss() {
       media_note+=" Вернуть их вместе с базой: $AVERRA_DIR/averra.sh restore-dump $AVERRA_DIR/backups/$RESTORE_MEDIA_DUMP --yes."
     media_note+=" Пока папка лежит, бэкапы и обновления не идут: в копию попала бы неполная медиатека. $(drop_before_hint)."
   fi
-  restore_state failed "$db_restored" 'оборвалось; на сервере решено оставить базу как есть'
+  # База уже из бэкапа (или дампа), а сайты могли собраться из прежней: обрыв мог прийти до очистки
+  if [[ $db_restored == true || -e "$SITES_STALE" ]]; then
+    compose stop api >/dev/null 2>&1 || true
+    clear_sites || true
+  fi
+  restore_state failed "$db_restored" "оборвалось; на сервере решено оставить базу как есть${SITES_PROBLEM:+; $SITES_PROBLEM}"
   write_kept_dumps
   compose up -d
-  say "Оборванное восстановление закрыто: база оставлена как есть, API запущен.$media_note Страховочные дампы в папке backups удалятся вместе со старыми бэкапами"
+  say "Оборванное восстановление закрыто: база оставлена как есть, API запущен.$media_note Страховочные дампы в папке backups удалятся вместе со старыми бэкапами.$(sites_note)"
 }
 
 # Вернуть во внешнюю базу дамп-файл (страховочный дамп прерванного восстановления или отката):
@@ -2233,6 +2308,8 @@ cmd_restore_dump() {
       "дамп не загрузился — транзакция откатилась, база прежняя. Страховочный дамп: $safety"
   fi
   restore_state in-progress true
+  # Собранные сайты — из прежней базы: отметка сразу, очистка — когда на месте и картинки
+  mark_sites_stale
   if [[ $media_back -eq 1 ]]; then
     # API остановлен: медиатека и сайты возвращаются без него. Подмены не было — unswap_media
     # только уберёт распакованную медиатеку бэкапа
@@ -2245,9 +2322,9 @@ cmd_restore_dump() {
     # Прежняя медиатека на месте: оборвётся дальше — повтор команды её уже не трогает
     RESTORE_MEDIA_DUMP=''
     restore_state in-progress true
-    # Сайты могли собраться из базы и медиатеки бэкапа: API соберёт их заново из прежних
-    clear_sites
   fi
+  step 'Очищаю собранные сайты: API соберёт их заново из этой базы'
+  clear_sites || true
   if ! compose up -d || ! wait_ready; then
     restore_fail true 'база заменена дампом, но API не поднялся: прежняя база — в страховочном дампе' \
       "база заменена дампом $file, но API не поднялся. Прежняя база — в страховочном дампе $safety. Лог: docker compose --project-directory $AVERRA_DIR logs api"
@@ -2271,6 +2348,10 @@ cmd_restore_dump() {
   fi
   write_kept_dumps
   RESTORE_SAFETY=''
+  # База на месте, но на домене может остаться сайт из прежней: это не «готово»
+  [[ -z "$SITES_PROBLEM" ]] ||
+    restore_fail true "база заменена дампом, API работает, но $SITES_PROBLEM" \
+      "база — из $file, API работает.$(sites_note)"
   restore_state ok true
   say "Готово: база — из $file, API работает. Сам файл не удалён: он удалится вместе со старыми бэкапами"
 }
@@ -3682,7 +3763,10 @@ cmd_status() {
   local args=()
   [[ $json -eq 0 ]] || args=(--json)
   # Состояние собирает сам API (та же функция, что у владельца в админке): база, почта, сборки
-  if compose exec -T api node dist/server/status.js "${args[@]}" 2>/dev/null; then return 0; fi
+  if compose exec -T api node dist/server/status.js "${args[@]}" 2>/dev/null; then
+    [[ $json -eq 1 || ! -e "$SITES_STALE" ]] || say "$SITES_STALE_TEXT"
+    return 0
+  fi
   # API лежит: говорим об этом и показываем то, что знаем без него
   last="$(cat "$STATE_DIR/backup-last.json" 2>/dev/null || true)"
   update="$(cat "$STATE_DIR/update-last.json" 2>/dev/null || true)"
@@ -3757,6 +3841,7 @@ cmd_status() {
       running) say "Идёт обновление до $(run_get TO): API остановлен на его время. Лог — $UPDATE_LOG" ;;
       interrupted) say "Обновление до $(run_get TO) оборвалось на полпути: повторите averra.sh update --version $(run_get TO) — он доведёт или откатит прерванное" ;;
     esac
+    [[ ! -e "$SITES_STALE" ]] || say "$SITES_STALE_TEXT"
     say "Последний бэкап: ${last:-нет}"
     say "Лог: docker compose --project-directory $AVERRA_DIR logs api"
   fi
@@ -3849,6 +3934,7 @@ case "$command" in
   verify) cmd_verify "$@" ;;
   restore) cmd_restore "$@" ;;
   restore-dump) cmd_restore_dump "$@" ;;
+  rebuild-sites) cmd_rebuild_sites "$@" ;;
   update) cmd_update "$@" ;;
   # Служебные: процесс обновления, который запускает update (см. start_worker), и доведение
   # прерванного обновления после перезагрузки (служба averra-update-resume)

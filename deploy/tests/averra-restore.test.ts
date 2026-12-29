@@ -153,7 +153,7 @@ describe('восстановление', () => {
     expect(failed).toHaveLength(1)
     expect(failed[0]).toMatch(/^averra_failed_restore_\d{8}_\d{6}$/)
     expect(srv.migrations(failed[0])).toBe('15')
-    expect(run.stderr).toContain(`Неподнявшаяся база — ${failed[0]}`)
+    expect(run.stderr).toContain(`База из бэкапа — ${failed[0]}`)
     // Прежняя база вернулась на место: под служебным именем её нет
     expect(
       readdirSync(srv.fake).filter((file) => file.startsWith('db-averra_before_restore')),

@@ -80,6 +80,10 @@ export type Fakes = {
   lockHeld?: boolean
   /** Скрипт sh из контейнера API с этой подстрокой выполняется, но кончается сбоем */
   shFailsOn?: string
+  /** Контейнер со скриптом sh с этой подстрокой не запускается: скрипт не выполняется */
+  shRefusesOn?: string
+  /** Столько раз подряд, потом — как обычно; без него — всегда */
+  shRefusesTimes?: number
   /** Перенос этой записи тома медиатеки в .averra-before-restore падает (кончилось место) */
   mvFailsOn?: string
   /** Возврат этой записи из .averra-before-restore в корень тома падает */
@@ -359,6 +363,8 @@ exec /usr/bin/rmdir "$@"
     if (fakes.detach) env.AVERRA_DETACH = fakes.detach
     if (fakes.lockHeld) env.FAKE_LOCKED = '1'
     if (fakes.shFailsOn) env.FAKE_SH_FAILS_ON = fakes.shFailsOn
+    if (fakes.shRefusesOn) env.FAKE_SH_REFUSES_ON = fakes.shRefusesOn
+    if (fakes.shRefusesTimes) env.FAKE_SH_REFUSES_TIMES = String(fakes.shRefusesTimes)
     if (fakes.mvFailsOn) env.FAKE_MV_FAILS_ON = fakes.mvFailsOn
     if (fakes.mvBackFailsOn) env.FAKE_MV_BACK_FAILS_ON = fakes.mvBackFailsOn
     if (fakes.mvAsideFailsOn) env.FAKE_MV_ASIDE_FAILS_ON = fakes.mvAsideFailsOn
