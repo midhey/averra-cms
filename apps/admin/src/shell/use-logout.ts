@@ -1,8 +1,8 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
 import { signOut } from '../auth'
+import { confirmLeaving } from '../forms/leave-guard'
 import { switchUser } from '../queries'
-import { confirmLeaving } from './leave-guard'
 
 /**
  * «Выйти»: сначала вопрос о несохранённом, потом сессия завершается, кеш прошлого пользователя

@@ -1,7 +1,7 @@
 import type { LearnAccess, LearnExerciseSet } from '@averra/schema'
 import type { ReactNode } from 'react'
 import { ApiRequestError, messageOf } from '../errors'
-import { useLeaveGuard } from '../shell/leave-guard'
+import { useLeaveGuard } from '../forms/leave-guard'
 import { Icon } from '../ui/Icon'
 import { InlineAlert } from '../ui/InlineAlert'
 import { StatusPill } from '../ui/StatusPill'

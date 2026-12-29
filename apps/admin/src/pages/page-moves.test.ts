@@ -3,8 +3,6 @@ import { planPageRemoval } from '@averra/schema'
 import { describe, expect, it } from 'vitest'
 import { movesTitle, nestedFate, rebuildNote } from './page-moves'
 
-const move = (from: string, to: string) => ({ from, to, title: from })
-
 it('заголовок списка адресов склоняется, до десяти — словами', () => {
   expect([1, 2, 5, 10, 11, 21, 22].map(movesTitle)).toEqual([
     'Сменится адрес',

@@ -25,6 +25,7 @@ import { Link, useNavigate } from '@tanstack/react-router'
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { api } from '../api'
 import { ApiRequestError, apiRequestError, messageOf } from '../errors'
+import { useLeaveGuard } from '../forms/leave-guard'
 import type { FieldProps, Widgets } from '../forms/SchemaForm'
 import { useDraftChrome } from '../header/use-draft-chrome'
 import { useLearnPreview } from '../learn/use-learn-preview'
@@ -45,7 +46,6 @@ import {
   type SeoField,
   seoFieldLabels,
 } from '../seo/page-seo-format'
-import { useLeaveGuard } from '../shell/leave-guard'
 import { Button, IconButton, iconButtonClassName } from '../ui/Button'
 import { useConfirm } from '../ui/Confirm'
 import { CountBadge } from '../ui/CountBadge'

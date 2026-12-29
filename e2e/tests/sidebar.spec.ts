@@ -1,5 +1,4 @@
 import { expect, sidebar, test } from './fixtures'
-import { shot } from './shots'
 
 // Сворачиваемые группы боковой панели: выбор помнит браузер, переход раскрывает нужную группу
 
