@@ -10,6 +10,7 @@ import {
   sites,
   siteUsers,
 } from '../../db/schema'
+import { whileWaiting } from '../../db/testing/while-waiting'
 import { memoryMailer } from '../../mail/memory-mailer'
 import { createTestApiForTest, sendQueue, type TestApi, testOrigins } from '../../testing'
 import { requestCodeLimits } from '../accounts/limits'
@@ -313,6 +314,36 @@ describe('Кабинет сайта и Learn — один человек', () =>
     )
     expect(removed.status).toBeLessThan(300)
     expect(await api.db.select().from(learnStudents)).toHaveLength(0)
+    expect((await get('/profile', cookie)).status).toBe(200)
+  })
+
+  it('удаление ученика, дождавшееся регистрации в кабинете, оставляет аккаунт и вход', async () => {
+    const [student] = await insertStudents(api.db, [
+      {
+        siteId: api.demoSiteId,
+        email,
+        name: 'Анна',
+        consentAt: new Date(),
+        consentText: 'Согласие',
+        consentPolicyUrl: '/privacy',
+      },
+    ])
+    const owner = await api.loginAs('owner')
+    const cookie = await register()
+    // Согласие регистрация записывает под замком адреса: удаление увидит его, только дождавшись
+    const [account] = await api.db.select().from(siteUsers)
+    await api.db.update(siteUsers).set({ consentAt: null })
+    const registration = whileWaiting(api.db, /pg_advisory_xact_lock/, (query) =>
+      query('update site_users set consent_at = $1', [account?.consentAt]),
+    )
+    const removed = await api.app.request(
+      `/api/sites/${api.demoSiteId}/learn/students/${student?.id}`,
+      { method: 'DELETE', headers: { ...owner.headers, origin: testOrigins.admin } },
+    )
+    expect(removed.status).toBe(200)
+    expect(registration.committed()).toBe(true)
+    expect(await api.db.select().from(learnStudents)).toHaveLength(0)
+    expect(await api.db.select().from(siteUsers)).toEqual([account])
     expect((await get('/profile', cookie)).status).toBe(200)
   })
 })
