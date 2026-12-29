@@ -13,7 +13,7 @@ import { getIP } from 'better-auth/api'
 import { type Context, Hono } from 'hono'
 import { bodyLimit } from 'hono/body-limit'
 import type { Auth } from '../../auth/auth'
-import { type AuthEnv, forbidden, notFound, requireSite } from '../../auth/middleware'
+import { type AuthEnv, forbidden, notFound, requireSite, unauthorized } from '../../auth/middleware'
 import type { Db } from '../../db/client'
 import { conflict } from '../../errors'
 import { createRateLimiter } from '../../rate-limit'
@@ -136,6 +136,8 @@ export function learnAudioSiteRoutes(
         const { siteId, tokenId } = c.req.valid('param')
         if (!(await tokens.revokeAudioComputer(siteId, tokenId)))
           return c.json(notFound('Компьютер не найден'), 404)
+        // Его фразы сразу достаются другому: ждущие запросы очереди разбудит любая удачная правка
+        audio.release(siteId, tokenId)
         return c.body(null, 204)
       },
     )
@@ -157,6 +159,12 @@ export function learnAudioSiteRoutes(
         const until = Date.now() + wait * 1000
         for (;;) {
           const result = await audio.queue(siteId, actor.tokenId, limit)
+          // Токен проверен на входе, а ответ может уйти через 20 секунд. Проверка — после выдачи:
+          // иначе отзыв, пришедший между ними, оставил бы бронь за отключённым компьютером
+          if (!(await tokens.isAudioComputer(siteId, actor.tokenId))) {
+            audio.release(siteId, actor.tokenId)
+            return c.json(unauthorized('Компьютер отключён от озвучки'), 401)
+          }
           const left = until - Date.now()
           if (result.queued || left <= 0 || !(await audio.waitForWork(left, c.req.raw.signal)))
             return c.json(result, 200)
