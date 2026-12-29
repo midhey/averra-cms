@@ -214,6 +214,69 @@ describe('шаблоны писем: версия черновика', () => {
     await request(`${base}/lead-received`, 'DELETE')
   })
 
+  it('отмена и сброс из старой вкладки не стирают свежий текст коллеги', async () => {
+    const at = `${base}/lead-received`
+    const read = async () => {
+      const rows = (await (await request(base, 'GET')).json()) as {
+        id: string
+        version: string
+        draft: { subject: string } | null
+      }[]
+      const row = rows.find((item) => item.id === 'lead-received')
+      if (!row) throw new Error('нет письма lead-received')
+      return row
+    }
+    await request(`${at}/draft`, 'PUT', owner.headers, custom)
+    const opened = (await read()).version
+    const fresh = { ...custom, subject: 'Свежая тема коллеги' }
+    await request(`${at}/draft?version=${opened}`, 'PUT', client.headers, fresh)
+
+    for (const path of [`${at}/draft?version=${opened}`, `${at}?version=${opened}`]) {
+      const stale = await request(path, 'DELETE')
+      expect(stale.status).toBe(409)
+      expect(await stale.json()).toMatchObject({ error: { code: 'draft_changed' } })
+    }
+    expect((await read()).draft?.subject).toBe(fresh.subject)
+
+    const reset = await request(`${at}?version=${(await read()).version}`, 'DELETE')
+    expect(await reset.json()).toEqual({ ok: true, version: (await read()).version })
+    expect((await read()).draft).toBeNull()
+    // Ответ потерялся, и сброс повторили: своего текста уже нет — это не ошибка
+    expect((await request(`${at}?version=${opened}`, 'DELETE')).status).toBe(200)
+  })
+
+  it('публикация из старой вкладки не затирает свежую, повтор той же публикации проходит', async () => {
+    await request(`${base}/lead-received`, 'DELETE')
+    const version = async () => {
+      const rows = (await (await request(base, 'GET')).json()) as { id: string; version: string }[]
+      return rows.find((item) => item.id === 'lead-received')?.version ?? ''
+    }
+    const publish = async (from: string, subject: string) => {
+      const path = `${base}/lead-received/publish?version=${from}`
+      const response = await request(path, 'POST', owner.headers, { ...custom, subject })
+      return { status: response.status, body: (await response.json()) as { version?: string } }
+    }
+    // Две первые публикации разом: строки в базе ещё нет, но проходит одна
+    const blank = await version()
+    const first = await Promise.all([publish(blank, 'Тема А'), publish(blank, 'Тема Б')])
+    expect(first.map(({ status }) => status).sort()).toEqual([200, 409])
+
+    // Обе вкладки открыли опубликованный текст; вторая публикует поверх первой
+    const opened = await version()
+    const fresh = await publish(opened, 'Свежая тема')
+    expect(fresh).toEqual({ status: 200, body: { ok: true, version: await version() } })
+    expect((await publish(opened, 'Тема из старой вкладки')).status).toBe(409)
+    // Ответ первой потерялся, и человек нажал ещё раз
+    expect(await publish(opened, 'Свежая тема')).toEqual(fresh)
+
+    // Черновик отменили — на экране снова опубликованный текст, и версия его же
+    const draft = `${base}/lead-received/draft`
+    expect((await request(draft, 'PUT', owner.headers, custom)).status).toBe(200)
+    const discarded = await request(draft, 'DELETE', owner.headers)
+    expect(await discarded.json()).toEqual({ ok: true, version: fresh.body.version })
+    await request(`${base}/lead-received`, 'DELETE')
+  })
+
   it('токен отменяет черновик только той версии, которую читал; людям версия не нужна', async () => {
     const draftAt = `${base}/lead-received/draft`
     const read = async () => {

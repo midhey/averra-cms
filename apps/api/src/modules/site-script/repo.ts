@@ -44,12 +44,13 @@ export function siteScriptRepo(db: Db) {
     },
 
     /**
-     * Черновик. Сайт не меняется. undefined — сайта нет. version — версия черновика, от которой шли
-     * правки: другая — 'changed', ничего не записано (сверка под блокировкой строки сайта)
+     * Черновик; null — отменить его: снова как на сайте. Сайт не меняется. undefined — сайта нет.
+     * version — версия черновика, от которой шли правки: другая — 'changed', ничего не записано
+     * (сверка под блокировкой строки сайта)
      */
     saveDraft(
       siteId: string,
-      draft: SiteScript,
+      draft: SiteScript | null,
       version?: string,
     ): Promise<SiteScriptState | 'changed' | undefined> {
       return db.transaction(async (tx) => {
@@ -67,16 +68,6 @@ export function siteScriptRepo(db: Db) {
           .returning(columns)
         return row && stateOf(row)
       })
-    },
-
-    /** Отменить черновик: он снова такой же, как на сайте */
-    async discardDraft(siteId: string): Promise<SiteScriptState | undefined> {
-      const [row] = await db
-        .update(sites)
-        .set({ scriptDraft: null })
-        .where(eq(sites.id, siteId))
-        .returning(columns)
-      return row && stateOf(row)
     },
 
     /**

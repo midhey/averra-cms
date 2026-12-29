@@ -1,5 +1,5 @@
 import { draftVersion, MailTemplateText, Uuid } from '@averra/schema'
-import { and, eq } from 'drizzle-orm'
+import { and, eq, sql } from 'drizzle-orm'
 import { Hono } from 'hono'
 import { z } from 'zod'
 import { authorNameFor } from '../../auth/author-view'
@@ -7,6 +7,7 @@ import { type AuthEnv, notFound, requireOwner, requireSite } from '../../auth/mi
 import type { Db } from '../../db/client'
 import { apiTokens, mailTemplateTexts, sites } from '../../db/schema'
 import { draftChanged } from '../../errors'
+import type { Tx } from '../../mail/outbox'
 import { siteMailStyleOf, templateScope } from '../../mail/template-store'
 import {
   type EditableTemplate,
@@ -21,7 +22,7 @@ const Params = z.object({ template: z.string() })
 const SiteParams = z.object({ siteId: Uuid() })
 
 const MAIL_CHANGED =
-  'Черновик письма изменили в другом месте (другая вкладка, коллега или токен MCP), пока он был открыт'
+  'Текст письма изменили в другом месте (другая вкладка, коллега или токен MCP), пока он был открыт'
 
 /**
  * Так начинается «кто правил черновик», если правил токен: «токен «Название»». Токену API такую
@@ -29,8 +30,16 @@ const MAIL_CHANGED =
  */
 const TOKEN_AUTHOR_PREFIX = 'токен «'
 
-/** Версия черновика письма (draft-version.ts). Черновика нет — тоже версия: «пусто» */
-const mailDraftVersion = (draft: unknown) => draftVersion(draft ?? null)
+type StoredText = Pick<typeof mailTemplateTexts.$inferSelect, 'draft' | 'published'>
+
+/**
+ * Версия текста, на котором открывается редактор (draft-version.ts): черновик, без него —
+ * опубликованный. По одному черновику публикация из старой вкладки была бы неотличима от свежей:
+ * после каждой публикации он пуст. Нет ни того ни другого — тоже версия: стандартный текст
+ */
+const mailTextVersion = (row?: StoredText) => draftVersion(row?.draft ?? row?.published ?? null)
+
+const storedText = { draft: mailTemplateTexts.draft, published: mailTemplateTexts.published }
 
 /** Один редактор для двух уровней; установка никогда не доступна токену */
 export function mailTemplateRoutes(db: Db, scope: 'site' | 'installation', learnEnabled = false) {
@@ -71,7 +80,7 @@ export function mailTemplateRoutes(db: Db, scope: 'site' | 'installation', learn
                 })),
                 defaultText: definition.defaultText,
                 draft: row?.draft ?? null,
-                version: mailDraftVersion(row?.draft),
+                version: mailTextVersion(row),
                 draftUpdatedAt: row?.draftUpdatedAt ?? null,
                 draftUpdatedBy: authorNameFor(
                   c.var.actor,
@@ -100,7 +109,7 @@ export function mailTemplateRoutes(db: Db, scope: 'site' | 'installation', learn
           return c.json(notFound('Шаблон письма не найден'), 404)
         return next()
       })
-      // ?version= — версия черновика, от которой шли правки: другая — 409, черновик не меняется
+      // ?version= — версия текста, от которой шли правки: другая — 409, черновик не меняется
       .put(
         '/:template/draft',
         draftVersionQuery,
@@ -129,7 +138,7 @@ export function mailTemplateRoutes(db: Db, scope: 'site' | 'installation', learn
             c.req.valid('query').version,
           )
           if (!saved) return c.json(draftChanged(MAIL_CHANGED), 409)
-          return c.json({ ok: true, version: mailDraftVersion(input) }, 200)
+          return c.json({ ok: true, version: mailTextVersion(saved) }, 200)
         },
       )
       .delete('/:template/draft', draftVersionQuery, tokenDraftVersion, async (c) => {
@@ -141,10 +150,11 @@ export function mailTemplateRoutes(db: Db, scope: 'site' | 'installation', learn
           c.req.valid('query').version,
         )
         if (!discarded) return c.json(draftChanged(MAIL_CHANGED), 409)
-        return c.json({ ok: true, version: mailDraftVersion(null) }, 200)
+        return c.json({ ok: true, version: mailTextVersion(discarded) }, 200)
       })
-      // Публикуется присланный текст, а черновик очищается. ?version= — версия черновика, который
-      // видел человек: черновик, сохранённый за это время токеном, публикация молча не стирает (409)
+      // Публикуется присланный текст, а черновик очищается. ?version= — версия текста, который видел
+      // человек: ни черновик токена, ни публикацию коллеги, вышедшую за это время, молча не стираем
+      // (409)
       .post(
         '/:template/publish',
         access(true),
@@ -170,19 +180,19 @@ export function mailTemplateRoutes(db: Db, scope: 'site' | 'installation', learn
             c.req.valid('query').version,
           )
           if (!saved) return c.json(draftChanged(MAIL_CHANGED), 409)
-          return c.json({ ok: true, version: mailDraftVersion(null) }, 200)
+          return c.json({ ok: true, version: mailTextVersion(saved) }, 200)
         },
       )
-      .delete('/:template', access(true), async (c) => {
-        await db
-          .delete(mailTemplateTexts)
-          .where(
-            and(
-              templateScope(siteIdOf(c.req.param('siteId'))),
-              eq(mailTemplateTexts.template, c.req.param('template')),
-            ),
-          )
-        return c.json({ ok: true, version: mailDraftVersion(null) }, 200)
+      // ?version= — как у сохранения: сброс стирает и черновик, и опубликованный текст
+      .delete('/:template', access(true), draftVersionQuery, async (c) => {
+        const reset = await resetText(
+          db,
+          siteIdOf(c.req.param('siteId')),
+          c.req.param('template') as MailTemplateId,
+          c.req.valid('query').version,
+        )
+        if (!reset) return c.json(draftChanged(MAIL_CHANGED), 409)
+        return c.json({ ok: true, version: mailTextVersion() }, 200)
       })
       .post('/:template/preview', validate('json', MailTemplateText), async (c) => {
         const template = c.req.param('template') as MailTemplateId
@@ -239,9 +249,9 @@ function textError(template: MailTemplateId, input: MailTemplateText) {
 }
 
 /**
- * Запись текста письма. version — версия черновика, которую видел человек или агент: другая —
- * false, ничего не записано. Строка шаблона заблокирована до записи; если строки ещё нет, черновика
- * тоже нет и версия — «пусто»
+ * Запись текста письма. version — версия текста, которую видел человек или агент: другая —
+ * undefined, ничего не записано. Записи одного письма идут по очереди: строки до первой записи нет,
+ * и запереть её нельзя. Ответ — что теперь лежит в базе
  */
 async function save(
   db: Db,
@@ -250,22 +260,60 @@ async function save(
   values: Partial<typeof mailTemplateTexts.$inferInsert>,
   version?: string,
 ) {
-  return db.transaction(async (tx) => {
+  return db.transaction(async (tx): Promise<StoredText | undefined> => {
+    const current = await lockText(tx, siteId, template)
     if (version !== undefined) {
-      const [current] = await tx
-        .select({ draft: mailTemplateTexts.draft })
-        .from(mailTemplateTexts)
-        .where(and(templateScope(siteId), eq(mailTemplateTexts.template, template)))
-        .for('update')
-      if (mailDraftVersion(current?.draft) !== version) return false
+      // Ответ на эту же публикацию потерялся, и её повторили: в базе уже то, о чём просят
+      const done =
+        current && values.published && !current.draft
+          ? draftVersion(current.published) === draftVersion(values.published)
+          : false
+      if (done) return current
+      if (mailTextVersion(current) !== version) return undefined
     }
-    await tx
+    const [row] = await tx
       .insert(mailTemplateTexts)
       .values({ siteId, template, ...values })
       .onConflictDoUpdate({
         target: [mailTemplateTexts.siteId, mailTemplateTexts.template],
         set: values,
       })
+      .returning(storedText)
+    return row
+  })
+}
+
+/** Вернуть стандартный текст: своего больше нет. false — текст с тех пор изменили, он цел */
+async function resetText(
+  db: Db,
+  siteId: string | null,
+  template: MailTemplateId,
+  version?: string,
+): Promise<boolean> {
+  return db.transaction(async (tx) => {
+    const current = await lockText(tx, siteId, template)
+    // Своего текста нет — сбрасывать нечего, даже если версия старая: повтор сброса не ошибка
+    if (!current) return true
+    if (version !== undefined && mailTextVersion(current) !== version) return false
+    await tx
+      .delete(mailTemplateTexts)
+      .where(and(templateScope(siteId), eq(mailTemplateTexts.template, template)))
     return true
   })
+}
+
+/** Очередь к одному письму до конца транзакции и его нынешний текст */
+async function lockText(
+  tx: Tx,
+  siteId: string | null,
+  template: MailTemplateId,
+): Promise<StoredText | undefined> {
+  await tx.execute(
+    sql`select pg_advisory_xact_lock(hashtextextended(${`mail-template:${siteId ?? ''}:${template}`}, 0))`,
+  )
+  const [current] = await tx
+    .select(storedText)
+    .from(mailTemplateTexts)
+    .where(and(templateScope(siteId), eq(mailTemplateTexts.template, template)))
+  return current
 }

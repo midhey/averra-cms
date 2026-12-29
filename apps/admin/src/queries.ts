@@ -670,9 +670,9 @@ export type EditableMailTemplate = import('hono/client').InferResponseType<
 >[number]
 
 /**
- * Действие с текстом письма. version — версия черновика, на котором открыт редактор: сохранение и
- * публикация не затрут черновик, который за это время сохранил токен (409). Ответ — предпросмотр
- * или новая версия черновика
+ * Действие с текстом письма. version — версия текста, на котором открыт редактор: сохранение,
+ * публикация, отмена и сброс не затрут то, что за это время сохранил другой человек или токен
+ * (409). Ответ — предпросмотр или новая версия текста
  */
 export async function changeMailTemplate(
   siteId: string | undefined,
@@ -697,8 +697,8 @@ export async function changeMailTemplate(
       : action === 'publish'
         ? await endpoint.publish.$post(versioned)
         : action === 'discard'
-          ? await endpoint.draft.$delete(input)
-          : await endpoint.$delete(input)
+          ? await endpoint.draft.$delete(versioned)
+          : await endpoint.$delete(versioned)
   if (res.status !== 200) throw await apiRequestError(res)
   return { version: (await res.json()).version }
 }

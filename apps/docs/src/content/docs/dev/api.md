@@ -283,7 +283,7 @@ Telegram: последние два требуют пароль владельц
 | `POST /api/sites/:siteId/custom-blocks/import` | `{ blocks, resolutions }`: блоки из файла — черновиками. Занятый ключ без решения — 409 (`resolutions.<ключ>`), ничего не записано; решение — `replace`, `skip` или `{ rename }` |
 | `GET /api/sites/:siteId/script` | скрипт сайта: `{ draft, published, unpublished, version, problems }`, `draft` и `published` — `{ script, origins }`. Права — `blocks.draft` (владелец, токен с правом на черновики) |
 | `PUT /api/sites/:siteId/script` | сохранить черновик (`SiteScript`). Домен с путём, пробелом, кавычкой или `;` — 400 у `origins.N`; ошибка разбора кода — в `problems`, сохранению не мешает. `?version=` — версия черновика: другая — 409 `draft_changed`. `blocks.draft` |
-| `DELETE /api/sites/:siteId/script` | отменить черновик — снова как на сайте. `blocks.draft` |
+| `DELETE /api/sites/:siteId/script` | отменить черновик — снова как на сайте. `?version=` — как у сохранения, токену обязательна. `blocks.draft` |
 | `POST /api/sites/:siteId/script/publish` | тело `{ draft }` — черновик, который видел человек: поменялся — 409 `draft_changed`; ошибка разбора — 400 (`path: script`); иначе на сайт и сборка в очередь. Только владелец (`blocks.define`), токену — никогда |
 
 Сохранение черновика страницы проверяет поля своих блоков по опубликованным определениям (400 с
@@ -338,7 +338,7 @@ Telegram: последние два требуют пароль владельц
 |---|---|
 | `GET /api/sites/:siteId/pages/:slug/revisions` | публикации, новые сверху, последние 100: `id`, `version`, `title`, `publishedAt`, `author` (`{ kind: 'user' \| 'token', name }` или `null`; токену API вместо имени человека — «Участник сайта») |
 | `GET /api/sites/:siteId/pages/:slug/revisions/:revisionId` | версия с `content` |
-| `POST /api/sites/:siteId/pages/:slug/revisions/:revisionId/restore` | вернуть версию в черновик; отвечает страницей. Не проходит нынешние схемы или в ней удалённая картинка — 409. Тело `{ updatedAt? }` (`PageRestore`) можно не присылать; с версией черновик, который сохранили после неё, не затирается — 409 `draft_changed` |
+| `POST /api/sites/:siteId/pages/:slug/revisions/:revisionId/restore` | вернуть версию в черновик; отвечает страницей. Не проходит нынешние схемы или в ней удалённая картинка — 409. Тело `{ updatedAt? }` (`PageRestore`) человек может не присылать, токену версия обязательна — иначе 428; с версией черновик, который сохранили после неё, не затирается — 409 `draft_changed` |
 
 ## Медиатека
 
@@ -678,11 +678,11 @@ HTML и файлы для роботов ревалидируются по `ETag
 
 | Маршрут | Что |
 |---|---|
-| `GET /api/sites/:siteId/mail-templates` | Шаблоны сайта (с обучением их больше): описание, vars и blocks с подписями, defaultText, draft и published с авторами и временем (токену API вместо имени человека — «Участник сайта»), `version` — версия черновика |
+| `GET /api/sites/:siteId/mail-templates` | Шаблоны сайта (с обучением их больше): описание, vars и blocks с подписями, defaultText, draft и published с авторами и временем (токену API вместо имени человека — «Участник сайта»), `version` — версия текста: черновика, а без него — опубликованного |
 | `PUT /api/sites/:siteId/mail-templates/:template/draft` | Сохранить черновик (`MailTemplateText`). `?version=` — версия из списка: другая — 409 `draft_changed`. Ответ — `{ ok, version }` |
 | `DELETE /api/sites/:siteId/mail-templates/:template/draft` | Отменить черновик. `?version=` — как при сохранении: другая — 409 `draft_changed`, токену API без неё — 428 |
-| `POST /api/sites/:siteId/mail-templates/:template/publish` | Опубликовать переданный текст и стереть черновик, только человек. С `?version=` черновик, который за это время сохранил токен, не стирается — 409 `draft_changed` |
-| `DELETE /api/sites/:siteId/mail-templates/:template` | Вернуть стандартный текст, только человек |
+| `POST /api/sites/:siteId/mail-templates/:template/publish` | Опубликовать переданный текст и стереть черновик, только человек. С `?version=` не затрёт ни черновик токена, ни публикацию коллеги, вышедшую за это время, — 409 `draft_changed` |
+| `DELETE /api/sites/:siteId/mail-templates/:template` | Вернуть стандартный текст, только человек. `?version=` — как при сохранении |
 | `POST /api/sites/:siteId/mail-templates/:template/preview` | `{ subject, html, text }` только на example, с названием сайта |
 | `GET /api/mail/templates` | Шесть служебных шаблонов, только владелец |
 | `PUT /api/mail/templates/:template/draft` | Сохранить служебный черновик, только владелец |
