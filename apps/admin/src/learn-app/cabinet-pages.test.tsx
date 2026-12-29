@@ -345,6 +345,48 @@ it('не теряет ответы начатого урока, если фон�
   ).toBe(false)
 })
 
+it('после публикации правок не засчитывает ответ на прежнюю редакцию упражнения', {
+  timeout: cabinetTestTimeout,
+}, async () => {
+  const user = await openCabinet(photo)
+  await user.click(await screen.findByRole('link', { name: `Открыть курс: ${photo.title}` }))
+  await user.click(await screen.findByRole('link', { name: 'Начать курс' }))
+  await screen.findByRole('heading', { name: focusLesson.title })
+  const controls = within(screen.getByRole('navigation', { name: 'Навигация по уроку' }))
+  const finish = () => controls.getByRole('button', { name: 'Завершить урок' }) as HTMLButtonElement
+  await user.click(controls.getByRole('button', { name: 'Дальше' }))
+  await user.click(screen.getByRole('radio', { name: 'Коснуться объекта на экране' }))
+  await user.click(screen.getByRole('button', { name: 'Проверить' }))
+  expect(finish().disabled).toBe(false)
+
+  // Преподаватель поправил вопрос и верный вариант, id упражнения прежний
+  const updated = {
+    ...focusLesson,
+    blocks: focusLesson.blocks.map((block) =>
+      block.type === 'exercise'
+        ? { ...block, props: { ...block.props, prompt: 'Как подсветить объект?', answer: 1 } }
+        : block,
+    ),
+  }
+  const saved = globalThis.fetch
+  vi.stubGlobal('fetch', async (input: string | URL, init?: RequestInit) =>
+    String(input).endsWith('/lessons/focus') ? Response.json(updated) : saved(input, init),
+  )
+  await cabinetQuery?.refetchQueries()
+  expect(await screen.findByText('Как подсветить объект?')).toBeTruthy()
+  const option = screen.getByRole('radio', {
+    name: 'Коснуться объекта на экране',
+  }) as HTMLInputElement
+  expect(option).toMatchObject({ checked: false, disabled: false })
+  expect(finish().disabled).toBe(true)
+
+  await user.click(option)
+  await user.click(screen.getByRole('button', { name: 'Проверить' }))
+  await user.click(finish())
+  const { studentStore } = await import('./student-store')
+  expect(studentStore.getSnapshot().state.courses.photo?.lessons.focus?.score).toBe(0)
+})
+
 it('объясняет пустой словарь и показывает неделю с границей месяца и правилами XP', {
   timeout: cabinetTestTimeout,
 }, async () => {

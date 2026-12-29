@@ -383,11 +383,14 @@ it('выводит блоки урока по порядку и сохраняе
   await press(user, screen.getByRole('button', { name: 'Перевод' }))
   expect(screen.getByText('Привет!')).toBeTruthy()
   await press(user, screen.getByRole('textbox', { name: 'Пропущенное слово' }), 'am{Enter}')
-  expect(onChecked).toHaveBeenCalledExactlyOnceWith({
-    exerciseId: 'gap',
-    status: 'correct',
-    answer: 'am',
-  })
+  expect(onChecked).toHaveBeenCalledExactlyOnceWith(
+    {
+      exerciseId: 'gap',
+      status: 'correct',
+      answer: 'am',
+    },
+    { type: 'gap', id: 'gap', prompt: 'I ___ fine.', answers: ['am'] },
+  )
   rerender(<LessonPlayer lesson={{ id: 'another', ...lesson }} onChecked={onChecked} />)
   expect(
     (screen.getByRole('textbox', { name: 'Пропущенное слово' }) as HTMLInputElement).value,

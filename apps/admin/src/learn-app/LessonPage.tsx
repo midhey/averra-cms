@@ -1,5 +1,6 @@
 import {
   type ExerciseResult,
+  exerciseRevision,
   LearnPlayerUi,
   type LessonNavigation,
   LessonPlayer,
@@ -163,9 +164,16 @@ function LessonAttempt({
   level?: (typeof LearnLevel.options)[number] | undefined
 }) {
   const achievements = useCabinetAchievements()
-  const [results, setResults] = useState<Record<string, ExerciseResult>>({})
+  const [checks, setChecks] = useState<Record<string, ExerciseResult>>({})
   const [outcome, setOutcome] = useState<LessonOutcome>()
   const exercises = lesson.blocks.filter((block) => block.type === 'exercise')
+  // Урок могли опубликовать заново посреди попытки: засчитываем ответы только на нынешние задания
+  const results = Object.fromEntries(
+    exercises.flatMap(({ props }) => {
+      const result = checks[exerciseRevision(props)]
+      return result ? [[props.id, result]] : []
+    }),
+  )
   const answeredIds = exercises
     .map(({ props }) => props.id)
     .filter((id) => Object.hasOwn(results, id))
@@ -233,7 +241,7 @@ function LessonAttempt({
         neighbors={<LessonNeighbors slug={course.slug} previous={previous} />}
         repeat={() => {
           setOutcome(undefined)
-          setResults({})
+          setChecks({})
           // Итог урока с нажатой кнопкой исчезает: фокус — на заголовок урока, а не на body
           window.setTimeout(() => focusScreenHeading(document.getElementById('learn-content')), 0)
         }}
@@ -275,8 +283,8 @@ function LessonAttempt({
             </LessonFrame>
           ),
         }}
-        onChecked={(result) => {
-          setResults((previous) => ({ ...previous, [result.exerciseId]: result }))
+        onChecked={(result, exercise) => {
+          setChecks((previous) => ({ ...previous, [exerciseRevision(exercise)]: result }))
           if (result.status !== 'skipped')
             studentStore.update(
               (state) => state,

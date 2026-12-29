@@ -42,8 +42,14 @@ export type ExercisePlayerProps = {
   stamp?: boolean
 }
 
+/**
+ * Редакция упражнения. Ответ относится к тому заданию, которое видел ученик: задание поправили —
+ * ответ уже не к нему, хотя id прежний. Этим ключом пользуются и плеер, и подсчёт итога урока
+ */
+export const exerciseRevision = (exercise: LearnExercise) => JSON.stringify(exercise)
+
 export function ExercisePlayer(props: ExercisePlayerProps) {
-  return <ExerciseInstance key={`${props.exercise.id}-${props.exercise.type}`} {...props} />
+  return <ExerciseInstance key={exerciseRevision(props.exercise)} {...props} />
 }
 
 function ExerciseInstance({
