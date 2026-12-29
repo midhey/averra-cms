@@ -1221,14 +1221,25 @@ stage_media() {
     "if [ -e $MEDIA_BEFORE ]; then exit 3; fi && rm -rf $MEDIA_STAGE && mkdir $MEDIA_STAGE && tar -C $MEDIA_STAGE -xzf -" <"$1"
 }
 
-drop_media_stage() {
-  compose run --rm --no-deps -T --entrypoint sh api -c "rm -rf $MEDIA_STAGE" </dev/null \
-    >/dev/null 2>&1 || true
-}
-
-# Что в корне тома пришло из бэкапа: имена записываются до подмены. Возврат прежней медиатеки
-# удаляет в корне только их — прежнее, что не успело переехать, не тронет
+# Служебные файлы подмены и возврата, рядом с $MEDIA_STAGE и $MEDIA_BEFORE:
+# .averra-restore-names — что из корня тома пришло из бэкапа (имена записываются до подмены);
+# .averra-before-names — что лежало в корне до подмены. Пишет его averra.sh, который умеет
+#   повторяемый возврат: по нему видно, что папка в корне — из бэкапа, а не прежняя;
+# .averra-restore-aside — содержимое бэкапа, которое возврат убрал из корня;
+# .averra-restore-returning — всё из бэкапа из корня уже убрано, дальше только возврат прежнего:
+#   с этой минуты в корне лежат единственные экземпляры прежних файлов, и чистить его нельзя
 MEDIA_RESTORED_NAMES='/data/media/.averra-restore-names'
+MEDIA_BEFORE_NAMES='/data/media/.averra-before-names'
+MEDIA_ASIDE='/data/media/.averra-restore-aside'
+MEDIA_RETURNING='/data/media/.averra-restore-returning'
+
+# Распакованный бэкап и отметки подмены больше не нужны. Пока рядом лежит прежняя медиатека
+# (.averra-before-restore), по ним решается, что в корне прежнее, — тогда не трогаем ничего
+drop_media_stage() {
+  compose run --rm --no-deps -T --entrypoint sh api -c \
+    "[ -e $MEDIA_BEFORE ] || rm -rf $MEDIA_STAGE $MEDIA_ASIDE $MEDIA_RESTORED_NAMES $MEDIA_BEFORE_NAMES $MEDIA_RETURNING" \
+    </dev/null >/dev/null 2>&1 || true
+}
 
 # Подмена в две фазы, mv по find с «+»: сбой любого переноса — ненулевой код (с «\;» find его бы
 # проглотил). Служебные папки .averra-* (распакованный бэкап, прежняя медиатека прошлых
@@ -1236,15 +1247,20 @@ MEDIA_RESTORED_NAMES='/data/media/.averra-restore-names'
 # оказалась бы внутри новой, и срок хранения её бы не нашёл.
 # 1. Прежнее содержимое тома — в .averra-before-restore. Не переехало целиком (кончилось место,
 #    сбой) — уже перенесённое сразу возвращается в корень, в корне ничего не удаляется: код 4.
-#    Вернуть не вышло — код 5, прежние картинки частью в корне, частью в .averra-before-restore.
+#    Вернуть не вышло — код 5, прежние картинки частью в корне, частью в .averra-before-restore:
+#    распакованный бэкап и отметка возврата остаются, чтобы повтор только вернул остальное.
 # 2. Распакованное — на место прежнего. Сбой — код 1: прежняя медиатека целиком в
 #    .averra-before-restore, вернёт её unswap_media
 SWAP_MEDIA_SCRIPT='cd /data/media || exit 1
+[ ! -e .averra-before-restore ] || exit 1
+rm -rf .averra-restore-aside .averra-restore-returning || exit 1
 if [ -d .averra-restore/media ]; then ls -A .averra-restore/media; fi >.averra-restore-names || exit 1
+find . -mindepth 1 -maxdepth 1 ! -name ".averra-*" -printf "%f\n" >.averra-before-names || exit 1
 mkdir .averra-before-restore || exit 1
 if ! find . -mindepth 1 -maxdepth 1 ! -name ".averra-*" -exec mv -t .averra-before-restore {} +; then
-  rm -rf .averra-restore .averra-restore-names
+  touch .averra-restore-returning
   find .averra-before-restore -mindepth 1 -maxdepth 1 -exec mv -t . {} + && rmdir .averra-before-restore || exit 5
+  rm -rf .averra-restore .averra-restore-names .averra-before-names .averra-restore-returning
   exit 4
 fi
 if [ -d .averra-restore/media ]; then find .averra-restore/media -mindepth 1 -maxdepth 1 -exec mv -t . {} + || exit 1; fi
@@ -1254,39 +1270,90 @@ swap_media() {
   compose run --rm --no-deps -T --entrypoint sh api -c "$SWAP_MEDIA_SCRIPT" </dev/null
 }
 
-# Вернуть прежнюю медиатеку на место (подмена не прошла или API не поднялся). В корне удаляется
-# только пришедшее из бэкапа (оно и так есть в архиве) — по списку имён; списка нет — не удаляется
-# ничего, и прежнее, не уместившись рядом, останется в .averra-before-restore (ненулевой код).
-# Имя, которое ещё лежит в распакованной медиатеке, из бэкапа в корень не переехало: в корне под
-# ним — прежнее, не успевшее отойти (подмену оборвали на первой фазе, вернёт restore-dump)
+# Вернуть прежнюю медиатеку на место (подмена не прошла или API не поднялся). Возврат может
+# оборваться сам (перезагрузка), и его повторяют, поэтому он идёт в две фазы:
+# 1. Содержимое бэкапа из корня отходит в .averra-restore-aside — переносом, а не удалением. Папка
+#    в корне — из бэкапа, если такая же лежит в .averra-before-restore (прежняя уже там: перенос на
+#    одном томе — переименование, в двух местах сразу она не бывает) или если её не было в корне до
+#    подмены (.averra-before-names). Всё остальное в корне — прежнее и остаётся: подмену оборвали
+#    на первой фазе, или прошлый возврат уже поставил папку на место. Списка .averra-before-names
+#    нет (подменял averra.sh прежних версий) — доказательство одно, первое; папка только из бэкапа
+#    тогда остаётся в корне лишней, об этом — строка в выводе.
+#    Конец фазы — отметка .averra-restore-returning на диске (sync): без неё фаза повторяется.
+# 2. Прежнее — из .averra-before-restore в корень. Отметка есть — повтор начинает отсюда и корень не
+#    чистит: в нём уже лежат возвращённые файлы, других экземпляров у них нет. Такая же папка в
+#    корне уже есть (прошлый возврат не дошёл до неё, API работал и принял картинки) — содержимое
+#    складывается вместе; один и тот же файл в обеих — код 1, пусть смотрит человек.
+# Содержимое бэкапа удаляется последним, когда прежнее целиком на месте (оно есть и в архиве).
+# KEEP_ASIDE=<время> — не удалять, а отложить в папку со временем: возврат идёт после того, как API
+# уже работал на такой медиатеке, и среди файлов бэкапа могли появиться новые
 UNSWAP_MEDIA_SCRIPT='cd /data/media || exit 1
+there() { [ -e "$1" ] || [ -L "$1" ]; }
+bring_back() {
+  ls -A "$1" | while IFS= read -r name; do
+    if ! there "$2/$name"; then
+      mv -t "$2" "$1/$name" || exit 1
+    elif [ -d "$1/$name" ] && [ -d "$2/$name" ]; then
+      bring_back "$1/$name" "$2/$name" || exit 1
+    else
+      echo "Файл $name есть и в медиатеке, и среди прежних картинок: оба на месте" >&2
+      exit 1
+    fi
+  done || return 1
+  rmdir "$1"
+}
 if [ -d .averra-before-restore ]; then
-  if [ -f .averra-restore-names ]; then
-    while IFS= read -r name; do
-      [ -z "$name" ] || [ -e ".averra-restore/media/$name" ] || [ -L ".averra-restore/media/$name" ] || rm -rf "./$name" || exit 1
-    done <.averra-restore-names
+  if [ ! -e .averra-restore-returning ]; then
+    mkdir -p .averra-restore-aside || exit 1
+    before="$(ls -A .averra-before-restore)" || exit 1
+    restored=""
+    if [ -f .averra-restore-names ]; then restored="$(cat .averra-restore-names)" || exit 1; fi
+    printf "%s\n" "$before" "$restored" | while IFS= read -r name; do
+      [ -n "$name" ] && there "./$name" || continue
+      if ! there ".averra-before-restore/$name"; then
+        ! there ".averra-restore/media/$name" || continue
+        if [ ! -f .averra-before-names ]; then
+          echo "В томе медиатеки осталась папка $name: она из бэкапа или прежняя — не различить, поэтому не удалена"
+          continue
+        fi
+        grep -Fxq -e "$name" .averra-before-names
+        [ $? -eq 1 ] || continue
+      fi
+      mv -t .averra-restore-aside "./$name" || exit 1
+    done || exit 1
+    touch .averra-restore-returning || exit 1
+    sync
   fi
-  find .averra-before-restore -mindepth 1 -maxdepth 1 -exec mv -t . {} + && rmdir .averra-before-restore || exit 1
+  bring_back .averra-before-restore . || exit 1
 fi
-rm -rf .averra-restore .averra-restore-names'
+if [ -n "$KEEP_ASIDE" ] && [ -d .averra-restore-aside ]; then
+  mv .averra-restore-aside ".averra-before-restore-$KEEP_ASIDE" || exit 1
+fi
+rm -rf .averra-restore .averra-restore-aside .averra-restore-names .averra-before-names && rm -f .averra-restore-returning'
 
+# unswap_media [<время>] — со временем содержимое бэкапа откладывается, а не удаляется (KEEP_ASIDE);
+# его удалит срок хранения бэкапов, как и прежнюю медиатеку удачных восстановлений
 unswap_media() {
-  compose run --rm --no-deps -T --entrypoint sh api -c "$UNSWAP_MEDIA_SCRIPT" </dev/null
+  local keep="${1:-}"
+  [[ -z "$keep" ]] || remember_kept_media "$keep" || return 1
+  compose run --rm --no-deps -T --entrypoint sh api -c "KEEP_ASIDE=$keep
+$UNSWAP_MEDIA_SCRIPT" </dev/null
 }
 
 # Чем кончилась подмена медиатеки: none — прежней медиатеки рядом нет, done — подмена дошла до
-# конца (распакованную папку бэкапа она убирает последней), partial — оборвана. Том не прочитался —
-# unknown: тогда ничего не удаляем
+# конца (распакованную папку бэкапа она убирает последней), partial — оборвана подмена или уже
+# начатый возврат. Том не прочитался — unknown: тогда ничего не удаляем
 media_swap_state() {
   local state
   state="$(compose run --rm --no-deps -T --entrypoint sh api -c \
-    "if [ ! -e $MEDIA_BEFORE ]; then echo none; elif [ -e $MEDIA_STAGE ]; then echo partial; else echo done; fi" \
+    "if [ ! -e $MEDIA_BEFORE ]; then echo none; elif [ -e $MEDIA_STAGE ] || [ -e $MEDIA_ASIDE ] || [ -e $MEDIA_RETURNING ]; then echo partial; else echo done; fi" \
     </dev/null 2>/dev/null | tail -n 1)" || true
   case "$state" in none | done | partial) printf '%s\n' "$state" ;; *) echo unknown ;; esac
 }
 
 drop_media_before() {
-  compose run --rm --no-deps -T --entrypoint sh api -c "rm -rf $MEDIA_BEFORE $MEDIA_RESTORED_NAMES" </dev/null
+  compose run --rm --no-deps -T --entrypoint sh api -c \
+    "rm -rf $MEDIA_BEFORE $MEDIA_RESTORED_NAMES $MEDIA_BEFORE_NAMES" </dev/null
 }
 
 # Прежняя медиатека после удачного восстановления не удаляется сразу: ошибку в выборе бэкапа можно
@@ -1296,12 +1363,18 @@ drop_media_before() {
 MEDIA_KEPT_PREFIX='/data/media/.averra-before-restore-'
 KEPT_MEDIA_LIST="$BACKUP_DIR/kept-media.list"
 
+# Время — в список раньше, чем папка появится: оборвётся между ними — строка без папки безвредна, а
+# папку без строки срок хранения не нашёл бы никогда
+remember_kept_media() {
+  (umask 077 && mkdir -p "$BACKUP_DIR" && printf '%s\n' "$1" >>"$KEPT_MEDIA_LIST")
+}
+
 keep_media_before() {
   local stamp="$1"
+  remember_kept_media "$stamp" || return 1
   compose run --rm --no-deps -T --entrypoint sh api -c \
-    "rm -f $MEDIA_RESTORED_NAMES && if [ -e $MEDIA_BEFORE ]; then mv $MEDIA_BEFORE $MEDIA_KEPT_PREFIX$stamp; fi" \
-    </dev/null || return 1
-  (umask 077 && mkdir -p "$BACKUP_DIR" && printf '%s\n' "$stamp" >>"$KEPT_MEDIA_LIST")
+    "if [ -e $MEDIA_BEFORE ]; then mv $MEDIA_BEFORE $MEDIA_KEPT_PREFIX$stamp; fi && rm -f $MEDIA_RESTORED_NAMES $MEDIA_BEFORE_NAMES" \
+    </dev/null
 }
 
 # Срок хранения прежней медиатеки восстановлений: папки старше keep дней удаляются, их время
@@ -1451,17 +1524,17 @@ restore_own() {
     # 5 — прежняя медиатека не переехала целиком и не вернулась: ничего не удалено, но она
     # разделена. Базу не трогаем: API без медиатеки не запустить, пусть разбирается человек
     [[ $code -ne 5 ]] ||
-      restore_fail true 'медиатека не подменилась и разделена: база из бэкапа, API остановлен — нужен человек на сервере' \
-        "медиатека не подменилась: прежние картинки не перенеслись целиком и не вернулись — часть в томе медиатеки на месте, часть в папке $MEDIA_BEFORE. Ничего не удалено: верните содержимое $MEDIA_BEFORE в /data/media. База восстановлена, прежняя — $RESTORE_ASIDE, API остановлен: разберитесь руками"
+      restore_fail true 'медиатека не подменилась и разделена: база из бэкапа, API остановлен — нужен человек на сервере: averra.sh restore --rollback' \
+        "медиатека не подменилась: прежние картинки не перенеслись целиком и не вернулись — часть в томе медиатеки на месте, часть в папке $MEDIA_BEFORE. Ничего не удалено. База восстановлена, прежняя — $RESTORE_ASIDE, API остановлен. Устраните причину (место на диске) и верните прежние базу и медиатеку: $AVERRA_DIR/averra.sh restore --rollback — его можно повторять"
     # 4 — прежняя медиатека не переехала целиком, но уже вернулась на место: возвращать нечего.
     # Иначе (сбой второй фазы или сама команда) — вернуть по списку из бэкапа
     if [[ $code -ne 4 ]] && ! unswap_media; then
-      restore_fail true 'медиатека не подменилась, и прежнюю вернуть не вышло: база из бэкапа, API остановлен — нужен человек на сервере' \
-        "медиатека не подменилась и прежнюю вернуть не вышло: прежние картинки — в томе медиатеки, папка $MEDIA_BEFORE (что не переехало — на месте). База восстановлена, прежняя — $RESTORE_ASIDE, API остановлен: разберитесь руками"
+      restore_fail true 'медиатека не подменилась, и прежнюю вернуть не вышло: база из бэкапа, API остановлен — нужен человек на сервере: averra.sh restore --rollback' \
+        "медиатека не подменилась и прежнюю вернуть не вышло: прежние картинки — в томе медиатеки, папка $MEDIA_BEFORE (что не переехало — на месте). База восстановлена, прежняя — $RESTORE_ASIDE, API остановлен. Устраните причину и повторите возврат: $AVERRA_DIR/averra.sh restore --rollback"
     fi
     undo_restore_database "$RESTORE_ASIDE" "$RESTORE_FAILED" ||
-      restore_fail true 'медиатека не подменилась (прежняя на месте), а прежнюю базу вернуть не вышло — нужен человек на сервере' \
-        "медиатека не подменилась (прежняя на месте), и прежнюю базу вернуть не вышло: на сервере базы $RESTORE_FAILED (или averra) и $RESTORE_ASIDE, разберитесь руками"
+      restore_fail true 'медиатека не подменилась (прежняя на месте), а прежнюю базу вернуть не вышло — нужен человек на сервере: averra.sh restore --rollback' \
+        "медиатека не подменилась (прежняя на месте), и прежнюю базу вернуть не вышло: на сервере базы $RESTORE_FAILED (или averra) и $RESTORE_ASIDE. Повторите возврат: $AVERRA_DIR/averra.sh restore --rollback"
     RESTORE_KEPT_DB=''
     up_after_rollback
     restore_fail false 'медиатека не подменилась — прежние база и медиатека на месте' \
@@ -1477,14 +1550,16 @@ restore_own() {
     trap - HUP INT TERM
     # undo_restore_database сначала останавливает API: медиатека и сайты возвращаются без него
     undo_restore_database "$RESTORE_ASIDE" "$RESTORE_FAILED" ||
-      restore_fail true 'API не поднялся на восстановленной базе, а прежнюю базу вернуть не вышло — нужен человек на сервере' \
-        "API не поднялся, и прежнюю базу вернуть не вышло: на сервере базы $RESTORE_FAILED (или averra) и $RESTORE_ASIDE, разберитесь руками. Прежние картинки — в томе медиатеки, папка $MEDIA_BEFORE"
-    RESTORE_KEPT_DB=''
+      restore_fail true 'API не поднялся на восстановленной базе, а прежнюю базу вернуть не вышло — нужен человек на сервере: averra.sh restore --rollback' \
+        "API не поднялся, и прежнюю базу вернуть не вышло: на сервере базы $RESTORE_FAILED (или averra) и $RESTORE_ASIDE. Прежние картинки — в томе медиатеки, папка $MEDIA_BEFORE. Повторите возврат: $AVERRA_DIR/averra.sh restore --rollback"
+    # Имя прежней базы в итоге остаётся, пока не вернулась и медиатека: по нему restore --rollback
+    # узнаёт, что восстановление не разобрано
     if ! unswap_media; then
       up_after_rollback
-      restore_fail false 'API не поднялся на восстановленной базе: база прежняя, а прежнюю медиатеку вернуть не вышло — нужен человек на сервере' \
-        "API не поднялся на восстановленной базе. Прежняя база на месте, а прежнюю медиатеку вернуть не вышло: она в томе медиатеки, папка $MEDIA_BEFORE — верните руками. Неподнявшаяся база — $RESTORE_FAILED"
+      restore_fail false 'API не поднялся на восстановленной базе: база прежняя, а прежнюю медиатеку вернуть не вышло — нужен человек на сервере: averra.sh restore --rollback' \
+        "API не поднялся на восстановленной базе. Прежняя база на месте, а прежнюю медиатеку вернуть не вышло: она в томе медиатеки, папка $MEDIA_BEFORE. Устраните причину и повторите возврат: $AVERRA_DIR/averra.sh restore --rollback. Неподнявшаяся база — $RESTORE_FAILED"
     fi
+    RESTORE_KEPT_DB=''
     # Неподнявшийся API мог успеть собрать сайты из восстановленной базы: прежний соберёт свои
     clear_sites
     up_after_rollback
@@ -1492,20 +1567,23 @@ restore_own() {
       "API не поднялся на восстановленной базе — прежние база и медиатека на месте. Неподнявшаяся база — $RESTORE_FAILED: в ней данные бэкапа, она удалится со старыми бэкапами (BACKUP_KEEP дней)"
   fi
   trap - HUP INT TERM
+  # Итог — раньше, чем прежняя медиатека отойдёт в папку со временем: оборвётся между ними — база и
+  # картинки уже из бэкапа, а с итогом «не закончилось» откат вернул бы одну базу без картинок
+  restore_state ok true
   # Прежние база и медиатека не удаляются сразу: ошибку в выборе бэкапа можно исправить, пока не
   # вышел срок хранения бэкапов. Их удалит ночной бэкап (rotate_backups) через BACKUP_KEEP дней
   keep_media_before "${ts/_/-}" ||
     say "Прежняя медиатека не отошла в папку со временем: она в томе медиатеки, папка $MEDIA_BEFORE (в бэкапы не попадает). Перенесите или удалите её, иначе следующее восстановление откажет"
-  restore_state ok true
   say "Готово: восстановлено из $name. Опубликованные сайты собираются заново из восстановленных базы и медиатеки — итог сборки на экране сайта в админке"
   say "Прежние данные сохранены на $(backup_keep 2>/dev/null || echo 7) дн. (срок хранения бэкапов): база $RESTORE_ASIDE и медиатека в томе медиатеки, папка ${MEDIA_KEPT_PREFIX}${ts/_/-}. Как вернуть их — https://midhey.github.io/averra-cms/install/backups/#вернуть-прежние-данные"
 }
 
 # Вернуть прежние базу и медиатеку оборванного восстановления своей базы и поднять сервисы.
 # Повторяемо: решает по тому, какие базы и служебные папки есть сейчас, а не по шагу. Код 1 —
-# не вышло (Postgres не ответил, переименование или возврат медиатеки не прошли): что где — в выводе
+# не вышло (Postgres не ответил, переименование или возврат медиатеки не прошли): что где — в выводе.
+# Третий аргумент — время: файлы бэкапа из медиатеки отложить под ним, а не удалять (unswap_media)
 rollback_own_restore() {
-  local aside="$1" failed="$2" has_aside has_averra media changed=0
+  local aside="$1" failed="$2" keep="${3:-}" has_aside has_averra media changed=0
   compose stop api >/dev/null 2>&1 || true
   has_aside="$(db_exists "$aside" 2>/dev/null || true)"
   has_averra="$(db_exists averra 2>/dev/null || true)"
@@ -1534,8 +1612,8 @@ rollback_own_restore() {
   case "$media" in
     none) drop_media_stage ;;
     done | partial)
-      if ! unswap_media; then
-        say "Прежнюю медиатеку вернуть не вышло: она в томе медиатеки, папка $MEDIA_BEFORE — верните её содержимое в /data/media руками"
+      if ! unswap_media "$keep"; then
+        say "Прежнюю медиатеку вернуть не вышло: что не вернулось — в томе медиатеки, папка $MEDIA_BEFORE. Удалённого нет: устраните причину (место на диске) и повторите"
         return 1
       fi
       changed=1
@@ -1582,16 +1660,20 @@ restore_signal() {
 # averra.sh restore --rollback: восстановление своей базы оборвалось так, что trap не успел
 # (kill -9, перезагрузка), — итог in-progress, а замок свободен. Вернуть прежние базу и медиатеку
 restore_own_rollback_cmd() {
-  local restore aside stamp_part
+  local restore aside stamp_part keep=''
   ! db_external ||
     fail 'restore --rollback — для своей базы. Внешняя: вернуть прежнюю — averra.sh restore-dump <страховочный дамп>, оставить как есть — averra.sh restore-dump --dismiss'
   restore="$(cat "$STATE_DIR/restore-last.json" 2>/dev/null || true)"
-  # Кроме оборванного (in-progress) — сбой между переименованиями баз: рабочая отложена под
-  # прежним именем, новая на место не встала. Что делать, rollback_own_restore решает по базам
-  [[ "$restore" == *'"result":"in-progress"'* ||
-    "$restore" == *'рабочая база не на своём месте'* ]] ||
-    fail 'незаконченного восстановления нет: возвращать нечего (averra.sh status)'
+  # Кроме оборванного (in-progress) — неудача, после которой прежние база или медиатека не на своём
+  # месте: имя прежней базы из итога тогда не убрано. Что делать, rollback_own_restore решает по
+  # базам и папкам
   aside="$(json_field "$restore" keptDatabase)"
+  [[ "$restore" == *'"result":"in-progress"'* ||
+    ("$restore" == *'"result":"failed"'* && -n "$aside") ]] ||
+    fail 'незаконченного восстановления нет: возвращать нечего (averra.sh status)'
+  # После неудачи API мог работать на прежней базе с медиатекой бэкапа и принимать картинки: файлы
+  # из корня тогда не удаляются, а откладываются до срока хранения
+  [[ "$restore" != *'"result":"failed"'* ]] || keep="$(stamp)"
   [[ "$aside" =~ ^${BEFORE_RESTORE_PREFIX}[0-9]{8}_[0-9]{6}$ ]] ||
     fail 'в итоге восстановления нет имени прежней базы (его пишет averra.sh этой версии): разберитесь руками — docker compose exec postgres psql -U averra -d postgres -c "\l"'
   stamp_part="${aside#"$BEFORE_RESTORE_PREFIX"}"
@@ -1604,7 +1686,7 @@ restore_own_rollback_cmd() {
   RESTORE_DB_RESTORED=false
   [[ "$restore" != *'"dbRestored":true'* ]] || RESTORE_DB_RESTORED=true
   step "Возвращаю прежние базу и медиатеку оборванного восстановления из $RESTORE_SOURCE"
-  if ! rollback_own_restore "$aside" "${FAILED_RESTORE_PREFIX}$stamp_part"; then
+  if ! rollback_own_restore "$aside" "${FAILED_RESTORE_PREFIX}$stamp_part" "$keep"; then
     restore_state in-progress "$RESTORE_DB_RESTORED"
     fail 'вернуть прежние базу и медиатеку не вышло (причина выше): разберитесь и повторите'
   fi
@@ -1714,11 +1796,11 @@ restore_external() {
   swap_media || code=$?
   if [[ $code -ne 0 ]]; then
     [[ $code -ne 5 ]] ||
-      restore_fail true 'медиатека не подменилась и разделена: база из бэкапа, прежняя — в страховочном дампе, API остановлен — нужен человек на сервере' \
-        "медиатека не подменилась: прежние картинки не перенеслись целиком и не вернулись — часть в томе медиатеки на месте, часть в папке $MEDIA_BEFORE. Ничего не удалено: верните содержимое $MEDIA_BEFORE в /data/media. База восстановлена из бэкапа, прежняя — в страховочном дампе $safety, API остановлен: разберитесь руками"
+      restore_fail true 'медиатека не подменилась и разделена: база из бэкапа, прежняя — в страховочном дампе, API остановлен — нужен человек на сервере: averra.sh restore-dump' \
+        "медиатека не подменилась: прежние картинки не перенеслись целиком и не вернулись — часть в томе медиатеки на месте, часть в папке $MEDIA_BEFORE. Ничего не удалено. База восстановлена из бэкапа, API остановлен. Устраните причину (место на диске) и верните прежние базу и медиатеку: $AVERRA_DIR/averra.sh restore-dump $safety --yes — его можно повторять"
     if [[ $code -ne 4 ]] && ! unswap_media; then
-      restore_fail true 'медиатека не подменилась, и прежнюю вернуть не вышло: база из бэкапа, прежняя — в страховочном дампе, API остановлен — нужен человек на сервере' \
-        "медиатека не подменилась и прежнюю вернуть не вышло: прежние картинки — в томе медиатеки, папка $MEDIA_BEFORE. База восстановлена из бэкапа, прежняя — в страховочном дампе $safety, API остановлен: разберитесь руками"
+      restore_fail true 'медиатека не подменилась, и прежнюю вернуть не вышло: база из бэкапа, прежняя — в страховочном дампе, API остановлен — нужен человек на сервере: averra.sh restore-dump' \
+        "медиатека не подменилась и прежнюю вернуть не вышло: прежние картинки — в томе медиатеки, папка $MEDIA_BEFORE. База восстановлена из бэкапа, API остановлен. Устраните причину и верните прежние базу и медиатеку: $AVERRA_DIR/averra.sh restore-dump $safety --yes"
     fi
     load_dump "$safety" ||
       restore_fail true 'медиатека не подменилась (прежняя на месте), а прежнюю базу вернуть не вышло: она в страховочном дампе, API остановлен' \
@@ -1737,8 +1819,8 @@ restore_external() {
         "API не поднялся, и прежнюю базу вернуть не вышло: база — из бэкапа $name, прежняя — в страховочном дампе $safety (averra.sh restore-dump $safety). Прежние картинки — в томе медиатеки, папка $MEDIA_BEFORE"
     if ! unswap_media; then
       up_after_rollback
-      restore_fail false 'API не поднялся на восстановленной базе: база прежняя, а прежнюю медиатеку вернуть не вышло — нужен человек на сервере' \
-        "API не поднялся на восстановленной базе. Прежняя база на месте, а прежнюю медиатеку вернуть не вышло: она в томе медиатеки, папка $MEDIA_BEFORE — верните руками"
+      restore_fail false 'API не поднялся на восстановленной базе: база прежняя, а прежнюю медиатеку вернуть не вышло — нужен человек на сервере: averra.sh restore-dump' \
+        "API не поднялся на восстановленной базе. Прежняя база на месте, а прежнюю медиатеку вернуть не вышло: она в томе медиатеки, папка $MEDIA_BEFORE. Устраните причину и повторите возврат: $AVERRA_DIR/averra.sh restore-dump $safety --yes (база вернётся к минуте восстановления)"
     fi
     clear_sites
     up_after_rollback
@@ -1750,12 +1832,13 @@ restore_external() {
   # с тем же временем; их удалит ночной бэкап (rotate_backups) через BACKUP_KEEP дней
   local kept_stamp="${safety##*/before-restore-}"
   kept_stamp="${kept_stamp%.dump}"
-  keep_media_before "$kept_stamp" ||
-    say "Прежняя медиатека не отошла в папку со временем: она в томе медиатеки, папка $MEDIA_BEFORE (в бэкапы не попадает). Перенесите или удалите её, иначе следующее восстановление откажет"
   write_kept_dumps
   RESTORE_SAFETY=''
   RESTORE_MEDIA_DUMP=''
+  # Итог — раньше переноса прежней медиатеки, как у своей базы (restore_own)
   restore_state ok true
+  keep_media_before "$kept_stamp" ||
+    say "Прежняя медиатека не отошла в папку со временем: она в томе медиатеки, папка $MEDIA_BEFORE (в бэкапы не попадает). Перенесите или удалите её, иначе следующее восстановление откажет"
   say "Готово: восстановлено из $name. Опубликованные сайты собираются заново из восстановленных базы и медиатеки — итог сборки на экране сайта в админке"
   say "Прежние данные сохранены на $(backup_keep 2>/dev/null || echo 7) дн. (срок хранения бэкапов): база — страховочный дамп $safety, медиатека — в томе медиатеки, папка ${MEDIA_KEPT_PREFIX}$kept_stamp. Как вернуть их — https://midhey.github.io/averra-cms/install/backups/#вернуть-прежние-данные"
 }
@@ -1781,10 +1864,11 @@ restore_dismiss() {
   [[ -n "$RESTORE_STARTED" ]] || RESTORE_STARTED="$(now_iso)"
   # Подмена медиатеки дошла до конца, и база — из бэкапа: прежние картинки в $MEDIA_BEFORE к
   # оставленным базе и медиатеке не относятся, и с ними следующее восстановление не запустится —
-  # удаляются. Подмена оборвана или база прежняя — не трогаем: в папке могут быть рабочие картинки
+  # удаляются. Подмена оборвана или база прежняя — не трогаем: в папке могут быть рабочие картинки.
+  # Оборвался restore-dump (kind dump) — тоже: база уже из дампа, и прежние картинки — к ней
   local media media_note=''
   media="$(media_swap_state)"
-  if [[ "$media" == done && $db_restored == true ]]; then
+  if [[ "$media" == done && $db_restored == true && "$RESTORE_KIND" == backup ]]; then
     if drop_media_before; then
       RESTORE_MEDIA_DUMP=''
       media_note=' Прежняя медиатека удалена: база и картинки — из бэкапа.'
@@ -1807,7 +1891,7 @@ restore_dismiss() {
 # страховочный дамп оборванного восстановления: оно могло успеть подменить медиатеку, и прежняя
 # (того же времени, что и дамп) возвращается из $MEDIA_BEFORE вместе с базой
 cmd_restore_dump() {
-  local file='' yes=0 answer safety dismiss=0 previous media_back=0
+  local file='' yes=0 answer safety dismiss=0 previous media_back=0 keep=''
   while [[ $# -gt 0 ]]; do
     case "$1" in
       --yes | -y) yes=1; shift ;;
@@ -1840,6 +1924,9 @@ cmd_restore_dump() {
   if [[ "$(restore_media_dump_of "$previous")" == "$(basename -- "$file")" ]]; then
     media_back=1
     RESTORE_MEDIA_DUMP="$(basename -- "$file")"
+    # Как у своей базы: после неудачи API мог работать и принимать картинки — файлы из корня не
+    # удаляются, а откладываются до срока хранения
+    [[ "$previous" != *'"result":"failed"'* ]] || keep="$(stamp)"
   fi
   step 'Проверяю дамп во временном контейнере PostgreSQL'
   verify_dump "$file" '' '' ||
@@ -1868,10 +1955,10 @@ cmd_restore_dump() {
     # API остановлен: медиатека и сайты возвращаются без него. Подмены не было — unswap_media
     # только уберёт распакованную медиатеку бэкапа
     step 'Возвращаю прежнюю медиатеку (оборванное восстановление могло её подменить)'
-    if ! unswap_media; then
+    if ! unswap_media "$keep"; then
       up_after_rollback
-      restore_fail true 'база возвращена из страховочного дампа, а прежнюю медиатеку вернуть не вышло — нужен человек на сервере' \
-        "база возвращена из $file, а прежнюю медиатеку вернуть не вышло: она в томе медиатеки, папка $MEDIA_BEFORE — верните её содержимое в /data/media руками"
+      restore_fail true 'база возвращена из страховочного дампа, а прежнюю медиатеку вернуть не вышло — нужен человек на сервере: averra.sh restore-dump' \
+        "база возвращена из $file, а прежнюю медиатеку вернуть не вышло: что не вернулось — в томе медиатеки, папка $MEDIA_BEFORE. Удалённого нет: устраните причину (место на диске) и повторите ту же команду"
     fi
     # Прежняя медиатека на месте: оборвётся дальше — повтор команды её уже не трогает
     RESTORE_MEDIA_DUMP=''
@@ -1885,7 +1972,12 @@ cmd_restore_dump() {
   fi
   # Медиатека бэкапа, распакованная прерванным восстановлением, больше не нужна
   drop_media_stage
-  rm -f "$safety"
+  # Повтор после неудачи: API между ними работал, и принятое им есть только в страховочном дампе
+  if [[ -n "$keep" ]]; then
+    say "Данные, принятые после прошлой попытки, — в страховочном дампе $safety: он удалится со старыми бэкапами"
+  else
+    rm -f "$safety"
+  fi
   write_kept_dumps
   RESTORE_SAFETY=''
   restore_state ok true

@@ -8,7 +8,7 @@ import {
   readFileSync,
   writeFileSync,
 } from 'node:fs'
-import { join, relative } from 'node:path'
+import { dirname, join, relative } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { bash, pathEntry, posix, tempDir } from './bash'
 
@@ -80,6 +80,10 @@ export type Fakes = {
   mvFailsOn?: string
   /** Возврат этой записи из .averra-before-restore в корень тома падает */
   mvBackFailsOn?: string
+  /** Перенос этой записи (содержимое бэкапа) из корня тома в .averra-restore-aside падает */
+  mvAsideFailsOn?: string
+  /** rmdir падает: обрыв между возвратом последней папки и уборкой служебных */
+  rmdirFails?: boolean
   /**
    * curl не достучался до источника релизов (нет сети); http — источник ответил 4xx/5xx;
    * too-big — ответ больше предела
@@ -172,19 +176,21 @@ done
 
 /**
  * mv: перенос записи с именем FAKE_MV_FAILS_ON в .averra-before-restore падает (кончилось место),
- * возврат записи FAKE_MV_BACK_FAILS_ON из неё в корень тома — тоже; остальные записи той же
- * команды переносятся. Всё прочее — настоящий mv
+ * возврат записи FAKE_MV_BACK_FAILS_ON из неё в корень тома и перенос FAKE_MV_ASIDE_FAILS_ON в
+ * .averra-restore-aside — тоже; остальные записи той же команды переносятся. Всё прочее — настоящий mv
  */
 const FAKE_MV = `#!/usr/bin/env bash
 broken=''
 [[ "$1 $2" != "-t .averra-before-restore" ]] || broken="\${FAKE_MV_FAILS_ON:-}"
 [[ "$1 $2" != "-t ." ]] || broken="\${FAKE_MV_BACK_FAILS_ON:-}"
+[[ "$1 $2" != "-t .averra-restore-aside" ]] || broken="\${FAKE_MV_ASIDE_FAILS_ON:-}"
 if [[ -n "$broken" ]]; then
   dir="$2"
   shift 2
   code=0
   for source in "$@"; do
-    if [[ "\${source##*/}" == "$broken" ]]; then
+    # Возврат — только из .averra-before-restore: распакованный бэкап встаёт в корень той же командой
+    if [[ "\${source##*/}" == "$broken" && ! ("$dir" == . && "$source" == *.averra-restore/media/*) ]]; then
       echo "mv: cannot move '$source': No space left on device" >&2
       code=1
     else
@@ -280,6 +286,15 @@ printf 'Filesystem 1024-blocks Used Available Capacity Mounted on\\nfake 9999999
   write('setsid', '#!/usr/bin/env bash\nexec "$@"\n')
   write('systemd-run', FAKE_SYSTEMD_RUN)
   write('mv', FAKE_MV)
+  write(
+    'rmdir',
+    `#!/usr/bin/env bash
+[[ -z "\${FAKE_RMDIR_FAILS:-}" ]] || exit 1
+exec /usr/bin/rmdir "$@"
+`,
+  )
+  // Сброс дисков всей машины тестам не нужен
+  write('sync', '#!/usr/bin/env bash\nexit 0\n')
   write('curl', FAKE_CURL)
   // systemctl и chown — только запоминают: тесты не трогают systemd машины и владельцев файлов
   write('systemctl', FAKE_SYSTEMCTL)
@@ -333,6 +348,8 @@ printf 'Filesystem 1024-blocks Used Available Capacity Mounted on\\nfake 9999999
     if (fakes.shFailsOn) env.FAKE_SH_FAILS_ON = fakes.shFailsOn
     if (fakes.mvFailsOn) env.FAKE_MV_FAILS_ON = fakes.mvFailsOn
     if (fakes.mvBackFailsOn) env.FAKE_MV_BACK_FAILS_ON = fakes.mvBackFailsOn
+    if (fakes.mvAsideFailsOn) env.FAKE_MV_ASIDE_FAILS_ON = fakes.mvAsideFailsOn
+    if (fakes.rmdirFails) env.FAKE_RMDIR_FAILS = '1'
     if (fakes.extDown) env.FAKE_EXT_DOWN = '1'
     if (fakes.loadFails) env.FAKE_LOAD_FAILS = '1'
     if (fakes.killSelfOn) env.FAKE_KILL_SELF_ON = fakes.killSelfOn
@@ -393,6 +410,14 @@ printf 'Filesystem 1024-blocks Used Available Capacity Mounted on\\nfake 9999999
       .filter((entry) => entry.isFile())
       .map((entry) => posix(relative(mediaRoot, join(entry.parentPath, entry.name))))
       .sort()
+  /** То же с содержимым: путь → текст файла */
+  const mediaContent = () =>
+    Object.fromEntries(media().map((path) => [path, readFileSync(join(mediaRoot, path), 'utf8')]))
+  /** Записать файл в том медиатеки (папки создаются) */
+  function putMedia(path: string, content: string) {
+    mkdirSync(dirname(join(mediaRoot, path)), { recursive: true })
+    writeFileSync(join(mediaRoot, path), content)
+  }
   /** Запуски API и картинки в медиатеке в ту минуту: из них API собирает сайты */
   const builds = () =>
     (existsSync(join(fake, 'builds.log')) ? readFileSync(join(fake, 'builds.log'), 'utf8') : '')
@@ -424,6 +449,8 @@ printf 'Filesystem 1024-blocks Used Available Capacity Mounted on\\nfake 9999999
     waitWorker,
     running,
     media,
+    mediaContent,
+    putMedia,
     builds,
   }
 }

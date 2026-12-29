@@ -373,6 +373,7 @@ describe('внешняя база (install.sh --external-db)', () => {
     expect(run.status).not.toBe(0)
     expect(srv.migrations('ext')).toBe('15')
     expect(srv.media()).toEqual([
+      '.averra-before-names',
       '.averra-before-restore/site/after-backup.jpg',
       '.averra-before-restore/site/original.jpg',
       '.averra-restore-names',
@@ -387,7 +388,7 @@ describe('внешняя база (install.sh --external-db)', () => {
     expect(srv.running()).toBe('0.6.0')
     // Медиатека и сайты возвращаются, пока API остановлен; прежний API собрал сайт из прежних картинок
     const steps = srv.calls()
-    const unswap = steps.findIndex((line) => line.includes('rm -rf "./$name"'))
+    const unswap = steps.findIndex((line) => line.includes('mv -t .averra-restore-aside'))
     expect(unswap).toBeGreaterThan(steps.findIndex((line) => line.endsWith('stop api')))
     expect(unswap).toBeLessThan(steps.findIndex((line) => line.endsWith('up -d')))
     expect(existsSync(join(srv.fake, 'data', 'sites', 'built.html'))).toBe(false)

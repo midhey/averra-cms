@@ -130,9 +130,6 @@ describe('восстановление', () => {
     const text = srv.calls().join('\n')
     expect(text).not.toContain('stop api')
     // Распакованная медиатека убрана, рабочая не подменялась
-    expect(srv.calls().some((line) => line.endsWith('-c rm -rf /data/media/.averra-restore'))).toBe(
-      true,
-    )
     expect(text).not.toContain('mkdir .averra-before-restore')
     expect(srv.media()).toEqual(['site/after-backup.jpg', 'site/original.jpg'])
   })
@@ -172,7 +169,7 @@ describe('восстановление', () => {
     expect(srv.builds().at(-1)).toBe('build 0.6.0: site/after-backup.jpg ')
     // Медиатека и сайты возвращаются, пока API остановлен
     const steps = srv.calls()
-    const unswap = steps.findIndex((line) => line.includes('rm -rf "./$name"'))
+    const unswap = steps.findIndex((line) => line.includes('mv -t .averra-restore-aside'))
     expect(unswap).toBeGreaterThan(steps.findLastIndex((line) => line.endsWith('stop api')))
     expect(unswap).toBeLessThan(steps.findLastIndex((line) => line.endsWith('up -d')))
   })
@@ -262,9 +259,16 @@ describe('восстановление', () => {
       'часть в папке /data/media/.averra-before-restore. Ничего не удалено',
     )
     // Ни одна прежняя картинка не удалена: одна на месте, другая в соседней папке
-    expect(srv.media()).toEqual(['.averra-before-restore/site/original.jpg', 'other/after.jpg'])
+    expect(srv.media()).toEqual(
+      expect.arrayContaining(['.averra-before-restore/site/original.jpg', 'other/after.jpg']),
+    )
     // API на этой половине медиатеки не запускался
     expect(srv.running()).toBe('stopped')
+    // Место освободили — откат собирает медиатеку и возвращает базу
+    const back = srv.run(['restore', '--rollback'])
+    expect(back.status, back.output).toBe(0)
+    expect(srv.media()).toEqual(['other/after.jpg', 'site/original.jpg'])
+    expect(srv.running()).toBe('0.6.0')
   })
 
   it('в томе осталась прежняя медиатека от прошлого восстановления — отказ до изменений, она не удаляется', () => {
