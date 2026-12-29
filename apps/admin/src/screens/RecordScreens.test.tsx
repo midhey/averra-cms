@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { recordValueIssues, setupZodMessages } from '@averra/schema'
+import { knownRecordValues, recordValueIssues, setupZodMessages } from '@averra/schema'
 import { act, cleanup, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -59,7 +59,12 @@ beforeEach(() => {
       if (pathname.endsWith('/publish')) {
         record = { ...record, hasUnpublishedChanges: false, updatedAt: '2026-12-26T00:00:01.000Z' }
       } else if (pathname.includes('/records/')) {
-        record = { ...record, ...body, hasUnpublishedChanges: true }
+        // Как API: значения полей, которых у типа уже нет, пропускаются молча
+        const content = body.content && {
+          ...body.content,
+          values: knownRecordValues(type.fields, body.content.values),
+        }
+        record = { ...record, ...body, ...(content && { content }), hasUnpublishedChanges: true }
       }
       if (pathname.includes('/record-types/')) {
         type = { ...type, ...body, section: type.section, fields: body.fields }
@@ -305,6 +310,18 @@ describe('запись', () => {
     expect(JSON.stringify(requests[0]?.body)).not.toMatch(/"(price|short)"/)
     // Скопировать можно и после сохранения
     expect(screen.getByText(/Поле «Коротко» убрали из типа/)).toBeTruthy()
+  })
+
+  it('поле убрали, а экран ещё не знает: правка не пропадает молча под «Черновик сохранён»', async () => {
+    const { user } = await open()
+    await user.type(field('Цена'), '!')
+    await user.type(field('Название'), '!')
+    type = { ...type, fields: type.fields.filter((item) => item.name !== 'price') }
+    await user.click(button('Сохранить черновик'))
+    await screen.findByText(/^Черновик сохранён/)
+    expect(await screen.findByText(/Поле «Цена» убрали из типа.*9 000 ₽!/)).toBeTruthy()
+    expect(screen.queryByLabelText('Цена')).toBeNull()
+    expect(screen.queryByText('Не сохранено')).toBeNull()
   })
 
   it('страница записи не откроется: владельцу — ссылка на шаблон, редактору — кому это делать', async () => {

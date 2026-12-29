@@ -1,4 +1,5 @@
 import {
+  isEmptyRecordValue,
   isPhotoField,
   knownRecordValues,
   type PageSeo,
@@ -156,6 +157,25 @@ export function keepRemoved(
   const names = new Set(fields.map(({ name }) => name))
   const removed = Object.entries(before.values).filter(([name]) => !names.has(name))
   return { ...next, values: { ...Object.fromEntries(removed), ...next.values } }
+}
+
+/**
+ * Отправленные правки, которых нет в ответе. Поле убрали в другом окне, а этот экран ещё не знает:
+ * API такое значение молча пропускает, и «Черновик сохранён» скрыло бы потерю
+ */
+export function droppedEdits(
+  sent: RecordForm,
+  before: RecordForm,
+  answer: RecordForm,
+): RecordForm['values'] {
+  return Object.fromEntries(
+    Object.entries(sent.values).filter(
+      ([name, value]) =>
+        !Object.hasOwn(answer.values, name) &&
+        !isEmptyRecordValue(value) &&
+        stableJson(value) !== stableJson(before.values[name]),
+    ),
+  )
 }
 
 /** Правки в полях, которых у типа больше нет: сохранить их некуда, но скопировать дать надо */

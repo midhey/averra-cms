@@ -21,6 +21,7 @@ import { RecordSeo } from '../records/RecordSeo'
 import { RelationField } from '../records/RelationField'
 import {
   draftIssues,
+  droppedEdits,
   errorsAfterEdit,
   formWithin,
   keepRemoved,
@@ -112,7 +113,13 @@ function RecordEditor({ siteId, siteUrl, access, type, record }: RecordEditorPro
   const form = useMemo(() => formWithin(type.fields, typed), [type.fields, typed])
   const saved = useMemo(() => formWithin(type.fields, stored), [type.fields, stored])
   const [opened] = useState(type.fields)
-  const lost = lostEdits(opened, type.fields, typed, stored)
+  const [dropped, setDropped] = useState<RecordForm['values']>({})
+  const lost = lostEdits(
+    opened,
+    type.fields,
+    { ...typed, values: { ...dropped, ...typed.values } },
+    stored,
+  )
   const [slug, setSlug] = useState(record.slug)
   const [found, setFound] = useState<RecordErrors>(noErrors)
   const [reloading, setReloading] = useState(false)
@@ -153,6 +160,7 @@ function RecordEditor({ siteId, siteUrl, access, type, record }: RecordEditorPro
     const fresh = recordFormOf(next)
     version.current = next.updatedAt
     setServer(next)
+    setDropped((all) => (keepEdits ? { ...all, ...droppedEdits(keepEdits, stored, fresh) } : {}))
     setSaved((current) => (keepEdits ? keepRemoved(type.fields, current, fresh) : fresh))
     setForm((current) => (keepEdits ? keepEditedDuringSave(keepEdits, current, fresh) : fresh))
     queryClient.setQueryData(queryKeys.record(siteId, next.id), next)
