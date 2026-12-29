@@ -119,6 +119,7 @@ async function sellerMail(
 /** Почему оплата осталась без доступа: строка письма владельцу, до 100 символов */
 export const noAccessReasons = {
   student: 'Ученик удалил аккаунт во время оплаты, оформляем автоматический возврат.',
+  duplicate: 'Ученик уже купил этот бессрочный доступ, оформляем автоматический возврат.',
   rejected: 'Автоматический возврат отклонён: верните оплату вручную в «Продажах».',
   stuck: 'Возврат не завершён за сутки: проверьте его в кабинете платёжного провайдера.',
 } as const
@@ -208,15 +209,16 @@ export function paymentState(db: Db, effects: PaymentEffects, provider: string) 
       if (remote && payment.status === 'pending') {
         const grant =
           remote.status === 'succeeded' ? await grantPaymentAccess(tx, payment, now) : undefined
-        // Материал закрыт или ученика уже нет: письмо об открытом доступе не шлём, ученику придёт
-        // письмо о возврате. Возврат резервируем в той же транзакции, чтобы его довёл любой
-        // следующий повтор.
-        const closed = grant === 'closed' || grant === 'no_student'
-        const access = grant === 'closed' || grant === 'no_student' ? undefined : grant
+        // Покупка ничего не дала: письмо об открытом доступе не шлём, ученику придёт письмо о
+        // возврате. Возврат резервируем в той же транзакции, чтобы его довёл любой следующий повтор.
+        const refused = typeof grant === 'string'
+        const access = typeof grant === 'string' ? undefined : grant
         if (grant === 'closed')
           effects.log('Продажи курсов: материал закрыли во время оплаты, оформляем возврат')
         if (grant === 'no_student')
           effects.log('Продажи курсов: ученик удалил аккаунт во время оплаты, оформляем возврат')
+        if (grant === 'duplicate')
+          effects.log('Продажи курсов: бессрочный доступ уже куплен, оформляем возврат')
         payment = await record(tx, payment, {
           providerPaymentId: remote.id,
           status: remote.status,
@@ -230,21 +232,22 @@ export function paymentState(db: Db, effects: PaymentEffects, provider: string) 
           paidAt: remote.status === 'succeeded' ? now : null,
           accessId: access?.accessId,
           accessExpiresBefore: access?.accessExpiresBefore,
-          ...(closed && {
+          ...(refused && {
             refundId: crypto.randomUUID(),
             refundRequestedAt: now,
             refundStatus: 'pending' as const,
             providerRefundId: null,
           }),
         })
-        if (payment.status === 'succeeded' && refund?.status !== 'succeeded' && !closed) {
+        if (payment.status === 'succeeded' && refund?.status !== 'succeeded' && !refused) {
           await queuePaymentMail(tx, effects, payment, now, access)
           mailQueued = true
         }
-        // Удалённому ученику письмо о возврате не придёт, а продажа без него выглядела бы
-        // обычной: владелец мог бы выбить чек. Сообщаем ему сразу
-        if (grant === 'no_student') {
-          await queueNoAccessMail(tx, effects, payment, now, 'student')
+        // Продажа без доступа выглядела бы для владельца обычной: он мог бы выбить чек. Сообщаем
+        // сразу. Удалённому ученику письмо о возврате не придёт, а о двойной оплате он может спросить
+        if (grant === 'no_student' || grant === 'duplicate') {
+          const reason = grant === 'duplicate' ? 'duplicate' : 'student'
+          await queueNoAccessMail(tx, effects, payment, now, reason)
           mailQueued = true
         }
       }

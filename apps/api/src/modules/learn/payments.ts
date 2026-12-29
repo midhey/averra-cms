@@ -240,8 +240,8 @@ export function learnPaymentsService(db: Db, provider: PaymentProvider, effects:
     return payment && (await refundClosedSale(payment))
   }
 
-  // Материал закрыли, пока ученик платил: доступ не выдан, и возврат зарезервирован вместе с
-  // подтверждением оплаты. Здесь только доводим его до провайдера, повтор уведомления продолжит
+  // Доступ не выдан (grantPaymentAccess: материал закрыли, ученика нет, такой доступ уже куплен), и
+  // возврат зарезервирован вместе с подтверждением оплаты. Здесь только доводим его до провайдера, повтор уведомления продолжит
   // тот же возврат. Старые продажи без доступа сами по себе возврат не запускают.
   async function refundClosedSale(payment: Payment) {
     if (payment.status !== 'succeeded' || payment.accessId || payment.refundStatus !== 'pending')

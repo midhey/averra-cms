@@ -126,13 +126,17 @@ export async function lifetimePaidAccess(
 
 /**
  * Выдаёт доступ по оплате. `closed` — материал удалили или сняли с публикации, пока ученик
- * платил; `no_student` — ученик удалил аккаунт (база отвязала платёж). В обоих случаях доступ
- * выдать некому или не к чему, и оплату возвращает сервис продаж.
+ * платил; `no_student` — ученик удалил аккаунт (база отвязала платёж); `duplicate` — бессрочный
+ * доступ уже куплен: страниц оплаты было открыто две, и до первой оплаты обе были законны. Во всех
+ * случаях покупка ничего не даёт, и оплату возвращает сервис продаж. Вызывать под замком ученика
+ * (lockPayment): иначе две оплаты не увидят выдачу друг друга.
  */
 export async function grantPaymentAccess(tx: Tx, payment: Payment, now: Date) {
   const { studentId, courseId, moduleId, unitId, durationDays } = payment
   if (!studentId) return 'no_student' as const
   if (!(await paymentTargetOpen(tx, payment))) return 'closed' as const
+  if (durationDays === null && (await lifetimePaidAccess(tx, studentId, payment)))
+    return 'duplicate' as const
   const table = moduleId ? learnPaidModuleAccess : learnAccess
   const [previous] = await tx
     .select({ id: table.id, expiresAt: table.expiresAt })

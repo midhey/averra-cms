@@ -715,6 +715,68 @@ describe('Продажа доступа к материалам', () => {
     expect((await checkout(lifetime, other.headers)).status).toBe(200)
   })
 
+  // Весь курс оплачен первым — юнит из него уже ничего не добавляет. Наоборот — добавляет
+  it.each([
+    ['курс, потом юнит', 'refunded', 1],
+    ['юнит, потом курс', 'succeeded', 2],
+  ] as const)(
+    'возвращает вторую бессрочную оплату, только если она ничего не дала (%s)',
+    async (order, status, grants) => {
+      await offer()
+      const student = await login()
+      const payCourse = await createPayment(await product({}, null), student.headers)
+      const payUnit = await createPayment(await product({ unitId }, null), student.headers)
+      const courseFirst = order === 'курс, потом юнит'
+      const [first, second] = courseFirst ? [payCourse, payUnit] : [payUnit, payCourse]
+      await settle(first.remote)
+      await settle(second.remote)
+      expect((await saved(first.id)).status).toBe('succeeded')
+      expect((await saved(second.id)).status).toBe(status)
+      expect(await api.db.select().from(learnAccess)).toHaveLength(grants)
+    },
+  )
+
+  it('две оплаты одного бессрочного доступа: одна покупка, один возврат и одно письмо владельцу', async () => {
+    await offer()
+    const student = await login()
+    const [first, second] = [
+      await createPayment(await product({}, null), student.headers),
+      await createPayment(await product({}, null), student.headers),
+    ]
+    const refunds = vi.spyOn(fake.provider, 'createRefund')
+    fake.nextRefund('pending')
+    // Оплатили позже открытую страницу, потом прежнюю
+    await settle(second.remote)
+    await settle(first.remote)
+    await settle(first.remote)
+    await settle(second.remote)
+
+    expect(await saved(second.id)).toMatchObject({ status: 'succeeded', refundStatus: null })
+    const extra = await saved(first.id)
+    expect(extra).toMatchObject({ status: 'succeeded', accessId: null, refundStatus: 'pending' })
+    expect(refunds).toHaveBeenCalledTimes(1)
+    expect(await api.db.select().from(learnAccess)).toMatchObject([{ expiresAt: null }])
+    if (!extra.providerRefundId) throw new Error('Нет id возврата')
+    fake.setRefund(extra.providerRefundId, { status: 'succeeded' })
+    for (let repeat = 0; repeat < 2; repeat += 1)
+      expect((await notify('refund.succeeded', extra.providerRefundId)).status).toBe(200)
+
+    expect((await saved(first.id)).status).toBe('refunded')
+    expect(refunds).toHaveBeenCalledTimes(1)
+    expect(
+      (await request(api.app, `${root}${lesson}`, 'GET', undefined, student.headers)).status,
+    ).toBe(200)
+    const letters = await api.db.select().from(mailOutbox)
+    const count = (name: string) => letters.filter(({ template }) => template === name).length
+    // Владельцев двое (владелец установки и администратор сайта), ученик один
+    expect(count('learn-sale')).toBe(2)
+    expect(count('learn-access-paid')).toBe(1)
+    expect(count('learn-refund')).toBe(1)
+    const notices = letters.filter(({ template }) => template === 'learn-sale-no-access')
+    expect(notices).toHaveLength(2)
+    for (const { data } of notices) expect(data).toMatchObject({ term: noAccessReasons.duplicate })
+  })
+
   it('не повторяет ожидающий платёж после смены цены, магазина или его отмены', async () => {
     await offer()
     const student = await login()
