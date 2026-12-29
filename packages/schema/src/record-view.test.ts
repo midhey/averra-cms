@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { recordFields, recordList } from './blocks'
 import { PageContent } from './page'
 import {
@@ -9,6 +9,7 @@ import {
 } from './record-presets'
 import {
   formatRecordNumber,
+  hasFilterOptions,
   optionalCardFields,
   recordCard,
   recordFieldViews,
@@ -164,6 +165,26 @@ describe('список записей', () => {
     // Одна услуга на весь список ничего не отбирает
     expect(list({ recordType: 'portfolio', filter: true, limit: 2 })?.filter).toBeNull()
     expect(list({ recordType: 'uslugi', filter: true })?.filter).toBeNull()
+  })
+
+  it('есть ли фильтр — известно со второго варианта, а не после обхода всего типа', () => {
+    const fields = RecordFields.parse([
+      { type: 'relation', name: 'next', label: 'Дальше', recordType: 'uslugi', inCard: true },
+    ])
+    const many = Array.from({ length: 500 }, (_, i) =>
+      record('uslugi', `${i}`, `Услуга ${i}`, { next: [`${(i + 1) % 500}`] }),
+    )
+    const [type] = data.types
+    const index = recordIndex({ types: type ? [{ ...type, fields }] : [], records: many })
+    const byId = new Map(index.byId)
+    const read = vi.spyOn(byId, 'get')
+    const own = index.types.get('uslugi')
+    if (!own) throw new Error('Нет типа')
+    expect(hasFilterOptions(own, many, { ...index, byId, byType: new Map() })).toBe(true)
+    expect(read).toHaveBeenCalledTimes(2)
+    // Один вариант на всех ничего не отбирает — так же решает и сам список
+    const same = many.slice(0, 3).map((item) => ({ ...item, values: { next: ['7'] } }))
+    expect(hasFilterOptions(own, same, index)).toBe(false)
   })
 
   it('«показать все» — словами готового типа, пока его не переименовали', () => {

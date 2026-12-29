@@ -244,8 +244,132 @@ describe('снимок сайта', () => {
     await add('uslugi', 'a', { values: { [photo]: { mediaId, alt: 'Кухня' } } })
     await savePage('uslugi', { blocks: [] })
     const [record] = (await api.snapshot()).records.records
-    expect(record?.values).toEqual({ [photo]: { mediaId, alt: 'Кухня' } })
-    expect(record?.seo?.image).toEqual({ mediaId })
+    expect(record?.values).toEqual({ [photo]: { mediaId, alt: '' } })
+    expect(record?.seo).toMatchObject({ image: { mediaId }, imageAlt: 'Кухня' })
+  })
+
+  it('описание фото из поля и своё описание для соцсетей: наружу — только то, что стоит на странице', async () => {
+    await type({ preset: 'services' })
+    await savePage('-uslugi', { blocks: [{ id: 't', type: 'text', props: { body: 'Т' } }] })
+    await publishPage('uslugi')
+    await savePage('uslugi', { blocks: [] })
+    const { fields } = await api.readType('uslugi')
+    const photo = fields.find((field) => field.type === 'image')?.name ?? ''
+    const [cover, other] = [await upload(), await upload()]
+    const values = { [photo]: { mediaId: cover, alt: 'Иван, квартира 32' } }
+    await add('uslugi', 'a', { values, seo: { imageAlt: 'Интерьер' } })
+    // То же фото, выбранное для соцсетей вручную, поиску нужно так же, как взятое из поля
+    await add('uslugi', 'b', { values, seo: { image: { mediaId: cover }, imageAlt: 'Интерьер' } })
+    await add('uslugi', 'v', { values, seo: { image: { mediaId: other }, imageAlt: 'Интерьер' } })
+    const { records: site } = await api.snapshot()
+    const bare = { [photo]: { mediaId: cover, alt: '' } }
+    expect(site.records.map((record) => record.values)).toEqual([bare, bare, {}])
+    expect(site.records.map(({ seo }) => seo?.imageAlt)).toEqual(Array(3).fill('Интерьер'))
+    expect(JSON.stringify(site)).not.toContain('Иван')
+  })
+
+  it('поле-связь вернули с другим типом: прежнюю запись по старому значению снимок не называет', async () => {
+    const relation = (recordType: string) => ({
+      type: 'relation',
+      name: 'who',
+      label: 'Кто',
+      recordType,
+      max: 5,
+    })
+    await type({ preset: 'services' })
+    await type({ preset: 'portfolio' })
+    await type({ preset: 'custom', key: 'staff', title: 'Сотрудники', accusative: 'сотрудника' })
+    await saveType('staff', { ownPages: false })
+    await saveType('portfolio', { ownPages: false })
+    const client = await add('portfolio', 'irina', { title: 'Ирина Орлова' })
+    const worker = await add('staff', 'petr', { title: 'Пётр' })
+    // Вторая связь на клиентов: из-за неё их названия читаются из базы
+    const inner = { ...relation('portfolio'), name: 'inner', label: 'Внутреннее' }
+    await saveType('uslugi', { fields: [relation('portfolio'), inner] })
+    await add('uslugi', 'dom', { values: { who: [client.id] } })
+    await saveType('uslugi', { fields: [inner] })
+    await saveType('uslugi', { fields: [relation('staff'), inner] })
+    await add('uslugi', 'dacha', { values: { who: [worker.id] } })
+    await savePage('-uslugi', {
+      blocks: [{ id: 'f', type: 'record-fields', props: { items: [{ field: 'who' }] } }],
+    })
+    await publishPage('uslugi')
+    await savePage('uslugi', { blocks: [] })
+    const { records: site } = await api.snapshot()
+    expect(JSON.stringify(site)).not.toMatch(/Ирина|Внутреннее/)
+    expect(JSON.stringify(site)).not.toContain(client.id)
+    expect(site.types.map(({ key }) => key)).not.toContain('portfolio')
+    expect(site.records.map(({ title, values }) => [title, values])).toEqual(
+      expect.arrayContaining([
+        ['Пётр', {}],
+        [expect.anything(), { who: [worker.id] }],
+        [expect.anything(), {}],
+      ]),
+    )
+  })
+
+  it('вложенные поля, которых ни у кого нет, — без подписей, вариантов и умолчаний', async () => {
+    const text = (name: string, label: string) => ({ type: 'text', name, label })
+    await type({ preset: 'services' })
+    await saveType('uslugi', {
+      fields: [
+        {
+          type: 'group',
+          name: 'specs',
+          label: 'Детали',
+          fields: [
+            text('width', 'Ширина'),
+            text('cost', 'Тайная закупка'),
+            { type: 'boolean', name: 'partner', label: 'Тайная скидка', default: true },
+            {
+              type: 'select',
+              name: 'state',
+              label: 'Состояние',
+              options: [
+                { value: 'ready', label: 'Готово' },
+                { value: 'secret', label: 'Тайный вариант' },
+              ],
+            },
+          ],
+        },
+        {
+          type: 'repeater',
+          name: 'photos',
+          label: 'Тайная галерея',
+          fields: [{ type: 'image', name: 'photo', label: 'Тайно, до согласования' }],
+        },
+        text('spare', 'Тайное пустое'),
+      ],
+    })
+    await savePage('-uslugi', {
+      blocks: [
+        {
+          id: 'f',
+          type: 'record-fields',
+          props: { items: [{ field: 'specs' }, { field: 'spare' }] },
+        },
+      ],
+    })
+    await publishPage('uslugi')
+    const specs = { width: '2 м', partner: false, state: 'ready' }
+    await add('uslugi', 'a', { values: { specs } })
+    await savePage('uslugi', { blocks: [] })
+    const { records: site } = await api.snapshot()
+    expect(JSON.stringify(site)).not.toMatch(/Тайн|"default"/)
+    // Сами вложенные поля на месте: по их числу страница решает, как вывести список
+    expect(site.types[0]?.fields).toMatchObject([
+      {
+        name: 'specs',
+        label: 'Детали',
+        fields: [
+          { name: 'width', label: 'Ширина' },
+          { name: 'cost', label: '' },
+          { name: 'partner', label: '' },
+          { name: 'state', label: 'Состояние', options: [{ value: 'ready', label: 'Готово' }] },
+        ],
+      },
+      { name: 'photos', label: '', fields: [{ name: 'photo', label: '' }] },
+    ])
   })
 
   it('id черновиков из списка, собранного вручную, наружу не выходят — ни со страницы, ни из шаблона', async () => {
