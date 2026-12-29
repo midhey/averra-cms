@@ -4,13 +4,17 @@ import {
   copyFileSync,
   existsSync,
   mkdirSync,
+  mkdtempSync,
   readdirSync,
   readFileSync,
+  rmSync,
   writeFileSync,
 } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { join, relative } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { bash, pathEntry, posix, tempDir } from './bash'
+import { afterAll } from 'vitest'
+import { bash, pathEntry, posix, systemBin, tempDir } from './bash'
 
 // Скрипт управления установкой deploy/averra.sh без Docker: настоящий bash, а docker, flock,
 // sleep — подделки первыми в PATH. Подделка docker ведёт маленький «сервер»: базы — файлы с числом
@@ -18,7 +22,28 @@ import { bash, pathEntry, posix, tempDir } from './bash'
 // по итогам шагов (бэкап, проверка, откат), а не сам Docker — он в чек-листе живой проверки
 // (документация: Установка и сопровождение → Чек-лист живой проверки)
 
-export const script = fileURLToPath(new URL('../averra.sh', import.meta.url))
+const original = fileURLToPath(new URL('../averra.sh', import.meta.url))
+
+/**
+ * averra.sh узнаёт свой update-worker по /proc, а на Mac его нет. Скрипт работает только на Linux,
+ * поэтому сам он не меняется: тесты на Mac берут копию, где тот же ответ даёт ps
+ */
+function macScript() {
+  const fromProc = `tr '\\0' ' ' <"/proc/$pid/cmdline"`
+  const text = readFileSync(original, 'utf8')
+  if (text.split(fromProc).length !== 2) {
+    throw new Error('averra.sh читает /proc иначе: поправьте замену для Mac в averra-server.ts')
+  }
+  const dir = mkdtempSync(join(tmpdir(), 'averra-script-'))
+  afterAll(() => rmSync(dir, { recursive: true, force: true }))
+  const copy = join(dir, 'averra.sh')
+  writeFileSync(
+    copy,
+    text.replace(fromProc, () => 'ps -ww -o command= -p "$pid"'),
+  )
+  return copy
+}
+export const script = process.platform === 'darwin' ? macScript() : original
 
 export type Fakes = {
   /** compose pull падает */
@@ -188,12 +213,12 @@ if [[ -n "$broken" ]]; then
       echo "mv: cannot move '$source': No space left on device" >&2
       code=1
     else
-      /usr/bin/mv -t "$dir" "$source" || code=$?
+      ${systemBin}/mv -t "$dir" "$source" || code=$?
     fi
   done
   exit $code
 fi
-exec /usr/bin/mv "$@"
+exec ${systemBin}/mv "$@"
 `
 
 const FAKE_DOCKER = readFileSync(
@@ -255,9 +280,9 @@ export function server(options: { env?: string[]; migrations?: number; external?
     'date',
     `#!/usr/bin/env bash
 if [[ -n "\${FAKE_NOW:-}" && ( "$*" == '-u +%s' || "$*" == '-u +%Y%m%d-%H%M%S' ) ]]; then
-  exec /usr/bin/date -u -d "$FAKE_NOW" "\${@: -1}"
+  exec ${systemBin}/date -u -d "$FAKE_NOW" "\${@: -1}"
 fi
-exec /usr/bin/date "$@"
+exec ${systemBin}/date "$@"
 `,
   )
   // Ключи замка запоминаются: доведение после перезагрузки ждёт его (-w), остальные — нет (-n)
@@ -268,7 +293,7 @@ exec /usr/bin/date "$@"
   // sleep — короткая настоящая пауза при любом аргументе: ждать секунды тестам незачем, а без паузы
   // циклы ожидания averra.sh (follow_update) крутятся вхолостую и на каждом круге запускают
   // процессы, отнимая процессор у фонового обновления, которого ждут
-  write('sleep', '#!/usr/bin/env bash\nexec /usr/bin/sleep 0.05\n')
+  write('sleep', `#!/usr/bin/env bash\nexec ${systemBin}/sleep 0.05\n`)
   // df: свободное место задаёт тест (FAKE_FREE_KB), иначе — с запасом, чтобы диск машины не влиял
   write(
     'df',

@@ -11,7 +11,7 @@ import {
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
-import { bash, pathEntry, posix, tempDir } from './bash'
+import { bash, pathEntry, posix, systemBin, tempDir } from './bash'
 import { fakeSsh, type SshFakes } from './fake-ssh'
 
 // Установщик deploy/install.sh без Docker и без настоящего VPS: сухой прогон, разбор флагов,
@@ -88,7 +88,7 @@ function fakeBin(root: string, fakes: Fakes) {
   // Подделка печатает и имя из CNAME: установщик берёт из ответа только адреса
   write('dig', `echo "cname.example.net."\ncase "$*" in\n${dig.join('\n')}\n  *) ;;\nesac`)
   // chmod — настоящий, но вызов записан: права .env видны и на Windows, где NTFS их не держит
-  write('chmod', `printf '%s\\n' "$*" >> "${posix(chmodLog)}"\nexec /usr/bin/chmod "$@"`)
+  write('chmod', `printf '%s\\n' "$*" >> "${posix(chmodLog)}"\nexec ${systemBin}/chmod "$@"`)
   // systemctl — подделка: таймер бэкапов ставится в свою папку теста, а не в /etc/systemd
   // is-enabled и is-active — «да» и без записи: так averra.sh узнаёт, есть ли кому забирать заявки
   write(
@@ -107,7 +107,7 @@ function fakeBin(root: string, fakes: Fakes) {
   if (fakes.failEnvMove) {
     write(
       'mv',
-      'case "$*" in *"/.env."*) echo "mv: No space left on device" >&2; exit 1 ;; esac\nexec /usr/bin/mv "$@"',
+      `case "$*" in *"/.env."*) echo "mv: No space left on device" >&2; exit 1 ;; esac\nexec ${systemBin}/mv "$@"`,
     )
   }
   write('hostname', `echo "${fakes.serverIps ?? '203.0.113.5 10.0.0.2'}"`)
