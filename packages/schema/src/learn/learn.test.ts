@@ -100,6 +100,81 @@ describe('проверка ответов Learn', () => {
     },
   )
 
+  const gap = (expected: string, answer: string) =>
+    checkLearnAnswer(
+      LearnExercise.parse({ id: 'gap', type: 'gap', prompt: '___', answers: [expected] }),
+      answer,
+    )
+
+  it.each([
+    ['-3', '3', false],
+    ['−3', '3', false],
+    ['3', '-3', false],
+    ['It is -3 today.', 'it is 3 today', false],
+    ['x = -3', 'x = 3', false],
+    ['1, -3', '1, 3', false],
+    ['-3', '-3', true],
+    ['-3', '−3', true],
+    ['−3', '–3', true],
+    ['-3', '- 3', true],
+    ['-3', 'minus 3', true],
+    ['x = −3', 'x = - 3', true],
+    ['2 - 5 = -3', '2-5 = -3', true],
+    ['2 − 5 = −3', '2 -5 = - 3', true],
+    ['x - 3', 'x -3', true],
+    // Дефис и тире между словами и числами — по-прежнему не знак
+    ['10–15', '10-15', true],
+    ['10–15', '10 - 15', true],
+    ['10-15', '10 15', true],
+    ['covid-19', 'covid 19', true],
+    ['(555)-1234', '555 1234', true],
+    ['well-known', 'well known', true],
+    ['5 apples', '— 5 apples', true],
+  ])('сверяет знак числа: образец «%s», ответ «%s» — %s', (expected, answer, correct) => {
+    expect(gap(expected, answer)).toBe(correct)
+  })
+
+  it.each([
+    ["She's ready.", 'She is ready', true],
+    ["She's ready.", 'She has ready', false],
+    ["What's your name?", 'What has your name', false],
+    ["There's a cat.", 'There has a cat', false],
+    ["She's not ready.", 'She has not ready', false],
+    ["She's already arrived.", 'She has already arrived', true],
+    ["She's got a car.", 'She has got a car', true],
+    ["She's got a car.", 'She is got a car', false],
+    ["It's been cold.", 'It is been cold', false],
+    ["Where's your brother gone?", 'Where has your brother gone', true],
+    ["Who's overslept?", 'Who has overslept', true],
+    ["It's all gone.", 'It has all gone', true],
+    ['He has read it.', "He's read it", true],
+    ["It's broken.", 'It is broken', true],
+    ["I'd like tea.", 'I would like tea', true],
+    ["I'd like tea.", 'I had like tea', false],
+    ["I'd need help.", 'I would need help', true],
+    ["I'd have gone.", 'I had have gone', false],
+    ["I'd never seen it.", 'I had never seen it', true],
+    ["I'd never seen it.", 'I would never seen it', false],
+    ["You'd better go.", 'You had better go', true],
+    ["You'd better go.", 'You would better go', false],
+    ["I'd put it here.", 'I would put it here', true],
+    ["I'd put it here.", 'I had put it here', true],
+    ['He would agree.', "He'd agree", true],
+    ['He had agreed.', "He'd agreed", true],
+    ["What'd you see?", 'What would you see', true],
+    ["I'd rather go.", 'I had rather go', true],
+    ["I'd supply needed parts.", 'I would supply needed parts', true],
+    ["I'd shed a tear.", 'I would shed a tear', true],
+    ["I'd overfeed it.", 'I would overfeed it', true],
+    ["She's proofread it.", 'She has proofread it', true],
+    ["What's the teacher of your class done?", 'What has the teacher of your class done', true],
+  ])('раскрывает сокращение по следующему слову: «%s» и «%s» — %s', (expected, answer, correct) => {
+    expect(gap(expected, answer)).toBe(correct)
+    expect(gap(answer, expected)).toBe(correct)
+    // Само сокращение подходит всегда
+    expect(gap(expected, expected)).toBe(true)
+  })
+
   it('учитывает альтернативы диктанта и повторы при распознавании', () => {
     const dictation = LearnExercise.parse({
       id: 'colour',
@@ -110,6 +185,8 @@ describe('проверка ответов Learn', () => {
     expect(checkLearnAnswer(dictation, 'Green is my favourite colour')).toBe(true)
     expect(learnSpeechScore('Bye, bye, love', 'bye love')).toBeCloseTo(2 / 3)
     expect(learnSpeechScore('She’s arrived.', 'She has arrived.')).toBe(1)
+    expect(learnSpeechScore('It is -3 today.', 'it is minus 3 today')).toBe(1)
+    expect(learnSpeechScore('Сегодня −3', 'сегодня минус 3')).toBe(1)
   })
 })
 
