@@ -19,6 +19,7 @@ function controls(phase: DraftControls['phase'], notice: DraftNotice): DraftCont
     save: async () => false,
     publish: async () => false,
     notify: () => {},
+    report: () => {},
     clear: () => {},
   }
 }

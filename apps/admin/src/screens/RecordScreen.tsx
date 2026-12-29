@@ -22,7 +22,10 @@ import { RelationField } from '../records/RelationField'
 import {
   draftIssues,
   errorsAfterEdit,
+  formWithin,
+  keepRemoved,
   liveText,
+  lostEdits,
   pickSchemaFields,
   type RecordErrors,
   type RecordForm,
@@ -49,6 +52,7 @@ import { useConfirm } from '../ui/Confirm'
 import { ExternalLink } from '../ui/ExternalLink'
 import { TextInput } from '../ui/Field'
 import { FormLock } from '../ui/FormLock'
+import { InlineAlert } from '../ui/InlineAlert'
 import { PageHeader } from '../ui/PageHeader'
 import { mutedClassName, Screen, Section } from '../ui/Screen'
 import { StatusPill } from '../ui/StatusPill'
@@ -102,8 +106,13 @@ function RecordEditor({ siteId, siteUrl, access, type, record }: RecordEditorPro
   // Запись, как её последний раз отдал API этому экрану. Не из кеша: фоновое обновление не должно
   // подменить версию под правками
   const [server, setServer] = useState(record)
-  const [saved, setSaved] = useState(() => recordFormOf(record))
-  const [form, setForm] = useState(saved)
+  const [stored, setSaved] = useState(() => recordFormOf(record))
+  const [typed, setForm] = useState(stored)
+  // Поля типа могли убрать, пока запись открыта: форма и сохранение — только с нынешними
+  const form = useMemo(() => formWithin(type.fields, typed), [type.fields, typed])
+  const saved = useMemo(() => formWithin(type.fields, stored), [type.fields, stored])
+  const [opened] = useState(type.fields)
+  const lost = lostEdits(opened, type.fields, typed, stored)
   const [slug, setSlug] = useState(record.slug)
   const [found, setFound] = useState<RecordErrors>(noErrors)
   const [reloading, setReloading] = useState(false)
@@ -134,7 +143,7 @@ function RecordEditor({ siteId, siteUrl, access, type, record }: RecordEditorPro
   const param = { siteId, id: server.id }
 
   const change = (next: Partial<RecordForm>) => {
-    setForm((current) => ({ ...current, ...next }))
+    setForm((current) => keepRemoved(type.fields, current, { ...current, ...next }))
     setFound((errors) => errorsAfterEdit(errors, form, { ...form, ...next }))
     draft.clear()
   }
@@ -144,7 +153,7 @@ function RecordEditor({ siteId, siteUrl, access, type, record }: RecordEditorPro
     const fresh = recordFormOf(next)
     version.current = next.updatedAt
     setServer(next)
-    setSaved(fresh)
+    setSaved((current) => (keepEdits ? keepRemoved(type.fields, current, fresh) : fresh))
     setForm((current) => (keepEdits ? keepEditedDuringSave(keepEdits, current, fresh) : fresh))
     queryClient.setQueryData(queryKeys.record(siteId, next.id), next)
   }
@@ -295,11 +304,8 @@ function RecordEditor({ siteId, siteUrl, access, type, record }: RecordEditorPro
       heading.current?.focus()
       await refresh()
     } catch (error) {
-      draft.notify(
-        isDraftChanged(error)
-          ? draftChangedNotice(error).notice
-          : { tone: 'danger', text: `Не удалось снять: ${messageOf(error)}` },
-      )
+      if (isDraftChanged(error)) return draft.report(draftChangedNotice(error))
+      draft.notify({ tone: 'danger', text: `Не удалось снять: ${messageOf(error)}` })
     }
   }
 
@@ -387,6 +393,12 @@ function RecordEditor({ siteId, siteUrl, access, type, record }: RecordEditorPro
         />
         <div className={styles.columns} ref={formRef}>
           <div className={styles.main}>
+            {lost.map(({ label, text }) => (
+              <InlineAlert key={label} tone="warning">
+                Поле «{label}» убрали из типа, пока запись была открыта: ваша правка в нём не
+                сохранится.{text !== undefined && ` Скопируйте её, если нужна: ${text}`}
+              </InlineAlert>
+            ))}
             <FormLock locked={reloading}>
               <section className={cardClassName()} aria-label="Запись">
                 <div className={styles.fields}>
@@ -428,32 +440,36 @@ function RecordEditor({ siteId, siteUrl, access, type, record }: RecordEditorPro
               </section>
             )}
             {type.ownPages && type.section && (
-              <RecordAddress
-                siteId={siteId}
-                type={type}
-                record={server}
-                slug={slug}
-                onSlugChange={setSlug}
-                canMove={canMovePages(access)}
-                busy={draft.pending || reloading}
-                version={() => version.current}
-                onMoved={(next) => {
-                  accept(next, saved)
-                  setSlug(next.slug)
-                }}
-                onConflict={(error) => draft.notify(draftChangedNotice(error).notice)}
-              />
+              <FormLock locked={reloading}>
+                <RecordAddress
+                  siteId={siteId}
+                  type={type}
+                  record={server}
+                  slug={slug}
+                  onSlugChange={setSlug}
+                  canMove={canMovePages(access)}
+                  busy={draft.pending || reloading}
+                  version={() => version.current}
+                  onMoved={(next) => {
+                    accept(next, saved)
+                    setSlug(next.slug)
+                  }}
+                  onConflict={(error) => draft.report(draftChangedNotice(error))}
+                />
+              </FormLock>
             )}
             {type.ownPages && (
-              <RecordSeo
-                siteId={siteId}
-                fields={type.fields}
-                title={form.title}
-                values={form.values}
-                seo={form.seo}
-                errors={found.seo}
-                onChange={(seo) => change({ seo })}
-              />
+              <FormLock locked={reloading}>
+                <RecordSeo
+                  siteId={siteId}
+                  fields={type.fields}
+                  title={form.title}
+                  values={form.values}
+                  seo={form.seo}
+                  errors={found.seo}
+                  onChange={(seo) => change({ seo })}
+                />
+              </FormLock>
             )}
             {narrow && (
               <Section title="На сайте" panel>

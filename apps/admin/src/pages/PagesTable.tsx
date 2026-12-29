@@ -12,6 +12,7 @@ import styles from './PagesTable.module.scss'
 import { type PageTreeRow, type PageTreeState, pageTreeRows } from './page-tree'
 
 export type PageRow = {
+  id: string
   slug: string
   title: string
   updatedAt: string

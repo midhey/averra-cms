@@ -52,7 +52,7 @@ export function RecordAddress({
     mutationFn: async (next: string) => {
       const res = await api.sites[':siteId'].records[':id'].move.$post({
         param: { siteId, id: record.id },
-        json: { slug: next, updatedAt: version() },
+        json: { slug: next, from: record.slug, updatedAt: version() },
       })
       if (res.status !== 200) throw await apiRequestError(res)
       return res.json()
@@ -98,7 +98,8 @@ export function RecordAddress({
           mono
           prefix={recordAddressPrefix(type.section)}
           value={slug}
-          readOnly={!canMove}
+          // Набранное во время запроса заменил бы ответ: адрес в нём уже окончательный
+          readOnly={!canMove || move.isPending}
           error={error}
           onChange={(event) => {
             onSlugChange(event.target.value)

@@ -63,7 +63,7 @@ import { blockName } from './block-hint'
 import { ConflictActions } from './ConflictActions'
 import { catalog, customCatalog, entryTitle } from './catalog'
 import { createBlock, type EditorBlock, insertBlock, removeBlock, updateBlockProps } from './draft'
-import { draftState, type ServerPage, samePublished } from './draft-state'
+import { draftState, type ServerPage, samePublished, stableJson } from './draft-state'
 import styles from './Editor.module.scss'
 import { History, type HistoryRevision } from './History'
 import { restoredMessage, restoreQuestion, revisionLabel, revisionPreview } from './history-format'
@@ -93,6 +93,7 @@ export type EditorSite = {
   seo: SiteSeo
 }
 export type EditorPage = {
+  id: string
   slug: string
   title: string
   /** Тип записей, если это шаблон их страницы; null — страница обычная, даже с адресом вида -uslugi */
@@ -138,6 +139,9 @@ const serverPageOf = (page: EditorPage | ServerPage): ServerPage => ({
   publishedAt: page.publishedAt,
 })
 
+/** Созданная копия страницы, в которую правки ещё не записались: чья она и что в неё уже отправили */
+type PageCopy = { id: string; slug: string; updatedAt: string; sent: Set<string> }
+
 type EditorProps = {
   site: EditorSite
   page: EditorPage
@@ -177,7 +181,7 @@ export function Editor({
   const version = useRef(page.updatedAt)
   // Копия, которую уже создало «Сохранить как новую страницу», а запись правок в неё не прошла:
   // повтор пишет в неё же, а не создаёт следующую копию
-  const createdCopy = useRef<{ slug: string } | undefined>(undefined)
+  const createdCopy = useRef<PageCopy | undefined>(undefined)
   // Черновик поменяли в другом месте (changed) или страницу удалили (deleted): что предложить —
   // загрузить свежий, сохранить свои правки поверх или новой страницей
   const [stale, setStale] = useState<'changed' | 'deleted' | 'restore' | false>(false)
@@ -656,17 +660,23 @@ export function Editor({
     setLocked(true)
     try {
       const pagesApi = api.sites[':siteId'].pages
-      let created: { slug: string; updatedAt: string } | undefined
+      let created: PageCopy | undefined
       // Прошлая попытка создала копию, но правки в неё не записались (обрыв, ошибка сервера) или
-      // ответ на запись потерялся: пишем в ту же копию с её свежей версией. Копию удалили — заново
-      if (createdCopy.current) {
-        const param = { siteId: site.id, slug: pageSlugParam(createdCopy.current.slug) }
+      // ответ на запись потерялся: пишем в ту же копию. Её удалили или её уже правит кто-то
+      // другой — делаем новую
+      const before = createdCopy.current
+      if (before) {
+        const param = { siteId: site.id, slug: pageSlugParam(before.slug) }
         const res = await pagesApi[':slug'].$get({ param })
         if (res.status === 200) {
           const copy = await res.json()
-          created = { slug: copy.slug, updatedAt: copy.updatedAt }
-        } else if (res.status === 404) createdCopy.current = undefined
-        else throw await apiRequestError(res)
+          const untouched =
+            copy.id === before.id &&
+            (copy.updatedAt === before.updatedAt ||
+              before.sent.has(stableJson({ title: copy.title, content: copy.draft })))
+          if (untouched) created = { ...before, updatedAt: copy.updatedAt }
+        } else if (res.status !== 404) throw await apiRequestError(res)
+        createdCopy.current = created
       }
       // Копия встаёт рядом с исходной. Раздел могли удалить вместе с ней — тогда на верхний уровень
       const section = parentPageSlug(page.slug)
@@ -682,7 +692,8 @@ export function Editor({
           json: { slug, title, template: 'empty' },
         })
         if (res.status === 201) {
-          created = await res.json()
+          const { id, updatedAt } = await res.json()
+          created = { id, slug, updatedAt, sent: new Set() }
           break
         }
         const error = await apiRequestError(res)
@@ -693,10 +704,11 @@ export function Editor({
         throw new Error('Не нашлось свободного адреса для копии: создайте страницу вручную')
       }
       if (!createdCopy.current) {
-        createdCopy.current = { slug: created.slug }
+        createdCopy.current = created
         // Копия уже есть в списке страниц, даже если запись правок ниже не пройдёт
         await refreshPages()
       }
+      created.sent.add(stableJson({ title, content }))
       const saved = await pagesApi[':slug'].$put({
         param: { siteId: site.id, slug: pageSlugParam(created.slug) },
         json: { title, content, updatedAt: created.updatedAt },
@@ -750,7 +762,7 @@ export function Editor({
       draft.notify({ tone: 'success', text: restoredMessage(revision, canPublish(site.access)) })
     } catch (error) {
       // Черновик сохранили в другом месте: те же выходы, что при конфликте сохранения
-      if (isDraftChanged(error)) draft.notify((await staleFailure(error, true)).notice)
+      if (isDraftChanged(error)) draft.report(await staleFailure(error, true))
       else draft.notify({ tone: 'danger', text: messageOf(error) })
     } finally {
       setRestoring(false)
@@ -1138,7 +1150,7 @@ export function Editor({
                 !isStandalonePageSlug(page.slug) && (
                   <PageAddressButton
                     siteId={site.id}
-                    page={{ slug: page.slug, title: server.title }}
+                    page={{ id: page.id, slug: page.slug, title: server.title }}
                     // Перенос меняет и ссылки в этой странице, и адрес редактора: правки экрана
                     // пропали бы вместе с ним
                     blocked={

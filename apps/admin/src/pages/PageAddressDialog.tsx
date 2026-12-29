@@ -20,12 +20,18 @@ import { mutedClassName } from '../ui/Screen'
 import { useDebouncedValue } from '../ui/use-debounced-value'
 import { AddressMoves } from './AddressMoves'
 import styles from './PageAddressDialog.module.scss'
-import { checkPageMove, movesTitle, rebuildNote, requestPageMove } from './page-moves'
+import {
+  type AddressMove,
+  checkPageMove,
+  movesTitle,
+  rebuildNote,
+  requestPageMove,
+} from './page-moves'
 import { sectionOptions } from './page-tree'
 
 type PageAddressDialogProps = {
   siteId: string
-  page: { slug: string; title: string }
+  page: { id: string; slug: string; title: string }
   /** Все страницы сайта: из них — разделы и новые адреса вложенных */
   pages: readonly { slug: string; title: string; publishedAt: string | null }[]
   onClose: () => void
@@ -64,12 +70,12 @@ export function PageAddressDialog({
   const segmentError = checkedSegment.error?.issues[0]?.message
   const form = useFormErrors(segmentError === undefined ? {} : { segment: segmentError })
   const plan = checkedSegment.success ? planPageMove(pages, page.slug, target) : undefined
-  const moves = plan?.ok ? plan.moves : []
+  const planned = plan?.ok ? plan.moves : []
   // Кнопка молчит, только пока адрес прежний: при ошибке в поле нажатие её покажет
-  const unchanged = plan?.ok === true && moves.length === 0
+  const unchanged = plan?.ok === true && planned.length === 0
 
   const move = useMutation({
-    mutationFn: () => requestPageMove(siteId, page.slug, target),
+    mutationFn: () => requestPageMove(siteId, page, target),
     onSuccess: (result) => onMoved(result.moves),
     onError: (error) => {
       const issues = error instanceof ApiRequestError ? issueFieldErrors(error.issues) : {}
@@ -87,12 +93,17 @@ export function PageAddressDialog({
   const check = useQuery({
     queryKey: [...queryKeys.page(siteId, page.slug), 'move', targetKey],
     queryFn: () => checkPageMove(siteId, page.slug, target),
-    enabled: moves.length > 0 && settled && !move.isPending,
+    enabled: planned.length > 0 && settled && !move.isPending,
     gcTime: 0,
     retry: false,
   })
   // Обрыв связи здесь молчит: о нём скажет сам перенос
   const refusal = check.error instanceof ApiRequestError ? check.error : undefined
+  // Записей в списке страниц нет, а адреса у них меняются вместе с разделом: пока API не ответил,
+  // показываем расчёт по страницам, потом — весь
+  const live = new Set(pages.flatMap((item) => (item.publishedAt === null ? [] : [item.slug])))
+  const moves: readonly AddressMove[] =
+    check.data?.moves ?? planned.map((item) => ({ ...item, published: live.has(item.from) }))
 
   const problem = plan && !plan.ok ? plan : undefined
   const refused = refusal ? issueFieldErrors(refusal.issues) : {}
@@ -118,20 +129,26 @@ export function PageAddressDialog({
     form.attempt()
     const field = segmentError === undefined ? firstInvalidField(fieldOrder, errors) : 'segment'
     if (field !== undefined) return focusField(formRef.current, field)
-    if (moves.length === 0 || refusal) return
+    if (planned.length === 0 || refusal) return
     setFormError(undefined)
     move.mutate()
   }
 
-  const live = new Set(pages.flatMap((item) => (item.publishedAt === null ? [] : [item.slug])))
-  const rebuild = rebuildNote(page.slug, moves, live)
+  // Ответ переноса откроет редактор заново: закрытое до него окно пустило бы человека править
+  // страницу, и набранное пропало бы
+  function close() {
+    if (!move.isPending) onClose()
+  }
+
+  const rebuild = rebuildNote(page.slug, moves)
   const title = movesTitle(moves.length)
-  const shown = moves.length > 0 && !refusal
+  const shown = planned.length > 0 && !refusal
 
   return (
     <Dialog
       open
-      onClose={onClose}
+      onClose={close}
+      escapeCloses={!move.isPending}
       title={`Раздел и адрес: «${page.title}»`}
       size="form"
       initialFocus={sectionRef}
@@ -147,7 +164,9 @@ export function PageAddressDialog({
           >
             Сменить адрес
           </Button>
-          <Button onClick={onClose}>Отмена</Button>
+          <Button onClick={close} aria-disabled={move.isPending || undefined}>
+            Отмена
+          </Button>
         </>
       }
     >

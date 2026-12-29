@@ -36,6 +36,7 @@ const site: EditorSite = {
 }
 
 const published: EditorPage = {
+  id: '10000000-0000-4000-8000-000000000001',
   slug: 'index',
   title: demoPageTitle,
   draft: demoPage,
@@ -996,6 +997,33 @@ describe('конфликт версий: правки человека не пр
     expect(screen.queryByText(/Не удалось загрузить страницы/)).toBeNull()
   })
 
+  it('«Раздел и адрес»: пока грузился список, начали править — окно не открывается', async () => {
+    const user = userEvent.setup()
+    let answer = () => {}
+    const listed = new Promise<void>((resolve) => {
+      answer = resolve
+    })
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string) => {
+        if (new URL(url, window.location.origin).pathname.endsWith('/pages')) {
+          await listed
+          return Response.json([{ ...published, slug: 'vakansii', title: 'Вакансии' }])
+        }
+        return Response.json({ items: [], maxBytes: 1024 })
+      }),
+    )
+    await renderWithRouter(
+      <Editor site={site} page={{ ...published, slug: 'vakansii' }} addressChanged />,
+    )
+    const button = screen.getByRole('button', { name: 'Раздел и адрес' })
+    await user.click(button)
+    await user.type(screen.getByLabelText('Заголовок страницы'), '!')
+    answer()
+    await vi.waitFor(() => expect(button.getAttribute('aria-busy')).toBeNull())
+    expect(screen.queryByRole('dialog')).toBeNull()
+  })
+
   it('страницу удалили: только «Сохранить как новую страницу», правки уходят в копию', async () => {
     const user = userEvent.setup()
     const requests: { method: string; url: string; body?: Record<string, unknown> }[] = []
@@ -1074,10 +1102,12 @@ describe('конфликт версий: правки человека не пр
     await vi.waitFor(() => expect(title.closest('[inert]')).toBeNull())
   })
 
-  it('копия создана, а запись правок упала: повтор пишет в ту же копию, второй копии нет', async () => {
+  /** Копия создалась, а ответ на запись правок в неё не пришёл. later — что в ней к повтору */
+  async function retryCopy(later: (sent: { title: string; content: unknown }) => object) {
     const user = userEvent.setup()
     const requests: { method: string; url: string; body?: Record<string, unknown> }[] = []
-    let copyFails = true
+    const id = '20000000-0000-4000-8000-000000000001'
+    let sent: { title: string; content: unknown } | undefined
     vi.stubGlobal(
       'fetch',
       vi.fn(async (url: string, init?: RequestInit) => {
@@ -1089,28 +1119,31 @@ describe('конфликт версий: правки человека не пр
           return Response.json({ error: { code: 'not_found', message: 'Нет' } }, { status: 404 })
         }
         if (method === 'POST' && String(url).endsWith('/pages')) {
+          if (sent && body.slug === 'index-kopiya') {
+            const issues = [{ path: 'slug', message: 'Адрес занят' }]
+            return Response.json(
+              { error: { code: 'conflict', message: 'Адрес занят', issues } },
+              { status: 409 },
+            )
+          }
           return Response.json(
-            { ...published, slug: body.slug, title: body.title, updatedAt: '2026-10-15T00:00:00Z' },
+            { ...published, id, slug: body.slug, updatedAt: '2026-10-15T00:00:00Z' },
             { status: 201 },
           )
         }
         if (String(url).endsWith('/pages/index-kopiya')) {
-          if (method === 'GET') {
-            return Response.json({
-              ...published,
-              slug: 'index-kopiya',
-              updatedAt: '2026-10-15T00:00:01Z',
-            })
+          if (method === 'GET' && sent) {
+            return Response.json({ ...published, id, slug: 'index-kopiya', ...later(sent) })
           }
-          if (copyFails) {
-            copyFails = false
+          if (!sent) {
+            sent = body
             return Response.json(
               { error: { code: 'internal', message: 'Сервер не ответил' } },
               { status: 500 },
             )
           }
-          return Response.json({ ...published, slug: 'index-kopiya' })
         }
+        if (method === 'PUT') return Response.json(published)
         return Response.json({ items: [], maxBytes: 1024 })
       }),
     )
@@ -1120,15 +1153,41 @@ describe('конфликт версий: правки человека не пр
     await user.click(await screen.findByRole('button', { name: 'Сохранить как новую страницу' }))
     expect(await screen.findByText(/Не удалось сохранить как новую страницу/)).toBeTruthy()
     await user.click(screen.getByRole('button', { name: 'Сохранить как новую страницу' }))
-    await vi.waitFor(() => expect(router.state.location.pathname).toBe('/pages/index-kopiya'))
-    expect(requests.filter((request) => request.method === 'POST')).toHaveLength(1)
-    const writes = requests.filter(
-      (request) => request.method === 'PUT' && request.url.endsWith('/pages/index-kopiya'),
-    )
-    // Повтор — в ту же копию и с её свежей версией из чтения
-    expect(writes.map(({ body }) => body?.updatedAt)).toEqual([
-      '2026-10-15T00:00:00Z',
+    await vi.waitFor(() => expect(router.state.location.pathname).not.toBe('/'))
+    return {
+      pathname: router.state.location.pathname,
+      writes: requests
+        .filter(({ method, url }) => method === 'PUT' && url.includes('/pages/index-kopiya'))
+        .map(({ url, body }) => [url.split('/').at(-1), body?.updatedAt]),
+    }
+  }
+
+  it.each([
+    ['запись не дошла', () => ({ updatedAt: '2026-10-15T00:00:00Z' }), '2026-10-15T00:00:00Z'],
+    [
+      'запись дошла, а ответ нет',
+      ({ title, content }: { title: string; content: unknown }) => ({
+        title,
+        draft: content,
+        updatedAt: '2026-10-15T00:00:01Z',
+      }),
       '2026-10-15T00:00:01Z',
+    ],
+  ])('копия создана, %s: повтор пишет в ту же копию', async (_, later, version) => {
+    const { pathname, writes } = await retryCopy(later)
+    expect(pathname).toBe('/pages/index-kopiya')
+    expect(writes).toEqual([
+      ['index-kopiya', '2026-10-15T00:00:00Z'],
+      ['index-kopiya', version],
     ])
+  })
+
+  it('копию к повтору уже правит другой человек: его правки целы, создаётся ещё одна', async () => {
+    const { pathname, writes } = await retryCopy(() => ({
+      title: 'Чужая правка',
+      updatedAt: '2026-10-15T00:00:02Z',
+    }))
+    expect(pathname).toBe('/pages/index-kopiya-2')
+    expect(writes.map(([slug]) => slug)).toEqual(['index-kopiya', 'index-kopiya-2'])
   })
 })

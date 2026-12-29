@@ -16,6 +16,7 @@ const siteId = '00000000-0000-4000-8000-000000000001'
 const at = '2026-12-20T10:00:00.000Z'
 
 type Page = {
+  id: string
   slug: string
   title: string
   publishedAt: string | null
@@ -23,6 +24,7 @@ type Page = {
   hasUnpublishedChanges: boolean
 }
 const page = (slug: string, title: string, live = true): Page => ({
+  id: `id-${slug}`,
   slug,
   title,
   publishedAt: live ? at : null,
@@ -36,6 +38,17 @@ let requests: { method: string; path: string; body: unknown }[]
 let refusal: { status: number; error: unknown } | undefined
 let phone = false
 let recordTypes: unknown[] = []
+/** Опубликованные записи разделов: в списке страниц их нет, но адреса у них меняются вместе */
+let records: { slug: string; title: string }[] = []
+/** Пока не вызвать release, перенос не отвечает */
+let gate: Promise<void> | undefined
+
+const known = () => [...pages, ...records.map((record) => ({ ...record, publishedAt: at }))]
+const answered = <Move extends { from: string }>(moves: readonly Move[]) =>
+  moves.map((move) => ({
+    ...move,
+    published: known().find(({ slug }) => slug === move.from)?.publishedAt != null,
+  }))
 
 const apply = (moves: readonly { from: string; to: string }[]) => {
   pages = pages.map((item) => ({
@@ -47,6 +60,8 @@ const apply = (moves: readonly { from: string; to: string }[]) => {
 beforeEach(() => {
   phone = false
   recordTypes = []
+  records = []
+  gate = undefined
   refusal = undefined
   requests = []
   pages = [
@@ -66,7 +81,7 @@ beforeEach(() => {
     const method = init?.method ?? 'GET'
     const body = init?.body ? JSON.parse(String(init.body)) : undefined
     const root = `/api/sites/${siteId}`
-    if (method !== 'GET') requests.push({ method, path: url.pathname, body })
+    if (method !== 'GET') requests.push({ method, path: url.pathname + url.search, body })
     if (url.pathname === '/api/site') {
       return Response.json({ id: siteId, name: 'Студия', url: null, otherSites: 0 })
     }
@@ -89,10 +104,19 @@ beforeEach(() => {
               parent: url.searchParams.get('parent'),
               segment: url.searchParams.get('segment') ?? '',
             }
-      const plan = planPageMove(pages, slug, target)
+      const plan = planPageMove(known(), slug, target)
       if (!plan.ok) return Response.json({}, { status: 409 })
-      if (method === 'POST') apply(plan.moves)
-      return Response.json({ page: {}, moves: plan.moves })
+      if (method === 'POST') {
+        await gate
+        apply(plan.moves)
+      }
+      return Response.json({ page: {}, moves: answered(plan.moves) })
+    }
+    if (action === 'removal') {
+      const plan = planPageRemoval(known(), slug)
+      return Response.json(plan.ok ? { moves: answered(plan.moves) } : {}, {
+        status: plan.ok ? 200 : 409,
+      })
     }
     if (method === 'DELETE') {
       const plan = planPageRemoval(pages, slug)
@@ -236,7 +260,7 @@ it('перенос: видно все новые адреса, после нег
     {
       method: 'POST',
       path: `/api/sites/${siteId}/pages/vakansii/move`,
-      body: { parent: 'o-studii', segment: 'vakansii' },
+      body: { parent: 'o-studii', segment: 'vakansii', page: 'id-vakansii' },
     },
   ])
   await waitFor(() =>
@@ -270,6 +294,47 @@ it('занятый адрес и отказ API видны до нажатия',
   expect(requests).toEqual([])
 })
 
+it('записи раздела переезжают вместе с ним: их адреса — в обоих окнах', async () => {
+  records = [
+    { slug: 'vakansii/plitka/ivan', title: 'Иван' },
+    { slug: 'vakansii/plitka/petr', title: 'Пётр' },
+  ]
+  const { user } = await open()
+  await user.click(screen.getByRole('button', { name: 'Раздел и адрес «Мастер по плитке»' }))
+  const dialog = screen.getByRole('dialog')
+  await user.selectOptions(within(dialog).getByLabelText('Раздел'), 'О студии')
+  const list = await within(dialog).findByRole('list', { name: 'Сменятся три адреса' })
+  expect(list.textContent).toContain('/o-studii/plitka/ivan')
+  // Сама страница — черновик, а записи на сайте
+  expect(dialog.textContent).toContain('он сразу пересоберётся')
+  await user.click(within(dialog).getByRole('button', { name: 'Отмена' }))
+
+  await user.click(screen.getByRole('button', { name: 'Удалить «Вакансии»' }))
+  const question = screen.getByRole('alertdialog')
+  await waitFor(() => expect(question.textContent).toContain('/plitka/petr'))
+  expect(question.textContent).toContain('Внутри неё 3 страницы')
+})
+
+it('пока адрес меняется, окно не закрыть', async () => {
+  let release = () => {}
+  gate = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  const { user } = await open()
+  await user.click(screen.getByRole('button', { name: 'Раздел и адрес «Контакты»' }))
+  const dialog = screen.getByRole('dialog')
+  await user.clear(within(dialog).getByLabelText('Адрес'))
+  await user.type(within(dialog).getByLabelText('Адрес'), 'svyaz')
+  await user.click(within(dialog).getByRole('button', { name: 'Сменить адрес' }))
+  await user.click(within(dialog).getByRole('button', { name: 'Отмена' }))
+  await user.click(within(dialog).getByRole('button', { name: 'Закрыть' }))
+  await user.keyboard('{Escape}')
+  expect(screen.getByRole('dialog')).toBe(dialog)
+  release()
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+  expect(screen.getByText(/теперь \/svyaz/)).toBeTruthy()
+})
+
 it('удаление раздела говорит о вложенной и возвращает фокус на список', async () => {
   const { user } = await open()
   await user.click(screen.getByRole('button', { name: 'Удалить «Вакансии»' }))
@@ -281,6 +346,10 @@ it('удаление раздела говорит о вложенной и во
   await waitFor(() =>
     expect(titles()).toEqual(['Главная', 'Контакты', 'О студии', 'Мастер по плитке']),
   )
+  // API сверит, что по адресу всё та же страница
+  expect(requests.map(({ path }) => path)).toEqual([
+    `/api/sites/${siteId}/pages/vakansii?page=id-vakansii`,
+  ])
   expect(await screen.findByText('Страница «Вакансии» удалена')).toBeTruthy()
   await waitFor(() =>
     expect(document.activeElement).toBe(screen.getByRole('heading', { name: 'Все страницы' })),

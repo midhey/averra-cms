@@ -75,6 +75,7 @@ const idle: DraftControls = {
   save: async () => true,
   publish: async () => true,
   notify: () => {},
+  report: () => {},
   clear: () => {},
 }
 

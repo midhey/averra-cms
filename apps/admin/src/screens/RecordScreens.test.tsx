@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { recordValueIssues, setupZodMessages } from '@averra/schema'
-import { cleanup, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { RecordRow, RecordTypeView, RecordView } from '../records/record-format'
@@ -252,6 +252,59 @@ describe('запись', () => {
     record = recordView({ content: { values: { price: '8 000 ₽' } } })
     await user.click(load)
     await waitFor(() => expect(field('Цена').value).toBe('8 000 ₽'))
+  })
+
+  it.each([
+    ['смены адреса', 'Сменить адрес', undefined],
+    ['снятия с сайта', 'Снять с сайта', 'Снять с сайта'],
+  ])(
+    'запись изменили до %s: свежая версия загружается, и действие проходит',
+    async (_, name, yes) => {
+      record = recordView({ publishedAt: '2026-12-20T00:00:00.000Z' })
+      const { user } = await open()
+      const submit = async () => {
+        if (name === 'Сменить адрес') {
+          await user.clear(field('Адрес записи'))
+          await user.type(field('Адрес записи'), 'remont-2')
+        }
+        await user.click(button(name))
+        if (yes) await user.click(within(await screen.findByRole('alertdialog')).getByText(yes))
+      }
+      refusal = { status: 409, error: error('draft_changed', 'Запись изменил другой человек') }
+      await submit()
+      const load = await screen.findByRole('button', { name: /свежую версию/ })
+      refusal = undefined
+      record = { ...record, updatedAt: '2026-12-27T00:00:00.000Z' }
+      await user.click(load)
+      await waitFor(() => expect(screen.queryByText(/изменил другой человек/)).toBeNull())
+      requests = []
+      await submit()
+      await waitFor(() => expect(requests).toHaveLength(1))
+      expect(requests[0]?.body).toMatchObject({ updatedAt: '2026-12-27T00:00:00.000Z' })
+    },
+  )
+
+  it('поле убрали из типа, пока запись открыта: остальное сохраняется, правка в нём показана', async () => {
+    const { user, queryClient } = await open()
+    const drop = (name: string) => {
+      type = { ...type, fields: type.fields.filter((item) => item.name !== name) }
+      return queryClient.invalidateQueries()
+    }
+    await act(() => drop('price'))
+    await waitFor(() => expect(screen.queryByLabelText('Цена')).toBeNull())
+    expect(screen.queryByText(/убрали из типа/)).toBeNull()
+    await user.type(field('Коротко'), ' и офисов')
+    await act(() => drop('short'))
+    expect(await screen.findByText(/Поле «Коротко» убрали из типа.* и офисов/)).toBeTruthy()
+
+    await user.type(field('Название'), '!')
+    await user.click(button('Сохранить черновик'))
+    await screen.findByText(/^Черновик сохранён/)
+    expect(requests).toHaveLength(1)
+    expect(requests[0]?.body).toMatchObject({ title: 'Ремонт квартир!' })
+    expect(JSON.stringify(requests[0]?.body)).not.toMatch(/"(price|short)"/)
+    // Скопировать можно и после сохранения
+    expect(screen.getByText(/Поле «Коротко» убрали из типа/)).toBeTruthy()
   })
 
   it('страница записи не откроется: владельцу — ссылка на шаблон, редактору — кому это делать', async () => {

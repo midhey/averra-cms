@@ -18,10 +18,15 @@ it('заголовок списка адресов склоняется, до д
 })
 
 it('о пересборке — только если меняется адрес страницы, которая на сайте', () => {
-  const moves = [move('vakansii', 'o/vakansii'), move('vakansii/plitka', 'o/vakansii/plitka')]
-  expect(rebuildNote('vakansii', moves, new Set(['vakansii']))).toMatch(/^Страница уже на сайте/)
-  expect(rebuildNote('vakansii', moves, new Set(['vakansii/plitka']))).toMatch(/^Вложенные/)
-  expect(rebuildNote('vakansii', moves, new Set(['kontakty']))).toBeUndefined()
+  const moves = (...live: string[]) =>
+    ['vakansii', 'vakansii/plitka'].map((from) => ({
+      from,
+      to: `o/${from}`,
+      published: live.includes(from),
+    }))
+  expect(rebuildNote('vakansii', moves('vakansii'))).toMatch(/^Страница уже на сайте/)
+  expect(rebuildNote('vakansii', moves('vakansii/plitka'))).toMatch(/^Вложенные/)
+  expect(rebuildNote('vakansii', moves())).toBeUndefined()
 })
 
 describe('что станет с вложенными при удалении раздела', () => {
