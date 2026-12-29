@@ -277,9 +277,18 @@ NEXT
       "${RCLONE_CONFIG_AVERRAS3_SECRET_ACCESS_KEY:+set}" "${RCLONE_CONFIG_AVERRA_PASSWORD:-}" >> "$S/calls.log"
     case "$args" in
       *" copy /backup "*)
+        # Оборванная выгрузка: в хранилище успел попасть только дамп
+        if [[ -n "${FAKE_RCLONE_PARTIAL:-}" ]]; then
+          printf '%s/db.dump\n' "${args##*averra:}" >> "$S/remote.list"
+          exit 1
+        fi
         [[ -z "${FAKE_RCLONE_FAILS:-}" ]] || exit 1
         # Выгруженное «появляется» в хранилище: его увидит следующий lsf
-        printf '%s/\n' "${args##*averra:}" >> "$S/remote.list" ;;
+        printf "${args##*averra:}/%s\n" db.dump media.tar.gz manifest.json SHA256SUMS >> "$S/remote.list" ;;
+      *" copyto /backup/SHA256SUMS "*)
+        # Признак конца выгрузки (COMPLETE)
+        [[ -z "${FAKE_RCLONE_FAILS:-}" ]] || exit 1
+        printf '%s\n' "${args##*averra:}" >> "$S/remote.list" ;;
       *" copy averra:"*" /restore"*)
         # Скачивание: из «хранилища» $S/remote/<имя> в папку, смонтированную как /restore
         [[ -z "${FAKE_RCLONE_FAILS:-}" ]] || exit 1
@@ -289,10 +298,16 @@ NEXT
         cp -R "$S/remote/$name/." "$host/" ;;
       *" lsf "*)
         [[ -z "${FAKE_LSF_FAILS:-}" ]] || exit 1
-        printf '%s\n' ${FAKE_REMOTE:-}
+        # FAKE_REMOTE — целые копии прежних версий (четыре файла, без COMPLETE), FAKE_REMOTE_PARTIAL —
+        # оборванные (один дамп)
+        for name in ${FAKE_REMOTE:-}; do
+          printf "${name%/}/%s\n" db.dump media.tar.gz manifest.json SHA256SUMS
+        done
+        for name in ${FAKE_REMOTE_PARTIAL:-}; do printf '%s/db.dump\n' "${name%/}"; done
         cat "$S/remote.list" 2>/dev/null || true ;;
       *" purge "*)
-        [[ -z "${FAKE_PURGE_FAILS:-}" ]] || exit 1 ;;
+        [[ -z "${FAKE_PURGE_FAILS:-}" ]] || exit 1
+        [[ ! -f "$S/remote.list" ]] || { grep -v "^${args##*averra:}/" "$S/remote.list" > "$S/remote.tmp"; mv -f "$S/remote.tmp" "$S/remote.list"; } ;;
     esac ;;
   # Образы на «сервере»: теги из FAKE_IMAGE_TAGS у каждого репозитория; удалённые — в rmi.log
   "images --format {{.Tag}} "*) printf '%s\n' ${FAKE_IMAGE_TAGS:-} ;;

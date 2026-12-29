@@ -482,17 +482,39 @@ describe('восстановление', () => {
     // Сервер новый: локальной копии нет, есть только в хранилище
     mkdirSync(join(srv.fake, 'remote'), { recursive: true })
     renameSync(join(srv.dir, 'backups', name), join(srv.fake, 'remote', name))
+    // Признак конца выгрузки лежит только в хранилище: в папку бэкапа он не попадает
+    writeFileSync(join(srv.fake, 'remote', name, 'COMPLETE'), 'суммы')
     writeFileSync(join(srv.fake, 'db-averra'), '17\n')
     srv.clearCalls()
     const run = srv.run(['restore', '--from-s3', name, '--yes'])
     expect(run.status, run.output).toBe(0)
     expect(srv.backups()).toEqual([name])
+    expect(existsSync(join(srv.dir, 'backups', name, 'COMPLETE'))).toBe(false)
     expect(srv.migrations()).toBe('15')
     const copy = srv.calls().find((line) => line.includes(` copy averra:${name} /restore`))
     expect(copy).toContain('-e RCLONE_CONFIG_AVERRA_TYPE=crypt')
     expect(srv.calls().join('\n')).not.toContain('YCP-секрет-хранилища')
     // Ничего временного не осталось: только копия и список сроков прежней медиатеки (решение №10)
     expect(readdirSync(join(srv.dir, 'backups')).sort()).toEqual([name, 'kept-media.list'].sort())
+  })
+
+  it('--from-s3: недописанная выгрузка — отказ, в папку бэкапов она не попадает', () => {
+    const srv = server({
+      env: [
+        'BACKUP_S3_BUCKET=studio-backups',
+        'BACKUP_S3_ACCESS_KEY_ID=ключ',
+        'BACKUP_S3_SECRET_ACCESS_KEY=секрет',
+      ],
+    })
+    const name = '20261016-033000-scheduled'
+    mkdirSync(join(srv.fake, 'remote', name), { recursive: true })
+    writeFileSync(join(srv.fake, 'remote', name, 'db.dump'), 'DUMP 15\n')
+    writeFileSync(join(srv.fake, 'remote', name, 'manifest.json'), '{"migrations":15}')
+    const run = srv.run(['restore', '--from-s3', name, '--yes'])
+    expect(run.status).toBe(1)
+    expect(run.stderr).toContain(`копия ${name} в хранилище неполная`)
+    expect(readdirSync(join(srv.dir, 'backups'))).toEqual([])
+    expect(srv.calls().join('\n')).not.toContain('stop api')
   })
 
   it('--from-s3 без BACKUP_PASSPHRASE — отказ до скачивания', () => {

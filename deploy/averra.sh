@@ -742,24 +742,70 @@ rclone_run() {
     "$RCLONE_IMAGE" --config '' "$@"
 }
 
-# Копия бэкапа в хранилище. Код 1 — не выгрузилась
+# Копия бэкапа в хранилище. Последним выгружается признак конца — файл COMPLETE (те же суммы, что в
+# SHA256SUMS): выгрузка, оборванная посередине, остаётся без него и за бэкап не считается. Имя
+# выгруженной копии запоминается отдельно от локального бэкапа (state/remote-last.json): локальные
+# бэкапы могут удаваться неделями, пока в хранилище ничего не пишется. Код 1 — не выгрузилась
 upload_backup() {
-  rclone_run -v "$BACKUP_DIR/$1:/backup:ro" -- copy /backup "averra:$1"
+  rclone_run -v "$BACKUP_DIR/$1:/backup:ro" -- copy /backup "averra:$1" || return 1
+  rclone_run -v "$BACKUP_DIR/$1:/backup:ro" -- copyto /backup/SHA256SUMS "averra:$1/COMPLETE" || return 1
+  # Не записалось — не беда: самую свежую полную копию чистка бережёт и без этой записи
+  write_state remote-last.json \
+    "$(printf '{"name":%s,"uploadedAt":%s}' "$(json_str "$1")" "$(json_str "$(now_iso)")")" || true
+}
+
+# Имя последней копии, выгрузка которой дошла до конца. Не было — пусто
+remote_confirmed() {
+  json_field "$(cat "$STATE_DIR/remote-last.json" 2>/dev/null || true)" name
+}
+
+# Список файлов хранилища (stdin: <бэкап>/<файл>) → строки «<бэкап> complete|partial». Целая копия —
+# с признаком COMPLETE. У копий прежних версий его нет: целая та, где есть все четыре файла бэкапа
+# (файл в S3 появляется только записанным до конца)
+remote_kinds() {
+  awk -F/ 'NF >= 2 { files[$1] = files[$1] " " $2 " " }
+    END {
+      for (name in files) {
+        list = files[name]
+        whole = list ~ / COMPLETE / || (list ~ / db\.dump / && list ~ / media\.tar\.gz / && list ~ / manifest\.json / && list ~ / SHA256SUMS /)
+        print name, (whole ? "complete" : "partial")
+      }
+    }'
 }
 
 # Чистка хранилища: столько же и не дольше, чем локально — keep последних и не старше keep дней.
-# Код 1 — список или удаление не прошли: старые копии с персональными данными остались, это
+# Считаются только целые копии: недописанные не занимают их места. Последняя целая (и последняя
+# подтверждённая — remote-last.json) не удаляется никогда, как и последний удачный бэкап на сервере:
+# иначе бакет, в который нельзя писать, но можно удалять, за keep дней остался бы пустым.
+# Недописанная хранится одна, самая свежая, и только пока новее её нет целой: в ней может быть хотя
+# бы дамп. Код 1 — список или удаление не прошли: старые копии с персональными данными остались, это
 # должно быть видно в состоянии, а не теряться
 cleanup_remote() {
-  local keep="$1" protect="$2" list total cutoff old failed=0
-  list="$(rclone_run -- lsf --dirs-only averra:)" || return 1
-  list="$(printf '%s\n' "$list" | tr -d '/' | grep -E "$BACKUP_NAME_RE" | sort || true)"
-  total="$(printf '%s\n' "$list" | grep -c . || true)"
+  local keep="$1" files name kind complete='' partial='' total cutoff newest confirmed last failed=0
+  files="$(rclone_run -- lsf -R --files-only averra:)" || return 1
   cutoff="$(cutoff_stamp "$keep")" || return 1
-  while read -r old; do
-    [[ -n "$old" && "$old" != "$protect" ]] || continue
-    rclone_run -- purge "averra:$old" || failed=1
-  done < <(expired_names "$list" "$total" "$keep" "$cutoff")
+  while read -r name kind; do
+    [[ "$name" =~ $BACKUP_NAME_RE ]] || continue
+    if [[ "$kind" == complete ]]; then complete+="$name"$'\n'; else partial+="$name"$'\n'; fi
+  done < <(remote_kinds <<<"$files" | sort)
+  complete="${complete%$'\n'}"
+  partial="${partial%$'\n'}"
+  total="$(printf '%s\n' "$complete" | grep -c . || true)"
+  newest="$(tail -n 1 <<<"$complete")"
+  last="$(tail -n 1 <<<"$partial")"
+  confirmed="$(remote_confirmed)"
+  while read -r name; do
+    [[ -n "$name" && "$name" != "$newest" && "$name" != "$confirmed" ]] || continue
+    rclone_run -- purge "averra:$name" || failed=1
+  done < <(expired_names "$complete" "$total" "$keep" "$cutoff")
+  while read -r name; do
+    [[ -n "$name" ]] || continue
+    if [[ "$name" == "$last" ]]; then
+      [[ -n "$newest" ]] || continue
+      [[ "$name" < "$newest" || "$name" < "$cutoff" ]] || continue
+    fi
+    rclone_run -- purge "averra:$name" || failed=1
+  done <<<"$partial"
   return $failed
 }
 
@@ -890,10 +936,10 @@ last_ok_backup() {
 # Чистка внешнего хранилища, когда новой копии нет (бэкап не удался): срок хранения соблюдается
 # и так. Печатает итог для состояния: off или cleanup-failed
 cleanup_remote_only() {
-  local keep="$1" protect="$2"
+  local keep="$1"
   if ! remote_enabled; then
     printf 'off'
-  elif prepare_remote && cleanup_remote "$keep" "$protect" >/dev/null 2>&1; then
+  elif prepare_remote && cleanup_remote "$keep" >/dev/null 2>&1; then
     printf 'off'
   else
     printf 'cleanup-failed'
@@ -1067,7 +1113,7 @@ do_backup() {
     local last_ok
     last_ok="$(last_ok_backup)"
     rotate_backups "$keep" "$last_ok" || true
-    remote="$(cleanup_remote_only "$keep" "$last_ok")"
+    remote="$(cleanup_remote_only "$keep")"
     state="$(backup_state "$name" "$kind" "$started" false false '' '' "$remote" "$error")"
     write_state backup-last.json "$state"
     return 1
@@ -1080,14 +1126,17 @@ do_backup() {
 # Удачный бэкап (BACKUP_DONE от do_backup): копия во внешнее хранилище, срок хранения, состояние
 finish_backup() {
   local name="${BACKUP_DONE[0]}" kind="${BACKUP_DONE[1]}" started="${BACKUP_DONE[2]}"
-  local keep="${BACKUP_DONE[3]}" remote='off' state
+  local keep="${BACKUP_DONE[3]}" remote='off' state confirmed
   if remote_enabled; then
     if ! prepare_remote || ! upload_backup "$name"; then
       remote='failed'
-      say 'Копия во внешнее хранилище не выгрузилась (локальный бэкап цел). Проверьте BACKUP_S3_* в .env'
+      say 'Копия во внешнее хранилище не выгрузилась (локальный бэкап цел). Проверьте BACKUP_S3_* в .env и место в бакете'
+      confirmed="$(remote_confirmed)"
+      [[ -z "$confirmed" ]] ||
+        say "Последняя целая копия там — $confirmed: она остаётся, пока не выгрузится новая"
       # Срок хранения старых копий там соблюдается и без новой
-      cleanup_remote "$keep" "$name" >/dev/null 2>&1 || true
-    elif ! cleanup_remote "$keep" "$name"; then
+      cleanup_remote "$keep" >/dev/null 2>&1 || true
+    elif ! cleanup_remote "$keep"; then
       remote='cleanup-failed'
       say 'Зашифрованная копия — во внешнем хранилище, но старые копии там не удалились: проверьте право ключа на удаление'
     else
@@ -1514,6 +1563,11 @@ download_backup() {
   step "Скачиваю и расшифровываю $name из хранилища"
   rclone_run -v "$tmp:/restore" -- copy "averra:$name" /restore ||
     { rm -rf "$tmp"; fail 'не скачалось из хранилища'; }
+  # Недописанная выгрузка: в папку бэкапов она не попадает, иначе заняла бы место целой
+  [[ -s "$tmp/db.dump" && -s "$tmp/media.tar.gz" && -s "$tmp/manifest.json" && -s "$tmp/SHA256SUMS" ]] ||
+    { rm -rf "$tmp"; fail "копия $name в хранилище неполная (выгрузка тогда оборвалась): возьмите другую"; }
+  # Признак конца выгрузки нужен только в хранилище
+  rm -f "$tmp/COMPLETE"
   mv "$tmp" "$BACKUP_DIR/$name"
 }
 

@@ -53,8 +53,12 @@ export type Fakes = {
   nextVoice?: boolean
   /** rclone copy падает */
   rcloneFails?: boolean
-  /** Что лежит во внешнем хранилище (rclone lsf) */
+  /** Выгрузка обрывается: в хранилище успевает попасть только дамп */
+  rclonePartial?: boolean
+  /** Целые копии прежних версий во внешнем хранилище (rclone lsf): без признака COMPLETE */
   remote?: string[]
+  /** Оборванные выгрузки во внешнем хранилище: один дамп */
+  remotePartial?: string[]
   /** rclone lsf падает */
   lsfFails?: boolean
   /** rclone purge падает */
@@ -337,7 +341,9 @@ exec /usr/bin/rmdir "$@"
     if (fakes.noDeployFiles) env.FAKE_NO_DEPLOY_FILES = '1'
     if (fakes.nextVoice) env.FAKE_NEXT_VOICE = '1'
     if (fakes.rcloneFails) env.FAKE_RCLONE_FAILS = '1'
+    if (fakes.rclonePartial) env.FAKE_RCLONE_PARTIAL = '1'
     if (fakes.remote) env.FAKE_REMOTE = fakes.remote.join(' ')
+    if (fakes.remotePartial) env.FAKE_REMOTE_PARTIAL = fakes.remotePartial.join(' ')
     if (fakes.lsfFails) env.FAKE_LSF_FAILS = '1'
     if (fakes.purgeFails) env.FAKE_PURGE_FAILS = '1'
     if (fakes.caddyDown) env.FAKE_CADDY_DOWN = fakes.caddyDown.join(' ')

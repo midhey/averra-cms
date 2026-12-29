@@ -347,9 +347,12 @@ describe('внешнее хранилище', () => {
   it('бэкап не удался — хранилище чистится по сроку всё равно, сбой чистки виден', () => {
     const srv = server({ env: [...s3, 'BACKUP_KEEP=2'] })
     const old = `${stampAgo(5)}-scheduled`
-    const failed = srv.run(['backup'], { dumpFails: true, remote: [`${old}/`] })
+    // Самая свежая целая копия остаётся при любом сроке: старая удаляется, пока есть она
+    const last = `${stampAgo(4)}-scheduled`
+    const failed = srv.run(['backup'], { dumpFails: true, remote: [`${old}/`, `${last}/`] })
     expect(failed.status).toBe(1)
     expect(srv.calls().some((line) => line.endsWith(` purge averra:${old}`))).toBe(true)
+    expect(srv.calls().some((line) => line.endsWith(` purge averra:${last}`))).toBe(false)
     expect(srv.state('backup-last.json')).toMatchObject({ ok: false, remote: 'off' })
     const broken = srv.run(['backup'], { dumpFails: true, lsfFails: true })
     expect(broken.status).toBe(1)
@@ -369,6 +372,65 @@ describe('внешнее хранилище', () => {
     const calls = srv.calls()
     expect(calls.some((line) => line.endsWith(` purge averra:${older}`))).toBe(true)
     expect(calls.some((line) => line.endsWith(` purge averra:${lastOk}`))).toBe(false)
+  })
+
+  const purged = (srv: ReturnType<typeof server>) =>
+    srv
+      .calls()
+      .filter((line) => line.includes(' purge '))
+      .map((line) => line.split(' ').at(-1)?.replace('averra:', ''))
+
+  it('признак COMPLETE выгружается последним, имя выгруженной копии запоминается отдельно', () => {
+    const srv = server({ env: s3 })
+    expect(srv.run(['backup']).status).toBe(0)
+    const [name = ''] = srv.backups()
+    const calls = srv.calls().filter((line) => line.includes('/backup:ro'))
+    expect(calls.map((line) => line.replace(/^.*--config {2}/, ''))).toEqual([
+      `copy /backup averra:${name}`,
+      `copyto /backup/SHA256SUMS averra:${name}/COMPLETE`,
+    ])
+    expect(srv.state('remote-last.json')).toMatchObject({ name })
+    // Следующий бэкап не выгрузился: последней выгруженной остаётся прежняя
+    expect(srv.run(['backup'], { rcloneFails: true }).status).toBe(0)
+    expect(srv.state('remote-last.json')).toMatchObject({ name })
+  })
+
+  it('в бакет нельзя писать, но можно удалять — последняя целая копия остаётся, даже старше срока', () => {
+    const srv = server({ env: [...s3, 'BACKUP_KEEP=1'] })
+    const [older, last] = [6, 5].map((days) => `${stampAgo(days)}-scheduled`)
+    // Рядом — оборванная выгрузка свежее целой: за бэкап она не считается
+    const broken = `${stampAgo(0.5)}-scheduled`
+    const run = srv.run(['backup'], {
+      rcloneFails: true,
+      remote: [`${older}/`, `${last}/`],
+      remotePartial: [`${broken}/`],
+    })
+    expect(run.status, run.output).toBe(0)
+    expect(srv.state('backup-last.json')).toMatchObject({ ok: true, remote: 'failed' })
+    expect(purged(srv)).toEqual([older])
+  })
+
+  it('выгрузка оборвалась — недописанная копия не вытесняет подтверждённую', () => {
+    const srv = server({ env: [...s3, 'BACKUP_KEEP=1'] })
+    expect(srv.run(['backup']).status).toBe(0)
+    const [first = ''] = srv.backups()
+    srv.clearCalls()
+    const run = srv.run(['backup'], { rclonePartial: true })
+    expect(run.status, run.output).toBe(0)
+    expect(run.stdout).toContain(`Последняя целая копия там — ${first}`)
+    expect(purged(srv)).toEqual([])
+    const [second = ''] = srv.backups()
+    // Третья выгрузилась: лишние — и прежняя целая, и недописанная
+    expect(srv.run(['backup']).status).toBe(0)
+    expect(purged(srv)).toEqual([first, second])
+    expect(srv.state('backup-last.json')).toMatchObject({ remote: 'uploaded' })
+  })
+
+  it('недописанные выгрузки копятся не больше одной, и без единой целой последняя остаётся', () => {
+    const srv = server({ env: [...s3, 'BACKUP_KEEP=3'] })
+    const [a = '', b = ''] = [9, 8].map((days) => `${stampAgo(days)}-scheduled`)
+    expect(srv.run(['backup'], { rcloneFails: true, remotePartial: [a, b] }).status).toBe(0)
+    expect(purged(srv)).toEqual([a])
   })
 
   it('сбой выгрузки — бэкап удачный (локальный проверен), но копия видна как не выгрузившаяся', () => {
