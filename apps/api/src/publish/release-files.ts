@@ -28,6 +28,20 @@ async function filesOf(dir: string): Promise<string[]> {
 
 const isPage = (path: string) => extname(path) === '.html'
 
+/** Сколько файлов держать в памяти разом */
+const READ_AT_ONCE = 8
+
+/**
+ * Читает файлы понемногу и отдаёт текст каждого. Все страницы сразу в память не берём: каталог из
+ * сотен записей со списками весит сотни мегабайт, а на VPS памяти один-два гигабайта
+ */
+async function eachText(paths: readonly string[], use: (text: string) => void) {
+  for (let from = 0; from < paths.length; from += READ_AT_ONCE) {
+    const batch = paths.slice(from, from + READ_AT_ONCE)
+    await Promise.all(batch.map(async (path) => use(await readFile(path, 'utf8'))))
+  }
+}
+
 /** Какие файлы картинок упоминают страницы сайта: пары id и имя файла, без повторов */
 export function referencedMedia(html: string) {
   const found = new Map<string, { mediaId: string; file: string }>()
@@ -64,9 +78,13 @@ export async function copyReferencedMedia({
   // Фото в выдаче поиска берёт из указателя API: ни на одной странице такого адреса может не быть
   const searchIndex = join(outDir, SEARCH_INDEX_FILE)
   const pages = (await filesOf(outDir)).filter((path) => isPage(path) || path === searchIndex)
-  const html = (await Promise.all(pages.map((page) => readFile(page, 'utf8')))).join('\n')
-  const refs = referencedMedia(html).filter((ref) => mediaIds.has(ref.mediaId))
-  for (const { mediaId, file } of refs) {
+  const refs = new Map<string, { mediaId: string; file: string }>()
+  await eachText(pages, (html) => {
+    for (const ref of referencedMedia(html)) {
+      if (mediaIds.has(ref.mediaId)) refs.set(`${ref.mediaId}/${ref.file}`, ref)
+    }
+  })
+  for (const { mediaId, file } of refs.values()) {
     const target = join(outDir, 'media', mediaId, file)
     await mkdir(dirname(target), { recursive: true })
     if (previousDir) {
@@ -82,7 +100,7 @@ export async function copyReferencedMedia({
     if (!data) throw new Error(`В медиатеке сайта нет файла картинки ${mediaId}/${file}`)
     await writeFile(target, data)
   }
-  return refs.length
+  return refs.size
 }
 
 /** Файлы, которые собирает Astro: _astro/<имя>.<хеш>.<расширение> */
@@ -104,14 +122,18 @@ export async function pruneUnusedAssets(outDir: string) {
   if (assets.length === 0) return []
   const pages = (await filesOf(outDir)).filter(isPage)
   const used = new Set<string>()
-  // Обход в ширину: страницы → их CSS и JS → то, на что ссылаются те
-  const pending = await Promise.all(pages.map((page) => readFile(page, 'utf8')))
-  for (let text = pending.pop(); text !== undefined; text = pending.pop()) {
+  // Страницы → их CSS и JS → то, на что ссылаются те
+  const pending: string[] = []
+  const mark = (text: string) => {
     for (const asset of assets) {
       if (used.has(asset.name) || !text.includes(asset.name)) continue
       used.add(asset.name)
-      if (/\.(css|js|mjs)$/.test(asset.name)) pending.push(await readFile(asset.path, 'utf8'))
+      if (/\.(css|js|mjs)$/.test(asset.name)) pending.push(asset.path)
     }
+  }
+  await eachText(pages, mark)
+  for (let path = pending.pop(); path !== undefined; path = pending.pop()) {
+    mark(await readFile(path, 'utf8'))
   }
   const unused = assets.filter((asset) => !used.has(asset.name))
   for (const asset of unused) await rm(asset.path, { force: true })

@@ -56,7 +56,12 @@ export type PublishQueueDeps = {
   pollMs?: number
   /** Задержка requestSoon, мс. По умолчанию SOON_DELAY_MS */
   soonMs?: number
+  /** Паузы между попытками записать итог сборки, мс. По умолчанию RECORD_RETRIES_MS */
+  recordRetriesMs?: readonly number[]
 }
+
+/** База могла перезапускаться, пока шла сборка: итог пишем ещё несколько раз */
+const RECORD_RETRIES_MS = [1000, 5000, 15_000]
 
 /**
  * Сборки идут по одной на всю установку: сборка Astro — самое тяжёлое на VPS с 1–2 ГБ, две сразу
@@ -74,6 +79,7 @@ export function createPublishQueue({
   now = () => new Date(),
   pollMs,
   soonMs = SOON_DELAY_MS,
+  recordRetriesMs = RECORD_RETRIES_MS,
 }: PublishQueueDeps) {
   const repo = buildsRepo(db)
   // Сайты, которые ждут сборки, по порядку и без повторов
@@ -129,20 +135,9 @@ export function createPublishQueue({
 
   async function buildAndRecord(siteId: string, id: string) {
     const started = Date.now()
+    let result: BuildResult
     try {
-      const result = await build(siteId, aborter.signal)
-      await repo.succeed(id, result, now())
-      log(
-        `Сайт ${siteId} собран за ${Math.round((Date.now() - started) / 1000)} с: релиз ${result.release}` +
-          (result.peakRssBytes
-            ? `, пик памяти ${Math.round(result.peakRssBytes / 2 ** 20)} МБ`
-            : ''),
-      )
-      // Не выведенное — и в журнал API: по нему разбирают сборку на сервере без админки
-      const warnings = result.warnings ?? []
-      if (warnings.length > 0) {
-        log(`Сайт ${siteId}: не выведено при сборке — ${warnings.length}:\n${warnings.join('\n')}`)
-      }
+      result = await build(siteId, aborter.signal)
     } catch (error) {
       if (stopped) {
         log(`Сборка сайта ${siteId} прервана остановкой API: соберётся заново при старте`)
@@ -150,10 +145,55 @@ export function createPublishQueue({
       }
       const message = errorLine(error)
       const peak = error instanceof BuildFailure ? error.peakRssBytes : undefined
-      await repo.fail(id, message, peak, now())
       log(`Сборка сайта ${siteId} упала, на сайте прежняя версия: ${message.slice(0, 500)}`)
+      const at = now()
+      await record(() => repo.fail(id, message, peak, at))
+      return
     }
+    log(
+      `Сайт ${siteId} собран за ${Math.round((Date.now() - started) / 1000)} с: релиз ${result.release}` +
+        (result.peakRssBytes ? `, пик памяти ${Math.round(result.peakRssBytes / 2 ** 20)} МБ` : ''),
+    )
+    // Не выведенное — и в журнал API: по нему разбирают сборку на сервере без админки
+    const warnings = result.warnings ?? []
+    if (warnings.length > 0) {
+      log(`Сайт ${siteId}: не выведено при сборке — ${warnings.length}:\n${warnings.join('\n')}`)
+    }
+    const at = now()
+    await record(() => repo.succeed(id, result, at))
   }
+
+  /**
+   * Пишет итог сборки, а при сбое базы — ещё раз. Сбой записи не делает сборку упавшей: новая версия
+   * уже на сайте. Не записалось совсем — сборка остаётся в журнале «идёт», и следующий старт API
+   * соберёт сайт заново (recover)
+   */
+  async function record(write: () => Promise<void>) {
+    for (const pause of recordRetriesMs) {
+      try {
+        return await write()
+      } catch (error) {
+        if (stopped) throw error
+        log(`Итог сборки не записан, повторим: ${String(errorForLog(error))}`)
+        await pauseFor(pause)
+      }
+    }
+    await write()
+  }
+
+  /** Пауза, которую обрывает остановка API */
+  const pauseFor = (ms: number) =>
+    new Promise<void>((resolve) => {
+      const timer = setTimeout(resolve, ms)
+      aborter.signal.addEventListener(
+        'abort',
+        () => {
+          clearTimeout(timer)
+          resolve()
+        },
+        { once: true },
+      )
+    })
 
   function enqueue(siteId: string) {
     if (!waiting.includes(siteId)) waiting.push(siteId)

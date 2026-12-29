@@ -207,7 +207,11 @@ function ListFields({
       )}
       <TextInput
         label="Сколько"
-        hint="Пусто, если нужны все"
+        hint={
+          template
+            ? `Пусто — первые ${RECORD_PICK_MAX}: больше на странице записи не выводится`
+            : 'Пусто, если нужны все'
+        }
         inputMode="numeric"
         value={String(props.limit ?? '')}
         error={errors.limit}

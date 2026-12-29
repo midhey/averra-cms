@@ -99,6 +99,26 @@ describe('файлы релиза', () => {
     expect((await stat(file)).nlink).toBe(2)
   })
 
+  it('страниц больше, чем читается разом: картинки и бандлы находятся на всех', async () => {
+    const outDir = await tempDir('many')
+    await mkdir(join(outDir, '_astro'))
+    const extra = 'b2222222-2222-4222-8222-222222222222'
+    const storage = await storageWithImage()
+    await storage.put(mediaKey(siteId, extra, '960.jpg'), new TextEncoder().encode('последняя'))
+    for (let index = 0; index < 20; index += 1) {
+      const last = index === 19 ? `<img src="/media/${extra}/960.jpg">` : ''
+      await writeFile(
+        join(outDir, `p${index}.html`),
+        `<link href="/_astro/p${index}.css">${last}<img src="/media/${mediaId}/960.jpg">`,
+      )
+      await writeFile(join(outDir, '_astro', `p${index}.css`), '')
+    }
+    await writeFile(join(outDir, '_astro', 'lishniy.css'), '')
+    const mediaIds = new Set([mediaId, extra])
+    expect(await copyReferencedMedia({ outDir, siteId, storage, mediaIds })).toBe(2)
+    expect(await pruneUnusedAssets(outDir)).toEqual(['lishniy.css'])
+  })
+
   it('кладёт фото, которое есть только в указателе поиска', async () => {
     const storage = await storageWithImage()
     const outDir = await tempDir('search')

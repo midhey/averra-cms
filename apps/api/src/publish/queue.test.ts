@@ -166,6 +166,41 @@ describe('очередь сборок сайтов', () => {
     expect(await buildsRepo(api.db).lastSucceeded(siteId)).toBeUndefined()
   })
 
+  it('база не приняла итог удачной сборки: сборка не считается упавшей, итог пишется снова', async () => {
+    const { api, siteId } = await setup()
+    const logs: string[] = []
+    let refusals = 2
+    // Запись итога — единственный update со статусом succeeded
+    const db = new Proxy(api.db, {
+      get(target, key) {
+        const value = Reflect.get(target, key)
+        if (key !== 'update') return typeof value === 'function' ? value.bind(target) : value
+        return (table: typeof siteBuilds) => {
+          const query = target.update(table)
+          return {
+            set: (values: { status?: 'succeeded' | 'running' }) => {
+              if (values.status === 'succeeded' && refusals-- > 0) throw new Error('нет связи')
+              return query.set(values)
+            },
+          }
+        }
+      },
+    })
+    const queue = queueOf({
+      db,
+      build: async () => ({ release: 'r1' }),
+      log: (line) => logs.push(line),
+      recordRetriesMs: [1, 1, 1],
+    })
+    await queue.request(siteId)
+    await queue.idle()
+    expect(await journal(api, siteId)).toEqual([
+      { status: 'succeeded', release: 'r1', error: null },
+    ])
+    expect(logs.filter((line) => line.includes('нет связи'))).toHaveLength(2)
+    expect(logs.some((line) => line.includes('на сайте прежняя версия'))).toBe(false)
+  })
+
   it('журнал сайта хранит последние сборки, старые удаляются', async () => {
     const { api, siteId } = await setup()
     let tick = 0

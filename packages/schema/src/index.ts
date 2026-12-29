@@ -502,6 +502,7 @@ export {
   type SiteOrganization,
   type SiteSeo,
   SLUG_RECOMMENDED_MAX,
+  sameSiteRest,
   seoAdvice,
   templateHasH1,
 } from './seo'

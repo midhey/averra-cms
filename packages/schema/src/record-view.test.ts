@@ -152,6 +152,20 @@ describe('список записей', () => {
     ])
   })
 
+  it('на странице записи — не больше пятидесяти, на обычной — все', () => {
+    const many = recordIndex({
+      ...data,
+      records: Array.from({ length: 80 }, (_, index) => ({ ...of('ofisy'), id: `o${index}` })),
+    })
+    const count = (props: Record<string, unknown>, current?: SiteRecord) =>
+      recordListView(recordList.props.parse({ recordType: 'uslugi', ...props }), many, current)
+        ?.cards.length
+    expect(count({})).toBe(80)
+    expect(count({}, of('remont'))).toBe(50)
+    expect(count({ limit: 70 }, of('remont'))).toBe(50)
+    expect(count({ limit: 3 }, of('remont'))).toBe(3)
+  })
+
   it('фильтр — по связи, только встретившиеся варианты, в порядке записей', () => {
     expect(list({ recordType: 'portfolio', filter: true })?.filter).toEqual({
       label: 'Услуга',

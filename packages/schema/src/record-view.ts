@@ -1,5 +1,5 @@
 import type { z } from 'zod'
-import type { recordList } from './blocks'
+import { RECORD_PICK_MAX, type recordList } from './blocks/record-list'
 import type { recordFields as recordFieldsBlock } from './blocks/record-page'
 import type { Button } from './common'
 import type { CustomField } from './custom-blocks'
@@ -261,16 +261,23 @@ export function listedRecords(
       : (index.byType.get(type.key) ?? [])
   return {
     type,
-    records: firstExcept(found, current?.id, props.limit),
+    records: firstExcept(found, current?.id, limitOf(props, current)),
     relation,
   }
 }
 
 /**
+ * На странице записи — не больше, чем можно выбрать вручную: список всех остальных на каждой из 500
+ * страниц — четверть миллиона карточек, такой сайт не собрать
+ */
+const limitOf = ({ limit = Infinity }: RecordListProps, current: SiteRecord | undefined) =>
+  current ? Math.min(limit, RECORD_PICK_MAX) : limit
+
+/**
  * Первые limit записей без той, чья страница открыта. Дальше нужного не идём: «Другие услуги» стоят на
  * каждой из 500 страниц, и полный обход на каждой был бы квадратом
  */
-function firstExcept(found: readonly SiteRecord[], id: string | undefined, limit = found.length) {
+function firstExcept(found: readonly SiteRecord[], id: string | undefined, limit: number) {
   const kept: SiteRecord[] = []
   for (const record of found) {
     if (kept.length >= limit) break
