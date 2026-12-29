@@ -175,10 +175,10 @@ export const cta = defineBlock({
   меньше ~95 % — нужен запасной вариант, при котором блок выглядит проще, но работает. Самые старые
   браузеры, под которые собираются сайт, админка и кабинет ученика, — `BROWSER_TARGET` в
   `packages/tokens/src/browsers.ts` (Safari 15.4). Сборка сама переписывает под них синтаксис
-  и медиазапросы, но не добавляет новые методы: `Promise.withResolvers`, `toSorted` и `(?<!…)`
-  в кабинете ученика останавливают его сборку (`apps/admin/browser-support.ts`). `toSorted`,
-  `toSpliced`, `toReversed` и `with` у массивов останавливают сборку и в остальной админке: вместо
-  них — `[...list].sort()` и `replaceAt`, `removeAt` из `apps/admin/src/forms/list.ts`.
+  и медиазапросы, но не добавляет новые методы: `Promise.withResolvers`, `(?<!…)`, `toSorted`,
+  `toSpliced` и `with` у массивов останавливают сборку админки и кабинета
+  (`apps/admin/browser-support.ts`). Вместо методов массивов — `[...list].sort()` и `replaceAt`,
+  `removeAt` из `apps/admin/src/forms/list.ts`.
 - **Раскрывающееся — на `<details>` и `<summary>`.** Бургер-меню, вопросы и ответы, «Подробнее»:
   открывается и закрывается без скрипта, с клавиатуры и для экранного диктора.
 

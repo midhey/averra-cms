@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { unsupportedArrayMethodsIn, unsupportedIn } from '../../browser-support'
+import { unsupportedIn } from '../../browser-support'
 
 describe('чего нет на старых iPhone', () => {
   it.each([
@@ -27,11 +27,5 @@ describe('чего нет на старых iPhone', () => {
     '@container (width>=34rem){.a{}}',
   ])('не мешает: %s', (source) => {
     expect(unsupportedIn(source)).toEqual([])
-  })
-
-  it('в админке ищет только методы массивов', () => {
-    expect(unsupportedArrayMethodsIn('a.toSpliced(b,1)')).toHaveLength(1)
-    expect(unsupportedArrayMethodsIn('a.with(b,c)')).toHaveLength(1)
-    expect(unsupportedArrayMethodsIn('a.match(/(?<=x)y/)')).toEqual([])
   })
 })

@@ -1,7 +1,7 @@
 import type { LearnGrantAccess, LearnInviteStudent } from '@averra/schema'
 import { and, eq } from 'drizzle-orm'
 import type { Db } from '../../db/client'
-import { learnInvitations, learnStudents, mailOutbox, siteUsers } from '../../db/schema'
+import { learnInvitations, learnStudents, mailOutbox, sites, siteUsers } from '../../db/schema'
 import type { Tx } from '../../mail/outbox'
 import { lockAccountEmail } from '../accounts/repo'
 import { grantTarget, writeGrant } from './student-access'
@@ -26,6 +26,9 @@ export async function queueStudentInvitation(
 ) {
   return db.transaction(async (tx) => {
     await lockAccountEmail(tx, input.email)
+    // Сайт — до курса, как в правке курса с картинкой: внешние ключи доступа и письма взяли бы их в
+    // обратном порядке, и две транзакции ждали бы друг друга
+    await tx.select({ id: sites.id }).from(sites).where(eq(sites.id, siteId)).for('key share')
     const target = input.grant && (await grantTarget(tx, siteId, input.grant))
     if (input.grant && !target) return false
     const [student] = await tx
