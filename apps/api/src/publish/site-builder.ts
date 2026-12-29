@@ -1,5 +1,6 @@
 import { access } from 'node:fs/promises'
 import { join } from 'node:path'
+import { errorLine } from '../log-error'
 import type { MediaStorage } from '../media/storage'
 import { BuildFailure, type SiteBuild } from './queue'
 import { copyReferencedMedia, pruneUnusedAssets } from './release-files'
@@ -62,13 +63,13 @@ export function staticSiteBuilder({
       await releases.discard(tmpDir)
       // Сборка прошла, а упал шаг после неё (картинки, подмена): память сборки всё равно в журнал
       if (error instanceof BuildFailure || peakRssBytes === undefined) throw error
-      throw new BuildFailure(error instanceof Error ? error.message : String(error), peakRssBytes)
+      throw new BuildFailure(errorLine(error), peakRssBytes)
     }
     // Чистка после подмены: её сбой не делает сборку упавшей — новая версия уже на сайте
     try {
       await releases.prune(keepReleases)
     } catch (error) {
-      log(`Сайт ${siteId}: не удалось удалить старые версии — ${(error as Error).message}`)
+      log(`Сайт ${siteId}: не удалось удалить старые версии — ${errorLine(error)}`)
     }
     return { release: name, peakRssBytes, warnings }
   }

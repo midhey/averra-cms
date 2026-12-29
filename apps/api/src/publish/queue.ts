@@ -1,5 +1,5 @@
 import type { Db } from '../db/client'
-import { errorForLog } from '../log-error'
+import { errorForLog, errorLine } from '../log-error'
 import { buildsRepo } from '../modules/builds/repo'
 
 // Очередь сборок сайтов на сервере. Без Node API: её тип видят маршруты, а сама
@@ -148,7 +148,7 @@ export function createPublishQueue({
         log(`Сборка сайта ${siteId} прервана остановкой API: соберётся заново при старте`)
         return
       }
-      const message = error instanceof Error ? error.message : String(error)
+      const message = errorLine(error)
       const peak = error instanceof BuildFailure ? error.peakRssBytes : undefined
       await repo.fail(id, message, peak, now())
       log(`Сборка сайта ${siteId} упала, на сайте прежняя версия: ${message.slice(0, 500)}`)

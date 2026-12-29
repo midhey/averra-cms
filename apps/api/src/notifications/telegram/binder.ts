@@ -3,6 +3,7 @@ import { and, eq, isNull } from 'drizzle-orm'
 import { can, siteRoleOf, type UserRole } from '../../auth/access'
 import type { Db } from '../../db/client'
 import { notificationRecipients, sites, users } from '../../db/schema'
+import { errorLine } from '../../log-error'
 import type { DbOrTx } from '../../mail/outbox'
 import { toMailLine } from '../../mail/templates/line'
 import { sha256 } from '../../secrets'
@@ -269,7 +270,7 @@ export function telegramBinder({
       await api.getUpdates({ offset: done.offset, timeoutSec: 0 })
     } catch (error) {
       log(
-        `Telegram: не удалось подтвердить обработанные обновления, следующий опрос отсеет их сам: ${error instanceof Error ? error.message : String(error)}`,
+        `Telegram: не удалось подтвердить обработанные обновления, следующий опрос отсеет их сам: ${errorLine(error)}`,
       )
     } finally {
       await api.close().catch(() => {})
@@ -349,9 +350,7 @@ export function telegramBinder({
         if ((await pollOnce(abort.signal)) === 'idle') return
       } catch (error) {
         if (stopped) return
-        log(
-          `Telegram: опрос обновлений не удался: ${error instanceof Error ? error.message : String(error)}`,
-        )
+        log(`Telegram: опрос обновлений не удался: ${errorLine(error)}`)
         await new Promise((resolve) => setTimeout(resolve, retryMs))
       }
     }

@@ -1,5 +1,4 @@
 import { and, desc, eq, gte, inArray, lt, lte, or, sql } from 'drizzle-orm'
-import type { Db } from '../db/client'
 import { notificationOutbox } from '../db/schema'
 import { type DbOrTx, retryDelayMs, SENDING_LEASE_MS } from '../mail/outbox'
 import type { EnqueueContext, QueuedEvent } from './channel'
@@ -46,9 +45,23 @@ export async function enqueueNotifications(
   )
 }
 
-export function notificationOutboxRepo(db: Db) {
+/** Что обработчику нужно от взятого сообщения */
+const claimedColumns = {
+  id: notificationOutbox.id,
+  channel: notificationOutbox.channel,
+  address: notificationOutbox.address,
+  event: notificationOutbox.event,
+  data: notificationOutbox.data,
+  attempts: notificationOutbox.attempts,
+  siteId: notificationOutbox.siteId,
+  leadId: notificationOutbox.leadId,
+}
+
+export function notificationOutboxRepo(db: DbOrTx) {
+  /** Только сообщение, которое взял именно этот обработчик */
   const claimed = (item: Pick<ClaimedNotification, 'id' | 'claimId'>) =>
     and(eq(notificationOutbox.id, item.id), eq(notificationOutbox.claimId, item.claimId))
+  const leaseFrom = (now: Date) => new Date(now.getTime() + SENDING_LEASE_MS)
 
   return {
     /**
@@ -96,19 +109,11 @@ export function notificationOutboxRepo(db: Db) {
         .set({
           status: 'sending',
           claimId,
-          lockedUntil: new Date(now.getTime() + SENDING_LEASE_MS),
-          attempts: sql`${notificationOutbox.attempts} + 1`,
+          lockedUntil: leaseFrom(now),
         })
         .where(inArray(notificationOutbox.id, due))
         .returning({
-          id: notificationOutbox.id,
-          channel: notificationOutbox.channel,
-          address: notificationOutbox.address,
-          event: notificationOutbox.event,
-          data: notificationOutbox.data,
-          attempts: notificationOutbox.attempts,
-          siteId: notificationOutbox.siteId,
-          leadId: notificationOutbox.leadId,
+          ...claimedColumns,
           nextAttemptAt: notificationOutbox.nextAttemptAt,
           createdAt: notificationOutbox.createdAt,
         })
@@ -122,30 +127,42 @@ export function notificationOutboxRepo(db: Db) {
     },
 
     /**
-     * Продлить аренду перед отправкой: false — сообщение уже взял другой обработчик, и отправлять
-     * его нельзя (ушло бы дважды). Это и есть начало попытки
+     * Начать попытку: продлить аренду перед отправкой и засчитать попытку — как у писем
+     * (mail/outbox.ts). undefined — сообщение уже взял другой обработчик, и отправлять его нельзя
+     * (ушло бы дважды)
      */
-    async renewLease(item: ClaimedNotification, now: Date) {
-      const rows = await db
-        .update(notificationOutbox)
-        .set({ lockedUntil: new Date(now.getTime() + SENDING_LEASE_MS), lastAttemptAt: now })
-        .where(and(claimed(item), eq(notificationOutbox.status, 'sending')))
-        .returning({ id: notificationOutbox.id })
-      return rows.length > 0
-    },
-
-    /** Застрявшие в sending с истёкшей арендой, у которых кончились попытки, — не отправлены */
-    failStale({ now, maxAttempts }: { now: Date; maxAttempts: number }) {
-      return db
+    async startAttempt(
+      item: ClaimedNotification,
+      now: Date,
+    ): Promise<ClaimedNotification | undefined> {
+      const [row] = await db
         .update(notificationOutbox)
         .set({
-          status: 'failed',
-          claimId: null,
-          lockedUntil: null,
-          data: null,
-          lastError:
-            'Отправка прерывалась (API останавливался посреди отправки), а попытки кончились',
+          lockedUntil: leaseFrom(now),
+          lastAttemptAt: now,
+          attempts: sql`${notificationOutbox.attempts} + 1`,
         })
+        .where(and(claimed(item), eq(notificationOutbox.status, 'sending')))
+        .returning({ attempts: notificationOutbox.attempts })
+      return row && { ...item, attempts: row.attempts }
+    },
+
+    /**
+     * Застрявшие в sending с истёкшей арендой, у которых кончились попытки: отправлять их больше
+     * нельзя, остаётся записать неудачу (fail) — и о заявке ещё предупредить владельцев. Берутся с
+     * арендой, как на отправку: не вышло записать — вернутся через SENDING_LEASE_MS
+     */
+    async claimStale({
+      now,
+      maxAttempts,
+    }: {
+      now: Date
+      maxAttempts: number
+    }): Promise<ClaimedNotification[]> {
+      const claimId = crypto.randomUUID()
+      const rows = await db
+        .update(notificationOutbox)
+        .set({ claimId, lockedUntil: leaseFrom(now) })
         .where(
           and(
             eq(notificationOutbox.status, 'sending'),
@@ -153,22 +170,29 @@ export function notificationOutboxRepo(db: Db) {
             gte(notificationOutbox.attempts, maxAttempts),
           ),
         )
+        .returning(claimedColumns)
+      return rows.map((row) => ({ ...row, claimId }))
     },
 
-    /**
-     * Отпустить, не отправляя: попытка не считается. error — почему (сломался канал, а не
-     * сообщение): причину видно, попытка не тратится
-     */
-    async release(item: ClaimedNotification, now: Date, error?: string) {
+    /** Отпустить сообщение, до которого не дошло */
+    async release(item: ClaimedNotification, now: Date) {
+      await db
+        .update(notificationOutbox)
+        .set({ status: 'pending', nextAttemptAt: now, claimId: null, lockedUntil: null })
+        .where(claimed(item))
+    },
+
+    /** Сломался канал, а не сообщение: начатая попытка возвращается, причину видно */
+    async returnAttempt(item: ClaimedNotification, { now, error }: { now: Date; error: string }) {
       await db
         .update(notificationOutbox)
         .set({
           status: 'pending',
           attempts: sql`${notificationOutbox.attempts} - 1`,
           nextAttemptAt: now,
+          lastError: error.slice(0, 1000),
           claimId: null,
           lockedUntil: null,
-          ...(error === undefined ? {} : { lastError: error.slice(0, 1000) }),
         })
         .where(claimed(item))
     },
@@ -193,39 +217,42 @@ export function notificationOutboxRepo(db: Db) {
     },
 
     /**
-     * Попытка не удалась. Окончательно (постоянная ошибка или последняя попытка) — данные
-     * стираются; иначе следующая попытка через retryDelayMs, но не раньше, чем просил канал
+     * Попытка не удалась, будет ещё одна: через retryDelayMs, но не раньше, чем просил канал
      */
-    async markFailedAttempt(
+    async retryLater(
       item: ClaimedNotification,
-      {
-        now,
-        error,
-        permanent,
-        maxAttempts,
-        retryAfterMs = 0,
-      }: {
-        now: Date
-        error: string
-        permanent: boolean
-        maxAttempts: number
-        retryAfterMs?: number
-      },
+      { now, error, retryAfterMs = 0 }: { now: Date; error: string; retryAfterMs?: number },
     ) {
-      const giveUp = permanent || item.attempts >= maxAttempts
       const delay = Math.max(retryDelayMs(item.attempts), retryAfterMs)
       await db
         .update(notificationOutbox)
         .set({
-          status: giveUp ? 'failed' : 'pending',
+          status: 'pending',
           nextAttemptAt: new Date(now.getTime() + delay),
           lastError: error.slice(0, 1000),
           claimId: null,
           lockedUntil: null,
-          ...(giveUp ? { data: null } : {}),
         })
         .where(claimed(item))
-      return giveUp ? ('failed' as const) : ('retry' as const)
+    },
+
+    /**
+     * Не отправлено окончательно: данные стираются. false — сообщение уже не наше (его взял другой
+     * обработчик или удалили вместе с заявкой)
+     */
+    async fail(item: ClaimedNotification, error: string) {
+      const rows = await db
+        .update(notificationOutbox)
+        .set({
+          status: 'failed',
+          lastError: error.slice(0, 1000),
+          data: null,
+          claimId: null,
+          lockedUntil: null,
+        })
+        .where(claimed(item))
+        .returning({ id: notificationOutbox.id })
+      return rows.length > 0
     },
 
     /**

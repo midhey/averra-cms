@@ -248,6 +248,7 @@ describe('обработчик очереди', () => {
     const { id } = await enqueueMail(db, testMail(), T0)
     const [first] = await repo.claimDue({ now: T0, limit: 10, maxAttempts: 3 })
     expect(first?.id).toBe(id)
+    await repo.startAttempt(first as NonNullable<typeof first>, T0)
     expect(await repo.claimDue({ now: after(MINUTE), limit: 10, maxAttempts: 3 })).toEqual([])
 
     // Обработчик упал посреди отправки: после аренды письмо берёт другой
@@ -256,7 +257,7 @@ describe('обработчик очереди', () => {
       limit: 10,
       maxAttempts: 3,
     })
-    expect(second).toMatchObject({ id, attempts: 2 })
+    expect(second).toMatchObject({ id, attempts: 1 })
     expect(second?.claimId).not.toBe(first?.claimId)
 
     // Первый очнулся: его итог не переписывает письмо, которое уже у второго
@@ -271,7 +272,9 @@ describe('обработчик очереди', () => {
     const repo = outboxRepo(db)
     const { id } = await enqueueMail(db, testMail(), T0)
     for (let attempt = 0; attempt < 3; attempt += 1) {
-      await repo.claimDue({ now: after(attempt * SENDING_LEASE_MS), limit: 10, maxAttempts: 3 })
+      const now = after(attempt * SENDING_LEASE_MS)
+      const [mail] = await repo.claimDue({ now, limit: 10, maxAttempts: 3 })
+      await repo.startAttempt(mail as NonNullable<typeof mail>, now)
     }
     expect(await rowOf(id)).toMatchObject({ status: 'sending', attempts: 3 })
     await processOutbox({
@@ -282,6 +285,29 @@ describe('обработчик очереди', () => {
     })
     expect(await rowOf(id)).toMatchObject({ status: 'failed' })
     expect((await rowOf(id)).lastError).toContain('попытки кончились')
+  })
+
+  it('процесс упал на первом письме пачки — остальные своих попыток не потеряли', async () => {
+    const repo = outboxRepo(db)
+    const ids: string[] = []
+    for (const [index, to] of ['a@example.ru', 'b@example.ru', 'c@example.ru'].entries()) {
+      ids.push((await enqueueMail(db, testMail(to), after(index - 3))).id)
+    }
+    const [first] = await repo.claimDue({ now: T0, limit: 10, maxAttempts: 1 })
+    await repo.startAttempt(first as NonNullable<typeof first>, T0)
+
+    // Новый процесс: попытка у писем одна, и начатое письмо её истратило, а остальные — нет
+    const mailer = memoryMailer()
+    const result = await processOutbox({
+      db,
+      mailer,
+      maxAttempts: 1,
+      retentionDays: 30,
+      now: () => after(SENDING_LEASE_MS),
+    })
+    expect(result).toMatchObject({ claimed: 2, sent: 2 })
+    expect(mailer.sent.map((mail) => mail.to)).toEqual(['b@example.ru', 'c@example.ru'])
+    expect(await rowOf(ids[0] as string)).toMatchObject({ status: 'failed', attempts: 1 })
   })
 
   it('повтор вручную: failed → pending с попытками с нуля; sent и sending — нельзя', async () => {
@@ -349,13 +375,13 @@ describe('аренда на одно письмо', () => {
     const [mail] = await repo.claimDue({ now: T0, limit: 10, maxAttempts: 3 })
     if (!mail) throw new Error('письмо не взялось')
     // Письмо ждало своей очереди в пачке 4 минуты и продлено перед отправкой
-    expect(await repo.renewLease(mail, after(4 * MINUTE))).toBe(true)
+    expect(await repo.startAttempt(mail, after(4 * MINUTE))).toMatchObject({ id, attempts: 1 })
     // Аренда от забора истекла бы в T0 + 5 мин, продлённая — в T0 + 9 мин
     expect(await repo.claimDue({ now: after(6 * MINUTE), limit: 10, maxAttempts: 3 })).toEqual([])
     const [other] = await repo.claimDue({ now: after(9 * MINUTE), limit: 10, maxAttempts: 3 })
     expect(other?.id).toBe(id)
     // Письмо уже у другого: продлить его старой арендой нельзя
-    expect(await repo.renewLease(mail, after(9 * MINUTE))).toBe(false)
+    expect(await repo.startAttempt(mail, after(9 * MINUTE))).toBeUndefined()
   })
 })
 

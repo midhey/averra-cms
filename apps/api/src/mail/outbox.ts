@@ -11,6 +11,9 @@ import { publishedMailText } from './template-store'
 export const LINK_EXPIRED_ERROR =
   'Ссылка в письме истекла, пока письмо ждало отправки: письмо не отправлено'
 
+/** Письмо с прежним кодом входа погашено новым запросом. Это не сбой почты: человек получит новое */
+export const CODE_REPLACED_ERROR = 'Запрошен новый код: это письмо не отправлено'
+
 import {
   MailDataError,
   type MailTemplateData,
@@ -33,7 +36,7 @@ export type DbOrTx = Db | Tx
 
 /**
  * Аренда одного письма: столько обработчик держит его, прежде чем письмо сможет взять другой.
- * Выдаётся при заборе и продлевается перед отправкой каждого письма пачки (renewLease), так что
+ * Выдаётся при заборе и продлевается перед отправкой каждого письма пачки (startAttempt), так что
  * её хватает на одну отправку, а не на всю пачку. Больше любого тайм-аута SMTP
  */
 export const SENDING_LEASE_MS = 5 * 60 * 1000
@@ -196,13 +199,12 @@ export function outboxRepo(db: Db) {
         .for('update', { skipLocked: true })
       const rows = await db
         .update(mailOutbox)
-        // lastAttemptAt здесь не ставим: взятое письмо могут отпустить, не отправляя (сбой
-        // сервера на другом письме, остановка). Время попытки пишет renewLease перед отправкой
+        // Попытка здесь ещё не началась: до письма дело может не дойти (сбой сервера на другом
+        // письме, остановка, падение процесса). Счётчик и время пишет startAttempt перед отправкой
         .set({
           status: 'sending',
           claimId,
           lockedUntil: new Date(now.getTime() + SENDING_LEASE_MS),
-          attempts: sql`${mailOutbox.attempts} + 1`,
         })
         .where(inArray(mailOutbox.id, due))
         .returning({
@@ -229,21 +231,26 @@ export function outboxRepo(db: Db) {
     },
 
     /**
-     * Продлевает аренду письма перед его отправкой. Пачка уходит по одному письму, и аренда
-     * со времени забора могла истечь, пока шли письма перед ним. true — письмо по-прежнему наше,
-     * и следующие SENDING_LEASE_MS его никто не возьмёт. false — его уже взял другой обработчик
-     * (или failStale пометил неотправленным): отправлять нельзя, иначе письмо уйдёт дважды.
-     * Условие по claim_id проверяется в том же UPDATE, что и продление, — между проверкой
-     * и продлением письмо никто не перехватит. Это и есть начало попытки: lastAttemptAt
-     * ставится здесь, а не при заборе пачки
+     * Начинает попытку: продлевает аренду письма перед его отправкой и засчитывает попытку. Пачка
+     * уходит по одному письму, и аренда со времени забора могла истечь, пока шли письма перед ним.
+     * Вернулось письмо (с новым числом попыток) — оно по-прежнему наше, и следующие
+     * SENDING_LEASE_MS его никто не возьмёт. undefined — его уже взял другой обработчик (или
+     * failStale пометил неотправленным): отправлять нельзя, иначе письмо уйдёт дважды. Условие по
+     * claim_id проверяется в том же UPDATE, что и продление, — между проверкой и продлением письмо
+     * никто не перехватит. Попытка считается здесь, а не при заборе пачки: упал процесс — остальные
+     * письма пачки своих попыток не потеряли
      */
-    async renewLease(mail: ClaimedMail, now: Date) {
-      const rows = await db
+    async startAttempt(mail: ClaimedMail, now: Date): Promise<ClaimedMail | undefined> {
+      const [row] = await db
         .update(mailOutbox)
-        .set({ lockedUntil: new Date(now.getTime() + SENDING_LEASE_MS), lastAttemptAt: now })
+        .set({
+          lockedUntil: new Date(now.getTime() + SENDING_LEASE_MS),
+          lastAttemptAt: now,
+          attempts: sql`${mailOutbox.attempts} + 1`,
+        })
         .where(and(claimed(mail), eq(mailOutbox.status, 'sending')))
-        .returning({ id: mailOutbox.id })
-      return rows.length > 0
+        .returning({ attempts: mailOutbox.attempts })
+      return row && { ...mail, attempts: row.attempts }
     },
 
     /**
@@ -296,21 +303,28 @@ export function outboxRepo(db: Db) {
         )
     },
 
+    /** Отпустить взятое письмо, до которого не дошло: оно снова ждёт очереди */
+    async release(mail: ClaimedMail, now: Date) {
+      await db
+        .update(mailOutbox)
+        .set({ status: 'pending', nextAttemptAt: now, claimId: null, lockedUntil: null })
+        .where(claimed(mail))
+    },
+
     /**
-     * Отпустить взятое письмо, не отправляя: попытка не считается, письмо снова ждёт очереди.
-     * error — почему не ушло, если пробовали, но виновато не письмо (сервер не принял адрес
-     * отправителя): причину видно в очереди, а попытка всё равно не тратится
+     * Попробовали, но виновато не письмо (сервер не принял адрес отправителя): начатая попытка
+     * возвращается, письмо снова ждёт очереди, а причину в ней видно
      */
-    async release(mail: ClaimedMail, now: Date, error?: string) {
+    async returnAttempt(mail: ClaimedMail, { now, error }: { now: Date; error: string }) {
       await db
         .update(mailOutbox)
         .set({
           status: 'pending',
           attempts: sql`${mailOutbox.attempts} - 1`,
           nextAttemptAt: now,
+          lastError: error.slice(0, 1000),
           claimId: null,
           lockedUntil: null,
-          ...(error === undefined ? {} : { lastError: error.slice(0, 1000) }),
         })
         .where(claimed(mail))
     },

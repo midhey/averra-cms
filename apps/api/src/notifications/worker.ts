@@ -3,7 +3,9 @@ import { and, eq, inArray, ne, sql } from 'drizzle-orm'
 import type { SecretBox } from '../crypto/secret-box'
 import type { Db } from '../db/client'
 import { mailOutbox, notificationOutbox } from '../db/schema'
-import { retryDelayMs } from '../mail/outbox'
+import { errorLine } from '../log-error'
+import { retryDelayMs, type Tx } from '../mail/outbox'
+import { MailDataError } from '../mail/templates'
 import { type ChannelRegistry, ChannelSendError, type ReadinessContext } from './channel'
 import { isEventId, NotificationDataError, renderNotification } from './events'
 import { type NotifyDeps, notifyTargets, ownerTargets } from './notify'
@@ -43,8 +45,8 @@ export type NotificationProcessResult = {
   delivered: Set<NotificationChannelKind>
 }
 
-const errorText = (error: unknown) =>
-  error instanceof Error ? error.message : `Неизвестная ошибка: ${String(error)}`
+const INTERRUPTED =
+  'Отправка прерывалась (API останавливался посреди отправки), а попытки кончились'
 
 /**
  * Заявка не дошла до чата окончательно (бота выгнали, заблокировали) — запасное письмо
@@ -54,42 +56,40 @@ const errorText = (error: unknown) =>
  * Письмо заберёт обработчик почты на ближайшем круге (раз в несколько секунд).
  * true — письмо поставлено
  */
-async function fallbackToOwners(db: Db, item: ClaimedNotification, deps: NotifyDeps, now: Date) {
+async function fallbackToOwners(tx: Tx, item: ClaimedNotification, deps: NotifyDeps, now: Date) {
   const { leadId, siteId } = item
   if (item.event !== 'lead.new' || !leadId) return false
-  return db.transaction(async (tx) => {
-    // Два обработчика с неудачами по одной заявке не поставят два запасных письма
-    await tx.execute(
-      sql`select pg_advisory_xact_lock(hashtextextended(${`lead-fallback:${leadId}`}, 0))`,
+  // Два обработчика с неудачами по одной заявке не поставят два запасных письма
+  await tx.execute(
+    sql`select pg_advisory_xact_lock(hashtextextended(${`lead-fallback:${leadId}`}, 0))`,
+  )
+  const [other] = await tx
+    .select({ id: notificationOutbox.id })
+    .from(notificationOutbox)
+    .where(
+      and(
+        eq(notificationOutbox.leadId, leadId),
+        ne(notificationOutbox.id, item.id),
+        inArray(notificationOutbox.status, ['pending', 'sending', 'sent']),
+      ),
     )
-    const [other] = await tx
-      .select({ id: notificationOutbox.id })
-      .from(notificationOutbox)
-      .where(
-        and(
-          eq(notificationOutbox.leadId, leadId),
-          ne(notificationOutbox.id, item.id),
-          inArray(notificationOutbox.status, ['pending', 'sending', 'sent']),
-        ),
-      )
-      .limit(1)
-    if (other) return false
-    const [mail] = await tx
-      .select({ id: mailOutbox.id })
-      .from(mailOutbox)
-      .where(and(eq(mailOutbox.leadId, leadId), eq(mailOutbox.template, 'lead-new')))
-      .limit(1)
-    if (mail) return false
-    const queued = await notifyTargets(tx, deps, {
-      event: 'lead.new',
-      data: item.data as never,
-      targets: await ownerTargets(tx),
-      siteId: siteId ?? undefined,
-      leadId,
-      now,
-    })
-    return queued > 0
+    .limit(1)
+  if (other) return false
+  const [mail] = await tx
+    .select({ id: mailOutbox.id })
+    .from(mailOutbox)
+    .where(and(eq(mailOutbox.leadId, leadId), eq(mailOutbox.template, 'lead-new')))
+    .limit(1)
+  if (mail) return false
+  const queued = await notifyTargets(tx, deps, {
+    event: 'lead.new',
+    data: item.data as never,
+    targets: await ownerTargets(tx),
+    siteId: siteId ?? undefined,
+    leadId,
+    now,
   })
+  return queued > 0
 }
 
 /** Один проход: забрать сообщения готовых каналов и отправить по одному */
@@ -116,7 +116,6 @@ export async function processNotifications({
     down: new Set(),
     delivered: new Set(),
   }
-  await repo.failStale({ now: now(), maxAttempts })
   // Настройки каналов — на проход: токен и прокси меняют в админке без перезапуска API
   const configs = await channelConfigs(db, channels, secretBox)
   const context = readiness()
@@ -129,6 +128,37 @@ export async function processNotifications({
       channel.ready(config, context).ok
     )
   })
+  const deps: NotifyDeps = { channels, secretBox, readiness: context }
+
+  /**
+   * Не отправлено окончательно. Неудача и запасное письмо — одной транзакцией: остановись API между
+   * ними, о заявке не узнал бы никто. Не вышло (база) — сообщение остаётся взятым и вернётся, когда
+   * истечёт аренда
+   */
+  async function giveUp(item: ClaimedNotification, error: string) {
+    try {
+      const fallback = await db.transaction(async (tx) => {
+        // Сообщение уже не наше: его взял другой обработчик или удалили вместе с заявкой
+        if (!(await notificationOutboxRepo(tx).fail(item, error))) return undefined
+        return fallbackToOwners(tx, item, deps, now())
+      })
+      if (fallback === undefined) return
+      result.failed += 1
+      if (!fallback) return
+      result.fallback += 1
+      log(`Заявка из уведомления ${item.id} не дошла до ${item.channel}: владельцам ушло письмо`)
+    } catch (failure) {
+      log(`Запасное письмо по уведомлению ${item.id} не поставлено: ${errorLine(failure)}`)
+      // Из этих данных письма не собрать, сколько ни повторяй: остаётся записать неудачу
+      if (failure instanceof NotificationDataError || failure instanceof MailDataError) {
+        if (await repo.fail(item, error)) result.failed += 1
+      }
+    }
+  }
+
+  for (const item of await repo.claimStale({ now: now(), maxAttempts })) {
+    await giveUp(item, INTERRUPTED)
+  }
   const batch = await repo.claimDue({
     now: now(),
     limit: batchSize,
@@ -137,23 +167,20 @@ export async function processNotifications({
   })
   result.claimed = batch.length
 
-  async function release(item: ClaimedNotification, error?: string) {
-    try {
-      await repo.release(item, now(), error)
-    } catch {
-      // Не вышло — сообщение вернётся в очередь само, когда истечёт аренда
-    }
-  }
+  /** Без исключений: не вышло — сообщение вернётся в очередь само, когда истечёт аренда */
+  const quietly = (write: Promise<void>) => write.catch(() => {})
+  const release = (item: ClaimedNotification) => quietly(repo.release(item, now()))
 
-  for (const item of batch) {
-    const kind = item.channel as NotificationChannelKind
+  for (const claimed of batch) {
+    const kind = claimed.channel as NotificationChannelKind
     const channel = channels[kind]
     const config = configs.get(kind)
     if (stopped() || result.down.has(kind) || !channel?.send || !config) {
-      await release(item)
+      await release(claimed)
       continue
     }
-    if (!(await repo.renewLease(item, now()))) {
+    const item = await repo.startAttempt(claimed, now())
+    if (!item) {
       result.skipped += 1
       continue
     }
@@ -169,37 +196,20 @@ export async function processNotifications({
         // Виноват канал, а не сообщение: попытку не тратим, остальные сообщения канала ждут
         result.down.add(kind)
         log(`Уведомление ${item.id} (${kind}) не отправлено: ${error.message}. Канал выжидает`)
-        await release(item, error.message)
+        await quietly(repo.returnAttempt(item, { now: now(), error: error.message }))
         continue
       }
       const permanent =
         error instanceof NotificationDataError ||
         (error instanceof ChannelSendError && error.kind === 'permanent')
-      const outcome = await repo.markFailedAttempt(item, {
-        now: now(),
-        error: errorText(error),
-        permanent,
-        maxAttempts,
-        retryAfterMs: error instanceof ChannelSendError ? error.retryAfterMs : undefined,
-      })
-      result[outcome] += 1
-      log(
-        `Уведомление ${item.id} (${kind}) не отправлено, попытка ${item.attempts}: ${errorText(error)}`,
-      )
-      if (outcome === 'failed') {
-        try {
-          if (
-            await fallbackToOwners(db, item, { channels, secretBox, readiness: context }, now())
-          ) {
-            result.fallback += 1
-            log(`Заявка из уведомления ${item.id} не дошла до ${kind}: владельцам ушло письмо`)
-          }
-        } catch (fallbackError) {
-          // Заявку могли удалить, пока шла отправка: письма нет, но обработчик не падает
-          log(
-            `Запасное письмо по уведомлению ${item.id} не поставлено: ${errorText(fallbackError)}`,
-          )
-        }
+      const reason = errorLine(error)
+      log(`Уведомление ${item.id} (${kind}) не отправлено, попытка ${item.attempts}: ${reason}`)
+      if (permanent || item.attempts >= maxAttempts) {
+        await giveUp(item, reason)
+      } else {
+        const retryAfterMs = error instanceof ChannelSendError ? error.retryAfterMs : undefined
+        await repo.retryLater(item, { now: now(), error: reason, retryAfterMs })
+        result.retry += 1
       }
       continue
     }
@@ -209,8 +219,8 @@ export async function processNotifications({
       await repo.markSent(item, { now: now(), messageId })
     } catch (error) {
       // Ушло, а записать не вышло: остаётся в sending до конца аренды (потом может уйти ещё раз)
-      log(`Уведомление ${item.id} отправлено, но записать это не вышло: ${errorText(error)}`)
-      for (const rest of batch.slice(batch.indexOf(item) + 1)) await release(rest)
+      log(`Уведомление ${item.id} отправлено, но записать это не вышло: ${errorLine(error)}`)
+      for (const rest of batch.slice(batch.indexOf(claimed) + 1)) await release(rest)
       break
     }
   }
@@ -288,7 +298,7 @@ export function startNotificationWorker({
         if (result.down.size > 0 || result.claimed < batchSize) break
       }
     } catch (error) {
-      log(`Обработчик уведомлений: ${errorText(error)}`)
+      log(`Обработчик уведомлений: ${errorLine(error)}`)
     }
     // Выжидающий канал просто не берётся в проход: следующий круг — как обычно
     return intervalMs

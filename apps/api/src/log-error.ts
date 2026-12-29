@@ -57,6 +57,25 @@ export function errorForLog(error: unknown): unknown {
   return describe(error, 0).join('\n')
 }
 
+/** Сколько от текста запроса оставить в строке: по началу видно, какая таблица, а целиком он длинный */
+const QUERY_HEAD = 160
+
+/**
+ * Ошибка одной строкой: журнал фоновых обработчиков и поле «почему не ушло». Правило то же, что у
+ * errorForLog: параметров запроса и подробностей Postgres в ней нет, а стека — никогда
+ */
+export function errorLine(error: unknown, depth = 0): string {
+  if (!(error instanceof Error)) return `Неизвестная ошибка: ${String(error)}`
+  if (!hasSecretFields(error)) return error.message
+  const head =
+    error instanceof DrizzleQueryError
+      ? `Запрос к базе не выполнен: ${error.query.slice(0, QUERY_HEAD)}`
+      : error.message
+  return error.cause === undefined || depth >= MAX_DEPTH
+    ? head
+    : `${head} — ${errorLine(error.cause, depth + 1)}`
+}
+
 /**
  * Строка лога без параметров запроса к базе. Better Auth печатает и сам текст ошибки базы
  * («Failed query: …\nparams: …»), а не только её объект: параметры в нём — последняя часть
