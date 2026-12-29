@@ -427,6 +427,38 @@ it('выбор без ответа в записи: первый вариант 
     required: ['plan'],
     properties: { plan: { title: 'Тариф', enum: ['pro', 'free'], 'x-unanswered': true } },
   }
-  render(<SchemaForm schema={schema} value={{}} errors={{}} onChange={() => {}} />)
-  expect(screen.getByRole<HTMLSelectElement>('combobox', { name: 'Тариф' }).value).toBe('')
+  render(<SchemaForm look="record" schema={schema} value={{}} errors={{}} onChange={() => {}} />)
+  // Что ответ нужен, видно сразу, а не после отказа в публикации
+  const select = screen.getByRole<HTMLSelectElement>('combobox', { name: 'Тариф · обязательно' })
+  expect(select.value).toBe('')
+})
+
+it('выбранный вариант удалили из типа: видно, что он удалён, и ответ можно убрать', async () => {
+  const user = userEvent.setup()
+  const plan = { title: 'Тариф', enum: ['pro', 'free'], 'x-unanswered': true }
+  const schema: JsonSchema = {
+    type: 'object',
+    properties: { plan, terms: { title: 'Условия', type: 'object', properties: { plan } } },
+  }
+  function Form() {
+    const [value, setValue] = useState<Record<string, unknown>>({
+      plan: 'legacy',
+      terms: { plan: 'legacy' },
+    })
+    return (
+      <>
+        <SchemaForm look="record" schema={schema} value={value} errors={{}} onChange={setValue} />
+        <output>{JSON.stringify(value)}</output>
+      </>
+    )
+  }
+  render(<Form />)
+  const selects = () => screen.getAllByRole<HTMLSelectElement>('combobox', { name: 'Тариф' })
+  expect(selects().map((select) => select.selectedOptions[0]?.text)).toEqual([
+    '— вариант удалён —',
+    '— вариант удалён —',
+  ])
+  for (const index of [0, 1]) await user.selectOptions(selects()[index] as HTMLElement, '')
+  expect(formValue()).toEqual({ terms: {} })
+  expect(screen.queryByRole('option', { name: '— вариант удалён —' })).toBeNull()
 })
