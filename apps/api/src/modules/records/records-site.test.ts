@@ -1,8 +1,10 @@
 import { defaultHeader, recordIndex, recordPages } from '@averra/schema'
-import { and, eq } from 'drizzle-orm'
+import { and, eq, sql } from 'drizzle-orm'
 import sharp from 'sharp'
 import { afterAll, beforeEach, describe, expect, it } from 'vitest'
 import { leads, media, pages, records } from '../../db/schema'
+import type { LearnForSite } from '../shared/learn-for-site'
+import { siteSnapshot } from '../sites/snapshot'
 import { recordsApi, type TestRecord } from './testing'
 
 // Записи там, где их видят: снимок сайта, предпросмотр, заявки, медиатека, шапка, карточки соцсетей
@@ -539,6 +541,36 @@ describe('медиатека', () => {
     await ok(await send('DELETE', `${base}/media/${mediaId}`), 204)
     expect(await api.db.select().from(media).where(eq(media.id, mediaId))).toEqual([])
   })
+})
+
+it('поле с фото вернули, а картинку уже удалили: запись сохраняется и публикуется без неё', async () => {
+  const mediaId = await upload()
+  await api.services()
+  const values = { photo: { mediaId, alt: 'Фото' }, price: '5 000 ₽' }
+  const { id } = await add('uslugi', 'remont', { title: 'Ремонт', values })
+  const { fields } = await api.readType('uslugi')
+  await ok(await api.saveType('uslugi', { fields: fields.filter(({ name }) => name !== 'photo') }))
+  await ok(await send('DELETE', `${base}/media/${mediaId}`), 204)
+  await ok(await api.saveType('uslugi', { fields }))
+  const { content } = await api.read(id)
+  expect(content.values).toMatchObject({ price: '5 000 ₽' })
+  expect(content.values).not.toHaveProperty('photo')
+  await ok(await send('PUT', `${base}/records/${id}`, { title: 'Ремонт квартир', content }))
+  await ok(await send('POST', `${base}/records/${id}/publish`))
+  const [stored] = await api.db.select().from(records).where(eq(records.id, id))
+  expect(JSON.stringify([stored?.draft, stored?.published])).not.toContain(mediaId)
+})
+
+it('снимок сайта читается одной транзакцией вместе с обучением', async () => {
+  const levels: unknown[] = []
+  const isolation = async (tx: Parameters<LearnForSite['landing']>[0]) => {
+    const { rows } = await tx.execute(sql`show transaction_isolation`)
+    levels.push(rows[0]?.transaction_isolation)
+    return null
+  }
+  const learn = { menu: isolation, landing: isolation } as unknown as LearnForSite
+  await siteSnapshot(api.db, api.demoSiteId, undefined, learn)
+  expect(levels).toEqual(['repeatable read'])
 })
 
 describe('шапка, редиректы и карточки', () => {

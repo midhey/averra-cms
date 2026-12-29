@@ -179,6 +179,24 @@ describe('поля типа', () => {
     expect((await read(id)).content.values).toEqual({ price: '5 000 ₽', included: [] })
   })
 
+  it('ключ удалённого поля с другим видом не вернуть: старый текст не выйдет на сайт', async () => {
+    await custom()
+    const note = { ...text('note'), type: 'textarea' }
+    await ok(await saveType('komanda', { fields: [text('post'), note] }))
+    const { id } = await add('komanda', 'anna', { values: { note: 'Звонить после шести' } })
+    await ok(await saveType('komanda', { fields: [text('post')] }))
+    await ok(await saveType('komanda', { fields: [text('post', { label: 'Должность' })] }))
+    const res = await refusal(await saveType('komanda', { fields: [text('post'), text('note')] }))
+    expect(res).toMatchObject({ status: 409, issues: [{ path: 'fields.1.name' }] })
+    await ok(await saveType('komanda', { fields: [text('post'), note] }))
+    expect((await read(id)).content.values).toEqual({ note: 'Звонить после шести' })
+    // Записей не осталось — ключ снова свободен
+    await ok(await saveType('komanda', { fields: [text('post')] }))
+    await ok(await send('DELETE', `${base}/records/${id}`), 204)
+    await ok(await saveType('komanda', { fields: [text('post')] }))
+    await ok(await saveType('komanda', { fields: [text('post'), text('note')] }))
+  })
+
   it('вид поля с тем же ключом не меняется, пока есть записи', async () => {
     await custom()
     await ok(await saveType('komanda', { fields: [text('post')] }))

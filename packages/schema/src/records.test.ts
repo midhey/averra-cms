@@ -13,6 +13,7 @@ import {
 } from './record-presets'
 import {
   changedFieldKinds,
+  knownFields,
   knownRecordValues,
   mergeRecordValues,
   NewRecordType,
@@ -22,6 +23,7 @@ import {
   recordValueIssues,
   recordValuesSchema,
   siteRecordValues,
+  withoutMedia,
 } from './records'
 import { mainHeadingBlock } from './seo'
 
@@ -80,6 +82,44 @@ describe('поля типа записей', () => {
     expect(changedFieldKinds(before, RecordFields.parse([{ ...text, label: 'Другая' }]))).toEqual(
       [],
     )
+  })
+})
+
+describe('ключ удалённого поля', () => {
+  const note = { type: 'textarea', name: 'note', label: 'Заметка' } as const
+  const group = (...fields: object[]) => ({ type: 'group', name: 'g', label: 'Г', fields })
+  const of = (...fields: object[]) => RecordFields.parse(fields)
+
+  it('другому виду не достаётся и после нескольких сохранений, прежнему — возвращается', () => {
+    let known = knownFields([], of(note, text))
+    known = knownFields(known, of(text))
+    known = knownFields(known, of({ ...text, label: 'Стоимость' }))
+    const returned = changedFieldKinds(of(text), of(text, { ...note, type: 'text' }), known)
+    expect(returned).toMatchObject([
+      { path: ['fields', 1, 'name'], message: expect.stringContaining('«Заметка»') },
+    ])
+    expect(changedFieldKinds(of(text), of(text, note), known)).toEqual([])
+  })
+
+  it('внутри группы — так же, даже если убирали и саму группу', () => {
+    const inner = { ...text, name: 'inner' }
+    let known = knownFields([], of(group(inner, note)))
+    known = knownFields(known, of(group(inner)))
+    const other = of(group(inner, { ...note, type: 'text' }))
+    const refused = [{ path: ['fields', 0, 'fields', 1, 'name'] }]
+    expect(changedFieldKinds(of(group(inner)), other, known)).toMatchObject(refused)
+    known = knownFields(known, of(text))
+    expect(changedFieldKinds(of(text), other, known)).toMatchObject(refused)
+    expect(changedFieldKinds(of(text), of(group(inner, note)), known)).toEqual([])
+  })
+})
+
+it('пропавшая из медиатеки картинка уходит из значений на любом уровне', () => {
+  const kept = { ...image, mediaId: 'other' }
+  const values = { photo: image, rows: [{ photo: image, name: 'А' }, { photo: kept }], n: 0 }
+  expect(withoutMedia(values, new Set([id]))).toEqual({
+    rows: [{ name: 'А' }, { photo: kept }],
+    n: 0,
   })
 })
 

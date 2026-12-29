@@ -1,5 +1,6 @@
 import {
   collectMediaRefs,
+  knownFields,
   knownRecordValues,
   type RecordContent,
   type RecordField,
@@ -36,6 +37,8 @@ export type StoredRecordType = {
   accusative: string
   ownPages: boolean
   fields: RecordField[]
+  /** Поля, значения которых могут лежать в записях, вместе с удалёнными */
+  knownFields: RecordField[]
   updatedAt: Date
   section: { id: string; slug: string; title: string; publishedTitle: string | null } | null
   template: { id: string; slug: string; published: boolean; updatedAt: Date }
@@ -72,6 +75,7 @@ export async function recordTypesOf(db: Db | Tx, siteId: string): Promise<Stored
     accusative: type.accusative,
     ownPages: type.ownPages,
     fields: readRecordFields(type.fields),
+    knownFields: knownFields(readRecordFields(type.knownFields), readRecordFields(type.fields)),
     updatedAt: type.updatedAt,
     section,
     template,

@@ -557,18 +557,34 @@ export const recordRelations = (fields: readonly RecordField[], values: Values) 
 
 /**
  * Смена вида поля с тем же ключом: значения записей под новым видом не прочитать, поэтому с
- * записями она запрещена. Связь с другим типом — тоже смена вида. Путь — от типа
+ * записями она запрещена. Связь с другим типом — тоже смена вида. Путь — от типа.
+ *
+ * known — поля, которые у типа когда-либо были (knownFields): значения удалённого поля лежат в
+ * записях дальше, и под новым видом старый служебный текст вышел бы на сайт
  */
 export function changedFieldKinds(
   before: readonly (RecordField | CustomField)[],
   after: readonly (RecordField | CustomField)[],
+  known: readonly (RecordField | CustomField)[] = before,
   path: (string | number)[] = ['fields'],
 ): Issue[] {
-  const known = new Map(before.map((field) => [field.name, field]))
+  const byName = (fields: typeof before) => new Map(fields.map((field) => [field.name, field]))
+  const [current, former] = [byName(before), byName(known)]
   return after.flatMap((field, index) => {
-    const old = known.get(field.name)
+    const now = current.get(field.name)
+    const old = now ?? former.get(field.name)
     if (!old) return []
     const at = [...path, index]
+    const otherType =
+      old.type === 'relation' && field.type === 'relation' && old.recordType !== field.recordType
+    if (!now && (old.type !== field.type || otherType)) {
+      return [
+        {
+          path: [...at, 'name'],
+          message: `Ключ «${field.name}» был у удалённого поля «${old.label}» другого вида, и в записях остались его значения. Возьмите другой ключ`,
+        },
+      ]
+    }
     if (old.type !== field.type) {
       return [
         {
@@ -577,20 +593,58 @@ export function changedFieldKinds(
         },
       ]
     }
-    if (old.type === 'relation' && field.type === 'relation') {
-      return old.recordType === field.recordType
-        ? []
-        : [
-            {
-              path: [...at, 'recordType'],
-              message: `Связь «${old.label}» не переключить на другой тип: в записях уже выбраны записи. Добавьте новое поле`,
-            },
-          ]
+    if (otherType) {
+      return [
+        {
+          path: [...at, 'recordType'],
+          message: `Связь «${old.label}» не переключить на другой тип: в записях уже выбраны записи. Добавьте новое поле`,
+        },
+      ]
     }
-    return 'fields' in old && 'fields' in field
-      ? changedFieldKinds(old.fields, field.fields, [...at, 'fields'])
-      : []
+    if (!('fields' in field)) return []
+    const inner = (parent: typeof old | undefined) =>
+      parent && 'fields' in parent ? parent.fields : []
+    return changedFieldKinds(inner(now), field.fields, inner(former.get(field.name)), [
+      ...at,
+      'fields',
+    ])
   })
+}
+
+/**
+ * Поля, значения которых могут лежать в записях: нынешние и все удалённые, на каждом уровне. У
+ * вернувшегося поля — нынешнее определение
+ */
+export function knownFields<Field extends RecordField | CustomField>(
+  known: readonly Field[],
+  now: readonly Field[],
+): Field[] {
+  const former = new Map(known.map((field) => [field.name, field]))
+  const names = new Set(now.map((field) => field.name))
+  return [
+    ...now.map((field) => {
+      const old = former.get(field.name)
+      return old && 'fields' in old && 'fields' in field
+        ? { ...field, fields: knownFields(old.fields, field.fields) }
+        : field
+    }),
+    ...known.filter((field) => !names.has(field.name)),
+  ]
+}
+
+/** Значения без картинок, которых больше нет в медиатеке */
+export function withoutMedia(value: unknown, gone: ReadonlySet<string>): unknown {
+  if (Array.isArray(value)) {
+    return value.map((item) => withoutMedia(item, gone)).filter((item) => item !== undefined)
+  }
+  if (!isObject(value)) return value
+  if (typeof value.mediaId === 'string' && gone.has(value.mediaId)) return undefined
+  return Object.fromEntries(
+    Object.entries(value).flatMap(([name, item]) => {
+      const kept = withoutMedia(item, gone)
+      return kept === undefined ? [] : [[name, kept]]
+    }),
+  )
 }
 
 // ── Записи в API ────────────────────────────────────────────────────────────────────────────
