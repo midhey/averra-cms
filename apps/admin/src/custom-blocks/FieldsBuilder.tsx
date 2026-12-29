@@ -343,7 +343,9 @@ export function FieldSettings({
               ? options.kindLocked
                 ? 'По ключу записи находят свои значения: он не меняется'
                 : 'Латиница, цифры и _. По ключу поле находят записи и шаблон страницы'
-              : `В шаблоне: {{ ${field.name || 'ключ'} }}`
+              : inRecord
+                ? 'Латиница, цифры и _. По ключу записи находят свои значения'
+                : `В шаблоне: {{ ${field.name || 'ключ'} }}`
           }
           mono
           value={field.name}
@@ -353,7 +355,7 @@ export function FieldSettings({
         />
         <TextInput
           label="Подсказка"
-          hint={options ? 'Под полем в форме записи' : hintWhere}
+          hint={inRecord ? 'Под полем в форме записи' : hintWhere}
           value={field.hint ?? ''}
           error={error('hint')}
           onChange={(event) => set('hint', event.target.value || undefined)}
