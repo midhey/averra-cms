@@ -57,7 +57,7 @@ async function sectionExists(tx: Tx, siteId: string, slug: string) {
 /** Откатывает запись черновика, картинку которого удалили */
 class MediaGoneError extends Error {}
 
-export function sitesRepo(db: Db) {
+export function sitesRepo(db: Db | Tx) {
   const unpublished = sql<boolean>`(${pages.published} is null
     or ${pages.draft} is distinct from ${pages.published}
     or ${pages.title} is distinct from ${pages.publishedTitle})`

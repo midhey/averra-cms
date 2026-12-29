@@ -15,13 +15,13 @@ import { sitesRepo } from '../sites/repo'
 import { learnRepo } from './repo'
 import { learnStudentsRepo } from './students-repo'
 
-async function learnAppForSite(db: Db, siteId: string, appUrl: string | undefined) {
+async function learnAppForSite(db: Db | Tx, siteId: string, appUrl: string | undefined) {
   // Кабинет обслуживает только сайт установки, в том числе на старой базе с несколькими сайтами.
   return appUrl && (await sitesRepo(db).installationSite())?.id === siteId ? appUrl : undefined
 }
 
 async function learnMenuForSite(
-  db: Db,
+  db: Db | Tx,
   siteId: string,
   appUrl: string | undefined,
 ): Promise<LearnMenuLinks | null> {
@@ -36,7 +36,7 @@ async function learnMenuForSite(
 }
 
 export async function learnLanding(
-  db: Db,
+  db: Db | Tx,
   siteId: string,
   appUrl: string | undefined,
   slugs?: string[],
@@ -98,8 +98,8 @@ async function moveLearnLinks(tx: Tx, siteId: string, href: (link: string) => st
 
 /** Learn для сайта: сборка (app.ts) передаёт это модулям сайта, шапки и предпросмотра */
 export const learnForSite = (db: Db, appUrl: string | undefined): LearnForSite => ({
-  menu: (siteId) => learnMenuForSite(db, siteId, appUrl),
-  landing: (siteId, slugs) => learnLanding(db, siteId, appUrl, slugs),
+  menu: (reader, siteId) => learnMenuForSite(reader, siteId, appUrl),
+  landing: (reader, siteId, slugs) => learnLanding(reader, siteId, appUrl, slugs),
   studentCount: (siteId) => learnStudentsRepo(db).count(siteId),
   moveLinks: moveLearnLinks,
 })

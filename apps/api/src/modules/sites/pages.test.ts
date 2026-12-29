@@ -1,6 +1,6 @@
 import { hero, type PageContent, type PageContentInput } from '@averra/schema'
 import { defaultTheme } from '@averra/tokens'
-import { eq } from 'drizzle-orm'
+import { and, eq } from 'drizzle-orm'
 import { testClient } from 'hono/testing'
 import { afterAll, describe, expect, it } from 'vitest'
 import { pages as pagesTable, sites as sitesTable } from '../../db/schema'
@@ -467,6 +467,29 @@ describe('удаление страницы', () => {
       expect((await remove(site.id, 'zayavka')).status).toBe(204)
       expect((await remove(site.id, 'consent')).status).toBe(204)
       expect((await remove(site.id, 'privacy')).status).toBe(204)
+    })
+
+    it('документ формы узнаёт и по полному адресу этого сайта', async () => {
+      const site = await newSite()
+      await insertPage(site.id, 'rules')
+      await insertPage(site.id, 'zayavka')
+      const uses = async (href: string, siteUrl = 'https://пример.рф') => {
+        await db
+          .update(pagesTable)
+          .set({ published: formPage({ consentUrl: href }) as unknown as PageContent })
+          .where(and(eq(pagesTable.siteId, site.id), eq(pagesTable.slug, 'zayavka')))
+        const rules = { slug: 'rules', addresses: ['rules', 'pravila'] }
+        return legalPageUses(db, { id: site.id, settings: {} }, rules, { siteUrl })
+      }
+      for (const href of [
+        'https://пример.рф/rules/?v=1',
+        'https://xn--e1afmkfd.xn--p1ai:443/rules#p1',
+        'https://пример.рф/pravila',
+      ]) {
+        expect(await uses(href), href).toEqual([expect.stringContaining('/zayavka')])
+      }
+      expect(await uses('https://drugoy.ru/rules')).toEqual([])
+      expect(await uses('https://пример.рф/rules-2')).toEqual([])
     })
 
     it('кабинет учеников без своей политики держит /privacy: с ней соглашаются ученики', async () => {

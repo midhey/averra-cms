@@ -84,7 +84,7 @@ async function liveUses(
     tx,
     site,
     { slug: first.slug, addresses },
-    learnEnabled === undefined ? {} : { learnEnabled },
+    { siteUrl: url, ...(learnEnabled !== undefined && { learnEnabled }) },
   )
   if (legal.length === 0) return undefined
   return conflict(

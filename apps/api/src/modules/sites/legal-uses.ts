@@ -1,4 +1,4 @@
-import { legalPages, type PageContent } from '@averra/schema'
+import { legalPages, type PageContent, sameSiteRest } from '@averra/schema'
 import { eq } from 'drizzle-orm'
 import type { Db } from '../../db/client'
 import { pages } from '../../db/schema'
@@ -10,17 +10,24 @@ import { readStoredSettings } from '../shared/stored-settings'
 // ссылки форм, cookie-плашки и подвала повели бы на 404, а формы продолжали бы собирать
 // согласие со ссылкой на документ, которого нет (152-ФЗ)
 
-/** Ссылка формы ведёт на один из адресов страницы: /slug, /slug/, /slug#… или /slug?… */
-function pointsTo(href: unknown, addresses: readonly string[]) {
-  if (typeof href !== 'string' || !href.startsWith('/') || href.startsWith('//')) return false
-  const path = href.replace(/[?#].*$/, '').replace(/\/+$/, '')
+/**
+ * Ссылка формы ведёт на один из адресов страницы: /slug, /slug/, /slug#… или /slug?…, в том числе
+ * полная — https://этот-сайт/slug
+ */
+function pointsTo(href: unknown, { addresses, siteUrl }: Target) {
+  if (typeof href !== 'string' || href.startsWith('//')) return false
+  const own = href.startsWith('/') ? href : sameSiteRest(href, siteUrl)
+  if (own === undefined) return false
+  const path = own.replace(/[?#].*$/, '').replace(/\/+$/, '')
   return addresses.some((slug) => path === `/${slug}`)
 }
+
+type Target = { addresses: readonly string[]; siteUrl: string | null }
 
 /** Страница из базы: данные старых версий могли не пройти нынешнюю схему, читаем осторожно */
 type StoredContent = PageContent | null
 
-function formUses(content: StoredContent, addresses: readonly string[]) {
+function formUses(content: StoredContent, target: Target) {
   const raw: unknown = content?.blocks
   const blocks: readonly unknown[] = Array.isArray(raw) ? raw : []
   const uses: { title: string; what: 'policy' | 'consent' }[] = []
@@ -29,8 +36,8 @@ function formUses(content: StoredContent, addresses: readonly string[]) {
     const { type, props } = block as { type?: unknown; props?: Record<string, unknown> }
     if (type !== 'form' || typeof props !== 'object' || props === null) continue
     const title = typeof props.title === 'string' && props.title !== '' ? props.title : 'Форма'
-    if (pointsTo(props.policyUrl, addresses)) uses.push({ title, what: 'policy' })
-    if (pointsTo(props.consentUrl, addresses)) uses.push({ title, what: 'consent' })
+    if (pointsTo(props.policyUrl, target)) uses.push({ title, what: 'policy' })
+    if (pointsTo(props.consentUrl, target)) uses.push({ title, what: 'consent' })
   }
   return uses
 }
@@ -38,13 +45,14 @@ function formUses(content: StoredContent, addresses: readonly string[]) {
 /**
  * Где страница slug служит политикой или согласием — подписи для людей, без повторов. Пусто —
  * ссылок нет. Формы считаются и в черновиках: черновик опубликуют, и ссылка выйдет на сайт.
- * addresses — нынешний адрес и прежние (pageAddresses): форма может ссылаться и на прежний
+ * addresses — нынешний адрес и прежние (pageAddresses): форма может ссылаться и на прежний. siteUrl —
+ * адрес сайта, по нему узнаются полные ссылки
  */
 export async function legalPageUses(
   db: Db | Tx,
   site: { id: string; settings: unknown },
   { slug, addresses }: { slug: string; addresses: readonly string[] },
-  { learnEnabled = false }: { learnEnabled?: boolean } = {},
+  { learnEnabled = false, siteUrl }: { learnEnabled?: boolean; siteUrl?: string | null } = {},
 ) {
   const uses: string[] = []
   const { cookies, cabinet } = readStoredSettings(site.settings)
@@ -64,6 +72,7 @@ export async function legalPageUses(
   if (cabinet.enabled && policyPage === '' && slug === legalPages.privacy.slug) {
     uses.push('политика конфиденциальности личного кабинета (с ней соглашаются при регистрации)')
   }
+  const target = { addresses, siteUrl: siteUrl ?? null }
   const rows = await db
     .select({
       slug: pages.slug,
@@ -76,7 +85,7 @@ export async function legalPageUses(
     .where(eq(pages.siteId, site.id))
   for (const row of rows) {
     if (row.slug === slug) continue
-    const found = [...formUses(row.published, addresses), ...formUses(row.draft, addresses)]
+    const found = [...formUses(row.published, target), ...formUses(row.draft, target)]
     for (const { title, what } of found) {
       const role = what === 'policy' ? 'политика' : 'согласие'
       // У шаблона страницы записи своего адреса нет — называем его по имени

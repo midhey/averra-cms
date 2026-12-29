@@ -34,6 +34,7 @@ import {
   learnUnits,
   users,
 } from '../../db/schema'
+import type { Tx } from '../../mail/outbox'
 import { moduleGrantTables, publishedUnitModule } from './student-access'
 
 export const courseIs = (siteId: string, slug: string) =>
@@ -107,7 +108,7 @@ const unitRevisionSummary = {
   author: users.name,
 }
 
-export function learnRepo(db: Db) {
+export function learnRepo(db: Db | Tx) {
   function hasGrant(studentId: string | undefined, now: Date) {
     if (!studentId) return sql<boolean>`false`
     const direct = exists(
