@@ -579,6 +579,31 @@ describe('Продажа доступа к материалам', () => {
     expect(await summary()).toMatchObject({ received: 149050, refunds: 149050 })
   })
 
+  it.each([
+    ['частичный', 50000, { status: 'succeeded', sale: 2, paid: 1, refund: 0 }],
+    ['полный', 149050, { status: 'refunded', sale: 0, paid: 0, refund: 1 }],
+  ] as const)(
+    '%s возврат пришёл раньше уведомления об оплате: письма — по итогу покупки',
+    async (_kind, kopecks, expected) => {
+      await offer()
+      const student = await login()
+      const created = await createPayment(await product(), student.headers)
+      fake.setPayment(created.remote, { status: 'succeeded', method: 'bank_card' })
+      const refund = fake.cabinetRefund(created.remote, kopecks)
+      expect((await notify('refund.succeeded', refund)).status).toBe(200)
+      await settle(created.remote)
+      expect((await notify('refund.succeeded', refund)).status).toBe(200)
+
+      expect((await saved(created.id)).status).toBe(expected.status)
+      const letters = await api.db.select().from(mailOutbox)
+      const count = (name: string) => letters.filter(({ template }) => template === name).length
+      expect(count('learn-sale')).toBe(expected.sale)
+      expect(count('learn-access-paid')).toBe(expected.paid)
+      expect(count('learn-refund')).toBe(expected.refund)
+      expect(count('learn-sale-no-access')).toBe(0)
+    },
+  )
+
   it('два частичных возврата из кабинета на всю сумму закрывают платёж и снимают доступ', async () => {
     await offer()
     const student = await login()

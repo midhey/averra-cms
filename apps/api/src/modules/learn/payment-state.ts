@@ -206,6 +206,7 @@ export function paymentState(db: Db, effects: PaymentEffects, provider: string) 
 
       const now = new Date()
       let mailQueued = false
+      let opened: { expiresAt: Date | null } | undefined
       if (remote && payment.status === 'pending') {
         const grant =
           remote.status === 'succeeded' ? await grantPaymentAccess(tx, payment, now) : undefined
@@ -239,10 +240,7 @@ export function paymentState(db: Db, effects: PaymentEffects, provider: string) 
             providerRefundId: null,
           }),
         })
-        if (payment.status === 'succeeded' && refund?.status !== 'succeeded' && !refused) {
-          await queuePaymentMail(tx, effects, payment, now, access)
-          mailQueued = true
-        }
+        opened = access
         // Продажа без доступа выглядела бы для владельца обычной: он мог бы выбить чек. Сообщаем
         // сразу. Удалённому ученику письмо о возврате не придёт, а о двойной оплате он может спросить
         if (grant === 'no_student' || grant === 'duplicate') {
@@ -306,6 +304,12 @@ export function paymentState(db: Db, effects: PaymentEffects, provider: string) 
           await queueNoAccessMail(tx, effects, payment, now, 'rejected')
           mailQueued = true
         }
+      }
+      // После учёта возврата: он мог прийти раньше уведомления об оплате. Частичный покупку не
+      // отменяет, а о полностью возвращённой ученику уже ушло письмо о возврате
+      if (opened && payment.status === 'succeeded') {
+        await queuePaymentMail(tx, effects, payment, now, opened)
+        mailQueued = true
       }
       return { payment, mailQueued }
     })
