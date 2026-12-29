@@ -81,6 +81,31 @@ describe('страницы сайта', () => {
     expect(sitePages([stored('index')], undefined, noCourse).allPages).toHaveLength(1)
   })
 
+  it('пустой список записей — как скрытый блок: ссылка меню на него не выводится', () => {
+    const list = (id: string, recordType: string, title?: string) => ({
+      id,
+      type: 'record-list',
+      props: { recordType, ...(title && { title }) },
+    })
+    const blocks = [list('main', 'gone', 'Услуги'), list('full', 'uslugi'), list('empty', 'gone')]
+    const { links } = sitePages([stored('uslugi', blocks)], data([record('remont')]), noCourse)
+    // Первый список с заголовком остаётся и пустым: в нём главный заголовок страницы
+    expect(links[0]).toEqual({
+      slug: 'uslugi',
+      blockIds: ['main', 'full'],
+      hiddenBlockIds: ['empty'],
+    })
+  })
+
+  it('карта сайта: у страницы со списком записей даты нет — список менялся и без неё', () => {
+    const list = { id: 'list', type: 'record-list', props: { recordType: 'uslugi' } }
+    const { allPages } = sitePages([stored('ceny'), stored('raboty', [list])], data([]), noCourse)
+    const site = { url: 'https://remont.example', settings: { hideFromSearch: false } }
+    const xml = sitemapXml(site as Parameters<typeof sitemapXml>[0], allPages)
+    expect(xml).toContain('/ceny/</loc><lastmod>2026-12-01</lastmod>')
+    expect(xml).toContain('/raboty/</loc></url>')
+  })
+
   it('карта сайта: дата страницы записи — запись или шаблон, что позже', () => {
     const { allPages } = sitePages(
       [],

@@ -100,10 +100,13 @@ export const optionalCardFields = (fields: readonly RecordField[]) =>
 export const filterField = (fields: readonly RecordField[]) =>
   fields.find((field) => field.inCard && (field.type === 'relation' || field.type === 'select'))
 
-/** Число по-русски: разряды отделяются от пяти цифр, поэтому год остаётся годом */
+/**
+ * Число по-русски, со всеми введёнными знаками: допуск 0,0000004 нулём стать не должен. Разряды
+ * отделяются от пяти цифр, поэтому год остаётся годом
+ */
 export const formatRecordNumber = (value: number) =>
   new Intl.NumberFormat('ru-RU', {
-    maximumFractionDigits: 6,
+    maximumFractionDigits: 20,
     useGrouping: Math.abs(value) >= 10_000,
   }).format(value)
 
@@ -371,6 +374,14 @@ export function recordFieldViews(
     return field && value ? [{ name, title: title?.trim() || field.label, value }] : []
   })
 }
+
+/** Все ссылки из значений полей, в том числе внутри групп и пунктов */
+export const recordFieldLinks = (views: readonly RecordFieldView[]): ButtonLink[] =>
+  views.flatMap(({ value }) => {
+    if (value.kind === 'link') return [value.link]
+    if (value.kind === 'group') return recordFieldLinks(value.fields)
+    return value.kind === 'items' ? recordFieldLinks(value.items.flat()) : []
+  })
 
 const nestedViews = (
   fields: readonly CustomField[],

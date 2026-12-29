@@ -93,14 +93,15 @@ function menuSections(header: Header | null, links: SitePages['links']) {
 function pageEntry(input: SearchIndexInput, page: SitePage): SearchEntry {
   const text = pageText(input, page)
   const summary = page.content.seo?.description?.trim() || descriptionOf(text.paragraph)
+  // У главной нет крошек, и её название посетитель видит только в заголовке вкладки
+  const title = page.slug === MAIN_PAGE_SLUG ? documentTitle(input.site, page) : page.title
   return {
-    // У главной нет крошек, и её название посетитель видит только в заголовке вкладки
-    title: page.slug === MAIN_PAGE_SLUG ? documentTitle(input.site, page) : page.title,
+    title,
     href: canonicalPath(page.slug),
     place: 'Страница',
     in: SEARCH_PAGES_KEY,
     summary,
-    lines: settledLines(text.lines, [page.title, summary]),
+    lines: settledLines(text.lines, [title, summary]),
   }
 }
 

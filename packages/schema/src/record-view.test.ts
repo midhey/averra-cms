@@ -11,6 +11,7 @@ import {
   formatRecordNumber,
   optionalCardFields,
   recordCard,
+  recordFieldLinks,
   recordFieldViews,
   recordIndex,
   recordListView,
@@ -113,6 +114,15 @@ describe('карточка записи', () => {
   it('год остаётся годом, а большие числа — с разрядами', () => {
     expect(formatRecordNumber(2026)).toBe('2026')
     expect(formatRecordNumber(180000).replaceAll(/\s/g, ' ')).toBe('180 000')
+  })
+
+  it('дробь — со всеми знаками: малое число нулём не становится', () => {
+    expect([0.0000004, -0.0000004, 0.1234567, 0].map(formatRecordNumber)).toEqual([
+      '0,0000004',
+      '-0,0000004',
+      '0,1234567',
+      '0',
+    ])
   })
 })
 
@@ -267,6 +277,22 @@ describe('поля записи на её странице', () => {
         },
       ],
     ])
+  })
+
+  it('ссылки — и из групп, и из пунктов', () => {
+    const link = (href: string) => ({ kind: 'link' as const, link: { label: 'Да', href } })
+    const view = (value: Parameters<typeof recordFieldLinks>[0][number]['value']) => ({
+      name: 'a',
+      title: 'А',
+      value,
+    })
+    const found = recordFieldLinks([
+      view(link('/1')),
+      view({ kind: 'text', text: '/no' }),
+      view({ kind: 'group', fields: [view(link('/2'))] }),
+      view({ kind: 'items', items: [[view(link('/3'))], [view(link('/4'))]] }),
+    ])
+    expect(found.map(({ href }) => href)).toEqual(['/1', '/2', '/3', '/4'])
   })
 
   it('свой заголовок, список с галочками, фото сеткой и связи ссылками', () => {

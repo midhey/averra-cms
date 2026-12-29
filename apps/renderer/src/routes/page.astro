@@ -209,6 +209,7 @@ const pageKeys = [...new Set([...placeKeys, ...customBlockKeysOf(page.content)])
 const needed = windowsAndBehaviors({
   page,
   pages,
+  records,
   chromeLinks: [
     ...(header?.menu ?? []),
     ...(header?.button ? [header.button] : []),

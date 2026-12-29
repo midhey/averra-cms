@@ -1,6 +1,9 @@
 import {
+  listedRecords,
+  mainHeadingBlock,
   type PageContent,
   type RecordIndex,
+  type RecordListProps,
   recordIndex,
   recordPages,
   type SiteRecord,
@@ -17,7 +20,10 @@ export type SitePage = {
   hiddenBlockIds: string[]
   /** Версия страницы для форм (?v=); у записи — версия шаблона */
   publishedAt: string | null
-  /** Когда менялась страница записи: запись или её шаблон, что позже — для sitemap.xml */
+  /**
+   * Когда менялась страница, для sitemap.xml: у записи — она сама или шаблон, что позже. null — не
+   * сказать: в списке записей могло поменяться что угодно, а снятая запись даты не оставляет
+   */
   modifiedAt?: string | null
   record?: SiteRecord
   /** Рамка под содержимое API (кабинет, поиск): в списках страниц её нет */
@@ -52,10 +58,12 @@ export function sitePages(
         .map((block) => block.id),
     ],
   })
-  const pages: SitePage[] = stored.map((page) => ({
-    ...page,
-    ...settled(page.content as PageContent, page.hiddenBlockIds),
-  }))
+  const pages: SitePage[] = stored.map((page) =>
+    dated({
+      ...page,
+      ...settled(page.content as PageContent, page.hiddenBlockIds),
+    }),
+  )
   const records: RecordIndex = recordIndex(
     data && {
       ...data,
@@ -71,7 +79,9 @@ export function sitePages(
   const bySlug = new Map(pages.map((page) => [page.slug, page]))
   // Адреса страниц и записей API не даёт занять дважды. Если это всё же случилось, остаётся обычная
   // страница: два файла по одному пути собрать нельзя
-  const own: SitePage[] = recordPages(records).filter((page) => !bySlug.has(page.slug))
+  const own: SitePage[] = recordPages(records)
+    .filter((page) => !bySlug.has(page.slug))
+    .map(dated)
   for (const page of own) bySlug.set(page.slug, page)
   const allPages = [...pages, ...own]
   return {
@@ -82,11 +92,15 @@ export function sitePages(
     bySlug,
     records,
     /** Куда может вести ссылка меню */
-    links: allPages.map(({ slug, content, hiddenBlockIds }) => ({
-      slug,
-      blockIds: content.blocks.map((block) => block.id),
-      hiddenBlockIds,
-    })),
+    links: allPages.map((page) => {
+      const empty = new Set(emptyLists(page, records))
+      const ids = page.content.blocks.map((block) => block.id)
+      return {
+        slug: page.slug,
+        blockIds: ids.filter((id) => !empty.has(id)),
+        hiddenBlockIds: [...page.hiddenBlockIds, ...empty],
+      }
+    }),
     /**
      * По странице на каждый набор блоков: обычные и первая запись каждого типа — блоки у записей
      * типа общие. Для вопросов ко всему сайту: есть ли на нём форма
@@ -97,3 +111,19 @@ export function sitePages(
     ],
   }
 }
+
+const dated = <P extends SitePage>(page: P): P =>
+  page.content.blocks.some((block) => block.type === 'record-list')
+    ? { ...page, modifiedAt: null }
+    : page
+
+/**
+ * Списки, в которых сейчас нет ни одной записи: на странице их нет вместе с якорем, и пункт меню вёл
+ * бы в никуда. Список с главным заголовком страницы остаётся и пустым (RecordList)
+ */
+const emptyLists = ({ content, record }: SitePage, records: RecordIndex) =>
+  content.blocks.flatMap((block) => {
+    if (block.type !== 'record-list' || block === mainHeadingBlock(content.blocks)) return []
+    const listed = listedRecords(block.props as RecordListProps, records, record)
+    return listed && listed.records.length > 0 ? [] : [block.id]
+  })
