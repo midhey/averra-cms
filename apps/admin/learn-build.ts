@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import type { Plugin } from 'vite'
-import { unsupportedIn } from './browser-support.ts'
+import { unsupportedArrayMethodsIn, unsupportedIn } from './browser-support.ts'
 
 const publicFiles = ['learn.webmanifest', 'learn-icon-192.png', 'learn-icon-512.png']
 
@@ -44,6 +44,10 @@ export function learnBuild(): Plugin {
           const [problem] = unsupportedIn(source)
           if (problem)
             this.error(`Кабинет ученика не откроется на старом iPhone: ${file} — ${problem}`)
+        }
+        for (const [file, output] of Object.entries(bundle)) {
+          const [problem] = output.type === 'chunk' ? unsupportedArrayMethodsIn(output.code) : []
+          if (problem) this.error(`Админка сломается на старом iPhone: ${file} — ${problem}`)
         }
         const shell = ['learn.html', ...publicFiles, ...assets].map((file) => `/${file}`)
         const hash = createHash('sha256').update(html)

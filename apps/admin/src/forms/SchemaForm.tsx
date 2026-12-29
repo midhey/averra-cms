@@ -31,6 +31,7 @@ import {
   type JsonSchema,
   singleLineItem,
 } from './json-schema'
+import { removeAt } from './list'
 import { getIn, type Path, pathKey, setIn } from './path'
 import styles from './SchemaForm.module.scss'
 
@@ -475,7 +476,7 @@ function LineListField({
                   onRemove={(item) => {
                     const targets = neighbourTargets(item, '[data-remove-line]')
                     itemKeys.remove(index)
-                    onChange(path, items.toSpliced(index, 1))
+                    onChange(path, removeAt(items, index))
                     focusAfterRemoval([...targets, () => addButton.current])
                   }}
                 >

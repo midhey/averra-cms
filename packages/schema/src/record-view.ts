@@ -490,7 +490,7 @@ export function recordPage(record: SiteRecord, index: RecordIndex): SiteRecordPa
     content: { ...content, seo: recordSeo(record, index) },
     hiddenBlockIds: template.hiddenBlockIds,
     publishedAt: template.publishedAt,
-    modifiedAt: dates.toSorted().at(-1) ?? null,
+    modifiedAt: dates.sort().at(-1) ?? null,
     record,
   }
 }

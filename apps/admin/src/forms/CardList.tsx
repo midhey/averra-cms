@@ -4,6 +4,7 @@ import { ItemActions } from '../ui/ItemActions'
 import { DragHandle, SortableList, useSortableItem } from '../ui/SortableList'
 import { moveItem, type SortableNoun } from '../ui/sortable'
 import { useItemKeys } from './item-keys'
+import { removeAt } from './list'
 import styles from './SchemaForm.module.scss'
 
 type CardListProps<Item> = {
@@ -73,7 +74,7 @@ export function CardList<Item>({
               onMove={move}
               onRemove={() => {
                 itemKeys.remove(index)
-                onChange(items.toSpliced(index, 1))
+                onChange(removeAt(items, index))
               }}
             >
               {children(item, index)}

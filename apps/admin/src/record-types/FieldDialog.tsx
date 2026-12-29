@@ -2,6 +2,7 @@ import { CUSTOM_BLOCK_LIMITS, type RecordFieldInput, RecordFields } from '@averr
 import { type FormEvent, useId, useRef, useState } from 'react'
 import { countFields, FieldSettings, type RecordFieldOptions } from '../custom-blocks/FieldsBuilder'
 import { zodFieldErrors } from '../forms/field-errors'
+import { replaceAt } from '../forms/list'
 import { Button } from '../ui/Button'
 import { Dialog } from '../ui/Dialog'
 import { InlineAlert } from '../ui/InlineAlert'
@@ -30,7 +31,7 @@ export function FieldDialog({ fields, index, options, onDone, onClose }: FieldDi
   const [ownName, setOwnName] = useState(existing !== undefined)
   const [attempted, setAttempted] = useState(false)
   const others = fields.filter((_, at) => at !== index)
-  const next = fields.toSpliced(index, 1, field)
+  const next = replaceAt(fields, index, field)
   const parsed = RecordFields.safeParse(next)
   const errors = attempted ? zodFieldErrors(parsed.error) : {}
   // Ошибка не у этого поля: например, «выделенное поле одно» стоит у второго из двух

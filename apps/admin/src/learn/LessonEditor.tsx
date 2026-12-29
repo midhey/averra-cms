@@ -18,6 +18,7 @@ import { type EditorBlock, insertBlock, removeBlock, updateBlockProps } from '..
 import { stableJson } from '../editor/draft-state'
 import { useDraftActions } from '../editor/use-draft-save'
 import { type ApiIssue, ApiRequestError, apiRequestError, messageOf } from '../errors'
+import { replaceAt } from '../forms/list'
 import { SchemaForm } from '../forms/SchemaForm'
 import { canManageCourses, canPublishLessons } from '../permissions'
 import { siteQuery } from '../queries'
@@ -356,7 +357,7 @@ export function LessonEditor(props: EditorProps) {
         type,
       },
     }
-    change({ fields, blocks: blocks.with(position, replacement) })
+    change({ fields, blocks: replaceAt(blocks, position, replacement) })
   }
 
   const metadataErrors = errorsUnder(
