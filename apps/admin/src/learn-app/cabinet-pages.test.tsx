@@ -231,6 +231,36 @@ it('показывает своё достижение с картинкой и 
   expect(studentStore.getSnapshot().state.achievements[badge.id]).toMatch(/^\d{4}-\d{2}-\d{2}$/)
 })
 
+it('выдаёт сертификат уровня и достижение за него по объединённому прогрессу', {
+  timeout: cabinetTestTimeout,
+}, async () => {
+  const level = LearnCourseOutline.parse({
+    ...photo,
+    slug: 'english',
+    modules: [{ id: 'a1', level: 'A1', title: 'A1', description: '' }],
+    units: photo.units.map((unit) => ({ ...unit, moduleId: 'a1' })),
+  })
+  const lessons = Object.fromEntries(
+    level.units.flatMap((unit) =>
+      unit.lessons.map(({ id }) => [id, { score: 1, completedAt: '2026-12-01' }]),
+    ),
+  )
+  await openCabinet(level, undefined, undefined, {
+    state: {
+      ...initialLearnState(),
+      courses: { english: { lessons, certificates: {}, placement: null } },
+    },
+    personal: [level],
+  })
+  const { studentStore } = await import('./student-store')
+  await waitFor(() =>
+    expect(studentStore.getSnapshot().state).toMatchObject({
+      courses: { english: { certificates: { a1: '2026-12-01' } } },
+      achievements: { level: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/) },
+    }),
+  )
+})
+
 it('завершает последнее задание из общей панели и показывает XP за каждую попытку', {
   timeout: cabinetTestTimeout,
 }, async () => {
