@@ -1,4 +1,4 @@
-import { initialLearnState, type LearnSyncSnapshot } from '@averra/schema'
+import { applyLearnBatch, initialLearnState, type LearnSyncSnapshot } from '@averra/schema'
 import { expect, it } from 'vitest'
 import { createAccountStore } from './account-store'
 import { createStudentStore } from './student-store'
@@ -246,6 +246,36 @@ it('файл прогресса при объединении — снимок: 
     expect(local.getSnapshot().state.xp).toBe(0)
     account.close(id, true)
   }
+})
+
+it('один файл с двух устройств, не видевших друг друга, прибавляется к аккаунту один раз', () => {
+  const file = { ...guest, xp: 100, activity: { [completedAt]: 60, '2026-01-13': 40 } }
+  let server: LearnSyncSnapshot = {
+    ...emptySnapshot(),
+    state: { ...guest, xp: 20, activity: { [completedAt]: 20 } },
+  }
+  // Оба устройства получили снимок аккаунта и подтвердили объединение до отправки пакетов
+  const batches = [fixture(), fixture()].flatMap(({ account }) => {
+    account.importGuest(file)
+    account.open(id)
+    account.receive(id, server)
+    account.migrate(true)
+    expect(account.getSnapshot().state).toMatchObject({ xp: 100, activity: file.activity })
+    const entry = account.next(id)
+    return entry ? [entry.batch] : []
+  })
+  expect(batches).toHaveLength(2)
+  for (const batch of batches) server = applyLearnBatch(server, batch)
+  expect(server.state).toMatchObject({ xp: 100, activity: file.activity })
+  // Новая работа поверх перенесённого прибавляется как обычно
+  const more = {
+    id: another,
+    stats: { xp: 10, activity: [[completedAt, 10]] as [string, number][] },
+  }
+  expect(applyLearnBatch(server, more).state).toMatchObject({
+    xp: 110,
+    activity: { [completedAt]: 70 },
+  })
 })
 
 it('откладывает и отклоняет пакеты, считает пропущенные сервером записи', () => {

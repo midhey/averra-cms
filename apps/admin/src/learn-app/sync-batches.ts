@@ -155,9 +155,10 @@ export function packBatches(parts: Parts, stats: Stats, budget: number): LearnSy
 /**
  * Пакеты переноса гостевого прогресса в аккаунт. Прогресс, накопленный гостем, — новая работа: опыт
  * и активность прибавляются к аккаунту. fromFile — гость загрузил файл, то есть снимок, который,
- * возможно, уже есть в аккаунте: тогда разница считается от счётчиков аккаунта, и сервер получает
- * только то, на что файл больше, — по опыту и по каждому дню. Уроки, сертификаты, достижения и
- * карточки сводятся максимумом и последней правкой и так
+ * возможно, уже есть в аккаунте: тогда уходят сами счётчики файла, а большее выбирает сервер. Разница,
+ * посчитанная здесь, удвоила бы опыт: второе устройство могло объединить тот же файл раньше, чем это
+ * узнало о первом. Уроки, сертификаты, достижения и карточки сводятся максимумом и последней правкой
+ * и так
  */
 export function anonymousBatches(
   anonymous: LearnStudentState,
@@ -165,10 +166,10 @@ export function anonymousBatches(
   now: string,
   fromFile = false,
 ) {
-  const base = initialLearnState()
   // Метка переноса: сервер сверит доступ к закрытым урокам на сейчас (LearnSyncBatch.imported)
+  const imported = fromFile ? ('file' as const) : (true as const)
   return learnBatches(
-    fromFile ? { ...base, xp: server.state.xp, activity: server.state.activity } : base,
+    initialLearnState(),
     {
       ...anonymous,
       name: server.state.name ? '' : anonymous.name,
@@ -177,7 +178,7 @@ export function anonymousBatches(
     now,
     [],
     true,
-  ).map((batch) => ({ ...batch, imported: true as const }))
+  ).map((batch) => ({ ...batch, imported }))
 }
 
 /**
@@ -197,7 +198,7 @@ export function splitBatch(batch: LearnSyncBatch): LearnSyncBatch[] | undefined 
   const packed = packBatches(parts, stats, learnBatchBytes - batchReserveBytes)
   // Части пакета переноса остаются переносом
   const batches = batch.imported
-    ? packed.map((part) => ({ ...part, imported: true as const }))
+    ? packed.map((part) => ({ ...part, imported: batch.imported }))
     : packed
   return batches.length < 2 && batchRecords(batches) === batchRecords([batch]) ? undefined : batches
 }
