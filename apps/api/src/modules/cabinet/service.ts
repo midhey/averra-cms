@@ -96,7 +96,7 @@ export function createCabinet(db: Db, { origin, secret, secretBox, addons = [] }
       await db.transaction(async (tx) => {
         await lockAccountEmail(tx, email)
         await dropConfirmation(tx, registration(site.id, email))
-        await failQueuedCodes(tx, { siteId: site.id, email, template: 'account-login' })
+        await failQueuedCodes(tx, { siteId: site.id, email })
         const code = await accounts.issueCode(tx, email)
         await enqueueMail(tx, {
           template: 'account-login',

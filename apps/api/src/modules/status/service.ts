@@ -16,7 +16,7 @@ import {
 } from '@averra/schema'
 import { sql } from 'drizzle-orm'
 import type { Db } from '../../db/client'
-import { LINK_EXPIRED_ERROR } from '../../mail/outbox'
+import { CODE_REPLACED_ERROR, LINK_EXPIRED_ERROR } from '../../mail/outbox'
 import { publicChecks, publicMonitoringEnabled } from '../../notifications/public-watch'
 
 // Состояние установки: одно для владельца в админке (GET /api/status) и для студии
@@ -143,12 +143,14 @@ async function dbFacts(db: Db, now: Date) {
     // Письмо с истёкшей ссылкой (код входа, сброс пароля) не повторить, и само по себе оно не сбой
     // почты: оно ждало, пока почта не работала. Как только после него ушло любое письмо, почта
     // снова в порядке — такое письмо остаётся в журнале очереди, но внимания не требует. Пока
-    // ничего не уходит, оно считается: это и есть сигнал, что почта сломана
+    // ничего не уходит, оно считается: это и есть сигнал, что почта сломана. Письмо с прежним кодом
+    // входа погасил новый запрос: человек ждёт следующее письмо, и считать здесь нечего
     const [mail] = rowsOf(
       await db.execute(sql`
         select
           count(*) filter (
             where status = 'failed' and coalesce(last_attempt_at, created_at) > ${since.toISOString()}::timestamptz
+              and last_error is distinct from ${CODE_REPLACED_ERROR}
               and not (
                 last_error = ${LINK_EXPIRED_ERROR}
                 and coalesce(last_attempt_at, created_at) < coalesce(

@@ -8,10 +8,11 @@ import { createPasswordConfirmation } from './auth/confirm-password'
 import { type AuthEnv, authenticate } from './auth/middleware'
 import type { Db } from './db/client'
 import { errorForLog } from './log-error'
+import { dailyMailLimits } from './mail/daily-limits'
 import type { IconRenderer } from './media/favicon'
 import type { ImageProcessor } from './media/processor'
 import type { MediaStorage } from './media/storage'
-import { createUnsentCodes } from './modules/accounts/limits'
+import { createLoginCodeGate } from './modules/accounts/limits'
 import { authRoutes } from './modules/auth/routes'
 import { buildsRoutes } from './modules/builds/routes'
 import { cabinetAdminRoutes } from './modules/cabinet/admin-routes'
@@ -184,7 +185,15 @@ export function createApp(deps: AppDeps) {
       windowMs: RESET_PASSWORD_REQUESTS_PER_IP.window * 1000,
     }),
   }
-  const unsentCodes = createUnsentCodes()
+  const requestCode = createLoginCodeGate(db, {
+    onDayLimit: (limit, now) =>
+      log(
+        `[${now.toISOString()}] Вход на сайт: исчерпан суточный предел кодов входа ` +
+          `(${limit.max} писем${limit === dailyMailLimits.loginCodes ? '' : ' на новые адреса'}), ` +
+          'новые коды не отправляются. Похоже на рассылку на чужие адреса: проверьте запросы ' +
+          '/api/account/code и /api/learn/app/auth/request',
+      ),
+  })
   // Один счётчик неудач на все пути, которыми вошедший проверяет свой пароль по HTTP:
   // повторный пароль для настроек почты и смена пароля. Двух счётчиков хватило бы на вдвое
   // больший перебор
@@ -376,8 +385,7 @@ export function createApp(deps: AppDeps) {
         cabinet: deps.cabinet,
         siteUrl: deps.siteUrl,
         mail,
-        log,
-        unsentCodes,
+        requestCode,
         frame: deps.accountFrame,
       }),
     )
@@ -400,7 +408,7 @@ export function createApp(deps: AppDeps) {
     learnAuth: deps.learnAuth,
     siteUrl: deps.siteUrl,
     attemptRetentionDays: deps.learnAttemptRetentionDays ?? learnAttemptRetentionDays.default,
-    unsentCodes,
+    requestCode,
     log,
   }
   const sales =

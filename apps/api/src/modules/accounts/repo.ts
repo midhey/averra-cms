@@ -1,4 +1,4 @@
-import { and, desc, eq, gt, lt, sql } from 'drizzle-orm'
+import { and, desc, eq, gt, inArray, lt, sql } from 'drizzle-orm'
 import { hashVerificationIdentifier } from '../../auth/password-reset'
 import {
   mailOutbox,
@@ -7,7 +7,7 @@ import {
   siteUsers,
   siteVerifications,
 } from '../../db/schema'
-import type { DbOrTx, Tx } from '../../mail/outbox'
+import { CODE_REPLACED_ERROR, type DbOrTx, type Tx } from '../../mail/outbox'
 import type { MailTemplateId } from '../../mail/templates'
 
 /** Вход, регистрация, приглашение и удаление по одному адресу идут по очереди и видят друг друга */
@@ -40,6 +40,9 @@ export async function dropCode(tx: Tx, email: string) {
     .where(eq(siteVerifications.identifier, await codeIdentifier(email)))
 }
 
+/** Письма с кодом входа. Код у адреса один на все места входа, поэтому и гаснут они вместе */
+const CODE_MAILS = ['account-login', 'learn-login'] satisfies MailTemplateId[]
+
 /**
  * Погасить неотправленные письма с прежним кодом. Не удаляем: по строкам очереди считаются суточные
  * пределы кодов (mail/daily-limits.ts), и удаление обнуляло бы счёт — каждый новый код давал бы ещё
@@ -47,7 +50,7 @@ export async function dropCode(tx: Tx, email: string) {
  */
 export async function failQueuedCodes(
   tx: Tx,
-  { siteId, email, template }: { siteId: string; email: string; template: MailTemplateId },
+  { siteId, email }: { siteId: string; email: string },
 ) {
   await tx
     .update(mailOutbox)
@@ -56,13 +59,13 @@ export async function failQueuedCodes(
       data: null,
       claimId: null,
       lockedUntil: null,
-      lastError: 'Запрошен новый код: это письмо не отправлено',
+      lastError: CODE_REPLACED_ERROR,
     })
     .where(
       and(
         eq(mailOutbox.siteId, siteId),
         eq(mailOutbox.recipient, email),
-        eq(mailOutbox.template, template),
+        inArray(mailOutbox.template, CODE_MAILS),
         eq(mailOutbox.status, 'pending'),
       ),
     )

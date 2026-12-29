@@ -6,8 +6,8 @@ import type { ContentfulStatusCode } from 'hono/utils/http-status'
 import { z } from 'zod'
 import type { Db } from '../../db/client'
 import { mailboxKey } from '../../mail/mailbox-key'
-import { createRateLimiter, type RateLimiter } from '../../rate-limit'
-import { createLoginCodeGate, requestCodeLimits, verifyCodeLimits } from '../accounts/limits'
+import { createRateLimiter } from '../../rate-limit'
+import { type LoginCodeGate, requestCodeLimits, verifyCodeLimits } from '../accounts/limits'
 import { pagePath } from '../leads/service'
 import type { MailDeps } from '../mail/routes'
 import { policyUrlOf } from '../settings/policy-url'
@@ -79,9 +79,8 @@ type CabinetDeps = {
   cabinet: Cabinet | undefined
   siteUrl: string | undefined
   mail: MailDeps
-  log: (message: string) => void
-  /** Запросы кода, по которым письмо не ушло: общий счёт с Learn (createUnsentCodes) */
-  unsentCodes: RateLimiter
+  /** Пределы кодов входа: общие с Learn (createLoginCodeGate) */
+  requestCode: LoginCodeGate
   /** Рамка кабинета из текущей версии сайта. undefined — ещё не собрана */
   frame?: (() => Promise<string | undefined>) | undefined
 }
@@ -93,15 +92,7 @@ type Site = NonNullable<Awaited<ReturnType<ReturnType<typeof sitesRepo>['install
  * (auth/middleware.ts): вход свой. Каждая запись проверяет Origin — чужая страница не отправит
  * форму за человека, хотя cookie и так SameSite=Strict
  */
-export function cabinetRoutes({
-  db,
-  cabinet,
-  siteUrl,
-  mail,
-  log,
-  unsentCodes,
-  frame,
-}: CabinetDeps) {
+export function cabinetRoutes({ db, cabinet, siteUrl, mail, requestCode, frame }: CabinetDeps) {
   const sites = sitesRepo(db)
   const limiters = (limits: { ip: number; email: number; windowMs: number }) => ({
     ip: createRateLimiter({ max: limits.ip, windowMs: limits.windowMs }),
@@ -110,14 +101,6 @@ export function cabinetRoutes({
   const sendByIp = createRateLimiter({
     max: requestCodeLimits.ip,
     windowMs: requestCodeLimits.windowMs,
-  })
-  const requestCode = createLoginCodeGate(db, {
-    unsentCodes,
-    onDayLimit: (limit, now) =>
-      log(
-        `[${now.toISOString()}] Личный кабинет: исчерпан суточный предел кодов входа ` +
-          `(${limit.max} писем). Похоже на рассылку на чужие адреса`,
-      ),
   })
   const verify = limiters(verifyCodeLimits)
   const register = limiters(verifyCodeLimits)
