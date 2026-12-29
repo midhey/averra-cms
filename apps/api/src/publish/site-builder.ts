@@ -42,6 +42,9 @@ export function staticSiteBuilder({
     let peakRssBytes: number | undefined
     let warnings: string[] = []
     try {
+      // Astro берёт снимок где-то посреди сборки. Картинку могли заменить и до него, и после, поэтому
+      // годятся стоявшие на сайте и до сборки, и после: иначе страница вышла бы без файла картинки
+      const before = await publishedMedia(siteId)
       const rendered = await render({ siteId, outDir: tmpDir, signal })
       peakRssBytes = rendered.peakRssBytes
       warnings = rendered.warnings ?? []
@@ -50,9 +53,7 @@ export function staticSiteBuilder({
         outDir: tmpDir,
         siteId,
         storage,
-        // Читаются после сборки: страницу переопубликовали во время неё — по новой версии
-        // уже стоит в очереди следующая сборка
-        mediaIds: await publishedMedia(siteId),
+        mediaIds: new Set([...before, ...(await publishedMedia(siteId))]),
         previousDir: previous ? releases.pathOf(previous) : undefined,
       })
       await pruneUnusedAssets(tmpDir)

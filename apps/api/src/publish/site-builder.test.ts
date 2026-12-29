@@ -112,6 +112,25 @@ describe('файлы релиза', () => {
     expect(await readdir(join(outDir, 'media', mediaId))).toEqual(['960.jpg'])
   })
 
+  it('картинку заменили во время сборки: в версию попадает та, что стоит в её страницах', async () => {
+    const publishDir = await tempDir('swap')
+    let current = mediaId
+    const build = staticSiteBuilder({
+      publishDir,
+      keepReleases: 2,
+      storage: await storageWithImage(),
+      publishedMedia: async () => new Set([current]),
+      // Снимок со старой картинкой уже взят, и только потом публикуют новую
+      render: async (input) => {
+        current = svgId
+        return fakeRender()(input)
+      },
+    })
+    const { release } = await build(siteId, new AbortController().signal)
+    const media = join(publishDir, siteId, 'releases', release ?? '', 'media')
+    expect(await readdir(media)).toEqual([mediaId])
+  })
+
   it('нет файла в медиатеке — ошибка, а не сайт без картинки', async () => {
     const outDir = await tempDir('out')
     await writeFile(join(outDir, 'index.html'), pageHtml('x'))
