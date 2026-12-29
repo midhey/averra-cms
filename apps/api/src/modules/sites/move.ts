@@ -1,5 +1,6 @@
 import {
   type AddressEntry,
+  isInsidePage,
   type PageMoveInput,
   type PageMovePlan,
   type PageMoveProblem,
@@ -15,7 +16,7 @@ import { pageMoves, pages, recordMoves, records, recordTypes, sites } from '../.
 import type { Tx } from '../../mail/outbox'
 import { placeDefinitions } from '../custom-blocks/repo'
 import type { LearnForSite } from '../shared/learn-for-site'
-import { pageAddresses } from '../shared/page-moves'
+import { pageAddresses, publishedPageMoves } from '../shared/page-moves'
 import { ordinaryPage } from '../shared/pages'
 import {
   formerRecordAddresses,
@@ -70,14 +71,29 @@ export type OccupiedAddress = AddressEntry & { onSite: boolean }
 
 /** Все занятые адреса сайта: страницы (без шаблонов — у них адресов нет) и записи */
 export const occupiedAddresses = (
-  rows: readonly Pick<PageRow, 'slug' | 'title' | 'published' | 'recordTypeId'>[],
+  rows: readonly (Pick<PageRow, 'id' | 'slug' | 'title' | 'recordTypeId'> & {
+    published: unknown
+  })[],
   addresses: readonly RecordAddress[],
+  /** Страницы-разделы типов (sectionPages): нужны там, где переезжают страницы */
+  sections: ReadonlySet<string> = new Set(),
 ): OccupiedAddress[] => [
-  ...rows.flatMap(({ slug, title, published, recordTypeId }) =>
-    recordTypeId === null ? [{ slug, title, onSite: published !== null }] : [],
+  ...rows.flatMap(({ id, slug, title, published, recordTypeId }) =>
+    recordTypeId === null
+      ? [{ slug, title, onSite: published !== null, section: sections.has(id) }]
+      : [],
   ),
   ...addresses.map(({ slug, title, record, live }) => ({ slug, title, record, onSite: live })),
 ]
+
+/** Страницы, которые служат разделами типов записей */
+export async function sectionPages(db: Db | Tx, siteId: string): Promise<Set<string>> {
+  const rows = await db
+    .select({ id: recordTypes.sectionPageId })
+    .from(recordTypes)
+    .where(eq(recordTypes.siteId, siteId))
+  return new Set(rows.flatMap(({ id }) => (id === null ? [] : [id])))
+}
 
 export const moveViews = (
   moves: readonly PlannedPageMove[],
@@ -134,23 +150,44 @@ export async function rememberRecordAddresses(
         set: { recordId: sql`excluded.record_id`, movedAt },
       })
   }
-  const closed = addresses.filter(({ live }) => !live)
+  await rememberClosed(
+    tx,
+    siteId,
+    addresses.flatMap(({ slug, record, live }) => (live ? [] : [{ from: slug, record }])),
+  )
+}
+
+/** Адрес, по которому страница или запись ещё не открывалась */
+type ClosedAddress = { from: string } & ({ page: string } | { record: string })
+
+/**
+ * Запоминает прежние адреса того, чего на сайте не было. Ссылка на такой адрес остаётся в черновике,
+ * который открыли до переноса и сохранили после: без этой записи она стала бы битой, когда страница
+ * выйдет на сайт. Чужой прежний адрес не занимаем: по нему посетители попадают на другую страницу
+ */
+async function rememberClosed(tx: Tx, siteId: string, closed: readonly ClosedAddress[]) {
   if (closed.length === 0) return
-  const pagesFrom = await tx
-    .select({ from: pageMoves.from })
-    .from(pageMoves)
-    .where(
-      and(
-        eq(pageMoves.siteId, siteId),
-        inArray(
-          pageMoves.from,
-          closed.map(({ slug }) => slug),
-        ),
-      ),
-    )
-  const taken = new Set(pagesFrom.map(({ from }) => from))
-  const free = closed.filter(({ slug }) => !taken.has(slug))
-  if (free.length > 0) await tx.insert(recordMoves).values(rowsOf(free)).onConflictDoNothing()
+  const from = closed.map((item) => item.from)
+  const known = [
+    ...(await tx
+      .select({ from: pageMoves.from })
+      .from(pageMoves)
+      .where(and(eq(pageMoves.siteId, siteId), inArray(pageMoves.from, from)))),
+    ...(await tx
+      .select({ from: recordMoves.from })
+      .from(recordMoves)
+      .where(and(eq(recordMoves.siteId, siteId), inArray(recordMoves.from, from)))),
+  ]
+  const taken = new Set(known.map((row) => row.from))
+  const free = closed.filter((item) => !taken.has(item.from))
+  const pageRows = free.flatMap((item) =>
+    'page' in item ? [{ siteId, from: item.from, pageId: item.page }] : [],
+  )
+  const recordRows = free.flatMap((item) =>
+    'record' in item ? [{ siteId, from: item.from, recordId: item.record }] : [],
+  )
+  if (pageRows.length > 0) await tx.insert(pageMoves).values(pageRows)
+  if (recordRows.length > 0) await tx.insert(recordMoves).values(recordRows)
 }
 
 /**
@@ -169,6 +206,17 @@ export async function applyMoves(
   { siteUrl, learn }: MoveDeps,
 ) {
   if (moves.length === 0) return false
+  const bySlug = new Map(rows.map((row) => [row.slug, row]))
+  const byRecord = new Map(addresses.map((address) => [address.record, address]))
+  const isLive = ({ from, record }: PlannedPageMove) =>
+    record === undefined ? bySlug.get(from)?.published != null : byRecord.get(record)?.live === true
+  await renewSectionTypes(
+    tx,
+    moves.flatMap(({ from, record }) => {
+      const page = record === undefined ? bySlug.get(from) : undefined
+      return page ? [page.id] : []
+    }),
+  )
   const linked = await lockLinkedRecords(tx, siteId)
   const [site] = await tx
     .select({
@@ -184,25 +232,33 @@ export async function applyMoves(
   if (!site) throw new Error('Сайт пропал во время переноса страницы')
   const mover = siteLinkMover({
     moves,
+    foreign: await foreignAddresses(
+      tx,
+      siteId,
+      moves.filter((move) => !isLive(move)),
+    ),
     siteUrl: effectiveSiteUrl(readStoredSettings(site.settings), siteUrl),
     customBlocks: await placeDefinitions(tx, siteId, 'any'),
   })
   let onSite = false
 
-  // Порядок адресов — из плана: новый к своей очереди всегда свободен (уникальный индекс проверяет
-  // каждую строку сразу)
-  const bySlug = new Map(rows.map((row) => [row.slug, row]))
-  const byRecord = new Map(addresses.map((address) => [address.record, address]))
   // Адреса, по которым запись открывалась раньше, а сейчас она не на сайте (rememberRecordAddresses)
   const remembered = new Set(
     (await formerRecordAddresses(tx, siteId)).map(({ record, from }) => `${record} ${from}`),
   )
-  for (const { from, to, record } of moves) {
+  const closed: ClosedAddress[] = []
+  // Порядок адресов — из плана: новый к своей очереди всегда свободен (уникальный индекс проверяет
+  // каждую строку сразу)
+  for (const move of moves) {
+    const { from, to, record } = move
     if (record !== undefined) {
-      const live = byRecord.get(record)?.live === true
+      const live = isLive(move)
       if (live) onSite = true
-      // По этому адресу запись не открывалась: редиректа с него не нужно, а чужой не трогаем
-      if (!live && !remembered.has(`${record} ${from}`)) continue
+      // По этому адресу запись не открывалась: чужой редирект с него не трогаем
+      if (!live && !remembered.has(`${record} ${from}`)) {
+        closed.push({ from, record })
+        continue
+      }
       await tx
         .insert(recordMoves)
         .values({ siteId, from, recordId: record })
@@ -217,7 +273,10 @@ export async function applyMoves(
     const row = bySlug.get(from)
     if (!row) throw new Error('План переноса разошёлся со страницами сайта')
     await tx.update(pages).set({ slug: to }).where(eq(pages.id, row.id))
-    if (!row.published) continue
+    if (!row.published) {
+      closed.push({ from, page: row.id })
+      continue
+    }
     onSite = true
     await tx
       .insert(pageMoves)
@@ -230,13 +289,13 @@ export async function applyMoves(
       .delete(recordMoves)
       .where(and(eq(recordMoves.siteId, siteId), eq(recordMoves.from, from)))
   }
-  // По этим адресам теперь сами страницы и записи. Запись, чья страница не открывается, адрес не
-  // закрывает: редирект с него, если он был, работает дальше
+  // По этим адресам теперь сами страницы и записи. То, чего на сайте нет, адрес не закрывает: редирект
+  // с него, если он был, работает дальше
   const live = moves.some(({ record }) => record !== undefined)
     ? new Set((await recordAddresses(tx, siteId)).flatMap((item) => (item.live ? [item.slug] : [])))
     : new Set<string>()
-  const targets = moves.flatMap(({ to, record }) =>
-    record === undefined || live.has(to) ? [to] : [],
+  const targets = moves.flatMap((move) =>
+    (move.record === undefined ? isLive(move) : live.has(move.to)) ? [move.to] : [],
   )
   await tx
     .delete(pageMoves)
@@ -244,6 +303,12 @@ export async function applyMoves(
   await tx
     .delete(recordMoves)
     .where(and(eq(recordMoves.siteId, siteId), inArray(recordMoves.from, targets)))
+  const opened = new Set(targets)
+  await rememberClosed(
+    tx,
+    siteId,
+    closed.filter(({ from }) => !opened.has(from)),
+  )
 
   for (const row of rows) {
     const draft = changed(row.draft, mover.content(row.draft))
@@ -288,6 +353,48 @@ export async function applyMoves(
   return onSite
 }
 
+/**
+ * Адреса, с которых уезжает то, чего на сайте нет, а посетителей с них ведут на другую страницу.
+ * Ссылки на такой адрес — на неё, и переписывать их вслед за черновиком нельзя
+ */
+async function foreignAddresses(tx: Tx, siteId: string, closed: readonly PlannedPageMove[]) {
+  if (closed.length === 0) return new Set<string>()
+  const target = new Map(closed.map(({ from, to }) => [from, to]))
+  const redirects = await publishedPageMoves(tx, siteId)
+  return new Set(
+    redirects.flatMap(({ from, to }) =>
+      target.has(from) && target.get(from) !== to ? [from] : [],
+    ),
+  )
+}
+
+/**
+ * Новая версия — настройкам типов, чьи разделы переезжают. Форма настроек помнит раздел адресом:
+ * открытая до переноса, она вернула бы записи на прежний адрес, где может быть уже другая страница
+ */
+async function renewSectionTypes(tx: Tx, pageIds: readonly string[]) {
+  for (const { id } of await lockSectionTypes(tx, pageIds)) {
+    await tx
+      .update(recordTypes)
+      // Правка и перенос могли попасть в одну миллисекунду, а версия должна стать другой
+      .set({
+        updatedAt: sql`greatest(${new Date().toISOString()}::timestamptz, ${recordTypes.updatedAt} + interval '1 millisecond')`,
+      })
+      .where(eq(recordTypes.id, id))
+  }
+}
+
+/** Типы, чьи разделы — эти страницы. Блокировать до записей: порядок — из lockPageTree */
+const lockSectionTypes = async (tx: Tx, pageIds: readonly string[]) =>
+  pageIds.length === 0
+    ? []
+    : tx
+        .select({ id: recordTypes.id })
+        .from(recordTypes)
+        .where(inArray(recordTypes.sectionPageId, [...pageIds]))
+        .orderBy(asc(recordTypes.id))
+        .for('no key update')
+
 /** Почему страницу-документ не перенести: сайт находит её по постоянному адресу */
 async function lockOf(db: Db | Tx, siteId: string, slug: string) {
   const [site] = await db
@@ -316,9 +423,10 @@ async function movePlan(
 
 /** Занятые адреса без блокировки и содержимого — для расчёта в диалоге */
 export async function outline(db: Db, siteId: string): Promise<OccupiedAddress[]> {
-  const [rows, addresses] = await Promise.all([
+  const [rows, addresses, sections] = await Promise.all([
     db
       .select({
+        id: pages.id,
         slug: pages.slug,
         title: pages.title,
         recordTypeId: pages.recordTypeId,
@@ -327,11 +435,9 @@ export async function outline(db: Db, siteId: string): Promise<OccupiedAddress[]
       .from(pages)
       .where(and(eq(pages.siteId, siteId), ordinaryPage)),
     recordAddresses(db, siteId),
+    sectionPages(db, siteId),
   ])
-  return [
-    ...rows.map(({ slug, title, published }) => ({ slug, title, onSite: published !== null })),
-    ...addresses.map(({ slug, title, record, live }) => ({ slug, title, record, onSite: live })),
-  ]
+  return occupiedAddresses(rows, addresses, sections)
 }
 
 /**
@@ -382,23 +488,24 @@ export async function previewRemoval(db: Db, siteId: string, slug: string) {
 
 /**
  * Переносит страницу со всеми вложенными. changed — черновик правили после того, как человек открыл
- * страницу (updatedAt не совпал). rebuild — сайт на сервере надо собрать заново
+ * страницу (updatedAt не совпал), или по этому адресу уже другая страница (page). rebuild — сайт на сервере надо собрать заново
  */
 export function movePage(
   db: Db,
   siteId: string,
   slug: string,
-  { updatedAt, ...target }: PageMoveInput,
+  { updatedAt, page: expected, ...target }: PageMoveInput,
   deps: MoveDeps,
 ) {
   return db.transaction(async (tx) => {
     await lockPageTree(tx, siteId)
     const rows = await lockedPages(tx, siteId)
     const addresses = await recordAddresses(tx, siteId)
-    const occupied = occupiedAddresses(rows, addresses)
+    const row = rows.find((page) => page.slug === slug)
+    if (row && isOther(row, expected)) return { kind: 'changed' as const }
+    const occupied = occupiedAddresses(rows, addresses, await sectionPages(tx, siteId))
     const plan = await movePlan(tx, siteId, occupied, slug, target)
     if (!plan.ok) return problemOf(plan)
-    const row = rows.find((page) => page.slug === slug)
     if (!row) throw new Error('План переноса разошёлся со страницами сайта')
     if (updatedAt !== undefined && row.updatedAt.getTime() !== Date.parse(updatedAt)) {
       return { kind: 'changed' as const }
@@ -410,26 +517,41 @@ export function movePage(
   })
 }
 
+/** По адресу уже не та страница, которую видел человек: ту перенесли или удалили */
+const isOther = (page: { id: string }, expected: string | undefined) =>
+  expected !== undefined && page.id !== expected
+
 /**
  * Удаляет страницу; вложенные в неё поднимаются на уровень выше. rebuild — страница или хоть одна
  * поднятая была на сайте. used — на неё ведут шапка, редиректы или формы. canMove — можно ли тому, кто
- * удаляет, переносить страницы: нет — раздел с вложенными не удаляется (move-refused). Всё решается
+ * удаляет, переносить страницы: нет — раздел с вложенными не удаляется (move-refused). page — id
+ * страницы, о которой спросили человека: по её адресу уже другая — changed. Всё решается
  * здесь, под блокировкой: вложенную страницу или ссылку могли добавить между проверкой и удалением
  */
 export function removePage(
   db: Db,
   siteId: string,
   slug: string,
-  { canMove, learnEnabled, ...deps }: MoveDeps & LinkDeps & { canMove: boolean },
+  {
+    canMove,
+    learnEnabled,
+    page: expected,
+    ...deps
+  }: MoveDeps & LinkDeps & { canMove: boolean; page?: string | undefined },
 ) {
   return db.transaction(async (tx) => {
     await lockPageTree(tx, siteId)
     const rows = await lockedPages(tx, siteId)
     const removed = rows.find((page) => page.slug === slug)
+    if (removed && isOther(removed, expected)) return { kind: 'changed' as const }
     if (removed) {
       const live = removed.published
         ? [{ slug, addresses: await pageAddresses(tx, siteId, removed) }]
         : []
+      await lockSectionTypes(
+        tx,
+        rows.flatMap((row) => (isInsidePage(row.slug, slug) ? [row.id] : [])),
+      )
       await lockLinkedRecords(tx, siteId)
       const uses = await linksConflict(
         tx,
@@ -444,7 +566,7 @@ export function removePage(
     const section = await sectionProblem(tx, siteId, slug)
     if (section) return section
     const addresses = await recordAddresses(tx, siteId)
-    const occupied = occupiedAddresses(rows, addresses)
+    const occupied = occupiedAddresses(rows, addresses, await sectionPages(tx, siteId))
     const plan = planPageRemoval(occupied, slug)
     if (!plan.ok) return problemOf(plan)
     if (plan.moves.length > 0 && !canMove) return { kind: 'move-refused' as const }

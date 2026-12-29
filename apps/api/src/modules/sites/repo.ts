@@ -199,6 +199,7 @@ export function sitesRepo(db: Db) {
     listPages(siteId: string, filters: PageListQuery = {}) {
       const query = db
         .select({
+          id: pages.id,
           slug: pages.slug,
           title: pages.title,
           updatedAt: pages.updatedAt,

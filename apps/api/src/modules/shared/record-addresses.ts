@@ -134,7 +134,7 @@ export async function movedRecordSlug(db: Db | Tx, siteId: string, from: string)
 }
 
 /** Прежний адрес → нынешний у записей со своей страницей на сайте */
-export async function publishedRecordMoves(db: Db, siteId: string): Promise<PageMove[]> {
+export async function publishedRecordMoves(db: Db | Tx, siteId: string): Promise<PageMove[]> {
   const [moves, addresses] = await Promise.all([
     db
       .select({ from: recordMoves.from, recordId: recordMoves.recordId })

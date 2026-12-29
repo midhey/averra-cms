@@ -42,21 +42,22 @@ export const optionalJsonBody = createMiddleware(async (c, next) => {
   await next()
 })
 
-/** Что маршрут с версией черновика в адресе принимает и что отдаёт обработчику */
-type DraftVersionMiddleware = MiddlewareHandler<
-  Env,
-  string,
-  { in: { query?: { version?: string | undefined } }; out: { query: DraftVersionQuery } }
->
+/**
+ * Параметры адреса, которых может не быть вовсе. Проверка — та же, что у validate('query', …), а тип
+ * для клиента — с необязательным query: вызовы без параметров его не передают
+ */
+export const optionalQuery = <Schema extends z.ZodType>(schema: Schema) =>
+  validate('query', schema) as unknown as MiddlewareHandler<
+    Env,
+    string,
+    { in: { query?: z.input<Schema> }; out: { query: z.output<Schema> } }
+  >
 
 /**
- * Версия черновика в адресе — ?version= (draft-version.ts). Проверка — та же, что у
- * validate('query', DraftVersionQuery), а тип для клиента — с необязательным query: вызовы без
- * версии (скрипты, тесты, e2e, старые клоны MCP) его не передают, и запись идёт без сверки, как
- * раньше. Админка и MCP передают версию, когда она есть
+ * Версия черновика в адресе — ?version= (draft-version.ts). Вызовы без неё (скрипты, тесты, e2e,
+ * старые клоны MCP) идут без сверки, как раньше. Админка и MCP передают версию, когда она есть
  */
-const checkDraftVersion = validate('query', DraftVersionQuery)
-export const draftVersionQuery = checkDraftVersion as unknown as DraftVersionMiddleware
+export const draftVersionQuery = optionalQuery(DraftVersionQuery)
 
 /**
  * Сохранение черновика токеном API (MCP) — только с версией в ?version=: MCP передаёт её всегда, а

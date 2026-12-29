@@ -5,15 +5,13 @@ import { Header } from './header'
 import { Uuid } from './id'
 import { LearnCabinetSettings } from './learn/cabinet-settings'
 import { MailTemplateText } from './mail-templates'
+import { ExistingPageSlug, MAIN_PAGE_SLUG, PageContent, PageSegment, PageTitle } from './page'
 import {
-  ExistingPageSlug,
-  isStandalonePageSlug,
-  MAIN_PAGE_SLUG,
-  PageContent,
-  PageSegment,
-  PageTitle,
-} from './page'
-import { joinPageSlug, missingSection, missingSectionMessage } from './page-tree'
+  joinPageSlug,
+  missingSection,
+  missingSectionMessage,
+  recordSectionIssue,
+} from './page-tree'
 import {
   RECORD_LIMITS,
   RecordContent,
@@ -150,12 +148,12 @@ export const SiteTemplate = z
     })
     const recordTypes = value.recordTypes ?? []
     recordTypes.forEach(({ section }, index) => {
-      if (section === null || (slugs.has(section) && !isStandalonePageSlug(section))) return
-      ctx.addIssue({
-        code: 'custom',
-        path: ['recordTypes', index, 'section'],
-        message: `Страницы раздела /${section}/ в шаблоне нет`,
-      })
+      if (section === null) return
+      const message = slugs.has(section)
+        ? recordSectionIssue(section)
+        : `Страницы раздела /${section}/ в шаблоне нет`
+      if (message)
+        ctx.addIssue({ code: 'custom', path: ['recordTypes', index, 'section'], message })
     })
     // Записи и страницы — одно пространство адресов: занятый дважды адрес не собрать
     const addresses = [

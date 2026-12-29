@@ -341,8 +341,7 @@ export function recordsRoutes(deps: Deps) {
         validate('json', RecordMoveInput),
         async (c) => {
           const { siteId, id } = c.req.valid('param')
-          const { slug, updatedAt } = c.req.valid('json')
-          const result = await records.move(siteId, id, slug, updatedAt, { siteUrl, learn })
+          const result = await records.move(siteId, id, c.req.valid('json'), { siteUrl, learn })
           if (result.kind === 'missing') return c.json(notFound(NO_RECORD), 404)
           if (result.kind === 'changed') return c.json(draftChanged(RECORD_CHANGED), 409)
           if (result.kind === 'problem') return addressRefusal(c, result.problem, 'slug')

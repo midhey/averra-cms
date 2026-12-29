@@ -1,5 +1,5 @@
 import { ExistingPageSlug, normalizeRedirectPath, type PageMove } from '@averra/schema'
-import { and, eq, isNotNull, notExists } from 'drizzle-orm'
+import { and, eq, isNotNull, ne, notExists } from 'drizzle-orm'
 import { alias } from 'drizzle-orm/pg-core'
 import type { Db } from '../../db/client'
 import { pageMoves, pages } from '../../db/schema'
@@ -9,8 +9,10 @@ import { movedRecordSlug, publishedRecordMoves, recordAt } from './record-addres
 // Прежние адреса перенесённых страниц (таблица page_moves) и записей (record_moves). Строка ведёт
 // на саму страницу, а не на адрес, поэтому цепочек не бывает: сколько бы раз страницу ни переносили,
 // ответ — нынешний адрес. Прежний адрес — у того, кто был по нему последним: переезд убирает чужую
-// строку из обеих таблиц. В record_moves бывает и нынешний адрес записи, снятой с сайта: запись помнит, что
-// по нему открывалась, и пока её не перенесли, такая строка никуда не ведёт
+// строку из обеих таблиц. Помнят и адреса, по которым страница или запись ещё не открывалась: со
+// старой ссылки в сохранённой вкладке посетитель попадёт на неё, когда она выйдет на сайт. В
+// record_moves бывает и нынешний адрес записи, снятой с сайта: запись помнит, что по нему
+// открывалась, и пока её не перенесли, такая строка никуда не ведёт
 
 /**
  * Нынешний адрес страницы, которая раньше была по этому адресу, или undefined. Только
@@ -78,12 +80,19 @@ export async function pageAddresses(
  * Прежний адрес → нынешний у страниц и записей, которые сейчас на сайте: их отвечает и
  * dev-рендерер, без API
  */
-export async function publishedPageMoves(db: Db, siteId: string): Promise<PageMove[]> {
+export async function publishedPageMoves(db: Db | Tx, siteId: string): Promise<PageMove[]> {
   const moves = await db
     .select({ from: pageMoves.from, to: pages.slug })
     .from(pageMoves)
     .innerJoin(pages, eq(pages.id, pageMoves.pageId))
-    .where(and(eq(pageMoves.siteId, siteId), isNotNull(pages.published)))
+    .where(
+      and(
+        eq(pageMoves.siteId, siteId),
+        isNotNull(pages.published),
+        // Страница вернулась на прежний адрес
+        ne(pageMoves.from, pages.slug),
+      ),
+    )
     .orderBy(pageMoves.from)
   return [...moves, ...(await publishedRecordMoves(db, siteId))]
 }

@@ -28,7 +28,7 @@ import type { Db } from '../../db/client'
 import { conflict, draftChanged, draftVersionRequired, type Issue } from '../../errors'
 import { errorForLog } from '../../log-error'
 import type { SitePublisher } from '../../publish/queue'
-import { optionalJsonBody, validate, validationError } from '../../validate'
+import { optionalJsonBody, optionalQuery, validate, validationError } from '../../validate'
 import { checkPageCustomBlocks, customBlocksConflict } from '../custom-blocks/service'
 import { leadsRepo } from '../leads/repo'
 import type { LearnForSite } from '../shared/learn-for-site'
@@ -54,6 +54,12 @@ const PAGE_CHANGED =
   'Черновик страницы изменили в другом месте (другая вкладка, коллега или токен MCP), пока он был открыт'
 const PAGE_GONE =
   'Страницу удалили или перенесли на другой адрес, пока она была открыта: сохранить её по этому адресу нельзя'
+
+const OTHER_PAGE =
+  'По этому адресу уже другая страница: ту, о которой вы решали, перенесли или удалили. Обновите список страниц'
+
+/** id страницы, которую человек видел по этому адресу */
+const RemoveQuery = z.strictObject({ page: Uuid().optional() })
 
 /** Раздел в запросе предпросмотра переноса: нет параметра — верхний уровень */
 const MoveQuery = z.strictObject({ parent: ExistingPageSlug.optional(), segment: PageSegment })
@@ -363,6 +369,8 @@ export function sitesRoutes({
         '/:siteId/pages/:slug',
         validate('param', PageParams),
         site('page.delete'),
+        // ?page= — id страницы, о которой спросили человека: её адрес могла занять вложенная
+        optionalQuery(RemoveQuery),
         async (c) => {
           const { siteId, slug } = c.req.valid('param')
           if (slug === MAIN_PAGE_SLUG) {
@@ -376,7 +384,9 @@ export function sitesRoutes({
             learn,
             learnEnabled,
             canMove: moveRefused === undefined,
+            page: c.req.valid('query').page,
           })
+          if (removed.kind === 'changed') return c.json(draftChanged(OTHER_PAGE), 409)
           if (removed.kind === 'used') return c.json(removed.uses, 409)
           if (removed.kind === 'move-refused') {
             const why = 'Внутри есть страницы: они поднялись бы на уровень выше и сменили адрес'

@@ -7,6 +7,7 @@ import {
   type RecordContent,
   type RecordDraftSave,
   type RecordField,
+  type RecordMoveInput,
   recordRelations,
   recordValueIssues,
 } from '@averra/schema'
@@ -427,6 +428,8 @@ export function recordsRepo(db: Db) {
      */
     publish(siteId: string, id: string, expected?: string) {
       return db.transaction(async (tx) => {
+        // Перенос раздела решает по публикации, помнить ли прежний адрес записи: ждём его конца
+        await lockPageTree(tx, siteId)
         const found = await lockedRecord(tx, siteId, id)
         if (!found) return { kind: 'missing' as const }
         const { row, type } = found
@@ -498,7 +501,12 @@ export function recordsRepo(db: Db) {
     },
 
     /** Меняет адрес записи: сразу и на сайте, со всеми ссылками на неё */
-    move(siteId: string, id: string, slug: string, expected: string | undefined, deps: MoveDeps) {
+    move(
+      siteId: string,
+      id: string,
+      { slug, from, updatedAt: expected }: RecordMoveInput,
+      deps: MoveDeps,
+    ) {
       return db.transaction(async (tx) => {
         await lockPageTree(tx, siteId)
         const rows = await lockedPages(tx, siteId)
@@ -506,6 +514,10 @@ export function recordsRepo(db: Db) {
         if (!found) return { kind: 'missing' as const }
         const { row, type } = found
         if (stale(row, expected)) return { kind: 'changed' as const }
+        // Повтор после потерянного ответа: адрес уже тот, о котором просят
+        if (from !== undefined && row.slug !== from && row.slug !== slug) {
+          return { kind: 'changed' as const }
+        }
         if (slug === row.slug) {
           const record = await viewAfter(tx, id, type)
           return { kind: 'moved' as const, record, moves: [], rebuild: false }

@@ -101,8 +101,8 @@ describe('запись уходила с сайта', () => {
     await ok(await moveRecord(id, 'novyy'))
     await ok(await act(id, 'publish'))
     expect(await api.locationOf('/uslugi/remont/')).toBe('/uslugi/novyy/')
-    // Там запись не открывалась ни разу
-    expect(await api.locationOf('/studiya/uslugi/remont/')).toBe(404)
+    // Там запись не открывалась, но ссылка из старой вкладки доведёт и оттуда
+    expect(await api.locationOf('/studiya/uslugi/remont/')).toBe('/uslugi/novyy/')
   })
 
   it('свои страницы выключили, сменили адрес и включили: старый адрес — 301', async () => {
@@ -123,6 +123,49 @@ it('настройки типа не прошли — прежние адрес�
   const res = await saveType('uslugi', { section: 'catalog', ownPages: false })
   expect(res.status).toBe(409)
   expect(await api.db.select().from(recordMoves)).toEqual([])
+})
+
+it('настройки типа из старой вкладки не возвращают записи на прежний адрес раздела', async () => {
+  await api.services()
+  const { id } = await add('uslugi', 'remont')
+  const opened = await api.readType('uslugi')
+  await savePage('catalog')
+  await ok(
+    await send('POST', `${pageUrl('uslugi')}/move`, { parent: 'catalog', segment: 'uslugi' }),
+  )
+  await savePage('uslugi', { title: 'Другая страница' })
+  const stale = await saveType('uslugi', {
+    title: 'Работы',
+    section: 'uslugi',
+    updatedAt: opened.updatedAt,
+  })
+  expect(await api.refusal(stale)).toMatchObject({ status: 409, code: 'draft_changed' })
+  expect((await api.read(id)).address).toBe('catalog/uslugi/remont')
+})
+
+it('пустой раздел не уезжает туда, где для записей нет места', async () => {
+  await api.services()
+  for (const slug of ['a', 'a/b', 'a/b/c']) await savePage(slug)
+  const moveTo = (parent: string) =>
+    send('POST', `${pageUrl('uslugi')}/move`, { parent, segment: 'uslugi' })
+  const refused = await api.refusal(await moveTo('a/b/c'))
+  expect(refused.message).toContain('разделом записей быть не может')
+  const preview = await send('GET', `${pageUrl('uslugi')}/move?parent=a%2Fb%2Fc&segment=uslugi`)
+  expect((await api.refusal(preview)).message).toBe(refused.message)
+  await ok(await moveTo('a/b'))
+  expect((await add('uslugi', 'remont')).address).toBe('a/b/uslugi/remont')
+})
+
+it('два переноса одной записи из двух вкладок: второй не затирает первый', async () => {
+  await api.services()
+  const { id } = await add('uslugi', 'remont')
+  const moveFrom = (slug: string) =>
+    send('POST', `${base}/records/${id}/move`, { slug, from: 'remont' })
+  await ok(await moveFrom('remont-kvartir'))
+  expect(await api.refusal(await moveFrom('remont-domov'))).toMatchObject({ code: 'draft_changed' })
+  // Ответ потерялся, и перенос повторили
+  await ok(await moveFrom('remont-kvartir'))
+  expect((await api.read(id)).address).toBe('uslugi/remont-kvartir')
 })
 
 describe('чужой прежний адрес', () => {

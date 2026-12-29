@@ -614,8 +614,11 @@ export type RecordDraftSave = z.infer<typeof RecordDraftSave>
 /** Смена адреса записи: своя часть, раздел у всех записей типа общий */
 export const RecordMoveInput = z.strictObject({
   slug: PageSegment,
+  /** Адрес, который видел человек: перенос не меняет версию черновика, и сверять надо сам адрес */
+  from: PageSegment.optional(),
   updatedAt: PageDraftVersion.optional(),
 })
+export type RecordMoveInput = z.infer<typeof RecordMoveInput>
 
 /** Порядок записей: id всех записей типа. before — как у RecordTypeOrder */
 export const RecordOrder = z.strictObject({
