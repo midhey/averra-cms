@@ -91,6 +91,24 @@ export const unitDraftVersion = (unit: {
   draftAccess: LearnAccess | null
 }) => draftVersion([unit.draft, unit.draftAccess ?? unit.access])
 
+/**
+ * Версия публикуемого состояния урока: содержимое (ревизия черновика), доступ и место в юните —
+ * всё, что применит «Опубликовать правки». Ревизия редактора остаётся отдельной: доступ и порядок
+ * меняют из оглавления, и сохранение текста из-за них отказывать не должно
+ */
+export const lessonPublishVersion = (lesson: {
+  draftRevision: number
+  access: LearnAccess | null
+  draftAccess: LearnLessonAccess | null
+  position: number
+  draftPosition: number | null
+}) =>
+  draftVersion([
+    lesson.draftRevision,
+    draftLessonAccess(lesson),
+    lesson.draftPosition ?? lesson.position,
+  ])
+
 /** Версия черновика банка теста уровня: строки банка ещё нет — версия «пусто» */
 export const placementDraftVersion = (draft: unknown) => draftVersion(draft ?? null)
 
@@ -379,7 +397,6 @@ export function learnRepo(db: Db | Tx) {
           access: learnLessons.access,
           draftAccess: learnLessons.draftAccess,
           draftPosition: learnLessons.draftPosition,
-          // Ревизия черновика: «Опубликовать правки» присылает её обратно (что видел человек)
           draftRevision: learnLessons.draftRevision,
           hasChanges:
             sql<boolean>`(${learnLessons.draft} IS DISTINCT FROM ${learnLessons.published})`.mapWith(
@@ -407,6 +424,8 @@ export function learnRepo(db: Db | Tx) {
           version: unitDraftVersion(unit),
           lessons: (lessons.get(unit.id) ?? []).map((lesson) => ({
             ...lesson,
+            // «Опубликовать правки» присылает её обратно: что видел человек
+            version: lessonPublishVersion(lesson),
             effectiveAccess: learnLessonAccess(unit.access, lesson.access),
             effectiveDraftAccess: learnLessonAccess(
               unit.draftAccess ?? unit.access,

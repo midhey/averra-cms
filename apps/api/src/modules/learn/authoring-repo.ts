@@ -36,6 +36,7 @@ import {
   courseDraftVersion,
   courseIs,
   draftLessonAccess,
+  lessonPublishVersion,
   placementDraftVersion,
   unitDraftVersion,
 } from './repo'
@@ -433,8 +434,9 @@ async function publishCourse(tx: Tx, course: Course, unitsChanged: boolean, user
 }
 
 /**
- * Что изменилось после того, как человек открыл оглавление: уроки с другой ревизией черновика или
- * которых не было в списке, юниты с другой версией, а у публикации курса — настройки и банк теста
+ * Что изменилось после того, как человек открыл оглавление: уроки с другой версией или которых не
+ * было в списке, юниты с другой версией, а у публикации курса — настройки и банк теста. Вкладка
+ * прежней версии админки присылает у уроков числа — ревизии черновика, без доступа и порядка
  */
 async function changesAfterSeen(
   tx: Tx,
@@ -454,7 +456,10 @@ async function changesAfterSeen(
     }
   }
   for (const lesson of lessons) {
-    if (seen.lessons[lesson.key] !== lesson.draftRevision) {
+    const known = seen.lessons[lesson.key]
+    if (
+      known !== (typeof known === 'number' ? lesson.draftRevision : lessonPublishVersion(lesson))
+    ) {
       changes.push({ path: `lessons.${lesson.key}`, title: lesson.draft.title })
     }
   }

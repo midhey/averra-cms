@@ -41,13 +41,14 @@ export const LearnLessonPublish = z.object({ revision: LearnDraftRevision.option
 /** Возврат версии урока в черновик: ревизия черновика, поверх которого возвращают */
 export const LearnLessonRestore = LearnLessonPublish
 /**
- * Что видел человек перед «Опубликовать правки» курса или юнита: ревизии уроков (draftRevision) и
- * версии юнитов из оглавления, версии настроек курса и банка теста. Изменившееся после — 409
+ * Что видел человек перед «Опубликовать правки» курса или юнита: версии уроков (содержимое, доступ
+ * и порядок) и юнитов из оглавления, версии настроек курса и банка теста. Изменившееся после — 409
  * draft_changed со списком, ничего не опубликовано. Урок или юнит, которого нет в списке (его
- * создали после), тоже считается изменившимся
+ * создали после), тоже считается изменившимся. Число у урока — ревизия черновика (draftRevision):
+ * так присылают вкладки прежней версии админки
  */
 export const LearnPublishSeen = z.object({
-  lessons: z.record(LearnKey, LearnDraftRevision),
+  lessons: z.record(LearnKey, z.union([DraftVersion, LearnDraftRevision])),
   units: z.record(LearnKey, DraftVersion),
   course: DraftVersion.optional(),
   placement: DraftVersion.optional(),

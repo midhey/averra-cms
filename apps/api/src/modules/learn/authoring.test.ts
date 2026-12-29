@@ -818,7 +818,11 @@ describe('авторинг курсов', () => {
     type Outline = {
       draftVersion: string
       placementVersion: string
-      units: { key: string; version: string; lessons: { id: string; draftRevision: number }[] }[]
+      units: {
+        key: string
+        version: string
+        lessons: { id: string; version: string; draftRevision: number }[]
+      }[]
     }
     const seenOf = async () => {
       const outline = (await (await request(`/${slug}`)).json()) as Outline
@@ -827,15 +831,15 @@ describe('авторинг курсов', () => {
         placement: outline.placementVersion,
         units: Object.fromEntries(outline.units.map(({ key, version }) => [key, version])),
         lessons: Object.fromEntries(
-          outline.units.flatMap((item) =>
-            item.lessons.map(({ id, draftRevision }) => [id, draftRevision]),
-          ),
+          outline.units.flatMap((item) => item.lessons.map(({ id, version }) => [id, version])),
         ),
       }
     }
     const seen = await seenOf()
     // После того как человек открыл оглавление, агент поправил урок и создал новый
-    const revision = seen.lessons.one
+    const { draftRevision: revision } = (await (await request(`/${slug}/lessons/one`)).json()) as {
+      draftRevision: number
+    }
     expect(
       (
         await request(`/${slug}/lessons/one`, 'PUT', {
@@ -869,6 +873,66 @@ describe('авторинг курсов', () => {
     expect(await (await publicCourse(slug)).json()).toMatchObject({
       units: [{ lessons: [{ title: 'Сырой черновик агента' }, { title: 'Новый' }] }],
     })
+  })
+
+  it('«Опубликовать правки» с seen сверяет доступ и порядок уроков, а не только текст', async () => {
+    const slug = 'publish-seen-state'
+    await create(slug)
+    const path = `/${slug}`
+    for (const id of ['one', 'two'])
+      expect(
+        (await request(`${path}/units/first/lessons`, 'POST', { id, content: lesson(id) })).status,
+      ).toBe(201)
+    expect((await request(`${path}/publish`, 'POST')).status).toBe(200)
+    const published = await (await publicCourse(slug)).json()
+    type Lesson = { id: string; version: string; draftRevision: number }
+    const seenOf = async (field: 'version' | 'draftRevision' = 'version') => {
+      const outline = (await (await request(path)).json()) as {
+        units: { key: string; version: string; lessons: Lesson[] }[]
+      }
+      const lessons = outline.units.flatMap((item) => item.lessons)
+      return {
+        units: Object.fromEntries(outline.units.map(({ key, version }) => [key, version])),
+        lessons: Object.fromEntries(lessons.map((item) => [item.id, item[field]])),
+      }
+    }
+
+    // Текст прежний: сменили только доступ одного урока, потом — только порядок
+    for (const change of [
+      { url: `${path}/lessons/one/access`, body: { access: 'locked' }, changed: ['lessons.one'] },
+      {
+        url: `${path}/units/first/lesson-order`,
+        body: { ids: ['two', 'one'] },
+        changed: ['lessons.one', 'lessons.two'],
+      },
+    ]) {
+      const seen = await seenOf()
+      const written = await request(change.url, 'PUT', change.body)
+      expect(written.status, await written.clone().text()).toBe(200)
+      for (const [url, body] of [
+        [`${path}/publish`, { seen }],
+        [`${path}/units/first/publish`, { seen }],
+        [`${path}/publish-units`, { ids: ['first'], seen }],
+      ] as const) {
+        const refused = await request(url, 'POST', body)
+        expect(refused.status).toBe(409)
+        const { error } = (await refused.json()) as {
+          error: { code: string; issues: { path: string }[] }
+        }
+        expect(error.code).toBe('draft_changed')
+        expect(error.issues.map((issue) => issue.path).sort()).toEqual(change.changed)
+      }
+      expect(await (await publicCourse(slug)).json()).toEqual(published)
+    }
+
+    // Вкладка прежней версии админки присылает ревизии текста: публикация по ним идёт как раньше
+    const old = await request(`${path}/publish`, 'POST', { seen: await seenOf('draftRevision') })
+    expect(old.status).toBe(200)
+    expect(await (await publicCourse(slug)).json()).toMatchObject({
+      units: [{ lessons: [{ id: 'two' }, { id: 'one', access: 'locked' }] }],
+    })
+    // Публикация версию не меняет: то же состояние, что было в черновике
+    expect((await request(`${path}/publish`, 'POST', { seen: await seenOf() })).status).toBe(200)
   })
 
   it('отдаёт историю уроков по праву learn.history: участникам сайта да, токену нет', async () => {
