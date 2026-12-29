@@ -415,9 +415,10 @@ describe('восстановление', () => {
     expect(text).toContain(`Восстановление базы из ${name} оборвалось после замены базы`)
     expect(text).toContain('averra.sh restore --rollback')
     expect(text).not.toContain('restore-dump')
-    // Срок хранения не трогает прежнюю базу незаконченного восстановления, даже старую: это путь назад
+    // Бэкапа поверх половины данных нет, а с ним и чистки по сроку: прежняя база, даже старая, — путь
+    // назад
     writeFileSync(join(srv.dir, '.env'), `${srv.env()}BACKUP_KEEP=1\n`)
-    expect(srv.run(['backup']).status).toBe(0)
+    expect(srv.run(['backup']).status).toBe(1)
     expect(srv.migrations('averra_before_restore_20260101_100000')).toBe('17')
 
     const back = srv.run(['restore', '--rollback'])
