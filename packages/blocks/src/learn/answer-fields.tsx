@@ -18,7 +18,8 @@ export type ExerciseFieldsProps<T extends LearnExercise['type']> = {
   exercise: Extract<LearnExercise, { type: T }>
   language: string
   checked: boolean
-  submit: (answer: ExerciseAnswer) => void
+  /** picked — номера выбранных слов, если по тексту ответа выбор не восстановить */
+  submit: (answer: ExerciseAnswer, picked?: number[]) => void
   /** Проверенный раньше ответ: поля показывают его, а не пустую форму */
   saved?: ExerciseAnswer | undefined
 }
@@ -223,26 +224,6 @@ export function TextFields({
   )
 }
 
-/** Номера слов собранной фразы. В ней слова через пробел, а лишнее слово само бывает с пробелом */
-function sentenceTokens(sentence: string, words: string[]) {
-  const used: number[] = []
-  let rest = `${sentence} `
-  while (rest.trim()) {
-    let next = -1
-    for (const [index, word] of words.entries())
-      if (
-        !used.includes(index) &&
-        rest.startsWith(`${word} `) &&
-        word.length > (words[next]?.length ?? 0)
-      )
-        next = index
-    if (next < 0) break
-    used.push(next)
-    rest = rest.slice((words[next]?.length ?? 0) + 1)
-  }
-  return used
-}
-
 export function OrderFields({
   exercise,
   language,
@@ -255,9 +236,7 @@ export function OrderFields({
     words.map((word, index) => ({ word, index })),
     exercise.id,
   )
-  const [answer, setAnswer] = useState(() =>
-    typeof saved === 'string' ? sentenceTokens(saved, words) : [],
-  )
+  const [answer, setAnswer] = useState(() => (Array.isArray(saved) ? saved : []))
   const sentence = answer.map((index) => words[index]).join(' ')
 
   function toggle(index: number) {
@@ -267,7 +246,12 @@ export function OrderFields({
   }
 
   return (
-    <AnswerForm answer={sentence} ready={answer.length > 0} checked={checked} submit={submit}>
+    <AnswerForm
+      answer={sentence}
+      ready={answer.length > 0}
+      checked={checked}
+      submit={(text) => submit(text, answer)}
+    >
       <p className={styles.prompt}>{exercise.prompt}</p>
       <output
         className={styles.sentence}

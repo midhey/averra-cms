@@ -646,6 +646,22 @@ describe('возврат на шаг урока в тетради кабинет
       },
     },
     {
+      // Лишние слова пересекаются с началом фразы: по тексту «I go home» выбор не узнать
+      exercise: {
+        type: 'order',
+        prompt: 'Соберите',
+        answer: 'I go',
+        distractors: ['I go', 'go home'],
+      },
+      answer: async (user: Keyboard) => {
+        for (const name of ['I', 'go home']) await user.click(screen.getByRole('button', { name }))
+      },
+      shown: () => [
+        screen.getByLabelText('Собранное предложение').textContent,
+        ...screen.getAllByRole('button', { pressed: true }).map(({ textContent }) => textContent),
+      ],
+    },
+    {
       exercise: {
         type: 'match',
         prompt: 'Сопоставьте',
