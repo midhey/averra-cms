@@ -1,4 +1,4 @@
-import { FORM_MAX_FIELDS, form } from '@averra/schema'
+import { FORM_MAX_FIELDS, form, PAGE_PATH_MAX, PageContent } from '@averra/schema'
 import { and, eq, sql } from 'drizzle-orm'
 import { afterAll, describe, expect, it, vi } from 'vitest'
 import { leads, mailOutbox, pages, type StoredLeadField, sites } from '../../db/schema'
@@ -1324,6 +1324,31 @@ describe('раздел «Заявки» в админке', () => {
     ])
   })
 
+  it('заявка со страницы с самым длинным адресом принимается: письмо о ней собирается', async () => {
+    const siteId = await siteWithForm()
+    const part = (length: number) => 'a'.repeat(length)
+    const longest = [part(49), part(49), part(49), part(50)].join('/')
+    expect(longest).toHaveLength(PAGE_PATH_MAX)
+    for (const address of [`${part(34)}/${part(34)}`, `${part(34)}/${part(35)}`, longest]) {
+      await api.publishPage(address, siteId)
+      await api.db
+        .update(pages)
+        .set({ published: PageContent.parse({ blocks: [formBlock()] }) })
+        .where(and(eq(pages.siteId, siteId), eq(pages.slug, address)))
+      const res = await submit(siteId, validFields(), { slug: encodeURIComponent(address) })
+      expect(res.status, `${address.length} знаков`).toBe(303)
+      const [lead] = await api.db.select().from(leads).where(eq(leads.pageSlug, address))
+      expect(lead?.siteId).toBe(siteId)
+      const mails = await api.db
+        .select()
+        .from(mailOutbox)
+        .where(eq(mailOutbox.leadId, lead?.id ?? ''))
+      expect(mails.map(({ data }) => data)).toContainEqual(
+        expect.objectContaining({ pagePath: `/${address}` }),
+      )
+    }
+  })
+
   it('CSV: переставили поля в форме — колонки идут как в самой свежей заявке', async () => {
     const siteId = await siteWithForm()
     const name = (value: string): StoredLeadField => ({
@@ -1356,7 +1381,29 @@ describe('раздел «Заявки» в админке', () => {
         lead([name('Старая'), phone('+7 900 000-00-01')], 2000),
         lead([phone('+7 900 000-00-02'), name('Новая')], 1000),
       ])
-    expect(await leadsRepo(api.db).exportLabels(siteId)).toEqual(['Телефон', 'Имя'])
+    expect(await leadsRepo(api.db).exportColumns(siteId)).toEqual([
+      { label: 'Телефон', nth: 1 },
+      { label: 'Имя', nth: 1 },
+    ])
+
+    // Второе поле с той же подписью — своя колонка, и перестановка полей значения не путает
+    const second = (value: string) => ({ ...phone(value), name: 'phone2' })
+    await api.db
+      .insert(leads)
+      .values([
+        lead([phone('111'), second('222')], 500),
+        lead([second('444'), name('Анна'), phone('333')], 100),
+      ])
+    const res = await api.app.request(`${leadsUrl(siteId)}/export`, { headers: owner.headers })
+    const rows = (await res.text()).trim().split('\r\n')
+    const cells = rows.map((row) => row.split(';').slice(4, 7))
+    expect(cells).toEqual([
+      ['"Телефон (2)"', '"Имя"', '"Телефон"'],
+      ['"444"', '"Анна"', '"333"'],
+      ['"222"', '""', '"111"'],
+      ['""', '"Новая"', `"'+7 900 000-00-02"`],
+      ['""', '"Старая"', `"'+7 900 000-00-01"`],
+    ])
   })
 
   it('опубликованная форма, которая не проходит нынешнюю схему: 404 и строка в лог', async () => {

@@ -335,11 +335,13 @@ export function formsRoutes({
         if (!Object.hasOwn(raw, key)) raw[key] = value
       }
       const { props } = published
+      // Возвращаем туда, где форма сейчас: прежний адрес вкладки могла занять другая страница
+      const form = { siteId, slug: published.page.slug, blockId }
 
       // Ловушка заполнена — бот. Ответ как при успехе, но заявки и писем нет
       if ((raw[HONEYPOT_FIELD] ?? '').trim() !== '') {
         log(`Форма ${siteId}/${slug}/${blockId}: заполнена ловушка, заявка не сохранена`)
-        return success(c, params.data, props.successText)
+        return success(c, form, props.successText)
       }
 
       const parsed = leadValuesSchema(props.fields).safeParse(raw)
@@ -350,7 +352,7 @@ export function formsRoutes({
           const path = issue.path.map(String).join('.')
           return { path, message: `${labels.get(path) ?? path} — ${issue.message}` }
         })
-        const back = returnUrl(c.req.header('origin'), c.req.header('referer'), slug)
+        const back = returnUrl(c.req.header('origin'), c.req.header('referer'), form.slug)
         const theme = wantsJson(c) ? undefined : await publishedSiteTheme(db, siteId)
         return failure(
           c,
@@ -424,7 +426,7 @@ export function formsRoutes({
       }
       mail.wake()
       notifications.wake()
-      return success(c, params.data, props.successText)
+      return success(c, form, props.successText)
     },
   )
 }

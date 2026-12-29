@@ -467,8 +467,10 @@ describe('заявки со страниц записей', () => {
     await add('uslugi', 'remont', { title: 'Новая' })
     const [template] = await api.db.select().from(pages).where(eq(pages.slug, '-uslugi'))
     const v = template?.publishedAt?.toISOString() ?? ''
-    await submit('uslugi/remont', { v, r: a.id })
+    const sent = await submit('uslugi/remont', { v, r: a.id })
     expect(await last()).toMatchObject({ pageSlug: 'uslugi/drugoy', recordTitle: 'Прежняя' })
+    // И возвращают посетителя к ней же, а не на страницу, занявшую адрес
+    expect(new URL(sent.headers.get('location') ?? '').pathname).toBe('/uslugi/drugoy')
     await submit('uslugi/remont', { v })
     expect(await last()).toMatchObject({ pageSlug: 'uslugi/remont', recordTitle: 'Новая' })
   })

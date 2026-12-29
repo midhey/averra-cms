@@ -1,4 +1,4 @@
-import { MailAddress, MailLine, MailUrl } from '@averra/schema'
+import { MailAddress, MailLine, MailUrl, PAGE_PATH_MAX } from '@averra/schema'
 import { z } from 'zod'
 import { html } from '../html'
 import { defineMailTemplate } from './define'
@@ -74,8 +74,8 @@ export const leadNewTemplate = defineMailTemplate({
   schema: z.strictObject({
     siteName: MailLine(80),
     formTitle: MailLine(LEAD_FORM_TITLE_MAX),
-    // Адрес страницы на сайте: «/» или «/o-nas»
-    pagePath: MailLine(70),
+    // Адрес страницы на сайте: «/», «/o-nas» или страница внутри разделов — с косой чертой впереди
+    pagePath: MailLine(PAGE_PATH_MAX + 1),
     // Подписи полей формы и что ввёл посетитель. Многострочное значение сохраняет переводы строк
     fields: z
       .array(z.strictObject({ label: MailLine(80), value: z.string().max(2000) }))
