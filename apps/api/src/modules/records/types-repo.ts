@@ -34,9 +34,11 @@ import {
   recordTypesOf,
   type StoredRecordType,
 } from '../shared/stored-records'
+import type { LinkDeps } from '../sites/link-uses'
 import {
   applyMoves,
   lockedPages,
+  lockLinkedRecords,
   lockPageTree,
   type MoveDeps,
   moveViews,
@@ -46,6 +48,7 @@ import {
   problemOf,
   rememberRecordAddresses,
 } from '../sites/move'
+import { leavingConflict } from './leaving'
 
 // Типы записей: настройки действуют сразу, без черновика. Всё, что меняет адреса, — под общей
 // блокировкой адресов сайта и тем же переносом, что у страниц (sites/move.ts)
@@ -238,6 +241,25 @@ const templatePage = (
   recordTypeId: id,
 })
 
+/**
+ * Записи, чьи страницы уйдут с сайта от новых настроек типа: ids — сейчас открытые, gone — все, у кого
+ * не станет самого адреса. Новый раздел опубликован — страницы переезжают вместе со ссылками на них
+ */
+function leavingRecords(
+  type: StoredRecordType,
+  next: RecordTypeSave,
+  sectionOnSite: boolean,
+  own: readonly { id: string; published: unknown }[],
+) {
+  if (!type.ownPages || !type.section) return { ids: [] }
+  const noPages = !next.ownPages || next.section === null
+  if (!noPages && (next.section === type.section.slug || sectionOnSite)) return { ids: [] }
+  return {
+    ids: pagesLive(type) ? own.flatMap((row) => (row.published ? [row.id] : [])) : [],
+    gone: noPages ? own.map((row) => row.id) : [],
+  }
+}
+
 export function recordTypesRepo(db: Db) {
   const typeOf = async (executor: Db | Tx, siteId: string, key: string) =>
     (await recordTypesOf(executor, siteId)).find((type) => type.key === key)
@@ -273,9 +295,6 @@ export function recordTypesRepo(db: Db) {
     async find(siteId: string, key: string) {
       return (await viewsOf(db, siteId)).find((type) => type.key === key)
     },
-
-    /** Тип как он лежит в базе: с id и разделом */
-    stored: (siteId: string, key: string) => typeOf(db, siteId, key),
 
     /**
      * Тип из предустановки вместе с шаблоном страницы записи и, если просили, страницей раздела —
@@ -388,31 +407,10 @@ export function recordTypesRepo(db: Db) {
     },
 
     /**
-     * id записей типа, чьи страницы уйдут с сайта с такими настройками (live), и тех, у кого не
-     * станет и адреса: свои страницы выключили или убрали раздел (gone)
-     */
-    async leavingRecords(siteId: string, type: StoredRecordType, next: RecordTypeSave) {
-      const none = { live: [], gone: [] }
-      if (!type.ownPages || !type.section) return none
-      const noPages = !next.ownPages || next.section === null
-      if (!noPages) {
-        if (next.section === type.section.slug) return none
-        const found = await sectionFor(db, siteId, next.section, type.id)
-        // Новый раздел опубликован: страницы переезжают, а ссылки на них — вместе с ними
-        if ('kind' in found || found.page?.published) return none
-      }
-      const own = await recordsOfType(db, type.id)
-      return {
-        live: pagesLive(type) ? own.flatMap((row) => (row.published ? [row.id] : [])) : [],
-        gone: noPages ? own.map((row) => row.id) : [],
-      }
-    },
-
-    /**
      * Настройки типа целиком. changed — их поменяли после того, как человек их открыл. rebuild — на
      * сайте что-то поменялось
      */
-    save(siteId: string, key: string, input: RecordTypeSave, deps: MoveDeps) {
+    save(siteId: string, key: string, input: RecordTypeSave, deps: MoveDeps & LinkDeps) {
       return db.transaction(async (tx) => {
         await lockPageTree(tx, siteId)
         const type = await typeOf(tx, siteId, key)
@@ -457,6 +455,10 @@ export function recordTypesRepo(db: Db) {
           if (!plan.ok) return problemOf(plan)
           moves = moveViews(plan.moves, occupied)
         }
+        const leaving = leavingRecords(type, input, found.page?.published != null, own)
+        if (moves.length > 0) await lockLinkedRecords(tx, siteId)
+        const uses = await leavingConflict(tx, siteId, leaving, 'снять её с сайта', deps)
+        if (uses) return { kind: 'used' as const, uses }
         // Отказов дальше нет: возврат отказа транзакцию не откатывает, и записанное до него осталось бы
         // Без раздела адресов у записей нет вовсе: помним все, чтобы новый раздел поправил и ссылки
         if (!found.page) await rememberRecordAddresses(tx, siteId, ownAddresses)

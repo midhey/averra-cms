@@ -188,6 +188,24 @@ describe('редиректы и шапка', () => {
     await ok(await send('PUT', `${base}/header`, { ...defaultHeader, menu: [] }))
     await ok(await send('DELETE', `${base}/records/${id}`), 204)
   })
+
+  it('отказ из-за ссылки ничего не меняет: ни типа, ни записи', async () => {
+    await api.services()
+    const { id } = await add('uslugi', 'remont', { title: 'Ремонт' })
+    const menu = [{ label: 'Ремонт', page: 'uslugi/remont' }]
+    await ok(await send('PUT', `${base}/header`, { ...defaultHeader, menu }))
+    const type = await api.readType('uslugi')
+    const record = await api.read(id)
+    for (const res of [
+      await send('POST', `${base}/records/${id}/unpublish`, { updatedAt: record.updatedAt }),
+      await send('DELETE', `${base}/records/${id}`),
+      await saveType('uslugi', { title: 'Другое', section: null }),
+    ]) {
+      expect((await refusal(res)).status).toBe(409)
+    }
+    expect(await api.readType('uslugi')).toEqual(type)
+    expect(await api.read(id)).toEqual(record)
+  })
 })
 
 describe('шаблон страницы записи', () => {

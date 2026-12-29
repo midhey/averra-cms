@@ -33,12 +33,10 @@ import { checkPageCustomBlocks, customBlocksConflict } from '../custom-blocks/se
 import { leadsRepo } from '../leads/repo'
 import type { LearnForSite } from '../shared/learn-for-site'
 import { missingMediaIssues } from '../shared/media-refs'
-import { pageAddresses } from '../shared/page-moves'
 import { effectiveSiteUrl } from '../shared/site-url'
 import { recordTypesOf } from '../shared/stored-records'
 import { readStoredSettings } from '../shared/stored-settings'
 import { publishedTheme } from '../shared/stored-theme'
-import { headerUses, liveUses } from './link-uses'
 import { movePage, previewMove, previewRemoval, removePage } from './move'
 import { sitesRepo } from './repo'
 import { setupChecklist } from './setup'
@@ -370,33 +368,16 @@ export function sitesRoutes({
           if (slug === MAIN_PAGE_SLUG) {
             return c.json(conflict('Главную страницу удалить нельзя'), 409)
           }
-          // Страница в шапке (на сайте или в черновике) — как логотип в медиатеке: иначе пункт
-          // меню молча пропал бы с сайта при следующей сборке
-          const words = {
-            subject: 'Страница',
-            allowed: 'страницу можно будет удалить',
-            action: 'удалить её',
-          }
-          const inHeader = await headerUses(db, siteId, [{ slug, addresses: [slug] }], words)
-          if (inHeader) return c.json(inHeader, 409)
-          const [site, page] = await Promise.all([repo.find(siteId), repo.findPage(siteId, slug)])
-          // Черновик удалить можно: редирект на него и так ведёт в никуда
-          if (site && page?.published) {
-            const addresses = await pageAddresses(db, siteId, page)
-            const used = await liveUses(db, site, [{ slug, addresses }], words, {
-              siteUrl,
-              learnEnabled,
-            })
-            if (used) return c.json(used, 409)
-          }
           // Подъём вложенных — тот же перенос: адреса на сайте меняются сразу, поэтому и право нужно
           // то же. Иначе токен без публикации менял бы адреса страниц удалением раздела
           const moveRefused = refusalOf(c.var.actor, c.var.siteRole, 'page.move')
           const removed = await removePage(db, siteId, slug, {
             siteUrl,
             learn,
+            learnEnabled,
             canMove: moveRefused === undefined,
           })
+          if (removed.kind === 'used') return c.json(removed.uses, 409)
           if (removed.kind === 'move-refused') {
             const why = 'Внутри есть страницы: они поднялись бы на уровень выше и сменили адрес'
             return c.json(forbidden(`${why}. ${moveRefused}`), 403)

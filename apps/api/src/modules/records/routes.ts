@@ -22,9 +22,7 @@ import { errorForLog } from '../../log-error'
 import type { SitePublisher } from '../../publish/queue'
 import { optionalJsonBody, validate, validationError } from '../../validate'
 import type { LearnForSite } from '../shared/learn-for-site'
-import { liveRecordAddresses, recordAddresses } from '../shared/record-addresses'
 import { draftRecords } from '../shared/site-records'
-import { headerUses, liveUses } from '../sites/link-uses'
 import { sitesRepo } from '../sites/repo'
 import { recordsRepo } from './records-repo'
 import { recordTypesRepo } from './types-repo'
@@ -75,7 +73,7 @@ const addressRefusal = (
 const refuseMedia = (issues: Issue[]) =>
   conflict('Не все картинки в записи подходят: причина — у каждого поля', issues)
 
-function common({ db, siteUrl, learnEnabled, publisher, log }: Deps) {
+function common({ db, publisher, log }: Deps) {
   const pages = sitesRepo(db)
   return {
     site: (permission: Parameters<typeof requireSite>[1]) => requireSite(db, permission),
@@ -90,54 +88,15 @@ function common({ db, siteUrl, learnEnabled, publisher, log }: Deps) {
         log(`Сайт ${siteId}: не удалось поставить сборку в очередь — ${String(errorForLog(error))}`)
       }
     },
-    /**
-     * Что мешает убрать страницы этих записей с сайта: пункты шапки, редиректы, ссылки форм — те же
-     * проверки, что при удалении страницы. gone — записи, у которых адреса не станет вовсе: пункт
-     * шапки остался бы битым, даже если запись ещё не опубликована. Редиректам и формам мешают только
-     * открытые страницы
-     */
-    async leaving(
-      siteId: string,
-      ids: readonly string[],
-      action: 'удалить её' | 'снять её с сайта',
-      gone: readonly string[] = [],
-    ) {
-      const live = await liveRecordAddresses(db, siteId, ids)
-      const closed = new Set(gone)
-      for (const { record } of live) closed.delete(record)
-      const removed = [
-        ...live,
-        ...(closed.size === 0 ? [] : await recordAddresses(db, siteId)).flatMap(
-          ({ record, slug, title }) =>
-            closed.has(record) ? [{ slug, title, addresses: [slug] }] : [],
-        ),
-      ]
-      const [first] = removed
-      const site = first && (await pages.find(siteId))
-      if (!site) return undefined
-      const words = {
-        subject:
-          removed.length === 1
-            ? `Запись «${first.title}»`
-            : `Запись из этого типа (${removed.length})`,
-        allowed:
-          action === 'удалить её' ? 'запись можно будет удалить' : 'её можно будет снять с сайта',
-        action,
-      }
-      return (
-        (await headerUses(db, siteId, removed, words)) ??
-        (await liveUses(db, site, live, words, { siteUrl, learnEnabled }))
-      )
-    },
   }
 }
 
 /** Типы записей: `/api/sites/:siteId/record-types`, вместе со списком и созданием записей типа */
 export function recordTypesRoutes(deps: Deps) {
-  const { db, siteUrl, learn } = deps
+  const { db, siteUrl, learn, learnEnabled } = deps
   const types = recordTypesRepo(db)
   const records = recordsRepo(db)
-  const { site, rebuild, leaving } = common(deps)
+  const { site, rebuild } = common(deps)
 
   const typeResponse = async (siteId: string, key: string) => {
     const type = await types.find(siteId, key)
@@ -210,12 +169,8 @@ export function recordTypesRoutes(deps: Deps) {
         async (c) => {
           const { siteId, key } = c.req.valid('param')
           const input = c.req.valid('json')
-          const current = await types.stored(siteId, key)
-          if (!current) return c.json(notFound(NO_TYPE), 404)
-          const { live, gone } = await types.leavingRecords(siteId, current, input)
-          const uses = await leaving(siteId, live, 'снять её с сайта', gone)
-          if (uses) return c.json(uses, 409)
-          const result = await types.save(siteId, key, input, { siteUrl, learn })
+          const result = await types.save(siteId, key, input, { siteUrl, learn, learnEnabled })
+          if (result.kind === 'used') return c.json(result.uses, 409)
           if (result.kind === 'missing') return c.json(notFound(NO_TYPE), 404)
           if (result.kind === 'changed') return c.json(draftChanged(TYPE_CHANGED), 409)
           if (result.kind === 'refused') return c.json(conflict(result.message, result.issues), 409)
@@ -294,9 +249,9 @@ export function recordTypesRoutes(deps: Deps) {
 
 /** Одна запись: `/api/sites/:siteId/records/:id`. Права — как у страниц */
 export function recordsRoutes(deps: Deps) {
-  const { db, siteUrl, learn } = deps
+  const { db, siteUrl, learn, learnEnabled } = deps
   const records = recordsRepo(db)
-  const { site, rebuild, leaving } = common(deps)
+  const { site, rebuild } = common(deps)
 
   return (
     new Hono<AuthEnv>()
@@ -354,9 +309,9 @@ export function recordsRoutes(deps: Deps) {
         validate('json', PagePublish),
         async (c) => {
           const { siteId, id } = c.req.valid('param')
-          const uses = await leaving(siteId, [id], 'снять её с сайта')
-          if (uses) return c.json(uses, 409)
-          const result = await records.unpublish(siteId, id, c.req.valid('json').updatedAt)
+          const { updatedAt } = c.req.valid('json')
+          const result = await records.unpublish(siteId, id, updatedAt, { siteUrl, learnEnabled })
+          if (result.kind === 'used') return c.json(result.uses, 409)
           if (result.kind === 'missing') return c.json(notFound(NO_RECORD), 404)
           if (result.kind === 'changed') return c.json(draftChanged(RECORD_CHANGED), 409)
           if (result.wasPublished) await rebuild(siteId)
@@ -398,10 +353,9 @@ export function recordsRoutes(deps: Deps) {
 
       .delete('/:id', validate('param', RecordParams), site('page.delete'), async (c) => {
         const { siteId, id } = c.req.valid('param')
-        const uses = await leaving(siteId, [id], 'удалить её', [id])
-        if (uses) return c.json(uses, 409)
-        const removed = await records.remove(siteId, id)
-        if (!removed) return c.json(notFound(NO_RECORD), 404)
+        const removed = await records.remove(siteId, id, { siteUrl, learnEnabled })
+        if (removed.kind === 'used') return c.json(removed.uses, 409)
+        if (removed.kind === 'missing') return c.json(notFound(NO_RECORD), 404)
         if (removed.wasPublished) await rebuild(siteId)
         return c.body(null, 204)
       })

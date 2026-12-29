@@ -2,6 +2,7 @@ import { legalPages, type PageContent } from '@averra/schema'
 import { eq } from 'drizzle-orm'
 import type { Db } from '../../db/client'
 import { pages } from '../../db/schema'
+import type { Tx } from '../../mail/outbox'
 import { readStoredSettings } from '../shared/stored-settings'
 
 // Кто ссылается на страницу как на политику конфиденциальности или согласие на обработку
@@ -40,7 +41,7 @@ function formUses(content: StoredContent, addresses: readonly string[]) {
  * addresses — нынешний адрес и прежние (pageAddresses): форма может ссылаться и на прежний
  */
 export async function legalPageUses(
-  db: Db,
+  db: Db | Tx,
   site: { id: string; settings: unknown },
   { slug, addresses }: { slug: string; addresses: readonly string[] },
   { learnEnabled = false }: { learnEnabled?: boolean } = {},

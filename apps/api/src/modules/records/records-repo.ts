@@ -18,6 +18,7 @@ import type { Tx } from '../../mail/outbox'
 import { missingMediaIssues } from '../shared/media-refs'
 import { recordAddresses } from '../shared/record-addresses'
 import { byPosition, recordTypesOf, type StoredRecordType } from '../shared/stored-records'
+import type { LinkDeps } from '../sites/link-uses'
 import {
   applyMoves,
   lockedPages,
@@ -29,6 +30,7 @@ import {
   problemOf,
   rememberRecordAddresses,
 } from '../sites/move'
+import { leavingConflict } from './leaving'
 
 // Записи: черновик, публикация, адрес и порядок. Проверка черновика мягкая (обязательное можно
 // оставить пустым), публикации — строгая. Значения полей, которых у типа уже нет, остаются в базе, но
@@ -452,12 +454,14 @@ export function recordsRepo(db: Db) {
      * Снять с сайта: черновик остаётся. wasPublished — на сайте что-то поменялось. Адрес запоминаем:
      * запись могут перенести и опубликовать снова, и со старого посетители должны попасть на неё
      */
-    unpublish(siteId: string, id: string, expected?: string) {
+    unpublish(siteId: string, id: string, expected: string | undefined, deps: LinkDeps) {
       return db.transaction(async (tx) => {
         await lockPageTree(tx, siteId)
         const found = await lockedRecord(tx, siteId, id)
         if (!found) return { kind: 'missing' as const }
         if (stale(found.row, expected)) return { kind: 'changed' as const }
+        const uses = await leavingConflict(tx, siteId, { ids: [id] }, 'снять её с сайта', deps)
+        if (uses) return { kind: 'used' as const, uses }
         const open = (await recordAddresses(tx, siteId)).filter(
           ({ record, live }) => record === id && live,
         )
@@ -570,14 +574,16 @@ export function recordsRepo(db: Db) {
     },
 
     /** Удаляет запись. Связи на неё остаются в других записях и молча пропускаются */
-    remove(siteId: string, id: string) {
+    remove(siteId: string, id: string, deps: LinkDeps) {
       return db.transaction(async (tx) => {
         await lockPageTree(tx, siteId)
-        const [row] = await tx
-          .delete(records)
-          .where(recordIs(siteId, id))
-          .returning({ publishedAt: records.publishedAt })
-        return row && { wasPublished: row.publishedAt !== null }
+        const found = await lockedRecord(tx, siteId, id)
+        if (!found) return { kind: 'missing' as const }
+        const leaving = { ids: [id], gone: [id] }
+        const uses = await leavingConflict(tx, siteId, leaving, 'удалить её', deps)
+        if (uses) return { kind: 'used' as const, uses }
+        await tx.delete(records).where(eq(records.id, id))
+        return { kind: 'removed' as const, wasPublished: found.row.published !== null }
       })
     },
   }

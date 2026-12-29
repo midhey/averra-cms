@@ -15,6 +15,7 @@ import { pageMoves, pages, recordMoves, records, recordTypes, sites } from '../.
 import type { Tx } from '../../mail/outbox'
 import { placeDefinitions } from '../custom-blocks/repo'
 import type { LearnForSite } from '../shared/learn-for-site'
+import { pageAddresses } from '../shared/page-moves'
 import { ordinaryPage } from '../shared/pages'
 import {
   formerRecordAddresses,
@@ -24,6 +25,7 @@ import {
 import { effectiveSiteUrl } from '../shared/site-url'
 import { readRecordFields } from '../shared/stored-records'
 import { readStoredSettings } from '../shared/stored-settings'
+import { type LinkDeps, linksConflict } from './link-uses'
 
 // Перенос страниц между разделами и подъём вложенных при удалении раздела. Записи живут внутри
 // страницы своего раздела и переезжают вместе с ней. Одна транзакция: адреса, прежние адреса
@@ -87,9 +89,10 @@ export const moveViews = (
 
 /**
  * Записи, в которых могут быть ссылки на сайт: в полях-ссылках и canonical. Остальные не трогаем и не
- * блокируем: на сайте их бывают тысячи
+ * блокируем: на сайте их бывают тысячи. Звать до блокировки строки сайта: сохранение черновика записи
+ * держит запись и ждёт сайт, в обратном порядке они ждали бы друг друга
  */
-const recordsWithLinks = (tx: Tx, siteId: string) => {
+export const lockLinkedRecords = (tx: Tx, siteId: string) => {
   const has = (column: typeof records.draft | typeof records.published) =>
     or(like(sql`${column}::text`, '%"href"%'), like(sql`${column}::text`, '%"canonical"%'))
   return tx
@@ -166,8 +169,7 @@ export async function applyMoves(
   { siteUrl, learn }: MoveDeps,
 ) {
   if (moves.length === 0) return false
-  // Записи — до строки сайта, в том же порядке, в каком их берёт сохранение черновика записи
-  const linked = await recordsWithLinks(tx, siteId)
+  const linked = await lockLinkedRecords(tx, siteId)
   const [site] = await tx
     .select({
       settings: sites.settings,
@@ -410,19 +412,35 @@ export function movePage(
 
 /**
  * Удаляет страницу; вложенные в неё поднимаются на уровень выше. rebuild — страница или хоть одна
- * поднятая была на сайте. canMove — можно ли тому, кто удаляет, переносить страницы: нет — раздел с
- * вложенными не удаляется (move-refused). Решается здесь, под блокировкой: вложенную страницу могли
- * создать между проверкой в маршруте и удалением
+ * поднятая была на сайте. used — на неё ведут шапка, редиректы или формы. canMove — можно ли тому, кто
+ * удаляет, переносить страницы: нет — раздел с вложенными не удаляется (move-refused). Всё решается
+ * здесь, под блокировкой: вложенную страницу или ссылку могли добавить между проверкой и удалением
  */
 export function removePage(
   db: Db,
   siteId: string,
   slug: string,
-  { canMove, ...deps }: MoveDeps & { canMove: boolean },
+  { canMove, learnEnabled, ...deps }: MoveDeps & LinkDeps & { canMove: boolean },
 ) {
   return db.transaction(async (tx) => {
     await lockPageTree(tx, siteId)
     const rows = await lockedPages(tx, siteId)
+    const removed = rows.find((page) => page.slug === slug)
+    if (removed) {
+      const live = removed.published
+        ? [{ slug, addresses: await pageAddresses(tx, siteId, removed) }]
+        : []
+      await lockLinkedRecords(tx, siteId)
+      const uses = await linksConflict(
+        tx,
+        siteId,
+        // Черновик удалить можно: редирект на него и так ведёт в никуда
+        { removed: [{ slug, addresses: [slug] }], live },
+        { subject: 'Страница', allowed: 'страницу можно будет удалить', action: 'удалить её' },
+        { siteUrl: deps.siteUrl, learnEnabled },
+      )
+      if (uses) return { kind: 'used' as const, uses }
+    }
     const section = await sectionProblem(tx, siteId, slug)
     if (section) return section
     const addresses = await recordAddresses(tx, siteId)
@@ -430,7 +448,6 @@ export function removePage(
     const plan = planPageRemoval(occupied, slug)
     if (!plan.ok) return problemOf(plan)
     if (plan.moves.length > 0 && !canMove) return { kind: 'move-refused' as const }
-    const removed = rows.find((page) => page.slug === slug)
     if (!removed) throw new Error('План удаления разошёлся со страницами сайта')
     // Сначала сама страница: на её адрес может подняться вложенная
     await tx.delete(pages).where(eq(pages.id, removed.id))
