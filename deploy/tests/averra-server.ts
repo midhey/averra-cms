@@ -122,6 +122,13 @@ export type Fakes = {
    */
   killAfterOn?: string
   killSelfAfterOn?: string
+  /**
+   * Файлы медиатеки, которые удаляют между дампом и архивом: по одному после каждого pg_dump (и из
+   * рабочей базы тоже — следующий дамп их уже не требует)
+   */
+  deleteAfterDump?: string[]
+  /** В базе из дампа нет таблицы озвучки (бэкап прежней версии) */
+  noAudioTable?: boolean
   /** Что внешняя база отвечает на show server_version_num (по умолчанию PostgreSQL 18) */
   extServerVersion?: string
   /** Фиксированное время для проверки совпавших имён страховочных дампов */
@@ -362,6 +369,8 @@ exec /usr/bin/rmdir "$@"
     if (fakes.killAfterOn) env.FAKE_KILL_AFTER_ON = fakes.killAfterOn
     if (fakes.killSelfAfterOn) env.FAKE_KILL_SELF_AFTER_ON = fakes.killSelfAfterOn
     if (fakes.extServerVersion) env.FAKE_EXT_SERVER_VERSION = fakes.extServerVersion
+    if (fakes.deleteAfterDump) env.FAKE_DELETE_AFTER_DUMP = fakes.deleteAfterDump.join(' ')
+    if (fakes.noAudioTable) env.FAKE_NO_AUDIO_TABLE = '1'
     if (fakes.now) env.FAKE_NOW = fakes.now
     if (fakes.upFailsOnce) env.FAKE_UP_FAILS_ONCE = '1'
     if (fakes.signalSelfOn) env.FAKE_SIGNAL_SELF_ON = fakes.signalSelfOn
@@ -424,6 +433,13 @@ exec /usr/bin/rmdir "$@"
     mkdirSync(dirname(join(mediaRoot, path)), { recursive: true })
     writeFileSync(join(mediaRoot, path), content)
   }
+  /** Каких файлов медиатеки требует рабочая база: картинки и записи озвучки (пути в томе) */
+  function requireFiles(files: { media?: string[]; audio?: string[] }) {
+    for (const [kind, paths] of Object.entries(files)) {
+      const lines = paths.map((path) => `media/${path}\n`)
+      writeFileSync(join(fake, `required-${kind}`), lines.join(''))
+    }
+  }
   /** Запуски API и картинки в медиатеке в ту минуту: из них API собирает сайты */
   const builds = () =>
     (existsSync(join(fake, 'builds.log')) ? readFileSync(join(fake, 'builds.log'), 'utf8') : '')
@@ -457,6 +473,7 @@ exec /usr/bin/rmdir "$@"
     media,
     mediaContent,
     putMedia,
+    requireFiles,
     builds,
   }
 }

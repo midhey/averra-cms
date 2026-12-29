@@ -85,6 +85,36 @@ if [[ -n "${FAKE_DB_DOWN_CALLS:-}" ]]; then
     fi
   fi
 fi
+# Каких файлов медиатеки требует база: required-media и required-audio (пути, как в архиве) — рабочая
+# база; required-*.dump — та, что в последнем дампе. FAKE_DELETE_AFTER_DUMP: сразу после каждого
+# pg_dump из медиатеки (и из рабочей базы) уходит очередной файл этого списка — как удаление
+# картинки или чистка озвучки между дампом и архивом
+after_dump() {
+  local kind count path
+  for kind in media audio; do
+    cp -f "$S/required-$kind" "$S/required-$kind.dump" 2>/dev/null || : > "$S/required-$kind.dump"
+  done
+  printf x >> "$S/dumps-done"
+  count="$(wc -c < "$S/dumps-done")"
+  path="$(printf '%s\n' ${FAKE_DELETE_AFTER_DUMP:-} | sed -n "${count}p")"
+  [[ -n "$path" ]] || return 0
+  rm -f "$S/data/media/$path"
+  for kind in media audio; do
+    [[ -f "$S/required-$kind" ]] || continue
+    grep -vxF "media/$path" "$S/required-$kind" > "$S/required.tmp"
+    mv -f "$S/required.tmp" "$S/required-$kind"
+  done
+}
+# Ответ проверочной базы на запросы о файлах; код 1 — запрос не о них
+required_query() {
+  case "$1" in
+    *"to_regclass('public.learn_audio')"*) [[ -n "${FAKE_NO_AUDIO_TABLE:-}" ]] && echo f || echo t ;;
+    *to_regclass*) echo t ;;
+    *"from media m"*) cat "$S/required-media.dump" ;;
+    *"from learn_audio"*) cat "$S/required-audio.dump" ;;
+    *) return 1 ;;
+  esac
+}
 opt() { # значение после флага: opt -d
   local flag="$1"; shift
   while [[ $# -gt 0 ]]; do [[ "$1" == "$flag" ]] && { printf '%s' "$2"; return; }; shift; done
@@ -105,7 +135,8 @@ case "$args" in
         # umask процесса, в чей stdout пишется дамп: файл дампа создан с ним (на Windows права
         # файла не видны — видно, с какой маской его создавали)
         umask >> "$S/dump-umask.log"
-        printf 'DUMP %s\n' "$(cat "$(db ext)")" ;;
+        printf 'DUMP %s\n' "$(cat "$(db ext)")"
+        after_dump ;;
       *"--single-transaction"*)
         dump="$(cat)"
         if [[ -n "${FAKE_LOAD_FAILS:-}" ]]; then
@@ -150,13 +181,14 @@ case "$args" in
         [[ "${FAKE_RESTORE_FAILS_INTO:-}" != verify-container ]] || exit 1
         printf '%s\n' "${dump#DUMP }" > "$S/container-$name" ;;
       *drizzle*) cat "$S/container-$name" ;;
-      *) echo 12 ;;
+      *) required_query "${*: -1}" || echo 12 ;;
     esac ;;
   *"compose version"*|"info") exit 0 ;;
   *" pull "*|*" pull") [[ -z "${FAKE_PULL_FAILS:-}" ]] || exit 1; exit 0 ;;
   *"exec -T postgres pg_dump"*)
     [[ -z "${FAKE_DUMP_FAILS:-}" ]] || exit 1
-    printf 'DUMP %s\n' "$(cat "$(db averra)")" ;;
+    printf 'DUMP %s\n' "$(cat "$(db averra)")"
+    after_dump ;;
   *"exec -T postgres createdb"*) : > "$(db "${@: -1}")" ;;
   *"exec -T postgres dropdb"*) rm -f "$(db "${@: -1}")" ;;
   *"exec -T postgres pg_restore"*)
@@ -188,7 +220,7 @@ case "$args" in
       exit 0
     fi
     [[ -s "$(db "$name")" ]] || exit 1
-    if [[ "$query" == *drizzle* ]]; then cat "$(db "$name")"; else echo 12; fi ;;
+    if [[ "$query" == *drizzle* ]]; then cat "$(db "$name")"; else required_query "$query" || echo 12; fi ;;
   *" run --rm --no-deps -T --entrypoint sh api -c tar "*)
     if [[ -n "${FAKE_BAD_MEDIA:-}" ]]; then echo 'не архив'; exit 0; fi
     # Архив пишется по-настоящему; FAKE_MEDIA_TAR_CODE — с каким кодом после этого кончился tar,

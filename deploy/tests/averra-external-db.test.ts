@@ -58,6 +58,7 @@ describe('внешняя база (install.sh --external-db)', () => {
     const verify = calls.filter(
       (line) => line.includes('averra-verify-') || line.includes('label='),
     )
+    const query = 'docker exec NAME psql -X -h 127.0.0.1 -U postgres -d averra_verify -tAc'
     expect(verify.map((line) => line.replace(/averra-verify-[\d-]+/g, 'NAME'))).toEqual([
       'docker ps -aq --filter label=averra.verify=1',
       'docker run -d --rm --name NAME --label averra.verify=1 --network none -e POSTGRES_HOST_AUTH_METHOD=trust -e POSTGRES_DB=averra_verify postgres:18.6-alpine3.24 postgres -c fsync=off -c shared_buffers=32MB -c max_connections=10',
@@ -65,6 +66,10 @@ describe('внешняя база (install.sh --external-db)', () => {
       'docker exec -i NAME pg_restore -h 127.0.0.1 -U postgres -d averra_verify --no-owner --no-privileges --exit-on-error',
       'docker exec NAME psql -X -h 127.0.0.1 -U postgres -d averra_verify -tAc select count(*) from drizzle.__drizzle_migrations',
       "docker exec NAME psql -X -h 127.0.0.1 -U postgres -d averra_verify -tAc select count(*) from information_schema.tables where table_schema = 'public'",
+      `${query} select to_regclass('public.media') is not null`,
+      expect.stringContaining(`${query} select 'media/' || m.site_id`),
+      `${query} select to_regclass('public.learn_audio') is not null`,
+      `${query} select 'media/' || file from learn_audio`,
       'docker rm -fv NAME',
     ])
     expect(containers(srv)).toEqual([])

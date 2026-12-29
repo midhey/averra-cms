@@ -130,6 +130,23 @@ describe('statusProblems', () => {
     expect(statusProblems(facts(), now)).toEqual([])
   })
 
+  it('бэкап удачный, но часть файлов медиатеки потеряна ещё до него — проблема с числом', () => {
+    const lost = { ...okBackup(1), missingFiles: 3 }
+    const problems = statusProblems(
+      facts({ backup: { enabled: true, unreadable: false, last: lost, lastOk: lost } }),
+      now,
+    )
+    expect(problems).toEqual([
+      { code: 'backup_files_missing', message: expect.stringContaining('ссылается база: 3') },
+    ])
+    // Прежний averra.sh поля не пишет, новый без потерь пишет 0: проблемы нет
+    const fine = { ...okBackup(1), missingFiles: 0 }
+    expect(
+      codes(facts({ backup: { enabled: true, unreadable: false, last: fine, lastOk: fine } })),
+    ).toEqual([])
+    expect(BackupRun.safeParse(lost).success).toBe(true)
+  })
+
   it('бэкапы: не было, старше двух суток, последний упал, копия не выгрузилась, файл не читается', () => {
     expect(
       codes(facts({ backup: { enabled: true, unreadable: false, last: null, lastOk: null } })),

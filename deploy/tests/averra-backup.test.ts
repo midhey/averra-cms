@@ -32,7 +32,12 @@ describe('бэкап', () => {
 
     const calls = srv.calls()
     const steps = calls.map((line) => line.replace(/ -U averra/g, ''))
+    const verifyDb = 'docker compose exec -T postgres psql -d averra_verify -tAc'
     expect(steps).toEqual([
+      // Файлы медиатеки до дампа: по ним видно, что картинку удалили, пока снималась копия
+      expect.stringMatching(
+        /^docker compose run --rm --no-deps -T --entrypoint sh api -c cd \/data\/ && find media /,
+      ),
       'docker compose exec -T postgres pg_dump -d averra -Fc',
       'docker compose exec -T postgres psql -d averra -tAc select count(*) from drizzle.__drizzle_migrations',
       "docker compose exec -T postgres psql -d averra -tAc select count(*) from information_schema.tables where table_schema = 'public'",
@@ -43,6 +48,11 @@ describe('бэкап', () => {
       'docker compose exec -T postgres pg_restore -d averra_verify --no-owner --exit-on-error',
       'docker compose exec -T postgres psql -d averra_verify -tAc select count(*) from drizzle.__drizzle_migrations',
       "docker compose exec -T postgres psql -d averra_verify -tAc select count(*) from information_schema.tables where table_schema = 'public'",
+      // Каких файлов требует база из дампа — их ищут в архиве
+      `${verifyDb} select to_regclass('public.media') is not null`,
+      expect.stringContaining(`${verifyDb} select 'media/' || m.site_id`),
+      `${verifyDb} select to_regclass('public.learn_audio') is not null`,
+      `${verifyDb} select 'media/' || file from learn_audio`,
       'docker compose exec -T postgres dropdb --if-exists averra_verify',
       // Срок хранения: базы, отложенные при откате обновления, — только когда рабочая на месте
       "docker compose exec -T postgres psql -d postgres -tAc select count(*) from pg_database where datname = 'averra'",

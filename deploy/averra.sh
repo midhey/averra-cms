@@ -595,7 +595,7 @@ drop_verify_containers() {
 # пусты — проверяется только, что дамп восстанавливается. Контейнер удаляется в любом исходе вместе
 # с анонимным томом данных (docker rm -fv), брошенный обрывом — в начале следующей проверки
 verify_dump_local() {
-  local dump="$1" migrations="$2" tables="$3" image name ok=0 i ready=0
+  local dump="$1" migrations="$2" tables="$3" files_to="${4:-}" image name ok=0 i ready=0
   image="$(env_get AVERRA_PG_IMAGE)"
   [[ "$image" =~ ^postgres:[0-9]+\.[0-9]+-alpine[0-9.]+$ ]] || return 1
   drop_verify_containers
@@ -621,6 +621,8 @@ verify_dump_local() {
     [[ -z "$migrations" || "$value" == "$migrations" ]] || exit 1
     value="$(docker exec "$name" psql -X -h 127.0.0.1 -U postgres -d averra_verify -tAc "select count(*) from information_schema.tables where table_schema = 'public'" 2>/dev/null | tr -d '[:space:]')"
     [[ -z "$tables" || "$value" == "$tables" ]] || exit 1
+    [[ -z "$files_to" ]] ||
+      required_files "$files_to" docker exec "$name" psql -X -h 127.0.0.1 -U postgres -d averra_verify || exit 1
   ) && ok=1
   [[ $ok -eq 1 ]]
 }
@@ -668,13 +670,39 @@ services_running() {
   done
 }
 
+# Файлы, без которых база из дампа неполна: оригинал и варианты каждой картинки и записи озвучки —
+# путями, как в архиве медиатеки. Из чего складывается путь, знает API (src/media/storage.ts); что
+# запросы с ним совпадают, проверяет его тест (src/db/backup-sql.test.ts)
+MEDIA_FILES_SQL="select 'media/' || m.site_id || '/' || m.id || '/' || f.name from media m cross join lateral (select m.original_file as name union select v->>'file' from jsonb_array_elements(m.variants) v) f"
+AUDIO_FILES_SQL="select 'media/' || file from learn_audio"
+
+# required_files <куда> <psql с базой…> — список в файл. Таблицы может не быть (бэкап прежней
+# версии) — тогда и файлов от неё нет. Код 1 — запрос не прошёл
+required_files() {
+  local out="$1" table has sql
+  shift
+  : >"$out" || return 1
+  for table in media learn_audio; do
+    has="$("$@" -tAc "select to_regclass('public.$table') is not null" </dev/null 2>/dev/null | tr -d '[:space:]')"
+    case "$has" in
+      t) ;;
+      f) continue ;;
+      *) return 1 ;;
+    esac
+    sql="$MEDIA_FILES_SQL"
+    [[ "$table" == media ]] || sql="$AUDIO_FILES_SQL"
+    "$@" -tAc "$sql" </dev/null >>"$out" 2>/dev/null || return 1
+  done
+}
+
 # Дамп восстанавливается во временную базу — так проверяется, что из него можно подняться,
-# а не только что он записан. Совпасть должны число миграций и таблиц
+# а не только что он записан. Совпасть должны число миграций и таблиц. Четвёртый аргумент — файл,
+# куда записать список файлов медиатеки, которых эта база требует
 verify_dump() {
-  local dump="$1" migrations="$2" tables="$3" ok=0
+  local dump="$1" migrations="$2" tables="$3" files_to="${4:-}" ok=0
   # Внешняя база: CREATEDB на её сервере нет — проверка во временном локальном контейнере
   if db_external; then
-    verify_dump_local "$dump" "$migrations" "$tables"
+    verify_dump_local "$dump" "$migrations" "$tables" "$files_to"
     return
   fi
   compose exec -T postgres dropdb -U averra --if-exists averra_verify >/dev/null 2>&1 || return 1
@@ -683,12 +711,22 @@ verify_dump() {
     <"$dump" >/dev/null 2>&1; then
     [[ "$(count_migrations averra_verify 2>/dev/null)" == "$migrations" ]] &&
       [[ "$(count_tables averra_verify 2>/dev/null)" == "$tables" ]] && ok=1
+    if [[ $ok -eq 1 && -n "$files_to" ]]; then
+      required_files "$files_to" compose exec -T postgres psql -U averra -d averra_verify || ok=0
+    fi
   fi
   compose exec -T postgres dropdb -U averra --if-exists averra_verify >/dev/null 2>&1 || true
   [[ $ok -eq 1 ]]
 }
 
-verify_media() { gzip -t "$1" 2>/dev/null && tar -tzf "$1" >/dev/null 2>&1; }
+# Архив медиатеки читается целиком. Второй аргумент — куда записать список его файлов
+verify_media() { gzip -t "$1" 2>/dev/null && tar -tzf "$1" >"${2:-/dev/null}" 2>/dev/null; }
+
+# Чего из первого списка нет во втором: файлы со строками-путями, оба упорядочиваются на месте. Код
+# не 0 — список не прочитался или не записался: пустой ответ тогда не значит «всё есть»
+lines_missing() {
+  LC_ALL=C sort -u -o "$1" "$1" && LC_ALL=C sort -u -o "$2" "$2" && LC_ALL=C comm -23 "$1" "$2"
+}
 
 # ── Внешнее хранилище (rclone, crypt поверх s3) ────────────────────────────────────────────
 
@@ -912,9 +950,12 @@ rotate_backups() {
 
 backup_state() {
   # backup_state <имя> <вид> <начало> <ok> <проверен> <байт базы> <байт медиа> <копия> <причина>
-  printf '{"name":%s,"kind":%s,"startedAt":%s,"finishedAt":%s,"ok":%s,"verified":%s,"dbBytes":%s,"mediaBytes":%s,"remote":%s,"error":%s}' \
+  # [<сколько файлов медиатеки потеряно ещё до бэкапа>]
+  local missing="${10:-0}"
+  printf '{"name":%s,"kind":%s,"startedAt":%s,"finishedAt":%s,"ok":%s,"verified":%s,"dbBytes":%s,"mediaBytes":%s,"remote":%s,"missingFiles":%s,"error":%s}' \
     "$(json_str "$1")" "$(json_str "$2")" "$(json_str "$3")" "$(json_str "$(now_iso)")" \
-    "$4" "$5" "$(num_or_null "$6")" "$(num_or_null "$7")" "$(json_str "$8")" "$(json_or_null "$9")"
+    "$4" "$5" "$(num_or_null "$6")" "$(num_or_null "$7")" "$(json_str "$8")" "$(num_or_null "$missing")" \
+    "$(json_or_null "$9")"
 }
 
 # Последний удачный бэкап: его срок хранения не удаляет никогда. Если бэкапы падают дольше
@@ -1022,12 +1063,94 @@ ensure_space() {
 # архив и кончается кодом 1 («файл изменился во время чтения») — это не сбой. Код разбирается внутри
 # контейнера: снаружи такой же 1 означает, что не запустился сам docker compose run
 MEDIA_ARCHIVE_SCRIPT='tar --exclude="media/.averra-*" -C /data -czf - media; code=$?; [ "$code" -ne 1 ] || code=0; exit "$code"'
+# Файлы медиатеки на диске — путями, как в архиве
+MEDIA_LIST_SCRIPT='cd /data/ && find media -path "media/.averra-*" -prune -o -type f -print'
+
+# Дамп и архив снимаются по очереди с работающим API, и между ними картинку могут удалить, а чистка
+# озвучки — убрать старую запись: в дампе строка есть, файла в архиве уже нет, и после
+# восстановления вместо картинки был бы 404. Поэтому список файлов, которых требует база из дампа,
+# сверяется с архивом (take_copy), и при расхождении копия снимается заново — столько раз
+COPY_ATTEMPTS=3
+
+# take_copy <папка бэкапа> <папка списков> — дамп, архив и их проверка. COPY_ERROR — причина сбоя.
+# Чего требует база и нет в архиве — в файле missing папки списков, и делится надвое:
+# - файл лежал на диске до дампа — его удалили, пока снималась копия: код 2, снять заново;
+# - файла не было на диске и до дампа — потерян раньше (сбой диска, удалён руками). Бэкап в этом не
+#   виноват, и повтор его не вернёт: копия годна, а сколько таких файлов — видно в «Состоянии».
+#   Отказывать из-за них значило бы остаться без бэкапов навсегда
+#   (сюда же попадёт картинка, которую загрузили и удалили за время самого бэкапа: её нет и в
+#   рабочей базе, терять нечего)
+COPY_ERROR=''
+COPY_MIGRATIONS=''
+COPY_TABLES=''
+
+take_copy() {
+  local tmp="$1" lists="$2"
+  COPY_ERROR=''
+  if ! compose run --rm --no-deps -T --entrypoint sh api -c "$MEDIA_LIST_SCRIPT" \
+    </dev/null >"$lists/disk" 2>/dev/null; then
+    COPY_ERROR='том медиатеки не прочитался'
+    return 1
+  fi
+  if ! dump_db >"$tmp/db.dump" 2>/dev/null || [[ ! -s "$tmp/db.dump" ]]; then
+    COPY_ERROR='pg_dump не прошёл: база не ответила'
+    # Внешняя база: частая причина, кроме сети, — провайдер поднял мажорную версию сервера, а
+    # pg_dump клиента старее сервера и отказывает
+    if db_external; then
+      COPY_ERROR="$(external_version_problem)"
+      [[ -n "$COPY_ERROR" ]] || COPY_ERROR='pg_dump не прошёл: база не ответила'
+    fi
+    return 1
+  fi
+  COPY_MIGRATIONS="$(count_migrations averra 2>/dev/null || true)"
+  COPY_TABLES="$(count_tables averra 2>/dev/null || true)"
+  if [[ ! "$COPY_MIGRATIONS" =~ ^[0-9]+$ || ! "$COPY_TABLES" =~ ^[0-9]+$ ]]; then
+    COPY_ERROR='не удалось прочитать число миграций и таблиц базы'
+    return 1
+  fi
+  # Медиатека — отдельным контейнером с тем же томом: бэкап идёт и при остановленном API
+  # (обновление останавливает его перед бэкапом, а ещё API может просто лежать). Служебные папки
+  # восстановления (media/.averra-*) — не медиатека: в архиве они удвоили бы его
+  if ! compose run --rm --no-deps -T --entrypoint sh api -c "$MEDIA_ARCHIVE_SCRIPT" \
+    </dev/null >"$tmp/media.tar.gz" 2>/dev/null; then
+    COPY_ERROR='архив медиатеки не записался'
+    return 1
+  fi
+  if db_external; then
+    say 'Проверяю: дамп восстанавливается во временный контейнер PostgreSQL, архив медиа читается, файлы из базы — в нём'
+  else
+    say 'Проверяю: дамп восстанавливается во временную базу, архив медиа читается, файлы из базы — в нём'
+  fi
+  if ! verify_dump "$tmp/db.dump" "$COPY_MIGRATIONS" "$COPY_TABLES" "$lists/required"; then
+    COPY_ERROR='дамп не восстановился во временную базу'
+    return 1
+  fi
+  if ! verify_media "$tmp/media.tar.gz" "$lists/archive"; then
+    COPY_ERROR='архив медиатеки не читается'
+    return 1
+  fi
+  if ! lines_missing "$lists/required" "$lists/archive" >"$lists/missing" ||
+    ! lines_missing "$lists/missing" "$lists/disk" >"$lists/lost"; then
+    COPY_ERROR='список файлов бэкапа не записался: нет места на диске?'
+    return 1
+  fi
+  if [[ "$(wc -l <"$lists/missing")" -ne "$(wc -l <"$lists/lost")" ]]; then
+    COPY_ERROR='файлы медиатеки удаляли, пока снималась копия: в архиве нет файлов, на которые ссылается база'
+    return 2
+  fi
+}
+
+# Первые имена списка — в вывод (все — в файле missing-files.txt бэкапа)
+print_missing() {
+  head -n 10 "$1" | sed 's/^/  /'
+  [[ "$(wc -l <"$1")" -le 10 ]] || say '  …'
+}
 
 # Делает бэкап; имя — в BACKUP_NAME. Код 1 — бэкап не удался (состояние записано).
 # defer=1 — без внешней копии, ротации и состояния: их делает finish_backup позже (обновление
 # выгружает копию, когда сервис снова работает, а не держит его остановленным)
 do_backup() {
-  local kind="$1" defer="${2:-0}" keep started name tmp error='' migrations='' tables=''
+  local kind="$1" defer="${2:-0}" keep started name tmp error='' lists attempt code missing=0
   local db_bytes='' media_bytes='' state remote
   started="$(now_iso)"
   name="$(stamp)-$kind"
@@ -1050,7 +1173,9 @@ do_backup() {
     return 1
   fi
   tmp="$BACKUP_DIR/.tmp-$name"
-  (umask 077 && mkdir -p "$BACKUP_DIR" && mkdir "$tmp") || {
+  # Списки файлов для сверки — рядом, а не в самом бэкапе. Имя .tmp-*: брошенные убирает чистка
+  lists="$BACKUP_DIR/.tmp-$name.lists"
+  (umask 077 && mkdir -p "$BACKUP_DIR" && mkdir "$tmp" "$lists") || {
     say "Не создать папку бэкапа в $BACKUP_DIR"
     return 1
   }
@@ -1058,53 +1183,37 @@ do_backup() {
   step "Бэкап $name"
   # Файлы с персональными данными (заявки) — только root
   umask 077
-  if ! dump_db >"$tmp/db.dump" 2>/dev/null || [[ ! -s "$tmp/db.dump" ]]; then
-    error='pg_dump не прошёл: база не ответила'
-    # Внешняя база: частая причина, кроме сети, — провайдер поднял мажорную версию сервера, а
-    # pg_dump клиента старее сервера и отказывает
-    if db_external; then
-      error="$(external_version_problem)"
-      [[ -n "$error" ]] || error='pg_dump не прошёл: база не ответила'
-    fi
-  fi
+  for ((attempt = 1; attempt <= COPY_ATTEMPTS; attempt++)); do
+    code=0
+    take_copy "$tmp" "$lists" || code=$?
+    [[ $code -eq 2 ]] || break
+    say "Пока снималась копия, из медиатеки удалили файлы, на которые ещё ссылается дамп (попытка $attempt из $COPY_ATTEMPTS):"
+    print_missing "$lists/missing"
+    rm -f "$tmp/db.dump" "$tmp/media.tar.gz"
+  done
+  [[ $code -eq 0 ]] || error="$COPY_ERROR"
+  [[ $code -ne 2 ]] || error+=". Копия снята $COPY_ATTEMPTS раза подряд — повторите позже"
   if [[ -z "$error" ]]; then
-    migrations="$(count_migrations averra 2>/dev/null || true)"
-    tables="$(count_tables averra 2>/dev/null || true)"
-    [[ "$migrations" =~ ^[0-9]+$ && "$tables" =~ ^[0-9]+$ ]] ||
-      error='не удалось прочитать число миграций и таблиц базы'
-  fi
-  # Медиатека — отдельным контейнером с тем же томом: бэкап идёт и при остановленном API
-  # (обновление останавливает его перед бэкапом, а ещё API может просто лежать). Служебные папки
-  # восстановления (media/.averra-*) — не медиатека: в архиве они удвоили бы его
-  if [[ -z "$error" ]] &&
-    ! compose run --rm --no-deps -T --entrypoint sh api -c "$MEDIA_ARCHIVE_SCRIPT" \
-      </dev/null >"$tmp/media.tar.gz" 2>/dev/null; then
-    error='архив медиатеки не записался'
-  fi
-  if [[ -z "$error" ]]; then
-    if db_external; then
-      say 'Проверяю: дамп восстанавливается во временный контейнер PostgreSQL, архив медиа читается'
-    else
-      say 'Проверяю: дамп восстанавливается во временную базу, архив медиа читается'
-    fi
-    if ! verify_dump "$tmp/db.dump" "$migrations" "$tables"; then
-      error='дамп не восстановился во временную базу'
-    elif ! verify_media "$tmp/media.tar.gz"; then
-      error='архив медиатеки не читается'
+    missing="$(wc -l <"$lists/missing" | tr -d ' ')"
+    if [[ "$missing" -gt 0 ]]; then
+      say "Внимание: в медиатеке нет файлов, на которые ссылается база ($missing). Их не было на диске и до бэкапа, поэтому бэкап годен, но картинки или записи с ними не откроются. Удалите такие картинки из медиатеки, а нужные загрузите заново; список — missing-files.txt в папке бэкапа. Первые:"
+      print_missing "$lists/missing"
+      cp "$lists/missing" "$tmp/missing-files.txt" || error='файлы бэкапа не записались: нет места на диске?'
     fi
   fi
   if [[ -z "$error" ]]; then
     db_bytes="$(wc -c <"$tmp/db.dump" | tr -d ' ')"
     media_bytes="$(wc -c <"$tmp/media.tar.gz" | tr -d ' ')"
     if ! (cd "$tmp" && sha256sum db.dump media.tar.gz >SHA256SUMS) ||
-      ! printf '{"name":%s,"kind":%s,"version":%s,"createdAt":%s,"migrations":%s,"tables":%s,"dbBytes":%s,"mediaBytes":%s,"verified":true}\n' \
+      ! printf '{"name":%s,"kind":%s,"version":%s,"createdAt":%s,"migrations":%s,"tables":%s,"dbBytes":%s,"mediaBytes":%s,"missingFiles":%s,"verified":true}\n' \
         "$(json_str "$name")" "$(json_str "$kind")" "$(json_str "$(env_get AVERRA_VERSION)")" \
-        "$(json_str "$started")" "$migrations" "$tables" \
-        "$db_bytes" "$media_bytes" >"$tmp/manifest.json" ||
+        "$(json_str "$started")" "$COPY_MIGRATIONS" "$COPY_TABLES" \
+        "$db_bytes" "$media_bytes" "$missing" >"$tmp/manifest.json" ||
       ! mv "$tmp" "$BACKUP_DIR/$name"; then
       error='файлы бэкапа не записались: нет места на диске?'
     fi
   fi
+  rm -rf "$lists"
   if [[ -n "$error" ]]; then
     # Неполный бэкап не хранится: в нём те же персональные данные, а восстановиться из него нельзя
     rm -rf "$tmp"
@@ -1119,7 +1228,7 @@ do_backup() {
     return 1
   fi
   say "Бэкап записан и проверен: $BACKUP_DIR/$name"
-  BACKUP_DONE=("$name" "$kind" "$started" "$keep" "$db_bytes" "$media_bytes")
+  BACKUP_DONE=("$name" "$kind" "$started" "$keep" "$db_bytes" "$media_bytes" "$missing")
   [[ "$defer" == 1 ]] || finish_backup
 }
 
@@ -1145,7 +1254,7 @@ finish_backup() {
     fi
   fi
   rotate_backups "$keep" "$name" || true
-  state="$(backup_state "$name" "$kind" "$started" true true "${BACKUP_DONE[4]}" "${BACKUP_DONE[5]}" "$remote" '')"
+  state="$(backup_state "$name" "$kind" "$started" true true "${BACKUP_DONE[4]}" "${BACKUP_DONE[5]}" "$remote" '' "${BACKUP_DONE[6]:-0}")"
   write_state backup-last.json "$state"
   write_state backup-last-ok.json "$state"
 }
@@ -1281,14 +1390,30 @@ manifest_number() { grep -oE "\"$2\":[0-9]+" "$1/manifest.json" | cut -d: -f2; }
 check_sums() { (cd "$1" && sha256sum -c --quiet SHA256SUMS >/dev/null 2>&1); }
 
 cmd_verify() {
-  local dir
+  local dir lists
   [[ $# -eq 1 ]] || fail 'нужно имя бэкапа: averra.sh verify <бэкап>'
   dir="$(backup_path "$1")"
   take_lock
   check_sums "$dir" || fail 'контрольные суммы не сошлись: файлы бэкапа повреждены'
-  verify_media "$dir/media.tar.gz" || fail 'архив медиатеки не читается'
-  verify_dump "$dir/db.dump" "$(manifest_number "$dir" migrations)" "$(manifest_number "$dir" tables)" ||
+  lists="$(mktemp -d)"
+  if ! verify_media "$dir/media.tar.gz" "$lists/archive"; then
+    rm -rf "$lists"
+    fail 'архив медиатеки не читается'
+  fi
+  if ! verify_dump "$dir/db.dump" "$(manifest_number "$dir" migrations)" "$(manifest_number "$dir" tables)" "$lists/required"; then
+    rm -rf "$lists"
     fail 'дамп не восстановился во временную базу'
+  fi
+  # Бэкапы прежних версий с файлами не сверялись. Восстановиться из такого можно — предупреждение
+  if ! lines_missing "$lists/required" "$lists/archive" >"$lists/missing"; then
+    rm -rf "$lists"
+    fail 'списки файлов не записались: нет места на диске?'
+  fi
+  if [[ -s "$lists/missing" ]]; then
+    say "Внимание: в архиве нет файлов, на которые ссылается база бэкапа ($(wc -l <"$lists/missing" | tr -d ' ')): после восстановления они не откроются. Первые:"
+    print_missing "$lists/missing"
+  fi
+  rm -rf "$lists"
   say "Бэкап $1 в порядке: суммы сходятся, дамп восстанавливается, архив медиа читается"
 }
 

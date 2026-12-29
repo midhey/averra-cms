@@ -37,6 +37,11 @@ export const BackupRun = z.object({
   verified: z.boolean(),
   dbBytes: z.number().int().nonnegative().nullable(),
   mediaBytes: z.number().int().nonnegative().nullable(),
+  /**
+   * Сколько файлов медиатеки и озвучки, на которые ссылается база, не было на диске ещё до бэкапа:
+   * в копии их нет. Прежний averra.sh этого не проверял и поля не пишет
+   */
+  missingFiles: z.number().int().nonnegative().nullable().optional(),
   remote: BackupRemote,
   error: RunError,
 })
@@ -381,6 +386,7 @@ export const StatusProblemCode = z.enum([
   'backup_failed',
   'backup_remote_failed',
   'backup_remote_cleanup_failed',
+  'backup_files_missing',
   'backup_unreadable',
   'update_rolled_back',
   'update_rollback_failed',
@@ -708,6 +714,12 @@ export function statusProblems(facts: InstallationFacts, now: Date): StatusProbl
       add(
         'backup_remote_cleanup_failed',
         'Старые копии бэкапов во внешнем хранилище не удалились: срок хранения нарушается',
+      )
+    }
+    if (backup.last?.ok && backup.last.missingFiles) {
+      add(
+        'backup_files_missing',
+        `В медиатеке нет файлов, на которые ссылается база: ${backup.last.missingFiles}. В бэкап они не попали; список — в файле missing-files.txt этого бэкапа на сервере. Удалите такие картинки из медиатеки, а нужные загрузите заново`,
       )
     }
   }
