@@ -1,0 +1,31 @@
+@use "@averra/ui" as ui;
+
+// Предпросмотр держится в поле зрения, пока листают настройки
+.preview {
+  position: sticky;
+  top: var(--space-4);
+  display: flex;
+  flex: 999 1 ui.rem(420);
+  flex-direction: column;
+  gap: var(--space-3);
+  min-width: 0;
+
+  @include ui.breakpoint-down(medium) {
+    position: static;
+  }
+}
+
+.previewBar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  align-items: center;
+  justify-content: space-between;
+}
+
+.frame {
+  height: min(ui.rem(760), calc(100vh - ui.rem(64)));
+  min-height: ui.rem(420);
+  overflow: hidden;
+  border-radius: var(--radius-card);
+}
