@@ -5,6 +5,7 @@ import {
   learnPaidModuleAccess,
   learnPayments,
   learnUnits,
+  sites,
 } from '../../db/schema'
 import type { DbOrTx, Tx } from '../../mail/outbox'
 import { moduleTitle } from './student-access'
@@ -48,6 +49,29 @@ async function writeExpiry(
   } else {
     await tx.update(learnAccess).set({ expiresAt }).where(paidAccessId(id))
   }
+}
+
+/**
+ * Держит опубликованное состояние курса до конца транзакции. Публикация, перенос и удаление юнита
+ * берут строку курса FOR UPDATE (authoring-repo, import): подтверждение оплаты либо дождётся их и
+ * увидит новое состояние, либо закончится раньше, и удаление посчитает уже выданный доступ. Читать
+ * цель товара — только следующим запросом: свой снимок этот сделал до ожидания.
+ *
+ * Порядок замков продаж: ученик → платёж → сайт → курс. Сайт — явно и до курса: его строку всё равно
+ * возьмёт внешний ключ письма в очереди, а правка курса с картинкой и импорт держат сайт, когда ждут
+ * курс. Возьми мы сайт после курса — вышла бы взаимная блокировка. Учеников и платежи под замком
+ * сайта или курса никто не берёт
+ */
+async function holdPublishedCourse(
+  tx: Tx,
+  { siteId, courseId }: Pick<Payment, 'siteId' | 'courseId'>,
+) {
+  await tx.select({ id: sites.id }).from(sites).where(eq(sites.id, siteId)).for('key share')
+  await tx
+    .select({ id: learnCourses.id })
+    .from(learnCourses)
+    .where(eq(learnCourses.id, courseId))
+    .for('share')
 }
 
 /** Открыт ли ещё купленный материал: курс опубликован, юнит не удалён, модуль есть в курсе. */
@@ -134,6 +158,7 @@ export async function lifetimePaidAccess(
 export async function grantPaymentAccess(tx: Tx, payment: Payment, now: Date) {
   const { studentId, courseId, moduleId, unitId, durationDays } = payment
   if (!studentId) return 'no_student' as const
+  await holdPublishedCourse(tx, payment)
   if (!(await paymentTargetOpen(tx, payment))) return 'closed' as const
   if (durationDays === null && (await lifetimePaidAccess(tx, studentId, payment)))
     return 'duplicate' as const

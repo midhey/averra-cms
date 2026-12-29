@@ -18,6 +18,7 @@ import {
   learnUnits,
   mailOutbox,
 } from '../../db/schema'
+import { whileWaiting } from '../../db/testing/while-waiting'
 import { memoryMailer } from '../../mail/memory-mailer'
 import { PaymentProviderError } from '../../payments/provider'
 import { fakePaymentProvider } from '../../payments/testing/fake-provider'
@@ -978,6 +979,27 @@ describe('Продажа доступа к материалам', () => {
     const templates = (await api.db.select().from(mailOutbox)).map(({ template }) => template)
     expect(templates).toContain('learn-refund')
     expect(templates).not.toContain('learn-access-paid')
+  })
+
+  it('возвращает оплату, если удаление юнита завершилось, пока подтверждение ждало курс', async () => {
+    await offer()
+    const student = await login()
+    const created = await createPayment(await product(), student.headers)
+    const { locks, committed } = whileWaiting(api.db, /"learn_courses".* for share/s, (query) =>
+      query('update learn_units set published = null, archived_at = now()'),
+    )
+    await settle(created.remote)
+
+    expect(committed()).toBe(true)
+    expect(await saved(created.id)).toMatchObject({ status: 'refunded', accessId: null })
+    expect(await api.db.select().from(learnAccess)).toHaveLength(0)
+    // Правка курса с картинкой берёт сайт, потом курс: подтверждение оплаты — в том же порядке
+    expect(locks.slice(0, 4)).toEqual([
+      'learn_students for update',
+      'learn_payments for update',
+      'sites for key share',
+      'learn_courses for share',
+    ])
   })
 
   it('доводит автовозврат при следующем опросе платежа, если провайдер не ответил', async () => {
