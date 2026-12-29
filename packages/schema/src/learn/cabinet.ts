@@ -99,6 +99,8 @@ export const LearnCabinetProducts = z.object({
       moduleId: LearnKey.nullable(),
       unit: z.string().nullable(),
       unitKey: LearnKey.nullable(),
+      // Версия условий покупки: кабинет возвращает её при оплате. У прежнего API поля нет
+      version: z.string().optional(),
     }),
   ),
 })

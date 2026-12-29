@@ -1,4 +1,4 @@
-import { type LearnProductInput, LearnSalesSettings } from '@averra/schema'
+import { draftVersion, type LearnProductInput, LearnSalesSettings } from '@averra/schema'
 import { and, asc, eq, isNotNull, isNull, or, type SQLWrapper, sql } from 'drizzle-orm'
 import { alias } from 'drizzle-orm/pg-core'
 import type { Db } from '../../db/client'
@@ -77,6 +77,30 @@ export async function sellableProduct(db: DbOrTx, siteId: string, id: string) {
   return row?.product
 }
 
+/**
+ * Версия условий покупки: отпечаток того, на что ученик соглашается по карточке, — цель, название,
+ * цена, срок и предупреждение о тестовом магазине. Неизвестный режим (null) приравнен к боевому:
+ * о тесте карточка не предупреждает в обоих случаях
+ */
+export const purchaseVersion = (
+  product: Pick<
+    typeof learnProducts.$inferSelect,
+    'courseId' | 'moduleId' | 'unitId' | 'title' | 'priceKopecks' | 'durationDays'
+  >,
+  test: boolean | null,
+) => {
+  const { courseId, moduleId, unitId, title, priceKopecks, durationDays } = product
+  return draftVersion({
+    courseId,
+    moduleId,
+    unitId,
+    title,
+    priceKopecks,
+    durationDays,
+    test: test === true,
+  })
+}
+
 export function productsRepo(db: Db) {
   return {
     async forCourse(siteId: string, slug: string, unitKey?: string) {
@@ -104,15 +128,13 @@ export function productsRepo(db: Db) {
           ),
         )
         .orderBy(asc(learnProducts.position), asc(learnProducts.createdAt), asc(learnProducts.id))
-      return rows.map(
-        ({
-          product: { id, title, priceKopecks, durationDays, moduleId },
-          course,
-          module,
-          unit,
-          unitKey,
-        }) => ({ id, title, priceKopecks, durationDays, course, module, moduleId, unit, unitKey }),
-      )
+      return rows.map(({ product, course, module, unit, unitKey }) => ({
+        product,
+        course,
+        module,
+        unit,
+        unitKey,
+      }))
     },
 
     async list(siteId: string) {

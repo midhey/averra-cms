@@ -1,4 +1,5 @@
 import {
+  LearnCabinetProducts,
   LearnCourse,
   LearnPaymentParams,
   LearnProductParams,
@@ -646,6 +647,49 @@ describe('Продажа доступа к материалам', () => {
     const creates = vi.spyOn(fake.provider, 'createPayment')
     expect((await pay({ priceKopecks: 149050, durationDays: 30 })).status).toBe(200)
     expect(creates.mock.calls[0]?.[0].description).toBe('Доступ к практикуму · 1 месяц')
+  })
+
+  it('не продаёт другой материал и в другом режиме магазина, чем было в карточке', async ({
+    onTestFinished,
+  }) => {
+    await offer()
+    const student = await login()
+    const productId = await product()
+    const card = async () => {
+      const response = await request(api.app, `${root}/courses/practice/products`)
+      const { items } = LearnCabinetProducts.parse(await response.json())
+      const [{ id, priceKopecks, durationDays, version } = {}] = items
+      expect(version).toBeTruthy()
+      return { productId: id, priceKopecks, durationDays, version }
+    }
+    const pay = (terms: object) =>
+      request(api.app, `${root}/payments`, 'POST', terms, student.headers)
+    const creates = vi.spyOn(fake.provider, 'createPayment')
+    const refused = async (terms: object) => {
+      const response = await pay(terms)
+      expect(response.status).toBe(409)
+      expect(await response.json()).toMatchObject({ error: { code: 'payment_terms_changed' } })
+      expect(creates).not.toHaveBeenCalled()
+      expect(await api.db.select().from(learnPayments)).toHaveLength(0)
+    }
+
+    // Название, цена и срок прежние, сменилась только цель: был юнит, стал модуль
+    const unitCard = await card()
+    const values = { courseId, title: 'Доступ к практикуму', priceKopecks: 149050, visible: true }
+    const target = { moduleId: 'advanced', durationDays: 30 }
+    const moved = await seller(`/products/${productId}`, 'PUT', { ...values, ...target })
+    expect(moved.status, await moved.clone().text()).toBe(200)
+    await refused(unitCard)
+
+    // Карточка обещала «деньги не спишутся», а магазин с тех пор подключили боевой
+    const testCard = await card()
+    vi.spyOn(fake.provider, 'shopInfo').mockResolvedValue({ shopId: '654321', test: false })
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 61_000)
+    onTestFinished(() => clock.mockRestore())
+    await refused(testCard)
+
+    expect((await pay(await card())).status).toBe(200)
+    expect(creates).toHaveBeenCalledTimes(1)
   })
 
   it('не продаёт бессрочный доступ поверх купленного бессрочного, а продление срочного — да', async () => {
