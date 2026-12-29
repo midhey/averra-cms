@@ -229,6 +229,25 @@ export async function findPublishedForm(
   return record && at(record)
 }
 
+/**
+ * Адрес, на который вернуть посетителя после отправки. Пока сайт не пересобран, страница открывается
+ * по прежнему адресу, а потом с него ведёт 301, поэтому возвращаем туда, откуда пришла форма. Прежний
+ * адрес уже у другой страницы — на нынешний
+ */
+export async function returnSlug(
+  db: Db,
+  siteId: string,
+  page: PublishedForm['page'],
+  requested: string,
+) {
+  if (page.slug === requested) return requested
+  const [taken] = await db
+    .select({ id: pages.id })
+    .from(pages)
+    .where(formSource(siteId, pagePlace(requested)))
+  return taken || (await recordAt(db, siteId, requested))?.live ? page.slug : requested
+}
+
 async function formAt(
   db: Db,
   siteId: string,

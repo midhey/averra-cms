@@ -33,6 +33,7 @@ import {
   leadSnapshot,
   pagePath,
   publishedSiteTheme,
+  returnSlug,
 } from './service'
 
 /**
@@ -335,8 +336,7 @@ export function formsRoutes({
         if (!Object.hasOwn(raw, key)) raw[key] = value
       }
       const { props } = published
-      // Возвращаем туда, где форма сейчас: прежний адрес вкладки могла занять другая страница
-      const form = { siteId, slug: published.page.slug, blockId }
+      const form = { siteId, slug: await returnSlug(db, siteId, published.page, slug), blockId }
 
       // Ловушка заполнена — бот. Ответ как при успехе, но заявки и писем нет
       if ((raw[HONEYPOT_FIELD] ?? '').trim() !== '') {
