@@ -1,8 +1,7 @@
 import type { LearnAccess, LearnExerciseSet } from '@averra/schema'
-import { useBlocker } from '@tanstack/react-router'
 import type { ReactNode } from 'react'
 import { ApiRequestError, messageOf } from '../errors'
-import { useConfirm } from '../ui/Confirm'
+import { useLeaveGuard } from '../shell/leave-guard'
 import { Icon } from '../ui/Icon'
 import { InlineAlert } from '../ui/InlineAlert'
 import { StatusPill } from '../ui/StatusPill'
@@ -80,16 +79,5 @@ export const issueAt = (error: unknown, key: string) =>
     : undefined
 
 export function useLearnUnsaved(unsaved: boolean) {
-  const confirm = useConfirm()
-  useBlocker({
-    disabled: !unsaved,
-    enableBeforeUnload: unsaved,
-    shouldBlockFn: async () =>
-      !(await confirm({
-        title: 'Уйти без сохранения?',
-        description: 'Несохранённые изменения пропадут.',
-        confirmLabel: 'Уйти без сохранения',
-        cancelLabel: 'Остаться',
-      })),
-  })
+  useLeaveGuard({ unsaved, description: 'Несохранённые изменения пропадут.' })
 }

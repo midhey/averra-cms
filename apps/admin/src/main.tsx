@@ -5,7 +5,7 @@ import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { reportCaughtError } from './caught-error'
 import { ApiRequestError } from './errors'
-import { queryKeys } from './queries'
+import { forgetForbidden, queryKeys } from './queries'
 import { createAdminRouter } from './router'
 import globalCss from './styles/global.scss?inline'
 import { installGlobalStyle } from './styles/global-style'
@@ -30,7 +30,12 @@ function onApiError(error: unknown) {
 }
 
 const queryClient = new QueryClient({
-  queryCache: new QueryCache({ onError: onApiError }),
+  queryCache: new QueryCache({
+    onError: (error, query) => {
+      onApiError(error)
+      forgetForbidden(error, query)
+    },
+  }),
   mutationCache: new MutationCache({ onError: onApiError }),
   defaultOptions: {
     queries: {

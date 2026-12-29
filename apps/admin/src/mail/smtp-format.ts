@@ -50,6 +50,14 @@ export function formOf(settings: SmtpSettingsView | null): SmtpForm {
   }
 }
 
+/** Новые значения формы, но поля, которые поправили после отправки, — как набраны */
+export const keepEdits = (current: SmtpForm, sent: SmtpForm, fresh: SmtpForm): SmtpForm => ({
+  ...fresh,
+  ...Object.fromEntries(
+    Object.entries(current).filter(([key, value]) => value !== sent[key as keyof SmtpForm]),
+  ),
+})
+
 /** Поля формы → настройки для API: шифрование выводится из порта */
 export function settingsOf(form: SmtpForm) {
   const mode = smtpModes.find((item) => item.port === form.port) ?? smtpModes[0]

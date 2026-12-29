@@ -1,7 +1,7 @@
 import { type LeadStatus, type MailTemplateText, pageSlugParam } from '@averra/schema'
-import { type QueryClient, queryOptions } from '@tanstack/react-query'
+import { type Query, type QueryClient, queryOptions } from '@tanstack/react-query'
 import { api } from './api'
-import { apiRequestError } from './errors'
+import { ApiRequestError, apiRequestError } from './errors'
 
 // Ключи идут от общего к частному: сброс ['sites', id, 'pages'] после мутации
 // заодно сбрасывает и каждую страницу этого сайта
@@ -651,6 +651,23 @@ export async function switchUser(queryClient: QueryClient, signedIn: boolean) {
   queryClient.removeQueries({ predicate: (query) => query.queryKey[0] !== queryKeys.me[0] })
   if (signedIn) await queryClient.resetQueries({ queryKey: queryKeys.me })
   else queryClient.setQueryData(queryKeys.me, null)
+}
+
+/**
+ * Доступ закрыли (403): загруженное раньше больше не показываем, экран скажет «Нет доступа». Без этого
+ * при отказе в фоновом запросе на экране остались бы прежние данные из кеша
+ */
+export function forgetForbidden(error: unknown, query: Query<unknown, unknown, unknown>) {
+  if (error instanceof ApiRequestError && error.status === 403) query.setState({ data: undefined })
+}
+
+/**
+ * Роль на сайте сменилась: загруженное с прежними правами — не для новой. Открытый экран
+ * перечитывается, остальное загрузится заново, когда понадобится
+ */
+export async function switchSiteRole(queryClient: QueryClient, siteId: string) {
+  queryClient.removeQueries({ queryKey: queryKeys.site(siteId), type: 'inactive' })
+  await queryClient.invalidateQueries({ queryKey: queryKeys.site(siteId) })
 }
 
 export const mailTemplatesQuery = (siteId?: string) =>

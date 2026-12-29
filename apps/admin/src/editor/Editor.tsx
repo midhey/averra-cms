@@ -21,7 +21,7 @@ import {
   type Theme,
 } from '@averra/schema'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Link, useBlocker, useNavigate } from '@tanstack/react-router'
+import { Link, useNavigate } from '@tanstack/react-router'
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { api } from '../api'
 import { ApiRequestError, apiRequestError, messageOf } from '../errors'
@@ -45,6 +45,7 @@ import {
   type SeoField,
   seoFieldLabels,
 } from '../seo/page-seo-format'
+import { useLeaveGuard } from '../shell/leave-guard'
 import { Button, IconButton, iconButtonClassName } from '../ui/Button'
 import { useConfirm } from '../ui/Confirm'
 import { CountBadge } from '../ui/CountBadge'
@@ -360,16 +361,10 @@ export function Editor({
   // И уйти по ссылке внутри админки («Назад к сайту») или кнопкой «Назад» браузера. Закрытие
   // вкладки ловит beforeunload выше, а свой у блокировщика по умолчанию включён всегда,
   // даже без правок
-  useBlocker({
-    shouldBlockFn: async () =>
-      !(await confirm({
-        title: 'Уйти без сохранения?',
-        description: 'На странице есть несохранённые изменения. Они пропадут.',
-        confirmLabel: 'Уйти без сохранения',
-        cancelLabel: 'Остаться',
-      })),
-    disabled: !dirty,
-    enableBeforeUnload: false,
+  useLeaveGuard({
+    unsaved: dirty,
+    description: 'На странице есть несохранённые изменения. Они пропадут.',
+    beforeUnload: false,
   })
 
   const pageApi = api.sites[':siteId'].pages[':slug']
