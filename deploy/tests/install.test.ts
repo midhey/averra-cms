@@ -36,6 +36,10 @@ type Fakes = {
   caddyRunning?: boolean
   /** mv временного .env на место падает: прогон обрывается посреди записи .env */
   failEnvMove?: boolean
+  /** Место на диске кончилось, пока в новый .env переписывались свои строки прежнего */
+  envDiskFull?: boolean
+  /** Место на диске кончилось, пока копировался сертификат внешней базы */
+  caDiskFull?: boolean
   /** docker compose pull падает с этим ответом реестра */
   pullError?: string
   /**
@@ -108,6 +112,28 @@ function fakeBin(root: string, fakes: Fakes) {
     write(
       'mv',
       'case "$*" in *"/.env."*) echo "mv: No space left on device" >&2; exit 1 ;; esac\nexec /usr/bin/mv "$@"',
+    )
+  }
+  if (fakes.envDiskFull) {
+    write(
+      'grep',
+      `if [[ "$1" == -vE && "$2" == '^('* ]]; then
+  echo '# своя'
+  echo 'grep: write error: No space left on device' >&2
+  exit 2
+fi
+exec /usr/bin/grep "$@"`,
+    )
+  }
+  if (fakes.caDiskFull) {
+    write(
+      'cp',
+      `if [[ "\${@: -1}" == *ca.pem* ]]; then
+  head -c 10 "\${@: -2:1}" > "\${@: -1}"
+  echo 'cp: No space left on device' >&2
+  exit 1
+fi
+exec /usr/bin/cp "$@"`,
     )
   }
   write('hostname', `echo "${fakes.serverIps ?? '203.0.113.5 10.0.0.2'}"`)
@@ -454,6 +480,25 @@ describe('.env установки', () => {
     })
     expect(run.status).not.toBe(0)
     expect(readdirSync(dir).filter((name) => name.startsWith('.env'))).toEqual([])
+  })
+
+  it('кончилось место, пока переписывались свои строки, — отказ, прежний .env цел до байта', () => {
+    const dir = join(tempDir(), 'inst')
+    expect(install([...required, '--dir', posix(dir), '--env-only']).status).toBe(0)
+    const file = join(dir, '.env')
+    writeFileSync(
+      file,
+      `${readFileSync(file, 'utf8')}# своя настройка\nBACKUP_S3_BUCKET=copies\nSMTP_HOST=smtp.example.ru\n`,
+    )
+    const before = readFileSync(file)
+    const run = install(
+      ['--dir', posix(dir), '--env-only', '--yes', '--site-domain', 'new.ru', '--version', '0.7.0'],
+      { fakes: { envDiskFull: true } },
+    )
+    expect(run.status, run.output).toBe(1)
+    expect(run.stderr).toContain('прежний файл не менялся')
+    expect(readFileSync(file).equals(before)).toBe(true)
+    expect(readdirSync(dir).filter((name) => name.startsWith('.env'))).toEqual(['.env'])
   })
 
   it('повторный запуск не меняет секреты, а новые домены и версию записывает; свои строки остаются', () => {
@@ -2006,6 +2051,30 @@ describe('внешняя база (--external-db)', () => {
     )
     expect(bad.status).toBe(1)
     expect(bad.stderr).toContain('не сертификат PEM')
+  })
+
+  it('сертификат базы и .env меняются вместе: не записался любой из них — оба прежние', () => {
+    const root = tempDir()
+    const dir = join(root, 'inst')
+    const pem = (body: string) => {
+      const file = join(root, `${body}.pem`)
+      writeFileSync(file, `-----BEGIN CERTIFICATE-----\n${body}\n-----END CERTIFICATE-----\n`)
+      return file
+    }
+    const [old, next] = [pem('MIIBold'), pem('MIIBnew')]
+    const args = [...external, '--dir', posix(dir), '--env-only', '--db-ca-file']
+    const env = { AVERRA_DATABASE_URL: url }
+    expect(install([...args, posix(old)], { env }).status).toBe(0)
+    const before = readFileSync(join(dir, '.env'))
+    for (const fakes of [{ envDiskFull: true }, { failEnvMove: true }, { caDiskFull: true }]) {
+      const run = install([...args, posix(next), '--version', '0.7.0'], { env, fakes })
+      expect(run.status, JSON.stringify(fakes)).toBe(1)
+      expect(readFileSync(join(dir, 'db-tls', 'ca.pem'), 'utf8')).toBe(readFileSync(old, 'utf8'))
+      expect(readFileSync(join(dir, '.env')).equals(before)).toBe(true)
+      expect(readdirSync(join(dir, 'db-tls'))).toEqual(['ca.pem'])
+    }
+    expect(install([...args, posix(next)], { env }).status).toBe(0)
+    expect(readFileSync(join(dir, 'db-tls', 'ca.pem'), 'utf8')).toBe(readFileSync(next, 'utf8'))
   })
 
   it('--db-ca-file с относительным путём — в docker уходит абсолютный (иначе это имя тома)', () => {

@@ -47,6 +47,7 @@ describe('запись .env', () => {
     // grep сообщает об ошибке записи кодом 2, printf — ненулевым кодом
     ['копирование строк', 'grep() { command grep "$@" | head -n 1; return 2; }'],
     ['новое значение', 'printf() { [[ "$1" != *=* ]] || return 1; command printf "$@"; }'],
+    ['подмена файла', 'mv() { return 1; }'],
   ])('не записалось (%s) — прежний файл цел, временного не осталось', (_what, stubs) => {
     const dir = tempDir('averra-env')
     const file = join(dir, '.env')

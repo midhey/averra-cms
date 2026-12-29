@@ -155,13 +155,12 @@ kv_set() {
   # бы на место целого. grep: 1 — других строк нет, 2 — не прочиталось или не записалось
   if {
     [[ ! -f "$file" ]] || grep -vE "^${key}=" "$file" || [[ $? -eq 1 ]]
-  } >"$tmp" && printf '%s=%s\n' "$key" "$value" >>"$tmp"; then
-    mv -f "$tmp" "$file"
-  else
-    rm -f "$tmp"
-    printf 'Ошибка: %s не записался (есть ли место на диске?), оставлен прежним\n' "$file" >&2
-    return 1
+  } >"$tmp" && printf '%s=%s\n' "$key" "$value" >>"$tmp" && mv -f "$tmp" "$file"; then
+    return 0
   fi
+  rm -f "$tmp"
+  printf 'Ошибка: %s не записался (есть ли место на диске?), оставлен прежним\n' "$file" >&2
+  return 1
 }
 
 env_get() { kv_get "$ENV_FILE" "$1"; }

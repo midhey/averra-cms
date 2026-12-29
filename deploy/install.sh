@@ -949,53 +949,68 @@ fi
 
 # ── Папка установки и .env ─────────────────────────────────────────────────────────────────
 
-# Временный .env, пока он пишется: прервался прогон (сбой, Ctrl+C) — файл с секретами не остаётся
+# Временные файлы, пока они пишутся: прервался прогон (сбой, Ctrl+C) — файл с секретами не остаётся
 # лежать в папке установки рядом с настоящим .env
 ENV_TMP=''
+DB_CA_TMP=''
 remove_env_tmp() {
   [[ -z "$ENV_TMP" ]] || rm -f "$ENV_TMP"
+  [[ -z "$DB_CA_TMP" ]] || rm -f "$DB_CA_TMP"
 }
 
+# Новый .env — в вывод. Код 1 — прочиталось или записалось не всё: каждый шаг проверяется явно,
+# потому что в условии (if ! env_content) set -e не действует
+env_content() {
+  local key value managed_re
+  printf '# Установка Averra. Ведёт deploy/install.sh: секреты здесь не меняются при повторном запуске.\n' || return 1
+  printf '# Права 600: в файле пароли. Не копируйте его в чаты и не кладите в git\n' || return 1
+  for key in "${MANAGED_KEYS[@]}"; do
+    case "$key" in
+      POSTGRES_PASSWORD) value="$(secret_or_new POSTGRES_PASSWORD random_hex 24)" || return 1 ;;
+      AUTH_SECRET) value="$(secret_or_new AUTH_SECRET random_base64 32)" || return 1 ;;
+      MAIL_ENCRYPTION_KEY) value="$(secret_or_new MAIL_ENCRYPTION_KEY random_base64 32)" || return 1 ;;
+      # Пароль шифрования копий бэкапов во внешнем хранилище (averra.sh). Новый сделал бы
+      # нечитаемыми уже выгруженные копии — не меняется, как остальные секреты
+      BACKUP_PASSPHRASE) value="$(secret_or_new BACKUP_PASSPHRASE random_base64 32)" || return 1 ;;
+      *) value="${!key}" ;;
+    esac
+    if [[ "$key" == DATABASE_URL ]]; then
+      # Одинарные кавычки: Compose берёт значение буквально, $ из пароля не подставляется.
+      # Кавычек в адресе нет — их не пускает db_url_parse
+      printf "%s='%s'\n" "$key" "$value" || return 1
+    else
+      printf '%s=%s\n' "$key" "$value" || return 1
+    fi
+  done
+  # Свои строки из прежнего .env: хранилище бэкапов, оплата, Telegram, переменные для
+  # compose.override.yaml. grep: 1 — своих строк нет, 2 — не прочиталось или не записалось
+  [[ -f "$ENV_FILE" ]] || return 0
+  managed_re="^($(IFS='|'; printf '%s' "${MANAGED_KEYS[*]}"))="
+  grep -vE "$managed_re|^# (Установка Averra|Права 600)" "$ENV_FILE" || [[ $? -eq 1 ]]
+}
+
+# Новый .env встаёт на место прежнего только записанным до конца: при полном диске обрезанный файл
+# потерял бы настройки, которых больше нигде нет
 write_env() {
-  local tmp key value
+  local tmp
   mkdir -p "$INSTALL_DIR"
   trap remove_env_tmp EXIT
   trap 'exit 130' INT
   trap 'exit 143' TERM HUP
   # Файл с секретами не бывает доступен другим ни на миг: umask до создания, chmod после
-  tmp="$(umask 077 && mktemp "$INSTALL_DIR/.env.XXXXXX")"
+  tmp="$(umask 077 && mktemp "$INSTALL_DIR/.env.XXXXXX")" ||
+    fail "$ENV_FILE не записался (есть ли место на диске?): прежний файл не менялся"
   ENV_TMP="$tmp"
-  {
-    printf '# Установка Averra. Ведёт deploy/install.sh: секреты здесь не меняются при повторном запуске.\n'
-    printf '# Права 600: в файле пароли. Не копируйте его в чаты и не кладите в git\n'
-    for key in "${MANAGED_KEYS[@]}"; do
-      case "$key" in
-        POSTGRES_PASSWORD) value="$(secret_or_new POSTGRES_PASSWORD random_hex 24)" ;;
-        AUTH_SECRET) value="$(secret_or_new AUTH_SECRET random_base64 32)" ;;
-        MAIL_ENCRYPTION_KEY) value="$(secret_or_new MAIL_ENCRYPTION_KEY random_base64 32)" ;;
-        # Пароль шифрования копий бэкапов во внешнем хранилище (averra.sh). Новый сделал бы
-        # нечитаемыми уже выгруженные копии — не меняется, как остальные секреты
-        BACKUP_PASSPHRASE) value="$(secret_or_new BACKUP_PASSPHRASE random_base64 32)" ;;
-        *) value="${!key}" ;;
-      esac
-      if [[ "$key" == DATABASE_URL ]]; then
-        # Одинарные кавычки: Compose берёт значение буквально, $ из пароля не подставляется.
-        # Кавычек в адресе нет — их не пускает db_url_parse
-        printf "%s='%s'\n" "$key" "$value"
-      else
-        printf '%s=%s\n' "$key" "$value"
-      fi
-    done
-    # Свои строки из прежнего .env (например, переменные для compose.override.yaml)
-    if [[ -f "$ENV_FILE" ]]; then
-      local managed_re
-      managed_re="^($(IFS='|'; printf '%s' "${MANAGED_KEYS[*]}"))="
-      grep -vE "$managed_re" "$ENV_FILE" | grep -vE '^# (Установка Averra|Права 600)' || true
-    fi
-  } >"$tmp"
-  chmod 600 "$tmp"
-  mv -f "$tmp" "$ENV_FILE"
+  if ! env_content >"$tmp" || ! chmod 600 "$tmp" || ! mv -f "$tmp" "$ENV_FILE"; then
+    fail "$ENV_FILE не записался (есть ли место на диске?): прежний файл не менялся"
+  fi
   ENV_TMP=''
+  # Сертификат базы — в паре с адресом: встаёт на место, только когда записан и .env
+  if [[ -n "$DB_CA_TMP" ]]; then
+    mv -f "$DB_CA_TMP" "$INSTALL_DIR/db-tls/ca.pem" ||
+      fail "сертификат базы не встал на место ($INSTALL_DIR/db-tls/ca.pem), а .env уже новый: повторите команду"
+    DB_CA_TMP=''
+  fi
   trap - EXIT INT TERM HUP
 }
 
@@ -1043,10 +1058,14 @@ fi
 # CA провайдера внешней базы: не секрет, его читают API и клиент PostgreSQL в контейнерах
 if [[ "$DB_MODE" == external ]]; then
   (umask 022 && mkdir -p "$INSTALL_DIR/db-tls")
-  if [[ -n "$DB_CA_FILE_ARG" && "$DB_CA_HOST" != "$INSTALL_DIR/db-tls/ca.pem" ]]; then
-    cp "$DB_CA_FILE_ARG" "$INSTALL_DIR/db-tls/ca.pem.new"
-    chmod 644 "$INSTALL_DIR/db-tls/ca.pem.new"
-    mv -f "$INSTALL_DIR/db-tls/ca.pem.new" "$INSTALL_DIR/db-tls/ca.pem"
+  if [[ -n "$DB_CA_FILE_ARG" && ! "$DB_CA_FILE_ARG" -ef "$INSTALL_DIR/db-tls/ca.pem" ]]; then
+    # Готовится рядом, на место встаёт вместе с .env (write_env)
+    DB_CA_TMP="$INSTALL_DIR/db-tls/ca.pem.new"
+    if ! cp "$DB_CA_FILE_ARG" "$DB_CA_TMP" || ! cmp -s "$DB_CA_FILE_ARG" "$DB_CA_TMP" ||
+      ! chmod 644 "$DB_CA_TMP"; then
+      rm -f "$DB_CA_TMP"
+      fail "сертификат базы не записался в $INSTALL_DIR/db-tls (есть ли место на диске?): прежние сертификат и .env не менялись"
+    fi
   fi
 fi
 chmod 700 "$INSTALL_DIR/requests"
