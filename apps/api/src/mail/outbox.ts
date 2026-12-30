@@ -167,6 +167,13 @@ const keepsDataOnFailure = (template: string) =>
  */
 const dataAfterFailure = sql`CASE WHEN ${inArray(mailOutbox.template, templatesKeepingData)} THEN ${mailOutbox.data} ELSE NULL END`
 
+/**
+ * Идёт ли отправка прямо сейчас. Забранное письмо и начатая попытка в базе оба sending; отличает их
+ * то, что срок аренды начатой попытки отсчитан от времени самой попытки (startAttempt пишет оба
+ * поля одним UPDATE), а у письма, которое только забрано в пачку (claimDue), — нет
+ */
+export const attemptInFlight = sql`(${mailOutbox.status} = 'sending' and coalesce(${mailOutbox.lockedUntil} = ${mailOutbox.lastAttemptAt} + ${`${SENDING_LEASE_MS} milliseconds`}::interval, false))`
+
 export function outboxRepo(db: Db) {
   /** Только письмо, которое взял именно этот обработчик: чужую аренду не переписываем */
   const claimed = (mail: Pick<ClaimedMail, 'id' | 'claimId'>) =>

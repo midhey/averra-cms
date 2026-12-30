@@ -475,6 +475,13 @@ describe('заявки со страниц записей', () => {
     expect(new URL(sent.headers.get('location') ?? '').pathname).toBe('/uslugi/drugoy')
     await submit('uslugi/remont', { v })
     expect(await last()).toMatchObject({ pageSlug: 'uslugi/remont', recordTitle: 'Новая' })
+
+    // Занявшая адрес тоже переехала: адрес свободен, но 301 с него ведёт уже к ней
+    const [second] = await api.db.select().from(records).where(eq(records.slug, 'remont'))
+    await ok(await send('POST', `${base}/records/${second?.id}/move`, { slug: 'tretiy' }))
+    const again = await submit('uslugi/remont', { v, r: a.id })
+    expect(await last()).toMatchObject({ pageSlug: 'uslugi/drugoy', recordTitle: 'Прежняя' })
+    expect(new URL(again.headers.get('location') ?? '').pathname).toBe('/uslugi/drugoy')
   })
 
   it('открытую запись удалили или сняли, адрес заняла другая — заявка ей не достаётся', async () => {

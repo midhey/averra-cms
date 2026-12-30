@@ -312,23 +312,27 @@ function resetForms(dialog: HTMLElement) {
   )) {
     box.removeAttribute('data-sent')
     const form = box.querySelector<HTMLFormElement>('form')
-    if (!form) continue
-    resetForm(form)
-    // Ключ отправки — один на показ формы. reset() скрытое поле не чистит, и новая заявка
-    // с теми же значениями (автозаполнение) ушла бы со старым ключом: API принял бы её за повтор
-    // и молча не сохранил. Без поля скрипт атрибуции поставит новый ключ при следующей отправке.
-    // После ошибки ключ остаётся: повтор той же заявки должен остаться повтором
-    for (const key of Array.from(
-      form.querySelectorAll(`input[type="hidden"][name="${SUBMISSION_KEY_FIELD}"]`),
-    )) {
-      key.remove()
-    }
+    if (form) startOver(form)
   }
   for (const error of Array.from(dialog.querySelectorAll<HTMLElement>('[data-form-error]'))) {
     error.hidden = true
     error.textContent = ''
   }
   clearFieldErrors(dialog)
+}
+
+/** Заявка ушла: форма — для следующей, с пустыми полями и новым ключом отправки */
+function startOver(form: HTMLFormElement) {
+  resetForm(form)
+  // Ключ отправки — один на показ формы. reset() скрытое поле не чистит, и новая заявка
+  // с теми же значениями (автозаполнение) ушла бы со старым ключом: API принял бы её за повтор
+  // и молча не сохранил. Без поля скрипт атрибуции поставит новый ключ при следующей отправке.
+  // После ошибки ключ остаётся: повтор той же заявки должен остаться повтором
+  for (const key of Array.from(
+    form.querySelectorAll(`input[type="hidden"][name="${SUBMISSION_KEY_FIELD}"]`),
+  )) {
+    key.remove()
+  }
 }
 
 /** Ошибки у полей снять: текст, отметку aria-invalid и связь aria-describedby */
@@ -485,8 +489,12 @@ async function send(
     }
     const json: unknown = await response.json().catch(() => null)
     if (response.ok) {
-      box?.setAttribute('data-sent', '')
-      box?.querySelector<HTMLElement>('[role="status"]')?.focus()
+      // Ответ пришёл в закрытое окно: закрытие форму уже не сбросит, и «Спасибо» встретило бы того,
+      // кто открыл окно для новой заявки
+      if (dialog.hasAttribute('open')) {
+        box?.setAttribute('data-sent', '')
+        box?.querySelector<HTMLElement>('[role="status"]')?.focus()
+      } else startOver(form)
       reachGoal(dialog, form, env, doc)
       return
     }

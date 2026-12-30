@@ -41,12 +41,14 @@ export type SitePages = ReturnType<typeof sitePages>
  * Все страницы сайта из снимка. Считаются один раз на сборку вместе с указателем записей: страница,
  * которая заново перебирала бы 500 записей, сделала бы сборку квадратичной.
  *
- * isAvailable — выводится ли блок: блока программы курса без опубликованного курса на сайте нет
+ * isAvailable — выводится ли блок: блока программы курса без опубликованного курса на сайте нет.
+ * ownH1 — свои блоки с h1 (customH1Types): от них зависит, у какого блока главный заголовок
  */
 export function sitePages(
   stored: readonly StoredPage[],
   data: SiteRecords | null | undefined,
   isAvailable: (block: PageContent['blocks'][number]) => boolean,
+  ownH1?: ReadonlySet<string>,
 ) {
   // Скрытые блоки API в снимок не отдаёт, только их id (siteSnapshot); недоступные убираем здесь
   const settled = (content: PageContent, hidden: readonly string[] = []) => ({
@@ -93,7 +95,7 @@ export function sitePages(
     records,
     /** Куда может вести ссылка меню */
     links: allPages.map((page) => {
-      const empty = new Set(emptyLists(page, records))
+      const empty = new Set(emptyLists(page, records, ownH1))
       const ids = page.content.blocks.map((block) => block.id)
       return {
         slug: page.slug,
@@ -121,9 +123,15 @@ const dated = <P extends SitePage>(page: P): P =>
  * Списки, в которых сейчас нет ни одной записи: на странице их нет вместе с якорем, и пункт меню вёл
  * бы в никуда. Список с главным заголовком страницы остаётся и пустым (RecordList)
  */
-const emptyLists = ({ content, record }: SitePage, records: RecordIndex) =>
-  content.blocks.flatMap((block) => {
-    if (block.type !== 'record-list' || block === mainHeadingBlock(content.blocks)) return []
+const emptyLists = (
+  { content, record }: SitePage,
+  records: RecordIndex,
+  ownH1: ReadonlySet<string> | undefined,
+) => {
+  const main = mainHeadingBlock(content.blocks, ownH1)
+  return content.blocks.flatMap((block) => {
+    if (block.type !== 'record-list' || block === main) return []
     const listed = listedRecords(block.props as RecordListProps, records, record)
     return listed && listed.records.length > 0 ? [] : [block.id]
   })
+}

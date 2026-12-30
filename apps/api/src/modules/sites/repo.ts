@@ -1,7 +1,5 @@
 import {
   collectMediaRefs,
-  footerMediaIds,
-  headerMediaIds,
   legacyTheme,
   MAIN_PAGE_SLUG,
   newSiteSettings,
@@ -11,28 +9,17 @@ import {
   parentPageSlug,
   SITE_NAME_MAX,
   type StoredSiteSettings,
-  settingsMediaIds,
   type Theme,
-  themeMediaIds,
-  visibleBlocks,
 } from '@averra/schema'
 import { and, asc, count, eq, ilike, isNotNull, isNull, max, or, sql } from 'drizzle-orm'
 import type { Actor } from '../../auth/access'
 import type { Db } from '../../db/client'
 import { pageRevisions, pages, siteMembers, sites } from '../../db/schema'
 import type { Tx } from '../../mail/outbox'
-import { customBlocksRepo } from '../custom-blocks/repo'
-import { cssMediaIds } from '../custom-blocks/service'
 import { mediaGone } from '../shared/media-library'
 import { ordinaryPage } from '../shared/pages'
 import { recordAt } from '../shared/record-addresses'
-import { publishedRecords, recordContents } from '../shared/site-records'
-import { publishedFooter } from '../shared/stored-footer'
-import { publishedHeader } from '../shared/stored-header'
-import { readStoredSettings } from '../shared/stored-settings'
-import { publishedTheme } from '../shared/stored-theme'
 import { lockPageTree } from './move'
-import { usedCustomBlockKeys } from './used-custom-blocks'
 
 /**
  * Название сайта установки, когда SITE_NAME не задан: домен сайта (из SITE_URL), а без него —
@@ -398,64 +385,6 @@ export function sitesRepo(db: Db | Tx) {
       return rows.flatMap(({ slug, title, content, publishedAt }) =>
         content !== null && title !== null ? [{ slug, title, content, publishedAt }] : [],
       )
-    },
-
-    /**
-     * Картинки опубликованного сайта — id из полей-картинок блоков опубликованных страниц
-     * (collectMediaRefs) и записей с их шаблонами, картинки настроек (OG, логотип, иконка), логотип шапки, картинки из CSS
-     * своих блоков и картинки опубликованной темы (фон, CSS окон), как в снимке для рендерера.
-     * По ним сборка решает, какие файлы картинок класть в релиз
-     */
-    async publishedMediaIds(siteId: string) {
-      const rows = await db
-        .select({ content: pages.published })
-        .from(pages)
-        .where(and(eq(pages.siteId, siteId), isNotNull(pages.published), ordinaryPage))
-      const [site] = await db
-        .select({
-          settings: sites.settings,
-          headerPublished: sites.headerPublished,
-          footerPublished: sites.footerPublished,
-          theme: sites.theme,
-          themePublished: sites.themePublished,
-        })
-        .from(sites)
-        .where(eq(sites.id, siteId))
-      const header = site ? publishedHeader(site) : null
-      const footer = site ? publishedFooter(site) : null
-      // Свои блоки — те же, что в снимке: стоящие на сайте (sites/used-custom-blocks.ts)
-      const contents = rows.flatMap(({ content }) => (content ? [content] : []))
-      const records = recordContents(
-        await publishedRecords(
-          db,
-          siteId,
-          contents.map(({ blocks }) => blocks),
-        ),
-      )
-      contents.push(...records.templates)
-      const used = usedCustomBlockKeys({
-        pages: contents.map((content) => ({ content })),
-        header,
-        footer,
-      })
-      return new Set([
-        // Фон страницы и картинки CSS окон: без них в релизе стили темы ссылаются на 404
-        ...(site ? themeMediaIds(publishedTheme(site)) : []),
-        // Скрытые блоки не уходят ни в снимок, ни в релиз: их картинкам на сайте делать нечего
-        ...contents.flatMap((content) =>
-          collectMediaRefs({ ...content, blocks: visibleBlocks(content.blocks) }).map(
-            (ref) => ref.mediaId,
-          ),
-        ),
-        ...records.mediaIds,
-        ...(site ? settingsMediaIds(readStoredSettings(site.settings)) : []),
-        ...(site ? headerMediaIds(header) : []),
-        ...(site ? footerMediaIds(footer) : []),
-        // Картинки из CSS опубликованных своих блоков, стоящих на сайте (url(media:…))
-        ...(await customBlocksRepo(db).published(siteId))
-          .filter((block) => used.has(block.key))
-          .flatMap((block) => cssMediaIds(block.css)),
-      ])
     },
   }
 }

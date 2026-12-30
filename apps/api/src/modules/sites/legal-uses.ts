@@ -12,13 +12,15 @@ import { readStoredSettings } from '../shared/stored-settings'
 
 /**
  * Ссылка формы ведёт на один из адресов страницы: /slug, /slug/, /slug#… или /slug?…, в том числе
- * полная — https://этот-сайт/slug
+ * полная — https://этот-сайт/slug. Путь сравнивается таким, каким его запросит браузер: сегменты
+ * . и .. он сворачивает сам (/docs/../slug откроет тот же документ)
  */
 function pointsTo(href: unknown, { addresses, siteUrl }: Target) {
   if (typeof href !== 'string' || href.startsWith('//')) return false
   const own = href.startsWith('/') ? href : sameSiteRest(href, siteUrl)
   if (own === undefined) return false
-  const path = own.replace(/[?#].*$/, '').replace(/\/+$/, '')
+  // Хост — любой: склейка, а не второй аргумент URL, чтобы путь с // не стал адресом другого сайта
+  const path = new URL(`https://site${own}`).pathname.replace(/\/+$/, '')
   return addresses.some((slug) => path === `/${slug}`)
 }
 

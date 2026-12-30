@@ -3,6 +3,7 @@ import type { AppType } from '@averra/api'
 import type { CustomBlockMap } from '@averra/blocks'
 import {
   ACCOUNT_SLUG,
+  customH1Types,
   defaultNotFoundContent,
   learnLandingBlockAvailable,
   type MediaMap,
@@ -45,10 +46,13 @@ async function fetchSnapshot() {
   if (res.status !== 200) throw new Error(`API ответил ${res.status} на снимок сайта`)
   const snapshot = await res.json()
   // Страницы записей — такие же страницы сайта: их блоки даёт опубликованный шаблон типа
-  const site = sitePages(snapshot.pages, snapshot.records as SiteRecords | undefined, (block) =>
-    learnLandingBlockAvailable(block, snapshot.learn),
-  )
   const customBlocks = snapshot.customBlocks as CustomBlockMap
+  const site = sitePages(
+    snapshot.pages,
+    snapshot.records as SiteRecords | undefined,
+    (block) => learnLandingBlockAvailable(block, snapshot.learn),
+    customH1Types(Object.values(customBlocks)),
+  )
   const media = withSiteUrls(snapshot.media)
   return {
     ...snapshot,

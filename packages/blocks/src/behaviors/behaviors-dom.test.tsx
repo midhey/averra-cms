@@ -261,6 +261,31 @@ describe('окно сайта', () => {
     expect(field('name').value).toBe('')
   })
 
+  it('ответ пришёл в закрытое окно: при открытии — чистая форма, а не прежнее «Спасибо»', async () => {
+    const { dialog, link } = mount()
+    let answer = (_: Response) => {}
+    const fetch = vi.fn(() => new Promise<Response>((resolve) => (answer = resolve)))
+    startBehaviors(document, { fetch: fetch as unknown as typeof globalThis.fetch })
+    click(link)
+    const form = dialog.querySelector('form') as HTMLFormElement
+    const name = form.elements.namedItem('name') as HTMLInputElement
+    name.value = 'Лера'
+    const key = document.createElement('input')
+    key.type = 'hidden'
+    key.name = '_submission'
+    key.value = '11111111-1111-4111-8111-111111111111'
+    form.appendChild(key)
+    form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
+    click(dialog.querySelector('[data-site-window-close]') as Element)
+
+    answer(new Response(JSON.stringify({ status: 'accepted' })))
+    await vi.waitFor(() => expect(form.hasAttribute('data-form-sending')).toBe(false))
+    click(link)
+    expect(dialog.querySelector('[data-sent]')).toBeNull()
+    expect(name.value).toBe('')
+    expect(form.querySelector('input[name="_submission"]')).toBeNull()
+  })
+
   it('отправили, закрыли, открыли снова — у следующей отправки новый ключ, после ошибки — прежний', async () => {
     const { dialog, link } = mount()
     const fetch = vi.fn(async () => new Response(JSON.stringify({ status: 'accepted' })))
