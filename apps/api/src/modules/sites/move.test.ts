@@ -897,6 +897,31 @@ describe('заявка со старой вкладки, когда прежни
     expect((await saved()).map((lead) => lead.pageId)).toEqual([copy.id, copy.id])
   })
 
+  it('документ политики перенесли: заявка записывает адрес, который видел посетитель', async () => {
+    const withPolicy = (consentText: string) => {
+      const block = formOf(consentText)
+      return { ...block, props: { ...block.props, policyUrl: '/politika' } }
+    }
+    await add('politika', { title: 'Политика' })
+    await add('docs')
+    await add('zapis', { title: 'Запись', blocks: [withPolicy('Согласие')] })
+    const { publishedAt } = await rowOf('zapis')
+    // Ссылку в опубликованной форме перенос правит на месте: ни времени публикации, ни версии в
+    // истории он не меняет
+    await ok(await move('politika', { parent: 'docs', segment: 'politika' }))
+    expect(await rowOf('zapis')).toMatchObject({ publishedAt })
+    expect((await submit(publishedAt)).status).toBe(303)
+    expect(await saved()).toMatchObject([
+      { consentText: 'Согласие', consentPolicyUrl: '/docs/politika', pageVersion: 1 },
+    ])
+
+    // Вкладка прежней публикации — по-прежнему со своим согласием из истории
+    await db.delete(leads).where(eq(leads.siteId, demoSiteId))
+    await add('zapis', { title: 'Запись', blocks: [withPolicy('Согласие новое')] })
+    expect((await submit(publishedAt)).status).toBe(303)
+    expect(await saved()).toMatchObject([{ consentText: 'Согласие', pageVersion: 1 }])
+  })
+
   it('на прежнем адресе страница без формы — заявка не теряется', async () => {
     await add('zapis', { title: 'Запись', blocks: [formOf('Согласие')] })
     const first = await rowOf('zapis')

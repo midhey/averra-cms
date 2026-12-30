@@ -282,6 +282,7 @@ async function formAt(
       confirmation: sites.leadConfirmation,
       pageId: pages.id,
       published: pages.published,
+      publishedAt: pages.publishedAt,
     })
     .from(pages)
     .innerJoin(sites, eq(sites.id, pages.siteId))
@@ -305,6 +306,10 @@ async function formAt(
     return undefined
   }
   const seen = await seenForm(db, row.pageId, blockId, seenAt)
+  // Нынешнюю публикацию посетитель видел такой, какая она сейчас в pages.published: перенос страницы
+  // правит в ней ссылки на месте, а версия в истории остаётся с прежними. Возьми согласие из
+  // истории — и после переноса документа каждая заявка записала бы прежний адрес политики
+  const current = seenDate(seenAt)?.getTime() === row.publishedAt?.getTime()
   return {
     site: {
       id: siteId,
@@ -319,7 +324,7 @@ async function formAt(
     recordId,
     blockId,
     source: 'block',
-    props: { ...props.data, ...seen?.props },
+    props: { ...props.data, ...(current ? undefined : seen?.props) },
   }
 }
 
