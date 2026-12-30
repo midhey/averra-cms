@@ -5,14 +5,16 @@ import {
   defaultTheme,
   demoPage,
   Header,
+  LEGAL_NOTE_BLOCK_ID,
   LearnCabinetLogo,
   newSiteSettings,
   Organization,
+  PAGE_MAX_BLOCKS,
   PageContent,
   SiteTemplate,
   starterCustomBlock,
 } from '@averra/schema'
-import { eq } from 'drizzle-orm'
+import { and, eq } from 'drizzle-orm'
 import { unzipSync, zipSync } from 'fflate'
 import sharp from 'sharp'
 import { afterAll, describe, expect, it } from 'vitest'
@@ -234,6 +236,26 @@ describe('шаблоны сайта', () => {
       .set({ scriptPublished: { script: `const email = '${organization.email}'`, origins: [] } })
       .where(eq(sites.id, siteId))
     await expect(archive(siteId)).rejects.toThrow('В коде сайта остались контакты')
+  })
+
+  it('документ на пределе блоков: места для напоминания нет — отказ при выгрузке, с названием', async () => {
+    const source = await api.createSite()
+    const text = (index: number) => ({ id: `b${index}`, type: 'text', props: { body: 'Пункт' } })
+    const content = (count: number) =>
+      PageContent.parse({ blocks: Array.from({ length: count }, (_, index) => text(index)) })
+    await sitesRepo(api.db).createPage(source, 'privacy', 'Политика', content(PAGE_MAX_BLOCKS))
+    await expect(archive(source)).rejects.toThrow('страница «Политика» — в документе уже 50 блоков')
+
+    const privacy = (siteId: string) => and(eq(pages.siteId, siteId), eq(pages.slug, 'privacy'))
+    await api.db
+      .update(pages)
+      .set({ draft: content(PAGE_MAX_BLOCKS - 1) })
+      .where(privacy(source))
+    const target = await api.createSite()
+    await restore(target, await archive(source))
+    const [page] = await api.db.select().from(pages).where(privacy(target))
+    expect(page?.draft.blocks).toHaveLength(PAGE_MAX_BLOCKS)
+    expect(page?.draft.blocks[0]?.id).toBe(LEGAL_NOTE_BLOCK_ID)
   })
 
   /** Сайт с такой организацией, шапкой и главной: что из них попадёт в шаблон и встанет ли он */

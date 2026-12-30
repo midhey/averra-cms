@@ -191,20 +191,13 @@
     object-fit: cover;
   }
 
-  // Цвет надписи — как у слов рядом, выделяет фон. Смесь с фоном темы читается и на тёмной; где
-  // смешать нечем (Safari до 16.2) — подчёркивание, чтобы слово всё же было видно
+  // Без своего фона: контраст с ним тема не проверяет, а цвет текста на фоне страницы — проверяет
   mark {
-    border-radius: 0.1875rem;
-    color: inherit;
+    color: var(--color-text);
     background: transparent;
-    text-decoration: underline;
-  }
-
-  @supports (color: color-mix(in srgb, currentcolor, transparent)) {
-    mark {
-      background: color-mix(in srgb, var(--color-accent) 20%, var(--color-background));
-      text-decoration: none;
-    }
+    font-weight: 600;
+    text-decoration: underline var(--color-accent) 0.125em;
+    text-underline-offset: 0.2em;
   }
 
   // Второстепенная кнопка под списком — как у списка записей

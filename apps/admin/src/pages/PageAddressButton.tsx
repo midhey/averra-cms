@@ -11,7 +11,7 @@ import { PageAddressDialog } from './PageAddressDialog'
 
 type PageAddressButtonProps = {
   siteId: string
-  page: { slug: string; title: string }
+  page: { id: string; slug: string; title: string }
   /** Почему сейчас нельзя («сначала сохраните правки»): кнопка остаётся в фокусе, причина — рядом */
   blocked?: string | undefined
   /** Адрес только что сменили, и экран открылся заново: вернуть фокус на эту кнопку */
@@ -35,6 +35,11 @@ export function PageAddressButton({
   useEffect(() => {
     if (focusOnMount) ref.current?.focus()
   }, [focusOnMount])
+
+  // Пока грузился список, на странице начали править: окно открыло бы редактор заново
+  useEffect(() => {
+    if (blocked !== undefined) setOpen(false)
+  }, [blocked])
 
   return (
     <>
@@ -61,7 +66,7 @@ export function PageAddressButton({
           Не удалось загрузить страницы: {messageOf(pages.error)}
         </InlineAlert>
       )}
-      {open && pages.data && (
+      {open && blocked === undefined && pages.data && (
         <PageAddressDialog
           siteId={siteId}
           page={page}

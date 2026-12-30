@@ -213,6 +213,7 @@ const parts = [
     part: 'header',
     tab: 'Шапка',
     field: 'Подпись',
+    key: 'logoText',
     save: 'Сохранить',
     publish: 'Опубликовать',
     changed: /^Черновик шапки изменили в другом месте.*Загрузите свежую версию/,
@@ -224,6 +225,7 @@ const parts = [
     part: 'footer',
     tab: 'Подвал',
     field: 'Свой текст',
+    key: 'text',
     save: 'Сохранить подвал',
     publish: 'Опубликовать подвал',
     changed: /^Черновик подвала изменили в другом месте.*Загрузите свежую версию/,
@@ -323,6 +325,58 @@ describe.each(parts)('владелец меняет вид, администра
     await user.click(button(item.publish))
     expect(await screen.findByText(/Опубликовать его может владелец установки/)).toBeTruthy()
     expect(screen.queryByText(/^Вид изменил владелец/)).toBeNull()
+  })
+
+  it('вернули версию из истории и набрали прежний текст — на сайт идёт набранное', {
+    timeout: cabinetTestTimeout,
+  }, async () => {
+    const user = userEvent.setup()
+    const requests: [string, string | null][] = []
+    const ready = await renderHeader(
+      'owner',
+      { draft, published: draft },
+      async (method, own, query) => {
+        if (own === `/${item.part}/revisions`)
+          return Response.json([
+            {
+              id: 'c0000000-0000-4000-8000-000000000001',
+              version: 1,
+              current: false,
+              publishedAt: '2026-11-15T12:00:00Z',
+              author: null,
+            },
+          ])
+        if (method === 'POST' && own.endsWith('/restore')) {
+          serve({ draft: { ...item.draft, [item.key]: 'Курсы' }, version: 'v2' })
+          return Response.json({})
+        }
+        if (method === 'GET' || !own.startsWith(`/${item.part}`)) return undefined
+        requests.push([`${method} ${own}`, query.get('version')])
+        return Response.json(serve({ draft: item.draft, version: 'v3' }))
+      },
+    )
+    const path = `${ready.site}/${item.part}`
+    const serve = (state: object) => {
+      ready.responses[path] = { ...(ready.responses[path] as object), unpublished: true, ...state }
+      return ready.responses[path]
+    }
+    serve({ draft: item.draft, version: 'v1' })
+    await act(() => ready.queryClient.invalidateQueries())
+    await user.click(screen.getByRole('tab', { name: item.tab }))
+    await waitFor(() => expect(field().value).toBe('Школа'))
+    await user.click(button('История'))
+    await user.click(await screen.findByRole('button', { name: /Версия 1/ }))
+    await user.click(button('Вернуть в черновик'))
+    await waitFor(() => expect(field().value).toBe('Курсы'))
+    await user.clear(field())
+    await user.type(field(), 'Школа')
+    await user.click(button(item.publish))
+    await waitFor(() =>
+      expect(requests).toEqual([
+        [`PUT /${item.part}`, 'v2'],
+        [`POST /${item.part}/publish`, 'v3'],
+      ]),
+    )
   })
 
   it('пока возвращается версия из истории, поля правок не принимают', {

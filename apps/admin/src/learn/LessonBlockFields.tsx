@@ -3,6 +3,7 @@ import { useId, useRef, useState } from 'react'
 import { catalogEntry } from '../editor/catalog'
 import type { EditorBlock } from '../editor/draft'
 import { useItemKeys } from '../forms/item-keys'
+import { removeAt, replaceAt } from '../forms/list'
 import { SchemaForm } from '../forms/SchemaForm'
 import { Button, IconButton } from '../ui/Button'
 import { Select, TextInput } from '../ui/Field'
@@ -244,13 +245,17 @@ function MatchPairs({
             label={`Исходный текст ${index + 1}`}
             value={pair[0] ?? ''}
             error={errors[`pairs.${index}.0`]}
-            onChange={(event) => onChange(pairs.with(index, [event.target.value, pair[1] ?? '']))}
+            onChange={(event) =>
+              onChange(replaceAt(pairs, index, [event.target.value, pair[1] ?? '']))
+            }
           />
           <TextInput
             label={`Соответствие ${index + 1}`}
             value={pair[1] ?? ''}
             error={errors[`pairs.${index}.1`]}
-            onChange={(event) => onChange(pairs.with(index, [pair[0] ?? '', event.target.value]))}
+            onChange={(event) =>
+              onChange(replaceAt(pairs, index, [pair[0] ?? '', event.target.value]))
+            }
           />
           <IconButton
             label={`Удалить пару ${index + 1}`}
@@ -262,7 +267,7 @@ function MatchPairs({
               const row = event.currentTarget.closest(`.${styles.pair}`)
               const targets = [...neighbourTargets(row, '[data-remove-pair]'), addButton.current]
               remove(index)
-              onChange(pairs.toSpliced(index, 1))
+              onChange(removeAt(pairs, index))
               focusAfterRemoval(targets)
             }}
           />
@@ -328,13 +333,13 @@ function ReadingQuestions({
               label="Задание"
               value={text(question.prompt)}
               error={issues.prompt}
-              onChange={(prompt) => onChange(questions.with(index, { ...question, prompt }))}
+              onChange={(prompt) => onChange(replaceAt(questions, index, { ...question, prompt }))}
             />
             <ChoiceOptions
               value={question}
               errors={issues}
               max={optionMax}
-              onChange={(next) => onChange(questions.with(index, next))}
+              onChange={(next) => onChange(replaceAt(questions, index, next))}
             />
             <Button
               size="small"
@@ -348,7 +353,7 @@ function ReadingQuestions({
                   addButton.current,
                 ]
                 remove(index)
-                onChange(questions.toSpliced(index, 1))
+                onChange(removeAt(questions, index))
                 focusAfterRemoval(targets)
               }}
             >

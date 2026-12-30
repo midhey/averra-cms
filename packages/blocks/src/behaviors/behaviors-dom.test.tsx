@@ -219,6 +219,9 @@ describe('окно сайта', () => {
     // Адрес приёма — страницы-окна и исходный id блока, не id в окне
     expect(url).toBe('http://localhost/api/forms/site/zapis/form')
     expect((init.headers as Record<string, string>).Accept).toBe('application/json')
+    // Вошедший в кабинет остаётся вошедшим и в окне: заявка ляжет к нему
+    expect(init.credentials).toBe('same-origin')
+    expect(String(init.body)).toContain('_session=1')
     expect(String(init.body)).toContain('name=%D0%9B%D0%B5%D1%80%D0%B0')
     expect(dialog.open).toBe(true)
     expect(document.activeElement?.getAttribute('role')).toBe('status')
@@ -227,6 +230,60 @@ describe('окно сайта', () => {
     // Закрыли и открыли снова — опять форма
     click(dialog.querySelector('[data-site-window-close]') as Element)
     expect(dialog.querySelector('[data-sent]')).toBeNull()
+  })
+
+  it('закрыли окно до ответа и открыли снова: поля заперты, новый текст под «Спасибо» не пропадёт', async () => {
+    const { dialog, link } = mount()
+    let answer = (_: Response) => {}
+    const fetch = vi.fn(() => new Promise<Response>((resolve) => (answer = resolve)))
+    startBehaviors(document, { fetch: fetch as unknown as typeof globalThis.fetch })
+    click(link)
+    const form = dialog.querySelector('form') as HTMLFormElement
+    const field = (name: string) => form.elements.namedItem(name) as HTMLInputElement
+    field('name').value = 'Лера'
+    const send = () => form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
+    send()
+    click(dialog.querySelector('[data-site-window-close]') as Element)
+    click(link)
+    expect(field('name').readOnly).toBe(true)
+    expect(field('consent').disabled).toBe(true)
+    send()
+    expect(fetch).toHaveBeenCalledTimes(1)
+
+    answer(new Response(JSON.stringify({ status: 'accepted' })))
+    await vi.waitFor(() => expect(form.hasAttribute('data-form-sending')).toBe(false))
+    expect(dialog.querySelector('[data-sent]')).not.toBeNull()
+    expect(field('name').readOnly).toBe(false)
+    expect(field('consent').disabled).toBe(false)
+    click(dialog.querySelector('[data-site-window-close]') as Element)
+    click(link)
+    expect(dialog.querySelector('[data-sent]')).toBeNull()
+    expect(field('name').value).toBe('')
+  })
+
+  it('ответ пришёл в закрытое окно: при открытии — чистая форма, а не прежнее «Спасибо»', async () => {
+    const { dialog, link } = mount()
+    let answer = (_: Response) => {}
+    const fetch = vi.fn(() => new Promise<Response>((resolve) => (answer = resolve)))
+    startBehaviors(document, { fetch: fetch as unknown as typeof globalThis.fetch })
+    click(link)
+    const form = dialog.querySelector('form') as HTMLFormElement
+    const name = form.elements.namedItem('name') as HTMLInputElement
+    name.value = 'Лера'
+    const key = document.createElement('input')
+    key.type = 'hidden'
+    key.name = '_submission'
+    key.value = '11111111-1111-4111-8111-111111111111'
+    form.appendChild(key)
+    form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
+    click(dialog.querySelector('[data-site-window-close]') as Element)
+
+    answer(new Response(JSON.stringify({ status: 'accepted' })))
+    await vi.waitFor(() => expect(form.hasAttribute('data-form-sending')).toBe(false))
+    click(link)
+    expect(dialog.querySelector('[data-sent]')).toBeNull()
+    expect(name.value).toBe('')
+    expect(form.querySelector('input[name="_submission"]')).toBeNull()
   })
 
   it('отправили, закрыли, открыли снова — у следующей отправки новый ключ, после ошибки — прежний', async () => {

@@ -1238,6 +1238,48 @@ describe('Вход и данные ученика', () => {
     expect(exported?.state.courses.english?.lessons.second?.completedAt).toBe('2026-01-15')
   })
 
+  it('перенос одного файла с двух устройств сводит опыт и активность по большему значению', async () => {
+    const { id, cookie } = await login()
+    const other = await login()
+    const send = async (batch: object, session = cookie) =>
+      expect(
+        (
+          await request(
+            '/me/sync',
+            'POST',
+            { studentId: id, batch: { id: crypto.randomUUID(), ...batch } },
+            session,
+          )
+        ).status,
+      ).toBe(200)
+    const state = async () => {
+      const response = await request('/me/state', 'GET', undefined, cookie)
+      return ((await response.json()) as StudentStateBody).snapshot.state
+    }
+    await send({ stats: { xp: 20, activity: [['2026-01-05', 20]] } })
+    const file = {
+      imported: 'file',
+      stats: {
+        xp: 100,
+        activity: [
+          ['2026-01-05', 60],
+          ['2026-01-06', 40],
+        ],
+      },
+    }
+    await Promise.all([send(file), send(file, other.cookie)])
+    expect(await state()).toMatchObject({
+      xp: 100,
+      activity: { '2026-01-05': 60, '2026-01-06': 40 },
+    })
+    // Кабинет прежней версии присылает разницу, гость — новую работу: они прибавляются
+    await send({ imported: true, stats: { xp: 5, activity: [['2026-01-06', 5]] } })
+    expect(await state()).toMatchObject({
+      xp: 105,
+      activity: { '2026-01-05': 60, '2026-01-06': 45 },
+    })
+  })
+
   it('ограничивает чтение снимка и выгрузку по ученику', async () => {
     const { cookie } = await login()
     for (let index = 0; index < learnStateLimit.max; index++)

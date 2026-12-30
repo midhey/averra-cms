@@ -11,6 +11,8 @@ export type MediaStorage = {
   get(key: string): Promise<Uint8Array | undefined>
   /** Отсутствующие файлы не ошибка: удаление должно доходить до конца */
   remove(keys: readonly string[]): Promise<void>
+  /** Ключи всех записей озвучки сайта */
+  learnAudioFiles(siteId: string): Promise<string[]>
 }
 
 const UUID = '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}'

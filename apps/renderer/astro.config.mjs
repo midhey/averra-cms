@@ -2,6 +2,7 @@ import react from '@astrojs/react'
 import { BROWSER_TARGET, fontFilesPlugin } from '@averra/tokens/vite'
 import { defineConfig, envField } from 'astro/config'
 import { ICON_FILES } from './src/lib/icon-files.ts'
+import { searchBypass } from './src/lib/search-proxy.ts'
 
 /**
  * Страницы сайта — один маршрут на все адреса. При сборке он статический: getStaticPaths
@@ -41,6 +42,14 @@ const sitePages = {
       })
       // CSP сайта файлом релиза: её ставит заголовком Caddy домена сайта (deploy/Caddyfile)
       injectRoute({ pattern: '/_averra/csp.txt', entrypoint: './src/routes/csp.ts', prerender })
+      // Список картинок снимка для сборки релиза (apps/api/src/publish): в dev он не нужен
+      if (prerender) {
+        injectRoute({
+          pattern: '/_averra/media.json',
+          entrypoint: './src/routes/media-ids.ts',
+          prerender,
+        })
+      }
       const searchIndex = './src/routes/search-index.ts'
       const manifest = './src/routes/manifest.ts'
       const favicon = './src/routes/favicon.ts'
@@ -70,25 +79,9 @@ const toApi = {
   rewrite: (path) => `/api${path.replace(/\/(?=\?|$)/, '')}`,
 }
 
-/**
- * Поиск выключен — по /search открывается обычная страница сайта, если она есть. На сервере это
- * решает Caddy по файлу рамки, а здесь — ответ API: рамки нет — 404. Ответ отдаём этот же: второй
- * запрос через прокси тратил бы лимит поиска вдвое быстрее
- */
 const searchToApi = {
   ...toApi,
-  bypass: async (request, response) => {
-    const url = new URL(toApi.rewrite(request.url), toApi.target)
-    const answer = await fetch(url).catch(() => undefined)
-    // API не запущен: об этом скажет сам прокси
-    if (!answer) return undefined
-    if (answer.status !== 404) {
-      const type = answer.headers.get('content-type') ?? 'text/html'
-      response.writeHead(answer.status, { 'content-type': type, 'cache-control': 'no-store' })
-      response.end(await answer.text())
-    }
-    return request.url
-  },
+  bypass: searchBypass((path) => new URL(toApi.rewrite(path), toApi.target)),
 }
 
 export default defineConfig({

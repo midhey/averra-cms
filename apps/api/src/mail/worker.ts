@@ -1,6 +1,7 @@
 import type { MailTemplateText } from '@averra/schema'
 import type { SecretBox } from '../crypto/secret-box'
 import type { Db } from '../db/client'
+import { errorLine } from '../log-error'
 import { type Mailer, MailSendError, type MailStep } from './mailer'
 import { type ClaimedMail, LINK_EXPIRED_ERROR, outboxRepo, retryDelayMs } from './outbox'
 import { unsealMailData } from './sealed-data'
@@ -34,10 +35,6 @@ export type ProcessOptions = OutboxSettings & {
   secretBox?: SecretBox | undefined
   log?: (message: string) => void
 }
-
-/** Текст ошибки для очереди: MailSendError уже без секретов, остальное — как есть, коротко */
-const errorText = (error: unknown) =>
-  error instanceof Error ? error.message : `Неизвестная ошибка: ${String(error)}`
 
 /**
  * Шаги, на которых ломается сервер, а не письмо: DNS, соединение, TLS, вход. Такая ошибка
@@ -117,21 +114,14 @@ export async function processOutbox({
   const batch = await repo.claimDue({ now: now(), limit: batchSize, maxAttempts })
   result.claimed = batch.length
 
-  /**
-   * Отпустить письма, до которых проход не дойдёт (или письмо, в котором не виновато само письмо:
-   * тогда с причиной в error). Без исключений: база может быть недоступна
-   */
-  async function releaseRest(rest: ClaimedMail[], error?: string) {
-    for (const mail of rest) {
-      try {
-        await repo.release(mail, now(), error)
-      } catch {
-        // Не вышло — письмо вернётся в очередь само, когда истечёт аренда
-      }
-    }
+  /** Без исключений: база может быть недоступна. Письмо вернётся в очередь само, когда истечёт аренда */
+  const quietly = (write: Promise<void>) => write.catch(() => {})
+  /** Отпустить письма, до которых проход не дойдёт */
+  async function releaseRest(rest: ClaimedMail[]) {
+    for (const mail of rest) await quietly(repo.release(mail, now()))
   }
 
-  for (const [index, mail] of batch.entries()) {
+  for (const [index, claimed] of batch.entries()) {
     if (stopped()) {
       // Остановка: письма пачки, до которых не дошло, отпускаем сразу, а не через пять минут аренды
       await releaseRest(batch.slice(index))
@@ -147,8 +137,8 @@ export async function processOutbox({
       break
     }
     // Срок ссылки мог выйти, пока шли письма перед этим
-    if (mail.expiresAt !== null && mail.expiresAt <= now()) {
-      const outcome = await repo.markFailedAttempt(mail, {
+    if (claimed.expiresAt !== null && claimed.expiresAt <= now()) {
+      const outcome = await repo.markFailedAttempt(claimed, {
         now: now(),
         error: LINK_EXPIRED_ERROR,
         permanent: true,
@@ -158,9 +148,10 @@ export async function processOutbox({
       continue
     }
     // Аренда — на одно письмо: пачка могла идти дольше аренды, и письмо уже у другого обработчика
-    if (!(await repo.renewLease(mail, now()))) {
+    const mail = await repo.startAttempt(claimed, now())
+    if (!mail) {
       result.skipped += 1
-      log(`Письмо ${mail.id} (${mail.template}) уже взял другой обработчик: пропускаем`)
+      log(`Письмо ${claimed.id} (${claimed.template}) уже взял другой обработчик: пропускаем`)
       continue
     }
 
@@ -202,10 +193,10 @@ export async function processOutbox({
         // Письмо ни при чём: отпускаем его без траты попытки, но с причиной — её видно в очереди
         result.serverDown = true
         log(
-          `Письмо ${mail.id} (${mail.template}) не отправлено: ${errorText(error)}. ` +
+          `Письмо ${mail.id} (${mail.template}) не отправлено: ${errorLine(error)}. ` +
             'Виновато не письмо, а настройки почты или лимит отправителя: попытка не засчитана, письма ждут',
         )
-        await releaseRest([mail], errorText(error))
+        await quietly(repo.returnAttempt(mail, { now: now(), error: errorLine(error) }))
         await releaseRest(batch.slice(index + 1))
         break
       }
@@ -214,14 +205,10 @@ export async function processOutbox({
         // очередь сгорала бы по письму за проход и ссылки сброса и приглашений стирались бы
         result.serverDown = true
         log(
-          `Письмо ${mail.id} (${mail.template}) не отправлено: ${errorText(error)}. ` +
+          `Письмо ${mail.id} (${mail.template}) не отправлено: ${errorLine(error)}. ` +
             'Сбой почтового сервера: попытка не засчитана, письма ждут',
         )
-        try {
-          await repo.deferAfterServerFailure(mail, { now: now(), error: errorText(error) })
-        } catch {
-          // Не вышло — письмо вернётся в очередь само, когда истечёт аренда
-        }
+        await quietly(repo.deferAfterServerFailure(mail, { now: now(), error: errorLine(error) }))
         await releaseRest(batch.slice(index + 1))
         break
       }
@@ -229,14 +216,14 @@ export async function processOutbox({
         error instanceof MailDataError || (error instanceof MailSendError && error.permanent)
       const outcome = await repo.markFailedAttempt(mail, {
         now: now(),
-        error: errorText(error),
+        error: errorLine(error),
         permanent,
         unconfirmed: error instanceof MailSendError && error.unconfirmed,
         maxAttempts,
       })
       result[outcome] += 1
       log(
-        `Письмо ${mail.id} (${mail.template}) не отправлено, попытка ${mail.attempts}: ${errorText(error)}`,
+        `Письмо ${mail.id} (${mail.template}) не отправлено, попытка ${mail.attempts}: ${errorLine(error)}`,
       )
       continue
     }
@@ -250,7 +237,7 @@ export async function processOutbox({
     } catch (error) {
       result.aborted = true
       log(
-        `Письмо ${mail.id} (${mail.template}) отправлено, но записать это в базу не вышло: ${errorText(error)}. ` +
+        `Письмо ${mail.id} (${mail.template}) отправлено, но записать это в базу не вышло: ${errorLine(error)}. ` +
           'Оно останется в статусе «отправляется» до конца аренды и потом может уйти повторно',
       )
       await releaseRest(batch.slice(index + 1))
@@ -367,7 +354,7 @@ export function startMailWorker({
       }
     } catch (error) {
       // Сбой базы не должен ронять API: обработчик попробует снова на следующем круге
-      log(`Обработчик писем: ${errorText(error)}`)
+      log(`Обработчик писем: ${errorLine(error)}`)
     }
     return intervalMs
   }

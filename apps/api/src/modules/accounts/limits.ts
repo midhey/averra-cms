@@ -6,7 +6,7 @@ import {
 } from '../../mail/daily-limits'
 import { mailboxKey } from '../../mail/mailbox-key'
 import type { DbOrTx } from '../../mail/outbox'
-import { createRateLimiter, type RateLimiter } from '../../rate-limit'
+import { createRateLimiter } from '../../rate-limit'
 
 /** Одни лимиты запроса и проверки кода для всех мест входа. В памяти, на процесс API */
 export const requestCodeLimits = { ip: 10, email: 3, windowMs: 15 * 60_000 } as const
@@ -19,14 +19,6 @@ export const requestCodeSiteLimit = { max: 100, newAddresses: 70, windowMs: 60 *
 
 /** Журнал о суточном пределе — не чаще раза в час: строка о каждом отказе забила бы его */
 const LIMIT_LOG_EVERY_MS = 60 * 60_000
-
-/**
- * Принятые за сутки запросы, по которым код не ушёл. Письма в mail_outbox от них нет, а место в
- * пределе на ящик они занимают, как и письма. Счётчик один на кабинет сайта и Learn: письма обоих
- * тоже в одном счёте. В памяти, на процесс API
- */
-export const createUnsentCodes = () =>
-  createRateLimiter({ max: dailyMailLimits.loginCodesPerMailbox.max, windowMs: DAY_MS })
 
 type CodeRequest = {
   siteId: string
@@ -58,15 +50,21 @@ type CodeAnswer =
  * всем адресам на одном и том же запросе.
  *
  * Запросы проверяются по одному: между счётом и записью письма не вклинится соседний, и пачка
- * одновременных запросов не перешагнёт предел. Очередь — на процесс и место входа, как и счётчики
+ * одновременных запросов не перешагнёт предел.
+ *
+ * Ворота одни на процесс API (app.ts): аккаунт, письма и пределы у всех мест входа общие, и
+ * отдельные счётчики или очереди удвоили бы то, что здесь ограничено
  */
 export function createLoginCodeGate(
   db: DbOrTx,
-  {
-    unsentCodes,
-    onDayLimit,
-  }: { unsentCodes: RateLimiter; onDayLimit: (limit: DailyMailLimit, now: Date) => void },
+  { onDayLimit }: { onDayLimit: (limit: DailyMailLimit, now: Date) => void },
 ) {
+  // Принятые за сутки запросы, по которым код не ушёл. Письма в mail_outbox от них нет, а место в
+  // пределе на ящик они занимают, как и письма
+  const unsentCodes = createRateLimiter({
+    max: dailyMailLimits.loginCodesPerMailbox.max,
+    windowMs: DAY_MS,
+  })
   const byMailbox = createRateLimiter({
     max: requestCodeLimits.email,
     windowMs: requestCodeLimits.windowMs,
@@ -124,3 +122,6 @@ export function createLoginCodeGate(
     return answer
   }
 }
+
+/** Проверить пределы и выпустить код: общее для всех мест входа */
+export type LoginCodeGate = ReturnType<typeof createLoginCodeGate>

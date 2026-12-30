@@ -1,5 +1,5 @@
 import type { z } from 'zod'
-import type { recordList } from './blocks'
+import { RECORD_PICK_MAX, type recordList } from './blocks/record-list'
 import type { recordFields as recordFieldsBlock } from './blocks/record-page'
 import type { Button } from './common'
 import type { CustomField } from './custom-blocks'
@@ -100,12 +100,20 @@ export const optionalCardFields = (fields: readonly RecordField[]) =>
 export const filterField = (fields: readonly RecordField[]) =>
   fields.find((field) => field.inCard && (field.type === 'relation' || field.type === 'select'))
 
-/** Число по-русски: разряды отделяются от пяти цифр, поэтому год остаётся годом */
-export const formatRecordNumber = (value: number) =>
-  new Intl.NumberFormat('ru-RU', {
-    maximumFractionDigits: 6,
-    useGrouping: Math.abs(value) >= 10_000,
-  }).format(value)
+/**
+ * Число по-русски, со всеми введёнными знаками: допуск 0,0000004 нулём стать не должен. Разряды
+ * отделяются от пяти цифр, поэтому год остаётся годом
+ */
+export const formatRecordNumber = (value: number) => {
+  const options = { useGrouping: Math.abs(value) >= 10_000 }
+  // value || 0: у -0 минуса на сайте нет
+  const text = new Intl.NumberFormat('ru-RU', { ...options, maximumFractionDigits: 20 }).format(
+    value || 0,
+  )
+  // Мельче двадцатого знака после запятой вышел бы нуль: такое число — по значащим цифрам
+  if (value === 0 || !/^-?0$/.test(text)) return text
+  return new Intl.NumberFormat('ru-RU', { ...options, maximumSignificantDigits: 15 }).format(value)
+}
 
 /** Картинки поля-фото: у повторителя их несколько */
 export function recordImages(field: RecordField | CustomField | undefined, value: unknown) {
@@ -118,8 +126,11 @@ export function recordImages(field: RecordField | CustomField | undefined, value
   )
 }
 
-/** Записи, на которые ведёт связь и которые есть на сайте. Удалённые и снятые пропускаются */
-const relatedRecords = (value: unknown, recordType: string, index: RecordIndex) =>
+/**
+ * Записи, на которые ведёт связь и которые есть на сайте. Удалённые и снятые пропускаются, и записи
+ * другого типа тоже: поле могли удалить и вернуть с тем же ключом, но со связью на другой тип
+ */
+export const relatedRecords = (value: unknown, recordType: string, index: RecordIndex) =>
   (Array.isArray(value) ? value : []).flatMap((id) => {
     const record = index.byId.get(String(id))
     return record?.type === recordType ? [record] : []
@@ -188,8 +199,6 @@ export function recordCard(
       ? recordFieldText(field, record.values[field.name], index)
       : ''
   const photo = photoField(fields)
-  const filter = filterField(fields)
-  const chosen = filter && record.values[filter.name]
   return {
     id: record.id,
     title: record.title,
@@ -203,14 +212,35 @@ export function recordCard(
       .map(text)
       .filter(Boolean)
       .join(', '),
-    filters: !filter
-      ? []
-      : filter.type === 'relation'
-        ? relatedRecords(chosen, filter.recordType, index).map((item) => item.id)
-        : typeof chosen === 'string'
-          ? [chosen]
-          : [],
+    filters: filterValues(filterField(fields), record, index),
   }
+}
+
+/** Под какие варианты фильтра подходит запись */
+function filterValues(field: RecordField | undefined, record: SiteRecord, index: RecordIndex) {
+  const chosen = field && record.values[field.name]
+  if (field?.type === 'relation') {
+    return relatedRecords(chosen, field.recordType, index).map(({ id }) => id)
+  }
+  if (field?.type !== 'select') return []
+  return field.options.filter(({ value }) => value === chosen).map(({ value }) => value)
+}
+
+/**
+ * Есть ли из чего отбирать: хотя бы два варианта (один ничего не отбирает). Дальше второго не идём и
+ * тип связи целиком не обходим: список с фильтром стоит в шаблоне каждой из 500 страниц
+ */
+export function hasFilterOptions(
+  type: SiteRecordType,
+  records: readonly SiteRecord[],
+  index: RecordIndex,
+) {
+  const field = filterField(type.fields)
+  const used = new Set<string>()
+  return records.some((record) => {
+    for (const value of filterValues(field, record, index)) used.add(value)
+    return used.size > 1
+  })
 }
 
 export type RecordListProps = z.infer<typeof recordList.props>
@@ -261,16 +291,23 @@ export function listedRecords(
       : (index.byType.get(type.key) ?? [])
   return {
     type,
-    records: firstExcept(found, current?.id, props.limit),
+    records: firstExcept(found, current?.id, limitOf(props, current)),
     relation,
   }
 }
 
 /**
+ * На странице записи — не больше, чем можно выбрать вручную: список всех остальных на каждой из 500
+ * страниц — четверть миллиона карточек, такой сайт не собрать
+ */
+const limitOf = ({ limit = Infinity }: RecordListProps, current: SiteRecord | undefined) =>
+  current ? Math.min(limit, RECORD_PICK_MAX) : limit
+
+/**
  * Первые limit записей без той, чья страница открыта. Дальше нужного не идём: «Другие услуги» стоят на
  * каждой из 500 страниц, и полный обход на каждой был бы квадратом
  */
-function firstExcept(found: readonly SiteRecord[], id: string | undefined, limit = found.length) {
+function firstExcept(found: readonly SiteRecord[], id: string | undefined, limit: number) {
   const kept: SiteRecord[] = []
   for (const record of found) {
     if (kept.length >= limit) break
@@ -307,7 +344,7 @@ export function recordListView(
 }
 
 /** Варианты фильтра над этими карточками. null — отбирать не из чего, и фильтра на странице нет */
-export function listFilter(type: SiteRecordType, cards: readonly RecordCard[], index: RecordIndex) {
+function listFilter(type: SiteRecordType, cards: readonly RecordCard[], index: RecordIndex) {
   const field = filterField(type.fields)
   if (!field) return null
   const used = new Set(cards.flatMap((card) => card.filters))
@@ -320,7 +357,7 @@ export function listFilter(type: SiteRecordType, cards: readonly RecordCard[], i
       : field.type === 'select'
         ? field.options.filter((option) => used.has(option.value))
         : []
-  // Один вариант ничего не отбирает
+  // То же правило — в hasFilterOptions
   return options.length < 2
     ? null
     : { label: field.label, all: recordFilterAllLabel(type), options }
@@ -365,6 +402,20 @@ export function recordFieldViews(
   })
 }
 
+/** Все ссылки из значений полей, в том числе внутри групп и пунктов */
+export const recordFieldLinks = (views: readonly RecordFieldView[]): ButtonLink[] =>
+  views.flatMap(({ value }) => {
+    if (value.kind === 'link') return [value.link]
+    if (value.kind === 'group') return recordFieldLinks(value.fields)
+    return value.kind === 'items' ? recordFieldLinks(value.items.flat()) : []
+  })
+
+/** Повторитель с одним текстом: на странице это список с галочками, без подписи у пункта */
+export const isCheckList = (field: RecordField | CustomField) =>
+  field.type === 'repeater' &&
+  field.fields.length === 1 &&
+  (field.fields[0]?.type === 'text' || field.fields[0]?.type === 'textarea')
+
 const nestedViews = (
   fields: readonly CustomField[],
   values: Record<string, unknown>,
@@ -405,9 +456,9 @@ function fieldValue(
     }
     case 'repeater': {
       const rows = value as Record<string, unknown>[]
-      const [only] = field.fields
-      if (field.fields.length === 1 && only && (only.type === 'text' || only.type === 'textarea')) {
-        const items = rows.map((row) => String(row[only.name] ?? '').trim()).filter(Boolean)
+      if (isCheckList(field)) {
+        const name = field.fields[0]?.name ?? ''
+        const items = rows.map((row) => String(row[name] ?? '').trim()).filter(Boolean)
         return items.length > 0 ? { kind: 'checks', items } : undefined
       }
       const items = rows
@@ -472,7 +523,7 @@ export function recordPage(record: SiteRecord, index: RecordIndex): SiteRecordPa
     content: { ...content, seo: recordSeo(record, index) },
     hiddenBlockIds: template.hiddenBlockIds,
     publishedAt: template.publishedAt,
-    modifiedAt: dates.toSorted().at(-1) ?? null,
+    modifiedAt: dates.sort().at(-1) ?? null,
     record,
   }
 }

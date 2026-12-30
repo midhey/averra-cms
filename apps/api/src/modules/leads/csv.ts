@@ -26,27 +26,40 @@ type CsvLead = {
   attribution?: Partial<LeadAttribution>
 }
 
-/** Заголовок CSV заявок: дата (по Москве), статус, страница, форма и колонка на каждую подпись */
-export const leadsCsvHeader = (labels: readonly string[]) => [
+/**
+ * Колонка поля: подпись и какое это по счёту поле с такой подписью в заявке. Два поля «Телефон» в
+ * одной форме — две колонки
+ */
+export type LeadColumn = { label: string; nth: number }
+
+/** Заголовок CSV заявок: дата (по Москве), статус, страница, форма и колонки полей */
+export const leadsCsvHeader = (columns: readonly LeadColumn[]) => [
   'Дата (МСК)',
   'Статус',
   'Страница',
   'Форма',
-  ...labels,
+  ...columns.map(({ label, nth }) => (nth === 1 ? label : `${label} (${nth})`)),
   ...UTM_KEYS,
   'Адрес страницы',
   'Домен Referer',
 ]
 
-/** Строка заявки под заголовком leadsCsvHeader(labels). У заявки без такого поля ячейка пустая */
-export function leadCsvRow(lead: CsvLead, labels: readonly string[]) {
-  const byLabel = new Map(lead.data.map((field) => [field.label, displayValue(field)]))
+/** Поля с одной подписью — по ключу, как в exportColumns (repo.ts): перестановка их не путает */
+const byKey = (a: StoredLeadField, b: StoredLeadField) => (a.name < b.name ? -1 : 1)
+
+/** Строка заявки под заголовком leadsCsvHeader(columns). У заявки без такого поля ячейка пустая */
+export function leadCsvRow(lead: CsvLead, columns: readonly LeadColumn[]) {
+  const byLabel = Map.groupBy(lead.data, (field) => field.label)
+  const cellOf = ({ label, nth }: LeadColumn) => {
+    const field = byLabel.get(label)?.sort(byKey)[nth - 1]
+    return field ? displayValue(field) : ''
+  }
   return [
     dateFormat.format(lead.createdAt),
     statusLabels[lead.status],
     pagePath(lead.pageSlug),
     leadFormLabel(lead),
-    ...labels.map((label) => byLabel.get(label) ?? ''),
+    ...columns.map(cellOf),
     ...UTM_KEYS.map((key) => lead.attribution?.[key] ?? ''),
     lead.attribution?.pageUrl ?? '',
     lead.attribution?.referrerDomain ?? '',

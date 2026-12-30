@@ -38,6 +38,7 @@ function unit(key: string, title: string, lesson: string, changed = false, modul
         id: key,
         title: lesson,
         draftRevision: 3,
+        version: `${key}-lesson-v1`,
         exerciseCount: 2,
         effectiveDraftAccess: 'free',
         draftAccess: null,
@@ -258,8 +259,13 @@ it('меняет доступ выбранных юнитов одним зап�
         seen: {
           course: 'course-v1',
           placement: 'bank-v1',
+          order: ['first', 'second', 'third'],
           units: { first: 'first-v1', second: 'second-v1', third: 'third-v1' },
-          lessons: { first: 3, second: 3, third: 3 },
+          lessons: {
+            first: 'first-lesson-v1',
+            second: 'second-lesson-v1',
+            third: 'third-lesson-v1',
+          },
         },
       },
     ]),

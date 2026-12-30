@@ -1,7 +1,9 @@
 // @vitest-environment happy-dom
 import { cleanup, screen, within } from '@testing-library/react'
-import { afterEach, expect, it, vi } from 'vitest'
+import userEvent from '@testing-library/user-event'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { cabinetTestTimeout } from '../learn-app/test-timeout'
+import { queryKeys } from '../queries'
 import { renderWithRouter } from '../test/render-with-router'
 import { MailScreen } from './MailScreen'
 
@@ -78,4 +80,98 @@ it('почта по SMTP без предупреждения — про ADMIN_UR
   const state = await renderMail({ status: smtpStatus, linkWarning: null })
   expect(state.textContent).toContain('Почта включена')
   expect(state.textContent).not.toContain('ADMIN_URL')
+})
+
+describe('настройки SMTP: правки не пропадают', () => {
+  const settings = {
+    host: 'smtp.yandex.ru',
+    port: 465,
+    security: 'tls',
+    user: 'noreply@averra.test',
+    fromAddress: 'noreply@averra.test',
+    fromName: 'Школа',
+    password: 'set',
+    passwordProblem: null,
+    verifiedAt: null,
+    updatedAt: '2026-12-01T10:00:00.000Z',
+    updatedBy: null,
+  }
+  const view = (changes: Partial<typeof settings> = {}) => ({
+    source: 'database',
+    editable: true,
+    lock: null,
+    key: 'env',
+    settings: { ...settings, ...changes },
+  })
+  let smtp = view()
+  let answer: () => void = () => {}
+
+  async function open() {
+    smtp = view()
+    vi.stubGlobal('fetch', async (input: string | URL, init?: RequestInit) => {
+      const path = new URL(input, window.location.origin).pathname
+      if (path === '/api/mail')
+        return Response.json({
+          status: smtpStatus,
+          linkWarning: null,
+          settings: { maxAttempts: 5, retentionDays: 30 },
+          templates: [],
+        })
+      if (path !== '/api/mail/smtp') return Response.json([])
+      if (init?.method !== 'PUT') return Response.json(smtp)
+      const { host, fromName } = JSON.parse(String(init.body))
+      smtp = view({ host, fromName, updatedAt: '2026-12-02T10:00:00.000Z' })
+      // Ответ задерживается: человек продолжает печатать
+      await new Promise<void>((resolve) => {
+        answer = resolve
+      })
+      return Response.json({ smtp, changed: ['Сервер'], notified: 0 })
+    })
+    const { queryClient } = await renderWithRouter(<MailScreen />, '/mail')
+    const field = (name: string) => screen.getByLabelText<HTMLInputElement>(name)
+    await screen.findByLabelText('Имя отправителя', {}, { timeout: 15_000 })
+    return { queryClient, field, user: userEvent.setup() }
+  }
+
+  it('набранное, пока шло сохранение, остаётся несохранённой правкой', {
+    timeout: cabinetTestTimeout,
+  }, async () => {
+    const { field, user } = await open()
+    await user.clear(field('Сервер SMTP'))
+    await user.type(field('Сервер SMTP'), 'smtp.mail.ru')
+    await user.type(field('Ваш пароль от админки'), 'correct horse battery')
+    await user.click(screen.getByRole('button', { name: 'Сохранить без проверки' }))
+    const dialog = await screen.findByRole('alertdialog')
+    await user.click(within(dialog).getByRole('button', { name: 'Сохранить без проверки' }))
+    await vi.waitFor(() => expect(smtp.settings.host).toBe('smtp.mail.ru'))
+    await user.type(field('Имя отправителя'), ' 2')
+    answer()
+    expect(await screen.findByText(/Настройки SMTP сохранены/)).toBeTruthy()
+    expect(field('Сервер SMTP').value).toBe('smtp.mail.ru')
+    expect(field('Имя отправителя').value).toBe('Школа 2')
+    expect(field('Ваш пароль от админки').value).toBe('')
+    expect(
+      screen.getByRole('button', { name: 'Сохранить' }).getAttribute('aria-disabled'),
+    ).toBeNull()
+  })
+
+  it('поменяли в другом окне: чистая форма берёт новое, правки остаются до выбора', {
+    timeout: cabinetTestTimeout,
+  }, async () => {
+    const { queryClient, field, user } = await open()
+    const change = (fromName: string, updatedAt: string) => {
+      smtp = view({ fromName, updatedAt })
+      return queryClient.invalidateQueries({ queryKey: queryKeys.mailSmtp })
+    }
+    await change('Студия', '2026-12-03T10:00:00.000Z')
+    await vi.waitFor(() => expect(field('Имя отправителя').value).toBe('Студия'))
+
+    await user.type(field('Имя отправителя'), ' моя')
+    await change('Чужое', '2026-12-04T10:00:00.000Z')
+    expect(await screen.findByText(/изменили в другом окне/)).toBeTruthy()
+    expect(field('Имя отправителя').value).toBe('Студия моя')
+    await user.click(screen.getByRole('button', { name: 'Взять новые' }))
+    expect(field('Имя отправителя').value).toBe('Чужое')
+    expect(screen.queryByText(/изменили в другом окне/)).toBeNull()
+  })
 })

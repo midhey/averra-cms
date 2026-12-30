@@ -24,6 +24,7 @@ import styles from './SmtpSettingsSection.module.scss'
 import {
   checkedFingerprint,
   formOf,
+  keepEdits,
   passwordHint,
   passwordStateLabel,
   type SmtpForm,
@@ -41,13 +42,12 @@ import {
  * и в форму он не возвращается: после сохранения поле пустое, рядом — «задан»
  */
 export function SmtpSettingsSection({ smtp }: { smtp: SmtpView }) {
-  // После сохранения или удаления форма собирается заново (key), а сообщение остаётся здесь
   const [notice, setNotice] = useState<string>()
   const noticeRef = useRef<HTMLDivElement>(null)
 
-  // Форма собралась заново: фокус — на итог, а не в никуда
+  // Фокус — на итог. Но не из поля: пока шёл запрос, человек мог продолжить печатать
   useEffect(() => {
-    if (notice) noticeRef.current?.focus()
+    if (notice && !document.activeElement?.matches('input')) noticeRef.current?.focus()
   }, [notice])
 
   return (
@@ -68,12 +68,7 @@ export function SmtpSettingsSection({ smtp }: { smtp: SmtpView }) {
         </InlineAlert>
       )}
       {smtp.editable && (
-        <SmtpSettingsForm
-          key={`${smtp.source}-${smtp.settings?.updatedAt ?? 'none'}`}
-          smtp={smtp}
-          onStart={() => setNotice(undefined)}
-          onDone={setNotice}
-        />
+        <SmtpSettingsForm smtp={smtp} onStart={() => setNotice(undefined)} onDone={setNotice} />
       )}
       {notice && (
         <InlineAlert ref={noticeRef} tone="success" live focusable>
@@ -128,7 +123,9 @@ function SmtpSettingsForm({
   const formRef = useRef<HTMLFormElement>(null)
   const headingId = useId()
   const { data: me } = useQuery(meQuery())
-  const [form, setForm] = useState<SmtpForm>(() => formOf(smtp.settings))
+  // Настройки, от которых идёт правка: свежие с сервера набранное не затирают
+  const [base, setBase] = useState(smtp.settings)
+  const [form, setForm] = useState<SmtpForm>(() => formOf(base))
   const [to, setTo] = useState(me?.email ?? '')
   const [currentPassword, setCurrentPassword] = useState('')
   const [checked, setChecked] = useState<CheckResult>()
@@ -153,8 +150,7 @@ function SmtpSettingsForm({
   }
   // Правки, которых нет на сервере (или набранный пароль): уход с ними спрашивает, как везде
   const unsaved =
-    form.password !== '' ||
-    JSON.stringify(settings) !== JSON.stringify(settingsOf(formOf(smtp.settings)))
+    form.password !== '' || JSON.stringify(settings) !== JSON.stringify(settingsOf(formOf(base)))
   useReportUnsaved(unsaved)
   const fingerprint = checkedFingerprint(form, to)
   const checkIsFresh = checked?.ok === true && checked.fingerprint === fingerprint
@@ -202,9 +198,23 @@ function SmtpSettingsForm({
     },
   })
 
+  /** Форма от новых настроек. sent — с чем ушёл запрос: правки, набранные после, остаются */
+  function restart(next: SmtpView['settings'], sent = form) {
+    const fresh = formOf(next)
+    setBase(next)
+    setForm((current) => keepEdits(current, sent, fresh))
+    setCurrentPassword('')
+    setChecked(undefined)
+    setAttempted({})
+    setServerErrors({})
+  }
+
   /** Сохранили или удалили: новые настройки в кеш, состояние почты и очередь — заново */
-  async function finish(view: SmtpView, notice: string) {
+  async function finish(view: SmtpView, sent: SmtpForm, notice: string) {
+    // Чтение, начатое до записи, вернуло бы в кеш прежние настройки
+    await queryClient.cancelQueries({ queryKey: queryKeys.mailSmtp })
     queryClient.setQueryData(queryKeys.mailSmtp, view)
+    restart(view.settings, sent)
     await queryClient.invalidateQueries({
       queryKey: queryKeys.mail,
       predicate: (query) => query.queryKey[1] !== 'smtp',
@@ -215,40 +225,49 @@ function SmtpSettingsForm({
   // Итог проверки или «без проверки» мутация получает явно (proofFor): тихо превратить одно
   // в другое она не может
   const save = useMutation({
-    mutationFn: async (proof: SaveProof) => {
+    mutationFn: async ({ proof, sent }: { proof: SaveProof; sent: SmtpForm }) => {
       const res = await api.mail.smtp.$put({
-        json: { ...settings, password: form.password, currentPassword, ...proof },
+        json: { ...settingsOf(sent), password: sent.password, currentPassword, ...proof },
       })
       if (res.status !== 200) throw await apiRequestError(res)
       return res.json()
     },
-    onSuccess: async (result) => {
+    onSuccess: async (result, { sent }) => {
       const changed = result.changed.length > 0 ? `Изменено: ${result.changed.join(', ')}.` : ''
       const mailed =
         result.notified > 0
           ? ` Владельцам ушло письмо «Настройки почты изменены» (${result.notified}).`
           : ''
-      await finish(result.smtp, `Настройки SMTP сохранены. ${changed}${mailed}`)
+      await finish(result.smtp, sent, `Настройки SMTP сохранены. ${changed}${mailed}`)
     },
     onError: showError,
   })
 
   const confirm = useConfirm()
   const remove = useMutation({
-    mutationFn: async () => {
+    mutationFn: async (_: SmtpForm) => {
       const res = await api.mail.smtp.$delete({ json: { currentPassword } })
       if (res.status !== 200) throw await apiRequestError(res)
       return res.json()
     },
-    onSuccess: (result) =>
+    onSuccess: (result, sent) =>
       finish(
         result.smtp,
+        sent,
         'Настройки SMTP удалены из админки. Почта работает так, как задано на сервере.',
       ),
     onError: showError,
   })
 
   const busy = check.isPending || save.isPending || remove.isPending
+
+  // Настройки поменяли в другом окне. Нетронутая форма показывает новые, с правками — говорит о них
+  const outdated = !busy && smtp.settings?.updatedAt !== base?.updatedAt
+  useEffect(() => {
+    if (!outdated || unsaved) return
+    setBase(smtp.settings)
+    setForm(formOf(smtp.settings))
+  }, [outdated, unsaved, smtp.settings])
 
   function startAction(kind: keyof Attempts) {
     onStart()
@@ -310,7 +329,7 @@ function SmtpSettingsForm({
     ) {
       return
     }
-    save.mutate(proof.proof)
+    save.mutate({ proof: proof.proof, sent: form })
   }
 
   async function runRemove() {
@@ -326,7 +345,7 @@ function SmtpSettingsForm({
       cancelLabel: 'Оставить',
     })
     if (!yes) return
-    remove.mutate()
+    remove.mutate(form)
   }
 
   function submit(event: FormEvent<HTMLFormElement>) {
@@ -478,6 +497,20 @@ function SmtpSettingsForm({
           />
         </div>
         {formError && <InlineAlert tone="danger">{formError}</InlineAlert>}
+        {outdated && unsaved && (
+          <InlineAlert
+            tone="warning"
+            live
+            action={
+              <Button size="small" onClick={() => restart(smtp.settings)}>
+                Взять новые
+              </Button>
+            }
+          >
+            Настройки уже изменили в другом окне. Ваши правки на месте: «Сохранить» запишет их
+            поверх
+          </InlineAlert>
+        )}
         <FormActions>
           <Button
             type="submit"

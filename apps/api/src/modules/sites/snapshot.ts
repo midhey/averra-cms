@@ -11,6 +11,7 @@ import {
   visibleBlocks,
 } from '@averra/schema'
 import type { Db } from '../../db/client'
+import type { Tx } from '../../mail/outbox'
 import { customBlocksRepo } from '../custom-blocks/repo'
 import { cssMediaIds } from '../custom-blocks/service'
 import type { LearnForSite } from '../shared/learn-for-site'
@@ -41,10 +42,24 @@ import { usedCustomBlockKeys } from './used-custom-blocks'
  * (shared/site-records.ts): значения удалённых полей и записи нигде не показанных типов сюда не
  * попадают.
  * siteUrl — адрес установки (SITE_URL),
- * если своего в настройках нет. undefined — сайта нет
+ * если своего в настройках нет. undefined — сайта нет.
+ *
+ * Всё читается одним снимком базы: перенос раздела между чтениями иначе дал бы сборке страницы со
+ * старыми адресами, а записи — с новыми
  */
-export async function siteSnapshot(
+export const siteSnapshot = (
   db: Db,
+  siteId: string,
+  siteUrl: string | undefined,
+  learn: LearnForSite,
+) =>
+  db.transaction((tx) => readSnapshot(tx, siteId, siteUrl, learn), {
+    isolationLevel: 'repeatable read',
+    accessMode: 'read only',
+  })
+
+async function readSnapshot(
+  db: Tx,
   siteId: string,
   siteUrl: string | undefined,
   learn: LearnForSite,
@@ -116,7 +131,7 @@ export async function siteSnapshot(
       header,
       footer,
       learnMenu: header?.menu.some((item) => item.learn !== undefined)
-        ? await learn.menu(siteId)
+        ? await learn.menu(db, siteId)
         : null,
       script: publishedSiteScript(found),
       url: effectiveSiteUrl(settings, siteUrl),
@@ -132,6 +147,7 @@ export async function siteSnapshot(
     // взять их больше неоткуда
     pageMoves: await publishedPageMoves(db, siteId),
     learn: await learn.landing(
+      db,
       siteId,
       landingCourseSlugs(contents.flatMap((content) => content.blocks)),
     ),

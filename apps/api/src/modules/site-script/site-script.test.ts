@@ -140,6 +140,19 @@ describe('скрипт сайта', () => {
     expect(discarded).toMatchObject({ draft: script, unpublished: false })
   })
 
+  it('отмена черновика токеном — только той редакции, которую он читал', async () => {
+    const seen = await ok<ScriptState & { version: string }>(await request('GET', '/script'))
+    await ok(await request('PUT', '/script', { script: 'правка_человека()' }))
+    expect((await request('DELETE', '/script', undefined, withGrant)).status).toBe(428)
+    const stale = await request('DELETE', `/script?version=${seen.version}`, undefined, withGrant)
+    expect(stale.status).toBe(409)
+    const current = await ok<ScriptState & { version: string }>(await request('GET', '/script'))
+    expect(current.draft.script).toBe('правка_человека()')
+    expect(
+      (await request('DELETE', `/script?version=${current.version}`, undefined, withGrant)).status,
+    ).toBe(200)
+  })
+
   it('права: администратор сайта и редактор — нет; токен — черновик по праву, публикация — никогда', async () => {
     for (const who of [client.headers, editor.headers]) {
       expect((await request('GET', '/script', undefined, who)).status).toBe(403)

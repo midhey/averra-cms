@@ -1,5 +1,5 @@
 import { type PageMove, pageSlugParam, parentPageSlug } from '@averra/schema'
-import type { QueryClient } from '@tanstack/react-query'
+import { type QueryClient, queryOptions } from '@tanstack/react-query'
 import { api } from '../api'
 import { apiRequestError } from '../errors'
 import { countRu, pluralRu } from '../format/plural'
@@ -17,10 +17,16 @@ export function movesTitle(count: number) {
   return `${pluralRu(count, ['Сменится', 'Сменятся', 'Сменятся'])} ${few[count - 2] ?? count} ${noun}`
 }
 
+/** Смена адреса и открывается ли прежний на сайте. Записи раздела переезжают вместе с ним */
+export type AddressMove = PageMove & { published: boolean }
+
 /** Нужна ли пересборка сайта и почему: словами для диалога. undefined — на сайте ничего нет */
-export function rebuildNote(slug: string, moves: readonly PageMove[], live: ReadonlySet<string>) {
-  if (live.has(slug)) return 'Страница уже на сайте, поэтому он сразу пересоберётся.'
-  return moves.some((move) => live.has(move.from))
+export function rebuildNote(slug: string, moves: readonly AddressMove[]) {
+  const live = moves.filter(({ published }) => published)
+  if (live.some(({ from }) => from === slug)) {
+    return 'Страница уже на сайте, поэтому он сразу пересоберётся.'
+  }
+  return live.length > 0
     ? 'Вложенные страницы уже на сайте, поэтому он сразу пересоберётся.'
     : undefined
 }
@@ -45,11 +51,18 @@ export function nestedFate(
 
 type MoveTarget = { parent: string | null; segment: string }
 
-/** Перенос страницы вместе с вложенными. Отказ — ApiRequestError с полями parent и segment */
-export async function requestPageMove(siteId: string, slug: string, target: MoveTarget) {
+/**
+ * Перенос страницы вместе с вложенными. id — страницы, которую видел человек: по её адресу могла
+ * оказаться другая. Отказ — ApiRequestError с полями parent и segment
+ */
+export async function requestPageMove(
+  siteId: string,
+  { id, slug }: { id: string; slug: string },
+  target: MoveTarget,
+) {
   const res = await api.sites[':siteId'].pages[':slug'].move.$post({
     param: { siteId, slug: pageSlugParam(slug) },
-    json: target,
+    json: { ...target, page: id },
   })
   if (res.status !== 200) throw await apiRequestError(res)
   return res.json()
@@ -64,6 +77,21 @@ export async function checkPageMove(siteId: string, slug: string, { parent, segm
   if (res.status !== 200) throw await apiRequestError(res)
   return res.json()
 }
+
+/** Куда поднимутся вложенные, если удалить страницу: вместе с записями разделов внутри неё */
+export const pageRemovalQuery = (siteId: string, slug: string) =>
+  queryOptions({
+    queryKey: [...queryKeys.page(siteId, slug), 'removal'],
+    queryFn: async () => {
+      const res = await api.sites[':siteId'].pages[':slug'].removal.$get({
+        param: { siteId, slug: pageSlugParam(slug) },
+      })
+      if (res.status !== 200) throw await apiRequestError(res)
+      return res.json()
+    },
+    gcTime: 0,
+    retry: false,
+  })
 
 /**
  * Адреса сменились: вместе с ними — ссылки на страницах, шапка, подвал и настройки. Сбрасываем всё

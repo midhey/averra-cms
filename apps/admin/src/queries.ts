@@ -1,7 +1,7 @@
 import { type LeadStatus, type MailTemplateText, pageSlugParam } from '@averra/schema'
-import { type QueryClient, queryOptions } from '@tanstack/react-query'
+import { type Query, type QueryClient, queryOptions } from '@tanstack/react-query'
 import { api } from './api'
-import { apiRequestError } from './errors'
+import { ApiRequestError, apiRequestError } from './errors'
 
 // Ключи идут от общего к частному: сброс ['sites', id, 'pages'] после мутации
 // заодно сбрасывает и каждую страницу этого сайта
@@ -389,6 +389,7 @@ export const invitationsQuery = (siteId: string) =>
 export const leadsQuery = (siteId: string, status?: LeadStatus) =>
   queryOptions({
     queryKey: queryKeys.leadList(siteId, status),
+    meta: personalData,
     queryFn: async () => {
       const res = await api.sites[':siteId'].leads.$get({
         param: { siteId },
@@ -431,6 +432,7 @@ export const recentLeadsQuery = (siteId: string) =>
 export const leadQuery = (siteId: string, leadId: string) =>
   queryOptions({
     queryKey: queryKeys.lead(siteId, leadId),
+    meta: personalData,
     queryFn: async () => {
       const res = await api.sites[':siteId'].leads[':leadId'].$get({ param: { siteId, leadId } })
       if (res.status !== 200) throw await apiRequestError(res)
@@ -467,6 +469,7 @@ export const siteSettingsQuery = (siteId: string) =>
 export const cabinetQuery = (siteId: string) =>
   queryOptions({
     queryKey: queryKeys.cabinet(siteId),
+    meta: personalData,
     queryFn: async () => {
       const res = await api.sites[':siteId'].cabinet.$get({ param: { siteId } })
       if (res.status !== 200) throw await apiRequestError(res)
@@ -653,6 +656,31 @@ export async function switchUser(queryClient: QueryClient, signedIn: boolean) {
   else queryClient.setQueryData(queryKeys.me, null)
 }
 
+/**
+ * Доступ закрыли (403): загруженное раньше больше не показываем, экран скажет «Нет доступа». Без этого
+ * при отказе в фоновом запросе на экране остались бы прежние данные из кеша
+ */
+export function forgetForbidden(error: unknown, query: Query<unknown, unknown, unknown>) {
+  if (error instanceof ApiRequestError && error.status === 403) query.setState({ data: undefined })
+}
+
+/**
+ * Пометка запросов с персональными данными (заявки, люди, оплаты). После смены роли открытый экран
+ * не показывает их, пока сервер не ответит заново: связь могла пропасть, и отказа долго не будет
+ */
+export const personalData = { personal: true }
+
+/**
+ * Роль на сайте сменилась: загруженное с прежними правами — не для новой. Открытый экран
+ * перечитывается, остальное загрузится заново, когда понадобится
+ */
+export async function switchSiteRole(queryClient: QueryClient, siteId: string) {
+  const queryKey = queryKeys.site(siteId)
+  queryClient.removeQueries({ queryKey, type: 'inactive' })
+  void queryClient.resetQueries({ queryKey, predicate: ({ meta }) => meta === personalData })
+  await queryClient.invalidateQueries({ queryKey: queryKeys.site(siteId) })
+}
+
 export const mailTemplatesQuery = (siteId?: string) =>
   queryOptions({
     queryKey: siteId ? ['sites', siteId, 'mail-templates'] : ['mail', 'editable-templates'],
@@ -670,9 +698,9 @@ export type EditableMailTemplate = import('hono/client').InferResponseType<
 >[number]
 
 /**
- * Действие с текстом письма. version — версия черновика, на котором открыт редактор: сохранение и
- * публикация не затрут черновик, который за это время сохранил токен (409). Ответ — предпросмотр
- * или новая версия черновика
+ * Действие с текстом письма. version — версия текста, на котором открыт редактор: сохранение,
+ * публикация, отмена и сброс не затрут то, что за это время сохранил другой человек или токен
+ * (409). Ответ — предпросмотр или новая версия текста
  */
 export async function changeMailTemplate(
   siteId: string | undefined,
@@ -691,14 +719,18 @@ export async function changeMailTemplate(
     return res.json()
   }
   const versioned = { ...input, query: { version } }
+  if (action === 'discard') {
+    const res = await endpoint.draft.$delete(versioned)
+    if (res.status !== 200) throw await apiRequestError(res)
+    const { version, published } = await res.json()
+    return { version, published }
+  }
   const res =
     action === 'draft'
       ? await endpoint.draft.$put(versioned)
       : action === 'publish'
         ? await endpoint.publish.$post(versioned)
-        : action === 'discard'
-          ? await endpoint.draft.$delete(input)
-          : await endpoint.$delete(input)
+        : await endpoint.$delete(versioned)
   if (res.status !== 200) throw await apiRequestError(res)
   return { version: (await res.json()).version }
 }

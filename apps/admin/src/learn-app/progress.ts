@@ -255,6 +255,47 @@ export function closestAchievement(
   return closest
 }
 
+/**
+ * Сертификаты уровней, пройденных целиком. Дата — день последнего урока уровня: она одна на всех
+ * устройствах, где бы сертификат ни появился. Выданные сертификаты и их даты не меняются
+ */
+function withCertificates(course: CatalogCourse, progress: CourseProgress): CourseProgress {
+  const byModule = unitsByModule(course.units ?? [])
+  const earned: CourseProgress['certificates'] = {}
+  for (const module of course.modules) {
+    if (!isLevel(module) || progress.certificates[module.id]) continue
+    const lessons = (byModule.get(module.id) ?? []).flatMap((unit) => unit.lessons)
+    const { done, total } = lessonsProgress(lessons, progress)
+    if (total === 0 || done < total) continue
+    earned[module.id] = lessons.reduce((last, { id }) => {
+      const day = lessonAttempt(progress.lessons, id)?.completedAt ?? ''
+      return day > last ? day : last
+    }, '')
+  }
+  if (!Object.keys(earned).length) return progress
+  return { ...progress, certificates: { ...progress.certificates, ...earned } }
+}
+
+/**
+ * Сертификаты по сохранённому прогрессу. Уроки одного уровня могли пройти без связи на двух
+ * устройствах: целиком уровень виден только после объединения, когда завершать уже нечего
+ */
+export function awardCertificates(
+  state: StudentState,
+  catalog: readonly CatalogCourse[] = [],
+): StudentState {
+  const courses = { ...state.courses }
+  let changed = false
+  for (const course of catalog) {
+    const before = courseProgress(state, course.slug)
+    const after = withCertificates(course, before)
+    if (after === before) continue
+    courses[course.slug] = after
+    changed = true
+  }
+  return changed ? { ...state, courses } : state
+}
+
 export function unlockAchievements(
   state: StudentState,
   today: string,
@@ -347,15 +388,7 @@ export function completeLesson(
   const previous = lessonAttempt(course.lessons, lesson.id)
   const score = Math.max(attempt.score, previous?.score ?? 0)
   const lessons = { ...course.lessons, [lesson.id]: { score, completedAt: today } }
-  const updated = { ...course, lessons, certificates: { ...course.certificates } }
-  for (const module of outline.modules) {
-    if (!isLevel(module) || updated.certificates[module.id]) continue
-    const inLevel = outline.units
-      .filter((unit) => unit.moduleId === module.id)
-      .flatMap((unit) => unit.lessons)
-    const { done, total } = lessonsProgress(inLevel, updated)
-    if (total > 0 && done === total) updated.certificates[module.id] = today
-  }
+  const updated = withCertificates(outline, { ...course, lessons })
 
   const vocab = { ...state.vocab }
   for (const block of lesson.blocks) {

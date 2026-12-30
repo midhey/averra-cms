@@ -6,9 +6,9 @@ import {
   footerFormFields,
   formFieldInput,
   HONEYPOT_FIELD,
+  sentAnchor,
 } from '@averra/schema'
 import type { FormEvent } from 'react'
-import { sentAnchor } from '../form/Form'
 import { Brand } from '../header/Brand'
 import { NewTabNote, tabProps } from '../header/new-tab'
 import { Button } from '../ui/Button'

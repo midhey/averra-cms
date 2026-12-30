@@ -154,9 +154,11 @@ export const LearnSyncBatch = z.strictObject({
   /**
    * Перенос готового прогресса (гостевой режим, файл EnglishBook или резервная копия): даты
    * уроков в нём старые, поэтому доступ к закрытому уроку проверяется на сейчас, а не на день
-   * прохождения — иначе купивший курс и переехавший терял бы всё пройденное до покупки
+   * прохождения — иначе купивший курс и переехавший терял бы всё пройденное до покупки.
+   * 'file' — перенос файла, то есть снимка, который уже могли загрузить на другом устройстве: опыт
+   * и активность в нём — итог, а не прибавка, и сводятся с аккаунтом по большему значению
    */
-  imported: z.literal(true).optional(),
+  imported: z.union([z.literal(true), z.literal('file')]).optional(),
   lessons: z.array(LessonRef.extend(LearnLessonProgress.shape)).max(learnBatchSize).optional(),
   courses: z
     .array(LearnCourseDetails.extend({ course: LearnKey }))

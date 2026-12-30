@@ -159,7 +159,7 @@ export function createLearnAuth(
       await db.transaction(async (tx) => {
         await lockAccountEmail(tx, email)
         await dropConfirmation(tx, registration(site.id, email))
-        await failQueuedCodes(tx, { siteId: site.id, email, template: 'learn-login' })
+        await failQueuedCodes(tx, { siteId: site.id, email })
         const code = await accounts.issueCode(tx, email)
         await enqueueMail(tx, {
           template: 'learn-login',
@@ -279,15 +279,17 @@ export type LearnAuth = ReturnType<typeof createLearnAuth>
 export function deleteLearnStudent(db: Db, siteId: string, studentId: string) {
   return db.transaction(async (tx) => {
     const [student] = await tx
-      .select({ email: siteUsers.email, userId: siteUsers.id, consentAt: siteUsers.consentAt })
+      .select({ email: siteUsers.email })
       .from(learnStudents)
       .innerJoin(siteUsers, eq(siteUsers.id, learnStudents.userId))
       .where(and(eq(learnStudents.id, studentId), eq(learnStudents.siteId, siteId)))
     if (!student) return false
     await lockAccountEmail(tx, student.email)
     if (!(await eraseStudent(tx, { siteId, studentId, email: student.email }))) return false
-    if (!student.consentAt) {
-      await deleteAccount(tx, student.userId)
+    // Согласие читаем только под замком: пока его ждали, человек мог зарегистрироваться в кабинете
+    const account = await findAccount(tx, student.email)
+    if (account && !account.consentAt) {
+      await deleteAccount(tx, account.id)
       await dropCode(tx, student.email)
     }
     return true

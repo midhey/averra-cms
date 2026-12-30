@@ -104,6 +104,10 @@ describe('шаблон сайта', () => {
 
   it('реквизиты организации убраны и из записей, а связи и ключи целы', async () => {
     await filled()
+    await savePage('-uslugi', {
+      blocks: [{ id: 'why', type: 'text', props: { body: 'Почему Ремонт: звоните, 100 ₽' } }],
+      seo: { description: 'Ремонт за 100 ₽' },
+    })
     const [site] = await db.select().from(sites).where(eq(sites.id, demoSiteId))
     const organization = Organization.parse({ name: 'Ремонт', address: { city: '100 ₽' } })
     await db
@@ -122,6 +126,11 @@ describe('шаблон сайта', () => {
       content: { values: { price: '[Заполните своё]' } },
     })
     expect(json.recordTypes?.[1]?.records[0]?.content.values.service).toEqual([service?.id])
+    // Общая страница типа — такая же страница: тексты и описание для поиска тоже без реквизитов
+    const page = JSON.stringify(json.recordTypes?.[0]?.template)
+    expect(page).toContain('Почему [Заполните своё]')
+    expect(page).not.toContain('Ремонт')
+    expect(page).not.toContain('100 ₽')
   })
 
   it('загрузить можно только туда, где типов ещё нет; негодные значения — отказ', async () => {

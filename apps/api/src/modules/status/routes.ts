@@ -10,6 +10,7 @@ import { Hono } from 'hono'
 import { type AuthEnv, forbidden, requireInstallation, requireOwner } from '../../auth/middleware'
 import type { Db } from '../../db/client'
 import { conflict } from '../../errors'
+import { errorLine } from '../../log-error'
 import { toMailLine } from '../../mail/templates/line'
 import { type NotificationDeps, notifyDepsOf } from '../../notifications/deps'
 import { notify } from '../../notifications/notify'
@@ -278,6 +279,6 @@ async function notifyStudio({
       notifications.wake()
     }
   } catch (error) {
-    log(`Уведомление «запрошено обновление» не поставлено: ${(error as Error).message}`)
+    log(`Уведомление «запрошено обновление» не поставлено: ${errorLine(error)}`)
   }
 }

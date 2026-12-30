@@ -407,15 +407,33 @@ describe('указатель поиска', () => {
 
   it('конец длинной цены из карточки находится: описание её обрезает', () => {
     const price = `${'по согласованию, '.repeat(22)}с сертификатом`
+    // На самой странице записи цены нет: иначе её конец нашёлся бы и так, в тексте страницы
+    const type = {
+      ...services,
+      fields: RecordFields.parse([
+        {
+          type: 'text',
+          name: 'price',
+          label: 'Цена',
+          inCard: true,
+          highlight: true,
+          maxLength: 500,
+        },
+      ]),
+      template: {
+        ...services.template,
+        content: PageContent.parse({ blocks: [text('a', 'Общий текст')] }),
+      },
+    }
     const { entries } = build({
-      data: { types: [services], records: [record('uslugi', 'odna', 'Ванная', { price })] },
+      data: { types: [type], records: [record('uslugi', 'odna', 'Ванная', { price })] },
       pages: [
         page('uslugi', 'Услуги', {
           blocks: [{ id: 'list', type: 'record-list', props: { recordType: 'uslugi' } }],
         }),
       ],
     })
-    expect(JSON.stringify(entries[0])).toContain('с сертификатом')
+    expect(entries[0]?.lines).toContain(price)
   })
 
   it('заголовок списка — как на странице: первым, без пустых списков и не обрезан', () => {
@@ -446,11 +464,16 @@ describe('указатель поиска', () => {
   it('главная называется так, как её видит посетитель, — заголовком вкладки', () => {
     const { entries } = build({
       pages: [
-        page('index', 'Вариант франчайзи', { blocks: [], seo: { title: 'Столярная мастерская' } }),
+        page('index', 'Вариант франчайзи', {
+          blocks: [{ id: 'hero', type: 'hero', props: { title: 'Вариант франчайзи' } }],
+          seo: { title: 'Столярная мастерская' },
+        }),
         page('ceny', 'Цены', { blocks: [], seo: { title: 'Цены на мебель в Перми' } }),
       ],
     })
     expect(entries.map(({ title }) => title)).toEqual(['Столярная мастерская', 'Цены'])
+    // Название страницы стоит на первом экране, а в заголовке выдачи его нет — находим по тексту
+    expect(entries[0]?.lines).toContain('Вариант франчайзи')
   })
 
   it('длинный краткий текст: в описании — начало, а целиком — строкой', () => {

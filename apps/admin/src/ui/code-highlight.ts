@@ -30,7 +30,7 @@ const CSS: [RegExp, CodeTokenKind][] = [
   [/\/\*[\s\S]*?\*\//y, 'comment'],
   [/@[\w-]+/y, 'atrule'],
   [/"[^"\n]*"|'[^'\n]*'/y, 'string'],
-  [/(?<=^|[;{\s])-{0,2}[a-zA-Z][\w-]*(?=\s*:(?!:)[^{};]*[;}])/my, 'property'],
+  [/-{0,2}[a-zA-Z][\w-]*(?=\s*:(?!:)[^{};]*[;}])/y, 'property'],
   [/var\(--[\w-]+\)|#[0-9a-fA-F]{3,8}\b|-?\d*\.?\d+(?:[a-z%]+)?/y, 'value'],
 ]
 
@@ -61,6 +61,9 @@ export function highlightCode(code: string, language: CodeLanguage): CodeToken[]
   let index = 0
   outer: while (index < code.length) {
     for (const [pattern, kind] of rules) {
+      // Свойство начинает строку или стоит после «;», «{» и пробела. Проверка здесь, а не (?<=…):
+      // Safari до 16.4 не выполнил бы весь файл
+      if (kind === 'property' && /[^;{\s]/.test(code.charAt(index - 1))) continue
       pattern.lastIndex = index
       const match = pattern.exec(code)
       if (match && match[0].length > 0) {

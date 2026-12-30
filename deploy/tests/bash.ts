@@ -7,7 +7,37 @@ import { afterEach } from 'vitest'
 // Общее для тестов скриптов сервера (install.sh, averra.sh): настоящий bash, пути для него
 // и временные папки, которые удаляются после каждого теста
 
-/** bash: на Linux — системный, на Windows — Git Bash (bash.exe из System32 — это WSL, не он) */
+/**
+ * Настоящие команды, которые зовут подделки: своё имя подделка уже заняла в PATH. На Linux и в Git
+ * Bash они в /usr/bin. На Mac там BSD-версии, а bash — 3.2: скриптам сервера нужны bash 4+ и команды
+ * GNU, поэтому те и другие берутся из Homebrew и только для тестов — PATH самой машины не меняется
+ */
+function findSystemBin() {
+  if (process.platform !== 'darwin') return '/usr/bin'
+  const prefixes = [process.env.HOMEBREW_PREFIX, '/opt/homebrew', '/usr/local'].filter(Boolean)
+  for (const prefix of prefixes) {
+    const [bashBin, gnu, find] = [
+      'bash/bin',
+      'coreutils/libexec/gnubin',
+      'findutils/libexec/gnubin',
+    ].map((dir) => join(`${prefix}`, 'opt', dir))
+    if (!bashBin || !gnu || !find || ![bashBin, gnu, find].every(existsSync)) continue
+    process.env.PATH = [bashBin, gnu, find, process.env.PATH].join(':')
+    // Язык не задан (Node запущен не из терминала) — bash спрашивает его у macOS, а в дочернем
+    // процессе это изредка роняет сам bash: Segmentation fault в случайном месте теста
+    process.env.LANG ||= 'C.UTF-8'
+    return gnu
+  }
+  throw new Error(
+    'Тестам deploy на Mac нужны bash и команды GNU: brew install bash coreutils findutils',
+  )
+}
+export const systemBin = findSystemBin()
+
+/**
+ * bash: на Linux — системный, на Mac — из Homebrew (первый в PATH, см. выше), на Windows — Git Bash
+ * (bash.exe из System32 — это WSL, не он)
+ */
 function findBash() {
   if (process.env.AVERRA_BASH) return process.env.AVERRA_BASH
   if (process.platform !== 'win32') return 'bash'

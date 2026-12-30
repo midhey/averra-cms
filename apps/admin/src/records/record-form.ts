@@ -1,5 +1,7 @@
 import {
+  isEmptyRecordValue,
   isPhotoField,
+  knownRecordValues,
   type PageSeo,
   photoField,
   type RecordField,
@@ -136,6 +138,61 @@ export const errorsAfterEdit = (
   values: withoutFields(values, changedKeys(before.values, after.values)),
   seo: withoutFields(seo, changedKeys(before.seo, after.seo)),
 })
+
+/**
+ * Форма без полей, которых у типа уже нет: их убрали, пока запись была открыта. API такие значения
+ * не принимает, а поправить их на экране негде
+ */
+export const formWithin = (fields: readonly RecordField[], form: RecordForm): RecordForm => ({
+  ...form,
+  values: knownRecordValues(fields, form.values),
+})
+
+/** Новая форма вместе со значениями убранных полей из прежней: на экране они уже не правятся */
+export function keepRemoved(
+  fields: readonly RecordField[],
+  before: RecordForm,
+  next: RecordForm,
+): RecordForm {
+  const names = new Set(fields.map(({ name }) => name))
+  const removed = Object.entries(before.values).filter(([name]) => !names.has(name))
+  return { ...next, values: { ...Object.fromEntries(removed), ...next.values } }
+}
+
+/**
+ * Отправленные правки, которых нет в ответе. Поле убрали в другом окне, а этот экран ещё не знает:
+ * API такое значение молча пропускает, и «Черновик сохранён» скрыло бы потерю
+ */
+export function droppedEdits(
+  sent: RecordForm,
+  before: RecordForm,
+  answer: RecordForm,
+): RecordForm['values'] {
+  return Object.fromEntries(
+    Object.entries(sent.values).filter(
+      ([name, value]) =>
+        !Object.hasOwn(answer.values, name) &&
+        !isEmptyRecordValue(value) &&
+        stableJson(value) !== stableJson(before.values[name]),
+    ),
+  )
+}
+
+/** Правки в полях, которых у типа больше нет: сохранить их некуда, но скопировать дать надо */
+export function lostEdits(
+  opened: readonly RecordField[],
+  fields: readonly RecordField[],
+  form: RecordForm,
+  saved: RecordForm,
+): { label: string; text: string | undefined }[] {
+  const names = new Set(fields.map(({ name }) => name))
+  return opened.flatMap(({ name, label }) => {
+    const value = form.values[name]
+    if (names.has(name) || stableJson(value) === stableJson(saved.values[name])) return []
+    const text = typeof value === 'string' || typeof value === 'number' ? String(value) : undefined
+    return [{ label, text }]
+  })
+}
 
 /** Мешает ли что-то сохранить черновик: пределы длины и вид значений, а не пустые поля */
 export const draftIssues = (fields: readonly RecordField[], form: RecordForm) =>

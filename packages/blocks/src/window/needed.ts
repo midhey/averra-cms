@@ -5,6 +5,11 @@ import {
   NOT_FOUND_PAGE_SLUG,
   type PageContent,
   pageSlugOfHref,
+  type RecordFieldsProps,
+  type RecordIndex,
+  recordFieldLinks,
+  recordFieldViews,
+  type SiteRecord,
   templateUsesBehaviors,
   templateUsesWindow,
   windowSlugsOfBlocks,
@@ -14,8 +19,10 @@ import type { CustomBlockMap } from '../custom/render'
 type WindowPage = { slug: string; title: string; content: PageContent }
 
 type NeededInput<P extends WindowPage> = {
-  /** Открытая страница */
-  page: { slug: string; content: PageContent }
+  /** Открытая страница; record — запись, если это её страница */
+  page: { slug: string; content: PageContent; record?: SiteRecord | undefined }
+  /** Записи сайта: в их полях бывают ссылки с «Открывать в окне» */
+  records?: RecordIndex | undefined
   /** Опубликованные страницы сайта: среди них — страницы-окна */
   pages: readonly P[]
   /** Ссылки шапки и подвала на этой странице (меню, кнопка, разделы) */
@@ -62,7 +69,7 @@ export function windowsAndBehaviors<P extends WindowPage>(input: NeededInput<P>)
   const placeHtml = input.placeHtml ?? []
   if (placeHtml.some(templateUsesWindow))
     for (const candidate of candidates) wanted.add(candidate.slug)
-  for (const link of input.chromeLinks) {
+  for (const link of [...input.chromeLinks, ...recordLinks(input)]) {
     const slug = link.window ? pageSlugOfHref(link.href) : undefined
     if (slug) wanted.add(slug)
   }
@@ -90,4 +97,14 @@ export function windowsAndBehaviors<P extends WindowPage>(input: NeededInput<P>)
     content.blocks.some((block) => block.type === 'video'),
   )
   return { windows, windowKeys: [...new Set(windowKeys)], behaviors, video }
+}
+
+/** Ссылки из полей записи, которые выводит её страница: в самих блоках — только имена полей */
+function recordLinks({ page: { content, record }, records }: NeededInput<WindowPage>) {
+  if (!record || !records) return []
+  return content.blocks.flatMap((block) =>
+    block.type === 'record-fields'
+      ? recordFieldLinks(recordFieldViews(block.props as RecordFieldsProps, record, records))
+      : [],
+  )
 }

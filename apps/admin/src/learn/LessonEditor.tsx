@@ -18,6 +18,7 @@ import { type EditorBlock, insertBlock, removeBlock, updateBlockProps } from '..
 import { stableJson } from '../editor/draft-state'
 import { useDraftActions } from '../editor/use-draft-save'
 import { type ApiIssue, ApiRequestError, apiRequestError, messageOf } from '../errors'
+import { replaceAt } from '../forms/list'
 import { SchemaForm } from '../forms/SchemaForm'
 import { canManageCourses, canPublishLessons } from '../permissions'
 import { siteQuery } from '../queries'
@@ -356,7 +357,7 @@ export function LessonEditor(props: EditorProps) {
         type,
       },
     }
-    change({ fields, blocks: blocks.with(position, replacement) })
+    change({ fields, blocks: replaceAt(blocks, position, replacement) })
   }
 
   const metadataErrors = errorsUnder(
@@ -706,7 +707,9 @@ export function LessonEditorScreen({ slug, id }: { slug: string; id: string }) {
           keepLessonDraft(queryClient, param, content, next)
           return next
         }}
-        publish={(revision) => learnWrite(lessonApi.publish.$post({ param, json: { revision } }))}
+        publish={(revision) =>
+          learnWrite(lessonApi.publish.$post({ param, json: { revision, access } }))
+        }
         refresh={refresh}
         fresh={async () => {
           const next = await queryClient.fetchQuery({

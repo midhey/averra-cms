@@ -33,6 +33,7 @@ const fields = recordPresetFields('services', new Set([PORTFOLIO_TYPE_KEY]))
 const type = servicesType({ fields })
 const draft = PageContent.parse(recordTemplateContent({ ...type, key: 'uslugi' }))
 const template: EditorPage = {
+  id: '10000000-0000-4000-8000-000000000001',
   slug: '-uslugi',
   title: 'Услуги',
   draft,

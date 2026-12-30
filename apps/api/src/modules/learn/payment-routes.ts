@@ -18,7 +18,7 @@ import { sitesRepo } from '../sites/repo'
 import { learnSiteBrand } from './cabinet-theme'
 import { paymentLinks, paymentPage, paymentPageState } from './payment-page'
 import type { LearnPaymentsService } from './payments'
-import { productsRepo, salesOfferUrl, salesSettings } from './products-repo'
+import { productsRepo, purchaseVersion, salesOfferUrl, salesSettings } from './products-repo'
 import type { LearnStudentDeps } from './student-routes'
 
 export const salesNotFound = () => notFound('Продажи курсов недоступны')
@@ -69,9 +69,14 @@ export function learnPaymentRoutes(
         if (!site) return c.json(salesNotFound(), 404)
         const { slug } = c.req.valid('param')
         const { unit } = c.req.valid('query')
-        const items = await products.forCourse(site.id, slug, unit)
+        const rows = await products.forCourse(site.id, slug, unit)
         const offerUrl = salesOfferUrl(site, siteUrl, await salesSettings(db, site.id))
-        const test = offerUrl && items.length ? (await service.shopInfo(site.id)).test : null
+        const test = offerUrl && rows.length ? (await service.shopInfo(site.id)).test : null
+        const items = rows.map(({ product, ...titles }) => {
+          const { id, title, priceKopecks, durationDays, moduleId } = product
+          const version = purchaseVersion(product, test)
+          return { id, title, priceKopecks, durationDays, moduleId, ...titles, version }
+        })
         return c.json({ items, offerUrl, test }, 200)
       },
     )
@@ -97,12 +102,12 @@ export function learnPaymentRoutes(
         )
       }
       try {
-        const { productId, priceKopecks, durationDays } = c.req.valid('json')
+        const { productId, ...seen } = c.req.valid('json')
         const result = await service.checkout({
           site,
           studentId: student.id,
           productId,
-          seen: { priceKopecks, durationDays },
+          seen,
           siteUrl,
           appUrl,
         })
@@ -113,7 +118,7 @@ export function learnPaymentRoutes(
             {
               error: {
                 code: 'payment_terms_changed',
-                message: 'Цена или срок доступа изменились. Проверь новые условия и оплати снова',
+                message: 'Условия покупки изменились. Проверь их и оплати снова',
               },
             },
             409,

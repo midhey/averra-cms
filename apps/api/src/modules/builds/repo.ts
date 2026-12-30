@@ -150,6 +150,13 @@ export function buildsRepo(db: Db) {
       return row
     },
 
+    /** Сборки, которые в журнале идут */
+    runningBuilds: () =>
+      db
+        .select({ id: siteBuilds.id, siteId: siteBuilds.siteId })
+        .from(siteBuilds)
+        .where(eq(siteBuilds.status, 'running')),
+
     /**
      * После перезапуска API: шедшие сборки помечаются упавшими (процесс сборки умер вместе
      * с прежним API), а сайты с ними и с ждущими сборками возвращаются, чтобы очередь собрала

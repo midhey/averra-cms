@@ -23,7 +23,8 @@ const wordsOf = (noun: SortableNoun) => endings[genders[noun] ?? 'masculine']
 export function moveItem<T>(list: readonly T[], from: number, to: number): readonly T[] {
   const item = list[from]
   if (item === undefined || to < 0 || to >= list.length || from === to) return list
-  return list.toSpliced(from, 1).toSpliced(to, 0, item)
+  const rest = list.filter((_, index) => index !== from)
+  return [...rest.slice(0, to), item, ...rest.slice(to)]
 }
 
 /** Подсказка, которую диктор читает на ручке перетаскивания */

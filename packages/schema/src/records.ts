@@ -557,18 +557,33 @@ export const recordRelations = (fields: readonly RecordField[], values: Values) 
 
 /**
  * Смена вида поля с тем же ключом: значения записей под новым видом не прочитать, поэтому с
- * записями она запрещена. Связь с другим типом — тоже смена вида. Путь — от типа
+ * записями она запрещена. Связь с другим типом — тоже смена вида. Путь — от типа.
+ *
+ * known — поля, которые у типа когда-либо были (knownFields): значения удалённого поля лежат в
+ * записях дальше, и под новым видом старый служебный текст вышел бы на сайт
  */
 export function changedFieldKinds(
-  before: readonly (RecordField | CustomField)[],
-  after: readonly (RecordField | CustomField)[],
+  before: readonly KnownField[],
+  after: readonly KnownField[],
+  known: readonly KnownField[] = before,
   path: (string | number)[] = ['fields'],
 ): Issue[] {
-  const known = new Map(before.map((field) => [field.name, field]))
+  const byName = (fields: typeof before) => new Map(fields.map((field) => [field.name, field]))
+  const [current, former] = [byName(before), byName(known)]
   return after.flatMap((field, index) => {
-    const old = known.get(field.name)
+    const now = current.get(field.name)
+    const old = now ?? former.get(field.name)
     if (!old) return []
     const at = [...path, index]
+    const otherType = old.type === field.type && old.recordType !== field.recordType
+    if (!now && (old.type !== field.type || otherType)) {
+      return [
+        {
+          path: [...at, 'name'],
+          message: `Ключ «${field.name}» был у удалённого поля «${old.label}» другого вида, и в записях остались его значения. Возьмите другой ключ`,
+        },
+      ]
+    }
     if (old.type !== field.type) {
       return [
         {
@@ -577,20 +592,82 @@ export function changedFieldKinds(
         },
       ]
     }
-    if (old.type === 'relation' && field.type === 'relation') {
-      return old.recordType === field.recordType
-        ? []
-        : [
-            {
-              path: [...at, 'recordType'],
-              message: `Связь «${old.label}» не переключить на другой тип: в записях уже выбраны записи. Добавьте новое поле`,
-            },
-          ]
+    if (otherType) {
+      return [
+        {
+          path: [...at, 'recordType'],
+          message: `Связь «${old.label}» не переключить на другой тип: в записях уже выбраны записи. Добавьте новое поле`,
+        },
+      ]
     }
-    return 'fields' in old && 'fields' in field
-      ? changedFieldKinds(old.fields, field.fields, [...at, 'fields'])
-      : []
+    if (!field.fields) return []
+    return changedFieldKinds(
+      now?.fields ?? [],
+      field.fields,
+      former.get(field.name)?.fields ?? [],
+      [...at, 'fields'],
+    )
   })
+}
+
+/**
+ * Поле, значения которого могут лежать в записях: только вид и название. Не схема поля: у неё
+ * пределы нынешних настроек, а удалённых полей в группе со временем больше, чем в неё помещается, —
+ * с пределом вся история группы не прочиталась бы и ключи снова считались бы свободными
+ */
+const KnownFieldDef = z.object({
+  name: z.string(),
+  type: z.string(),
+  label: z.string(),
+  recordType: z.string().optional(),
+  get fields() {
+    return z.array(KnownFieldDef).optional()
+  },
+})
+export type KnownField = z.infer<typeof KnownFieldDef>
+
+/** Прежние поля типа из базы. Непонятное пропускается одно */
+export const readKnownFields = (stored: unknown): KnownField[] =>
+  (Array.isArray(stored) ? stored : []).flatMap((field) => {
+    const parsed = KnownFieldDef.safeParse(field)
+    return parsed.success ? [parsed.data] : []
+  })
+
+/**
+ * Поля, значения которых могут лежать в записях: нынешние и все удалённые, на каждом уровне. У
+ * вернувшегося поля — нынешнее определение
+ */
+export function knownFields(
+  known: readonly KnownField[],
+  now: readonly KnownField[],
+): KnownField[] {
+  const former = new Map(known.map((field) => [field.name, field]))
+  const names = new Set(now.map((field) => field.name))
+  return [
+    ...now.map(({ name, type, label, recordType, fields }) => ({
+      name,
+      type,
+      label,
+      ...(recordType !== undefined && { recordType }),
+      ...(fields && { fields: knownFields(former.get(name)?.fields ?? [], fields) }),
+    })),
+    ...known.filter((field) => !names.has(field.name)),
+  ]
+}
+
+/** Значения без картинок, которых больше нет в медиатеке */
+export function withoutMedia(value: unknown, gone: ReadonlySet<string>): unknown {
+  if (Array.isArray(value)) {
+    return value.map((item) => withoutMedia(item, gone)).filter((item) => item !== undefined)
+  }
+  if (!isObject(value)) return value
+  if (typeof value.mediaId === 'string' && gone.has(value.mediaId)) return undefined
+  return Object.fromEntries(
+    Object.entries(value).flatMap(([name, item]) => {
+      const kept = withoutMedia(item, gone)
+      return kept === undefined ? [] : [[name, kept]]
+    }),
+  )
 }
 
 // ── Записи в API ────────────────────────────────────────────────────────────────────────────
@@ -614,8 +691,11 @@ export type RecordDraftSave = z.infer<typeof RecordDraftSave>
 /** Смена адреса записи: своя часть, раздел у всех записей типа общий */
 export const RecordMoveInput = z.strictObject({
   slug: PageSegment,
+  /** Адрес, который видел человек: перенос не меняет версию черновика, и сверять надо сам адрес */
+  from: PageSegment.optional(),
   updatedAt: PageDraftVersion.optional(),
 })
+export type RecordMoveInput = z.infer<typeof RecordMoveInput>
 
 /** Порядок записей: id всех записей типа. before — как у RecordTypeOrder */
 export const RecordOrder = z.strictObject({

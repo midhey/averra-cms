@@ -8,6 +8,9 @@ describe('чего нет на старых iPhone', () => {
     'let{promise:e}=Promise.withResolvers()',
     'Map.groupBy(a,b)',
     'a.toSorted(b)',
+    'a?.toSpliced(b,1)',
+    'a.toReversed()',
+    'a.with(b,c)',
     '.a{}@media (width<40rem){.a{}}',
     '@media (hover:hover) and (width>=64rem){.a{}}',
   ])('находит: %s', (source) => {
@@ -17,6 +20,8 @@ describe('чего нет на старых iPhone', () => {
   it.each([
     'a.match(/(?<name>x)(?!y)/)',
     '[...a].sort(b)',
+    'a.findLast(b)',
+    'a.startsWith(b)',
     '@media not all and (min-width:40rem){.a>.b{}}',
     '@media (min-width:40rem){.a{}}',
     '@container (width>=34rem){.a{}}',

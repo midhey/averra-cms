@@ -1,5 +1,5 @@
 import type { Db } from '../db/client'
-import { errorForLog } from '../log-error'
+import { errorForLog, errorLine } from '../log-error'
 import { buildsRepo } from '../modules/builds/repo'
 
 // Очередь сборок сайтов на сервере. Без Node API: её тип видят маршруты, а сама
@@ -13,9 +13,14 @@ export type BuildResult = { release: string; peakRssBytes?: number; warnings?: s
 
 /**
  * Собирает опубликованный сайт и делает новую версию текущей. Ошибка — сайт не тронут.
- * signal — остановка API: сборку прервать (процесс сборщика убить), не дожидаясь конца
+ * signal — остановка API: сборку прервать (процесс сборщика убить), не дожидаясь конца. buildId —
+ * её запись в журнале
  */
-export type SiteBuild = (siteId: string, signal: AbortSignal) => Promise<BuildResult>
+export type SiteBuild = (
+  siteId: string,
+  signal: AbortSignal,
+  buildId?: string,
+) => Promise<BuildResult>
 
 /** Сборка упала: причина для журнала и, если успели узнать, пиковая память процесса */
 export class BuildFailure extends Error {
@@ -47,6 +52,8 @@ export const SOON_DELAY_MS = 45_000
 export type PublishQueueDeps = {
   db: Db
   build: SiteBuild
+  /** Релиз, который сейчас на сайте, если его сделала эта сборка. Без него — не узнаём (тесты) */
+  releaseOf?: (siteId: string, buildId: string) => Promise<string | undefined>
   log: (message: string) => void
   now?: () => Date
   /**
@@ -56,7 +63,12 @@ export type PublishQueueDeps = {
   pollMs?: number
   /** Задержка requestSoon, мс. По умолчанию SOON_DELAY_MS */
   soonMs?: number
+  /** Паузы между попытками записать итог сборки, мс. По умолчанию RECORD_RETRIES_MS */
+  recordRetriesMs?: readonly number[]
 }
+
+/** База могла перезапускаться, пока шла сборка: итог пишем ещё несколько раз */
+const RECORD_RETRIES_MS = [1000, 5000, 15_000]
 
 /**
  * Сборки идут по одной на всю установку: сборка Astro — самое тяжёлое на VPS с 1–2 ГБ, две сразу
@@ -70,10 +82,12 @@ export type PublishQueueDeps = {
 export function createPublishQueue({
   db,
   build,
+  releaseOf,
   log,
   now = () => new Date(),
   pollMs,
   soonMs = SOON_DELAY_MS,
+  recordRetriesMs = RECORD_RETRIES_MS,
 }: PublishQueueDeps) {
   const repo = buildsRepo(db)
   // Сайты, которые ждут сборки, по порядку и без повторов
@@ -129,31 +143,65 @@ export function createPublishQueue({
 
   async function buildAndRecord(siteId: string, id: string) {
     const started = Date.now()
+    let result: BuildResult
     try {
-      const result = await build(siteId, aborter.signal)
-      await repo.succeed(id, result, now())
-      log(
-        `Сайт ${siteId} собран за ${Math.round((Date.now() - started) / 1000)} с: релиз ${result.release}` +
-          (result.peakRssBytes
-            ? `, пик памяти ${Math.round(result.peakRssBytes / 2 ** 20)} МБ`
-            : ''),
-      )
-      // Не выведенное — и в журнал API: по нему разбирают сборку на сервере без админки
-      const warnings = result.warnings ?? []
-      if (warnings.length > 0) {
-        log(`Сайт ${siteId}: не выведено при сборке — ${warnings.length}:\n${warnings.join('\n')}`)
-      }
+      result = await build(siteId, aborter.signal, id)
     } catch (error) {
       if (stopped) {
         log(`Сборка сайта ${siteId} прервана остановкой API: соберётся заново при старте`)
         return
       }
-      const message = error instanceof Error ? error.message : String(error)
+      const message = errorLine(error)
       const peak = error instanceof BuildFailure ? error.peakRssBytes : undefined
-      await repo.fail(id, message, peak, now())
       log(`Сборка сайта ${siteId} упала, на сайте прежняя версия: ${message.slice(0, 500)}`)
+      const at = now()
+      await record(() => repo.fail(id, message, peak, at))
+      return
     }
+    log(
+      `Сайт ${siteId} собран за ${Math.round((Date.now() - started) / 1000)} с: релиз ${result.release}` +
+        (result.peakRssBytes ? `, пик памяти ${Math.round(result.peakRssBytes / 2 ** 20)} МБ` : ''),
+    )
+    // Не выведенное — и в журнал API: по нему разбирают сборку на сервере без админки
+    const warnings = result.warnings ?? []
+    if (warnings.length > 0) {
+      log(`Сайт ${siteId}: не выведено при сборке — ${warnings.length}:\n${warnings.join('\n')}`)
+    }
+    const at = now()
+    await record(() => repo.succeed(id, result, at))
   }
+
+  /**
+   * Пишет итог сборки, а при сбое базы — ещё раз. Сбой записи не делает сборку упавшей: новая версия
+   * уже на сайте. Не записалось совсем — сборка остаётся в журнале «идёт», и следующий старт API
+   * разберётся с ней по тому, что на диске (markInterrupted)
+   */
+  async function record(write: () => Promise<void>) {
+    for (const pause of recordRetriesMs) {
+      try {
+        return await write()
+      } catch (error) {
+        if (stopped) throw error
+        log(`Итог сборки не записан, повторим: ${String(errorForLog(error))}`)
+        await pauseFor(pause)
+      }
+    }
+    await write()
+  }
+
+  /** Пауза, которую обрывает остановка API */
+  const pauseFor = (ms: number) =>
+    new Promise<void>((resolve) => {
+      const timer = setTimeout(resolve, ms)
+      aborter.signal.addEventListener(
+        'abort',
+        () => {
+          clearTimeout(timer)
+          resolve()
+        },
+        { once: true },
+      )
+    })
 
   function enqueue(siteId: string) {
     if (!waiting.includes(siteId)) waiting.push(siteId)
@@ -208,12 +256,26 @@ export function createPublishQueue({
   }
 
   /**
+   * Сборки, которые прежний API сделал текущими, но не успел или не смог записать удачными (база
+   * была недоступна дольше всех повторов), — удачные: эта версия уже на сайте
+   */
+  async function recordPublished() {
+    if (!releaseOf) return
+    for (const { id, siteId } of await repo.runningBuilds()) {
+      if (running.has(id)) continue
+      const release = await releaseOf(siteId, id)
+      if (release !== undefined) await repo.succeed(id, { release }, now())
+    }
+  }
+
+  /**
    * Старт API, шаг 1 — до того, как сервер начнёт принимать запросы: сборки, прерванные прошлым
    * перезапуском, помечаются упавшими. Возвращает их сайты и сайты с ждущими сборками — их
    * соберёт resume. До serve(): публикация не успеет начать сборку, которую сочли бы прерванной.
    * Сборки, уже идущие в этом процессе, не трогаются, даже если вызвать его позже
    */
-  function markInterrupted() {
+  async function markInterrupted() {
+    await recordPublished()
     return repo.recover(now(), [...running])
   }
 

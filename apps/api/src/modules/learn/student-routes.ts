@@ -16,13 +16,14 @@ import { createMiddleware } from 'hono/factory'
 import { forbidden, notFound, unauthorized } from '../../auth/middleware'
 import type { Db } from '../../db/client'
 import { learnInvitations, learnStudents, siteUsers, users } from '../../db/schema'
+import { errorLine } from '../../log-error'
 import { dailyMailLimits, dailyMailUsage, LOGIN_CODES_WARN_SHARE } from '../../mail/daily-limits'
 import { mailboxKey } from '../../mail/mailbox-key'
 import { enqueueMail } from '../../mail/outbox'
 import { toMailLine } from '../../mail/templates/line'
 import { createRateLimiter, type RateLimiter } from '../../rate-limit'
 import { validate, validationError } from '../../validate'
-import { createLoginCodeGate, requestCodeLimits, verifyCodeLimits } from '../accounts/limits'
+import { type LoginCodeGate, requestCodeLimits, verifyCodeLimits } from '../accounts/limits'
 import type { MailDeps } from '../mail/routes'
 import { policyUrlOf } from '../settings/policy-url'
 import { sitesRepo } from '../sites/repo'
@@ -36,8 +37,8 @@ export type LearnStudentDeps = {
   attemptRetentionDays: number
   siteUrl?: string
   mail: MailDeps
-  /** Запросы кода, по которым письмо не ушло: общий счёт с кабинетом сайта (createUnsentCodes) */
-  unsentCodes: RateLimiter
+  /** Пределы кодов входа: общие с кабинетом сайта (createLoginCodeGate) */
+  requestCode: LoginCodeGate
   /** Журнал API: туда — исчерпанный суточный предел писем, чтобы студия заметила */
   log?: (message: string) => void
 }
@@ -149,7 +150,7 @@ export function learnStudentRoutes({
   siteUrl,
   attemptRetentionDays,
   mail,
-  unsentCodes,
+  requestCode,
   log = () => {},
 }: LearnStudentDeps) {
   const sites = sitesRepo(db)
@@ -157,16 +158,6 @@ export function learnStudentRoutes({
   const sendByIp = createRateLimiter({
     max: requestCodeLimits.ip,
     windowMs: requestCodeLimits.windowMs,
-  })
-  const requestCode = createLoginCodeGate(db, {
-    unsentCodes,
-    onDayLimit: (limit, now) =>
-      log(
-        `[${now.toISOString()}] Кабинет учеников: исчерпан суточный предел кодов входа ` +
-          `(${limit.max} писем${limit === dailyMailLimits.loginCodes ? '' : ' на новые адреса'}), ` +
-          'новые коды не отправляются. ' +
-          'Похоже на рассылку на чужие адреса: проверьте запросы /api/learn/app/auth/request',
-      ),
   })
   // В памяти: после перезапуска API предупреждение может прийти ещё раз, если счёт всё ещё высок
   let warnedAt = Number.NEGATIVE_INFINITY
@@ -215,9 +206,7 @@ export function learnStudentRoutes({
           `${dailyMailLimits.loginCodes.max}, владельцам ушло предупреждение`,
       )
     } catch (error) {
-      log(
-        `Кабинет учеников: предупреждение о кодах входа не поставлено: ${error instanceof Error ? error.message : String(error)}`,
-      )
+      log(`Кабинет учеников: предупреждение о кодах входа не поставлено: ${errorLine(error)}`)
     }
   }
 

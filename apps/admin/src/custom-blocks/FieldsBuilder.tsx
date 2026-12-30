@@ -12,6 +12,7 @@ import {
 } from '@averra/schema'
 import { createContext, type RefObject, useContext, useRef, useState } from 'react'
 import type { FieldErrors } from '../forms/field-errors'
+import { removeAt, replaceAt } from '../forms/list'
 import { changeRecordFieldKind, recordFieldKinds } from '../record-types/record-fields'
 import { AddItemButton } from '../ui/AddItemButton'
 import { IconButton } from '../ui/Button'
@@ -89,7 +90,7 @@ function useFieldKeys(length: number) {
       keys.current = [...moveItem(keys.current, from, to)]
     },
     remove: (index: number) => {
-      keys.current = keys.current.toSpliced(index, 1)
+      keys.current = removeAt(keys.current, index)
     },
   }
 }
@@ -109,20 +110,21 @@ export function FieldsBuilder({
   disabled,
   place,
 }: BuilderProps) {
+  const inRecord = useContext(RecordNesting) !== undefined
   const all = total ?? countFields(fields)
   const atLevel = fields.length >= CUSTOM_BLOCK_LIMITS.fieldsPerLevel
   const full = atLevel || all >= CUSTOM_BLOCK_LIMITS.fields
   const keys = useFieldKeys(fields.length)
   // Куда уйти фокусу, когда удалили последнее поле уровня: на «Добавить поле»
   const addButton = useRef<HTMLButtonElement>(null)
-  const update = (index: number, field: Field) => onChange(fields.with(index, field))
+  const update = (index: number, field: Field) => onChange(replaceAt(fields, index, field))
   const move = (from: number, to: number) => {
     keys.move(from, to)
     onChange([...moveItem(fields, from, to)])
   }
   const remove = (index: number) => {
     keys.remove(index)
-    onChange(fields.toSpliced(index, 1))
+    onChange(removeAt(fields, index))
   }
   const builder = (
     <div className={styles.builder}>
@@ -156,7 +158,7 @@ export function FieldsBuilder({
             atLevel
               ? `На одном уровне не больше ${CUSTOM_BLOCK_LIMITS.fieldsPerLevel} полей`
               : full
-                ? `Во всём блоке не больше ${CUSTOM_BLOCK_LIMITS.fields} полей`
+                ? `${inRecord ? 'У типа вместе с вложенными' : 'Во всём блоке'} не больше ${CUSTOM_BLOCK_LIMITS.fields} полей`
                 : undefined
           }
           onAdd={() => onChange([...fields, newField('text', fields)])}
@@ -593,7 +595,7 @@ function SelectOptions({
 }: Omit<SettingsProps, 'field'>) {
   const options = Array.isArray(record.options) ? (record.options as Option[]) : []
   const change = (index: number, key: keyof Option, value: string) =>
-    set('options', options.with(index, { ...(options[index] as Option), [key]: value }))
+    set('options', replaceAt(options, index, { ...(options[index] as Option), [key]: value }))
   return (
     <div className={styles.options}>
       <p className={styles.nestedTitle}>Варианты</p>
@@ -626,7 +628,7 @@ function SelectOptions({
                 // на «Удалить» той же позиции, а если удалили последний вариант — предыдущего
                 const list = event.currentTarget.closest('ol')
                 const at = Math.min(index, options.length - 2)
-                set('options', options.toSpliced(index, 1))
+                set('options', removeAt(options, index))
                 focusAfterRemoval([
                   () => list?.querySelectorAll<HTMLElement>('[data-remove-option]')[at],
                 ])

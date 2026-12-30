@@ -75,6 +75,7 @@ const idle: DraftControls = {
   save: async () => true,
   publish: async () => true,
   notify: () => {},
+  report: () => {},
   clear: () => {},
 }
 
@@ -98,8 +99,20 @@ const schema: JsonSchema = {
         required: ['text'],
       },
     },
+    plan: {
+      title: 'Тариф',
+      enum: ['standard', 'pro'],
+      'x-enum-titles': { standard: 'Стандарт', pro: 'Под ключ' },
+      'x-unanswered': true,
+    },
+    season: {
+      title: 'Сезон',
+      enum: ['summer', 'winter'],
+      'x-enum-titles': { summer: 'Лето', winter: 'Зима' },
+      'x-unanswered': true,
+    },
   },
-  required: ['price'],
+  required: ['price', 'plan'],
 }
 
 /**
@@ -115,6 +128,8 @@ export function RecordsShowcase() {
     price: 'от 9 000 ₽/м²',
     short: 'Берём на себя всё: от демонтажа до расстановки мебели.',
     included: [{ text: 'Замер и смета за два дня' }, { text: 'Закупка материалов' }],
+    // Этого варианта среди настроек поля уже нет
+    season: 'autumn',
   })
   const [blocks, setBlocks] = useState(recordBlocks)
   return (

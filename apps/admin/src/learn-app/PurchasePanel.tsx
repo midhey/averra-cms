@@ -104,7 +104,7 @@ export function PurchasePanel({
           <Button
             variant="primary"
             loading={checkout.isPending}
-            onClick={() => checkout.mutate(product)}
+            onClick={() => checkout.mutate({ ...product, unit: unit.id })}
           >
             {checkout.isPending ? 'Открываем оплату…' : `Оплатить ${price}`}
           </Button>

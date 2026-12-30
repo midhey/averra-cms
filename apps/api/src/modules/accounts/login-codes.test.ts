@@ -4,6 +4,8 @@ import { mailOutbox, sites } from '../../db/schema'
 import { dailyMailLimits } from '../../mail/daily-limits'
 import { mailboxKey } from '../../mail/mailbox-key'
 import { memoryMailer } from '../../mail/memory-mailer'
+import { outboxRepo } from '../../mail/outbox'
+import { processOutbox } from '../../mail/worker'
 import { createTestApiForTest, type TestApi, testOrigins } from '../../testing'
 import { insertStudents } from '../learn/student-fixtures'
 import { requestCodeLimits, requestCodeSiteLimit } from './limits'
@@ -180,5 +182,97 @@ describe.each(places)('пределы кодов входа: $name', ({ template
     await fillOutbox(dailyMailLimits.loginCodesNewAddresses.max - 1)
     await Promise.all(Array.from({ length: 8 }, (_, i) => ask(`parallel-${i}@example.test`)))
     expect(await codesFor()).toBe(1)
+  })
+})
+
+describe('пределы кодов входа: кабинет сайта и Learn вместе', () => {
+  const [site, learn] = places
+  let api: TestApi
+  let ipCount = 0
+  const ask = (place: (typeof places)[number], email: string) => {
+    ipCount += 1
+    return place.request(api, email, `198.51.100.${ipCount}`)
+  }
+  beforeEach(async () => {
+    api = await createTestApiForTest({ learnEnabled: true, mail: memoryMailer() })
+    await api.publishPage('privacy')
+    await api.db
+      .update(sites)
+      .set({ settings: { cabinet: { enabled: true } } })
+      .where(eq(sites.id, api.demoSiteId))
+  })
+
+  it('частые запросы на ящик считаются вместе: второе место входа не даёт второй порции', async () => {
+    for (let i = 0; i < requestCodeLimits.email; i++)
+      expect((await ask(i % 2 ? learn : site, known)).status).toBe(200)
+    expect((await ask(site, known)).status).toBe(429)
+    expect((await ask(learn, known)).status).toBe(429)
+  })
+
+  it('код из другого места гасит прежнее письмо: он у адреса один', async () => {
+    expect((await ask(learn, known)).status).toBe(200)
+    expect((await ask(site, known)).status).toBe(200)
+    const mails = await api.db.select().from(mailOutbox).where(eq(mailOutbox.recipient, known))
+    expect(mails.map(({ template, status, data }) => [template, status, data !== null])).toEqual(
+      expect.arrayContaining([
+        ['learn-login', 'failed', false],
+        ['account-login', 'pending', true],
+      ]),
+    )
+    expect(mails).toHaveLength(2)
+  })
+
+  it('письмо с прежним кодом, забранное в пачку, но ещё не отправленное, не уходит', async () => {
+    expect((await ask(learn, known)).status).toBe(200)
+    const repo = outboxRepo(api.db)
+    const [old] = await repo.claimDue({ now: new Date(), limit: 10, maxAttempts: 3 })
+    if (!old) throw new Error('письмо с кодом не поставлено в очередь')
+
+    expect((await ask(site, known)).status).toBe(200)
+    expect(await repo.startAttempt(old, new Date())).toBeUndefined()
+  })
+
+  it('прежний код, чья отправка уже шла и не удалась, повторно не уходит', async () => {
+    expect((await ask(learn, known)).status).toBe(200)
+    const repo = outboxRepo(api.db)
+    const [claimed] = await repo.claimDue({ now: new Date(), limit: 10, maxAttempts: 3 })
+    const old = claimed && (await repo.startAttempt(claimed, new Date(Date.now() + 1)))
+    if (!old) throw new Error('отправка письма с кодом не началась')
+
+    expect((await ask(site, known)).status).toBe(200)
+    await repo.markFailedAttempt(old, {
+      now: new Date(),
+      error: 'сбой',
+      permanent: false,
+      maxAttempts: 3,
+    })
+    const mailer = memoryMailer()
+    await processOutbox({
+      db: api.db,
+      mailer,
+      maxAttempts: 3,
+      retentionDays: 30,
+      now: () => new Date(Date.now() + 5 * 60_000),
+      secretBox: api.secretBox,
+    })
+    const [mail] = await api.db.select().from(mailOutbox).where(eq(mailOutbox.id, old.id))
+    expect(mail).toMatchObject({ status: 'failed', data: null })
+  })
+
+  it('одновременные запросы из двух мест не перешагивают предел', async () => {
+    await api.db.insert(mailOutbox).values(
+      Array.from({ length: dailyMailLimits.loginCodesNewAddresses.max - 1 }, (_, i) => ({
+        template: 'learn-login',
+        recipient: `sent-${i}@example.test`,
+        recipientKey: mailboxKey(`sent-${i}@example.test`),
+        siteId: api.demoSiteId,
+        status: 'failed' as const,
+      })),
+    )
+    await Promise.all(
+      Array.from({ length: 8 }, (_, i) => ask(i % 2 ? learn : site, `both-${i}@example.test`)),
+    )
+    const queued = await api.db.select().from(mailOutbox).where(eq(mailOutbox.status, 'pending'))
+    expect(queued).toHaveLength(1)
   })
 })

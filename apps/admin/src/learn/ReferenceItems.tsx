@@ -1,5 +1,6 @@
 import { type ReactNode, useId } from 'react'
 import { useItemKeys } from '../forms/item-keys'
+import { removeAt, replaceAt } from '../forms/list'
 import { InlineAlert } from '../ui/InlineAlert'
 import { ItemActions } from '../ui/ItemActions'
 import { DragHandle, SortableList, useSortableItem } from '../ui/SortableList'
@@ -56,13 +57,18 @@ export function ReferenceItems<T>({
                   items.length > min
                     ? () => {
                         remove(index)
-                        onChange(items.toSpliced(index, 1))
+                        onChange(removeAt(items, index))
                       }
                     : undefined
                 }
               >
                 {(controls) =>
-                  renderItem(item, index, (next) => onChange(items.with(index, next)), controls)
+                  renderItem(
+                    item,
+                    index,
+                    (next) => onChange(replaceAt(items, index, next)),
+                    controls,
+                  )
                 }
               </ReferenceItem>
             ))}

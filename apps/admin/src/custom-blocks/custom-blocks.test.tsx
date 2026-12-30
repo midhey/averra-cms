@@ -286,20 +286,21 @@ describe('конструктор полей', () => {
     )
   })
 
-  it('при 60 полях во всём блоке «Добавить поле» закрыто с пояснением', () => {
-    const group = (name: string, count: number): CustomFieldInput => ({
-      type: 'group',
-      name,
-      label: name,
+  const group = (name: string, count: number): CustomFieldInput => ({
+    type: 'group',
+    name,
+    label: name,
+    required: false,
+    fields: Array.from({ length: count }, (_, i) => ({
+      type: 'text' as const,
+      name: `f${i}`,
+      label: `f${i}`,
       required: false,
-      fields: Array.from({ length: count }, (_, i) => ({
-        type: 'text' as const,
-        name: `f${i}`,
-        label: `f${i}`,
-        required: false,
-        maxLength: 120,
-      })),
-    })
+      maxLength: 120,
+    })),
+  })
+
+  it('при 60 полях во всём блоке «Добавить поле» закрыто с пояснением', () => {
     // 2 группы по 29 полей и сами группы: 60 во всём блоке при 2 на верхнем уровне
     render(
       <FieldsBuilder
@@ -315,6 +316,24 @@ describe('конструктор полей', () => {
     // Причину диктор слышит вместе с кнопкой: пояснение связано с ней
     const described = document.getElementById(add?.getAttribute('aria-describedby') ?? '')
     expect(described?.textContent).toBe('Во всём блоке не больше 60 полей')
+  })
+
+  it('в группе у типа записей предел — про тип, а не про блок', () => {
+    render(
+      <FieldSettings
+        field={group('a', 29)}
+        path="fields.0"
+        depth={1}
+        total={60}
+        errors={{}}
+        onChange={() => {}}
+        record={{ types: [], kindLocked: false }}
+      />,
+      { wrapper: ConfirmProvider },
+    )
+    const add = screen.getByRole('button', { name: 'Добавить поле внутрь' })
+    const described = document.getElementById(add.getAttribute('aria-describedby') ?? '')
+    expect(described?.textContent).toBe('У типа вместе с вложенными не больше 60 полей')
   })
 
   it('на последнем уровне нет повторителя и группы', () => {

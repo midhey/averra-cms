@@ -34,6 +34,7 @@ import {
   learnUnits,
   users,
 } from '../../db/schema'
+import type { Tx } from '../../mail/outbox'
 import { moduleGrantTables, publishedUnitModule } from './student-access'
 
 export const courseIs = (siteId: string, slug: string) =>
@@ -70,6 +71,12 @@ const lessonOrder = sql.join(publishedLessonOrder, sql`, `)
 const firstRowOf = (partition: AnyPgColumn) =>
   sql`row_number() over (partition by ${partition} order by ${lessonOrder}) = 1`
 
+/** Порядок юнитов в черновике курса */
+export const draftUnitOrder = [
+  asc(sql`coalesce(${learnUnits.draftPosition}, ${learnUnits.position})`),
+  asc(learnUnits.key),
+]
+
 export function draftLessonAccess({
   access,
   draftAccess,
@@ -90,6 +97,24 @@ export const unitDraftVersion = (unit: {
   draftAccess: LearnAccess | null
 }) => draftVersion([unit.draft, unit.draftAccess ?? unit.access])
 
+/**
+ * Версия публикуемого состояния урока: содержимое (ревизия черновика), доступ и место в юните —
+ * всё, что применит «Опубликовать правки». Ревизия редактора остаётся отдельной: доступ и порядок
+ * меняют из оглавления, и сохранение текста из-за них отказывать не должно
+ */
+export const lessonPublishVersion = (lesson: {
+  draftRevision: number
+  access: LearnAccess | null
+  draftAccess: LearnLessonAccess | null
+  position: number
+  draftPosition: number | null
+}) =>
+  draftVersion([
+    lesson.draftRevision,
+    draftLessonAccess(lesson),
+    lesson.draftPosition ?? lesson.position,
+  ])
+
 /** Версия черновика банка теста уровня: строки банка ещё нет — версия «пусто» */
 export const placementDraftVersion = (draft: unknown) => draftVersion(draft ?? null)
 
@@ -107,7 +132,7 @@ const unitRevisionSummary = {
   author: users.name,
 }
 
-export function learnRepo(db: Db) {
+export function learnRepo(db: Db | Tx) {
   function hasGrant(studentId: string | undefined, now: Date) {
     if (!studentId) return sql<boolean>`false`
     const direct = exists(
@@ -365,10 +390,7 @@ export function learnRepo(db: Db) {
         .select()
         .from(learnUnits)
         .where(and(eq(learnUnits.courseId, course.id), isNull(learnUnits.archivedAt)))
-        .orderBy(
-          asc(sql`coalesce(${learnUnits.draftPosition}, ${learnUnits.position})`),
-          asc(learnUnits.key),
-        )
+        .orderBy(...draftUnitOrder)
       const rows = await db
         .select({
           unitId: learnLessons.unitId,
@@ -378,7 +400,6 @@ export function learnRepo(db: Db) {
           access: learnLessons.access,
           draftAccess: learnLessons.draftAccess,
           draftPosition: learnLessons.draftPosition,
-          // Ревизия черновика: «Опубликовать правки» присылает её обратно (что видел человек)
           draftRevision: learnLessons.draftRevision,
           hasChanges:
             sql<boolean>`(${learnLessons.draft} IS DISTINCT FROM ${learnLessons.published})`.mapWith(
@@ -406,6 +427,8 @@ export function learnRepo(db: Db) {
           version: unitDraftVersion(unit),
           lessons: (lessons.get(unit.id) ?? []).map((lesson) => ({
             ...lesson,
+            // «Опубликовать правки» присылает её обратно: что видел человек
+            version: lessonPublishVersion(lesson),
             effectiveAccess: learnLessonAccess(unit.access, lesson.access),
             effectiveDraftAccess: learnLessonAccess(
               unit.draftAccess ?? unit.access,

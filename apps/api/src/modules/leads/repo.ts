@@ -4,6 +4,7 @@ import type { Db } from '../../db/client'
 import { leads, pages, records, recordTypes, type StoredLeadField, sites } from '../../db/schema'
 import type { DbOrTx } from '../../mail/outbox'
 import { settingsDiffer } from '../../settings-version'
+import type { LeadColumn } from './csv'
 
 /** Сколько заявок отдаёт список в админке за раз: новые сверху */
 const LEADS_LIST_LIMIT = 500
@@ -43,6 +44,10 @@ export type NewLead = {
   pageVersion: number | null
   /** Ключ отправки от скрипта сайта (leads.submission_key) */
   submissionKey?: string
+  /** Человек, вошедший в кабинет */
+  accountId?: string | undefined
+  /** Заявку точно отправил гость: кабинет найдёт её по почте из формы */
+  guest: boolean
   now: Date
 }
 
@@ -195,23 +200,28 @@ export function leadsRepo(db: Db) {
     },
 
     /**
-     * Подписи полей всех заявок сайта — колонки CSV. Каждая подпись берётся из самой свежей
-     * заявки, где она есть (distinct on), вместе со своим местом в ней. Порядок: подписи свежих
-     * заявок слева и в порядке полей этой заявки, старые подписи справа. Переставили поля
-     * в форме — колонки идут как в новой форме
+     * Поля всех заявок сайта — колонки CSV: подпись и номер среди полей с этой подписью в одной
+     * заявке (по ключу поля). Каждая колонка берётся из самой свежей заявки, где она есть
+     * (distinct on), вместе со своим местом в ней. Порядок: поля свежих заявок слева и в порядке
+     * полей этой заявки, старые справа. Переставили поля в форме — колонки идут как в новой форме
      */
-    async exportLabels(siteId: string) {
-      const rows = await db.execute<{ label: string }>(sql`
-        select label from (
-          select distinct on (field.value ->> 'label')
-            field.value ->> 'label' as label, l.created_at, l.id, field.position
-          from ${leads} l
-            cross join lateral jsonb_array_elements(l.data) with ordinality as field(value, position)
-          where l.site_id = ${siteId}
-          order by field.value ->> 'label', l.created_at desc, l.id desc
+    async exportColumns(siteId: string): Promise<LeadColumn[]> {
+      const rows = await db.execute<{ label: string; nth: number }>(sql`
+        select label, nth from (
+          select distinct on (label, nth) label, nth, created_at, id, position from (
+            select field.value ->> 'label' as label, l.created_at, l.id, field.position,
+              row_number() over (
+                partition by l.id, field.value ->> 'label'
+                order by field.value ->> 'name' collate "C"
+              )::int as nth
+            from ${leads} l
+              cross join lateral jsonb_array_elements(l.data) with ordinality as field(value, position)
+            where l.site_id = ${siteId}
+          ) fields
+          order by label, nth, created_at desc, id desc
         ) latest
         order by created_at desc, id desc, position, label`)
-      return rows.rows.map((row) => row.label)
+      return rows.rows.map(({ label, nth }) => ({ label, nth: Number(nth) }))
     },
 
     /**

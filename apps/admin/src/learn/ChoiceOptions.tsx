@@ -1,5 +1,6 @@
 import { type ReactNode, useId, useRef } from 'react'
 import { useItemKeys } from '../forms/item-keys'
+import { removeAt, replaceAt } from '../forms/list'
 import { Button, IconButton } from '../ui/Button'
 import { TextInput } from '../ui/Field'
 import { focusAfterRemoval, neighbourTargets } from '../ui/focus-after-removal'
@@ -65,7 +66,7 @@ export function ChoiceOptions({
         : value.answer === index
           ? undefined
           : value.answer
-    onChange({ ...value, options: options.toSpliced(index, 1), answer })
+    onChange({ ...value, options: removeAt(options, index), answer })
   }
 
   const rows = entries.map(({ id: key }, index) => {
@@ -89,7 +90,7 @@ export function ChoiceOptions({
           value={options[index] ?? ''}
           error={errors[`options.${index}`]}
           onChange={(event) =>
-            onChange({ ...value, options: options.with(index, event.target.value) })
+            onChange({ ...value, options: replaceAt(options, index, event.target.value) })
           }
         />
         {checked && <Icon name="check" />}

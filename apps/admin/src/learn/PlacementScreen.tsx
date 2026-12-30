@@ -13,6 +13,7 @@ import { stableJson } from '../editor/draft-state'
 import { isDraftChanged, useLostSaveRetry } from '../editor/use-draft-save'
 import { ApiRequestError, messageOf } from '../errors'
 import { countRu } from '../format/plural'
+import { removeAt, replaceAt } from '../forms/list'
 import { canManageCourses } from '../permissions'
 import { siteQuery } from '../queries'
 import { Breadcrumbs } from '../ui/Breadcrumbs'
@@ -151,7 +152,7 @@ export function PlacementScreen({ slug }: { slug: string }) {
     if (value.skill !== 'listening') delete next.audio
     // Правка темы или текста не должна переключать редактор, если вопрос вышел из фильтра.
     setSelected(question.id)
-    edit(questions.toSpliced(position, 1, next))
+    edit(replaceAt(questions, position, next))
     write.reset()
   }
 
@@ -172,7 +173,7 @@ export function PlacementScreen({ slug }: { slug: string }) {
             (element) => element.dataset.questionId === id,
           )
     focusAfterRemoval([row(neighbour?.question.id), listHeading.current])
-    edit(questions.toSpliced(position, 1))
+    edit(removeAt(questions, position))
     // Открытым остаётся вопрос, на который ушёл фокус: строка в фокусе и редактор совпадают
     setSelected(neighbour?.question.id)
     write.reset()

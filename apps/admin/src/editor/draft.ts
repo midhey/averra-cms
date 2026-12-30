@@ -32,7 +32,8 @@ export function createBlock(
 /** Вставка после блока afterId. Без него или если блок не найден — в конец */
 export function insertBlock(list: readonly EditorBlock[], block: EditorBlock, afterId?: string) {
   const index = list.findIndex((candidate) => candidate.id === afterId)
-  return index === -1 ? [...list, block] : list.toSpliced(index + 1, 0, block)
+  const at = index === -1 ? list.length : index + 1
+  return [...list.slice(0, at), block, ...list.slice(at)]
 }
 
 export function removeBlock(list: readonly EditorBlock[], id: string) {

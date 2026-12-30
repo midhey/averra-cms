@@ -5,6 +5,7 @@
  * в России заметная доля старых iPhone, а iPhone 7 и старше остановились на iOS 15.8.
  *
  * Цель меняет только запись кода. Методы и классы браузера (Promise.withResolvers, toSorted) она не
- * добавляет — в коде кабинета ученика их нет, за этим следит его сборка (apps/admin/learn-build.ts)
+ * добавляет — в коде админки и кабинета ученика их нет, за этим следит сборка
+ * (apps/admin/learn-build.ts)
  */
 export const BROWSER_TARGET = ['safari15.4', 'ios15.4', 'chrome111', 'edge111', 'firefox114']

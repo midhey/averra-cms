@@ -4,15 +4,13 @@ import {
   type FormField,
   formFieldInput,
   HONEYPOT_FIELD,
+  sentAnchor,
 } from '@averra/schema'
 import type { FormEvent, ReactElement } from 'react'
 import type { BlockComponentProps } from '../types'
 import { Button } from '../ui/Button'
 import { Section } from '../ui/Section'
 import styles from './Form.module.css'
-
-/** Id элемента с текстом успеха: на него API возвращает браузер после приёма заявки (#…-sent) */
-export const sentAnchor = (blockId: string) => `${blockId}-sent`
 
 /** Id места для ошибки поля: id поля и «-error», как у подсказки «-hint» */
 export const fieldErrorId = (fieldId: string) => `${fieldId}-error`

@@ -153,14 +153,20 @@ export const accountProblem = (error: unknown) =>
     : 'Не удалось связаться с кабинетом. Проверьте подключение и повторите попытку.'
 
 export const learnAccount = {
-  // Цена и срок — те, что ученик видел: если товар с тех пор правили, сервер ответит 409
+  // Условия — те, что ученик видел: если товар с тех пор правили, сервер ответит 409
   checkout: async ({
     id,
     priceKopecks,
     durationDays,
-  }: Pick<CourseProducts['items'][number], 'id' | 'priceKopecks' | 'durationDays'>) =>
+    version,
+    unit,
+  }: Pick<CourseProducts['items'][number], 'id' | 'priceKopecks' | 'durationDays' | 'version'> & {
+    unit: string
+  }) =>
     accountResponse(
-      await studentApp.payments.$post({ json: { productId: id, priceKopecks, durationDays } }),
+      await studentApp.payments.$post({
+        json: { productId: id, priceKopecks, durationDays, version, unit },
+      }),
     ),
   requestCode: async (email: string) =>
     accountResponse(await studentApp.auth.request.$post({ json: { email } })),

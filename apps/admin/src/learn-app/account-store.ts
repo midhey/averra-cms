@@ -13,6 +13,8 @@ import {
   anonymousBatches,
   batchRecords,
   emptySnapshot,
+  fileAfter,
+  fileAsAddition,
   hasProgress,
   learnBatches,
 } from './sync-batches'
@@ -43,17 +45,22 @@ export function createAccountStore(storage: () => LocalStorage, anonymous: Anony
   const sessionKey = (id: string) => `${accountPrefix}${id}:`
   const remoteKey = (id: string) => `${sessionKey(id)}state`
   const queuePrefix = (id: string) => `${sessionKey(id)}queue:`
-  const migrationPrefix = (id: string) => `${queuePrefix(id)}anonymous`
   /**
    * Ответ на вопрос о переносе привязан к содержимому гостевого прогресса: об этом же прогрессе не
    * спрашиваем снова, а о набранном позже (сессия истекла, ученик занимался гостем) — спрашиваем.
-   * Отпечаток считаем один раз на состояние: чтение снимка идёт на каждое изменение
+   * Отпечаток считаем один раз на состояние: чтение снимка идёт на каждое изменение.
+   * Ответ лежит в очереди вместе с пакетами переноса, на своём месте по времени: счётчики файла
+   * сводятся по большему значению, и опыт, набранный после переноса, должен уйти после них
    */
   let guestVersion: { state: StudentState; value: string } | undefined
-  const migrationKey = (id: string) => {
+  const migrationMark = () => {
     const { state } = anonymous.getSnapshot()
     if (guestVersion?.state !== state) guestVersion = { state, value: draftVersion(state) }
-    return `${migrationPrefix(id)}:${guestVersion.value}`
+    return `anonymous:${guestVersion.value}`
+  }
+  const migrationKey = (id: string) => {
+    const mark = migrationMark()
+    return keys(queuePrefix(id)).find((key) => key.endsWith(mark))
   }
   // Вне префикса очереди: эти ключи не отправляются и не считаются в pending
   const unsavedKey = (id: string) => `${sessionKey(id)}unsaved`
@@ -162,7 +169,7 @@ export function createAccountStore(storage: () => LocalStorage, anonymous: Anony
           remote &&
           (hasProgress(guest.state) || guest.state.name) &&
           hasProgress(remote.state) &&
-          get(migrationKey(id)) === null,
+          migrationKey(id) === undefined,
       ),
       volatile: id ? volatile.size > 0 : guest.volatile,
     }
@@ -199,16 +206,17 @@ export function createAccountStore(storage: () => LocalStorage, anonymous: Anony
     if (!id || !remote) return
     const guest = anonymous.getSnapshot().state
     if (!hasProgress(guest) && !guest.name) return
-    const answered = migrationKey(id)
-    if (get(answered) !== null) return
+    if (migrationKey(id)) return
     const fromFile = get(guestImportedKey) !== null
-    const batches = confirmed ? anonymousBatches(guest, remote, now(), fromFile) : []
+    const stamp = now()
+    const answered = `${queuePrefix(id)}${stamp}:${migrationMark()}`
+    const batches = confirmed ? anonymousBatches(guest, remote, stamp, fromFile) : []
     const saved = put(answered, JSON.stringify(batches))
     // Отметка и пакеты сохраняются одной записью до очистки гостевого прогресса.
     if (confirmed && saved) clearGuest()
     // Ответы о прежнем содержимом больше не нужны. Пакеты, которые ещё не ушли, остаются
-    for (const key of keys(migrationPrefix(id)))
-      if (key !== answered && !read(key, QueueEntry)?.length) put(key, null)
+    for (const key of keys(queuePrefix(id)))
+      if (key !== answered && get(key) === '[]') put(key, null)
     refresh()
   }
 
@@ -227,6 +235,17 @@ export function createAccountStore(storage: () => LocalStorage, anonymous: Anony
     const remaining = entry.filter((item) => item.id !== batch.id)
     put(key, remaining.length || key === migrationKey(id) ? JSON.stringify(remaining) : null)
     return true
+  }
+
+  /** Слишком большой пакет заменяем частями на его месте в очереди, порядок сохраняется */
+  function replace(id: string, key: string, batch: LearnSyncBatch, parts: LearnSyncBatch[]) {
+    if (get(localSession) !== id) return
+    const entry = read(key, QueueEntry) ?? []
+    const index = entry.findIndex((item) => item.id === batch.id)
+    if (index < 0) return
+    entry.splice(index, 1, ...parts)
+    put(key, entry.length || key === migrationKey(id) ? JSON.stringify(entry) : null)
+    refresh()
   }
 
   return {
@@ -278,13 +297,20 @@ export function createAccountStore(storage: () => LocalStorage, anonymous: Anony
     /**
      * Переносит пакет в конец очереди. Пакеты — приращения, которые сервер сводит независимо от
      * порядка (максимум балла, сумма опыта, последняя правка карточки), поэтому сбойный пакет не
-     * должен держать остальные
+     * должен держать остальные. Счётчики файла от порядка зависят: их поправляет fileAfter
      */
     defer(id: string, key: string, batch: LearnSyncBatch) {
       if (get(localSession) !== id || !dequeue(id, key, batch)) return
-      // «~» сортируется после цифр меток и после ключа переноса гостя: пакет встаёт в самый конец
-      put(`${queuePrefix(id)}~${now()}:${batch.id}`, JSON.stringify([batch]))
+      const moved = fileAfter(
+        batch,
+        queued(id).map((entry) => entry.batch),
+      )
+      put(`${queuePrefix(id)}${now()}:${batch.id}`, JSON.stringify([moved]))
       refresh()
+    },
+    /** Сервер прежней версии (после отката) не знает переноса файла: пакет уходит прибавкой */
+    resendAsAddition(id: string, key: string, batch: LearnSyncBatch) {
+      replace(id, key, batch, [fileAsAddition(batch, readRemote(id) ?? emptySnapshot())])
     },
     dismissUnsaved(id: string) {
       put(unsavedKey(id), null)
@@ -296,16 +322,7 @@ export function createAccountStore(storage: () => LocalStorage, anonymous: Anony
       put(guestImportedKey, '1')
       refresh()
     },
-    // Слишком большой пакет заменяем частями на его месте в очереди, порядок сохраняется.
-    replace(id: string, key: string, batch: LearnSyncBatch, parts: LearnSyncBatch[]) {
-      if (get(localSession) !== id) return
-      const entry = read(key, QueueEntry) ?? []
-      const index = entry.findIndex((item) => item.id === batch.id)
-      if (index < 0) return
-      entry.splice(index, 1, ...parts)
-      put(key, entry.length || key === migrationKey(id) ? JSON.stringify(entry) : null)
-      refresh()
-    },
+    replace,
     update(change: (state: StudentState) => StudentState, attempts: LearnAttempt[] = []) {
       const { id, state } = local()
       if (!id) return anonymous.update(change)

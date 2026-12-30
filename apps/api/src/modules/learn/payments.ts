@@ -16,7 +16,13 @@ import {
   queueNoAccessMail,
   refundedKopecks,
 } from './payment-state'
-import { salesOfferUrl, salesSettings, sellableProduct } from './products-repo'
+import {
+  productOpensUnit,
+  purchaseVersion,
+  salesOfferUrl,
+  salesSettings,
+  sellableProduct,
+} from './products-repo'
 
 const pollDelayMs = 5000
 // Повторяем POST только внутри срока, когда провайдер гарантирует идемпотентность.
@@ -43,7 +49,7 @@ const saleIs = (siteId: string, id: string) =>
 export const abandonedPaymentReason = 'Провайдер не ответил на попытку оплаты, ученик начал новую'
 export const changedTermsReason = 'Условия товара изменились до оплаты, ученик начал новую попытку'
 
-type CheckoutTerms = Pick<LearnCheckoutInput, 'priceKopecks' | 'durationDays'>
+type CheckoutTerms = Omit<LearnCheckoutInput, 'productId'>
 type Product = NonNullable<Awaited<ReturnType<typeof sellableProduct>>>
 // Ожидающий платёж повторяем, только если ученик платит ровно то, что сейчас видит в кабинете.
 const sameTerms = (payment: Payment, product: Product) =>
@@ -240,9 +246,10 @@ export function learnPaymentsService(db: Db, provider: PaymentProvider, effects:
     return payment && (await refundClosedSale(payment))
   }
 
-  // Материал закрыли, пока ученик платил: доступ не выдан, и возврат зарезервирован вместе с
-  // подтверждением оплаты. Здесь только доводим его до провайдера, повтор уведомления продолжит
-  // тот же возврат. Старые продажи без доступа сами по себе возврат не запускают.
+  // Доступ не выдан (grantPaymentAccess: материал закрыли, ученика нет, такой доступ уже куплен), и
+  // возврат зарезервирован вместе с подтверждением оплаты. Здесь только доводим его до провайдера,
+  // повтор уведомления продолжит тот же возврат. Старые продажи без доступа сами по себе возврат не
+  // запускают.
   async function refundClosedSale(payment: Payment) {
     if (payment.status !== 'succeeded' || payment.accessId || payment.refundStatus !== 'pending')
       return payment
@@ -275,19 +282,23 @@ export function learnPaymentsService(db: Db, provider: PaymentProvider, effects:
       productId: string
       appUrl: string
       seen?: CheckoutTerms
+      test: boolean | null
     },
     skip?: string,
   ) {
-    const { siteId, studentId, productId, appUrl, seen } = input
+    const { siteId, studentId, productId, appUrl, seen, test } = input
     return db.transaction(async (tx) => {
       if (!(await lockStudent(tx, siteId, studentId))) return { kind: 'missing' } as const
       const product = await sellableProduct(tx, siteId, productId)
       if (!product) return { kind: 'missing' } as const
       // Ученик платит за то, что видел: товар правили, пока была открыта вкладка, — не продаём
-      // по новым условиям молча. Смену цены ЮKassa покажет, а срок ученик узнал бы только после
+      // по новым условиям молча. Смену цены ЮKassa покажет, а срок и другой материал ученик узнал
+      // бы только после. Цена и срок отдельно — для вкладок, которые версию ещё не присылают
       if (
+        (seen?.version !== undefined && seen.version !== purchaseVersion(product, test)) ||
         (seen?.priceKopecks !== undefined && seen.priceKopecks !== product.priceKopecks) ||
-        (seen?.durationDays !== undefined && seen.durationDays !== product.durationDays)
+        (seen?.durationDays !== undefined && seen.durationDays !== product.durationDays) ||
+        (seen?.unit !== undefined && !(await productOpensUnit(tx, product, seen.unit)))
       )
         return { kind: 'terms_changed' } as const
       // Продление срочного доступа разрешено, бессрочное поверх бессрочного — нет
@@ -484,7 +495,9 @@ export function learnPaymentsService(db: Db, provider: PaymentProvider, effects:
       const siteId = site.id
       if (!salesOfferUrl(site, siteUrl, await salesSettings(db, siteId)))
         return { kind: 'no_offer' } as const
-      const open = { siteId, studentId, productId, appUrl, seen }
+      // До транзакции: режим магазина спрашивают у провайдера, под замком ученика этого не делаем
+      const test = seen?.version === undefined ? null : (await shopInfo(siteId)).test
+      const open = { siteId, studentId, productId, appUrl, seen, test }
       let opened = await openPayment(open)
       if (opened.kind === 'ready' && opened.payment.providerPaymentId) {
         const reused = await reusablePayment({

@@ -1,4 +1,5 @@
 import {
+  applyLearnBatch,
   initialLearnState,
   type LearnAttempt,
   type LearnStudentState,
@@ -155,9 +156,10 @@ export function packBatches(parts: Parts, stats: Stats, budget: number): LearnSy
 /**
  * Пакеты переноса гостевого прогресса в аккаунт. Прогресс, накопленный гостем, — новая работа: опыт
  * и активность прибавляются к аккаунту. fromFile — гость загрузил файл, то есть снимок, который,
- * возможно, уже есть в аккаунте: тогда разница считается от счётчиков аккаунта, и сервер получает
- * только то, на что файл больше, — по опыту и по каждому дню. Уроки, сертификаты, достижения и
- * карточки сводятся максимумом и последней правкой и так
+ * возможно, уже есть в аккаунте: тогда уходят сами счётчики файла, а большее выбирает сервер. Разница,
+ * посчитанная здесь, удвоила бы опыт: второе устройство могло объединить тот же файл раньше, чем это
+ * узнало о первом. Уроки, сертификаты, достижения и карточки сводятся максимумом и последней правкой
+ * и так
  */
 export function anonymousBatches(
   anonymous: LearnStudentState,
@@ -165,10 +167,10 @@ export function anonymousBatches(
   now: string,
   fromFile = false,
 ) {
-  const base = initialLearnState()
   // Метка переноса: сервер сверит доступ к закрытым урокам на сейчас (LearnSyncBatch.imported)
+  const imported = fromFile ? ('file' as const) : (true as const)
   return learnBatches(
-    fromFile ? { ...base, xp: server.state.xp, activity: server.state.activity } : base,
+    initialLearnState(),
     {
       ...anonymous,
       name: server.state.name ? '' : anonymous.name,
@@ -177,7 +179,55 @@ export function anonymousBatches(
     now,
     [],
     true,
-  ).map((batch) => ({ ...batch, imported: true as const }))
+  ).map((batch) => ({ ...batch, imported }))
+}
+
+/** Меняет счётчики пакета файла: опыт и активность по дням */
+function mapFileCounters(
+  batch: LearnSyncBatch,
+  xp: (value: number) => number,
+  day: (value: number, day: string) => number,
+): LearnSyncBatch {
+  const { stats } = batch
+  if (!stats) return batch
+  return {
+    ...batch,
+    stats: {
+      ...stats,
+      ...(stats.xp !== undefined && { xp: xp(stats.xp) }),
+      ...(stats.activity && {
+        activity: stats.activity.map(([key, value]) => [key, day(value, key)]),
+      }),
+    },
+  }
+}
+
+/**
+ * Пакет файла, который уходит после пакетов later, хотя стоял до них. Его счётчики — итог, а не
+ * прибавка: чтобы набранное позже не растворилось в нём, оно входит и в сам итог
+ */
+export function fileAfter(batch: LearnSyncBatch, later: LearnSyncBatch[]): LearnSyncBatch {
+  if (batch.imported !== 'file') return batch
+  const added = later
+    .filter((item) => item.imported !== 'file')
+    .reduce(applyLearnBatch, emptySnapshot()).state
+  return mapFileCounters(
+    batch,
+    (xp) => xp + added.xp,
+    (value, day) => value + (added.activity[day] ?? 0),
+  )
+}
+
+/** Перенос файла прибавкой: только то, на что он больше аккаунта. Так его принимает и Averra до 0.22 */
+export function fileAsAddition(batch: LearnSyncBatch, { state }: LearnSyncSnapshot) {
+  return {
+    ...mapFileCounters(
+      batch,
+      (xp) => Math.max(0, xp - state.xp),
+      (value, day) => Math.max(0, value - (state.activity[day] ?? 0)),
+    ),
+    imported: true as const,
+  }
 }
 
 /**
@@ -197,7 +247,7 @@ export function splitBatch(batch: LearnSyncBatch): LearnSyncBatch[] | undefined 
   const packed = packBatches(parts, stats, learnBatchBytes - batchReserveBytes)
   // Части пакета переноса остаются переносом
   const batches = batch.imported
-    ? packed.map((part) => ({ ...part, imported: true as const }))
+    ? packed.map((part) => ({ ...part, imported: batch.imported }))
     : packed
   return batches.length < 2 && batchRecords(batches) === batchRecords([batch]) ? undefined : batches
 }

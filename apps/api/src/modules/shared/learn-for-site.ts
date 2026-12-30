@@ -1,4 +1,5 @@
 import type { LearnLanding, LearnMenuLinks } from '@averra/schema'
+import type { Db } from '../../db/client'
 import type { Tx } from '../../mail/outbox'
 
 /**
@@ -7,9 +8,10 @@ import type { Tx } from '../../mail/outbox'
  * а собирает их learnForSite в modules/learn. null — Learn выключен или сайт не его
  */
 export type LearnForSite = {
-  menu: (siteId: string) => Promise<LearnMenuLinks | null>
+  /** db — чем читать: снимок сайта читает всё одной транзакцией */
+  menu: (db: Db | Tx, siteId: string) => Promise<LearnMenuLinks | null>
   /** Без slugs — все опубликованные курсы */
-  landing: (siteId: string, slugs?: string[]) => Promise<LearnLanding | null>
+  landing: (db: Db | Tx, siteId: string, slugs?: string[]) => Promise<LearnLanding | null>
   studentCount: (siteId: string) => Promise<number>
   /**
    * Страницы сайта перенесли: ссылки обучения на них (оферта, форма репетитора в курсах) — на новые

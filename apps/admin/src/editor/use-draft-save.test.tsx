@@ -180,6 +180,44 @@ describe('useDraftActions', () => {
     expect(result.current.notice).toEqual({ tone: 'success', text: 'Опубликовано' })
   })
 
+  it('между сохранением и публикацией второе сохранение не проходит', async () => {
+    let refreshed = () => {}
+    const opts = options({
+      onSaved: () =>
+        new Promise<void>((resolve) => {
+          refreshed = resolve
+        }),
+    })
+    const { result, rerender } = setup(opts)
+    let published: Promise<boolean> | undefined
+    await act(async () => {
+      published = result.current.publish()
+    })
+    // Черновик записан, экран ещё обновляет списки, а человек правит дальше
+    expect(result.current.pending).toBe(true)
+    rerender({ ...opts, prepare: okPrepare({ title: 'Следующая правка' }) })
+    let second = true
+    await act(async () => {
+      second = await result.current.save()
+    })
+    expect(second).toBe(false)
+    await act(async () => {
+      refreshed()
+      await published
+    })
+    expect(opts.saveRequest).toHaveBeenCalledOnce()
+    expect(opts.publishRequest).toHaveBeenCalledWith({ title: 'Черновик' })
+    expect(result.current.pending).toBe(false)
+  })
+
+  it('отказ действия экрана с конфликтом — та же фаза, что после сохранения', () => {
+    const { result } = setup(options())
+    const failure = draftChangedNotice({ message: 'Запись изменили' })
+    act(() => result.current.report(failure))
+    expect(result.current.phase).toBe('conflict')
+    expect(result.current.notice).toEqual(failure.notice)
+  })
+
   it('публикация после публикации сбрасывает «не опубликовано» на экране: фаза — idle', async () => {
     const opts = options({ unsaved: false, unpublished: true })
     const { result, rerender } = setup(opts)

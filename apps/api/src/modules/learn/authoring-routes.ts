@@ -275,7 +275,7 @@ export function learnAuthoringRoutes(
         validate('json', LearnLessonPublish),
         async (c) => {
           const { siteId, slug, id } = c.req.valid('param')
-          const { revision } = c.req.valid('json')
+          const { revision, access: seenAccess } = c.req.valid('json')
           // Открывают урок владелец и администратор. Публикация редактора применяет из черновика
           // доступа только закрытие, чтобы новый материал не ушёл открытым (authoring-repo.ts).
           const access = can(c.var.siteRole, 'learn.manage')
@@ -284,7 +284,7 @@ export function learnAuthoringRoutes(
             await learn.publish(
               siteId,
               slug,
-              { type: 'lesson', id, revision, access },
+              { type: 'lesson', id, revision, access, seenAccess },
               publisher(c),
             ),
             200,

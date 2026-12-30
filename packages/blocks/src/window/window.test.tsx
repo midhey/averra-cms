@@ -3,6 +3,8 @@ import {
   defaultTheme,
   Header,
   PageContent,
+  RecordFields,
+  recordIndex,
   Theme,
   video as videoBlock,
 } from '@averra/schema'
@@ -130,6 +132,44 @@ describe('какие окна нужны странице', () => {
       ownKeys: [],
     })
     expect(result.windows).toEqual([])
+  })
+
+  it('ссылка в окно из поля записи — окно на её странице, на других его нет', () => {
+    const record = {
+      id: 'one',
+      type: 'uslugi',
+      title: 'Ремонт',
+      slug: 'uslugi/remont',
+      values: {
+        more: [{ go: { label: 'Записаться', href: '/zapis', window: true } }],
+        hidden: { label: 'Цены', href: '/ceny', window: true },
+      },
+      publishedAt: null,
+    }
+    const fields = RecordFields.parse([
+      {
+        type: 'repeater',
+        name: 'more',
+        label: 'Ещё',
+        fields: [
+          { type: 'link', name: 'go', label: 'Куда' },
+          { type: 'text', name: 'note', label: 'Заметка' },
+        ],
+      },
+      { type: 'link', name: 'hidden', label: 'Не выведено' },
+    ])
+    const type = { key: 'uslugi', title: 'Услуги', section: null, fields, template: null }
+    const records = recordIndex({ types: [type], records: [record] })
+    const content = PageContent.parse({
+      blocks: [{ id: 'fields', type: 'record-fields', props: { items: [{ field: 'more' }] } }],
+    })
+    const slugs = (own: typeof record | undefined) =>
+      needed(
+        { blocks: [] },
+        { page: { slug: record.slug, content, record: own }, records },
+      ).windows.map(({ slug }) => slug)
+    expect(slugs(record)).toEqual(['zapis'])
+    expect(slugs(undefined)).toEqual([])
   })
 
   it('блок «Видео» в окне — странице нужен скрипт плеера; без видео — нет', () => {

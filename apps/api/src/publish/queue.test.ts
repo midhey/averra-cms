@@ -1,3 +1,6 @@
+import { mkdtemp, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { asc, eq } from 'drizzle-orm'
 import { afterEach, describe, expect, it } from 'vitest'
 import { siteBuilds } from '../db/schema'
@@ -11,17 +14,20 @@ import {
   type PublishQueueDeps,
   type SiteBuild,
 } from './queue'
+import { releaseName, siteReleases } from './releases'
 
 // Очередь сборок: по одной на установку, без параллельных сборок одного сайта, повторная
 // публикация во время сборки — ещё одна сборка после, во время ожидания — та же. Журнал в базе
 
 const apis: TestApi[] = []
 const queues: PublishQueue[] = []
+const dirs: string[] = []
 afterEach(async () => {
   // Сначала очереди: тест, снятый по таймауту посреди сборки, иначе оставит цикл очереди писать
   // журнал в уже закрытую базу, и ошибка вылезет в соседнем тесте
   for (const queue of queues.splice(0)) await queue.stop()
   for (const api of apis.splice(0)) await api.close()
+  for (const dir of dirs.splice(0)) await rm(dir, { recursive: true, force: true })
 })
 
 /** Очередь, которую afterEach остановит сам */
@@ -164,6 +170,81 @@ describe('очередь сборок сайтов', () => {
     expect(logs.some((line) => line.includes('на сайте прежняя версия'))).toBe(true)
     // Версия на сайте — последняя удачная, а не упавшая
     expect(await buildsRepo(api.db).lastSucceeded(siteId)).toBeUndefined()
+  })
+
+  it('база не приняла итог удачной сборки: сборка не считается упавшей, итог пишется снова', async () => {
+    const { api, siteId } = await setup()
+    const logs: string[] = []
+    let refusals = 2
+    // Запись итога — единственный update со статусом succeeded
+    const db = new Proxy(api.db, {
+      get(target, key) {
+        const value = Reflect.get(target, key)
+        if (key !== 'update') return typeof value === 'function' ? value.bind(target) : value
+        return (table: typeof siteBuilds) => {
+          const query = target.update(table)
+          return {
+            set: (values: { status?: 'succeeded' | 'running' }) => {
+              if (values.status === 'succeeded' && refusals-- > 0) throw new Error('нет связи')
+              return query.set(values)
+            },
+          }
+        }
+      },
+    })
+    const queue = queueOf({
+      db,
+      build: async () => ({ release: 'r1' }),
+      log: (line) => logs.push(line),
+      recordRetriesMs: [1, 1, 1],
+    })
+    await queue.request(siteId)
+    await queue.idle()
+    expect(await journal(api, siteId)).toEqual([
+      { status: 'succeeded', release: 'r1', error: null },
+    ])
+    expect(logs.filter((line) => line.includes('нет связи'))).toHaveLength(2)
+    expect(logs.some((line) => line.includes('на сайте прежняя версия'))).toBe(false)
+  })
+
+  it('итог не записался совсем, а версия уже на сайте: следующий старт записывает её удачной', async () => {
+    const { api, siteId } = await setup()
+    const publishDir = await mkdtemp(join(tmpdir(), 'cms-publish-'))
+    dirs.push(publishDir)
+    const releaseOf = (site: string, buildId: string) =>
+      siteReleases(join(publishDir, site)).madeBy(buildId)
+    // Настоящая папка релиза: по её имени очередь и узнаёт сборку
+    const build: SiteBuild = async (site, _signal, buildId) => {
+      const releases = siteReleases(join(publishDir, site))
+      const name = releaseName(new Date(), buildId)
+      await releases.publish(await releases.prepare(name), name)
+      return { release: name }
+    }
+    const db = new Proxy(api.db, {
+      get(target, key) {
+        const value = Reflect.get(target, key)
+        if (key !== 'update') return typeof value === 'function' ? value.bind(target) : value
+        return (table: typeof siteBuilds) => {
+          const query = target.update(table)
+          return {
+            set: (values: { status?: 'succeeded' | 'running' }) => {
+              if (values.status === 'succeeded') throw new Error('нет связи')
+              return query.set(values)
+            },
+          }
+        }
+      },
+    })
+    const old = queueOf({ db, build, releaseOf, log: () => {}, recordRetriesMs: [1] })
+    await old.request(siteId)
+    await old.idle()
+    await old.stop()
+    expect((await journal(api, siteId)).map((row) => row.status)).toEqual(['running'])
+
+    const queue = queueOf({ db: api.db, build, releaseOf, log: () => {} })
+    expect(await queue.recover()).toEqual([])
+    const release = await siteReleases(join(publishDir, siteId)).current()
+    expect(await journal(api, siteId)).toEqual([{ status: 'succeeded', release, error: null }])
   })
 
   it('журнал сайта хранит последние сборки, старые удаляются', async () => {

@@ -1,8 +1,10 @@
 import { defaultHeader, recordIndex, recordPages } from '@averra/schema'
-import { and, eq } from 'drizzle-orm'
+import { and, eq, sql } from 'drizzle-orm'
 import sharp from 'sharp'
 import { afterAll, beforeEach, describe, expect, it } from 'vitest'
-import { leads, media, pages, records } from '../../db/schema'
+import { leads, media, pages, records, recordTypes } from '../../db/schema'
+import type { LearnForSite } from '../shared/learn-for-site'
+import { siteSnapshot } from '../sites/snapshot'
 import { recordsApi, type TestRecord } from './testing'
 
 // Записи там, где их видят: снимок сайта, предпросмотр, заявки, медиатека, шапка, карточки соцсетей
@@ -232,6 +234,41 @@ describe('снимок сайта', () => {
     ])
   })
 
+  it('подпись поля — только там, где она сама видна на странице, а не одно значение', async () => {
+    await type({ preset: 'services' })
+    await saveType('uslugi', {
+      fields: [
+        { type: 'textarea', name: 'short', label: 'Кратко, от Иванова', inCard: true },
+        { type: 'text', name: 'price', label: 'Цена, согласовал Иванов', inCard: true },
+        { type: 'boolean', name: 'turnkey', label: 'Под ключ', inCard: true },
+        { type: 'text', name: 'term', label: 'Срок, обещал Иванов' },
+      ],
+    })
+    const template = (items: Record<string, unknown>[]) =>
+      savePage('-uslugi', { blocks: [{ id: 'f', type: 'record-fields', props: { items } }] })
+    await template([{ field: 'term', title: 'Срок' }])
+    await publishPage('uslugi')
+    const values = { short: 'Быстро', price: '500 ₽', turnkey: true, term: 'Неделя' }
+    await add('uslugi', 'a', { values })
+    await savePage('uslugi', { blocks: [list({ recordType: 'uslugi' })] })
+    const labels = async () => {
+      const { records: site } = await api.snapshot()
+      expect(site.records[0]?.values).toEqual(values)
+      return site.types[0]?.fields.map(({ name, label }) => [name, label])
+    }
+    expect(await labels()).toEqual([
+      ['short', ''],
+      ['price', ''],
+      ['turnkey', 'Под ключ'],
+      ['term', ''],
+    ])
+
+    // Тот же блок без своего заголовка выводит подпись поля
+    await template([{ field: 'term' }])
+    await publishPage('-uslugi')
+    expect((await labels())?.at(-1)).toEqual(['term', 'Срок, обещал Иванов'])
+  })
+
   it('фото без места на странице остаётся: оно стоит в её карточке для соцсетей и в поиске', async () => {
     await type({ preset: 'services' })
     await savePage('-uslugi', {
@@ -244,8 +281,135 @@ describe('снимок сайта', () => {
     await add('uslugi', 'a', { values: { [photo]: { mediaId, alt: 'Кухня' } } })
     await savePage('uslugi', { blocks: [] })
     const [record] = (await api.snapshot()).records.records
-    expect(record?.values).toEqual({ [photo]: { mediaId, alt: 'Кухня' } })
-    expect(record?.seo?.image).toEqual({ mediaId })
+    expect(record?.values).toEqual({ [photo]: { mediaId, alt: '' } })
+    expect(record?.seo).toMatchObject({ image: { mediaId }, imageAlt: 'Кухня' })
+  })
+
+  it('описание фото из поля и своё описание для соцсетей: наружу — только то, что стоит на странице', async () => {
+    await type({ preset: 'services' })
+    await savePage('-uslugi', { blocks: [{ id: 't', type: 'text', props: { body: 'Т' } }] })
+    await publishPage('uslugi')
+    await savePage('uslugi', { blocks: [] })
+    const { fields } = await api.readType('uslugi')
+    const photo = fields.find((field) => field.type === 'image')?.name ?? ''
+    const [cover, other] = [await upload(), await upload()]
+    const values = { [photo]: { mediaId: cover, alt: 'Иван, квартира 32' } }
+    await add('uslugi', 'a', { values, seo: { imageAlt: 'Интерьер' } })
+    // То же фото, выбранное для соцсетей вручную, поиску нужно так же, как взятое из поля
+    await add('uslugi', 'b', { values, seo: { image: { mediaId: cover }, imageAlt: 'Интерьер' } })
+    await add('uslugi', 'v', { values, seo: { image: { mediaId: other }, imageAlt: 'Интерьер' } })
+    const { records: site } = await api.snapshot()
+    const bare = { [photo]: { mediaId: cover, alt: '' } }
+    expect(site.records.map((record) => record.values)).toEqual([bare, bare, {}])
+    expect(site.records.map(({ seo }) => seo?.imageAlt)).toEqual(Array(3).fill('Интерьер'))
+    expect(JSON.stringify(site)).not.toContain('Иван')
+  })
+
+  it('поле-связь вернули с другим типом: прежнюю запись по старому значению снимок не называет', async () => {
+    const relation = (recordType: string) => ({
+      type: 'relation',
+      name: 'who',
+      label: 'Кто',
+      recordType,
+      max: 5,
+    })
+    await type({ preset: 'services' })
+    await type({ preset: 'portfolio' })
+    await type({ preset: 'custom', key: 'staff', title: 'Сотрудники', accusative: 'сотрудника' })
+    await saveType('staff', { ownPages: false })
+    await saveType('portfolio', { ownPages: false })
+    const client = await add('portfolio', 'irina', { title: 'Ирина Орлова' })
+    const worker = await add('staff', 'petr', { title: 'Пётр' })
+    // Вторая связь на клиентов: из-за неё их названия читаются из базы
+    const inner = { ...relation('portfolio'), name: 'inner', label: 'Внутреннее' }
+    await saveType('uslugi', { fields: [relation('portfolio'), inner] })
+    await add('uslugi', 'dom', { values: { who: [client.id] } })
+    await saveType('uslugi', { fields: [inner] })
+    // Сейчас API не вернёт ключ полю другого вида: он помнит удалённые. Поле, удалённое до того, как
+    // список прежних полей появился, в него не попало
+    await api.db.update(recordTypes).set({ knownFields: [] })
+    await ok(await saveType('uslugi', { fields: [relation('staff'), inner] }))
+    await add('uslugi', 'dacha', { values: { who: [worker.id] } })
+    await savePage('-uslugi', {
+      blocks: [{ id: 'f', type: 'record-fields', props: { items: [{ field: 'who' }] } }],
+    })
+    await publishPage('uslugi')
+    await savePage('uslugi', { blocks: [] })
+    const { records: site } = await api.snapshot()
+    expect(JSON.stringify(site)).not.toMatch(/Ирина|Внутреннее/)
+    expect(JSON.stringify(site)).not.toContain(client.id)
+    expect(site.types.map(({ key }) => key)).not.toContain('portfolio')
+    expect(site.records.map(({ title, values }) => [title, values])).toEqual(
+      expect.arrayContaining([
+        ['Пётр', {}],
+        [expect.anything(), { who: [worker.id] }],
+        [expect.anything(), {}],
+      ]),
+    )
+  })
+
+  it('вложенные поля, которых ни у кого нет, — без подписей, вариантов и умолчаний', async () => {
+    const text = (name: string, label: string) => ({ type: 'text', name, label })
+    await type({ preset: 'services' })
+    await saveType('uslugi', {
+      fields: [
+        {
+          type: 'group',
+          name: 'specs',
+          label: 'Детали',
+          fields: [
+            text('width', 'Ширина'),
+            text('cost', 'Тайная закупка'),
+            { type: 'boolean', name: 'partner', label: 'Тайная скидка', default: true },
+            {
+              type: 'select',
+              name: 'state',
+              label: 'Состояние',
+              options: [
+                { value: 'ready', label: 'Готово' },
+                { value: 'secret', label: 'Тайный вариант' },
+              ],
+            },
+          ],
+        },
+        {
+          type: 'repeater',
+          name: 'photos',
+          label: 'Тайная галерея',
+          fields: [{ type: 'image', name: 'photo', label: 'Тайно, до согласования' }],
+        },
+        text('spare', 'Тайное пустое'),
+      ],
+    })
+    await savePage('-uslugi', {
+      blocks: [
+        {
+          id: 'f',
+          type: 'record-fields',
+          props: { items: [{ field: 'specs' }, { field: 'spare' }] },
+        },
+      ],
+    })
+    await publishPage('uslugi')
+    const specs = { width: '2 м', partner: false, state: 'ready' }
+    await add('uslugi', 'a', { values: { specs } })
+    await savePage('uslugi', { blocks: [] })
+    const { records: site } = await api.snapshot()
+    expect(JSON.stringify(site)).not.toMatch(/Тайн|"default"/)
+    // Сами вложенные поля на месте: по их числу страница решает, как вывести список
+    expect(site.types[0]?.fields).toMatchObject([
+      {
+        name: 'specs',
+        label: 'Детали',
+        fields: [
+          { name: 'width', label: 'Ширина' },
+          { name: 'cost', label: '' },
+          { name: 'partner', label: '' },
+          { name: 'state', label: 'Состояние', options: [{ value: 'ready', label: 'Готово' }] },
+        ],
+      },
+      { name: 'photos', label: '', fields: [{ name: 'photo', label: '' }] },
+    ])
   })
 
   it('id черновиков из списка, собранного вручную, наружу не выходят — ни со страницы, ни из шаблона', async () => {
@@ -467,10 +631,19 @@ describe('заявки со страниц записей', () => {
     await add('uslugi', 'remont', { title: 'Новая' })
     const [template] = await api.db.select().from(pages).where(eq(pages.slug, '-uslugi'))
     const v = template?.publishedAt?.toISOString() ?? ''
-    await submit('uslugi/remont', { v, r: a.id })
+    const sent = await submit('uslugi/remont', { v, r: a.id })
     expect(await last()).toMatchObject({ pageSlug: 'uslugi/drugoy', recordTitle: 'Прежняя' })
+    // И возвращают посетителя к ней же, а не на страницу, занявшую адрес
+    expect(new URL(sent.headers.get('location') ?? '').pathname).toBe('/uslugi/drugoy')
     await submit('uslugi/remont', { v })
     expect(await last()).toMatchObject({ pageSlug: 'uslugi/remont', recordTitle: 'Новая' })
+
+    // Занявшая адрес тоже переехала: адрес свободен, но 301 с него ведёт уже к ней
+    const [second] = await api.db.select().from(records).where(eq(records.slug, 'remont'))
+    await ok(await send('POST', `${base}/records/${second?.id}/move`, { slug: 'tretiy' }))
+    const again = await submit('uslugi/remont', { v, r: a.id })
+    expect(await last()).toMatchObject({ pageSlug: 'uslugi/drugoy', recordTitle: 'Прежняя' })
+    expect(new URL(again.headers.get('location') ?? '').pathname).toBe('/uslugi/drugoy')
   })
 
   it('открытую запись удалили или сняли, адрес заняла другая — заявка ей не достаётся', async () => {
@@ -537,6 +710,36 @@ describe('медиатека', () => {
     await ok(await send('DELETE', `${base}/media/${mediaId}`), 204)
     expect(await api.db.select().from(media).where(eq(media.id, mediaId))).toEqual([])
   })
+})
+
+it('поле с фото вернули, а картинку уже удалили: запись сохраняется и публикуется без неё', async () => {
+  const mediaId = await upload()
+  await api.services()
+  const values = { photo: { mediaId, alt: 'Фото' }, price: '5 000 ₽' }
+  const { id } = await add('uslugi', 'remont', { title: 'Ремонт', values })
+  const { fields } = await api.readType('uslugi')
+  await ok(await api.saveType('uslugi', { fields: fields.filter(({ name }) => name !== 'photo') }))
+  await ok(await send('DELETE', `${base}/media/${mediaId}`), 204)
+  await ok(await api.saveType('uslugi', { fields }))
+  const { content } = await api.read(id)
+  expect(content.values).toMatchObject({ price: '5 000 ₽' })
+  expect(content.values).not.toHaveProperty('photo')
+  await ok(await send('PUT', `${base}/records/${id}`, { title: 'Ремонт квартир', content }))
+  await ok(await send('POST', `${base}/records/${id}/publish`))
+  const [stored] = await api.db.select().from(records).where(eq(records.id, id))
+  expect(JSON.stringify([stored?.draft, stored?.published])).not.toContain(mediaId)
+})
+
+it('снимок сайта читается одной транзакцией вместе с обучением', async () => {
+  const levels: unknown[] = []
+  const isolation = async (tx: Parameters<LearnForSite['landing']>[0]) => {
+    const { rows } = await tx.execute(sql`show transaction_isolation`)
+    levels.push(rows[0]?.transaction_isolation)
+    return null
+  }
+  const learn = { menu: isolation, landing: isolation } as unknown as LearnForSite
+  await siteSnapshot(api.db, api.demoSiteId, undefined, learn)
+  expect(levels).toEqual(['repeatable read'])
 })
 
 describe('шапка, редиректы и карточки', () => {

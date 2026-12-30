@@ -20,6 +20,19 @@ version() {
   grep -E '^AVERRA_VERSION=' "$project/.env" | tail -n 1 | cut -d= -f2
 }
 db() { printf '%s/db-%s' "$S" "$1"; }
+# Команда процесса и его родитель: на Linux и в Git Bash — из /proc, на Mac его нет, отвечает ps
+command_of() {
+  if [[ -d /proc ]]; then tr '\0' ' ' <"/proc/$1/cmdline"; else ps -ww -o command= -p "$1"; fi 2>/dev/null
+}
+parent_of() {
+  if [[ ! -d /proc ]]; then
+    ps -o ppid= -p "$1" | tr -d ' '
+  elif [[ -r "/proc/$1/ppid" ]]; then
+    cat "/proc/$1/ppid"
+  else
+    awk '/^PPid:/ {print $2}' "/proc/$1/status"
+  fi
+}
 # Обрыв процесса обновления (kill -9 — как перезагрузка: ни trap, ни итога) и обрыв самого
 # averra.sh (восстановление идёт не процессом обновления: kill -9 всех предков, которые выполняют
 # averra.sh, — и подоболочки, и главного процесса)
@@ -28,11 +41,8 @@ kill_worker() {
   kill -9 "$(cat "${project:-$S/../averra}/.update-pid")" 2>/dev/null
 }
 kill_self() {
-  parent_of() {
-    if [[ -r "/proc/$1/ppid" ]]; then cat "/proc/$1/ppid"; else awk '/^PPid:/ {print $2}' "/proc/$1/status"; fi
-  }
   local victims=() pid=$PPID
-  while [[ "$pid" =~ ^[0-9]+$ && "$pid" -gt 1 ]] && tr '\0' ' ' <"/proc/$pid/cmdline" 2>/dev/null | grep -q 'averra\.sh'; do
+  while [[ "$pid" =~ ^[0-9]+$ && "$pid" -gt 1 ]] && command_of "$pid" | grep -q 'averra\.sh'; do
     victims+=("$pid")
     pid="$(parent_of "$pid")"
   done
@@ -56,9 +66,9 @@ if [[ -n "${FAKE_SIGNAL_SELF_ON:-}" && "$args" =~ $FAKE_SIGNAL_SELF_ON && ! -e "
   : > "$S/signalled"
   pid=$PPID
   main=''
-  while [[ "$pid" =~ ^[0-9]+$ && "$pid" -gt 1 ]] && tr '\0' ' ' <"/proc/$pid/cmdline" 2>/dev/null | grep -q 'averra\.sh'; do
+  while [[ "$pid" =~ ^[0-9]+$ && "$pid" -gt 1 ]] && command_of "$pid" | grep -q 'averra\.sh'; do
     main="$pid"
-    if [[ -r "/proc/$pid/ppid" ]]; then pid="$(cat "/proc/$pid/ppid")"; else pid="$(awk '/^PPid:/ {print $2}' "/proc/$pid/status")"; fi
+    pid="$(parent_of "$pid")"
   done
   [[ -z "$main" ]] || kill -TERM "$main" 2>/dev/null
   exit 1
@@ -125,7 +135,7 @@ required_query() {
 if [[ -n "${FAKE_DB_HANGS_FROM:-}" ]]; then
   [[ ! "$args" =~ $FAKE_DB_HANGS_FROM ]] || : > "$S/db-hangs"
   if [[ -e "$S/db-hangs" && ("$args" == *"exec -T postgres "* || "$args" == *" -e PGHOST "*) ]]; then
-    /usr/bin/sleep 40
+    if [[ -x /usr/bin/sleep ]]; then /usr/bin/sleep 40; else /bin/sleep 40; fi
     printf '%s\n' "$args" >> "$S/db-hang-finished"
     exit 2
   fi
@@ -135,7 +145,7 @@ fi
 locked() {
   [[ "${FAKE_DB_LOCKED_ON:-}" == "$1" ]] || return 0
   if [[ "$args" != *"$2"* ]]; then
-    /usr/bin/sleep 40
+    if [[ -x /usr/bin/sleep ]]; then /usr/bin/sleep 40; else /bin/sleep 40; fi
     printf '%s\n' "$args" >> "$S/db-hang-finished"
     exit 2
   fi
@@ -261,7 +271,16 @@ pg_dump: detail: Query was: LOCK TABLE public.leads IN ACCESS SHARE MODE'
     # Архив пишется по-настоящему; FAKE_MEDIA_TAR_CODE — с каким кодом после этого кончился tar,
     # FAKE_MEDIA_RUN_CODE — сам docker compose run
     script="${*: -1}"
-    tar() { command tar "$@" && return "${FAKE_MEDIA_TAR_CODE:-0}"; }
+    tar() {
+      # tar на Mac дополняет сжатый архив нулями, и gzip -t в averra.sh счёл бы его битым: там
+      # сжимает gzip. COPYFILE_DISABLE — без служебных файлов macOS (._имя)
+      if [[ "$OSTYPE" == darwin* ]]; then
+        COPYFILE_DISABLE=1 command tar "${@/#-czf/-cf}" | gzip
+        [[ "${PIPESTATUS[0]}" == 0 ]]
+      else
+        command tar "$@"
+      fi && return "${FAKE_MEDIA_TAR_CODE:-0}"
+    }
     export -f tar
     export FAKE_MEDIA_TAR_CODE
     bash -c "${script//\/data /$S/data }" || exit $?

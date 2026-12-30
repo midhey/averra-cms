@@ -2,6 +2,7 @@ import {
   FOOTER_CONSENT_TEXT,
   FOOTER_FORM_ID,
   type FormField,
+  findRedirect,
   footerFormFields,
   form,
   type LeadAttribution,
@@ -10,6 +11,7 @@ import {
   leadFormLabel,
   MAIN_PAGE_SLUG,
   type MailAddress,
+  normalizeRedirectPath,
   Uuid,
   visibleBlocks,
 } from '@averra/schema'
@@ -28,6 +30,7 @@ import { ordinaryPage } from '../shared/pages'
 import { policyOf } from '../shared/policy-page'
 import { movedRecordSlug, recordAt, recordById } from '../shared/record-addresses'
 import { publishedFooter } from '../shared/stored-footer'
+import { readStoredSettings } from '../shared/stored-settings'
 import { publishedTheme } from '../shared/stored-theme'
 import { leadsRepo } from './repo'
 
@@ -161,13 +164,13 @@ async function seenPageSlug(
 }
 
 /**
- * Согласие из той версии страницы, которую видел посетитель: seenAt — время её публикации из
- * адреса формы (?v=). Вкладку могли открыть до новой публикации, и
- * в заявку должен лечь текст согласия и ссылка на политику, под которыми человек поставил
- * флажок. undefined — такой версии нет (адрес подделан, страницу пересоздали) или в ней нет
- * этой формы: тогда остаётся согласие нынешней версии, как раньше
+ * Форма из той версии страницы, которую видел посетитель: seenAt — время её публикации из адреса
+ * формы (?v=). Вкладку могли открыть до новой публикации, и в заявку должны лечь поля, которые
+ * человек заполнил, а также текст согласия и ссылка на политику, под которыми он поставил флажок:
+ * по нынешним полям ответ в переименованное или убранное поле молча пропал бы. undefined — такой
+ * версии нет (адрес подделан, страницу пересоздали) или в ней нет этой формы: тогда — нынешняя
  */
-async function seenConsent(db: Db, pageId: string, blockId: string, seenAt: string | undefined) {
+async function seenForm(db: Db, pageId: string, blockId: string, seenAt: string | undefined) {
   const at = seenDate(seenAt)
   if (!at) return undefined
   const [revision] = await db
@@ -182,15 +185,14 @@ async function seenConsent(db: Db, pageId: string, blockId: string, seenAt: stri
   if (!revision || !block) return undefined
   const props = form.props.safeParse(block.props)
   if (!props.success) return undefined
-  const { consentText, policyUrl } = props.data
-  return { version: revision.version, consentText, policyUrl }
+  const { fields, consentText, policyUrl } = props.data
+  return { version: revision.version, props: { fields, consentText, policyUrl } }
 }
 
 /**
  * Блок «Форма» с этим id в ОПУБЛИКОВАННОЙ версии страницы — не в черновике: принимаем то, что
  * видит посетитель. Данные из базы снова идут в работу, поэтому блок проверяется нынешней схемой.
- * Поля проверяются по нынешней версии, а согласие — по той, что видел посетитель (seenAt,
- * seenConsent). undefined — страница не опубликована, блока нет, это не форма, он скрыт на сайте
+ * Поля и согласие — из версии, которую видел посетитель (seenAt, seenForm). undefined — страница не опубликована, блока нет, это не форма, он скрыт на сайте
  * или не проходит схему.
  * seenRecord — какую запись видел посетитель (?r= в адресе формы). Заявка идёт только к ней: адрес
  * удалённой или снятой записи могла занять другая, и человек, писавший про одну услугу, оказался бы
@@ -227,6 +229,41 @@ export async function findPublishedForm(
   if (moved !== undefined) return at(pagePlace(moved))
   const record = await recordPlace(db, siteId, slug)
   return record && at(record)
+}
+
+/**
+ * Адрес, на который вернуть посетителя после отправки. Пока сайт не пересобран, страница открывается
+ * по прежнему адресу, а потом с него ведёт 301, поэтому возвращаем туда, откуда пришла форма — но
+ * только пока этот адрес приведёт к той же странице. Его могла занять другая, а потом тоже
+ * переехать: тогда он свободен, а 301 с него ведёт уже к ней. Не уверены — на нынешний
+ */
+export async function returnSlug(
+  db: Db,
+  siteId: string,
+  page: PublishedForm['page'],
+  requested: string,
+) {
+  if (page.slug === requested) return requested
+  const [taken] = await db
+    .select({ id: pages.id })
+    .from(pages)
+    .where(formSource(siteId, pagePlace(requested)))
+  if (taken || (await recordAt(db, siteId, requested))?.live) return page.slug
+  return (await redirectTarget(db, siteId, requested)) === pagePath(page.slug)
+    ? requested
+    : page.slug
+}
+
+/** Куда ведёт 301 с освободившегося адреса — в том же порядке, что на сайте: сначала из «SEO» */
+async function redirectTarget(db: Db, siteId: string, slug: string) {
+  const [site] = await db
+    .select({ settings: sites.settings })
+    .from(sites)
+    .where(eq(sites.id, siteId))
+  const manual = site && findRedirect(readStoredSettings(site.settings).redirects, `/${slug}`)
+  if (manual !== undefined) return normalizeRedirectPath(manual)
+  const moved = (await movedPageSlug(db, siteId, slug)) ?? (await movedRecordSlug(db, siteId, slug))
+  return moved === undefined ? undefined : pagePath(moved)
 }
 
 async function formAt(
@@ -267,7 +304,7 @@ async function formAt(
     )
     return undefined
   }
-  const seen = await seenConsent(db, row.pageId, blockId, seenAt)
+  const seen = await seenForm(db, row.pageId, blockId, seenAt)
   return {
     site: {
       id: siteId,
@@ -282,9 +319,7 @@ async function formAt(
     recordId,
     blockId,
     source: 'block',
-    props: seen
-      ? { ...props.data, consentText: seen.consentText, policyUrl: seen.policyUrl }
-      : props.data,
+    props: { ...props.data, ...seen?.props },
   }
 }
 
@@ -391,6 +426,8 @@ type AcceptInput = {
   submissionKey?: string
   /** Человек вошёл в кабинет сайта: заявка появится у него там */
   accountId?: string | undefined
+  /** Запрос передал бы вход, если бы он был: без accountId это гость */
+  sessionKnown: boolean
   now?: Date
 }
 
@@ -444,6 +481,7 @@ export async function acceptLead(db: Db, input: AcceptInput) {
       pageVersion: page.version,
       ...(submissionKey ? { submissionKey } : {}),
       ...(input.accountId ? { accountId: input.accountId } : {}),
+      guest: !input.accountId && input.sessionKnown,
       now,
     })
     const siteName = toMailLine(site.name, 80, 'сайт')

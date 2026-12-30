@@ -18,11 +18,10 @@ export function publishSeen(course: CourseDetail): LearnPublishSeen {
   return {
     course: course.draftVersion,
     placement: course.placementVersion,
+    order: course.units.map(({ key }) => key),
     units: Object.fromEntries(course.units.map(({ key, version }) => [key, version])),
     lessons: Object.fromEntries(
-      course.units.flatMap(({ lessons }) =>
-        lessons.map(({ id, draftRevision }) => [id, draftRevision]),
-      ),
+      course.units.flatMap(({ lessons }) => lessons.map(({ id, version }) => [id, version])),
     ),
   }
 }

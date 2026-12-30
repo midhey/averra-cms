@@ -4,7 +4,7 @@ import { z } from 'zod'
 import { authorFor } from '../../auth/author-view'
 import { type AuthEnv, notFound, requireSite } from '../../auth/middleware'
 import type { Db } from '../../db/client'
-import { conflict, draftChanged, type Issue } from '../../errors'
+import { conflict, draftChanged, draftVersionRequired, type Issue } from '../../errors'
 import { optionalJsonBody, validate } from '../../validate'
 import { checkPageCustomBlocks } from '../custom-blocks/service'
 import { missingMediaIssues } from '../shared/media-refs'
@@ -63,7 +63,7 @@ export function revisionsRoutes({ db }: { db: Db }) {
       validate('param', RevisionParams),
       requireSite(db, 'page.edit'),
       // Версия черновика, на котором открыт редактор: черновик, сохранённый за это время в другом
-      // месте, возврат не затирает. Тело можно не присылать — тогда возврат как раньше
+      // месте, возврат не затирает. Человек тело может не присылать — тогда возврат как раньше
       optionalJsonBody,
       validate('json', PageRestore),
       async (c) => {
@@ -73,6 +73,10 @@ export function revisionsRoutes({ db }: { db: Db }) {
         if (refused) return refused
         const revision = await revisions.find(siteId, slug, revisionId)
         if (!revision) return c.json(await missing(siteId, slug), 404)
+        // Возврат — та же запись черновика: токену без версии нельзя, как и при сохранении
+        if (c.var.actor.kind === 'token' && updatedAt === undefined) {
+          return c.json(draftVersionRequired('updatedAt'), 428)
+        }
 
         // Снимок в базе не меняется, а схемы блоков в коде — да. Черновик, который API сам
         // не дал бы сохранить, через возврат тоже не пускаем. Схема заодно подставит

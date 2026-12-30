@@ -9,6 +9,7 @@ import {
 } from '@averra/schema'
 import { CardList } from '../forms/CardList'
 import type { JsonSchema } from '../forms/json-schema'
+import { replaceAt } from '../forms/list'
 import { SchemaForm, type Widgets } from '../forms/SchemaForm'
 import { Checkbox } from '../ui/Checkbox'
 import { Select, TextInput } from '../ui/Field'
@@ -207,7 +208,11 @@ function ListFields({
       )}
       <TextInput
         label="Сколько"
-        hint="Пусто, если нужны все"
+        hint={
+          template
+            ? `Пусто — первые ${RECORD_PICK_MAX}: больше на странице записи не выводится`
+            : 'Пусто, если нужны все'
+        }
         inputMode="numeric"
         value={String(props.limit ?? '')}
         error={errors.limit}
@@ -329,7 +334,7 @@ function PageFields({
     >
       {({ field, title }, index) => {
         const label = labelOf(field)
-        const change = (next: FieldItem) => set(items.with(index, next))
+        const change = (next: FieldItem) => set(replaceAt(items, index, next))
         return (
           <>
             <Select

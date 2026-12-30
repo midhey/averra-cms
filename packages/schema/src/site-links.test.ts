@@ -223,6 +223,43 @@ describe('шапка, подвал и настройки', () => {
       redirects: [{ from: '/price', to: '/uslugi/ceny/' }],
     })
   })
+
+  it('петля убирает только свои редиректы: соседние с новых адресов раздела остаются', () => {
+    const section = siteLinkMover({
+      moves: [
+        { from: 'old', to: 'new' },
+        { from: 'old/info', to: 'new/info' },
+        { from: 'old/team', to: 'new/team' },
+      ],
+    })
+    const rows = [
+      { from: '/new', to: '/old/' },
+      { from: '/new/info', to: '/contacts/' },
+      // Петля в три шага: /new/team → /a → /b → /new/team
+      { from: '/new/team', to: '/a' },
+      { from: '/a', to: '/b' },
+      { from: '/b', to: '/old/team/' },
+      { from: '/sale', to: '/old/' },
+    ]
+    expect(section.settings({ redirects: rows })).toEqual({
+      redirects: [
+        { from: '/new/info', to: '/contacts/' },
+        { from: '/a', to: '/b' },
+        { from: '/b', to: '/new/team/' },
+        { from: '/sale', to: '/new/' },
+      ],
+    })
+  })
+
+  it('со старого адреса посетителей ведут на другую страницу: ссылки остаются ей', () => {
+    const draft = siteLinkMover({
+      moves: [{ from: 'ceny', to: 'novye-ceny' }],
+      foreign: new Set(['ceny']),
+    })
+    expect(draft.href('/ceny/')).toBe('/ceny/')
+    // Пункт меню хранит саму страницу, а не ссылку: он идёт за ней
+    expect(draft.slug('ceny')).toBe('novye-ceny')
+  })
 })
 
 describe('содержимое записи', () => {

@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { recordFields, recordList } from './blocks'
 import { PageContent } from './page'
 import {
@@ -9,8 +9,10 @@ import {
 } from './record-presets'
 import {
   formatRecordNumber,
+  hasFilterOptions,
   optionalCardFields,
   recordCard,
+  recordFieldLinks,
   recordFieldViews,
   recordIndex,
   recordListView,
@@ -114,6 +116,23 @@ describe('карточка записи', () => {
     expect(formatRecordNumber(2026)).toBe('2026')
     expect(formatRecordNumber(180000).replaceAll(/\s/g, ' ')).toBe('180 000')
   })
+
+  it('дробь — со всеми знаками: малое число нулём не становится', () => {
+    expect([0.0000004, -0.0000004, 0.1234567, 0].map(formatRecordNumber)).toEqual([
+      '0,0000004',
+      '-0,0000004',
+      '0,1234567',
+      '0',
+    ])
+  })
+
+  it('мельче двадцатого знака — тоже не нуль, а у самого нуля нет минуса', () => {
+    expect([1e-21, -1e-21, -0].map(formatRecordNumber)).toEqual([
+      '0,000000000000000000001',
+      '-0,000000000000000000001',
+      '0',
+    ])
+  })
 })
 
 describe('список записей', () => {
@@ -152,6 +171,20 @@ describe('список записей', () => {
     ])
   })
 
+  it('на странице записи — не больше пятидесяти, на обычной — все', () => {
+    const many = recordIndex({
+      ...data,
+      records: Array.from({ length: 80 }, (_, index) => ({ ...of('ofisy'), id: `o${index}` })),
+    })
+    const count = (props: Record<string, unknown>, current?: SiteRecord) =>
+      recordListView(recordList.props.parse({ recordType: 'uslugi', ...props }), many, current)
+        ?.cards.length
+    expect(count({})).toBe(80)
+    expect(count({}, of('remont'))).toBe(50)
+    expect(count({ limit: 70 }, of('remont'))).toBe(50)
+    expect(count({ limit: 3 }, of('remont'))).toBe(3)
+  })
+
   it('фильтр — по связи, только встретившиеся варианты, в порядке записей', () => {
     expect(list({ recordType: 'portfolio', filter: true })?.filter).toEqual({
       label: 'Услуга',
@@ -164,6 +197,26 @@ describe('список записей', () => {
     // Одна услуга на весь список ничего не отбирает
     expect(list({ recordType: 'portfolio', filter: true, limit: 2 })?.filter).toBeNull()
     expect(list({ recordType: 'uslugi', filter: true })?.filter).toBeNull()
+  })
+
+  it('есть ли фильтр — известно со второго варианта, а не после обхода всего типа', () => {
+    const fields = RecordFields.parse([
+      { type: 'relation', name: 'next', label: 'Дальше', recordType: 'uslugi', inCard: true },
+    ])
+    const many = Array.from({ length: 500 }, (_, i) =>
+      record('uslugi', `${i}`, `Услуга ${i}`, { next: [`${(i + 1) % 500}`] }),
+    )
+    const [type] = data.types
+    const index = recordIndex({ types: type ? [{ ...type, fields }] : [], records: many })
+    const byId = new Map(index.byId)
+    const read = vi.spyOn(byId, 'get')
+    const own = index.types.get('uslugi')
+    if (!own) throw new Error('Нет типа')
+    expect(hasFilterOptions(own, many, { ...index, byId, byType: new Map() })).toBe(true)
+    expect(read).toHaveBeenCalledTimes(2)
+    // Один вариант на всех ничего не отбирает — так же решает и сам список
+    const same = many.slice(0, 3).map((item) => ({ ...item, values: { next: ['7'] } }))
+    expect(hasFilterOptions(own, same, index)).toBe(false)
   })
 
   it('«показать все» — словами готового типа, пока его не переименовали', () => {
@@ -253,6 +306,22 @@ describe('поля записи на её странице', () => {
         },
       ],
     ])
+  })
+
+  it('ссылки — и из групп, и из пунктов', () => {
+    const link = (href: string) => ({ kind: 'link' as const, link: { label: 'Да', href } })
+    const view = (value: Parameters<typeof recordFieldLinks>[0][number]['value']) => ({
+      name: 'a',
+      title: 'А',
+      value,
+    })
+    const found = recordFieldLinks([
+      view(link('/1')),
+      view({ kind: 'text', text: '/no' }),
+      view({ kind: 'group', fields: [view(link('/2'))] }),
+      view({ kind: 'items', items: [[view(link('/3'))], [view(link('/4'))]] }),
+    ])
+    expect(found.map(({ href }) => href)).toEqual(['/1', '/2', '/3', '/4'])
   })
 
   it('свой заголовок, список с галочками, фото сеткой и связи ссылками', () => {

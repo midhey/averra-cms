@@ -19,7 +19,7 @@ import { focusField, useFormErrors } from '../forms/use-form-errors'
 import { PageAddressDialog } from '../pages/PageAddressDialog'
 import { PageRemoveDialog } from '../pages/PageRemoveDialog'
 import { type PageRow, PagesTable } from '../pages/PagesTable'
-import { refreshAfterMove } from '../pages/page-moves'
+import { pageRemovalQuery, refreshAfterMove } from '../pages/page-moves'
 import { canHoldPages, movedSlug, sectionOptions, usePageTree } from '../pages/page-tree'
 import { pagePath, pagesCount } from '../pages-format'
 import { canManagePages, canMovePages } from '../permissions'
@@ -75,9 +75,10 @@ function SitePages({ siteId }: { siteId: string }) {
   const query = search.trim()
 
   const remove = useMutation({
-    mutationFn: async ({ slug }: { slug: string; title: string }) => {
+    mutationFn: async ({ id, slug }: { id: string; slug: string; title: string }) => {
       const res = await api.sites[':siteId'].pages[':slug'].$delete({
         param: { siteId, slug: pageSlugParam(slug) },
+        query: { page: id },
       })
       if (res.status !== 204) throw await apiRequestError(res)
     },
@@ -93,8 +94,15 @@ function SitePages({ siteId }: { siteId: string }) {
       // с клавиатуры пришлось бы идти с начала страницы. Ставим его на заголовок списка
       headingRef.current?.focus()
     },
-    onError: (error, { title }) =>
-      setNotice({ kind: 'error', text: `Не удалось удалить «${title}»: ${messageOf(error)}` }),
+    onError: async (error, { title }) => {
+      setNotice({ kind: 'error', text: `Не удалось удалить «${title}»: ${messageOf(error)}` })
+      // Отказать могли потому, что страницы поменяли в другом месте: показываем нынешние
+      await queryClient.invalidateQueries({ queryKey: queryKeys.pages(siteId) })
+    },
+  })
+  const removal = useQuery({
+    ...pageRemovalQuery(siteId, dialog?.page.slug ?? ''),
+    enabled: dialog?.kind === 'remove',
   })
 
   function addInside(page: PageRow) {
@@ -268,6 +276,7 @@ function SitePages({ siteId }: { siteId: string }) {
           page={dialog.page}
           pages={pages}
           recordType={recordTypes?.find(({ section }) => section?.slug === dialog.page.slug)}
+          checked={removal.error ? { problem: messageOf(removal.error) } : removal.data}
           onClose={() => setDialog(undefined)}
           onRemove={() => {
             setDialog(undefined)

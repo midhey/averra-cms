@@ -4,11 +4,14 @@ import { cleanup, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { ApiRequestError } from '../errors'
-import type { EditableMailTemplate } from '../queries'
+import { changeMailTemplate, type EditableMailTemplate } from '../queries'
 import { ConfirmProvider } from '../ui/Confirm'
 import { MailTemplateEditor } from './MailTemplateEditor'
 
-afterEach(cleanup)
+afterEach(() => {
+  cleanup()
+  vi.unstubAllGlobals()
+})
 const text = { subject: 'Спасибо', preheader: 'Ваша заявка', body: 'Здравствуйте!' }
 const template: EditableMailTemplate = {
   id: 'lead-received',
@@ -27,6 +30,15 @@ const template: EditableMailTemplate = {
 }
 
 describe('редактор письма', () => {
+  it('каждое действие, которое пишет в базу, называет версию текста на экране', async () => {
+    const fetch = vi.fn(async (_url: string | URL | Request) => Response.json({ version: 'v2' }))
+    vi.stubGlobal('fetch', fetch)
+    for (const action of ['draft', 'publish', 'discard', 'reset'] as const) {
+      await changeMailTemplate('site', 'lead-received', action, text, 'v1')
+      expect(String(fetch.mock.lastCall?.[0]), action).toContain('?version=v1')
+    }
+  })
+
   it('помечает черновик ИИ, вставляет в позицию курсора, показывает безопасный предпросмотр', async () => {
     const action = vi.fn(async () => ({ subject: 'Пример', html: '<p>Пример</p>', text: 'Пример' }))
     const { container } = render(

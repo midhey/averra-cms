@@ -18,7 +18,12 @@ import { LearnVersionError, learnQueries } from './api'
 import { dayKey } from './dates'
 import { LearnBrand, LearnHeader } from './LearnHeader'
 import styles from './learn.module.scss'
-import { achievementDefinitions, courseHasVocabulary, unlockAchievements } from './progress'
+import {
+  achievementDefinitions,
+  awardCertificates,
+  courseHasVocabulary,
+  unlockAchievements,
+} from './progress'
 import type { LearnRouter } from './router'
 import { studentStore, useStudent } from './student-store'
 import { LearnProfile, unsavedNote, useLearnSync } from './sync'
@@ -120,13 +125,17 @@ export function LearnLayout() {
   useEffect(() => {
     if (!data || profileLoading) return
     const today = dayKey()
-    const badges = achievementDefinitions(data).filter((item) => 'condition' in item)
-    if (!badges.length) return
+    const badges = achievementDefinitions(data)
+    const custom = badges.filter((item) => 'condition' in item)
     const outlines = outline
       ? [...(catalog ?? []).filter(({ slug }) => slug !== outline.slug), outline]
       : catalog
-    // Свои достижения учитывают сохранённый прогресс после синхронизации и правок настроек.
-    const award = (current: typeof state) => unlockAchievements(current, today, badges, outlines)
+    // Сертификаты уровней и свои достижения учитывают сохранённый прогресс после синхронизации и
+    // правок настроек. Встроенные достижения выдают действия ученика, а «уровень» — сертификат
+    const award = (current: typeof state) => {
+      const certified = awardCertificates(current, outlines)
+      return unlockAchievements(certified, today, certified === current ? custom : badges, outlines)
+    }
     if (award(state) !== state) studentStore.update(award)
   }, [catalog, data, outline, profileLoading, state])
 

@@ -9,11 +9,12 @@ import {
   learnAudioLimits,
   learnAudioUrl,
 } from '@averra/schema'
-import { eq } from 'drizzle-orm'
-import { afterAll, beforeAll, expect, it } from 'vitest'
+import { and, eq, inArray, isNotNull } from 'drizzle-orm'
+import { afterAll, beforeAll, expect, it, vi } from 'vitest'
 import { apiTokens, learnAudio, learnAudioPairings, learnLessons, sites } from '../../db/schema'
 import { sha256 } from '../../secrets'
 import { createTestApi, type TestApi } from '../../testing'
+import { tokensRepo } from '../tokens/repo'
 import { importLearnCourses } from './import'
 
 const openText = 'I am ready.'
@@ -365,4 +366,45 @@ it('отказы отключённого компьютера не держат
   for (const { id } of computers)
     await api.app.request(`${path}/computers/${id}`, { method: 'DELETE', headers: admin })
   expect(await failed()).toEqual({ total: 0, phrases: [] })
+})
+
+it('отключение компьютера завершает ждущий запрос очереди и отдаёт его фразы другому', async () => {
+  expect((await putJson(`${path}/settings`, admin, { ...profile, speed: 0.9 })).status).toBe(200)
+  const connect = async (name: string) => {
+    const { id, token } = await tokensRepo(api.db).create({
+      siteId: api.demoSiteId,
+      name,
+      learnAudio: true,
+    })
+    return {
+      id,
+      queue: async () => {
+        const response = await api.app.request(`${path}/queue?limit=25&wait=20`, {
+          headers: { authorization: `Bearer ${token}` },
+        })
+        return { status: response.status, body: await response.json() }
+      },
+      disconnect: () =>
+        api.app.request(`${path}/computers/${id}`, { method: 'DELETE', headers: admin }),
+    }
+  }
+  const [first, second, third] = [await connect('1'), await connect('2'), await connect('3')]
+
+  // Все фразы — у первого компьютера, остальные двое прошли проверку токена и ждут
+  const taken = await first.queue()
+  expect(taken.body).toMatchObject({ queued: 2, items: { length: 2 } })
+  const stopped = second.queue()
+  const next = third.queue()
+  await vi.waitFor(async () => {
+    const seen = await api.db
+      .select({ id: apiTokens.id })
+      .from(apiTokens)
+      .where(and(inArray(apiTokens.id, [second.id, third.id]), isNotNull(apiTokens.lastUsedAt)))
+    expect(seen).toHaveLength(2)
+  })
+
+  expect((await second.disconnect()).status).toBe(204)
+  expect(await stopped).toMatchObject({ status: 401, body: { error: { code: 'unauthorized' } } })
+  expect((await first.disconnect()).status).toBe(204)
+  expect(await next).toEqual(taken)
 })

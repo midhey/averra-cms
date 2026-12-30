@@ -5,7 +5,7 @@
 // внешних загрузок: Astro собирает его в /_astro/… только на страницы, где есть окно или поведение
 // (behaviorsNeeded). Решение — «Решения → Окна и поведения»
 
-import { SUBMISSION_KEY_FIELD } from '@averra/schema/lead-attribution'
+import { SESSION_FIELD, SUBMISSION_KEY_FIELD } from '@averra/schema/lead-attribution'
 import {
   formAction,
   formControls,
@@ -312,23 +312,27 @@ function resetForms(dialog: HTMLElement) {
   )) {
     box.removeAttribute('data-sent')
     const form = box.querySelector<HTMLFormElement>('form')
-    if (!form) continue
-    resetForm(form)
-    // Ключ отправки — один на показ формы. reset() скрытое поле не чистит, и новая заявка
-    // с теми же значениями (автозаполнение) ушла бы со старым ключом: API принял бы её за повтор
-    // и молча не сохранил. Без поля скрипт атрибуции поставит новый ключ при следующей отправке.
-    // После ошибки ключ остаётся: повтор той же заявки должен остаться повтором
-    for (const key of Array.from(
-      form.querySelectorAll(`input[type="hidden"][name="${SUBMISSION_KEY_FIELD}"]`),
-    )) {
-      key.remove()
-    }
+    if (form) startOver(form)
   }
   for (const error of Array.from(dialog.querySelectorAll<HTMLElement>('[data-form-error]'))) {
     error.hidden = true
     error.textContent = ''
   }
   clearFieldErrors(dialog)
+}
+
+/** Заявка ушла: форма — для следующей, с пустыми полями и новым ключом отправки */
+function startOver(form: HTMLFormElement) {
+  resetForm(form)
+  // Ключ отправки — один на показ формы. reset() скрытое поле не чистит, и новая заявка
+  // с теми же значениями (автозаполнение) ушла бы со старым ключом: API принял бы её за повтор
+  // и молча не сохранил. Без поля скрипт атрибуции поставит новый ключ при следующей отправке.
+  // После ошибки ключ остаётся: повтор той же заявки должен остаться повтором
+  for (const key of Array.from(
+    form.querySelectorAll(`input[type="hidden"][name="${SUBMISSION_KEY_FIELD}"]`),
+  )) {
+    key.remove()
+  }
 }
 
 /** Ошибки у полей снять: текст, отметку aria-invalid и связь aria-describedby */
@@ -389,6 +393,35 @@ function errorOf(body: unknown) {
 }
 
 /**
+ * Поля, пока заявка отправляется, не правятся: окно можно закрыть и открыть до ответа, и «Спасибо» за
+ * прежнюю заявку скрыло бы новый текст, который никуда не ушёл. Возвращает, как снять запрет
+ */
+function lockFields(form: HTMLFormElement, doc: Document) {
+  const focused = doc.activeElement
+  const fields = formControls(form).filter(
+    (element) => element.tagName !== 'BUTTON' && element.getAttribute('type') !== 'hidden',
+  ) as (HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement)[]
+  const locked = fields.flatMap((field) => {
+    // readonly оставляет фокус в поле, но на выбор и флажки не действует
+    const key = /^(?:SELECT|INPUT-(?:checkbox|radio))$/.test(
+      field.tagName === 'INPUT' ? `INPUT-${field.type}` : field.tagName,
+    )
+      ? 'disabled'
+      : 'readonly'
+    if (field.hasAttribute(key)) return []
+    field.setAttribute(key, '')
+    return [{ field, key }]
+  })
+  return () => {
+    for (const { field, key } of locked.splice(0)) field.removeAttribute(key)
+    // Выключенное поле теряет фокус: возвращаем, если человек никуда не ушёл
+    if (doc.activeElement === doc.body && focused && form.contains(focused)) {
+      ;(focused as HTMLElement).focus()
+    }
+  }
+}
+
+/**
  * Отправка формы из окна: тот же адрес приёма и то же тело, что у формы без JS, но ответ — JSON
  * (Accept: application/json), и итог показывается в окне. Проверки заявки — те же, на сервере
  */
@@ -434,18 +467,21 @@ async function send(
   // aria-disabled, а не disabled: выключенная кнопка потеряла бы фокус, и после ошибки человек
   // начинал бы с начала окна. Повторную отправку останавливает data-form-sending выше
   submit?.setAttribute('aria-disabled', 'true')
+  const body = new URLSearchParams()
+  for (const [key, value] of new FormData(form)) {
+    if (typeof value === 'string') body.append(key, value)
+  }
+  body.append(SESSION_FIELD, '1')
+  const unlock = lockFields(form, doc)
   try {
-    const body = new URLSearchParams()
-    for (const [key, value] of new FormData(form)) {
-      if (typeof value === 'string') body.append(key, value)
-    }
     let response: Response
     try {
       response = await doFetch(formAction(form), {
         method: 'POST',
         body,
         headers: { Accept: 'application/json' },
-        credentials: 'omit',
+        // Как обычная форма: по сессии API узнаёт, что заявку оставил вошедший в кабинет
+        credentials: 'same-origin',
       })
     } catch {
       showError(NETWORK_ERROR)
@@ -453,11 +489,17 @@ async function send(
     }
     const json: unknown = await response.json().catch(() => null)
     if (response.ok) {
-      box?.setAttribute('data-sent', '')
-      box?.querySelector<HTMLElement>('[role="status"]')?.focus()
+      // Ответ пришёл в закрытое окно: закрытие форму уже не сбросит, и «Спасибо» встретило бы того,
+      // кто открыл окно для новой заявки
+      if (dialog.hasAttribute('open')) {
+        box?.setAttribute('data-sent', '')
+        box?.querySelector<HTMLElement>('[role="status"]')?.focus()
+      } else startOver(form)
       reachGoal(dialog, form, env, doc)
       return
     }
+    // Раньше отметок ошибок: в запертое поле фокус не встал бы
+    unlock()
     const { message, issues } = errorOf(json)
     // Поле с ошибкой — текст у поля, отметка и фокус: на телефоне окно прокрутится к полю, и
     // сообщение рядом с ним в экране. Общая ошибка (role=alert) — над кнопкой
@@ -480,6 +522,7 @@ async function send(
       errorBox?.scrollIntoView?.({ block: 'nearest' })
     }
   } finally {
+    unlock()
     form.removeAttribute('data-form-sending')
     form.removeAttribute('aria-busy')
     submit?.removeAttribute('aria-disabled')

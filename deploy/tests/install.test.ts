@@ -12,7 +12,7 @@ import {
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
-import { bash, pathEntry, posix, tempDir } from './bash'
+import { bash, pathEntry, posix, systemBin, tempDir } from './bash'
 import { fakeSsh, type SshFakes } from './fake-ssh'
 
 // Установщик deploy/install.sh без Docker и без настоящего VPS: сухой прогон, разбор флагов,
@@ -100,7 +100,7 @@ function fakeBin(root: string, fakes: Fakes) {
   // Подделка печатает и имя из CNAME: установщик берёт из ответа только адреса
   write('dig', `echo "cname.example.net."\ncase "$*" in\n${dig.join('\n')}\n  *) ;;\nesac`)
   // chmod — настоящий, но вызов записан: права .env видны и на Windows, где NTFS их не держит
-  write('chmod', `printf '%s\\n' "$*" >> "${posix(chmodLog)}"\nexec /usr/bin/chmod "$@"`)
+  write('chmod', `printf '%s\\n' "$*" >> "${posix(chmodLog)}"\nexec ${systemBin}/chmod "$@"`)
   // systemctl — подделка: таймер бэкапов ставится в свою папку теста, а не в /etc/systemd
   // is-enabled и is-active — «да» и без записи: так averra.sh узнаёт, есть ли кому забирать заявки
   write(
@@ -119,7 +119,7 @@ function fakeBin(root: string, fakes: Fakes) {
   if (fakes.failEnvMove) {
     write(
       'mv',
-      'case "$*" in *"/.env."*) echo "mv: No space left on device" >&2; exit 1 ;; esac\nexec /usr/bin/mv "$@"',
+      `case "$*" in *"/.env."*) echo "mv: No space left on device" >&2; exit 1 ;; esac\nexec ${systemBin}/mv "$@"`,
     )
   }
   if (fakes.envDiskFull) {
@@ -141,7 +141,7 @@ exec /usr/bin/grep "$@"`,
   echo 'cp: No space left on device' >&2
   exit 1
 fi
-exec /usr/bin/cp "$@"`,
+exec ${systemBin}/cp "$@"`,
     )
   }
   write('hostname', `echo "${fakes.serverIps ?? '203.0.113.5 10.0.0.2'}"`)
@@ -165,6 +165,8 @@ ${Object.entries(fakes.siteIds ?? { averra_site: SITE_ID })
     printf 'host=%s port=%s user=%s password=%s db=%s sslmode=%s rootcert=%s\\n' "$PGHOST" "$PGPORT" "$PGUSER" "$PGPASSWORD" "$PGDATABASE" "$PGSSLMODE" "$PGSSLROOTCERT" >> "${posix(join(root, 'pg-env.log'))}"
     ${fakes.dbError ? `echo '${fakes.dbError}' >&2; exit 2` : `echo '${fakes.dbFacts ?? '180006|t|t|0|f'}'`} ;;
   "info") ${fakes.dockerDenied ? 'exit 1' : 'exit 0'} ;;
+  # Как настоящий: читает токен до конца. Иначе printf установщика может писать уже в закрытую трубу
+  "login "*" --password-stdin") cat >/dev/null ;;
   "compose version") exit 0 ;;
   *" ps --status running -q caddy") ${fakes.caddyRunning ? 'echo abc123' : 'true'} ;;
   *" pull") ${fakes.pullError ? `echo '${fakes.pullError}' >&2; exit 1` : 'exit 0'} ;;
@@ -1517,7 +1519,8 @@ describe('контейнеры не от root и без лишних прав', 
       fileURLToPath(new URL('../../apps/api/src/index.ts', import.meta.url)),
       'utf8',
     )
-    expect(index).toContain("cacheDir: join(config.PUBLISH_DIR, '.cache')")
+    expect(index).toContain('const publishDir = config.PUBLISH_DIR\n')
+    expect(index).toContain("cacheDir: join(publishDir, '.cache')")
   })
 
   it('на сервер копируются только файлы, которые берёт установщик, а не папка deploy', () => {

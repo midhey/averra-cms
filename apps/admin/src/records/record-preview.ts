@@ -37,7 +37,7 @@ export const recordKeysOnPage = (
       ...(templateKey === undefined ? [] : [templateKey]),
       ...(blocks ?? []).flatMap((block) => recordTypeOf(block) ?? []),
     ]),
-  ].toSorted()
+  ].sort()
 
 /** Id примера: у настоящей записи — uuid, поэтому с ней он не совпадёт */
 export const SAMPLE_RECORD_ID = 'sample'
