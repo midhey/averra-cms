@@ -90,7 +90,8 @@ fi
 # Каких файлов медиатеки требует база: required-media и required-audio (пути, как в архиве) — рабочая
 # база; required-*.dump — та, что в последнем дампе. FAKE_DELETE_AFTER_DUMP: сразу после каждого
 # pg_dump из медиатеки (и из рабочей базы) уходит очередной файл этого списка — как удаление
-# картинки или чистка озвучки между дампом и архивом
+# картинки или чистка озвучки между дампом и архивом. FAKE_BRIEF_FILE — файл, который требует только
+# первый дамп: картинку загрузили и удалили, пока снималась копия
 after_dump() {
   local kind count path
   for kind in media audio; do
@@ -98,6 +99,7 @@ after_dump() {
   done
   printf x >> "$S/dumps-done"
   count="$(wc -c < "$S/dumps-done")"
+  [[ -z "${FAKE_BRIEF_FILE:-}" || "$count" -ne 1 ]] || echo "media/$FAKE_BRIEF_FILE" >> "$S/required-media.dump"
   path="$(printf '%s\n' ${FAKE_DELETE_AFTER_DUMP:-} | sed -n "${count}p")"
   [[ -n "$path" ]] || return 0
   rm -f "$S/data/media/$path"
@@ -107,13 +109,14 @@ after_dump() {
     mv -f "$S/required.tmp" "$S/required-$kind"
   done
 }
-# Ответ проверочной базы на запросы о файлах; код 1 — запрос не о них
+# required_query <запрос> [.dump] — ответ базы на запросы о файлах: рабочей или, с .dump, проверочной.
+# Код 1 — запрос не о них
 required_query() {
   case "$1" in
     *"to_regclass('public.learn_audio')"*) [[ -n "${FAKE_NO_AUDIO_TABLE:-}" ]] && echo f || echo t ;;
     *to_regclass*) echo t ;;
-    *"from media m"*) cat "$S/required-media.dump" ;;
-    *"from learn_audio"*) cat "$S/required-audio.dump" ;;
+    *"from media m"*) cat "$S/required-media${2:-}" 2>/dev/null || true ;;
+    *"from learn_audio"*) cat "$S/required-audio${2:-}" 2>/dev/null || true ;;
     *) return 1 ;;
   esac
 }
@@ -180,7 +183,7 @@ pg_dump: detail: Query was: LOCK TABLE public.leads IN ACCESS SHARE MODE'
           *'select id from sites'*) cat "$S/site-id" ;;
           *'select 1') echo 1 ;;
           *server_version_num*) echo "${FAKE_EXT_SERVER_VERSION:-180006}" ;;
-          *) echo 12 ;;
+          *) required_query "$query" || echo 12 ;;
         esac ;;
     esac
     exit 0 ;;
@@ -209,7 +212,7 @@ pg_dump: detail: Query was: LOCK TABLE public.leads IN ACCESS SHARE MODE'
         [[ "${FAKE_RESTORE_FAILS_INTO:-}" != verify-container ]] || exit 1
         printf '%s\n' "${dump#DUMP }" > "$S/container-$name" ;;
       *drizzle*) cat "$S/container-$name" ;;
-      *) required_query "${*: -1}" || echo 12 ;;
+      *) required_query "${*: -1}" .dump || echo 12 ;;
     esac ;;
   *"compose version"*|"info") exit 0 ;;
   *" pull "*|*" pull") [[ -z "${FAKE_PULL_FAILS:-}" ]] || exit 1; exit 0 ;;
@@ -251,7 +254,7 @@ pg_dump: detail: Query was: LOCK TABLE public.leads IN ACCESS SHARE MODE'
     case "$query" in
       *drizzle*) cat "$(db "$name")" ;;
       *'select id from sites'*) cat "$S/site-id" ;;
-      *) required_query "$query" || echo 12 ;;
+      *) required_query "$query" "$([[ "$name" == averra ]] || echo .dump)" || echo 12 ;;
     esac ;;
   *" run --rm --no-deps -T --entrypoint sh api -c tar "*)
     if [[ -n "${FAKE_BAD_MEDIA:-}" ]]; then echo 'не архив'; exit 0; fi

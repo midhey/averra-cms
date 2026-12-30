@@ -1166,32 +1166,40 @@ COPY_ATTEMPTS=3
 
 # take_copy <папка бэкапа> <папка списков> — дамп, архив и их проверка. COPY_ERROR — причина сбоя.
 # Чего требует база и нет в архиве — в файле missing папки списков, и делится надвое:
-# - файл лежал на диске до дампа — его удалили, пока снималась копия: код 2, снять заново;
-# - файла не было на диске и до дампа — потерян раньше (сбой диска, удалён руками). Бэкап в этом не
-#   виноват, и повтор его не вернёт: копия годна, а сколько таких файлов — видно в «Состоянии».
-#   Отказывать из-за них значило бы остаться без бэкапов навсегда
-#   (сюда же попадёт картинка, которую загрузили и удалили за время самого бэкапа: её нет и в
-#   рабочей базе, терять нечего)
+# - база ссылалась на файл ещё до начала копии, а на диске его не было — потерян раньше (сбой диска,
+#   удалён руками). Бэкап в этом не виноват, и повтор его не вернёт: копия годна, а сколько таких
+#   файлов — видно в «Состоянии». Отказывать из-за них значило бы остаться без бэкапов навсегда;
+# - остальное удалили, пока снималась копия, — и то, что лежало на диске, и картинку, которую за это
+#   время успели загрузить: код 2, снять заново
 COPY_ERROR=''
 COPY_MIGRATIONS=''
 COPY_TABLES=''
 
-take_copy() {
-  local tmp="$1" lists="$2"
+# База не отвечает. Внешняя: частая причина, кроме сети, — провайдер поднял мажорную версию сервера,
+# а pg_dump клиента старее сервера и отказывает
+copy_db_problem() {
   COPY_ERROR=''
+  ! db_external || COPY_ERROR="$(external_version_problem)"
+  [[ -n "$COPY_ERROR" ]] || COPY_ERROR='pg_dump не прошёл: база не ответила'
+}
+
+take_copy() {
+  local tmp="$1" lists="$2" psql=(compose exec -T postgres psql -U averra -d averra)
+  COPY_ERROR=''
+  # Список из рабочей базы — раньше списка диска: наоборот загруженная между ними картинка сошла бы
+  # за потерянную
+  ! db_external || psql=(pg_client psql -X)
+  if ! required_files "$lists/before" "${psql[@]}"; then
+    copy_db_problem
+    return 1
+  fi
   if ! compose run --rm --no-deps -T --entrypoint sh api -c "$MEDIA_LIST_SCRIPT" \
     </dev/null >"$lists/disk" 2>/dev/null; then
     COPY_ERROR='том медиатеки не прочитался'
     return 1
   fi
   if ! dump_db >"$tmp/db.dump" 2>/dev/null || [[ ! -s "$tmp/db.dump" ]]; then
-    COPY_ERROR='pg_dump не прошёл: база не ответила'
-    # Внешняя база: частая причина, кроме сети, — провайдер поднял мажорную версию сервера, а
-    # pg_dump клиента старее сервера и отказывает
-    if db_external; then
-      COPY_ERROR="$(external_version_problem)"
-      [[ -n "$COPY_ERROR" ]] || COPY_ERROR='pg_dump не прошёл: база не ответила'
-    fi
+    copy_db_problem
     return 1
   fi
   COPY_MIGRATIONS="$(count_migrations averra 2>/dev/null || true)"
@@ -1222,11 +1230,13 @@ take_copy() {
     return 1
   fi
   if ! lines_missing "$lists/required" "$lists/archive" >"$lists/missing" ||
-    ! lines_missing "$lists/missing" "$lists/disk" >"$lists/lost"; then
+    ! lines_missing "$lists/missing" "$lists/disk" >"$lists/lost" ||
+    ! lines_missing "$lists/lost" "$lists/before" >"$lists/brief"; then
     COPY_ERROR='список файлов бэкапа не записался: нет места на диске?'
     return 1
   fi
-  if [[ "$(wc -l <"$lists/missing")" -ne "$(wc -l <"$lists/lost")" ]]; then
+  # brief — не было ни на диске, ни в рабочей базе: появилось и исчезло, пока снималась копия
+  if [[ "$(wc -l <"$lists/missing")" -ne "$(wc -l <"$lists/lost")" || -s "$lists/brief" ]]; then
     COPY_ERROR='файлы медиатеки удаляли, пока снималась копия: в архиве нет файлов, на которые ссылается база'
     return 2
   fi

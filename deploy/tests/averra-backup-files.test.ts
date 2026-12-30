@@ -94,6 +94,22 @@ describe('бэкап: файлы из базы и архив медиатеки'
     expect(verify.stdout).toContain('в архиве нет файлов, на которые ссылается база бэкапа (1)')
   })
 
+  it.each([
+    ['своя база', false],
+    ['внешняя база', true],
+  ])(
+    '%s: картинку загрузили и удалили, пока снималась копия, — это не старая потеря',
+    (_name, external) => {
+      const srv = withFiles(external)
+      // На диске её не было ни до дампа, ни в архиве, а требует её только первый дамп
+      const run = srv.run(['backup'], { briefFile: 'site/brief/480.avif' })
+      expect(run.status, run.output).toBe(0)
+      expect(run.stdout).toContain('попытка 1 из 3')
+      expect(dumps(srv)).toBe(2)
+      expect(srv.state('backup-last.json')).toMatchObject({ ok: true, missingFiles: 0 })
+    },
+  )
+
   it('старая потеря и удаление разом — удаление всё равно замечено', () => {
     const srv = withFiles()
     srv.requireFiles({ media: [...IMAGES, 'site/lost/480.avif'] })

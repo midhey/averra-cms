@@ -51,6 +51,11 @@ describe('внешняя база (install.sh --external-db)', () => {
       )
     }
     expect(client.map((line) => line.replace(/^.*alpine3\.24 /, ''))).toEqual([
+      // Каких файлов требует база до копии
+      "psql -X -tAc select to_regclass('public.media') is not null",
+      expect.stringContaining("psql -X -tAc select 'media/' || m.site_id"),
+      "psql -X -tAc select to_regclass('public.learn_audio') is not null",
+      "psql -X -tAc select 'media/' || file from learn_audio",
       'pg_dump -Fc',
       'psql -X -tAc select count(*) from drizzle.__drizzle_migrations',
       "psql -X -tAc select count(*) from information_schema.tables where table_schema = 'public'",
@@ -79,7 +84,7 @@ describe('внешняя база (install.sh --external-db)', () => {
     expect(calls.join('\n')).not.toMatch(/exec -T postgres|createdb|dropdb|pg_database/)
     // Пароль со знаками @ $ # % : дошёл до клиента раскодированным — переменной окружения
     expect(srv.log('pg-env.log').split('\n').filter(Boolean)).toEqual(
-      Array(4).fill(
+      Array(client.length).fill(
         `host=db.example.test port=6432 user=averra_app password=${EXT_PASSWORD} db=averra_site sslmode=verify-full rootcert=system`,
       ),
     )

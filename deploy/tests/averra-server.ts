@@ -143,6 +143,8 @@ export type Fakes = {
    * рабочей базы тоже — следующий дамп их уже не требует)
    */
   deleteAfterDump?: string[]
+  /** Картинка, которую загрузили после начала бэкапа и удалили до архива: она есть только в первом дампе */
+  briefFile?: string
   /** В базе из дампа нет таблицы озвучки (бэкап прежней версии) */
   noAudioTable?: boolean
   /** Что внешняя база отвечает на show server_version_num (по умолчанию PostgreSQL 18) */
@@ -415,6 +417,7 @@ exec /usr/bin/rmdir "$@"
     if (fakes.killSelfAfterOn) env.FAKE_KILL_SELF_AFTER_ON = fakes.killSelfAfterOn
     if (fakes.extServerVersion) env.FAKE_EXT_SERVER_VERSION = fakes.extServerVersion
     if (fakes.deleteAfterDump) env.FAKE_DELETE_AFTER_DUMP = fakes.deleteAfterDump.join(' ')
+    if (fakes.briefFile) env.FAKE_BRIEF_FILE = fakes.briefFile
     if (fakes.noAudioTable) env.FAKE_NO_AUDIO_TABLE = '1'
     if (fakes.now) env.FAKE_NOW = fakes.now
     if (fakes.upFailsOnce) env.FAKE_UP_FAILS_ONCE = '1'

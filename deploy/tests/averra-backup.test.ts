@@ -32,11 +32,17 @@ describe('бэкап', () => {
 
     const calls = srv.calls()
     const steps = calls.map((line) => line.replace(/ -U averra/g, ''))
+    const liveDb = 'docker compose exec -T postgres psql -d averra -tAc'
     const verifyDb = 'docker compose exec -T postgres psql -d averra_verify -tAc'
     expect(steps).toEqual([
       // Не осталось ли в томе служебных папок незаконченного восстановления
       expect.stringContaining('echo none'),
-      // Файлы медиатеки до дампа: по ним видно, что картинку удалили, пока снималась копия
+      // Каких файлов требует рабочая база и какие лежат на диске — до дампа: по ним видно, что
+      // картинку удалили, пока снималась копия
+      `${liveDb} select to_regclass('public.media') is not null`,
+      expect.stringContaining(`${liveDb} select 'media/' || m.site_id`),
+      `${liveDb} select to_regclass('public.learn_audio') is not null`,
+      `${liveDb} select 'media/' || file from learn_audio`,
       expect.stringMatching(
         /^docker compose run --rm --no-deps -T --entrypoint sh api -c cd \/data\/ && find media /,
       ),
