@@ -4,6 +4,8 @@ import { mailOutbox, sites } from '../../db/schema'
 import { dailyMailLimits } from '../../mail/daily-limits'
 import { mailboxKey } from '../../mail/mailbox-key'
 import { memoryMailer } from '../../mail/memory-mailer'
+import { outboxRepo } from '../../mail/outbox'
+import { processOutbox } from '../../mail/worker'
 import { createTestApiForTest, type TestApi, testOrigins } from '../../testing'
 import { insertStudents } from '../learn/student-fixtures'
 import { requestCodeLimits, requestCodeSiteLimit } from './limits'
@@ -218,6 +220,42 @@ describe('пределы кодов входа: кабинет сайта и Lea
       ]),
     )
     expect(mails).toHaveLength(2)
+  })
+
+  it('письмо с прежним кодом, забранное в пачку, но ещё не отправленное, не уходит', async () => {
+    expect((await ask(learn, known)).status).toBe(200)
+    const repo = outboxRepo(api.db)
+    const [old] = await repo.claimDue({ now: new Date(), limit: 10, maxAttempts: 3 })
+    if (!old) throw new Error('письмо с кодом не поставлено в очередь')
+
+    expect((await ask(site, known)).status).toBe(200)
+    expect(await repo.startAttempt(old, new Date())).toBeUndefined()
+  })
+
+  it('прежний код, чья отправка уже шла и не удалась, повторно не уходит', async () => {
+    expect((await ask(learn, known)).status).toBe(200)
+    const repo = outboxRepo(api.db)
+    const [claimed] = await repo.claimDue({ now: new Date(), limit: 10, maxAttempts: 3 })
+    const old = claimed && (await repo.startAttempt(claimed, new Date(Date.now() + 1)))
+    if (!old) throw new Error('отправка письма с кодом не началась')
+
+    expect((await ask(site, known)).status).toBe(200)
+    await repo.markFailedAttempt(old, {
+      now: new Date(),
+      error: 'сбой',
+      permanent: false,
+      maxAttempts: 3,
+    })
+    const mailer = memoryMailer()
+    await processOutbox({
+      db: api.db,
+      mailer,
+      maxAttempts: 3,
+      now: () => new Date(Date.now() + 5 * 60_000),
+      secretBox: api.secretBox,
+    })
+    const [mail] = await api.db.select().from(mailOutbox).where(eq(mailOutbox.id, old.id))
+    expect(mail).toMatchObject({ status: 'failed', data: null })
   })
 
   it('одновременные запросы из двух мест не перешагивают предел', async () => {
