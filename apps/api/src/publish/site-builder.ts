@@ -1,5 +1,7 @@
-import { access } from 'node:fs/promises'
+import { access, readFile, rm } from 'node:fs/promises'
 import { join } from 'node:path'
+import { RELEASE_MEDIA_FILE } from '@averra/schema'
+import { z } from 'zod'
 import { errorLine } from '../log-error'
 import type { MediaStorage } from '../media/storage'
 import { BuildFailure, type SiteBuild } from './queue'
@@ -13,8 +15,6 @@ export type StaticSiteBuilderOptions = {
   /** Сколько версий сайта хранить (текущая не удаляется) */
   keepReleases: number
   storage: MediaStorage
-  /** Картинки опубликованных страниц сайта (sitesRepo.publishedMediaIds) */
-  publishedMedia: (siteId: string) => Promise<ReadonlySet<string>>
   render: Render
   log?: (message: string) => void
   now?: () => Date
@@ -31,7 +31,6 @@ export function staticSiteBuilder({
   publishDir,
   keepReleases,
   storage,
-  publishedMedia,
   render,
   log = () => {},
   now = () => new Date(),
@@ -43,9 +42,6 @@ export function staticSiteBuilder({
     let peakRssBytes: number | undefined
     let warnings: string[] = []
     try {
-      // Astro берёт снимок где-то посреди сборки. Картинку могли заменить и до него, и после, поэтому
-      // годятся стоявшие на сайте и до сборки, и после: иначе страница вышла бы без файла картинки
-      const before = await publishedMedia(siteId)
       const rendered = await render({ siteId, outDir: tmpDir, signal })
       peakRssBytes = rendered.peakRssBytes
       warnings = rendered.warnings ?? []
@@ -54,7 +50,7 @@ export function staticSiteBuilder({
         outDir: tmpDir,
         siteId,
         storage,
-        mediaIds: new Set([...before, ...(await publishedMedia(siteId))]),
+        mediaIds: await takeMediaIds(tmpDir),
         previousDir: previous ? releases.pathOf(previous) : undefined,
       })
       await pruneUnusedAssets(tmpDir)
@@ -73,6 +69,14 @@ export function staticSiteBuilder({
     }
     return { release: name, peakRssBytes, warnings }
   }
+}
+
+/** Картинки снимка, из которого собраны страницы (RELEASE_MEDIA_FILE). Из релиза файл убирается */
+async function takeMediaIds(outDir: string) {
+  const path = join(outDir, RELEASE_MEDIA_FILE)
+  const ids = z.array(z.string()).parse(JSON.parse(await readFile(path, 'utf8')))
+  await rm(path)
+  return new Set(ids)
 }
 
 /**

@@ -13,7 +13,6 @@ import { afterAll, beforeEach, describe, expect, it } from 'vitest'
 import { sites } from '../../db/schema'
 import type { SitePublisher } from '../../publish/queue'
 import { createTestApi } from '../../testing'
-import { sitesRepo } from '../sites/repo'
 
 // Тема сайта: черновик (PUT), публикация (POST /publish) с пересборкой, контраст как в админке,
 // права и совместимость с темой в прежнем формате
@@ -364,14 +363,13 @@ describe('фон-картинка, CSS окон и кольцо фокуса', (
     }
     expect(body.site.theme.background?.mediaId).toBe(mediaId)
     expect(Object.keys(body.media)).toContain(mediaId)
-    // …и в файлах релиза: без папки картинки фон на собранном сайте — 404
-    expect(await sitesRepo(db).publishedMediaIds(demoSiteId)).toContain(mediaId)
     await ok(await save(defaultTheme))
     await ok(await publish())
-    expect(await sitesRepo(db).publishedMediaIds(demoSiteId)).not.toContain(mediaId)
+    const cleared = await app.request(`/api/sites/${demoSiteId}/snapshot`)
+    expect(Object.keys(((await cleared.json()) as typeof body).media)).not.toContain(mediaId)
   })
 
-  it('картинка в CSS окон — только из медиатеки; она в снимке, релизе и «где используется»', async () => {
+  it('картинка в CSS окон — только из медиатеки; она в снимке и «где используется»', async () => {
     const missing = await save({
       ...defaultTheme,
       windowCss: ':scope { background: url(media:7b0c2a54-0d7b-4b1e-9a6f-3f1f4e2a9c11) }',
@@ -408,7 +406,6 @@ describe('фон-картинка, CSS окон и кольцо фокуса', (
     const snapshot = await app.request(`/api/sites/${demoSiteId}/snapshot`)
     const body = (await snapshot.json()) as { media: Record<string, unknown> }
     expect(Object.keys(body.media)).toContain(mediaId)
-    expect(await sitesRepo(db).publishedMediaIds(demoSiteId)).toContain(mediaId)
     await ok(await save(defaultTheme))
     await ok(await publish())
   })
