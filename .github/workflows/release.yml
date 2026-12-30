@@ -1,4 +1,4 @@
-# Выпуск версии: тег vX.Y.Z → проверки → образы api, web и voice в GHCR с этой версией.
+# Выпуск версии: тег vX.Y.Z → проверки → образы api, web и voice (что есть в версии) в GHCR.
 # Тег ставит release-please и сразу вызывает этот workflow (release-please.yml, workflow_call):
 # пуш тега от GITHUB_TOKEN workflow не запускает, поэтому на теги он и не подписан. Вручную —
 # пересобрать образы уже выпущенной версии (Actions → release → Run workflow).
@@ -32,11 +32,27 @@ permissions:
 jobs:
   check:
     runs-on: ubuntu-24.04
+    outputs:
+      targets: ${{ steps.targets.outputs.targets }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: refs/tags/${{ inputs.tag }}
           persist-credentials: false
+      # Workflow — из master, а код — с тега: у версий без озвучки (до 0.22.0) цели voice в
+      # Dockerfile нет, и её сборка роняла бы пересборку старой версии
+      - id: targets
+        run: |
+          targets=()
+          for target in api web voice; do
+            if grep -qiE "^FROM .+ AS $target[[:space:]]*\$" deploy/Dockerfile; then
+              targets+=("\"$target\"")
+            elif [[ "$target" != voice ]]; then
+              echo "в deploy/Dockerfile нет цели $target" >&2
+              exit 1
+            fi
+          done
+          echo "targets=[$(IFS=,; echo "${targets[*]}")]" >> "$GITHUB_OUTPUT"
       # Node — та, что закреплена в проекте (devEngines.runtime), а не та, что на раннере:
       # pnpm 12 и ключи подписи corepack нужны свежие
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
@@ -57,7 +73,7 @@ jobs:
       # Сбой одного образа не отменяет сборку остальных
       fail-fast: false
       matrix:
-        target: [api, web, voice]
+        target: ${{ fromJSON(needs.check.outputs.targets) }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

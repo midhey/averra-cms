@@ -83,6 +83,8 @@ if [[ -n "${FAKE_KILL_SELF_AFTER_ON:-}" && "$args" =~ $FAKE_KILL_SELF_AFTER_ON &
   : > "$S/killed"
   trap kill_self EXIT
 fi
+# FAKE_WRITE_FAILS_FROM: с первого вызова под это выражение место на диске кончилось (см. fakeWriter)
+if [[ -n "${FAKE_WRITE_FAILS_FROM:-}" && "$args" =~ $FAKE_WRITE_FAILS_FROM ]]; then : > "$S/write-fails"; fi
 # FAKE_DB_DOWN_CALLS: столько обращений к базе (своей или внешней) подряд кончаются отказом, начиная
 # с вызова под FAKE_DB_DOWN_FROM (без него — с первого)
 if [[ -n "${FAKE_DB_DOWN_CALLS:-}" ]]; then
@@ -95,6 +97,61 @@ if [[ -n "${FAKE_DB_DOWN_CALLS:-}" ]]; then
     fi
   fi
 fi
+# Каких файлов медиатеки требует база: required-media и required-audio (пути, как в архиве) — рабочая
+# база; required-*.dump — та, что в последнем дампе. FAKE_DELETE_AFTER_DUMP: сразу после каждого
+# pg_dump из медиатеки (и из рабочей базы) уходит очередной файл этого списка — как удаление
+# картинки или чистка озвучки между дампом и архивом. FAKE_BRIEF_FILE — файл, который требует только
+# первый дамп: картинку загрузили и удалили, пока снималась копия
+after_dump() {
+  local kind count path
+  for kind in media audio; do
+    cp -f "$S/required-$kind" "$S/required-$kind.dump" 2>/dev/null || : > "$S/required-$kind.dump"
+  done
+  printf x >> "$S/dumps-done"
+  count="$(wc -c < "$S/dumps-done")"
+  [[ -z "${FAKE_BRIEF_FILE:-}" || "$count" -ne 1 ]] || echo "media/$FAKE_BRIEF_FILE" >> "$S/required-media.dump"
+  path="$(printf '%s\n' ${FAKE_DELETE_AFTER_DUMP:-} | sed -n "${count}p")"
+  [[ -n "$path" ]] || return 0
+  rm -f "$S/data/media/$path"
+  for kind in media audio; do
+    [[ -f "$S/required-$kind" ]] || continue
+    grep -vxF "media/$path" "$S/required-$kind" > "$S/required.tmp"
+    mv -f "$S/required.tmp" "$S/required-$kind"
+  done
+}
+# required_query <запрос> [.dump] — ответ базы на запросы о файлах: рабочей или, с .dump, проверочной.
+# Код 1 — запрос не о них
+required_query() {
+  case "$1" in
+    *"to_regclass('public.learn_audio')"*) [[ -n "${FAKE_NO_AUDIO_TABLE:-}" ]] && echo f || echo t ;;
+    *to_regclass*) echo t ;;
+    *"from media m"*) cat "$S/required-media${2:-}" 2>/dev/null || true ;;
+    *"from learn_audio"*) cat "$S/required-audio${2:-}" 2>/dev/null || true ;;
+    *) return 1 ;;
+  esac
+}
+# FAKE_DB_HANGS_FROM: с первого вызова под это выражение обращения к базе принимаются, но не отвечают
+# (запрос ждёт блокировку, соединение зависло). Дождались конца — строка в db-hang-finished
+if [[ -n "${FAKE_DB_HANGS_FROM:-}" ]]; then
+  [[ ! "$args" =~ $FAKE_DB_HANGS_FROM ]] || : > "$S/db-hangs"
+  if [[ -e "$S/db-hangs" && ("$args" == *"exec -T postgres "* || "$args" == *" -e PGHOST "*) ]]; then
+    if [[ -x /usr/bin/sleep ]]; then /usr/bin/sleep 40; else /bin/sleep 40; fi
+    printf '%s\n' "$args" >> "$S/db-hang-finished"
+    exit 2
+  fi
+fi
+# locked <dump|load> <предел ожидания в команде> <ответ>: таблицу держит другой сеанс (FAKE_DB_LOCKED_ON).
+# С пределом команда кончается отказом, как у PostgreSQL, без него — висит
+locked() {
+  [[ "${FAKE_DB_LOCKED_ON:-}" == "$1" ]] || return 0
+  if [[ "$args" != *"$2"* ]]; then
+    if [[ -x /usr/bin/sleep ]]; then /usr/bin/sleep 40; else /bin/sleep 40; fi
+    printf '%s\n' "$args" >> "$S/db-hang-finished"
+    exit 2
+  fi
+  printf '%s\n' "$3" >&2
+  exit 1
+}
 opt() { # значение после флага: opt -d
   local flag="$1"; shift
   while [[ $# -gt 0 ]]; do [[ "$1" == "$flag" ]] && { printf '%s' "$2"; return; }; shift; done
@@ -112,12 +169,16 @@ case "$args" in
     case "$args" in
       *" pg_dump -Fc"*)
         [[ -z "${FAKE_DUMP_FAILS:-}" ]] || exit 1
+        locked dump --lock-wait-timeout= 'pg_dump: error: query failed: ERROR:  canceling statement due to statement timeout
+pg_dump: detail: Query was: LOCK TABLE public.leads IN ACCESS SHARE MODE'
         # umask процесса, в чей stdout пишется дамп: файл дампа создан с ним (на Windows права
         # файла не видны — видно, с какой маской его создавали)
         umask >> "$S/dump-umask.log"
-        printf 'DUMP %s\n' "$(cat "$(db ext)")" ;;
+        printf 'DUMP %s\n' "$(cat "$(db ext)")"
+        after_dump ;;
       *"--single-transaction"*)
         dump="$(cat)"
+        locked load 'SET LOCAL lock_timeout' 'psql:/tmp/averra-clean.sql:46: ERROR:  55P03: canceling statement due to lock timeout'
         if [[ -n "${FAKE_LOAD_FAILS:-}" ]]; then
           echo 'pg_restore: connecting to database' >&2
           echo 'psql:/tmp/averra.sql:42: ERROR:  permission denied to create extension "pg_trgm"' >&2
@@ -129,9 +190,10 @@ case "$args" in
         query="${*: -1}"
         case "$query" in
           *drizzle*) cat "$(db ext)" ;;
-          'select 1') echo 1 ;;
+          *'select id from sites'*) cat "$S/site-id" ;;
+          *'select 1') echo 1 ;;
           *server_version_num*) echo "${FAKE_EXT_SERVER_VERSION:-180006}" ;;
-          *) echo 12 ;;
+          *) required_query "$query" || echo 12 ;;
         esac ;;
     esac
     exit 0 ;;
@@ -160,13 +222,14 @@ case "$args" in
         [[ "${FAKE_RESTORE_FAILS_INTO:-}" != verify-container ]] || exit 1
         printf '%s\n' "${dump#DUMP }" > "$S/container-$name" ;;
       *drizzle*) cat "$S/container-$name" ;;
-      *) echo 12 ;;
+      *) required_query "${*: -1}" .dump || echo 12 ;;
     esac ;;
   *"compose version"*|"info") exit 0 ;;
   *" pull "*|*" pull") [[ -z "${FAKE_PULL_FAILS:-}" ]] || exit 1; exit 0 ;;
   *"exec -T postgres pg_dump"*)
     [[ -z "${FAKE_DUMP_FAILS:-}" ]] || exit 1
-    printf 'DUMP %s\n' "$(cat "$(db averra)")" ;;
+    printf 'DUMP %s\n' "$(cat "$(db averra)")"
+    after_dump ;;
   *"exec -T postgres createdb"*) : > "$(db "${@: -1}")" ;;
   *"exec -T postgres dropdb"*) rm -f "$(db "${@: -1}")" ;;
   *"exec -T postgres pg_restore"*)
@@ -198,7 +261,11 @@ case "$args" in
       exit 0
     fi
     [[ -s "$(db "$name")" ]] || exit 1
-    if [[ "$query" == *drizzle* ]]; then cat "$(db "$name")"; else echo 12; fi ;;
+    case "$query" in
+      *drizzle*) cat "$(db "$name")" ;;
+      *'select id from sites'*) cat "$S/site-id" ;;
+      *) required_query "$query" "$([[ "$name" == averra ]] || echo .dump)" || echo 12 ;;
+    esac ;;
   *" run --rm --no-deps -T --entrypoint sh api -c tar "*)
     if [[ -n "${FAKE_BAD_MEDIA:-}" ]]; then echo 'не архив'; exit 0; fi
     # Архив пишется по-настоящему; FAKE_MEDIA_TAR_CODE — с каким кодом после этого кончился tar,
@@ -222,10 +289,19 @@ case "$args" in
     echo postgres
     running="$(cat "$S/running" 2>/dev/null)"
     [[ -z "$running" || "$running" == stopped ]] || echo api
+    # Озвучка включена профилем Compose; FAKE_VOICE_DOWN — её контейнер не держится
+    [[ -n "${FAKE_VOICE_DOWN:-}" ]] || ! grep -qE '^COMPOSE_PROFILES=(.*,)?voice' "$project/.env" || echo voice
     [[ " ${FAKE_CADDY_DOWN:-} " == *" $(version) "* ]] || echo caddy ;;
   *"exec -T api node dist/server/status.js"*)
     [[ "$(cat "$S/running" 2>/dev/null)" != stopped ]] || exit 1
     echo '{"version":"from-api"}' ;;
+  *"exec -T api node dist/server/voice-check.js"*)
+    if [[ -n "${FAKE_VOICE_DOWN:-}" ]]; then echo 'Контейнер озвучки не отвечает' >&2; exit 1; fi
+    if [[ -n "${FAKE_VOICE_CHECK_FAILS:-}" ]]; then
+      echo 'Контейнер озвучки ответил 503' >&2
+      exit 1
+    fi
+    echo 'Пробная фраза записана за 1,2 с' ;;
   *"exec -T api node -e"*)
     running="$(cat "$S/running" 2>/dev/null)"
     [[ -n "$running" && "$running" != stopped && " ${FAKE_UNHEALTHY:-} " != *" $running "* ]] ;;
@@ -255,6 +331,15 @@ case "$args" in
     # Скрипт — последним аргументом, над папками томов подделки. FAKE_SH_FAILS_ON: скрипт с этой
     # подстрокой выполняется, но кончается сбоем (как упавший последний шаг)
     script="${*: -1}"
+    # FAKE_SH_REFUSES_ON: контейнер со скриптом с этой подстрокой не запускается (сбой Docker) — сам
+    # скрипт не выполняется; FAKE_SH_REFUSES_TIMES — столько раз, без неё — всегда
+    if [[ -n "${FAKE_SH_REFUSES_ON:-}" && "$script" == *"$FAKE_SH_REFUSES_ON"* ]]; then
+      printf x >> "$S/sh-refused"
+      if (($(wc -c < "$S/sh-refused") <= ${FAKE_SH_REFUSES_TIMES:-1000})); then
+        echo 'Error response from daemon: failed to create task for container' >&2
+        exit 125
+      fi
+    fi
     bash -c "${script//\/data\//$S/data/}" || exit $?
     [[ -z "${FAKE_SH_FAILS_ON:-}" || "$script" != *"$FAKE_SH_FAILS_ON"* ]] || exit 1 ;;
   *" run --rm --no-deps"*) cat > /dev/null ;;
@@ -296,9 +381,18 @@ NEXT
       "${RCLONE_CONFIG_AVERRAS3_SECRET_ACCESS_KEY:+set}" "${RCLONE_CONFIG_AVERRA_PASSWORD:-}" >> "$S/calls.log"
     case "$args" in
       *" copy /backup "*)
+        # Оборванная выгрузка: в хранилище успел попасть только дамп
+        if [[ -n "${FAKE_RCLONE_PARTIAL:-}" ]]; then
+          printf '%s/db.dump\n' "${args##*averra:}" >> "$S/remote.list"
+          exit 1
+        fi
         [[ -z "${FAKE_RCLONE_FAILS:-}" ]] || exit 1
         # Выгруженное «появляется» в хранилище: его увидит следующий lsf
-        printf '%s/\n' "${args##*averra:}" >> "$S/remote.list" ;;
+        printf "${args##*averra:}/%s\n" db.dump media.tar.gz manifest.json SHA256SUMS >> "$S/remote.list" ;;
+      *" copyto /backup/SHA256SUMS "*)
+        # Признак конца выгрузки (COMPLETE)
+        [[ -z "${FAKE_RCLONE_FAILS:-}" ]] || exit 1
+        printf '%s\n' "${args##*averra:}" >> "$S/remote.list" ;;
       *" copy averra:"*" /restore"*)
         # Скачивание: из «хранилища» $S/remote/<имя> в папку, смонтированную как /restore
         [[ -z "${FAKE_RCLONE_FAILS:-}" ]] || exit 1
@@ -308,10 +402,16 @@ NEXT
         cp -R "$S/remote/$name/." "$host/" ;;
       *" lsf "*)
         [[ -z "${FAKE_LSF_FAILS:-}" ]] || exit 1
-        printf '%s\n' ${FAKE_REMOTE:-}
+        # FAKE_REMOTE — целые копии прежних версий (четыре файла, без COMPLETE), FAKE_REMOTE_PARTIAL —
+        # оборванные (один дамп)
+        for name in ${FAKE_REMOTE:-}; do
+          printf "${name%/}/%s\n" db.dump media.tar.gz manifest.json SHA256SUMS
+        done
+        for name in ${FAKE_REMOTE_PARTIAL:-}; do printf '%s/db.dump\n' "${name%/}"; done
         cat "$S/remote.list" 2>/dev/null || true ;;
       *" purge "*)
-        [[ -z "${FAKE_PURGE_FAILS:-}" ]] || exit 1 ;;
+        [[ -z "${FAKE_PURGE_FAILS:-}" ]] || exit 1
+        [[ ! -f "$S/remote.list" ]] || { grep -v "^${args##*averra:}/" "$S/remote.list" > "$S/remote.tmp"; mv -f "$S/remote.tmp" "$S/remote.list"; } ;;
     esac ;;
   # Образы на «сервере»: теги из FAKE_IMAGE_TAGS у каждого репозитория; удалённые — в rmi.log
   "images --format {{.Tag}} "*) printf '%s\n' ${FAKE_IMAGE_TAGS:-} ;;

@@ -32,7 +32,20 @@ describe('бэкап', () => {
 
     const calls = srv.calls()
     const steps = calls.map((line) => line.replace(/ -U averra/g, ''))
+    const liveDb = 'docker compose exec -T postgres psql -d averra -tAc'
+    const verifyDb = 'docker compose exec -T postgres psql -d averra_verify -tAc'
     expect(steps).toEqual([
+      // Не осталось ли в томе служебных папок незаконченного восстановления
+      expect.stringContaining('echo none'),
+      // Каких файлов требует рабочая база и какие лежат на диске — до дампа: по ним видно, что
+      // картинку удалили, пока снималась копия
+      `${liveDb} select to_regclass('public.media') is not null`,
+      expect.stringContaining(`${liveDb} select 'media/' || m.site_id`),
+      `${liveDb} select to_regclass('public.learn_audio') is not null`,
+      `${liveDb} select 'media/' || file from learn_audio`,
+      expect.stringMatching(
+        /^docker compose run --rm --no-deps -T --entrypoint sh api -c cd \/data\/ && find media /,
+      ),
       'docker compose exec -T postgres pg_dump -d averra -Fc',
       'docker compose exec -T postgres psql -d averra -tAc select count(*) from drizzle.__drizzle_migrations',
       "docker compose exec -T postgres psql -d averra -tAc select count(*) from information_schema.tables where table_schema = 'public'",
@@ -43,10 +56,17 @@ describe('бэкап', () => {
       'docker compose exec -T postgres pg_restore -d averra_verify --no-owner --exit-on-error',
       'docker compose exec -T postgres psql -d averra_verify -tAc select count(*) from drizzle.__drizzle_migrations',
       "docker compose exec -T postgres psql -d averra_verify -tAc select count(*) from information_schema.tables where table_schema = 'public'",
+      // Каких файлов требует база из дампа — их ищут в архиве
+      `${verifyDb} select to_regclass('public.media') is not null`,
+      expect.stringContaining(`${verifyDb} select 'media/' || m.site_id`),
+      `${verifyDb} select to_regclass('public.learn_audio') is not null`,
+      `${verifyDb} select 'media/' || file from learn_audio`,
       'docker compose exec -T postgres dropdb --if-exists averra_verify',
       // Срок хранения: базы, отложенные при откате обновления, — только когда рабочая на месте
       "docker compose exec -T postgres psql -d postgres -tAc select count(*) from pg_database where datname = 'averra'",
       "docker compose exec -T postgres psql -d postgres -tAc select datname from pg_database where datname ~ '^averra_(rolled_back|failed_restore|before_restore)_'",
+      // id сайта установки: записывается один раз (averra-installation-id.test.ts)
+      expect.stringMatching(/ -d averra -qtAc set local .*; select id from sites order by /),
     ])
     // Временной базы после проверки нет
     expect(existsSync(join(srv.fake, 'db-averra_verify'))).toBe(false)
@@ -209,7 +229,8 @@ describe('бэкап', () => {
     const run = srv.run(['backup'])
     expect(run.status).toBe(1)
     expect(run.stderr).toContain('BACKUP_KEEP=0 в .env — число от 1 до 365')
-    expect(srv.calls()).toEqual([])
+    // Только вопрос о служебных папках медиатеки: не закончено ли восстановление
+    expect(srv.calls().filter((line) => !line.includes('echo none'))).toEqual([])
     expect(srv.state('backup-last.json')).toMatchObject({
       ok: false,
       kind: 'manual',
@@ -228,8 +249,10 @@ describe('бэкап', () => {
   it('служебные папки восстановления (media/.averra-*) в архив медиатеки не попадают', () => {
     const srv = server()
     const media = join(srv.fake, 'data', 'media')
-    mkdirSync(join(media, '.averra-before-restore', 'site'), { recursive: true })
-    writeFileSync(join(media, '.averra-before-restore', 'site', 'old.jpg'), 'прежняя')
+    // Прежняя медиатека удачного восстановления лежит до срока хранения: бэкапу она не мешает
+    const kept = join(media, '.averra-before-restore-20261201-030000', 'site')
+    mkdirSync(kept, { recursive: true })
+    writeFileSync(join(kept, 'old.jpg'), 'прежняя')
     mkdirSync(join(media, '.averra-restore', 'media', 'site'), { recursive: true })
     writeFileSync(join(media, '.averra-restore', 'media', 'site', 'staged.jpg'), 'из бэкапа')
     const run = srv.run(['backup'])
@@ -347,9 +370,12 @@ describe('внешнее хранилище', () => {
   it('бэкап не удался — хранилище чистится по сроку всё равно, сбой чистки виден', () => {
     const srv = server({ env: [...s3, 'BACKUP_KEEP=2'] })
     const old = `${stampAgo(5)}-scheduled`
-    const failed = srv.run(['backup'], { dumpFails: true, remote: [`${old}/`] })
+    // Самая свежая целая копия остаётся при любом сроке: старая удаляется, пока есть она
+    const last = `${stampAgo(4)}-scheduled`
+    const failed = srv.run(['backup'], { dumpFails: true, remote: [`${old}/`, `${last}/`] })
     expect(failed.status).toBe(1)
     expect(srv.calls().some((line) => line.endsWith(` purge averra:${old}`))).toBe(true)
+    expect(srv.calls().some((line) => line.endsWith(` purge averra:${last}`))).toBe(false)
     expect(srv.state('backup-last.json')).toMatchObject({ ok: false, remote: 'off' })
     const broken = srv.run(['backup'], { dumpFails: true, lsfFails: true })
     expect(broken.status).toBe(1)
@@ -369,6 +395,65 @@ describe('внешнее хранилище', () => {
     const calls = srv.calls()
     expect(calls.some((line) => line.endsWith(` purge averra:${older}`))).toBe(true)
     expect(calls.some((line) => line.endsWith(` purge averra:${lastOk}`))).toBe(false)
+  })
+
+  const purged = (srv: ReturnType<typeof server>) =>
+    srv
+      .calls()
+      .filter((line) => line.includes(' purge '))
+      .map((line) => line.split(' ').at(-1)?.replace('averra:', ''))
+
+  it('признак COMPLETE выгружается последним, имя выгруженной копии запоминается отдельно', () => {
+    const srv = server({ env: s3 })
+    expect(srv.run(['backup']).status).toBe(0)
+    const [name = ''] = srv.backups()
+    const calls = srv.calls().filter((line) => line.includes('/backup:ro'))
+    expect(calls.map((line) => line.replace(/^.*--config {2}/, ''))).toEqual([
+      `copy /backup averra:${name}`,
+      `copyto /backup/SHA256SUMS averra:${name}/COMPLETE`,
+    ])
+    expect(srv.state('remote-last.json')).toMatchObject({ name })
+    // Следующий бэкап не выгрузился: последней выгруженной остаётся прежняя
+    expect(srv.run(['backup'], { rcloneFails: true }).status).toBe(0)
+    expect(srv.state('remote-last.json')).toMatchObject({ name })
+  })
+
+  it('в бакет нельзя писать, но можно удалять — последняя целая копия остаётся, даже старше срока', () => {
+    const srv = server({ env: [...s3, 'BACKUP_KEEP=1'] })
+    const [older, last] = [6, 5].map((days) => `${stampAgo(days)}-scheduled`)
+    // Рядом — оборванная выгрузка свежее целой: за бэкап она не считается
+    const broken = `${stampAgo(0.5)}-scheduled`
+    const run = srv.run(['backup'], {
+      rcloneFails: true,
+      remote: [`${older}/`, `${last}/`],
+      remotePartial: [`${broken}/`],
+    })
+    expect(run.status, run.output).toBe(0)
+    expect(srv.state('backup-last.json')).toMatchObject({ ok: true, remote: 'failed' })
+    expect(purged(srv)).toEqual([older])
+  })
+
+  it('выгрузка оборвалась — недописанная копия не вытесняет подтверждённую', () => {
+    const srv = server({ env: [...s3, 'BACKUP_KEEP=1'] })
+    expect(srv.run(['backup']).status).toBe(0)
+    const [first = ''] = srv.backups()
+    srv.clearCalls()
+    const run = srv.run(['backup'], { rclonePartial: true })
+    expect(run.status, run.output).toBe(0)
+    expect(run.stdout).toContain(`Последняя целая копия там — ${first}`)
+    expect(purged(srv)).toEqual([])
+    const [second = ''] = srv.backups()
+    // Третья выгрузилась: лишние — и прежняя целая, и недописанная
+    expect(srv.run(['backup']).status).toBe(0)
+    expect(purged(srv)).toEqual([first, second])
+    expect(srv.state('backup-last.json')).toMatchObject({ remote: 'uploaded' })
+  })
+
+  it('недописанные выгрузки копятся не больше одной, и без единой целой последняя остаётся', () => {
+    const srv = server({ env: [...s3, 'BACKUP_KEEP=3'] })
+    const [a = '', b = ''] = [9, 8].map((days) => `${stampAgo(days)}-scheduled`)
+    expect(srv.run(['backup'], { rcloneFails: true, remotePartial: [a, b] }).status).toBe(0)
+    expect(purged(srv)).toEqual([a])
   })
 
   it('сбой выгрузки — бэкап удачный (локальный проверен), но копия видна как не выгрузившаяся', () => {

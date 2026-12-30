@@ -20,7 +20,9 @@ function voiceServer({ memoryMb = 3900, learn = true } = {}) {
       delete process.env.AVERRA_MEMINFO_FILE
     }
   }
-  return { ...srv, run }
+  const update = (fakes: Parameters<typeof srv.run>[1] = {}) =>
+    srv.run(['update', '--version', '0.7.0', '--yes'], fakes)
+  return { ...srv, run, update }
 }
 
 describe('voice', () => {
@@ -28,7 +30,9 @@ describe('voice', () => {
     const srv = voiceServer()
     const on = srv.run(['on'])
     expect(on.status, on.output).toBe(0)
-    expect(srv.calls().slice(0, 2)).toEqual([
+    // Первым идёт вопрос о служебных папках медиатеки: восстановлений ещё не было
+    expect(srv.calls()[0]).toContain('.averra-before-restore')
+    expect(srv.calls().slice(1, 3)).toEqual([
       'docker compose --profile voice pull voice',
       'docker compose up -d',
     ])
@@ -45,6 +49,43 @@ describe('voice', () => {
     expect(srv.env()).toMatch(/^COMPOSE_PROFILES=monitoring$/m)
     expect(srv.env()).toMatch(/^VOICE_URL=$/m)
     expect(srv.log('rmi.log')).toBe('ghcr.io/midhey/averra-voice:0.6.0\n')
+  })
+
+  it('on ждёт пробную фразу; не записалась — озвучка включена, но это не «готово»', () => {
+    const srv = voiceServer()
+    const ok = srv.run(['on'])
+    expect(ok.status, ok.output).toBe(0)
+    expect(ok.stdout).toContain('записала пробную фразу')
+    expect(srv.calls()).toContain(
+      'docker compose exec -T api node dist/server/voice-check.js --timeout 300',
+    )
+
+    const silent = voiceServer()
+    const run = silent.run(['on'], { voiceCheckFails: true })
+    expect(run.status, run.output).toBe(1)
+    expect(run.stderr).toContain('Контейнер озвучки ответил 503')
+    expect(run.stderr).toContain('не подтверждено')
+    expect(run.stdout).not.toContain('выберите «Сервер»')
+    // Модель могла просто загружаться дольше: настройка остаётся, сайт и админка работают
+    expect(silent.env()).toMatch(/^COMPOSE_PROFILES=monitoring,voice$/m)
+    expect(silent.running()).toBe('0.6.0')
+  })
+
+  it.each([
+    ['контейнер не работает', { voiceDown: true }, true],
+    ['контейнер работает, а модель не загрузилась', { voiceCheckFails: true }, true],
+    ['озвучка в порядке', {}, false],
+  ])('обновление с включённой озвучкой: %s', (_title, fakes, warns) => {
+    const srv = voiceServer()
+    expect(srv.run(['on']).status).toBe(0)
+    srv.clearCalls()
+    const run = srv.update({ nextVoice: true, ...fakes })
+    // Предупреждение, а не ошибка: сайт и админка работают на новой версии
+    expect(run.status, run.output).toBe(0)
+    expect(srv.running()).toBe('0.7.0')
+    expect(srv.state('update-last.json')).toMatchObject({ result: 'updated' })
+    expect(srv.calls().filter((line) => line.includes('voice-check.js'))).toHaveLength(1)
+    expect(run.output.includes('пробная фраза не записалась'), run.output).toBe(warns)
   })
 
   it('отказывает без изменений: мало памяти, места, нет образа или модуля обучения', () => {

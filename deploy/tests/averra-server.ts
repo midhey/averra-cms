@@ -11,7 +11,7 @@ import {
   writeFileSync,
 } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join, relative } from 'node:path'
+import { dirname, join, relative } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { afterAll } from 'vitest'
 import { bash, pathEntry, posix, systemBin, tempDir } from './bash'
@@ -70,16 +70,28 @@ export type Fakes = {
   dbDownCalls?: number
   /** С какого вызова docker (регулярное выражение) база не отвечает; без него — с первого */
   dbDownFrom?: string
+  /** С какого вызова docker (регулярное выражение) база принимает запросы, но не отвечает на них */
+  dbHangsFrom?: string
+  /** Таблицу внешней базы держит другой сеанс: страховочный дамп (dump) или загрузка (load) её ждут */
+  dbLockedOn?: 'dump' | 'load'
   /** Сколько секунд откат ждёт ответа базы (AVERRA_DB_TIMEOUT) */
   dbTimeout?: number
   /** В образе нет compose.yaml и averra.sh */
   noDeployFiles?: boolean
   /** В compose.yaml новой версии есть сервис озвучки */
   nextVoice?: boolean
+  /** Контейнер озвучки не держится в running (модель не загрузилась, мало памяти) */
+  voiceDown?: boolean
+  /** Пробная фраза озвучки не записалась */
+  voiceCheckFails?: boolean
   /** rclone copy падает */
   rcloneFails?: boolean
-  /** Что лежит во внешнем хранилище (rclone lsf) */
+  /** Выгрузка обрывается: в хранилище успевает попасть только дамп */
+  rclonePartial?: boolean
+  /** Целые копии прежних версий во внешнем хранилище (rclone lsf): без признака COMPLETE */
   remote?: string[]
+  /** Оборванные выгрузки во внешнем хранилище: один дамп */
+  remotePartial?: string[]
   /** rclone lsf падает */
   lsfFails?: boolean
   /** rclone purge падает */
@@ -101,10 +113,22 @@ export type Fakes = {
   lockHeld?: boolean
   /** Скрипт sh из контейнера API с этой подстрокой выполняется, но кончается сбоем */
   shFailsOn?: string
+  /** Контейнер со скриптом sh с этой подстрокой не запускается: скрипт не выполняется */
+  shRefusesOn?: string
+  /** Столько раз подряд, потом — как обычно; без него — всегда */
+  shRefusesTimes?: number
   /** Перенос этой записи тома медиатеки в .averra-before-restore падает (кончилось место) */
   mvFailsOn?: string
   /** Возврат этой записи из .averra-before-restore в корень тома падает */
   mvBackFailsOn?: string
+  /** Перенос этой записи (содержимое бэкапа) из корня тома в .averra-restore-aside падает */
+  mvAsideFailsOn?: string
+  /** На диск не пишется: install, cp или mktemp с аргументами под это выражение bash падает */
+  writeFailsOn?: string
+  /** С какого вызова docker (регулярное выражение) это начинается; без него — сразу */
+  writeFailsFrom?: string
+  /** rmdir падает: обрыв между возвратом последней папки и уборкой служебных */
+  rmdirFails?: boolean
   /**
    * curl не достучался до источника релизов (нет сети); http — источник ответил 4xx/5xx;
    * too-big — ответ больше предела
@@ -139,6 +163,15 @@ export type Fakes = {
    */
   killAfterOn?: string
   killSelfAfterOn?: string
+  /**
+   * Файлы медиатеки, которые удаляют между дампом и архивом: по одному после каждого pg_dump (и из
+   * рабочей базы тоже — следующий дамп их уже не требует)
+   */
+  deleteAfterDump?: string[]
+  /** Картинка, которую загрузили после начала бэкапа и удалили до архива: она есть только в первом дампе */
+  briefFile?: string
+  /** В базе из дампа нет таблицы озвучки (бэкап прежней версии) */
+  noAudioTable?: boolean
   /** Что внешняя база отвечает на show server_version_num (по умолчанию PostgreSQL 18) */
   extServerVersion?: string
   /** Фиксированное время для проверки совпавших имён страховочных дампов */
@@ -197,19 +230,21 @@ done
 
 /**
  * mv: перенос записи с именем FAKE_MV_FAILS_ON в .averra-before-restore падает (кончилось место),
- * возврат записи FAKE_MV_BACK_FAILS_ON из неё в корень тома — тоже; остальные записи той же
- * команды переносятся. Всё прочее — настоящий mv
+ * возврат записи FAKE_MV_BACK_FAILS_ON из неё в корень тома и перенос FAKE_MV_ASIDE_FAILS_ON в
+ * .averra-restore-aside — тоже; остальные записи той же команды переносятся. Всё прочее — настоящий mv
  */
 const FAKE_MV = `#!/usr/bin/env bash
 broken=''
 [[ "$1 $2" != "-t .averra-before-restore" ]] || broken="\${FAKE_MV_FAILS_ON:-}"
 [[ "$1 $2" != "-t ." ]] || broken="\${FAKE_MV_BACK_FAILS_ON:-}"
+[[ "$1 $2" != "-t .averra-restore-aside" ]] || broken="\${FAKE_MV_ASIDE_FAILS_ON:-}"
 if [[ -n "$broken" ]]; then
   dir="$2"
   shift 2
   code=0
   for source in "$@"; do
-    if [[ "\${source##*/}" == "$broken" ]]; then
+    # Возврат — только из .averra-before-restore: распакованный бэкап встаёт в корень той же командой
+    if [[ "\${source##*/}" == "$broken" && ! ("$dir" == . && "$source" == *.averra-restore/media/*) ]]; then
       echo "mv: cannot move '$source': No space left on device" >&2
       code=1
     else
@@ -219,6 +254,21 @@ if [[ -n "$broken" ]]; then
   exit $code
 fi
 exec ${systemBin}/mv "$@"
+`
+
+/**
+ * install, cp и mktemp: с аргументами под FAKE_WRITE_FAILS_ON — как при полном диске: в файле
+ * назначения остаётся начало, код 1. Остальные вызовы — настоящие. FAKE_WRITE_FAILS_FROM — диск
+ * кончился не сразу, а с этого вызова docker (отметку write-fails ставит его подделка)
+ */
+const fakeWriter = (name: string) => `#!/usr/bin/env bash
+if [[ -n "\${FAKE_WRITE_FAILS_ON:-}" && "${name} $*" =~ $FAKE_WRITE_FAILS_ON &&
+  (-z "\${FAKE_WRITE_FAILS_FROM:-}" || -e "$FAKE_STATE/write-fails") ]]; then
+  [[ ${name} == mktemp ]] || head -c 5 "\${@: -2:1}" > "\${@: -1}"
+  echo "${name}: No space left on device" >&2
+  exit 1
+fi
+exec ${systemBin}/${name} "$@"
 `
 
 const FAKE_DOCKER = readFileSync(
@@ -232,6 +282,9 @@ const BASE_ENV = [
   'SITE_DOMAIN=example.ru',
   'BACKUP_PASSPHRASE=парольшифрованиябэкапов',
 ]
+
+/** id сайта, который подделка базы отвечает на запрос о сайте установки */
+export const SITE_ID = '0b3f2c4e-1d2a-4c5b-8e9f-0a1b2c3d4e5f'
 
 /** Папка установки, как её оставляет install.sh: averra.sh, compose.yaml, .env, состояние */
 /** Пароль внешней базы со знаками, которые ломают адреса и .env: @ $ # % : */
@@ -269,6 +322,8 @@ export function server(options: { env?: string[]; migrations?: number; external?
     join(fake, options.external ? 'db-ext' : 'db-averra'),
     `${options.migrations ?? 15}\n`,
   )
+  // id сайта установки в базе (своей и внешней)
+  writeFileSync(join(fake, 'site-id'), `${SITE_ID}\n`)
   writeFileSync(join(fake, 'running'), '0.6.0\n')
   writeFileSync(join(fake, 'data', 'media', 'site', 'original.jpg'), 'картинка')
   const write = (name: string, body: string) => {
@@ -305,6 +360,16 @@ printf 'Filesystem 1024-blocks Used Available Capacity Mounted on\\nfake 9999999
   write('setsid', '#!/usr/bin/env bash\nexec "$@"\n')
   write('systemd-run', FAKE_SYSTEMD_RUN)
   write('mv', FAKE_MV)
+  for (const name of ['install', 'cp', 'mktemp']) write(name, fakeWriter(name))
+  write(
+    'rmdir',
+    `#!/usr/bin/env bash
+[[ -z "\${FAKE_RMDIR_FAILS:-}" ]] || exit 1
+exec ${systemBin}/rmdir "$@"
+`,
+  )
+  // Сброс дисков всей машины тестам не нужен
+  write('sync', '#!/usr/bin/env bash\nexit 0\n')
   write('curl', FAKE_CURL)
   // systemctl и chown — только запоминают: тесты не трогают systemd машины и владельцев файлов
   write('systemctl', FAKE_SYSTEMCTL)
@@ -344,10 +409,16 @@ printf 'Filesystem 1024-blocks Used Available Capacity Mounted on\\nfake 9999999
     if (fakes.mediaRunCode) env.FAKE_MEDIA_RUN_CODE = String(fakes.mediaRunCode)
     if (fakes.dbDownCalls) env.FAKE_DB_DOWN_CALLS = String(fakes.dbDownCalls)
     if (fakes.dbDownFrom) env.FAKE_DB_DOWN_FROM = fakes.dbDownFrom
+    if (fakes.dbHangsFrom) env.FAKE_DB_HANGS_FROM = fakes.dbHangsFrom
+    if (fakes.dbLockedOn) env.FAKE_DB_LOCKED_ON = fakes.dbLockedOn
     if (fakes.noDeployFiles) env.FAKE_NO_DEPLOY_FILES = '1'
     if (fakes.nextVoice) env.FAKE_NEXT_VOICE = '1'
+    if (fakes.voiceDown) env.FAKE_VOICE_DOWN = '1'
+    if (fakes.voiceCheckFails) env.FAKE_VOICE_CHECK_FAILS = '1'
     if (fakes.rcloneFails) env.FAKE_RCLONE_FAILS = '1'
+    if (fakes.rclonePartial) env.FAKE_RCLONE_PARTIAL = '1'
     if (fakes.remote) env.FAKE_REMOTE = fakes.remote.join(' ')
+    if (fakes.remotePartial) env.FAKE_REMOTE_PARTIAL = fakes.remotePartial.join(' ')
     if (fakes.lsfFails) env.FAKE_LSF_FAILS = '1'
     if (fakes.purgeFails) env.FAKE_PURGE_FAILS = '1'
     if (fakes.caddyDown) env.FAKE_CADDY_DOWN = fakes.caddyDown.join(' ')
@@ -356,14 +427,23 @@ printf 'Filesystem 1024-blocks Used Available Capacity Mounted on\\nfake 9999999
     if (fakes.detach) env.AVERRA_DETACH = fakes.detach
     if (fakes.lockHeld) env.FAKE_LOCKED = '1'
     if (fakes.shFailsOn) env.FAKE_SH_FAILS_ON = fakes.shFailsOn
+    if (fakes.shRefusesOn) env.FAKE_SH_REFUSES_ON = fakes.shRefusesOn
+    if (fakes.shRefusesTimes) env.FAKE_SH_REFUSES_TIMES = String(fakes.shRefusesTimes)
     if (fakes.mvFailsOn) env.FAKE_MV_FAILS_ON = fakes.mvFailsOn
     if (fakes.mvBackFailsOn) env.FAKE_MV_BACK_FAILS_ON = fakes.mvBackFailsOn
+    if (fakes.mvAsideFailsOn) env.FAKE_MV_ASIDE_FAILS_ON = fakes.mvAsideFailsOn
+    if (fakes.rmdirFails) env.FAKE_RMDIR_FAILS = '1'
+    if (fakes.writeFailsOn) env.FAKE_WRITE_FAILS_ON = fakes.writeFailsOn
+    if (fakes.writeFailsFrom) env.FAKE_WRITE_FAILS_FROM = fakes.writeFailsFrom
     if (fakes.extDown) env.FAKE_EXT_DOWN = '1'
     if (fakes.loadFails) env.FAKE_LOAD_FAILS = '1'
     if (fakes.killSelfOn) env.FAKE_KILL_SELF_ON = fakes.killSelfOn
     if (fakes.killAfterOn) env.FAKE_KILL_AFTER_ON = fakes.killAfterOn
     if (fakes.killSelfAfterOn) env.FAKE_KILL_SELF_AFTER_ON = fakes.killSelfAfterOn
     if (fakes.extServerVersion) env.FAKE_EXT_SERVER_VERSION = fakes.extServerVersion
+    if (fakes.deleteAfterDump) env.FAKE_DELETE_AFTER_DUMP = fakes.deleteAfterDump.join(' ')
+    if (fakes.briefFile) env.FAKE_BRIEF_FILE = fakes.briefFile
+    if (fakes.noAudioTable) env.FAKE_NO_AUDIO_TABLE = '1'
     if (fakes.now) env.FAKE_NOW = fakes.now
     if (fakes.upFailsOnce) env.FAKE_UP_FAILS_ONCE = '1'
     if (fakes.signalSelfOn) env.FAKE_SIGNAL_SELF_ON = fakes.signalSelfOn
@@ -418,6 +498,21 @@ printf 'Filesystem 1024-blocks Used Available Capacity Mounted on\\nfake 9999999
       .filter((entry) => entry.isFile())
       .map((entry) => posix(relative(mediaRoot, join(entry.parentPath, entry.name))))
       .sort()
+  /** То же с содержимым: путь → текст файла */
+  const mediaContent = () =>
+    Object.fromEntries(media().map((path) => [path, readFileSync(join(mediaRoot, path), 'utf8')]))
+  /** Записать файл в том медиатеки (папки создаются) */
+  function putMedia(path: string, content: string) {
+    mkdirSync(dirname(join(mediaRoot, path)), { recursive: true })
+    writeFileSync(join(mediaRoot, path), content)
+  }
+  /** Каких файлов медиатеки требует рабочая база: картинки и записи озвучки (пути в томе) */
+  function requireFiles(files: { media?: string[]; audio?: string[] }) {
+    for (const [kind, paths] of Object.entries(files)) {
+      const lines = paths.map((path) => `media/${path}\n`)
+      writeFileSync(join(fake, `required-${kind}`), lines.join(''))
+    }
+  }
   /** Запуски API и картинки в медиатеке в ту минуту: из них API собирает сайты */
   const builds = () =>
     (existsSync(join(fake, 'builds.log')) ? readFileSync(join(fake, 'builds.log'), 'utf8') : '')
@@ -449,6 +544,9 @@ printf 'Filesystem 1024-blocks Used Available Capacity Mounted on\\nfake 9999999
     waitWorker,
     running,
     media,
+    mediaContent,
+    putMedia,
+    requireFiles,
     builds,
   }
 }

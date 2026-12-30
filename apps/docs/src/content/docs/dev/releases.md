@@ -94,9 +94,13 @@ workflow с её тегом (`v0.1.0`). Тег проверяется шабло
 ```bash
 docker build -f deploy/Dockerfile --target api --build-arg AVERRA_VERSION=0.1.0 \
   -t ghcr.io/midhey/averra-api:0.1.0 .
-docker build -f deploy/Dockerfile --target web -t ghcr.io/midhey/averra-web:0.1.0 .
+docker build -f deploy/Dockerfile --target web --build-arg AVERRA_VERSION=0.1.0 \
+  -t ghcr.io/midhey/averra-web:0.1.0 .
 docker build -f deploy/Dockerfile --target voice -t ghcr.io/midhey/averra-voice:0.1.0 .
 ```
+
+Версии до 0.22.0 собираются без последней команды: цели `voice` в их `Dockerfile` нет. `release.yml`
+это проверяет сам: собирает те цели, что есть в `Dockerfile` тега.
 
 Почему образы из GHCR, а не сборка на месте, — [Образы в GHCR](/averra-cms/decisions/ghcr-images/).
 

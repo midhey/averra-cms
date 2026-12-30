@@ -11,9 +11,10 @@ describe('обновление', () => {
     const srv = server()
     const run = srv.run(['update', '--version', '0.7.0', '--yes'], { migratesOn: '0.7.0' })
     expect(run.status, run.output).toBe(0)
+    // Без запросов к базе и вопроса о служебных папках медиатеки (echo none)
     const calls = srv
       .calls()
-      .filter((line) => !/postgres (psql|dropdb|createdb|pg_restore)/.test(line))
+      .filter((line) => !/postgres (psql|dropdb|createdb|pg_restore)|echo none/.test(line))
     expect(calls).toEqual([
       'docker compose pull api caddy',
       'docker run --rm --entrypoint cat ghcr.io/midhey/averra-api:0.7.0 /app/deploy/compose.yaml',
@@ -22,6 +23,7 @@ describe('обновление', () => {
       expect.stringMatching(/^docker compose -f \S+\/\.next\/compose\.yaml pull$/),
       // Прежний API остановлен до дампа: всё, что он принял, есть в бэкапе
       'docker compose stop api',
+      expect.stringMatching(/^docker compose run --rm .* api -c cd \/data\/ && find media /),
       'docker compose exec -T postgres pg_dump -U averra -d averra -Fc',
       expect.stringMatching(/^docker compose run --rm --no-deps -T --entrypoint sh api -c tar /),
       'docker compose up -d api',
@@ -101,7 +103,8 @@ describe('обновление', () => {
     )
     const run = srv.run(['update', '--version', '0.7.0', '--yes'], { freeKb: 500 * 1024 })
     expect(run.status).toBe(1)
-    expect(srv.calls()).toEqual([])
+    // Только вопрос о служебных папках медиатеки: не закончено ли восстановление
+    expect(srv.calls().filter((line) => !line.includes('echo none'))).toEqual([])
     expect(srv.env()).toMatch(/^AVERRA_VERSION=0\.6\.0$/m)
     expect(srv.state('update-last.json')).toMatchObject({
       result: 'failed',
@@ -377,7 +380,7 @@ describe('обновление', () => {
       calls.findIndex((line, index) => index > started && match(line))
     const stop = after((line) => line.endsWith('compose stop api'))
     const count = after((line) =>
-      line.includes('-d averra -tAc select count(*) from drizzle.__drizzle_migrations'),
+      / -d averra .*select count\(\*\) from drizzle\.__drizzle_migrations$/.test(line),
     )
     expect(started).toBeGreaterThan(-1)
     expect(stop).toBeGreaterThan(started)
