@@ -390,6 +390,41 @@ describe('запись', () => {
     expect(screen.getByText(/Поле «Условия → Срок» убрали из типа.*5 дней и ночь/)).toBeTruthy()
   })
 
+  it('вложенное поле убрали, а экран ещё не знает: после отказа он перечитывает тип', async () => {
+    const terms = (inner: object[]) =>
+      RecordFields.parse([{ type: 'group', name: 'terms', label: 'Условия', fields: inner }])
+    const term = { type: 'text', name: 'term', label: 'Срок' }
+    const unit = { type: 'text', name: 'unit', label: 'Единица' }
+    type = { ...type, fields: [...type.fields, ...terms([term, unit])] }
+    record = recordView({
+      content: { values: { price: '9 000 ₽', terms: { term: '5 дней', unit: 'сутки' } } },
+    })
+    const { user } = await open()
+    await user.type(field('Срок'), ' и ночь')
+    type = {
+      ...type,
+      fields: [...type.fields.filter(({ name }) => name !== 'terms'), ...terms([unit])],
+    }
+    // Вложенное поле, которого у типа нет, API не пропускает молча
+    const issue = {
+      path: 'content.values.terms.term',
+      message: 'Поля с ключом «term» у типа записей нет',
+    }
+    refusal = { status: 422, error: error('invalid', 'Данные не прошли проверку', [issue]) }
+    await user.click(button('Сохранить черновик'))
+    await screen.findByText(/^Не сохранено: Данные не прошли проверку/)
+    await waitFor(() => expect(screen.queryByLabelText('Срок')).toBeNull())
+    expect(screen.getByText(/Поле «Условия → Срок» убрали из типа.*5 дней и ночь/)).toBeTruthy()
+    refusal = undefined
+    await user.type(field('Единица'), '!')
+    await user.click(button('Сохранить черновик'))
+    await screen.findByText(/^Черновик сохранён/)
+    expect(requests.at(-1)?.body).toMatchObject({
+      content: { values: { terms: { unit: 'сутки!' } } },
+    })
+    expect(JSON.stringify(requests.at(-1)?.body)).not.toMatch(/"term"/)
+  })
+
   it('поле убрали, а экран ещё не знает: правка не пропадает молча под «Черновик сохранён»', async () => {
     const { user } = await open()
     await user.type(field('Цена'), '!')
