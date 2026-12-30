@@ -250,10 +250,18 @@ case "$args" in
     echo postgres
     running="$(cat "$S/running" 2>/dev/null)"
     [[ -z "$running" || "$running" == stopped ]] || echo api
+    # Озвучка включена профилем Compose; FAKE_VOICE_DOWN — её контейнер не держится
+    [[ -n "${FAKE_VOICE_DOWN:-}" ]] || ! grep -qE '^COMPOSE_PROFILES=(.*,)?voice' "$project/.env" || echo voice
     [[ " ${FAKE_CADDY_DOWN:-} " == *" $(version) "* ]] || echo caddy ;;
   *"exec -T api node dist/server/status.js"*)
     [[ "$(cat "$S/running" 2>/dev/null)" != stopped ]] || exit 1
     echo '{"version":"from-api"}' ;;
+  *"exec -T api node dist/server/voice-check.js"*)
+    if [[ -n "${FAKE_VOICE_CHECK_FAILS:-}" ]]; then
+      echo 'Контейнер озвучки ответил 503' >&2
+      exit 1
+    fi
+    echo 'Пробная фраза записана за 1,2 с' ;;
   *"exec -T api node -e"*)
     running="$(cat "$S/running" 2>/dev/null)"
     [[ -n "$running" && "$running" != stopped && " ${FAKE_UNHEALTHY:-} " != *" $running "* ]] ;;

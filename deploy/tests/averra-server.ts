@@ -53,6 +53,10 @@ export type Fakes = {
   noDeployFiles?: boolean
   /** В compose.yaml новой версии есть сервис озвучки */
   nextVoice?: boolean
+  /** Контейнер озвучки не держится в running (модель не загрузилась, мало памяти) */
+  voiceDown?: boolean
+  /** Пробная фраза озвучки не записалась */
+  voiceCheckFails?: boolean
   /** rclone copy падает */
   rcloneFails?: boolean
   /** Выгрузка обрывается: в хранилище успевает попасть только дамп */
@@ -375,6 +379,8 @@ exec /usr/bin/rmdir "$@"
     if (fakes.dbHangsFrom) env.FAKE_DB_HANGS_FROM = fakes.dbHangsFrom
     if (fakes.noDeployFiles) env.FAKE_NO_DEPLOY_FILES = '1'
     if (fakes.nextVoice) env.FAKE_NEXT_VOICE = '1'
+    if (fakes.voiceDown) env.FAKE_VOICE_DOWN = '1'
+    if (fakes.voiceCheckFails) env.FAKE_VOICE_CHECK_FAILS = '1'
     if (fakes.rcloneFails) env.FAKE_RCLONE_FAILS = '1'
     if (fakes.rclonePartial) env.FAKE_RCLONE_PARTIAL = '1'
     if (fakes.remote) env.FAKE_REMOTE = fakes.remote.join(' ')

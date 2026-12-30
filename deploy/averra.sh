@@ -124,7 +124,8 @@ averra-update-resume при старте сервера — закончит о�
 BACKUP_S3_PREFIX, BACKUP_S3_ACCESS_KEY_ID, BACKUP_S3_SECRET_ACCESS_KEY. Копия шифруется паролем
 BACKUP_PASSPHRASE. Сколько ждать готовности API при update и restore — переменная окружения
 AVERRA_READY_TIMEOUT (секунды, по умолчанию 180): sudo AVERRA_READY_TIMEOUT=300 averra.sh update …
-Сколько откат обновления ждёт ответа базы — AVERRA_DB_TIMEOUT (по умолчанию 900).
+Сколько откат обновления ждёт ответа базы — AVERRA_DB_TIMEOUT (по умолчанию 900), сколько voice on
+ждёт пробную фразу — AVERRA_VOICE_TIMEOUT (по умолчанию 300).
 EOF
 }
 
@@ -2606,6 +2607,12 @@ complete_update() {
     say 'averra.sh новой версии не нашёлся (.next): оставлен прежний'
   fi
   drop_next
+  # Сайт и админка работают и без озвучки: обновление удалось, но промолчать нельзя — уроки остались
+  # бы без новых записей, и до админки об этом никто бы не узнал
+  if voice_enabled && grep -q AVERRA_VOICE_IMAGE "$AVERRA_DIR/compose.yaml" &&
+    ! grep -qx voice <<<"$(compose ps --status running --services 2>/dev/null)"; then
+    say "Внимание: озвучка на сервере включена, но её контейнер не работает. На сайт и админку это не влияет, новые фразы уроков не записываются. Лог: docker compose --project-directory $AVERRA_DIR logs voice; перезапустить — $AVERRA_DIR/averra.sh voice on"
+  fi
   say "Готово: версия $(run_get TO). Бэкап перед обновлением — $(run_get BACKUP)"
   update_finish updated false ''
 }
@@ -4030,6 +4037,9 @@ cmd_status() {
 VOICE_MIN_MEMORY_KB=$((3584 * 1024))
 VOICE_MIN_FREE_KB=$((3 * 1024 * 1024))
 
+# Сколько voice on ждёт пробную фразу, секунд: первая загружает модель, на слабом сервере — минуты
+VOICE_CHECK_TIMEOUT="${AVERRA_VOICE_TIMEOUT:-300}"
+
 voice_enabled() { [[ ",$(env_get COMPOSE_PROFILES)," == *,voice,* ]]; }
 
 # Прочие профили Compose из .env остаются как были
@@ -4096,7 +4106,12 @@ cmd_voice() {
     compose up -d || true
     fail 'с озвучкой сервисы не запустились, вернул как было. Лог: docker compose logs api voice'
   fi
-  say 'Озвучка на сервере включена. В админке откройте «Обучение → Озвучка» и выберите «Сервер».'
+  # Контейнер запускается и тогда, когда модель в нём не загружается: работает ли озвучка, видно
+  # только по записанной фразе
+  step "Жду пробную фразу (до $VOICE_CHECK_TIMEOUT с): первая загружает модель"
+  compose exec -T api node dist/server/voice-check.js --timeout "$VOICE_CHECK_TIMEOUT" ||
+    fail "озвучка включена, но пробная фраза не записалась (причина выше): работает ли она, не подтверждено. Сайт и админка работают. Лог: docker compose --project-directory $AVERRA_DIR logs voice. Проверить ещё раз — $AVERRA_DIR/averra.sh voice on, выключить — $AVERRA_DIR/averra.sh voice off"
+  say 'Озвучка на сервере включена и записала пробную фразу. В админке откройте «Обучение → Озвучка» и выберите «Сервер».'
 }
 
 # ── Команды ────────────────────────────────────────────────────────────────────────────────

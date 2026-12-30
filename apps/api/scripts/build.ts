@@ -43,6 +43,8 @@ const entryPoints = {
   'learn-import': 'src/cli/learn-import.ts',
   // Разбор ответа источника релизов: его зовёт averra.sh check-update в контейнере без сети
   'release-info': 'src/cli/release-info.ts',
+  // Проба контейнера озвучки: её зовёт averra.sh voice on
+  'voice-check': 'src/cli/voice-check.ts',
 }
 
 rmSync(outdir, { recursive: true, force: true })
