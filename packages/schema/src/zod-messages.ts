@@ -21,6 +21,23 @@ export function setupZodMessages() {
       if (issue.code === 'too_big' && issue.origin === 'array') {
         return `Максимум элементов: ${issue.maximum}`
       }
+      // Число набирают в обычном поле, и «1 500» или «12 м» приходит строкой: стандартное
+      // «ожидалось число, получено string» человеку не говорит, что поправить
+      if (issue.code === 'invalid_type' && issue.expected === 'number') {
+        return typeof issue.input === 'string'
+          ? 'Нужно число: только цифры, без пробелов и букв'
+          : undefined
+      }
+      if (issue.code === 'invalid_type' && issue.expected === 'int') return 'Нужно целое число'
+      // Обязательный текст ещё не набрали (адрес ссылки при набранном тексте кнопки): то же, что
+      // пустая строка, а не «ожидалось string, получено undefined»
+      if (
+        issue.code === 'invalid_type' &&
+        issue.expected === 'string' &&
+        issue.input === undefined
+      ) {
+        return 'Поле не может быть пустым'
+      }
       return undefined
     },
   })
