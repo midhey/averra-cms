@@ -98,6 +98,8 @@ export type Fakes = {
   mvAsideFailsOn?: string
   /** На диск не пишется: install, cp или mktemp с аргументами под это выражение bash падает */
   writeFailsOn?: string
+  /** С какого вызова docker (регулярное выражение) это начинается; без него — сразу */
+  writeFailsFrom?: string
   /** rmdir падает: обрыв между возвратом последней папки и уборкой служебных */
   rmdirFails?: boolean
   /**
@@ -227,10 +229,12 @@ exec /usr/bin/mv "$@"
 
 /**
  * install, cp и mktemp: с аргументами под FAKE_WRITE_FAILS_ON — как при полном диске: в файле
- * назначения остаётся начало, код 1. Остальные вызовы — настоящие
+ * назначения остаётся начало, код 1. Остальные вызовы — настоящие. FAKE_WRITE_FAILS_FROM — диск
+ * кончился не сразу, а с этого вызова docker (отметку write-fails ставит его подделка)
  */
 const fakeWriter = (name: string) => `#!/usr/bin/env bash
-if [[ -n "\${FAKE_WRITE_FAILS_ON:-}" && "${name} $*" =~ $FAKE_WRITE_FAILS_ON ]]; then
+if [[ -n "\${FAKE_WRITE_FAILS_ON:-}" && "${name} $*" =~ $FAKE_WRITE_FAILS_ON &&
+  (-z "\${FAKE_WRITE_FAILS_FROM:-}" || -e "$FAKE_STATE/write-fails") ]]; then
   [[ ${name} == mktemp ]] || head -c 5 "\${@: -2:1}" > "\${@: -1}"
   echo "${name}: No space left on device" >&2
   exit 1
@@ -400,6 +404,7 @@ exec /usr/bin/rmdir "$@"
     if (fakes.mvAsideFailsOn) env.FAKE_MV_ASIDE_FAILS_ON = fakes.mvAsideFailsOn
     if (fakes.rmdirFails) env.FAKE_RMDIR_FAILS = '1'
     if (fakes.writeFailsOn) env.FAKE_WRITE_FAILS_ON = fakes.writeFailsOn
+    if (fakes.writeFailsFrom) env.FAKE_WRITE_FAILS_FROM = fakes.writeFailsFrom
     if (fakes.extDown) env.FAKE_EXT_DOWN = '1'
     if (fakes.loadFails) env.FAKE_LOAD_FAILS = '1'
     if (fakes.killSelfOn) env.FAKE_KILL_SELF_ON = fakes.killSelfOn

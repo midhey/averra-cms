@@ -145,6 +145,10 @@ describe('незаконченное восстановление', () => {
       mediaDump: safety.split(/[\\/]/).at(-1),
     })
     expect(srv.run(['backup']).status).toBe(1)
+    // Docker не ответил ровно на вопрос о папках тома: это не «всё в порядке»
+    const silent = srv.run(['backup'], { shRefusesOn: 'echo none', shRefusesTimes: 1 })
+    expect(silent.status, silent.output).toBe(1)
+    expect(silent.stderr).toContain('том медиатеки не прочитался')
     expect(srv.backups()).toEqual([name])
     const back = srv.run(['restore-dump', safety, '--yes'])
     expect(back.status, back.output).toBe(0)
@@ -172,6 +176,51 @@ describe('незаконченное восстановление', () => {
     expect(srv.run(['backup']).status).toBe(0)
   })
 
+  it.each([
+    ['пропал', null],
+    ['испорчен', '{"kind":"ba'],
+  ])('итог восстановления %s — судим по служебным папкам тома', (_how, content) => {
+    const { srv, name, root } = halfway({ env: ['BACKUP_KEEP=1'] })
+    const file = join(srv.dir, 'state', 'restore-last.json')
+    if (content === null) rmSync(file)
+    else writeFileSync(file, content)
+    const refused = srv.run(['backup', '--kind', 'scheduled'])
+    expect(refused.status).toBe(1)
+    expect(refused.stderr).toContain('итог прошлого восстановления пропал')
+    expect(srv.backups()).toEqual([name])
+    // Человек вернул картинки сам
+    renameSync(join(root, '.averra-before-restore', 'site'), join(root, 'site'))
+    rmSync(join(root, '.averra-before-restore'), { recursive: true })
+    const after = srv.run(['backup'])
+    expect(after.status, after.output).toBe(0)
+  })
+
+  it('внешняя база: сорвался restore-dump — прошлое восстановление остаётся незаконченным', () => {
+    const srv = server({ external: true })
+    expect(srv.run(['backup']).status).toBe(0)
+    const [name = ''] = srv.backups()
+    writeFileSync(join(srv.fake, 'db-ext'), '17\n')
+    // База уже из бэкапа, медиатеку подменить не успели
+    expect(
+      srv.run(['restore', name, '--yes'], { killSelfAfterOn: '--single-transaction' }).status,
+    ).not.toBe(0)
+    const [safety = ''] = readdirSync(join(srv.dir, 'backups')).filter((f) => f.endsWith('.dump'))
+    const back = ['restore-dump', join(srv.dir, 'backups', safety), '--yes']
+    for (const fakes of [{ restoreFailsInto: 'verify-container' }, { loadFails: true }]) {
+      expect(srv.run(back, fakes).status).toBe(1)
+      expect(srv.state('restore-last.json')).toMatchObject({
+        kind: 'backup',
+        result: 'in-progress',
+        safetyDump: safety,
+      })
+      expect(srv.run(['backup']).status).toBe(1)
+      expect(srv.backups()).toEqual([name])
+    }
+    expect(srv.run(back).status).toBe(0)
+    expect(srv.migrations('ext')).toBe('17')
+    expect(srv.run(['backup']).status).toBe(0)
+  })
+
   it('обычная неудача с возвратом прежних данных ничему не мешает', () => {
     const srv = server()
     expect(srv.run(['backup']).status).toBe(0)
@@ -180,5 +229,92 @@ describe('незаконченное восстановление', () => {
     expect(srv.state('restore-last.json')).toMatchObject({ result: 'failed' })
     expect(srv.run(['backup']).status).toBe(0)
     expect(srv.run(['restore', '--rollback']).stderr).toContain('незаконченного восстановления нет')
+  })
+})
+
+describe('итог восстановления не записывается (нет места, папка только для чтения)', () => {
+  const NO_STATE = { writeFailsOn: 'mktemp .*/\\.state\\.' }
+  const FILES = ['site/after-backup.jpg', 'site/original.jpg']
+
+  /** Есть бэкап, а после него — новые данные: база на 17 миграциях и картинка */
+  function changed(external: boolean) {
+    const srv = server({ external })
+    expect(srv.run(['backup']).status).toBe(0)
+    const [name = ''] = srv.backups()
+    writeFileSync(join(srv.fake, external ? 'db-ext' : 'db-averra'), '17\n')
+    srv.putMedia('site/after-backup.jpg', 'новая')
+    const db = () => srv.migrations(external ? 'ext' : 'averra')
+    return { srv, name, db }
+  }
+
+  it.each([
+    ['своя база', false, undefined],
+    ['внешняя база', true, undefined],
+    ['внешняя база, не записалось имя страховочного дампа', true, ' pg_dump -Fc'],
+  ])('%s: восстановление останавливается, ничего не меняя', (_title, external, writeFailsFrom) => {
+    const { srv, name, db } = changed(external)
+    const run = srv.run(['restore', name, '--yes'], { ...NO_STATE, writeFailsFrom })
+    expect(run.status, run.output).toBe(1)
+    expect(run.output).toContain('Итог восстановления не записался')
+    expect(db()).toBe('17')
+    expect(srv.media()).toEqual(FILES)
+    expect(srv.running()).toBe('0.6.0')
+  })
+
+  it.each([
+    ['сразу', undefined],
+    ['после страховочного дампа', ' pg_dump -Fc'],
+  ])('restore-dump (%s): база не заменяется', (_when, writeFailsFrom) => {
+    const { srv, db } = changed(true)
+    const other = join(srv.dir, 'other.dump')
+    writeFileSync(other, 'DUMP 12\n')
+    const run = srv.run(['restore-dump', other, '--yes'], { ...NO_STATE, writeFailsFrom })
+    expect(run.status, run.output).toBe(1)
+    expect(db()).toBe('17')
+    expect(srv.running()).toBe('0.6.0')
+  })
+
+  it('своя база: не записался последний итог — прежняя медиатека остаётся, где её найдёт откат', () => {
+    const { srv, name, db } = changed(false)
+    const run = srv.run(['restore', name, '--yes'], { ...NO_STATE, writeFailsFrom: ' up -d$' })
+    expect(run.status, run.output).toBe(1)
+    expect(run.stderr).toContain('averra.sh restore --rollback')
+    expect(srv.running()).toBe('0.6.0')
+    expect(srv.media()).toContain('.averra-before-restore/site/after-backup.jpg')
+    expect(srv.run(['backup']).status).toBe(1)
+    const back = srv.run(['restore', '--rollback'])
+    expect(back.status, back.output).toBe(0)
+    expect(db()).toBe('17')
+    expect(srv.media()).toEqual(expect.arrayContaining(FILES))
+  })
+
+  it('внешняя база: не записался последний итог — восстановление закрывает --dismiss', () => {
+    const { srv, name, db } = changed(true)
+    const run = srv.run(['restore', name, '--yes'], { ...NO_STATE, writeFailsFrom: ' up -d$' })
+    expect(run.status, run.output).toBe(1)
+    expect(srv.media()).toContain('.averra-before-restore/site/after-backup.jpg')
+    expect(srv.run(['backup']).status).toBe(1)
+    expect(srv.run(['restore-dump', '--dismiss']).status).toBe(0)
+    expect(db()).toBe('15')
+    expect(srv.media()).toEqual(['site/original.jpg'])
+    expect(srv.run(['backup']).status).toBe(0)
+  })
+
+  it('внешняя база: начало возврата не записалось — страховочный дамп не грузится', () => {
+    const { srv, name, db } = changed(true)
+    const run = srv.run(['restore', name, '--yes'], {
+      ...NO_STATE,
+      writeFailsFrom: ' up -d$',
+      upFailsOnce: true,
+    })
+    expect(run.status, run.output).toBe(1)
+    // База из бэкапа и медиатека из бэкапа: --dismiss судил бы верно, но нужны прежние
+    expect(db()).toBe('15')
+    expect(srv.running()).toBe('stopped')
+    const [safety = ''] = readdirSync(join(srv.dir, 'backups')).filter((f) => f.endsWith('.dump'))
+    const back = srv.run(['restore-dump', join(srv.dir, 'backups', safety), '--yes'])
+    expect(back.status, back.output).toBe(0)
+    expect(db()).toBe('17')
+    expect(srv.media()).toEqual(expect.arrayContaining(FILES))
   })
 })

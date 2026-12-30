@@ -30,7 +30,9 @@ describe('voice', () => {
     const srv = voiceServer()
     const on = srv.run(['on'])
     expect(on.status, on.output).toBe(0)
-    expect(srv.calls().slice(0, 2)).toEqual([
+    // Первым идёт вопрос о служебных папках медиатеки: восстановлений ещё не было
+    expect(srv.calls()[0]).toContain('.averra-before-restore')
+    expect(srv.calls().slice(1, 3)).toEqual([
       'docker compose --profile voice pull voice',
       'docker compose up -d',
     ])

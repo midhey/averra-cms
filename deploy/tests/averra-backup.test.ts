@@ -34,6 +34,8 @@ describe('бэкап', () => {
     const steps = calls.map((line) => line.replace(/ -U averra/g, ''))
     const verifyDb = 'docker compose exec -T postgres psql -d averra_verify -tAc'
     expect(steps).toEqual([
+      // Не осталось ли в томе служебных папок незаконченного восстановления
+      expect.stringContaining('echo none'),
       // Файлы медиатеки до дампа: по ним видно, что картинку удалили, пока снималась копия
       expect.stringMatching(
         /^docker compose run --rm --no-deps -T --entrypoint sh api -c cd \/data\/ && find media /,
@@ -221,7 +223,8 @@ describe('бэкап', () => {
     const run = srv.run(['backup'])
     expect(run.status).toBe(1)
     expect(run.stderr).toContain('BACKUP_KEEP=0 в .env — число от 1 до 365')
-    expect(srv.calls()).toEqual([])
+    // Только вопрос о служебных папках медиатеки: не закончено ли восстановление
+    expect(srv.calls().filter((line) => !line.includes('echo none'))).toEqual([])
     expect(srv.state('backup-last.json')).toMatchObject({
       ok: false,
       kind: 'manual',
@@ -240,8 +243,10 @@ describe('бэкап', () => {
   it('служебные папки восстановления (media/.averra-*) в архив медиатеки не попадают', () => {
     const srv = server()
     const media = join(srv.fake, 'data', 'media')
-    mkdirSync(join(media, '.averra-before-restore', 'site'), { recursive: true })
-    writeFileSync(join(media, '.averra-before-restore', 'site', 'old.jpg'), 'прежняя')
+    // Прежняя медиатека удачного восстановления лежит до срока хранения: бэкапу она не мешает
+    const kept = join(media, '.averra-before-restore-20261201-030000', 'site')
+    mkdirSync(kept, { recursive: true })
+    writeFileSync(join(kept, 'old.jpg'), 'прежняя')
     mkdirSync(join(media, '.averra-restore', 'media', 'site'), { recursive: true })
     writeFileSync(join(media, '.averra-restore', 'media', 'site', 'staged.jpg'), 'из бэкапа')
     const run = srv.run(['backup'])

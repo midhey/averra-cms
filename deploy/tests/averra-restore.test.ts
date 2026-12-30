@@ -542,7 +542,8 @@ describe('восстановление', () => {
     const broken = srv.run(['restore', name ?? '', '--yes'])
     expect(broken.status).toBe(1)
     expect(broken.stderr).toContain('контрольные суммы не сошлись')
-    expect(srv.calls()).toEqual([])
+    // Только вопрос о служебных папках медиатеки: не закончено ли восстановление
+    expect(srv.calls().filter((line) => !line.includes('echo none'))).toEqual([])
     expect(srv.run(['restore', '../../etc', '--yes']).stderr).toContain('не имя бэкапа')
   })
 

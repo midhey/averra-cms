@@ -73,6 +73,8 @@ if [[ -n "${FAKE_KILL_SELF_AFTER_ON:-}" && "$args" =~ $FAKE_KILL_SELF_AFTER_ON &
   : > "$S/killed"
   trap kill_self EXIT
 fi
+# FAKE_WRITE_FAILS_FROM: с первого вызова под это выражение место на диске кончилось (см. fakeWriter)
+if [[ -n "${FAKE_WRITE_FAILS_FROM:-}" && "$args" =~ $FAKE_WRITE_FAILS_FROM ]]; then : > "$S/write-fails"; fi
 # FAKE_DB_DOWN_CALLS: столько обращений к базе (своей или внешней) подряд кончаются отказом, начиная
 # с вызова под FAKE_DB_DOWN_FROM (без него — с первого)
 if [[ -n "${FAKE_DB_DOWN_CALLS:-}" ]]; then

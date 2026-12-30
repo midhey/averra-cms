@@ -1338,11 +1338,13 @@ finish_backup() {
 RESTORE_PROBLEM=''
 RESTORE_HINT=''
 
-# Код 0 — восстановление не закончено. Удачный итог и его отсутствие — ни одного лишнего вызова
-# Docker: том медиатеки читается, только если прошлое восстановление кончилось неудачей (после неё
-# часть данных могла не вернуться) или это был restore-dump (он мог идти поверх оборванного)
+# Код 0 — восстановление не закончено. Том медиатеки не читается, только если итог сам всё говорит:
+# «не закончено» или удачное восстановление из бэкапа. После неудачи часть данных могла не
+# вернуться, restore-dump мог идти поверх оборванного, а итог, которого нет (обычно
+# восстановлений и не было), мог пропасть — тогда судим по служебным папкам. Продолжать можно,
+# только когда состояние тома точно безопасно: не прочитался — отказ
 restore_unfinished() {
-  local restore kept media=none dump back
+  local restore kept media=none dump lost=0
   RESTORE_PROBLEM=''
   RESTORE_HINT=''
   restore="$(cat "$STATE_DIR/restore-last.json" 2>/dev/null || true)"
@@ -1353,13 +1355,22 @@ restore_unfinished() {
       [[ "$(json_field "$restore" kind)" == dump ]] || return 1
       media="$(media_swap_state)"
       # Подмена дошла до конца или её не было: картинки в корне целые
-      [[ "$media" == partial ]] || return 1
+      [[ "$media" != none && "$media" != done ]] || return 1
       ;;
-    *) return 1 ;;
+    *)
+      media="$(media_swap_state)"
+      [[ "$media" != none ]] || return 1
+      lost=1
+      ;;
   esac
   if [[ "$media" == unknown ]]; then
-    RESTORE_PROBLEM='прошлое восстановление не удалось, а том медиатеки не прочитался: не узнать, на месте ли прежние картинки'
+    RESTORE_PROBLEM='том медиатеки не прочитался: не узнать, закончено ли прошлое восстановление'
     RESTORE_HINT='Проверьте Docker (docker info, docker compose logs api) и повторите'
+    return 0
+  fi
+  if [[ $lost -eq 1 ]]; then
+    RESTORE_PROBLEM='итог прошлого восстановления пропал, а в медиатеке остались его служебные папки: база и картинки могут быть из разных копий'
+    RESTORE_HINT="В томе медиатеки уже есть папка ${MEDIA_BEFORE##*/} — прежние картинки. Как вернуть их и прежнюю базу руками — https://midhey.github.io/averra-cms/install/backups/#если-восстановление-оборвалось. $(drop_before_hint)"
     return 0
   fi
   if db_external; then
@@ -1513,7 +1524,10 @@ restore_database() {
   # Восстановление из бэкапа (restore_begin задал вид; у отката обновления его нет) ведёт итог для
   # «Состояния»: с этой минуты API остановлен, и оборванное (kill -9, перезагрузка) видно по итогу
   # in-progress с именем, под которым отходит прежняя база
-  [[ -z "$RESTORE_KIND" ]] || restore_state in-progress false
+  if [[ -n "$RESTORE_KIND" ]] && ! restore_mark in-progress false; then
+    compose exec -T postgres dropdb -U averra --if-exists averra_restore >/dev/null 2>&1 || true
+    return 1
+  fi
   compose stop api || return 1
   psql_value postgres "ALTER DATABASE averra RENAME TO $aside" >/dev/null || return 1
   if ! psql_value postgres 'ALTER DATABASE averra_restore RENAME TO averra' >/dev/null; then
@@ -1977,9 +1991,11 @@ restore_own() {
   fi
   trap - HUP INT TERM
   # Итог — раньше, чем прежняя медиатека отойдёт в папку со временем: оборвётся между ними — база и
-  # картинки уже из бэкапа, а с итогом «не закончилось» откат вернул бы одну базу без картинок
+  # картинки уже из бэкапа, а с итогом «не закончилось» откат вернул бы одну базу без картинок. По той
+  # же причине без записанного итога она остаётся на месте
   RESTORE_KEEP_ASIDE=false
-  restore_state ok true
+  restore_mark ok true ||
+    fail "данные восстановлены из $name, API работает, но без итога восстановление не закончено: бэкапы и обновления не пойдут. Освободите место на диске и верните прежние данные ($AVERRA_DIR/averra.sh restore --rollback), потом восстановление можно повторить"
   remember_installation again
   # Прежние база и медиатека не удаляются сразу: ошибку в выборе бэкапа можно исправить, пока не
   # вышел срок хранения бэкапов. Их удалит ночной бэкап (rotate_backups) через BACKUP_KEEP дней
@@ -2230,7 +2246,10 @@ restore_external() {
       'дамп не восстановился во временный контейнер: рабочие база и медиатека не тронуты'
   fi
   step 'Останавливаю API и снимаю страховочный дамп текущей базы'
-  restore_state in-progress false
+  if ! restore_mark in-progress false; then
+    drop_media_stage
+    fail 'без записи об итоге восстановление не начинается: ничего не менялось'
+  fi
   if ! compose stop api; then
     drop_media_stage
     compose up -d api >/dev/null 2>&1 || true
@@ -2245,7 +2264,12 @@ restore_external() {
   fi
   RESTORE_SAFETY="$safety"
   RESTORE_MEDIA_DUMP="$safety"
-  restore_state in-progress false
+  if ! restore_mark in-progress false; then
+    drop_media_stage
+    compose up -d api >/dev/null 2>&1 || true
+    restore_fail false 'имя страховочного дампа не записалось: ничего не менялось' \
+      'без записи о страховочном дампе база не заменяется: ничего не менялось'
+  fi
   say "Страховочный дамп текущей базы: $safety"
   say "Восстановление идёт одной транзакцией: оборвётся — база останется прежней. Вернуть прежнюю базу из страховочного дампа: $AVERRA_DIR/averra.sh restore-dump $safety --yes, потом docker compose --project-directory $AVERRA_DIR up -d"
   step 'Восстанавливаю базу из бэкапа (одной транзакцией)'
@@ -2310,7 +2334,8 @@ restore_external() {
   RESTORE_MEDIA_DUMP=''
   RESTORE_KEEP_ASIDE=false
   # Итог — раньше переноса прежней медиатеки, как у своей базы (restore_own)
-  restore_state ok true
+  restore_mark ok true ||
+    fail "данные восстановлены из $name, API работает, но без итога восстановление не закончено: бэкапы и обновления не пойдут. Освободите место на диске и закройте его: $AVERRA_DIR/averra.sh restore-dump --dismiss. Вернуть прежние данные — $AVERRA_DIR/averra.sh restore-dump $safety --yes"
   remember_installation again
   keep_media_before "$kept_stamp" ||
     say "Прежняя медиатека не отошла в папку со временем: она в томе медиатеки, папка $MEDIA_BEFORE (в бэкапы не попадает). Перенесите или удалите её, иначе следующее восстановление откажет"
@@ -2381,6 +2406,19 @@ restore_dump_up() {
   fi
 }
 
+# restore_dump_fail <прежний итог> <причина для состояния> <сообщение> — база не заменена. Прошлое
+# восстановление не закончено — его итог возвращается: с итогом «не удалось, база прежняя» бэкапы
+# пошли бы поверх неразобранных данных
+restore_dump_fail() {
+  case "$1" in
+    *'"result":"in-progress"'* | *'"result":"failed"'*'"dbRestored":true'*)
+      write_state restore-last.json "$1" || true
+      fail "$3"
+      ;;
+  esac
+  restore_fail false "$2" "$3"
+}
+
 # Вернуть во внешнюю базу дамп-файл (страховочный дамп прерванного восстановления или отката):
 # тоже со своим страховочным дампом и одной транзакцией. Медиатека меняется, только если дамп —
 # страховочный дамп оборванного восстановления: оно могло успеть подменить медиатеку, и прежняя
@@ -2432,27 +2470,31 @@ cmd_restore_dump() {
   fi
   step 'Проверяю дамп во временном контейнере PostgreSQL'
   verify_dump "$file" '' '' ||
-    restore_fail false 'дамп не восстановился во временный контейнер: база не тронута' \
+    restore_dump_fail "$previous" 'дамп не восстановился во временный контейнер: база не тронута' \
       'дамп не восстановился во временный контейнер: база не тронута'
   # Не выйдет до замены базы — API запускается, только если работал: остановить его могло прошлое
   # восстановление, после которого прежняя медиатека ещё не на месте
   ! grep -qx api <<<"$(compose ps --status running --services 2>/dev/null)" || was_up=1
-  restore_state in-progress false
+  restore_mark in-progress false || fail 'без записи об итоге база не заменяется: ничего не менялось'
   compose stop api ||
-    restore_fail false 'API не остановился: база не тронута' 'API не остановился: база не тронута'
+    restore_dump_fail "$previous" 'API не остановился: база не тронута' 'API не остановился: база не тронута'
   safety="$(safety_dump_path before-restore)"
   if ! save_safety_dump "$safety"; then
     restore_dump_up $was_up
-    restore_fail false 'страховочный дамп текущей базы не снялся: база не тронута' \
+    restore_dump_fail "$previous" 'страховочный дамп текущей базы не снялся: база не тронута' \
       'страховочный дамп текущей базы не снялся: база не тронута'
   fi
   RESTORE_SAFETY="$safety"
-  restore_state in-progress false
+  if ! restore_mark in-progress false; then
+    restore_dump_up $was_up
+    restore_dump_fail "$previous" 'имя страховочного дампа не записалось: база не тронута' \
+      'без записи о страховочном дампе база не заменяется: ничего не менялось'
+  fi
   say "Страховочный дамп текущей базы: $safety"
   step 'Загружаю дамп в базу (одной транзакцией)'
   if ! load_dump "$file"; then
     restore_dump_up $was_up
-    restore_fail false 'дамп не загрузился — транзакция откатилась, база прежняя' \
+    restore_dump_fail "$previous" 'дамп не загрузился — транзакция откатилась, база прежняя' \
       "дамп не загрузился — транзакция откатилась, база прежняя. Страховочный дамп: $safety"
   fi
   restore_state in-progress true
@@ -2504,7 +2546,8 @@ cmd_restore_dump() {
   [[ -z "$SITES_PROBLEM" ]] ||
     restore_fail true "база заменена дампом, API работает, но $SITES_PROBLEM" \
       "база — из $file, API работает.$(sites_note)"
-  restore_state ok true
+  restore_mark ok true ||
+    fail "база — из $file, API работает, но без итога восстановление не закончено: бэкапы и обновления не пойдут. Освободите место на диске и закройте его: $AVERRA_DIR/averra.sh restore-dump --dismiss"
   say "Готово: база — из $file, API работает. Сам файл не удалён: он удалится вместе со старыми бэкапами"
 }
 

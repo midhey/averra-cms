@@ -11,9 +11,10 @@ describe('обновление', () => {
     const srv = server()
     const run = srv.run(['update', '--version', '0.7.0', '--yes'], { migratesOn: '0.7.0' })
     expect(run.status, run.output).toBe(0)
+    // Без запросов к базе и вопроса о служебных папках медиатеки (echo none)
     const calls = srv
       .calls()
-      .filter((line) => !/postgres (psql|dropdb|createdb|pg_restore)/.test(line))
+      .filter((line) => !/postgres (psql|dropdb|createdb|pg_restore)|echo none/.test(line))
     expect(calls).toEqual([
       'docker compose pull api caddy',
       'docker run --rm --entrypoint cat ghcr.io/midhey/averra-api:0.7.0 /app/deploy/compose.yaml',
@@ -102,7 +103,8 @@ describe('обновление', () => {
     )
     const run = srv.run(['update', '--version', '0.7.0', '--yes'], { freeKb: 500 * 1024 })
     expect(run.status).toBe(1)
-    expect(srv.calls()).toEqual([])
+    // Только вопрос о служебных папках медиатеки: не закончено ли восстановление
+    expect(srv.calls().filter((line) => !line.includes('echo none'))).toEqual([])
     expect(srv.env()).toMatch(/^AVERRA_VERSION=0\.6\.0$/m)
     expect(srv.state('update-last.json')).toMatchObject({
       result: 'failed',
