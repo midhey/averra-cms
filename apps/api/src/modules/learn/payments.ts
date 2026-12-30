@@ -16,7 +16,13 @@ import {
   queueNoAccessMail,
   refundedKopecks,
 } from './payment-state'
-import { purchaseVersion, salesOfferUrl, salesSettings, sellableProduct } from './products-repo'
+import {
+  productOpensUnit,
+  purchaseVersion,
+  salesOfferUrl,
+  salesSettings,
+  sellableProduct,
+} from './products-repo'
 
 const pollDelayMs = 5000
 // Повторяем POST только внутри срока, когда провайдер гарантирует идемпотентность.
@@ -291,7 +297,8 @@ export function learnPaymentsService(db: Db, provider: PaymentProvider, effects:
       if (
         (seen?.version !== undefined && seen.version !== purchaseVersion(product, test)) ||
         (seen?.priceKopecks !== undefined && seen.priceKopecks !== product.priceKopecks) ||
-        (seen?.durationDays !== undefined && seen.durationDays !== product.durationDays)
+        (seen?.durationDays !== undefined && seen.durationDays !== product.durationDays) ||
+        (seen?.unit !== undefined && !(await productOpensUnit(tx, product, seen.unit)))
       )
         return { kind: 'terms_changed' } as const
       // Продление срочного доступа разрешено, бессрочное поверх бессрочного — нет

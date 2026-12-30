@@ -718,6 +718,26 @@ describe('Продажа доступа к материалам', () => {
     expect(creates).toHaveBeenCalledTimes(1)
   })
 
+  it('не продаёт модуль, из которого ушёл юнит, с урока которого начали покупку', async () => {
+    await offer()
+    const student = await login()
+    const productId = await product({ moduleId: 'advanced' }, 30)
+    const pay = () =>
+      request(api.app, `${root}/payments`, 'POST', { productId, unit: 'unit' }, student.headers)
+    const place = (moduleId: string) =>
+      api.db
+        .update(learnUnits)
+        .set({ published: { title: 'Юнит', description: '', moduleId } })
+        .where(eq(learnUnits.id, unitId))
+    await place('basics')
+    const refused = await pay()
+    expect(refused.status).toBe(409)
+    expect(await refused.json()).toMatchObject({ error: { code: 'payment_terms_changed' } })
+    expect(await api.db.select().from(learnPayments)).toHaveLength(0)
+    await place('advanced')
+    expect((await pay()).status).toBe(200)
+  })
+
   it('не продаёт бессрочный доступ поверх купленного бессрочного, а продление срочного — да', async () => {
     await offer()
     const student = await login()

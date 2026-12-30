@@ -51,6 +51,8 @@ export const LearnCheckoutInput = LearnProductParams.extend({
   priceKopecks: z.number().int().positive().max(2_147_483_647).optional(),
   durationDays: z.number().int().positive().max(36500).nullable().optional(),
   version: DraftVersion.optional(),
+  /** Юнит урока, с которого начата покупка: карточка обещает, что он откроется */
+  unit: LearnKey.optional(),
 })
 export type LearnCheckoutInput = z.infer<typeof LearnCheckoutInput>
 export const LearnPaymentParams = z.object({ paymentId: Uuid() })

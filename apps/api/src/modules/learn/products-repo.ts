@@ -46,6 +46,30 @@ export function productCoversUnit(unitId: SQLWrapper, moduleId: SQLWrapper) {
   )
 }
 
+/** Откроет ли товар этот юнит: состав модуля меняется и без правки товара */
+export async function productOpensUnit(
+  db: DbOrTx,
+  { courseId, moduleId, unitId }: typeof learnProducts.$inferSelect,
+  unitKey: string,
+) {
+  const [unit] = await db
+    .select({
+      id: learnUnits.id,
+      moduleId: sql<string | null>`${learnUnits.published}->>'moduleId'`,
+    })
+    .from(learnUnits)
+    .where(
+      and(
+        eq(learnUnits.courseId, courseId),
+        eq(learnUnits.key, unitKey),
+        isNotNull(learnUnits.published),
+      ),
+    )
+  return (
+    unit !== undefined && (unitId ? unitId === unit.id : !moduleId || moduleId === unit.moduleId)
+  )
+}
+
 function productDetails(db: DbOrTx) {
   return db
     .select({

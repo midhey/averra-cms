@@ -159,10 +159,13 @@ export const learnAccount = {
     priceKopecks,
     durationDays,
     version,
-  }: Pick<CourseProducts['items'][number], 'id' | 'priceKopecks' | 'durationDays' | 'version'>) =>
+    unit,
+  }: Pick<CourseProducts['items'][number], 'id' | 'priceKopecks' | 'durationDays' | 'version'> & {
+    unit: string
+  }) =>
     accountResponse(
       await studentApp.payments.$post({
-        json: { productId: id, priceKopecks, durationDays, version },
+        json: { productId: id, priceKopecks, durationDays, version, unit },
       }),
     ),
   requestCode: async (email: string) =>
