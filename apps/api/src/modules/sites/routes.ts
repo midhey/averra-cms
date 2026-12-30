@@ -249,7 +249,7 @@ export function sitesRoutes({
         validate('json', PageDraftSave),
         async (c) => {
           const { siteId, slug } = c.req.valid('param')
-          const { title, updatedAt } = c.req.valid('json')
+          const { title, updatedAt, page: seen } = c.req.valid('json')
           const refused = await templateRefusal(c, db, siteId, slug)
           if (refused) return refused
           // Главная и 404 окном не бывают: админка у них раздела «Окно» не показывает, и снять
@@ -293,14 +293,16 @@ export function sitesRoutes({
           if (c.var.actor.kind === 'token' && updatedAt === undefined) {
             return c.json(draftVersionRequired('updatedAt'), 428)
           }
-          // Редактор прислал версию черновика: правим только её и никогда не создаём страницу
-          // заново — её могли удалить, пока она была открыта
-          if (updatedAt !== undefined) {
-            const page = await repo.updateDraft(siteId, slug, title, content, updatedAt)
+          // Редактор прислал версию черновика или саму страницу: правим только её и никогда не
+          // создаём страницу заново — её могли удалить, пока она была открыта
+          if (updatedAt !== undefined || seen !== undefined) {
+            const page = await repo.updateDraft(siteId, slug, title, content, updatedAt, seen)
             if (page === 'media') return mediaGone()
             if (page) return c.json(page, 200)
             const current = await repo.findPage(siteId, slug)
-            return c.json(draftChanged(current ? PAGE_CHANGED : PAGE_GONE), 409)
+            // По адресу другая страница — открытую удалили или перенесли, даже если версии совпали
+            const same = current && (seen === undefined || current.id === seen)
+            return c.json(draftChanged(same ? PAGE_CHANGED : PAGE_GONE), 409)
           }
           const newSlug = PageSlug.safeParse(slug)
           if (can(c.var.siteRole, 'page.create') && newSlug.success) {
@@ -411,11 +413,15 @@ export function sitesRoutes({
           const refused = await templateRefusal(c, db, siteId, slug)
           if (refused) return refused
           // Версия черновика, который видел человек: без неё (MCP) публикуется текущий черновик
-          const { updatedAt } = c.req.valid('json')
+          const { updatedAt, page: seen } = c.req.valid('json')
           // Черновик проверили при сохранении, но определение своего блока с тех пор могли
           // опубликовать заново: данные, которые под него не подходят, на сайт не уходят
           const found = await repo.findPage(siteId, slug)
           if (!found) return c.json(notFound('Страница не найдена'), 404)
+          // На адрес открытой страницы встала другая: чужой черновик на сайт не уходит
+          if (seen !== undefined && found.id !== seen) {
+            return c.json(draftChanged(PAGE_GONE), 409)
+          }
           if (updatedAt !== undefined && found.updatedAt.getTime() !== Date.parse(updatedAt)) {
             return c.json(draftChanged(PAGE_CHANGED), 409)
           }
@@ -438,8 +444,10 @@ export function sitesRoutes({
             }
           }
           // Версия сверяется ещё раз в самой публикации: черновик могли сохранить между запросами
-          const page = await repo.publish(siteId, slug, c.var.actor, updatedAt)
-          if (!page && updatedAt !== undefined) return c.json(draftChanged(PAGE_CHANGED), 409)
+          const page = await repo.publish(siteId, slug, c.var.actor, updatedAt, seen)
+          if (!page && (updatedAt !== undefined || seen !== undefined)) {
+            return c.json(draftChanged(PAGE_CHANGED), 409)
+          }
           if (!page) return c.json(notFound('Страница не найдена'), 404)
           await rebuild(siteId)
           return c.json(page)

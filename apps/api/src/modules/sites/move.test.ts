@@ -674,6 +674,49 @@ describe('старая вкладка', () => {
     expect(snapshot.pageMoves).toEqual([{ from: 'uslugi/ceny', to: 'ceny' }])
   })
 
+  it('на адрес удалённого раздела поднялась вложенная с той же версией: чужая вкладка её не трогает', async () => {
+    await add('a', { title: 'Раздел', publish: false })
+    await add('a/a', { title: 'Статья', publish: false })
+    // Страницы одного импорта создаются одной транзакцией: время правки у них общее
+    const same = new Date('2026-12-01T10:00:00.000Z')
+    await db.update(pages).set({ updatedAt: same }).where(eq(pages.siteId, demoSiteId))
+    const opened = await rowOf('a')
+    const version = { updatedAt: same.toISOString(), page: opened.id }
+    expect((await send('DELETE', `${pageUrl('a')}?page=${opened.id}`)).status).toBe(204)
+    const risen = await rowOf('a')
+    expect(risen).toMatchObject({ title: 'Статья', updatedAt: same })
+
+    // Вкладка с удалённым разделом: адрес и версия совпали, страница — нет
+    const draft = { title: 'Раздел, правка', content: { blocks: [cta('/')] } }
+    const saved = await send('PUT', pageUrl('a'), { ...draft, ...version })
+    expect(saved.status).toBe(409)
+    expect(await messageOf(saved)).toContain('удалили или перенесли')
+    const published = await send('POST', `${pageUrl('a')}/publish`, version)
+    expect(published.status).toBe(409)
+    expect(await rowOf('a')).toMatchObject({
+      title: 'Статья',
+      draft: { blocks: [] },
+      published: null,
+    })
+    expect(requested).toEqual([])
+
+    // Вкладка с самой статьёй сохраняет и публикует её по новому адресу без спора
+    const own = { updatedAt: same.toISOString(), page: risen.id }
+    const next = await ok<{ updatedAt: string }>(
+      await send('PUT', pageUrl('a'), { ...draft, ...own }),
+    )
+    await ok(
+      await send('POST', `${pageUrl('a')}/publish`, { updatedAt: next.updatedAt, page: risen.id }),
+    )
+    expect(await rowOf('a')).toMatchObject({
+      title: 'Раздел, правка',
+      publishedTitle: 'Раздел, правка',
+    })
+    // Без версии id сверяется тоже: страницу при этом не создают заново
+    const other = await send('PUT', pageUrl('a'), { ...draft, page: opened.id })
+    expect(other.status).toBe(409)
+  })
+
   it('на адрес удалённого раздела поднялась вложенная: второе подтверждение её не удаляет', async () => {
     await add('a', { title: 'Раздел', publish: false })
     await add('a/a', { title: 'Статья', publish: false })

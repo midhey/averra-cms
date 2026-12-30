@@ -110,7 +110,16 @@ export function revisionsRoutes({ db }: { db: Db }) {
           return c.json(conflict(message, custom.issues), 409)
         }
 
-        const page = await sites.updateDraft(siteId, slug, title.data, custom.content, updatedAt)
+        // Версия — только в свою страницу: ту могли удалить, пока шли проверки, и на её адрес
+        // поднялась бы вложенная
+        const page = await sites.updateDraft(
+          siteId,
+          slug,
+          title.data,
+          custom.content,
+          updatedAt,
+          revision.pageId,
+        )
         // Картинку удалили между проверкой и записью
         if (page === 'media') {
           return refuseMedia(await missingMediaIssues(db, siteId, content.data))

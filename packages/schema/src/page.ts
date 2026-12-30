@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import { hero } from './blocks'
 import { PageBlock } from './custom-blocks'
+import { Uuid } from './id'
 import { MediaId } from './media'
 import { SEARCH_SLUG } from './search'
 import { HTTPS_URL, isInternalPath } from './url'
@@ -310,22 +311,34 @@ export type NewPage = z.infer<typeof NewPage>
  */
 export const PageDraftVersion = z.iso.datetime({ offset: true })
 
+/**
+ * Id страницы, которую видел человек. Одной версии мало: на адрес открытой страницы могла встать
+ * другая (ту удалили, и вложенная поднялась на её место), а время правки у страниц одного импорта
+ * общее и перенос его не меняет. Без id (вкладка прежней админки, MCP) сверяется только версия
+ */
+const SeenPage = Uuid().optional()
+
 /** Сохранение черновика страницы */
 export const PageDraftSave = z.strictObject({
   title: PageTitle,
   content: PageContent,
   updatedAt: PageDraftVersion.optional(),
+  page: SeenPage,
 })
 export type PageDraftSave = z.infer<typeof PageDraftSave>
 
 /** Публикация страницы: версия черновика, который видел человек. Тело можно не присылать */
-export const PagePublish = z.strictObject({ updatedAt: PageDraftVersion.optional() })
+export const PagePublish = z.strictObject({
+  updatedAt: PageDraftVersion.optional(),
+  page: SeenPage,
+})
 
 /**
  * Возврат версии из истории: версия черновика, на котором открыт редактор. Без неё — возврат как
- * раньше; с ней черновик, который за это время сохранили в другом месте, не затирается (409)
+ * раньше; с ней черновик, который за это время сохранили в другом месте, не затирается (409).
+ * Страницу здесь не называют: версия из истории сама знает свою
  */
-export const PageRestore = PagePublish
+export const PageRestore = z.strictObject({ updatedAt: PageDraftVersion.optional() })
 
 /** Содержимое новой страницы по шаблону. Проходит через схему, поэтому не разойдётся с ней */
 export function pageTemplateContent(template: PageTemplate): PageContent {
