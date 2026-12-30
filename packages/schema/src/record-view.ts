@@ -118,8 +118,11 @@ export function recordImages(field: RecordField | CustomField | undefined, value
   )
 }
 
-/** Записи, на которые ведёт связь и которые есть на сайте. Удалённые и снятые пропускаются */
-const relatedRecords = (value: unknown, recordType: string, index: RecordIndex) =>
+/**
+ * Записи, на которые ведёт связь и которые есть на сайте. Удалённые и снятые пропускаются, и записи
+ * другого типа тоже: поле могли удалить и вернуть с тем же ключом, но со связью на другой тип
+ */
+export const relatedRecords = (value: unknown, recordType: string, index: RecordIndex) =>
   (Array.isArray(value) ? value : []).flatMap((id) => {
     const record = index.byId.get(String(id))
     return record?.type === recordType ? [record] : []
@@ -188,8 +191,6 @@ export function recordCard(
       ? recordFieldText(field, record.values[field.name], index)
       : ''
   const photo = photoField(fields)
-  const filter = filterField(fields)
-  const chosen = filter && record.values[filter.name]
   return {
     id: record.id,
     title: record.title,
@@ -203,14 +204,35 @@ export function recordCard(
       .map(text)
       .filter(Boolean)
       .join(', '),
-    filters: !filter
-      ? []
-      : filter.type === 'relation'
-        ? relatedRecords(chosen, filter.recordType, index).map((item) => item.id)
-        : typeof chosen === 'string'
-          ? [chosen]
-          : [],
+    filters: filterValues(filterField(fields), record, index),
   }
+}
+
+/** Под какие варианты фильтра подходит запись */
+function filterValues(field: RecordField | undefined, record: SiteRecord, index: RecordIndex) {
+  const chosen = field && record.values[field.name]
+  if (field?.type === 'relation') {
+    return relatedRecords(chosen, field.recordType, index).map(({ id }) => id)
+  }
+  if (field?.type !== 'select') return []
+  return field.options.filter(({ value }) => value === chosen).map(({ value }) => value)
+}
+
+/**
+ * Есть ли из чего отбирать: хотя бы два варианта (один ничего не отбирает). Дальше второго не идём и
+ * тип связи целиком не обходим: список с фильтром стоит в шаблоне каждой из 500 страниц
+ */
+export function hasFilterOptions(
+  type: SiteRecordType,
+  records: readonly SiteRecord[],
+  index: RecordIndex,
+) {
+  const field = filterField(type.fields)
+  const used = new Set<string>()
+  return records.some((record) => {
+    for (const value of filterValues(field, record, index)) used.add(value)
+    return used.size > 1
+  })
 }
 
 export type RecordListProps = z.infer<typeof recordList.props>
@@ -307,7 +329,7 @@ export function recordListView(
 }
 
 /** Варианты фильтра над этими карточками. null — отбирать не из чего, и фильтра на странице нет */
-export function listFilter(type: SiteRecordType, cards: readonly RecordCard[], index: RecordIndex) {
+function listFilter(type: SiteRecordType, cards: readonly RecordCard[], index: RecordIndex) {
   const field = filterField(type.fields)
   if (!field) return null
   const used = new Set(cards.flatMap((card) => card.filters))
@@ -320,7 +342,7 @@ export function listFilter(type: SiteRecordType, cards: readonly RecordCard[], i
       : field.type === 'select'
         ? field.options.filter((option) => used.has(option.value))
         : []
-  // Один вариант ничего не отбирает
+  // То же правило — в hasFilterOptions
   return options.length < 2
     ? null
     : { label: field.label, all: recordFilterAllLabel(type), options }
@@ -365,6 +387,12 @@ export function recordFieldViews(
   })
 }
 
+/** Повторитель с одним текстом: на странице это список с галочками, без подписи у пункта */
+export const isCheckList = (field: RecordField | CustomField) =>
+  field.type === 'repeater' &&
+  field.fields.length === 1 &&
+  (field.fields[0]?.type === 'text' || field.fields[0]?.type === 'textarea')
+
 const nestedViews = (
   fields: readonly CustomField[],
   values: Record<string, unknown>,
@@ -405,9 +433,9 @@ function fieldValue(
     }
     case 'repeater': {
       const rows = value as Record<string, unknown>[]
-      const [only] = field.fields
-      if (field.fields.length === 1 && only && (only.type === 'text' || only.type === 'textarea')) {
-        const items = rows.map((row) => String(row[only.name] ?? '').trim()).filter(Boolean)
+      if (isCheckList(field)) {
+        const name = field.fields[0]?.name ?? ''
+        const items = rows.map((row) => String(row[name] ?? '').trim()).filter(Boolean)
         return items.length > 0 ? { kind: 'checks', items } : undefined
       }
       const items = rows

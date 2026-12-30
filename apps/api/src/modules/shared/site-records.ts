@@ -9,6 +9,7 @@ import {
   recordIndex,
   recordPages,
   recordRelations,
+  relatedRecords,
   type SiteRecord,
   type SiteRecords,
   type SiteRecordType,
@@ -234,15 +235,6 @@ function shownOnSite(
     ],
     index,
   )
-  const fields = new Map(
-    types.map(({ key, fields }) => [
-      key,
-      shownTypeFields(
-        fields,
-        site.flatMap(({ id, type }) => (type === key ? (shown.get(id) ?? []) : [])),
-      ),
-    ]),
-  )
   // На сайте запись видна своей страницей, карточкой или названием в показанной связи. Остальные —
   // например, не попавшие в «первые три» — наружу не выходят вовсе
   const relations = new Map(
@@ -251,8 +243,8 @@ function shownOnSite(
   const cleaned = site.map((record) => shownRecord(record, index, shown.get(record.id)))
   const visible = new Set([...shown.keys(), ...recordPages(index).map(({ record }) => record.id)])
   for (const { type, values } of cleaned) {
-    for (const { ids } of recordRelations(relations.get(type) ?? [], values)) {
-      for (const id of ids) visible.add(id)
+    for (const { field, ids } of recordRelations(relations.get(type) ?? [], values)) {
+      for (const { id } of relatedRecords(ids, field.recordType, index)) visible.add(id)
     }
   }
   const open = cleaned
@@ -261,12 +253,16 @@ function shownOnSite(
       // Связь на запись, которой на сайте нет, выдала бы её id
       const values = { ...record.values }
       for (const { field, ids } of recordRelations(relations.get(record.type) ?? [], values)) {
-        const known = ids.filter((id) => index.byId.has(id))
-        if (known.length > 0) values[field.name] = known
+        const known = relatedRecords(ids, field.recordType, index)
+        if (known.length > 0) values[field.name] = known.map(({ id }) => id)
         else delete values[field.name]
       }
       return { ...record, values }
     })
+  const { byType } = recordIndex({ types: [], records: open })
+  const fields = new Map(
+    types.map(({ key, fields }) => [key, shownTypeFields(fields, byType.get(key) ?? [], shown)]),
+  )
   return { open, fieldsOf: ({ key }: StoredRecordType) => fields.get(key) ?? [] }
 }
 

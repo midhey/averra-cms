@@ -269,7 +269,9 @@ function NumberField({ schema, value, path, label, required, errors, onChange }:
  * Выбор из вариантов: карточки с миниатюрами, сегменты или список — по схеме (enumAppearance).
  * Необязательный выбор без значения по умолчанию — всегда список с пунктом «не задан»: у сегментов
  * выбор не снять, а «первый вариант» на экране был бы неправдой, ведь в данных значения нет. Так же —
- * обязательный выбор в записи, пока на него не ответили (x-unanswered)
+ * обязательный выбор в записи, пока на него не ответили (x-unanswered). Выбранный вариант, который
+ * потом удалили из настроек, — отдельным пунктом: иначе список показал бы чужой, а в данных остался бы
+ * прежний, и сохранение падало бы без видимой причины
  */
 function EnumField({ schema, value, path, label, required, errors, onChange }: FieldProps) {
   const options = schema.enum ?? []
@@ -282,18 +284,22 @@ function EnumField({ schema, value, path, label, required, errors, onChange }: F
       options.find((option) => String(option) === raw),
     )
   const error = errors[pathKey(path)]
-  const appearance = blank ? 'select' : enumAppearance(schema)
+  const removed = current !== '' && !options.some((option) => String(option) === String(current))
+  const appearance = blank || removed ? 'select' : enumAppearance(schema)
   const errorId = useId()
 
   if (appearance === 'select') {
     return (
       <Select
-        label={optional ? <FieldLabel label={label} required={false} /> : label}
+        label={
+          schema.default === undefined ? <FieldLabel label={label} required={required} /> : label
+        }
         hint={schema.description}
         error={error}
         value={String(current)}
         onChange={(event) => pick(event.target.value)}
       >
+        {removed && <option value={String(current)}>— вариант удалён —</option>}
         {blank && <option value="">— не задан —</option>}
         {options.map((option) => (
           <option key={String(option)} value={String(option)}>
