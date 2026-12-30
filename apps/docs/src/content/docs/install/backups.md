@@ -265,9 +265,22 @@ sudo docker compose up -d
 ```
 
 База и медиатека из бэкапа уходят под служебные имена (`averra_failed_restore_…` удалит срок
-хранения, папку `.averra-from-backup` удалите сами, когда убедитесь, что всё на месте). У внешней
-базы базу возвращает `averra.sh restore-dump /opt/averra/backups/before-restore-<время>.dump --yes`,
-медиатеку — те же команды `docker compose run`.
+хранения, папку `.averra-from-backup` удалите сами, когда убедитесь, что всё на месте).
+
+У внешней базы порядок другой. Базу возвращает `averra.sh restore-dump`, и он же в конце запускает
+API — ещё на медиатеке бэкапа. Поэтому после него API останавливают снова и только потом возвращают
+картинки: работающий API команда `docker compose up -d` не перезапустит, и сайт остался бы без
+сборки или собрался бы с картинками бэкапа. Время у дампа и у папки медиатеки своё:
+
+```bash
+cd /opt/averra
+sudo ./averra.sh restore-dump /opt/averra/backups/before-restore-20261016-100000.dump --yes
+sudo docker compose stop api
+sudo docker compose run --rm --no-deps --entrypoint sh api -c \
+  'cd /data/media && mkdir .averra-from-backup && find . -mindepth 1 -maxdepth 1 ! -name ".averra-*" -exec mv -t .averra-from-backup {} + && mv .averra-before-restore-20261016-100000/* . && rmdir .averra-before-restore-20261016-100000'
+sudo docker compose run --rm --no-deps --entrypoint sh api -c 'find /data/sites -mindepth 1 -maxdepth 1 -exec rm -rf {} +'
+sudo docker compose up -d
+```
 
 ## Внешняя база
 
