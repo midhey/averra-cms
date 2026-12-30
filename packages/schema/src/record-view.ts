@@ -104,11 +104,16 @@ export const filterField = (fields: readonly RecordField[]) =>
  * Число по-русски, со всеми введёнными знаками: допуск 0,0000004 нулём стать не должен. Разряды
  * отделяются от пяти цифр, поэтому год остаётся годом
  */
-export const formatRecordNumber = (value: number) =>
-  new Intl.NumberFormat('ru-RU', {
-    maximumFractionDigits: 20,
-    useGrouping: Math.abs(value) >= 10_000,
-  }).format(value)
+export const formatRecordNumber = (value: number) => {
+  const options = { useGrouping: Math.abs(value) >= 10_000 }
+  // value || 0: у -0 минуса на сайте нет
+  const text = new Intl.NumberFormat('ru-RU', { ...options, maximumFractionDigits: 20 }).format(
+    value || 0,
+  )
+  // Мельче двадцатого знака после запятой вышел бы нуль: такое число — по значащим цифрам
+  if (value === 0 || !/^-?0$/.test(text)) return text
+  return new Intl.NumberFormat('ru-RU', { ...options, maximumSignificantDigits: 15 }).format(value)
+}
 
 /** Картинки поля-фото: у повторителя их несколько */
 export function recordImages(field: RecordField | CustomField | undefined, value: unknown) {
