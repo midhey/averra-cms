@@ -7,6 +7,7 @@ import {
   fieldRules,
   HONEYPOT_FIELD,
   leadValuesSchema,
+  SESSION_FIELD,
   SUBMISSION_KEY_FIELD,
   SubmissionKey,
   sentAnchor,
@@ -399,6 +400,8 @@ export function formsRoutes({
           notifications: notifyDepsOf(mail, notifications),
           adminUrl,
           accountId: await accountOf?.(c.req.raw, siteId),
+          // Обычная форма несёт cookie всегда, запрос скрипта — если это не вкладка со старым скриптом
+          sessionKnown: !wantsJson(c) || raw[SESSION_FIELD] !== undefined,
         })
         if (accepted.confirmationLimited) {
           const now = Date.now()

@@ -230,6 +230,7 @@ export {
   leadValuesSchema,
   PHONE_PATTERN,
   patternRegExp,
+  SESSION_FIELD,
   SUBMISSION_KEY_FIELD,
   SubmissionKey,
   sentAnchor,

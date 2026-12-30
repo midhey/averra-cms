@@ -5,7 +5,7 @@
 // внешних загрузок: Astro собирает его в /_astro/… только на страницы, где есть окно или поведение
 // (behaviorsNeeded). Решение — «Решения → Окна и поведения»
 
-import { SUBMISSION_KEY_FIELD } from '@averra/schema/lead-attribution'
+import { SESSION_FIELD, SUBMISSION_KEY_FIELD } from '@averra/schema/lead-attribution'
 import {
   formAction,
   formControls,
@@ -467,6 +467,7 @@ async function send(
   for (const [key, value] of new FormData(form)) {
     if (typeof value === 'string') body.append(key, value)
   }
+  body.append(SESSION_FIELD, '1')
   const unlock = lockFields(form, doc)
   try {
     let response: Response

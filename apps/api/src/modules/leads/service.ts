@@ -407,6 +407,8 @@ type AcceptInput = {
   submissionKey?: string
   /** Человек вошёл в кабинет сайта: заявка появится у него там */
   accountId?: string | undefined
+  /** Запрос передал бы вход, если бы он был: без accountId это гость */
+  sessionKnown: boolean
   now?: Date
 }
 
@@ -460,6 +462,7 @@ export async function acceptLead(db: Db, input: AcceptInput) {
       pageVersion: page.version,
       ...(submissionKey ? { submissionKey } : {}),
       ...(input.accountId ? { accountId: input.accountId } : {}),
+      guest: !input.accountId && input.sessionKnown,
       now,
     })
     const siteName = toMailLine(site.name, 80, 'сайт')

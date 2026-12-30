@@ -35,15 +35,15 @@ const pageHtml = (title: string) => `<!doctype html><html><head>
 
 /**
  * Рендерер-подделка: кладёт то же, что Astro, — страницу, страницу 404, CSS со шрифтом и лишний
- * бандл React. withNotFound: false — как сборка прежней Averra, до страницы 404 в релизе
+ * бандл React
  */
 const fakeRender =
-  (title = 'Главная', calls: string[] = [], { withNotFound = true } = {}): Render =>
+  (title = 'Главная', calls: string[] = []): Render =>
   async ({ siteId: id, outDir }) => {
     calls.push(id)
     await mkdir(join(outDir, '_astro'), { recursive: true })
     await writeFile(join(outDir, 'index.html'), pageHtml(title))
-    if (withNotFound) await writeFile(join(outDir, RELEASE_MARKER), pageHtml('Страница не найдена'))
+    await writeFile(join(outDir, '404.html'), pageHtml('Страница не найдена'))
     await writeFile(join(outDir, '_astro', 'page.ABC123.css'), 'body{font:url(./font.XYZ.woff2)}')
     await writeFile(join(outDir, '_astro', 'font.XYZ.woff2'), 'шрифт')
     await writeFile(join(outDir, '_astro', 'client.DEF456.js'), 'react'.repeat(1000))
@@ -235,7 +235,7 @@ describe('сборка сайта в релиз', () => {
     expect(await build(siteId, new AbortController().signal)).toMatchObject({ warnings })
   })
 
-  it('версия прежнего формата (без страницы 404) требует пересборки', async () => {
+  it('версия другого формата — прежней Averra или более новой — требует пересборки', async () => {
     const publishDir = await tempDir('publish')
     const options = {
       publishDir,
@@ -243,13 +243,17 @@ describe('сборка сайта в релиз', () => {
       storage: await storageWithImage(),
       publishedMedia,
     }
+    const build = staticSiteBuilder({ ...options, render: fakeRender() })
     const signal = new AbortController().signal
-    await staticSiteBuilder({
-      ...options,
-      render: fakeRender('Старая', [], { withNotFound: false }),
-    })(siteId, signal)
+    await build(siteId, signal)
+    expect(await releaseOutdated(publishDir, siteId)).toBe(false)
+    const marker = join(publishDir, siteId, 'current', RELEASE_MARKER)
+    await writeFile(marker, '99\n')
     expect(await releaseOutdated(publishDir, siteId)).toBe(true)
-    await staticSiteBuilder({ ...options, render: fakeRender('Новая') })(siteId, signal)
+    // Прежняя Averra номера не писала
+    await rm(marker)
+    expect(await releaseOutdated(publishDir, siteId)).toBe(true)
+    await build(siteId, signal)
     expect(await releaseOutdated(publishDir, siteId)).toBe(false)
   })
 

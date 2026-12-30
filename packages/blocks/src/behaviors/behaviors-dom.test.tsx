@@ -221,6 +221,7 @@ describe('окно сайта', () => {
     expect((init.headers as Record<string, string>).Accept).toBe('application/json')
     // Вошедший в кабинет остаётся вошедшим и в окне: заявка ляжет к нему
     expect(init.credentials).toBe('same-origin')
+    expect(String(init.body)).toContain('_session=1')
     expect(String(init.body)).toContain('name=%D0%9B%D0%B5%D1%80%D0%B0')
     expect(dialog.open).toBe(true)
     expect(document.activeElement?.getAttribute('role')).toBe('status')

@@ -44,8 +44,10 @@ export type NewLead = {
   pageVersion: number | null
   /** Ключ отправки от скрипта сайта (leads.submission_key) */
   submissionKey?: string
-  /** Человек, вошедший в кабинет. Нет — заявку отправил гость */
+  /** Человек, вошедший в кабинет */
   accountId?: string | undefined
+  /** Заявку точно отправил гость: кабинет найдёт её по почте из формы */
+  guest: boolean
   now: Date
 }
 
@@ -149,7 +151,6 @@ export function leadsRepo(db: Db) {
         .insert(leads)
         .values({
           ...values,
-          guest: values.accountId === undefined,
           dataBytes: storedLeadBytes(values.data),
           consentedAt: now,
           createdAt: now,

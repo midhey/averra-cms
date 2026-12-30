@@ -9,7 +9,7 @@ import {
 import { Uuid } from './id'
 import { hasHeaderBreak, MAIL_ADDRESS_PATTERN, MailAddress } from './mail'
 
-export { SUBMISSION_KEY_FIELD } from './lead-attribution-values'
+export { SESSION_FIELD, SUBMISSION_KEY_FIELD } from './lead-attribution-values'
 
 // Формы на сайте. Одна схема поля — два потребителя: компонент блока берёт из неё HTML-атрибуты
 // проверки в браузере (formFieldInput), а API — схему заявки (leadValuesSchema). Правила для

@@ -1,5 +1,5 @@
-import { access } from 'node:fs/promises'
-import { join } from 'node:path'
+import { mkdir, readFile, writeFile } from 'node:fs/promises'
+import { dirname, join } from 'node:path'
 import { errorLine } from '../log-error'
 import type { MediaStorage } from '../media/storage'
 import { BuildFailure, type SiteBuild } from './queue'
@@ -58,6 +58,9 @@ export function staticSiteBuilder({
         previousDir: previous ? releases.pathOf(previous) : undefined,
       })
       await pruneUnusedAssets(tmpDir)
+      const marker = join(tmpDir, RELEASE_MARKER)
+      await mkdir(dirname(marker), { recursive: true })
+      await writeFile(marker, `${RELEASE_FORMAT}\n`)
       await releases.publish(tmpDir, name)
     } catch (error) {
       await releases.discard(tmpDir)
@@ -76,21 +79,20 @@ export function staticSiteBuilder({
 }
 
 /**
- * Файл, по которому видно, что версия собрана нынешним форматом релиза: страница 404 в корне
- * появилась вместе с SEO (robots.txt, sitemap.xml, иконки). Версия без него собрана прежней
- * Averra — после обновления такой сайт собирается заново при старте API
+ * Файл версии сайта с номером её формата. Номер другой или файла нет — версию собрала другая Averra,
+ * и после обновления сайт собирается заново при старте API. Номер меняют, когда собранная страница
+ * перестаёт сходиться с API: 2 — формы окон передают вход посетителя (SESSION_FIELD)
  */
-export const RELEASE_MARKER = '404.html'
+export const RELEASE_MARKER = '_averra/format.txt'
+const RELEASE_FORMAT = '2'
 
-/** Сайт надо собрать: версии на диске нет или она собрана до нынешнего формата релиза */
+/** Сайт надо собрать: версии на диске нет или у неё другой формат */
 export async function releaseOutdated(publishDir: string, siteId: string) {
   const releases = siteReleases(join(publishDir, siteId))
   const current = await releases.current()
   if (current === undefined) return true
-  try {
-    await access(join(releases.pathOf(current), RELEASE_MARKER))
-    return false
-  } catch {
-    return true
-  }
+  const format = await readFile(join(releases.pathOf(current), RELEASE_MARKER), 'utf8').catch(
+    () => undefined,
+  )
+  return format?.trim() !== RELEASE_FORMAT
 }

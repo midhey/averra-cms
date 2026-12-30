@@ -1,4 +1,4 @@
-import { CHECKED_VALUE, CONSENT_FIELD, PageContent } from '@averra/schema'
+import { CHECKED_VALUE, CONSENT_FIELD, PageContent, SESSION_FIELD } from '@averra/schema'
 import { eq } from 'drizzle-orm'
 import { beforeEach, describe, expect, it } from 'vitest'
 import {
@@ -77,10 +77,10 @@ async function register(address = email) {
   expect(response.headers.get('location')).toBe('/account')
   return cookieOf(response)
 }
-const submit = (fields: Record<string, string>, cookie = '') =>
+const submit = (fields: Record<string, string>, cookie = '', headers = {}) =>
   api.app.request(`/api/forms/${api.demoSiteId}/index/lead`, {
     method: 'POST',
-    headers: { cookie, 'content-type': 'application/x-www-form-urlencoded' },
+    headers: { cookie, 'content-type': 'application/x-www-form-urlencoded', ...headers },
     body: new URLSearchParams({ ...fields, [CONSENT_FIELD]: CHECKED_VALUE }).toString(),
   })
 
@@ -233,6 +233,19 @@ describe('Личный кабинет сайта: заявки и профиль
     await submit({ name: 'От другого', mail: email }, other)
     expect(await (await get('', cookie)).text()).not.toContain('От другого')
     expect(await (await get('', other)).text()).toContain('От другого')
+  })
+
+  it('вкладка со старым скриптом вход не передаёт: её заявка не достаётся тому, чья почта в форме', async () => {
+    const cookie = await register()
+    const script = { accept: 'application/json' }
+    expect((await submit({ name: 'Старая вкладка', mail: email }, '', script)).status).toBe(200)
+    const guest = { name: 'Гость из окна', mail: email, [SESSION_FIELD]: '1' }
+    expect((await submit(guest, '', script)).status).toBe(200)
+    const html = await (await get('', cookie)).text()
+    expect(html).not.toContain('Старая вкладка')
+    expect(html).toContain('Гость из окна')
+    // У владельца сайта — обе
+    expect(await api.db.select().from(leads)).toHaveLength(2)
   })
 
   it('заявка из удалённого аккаунта заявкой гостя не становится', async () => {
