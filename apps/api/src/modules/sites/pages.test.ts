@@ -485,11 +485,16 @@ describe('удаление страницы', () => {
         'https://пример.рф/rules/?v=1',
         'https://xn--e1afmkfd.xn--p1ai:443/rules#p1',
         'https://пример.рф/pravila',
+        'https://пример.рф/./rules/',
+        'https://пример.рф/docs/../rules/',
+        '/docs/../rules/',
+        '/./pravila?v=1',
       ]) {
         expect(await uses(href), href).toEqual([expect.stringContaining('/zayavka')])
       }
       expect(await uses('https://drugoy.ru/rules')).toEqual([])
       expect(await uses('https://пример.рф/rules-2')).toEqual([])
+      expect(await uses('/rules/../kontakty')).toEqual([])
     })
 
     it('кабинет учеников без своей политики держит /privacy: с ней соглашаются ученики', async () => {
