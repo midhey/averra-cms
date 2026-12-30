@@ -773,8 +773,8 @@ external_psql() {
 
 # Проверка, что внешняя база принадлежит этой установке. Примета установки — id её сайта: он
 # создаётся один раз и не меняется ни обновлением, ни сменой адреса базы. На сервере он лежит в
-# .installation-id (пишет averra.sh, после восстановления — заново). Пока владельца нет, там отметка
-# этого установщика: какая база проверена (pending) или записана без проверки (unchecked, --env-only)
+# .installation-id: новая установка записывает его, как только API создал сайт, дальше — averra.sh
+# (после восстановления — заново). Пока сайта нет, там отметка pending: какая база проверена
 INSTALLATION_FILE="$INSTALL_DIR/.installation-id"
 INSTALLATION_SQL='select id from sites order by created_at, id limit 1'
 INSTALLATION_ID_RE='^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
@@ -797,7 +797,7 @@ current_db_site() (
 
 # check_installation_db <есть ли миграции: t|f> — база этой установки или пустая. Код 1 — нет
 check_installation_db() {
-  local migrated="$1" place="$DBU_HOST:$DBU_PORT/$DBU_NAME" saved found='' known=''
+  local migrated="$1" place="$DBU_HOST:$DBU_PORT/$DBU_NAME" saved found='' known='' hint=''
   saved="$(cat "$INSTALLATION_FILE" 2>/dev/null || true)"
   if [[ "$migrated" == t ]]; then
     found="$(external_psql "$INSTALLATION_SQL" 2>/dev/null | tr -d '[:space:]' || true)"
@@ -805,14 +805,15 @@ check_installation_db() {
   fi
 
   if [[ -z "$OWNER_EMAIL" ]]; then
-    INSTALLATION_NEW="pending $place"
-    # Пустая база, повтор оборвавшейся установки (она уже успела создать таблицы и сайт) или явный флаг
+    INSTALLATION_NEW="${found:-pending $place}"
+    # Пустая база или явный флаг
     [[ "$migrated" == t && $EXISTING_DB -eq 0 ]] || return 0
-    [[ "$saved" != "pending $place" ]] || return 0
+    # Повтор оборвавшейся установки узнаёт свою базу по сайту. Прежнего адреса мало: пока установка
+    # не закончена, базу могли заполнить и без неё
     [[ -z "$found" || "$saved" != "$found" ]] || return 0
-    # Установку начинал install.sh, который отметок не писал: он проверял базу до записи .env
-    [[ -n "$saved" || "$(current_db_place)" != "$place" ]] || return 0
-    problem "во внешней базе $DBU_NAME уже есть данные Averra, а установка новая: нужна отдельная пустая база. Если это и есть база этой установки (переезд на другой сервер), повторите с --existing-db"
+    [[ "$saved" != "pending $place" ]] ||
+      hint=' Таблицы мог создать и прошлый запуск установки на этом сервере, если он дошёл до запуска API: проверьте базу.'
+    problem "во внешней базе $DBU_NAME уже есть данные Averra, а установка новая: нужна отдельная пустая база.$hint Если это и есть база этой установки (или она переезжает с другого сервера), повторите с --existing-db"
     return 1
   fi
 
@@ -842,6 +843,7 @@ check_installation_db() {
   fi
 }
 
+# Код 1 — не записался
 write_installation_id() {
   [[ -n "$INSTALLATION_NEW" ]] || return 0
   if (umask 077 && printf '%s\n' "$INSTALLATION_NEW" >"$INSTALLATION_FILE.tmp") &&
@@ -849,7 +851,7 @@ write_installation_id() {
     return 0
   fi
   rm -f "$INSTALLATION_FILE.tmp"
-  fail "$INSTALLATION_FILE не записался (есть ли место на диске?): повторите команду"
+  return 1
 }
 
 check_external_db() {
@@ -1039,9 +1041,6 @@ elif [[ "$DB_MODE" == external && $LIVE_INSTALL -eq 1 ]]; then
     fail "образ $AVERRA_PG_IMAGE не скачался: без него не снять и не проверить бэкап внешней базы. Причина — в ответе Docker выше; .env не менялся"
 elif [[ "$DB_MODE" == external ]]; then
   say 'Внешняя база не проверялась (--env-only): проверит повторный запуск без --env-only'
-  # Уже проверенную этой же установкой базу не сбрасываем
-  [[ "$(cat "$INSTALLATION_FILE" 2>/dev/null || true)" == "pending $DBU_HOST:$DBU_PORT/$DBU_NAME" ]] ||
-    INSTALLATION_NEW="unchecked $DBU_HOST:$DBU_PORT/$DBU_NAME"
 fi
 
 # ── Защита сервера: SSH и канал панели хостера ─────────────────────────────────────────────
@@ -1191,7 +1190,8 @@ chown 1000:1000 "$INSTALL_DIR/requests" ||
 write_env
 # После .env: запись о новой базе при прежнем адресе сбила бы следующую сверку. Пока API не
 # запущен, база ещё пустая — оборвётся до него, повтор проверит её как новую
-write_installation_id
+write_installation_id ||
+  fail "$INSTALLATION_FILE не записался (есть ли место на диске?): повторите команду"
 if [[ ${#NEW_SECRETS[@]} -gt 0 ]]; then
   say "Созданы секреты: ${NEW_SECRETS[*]} (в $ENV_FILE, права 600)"
 else
@@ -1246,6 +1246,13 @@ for _ in $(seq 1 90); do
   fi
   sleep 2
 done
+if [[ "$DB_MODE" == external && -z "$OWNER_EMAIL" ]]; then
+  # Сразу, а не в конце установки: оборвётся дальше — повтор узнает свою базу по этому id. API не
+  # поднялся — сайт мог уже создать. Не прочитался или не записался — установке это не мешает
+  INSTALLATION_NEW="$(external_psql "$INSTALLATION_SQL" 2>/dev/null | tr -d '[:space:]' || true)"
+  [[ "$INSTALLATION_NEW" =~ $INSTALLATION_ID_RE ]] || INSTALLATION_NEW=''
+  write_installation_id || true
+fi
 [[ $ready -eq 1 ]] || fail "API не поднялся за 3 минуты. Лог: docker compose --project-directory $INSTALL_DIR logs api"
 say 'API работает, миграции применены, сайт установки на месте'
 

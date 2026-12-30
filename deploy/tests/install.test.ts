@@ -54,6 +54,8 @@ type Fakes = {
   siteIds?: Record<string, string>
   /** docker pull образа клиента бэкапов (postgres) падает */
   clientPullFails?: boolean
+  /** Команда создания владельца в контейнере API падает */
+  ownerFails?: boolean
   /** Ключи SSH того, кто ставит, и ответы sshd (шаг защиты SSH); по умолчанию ключ есть */
   ssh?: SshFakes
   /** Замок .averra.lock занят: идёт бэкап, восстановление или обновление */
@@ -167,7 +169,7 @@ ${Object.entries(fakes.siteIds ?? { averra_site: SITE_ID })
   *" ps --status running -q caddy") ${fakes.caddyRunning ? 'echo abc123' : 'true'} ;;
   *" pull") ${fakes.pullError ? `echo '${fakes.pullError}' >&2; exit 1` : 'exit 0'} ;;
   "pull postgres:"*) ${fakes.clientPullFails ? "echo 'Error response from daemon: Get https://registry-1.docker.io/v2/: timeout' >&2; exit 1" : 'exit 0'} ;;
-  *"user-create.js"*) echo "Создан владелец" ;;
+  *"user-create.js"*) ${fakes.ownerFails ? "echo 'Владелец не создан' >&2; exit 1" : 'echo "Создан владелец"'} ;;
   *) exit 0 ;;
 esac`,
   )
@@ -2117,18 +2119,52 @@ describe('внешняя база (--external-db)', () => {
       expect(agreed.status, agreed.output).toBe(0)
     })
 
-    it('установка оборвалась после запуска API — повтор без флага: таблицы в базе свои', () => {
+    /** Первый запуск новой установки, который оборвался, и её повтор */
+    function interrupted(fakes: Fakes) {
       const dir = join(tempDir(), 'inst')
       const args = [...external, '--dir', posix(dir)]
       const env = { AVERRA_DATABASE_URL: url, AVERRA_OWNER_PASSWORD: 'пароль-владельца' }
-      const broken = install(args, {
-        fakes: { dns: dnsOk, pullError: 'manifest unknown' },
-        env,
-      })
+      const broken = install(args, { fakes: { dns: dnsOk, ...fakes }, env })
       expect(broken.status, broken.output).toBe(1)
+      const again = (next: Fakes, ...flags: string[]) =>
+        install([...args, ...flags], { fakes: { dns: dnsOk, ...next }, env })
+      return { dir, again }
+    }
+
+    it('образы не скачались — повтор установки сверяет базу: пустая подходит, заполненная — нет', () => {
+      const { dir, again } = interrupted({ pullError: 'manifest unknown' })
       expect(saved(dir)).toBe('pending db.example.test:6432/averra_site')
-      const again = install(args, { fakes: migrated, env })
-      expect(again.status, again.output).toBe(0)
+      const refused = again(migrated)
+      expect(refused.status, refused.output).toBe(1)
+      expect(refused.stderr).toContain('уже есть данные Averra')
+      expect(refused.stderr).toContain('повторите с --existing-db')
+      expect(refused.calls()).not.toMatch(/compose .*(pull|up -d)|user-create/)
+      const agreed = again(migrated, '--existing-db')
+      expect(agreed.status, agreed.output).toBe(0)
+
+      const empty = interrupted({ pullError: 'manifest unknown' }).again({})
+      expect(empty.status, empty.output).toBe(0)
+    })
+
+    it('установку начинал прежний install.sh, отметки нет — повтор тоже сверяет базу', () => {
+      const { dir, again } = interrupted({ pullError: 'manifest unknown' })
+      rmSync(join(dir, '.installation-id'))
+      const refused = again(migrated)
+      expect(refused.status, refused.output).toBe(1)
+      expect(refused.stderr).toContain('повторите с --existing-db')
+    })
+
+    it('установка оборвалась после запуска API — повтор узнаёт свою базу по сайту', () => {
+      const { dir, again } = interrupted({ ownerFails: true })
+      expect(saved(dir)).toBe(SITE_ID)
+      const other = again({ ...migrated, siteIds: { averra_site: OTHER_ID } })
+      expect(other.status, other.output).toBe(1)
+      expect(other.calls()).not.toContain('user-create')
+      // Правка .env между запусками записанный сайт не стирает
+      expect(again({}, '--env-only').status).toBe(0)
+      expect(saved(dir)).toBe(SITE_ID)
+      const same = again(migrated)
+      expect(same.status, same.output).toBe(0)
     })
 
     it('--existing-db без внешней базы — отказ', () => {
