@@ -485,7 +485,13 @@ const WATCH_CONFIRMS = `(() => {
         const buttons = [...dialog.querySelectorAll('button')].slice(-2)
         const safe = buttons.find((button) => button === document.activeElement) ?? buttons[0]
         const action = buttons.find((button) => button !== safe)
-        ;(yes ? action : safe)?.click()
+        const button = yes ? action : safe
+        // Удаление страницы открыто нажатию не сразу: окно ждёт ответа API. Человек тоже подождал бы
+        const press = () =>
+          button?.getAttribute('aria-disabled') === 'true'
+            ? dialog.open && setTimeout(press, 50)
+            : button?.click()
+        press()
       })
     }
   }
