@@ -125,6 +125,27 @@ describe('проверка ответов Learn', () => {
     ['2 - 5 = -3', '2-5 = -3', true],
     ['2 − 5 = −3', '2 -5 = - 3', true],
     ['x - 3', 'x -3', true],
+    // Знак «−» через пробел, перед знаком препинания и перед дробью без нуля — всё ещё знак
+    ['Температура − 3,5 °C', 'Температура 3.5 °C', false],
+    ['Температура 3,5 °C', 'Температура − 3,5 °C', false],
+    ['Температура − 3,5 °C', 'Температура -3,5 °C', true],
+    ['Температура − 3,5 °C', 'Температура - 3.5 °C', true],
+    ['Ответ: − 3', 'Ответ: 3', false],
+    ['Ответ: − 3', 'Ответ: -3', true],
+    ['− 3!', '3', false],
+    ['- 3!', '3', false],
+    ['3', '− 3!', false],
+    ['− 3!', '-3', true],
+    ['−.5', '.5', false],
+    ['-.5', '.5', false],
+    ['.5', '−.5', false],
+    ['−.5', '-,5', true],
+    // Вычитание набирают и слитно: минус из ответа при этом не пропадает
+    ['5 − 3', '5-3', true],
+    ['x − 3', 'x-3', true],
+    ['count − 1', 'count-1', true],
+    ['count − 1', 'count - 1', true],
+    ['count − 1', 'count 1', false],
     // Дефис и тире между словами и числами — по-прежнему не знак
     ['10–15', '10-15', true],
     ['10–15', '10 - 15', true],
@@ -171,6 +192,18 @@ describe('проверка ответов Learn', () => {
     ["I'd overfeed it.", 'I would overfeed it', true],
     ["She's proofread it.", 'She has proofread it', true],
     ["What's the teacher of your class done?", 'What has the teacher of your class done', true],
+    // Наречие между сокращением и причастием не делает из has «is», а из had — «would»
+    ["She's not yet been there.", 'She has not yet been there', true],
+    ["She's not yet been there.", 'She is not yet been there', false],
+    ["She's quite forgotten it.", 'She has quite forgotten it', true],
+    ["She's only seen it once.", 'She has only seen it once', true],
+    ["She's only a child.", 'She is only a child', true],
+    ["She's only a child.", 'She has only a child', false],
+    ["I'd first met him in 2010.", 'I had first met him in 2010', true],
+    ["I'd first met him in 2010.", 'I would first met him in 2010', false],
+    ["I'd half expected it.", 'I had half expected it', true],
+    ["I'd quite like to go.", 'I would quite like to go', true],
+    ["I'd quite like to go.", 'I had quite like to go', false],
   ])('раскрывает сокращение по следующему слову: «%s» и «%s» — %s', (expected, answer, correct) => {
     expect(gap(expected, answer)).toBe(correct)
     expect(gap(answer, expected)).toBe(correct)

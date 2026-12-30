@@ -35,9 +35,11 @@ const participleOnly = (word: string) =>
   irregularParticiple.test(word) ||
   (/ed$/.test(word) && !notRegular.test(word) && !sameParticiple.test(word))
 const participle = (word: string) => participleOnly(word) || sameParticiple.test(word)
-// Наречия между сокращением и глаголом: «She's already arrived», «I'd never seen»
+// Наречия между сокращением и глаголом: «She's already arrived», «I'd never seen». Слово, которого
+// здесь нет, считается самим глаголом, и раскрытие остаётся одно: «She's quite forgotten» без quite
+// в списке читалось только как is, и верное has не засчитывалось
 const adverb =
-  /^(?:not|just|already|never|ever|always|also|still|often|sometimes|almost|even|now|then|once|twice|since|soon|long|all|both|(?!(?:.*ply|rely|fly|bully|rally|family)$)\w+ly)$/
+  /^(?:not|just|already|yet|never|ever|always|also|still|often|seldom|sometimes|almost|even|only|quite|now|then|once|twice|again|since|soon|long|first|last|all|both|each|half|thus|somehow|perhaps|maybe|indeed|however|therefore|though|instead|anyway|(?!(?:.*ply|rely|fly|bully|rally|family)$)\w+ly)$/
 const questionWord = /^(?:what|where|who|how|when|why)$/
 
 function verbAfter(words: readonly string[]) {
@@ -62,19 +64,23 @@ function fullD(host: string, words: readonly string[]) {
 
 /**
  * Тире и дефисы перед числом. Знак числа остаётся («-3» и «3» — разные ответы), дефис внутри
- * («10-15», «covid-19») — разделитель. Тире с пробелами («5 - 3», «- 3») бывает и тем и другим:
- * spaced решает, чем его считать
+ * («10-15») — разделитель. Тире с пробелами («5 - 3», «- 3») и дефис после слова («covid-19»,
+ * «count-1») бывают и тем и другим: spaced решает, чем их считать. Точка или запятая дроби без
+ * нуля («-.5») уходит вместе со знаком: дальше она всё равно станет пробелом
  */
 function numberSigns(text: string, spaced: ' −' | ' ') {
   return text.replace(
-    /(\s*)[-‐-―−](\s*)(?=\d)/g,
-    (sign, left: string, right: string, at: number) => {
+    /(\s*)([-‐-―−])(\s*)[.,]?(?=\d)/g,
+    (sign, left: string, dash: string, right: string, at: number) => {
       const before = text.slice(0, at)
+      // Знак «−» вместо тире не ставят: в начале и после слова это минус, даже через пробел
+      const minus = dash === '−'
       if (/[=<>≤≥≈≠+*/×÷([]$/.test(before)) return ' −'
       // Ответ целиком из числа — это число со знаком, а не реплика с тире
-      if (!before && /^[\d\s.,]+$/.test(text.slice(at + sign.length))) return ' −'
-      if (!before || /[,;:]$/.test(before)) return right ? spaced : ' −'
-      if (!left) return ' '
+      if (!before && /^[\d\s.,]+[.!?…]*$/.test(text.slice(at + sign.length))) return ' −'
+      if (!before || /[,;:]$/.test(before)) return right && !minus ? spaced : ' −'
+      if (!left) return /\p{L}$/u.test(before) ? spaced : ' '
+      if (minus && /\p{L}$/u.test(before)) return ' −'
       // «It is -3» — знак, а «x -3» может быть и вычитанием
       return !right && /[\p{L}']\p{L}[.!?…]*$/u.test(before) ? ' −' : spaced
     },
