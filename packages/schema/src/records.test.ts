@@ -18,6 +18,7 @@ import {
   mergeRecordValues,
   NewRecordType,
   RecordFields,
+  readKnownFields,
   recordTemplateKey,
   recordTemplateSlug,
   recordValueIssues,
@@ -111,6 +112,23 @@ describe('ключ удалённого поля', () => {
     known = knownFields(known, of(text))
     expect(changedFieldKinds(of(text), other, known)).toMatchObject(refused)
     expect(changedFieldKinds(of(text), of(group(inner, note)), known)).toEqual([])
+  })
+
+  it('удалённых полей в группе больше, чем в неё помещается, — ключи помнятся и после чтения из базы', () => {
+    const full = Array.from({ length: 29 }, (_, index) => ({ ...text, name: `f${index}` }))
+    let known = knownFields([], of(group(...full, note)))
+    // Каждое сохранение — новый запрос: история проходит через базу
+    const next = (...fields: object[]) => {
+      known = knownFields(readKnownFields(JSON.parse(JSON.stringify(known))), of(group(...fields)))
+    }
+    next(...full, { ...text, name: 'other' })
+    next(...full)
+    const back = (field: object) =>
+      changedFieldKinds(of(group(...full)), of(group(...full, field)), known)
+    expect(back({ ...note, type: 'text' })).toMatchObject([
+      { path: ['fields', 0, 'fields', 29, 'name'] },
+    ])
+    expect(back(note)).toEqual([])
   })
 })
 

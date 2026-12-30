@@ -563,9 +563,9 @@ export const recordRelations = (fields: readonly RecordField[], values: Values) 
  * записях дальше, и под новым видом старый служебный текст вышел бы на сайт
  */
 export function changedFieldKinds(
-  before: readonly (RecordField | CustomField)[],
-  after: readonly (RecordField | CustomField)[],
-  known: readonly (RecordField | CustomField)[] = before,
+  before: readonly KnownField[],
+  after: readonly KnownField[],
+  known: readonly KnownField[] = before,
   path: (string | number)[] = ['fields'],
 ): Issue[] {
   const byName = (fields: typeof before) => new Map(fields.map((field) => [field.name, field]))
@@ -575,8 +575,7 @@ export function changedFieldKinds(
     const old = now ?? former.get(field.name)
     if (!old) return []
     const at = [...path, index]
-    const otherType =
-      old.type === 'relation' && field.type === 'relation' && old.recordType !== field.recordType
+    const otherType = old.type === field.type && old.recordType !== field.recordType
     if (!now && (old.type !== field.type || otherType)) {
       return [
         {
@@ -601,33 +600,57 @@ export function changedFieldKinds(
         },
       ]
     }
-    if (!('fields' in field)) return []
-    const inner = (parent: typeof old | undefined) =>
-      parent && 'fields' in parent ? parent.fields : []
-    return changedFieldKinds(inner(now), field.fields, inner(former.get(field.name)), [
-      ...at,
-      'fields',
-    ])
+    if (!field.fields) return []
+    return changedFieldKinds(
+      now?.fields ?? [],
+      field.fields,
+      former.get(field.name)?.fields ?? [],
+      [...at, 'fields'],
+    )
   })
 }
+
+/**
+ * Поле, значения которого могут лежать в записях: только вид и название. Не схема поля: у неё
+ * пределы нынешних настроек, а удалённых полей в группе со временем больше, чем в неё помещается, —
+ * с пределом вся история группы не прочиталась бы и ключи снова считались бы свободными
+ */
+const KnownFieldDef = z.object({
+  name: z.string(),
+  type: z.string(),
+  label: z.string(),
+  recordType: z.string().optional(),
+  get fields() {
+    return z.array(KnownFieldDef).optional()
+  },
+})
+export type KnownField = z.infer<typeof KnownFieldDef>
+
+/** Прежние поля типа из базы. Непонятное пропускается одно */
+export const readKnownFields = (stored: unknown): KnownField[] =>
+  (Array.isArray(stored) ? stored : []).flatMap((field) => {
+    const parsed = KnownFieldDef.safeParse(field)
+    return parsed.success ? [parsed.data] : []
+  })
 
 /**
  * Поля, значения которых могут лежать в записях: нынешние и все удалённые, на каждом уровне. У
  * вернувшегося поля — нынешнее определение
  */
-export function knownFields<Field extends RecordField | CustomField>(
-  known: readonly Field[],
-  now: readonly Field[],
-): Field[] {
+export function knownFields(
+  known: readonly KnownField[],
+  now: readonly KnownField[],
+): KnownField[] {
   const former = new Map(known.map((field) => [field.name, field]))
   const names = new Set(now.map((field) => field.name))
   return [
-    ...now.map((field) => {
-      const old = former.get(field.name)
-      return old && 'fields' in old && 'fields' in field
-        ? { ...field, fields: knownFields(old.fields, field.fields) }
-        : field
-    }),
+    ...now.map(({ name, type, label, recordType, fields }) => ({
+      name,
+      type,
+      label,
+      ...(recordType !== undefined && { recordType }),
+      ...(fields && { fields: knownFields(former.get(name)?.fields ?? [], fields) }),
+    })),
     ...known.filter((field) => !names.has(field.name)),
   ]
 }

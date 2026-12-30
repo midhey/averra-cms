@@ -1,4 +1,4 @@
-import type { RecordContent, RecordField } from '@averra/schema'
+import type { KnownField, RecordContent, RecordField } from '@averra/schema'
 import { sql } from 'drizzle-orm'
 import {
   type AnyPgColumn,
@@ -37,9 +37,9 @@ export const recordTypes = pgTable(
     ownPages: boolean().notNull().default(true),
     // Поля типа (схема RecordFields, читает shared/stored-records.ts)
     fields: jsonb().$type<RecordField[]>().notNull().default([]),
-    // Все поля, которые у типа были, пока у него есть записи: значения удалённых лежат в записях, и
-    // ключ нельзя вернуть полю другого вида (knownFields)
-    knownFields: jsonb().$type<RecordField[]>().notNull().default([]),
+    // Все поля, которые у типа были, пока у него есть записи, — ключ, вид и название: значения
+    // удалённых лежат в записях, и ключ нельзя вернуть полю другого вида (knownFields)
+    knownFields: jsonb().$type<KnownField[]>().notNull().default([]),
     position: integer().notNull().default(0),
     createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
