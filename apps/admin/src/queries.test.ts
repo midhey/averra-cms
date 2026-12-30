@@ -2,7 +2,7 @@
 import { QueryCache, QueryClient, QueryObserver } from '@tanstack/react-query'
 import { expect, it } from 'vitest'
 import { ApiRequestError } from './errors'
-import { forgetForbidden, queryKeys, switchSiteRole } from './queries'
+import { forgetForbidden, personalData, queryKeys, switchSiteRole } from './queries'
 
 const forbidden = new ApiRequestError(403, 'Нет доступа', [], 'forbidden')
 
@@ -27,6 +27,22 @@ it('закрыли доступ — загруженное раньше из к�
   expect(client.getQueryData(query.queryKey)).toBe('Анна')
   await client.fetchQuery(query).catch(() => {})
   expect(client.getQueryData(query.queryKey)).toBeUndefined()
+})
+
+it('сменилась роль, а ответа сервера нет: открытые персональные данные уходят с экрана сразу', async () => {
+  const client = new QueryClient()
+  let answer = async () => 'Анна'
+  const open = new QueryObserver(client, {
+    queryKey: queryKeys.lead('site', 'one'),
+    meta: personalData,
+    queryFn: () => answer(),
+  })
+  const stop = open.subscribe(() => {})
+  await expect.poll(() => open.getCurrentResult().data).toBe('Анна')
+  answer = () => new Promise(() => {})
+  void switchSiteRole(client, 'site')
+  await expect.poll(() => open.getCurrentResult().data).toBeUndefined()
+  stop()
 })
 
 it('сменилась роль: открытый экран перечитан, остальное по сайту забыто', async () => {

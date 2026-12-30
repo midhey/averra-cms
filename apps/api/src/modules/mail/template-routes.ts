@@ -150,7 +150,9 @@ export function mailTemplateRoutes(db: Db, scope: 'site' | 'installation', learn
           c.req.valid('query').version,
         )
         if (!discarded) return c.json(draftChanged(MAIL_CHANGED), 409)
-        return c.json({ ok: true, version: mailTextVersion(discarded) }, 200)
+        // Черновик могли уже опубликовать: версия у того же текста прежняя, а редактору нужен он сам
+        const { published } = discarded
+        return c.json({ ok: true, version: mailTextVersion(discarded), published }, 200)
       })
       // Публикуется присланный текст, а черновик очищается. ?version= — версия текста, который видел
       // человек: ни черновик токена, ни публикацию коллеги, вышедшую за это время, молча не стираем

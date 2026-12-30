@@ -245,6 +245,19 @@ describe('шаблоны писем: версия черновика', () => {
     expect((await request(`${at}?version=${opened}`, 'DELETE')).status).toBe(200)
   })
 
+  it('отмена уже опубликованного черновика возвращает то, что на сайте сейчас', async () => {
+    const at = `${base}/lead-received`
+    await request(`${at}/publish`, 'POST', owner.headers, { ...custom, subject: 'Тема А' })
+    const draft = { ...custom, subject: 'Тема Б' }
+    const saved = await request(`${at}/draft`, 'PUT', owner.headers, draft)
+    const { version } = (await saved.json()) as { version: string }
+    // Вторая вкладка открыта на том же черновике, а первая его опубликовала
+    await request(`${at}/publish?version=${version}`, 'POST', owner.headers, draft)
+    const discarded = await request(`${at}/draft?version=${version}`, 'DELETE')
+    expect(await discarded.json()).toMatchObject({ version, published: { subject: 'Тема Б' } })
+    await request(at, 'DELETE')
+  })
+
   it('публикация из старой вкладки не затирает свежую, повтор той же публикации проходит', async () => {
     await request(`${base}/lead-received`, 'DELETE')
     const version = async () => {
@@ -273,7 +286,10 @@ describe('шаблоны писем: версия черновика', () => {
     const draft = `${base}/lead-received/draft`
     expect((await request(draft, 'PUT', owner.headers, custom)).status).toBe(200)
     const discarded = await request(draft, 'DELETE', owner.headers)
-    expect(await discarded.json()).toEqual({ ok: true, version: fresh.body.version })
+    expect(await discarded.json()).toMatchObject({
+      version: fresh.body.version,
+      published: { subject: 'Свежая тема' },
+    })
     await request(`${base}/lead-received`, 'DELETE')
   })
 

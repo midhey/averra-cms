@@ -389,6 +389,7 @@ export const invitationsQuery = (siteId: string) =>
 export const leadsQuery = (siteId: string, status?: LeadStatus) =>
   queryOptions({
     queryKey: queryKeys.leadList(siteId, status),
+    meta: personalData,
     queryFn: async () => {
       const res = await api.sites[':siteId'].leads.$get({
         param: { siteId },
@@ -431,6 +432,7 @@ export const recentLeadsQuery = (siteId: string) =>
 export const leadQuery = (siteId: string, leadId: string) =>
   queryOptions({
     queryKey: queryKeys.lead(siteId, leadId),
+    meta: personalData,
     queryFn: async () => {
       const res = await api.sites[':siteId'].leads[':leadId'].$get({ param: { siteId, leadId } })
       if (res.status !== 200) throw await apiRequestError(res)
@@ -467,6 +469,7 @@ export const siteSettingsQuery = (siteId: string) =>
 export const cabinetQuery = (siteId: string) =>
   queryOptions({
     queryKey: queryKeys.cabinet(siteId),
+    meta: personalData,
     queryFn: async () => {
       const res = await api.sites[':siteId'].cabinet.$get({ param: { siteId } })
       if (res.status !== 200) throw await apiRequestError(res)
@@ -662,11 +665,19 @@ export function forgetForbidden(error: unknown, query: Query<unknown, unknown, u
 }
 
 /**
+ * Пометка запросов с персональными данными (заявки, люди, оплаты). После смены роли открытый экран
+ * не показывает их, пока сервер не ответит заново: связь могла пропасть, и отказа долго не будет
+ */
+export const personalData = { personal: true }
+
+/**
  * Роль на сайте сменилась: загруженное с прежними правами — не для новой. Открытый экран
  * перечитывается, остальное загрузится заново, когда понадобится
  */
 export async function switchSiteRole(queryClient: QueryClient, siteId: string) {
-  queryClient.removeQueries({ queryKey: queryKeys.site(siteId), type: 'inactive' })
+  const queryKey = queryKeys.site(siteId)
+  queryClient.removeQueries({ queryKey, type: 'inactive' })
+  void queryClient.resetQueries({ queryKey, predicate: ({ meta }) => meta === personalData })
   await queryClient.invalidateQueries({ queryKey: queryKeys.site(siteId) })
 }
 
@@ -708,14 +719,18 @@ export async function changeMailTemplate(
     return res.json()
   }
   const versioned = { ...input, query: { version } }
+  if (action === 'discard') {
+    const res = await endpoint.draft.$delete(versioned)
+    if (res.status !== 200) throw await apiRequestError(res)
+    const { version, published } = await res.json()
+    return { version, published }
+  }
   const res =
     action === 'draft'
       ? await endpoint.draft.$put(versioned)
       : action === 'publish'
         ? await endpoint.publish.$post(versioned)
-        : action === 'discard'
-          ? await endpoint.draft.$delete(versioned)
-          : await endpoint.$delete(versioned)
+        : await endpoint.$delete(versioned)
   if (res.status !== 200) throw await apiRequestError(res)
   return { version: (await res.json()).version }
 }
