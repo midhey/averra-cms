@@ -234,6 +234,41 @@ describe('снимок сайта', () => {
     ])
   })
 
+  it('подпись поля — только там, где она сама видна на странице, а не одно значение', async () => {
+    await type({ preset: 'services' })
+    await saveType('uslugi', {
+      fields: [
+        { type: 'textarea', name: 'short', label: 'Кратко, от Иванова', inCard: true },
+        { type: 'text', name: 'price', label: 'Цена, согласовал Иванов', inCard: true },
+        { type: 'boolean', name: 'turnkey', label: 'Под ключ', inCard: true },
+        { type: 'text', name: 'term', label: 'Срок, обещал Иванов' },
+      ],
+    })
+    const template = (items: Record<string, unknown>[]) =>
+      savePage('-uslugi', { blocks: [{ id: 'f', type: 'record-fields', props: { items } }] })
+    await template([{ field: 'term', title: 'Срок' }])
+    await publishPage('uslugi')
+    const values = { short: 'Быстро', price: '500 ₽', turnkey: true, term: 'Неделя' }
+    await add('uslugi', 'a', { values })
+    await savePage('uslugi', { blocks: [list({ recordType: 'uslugi' })] })
+    const labels = async () => {
+      const { records: site } = await api.snapshot()
+      expect(site.records[0]?.values).toEqual(values)
+      return site.types[0]?.fields.map(({ name, label }) => [name, label])
+    }
+    expect(await labels()).toEqual([
+      ['short', ''],
+      ['price', ''],
+      ['turnkey', 'Под ключ'],
+      ['term', ''],
+    ])
+
+    // Тот же блок без своего заголовка выводит подпись поля
+    await template([{ field: 'term' }])
+    await publishPage('-uslugi')
+    expect((await labels())?.at(-1)).toEqual(['term', 'Срок, обещал Иванов'])
+  })
+
   it('фото без места на странице остаётся: оно стоит в её карточке для соцсетей и в поиске', async () => {
     await type({ preset: 'services' })
     await savePage('-uslugi', {
