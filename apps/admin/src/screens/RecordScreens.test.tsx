@@ -1,5 +1,10 @@
 // @vitest-environment happy-dom
-import { knownRecordValues, recordValueIssues, setupZodMessages } from '@averra/schema'
+import {
+  knownRecordValues,
+  RecordFields,
+  recordValueIssues,
+  setupZodMessages,
+} from '@averra/schema'
 import { act, cleanup, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -310,6 +315,79 @@ describe('запись', () => {
     expect(JSON.stringify(requests[0]?.body)).not.toMatch(/"(price|short)"/)
     // Скопировать можно и после сохранения
     expect(screen.getByText(/Поле «Коротко» убрали из типа/)).toBeTruthy()
+  })
+
+  it('число набирается как есть: недописанное не стирается, нечисло названо у поля', async () => {
+    type = {
+      ...type,
+      fields: [
+        ...type.fields,
+        ...RecordFields.parse([{ type: 'number', name: 'area', label: 'Площадь' }]),
+      ],
+    }
+    const { user } = await open()
+    const area = () => field('Площадь')
+    // «1 5» — ещё не число: раньше поле в этот миг пустело, и «1 500» превращалось в «00»
+    await user.type(area(), '1 500')
+    expect(area().value).toBe('1 500')
+    expect(area().getAttribute('aria-invalid')).toBe('true')
+    await user.click(button('Сохранить черновик'))
+    expect(requests).toHaveLength(0)
+    await user.clear(area())
+    await user.type(area(), '-12,5')
+    expect(area().value).toBe('-12,5')
+    await user.click(button('Сохранить черновик'))
+    await screen.findByText(/^Черновик сохранён/)
+    expect(requests[0]?.body).toMatchObject({ content: { values: { area: -12.5 } } })
+  })
+
+  it('текст кнопки набирается до адреса: недописанная ссылка не стирается', async () => {
+    type = {
+      ...type,
+      fields: [
+        ...type.fields,
+        ...RecordFields.parse([{ type: 'link', name: 'more', label: 'Подробнее', required: true }]),
+      ],
+    }
+    const { user } = await open()
+    const label = () => screen.getByLabelText(/^Текст кнопки/) as HTMLInputElement
+    // Раньше ссылка без адреса вырезалась из формы после первой же буквы
+    await user.type(label(), 'Купить')
+    expect(label().value).toBe('Купить')
+    await user.type(screen.getByLabelText(/^Ссылка/), '/kontakty')
+    await user.click(button('Сохранить черновик'))
+    await screen.findByText(/^Черновик сохранён/)
+    expect(requests[0]?.body).toMatchObject({
+      content: { values: { more: { label: 'Купить', href: '/kontakty' } } },
+    })
+  })
+
+  it('вложенное поле убрали из типа: правка в нём показана и не теряется при следующих', async () => {
+    const terms = (inner: object[]) =>
+      RecordFields.parse([{ type: 'group', name: 'terms', label: 'Условия', fields: inner }])
+    const term = { type: 'text', name: 'term', label: 'Срок' }
+    const unit = { type: 'text', name: 'unit', label: 'Единица' }
+    type = { ...type, fields: [...type.fields, ...terms([term, unit])] }
+    record = recordView({
+      content: { values: { price: '9 000 ₽', terms: { term: '5 дней', unit: 'сутки' } } },
+    })
+    const { user, queryClient } = await open()
+    await user.type(field('Срок'), ' и ночь')
+    type = {
+      ...type,
+      fields: [...type.fields.filter(({ name }) => name !== 'terms'), ...terms([unit])],
+    }
+    await act(() => queryClient.invalidateQueries())
+    await waitFor(() => expect(screen.queryByLabelText('Срок')).toBeNull())
+    expect(screen.getByText(/Поле «Условия → Срок» убрали из типа.*5 дней и ночь/)).toBeTruthy()
+    // Правка соседнего поля группы приходит из формы уже без убранного: оно должно остаться
+    await user.type(field('Единица'), '!')
+    expect(screen.getByText(/Поле «Условия → Срок» убрали из типа.*5 дней и ночь/)).toBeTruthy()
+    await user.click(button('Сохранить черновик'))
+    await screen.findByText(/^Черновик сохранён/)
+    expect(requests[0]?.body).toMatchObject({ content: { values: { terms: { unit: 'сутки!' } } } })
+    expect(JSON.stringify(requests[0]?.body)).not.toMatch(/"term"/)
+    expect(screen.getByText(/Поле «Условия → Срок» убрали из типа.*5 дней и ночь/)).toBeTruthy()
   })
 
   it('поле убрали, а экран ещё не знает: правка не пропадает молча под «Черновик сохранён»', async () => {

@@ -3,7 +3,10 @@ import { describe, expect, it } from 'vitest'
 import { emptyValue } from '../forms/json-schema'
 import {
   errorsAfterEdit,
+  formWithin,
+  keepRemoved,
   liveText,
+  lostEdits,
   pickSchemaFields,
   publishedDay,
   recordBody,
@@ -141,4 +144,82 @@ it('обязательный выбор внутри группы ждёт от�
     { type: 'group', name: 'g', label: 'Г', fields: [{ ...plan, default: 'free' }] },
   ])
   expect(recordFormSchema(withDefault).properties?.g?.properties?.plan?.default).toBe('free')
+})
+
+describe('поля убрали из типа, пока запись открыта', () => {
+  const price = { type: 'number', name: 'price', label: 'Цена' }
+  const note = { type: 'text', name: 'note', label: 'Примечание' }
+  const fields = (inner: object[]) =>
+    RecordFields.parse([
+      { type: 'group', name: 'terms', label: 'Условия', fields: inner },
+      { type: 'repeater', name: 'plans', label: 'Тарифы', fields: inner },
+    ])
+  const opened = fields([price, note])
+  const now = fields([note])
+  const form = (values: Record<string, unknown>) => ({ title: 'Ремонт', values, seo: {} })
+
+  it('в форме остаётся недописанное, а убранное уходит на всех уровнях', () => {
+    // «1 5» — ещё не число: вырежь его форма, поле стёрлось бы под руками
+    expect(formWithin(opened, form({ terms: { price: '1 5' } })).values).toEqual({
+      terms: { price: '1 5' },
+    })
+    const typed = form({ terms: { price: 7, note: 'а' }, plans: [{ price: 3, note: 'б' }], old: 1 })
+    expect(formWithin(now, typed).values).toEqual({ terms: { note: 'а' }, plans: [{ note: 'б' }] })
+  })
+
+  it('правка в убранном вложенном поле названа по пути и переживает следующие правки', () => {
+    const saved = form({
+      terms: { price: 1, note: 'а' },
+      plans: [
+        { price: 2, note: 'б' },
+        { price: 3, note: 'в' },
+      ],
+    })
+    const typed = form({
+      terms: { price: 15, note: 'а' },
+      plans: [
+        { price: 2, note: 'б' },
+        { price: 30, note: 'в' },
+      ],
+    })
+    expect(lostEdits(opened, now, typed, saved)).toEqual([
+      { label: 'Условия → Цена', text: '15' },
+      { label: 'Тарифы → Цена', text: '30' },
+    ])
+    expect(lostEdits(opened, now, saved, saved)).toEqual([])
+    // Правка соседнего поля приходит из формы уже без убранных: они возвращаются из прежней
+    const next = form({ terms: { note: 'новое' }, plans: [{ note: 'б' }, { note: 'в' }] })
+    const kept = keepRemoved(now, typed, next)
+    expect(kept.values).toEqual({
+      terms: { price: 15, note: 'новое' },
+      plans: [
+        { price: 2, note: 'б' },
+        { price: 30, note: 'в' },
+      ],
+    })
+    expect(lostEdits(opened, now, kept, saved)).toHaveLength(2)
+  })
+
+  it('пункт списка удалили или добавили: правка в убранном поле остаётся за своим пунктом', () => {
+    const saved = form({
+      plans: [
+        { price: 2, note: 'б' },
+        { price: 3, note: 'в' },
+      ],
+    })
+    const typed = form({
+      plans: [
+        { price: 2, note: 'б' },
+        { price: 30, note: 'в' },
+      ],
+    })
+    // Первый пункт удалили: оставшийся узнаётся по содержимому, а не по месту
+    const shorter = keepRemoved(now, typed, form({ plans: [{ note: 'в' }] }))
+    expect(shorter.values).toEqual({ plans: [{ price: 30, note: 'в' }] })
+    expect(lostEdits(opened, now, shorter, saved)).toEqual([{ label: 'Тарифы → Цена', text: '30' }])
+    // Без правки в убранном поле удаление и новый пункт предупреждения не дают
+    const untouched = keepRemoved(now, saved, form({ plans: [{ note: 'в' }, { note: 'новый' }] }))
+    expect(untouched.values).toEqual({ plans: [{ price: 3, note: 'в' }, { note: 'новый' }] })
+    expect(lostEdits(opened, now, untouched, saved)).toEqual([])
+  })
 })

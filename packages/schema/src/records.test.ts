@@ -24,6 +24,7 @@ import {
   recordValueIssues,
   recordValuesSchema,
   siteRecordValues,
+  typedRecordValues,
   withoutMedia,
 } from './records'
 import { mainHeadingBlock } from './seo'
@@ -234,6 +235,32 @@ describe('значения записи', () => {
     // Вернули ключ с другим видом — прежнее значение ему не подходит
     const other = RecordFields.parse([{ type: 'number', name: 'old', label: 'Было' }])
     expect(knownRecordValues(other, merged)).toEqual({})
+  })
+
+  it('в форме недописанное остаётся: число ещё текстом, ссылка ещё без адреса', () => {
+    const own = RecordFields.parse([
+      { type: 'number', name: 'area', label: 'Площадь' },
+      { type: 'link', name: 'more', label: 'Подробнее' },
+      {
+        type: 'group',
+        name: 'specs',
+        label: 'Характеристики',
+        fields: [{ type: 'number', name: 'floors', label: 'Этажей' }],
+      },
+    ])
+    const typed = {
+      area: '1 5',
+      more: { label: 'Смотреть' },
+      specs: { floors: '-', gone: 'убрали' },
+      old: 'убрали',
+    }
+    expect(typedRecordValues(own, typed)).toEqual({
+      area: '1 5',
+      more: { label: 'Смотреть' },
+      specs: { floors: '-' },
+    })
+    // Сохранённое такого вида наружу по-прежнему не выходит
+    expect(knownRecordValues(own, typed)).toEqual({ specs: {} })
   })
 
   it('в группе удалённое поле тоже хранится', () => {
