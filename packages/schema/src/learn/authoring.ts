@@ -36,10 +36,18 @@ export const LearnDraftRevision = z.int().nonnegative()
 export const LearnLessonSave = LearnLessonDraft.safeExtend({
   revision: LearnDraftRevision.optional(),
 })
-/** Публикация урока: ревизия черновика, который видел человек. Тело можно не присылать */
-export const LearnLessonPublish = z.object({ revision: LearnDraftRevision.optional() })
+export const LearnLessonAccess = z.enum([...LearnAccess.options, 'inherit'])
+export type LearnLessonAccess = z.infer<typeof LearnLessonAccess>
+/**
+ * Публикация урока: ревизия черновика и доступ из черновика, которые видел человек. Доступ меняют
+ * отдельно от текста, и ревизия о нём не говорит. Тело можно не присылать
+ */
+export const LearnLessonPublish = z.object({
+  revision: LearnDraftRevision.optional(),
+  access: LearnLessonAccess.optional(),
+})
 /** Возврат версии урока в черновик: ревизия черновика, поверх которого возвращают */
-export const LearnLessonRestore = LearnLessonPublish
+export const LearnLessonRestore = z.object({ revision: LearnDraftRevision.optional() })
 /**
  * Что видел человек перед «Опубликовать правки» курса или юнита: версии уроков (содержимое, доступ
  * и порядок) и юнитов из оглавления, версии настроек курса и банка теста. Изменившееся после — 409
@@ -50,6 +58,8 @@ export const LearnLessonRestore = LearnLessonPublish
 export const LearnPublishSeen = z.object({
   lessons: z.record(LearnKey, z.union([DraftVersion, LearnDraftRevision])),
   units: z.record(LearnKey, DraftVersion),
+  /** Юниты курса по порядку: публикация курса применяет и его */
+  order: z.array(LearnKey).optional(),
   course: DraftVersion.optional(),
   placement: DraftVersion.optional(),
 })
@@ -75,8 +85,6 @@ export const LearnCourseRestoreQuery = z.object({
 /** Что стало с банком теста при возврате курса: вернули, снимок без банка, банк изменили */
 export const LearnRestoredPlacement = z.enum(['restored', 'untouched', 'kept'])
 export type LearnRestoredPlacement = z.infer<typeof LearnRestoredPlacement>
-export const LearnLessonAccess = z.enum([...LearnAccess.options, 'inherit'])
-export type LearnLessonAccess = z.infer<typeof LearnLessonAccess>
 export const LearnLessonAccessDraft = z.object({ access: LearnLessonAccess })
 
 export const LearnDraftOrder = z.object({

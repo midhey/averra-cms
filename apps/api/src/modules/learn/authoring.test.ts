@@ -935,6 +935,65 @@ describe('авторинг курсов', () => {
     expect((await request(`${path}/publish`, 'POST', { seen: await seenOf() })).status).toBe(200)
   })
 
+  it('публикация урока не выпускает чужую смену доступа, публикация курса — чужой порядок юнитов', async () => {
+    const slug = 'publish-seen-others'
+    await create(slug)
+    const path = `/${slug}`
+    const one = `${path}/lessons/one`
+    const created = [
+      await request(`${path}/units/first/lessons`, 'POST', { id: 'one', content: lesson('Один') }),
+      await request(`${path}/units`, 'POST', {
+        id: 'second',
+        content: { title: 'Второй', description: '' },
+      }),
+    ]
+    expect(created.map(({ status }) => status)).toEqual([201, 201])
+    expect((await request(`${path}/publish`, 'POST')).status).toBe(200)
+    expect((await request(`${one}/access`, 'PUT', { access: 'locked' })).status).toBe(200)
+    expect((await request(`${one}/publish`, 'POST', { access: 'locked' })).status).toBe(200)
+
+    const { draftRevision: revision } = (await (await request(one)).json()) as {
+      draftRevision: number
+    }
+    expect((await request(`${one}/access`, 'PUT', { access: 'free' })).status).toBe(200)
+    // Редактор доступ не меняет и не публикует: сверять ему нечего
+    const seen = { revision, access: 'locked' }
+    expect((await request(`${one}/publish`, 'POST', seen, editor)).status).toBe(200)
+    const refused = await request(`${one}/publish`, 'POST', seen)
+    expect(refused.status).toBe(409)
+    expect(await refused.json()).toMatchObject({ error: { code: 'draft_changed' } })
+    expect(await (await publicCourse(slug)).json()).toMatchObject({
+      units: [{ lessons: [{ id: 'one', access: 'locked' }] }, {}],
+    })
+
+    type Outline = {
+      units: { key: string; version: string; lessons: { id: string; version: string }[] }[]
+    }
+    const { units } = (await (await request(path)).json()) as Outline
+    const outline = {
+      order: units.map(({ key }) => key),
+      units: Object.fromEntries(units.map(({ key, version }) => [key, version])),
+      lessons: Object.fromEntries(
+        units.flatMap(({ lessons }) => lessons.map(({ id, version }) => [id, version])),
+      ),
+    }
+    const ids = outline.order.toReversed()
+    expect((await request(`${path}/unit-order`, 'PUT', { ids })).status).toBe(200)
+    const late = await request(`${path}/publish`, 'POST', { seen: outline })
+    expect(late.status).toBe(409)
+    expect(await late.json()).toMatchObject({ error: { issues: [{ path: 'order' }] } })
+    // Одному юниту порядок остальных не важен
+    expect((await request(`${path}/units/first/publish`, 'POST', { seen: outline })).status).toBe(
+      200,
+    )
+    const fresh = { ...outline, order: ids }
+    const { lessons } = ((await (await request(path)).json()) as Outline).units.flatMap((unit) =>
+      unit.key === 'first' ? [unit] : [],
+    )[0] ?? { lessons: [] }
+    for (const { id, version } of lessons) fresh.lessons[id] = version
+    expect((await request(`${path}/publish`, 'POST', { seen: fresh })).status).toBe(200)
+  })
+
   it('отдаёт историю уроков по праву learn.history: участникам сайта да, токену нет', async () => {
     const slug = 'history-rights'
     await create(slug)

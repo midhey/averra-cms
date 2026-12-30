@@ -707,7 +707,9 @@ export function LessonEditorScreen({ slug, id }: { slug: string; id: string }) {
           keepLessonDraft(queryClient, param, content, next)
           return next
         }}
-        publish={(revision) => learnWrite(lessonApi.publish.$post({ param, json: { revision } }))}
+        publish={(revision) =>
+          learnWrite(lessonApi.publish.$post({ param, json: { revision, access } }))
+        }
         refresh={refresh}
         fresh={async () => {
           const next = await queryClient.fetchQuery({

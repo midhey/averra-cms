@@ -71,6 +71,12 @@ const lessonOrder = sql.join(publishedLessonOrder, sql`, `)
 const firstRowOf = (partition: AnyPgColumn) =>
   sql`row_number() over (partition by ${partition} order by ${lessonOrder}) = 1`
 
+/** Порядок юнитов в черновике курса */
+export const draftUnitOrder = [
+  asc(sql`coalesce(${learnUnits.draftPosition}, ${learnUnits.position})`),
+  asc(learnUnits.key),
+]
+
 export function draftLessonAccess({
   access,
   draftAccess,
@@ -384,10 +390,7 @@ export function learnRepo(db: Db | Tx) {
         .select()
         .from(learnUnits)
         .where(and(eq(learnUnits.courseId, course.id), isNull(learnUnits.archivedAt)))
-        .orderBy(
-          asc(sql`coalesce(${learnUnits.draftPosition}, ${learnUnits.position})`),
-          asc(learnUnits.key),
-        )
+        .orderBy(...draftUnitOrder)
       const rows = await db
         .select({
           unitId: learnLessons.unitId,
