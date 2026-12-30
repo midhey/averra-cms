@@ -5,6 +5,7 @@ import {
   mkdirSync,
   readdirSync,
   readFileSync,
+  rmSync,
   statSync,
   writeFileSync,
 } from 'node:fs'
@@ -49,6 +50,8 @@ type Fakes = {
   dbFacts?: string
   /** Клиент PostgreSQL не вошёл во внешнюю базу: что он напечатал */
   dbError?: string
+  /** id сайта в каждой внешней базе (имя базы → id); нет в списке — база не ответила */
+  siteIds?: Record<string, string>
   /** docker pull образа клиента бэкапов (postgres) падает */
   clientPullFails?: boolean
   /** Ключи SSH того, кто ставит, и ответы sshd (шаг защиты SSH); по умолчанию ключ есть */
@@ -56,6 +59,9 @@ type Fakes = {
   /** Замок .averra.lock занят: идёт бэкап, восстановление или обновление */
   lockHeld?: boolean
 }
+
+/** Сайт установки во внешней базе, если тест не назвал другой */
+const SITE_ID = '0b3f2c4e-1d2a-4c5b-8e9f-0a1b2c3d4e5f'
 
 /** Папка с подделками команд: каждая пишет свой вызов (и окружение docker) в журнал */
 function fakeBin(root: string, fakes: Fakes) {
@@ -146,6 +152,13 @@ exec /usr/bin/cp "$@"`,
     `printf 'docker %s | CMS_USER_PASSWORD=%s\\n' "$*" "\${CMS_USER_PASSWORD:-}" >> "${posix(log)}"
 [[ -z "\${AVERRA_DATABASE_URL:-}" ]] || printf '%s\\n' "$*" >> "${posix(join(root, 'db-url-env.log'))}"
 case "$*" in
+  *"select id from sites"*)
+    case "$PGDATABASE" in
+${Object.entries(fakes.siteIds ?? { averra_site: SITE_ID })
+  .map(([db, id]) => `      ${db}) echo ${id} ;;`)
+  .join('\n')}
+      *) echo 'psql: error: connection refused' >&2; exit 2 ;;
+    esac ;;
   *" postgres:"*" psql "*)
     printf 'host=%s port=%s user=%s password=%s db=%s sslmode=%s rootcert=%s\\n' "$PGHOST" "$PGPORT" "$PGUSER" "$PGPASSWORD" "$PGDATABASE" "$PGSSLMODE" "$PGSSLROOTCERT" >> "${posix(join(root, 'pg-env.log'))}"
     ${fakes.dbError ? `echo '${fakes.dbError}' >&2; exit 2` : `echo '${fakes.dbFacts ?? '180006|t|t|0|f'}'`} ;;
@@ -461,8 +474,12 @@ describe('.env установки', () => {
       .trim()
       .split('\n')
       .filter((line) => !line.startsWith('600 '))
-    // Кроме .env — только папка заявок (700): в неё пишет один API
-    expect(notPrivate).toEqual([expect.stringMatching(/^700 \S+\/requests$/)])
+    // Кроме .env — файлы установки без секретов и папка заявок (700): в неё пишет один API
+    expect(notPrivate).toEqual([
+      expect.stringMatching(/^644 \S+\/compose\.yaml$/),
+      expect.stringMatching(/^700 \S+\/averra\.sh$/),
+      expect.stringMatching(/^700 \S+\/requests$/),
+    ])
     if (process.platform !== 'win32') {
       expect(statSync(join(dir, '.env')).mode & 0o777).toBe(0o600)
     }
@@ -608,6 +625,8 @@ describe('полная установка (подделки docker и сети)'
       'docker compose exec -T -e CMS_USER_PASSWORD api node dist/server/user-create.js --email studio@example.com --name Владелец --if-missing',
       // Сайт установки создаёт сам API при первом запуске: отдельной команды и SITE_ID нет
       'docker compose up -d',
+      // averra.sh install-units записывает id этого сайта (.installation-id)
+      expect.stringMatching(/^docker compose exec -T postgres psql .*; select id from sites order/),
     ])
     // Пароль владельца и токен GHCR — не в аргументах команд: пароль приходит переменной окружения
     expect(run.calls()).not.toMatch(/docker [^|]*очень-секретный-пароль/)
@@ -2015,6 +2034,109 @@ describe('внешняя база (--external-db)', () => {
     })
     expect(again.status, again.output).toBe(0)
     expect(again.calls()).not.toContain('rm -sf postgres')
+  })
+
+  describe('база принадлежит этой установке', () => {
+    const OTHER_ID = '7c1d2e3f-4a5b-4c6d-9e8f-001122334455'
+    const other = url.replace('/averra_site', '/averra_other')
+    const migrated: Fakes = { dns: dnsOk, dbFacts: '180006|t|t|30|t' }
+    const saved = (dir: string) => readFileSync(join(dir, '.installation-id'), 'utf8').trim()
+
+    /** Работающая установка на базе averra_site: владелец создан, id сайта записан (или ещё нет) */
+    function live(id?: string) {
+      const dir = join(tempDir(), 'inst')
+      const first = install([...external, '--dir', posix(dir), '--env-only'], {
+        env: { AVERRA_DATABASE_URL: url },
+      })
+      expect(first.status, first.output).toBe(0)
+      const file = join(dir, '.env')
+      writeFileSync(
+        file,
+        readFileSync(file, 'utf8').replace(/^OWNER_EMAIL=$/m, 'OWNER_EMAIL=a@b.ru'),
+      )
+      rmSync(join(dir, '.installation-id'), { force: true })
+      if (id) writeFileSync(join(dir, '.installation-id'), `${id}\n`)
+      return { dir, env: () => readFileSync(file, 'utf8') }
+    }
+    const move = (dir: string, siteIds: Record<string, string>, ...flags: string[]) =>
+      install(['--dir', posix(dir), '--yes', '--env-only', ...flags], {
+        fakes: { ...migrated, siteIds },
+        env: { AVERRA_DATABASE_URL: other },
+      })
+
+    it('--env-only: база с другим сайтом — отказ, .env не меняется; с --existing-db — принимается', () => {
+      const { dir, env } = live(SITE_ID)
+      const before = env()
+      const refused = move(dir, { averra_other: OTHER_ID })
+      expect(refused.status, refused.output).toBe(1)
+      expect(refused.stderr).toContain('это не база этой установки')
+      expect(env()).toBe(before)
+      expect(saved(dir)).toBe(SITE_ID)
+      const agreed = move(dir, { averra_other: OTHER_ID }, '--existing-db')
+      expect(agreed.status, agreed.output).toBe(0)
+      expect(env()).toContain('/averra_other')
+      expect(saved(dir)).toBe(OTHER_ID)
+    })
+
+    it('--env-only: та же база по новому адресу — принимается', () => {
+      const { dir, env } = live(SITE_ID)
+      const run = move(dir, { averra_other: SITE_ID })
+      expect(run.status, run.output).toBe(0)
+      expect(env()).toContain('/averra_other')
+    })
+
+    it('id ещё не записан (прежний install.sh) — берётся из базы по прежнему адресу', () => {
+      const same = live()
+      const run = move(same.dir, { averra_site: SITE_ID, averra_other: SITE_ID })
+      expect(run.status, run.output).toBe(0)
+      expect(saved(same.dir)).toBe(SITE_ID)
+
+      const wrong = live()
+      const before = wrong.env()
+      const refused = move(wrong.dir, { averra_site: SITE_ID, averra_other: OTHER_ID })
+      expect(refused.status, refused.output).toBe(1)
+      expect(refused.stderr).toContain('это не база этой установки')
+      expect(wrong.env()).toBe(before)
+
+      // Прежняя база не отвечает: сверить не с чем, и это не повод верить новому адресу
+      const silent = move(live().dir, { averra_other: OTHER_ID })
+      expect(silent.status, silent.output).toBe(1)
+      expect(silent.stderr).toContain('не с чем сверить')
+    })
+
+    it('новая установка на базу с данными Averra — только с --existing-db', () => {
+      const dir = join(tempDir(), 'inst')
+      const args = [...external, '--dir', posix(dir)]
+      const env = { AVERRA_DATABASE_URL: url, AVERRA_OWNER_PASSWORD: 'пароль-владельца' }
+      const refused = install(args, { fakes: migrated, env })
+      expect(refused.status, refused.output).toBe(1)
+      expect(refused.stderr).toContain('повторите с --existing-db')
+      expect(existsSync(join(dir, '.env'))).toBe(false)
+      expect(refused.calls()).not.toMatch(/pull|up -d/)
+      const agreed = install([...args, '--existing-db'], { fakes: migrated, env })
+      expect(agreed.status, agreed.output).toBe(0)
+    })
+
+    it('установка оборвалась после запуска API — повтор без флага: таблицы в базе свои', () => {
+      const dir = join(tempDir(), 'inst')
+      const args = [...external, '--dir', posix(dir)]
+      const env = { AVERRA_DATABASE_URL: url, AVERRA_OWNER_PASSWORD: 'пароль-владельца' }
+      const broken = install(args, {
+        fakes: { dns: dnsOk, pullError: 'manifest unknown' },
+        env,
+      })
+      expect(broken.status, broken.output).toBe(1)
+      expect(saved(dir)).toBe('pending db.example.test:6432/averra_site')
+      const again = install(args, { fakes: migrated, env })
+      expect(again.status, again.output).toBe(0)
+    })
+
+    it('--existing-db без внешней базы — отказ', () => {
+      const dir = join(tempDir(), 'inst')
+      const run = install([...required, '--dir', posix(dir), '--env-only', '--existing-db'])
+      expect(run.status).toBe(1)
+      expect(run.stderr).toContain('--existing-db — только для внешней базы')
+    })
   })
 
   it('без адреса и без терминала — отказ: адрес только переменной окружения', () => {

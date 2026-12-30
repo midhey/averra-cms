@@ -57,6 +57,9 @@ usage() {
   --external-db           внешняя PostgreSQL 16–18 вместо своей: адрес — переменной
                           AVERRA_DATABASE_URL или скрытым вводом, только с TLS (sslmode=verify-full)
   --db-ca-file <файл>     корневой сертификат провайдера базы (PEM), если он не из публичных
+  --existing-db           во внешней базе уже есть данные Averra, и это нужная база: установка
+                          переезжает на этот сервер или базу восстановили в обход averra.sh. Без
+                          флага установщик принимает пустую базу или базу этой же установки
   --keep-ssh-password     не закрывать вход по SSH паролем. Без флага установщик пишет
                           /etc/ssh/sshd_config.d/00-averra-hardening.conf: пароль выключен,
                           root входит только по ключу. Если у того, кто ставит (под sudo —
@@ -115,6 +118,7 @@ SKIP_PORTS=0
 INSTALL_DOCKER=0
 EXTERNAL_DB=0
 DB_CA_FILE_ARG=''
+EXISTING_DB=0
 TEMPLATE_FILE=''
 KEEP_SSH_PASSWORD=0
 DISABLE_QEMU_AGENT=0
@@ -148,6 +152,7 @@ while [[ $# -gt 0 ]]; do
     # Адрес внешней базы — не значением флага: в нём пароль (история команд, список процессов)
     --external-db) EXTERNAL_DB=1; shift ;;
     --db-ca-file) need_value "$@"; DB_CA_FILE_ARG="$2"; shift 2 ;;
+    --existing-db) EXISTING_DB=1; shift ;;
     --template) need_value "$@"; TEMPLATE_FILE="$2"; shift 2 ;;
     --keep-ssh-password) KEEP_SSH_PASSWORD=1; shift ;;
     --disable-qemu-agent) DISABLE_QEMU_AGENT=1; shift ;;
@@ -528,6 +533,8 @@ if [[ "$DB_MODE" != "$DB_MODE_BEFORE" && -n "$OWNER_EMAIL" ]]; then
 fi
 [[ -z "$DB_CA_FILE_ARG" || "$DB_MODE" == external ]] ||
   fail '--db-ca-file — только для внешней базы (--external-db)'
+[[ $EXISTING_DB -eq 0 || "$DB_MODE" == external ]] ||
+  fail '--existing-db — только для внешней базы (--external-db)'
 
 DATABASE_URL=''
 AVERRA_PG_IMAGE=''
@@ -750,20 +757,106 @@ check_ssh_keys() {
 # аргументом: его не видно в списке процессов
 DB_PROBE_SQL="select current_setting('server_version_num'), has_database_privilege(current_database(), 'CREATE'), case when exists (select 1 from pg_namespace where nspname = 'public') then has_schema_privilege('public', 'CREATE') else false end, (select count(*) from information_schema.tables where table_schema = 'public'), to_regclass('drizzle.__drizzle_migrations') is not null"
 
-check_external_db() {
-  local mount=() out err code=0 rootcert='system' facts major has_db has_schema tables migrated
-  local sql_user sql_db
-  if [[ -n "$DB_CA_HOST" ]]; then
-    mount=(-v "$DB_CA_HOST:$DB_CA_MOUNT/ca.pem:ro")
+# external_psql <запрос> [<файл сертификата>] — ответ базы, адрес которой разобран в DBU_*
+external_psql() {
+  local mount=() rootcert='system' ca="${2-$DB_CA_HOST}"
+  if [[ -n "$ca" ]]; then
+    mount=(-v "$ca:$DB_CA_MOUNT/ca.pem:ro")
     rootcert="$DB_CA_MOUNT/ca.pem"
   fi
-  err="$(mktemp)"
-  out="$(PGHOST="$DBU_HOST" PGPORT="$DBU_PORT" PGUSER="$DBU_USER" PGPASSWORD="$DBU_PASSWORD" \
+  PGHOST="$DBU_HOST" PGPORT="$DBU_PORT" PGUSER="$DBU_USER" PGPASSWORD="$DBU_PASSWORD" \
     PGDATABASE="$DBU_NAME" PGSSLMODE=verify-full PGSSLROOTCERT="$rootcert" PGCONNECT_TIMEOUT=15 \
     docker run --rm --cap-drop ALL --security-opt no-new-privileges:true "${mount[@]}" \
     -e PGHOST -e PGPORT -e PGUSER -e PGPASSWORD -e PGDATABASE -e PGSSLMODE -e PGSSLROOTCERT \
-    -e PGCONNECT_TIMEOUT "$PG_PROBE_IMAGE" psql -X -q -tA -F '|' -c "$DB_PROBE_SQL" 2>"$err")" ||
-    code=$?
+    -e PGCONNECT_TIMEOUT "$PG_PROBE_IMAGE" psql -X -q -tA -F '|' -c "$1"
+}
+
+# Проверка, что внешняя база принадлежит этой установке. Примета установки — id её сайта: он
+# создаётся один раз и не меняется ни обновлением, ни сменой адреса базы. На сервере он лежит в
+# .installation-id (пишет averra.sh, после восстановления — заново). Пока владельца нет, там отметка
+# этого установщика: какая база проверена (pending) или записана без проверки (unchecked, --env-only)
+INSTALLATION_FILE="$INSTALL_DIR/.installation-id"
+INSTALLATION_SQL='select id from sites order by created_at, id limit 1'
+INSTALLATION_ID_RE='^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+# Что записать туда вместе с .env; пусто — оставить как есть
+INSTALLATION_NEW=''
+
+# Прежний адрес базы из .env: хост:порт/база. В подоболочке — DBU_* остаются за новым адресом
+current_db_place() (
+  db_url_parse "$(env_get DATABASE_URL)" 0 2>/dev/null || exit 0
+  printf '%s' "$DBU_HOST:$DBU_PORT/$DBU_NAME"
+)
+
+# id сайта из базы по прежнему адресу
+current_db_site() (
+  ca=''
+  [[ ! -f "$INSTALL_DIR/db-tls/ca.pem" ]] || ca="$INSTALL_DIR/db-tls/ca.pem"
+  db_url_parse "$(env_get DATABASE_URL)" 0 2>/dev/null || exit 0
+  external_psql "$INSTALLATION_SQL" "$ca" 2>/dev/null | tr -d '[:space:]' || true
+)
+
+# check_installation_db <есть ли миграции: t|f> — база этой установки или пустая. Код 1 — нет
+check_installation_db() {
+  local migrated="$1" place="$DBU_HOST:$DBU_PORT/$DBU_NAME" saved found='' known=''
+  saved="$(cat "$INSTALLATION_FILE" 2>/dev/null || true)"
+  if [[ "$migrated" == t ]]; then
+    found="$(external_psql "$INSTALLATION_SQL" 2>/dev/null | tr -d '[:space:]' || true)"
+    [[ "$found" =~ $INSTALLATION_ID_RE ]] || found=''
+  fi
+
+  if [[ -z "$OWNER_EMAIL" ]]; then
+    INSTALLATION_NEW="pending $place"
+    # Пустая база, повтор оборвавшейся установки (она уже успела создать таблицы и сайт) или явный флаг
+    [[ "$migrated" == t && $EXISTING_DB -eq 0 ]] || return 0
+    [[ "$saved" != "pending $place" ]] || return 0
+    [[ -z "$found" || "$saved" != "$found" ]] || return 0
+    # Установку начинал install.sh, который отметок не писал: он проверял базу до записи .env
+    [[ -n "$saved" || "$(current_db_place)" != "$place" ]] || return 0
+    problem "во внешней базе $DBU_NAME уже есть данные Averra, а установка новая: нужна отдельная пустая база. Если это и есть база этой установки (переезд на другой сервер), повторите с --existing-db"
+    return 1
+  fi
+
+  INSTALLATION_NEW="$found"
+  [[ $EXISTING_DB -eq 0 ]] || return 0
+  if [[ -z "$found" ]]; then
+    problem "во внешней базе $DBU_NAME не нашёлся сайт установки: это не база этой установки, или она не ответила. Проверьте адрес и повторите"
+    return 1
+  fi
+  if [[ "$saved" =~ $INSTALLATION_ID_RE ]]; then
+    known="$saved"
+  elif [[ "$(current_db_place)" == "$place" ]]; then
+    # Сверять не с чем (установку ставил прежний install.sh), но сервер и база в адресе прежние:
+    # сменился пароль или параметр
+    known="$found"
+  else
+    known="$(current_db_site)"
+    [[ "$known" =~ $INSTALLATION_ID_RE ]] || known=''
+  fi
+  if [[ -z "$known" ]]; then
+    problem "не с чем сверить базу $DBU_NAME: id сайта установки на сервере ещё не записан, а база по прежнему адресу не ответила. Если новый адрес верный, повторите с --existing-db"
+    return 1
+  fi
+  if [[ "$known" != "$found" ]]; then
+    problem "во внешней базе $DBU_NAME другой сайт: это не база этой установки. Проверьте адрес; переезд на другую базу — бэкапом (averra.sh restore). Если базу восстановили в обход averra.sh и она верная, повторите с --existing-db"
+    return 1
+  fi
+}
+
+write_installation_id() {
+  [[ -n "$INSTALLATION_NEW" ]] || return 0
+  if (umask 077 && printf '%s\n' "$INSTALLATION_NEW" >"$INSTALLATION_FILE.tmp") &&
+    mv -f "$INSTALLATION_FILE.tmp" "$INSTALLATION_FILE"; then
+    return 0
+  fi
+  rm -f "$INSTALLATION_FILE.tmp"
+  fail "$INSTALLATION_FILE не записался (есть ли место на диске?): повторите команду"
+}
+
+check_external_db() {
+  local out err code=0 facts major has_db has_schema tables migrated
+  local sql_user sql_db
+  err="$(mktemp)"
+  out="$(external_psql "$DB_PROBE_SQL" 2>"$err")" || code=$?
   if [[ $code -ne 0 ]]; then
     local reason hint
     # Сообщение libpq: хост, причина — пароля в нём нет
@@ -818,6 +911,7 @@ check_external_db() {
     problem "во внешней базе $DBU_NAME нет миграций Averra, а владелец у установки уже создан: это не база этой установки. Проверьте адрес; переезд на другую базу — бэкапом (averra.sh restore)"
     return 1
   fi
+  check_installation_db "$migrated" || return 1
   say "  внешняя база: PostgreSQL $major, вход по TLS с проверкой сертификата, права CREATE есть; клиент бэкапов — $AVERRA_PG_IMAGE"
 }
 
@@ -945,6 +1039,9 @@ elif [[ "$DB_MODE" == external && $LIVE_INSTALL -eq 1 ]]; then
     fail "образ $AVERRA_PG_IMAGE не скачался: без него не снять и не проверить бэкап внешней базы. Причина — в ответе Docker выше; .env не менялся"
 elif [[ "$DB_MODE" == external ]]; then
   say 'Внешняя база не проверялась (--env-only): проверит повторный запуск без --env-only'
+  # Уже проверенную этой же установкой базу не сбрасываем
+  [[ "$(cat "$INSTALLATION_FILE" 2>/dev/null || true)" == "pending $DBU_HOST:$DBU_PORT/$DBU_NAME" ]] ||
+    INSTALLATION_NEW="unchecked $DBU_HOST:$DBU_PORT/$DBU_NAME"
 fi
 
 # ── Защита сервера: SSH и канал панели хостера ─────────────────────────────────────────────
@@ -1092,6 +1189,9 @@ chmod 700 "$INSTALL_DIR/requests"
 chown 1000:1000 "$INSTALL_DIR/requests" ||
   say 'Не удалось отдать папку заявок пользователю API (uid 1000): кнопка «Обновить» в админке не сработает'
 write_env
+# После .env: запись о новой базе при прежнем адресе сбила бы следующую сверку. Пока API не
+# запущен, база ещё пустая — оборвётся до него, повтор проверит её как новую
+write_installation_id
 if [[ ${#NEW_SECRETS[@]} -gt 0 ]]; then
   say "Созданы секреты: ${NEW_SECRETS[*]} (в $ENV_FILE, права 600)"
 else

@@ -57,6 +57,8 @@ describe('бэкап', () => {
       // Срок хранения: базы, отложенные при откате обновления, — только когда рабочая на месте
       "docker compose exec -T postgres psql -d postgres -tAc select count(*) from pg_database where datname = 'averra'",
       "docker compose exec -T postgres psql -d postgres -tAc select datname from pg_database where datname ~ '^averra_(rolled_back|failed_restore|before_restore)_'",
+      // id сайта установки: записывается один раз (averra-installation-id.test.ts)
+      expect.stringMatching(/ -d averra -qtAc set local .*; select id from sites order by /),
     ])
     // Временной базы после проверки нет
     expect(existsSync(join(srv.fake, 'db-averra_verify'))).toBe(false)

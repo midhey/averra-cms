@@ -292,6 +292,30 @@ wait_db_number() {
   done
 }
 
+# id сайта установки: он создаётся один раз и не меняется ни обновлением, ни сменой адреса базы. По
+# нему install.sh --env-only проверяет, что новый адрес ведёт в базу этой установки. На сервере он
+# лежит отдельно от базы. Правило «какой сайт» — то же, что в API (sites/repo.ts, installationSite)
+INSTALLATION_FILE="$AVERRA_DIR/.installation-id"
+INSTALLATION_SQL='select id from sites order by created_at, id limit 1'
+INSTALLATION_ID_RE='^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+
+# remember_installation [again] — записать его, если ещё не записан; again — заново: после
+# восстановления сайт может быть другим. Не прочитался — не беда: запишет следующий бэкап
+remember_installation() {
+  local id
+  if [[ "${1:-}" == again ]]; then
+    rm -f "$INSTALLATION_FILE"
+  elif grep -qE "$INSTALLATION_ID_RE" "$INSTALLATION_FILE" 2>/dev/null; then
+    return 0
+  fi
+  id="$(probe "$DB_PROBE_LIMIT" psql_value averra "$INSTALLATION_SQL" 2>/dev/null || true)"
+  [[ "$id" =~ $INSTALLATION_ID_RE ]] || return 0
+  if ! { (umask 077 && printf '%s\n' "$id" >"$INSTALLATION_FILE.tmp") &&
+    mv -f "$INSTALLATION_FILE.tmp" "$INSTALLATION_FILE"; }; then
+    rm -f "$INSTALLATION_FILE.tmp"
+  fi
+}
+
 # ── Внешняя база (install.sh --external-db) ─────────────────────────────────────────────────
 # База на другом сервере: своего контейнера postgres нет, CREATEDB и суперпользователя — тоже.
 # Клиент PostgreSQL — контейнер образа AVERRA_PG_IMAGE (той же мажорной версии, что сервер, её
@@ -1404,6 +1428,8 @@ cmd_backup() {
     fail "бэкап не сделан, прежние не тронуты: $RESTORE_PROBLEM. $RESTORE_HINT"
   fi
   do_backup "$kind" || exit 1
+  # Установки, поставленные прежним install.sh: id сайта записывается с первым удачным бэкапом
+  remember_installation
 }
 
 cmd_backups() {
@@ -1941,6 +1967,7 @@ restore_own() {
   # Итог — раньше, чем прежняя медиатека отойдёт в папку со временем: оборвётся между ними — база и
   # картинки уже из бэкапа, а с итогом «не закончилось» откат вернул бы одну базу без картинок
   restore_state ok true
+  remember_installation again
   # Прежние база и медиатека не удаляются сразу: ошибку в выборе бэкапа можно исправить, пока не
   # вышел срок хранения бэкапов. Их удалит ночной бэкап (rotate_backups) через BACKUP_KEEP дней
   keep_media_before "${ts/_/-}" ||
@@ -2224,6 +2251,7 @@ restore_external() {
   RESTORE_MEDIA_DUMP=''
   # Итог — раньше переноса прежней медиатеки, как у своей базы (restore_own)
   restore_state ok true
+  remember_installation again
   keep_media_before "$kept_stamp" ||
     say "Прежняя медиатека не отошла в папку со временем: она в томе медиатеки, папка $MEDIA_BEFORE (в бэкапы не попадает). Перенесите или удалите её, иначе следующее восстановление откажет"
   say "Готово: восстановлено из $name. Опубликованные сайты собираются заново из восстановленных базы и медиатеки — итог сборки на экране сайта в админке"
@@ -2277,6 +2305,7 @@ restore_dismiss() {
   restore_state failed "$db_restored" "оборвалось; на сервере решено оставить базу как есть${SITES_PROBLEM:+; $SITES_PROBLEM}"
   write_kept_dumps
   compose up -d
+  remember_installation again
   say "Оборванное восстановление закрыто: база оставлена как есть, API запущен.$media_note Страховочные дампы в папке backups удалятся вместе со старыми бэкапами.$(sites_note)"
 }
 
@@ -2387,6 +2416,7 @@ cmd_restore_dump() {
   fi
   write_kept_dumps
   RESTORE_SAFETY=''
+  remember_installation again
   # База на месте, но на домене может остаться сайт из прежней: это не «готово»
   [[ -z "$SITES_PROBLEM" ]] ||
     restore_fail true "база заменена дампом, API работает, но $SITES_PROBLEM" \
@@ -3589,6 +3619,8 @@ write_unit() {
 cmd_install_units() {
   [[ $# -eq 0 ]] || fail "непонятный аргумент: $1"
   ensure_dirs || true
+  # Команду зовут и install.sh, и обновление: база в эту минуту работает
+  remember_installation
   if ! command -v systemctl >/dev/null 2>&1; then
     say "Нет systemd: бэкап по расписанию не поставлен — добавьте в cron: $AVERRA_DIR/averra.sh backup --kind scheduled. Обновление из админки без systemd не работает: кнопки в админке не будет"
     # Заявку забирать некому: лежащая осталась бы в админке «отправленной»

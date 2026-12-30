@@ -3,7 +3,7 @@ import { PGlite } from '@electric-sql/pglite'
 import { afterAll, beforeAll, expect, it } from 'vitest'
 import { learnAudioFileKey, mediaKey } from '../media/storage'
 
-// Запросы deploy/averra.sh к базе установки. Подделка docker в тестах deploy SQL не
+// Запросы deploy/averra.sh и install.sh к базе установки. Подделка docker в тестах deploy SQL не
 // выполняет — здесь он идёт на настоящей PostgreSQL (PGlite) после всех миграций: разошлись бы имена
 // файлов с API, каждый бэкап считал бы медиатеку потерянной, а настоящую потерю не заметил бы
 
@@ -20,6 +20,7 @@ function sqlOf(text: string, name: string) {
 const averra = read('averra.sh')
 const folder = new URL('../../drizzle/', import.meta.url)
 const SITE = '0b3f2c4e-1d2a-4c5b-8e9f-0a1b2c3d4e5f'
+const LATER = '00000000-0000-4000-8000-000000000001'
 const MEDIA = '1b3f2c4e-1d2a-4c5b-8e9f-0a1b2c3d4e5f'
 const HASH = 'a'.repeat(64)
 let client: PGlite
@@ -33,7 +34,8 @@ beforeAll(async () => {
     for (const statement of sql.split('--> statement-breakpoint')) await client.exec(statement)
   }
   await client.exec(`
-    INSERT INTO sites (id, name, theme) VALUES ('${SITE}', 'Первый', '{}');
+    INSERT INTO sites (id, name, theme, created_at) VALUES
+      ('${LATER}', 'Второй', '{}', '2026-02-01'), ('${SITE}', 'Первый', '{}', '2026-01-01');
     INSERT INTO media (id, site_id, original_name, mime_type, width, height, size, variants, original_file)
       VALUES ('${MEDIA}', '${SITE}', 'Фото', 'image/jpeg', 10, 10, 10,
         '[{"file":"480.avif"},{"file":"480.webp"}]', 'original.jpg');
@@ -56,4 +58,10 @@ it('файлы, которых требует база, — теми же пут
   expect(await column(sqlOf(averra, 'AUDIO_FILES_SQL'))).toEqual([
     `media/${learnAudioFileKey(SITE, HASH, 'audio/ogg')}`,
   ])
+})
+
+it('сайт установки — созданный первым, одним запросом в averra.sh и install.sh', async () => {
+  const sql = sqlOf(averra, 'INSTALLATION_SQL')
+  expect(sqlOf(read('install.sh'), 'INSTALLATION_SQL')).toBe(sql)
+  expect(await column(sql)).toEqual([SITE])
 })

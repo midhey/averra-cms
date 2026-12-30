@@ -160,6 +160,7 @@ case "$args" in
         query="${*: -1}"
         case "$query" in
           *drizzle*) cat "$(db ext)" ;;
+          *'select id from sites'*) cat "$S/site-id" ;;
           *'select 1') echo 1 ;;
           *server_version_num*) echo "${FAKE_EXT_SERVER_VERSION:-180006}" ;;
           *) echo 12 ;;
@@ -230,7 +231,11 @@ case "$args" in
       exit 0
     fi
     [[ -s "$(db "$name")" ]] || exit 1
-    if [[ "$query" == *drizzle* ]]; then cat "$(db "$name")"; else required_query "$query" || echo 12; fi ;;
+    case "$query" in
+      *drizzle*) cat "$(db "$name")" ;;
+      *'select id from sites'*) cat "$S/site-id" ;;
+      *) required_query "$query" || echo 12 ;;
+    esac ;;
   *" run --rm --no-deps -T --entrypoint sh api -c tar "*)
     if [[ -n "${FAKE_BAD_MEDIA:-}" ]]; then echo 'не архив'; exit 0; fi
     # Архив пишется по-настоящему; FAKE_MEDIA_TAR_CODE — с каким кодом после этого кончился tar,

@@ -47,13 +47,15 @@ describe('внешняя база (install.sh --external-db)', () => {
     // Клиент той же версии, что сервер, переменные libpq — без значений, CA — из папки установки
     for (const line of client) {
       expect(line).toMatch(
-        /^docker run --rm -i --cap-drop ALL --security-opt no-new-privileges:true -v \S+\/averra\/db-tls:\/run\/averra-db:ro -e PGHOST -e PGPORT -e PGUSER -e PGPASSWORD -e PGDATABASE -e PGSSLMODE -e PGSSLROOTCERT -e PGCONNECT_TIMEOUT postgres:18\.6-alpine3\.24 /,
+        /^docker run --rm -i --cap-drop ALL --security-opt no-new-privileges:true -v \S+\/averra\/db-tls:\/run\/averra-db:ro (--init )?-e PGHOST -e PGPORT -e PGUSER -e PGPASSWORD -e PGDATABASE -e PGSSLMODE -e PGSSLROOTCERT -e PGCONNECT_TIMEOUT postgres:18\.6-alpine3\.24 /,
       )
     }
     expect(client.map((line) => line.replace(/^.*alpine3\.24 /, ''))).toEqual([
       'pg_dump -Fc',
       'psql -X -tAc select count(*) from drizzle.__drizzle_migrations',
       "psql -X -tAc select count(*) from information_schema.tables where table_schema = 'public'",
+      // id сайта установки: записывается один раз (averra-installation-id.test.ts)
+      expect.stringMatching(/^psql -X -qtAc set local .*; select id from sites order by /),
     ])
     const verify = calls.filter(
       (line) => line.includes('averra-verify-') || line.includes('label='),
@@ -77,7 +79,7 @@ describe('внешняя база (install.sh --external-db)', () => {
     expect(calls.join('\n')).not.toMatch(/exec -T postgres|createdb|dropdb|pg_database/)
     // Пароль со знаками @ $ # % : дошёл до клиента раскодированным — переменной окружения
     expect(srv.log('pg-env.log').split('\n').filter(Boolean)).toEqual(
-      Array(3).fill(
+      Array(4).fill(
         `host=db.example.test port=6432 user=averra_app password=${EXT_PASSWORD} db=averra_site sslmode=verify-full rootcert=system`,
       ),
     )

@@ -246,6 +246,9 @@ const BASE_ENV = [
   'BACKUP_PASSPHRASE=парольшифрованиябэкапов',
 ]
 
+/** id сайта, который подделка базы отвечает на запрос о сайте установки */
+export const SITE_ID = '0b3f2c4e-1d2a-4c5b-8e9f-0a1b2c3d4e5f'
+
 /** Папка установки, как её оставляет install.sh: averra.sh, compose.yaml, .env, состояние */
 /** Пароль внешней базы со знаками, которые ломают адреса и .env: @ $ # % : */
 export const EXT_PASSWORD = 'p@ss$w#rd%:1'
@@ -282,6 +285,8 @@ export function server(options: { env?: string[]; migrations?: number; external?
     join(fake, options.external ? 'db-ext' : 'db-averra'),
     `${options.migrations ?? 15}\n`,
   )
+  // id сайта установки в базе (своей и внешней)
+  writeFileSync(join(fake, 'site-id'), `${SITE_ID}\n`)
   writeFileSync(join(fake, 'running'), '0.6.0\n')
   writeFileSync(join(fake, 'data', 'media', 'site', 'original.jpg'), 'картинка')
   const write = (name: string, body: string) => {
