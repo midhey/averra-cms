@@ -149,7 +149,7 @@ describe('внешняя база (install.sh --external-db)', () => {
       'pg_restore --no-owner --no-privileges -f /tmp/averra.sql /tmp/averra.dump',
     )
     expect(load).toContain(
-      'psql -X -q -v ON_ERROR_STOP=1 --single-transaction -f /tmp/averra-clean.sql -f /tmp/averra.sql',
+      'psql -X -q -v ON_ERROR_STOP=1 -v VERBOSITY=verbose --single-transaction -f /tmp/averra-clean.sql -f /tmp/averra.sql',
     )
     // Прежняя медиатека — рядом, в папке с тем же временем, что у страховочного дампа
     expect(srv.media()).toEqual([
@@ -569,8 +569,8 @@ describe('внешняя база (install.sh --external-db)', () => {
   })
 
   it.each([
-    ['страховочном дампе', ' pg_dump -Fc$', 1],
-    ['страховочном дампе', ' pg_dump -Fc$', 6],
+    ['страховочном дампе', ' pg_dump -Fc --lock', 1],
+    ['страховочном дампе', ' pg_dump -Fc --lock', 6],
     ['загрузке бэкапа', '--single-transaction', 1],
     ['загрузке бэкапа', '--single-transaction', 6],
   ])(
@@ -598,7 +598,7 @@ describe('внешняя база (install.sh --external-db)', () => {
 
   it.each([
     ['сразу', ' up -d$'],
-    ['на страховочном дампе', ' pg_dump -Fc$'],
+    ['на страховочном дампе', ' pg_dump -Fc --lock'],
     ['на загрузке бэкапа', '--single-transaction'],
   ])('база пропала надолго (%s) — откат не закончен, повтор доводит его', (_when, dbDownFrom) => {
     const srv = server({ external: true })
@@ -637,7 +637,7 @@ describe('внешняя база (install.sh --external-db)', () => {
     expect(srv.migrations('ext')).toBe('16')
     const [kept] = keptDumps(srv)
     expect(dumpFile(srv, kept ?? '')).toBe('DUMP 16')
-    const dumps = () => srv.calls().filter((line) => line.endsWith('pg_dump -Fc')).length
+    const dumps = () => srv.calls().filter((line) => line.includes(' pg_dump -Fc --lock')).length
     const before = dumps()
     const again = srv.run(['update', '--version', '0.7.0', '--yes'], { unhealthy: ['0.7.0'] })
     expect(again.status, again.output).toBe(1)

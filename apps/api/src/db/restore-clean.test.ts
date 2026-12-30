@@ -10,11 +10,15 @@ import { afterEach, describe, expect, it } from 'vitest'
 
 const script = readFileSync(new URL('../../../../deploy/averra.sh', import.meta.url), 'utf8')
 
-/** SQL очистки — как он записан в averra.sh (heredoc averra-clean.sql) */
+/** SQL очистки — как он записан в averra.sh: предел ожидания блокировок и heredoc averra-clean.sql */
 function cleanSql() {
-  const match = /cat >\/tmp\/averra-clean\.sql <<'SQL'\n([\s\S]*?)\nSQL\n/.exec(script)
-  if (!match?.[1]) throw new Error('в averra.sh нет SQL очистки')
-  return match[1]
+  const seconds = /^DB_LOCK_LIMIT=(\d+)$/m.exec(script)?.[1]
+  const limit = /printf "(SET LOCAL [^"]*;)\\n" "\$LOCK_LIMIT" >\/tmp\/averra-clean\.sql\n/.exec(
+    script,
+  )?.[1]
+  const clean = /cat >>\/tmp\/averra-clean\.sql <<'SQL'\n([\s\S]*?)\nSQL\n/.exec(script)?.[1]
+  if (!seconds || !limit || !clean) throw new Error('в averra.sh нет SQL очистки')
+  return `${limit.replace('%s', seconds)}\n${clean}`
 }
 
 const folder = new URL('../../drizzle/', import.meta.url)
@@ -88,6 +92,8 @@ describe('очистка базы перед загрузкой дампа (вн
     await client.exec('BEGIN')
     await client.exec(cleanSql())
     expect(await leftovers(client)).toEqual([])
+    // Таблицу, занятую другим сеансом, очистка ждёт минуту, а не вечно
+    expect((await client.query('SHOW lock_timeout')).rows).toEqual([{ lock_timeout: '1min' }])
     await client.exec('ROLLBACK')
 
     expect(await leftovers(client)).toEqual(before)

@@ -1,4 +1,4 @@
-import { existsSync } from 'node:fs'
+import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { server } from './averra-server'
@@ -43,5 +43,53 @@ describe('откат обновления: запрос к базе завис',
     expect(srv.migrations(db)).toBe('15')
     expect(srv.running()).toBe('0.6.0')
     expect(srv.state('update-last.json')).toMatchObject({ result: 'rolled-back', dbRestored: true })
+  })
+})
+
+// База отвечает, но одну таблицу держит чужая незакрытая транзакция. У страховочного дампа и у
+// загрузки свой предел ожидания: PostgreSQL обрывает их сам
+describe('внешняя база: таблицу держит другой сеанс', () => {
+  it.each([
+    ['страховочный дамп', 'dump'],
+    ['загрузка бэкапа', 'load'],
+  ] as const)('откат, %s: выход 3 без зависания, повтор доводит откат', (_step, dbLockedOn) => {
+    const srv = server({ external: true })
+    expect(
+      srv.run(['update', '--version', '0.7.0', '--yes'], {
+        migratesOn: '0.7.0',
+        killOn: 'exec -T api node -e',
+      }).status,
+    ).toBe(3)
+    const resume = srv.run(['update-resume'], { unhealthy: ['0.7.0'], dbLockedOn })
+    expect(resume.status, resume.output).toBe(3)
+    expect(srv.log('db-hang-finished')).toBe('')
+    // Вывод службы — в update.log
+    expect(readFileSync(join(srv.dir, 'update.log'), 'utf8')).toContain(
+      'Ошибка: таблицу базы держит другой сеанс PostgreSQL',
+    )
+    expect(existsSync(join(srv.dir, '.update-run'))).toBe(true)
+    expect(srv.migrations('ext')).toBe('16')
+    expect(srv.state('update-last.json')).toMatchObject({
+      result: 'in-progress',
+      error: 'таблицу базы держит другой сеанс: откат не закончен',
+    })
+    const again = srv.run(['update-resume'], { unhealthy: ['0.7.0'] })
+    expect(again.status, again.output).toBe(0)
+    expect(srv.migrations('ext')).toBe('15')
+    expect(srv.running()).toBe('0.6.0')
+    expect(srv.state('update-last.json')).toMatchObject({ result: 'rolled-back', dbRestored: true })
+  })
+
+  it.each(['dump', 'load'] as const)('восстановление (%s): база и медиатека прежние', (on) => {
+    const srv = server({ external: true })
+    expect(srv.run(['backup']).status).toBe(0)
+    const [name = ''] = srv.backups()
+    writeFileSync(join(srv.fake, 'db-ext'), '17\n')
+    const run = srv.run(['restore', name, '--yes'], { dbLockedOn: on })
+    expect(run.status, run.output).toBe(1)
+    expect(srv.log('db-hang-finished')).toBe('')
+    expect(srv.migrations('ext')).toBe('17')
+    expect(srv.running()).toBe('0.6.0')
+    expect(srv.state('restore-last.json')).toMatchObject({ result: 'failed', dbRestored: false })
   })
 })

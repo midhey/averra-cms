@@ -47,6 +47,8 @@ export type Fakes = {
   dbDownFrom?: string
   /** С какого вызова docker (регулярное выражение) база принимает запросы, но не отвечает на них */
   dbHangsFrom?: string
+  /** Таблицу внешней базы держит другой сеанс: страховочный дамп (dump) или загрузка (load) её ждут */
+  dbLockedOn?: 'dump' | 'load'
   /** Сколько секунд откат ждёт ответа базы (AVERRA_DB_TIMEOUT) */
   dbTimeout?: number
   /** В образе нет compose.yaml и averra.sh */
@@ -381,6 +383,7 @@ exec /usr/bin/rmdir "$@"
     if (fakes.dbDownCalls) env.FAKE_DB_DOWN_CALLS = String(fakes.dbDownCalls)
     if (fakes.dbDownFrom) env.FAKE_DB_DOWN_FROM = fakes.dbDownFrom
     if (fakes.dbHangsFrom) env.FAKE_DB_HANGS_FROM = fakes.dbHangsFrom
+    if (fakes.dbLockedOn) env.FAKE_DB_LOCKED_ON = fakes.dbLockedOn
     if (fakes.noDeployFiles) env.FAKE_NO_DEPLOY_FILES = '1'
     if (fakes.nextVoice) env.FAKE_NEXT_VOICE = '1'
     if (fakes.voiceDown) env.FAKE_VOICE_DOWN = '1'

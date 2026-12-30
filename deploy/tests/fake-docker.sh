@@ -127,6 +127,18 @@ if [[ -n "${FAKE_DB_HANGS_FROM:-}" ]]; then
     exit 2
   fi
 fi
+# locked <dump|load> <предел ожидания в команде> <ответ>: таблицу держит другой сеанс (FAKE_DB_LOCKED_ON).
+# С пределом команда кончается отказом, как у PostgreSQL, без него — висит
+locked() {
+  [[ "${FAKE_DB_LOCKED_ON:-}" == "$1" ]] || return 0
+  if [[ "$args" != *"$2"* ]]; then
+    /usr/bin/sleep 40
+    printf '%s\n' "$args" >> "$S/db-hang-finished"
+    exit 2
+  fi
+  printf '%s\n' "$3" >&2
+  exit 1
+}
 opt() { # значение после флага: opt -d
   local flag="$1"; shift
   while [[ $# -gt 0 ]]; do [[ "$1" == "$flag" ]] && { printf '%s' "$2"; return; }; shift; done
@@ -144,6 +156,8 @@ case "$args" in
     case "$args" in
       *" pg_dump -Fc"*)
         [[ -z "${FAKE_DUMP_FAILS:-}" ]] || exit 1
+        locked dump --lock-wait-timeout= 'pg_dump: error: query failed: ERROR:  canceling statement due to statement timeout
+pg_dump: detail: Query was: LOCK TABLE public.leads IN ACCESS SHARE MODE'
         # umask процесса, в чей stdout пишется дамп: файл дампа создан с ним (на Windows права
         # файла не видны — видно, с какой маской его создавали)
         umask >> "$S/dump-umask.log"
@@ -151,6 +165,7 @@ case "$args" in
         after_dump ;;
       *"--single-transaction"*)
         dump="$(cat)"
+        locked load 'SET LOCAL lock_timeout' 'psql:/tmp/averra-clean.sql:46: ERROR:  55P03: canceling statement due to lock timeout'
         if [[ -n "${FAKE_LOAD_FAILS:-}" ]]; then
           echo 'pg_restore: connecting to database' >&2
           echo 'psql:/tmp/averra.sql:42: ERROR:  permission denied to create extension "pg_trgm"' >&2

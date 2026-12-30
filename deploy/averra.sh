@@ -533,22 +533,42 @@ safety_dump_path() {
   done
 }
 
+# Сколько секунд страховочный дамп и загрузка ждут таблицу, занятую другим сеансом. База при этом
+# отвечает, и без предела незакрытая чужая транзакция держала бы их вечно — с остановленным API и
+# занятым замком
+DB_LOCK_LIMIT=60
+# 1 — последний дамп или загрузка не прошли из-за такой таблицы
+DB_LOCKED=0
+
+# check_locked <файл с ошибками клиента> <примета отказа по блокировке>
+check_locked() {
+  grep -q "$2" "$1" || return 0
+  DB_LOCKED=1
+  say "Таблицу базы держит другой сеанс PostgreSQL: за $DB_LOCK_LIMIT с она не освободилась"
+}
+
 # Страховочный дамп текущей базы перед восстановлением или откатом: во временный файл, потом на
 # место — оборванный дамп не выдаёт себя за целый. Код 1 — не снялся (база не тронута)
 save_safety_dump() {
-  local file="$1"
+  local file="$1" err
+  DB_LOCKED=0
   (umask 077 && mkdir -p "$BACKUP_DIR")
-  if (umask 077 && pg_client pg_dump -Fc </dev/null >"$file.tmp" 2>/dev/null) && [[ -s "$file.tmp" ]] &&
-    mv -f "$file.tmp" "$file"; then
+  err="$(mktemp)" || return 1
+  if (umask 077 && pg_client pg_dump -Fc --lock-wait-timeout="${DB_LOCK_LIMIT}s" </dev/null \
+    >"$file.tmp" 2>"$err") && [[ -s "$file.tmp" ]] && mv -f "$file.tmp" "$file"; then
+    rm -f "$err"
     write_kept_dumps
     return 0
   fi
-  rm -f "$file.tmp"
+  # Своего предела на запросы у pg_dump нет: он ставит его, только пока берёт блокировки таблиц
+  check_locked "$err" 'statement timeout'
+  rm -f "$err" "$file.tmp"
   return 1
 }
 
 # Загрузка дампа в ту же базу ОДНОЙ транзакцией: сначала схема drizzle и объекты public удаляются
-# (таблицы новой версии, которых нет в дампе, тоже — pg_restore --clean их бы оставил), потом SQL
+# (таблицы новой версии, которых нет в дампе, тоже — pg_restore --clean их бы оставил; здесь же
+# берутся все блокировки прежних таблиц, поэтому и предел их ожидания — в этой части), потом SQL
 # из дампа. Сбой или обрыв посередине — транзакция откатывается, база остаётся прежней. Владельцы и
 # права из дампа не переносятся: на внешнем сервере всё принадлежит пользователю установки
 LOAD_DUMP_SCRIPT="$(
@@ -556,7 +576,8 @@ LOAD_DUMP_SCRIPT="$(
 set -e
 cat >/tmp/averra.dump
 pg_restore --no-owner --no-privileges -f /tmp/averra.sql /tmp/averra.dump
-cat >/tmp/averra-clean.sql <<'SQL'
+printf "SET LOCAL lock_timeout = '%ss';\n" "$LOCK_LIMIT" >/tmp/averra-clean.sql
+cat >>/tmp/averra-clean.sql <<'SQL'
 DROP SCHEMA IF EXISTS drizzle CASCADE;
 DO $clean$
 DECLARE
@@ -600,7 +621,7 @@ BEGIN
 END
 $clean$;
 SQL
-exec psql -X -q -v ON_ERROR_STOP=1 --single-transaction -f /tmp/averra-clean.sql -f /tmp/averra.sql
+exec psql -X -q -v ON_ERROR_STOP=1 -v VERBOSITY=verbose --single-transaction -f /tmp/averra-clean.sql -f /tmp/averra.sql
 SCRIPT
 )"
 
@@ -610,12 +631,15 @@ SCRIPT
 # бывают строки данных
 load_dump() {
   local err code=0
+  DB_LOCKED=0
   err="$(mktemp)"
-  pg_client sh -c "$LOAD_DUMP_SCRIPT" <"$1" >/dev/null 2>"$err" || code=$?
+  pg_client sh -c "LOCK_LIMIT=$DB_LOCK_LIMIT
+$LOAD_DUMP_SCRIPT" <"$1" >/dev/null 2>"$err" || code=$?
   if [[ $code -ne 0 ]]; then
     printf 'Загрузка дампа не прошла. Ответ клиента PostgreSQL:
 ' >&2
     grep -E '(ERROR|FATAL|error):' "$err" | tail -n 10 | cut -c1-300 >&2 || true
+    check_locked "$err" 55P03
   fi
   rm -f "$err"
   return $code
@@ -2746,12 +2770,20 @@ complete_update() {
 # остаётся, и повтор update (или служба averra-update-resume при старте сервера) доводит его. API до
 # решения о базе не запускается: принятое им ушло бы при повторе в отложенную базу
 postpone_rollback() {
-  # postpone_rollback [started] — started: прежний API уже запущен и заработает, как ответит база
-  local now='админка и приём заявок пока не работают'
-  [[ "${1:-}" != started ]] ||
-    now="прежняя версия $(run_get FROM) запущена и ждёт базу, до её ответа админка и приём заявок не работают"
-  update_state in-progress "${db_restored:-false}" 'база не ответила: откат не закончен'
-  printf 'Ошибка: база не ответила за %s с — откат не закончен, %s. Когда база заработает, повторите: %s/averra.sh update --version %s (сначала доведёт откат)\n' "$DB_TIMEOUT" "$now" "$AVERRA_DIR" "$(run_get TO)" >&2
+  # postpone_rollback [started|locked] — started: прежний API уже запущен и заработает, как ответит
+  # база; locked: база отвечает, но её таблицу так и не отдал другой сеанс
+  local now='админка и приём заявок пока не работают' reason='база не ответила'
+  local why="база не ответила за $DB_TIMEOUT с" when='Когда база заработает'
+  case "${1:-}" in
+    started) now="прежняя версия $(run_get FROM) запущена и ждёт базу, до её ответа админка и приём заявок не работают" ;;
+    locked)
+      reason='таблицу базы держит другой сеанс'
+      why="$reason PostgreSQL"
+      when='Когда он закончится (кто держит — pg_stat_activity и pg_locks)'
+      ;;
+  esac
+  update_state in-progress "${db_restored:-false}" "$reason: откат не закончен"
+  printf 'Ошибка: %s — откат не закончен, %s. %s, повторите: %s/averra.sh update --version %s (сначала доведёт откат)\n' "$why" "$now" "$when" "$AVERRA_DIR" "$(run_get TO)" >&2
   exit 3
 }
 
@@ -2915,6 +2947,7 @@ rollback_external_db() {
       attempt=$((attempt + 1))
       continue
     fi
+    [[ $DB_LOCKED -eq 0 ]] || postpone_rollback locked
     drop_next
     update_finish rollback-failed false 'не снялся страховочный дамп базы: она не восстановлена из бэкапа'
     printf 'Ошибка: откат не удался — не снялся страховочный дамп текущей базы (база не ответила?), поэтому база не восстанавливалась из бэкапа и осталась на миграциях новой версии. Бэкап: %s. Когда база ответит: averra.sh restore %s\n' "$BACKUP_DIR/$backup" "$backup" >&2
@@ -2927,6 +2960,7 @@ rollback_external_db() {
       attempt=$((attempt + 1))
       continue
     fi
+    [[ $DB_LOCKED -eq 0 ]] || postpone_rollback locked
     drop_next
     update_finish rollback-failed false 'база не восстановилась из бэкапа перед обновлением (транзакция откатилась)' '' "$kept_dump"
     printf 'Ошибка: откат не удался — база не восстановилась из бэкапа: транзакция откатилась, база на миграциях новой версии. Бэкап: %s. Восстановите руками: averra.sh restore %s\n' "$BACKUP_DIR/$backup" "$backup" >&2
