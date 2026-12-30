@@ -616,6 +616,22 @@ describe('ссылки на прежний адрес держат страни�
     expect(await locationOf('/politika/')).toBe('/docs/politika/')
   })
 
+  it('черновик уехал с адреса, который ведёт дальше таблица «SEO»: ссылки на него — туда же', async () => {
+    await add('docs')
+    await add('docs/pravila')
+    const redirects = [{ from: '/politika', to: '/docs/pravila/' }]
+    await ok(await send('PATCH', `${base}/settings`, { redirects }))
+    await ok(await send('PUT', pageUrl('zapis'), zapis('/politika')))
+    await ok(await send('POST', `${pageUrl('zapis')}/publish`))
+    await add('tmp', { title: 'Черновик', publish: false })
+    await ok(await move('tmp', { parent: null, segment: 'politika' }))
+    await ok(await move('politika', { parent: null, segment: 'tmp2' }))
+    expect((await rowOf('zapis')).published?.blocks).toMatchObject([
+      { props: { policyUrl: '/politika' } },
+    ])
+    expect(await locationOf('/politika/')).toBe('/docs/pravila/')
+  })
+
   it('редирект из «SEO» на прежний адрес — тоже', async () => {
     await add('akcia')
     await ok(await move('akcia', { parent: null, segment: 'skidki' }))

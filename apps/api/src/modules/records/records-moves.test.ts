@@ -143,6 +143,18 @@ it('настройки типа из старой вкладки не возвр
   expect((await api.read(id)).address).toBe('catalog/uslugi/remont')
 })
 
+it('пустой раздел удалили: настройки из старой вкладки не берут разделом другую страницу', async () => {
+  await api.services()
+  const opened = await api.readType('uslugi')
+  await ok(await send('DELETE', pageUrl('uslugi')), 204)
+  await savePage('uslugi', { title: 'Другая страница' })
+  await add('uslugi', 'remont')
+  const { updatedAt } = opened
+  const stale = await saveType('uslugi', { title: 'Работы', section: 'uslugi', updatedAt })
+  expect(await api.refusal(stale)).toMatchObject({ status: 409, code: 'draft_changed' })
+  expect((await api.readType('uslugi')).section).toBeNull()
+})
+
 it('пустой раздел не уезжает туда, где для записей нет места', async () => {
   await api.services()
   for (const slug of ['a', 'a/b', 'a/b/c']) await savePage(slug)
@@ -234,6 +246,7 @@ describe('редиректы и шапка', () => {
 
   it('отказ из-за ссылки ничего не меняет: ни типа, ни записи', async () => {
     await api.services()
+    await savePage('chernovik', { publish: false })
     const { id } = await add('uslugi', 'remont', { title: 'Ремонт' })
     const menu = [{ label: 'Ремонт', page: 'uslugi/remont' }]
     await ok(await send('PUT', `${base}/header`, { ...defaultHeader, menu }))
@@ -243,6 +256,8 @@ describe('редиректы и шапка', () => {
       await send('POST', `${base}/records/${id}/unpublish`, { updatedAt: record.updatedAt }),
       await send('DELETE', `${base}/records/${id}`),
       await saveType('uslugi', { title: 'Другое', section: null }),
+      // Раздел не опубликован: со страницей раздела с сайта уйдут и записи
+      await saveType('uslugi', { title: 'Другое', section: 'chernovik' }),
     ]) {
       expect((await refusal(res)).status).toBe(409)
     }

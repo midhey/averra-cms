@@ -1,5 +1,6 @@
 import {
   type AddressEntry,
+  findRedirect,
   isInsidePage,
   type PageMoveInput,
   type PageMovePlan,
@@ -8,6 +9,7 @@ import {
   pageMoveLock,
   planPageMove,
   planPageRemoval,
+  type Redirect,
   siteLinkMover,
 } from '@averra/schema'
 import { and, asc, count, eq, inArray, like, or, sql } from 'drizzle-orm'
@@ -230,14 +232,16 @@ export async function applyMoves(
     .where(eq(sites.id, siteId))
     .for('no key update')
   if (!site) throw new Error('Сайт пропал во время переноса страницы')
+  const stored = readStoredSettings(site.settings)
   const mover = siteLinkMover({
     moves,
     foreign: await foreignAddresses(
       tx,
       siteId,
       moves.filter((move) => !isLive(move)),
+      stored.redirects,
     ),
-    siteUrl: effectiveSiteUrl(readStoredSettings(site.settings), siteUrl),
+    siteUrl: effectiveSiteUrl(stored, siteUrl),
     customBlocks: await placeDefinitions(tx, siteId, 'any'),
   })
   let onSite = false
@@ -354,23 +358,31 @@ export async function applyMoves(
 }
 
 /**
- * Адреса, с которых уезжает то, чего на сайте нет, а посетителей с них ведут на другую страницу.
- * Ссылки на такой адрес — на неё, и переписывать их вслед за черновиком нельзя
+ * Адреса, с которых уезжает то, чего на сайте нет, а посетителей с них ведут на другую страницу:
+ * прежний адрес перенесённой или строка из таблицы «SEO» (table). Ссылки на такой адрес — на неё, и
+ * переписывать их вслед за черновиком нельзя
  */
-async function foreignAddresses(tx: Tx, siteId: string, closed: readonly PlannedPageMove[]) {
+async function foreignAddresses(
+  tx: Tx,
+  siteId: string,
+  closed: readonly PlannedPageMove[],
+  table: readonly Redirect[],
+) {
   if (closed.length === 0) return new Set<string>()
   const target = new Map(closed.map(({ from, to }) => [from, to]))
   const redirects = await publishedPageMoves(tx, siteId)
-  return new Set(
-    redirects.flatMap(({ from, to }) =>
+  return new Set([
+    ...redirects.flatMap(({ from, to }) =>
       target.has(from) && target.get(from) !== to ? [from] : [],
     ),
-  )
+    ...[...target.keys()].filter((from) => findRedirect(table, `/${from}`) !== undefined),
+  ])
 }
 
 /**
- * Новая версия — настройкам типов, чьи разделы переезжают. Форма настроек помнит раздел адресом:
- * открытая до переноса, она вернула бы записи на прежний адрес, где может быть уже другая страница
+ * Новая версия — настройкам типов, чьи разделы переезжают или удаляются. Форма настроек помнит раздел
+ * адресом: открытая до этого, она вернула бы записи на прежний адрес, где может быть уже другая
+ * страница
  */
 async function renewSectionTypes(tx: Tx, pageIds: readonly string[]) {
   for (const { id } of await lockSectionTypes(tx, pageIds)) {
@@ -548,9 +560,11 @@ export function removePage(
       const live = removed.published
         ? [{ slug, addresses: await pageAddresses(tx, siteId, removed) }]
         : []
+      // Вместе с типом самой страницы: удаление отвяжет его от раздела, и взятый отдельно, позже
+      // остальных, он встретился бы с перестановкой типов
       await lockSectionTypes(
         tx,
-        rows.flatMap((row) => (isInsidePage(row.slug, slug) ? [row.id] : [])),
+        rows.flatMap((row) => (row === removed || isInsidePage(row.slug, slug) ? [row.id] : [])),
       )
       await lockLinkedRecords(tx, siteId)
       const uses = await linksConflict(
@@ -571,6 +585,7 @@ export function removePage(
     if (!plan.ok) return problemOf(plan)
     if (plan.moves.length > 0 && !canMove) return { kind: 'move-refused' as const }
     if (!removed) throw new Error('План удаления разошёлся со страницами сайта')
+    await renewSectionTypes(tx, [removed.id])
     // Сначала сама страница: на её адрес может подняться вложенная
     await tx.delete(pages).where(eq(pages.id, removed.id))
     const rest = rows.filter((page) => page !== removed)

@@ -503,7 +503,7 @@ export function recordTypesRepo(db: Db) {
           if (!plan.ok) return problemOf(plan)
           moves = moveViews(plan.moves, occupied)
         }
-        const leaving = leavingRecords(type, input, found.page?.published != null, own)
+        const leaving = leavingRecords(type, input, found.page?.published === true, own)
         if (moves.length > 0) await lockLinkedRecords(tx, siteId)
         const uses = await leavingConflict(tx, siteId, leaving, 'снять её с сайта', deps)
         if (uses) return { kind: 'used' as const, uses }
