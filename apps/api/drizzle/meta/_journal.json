@@ -414,6 +414,20 @@
       "when": 1798283678792,
       "tag": "0058_records",
       "breakpoints": true
+    },
+    {
+      "idx": 59,
+      "version": "7",
+      "when": 1798583131966,
+      "tag": "0059_record_known_fields",
+      "breakpoints": true
+    },
+    {
+      "idx": 60,
+      "version": "7",
+      "when": 1798583554689,
+      "tag": "0060_lead_guest",
+      "breakpoints": true
     }
   ]
 }

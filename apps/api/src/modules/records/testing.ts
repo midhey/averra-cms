@@ -70,9 +70,9 @@ export async function recordsApi() {
     ok(await send('POST', `${pageUrl(slug)}/publish`, undefined))
   const savePage = async (
     slug: string,
-    { title = slug, blocks = [] as unknown[], publish = true } = {},
+    { title = slug, blocks = [] as unknown[], publish = true, seo = undefined as unknown } = {},
   ) => {
-    await ok(await send('PUT', pageUrl(slug), { title, content: { blocks } }))
+    await ok(await send('PUT', pageUrl(slug), { title, content: { blocks, seo } }))
     if (publish) await publishPage(slug)
   }
   const add = async (

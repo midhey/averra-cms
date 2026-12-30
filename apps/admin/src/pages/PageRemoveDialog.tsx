@@ -7,13 +7,17 @@ import { Dialog } from '../ui/Dialog'
 import { InlineAlert } from '../ui/InlineAlert'
 import { monoClassName, mutedClassName } from '../ui/Screen'
 import { AddressMoves } from './AddressMoves'
-import { nestedFate } from './page-moves'
+import { type AddressMove, nestedFate } from './page-moves'
+
+type RemovalMove = AddressMove & { title: string }
 
 type PageRemoveDialogProps = {
   page: { slug: string; title: string }
   pages: readonly { slug: string; title: string }[]
   /** Тип записей, чей это раздел: пока в нём есть записи, удалить страницу нельзя */
   recordType?: { title: string; records: number } | undefined
+  /** Что скажет API: какие адреса сменятся вместе с записями или почему нельзя. Нет — ещё не ответил */
+  checked?: { moves: readonly RemovalMove[] } | { problem: string } | undefined
   onClose: () => void
   onRemove: () => void
 }
@@ -26,6 +30,7 @@ export function PageRemoveDialog({
   page,
   pages,
   recordType,
+  checked,
   onClose,
   onRemove,
 }: PageRemoveDialogProps) {
@@ -35,10 +40,15 @@ export function PageRemoveDialog({
   const problem =
     recordType && recordType.records > 0
       ? `Это раздел типа «${recordType.title}», в нём ${recordsCount(recordType.records)}. Сначала выберите типу другую страницу раздела: «Типы записей» → «${recordType.title}».`
-      : plan.ok || plan.reason === 'missing'
-        ? undefined
-        : plan.message
-  const moves = plan.ok ? plan.moves : []
+      : checked
+        ? 'problem' in checked
+          ? checked.problem
+          : undefined
+        : plan.ok || plan.reason === 'missing'
+          ? undefined
+          : plan.message
+  const planned = plan.ok ? plan.moves : []
+  const moves = checked && 'moves' in checked ? checked.moves : planned
   const [only] = moves
   // Два одинаковых заголовка различает только адрес, а удалить не ту страницу — потерять её
   const twin = pages.some((other) => other.slug !== page.slug && other.title === page.title)
@@ -75,7 +85,12 @@ export function PageRemoveDialog({
       }
       footer={
         <>
-          {!problem && <Button onClick={onRemove}>Удалить страницу</Button>}
+          {/* Пока API не ответил, о записях раздела окно не знает: удалять по неполному вопросу нельзя */}
+          {!problem && (
+            <Button onClick={checked && onRemove} aria-disabled={!checked || undefined}>
+              Удалить страницу
+            </Button>
+          )}
           <Button ref={keepRef} onClick={onClose}>
             Оставить
           </Button>

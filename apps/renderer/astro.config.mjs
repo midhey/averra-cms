@@ -42,6 +42,14 @@ const sitePages = {
       })
       // CSP сайта файлом релиза: её ставит заголовком Caddy домена сайта (deploy/Caddyfile)
       injectRoute({ pattern: '/_averra/csp.txt', entrypoint: './src/routes/csp.ts', prerender })
+      // Список картинок снимка для сборки релиза (apps/api/src/publish): в dev он не нужен
+      if (prerender) {
+        injectRoute({
+          pattern: '/_averra/media.json',
+          entrypoint: './src/routes/media-ids.ts',
+          prerender,
+        })
+      }
       const searchIndex = './src/routes/search-index.ts'
       const manifest = './src/routes/manifest.ts'
       const favicon = './src/routes/favicon.ts'

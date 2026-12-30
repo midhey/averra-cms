@@ -120,7 +120,10 @@ describe('API на драйвере node-postgres (DATABASE_URL)', () => {
     })
     expect(lead.status).toBe(200)
     const repo = leadsRepo(api.db)
-    expect(await repo.exportLabels(siteId)).toEqual(['Имя', 'Почта'])
+    expect(await repo.exportColumns(siteId)).toEqual([
+      { label: 'Имя', nth: 1 },
+      { label: 'Почта', nth: 1 },
+    ])
     const [batch] = await repo.exportBatch(siteId)
     // Курсор выгрузки — время текстом, как его отдаёт Postgres (пояс сессии любой: курсор
     // возвращается в запрос как ::timestamptz и сравнивается как время, а не как строка)

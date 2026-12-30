@@ -136,7 +136,7 @@ type PendingOrder = { unit?: string | undefined; ids: string[] }
 function orderRows<T>(rows: T[], keyOf: (row: T) => string, order?: string[]) {
   if (!order) return rows
   const indexes = new Map(order.map((id, index) => [id, index]))
-  return rows.toSorted(
+  return [...rows].sort(
     (a, b) => (indexes.get(keyOf(a)) ?? Infinity) - (indexes.get(keyOf(b)) ?? Infinity),
   )
 }

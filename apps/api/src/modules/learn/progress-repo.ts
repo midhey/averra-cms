@@ -217,6 +217,7 @@ async function writeStats(tx: Tx, student: Student, batch: LearnSyncBatch) {
   const before = await readStats(tx, student)
   const snapshot = applyLearnBatch(before, {
     id: batch.id,
+    imported: batch.imported,
     courses: batch.courses,
     stats: batch.stats,
   })

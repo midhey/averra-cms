@@ -6,7 +6,7 @@ import { authorFor } from '../../auth/author-view'
 import { type AuthEnv, notFound, requireSite } from '../../auth/middleware'
 import type { Db } from '../../db/client'
 import { conflict } from '../../errors'
-import { draftVersionQuery, validate } from '../../validate'
+import { draftVersionQuery, tokenDraftVersion, validate } from '../../validate'
 import { type SiteRevisionEntity, siteRevisionsRepo } from './repo'
 
 const SiteParams = z.object({ siteId: Uuid() })
@@ -45,6 +45,7 @@ export function siteRevisionsRoutes<T>({
       validate('param', RevisionParams),
       requireSite(db, edit),
       draftVersionQuery,
+      tokenDraftVersion,
       async (c) => {
         const { siteId, revisionId } = c.req.valid('param')
         const revision = await repo.find(siteId, revisionId)

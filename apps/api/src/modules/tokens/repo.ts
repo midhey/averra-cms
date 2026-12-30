@@ -129,6 +129,22 @@ export function tokensRepo(db: Pick<Db, 'select' | 'insert' | 'update'>) {
     revoke: (id: string) => revoke(id),
     revokeAudioComputer: (siteId: string, id: string) => revoke(id, siteId),
 
+    /** Подключён ли ещё компьютер: ждущий запрос очереди живёт дольше проверки токена на входе */
+    async isAudioComputer(siteId: string, id: string) {
+      const [row] = await db
+        .select({ id: apiTokens.id })
+        .from(apiTokens)
+        .where(
+          and(
+            eq(apiTokens.id, id),
+            eq(apiTokens.siteId, siteId),
+            eq(apiTokens.learnAudio, true),
+            isNull(apiTokens.revokedAt),
+          ),
+        )
+      return Boolean(row)
+    },
+
     listAudioComputers(siteId: string) {
       return db
         .select({

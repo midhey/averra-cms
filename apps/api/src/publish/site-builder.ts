@@ -1,5 +1,8 @@
-import { access } from 'node:fs/promises'
-import { join } from 'node:path'
+import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
+import { dirname, join } from 'node:path'
+import { RELEASE_MEDIA_FILE } from '@averra/schema'
+import { z } from 'zod'
+import { errorLine } from '../log-error'
 import type { MediaStorage } from '../media/storage'
 import { BuildFailure, type SiteBuild } from './queue'
 import { copyReferencedMedia, pruneUnusedAssets } from './release-files'
@@ -12,11 +15,17 @@ export type StaticSiteBuilderOptions = {
   /** Сколько версий сайта хранить (текущая не удаляется) */
   keepReleases: number
   storage: MediaStorage
-  /** Картинки опубликованных страниц сайта (sitesRepo.publishedMediaIds) */
-  publishedMedia: (siteId: string) => Promise<ReadonlySet<string>>
   render: Render
   log?: (message: string) => void
   now?: () => Date
+}
+
+/** Картинки снимка, из которого собраны страницы (RELEASE_MEDIA_FILE). Из релиза файл убирается */
+async function takeMediaIds(outDir: string) {
+  const path = join(outDir, RELEASE_MEDIA_FILE)
+  const ids = z.array(z.string()).parse(JSON.parse(await readFile(path, 'utf8')))
+  await rm(path)
+  return new Set(ids)
 }
 
 /**
@@ -30,14 +39,13 @@ export function staticSiteBuilder({
   publishDir,
   keepReleases,
   storage,
-  publishedMedia,
   render,
   log = () => {},
   now = () => new Date(),
 }: StaticSiteBuilderOptions): SiteBuild {
-  return async (siteId, signal) => {
+  return async (siteId, signal, buildId) => {
     const releases = siteReleases(join(publishDir, siteId))
-    const name = releaseName(now())
+    const name = releaseName(now(), buildId)
     const tmpDir = await releases.prepare(name)
     let peakRssBytes: number | undefined
     let warnings: string[] = []
@@ -50,45 +58,45 @@ export function staticSiteBuilder({
         outDir: tmpDir,
         siteId,
         storage,
-        // Читаются после сборки: страницу переопубликовали во время неё — по новой версии
-        // уже стоит в очереди следующая сборка
-        mediaIds: await publishedMedia(siteId),
+        mediaIds: await takeMediaIds(tmpDir),
         previousDir: previous ? releases.pathOf(previous) : undefined,
       })
       await pruneUnusedAssets(tmpDir)
+      const marker = join(tmpDir, RELEASE_MARKER)
+      await mkdir(dirname(marker), { recursive: true })
+      await writeFile(marker, `${RELEASE_FORMAT}\n`)
       await releases.publish(tmpDir, name)
     } catch (error) {
       await releases.discard(tmpDir)
       // Сборка прошла, а упал шаг после неё (картинки, подмена): память сборки всё равно в журнал
       if (error instanceof BuildFailure || peakRssBytes === undefined) throw error
-      throw new BuildFailure(error instanceof Error ? error.message : String(error), peakRssBytes)
+      throw new BuildFailure(errorLine(error), peakRssBytes)
     }
     // Чистка после подмены: её сбой не делает сборку упавшей — новая версия уже на сайте
     try {
       await releases.prune(keepReleases)
     } catch (error) {
-      log(`Сайт ${siteId}: не удалось удалить старые версии — ${(error as Error).message}`)
+      log(`Сайт ${siteId}: не удалось удалить старые версии — ${errorLine(error)}`)
     }
     return { release: name, peakRssBytes, warnings }
   }
 }
 
 /**
- * Файл, по которому видно, что версия собрана нынешним форматом релиза: страница 404 в корне
- * появилась вместе с SEO (robots.txt, sitemap.xml, иконки). Версия без него собрана прежней
- * Averra — после обновления такой сайт собирается заново при старте API
+ * Файл версии сайта с номером её формата. Номер другой или файла нет — версию собрала другая Averra,
+ * и после обновления сайт собирается заново при старте API. Номер меняют, когда собранная страница
+ * перестаёт сходиться с API: 2 — формы окон передают вход посетителя (SESSION_FIELD)
  */
-export const RELEASE_MARKER = '404.html'
+export const RELEASE_MARKER = '_averra/format.txt'
+const RELEASE_FORMAT = '2'
 
-/** Сайт надо собрать: версии на диске нет или она собрана до нынешнего формата релиза */
+/** Сайт надо собрать: версии на диске нет или у неё другой формат */
 export async function releaseOutdated(publishDir: string, siteId: string) {
   const releases = siteReleases(join(publishDir, siteId))
   const current = await releases.current()
   if (current === undefined) return true
-  try {
-    await access(join(releases.pathOf(current), RELEASE_MARKER))
-    return false
-  } catch {
-    return true
-  }
+  const format = await readFile(join(releases.pathOf(current), RELEASE_MARKER), 'utf8').catch(
+    () => undefined,
+  )
+  return format?.trim() !== RELEASE_FORMAT
 }

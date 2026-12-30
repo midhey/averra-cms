@@ -48,6 +48,10 @@ async function sync() {
               studentStore.replace(studentId, entry.key, entry.batch, parts)
               continue
             }
+            if (error.status === 400 && entry.batch.imported === 'file') {
+              studentStore.resendAsAddition(studentId, entry.key, entry.batch)
+              continue
+            }
             if (permanentStatuses.has(error.status)) {
               // Повтор не поможет, а пакет в голове очереди держал бы весь остальной прогресс
               studentStore.reject(studentId, entry.key, entry.batch)

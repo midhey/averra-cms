@@ -11,6 +11,7 @@ import {
 import { type RefObject, useId, useMemo, useRef } from 'react'
 import type { FieldErrors } from '../forms/field-errors'
 import { useItemKeys } from '../forms/item-keys'
+import { removeAt, replaceAt } from '../forms/list'
 import { AddItemButton } from '../ui/AddItemButton'
 import { cx } from '../ui/cx'
 import { Select, TextInput } from '../ui/Field'
@@ -188,10 +189,10 @@ export function MenuEditor({
     keys.move(from, to)
     onChange(moveItem(items, from, to))
   }
-  const update = (index: number, item: MenuItem) => onChange(items.with(index, item))
+  const update = (index: number, item: MenuItem) => onChange(replaceAt(items, index, item))
   const remove = (index: number) => {
     keys.remove(index)
-    onChange(items.toSpliced(index, 1))
+    onChange(removeAt(items, index))
   }
 
   return (

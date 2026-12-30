@@ -144,6 +144,11 @@ export type DraftControls = {
   publish: () => Promise<boolean>
   /** Итог действия, который экран показал сам (возврат версии, удаление) */
   notify: (notice: DraftNotice | undefined) => void
+  /**
+   * Отказ действия, которое экран сделал сам (перенос, снятие с сайта). После конфликта рядом с
+   * итогом встаёт «Загрузить свежую версию», как после сохранения
+   */
+  report: (failure: DraftFailure) => void
   /** Правка формы: итог и ошибка прошлого действия уже не про этот текст */
   clear: () => void
 }
@@ -188,9 +193,28 @@ export function useDraftActions<Body, Saved, Published>(
     mutationFn: (seen: Body) => options.publishRequest(seen),
   })
   const { unsaved, unpublished } = options
-  const saving = saveMutation.isPending
-  const publishing = publishMutation.isPending
-  const pending = saving || publishing
+  // Действие занято целиком, вместе со сверкой после обрыва и onSaved, а не только на время запроса:
+  // иначе между сохранением и публикацией успевало второе сохранение, и на сайт уходило бы уже оно.
+  // Ref — чтобы второе нажатие не прошло и до перерисовки
+  const running = useRef(false)
+  const [step, setStep] = useState<DraftAction>()
+  const saving = step === 'save'
+  const publishing = step === 'publish'
+  const pending = step !== undefined
+
+  async function run(action: DraftAction, work: () => Promise<boolean>) {
+    if (running.current) return false
+    running.current = true
+    setStep(action)
+    setFailure(undefined)
+    setNotice(undefined)
+    try {
+      return await work()
+    } finally {
+      running.current = false
+      setStep(undefined)
+    }
+  }
 
   function refuse(refusal: { notice: DraftNotice; focus?: () => void }) {
     setFailure('error')
@@ -198,16 +222,21 @@ export function useDraftActions<Body, Saved, Published>(
     refusal.focus?.()
   }
 
+  function report({ conflict, notice }: DraftFailure) {
+    setFailure(conflict ? 'conflict' : 'error')
+    setNotice(notice)
+  }
+
   async function fail(error: unknown, action: DraftAction) {
-    const report = (await options.onFailure?.(error, action)) ?? {
-      conflict: false,
-      notice: {
-        tone: 'danger' as const,
-        text: `${options.failText?.[action] ?? defaultFailText[action]}: ${messageOf(error)}`,
+    report(
+      (await options.onFailure?.(error, action)) ?? {
+        conflict: false,
+        notice: {
+          tone: 'danger',
+          text: `${options.failText?.[action] ?? defaultFailText[action]}: ${messageOf(error)}`,
+        },
       },
-    }
-    setFailure(report.conflict ? 'conflict' : 'error')
-    setNotice(report.notice)
+    )
   }
 
   /** Один запрос сохранения: ответ пришёл — прошлые обрывы уже не важны, не пришёл — тело помним */
@@ -264,25 +293,28 @@ export function useDraftActions<Body, Saved, Published>(
   }
 
   async function save({ force = false }: { force?: boolean } = {}) {
-    if (pending || (!unsaved && !force)) return false
-    setFailure(undefined)
-    setNotice(undefined)
-    const saved = await saveDraft()
-    if (saved === null) return false
-    if (options.savedNotice) setNotice(options.savedNotice)
-    return true
+    if (!unsaved && !force) return false
+    return run('save', async () => {
+      const saved = await saveDraft()
+      if (saved === null) return false
+      if (options.savedNotice) setNotice(options.savedNotice)
+      return true
+    })
   }
 
   async function publish() {
-    if (pending || (!unsaved && !unpublished)) return false
-    setFailure(undefined)
-    setNotice(undefined)
+    if (!unsaved && !unpublished) return false
+    return run(unsaved ? 'save' : 'publish', publishDraft)
+  }
+
+  async function publishDraft() {
     let seen: Body
     if (unsaved) {
       // Публикуем то, что только что записал API, а не то, что было в форме
       const saved = await saveDraft()
       if (saved === null) return false
       seen = options.savedBody(saved)
+      setStep('publish')
     } else {
       const prepared = options.prepare('publish')
       if (!prepared.ok) {
@@ -314,6 +346,7 @@ export function useDraftActions<Body, Saved, Published>(
     save,
     publish,
     notify: setNotice,
+    report,
     clear() {
       setFailure(undefined)
       setNotice(undefined)

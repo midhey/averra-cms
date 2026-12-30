@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { mkdir, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { RELEASE_MEDIA_FILE } from '@averra/schema'
 import { afterEach, describe, expect, it } from 'vitest'
 import { diskStorage } from '../media/disk-storage'
 import { mediaKey } from '../media/storage'
@@ -33,26 +34,32 @@ const pageHtml = (title: string) => `<!doctype html><html><head>
 <img src="/media/${mediaId}/960.jpg" alt=""></picture>
 <form method="post" action="/api/forms/${siteId}/index/lead"></form></body></html>`
 
+/** Список картинок снимка, как его кладёт рендерер */
+async function writeMediaIds(outDir: string, ids: string[]) {
+  await mkdir(join(outDir, '_averra'), { recursive: true })
+  await writeFile(join(outDir, RELEASE_MEDIA_FILE), JSON.stringify(ids))
+}
+
 /**
  * Рендерер-подделка: кладёт то же, что Astro, — страницу, страницу 404, CSS со шрифтом и лишний
- * бандл React. withNotFound: false — как сборка прежней Averra, до страницы 404 в релизе
+ * бандл React
  */
 const fakeRender =
-  (title = 'Главная', calls: string[] = [], { withNotFound = true } = {}): Render =>
+  (title = 'Главная', calls: string[] = []): Render =>
   async ({ siteId: id, outDir }) => {
     calls.push(id)
     await mkdir(join(outDir, '_astro'), { recursive: true })
     await writeFile(join(outDir, 'index.html'), pageHtml(title))
-    if (withNotFound) await writeFile(join(outDir, RELEASE_MARKER), pageHtml('Страница не найдена'))
+    await writeFile(join(outDir, '404.html'), pageHtml('Страница не найдена'))
     await writeFile(join(outDir, '_astro', 'page.ABC123.css'), 'body{font:url(./font.XYZ.woff2)}')
     await writeFile(join(outDir, '_astro', 'font.XYZ.woff2'), 'шрифт')
     await writeFile(join(outDir, '_astro', 'client.DEF456.js'), 'react'.repeat(1000))
+    await writeMediaIds(outDir, [mediaId])
     return { peakRssBytes: 300 * 2 ** 20 }
   }
 
 /** Картинки опубликованных страниц: та, что стоит в блоке страницы */
 const published: ReadonlySet<string> = new Set([mediaId])
-const publishedMedia = async () => published
 
 async function storageWithImage() {
   const storage = diskStorage(await tempDir('media'))
@@ -99,6 +106,26 @@ describe('файлы релиза', () => {
     expect((await stat(file)).nlink).toBe(2)
   })
 
+  it('страниц больше, чем читается разом: картинки и бандлы находятся на всех', async () => {
+    const outDir = await tempDir('many')
+    await mkdir(join(outDir, '_astro'))
+    const extra = 'b2222222-2222-4222-8222-222222222222'
+    const storage = await storageWithImage()
+    await storage.put(mediaKey(siteId, extra, '960.jpg'), new TextEncoder().encode('последняя'))
+    for (let index = 0; index < 20; index += 1) {
+      const last = index === 19 ? `<img src="/media/${extra}/960.jpg">` : ''
+      await writeFile(
+        join(outDir, `p${index}.html`),
+        `<link href="/_astro/p${index}.css">${last}<img src="/media/${mediaId}/960.jpg">`,
+      )
+      await writeFile(join(outDir, '_astro', `p${index}.css`), '')
+    }
+    await writeFile(join(outDir, '_astro', 'lishniy.css'), '')
+    const mediaIds = new Set([mediaId, extra])
+    expect(await copyReferencedMedia({ outDir, siteId, storage, mediaIds })).toBe(2)
+    expect(await pruneUnusedAssets(outDir)).toEqual(['lishniy.css'])
+  })
+
   it('кладёт фото, которое есть только в указателе поиска', async () => {
     const storage = await storageWithImage()
     const outDir = await tempDir('search')
@@ -110,6 +137,29 @@ describe('файлы релиза', () => {
     )
     await copyReferencedMedia({ outDir, siteId, storage, mediaIds: published })
     expect(await readdir(join(outDir, 'media', mediaId))).toEqual(['960.jpg'])
+  })
+
+  it('картинки берутся из снимка, по которому собраны страницы, а не из нынешних', async () => {
+    const publishDir = await tempDir('swap')
+    const storage = await storageWithImage()
+    // Картинку заменили и после этого снимка, и пока сборка шла: B уже нигде не опубликована
+    const middle = 'c3333333-3333-4333-8333-333333333333'
+    await storage.put(mediaKey(siteId, middle, '960.jpg'), new TextEncoder().encode('B'))
+    const build = staticSiteBuilder({
+      publishDir,
+      keepReleases: 2,
+      storage,
+      render: async ({ outDir }) => {
+        await writeFile(join(outDir, 'index.html'), `<img src="/media/${middle}/960.jpg">`)
+        await writeMediaIds(outDir, [middle])
+        return {}
+      },
+    })
+    const { release } = await build(siteId, new AbortController().signal)
+    const dir = join(publishDir, siteId, 'releases', release ?? '')
+    expect(await readdir(join(dir, 'media'))).toEqual([middle])
+    // Служебный список на сайт не выкладывается
+    expect(await readdir(join(dir, '_averra'))).toEqual(['format.txt'])
   })
 
   it('нет файла в медиатеке — ошибка, а не сайт без картинки', async () => {
@@ -163,7 +213,6 @@ describe('сборка сайта в релиз', () => {
     const publishDir = await tempDir('publish')
     const build = staticSiteBuilder({
       publishDir,
-      publishedMedia,
       keepReleases: 5,
       storage: await storageWithImage(),
       render: fakeRender('Версия 1'),
@@ -188,7 +237,6 @@ describe('сборка сайта в релиз', () => {
     const warnings = ['Скрипт сайта не выведен: Unexpected token']
     const build = staticSiteBuilder({
       publishDir,
-      publishedMedia,
       keepReleases: 5,
       storage: await storageWithImage(),
       render: async (input) => ({ ...(await render(input)), warnings }),
@@ -196,28 +244,31 @@ describe('сборка сайта в релиз', () => {
     expect(await build(siteId, new AbortController().signal)).toMatchObject({ warnings })
   })
 
-  it('версия прежнего формата (без страницы 404) требует пересборки', async () => {
+  it('версия другого формата — прежней Averra или более новой — требует пересборки', async () => {
     const publishDir = await tempDir('publish')
     const options = {
       publishDir,
       keepReleases: 5,
       storage: await storageWithImage(),
-      publishedMedia,
     }
+    const build = staticSiteBuilder({ ...options, render: fakeRender() })
     const signal = new AbortController().signal
-    await staticSiteBuilder({
-      ...options,
-      render: fakeRender('Старая', [], { withNotFound: false }),
-    })(siteId, signal)
+    await build(siteId, signal)
+    expect(await releaseOutdated(publishDir, siteId)).toBe(false)
+    const marker = join(publishDir, siteId, 'current', RELEASE_MARKER)
+    await writeFile(marker, '99\n')
     expect(await releaseOutdated(publishDir, siteId)).toBe(true)
-    await staticSiteBuilder({ ...options, render: fakeRender('Новая') })(siteId, signal)
+    // Прежняя Averra номера не писала
+    await rm(marker)
+    expect(await releaseOutdated(publishDir, siteId)).toBe(true)
+    await build(siteId, signal)
     expect(await releaseOutdated(publishDir, siteId)).toBe(false)
   })
 
   it('сбой сборки не трогает текущую версию и не оставляет мусора', async () => {
     const publishDir = await tempDir('publish')
     const storage = await storageWithImage()
-    const options = { publishDir, keepReleases: 5, storage, publishedMedia }
+    const options = { publishDir, keepReleases: 5, storage }
     const signal = new AbortController().signal
     const first = await staticSiteBuilder({ ...options, render: fakeRender('Версия 1') })(
       siteId,
@@ -241,10 +292,11 @@ describe('сборка сайта в релиз', () => {
   it('сбой после сборки (нет картинки) — тоже прежняя версия, а пик памяти в ошибке', async () => {
     const publishDir = await tempDir('publish')
     const signal = new AbortController().signal
-    const options = { publishDir, keepReleases: 5, publishedMedia }
+    const options = { publishDir, keepReleases: 5 }
     // Прежняя версия — без картинки: файла нет ни в ней, ни в медиатеке
     const textOnly: Render = async ({ outDir }) => {
       await writeFile(join(outDir, 'index.html'), '<h1>Версия 1</h1>')
+      await writeMediaIds(outDir, [])
       return {}
     }
     const first = await staticSiteBuilder({
@@ -267,7 +319,6 @@ describe('сборка сайта в релиз', () => {
     let tick = 0
     const build = staticSiteBuilder({
       publishDir,
-      publishedMedia,
       keepReleases: 2,
       storage: await storageWithImage(),
       render: fakeRender(),

@@ -15,6 +15,7 @@ import { keepEditedDuringSave } from '../editor/draft-state'
 import { isDraftChanged } from '../editor/use-draft-save'
 import { ApiRequestError, apiRequestError, messageOf } from '../errors'
 import { firstInvalidField, issueFieldErrors, zodFieldErrors } from '../forms/field-errors'
+import { removeAt, replaceAt } from '../forms/list'
 import { focusField, useFormErrors } from '../forms/use-form-errors'
 import { AddressMoves } from '../pages/AddressMoves'
 import { movesTitle } from '../pages/page-moves'
@@ -227,14 +228,14 @@ function TypeForm({ siteId, type }: { siteId: string; type: RecordTypeView }) {
       })
       if (!yes) return
     }
-    change({ fields: form.fields.toSpliced(index, 1) })
+    change({ fields: removeAt(form.fields, index) })
     focusAfterRemoval([...targets, () => addButton.current])
   }
 
   function fieldDone(field: RecordFieldInput) {
     if (editing === undefined) return
     const isNew = editing === form.fields.length
-    change({ fields: form.fields.toSpliced(editing, 1, field) })
+    change({ fields: replaceAt(form.fields, editing, field) })
     setEditing(undefined)
     // Окно вернёт фокус на кнопку, открывшую его. У нового поля своя строка — встаём на неё
     if (isNew) {

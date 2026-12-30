@@ -1,0 +1,22 @@
+@use "@averra/ui" as ui;
+
+// Вкладка «Шапка»: карточки настроек столбиком, как на вкладке «Подвал»
+
+.panel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-6);
+}
+
+.toggles {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.buttonFields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(ui.rem(170), 1fr));
+  gap: var(--space-3);
+  margin-top: var(--space-3);
+}

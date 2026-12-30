@@ -1,4 +1,5 @@
 import {
+  applyLearnBatch,
   cabinetAchievements,
   type LearnAchievementCondition,
   type LearnCabinetAchievement,
@@ -8,6 +9,7 @@ import { describe, expect, it } from 'vitest'
 import type { CourseOutline, PublishedLesson } from './api'
 import {
   addXp,
+  awardCertificates,
   completeLesson,
   courseProgress,
   lessonsProgress,
@@ -20,6 +22,7 @@ import {
 import { cardKey, dueQueue, GRADES, newCard, review, reviewInterval } from './srs'
 import { exportState, importState, initialState, StudentState } from './state-schema'
 import { createStudentStore, storageKey } from './student-store'
+import { emptySnapshot, learnBatches } from './sync-batches'
 
 const today = '2026-11-29'
 const tomorrow = '2026-11-30'
@@ -300,6 +303,45 @@ describe('серия и прогресс', () => {
     expect(courseProgress(later, 'english').certificates).toEqual({ a1: tomorrow })
     expect(StudentState.safeParse(later).success).toBe(true)
   })
+})
+
+it('выдаёт сертификат уровня, уроки которого прошли без связи на двух устройствах', () => {
+  const now = `${tomorrow}T12:00:00.000Z`
+  const passed = (lessonId: string, day: string) =>
+    learnBatches(
+      initialState(),
+      completeLesson(
+        initialState(),
+        outline,
+        { ...lesson, id: lessonId },
+        { correct: 1, score: 1 },
+        day,
+      ),
+      now,
+    )
+  const phone = passed('first', today)
+  const computer = passed('second', tomorrow)
+  for (const batches of [
+    [...phone, ...computer],
+    [...computer, ...phone],
+  ]) {
+    const { state } = batches.reduce(applyLearnBatch, emptySnapshot())
+    expect(courseProgress(state, 'english').certificates).toEqual({})
+    const awarded = awardCertificates(state, [outline])
+    // Дата одна при любом порядке объединения — день последнего урока уровня
+    expect(courseProgress(awarded, 'english').certificates).toEqual({ a1: tomorrow })
+    expect(awardCertificates(awarded, [outline])).toBe(awarded)
+    // Выданный сертификат остаётся, даже если в уровне появился новый урок
+    const extended = {
+      ...outline,
+      units: outline.units.map((unit) => ({
+        ...unit,
+        lessons: [...unit.lessons, { id: 'third', title: 'Третий урок', access: 'free' as const }],
+      })),
+    }
+    expect(awardCertificates(awarded, [extended])).toBe(awarded)
+    expect(awardCertificates(state, [extended])).toBe(state)
+  }
 })
 
 it('открывает свои достижения по данным ученика и сохраняет дату после смены условий', () => {

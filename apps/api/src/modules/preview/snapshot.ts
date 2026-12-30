@@ -113,6 +113,7 @@ export async function draftSnapshot(
     if (target?.ownPages) drafts.push({ slug: address, title: target.title, blocks: [] })
   }
   const learn = await learnForSite.landing(
+    db,
     siteId,
     landingCourseSlugs(drafts.flatMap(({ blocks }) => blocks)),
   )
@@ -133,7 +134,7 @@ export async function draftSnapshot(
       header,
       footer,
       learnMenu: header.menu.some((item) => item.learn !== undefined)
-        ? await learnForSite.menu(siteId)
+        ? await learnForSite.menu(db, siteId)
         : null,
       organization: settings.organization,
       language: settings.language,

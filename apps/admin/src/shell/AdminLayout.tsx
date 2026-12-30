@@ -10,6 +10,7 @@ import {
   recordTypesQuery,
   siteQuery,
   statusQuery,
+  switchSiteRole,
 } from '../queries'
 import {
   AppShell,
@@ -107,6 +108,17 @@ function useRoleRefreshOnNavigation(siteId: string | undefined) {
   }, [pathname, siteId, queryClient])
 }
 
+/** Роль на сайте сменилась — данные, загруженные с прежними правами, из кеша уходят */
+function useForgetOnRoleChange(siteId: string | undefined, role: string | undefined) {
+  const queryClient = useQueryClient()
+  const last = useRef(role)
+  useEffect(() => {
+    if (!siteId || !role) return
+    if (last.current && last.current !== role) void switchSiteRole(queryClient, siteId)
+    last.current = role
+  }, [siteId, role, queryClient])
+}
+
 function AdminSidebar() {
   const { data: me } = useQuery(meQuery())
   const { data: installation } = useQuery({ ...currentSiteQuery(), retryOnMount: false })
@@ -122,6 +134,7 @@ function AdminSidebar() {
     retryOnMount: false,
   })
   useRoleRefreshOnNavigation(installation?.id)
+  useForgetOnRoleChange(installation?.id, site.data?.access)
   const pathname = useRouterState({ select: (state) => state.location.pathname })
   if (!me) return null
   const current = installation && site.data

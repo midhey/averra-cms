@@ -54,7 +54,10 @@ export const recordList = defineBlock({
       .min(1)
       .max(500)
       .optional()
-      .meta({ title: 'Сколько', description: 'Пусто, если нужны все' }),
+      .meta({
+        title: 'Сколько',
+        description: `Пусто, если нужны все. На странице записи — не больше ${RECORD_PICK_MAX}`,
+      }),
     view: z
       .enum(['cards', 'rows'])
       .default('cards')

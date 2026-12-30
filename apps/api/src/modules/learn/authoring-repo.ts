@@ -36,6 +36,8 @@ import {
   courseDraftVersion,
   courseIs,
   draftLessonAccess,
+  draftUnitOrder,
+  lessonPublishVersion,
   placementDraftVersion,
   unitDraftVersion,
 } from './repo'
@@ -52,8 +54,14 @@ type Scope =
   | ({ type: 'unit'; id: string } & Seen)
   | ({ type: 'units'; ids: string[] } & Seen)
   // access: false — публикует тот, кто не меняет доступ: открытие из черновика ждёт владельца,
-  // закрытие применяется сразу.
-  | { type: 'lesson'; id: string; revision?: number | undefined; access?: boolean }
+  // закрытие применяется сразу. seenAccess — доступ из черновика на экране у того, кто его меняет.
+  | {
+      type: 'lesson'
+      id: string
+      revision?: number | undefined
+      access?: boolean
+      seenAccess?: LearnLessonAccess | undefined
+    }
 
 const ok = { ok: true } as const
 const courseMissing = { status: 404, body: notFound('Курс не найден') } as const
@@ -433,8 +441,9 @@ async function publishCourse(tx: Tx, course: Course, unitsChanged: boolean, user
 }
 
 /**
- * Что изменилось после того, как человек открыл оглавление: уроки с другой ревизией черновика или
- * которых не было в списке, юниты с другой версией, а у публикации курса — настройки и банк теста
+ * Что изменилось после того, как человек открыл оглавление: уроки с другой версией или которых не
+ * было в списке, юниты с другой версией, а у публикации курса — настройки и банк теста. Вкладка
+ * прежней версии админки присылает у уроков числа — ревизии черновика, без доступа и порядка
  */
 async function changesAfterSeen(
   tx: Tx,
@@ -448,13 +457,22 @@ async function changesAfterSeen(
   if (wholeCourse && seen.course !== undefined && courseDraftVersion(course) !== seen.course) {
     changes.push({ path: 'course', title: `Настройки курса «${course.draft.title}»` })
   }
+  if (wholeCourse && seen.order) {
+    const order = units.map(({ key }) => key)
+    if (!isDeepStrictEqual(order, seen.order)) {
+      changes.push({ path: 'order', title: 'Порядок юнитов' })
+    }
+  }
   for (const unit of units) {
     if (seen.units[unit.key] !== unitDraftVersion(unit)) {
       changes.push({ path: `units.${unit.key}`, title: unit.draft.title })
     }
   }
   for (const lesson of lessons) {
-    if (seen.lessons[lesson.key] !== lesson.draftRevision) {
+    const known = seen.lessons[lesson.key]
+    if (
+      known !== (typeof known === 'number' ? lesson.draftRevision : lessonPublishVersion(lesson))
+    ) {
       changes.push({ path: `lessons.${lesson.key}`, title: lesson.draft.title })
     }
   }
@@ -746,6 +764,12 @@ export function learnAuthoringRepo(db: Db) {
           // Публикуется только черновик, который видел человек
           if (scope.revision !== undefined && scope.revision !== lesson.draftRevision)
             return lessonChanged
+          if (
+            scope.access &&
+            scope.seenAccess !== undefined &&
+            scope.seenAccess !== (draftLessonAccess(lesson) ?? 'inherit')
+          )
+            return lessonChanged
           const [unit] = await tx
             .select()
             .from(learnUnits)
@@ -771,6 +795,7 @@ export function learnAuthoringRepo(db: Db) {
           .select()
           .from(learnUnits)
           .where(and(unitsOf(course.id), ids ? inArray(learnUnits.key, ids) : undefined))
+          .orderBy(...draftUnitOrder)
         if (ids && units.length !== ids.length) return unitMissing
         const lessons = await tx
           .select()

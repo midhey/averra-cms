@@ -231,6 +231,36 @@ it('показывает своё достижение с картинкой и 
   expect(studentStore.getSnapshot().state.achievements[badge.id]).toMatch(/^\d{4}-\d{2}-\d{2}$/)
 })
 
+it('выдаёт сертификат уровня и достижение за него по объединённому прогрессу', {
+  timeout: cabinetTestTimeout,
+}, async () => {
+  const level = LearnCourseOutline.parse({
+    ...photo,
+    slug: 'english',
+    modules: [{ id: 'a1', level: 'A1', title: 'A1', description: '' }],
+    units: photo.units.map((unit) => ({ ...unit, moduleId: 'a1' })),
+  })
+  const lessons = Object.fromEntries(
+    level.units.flatMap((unit) =>
+      unit.lessons.map(({ id }) => [id, { score: 1, completedAt: '2026-12-01' }]),
+    ),
+  )
+  await openCabinet(level, undefined, undefined, {
+    state: {
+      ...initialLearnState(),
+      courses: { english: { lessons, certificates: {}, placement: null } },
+    },
+    personal: [level],
+  })
+  const { studentStore } = await import('./student-store')
+  await waitFor(() =>
+    expect(studentStore.getSnapshot().state).toMatchObject({
+      courses: { english: { certificates: { a1: '2026-12-01' } } },
+      achievements: { level: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/) },
+    }),
+  )
+})
+
 it('завершает последнее задание из общей панели и показывает XP за каждую попытку', {
   timeout: cabinetTestTimeout,
 }, async () => {
@@ -313,6 +343,48 @@ it('не теряет ответы начатого урока, если фон�
       }) as HTMLButtonElement
     ).disabled,
   ).toBe(false)
+})
+
+it('после публикации правок не засчитывает ответ на прежнюю редакцию упражнения', {
+  timeout: cabinetTestTimeout,
+}, async () => {
+  const user = await openCabinet(photo)
+  await user.click(await screen.findByRole('link', { name: `Открыть курс: ${photo.title}` }))
+  await user.click(await screen.findByRole('link', { name: 'Начать курс' }))
+  await screen.findByRole('heading', { name: focusLesson.title })
+  const controls = within(screen.getByRole('navigation', { name: 'Навигация по уроку' }))
+  const finish = () => controls.getByRole('button', { name: 'Завершить урок' }) as HTMLButtonElement
+  await user.click(controls.getByRole('button', { name: 'Дальше' }))
+  await user.click(screen.getByRole('radio', { name: 'Коснуться объекта на экране' }))
+  await user.click(screen.getByRole('button', { name: 'Проверить' }))
+  expect(finish().disabled).toBe(false)
+
+  // Преподаватель поправил вопрос и верный вариант, id упражнения прежний
+  const updated = {
+    ...focusLesson,
+    blocks: focusLesson.blocks.map((block) =>
+      block.type === 'exercise'
+        ? { ...block, props: { ...block.props, prompt: 'Как подсветить объект?', answer: 1 } }
+        : block,
+    ),
+  }
+  const saved = globalThis.fetch
+  vi.stubGlobal('fetch', async (input: string | URL, init?: RequestInit) =>
+    String(input).endsWith('/lessons/focus') ? Response.json(updated) : saved(input, init),
+  )
+  await cabinetQuery?.refetchQueries()
+  expect(await screen.findByText('Как подсветить объект?')).toBeTruthy()
+  const option = screen.getByRole('radio', {
+    name: 'Коснуться объекта на экране',
+  }) as HTMLInputElement
+  expect(option).toMatchObject({ checked: false, disabled: false })
+  expect(finish().disabled).toBe(true)
+
+  await user.click(option)
+  await user.click(screen.getByRole('button', { name: 'Проверить' }))
+  await user.click(finish())
+  const { studentStore } = await import('./student-store')
+  expect(studentStore.getSnapshot().state.courses.photo?.lessons.focus?.score).toBe(0)
 })
 
 it('объясняет пустой словарь и показывает неделю с границей месяца и правилами XP', {

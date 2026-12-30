@@ -304,6 +304,34 @@ function targetPath(to: string, sameSitePath: SameSitePath | undefined) {
 
 export type RedirectIssue = { index: number; field: 'from' | 'to'; message: string }
 
+/** Следующий адрес цепочки редиректов этого сайта или undefined — она кончилась */
+function redirectStep(redirects: readonly Redirect[], sameSitePath: SameSitePath | undefined) {
+  const byFrom = new Map(redirects.map(({ from, to }) => [from, to]))
+  return (path: string) => {
+    const to = byFrom.get(path)
+    return to === undefined ? undefined : targetPath(to, sameSitePath)
+  }
+}
+
+/**
+ * Редиректы, которые сами стоят на петле: цепочка от них возвращается к ним же. Тот, что только
+ * ведёт в петлю, сюда не входит — без неё он снова исправен
+ */
+export function loopedRedirects(
+  redirects: readonly Redirect[],
+  sameSitePath?: SameSitePath,
+): Redirect[] {
+  const next = redirectStep(redirects, sameSitePath)
+  return redirects.filter(({ from }) => {
+    const visited = new Set<string>()
+    for (let step = next(from); step !== undefined && !visited.has(step); step = next(step)) {
+      if (step === from) return true
+      visited.add(step)
+    }
+    return false
+  })
+}
+
 /**
  * Ошибки таблицы редиректов: повтор «откуда», редирект на себя и петли — цепочка по адресам
  * этого сайта не должна вернуться туда, откуда начала (браузер показал бы «слишком много
@@ -322,11 +350,7 @@ export function redirectTableIssues(
     }
     seen.add(from)
   })
-  const byFrom = new Map(redirects.map(({ from, to }) => [from, to]))
-  const next = (path: string) => {
-    const to = byFrom.get(path)
-    return to === undefined ? undefined : targetPath(to, sameSitePath)
-  }
+  const next = redirectStep(redirects, sameSitePath)
   redirects.forEach(({ from, to }, index) => {
     if (targetPath(to, sameSitePath) === from) {
       issues.push({ index, field: 'to', message: 'Редирект ведёт сам на себя' })

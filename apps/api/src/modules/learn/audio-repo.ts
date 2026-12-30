@@ -336,7 +336,10 @@ export function learnAudioRepo(db: Db, storage: MediaStorage) {
     return new Set(await Promise.all([...ids].map((id) => sha256(id))))
   }
 
-  /** Отмечает ненужные записи сайта и удаляет те, что не нужны дольше UNUSED_KEEP_MS */
+  /**
+   * Отмечает ненужные записи сайта и удаляет из базы те, что не нужны дольше UNUSED_KEEP_MS. Файлы —
+   * отдельно и после фиксации (removeOrphans): откат вернул бы строки, но не удалённые файлы
+   */
   async function cleanupSite(siteId: string, now: Date) {
     const settings = (await settingsFor(siteId))?.settings
     if (!settings) return 0
@@ -351,6 +354,7 @@ export function learnAudioRepo(db: Db, storage: MediaStorage) {
       .from(learnAudio)
       .where(eq(learnAudio.siteId, siteId))
       .orderBy(desc(learnAudio.createdAt), asc(learnAudio.key))
+    if (!rows.length) return 0
     const needed = await neededPhrases(siteId)
     const keep = new Set(
       servedKeys(
@@ -378,7 +382,7 @@ export function learnAudioRepo(db: Db, storage: MediaStorage) {
     )
     if (!expired.length) return 0
     return db.transaction(async (tx) => {
-      // Замок сайта держит save() и смену голоса: тот же ключ не запишется, пока удаляется файл
+      // Замок сайта держит смену голоса: она решает, какие записи ненужные
       const [site] = await tx
         .select({ settings: sites.settings })
         .from(sites)
@@ -390,10 +394,33 @@ export function learnAudioRepo(db: Db, storage: MediaStorage) {
       const removed = await tx
         .delete(learnAudio)
         .where(these(expired))
-        .returning({ file: learnAudio.file })
-      // До фиксации: не удалился файл — строки остаются, и следующий проход повторит
-      await storage.remove(removed.map(({ file }) => file))
+        .returning({ key: learnAudio.key })
       return removed.length
+    })
+  }
+
+  /**
+   * Удаляет файлы, которых нет в базе: записи, только что убранные чисткой, и оставшиеся после сбоя —
+   * удаление прервалось, или save() записал файл, а строка не зафиксировалась
+   */
+  async function removeOrphans(siteId: string) {
+    const orphans = async (source: Pick<Db, 'select'>) => {
+      const files = await storage.learnAudioFiles(siteId)
+      if (!files.length) return []
+      const rows = await source
+        .select({ file: learnAudio.file })
+        .from(learnAudio)
+        .where(eq(learnAudio.siteId, siteId))
+      const known = new Set(rows.map(({ file }) => file))
+      return files.filter((file) => !known.has(file))
+    }
+    // Обычно лишнего нет, и замок сайта не нужен
+    if (!(await orphans(db)).length) return
+    await db.transaction(async (tx) => {
+      // Замок сайта держит save(): фразу могли записать заново под тем же именем, и её строка либо уже
+      // видна, либо появится после удаления вместе с новым файлом
+      await tx.select({ id: sites.id }).from(sites).where(eq(sites.id, siteId)).for('update')
+      await storage.remove(await orphans(tx))
     })
   }
 
@@ -408,8 +435,11 @@ export function learnAudioRepo(db: Db, storage: MediaStorage) {
       if (now.getTime() - cleanedAt < DAY_MS) return 0
       cleanedAt = now.getTime()
       let removed = 0
-      const recorded = await db.selectDistinct({ siteId: learnAudio.siteId }).from(learnAudio)
-      for (const { siteId } of recorded) removed += await cleanupSite(siteId, now)
+      // Все сайты, а не только с записями: файлы могли остаться и после удаления последней
+      for (const { id } of await db.select({ id: sites.id }).from(sites)) {
+        removed += await cleanupSite(id, now)
+        await removeOrphans(id)
+      }
       return removed
     },
 

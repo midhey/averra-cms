@@ -3,6 +3,7 @@ import { queryOptions } from '@tanstack/react-query'
 import type { InferResponseType } from 'hono/client'
 import { api } from '../api'
 import { apiRequestError } from '../errors'
+import { personalData } from '../queries'
 import { learnKey } from './learn-api'
 
 export const salesApi = api.sites[':siteId'].learn.sales
@@ -36,6 +37,7 @@ export const productsQuery = (siteId: string) =>
 export const salesQuery = (siteId: string, filter: LearnSalesQuery) =>
   queryOptions({
     queryKey: [...learnKey(siteId), 'payments', filter],
+    meta: personalData,
     queryFn: async ({ signal }) => {
       const response = await salesApi.payments.$get(
         { param: { siteId }, query: { ...filter, offset: String(filter.offset) } },
@@ -49,6 +51,7 @@ export const salesQuery = (siteId: string, filter: LearnSalesQuery) =>
 export const paymentQuery = (siteId: string, paymentId: string) =>
   queryOptions({
     queryKey: [...learnKey(siteId), 'payment', paymentId],
+    meta: personalData,
     queryFn: async () => {
       const response = await paymentApi.$get({ param: { siteId, paymentId } })
       if (!response.ok) throw await apiRequestError(response)

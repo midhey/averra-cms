@@ -34,6 +34,8 @@ export type ShownRecordFields = {
   filter: ReadonlySet<string>
   /** Связь, из которой взят список на странице записи: какие именно записи в нём видны */
   listed: ReadonlyMap<string, ReadonlySet<string>>
+  /** На странице стоит и подпись поля. Карточка выводит одно значение, и подпись осталась бы лишней */
+  labelled: ReadonlySet<string>
 }
 
 type Shown = {
@@ -41,6 +43,7 @@ type Shown = {
   page: Set<string>
   filter: Set<string>
   listed: Map<string, Set<string>>
+  labelled: Set<string>
 }
 
 const namesOf = (fields: readonly (RecordField | undefined)[]) =>
@@ -51,6 +54,10 @@ const cardFields = (fields: readonly RecordField[], hidden: readonly string[]) =
   ...namesOf([shortTextField(fields), photoField(fields)]),
   ...namesOf(optionalCardFields(fields)).filter((name) => !hidden.includes(name)),
 ]
+
+/** Поля, у которых и в карточке видна подпись: отметка «Да» показана самим названием свойства */
+const labelledInCard = (fields: readonly RecordField[], names: readonly string[]) =>
+  namesOf(fields.filter(({ type, name }) => type === 'boolean' && names.includes(name)))
 
 /** Поля по id записи. Записи, которой на сайте не видно, здесь нет */
 export function shownRecordFields(
@@ -64,6 +71,7 @@ export function shownRecordFields(
       page: new Set(),
       filter: new Set(),
       listed: new Map(),
+      labelled: new Set(),
     }
     shown.set(id, known)
     return known
@@ -75,14 +83,22 @@ export function shownRecordFields(
     const own = record ? (index.types.get(record.type)?.fields ?? []) : []
     for (const block of blocks) {
       if (block.type === 'record-hero' && record) {
-        const roles = [shortTextField(own), photoField(own), highlightField(own)]
-        addAll(of(record.id).card, namesOf(roles))
+        const roles = namesOf([shortTextField(own), photoField(own), highlightField(own)])
+        const known = of(record.id)
+        addAll(known.card, roles)
+        addAll(known.labelled, labelledInCard(own, roles))
       }
       if (block.type === 'record-fields' && record) {
         const { items } = block.props as RecordFieldsProps
+        const known = of(record.id)
         addAll(
-          of(record.id).page,
+          known.page,
           items.map(({ field }) => field),
+        )
+        // Со своим заголовком в блоке подпись поля на страницу не попадает
+        addAll(
+          known.labelled,
+          items.filter(({ title }) => !title?.trim()).map(({ field }) => field),
         )
       }
       if (block.type !== 'record-list') continue
@@ -100,10 +116,12 @@ export function shownRecordFields(
         props.filter && hasFilterOptions(list.type, list.records, index)
           ? namesOf([filterField(list.type.fields)])
           : []
+      const labelled = [...labelledInCard(list.type.fields, names), ...filter]
       for (const item of list.records) {
         const known = of(item.id)
         addAll(known.card, names)
         addAll(known.filter, filter)
+        addAll(known.labelled, labelled)
       }
     }
   }
@@ -163,7 +181,8 @@ function socialPhoto(value: unknown, field: RecordField | undefined, mediaId: st
  * Поля типа без тех, что нигде не показаны: их названия — тоже внутреннее. records — записи типа, как
  * их отдаёт shownRecord: поле, пустое у всех, посетитель не видит, даже если оно стоит в шаблоне.
  * Поля «в карточке» и фото остаются всегда: по ним выбираются роли (record-view.ts), и без одного
- * роль досталась бы другому, — но у непоказанных без подписи и вариантов
+ * роль досталась бы другому, — но у непоказанных без вариантов. Подпись остаётся только там, где она
+ * сама стоит на странице
  */
 export function shownTypeFields(
   fields: readonly RecordField[],
@@ -179,9 +198,12 @@ export function shownTypeFields(
     const values = filled(
       records.flatMap(({ id, values }) => (isShown(id, field.name) ? [values[field.name]] : [])),
     )
-    return values.length > 0 || field.inCard || isPhotoField(field)
-      ? [shownField(field, values)]
-      : []
+    if (values.length === 0 && !field.inCard && !isPhotoField(field)) return []
+    const labelled = records.some(
+      ({ id, values }) =>
+        shown.get(id)?.labelled.has(field.name) && !isEmptyRecordValue(values[field.name]),
+    )
+    return [{ ...shownField(field, values), ...(!labelled && { label: '' }) }]
   })
 }
 

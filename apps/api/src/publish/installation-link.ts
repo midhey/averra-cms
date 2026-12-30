@@ -64,21 +64,21 @@ async function existing(read: Promise<string>) {
 const currentDir = (publishDir: string) => join(publishDir, INSTALLATION_LINK, 'current')
 const textFile = (dir: string, file: string) => existing(readFile(join(dir, file), 'utf8'))
 
-/** Файл текущей версии сайта установки, или undefined, если его нет */
-const currentFile = (publishDir: string, file: string) => textFile(currentDir(publishDir), file)
+/**
+ * Папка нынешнего релиза, а не ссылка current: её могут подменить между чтениями, и файлы одного
+ * ответа оказались бы из разных версий. undefined — сайт ещё не собран
+ */
+const currentRelease = (publishDir: string) => existing(realpath(currentDir(publishDir)))
 
 /** Рамка личного кабинета текущей версии сайта (_averra/account). Кабинета в сборке нет — undefined */
 export const installationAccountFrame = (publishDir: string) => () =>
-  currentFile(publishDir, '_averra/account/index.html')
+  textFile(currentDir(publishDir), '_averra/account/index.html')
 
-/**
- * Файлы поиска текущей версии сайта. Все — из одной папки релиза, а не через ссылку current: её
- * могут подменить между чтениями, и рамка оказалась бы от новой версии, а указатель — от прежней
- */
+/** Файлы поиска текущей версии сайта — все из одного релиза */
 export const installationSearch =
   (publishDir: string): SearchSource =>
   async () => {
-    const release = await existing(realpath(currentDir(publishDir)))
+    const release = await currentRelease(publishDir)
     if (release === undefined) return undefined
     return {
       version: release,
@@ -98,9 +98,10 @@ export const installationSearch =
  */
 export function installationNotFoundPage(publishDir: string) {
   return async (): Promise<ReleaseNotFoundPage | undefined> => {
-    const html = await currentFile(publishDir, '404.html')
-    if (html === undefined) return undefined
-    const csp = (await currentFile(publishDir, SITE_CSP_FILE))?.trim()
+    const release = await currentRelease(publishDir)
+    const html = release && (await textFile(release, '404.html'))
+    if (release === undefined || html === undefined) return undefined
+    const csp = (await textFile(release, SITE_CSP_FILE))?.trim()
     return { html, csp: csp || undefined }
   }
 }

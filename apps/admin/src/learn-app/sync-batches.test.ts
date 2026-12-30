@@ -73,7 +73,7 @@ it('делит пакет из старой очереди, который се�
   expect(splitBatch({ id: crypto.randomUUID(), vocab: old.vocab.slice(0, 1) })).toBeUndefined()
 })
 
-it('гостевой прогресс прибавляет опыт к аккаунту, а файл — только то, на что он больше', () => {
+it('гостевой прогресс прибавляет опыт к аккаунту, а файл уходит со своими счётчиками', () => {
   const guest = { ...initialLearnState(), xp: 40, activity: { '2026-12-10': 30, '2026-12-11': 10 } }
   const server = {
     ...emptySnapshot(),
@@ -88,10 +88,20 @@ it('гостевой прогресс прибавляет опыт к акка�
     ],
   })
   const [snapshot] = anonymousBatches(guest, server, now, true)
-  // Опыт файла меньше, чем в аккаунте, — не прибавляется; по дням — только превышение
-  expect(snapshot?.stats?.xp ?? 0).toBe(0)
-  expect(snapshot?.stats?.activity).toEqual([['2026-12-11', 10]])
-  // Перенос помечен: сервер сверит доступ к закрытым урокам на сейчас, а не на день урока
+  expect(snapshot?.stats).toEqual(added?.stats)
+  // Перенос помечен: сервер сверит доступ к закрытым урокам на сейчас, а не на день урока, и
+  // узнает счётчики файла, даже если большой пакет пришлось делить
   expect(added?.imported).toBe(true)
-  expect(snapshot?.imported).toBe(true)
+  expect(snapshot?.imported).toBe('file')
+  const large = { ...guest, vocab: withCards(learnBatchSize, 8000).vocab }
+  const batches = anonymousBatches(large, server, now, true)
+  const whole = {
+    ...batches[0],
+    id: crypto.randomUUID(),
+    vocab: batches.flatMap((b) => b.vocab ?? []),
+  }
+  for (const parts of [batches, splitBatch(whole) ?? []]) {
+    expect(parts.length).toBeGreaterThan(1)
+    expect(parts.every(({ imported }) => imported === 'file')).toBe(true)
+  }
 })

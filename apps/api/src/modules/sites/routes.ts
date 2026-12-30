@@ -1,5 +1,6 @@
 import {
   ExistingPageSlug,
+  formAnchorIssues,
   MAIN_PAGE_SLUG,
   missingSectionMessage,
   NewPage,
@@ -28,17 +29,15 @@ import type { Db } from '../../db/client'
 import { conflict, draftChanged, draftVersionRequired, type Issue } from '../../errors'
 import { errorForLog } from '../../log-error'
 import type { SitePublisher } from '../../publish/queue'
-import { optionalJsonBody, validate, validationError } from '../../validate'
+import { optionalJsonBody, optionalQuery, validate, validationError } from '../../validate'
 import { checkPageCustomBlocks, customBlocksConflict } from '../custom-blocks/service'
 import { leadsRepo } from '../leads/repo'
 import type { LearnForSite } from '../shared/learn-for-site'
 import { missingMediaIssues } from '../shared/media-refs'
-import { pageAddresses } from '../shared/page-moves'
 import { effectiveSiteUrl } from '../shared/site-url'
 import { recordTypesOf } from '../shared/stored-records'
 import { readStoredSettings } from '../shared/stored-settings'
 import { publishedTheme } from '../shared/stored-theme'
-import { headerUses, liveUses } from './link-uses'
 import { movePage, previewMove, previewRemoval, removePage } from './move'
 import { sitesRepo } from './repo'
 import { setupChecklist } from './setup'
@@ -56,6 +55,12 @@ const PAGE_CHANGED =
   'Черновик страницы изменили в другом месте (другая вкладка, коллега или токен MCP), пока он был открыт'
 const PAGE_GONE =
   'Страницу удалили или перенесли на другой адрес, пока она была открыта: сохранить её по этому адресу нельзя'
+
+const OTHER_PAGE =
+  'По этому адресу уже другая страница: ту, о которой вы решали, перенесли или удалили. Обновите список страниц'
+
+/** id страницы, которую человек видел по этому адресу */
+const RemoveQuery = z.strictObject({ page: Uuid().optional() })
 
 /** Раздел в запросе предпросмотра переноса: нет параметра — верхний уровень */
 const MoveQuery = z.strictObject({ parent: ExistingPageSlug.optional(), segment: PageSegment })
@@ -365,29 +370,12 @@ export function sitesRoutes({
         '/:siteId/pages/:slug',
         validate('param', PageParams),
         site('page.delete'),
+        // ?page= — id страницы, о которой спросили человека: её адрес могла занять вложенная
+        optionalQuery(RemoveQuery),
         async (c) => {
           const { siteId, slug } = c.req.valid('param')
           if (slug === MAIN_PAGE_SLUG) {
             return c.json(conflict('Главную страницу удалить нельзя'), 409)
-          }
-          // Страница в шапке (на сайте или в черновике) — как логотип в медиатеке: иначе пункт
-          // меню молча пропал бы с сайта при следующей сборке
-          const words = {
-            subject: 'Страница',
-            allowed: 'страницу можно будет удалить',
-            action: 'удалить её',
-          }
-          const inHeader = await headerUses(db, siteId, [{ slug, addresses: [slug] }], words)
-          if (inHeader) return c.json(inHeader, 409)
-          const [site, page] = await Promise.all([repo.find(siteId), repo.findPage(siteId, slug)])
-          // Черновик удалить можно: редирект на него и так ведёт в никуда
-          if (site && page?.published) {
-            const addresses = await pageAddresses(db, siteId, page)
-            const used = await liveUses(db, site, [{ slug, addresses }], words, {
-              siteUrl,
-              learnEnabled,
-            })
-            if (used) return c.json(used, 409)
           }
           // Подъём вложенных — тот же перенос: адреса на сайте меняются сразу, поэтому и право нужно
           // то же. Иначе токен без публикации менял бы адреса страниц удалением раздела
@@ -395,8 +383,12 @@ export function sitesRoutes({
           const removed = await removePage(db, siteId, slug, {
             siteUrl,
             learn,
+            learnEnabled,
             canMove: moveRefused === undefined,
+            page: c.req.valid('query').page,
           })
+          if (removed.kind === 'changed') return c.json(draftChanged(OTHER_PAGE), 409)
+          if (removed.kind === 'used') return c.json(removed.uses, 409)
           if (removed.kind === 'move-refused') {
             const why = 'Внутри есть страницы: они поднялись бы на уровень выше и сменили адрес'
             return c.json(forbidden(`${why}. ${moveRefused}`), 403)
@@ -432,10 +424,13 @@ export function sitesRoutes({
             const custom = await checkPageCustomBlocks(db, siteId, draft.data)
             if (custom.issues.length > 0) return c.json(customBlocksConflict(custom.issues), 409)
             const types = await recordTypesOf(db, siteId)
-            const lists = recordListIssues(draft.data.blocks, new Set(types.map(({ key }) => key)))
-            const [first] = lists
+            const problems = [
+              ...recordListIssues(draft.data.blocks, new Set(types.map(({ key }) => key))),
+              ...formAnchorIssues(draft.data.blocks),
+            ]
+            const [first] = problems
             if (first) {
-              const issues = lists.map(({ path, message }) => ({
+              const issues = problems.map(({ path, message }) => ({
                 path: ['content', ...path].join('.'),
                 message,
               }))

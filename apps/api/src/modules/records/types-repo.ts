@@ -1,11 +1,14 @@
 import {
   type AddressEntry,
   changedFieldKinds,
+  collectMediaRefs,
+  knownFields,
   knownRecordValues,
   type NewRecordType,
   PageSlug,
   planRecordMoves,
   RECORD_LIMITS,
+  type RecordContent,
   type RecordField,
   type RecordTypeSave,
   recordPresetFields,
@@ -15,12 +18,14 @@ import {
   recordTemplateContent,
   recordTemplateSlug,
   stableJson,
+  withoutMedia,
 } from '@averra/schema'
 import { and, asc, count, eq, inArray, isNotNull, isNull, sql } from 'drizzle-orm'
 import type { Db } from '../../db/client'
-import { pages, records, recordTypes } from '../../db/schema'
+import { pages, records, recordTypes, sites } from '../../db/schema'
 import type { Issue } from '../../errors'
 import type { Tx } from '../../mail/outbox'
+import { mediaTypesForSite } from '../shared/media-library'
 import { ordinaryPage } from '../shared/pages'
 import {
   formerRecordAddresses,
@@ -34,9 +39,11 @@ import {
   recordTypesOf,
   type StoredRecordType,
 } from '../shared/stored-records'
+import type { LinkDeps } from '../sites/link-uses'
 import {
   applyMoves,
   lockedPages,
+  lockLinkedRecords,
   lockPageTree,
   type MoveDeps,
   moveViews,
@@ -46,6 +53,7 @@ import {
   problemOf,
   rememberRecordAddresses,
 } from '../sites/move'
+import { leavingConflict } from './leaving'
 
 // Типы записей: настройки действуют сразу, без черновика. Всё, что меняет адреса, — под общей
 // блокировкой адресов сайта и тем же переносом, что у страниц (sites/move.ts)
@@ -171,27 +179,40 @@ const recordsOfType = (db: Db | Tx, typeId: string) =>
     .orderBy(asc(records.id))
 
 /**
- * Новая версия — черновикам, где с новыми полями типа показалось значение, которого раньше не было
- * видно: поле удалили и вернули с тем же ключом. Кто открыл запись без него, прислал бы её без
- * значения, и оно стёрлось бы; с новой версией он получит «изменили в другом месте»
+ * Записи, где с новыми полями типа показалось значение, которого раньше не было видно: поле удалили и
+ * вернули с тем же ключом.
+ *
+ * Черновик получает новую версию: кто открыл запись без поля, прислал бы её без значения, и оно
+ * стёрлось бы; с новой версией он получит «изменили в другом месте». Картинки, которые за это время
+ * удалили из медиатеки, из вернувшихся значений убираются: с ними запись не сохранить и не
+ * опубликовать, а файла уже нет
  */
 async function renewRevealed(
   tx: Tx,
+  siteId: string,
   typeId: string,
   before: readonly RecordField[],
   after: readonly RecordField[],
 ) {
   if (stableJson(before) === stableJson(after)) return
   const drafts = await tx
-    .select({ id: records.id, draft: records.draft })
+    .select({ id: records.id, draft: records.draft, published: records.published })
     .from(records)
     .where(eq(records.typeId, typeId))
     .orderBy(asc(records.id))
     .for('update')
-  const revealed = drafts.filter(({ draft }) => {
-    const seen = knownRecordValues(after, knownRecordValues(before, draft.values))
-    return stableJson(knownRecordValues(after, draft.values)) !== stableJson(seen)
-  })
+  const reveals = (content: RecordContent | null) => {
+    if (!content) return false
+    const seen = knownRecordValues(after, knownRecordValues(before, content.values))
+    return stableJson(knownRecordValues(after, content.values)) !== stableJson(seen)
+  }
+  await dropDeletedMedia(
+    tx,
+    siteId,
+    after,
+    drafts.filter(({ draft, published }) => reveals(draft) || reveals(published)),
+  )
+  const revealed = drafts.filter(({ draft }) => reveals(draft))
   if (revealed.length === 0) return
   await tx
     .update(records)
@@ -205,6 +226,35 @@ async function renewRevealed(
         revealed.map(({ id }) => id),
       ),
     )
+}
+
+async function dropDeletedMedia(
+  tx: Tx,
+  siteId: string,
+  fields: readonly RecordField[],
+  rows: readonly { id: string; draft: RecordContent; published: RecordContent | null }[],
+) {
+  const ids = rows.flatMap(({ draft, published }) =>
+    [draft, published].flatMap((content) =>
+      collectMediaRefs(knownRecordValues(fields, content?.values)).map((ref) => ref.mediaId),
+    ),
+  )
+  if (ids.length === 0) return
+  // Удаление картинки берёт ту же строку: до конца транзакции проверенные не пропадут
+  await tx.select({ id: sites.id }).from(sites).where(eq(sites.id, siteId)).for('key share')
+  const found = await mediaTypesForSite(tx, siteId, ids)
+  const gone = new Set(ids.filter((id) => !found.has(id)))
+  if (gone.size === 0) return
+  const kept = (content: RecordContent): RecordContent => ({
+    ...content,
+    values: withoutMedia(content.values, gone) as RecordContent['values'],
+  })
+  for (const { id, draft, published } of rows) {
+    await tx
+      .update(records)
+      .set({ draft: kept(draft), published: published && kept(published) })
+      .where(eq(records.id, id))
+  }
 }
 
 /**
@@ -237,6 +287,25 @@ const templatePage = (
   draft: recordTemplateContent({ key, title, fields }),
   recordTypeId: id,
 })
+
+/**
+ * Записи, чьи страницы уйдут с сайта от новых настроек типа: ids — сейчас открытые, gone — все, у кого
+ * не станет самого адреса. Новый раздел опубликован — страницы переезжают вместе со ссылками на них
+ */
+function leavingRecords(
+  type: StoredRecordType,
+  next: RecordTypeSave,
+  sectionOnSite: boolean,
+  own: readonly { id: string; published: unknown }[],
+) {
+  if (!type.ownPages || !type.section) return { ids: [] }
+  const noPages = !next.ownPages || next.section === null
+  if (!noPages && (next.section === type.section.slug || sectionOnSite)) return { ids: [] }
+  return {
+    ids: pagesLive(type) ? own.flatMap((row) => (row.published ? [row.id] : [])) : [],
+    gone: noPages ? own.map((row) => row.id) : [],
+  }
+}
 
 export function recordTypesRepo(db: Db) {
   const typeOf = async (executor: Db | Tx, siteId: string, key: string) =>
@@ -273,9 +342,6 @@ export function recordTypesRepo(db: Db) {
     async find(siteId: string, key: string) {
       return (await viewsOf(db, siteId)).find((type) => type.key === key)
     },
-
-    /** Тип как он лежит в базе: с id и разделом */
-    stored: (siteId: string, key: string) => typeOf(db, siteId, key),
 
     /**
      * Тип из предустановки вместе с шаблоном страницы записи и, если просили, страницей раздела —
@@ -388,31 +454,10 @@ export function recordTypesRepo(db: Db) {
     },
 
     /**
-     * id записей типа, чьи страницы уйдут с сайта с такими настройками (live), и тех, у кого не
-     * станет и адреса: свои страницы выключили или убрали раздел (gone)
-     */
-    async leavingRecords(siteId: string, type: StoredRecordType, next: RecordTypeSave) {
-      const none = { live: [], gone: [] }
-      if (!type.ownPages || !type.section) return none
-      const noPages = !next.ownPages || next.section === null
-      if (!noPages) {
-        if (next.section === type.section.slug) return none
-        const found = await sectionFor(db, siteId, next.section, type.id)
-        // Новый раздел опубликован: страницы переезжают, а ссылки на них — вместе с ними
-        if ('kind' in found || found.page?.published) return none
-      }
-      const own = await recordsOfType(db, type.id)
-      return {
-        live: pagesLive(type) ? own.flatMap((row) => (row.published ? [row.id] : [])) : [],
-        gone: noPages ? own.map((row) => row.id) : [],
-      }
-    },
-
-    /**
      * Настройки типа целиком. changed — их поменяли после того, как человек их открыл. rebuild — на
      * сайте что-то поменялось
      */
-    save(siteId: string, key: string, input: RecordTypeSave, deps: MoveDeps) {
+    save(siteId: string, key: string, input: RecordTypeSave, deps: MoveDeps & LinkDeps) {
       return db.transaction(async (tx) => {
         await lockPageTree(tx, siteId)
         const type = await typeOf(tx, siteId, key)
@@ -435,9 +480,10 @@ export function recordTypesRepo(db: Db) {
         const types = await recordTypesOf(tx, siteId)
         const issues = [
           ...relationIssues(type.fields, input.fields, new Set(types.map((item) => item.key))),
-          ...(own.length > 0 ? changedFieldKinds(type.fields, input.fields) : []).map(
-            ({ path, message }) => ({ path: path.join('.'), message }),
-          ),
+          ...(own.length > 0
+            ? changedFieldKinds(type.fields, input.fields, type.knownFields)
+            : []
+          ).map(({ path, message }) => ({ path: path.join('.'), message })),
         ]
         const [first] = issues
         if (first) return refused(first.message, issues)
@@ -457,6 +503,10 @@ export function recordTypesRepo(db: Db) {
           if (!plan.ok) return problemOf(plan)
           moves = moveViews(plan.moves, occupied)
         }
+        const leaving = leavingRecords(type, input, found.page?.published === true, own)
+        if (moves.length > 0) await lockLinkedRecords(tx, siteId)
+        const uses = await leavingConflict(tx, siteId, leaving, 'снять её с сайта', deps)
+        if (uses) return { kind: 'used' as const, uses }
         // Отказов дальше нет: возврат отказа транзакцию не откатывает, и записанное до него осталось бы
         // Без раздела адресов у записей нет вовсе: помним все, чтобы новый раздел поправил и ссылки
         if (!found.page) await rememberRecordAddresses(tx, siteId, ownAddresses)
@@ -467,7 +517,7 @@ export function recordTypesRepo(db: Db) {
             ownAddresses.filter(({ live }) => live),
           )
         }
-        await renewRevealed(tx, type.id, type.fields, input.fields)
+        await renewRevealed(tx, siteId, type.id, type.fields, input.fields)
         await tx
           .update(recordTypes)
           .set({
@@ -476,6 +526,8 @@ export function recordTypesRepo(db: Db) {
             sectionPageId: found.page?.id ?? null,
             ownPages: input.ownPages,
             fields: input.fields,
+            // Записей нет — нет и старых значений: ключи снова свободны
+            knownFields: own.length > 0 ? knownFields(type.knownFields, input.fields) : [],
             updatedAt: new Date(),
           })
           .where(eq(recordTypes.id, type.id))

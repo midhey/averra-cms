@@ -1,5 +1,6 @@
 import { useId, useRef } from 'react'
 import { moveItem } from '../ui/sortable'
+import { removeAt } from './list'
 
 /**
  * Ключи под новую длину списка: прежние остаются на своих местах, недостающие добавляются
@@ -35,7 +36,7 @@ export function useItemKeys(length: number) {
       keys.current = moveItem(keys.current, from, to)
     },
     remove: (index: number) => {
-      keys.current = keys.current.toSpliced(index, 1)
+      keys.current = removeAt(keys.current, index)
     },
   }
 }

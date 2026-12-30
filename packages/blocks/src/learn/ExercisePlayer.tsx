@@ -25,7 +25,15 @@ const exerciseTitles: Record<LearnExerciseType, string> = {
 }
 
 export type ExerciseResult = { exerciseId: string } & (
-  | { status: 'correct' | 'incorrect'; answer: ExerciseAnswer }
+  | {
+      status: 'correct' | 'incorrect'
+      answer: ExerciseAnswer
+      /**
+       * «Порядок слов»: номера выбранных слов. По тексту их не узнать: лишнее слово бывает
+       * с пробелом, и «I go home» — это и «I» + «go home», и «I go» + «home»
+       */
+      picked?: number[]
+    }
   | { status: 'skipped' }
 )
 
@@ -42,8 +50,14 @@ export type ExercisePlayerProps = {
   stamp?: boolean
 }
 
+/**
+ * Редакция упражнения. Ответ относится к тому заданию, которое видел ученик: задание поправили —
+ * ответ уже не к нему, хотя id прежний. Этим ключом пользуются и плеер, и подсчёт итога урока
+ */
+export const exerciseRevision = (exercise: LearnExercise) => JSON.stringify(exercise)
+
 export function ExercisePlayer(props: ExercisePlayerProps) {
-  return <ExerciseInstance key={`${props.exercise.id}-${props.exercise.type}`} {...props} />
+  return <ExerciseInstance key={exerciseRevision(props.exercise)} {...props} />
 }
 
 function ExerciseInstance({
@@ -80,11 +94,12 @@ function ExerciseInstance({
     onChecked?.(submission)
   }
 
-  function submit(answer: ExerciseAnswer) {
+  function submit(answer: ExerciseAnswer, picked?: number[]) {
     report({
       exerciseId: exercise.id,
       status: checkLearnAnswer(exercise, answer) ? 'correct' : 'incorrect',
       answer,
+      ...(picked && { picked }),
     })
   }
 
@@ -92,7 +107,7 @@ function ExerciseInstance({
     language,
     checked,
     submit,
-    saved: saved && 'answer' in saved ? saved.answer : undefined,
+    saved: saved && 'answer' in saved ? (saved.picked ?? saved.answer) : undefined,
   }
   const Heading = number === undefined ? 'h2' : 'h3'
   return (

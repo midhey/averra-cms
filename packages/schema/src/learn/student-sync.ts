@@ -39,6 +39,8 @@ export function applyLearnBatch(
 ): LearnSyncSnapshot {
   const { stats } = batch
   const { state } = snapshot
+  const total = (current: number, incoming: number) =>
+    batch.imported === 'file' ? Math.max(current, incoming) : current + incoming
   const courses = { ...state.courses }
   for (const { course, ...details } of batch.courses ?? []) {
     const previous = (Object.hasOwn(courses, course) ? courses[course] : undefined) ?? {
@@ -88,7 +90,7 @@ export function applyLearnBatch(
   }
 
   const activity = { ...state.activity }
-  for (const [day, xp] of stats?.activity ?? []) activity[day] = (activity[day] ?? 0) + xp
+  for (const [day, xp] of stats?.activity ?? []) activity[day] = total(activity[day] ?? 0, xp)
   const achievements = { ...state.achievements }
   for (const [key, day] of stats?.achievements ?? [])
     achievements[key] = firstDay(achievements[key], day)
@@ -102,7 +104,7 @@ export function applyLearnBatch(
       ...state,
       courses,
       vocab,
-      xp: state.xp + (stats?.xp ?? 0),
+      xp: total(state.xp, stats?.xp ?? 0),
       activity,
       streak: activityStreak(activity, Math.max(state.streak.best, stats?.bestStreak ?? 0)),
       achievements,

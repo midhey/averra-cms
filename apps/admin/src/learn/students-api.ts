@@ -4,7 +4,7 @@ import type { InferResponseType } from 'hono/client'
 import { api } from '../api'
 import { saveResponse } from '../download'
 import { apiRequestError } from '../errors'
-import { queryKeys } from '../queries'
+import { personalData, queryKeys } from '../queries'
 import { learnKey } from './learn-api'
 
 export const studentsApi = api.sites[':siteId'].learn.students
@@ -19,6 +19,7 @@ export const studentsQuery = (
 ) =>
   queryOptions({
     queryKey: [...studentsKey(siteId), 'list', q, offset, filter, course, period],
+    meta: personalData,
     queryFn: async ({ signal }) => {
       const response = await studentsApi.$get(
         {
@@ -41,6 +42,7 @@ export async function downloadStudentContacts(siteId: string, query: LearnStuden
 export const studentQuery = (siteId: string, studentId: string) =>
   queryOptions({
     queryKey: [...studentsKey(siteId), 'student', studentId],
+    meta: personalData,
     queryFn: async () => {
       const response = await studentsApi[':studentId'].$get({ param: { siteId, studentId } })
       if (response.status !== 200) throw await apiRequestError(response)

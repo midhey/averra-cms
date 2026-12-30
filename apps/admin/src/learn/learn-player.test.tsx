@@ -383,11 +383,14 @@ it('выводит блоки урока по порядку и сохраняе
   await press(user, screen.getByRole('button', { name: 'Перевод' }))
   expect(screen.getByText('Привет!')).toBeTruthy()
   await press(user, screen.getByRole('textbox', { name: 'Пропущенное слово' }), 'am{Enter}')
-  expect(onChecked).toHaveBeenCalledExactlyOnceWith({
-    exerciseId: 'gap',
-    status: 'correct',
-    answer: 'am',
-  })
+  expect(onChecked).toHaveBeenCalledExactlyOnceWith(
+    {
+      exerciseId: 'gap',
+      status: 'correct',
+      answer: 'am',
+    },
+    { type: 'gap', id: 'gap', prompt: 'I ___ fine.', answers: ['am'] },
+  )
   rerender(<LessonPlayer lesson={{ id: 'another', ...lesson }} onChecked={onChecked} />)
   expect(
     (screen.getByRole('textbox', { name: 'Пропущенное слово' }) as HTMLInputElement).value,
@@ -641,6 +644,22 @@ describe('возврат на шаг урока в тетради кабинет
           ...pressed.map(({ textContent }) => textContent).sort(),
         ]
       },
+    },
+    {
+      // Лишние слова пересекаются с началом фразы: по тексту «I go home» выбор не узнать
+      exercise: {
+        type: 'order',
+        prompt: 'Соберите',
+        answer: 'I go',
+        distractors: ['I go', 'go home'],
+      },
+      answer: async (user: Keyboard) => {
+        for (const name of ['I', 'go home']) await user.click(screen.getByRole('button', { name }))
+      },
+      shown: () => [
+        screen.getByLabelText('Собранное предложение').textContent,
+        ...screen.getAllByRole('button', { pressed: true }).map(({ textContent }) => textContent),
+      ],
     },
     {
       exercise: {

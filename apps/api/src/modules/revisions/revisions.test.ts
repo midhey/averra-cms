@@ -396,8 +396,23 @@ describe('права', () => {
     for (const headers of [editor.headers, { authorization: `Bearer ${token}` }]) {
       const page = pageOf(client(headers), siteId, 'index')
       expect((await page.list()).status).toBe(200)
-      expect((await page.restore(firstId)).status).toBe(200)
+      const { updatedAt } = await page.get()
+      expect((await page.restore(firstId, updatedAt)).status).toBe(200)
     }
+  })
+
+  it('токен возвращает версию только со сверкой: свежий черновик человека цел', async () => {
+    const { siteId, firstId } = await siteWithHistory()
+    const { token } = await api.createToken(siteId)
+    const agent = pageOf(client({ authorization: `Bearer ${token}` }), siteId, 'index')
+    const { updatedAt } = await agent.get()
+    const editor = await loginAs('editor', siteId)
+    const page = pageOf(client(editor.headers), siteId, 'index')
+    expect((await page.save('Правка человека')).status).toBe(200)
+
+    expect((await agent.restore(firstId)).status).toBe(428)
+    expect((await agent.restore(firstId, updatedAt)).status).toBe(409)
+    expect((await page.get()).title).toBe('Правка человека')
   })
 
   it.each(['editor', 'client'] as const)(

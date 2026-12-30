@@ -124,6 +124,8 @@ case "$*" in
     printf 'host=%s port=%s user=%s password=%s db=%s sslmode=%s rootcert=%s\\n' "$PGHOST" "$PGPORT" "$PGUSER" "$PGPASSWORD" "$PGDATABASE" "$PGSSLMODE" "$PGSSLROOTCERT" >> "${posix(join(root, 'pg-env.log'))}"
     ${fakes.dbError ? `echo '${fakes.dbError}' >&2; exit 2` : `echo '${fakes.dbFacts ?? '180006|t|t|0|f'}'`} ;;
   "info") ${fakes.dockerDenied ? 'exit 1' : 'exit 0'} ;;
+  # Как настоящий: читает токен до конца. Иначе printf установщика может писать уже в закрытую трубу
+  "login "*" --password-stdin") cat >/dev/null ;;
   "compose version") exit 0 ;;
   *" ps --status running -q caddy") ${fakes.caddyRunning ? 'echo abc123' : 'true'} ;;
   *" pull") ${fakes.pullError ? `echo '${fakes.pullError}' >&2; exit 1` : 'exit 0'} ;;
@@ -1394,7 +1396,8 @@ describe('контейнеры не от root и без лишних прав', 
       fileURLToPath(new URL('../../apps/api/src/index.ts', import.meta.url)),
       'utf8',
     )
-    expect(index).toContain("cacheDir: join(config.PUBLISH_DIR, '.cache')")
+    expect(index).toContain('const publishDir = config.PUBLISH_DIR\n')
+    expect(index).toContain("cacheDir: join(publishDir, '.cache')")
   })
 
   it('на сервер копируются только файлы, которые берёт установщик, а не папка deploy', () => {

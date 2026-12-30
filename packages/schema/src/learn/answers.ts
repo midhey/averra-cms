@@ -19,28 +19,100 @@ const sHosts =
 const contractedS = new RegExp(`\\b(${sHosts})'s\\b`)
 const contractedD = /\b(\w+)'d\b/
 
+// Чем было 's или 'd, видно по следующему слову: has и had стоят перед причастием, is и would — нет.
+// Причастия, совпадающие с начальной формой, подходят и после would («I'd put»)
+const sameParticiples =
+  'bet|bid|broadcast|burst|cast|come|become|cost|cut|forecast|hit|hurt|knit|let|put|quit|read|run|set|shed|shut|split|spread|thrust|wed'
+const irregularParticiples =
+  'arisen|awoken|been|beaten|begun|beheld|bent|bitten|blown|borne|bought|bound|broken|brought|built|burnt|caught|chosen|clung|crept|dealt|done|drawn|dreamt|driven|drunk|dug|eaten|fallen|felt|flown|flung|forbidden|forgiven|forgot|forgotten|fought|found|frozen|given|gone|got|gotten|ground|grown|had|heard|held|hidden|hung|kept|knelt|known|laid|lain|leant|leapt|learnt|left|lent|lit|lost|made|meant|met|mown|paid|proven|ridden|risen|rung|said|sat|sawn|seen|sent|sewn|shaken|shone|shot|shown|shrunk|slain|slept|slid|slung|smelt|sold|sought|sown|spat|spelt|spent|spilt|spoilt|spoken|sprung|spun|stolen|stood|strewn|striven|struck|strung|stuck|stung|stunk|sung|sunk|swept|swollen|sworn|swum|swung|taken|taught|thought|thrown|told|torn|trodden|understood|wept|woken|won|worn|wound|woven|written|wrung'
+const prefixes = '(?:re|over|under|out|up|mis|un|fore?|with|in|inter|off|proof|type)?'
+const sameParticiple = new RegExp(`^${prefixes}(?:${sameParticiples})$`)
+const irregularParticiple = new RegExp(`^${prefixes}(?:${irregularParticiples})$`)
+// Начальные формы и прилагательные, которые лишь оканчиваются на -ed
+const notRegular =
+  /(?:[nfswhcd]|bl|br|sp)eed$|^(?:embed|shred|red|bed|hundred|naked|wicked|sacred)$/
+const participleOnly = (word: string) =>
+  irregularParticiple.test(word) ||
+  (/ed$/.test(word) && !notRegular.test(word) && !sameParticiple.test(word))
+const participle = (word: string) => participleOnly(word) || sameParticiple.test(word)
+// Наречия между сокращением и глаголом: «She's already arrived», «I'd never seen»
+const adverb =
+  /^(?:not|just|already|never|ever|always|also|still|often|sometimes|almost|even|now|then|once|twice|since|soon|long|all|both|(?!(?:.*ply|rely|fly|bully|rally|family)$)\w+ly)$/
+const questionWord = /^(?:what|where|who|how|when|why)$/
+
+function verbAfter(words: readonly string[]) {
+  return words.find((word) => !adverb.test(word)) ?? ''
+}
+
+function fullS(host: string, words: readonly string[]) {
+  const next = verbAfter(words)
+  if (!next) return ['is', 'has']
+  if (/^(?:been|got|gotten|had)$/.test(next)) return ['has']
+  // В вопросе перед причастием стоит подлежащее: «Where's your brother gone?»
+  const perfect = participle(next) || (questionWord.test(host) && words.some(participle))
+  return perfect ? ['is', 'has'] : ['is']
+}
+
+function fullD(host: string, words: readonly string[]) {
+  const next = verbAfter(words)
+  if (!next || next === 'rather' || questionWord.test(host)) return ['would', 'had']
+  if (participleOnly(next) || /^(?:better|best|to|a|an|the|no)$/.test(next)) return ['had']
+  return participle(next) ? ['would', 'had'] : ['would']
+}
+
+/**
+ * Тире и дефисы перед числом. Знак числа остаётся («-3» и «3» — разные ответы), дефис внутри
+ * («10-15», «covid-19») — разделитель. Тире с пробелами («5 - 3», «- 3») бывает и тем и другим:
+ * spaced решает, чем его считать
+ */
+function numberSigns(text: string, spaced: ' −' | ' ') {
+  return text.replace(
+    /(\s*)[-‐-―−](\s*)(?=\d)/g,
+    (sign, left: string, right: string, at: number) => {
+      const before = text.slice(0, at)
+      if (/[=<>≤≥≈≠+*/×÷([]$/.test(before)) return ' −'
+      // Ответ целиком из числа — это число со знаком, а не реплика с тире
+      if (!before && /^[\d\s.,]+$/.test(text.slice(at + sign.length))) return ' −'
+      if (!before || /[,;:]$/.test(before)) return right ? spaced : ' −'
+      if (!left) return ' '
+      // «It is -3» — знак, а «x -3» может быть и вычитанием
+      return !right && /[\p{L}']\p{L}[.!?…]*$/u.test(before) ? ' −' : spaced
+    },
+  )
+}
+
 function expansions(text: string): string[] {
-  let normalized = text
+  const source = text
     .toLowerCase()
     .replace(/[‘’ʼ`´]/g, "'")
     .replace(/[“”«»"]/g, '')
-    .replace(/[-‐-―.,!?;:()…]/g, ' ')
-    .replace(/\s+/g, ' ')
     .trim()
-  for (const [pattern, full] of shortForms) normalized = normalized.replace(pattern, full)
-
-  let variants = [normalized]
+  const signed = new Set([numberSigns(source, ' '), numberSigns(source, ' −')])
+  let variants = Array.from(signed, (variant) => {
+    let normalized = variant
+      .replace(/[-‐-―.,!?;:()…]|−(?!\d)/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim()
+      // Распознавание речи пишет знак и словом
+      .replace(/(^| )(?:minus|минус) (?=\d)/g, '$1−')
+    for (const [pattern, full] of shortForms) normalized = normalized.replace(pattern, full)
+    return normalized
+  })
   // Ограничиваем перебор для длинных фраз с неоднозначными сокращениями.
-  for (const [pattern, first, second] of [
-    [contractedS, '$1 is', '$1 has'],
-    [contractedD, '$1 would', '$1 had'],
+  for (const [pattern, full] of [
+    [contractedS, fullS],
+    [contractedD, fullD],
   ] as const) {
     for (let step = 0; step < 6 && variants.some((variant) => pattern.test(variant)); step++) {
-      variants = variants.flatMap((variant) =>
-        pattern.test(variant)
-          ? [variant.replace(pattern, first), variant.replace(pattern, second)]
-          : [variant],
-      )
+      variants = variants.flatMap((variant) => {
+        const found = pattern.exec(variant)
+        if (!found) return [variant]
+        const [short, host = ''] = found
+        const start = variant.slice(0, found.index)
+        const rest = variant.slice(found.index + short.length)
+        const words = rest.split(' ').filter(Boolean)
+        return full(host, words).map((verb) => `${start}${host} ${verb}${rest}`)
+      })
     }
   }
   return variants

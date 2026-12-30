@@ -13,6 +13,7 @@ import {
   legacyTheme,
   legalPages,
   MAIN_PAGE_SLUG,
+  PAGE_MAX_BLOCKS,
   PageContent,
   readSiteScript,
   recordPlaceIssues,
@@ -120,7 +121,9 @@ const privatePattern = (values: readonly string[]) =>
 
 /**
  * Свои ссылки и ключи: должны совпадать с адресами страниц, id блоков и ключами курсов. Имена — из
- * схем Averra, поэтому в данных своих блоков (isOwnData) они ничего не значат
+ * схем Averra, поэтому в данных своих блоков (isOwnData) они ничего не значат. Ссылка, ключ и код —
+ * строка или список строк: под тем же именем бывает и целая часть шаблона (template типа записей —
+ * его страница), и её тексты чистятся как все
  */
 const REFERENCE_KEYS: ReadonlySet<string> = new Set([
   'id',
@@ -140,6 +143,8 @@ const REFERENCE_KEYS: ReadonlySet<string> = new Set([
   'windowCss',
   'origins',
 ])
+const isReference = (key: string, value: unknown) =>
+  REFERENCE_KEYS.has(key) && (typeof value !== 'object' || Array.isArray(value))
 /** Настройки типа записей, по которым его находят: адрес раздела, ключи полей и связанного типа */
 const isTypeReference = (at: string, key: string) =>
   (/^recordTypes\.\d+$/.test(at) && key === 'section') ||
@@ -220,7 +225,7 @@ function withoutOrganization(
       return Object.fromEntries(
         Object.entries(item).map(([key, child]) => [
           key,
-          (own ? key === 'mediaId' : REFERENCE_KEYS.has(key) || isTypeReference(at, key)) ||
+          (own ? key === 'mediaId' : isReference(key, child) || isTypeReference(at, key)) ||
           (/^site\.header\.menu\.\d+$/.test(at) &&
             key === 'learn' &&
             LearnMenuTarget.safeParse(child).success) ||
@@ -236,6 +241,32 @@ function withoutOrganization(
 }
 
 type FieldIssue = { path: readonly PropertyKey[]; code?: string; message: string }
+
+/** Документы, которые на новой установке клиент должен проверить сам, без напоминания в них */
+function documentsWithoutNote({ pages, site }: SiteTemplate) {
+  // Политика может лежать и в разделе: тогда её адрес — в настройке
+  const { policyPage } = site.settings.cookies
+  const documents = new Set<string>([
+    legalPages.privacy.slug,
+    legalPages.consent.slug,
+    ...(policyPage === MAIN_PAGE_SLUG ? [] : [policyPage]),
+  ])
+  return pages.filter(
+    ({ slug, content }) =>
+      documents.has(slug) && !content.blocks.some(({ id }) => id === LEGAL_NOTE_BLOCK_ID),
+  )
+}
+
+/** Документ заполнен до предела: напоминание, которое ставит импорт, в него не поместится */
+const crowdedDocumentIssues = (template: SiteTemplate): FieldIssue[] =>
+  documentsWithoutNote(template)
+    .filter(({ content }) => content.blocks.length >= PAGE_MAX_BLOCKS)
+    .map((page) => ({
+      path: ['pages', template.pages.indexOf(page)],
+      message:
+        `в документе уже ${PAGE_MAX_BLOCKS} блоков, а на новом сайте в нём появится ещё один — ` +
+        'напоминание проверить реквизиты. Объедините или уберите один блок',
+    }))
 
 /**
  * Поля своих блоков, шапки, подвала, записей и примеры в определениях: их пределы — в определениях, а
@@ -333,7 +364,7 @@ function templateWithout(
     const { value, changed } = withoutOrganization(draft, organization, siteUrl, substitutes)
     const parsed = SiteTemplate.safeParse(value)
     const issues: FieldIssue[] = parsed.success
-      ? customFieldIssues(parsed.data)
+      ? [...customFieldIssues(parsed.data), ...crowdedDocumentIssues(parsed.data)]
       : parsed.error.issues
     const ours = issues.filter(({ path }) => changed.has(pathKey(path)))
     if (ours.length === 0) {
@@ -700,6 +731,8 @@ export async function importTemplate({
       throw new TemplateError('Свой вид шапки или подвала не прошёл проверку')
     }
   }
+  const [crowded] = crowdedDocumentIssues(template)
+  if (crowded) throw new TemplateError(`${placeOf(crowded.path, template)}: ${crowded.message}`)
   for (const page of template.pages) {
     const applied = applyCustomBlocks(page.content, definitions)
     if (applied.issues.length)
@@ -917,27 +950,17 @@ export async function importTemplate({
           })
       }
       await tx.delete(pages).where(eq(pages.siteId, siteId))
-      // Политика может лежать и в разделе: тогда её адрес — в настройке
-      const { policyPage } = remapped.site.settings.cookies
-      const documents = new Set<string>([
-        legalPages.privacy.slug,
-        legalPages.consent.slug,
-        ...(policyPage === MAIN_PAGE_SLUG ? [] : [policyPage]),
-      ])
+      // Документы требуют проверки клиента даже тогда, когда шаблон уже был проверен студией.
+      for (const { content } of documentsWithoutNote(remapped)) {
+        content.blocks.unshift({
+          id: LEGAL_NOTE_BLOCK_ID,
+          type: 'text',
+          props: {
+            body: 'Подставьте свои реквизиты и проверьте документ. После проверки удалите этот блок.',
+          },
+        })
+      }
       for (const page of remapped.pages) {
-        // Документы требуют проверки клиента даже тогда, когда шаблон уже был проверен студией.
-        if (
-          documents.has(page.slug) &&
-          !page.content.blocks.some((block) => block.id === LEGAL_NOTE_BLOCK_ID)
-        ) {
-          page.content.blocks.unshift({
-            id: LEGAL_NOTE_BLOCK_ID,
-            type: 'text',
-            props: {
-              body: 'Подставьте свои реквизиты и проверьте документ. После проверки удалите этот блок.',
-            },
-          })
-        }
         await tx.insert(pages).values({
           siteId,
           slug: page.slug,

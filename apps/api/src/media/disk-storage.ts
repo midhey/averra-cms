@@ -1,4 +1,4 @@
-import { mkdir, readFile, rm, rmdir, writeFile } from 'node:fs/promises'
+import { mkdir, readdir, readFile, rm, rmdir, writeFile } from 'node:fs/promises'
 import { dirname, isAbsolute, relative, resolve } from 'node:path'
 import { LEARN_AUDIO_FILE_KEY, MEDIA_KEY, type MediaStorage } from './storage'
 
@@ -47,6 +47,19 @@ export function diskStorage(root: string): MediaStorage {
       }
       // Папка картинки после удаления её файлов пуста — убираем и её. Непустую не трогаем
       for (const folder of folders) await rmdir(folder).catch(() => {})
+    },
+
+    async learnAudioFiles(siteId) {
+      const folder = `learn-audio/${siteId}`
+      try {
+        const names = await readdir(resolve(base, ...folder.split('/')))
+        return names
+          .map((name) => `${folder}/${name}`)
+          .filter((key) => LEARN_AUDIO_FILE_KEY.test(key))
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code === 'ENOENT') return []
+        throw error
+      }
     },
   }
 }

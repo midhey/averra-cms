@@ -1,7 +1,7 @@
 import { inspect } from 'node:util'
 import { DrizzleQueryError } from 'drizzle-orm'
 import { describe, expect, it } from 'vitest'
-import { errorForLog } from './log-error'
+import { errorForLog, errorLine } from './log-error'
 
 // В лог сервера не должны попадать параметры запросов к базе и подробности Postgres:
 // там бывают секреты (зашифрованный пароль SMTP) и персональные данные
@@ -51,6 +51,19 @@ describe('ошибка для лога', () => {
     expect(text).not.toContain(SECRET)
     expect(text).toContain('Error: Не сохранилось')
     expect(text).toContain('Причина: Запрос к базе не выполнен')
+  })
+
+  it('одной строкой — тоже без параметров и detail, но с причиной; обычная ошибка — своим текстом', () => {
+    for (const error of [queryError(), new Error('Не сохранилось', { cause: queryError() })]) {
+      const line = errorLine(error)
+      expect(line).not.toContain(SECRET)
+      expect(line).not.toContain('params')
+      expect(line).not.toContain('\n')
+      expect(line).toContain('Запрос к базе не выполнен: insert into "mail_settings"')
+      expect(line).toContain('violates check constraint "x"')
+    }
+    expect(errorLine(new Error('что-то сломалось'))).toBe('что-то сломалось')
+    expect(errorLine('строка')).toBe('Неизвестная ошибка: строка')
   })
 
   it('остальные ошибки — как есть: в них параметров базы нет', () => {

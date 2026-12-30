@@ -1,7 +1,7 @@
 import { and, eq, sql } from 'drizzle-orm'
 import { afterAll, beforeEach, describe, expect, it } from 'vitest'
 import { leads, mailOutbox, notificationOutbox } from '../db/schema'
-import { retryDelayMs } from '../mail/outbox'
+import { retryDelayMs, SENDING_LEASE_MS } from '../mail/outbox'
 import { createTestApi } from '../testing'
 import { enqueueNotifications, notificationOutboxRepo } from './outbox'
 import { leadNotificationSummary } from './recipients'
@@ -26,7 +26,7 @@ const { chat } = await bindChat(api, fake, owner.headers, {
 })
 const chatId = String(chat.id)
 
-const pass = (now: Date, options: { paused?: Set<string> } = {}) =>
+const pass = (now: Date, options: { paused?: Set<string>; log?: (message: string) => void } = {}) =>
   processNotifications({
     db: api.db,
     channels: api.notifications.channels,
@@ -145,6 +145,48 @@ describe('очередь уведомлений', () => {
     expect((await summary()).warning).toBeNull()
     await submitLead(api, siteId)
     expect(await ownerMail()).toHaveLength(before + 2)
+  })
+
+  it('запасное письмо не записалось — неудача не засчитана, владельцы узнают со второго раза', async () => {
+    const mails = async () =>
+      api.db.select({ id: mailOutbox.id }).from(mailOutbox).where(eq(mailOutbox.siteId, siteId))
+    await submitLead(api, siteId)
+    const before = (await mails()).length
+    const log: string[] = []
+    const blocked = { status: 403, description: 'Forbidden: bot was blocked by the user' }
+
+    // База не приняла письмо: данные заявки в журнал не попадают, сообщение остаётся взятым
+    await api.db.execute(
+      sql`alter table mail_outbox add constraint no_mail check (template <> 'lead-new') not valid`,
+    )
+    try {
+      fake.failNext(blocked, chatId)
+      const now = new Date()
+      const result = await pass(now, { log: (message) => log.push(message) })
+      expect(result).toMatchObject({ failed: 0, fallback: 0 })
+    } finally {
+      await api.db.execute(sql`alter table mail_outbox drop constraint no_mail`)
+    }
+    expect((await rowsOf())[0]).toMatchObject({ status: 'sending' })
+    expect(log.join('\n')).toContain('Запасное письмо')
+    expect(log.join('\n')).not.toContain(owner.user.email)
+    expect(log.join('\n')).not.toContain('params')
+
+    // Аренда вышла, отправка снова отклонена — теперь письмо поставлено
+    fake.failNext(blocked, chatId)
+    const later = new Date(Date.now() + SENDING_LEASE_MS + 1000)
+    expect(await pass(later)).toMatchObject({ failed: 1, fallback: 1 })
+    expect(await mails()).toHaveLength(before + 1)
+  })
+
+  it('процесс падал на последней попытке — о заявке всё равно узнают владельцы', async () => {
+    await submitLead(api, siteId)
+    const now = new Date()
+    await api.db
+      .update(notificationOutbox)
+      .set({ status: 'sending', attempts: 99, lockedUntil: now, claimId: crypto.randomUUID() })
+    expect(await pass(now)).toMatchObject({ claimed: 0, failed: 1, fallback: 1 })
+    expect((await rowsOf())[0]).toMatchObject({ status: 'failed', data: null })
   })
 
   it('сбой канала (токен) — попытка не тратится, канал выжидает, остальное ждёт', async () => {

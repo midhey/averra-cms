@@ -1,4 +1,4 @@
-import { and, desc, eq, gt, lt, sql } from 'drizzle-orm'
+import { and, desc, eq, gt, inArray, lt, not, sql } from 'drizzle-orm'
 import { hashVerificationIdentifier } from '../../auth/password-reset'
 import {
   mailOutbox,
@@ -7,7 +7,7 @@ import {
   siteUsers,
   siteVerifications,
 } from '../../db/schema'
-import type { DbOrTx, Tx } from '../../mail/outbox'
+import { attemptInFlight, CODE_REPLACED_ERROR, type DbOrTx, type Tx } from '../../mail/outbox'
 import type { MailTemplateId } from '../../mail/templates'
 
 /** Вход, регистрация, приглашение и удаление по одному адресу идут по очереди и видят друг друга */
@@ -40,15 +40,28 @@ export async function dropCode(tx: Tx, email: string) {
     .where(eq(siteVerifications.identifier, await codeIdentifier(email)))
 }
 
+/** Письма с кодом входа. Код у адреса один на все места входа, поэтому и гаснут они вместе */
+const CODE_MAILS = ['account-login', 'learn-login'] satisfies MailTemplateId[]
+
 /**
- * Погасить неотправленные письма с прежним кодом. Не удаляем: по строкам очереди считаются суточные
- * пределы кодов (mail/daily-limits.ts), и удаление обнуляло бы счёт — каждый новый код давал бы ещё
- * пять попыток угадать
+ * Погасить неотправленные письма с прежним кодом: и ждущие очереди, и забранные обработчиком в
+ * пачку, до которых он ещё не дошёл (без claim_id startAttempt их не начнёт). Не удаляем: по
+ * строкам очереди считаются суточные пределы кодов (mail/daily-limits.ts), и удаление обнуляло бы
+ * счёт — каждый новый код давал бы ещё пять попыток угадать
  */
 export async function failQueuedCodes(
   tx: Tx,
-  { siteId, email, template }: { siteId: string; email: string; template: MailTemplateId },
+  { siteId, email }: { siteId: string; email: string },
 ) {
+  const unsent = and(
+    eq(mailOutbox.siteId, siteId),
+    eq(mailOutbox.recipient, email),
+    inArray(mailOutbox.template, CODE_MAILS),
+    inArray(mailOutbox.status, ['pending', 'sending']),
+  )
+  // Письмо, которое отправляется прямо сейчас, уже не отозвать. Но если отправка не удастся,
+  // повторять её незачем: со сроком «сейчас» следующий проход очереди его не возьмёт
+  await tx.update(mailOutbox).set({ expiresAt: new Date() }).where(and(unsent, attemptInFlight))
   await tx
     .update(mailOutbox)
     .set({
@@ -56,16 +69,9 @@ export async function failQueuedCodes(
       data: null,
       claimId: null,
       lockedUntil: null,
-      lastError: 'Запрошен новый код: это письмо не отправлено',
+      lastError: CODE_REPLACED_ERROR,
     })
-    .where(
-      and(
-        eq(mailOutbox.siteId, siteId),
-        eq(mailOutbox.recipient, email),
-        eq(mailOutbox.template, template),
-        eq(mailOutbox.status, 'pending'),
-      ),
-    )
+    .where(and(unsent, not(attemptInFlight)))
 }
 
 /**

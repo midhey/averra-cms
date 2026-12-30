@@ -6,6 +6,7 @@ import {
   EMAIL_PATTERN,
   FormField,
   fieldRules,
+  formAnchorIssues,
   formFieldInput,
   formFieldTypes,
   HONEYPOT_FIELD,
@@ -48,6 +49,16 @@ function serverAccepts(fieldValue: FormField, value: string) {
   const values = value === '' ? {} : { [fieldValue.name]: value }
   return leadValuesSchema([fieldValue]).safeParse({ ...values, [CONSENT_FIELD]: 'yes' }).success
 }
+
+describe('id текста успеха', () => {
+  it('блок с тем же id — ошибка; у блока без формы рядом — нет', () => {
+    const text = { id: 'lead-sent', type: 'text' }
+    expect(formAnchorIssues([text, { id: 'lead', type: 'form' }])).toEqual([
+      { path: ['blocks', 0, 'id'], message: expect.stringContaining('«lead-sent»') },
+    ])
+    expect(formAnchorIssues([text, { id: 'lead', type: 'text' }])).toEqual([])
+  })
+})
 
 describe('браузер и сервер проверяют поле одинаково', () => {
   const samples: Record<Exclude<FormField['type'], 'select' | 'checkbox'>, string[]> = {

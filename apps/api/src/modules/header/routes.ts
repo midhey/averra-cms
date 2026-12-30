@@ -141,7 +141,7 @@ export function headerRoutes({ db, learn, publisher, log }: HeaderDeps) {
           c.var.actor.kind === 'user' && onSite
             ? headerContacts(readStoredSettings(found.settings).organization)
             : null
-        const learnMenu = await learn.menu(siteId)
+        const learnMenu = await learn.menu(db, siteId)
         return c.json({ ...state, targets, contacts, learnMenu }, 200)
       })
 

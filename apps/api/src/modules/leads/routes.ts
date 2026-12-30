@@ -92,13 +92,13 @@ export function leadsRoutes({
       // обезврежены (csv.ts)
       .get('/export', validate('param', SiteParams), site('leads.read'), async (c) => {
         const { siteId } = c.req.valid('param')
-        const labels = await repo.exportLabels(siteId)
+        const columns = await repo.exportColumns(siteId)
         const date = new Date().toISOString().slice(0, 10)
         const stream = csvExportStream(
-          leadsCsvHeader(labels),
+          leadsCsvHeader(columns),
           (after: ExportCursor | undefined) => repo.exportBatch(siteId, after),
           (lead) => ({ at: lead.cursorAt, id: lead.id }),
-          (lead) => leadCsvRow(lead, labels),
+          (lead) => leadCsvRow(lead, columns),
           (error) =>
             console.error(`Выгрузка CSV заявок сайта ${siteId} оборвалась`, errorForLog(error)),
         )

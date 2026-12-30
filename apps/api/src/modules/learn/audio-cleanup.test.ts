@@ -15,7 +15,7 @@ import { and, eq, sql } from 'drizzle-orm'
 import { afterAll, beforeAll, beforeEach, expect, it } from 'vitest'
 import { learnAudio, learnLessons, sites } from '../../db/schema'
 import { diskStorage } from '../../media/disk-storage'
-import { learnAudioFileKey } from '../../media/storage'
+import { learnAudioFileKey, type MediaStorage } from '../../media/storage'
 import { sha256 } from '../../secrets'
 import { createTestApi, type TestApi } from '../../testing'
 import { learnAudioRepo } from './audio-repo'
@@ -177,4 +177,40 @@ it('запись, снова ставшая нужной, не удаляетс�
   expect(await stored(recording)).toBe(true)
   expect(await audio.cleanup(day(73))).toBe(1)
   expect(await stored(recording)).toBe(false)
+})
+
+it('сбой удаления файлов не оставляет готовых записей без файла, остатки уносит следующая чистка', async () => {
+  // Файловая система отказала на втором файле: первый уже удалён
+  const failing: MediaStorage = {
+    ...storage,
+    remove: async ([first]) => {
+      if (first) await storage.remove([first])
+      throw new Error('EIO')
+    },
+  }
+  const texts = ['New text.', 'New question?']
+  for (const text of texts) await record(text)
+  const unused = [await record('New text.', 'bf_emma'), await record('New question?', 'bf_emma')]
+  const broken = learnAudioRepo(api.db, failing)
+  expect(await broken.cleanup(day(0))).toBe(0)
+  await expect(broken.cleanup(day(31))).rejects.toThrow('EIO')
+
+  // Владелец вернул прежний голос: обе фразы снова ждут записи, а не числятся готовыми
+  const audio = learnAudioRepo(api.db, storage)
+  await audio.saveSettings(api.demoSiteId, { enabled: true, voice: 'bf_emma', speed: 1 })
+  const { items } = await audio.queue(api.demoSiteId, 'pc', 25)
+  expect(items.map(({ text }) => text).sort()).toEqual([...texts].sort())
+  expect(items.map(({ key }) => key).sort()).toEqual(unused.map(({ key }) => key).sort())
+
+  // Одну записали заново под тем же именем: следующая чистка убирает только оставшийся файл
+  const [again] = items
+  if (!again) throw new Error('Очередь пуста')
+  const info = { durationMs: 500, mimeType: 'audio/mpeg' as const }
+  expect(await audio.save(api.demoSiteId, 'server', again, new Uint8Array([4]), info)).toBe(true)
+  expect(await audio.cleanup(day(32))).toBe(0)
+  expect(await audio.read(api.demoSiteId, again.key)).toMatchObject({ data: new Uint8Array([4]) })
+  const files = await api.db.select({ file: learnAudio.file }).from(learnAudio)
+  expect((await storage.learnAudioFiles(api.demoSiteId)).sort()).toEqual(
+    files.map(({ file }) => file).sort(),
+  )
 })

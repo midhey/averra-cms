@@ -7,8 +7,10 @@ import {
   fieldRules,
   HONEYPOT_FIELD,
   leadValuesSchema,
+  SESSION_FIELD,
   SUBMISSION_KEY_FIELD,
   SubmissionKey,
+  sentAnchor,
   type Theme,
   Uuid,
 } from '@averra/schema'
@@ -33,6 +35,7 @@ import {
   leadSnapshot,
   pagePath,
   publishedSiteTheme,
+  returnSlug,
 } from './service'
 
 /**
@@ -87,9 +90,6 @@ const FormParams = z.object({
   slug: ExistingPageSlug,
   blockId: z.union([BlockId, z.literal(FOOTER_FORM_ID)]),
 })
-
-/** Якорь текста успеха в блоке формы — как sentAnchor из @averra/blocks (API их не импортирует) */
-const sentAnchor = (blockId: string) => `${blockId}-sent`
 
 /** Источник http(s) из заголовка Origin. «null» и всё прочее — нет */
 function httpOrigin(value: string | undefined) {
@@ -314,7 +314,7 @@ export function formsRoutes({
       }
 
       // ?v= — время публикации версии страницы, которую видел посетитель (formActionFor
-      // рендерера): согласие в заявку — из неё
+      // рендерера): поля и согласие — из неё
       const seenAt = c.req.query('v')
       const published = await findPublishedForm(
         db,
@@ -335,11 +335,12 @@ export function formsRoutes({
         if (!Object.hasOwn(raw, key)) raw[key] = value
       }
       const { props } = published
+      const form = { siteId, slug: await returnSlug(db, siteId, published.page, slug), blockId }
 
       // Ловушка заполнена — бот. Ответ как при успехе, но заявки и писем нет
       if ((raw[HONEYPOT_FIELD] ?? '').trim() !== '') {
         log(`Форма ${siteId}/${slug}/${blockId}: заполнена ловушка, заявка не сохранена`)
-        return success(c, params.data, props.successText)
+        return success(c, form, props.successText)
       }
 
       const parsed = leadValuesSchema(props.fields).safeParse(raw)
@@ -350,7 +351,7 @@ export function formsRoutes({
           const path = issue.path.map(String).join('.')
           return { path, message: `${labels.get(path) ?? path} — ${issue.message}` }
         })
-        const back = returnUrl(c.req.header('origin'), c.req.header('referer'), slug)
+        const back = returnUrl(c.req.header('origin'), c.req.header('referer'), form.slug)
         const theme = wantsJson(c) ? undefined : await publishedSiteTheme(db, siteId)
         return failure(
           c,
@@ -399,6 +400,8 @@ export function formsRoutes({
           notifications: notifyDepsOf(mail, notifications),
           adminUrl,
           accountId: await accountOf?.(c.req.raw, siteId),
+          // Обычная форма несёт cookie всегда, запрос скрипта — если это не вкладка со старым скриптом
+          sessionKnown: !wantsJson(c) || raw[SESSION_FIELD] !== undefined,
         })
         if (accepted.confirmationLimited) {
           const now = Date.now()
@@ -424,7 +427,7 @@ export function formsRoutes({
       }
       mail.wake()
       notifications.wake()
-      return success(c, params.data, props.successText)
+      return success(c, form, props.successText)
     },
   )
 }

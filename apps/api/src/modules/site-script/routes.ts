@@ -89,12 +89,21 @@ export function siteScriptRoutes({ db, publisher, log }: Deps) {
         },
       )
 
-      // Отменить черновик: снова как на сайте
-      .delete('/', validate('param', SiteParams), site('blocks.draft'), async (c) => {
-        const state = await repo.discardDraft(c.req.valid('param').siteId)
-        if (!state) return c.json(notFound('Сайт не найден'), 404)
-        return c.json(withProblems(state), 200)
-      })
+      // Отменить черновик: снова как на сайте. ?version= — как у сохранения
+      .delete(
+        '/',
+        validate('param', SiteParams),
+        site('blocks.draft'),
+        draftVersionQuery,
+        tokenDraftVersion,
+        async (c) => {
+          const { siteId } = c.req.valid('param')
+          const state = await repo.saveDraft(siteId, null, c.req.valid('query').version)
+          if (state === 'changed') return c.json(draftChanged(changedDraft), 409)
+          if (!state) return c.json(notFound('Сайт не найден'), 404)
+          return c.json(withProblems(state), 200)
+        },
+      )
 
       // Публикация — только без ошибок разбора и только того черновика, который видел человек
       .post(

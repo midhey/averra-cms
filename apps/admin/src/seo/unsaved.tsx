@@ -1,4 +1,3 @@
-import { useBlocker } from '@tanstack/react-router'
 import {
   createContext,
   type ReactNode,
@@ -9,8 +8,8 @@ import {
   useRef,
   useState,
 } from 'react'
+import { useLeaveGuard } from '../forms/leave-guard'
 import { Button } from '../ui/Button'
-import { useConfirm } from '../ui/Confirm'
 import { FormActions } from '../ui/Screen'
 import { StatusPill } from '../ui/StatusPill'
 import { useFocusAboveBar } from '../ui/use-focus-above-bar'
@@ -113,23 +112,14 @@ export function UnsavedChangesGuard({ children, saveAll = false }: GuardProps) {
 
   useFocusAboveBar(bar, saveAll)
 
-  const confirm = useConfirm()
-  useBlocker({
-    shouldBlockFn: async () =>
-      !(await confirm({
-        title: 'Уйти без сохранения?',
-        // Карточки — только там, где они есть на экране (SEO); у остальных «карточек» нет
-        description: !saveAll
-          ? 'На странице есть несохранённые правки. Они пропадут.'
-          : cards.size === 1
-            ? 'В одной карточке есть несохранённые правки. Они пропадут.'
-            : `В карточках (${cards.size}) есть несохранённые правки. Они пропадут.`,
-        confirmLabel: 'Уйти без сохранения',
-        cancelLabel: 'Остаться',
-      })),
-    disabled: cards.size === 0,
-    // Закрытие вкладки и перезагрузка спрашивают так же, как в редакторе страницы
-    enableBeforeUnload: cards.size > 0,
+  useLeaveGuard({
+    unsaved: cards.size > 0,
+    // Карточки — только там, где они есть на экране (SEO); у остальных «карточек» нет
+    description: !saveAll
+      ? 'На странице есть несохранённые правки. Они пропадут.'
+      : cards.size === 1
+        ? 'В одной карточке есть несохранённые правки. Они пропадут.'
+        : `В карточках (${cards.size}) есть несохранённые правки. Они пропадут.`,
   })
 
   return (
@@ -154,8 +144,9 @@ export function UnsavedChangesGuard({ children, saveAll = false }: GuardProps) {
               </StatusPill>
             )}
           </FormActions>
-          {/* Конфликт решают в самой карточке: правок не осталось — и «не всё сохранено» уже неправда */}
-          {notice && (notice.kind === 'done' || cards.size > 0) && (
+          {/* Конфликт решают в самой карточке: правок не осталось — и «не всё сохранено» уже неправда.
+              Появились новые — неправда уже «всё сохранено» */}
+          {notice && (notice.kind === 'done') === (cards.size === 0) && (
             <p
               role={notice.kind === 'error' ? 'alert' : 'status'}
               className={notice.kind === 'error' ? styles.error : styles.done}

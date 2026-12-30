@@ -2,7 +2,6 @@ import { demoSiteId, type PageContentInput } from '@averra/schema'
 import sharp from 'sharp'
 import { afterAll, describe, expect, it } from 'vitest'
 import { createTestApi } from '../../testing'
-import { sitesRepo } from '../sites/repo'
 
 // Страница ссылается на картинку по id. API следит, чтобы ссылка вела в медиатеку того же
 // сайта: при сохранении черновика, при возврате версии и в снимке для рендерера
@@ -104,6 +103,7 @@ describe('черновик со ссылкой на картинку', () => {
 })
 
 describe('снимок сайта', () => {
+  // По этому справочнику сборка сайта решает, файлы каких картинок класть в релиз (release-files.ts)
   it('отдаёт справочник только по картинкам опубликованных страниц', async () => {
     const siteId = await createSite('Сайт со снимком')
     const published = await uploadTo(siteId)
@@ -116,8 +116,6 @@ describe('снимок сайта', () => {
 
     const media = await snapshotMedia(siteId)
     expect(Object.keys(media)).toEqual([published.id])
-    // Тот же список берёт сборка сайта: файлы каких картинок класть в релиз (release-files.ts)
-    expect(await sitesRepo(api.db).publishedMediaIds(siteId)).toEqual(new Set([published.id]))
     expect(media[published.id]).toMatchObject({
       width: 640,
       height: 480,
@@ -131,7 +129,7 @@ describe('снимок сайта', () => {
     })
   })
 
-  it('картинка для соцсетей из SEO страницы — тоже в справочнике и в файлах релиза', async () => {
+  it('картинка для соцсетей из SEO страницы — тоже в справочнике', async () => {
     const siteId = await createSite('Сайт с картинкой для соцсетей')
     const og = await uploadTo(siteId)
     const content: PageContentInput = { blocks: [], seo: { image: { mediaId: og.id } } }
@@ -139,10 +137,9 @@ describe('снимок сайта', () => {
     expect((await publish('akciya', siteId)).status).toBe(200)
 
     expect(Object.keys(await snapshotMedia(siteId))).toEqual([og.id])
-    expect(await sitesRepo(api.db).publishedMediaIds(siteId)).toEqual(new Set([og.id]))
   })
 
-  it('картинка скрытого блока — ни в справочнике снимка, ни в файлах релиза', async () => {
+  it('картинки скрытого блока нет в справочнике снимка', async () => {
     const siteId = await createSite('Сайт со скрытой акцией')
     const shown = await uploadTo(siteId)
     const hidden = await uploadTo(siteId)
@@ -158,7 +155,6 @@ describe('снимок сайта', () => {
     expect((await publish('akciya-skrytaya', siteId)).status).toBe(200)
 
     expect(Object.keys(await snapshotMedia(siteId))).toEqual([shown.id])
-    expect(await sitesRepo(api.db).publishedMediaIds(siteId)).toEqual(new Set([shown.id]))
   })
 
   it('сайт без картинок — пустой справочник', async () => {

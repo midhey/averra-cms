@@ -19,7 +19,7 @@ import {
   useState,
 } from 'react'
 import { LearnAudioContext } from './audio-context'
-import { ExercisePlayer, type ExerciseResult } from './ExercisePlayer'
+import { ExercisePlayer, type ExerciseResult, exerciseRevision } from './ExercisePlayer'
 import { ListenButton } from './ListenButton'
 import styles from './player.module.css'
 import { LearnPlayerUi, PlayerButton, PlayerProgress } from './player-ui'
@@ -28,7 +28,8 @@ import { RichText } from './RichText'
 export type LessonPlayerProps = {
   lesson: LearnLessonContent & { id: string; audio?: LearnAudioMap }
   language?: string
-  onChecked?: (result: ExerciseResult) => void
+  /** exercise — задание в той редакции, на которую ответил ученик */
+  onChecked?: (result: ExerciseResult, exercise: LearnExercise) => void
   study?: {
     context: string
     answered: readonly string[]
@@ -121,9 +122,6 @@ function lessonParts(blocks: LearnBlock[]) {
   }
   return parts
 }
-
-// Ответ относится к тому заданию, которое видел ученик: задание поправили — ответ уже не к нему
-const resultKey = (exercise: LearnExercise) => JSON.stringify(exercise)
 
 export function LessonPlayer(props: LessonPlayerProps) {
   return (
@@ -477,10 +475,13 @@ function LessonInstance({
                     exercise={props}
                     language={language}
                     number={number}
-                    saved={results[resultKey(props)]}
+                    saved={results[exerciseRevision(props)]}
                     onChecked={(result) => {
-                      setResults((previous) => ({ ...previous, [resultKey(props)]: result }))
-                      onChecked?.(result)
+                      setResults((previous) => ({
+                        ...previous,
+                        [exerciseRevision(props)]: result,
+                      }))
+                      onChecked?.(result, props)
                     }}
                     current={current}
                     onContinue={

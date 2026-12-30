@@ -79,7 +79,7 @@ const levelOrder: Record<SeoCheckLevel, number> = { problem: 0, warning: 1, good
 
 /** Проверки для экрана: сначала важное, потом что поправить, потом что хорошо */
 export const sortedChecks = (checks: readonly SeoCheck[]) =>
-  checks.toSorted((a, b) => levelOrder[a.level] - levelOrder[b.level])
+  [...checks].sort((a, b) => levelOrder[a.level] - levelOrder[b.level])
 
 export const seoLevelLabels: Record<SeoCheckLevel, string> = {
   problem: 'Важно',

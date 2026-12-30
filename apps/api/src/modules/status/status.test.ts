@@ -6,7 +6,7 @@ import type { BackupRun, InstallationStatus } from '@averra/schema'
 import { afterAll, describe, expect, it } from 'vitest'
 import { DEV_AUTH_SECRET } from '../../config'
 import { mailOutbox, siteBuilds } from '../../db/schema'
-import { LINK_EXPIRED_ERROR } from '../../mail/outbox'
+import { CODE_REPLACED_ERROR, LINK_EXPIRED_ERROR } from '../../mail/outbox'
 import { hostStatus, STATE_FILES } from '../../status/host'
 import { createTestApi, TEST_PASSWORD } from '../../testing'
 
@@ -317,6 +317,14 @@ describe('GET /api/status: письма с истёкшей ссылкой', () 
         recipient: 'ok@example.test',
         status: 'sent',
         sentAt: hoursAgo(20),
+      },
+      // Прежний код входа погасил новый запрос: сбоя не было
+      {
+        template: 'account-login',
+        recipient: 'code@example.test',
+        status: 'failed',
+        lastError: CODE_REPLACED_ERROR,
+        lastAttemptAt: hoursAgo(1),
       },
       // Настоящий отказ того же времени по-прежнему считается
       {

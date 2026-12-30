@@ -1,4 +1,4 @@
-import { CHECKED_VALUE, CONSENT_FIELD, PageContent } from '@averra/schema'
+import { CHECKED_VALUE, CONSENT_FIELD, PageContent, SESSION_FIELD } from '@averra/schema'
 import { eq } from 'drizzle-orm'
 import { beforeEach, describe, expect, it } from 'vitest'
 import {
@@ -10,6 +10,7 @@ import {
   sites,
   siteUsers,
 } from '../../db/schema'
+import { whileWaiting } from '../../db/testing/while-waiting'
 import { memoryMailer } from '../../mail/memory-mailer'
 import { createTestApiForTest, sendQueue, type TestApi, testOrigins } from '../../testing'
 import { requestCodeLimits } from '../accounts/limits'
@@ -76,10 +77,10 @@ async function register(address = email) {
   expect(response.headers.get('location')).toBe('/account')
   return cookieOf(response)
 }
-const submit = (fields: Record<string, string>, cookie = '') =>
+const submit = (fields: Record<string, string>, cookie = '', headers = {}) =>
   api.app.request(`/api/forms/${api.demoSiteId}/index/lead`, {
     method: 'POST',
-    headers: { cookie, 'content-type': 'application/x-www-form-urlencoded' },
+    headers: { cookie, 'content-type': 'application/x-www-form-urlencoded', ...headers },
     body: new URLSearchParams({ ...fields, [CONSENT_FIELD]: CHECKED_VALUE }).toString(),
   })
 
@@ -234,6 +235,27 @@ describe('Личный кабинет сайта: заявки и профиль
     expect(await (await get('', other)).text()).toContain('От другого')
   })
 
+  it('вкладка со старым скриптом вход не передаёт: её заявка не достаётся тому, чья почта в форме', async () => {
+    const cookie = await register()
+    const script = { accept: 'application/json' }
+    expect((await submit({ name: 'Старая вкладка', mail: email }, '', script)).status).toBe(200)
+    const guest = { name: 'Гость из окна', mail: email, [SESSION_FIELD]: '1' }
+    expect((await submit(guest, '', script)).status).toBe(200)
+    const html = await (await get('', cookie)).text()
+    expect(html).not.toContain('Старая вкладка')
+    expect(html).toContain('Гость из окна')
+    // У владельца сайта — обе
+    expect(await api.db.select().from(leads)).toHaveLength(2)
+  })
+
+  it('заявка из удалённого аккаунта заявкой гостя не становится', async () => {
+    const other = await register('other@example.test')
+    await submit({ name: 'От другого', mail: email }, other)
+    await post('/delete', {}, other)
+    expect(await api.db.select().from(leads)).toMatchObject([{ accountId: null, guest: false }])
+    expect(await (await get('', await register())).text()).not.toContain('От другого')
+  })
+
   it('имя меняется и экранируется, пустое — ошибка', async () => {
     const cookie = await register()
     expect((await post('/name', { name: '' }, cookie)).status).toBe(400)
@@ -305,6 +327,36 @@ describe('Кабинет сайта и Learn — один человек', () =>
     )
     expect(removed.status).toBeLessThan(300)
     expect(await api.db.select().from(learnStudents)).toHaveLength(0)
+    expect((await get('/profile', cookie)).status).toBe(200)
+  })
+
+  it('удаление ученика, дождавшееся регистрации в кабинете, оставляет аккаунт и вход', async () => {
+    const [student] = await insertStudents(api.db, [
+      {
+        siteId: api.demoSiteId,
+        email,
+        name: 'Анна',
+        consentAt: new Date(),
+        consentText: 'Согласие',
+        consentPolicyUrl: '/privacy',
+      },
+    ])
+    const owner = await api.loginAs('owner')
+    const cookie = await register()
+    // Согласие регистрация записывает под замком адреса: удаление увидит его, только дождавшись
+    const [account] = await api.db.select().from(siteUsers)
+    await api.db.update(siteUsers).set({ consentAt: null })
+    const registration = whileWaiting(api.db, /pg_advisory_xact_lock/, (query) =>
+      query('update site_users set consent_at = $1', [account?.consentAt]),
+    )
+    const removed = await api.app.request(
+      `/api/sites/${api.demoSiteId}/learn/students/${student?.id}`,
+      { method: 'DELETE', headers: { ...owner.headers, origin: testOrigins.admin } },
+    )
+    expect(removed.status).toBe(200)
+    expect(registration.committed()).toBe(true)
+    expect(await api.db.select().from(learnStudents)).toHaveLength(0)
+    expect(await api.db.select().from(siteUsers)).toEqual([account])
     expect((await get('/profile', cookie)).status).toBe(200)
   })
 })

@@ -8,6 +8,7 @@ import {
 import { max, sql } from 'drizzle-orm'
 import type { Db } from '../db/client'
 import { mailOutbox, notificationWatch } from '../db/schema'
+import { errorLine } from '../log-error'
 import { toMailLine } from '../mail/templates/line'
 import { tailOf } from '../text'
 import { type NotifyDeps, notify } from './notify'
@@ -279,7 +280,7 @@ export function startServiceWatch({
         now(),
         ({ key, error }) =>
           log(
-            `Служебное уведомление «${key}» не поставлено, повторим на следующем круге: ${error instanceof Error ? error.message : String(error)}`,
+            `Служебное уведомление «${key}» не поставлено, повторим на следующем круге: ${errorLine(error)}`,
           ),
       )
       if (raised + resolved > 0) {
@@ -287,7 +288,7 @@ export function startServiceWatch({
         onQueued()
       }
     } catch (error) {
-      log(`Наблюдение за состоянием: ${error instanceof Error ? error.message : String(error)}`)
+      log(`Наблюдение за состоянием: ${errorLine(error)}`)
     }
   }
 

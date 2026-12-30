@@ -10,7 +10,7 @@ import { type BlockSchemaNode, blockPropsSchema } from './media-svg'
 import type { PageMove } from './page-tree'
 import { type RecordField, recordValuesSchema } from './records'
 import { sameSiteRest } from './seo'
-import { type Redirect, redirectTableIssues } from './site-settings'
+import { loopedRedirects, type Redirect } from './site-settings'
 import { isInternalPath } from './url'
 
 // Перенос страницы: ссылки сайта на её прежний адрес ведут на новый. Поле со ссылкой узнаём по
@@ -22,6 +22,11 @@ import { isInternalPath } from './url'
 
 export type SiteLinkMoverOptions = {
   moves: readonly PageMove[]
+  /**
+   * Прежние адреса из moves, по которым посетитель сейчас попадает на другую страницу: по редиректу
+   * после её переноса. Уезжает оттуда черновик, а ссылки сайта — на неё, и менять их нельзя
+   */
+  foreign?: ReadonlySet<string>
   /** Адрес сайта: по нему узнаются полные ссылки https на этот же сайт */
   siteUrl?: string | null | undefined
   /** Свои блоки сайта: какие их поля — ссылки, знают только определения */
@@ -100,7 +105,12 @@ function mapButtons(value: unknown, href: (link: string) => string): unknown {
  * кто зовёт. Для любого поля одно и то же значение превращается в одно и то же — черновик, равный
  * опубликованному, остаётся равным
  */
-export function siteLinkMover({ moves, siteUrl = null, customBlocks = [] }: SiteLinkMoverOptions) {
+export function siteLinkMover({
+  moves,
+  foreign = new Set(),
+  siteUrl = null,
+  customBlocks = [],
+}: SiteLinkMoverOptions) {
   const targets = new Map(moves.map(({ from, to }) => [from, to]))
   const fields = new Map(customBlocks.map((block) => [block.key, block.fields]))
   const customSchemas = new Map<string, BlockSchemaNode>()
@@ -118,7 +128,7 @@ export function siteLinkMover({ moves, siteUrl = null, customBlocks = [] }: Site
     const rest = isInternalPath(link) ? link : sameSiteRest(link, siteUrl)
     if (rest === undefined || !link.endsWith(rest)) return link
     const [, path = '', tail = ''] = /^\/(.*?)(\/?(?:[?#].*)?)$/s.exec(rest) ?? []
-    const to = targets.get(path)
+    const to = foreign.has(path) ? undefined : targets.get(path)
     if (to === undefined) return link
     const next = `${link.slice(0, link.length - rest.length)}/${to}${tail}`
     return next.length > LINK_MAX ? link : next
@@ -180,7 +190,7 @@ export function siteLinkMover({ moves, siteUrl = null, customBlocks = [] }: Site
   /**
    * Таблица редиректов: меняется «куда». Страница могла переехать на адрес, с которого стоял
    * редирект: он и так молчит (файл страницы главнее), а с новым «куда» дал бы петлю — и таблицу
-   * с ней не принять. Такие строки уходят, но только если петля и правда получилась
+   * с ней не принять. Уходят только те строки, что сами стоят на петле: остальные исправны
    */
   const redirects = (rows: unknown) => {
     const next = mapped(rows, (row) =>
@@ -191,10 +201,11 @@ export function siteLinkMover({ moves, siteUrl = null, customBlocks = [] }: Site
       (row): row is Redirect =>
         isObject(row) && typeof row.from === 'string' && typeof row.to === 'string',
     )
-    const samePath = (link: string) => sameSiteRest(link, siteUrl)
-    if (redirectTableIssues(readable, samePath).length === 0) return next
+    const looped = new Set<unknown>(
+      loopedRedirects(readable, (link) => sameSiteRest(link, siteUrl)),
+    )
     const taken = new Set(moves.map(({ to }) => `/${to}`))
-    return next.filter((row) => !(isObject(row) && taken.has(String(row.from))))
+    return next.filter((row) => !(looped.has(row) && isObject(row) && taken.has(String(row.from))))
   }
 
   const canonical = (seo: unknown) =>

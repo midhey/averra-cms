@@ -13,6 +13,11 @@ export const ATTRIBUTION_PREFIX = '_av_'
  * ключ поля формы начинается с буквы (FormFieldName), поэтому с полем формы оно не совпадёт
  */
 export const SUBMISSION_KEY_FIELD = '_submission'
+/**
+ * Отметка скрипта сайта: запрос из окна несёт вход посетителя в кабинет. Прежний скрипт его не
+ * передавал, и по его запросу не понять, гость это или вошедший, — такая заявка гостевой не считается
+ */
+export const SESSION_FIELD = '_session'
 export const UTM_MAX_LENGTH = 200
 
 export function cleanAttributionValue(value: unknown, max: number): string {

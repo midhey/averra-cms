@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { Uuid } from './id'
 import { legalPages } from './legal'
 import {
   ExistingPageSlug,
@@ -119,8 +120,14 @@ export const PageMoveTarget = z.strictObject({
 })
 export type PageMoveTarget = z.infer<typeof PageMoveTarget>
 
-/** Тело POST /pages/:slug/move. updatedAt — версия черновика, которую видел человек */
-export const PageMoveInput = PageMoveTarget.extend({ updatedAt: PageDraftVersion.optional() })
+/**
+ * Тело POST /pages/:slug/move. updatedAt — версия черновика, которую видел человек; page — id
+ * страницы: на её адрес с тех пор могла встать другая
+ */
+export const PageMoveInput = PageMoveTarget.extend({
+  updatedAt: PageDraftVersion.optional(),
+  page: Uuid().optional(),
+})
 export type PageMoveInput = z.infer<typeof PageMoveInput>
 
 /** Смена одного адреса */
@@ -149,13 +156,20 @@ export type PageMovePlan =
  * Занятый адрес сайта. Записи живут в одном пространстве адресов со страницами: их полный путь —
  * адрес страницы раздела и своя часть, поэтому переезжают они вместе с разделом. record — id записи
  */
-export type AddressEntry = { slug: string; title: string; record?: string | undefined }
+export type AddressEntry = {
+  slug: string
+  title: string
+  record?: string | undefined
+  /** Страница — раздел типа записей: внутри неё должно оставаться место для их адресов */
+  section?: boolean | undefined
+}
 
 const isPage = (entry: AddressEntry) => entry.record === undefined
-const planned = (entry: AddressEntry, from: string, to: string): PlannedPageMove => ({
+const planned = (entry: AddressEntry, from: string, to: string) => ({
   from,
   to,
   title: entry.title,
+  section: entry.section,
   ...(entry.record !== undefined && { record: entry.record }),
 })
 /** «страницей «О нас»» или «записью «Ремонт»»: кем занят адрес */
@@ -173,17 +187,17 @@ const withNested = (pages: readonly AddressEntry[], slug: string) =>
     )
 
 /**
- * Новые адреса верны и свободны. staying — страницы, которые остаются на своих адресах, asked —
+ * Новые адреса верны и свободны, а разделам типов есть куда вкладывать записи. staying — страницы, которые остаются на своих адресах, asked —
  * страница, о которой спросил человек. Если на занятый адрес перешла бы не она, а вложенная, отказ
  * называет и её: иначе непонятно, при чём тут этот адрес
  */
 function checkedPlan(
-  moves: PlannedPageMove[],
+  moves: readonly (PlannedPageMove & Pick<AddressEntry, 'section'>)[],
   staying: readonly AddressEntry[],
   asked: string,
 ): PageMovePlan {
   const taken = new Map(staying.map((page) => [page.slug, page]))
-  for (const { from, to, title, record } of moves) {
+  for (const { from, to, title, record, section } of moves) {
     const subject = record === undefined ? 'Страница' : 'Запись'
     const parsed = PageSlug.safeParse(to)
     if (!parsed.success) {
@@ -206,8 +220,10 @@ function checkedPlan(
         }. Поменяйте один из адресов`,
       })
     }
+    const issue = section ? recordSectionIssue(to) : undefined
+    if (issue) return refuse({ reason: 'invalid', field: 'parent', address: to, message: issue })
   }
-  return { ok: true, moves }
+  return { ok: true, moves: moves.map(({ section: _section, ...move }) => move) }
 }
 
 /**

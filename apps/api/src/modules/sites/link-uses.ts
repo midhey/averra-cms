@@ -1,18 +1,25 @@
 import { headerPageUses, redirectsTo } from '@averra/schema'
 import { eq } from 'drizzle-orm'
-import type { Db } from '../../db/client'
 import { sites } from '../../db/schema'
 import { conflict } from '../../errors'
+import type { Tx } from '../../mail/outbox'
 import { effectiveSiteUrl, sameSitePathOf } from '../shared/site-url'
 import { draftHeader, publishedHeader } from '../shared/stored-header'
 import { readStoredSettings } from '../shared/stored-settings'
 import { legalPageUses } from './legal-uses'
 
 // Что на сайте ведёт на страницу или запись, которую убирают: пункты шапки, редиректы, ссылки форм
-// на документы. Пока ссылки есть — 409, иначе они молча повели бы на 404
+// на документы. Пока ссылки есть — 409, иначе они молча повели бы на 404. Спрашивают в той же
+// транзакции, что и убирает: между отдельной проверкой и удалением шапку успели бы сохранить и выложить
 
 /** Что убирают: нынешний адрес и все, по которым туда попадают (с прежними) */
 export type Removed = { slug: string; addresses: readonly string[] }
+
+export type LinkDeps = {
+  /** Адрес установки (SITE_URL): по нему узнаются полные ссылки на свой сайт */
+  siteUrl: string | undefined
+  learnEnabled?: boolean | undefined
+}
 
 /** Слова отказа: у страницы и у записи они разные, а правила — одни */
 type Words = {
@@ -25,8 +32,8 @@ type Words = {
 }
 
 /** Пункты и кнопка шапки (на сайте или в черновике): без страницы они молча пропали бы с сайта */
-export async function headerUses(db: Db, siteId: string, removed: readonly Removed[], w: Words) {
-  const [site] = await db
+async function headerUses(tx: Tx, siteId: string, removed: readonly Removed[], w: Words) {
+  const [site] = await tx
     .select({ headerPublished: sites.headerPublished, headerDraft: sites.headerDraft })
     .from(sites)
     .where(eq(sites.id, siteId))
@@ -46,12 +53,12 @@ export async function headerUses(db: Db, siteId: string, removed: readonly Remov
 }
 
 /** Ссылки на то, что сейчас открывается на сайте: редиректы и документы форм */
-export async function liveUses(
-  db: Db,
+async function liveUses(
+  tx: Tx,
   site: { id: string; settings: unknown },
   removed: readonly Removed[],
   w: Words,
-  { siteUrl, learnEnabled }: { siteUrl: string | undefined; learnEnabled?: boolean | undefined },
+  { siteUrl, learnEnabled }: LinkDeps,
 ) {
   const [first] = removed
   if (!first) return undefined
@@ -74,14 +81,39 @@ export async function liveUses(
   // после удаления ссылки повели бы на 404, а формы продолжали бы собирать согласие с документом,
   // которого нет (152-ФЗ)
   const legal = await legalPageUses(
-    db,
+    tx,
     site,
     { slug: first.slug, addresses },
-    learnEnabled === undefined ? {} : { learnEnabled },
+    { siteUrl: url, ...(learnEnabled !== undefined && { learnEnabled }) },
   )
   if (legal.length === 0) return undefined
   return conflict(
     `${w.subject} на сайте служит документом для сбора персональных данных: ${legal.join('; ')}. Пока на неё ссылаются, ${w.action} нельзя — иначе ссылки поведут на несуществующую страницу. Поменяйте ссылки там, тогда ${w.allowed}`,
     legal.map((use) => ({ path: 'legal', message: use })),
+  )
+}
+
+/**
+ * Отказ, если на то, что убирают, есть ссылки, или undefined. removed — всё, что уходит, live — из
+ * него то, что сейчас открывается: редиректам и формам мешает только оно. Строка сайта остаётся
+ * заблокированной до конца транзакции, поэтому шапку и настройки до удаления уже не поменять. Звать
+ * после блокировок страниц и записей: строка сайта в общем порядке последняя (lockPageTree)
+ */
+export async function linksConflict(
+  tx: Tx,
+  siteId: string,
+  { removed, live }: { removed: readonly Removed[]; live: readonly Removed[] },
+  words: Words,
+  deps: LinkDeps,
+) {
+  if (removed.length === 0) return undefined
+  const [site] = await tx
+    .select({ id: sites.id, settings: sites.settings })
+    .from(sites)
+    .where(eq(sites.id, siteId))
+    .for('no key update')
+  if (!site) return undefined
+  return (
+    (await headerUses(tx, siteId, removed, words)) ?? (await liveUses(tx, site, live, words, deps))
   )
 }

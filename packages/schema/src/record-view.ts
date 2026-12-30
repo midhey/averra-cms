@@ -1,5 +1,5 @@
 import type { z } from 'zod'
-import type { recordList } from './blocks'
+import { RECORD_PICK_MAX, type recordList } from './blocks/record-list'
 import type { recordFields as recordFieldsBlock } from './blocks/record-page'
 import type { Button } from './common'
 import type { CustomField } from './custom-blocks'
@@ -100,12 +100,20 @@ export const optionalCardFields = (fields: readonly RecordField[]) =>
 export const filterField = (fields: readonly RecordField[]) =>
   fields.find((field) => field.inCard && (field.type === 'relation' || field.type === 'select'))
 
-/** Число по-русски: разряды отделяются от пяти цифр, поэтому год остаётся годом */
-export const formatRecordNumber = (value: number) =>
-  new Intl.NumberFormat('ru-RU', {
-    maximumFractionDigits: 6,
-    useGrouping: Math.abs(value) >= 10_000,
-  }).format(value)
+/**
+ * Число по-русски, со всеми введёнными знаками: допуск 0,0000004 нулём стать не должен. Разряды
+ * отделяются от пяти цифр, поэтому год остаётся годом
+ */
+export const formatRecordNumber = (value: number) => {
+  const options = { useGrouping: Math.abs(value) >= 10_000 }
+  // value || 0: у -0 минуса на сайте нет
+  const text = new Intl.NumberFormat('ru-RU', { ...options, maximumFractionDigits: 20 }).format(
+    value || 0,
+  )
+  // Мельче двадцатого знака после запятой вышел бы нуль: такое число — по значащим цифрам
+  if (value === 0 || !/^-?0$/.test(text)) return text
+  return new Intl.NumberFormat('ru-RU', { ...options, maximumSignificantDigits: 15 }).format(value)
+}
 
 /** Картинки поля-фото: у повторителя их несколько */
 export function recordImages(field: RecordField | CustomField | undefined, value: unknown) {
@@ -283,16 +291,23 @@ export function listedRecords(
       : (index.byType.get(type.key) ?? [])
   return {
     type,
-    records: firstExcept(found, current?.id, props.limit),
+    records: firstExcept(found, current?.id, limitOf(props, current)),
     relation,
   }
 }
 
 /**
+ * На странице записи — не больше, чем можно выбрать вручную: список всех остальных на каждой из 500
+ * страниц — четверть миллиона карточек, такой сайт не собрать
+ */
+const limitOf = ({ limit = Infinity }: RecordListProps, current: SiteRecord | undefined) =>
+  current ? Math.min(limit, RECORD_PICK_MAX) : limit
+
+/**
  * Первые limit записей без той, чья страница открыта. Дальше нужного не идём: «Другие услуги» стоят на
  * каждой из 500 страниц, и полный обход на каждой был бы квадратом
  */
-function firstExcept(found: readonly SiteRecord[], id: string | undefined, limit = found.length) {
+function firstExcept(found: readonly SiteRecord[], id: string | undefined, limit: number) {
   const kept: SiteRecord[] = []
   for (const record of found) {
     if (kept.length >= limit) break
@@ -386,6 +401,14 @@ export function recordFieldViews(
     return field && value ? [{ name, title: title?.trim() || field.label, value }] : []
   })
 }
+
+/** Все ссылки из значений полей, в том числе внутри групп и пунктов */
+export const recordFieldLinks = (views: readonly RecordFieldView[]): ButtonLink[] =>
+  views.flatMap(({ value }) => {
+    if (value.kind === 'link') return [value.link]
+    if (value.kind === 'group') return recordFieldLinks(value.fields)
+    return value.kind === 'items' ? recordFieldLinks(value.items.flat()) : []
+  })
 
 /** Повторитель с одним текстом: на странице это список с галочками, без подписи у пункта */
 export const isCheckList = (field: RecordField | CustomField) =>
@@ -500,7 +523,7 @@ export function recordPage(record: SiteRecord, index: RecordIndex): SiteRecordPa
     content: { ...content, seo: recordSeo(record, index) },
     hiddenBlockIds: template.hiddenBlockIds,
     publishedAt: template.publishedAt,
-    modifiedAt: dates.toSorted().at(-1) ?? null,
+    modifiedAt: dates.sort().at(-1) ?? null,
     record,
   }
 }
