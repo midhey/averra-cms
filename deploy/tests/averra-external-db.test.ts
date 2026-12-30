@@ -851,6 +851,40 @@ describe('внешняя база (install.sh --external-db)', () => {
     expect(srv.run(['restore', name ?? '', '--yes']).status).toBe(0)
   })
 
+  it.each([
+    ['база уже прежняя, а медиатека ещё нет', { killSelfOn: 'KEEP_ASIDE=' }],
+    ['загрузка не ответила', { dbDownFrom: ' up -d$', dbDownCalls: 10_000 }],
+  ])(
+    'обрыв посреди возврата прежних данных (%s) — --dismiss прежнюю медиатеку не удаляет',
+    (_when, fakes) => {
+      const srv = server({ external: true })
+      expect(srv.run(['backup']).status).toBe(0)
+      const [name] = srv.backups()
+      writeFileSync(join(srv.fake, 'db-ext'), '17\n')
+      srv.putMedia('site/after-backup.jpg', 'новая')
+      // Сервисы не запустились: averra.sh сам возвращает прежние базу и медиатеку
+      const run = srv.run(['restore', name ?? '', '--yes'], { upFailsOnce: true, ...fakes })
+      expect(run.status).not.toBe(0)
+      expect(srv.state('restore-last.json')).toMatchObject({ dbRestored: true })
+      const [safety] = keptDumps(srv)
+      // И второй раз тоже: решение «как есть» не отменяет того, что прежние картинки могут быть нужны
+      for (let i = 0; i < 2; i++) {
+        const dismiss = srv.run(['restore-dump', '--dismiss'])
+        expect(dismiss.status, dismiss.output).toBe(0)
+        expect(dismiss.stdout).toMatch(
+          new RegExp(String.raw`restore-dump \S+/backups/${safety} --yes`),
+        )
+        expect(srv.media()).toContain('.averra-before-restore/site/after-backup.jpg')
+      }
+      expect(srv.run(['backup']).status).toBe(1)
+      const back = srv.run(['restore-dump', join(srv.dir, 'backups', safety ?? ''), '--yes'])
+      expect(back.status, back.output).toBe(0)
+      expect(srv.migrations('ext')).toBe('17')
+      expect(srv.media()).toContain('site/after-backup.jpg')
+      expect(srv.run(['backup']).status).toBe(0)
+    },
+  )
+
   it('--dismiss после оборванной подмены медиатеки прежние картинки не трогает', () => {
     const srv = server({ external: true })
     expect(srv.run(['backup']).status).toBe(0)

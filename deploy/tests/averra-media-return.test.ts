@@ -106,16 +106,31 @@ describe.each([
 })
 
 describe('возврат медиатеки после неудачи, когда API уже работал', () => {
-  it('своя база: restore --rollback складывает прежние картинки с принятыми после неудачи', () => {
+  it.each([
+    ['своя база', false],
+    ['внешняя база', true],
+  ])('%s: прежняя медиатека не вернулась — API остаётся остановленным', (_title, external) => {
     // API не поднялся на восстановленной базе; прежняя база вернулась, а медиатека — нет
+    const { srv } = interrupted(external, { upFailsOnce: true, mvAsideFailsOn: 'site' })
+    expect(srv.migrations(external ? 'ext' : 'averra')).toBe('17')
+    expect(srv.running()).toBe('stopped')
+    expect(srv.state('restore-last.json')).toMatchObject({
+      result: 'failed',
+      dbRestored: false,
+      error: expect.stringContaining('API остановлен'),
+    })
+    expect(srv.run(['backup']).status).toBe(1)
+  })
+
+  it('своя база: restore --rollback складывает прежние картинки с принятыми после неудачи', () => {
     const { srv, before, back } = interrupted(false, { upFailsOnce: true, mvBackFailsOn: 'site' })
     expect(srv.state('restore-last.json')).toMatchObject({
       result: 'failed',
       dbRestored: false,
       keptDatabase: expect.stringMatching(/^averra_before_restore_/),
     })
-    expect(srv.running()).toBe('0.6.0')
     expect(srv.migrations()).toBe('17')
+    // API после этого запустили руками, и он принял картинку
     srv.putMedia('site/uploaded-later.jpg', 'принята после неудачи')
     const again = back()
     expect(again.status, again.output).toBe(0)
@@ -126,6 +141,64 @@ describe('возврат медиатеки после неудачи, когд�
     )
     expect(srv.state('restore-last.json')).toMatchObject({ result: 'failed', keptDatabase: null })
     expect(back().stderr).toContain('незаконченного восстановления нет')
+  })
+
+  it.each([
+    ['своя база', false, []],
+    ['своя база, повтор тоже срывался', false, ['second', 'second']],
+    ['внешняя база', true, []],
+    ['внешняя база, повтор тоже срывался', true, ['second', 'second']],
+  ])(
+    '%s: папка сайта ещё из бэкапа — принятая в неё картинка остаётся в медиатеке',
+    (_title, external, failures) => {
+      const { srv, before, back } = interrupted(external, {
+        upFailsOnce: true,
+        mvAsideFailsOn: 'site',
+      })
+      srv.putMedia('site/uploaded-later.jpg', 'принята после неудачи')
+      srv.putMedia('learn-audio/site/later.ogg', 'записана после неудачи')
+      for (const name of failures) expect(back({ mvBackFailsOn: name }).status).toBe(1)
+      const again = back()
+      expect(again.status, again.output).toBe(0)
+      expect(working(srv)).toEqual({
+        ...before,
+        'site/uploaded-later.jpg': 'принята после неудачи',
+        'learn-audio/site/later.ogg': 'записана после неудачи',
+      })
+      // Содержимое бэкапа повтор тоже не удалил: оно лежит до срока хранения
+      expect(Object.keys(srv.mediaContent())).toContainEqual(
+        expect.stringMatching(/^\.averra-before-restore-\d{8}-\d{6}\/gone\/deleted\.jpg$/),
+      )
+      expect(srv.running()).toBe('0.6.0')
+      expect(srv.run(['backup']).status).toBe(0)
+    },
+  )
+
+  it('внешняя база: после другого дампа API работал — его картинки повтор тоже бережёт', () => {
+    const { srv, before, back } = interrupted(true)
+    const other = join(srv.dir, 'other.dump')
+    writeFileSync(other, 'DUMP 12\n')
+    const [safety = ''] = readdirSync(join(srv.dir, 'backups')).filter((f) => f.endsWith('.dump'))
+    expect(srv.run(['restore-dump', other, '--yes']).status).toBe(0)
+    srv.putMedia('site/uploaded-later.jpg', 'принята на другом дампе')
+    expect(readdirSync(join(srv.dir, 'backups'))).toContain(safety)
+    const again = back()
+    expect(again.status, again.output).toBe(0)
+    expect(working(srv)).toEqual({
+      ...before,
+      'site/uploaded-later.jpg': 'принята на другом дампе',
+    })
+  })
+
+  it('внешняя база: сорвался и сам restore-dump — остановленный API он не поднимает', () => {
+    const { srv, before, back } = interrupted(true, { upFailsOnce: true, mvAsideFailsOn: 'site' })
+    for (const fakes of [{ dumpFails: true }, { loadFails: true }]) {
+      expect(back(fakes).status).toBe(1)
+      expect(srv.running()).toBe('stopped')
+    }
+    expect(back().status).toBe(0)
+    expect(working(srv)).toEqual(before)
+    expect(srv.running()).toBe('0.6.0')
   })
 
   it('внешняя база: подмена разделила медиатеку — повтор restore-dump собирает её', () => {
