@@ -2,6 +2,7 @@ import {
   FOOTER_CONSENT_TEXT,
   FOOTER_FORM_ID,
   type FormField,
+  findRedirect,
   footerFormFields,
   form,
   type LeadAttribution,
@@ -10,6 +11,7 @@ import {
   leadFormLabel,
   MAIN_PAGE_SLUG,
   type MailAddress,
+  normalizeRedirectPath,
   Uuid,
   visibleBlocks,
 } from '@averra/schema'
@@ -28,6 +30,7 @@ import { ordinaryPage } from '../shared/pages'
 import { policyOf } from '../shared/policy-page'
 import { movedRecordSlug, recordAt, recordById } from '../shared/record-addresses'
 import { publishedFooter } from '../shared/stored-footer'
+import { readStoredSettings } from '../shared/stored-settings'
 import { publishedTheme } from '../shared/stored-theme'
 import { leadsRepo } from './repo'
 
@@ -230,8 +233,9 @@ export async function findPublishedForm(
 
 /**
  * Адрес, на который вернуть посетителя после отправки. Пока сайт не пересобран, страница открывается
- * по прежнему адресу, а потом с него ведёт 301, поэтому возвращаем туда, откуда пришла форма. Прежний
- * адрес уже у другой страницы — на нынешний
+ * по прежнему адресу, а потом с него ведёт 301, поэтому возвращаем туда, откуда пришла форма — но
+ * только пока этот адрес приведёт к той же странице. Его могла занять другая, а потом тоже
+ * переехать: тогда он свободен, а 301 с него ведёт уже к ней. Не уверены — на нынешний
  */
 export async function returnSlug(
   db: Db,
@@ -244,7 +248,23 @@ export async function returnSlug(
     .select({ id: pages.id })
     .from(pages)
     .where(formSource(siteId, pagePlace(requested)))
-  return taken || (await recordAt(db, siteId, requested))?.live ? page.slug : requested
+  if (taken || (await recordAt(db, siteId, requested))?.live) return page.slug
+  return (await redirectTarget(db, siteId, requested)) === pagePath(page.slug)
+    ? requested
+    : page.slug
+}
+
+/** Куда ведёт 301 с освободившегося адреса — в том же порядке, что на сайте: сначала из «SEO» */
+async function redirectTarget(db: Db, siteId: string, slug: string) {
+  const [site] = await db
+    .select({ settings: sites.settings })
+    .from(sites)
+    .where(eq(sites.id, siteId))
+  const manual = site && findRedirect(readStoredSettings(site.settings).redirects, `/${slug}`)
+  if (manual !== undefined) return normalizeRedirectPath(manual)
+  const moved =
+    (await movedPageSlug(db, siteId, slug)) ?? (await movedRecordSlug(db, siteId, slug))
+  return moved === undefined ? undefined : pagePath(moved)
 }
 
 async function formAt(
