@@ -32,7 +32,7 @@ export type ChromePart<Body extends object, State extends ChromeDraft<Body>> = {
   onlyLookChanged: (seen: Body, fresh: Body) => boolean
   queryKey: (siteId: string) => QueryKey
   /** Свежее состояние мимо кэша */
-  read: (siteId: string) => Promise<ChromeDraft<Body>>
+  read: (siteId: string) => Promise<State>
   save: (siteId: string, version: string, body: Body) => Promise<State>
   publish: (siteId: string, version: string) => Promise<State>
   remove: (siteId: string) => Promise<object>
@@ -98,6 +98,14 @@ export function useChromeEditor<Body extends object, State extends ChromeDraft<B
     queryClient.setQueryData<object>(part.queryKey(siteId), (current) =>
       current ? { ...current, ...state } : current,
     )
+  /**
+   * Форма теперь стоит на этом черновике. Версию и кэш меняем только вместе: «есть ли правки» экран
+   * считает по кэшу, а публикует версию, — разойдись они, на сайт ушло бы не то, что в форме
+   */
+  const take = (state: State) => {
+    seen.current = { version: state.version, draft: state.draft }
+    updateCache(state)
+  }
   /** На сайте другое: история, экран и плашка сборки */
   const siteChanged = async (state: object) => {
     await queryClient.invalidateQueries({ queryKey: queryKeys.siteRevisions(siteId, part.place) })
@@ -148,17 +156,11 @@ export function useChromeEditor<Body extends object, State extends ChromeDraft<B
     // агент, на сайт без просмотра не уйдёт
     publishRequest: () => part.publish(siteId, seen.current.version),
     async fresh() {
-      const { version, draft: body } = await part.read(siteId)
-      return {
-        body,
-        adoptVersion: () => {
-          seen.current = { version, draft: body }
-        },
-      }
+      const state = await part.read(siteId)
+      return { body: state.draft, adoptVersion: () => take(state) }
     },
     onSaved(saved) {
-      seen.current = { version: saved.version, draft: saved.draft }
-      updateCache(saved)
+      take(saved)
       adopt(saved.draft)
       errors.reset()
     },
@@ -177,13 +179,13 @@ export function useChromeEditor<Body extends object, State extends ChromeDraft<B
       // код значит другое (новый вид публикует владелец) — там показываем причину из ответа
       if (action === 'save' && isLookConflict(error)) {
         try {
-          const { version, draft: fresh } = await part.read(siteId)
+          const fresh = await part.read(siteId)
           // Вместе с видом сменились и тексты: форма затёрла бы их — это обычный конфликт
-          if (!part.onlyLookChanged(seen.current.draft, fresh)) {
+          if (!part.onlyLookChanged(seen.current.draft, fresh.draft)) {
             return draftChangedNotice({ message: words.changed })
           }
-          setForm((current) => part.adoptLook(current, fresh))
-          seen.current = { version, draft: fresh }
+          setForm((current) => part.adoptLook(current, fresh.draft))
+          take(fresh)
           return { conflict: true, notice: danger(LOOK_CHANGED_NOTICE) }
         } catch (reload) {
           return {
@@ -204,9 +206,9 @@ export function useChromeEditor<Body extends object, State extends ChromeDraft<B
   async function reload() {
     setReloading(true)
     try {
-      const { version, draft: next } = await part.read(siteId)
-      setForm(next)
-      seen.current = { version, draft: next }
+      const state = await part.read(siteId)
+      setForm(state.draft)
+      take(state)
       errors.reset()
       actions.clear()
       return true
