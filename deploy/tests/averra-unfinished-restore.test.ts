@@ -221,6 +221,43 @@ describe('незаконченное восстановление', () => {
     expect(srv.run(['backup']).status).toBe(0)
   })
 
+  it('внешняя база: сорвался повторный restore — прошлое восстановление остаётся незаконченным', () => {
+    const srv = server({ external: true })
+    expect(srv.run(['backup']).status).toBe(0)
+    const [name = ''] = srv.backups()
+    writeFileSync(join(srv.fake, 'db-ext'), '17\n')
+    // База уже из бэкапа, медиатеку подменить не успели
+    expect(
+      srv.run(['restore', name, '--yes'], { killSelfAfterOn: '--single-transaction' }).status,
+    ).not.toBe(0)
+    const [safety = ''] = readdirSync(join(srv.dir, 'backups')).filter((f) => f.endsWith('.dump'))
+    const unfinished = { kind: 'backup', result: 'in-progress', safetyDump: safety }
+    expect(srv.state('restore-last.json')).toMatchObject(unfinished)
+    // Повтор, после которого база та же, что до него (не менялась или вернулась), итог прошлого не
+    // переписывает: в нём имя страховочного дампа
+    const again = ['restore', name, '--yes']
+    const failures = [
+      { restoreFailsInto: 'verify-container' },
+      { loadFails: true },
+      // API не поднялся на базе бэкапа — база вернулась из страховочного дампа этой попытки
+      { upFailsOnce: true },
+    ]
+    for (const fakes of failures) {
+      const run = srv.run(again, fakes)
+      expect(run.status, run.output).toBe(1)
+      expect(srv.state('restore-last.json')).toMatchObject(unfinished)
+      const backup = srv.run(['backup'])
+      expect(backup.status).toBe(1)
+      expect(backup.stderr).toContain(PROBLEM)
+      expect(srv.backups()).toEqual([name])
+    }
+    // Повтор, который дошёл до конца, — выход из незаконченного
+    const done = srv.run(again)
+    expect(done.status, done.output).toBe(0)
+    expect(srv.state('restore-last.json')).toMatchObject({ kind: 'backup', result: 'ok' })
+    expect(srv.run(['backup']).status).toBe(0)
+  })
+
   it('обычная неудача с возвратом прежних данных ничему не мешает', () => {
     const srv = server()
     expect(srv.run(['backup']).status).toBe(0)
