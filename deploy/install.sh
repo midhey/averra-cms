@@ -904,6 +904,20 @@ fi
 
 can_write_install_dir || fail "нет прав на запись в $INSTALL_DIR: запустите через sudo"
 
+# Файлы, которые установщик положит в папку установки, проверяются до первого изменения сервера
+COMPOSE_SOURCE="$SCRIPT_DIR/compose.yaml"
+[[ "$DB_MODE" != external ]] || COMPOSE_SOURCE="$SCRIPT_DIR/compose.external.yaml"
+if [[ $LIVE_INSTALL -eq 0 ]]; then
+  for file in "$COMPOSE_SOURCE" "$SCRIPT_DIR/averra.sh"; do
+    [[ -s "$file" ]] ||
+      fail "рядом с install.sh нет файла $(basename -- "$file"): скопируйте на сервер все файлы установки"
+  done
+  # Файлы лежат сразу в папке установки, и прошлый запуск с --external-db уже заменил compose.yaml
+  # вариантом без своей базы
+  [[ "$DB_MODE" == external ]] || grep -qE '^  postgres:' "$COMPOSE_SOURCE" ||
+    fail "$COMPOSE_SOURCE — для внешней базы, своей PostgreSQL в нём нет: скопируйте compose.yaml этой версии заново или запустите с --external-db"
+fi
+
 if [[ $ENV_ONLY -eq 0 ]]; then
   step 'Проверяю окружение'
   check_docker
@@ -1038,16 +1052,22 @@ fi
 step "Пишу $INSTALL_DIR"
 # compose.yaml и averra.sh работающей установки ведёт averra.sh update (берёт их из образа своей
 # версии): файлы из папки установщика могут быть другой версии и смешали бы установку
-if [[ $LIVE_INSTALL -eq 0 && "$SCRIPT_DIR" != "$(cd "$INSTALL_DIR" 2>/dev/null && pwd || true)" ]]; then
+# place_file <откуда> <куда> <права>. Файлы установки могли скопировать сразу в папку установки:
+# тогда averra.sh уже на месте и ему нужны только права, а compose.yaml для внешней базы всё равно
+# ставится из compose.external.yaml — поэтому сравнивается каждый файл, а не папки
+place_file() {
+  if [[ ! "$1" -ef "$2" ]]; then
+    install -m "$3" "$1" "$2.new"
+    mv -f "$2.new" "$2"
+  fi
+  chmod "$3" "$2"
+}
+if [[ $LIVE_INSTALL -eq 0 ]]; then
   mkdir -p "$INSTALL_DIR"
   # Внешняя база — свой файл Compose без сервиса postgres (в папке установки он — compose.yaml)
-  if [[ "$DB_MODE" == external ]]; then
-    cp "$SCRIPT_DIR/compose.external.yaml" "$INSTALL_DIR/compose.yaml"
-  else
-    cp "$SCRIPT_DIR/compose.yaml" "$INSTALL_DIR/compose.yaml"
-  fi
+  place_file "$COMPOSE_SOURCE" "$INSTALL_DIR/compose.yaml" 644
   # Скрипт управления установкой: бэкапы, восстановление, обновление, состояние. Только root
-  install -m 700 "$SCRIPT_DIR/averra.sh" "$INSTALL_DIR/averra.sh"
+  place_file "$SCRIPT_DIR/averra.sh" "$INSTALL_DIR/averra.sh" 700
 fi
 # Бэкапы (в них персональные данные) — только root; состояние читает API в контейнере. Заявки на
 # обновление из админки пишет только API — пользователь node образа (uid 1000); папка должна быть

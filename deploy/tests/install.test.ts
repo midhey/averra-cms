@@ -165,7 +165,7 @@ type Run = { status: number | null; stdout: string; stderr: string; output: stri
 
 function install(
   args: string[],
-  options: { fakes?: Fakes; env?: Record<string, string>; cwd?: string } = {},
+  options: { fakes?: Fakes; env?: Record<string, string>; cwd?: string; from?: string } = {},
 ) {
   const root = tempDir()
   const { bin, log, chmodLog, ssh } = fakeBin(root, options.fakes ?? {})
@@ -174,7 +174,8 @@ function install(
   // Подделки — первыми в PATH уже внутри bash: Git Bash на Windows сам ставит /usr/bin впереди
   // унаследованного PATH, и настоящий hostname заслонил бы подделку
   const inBash = 'PATH="$AVERRA_FAKE_BIN:$PATH" exec bash "$@"'
-  const result = spawnSync(bash, ['-c', inBash, 'bash', posix(script), ...args], {
+  const installer = options.from ? join(options.from, 'install.sh') : script
+  const result = spawnSync(bash, ['-c', inBash, 'bash', posix(installer), ...args], {
     encoding: 'utf8',
     env: {
       ...process.env,
@@ -1161,6 +1162,62 @@ describe('дополнительные домены-редиректы (--redire
         )
       }
     })
+  })
+})
+
+describe('файлы установки скопированы сразу в папку установки', () => {
+  const names = ['install.sh', 'averra.sh', 'compose.yaml', 'compose.external.yaml']
+  const externalUrl = 'postgres://averra_app:secret@db.example.test/averra_site'
+
+  /** Папка установки, куда студия скопировала все файлы и откуда запускает install.sh */
+  function copied() {
+    const dir = join(tempDir(), 'inst')
+    mkdirSync(dir)
+    for (const name of names) {
+      writeFileSync(join(dir, name), readFileSync(join(script, '..', name)))
+    }
+    return dir
+  }
+
+  it('своя база: compose.yaml на месте, averra.sh получает права', () => {
+    const dir = copied()
+    const run = install([...required, '--dir', posix(dir), '--env-only'], { from: dir })
+    expect(run.status, run.output).toBe(0)
+    expect(readFileSync(join(dir, 'compose.yaml'), 'utf8')).toBe(readFileSync(composeFile, 'utf8'))
+    expect(run.chmods()).toMatch(/^700 \S+\/averra\.sh$/m)
+  })
+
+  it('внешняя база: compose.yaml — из compose.external.yaml, без своей PostgreSQL', () => {
+    const dir = copied()
+    const args = [...required, '--external-db', '--yes', '--dir', posix(dir), '--env-only']
+    const run = install(args, { from: dir, env: { AVERRA_DATABASE_URL: externalUrl } })
+    expect(run.status, run.output).toBe(0)
+    expect(readFileSync(join(dir, 'compose.yaml'), 'utf8')).toBe(
+      readFileSync(externalComposeFile, 'utf8'),
+    )
+    expect(run.chmods()).toMatch(/^700 \S+\/averra\.sh$/m)
+
+    // compose.yaml уже заменён: запуск оттуда же для своей базы поднял бы API без PostgreSQL
+    writeFileSync(
+      join(dir, '.env'),
+      readFileSync(join(dir, '.env'), 'utf8').replace(/^AVERRA_DB_MODE=.*\n/m, ''),
+    )
+    const own = install([...required, '--dir', posix(dir), '--env-only', '--yes'], { from: dir })
+    expect(own.status, own.output).toBe(1)
+    expect(own.stderr).toContain('своей PostgreSQL в нём нет')
+  })
+
+  it('скопированы не все файлы — отказ до первого изменения', () => {
+    const from = copied()
+    writeFileSync(join(from, 'compose.external.yaml'), '')
+    const dir = join(tempDir(), 'inst')
+    const run = install(
+      [...required, '--external-db', '--yes', '--dir', posix(dir), '--env-only'],
+      { from, env: { AVERRA_DATABASE_URL: externalUrl } },
+    )
+    expect(run.status, run.output).toBe(1)
+    expect(run.stderr).toContain('нет файла compose.external.yaml')
+    expect(existsSync(dir)).toBe(false)
   })
 })
 
