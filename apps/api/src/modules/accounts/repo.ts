@@ -61,10 +61,7 @@ export async function failQueuedCodes(
   )
   // Письмо, которое отправляется прямо сейчас, уже не отозвать. Но если отправка не удастся,
   // повторять её незачем: со сроком «сейчас» следующий проход очереди его не возьмёт
-  await tx
-    .update(mailOutbox)
-    .set({ expiresAt: new Date() })
-    .where(and(unsent, attemptInFlight))
+  await tx.update(mailOutbox).set({ expiresAt: new Date() }).where(and(unsent, attemptInFlight))
   await tx
     .update(mailOutbox)
     .set({

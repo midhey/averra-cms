@@ -262,8 +262,7 @@ async function redirectTarget(db: Db, siteId: string, slug: string) {
     .where(eq(sites.id, siteId))
   const manual = site && findRedirect(readStoredSettings(site.settings).redirects, `/${slug}`)
   if (manual !== undefined) return normalizeRedirectPath(manual)
-  const moved =
-    (await movedPageSlug(db, siteId, slug)) ?? (await movedRecordSlug(db, siteId, slug))
+  const moved = (await movedPageSlug(db, siteId, slug)) ?? (await movedRecordSlug(db, siteId, slug))
   return moved === undefined ? undefined : pagePath(moved)
 }
 
