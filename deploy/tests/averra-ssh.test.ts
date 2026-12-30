@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
-import { bash, pathEntry, posix, tempDir } from './bash'
+import { bash, pathEntry, posix, systemBin, tempDir } from './bash'
 import { CLOUD_INIT_STUB, fakeSsh, SSH_KEY, type SshFakes } from './fake-ssh'
 
 // Защита сервера в deploy/averra.sh: harden-ssh (вход по SSH только по ключу) и
@@ -31,7 +31,7 @@ function setup(fakes: SshFakes & { maskFails?: boolean } = {}) {
     writeFileSync(join(bin, name), `#!/usr/bin/env bash\n${body}\n`, { mode: 0o755 })
   write('getent', `${ssh.getentPasswd}\nexit 2`)
   // Без sudo скрипт берёт пользователя из id -un: как у root
-  write('id', '[[ "$*" != -un ]] || { echo root; exit 0; }\nexec /usr/bin/id "$@"')
+  write('id', `[[ "$*" != -un ]] || { echo root; exit 0; }\nexec ${systemBin}/id "$@"`)
   write(
     'systemctl',
     `printf '%s\\n' "$*" >> "${posix(systemctlLog)}"

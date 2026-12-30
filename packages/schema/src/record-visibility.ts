@@ -1,20 +1,22 @@
 import type { CustomField, PageBlock } from './custom-blocks'
+import type { Image } from './media'
 import {
   filterField,
+  hasFilterOptions,
   highlightField,
+  isCheckList,
   listedRecords,
-  listFilter,
   optionalCardFields,
   photoField,
   type RecordFieldsProps,
   type RecordIndex,
   type RecordListProps,
-  recordCard,
+  recordImages,
   recordSeo,
   type SiteRecord,
   shortTextField,
 } from './record-view'
-import { isPhotoField, type RecordField } from './records'
+import { isEmptyRecordValue, isPhotoField, type RecordField } from './records'
 
 // Какие поля записи видит посетитель. Одно правило на весь продукт: по нему API решает, что отдать в
 // открытом снимке, а сборка — что положить в указатель поиска. Считается по записям, а не по типу:
@@ -94,9 +96,8 @@ export function shownRecordFields(
         listed.set(list.relation.name, ids)
       }
       const names = cardFields(list.type.fields, props.hiddenFields)
-      const cards = () => list.records.map((item) => recordCard(item, index))
       const filter =
-        props.filter && listFilter(list.type, cards(), index)
+        props.filter && hasFilterOptions(list.type, list.records, index)
           ? namesOf([filterField(list.type.fields)])
           : []
       for (const item of list.records) {
@@ -119,23 +120,22 @@ export function shownRecord(
   shown: ShownRecordFields | undefined,
 ): SiteRecord {
   const type = index.types.get(record.type)
-  const hasPage = type?.template != null && record.slug !== null
+  const seo = type?.template && record.slug !== null ? recordSeo(record, index) : undefined
   const cover = photoField(type?.fields ?? [])?.name
   const fields = new Map(type?.fields.map((field) => [field.name, field]))
   const visible = (name: string, value: unknown) => {
     if (shown?.page.has(name)) return value
     if (shown?.card.has(name)) return cardValue(value, fields.get(name), name === cover)
     if (shown?.filter.has(name)) return value
-    // Фото без своего места на странице всё же стоит в её карточке для соцсетей (recordSeo)
-    if (name === cover && hasPage && !record.seo?.image) {
-      return cardValue(value, fields.get(name), true)
-    }
+    // Фото без своего места на странице всё же стоит в её карточке для соцсетей. Описание к нему
+    // там своё (seo.imageAlt), а это, из поля, посетитель не видит
+    if (name === cover && seo?.image) return socialPhoto(value, fields.get(name), seo.image.mediaId)
     const listed = shown?.listed.get(name)
     return listed && Array.isArray(value) ? value.filter((id) => listed.has(id)) : undefined
   }
   return {
     ...record,
-    ...(hasPage && { seo: recordSeo(record, index) }),
+    ...(seo && { seo }),
     values: Object.fromEntries(
       Object.entries(record.values).flatMap(([name, value]) => {
         const kept = visible(name, value)
@@ -151,32 +151,65 @@ function cardValue(value: unknown, field: RecordField | undefined, isCover: bool
   return field?.type === 'link' ? { label: (value as { label: string }).label } : value
 }
 
+/** Фото поля, если для соцсетей взято оно же, — в виде значения поля, но без описания */
+function socialPhoto(value: unknown, field: RecordField | undefined, mediaId: string) {
+  const [photo] = recordImages(field, value)
+  if (photo?.mediaId !== mediaId) return undefined
+  const bare: Image = { mediaId, alt: '' }
+  return field?.type === 'repeater' ? [{ [field.fields[0]?.name ?? '']: bare }] : bare
+}
+
 /**
- * Поля типа без тех, что нигде не показаны: их названия — тоже внутреннее. Поля «в карточке» и фото
- * остаются всегда: по ним выбираются роли (record-view.ts), и без одного роль досталась бы другому, —
- * но у непоказанных без подписи и вариантов. Подсказки и умолчания пишут для редактора
+ * Поля типа без тех, что нигде не показаны: их названия — тоже внутреннее. records — записи типа, как
+ * их отдаёт shownRecord: поле, пустое у всех, посетитель не видит, даже если оно стоит в шаблоне.
+ * Поля «в карточке» и фото остаются всегда: по ним выбираются роли (record-view.ts), и без одного
+ * роль досталась бы другому, — но у непоказанных без подписи и вариантов
  */
 export function shownTypeFields(
   fields: readonly RecordField[],
-  shown: Iterable<ShownRecordFields>,
+  records: readonly SiteRecord[],
+  shown: ReadonlyMap<string, ShownRecordFields>,
 ): RecordField[] {
-  const used = new Set<string>()
-  for (const { card, page, filter, listed } of shown) {
-    for (const name of [...card, ...page, ...filter, ...listed.keys()]) used.add(name)
+  // Фото, взятое только для соцсетей, в записи есть, а само поле посетитель не видит
+  const isShown = (id: string, name: string) => {
+    const known = shown.get(id)
+    return known && [known.card, known.page, known.filter, known.listed].some((of) => of.has(name))
   }
   return fields.flatMap((field) => {
-    if (used.has(field.name)) return [withoutNotes(field)]
-    if (!field.inCard && !isPhotoField(field)) return []
-    const role = { ...withoutNotes(field), label: '' }
-    return [role.type === 'select' ? { ...role, options: [] } : role]
+    const values = filled(
+      records.flatMap(({ id, values }) => (isShown(id, field.name) ? [values[field.name]] : [])),
+    )
+    return values.length > 0 || field.inCard || isPhotoField(field)
+      ? [shownField(field, values)]
+      : []
   })
 }
 
-/** Определение поля без того, что видит только редактор, — на всех уровнях */
-function withoutNotes<Field extends RecordField | CustomField>(field: Field): Field {
+const filled = (values: readonly unknown[]) => values.filter((value) => !isEmptyRecordValue(value))
+
+/**
+ * Определение поля без того, что видит только редактор, — на всех уровнях: без подсказок и умолчаний,
+ * без вариантов, которых никто не выбрал, а у поля без значений — и без подписи. Само вложенное поле
+ * остаётся: по их числу страница решает, список это с галочками или пункты с подписями
+ */
+function shownField<Field extends RecordField | CustomField>(
+  field: Field,
+  values: readonly unknown[],
+): Field {
   const { hint: _hint, ...shown } = field
-  // У флажка умолчание есть всегда, и это лишь «да» или «нет»
-  if ('default' in shown && field.type !== 'boolean') delete shown.default
-  if ('fields' in field) return { ...shown, fields: field.fields.map(withoutNotes) } as Field
-  return shown as Field
+  if ('default' in shown) delete (shown as { default?: unknown }).default
+  if (values.length === 0) shown.label = ''
+  if (field.type === 'select') {
+    const options = field.options.filter(({ value }) => values.includes(value))
+    return { ...shown, options } as Field
+  }
+  if (!('fields' in field)) return shown as Field
+  const items = (field.type === 'repeater' ? values.flat() : values) as Record<string, unknown>[]
+  // У галереи и списка с галочками подпись единственного вложенного поля на страницу не выводится
+  const unlabelled = isPhotoField(field) || isCheckList(field)
+  const fields = field.fields.map((nested) => ({
+    ...shownField(nested, filled(items.map((item) => item[nested.name]))),
+    ...(unlabelled && { label: '' }),
+  }))
+  return { ...shown, fields } as Field
 }

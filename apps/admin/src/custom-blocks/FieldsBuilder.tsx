@@ -110,6 +110,7 @@ export function FieldsBuilder({
   disabled,
   place,
 }: BuilderProps) {
+  const inRecord = useContext(RecordNesting) !== undefined
   const all = total ?? countFields(fields)
   const atLevel = fields.length >= CUSTOM_BLOCK_LIMITS.fieldsPerLevel
   const full = atLevel || all >= CUSTOM_BLOCK_LIMITS.fields
@@ -157,7 +158,7 @@ export function FieldsBuilder({
             atLevel
               ? `На одном уровне не больше ${CUSTOM_BLOCK_LIMITS.fieldsPerLevel} полей`
               : full
-                ? `Во всём блоке не больше ${CUSTOM_BLOCK_LIMITS.fields} полей`
+                ? `${inRecord ? 'У типа вместе с вложенными' : 'Во всём блоке'} не больше ${CUSTOM_BLOCK_LIMITS.fields} полей`
                 : undefined
           }
           onAdd={() => onChange([...fields, newField('text', fields)])}

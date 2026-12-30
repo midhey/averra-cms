@@ -407,15 +407,33 @@ describe('указатель поиска', () => {
 
   it('конец длинной цены из карточки находится: описание её обрезает', () => {
     const price = `${'по согласованию, '.repeat(22)}с сертификатом`
+    // На самой странице записи цены нет: иначе её конец нашёлся бы и так, в тексте страницы
+    const type = {
+      ...services,
+      fields: RecordFields.parse([
+        {
+          type: 'text',
+          name: 'price',
+          label: 'Цена',
+          inCard: true,
+          highlight: true,
+          maxLength: 500,
+        },
+      ]),
+      template: {
+        ...services.template,
+        content: PageContent.parse({ blocks: [text('a', 'Общий текст')] }),
+      },
+    }
     const { entries } = build({
-      data: { types: [services], records: [record('uslugi', 'odna', 'Ванная', { price })] },
+      data: { types: [type], records: [record('uslugi', 'odna', 'Ванная', { price })] },
       pages: [
         page('uslugi', 'Услуги', {
           blocks: [{ id: 'list', type: 'record-list', props: { recordType: 'uslugi' } }],
         }),
       ],
     })
-    expect(JSON.stringify(entries[0])).toContain('с сертификатом')
+    expect(entries[0]?.lines).toContain(price)
   })
 
   it('заголовок списка — как на странице: первым, без пустых списков и не обрезан', () => {

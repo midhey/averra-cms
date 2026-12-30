@@ -199,10 +199,14 @@ Astro в папку релиза, отправка формы и просмот�
 
 ## Скрипты сервера
 
-- `deploy/install.sh` и `deploy/averra.sh` тестируются **настоящим bash** (на Windows — Git Bash) с
+- `deploy/install.sh` и `deploy/averra.sh` тестируются **настоящим bash** (на Windows — Git Bash, на
+  Mac — из Homebrew) с
   подделками внешних команд (`docker`, `ss`, `getent`, `flock`, `systemctl`, `sshd`…) первыми в PATH:
   подделки пишут, с чем их позвали. PATH ставится внутри bash, а не через окружение Node: Git Bash
   ставит `/usr/bin` вперёд унаследованного.
+- На Mac один раз: `brew install bash coreutils findutils`. Системный bash там 3.2, а `date`, `mv` и
+  `find` — BSD: скриптам сервера они не подходят. Тесты находят команды Homebrew сами
+  (`tests/bash.ts`), PATH машины менять не нужно.
 - Подделка docker (`tests/fake-docker.sh`) ведёт маленький «сервер» — базы как файлы с числом
   миграций, запущенная версия, здоровье, — и тест проверяет решения скрипта по шагам.
 - Права `.env` проверяются на всех системах по вызову `chmod 600`, а на Linux — ещё и по режиму
