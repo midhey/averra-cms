@@ -251,6 +251,7 @@ describe('пределы кодов входа: кабинет сайта и Lea
       db: api.db,
       mailer,
       maxAttempts: 3,
+      retentionDays: 30,
       now: () => new Date(Date.now() + 5 * 60_000),
       secretBox: api.secretBox,
     })
