@@ -32,7 +32,7 @@ const data = (records: SiteRecord[]): SiteRecords => ({
       key: 'uslugi',
       title: 'Услуги',
       section: { slug: 'uslugi', title: 'Услуги' },
-      fields: [{ type: 'text', name: 'title', label: 'Заголовок' }],
+      fields: [],
       template: {
         content: PageContent.parse({
           blocks: [
