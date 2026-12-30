@@ -20,6 +20,14 @@ export type StaticSiteBuilderOptions = {
   now?: () => Date
 }
 
+/** Картинки снимка, из которого собраны страницы (RELEASE_MEDIA_FILE). Из релиза файл убирается */
+async function takeMediaIds(outDir: string) {
+  const path = join(outDir, RELEASE_MEDIA_FILE)
+  const ids = z.array(z.string()).parse(JSON.parse(await readFile(path, 'utf8')))
+  await rm(path)
+  return new Set(ids)
+}
+
 /**
  * Сборка сайта в новую папку релиза и атомарная подмена текущей (src/publish/releases.ts). Шаги:
  * Astro собирает статику во временную папку → в неё ложатся файлы картинок опубликованных страниц,
@@ -35,9 +43,9 @@ export function staticSiteBuilder({
   log = () => {},
   now = () => new Date(),
 }: StaticSiteBuilderOptions): SiteBuild {
-  return async (siteId, signal) => {
+  return async (siteId, signal, buildId) => {
     const releases = siteReleases(join(publishDir, siteId))
-    const name = releaseName(now())
+    const name = releaseName(now(), buildId)
     const tmpDir = await releases.prepare(name)
     let peakRssBytes: number | undefined
     let warnings: string[] = []
@@ -69,14 +77,6 @@ export function staticSiteBuilder({
     }
     return { release: name, peakRssBytes, warnings }
   }
-}
-
-/** Картинки снимка, из которого собраны страницы (RELEASE_MEDIA_FILE). Из релиза файл убирается */
-async function takeMediaIds(outDir: string) {
-  const path = join(outDir, RELEASE_MEDIA_FILE)
-  const ids = z.array(z.string()).parse(JSON.parse(await readFile(path, 'utf8')))
-  await rm(path)
-  return new Set(ids)
 }
 
 /**

@@ -15,13 +15,17 @@ import { basename, join } from 'node:path'
 /** Имя ещё не готовой папки сборки. Такие папки — мусор после сбоя, их убирает prune */
 const TMP_PREFIX = '.tmp-'
 
-/** Имя релиза: время сборки (сортируется как строка) и случайный хвост против совпадений */
-export function releaseName(now: Date) {
+/**
+ * Имя релиза: время сборки (сортируется как строка) и хвост против совпадений. Хвост берётся из id
+ * сборки в журнале: по имени на диске видно, какая сборка сделала версию, даже если записать это в
+ * базу не удалось (madeBy). Без id — случайный
+ */
+export function releaseName(now: Date, buildId?: string) {
   const stamp = now
     .toISOString()
     .replace(/[-:]/g, '')
     .replace(/\.\d+Z$/, 'Z')
-  return `${stamp}-${randomBytes(3).toString('hex')}`
+  return `${stamp}-${buildId?.slice(0, 6) ?? randomBytes(3).toString('hex')}`
 }
 
 /** Только наши имена: время и хвост. Чужие папки в releases prune не трогает */
@@ -71,6 +75,12 @@ export function siteReleases(siteDir: string) {
     releasesDir,
     currentLink,
     current,
+
+    /** Имя текущего релиза, если его сделала сборка buildId (releaseName), иначе undefined */
+    async madeBy(buildId: string) {
+      const name = await current()
+      return name?.endsWith(`-${buildId.slice(0, 6)}`) ? name : undefined
+    },
 
     /** Путь папки релиза по имени */
     pathOf: (name: string) => join(releasesDir, name),

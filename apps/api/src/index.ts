@@ -68,6 +68,7 @@ import {
 } from './publish/installation-link'
 import { publishedSite } from './publish/published-site'
 import { createPublishQueue } from './publish/queue'
+import { siteReleases } from './publish/releases'
 import { defaultRendererDir, rendererProcess } from './publish/renderer'
 import { releaseOutdated, staticSiteBuilder } from './publish/site-builder'
 import { SHUTDOWN_DEADLINE_MS, shutdownApi } from './shutdown'
@@ -261,14 +262,16 @@ for (const line of siteLines) console.log(line)
 
 // Публикация на сервере: после «Опубликовать» API собирает сайт отдельным процессом
 // Astro в новую папку релиза в PUBLISH_DIR и подменяет ею текущую. Без PUBLISH_DIR — выключена
-const publishQueue = config.PUBLISH_DIR
+const publishDir = config.PUBLISH_DIR
+const publishQueue = publishDir
   ? createPublishQueue({
       db,
       log: console.log,
       // Ждущие сборки, заведённые командами сервера (импорт шаблона), берутся за секунды
       pollMs: 5000,
+      releaseOf: (siteId, buildId) => siteReleases(join(publishDir, siteId)).madeBy(buildId),
       build: staticSiteBuilder({
-        publishDir: config.PUBLISH_DIR,
+        publishDir,
         keepReleases: config.PUBLISH_KEEP_RELEASES,
         storage,
         log: console.log,
@@ -276,7 +279,7 @@ const publishQueue = config.PUBLISH_DIR
           rendererDir: config.RENDERER_DIR ?? defaultRendererDir(),
           // Сборщик берёт снимок сайта у этого же API напрямую, мимо прокси
           apiUrl: `http://127.0.0.1:${config.PORT}`,
-          cacheDir: join(config.PUBLISH_DIR, '.cache'),
+          cacheDir: join(publishDir, '.cache'),
           timeoutMs: config.PUBLISH_TIMEOUT_SECONDS * 1000,
           maxMemoryMb: config.PUBLISH_MAX_MEMORY_MB,
         }),
