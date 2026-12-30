@@ -277,6 +277,7 @@ pg_dump: detail: Query was: LOCK TABLE public.leads IN ACCESS SHARE MODE'
     [[ "$(cat "$S/running" 2>/dev/null)" != stopped ]] || exit 1
     echo '{"version":"from-api"}' ;;
   *"exec -T api node dist/server/voice-check.js"*)
+    if [[ -n "${FAKE_VOICE_DOWN:-}" ]]; then echo 'Контейнер озвучки не отвечает' >&2; exit 1; fi
     if [[ -n "${FAKE_VOICE_CHECK_FAILS:-}" ]]; then
       echo 'Контейнер озвучки ответил 503' >&2
       exit 1

@@ -71,16 +71,21 @@ describe('voice', () => {
     expect(silent.running()).toBe('0.6.0')
   })
 
-  it('обновление с включённой озвучкой: контейнер не работает — предупреждение, обновление удалось', () => {
-    for (const voiceDown of [true, false]) {
-      const srv = voiceServer()
-      expect(srv.run(['on']).status).toBe(0)
-      const run = srv.update({ nextVoice: true, voiceDown })
-      expect(run.status, run.output).toBe(0)
-      expect(srv.running()).toBe('0.7.0')
-      expect(srv.state('update-last.json')).toMatchObject({ result: 'updated' })
-      expect(run.output.includes('её контейнер не работает'), run.output).toBe(voiceDown)
-    }
+  it.each([
+    ['контейнер не работает', { voiceDown: true }, true],
+    ['контейнер работает, а модель не загрузилась', { voiceCheckFails: true }, true],
+    ['озвучка в порядке', {}, false],
+  ])('обновление с включённой озвучкой: %s', (_title, fakes, warns) => {
+    const srv = voiceServer()
+    expect(srv.run(['on']).status).toBe(0)
+    srv.clearCalls()
+    const run = srv.update({ nextVoice: true, ...fakes })
+    // Предупреждение, а не ошибка: сайт и админка работают на новой версии
+    expect(run.status, run.output).toBe(0)
+    expect(srv.running()).toBe('0.7.0')
+    expect(srv.state('update-last.json')).toMatchObject({ result: 'updated' })
+    expect(srv.calls().filter((line) => line.includes('voice-check.js'))).toHaveLength(1)
+    expect(run.output.includes('пробная фраза не записалась'), run.output).toBe(warns)
   })
 
   it('отказывает без изменений: мало памяти, места, нет образа или модуля обучения', () => {
