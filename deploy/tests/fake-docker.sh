@@ -115,6 +115,16 @@ required_query() {
     *) return 1 ;;
   esac
 }
+# FAKE_DB_HANGS_FROM: с первого вызова под это выражение обращения к базе принимаются, но не отвечают
+# (запрос ждёт блокировку, соединение зависло). Дождались конца — строка в db-hang-finished
+if [[ -n "${FAKE_DB_HANGS_FROM:-}" ]]; then
+  [[ ! "$args" =~ $FAKE_DB_HANGS_FROM ]] || : > "$S/db-hangs"
+  if [[ -e "$S/db-hangs" && ("$args" == *"exec -T postgres "* || "$args" == *" -e PGHOST "*) ]]; then
+    /usr/bin/sleep 40
+    printf '%s\n' "$args" >> "$S/db-hang-finished"
+    exit 2
+  fi
+fi
 opt() { # значение после флага: opt -d
   local flag="$1"; shift
   while [[ $# -gt 0 ]]; do [[ "$1" == "$flag" ]] && { printf '%s' "$2"; return; }; shift; done
@@ -150,7 +160,7 @@ case "$args" in
         query="${*: -1}"
         case "$query" in
           *drizzle*) cat "$(db ext)" ;;
-          'select 1') echo 1 ;;
+          *'select 1') echo 1 ;;
           *server_version_num*) echo "${FAKE_EXT_SERVER_VERSION:-180006}" ;;
           *) echo 12 ;;
         esac ;;

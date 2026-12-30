@@ -221,9 +221,34 @@ write_state() {
 
 # ── База ───────────────────────────────────────────────────────────────────────────────────
 
+# Сколько секунд может идти проверочный запрос. Пусто — без предела (обычные команды). Ставит его
+# probe: соединение, зависшее после подключения, и запрос, который ждёт чужую блокировку, сами не
+# кончаются — PGCONNECT_TIMEOUT относится только к подключению, а предел запроса в PostgreSQL по
+# умолчанию выключен
+DB_PROBE_SECONDS=''
+# Обычный запрос проверки отвечает за доли секунды: полминуты хватит и нагруженной базе
+DB_PROBE_LIMIT=30
+
+# probe <секунд> <команда> — команда с проверочным запросом, не дольше стольких секунд
+probe() { DB_PROBE_SECONDS="$1" "${@:2}"; }
+
 psql_value() {
   # psql_value <база> <запрос> — одно значение без пробелов. Внешняя база — одна (рабочая): имя
   # базы там не выбирается
+  if [[ -n "$DB_PROBE_SECONDS" ]]; then
+    # Предел — и у базы (иначе брошенный запрос остался бы в ней), и у клиента (база могла пропасть
+    # вместе с ответом). set local — на один этот запрос: за внешней базой бывает пул соединений, и
+    # обычный set достался бы и запросам API
+    local limit="$DB_PROBE_SECONDS" query
+    query="set local statement_timeout = '${limit}s'; set local lock_timeout = '${limit}s'; $2"
+    if db_external; then
+      pg_client psql -X -qtAc "$query" </dev/null | tr -d '[:space:]'
+      return
+    fi
+    timeout -k 5 "$((limit + 2))" docker compose --project-directory "$AVERRA_DIR" \
+      exec -T postgres psql -U averra -d "$1" -qtAc "$query" </dev/null | tr -d '[:space:]'
+    return
+  fi
   if db_external; then
     pg_client psql -X -tAc "$2" </dev/null | tr -d '[:space:]'
     return
@@ -239,14 +264,19 @@ count_tables() {
 }
 
 # База отвечает прямо сейчас (одна попытка)
-db_answers() { [[ "$(db_exists averra 2>/dev/null || true)" =~ ^[0-9]+$ ]]; }
+db_answers() { [[ "$(probe "$DB_PROBE_LIMIT" db_exists averra 2>/dev/null || true)" =~ ^[0-9]+$ ]]; }
 
 # wait_db_number <команда и аргументы> — число, которое она прочитала из базы. Молчащая база — не
-# ответ: команда повторяется, пока не выйдет DB_TIMEOUT. Тогда код 1 и пусто
+# ответ: команда повторяется, пока не выйдет DB_TIMEOUT. Тогда код 1 и пусто. Каждая попытка
+# ограничена остатком этого времени (и не меньше 5 с, чтобы живая база успела ответить): зависший
+# запрос иначе держал бы откат с остановленным API и занятым замком без конца
 wait_db_number() {
-  local value until=$((SECONDS + DB_TIMEOUT)) started=0
+  local value until=$((SECONDS + DB_TIMEOUT)) started=0 limit
   while :; do
-    value="$("$@" 2>/dev/null || true)"
+    limit=$((until - SECONDS))
+    ((limit <= DB_PROBE_LIMIT)) || limit=$DB_PROBE_LIMIT
+    ((limit >= 5)) || limit=5
+    value="$(probe "$limit" "$@" 2>/dev/null || true)"
     if [[ "$value" =~ ^[0-9]+$ ]]; then
       printf '%s' "$value"
       return 0
@@ -446,15 +476,22 @@ pg_client() {
       printf 'Адрес внешней базы (DATABASE_URL) или образ клиента (AVERRA_PG_IMAGE) в .env не годятся: поправьте их — sudo bash install.sh --dir %s --env-only --external-db\n' "$AVERRA_DIR" >&2
       exit 97
     fi
-    docker run --rm -i --cap-drop ALL --security-opt no-new-privileges:true \
-      -v "$AVERRA_DIR/db-tls:$DB_CA_MOUNT:ro" \
+    # Проверочный запрос (probe) — с пределом времени. С --init сигнал timeout доходит до psql, и
+    # контейнер не остаётся висеть: сам psql номером 1 в контейнере этот сигнал пропустил бы
+    local limit=() init=()
+    if [[ -n "$DB_PROBE_SECONDS" ]]; then
+      limit=(timeout -k 5 "$((DB_PROBE_SECONDS + 2))")
+      init=(--init)
+    fi
+    "${limit[@]}" docker run --rm -i --cap-drop ALL --security-opt no-new-privileges:true \
+      -v "$AVERRA_DIR/db-tls:$DB_CA_MOUNT:ro" "${init[@]}" \
       -e PGHOST -e PGPORT -e PGUSER -e PGPASSWORD -e PGDATABASE -e PGSSLMODE -e PGSSLROOTCERT \
       -e PGCONNECT_TIMEOUT "$PG_IMAGE" "$@"
   )
 }
 
 # Внешняя база отвечает: 0 — да
-external_db_up() { [[ "$(pg_client psql -X -tAc 'select 1' </dev/null 2>/dev/null | tr -d '[:space:]')" == 1 ]]; }
+external_db_up() { [[ "$(probe "$DB_PROBE_LIMIT" psql_value averra 'select 1' 2>/dev/null)" == 1 ]]; }
 
 safety_dump_path() {
   local prefix="$1" seconds file
@@ -650,13 +687,16 @@ write_kept_dumps() {
   write_state kept-dumps.json "{\"files\":[$list]}" || true
 }
 
+# Готовность API спрашивает и базу: с зависшей базой ответа не будет, поэтому у запроса — предел, а
+# у ожидания — общий срок, а не только число попыток
 wait_ready() {
-  local tries=$((READY_TIMEOUT / 2)) i
+  local tries=$((READY_TIMEOUT / 2)) i until=$((SECONDS + READY_TIMEOUT))
   [[ $tries -ge 1 ]] || tries=1
   for ((i = 0; i < tries; i++)); do
-    if compose exec -T api node -e "fetch('http://127.0.0.1:4000/api/health/ready').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))" >/dev/null 2>&1; then
+    if compose exec -T api node -e "fetch('http://127.0.0.1:4000/api/health/ready', { signal: AbortSignal.timeout(10000) }).then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))" >/dev/null 2>&1; then
       return 0
     fi
+    ((SECONDS < until)) || return 1
     sleep 2
   done
   return 1

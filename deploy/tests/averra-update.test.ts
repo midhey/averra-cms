@@ -377,7 +377,7 @@ describe('обновление', () => {
       calls.findIndex((line, index) => index > started && match(line))
     const stop = after((line) => line.endsWith('compose stop api'))
     const count = after((line) =>
-      line.includes('-d averra -tAc select count(*) from drizzle.__drizzle_migrations'),
+      / -d averra .*select count\(\*\) from drizzle\.__drizzle_migrations$/.test(line),
     )
     expect(started).toBeGreaterThan(-1)
     expect(stop).toBeGreaterThan(started)

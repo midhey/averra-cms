@@ -45,6 +45,8 @@ export type Fakes = {
   dbDownCalls?: number
   /** С какого вызова docker (регулярное выражение) база не отвечает; без него — с первого */
   dbDownFrom?: string
+  /** С какого вызова docker (регулярное выражение) база принимает запросы, но не отвечает на них */
+  dbHangsFrom?: string
   /** Сколько секунд откат ждёт ответа базы (AVERRA_DB_TIMEOUT) */
   dbTimeout?: number
   /** В образе нет compose.yaml и averra.sh */
@@ -349,6 +351,7 @@ exec /usr/bin/rmdir "$@"
     if (fakes.mediaRunCode) env.FAKE_MEDIA_RUN_CODE = String(fakes.mediaRunCode)
     if (fakes.dbDownCalls) env.FAKE_DB_DOWN_CALLS = String(fakes.dbDownCalls)
     if (fakes.dbDownFrom) env.FAKE_DB_DOWN_FROM = fakes.dbDownFrom
+    if (fakes.dbHangsFrom) env.FAKE_DB_HANGS_FROM = fakes.dbHangsFrom
     if (fakes.noDeployFiles) env.FAKE_NO_DEPLOY_FILES = '1'
     if (fakes.nextVoice) env.FAKE_NEXT_VOICE = '1'
     if (fakes.rcloneFails) env.FAKE_RCLONE_FAILS = '1'
