@@ -75,8 +75,17 @@ export function PageAddressDialog({
   const unchanged = plan?.ok === true && planned.length === 0
 
   const move = useMutation({
-    mutationFn: () => requestPageMove(siteId, page, target),
-    onSuccess: (result) => onMoved(result.moves),
+    mutationFn: async () => {
+      // О записях раздела знает только API. Нажали раньше его ответа — дожидаемся, и если адресов
+      // сменится больше, чем было на экране, ждём второго нажатия: уже по полному списку
+      if (!check.data) {
+        const { data, error } = await check.refetch({ cancelRefetch: false })
+        if (!data) throw error
+        if (data.moves.length !== planned.length || shownTarget.current !== targetKey) return
+      }
+      return requestPageMove(siteId, page, target)
+    },
+    onSuccess: (result) => result && onMoved(result.moves),
     onError: (error) => {
       const issues = error instanceof ApiRequestError ? issueFieldErrors(error.issues) : {}
       const field = firstInvalidField(fieldOrder, issues)
@@ -89,6 +98,8 @@ export function PageAddressDialog({
   // Список страниц в браузере мог устареть, а про постоянные адреса документов он не знает вовсе:
   // спрашиваем API, пока человек выбирает, а не после «Сменить адрес»
   const targetKey = JSON.stringify(target)
+  const shownTarget = useRef(targetKey)
+  shownTarget.current = targetKey
   const settled = useDebouncedValue(targetKey, 300) === targetKey
   const check = useQuery({
     queryKey: [...queryKeys.page(siteId, page.slug), 'move', targetKey],
@@ -97,7 +108,7 @@ export function PageAddressDialog({
     gcTime: 0,
     retry: false,
   })
-  // Обрыв связи здесь молчит: о нём скажет сам перенос
+  // Обрыв связи здесь молчит: о нём скажет «Сменить адрес», которой нужен ответ
   const refusal = check.error instanceof ApiRequestError ? check.error : undefined
   // Записей в списке страниц нет, а адреса у них меняются вместе с разделом: пока API не ответил,
   // показываем расчёт по страницам, потом — весь

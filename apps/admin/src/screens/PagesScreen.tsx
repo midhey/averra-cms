@@ -276,11 +276,7 @@ function SitePages({ siteId }: { siteId: string }) {
           page={dialog.page}
           pages={pages}
           recordType={recordTypes?.find(({ section }) => section?.slug === dialog.page.slug)}
-          checked={
-            removal.error instanceof ApiRequestError
-              ? { problem: removal.error.message }
-              : removal.data
-          }
+          checked={removal.error ? { problem: messageOf(removal.error) } : removal.data}
           onClose={() => setDialog(undefined)}
           onRemove={() => {
             setDialog(undefined)

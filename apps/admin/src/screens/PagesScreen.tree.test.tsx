@@ -41,6 +41,7 @@ let recordTypes: unknown[] = []
 /** Опубликованные записи разделов: в списке страниц их нет, но адреса у них меняются вместе */
 let records: { slug: string; title: string }[] = []
 /** Пока не вызвать release, перенос не отвечает */
+let answerGate: Promise<void> | undefined
 let gate: Promise<void> | undefined
 
 const known = () => [...pages, ...records.map((record) => ({ ...record, publishedAt: at }))]
@@ -62,6 +63,7 @@ beforeEach(() => {
   recordTypes = []
   records = []
   gate = undefined
+  answerGate = undefined
   refusal = undefined
   requests = []
   pages = [
@@ -109,11 +111,12 @@ beforeEach(() => {
       if (method === 'POST') {
         await gate
         apply(plan.moves)
-      }
+      } else await answerGate
       return Response.json({ page: {}, moves: answered(plan.moves) })
     }
     if (action === 'removal') {
       const plan = planPageRemoval(known(), slug)
+      await answerGate
       return Response.json(plan.ok ? { moves: answered(plan.moves) } : {}, {
         status: plan.ok ? 200 : 409,
       })
@@ -313,6 +316,32 @@ it('записи раздела переезжают вместе с ним: и�
   const question = screen.getByRole('alertdialog')
   await waitFor(() => expect(question.textContent).toContain('/plitka/petr'))
   expect(question.textContent).toContain('Внутри неё 3 страницы')
+})
+
+it('не переносит и не удаляет, пока не видно записей, чьи адреса сменятся', async () => {
+  records = [{ slug: 'vakansii/plitka/ivan', title: 'Иван' }]
+  let release = () => {}
+  answerGate = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  const { user } = await open()
+  await user.click(screen.getByRole('button', { name: 'Удалить «Вакансии»' }))
+  const remove = screen.getByRole('button', { name: 'Удалить страницу' })
+  expect(remove.getAttribute('aria-disabled')).toBe('true')
+  await user.click(remove)
+  await user.click(screen.getByRole('button', { name: 'Оставить' }))
+
+  await user.click(screen.getByRole('button', { name: 'Раздел и адрес «Мастер по плитке»' }))
+  const dialog = screen.getByRole('dialog')
+  await user.clear(within(dialog).getByLabelText('Адрес'))
+  await user.type(within(dialog).getByLabelText('Адрес'), 'master{Enter}')
+  expect(requests).toEqual([])
+  release()
+  // Ответ пришёл: теперь видно и запись, но согласия на неё ещё не было
+  await within(dialog).findByRole('list', { name: 'Сменятся два адреса' })
+  expect(requests).toEqual([])
+  await user.click(within(dialog).getByRole('button', { name: 'Сменить адрес' }))
+  await waitFor(() => expect(requests).toHaveLength(1))
 })
 
 it('пока адрес меняется, окно не закрыть', async () => {

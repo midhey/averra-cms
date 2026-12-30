@@ -85,7 +85,12 @@ export function PageRemoveDialog({
       }
       footer={
         <>
-          {!problem && <Button onClick={onRemove}>Удалить страницу</Button>}
+          {/* Пока API не ответил, о записях раздела окно не знает: удалять по неполному вопросу нельзя */}
+          {!problem && (
+            <Button onClick={checked && onRemove} aria-disabled={!checked || undefined}>
+              Удалить страницу
+            </Button>
+          )}
           <Button ref={keepRef} onClick={onClose}>
             Оставить
           </Button>
