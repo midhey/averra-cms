@@ -1,4 +1,5 @@
 import {
+  applyLearnBatch,
   initialLearnState,
   type LearnAttempt,
   type LearnStudentState,
@@ -179,6 +180,54 @@ export function anonymousBatches(
     [],
     true,
   ).map((batch) => ({ ...batch, imported }))
+}
+
+/** Меняет счётчики пакета файла: опыт и активность по дням */
+function mapFileCounters(
+  batch: LearnSyncBatch,
+  xp: (value: number) => number,
+  day: (value: number, day: string) => number,
+): LearnSyncBatch {
+  const { stats } = batch
+  if (!stats) return batch
+  return {
+    ...batch,
+    stats: {
+      ...stats,
+      ...(stats.xp !== undefined && { xp: xp(stats.xp) }),
+      ...(stats.activity && {
+        activity: stats.activity.map(([key, value]) => [key, day(value, key)]),
+      }),
+    },
+  }
+}
+
+/**
+ * Пакет файла, который уходит после пакетов later, хотя стоял до них. Его счётчики — итог, а не
+ * прибавка: чтобы набранное позже не растворилось в нём, оно входит и в сам итог
+ */
+export function fileAfter(batch: LearnSyncBatch, later: LearnSyncBatch[]): LearnSyncBatch {
+  if (batch.imported !== 'file') return batch
+  const added = later
+    .filter((item) => item.imported !== 'file')
+    .reduce(applyLearnBatch, emptySnapshot()).state
+  return mapFileCounters(
+    batch,
+    (xp) => xp + added.xp,
+    (value, day) => value + (added.activity[day] ?? 0),
+  )
+}
+
+/** Перенос файла прибавкой: только то, на что он больше аккаунта. Так его принимает и Averra до 0.22 */
+export function fileAsAddition(batch: LearnSyncBatch, { state }: LearnSyncSnapshot) {
+  return {
+    ...mapFileCounters(
+      batch,
+      (xp) => Math.max(0, xp - state.xp),
+      (value, day) => Math.max(0, value - (state.activity[day] ?? 0)),
+    ),
+    imported: true as const,
+  }
 }
 
 /**

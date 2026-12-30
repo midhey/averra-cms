@@ -278,6 +278,37 @@ it('один файл с двух устройств, не видевших др
   })
 })
 
+it('опыт, набранный после объединения с файлом, прибавляется к нему и при сбое отправки', () => {
+  for (const failed of [false, true]) {
+    const { local, account, storage } = fixture()
+    let server: LearnSyncSnapshot = {
+      ...emptySnapshot(),
+      state: { ...guest, xp: 20, activity: { [completedAt]: 20 } },
+    }
+    account.importGuest({ ...guest, xp: 100, activity: { [completedAt]: 60 } })
+    account.open(id)
+    account.receive(id, server)
+    account.migrate(true)
+    // Связи ещё нет: урок пройден поверх перенесённого
+    account.update((state) => ({ ...state, xp: state.xp + 17, activity: { [completedAt]: 77 } }))
+    const total = { xp: 117, activity: { [completedAt]: 77 } }
+    expect(account.getSnapshot().state).toMatchObject(total)
+    if (failed) {
+      const first = account.next(id)
+      if (first) account.defer(id, first.key, first.batch)
+      expect(account.getSnapshot().state).toMatchObject(total)
+    }
+    const restarted = createAccountStore(storage, local)
+    expect(restarted.getSnapshot().state).toMatchObject(total)
+    for (let entry = restarted.next(id); entry; entry = restarted.next(id)) {
+      server = applyLearnBatch(server, entry.batch)
+      restarted.acknowledge(id, entry.key, entry.batch)
+    }
+    expect(server.state).toMatchObject(total)
+    expect(restarted.getSnapshot().state).toMatchObject(total)
+  }
+})
+
 it('откладывает и отклоняет пакеты, считает пропущенные сервером записи', () => {
   const { account } = fixture()
   account.open(id)
@@ -297,9 +328,9 @@ it('откладывает и отклоняет пакеты, считает п
   if (!last) throw new Error('Нет пакета')
   expect(last.batch.id).toBe(first.batch.id)
   account.reject(id, last.key, last.batch)
-  expect(account.getSnapshot()).toMatchObject({ pending: 0, unsaved: 3 })
-  // Отклонённый пакет не применяется к копии: опыт из него не засчитан
-  expect(account.getSnapshot().state.xp).toBe(12)
+  expect(account.getSnapshot()).toMatchObject({ pending: 0, unsaved: 4 })
+  // Отклонённый пакет не применяется к копии: опыт гостя из него не засчитан, засчитан новый
+  expect(account.getSnapshot().state.xp).toBe(5)
   account.dismissUnsaved(id)
   expect(account.getSnapshot().unsaved).toBe(0)
 })

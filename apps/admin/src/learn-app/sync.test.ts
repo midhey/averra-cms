@@ -44,6 +44,31 @@ it('отклонённый проверкой пакет не держит оч�
   expect(sync).toHaveBeenCalledTimes(2)
 })
 
+it('сервер откатили на версию без переноса файла: перенос уходит прибавкой и не теряется', async () => {
+  const account = emptySnapshot()
+  account.state.xp = 20
+  state.mockResolvedValue({ profile, snapshot: account, etag: '"v1"' })
+  studentStore.close(profile.id)
+  studentStore.importGuest({ ...emptySnapshot().state, xp: 100 })
+  studentStore.open(profile.id)
+  studentStore.receive(profile.id, account)
+  studentStore.migrate(true)
+  studentStore.update((current) => ({ ...current, xp: current.xp + 17 }))
+  const accepted: LearnSyncBatch[] = []
+  sync.mockImplementation(async (_id: string, batch: LearnSyncBatch) => {
+    // Схема 0.21: imported — только true
+    if (batch.imported === 'file') throw new LearnRequestError(400)
+    accepted.push(batch)
+    return { ok: true }
+  })
+  await syncStudent(false)
+  expect(accepted.map((batch) => [batch.imported, batch.stats?.xp])).toEqual([
+    [true, 80],
+    [undefined, 17],
+  ])
+  expect(studentStore.getSnapshot()).toMatchObject({ pending: 0, unsaved: 0, state: { xp: 117 } })
+})
+
 it('пакет с устойчивой 500 уходит в конец очереди и отклоняется, когда другие проходят', async () => {
   const bad = queueTwo()
   sync.mockImplementation(async (_id: string, batch: LearnSyncBatch) => {
