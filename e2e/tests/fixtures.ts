@@ -124,9 +124,8 @@ async function resetDemoSite() {
   if (list.status !== 200) throw new Error(`Список страниц демо-сайта: ${list.status}`)
   // Сначала вложенные: удаление раздела поднимает их на уровень выше, и адрес из списка пропал бы
   let rest = (await list.json())
-    .map(({ slug }) => slug)
-    .filter((slug) => slug !== MAIN_PAGE_SLUG)
-    .toSorted((a, b) => b.split('/').length - a.split('/').length)
+    .filter(({ slug }) => slug !== MAIN_PAGE_SLUG)
+    .toSorted((a, b) => b.slug.split('/').length - a.slug.split('/').length)
   if (rest.length > 0) {
     // Опубликованную политику или согласие API не удаляет, пока на них ссылается форма или
     // кабинет учеников (sites/legal-uses.ts): такие страницы — вторым проходом, когда страницы с
@@ -140,12 +139,15 @@ async function resetDemoSite() {
       })
     expect((await policy(MAIN_PAGE_SLUG)).status, 'временная политика — главная').toBe(200)
     for (let pass = 0; pass < 2 && rest.length > 0; pass += 1) {
-      const kept: string[] = []
-      for (const slug of rest) {
+      const kept: typeof rest = []
+      for (const item of rest) {
+        const { slug } = item
         const deleted = await page.$delete({
           param: { siteId: site.id, slug: pageSlugParam(slug) },
+          // Как админка: страницу, которую переносили, без id API не удаляет
+          query: { page: item.id },
         })
-        if (deleted.status === 409 && pass === 0) kept.push(slug)
+        if (deleted.status === 409 && pass === 0) kept.push(item)
         else expect(deleted.status, `удаление страницы ${slug} демо-сайта`).toBe(204)
       }
       rest = kept
