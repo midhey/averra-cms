@@ -1238,6 +1238,84 @@ describe('Вход и данные ученика', () => {
     expect(exported?.state.courses.english?.lessons.second?.completedAt).toBe('2026-01-15')
   })
 
+  it('сертификат уровня сохраняется только по урокам, которые сервер засчитал', async () => {
+    const levels = LearnCourse.parse({
+      slug: 'levels',
+      content: {
+        title: 'Уровни',
+        description: '',
+        modules: [{ id: 'a1', title: 'A1', description: '', level: 'A1' }],
+      },
+      units: [
+        {
+          id: 'start',
+          access: 'free',
+          content: { title: 'Начало', description: '', moduleId: 'a1' },
+          lessons: [
+            { id: 'open', content: { title: 'Открытый', blocks: [] } },
+            { id: 'closed', access: 'locked', content: { title: 'Закрытый', blocks: [] } },
+          ],
+        },
+      ],
+    })
+    await importLearnCourses(api.db, api.demoSiteId, [levels])
+    const { id } = await login()
+    const repo = learnProgressRepo(api.db, 180)
+    const now = new Date('2026-03-10T12:00:00.000Z')
+    const lesson = (key: string) => ({
+      course: 'levels',
+      lesson: key,
+      score: 1,
+      completedAt: '2026-03-10',
+    })
+    const certificate = { course: 'levels', certificates: { a1: '2026-03-10' }, placement: null }
+    const sync = (changes: object) =>
+      repo.sync(
+        api.demoSiteId,
+        id,
+        LearnSyncBatch.parse({ id: crypto.randomUUID(), ...changes }),
+        now,
+      )
+    const certificates = async () =>
+      (await repo.export(api.demoSiteId, id, now))?.state.courses.levels?.certificates
+
+    // Гостевой прогресс: закрытый урок сервер не засчитал, а кабинет уже выдал за уровень сертификат
+    expect(
+      await sync({
+        imported: true,
+        lessons: [lesson('open'), lesson('closed')],
+        courses: [certificate],
+      }),
+    ).toEqual({ skipped: 2 })
+    expect(await certificates()).toEqual({})
+    // Сертификат отдельным пакетом, как его шлёт кабинет, — тоже не за что
+    expect(await sync({ courses: [certificate] })).toEqual({ skipped: 1 })
+    expect(await certificates()).toEqual({})
+
+    // Доступ появился, урок засчитан: сертификат приходит тем же пакетом, что и последний урок
+    const [locked] = await api.db
+      .select({ courseId: learnLessons.courseId })
+      .from(learnLessons)
+      .where(eq(learnLessons.key, 'closed'))
+    if (!locked) throw new Error('Нет урока closed')
+    await api.db.insert(learnAccess).values({
+      studentId: id,
+      courseId: locked.courseId,
+      grantedAt: new Date('2026-03-10T09:00:00.000Z'),
+    })
+    expect(await sync({ lessons: [lesson('closed')], courses: [certificate] })).toEqual({
+      skipped: 0,
+    })
+    expect(await certificates()).toEqual({ a1: '2026-03-10' })
+
+    // В уровень добавили урок: выданный сертификат остаётся и при повторной присылке
+    const wider = structuredClone(levels)
+    wider.units[0]?.lessons.push({ id: 'extra', content: { title: 'Новый', blocks: [] } })
+    await importLearnCourses(api.db, api.demoSiteId, [LearnCourse.parse(wider)])
+    expect(await sync({ courses: [certificate] })).toEqual({ skipped: 0 })
+    expect(await certificates()).toEqual({ a1: '2026-03-10' })
+  })
+
   it('перенос одного файла с двух устройств сводит опыт и активность по большему значению', async () => {
     const { id, cookie } = await login()
     const other = await login()
