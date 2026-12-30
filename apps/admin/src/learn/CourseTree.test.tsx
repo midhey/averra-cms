@@ -259,6 +259,7 @@ it('меняет доступ выбранных юнитов одним зап�
         seen: {
           course: 'course-v1',
           placement: 'bank-v1',
+          order: ['first', 'second', 'third'],
           units: { first: 'first-v1', second: 'second-v1', third: 'third-v1' },
           lessons: {
             first: 'first-lesson-v1',

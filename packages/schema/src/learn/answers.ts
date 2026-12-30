@@ -66,14 +66,19 @@ function fullD(host: string, words: readonly string[]) {
  * spaced решает, чем его считать
  */
 function numberSigns(text: string, spaced: ' −' | ' ') {
-  return text.replace(/(\s*)[-‐-―−](\s*)(?=\d)/g, (_, left: string, right: string, at: number) => {
-    const before = text.slice(0, at)
-    if (/[=<>≤≥≈≠+*/×÷([]$/.test(before)) return ' −'
-    if (!before || /[,;:]$/.test(before)) return right ? spaced : ' −'
-    if (!left) return ' '
-    // «It is -3» — знак, а «x -3» может быть и вычитанием
-    return !right && /[\p{L}']\p{L}[.!?…]*$/u.test(before) ? ' −' : spaced
-  })
+  return text.replace(
+    /(\s*)[-‐-―−](\s*)(?=\d)/g,
+    (sign, left: string, right: string, at: number) => {
+      const before = text.slice(0, at)
+      if (/[=<>≤≥≈≠+*/×÷([]$/.test(before)) return ' −'
+      // Ответ целиком из числа — это число со знаком, а не реплика с тире
+      if (!before && /^[\d\s.,]+$/.test(text.slice(at + sign.length))) return ' −'
+      if (!before || /[,;:]$/.test(before)) return right ? spaced : ' −'
+      if (!left) return ' '
+      // «It is -3» — знак, а «x -3» может быть и вычитанием
+      return !right && /[\p{L}']\p{L}[.!?…]*$/u.test(before) ? ' −' : spaced
+    },
+  )
 }
 
 function expansions(text: string): string[] {
