@@ -107,6 +107,9 @@ export type EditorPage = {
   updatedAt: string
 }
 
+const PAGE_GONE =
+  'Страницу удалили или перенесли, пока она была открыта. Сохраните правки как новую страницу — иначе они пропадут'
+
 /** Колонка редактора; на узком экране — вкладка */
 type Column = 'blocks' | 'preview' | 'fields' | 'seo'
 
@@ -545,8 +548,9 @@ export function Editor({
    * страницу или поменяли черновик: ответ один, а выход разный
    */
   async function staleFailure(error: ApiRequestError, restoring = false): Promise<DraftFailure> {
+    // По адресу может стоять уже другая страница: для правок этой она всё равно что удалена
     const exists = await pageApi.$get({ param }).then(
-      (res) => res.status !== 404,
+      async (res) => (res.status === 200 ? (await res.json()).id === page.id : res.status !== 404),
       () => true,
     )
     setStale(exists ? (restoring ? 'restore' : 'changed') : 'deleted')
@@ -563,7 +567,7 @@ export function Editor({
                 : 'Тип записей удалили вместе с его шаблоном: сохранить правки некуда'
               : exists
                 ? `${error.message}. Загрузите свежую версию — правки на этом экране пропадут. Или сохраните свои правки поверх либо как новую страницу`
-                : `${error.message}. Сохраните правки как новую страницу — иначе они пропадут`,
+                : PAGE_GONE,
       },
     }
   }
@@ -622,18 +626,19 @@ export function Editor({
     setRescuing(true)
     try {
       const res = await pageApi.$get({ param })
-      if (res.status === 404) {
+      const current = res.status === 200 ? await res.json() : undefined
+      if (res.status === 404 || (current && current.id !== page.id)) {
         setStale('deleted')
         draft.notify({
           tone: 'danger',
           text: isTemplate
             ? 'Тип записей удалили вместе с его шаблоном: сохранить правки некуда'
-            : 'Страницу удалили. Сохраните правки как новую страницу — иначе они пропадут',
+            : PAGE_GONE,
         })
         return
       }
-      if (res.status !== 200) throw await apiRequestError(res)
-      version.current = (await res.json()).updatedAt
+      if (!current) throw await apiRequestError(res)
+      version.current = current.updatedAt
       if (await draft.save({ force: true })) setStale(false)
     } catch (error) {
       draft.notify({ tone: 'danger', text: `Не удалось сохранить: ${messageOf(error)}` })

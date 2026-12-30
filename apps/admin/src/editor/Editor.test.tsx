@@ -914,6 +914,25 @@ describe('конфликт версий: правки человека не пр
     expect(screen.queryByRole('button', { name: 'Сохранить мои правки поверх' })).toBeNull()
   })
 
+  it('адрес страницы заняла другая: поверх неё не сохранить, только новой страницей', async () => {
+    const user = userEvent.setup()
+    const other = { ...published, id: crypto.randomUUID(), title: 'Статья' }
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string, init?: RequestInit) => {
+        if (init?.method === 'PUT') return draftChanged('Черновик страницы изменили')
+        if (String(url).endsWith('/pages/index')) return Response.json(other)
+        return Response.json({ items: [], maxBytes: 1024 })
+      }),
+    )
+    await renderWithRouter(<Editor site={site} page={published} />)
+    await user.type(screen.getByLabelText('Заголовок страницы'), '!')
+    await user.click(screen.getByRole('button', { name: 'Сохранить' }))
+    await screen.findByRole('button', { name: 'Сохранить как новую страницу' })
+    expect(screen.queryByRole('button', { name: 'Сохранить мои правки поверх' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Загрузить свежую версию' })).toBeNull()
+  })
+
   it('страницу удалили вместе с разделом: копия встаёт на верхний уровень', async () => {
     const user = userEvent.setup()
     const slugs: string[] = []

@@ -540,6 +540,10 @@ describe('удаление раздела', () => {
   })
 })
 
+/** Удаление, как из админки: страница названа, по адресу — именно она */
+const removeSeen = async (slug: string) =>
+  send('DELETE', `${pageUrl(slug)}?page=${(await rowOf(slug)).id}`)
+
 describe('ссылки на прежний адрес держат страницу-документ', () => {
   const zapis = (policyUrl: string) => ({
     title: 'Запись',
@@ -584,7 +588,7 @@ describe('ссылки на прежний адрес держат страни�
   it('форма: вернули старую версию со ссылкой на прежний адрес — политику не удалить', async () => {
     await movedPolicy()
     expect(await locationOf('/politika/')).toBe('/docs/politika/')
-    const res = await send('DELETE', pageUrl('docs/politika'))
+    const res = await removeSeen('docs/politika')
     expect(res.status).toBe(409)
     expect(await messageOf(res)).toContain('политика формы «Заявка» на странице /zapis')
     expect(await slugs()).toContain('docs/politika')
@@ -595,9 +599,9 @@ describe('ссылки на прежний адрес держат страни�
     await movedPolicy()
     // Черновик на прежнем адресе ссылку не забирает: на сайте его нет
     await add('politika', { title: 'Новая политика', publish: false })
-    expect((await send('DELETE', pageUrl('docs/politika'))).status).toBe(409)
+    expect((await removeSeen('docs/politika')).status).toBe(409)
     await ok(await send('POST', `${pageUrl('politika')}/publish`))
-    expect((await send('DELETE', pageUrl('docs/politika'))).status).toBe(204)
+    expect((await removeSeen('docs/politika')).status).toBe(204)
     expect((await send('DELETE', pageUrl('politika'))).status).toBe(409)
   })
 
@@ -606,7 +610,7 @@ describe('ссылки на прежний адрес держат страни�
     await add('tmp', { title: 'Черновик', publish: false })
     await ok(await move('tmp', { parent: null, segment: 'politika' }))
     expect(await locationOf('/politika/')).toBe('/docs/politika/')
-    expect((await send('DELETE', pageUrl('docs/politika'))).status).toBe(409)
+    expect((await removeSeen('docs/politika')).status).toBe(409)
 
     // Уехал: ссылка формы с самого начала вела на политику, а не на него
     await ok(await move('politika', { parent: null, segment: 'tmp' }))
@@ -638,7 +642,7 @@ describe('ссылки на прежний адрес держат страни�
     await ok(
       await send('PATCH', `${base}/settings`, { redirects: [{ from: '/sale', to: '/akcia/' }] }),
     )
-    const res = await send('DELETE', pageUrl('skidki'))
+    const res = await removeSeen('skidki')
     expect(res.status).toBe(409)
     expect(await messageOf(res)).toContain('/sale → /akcia/')
   })
@@ -679,6 +683,8 @@ describe('старая вкладка', () => {
     const again = await remove()
     expect(again.status).toBe(409)
     expect(await messageOf(again)).toContain('другая страница')
+    // Прежняя админка id не передаёт
+    expect((await send('DELETE', pageUrl('a'))).status).toBe(409)
     expect((await rowOf('a')).title).toBe('Статья')
     // Переносит такое окно тоже не её
     const res = await move('a', { parent: null, segment: 'b', page: id })

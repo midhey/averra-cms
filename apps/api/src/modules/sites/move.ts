@@ -529,6 +529,9 @@ export function movePage(
   })
 }
 
+const wasMoved = async (tx: Tx, pageId: string) =>
+  (await tx.select().from(pageMoves).where(eq(pageMoves.pageId, pageId)).limit(1)).length > 0
+
 /** По адресу уже не та страница, которую видел человек: ту перенесли или удалили */
 const isOther = (page: { id: string }, expected: string | undefined) =>
   expected !== undefined && page.id !== expected
@@ -557,6 +560,11 @@ export function removePage(
     const removed = rows.find((page) => page.slug === slug)
     if (removed && isOther(removed, expected)) return { kind: 'changed' as const }
     if (removed) {
+      // Вкладка прежней админки страницу не называет. На адрес, куда страницу перенесли, она могла
+      // решить удалить не её
+      if (expected === undefined && (await wasMoved(tx, removed.id))) {
+        return { kind: 'changed' as const }
+      }
       const live = removed.published
         ? [{ slug, addresses: await pageAddresses(tx, siteId, removed) }]
         : []
