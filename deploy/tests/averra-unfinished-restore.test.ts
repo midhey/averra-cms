@@ -67,6 +67,15 @@ describe('незаконченное восстановление', () => {
     expect(srv.state('backup-last.json')).toMatchObject({ ok: true })
   })
 
+  it('состояние не записалось (нет места) — отказ всё равно называет причину и команду', () => {
+    const { srv, name } = halfway({})
+    const run = srv.run(['backup'], { writeFailsOn: 'mktemp .*/\\.state\\.' })
+    expect(run.status).toBe(1)
+    expect(run.stderr).toContain('бэкап не сделан, прежние не тронуты')
+    expect(run.stderr).toContain('averra.sh restore --rollback')
+    expect(srv.backups()).toEqual([name])
+  })
+
   it.each([
     [['update', '--version', '0.7.0', '--yes'], 'обновление не начато'],
     [['voice', 'on'], 'озвучка не переключена'],

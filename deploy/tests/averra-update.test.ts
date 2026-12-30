@@ -22,6 +22,7 @@ describe('обновление', () => {
       expect.stringMatching(/^docker compose -f \S+\/\.next\/compose\.yaml pull$/),
       // Прежний API остановлен до дампа: всё, что он принял, есть в бэкапе
       'docker compose stop api',
+      expect.stringMatching(/^docker compose run --rm .* api -c cd \/data\/ && find media /),
       'docker compose exec -T postgres pg_dump -U averra -d averra -Fc',
       expect.stringMatching(/^docker compose run --rm --no-deps -T --entrypoint sh api -c tar /),
       'docker compose up -d api',

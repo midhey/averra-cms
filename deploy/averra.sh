@@ -1400,7 +1400,7 @@ cmd_backup() {
   if restore_unfinished; then
     now="$(now_iso)"
     write_state backup-last.json \
-      "$(backup_state "$(stamp)-$kind" "$kind" "$now" false false '' '' off "$RESTORE_PROBLEM")"
+      "$(backup_state "$(stamp)-$kind" "$kind" "$now" false false '' '' off "$RESTORE_PROBLEM")" || true
     fail "бэкап не сделан, прежние не тронуты: $RESTORE_PROBLEM. $RESTORE_HINT"
   fi
   do_backup "$kind" || exit 1
@@ -2437,10 +2437,45 @@ resume_backup() {
 # выгрузке — следующий update доделает только её (шаг finishing)
 update_finish() {
   # update_finish <итог> <база восстановлена> <причина> [<отложенная база>] [<страховочный дамп>]
-  run_set PHASE finishing
-  run_set RESULT "$1"
-  update_state "$@"
+  # Итог — раньше шага: обрыв между ними оставляет прежний шаг, и повтор просто проходит его заново,
+  # а шаг finishing без итога значил бы «чем кончилось — неизвестно». Не записались (нет места) —
+  # не беда: отметка снимается в конце finish_run
+  run_set RESULT "$1" || true
+  run_set PHASE finishing || true
+  update_state "$@" || true
   finish_run "$1"
+}
+
+# Итог обновления, если обрыв пришёлся на его запись: по версии в .env и шагу. Прежний averra.sh
+# писал шаг finishing раньше итога, а «Состояние» пишется после обоих — оно могло остаться «идёт
+# обновление». Печатает итог
+settle_finished() {
+  local result db_restored=false
+  result="$(run_get RESULT)"
+  if [[ -n "$result" ]] &&
+    ! grep -q '"result":"in-progress"' "$STATE_DIR/update-last.json" 2>/dev/null; then
+    printf '%s' "$result"
+    return
+  fi
+  if [[ -z "$result" ]]; then
+    if [[ "$(env_get AVERRA_VERSION)" == "$(run_get TO)" ]]; then
+      result=updated
+    elif ! previous_works >&2; then
+      result=rollback-failed
+    elif [[ "$(run_get STEP)" == rollback ]]; then
+      result=rolled-back
+    else
+      result=failed
+    fi
+  fi
+  if [[ "$result" == updated ]]; then
+    update_state updated false '' || true
+  else
+    [[ "$(run_get RESTORED)" != 1 ]] || db_restored=true
+    update_state "$result" "$db_restored" 'процесс прервался, когда записывал итог: подробности — в update.log на сервере' \
+      "$([[ $db_restored == false ]] || run_get KEPT)" "$([[ $db_restored == false ]] || run_get KEPT_DUMP)" || true
+  fi
+  printf '%s' "$result"
 }
 
 # Хвост обновления (update_finish и шаг finishing после обрыва). Отметка снимается последней:
@@ -2465,10 +2500,38 @@ finish_run() {
 next_ensure_dirs() {
   local next="$1" copy="$AVERRA_DIR/.averra-next.sh"
   [[ -s "$next/averra.sh" ]] || return 0
-  install -m 700 "$next/averra.sh" "$copy"
-  "$BASH" "$copy" ensure-dirs ||
+  if ! install -m 700 "$next/averra.sh" "$copy" || ! "$BASH" "$copy" ensure-dirs; then
     say 'averra.sh новой версии не подготовил свои папки (ensure-dirs) — оставлены прежние'
+  fi
   rm -f "$copy"
+}
+
+# Файлы новой версии и копия прежнего compose.yaml готовятся рядом с рабочими, пока прежняя версия
+# ещё работает, и встают на место переименованием: оно не требует места на диске и не бывает
+# наполовину. Запись прямо поверх рабочего compose.yaml при полном диске оставила бы установку без
+# него и с остановленным API
+COMPOSE_NEXT="$AVERRA_DIR/compose.yaml.next"
+COMPOSE_PREV="$AVERRA_DIR/compose.yaml.prev"
+SCRIPT_NEXT="$AVERRA_DIR/averra.sh.new"
+
+# place_copy <откуда> <куда> <права> — целая копия или никакой
+place_copy() {
+  if install -m "$3" "$1" "$2.tmp" && cmp -s "$1" "$2.tmp" && mv -f "$2.tmp" "$2"; then return 0; fi
+  rm -f "$2.tmp"
+  return 1
+}
+
+prepare_next() {
+  local next="$1"
+  place_copy "$next/compose.yaml" "$COMPOSE_NEXT" 644 &&
+    place_copy "$next/averra.sh" "$SCRIPT_NEXT" 700 &&
+    place_copy "$AVERRA_DIR/compose.yaml" "$COMPOSE_PREV" 644 &&
+    run_set PREV_SAVED 1
+}
+
+drop_next() {
+  rm -rf "$AVERRA_DIR/.next"
+  rm -f "$COMPOSE_NEXT" "$SCRIPT_NEXT"
 }
 
 # Образы прошлых версий: на диске остаются текущая и прежняя (её берёт откат). Версия — это
@@ -2503,12 +2566,16 @@ prune_images() {
 complete_update() {
   local next="$AVERRA_DIR/.next"
   if [[ -s "$next/averra.sh" ]]; then
-    install -m 700 "$next/averra.sh" "$AVERRA_DIR/averra.sh.new"
-    mv -f "$AVERRA_DIR/averra.sh.new" "$AVERRA_DIR/averra.sh"
+    # Готовая копия лежит с начала обновления (prepare_next). Нет её — обновление начинал averra.sh
+    # прежней версии
+    if ! { cmp -s "$next/averra.sh" "$SCRIPT_NEXT" || place_copy "$next/averra.sh" "$SCRIPT_NEXT" 700; } ||
+      ! mv -f "$SCRIPT_NEXT" "$AVERRA_DIR/averra.sh"; then
+      say "averra.sh новой версии не записался (есть ли место на диске?): оставлен прежний. Взять новый: docker run --rm --entrypoint cat <образ API>:$(run_get TO) /app/deploy/averra.sh"
+    fi
   else
     say 'averra.sh новой версии не нашёлся (.next): оставлен прежний'
   fi
-  rm -rf "$next"
+  drop_next
   say "Готово: версия $(run_get TO). Бэкап перед обновлением — $(run_get BACKUP)"
   update_finish updated false ''
 }
@@ -2526,6 +2593,14 @@ postpone_rollback() {
   exit 3
 }
 
+# На диск не пишется то, без чего откат нельзя ни продолжить, ни повторить (версия в .env, имя
+# отложенной базы): как и с молчащей базой, это не итог — отметка остаётся, повтор доводит откат
+rollback_blocked() {
+  update_state in-progress "${db_restored:-false}" 'файлы установки не записались: откат не закончен (есть ли место на диске?)' || true
+  printf 'Ошибка: %s — откат не закончен, админка и приём заявок пока не работают. Освободите место на диске и повторите: %s/averra.sh update --version %s (сначала доведёт откат)\n' "$1" "$AVERRA_DIR" "$(run_get TO)" >&2
+  exit 3
+}
+
 # Шаг восстановления не прошёл, но виновата могла быть связь с базой, пропавшая на минуту: дождаться
 # базы и повторить. Код 1 — база отвечает, а попытки кончились: дело не в связи
 ROLLBACK_ATTEMPTS=3
@@ -2538,7 +2613,10 @@ rollback_retry() {
 
 # Откат на прежние .env и compose.yaml; база — из бэкапа, если миграции новой версии прошли.
 # Рабочая база при этом не удаляется: новая версия могла успеть принять заявки. Выходит из
-# процесса: 1 — откат удался, 2 — нет (нужен человек), 3 — не закончен: база не ответила
+# процесса: 1 — откат удался, 2 — нет (нужен человек), 3 — не закончен: база не ответила или на
+# диске нет места. ROLLBACK_REASON — новая версия даже не запускалась: её файлы не встали на место
+ROLLBACK_REASON=''
+
 rollback_update() {
   local from to backup before after kept kept_dump='' db_restored=false
   from="$(run_get FROM)"
@@ -2549,26 +2627,39 @@ rollback_update() {
   [[ "$(run_get RESTORED)" != 1 ]] || db_restored=true
   # На каком шаге новая версия не прошла (запуск и миграции или проверка) — для админки. Повтор
   # отката (обрыв посреди него) шаг не переписывает
+  # Ни то, ни другое решений не меняет: не записалось (нет места) — откат идёт дальше. Шаг switch с
+  # прежней версией в .env повтор тоже разберёт как откат
   [[ -n "$(run_get FAILED_STEP)" || "$(run_get STEP)" == rollback ]] ||
-    run_set FAILED_STEP "$(run_get STEP)"
-  run_set PHASE rollback
+    run_set FAILED_STEP "$(run_get STEP)" || true
+  run_set PHASE rollback || true
   update_step rollback
-  step "Версия $to не прошла проверку (API или Caddy не работают) — откатываю на $from"
+  if [[ -n "$ROLLBACK_REASON" ]]; then
+    step "Не переключилось на $to ($ROLLBACK_REASON) — откатываю на $from"
+  else
+    step "Версия $to не прошла проверку (API или Caddy не работают) — откатываю на $from"
+  fi
   # Сначала остановить новый API: пока он перезапускается по кругу, он может применить миграции
   # сразу после подсчёта, и прежний образ встал бы на новую схему без восстановления базы
   compose stop api || true
-  env_set AVERRA_VERSION "$from"
+  [[ "$(env_get AVERRA_VERSION)" == "$from" ]] || env_set AVERRA_VERSION "$from" ||
+    rollback_blocked 'прежняя версия не записалась в .env'
   # compose.yaml.prev — только копия этого обновления (PREV_SAVED): файл от прошлого обновления
-  # вернул бы конфигурацию позапрошлой версии
-  [[ "$(run_get PREV_SAVED)" != 1 || ! -f "$AVERRA_DIR/compose.yaml.prev" ]] ||
-    cp -p "$AVERRA_DIR/compose.yaml.prev" "$AVERRA_DIR/compose.yaml"
+  # вернул бы конфигурацию позапрошлой версии. Переименованием: место на диске для него не нужно.
+  # Файла уже нет — прошлая попытка отката его вернула
+  [[ "$(run_get PREV_SAVED)" != 1 || ! -f "$COMPOSE_PREV" ]] ||
+    mv -f "$COMPOSE_PREV" "$AVERRA_DIR/compose.yaml" ||
+    rollback_blocked 'прежний compose.yaml не встал на место'
   if db_external; then rollback_external_db; else rollback_own_db; fi
   [[ "$db_restored" == true ]] || { kept=''; kept_dump=''; }
-  rm -rf "$AVERRA_DIR/.next"
+  drop_next
   # Готовность не наступает и из-за молчащей базы: дождаться её и проверить ещё раз
   if previous_works || { wait_db_number db_exists averra >/dev/null || postpone_rollback started; previous_works; }; then
-    update_finish rolled-back "$db_restored" "версия $to не прошла проверку готовности" "$kept" "$kept_dump"
-    printf 'Ошибка: обновление до %s не прошло проверку — работает прежняя версия %s. Лог новой версии: docker compose logs api caddy\n' "$to" "$from" >&2
+    update_finish rolled-back "$db_restored" "${ROLLBACK_REASON:-версия $to не прошла проверку готовности}" "$kept" "$kept_dump"
+    if [[ -n "$ROLLBACK_REASON" ]]; then
+      printf 'Ошибка: %s Работает прежняя версия %s\n' "$ROLLBACK_REASON" "$from" >&2
+    else
+      printf 'Ошибка: обновление до %s не прошло проверку — работает прежняя версия %s. Лог новой версии: docker compose logs api caddy\n' "$to" "$from" >&2
+    fi
     exit 1
   fi
   db_answers || postpone_rollback started
@@ -2610,14 +2701,14 @@ rollback_own_db() {
     [[ ! "$before" =~ ^[0-9]+$ || "$after" != "$before" ]] || return 0
     if [[ -z "$kept" ]]; then
       kept="${ROLLED_BACK_PREFIX}$(date -u +%Y%m%d_%H%M%S)"
-      run_set KEPT "$kept"
+      run_set KEPT "$kept" || rollback_blocked 'имя отложенной базы не записалось в отметку обновления'
     fi
     say "Миграции новой версии успели примениться ($before → $after): восстанавливаю базу из $backup"
     code=0
     restore_database "$BACKUP_DIR/$backup" "$kept" || code=$?
     [[ $code -ne 0 ]] || break
     if rollback_retry "$attempt"; then continue; fi
-    rm -rf "$AVERRA_DIR/.next"
+    drop_next
     if [[ $code -eq 2 ]]; then
       update_finish rollback-failed "$db_restored" 'база не восстановилась из бэкапа, рабочая база не на своём месте' "$kept"
       printf 'Ошибка: откат не удался — рабочая база под именем %s, верните её (команда выше); пока базы averra нет, срок хранения бэкапов её не удалит. Бэкап: %s\n' "$kept" "$BACKUP_DIR/$backup" >&2
@@ -2628,7 +2719,8 @@ rollback_own_db() {
     exit 2
   done
   db_restored=true
-  run_set RESTORED 1
+  # Не записалось — повтор увидит обе базы и поймёт сам
+  run_set RESTORED 1 || true
   say "Данные, которые новая версия успела принять после бэкапа $backup (заявки, правки), — в базе $kept. Она удалится вместе со старыми бэкапами (BACKUP_KEEP дней); посмотреть: docker compose --project-directory $AVERRA_DIR exec postgres psql -U averra -d $kept"
 }
 
@@ -2647,13 +2739,13 @@ rollback_external_db() {
     # Страховочный дамп снят при миграциях новой версии, а сейчас их снова прежнее число: загрузка
     # бэкапа прошла, обрыв был после неё
     db_restored=true
-    run_set RESTORED 1
+    run_set RESTORED 1 || true
     return 0
   fi
   [[ ! "$before" =~ ^[0-9]+$ || "$after" != "$before" ]] || return 0
   if [[ -z "$kept_dump" ]]; then
     kept_dump="$(basename -- "$(safety_dump_path rolled-back)")"
-    run_set KEPT_DUMP "$kept_dump"
+    run_set KEPT_DUMP "$kept_dump" || rollback_blocked 'имя страховочного дампа не записалось в отметку обновления'
   fi
   say "Миграции новой версии успели примениться ($before → $after): восстанавливаю базу из $backup в ту же базу одной транзакцией"
   until [[ -s "$BACKUP_DIR/$kept_dump" ]] || save_safety_dump "$BACKUP_DIR/$kept_dump"; do
@@ -2661,7 +2753,7 @@ rollback_external_db() {
       attempt=$((attempt + 1))
       continue
     fi
-    rm -rf "$AVERRA_DIR/.next"
+    drop_next
     update_finish rollback-failed false 'не снялся страховочный дамп базы: она не восстановлена из бэкапа'
     printf 'Ошибка: откат не удался — не снялся страховочный дамп текущей базы (база не ответила?), поэтому база не восстанавливалась из бэкапа и осталась на миграциях новой версии. Бэкап: %s. Когда база ответит: averra.sh restore %s\n' "$BACKUP_DIR/$backup" "$backup" >&2
     exit 2
@@ -2673,13 +2765,13 @@ rollback_external_db() {
       attempt=$((attempt + 1))
       continue
     fi
-    rm -rf "$AVERRA_DIR/.next"
+    drop_next
     update_finish rollback-failed false 'база не восстановилась из бэкапа перед обновлением (транзакция откатилась)' '' "$kept_dump"
     printf 'Ошибка: откат не удался — база не восстановилась из бэкапа: транзакция откатилась, база на миграциях новой версии. Бэкап: %s. Восстановите руками: averra.sh restore %s\n' "$BACKUP_DIR/$backup" "$backup" >&2
     exit 2
   done
   db_restored=true
-  run_set RESTORED 1
+  run_set RESTORED 1 || true
 }
 
 # Прошлое обновление оборвалось (есть отметка, а процесса нет — замок наш): довести его до конца.
@@ -2693,7 +2785,7 @@ recover_update() {
   case "$phase" in
     prepare | backup)
       # .env и compose.yaml ещё прежние; API мог остаться остановленным на время бэкапа
-      rm -rf "$AVERRA_DIR/.next"
+      drop_next
       if compose up -d && wait_ready && services_running; then
         say "Работает прежняя версия $from, ничего не менялось"
         update_finish failed false 'обновление прервалось до запуска новой версии'
@@ -2715,7 +2807,7 @@ recover_update() {
       ;;
     rollback) rollback_update ;;
     finishing)
-      result="$(run_get RESULT)"
+      result="$(settle_finished)"
       finish_run "$result"
       case "$result" in
         rolled-back) fail "прошлое обновление до $to откатилось на $from: повторите, когда причина будет устранена" ;;
@@ -2782,7 +2874,7 @@ update_run() {
   if ! docker run --rm --entrypoint cat "$api_image:$target" "/app/deploy/$compose_source" >"$next/compose.yaml" ||
     ! docker run --rm --entrypoint cat "$api_image:$target" /app/deploy/averra.sh >"$next/averra.sh" ||
     [[ ! -s "$next/compose.yaml" || ! -s "$next/averra.sh" ]]; then
-    rm -rf "$next"
+    drop_next
     update_finish failed false "в образе нет $compose_source или averra.sh"
     fail "не удалось взять $compose_source и averra.sh из образа новой версии, ничего не менялось"
   fi
@@ -2792,9 +2884,15 @@ update_run() {
   local next_compose=(-f "$next/compose.yaml")
   [[ ! -f "$AVERRA_DIR/compose.override.yaml" ]] || next_compose+=(-f "$AVERRA_DIR/compose.override.yaml")
   if ! AVERRA_VERSION="$target" compose "${next_compose[@]}" pull; then
-    rm -rf "$next"
+    drop_next
     update_finish failed false 'образы новой версии не скачались'
     fail 'образы новой версии не скачались, ничего не менялось'
+  fi
+  # Всё, что понадобится для переключения и для возврата, — на диске до остановки API
+  if ! prepare_next "$next"; then
+    drop_next
+    update_finish failed false 'файлы новой версии не записались: нет места на диске?'
+    fail 'файлы новой версии не записались (есть ли место на диске?), ничего не менялось'
   fi
 
   # 3. API останавливается до бэкапа: с этой минуты заявки и правки не принимаются, и бэкап —
@@ -2805,28 +2903,32 @@ update_run() {
   update_step backup
   step 'Останавливаю API на время бэкапа: сайт открыт, админка и приём заявок — нет'
   if ! compose stop api; then
-    rm -rf "$next"
+    drop_next
     compose up -d api >/dev/null 2>&1 || true
     update_finish failed false 'API не остановился перед бэкапом'
     fail 'API не остановился перед бэкапом, ничего не менялось'
   fi
   if ! do_backup pre-update 1; then
-    rm -rf "$next"
+    drop_next
     compose up -d api || true
     wait_ready || true
     update_finish failed false 'бэкап перед обновлением не удался'
     fail 'бэкап перед обновлением не удался, ничего не менялось: прежняя версия снова запущена'
   fi
-  run_set BACKUP "$BACKUP_NAME"
-  run_set BACKUP_DONE "${BACKUP_DONE[*]}"
+  # API стоит: не записалась отметка (место съел бэкап) — вернуть прежнюю версию, а не выйти с
+  # остановленным API. Без бэкапа и числа миграций в отметке откатывать было бы не на что
   before="$(count_migrations averra 2>/dev/null || true)"
-  run_set BEFORE "$before"
+  if ! run_set BACKUP "$BACKUP_NAME" || ! run_set BACKUP_DONE "${BACKUP_DONE[*]}" ||
+    ! run_set BEFORE "$before" || ! run_set PHASE switch; then
+    drop_next
+    compose up -d api || true
+    wait_ready || true
+    update_finish failed false 'отметка обновления не записалась: нет места на диске?'
+    fail 'отметка обновления не записалась (есть ли место на диске?), ничего не менялось: прежняя версия снова запущена'
+  fi
 
-  # 4. Новая версия: .env и compose.yaml (прежние — рядом), API применит миграции при старте.
-  # Копия прежнего compose.yaml — до шага switch и с отметкой: откат с этого шага берёт только её
-  cp -p "$AVERRA_DIR/compose.yaml" "$AVERRA_DIR/compose.yaml.prev"
-  run_set PREV_SAVED 1
-  run_set PHASE switch
+  # 4. Новая версия: .env и compose.yaml, API применит миграции при старте. Копия прежнего
+  # compose.yaml лежит рядом с начала обновления (prepare_next, PREV_SAVED): откат берёт только её
   update_step migrate
   step "Запускаю $target"
   # Версия без озвучки про сервис voice не знает, и compose up оставил бы его контейнер работать:
@@ -2836,9 +2938,12 @@ update_run() {
     compose --profile voice rm -sf voice ||
       say 'Контейнер озвучки не удалился (причина выше): уберите его вручную, docker ps и docker rm -f'
   fi
-  install -m 644 "$next/compose.yaml" "$AVERRA_DIR/compose.yaml"
-  env_set AVERRA_PREVIOUS_VERSION "$current"
-  env_set AVERRA_VERSION "$target"
+  # Не переключилось — тот же откат, что и у неподнявшейся версии: он вернёт прежние файлы
+  if ! mv -f "$COMPOSE_NEXT" "$AVERRA_DIR/compose.yaml" ||
+    ! env_set AVERRA_PREVIOUS_VERSION "$current" || ! env_set AVERRA_VERSION "$target"; then
+    ROLLBACK_REASON="файлы версии $target не записались: нет места на диске?"
+    rollback_update
+  fi
   # Папки, которые монтирует compose.yaml новой версии, — до её запуска: иначе Docker создал бы
   # их сам от root, и API в них не писал бы. Знает их только новый averra.sh: его команда
   # ensure-dirs (договор между версиями, как install-units) — из папки установки, а не из .next:

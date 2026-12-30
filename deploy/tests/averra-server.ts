@@ -92,6 +92,8 @@ export type Fakes = {
   mvBackFailsOn?: string
   /** Перенос этой записи (содержимое бэкапа) из корня тома в .averra-restore-aside падает */
   mvAsideFailsOn?: string
+  /** На диск не пишется: install, cp или mktemp с аргументами под это выражение bash падает */
+  writeFailsOn?: string
   /** rmdir падает: обрыв между возвратом последней папки и уборкой служебных */
   rmdirFails?: boolean
   /**
@@ -219,6 +221,19 @@ fi
 exec /usr/bin/mv "$@"
 `
 
+/**
+ * install, cp и mktemp: с аргументами под FAKE_WRITE_FAILS_ON — как при полном диске: в файле
+ * назначения остаётся начало, код 1. Остальные вызовы — настоящие
+ */
+const fakeWriter = (name: string) => `#!/usr/bin/env bash
+if [[ -n "\${FAKE_WRITE_FAILS_ON:-}" && "${name} $*" =~ $FAKE_WRITE_FAILS_ON ]]; then
+  [[ ${name} == mktemp ]] || head -c 5 "\${@: -2:1}" > "\${@: -1}"
+  echo "${name}: No space left on device" >&2
+  exit 1
+fi
+exec /usr/bin/${name} "$@"
+`
+
 const FAKE_DOCKER = readFileSync(
   fileURLToPath(new URL('./fake-docker.sh', import.meta.url)),
   'utf8',
@@ -303,6 +318,7 @@ printf 'Filesystem 1024-blocks Used Available Capacity Mounted on\\nfake 9999999
   write('setsid', '#!/usr/bin/env bash\nexec "$@"\n')
   write('systemd-run', FAKE_SYSTEMD_RUN)
   write('mv', FAKE_MV)
+  for (const name of ['install', 'cp', 'mktemp']) write(name, fakeWriter(name))
   write(
     'rmdir',
     `#!/usr/bin/env bash
@@ -372,6 +388,7 @@ exec /usr/bin/rmdir "$@"
     if (fakes.mvBackFailsOn) env.FAKE_MV_BACK_FAILS_ON = fakes.mvBackFailsOn
     if (fakes.mvAsideFailsOn) env.FAKE_MV_ASIDE_FAILS_ON = fakes.mvAsideFailsOn
     if (fakes.rmdirFails) env.FAKE_RMDIR_FAILS = '1'
+    if (fakes.writeFailsOn) env.FAKE_WRITE_FAILS_ON = fakes.writeFailsOn
     if (fakes.extDown) env.FAKE_EXT_DOWN = '1'
     if (fakes.loadFails) env.FAKE_LOAD_FAILS = '1'
     if (fakes.killSelfOn) env.FAKE_KILL_SELF_ON = fakes.killSelfOn
