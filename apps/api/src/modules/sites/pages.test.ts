@@ -58,6 +58,12 @@ async function getPage(siteId: string, slug: string) {
   return res.json()
 }
 
+const remove = async (siteId: string, slug: string) =>
+  sites[':siteId'].pages[':slug'].$delete({
+    param: { siteId, slug },
+    query: { page: (await getPage(siteId, slug)).id },
+  })
+
 async function publishedSlugs(siteId: string) {
   const res = await sites[':siteId'].snapshot.$get({ param: { siteId } })
   if (res.status !== 200) throw new Error(`Ожидали 200, пришёл ${res.status}`)
@@ -296,13 +302,13 @@ describe('создание страницы', () => {
 describe('удаление страницы', () => {
   it('удаляет страницу: её нет ни в списке, ни на сайте', async () => {
     const site = await newSite()
-    await createPage(site.id, 'akciya', 'hero')
+    const query = { page: (await createPage(site.id, 'akciya', 'hero')).id }
     const param = { siteId: site.id, slug: 'akciya' }
     const page = sites[':siteId'].pages[':slug']
     await page.publish.$post({ param, json: {} })
     expect(await publishedSlugs(site.id)).toEqual(['akciya'])
 
-    const res = await page.$delete({ param })
+    const res = await page.$delete({ param, query })
     expect(res.status).toBe(204)
     expect(await res.text()).toBe('')
 
@@ -311,7 +317,7 @@ describe('удаление страницы', () => {
     expect((await page.$get({ param })).status).toBe(404)
 
     // Второй раз удалять нечего
-    const again = await page.$delete({ param })
+    const again = await page.$delete({ param, query })
     expect(again.status).toBe(404)
     expect(await again.json()).toEqual({
       error: { code: 'not_found', message: 'Страница не найдена' },
@@ -346,7 +352,7 @@ describe('удаление страницы', () => {
       .set({ settings: { url: 'https://example.ru', redirects } })
       .where(eq(sitesTable.id, site.id))
 
-    const res = await page.$delete({ param: { siteId: site.id, slug: 'sale' } })
+    const res = await remove(site.id, 'sale')
     expect(res.status).toBe(409)
     const { error } = (await res.json()) as {
       error: { message: string; issues: { path: string; message: string }[] }
@@ -360,13 +366,13 @@ describe('удаление страницы', () => {
     expect(await publishedSlugs(site.id)).toContain('sale')
 
     // Черновик на сайте не виден: редирект на него и так ведёт в никуда — удалить можно
-    expect((await page.$delete({ param: { siteId: site.id, slug: 'chernovik' } })).status).toBe(204)
+    expect((await remove(site.id, 'chernovik')).status).toBe(204)
     // Редиректы убрали — страница удаляется
     await db
       .update(sitesTable)
       .set({ settings: { url: 'https://example.ru', redirects: redirects.slice(2) } })
       .where(eq(sitesTable.id, site.id))
-    expect((await page.$delete({ param: { siteId: site.id, slug: 'sale' } })).status).toBe(204)
+    expect((await remove(site.id, 'sale')).status).toBe(204)
   })
 
   it('главная и 404 окном не бывают: window у них — 400 по-русски, обычная страница — можно', async () => {
@@ -418,8 +424,7 @@ describe('удаление страницы', () => {
         },
       ],
     })
-    const remove = (siteId: string, slug: string) =>
-      sites[':siteId'].pages[':slug'].$delete({ param: { siteId, slug } })
+
     const issuesOf = async (res: { json(): Promise<unknown> }) =>
       ((await res.json()) as { error: { message: string; issues: { path: string }[] } }).error
 
@@ -467,6 +472,35 @@ describe('удаление страницы', () => {
       expect((await remove(site.id, 'zayavka')).status).toBe(204)
       expect((await remove(site.id, 'consent')).status).toBe(204)
       expect((await remove(site.id, 'privacy')).status).toBe(204)
+    })
+
+    it('удаление учитывает домен и прежний адрес документа формы', async () => {
+      const site = await newSite()
+      await db
+        .update(sitesTable)
+        .set({ settings: { url: 'https://example.ru' } })
+        .where(eq(sitesTable.id, site.id))
+      await insertPage(site.id, 'pravila')
+      const moved = await sites[':siteId'].pages[':slug'].move.$post({
+        param: { siteId: site.id, slug: 'pravila' },
+        json: { parent: null, segment: 'rules' },
+      })
+      expect(moved.status).toBe(200)
+      await insertPage(site.id, 'zayavka')
+      for (const policyUrl of [
+        '//example.ru/rules/',
+        'http://example.ru/rules/',
+        'https://example.ru/%70ravila/',
+        '//other.ru/rules/',
+      ]) {
+        await db
+          .update(pagesTable)
+          .set({ published: formPage({ policyUrl }) as unknown as PageContent })
+          .where(and(eq(pagesTable.siteId, site.id), eq(pagesTable.slug, 'zayavka')))
+        const res = await remove(site.id, 'rules')
+        expect(res.status, policyUrl).toBe(policyUrl.includes('other.ru') ? 204 : 409)
+        if (res.status === 409) expect((await issuesOf(res)).issues[0]?.path).toBe('legal')
+      }
     })
 
     it('документ формы узнаёт и по полному адресу этого сайта', async () => {
@@ -528,9 +562,7 @@ describe('удаление страницы', () => {
     const second = await newSite()
     await createPage(first.id, 'o-nas')
     await createPage(second.id, 'o-nas')
-    const res = await sites[':siteId'].pages[':slug'].$delete({
-      param: { siteId: first.id, slug: 'o-nas' },
-    })
+    const res = await remove(first.id, 'o-nas')
     expect(res.status).toBe(204)
     expect(await slugsOf(first.id)).toEqual(['index'])
     expect(await slugsOf(second.id)).toEqual(['index', 'o-nas'])
@@ -583,9 +615,7 @@ describe('страницы со старыми адресами', () => {
     })
     expect(history.status).toBe(200)
 
-    const removed = await sites[':siteId'].pages[':slug'].$delete({
-      param: { siteId: site.id, slug: 'a-' },
-    })
+    const removed = await remove(site.id, 'a-')
     expect(removed.status).toBe(204)
     expect(await slugsOf(site.id)).toEqual(['index'])
   })
@@ -650,7 +680,10 @@ describe('версия черновика страницы', () => {
     const site = await newSite()
     const opened = await createPage(site.id, 'promo')
     const param = { siteId: site.id, slug: 'promo' }
-    const removed = await sites[':siteId'].pages[':slug'].$delete({ param })
+    const removed = await sites[':siteId'].pages[':slug'].$delete({
+      param,
+      query: { page: opened.id },
+    })
     expect(removed.status).toBe(204)
 
     const saved = await sites[':siteId'].pages[':slug'].$put({

@@ -269,6 +269,56 @@ describe('снимок сайта', () => {
     expect((await labels())?.at(-1)).toEqual(['term', 'Срок, обещал Иванов'])
   })
 
+  it('снимок скрывает подпись повтора обложки, декоративное описание и настройки шаблона', async () => {
+    await type({ preset: 'services' })
+    const mediaId = await upload()
+    const unused = await upload()
+    await ok(
+      await saveType('uslugi', {
+        fields: [{ type: 'image', name: 'photo', label: 'Фото квартиры Иванова', inCard: true }],
+      }),
+    )
+    const blocks = [
+      hero,
+      { id: 'f', type: 'record-fields', props: { items: [{ field: 'photo' }] } },
+    ]
+    const content = {
+      blocks,
+      seo: { description: 'Служебное описание', image: { mediaId: unused } },
+      window: { title: 'Служебное окно' },
+    }
+    await ok(await send('PUT', pageUrl('-uslugi'), { title: 'Шаблон', content }))
+    await publishPage('-uslugi')
+    await publishPage('uslugi')
+    const photo = { mediaId, decorative: true, alt: 'Иванов, квартира 32' }
+    await add('uslugi', 'a', { values: { photo }, seo: { imageAlt: 'Интерьер' } })
+    const snapshot = await api.snapshot()
+    expect(JSON.stringify(snapshot)).not.toMatch(/Иванов|Служебное/)
+    expect(snapshot.media).not.toHaveProperty(unused)
+    expect(snapshot.records.records[0]).toMatchObject({
+      values: { photo: { mediaId, alt: '' } },
+      seo: { imageAlt: 'Интерьер' },
+    })
+  })
+
+  it('снимок оставляет заголовок галереи, но убирает декоративное описание внутри неё', async () => {
+    await type({ preset: 'portfolio' })
+    await savePage('-portfolio', {
+      blocks: [hero, { id: 'f', type: 'record-fields', props: { items: [{ field: 'photos' }] } }],
+    })
+    await publishPage('portfolio')
+    const photos = [
+      { image: { mediaId: await upload(), alt: 'Интерьер' } },
+      { image: { mediaId: await upload(), decorative: true, alt: 'Служебное' } },
+    ]
+    await add('portfolio', 'a', { values: { photos } })
+    const snapshot = await api.snapshot()
+    expect(
+      snapshot.records.types[0]?.fields.find(({ name }) => name === 'photos')?.label,
+    ).toBeTruthy()
+    expect(JSON.stringify(snapshot)).not.toContain('Служебное')
+  })
+
   it('фото без места на странице остаётся: оно стоит в её карточке для соцсетей и в поиске', async () => {
     await type({ preset: 'services' })
     await savePage('-uslugi', {
@@ -773,6 +823,34 @@ describe('шапка, редиректы и карточки', () => {
     const card = (slug: string) => app.request(`${base}/og/${encodeURIComponent(slug)}`)
     expect((await card('uslugi/remont')).status).toBe(200)
     expect((await card('-uslugi')).status).toBe(404)
+  })
+})
+
+it('публикация учитывает суммарный объём карточек всех видимых списков', async () => {
+  await type({ preset: 'services' })
+  const fields = Array.from({ length: 30 }, (_, i) => ({
+    type: 'text',
+    name: `f${i}`,
+    label: 'Описание',
+    maxLength: 2000,
+    inCard: true,
+  }))
+  await ok(await saveType('uslugi', { fields }))
+  const values = Object.fromEntries(fields.map(({ name }) => [name, 'я'.repeat(2000)]))
+  const { id } = await add('uslugi', 'sample', { values })
+  const [sample] = await api.db.select().from(records).where(eq(records.id, id))
+  if (!sample) throw new Error('Нет записи')
+  const { id: _id, ...row } = sample
+  await api.db
+    .insert(records)
+    .values(Array.from({ length: 19 }, (_, i) => ({ ...row, slug: `r-${i}`, position: i + 1 })))
+  const blocks = Array.from({ length: 20 }, (_, i) => list({ recordType: 'uslugi' }, `list-${i}`))
+  await savePage('catalog', { blocks, publish: false })
+  const res = await send('POST', `${pageUrl('catalog')}/publish`)
+  expect(res.status).toBe(409)
+  expect((await refusal(res)).message).toContain('Сколько')
+  await savePage('catalog', {
+    blocks: blocks.map((block) => ({ ...block, props: { ...block.props, limit: 1 } })),
   })
 })
 

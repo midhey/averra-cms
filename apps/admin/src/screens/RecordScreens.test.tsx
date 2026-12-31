@@ -29,6 +29,7 @@ let record: RecordView
 /** Записи портфолио для связи; broken — их список не отдаётся */
 let works: RecordRow[]
 let broken: boolean
+let sectionId: string
 let requests: { method: string; path: string; body: unknown }[]
 /** Отказ на следующий запрос с изменением */
 let refusal: { status: number; error: unknown } | undefined
@@ -41,6 +42,7 @@ beforeEach(() => {
   requests = []
   works = []
   broken = false
+  sectionId = '00000000-0000-4000-8000-000000000002'
   type = servicesType()
   rows = [recordRow('remont', 'Ремонт квартир'), recordRow('dizayn', 'Дизайн-проект')]
   record = recordView()
@@ -64,7 +66,7 @@ beforeEach(() => {
       if (pathname.endsWith('/publish')) {
         record = { ...record, hasUnpublishedChanges: false, updatedAt: '2026-12-26T00:00:01.000Z' }
       } else if (pathname.includes('/records/')) {
-        // Как API: значения полей, которых у типа уже нет, пропускаются молча
+        // Прежний API мог ответить успехом без убранного поля
         const content = body.content && {
           ...body.content,
           values: knownRecordValues(type.fields, body.content.values),
@@ -85,7 +87,8 @@ beforeEach(() => {
       [`${root}/record-types/uslugi/records`]: { records: rows, related: {} },
       [`${root}/record-types/portfolio/records`]: { records: works, related: {} },
       [`${root}/records/remont`]: record,
-      [`${root}/pages`]: [],
+      [`${root}/pages`]: [{ id: sectionId, slug: 'catalog', title: 'Каталог' }],
+      [`${root}/record-types/uslugi/move`]: { moves: [] },
       [`${root}/media`]: { items: [], uploading: [] },
     }
     if (broken && pathname.endsWith('/portfolio/records')) {
@@ -425,6 +428,50 @@ describe('запись', () => {
     expect(JSON.stringify(requests.at(-1)?.body)).not.toMatch(/"term"/)
   })
 
+  it('снятый флажок в убранном поле останавливает публикацию и обновляет форму', async () => {
+    type = {
+      ...type,
+      fields: [
+        ...type.fields,
+        ...RecordFields.parse([{ type: 'boolean', name: 'free', label: 'Бесплатно' }]),
+      ],
+    }
+    record = recordView({ content: { values: { free: true } } })
+    const { user } = await open()
+    await user.click(field('Бесплатно'))
+    type = { ...type, fields: type.fields.filter(({ name }) => name !== 'free') }
+    const issue = { path: 'content.values.free', message: 'Поле «free» убрали из типа' }
+    refusal = { status: 409, error: error('conflict', issue.message, [issue]) }
+    await user.click(button('Опубликовать'))
+    await screen.findByText(/Поле «Бесплатно» убрали из типа/)
+    expect(requests).toMatchObject([
+      { method: 'PUT', body: { content: { values: { free: false } } } },
+    ])
+  })
+
+  it('если ответ пришёл без убранных полей, видны и очистка цены, и снятый флажок', async () => {
+    type = {
+      ...type,
+      fields: [
+        ...type.fields,
+        ...RecordFields.parse([{ type: 'boolean', name: 'free', label: 'Бесплатно' }]),
+      ],
+    }
+    record = recordView({ content: { values: { price: '9 000 ₽', free: true } } })
+    const { user } = await open()
+    await user.clear(field('Цена'))
+    await user.click(field('Бесплатно'))
+    type = { ...type, fields: type.fields.filter(({ name }) => !['price', 'free'].includes(name)) }
+    await user.click(button('Сохранить черновик'))
+    await screen.findByText(/^Черновик сохранён/)
+    expect(screen.getByText(/Поле «Цена» убрали из типа/)).toBeTruthy()
+    expect(requests[0]?.body).toMatchObject({
+      cleared: ['price'],
+      content: { values: { free: false } },
+    })
+    expect(screen.getByText(/Поле «Бесплатно» убрали из типа/)).toBeTruthy()
+  })
+
   it('поле убрали, а экран ещё не знает: правка не пропадает молча под «Черновик сохранён»', async () => {
     const { user } = await open()
     await user.type(field('Цена'), '!')
@@ -475,6 +522,17 @@ describe('тип записей', () => {
     await screen.findByRole('table', { name: 'Поля' })
     return { user: userEvent.setup(), ...view }
   }
+
+  it('при обновлении списка страниц сохраняет id выбранного раздела', async () => {
+    const { user, queryClient } = await open()
+    const selected = sectionId
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Страница раздела' }), 'catalog')
+    sectionId = '00000000-0000-4000-8000-000000000003'
+    await act(() => queryClient.invalidateQueries())
+    await user.click(button('Сохранить'))
+    await screen.findByText(/^Сохранено/)
+    expect(requests[0]?.body).toMatchObject({ section: 'catalog', sectionPage: selected })
+  })
 
   it('«Название» есть всегда: его не двигают и не удаляют', async () => {
     await open()

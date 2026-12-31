@@ -21,11 +21,12 @@ test('@smoke раздел и вложенная страница: крошки, 
       param: param(slug),
       json: { title, content: content(title) },
     })
-    expect(saved.status).toBe(200)
+    if (saved.status !== 200) throw new Error(`Сохранение: ${saved.status}`)
     const published = await pages[':slug'].publish.$post({ param: param(slug), json: {} })
     expect(published.status).toBe(200)
+    return (await saved.json()).id
   }
-  await add('uslugi', 'Услуги')
+  const section = await add('uslugi', 'Услуги')
   await add('uslugi/remont', 'Ремонт квартир')
 
   const crumbs = page.getByRole('navigation', { name: 'Хлебные крошки' })
@@ -66,7 +67,9 @@ test('@smoke раздел и вложенная страница: крошки, 
 
   // Раздел удаляется, вложенная страница поднимается на уровень выше и отвечает со старого адреса
   await add('uslugi/dizain', 'Дизайн')
-  expect((await pages[':slug'].$delete({ param: param('uslugi') })).status).toBe(204)
+  expect(
+    (await pages[':slug'].$delete({ param: param('uslugi'), query: { page: section } })).status,
+  ).toBe(204)
   expect(await old('/uslugi/dizain/')).toEqual([301, '/dizain/'])
   expect((await request.get(`${urls.renderer}/uslugi/`)).status()).toBe(404)
   await page.goto(`${urls.renderer}/dizain/`)

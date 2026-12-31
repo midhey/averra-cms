@@ -308,8 +308,7 @@ describe('черновик и публикация', () => {
   })
 
   it('страницу из меню или кнопки шапки не удалить — 409 с тем, что на неё ведёт', async () => {
-    const pageUrl = `/api/sites/${demoSiteId}/pages/akcii`
-    await app.request(`/api/sites/${demoSiteId}/pages`, {
+    const created = await app.request(`/api/sites/${demoSiteId}/pages`, {
       method: 'POST',
       headers: json(owner.headers),
       body: JSON.stringify({ slug: 'akcii', title: 'Акции', template: 'hero' }),
@@ -320,6 +319,8 @@ describe('черновик и публикация', () => {
         button: { label: 'Скидка', page: 'akcii' },
       }),
     )
+    const { id } = (await created.json()) as { id: string }
+    const pageUrl = `/api/sites/${demoSiteId}/pages/akcii?page=${id}`
     const res = await app.request(pageUrl, { method: 'DELETE', headers: owner.headers })
     expect(res.status).toBe(409)
     expect((await problemOf(res)).message).toBe(

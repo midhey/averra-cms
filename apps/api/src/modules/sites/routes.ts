@@ -15,7 +15,9 @@ import {
   PageSegment,
   PageSlug,
   pageTemplateContent,
+  recordIndex,
   recordListIssues,
+  recordListSizeIssue,
   recordPlaceIssues,
   recordTemplateDraft,
   type SiteSeo,
@@ -34,6 +36,7 @@ import { checkPageCustomBlocks, customBlocksConflict } from '../custom-blocks/se
 import { leadsRepo } from '../leads/repo'
 import type { LearnForSite } from '../shared/learn-for-site'
 import { missingMediaIssues } from '../shared/media-refs'
+import { publishedRecords } from '../shared/site-records'
 import { effectiveSiteUrl } from '../shared/site-url'
 import { recordTypesOf } from '../shared/stored-records'
 import { readStoredSettings } from '../shared/stored-settings'
@@ -379,6 +382,9 @@ export function sitesRoutes({
           if (slug === MAIN_PAGE_SLUG) {
             return c.json(conflict('Главную страницу удалить нельзя'), 409)
           }
+          const { page } = c.req.valid('query')
+          if (!page)
+            return c.json(conflict('Чтобы удалить страницу, обновите страницу админки'), 409)
           // Подъём вложенных — тот же перенос: адреса на сайте меняются сразу, поэтому и право нужно
           // то же. Иначе токен без публикации менял бы адреса страниц удалением раздела
           const moveRefused = refusalOf(c.var.actor, c.var.siteRole, 'page.move')
@@ -387,7 +393,7 @@ export function sitesRoutes({
             learn,
             learnEnabled,
             canMove: moveRefused === undefined,
-            page: c.req.valid('query').page,
+            page,
           })
           if (removed.kind === 'changed') return c.json(draftChanged(OTHER_PAGE), 409)
           if (removed.kind === 'used') return c.json(removed.uses, 409)
@@ -434,6 +440,16 @@ export function sitesRoutes({
               ...recordListIssues(draft.data.blocks, new Set(types.map(({ key }) => key))),
               ...formAnchorIssues(draft.data.blocks),
             ]
+            const { blocks } = draft.data
+            if (
+              !problems.length &&
+              !found.recordTypeId &&
+              blocks.some((block) => !block.hidden && block.type === 'record-list')
+            ) {
+              const index = recordIndex(await publishedRecords(db, siteId, [blocks]))
+              const issue = recordListSizeIssue(blocks, index)
+              if (issue) problems.push(issue)
+            }
             const [first] = problems
             if (first) {
               const issues = problems.map(({ path, message }) => ({

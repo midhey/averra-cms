@@ -52,6 +52,10 @@ export async function recordsApi() {
 
   const type = async (body: Record<string, unknown>) =>
     ok<CreatedType>(await send('POST', `${base}/record-types`, body), 201)
+  const pageId = async (slug: string) =>
+    (await ok<{ id: string }>(await send('GET', pageUrl(slug)))).id
+  const removePage = async (slug: string) =>
+    send('DELETE', `${pageUrl(slug)}?page=${await pageId(slug)}`)
   const readType = async (key: string) =>
     ok<RecordTypeView>(await send('GET', `${base}/record-types/${key}`))
   /** Настройки типа с изменениями: остальное — как сейчас */
@@ -63,6 +67,8 @@ export async function recordsApi() {
       section: section?.slug ?? null,
       ownPages,
       fields,
+      ...(typeof changes.section === 'string' &&
+        changes.section !== section?.slug && { sectionPage: await pageId(changes.section) }),
       ...changes,
     })
   }
@@ -108,6 +114,7 @@ export async function recordsApi() {
     requested,
     base,
     pageUrl,
+    removePage,
     send,
     ok,
     refusal,

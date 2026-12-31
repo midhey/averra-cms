@@ -1,7 +1,6 @@
 import {
   type Image,
   type MediaMap,
-  photoField,
   type RecordFieldValue,
   type RecordFieldView,
   recordFieldViews,
@@ -43,13 +42,7 @@ export function RecordFields({
     return preview ? <BlockNote id={id}>Здесь будут поля записи</BlockNote> : null
   }
   const shown = (image: Image) => media[image.mediaId] !== undefined || preview === true
-  const cover = photoField(records.types.get(record.type)?.fields ?? [])?.name
-  const fields = recordFieldViews(data, record, records).filter(({ name, value }) => {
-    if (value.kind !== 'images') return true
-    const count = value.images.filter(shown).length
-    // Единственное фото уже стоит в начале страницы: второй раз подряд его не показываем
-    return count > (heroShown && name === cover ? 1 : 0)
-  })
+  const fields = recordFieldViews(data, record, records, heroShown, shown)
   if (fields.length === 0) {
     if (!preview) return null
     return (

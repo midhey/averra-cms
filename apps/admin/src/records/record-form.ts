@@ -180,7 +180,7 @@ function withRemoved(fields: Fields, before: unknown, next: Values): Values {
  * Пункты списка с убранными полями прежних. Своего id у пункта нет: прежний узнаётся по тому, что в
  * нём осталось (соседний могли удалить или передвинуть), а изменённый — по месту
  */
-function itemsWithRemoved(fields: Fields, before: unknown, next: readonly unknown[]): unknown[] {
+function previousItems(fields: Fields, before: unknown, next: readonly unknown[]): unknown[] {
   const was = Array.isArray(before) ? before : []
   const content = (item: unknown) => stableJson(typedRecordValues(fields, item))
   const keys = was.map(content)
@@ -192,10 +192,16 @@ function itemsWithRemoved(fields: Fields, before: unknown, next: readonly unknow
     if (at !== undefined) free.delete(at)
     return at
   })
-  return next.map((item, index) => {
-    if (!isValues(item)) return item
+  return next.map((_, index) => {
     const at = same[index] ?? (free.has(index) ? index : undefined)
-    return withRemoved(fields, at === undefined ? undefined : was[at], item)
+    return at === undefined ? undefined : was[at]
+  })
+}
+
+function itemsWithRemoved(fields: Fields, before: unknown, next: readonly unknown[]): unknown[] {
+  const previous = previousItems(fields, before, next)
+  return next.map((item, index) => {
+    return isValues(item) ? withRemoved(fields, previous[index], item) : item
   })
 }
 
@@ -210,7 +216,7 @@ export function keepRemoved(
 
 /**
  * Отправленные правки, которых нет в ответе. Поле убрали в другом окне, а этот экран ещё не знает:
- * API такое значение молча пропускает, и «Черновик сохранён» скрыло бы потерю
+ * прежняя версия API могла пропустить значение и ответить успехом
  */
 export function droppedEdits(
   sent: RecordForm,
@@ -218,12 +224,15 @@ export function droppedEdits(
   answer: RecordForm,
 ): RecordForm['values'] {
   return Object.fromEntries(
-    Object.entries(sent.values).filter(
-      ([name, value]) =>
-        !Object.hasOwn(answer.values, name) &&
-        !isEmptyRecordValue(value) &&
-        stableJson(value) !== stableJson(before.values[name]),
-    ),
+    // Отсутствие ключа после очистки отмечаем отдельно: в ответе его тоже нет.
+    Object.keys({ ...before.values, ...sent.values })
+      .map((name): [string, unknown] => [name, sent.values[name] ?? null])
+      .filter(
+        ([name, value]) =>
+          !Object.hasOwn(answer.values, name) &&
+          (!isEmptyRecordValue(value) || !isEmptyRecordValue(before.values[name])) &&
+          stableJson(value) !== stableJson(before.values[name]),
+      ),
   )
 }
 
@@ -234,8 +243,7 @@ const plainText = (value: unknown) =>
 
 /**
  * typed и saved — значения одного уровня: сама запись, группа или все пункты списка разом. У пунктов
- * нет id, а поле убирают у всех сразу, поэтому в списке правка — значение, которого в сохранённых
- * пунктах не было: удалённый или добавленный пункт сам по себе правкой убранного поля не считается
+ * нет id. При очистке ищем прежний пункт по оставшимся полям: в соседнем уже могло быть пусто
  */
 function lostIn(
   opened: Fields,
@@ -246,6 +254,7 @@ function lostIn(
   listed: boolean,
 ): LostEdit[] {
   const now = new Map(fields.map((field) => [field.name, field]))
+  const previous = listed ? previousItems(fields, saved, typed) : saved
   const cells = (rows: readonly unknown[], name: string) =>
     rows.map((row) => (isValues(row) ? row[name] : undefined))
   return opened.flatMap((field): LostEdit[] => {
@@ -255,8 +264,11 @@ function lostIn(
     const current = now.get(field.name)
     if (!current) {
       const had = new Set(savedCells.map((cell) => stableJson(cell)))
-      const edited = typedCells.filter(
-        (cell) => !had.has(stableJson(cell)) && !(listed && isEmptyRecordValue(cell)),
+      const before = cells(previous, field.name)
+      const edited = typedCells.filter((cell, index) =>
+        listed && isEmptyRecordValue(cell)
+          ? !isEmptyRecordValue(before[index])
+          : !had.has(stableJson(cell)),
       )
       if (edited.length === 0) return []
       const texts = edited.flatMap((cell) => plainText(cell) ?? []).filter((text) => text !== '')

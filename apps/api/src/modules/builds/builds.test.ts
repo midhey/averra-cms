@@ -37,22 +37,24 @@ describe('публикация заводит сборку сайта', () => {
 
   it('удаление опубликованной страницы пересобирает сайт, неопубликованной — нет', async () => {
     const { headers } = await api.loginAs('owner')
-    for (const slug of ['draft-only', 'on-site']) {
+    const create = async (slug: string) => {
       const created = await api.app.request(`/api/sites/${api.demoSiteId}/pages`, {
         method: 'POST',
         headers: json(headers),
         body: JSON.stringify({ slug, title: slug }),
       })
       expect(created.status).toBe(201)
+      const { id } = (await created.json()) as { id: string }
+      return `${page(slug)}?page=${id}`
     }
+    const draft = await create('draft-only')
+    const published = await create('on-site')
     await api.app.request(`${page('on-site')}/publish`, { method: 'POST', headers })
     recorder.requested.length = 0
 
-    expect((await api.app.request(page('draft-only'), { method: 'DELETE', headers })).status).toBe(
-      204,
-    )
+    expect((await api.app.request(draft, { method: 'DELETE', headers })).status).toBe(204)
     expect(recorder.requested).toEqual([])
-    expect((await api.app.request(page('on-site'), { method: 'DELETE', headers })).status).toBe(204)
+    expect((await api.app.request(published, { method: 'DELETE', headers })).status).toBe(204)
     expect(recorder.requested).toEqual([api.demoSiteId])
   })
 

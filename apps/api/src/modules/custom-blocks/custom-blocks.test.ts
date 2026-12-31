@@ -625,14 +625,15 @@ describe('свой блок на странице', () => {
     )
     await ok(await publishPage('popup'))
     expect(await snapshotKeys()).toEqual(['card', 'tariffs'])
-    expect(
-      (
-        await app.request(`/api/sites/${demoSiteId}/pages/popup`, {
-          method: 'DELETE',
-          headers: owner.headers,
-        })
-      ).status,
-    ).toBe(204)
+    // Удаление называет id страницы: по тому же адресу могла встать другая
+    const popup = `/api/sites/${demoSiteId}/pages/popup`
+    const read = await app.request(popup, { headers: owner.headers })
+    const { id } = (await read.json()) as { id: string }
+    const removed = await app.request(`${popup}?page=${id}`, {
+      method: 'DELETE',
+      headers: owner.headers,
+    })
+    expect(removed.status).toBe(204)
   })
 
   it('блок на странице не удалить', async () => {

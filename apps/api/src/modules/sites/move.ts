@@ -340,7 +340,7 @@ export async function applyMoves(
   const headerDraft = changed(site.headerDraft, mover.header(site.headerDraft))
   const footerPublished = changed(site.footerPublished, mover.footer(site.footerPublished))
   const footerDraft = changed(site.footerDraft, mover.footer(site.footerDraft))
-  const settings = changed(site.settings, mover.settings(site.settings))
+  const settings = changed(site.settings, mover.settings(site.settings, opened))
   const patch = {
     ...(headerPublished && { headerPublished }),
     ...(headerDraft && { headerDraft }),
@@ -529,9 +529,6 @@ export function movePage(
   })
 }
 
-const wasMoved = async (tx: Tx, pageId: string) =>
-  (await tx.select().from(pageMoves).where(eq(pageMoves.pageId, pageId)).limit(1)).length > 0
-
 /** По адресу уже не та страница, которую видел человек: ту перенесли или удалили */
 const isOther = (page: { id: string }, expected: string | undefined) =>
   expected !== undefined && page.id !== expected
@@ -552,7 +549,7 @@ export function removePage(
     learnEnabled,
     page: expected,
     ...deps
-  }: MoveDeps & LinkDeps & { canMove: boolean; page?: string | undefined },
+  }: MoveDeps & LinkDeps & { canMove: boolean; page: string },
 ) {
   return db.transaction(async (tx) => {
     await lockPageTree(tx, siteId)
@@ -560,11 +557,6 @@ export function removePage(
     const removed = rows.find((page) => page.slug === slug)
     if (removed && isOther(removed, expected)) return { kind: 'changed' as const }
     if (removed) {
-      // Вкладка прежней админки страницу не называет. На адрес, куда страницу перенесли, она могла
-      // решить удалить не её
-      if (expected === undefined && (await wasMoved(tx, removed.id))) {
-        return { kind: 'changed' as const }
-      }
       const live = removed.published
         ? [{ slug, addresses: await pageAddresses(tx, siteId, removed) }]
         : []

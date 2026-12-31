@@ -3,6 +3,7 @@ import { and, eq, inArray } from 'drizzle-orm'
 import sharp from 'sharp'
 import { afterAll, describe, expect, it } from 'vitest'
 import { notificationChannels, notificationRecipients, pages, sites } from '../../db/schema'
+import { whileWaiting } from '../../db/testing/while-waiting'
 import { cachedIcons, ICO_SIZES, ICON_FILES, icoFromPngs } from '../../media/favicon'
 import { channelSecretContext } from '../../notifications/channel'
 import type { SitePublisher } from '../../publish/queue'
@@ -261,6 +262,29 @@ describe('чтение и сохранение', () => {
     }
   })
 
+  it('страницу политики удалили до записи настроек: ссылка не сохраняется', async () => {
+    const slug = 'rules'
+    const created = await app.request(`/api/sites/${demoSiteId}/pages`, {
+      method: 'POST',
+      headers: json(owner.headers),
+      body: JSON.stringify({ slug, title: 'Правила' }),
+    })
+    expect(created.status).toBe(201)
+    const published = await app.request(`/api/sites/${demoSiteId}/pages/${slug}/publish`, {
+      method: 'POST',
+      headers: owner.headers,
+    })
+    expect(published.status).toBe(200)
+    const race = whileWaiting(api.db, /from "sites".*for update/s, (query) =>
+      query('delete from pages where site_id = $1 and slug = $2', [demoSiteId, slug]),
+    )
+    const res = await patch({ cookies: { policyPage: slug } })
+    expect(race.committed()).toBe(true)
+    expect(res.status).toBe(409)
+    expect(await issues(res)).toMatchObject([{ path: 'cookies.policyPage' }])
+    expect((await saved(await read())).settings.cookies.policyPage).not.toBe(slug)
+  })
+
   it('картинка не из медиатеки сайта и редирект с адреса страницы — 409 у своих полей', async () => {
     const res = await patch({
       icon: '99999999-9999-4999-8999-999999999999',
@@ -290,7 +314,8 @@ describe('чтение и сохранение', () => {
       { path: 'organization.logo', message: expect.stringMatching(/медиатеке/) },
       { path: 'redirects.1.from', message: expect.stringMatching(/страница «Цены»/) },
     ])
-    await app.request(`/api/sites/${demoSiteId}/pages/ceny`, {
+    const { id } = (await created.json()) as { id: string }
+    await app.request(`/api/sites/${demoSiteId}/pages/ceny?page=${id}`, {
       method: 'DELETE',
       headers: owner.headers,
     })

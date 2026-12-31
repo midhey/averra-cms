@@ -160,7 +160,7 @@ function RecordEditor({ siteId, siteUrl, access, type, record }: RecordEditorPro
     const fresh = recordFormOf(next)
     version.current = next.updatedAt
     setServer(next)
-    setDropped((all) => (keepEdits ? { ...all, ...droppedEdits(keepEdits, stored, fresh) } : {}))
+    setDropped((all) => (keepEdits ? { ...all, ...droppedEdits(keepEdits, saved, fresh) } : {}))
     setSaved((current) => (keepEdits ? keepRemoved(type.fields, current, fresh) : fresh))
     setForm((current) => (keepEdits ? keepEditedDuringSave(keepEdits, current, fresh) : fresh))
     queryClient.setQueryData(queryKeys.record(siteId, next.id), next)
@@ -210,7 +210,13 @@ function RecordEditor({ siteId, siteUrl, access, type, record }: RecordEditorPro
       }
     },
     async saveRequest(body) {
-      const res = await recordApi.$put({ param, json: { ...body, updatedAt: version.current } })
+      const cleared = Object.keys(saved.values).filter(
+        (name) => !Object.hasOwn(body.content.values, name),
+      )
+      const res = await recordApi.$put({
+        param,
+        json: { ...body, ...(cleared.length > 0 && { cleared }), updatedAt: version.current },
+      })
       if (res.status !== 200) throw await apiRequestError(res)
       return res.json()
     },

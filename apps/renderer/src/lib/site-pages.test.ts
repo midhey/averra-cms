@@ -3,6 +3,7 @@ import {
   CustomBlockDraft,
   customH1Types,
   PageContent,
+  RecordFields,
   type SiteRecord,
   type SiteRecords,
 } from '@averra/schema'
@@ -88,6 +89,43 @@ describe('страницы сайта', () => {
 
   it('снимок без записей — только обычные страницы', () => {
     expect(sitePages([stored('index')], undefined, noCourse).allPages).toHaveLength(1)
+  })
+
+  it('500 записей в нескольких списках: слишком большая страница отклоняется до вывода HTML', () => {
+    const fields = RecordFields.parse(
+      Array.from({ length: 30 }, (_, i) => ({
+        type: 'text',
+        name: `f${i}`,
+        label: 'Поле',
+        maxLength: 2000,
+        inCard: true,
+      })),
+    )
+    const values = Object.fromEntries(fields.map(({ name }) => [name, 'я'.repeat(2000)]))
+    const source = data(
+      Array.from({ length: 500 }, (_, i) => ({ ...record(`r${i}`, null), values })),
+    )
+    for (const type of source.types) type.fields = fields
+    const lists = Array.from({ length: 20 }, (_, i) => ({
+      id: `list-${i}`,
+      type: 'record-list',
+      props: { recordType: 'uslugi' },
+    }))
+    expect(() => sitePages([stored('catalog', lists)], source, noCourse)).toThrow(
+      /catalog.*Сколько/,
+    )
+    expect(
+      sitePages(
+        [
+          stored(
+            'catalog',
+            lists.map((block) => ({ ...block, hidden: true })),
+          ),
+        ],
+        source,
+        noCourse,
+      ).allPages,
+    ).toHaveLength(1)
   })
 
   it('пустой список записей — как скрытый блок: ссылка меню на него не выводится', () => {

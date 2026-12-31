@@ -10,6 +10,7 @@ import {
   type RecordMoveInput,
   recordRelations,
   recordValueIssues,
+  stableJson,
 } from '@averra/schema'
 import { and, asc, count, eq, inArray, max, sql } from 'drizzle-orm'
 import type { Db } from '../../db/client'
@@ -174,7 +175,7 @@ async function checkedDraft(
   content: RecordContent,
 ): Promise<{ content: RecordContent } | { issues: Issue[] }> {
   const known = new Set(fields.map((field) => field.name))
-  // Поле удалили из типа, пока запись была открыта: его значение и так сохранено, ругаться не на что
+  // Неизменённое значение убранного поля мог прислать ещё открытый редактор.
   const sent = Object.fromEntries(
     Object.entries(content.values).filter(
       ([name]) => known.has(name) || !Object.hasOwn(stored, name),
@@ -404,6 +405,21 @@ export function recordsRepo(db: Db) {
           if (!found) return { kind: 'missing' as const }
           const { row, type } = found
           if (stale(row, input.updatedAt)) return { kind: 'changed' as const }
+          const sent = input.content.values
+          const removed = [...new Set([...Object.keys(sent), ...(input.cleared ?? [])])].flatMap(
+            (name) =>
+              !type.fields.some((field) => field.name === name) &&
+              Object.hasOwn(row.draft.values, name) &&
+              stableJson(sent[name]) !== stableJson(row.draft.values[name])
+                ? [
+                    {
+                      path: `content.values.${name}`,
+                      message: `Поле «${name}» убрали из типа. Правку сохранить нельзя`,
+                    },
+                  ]
+                : [],
+          )
+          if (removed.length) return { kind: 'removed' as const, issues: removed }
           const checked = await checkedDraft(
             tx,
             siteId,

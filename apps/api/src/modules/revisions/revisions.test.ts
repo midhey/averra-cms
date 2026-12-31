@@ -264,7 +264,10 @@ describe('публикация пишет историю', () => {
     await publishVersion(page, 'Акции 2')
     const oldId = (await page.revisions())[0]?.id ?? ''
 
-    const removed = await asOwner[':siteId'].pages[':slug'].$delete({ param: page.param })
+    const removed = await asOwner[':siteId'].pages[':slug'].$delete({
+      param: page.param,
+      query: { page: (await page.get()).id },
+    })
     expect(removed.status).toBe(204)
     expect(await db.select().from(pageRevisions).where(eq(pageRevisions.id, oldId))).toEqual([])
 

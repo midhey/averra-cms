@@ -6,6 +6,8 @@ import type { Tx } from '../../mail/outbox'
 import { settingsDiffer } from '../../settings-version'
 import { mediaGone } from '../shared/media-library'
 import { readStoredSettings } from '../shared/stored-settings'
+import { lockPageTree } from '../sites/move'
+import { sitesRepo } from '../sites/repo'
 
 /** Настройки сайта целиком: название из sites.name, остальное — из sites.settings */
 const view = (name: string, settings: StoredSiteSettings): SiteSettings => ({ name, ...settings })
@@ -53,6 +55,8 @@ export function settingsRepo(db: Db | Tx) {
      */
     update(siteId: string, patch: SiteSettingsPatch, version?: string) {
       return db.transaction(async (tx) => {
+        const policy = patch.cookies?.policyPage
+        if (policy) await lockPageTree(tx, siteId)
         const [site] = await tx
           .select({ name: sites.name, settings: sites.settings })
           .from(sites)
@@ -61,6 +65,9 @@ export function settingsRepo(db: Db | Tx) {
         if (!site) return undefined
         const current = screenView(site.name, site.settings).settings
         if (settingsDiffer(version, current, patch)) return 'changed'
+        // Между открытием настроек и захватом дерева документ могли удалить или перенести.
+        if (policy && (await sitesRepo(tx).findPage(siteId, policy))?.recordTypeId !== null)
+          return 'policy'
         // Картинку успели удалить из медиатеки после проверки маршрута
         const images = [patch.ogImage, patch.icon, patch.organization?.logo]
         if (

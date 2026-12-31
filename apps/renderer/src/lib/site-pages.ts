@@ -5,6 +5,7 @@ import {
   type RecordIndex,
   type RecordListProps,
   recordIndex,
+  recordListSizeIssue,
   recordPages,
   type SiteRecord,
   type SiteRecords,
@@ -86,6 +87,11 @@ export function sitePages(
     .map(dated)
   for (const page of own) bySlug.set(page.slug, page)
   const allPages = [...pages, ...own]
+  // Списки могли вырасти уже после публикации страницы. Проверяем до сборки HTML и поиска.
+  for (const page of allPages) {
+    const issue = recordListSizeIssue(page.content.blocks, records, page.record)
+    if (issue) throw new Error(`Страница /${page.slug}/. ${issue.message}`)
+  }
   return {
     /** Обычные страницы: разделы крошек, документы, страницы-окна */
     pages,

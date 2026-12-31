@@ -73,7 +73,7 @@ export function withOpenRecords(blocks: Blocks, site: Pick<SiteRecords, 'records
 }
 
 /** Содержимое шаблона для сайта: скрытые блоки наружу не выходят, остаются только их id */
-const shownContent = (content: PageContent) => ({
+const shownContent = ({ seo: _seo, window: _window, ...content }: PageContent) => ({
   hiddenBlockIds: content.blocks.filter((block) => block.hidden === true).map(({ id }) => id),
   content: { ...content, blocks: visibleBlocks(content.blocks) },
 })

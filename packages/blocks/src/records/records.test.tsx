@@ -198,10 +198,20 @@ describe('страница записи из шаблона', () => {
       { id: 'fields', type: 'record-fields', props: { items: [{ field: 'photos' }] } },
     ]
     // Второе фото удалено из медиатеки: остаётся одно, и оно уже показано
-    expect(count(render(blocks, { record: of('flat') }), '<img')).toBe(1)
+    const single = render(blocks, { record: of('flat') })
+    expect(count(single, '<img')).toBe(1)
+    expect(single).not.toContain('<h2')
+    const decorative = {
+      ...of('flat'),
+      values: { photos: [{ image: { ...photo, decorative: true } }] },
+    }
+    const html = render(blocks, { record: decorative })
+    expect(html).toContain('alt=""')
+    expect(html).not.toContain(photo.alt)
     const two = { ...of('flat'), values: { photos: [{ image: photo }, { image: photo }] } }
     const shown = render(blocks, { record: two })
     expect(count(shown, '<img')).toBe(3)
+    expect(shown).toContain('Фотографии')
     expect(shown).toContain(`href="/media/${photoId}/1600.jpeg"`)
     // Без начала страницы и единственное фото — в полях
     expect(count(render(blocks.slice(1), { record: of('flat') }), '<img')).toBe(1)
