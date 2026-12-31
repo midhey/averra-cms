@@ -1,7 +1,8 @@
 // @vitest-environment happy-dom
 import { act, cleanup, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { useMediaQuery } from './use-media-query'
+import { FANCY_SELECT } from './SelectMenu'
+import { COMPACT_SCREEN, NARROW_SCREEN, PHONE_SCREEN, useMediaQuery } from './use-media-query'
 
 afterEach(() => {
   cleanup()
@@ -9,7 +10,7 @@ afterEach(() => {
 })
 
 function Probe() {
-  return <output>{useMediaQuery('(width < 64rem)') ? 'узкий' : 'широкий'}</output>
+  return <output>{useMediaQuery(NARROW_SCREEN) ? 'узкий' : 'широкий'}</output>
 }
 
 describe('useMediaQuery', () => {
@@ -41,5 +42,17 @@ describe('useMediaQuery', () => {
     vi.stubGlobal('matchMedia', undefined)
     render(<Probe />)
     expect(screen.getByRole('status').textContent).toBe('широкий')
+  })
+
+  // Safari до 16.4 не разбирает (width < 64rem): matchMedia молча отвечает «не совпадает», и на
+  // телефоне нет ни вкладок редактора, ни телефонной раскладки кабинета
+  it.each([
+    ['узкий экран', NARROW_SCREEN],
+    ['телефон', PHONE_SCREEN],
+    ['средний экран', COMPACT_SCREEN],
+    ['свой список выбора', FANCY_SELECT],
+  ])('запрос «%s» записан без сравнений, понятно старому Safari', (_, query) => {
+    expect(query).not.toMatch(/[<>]/)
+    expect(query).toMatch(/\(min-width: \d+rem\)/)
   })
 })
