@@ -23,18 +23,22 @@ async function servedHtml(siteId: string, slug = '') {
 
 let visitors = 0
 
-/** Посетитель: свой контекст, свой IP для лимита заявок, с JS или без, своя ширина */
+/** Посетитель: свой контекст, свой IP для лимита заявок, с JS или без, свои ширина и высота */
 async function visitor(
   browser: Browser,
   width: number,
-  options: { javaScriptEnabled?: boolean; reducedMotion?: 'reduce' | 'no-preference' } = {},
+  options: {
+    javaScriptEnabled?: boolean
+    reducedMotion?: 'reduce' | 'no-preference'
+    height?: number
+  } = {},
 ) {
   visitors += 1
   const context = await browser.newContext({
     locale: 'ru-RU',
     javaScriptEnabled: options.javaScriptEnabled ?? true,
     reducedMotion: options.reducedMotion ?? 'no-preference',
-    viewport: { width, height: width < 768 ? 812 : 900 },
+    viewport: { width, height: options.height ?? (width < 768 ? 812 : 900) },
     storageState: { cookies: [], origins: [] },
   })
   const page = await context.newPage()
@@ -49,6 +53,26 @@ async function visitor(
     if (/Content Security Policy|Refused to/i.test(message.text())) violations.push(message.text())
   })
   return { context, page, violations }
+}
+
+/**
+ * Браузер с полосой прокрутки, которая занимает место (как в Windows). Headless Chromium полосу
+ * прячет ключом --hide-scrollbars, но в macOS и без него она накладная, шириной 0: классической
+ * её делает выключенная возможность OverlayScrollbar (в Linux она выключена и так). Свой
+ * --disable-features не дополнил бы список Playwright, а заменил его — у этого браузера вернулись
+ * бы возможности, которые Playwright выключает всем остальным. Поэтому список берём у пробного
+ * запуска и дописываем к нему
+ */
+async function launchWithScrollbar() {
+  const key = '--disable-features='
+  const probe = await chromium.launchServer()
+  const defaults = probe.process().spawnargs.filter((arg) => arg.startsWith(key))
+  await probe.close()
+  const features = [...defaults.map((arg) => arg.slice(key.length)), 'OverlayScrollbar']
+  return chromium.launch({
+    ignoreDefaultArgs: ['--hide-scrollbars', ...defaults],
+    args: [key + features.join(',')],
+  })
 }
 
 const waitForBehaviors = (page: Page) =>
@@ -273,10 +297,10 @@ test('окно с формой: Esc, фон, фокус, отправка с у�
     }
   }
 
-  // Видимая полоса прокрутки (как в Windows): headless Chromium её прячет, поэтому отдельный
-  // браузер без --hide-scrollbars. Полоса уходит при открытии окна, её место остаётся
-  // (scrollbar-gutter), и кнопка под затемнением не сдвигается
-  const withBar = await chromium.launch({ ignoreDefaultArgs: ['--hide-scrollbars'] })
+  // Видимая полоса прокрутки (как в Windows) — в отдельном браузере: в обычном её нет. Полоса
+  // уходит при открытии окна, её место остаётся (scrollbar-gutter), и кнопка под затемнением не
+  // сдвигается
+  const withBar = await launchWithScrollbar()
   try {
     const site = await visitor(withBar, 1440)
     await site.page.goto(urls.renderer)
@@ -321,14 +345,17 @@ test('окно с формой: Esc, фон, фокус, отправка с у�
     await plain.context.close()
   }
 
-  // Ctrl-клик — обычная ссылка (новая вкладка), окно не открывается
+  // Ctrl-клик — обычная ссылка (новая вкладка), окно не открывается. В macOS новую вкладку
+  // открывает ⌘-клик, а Ctrl-клик — это правая кнопка: ControlOrMeta берёт клавишу своей системы
   const ctrl = await visitor(browser, 1440)
   try {
     await ctrl.page.goto(urls.renderer)
     await waitForBehaviors(ctrl.page)
     const [opened] = await Promise.all([
       ctrl.context.waitForEvent('page'),
-      ctrl.page.getByRole('link', { name: 'Записаться на урок' }).click({ modifiers: ['Control'] }),
+      ctrl.page
+        .getByRole('link', { name: 'Записаться на урок' })
+        .click({ modifiers: ['ControlOrMeta'] }),
     ])
     // Новая вкладка сначала стоит на about:blank: ждём сам переход, а не первую загрузку
     await expect(opened).toHaveURL(`${urls.renderer}/zapis/`)
@@ -371,7 +398,11 @@ test('появление при прокрутке и плавный FAQ: с JS 
   await setUp(page, demoSite.id)
   const cards = (site: Page) => site.locator('[data-av-reveal]')
 
-  const animated = await visitor(browser, 1440)
+  // Окно 600 px высотой: карточки начинаются ниже экрана с любым системным шрифтом. В окне
+  // 900 px это держалось на шрифте: с DejaVu Sans (им system-ui выходит в Linux) карточки ниже
+  // экрана, а с San Francisco в macOS блоки над ними короче, карточки начинаются на 867 px —
+  // уже в экране — и прокрутки не ждут
+  const animated = await visitor(browser, 1440, { height: 600 })
   try {
     await animated.page.goto(urls.renderer)
     await waitForBehaviors(animated.page)
