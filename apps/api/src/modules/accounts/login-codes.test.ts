@@ -1,6 +1,7 @@
 import { eq } from 'drizzle-orm'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { mailOutbox, sites } from '../../db/schema'
+import { whileWaiting } from '../../db/testing/while-waiting'
 import { dailyMailLimits } from '../../mail/daily-limits'
 import { mailboxKey } from '../../mail/mailbox-key'
 import { memoryMailer } from '../../mail/memory-mailer'
@@ -230,6 +231,50 @@ describe('пределы кодов входа: кабинет сайта и Lea
 
     expect((await ask(site, known)).status).toBe(200)
     expect(await repo.startAttempt(old, new Date())).toBeUndefined()
+  })
+
+  it('начало отправки во время замены кода не оставляет старое письмо на повтор', async () => {
+    expect((await ask(learn, known)).status).toBe(200)
+    const repo = outboxRepo(api.db)
+    const [old] = await repo.claimDue({ now: new Date(), limit: 1, maxAttempts: 3 })
+    if (!old) throw new Error('Нет письма с прежним кодом')
+
+    // PGlite держит одно соединение. Воспроизводим начало попытки с действующей
+    // арендой сразу после первого изменения очереди при замене кода.
+    const race = whileWaiting(api.db, /update "mail_outbox" set/i, (query) =>
+      query(
+        `update mail_outbox set attempts = attempts + 1, last_attempt_at = now(),
+        locked_until = now() + interval '5 minutes'
+        where id = $1 and claim_id = $2 and status = 'sending'`,
+        [old.id, old.claimId],
+      ),
+    )
+    expect((await ask(site, known)).status).toBe(200)
+    expect(race.committed()).toBe(true)
+    await repo.markFailedAttempt(
+      { ...old, attempts: 1 },
+      {
+        now: new Date(),
+        error: 'Временный отказ',
+        permanent: false,
+        maxAttempts: 3,
+      },
+    )
+    const mailer = memoryMailer()
+    const send = (offset: number) =>
+      processOutbox({
+        db: api.db,
+        mailer,
+        maxAttempts: 3,
+        retentionDays: 30,
+        now: () => new Date(Date.now() + offset),
+        secretBox: api.secretBox,
+      })
+    expect((await send(0)).sent).toBe(1)
+    expect((await send(65_000)).sent).toBe(0)
+    expect(mailer.sent).toHaveLength(1)
+    const [row] = await api.db.select().from(mailOutbox).where(eq(mailOutbox.id, old.id))
+    expect(row).toMatchObject({ status: 'failed', data: null })
   })
 
   it('прежний код, чья отправка уже шла и не удалась, повторно не уходит', async () => {

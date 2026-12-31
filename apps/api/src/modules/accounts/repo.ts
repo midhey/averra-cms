@@ -1,4 +1,4 @@
-import { and, desc, eq, gt, inArray, lt, not, sql } from 'drizzle-orm'
+import { and, desc, eq, gt, inArray, lt, sql } from 'drizzle-orm'
 import { hashVerificationIdentifier } from '../../auth/password-reset'
 import {
   mailOutbox,
@@ -61,17 +61,18 @@ export async function failQueuedCodes(
   )
   // Письмо, которое отправляется прямо сейчас, уже не отозвать. Но если отправка не удастся,
   // повторять её незачем: со сроком «сейчас» следующий проход очереди его не возьмёт
-  await tx.update(mailOutbox).set({ expiresAt: new Date() }).where(and(unsent, attemptInFlight))
+  // Одним запросом: между двумя проверками обработчик мог бы начать попытку.
   await tx
     .update(mailOutbox)
     .set({
-      status: 'failed',
-      data: null,
-      claimId: null,
-      lockedUntil: null,
-      lastError: CODE_REPLACED_ERROR,
+      expiresAt: sql`case when ${attemptInFlight} then ${new Date().toISOString()}::timestamptz else ${mailOutbox.expiresAt} end`,
+      status: sql`case when ${attemptInFlight} then ${mailOutbox.status} else 'failed' end`,
+      data: sql`case when ${attemptInFlight} then ${mailOutbox.data} end`,
+      claimId: sql`case when ${attemptInFlight} then ${mailOutbox.claimId} end`,
+      lockedUntil: sql`case when ${attemptInFlight} then ${mailOutbox.lockedUntil} end`,
+      lastError: sql`case when ${attemptInFlight} then ${mailOutbox.lastError} else ${CODE_REPLACED_ERROR} end`,
     })
-    .where(and(unsent, not(attemptInFlight)))
+    .where(unsent)
 }
 
 /**
