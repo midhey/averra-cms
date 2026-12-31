@@ -144,6 +144,7 @@ export async function enqueueMail<T extends MailTemplateId>(
 export type ClaimedMail = {
   id: string
   claimId: string
+  leadId: string | null
   template: string
   data: unknown
   custom?: unknown
@@ -174,7 +175,7 @@ const dataAfterFailure = sql`CASE WHEN ${inArray(mailOutbox.template, templatesK
  */
 export const attemptInFlight = sql`(${mailOutbox.status} = 'sending' and coalesce(${mailOutbox.lockedUntil} = ${mailOutbox.lastAttemptAt} + ${`${SENDING_LEASE_MS} milliseconds`}::interval, false))`
 
-export function outboxRepo(db: Db) {
+export function outboxRepo(db: DbOrTx) {
   /** Только письмо, которое взял именно этот обработчик: чужую аренду не переписываем */
   const claimed = (mail: Pick<ClaimedMail, 'id' | 'claimId'>) =>
     and(eq(mailOutbox.id, mail.id), eq(mailOutbox.claimId, mail.claimId))
@@ -216,6 +217,7 @@ export function outboxRepo(db: Db) {
         .where(inArray(mailOutbox.id, due))
         .returning({
           id: mailOutbox.id,
+          leadId: mailOutbox.leadId,
           template: mailOutbox.template,
           data: mailOutbox.data,
           custom: mailOutbox.custom,
@@ -282,6 +284,12 @@ export function outboxRepo(db: Db) {
             gte(mailOutbox.attempts, maxAttempts),
           ),
         )
+        .returning({
+          template: mailOutbox.template,
+          leadId: mailOutbox.leadId,
+          siteId: mailOutbox.siteId,
+          data: mailOutbox.data,
+        })
     },
 
     /**
@@ -400,7 +408,7 @@ export function outboxRepo(db: Db) {
         mail.attempts >= maxAttempts ||
         (unconfirmed && unconfirmedSends >= MAX_UNCONFIRMED_SENDS)
       const delay = unconfirmed ? unconfirmedDelayMs(mail, now) : retryDelayMs(mail.attempts)
-      await db
+      const [updated] = await db
         .update(mailOutbox)
         .set({
           status: giveUp ? 'failed' : 'pending',
@@ -412,6 +420,8 @@ export function outboxRepo(db: Db) {
           ...(giveUp && !keepsDataOnFailure(mail.template) ? { data: null } : {}),
         })
         .where(claimed(mail))
+        .returning({ id: mailOutbox.id })
+      if (!updated) return 'skipped'
       return giveUp ? 'failed' : 'retry'
     },
 
